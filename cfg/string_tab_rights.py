@@ -121,6 +121,7 @@ _DE_EN = {
                                'Scheduler: trigger, pause and resume without SYS (sched_admin)'),
     'func_right_beacon_sysop': ('Baken setzen und ändern ohne SYS (beacon_sysop)',
                                 'Set and change beacons without SYS (beacon_sysop)'),
+    'func_right_udb_get': ('User-DB als Datei holen: UDB GET (udb_get)', 'Fetch the user DB as a file: UDB GET (udb_get)'),
     # ------------------------------------------------------------ System-Web sysop access (KOORDINATION>RECHTE-18)
     'sysweb_title': (
         'System-Web (Sysop-Zugang)',
@@ -651,6 +652,17 @@ _TR_RIGHTS = {
         'Планировщик: запуск, приостановка и возобновление без SYS (sched_admin)',
         'Планувальник: запуск, призупинення і відновлення без SYS (sched_admin)',
         'Planificador: disparar, suspender y reanudar sin SYS (sched_admin)'),
+    'func_right_udb_get': (
+        'Gebruikersdatabase als bestand ophalen: UDB GET (udb_get)',
+        'Récupérer la base des utilisateurs en fichier : UDB GET (udb_get)',
+        'Stáhnout databázi uživatelů jako soubor: UDB GET (udb_get)',
+        'Pobrać bazę użytkowników jako plik: UDB GET (udb_get)',
+        'Obter a base de utilizadores como ficheiro: UDB GET (udb_get)',
+        'Scaricare il database utenti come file: UDB GET (udb_get)',
+        'Получить базу пользователей файлом: UDB GET (udb_get)',
+        'Отримати базу користувачів файлом: UDB GET (udb_get)',
+        'Obtener la base de usuarios como archivo: UDB GET (udb_get)',
+    ),
     'func_right_beacon_sysop': (
         'Bakens instellen en wijzigen zonder SYS (beacon_sysop)',
         'Définir et modifier les balises sans SYS (beacon_sysop)',

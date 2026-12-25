@@ -10,41 +10,88 @@ from types import SimpleNamespace
 from unittest import mock
 
 from gui.guiMain import guiMain as gm
+from tests.gui_sound_fake import CoreSound
 
 
 def _fake(row, t2speech=False, buf=''):
     ch_vars = SimpleNamespace(t2speech=t2speech, t2speech_buf=buf)
     fake = SimpleNamespace(channel_index=3, get_ch_var=lambda ch_index=None: ch_vars,
-                           _getTabStr=lambda key: {'channel': 'Kanal'}.get(key, key))
+                           _getTabStr=lambda key: {'channel': 'Kanal'}.get(key, key),
+                           _spoken=gm.PoPT_GUI_Main._spoken)
+    fake._speak_channel = lambda wait=False: gm.PoPT_GUI_Main._speak_channel(fake, wait)
     return fake, ch_vars, row
 
 
 class TestSwitchSpeech(unittest.TestCase):
-    def run_switch(self, row, **kw):
+    """ R63 S2: the texts go to the core as sound.speak (tests/gui_sound_fake.CoreSound) """
+
+    def run_switch(self, row, sound=None, **kw):
+        sound = (sound or CoreSound()).patch(self)
         fake, ch_vars, row = _fake(row, **kw)
-        with mock.patch.object(gm, 'channel_row', return_value=row), \
-                mock.patch.object(gm, 'SOUND') as sound:
-            sound.sprech.return_value = True
+        with mock.patch.object(gm, 'channel_row', return_value=row):
             gm.PoPT_GUI_Main._kanal_switch_sprech_th(fake)
-        return sound.sprech, ch_vars
+        return sound, ch_vars
 
     def test_connected_t2speech_off_says_channel_and_call(self):
-        sprech, ch_vars = self.run_switch({'ch': 3, 'to_call': 'MD2AAA-7'}, t2speech=False, buf='old')
-        sprech.assert_called_once_with('Kanal 3 . MD2AAA-7 .', wait=False)
+        sound, ch_vars = self.run_switch({'ch': 3, 'to_call': 'MD2AAA-7'}, t2speech=False, buf='old')
+        self.assertEqual(sound.spoken, [('Kanal 3 . MD2AAA-7 .', False)])
         self.assertEqual(ch_vars.t2speech_buf, '')
 
     def test_connected_empty_buffer_says_channel_and_call(self):
-        sprech, _ch_vars = self.run_switch({'ch': 3, 'to_call': 'MD2AAA'}, t2speech=True, buf='')
-        sprech.assert_called_once_with('Kanal 3 . MD2AAA .', wait=False)
+        sound, _ch_vars = self.run_switch({'ch': 3, 'to_call': 'MD2AAA'}, t2speech=True, buf='')
+        self.assertEqual(sound.spoken, [('Kanal 3 . MD2AAA .', False)])
 
     def test_connected_buffer_is_spoken(self):
-        sprech, ch_vars = self.run_switch({'ch': 3, 'to_call': 'MD2AAA'}, t2speech=True, buf='hallo')
-        sprech.assert_called_once_with('hallo')
+        sound, ch_vars = self.run_switch({'ch': 3, 'to_call': 'MD2AAA'}, t2speech=True, buf='hallo')
+        self.assertEqual(sound.spoken, [('hallo', True)])
         self.assertEqual(ch_vars.t2speech_buf, '')
 
+    def test_buffer_kept_when_not_queued(self):
+        sound, ch_vars = self.run_switch({'ch': 3, 'to_call': 'MD2AAA'}, CoreSound(queued=False),
+                                         t2speech=True, buf='hallo')
+        self.assertEqual(ch_vars.t2speech_buf, 'hallo')
+
+    def test_text_that_came_in_meanwhile_stays(self):
+        sound, ch_vars = self.run_switch({'ch': 3, 'to_call': 'MD2AAA'}, CoreSound(answer=False),
+                                         t2speech=True, buf='hallo')
+        ch_vars.t2speech_buf += ' welt'
+        sound.release()
+        self.assertEqual(ch_vars.t2speech_buf, ' welt')
+
     def test_not_connected_says_channel(self):
-        sprech, _ch_vars = self.run_switch(None)
-        sprech.assert_called_once_with('Kanal 3 .', wait=False)
+        sound, _ch_vars = self.run_switch(None)
+        self.assertEqual(sound.spoken, [('Kanal 3 .', False)])
+
+    def test_not_connected_buffer_or_the_channel(self):
+        sound, ch_vars = self.run_switch(None, t2speech=True, buf='hallo')
+        self.assertEqual((sound.spoken, ch_vars.t2speech_buf), ([('hallo', True)], ''))
+        sound, ch_vars = self.run_switch(None, CoreSound(queued=False), t2speech=True, buf='hallo')
+        self.assertEqual(sound.spoken, [('hallo', True), ('Kanal 3 .', False)])
+
+
+class TestBufferEachRound(unittest.TestCase):
+    """ R63 S2: check_sprech_ch_buf (tasker, every round) sends one text at a time """
+
+    def round(self, fake, sound):
+        with mock.patch.object(gm, 'busy_channels', return_value={3}):
+            gm.PoPT_GUI_Main.check_sprech_ch_buf(fake)
+        return sound.spoken
+
+    def test_one_text_at_a_time(self):
+        sound = CoreSound(answer=False).patch(self)
+        fake, ch_vars, _row = _fake(None, t2speech=True, buf='a')
+        self.assertEqual(self.round(fake, sound), [('a', True)])
+        ch_vars.t2speech_buf += 'b'
+        self.assertEqual(self.round(fake, sound), [('a', True)])      # waits for the answer
+        sound.release()
+        self.assertEqual(ch_vars.t2speech_buf, 'b')
+        self.assertEqual(self.round(fake, sound), [('a', True), ('b', True)])
+
+    def test_speech_off_empties_the_buffer(self):
+        sound = CoreSound(speech_on=False).patch(self)
+        fake, ch_vars, _row = _fake(None, t2speech=True, buf='a')
+        self.assertEqual(self.round(fake, sound), [])
+        self.assertEqual(ch_vars.t2speech_buf, '')
 
 
 class TestNoUndefinedNames(unittest.TestCase):

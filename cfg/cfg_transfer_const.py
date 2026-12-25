@@ -18,7 +18,8 @@ SECTIONS = OrderedDict([
     ('dualport', ('dualPort_cfg', 'portGroup_cfg')),
     ('pipes',    ('pipe_cfgs',)),
     ('mcast',    ('mcast_cfg',)),
-    ('bbs',      ('bbs_main', 'pms_signatures', 'pms_quote', 'bbs_mail_servers')),     # message center: cfg/pms_compose_cfg.py
+    ('bbs',      ('bbs_main', 'pms_signatures', 'pms_quote', 'pms_footer', 'bbs_mail_servers')),
+    # message center: cfg/pms_compose_cfg.py; mail footer: cfg/pms_footer_cfg.py (PRIO 90)
     ('aprs',     ('aprs_ais', 'aprs_igate', 'aprs_digi', 'aprs_srv')),
     ('routing',  ('routing',)),
     ('security', ('security',)),

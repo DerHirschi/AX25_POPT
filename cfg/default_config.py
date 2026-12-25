@@ -202,6 +202,7 @@ def getNew_BBS_cfg():
         local_dist      = ['LOCAL', 'LOKAL', 'HOME'],   # Local Distributor - Default ['<OWN-BBS-CALL>']
         web_bl_dist     = [],           # distributors web users may write bulletins to; empty = none (DEV-BBS)
         guest_sp_sysop  = False,        # a guest without login may send one SP to the sysop (DEV-BBS); default off
+        udb_get_enabled = False,        # UDB GET: the public user DB as a file (PRIO 91 S3f, E8); default off
         fwd_balance_fail_h = 6,         # PN distribution (58d): a waiting PN moves on after this many hours (1-168)
         fwd_bl_groups_ok = [],          # bulletin groups (58d) confirmed by this sysop; only these take effect
         fwdneg_accept   = False,        # FWDNEG (58e): accept the negotiation (side B); off by default (PRIO 58)

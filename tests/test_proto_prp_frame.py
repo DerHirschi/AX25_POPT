@@ -22,7 +22,7 @@ from prp.prp_remote import PRPremote
 from tests.proto_helpers import (FUZZ_CASES, SEED, LogCounter, ThreadGuard, long_fuzz, mutate, rng,
                                  split_random)
 
-OPT_UNKNOWN = 29            # no handler: only a warning, no side effect (spec 2.2 "Unknown OPT-ID")
+OPT_UNKNOWN = 45            # no handler (29 is the user DB sync since S3e): only a warning, no side effect (spec 2.2 "Unknown OPT-ID")
 OPT_ESC_CLI = 62
 
 

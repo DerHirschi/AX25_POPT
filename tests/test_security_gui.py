@@ -275,6 +275,10 @@ class TestWindow(unittest.TestCase):
         # test's (frozen snapshots, slow jobs in the job thread, job_done to the window's subscription)
         from core.ui_port import LocalClient
         from tests.test_ui_port_s2_facade import fake_core, tasker_round
+        from core.ui_port import areas
+        # PoPTCore loads every area module at its start; a single test run has to load the window's own (R63 C)
+        self.assertEqual(areas.load(['core.security.security_ui_window', 'core.security.security_ui_cmd']).get(
+            'core.security.security_ui_cmd', ''), '')
         self.core = fake_core()
         self.core.get_security = lambda: self.sec
         self.addCleanup(self.core.ui_jobs.stop, 2.0)
@@ -294,7 +298,7 @@ class TestWindow(unittest.TestCase):
 
         self.groot = Root()
         from gui.security.security_window import SecurityWindow
-        self.win = SecurityWindow(self.groot, security=self.sec)
+        self.win = SecurityWindow(self.groot)
         test.assertIs(self.groot.toplevel_manager.security_win, self.win)
 
     def tearDown(self):
@@ -366,7 +370,7 @@ class TestWindow(unittest.TestCase):
         self.groot.toplevel_manager.security_win = None
         from gui.security.security_window import SecurityWindow
         with mock.patch('gui.schema.frame.SystemSchemaFrame', FakeSchema):
-            self.win = SecurityWindow(self.groot, security=self.sec)
+            self.win = SecurityWindow(self.groot)
         self.assertIsInstance(self.win.tabs['schema'], FakeSchema)
         self.assertEqual(list(self.win.tabs)[:2], ['overview', 'schema'])
         self.assertEqual(self.win._book.tab(1, 'text'), model.tr('sec_tab_schema'))
@@ -456,7 +460,7 @@ class TestWindow(unittest.TestCase):
             for expect in (False, True):
                 self.win.show('bans', target='192.0.2.5')
                 tab._ban()
-                self.wait(lambda: not self.win.runner.busy and self.sec.is_banned('192.0.2.5') == expect, 2)
+                self.wait(lambda: not self.win.link.pending('security.ban') and self.sec.is_banned('192.0.2.5') == expect, 2)
                 self.assertEqual(self.sec.is_banned('192.0.2.5'), expect)
         finally:
             tab_lists.ask_string = orig
@@ -472,8 +476,8 @@ class TestWindow(unittest.TestCase):
         tab._mode.set('ban')
         tab._apply_rule()
         tab._save()
-        self.assertTrue(self.wait(lambda: self.win.admin.get_cfg()['ban_base_min'] == 25))
-        self.assertEqual(self.win.admin.get_cfg()['rules']['login_fail']['mode'], 'ban')
+        self.assertTrue(self.wait(lambda: self.sec.admin.get_cfg()['ban_base_min'] == 25))
+        self.assertEqual(self.sec.admin.get_cfg()['rules']['login_fail']['mode'], 'ban')
         self.assertEqual(self.eng.rules['login_fail'].mode, 'ban')
 
     def test_close_hands_window_to_gc(self):
@@ -481,7 +485,8 @@ class TestWindow(unittest.TestCase):
         self.assertTrue(self.wait(lambda: self.win.is_destroyed))
         self.assertIn(self.win, self.groot.gc)
         self.assertIsNone(self.groot.toplevel_manager.security_win)
-        self.assertFalse(self.win.runner.is_alive())
+        self.assertFalse(hasattr(self.win, 'runner'))         # R63 C: no thread of its own
+        self.assertFalse(hasattr(self.win, 'sec'))            # and no reference to the security system
 
 
 if __name__ == '__main__':

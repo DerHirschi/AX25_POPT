@@ -9,20 +9,20 @@ Threading (AGENTS/wissen/GUI_LEITFADEN.md):
                the query security.window for the parts of the visible tab every DATA_INTERVAL (R63, Fern-GUI
                S2: over the main window's UiClient, gui/security/core_link.py) and only updates that tab;
                config, archive pages, statistics and allow lists come the same way (security.cfg ...);
-    changing – ban/unban/block_call/config/archive loads run in the window's AdminRunner thread;
-               results come back in tasker() (Tk thread) and show in the status line.
+    changing – every change is a security.* command over the same client (R63 step C,
+               core/security/security_ui_cmd.py: admin, local only, checked and audited in the core);
+               its answer comes back in tasker() (Tk thread) and shows in the status line.
+The window holds no reference to the security system itself (no get_security, no runner thread).
 Life cycle like the routing window: guiMain's ToplevelManager calls tasker() while the window
-is open; close() withdraws, stops the runner and hands the window to guiMain's win_gc, which
-destroys the Toplevel once the runner has ended (all_dead()).
+is open; close() withdraws, closes the link and hands the window to guiMain's win_gc, which
+destroys the Toplevel (all_dead() - nothing runs in a thread of the window).
 """
 import time
 import tkinter as tk
 from tkinter import ttk
 
 from cfg.logger_config import logger
-from core.security import get_security
 from gui.guiMain.ui_access import client_of
-from gui.routing.admin_runner import AdminRunner
 from gui.guiToplevelBase import set_popt_icon
 from gui.routing.common import theme_background
 from gui.security.core_link import SecurityLink
@@ -70,14 +70,12 @@ TAB_ORDER = ('overview', 'schema', 'notices', 'bans', 'calls', 'owncalls', 'even
 
 
 class SecurityWindow:
-    def __init__(self, gui_root, tab: str = '', security=None, client=None):
+    def __init__(self, gui_root, tab: str = '', client=None):
         self._gui_root = gui_root
-        self.sec = security if security is not None else get_security()
         self.link = SecurityLink(client if client is not None else client_of(gui_root))
         self.active = None              # from the last answer of security.window: None = not known yet
         self._known = None              # (parts, t, seq) of the snapshot the window has
         self._down_shown = False
-        self.runner = AdminRunner('PoPT-SecurityGUI')
         main_win = gui_root.main_win
         self._window = tk.Toplevel(main_win)
         self._window.title(tr('sec_win_title'))
@@ -121,10 +119,6 @@ class SecurityWindow:
     @property
     def window(self):
         return self._window
-
-    @property
-    def admin(self):
-        return getattr(self.sec, 'admin', None)
 
     def set_status(self, text: str, tag: str = ''):
         self._status_var.set(text)
@@ -194,9 +188,9 @@ class SecurityWindow:
                 except tk.TclError:
                     pass
             return False
-        ret = self.runner.poll()
+        ret = False
         try:
-            ret = self.link.poll() or ret
+            ret = self.link.poll()
         except tk.TclError:
             return False
         now = time.monotonic()
@@ -291,22 +285,25 @@ class SecurityWindow:
 
         self.query_then('security.archive', page, kind=kind, since=float(since))
 
-    # ---- actions (runner thread)
-    def submit(self, fnc, *args, done_text: str = '', on_done=None, **kwargs):
-        """ Run a blocking call in the runner thread; report the result in the status line. """
-        def finished(result, error):
-            if error is not None:
-                logger.error(f'Security window: action failed: {error}')
+    # ---- actions (security.* commands, answers in the Tk thread)
+    def do(self, name: str, done_text: str = '', on_done=None, **args):
+        """ a security.* command; the result in the status line (done_text when it worked, the reason when not);
+            on_done(result, error) in the Tk thread - error None when it worked """
+        def finished(ok, error, result):
+            if self._quit:
+                return
+            if not ok:
+                logger.warning(f'Security window: {name}: {error}')
                 self.set_status(tr('sec_action_failed').format(error), 'login')
                 if on_done is not None:
-                    on_done(None, error)
+                    on_done(None, error or name)
                 return
             if done_text:
                 self.set_status(done_text, 'ok')
             if on_done is not None:
-                on_done(result, None)
+                on_done(result if result is not None else {}, None)
             self.refresh()
-        self.runner.submit(fnc, *args, on_done=finished, **kwargs)
+        self.link.do(name, finished, **args)
 
     # ---- window
     def lift(self):
@@ -327,7 +324,6 @@ class SecurityWindow:
             self._window.withdraw()
         except tk.TclError:
             pass
-        self.runner.stop()
         self.link.close()
         for tab in self.tabs.values():
             if hasattr(tab, 'close'):
@@ -343,4 +339,4 @@ class SecurityWindow:
         self.close()
 
     def all_dead(self) -> bool:
-        return not self.runner.is_alive()
+        return True             # R63 C: no thread of its own; an answer after close() is dropped (_quit)

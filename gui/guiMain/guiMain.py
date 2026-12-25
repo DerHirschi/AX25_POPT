@@ -43,8 +43,8 @@ from cfg.constant import VER, SERVICE_CH_START, COLOR_MAP, STYLES_AWTHEMES_PATH,
     GUI_TASKER_NOT_BURN_DELAY
 from fnc.os_fnc import get_root_dir
 from fnc.gui_fnc import get_all_tags
-from sound.popt_sound import SOUND
-from sound.speech import ENGINE_GTTS, ENGINE_LOCAL
+from gui.guiMain import sound_access
+from gui.guiMain.sound_access import ENGINE_GTTS, ENGINE_LOCAL
 from gui.plots.guiLiveConnPath import LiveConnPath
 from gui.guiMain.frames.ax25_details import DETAILS_ENABLED_KEY
 from gui.xft_emoji_guard import apply as xft_guard
@@ -144,7 +144,6 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         ######################################
         # S2 (GUI-177 B6): the live core only in core_boot - start, tasker drive, UI event bus, end
         self.core_boot = CoreBoot(popt_handler)
-        self._popt_handler = popt_handler
         # Fern-GUI S2 (Auftrag 3): queries and commands only over the UiClient, config through the mirror - first,
         # the window's build already sends commands (RX echo)
         self.ui_client, self.cfg_mirror = self._make_ui_client()
@@ -152,7 +151,6 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         self._get_colorMap = lambda : COLOR_MAP.get(self.style_name, ('#000000',  '#d9d9d9'))
         ######################################
         # Init Vars
-        self._mh        = self._popt_handler.get_MH
         self.text_size  = POPT_CFG.load_guiPARM_main().get('gui_parm_text_size', 13)
         ###############################
         self._root_dir  = get_root_dir()
@@ -473,8 +471,7 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         self._quit = True
         self._GuiTasker.quit = True
         self._splash_exit_start()               # GUI-71, never raises
-        self.core_boot.close_sound()
-        self.add_thread_gc(SOUND.get_sound_thread())
+        self.core_boot.close_sound()            # R63 S2: the core waits for its own sound thread
         if getattr(self, 'dw_monitor', None) is not None:
             self.dw_monitor.stop()          # R40: no more polls of the program manager
         self.monFrame.sysMsg_to_monitor_task(self._getTabStr('mon_end_msg1'))
@@ -503,8 +500,9 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         guiCfg['gui_cfg_stat_bar_top']      = bool(self.setting_stat_bar_top.get())
         guiCfg['gui_cfg_stat_bar_bottom']   = bool(self.setting_stat_bar_bottom.get())
         guiCfg['gui_cfg_sprech']            = bool(self.setting_sprech.get())
-        if SOUND.is_gTTS():         # B-0195; without gTTS the stored choice stays (the sound falls back itself)
-            guiCfg['gui_cfg_sprech_engine'] = SOUND.get_speech_engine()
+        sound = sound_access.state(self)        # R63 S2: sound.state of the core
+        if sound['gtts_ok']:        # B-0195; without gTTS the stored choice stays (the sound falls back itself)
+            guiCfg['gui_cfg_sprech_engine'] = sound['engine']
         guiCfg['gui_cfg_mon_encoding']      = str(self.setting_mon_encoding.get())
         guiCfg['gui_cfg_mon_scroll']        = bool(self.mon_scroll_var.get())
         guiCfg['gui_cfg_mon_dec_aprs']      = bool(self.mon_dec_aprs_var.get())
@@ -553,7 +551,6 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         self._save_GUIvars()
         self._save_pw_pos()
         self.guiChannels.save_Channel_Vars()
-        #self._popt_handler.save_popt_data()
         # K2 part C (CONFIG>GUI-8, B5): write the GUI state now, not only with the next autosave;
         # non-blocking, the writer keeps only the newest snapshot per file
         if save_cfg:
@@ -590,7 +587,9 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         self.setting_auto_tracer.set(guiCfg.get('gui_cfg_auto_tracer', False))
         self.setting_dx_alarm.set(guiCfg.get('gui_cfg_dx_alarm', True))
         self.setting_noty_bell.set(guiCfg.get('gui_cfg_noty_bell', False))
-        self.setting_sprech_gtts.set(SOUND.get_speech_engine() == ENGINE_GTTS)     # B-0195
+        # B-0195; R63 S2: the engine of sound.state, the stored choice while the snapshot is not there yet
+        self.setting_sprech_gtts.set(
+            sound_access.engine(self, guiCfg.get('gui_cfg_sprech_engine', ENGINE_LOCAL)) == ENGINE_GTTS)
         self.setting_stat_bar_top.set(bool(guiCfg.get('gui_cfg_stat_bar_top', True)))
         self.setting_ax25_details.set(bool(guiCfg.get(DETAILS_ENABLED_KEY, True)))
         self.setting_stat_bar_bottom.set(bool(guiCfg.get('gui_cfg_stat_bar_bottom', True)))
@@ -805,43 +804,61 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         #threading.Thread(target=self._kanal_switch_sprech_th).start()
         self._kanal_switch_sprech_th()
 
+    def _speak_channel(self, wait=False):
+        sound_access.speak(self, '{} {} .'.format(self._getTabStr('channel'), self.channel_index), wait=wait)
+
+    @staticmethod
+    def _spoken(ch_vars, text: str):
+        """ R63 S2: done of sound.speak for a channel's speech buffer - the core took the text: it leaves the
+            buffer; text that came in while the command ran stays (before: SOUND.sprech() answered at once) """
+        def done(queued):
+            if queued and ch_vars.t2speech_buf.startswith(text):
+                ch_vars.t2speech_buf = ch_vars.t2speech_buf[len(text):]
+        return done
+
     def _kanal_switch_sprech_th(self):
+        """ R63 S2: the texts go to the core as sound.speak (sound_access) """
         ch_vars = self.get_ch_var(ch_index=self.channel_index)
         row = channel_row(self, self.channel_index)
         if row is not None:
             if ch_vars.t2speech \
                     and ch_vars.t2speech_buf:
                 to_speech = str(ch_vars.t2speech_buf)
-                if SOUND.sprech(to_speech):
-                    ch_vars.t2speech_buf = ''
+                sound_access.speak(self, to_speech, done=self._spoken(ch_vars, to_speech))
 
             else:
                 # GUI-190: the call from the channel row (conn was the live object before S2, unset since)
                 ch_vars.t2speech_buf = ''
-                SOUND.sprech('{} {} . {} .'.format(self._getTabStr('channel'),
-                                                   self.channel_index,
-                                                   row.get('to_call', '')), wait=False)
+                sound_access.speak(self, '{} {} . {} .'.format(self._getTabStr('channel'),
+                                                               self.channel_index,
+                                                               row.get('to_call', '')), wait=False)
 
         else:
             if not ch_vars.t2speech:
                 ch_vars.t2speech_buf = ''
-                SOUND.sprech('{} {} .'.format(self._getTabStr('channel'), self.channel_index), wait=False)
+                self._speak_channel()
             elif ch_vars.t2speech_buf:
-                if SOUND.sprech(ch_vars.t2speech_buf):
-                    ch_vars.t2speech_buf = ''
-                else:
-                    SOUND.sprech('{} {} .'.format(self._getTabStr('channel'), self.channel_index), wait=False)
+                to_speech = str(ch_vars.t2speech_buf)
+                spoken = self._spoken(ch_vars, to_speech)
+
+                def done(queued):
+                    spoken(queued)
+                    if not queued:
+                        self._speak_channel()
+                if not sound_access.speak(self, to_speech, done=done):
+                    self._speak_channel()
             else:
-                SOUND.sprech('{} {} .'.format(self._getTabStr('channel'), self.channel_index), wait=False)
+                self._speak_channel()
 
     def check_sprech_ch_buf(self):
         ch_vars = self.get_ch_var(ch_index=self.channel_index)
         if int(self.channel_index) in busy_channels(self):            # every round: the snapshot
             if ch_vars.t2speech and ch_vars.t2speech_buf:
                 to_speech = str(ch_vars.t2speech_buf)
-                if SOUND.master_sprech_on and SOUND.master_sound_on:
-                    if SOUND.sprech(to_speech):
-                        ch_vars.t2speech_buf = ''
+                if sound_access.speech_on(self):
+                    # R63 S2: one text at a time - the buffer grows while the core answers
+                    if not sound_access.speaking(self):
+                        sound_access.speak(self, to_speech, done=self._spoken(ch_vars, to_speech))
                 else:
                     ch_vars.t2speech_buf = ''
 
@@ -859,7 +876,7 @@ class PoPT_GUI_Main(GuiAlarmMixin):
                     if ch_vars.rx_beep_opt:
                         if ch_vars.rx_beep_tr:
                             ch_vars.rx_beep_tr = False
-                            SOUND.rx_beep_sound()
+                            sound_access.cue(self, sound_access.CUE_RX_BEEP)
     # Sound
     ######################################################################
     ######################################################################
@@ -1008,7 +1025,7 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         """ B-0195: quick settings 'Google voice (online)'. Switching on asks once (privacy: every spoken text
         goes to Google); the checkbox shows the engine the sound really uses. """
         want = bool(self.setting_sprech_gtts.get())
-        if want and not SOUND.is_gTTS():
+        if want and not sound_access.state(self)['gtts_ok']:      # R63 S2: sound.state of the core
             # gap audit R42 (K): without gTTS the box went back silently - now it says why
             self.setting_sprech_gtts.set(False)
             messagebox.showinfo(self._getTabStr('sprech_gtts'), self._getTabStr('sprech_gtts_missing'),
@@ -1018,8 +1035,14 @@ class PoPT_GUI_Main(GuiAlarmMixin):
                                             default='no', parent=self.main_win):
             self.setting_sprech_gtts.set(False)
             return
-        engine = SOUND.set_speech_engine(ENGINE_GTTS if want else ENGINE_LOCAL)
-        self.setting_sprech_gtts.set(engine == ENGINE_GTTS)
+
+        def done(state, error):
+            if state is None:
+                logger.warning(f"GUI: speech engine not switched: {error}")
+                state = sound_access.state(self)
+            self.setting_sprech_gtts.set(state['engine'] == ENGINE_GTTS)
+        if not sound_access.set_flags(self, done, engine=ENGINE_GTTS if want else ENGINE_LOCAL):
+            self.setting_sprech_gtts.set(sound_access.state(self)['engine'] == ENGINE_GTTS)
 
     def hint_silent(self, title: str, text_key: str):
         """ L21: sound or speech switched on, but nothing here can play it - the switch stays as chosen """
@@ -1126,7 +1149,7 @@ class PoPT_GUI_Main(GuiAlarmMixin):
     # DISCO ENDE
     def kaffee(self):
         self.monFrame.sysMsg_to_monitor_task('Hinweis: Hier gibt es nur Muckefuck !')
-        SOUND.sprech('Gluck gluck gluck blubber blubber')
+        sound_access.speak(self, 'Gluck gluck gluck blubber blubber')
         #self.open_RoutingTab_win()
 
     def do_priv(self, event=None):
@@ -1316,14 +1339,16 @@ class PoPT_GUI_Main(GuiAlarmMixin):
 
     #####################################
     def chk_master_sprech_on(self):
-        if self.setting_sprech.get():
-            SOUND.master_sprech_on = True
+        on = bool(self.setting_sprech.get())
+
+        def done(state, _error):        # R63 S2: sound.set of the core (before: SOUND.master_sprech_on)
+            if on and state is not None and not state['speech_ok']:          # gap audit R42 L21
+                self.hint_silent(self._getTabStr('gtab_glb_speech'), 'sprech_no_voice')
+        sound_access.set_flags(self, done, speech_on=on)
+        if on:
             self.tabbed_sideFrame.t2speech.configure(state='normal')
             self.tabbed_sideFrame2.t2speech.configure(state='normal')
-            if not SOUND.speech_available():        # gap audit R42 L21
-                self.hint_silent(self._getTabStr('gtab_glb_speech'), 'sprech_no_voice')
         else:
-            SOUND.master_sprech_on = False
             self.tabbed_sideFrame.t2speech.configure(state='disabled')
             self.tabbed_sideFrame2.t2speech.configure(state='disabled')
         self.guiChannels.set_var_to_all_ch_param()
@@ -1359,16 +1384,6 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         return state['done']
 
     # =====================================
-    def get_conn(self, con_ind: int = 0):
-        # TODO Call just if necessary
-        # TODO current Chanel.connection to var, prevent unnecessary calls
-        if not con_ind:
-            con_ind = int(self.channel_index)
-        all_conn = self._popt_handler.get_all_connections()
-        if con_ind in all_conn.keys():
-            return all_conn[con_ind]
-        return None
-
     # Channel Vars
     def get_ch_var(self, ch_index=0):
         return self.guiChannels.get_ch_var(ch_index=ch_index)
@@ -1384,21 +1399,10 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         return var
 
     def get_PH_mainGUI(self):
-        return self._popt_handler
-
-    def get_AIS_mainGUI(self):
-        if hasattr(self._popt_handler, 'get_aprs_ais'):
-            return self._popt_handler.get_aprs_ais()
-        logger.error("AttributeError: hasattr(self._port_handler, 'get_aprs_ais')")
-        raise AttributeError
+        """ the live core for the windows of other areas not moved to the facade yet (routing, converse, planner
+            rules; KOORDINATION R64) - it lives in core_boot only (R64 S2) """
+        return self.core_boot.core
 
     def get_ais_mon_gui(self):
         return self.toplevel_manager.aprs_mon_win
-
-    def get_MH(self):
-        return self._mh
-
-    def get_mh(self):
-        """ same as get_MH(): one name on both roots (DEV-Core 22.12.: PoPTCore.get_mh()) """
-        return self._mh
 

@@ -371,7 +371,9 @@ class RuleApi:
                 return _result(False, f'too many rules (at most {rs.RULES_MAX})', rid)
             return self._write(rules + [rule], 'rule_set', who, rule, **detail)
 
-    def update(self, rule_id, rule, who: str = '') -> dict:
+    def update(self, rule_id, rule, who: str = '', expect=None) -> dict:
+        """ expect: the fingerprint of the rule the caller showed (None = not checked, internal callers); a rule
+        changed meanwhile is not overwritten ('changed meanwhile', checked under the lock, SECURITY R64 1) """
         refused = self._refuse_builtin(rule_id)
         if refused:
             return refused
@@ -386,11 +388,16 @@ class RuleApi:
             if idx is None:
                 return _result(False, 'not found', rule_id)
             old = rules[idx]
+            if self._changed(old, expect):
+                return _result(False, 'changed meanwhile', rule_id)
             if old.get('imported'):
                 # still not checked here: it stays marked and off until switch_on(confirmed=True)
                 rule['imported'], rule['enabled'] = True, False
             else:
                 rule.pop('imported', None)
+                # the on/off state stays as stored: only switch_on / switch_off switch (an update never switches a
+                # rule on silently, R64 SOLL 2)
+                rule['enabled'] = bool(old.get('enabled', True))
             refused, detail = self._mqtt_radio(old, rule, who)
             if refused:
                 return _result(False, refused, rule_id)
@@ -400,7 +407,8 @@ class RuleApi:
             rules[idx] = rule
             return self._write(rules, 'rule_set', who, rule, **detail)
 
-    def delete(self, rule_id, who: str = '') -> dict:
+    def delete(self, rule_id, who: str = '', expect=None) -> dict:
+        """ expect: as update - a rule changed meanwhile is not deleted """
         refused = self._refuse_builtin(rule_id)
         if refused:
             return refused
@@ -409,6 +417,8 @@ class RuleApi:
             idx = self._find(rules, rule_id)
             if idx is None:
                 return _result(False, 'not found', rule_id)
+            if self._changed(rules[idx], expect):
+                return _result(False, 'changed meanwhile', rule_id)
             rule = rules.pop(idx)
             return self._write(rules, 'rule_del', who, rule)
 

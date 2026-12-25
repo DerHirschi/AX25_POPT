@@ -10,6 +10,8 @@ from unittest.mock import patch
 
 from cfg.string_tab_converse import STR_TABLE_CONVERSE, _WINDOW
 from gui.converse_win import model
+import converse.converse_ui_port as CP
+from converse_win_facade import use_facade
 from tests import test_converse_links as tl
 
 
@@ -29,7 +31,7 @@ class TestModel(unittest.TestCase):
         self.A.lc.engine.login('ua', 'MD1AAA', sent.append)
         self.B.lc.engine.login('ub', 'MD2BBB', sent.append, channel=5)
         self.wire.pump()
-        data = model.collect(self.A.lc)
+        data = CP.collect(self.A.lc)
         links = model.link_rows(data, tr)
         self.assertEqual([r[:4] for r in links], [('md2nod', 'MD2NOD', tr('cv_mode_l2'), tr('cv_state_up'))])
         self.assertNotEqual(links[0][6], '-')       # PING/PONG time known
@@ -51,20 +53,20 @@ class TestModel(unittest.TestCase):
         out = self.A.lc._permlinks.get('md2nod').handle
         self.A.lc.engine.link_input(out, b'/\xff\x80DEST md1nod 5')     # our own name: loop
         self.wire.pump()
-        data = model.collect(self.A.lc)
+        data = CP.collect(self.A.lc)
         self.assertEqual(model.link_rows(data, tr)[0][3], tr('cv_state_locked'))
         stats = dict(model.stat_rows(data, tr))
         self.assertEqual((stats[tr('cw_st_loops')], stats[tr('cw_st_partner_loops')]), ('1', 'md2nod 1'))
         self.assertEqual(model.condition_rows(data, tr)[0][1], 'Partner md2nod: locked (loop detected)')
         self.A.lc.disconnect_link('md2nod')         # held and locked: the hold is shown
-        data = model.collect(self.A.lc)
+        data = CP.collect(self.A.lc)
         self.assertEqual(model.link_rows(data, tr)[0][3], tr('cv_state_held'))
         self.assertEqual(model.condition_rows(data, tr)[0][1],
                          'Partner md2nod: disconnected by the sysop until "Reconnect"')
         self.assertIn(tr('cw_ev_held'), [h[1] for h in model.history_rows(data, 'md2nod', tr)])
 
     def test_no_converse(self):
-        self.assertIsNone(model.collect(None))
+        self.assertIsNone(CP.collect(None))
         for fnc in (model.link_rows, model.dest_rows, model.stat_rows, model.condition_rows):
             self.assertEqual(fnc(None, tr), [])
         self.assertEqual(model.history_rows(None, 'x', tr), [])
@@ -142,9 +144,9 @@ class TestWindow(unittest.TestCase):
         self.tk_root = _tk_root()
         self.addCleanup(self.tk_root.destroy)
         self.manager = SimpleNamespace(converse_win=None)
-        ph = SimpleNamespace(get_loConverse=lambda: self.A.lc)
-        self.root_win = SimpleNamespace(main_win=self.tk_root, toplevel_manager=self.manager,
-                                        get_PH_mainGUI=lambda: ph)
+        self.conv_now = self.A.lc       # R64: the window reads it over the facade
+        use_facade(self, lambda: self.conv_now)
+        self.root_win = SimpleNamespace(main_win=self.tk_root, toplevel_manager=self.manager)
 
     tick = tl.TestTransport.tick
     connect = tl.TestTransport.connect
@@ -196,7 +198,7 @@ class TestWindow(unittest.TestCase):
         self.assertTrue(self.pump(lambda: not self.A.lc.engine._trace_subs))
 
     def test_without_converse(self):
-        self.root_win.get_PH_mainGUI = lambda: SimpleNamespace(get_loConverse=lambda: None)
+        self.conv_now = None
         win = self.open()
         win._refresh()
         self.assertEqual(win._state.cget('text'), win._tr('cw_no_converse'))

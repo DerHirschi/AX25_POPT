@@ -135,6 +135,17 @@ class RightsTabTest(unittest.TestCase):
         self.assertFalse(set(self.base.rights['no_login']) & set(CLI_FUNCTION_RIGHTS))
         self.assertTrue(set(self.base.rights['no_login']) <= basic | {'all'})
 
+    def test_userdb_sync_is_prp_admin_only(self):
+        """ R64 (PRP>KOORDINATION-162): the PRP right userdb_sync (user DB sync, OPT 29) has the level admin -
+        'extended' with 'all' after the login must not show it either (same rule as prp_admin) """
+        import gui.UserDB.guiUserDB_rights as tab_mod
+        self.assertIn('userdb_sync', tab_mod.PRP_ADMIN_ONLY)
+        try:
+            from prp.prp_const import PRP_FNC_USERDB_SYNC
+        except ImportError:         # DEV-PRP's constant is not merged yet (feature/prp-r64-uds1)
+            return
+        self.assertEqual(PRP_FNC_USERDB_SYNC, 'userdb_sync')
+
     def test_prp_admin_only_with_level_admin_or_own_rights(self):
         """ RECHTE>USERDB-3: 'extended' has 'all' after the login, but PRP admin needs the level 'admin'
         (_prp_admin_allowed). The boxes must not show it, else one click (-> Custom) stores prp_admin. """

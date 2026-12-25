@@ -83,6 +83,8 @@ class BBSGeneralSettings(SettingsTab):
         # coordination: say it plainly, an empty list means the web sends no bulletins
         ttk.Label(web, text=self._get('bbs_web_bl_dist_empty'), wraplength=360, justify='left') \
             .grid(row=row, column=0, columnspan=2, sticky='w')
+        # UDB GET (PRIO 91 S3f): the right column has room (the left one is the higher, BBS-134)
+        self._check(web, 'udb_get_enabled', form['udb_get_enabled'], row + 1)
         self._build_mid(mid)
 
     def _copy_entry(self, frame, value):

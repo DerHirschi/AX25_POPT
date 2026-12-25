@@ -25,11 +25,10 @@ from collections.abc import Mapping
 from tkinter import messagebox, ttk
 
 from cfg.logger_config import logger
-from gui.guiMain import incoming_mode
+from gui.guiMain import incoming_mode, sound_access
 from gui.guiMain.incoming_mode import MODE_ALLOW, MODE_REJECT
 from gui.guiMain.ui_access import core_call_result, core_call_then, snapshot
 from gui.routing.common import Tooltip
-from sound.popt_sound import SOUND
 
 # compact rows: the themes pad check buttons differently (clam ~30 px a row) - the tab has ~130 px at 1280x720
 CHECK_STYLE = 'SideGlobal.TCheckbutton'
@@ -279,12 +278,21 @@ class GlobalTab:
         menu.add_radiobutton(label=self._tr('gtab_glb_voice_local'), value=False,
                              variable=self._root.setting_sprech_gtts, command=self._root.set_google_voice)
         menu.add_radiobutton(label=self._tr('sprech_gtts'), value=True, variable=self._root.setting_sprech_gtts,
-                             command=self._root.set_google_voice,
-                             state='normal' if SOUND.is_gTTS() else 'disabled')
+                             command=self._root.set_google_voice)
+        # R63 S2: gTTS installed comes from the snapshot sound.state (before: SOUND.is_gTTS()), asked again on
+        # every opening - at start-up the snapshot may not be there yet
+        menu.configure(postcommand=lambda: self._voice_menu_state(menu))
+        self._voice_menu_state(menu)
         btn['menu'] = menu
         btn.pack(side='left', padx=(2, 0))
-        Tooltip(btn, self._tr('gtab_glb_voice_tip'))
+        # GUI-195: say before the choice that the Google voice sends the spoken texts to Google
+        Tooltip(btn, f"{self._tr('gtab_glb_voice_tip')}\n{self._tr('gtab_glb_voice_google')}")
         return box
+
+    def _voice_menu_state(self, menu):
+        """ the Google voice can be chosen only with gTTS installed at the core """
+        ok = sound_access.state(self._root)['gtts_ok']
+        menu.entryconfigure(1, state='normal' if ok else 'disabled')
 
     def _svc(self, parent, name, key, tip):
         box = self._check(parent, self._tr(key), self.svc_vars[name], lambda n=name: self._on_service(n))

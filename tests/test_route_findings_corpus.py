@@ -10,6 +10,7 @@ from types import SimpleNamespace
 
 from core.statistics import route_findings as rf
 from tests.route_findings_corpus import ENV, EXCERPT, analyse, corpus_path
+from tests.stats_facade_fake import stats_facade
 
 ME = 'MD001Q'           # the observed node of the corpus
 _RESULTS = {}
@@ -107,7 +108,7 @@ class TestExcerptWindow(unittest.TestCase):
         self.hub.register(FakeNetRom(res['neighbours'], routes))
         core = SimpleNamespace(get_statistics=lambda: self.hub)
         self.root_win = SimpleNamespace(main_win=self.root, toplevel_manager=SimpleNamespace(),
-                                        get_PH_mainGUI=lambda: core)
+                                        get_ui_client=lambda: stats_facade(core))     # R64 S2: stats.*
         from gui.route_audit.window import RouteAuditWindow
         self.win = RouteAuditWindow(self.root_win)
         self.expect_unknown = sum(1 for r in routes if rf.hops_state(r[-1]) == 'unknown')

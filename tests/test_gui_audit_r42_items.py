@@ -14,6 +14,8 @@ from gui.guiMain import guiMain as gm
 from gui.guiMain.frames import guiMain_TabbedSideFrame as side_mod
 from sound import popt_sound
 from sound.null_sound import NullSound
+from gui.guiMain.sound_access import STATE_OFF
+from tests.gui_sound_fake import CoreSound
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -53,23 +55,34 @@ class TestSilentHint(unittest.TestCase):
         root = SimpleNamespace(setting_sound=_Var(on), hint_silent=mock.Mock())
         return SimpleNamespace(_root_class=root)
 
-    def test_sound_switch_on_without_player_says_it(self):
-        snd = SimpleNamespace(master_sound_on=False, player_available=lambda: False)
-        with mock.patch.object(side_mod, 'SOUND', snd):
-            side = self.side(True)
+    def chk_sound(self, side, player_ok, answered=True):
+        """ R63 S2: _chk_sound sends sound.set over sound_access; the fake answers with the new state """
+        sent = []
+
+        def set_flags(owner, done, **flags):
+            sent.append((owner, flags))
+            if answered:
+                done(dict(STATE_OFF, sound_on=flags['sound_on'], player_ok=player_ok), '')
+            else:
+                done(None, 'refused')
+            return True
+        with mock.patch.object(side_mod.sound_access, 'set_flags', set_flags):
             side_mod.SideTabbedFrame._chk_sound(side)
-        self.assertTrue(snd.master_sound_on)                        # the switch stays as chosen
+        return sent
+
+    def test_sound_switch_on_without_player_says_it(self):
+        side = self.side(True)
+        sent = self.chk_sound(side, player_ok=False)
+        self.assertEqual(sent, [(side._root_class, {'sound_on': True})])     # the switch stays as chosen
         side._root_class.hint_silent.assert_called_once_with('Sound', 'sound_no_player')
 
     def test_sound_switch_with_player_or_off_quiet(self):
-        snd = SimpleNamespace(master_sound_on=False, player_available=lambda: True)
-        with mock.patch.object(side_mod, 'SOUND', snd):
-            side = self.side(True)
-            side_mod.SideTabbedFrame._chk_sound(side)
-            side.__dict__['_root_class'].setting_sound.set(False)
-            snd.player_available = lambda: False
-            side_mod.SideTabbedFrame._chk_sound(side)
-        self.assertFalse(snd.master_sound_on)
+        side = self.side(True)
+        self.chk_sound(side, player_ok=True)
+        side._root_class.setting_sound.set(False)
+        self.assertEqual(self.chk_sound(side, player_ok=False), [(side._root_class, {'sound_on': False})])
+        side._root_class.setting_sound.set(True)
+        self.chk_sound(side, player_ok=False, answered=False)       # refused: no state, no hint
         side._root_class.hint_silent.assert_not_called()
 
     def gui(self, on):
@@ -78,18 +91,20 @@ class TestSilentHint(unittest.TestCase):
                                guiChannels=mock.Mock(), hint_silent=mock.Mock(), _getTabStr=lambda k: k)
 
     def test_speech_switch_on_without_voice_says_it(self):
-        snd = SimpleNamespace(master_sprech_on=False, speech_available=lambda: False)
-        with mock.patch.object(gm, 'SOUND', snd):
-            g = self.gui(True)
-            gm.PoPT_GUI_Main.chk_master_sprech_on(g)
-        self.assertTrue(snd.master_sprech_on)
+        sound = CoreSound(speech_on=False, speech_ok=False).patch(self)        # R63 S2: sound.set of the core
+        g = self.gui(True)
+        gm.PoPT_GUI_Main.chk_master_sprech_on(g)
+        self.assertEqual(sound.sets, [{'speech_on': True}])
         g.hint_silent.assert_called_once_with('gtab_glb_speech', 'sprech_no_voice')
 
-    def test_speech_with_voice_quiet(self):
-        snd = SimpleNamespace(master_sprech_on=False, speech_available=lambda: True)
-        with mock.patch.object(gm, 'SOUND', snd):
-            g = self.gui(True)
-            gm.PoPT_GUI_Main.chk_master_sprech_on(g)
+    def test_speech_with_voice_or_off_quiet(self):
+        sound = CoreSound(speech_on=False, speech_ok=True).patch(self)
+        g = self.gui(True)
+        gm.PoPT_GUI_Main.chk_master_sprech_on(g)
+        sound.st['speech_ok'] = False
+        g.setting_sprech.set(False)
+        gm.PoPT_GUI_Main.chk_master_sprech_on(g)
+        self.assertEqual(sound.sets, [{'speech_on': True}, {'speech_on': False}])
         g.hint_silent.assert_not_called()
 
     def test_hint_shows_the_text(self):

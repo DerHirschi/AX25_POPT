@@ -63,3 +63,421 @@ def _reload(core):
     if conv is None:
         raise JobFailed('no converse running')
     conv.reload_cfg()
+
+
+# ====================================================================================== converse window (R64)
+# The converse window (gui/converse_win) over the facade (KOORDINATION R64, SECURITY>GUI-2-16):
+#     query    converse.win_state()        admin, slow: the window's picture (gui.converse_win.model.collect before)
+#     query    converse.win_view()         operator, slow: the same without addresses (link host/addr, host ban values)
+#     query    converse.trace(since)       admin: the protocol trace {seq, entries, dropped, more}; user texts, memory only
+#     command  converse.trace_off()        admin: unsubscribe and empty the trace now
+#     commands (result {'ok', 'text'}, who always LocalConverse.console_call(), never from the client):
+#              converse.link_ping(name) operator; link_reconnect, link_disconnect, links_restart, console(line),
+#              kick(call, reason), roles_set(admins, chanops), admin_needs_sys(on), guard_set(rates, filters),
+#              ban_set(kind, value, reason, minutes, on) admin
+# LocalConverse audits bans, roles, kick and admin_needs_sys itself; the facade audits the link actions and guard_set
+# (security 'converse', no texts). The console line is never audited nor logged.
+import re
+import threading
+import time
+
+from core.ui_port.dualport import SeqRing
+
+CONSOLE_MAX = 256
+CALL_MAX = 9
+NAME_MAX = 32               # a link partner's name
+LIST_MAX = 32               # calls per roles list
+REASON_MAX = 80             # cfg.converse_cfg.GUARD_REASON_LEN, kick as LocalConverse
+BAN_VALUE_MAX = 64
+BAN_MINUTES_MAX = 525600    # a year
+TRACE_MAX = 500             # lines kept, as the window
+TRACE_IDLE_S = 30.0         # no read for this long: unsubscribed and emptied
+_CALL_RE = re.compile(r'^[A-Za-z0-9]{1,6}(-[0-9]{1,2})?$')
+
+
+def _need(core):
+    conv = _conv(core)
+    if conv is None:
+        raise JobFailed('no converse running')
+    return conv
+
+
+def _id_text(value):
+    """ snapshot.links[].id: the uid of a connection (host links), never repr() of the object """
+    if value is None or type(value) in (str, int, float, bool):
+        return value
+    return str(getattr(value, 'uid', '') or '')
+
+
+def collect(conv) -> dict:
+    """ the window's picture (was gui.converse_win.model.collect); None without a converse. A part the converse
+        cannot give (an older one, a broken row) is its default, as converse.state """
+    if conv is None:
+        return None
+    engine = getattr(conv, 'engine', None)
+    rows = _read(getattr(conv, 'link_rows', None), [])
+    snap = _read(getattr(engine, 'snapshot', None), {})
+    for link in snap.get('links', []):
+        if isinstance(link, dict) and 'id' in link:
+            link['id'] = _id_text(link['id'])
+    history = getattr(conv, 'link_history', None)
+    clock = getattr(engine, '_clock', None)
+    return _lists({'snapshot':   snap,
+                   'rows':       rows,
+                   'status':     _read(getattr(conv, 'host_status', None), {}),
+                   'conditions': _read(getattr(conv, 'conditions', None), []),
+                   'history':    {r['name']: _read(lambda n=r['name']: history(n), [])
+                                  for r in rows if callable(history) and isinstance(r, dict) and 'name' in r},
+                   'guard':      _read(getattr(conv, 'guard_state', None), {}),
+                   'roles':      _read(getattr(conv, 'roles', None), {}),
+                   'now':        clock() if callable(clock) else 0.0})     # 0.0: no engine clock (stand-ins)
+
+
+def _redact_ban(ban):
+    if isinstance(ban, dict) and ban.get('kind') == 'host':
+        ban = dict(ban, value='')
+    return ban
+
+
+def _no_addr(row):
+    """ a partner row without its address: no 'host' (name or address of the partner) and no 'addr' (TCP) """
+    if not isinstance(row, dict):
+        return row
+    return {k: v for k, v in row.items() if k not in ('host', 'addr')}
+
+
+def redact(pic: dict) -> dict:
+    """ the picture for operator (SECURITY>GUI-2-16 SOLL 1): no value of a host ban, and no key the leak rule counts
+        as an address (link host/addr, own hostname, remote users' host: stricter than SOLL 1, one rule); addresses
+        in free texts (reason, error) masked (KANN 2) """
+    if not isinstance(pic, dict):
+        return pic
+    pic = dict(pic)
+    pic['rows'] = [_no_addr(r) for r in pic.get('rows', [])]
+    guard = dict(pic.get('guard') or {})
+    guard['bans'] = [_redact_ban(b) for b in guard.get('bans', [])]
+    if isinstance(guard.get('cfg'), dict):
+        guard['cfg'] = dict(guard['cfg'], bans=[_redact_ban(b) for b in guard['cfg'].get('bans', [])])
+    pic['guard'] = guard
+    return _strip_addr_keys(pic)
+
+
+def _strip_addr_keys(value):
+    """ every key the leak rule counts as an address (core/ui_port/leaks.ADDR_KEY: host, addr, hostname ...) left
+        out, at any depth - the same rule the facade contract test applies below admin """
+    from core.ui_port.leaks import ADDR_KEY
+    if isinstance(value, dict):
+        return {k: _strip_addr_keys(v) for k, v in value.items() if not (isinstance(k, str) and ADDR_KEY.search(k))}
+    if isinstance(value, list):
+        return [_strip_addr_keys(v) for v in value]
+    if isinstance(value, str):
+        return mask_addresses(value)
+    return value
+
+
+# an IPv4 address (with net or port), an IPv6 address ([..]:port too): free texts of errors (reason, error)
+_ADDR_TEXT = re.compile(r'\[?(?<![\w:.])(?:(?:\d{1,3}\.){3}\d{1,3}(?:/\d{1,2})?'
+                        r'|(?:[0-9A-Fa-f]{0,4}:){2,7}[0-9A-Fa-f]{0,4})(?![\w.])\]?(?::\d{1,5})?')
+
+
+def mask_addresses(text: str) -> str:
+    """ KANN 2 (SECURITY>GUI-2-17): addresses in a free text (an error 'host:port' in a link's reason) become the
+        installation's host mask (cfg.log_helpers.mask_host) - also a later error text never leaks one to operator """
+    if not text or not any(c.isdigit() for c in text):
+        return text
+    from cfg.log_helpers import mask_host
+
+    def one(m):
+        found = m.group(0)
+        core_ = found.strip('[]').rsplit(']', 1)[0]
+        if '.' in found:
+            return mask_host(found)                     # IPv4 (net, port)
+        if '::' in core_ or any(c in 'abcdefABCDEF' for c in core_):
+            return mask_host(found)                     # IPv6; a time of day 12:30:45 stays
+        return found
+    return _ADDR_TEXT.sub(one, text)
+
+
+@query('converse.win_state', role='admin', local_only=True, slow=True)
+def _win_state(core):
+    """ the converse window's picture: engine snapshot, link rows, host status, conditions, link history, guard
+        (with bans), roles, clock; None without a running converse """
+    conv = _conv(core)
+    return None if conv is None else collect(conv)
+
+
+@query('converse.win_view', role='operator', local_only=True, slow=True)
+def _win_view(core):
+    """ converse.win_state without addresses: no link host/addr, host ban values empty """
+    conv = _conv(core)
+    return None if conv is None else redact(collect(conv))
+
+
+# ------------------------------------------------------------------ trace
+class _Trace:
+    """ the protocol trace of the window: subscribed with the first read, unsubscribed and emptied after
+        TRACE_IDLE_S without a read, on trace_off and when the converse changes. Memory only """
+
+    def __init__(self, start_watch=None):
+        self.ring = SeqRing(TRACE_MAX)
+        self.engine = None
+        self.last_read = 0.0
+        self.watch = None               # the idle watch thread; set and cleared only under _lock
+        self._start_watch = start_watch     # start_watch(trace) -> a started thread
+        self._lock = threading.Lock()
+
+    def add(self, when, direction, link, line):
+        self.ring.extend([{'time': when, 'dir': str(direction), 'link': str(link or ''), 'line': str(line)}])
+
+    def read(self, engine, since, now=None):
+        now = time.monotonic() if now is None else now
+        with self._lock:
+            if self.engine is not engine:
+                self._off()
+                if engine is not None:
+                    engine.trace_subscribe(self.add)
+                    self.engine = engine
+            if self.engine is not None and self.watch is None and self._start_watch is not None:
+                # KANN 1 (SECURITY>GUI-2-17): a subscription never stays without its watch - the watch ends only
+                # under this lock (watch_ends), so it cannot end between this check and the subscribe
+                self.watch = self._start_watch(self)
+            self.last_read = now
+        return self.ring.read(since)
+
+    def _off(self):
+        if self.engine is not None:
+            try:
+                self.engine.trace_unsubscribe(self.add)
+            finally:
+                self.engine = None
+        self.ring.clear()
+
+    def off(self):
+        with self._lock:
+            self._off()
+
+    def watch_ends(self, now=None) -> bool:
+        """ the watch asks whether it may end: nothing subscribed; then it is gone (under the lock) """
+        with self._lock:
+            if self.engine is None:
+                self.watch = None
+                return True
+            return False
+
+    def idle_check(self, now=None):
+        now = time.monotonic() if now is None else now
+        with self._lock:
+            if self.engine is not None and now - self.last_read > TRACE_IDLE_S:
+                self._off()
+
+
+def trace_of(core) -> _Trace:
+    tr = getattr(core, '_converse_win_trace', None)
+    if tr is None:
+        tr = _Trace(lambda t: _start_idle_watch(core, t))
+        core._converse_win_trace = tr
+    return tr
+
+
+def _start_idle_watch(core, tr):
+    """ called by _Trace.read under its lock when it subscribes without a watch """
+    def watch():
+        while getattr(core, '_converse_win_trace', None) is tr:
+            time.sleep(TRACE_IDLE_S / 3)
+            tr.idle_check()
+            if tr.watch_ends():
+                return              # nothing subscribed: the next subscribe starts a new watch
+        tr.watch_ends()
+    thread = threading.Thread(target=watch, name='PoPT-ConverseTrace-Idle', daemon=True)
+    thread.start()
+    return thread
+
+
+@query('converse.trace', role='admin', local_only=True, args={'since': (int, 0)})
+def _trace(core, since):
+    """ the protocol trace since a sequence number: {seq, entries: [{time, dir, link, line}], dropped, more}.
+        Holds user texts: memory only, never a log or a file """
+    tr = trace_of(core)
+    conv = _conv(core)
+    return tr.read(getattr(conv, 'engine', None), since)
+
+
+@command('converse.trace_off', role='admin', local_only=True, key='')
+def _trace_off(core):
+    """ unsubscribe the trace and empty it now (the window closes or switches the trace off) """
+    tr = getattr(core, '_converse_win_trace', None)
+    if tr is not None:
+        tr.off()
+
+
+# ------------------------------------------------------------------ commands
+def _answer(res) -> dict:
+    try:
+        ok, text = res
+    except (TypeError, ValueError):
+        ok, text = bool(res), ''
+    return {'ok': bool(ok), 'text': str(text or '')[:400]}
+
+
+def _audit(action, who, result, **detail):
+    from cfg.logger_config import logger
+    try:
+        from core.security import get_security
+        get_security().audit('converse', action, call=str(who or ''), result=result, **detail)
+    except Exception as ex:
+        logger.error(f"Converse: audit of {action} failed: {ex!r}")
+
+
+def _run(core, fnc, *args, audit=None, with_who=False, **detail):
+    conv = _need(core)
+    who = conv.console_call()
+    try:
+        res = _answer(getattr(conv, fnc)(*args, who=who) if with_who else getattr(conv, fnc)(*args))
+    except Exception:
+        if audit:
+            _audit(audit, who, 'error', **detail)
+        raise
+    if audit:
+        _audit(audit, who, 'ok' if res['ok'] else 'refused', **detail)
+    return res
+
+
+def _text(value, limit, what):
+    value = str(value)
+    if len(value) > limit:
+        raise JobFailed(f'{what} longer than {limit} characters')
+    return value
+
+
+def _name(name):
+    name = _text(name, NAME_MAX, 'name')
+    if not name or not name.isprintable():
+        raise JobFailed('bad link name')
+    return name
+
+
+def _call(call):
+    call = _text(call, CALL_MAX, 'call')
+    if not _CALL_RE.match(call):
+        raise JobFailed(f'bad call {call!r}')
+    return call
+
+
+def _printable(value, limit):
+    return ''.join(c for c in str(value or '') if c.isprintable())[:limit]
+
+
+def _calls(value):
+    if value is None:
+        return None
+    if not isinstance(value, list) or len(value) > LIST_MAX:
+        raise JobFailed(f'a list of at most {LIST_MAX} calls')
+    return [_call(c) for c in value]
+
+
+@command('converse.link_ping', role='operator', local_only=True, result=True, args={'name': str})
+def _link_ping(core, name):
+    """ PING to a host link partner now (no change) """
+    return _run(core, 'ping_link', _name(name))
+
+
+@command('converse.link_reconnect', role='admin', local_only=True, result=True, args={'name': str})
+def _link_reconnect(core, name):
+    """ dial a host link partner again """
+    name = _name(name)
+    return _run(core, 'reconnect_link', name, audit='link_reconnect', partner=name)
+
+
+@command('converse.link_disconnect', role='admin', local_only=True, result=True, args={'name': str})
+def _link_disconnect(core, name):
+    """ hold a host link (disconnect, no redial) """
+    name = _name(name)
+    return _run(core, 'disconnect_link', name, audit='link_disconnect', partner=name)
+
+
+@command('converse.links_restart', role='admin', local_only=True, result=True, key='')
+def _links_restart(core):
+    """ restart all host links """
+    return _run(core, 'restart_links', audit='links_restart')
+
+
+@command('converse.console', role='admin', local_only=True, result=True, key='', args={'line': str})
+def _console(core, line):
+    """ one host command line to the engine under the console call (not audited, not logged) """
+    line = _text(line, CONSOLE_MAX, 'line')
+    if any(not c.isprintable() and c != '\t' for c in line):
+        raise JobFailed('control characters in the line')
+    conv = _need(core)
+    return _answer(conv.console(conv.console_call(), line))
+
+
+@command('converse.kick', role='admin', local_only=True, result=True,
+         args={'call': str, 'reason': (str, '')})
+def _kick(core, call, reason):
+    """ remove a local user from the converse (LocalConverse audits it) """
+    return _run(core, 'kick_user', _call(call), _printable(reason, REASON_MAX), with_who=True)
+
+
+@command('converse.roles_set', role='admin', local_only=True, result=True, key='',
+         args={'admins': (list, None), 'chanops': (list, None)})
+def _roles_set(core, admins, chanops):
+    """ converse admins and fixed channel operators (None: unchanged; LocalConverse audits each change) """
+    if chanops is not None:
+        if not isinstance(chanops, list) or len(chanops) > LIST_MAX:
+            raise JobFailed(f'a list of at most {LIST_MAX} channel operators')
+    return _run(core, 'set_roles', _calls(admins), _chanops(chanops), with_who=True)
+
+
+def _chanops(value):
+    """ [{'call', 'channel'}, ...] as LocalConverse.roles gives them """
+    if value is None:
+        return None
+    out = []
+    for item in value:
+        if not isinstance(item, dict) or type(item.get('channel')) is not int:
+            raise JobFailed("a channel operator is {'call', 'channel'}")
+        out.append({'call': _call(item.get('call', '')), 'channel': item['channel']})
+    return out
+
+
+@command('converse.admin_needs_sys', role='admin', local_only=True, result=True, key='', args={'on': bool})
+def _admin_needs_sys(core, on):
+    """ converse admins need the node sysop right (LocalConverse audits it) """
+    return _run(core, 'set_admin_needs_sys', bool(on), with_who=True)
+
+
+@command('converse.guard_set', role='admin', local_only=True, result=True, key='',
+         args={'rates': (dict, None), 'filters': (list, None)})
+def _guard_set(core, rates, filters):
+    """ protection: rate limits (GUARD_RANGES) and filters (the engine checks regex_risky) """
+    from cfg.converse_cfg import GUARD_FILTERS_MAX, GUARD_PATTERN_LEN, GUARD_RANGES
+    if rates is not None:
+        for key, value in rates.items():
+            if key not in GUARD_RANGES:
+                raise JobFailed(f'unknown rate {key!r}')
+            low, high = GUARD_RANGES[key]
+            if type(value) is not int or not low <= value <= high:
+                raise JobFailed(f'{key}: a whole number {low}..{high}')
+    if filters is not None and len(filters) > GUARD_FILTERS_MAX:
+        raise JobFailed(f'at most {GUARD_FILTERS_MAX} filters')
+    for f in filters or ():
+        if not isinstance(f, dict):
+            raise JobFailed('a filter is a dict')
+        for value in f.values():
+            if isinstance(value, str) and len(value) > GUARD_PATTERN_LEN:
+                raise JobFailed(f'a filter text is longer than {GUARD_PATTERN_LEN} characters')
+    return _run(core, 'set_guard_rules', rates, filters, with_who=True, audit='guard_set',
+                rates=len(rates or {}), filters=-1 if filters is None else len(filters))
+
+
+@command('converse.ban_set', role='admin', local_only=True, result=True,
+         args={'kind': str, 'value': str, 'reason': (str, ''), 'minutes': (int, 0), 'on': (bool, True)},
+         choices={'kind': ('host', 'call', 'channel')})
+def _ban_set(core, kind, value, reason, minutes, on):
+    """ set or lift a ban (LocalConverse audits it over the engine hook) """
+    value = _text(value, BAN_VALUE_MAX, 'value')
+    if not value or not value.isprintable():
+        raise JobFailed('bad ban value')
+    if not 0 <= minutes <= BAN_MINUTES_MAX:
+        raise JobFailed(f'minutes 0..{BAN_MINUTES_MAX}')
+    return _run(core, 'ban_set', kind, value, _printable(reason, REASON_MAX), minutes, bool(on), with_who=True)

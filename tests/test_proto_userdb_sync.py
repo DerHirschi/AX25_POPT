@@ -72,7 +72,8 @@ class TestUds1Conformance(unittest.TestCase):
                     self.assertEqual(len(recs), len(msg.records))
                     for a, b in zip(recs, msg.records):
                         self.assertEqual(a.call, b.call)
-                        self.assertEqual([(f.key, f.value, f.ts, f.src, f.hops, f.origin or SENDER)
+                        # 2.2 S3: times go over the wire in whole minutes (floor); the field time is minute x 60
+                        self.assertEqual([(f.key, f.value, int(f.ts) // 60 * 60, f.src, f.hops, f.origin or SENDER)
                                           for f in a.fields],
                                          [(f.key, f.value, f.ts, f.src, f.hops, f.origin) for f in b.fields])
                     self.assertEqual(bool(key), msg.signed)
@@ -82,26 +83,26 @@ class TestUds1Conformance(unittest.TestCase):
             self.assertEqual(n, uds1.from36(uds1.to36(n)))
 
     def test_header_rules(self):
-        good = b'UDS1 DATA MD2TWB 1798000000\n'
+        good = b'UDS1 DATA MD2TWB %s\n' % uds1.to36(T0).encode()
         self.assertEqual('DATA', uds1.decode(good).kind)
         for bad, reason in ((b'UDS2 DATA MD2TWB 1\n', 'version'), (b'UDS1 XXX MD2TWB 1\n', 'header'),
                             (b'UDS1 DATA md2twb 1\n', 'header'), (b'UDS1 DATA MD2TWB -1\n', 'header'),
                             (b'UDS1 DATA MD2TWB 1 n=1 n=1\n', 'header'), (b'UDS1 DATA MD2TWB 1', 'header'),
                             (b'UDS1 DATA MD2TWB 1 ' + b'a=' + b'x' * 600 + b'\n', 'header'),
                             (b'UDS1 REQ MD2TWB 1\nbody', 'body'), (b'UDS1 DATA MD2TWB 1 n=2\nMD5TWU\t@0UNx\n', 'count'),
-                            (b'UDS1 DATA MD2TWB 1 z=1 k=7\nxx', 'dictionary'),
+                            (b'UDS1 DATA MD2TWB 1 z=7\nxx', 'dictionary'),
                             (b'UDS1 DATA MD2TWB 1 z=1\nnot deflate', 'inflate')):
             with self.assertRaises(uds1.UDSError) as cm:
                 uds1.decode(bad)
             self.assertEqual(reason, cm.exception.reason, bad[:40])
 
     def test_signature_bound_to_header_and_body(self):
-        wire = uds1.encode('DATA', SENDER, T0, {'r': '1-2'}, [rand_record(rng('sig'))], key=KEY)
+        wire = uds1.encode('DATA', SENDER, T0, {'r': '2'}, [rand_record(rng('sig'))], key=KEY)
         self.assertTrue(uds1.decode(wire, KEY).signed)
         with self.assertRaises(uds1.UDSError):
             uds1.decode(wire, b'other key')
         with self.assertRaises(uds1.UDSError):
-            uds1.decode(wire.replace(b'r=1-2', b'r=1-3'), KEY)
+            uds1.decode(wire.replace(b'r=2', b'r=3'), KEY)
         with self.assertRaises(uds1.UDSError):
             uds1.decode(wire[:-1] + bytes([wire[-1] ^ 1]), KEY)
         unsigned = uds1.encode('DATA', SENDER, T0, {}, [rand_record(rng('sig'))])
@@ -124,7 +125,7 @@ class TestUds1Limits(unittest.TestCase):
         comp = zlib.compressobj(9, zlib.DEFLATED, -15)
         body = comp.compress(b'A' * 50_000_000) + comp.flush()
         for kind in ('DATA', 'FILE'):
-            wire = b'UDS1 %s MD2TWB 1798000000 z=1\n' % kind.encode() + body
+            wire = b'UDS1 %s MD2TWB %s z=2\n' % (kind.encode(), uds1.to36(T0).encode()) + body
             tracemalloc.start()
             t = time.monotonic()
             try:
@@ -140,12 +141,12 @@ class TestUds1Limits(unittest.TestCase):
         line = b'MD5TWU\t@0U\tNx\n'
         def z(body):
             return zlib.compress(body, 9)[2:-4]
-        ok = b'UDS1 DATA MD2TWB 1 z=1\n' + z(line * uds1.MAX_RECORDS)
+        ok = b'UDS1 DATA MD2TWB 1 z=2\n' + z(line * uds1.MAX_RECORDS)
         self.assertEqual(uds1.MAX_RECORDS, len(uds1.decode(ok).records))
         with self.assertRaises(uds1.UDSError):
-            uds1.decode(b'UDS1 DATA MD2TWB 1 z=1\n' + z(line * (uds1.MAX_RECORDS + 1)))
+            uds1.decode(b'UDS1 DATA MD2TWB 1 z=2\n' + z(line * (uds1.MAX_RECORDS + 1)))
         with self.assertRaises(uds1.UDSError):
-            uds1.decode(b'UDS1 FILE MD2TWB 1 z=1\n' + z(line * (uds1.FILE_MAX_RECORDS + 1)))
+            uds1.decode(b'UDS1 FILE MD2TWB 1 z=2\n' + z(line * (uds1.FILE_MAX_RECORDS + 1)))
 
     def test_plain_body_over_limit(self):
         with self.assertRaises(uds1.UDSError):
@@ -330,7 +331,7 @@ class TestUds1Merge(unittest.TestCase):
 
     def test_typ_sysop_never_taken_nor_exported(self):
         """ USERDB>TESTWACHE-2: TYP SYSOP is never exported and never taken over """
-        msg = uds1.decode(b'UDS1 DATA MD2TWB %d\nMD5TWS\t@0U\tTSYSOP\tNa\n' % T0)
+        msg = uds1.decode(b'UDS1 DATA MD2TWB %s\nMD5TWS\t@0U\tTSYSOP\tNa\n' % uds1.to36(T0).encode())
         items = self.merge.preview(self.db, msg, own_calls=('MD1TWA',), cap='W', now=NOW)
         self.merge.apply(self.db, items)
         ent = self.db.get_entry('MD5TWS', add_new=False)
@@ -344,7 +345,7 @@ class TestUds1Merge(unittest.TestCase):
 
     def test_far_times_clamped(self):
         lines = (b'MD5TWU\t@zzzzzzzzU\tNfuture\n', b'MD5TWV\t@-zzzzzzzzU\tNpast\n')
-        msg = uds1.decode(b'UDS1 DATA MD2TWB %d\n' % T0 + b''.join(lines))
+        msg = uds1.decode(b'UDS1 DATA MD2TWB %s\n' % uds1.to36(T0).encode() + b''.join(lines))
         items = self.merge.preview(self.db, msg, own_calls=('MD1TWA',), now=NOW)
         by = {it.call: it for it in items}
         self.assertLessEqual(by['MD5TWU'].ts, NOW)

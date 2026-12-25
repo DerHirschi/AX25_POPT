@@ -5,6 +5,8 @@ message ('MD2ABC wrote:'), and a signature below '-- ' are cut; at most QUOTE_MA
 bandwidth is small: an answer must not carry the whole history again. """
 import re
 
+from bbs.bbs_mail_footer import HUMAN as FOOTER_HUMAN, MACHINE as FOOTER_MACHINE, SEP as FOOTER_SEP, strip_footer
+
 QUOTE_MAX = 20
 QUOTE_PREFIX = '> '
 SIG_SEPARATOR = '-- '
@@ -16,6 +18,15 @@ _SUBJ_PREFIX = re.compile(r'^\s*((?:re|aw|fwd?|wg)\s*(?:\[\d+\])?\s*:\s*)+', re.
 
 def is_quote_line(line: str) -> bool:
     return line.lstrip().startswith('>')
+
+
+def is_quoted_footer_line(line: str) -> bool:
+    """ PRIO 90 (bbs_mail_fusszeile 3.3): a line of a quoted footer ('> ----...', '> ** This message is generated
+        with PoPT ...', '> PoPT: ...'); left out of every quote, also with cut_old off """
+    if not is_quote_line(line):
+        return False
+    rest = line.lstrip('> \t')
+    return rest == FOOTER_SEP or rest.startswith((FOOTER_HUMAN, FOOTER_MACHINE + ' '))
 
 
 def strip_signature(lines: list) -> list:
@@ -30,7 +41,9 @@ def own_text(body: str, cut_old: bool = True) -> list:
     """ the lines the author of this message wrote himself: no quotes of older messages, no quote heads before
         them, no signature; empty lines at both ends dropped. cut_old False (DEV-Config pms_quote): older quotes
         and their heads stay, only the signature goes """
-    lines = strip_signature(str(body or '').replace('\r\n', '\n').replace('\r', '\n').split('\n'))
+    text = str(body or '').replace('\r\n', '\n').replace('\r', '\n')
+    text = strip_footer(text.replace('\n', '\r')).replace('\r', '\n')     # PRIO 90: the mail's own footer
+    lines = strip_signature([ln for ln in text.split('\n') if not is_quoted_footer_line(ln)])
     out = []
     for i, line in enumerate(lines):
         if cut_old and is_quote_line(line):

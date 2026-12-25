@@ -138,11 +138,26 @@ class TestMessageCenterFit(_ab._Base):
                                  toplevel_manager=SimpleNamespace(newPMS_MSG_win=None),
                                  on_bbsTab_select=lambda *_a: None)
         bad = []
+        # R64 PRIO 90 E6: with the grey mail footer preview (the longest form: version, machine line, extra line)
+        from gui.guiMain import ui_access
+        block = ('\r\r' + '-' * 40 + '\r** This message is generated with PoPT 2.127.80\r'
+                 'PoPT: v=1 sw=2.127.80 cs=4 f=7N\r' + 'X' * 79 + '\r')
+        query0 = ui_access.core_query_then
+
+        def core_query_then(owner, name, done, /, **args):
+            if name == 'bbs.footer_preview':
+                done(True, '', {'text': block, 'on': True})
+                return -1
+            return query0(owner, name, done, **args)
+        patch = mock.patch('gui.guiMain.ui_access.core_query_then', core_query_then)
+        patch.start()
+        self.addCleanup(patch.stop)
 
         def check(theme, lang):
             win = BBS_newMSG(parent, {'flag': 'E', 'typ': 'P', 'from_call': 'MD1HST', 'to_call': 'MD2ABC',
                                       'to_bbs': 'MD2BBS', 'subject': 'Wochenrunde', 'msg': 'Hallo'})
             win.update()
+            self.assertTrue(win._footer_lbl.winfo_ismapped())
             own = (win.winfo_width(), win.winfo_height())
             bad.extend(dict(r, win='compose', theme=theme, lang=lang)
                        for r in guiCL_fit.fit_report(win, sizes=self.sizes(win, own=_minsize(win) or own)))

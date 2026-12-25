@@ -11,6 +11,7 @@ from gui.gui_classes.f_keys import f_key_number, ftext_binds
 from gui.bbs_gui.bbs_MSGcenter_gui.msg_charset import ENC_AUTO, decode_body, out_encoding
 from fnc.gui_fnc import get_typed, detect_pressed
 from gui.guiMain import ui_access
+from gui.msgcenter.footer_preview import FooterPreview
 from fnc.os_fnc import is_linux
 from fnc.str_fnc import format_number, zeilenumbruch, zeilenumbruch_lines, get_strTab
 from gui.guiMsgBoxes import open_file_dialog, save_file_dialog, WarningMsg
@@ -203,6 +204,7 @@ class BBS_newMSG(tk.Toplevel):
         #####################
         # Text Frame
         self._text = None
+        self._footer_lbl = None
         self._init_txt_frame(frame_unten)
         #####################
         # Footer Frame
@@ -216,6 +218,14 @@ class BBS_newMSG(tk.Toplevel):
 
         if self._reply_msg:
             self._init_data_f_reply()
+        # PRIO 90 E6: the mail footer the core adds at sending, grey below the text (never in it)
+        self._footer = FooterPreview(lambda name, done, **args: ui_access.core_query_then(self._owner, name, done,
+                                                                                           **args),
+                                     self._show_footer)
+        for var in (self._msg_typ_var, self._var_encoding):
+            var.trace_add('write', lambda *_a: self._update_footer())
+        self._text.bind('<<Modified>>', self._on_text_modified)
+        self.after_idle(self._update_footer)
         self.bind('<Key>',           self._update_msg_size)
         self.bind('<Control-c>',     lambda event: self._copy_select())
         # self.bind('<Control-v>',     lambda event: self._clipboard_past())
@@ -438,6 +448,11 @@ class BBS_newMSG(tk.Toplevel):
             orient=tk.VERTICAL,
             command=self._text.yview
         )
+        # PRIO 90 E6: the grey footer preview below the text, not editable (a label); packed before the text
+        # frame when shown - a small window keeps it and the text shrinks (no scroll, 1280x720)
+        self._txt_frame = frame
+        self._footer_lbl = tk.Label(root_frame, text='', anchor='w', justify=tk.LEFT, foreground='grey50',
+                                    font=fonts.mono(self, max(6, self.text_size - 2)), padx=4, pady=0)
         self._text.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
         scrollbar.pack(side=tk.LEFT, fill=tk.Y, expand=False)
         self._text.config(yscrollcommand=scrollbar.set)
@@ -773,6 +788,37 @@ class BBS_newMSG(tk.Toplevel):
                    self._getTabStr('invalid_call_warning2'))
         self.lift()
 
+    def _update_footer(self):
+        if self._text is None:
+            return
+        try:
+            self._text.edit_modified(False)     # <<Modified>> comes again only after a reset (reply text)
+        except tk.TclError:
+            return                  # the window is going
+        self._footer.update(self._msg_typ_var.get(), self._var_encoding.get(), self._body())
+
+    def _on_text_modified(self, event=None):
+        """ every change of the text (keys, paste, signature, F-text): only the 7PLUS check of the preview """
+        try:
+            self._text.edit_modified(False)
+        except tk.TclError:
+            return                  # the window is going
+        self._footer.body_changed(self._body())
+
+    def _show_footer(self, text: str):
+        """ FooterPreview's show: the block in grey, or nothing """
+        lbl = self._footer_lbl
+        if lbl is None:
+            return
+        try:
+            lbl.configure(text=text)
+            if text and not lbl.winfo_ismapped():
+                lbl.pack(side=tk.BOTTOM, fill=tk.X, expand=False, before=self._txt_frame)
+            elif not text and lbl.winfo_ismapped():
+                lbl.pack_forget()
+        except tk.TclError:
+            pass                    # the window is going: nothing to show
+
     def _update_msg_size(self, event=None):
         size = len(self._text.get('1.0', tk.INSERT))
         self._var_msg_size.set(f" Size: {format_number(size)} Bytes")
@@ -862,6 +908,8 @@ class BBS_newMSG(tk.Toplevel):
 
     def _close(self):
         self._save_watch.close()
+        if getattr(self, '_footer', None) is not None:
+            self._footer.close()
         if hasattr(self._root_win, 'on_bbsTab_select'):
             self._root_win.on_bbsTab_select()
         if hasattr(self._root_win, 'toplevel_manager'):

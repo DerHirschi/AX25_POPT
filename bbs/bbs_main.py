@@ -884,7 +884,8 @@ class BBS:
             flag            = 'S+'  # TODO
 
         ))
-        mid = self.new_msg(out_msg)
+        mid = self.new_own_msg(out_msg, 'auto', 'UTF-8')
+        msg = out_msg['msg']                # the copy carries the same footer (replaced there, never twice)
         self.add_local_msg_to_fwd_by_id(mid=mid)
         BBS_LOG.info(log_tag + f"Topic: {topic}")
         BBS_LOG.info(log_tag + f"MID: {mid}")
@@ -934,7 +935,7 @@ class BBS:
                             recipient_bbs_call=bbs_call, subject=top, msg=msg, flag='$'))
         self._sysop_copy_busy = True
         try:
-            mid = self.new_msg(out_msg)
+            mid = self.new_own_msg(out_msg, 'auto', 'UTF-8')
             res = self.add_cli_msg_to_fwd_by_id(mid, cc_check=False) if mid else None
         finally:
             self._sysop_copy_busy = False
@@ -1662,7 +1663,9 @@ class BBS:
         out_msg.update(dict(message_type=str(typ).upper(), sender=str(sender).upper(),
                             sender_bbs=str(self._own_bbs_address), receiver=addr['receiver'],
                             recipient_bbs=addr['recipient_bbs'], subject=subject, msg=body))
-        res = self.submit_prepared(out_msg, max_bytes=max_bytes, sync=sync, normalize=True)
+        # PRIO 90: a program's report (origin, e.g. route_audit) is an automatic mail, the web user's is not
+        res = self.submit_prepared(out_msg, max_bytes=max_bytes, sync=sync, normalize=True,
+                                   kind='auto' if origin else 'user')
         if res.get('ok'):
             # LOGS>BBS-4 W1: where a mail came from (never subject or text)
             to_txt = safe_text(str(to).upper(), 40)
@@ -1671,7 +1674,8 @@ class BBS:
                          f"{src} mail {res.get('mid')} from {str(sender).upper()} ({typ} to {to_txt})")
         return res
 
-    def submit_prepared(self, out_msg: dict, max_bytes=None, sync: bool = True, normalize: bool = False) -> dict:
+    def submit_prepared(self, out_msg: dict, max_bytes=None, sync: bool = True, normalize: bool = False,
+                        kind: str = 'user', enc: str = '') -> dict:
         """ The common part: text check, new_msg, forward. The prompt calls it with the address checked at
             SP/SB/SR (sync: answer with BID and forward partners at once, as before). """
         subject, body, key, args = submit.check_text(out_msg.get('subject', ''), out_msg.get('msg', b''),
@@ -1680,7 +1684,7 @@ class BBS:
             return self._submit_res(False, text_key=key, args=args)
         msg = dict(out_msg)
         msg.update(subject=subject, msg=body)
-        mid = self.new_msg(msg)
+        mid = self.new_own_msg(msg, kind, enc)     # PRIO 90: after the text check (the limit is without it)
         if not mid:
             BBS_LOG.error(self._logTag + 'submit: no mid')
             return self._submit_res(False, text_key='bbs_err_store')
@@ -1732,7 +1736,7 @@ class BBS:
             msg             = msg.encode('UTF-8', 'ignore').replace(LF, CR),
             flag            = 'S+'
         ))
-        mid = self.new_msg(out_msg)
+        mid = self.new_own_msg(out_msg, 'auto', 'UTF-8')
         self.add_local_msg_to_fwd_by_id(mid=mid)
         BBS_LOG.info(self._logTag + f'System PN to {call}: {topic} (MID {mid})')
         return mid
@@ -1809,7 +1813,7 @@ class BBS:
             msg             = text.encode('UTF-8', 'ignore').replace(LF, CR),
             flag            = 'S+'
         ))
-        mid = self.new_msg(out_msg)
+        mid = self.new_own_msg(out_msg, 'auto', 'UTF-8')
         if dist and self.add_local_msg_to_fwd_by_id(mid, bid=bid):
             self.note_rx_bid(bid, mid)
             BBS_LOG.info(self._logTag + f'System bulletin {bid} to {topic}@{dist}: {subject[:79]} (MID {mid})')
@@ -1858,7 +1862,7 @@ class BBS:
             msg             = text.encode('UTF-8', 'ignore').replace(LF, CR),
             flag            = 'S+'
         ))
-        mid = self.new_msg(out_msg)
+        mid = self.new_own_msg(out_msg, 'auto', 'UTF-8')
         msg_fm_db = self._db.bbs_get_msg_fm_outTab_by_mid(mid)
         if not msg_fm_db:
             raise ValueError(f'MID {mid} not in the out table')
@@ -1894,7 +1898,7 @@ class BBS:
         msg_conf['msg']    = raw_msg.replace(LF, CR)
         msg_conf['x_info'] = "This message was generated automatically"
 
-        mid = self.new_msg(msg_conf)
+        mid = self.new_own_msg(msg_conf, 'auto', conf_enc)
         if not mid:
             BBS_LOG.error(log_tag + f"not stored: {msg_conf.get('subject')}")
             return False
@@ -1935,7 +1939,7 @@ class BBS:
             BBS_LOG.info(log_tag + f"  Subj: {mail.get('subject', '')[:20]}..")
             BBS_LOG.info(log_tag + f"  Typ : {mail.get('message_type', '')}")
             BBS_LOG.info(log_tag + f"  BID : {mail.get('bid', '')}")
-            mid = self.new_msg(mail)
+            mid = self.new_own_msg(mail, 'user')     # PRIO 90: a block of another PoPT in the file is replaced
             self.add_local_msg_to_fwd_by_id(mid=mid)
 
     ###################################
@@ -3279,6 +3283,27 @@ class BBS:
         msg_struc['message_size'] = int(len(msg_struc['msg']))
         return self._db.bbs_insert_new_msg(msg_struc)
 
+    def new_own_msg(self, msg_struc: dict, kind: str = 'user', enc: str = ''):
+        """ PRIO 90: a mail made at this station (message center send, box CLI, webmail, import, automatic mails):
+            new_msg with the mail footer (bbs_footer_out). Never for copies, received or passing mails, drafts,
+            templates, 7PLUS parts - those keep new_msg. A footer that the store refuses: stored without it, one
+            log line (a mail is never lost for its footer, spec 5.1). """
+        from bbs import bbs_footer_out
+        plain = msg_struc.get('msg', b'')
+        try:
+            msg_struc['msg'] = bbs_footer_out.with_footer(plain, kind=kind, typ=msg_struc.get('message_type', 'P'),
+                                                          enc=enc)
+        except Exception as ex:     # noqa: BLE001  the footer never stops a mail
+            log_throttled(BBS_LOG, logging.ERROR, 'mail_footer_build', self._logTag + f'Mail footer: {ex!r}')
+            msg_struc['msg'] = plain
+        mid = self.new_msg(msg_struc)
+        if not mid and msg_struc['msg'] is not plain:
+            log_throttled(BBS_LOG, logging.WARNING, 'mail_footer_store',
+                          self._logTag + 'Mail footer: not stored with the footer, stored without it')
+            msg_struc['msg'] = plain
+            mid = self.new_msg(msg_struc)
+        return mid
+
     ########################################################################
     # Routing
     # LOCAL ####################################################
@@ -4290,6 +4315,41 @@ class BBS:
             self.sevenplus_inbox().offer(msg or {})
         except Exception as ex:     # noqa: BLE001  the mail is stored; collecting is a side job
             BBS_LOG.error(self._logTag + f'7plus: note failed ({type(ex).__name__})')
+
+    def note_rx_footer(self, msg: dict, partner: str = '') -> bool:
+        """ PRIO 90 (bbs_mail_fusszeile 3.4/3.5): the footer at the very end of a mail stored here - a bulletin, or
+            a PN to this box - as unconfirmed hint into the user DB entry of the sender BBS (UserDB/userdb_mail_hint:
+            existing entries only, 1 write per BBS and hour). partner: the connected, authenticated forward partner
+            that delivered it (USERDB>KOORDINATION-156 SOLL 1): read only when it is the mail's own sender BBS, and
+            stored under the partner's call - a forged @BBS of a mail never sets another station's hint. Never for
+            held mails, never for own mails. Gives nothing rights, never a format or charset. Never raises; True if
+            a hint was stored. """
+        try:
+            msg = msg or {}
+            partner = str(partner or '').strip().upper().split('-')[0]
+            if not partner:
+                return False
+            if msg.get('hold') or str(msg.get('flag') or '') == 'H':
+                return False
+            own = str((self._pms_cfg or {}).get('user', '')).strip().upper().split('-')[0]
+            typ = str(msg.get('message_type') or '').upper()
+            to_bbs = str(msg.get('recipient_bbs') or '').strip().upper().split('.')[0].split('-')[0]
+            if typ not in ('P', 'B') or (typ == 'P' and to_bbs not in ('', own)):
+                return False                    # a PN in transit: never read (3.4)
+            sender_bbs = str(msg.get('sender_bbs') or '').strip().upper().split('.')[0].split('-')[0]
+            if not sender_bbs or sender_bbs == own or sender_bbs != partner or not submit.is_call(partner):
+                return False                    # not delivered by its own sender BBS: never read
+            body = msg.get('msg', b'')
+            text = body.decode('latin-1') if isinstance(body, (bytes, bytearray)) else str(body or '')
+            from bbs.bbs_mail_footer import parse_footer
+            hint = parse_footer(text.replace('\r\n', '\r').replace('\n', '\r'))
+            if hint is None:
+                return False
+            from UserDB.userdb_mail_hint import store_mail_hint
+            return bool(store_mail_hint(self.get_userDB(), partner, hint, time.time()))
+        except Exception as ex:     # noqa: BLE001  the mail is stored; the hint is a side note (5.2)
+            log_throttled(BBS_LOG, logging.WARNING, 'mail_footer_hint', self._logTag + f'Mail footer hint: {ex!r}')
+            return False
 
     def update_msg(self, msg_struc: dict, flags=None):
         """ an own draft / template again; flags: what the row may be (None: draft or template, the DB's

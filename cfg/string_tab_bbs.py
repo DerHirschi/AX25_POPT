@@ -514,6 +514,12 @@ _DE_EN = {
     'bbs_fwdneg_col_info': (
         'Ausgehandelt',
         'Negotiated'),
+    'bbs_lbl_udb_get_enabled': ('UDB GET erlauben (User-DB als Datei)', 'Allow UDB GET (user DB as a file)'),
+    'bbs_tip_udb_get_enabled': (
+        'Stationen mit dem Recht udb_get holen die öffentlichen Einträge der User-DB als Datei, einmal am Tag. '
+        'Nie dabei: Sysop-Daten und Einträge mit UDB PRIVAT. Ab Werk aus.',
+        'Stations with the right udb_get fetch the public entries of the user DB as a file, once a day. Never in '
+        'it: sysop data and entries with UDB PRIVAT. Off by default.'),
     # Lücken-Audit R42 A18: guest SP to the sysop (help sp.txt), general tab
     'bbs_lbl_guest_sp_sysop': (
         'Gäste dürfen dem Sysop schreiben',
@@ -3312,6 +3318,35 @@ _TR_BBS = {
         'Узгоджено',
         'Negociado'),
     # Lücken-Audit R42 A18 (AI translated by DEV-BBS)
+    'bbs_lbl_udb_get_enabled': (
+        'UDB GET toestaan (gebruikersdatabase als bestand)',
+        'Autoriser UDB GET (base des utilisateurs en fichier)',
+        'Povolit UDB GET (databáze uživatelů jako soubor)',
+        'Zezwól na UDB GET (baza użytkowników jako plik)',
+        'Permitir UDB GET (base de utilizadores como ficheiro)',
+        'Consenti UDB GET (database utenti come file)',
+        'Разрешить UDB GET (база пользователей файлом)',
+        'Дозволити UDB GET (база користувачів файлом)',
+        'Permitir UDB GET (base de usuarios como archivo)'),
+    'bbs_tip_udb_get_enabled': (
+        'Stations met het recht udb_get halen de openbare items van de gebruikersdatabase als bestand op, één keer '
+        'per dag. Nooit erin: sysopgegevens en items met UDB PRIVAT. Standaard uit.',
+        "Les stations ayant le droit udb_get récupèrent les entrées publiques de la base en fichier, une fois par "
+        "jour. Jamais dedans : les données du sysop et les entrées avec UDB PRIVAT. Désactivé par défaut.",
+        'Stanice s právem udb_get si jednou denně stáhnou veřejné záznamy databáze uživatelů jako soubor. Nikdy v '
+        'něm: data sysopa a záznamy s UDB PRIVAT. Ve výchozím stavu vypnuto.',
+        'Stacje z prawem udb_get pobierają raz dziennie publiczne wpisy bazy użytkowników jako plik. Nigdy w nim: '
+        'dane sysopa i wpisy z UDB PRIVAT. Domyślnie wyłączone.',
+        'Estações com o direito udb_get obtêm as entradas públicas da base como ficheiro, uma vez por dia. Nunca '
+        'incluídos: dados do sysop e entradas com UDB PRIVAT. Desligado por omissão.',
+        'Le stazioni con il diritto udb_get scaricano le voci pubbliche del database come file, una volta al '
+        'giorno. Mai incluse: dati del sysop e voci con UDB PRIVAT. Disattivato in origine.',
+        'Станции с правом udb_get раз в день получают публичные записи базы пользователей файлом. Никогда не '
+        'входят: данные сисопа и записи с UDB PRIVAT. По умолчанию выключено.',
+        'Станції з правом udb_get раз на день отримують публічні записи бази користувачів файлом. Ніколи не '
+        'входять: дані сисопа та записи з UDB PRIVAT. Типово вимкнено.',
+        'Las estaciones con el derecho udb_get obtienen las entradas públicas de la base como archivo, una vez al '
+        'día. Nunca incluidas: datos del sysop y entradas con UDB PRIVAT. Desactivado por defecto.'),
     'bbs_lbl_guest_sp_sysop': (
         'Gasten mogen de sysop schrijven',
         'Les invités peuvent écrire au sysop',

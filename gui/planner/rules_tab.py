@@ -297,7 +297,7 @@ def _ask(dialog):
 class RulesTab(ttk.Frame):
     """ the tab: rule list with its own scroll bar and the buttons below """
 
-    def __init__(self, master, tr, api_getter=rv.api):
+    def __init__(self, master, tr, api_getter=lambda: None):
         super().__init__(master, padding=(0, 4))
         self._tr = tr
         self._api_getter = api_getter
@@ -345,7 +345,8 @@ class RulesTab(ttk.Frame):
             return
         lang = 'de' if POPT_CFG.get_guiCFG_language() == 0 else 'en'
         rows = rv.rule_rows(api.list_rules(), api.rejected(),
-                            lambda r: api.describe(api.get_rule(r.get('id')) or r, lang), self._tr)
+                            lambda r: r.get('describe') or api.describe(api.get_rule(r.get('id')) or r, lang),
+                            self._tr)                  # remote: the core's text in the row (automation.rules.list)
         for row in rows:
             self.tree.insert('', tk.END, iid=row['iid'], values=row['values'], tags=row['tags'])
             self._states[row['iid']] = row['tags'][0]
@@ -382,7 +383,7 @@ class RulesTab(ttk.Frame):
             return
         rule = RuleDialog(self, self._tr, api, rv.template(api)).ask()
         if rule:
-            self._done(api.add(rule, rv.WHO))
+            api.add(rule, rv.WHO, done=self._done)
 
     def on_edit(self):
         api, rid = self.api(), self.selected()
@@ -390,7 +391,7 @@ class RulesTab(ttk.Frame):
             return
         rule = RuleDialog(self, self._tr, api, api.get_rule(rid)).ask()
         if rule:
-            self._done(api.update(rid, rule, rv.WHO))
+            api.update(rid, rule, rv.WHO, done=self._done)
 
     def on_switch_on(self):
         api, rid = self.api(), self.selected()
@@ -405,16 +406,16 @@ class RulesTab(ttk.Frame):
             if not messagebox.askyesno(self._tr('rl_confirm_title'), text, parent=self):
                 return
             confirmed = True
-        self._done(api.switch_on(rid, rv.WHO, confirmed=confirmed))
+        api.switch_on(rid, rv.WHO, confirmed=confirmed, done=self._done)
 
     def on_switch_off(self):
         api, rid = self.api(), self.selected()
         if api is not None and rid is not None:
-            self._done(api.switch_off(rid, rv.WHO))
+            api.switch_off(rid, rv.WHO, done=self._done)
 
     def on_delete(self):
         api, rid = self.api(), self.selected()
         if api is None or rid is None or not rv.can_edit(self._states.get(rid), rid):
             return
         if messagebox.askyesno(self._tr('rl_delete_title'), self._tr('rl_delete_q').format(name=rid), parent=self):
-            self._done(api.delete(rid, rv.WHO))
+            api.delete(rid, rv.WHO, done=self._done)

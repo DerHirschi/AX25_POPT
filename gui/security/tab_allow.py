@@ -178,9 +178,10 @@ class PortAllowPage(ttk.Frame):
         def done(result, error):
             if error is not None:
                 return
-            if result:
+            errors = list((result or {}).get('errors') or [])
+            if errors:
                 self._win.set_status(tr('sec_allow_err').format(
-                    '; '.join(f'{p}: {m}' for p, m in result[:2])), 'login')
+                    '; '.join(f'{p}: {m}' for p, m in errors[:2])), 'login')
             else:
                 self._win.set_status(tr('sec_allow_done').format(port_id), 'ok')
                 self._form_for = None           # read the stored values into the form again
@@ -200,9 +201,10 @@ class PortAllowPage(ttk.Frame):
             return
         if self._on.get() and not self._entry(port_id)['calls']:
             self._note.configure(text=tr('sec_allow_empty_warn'))
-        self._win.submit(self._win.admin.port_allow_set, port_id, who='GUI', on=bool(self._on.get()),
-                         action=self._action.get(), digi=bool(self._digi.get()), netrom=bool(self._netrom.get()),
-                         stations=stations, on_done=self._done(port_id))
+        self._win.do('security.port_allow_set', port_id=int(port_id),
+                     fields={'on': bool(self._on.get()), 'action': self._action.get(), 'digi': bool(self._digi.get()),
+                             'netrom': bool(self._netrom.get()), 'stations': stations},
+                     on_done=self._done(port_id))
 
     def _add(self):
         port_id = self._port()
@@ -215,8 +217,8 @@ class PortAllowPage(ttk.Frame):
             self._win.set_status(tr('sec_allow_err').format(f'{text or "-"}: {problem}'), 'login')
             return
         self._new.set('')
-        self._win.submit(self._win.admin.port_allow_add, port_id, norm_entry(text), who='GUI',
-                         on_done=self._done(port_id))
+        self._win.do('security.port_allow_add', port_id=int(port_id), entry=norm_entry(text),
+                     on_done=self._done(port_id))
 
     def _remove(self):
         port_id = self._port()
@@ -229,4 +231,4 @@ class PortAllowPage(ttk.Frame):
         def done(result, error):
             if error is None:
                 self._win.set_status(tr('sec_allow_done').format(port_id), 'ok')
-        self._win.submit(self._win.admin.port_allow_remove, port_id, call, who='GUI', on_done=done)
+        self._win.do('security.port_allow_remove', port_id=int(port_id), entry=call, on_done=done)

@@ -2,10 +2,10 @@
 
 | | |
 |---|---|
-| Status | **spec before code (not built yet).** User decisions E1–E9 given 2026-12-25 (E4, E5, E7, E8 "for now", keep them easy to change). Security reading: DEV-Security (pre-verdict SECURITY>KOORDINATION-317 is worked in) |
-| Version | footer format version 1 (`v=1`) – document 2026-12-25, code base R63 (`integration/2026-12-25-r63`, VER 2.127.80) |
+| Status | **spec before code (not built yet).** User decisions E1–E9 given 2026-12-25 (E4, E5, E7, E8 "for now", keep them easy to change); decisions E10–E13 of KOORDINATION (R64, 2026-12-25). Security reading: DEV-Security (pre-verdict SECURITY>KOORDINATION-317 is worked in) |
+| Version | footer format version 1 (`v=1`) – document 2026-12-25, code base R63 (`integration/2026-12-25-r63`, VER 2.127.80); R64 addendum on `feature/bbs-r64-footer` (df74d4198) |
 | Owner | DEV-BBS (mail paths, reader), DEV-GUI (quote, preview in the message center), DEV-Config (key `pms_footer`), DEV-UserDB (hint field) |
-| Code | planned: `bbs/bbs_mail_footer.py` (build, strip, parse; no Tk, no DB, no network), `cfg/pms_footer_cfg.py` (config), `UserDB/userdb_mail_hint.py` (hint store); test interface in `bbs_mail_fusszeile_testschnittstelle.md` (9.3); calls in `bbs/bbs_main.py`, `bbs/bbs_center_write.py`, `bbs/bbs_ui_port_msg.py`, `gui/msgcenter/compose_model.py` |
+| Code | planned: `bbs/bbs_mail_footer.py` (build, strip, parse; no Tk, no DB, no network), `cfg/pms_footer_cfg.py` (config), `UserDB/userdb_mail_hint.py` (hint store, `mail_hint_of`); test interface in `bbs_mail_fusszeile_testschnittstelle.md` (9.3); calls in `bbs/bbs_main.py`, `bbs/bbs_center_write.py`, `bbs/bbs_ui_port_msg.py`, `gui/msgcenter/compose_model.py` |
 | Layer | text at the end of the body of a BBS mail (PN or bulletin), as stored and forwarded. No own frame, no own PID |
 | Tests | planned: `tests/test_proto_bbs_mail_footer.py` (DEV-Testwache, section 9.2), `tests/test_bbs_mail_footer*.py`, `tests/test_cfg_pms_footer.py` |
 
@@ -24,7 +24,8 @@ Ab Werk steht die volle Version darin. Ein Schalter reduziert sie auf die Hauptv
 Welche Mails ihn bekommen:
 - Mit Block: Mails aus GUI, Box-CLI und Webmail, die automatischen Mails der Station und die Import-Datei.
 - Ohne Block: Mails, die durchgeleitet, empfangen oder kopiert werden. Die ändert PoPT nie, auch nicht ihre BID.
-- Ohne Block: 7PLUS-Teile, Entwürfe und Vorlagen.
+- Ohne Block: 7PLUS-Teile, Mails mit 7PLUS-Code im Text, die Hinweis-PN nach einem Redirect, Entwürfe und
+  Vorlagen.
 - Der Block steht nach der Signatur, nie im Editor (dort nur als graue Vorschau), und nie doppelt. Beim Zitieren
   fällt er weg.
 
@@ -34,9 +35,12 @@ Was die Maschinenzeile trägt:
 - Nie Adressen, Ports, Pfade, Konfigwerte, Locator oder Nutzerdaten.
 
 Was der Empfänger damit macht:
-- PoPT liest nur den Block ganz am Ende einer hier gespeicherten Mail.
-- Den Wert legt es als **unbestätigten Hinweis** in den UserDB-Eintrag der Absender-BBS: ein Feld, der letzte Wert
+- PoPT liest nur den Block ganz am Ende einer hier gespeicherten Mail, und nur, wenn die Absender-BBS selbst die
+  Mail als authentisierter Forward-Partner direkt gebracht hat. Über mehrere Hops, lokal, per Import oder passiv
+  gibt es keinen Hinweis; sonst ließe sich die Quelle fälschen.
+- Den Wert legt es als **unbestätigten Hinweis** in den UserDB-Eintrag dieses Partners: ein Feld, der letzte Wert
   gilt. Unbekannte Stationen legt es nicht neu an.
+- Gelesen wird der Hinweis nur über `mail_hint_of`; angezeigt als „gesehen in Mail, unbestätigt“ mit Datum.
 - Der Hinweis gibt nie Rechte, wählt nie ein Format und speist weder `peer_params` noch die Systemprofil-Erkennung.
 
 Jeder kann den Block fälschen; deshalb ist er nur Hinweis. Fremde Boxen (FBB, OpenBCM, BPQ) zeigen ihn als
@@ -151,10 +155,21 @@ before the store.
 ### 3.2 Which mails never get it
 
 - Mails that pass through this station (forward), and mails received and stored here.
-- Copies of foreign mails: CC (`_cc_msg`), redirect (`_redir_msg`), mails of the passive forward.
+- Copies of foreign mails: CC (`_cc_msg`), mails of the passive forward.
+- Redirect (`_check_redir_hbbs`), and the note PN to the sender that its mail was redirected (`_redir_msg`,
+  subject `*** Redirected to …`; decision E12). The note is made here, but it is a system answer to a foreign mail,
+  like the redirect itself; it is not a row of 3.1, also not of `send_user_pn`.
 - Drafts and templates. The block comes at sending; a stored draft stays without it.
 - 7PLUS part mails (`bbs_attach`; user decision E3). The covering text of a mail with attachments, if it is a mail of
   its own without 7PLUS code, gets the block.
+- **A mail with 7PLUS code in its text** (decision E11, security SOLL), on every path of 3.1, also one a user typed or
+  pasted:
+  - 7PLUS code means a line that, after leading spaces, starts with `go_7+.` or `stop_7+.`, in any case
+    (`7plus.md` 3; the same markers as 6.4).
+  - The check runs on the text without the block. Such a mail is stored and sent as it is, without a block and
+    without a log line; it is not refused.
+  - Reason: a 7PLUS reader takes the text after `stop_7+.` as its own; a block there may break the decoding or be
+    taken for a part.
 - A mail of a switched-off type (6.1: `bl`, `auto`).
 
 ### 3.3 Once per mail, no stacking
@@ -176,8 +191,18 @@ before the store.
 ### 3.4 Reading at the receiver
 
 - **When:**
-  - When a mail is stored here as a PN to an own user or as a bulletin in the own stock.
+  - When a mail is stored here as a PN to an own user or as a bulletin in the own stock, **and** it came over the
+    own forward connection from the connected, authenticated forward partner (S&F login, `bbs_forward.md`), **and**
+    the base call of that partner is the sender BBS of the mail (below). Decision E10.
   - Never during forward transit, never on display, never over POP3 or NNTP.
+  - **No hint** for (each one: nothing is read, the write brake is not counted):
+    - a mail over several hops: the partner that brought it is not its sender BBS;
+    - a mail without a sender BBS;
+    - local mails (message center, box CLI, webmail, automatic mails) and the mail import file;
+    - mails of the passive forward (monitored, not received over an own connection);
+    - own mails (sender BBS is this station).
+  - Reason: the `@BBS` and the `R:` lines of a mail are text that anyone can write. Only the partner of the own,
+    authenticated connection is known for sure; so a forged `@BBS` can never set the hint of another station.
 - **What:**
   - Only the last block of the body counts. Empty lines at the end are allowed.
   - It must have exactly the form of 2.1: `sep`, `human`, `machine`, optionally one `extra` line.
@@ -187,14 +212,15 @@ before the store.
   - Anything else is skipped without a message: a block in the middle, a block behind `> `, a block without a
     machine line.
 - **About whom:**
-  - The values describe the **sender BBS**: the `@BBS` of the sender, base call without SSID; without one, the
-    origin in the first `R:` line.
-  - Never the sender person, never the station that brought the mail last.
+  - The values describe the **sender BBS**: the `@BBS` of the sender, base call without SSID and without the
+    hierarchy (`MD1BBS.#XX.DEU.EU` → `MD1BBS`). By the rule above it is the same station as the partner.
+  - The hint is stored under the **call of the partner** (base call), never under a call taken from the mail head.
+  - Never the sender person.
 - **Where it goes:** see 3.5.
 
 ### 3.5 Store of the hint (UserDB)
 
-- **One field per BBS**, in the user DB entry of the sender BBS: `mail_hint` = `{sw, f, cs, a, ts, src: 'mail'}`,
+- **One field per BBS**, in the user DB entry of the partner that is the sender BBS (3.4): `mail_hint` = `{sw, f, cs, a, ts, src: 'mail'}`,
   marked unconfirmed (user decision E8).
 - **Last value wins:**
   - A newer valid block overwrites the field, so a forger cannot hold the real hint for a day.
@@ -209,10 +235,16 @@ before the store.
   - `peer_params`: passive measurement of own AX.25 links only (`AX25_GEGENSTATION_PARAMETER.md`).
   - The system profile detection (PRIO 62): `UserDB/sysprofile_detect.py` takes only text of the own connection.
     The footer neither chooses a profile nor gives points.
+- **Reading (decision E13):** only through `mail_hint_of(ent)` (`UserDB/userdb_mail_hint.py`).
+  - It checks the stored field again like a new hint (2.2), because a hand-edited or broken `UserDB.json` is loaded
+    as it is. A missing or broken field gives `{}`, and then nothing is shown.
+  - No display, export or other function reads the attribute `mail_hint` directly. The field stays out of the user
+    DB exchange (`export_changes`, `export_delta`).
 - **Display:**
-  - The user DB window shows the hint as "seen in mail, unconfirmed", with date.
+  - The user DB window shows the hint as "seen in mail, unconfirmed", with the date of `ts` (local date of the
+    station).
   - Next to a detected profile it may show "mail says: PoPT 2.127.80".
-  - Only values that passed 2.2 are shown, never the raw line.
+  - Only values that `mail_hint_of` gives are shown, never the raw line.
 
 ### 3.6 Display of a mail
 
@@ -243,8 +275,10 @@ reset by a restart).
 |---|---|
 | no block, broken block, block in the middle or quoted | nothing is read, no message |
 | `human` and `machine` with different `sw` | nothing is read |
+| mail not brought by its sender BBS itself (several hops, no sender BBS, local, import, passive forward) | nothing is read; the brake is not counted (3.4) |
 | sender BBS not a valid call | nothing is stored |
-| sender BBS not in the user DB | nothing is stored (3.5) |
+| partner (= sender BBS) not in the user DB | nothing is stored (3.5) |
+| stored field broken (hand-edited `UserDB.json`) | `mail_hint_of` gives `{}`; nothing is shown (3.5) |
 | second valid block within the hour | dropped (3.5) |
 | invalid block (2.2, 3.4) | nothing is read and the write brake is **not** counted (3.5) |
 | DB error at the store | the mail is stored as usual; the hint is lost; one throttled log line |
@@ -289,6 +323,9 @@ reset by a restart).
   - No value of the footer gives rights, switches a function on, chooses a login procedure, a forward format, a
     compression or a charset.
   - It starts no connection and no FWDNEG.
+- **Source:** a hint is stored only under the call of the authenticated forward partner, and only when that
+  partner is the sender BBS of the mail (3.4). A forged `@BBS` or `R:` line can never set the hint of another
+  station; a partner can only set its own.
 - **Bounded damage:** one field per BBS, last value wins, 1 write per hour, no new entries (3.5). At worst one false
   "unconfirmed" hint stands there; nothing grows.
 - **Foreign input:** Every value passes 2.2 before it reaches the DB or the screen. There is no regex taken from a
@@ -434,8 +471,8 @@ Every rule with a counter test. Example values only RFC 5737 addresses, ports fr
 
 | # | Rule | Test | Counter test |
 |---|---|---|---|
-| T1 | 3.1 paths | every path of the table has exactly one block at the end; `a=1` exactly for `auto` | `_cc_msg`, `_redir_msg`, a received forward mail, a passive-forward mail and a draft stay byte-equal |
-| T2 | 3.2 7PLUS | 7PLUS part mails have no block | the covering mail without 7PLUS code has one |
+| T1 | 3.1 paths | every path of the table has exactly one block at the end; `a=1` exactly for `auto` | `_cc_msg`, the redirect note PN of `_redir_msg` (E12), a received forward mail, a passive-forward mail and a draft stay byte-equal |
+| T2 | 3.2 7PLUS | 7PLUS part mails have no block; a user mail with a line ` go_7+. …` or ` STOP_7+. …` in its text has no block (3.2, E11) | the covering mail without 7PLUS code has one; a line `x go_7+. y` in the middle of a line is no 7PLUS code |
 | T3 | 3.3 idempotent | `add_footer(add_footer(x)) == add_footer(x)`; a block with another `sw` at the end is replaced | a `PoPT: …` line in the middle without `sep` in front stays |
 | T4 | 3.3 quote | reply to a mail with block, with and without signature: no block in the quote; with `cut_old` off, quoted blocks go too | a quoted normal line stays |
 | T5 | 2.1/2.2 format | all lines ≤ 79, ASCII; `sw` equal in both lines; key order `v sw cs f a`; one empty line before `sep` | a body that ends with an empty line gets no second one |
@@ -446,6 +483,8 @@ Every rule with a counter test. Example values only RFC 5737 addresses, ports fr
 | T10 | 8.1 forward | FBB forward of a mail with block, with and without B1: BID unchanged, binary check sum right, receiver stores byte-equal | – |
 | T11 | 3.4 reading | the last block is read; an unknown key `x=1` is skipped, the others count | block in the middle, behind `> `, line > 79, key twice, `v` missing, different `sw`, control character: nothing is read |
 | T12 | 3.5 store | an existing entry gets the hint; a valid block after the hour overwrites it (last value wins) | unknown call → no new entry; second valid block within the hour → dropped; an invalid block first, then a valid one in the same hour → the valid one is written; SID and `{…}` values untouched |
+| T12a | 3.4 source (E10) | a mail from the partner `MD1BBS` with sender BBS `MD1BBS.#XX.DEU.EU` → hint in the entry of `MD1BBS` | sender BBS `MD2BBS` brought by `MD1BBS` (several hops or forged): nothing in `MD1BBS` nor `MD2BBS`; no partner (local, import, passive): nothing; the brake is not counted |
+| T12b | 3.5 reading (E13) | `mail_hint_of` gives the stored hint; the display shows "seen in mail, unconfirmed" with date | a broken field (`sw` too long, `cs` 12, `ts` not finite, `src` other) → `{}`, nothing shown; `mail_hint` not in `export_changes` and `export_delta` |
 | T13 | 8.1 foreign | recording against FBB and OpenBCM (DEV-TestBBS): mail arrives, block shown as text, forward goes on | – |
 | T14 | 3.5/6.2 no effect | `peer_params` unchanged; `sysprofile_detect` never gets the block (same profile as without the mail); login, forward format and link charset unchanged | – |
 | T15 | 3.6 `cs` | a mail with `cs=0` is stored, forwarded and delivered over POP3/NNTP byte-equal; only the display offers the suggestion | – |
@@ -464,7 +503,9 @@ repeat it.
 
 - `bbs/bbs_mail_footer.py`: `add_footer`, `strip_footer`, `parse_footer`, `check_extra`.
 - `cfg/pms_footer_cfg.py`: `default_config`, `normalize`.
-- `UserDB/userdb_mail_hint.py`: `store_mail_hint`.
+- `UserDB/userdb_mail_hint.py`: `store_mail_hint`, `mail_hint_of` (R64).
+- `bbs/bbs_main.py`: `BBS.note_rx_footer(msg, partner)` (R64; `partner` is the call of the forward partner, empty
+  for every other way).
 
 Rules of this spec that the functions keep (the rule numbers say where):
 
@@ -480,7 +521,9 @@ Rules of this spec that the functions keep (the rule numbers say where):
   `reply_quote`.
 - **`check_extra`:** pure, it logs nothing. The throttled log line without the text comes from `normalize` (6.4,
   5.1).
-- **`store_mail_hint`:** the write brake counts only a hint that was written (3.5).
+- **`store_mail_hint`:** the write brake counts only a hint that was written (3.5). Its `bbs_call` is the partner's
+  call (3.4), never a call from the mail head.
+- **`mail_hint_of`:** the only reader; `{}` for a missing or broken field (3.5).
 
 ## 10. References and open questions
 
@@ -507,3 +550,12 @@ Rules of this spec that the functions keep (the rule numbers say where):
 | E7 | locator, QTH, name as fields? | no (for now) |
 | E8 | store the hint at the receiver? | yes, one field "unconfirmed" per BBS (for now) |
 | E9 | text of the human line | fixed English |
+
+Decisions of KOORDINATION (R64, 2026-12-25, after the review USERDB>KOORDINATION-156 and the security SOLL):
+
+| # | Question | Decision |
+|---|---|---|
+| E10 | from which mails is the hint read? | only from mails that the sender BBS itself brought directly as authenticated forward partner; stored under the partner's call. Not over several hops, not local, import or passive (3.4) |
+| E11 | block on a mail with 7PLUS code in its text? | no (3.2, T2) |
+| E12 | block on the note PN after a redirect? | no, like the redirect itself (3.2) |
+| E13 | how is the hint read? | only through `mail_hint_of`; shown as "seen in mail, unconfirmed" with date (3.5) |

@@ -87,6 +87,10 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "UserDB.userdb_sync_ui_port"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "UserDB.userdb_ui_port"
     },
     {
@@ -192,6 +196,14 @@
     {
       "optionDest": "hiddenimports",
       "value": "bbs"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "bbs.bbs_7plus_rx"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "bbs.bbs_fwdneg"
     },
     {
       "optionDest": "hiddenimports",
@@ -355,6 +367,10 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "cfg.pms_footer_cfg"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "cfg.popt_config"
     },
     {
@@ -460,6 +476,10 @@
     {
       "optionDest": "hiddenimports",
       "value": "cfg.schema.pms_compose"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.schema.pms_footer"
     },
     {
       "optionDest": "hiddenimports",
@@ -592,6 +612,10 @@
     {
       "optionDest": "hiddenimports",
       "value": "cfg.string_tab_prp"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.string_tab_qsomenu"
     },
     {
       "optionDest": "hiddenimports",
@@ -943,6 +967,10 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "converse.console"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "converse.converse_ui_port"
     },
     {
@@ -1024,6 +1052,10 @@
     {
       "optionDest": "hiddenimports",
       "value": "core.security.config"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "core.security.security_ui_cmd"
     },
     {
       "optionDest": "hiddenimports",

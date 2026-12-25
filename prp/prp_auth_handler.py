@@ -600,8 +600,17 @@ class PRPAuthHandler:
         self._prp_root.prp_tx(opt_id=PRP_OPT_LOGIN_RESP, tx_flag=False, data=data, prio=True)
 
     def _handle_login_ack(self, payload: bytes):
-        """Client: Empfängt ACK/NACK"""
+        """Client: Empfängt ACK/NACK. An ACK counts only while our own login response waits for it
+        (_pending_key is set exactly when we sent one): an unasked ACK would set remote login_ok without any
+        login (SECURITY>PRP-56 MUSS 1, KOORDINATION 25.12.). An ACK counts only after our response with the
+        password went out (_pending_key): a challenge alone sets _cli_nonce and proves nothing (SECURITY>PRP-57).
+        A NACK counts while any login of ours waits (challenge or response); it only sets False. """
         success = payload == PRP_ACK
+        if self._pending_key is None and (success or self._cli_nonce is None):
+            log_throttled(logger, logging.WARNING, ('prp_auth_unasked_ack', self._prp_root.uid),
+                          f"PRP Auth: login {'ACK' if success else 'NACK'} without our own login request dropped"
+                          f" - UID: {self._prp_root.uid}")
+            return
         if success:
             logger.info(f"PRP Auth: Login akzeptiert – UID: {self._prp_root.uid}")
             self.admin_sig.set_tx_key(self._pending_key)

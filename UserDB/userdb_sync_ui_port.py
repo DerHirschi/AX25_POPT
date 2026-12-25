@@ -1,0 +1,202 @@
+"""
+S2 facade of the user DB sync UDS1 (S3c, PRIO 91/92, plan DEV-UserDB PLAN_UDS1_S3 section 3). All names local only,
+role admin: syncing writes public user DB fields after a preview, and the partner list holds HMAC keys.
+
+    query   udbsync.partners()                 [{call, cap, enabled, key_set, key_expected, cursor, state,
+                                                     link, error}] - never a key
+    command udbsync.partner_set(call, cap, enabled)
+    command udbsync.partner_remove(call)       partner, key and cursor go
+    command udbsync.key_new(call)              a new random key; the ONE time it is handed out (job_done.result
+                                                   {key}), for the exchange outside the radio
+    command udbsync.key_set(call, key)         32..64 hex characters; answers nothing
+    command udbsync.key_clear(call)
+    command udbsync.fetch(call, full=False)    REQ to the linked partner (PRP OPT 29)
+    command udbsync.offer(call)                our changes to the partner, it decides there
+    query   udbsync.status()                   {keys_load_failed}
+    query   udbsync.reviews()                  open previews [{id, partner, kind, n, summary, skipped, ts}]
+    query   udbsync.review(id, offset=0)       {items, total, more, gone}: REVIEW_PAGE rows of a preview (gone:
+                                                   applied, dropped or unknown)
+    command udbsync.apply(id, selected=None)   applies the chosen rows (indexes; None = all), result {changed}
+    command udbsync.discard(id)
+
+Errors: JobFailed with the error key (cfg/string_tab_userdb uds_*). Every command leaves one audit line
+(service userdb, action sync_<name>; fetch, offer, apply, discard from the hub) with the partner call and counts, never a key or a value. Tk-free.
+"""
+import logging
+
+from cfg.log_helpers import log_throttled
+from cfg.logger_config import logger
+from core.ui_port.commands import command
+from core.ui_port.jobs import JobFailed
+from core.ui_port.queries import query
+
+REVIEW_PAGE = 200
+TEXT_MAX = 256                  # = uds1.MAX_VALUE: a value as the codec takes it
+SELECT_MAX = 5000               # = session.REVIEW_RECORDS_MAX ... indexes of one apply
+ID_MAX = 10 ** 9
+
+
+def _hub(core):
+    from UserDB.sync.hub import get_hub
+    return get_hub(core)
+
+
+def _audit(action: str, call: str, **detail):
+    try:
+        from core.security import get_security
+        sec = get_security()
+        if sec is not None:
+            sec.audit('userdb', f'sync_{action}', call=call, by='ui', **detail)
+    except Exception as ex:
+        log_throttled(logger, logging.WARNING, ('uds_audit', type(ex).__name__),
+                      f"User-DB sync: audit failed ({type(ex).__name__})")
+
+
+def _call(value) -> str:
+    from UserDB.sync.keys import KeyError_, norm_call
+    try:
+        return norm_call(value)
+    except KeyError_:
+        raise JobFailed('uds_err_call')
+
+
+def _keys_op(fnc, *args):
+    from UserDB.sync.keys import KeyError_
+    try:
+        return fnc(*args)
+    except KeyError_ as ex:
+        raise JobFailed({'call': 'uds_err_call', 'key': 'uds_err_key', 'cap': 'uds_err_cap', 'full': 'uds_err_full',
+                         'not-partner': 'uds_not_partner', 'save': 'uds_err_save'}.get(ex.reason, 'uds_err_call'))
+
+
+def _text(value) -> str:
+    text = str(value if value is not None else '')
+    return ''.join(ch for ch in text if ch >= ' ' and not '\x7f' <= ch <= '\x9f')[:TEXT_MAX]
+
+
+@query('udbsync.partners', role='admin', local_only=True)
+def _partners(core):
+    """ the registered partners with their cursor and link state - never a key """
+    hub = _hub(core)
+    out = []
+    for p in hub.partners.list():
+        link = hub.link_state(p['call'])
+        out.append(dict(p, cursor=int(hub.state.cursor(p['call'])), state=link['state'], link=link['link'],
+                        error=_text(link['error'])[:20]))
+    return out
+
+
+@command('udbsync.partner_set', role='admin', local_only=True,
+         args={'call': str, 'cap': (str, 'W'), 'enabled': (bool, True)})
+def _partner_set(core, call, cap, enabled):
+    """ registers or changes a partner (rank cap of its data, on/off) """
+    call = _keys_op(_hub(core).partners.set_partner, _call(call), cap, enabled)
+    _audit('partner_set', call, cap=cap, enabled=bool(enabled))
+
+
+@command('udbsync.partner_remove', role='admin', local_only=True, args={'call': str})
+def _partner_remove(core, call):
+    """ removes the partner, its key and its cursor """
+    call = _call(call)
+    hub = _hub(core)
+    if not hub.partners.remove(call):
+        raise JobFailed('uds_not_partner')
+    hub.state.reset(call)
+    _audit('partner_remove', call)
+
+
+@command('udbsync.key_new', role='admin', local_only=True, slow=True, result=True, args={'call': str})
+def _key_new(core, call):
+    """ a new random key for the partner: {key} - shown once to be given to the partner's sysop outside the radio """
+    call = _call(call)
+    key = _keys_op(_hub(core).partners.new_key, call)
+    _audit('key_new', call)
+    return {'key': key}
+
+
+@command('udbsync.key_set', role='admin', local_only=True, args={'call': str, 'key': str})
+def _key_set(core, call, key):
+    """ stores the key the partner's sysop gave; from now on its signature is mandatory """
+    call = _keys_op(_hub(core).partners.set_key, _call(call), key)
+    _audit('key_set', call)
+
+
+@command('udbsync.key_clear', role='admin', local_only=True, args={'call': str})
+def _key_clear(core, call):
+    """ removes the key on purpose (no signature expected any more) """
+    call = _call(call)
+    if not _hub(core).partners.clear_key(call):
+        raise JobFailed('uds_not_partner')
+    _audit('key_clear', call)
+
+
+@command('udbsync.fetch', role='admin', local_only=True, args={'call': str, 'full': (bool, False)})
+def _fetch(core, call, full):
+    """ fetches the partner's changes since our cursor (full: everything, at most once an hour) into a preview """
+    error = _hub(core).fetch(_call(call), full=bool(full))
+    if error:
+        raise JobFailed(error)
+
+
+@command('udbsync.offer', role='admin', local_only=True, args={'call': str})
+def _offer(core, call):
+    """ offers our changes to the partner (it reviews them there) """
+    error = _hub(core).offer(_call(call))
+    if error:
+        raise JobFailed(error)
+
+
+@query('udbsync.status', role='admin', local_only=True)
+def _status(core):
+    """ {keys_load_failed}: the partner/key file was broken at start (moved aside; partners registered since then
+        expect a key) - the window shows it """
+    return {'keys_load_failed': bool(getattr(_hub(core).partners, 'load_failed', False))}
+
+
+@query('udbsync.reviews', role='admin', local_only=True)
+def _reviews(core):
+    """ the open previews: [{id, partner, kind (fetch/offer), n, summary {action: count}, skipped, ts}] """
+    return _hub(core).reviews()
+
+
+def _id(value) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or not 0 < value <= ID_MAX:
+        raise JobFailed('uds_no_review')
+    return value
+
+
+@query('udbsync.review', role='admin', local_only=True, args={'id': int, 'offset': (int, 0)})
+def _review(core, id, offset):          # noqa: A002 (the facade's argument name)
+    """ {items, total, more}: rows [call, field, value, old value, source, old source, action, new entry] of a
+        preview from offset, at most REVIEW_PAGE; texts at most TEXT_MAX without control characters """
+    rev = _hub(core).review(id) if isinstance(id, int) and not isinstance(id, bool) else None
+    if rev is None:
+        return {'items': [], 'total': 0, 'more': False, 'gone': True}      # applied, dropped or never there
+    if not 0 <= offset <= len(rev.items):
+        raise JobFailed('uds_no_review')
+    page = rev.items[offset:offset + REVIEW_PAGE]
+    return {'items': [[_text(it.call), _text(it.key), _text(it.value), _text(it.old_value), _text(it.src),
+                       _text(it.old_src), _text(it.action), bool(it.new_entry)] for it in page],
+            'total': len(rev.items), 'more': offset + len(page) < len(rev.items), 'gone': False}
+
+
+@command('udbsync.apply', role='admin', local_only=True, result=True,
+         args={'id': int, 'selected': (list, None)})
+def _apply(core, id, selected):         # noqa: A002
+    """ applies the chosen rows (indexes of review(); None = all of them) - the rank rule is checked again; a
+        fetch preview then moves the cursor. {changed} """
+    rid = _id(id)
+    if selected is not None:
+        if len(selected) > SELECT_MAX or any(isinstance(i, bool) or not isinstance(i, int) for i in selected):
+            raise ValueError('selected')
+    error, changed = _hub(core).apply(rid, selected)        # the hub writes the audit line (sync_apply)
+    if error:
+        raise JobFailed(error)
+    return {'changed': changed}
+
+
+@command('udbsync.discard', role='admin', local_only=True, args={'id': int})
+def _discard(core, id):                 # noqa: A002
+    """ drops a preview """
+    if not _hub(core).discard(_id(id)):                     # the hub writes the audit line (sync_discard)
+        raise JobFailed('uds_no_review')

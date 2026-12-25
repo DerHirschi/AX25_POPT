@@ -37,6 +37,28 @@ class Api:
         except Exception:               # a describe error must not break the list
             return ''
 
+    # the writes in the face of gui/planner/rules_remote.RemoteRules (R64): done(res) with rule_api's answer
+    def _write(self, name, done, *args, **kw):
+        res = getattr(self.obj, name)(*args, **kw)
+        if done is not None:
+            done(res)
+        return res
+
+    def add(self, rule, who='', done=None):
+        return self._write('add', done, rule, who)
+
+    def update(self, rule_id, rule, who='', done=None):
+        return self._write('update', done, rule_id, rule, who)
+
+    def delete(self, rule_id, who='', done=None):
+        return self._write('delete', done, rule_id, who)
+
+    def switch_on(self, rule_id, who='', confirmed=False, done=None):
+        return self._write('switch_on', done, rule_id, who, confirmed=confirmed)
+
+    def switch_off(self, rule_id, who='', done=None):
+        return self._write('switch_off', done, rule_id, who)
+
     def __getattr__(self, name):        # list_rules, get_rule, rejected, check, add, update, ... of RuleApi
         return getattr(self.obj, name)
 

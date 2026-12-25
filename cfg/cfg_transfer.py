@@ -739,7 +739,9 @@ IMPORT_NEVER_SWITCHED_ON = {
                  # FWDNEG (58e): accepting the negotiation is a decision of this sysop (BBS>CONFIG-11)
                  ('fwdneg_accept',),
                  # R42 block A: master switch for outgoing forward calls; a file never switches them on here
-                 ('auto_conn',)),
+                 ('auto_conn',),
+                 # UDB GET (PRIO 91 S3f): giving the user DB out as a file is a decision of this sysop
+                 ('udb_get_enabled',)),
     # RNR channel courtesy (R43, B-0500): PoPT then sends RNR to its peers by itself - switched on only locally
     'port_cfgs': (('*', 'parm_dama_master'), ('*', 'parm_dama_slave_mode'), ('*', 'parm_rnr_courtesy')),
     # own call guard: the measurement records paths of other stations into a file, a decision of the user
@@ -1735,6 +1737,9 @@ def _write_section(cfg, name, new):
             from cfg import pms_compose_cfg as pms
             norm = pms.normalize_pms_signatures_cfg if key == 'pms_signatures' else pms.normalize_pms_quote_cfg
             cfg.set_CFG_by_key(key, norm(value))    # message center (PRIO 86)
+        elif key == 'pms_footer':
+            from cfg import pms_footer_cfg
+            cfg.set_CFG_by_key(key, pms_footer_cfg.normalize(value))    # mail footer (PRIO 90)
         else:
             cfg.set_CFG_by_key(key, value)
 

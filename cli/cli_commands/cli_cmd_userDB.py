@@ -1,3 +1,5 @@
+import threading
+import time
 from datetime import datetime
 
 from cfg.logger_config import logger
@@ -11,6 +13,7 @@ from cfg.constant import VER
 from fnc.str_fnc import zeilenumbruch, conv_time_DE_str
 from UserDB.UserDBmain import clean_user_field, plausible_locator
 
+RIGHT_UDB_GET = 'udb_get'          # function right of UDB GET (core/rights: userdb.get); ex works in no level
 GUEST_NO_USERDB_TEXT = '\r # Guest: login first, the user database stays unchanged\r'
 
 
@@ -46,6 +49,8 @@ class CliCmdUserDB(CliModulBase):
 
     def __init__(self, cli_main):
         super().__init__(cli_main=cli_main)
+        self._udb_jobs = []                 # UDB GET: built files waiting for the port thread (cron)
+        self._udb_lock = threading.Lock()
 
     # ============================================
     # USER (TNN): connection list, user decision N20
@@ -103,6 +108,8 @@ class CliCmdUserDB(CliModulBase):
 
     def cmd_udb(self):
         args = self._args()
+        if args and args[0].upper() in ('GET', 'PRIVAT'):
+            return '\r # ' + self._udb_file_cmd(args[0].upper(), args[1:]) + '\r'
         if not args:
             return f"\r # User-DB: {len(self._user_db.db)} calls (UDB <call|prefix*>)\r"
         arg = args[0].upper()
@@ -122,6 +129,104 @@ class CliCmdUserDB(CliModulBase):
                    f"{self._getTabStr_CLI('cli_no_user_db_ent')}" \
                    "\r"
         return '\r' + cli_user_list.to_text(lines) + '\r'
+
+    # ============================================
+    # UDB GET / UDB PRIVAT (PRIO 91 S3f, userdb_sync.md 3.3 case b; ax25/ax25_ft/ft_udb.py, DEV-FileTransfer)
+    def _udb_proven_call(self) -> str:
+        """ the base call of this connection if it is proven (no telnet guest), else '' (fail closed) """
+        try:
+            if self._cliMain.call_unproven():
+                return ''
+        except Exception as ex:             # unknown: not proven
+            logger.error(f"User-DB: proven call check failed: {ex!r}")
+            return ''
+        return str(self._to_call or '').strip().upper()
+
+    def _udb_get_enabled(self) -> bool:
+        """ the UDB GET switch (decision E8: off ex works) """
+        from ax25.ax25_ft.ft_udb import udb_get_enabled
+        return udb_get_enabled()
+
+    def _udb_get_right(self, call: str) -> bool:
+        """ the right udb_get through the one check of the CLI (sysop_right: fixed level of the port, remote lock,
+            guest, unproven call; RECHTE>KOORDINATION-87); ex works in no level; any error: no """
+        try:
+            return self._cliMain.sysop_right(RIGHT_UDB_GET) is True
+        except Exception as ex:
+            logger.warning(f"User-DB: UDB GET rights check failed: {ex!r}")
+            return False
+
+    def _udb_privat_off_checked(self, call: str):
+        """ Security SOLL 3: (allowed, checked). A call with a BBS password stored needs the password login of the
+            box (or SYS); without one OFF stays allowed, unchecked (audited). Any error: refused """
+        try:
+            ent = self._user_db.get_entry(str(call).split('-')[0], add_new=False)
+            stored = bool(getattr(ent, 'bbs_pw', '')) if ent is not None else False
+            if not stored:
+                return True, False
+            box = getattr(self._cliMain, '_user_login_passed', False) is True
+            sys_ = getattr(getattr(self._cliMain, '_BaycomAuth_srv', None), 'is_auth', False) is True
+            return box or sys_, True
+        except Exception as ex:
+            logger.warning(f"User-DB: UDB PRIVAT login check failed: {ex!r}")
+            return False, True
+
+    def _udb_file_cmd(self, cmd: str, args) -> str:
+        from ax25.ax25_ft import ft_udb
+        call = self._udb_proven_call()
+        if cmd == 'PRIVAT':
+            if not call:
+                return 'Login first: only a proven call may change its entry'
+            word = args[0].upper() if args else 'ON'
+            if word not in ('ON', 'OFF'):
+                return 'Syntax: UDB PRIVAT [ON|OFF]'
+            if word == 'ON':
+                return ft_udb.set_private(self._user_db, call, True)
+            allowed, checked = self._udb_privat_off_checked(call)
+            if not allowed:
+                return 'Log in to the box first: a password is stored for your call'
+            return ft_udb.set_private(self._user_db, call, False, checked=checked)
+        if self._cliMain.cli_name != CLI_TYP_BOX or not self._udb_get_enabled():
+            return 'UDB GET is not enabled here'
+        if not call or not self._udb_get_right(call):
+            return 'UDB GET: no right'
+        return ft_udb.fetch(self._connection, self._user_db, self._my_call_str, call, args,
+                            bool(getattr(self._stat_identifier, 'didadit', False)), time.time(), self._udb_tell,
+                            self._udb_deliver)
+
+    def _udb_deliver(self, job: dict):
+        """ the UDB GET worker hands over the built file (any thread): only queued, under the lock """
+        with self._udb_lock:
+            self._udb_jobs.append(job)
+
+    def cron(self):
+        """ from cliMain.cli_cron (the port thread of the connection): start the transfer of a built UDB GET file
+            (SECURITY>KOORDINATION-340 SOLL 1: the worker never queues the transfer itself) """
+        if not self._udb_jobs:
+            return
+        from ax25.ax25_ft import ft_udb
+        with self._udb_lock:
+            jobs = list(self._udb_jobs)
+            self._udb_jobs.clear()
+        for job in jobs:
+            try:
+                ft_udb.start_send(self._connection, job, self._udb_tell)
+            except Exception as ex:
+                from UserDB.sync import udb_file
+                udb_file.GATE.end(job.get('call', ''))
+                logger.warning(f"User-DB: UDB GET not started: {ex!r}")
+                self._udb_tell(ft_udb.BUILD_FAILED)
+
+    def _udb_tell(self, line: str):
+        """ a line of the UDB GET worker for this user: only queued into the notice queue of the CLI (PRIO 79 C1,
+            under its lock); cli_cron sends it from the port thread before the next prompt - the worker never
+            writes into the TX buffer (KOORDINATION SOLL) """
+        from cli.cli_main.cliMain import clean_notice
+        cli = self._cliMain
+        text = clean_notice(line)
+        if text:
+            with cli._notice_lock:
+                cli._notices.append(text)
 
     # ============================================
     # Telnet guest (call not proven): may read, never change the user database of the claimed call

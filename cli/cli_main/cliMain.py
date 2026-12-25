@@ -1940,6 +1940,7 @@ class DefaultCLI(object):
         if tnn is not None:
             tnn.cron()
         self._diag_cmds.cron()                          # DUMP: the table when it is ready
+        self._user_db_cmds.cron()                       # UDB GET: start the transfer of a built file (S3f)
         self._flush_notices()
 
     ########################################################

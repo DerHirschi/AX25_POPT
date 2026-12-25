@@ -1,0 +1,174 @@
+"""UDS1 S3c (PRIO 91): the facade udbsync.* - all admin, local only, never a key out (except key_new's one
+result), JobFailed error keys with texts, audit lines without key or values. Two stations wired back to back as in
+tests/test_userdb_sync_s3 (no PRP). Calls and values invented (MD<n>xxx), keys made up here, no user data."""
+import os
+import threading
+import time
+import unittest
+from unittest import mock
+
+import cli  # noqa: F401  (import order: avoids circular imports, as the Testwache tests)
+import UserDB.userdb_sync_ui_port  # noqa: F401  registers the udbsync.* area
+from cfg_tmpdir import TmpDataDirMixin
+import UserDB.UserDBmain, userdb_boot  # noqa: F401  the USER_DB singleton loads here, not in a test's temp dir
+from core.ui_port import COMMANDS, QUERIES, CommandRefused, LocalClient, QueryRefused
+from test_ui_port_s2_facade import fake_core
+from test_userdb_sync_s3 import Clock, Station, wire
+from ui_port_area_check import AreaContract
+from UserDB.sync import hub as hub_mod
+
+KEY = 'c0ffee00' * 8
+NAMES_Q = ('udbsync.partners', 'udbsync.status', 'udbsync.reviews', 'udbsync.review')
+NAMES_C = ('udbsync.partner_set', 'udbsync.partner_remove', 'udbsync.key_new', 'udbsync.key_set',
+           'udbsync.key_clear', 'udbsync.fetch', 'udbsync.offer', 'udbsync.apply',
+           'udbsync.discard')
+
+
+class Rec:
+    def __init__(self):
+        self.got = []
+
+    def __call__(self, kind, fields):
+        self.got.append((kind, fields))
+
+
+class Base(TmpDataDirMixin, unittest.TestCase):
+    def setUp(self):
+        super().setUp()
+        self.clock = Clock()
+        self.a = Station(os.getcwd(), 'a', 'MD1AAA', self.clock)
+        self.b = Station(os.getcwd(), 'b', 'MD2BBB', self.clock)
+        hub_mod.reset()
+        hub_mod._HOLD['hub'] = self.a.hub
+        self.addCleanup(hub_mod.reset)
+        self.core = fake_core()
+        self.core.get_userDB = lambda: self.a.db
+        self.addCleanup(self.core.ui_jobs.stop, 2.0)
+        self.core.ui_tasker_thread = threading.current_thread()
+        self.admin = LocalClient(self.core)
+        self.op = LocalClient(self.core, role='operator')
+        self.rec = Rec()
+        self.admin.subscribe(self.rec, kinds={'job_done'})
+        self.sec = mock.Mock()
+        patcher = mock.patch('core.security.get_security', return_value=self.sec)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def run_cmd(self, name, **args):
+        job = self.admin.call(name, **args)
+        self.core.ui_jobs.run_fast()
+        end = time.monotonic() + 5
+        while time.monotonic() < end:
+            self.core.ui_events.drain_owned()
+            done = [f for k, f in self.rec.got if k == 'job_done' and f.get('id') == job]
+            if done:
+                return done[-1]
+            time.sleep(0.01)
+        self.fail(f'{name}: no job_done')
+
+
+class TestContract(TmpDataDirMixin, AreaContract, unittest.TestCase):
+    MODULE = 'UserDB.userdb_sync_ui_port'
+    AREA = 'udbsync'
+    SAMPLE_ARGS = {'call': 'MD2BBB', 'cap': 'W', 'enabled': True, 'key': KEY, 'full': False, 'id': 1, 'offset': 0}
+
+    def make_core(self):
+        hub_mod.reset()
+        self.addCleanup(hub_mod.reset)
+        st = Station(os.getcwd(), 'c', 'MD1AAA', Clock())
+        hub_mod._HOLD['hub'] = st.hub
+        core = fake_core()
+        core.get_userDB = lambda: st.db
+        return core
+
+
+class TestFacade(Base):
+    def test_roles_local_only_not_net(self):
+        for n in NAMES_Q:
+            self.assertEqual((QUERIES[n].role, QUERIES[n].local_only), ('admin', True), n)
+        for n in NAMES_C:
+            self.assertEqual((COMMANDS[n].role, COMMANDS[n].local_only), ('admin', True), n)
+        from test_ui_port_s2_security import NET_COMMANDS, NET_QUERIES
+        self.assertFalse(set(NAMES_Q + NAMES_C) & (set(NET_QUERIES) | set(NET_COMMANDS)))
+        with self.assertRaises(QueryRefused):
+            self.op.query('udbsync.partners')
+        with self.assertRaises(CommandRefused):
+            self.op.call('udbsync.fetch', call='MD2BBB')
+        from core.ui_port import areas
+        self.assertIn('UserDB.userdb_sync_ui_port', areas.AREA_MODULES)
+
+    def test_partner_and_key_never_out(self):
+        self.assertTrue(self.run_cmd('udbsync.partner_set', call='md2bbb', cap='C')['ok'])
+        self.assertTrue(self.run_cmd('udbsync.key_set', call='MD2BBB', key=KEY)['ok'])
+        (p,) = self.admin.query('udbsync.partners')
+        self.assertEqual((p['call'], p['cap'], p['key_set'], p['link']), ('MD2BBB', 'C', True, False))
+        self.assertNotIn(KEY, repr(p) + repr(self.rec.got) + repr(self.sec.mock_calls))
+        done = self.run_cmd('udbsync.key_new', call='MD2BBB')
+        new = done['result']['key']
+        self.assertEqual(len(new), 64)
+        self.assertNotIn(new, repr(self.sec.mock_calls) + repr(self.admin.query('udbsync.partners')))
+        self.assertTrue(self.run_cmd('udbsync.key_clear', call='MD2BBB')['ok'])
+        self.assertFalse(self.admin.query('udbsync.partners')[0]['key_set'])
+        self.assertTrue(self.run_cmd('udbsync.partner_remove', call='MD2BBB')['ok'])
+        self.assertEqual(self.admin.query('udbsync.partners'), [])
+
+    def test_error_keys_have_texts(self):
+        cases = (('udbsync.partner_set', dict(call='KEIN CALL'), 'uds_err_call'),
+                 ('udbsync.partner_set', dict(call='MD2BBB', cap='M'), 'uds_err_cap'),
+                 ('udbsync.key_set', dict(call='MD2BBB', key='zz'), 'uds_err_key'),
+                 ('udbsync.key_set', dict(call='MD9ZZZ', key=KEY), 'uds_not_partner'),
+                 ('udbsync.fetch', dict(call='MD9ZZZ'), 'uds_not_partner'),
+                 ('udbsync.discard', dict(id=4711), 'uds_no_review'),
+                 ('udbsync.apply', dict(id=0), 'uds_no_review'))
+        self.run_cmd('udbsync.partner_set', call='MD2BBB')
+        from fnc.str_fnc import get_strTab
+        for name, args, key in cases:
+            with self.subTest(name, **{k: str(v) for k, v in args.items()}):
+                done = self.run_cmd(name, **args)
+                self.assertFalse(done['ok'])
+                self.assertEqual(done['error'], key)
+                self.assertNotEqual(get_strTab(key, 0), key)
+        self.assertEqual(self.run_cmd('udbsync.fetch', call='MD2BBB')['error'], 'uds_no_link')
+
+    def test_fetch_review_pages_apply(self):
+        self.run_cmd('udbsync.partner_set', call='MD2BBB')
+        self.b.partners.set_partner('MD1AAA')
+        for i in range(250):
+            call = 'MD%d%s' % (i % 9 + 1, ''.join(chr(65 + (i // 26 ** k) % 26) for k in range(3)))
+            self.b.db.update(call, {'name': f'N\x1b{i}'}, 'U', ts=int(self.clock()) - 100, create=True)
+        wire(self.a, self.b)
+        self.assertTrue(self.run_cmd('udbsync.fetch', call='MD2BBB', full=True)['ok'])
+        (rev,) = self.admin.query('udbsync.reviews')
+        page = self.admin.query('udbsync.review', id=rev['id'])
+        self.assertEqual(len(page['items']), 200)
+        self.assertTrue(page['more'])
+        self.assertNotIn('\x1b', repr(page))
+        rest = self.admin.query('udbsync.review', id=rev['id'], offset=200)
+        self.assertEqual(page['total'], 200 + len(rest['items']))
+        self.assertFalse(rest['more'])
+        done = self.run_cmd('udbsync.apply', id=rev['id'], selected=[0, 1])
+        self.assertTrue(done['ok'], done)
+        self.assertEqual(done['result']['changed'], 2)
+        self.assertEqual(self.admin.query('udbsync.reviews'), [])
+        self.assertGreater(self.admin.query('udbsync.partners')[0]['cursor'], 0)
+        self.assertFalse(self.run_cmd('udbsync.apply', id=rev['id'])['ok'])        # gone after apply
+
+    def test_status_and_review_offset(self):
+        self.assertEqual(self.admin.query('udbsync.status'), {'keys_load_failed': False})
+        self.assertEqual(self.admin.query('udbsync.review', id=99)['gone'], True)
+
+    def test_save_error_key(self):
+        self.run_cmd('udbsync.partner_set', call='MD2BBB')
+        with mock.patch('UserDB.sync.keys.write_file_atomic', side_effect=OSError('full')), \
+                self.assertLogs('PoPT', 'ERROR'):
+            done = self.run_cmd('udbsync.key_set', call='MD2BBB', key=KEY)
+        self.assertEqual(done['error'], 'uds_err_save')
+        self.assertFalse(self.admin.query('udbsync.partners')[0]['key_set'])
+
+    def test_apply_selected_checked(self):
+        for bad in (['x'], [True], list(range(5001))):
+            self.assertFalse(self.run_cmd('udbsync.apply', id=1, selected=bad)['ok'])
+
+
+if __name__ == '__main__':
+    unittest.main()

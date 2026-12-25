@@ -1749,6 +1749,9 @@ class BBSConnection:
                 self._bbs.note_rx_bid(bid)      # PRIO 58a: the BID stays known after the mail is gone
             if hasattr(self._bbs, 'note_rx_mail'):
                 self._bbs.note_rx_mail(self._rx_msg_header.get(bid, {}))    # PRIO 88: 7plus parts (only looks)
+            if hasattr(self._bbs, 'note_rx_footer'):
+                # PRIO 90: the footer hint, only of the authenticated partner that is the mail's sender BBS
+                self._bbs.note_rx_footer(self._rx_msg_header.get(bid, {}), self._dest_bbs_call)
             if hasattr(self._bbs, 'note_rx_path'):
                 # PRIO 58c: network data (edges, way to us) from the R: lines
                 self._bbs.note_rx_path([e.get('path_str', '') for e in path_data or ()], self._dest_bbs_call,

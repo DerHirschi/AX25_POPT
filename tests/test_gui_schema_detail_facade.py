@@ -2,7 +2,9 @@
 schema.mcast with core_query_then) - no core object; one query at a time; refused: the window keeps its picture;
 the windows fit (1280x720, 11 languages, +10 % fonts, no scroll)."""
 import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
+import importlib
 import os
+import sys
 import tkinter as tk
 import tkinter.font as tkfont
 import unittest
@@ -36,10 +38,12 @@ class TestDetailWindowsOverTheFacade(unittest.TestCase):
         self.asked = []
 
     def open(self, kind, then=None):
-        from gui.schema import detail_win
+        detail_win = importlib.import_module('gui.schema.detail_win')     # the module in sys.modules
         manager = NS(**{f'schema_detail_{kind}': None})
         root_win = NS(main_win=self.root, toplevel_manager=manager, style=None)    # no get_PH_mainGUI
-        patch = mock.patch('gui.schema.detail_win.core_query_then', then or facade(full_core(), self.asked))
+        # patch.object on the module in sys.modules, not a text path (Python 3.8 mock, R64 block 28)
+        patch = mock.patch.object(detail_win, 'core_query_then',
+                                  then or facade(full_core(), self.asked))
         patch.start()
         self.addCleanup(patch.stop)
         win = detail_win.DETAILS[kind](root_win)
@@ -110,7 +114,7 @@ class TestDetailWindowsOverTheFacade(unittest.TestCase):
         self.assertEqual(bad, [], bad[:4])
 
     def test_no_core_access_left(self):
-        import gui.schema.detail_win as dw
+        dw = importlib.import_module('gui.schema.detail_win')
         import gui.schema.frame as fr
         for mod in (dw, fr):
             with open(mod.__file__, encoding='utf-8') as file:

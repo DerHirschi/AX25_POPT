@@ -6,6 +6,8 @@ PRP_VER_RESTR_HANDSHAKE  = '2.123.24'   # Version restriction - Handshake
 PRP_VER_LOG_STREAM       = '2.127.15'   # Ab dieser PoPT-Version: Log-Stream (OPT 28, log_*-States). VER beim Release >= setzen!
 PRP_VER_ADM_SIG          = '2.127.15'   # Ab dieser PoPT-Version: signierte Admin-Anfragen (ADMIN-FLAG Bit 7). ai-dev 2.127.14 kann es nicht!
 PRP_VER_ADMIN            = '2.127.12'   # Ab dieser Version beantwortet die Gegenstation Admin-Anfragen (2.127.11 und das frühe 2.127.12 schweigen, kein NACK; Spec 61c2a546)
+# PRIO 91 S3e: ab dieser Version OPT 29 (User-DB-Sync UDS1). Platzhalter, den Wert setzt die Koordination
+PRP_VER_USERDB_SYNC      = '2.127.82'
 PRP_VER_STAT_TEXT        = '2.127.60'   # B3 (spec c570aeb8): ab dieser Version nimmt die Gegenstation die fünf Stationstexte per SET_CONFIG an (R42 = 2.127.59, R43 = 2.127.60, KOORDINATION 22.12.)
 ####################################################################################
 PRP_FLAG  = b'\x8D\x81'      # PRP Flag
@@ -30,6 +32,9 @@ PRP_OPT_LOGOUT          = 25 # Logout
 PRP_OPT_STATE_UPDATE    = 26 # State Update > PRP Einstellungen/Zustände ändern
 PRP_OPT_PRP_ADMIN       = 27 # PRP-Admin
 PRP_OPT_LOG_STREAM      = 28 # Log-Stream (Server -> Client, kein ACK, Stream-Queue)
+PRP_OPT_USERDB_SYNC     = 29 # User-DB-Sync UDS1 (beide Richtungen, eine UDS1-Nachricht je Frame, kein ACK)
+PRP_USERDB_SYNC_MAX     = 4096  # one UDS1 message per OPT 29 frame, at most 4 KiB (userdb_sync.md 5.1)
+PRP_USERDB_SYNC_WIRE_MAX = 2048  # KOORDINATION 25.12.: an OPT 29 frame on the wire (head + escaping) at most 2 KiB
 # 30er-Bereich reserviert für L3
 PRP_OPT_L3_SYN          = 30  # Layer 3 SYN
 PRP_OPT_L3_ACK          = 31  # Layer 3 ACK
@@ -65,6 +70,7 @@ PRP_CTL_TAB = {
                 26: 'State Update',
                 27: 'PRP-Admin',
                 28: 'Log-Stream',
+                29: 'User-DB-Sync',
                 30: 'L3-SYN',
                 31: 'L3-ACK',
                 32: 'L3-FIN',
@@ -97,6 +103,8 @@ PRP_FNC_PRP_ADMIN  = 'prp_admin'    # PRP-Admin Fnc
 # PRIO 17 P4: fetch the log files remotely. Own right on top of prp_admin + login: the level 'admin' gets it
 # through 'all', a custom right per call must name it (or 'all').
 PRP_FNC_LOG_DL     = 'prp_log_dl'
+# PRIO 91 S3e: user DB sync over OPT 29. Own right, level admin (through 'all'); needs the PRP login.
+PRP_FNC_USERDB_SYNC = 'userdb_sync'
 ####################################################################################
 # Wichtige PRP-Funktionen (erweiterbar!)
 PRP_FNC_TAB = {
@@ -106,6 +114,7 @@ PRP_FNC_TAB = {
     # == Kein PRP-State. Eintrag für POPT-Rechte-Manager
     PRP_FNC_PRP_ADMIN: 'PRP-Admin',
     PRP_FNC_LOG_DL: 'PRP-Admin: Logs holen (Log-Download)',
+    PRP_FNC_USERDB_SYNC: 'User-DB-Sync (OPT 29)',
 }
 
 # Monitor decoder modes (prp_mon_decoder, shared by the GUI and CLI monitor; R62: here for the GUI option)

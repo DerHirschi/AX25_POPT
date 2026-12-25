@@ -94,6 +94,8 @@ LOCAL_ONLY_FIELDS = frozenset((
     'sys_profile', 'sys_profile_seen', 'game_invite', 'comp_peer',
     'meta', 'rev',
     'ab_member', 'ab_fav', 'ab_note',
+    'mail_hint',
+    'udb_private',
 ))
 
 # R1 / N10 F7: fields anyone may see (free list, not a block list): (key, Client attribute, max length).
@@ -226,6 +228,11 @@ class Client(object):
     ab_member                           = False             # in the address book
     ab_fav                              = False             # favourite (shown first)
     ab_note                             = ''                # sysop's note, at most AB_NOTE_MAX
+    # PRIO 90 mail footer (UserDB/userdb_mail_hint.py): last footer seen in a mail of this BBS, unconfirmed,
+    # {sw, f, cs, a, ts, src: 'mail'}; display only, never rights, profile, peer_params. Local only
+    mail_hint                           = {}
+    # PRIO 91 UDS1 case (b) (UserDB/sync/udb_file.py): the station objected with UDB PRIVAT - never in a UDB GET file
+    udb_private                         = False
     meta                                = {}                # {key: [ts, src, origin, hops, crc]}
     rev                                 = 0
     rights: dict or str or None         = None              # Rechte Level / Custom Rechte
@@ -256,6 +263,7 @@ class Client(object):
         for name in _CLIENT_MUTABLE_DEFAULTS:
             setattr(self, name, list(getattr(Client, name)))
         self.meta = {}
+        self.mail_hint = {}
 
 _CLASS_NAMES = {}
 
@@ -1365,18 +1373,20 @@ class UserDB:
 
     @_locked
     def update(self, call, changes: dict, source: str, ts=None, origin: str = '', hops: int = 0, cap=None,
-               create: bool = False, keep_tombstone: bool = False) -> list:
+               create: bool = False, keep_tombstone: bool = False, own: str = '') -> list:
         """ The one write path for public fields with source (model v2). changes: {key: value} with keys of
             userdb_meta.FIELDS; '' deletes. source: rank letter, capped by cap (sync: the partner's cap).
             Returns the keys actually changed; values that do not pass the check or lose by rank are left.
             create: a missing base call entry may be made (AX.25-valid calls only).
             keep_tombstone (sync, merge.TOMB): a '' for a field that is already empty is kept as tombstone when it
-            wins (userdb_meta.keeps_tombstone), so the clearing travels on; it is not counted in the result. """
+            wins (userdb_meta.keeps_tombstone), so the clearing travels on; it is not counted in the result.
+            own (sync): the base call of this station for the tie rule (userdb_meta.wins). """
         if source not in udb_meta.RANKS or not isinstance(changes, dict):
             return []
         src = udb_meta.capped(source, cap)
         ts = udb_meta.now() if ts is None else int(ts)
         origin = str(origin or '').upper()[:udb_meta.ORIGIN_MAX]
+        own = str(own or '').upper()
         hops = hops if isinstance(hops, int) and not isinstance(hops, bool) and hops >= 0 else 0
         done = []
         for key, raw in changes.items():
@@ -1403,9 +1413,9 @@ class UserDB:
             if value == getattr(ent, att, ''):
                 # same value from a better source: only the source gets better (never for '')
                 if value == '' or cur is None or udb_meta.rank(src) >= udb_meta.rank(cur[1]) \
-                        or not udb_meta.wins(cur, src, ts, origin, False):
+                        or not udb_meta.wins(cur, src, ts, origin, False, own):
                     continue
-            elif not udb_meta.wins(cur, src, ts, origin, value == ''):
+            elif not udb_meta.wins(cur, src, ts, origin, value == '', own):
                 continue
             setattr(ent, att, value)
             # the drift snapshot was taken before this value: drop it, else an editor clearing that brings the
@@ -1579,7 +1589,7 @@ class UserDB:
                 self._soon_pending = False  # this write covers every change requested so far
         if self._save_blocked:
             logger.warning(f"User-DB: not saved: {CFG_user_db_json} could not be read at start")
-            return
+            return False
         try:
             with self._save_lock:
                 # U5: snapshot under the lock; json.dumps and the write outside of it (KOORDINATION>USERDB-30:
@@ -1616,8 +1626,11 @@ class UserDB:
         except FileNotFoundError as e:
             # print("ERROR SAVE ClientDB: " + str(e))
             logger.error("User-DB: Save User-DB > " + str(e))
+            return False
         except Exception as e:
             logger.error(f"User-DB: Save User-DB > {e}")
+            return False
+        return True                         # written (callers that must know: UDB PRIVAT, Security-334 SOLL 2)
 
 
 # the User-DB of the process, made at its first use (R59 USERDB-77): 'db', the 'lock' of the first build, 'building'

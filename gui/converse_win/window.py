@@ -10,8 +10,6 @@ The trace hides user texts (decision F4): in the window and in a saved file alik
 emptied on close.
 """
 import logging
-import queue
-import threading
 import time
 import tkinter as tk
 import tkinter.font as tkfont
@@ -20,6 +18,7 @@ from tkinter import ttk, messagebox, filedialog
 from cfg.logger_config import logger
 from cfg.log_helpers import log_throttled
 from gui.converse_win import model
+from gui.guiMain.ui_access import core_call, core_call_result, core_query_then
 from gui.gui_classes.guiCL_row_menu import RowMenu, open_userdb, station_monitor_entry
 from gui.gui_classes.guiCL_flow import FlowColumns, side_by_side
 from gui.gui_classes.guiCL_tooltip import Tooltip
@@ -98,9 +97,9 @@ class ConverseWin(PoPTToplevel):
         super().__init__(root_win, title=tr('cw_title'), size=(1180, 680), manager_attr='converse_win')
         self.minsize(*MIN_SIZE)
         self._tr = tr
-        self._ph = root_win.get_PH_mainGUI() if hasattr(root_win, 'get_PH_mainGUI') else None
         self._root_win = root_win
-        self._poller = model.Poller(source or (lambda: model.collect(self._conv())), start=start)
+        # R64: the picture over the facade (converse.win_state); source: a stand-in of tests
+        self._poller = model.Poller(source, start=start) if source else StatePoller(self)
         self._data = None
         self._selected = ''             # partner of the link page
         self._channel = None            # channel of the channel page
@@ -112,12 +111,9 @@ class ConverseWin(PoPTToplevel):
         self._trace_shown = 0
         self._ltrace_shown = 0
         self._ltrace_name = ''
-        self._trace_sub = None          # engine the trace is subscribed at (C3: only the trace thread sets it)
-        self._trace_want = None         # engine the trace should be subscribed at (None: off or window closed)
-        self._trace_lock = threading.Lock()     # subscribe/unsubscribe threads one after the other
+        self._trace_seq = 0             # R64: last sequence number of converse.trace read
+        self._trace_asking = False      # a converse.trace query is on its way
         self._trace_sel = ''            # C2: link of the trace filter ('' = all), kept while it is out of the buffer
-        self._actions = queue.Queue()   # C1: actions run one after the other, in the order given
-        self._action_thread = None
         self._pending = {}              # C1: key -> (list, time) of an action not yet in the picture
         self._after_id = None
         self._trace_after = None
@@ -136,10 +132,6 @@ class ConverseWin(PoPTToplevel):
         self._after_id = self.after(50, self._refresh)
 
     ##########################################################
-    def _conv(self):
-        get = getattr(self._ph, 'get_loConverse', None)
-        return get() if callable(get) else None
-
     def _build(self):
         # the status line first: when the height is short the tables shrink, the status line is never cut
         bottom = ttk.Frame(self)
@@ -763,39 +755,22 @@ class ConverseWin(PoPTToplevel):
     ##########################################################
     # Actions (short threads: they take core locks)
     def _run(self, name, fnc, *args, plain=False):
-        conv = self._conv()
-        if conv is None:
-            self._action.configure(text=self._tr('cw_no_converse'))
-            return
+        """ R64: an action as a converse.* command of the facade (the core runs them in the order given); its
+        answer {ok, text} comes back in the Tk thread """
+        command, kwargs = action_command(fnc, args)
 
-        def work():
-            try:
-                if fnc == 'console':
-                    ok, text = conv.console(conv.console_call(), *args)
-                elif fnc in ('set_roles', 'kick_user', 'set_guard_rules', 'ban_set', 'set_admin_needs_sys'):
-                    ok, text = getattr(conv, fnc)(*args, who=conv.console_call())
-                else:
-                    ok, text = getattr(conv, fnc)(*args)
-            except Exception as ex:
-                ok, text = False, str(ex)
+        def done(ok, error, result=None):
+            if ok and isinstance(result, dict):
+                ok, text = bool(result.get('ok')), str(result.get('text', ''))
+            else:
+                ok, text = False, str(error or '')
             if ok and plain and fnc != 'console':
                 text = ''           # 'Done.'; only the engine's answer to a command is worth showing
             self._result = (name, ok, text, plain)
-        self._actions.put(work)
-        if self._action_thread is None or not self._action_thread.is_alive():
-            self._action_thread = threading.Thread(target=self._action_loop, name='PoPT-ConverseWin-Action',
-                                                   daemon=True)
-            self._action_thread.start()
+        if not core_call_result(self, command, done, **kwargs):
+            self._action.configure(text=self._tr('cw_no_converse'))
+            return
         self._poll_result()
-
-    def _action_loop(self):
-        """ C1: one thread, the actions in the order the sysop gave them (two threads could swap them) """
-        while True:
-            try:
-                work = self._actions.get(timeout=5)
-            except queue.Empty:
-                return
-            work()
 
     def _result_text(self, name, ok, text, plain) -> str:
         if not plain:
@@ -1051,27 +1026,30 @@ class ConverseWin(PoPTToplevel):
     # Trace
     def _trace_switch(self):
         on = self._trace_on.get()
-        engine = getattr(self._conv(), 'engine', None)
-        self._trace_want = engine if on and not self._closed else None
-        self._trace_reconcile_soon()
-        if on and self._trace_after is None:
+        if not on:
+            self._trace_off()
+        elif self._trace_after is None and not self._closed:
             self._trace_after = self.after(TRACE_MS, self._trace_tick)
 
-    def _trace_reconcile_soon(self):
-        threading.Thread(target=self._trace_reconcile, name='PoPT-ConverseWin-Trace', daemon=True).start()
+    def _trace_off(self):
+        """ R64: the core unsubscribes and empties its ring at once (it would after TRACE_IDLE_S anyway) """
+        core_call(self, 'converse.trace_off')
 
-    def _trace_reconcile(self):
-        """ C3: brings the subscription to the wanted state, whatever thread runs first: on/off/close in quick
-        succession end as the last of them, and after the window closed nothing stays subscribed """
-        cb = self._trace.add
-        with self._trace_lock:
-            want = None if self._closed else self._trace_want
-            if self._trace_sub is not None and self._trace_sub is not want:
-                self._trace_sub.trace_unsubscribe(cb)
-                self._trace_sub = None
-            if want is not None and self._trace_sub is None:
-                want.trace_subscribe(cb)
-                self._trace_sub = want
+    def _trace_ask(self):
+        """ R64: the new trace lines from the core (converse.trace), into the window's buffer """
+        if self._trace_asking:
+            return
+
+        def done(ok, _error, result=None):
+            self._trace_asking = False
+            if self._closed or not ok or not isinstance(result, dict):
+                return
+            for e in result.get('entries', []):
+                self._trace.add(e.get('time'), e.get('dir', ''), e.get('link', ''), e.get('line', ''))
+            self._trace_seq = int(result.get('seq', self._trace_seq) or 0)
+        self._trace_asking = True
+        if not core_query_then(self, 'converse.trace', done, since=self._trace_seq):
+            self._trace_asking = False
 
     def _trace_pick(self):
         i = self._trace_link.current()
@@ -1086,6 +1064,7 @@ class ConverseWin(PoPTToplevel):
         self._trace_after = None
         if self._closed:
             return
+        self._trace_ask()
         try:
             links = [self._tr('cw_trace_all')] + self._trace.links()
             if self._trace_sel and self._trace_sel not in links:
@@ -1170,10 +1149,53 @@ class ConverseWin(PoPTToplevel):
                 except tk.TclError:
                     pass    # already run or window gone
         self._after_id = self._trace_after = None
-        self._trace_want = None
-        self._trace_reconcile_soon()        # C3: also undoes a subscribe that is still on its way
+        self._trace_off()               # R64: the core's ring is emptied too
         self._trace.clear()             # never kept after the window
         super().destroy_win()
+
+
+ACTIONS = {          # R64: the window's actions -> (converse.* command, argument names)
+    'reconnect_link':      ('converse.link_reconnect', ('name',)),
+    'disconnect_link':     ('converse.link_disconnect', ('name',)),
+    'restart_links':       ('converse.links_restart', ()),
+    'ping_link':           ('converse.link_ping', ('name',)),
+    'console':             ('converse.console', ('line',)),
+    'kick_user':           ('converse.kick', ('call', 'reason')),
+    'set_roles':           ('converse.roles_set', ('admins', 'chanops')),
+    'set_admin_needs_sys': ('converse.admin_needs_sys', ('on',)),
+    'set_guard_rules':     ('converse.guard_set', ('rates', 'filters')),
+    'ban_set':             ('converse.ban_set', ('kind', 'value', 'reason', 'minutes', 'on')),
+}
+
+
+def action_command(fnc: str, args) -> tuple:
+    """ (command, kwargs) of a window action """
+    command, names = ACTIONS[fnc]
+    return command, dict(zip(names, args))
+
+
+class StatePoller:
+    """ R64: the window's picture over converse.win_state (slow query); get() never waits: it asks when no answer
+    is on its way and returns the last one (None until the first, and without a converse) """
+
+    def __init__(self, owner):
+        self._owner = owner
+        self._busy = False
+        self._value = None
+
+    def get(self):
+        if not self._busy:
+            self._busy = True
+            if not core_query_then(self._owner, 'converse.win_state', self._done):
+                self._busy = False
+        return self._value
+
+    def _done(self, ok, error, result=None):
+        self._busy = False
+        if not ok:
+            log_throttled(logger, logging.WARNING, ('converse_win_state', str(error)[:40]),
+                          f"Converse window: reading the converse failed: {error}")
+        self._value = result if ok else None
 
 
 def converse_name(call) -> str:

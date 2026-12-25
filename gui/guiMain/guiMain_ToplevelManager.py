@@ -406,7 +406,7 @@ class ToplevelManager:
 
     def open_RoutingTab_win(self, area: str = '', key: str = '', select: str = '', sort: str = ''):
         if not hasattr(self.routingTab_win, 'lift'):
-            RoutingWindow(self._gui_root, self._gui_root.get_PH_mainGUI())     # until DEV-NetRom has moved it
+            RoutingWindow(self._gui_root)       # over the facade only (NETROM-121)
         else:
             self.routingTab_win.lift()
         if area and hasattr(self.routingTab_win, 'show'):

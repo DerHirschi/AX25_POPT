@@ -3,8 +3,9 @@
 
     Period bar with port/search filter and CSV export, navigation (overview + one entry per route provider
     of the statistics hub), tiles, route table, chain of the chosen route and its connects. Built from the
-    statistics window's parts (KpiTiles, SortableTree). Data only through hub.cached() in the hub thread;
-    the callbacks put the results into a queue that the window empties in the Tk thread (after()).
+    statistics window's parts (KpiTiles, SortableTree). Data only through hub.cached() - the hub is the
+    FacadeHub over stats.* (R64 S2); the callbacks put the results into a queue that the window empties in the
+    Tk thread (after(), which also polls the FacadeHub for pending requests).
     The window shows and compares, it changes nothing. Sub tabs per provider table: 'routes' plus each further
     table of the provider (R3); the neighbour table of the live findings (core/statistics/route_findings: dead,
     flapping, echo) gets a finding column and the tiles count dead/flap/echo neighbours and routes with
@@ -26,7 +27,7 @@ from core.statistics.types import Kpi, Table
 from gui.guiMain.ui_access import core_call_result, core_call_then
 from gui.guiToplevelBase import PoPTToplevel
 from gui.plots.statistic.panels import KpiTiles
-from gui.plots.statistic.window import get_hub
+from gui.plots.statistic.window import get_facade_hub
 from gui.route_audit.model import (OVERVIEW, PERIODS, ROUTES_TAB, SUGGESTIONS, RouteAuditModel,
                                    export_neighbour_rows, export_rows, hops_states, neighbour_view, path_text,
                                    route_hops)
@@ -66,7 +67,9 @@ def _time(ts) -> str:
 
 class RouteAuditWindow(PoPTToplevel):
     def __init__(self, root_win, hub=None, manager_attr: str = ''):
-        self._hub = hub if hub is not None else get_hub(root_win)
+        # R64 S2 (KOORDINATION): the statistics hub over the facade stats.* (FacadeHub), as the statistics window;
+        # before: the core's live StatisticsHub over the main window's handler
+        self._hub = hub if hub is not None else get_facade_hub(root_win)
         super().__init__(root_win, size=(1100, 720), manager_attr=manager_attr)
         self.title(self._getTabStr('ra_win_title'))
         self._gen = 0
@@ -342,6 +345,9 @@ class RouteAuditWindow(PoPTToplevel):
 
     def _poll(self):
         self._poll_id = None
+        poll = getattr(self._hub, 'poll', None)
+        if callable(poll):
+            poll()                          # FacadeHub: asks again for the requests still pending
         while True:
             try:
                 gen, req, result = self._inbox.get_nowait()

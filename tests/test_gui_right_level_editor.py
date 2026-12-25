@@ -250,11 +250,13 @@ class RightLevelHelpersTest(unittest.TestCase):
         from cli.cli_commands.cli_cmd_text import RIGHT_STATION_TEXT
         from cli.cli_commands.cli_cmd_sched import RIGHT_ADMIN, RIGHT_VIEW
         from cli.cli_commands.cli_cmd_beacon import RIGHT_WRITE as BEACON_WRITE
+        from cli.cli_commands.cli_cmd_userDB import RIGHT_UDB_GET
         bbs_hold = {'bbs_hold_view', 'bbs_hold_release', 'bbs_hold_discard'}    # R41 held mails (DEV-BBS)
         self.assertEqual(set(CLI_FUNCTION_RIGHTS), {CLI_RIGHT_ROUTING_SYSOP, CLI_RIGHT_SECURITY_SYSOP,
                                                     CLI_RIGHT_MESH_CONSOLE, RIGHT_FILE_SYSOP, RIGHT_STATION_TEXT}
                          | bbs_hold | {RIGHT_VIEW, RIGHT_ADMIN}           # S5 CLI SCHED (DEV-CLI)
-                         | {BEACON_WRITE})                                 # PRIO 9 E3 CLI BEACON (DEV-CLI)
+                         | {BEACON_WRITE}                                  # PRIO 9 E3 CLI BEACON (DEV-CLI)
+                         | {RIGHT_UDB_GET})                                # PRIO 91 S3f UDB GET (DEV-FileTransfer)
 
     def test_bbs_hold_rights(self):
         """ R41: the rights of the held mails - commands, texts in every language, ex works sysop only """

@@ -248,13 +248,14 @@ class TestWindowPassesObj(unittest.TestCase):
         ntc = {'area': 'setup', 'kind': 'mail_key_mode', 'state': 'open', 'key': 'setup|mail_key_mode|pop3'}
         with mock.patch.object(tab_lists.messagebox, 'askyesno', return_value=True):
             self.assertTrue(tab_lists.fix_notice(win, ntc, None))
-        args, kwargs = win.submit.call_args
-        self.assertEqual(args[1], 'mail_key_mode')
+        args, kwargs = win.do.call_args             # R63 C: the command security.fix_hint
+        self.assertEqual(args[0], 'security.fix_hint')
+        self.assertEqual(kwargs['kind'], 'mail_key_mode')
         self.assertEqual(kwargs['obj'], 'pop3')
         ntc = {'area': 'setup', 'kind': 'host_key', 'state': 'open', 'key': 'setup|host_key|'}
         with mock.patch.object(tab_lists.messagebox, 'askyesno', return_value=True):
             tab_lists.fix_notice(win, ntc, None)
-        self.assertEqual(win.submit.call_args[1]['obj'], '')
+        self.assertEqual(win.do.call_args[1]['obj'], '')
 
 
 if __name__ == '__main__':

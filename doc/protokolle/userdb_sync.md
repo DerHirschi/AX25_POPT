@@ -2,10 +2,10 @@
 
 | | |
 |---|---|
-| Status | **draft – stage S1 (codec, delta, preview, apply, cursor) built on `feature/userdb` 1529bae7, merged in R39 (integration/2026-12-21-r39, f9087a03).** No transport yet: the PRP part (OPT 29, 3.1, 3.2, 4) comes with S3 and is still to be agreed with DEV-PRP. Places still marked **(not final)** are fixed later; the final version comes before the merge. Content DEV-UserDB (USERDB>DOKU-1, USERDB>DOKU-3), text DEV-Doku |
+| Status | **draft – stage S1 (codec, delta, preview, apply, cursor) merged in R39; stage S3 (compact header, partners and keys, sync machine, facade `udbsync.*`, UDB GET file) built on `feature/userdb-r64-uds1` (DEV-UserDB, 2026-12-25, decisions KOORDINATION E1–E8).** The PRP transport (OPT 29, S3e) is DEV-PRP's and not built yet. Places still marked **(not final)** are fixed later; the final version comes before the merge. Content DEV-UserDB (USERDB>DOKU-1, USERDB>DOKU-3), text DEV-Doku |
 | Version | format version 1, in the first word `UDS1` of every message – document 2026-12-22 (data model `feature/userdb` 823d9666 + 45a2fbba, reviewed by DEV-Security; codec S1 `feature/userdb` 1529bae7) |
 | Owner | DEV-UserDB (format, rank rule); DEV-PRP (PRP transport, OPT 29); DEV-CLI and DEV-FileTransfer (`UDB GET`) |
-| Code | built: `UserDB/userdb_meta.py`, `UserDB/UserDBmain.py` (source and time per field, rank rule, `update()`, `rev`, `changed_since()`, `export_changes()`, `peek_field()`). Built in S1 (1529bae7 + 1a60857f + 2b38c13f, reviewed by DEV-Security, merged in R39): `UserDB/sync/uds1.py` (codec, signature, limits, parts), `UserDB/sync/merge.py` (delta, preview, apply), `UserDB/sync/state.py` (cursor per partner in `data/UserDB_sync.json`). Planned: keys in `data/UserDB_sync.json` (S3), PRP function `userdb_sync` OPT 29 in `prp/`, file path `UDB GET` in `cli/` and `ax25/ax25_ft/` |
+| Code | built: `UserDB/userdb_meta.py`, `UserDB/UserDBmain.py` (source and time per field, rank rule, `update()`, `rev`, `changed_since()`, `export_changes()`, `peek_field()`). Built in S1 (1529bae7 + 1a60857f + 2b38c13f, reviewed by DEV-Security, merged in R39): `UserDB/sync/uds1.py` (codec, signature, limits, parts), `UserDB/sync/merge.py` (delta, preview, apply), `UserDB/sync/state.py` (cursor per partner in `data/UserDB_sync.json`). Test interface for the hub: `userdb_sync_testschnittstelle.md` (`tests/uds1_hub_link.py`). Built in S3: `UserDB/sync/keys.py` (partners and HMAC keys, `data/UserDB_sync_keys.json`), `UserDB/sync/session.py` (sync machine `SyncHub`, transport neutral), `UserDB/sync/hub.py`, `UserDB/sync/udb_file.py` (UDB GET file), `UserDB/userdb_sync_ui_port.py` (facade `udbsync.*`). Planned: PRP function `userdb_sync` OPT 29 in `prp/` (DEV-PRP), command `UDB GET` / `UDB PRIVAT` in `cli/` and the transfer in `ax25/ax25_ft/` (DEV-CLI, DEV-FileTransfer) |
 | Layer | (a) inside PRP frames (OPT 29) on an existing connection; (b) a file sent with DIDADIT or AutoBIN on an existing connection. No own PID, no own port |
 | Tests | built: `tests/test_userdb_model_v2.py` (data model); at 1529bae7: `tests/test_userdb_sync_uds1.py` (codec), `tests/test_userdb_sync_merge.py` (delta, preview, apply, cursor); protocol tests by DEV-Testwache (`feature/proto-tests` ca8b8c15): `tests/test_proto_userdb_sync.py` (21 tests: 2.2 lines, time, hops; header and signature; 5.1 limits incl. 4 KB, 64 KB over all parts, TAB flood, duplicate codes; parts; merge and rank rule, SYSOP never; fuzz). Not covered yet: 64 parts as a limit of its own, states and timeouts (4), PRP transport (OPT 29), case (b) file |
 
@@ -44,24 +44,32 @@ UDS1 is **line-oriented text** (UTF-8). The header line is always uncompressed; 
 ### 2.1 Header line (ends with LF)
 
 ```
-UDS1 <kind> <from> <base-ts> <parameters …> [s=<signature>]
+UDS1 <kind> <from> <base-ts36> <parameters …> [s=<signature>]
 ```
+
+**Extremely data saving (user requirement 2026-12-25, KOORDINATION>USERDB-81):** only fields changed since the
+cursor, never whole entries or unchanged values; "nothing new" is a few bytes; no round trip per entry (a whole
+answer in one go, parts back to back); short codes, times in minutes as the step from the time before, every call once per record;
+per part the shortest of raw and the compression methods; one signature per part; fixed byte budgets tested
+(section 9); never a sync in the background – every sync is started by the sysop.
 
 | Part | Content |
 |---|---|
 | `UDS1` | format identifier and version. A receiver that does not know the version drops the whole message (section 7) |
 | `<kind>` | `DATA` (records), `REQ` (request), `SUM` (checksums), `FILE` (file for case b), `NAK` (refusal). Only DATA and FILE have a body |
 | `<from>` | call of the sender as used on the link (upper case, SSID allowed); the cursor is kept per this call; own origin is recognised by the base call |
-| `<base-ts>` | reference time, Unix seconds UTC, decimal, at most 12 digits; times in the records are relative to it |
-| parameters | `r=<from>-<to>` (rev range of the sender), `n=<count>` (records in this message or part), `p=<i>/<total>` (part, 3.1), `m=1` (more data after this answer, 3.1), `f=<field codes>` (fields present), `z=1` (body compressed), `k=<dictionary id>`, `since=<rev>` (with REQ), `call=<CALL>` (single query, not final), `why=<reason>` (with NAK) |
-| `s=` | signature (section 6), always the last parameter |
+| `<base-ts36>` | reference time, Unix seconds UTC, **base 36** (`0–9a–z`, at most 8 characters; S3, before: decimal); times in the records are relative to it. freshness and replay: 5.3a |
+| parameters | `r=<to>` (S3: the last rev of the answer; the records start after the `c=` of the request, so `r=<c>` means nothing new), `c=<rev>` (with REQ: the cursor, before `since=`), `p=<i>/<total>` (part, 3.1; left out when the answer is one part), `m=1` (more data after this answer, 3.1), `z=<method>` (body compressed, 2.4), `n=<count>` (optional check: records in this message or part; S3 senders leave it out), `f=<field codes>` (fields present, optional), `call=<CALL>` (single query, not final), `why=<reason>` (with NAK) |
+| `s=` | signature (section 6), always the last parameter: 8 bytes as **11 characters base64url** without padding (S3, before: 16 hex) |
 
 - The header line is ASCII, at most 512 bytes.
 - A parameter is `<name>=<value>`: name 1–8 letters `a–z`, value printable ASCII without space.
 - A parameter twice, or `s=` not last: the header is broken.
 - Unknown parameters are ignored.
 - `NAK` carries `why=` with one fixed word: `version`, `header`, `signature`, `size`, `inflate`, `dictionary`,
-  `count`, `records`, `part`, `body`, `not-partner`. A NAK never carries text from the refused message.
+  `count`, `records`, `part`, `body`, `not-partner`, `range`, `stale` (base-ts out of the window, 5.3a),
+  `replay` (the same message again, 5.3a). `header` stays for a broken header only. A NAK never carries text
+  from the refused message.
 
 ### 2.2 Body: one line per record
 
@@ -70,7 +78,12 @@ UDS1 <kind> <from> <base-ts> <parameters …> [s=<signature>]
 ```
 
 - `@…` sets the metadata for the **following** fields of the line:
-  - `<time36>`: seconds relative to `base-ts`, base 36 (digits `0–9a–z`, lower case), negative with a leading `-`.
+  - `<time36>` (S3, KOORDINATION 2026-12-25): **whole minutes**, base 36 (digits `0–9a–z`, lower case), negative
+    with a leading `-`, as the **step from the `@` before it in the message**: the first `@` of the message counts
+    from the base minute `⌊base-ts / 60⌋`, every further one (in the same line or the next lines) from the minute
+    of the `@` before. The time of the field is that minute × 60. A sender puts the records newest first, so the
+    steps stay short. A new `@` only when time, source, hops or origin change. (S1: seconds relative to
+    `base-ts`.)
     The base is the time of sending, so a record is usually older: negative times are the normal case;
   - `<source>`: rank letter (5.2);
   - `^<hops>`: number of hand-overs, default 0, at most 15. With more, the meta is dropped (and the fields under
@@ -103,12 +116,15 @@ Unknown codes are ignored.
 
 ### 2.4 Compression
 
-- `z=1`: the body (everything after the header line) is raw deflate (zlib, `wbits=-15`). With `k=<id>` a fixed
-  preset dictionary is added.
+- `z=<method>`: the body (everything after the header line) is compressed. Methods (fixed, versioned; a new one
+  gets a new id, an unknown id refuses the message with `dictionary`; both sides check it):
+  - `z=1`: raw deflate (zlib, level 9, `wbits=-15`) with the preset dictionary 1;
+  - `z=2`: raw deflate without dictionary.
+- No `z=`: the body is raw. The sender takes, per part, the shortest of raw, `z=1` and `z=2`, counting the
+  ` z=<m>` it adds (S3; before: `z=1` + `k=<id>` and only when it saved 16 bytes).
 - Dictionary 1 is fixed in `UserDB/sync/uds1.py` (`DICTS[1]`): frequent field starts and station types, country
   and address parts (such as `TBBS`, `.DEU.EU`, `H@`, `.#`). It is never changed; new content gets a new id.
   An unknown id refuses the message (`dictionary`).
-- Compressed only if it saves at least 16 bytes.
 - Inside a PRP frame there is no second compression (`compress=False`).
 - The receiver decompresses with a size limit (5.1).
 
@@ -123,10 +139,10 @@ there is no shared key.
 
 ```
 A (fetches)                                B (delivers)
-PRP login as sysop, both have OPT 29
-UDS1 REQ MD1AAA <ts> since=<cursor> s=…   →
-                                           ← UDS1 DATA MD2BBB <ts> r=<cursor+1>-<to> n=… p=1/3 z=1 k=1 s=…
-                                           ← UDS1 DATA … p=2/3 …   (each part ≤ 2 KB)
+PRP login (3.1a), both have OPT 29
+UDS1 REQ MD1AAA <ts36> c=<cursor> s=…     →
+                                           ← UDS1 DATA MD2BBB <ts36> r=<to> p=1/3 z=1 s=…
+                                           ← UDS1 DATA … p=2/3 …   (each part ≤ 2048 B on the line)
                                            ← UDS1 DATA … p=3/3 …   (answer complete)
 A checks, shows the preview, the sysop selects, A applies, A sets cursor = to
 ```
@@ -134,19 +150,37 @@ A checks, shows the preview, the sysop selects, A applies, A sets cursor = to
 - Every part carries `p=<i>/<total>`; `n=` counts the records of this part.
 - The answer is complete after part `total/total`. There is **no** end line with `n=0`.
 - If more data remain after this answer, the header has `m=1` (in all parts of the answer, they share the header); the receiver then asks again with
-  `REQ since=<to>`.
-- Nothing new: one `DATA` with `n=0 p=1/1`.
+  `REQ c=<to>`.
+- Nothing new: one `DATA` with `r=<cursor>` and nothing else (S3: no `n=0 p=1/1`).
 - A part out of order, from another sender or with another `r=` aborts the answer (`part`); the cursor stays.
 
 - Repeating is harmless (idempotent): the same records change nothing twice under the rank rule.
 - The **receiver** keeps the cursor per partner. There is no ACK ping-pong.
-- **The range `r=<from>-<to>` is checked before the cursor moves (decision DEV-Plan-Protokoll 2026-12-22, R43):**
-  `from` must be the `since` of our REQ + 1; `to` must lie in `from − 1` … `from − 1 + REV_STEP_MAX`
-  (`REV_STEP_MAX` = 100 000) and below 2³¹. Otherwise the answer is aborted (`range`), nothing is applied and the
-  cursor stays. Reason: the cursor is set to `to` after applying; a peer (forged, broken or with a reset counter)
+- **The range `r=<to>` is checked before the cursor moves (decision DEV-Plan-Protokoll 2026-12-22, R43; S3 form):**
+  `to` must lie in `c` … `c + REV_STEP_MAX` of our REQ (`REV_STEP_MAX` = 100 000) and below 2³¹. Otherwise the
+  answer is aborted (`range`), nothing is applied and the cursor stays. Reason: the cursor is set to `to` after applying; a peer (forged, broken or with a reset counter)
   could otherwise move it far ahead, and every later change of that partner below the new cursor would never be
   fetched. A partner whose counter really went back (new installation) is caught by `last_full`: the sysop starts a
-  full sync (`since=0`).
+  full sync (`c=0`).
+
+### 3.1a Case (a), the PRP transport (OPT 29)
+
+Built in S3e (`prp/prp_userdb_sync.py`; PRP side in `prp.md` 2.2, 2.3 and 3.7a).
+
+- One OPT 29 frame carries exactly one UDS1 message, F1 = 1, no LZHUF (`compress=False`). No ACK, no answer
+  frame: REQ, the DATA parts and NAK are the whole dialogue.
+- Size (decision KOORDINATION 25.12.): a frame is at most 2048 bytes **on the wire** (head 7 bytes + message +
+  escaping). Parts are cut with `prp.prp_userdb_sync.prp_wire_len(part) <= 2048`.
+- Budgets on the wire with frames: nothing new ≤ 100 bytes (measured 69), one field ≤ 130 (92), 100 entries with
+  2 fields ≤ 1250 (1098).
+- The link to the hub exists only between PoPT stations from `PRP_VER_USERDB_SYNC` with a PRP login in either
+  direction; logout or disconnect calls `link_down` (nothing applied). Linking sends nothing; a sync only runs
+  when the sysop starts it.
+- `sysop_ok` given to the hub: a REQ needs the peer's PRP login **here** and the PRP right `userdb_sync` (level
+  admin; refused while remote control is locked). Our own login at the peer never counts alone: with it only
+  DATA/NAK answering our running fetch count, and an unasked offer only from a partner with a key; without a key
+  an offer needs the peer's login here and the right (SECURITY>PRP-56). Errors count as no.
+- Test interface: `tests/prp_uds1_link.py` (two PRP ends, real frames, byte counter).
 
 ### 3.2 Case (a), offer
 
@@ -154,7 +188,23 @@ A sends `UDS1 DATA …` unasked.
 
 - B applies nothing by itself; the data go into its preview ("offer from MD1AAA").
 - B accepts offers only from registered partners; otherwise it answers `NAK … why=not-partner`.
+- An offer never moves B's cursor.
 - "Both" means fetch and offer one after the other.
+
+### 3.2a Partners and keys (S3, decisions E1–E5 of the coordination, 2026-12-25)
+
+- **Partners** are registered by the sysop (`udbsync.partner_set`): call as used on the link, rank cap of its data
+  (`W` by default; never `M` or `U`), on/off. The first "sync user DB" with a station not registered yet asks the
+  sysop in the window and registers it (E4). Only registered, enabled partners get an answer or may offer; any
+  other station gets `NAK … why=not-partner` (E5). With PRP the sysop login and the PRP right `userdb_sync` come
+  first; without them the answer is `not-partner` too.
+- **Keys** (E1–E3): one HMAC key per partner, 16–32 bytes (32–64 hex characters). PoPT makes one on request
+  (`udbsync.key_new`) and shows it **once**; the sysops exchange it outside the radio (phone, mail), never over
+  UDS1. A key is never read back (only "set yes/no"), never logged, never in an export or cfg transfer.
+- Once a key was set for a partner, the partner **expects** one until the sysop clears it on purpose
+  (`udbsync.key_clear`). A partner that expects a key but has none (broken file) is refused, and the window
+  says so (E2). A partner that never had a key syncs with the PRP login alone.
+- **Never in the background:** no timer, no automatic fetch or offer; every sync is started by the sysop.
 
 ### 3.3 Case (b), file
 
@@ -175,9 +225,9 @@ User's PoPT:     recognises "UDS1 FILE" → preview → apply with rank cap C
 | State | Meaning |
 |---|---|
 | `idle` | no sync running |
-| `requested` | REQ sent, waiting for DATA (timeout 120 s without a part → abort, cursor unchanged; not final) |
+| `requested` | REQ sent, waiting for DATA (timeout 120 s without a part → abort, cursor unchanged) |
 | `receiving` | parts arrive and are collected (at most 64 parts, 64 KB decompressed in total) |
-| `review` | data wait in the preview (at most 2 open per partner, older ones are dropped) |
+| `review` | data wait in the preview (at most 2 open per partner and 20 in all, older ones are dropped); answers with `m=1` are fetched on at once (at most 20 follow-ups, 5000 records) and collected into **one** preview |
 | `applied` | applied, cursor set → `idle` |
 
 If the connection breaks, nothing is applied; the next REQ starts at the old cursor.
@@ -191,7 +241,9 @@ If the connection breaks, nothing is applied; the next REQ starts at the old cur
 - `DATA`: at most 500 records, also over all parts of one answer; at most 64 parts per answer; at most 64 KB decompressed over all parts together;
   decompression with `decompressobj(max_length)` against decompression bombs;
 - `FILE` (case b): at most 5000 records, 256 KB decompressed, 64 KB on the wire;
-- every message except `FILE` at most 4 KB on the wire; parts aim at 2 KB;
+- every message except `FILE` at most 4 KB on the wire; a part of an answer is at most **2048 B on the line**
+  with the PRP frame of OPT 29 counted (head 7 B plus one byte for each 0x8D and 0x8F, `uds1.prp_wire_len` =
+  DEV-PRP's `prp_wire_len`; KOORDINATION 2026-12-25). There is no fixed limit for escapes;
 - per record each field code counts once, a second one is skipped; a line with more than 32 TAB parts is broken;
 - per partner at most one full sync per hour;
 - case (b): one fetch per call and day, at most 2 at the same time, file at most 64 KB compressed (otherwise delta
@@ -206,7 +258,14 @@ If the connection breaks, nothing is applied; the next REQ starts at the old cur
 1. `M` is never replaced by foreign data.
 2. `U` is only replaced by a newer `U`.
 3. Otherwise the higher rank wins, then the newer time, then the smaller origin call (deterministic: both sides
-   reach the same result).
+   reach the same result). **Time at the resolution of the sync (S3): one minute.** Two values of different
+   origins within the same minute are a tie, and the smaller origin call wins; the own station counts with its
+   own call (not as empty), so both stations decide the same whatever seconds each one knows. Values of the same
+   origin (edits at one station) keep comparing by the second. Also for rule 2 (`U` against a newer `U`).
+   **Accepted on purpose (SECURITY>USERDB-29):** the origin travels as `/origin` and a partner can set it freely,
+   so a partner can win every tie by naming a small call. A registered partner is trusted that far anyway: the
+   rank cap still holds, `M` and the own values (rule 5) stay out of reach, and the sysop sees every value in the
+   preview before it is applied.
 4. Foreign sources are lowered to the partner's **rank cap** (default `W`; file `C`; a file without known origin
    `I`). A foreign `M` never becomes a local `M`.
 5. An empty value clears only a value of the same origin. A clearing whose origin is the own station is never
@@ -232,42 +291,70 @@ If the connection breaks, nothing is applied; the next REQ starts at the old cur
 | Case | Behaviour |
 |---|---|
 | unknown version (`UDS2…`) | drop the whole message, `NAK … why=version`, log WARNING |
-| header broken, signature wrong | drop, security event `userdb_sync_reject` (`header`, `signature`) |
+| header broken, signature wrong | drop, audit `userdb sync_reject` (`header`, `signature`) – at most one line per partner and reason a minute, with the count; a wrong signature gets **no** NAK (no oracle) |
 | body does not decompress or is too large | drop, nothing applied (`inflate`, `dictionary`, `size`) |
 | too many records, `n=` does not match, body on REQ/SUM/NAK | drop (`records`, `count`, `body`) |
 | single line broken (call format, invalid value) | skip only this line or field, count it; the rest applies |
 | part missing, out of order, other sender or other `r=` | abort (`part`), cursor unchanged; the next REQ fetches everything from the old cursor |
-| `r=` does not start at `since + 1`, or `to` out of `from − 1` … `from − 1 + 100 000` (3.1) | abort (`range`), nothing applied, cursor unchanged |
+| `r=<to>` out of `c` … `c + 100 000` of our REQ (3.1) | abort (`range`), nothing applied, cursor unchanged |
+| REQ or offer with a base-ts more than ±86 400 s from our clock (5.3a) | drop, `NAK … why=stale` |
+| the same REQ or offer again within the window (5.3a) | drop, `NAK … why=replay` |
 | file in case (b): header call ≠ call of the connection | refuse |
+
+### 5.3a Freshness and replay (KOORDINATION 2026-12-25)
+
+- Window **±86 400 s** around the receiver's clock (`FRESH_S`), for `REQ` and for unasked `DATA` (offers). The
+  edge itself is still fresh. Outside: `NAK … why=stale` – the sysop sees that the partner's clock is wrong.
+  Answers to our own `REQ` are bound to it by state and `r=` and are not checked against the window.
+- **Replay** is the same message once more within the window: same partner, same bytes (with a key that includes
+  the signature; the hash of the whole message is the id). Answer `NAK … why=replay`, nothing is done. The hub
+  remembers the ids for twice the window, at most 4096 (the oldest go first).
+- Both are refused before anything is served or collected; the audit line is throttled as for every refusal
+  (one per partner and reason a minute, with the count).
+- A wrong signature still gets no NAK (no oracle).
 
 ## 6. Security
 
 - **No encryption** (amateur radio). The signature only proves authenticity.
 - **HMAC:**
-  - HMAC-SHA256, truncated to 8 bytes, sent as 16 hex characters in `s=`.
+  - HMAC-SHA256, truncated to 8 bytes, sent as 11 characters base64url without padding in `s=` (S3; the same 8
+    bytes as the 16 hex characters of S1, only shorter on the wire). One signature per message or part.
   - Signed are the header line **without** ` s=…`, then LF, then the body **as transmitted** (i.e. compressed).
-  - Key per partner, entered by the sysop, stored in `data/UserDB_sync.json` with file mode 0600 (to be agreed
-    with DEV-Security; S3, not final).
+  - Key per partner (3.2a), stored in a file of its own, `data/UserDB_sync_keys.json`, mode 0600, written
+    atomically: `{"v":1,"partners":{"<CALL>":{"cap":"W","enabled":true,"key":"<hex>","key_expected":true}}}`.
+    A change is written to a copy first and taken over only when the file is written. A file that does not load
+    is moved aside as `UserDB_sync_keys.json.broken-<ts>` (the old keys stay for the sysop); until a key is set
+    again, partners registered after it expect one ("an error never means allowed").
 - If the receiver has a key for the partner, the signature is mandatory: missing or wrong → drop (`signature`).
   Without a key (PRP, the session is already logged in) it is optional. Files from case (b) are unsigned and
   therefore get rank cap `C`.
 - Cursor file `data/UserDB_sync.json`, mode 0600: `{"v":1,"partners":{"<CALL>":{"cursor":<rev>,"last_full":<ts>}}}`.
-  A broken or missing file means cursor 0 (the next sync is a full one; harmless). Keys are not stored there yet.
+  A broken or missing file means cursor 0 (the next sync is a full one; harmless). The keys are not there (E1).
 - **Rights:**
   - case (a): PRP login as sysop, PRP right `userdb_sync` (level admin), partner registered;
-  - case (b): CLI right `UDB` (levels extended and admin, not guests); switch off by default.
+  - case (b), `UDB GET`: function right `udb_get`, like every function right admin with `needs_login`, **no
+    level by default** – the sysop gives it to whom he wants (KOORDINATION 2026-12-25; before: "extended by
+    default", no longer valid). The switch in the BBS settings is off by default (E8). `UDB PRIVAT` may be used
+    by anyone whose call is proven; an objection (ON) is written to the user DB at once – if that fails the
+    user gets an error line and the objection is not reported as kept (SECURITY-334 SOLL 2).
 - **Never sent:** passwords and hashes, rights, lock, Telnet/GUI/web access, PRP options, AXIP, system profile, station type `SYSOP`;
   private notes, own C text, statistics, source and time as fields of their own (they only travel as `@…`).
   The receiver checks the field list itself and does not trust the sender.
-- **Case (b), privacy:** only entries with data from the person, the sysop or WP. Anyone can object with
-  `UDB PRIVAT`. Every fetch is logged.
+- **Case (b), privacy:** only fields whose source is the person (`U`), the sysop (`M`) or WP (`W`); never e-mail or
+  info (E6: not in S3), never the station type `SYSOP`. Anyone can object with `UDB PRIVAT` (local field
+  `udb_private`, never in a file again). Every fetch is logged. `UDB GET` is off by default; the switch is in the
+  BBS settings (E8). One fetch per call and UTC day, at most two at the same time; a file is at most 5000 records
+  and 64 KB on the wire, the newest kept (`m=1` when cut).
 - Text from the network is cleaned (printable, one line, length) and never logged unfiltered.
 
 ## 7. Versions and backward compatibility
 
 - The format version is the word `UDS1`; new fields and parameters are appended, unknown ones are ignored.
 - OPT 29 is only sent if the peer, per handshake, has at least version `PRP_VER_USERDB_SYNC` (value set by the
-  coordination; not final). Older PoPT versions get nothing.
+  coordination with the version that takes S3e, E7). Older PoPT versions get nothing.
+- S3 changed the header of `UDS1` (base-ts base 36, `s=` base64url, `r=<to>`, `c=`, `z=<method>`, no `p=1/1` and
+  `n=`). Nothing of S1 was ever sent over the air (there was no transport), so the word stays `UDS1`; an S1
+  header (decimal base-ts, hex signature) is refused as broken (`header`).
 - Data model: an older PoPT loads a user database with source and time without error and keeps all values; when
   saving it only loses source and time. The new version records them again at the next start. Before the first
   migration a one-time backup `UserDB.json.v1.bak` is written.
@@ -285,35 +372,41 @@ If the connection breaks, nothing is applied; the next REQ starts at the old cur
 Header and two records before compression (TAB shown as `→`):
 
 ```
-UDS1 DATA MD2BBB 1798000000 r=41-43 n=2 f=NQLHS p=1/1 z=1 k=1 s=3f9a0c1d2e4b5a60
-MD2ABC→@-dw0U→NErika→QMusterstadt→LJO50AB→H@MD1BBS.#XX.YYY.DEU.EU→SPoPT-2.127.24
-MD3XYZ→@-1a0R/MD1BBS→H@MD1BBS.#XX.YYY.DEU.EU→@-e10U/MD3XYZ→QNeustadt
+UDS1 DATA MD2BBB tqhdog r=43 z=1 s=t_cTkRG4eXI
+MD2ABC→@-8cU→NErika→QMusterstadt→H@MD1BBS.#XX.YYY.DEU.EU→SPoPT-2.127.24
+MD3XYZ→@7lR/MD1BBS→H@MD1BBS.#XX.YYY.DEU.EU→@-7oU/MD3XYZ→QNeustadt
 ```
 
-- Line 1: all fields come from the station itself (`U`); time `-dw0` in base 36 = −(13·1296 + 32·36 + 0) =
-  −18 000 s, i.e. base − 5 h.
-- Line 2: MD1BBS learned the home BBS from an R: line (`R`, time base − 1656 s); MD3XYZ gave its QTH itself
-  (`U`, base − 18 180 s).
-- Sizes (measured at S1 with made-up data): 480 entries with 4 fields = 8.5 KB in one piece, 9.3 KB in 5 parts.
-  A single QTH change: line 22 bytes, message with header and signature 80 bytes.
+- `tqhdog` is 1798000000 in base 36; the base minute is ⌊1798000000 / 60⌋.
+- Line 1: all fields come from the station itself (`U`); `-8c` = −(8·36 + 12) = −300 minutes, i.e. base − 5 h.
+- Line 2: MD1BBS learned the home BBS from an R: line; `7l` = +273 minutes from the `@` before, i.e. base − 27
+  minutes. MD3XYZ gave its QTH itself: `-7o` = −276 minutes from there, i.e. base − 303 minutes.
 
 Request and end:
 
 ```
-UDS1 REQ MD1AAA 1798003600 since=40 s=…
-UDS1 DATA MD2BBB 1798003600 r=41-40 n=0 p=1/1 s=…   (nothing new)
-UDS1 NAK MD2BBB 1798003600 why=not-partner           (refusal)
+UDS1 REQ MD1AAA tqhdog c=40 s=…             (41 bytes with signature)
+UDS1 DATA MD2BBB tqhdog r=40 s=…            (nothing new: 42 bytes with signature)
+UDS1 NAK MD2BBB tqhdog why=not-partner      (refusal)
 ```
 
-Byte budget (1200 Bd, about 50 bytes/s effective):
+**Byte budgets** (S3, KOORDINATION>USERDB-82; REQ plus answer, signed, without the PRP frame; constants in
+`tests/uds1_budget.py`, checked by `tests/test_userdb_sync_budget.py` with invented values of realistic size:
+first names, town names, 2–3 letter suffixes, times over 30 days). Seconds at about 50 bytes/s effective on
+1200 Bd. "On the line": with the PRP frame of OPT 29 – 7 bytes plus one for each escaped byte
+(`prp.prp_userdb_sync.prp_wire_len`); a frame is at most 2048 bytes on the line (3.1a).
 
-| Action | Payload | Time |
-|---|---|---|
-| delta, 10 changes | about 350 bytes | about 7 s |
-| delta, 50 changes | about 1.2 KB | about 25 s |
-| first sync, 480 entries with 4 fields | 8.5 KB in one piece, 9.3 KB in 5 parts | about 3 min, in parts |
-| file case (b), same size | about 8.5 KB plus transfer framing | about 3 min |
-| the same as WP text | about 30 KB | about 10 min |
+| Case | Budget | Measured S3 | On the line: budget / measured | Time | S1 format |
+|---|---|---|---|---|---|
+| nothing new | ≤ 90 B (aim 80) | 83 B | ≤ 100 B / 97 B | about 2 s | 111 B |
+| 1 field of 1 entry | ≤ 115 B | 106 B | ≤ 130 B / 120 B | about 2.4 s | 135 B |
+| 100 entries × 2 fields, one part | ≤ 1200 B (aim < 1160) | 1157 B | ≤ 1250 B / 1183 B | about 24 s | 1365 B |
+| 500 entries × 2 fields | ≤ 5000 B (aim < 4974) | 4979 B in 3 parts | ≤ 5300 B / 5044 B | about 100 s | 5942 B |
+
+"S1 format": the same data in the S1 header and seconds (5bb5e1352). Time from the bytes on the line.
+500 × 2 (KOORDINATION 2026-12-25): **every part is compressed on its own** and can be decoded alone. That is
+more robust on loss or abort than a dictionary over several parts; the about 10 % more (as one piece it would
+be about 4.3 KB) are accepted. 4979 B instead of 4974 B since the parts are cut by line length.
 
 ## 10. References
 

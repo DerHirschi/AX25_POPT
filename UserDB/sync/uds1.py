@@ -2,17 +2,21 @@
 
 Tk-free, stdlib only, no UserDB access (merge.py does the field checks and the rank rule).
 
-    header  UDS1 <kind> <from> <base-ts> <k=v ...> [s=<16 hex>] LF      always plain text
-    body    one line per record, see encode_line(); raw deflate (z=1, dictionary k=1) if that saves >= 16 bytes
+    header  UDS1 <kind> <from> <base-ts base 36> <k=v ...> [s=<11 base64url>] LF      always plain text
+    body    one line per record, see encode_line(); per part the shortest of raw, raw deflate with dictionary 1
+            (z=1) and raw deflate without dictionary (z=2) - ' z=<m>' counted (S3, extremely data saving)
 
 decode() is strict on the message (version, header, signature, size, decompression, record count: UDSError, nothing
 is used) and lenient on single lines (a broken line or field is skipped and counted, the rest is used).
 """
+import base64
 import hashlib
 import hmac
 import re
 import zlib
 from typing import Dict, List, NamedTuple, Optional, Tuple
+
+from prp.prp_const import PRP_FEND, PRP_FESC, PRP_FRAME_OVERHEAD, PRP_USERDB_SYNC_WIRE_MAX
 
 VERSION = 'UDS1'
 KINDS = ('DATA', 'REQ', 'SUM', 'FILE', 'NAK')
@@ -28,7 +32,7 @@ RANKS = 'MUWCFRBAKI'                # = userdb_meta.RANKS (kept here so the code
 
 MAX_RECORDS = 500                   # per DATA message (all its parts)
 MAX_BODY = 64 * 1024                # decompressed body per DATA message (all its parts)
-MAX_PART = 2048                     # bytes on the wire per part (encode_parts)
+MAX_PART = PRP_USERDB_SYNC_WIRE_MAX # bytes ON THE LINE per part, PRP frame counted (encode_parts, 2048)
 MAX_DATA_WIRE = 4096                # decode: a DATA/REQ/... message on the wire (one record always fits)
 MAX_PARTS = 64                      # parts of one DATA answer (500 records fit in far fewer)
 MAX_LINE_PARTS = 32                 # TAB pieces per record line (9 fields + metas); more = broken line
@@ -40,8 +44,8 @@ MAX_VALUE = 256                     # codec limit; the real limits per field are
 MAX_HOPS = 15
 REV_STEP_MAX = 100000               # r=<from>-<to>: to at most from - 1 + this (3.1, range check)
 REV_MAX = 2 ** 31 - 1
-MIN_SAVING = 16                     # compress only if it saves at least this many bytes
-SIG_LEN = 16                        # hex characters (8 bytes of HMAC-SHA256)
+SIG_BYTES = 8                       # of HMAC-SHA256, sent as base64url without padding (S3, 11 characters)
+SIG_LEN = 11
 
 # Preset dictionary 1 for raw deflate: frequent pieces of UDS1 bodies (own text, no foreign tables). Never change
 # it: a new content needs a new id. zlib prefers matches near the end, so the most frequent pieces come last.
@@ -52,6 +56,10 @@ DICTS = {
         b'\tLJO\tLJN\tLJP\tLIO\tLIN\tQ\tN\tZ\tW\thttps://\thttp://www.'
         b'.DEU.EU\t.AUT.EU\t.CHE.EU\t.NLD.EU\t.BEL.EU\t.EU\tH@\t.#\tTNODE\tTBBS\tTSYSOP\t@'),
 }
+
+# z=<method> of a compressed body (S3): raw deflate with the preset dictionary 1, or without one. Fixed and
+# versioned like DICTS: a new method gets a new id; an unknown id refuses the message ('dictionary').
+ZMETHODS = {'1': DICTS[1], '2': b''}
 
 _CALL_RE = re.compile(r'^[A-Z0-9]{2,6}(-([0-9]|1[0-5]))?$')
 _PARAM_RE = re.compile(r'^([a-z]{1,8})=([\x21-\x7e]{0,300})$')
@@ -127,13 +135,20 @@ def clean_value(value) -> str:
 
 
 def sign(key: bytes, signed_part: bytes) -> str:
-    return hmac.new(key, signed_part, hashlib.sha256).hexdigest()[:SIG_LEN]
+    digest = hmac.new(key, signed_part, hashlib.sha256).digest()[:SIG_BYTES]
+    return base64.urlsafe_b64encode(digest).decode('ascii').rstrip('=')
 
 
 # ---------------------------------------------------------------- encode
 
-def encode_line(record: Record, sender: str, base_ts: int) -> str:
-    """ CALL TAB @<ts36><src>[^hops][/origin] TAB <K><value> ...; a new @ only when the meta changes. """
+TS_STEP = 60            # S3: times travel in whole minutes (KOORDINATION 25.12., userdb_meta.TS_RESOLUTION)
+
+
+def encode_line(record: Record, sender: str, base_ts: int, chain: Optional[list] = None) -> str:
+    """ CALL TAB @<dt36><src>[^hops][/origin] TAB <K><value> ...; a new @ only when the meta changes.
+        dt (S3): minutes since the time of the @ before it in the message - chain = [minute] carries it from
+        line to line (encode() keeps one per message); the first @ counts from the base minute. """
+    chain = [int(base_ts) // TS_STEP] if chain is None else chain
     parts = [record.call]
     last = None
     for f in record.fields:
@@ -142,10 +157,12 @@ def encode_line(record: Record, sender: str, base_ts: int) -> str:
             continue
         origin = '' if f.origin in ('', sender) else f.origin
         hops = min(max(int(f.hops), 0), MAX_HOPS)
-        meta = '@' + to36(int(f.ts) - base_ts) + f.src + (f'^{hops}' if hops else '') + (f'/{origin}' if origin else '')
-        if meta != last:
-            parts.append(meta)
-            last = meta
+        minute = int(f.ts) // TS_STEP
+        if (minute, f.src, hops, origin) != last:
+            parts.append('@' + to36(minute - chain[0]) + f.src + (f'^{hops}' if hops else '')
+                         + (f'/{origin}' if origin else ''))
+            last = (minute, f.src, hops, origin)
+            chain[0] = minute
         value = clean_value(f.value)
         if code == 'H' and value.startswith(record.call + '@'):
             value = value[len(record.call):]            # '@BBS...' = the call of this record
@@ -158,7 +175,9 @@ def _header(kind: str, sender: str, base_ts: int, params: Dict[str, str]) -> str
         raise ValueError('kind')
     if not valid_call(sender):
         raise ValueError('sender')
-    words = [VERSION, kind, sender, str(int(base_ts))]
+    if int(base_ts) < 0:
+        raise ValueError('base_ts')
+    words = [VERSION, kind, sender, to36(int(base_ts))]
     for name, value in params.items():
         token = f'{name}={value}'
         if name == 's' or not _PARAM_RE.match(token):
@@ -173,30 +192,44 @@ def encode(kind: str, sender: str, base_ts: int, params: Optional[Dict[str, str]
     params = dict(params or {})
     body = b''
     if kind in RECORD_KINDS:
-        lines = [encode_line(r, sender, base_ts) for r in records]
+        chain = [int(base_ts) // TS_STEP]
+        lines = [encode_line(r, sender, base_ts, chain) for r in records]
         lines = [line for line in lines if '\t' in line]
-        params['n'] = str(len(lines))
         body = ''.join(line + '\n' for line in lines).encode('utf-8')
         if compress and body:
-            comp = zlib.compressobj(9, zlib.DEFLATED, -15, 9, zlib.Z_DEFAULT_STRATEGY, DICTS[1])
-            packed = comp.compress(body) + comp.flush()
-            if len(packed) + MIN_SAVING <= len(body):
-                body = packed
-                params['z'] = '1'
-                params['k'] = '1'
+            best, method = body, ''                 # the shortest of raw and each method, ' z=<m>' counted
+            for zid, zdict in ZMETHODS.items():
+                comp = (zlib.compressobj(9, zlib.DEFLATED, -15, 9, zlib.Z_DEFAULT_STRATEGY, zdict) if zdict
+                        else zlib.compressobj(9, zlib.DEFLATED, -15, 9))
+                packed = comp.compress(body) + comp.flush()
+                if len(packed) + len(' z=') + len(zid) < len(best) + (len(' z=') + len(method) if method else 0):
+                    best, method = packed, zid
+            if method:
+                body = best
+                params['z'] = method
     elif records:
         raise ValueError('records')
+    params.pop('n', None)
     header = _header(kind, sender, base_ts, params)
     if key:
         header += ' s=' + sign(key, header.encode('ascii') + b'\n' + body)
     return header.encode('ascii') + b'\n' + body
 
 
+def prp_wire_len(payload: bytes) -> int:
+    """ bytes of the OPT 29 frame on the line for this message: DEV-PRP's prp_wire_len, from the constants of
+        prp_const only (prp_userdb_sync itself imports the hub - no cycle) """
+    data = bytes(payload or b'')
+    return PRP_FRAME_OVERHEAD + len(data) + data.count(PRP_FEND) + data.count(PRP_FESC)
+
+
 def encode_parts(kind: str, sender: str, base_ts: int, params: Dict[str, str], records,
                  key: Optional[bytes] = None, max_part: int = MAX_PART) -> List[bytes]:
-    """ DATA in parts of at most max_part bytes, each with p=<i>/<total>. A single record that does not fit
-        alone still goes in a part of its own. """
-    records = list(records)
+    """ DATA in parts with p=<i>/<total>, each at most max_part bytes ON THE LINE: prp_wire_len, PRP frame
+        and escapes counted (KOORDINATION 25.12.). A single record that does not fit alone still goes in a
+        part of its own. """
+    # newest first: the minute steps between the lines stay small (S3, extremely data saving)
+    records = sorted(records, key=lambda r: -max((int(f.ts) for f in r.fields), default=0))
     done: List[list] = []
     start = 0
     while start < len(records):
@@ -205,7 +238,7 @@ def encode_parts(kind: str, sender: str, base_ts: int, params: Dict[str, str], r
         while low < high:
             mid = (low + high + 1) // 2
             wire = encode(kind, sender, base_ts, dict(params, p='9999/9999'), records[start:start + mid], key)
-            if len(wire) <= max_part:
+            if prp_wire_len(wire) <= max_part:
                 low = mid
             else:
                 high = mid - 1
@@ -214,6 +247,8 @@ def encode_parts(kind: str, sender: str, base_ts: int, params: Dict[str, str], r
     if not done:
         done.append([])
     total = len(done)
+    if total == 1:                                  # p= only when there are parts (S3: no p=1/1)
+        return [encode(kind, sender, base_ts, dict(params), done[0], key)]
     return [encode(kind, sender, base_ts, dict(params, p=f'{i}/{total}'), group, key)
             for i, group in enumerate(done, 1)]
 
@@ -230,8 +265,8 @@ def _parse_header(line: bytes) -> Tuple[str, str, int, Dict[str, str], str, byte
     words = text.split(' ')
     if not words or words[0] != VERSION:
         raise UDSError('version' if words and words[0].startswith('UDS') else 'header')
-    if len(words) < 4 or words[1] not in KINDS or not valid_call(words[2]) or not words[3].isdigit() \
-            or len(words[3]) > 12:
+    if len(words) < 4 or words[1] not in KINDS or not valid_call(words[2]) \
+            or not re.fullmatch(r'[0-9a-z]{1,8}', words[3]):
         raise UDSError('header')
     params: Dict[str, str] = {}
     sig = ''
@@ -240,22 +275,21 @@ def _parse_header(line: bytes) -> Tuple[str, str, int, Dict[str, str], str, byte
         if not m or m.group(1) in params:
             raise UDSError('header')
         if m.group(1) == 's':
-            if pos != len(words) - 1 or not re.fullmatch(r'[0-9a-f]{%d}' % SIG_LEN, m.group(2)):
+            if pos != len(words) - 1 or not re.fullmatch(r'[A-Za-z0-9_-]{%d}' % SIG_LEN, m.group(2)):
                 raise UDSError('header')
             sig = m.group(2)
             continue
         params[m.group(1)] = m.group(2)
     signed_header = line[:line.rfind(b' s=')] if sig else line
-    return words[1], words[2], int(words[3]), params, sig, signed_header
+    return words[1], words[2], int(words[3], 36), params, sig, signed_header
 
 
 def _inflate(body: bytes, params: Dict[str, str], max_body: int) -> bytes:
-    if params.get('z') != '1':
+    if 'z' not in params:
         if len(body) > max_body:
             raise UDSError('size')
         return body
-    kid = params.get('k', '')
-    zdict = DICTS.get(int(kid)) if kid.isdigit() and len(kid) < 4 else (b'' if kid == '' else None)
+    zdict = ZMETHODS.get(params['z'])
     if zdict is None:
         raise UDSError('dictionary')
     try:
@@ -270,8 +304,10 @@ def _inflate(body: bytes, params: Dict[str, str], max_body: int) -> bytes:
     return out
 
 
-def decode_line(line: str, sender: str, base_ts: int) -> Tuple[Optional[Record], int]:
-    """ (record or None, number of fields left out). Unknown and reserved codes are ignored (not counted). """
+def decode_line(line: str, sender: str, base_ts: int, chain: Optional[list] = None) -> Tuple[Optional[Record], int]:
+    """ (record or None, number of fields left out). Unknown and reserved codes are ignored (not counted).
+        chain = [minute] as in encode_line(); a broken @ does not move it. """
+    chain = [int(base_ts) // TS_STEP] if chain is None else chain
     parts = line.split('\t', MAX_LINE_PARTS)
     call = parts[0]
     if len(parts) > MAX_LINE_PARTS or not valid_call(call):
@@ -292,7 +328,9 @@ def decode_line(line: str, sender: str, base_ts: int) -> Tuple[Optional[Record],
             if hops > MAX_HOPS or not valid_call(origin):
                 skipped += 1
                 continue
-            meta = (base_ts + from36(m.group(1)), m.group(2), hops, origin)
+            minute = chain[0] + from36(m.group(1))
+            chain[0] = minute
+            meta = (minute * TS_STEP, m.group(2), hops, origin)
             continue
         if not part:
             continue
@@ -341,13 +379,14 @@ def decode(data: bytes, key: Optional[bytes] = None, need_signature: bool = Fals
         raise UDSError('count')
     records = []
     skipped = 0
+    chain = [base_ts // TS_STEP]
     for raw in lines:
         try:
             line = raw.decode('utf-8')
         except UnicodeDecodeError:
             skipped += 1
             continue
-        record, bad = decode_line(line, sender, base_ts)
+        record, bad = decode_line(line, sender, base_ts, chain)
         skipped += bad
         if record is not None and record.fields:
             records.append(record)
@@ -355,15 +394,14 @@ def decode(data: bytes, key: Optional[bytes] = None, need_signature: bool = Fals
 
 
 def check_range(msg: Message, since: int) -> int:
-    """ Section 3.1: the r=<from>-<to> of a DATA answer to our REQ since=<since>, checked before anything is
-        applied or the cursor moves. Returns to (the next cursor). from must be since + 1, to within
-        from - 1 ... from - 1 + REV_STEP_MAX and below 2^31; otherwise UDSError('range'): a forged, broken or
-        reset peer must not push the cursor ahead (every change below it would never be fetched). """
-    m = re.fullmatch(r'([0-9]{1,10})-([0-9]{1,10})', msg.params.get('r', ''))
+    """ Section 3.1 (S3): r=<to> of a DATA answer to our REQ c=<since> - the records after since up to rev to
+        (r=<since>: nothing new). Checked before anything is applied or the cursor moves: to within since ...
+        since + REV_STEP_MAX and at most 2^31 - 1; else UDSError('range') """
+    m = re.fullmatch(r'[0-9]{1,10}', msg.params.get('r', ''))
     if msg.kind != 'DATA' or not m or isinstance(since, bool) or not isinstance(since, int) or since < 0:
         raise UDSError('range')
-    first, to = int(m.group(1)), int(m.group(2))
-    if first != since + 1 or not first - 1 <= to <= first - 1 + REV_STEP_MAX or to > REV_MAX:
+    to = int(m.group(0))
+    if not since <= to <= since + REV_STEP_MAX or to > REV_MAX:
         raise UDSError('range')
     return to
 

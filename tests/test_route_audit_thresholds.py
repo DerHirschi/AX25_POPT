@@ -15,6 +15,7 @@ from core.route_audit.engine import get_engine
 from core.statistics.hub import StatisticsHub
 from gui.route_audit.thresholds_dlg import KEYS, ThresholdsDialog, load_cfg
 from tests.test_route_audit import FakeMH, provider
+from tests.stats_facade_fake import stats_facade
 
 
 class FakeCfg:
@@ -53,7 +54,8 @@ class TestDialog(unittest.TestCase):
         self.hub = StatisticsHub(None, factories=())
         self.hub.register(provider(FakeMH()))
         core = SimpleNamespace(get_statistics=lambda: self.hub)
-        root_win = SimpleNamespace(main_win=self.root, toplevel_manager=SimpleNamespace(), get_PH_mainGUI=lambda: core)
+        root_win = SimpleNamespace(main_win=self.root, toplevel_manager=SimpleNamespace(),
+                                   get_ui_client=lambda: stats_facade(core))       # R64 S2: stats.*
         from gui.route_audit.window import RouteAuditWindow
         self.win = RouteAuditWindow(root_win)
 

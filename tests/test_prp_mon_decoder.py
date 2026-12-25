@@ -148,10 +148,10 @@ def test_abort_discards_started_frame():
 
 def test_flag_in_plain_text_is_not_prp():
     dec = PRPMonDecoder()
-    # Flag + unbekannte OPT-ID (29) -> kein Kopf, Text bleibt Text
-    c = _conf(b'abc\x8d\x81\x1dxyz', 0)
+    # Flag + unbekannte OPT-ID (45; 29 ist seit S3e der User-DB-Sync) -> kein Kopf, Text bleibt Text
+    c = _conf(b'abc\x8d\x81\x2dxyz', 0)
     res = dec.feed(c)
-    assert res is None or res['rest'] == b'abc\x8d\x81\x1dxyz'
+    assert res is None or res['rest'] == b'abc\x8d\x81\x2dxyz'
     # Flag + plausibler Kopf mit großer Länge: verschluckter Text kommt zurück, sobald das Escaping nicht passt
     dec = PRPMonDecoder()
     c0 = _conf(b'abc\x8d\x81\x3fxy', 0)

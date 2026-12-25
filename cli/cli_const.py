@@ -67,6 +67,7 @@ CLI_FUNCTION_RIGHTS = {
     'sched_view':             'Zeitplaner: Aufgaben ansehen ohne SYS (sched_view)',
     'sched_admin':            'Zeitplaner: auslösen, aussetzen und fortsetzen ohne SYS (sched_admin)',
     'beacon_sysop':           'Baken setzen und ändern ohne SYS (beacon_sysop)',
+    'udb_get':                'User-DB als Datei holen: UDB GET (udb_get)',     # PRIO 91 S3f
 }
 
 CLI_DEF_CMD_CONV  = []     # the converse engine reads every line itself (TNN names, R42 gap audit)

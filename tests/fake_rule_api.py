@@ -60,17 +60,35 @@ class FakeRuleApi:
             a.get('type') == 'beacon' for a in rule.get('actions') or []) else []
         return dict(ok=not errors, errors=errors, warnings=warnings)
 
-    def add(self, rule, who):
+    def add(self, rule, who, done=None):     # done: the remote face (R64, rules_remote)
+        res = self._add(rule, who)
+        if done is not None:
+            done(res)
+        return res
+
+    def _add(self, rule, who):
         self.calls.append(('add', rule['id'], who))
         self.rules[rule['id']] = dict(rule, enabled=False)
         return _ok(rule['id'])
 
-    def update(self, rid, rule, who):
+    def update(self, rid, rule, who, done=None):     # done: the remote face (R64, rules_remote)
+        res = self._update(rid, rule, who)
+        if done is not None:
+            done(res)
+        return res
+
+    def _update(self, rid, rule, who):
         self.calls.append(('update', rid, who))
         self.rules[rid] = dict(rule)
         return _ok(rid)
 
-    def delete(self, rid, who):
+    def delete(self, rid, who, done=None):     # done: the remote face (R64, rules_remote)
+        res = self._delete(rid, who)
+        if done is not None:
+            done(res)
+        return res
+
+    def _delete(self, rid, who):
         self.calls.append(('delete', rid, who))
         del self.rules[rid]
         return _ok(rid)
@@ -81,14 +99,26 @@ class FakeRuleApi:
         return dict(needed=True, trigger='cli GO', source='import', mqtt_radio_ok=False, ports=[1],
                     targets=['MD1XXX'], texts=['hallo'], brake=dict(min_interval_s=60, max_per_hour=10))
 
-    def switch_on(self, rid, who, confirmed=False):
+    def switch_on(self, rid, who, confirmed=False, done=None):     # done: the remote face (R64, rules_remote)
+        res = self._switch_on(rid, who, confirmed=confirmed)
+        if done is not None:
+            done(res)
+        return res
+
+    def _switch_on(self, rid, who, confirmed=False):
         self.calls.append(('on', rid, who, confirmed))
         if self.rules[rid].get('imported') and not confirmed:
             return dict(ok=False, reason='confirm needed', rule_id=rid)
         self.rules[rid]['enabled'] = True
         return _ok(rid)
 
-    def switch_off(self, rid, who):
+    def switch_off(self, rid, who, done=None):     # done: the remote face (R64, rules_remote)
+        res = self._switch_off(rid, who)
+        if done is not None:
+            done(res)
+        return res
+
+    def _switch_off(self, rid, who):
         self.calls.append(('off', rid, who))
         self.rules[rid]['enabled'] = False
         return _ok(rid)

@@ -27,12 +27,14 @@ AREA_MODULES = (
     'ax25.ax25_ports.dama_ui_port',          # DEV-AX25 (Fern-S2, GUI-2 g): DAMA window, MH window
     'core.security.security_ui_port',       # DEV-Security: security.lines (system schema, SECURITY-117)
     'core.security.security_ui_window',     # DEV-Security (R63): the security window (window, cfg, archive ...)
+    'core.security.security_ui_cmd',        # DEV-Security (R63 C): the security window's commands (ban, cfg_set ...)
     'ax25.ax25_util.mh_ui_port',             # DEV-Statistik, Fern-S2 order 8: mh.* (MH list, plots, DX alarm)
     'core.statistics.stats_ui_port',         # DEV-Statistik, Fern-S2 order 8: stats.* (statistics hub)
     'core.route_audit.ui_port',              # DEV-Statistik, PRIO 89: routeaudit.report_* (sysop reports)
     'ax25aprs.aprs_ui_port',            # APRS state (DEV-APRS, GUI-294 Q7)
     'UserDB.userdb_ui_port',        # DEV-UserDB: userdb.stations, userdb.state (GUI-294 Q8)
     'UserDB.addressbook_ui_port',            # DEV-UserDB (R62b): addressbook.* (message center address book)
+    'UserDB.userdb_sync_ui_port',            # DEV-UserDB (PRIO 91): udbsync.* (UDS1 partners, keys, previews)
     'UserDB.rights_ui_port',                 # DEV-Rechte: rights levels (rights.level_*, rights.report)
     'core.wizard.wizard_ui_port',       # DEV-Plan-Wizard: wizard.apply, wizard.apply_result (Fern-S2)
     'prp.prp_ui_port',                       # DEV-PRP (PRP-57): prp.chan, prp.stations

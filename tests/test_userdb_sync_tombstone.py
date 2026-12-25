@@ -41,7 +41,7 @@ def wire(db, since, sender):
     records, more, rev_to = merge.export_delta(db, since)
     col = uds1.PartCollector()
     out = None
-    for data in uds1.encode_parts('DATA', sender, NOW, {'r': f'{since + 1}-{rev_to}'}, records):
+    for data in uds1.encode_parts('DATA', sender, NOW, {'r': str(rev_to)}, records):
         out = col.add(uds1.decode(data))
     return out
 
@@ -227,26 +227,26 @@ class RangeTest(TmpDataDirMixin, unittest.TestCase):
         return uds1.Message('DATA', 'MD2BBB', NOW, {'r': r} if r is not None else {}, ())
 
     def test_check_range(self):
-        self.assertEqual(50, uds1.check_range(self.data('41-50'), 40))
-        self.assertEqual(40, uds1.check_range(self.data('41-40'), 40))             # nothing new
-        self.assertEqual(100040, uds1.check_range(self.data('41-100040'), 40))
-        for r in ('42-50', '40-50', '41-39', '41-100041', '1-2147483648', '41-', 'x', None, '-1-5'):
+        """ S3: r=<to> (the from is always since + 1) """
+        self.assertEqual(50, uds1.check_range(self.data('50'), 40))
+        self.assertEqual(40, uds1.check_range(self.data('40'), 40))                 # nothing new
+        self.assertEqual(100040, uds1.check_range(self.data('100040'), 40))
+        for r in ('39', '100041', '2147483648', '41-50', '', 'x', None, '-1'):
             with self.assertRaises(uds1.UDSError, msg=r) as cm:
                 uds1.check_range(self.data(r), 40)
             self.assertEqual('range', cm.exception.reason)
         with self.assertRaises(uds1.UDSError):
-            uds1.check_range(uds1.Message('REQ', 'MD2BBB', NOW, {'r': '41-50'}), 40)
+            uds1.check_range(uds1.Message('REQ', 'MD2BBB', NOW, {'r': '50'}), 40)
 
     def test_cursor_stays_on_bad_range(self):
         st = state.SyncState()
         self.assertTrue(st.set_cursor('MD2BBB', 40))
-        for r in ('42-50', '41-900000'):
+        for r in ('39', '900000'):
             with self.assertRaises(uds1.UDSError):
                 st.set_cursor_from('MD2BBB', self.data(r), 40)
             self.assertEqual(40, state.SyncState().cursor('MD2BBB'))
-        self.assertEqual(60, st.set_cursor_from('MD2BBB', self.data('41-60'), 40))
+        self.assertEqual(60, st.set_cursor_from('MD2BBB', self.data('60'), 40))
         self.assertEqual(60, state.SyncState().cursor('MD2BBB'))
-
 
 if __name__ == '__main__':
     unittest.main()

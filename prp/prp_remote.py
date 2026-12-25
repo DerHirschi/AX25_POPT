@@ -15,6 +15,7 @@ from .prp_control_handler import PRPControlHandler
 from .prp_handshake_handler import PRPHandshakeHandler
 from .prp_l3.prp_tx_scheduler import PRPTxScheduler
 from .prp_log_stream import PRPLogStream
+from .prp_userdb_sync import PRPUserDBSync
 from .prp_mon_decoder import PRPMonDecoder
 from .prp_mon_ring import MonRing
 from .prp_errors import PrpDecodeError
@@ -86,6 +87,8 @@ class PRPremote:
         self._remote_monitor = PRPRemoteMonitor(self)
         # == Log-Stream (OPT 28)
         self._log_stream     = PRPLogStream(self)
+        # == User-DB-Sync (OPT 29, PRIO 91 S3e)
+        self._userdb_sync    = PRPUserDBSync(self)
         # == Remote-Monitor: PRP der Gegenstation mitlesbar (Phase 3a), Zustand je Verbindung
         self._prp_mon_decoder = PRPMonDecoder()
         self._mon_ring       = MonRing()     # R56 2b: the window reads it (prp.mon_lines)
@@ -215,6 +218,10 @@ class PRPremote:
         return self._log_stream
 
     @property
+    def prp_userdb_sync(self):
+        return self._userdb_sync
+
+    @property
     def prp_admin(self):
         return self._prp_admin
 
@@ -230,6 +237,10 @@ class PRPremote:
             self._log_stream.close()
         except Exception as ex:
             logger.warning(f"PRP [{self._uid}]: closing the log stream failed: {ex!r}", exc_info=True)
+        try:
+            self._userdb_sync.close()
+        except Exception as ex:
+            logger.warning(f"PRP [{self._uid}]: closing the user DB sync failed: {ex!r}", exc_info=True)
         try:
             self._remote_monitor.close()
         except Exception as ex:
@@ -289,6 +300,7 @@ class PRPremote:
         self._recheck_rights()
         self._remote_monitor.task()
         self._log_stream.task()
+        self._userdb_sync.task()
         self._prp_admin.task()
         self._poll_admin_client()
         # == PRP L3

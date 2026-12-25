@@ -21,9 +21,15 @@ to 255 bytes, it never waits for more) and sends one whole unit with as many byt
 is carried as plain text to the next frame. There is a carry only while TX sends packed. It goes out before any
 control line, in its own frames: packed while our TX is on or when we switch off ourselves (the off line comes
 after it), plain when the peer switched our TX off.
+
+Threads (Security PRIO 92a): payload/rx run in the port thread, start/stop may come from the core tasker (S2 facade
+conn.comp_set). One RLock per connection makes a switch and its control line atomic: no packed frame goes out
+before '//COMP 1' is queued, none plain after '//COMP 0'.
 """
 import logging
+import functools
 import re
+import threading
 import time
 from collections import deque
 
@@ -111,6 +117,30 @@ def default_family() -> str:
     return family if family in FAMILIES else FAMILY_SP
 
 
+BUSY_REASON = 'a pipe, a BBS forward or a file transfer runs on this connection'
+
+
+def _locked(fnc):
+    """ under the connection's lock; notices collected inside go out after the lock is free (Security KANN 2:
+        the notice logs and writes to the QSO window, never while the port thread waits for the lock) """
+    @functools.wraps(fnc)
+    def wrapper(self, *args, **kwargs):
+        notes = []
+        try:
+            with self._lock:
+                self._depth += 1
+                try:
+                    return fnc(self, *args, **kwargs)
+                finally:
+                    self._depth -= 1
+                    if not self._depth:
+                        notes, self._notes = self._notes, []
+        finally:
+            for text in notes:
+                self._emit(text)
+    return wrapper
+
+
 class ConnComp:
     """ compression of one connection """
 
@@ -140,8 +170,12 @@ class ConnComp:
         self._seen = ''
         self._offered = set()           # families the peer offered in its SID on this connection (Security B1)
         self._head = bytearray()        # the peer's first line until it is complete (None: read)
+        self._lock = threading.RLock()  # switch + control line atomic against payload/rx (port thread)
+        self._depth = 0                 # nesting of locked calls in the thread holding the lock
+        self._notes = []                # notices to send once the lock is free
 
     # -- state
+    @_locked
     def active(self):
         """ the CompLink that is switched on (or switching), None if none """
         for link in self.links.values():
@@ -149,6 +183,7 @@ class ConnComp:
                 return link
         return None
 
+    @_locked
     def snapshot(self) -> dict:
         """ comp_snapshot() for the GUI: the active family, else the default one (peer_can of either) """
         link = self.active() or self.links[self.family_default]
@@ -157,8 +192,12 @@ class ConnComp:
         return snap
 
     # -- local commands
-    def start(self, family: str = '', force: bool = False) -> str:
-        """ switch on; '' or a reason why not. force: SP also when the peer has not offered //COMP """
+    @_locked
+    def start(self, family: str = '', force: bool = False, refuse_busy: bool = False) -> str:
+        """ switch on; '' or a reason why not. force: SP also when the peer has not offered //COMP. refuse_busy:
+            not while a pipe, a BBS forward or a file transfer runs (S2 facade; checked under the same lock) """
+        if refuse_busy and self._is_busy():
+            return BUSY_REASON
         family = family or self.family_default
         if family not in FAMILIES:
             return f'unknown compression {family!r}'
@@ -173,6 +212,7 @@ class ConnComp:
         self._tell()
         return ''
 
+    @_locked
     def stop(self, before_disconnect: bool = False) -> str:
         act = self.active()
         if act is None:
@@ -186,6 +226,7 @@ class ConnComp:
         self._tell()
         return ''
 
+    @_locked
     def peer_offers(self, sid) -> bool:
         """ the SID of the peer on this connection: an offer of COMP lets it switch on (policy PEER_OFFER) """
         family = sid_family(sid)
@@ -212,19 +253,23 @@ class ConnComp:
             self.peer_offers(line)
 
     # -- the three hooks
+    @_locked
     def tx_waiting(self) -> bool:
         return bool(self._out or self._carry)
 
+    @_locked
     def pending_bytes(self) -> int:
         """ bytes still to send here (carry and control lines), for the disconnect progress """
         return len(self._carry) + sum(len(out.text) for _family, out in self._out)
 
+    @_locked
     def clear(self):
         """ the TX buffer of the connection is cleared: the carried user text goes with it. Control lines stay: the
             state has switched already, without its line the peer would stay on (or off) against us """
         self._carry = bytearray()
         self._carry_packed = False
 
+    @_locked
     def holding(self) -> bool:
         """ TOP: our #HUF:ON# waits for its answer, the user text waits too (a peer without TOP sees no packed
             byte). It keeps waiting after ASK_TIMEOUT s (check: a notice only); //COMP OFF or the disconnect
@@ -234,6 +279,7 @@ class ConnComp:
         self._tell()
         return any(link.pending == 'on' for link in self.links.values())
 
+    @_locked
     def payload(self, paclen: int, read_plain) -> bytearray:
         """ the info field of the next I frame. read_plain(n) gives up to n bytes of the normal TX data. """
         paclen = int(paclen)
@@ -260,7 +306,7 @@ class ConnComp:
         limit = max(limit, TOP_PACLEN_MIN)          # a PACLEN below 4 is no real setting; one frame of 4 then
         if lowered and not self._paclen_told:
             self._paclen_told = True
-            self._notice(f'COMP: PACLEN {paclen} -> {limit} while compression is on')
+            self._note(f'COMP: PACLEN {paclen} -> {limit} while compression is on')
         plain = read_plain(FILL_MAX)        # what is there now: never wait for more (SOLL 2)
         if not plain:
             return plain
@@ -303,6 +349,7 @@ class ConnComp:
             self._carry_packed = False
         return bytearray(frame)
 
+    @_locked
     def rx(self, data) -> bytes:
         """ the text of a received info field (PID F0); answers go to the control line queue """
         data = bytes(data)
@@ -335,6 +382,22 @@ class ConnComp:
         return text
 
     # -- helpers
+    def _note(self, text: str):
+        if self._depth:
+            self._notes.append(text)
+        else:
+            self._emit(text)
+
+    def _emit(self, text: str):
+        try:
+            self._notice(text)
+        except Exception as ex:     # the notice must never break the connection
+            _log_error('notice', ex)
+
+    def is_busy(self) -> bool:
+        """ a pipe, a BBS forward or a file transfer runs (unknown: True) - the facade refuses to switch on """
+        return self._is_busy()
+
     def _is_busy(self) -> bool:
         try:
             return bool(self._busy())
@@ -405,12 +468,12 @@ class ConnComp:
         changes, self._changes = self._changes, 0
         self._was = now
         if changes > 1:
-            self._notice(f'COMP: {changes} switches within {NOTICE_GAP:.0f} s')
+            self._note(f'COMP: {changes} switches within {NOTICE_GAP:.0f} s')
         if err:
-            self._notice(f'COMP: {err}')
+            self._note(f'COMP: {err}')
         elif act is None:
-            self._notice('COMP: off')
+            self._note('COMP: off')
         elif act.state() == 'on':
-            self._notice(f'COMP: on ({act.family.upper()})')
+            self._note(f'COMP: on ({act.family.upper()})')
         elif act.state() == 'ask' and act.slow:
-            self._notice('COMP: no answer to #HUF:ON# yet, the text waits; COMP OFF gives up')
+            self._note('COMP: no answer to #HUF:ON# yet, the text waits; COMP OFF gives up')
