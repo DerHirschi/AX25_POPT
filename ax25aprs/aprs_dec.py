@@ -197,8 +197,6 @@ def format_aprs_msg(aprs_frame: aprslib.parse, own_locator, full_aprs_frame: apr
                     if own_locator and loc:
                         dist = locator_distance(own_locator, loc)
                         ret += f"├►DISTANCE     : {dist} km\n"
-                    # if db_ent:
-                    #     db_ent.Distance = dist
                 elif k in ['tPARM', 'tUNIT', 'tEQNS']:
                     typ = "APRS-TELEMETRIE"
                     ret += f"└┬►{k.upper().ljust(13)}\n"
