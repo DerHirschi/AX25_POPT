@@ -104,8 +104,7 @@
   "get_PH_mainGUI": 1,
   "live_derived": 1,
   "live_handed": 1,
-  "popt_handler": 1,
-  "runtime_import": 1
+  "popt_handler": 1
  },
  "gui/msgcenter/signature_win.py": {
   "POPT_CFG_read": 1

@@ -5,7 +5,8 @@ process, the GUI reads over the facade (core/boxmail/boxmail_ui_port.py) and is 
     attach(core)                    the core's start: one hub, its switch read from the config
     boxmail_tap(conn, kind, data)   the connections' QSO RX/TX path (kind 'RX' / 'TX', data bytes): while the hub
                                     is off or not attached only one flag check; on: one append to a bounded queue
-                                    (Q_MAX, a drop is counted and logged throttled); never raises
+                                    (Q_MAX items, Q_BYTES_MAX bytes; a drop is counted and logged throttled);
+                                    never raises
     tick()                          the core's 1 s round: decodes and parses the queue in its order, settles
                                     finished reads, follows the switch
     detach()                        the core's end
@@ -34,6 +35,7 @@ from core.boxmail.store import BoxMailStore, root_for
 CFG_KEY = 'gui_parm_boxmail_on'
 CHANGED_GAP_S = 2.0             # boxmail_changed: at most once per box in this time
 Q_MAX = 2000                    # tap items waiting for the tick (about 2 s of busy QSO data)
+Q_BYTES_MAX = 4 * 1024 * 1024   # ... and their bytes (SECURITY>BBS-59 K2: big L4 packets)
 PENDING_MAX = 64                # boxes waiting for their boxmail_changed
 
 _HUB = None                     # the attached hub; None = the tap does nothing
@@ -64,6 +66,7 @@ class BoxMailHub:
         self.on = False
         self._q_lock = threading.Lock()
         self._q = deque()
+        self._q_bytes = 0
         self.dropped = 0                    # tap items dropped because the queue was full
         self.observer = BoxMailObserver(self.store_for, enabled=lambda: self.on)
         self.refresh_switch()
@@ -97,20 +100,22 @@ class BoxMailHub:
             enc = str(getattr(ent, 'Encoding', '') or 'UTF-8')
         item = (conn.ch_index, str(conn.my_call_str), str(conn.to_call_str), kind == 'RX', enc, bytes(data))
         with self._q_lock:                  # only this append in the RX/TX thread (DEV-NetRom, R62b)
-            if len(self._q) >= Q_MAX:
+            if len(self._q) >= Q_MAX or self._q_bytes + len(item[5]) > Q_BYTES_MAX:
                 self.dropped += 1
                 dropped = True
             else:
                 self._q.append(item)
+                self._q_bytes += len(item[5])
                 dropped = False
         if dropped:
             log_throttled(logger, logging.WARNING, 'boxmail_hub_q_full',
-                          f"Box mail: queue full ({Q_MAX}), data dropped ({self.dropped} so far)")
+                          f"Box mail: queue full ({Q_MAX} items / {Q_BYTES_MAX} bytes), data dropped "
+                          f"({self.dropped} so far)")
 
     def _drain(self):
         """ core tasker: decode and parse what the tap queued, in its order (RX/TX per connection kept) """
         with self._q_lock:
-            items, self._q = self._q, deque()
+            items, self._q, self._q_bytes = self._q, deque(), 0
         for key, own, box, rx, enc, raw in items:
             try:
                 text = raw.decode(enc, 'ignore')

@@ -143,6 +143,16 @@ class TestQueue(_Base):
         self.assertEqual([t for d, k, t in seen if k == 1], [f'a{i}' for i in range(5)])
         self.assertEqual([t for d, k, t in seen if k == 2], [f'b{i}' for i in range(5)])
 
+    def test_byte_limit_counts_and_logs(self):
+        with mock.patch.object(hub_mod, 'Q_BYTES_MAX', 10), mock.patch.object(hub_mod, 'log_throttled') as log:
+            hub_mod.boxmail_tap(FakeConn(), 'RX', b'12345678')
+            hub_mod.boxmail_tap(FakeConn(), 'RX', b'123')          # 11 bytes: over the limit, dropped
+            hub_mod.boxmail_tap(FakeConn(), 'RX', b'12')           # 10: fits
+        self.assertEqual((len(self.hub._q), self.hub._q_bytes, self.hub.dropped), (2, 10, 1))
+        self.assertIn('queue full', log.call_args[0][3])
+        hub_mod.tick()
+        self.assertEqual(self.hub._q_bytes, 0)
+
     def test_full_queue_counts_and_logs(self):
         with mock.patch.object(hub_mod, 'Q_MAX', 3), mock.patch.object(hub_mod, 'log_throttled') as log:
             for _ in range(5):
@@ -233,7 +243,7 @@ class TestFacade(_Base):
             self.assertEqual(port._boxes(None), [['MD1USR', 'MD1BBS']])
         out = port._list(None, 'md1usr', 'MD1BBS-0')
         self.assertEqual((sorted(out['rows']), out['unstored']), (['11', '12', '123456'], False))
-        self.assertEqual(port._read(None, 'MD1USR', 'MD1BBS', 12), '')
+        self.assertEqual(port._read(None, 'MD1USR', 'MD1BBS', 12), {'text': '', 'cut': False})
         self.assertTrue(port._delete(None, 'MD1USR', 'MD1BBS', 12))
 
     def test_delete_audit_and_changed(self):
@@ -262,6 +272,28 @@ class TestFacade(_Base):
         with self.assertRaises(CommandRefused):
             client.call('boxmail.delete', own='MD1USR', box='MD1BBS', nr=1)
 
+    def test_big_mail_is_cut(self):
+        # the store keeps at most MAX_MSG_BYTES per mail today; the facade holds its own limit anyway
+        with mock.patch.object(self.hub, 'read', return_value='ä' * port.TEXT_MAX_BYTES):   # 2 bytes each
+            out = port._read(None, 'MD1USR', 'MD1BBS', 7)
+        self.assertTrue(out['cut'])
+        self.assertLessEqual(len(out['text'].encode('utf-8')), port.TEXT_MAX_BYTES)
+        self.assertGreater(len(out['text'].encode('utf-8')), port.TEXT_MAX_BYTES - 2)
+        with mock.patch.object(self.hub, 'read', return_value='kurz'):
+            self.assertEqual(port._read(None, 'MD1USR', 'MD1BBS', 7), {'text': 'kurz', 'cut': False})
+
+    def test_long_list_is_cut_newest_first(self):
+        rows = {nr: {'flag': 'B', 'frm': 'MD2ABC', 'title': 'x' * 100} for nr in range(1, 3001)}
+        with mock.patch.object(self.hub, 'rows', return_value=(rows, False)):
+            out = port._list(None, 'MD1USR', 'MD1BBS')
+        self.assertTrue(out['cut'])
+        self.assertIn('3000', out['rows'])
+        self.assertNotIn('1', out['rows'])
+        import json
+        self.assertLessEqual(len(json.dumps(out).encode()), port.LIST_BUDGET + 8 * len(out['rows']) + 64)
+        with mock.patch.object(self.hub, 'rows', return_value=({1: {'flag': 'B'}}, False)):
+            self.assertFalse(port._list(None, 'MD1USR', 'MD1BBS')['cut'])
+
     def test_limits(self):
         for bad in ('', '../x', 'A' * 13, 'MD1/USR'):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
@@ -273,8 +305,8 @@ class TestFacade(_Base):
     def test_without_hub(self):
         hub_mod.detach()
         self.assertEqual(port._boxes(None), [])
-        self.assertEqual(port._list(None, 'MD1USR', 'MD1BBS'), {'rows': {}, 'unstored': False})
-        self.assertEqual(port._read(None, 'MD1USR', 'MD1BBS', 1), '')
+        self.assertEqual(port._list(None, 'MD1USR', 'MD1BBS'), {'rows': {}, 'unstored': False, 'cut': False})
+        self.assertEqual(port._read(None, 'MD1USR', 'MD1BBS', 1), {'text': '', 'cut': False})
         self.assertFalse(port._delete(None, 'MD1USR', 'MD1BBS', 1))
 
 

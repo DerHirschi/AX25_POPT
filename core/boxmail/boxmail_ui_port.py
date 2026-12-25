@@ -4,14 +4,17 @@ the lists and copies the core's hub keeps (core/boxmail/hub.py); the event boxma
 
 Read (operator, slow: files; everything local only - user text):
     boxmail.boxes                      [[own, box]] of every stored list
-    boxmail.list(own, box)             {rows: {nr (text): row}, unstored: bool}
-    boxmail.read(own, box, nr)         the local copy of one mail ('' without one)
+    boxmail.list(own, box)             {rows: {nr (text): row}, unstored: bool, cut: bool} - the newest rows within
+                                       LIST_BUDGET bytes and LIST_ROWS_MAX rows (cut: some were left out)
+    boxmail.read(own, box, nr)         {text, cut}: the local copy of one mail ('' without one), at most
+                                       TEXT_MAX_BYTES UTF-8 bytes (SECURITY>BBS-59 K1: below RESULT_MAX_BYTES)
 Write (admin: deletes data; slow, result):
     boxmail.delete(own, box, nr)       deletes the local copy of one mail in the own box folder: bool; one audit
                                        line (own, box, nr, never the text), then boxmail_changed
 Without an attached hub (no core hub, tests): the reads answer empty, delete False. Calls are checked like the
 store's folder names (letters, digits, '-', at most CALL_MAX). Tk-free.
 """
+import json
 import logging
 
 from cfg.cfg_fnc import is_safe_call_dirname
@@ -24,6 +27,9 @@ from core.ui_port.queries import query
 
 CALL_MAX = 12
 NR_MAX = 10 ** 7
+TEXT_MAX_BYTES = 160 * 1024     # boxmail.read: one answer stays below the facade's RESULT_MAX_BYTES (192 KiB)
+LIST_BUDGET = 160 * 1024        # boxmail.list: bytes of the rows (as JSON)
+LIST_ROWS_MAX = 2000            # ... and rows (= core.boxmail.store MAX_ROWS)
 
 
 def _call(name: str, value) -> str:
@@ -52,17 +58,29 @@ def _list(core, own, box):
     own, box = _call('own', own), _call('box', box)
     hub = box_hub.get_hub()
     if hub is None:
-        return {'rows': {}, 'unstored': False}
+        return {'rows': {}, 'unstored': False, 'cut': False}
     rows, unstored = hub.rows(own, box)
-    return {'rows': {str(nr): dict(row) for nr, row in rows.items()}, 'unstored': unstored}
+    out, size, cut = {}, 0, False
+    for nr in sorted(rows, reverse=True):              # the newest first
+        row = dict(rows[nr])
+        size += len(json.dumps(row, ensure_ascii=False, default=str).encode('utf-8')) + 16
+        if len(out) >= LIST_ROWS_MAX or size > LIST_BUDGET:
+            cut = True
+            break
+        out[str(nr)] = row
+    return {'rows': out, 'unstored': unstored, 'cut': cut}
 
 
 @query('boxmail.read', role='operator', local_only=True, slow=True, args={'own': str, 'box': str, 'nr': int})
 def _read(core, own, box, nr):
-    """ the local copy of one mail, '' without one """
+    """ {text, cut}: the local copy of one mail ('' without one), cut to TEXT_MAX_BYTES """
     own, box, nr = _call('own', own), _call('box', box), _nr(nr)
     hub = box_hub.get_hub()
-    return str(hub.read(own, box, nr) or '') if hub is not None else ''
+    text = str(hub.read(own, box, nr) or '') if hub is not None else ''
+    raw = text.encode('utf-8')
+    if len(raw) <= TEXT_MAX_BYTES:
+        return {'text': text, 'cut': False}
+    return {'text': raw[:TEXT_MAX_BYTES].decode('utf-8', 'ignore'), 'cut': True}
 
 
 def _audit_delete(own: str, box: str, nr: int):

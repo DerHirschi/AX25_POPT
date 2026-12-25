@@ -289,7 +289,11 @@ class BoxMailView(ttk.Frame):
             return
         self._ask('boxmail.read', lambda text, k=(own, box): self._show(k, nr, text), own=own, box=box, nr=nr)
 
-    def _show(self, key, nr: int, text):
+    def _show(self, key, nr: int, answer):
+        if isinstance(answer, dict):                    # {text, cut} (boxmail.read, SECURITY>BBS-59 K1)
+            text = str(answer.get('text') or '') + ('\n…' if answer.get('cut') else '')
+        else:
+            text = answer
         if text is None or key != self._box:
             return
         row = self._rows().get(nr, {})

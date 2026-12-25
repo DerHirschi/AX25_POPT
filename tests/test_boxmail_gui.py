@@ -78,7 +78,7 @@ class HubSource:
             rows, unstored = self._hub.rows(own, box)
             answer = {'rows': {str(n): r for n, r in rows.items()}, 'unstored': unstored}
         else:
-            answer = self._hub.read(own, box, args['nr'])
+            answer = {'text': self._hub.read(own, box, args['nr']), 'cut': False}
         done(True, '', answer)
 
     def delete(self, own, box, nr, done):
