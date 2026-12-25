@@ -1,0 +1,177 @@
+"""R62b BBS-146: the box mail hub of the core (core/boxmail/hub.py) and its facade (core/boxmail/boxmail_ui_port.py).
+
+Checks (KOORDINATION>BBS R62b C): with the switch off the tap only checks a flag and no file is made; an error in the
+hub never reaches the RX/TX path (throttled log); stored as before (same files, existing boxes are read: upgrade);
+boxmail_changed carries own and box only and comes at most once per CHANGED_GAP_S per box; the facade names are
+operator, slow, local only and check their calls. No Tk, temporary folders, MD<n>xxx only.
+"""
+import json
+import os
+import shutil
+import tempfile
+import unittest
+from types import SimpleNamespace as NS
+from unittest import mock
+
+from core.boxmail import boxmail_ui_port as port
+from core.boxmail import hub as hub_mod
+from core.boxmail.store import BoxMailStore
+from core.ui_port import COMMANDS, QUERIES
+from test_boxmail_core import ROWS, popt_list, popt_read
+from ui_port_area_check import AreaContract
+
+
+class FakeConn:
+    def __init__(self, own='MD1USR', box='MD1BBS', ch=1, incoming=False):
+        self.my_call_str, self.to_call_str, self.ch_index = own, box, ch
+        self.user_db_ent = NS(Encoding='CP437')
+        self.is_incoming_conn = incoming
+
+
+class _Base(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.on = [True]
+        self.now = [100.0]
+        self.events = []
+        self.hub = hub_mod.BoxMailHub(enabled=lambda: self.on[0], clock=lambda: self.now[0],
+                                      publish=lambda kind, **f: self.events.append((kind, f)),
+                                      store_for=self._store)
+        hub_mod.attach(None, self.hub)
+        self.addCleanup(hub_mod.detach)
+
+    def _store(self, own):
+        return BoxMailStore(os.path.join(self.dir, own, 'boxmail')) if own == 'MD1USR' else None
+
+    def tearDown(self):
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+    def files(self):
+        return sorted(os.path.relpath(os.path.join(r, f), self.dir) for r, _d, fs in os.walk(self.dir) for f in fs)
+
+
+class TestTap(_Base):
+    def test_list_is_stored_as_before(self):
+        hub_mod.boxmail_tap(FakeConn(), 'RX', popt_list(ROWS).encode('CP437'))
+        self.assertEqual(self.files(), [os.path.join('MD1USR', 'boxmail', 'MD1BBS', 'index.json')])
+        rows, unstored = self.hub.rows('MD1USR', 'MD1BBS')
+        self.assertEqual((sorted(rows), unstored), ([11, 12, 123456], False))
+
+    def test_off_makes_no_file_and_does_not_feed(self):
+        self.on[0] = False
+        self.hub.tick()
+        with mock.patch.object(self.hub, 'feed', wraps=self.hub.feed) as feed:
+            hub_mod.boxmail_tap(FakeConn(), 'RX', popt_list(ROWS).encode('CP437'))
+        feed.assert_not_called()                    # off: only the flag check
+        self.assertEqual(self.files(), [])
+
+    def test_switch_follows_in_tick(self):
+        self.on[0] = False
+        self.hub.tick()
+        self.assertFalse(self.hub.on)
+        self.on[0] = True
+        self.hub.tick()
+        self.assertTrue(self.hub.on)
+
+    def test_not_attached_does_nothing(self):
+        hub_mod.detach()
+        hub_mod.boxmail_tap(FakeConn(), 'RX', popt_list(ROWS).encode('CP437'))
+        hub_mod.tick()
+        self.assertEqual(self.files(), [])
+
+    def test_error_never_reaches_the_path(self):
+        with mock.patch.object(self.hub, 'feed', side_effect=RuntimeError('boom')), \
+                self.assertLogs('PoPT', 'WARNING') as logs:
+            hub_mod.boxmail_tap(FakeConn(), 'RX', b'x\r')
+        self.assertIn('Box mail: observer failed', logs.output[0])
+        hub_mod.boxmail_tap(NS(user_db_ent=None), 'RX', b'x\r')     # no calls at all: caught too
+
+    def test_incoming_is_no_box(self):
+        hub_mod.boxmail_tap(FakeConn(incoming=True), 'RX', popt_list(ROWS).encode('CP437'))
+        self.assertEqual(self.files(), [])
+
+    def test_read_settles_in_tick(self):
+        hub_mod.boxmail_tap(FakeConn(), 'TX', b'R 12\r')
+        hub_mod.boxmail_tap(FakeConn(), 'RX', popt_read(12).encode())
+        self.hub.observer._clock = lambda: 1e12
+        hub_mod.tick()
+        self.assertTrue(self.hub.rows('MD1USR', 'MD1BBS')[0][12]['complete'])
+        self.assertIn('Hello', self.hub.read('MD1USR', 'MD1BBS', 12))
+
+
+class TestChanged(_Base):
+    def test_once_per_gap_own_and_box_only(self):
+        hub_mod.boxmail_tap(FakeConn(), 'RX', popt_list(ROWS[:1]).encode('CP437'))
+        self.hub.tick()
+        self.assertEqual(self.events, [('boxmail_changed', {'own': 'MD1USR', 'box': 'MD1BBS'})])
+        hub_mod.boxmail_tap(FakeConn(), 'RX', popt_list(ROWS[1:2]).encode('CP437'))
+        self.now[0] += hub_mod.CHANGED_GAP_S / 2
+        self.hub.tick()
+        self.assertEqual(len(self.events), 1)               # within the gap: waits
+        self.now[0] += hub_mod.CHANGED_GAP_S
+        self.hub.tick()
+        self.assertEqual(len(self.events), 2)
+        self.hub.tick()
+        self.assertEqual(len(self.events), 2)               # nothing new: nothing sent
+
+    def test_publish_error_is_caught(self):
+        self.hub._publish = mock.Mock(side_effect=RuntimeError('gone'))
+        hub_mod.boxmail_tap(FakeConn(), 'RX', popt_list(ROWS[:1]).encode('CP437'))
+        with self.assertLogs('PoPT', 'WARNING'):
+            hub_mod.tick()
+
+
+class TestUpgrade(_Base):
+    def test_existing_boxes_are_read(self):
+        # a box list stored by the GUI hook before R62b: same folder, same index.json
+        old = BoxMailStore(os.path.join(self.dir, 'MD1USR', 'boxmail'))
+        hub_old = hub_mod.BoxMailHub(enabled=lambda: True, store_for=lambda own: old)
+        hub_old.feed(FakeConn(), 'RX', popt_list(ROWS).encode('CP437'))
+        with open(os.path.join(self.dir, 'MD1USR', 'boxmail', 'MD1BBS', 'index.json'), encoding='utf-8') as f:
+            self.assertIn('rows', json.load(f))
+        self.assertEqual(hub_mod.known_boxes(self.dir), [('MD1USR', 'MD1BBS')])
+        rows, _u = self.hub.rows('MD1USR', 'MD1BBS')
+        self.assertEqual(sorted(rows), [11, 12, 123456])
+
+
+class TestBoxmailUiPortContract(AreaContract, unittest.TestCase):
+    MODULE = 'core.boxmail.boxmail_ui_port'
+    AREA = 'boxmail'
+    SAMPLE_ARGS = {'own': 'MD1USR', 'box': 'MD1BBS', 'nr': 1}
+
+
+class TestFacade(_Base):
+    def test_registered(self):
+        for name in ('boxmail.boxes', 'boxmail.list', 'boxmail.read'):
+            q = QUERIES[name]
+            self.assertEqual((q.role, q.slow, q.local_only), ('operator', True, True), name)
+        c = COMMANDS['boxmail.delete']
+        self.assertEqual((c.role, c.slow, c.result, c.local_only), ('operator', True, True, True))
+
+    def test_reads(self):
+        hub_mod.boxmail_tap(FakeConn(), 'RX', popt_list(ROWS).encode('CP437'))
+        with mock.patch.object(hub_mod, 'known_boxes', return_value=[('MD1USR', 'MD1BBS')]):
+            self.assertEqual(port._boxes(None), [['MD1USR', 'MD1BBS']])
+        out = port._list(None, 'md1usr', 'MD1BBS-0')
+        self.assertEqual((sorted(out['rows']), out['unstored']), (['11', '12', '123456'], False))
+        self.assertEqual(port._read(None, 'MD1USR', 'MD1BBS', 12), '')
+        self.assertTrue(port._delete(None, 'MD1USR', 'MD1BBS', 12))
+
+    def test_limits(self):
+        for bad in ('', '../x', 'A' * 13, 'MD1/USR'):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                port._list(None, bad, 'MD1BBS')
+        for nr in (-1, port.NR_MAX + 1, True):
+            with self.subTest(nr=nr), self.assertRaises(ValueError):
+                port._read(None, 'MD1USR', 'MD1BBS', nr)
+
+    def test_without_hub(self):
+        hub_mod.detach()
+        self.assertEqual(port._boxes(None), [])
+        self.assertEqual(port._list(None, 'MD1USR', 'MD1BBS'), {'rows': {}, 'unstored': False})
+        self.assertEqual(port._read(None, 'MD1USR', 'MD1BBS', 1), '')
+        self.assertFalse(port._delete(None, 'MD1USR', 'MD1BBS', 1))
+
+
+if __name__ == '__main__':
+    unittest.main()
