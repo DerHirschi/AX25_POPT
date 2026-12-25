@@ -11,6 +11,7 @@ from core.rights.caps import Cap, TELNET_GUEST_DENY, NO_CAPS
 from core.rights.legacy import right_of, user_rights_from_legacy, role_tab_from_levels
 # the values the User-DB window needs: pure, in UserDB/rights_values.py (R58 USERDB-72); the names stay here
 from UserDB.rights_values import CUSTOM_CLI_RIGHTS, PRP_ADMIN_LEVEL, rights_to_store  # noqa: F401
+from UserDB.rights_values import TELNET_GUEST_LEVEL, PROTECTED_LEVELS, _PROTECTED_ERROR, level_edit_error  # noqa: F401
 
 
 # == R59 (KOORDINATION>RECHTE-39): no state at import =============================================================
@@ -119,13 +120,6 @@ RIGHTS_CAPS = False
 _CAPS_OPTION = dict(CAPS)
 # the facade gives the telnet guest the rights of the level TELNET_GUEST_LEVEL (editable): no fixed role here
 _CAPS_OPTION[('telnet', 'claimed', '*')] = Cap('guest', deny_tags=TELNET_GUEST_DENY)
-# U17: levels the rights editor must not delete or rename (every fallback ends there)
-# R-M2: the anonymous telnet guest has a fixed level of its own (cliMain._fixed_rights_level)
-TELNET_GUEST_LEVEL = 'telnet_guest'
-# N54: 'minimal' holds stations the sysop restricted (old 'guest'); 'telnet_guest' is the fixed level above
-PROTECTED_LEVELS = ('guest', 'minimal', TELNET_GUEST_LEVEL)
-_PROTECTED_ERROR = {'minimal': 'error_level_minimal_protected',
-                    TELNET_GUEST_LEVEL: 'error_level_telnet_guest_protected'}
 
 
 def fixed_rights_level(conn) -> str:
@@ -535,15 +529,6 @@ def rights_overview(user_db=None, global_rights=None, levels=None) -> dict:
 
 def _base_call_of(call_str: str) -> str:
     return call_tuple_fm_call_str(str(call_str or ''))[0]
-
-
-def level_edit_error(level: str, default_level: str, delete: bool) -> str:
-    """ Why a level must not be renamed/deleted in the rights editor: string-tab key, '' = allowed. """
-    if level in PROTECTED_LEVELS:
-        return _PROTECTED_ERROR.get(level, 'error_level_guest_protected')
-    if delete and level == default_level:
-        return 'error_delete_standard_level'
-    return ''
 
 
 def merge_routing_cmds(rights: dict) -> bool:

@@ -7,6 +7,23 @@ CUSTOM_CLI_RIGHTS = 2      # version of the routing/IP commands merged into cust
 # N54: PRP admin only for the level 'admin' (or custom rights per call that name it / 'all'), never through
 # with_login or 'all' of another level, never automatically with the PRP login.
 PRP_ADMIN_LEVEL = 'admin'
+# U17: levels the rights editor must not delete or rename (every fallback ends there); moved from
+# UserDB/rights_manager.py (R62b), which imports them back.
+# R-M2: the anonymous telnet guest has a fixed level of its own (cliMain._fixed_rights_level)
+TELNET_GUEST_LEVEL = 'telnet_guest'
+# N54: 'minimal' holds stations the sysop restricted (old 'guest'); 'telnet_guest' is the fixed level above
+PROTECTED_LEVELS = ('guest', 'minimal', TELNET_GUEST_LEVEL)
+_PROTECTED_ERROR = {'minimal': 'error_level_minimal_protected',
+                    TELNET_GUEST_LEVEL: 'error_level_telnet_guest_protected'}
+
+
+def level_edit_error(level: str, default_level: str, delete: bool) -> str:
+    """ Why a level must not be renamed/deleted in the rights editor: string-tab key, '' = allowed. """
+    if level in PROTECTED_LEVELS:
+        return _PROTECTED_ERROR.get(level, 'error_level_guest_protected')
+    if delete and level == default_level:
+        return 'error_delete_standard_level'
+    return ''
 
 
 def rights_to_store(chosen, shown_inherited=None):
