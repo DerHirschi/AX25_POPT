@@ -350,7 +350,8 @@ if __name__ == '__main__':
 
 
 class TestRightUdbGet(unittest.TestCase):
-    """ the function right udb_get: ex works levels extended and admin, not basic, not guests (userdb_sync.md 6) """
+    """ the function right udb_get, way A (KOORDINATION): like every function right ex works in no level - only
+        the sysop after the login ('all'), or a level / call the sysop grants it to """
 
     def test_levels(self):
         try:
@@ -364,14 +365,22 @@ class TestRightUdbGet(unittest.TestCase):
         case = Case()
         case.setUp()
         self.addCleanup(case.doCleanups)
+        case.levels['extended']['no_login'].append('udb_get')          # the sysop gives it to 'extended'
         rm = case.manager({'MD1EXT': entry(rights='extended'), 'MD1ADM': entry(rights='admin'),
                            'MD1BAS': entry(rights='basic'), 'MD1GST': entry(rights='guest')})
         self.assertTrue(rm.is_cli_right('MD1EXT', 'udb_get', False))
         self.assertTrue(rm.is_cli_right('MD1ADM-7', 'udb_get', True))
+        self.assertFalse(rm.is_cli_right('MD1ADM', 'udb_get', False))
         for call in ('MD1BAS', 'MD1GST', 'MD9NEW'):
             with self.subTest(call):
                 self.assertFalse(rm.is_cli_right(call, 'udb_get', False))
-                self.assertFalse(rm.is_cli_right(call, 'udb_get', True))
+
+    def test_in_no_level_ex_works(self):
+        from cfg.default_config import getNew_RightLevelTab
+        from core.rights.registry import default_registry
+        self.assertFalse(any('udb_get' in lst for lv in getNew_RightLevelTab().values() for lst in lv.values()))
+        spec = default_registry().get('userdb.get')
+        self.assertEqual((spec.min_role, spec.needs_login), ('admin', True))
 
     def test_text_in_every_language(self):
         from cfg.string_tab import STR_TABLE

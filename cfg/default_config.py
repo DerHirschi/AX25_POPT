@@ -887,7 +887,7 @@ def getNew_RightLevelTab():
                 'with_login': ['gui_rem_mon']
             },
             'extended': {
-                'no_login': ['gui_rem_mon', 'cli_rem_mon', 'cli_esc', 'udb_get'] + CLI_DEF_CMD_ALL,   # udb_get: S3f
+                'no_login': ['gui_rem_mon', 'cli_rem_mon', 'cli_esc'] + CLI_DEF_CMD_ALL,
                 'with_login': ['all']
             },
             'admin': {

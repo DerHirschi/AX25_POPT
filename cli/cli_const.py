@@ -467,5 +467,4 @@ CLI_RIGHTS_MIGRATION = (
     # telnet guest: read only (KOORDINATION>CLI-74; TALK/CQ/BEACON stay blocked by tag), PARAMETER like PARMS
     (17, 'no_login', ['TIME', 'STAT', 'PARAMETER'], ('telnet_guest',)),
     (18, 'no_login', ['PARAMETER'], ('guest',)),
-    (19, 'no_login', ['udb_get'], ('extended',)),     # UDB GET (PRIO 91 S3f): extended; admin after the login
 )

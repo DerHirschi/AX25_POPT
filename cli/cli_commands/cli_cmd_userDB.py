@@ -12,7 +12,7 @@ from cfg.constant import VER
 from fnc.str_fnc import zeilenumbruch, conv_time_DE_str
 from UserDB.UserDBmain import clean_user_field, plausible_locator
 
-RIGHT_UDB_GET = 'udb_get'          # function right of UDB GET (core/rights: userdb.get, min role operator)
+RIGHT_UDB_GET = 'udb_get'          # function right of UDB GET (core/rights: userdb.get); ex works in no level
 GUEST_NO_USERDB_TEXT = '\r # Guest: login first, the user database stays unchanged\r'
 
 
@@ -145,7 +145,7 @@ class CliCmdUserDB(CliModulBase):
         return udb_get_enabled()
 
     def _udb_get_right(self, call: str) -> bool:
-        """ the right udb_get (levels extended and admin ex works, not guests); any error: no (B-0318) """
+        """ the right udb_get (ex works in no level: the sysop grants it to a level or a call); any error: no """
         check = getattr(getattr(self._cliMain, 'rights_manager', None), 'is_cli_right', None)
         if not callable(check):
             return False

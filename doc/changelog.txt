@@ -4,7 +4,7 @@ Neu:
 - BBS, User-DB: Mit UDB GET [SINCE JJMMTT] holt eine Station die öffentlichen Einträge der User-DB einer PoPT-BBS
   als Datei <BBS>_udb_<JJMMTT>.uds (per DIDADIT, wenn die Gegenstation es kann, sonst AutoBIN), einmal am Tag.
   Ab Werk aus: Schalter „UDB GET erlauben“ in den BBS-Einstellungen (Allgemein), dazu das neue Recht udb_get (ab
-  Werk Stufe „erweitert“ und Admin nach dem Login, nicht Gäste). In der Datei stehen nur Angaben der Person, des
+  Werk in keiner Stufe: der Sysop gibt es gezielt einer Stufe oder einem Rufzeichen). In der Datei stehen nur Angaben der Person, des
   Sysops oder aus WP, nie Sysop-Daten oder Einträge mit UDB PRIVAT. Mit UDB PRIVAT widerspricht jede Station mit
   bewiesenem Rufzeichen (höchstens 4 Änderungen je Stunde, jede im Log). Empfängt PoPT eine solche Datei von genau der
   Station, deren Rufzeichen im Kopf steht, landet sie in der Vorschau der User-DB; übernommen wird nur, was der
