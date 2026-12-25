@@ -1227,6 +1227,10 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "prp.prp_ui_port_keys"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "schedule.beacon_api"
     },
     {

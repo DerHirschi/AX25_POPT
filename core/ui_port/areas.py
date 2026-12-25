@@ -36,6 +36,7 @@ AREA_MODULES = (
     'prp.prp_ui_port',                       # DEV-PRP (PRP-57): prp.chan, prp.stations
     'prp.prp_ui_port_admin',                 # DEV-PRP (R56 2a): admin jobs, cache, live log
     'prp.prp_ui_port_files',                 # DEV-PRP (R56 2a): prp.file_save
+    'prp.prp_ui_port_keys',                  # DEV-PRP (R61): prp.ui_keys, prp.ui_key_set/_remove
     'core.printer.printer_ui_port',          # DEV-Config (R58): printer.test_page (printer settings page)
     'core.onewire_ui_port',                  # DEV-Config (R58): onewire.available / onewire.sensors
     'core.station_text_ui_port',             # DEV-Config (R58): stat.texts / stat.texts_save
