@@ -151,7 +151,7 @@ class TestRx(GuardCase):
     def test_logs3_throttled_errors_and_no_debug_per_frame(self):
         from core.security import own_calls as oc
         from cfg.log_helpers import Throttle
-        with mock.patch.dict(oc._ERR_THROTTLE, {'t': Throttle(3600)}):
+        with mock.patch.object(oc, '_ERR_THROTTLE', Throttle(3600)):
             self.g.register('broken2', lambda: (_ for _ in ()).throw(RuntimeError('boom')))
             with self.assertLogs('PoPT', level='DEBUG') as logs:
                 for _ in range(5):

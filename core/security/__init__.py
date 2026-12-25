@@ -8,38 +8,16 @@ No tkinter, no GUI imports (PoPT core must run without GUI). Entry point for eve
     if not get_security().allow('axip', ip): ...
 
 See core/security/api.py and doc/specs/security_api.txt.
-
-R63 (KOORDINATION>SECURITY, Fern-GUI S2): the package loads no runtime at import (PEP 562, as prp R61): its pure
-submodules (rules, stats, cli_view, lines, ...) can be imported by the GUI without api / engine. The API comes with
-the first get_security() / install() / create_security(); NullSecurity and SecurityAPI stay reachable as package
-names (__getattr__). Before install get_security() is the NullSecurity, as before.
 """
-# 'null': the NullSecurity, built at the first use; 'api': the installed API (absent: the NullSecurity). A holder
-# instead of rebinding globals (purity proof: no `global` in the package)
-_HOLD = {}
+from core.security.api import NullSecurity, SecurityAPI
 
-
-def _null():
-    null = _HOLD.get('null')
-    if null is None:
-        from core.security.api import NullSecurity
-        null = _HOLD.setdefault('null', NullSecurity())
-    return null
-
-
-def __getattr__(name):
-    if name in ('NullSecurity', 'SecurityAPI'):
-        from core.security import api
-        return getattr(api, name)
-    if name == '_NULL':
-        return _null()
-    raise AttributeError(f"module 'core.security' has no attribute {name!r}")
+_NULL = NullSecurity()
+_instance = _NULL
 
 
 def get_security():
     """ The running security system, or a NullSecurity that allows everything (never None). """
-    instance = _HOLD.get('api')
-    return instance if instance is not None else _null()
+    return _instance
 
 
 def conn_ip(conn) -> str:
@@ -61,7 +39,7 @@ def report_conn(conn, service: str, kind: str, **detail):
         port_id = int(port_id)
     except (TypeError, ValueError):
         port_id = -1
-    get_security().report(service, conn_ip(conn), kind, port_id=port_id,
+    _instance.report(service, conn_ip(conn), kind, port_id=port_id,
                      call=str(getattr(conn, 'to_call_str', '') or ''), **detail)
 
 
@@ -91,7 +69,7 @@ def on_cli_command(event: dict):
         port_id = int(event.get('port', -1))
     except (TypeError, ValueError):
         port_id = -1
-    get_security().report('cli', event.get('ip') or '', kind, port_id=port_id,
+    _instance.report('cli', event.get('ip') or '', kind, port_id=port_id,
                      call=str(event.get('peer') or ''), cmd=cmd,
                      cli=str(event.get('cli_type') or ''))
 
@@ -110,15 +88,14 @@ def _cmd_log_listener(attach: bool) -> bool:
 
 
 def install(api):
-    if api is None:
-        _HOLD.pop('api', None)      # None: the NullSecurity again
-    else:
-        _HOLD['api'] = api
+    global _instance
+    _instance = api if api is not None else _NULL
     _cmd_log_listener(api is not None)
 
 
 def uninstall():
-    _HOLD.pop('api', None)
+    global _instance
+    _instance = _NULL
     _cmd_log_listener(False)
 
 

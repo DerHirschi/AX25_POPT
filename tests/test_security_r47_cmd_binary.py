@@ -24,7 +24,7 @@ class Recorder:
 class TestCmdBinary(unittest.TestCase):
     def feed(self, cmd, res='unknown'):
         rec = Recorder()
-        with mock.patch.dict(security._HOLD, {'api': rec}):
+        with mock.patch.object(security, '_instance', rec):
             security.on_cli_command({'res': res, 'cmd': cmd, 'ip': IP, 'port': 2, 'peer': 'MD1ABC',
                                      'cli_type': 'NODE'})
         self.assertEqual(len(rec.calls), 1)

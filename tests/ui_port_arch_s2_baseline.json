@@ -115,20 +115,36 @@
  "gui/portgroup/window.py": {
   "POPT_CFG_read": 2
  },
+ "gui/rights_block_list.py": {
+  "runtime_import": 1
+ },
  "gui/security/incoming_bar.py": {
-  "live_derived": 1
+  "live_derived": 1,
+  "runtime_import": 1
+ },
+ "gui/security/model.py": {
+  "runtime_import": 7
+ },
+ "gui/security/row_menus.py": {
+  "runtime_import": 1
+ },
+ "gui/security/security_window.py": {
+  "runtime_import": 1
  },
  "gui/security/tab_allow.py": {
   "POPT_CFG_read": 1,
   "live_derived": 6,
-  "live_handed": 3
+  "live_handed": 3,
+  "runtime_import": 2
  },
  "gui/security/tab_analysis.py": {
-  "live_derived": 1
+  "live_derived": 1,
+  "runtime_import": 1
  },
  "gui/security/tab_lists.py": {
   "live_derived": 25,
-  "live_handed": 8
+  "live_handed": 8,
+  "runtime_import": 1
  },
  "gui/security/tab_overview.py": {
   "live_derived": 2,
@@ -139,7 +155,8 @@
   "live_handed": 2
  },
  "gui/security/tab_rules.py": {
-  "live_derived": 4
+  "live_derived": 4,
+  "runtime_import": 3
  },
  "gui/station_monitor/model.py": {
   "live_handed": 2
