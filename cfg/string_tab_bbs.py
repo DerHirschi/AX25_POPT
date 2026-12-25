@@ -955,6 +955,49 @@ _DE_EN = {
     'mailsrv_prob_bind_failed': ('Port belegt oder Adresse nicht da', 'port in use or address not there'),
     'mailsrv_prob_bbs_off': ('BBS läuft nicht', 'BBS is not running'),
     'mailsrv_prob_error': ('Fehler, siehe Log', 'error, see log'),
+    # R65 L7 (gap audit): the mail footer in the BBS settings, tab General
+    'bbs_grp_footer': (
+        'Mail-Fußzeile',
+        'Mail footer',
+    ),
+    'bbs_lbl_footer_on': (
+        'an eigene Mails anhängen',
+        'add to own mails',
+    ),
+    'bbs_lbl_footer_extra': (
+        'Eigene Zeile',
+        'Own line',
+    ),
+    'bbs_tip_footer_on': (
+        'Hängt an jede hier geschriebene Mail einen kurzen Block mit der PoPT-Version und dem Zeichensatz '
+        '(grau: so sieht er aus). Andere PoPT-Boxen erkennen daran, was diese Station kann. Fremde Mails, '
+        'Weiterleitungen und 7PLUS bleiben unverändert.',
+        'Adds a short block with the PoPT version and the charset to every mail written here (grey: how it '
+        'looks). Other PoPT boxes see from it what this station can do. Foreign mails, forwards and 7PLUS '
+        'stay unchanged.',
+    ),
+    'bbs_tip_footer_extra': (
+        'Eine Zeile am Ende des Blocks, z. B. ein Gruß oder die Box-Adresse. Höchstens 79 Zeichen, nur '
+        'einfache Zeichen; nicht mit [ { / . # -- oder *** beginnen. Leer = keine.',
+        'One line at the end of the block, e.g. a greeting or the box address. At most 79 characters, '
+        'plain characters only; not starting with [ { / . # -- or ***. Empty = none.',
+    ),
+    'bbs_err_footer_extra': (
+        'diese Zeile geht nicht in den Block (Sonderzeichen, Befehl oder Trennzeile)',
+        'this line cannot go into the block (special characters, a command or a separator)',
+    ),
+    'bbs_err_footer_long': (
+        'höchstens {} Zeichen',
+        'at most {} characters',
+    ),
+    'bbs_footer_edit': (
+        'Bearbeiten…',
+        'Edit…',
+    ),
+    'bbs_footer_not_saved': (
+        'Mail-Fußzeile nicht gespeichert: {}',
+        'Mail footer not saved: {}',
+    ),
 }
 
 _TR_BBS = {
@@ -3990,6 +4033,133 @@ _TR_BBS = {
                        'Comprime el archivo en ZIP antes de la codificación 7plus si así queda más pequeño. Varios '
                        'archivos van siempre en un solo ZIP. Los formatos ya comprimidos (zip, gz, 7z, jpg, png, mp3 '
                        '…) quedan como están.'),
+    # R65 L7 (gap audit): the mail footer in the BBS settings, tab General
+    'bbs_grp_footer': (
+        'Mail-voettekst',
+        'Pied de mail',
+        'Patička mailu',
+        'Stopka maila',
+        'Rodapé do mail',
+        'Piè di pagina mail',
+        'Подпись письма',
+        'Підпис листа',
+        'Pie de correo',
+    ),
+    'bbs_lbl_footer_on': (
+        'aan eigen mails toevoegen',
+        'ajouter aux propres mails',
+        'přidat k vlastním mailům',
+        'dodawaj do własnych maili',
+        'juntar aos próprios mails',
+        'aggiungi alle proprie mail',
+        'добавлять к своим письмам',
+        'додавати до своїх листів',
+        'añadir a los correos propios',
+    ),
+    'bbs_lbl_footer_extra': (
+        'Eigen regel',
+        'Ligne propre',
+        'Vlastní řádek',
+        'Własna linia',
+        'Linha própria',
+        'Riga propria',
+        'Своя строка',
+        'Свій рядок',
+        'Línea propia',
+    ),
+    'bbs_tip_footer_on': (
+        'Voegt aan elke hier geschreven mail een kort blok met de PoPT-versie en de tekenset toe (grijs: '
+        'zo ziet het eruit). Andere PoPT-BBSen zien daaraan wat dit station kan. Vreemde mails, doorsturen '
+        'en 7PLUS blijven ongewijzigd.',
+        'Ajoute à chaque mail écrit ici un court bloc avec la version PoPT et le jeu de caractères (gris : '
+        'son aspect). Les autres BBS PoPT y voient ce que cette station sait faire. Les mails étrangers, '
+        'les renvois et 7PLUS restent inchangés.',
+        'Přidá ke každému zde napsanému mailu krátký blok s verzí PoPT a znakovou sadou (šedě: jak '
+        'vypadá). Jiné PoPT BBS z něj poznají, co tato stanice umí. Cizí maily, přeposlání a 7PLUS '
+        'zůstávají beze změny.',
+        'Dodaje do każdego napisanego tu maila krótki blok z wersją PoPT i zestawem znaków (szary: tak '
+        'wygląda). Inne BBS PoPT widzą z niego, co ta stacja potrafi. Obce maile, przekazania i 7PLUS '
+        'pozostają bez zmian.',
+        'Junta a cada mail escrito aqui um bloco curto com a versão PoPT e o conjunto de caracteres '
+        '(cinzento: o seu aspeto). Outras BBS PoPT veem por ele o que esta estação sabe fazer. Mails '
+        'alheios, reencaminhamentos e 7PLUS ficam inalterados.',
+        'Aggiunge a ogni mail scritta qui un breve blocco con la versione PoPT e il set di caratteri '
+        '(grigio: il suo aspetto). Le altre BBS PoPT vedono da esso cosa sa fare questa stazione. Mail '
+        'altrui, inoltri e 7PLUS restano invariati.',
+        'Добавляет к каждому написанному здесь письму короткий блок с версией PoPT и кодировкой (серым: '
+        'как он выглядит). Другие BBS PoPT видят по нему, что умеет эта станция. Чужие письма, пересылка и '
+        '7PLUS не меняются.',
+        'Додає до кожного написаного тут листа короткий блок з версією PoPT і кодуванням (сірим: як він '
+        'виглядає). Інші BBS PoPT бачать з нього, що вміє ця станція. Чужі листи, пересилання і 7PLUS не '
+        'змінюються.',
+        'Añade a cada correo escrito aquí un bloque corto con la versión de PoPT y el juego de caracteres '
+        '(gris: su aspecto). Otras BBS PoPT ven por él lo que sabe hacer esta estación. Correos ajenos, '
+        'reenvíos y 7PLUS quedan sin cambios.',
+    ),
+    'bbs_tip_footer_extra': (
+        'Eén regel aan het eind van het blok, bv. een groet of het BBS-adres. Hoogstens 79 tekens, alleen '
+        'eenvoudige tekens; niet beginnen met [ { / . # -- of ***. Leeg = geen.',
+        "Une ligne à la fin du bloc, p. ex. un salut ou l'adresse de la BBS. Au plus 79 caractères, "
+        'caractères simples seulement ; ne pas commencer par [ { / . # -- ou ***. Vide = aucune.',
+        'Jeden řádek na konci bloku, např. pozdrav nebo adresa BBS. Nejvýše 79 znaků, jen jednoduché '
+        'znaky; nezačínat [ { / . # -- ani ***. Prázdné = žádný.',
+        'Jedna linia na końcu bloku, np. pozdrowienie lub adres BBS. Najwyżej 79 znaków, tylko proste '
+        'znaki; nie zaczynać od [ { / . # -- ani ***. Puste = brak.',
+        'Uma linha no fim do bloco, p. ex. uma saudação ou o endereço da BBS. No máximo 79 caracteres, só '
+        'caracteres simples; não começar por [ { / . # -- ou ***. Vazio = nenhuma.',
+        "Una riga alla fine del blocco, p. es. un saluto o l'indirizzo della BBS. Al massimo 79 caratteri, "
+        'solo caratteri semplici; non iniziare con [ { / . # -- o ***. Vuoto = nessuna.',
+        'Одна строка в конце блока, напр. привет или адрес BBS. Не более 79 знаков, только простые '
+        'символы; не начинать с [ { / . # -- или ***. Пусто = нет.',
+        'Один рядок у кінці блоку, напр. привітання або адреса BBS. Не більше 79 знаків, лише прості '
+        'символи; не починати з [ { / . # -- або ***. Порожньо = немає.',
+        'Una línea al final del bloque, p. ej. un saludo o la dirección de la BBS. Como máximo 79 '
+        'caracteres, solo caracteres simples; no empezar con [ { / . # -- o ***. Vacío = ninguna.',
+    ),
+    'bbs_err_footer_extra': (
+        'deze regel kan niet in het blok (speciale tekens, een commando of een scheidingsregel)',
+        'cette ligne ne peut pas aller dans le bloc (caractères spéciaux, une commande ou un séparateur)',
+        'tento řádek nemůže do bloku (zvláštní znaky, příkaz nebo oddělovač)',
+        'ta linia nie może trafić do bloku (znaki specjalne, polecenie lub separator)',
+        'esta linha não pode ir para o bloco (caracteres especiais, um comando ou um separador)',
+        'questa riga non può andare nel blocco (caratteri speciali, un comando o un separatore)',
+        'эта строка не может войти в блок (спецсимволы, команда или разделитель)',
+        'цей рядок не може увійти в блок (спецсимволи, команда або роздільник)',
+        'esta línea no puede ir en el bloque (caracteres especiales, un comando o un separador)',
+    ),
+    'bbs_err_footer_long': (
+        'hoogstens {} tekens',
+        'au plus {} caractères',
+        'nejvýše {} znaků',
+        'najwyżej {} znaków',
+        'no máximo {} caracteres',
+        'al massimo {} caratteri',
+        'не более {} знаков',
+        'не більше {} знаків',
+        'como máximo {} caracteres',
+    ),
+    'bbs_footer_edit': (
+        'Bewerken…',
+        'Modifier…',
+        'Upravit…',
+        'Edytuj…',
+        'Editar…',
+        'Modifica…',
+        'Изменить…',
+        'Змінити…',
+        'Editar…',
+    ),
+    'bbs_footer_not_saved': (
+        'Mail-voettekst niet opgeslagen: {}',
+        'Pied de mail non enregistré : {}',
+        'Patička mailu neuložena: {}',
+        'Stopka maila nie zapisana: {}',
+        'Rodapé do mail não guardado: {}',
+        'Piè di pagina mail non salvato: {}',
+        'Подпись письма не сохранена: {}',
+        'Підпис листа не збережено: {}',
+        'Pie de correo no guardado: {}',
+    ),
 }
 
 

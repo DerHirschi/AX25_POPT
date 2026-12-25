@@ -15,6 +15,7 @@ from cfg.logger_config import logger
 from gui.bbs_gui.bbs_settings import general_model as gm
 from gui.bbs_gui.bbs_settings.bbs_link import BBS_OFF, link_of, when_done
 from gui.bbs_gui.bbs_settings.bbs_settings_save import error_line
+from gui.bbs_gui.bbs_settings.footer_group import FooterArea, FooterDialog
 from gui.gui_classes.guiCL_tooltip import attach_texts
 from gui.settings.settings_base import SettingsTab
 
@@ -57,8 +58,9 @@ class BBSGeneralSettings(SettingsTab):
         for col, names in ((0, ('box', 'fwd', 'mid')), (1, ('local', 'block', 'web', 'copy'))):
             for n, name in enumerate(names):
                 title = self._get('bbs_lbl_sysop_msg_to' if name == 'copy' else f'bbs_grp_{name}')
-                grp = ttk.LabelFrame(cols[col], text=title, padding=(10, 4))
-                grp.grid(row=n, column=0, sticky='nsew', pady=(0, 6) if n < len(names) - 1 else 0)
+                # R65 L7: 3 px gaps (were 6/4) - the room for the mail footer line (ru, classic, +10 % fonts)
+                grp = ttk.LabelFrame(cols[col], text=title, padding=(10, 3))
+                grp.grid(row=n, column=0, sticky='nsew', pady=(0, 3) if n < len(names) - 1 else 0)
                 groups[name] = grp
         box, fwd, mid = groups['box'], groups['fwd'], groups['mid']
         local, block, web = groups['local'], groups['block'], groups['web']
@@ -81,11 +83,68 @@ class BBSGeneralSettings(SettingsTab):
         self._entry(block, 'fwdneg_block', form['fwdneg_block'], row, width=LIST_WIDTH, above=True)
         row = self._entry(web, 'web_bl_dist', form.get('web_bl_dist', ''), 0, width=LIST_WIDTH, above=True)
         # coordination: say it plainly, an empty list means the web sends no bulletins
-        ttk.Label(web, text=self._get('bbs_web_bl_dist_empty'), wraplength=360, justify='left') \
-            .grid(row=row, column=0, columnspan=2, sticky='w')
+        note = ttk.Label(web, text=self._get('bbs_web_bl_dist_empty'), wraplength=360, justify='left')
+        note.grid(row=row, column=0, columnspan=2, sticky='w')
+        # R65 L7: wrap with the group's width (one line less in ru/uk: room for the mail footer line)
+        web.bind('<Configure>', lambda e: note.configure(wraplength=max(200, e.width - 24)), add='+')
         # UDB GET (PRIO 91 S3f): the right column has room (the left one is the higher, BBS-134)
         self._check(web, 'udb_get_enabled', form['udb_get_enabled'], row + 1)
         self._build_mid(mid)
+        self._build_footer(cols[1], 4)        # under local, block, web, copy
+
+    def _build_footer(self, column, row):
+        """ R65 L7 (decision E): the mail footer as one line under the right column's groups - its switch and
+            'Edit...' (FooterDialog: own line, grey preview). Own config area pms_footer, own cfg.set (FooterArea);
+            'Edit...' works with the switch off too: one sees what would be added """
+        self._footer_area = FooterArea(self._link)
+        self._footer_base = None            # the switch as read; None: not read, nothing is saved
+        self._footer_on = tk.BooleanVar(self, value=True)
+        line = ttk.Frame(column)
+        line.grid(row=row, column=0, sticky='we', pady=(3, 0))
+        self._footer_chk = ttk.Checkbutton(line, text=self._get('bbs_grp_footer'), variable=self._footer_on)
+        self._footer_chk.pack(side=tk.LEFT)
+        self._footer_btn = ttk.Button(line, text=self._get('bbs_footer_edit'), command=self._edit_footer,
+                                      padding=(6, 0))      # one line: as low as the switch next to it
+        self._footer_btn.pack(side=tk.RIGHT)
+        self._tip(self._footer_chk, 'footer_on')
+        self._footer_chk.state(['disabled'])
+        self._footer_area.read(self, self._footer_read)
+
+    def _footer_read(self, ok: bool):
+        try:
+            if not ok or not self.winfo_exists():
+                return
+        except tk.TclError:
+            return
+        self._footer_base = self._footer_area.form()['on']
+        self._footer_on.set(self._footer_base)
+        self._footer_chk.state(['!disabled'])
+
+    def _edit_footer(self):
+        FooterDialog(self, self._link, self._footer_area, self._get, self._get_optional, self._lang,
+                     on=self._footer_on.get(), done=self._footer_edited)
+
+    def _footer_edited(self, form: dict):
+        """ the dialog saved (or OK unchanged): the switch shows the dialog's, the saved one is the base """
+        self._footer_base = self._footer_area.form()['on']
+        self._footer_on.set(bool(form.get('on')))
+
+    def _footer_changed(self) -> bool:
+        return self._footer_base is not None and bool(self._footer_on.get()) != self._footer_base
+
+    def _save_footer(self):
+        if not self._footer_changed():
+            return
+        form = dict(self._footer_area.form(), on=bool(self._footer_on.get()))
+        self._footer_area.save(self, form, self._footer_saved)
+
+    def _footer_saved(self, ok: bool, error: str):
+        if ok:
+            self._footer_base = self._footer_area.form()['on']
+            return
+        msg = getattr(self._root_win, 'sysMsg_to_monitor', None)
+        if callable(msg):
+            msg(self._get('bbs_footer_not_saved').format(error))
 
     def _copy_entry(self, frame, value):
         """ PRIO 54: CALL@BBS of a sysop elsewhere; the group title is the label, the tooltip explains """
@@ -115,16 +174,22 @@ class BBSGeneralSettings(SettingsTab):
 
     def _pair(self, frame, keys, form: dict, row) -> int:
         """ two list fields side by side, each with its label above (the halves share the group's width) """
+        labels = []
         for col, key in enumerate(keys):
             frame.columnconfigure(col, weight=1, uniform=f'pair{id(frame)}')
             var = tk.StringVar(self, value=form[key])
             pad = (0, 6) if col == 0 else (6, 0)
-            ttk.Label(frame, text=self._get(f'bbs_sett_{key}') + ':', wraplength=PAIR_LABEL_WRAP, justify='left') \
-                .grid(row=row, column=col, sticky='sw', padx=pad)
+            label = ttk.Label(frame, text=self._get(f'bbs_sett_{key}') + ':', wraplength=PAIR_LABEL_WRAP,
+                              justify='left')
+            label.grid(row=row, column=col, sticky='sw', padx=pad)
+            labels.append(label)
             entry = ttk.Entry(frame, textvariable=var, width=PAIR_WIDTH)
             entry.grid(row=row + 1, column=col, sticky='we', padx=pad, pady=(0, 6))
             self._vars[key] = var
             self._tip(entry, key)
+        # R65 L7: wrap with the half the group really has (ru: one line, room for the mail footer line)
+        frame.bind('<Configure>', lambda e: [lbl.configure(wraplength=max(PAIR_LABEL_WRAP, e.width // 2 - 16))
+                                             for lbl in labels], add='+')
         return row + 2
 
     def _check(self, frame, key, value, row) -> int:
@@ -241,14 +306,15 @@ class BBSGeneralSettings(SettingsTab):
         return {key: cfg.get(key) for key in gm.FIELDS}
 
     def has_changes(self) -> bool:
-        return self._general(gm.collect(self._pms_cfg, self.form_now())[0]) != self._base
+        return self._general(gm.collect(self._pms_cfg, self.form_now())[0]) != self._base or self._footer_changed()
 
     def save_config(self) -> bool:
         """ Into the window's config (saved by the window via apply_cfg). Errors: nothing written. """
         new, self.errors = gm.collect(self._pms_cfg, self.form_now())
         if self.errors:
             return False
-        changed = self._general(new) != self._general(self._pms_cfg)
+        changed = self._general(new) != self._general(self._pms_cfg) or self._footer_changed()
+        self._save_footer()                 # R65 L7: its own area, its own cfg.set
         for key in gm.FIELDS:
             if key in new:
                 self._pms_cfg[key] = new[key]

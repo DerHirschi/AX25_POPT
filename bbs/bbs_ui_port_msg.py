@@ -9,6 +9,8 @@ gui/bbs_gui/guiBBS_newMSG.py).
                                     answer is job_done.result like msg_save's (KOORDINATION>BBS-115, R55)
     bbs.footer_preview  query     PRIO 90: the mail footer a sent mail of this type gets (the window's grey
                                     preview, never part of its text): {text ('' when off), on}
+    bbs.footer_info     query     R65 L7: what the settings build the preview of a changed form from - {ver, f,
+                                    cs}: the station's version, built features, charset digit of that encoding
 
 The window builds the fields as before (addresses, line breaks, CC); the core encodes the text, writes the DB
 (slow: the worker thread) and queues. A mid given is saved again only if it is an own draft (flag E) of the
@@ -108,6 +110,15 @@ def _footer_preview(core, typ, encoding):
     block = bbs_footer_out.with_footer('', kind='user', typ=typ, enc=str(encoding or '')[:20], cfg=cfg)
     on = wanted(cfg, 'user', typ) and bool(block)
     return {'text': block.replace(CR, '\n') if on else '', 'on': on}
+
+
+@query('bbs.footer_info', role='operator', local_only=True, args={'encoding': (str, 'UTF-8')})
+def _footer_info(core, encoding):
+    """ {ver, f, cs}: the parts of the block that are not config (spec 2.2) - also when the footer is off, so
+        the settings show what would be added """
+    from bbs import bbs_footer_out
+    return {'ver': bbs_footer_out.VER, 'f': bbs_footer_out.features(),
+            'cs': bbs_footer_out.cs_digit(b'', str(encoding or '')[:20])}
 
 
 def _own_draft(bbs, mid: int) -> bool:

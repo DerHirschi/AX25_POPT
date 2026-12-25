@@ -222,6 +222,10 @@ class TestMessageCenter(unittest.TestCase):
         self.assertIn(' cs=4', got['text'])
         with footer_cfg(bl=False):
             self.assertEqual(thaw(self.world.client.query('bbs.footer_preview', typ='B')), {'text': '', 'on': False})
+            # R65 L7: version, features and charset digit also when off - the settings build their preview from them
+            info = thaw(self.world.client.query('bbs.footer_info', encoding='CP437'))
+        from bbs import bbs_footer_out
+        self.assertEqual(info, {'ver': bbs_footer_out.VER, 'f': bbs_footer_out.features(), 'cs': 0})
 
 
 class TestReceiver(unittest.TestCase):
