@@ -20,8 +20,8 @@ from gui.settings import core_link
 from gui.settings.cfg_write import cfg_tx, mirror_of
 from cfg.station_text_cfg import STAT_KEY as STATION_TEXT_KEY
 from cli import CLI_OPT
-from cli import cli_prompt
-from cli import cli_winstop
+import cli.cli_prompt as cli_prompt
+import cli.cli_winstop as cli_winstop
 from fnc.ax25_fnc import validate_ax25Call
 from fnc.file_fnc import get_str_fm_file, save_str_to_file
 from fnc.str_fnc import zeilenumbruch_lines, get_strTab, format_number

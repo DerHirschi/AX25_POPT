@@ -432,7 +432,7 @@
   "runtime_import": 1
  },
  "gui/settings/guiStationSettings.py": {
-  "runtime_import": 5
+  "runtime_import": 3
  },
  "gui/settings/notify_model.py": {
   "runtime_import": 4

@@ -126,6 +126,7 @@ IMPORT_PURE = frozenset((
     'cfg.charset_codecs', 'cfg.log_files', 'fnc.path_fnc',  # what they load: codecs, log paths, path helpers
     'fnc.os_fnc',                                           # the GUI computer's OS (settings pages, CONFIG-85 B)
     'ax25.ax25_ft.share_area', 'core.pipe.paths',           # share roots, pipe id check (settings pages, CONFIG-85)
+    'cli.cli_prompt', 'cli.cli_winstop',                    # prompt templates, WinSTOP switches (station page)
 ))
 IMPORT_ALLOWED = IMPORT_ALLOWED_LEGACY | IMPORT_PURE
 IMPORT_ALLOWED_PREFIXES = ('core.ui_port', 'cfg.string_tab', 'cfg.schema')    # facade, texts, schemas
