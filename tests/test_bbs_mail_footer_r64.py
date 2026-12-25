@@ -43,6 +43,43 @@ class TestHintStore(TmpDataDirMixin, unittest.TestCase):
         self.assertFalse(self.mh.store_mail_hint(self.db, 'MD2BBS', {'sw': VER, 'cs': 'x'}, 11.0))
         self.assertTrue(self.mh.store_mail_hint(self.db, 'MD2BBS', {'sw': VER, 'cs': 4}, 12.0))
 
+    def test_soll2_read_checks_again(self):
+        """ USERDB>KOORDINATION-156 SOLL 2: a broken or hand-edited UserDB.json value never comes through """
+        ent = self.db.get_entry('MD2BBS', add_new=False)
+        self.assertTrue(self.mh.store_mail_hint(self.db, 'MD2BBS', {'sw': VER, 'cs': 4, 'f': '7N'}, 5.0))
+        self.assertEqual(self.mh.mail_hint_of(ent), {'sw': VER, 'f': '7N', 'cs': 4, 'a': 0, 'ts': 5.0,
+                                                     'src': 'mail'})          # counter: a good one is read
+        for broken in ({'sw': 'x' * 100000, 'cs': 4, 'ts': 1.0, 'src': 'mail'}, 'x' * 100000, None, [],
+                       {'sw': VER, 'cs': 4, 'ts': float('nan'), 'src': 'mail'}, {'sw': VER, 'cs': 4, 'ts': 1.0}):
+            with self.subTest(broken=str(broken)[:30]):
+                ent.mail_hint = broken
+                self.assertEqual(self.mh.mail_hint_of(ent), {})
+        self.assertEqual(self.mh.mail_hint_of(object()), {})
+
+    def test_kann1_now_must_be_finite(self):
+        for now in ('5', None, float('nan'), float('inf'), True):
+            with self.subTest(now=now):
+                self.assertFalse(self.mh.store_mail_hint(self.db, 'MD2BBS', {'sw': VER, 'cs': 4}, now))
+        self.assertTrue(self.mh.store_mail_hint(self.db, 'MD2BBS', {'sw': VER, 'cs': 4}, 5))     # counter
+
+    def test_kann2_clock_back_is_braked(self):
+        self.assertTrue(self.mh.store_mail_hint(self.db, 'MD2BBS', {'sw': VER, 'cs': 4}, 10000.0))
+        self.assertFalse(self.mh.store_mail_hint(self.db, 'MD2BBS', {'sw': '9.9', 'cs': 4}, 5000.0))
+        self.assertTrue(self.mh.store_mail_hint(self.db, 'MD2BBS', {'sw': '9.9', 'cs': 4}, 10000.0 + 3600))
+
+    def test_kann3_stays_local_in_the_sync_export(self):
+        from UserDB.sync import merge
+        self.assertTrue(self.mh.store_mail_hint(self.db, 'MD2BBS', {'sw': VER, 'cs': 4}, 5.0))
+        ent = self.db.get_entry('MD2BBS', add_new=False)
+        ent.Name = 'Erika'                                  # counter: a public field of the entry is exported
+        self.db.note_local_edit('MD2BBS')
+        rows, _more, _rev = self.db.export_changes(0, 1000)
+        records, _more, _rev = merge.export_delta(self.db, 0)
+        text = repr(rows) + repr(records)
+        self.assertIn('Erika', repr(rows))                  # the export ran and carries the entry
+        for word in ('mail_hint', VER, "'src': 'mail'"):
+            self.assertNotIn(word, text)
+
     def test_never_copied_to_other_entries(self):
         from UserDB.UserDBmain import LOCAL_ONLY_FIELDS
         self.assertIn('mail_hint', LOCAL_ONLY_FIELDS)

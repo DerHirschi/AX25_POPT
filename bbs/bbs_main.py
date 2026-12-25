@@ -4315,15 +4315,20 @@ class BBS:
             self.sevenplus_inbox().offer(msg or {})
         except Exception as ex:     # noqa: BLE001  the mail is stored; collecting is a side job
             BBS_LOG.error(self._logTag + f'7plus: note failed ({type(ex).__name__})')
-        self.note_rx_footer(msg)
 
-    def note_rx_footer(self, msg: dict) -> bool:
+    def note_rx_footer(self, msg: dict, partner: str = '') -> bool:
         """ PRIO 90 (bbs_mail_fusszeile 3.4/3.5): the footer at the very end of a mail stored here - a bulletin, or
             a PN to this box - as unconfirmed hint into the user DB entry of the sender BBS (UserDB/userdb_mail_hint:
-            existing entries only, 1 write per BBS and hour). Never for held mails, never for own mails. Gives
-            nothing rights, never a format or charset. Never raises; True if a hint was stored. """
+            existing entries only, 1 write per BBS and hour). partner: the connected, authenticated forward partner
+            that delivered it (USERDB>KOORDINATION-156 SOLL 1): read only when it is the mail's own sender BBS, and
+            stored under the partner's call - a forged @BBS of a mail never sets another station's hint. Never for
+            held mails, never for own mails. Gives nothing rights, never a format or charset. Never raises; True if
+            a hint was stored. """
         try:
             msg = msg or {}
+            partner = str(partner or '').strip().upper().split('-')[0]
+            if not partner:
+                return False
             if msg.get('hold') or str(msg.get('flag') or '') == 'H':
                 return False
             own = str((self._pms_cfg or {}).get('user', '')).strip().upper().split('-')[0]
@@ -4332,8 +4337,8 @@ class BBS:
             if typ not in ('P', 'B') or (typ == 'P' and to_bbs not in ('', own)):
                 return False                    # a PN in transit: never read (3.4)
             sender_bbs = str(msg.get('sender_bbs') or '').strip().upper().split('.')[0].split('-')[0]
-            if not sender_bbs or sender_bbs == own or not submit.is_call(sender_bbs):
-                return False
+            if not sender_bbs or sender_bbs == own or sender_bbs != partner or not submit.is_call(partner):
+                return False                    # not delivered by its own sender BBS: never read
             body = msg.get('msg', b'')
             text = body.decode('latin-1') if isinstance(body, (bytes, bytearray)) else str(body or '')
             from bbs.bbs_mail_footer import parse_footer
@@ -4341,7 +4346,7 @@ class BBS:
             if hint is None:
                 return False
             from UserDB.userdb_mail_hint import store_mail_hint
-            return bool(store_mail_hint(self.get_userDB(), sender_bbs, hint, time.time()))
+            return bool(store_mail_hint(self.get_userDB(), partner, hint, time.time()))
         except Exception as ex:     # noqa: BLE001  the mail is stored; the hint is a side note (5.2)
             log_throttled(BBS_LOG, logging.WARNING, 'mail_footer_hint', self._logTag + f'Mail footer hint: {ex!r}')
             return False

@@ -193,12 +193,24 @@ class TestReceiver(unittest.TestCase):
         self.body = mf.add_footer('Hi', cfg=DEFAULTS, ver='2.127.80', cs=4, feats='7N', kind='user', typ='B')
         self.body = self.body.replace('\r', '\n').encode('ascii')       # received mails are stored with LF
 
-    def rx(self, **over):
+    def rx(self, partner='MD2BBS', **over):
         msg = dict(message_type='B', sender_bbs='MD2BBS.#HH.DEU.EU', recipient_bbs='DL', msg=self.body)
         msg.update(over)
         with mock.patch('UserDB.userdb_mail_hint.store_mail_hint', return_value=True) as store:
-            ok = self.bbs.note_rx_footer(msg)
+            ok = self.bbs.note_rx_footer(msg, partner)
         return ok, store
+
+    def test_soll1_only_the_authenticated_partner_that_is_the_sender_bbs(self):
+        """ USERDB>KOORDINATION-156 SOLL 1: a mail with a forged @BBS, brought by another partner, never sets the
+            hint of that BBS; counter: the same mail from that BBS itself is read, under the partner's call """
+        for partner in ('MD3BBS', '', None):
+            with self.subTest(partner=partner):
+                ok, store = self.rx(partner=partner)
+                self.assertFalse(ok)
+                store.assert_not_called()
+        ok, store = self.rx(partner='md2bbs-1')
+        self.assertTrue(ok)
+        self.assertEqual(store.call_args[0][1], 'MD2BBS')
 
     def test_bulletin_and_pn_to_this_box(self):
         for over in ({}, {'message_type': 'P', 'recipient_bbs': 'MD1BBS.#TEST.DEU.EU'}):
@@ -222,17 +234,23 @@ class TestReceiver(unittest.TestCase):
     def test_error_never_raises(self):
         self.bbs.get_userDB = mock.Mock(side_effect=RuntimeError('db gone'))
         with self.assertLogs('BBS', 'WARNING'):
-            self.assertFalse(self.bbs.note_rx_footer(dict(message_type='B', sender_bbs='MD2BBS', msg=self.body)))
+            self.assertFalse(self.bbs.note_rx_footer(dict(message_type='B', sender_bbs='MD2BBS', msg=self.body),
+                                                     'MD2BBS'))
 
-    def test_hooked_into_every_stored_mail(self):
-        self.bbs.sevenplus_inbox = mock.Mock()
-        self.bbs.note_rx_footer = mock.Mock()
-        self.bbs.note_rx_mail({'x': 1})
-        self.bbs.note_rx_footer.assert_called_once_with({'x': 1})
+    def test_hooked_into_the_forward_receive_with_its_partner(self):
+        from bbs.bbs_fwd_connection import BBSConnection
+        conn = BBSConnection.__new__(BBSConnection)
+        conn._bbs, conn._dest_bbs_call, conn._rx_msg_header = mock.Mock(), 'MD2BBS', {'X1': {'x': 1}}
+        conn._after_rx_stored('X1', [], 'T: ')
+        conn._bbs.note_rx_footer.assert_called_once_with({'x': 1}, 'MD2BBS')
+        b = BBS.__new__(BBS)            # counter: the passive and local note (no partner) never reads it
+        b._logTag, b.sevenplus_inbox, b.note_rx_footer = 'T: ', mock.Mock(), mock.Mock()
+        b.note_rx_mail({'x': 1})
+        b.note_rx_footer.assert_not_called()
 
     def test_quiet_for_a_mail_without_footer(self):
         with assert_no_logs(self, 'BBS', logging.INFO):
-            self.bbs.note_rx_footer(dict(message_type='B', sender_bbs='MD2BBS', msg=b'plain'))
+            self.bbs.note_rx_footer(dict(message_type='B', sender_bbs='MD2BBS', msg=b'plain'), 'MD2BBS')
 
 
 if __name__ == '__main__':
