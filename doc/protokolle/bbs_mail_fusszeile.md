@@ -5,7 +5,7 @@
 | Status | **spec before code (not built yet).** User decisions E1–E9 given 2026-12-25 (E4, E5, E7, E8 "for now", keep them easy to change). Security reading: DEV-Security (pre-verdict SECURITY>KOORDINATION-317 is worked in) |
 | Version | footer format version 1 (`v=1`) – document 2026-12-25, code base R63 (`integration/2026-12-25-r63`, VER 2.127.80) |
 | Owner | DEV-BBS (mail paths, reader), DEV-GUI (quote, preview in the message center), DEV-Config (key `pms_footer`), DEV-UserDB (hint field) |
-| Code | planned: `bbs/bbs_mail_footer.py` (build, strip, parse; no Tk, no DB, no network), `cfg/pms_footer_cfg.py` (config), `UserDB/userdb_mail_hint.py` (hint store); test interface in 9.3; calls in `bbs/bbs_main.py`, `bbs/bbs_center_write.py`, `bbs/bbs_ui_port_msg.py`, `gui/msgcenter/compose_model.py` |
+| Code | planned: `bbs/bbs_mail_footer.py` (build, strip, parse; no Tk, no DB, no network), `cfg/pms_footer_cfg.py` (config), `UserDB/userdb_mail_hint.py` (hint store); test interface in `bbs_mail_fusszeile_testschnittstelle.md` (9.3); calls in `bbs/bbs_main.py`, `bbs/bbs_center_write.py`, `bbs/bbs_ui_port_msg.py`, `gui/msgcenter/compose_model.py` |
 | Layer | text at the end of the body of a BBS mail (PN or bulletin), as stored and forwarded. No own frame, no own PID |
 | Tests | planned: `tests/test_proto_bbs_mail_footer.py` (DEV-Testwache, section 9.2), `tests/test_bbs_mail_footer*.py`, `tests/test_cfg_pms_footer.py` |
 
@@ -62,7 +62,7 @@ footer  = [ CR ] CR sep CR human CR [ machine CR ] [ extra CR ]
 sep     = 40 * "-"
 human   = "** This message is generated with PoPT " sw
 machine = "PoPT: v=1" SP "sw=" sw SP "cs=" cs [ SP "f=" f ] [ SP "a=1" ]
-extra   = sysop text, one line (6.4)
+extra   = sysop text, one line that passes check_extra (6.4)
 ```
 
 - The block follows the body, after the signature if there is one. Exactly one empty line comes before `sep`: if
@@ -164,10 +164,11 @@ before the store.
   - Example: `_sysop_copy` of a note with a block.
   - Example: an import file that carries a block of another PoPT.
 - **Quote** (`compose_model.reply_quote`, web reply if it quotes):
-  - The block at the end of the quoted mail and everything after it is left out (`strip_footer`). With a signature
-    in front, `strip_signature` already cuts from `-- ` on.
+  - The block at the end of the quoted mail is left out (`strip_footer`: the last block only, with its `extra`).
+    With a signature in front, `strip_signature` already cuts from `-- ` on.
   - Quoted blocks (`> ----…`, `> ** This message is generated with PoPT …`, `> PoPT: …`) are left out too, also
-    with `cut_old` off.
+    with `cut_old` off. That is the work of `reply_quote`, not of `strip_footer`; `strip_footer` leaves a text
+    without a block at its end unchanged.
 - **Forward by a user** ("FW", the old text inside the new one): the block of the old mail is left out; the new
   mail gets its own.
 - Box CLI `SR` quotes nothing (subject only): nothing to do.
@@ -179,7 +180,9 @@ before the store.
   - Never during forward transit, never on display, never over POP3 or NNTP.
 - **What:**
   - Only the last block of the body counts. Empty lines at the end are allowed.
-  - It must have exactly the form of 2.1: `sep`, `human`, `machine`, optionally one more line.
+  - It must have exactly the form of 2.1: `sep`, `human`, `machine`, optionally one `extra` line.
+  - A line after `machine` counts as `extra` only if it passes `check_extra` (6.4). Any other line after
+    `machine`, or more than one line, means the block is not at the end: nothing is read.
   - `human` and `machine` must carry the same `sw`.
   - Anything else is skipped without a message: a block in the middle, a block behind `> `, a block without a
     machine line.
@@ -411,15 +414,19 @@ Thanks!
 PoPT: v=1 sw=2.127.80 cs=4 f=7N
 ```
 
-Not read at the receiver (block in the middle):
+Not read at the receiver (block in the middle: two lines follow it, so it is not the last block):
 
 ```
 Look at this:
 ----------------------------------------
 ** This message is generated with PoPT 9.9.9
 PoPT: v=1 sw=9.9.9 cs=4
-and more text after it.
+and more text
+after it.
 ```
+
+With only one line after `machine` that passes `check_extra` (for example `QRV 70cm`), the block would be read;
+that line is the `extra` of 2.1.
 
 ### 9.2 Test order to DEV-Testwache (before the code)
 
@@ -449,32 +456,31 @@ Every rule with a counter test. Example values only RFC 5737 addresses, ports fr
 | T20 | 6.3 leak scan | a block built with a test config full of addresses (RFC 5737 IPs, host name, port from 10093, locator, paths, time zone) contains none of these values; only the fields of 2.2 and `extra` | – |
 | T21 | 5.1 errors | VER of a wrong form → mail without block and an ERROR line; broken config → factory values | – |
 
-### 9.3 Test interface (coordination with DEV-Testwache, 2026-12-25)
+### 9.3 Test interface
 
-The protocol tests of 9.2 call only these functions. They are Tk-free and need no core; the tests give every value
-in, nothing is read from the global config or the clock.
+The function names, parameters and return values are fixed in **`bbs_mail_fusszeile_testschnittstelle.md`**
+(KOORDINATION with DEV-Testwache, 2026-12-25). That file is the only list of the interface; this spec does not
+repeat it.
 
-**`bbs/bbs_mail_footer.py`** (no DB, no network):
+- `bbs/bbs_mail_footer.py`: `add_footer`, `strip_footer`, `parse_footer`, `check_extra`.
+- `cfg/pms_footer_cfg.py`: `default_config`, `normalize`.
+- `UserDB/userdb_mail_hint.py`: `store_mail_hint`.
 
-| Function | Rule |
-|---|---|
-| `add_footer(body, *, cfg, ver, cs, feats, auto=False, kind, typ) -> bytes` | `body` the stored text (bytes, line end CR). `cfg` a normalized `pms_footer` (`pms_footer_cfg.normalize`). `ver` the VER string. `cs` the charset digit (2.2). `feats` the built features; only `7` and `N` are taken, any other letter is dropped. `auto` true writes `a=1`. `kind` `'user'` or `'auto'` (3.1, switch `auto`); callers pass `auto=(kind == 'auto')`. `typ` `'P'` or `'B'` (switch `bl`). Returns the body with exactly one block (3.3), or `body` unchanged when a switch, 3.2 or 5.1 says so |
-| `parse_footer(body) -> dict or None` | the last block by 3.4. `{'v', 'sw', 'cs', 'f', 'a'}` with the checked values of 2.2 (`f` `''` and `a` false when not given), or `None` |
-| `check_extra(text) -> str` | 6.4: the text if valid, else `''`. It logs nothing; `normalize` writes the throttled log line, never with the text |
-| `strip_footer(text) -> str` | for the quote (3.3): `text` as str, the last block and all after it removed, quoted blocks (`> …`) removed too; text without block unchanged |
+Rules of this spec that the functions keep (the rule numbers say where):
 
-**`cfg/pms_footer_cfg.py`** (DEV-Config, pattern of `cfg/pms_compose_cfg.py`):
-
-| Function | Rule |
-|---|---|
-| `default_config() -> dict` | the factory values of 6.1: `{'on': True, 'full_version': True, 'machine': True, 'bl': True, 'auto': True, 'extra': ''}` |
-| `normalize(raw) -> dict` | a valid copy: the bools only from a real bool, else the factory value; `extra` through `check_extra`; unknown keys dropped; anything broken → `default_config()` |
-
-**`UserDB/userdb_mail_hint.py`** (DEV-UserDB):
-
-| Function | Rule |
-|---|---|
-| `store_mail_hint(userdb, bbs_call, hint, now) -> bool` | 3.5: `userdb` the user DB object (a fake in the tests), `bbs_call` the sender BBS (base call without SSID), `hint` the dict of `parse_footer`, `now` Unix seconds. True only if written. No new entry; last value wins; write brake 1 per BBS and hour, counted only when written (3.5); never touches SID, `{…}` or sysop fields |
+- **Text, not bytes:**
+  - The functions work on the body as text (str) with CR line ends, as the tests give it.
+  - The block is pure ASCII. A caller that holds the stored body as bytes decodes and encodes it as Latin-1 around
+    the call, so every byte of the body comes back unchanged, whatever its charset.
+- **`a=1`:** written for `kind == 'auto'` or `auto=True` (2.2, 3.1). The switch `auto` of 6.1 acts on `kind` only.
+- **`parse_footer`:**
+  - Returns only the valid fields (2.2). An invalid optional field (`f`, `a`) is missing from the dict.
+  - Without a valid `v`, `sw` and `cs` it returns `None`; so does any case of 3.4 and 5.2.
+- **`strip_footer`:** removes only the last block with its `extra` (3.3). The quoted blocks are left out by
+  `reply_quote`.
+- **`check_extra`:** pure, it logs nothing. The throttled log line without the text comes from `normalize` (6.4,
+  5.1).
+- **`store_mail_hint`:** the write brake counts only a hint that was written (3.5).
 
 ## 10. References and open questions
 
