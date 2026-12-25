@@ -18,7 +18,8 @@ from prp.prp_const import PRP_FNC_TAB
 
 
 # PRP admin and what hangs on it: only for the level 'admin' or own rights (N54, _prp_admin_allowed)
-PRP_ADMIN_ONLY = ('prp_admin', 'prp_log_dl')
+# R64: userdb_sync = prp.prp_const.PRP_FNC_USERDB_SYNC (user DB sync over PRP OPT 29, level admin, DEV-PRP)
+PRP_ADMIN_ONLY = ('prp_admin', 'prp_log_dl', 'userdb_sync')
 
 def plan_pages(items: list, widths: dict, rows: int, page_width: int, gap: int = 14) -> list:
     """ KOORDINATION>RECHTE-20: [[column, ...] per page], a column = up to `rows` items in order; a page holds
