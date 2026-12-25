@@ -106,8 +106,8 @@ IMPORT_ALLOWED_LEGACY = frozenset((      # reasoned exceptions of R56: may only 
     'cfg.cfg_mirror',                                   # the way for config
     'cfg.units', 'cfg.port_kind', 'cfg.settings_page',
     'cfg.notify_category_tr',                           # constants, defaults, paths, units, texts
-    'cfg.popt_config', 'UserDB.UserDBmain',             # uses counted by POPT_CFG_* / USER_DB
-    'fnc.loc_fnc', 'fnc.mon_decode', 'fnc.gui_fnc',                     # pure helpers
+    'cfg.popt_config',                                  # uses counted by POPT_CFG_*
+    'fnc.mon_decode', 'fnc.gui_fnc',                                    # pure helpers
     'ax25.ax25_ports.port_limits', 'ax25.ax25_ports.telnet.config', 'ax25.ax25_ports.mesh.config',
     'ax25.ax25_ports.tnc_emu.config', 'ax25.ax25_ports.mcast.limits',
     'ax25.ax25_l3.eax_config',                          # limit tables of the settings dialogs
@@ -160,6 +160,7 @@ IMPORT_PURE = frozenset((
     'core.rights.policy', 'core.rights.registry', 'core.rights.legacy',               # registry in a holder (R59)
     # CONFIG-94 (R59), used by gui/ for constants and pure functions only:
     'fnc.str_fnc',                      # from the legacy list, proven pure (loaded by ax25dec_enc)
+    'fnc.loc_fnc',                      # from the legacy list, proven pure: locator math (USERDB-77)
     'cfg.default_config',               # from the legacy list, proven pure: default dicts (CONFIG-96)
     'ax25.ax25_l2.ax25Kiss',            # SMACK_MODES of the KISS page (the Kiss class only codes bytes)
     'ax25.ax25_l2.ax25dec_enc',         # PIDByte, bytearray2hexstr of the pipe tool (frame coding, no I/O)
@@ -179,6 +180,9 @@ IMPORT_PURE_DEPS = frozenset((
     'cfg.cfg_fnc',                      # makes folders, reads and writes config files
     'automation.rules', 'automation.gpio_actions', 'automation.rules_store',   # rule engine and its store
     'schedule.popt_sched',              # the scheduler (getNew_schedule_config: schedule.sched_defaults)
+    # USERDB-77: the User-DB of the process is made at its first use (get_user_db), the import makes nothing;
+    # its functions read and write data/UserDB.json. Uses of USER_DB stay counted by the USER_DB category
+    'UserDB.UserDBmain', 'UserDB.userdb_meta',
 ))
 IMPORT_ALLOWED = IMPORT_ALLOWED_LEGACY | IMPORT_PURE
 IMPORT_ALLOWED_PREFIXES = ('core.ui_port', 'cfg.string_tab', 'cfg.schema')    # facade, texts, schemas
@@ -874,7 +878,7 @@ class TestScanPatterns(unittest.TestCase):
         src = '\n'.join((
             "from cfg.popt_config import POPT_CFG",
             "from cfg.popt_config import POPT_CFG as PC",
-            "from UserDB.UserDBmain import USER_DB",
+            "from UserDB.UserDBmain import USER_DB",                    # runtime_import 1 (IMPORT_PURE_DEPS)
             "class W:",
             "    def __init__(self, root):",
             "        self._popt_handler = root.get_PH_mainGUI()",          # get_PH 1
@@ -899,7 +903,7 @@ class TestScanPatterns(unittest.TestCase):
         ))
         self.assertEqual(self._scan_file(src), {
             'get_PH_mainGUI': 3, 'popt_handler': 5, 'get_conn': 1, 'USER_DB': 1, 'POPT_CFG_write': 6,
-            'buffers': 2, 'live_derived': 1})          # .x on the live port manager the handler handed out
+            'buffers': 2, 'live_derived': 1, 'runtime_import': 1})          # .x on the live port manager the handler handed out
 
     def test_scan_ignores_counter_cases(self):
         src = '\n'.join((
