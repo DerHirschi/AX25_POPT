@@ -143,7 +143,7 @@ IMPORT_PURE = frozenset((
     'core.wizard.tnn_wizard', 'core.wizard.access_wizard',  # core (wizard.apply, Fern-S2 order 8; WIZARD, R58)
     'schedule.planner_const', 'schedule.sched_defaults',   # planner modes/results, default schedule (WIZARD, R58)
     'schedule.plan_view', 'schedule.rule_view',             # Tk-free planner views (gui/planner, WIZARD, R58)
-    'core.statistics.audit', 'core.statistics.csv_export',  # audit list maths, CSV writer (STATISTIK-77, R58)
+    'core.statistics.audit',                               # audit list maths (STATISTIK-77, R58)
     'core.statistics.retention_rules', 'core.statistics.audit_export_rules',   # pure parts of compaction/audit_export
     'ax25.ax25_util.mh_retention',                          # MH limits (pure part of ax25MHList, STATISTIK-77)
 ))
