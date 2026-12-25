@@ -10,12 +10,12 @@ block that stays incomplete for too long (resync_timeout, default off).
 """
 import time
 
+from .host_const import (  # noqa: F401 (R62: the codes in their own module)
+    C_OK, C_MSG, C_ERR, C_STATUS, C_MON_HEAD, C_MON_HEAD_INFO, C_MON_INFO, C_CONN_INFO,
+)
 from .tf_text import encode_text
 
 KIND_DATA, KIND_CMD = 0, 1
-
-# TNC -> computer codes
-C_OK, C_MSG, C_ERR, C_STATUS, C_MON_HEAD, C_MON_HEAD_INFO, C_MON_INFO, C_CONN_INFO = range(8)
 
 XHOST_CHANNEL = 0xFF
 
