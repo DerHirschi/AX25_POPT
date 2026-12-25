@@ -187,6 +187,9 @@ class UserDB(tk.Toplevel):
         right_f_upper = ttk.Frame(main_f_right)
         right_f_lower = ttk.Frame(main_f_right)
         right_f_upper.pack(fill='x',    expand=False, pady=(0, 4))
+        # L8: "seen in mail (unconfirmed)", grey, read only; packed only when the entry has a hint
+        self._mail_hint_label = ttk.Label(main_f_right, foreground='gray45', anchor='e', justify='right')
+        self._mail_hint_anchor = right_f_lower
         right_f_lower.pack(fill='both', expand=True)
         # R43 N141: the call as the page heading (was Courier 14 between the buttons)
         ttk.Label(right_f_upper, textvariable=self._call_label_var, font=udb_heading_font(self)
@@ -620,6 +623,17 @@ class UserDB(tk.Toplevel):
             self.current_ent = ent
             self._set_var_to_ent()
 
+    def _show_mail_hint(self, hint):
+        """ L8: the grey hint line under the heading, gone (no height) without a hint """
+        from gui.UserDB.mail_hint_text import mail_hint_text
+        lang = POPT_CFG.get_guiCFG_language()
+        text = mail_hint_text(hint, lambda key: get_strTab(key, lang))
+        self._mail_hint_label.configure(text=text)
+        if text:
+            self._mail_hint_label.pack(fill='x', pady=(0, 4), before=self._mail_hint_anchor)
+        else:
+            self._mail_hint_label.pack_forget()
+
     def _set_var_to_ent(self):
         if self.current_ent is not None:
             self._call_label_var.set(self.current_ent.call_str)
@@ -635,6 +649,7 @@ class UserDB(tk.Toplevel):
             self._http_var.set(self.current_ent.HTTP)
             self._encoding_var.set(self.current_ent.Encoding)
             self._software_var.set(self.current_ent.Software)
+            self._show_mail_hint(getattr(self.current_ent, 'mail_hint', None))
             self._zip_var.set(self.current_ent.ZIP)
             self._land_var.set(self.current_ent.Land)
             self._typ_var.set(self.current_ent.TYP)
@@ -1017,6 +1032,7 @@ class UserDB(tk.Toplevel):
         self._http_var.set('')
         self._encoding_var.set('')
         self._software_var.set('')
+        self._show_mail_hint(None)
         self._zip_var.set('')
         self._land_var.set('')
         self._typ_var.set('')
