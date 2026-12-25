@@ -32,6 +32,11 @@ def sample_records(n=3, seed=1):
     return out
 
 
+def minutes(recs):
+    """ what comes back: S3 sends whole minutes """
+    return tuple(r._replace(fields=tuple(f._replace(ts=f.ts // 60 * 60) for f in r.fields)) for r in recs)
+
+
 class Base36Test(unittest.TestCase):
     def test_round_trip(self):
         for n in (0, 1, 35, 36, 18000, -18000, 10 ** 9, -1):
@@ -44,7 +49,7 @@ class LineTest(unittest.TestCase):
         r = rec('MD2ABC', Field('name', 'Erika', T0 + 18000, 'U'), Field('qth', 'Musterstadt', T0 + 18000, 'U'),
                 Field('home_bbs', 'MD2ABC@MD1BBS.#XX.YYY.DEU.EU', T0 + 18000, 'U'))
         line = uds1.encode_line(r, 'MD2BBB', T0)
-        self.assertEqual(line, 'MD2ABC\t@dw0U\tNErika\tQMusterstadt\tH@MD1BBS.#XX.YYY.DEU.EU')
+        self.assertEqual(line, 'MD2ABC\t@8cU\tNErika\tQMusterstadt\tH@MD1BBS.#XX.YYY.DEU.EU')    # 300 min
         back, bad = uds1.decode_line(line, 'MD2BBB', T0)
         self.assertEqual(bad, 0)
         self.assertEqual(back.fields[2].value, 'MD2ABC@MD1BBS.#XX.YYY.DEU.EU')
@@ -54,9 +59,11 @@ class LineTest(unittest.TestCase):
         r = rec('MD3XYZ', Field('home_bbs', 'MD1BBS.#XX.EU', T0 + 1656, 'R', 0, 'MD1BBS'),
                 Field('qth', 'Neustadt', T0 - 5, 'U', 2, 'MD3XYZ'))
         line = uds1.encode_line(r, 'MD2BBB', T0)
-        self.assertEqual(line, 'MD3XYZ\t@1a0R/MD1BBS\tHMD1BBS.#XX.EU\t@-5U^2/MD3XYZ\tQNeustadt')
+        # S3: minutes, each @ relative to the one before (T0 is 40 s into its minute)
+        self.assertEqual(line, 'MD3XYZ\t@sR/MD1BBS\tHMD1BBS.#XX.EU\t@-sU^2/MD3XYZ\tQNeustadt')
         back, _ = uds1.decode_line(line, 'MD2BBB', T0)
-        self.assertEqual(back.fields[1], Field('qth', 'Neustadt', T0 - 5, 'U', 2, 'MD3XYZ'))
+        self.assertEqual(back.fields[0].ts, T0 - 40 + 28 * 60)
+        self.assertEqual(back.fields[1], Field('qth', 'Neustadt', T0 - 40, 'U', 2, 'MD3XYZ'))
 
     def test_values_one_line(self):
         r = rec('MD1ABC', Field('name', 'A\tB\r\nC\x1b', T0, 'U'))
@@ -103,7 +110,7 @@ class MessageTest(unittest.TestCase):
         self.assertRegex(header, r'^UDS1 DATA MD2BBB tqhdog r=80 z=[12] s=[A-Za-z0-9_-]{11}$')      # S3: compact
         msg = uds1.decode(wire, KEY)
         self.assertTrue(msg.signed)
-        self.assertEqual(msg.records, tuple(recs))
+        self.assertEqual(msg.records, minutes(recs))
 
     def test_small_body_not_compressed(self):
         wire = uds1.encode('DATA', 'MD2BBB', T0, {}, [rec('MD1ABC', Field('qth', 'X', T0, 'U'))])
@@ -215,7 +222,7 @@ class PartsTest(unittest.TestCase):
             out = col.add(uds1.decode(wire, KEY))
             if i < len(parts):
                 self.assertIsNone(out)
-        self.assertEqual(out.records, tuple(recs))
+        self.assertEqual(sorted(out.records), sorted(minutes(recs)))
         self.assertTrue(out.signed)
         self.assertEqual(out.params['r'], '1-300')
 

@@ -12,7 +12,8 @@ owners: `INDEX.md`.
 | `cli_station_ident_login.md` | station identification `{PoPT-…}`, PoPT login, CLI control lines |
 | `web_json_api.md` | web BBS JSON API |
 | `converse_hostlink.md` | Converse host link, appendix A: TCP transport |
-| `userdb_sync.md` | user database sync UDS1 (draft, not built yet) |
+| `userdb_sync.md` | user database sync UDS1 (draft; S3 hub, keys and compact format built, PRP transport planned) |
+| `userdb_sync_testschnittstelle.md` | UDS1: test interface for the hub (`tests/uds1_hub_link.py`) |
 | `games.md` | games: line dialogue at a game table and in the lobby |
 | `pipe.md` | pipe: AX.25 to file, TCP or serial line |
 | `notify.md` | events and notifications (log, PR mail, popup, Telegram) |

@@ -9,49 +9,12 @@ import unittest
 
 from cfg_tmpdir import TmpDataDirMixin
 import UserDB.UserDBmain, userdb_boot  # noqa: F401  the USER_DB singleton loads here, not in a test's temp dir
-from UserDB.sync import keys, merge, session, state, uds1
+from UserDB.sync import keys, merge, session, uds1
 
 KEY = 'a1b2c3d4' * 8           # 64 hex, made up for the test
 
 
-class Clock:
-    def __init__(self, t=1798000000.0):
-        self.t = t
-
-    def __call__(self):
-        return self.t
-
-
-class Station:
-    """ one PoPT station: user DB, partners, cursors, hub, audit lines and its outgoing wire """
-
-    def __init__(self, tmp, name, call, clock):
-        from UserDB.UserDBmain import UserDB
-        self.call = call
-        self.db = UserDB()
-        self.partners = keys.SyncPartners(os.path.join(tmp, f'{name}_keys.json'))
-        self.state = state.SyncState(os.path.join(tmp, f'{name}_sync.json'))
-        self.audit = []
-        self.hub = session.SyncHub(self.db, self.partners, self.state, own_calls=lambda: [call], clock=clock,
-                                   audit=lambda *a, **k: self.audit.append((a, k)))
-        self.out = []
-
-
-def wire(a, b, drop=None, mangle=None):
-    """ a <-> b: what a sends goes to b at once (sysop_ok True) unless drop(i, data) / mangle(i, data) """
-    def sender(src, dst):
-        def send(data):
-            i = len(src.out)
-            src.out.append(data)
-            if drop and drop(src, i, data):
-                return True
-            if mangle:
-                data = mangle(src, i, data)
-            dst.hub.on_payload(src.call, data, True)
-            return True
-        return send
-    a.hub.set_link(b.call, sender(a, b), a.call)
-    b.hub.set_link(a.call, sender(b, a), b.call)
+from uds1_hub_link import Clock, Station, wire  # noqa: E402  the shared test interface
 
 
 class Base(TmpDataDirMixin, unittest.TestCase):
@@ -245,6 +208,7 @@ class TestHub(Base):
     def test_reviews_per_partner_bounded(self):
         wire(self.a, self.b)
         for _ in range(4):
+            self.clock.t += 1                                   # not the same message again (replay)
             self.b.hub.offer('MD1AAA')
             self.b.hub.delivered_since.clear()
         self.assertEqual(len(self.a.hub.reviews()), session.REVIEWS_PER_PARTNER)
@@ -345,19 +309,102 @@ class TestSecurity27(Base):
         sound.set_partner('MD3CCC')
         self.assertTrue(sound.accepts('MD3CCC'))
 
+    def test_broken_file_not_moved_is_never_overwritten(self):
+        """ SECURITY>USERDB-28 KANN 1: moving the broken file aside failed -> no write until it is gone """
+        from unittest import mock
+        p = self.a.partners
+        with open(p.path, 'w', encoding='utf-8') as f:
+            f.write('{kaputt')
+        with mock.patch('UserDB.sync.keys.os.replace', side_effect=OSError('busy')), self.assertLogs('PoPT', 'WARNING'):
+            again = keys.SyncPartners(p.path)
+        with self.assertLogs('PoPT', 'ERROR'), self.assertRaises(keys.KeyError_) as cm:
+            again.set_partner('MD3CCC')
+        self.assertEqual(cm.exception.reason, 'save')
+        with open(p.path, encoding='utf-8') as f:
+            self.assertEqual(f.read(), '{kaputt')
+        os.remove(p.path)                                               # the sysop saved it by hand
+        self.assertEqual(again.set_partner('MD3CCC'), 'MD3CCC')
+        self.assertFalse(again.accepts('MD3CCC'))                         # still expects a key
+
     def test_stale_request_and_offer_refused(self):
+        """ KOORDINATION 25.12.: outside +-FRESH_S of now -> NAK why=stale (REQ and offers) """
         self.put(self.a, 'MD6XYZ', name='Otto')
         wire(self.a, self.b)
-        old = int(self.clock()) - session.FRESH_S - 1
-        self.b.hub.on_payload('MD1AAA', uds1.encode('REQ', 'MD1AAA', old, {'c': '0'}), True)
-        self.assertEqual(uds1.decode(self.b.out[-1]).params.get('why'), 'header')
-        recs, _m, to = merge.export_delta(self.a.db, 0)
-        for part in uds1.encode_parts('DATA', 'MD1AAA', old, {'r': str(to)}, recs):
-            self.b.hub.on_payload('MD1AAA', part, True)
+        for old in (int(self.clock()) - session.FRESH_S - 1, int(self.clock()) + session.FRESH_S + 1):
+            self.b.hub.on_payload('MD1AAA', uds1.encode('REQ', 'MD1AAA', old, {'c': '0'}), True)
+            self.assertEqual(uds1.decode(self.b.out[-1]).params.get('why'), 'stale')
+            recs, _m, to = merge.export_delta(self.a.db, 0)
+            for part in uds1.encode_parts('DATA', 'MD1AAA', old, {'r': str(to)}, recs):
+                self.b.hub.on_payload('MD1AAA', part, True)
+            self.assertEqual(uds1.decode(self.b.out[-1]).params.get('why'), 'stale')
         self.assertEqual(self.b.hub.reviews(), [])
+        edge = int(self.clock()) - session.FRESH_S                       # the edge itself is fresh
+        self.b.hub.on_payload('MD1AAA', uds1.encode('REQ', 'MD1AAA', edge, {'c': '0'}), True)
+        self.assertEqual(uds1.decode(self.b.out[-1]).kind, 'DATA')
         self.assertEqual(self.a.hub.offer('MD2BBB'), '')                   # fresh offer: taken
         self.assertEqual(len(self.b.hub.reviews()), 1)
 
+    def test_replay_refused_and_throttled(self):
+        """ the same signed message again within the window -> NAK why=replay, audit throttled """
+        self.a.partners.set_key('MD2BBB', KEY)
+        self.b.partners.set_key('MD1AAA', KEY)
+        self.put(self.b, 'MD5ABC', name='Erika')
+        wire(self.a, self.b)
+        req = uds1.encode('REQ', 'MD1AAA', int(self.clock()), {'c': '0'}, key=bytes.fromhex(KEY))
+        self.b.hub.on_payload('MD1AAA', req, True)
+        self.assertEqual(uds1.decode(self.b.out[-1]).kind, 'DATA')
+        for _ in range(50):
+            self.b.hub.on_payload('MD1AAA', req, True)
+        self.assertEqual(uds1.decode(self.b.out[-1]).params.get('why'), 'replay')
+        self.assertEqual([k['n'] for k in self.rejects(self.b) if k['why'] == 'replay'], [1])
+        # an offer replayed
+        self.assertEqual(self.b.hub.offer('MD1AAA'), '')
+        self.assertEqual(len(self.a.hub.reviews()), 1)
+        offer = self.b.out[-1]
+        self.a.hub.on_payload('MD2BBB', offer, True)
+        self.assertEqual(uds1.decode(self.a.out[-1]).params.get('why'), 'replay')
+        self.assertEqual(len(self.a.hub.reviews()), 1)
+        # counter check: a new REQ (one second later) is answered
+        self.clock.t += 1
+        self.b.hub.on_payload('MD1AAA', uds1.encode('REQ', 'MD1AAA', int(self.clock()), {'c': '1'},
+                                                    key=bytes.fromhex(KEY)), True)     # a delta: no full rate
+        self.assertEqual(uds1.decode(self.b.out[-1]).kind, 'DATA')
+
+    def test_minute_tie_same_on_both_stations(self):
+        """ KOORDINATION 25.12.: times in minutes; two origins in the same minute -> the smaller origin call wins,
+            on both stations, whatever seconds each one knows """
+        minute = int(self.clock()) // 60 * 60
+        self.a.db.update('MD5ABC', {'qth': 'Altdorf'}, 'W', ts=minute + 5, create=True)      # MD1AAA, earlier
+        self.b.db.update('MD5ABC', {'qth': 'Bergheim'}, 'W', ts=minute + 50, create=True)    # MD2BBB, later
+        wire(self.a, self.b)
+        for st, partner in ((self.a, 'MD2BBB'), (self.b, 'MD1AAA')):
+            self.clock.t += 1
+            self.assertEqual(st.hub.fetch(partner, full=True), '')
+            (rev,) = st.hub.reviews()
+            st.hub.apply(rev['id'])
+        qth = [getattr(st.db.get_entry('MD5ABC', add_new=False), 'QTH', None) for st in (self.a, self.b)]
+        self.assertEqual(qth, ['Altdorf', 'Altdorf'])
+        # counter check: a whole minute later the newer value wins as before
+        self.b.db.update('MD5ABC', {'qth': 'Bergheim'}, 'W', ts=minute + 120)
+        self.clock.t += 1
+        self.a.hub.fetch('MD2BBB')
+        (rev,) = self.a.hub.reviews()
+        self.a.hub.apply(rev['id'])
+        self.assertEqual(getattr(self.a.db.get_entry('MD5ABC', add_new=False), 'QTH', None), 'Bergheim')
+
+    def test_hub_link_interface(self):
+        """ tests/uds1_hub_link.py: the interface the Testwache uses """
+        a, b = self.a, self.b
+        self.assertEqual(a.add_partner('md3ccc', key=KEY), 'MD3CCC')
+        self.put(b, 'MD5ABC', name='Erika')
+        wire(a, b)
+        self.assertEqual(a.fetch('MD2BBB', full=True), '')
+        (rev,) = a.previews()
+        self.assertEqual({it.call for it in a.preview_items(rev['id'])}, {'MD5ABC'})
+        self.assertEqual(a.apply(rev['id'], [0])[0], '')
+        self.assertGreater(a.cursor('MD2BBB'), 0)
+        self.assertEqual(b.offer('MD1AAA'), '')
+        self.assertEqual(len(a.previews()), 1)
 
 class TestUdbFile(Base):
     """ S3d: the UDB GET file (case b) - privacy, limits, gate, reading back into a file preview """

@@ -21,6 +21,7 @@ Receiving side rules: only registered, enabled partners whose key is there if on
 .accepts) get an answer or may offer; everybody else gets NAK not-partner. With a key the signature is mandatory.
 An offer never touches the cursor. At most REVIEWS_PER_PARTNER open reviews per partner (the oldest goes). Tk-free.
 """
+import hashlib
 import itertools
 import threading
 import time
@@ -38,6 +39,7 @@ FULL_EVERY_S = 3600.0           # a full sync (since=0) per partner at most once
 SERVE_FULL_EVERY_S = 3600.0     # the same as deliverer
 REJECT_AUDIT_S = 60.0           # sync_reject audit lines per (partner, why)
 REJECT_KEYS_MAX = 1000
+SEEN_MAX = 4096                 # replay guard: REQ / offers remembered (session-wide)
 FRESH_S = 86400                 # REQ and offers: |base-ts - now| at most this (replay, SECURITY>USERDB-27 KANN 1)
 IDLE, REQUESTED, RECEIVING = 'idle', 'requested', 'receiving'
 
@@ -92,6 +94,7 @@ class SyncHub:
         self._ids = itertools.count(1)
         self.delivered_since: Dict[str, int] = {}       # offer: what we last offered to a partner (in memory)
         self._reject_seen: Dict[tuple, tuple] = {}      # (partner, why) -> (time of the last audit line, count since)
+        self._seen: Dict[tuple, float] = {}             # (partner, message hash) -> when (replay guard)
 
     # ------------------------------------------------------------------ helpers
     def _audit(self, action: str, partner: str, **detail):
@@ -151,6 +154,23 @@ class SyncHub:
             self._reject_seen[(partner, why)] = (last, count)
         if nak:
             self._nak(partner, link, why)
+
+    def _seen_before(self, partner: str, payload: bytes, now: float) -> bool:
+        """ replay guard (KOORDINATION 25.12.): a REQ or offer that came from this partner before, byte for byte,
+            within the freshness window. The id is a hash over the whole message (with a key it covers the
+            signature). Entries leave after 2 * FRESH_S, at most SEEN_MAX (the oldest go first) """
+        digest = hashlib.sha256(bytes(payload)).digest()[:16]
+        seen = self._seen
+        for key in [k for k, t in seen.items() if not now - 2 * FRESH_S <= t <= now + FRESH_S]:
+            del seen[key]
+        key = (partner, digest)
+        if key in seen:
+            return True
+        if len(seen) >= SEEN_MAX:
+            for old in sorted(seen, key=seen.get)[:SEEN_MAX // 2]:
+                del seen[old]
+        seen[key] = now
+        return False
 
     def _abort(self, link: _Link, why: str = ''):
         link.state, link.collected, link.follow_ups = IDLE, [], 0
@@ -216,10 +236,13 @@ class SyncHub:
             if self._norm(msg.sender).split('-')[0] != partner.split('-')[0]:
                 self._reject(partner, link, 'header')
                 return
-            fresh = abs(msg.base_ts - self._clock()) <= FRESH_S
             if msg.kind == 'REQ' or (msg.kind == 'DATA' and link.state == IDLE):
-                if not fresh:                               # a replayed request / offer
-                    self._reject(partner, link, 'header')
+                now = self._clock()
+                if abs(msg.base_ts - now) > FRESH_S:        # out of the window: old copy or a wrong clock
+                    self._reject(partner, link, 'stale')
+                    return
+                if self._seen_before(partner, payload, now):    # the same message again within the window
+                    self._reject(partner, link, 'replay')
                     return
             if msg.kind == 'REQ':
                 self._serve(partner, link, msg)
@@ -398,7 +421,7 @@ class SyncHub:
             rev = self._reviews.pop(rid, None)
         if rev is None:
             return E_NO_REVIEW, 0
-        changed = merge.apply(self.db, rev.items, selected)
+        changed = merge.apply(self.db, rev.items, selected, own_calls=self._own_calls() or ())
         if rev.cursor_to is not None:
             self.state.set_cursor(rev.partner, rev.cursor_to, full=rev.full, now=int(self._clock()))
         self._audit('apply', rev.partner, kind=rev.kind, n=changed)

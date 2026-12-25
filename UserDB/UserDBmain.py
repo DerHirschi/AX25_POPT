@@ -1373,18 +1373,20 @@ class UserDB:
 
     @_locked
     def update(self, call, changes: dict, source: str, ts=None, origin: str = '', hops: int = 0, cap=None,
-               create: bool = False, keep_tombstone: bool = False) -> list:
+               create: bool = False, keep_tombstone: bool = False, own: str = '') -> list:
         """ The one write path for public fields with source (model v2). changes: {key: value} with keys of
             userdb_meta.FIELDS; '' deletes. source: rank letter, capped by cap (sync: the partner's cap).
             Returns the keys actually changed; values that do not pass the check or lose by rank are left.
             create: a missing base call entry may be made (AX.25-valid calls only).
             keep_tombstone (sync, merge.TOMB): a '' for a field that is already empty is kept as tombstone when it
-            wins (userdb_meta.keeps_tombstone), so the clearing travels on; it is not counted in the result. """
+            wins (userdb_meta.keeps_tombstone), so the clearing travels on; it is not counted in the result.
+            own (sync): the base call of this station for the tie rule (userdb_meta.wins). """
         if source not in udb_meta.RANKS or not isinstance(changes, dict):
             return []
         src = udb_meta.capped(source, cap)
         ts = udb_meta.now() if ts is None else int(ts)
         origin = str(origin or '').upper()[:udb_meta.ORIGIN_MAX]
+        own = str(own or '').upper()
         hops = hops if isinstance(hops, int) and not isinstance(hops, bool) and hops >= 0 else 0
         done = []
         for key, raw in changes.items():
@@ -1411,9 +1413,9 @@ class UserDB:
             if value == getattr(ent, att, ''):
                 # same value from a better source: only the source gets better (never for '')
                 if value == '' or cur is None or udb_meta.rank(src) >= udb_meta.rank(cur[1]) \
-                        or not udb_meta.wins(cur, src, ts, origin, False):
+                        or not udb_meta.wins(cur, src, ts, origin, False, own):
                     continue
-            elif not udb_meta.wins(cur, src, ts, origin, value == ''):
+            elif not udb_meta.wins(cur, src, ts, origin, value == '', own):
                 continue
             setattr(ent, att, value)
             # the drift snapshot was taken before this value: drop it, else an editor clearing that brings the

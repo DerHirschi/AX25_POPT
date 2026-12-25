@@ -139,8 +139,14 @@ def sign(key: bytes, signed_part: bytes) -> str:
 
 # ---------------------------------------------------------------- encode
 
-def encode_line(record: Record, sender: str, base_ts: int) -> str:
-    """ CALL TAB @<ts36><src>[^hops][/origin] TAB <K><value> ...; a new @ only when the meta changes. """
+TS_STEP = 60            # S3: times travel in whole minutes (KOORDINATION 25.12., userdb_meta.TS_RESOLUTION)
+
+
+def encode_line(record: Record, sender: str, base_ts: int, chain: Optional[list] = None) -> str:
+    """ CALL TAB @<dt36><src>[^hops][/origin] TAB <K><value> ...; a new @ only when the meta changes.
+        dt (S3): minutes since the time of the @ before it in the message - chain = [minute] carries it from
+        line to line (encode() keeps one per message); the first @ counts from the base minute. """
+    chain = [int(base_ts) // TS_STEP] if chain is None else chain
     parts = [record.call]
     last = None
     for f in record.fields:
@@ -149,10 +155,12 @@ def encode_line(record: Record, sender: str, base_ts: int) -> str:
             continue
         origin = '' if f.origin in ('', sender) else f.origin
         hops = min(max(int(f.hops), 0), MAX_HOPS)
-        meta = '@' + to36(int(f.ts) - base_ts) + f.src + (f'^{hops}' if hops else '') + (f'/{origin}' if origin else '')
-        if meta != last:
-            parts.append(meta)
-            last = meta
+        minute = int(f.ts) // TS_STEP
+        if (minute, f.src, hops, origin) != last:
+            parts.append('@' + to36(minute - chain[0]) + f.src + (f'^{hops}' if hops else '')
+                         + (f'/{origin}' if origin else ''))
+            last = (minute, f.src, hops, origin)
+            chain[0] = minute
         value = clean_value(f.value)
         if code == 'H' and value.startswith(record.call + '@'):
             value = value[len(record.call):]            # '@BBS...' = the call of this record
@@ -182,7 +190,8 @@ def encode(kind: str, sender: str, base_ts: int, params: Optional[Dict[str, str]
     params = dict(params or {})
     body = b''
     if kind in RECORD_KINDS:
-        lines = [encode_line(r, sender, base_ts) for r in records]
+        chain = [int(base_ts) // TS_STEP]
+        lines = [encode_line(r, sender, base_ts, chain) for r in records]
         lines = [line for line in lines if '\t' in line]
         body = ''.join(line + '\n' for line in lines).encode('utf-8')
         if compress and body:
@@ -209,7 +218,8 @@ def encode_parts(kind: str, sender: str, base_ts: int, params: Dict[str, str], r
                  key: Optional[bytes] = None, max_part: int = MAX_PART) -> List[bytes]:
     """ DATA in parts of at most max_part bytes, each with p=<i>/<total>. A single record that does not fit
         alone still goes in a part of its own. """
-    records = list(records)
+    # newest first: the minute steps between the lines stay small (S3, extremely data saving)
+    records = sorted(records, key=lambda r: -max((int(f.ts) for f in r.fields), default=0))
     done: List[list] = []
     start = 0
     while start < len(records):
@@ -284,8 +294,10 @@ def _inflate(body: bytes, params: Dict[str, str], max_body: int) -> bytes:
     return out
 
 
-def decode_line(line: str, sender: str, base_ts: int) -> Tuple[Optional[Record], int]:
-    """ (record or None, number of fields left out). Unknown and reserved codes are ignored (not counted). """
+def decode_line(line: str, sender: str, base_ts: int, chain: Optional[list] = None) -> Tuple[Optional[Record], int]:
+    """ (record or None, number of fields left out). Unknown and reserved codes are ignored (not counted).
+        chain = [minute] as in encode_line(); a broken @ does not move it. """
+    chain = [int(base_ts) // TS_STEP] if chain is None else chain
     parts = line.split('\t', MAX_LINE_PARTS)
     call = parts[0]
     if len(parts) > MAX_LINE_PARTS or not valid_call(call):
@@ -306,7 +318,9 @@ def decode_line(line: str, sender: str, base_ts: int) -> Tuple[Optional[Record],
             if hops > MAX_HOPS or not valid_call(origin):
                 skipped += 1
                 continue
-            meta = (base_ts + from36(m.group(1)), m.group(2), hops, origin)
+            minute = chain[0] + from36(m.group(1))
+            chain[0] = minute
+            meta = (minute * TS_STEP, m.group(2), hops, origin)
             continue
         if not part:
             continue
@@ -355,13 +369,14 @@ def decode(data: bytes, key: Optional[bytes] = None, need_signature: bool = Fals
         raise UDSError('count')
     records = []
     skipped = 0
+    chain = [base_ts // TS_STEP]
     for raw in lines:
         try:
             line = raw.decode('utf-8')
         except UnicodeDecodeError:
             skipped += 1
             continue
-        record, bad = decode_line(line, sender, base_ts)
+        record, bad = decode_line(line, sender, base_ts, chain)
         skipped += bad
         if record is not None and record.fields:
             records.append(record)

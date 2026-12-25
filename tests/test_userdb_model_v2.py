@@ -41,15 +41,16 @@ class RankRuleTest(unittest.TestCase):
         self.assertTrue(um.wins(self.item('M'), 'M', T0 - 99, '', False))          # the sysop himself
 
     def test_self_entry_only_by_newer_self_entry(self):
-        self.assertTrue(um.wins(self.item('U'), 'U', T0 + 1, 'MD2AAA', False))
-        self.assertFalse(um.wins(self.item('U'), 'U', T0 - 1, 'MD2AAA', False))
+        self.assertTrue(um.wins(self.item('U'), 'U', T0 + 60, 'MD2AAA', False))
+        self.assertFalse(um.wins(self.item('U'), 'U', T0 - 60, 'MD2AAA', False))
+        self.assertTrue(um.wins(self.item('U'), 'U', T0 + 1, 'MD1AAA', False))      # same origin: seconds
         self.assertFalse(um.wins(self.item('U'), 'W', T0 + 99, 'MD2AAA', False))
 
     def test_learned_fields_by_rank_then_time_then_origin(self):
         self.assertTrue(um.wins(self.item('A'), 'R', T0 - 99, 'MD2AAA', False))     # higher rank
         self.assertFalse(um.wins(self.item('R'), 'A', T0 + 99, 'MD2AAA', False))    # lower rank
-        self.assertTrue(um.wins(self.item('F'), 'F', T0 + 1, 'MD2AAA', False))      # same rank, newer
-        self.assertFalse(um.wins(self.item('F'), 'F', T0 - 1, 'MD2AAA', False))
+        self.assertTrue(um.wins(self.item('F'), 'F', T0 + 60, 'MD2AAA', False))     # same rank, newer
+        self.assertFalse(um.wins(self.item('F'), 'F', T0 - 60, 'MD2AAA', False))
         self.assertTrue(um.wins(self.item('F'), 'F', T0, 'MD0AAA', False))          # tie: smaller origin
         self.assertTrue(um.wins(None, 'I', T0, '', False))
         self.assertFalse(um.wins(None, 'M', T0, '', True))                         # nothing to delete

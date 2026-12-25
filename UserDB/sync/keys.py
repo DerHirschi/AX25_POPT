@@ -69,6 +69,7 @@ class SyncPartners:
         self.path = path or os.path.join(CFG_data_path, KEYS_FILE)
         self._lock = threading.Lock()
         self.load_failed = False            # the file was broken at start: new partners expect a key (SOLL 3)
+        self.aside_failed = False           # ... and could not be moved aside: never written over (SECURITY-28)
         self._partners = self._load()
 
     # ------------------------------------------------------------------ file
@@ -85,6 +86,7 @@ class SyncPartners:
                 os.replace(self.path, aside)        # keep the old keys for the sysop, never overwrite them
             except OSError:
                 aside = ''
+                self.aside_failed = True
             logger.warning(f"User-DB sync: {os.path.basename(self.path)} not readable ({type(e).__name__}), "
                            f"no sync partners until they are registered again"
                            + (f"; kept as {os.path.basename(aside)}" if aside else ''))
@@ -109,6 +111,12 @@ class SyncPartners:
     def _commit(self, partners: dict):
         """ under the lock: writes partners (a changed copy) and takes it over only when the file is written -
             memory and file never differ (SOLL 2); a failed write -> KeyError_('save'), nothing changed """
+        if self.aside_failed:
+            if os.path.exists(self.path):
+                logger.error(f"User-DB sync: {os.path.basename(self.path)} is broken and could not be moved aside; "
+                             f"save it by hand and remove it, then change the partners again")
+                raise KeyError_('save')
+            self.aside_failed = False
         data = json.dumps({'v': 1, 'partners': partners}, sort_keys=True, indent=1).encode('utf-8')
         try:
             write_file_atomic(self.path, lambda f: f.write(data), mode=0o600)

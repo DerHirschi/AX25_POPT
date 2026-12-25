@@ -115,8 +115,9 @@ def check_value(key: str, value):
     return text
 
 
-def wins(cur, src: str, ts: int, origin: str, empty: bool) -> bool:
-    """ May a value of (src, ts, origin) replace the field with the meta item cur? """
+def wins(cur, src: str, ts: int, origin: str, empty: bool, own: str = '') -> bool:
+    """ May a value of (src, ts, origin) replace the field with the meta item cur? own: the base call of this
+        station - an origin '' (recorded here) counts as it in a tie, so both stations of a sync decide the same """
     if cur is not None and is_tombstone(cur):
         # rule 5a: the field is empty here; the clearing only beats a value of its origin that is not newer
         if empty:
@@ -133,13 +134,25 @@ def wins(cur, src: str, ts: int, origin: str, empty: bool) -> bool:
     if cur_src == 'M':
         return False
     if cur_src == 'U':
-        return src == 'U' and ts > cur_ts
+        return src == 'U' and _newer(ts, origin or own, cur_ts, cur_origin or own)
     r_new, r_cur = rank(src), rank(cur_src)
     if r_new != r_cur:
         return r_new < r_cur
-    if ts != cur_ts:
-        return ts > cur_ts
-    return origin < cur_origin
+    if ts == cur_ts:
+        return (origin or own) < (cur_origin or own)
+    return _newer(ts, origin or own, cur_ts, cur_origin or own)
+
+
+TS_RESOLUTION = 60      # UDS1 S3 sends times in minutes (doc/protokolle/userdb_sync.md 2.2, KOORDINATION 25.12.)
+
+
+def _newer(ts: int, origin: str, cur_ts: int, cur_origin: str) -> bool:
+    """ Rule 3 at the resolution of the sync: two origins within the same minute are a tie, the smaller origin
+        call wins - so both stations decide the same, whatever seconds each one knows. Values of the same
+        origin (local edits) keep the full seconds. """
+    if origin != cur_origin and int(ts) // TS_RESOLUTION == int(cur_ts) // TS_RESOLUTION:
+        return origin < cur_origin
+    return ts > cur_ts
 
 
 def keeps_tombstone(cur, src: str, ts: int, origin: str) -> bool:

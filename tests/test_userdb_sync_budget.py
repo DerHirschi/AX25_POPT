@@ -1,6 +1,7 @@
 """UDS1 byte budgets (tests/uds1_budget.py): REQ plus answer on the wire, signed, without PRP frame. The values are
 invented but of realistic size (first names, town names, 2-3 letter suffixes, times over 30 days); no user data.
-Counter check: the S1 format of 5bb5e1352 needs 111 B for "nothing new" (over NOTHING_MAX)."""
+Counter check: the S1 format of 5bb5e1352 needs 111 B for "nothing new" (over NOTHING_MAX), seconds instead of
+minutes 1331 B for 100 x 2 (ba567bb86, over HUNDRED_MAX)."""
 import random
 import unittest
 
@@ -54,7 +55,8 @@ class Budget(TmpDataDirMixin, unittest.TestCase):
     def test_hundred_by_two_one_part(self):
         total, parts = self.wire(lambda db: fixture(db, 100))
         self.assertEqual(len(parts), 1)
-        self.assertLessEqual(total, B.HUNDRED_NOW)
+        self.assertLessEqual(total, B.HUNDRED_MAX)
+        self.assertLess(total, B.HUNDRED_AIM)
 
     def test_five_hundred_by_two(self):
         total, parts = self.wire(lambda db: fixture(db, 500))

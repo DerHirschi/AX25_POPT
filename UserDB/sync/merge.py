@@ -80,6 +80,7 @@ def preview(db, msg: uds1.Message, own_calls: Iterable[str] = (), cap: Optional[
     now = udb_meta.now() if now is None else int(now)
     cap = effective_cap(cap)
     own: Set[str] = {str(c).upper().split('-', 1)[0] for c in own_calls if c}
+    me = tie_call(own_calls)
     items: List[Item] = []
     new_bases: Set[str] = set()
     for record in msg.records:
@@ -106,7 +107,7 @@ def preview(db, msg: uds1.Message, own_calls: Iterable[str] = (), cap: Optional[
                 # would let any partner clear our own values, even a self entry (U), by naming our call as origin.
                 action = LOSE if old_value else SAME
             else:
-                action = _decide(cur, old_value, value, src, ts, origin)
+                action = _decide(cur, old_value, value, src, ts, origin, me)
             new_entry = False
             if action == TOMB and not exists:
                 action = SAME           # no new entry only to hold a clearing
@@ -125,35 +126,44 @@ def preview(db, msg: uds1.Message, own_calls: Iterable[str] = (), cap: Optional[
     return items
 
 
-def _decide(cur, old_value: str, value: str, src: str, ts: int, origin: str) -> str:
+def tie_call(own_calls) -> str:
+    """ the call our origin '' stands for in a tie (userdb_meta.wins): the first own base call """
+    for c in own_calls or ():
+        if c:
+            return str(c).upper().split('-', 1)[0]
+    return ''
+
+
+def _decide(cur, old_value: str, value: str, src: str, ts: int, origin: str, me: str = '') -> str:
     if value == '':
         if not old_value:
             return TOMB if udb_meta.keeps_tombstone(cur, src, ts, origin) else SAME
-        return CLEAR if udb_meta.wins(cur, src, ts, origin, True) else LOSE
+        return CLEAR if udb_meta.wins(cur, src, ts, origin, True, me) else LOSE
     if value == old_value:
         # only the source could get better - update() does that, the user sees no change
         if cur is not None and udb_meta.rank(src) < udb_meta.rank(cur[1]) \
-                and udb_meta.wins(cur, src, ts, origin, False):
+                and udb_meta.wins(cur, src, ts, origin, False, me):
             return REPLACE
         return SAME
     if not old_value:
         # a tombstone here (rule 5a) keeps an old value of the cleared origin out
-        return NEW if udb_meta.wins(cur, src, ts, origin, False) else LOSE
-    return REPLACE if udb_meta.wins(cur, src, ts, origin, False) else LOSE
+        return NEW if udb_meta.wins(cur, src, ts, origin, False, me) else LOSE
+    return REPLACE if udb_meta.wins(cur, src, ts, origin, False, me) else LOSE
 
 
-def apply(db, items: Iterable[Item], selected: Optional[Iterable[int]] = None) -> int:
+def apply(db, items: Iterable[Item], selected: Optional[Iterable[int]] = None, own_calls: Iterable[str] = ()) -> int:
     """ Write the items with an apply action (all, or the indexes in selected). update() checks the rank rule
         again, so a preview that got old in the meantime cannot overwrite newer values. Returns fields changed. """
     items = list(items)
     chosen = range(len(items)) if selected is None else sorted(set(i for i in selected if 0 <= i < len(items)))
     changed = 0
+    me = tie_call(own_calls)
     for i in chosen:
         it = items[i]
         if it.action not in APPLY_ACTIONS:
             continue
         done = db.update(it.call, {it.key: it.value}, it.src, ts=it.ts, origin=it.origin, hops=it.hops,
-                         create=it.new_entry, keep_tombstone=it.action == TOMB)
+                         create=it.new_entry, keep_tombstone=it.action == TOMB, own=me)
         changed += len(done)
     return changed
 
