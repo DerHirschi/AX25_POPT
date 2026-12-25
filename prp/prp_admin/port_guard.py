@@ -32,19 +32,8 @@ from cfg.logger_config import PRP_ADMIN_LOG
 
 logger = PRP_ADMIN_LOG
 
-LEVEL_FREE   = 0
-LEVEL_WARN   = 1
-LEVEL_DANGER = 2
-
-# = core.port_manager.PORT_DISPLAY_KEYS (taken over live without a port restart; test keeps them equal)
-FREE_KEYS = frozenset({'parm_PortName', 'parm_mon_clr_tx', 'parm_mon_clr_rx', 'parm_mon_clr_bg'})
-# parm_full_duplex: listed as in the sketch, but locked remotely (R17b, prpAdminMod_config) - the lock wins
-WARN_KEYS = frozenset({'parm_T2', 'parm_T2_auto', 'parm_T3', 'parm_N2', 'parm_PacLen', 'parm_MaxFrame',
-                       'parm_MaxFrameAuto', 'parm_TXD', 'parm_full_duplex'})
-
-TIMEOUT_DEFAULT = 300       # s (decision DEV-Koordination R32)
-TIMEOUT_MIN     = 120
-TIMEOUT_MAX     = 1800
+from .port_guard_const import (LEVEL_FREE, LEVEL_WARN, LEVEL_DANGER, FREE_KEYS, WARN_KEYS,  # noqa: E402 (R62)
+                               TIMEOUT_DEFAULT, TIMEOUT_MIN, TIMEOUT_MAX, key_level)
 MAX_ENTRIES     = 8         # open changes over all stations (one per station)
 FILE_NAME       = 'prp_rollback.json'
 FILE_VERSION    = 1
@@ -56,15 +45,6 @@ GUARD_BUSY     = 'access port: a change is waiting for its confirmation'
 
 class GuardError(Exception):
     """ refusal with the reason for the remote admin """
-
-
-def key_level(key) -> int:
-    key = str(key)
-    if key in FREE_KEYS:
-        return LEVEL_FREE
-    if key in WARN_KEYS:
-        return LEVEL_WARN
-    return LEVEL_DANGER
 
 
 def port_level(keys) -> int:

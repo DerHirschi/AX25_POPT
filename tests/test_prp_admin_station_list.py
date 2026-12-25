@@ -12,6 +12,7 @@ from types import SimpleNamespace
 import cli  # noqa: F401,E402  # Must be imported before UserDB/cfg to avoid circular imports.
 from cli.cliStationIdent import get_station_id_obj
 from gui.prp.admin import admin_window as aw
+from prp import prp_station_view as sv     # R62: the window does not hand them on any more
 from prp.prp_const import PRP_VER_ADM_SIG
 from tests.test_prp_netrom_l4 import _pair
 
@@ -128,25 +129,27 @@ def test_loopback_sysop_sysop_after_handshake_both_listed():
 
 
 def test_remote_monitor_frames_of_the_selected_link_only():
-    """ R56 2b: the core keeps the monitor frames per PRP link (prp.mon_lines); the window asks the selected
-    station for the frames after the last one shown - no PRP-UID direction to match any more (the old report:
-    an incoming link gave the frames with the reversed UID) """
+    """ R56 2b: the core keeps the monitor frames per PRP link; the window asks the selected station for the
+    frames after the last one shown - no PRP-UID direction to match any more (the old report: an incoming link gave
+    the frames with the reversed UID). R62: with their text, rendered in the core (prp.mon_text) with the tab's
+    settings """
     got, asked = [], []
 
     class Prp:
         uid, inst = 'MD2SAW-1:MD1TES', 1
 
-        def mon_since(self, seq, last=0):
-            asked.append((seq, last))
-            return (seq + 2, [{'n': seq + 1}, {'n': seq + 2}], False)
+        def mon_text_since(self, seq, last=0, mon_cfg=None):
+            asked.append((seq, last, mon_cfg))
+            return (seq + 2, [({'n': seq + 1}, f't{seq + 1}'), ({'n': seq + 2}, f't{seq + 2}')], False)
     prp = Prp()
+    tab = SimpleNamespace(add_packet=lambda f, t: got.append((f, t)), mon_cfg=lambda: {'hex_out': True})
     win = SimpleNamespace(_stations={prp.uid: prp}, _prp=prp, _mon_uid=None, _mon_seq=0, _mon_inst=None,
-                          _monitor_tab=lambda: SimpleNamespace(add_packet=got.append))
+                          _monitor_tab=lambda: tab)
     aw.PRPAdminWindow._pull_monitor(win)
     assert got == [], 'nothing before the station was shown'
-    assert aw.PRPAdminWindow.monitor_history(win, prp.uid) == [{'n': 1}, {'n': 2}]
+    assert aw.PRPAdminWindow.monitor_history(win, prp.uid) == [({'n': 1}, 't1'), ({'n': 2}, 't2')]
     aw.PRPAdminWindow._pull_monitor(win)
-    assert got == [{'n': 3}, {'n': 4}] and asked[-1] == (2, 0)
+    assert got == [({'n': 3}, 't3'), ({'n': 4}, 't4')] and asked[-1] == (2, 0, {'hex_out': True})
     win._prp = None
     aw.PRPAdminWindow._pull_monitor(win)                                 # no station chosen
     assert len(got) == 2
@@ -188,10 +191,10 @@ def test_station_listed_after_handshake_without_connect_text():
 
 
 def test_helpers_fail_closed():
-    assert aw.user_channel(SimpleNamespace(ch_index='x')) is False
-    assert aw.user_channel(SimpleNamespace()) is False
+    assert sv.user_channel(SimpleNamespace(ch_index='x')) is False
+    assert sv.user_channel(SimpleNamespace()) is False
     bad = SimpleNamespace(cli=None)                     # kein PRP-Zustand, keine Kennung
-    assert aw.prp_capable(bad) is False
+    assert sv.prp_capable(bad) is False
 
 # unittest: run the test functions above (tests/fn_testcase.py)
 from tests.fn_testcase import function_test_case  # noqa: E402

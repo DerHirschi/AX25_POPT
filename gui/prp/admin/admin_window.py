@@ -24,9 +24,7 @@ from cfg.bundled import bundled
 from cfg.constant import SERVICE_CH_START
 from core.ui_port.plain import thaw
 from gui.guiMain.ui_access import client_of, core_query, snapshot
-from prp.prp_const import PRP_VER_ADMIN
-from prp.prp_remote import PRP_RM_RESP_LOGIN, PRP_RM_RESP_LOGOUT
-from prp.prp_station_view import controls_remote, user_channel, prp_capable  # noqa: F401  (tests read them here)
+from prp.prp_const import PRP_VER_ADMIN, PRP_RM_RESP_LOGIN, PRP_RM_RESP_LOGOUT
 from .client_proxy import ClientProxy
 from .station_proxy import StationProxy
 from .theme import tr, Fonts, setup_styles, theme_bg, STATION_SYMBOL
@@ -481,13 +479,14 @@ class PRPAdminWindow(tk.Toplevel):
     # Remote-Monitor (R56 2b: prp.mon_lines, der Kern hält die Pakete je Verbindung)
     # ======================================================================
     def monitor_history(self, uid, n=MON_HISTORY):
-        """ die letzten n Pakete der Station; danach holt der Tasker die neuen (_pull_monitor) """
+        """ die letzten n Pakete der Station als (Paket, Text); danach holt der Tasker die neuen (_pull_monitor) """
         prp = self._stations.get(str(uid)) if uid else None
         if prp is None:
             return []
-        self._mon_seq, frames, _more = prp.mon_since(0, last=n)
+        tab = self._monitor_tab()
+        self._mon_seq, pairs, _more = prp.mon_text_since(0, last=n, mon_cfg=tab.mon_cfg() if tab else None)
         self._mon_uid, self._mon_inst = prp.uid, prp.inst
-        return frames
+        return pairs
 
     def _pull_monitor(self):
         prp = self._prp
@@ -497,10 +496,10 @@ class PRPAdminWindow(tk.Toplevel):
             self._mon_seq, self._mon_inst = 0, prp.inst     # reconnected, same uid: a new ring, from its start
         tab = self._monitor_tab()
         for _page in range(MON_PAGES):
-            seq, frames, more = prp.mon_since(self._mon_seq)
+            seq, pairs, more = prp.mon_text_since(self._mon_seq, mon_cfg=tab.mon_cfg() if tab else None)
             self._mon_seq = seq
-            for frame in frames:
-                tab.add_packet(frame)
+            for frame, text in pairs:
+                tab.add_packet(frame, text)
             if not more:
                 break
 

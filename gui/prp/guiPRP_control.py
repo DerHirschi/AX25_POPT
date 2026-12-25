@@ -10,7 +10,7 @@ from gui.gui_classes.guiCL_tooltip import Tooltip
 from core.ui_port.plain import thaw
 from gui.guiMain.ui_access import channel_snap, core_query, has_query, snapshot
 from gui.prp.admin.station_proxy import ChannelProxy
-from prp.prp_remote import PRP_RM_RESP_LOGIN, PRP_RM_RESP_LOGOUT
+from prp.prp_const import PRP_RM_RESP_LOGIN, PRP_RM_RESP_LOGOUT
 
 
 STATE_WRAP = 210        # px: beside the lights (~170-190 px) in the ~425 px side frame, room for wider fonts

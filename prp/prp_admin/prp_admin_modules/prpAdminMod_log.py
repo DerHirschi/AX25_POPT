@@ -2,10 +2,8 @@ import os
 import re
 import json
 import stat
-import time
 import zlib
 import logging
-from datetime import datetime
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import PRP_ADMIN_LOG
 from cfg.constant import CFG_logging_path
@@ -52,11 +50,7 @@ def scrub_secrets(data: bytes):
     return _SECRET_RE.subn(lambda m: m.group(1) + m.group(2) + SECRET_MASK, bytes(data))
 
 
-def parse_since(value):
-    """ 'YYYY-MM-DD' -> local midnight as epoch seconds; '' / None -> 0. Raises ValueError. """
-    if value in (None, ''):
-        return 0
-    return int(time.mktime(datetime.strptime(str(value), '%Y-%m-%d').timetuple()))
+from prp.prp_log_const import parse_since  # noqa: E402,F401  (R62: the admin window reads it there)
 
 class AdminLogModule(PRPAdminModuleBase):
     SUB_OP_ID = 6  # GET_LOGS / CLEAR_LOGS (Sub-OP 7 via op-Parameter)

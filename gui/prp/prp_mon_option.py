@@ -6,7 +6,7 @@ from tkinter import ttk
 
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab
-from prp.prp_mon_decoder import PRP_DEC_MODES, PRP_DEC_SHORT
+from prp.prp_const import PRP_DEC_MODES, PRP_DEC_SHORT
 
 
 def build_prp_mon_option(parent, var, x: int, y: int):

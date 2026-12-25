@@ -142,10 +142,12 @@ class TestPrpStations(unittest.TestCase):
 
 class TestWindowUsesTheSameRule(unittest.TestCase):
     def test_admin_window_helpers_are_the_shared_ones(self):
+        """ R62: the rule lives in prp_station_view only (the core's snapshots use it); the window no longer
+        imports it (a core import), so it has no copy of its own that could differ """
         from prp import prp_station_view as sv
-        self.assertIs(aw.controls_remote, sv.controls_remote)
-        self.assertIs(aw.user_channel, sv.user_channel)
-        self.assertIs(aw.prp_capable, sv.prp_capable)
+        for name in ('controls_remote', 'user_channel', 'prp_capable'):
+            self.assertTrue(callable(getattr(sv, name)), name)
+            self.assertFalse(hasattr(aw, name), name)
 
 
 class _Step1(unittest.TestCase):

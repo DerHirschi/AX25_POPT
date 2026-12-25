@@ -488,10 +488,8 @@ MON_DECODER = PRPMonDecoder()
 # ======================================================================
 # Anzeige (gemeinsam für GUI- und CLI-Monitor)
 # ======================================================================
-PRP_DEC_OFF   = 'off'      # wie früher: nur Kopfzeilen am Frame-Anfang
-PRP_DEC_SHORT = 'short'    # Kurzzeilen, CLI-ESC-Klartext gekürzt (Standard)
-PRP_DEC_FULL  = 'full'     # alles, was lesbar ist
-PRP_DEC_MODES = (PRP_DEC_OFF, PRP_DEC_SHORT, PRP_DEC_FULL)
+# R62: the modes in prp_const (the monitor option of the GUI reads them there)
+from prp.prp_const import PRP_DEC_OFF, PRP_DEC_SHORT, PRP_DEC_FULL, PRP_DEC_MODES  # noqa: E402
 SHORT_TEXT_LINES = 10
 
 

@@ -28,8 +28,8 @@ import tkinter as tk
 from datetime import datetime
 from tkinter import ttk, filedialog, messagebox
 
-from prp.prp_admin.prpAdmin_logfetch import ST_DONE, ST_STOPPED
-from prp.prp_admin.prp_admin_modules.prpAdminMod_log import parse_since
+from prp.prp_admin.admin_const import ST_DONE, ST_STOPPED
+from prp.prp_log_const import parse_since
 
 from .common import TabBase, KeyValueGrid, ASK_ABOVE_SECONDS
 from .logs_fetch_view import LogFetchView

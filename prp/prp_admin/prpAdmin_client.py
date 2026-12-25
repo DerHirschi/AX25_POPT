@@ -31,17 +31,9 @@ from .prpAdmin_handler import ADMIN_SUB_OP, SUB_OP_NAME, ADMIN_PENDING_TIMEOUT, 
 
 logger = PRP_ADMIN_LOG
 
-REMOTE_TOO_OLD = f'remote too old (needs {PRP_VER_ADMIN})'
-
-
-# Zustände eines Auftrags
-JOB_QUEUED    = 'queued'      # im TX-Puffer
-JOB_SENT      = 'sent'        # Request raus, warte auf Antwort
-JOB_RECEIVING = 'receiving'   # Antwort-Frame wird empfangen
-JOB_DONE      = 'done'
-JOB_ERROR     = 'error'
-JOB_CANCELLED = 'cancelled'
-JOB_FINAL     = (JOB_DONE, JOB_ERROR, JOB_CANCELLED)
+# R62: REMOTE_TOO_OLD and the job states in admin_const (the admin window reads them there)
+from .admin_const import (REMOTE_TOO_OLD, JOB_QUEUED, JOB_SENT, JOB_RECEIVING, JOB_DONE,  # noqa: F401,E402
+                          JOB_ERROR, JOB_CANCELLED, JOB_FINAL)
 
 # Linkrate
 RATE_FALLBACK_FACTOR = 0.15   # Nutzrate ≈ 15 % der Baudrate (Halbduplex, TXD, Quittungen) - konservativ

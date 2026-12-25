@@ -7,7 +7,7 @@ other side checks again and stays the authority. The confirmation shows only len
 import tkinter as tk
 from tkinter import ttk, messagebox
 
-from prp.prp_admin.prp_admin_modules.prpAdminMod_config import (STAT_TEXT_MAX_CHARS, STAT_TEXT_SUFFIX,
+from prp.prp_admin.prp_admin_modules.stat_text_const import (STAT_TEXT_MAX_CHARS, STAT_TEXT_SUFFIX,
                                                                  clean_stat_text)
 from .theme import tr
 

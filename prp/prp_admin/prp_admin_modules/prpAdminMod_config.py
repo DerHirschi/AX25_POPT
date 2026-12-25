@@ -80,15 +80,8 @@ _PROTECTED_PRP_PREFIX = ('admin_run_cmd', 'ui_')
 # B3 (R43, SECURITY>PRP-42, spec prp.md section 'local only'): of the local only stat_cfgs exactly the five
 # station text files of an own station are writable remotely - not the calls, CLI type, passwords, utext or
 # the text variants. They are files (<CALL>.<suffix>), never part of the stat_cfgs dict.
-STAT_TEXT_SUFFIX = OrderedDict([
-    ('stat_parm_ctext',  '.ctx'),
-    ('stat_parm_btext',  '.btx'),
-    ('stat_parm_itext',  '.itx'),
-    ('stat_parm_litext', '.litx'),
-    ('stat_parm_atext',  '.atx'),
-])
-STAT_TEXT_MAX_CHARS = 4096
-STAT_TEXT_MAX_BYTES = 8192
+from .stat_text_const import (STAT_TEXT_SUFFIX, STAT_TEXT_MAX_CHARS, STAT_TEXT_MAX_BYTES,  # noqa: E402,F401 (R62)
+                              clean_stat_text)
 STAT_TEXT_RATE_CONN = (5, 60.0)         # writes per connection and minute
 STAT_TEXT_RATE_CALL = (20, 3600.0)      # writes per sender call and hour, over connections (MUSS 1)
 _STAT_TEXT_CALLS = {}                   # sender call -> deque of write times
@@ -102,23 +95,6 @@ def stat_text_target(key):
     if len(parts) != 3 or parts[0] != 'stat_cfgs' or parts[2] not in STAT_TEXT_SUFFIX:
         return None
     return parts[1], parts[2]
-
-
-def clean_stat_text(value):
-    """ -> (text, None) or (None, reason). CRLF becomes LF first, then every control character except CR,
-    LF and TAB is refused (ESC, BEL, C1, DEL); limits on characters and UTF-8 bytes. """
-    if not isinstance(value, str):
-        return None, 'station text: expects a string'
-    text = value.replace('\r\n', '\n')
-    for ch in text:
-        code = ord(ch)
-        if (code < 32 and ch not in '\r\n\t') or 127 <= code < 160:
-            return None, 'station text: control characters are not allowed'
-    if len(text) > STAT_TEXT_MAX_CHARS:
-        return None, f'station text: at most {STAT_TEXT_MAX_CHARS} characters'
-    if len(text.encode('utf-8')) > STAT_TEXT_MAX_BYTES:
-        return None, f'station text: at most {STAT_TEXT_MAX_BYTES} bytes'
-    return text, None
 
 
 def _rate_ok(times, limit, now) -> bool:

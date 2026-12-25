@@ -38,27 +38,17 @@ from prp.prp_const import PRP_OPT_LOG_STREAM, PRP_OPT_21, PRP_VER_LOG_STREAM
 from prp.prp_dec_fnc import pack_time_hms, unpack_time_hms_to_datetime
 
 # Quellen: Bit i in log_src = Quelle i. (Schlüssel, Logger-Name)
-LOG_SOURCES = (
-    ('popt',    'PoPT'),
-    ('bbs',     'BBS'),
-    ('admin',   'PRP-Admin'),
-    ('netrom',  'NetRomTraffic'),
-    ('logbook', 'Logbook'),
-)
+from prp.prp_log_const import (LOG_SOURCES, LOG_LEVELS, META_REPEAT, META_DROPPED,  # noqa: E402,F401 (R62)
+                               LOG_WAIT_RANGE, RX_HISTORY)
 _SRC_BY_LOGGER = {name: idx for idx, (_k, name) in enumerate(LOG_SOURCES)}
 LOG_SRC_ALL = (1 << len(LOG_SOURCES)) - 1
 
-LOG_LEVELS = (10, 20, 30, 40, 50)                  # erlaubte Werte für log_level
 _LEVEL_CODE = {10: 1, 20: 2, 30: 3, 40: 4, 50: 5}
 _CODE_LEVEL = {v: k for k, v in _LEVEL_CODE.items()}
 
-META_REPEAT  = 1
-META_DROPPED = 2
 
-LOG_WAIT_RANGE = (0, 600)
 RING_SIZE      = 200        # Zeilen je Sitzung, danach wird verworfen
 TEXT_MAX       = 200        # Zeichen je Zeile (Sendezeit!)
-RX_HISTORY     = 1000       # Client: so viele Zeilen behalten
 URGENT_LEVEL   = 40         # ab ERROR nicht auf log_wait warten
 
 _PRP_DIR = os.sep + 'prp' + os.sep
