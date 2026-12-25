@@ -24,7 +24,7 @@ import copy
 import ipaddress
 from datetime import datetime
 
-from bbs import bbs_cfg_check as chk
+import bbs.bbs_cfg_check as chk             # pure (IMPORT_PURE, R62)
 from cfg.default_config import getNew_BBS_FWD_cfg
 
 PLACEHOLDER = 'NOCALL'

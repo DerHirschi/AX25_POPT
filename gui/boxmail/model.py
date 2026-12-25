@@ -3,7 +3,7 @@ import os
 
 from cfg.cfg_fnc import is_safe_call_dirname
 from cfg.constant import CFG_data_path, CFG_usertxt_path
-from core.boxmail.observer import box_key
+from core.boxmail.box_const import box_key   # constants only (S2, R62)
 
 SYM_STORED = '✓'      # complete local copy
 SYM_PART = '…'        # incomplete local copy

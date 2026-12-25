@@ -6,7 +6,7 @@ through normalize_pms_signatures_cfg; a change it does not keep is refused with 
 """
 from typing import Iterable, List, Optional, Tuple
 
-from cfg import pms_compose_cfg as pcc
+import cfg.pms_compose_cfg as pcc            # pure (IMPORT_PURE, R62)
 from gui.msgcenter import compose_model as cm
 
 # reasons a change is refused (string keys of cfg/string_tab_msgcenter.py)

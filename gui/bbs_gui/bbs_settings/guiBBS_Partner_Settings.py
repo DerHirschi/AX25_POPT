@@ -20,7 +20,7 @@ User rule: no main-frame scrolling at 1280x720; only the list scrolls.
 import tkinter as tk
 from tkinter import messagebox, ttk
 
-from bbs import bbs_cfg_check as chk
+import bbs.bbs_cfg_check as chk             # pure (IMPORT_PURE, R62)
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from gui.gui_classes.guiCL_ask import ask_string
@@ -35,7 +35,7 @@ from gui.gui_classes.guiCL_tooltip import Tooltip, attach_texts
 from gui.settings.port_settings.common import STATE_SYMBOL, show_state
 from gui.settings.settings_base import SettingsTab
 from gui.planner.schedule_dialog import PoPT_Set_Scheduler
-from schedule.popt_sched import getNew_schedule_config
+from schedule.sched_defaults import getNew_schedule_config   # pure (IMPORT_PURE), the same object
 
 REFRESH_MS = 2000
 FWD_MODES = ('AUTO', 'FBB', 'W0RLI')

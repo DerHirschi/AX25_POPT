@@ -16,7 +16,7 @@ import time
 import tkinter as tk
 from tkinter import ttk
 
-from cfg import pms_compose_cfg as pcc
+import cfg.pms_compose_cfg as pcc            # pure (IMPORT_PURE, R62)
 from cfg.constant import DEF_TEXTSIZE
 from cfg.schema.gui import MSGC_TEXT_SIZE_RANGE
 from cfg.popt_config import POPT_CFG

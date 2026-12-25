@@ -11,7 +11,7 @@ versions read on opening; the GUI never writes the core config itself. No window
 import tkinter as tk
 from tkinter import ttk
 
-from cfg import pms_compose_cfg as pcc
+import cfg.pms_compose_cfg as pcc            # pure (IMPORT_PURE, R62)
 from gui.guiMain.ui_access import cfg_area_version, cfg_areas_set
 from gui.gui_classes.guiCL_tooltip import HelpButton, Tooltip
 from gui.guiToplevelBase import PoPTToplevel

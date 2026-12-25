@@ -9,7 +9,7 @@ from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab, format_number, zeilenumbruch
 from gui.planner.schedule_dialog import PoPT_Set_Scheduler
-from schedule.popt_sched import getNew_schedule_config
+from schedule.sched_defaults import getNew_schedule_config   # pure (IMPORT_PURE), the same object
 from gui import fonts
 
 

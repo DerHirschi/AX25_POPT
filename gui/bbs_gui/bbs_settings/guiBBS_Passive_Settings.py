@@ -7,7 +7,8 @@ is reworked with PRIO 68.
 import tkinter as tk
 from tkinter import ttk
 
-from bbs import bbs_passive_fwd as pf
+import bbs.bbs_passive_const as pf           # constants, norm_calls (S2, R62)
+from bbs.bbs_passive_fwd import PassiveForward   # stats(): to a ui_port query in R62b
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab
 
@@ -37,7 +38,7 @@ class BBSPassiveFwdSettings(ttk.Frame):
         ttk.Checkbutton(frame, variable=self._hold_var, text=self._getTabStr('bbs_pf_hold')).pack(side=tk.TOP,
                                                                                                 anchor=tk.W,
                                                                                                 pady=(6, 0))
-        stats = pf.PassiveForward.stats()
+        stats = PassiveForward.stats()
         taken = sum(v for k, v in stats.items() if k.startswith('rx_'))
         dropped = sum(v for k, v in stats.items() if k.startswith('drop_'))
         ttk.Label(frame, text=self._getTabStr('bbs_pf_stats').format(taken, dropped)).pack(side=tk.TOP,

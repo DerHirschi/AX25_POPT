@@ -27,9 +27,9 @@ collect each changed call in turn. pn_fwd_alter_path stays in the partner tab (B
 """
 import copy
 
-from bbs import bbs_bl_group as bl_group
-from bbs import bbs_cfg_check as chk
-from bbs import bbs_fwd_window as fwd_window
+import bbs.bbs_bl_group as bl_group       # pure (IMPORT_PURE, R62)
+import bbs.bbs_cfg_check as chk             # pure (IMPORT_PURE, R62)
+import bbs.bbs_fwd_window as fwd_window   # pure (IMPORT_PURE, R62)
 
 PN_LISTS = ('pn_fwd_bbs_out', 'pn_fwd_not_bbs_out', 'pn_fwd_h_out', 'pn_fwd_not_h_out',
             'pn_fwd_call_out', 'pn_fwd_not_call_out')

@@ -8,7 +8,7 @@ from bbs/bbs_cfg_check.PORT_RANGES; wrong values are listed by the window, nothi
 import tkinter as tk
 from tkinter import ttk
 
-from bbs import bbs_cfg_check as chk
+import bbs.bbs_cfg_check as chk             # pure (IMPORT_PURE, R62)
 from cfg.popt_config import POPT_CFG
 from gui.bbs_gui.bbs_settings import ports_model as pm
 from gui.bbs_gui.bbs_settings.bbs_settings_save import error_line

@@ -6,7 +6,7 @@ delay of a forward started by a partner beacon. The forward switch per partner i
 import tkinter as tk
 from tkinter import ttk
 
-from bbs import bbs_mail_beacon as mb
+import bbs.bbs_mail_beacon_const as mb     # constants only (S2, R62)
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab
 

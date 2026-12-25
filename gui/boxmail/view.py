@@ -8,7 +8,7 @@ import tkinter as tk
 from types import SimpleNamespace
 from tkinter import messagebox, ttk
 
-from core.boxmail.store import MAX_BOXES
+from core.boxmail.box_const import MAX_BOXES   # constants only (S2, R62)
 from gui.boxmail import model
 from gui.boxmail import hook
 from gui.boxmail.hook import get_hub
