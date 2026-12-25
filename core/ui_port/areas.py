@@ -47,6 +47,7 @@ AREA_MODULES = (
     'core.notify.notify_ui_port',            # DEV-Config (R59, CONFIG-95 F4): notify.report_preview; R61 status, test; R62b popup_take
     'core.map.map_ui_port',                  # DEV-Config (R59, CONFIG-95 F5): map.tile_source
     'core.mesh_ui_port',                     # DEV-Config (R59, CONFIG-93): mesh.library
+    'core.mesh_chat_ui_port',                # DEV-TNC (R63): meshchat.* (mesh chat window)
     'converse.converse_ui_port',        # D converse.state, converse.reload (DEV-GUI-2, Fern-S2)
     'core.net_inventory.ui_port',       # E netinv.running, netinv.reload (DEV-GUI-2, Fern-S2)
     'core.pipe_ui_port',                # I pipe.cfgs/remove/detach/save/attach (DEV-GUI-2, Fern-S2)

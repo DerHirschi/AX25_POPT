@@ -100,6 +100,10 @@ _DE_EN = {
     'mesh_chat_send_unknown_dest': ('Knoten nicht in der Tabelle', 'node not in the table'),
     'mesh_chat_send_limit': ('Limit erreicht, später erneut', 'limit reached, try again later'),
     'mesh_chat_send_failed': ('Senden fehlgeschlagen', 'sending failed'),
+    'mesh_chat_send_too_long': ('Text zu lang', 'text too long'),
+    'mesh_chat_send_rate': ('zu viele Sendungen, später erneut', 'too many sends, try again later'),
+    'mesh_chat_send_queued': ('wird gesendet …', 'sending …'),
+    'mesh_chat_gap': ('… ältere Meldungen fehlen hier …', '… older messages are missing here …'),
 }
 
 

@@ -10,10 +10,11 @@ from tkinter import ttk
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from ax25.ax25_ports.mesh.chat_model import MeshChatModel
 from ax25.ax25_ports.mesh.text_bridge import MeshChatLog
 from cfg.constant import LANG_IND
-from test_mesh_chat_model import FakePort, Handler
+from gui.mesh.chat_model import MeshChatModel
+from test_mesh_chat_model import FakePort
+from test_mesh_chat_ui_port_r63 import window_client
 
 LANG = 'gui.guiToplevelBase.POPT_CFG.get_guiCFG_language'
 THEMES = ('default', 'clam', 'alt', 'classic')
@@ -41,9 +42,10 @@ class TestMeshChatFits(unittest.TestCase):
         from gui.gui_classes import guiCL_fit
         from gui.mesh.guiMeshChat import MeshChatWin
         log = MeshChatLog()
-        model = MeshChatModel(Handler({3: FakePort(3, log=log)}), chat_log=log)
+        _core, ui = window_client(self, {3: FakePort(3, log=log)}, log)        # R63: through meshchat.*
+        model = MeshChatModel(ui)
         root_win = SimpleNamespace(main_win=self.root, toplevel_manager=SimpleNamespace(mesh_chat_win=None),
-                                   style=None, get_PH_mainGUI=lambda: None)
+                                   style=None, get_ui_client=lambda: ui)
         rows = []
         for theme in THEMES:
             self.style.theme_use(theme)

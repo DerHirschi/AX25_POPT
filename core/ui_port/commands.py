@@ -49,7 +49,8 @@ CLIENT_ARG = 'client'
 # S6 (security review): areas whose commands and queries stay with the local user interface unless decided
 # otherwise; a registration with local_only=False there is refused
 LOCAL_ONLY_PREFIXES = ('security.', 'rights.', 'cfg.', 'port.', 'system.',
-                       'tncterm.')     # R62b (KOORDINATION>TNC-32 (5)): the TNC terminal lends devices
+                       'tncterm.',     # R62b (KOORDINATION>TNC-32 (5)): the TNC terminal lends devices
+                       'meshchat.')    # R63: the mesh chat log holds texts of users, sending goes on air
 
 # S3: limits for arguments from the network
 NET_MAX_STR = 4096

@@ -963,6 +963,10 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "core.mesh_chat_ui_port"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "core.mesh_ui_port"
     },
     {
