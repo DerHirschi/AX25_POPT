@@ -27,7 +27,7 @@ from gui.bbs_gui.bbs_status_view import BBSStatusView
 from gui.boxmail.hook import tick as boxmail_tick
 from gui.boxmail.view import BoxMailView
 from gui.aprs.aprs_side_view import APRSMsgSideView
-from sound.popt_sound import SOUND
+from gui.guiMain import sound_access
 
 
 
@@ -417,12 +417,14 @@ class SideTabbedFrame:
         self._autotracer_chk_btn.configure(state=state)
 
     def _chk_sound(self):
-        if self._root_class.setting_sound.get():
-            SOUND.master_sound_on = True
-            if not SOUND.player_available():        # gap audit R42 L21: say it, alarms would stay silent
-                self._root_class.hint_silent('Sound', 'sound_no_player')
-        else:
-            SOUND.master_sound_on = False
+        """ R63 S2: sound.set of the core (before: SOUND.master_sound_on of the live singleton) """
+        root = self._root_class
+        on = bool(root.setting_sound.get())
+
+        def done(state, _error):
+            if on and state is not None and not state['player_ok']:
+                root.hint_silent('Sound', 'sound_no_player')    # gap audit R42 L21: alarms would stay silent
+        sound_access.set_flags(root, done, sound_on=on)
 
     def _chk_tracer(self):
         self._root_class.set_tracer()
