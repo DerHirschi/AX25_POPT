@@ -5,8 +5,9 @@ It replaces the old MSG center with its two levels of tabs (F1, F6).
 
 Data: over the core facade DEV-BBS' slow queries (port_model.PortRead, R55 KOORDINATION>GUI-174), asked from the
 Tk thread, the answer comes with job_done.result; a failed read shows its reason in the window. Without that module
-the old read facade (bbs/bbs_center_facade.BbsCenterRead), only from the helper thread of a HoldRunner - never in
-the Tk thread (DB lock). Writing (delete, hold, star, archive ...) comes with the write
+(no client) the window stays empty with the hint 'no answer from the core' (R62b: no import of the BBS here); the
+old helper thread path of a HoldRunner stays as the seam FALLBACK_READ / FALLBACK_WRITE of the tests.
+Writing (delete, hold, star, archive ...) comes with the write
 facade of DEV-BBS; until it is there those buttons stay grey and say so in their tooltip.
 Composing stays in the compose window BBS_newMSG: reply, forward, drafts and templates open it filled in, with
 the trimmed quote and the signature (gui/msgcenter/compose_model).
@@ -192,7 +193,29 @@ def text_size_cfg(default=DEF_TEXTSIZE) -> int:
     return clamp_text_size(POPT_CFG.load_guiPARM_main().get(TEXT_SIZE_KEY, default), default)
 
 
+class NoClient(Exception):
+    """ no connection to the core: the window has nothing to show """
+
+
+class NoClientRead:
+    """ FALLBACK_READ without a client (R62b BBS-146): every read fails with NoClient, the window says so """
+
+    def __init__(self, _get_bbs=None):
+        pass
+
+    def __getattr__(self, name):
+        if name.startswith('_'):
+            raise AttributeError(name)
+
+        def no_client(*_args, **_kwargs):
+            raise NoClient(name)
+        return no_client
+
+
 class MessageCenter(PoPTToplevel):
+    FALLBACK_READ = NoClientRead        # without bbs.msg_list (no client); tests set the old read facade here
+    FALLBACK_WRITE = None               # ... and its write facade (None: the write buttons stay grey)
+
     def __init__(self, root_win, folder: str = 'pms_in'):
         super().__init__(root_win, size=WIN_SIZE, offset=(20, 20), manager_attr='MSG_Center_win')
         self.title(self._getTabStr('mc_title'))
@@ -211,10 +234,8 @@ class MessageCenter(PoPTToplevel):
             self._facade = pm.PortRead(root_win, self)
             self._write_facade = pm.PortWriter(root_win, self.after)
         else:
-            from bbs.bbs_center_facade import BbsCenterRead
-            self._facade = BbsCenterRead(self._get_bbs)
-            from bbs import bbs_center_facade
-            write_cls = getattr(bbs_center_facade, 'BbsCenterWrite', None)   # DEV-BBS delivers it (BBS>GUI-63)
+            self._facade = self.FALLBACK_READ(self._get_bbs)
+            write_cls = self.FALLBACK_WRITE
             self._write_facade = write_cls(self._get_bbs) if write_cls is not None else None
         self._runner = HoldRunner(name='MsgCenterGui')
         self._poll_id = self._refresh_id = None
@@ -456,6 +477,8 @@ class MessageCenter(PoPTToplevel):
     def _no_data(self, error) -> str:
         """ 'no data' and why: the BBS off or not there says the text itself, no answer (or the client busy all
         the wait) has its own; another reason of the facade (a refused argument) comes in brackets """
+        if isinstance(error, NoClient):
+            return self._getTabStr('mc_no_answer')
         if not isinstance(error, str) or not error or error in pm.NO_BBS:
             return self._getTabStr('mc_no_data')
         if error == pm.NO_ANSWER:
