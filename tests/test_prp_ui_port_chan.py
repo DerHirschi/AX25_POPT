@@ -140,8 +140,7 @@ class TestOwnOnly(_Chan):
 def _frame(n, **extra):
     return dict({'from_call_str': 'MD3ABC', 'to_call_str': f'MD4X{n % 10}', 'payload': b'hello %d' % n,
                  'rx_time': datetime.datetime(2026, 12, 25, 0, 0, n % 60), 'port': 1, 'tx': False,
-                 'axip_add': ('192.0.2.7', 10093), 'prp_mon': {'dup': False, 'items': [], 'rest': b''},
-                 'n': n}, **extra)
+                 'axip_add': ('192.0.2.7', 10093), 'n': n}, **extra)    # no PRP: the decoder sets no prp_mon
 
 
 class TestMonRing(unittest.TestCase):

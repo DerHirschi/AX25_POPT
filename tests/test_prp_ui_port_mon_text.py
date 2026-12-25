@@ -34,13 +34,15 @@ def _prp_bytes(opt, data, tx=True):
 
 
 def _frame(n, payload=b'', items=(), **extra):
+    """ a monitor frame; prp_mon only with items (the decoder sets none without PRP) """
     payload = payload or b'hello %d' % n
-    return dict({'from_call_str': 'MD3ABC', 'to_call_str': 'MD4XYZ', 'payload': payload, 'payload_len': len(payload),
+    conf = dict({'from_call_str': 'MD3ABC', 'to_call_str': 'MD4XYZ', 'payload': payload, 'payload_len': len(payload),
                  'rx_time': datetime.datetime(2026, 12, 25, 0, 0, n % 60), 'port': 1, 'tx': False,
                  'ctl_flag': 'I', 'ctl_cmd': True, 'ctl_hex': '00', 'ctl_mon_str': 'I00', 'pid_hex': 'F0',
-                 'pid_flag': 'Text', 'axip_add': ('192.0.2.7', 10093),
-                 'prp_mon': {'dup': False, 'items': [dict(i) for i in items], 'rest': b'' if items else payload},
-                 'n': n}, **extra)
+                 'pid_flag': 'Text', 'axip_add': ('192.0.2.7', 10093), 'n': n}, **extra)
+    if items:
+        conf['prp_mon'] = {'dup': False, 'items': [dict(i) for i in items], 'rest': b''}
+    return conf
 
 
 def _login_item(opt=PRP_OPT_LOGIN_RESP):
@@ -127,6 +129,71 @@ class TestMonText(_MonText):
         answer = self.text()
         self.assertNotIn('axip_add', unpack(answer['frames'][0]))
         self.assertNoSecret(answer)
+
+
+class TestFragments(_MonText):
+    """ SECURITY>PRP-54 MUSS 1: an admin frame over 3 AX.25 frames: the later two have neither the PRP flag nor
+    decoder items - on a connection with PRP they are masked too; other connections stay readable """
+    def test_admin_frame_in_three_fragments(self):
+        for opt in (PRP_OPT_PRP_ADMIN, PRP_OPT_LOGIN_REQ, PRP_OPT_LOGIN_RESP):
+            with self.subTest(opt=opt):
+                self.setUp()
+                self._three_fragments(opt)
+
+    def _three_fragments(self, opt):
+        whole = _prp_bytes(opt, b'\x01\x02' + SECRET * 3)
+        third = len(whole) // 3
+        ring = self.a.prp.mon_ring
+        ring.append(_frame(1, payload=whole[:third]))
+        ring.append(_frame(2, payload=whole[third:2 * third]))
+        ring.append(_frame(3, payload=whole[2 * third:]))
+        ring.append(_frame(4, payload=b'other qso', from_call_str='MD5AAA', to_call_str='MD6BBB'))
+        text = self.text(last=4, mon_cfg={'prp_dec': 'full', 'hex_out': True})
+        lines = thaw(A._mon_lines(self.core, 1, self.uid, 0, 4))
+        for answer in (text, lines):
+            frames = [unpack(f) for f in answer['frames']]
+            self.assertEqual([f['payload'] for f in frames[:3]], [b'', b'', b''])
+            self.assertEqual(frames[3]['payload'], b'other qso')
+            for f in frames[:3]:
+                for part in (whole[i:i + 8] for i in range(8, len(whole) - 8, 8)):
+                    self.assertNotIn(part, repr(f).encode('latin-1', 'replace'))
+        self.assertNoSecret(text, lines)
+        self.assertIn('other qso', text['texts'][3])
+
+    def test_clean_prp_on_the_connection_stays(self):
+        """ counter-check: a whole CLI-ESC frame on a PRP connection is clean PRP and keeps its payload """
+        ring = self.a.prp.mon_ring
+        ring.append(_frame(1, payload=_prp_bytes(PRP_OPT_LOGIN_RESP, SECRET)))
+        cli = _prp_bytes(PRP_OPT_ESC_CLI, b'hello cli')
+        ring.append(_frame(2, payload=cli))
+        frames = [unpack(f) for f in thaw(A._mon_lines(self.core, 1, self.uid, 0, 2))['frames']]
+        self.assertEqual(frames[1]['payload'], cli)
+
+    def test_reverse_direction_same_connection(self):
+        ring = self.a.prp.mon_ring
+        ring.append(_frame(1, payload=_prp_bytes(PRP_OPT_LOGIN_REQ, SECRET)))
+        ring.append(_frame(2, payload=SECRET, from_call_str='MD4XYZ', to_call_str='MD3ABC'))
+        self.assertEqual(unpack(self.text(last=2)['frames'][1])['payload'], b'')
+
+
+class TestConnMarker(unittest.TestCase):
+    """ the marker per connection is bounded: at most PRP_CONN_MAX connections, the oldest drops, and a deadline """
+    def test_bounded_and_deadline(self):
+        from prp import prp_mon_ring as R
+        ring = R.MonRing()
+        prp = {'prp_mon': {'items': []}, 'payload': b''}
+        for i in range(R.PRP_CONN_MAX + 5):
+            ring._mark(dict(prp, port=1, from_call_str=f'MD{i}AAA', to_call_str='MD1BBB'), now=0.0)
+        self.assertEqual(len(ring._prp_conns), R.PRP_CONN_MAX)
+        old = {'port': 1, 'from_call_str': 'MD0AAA', 'to_call_str': 'MD1BBB', 'payload': b'x'}
+        ring._mark(old, now=1.0)
+        self.assertNotIn('prp_conn', old, 'the oldest dropped')
+        late = {'port': 1, 'from_call_str': 'MD9AAA', 'to_call_str': 'MD1BBB', 'payload': b'x'}
+        ring._mark(late, now=R.PRP_CONN_TTL + 1.0)
+        self.assertNotIn('prp_conn', late, 'forgotten after the deadline')
+        near = {'port': 1, 'from_call_str': 'MD10AAA', 'to_call_str': 'MD1BBB', 'payload': b'x'}
+        ring._mark(near, now=R.PRP_CONN_TTL - 1.0)
+        self.assertTrue(near['prp_conn'])
 
 
 class TestPrpSecretsMasked(_MonText):

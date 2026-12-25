@@ -369,17 +369,32 @@ MON_CFG = {'aprs_dec': bool, 'nr_dec': bool, 'hex_out': bool, 'distance': bool, 
 MON_PRP_DEC = ('off', 'short', 'full')
 
 
+def _clean_prp(conf) -> bool:
+    """ the payload is PRP frames only, none of them login or admin (SECURITY>PRP-54 MUSS 1) """
+    prp_mon = conf.get('prp_mon')
+    if isinstance(prp_mon, dict):
+        items = [it for it in prp_mon.get('items') or () if isinstance(it, dict)]
+        return (bool(items) and not prp_mon.get('rest')
+                and all(it.get('opt') is not None and it.get('opt') not in MON_MASK_OPTS for it in items))
+    frames, rest = decode_prp_metadata(bytes(conf.get('payload') or b''))
+    return bool(frames) and not rest and all(f.get('opt_id') not in MON_MASK_OPTS for f in frames)
+
+
 def _masked_opts(conf) -> bool:
-    """ the frame carries a PRP login or admin frame (or its PRP content cannot be read) """
+    """ the frame carries a PRP login or admin frame, or its PRP content cannot be read, or (SECURITY>PRP-54 MUSS 1)
+    it is on a connection with PRP (MonRing marks prp_conn) and its payload is not clean PRP: a later fragment of a
+    long admin answer carries neither the flag nor items """
     try:
         prp_mon = conf.get('prp_mon')
         if isinstance(prp_mon, dict):
             if any(isinstance(it, dict) and it.get('opt') in MON_MASK_OPTS for it in prp_mon.get('items') or ()):
                 return True
-        payload = conf.get('payload') or b''
-        if PRP_FLAG not in bytes(payload):
+        payload = bytes(conf.get('payload') or b'')
+        if conf.get('prp_conn') and payload:
+            return not _clean_prp(conf)
+        if PRP_FLAG not in payload:
             return False
-        frames, _rest = decode_prp_metadata(bytes(payload))
+        frames, _rest = decode_prp_metadata(payload)
         return any(f.get('opt_id') in MON_MASK_OPTS for f in frames or ())
     except Exception as ex:
         log_throttled(logger, logging.WARNING, ('prp_ui_port_mon_mask', type(ex).__name__),
