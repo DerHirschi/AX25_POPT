@@ -1006,6 +1006,50 @@ _DE_EN = {
         'Mail-Fußzeile nicht gespeichert: {}',
         'Mail footer not saved: {}',
     ),
+    'bbs_draft_refused': (
+        'Entwurf aus dem Routen-Audit nicht übernommen: {}',
+        'Draft from the route audit not taken: {}',
+    ),
+    'bbs_draft_bad': (
+        'kein Entwurf für die BBS-Einstellungen',
+        'not a draft for the BBS settings',
+    ),
+    'bbs_draft_no_partner': (
+        'kein anderer Partner kennt dieses Ziel',
+        'no other partner knows this destination',
+    ),
+    'bbs_draft_partner_unknown': (
+        'dieser Partner steht nicht in der Forward-Konfig',
+        'this partner is not in the forward config',
+    ),
+    'bbs_draft_bad_dest': (
+        'das Ziel ist kein BBS-Rufzeichen oder der Partner selbst',
+        'the destination is no BBS call or the partner itself',
+    ),
+    'bbs_draft_form_errors': (
+        'erst die Fehler im gezeigten Partner beheben',
+        'first fix the errors of the partner shown',
+    ),
+    'bbs_draft_other_window': (
+        'ein anderes Einstellungsfenster ist offen',
+        'another settings window is open',
+    ),
+    'bbs_draft_already': (
+        'war schon so eingestellt, nichts geändert',
+        'was set like this already, nothing changed',
+    ),
+    'bbs_draft_note_pause': (
+        'Entwurf aus dem Routen-Audit: {partner} wird nicht mehr angerufen (kein Connect), die Mails bleiben in der '
+        'Warteschlange. Prüfen und speichern, oder Abbrechen.',
+        'Draft from the route audit: {partner} is not called any more (no connect), the mails stay in the queue. '
+        'Check and save, or Cancel.',
+    ),
+    'bbs_draft_note_route': (
+        'Entwurf aus dem Routen-Audit: PN an {dest} gehen über {partner} (bekannte BBS dahinter). Prüfen und '
+        'speichern, oder Abbrechen.',
+        'Draft from the route audit: private mail to {dest} goes via {partner} (known BBS behind it). Check and '
+        'save, or Cancel.',
+    ),
 }
 
 _TR_BBS = {
@@ -4189,6 +4233,134 @@ _TR_BBS = {
         'Подпись письма не сохранена: {}',
         'Підпис листа не збережено: {}',
         'Pie de correo no guardado: {}',
+    ),
+    'bbs_draft_refused': (
+        'Concept uit de route-audit niet overgenomen: {}',
+        'Brouillon de l’audit des routes non repris : {}',
+        'Návrh z auditu tras nepřevzat: {}',
+        'Szkic z audytu tras nie przejęty: {}',
+        'Rascunho da auditoria de rotas não aplicado: {}',
+        'Bozza dall’audit delle rotte non applicata: {}',
+        'Черновик из аудита маршрутов не принят: {}',
+        'Чернетку з аудиту маршрутів не прийнято: {}',
+        'Borrador de la auditoría de rutas no aplicado: {}',
+    ),
+    'bbs_draft_bad': (
+        'geen concept voor de BBS-instellingen',
+        'pas un brouillon pour les réglages BBS',
+        'není návrh pro nastavení BBS',
+        'to nie szkic dla ustawień BBS',
+        'não é um rascunho para as definições BBS',
+        'non è una bozza per le impostazioni BBS',
+        'не черновик для настроек BBS',
+        'не чернетка для налаштувань BBS',
+        'no es un borrador para los ajustes BBS',
+    ),
+    'bbs_draft_no_partner': (
+        'geen andere partner kent deze bestemming',
+        'aucun autre partenaire ne connaît cette destination',
+        'žádný jiný partner tento cíl nezná',
+        'żaden inny partner nie zna tego celu',
+        'nenhum outro parceiro conhece este destino',
+        'nessun altro partner conosce questa destinazione',
+        'ни один другой партнёр не знает эту цель',
+        'жоден інший партнер не знає цієї цілі',
+        'ningún otro socio conoce este destino',
+    ),
+    'bbs_draft_partner_unknown': (
+        'deze partner staat niet in de forward-configuratie',
+        'ce partenaire n’est pas dans la config du forward',
+        'tento partner není v konfiguraci forwardu',
+        'tego partnera nie ma w konfiguracji forwardu',
+        'este parceiro não está na configuração de forward',
+        'questo partner non è nella configurazione del forward',
+        'этого партнёра нет в настройках форварда',
+        'цього партнера немає в налаштуваннях форварду',
+        'este socio no está en la configuración del forward',
+    ),
+    'bbs_draft_bad_dest': (
+        'de bestemming is geen BBS-roepnaam of de partner zelf',
+        'la destination n’est pas un indicatif BBS ou est le partenaire lui-même',
+        'cíl není volací znak BBS nebo je to sám partner',
+        'cel nie jest znakiem BBS albo jest samym partnerem',
+        'o destino não é um indicativo BBS ou é o próprio parceiro',
+        'la destinazione non è un nominativo BBS o è il partner stesso',
+        'цель не позывной BBS или сам партнёр',
+        'ціль не позивний BBS або сам партнер',
+        'el destino no es un indicativo BBS o es el propio socio',
+    ),
+    'bbs_draft_form_errors': (
+        'eerst de fouten van de getoonde partner oplossen',
+        'corrigez d’abord les erreurs du partenaire affiché',
+        'nejdřív opravte chyby zobrazeného partnera',
+        'najpierw popraw błędy pokazanego partnera',
+        'primeiro corrija os erros do parceiro mostrado',
+        'prima correggi gli errori del partner mostrato',
+        'сначала исправьте ошибки показанного партнёра',
+        'спершу виправте помилки показаного партнера',
+        'primero corrige los errores del socio mostrado',
+    ),
+    'bbs_draft_other_window': (
+        'een ander instellingenvenster is open',
+        'une autre fenêtre de réglages est ouverte',
+        'je otevřené jiné okno nastavení',
+        'otwarte jest inne okno ustawień',
+        'outra janela de definições está aberta',
+        'è aperta un’altra finestra delle impostazioni',
+        'открыто другое окно настроек',
+        'відкрито інше вікно налаштувань',
+        'hay otra ventana de ajustes abierta',
+    ),
+    'bbs_draft_already': (
+        'stond al zo ingesteld, niets gewijzigd',
+        'était déjà réglé ainsi, rien de changé',
+        'už bylo takto nastaveno, nic se nezměnilo',
+        'już tak ustawione, nic nie zmieniono',
+        'já estava assim, nada mudou',
+        'era già impostato così, nulla è cambiato',
+        'уже было так настроено, ничего не изменено',
+        'вже було так налаштовано, нічого не змінено',
+        'ya estaba así, no se cambió nada',
+    ),
+    'bbs_draft_note_pause': (
+        'Concept uit de route-audit: {partner} wordt niet meer gebeld (geen connect), de mails blijven in de '
+        'wachtrij. Controleren en opslaan, of Annuleren.',
+        'Brouillon de l’audit des routes : {partner} n’est plus appelé (pas de connexion), les mails restent dans '
+        'la file. Vérifiez et enregistrez, ou Annuler.',
+        'Návrh z auditu tras: {partner} se už nevolá (žádné spojení), maily zůstávají ve frontě. Zkontrolujte a '
+        'uložte, nebo Zrušit.',
+        'Szkic z audytu tras: {partner} nie jest już wywoływany (bez połączenia), maile zostają w kolejce. Sprawdź '
+        'i zapisz albo Anuluj.',
+        'Rascunho da auditoria de rotas: {partner} deixa de ser chamado (sem ligação), os mails ficam na fila. '
+        'Verifique e guarde, ou Cancelar.',
+        'Bozza dall’audit delle rotte: {partner} non viene più chiamato (nessuna connessione), le mail restano in '
+        'coda. Controlla e salva, oppure Annulla.',
+        'Черновик из аудита маршрутов: {partner} больше не вызывается (без соединения), письма остаются в очереди. '
+        'Проверьте и сохраните или Отмена.',
+        'Чернетка з аудиту маршрутів: {partner} більше не викликається (без з’єднання), листи лишаються в черзі. '
+        'Перевірте й збережіть або Скасувати.',
+        'Borrador de la auditoría de rutas: {partner} ya no se llama (sin conexión), los correos quedan en la cola. '
+        'Revisa y guarda, o Cancelar.',
+    ),
+    'bbs_draft_note_route': (
+        'Concept uit de route-audit: privémail aan {dest} gaat via {partner} (bekende BBS erachter). Controleren en '
+        'opslaan, of Annuleren.',
+        'Brouillon de l’audit des routes : le courrier privé pour {dest} passe par {partner} (BBS connue derrière). '
+        'Vérifiez et enregistrez, ou Annuler.',
+        'Návrh z auditu tras: soukromá pošta pro {dest} jde přes {partner} (známá BBS za ním). Zkontrolujte a '
+        'uložte, nebo Zrušit.',
+        'Szkic z audytu tras: prywatna poczta do {dest} idzie przez {partner} (znana BBS za nim). Sprawdź i zapisz '
+        'albo Anuluj.',
+        'Rascunho da auditoria de rotas: o correio privado para {dest} vai por {partner} (BBS conhecida atrás). '
+        'Verifique e guarde, ou Cancelar.',
+        'Bozza dall’audit delle rotte: la posta privata per {dest} passa da {partner} (BBS nota dietro). Controlla '
+        'e salva, oppure Annulla.',
+        'Черновик из аудита маршрутов: личная почта для {dest} идёт через {partner} (известная BBS за ним). '
+        'Проверьте и сохраните или Отмена.',
+        'Чернетка з аудиту маршрутів: особиста пошта для {dest} іде через {partner} (відома BBS за ним). Перевірте '
+        'й збережіть або Скасувати.',
+        'Borrador de la auditoría de rutas: el correo privado para {dest} va por {partner} (BBS conocida detrás). '
+        'Revisa y guarda, o Cancelar.',
     ),
 }
 

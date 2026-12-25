@@ -21,6 +21,7 @@ from gui.guiMain import ui_access
 from fnc.str_fnc import get_strTab, lob_gen
 from gui.settings.settings_nav import NavNotebook
 from gui.bbs_gui.bbs_settings import bbs_settings_save as bss
+from gui.bbs_gui.bbs_settings import draft_model as dm
 from gui.bbs_gui.bbs_settings.bbs_link import BbsLink, when_done
 from gui.settings.port_settings.common import STATE_SYMBOL, show_state
 from gui.bbs_gui.bbs_settings.guiBBS_AutoMail_Settings import BBSAutoMailSettings
@@ -130,6 +131,31 @@ class BBSSettingsMain(tk.Toplevel):
         return self._getTabStr(self.TITLE_KEY.get(name, name))
 
     ################################################
+    def take_draft(self, apply) -> tuple:
+        """ PRIO 87 R7: a route audit suggestion ('apply' of core/route_audit/rules.py, see draft_model) into the
+            form of its tab, that tab in front, a note what was filled in. Nothing is saved: OK / Save of the
+            sysop saves it, Cancel drops it (and asks, as for every change). -> (ok, reason key) """
+        draft, reason = dm.check(apply, self._pms_cfg)
+        tab = self._tab_list.get(draft['tab']) if draft else None
+        take = getattr(tab, 'take_draft', None)
+        if draft is not None and not callable(take):
+            draft, reason = None, dm.BAD
+        if draft is not None:
+            ok, reason = take(draft)
+        else:
+            ok = False
+        if not ok:
+            show_state(self._msg_label, 'down', self._getTabStr('bbs_draft_refused').format(
+                self._getTabStr(reason)))
+            return False, reason
+        self.show_tab(draft['tab'])
+        key = 'bbs_draft_note_pause' if draft['action'] == dm.PAUSE else 'bbs_draft_note_route'
+        text = self._getTabStr(key).format(partner=draft['partner'], dest=draft['dest'])
+        if reason:                          # bbs_draft_already: the form was so already
+            text += '\n' + STATE_SYMBOL['wait'] + ' ' + self._getTabStr(reason)
+        show_state(self._msg_label, 'wait', text)
+        return True, reason
+
     def show_tab(self, key: str) -> bool:
         """ bring a tab to the front (PRIO 69 S4d: planner window 'Settings...'), like SettingsMain.show_tab """
         tab = self._tab_list.get(key)
