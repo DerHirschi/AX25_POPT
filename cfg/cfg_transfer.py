@@ -1585,6 +1585,7 @@ def _apply_block_list(cfg, doc, remove: bool, who: str, refused: list):
         return None
     old = list((cfg.global_rights or {}).get('block_list') or [])
     new, added, removed = block_list_plan(old, calls, remove)
+    file_calls = block_list_plan([], calls)[0]
     lifts = bool(block_list_plan(old, calls, True)[2]) and not remove   # the file would lift blocks, not taken
     if not added and not removed:
         return {'added': 0, 'removed': 0, 'lifts_kept': lifts}
@@ -1594,7 +1595,10 @@ def _apply_block_list(cfg, doc, remove: bool, who: str, refused: list):
         refused.append('glb_rights.block_list: not applied, the core function is missing')
         return None
     try:
-        res = apply(new, origin='cfg_import', audit_calls=False)   # who: in the import's own audit
+        # without the option the core builds the union itself under the config lock (mode 'add', SECURITY-316): a block
+        # set meanwhile (console) stays; the plan above only decides whether there is anything to do
+        res = (apply(new, origin='cfg_import', audit_calls=False, mode='replace') if remove else
+               apply(file_calls, origin='cfg_import', audit_calls=False, mode='add'))   # who: in the import's audit
     except Exception as ex:      # noqa: BLE001 - any refusal leaves the list as it is
         # JobFailed / ValueError of the core name a position, never a call; anything else only by its type, so no
         # value from the file reaches the answer (SECURITY>CONFIG-48 KANN 1)

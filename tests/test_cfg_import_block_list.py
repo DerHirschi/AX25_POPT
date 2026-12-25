@@ -21,11 +21,13 @@ class FakeCore:
     def __init__(self, cfg, fail=None):
         self.cfg, self.fail, self.calls = cfg, fail, []
 
-    def __call__(self, calls, *, origin, audit_calls=True):
-        self.calls.append((list(calls), origin, audit_calls))
+    def __call__(self, calls, *, origin, audit_calls=True, mode='replace'):
+        self.calls.append((list(calls), origin, audit_calls, mode))
         if self.fail:
             raise self.fail
         old = list(self.cfg.global_rights.get('block_list') or [])
+        if mode == 'add':
+            calls = old + [c for c in calls if c not in old]
         glb = copy.deepcopy(self.cfg.global_rights)
         glb['block_list'] = list(calls)
         self.cfg.set_global_rights(glb)
@@ -80,7 +82,7 @@ class TestUnion(ImportCase):
         res = self.imp(['md4ghi', 'MD2ABC'])
         self.assertEqual(self.now(), ['MD2ABC', 'MD4GHI'])
         self.assertEqual(res['block_list'], {'added': 1, 'removed': 0})
-        self.assertEqual(self.core.calls, [(['MD2ABC', 'MD4GHI'], 'cfg_import', False)])   # numbers-only audit
+        self.assertEqual(self.core.calls, [(['MD4GHI', 'MD2ABC'], 'cfg_import', False, 'add')])   # only the file's list, numbers-only audit
         self.assertNotIn('glb_rights.block_list', res['kept_local'])   # taken over the core: no note
 
     def test_remove_only_with_the_option(self):
@@ -184,6 +186,30 @@ class TestRealCore(TmpDataDirMixin, unittest.TestCase):
         T.apply_import(self.cfg, self.doc(['MD2ABC']), sections=['rights'], who='UI', block_list_remove=True)
         self.assertEqual(self.cfg.global_rights['block_list'], ['MD2ABC'])
         self.assertEqual(len(self.sec.audits), 1)
+
+    def test_block_set_between_read_and_write_stays(self):
+        """ SECURITY>CONFIG-48 SOLL: the console blocks a call after the import has read the list here; the union is
+            built by the core under the lock, so that block stays """
+        from UserDB import rights_ui_port as R
+        self.set_local(['MD2ABC'])
+        real = R.apply_block_list
+
+        def console_first(*args, **kwargs):
+            self.set_local(['MD2ABC', 'MD6MNO'])                    # the console, between read and write
+            return real(*args, **kwargs)
+        with mock.patch.object(T, '_block_list_core', lambda: console_first):
+            res = T.apply_import(self.cfg, self.doc(['MD2ABC', 'MD4GHI']), sections=['rights'], who='UI')
+        self.assertEqual(res['refused'], [])
+        self.assertEqual(sorted(self.cfg.global_rights['block_list']), ['MD2ABC', 'MD4GHI', 'MD6MNO'])
+
+    def test_counter_check_replace_would_lose_it(self):
+        """ Gegenprobe: the old way (the union computed here, mode 'replace') loses the console's block """
+        from UserDB import rights_ui_port as R
+        self.set_local(['MD2ABC'])
+        new = T.block_list_plan(self.cfg.global_rights['block_list'], ['MD4GHI'])[0]
+        self.set_local(['MD2ABC', 'MD6MNO'])
+        R.apply_block_list(new, origin='cfg_import', audit_calls=False, mode='replace')
+        self.assertNotIn('MD6MNO', self.cfg.global_rights['block_list'])
 
     def test_bad_entry_refused_by_the_core(self):
         self.set_local(['MD2ABC'])
