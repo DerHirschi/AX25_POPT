@@ -184,6 +184,15 @@ class TestFetchOffer(Base):
         self.assertEqual(self.link.frames_from('MD2BBB'), 1)
         self.assertEqual(self.hb.link_state('MD1AAA')['error'], '')
 
+    def test_userdb_copy_of_prp_wire_len_is_equal(self):
+        """ USERDB>PRP-8: UserDB/sync keeps its own copy (no import of prp/); both must count the same """
+        import random
+        rnd = random.Random(29)
+        samples = [b'', b'UDS1', bytes([0x8D]) * 50, bytes([0x8F, 0x8D, 0x81]) * 30, bytes(range(256))]
+        samples += [bytes(rnd.getrandbits(8) for _ in range(rnd.randrange(1, 2100))) for _ in range(50)]
+        for data in samples:
+            self.assertEqual(uds1.prp_wire_len(data), prp_wire_len(data))
+
     def test_large_delta_never_over_2048_on_the_wire(self):
         """ 400 entries: whatever the hub cuts, no frame over 2048 bytes leaves (DEV-UserDB cuts by prp_wire_len) """
         self.fill(400)
