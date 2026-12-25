@@ -32,6 +32,7 @@ The config holds only settings; bans, history and statistics live in data/securi
 """
 import copy
 import ipaddress
+from collections.abc import Mapping
 
 from core.security.own_calls import getNew_own_call_guard_cfg, normalize_guard_cfg
 from core.security.port_allow import normalize_port_allow, validate_port_allow
@@ -305,3 +306,24 @@ def validate_security_cfg(cfg: dict) -> list:
 
 def copy_cfg(cfg: dict) -> dict:
     return copy.deepcopy(cfg)
+
+
+# R63 C: the rules tab's three-way merge, run in the core (security.cfg_set); gui/security/model re-exports it
+def merge_cfg(base: Mapping, edited: Mapping, current: Mapping, path: str = ''):
+    """ Three-way merge (GUI_LEITFADEN): only what was edited in the window overwrites `current`
+        (changes made meanwhile e.g. by the CLI stay). Returns (merged, overwritten_paths). """
+    merged = dict(current)
+    overwritten = []
+    for key in set(edited) | set(base):
+        sub = f'{path}.{key}' if path else str(key)
+        e_val, b_val, c_val = edited.get(key), base.get(key), current.get(key)
+        if isinstance(e_val, Mapping) and isinstance(b_val, Mapping) and isinstance(c_val, Mapping):
+            merged[key], over = merge_cfg(b_val, e_val, c_val, sub)
+            overwritten += over
+            continue
+        if e_val == b_val:
+            continue                                    # not edited here: keep current
+        if c_val != b_val and c_val != e_val:
+            overwritten.append(sub)                     # changed elsewhere too: the window wins
+        merged[key] = e_val
+    return merged, overwritten

@@ -1027,6 +1027,10 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "core.security.security_ui_cmd"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "core.security.security_ui_port"
     },
     {
