@@ -1,6 +1,9 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- APRS, User-DB: Standort und Entfernung von APRS-Stationen (Funk und APRS-IS) trägt PoPT jetzt immer in die
+  User-DB ein, nicht mehr nur bei offenem APRS-Monitor. Nur gültige Rufzeichen mit vorhandenem Eintrag, je
+  Rufzeichen höchstens alle 10 Minuten; Objekte und Items zählen nicht (ihre Position ist nicht die des Absenders).
 - Schrift für Packet-Text: Alle Texte mit Packet-Inhalt stehen in einer Festbreitenschrift mit guter
   Unicode-Abdeckung, damit ASCII-Art ihre Spalten behält. Das gilt für Lesebereich, Vorschau, Verfasser,
   Signaturen, Monitor, QSO, Converse, BBS/PMS, PRP-Logs, Stationstexte, Baken und Ähnliches; auch das
