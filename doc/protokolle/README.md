@@ -45,6 +45,7 @@ owners: `INDEX.md`.
 | `bbs_fwdneg.md` | BBS forward negotiation FWDNEG between two PoPT BBS (draft, not built yet) |
 | `bbs_mail_fusszeile.md` | BBS mail footer: human and machine line at the end of mails made at this station (spec, not built yet) |
 | `bbs_mail_import.md` | BBS mail import file: format, store before remove, format errors, sysop PN |
+| `fern_gui.md` | Fern-GUI: the GUI as remote control of the core over HTTPS (`gui/1`, draft S3.0, not built) |
 | `mqtt.md` | MQTT – experimental, not active (planned framework) |
 | `INDEX.md` | index of all protocols with gaps and owners |
 
