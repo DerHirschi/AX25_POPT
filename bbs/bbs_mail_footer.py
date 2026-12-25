@@ -6,6 +6,7 @@ A pure module: no Tk, no network, no DB, no config object; it reads nothing by i
     strip_footer(body)                                               the body without its last block
     parse_footer(body)                                               {v, sw, cs, f, a} (valid fields) or None
     check_extra(text)                                                the sysop line, or '' if it is invalid
+    has_7plus_code(text)                                             a line starts with go_7+. / stop_7+. (3.2)
 
 Block (spec 2.1):  [CR] CR sep CR human CR [machine CR] [extra CR]
     sep      40 dashes
@@ -58,6 +59,18 @@ def check_extra(text) -> str:
     if set(text.replace(' ', '')) == {'-'}:
         return ''
     return text
+
+
+_7PLUS_STARTS = ('go_7+.', 'stop_7+.')
+
+
+def has_7plus_code(text) -> bool:
+    """ spec 3.2 / E11: a line that, after leading spaces, starts with go_7+. or stop_7+. (any case); a marker in
+        the middle of a line does not count. Line ends CR, LF or CRLF """
+    for line in str(text or '').replace('\r\n', '\n').replace('\r', '\n').split('\n'):
+        if line.lstrip(' ').lower().startswith(_7PLUS_STARTS):
+            return True
+    return False
 
 
 def _parse_machine(line: str):
@@ -179,7 +192,8 @@ def wanted(cfg, kind: str, typ: str) -> bool:
 
 def add_footer(body, *, cfg, ver, cs, feats, auto=False, kind, typ):
     """ spec 3.1 / 3.3: the body with exactly one block at the end (a block already there is replaced); the body
-        unchanged when switched off for this kind/type or when VER is of a wrong form (one ERROR line) """
+        unchanged when switched off for this kind/type, when the text (without its block) carries 7PLUS code
+        (3.2 / E11, no log line) or when VER is of a wrong form (one ERROR line) """
     body = '' if body is None else str(body)
     if not wanted(cfg, kind, typ):
         return body
@@ -187,6 +201,8 @@ def add_footer(body, *, cfg, ver, cs, feats, auto=False, kind, typ):
     if not block:
         return body
     base = strip_footer(body)
+    if has_7plus_code(base):
+        return body                 # E11: 7PLUS stays as it is, no block, no log line
     if not base:
         return block
     if base.endswith(CR + CR):

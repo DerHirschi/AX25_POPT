@@ -129,6 +129,17 @@ class TestOwnPaths(unittest.TestCase):
         self.assertEqual(self.bbs.new_own_msg({'message_type': 'P', 'msg': body}, 'user'), 41)
         self.assertEqual(self.stored()[-1], body)
 
+    def test_7plus_rule_is_the_line_start(self):
+        """ KOORDINATION R64 (spec E11): a line starting with go_7+. or stop_7+. after spaces, any case - one rule,
+            in bbs_mail_footer; counter: a marker in the middle of a line gets the block """
+        for body in (b'a\r  STOP_7+. (A.7PL/7F)\r', b'a\n go_7+. 001 of 001\nb'):
+            with self.subTest(body=body):
+                self.assertEqual(self.bbs.new_own_msg({'message_type': 'P', 'msg': body}, 'user') and self.stored()[-1],
+                                 body)
+        mid_line = b'see the file x go_7+. y and stop_7+. z'
+        self.bbs.new_own_msg({'message_type': 'P', 'msg': mid_line}, 'user')
+        one_block(self, self.stored()[-1], mid_line, auto=False)
+
     def test_bytes_kept_whatever_charset(self):
         raw = bytes(range(0x80, 0x100)) + b'\r'
         body = self.bbs.new_own_msg({'message_type': 'P', 'msg': raw}, 'user') and self.stored()[-1]
