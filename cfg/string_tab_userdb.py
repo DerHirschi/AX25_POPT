@@ -934,4 +934,12 @@ STR_TABLE_USERDB = {
         'Troppi partner di sincronizzazione.', 'Слишком много партнёров синхронизации.', 'Забагато партнерів синхронізації.',
         'Demasiados socios de sincronización.',
     ),
+    'uds_err_save': (
+        'Sync-Partnerdatei konnte nicht geschrieben werden, nichts geändert.', 'Sync partner file could not be written, nothing changed.',
+        'Sync-partnerbestand kon niet worden geschreven, niets gewijzigd.', "Le fichier des partenaires n'a pas pu être écrit, rien n'est modifié.",
+        'Soubor partnerů synchronizace nelze zapsat, nic se nezměnilo.', 'Nie można zapisać pliku partnerów synchronizacji, nic nie zmieniono.',
+        'Não foi possível escrever o ficheiro de parceiros, nada foi alterado.', 'Impossibile scrivere il file dei partner, nulla è cambiato.',
+        'Не удалось записать файл партнёров синхронизации, ничего не изменено.', 'Не вдалося записати файл партнерів синхронізації, нічого не змінено.',
+        'No se pudo escribir el archivo de socios, no se cambió nada.',
+    ),
 }

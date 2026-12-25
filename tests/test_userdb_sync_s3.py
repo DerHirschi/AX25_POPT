@@ -178,7 +178,7 @@ class TestHub(Base):
         wire(self.a, self.b)                                              # B has no key: unsigned answer
         self.a.hub.fetch('MD2BBB', full=True)
         self.assertEqual(self.a.hub.reviews(), [])
-        self.assertIn((('userdb', 'sync_reject'), {'call': 'MD2BBB', 'by': 'uds1', 'why': 'signature'}),
+        self.assertIn((('userdb', 'sync_reject'), {'call': 'MD2BBB', 'by': 'uds1', 'why': 'signature', 'n': 1}),
                       self.a.audit)
         self.b.partners.set_key('MD1AAA', KEY)
         self.clock.t += 2 * session.FULL_EVERY_S
@@ -284,6 +284,79 @@ class TestHub(Base):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class TestSecurity27(Base):
+    """ SECURITY>USERDB-27: SOLL 1 throttled reject audit, SOLL 2 memory = file, SOLL 3 broken file aside and keys
+        expected, KANN 1 stale REQ / offer refused """
+
+    def rejects(self, st):
+        return [k for a, k in st.audit if a == ('userdb', 'sync_reject')]
+
+    def test_reject_audit_throttled(self):
+        self.a.partners.set_key('MD2BBB', KEY)
+        wire(self.a, self.b)
+        bad = uds1.encode('REQ', 'MD2BBB', int(self.clock()), {'since': '0'}, key=bytes.fromhex('00' * 32))
+        for _ in range(1000):
+            self.a.hub.on_payload('MD2BBB', bad, True)
+        self.assertEqual([k['n'] for k in self.rejects(self.a)], [1])
+        self.clock.t += session.REJECT_AUDIT_S
+        self.a.hub.on_payload('MD2BBB', bad, True)
+        self.assertEqual([k['n'] for k in self.rejects(self.a)], [1, 1000])
+        self.a.hub.on_payload('MD9ZZZ', bad, True)                       # another (partner, why): at once
+        self.assertEqual(len(self.rejects(self.a)), 3)
+
+    def test_failed_write_changes_nothing(self):
+        from unittest import mock
+        p = self.a.partners
+        with open(p.path, 'rb') as f:
+            before = f.read()
+        for op, args in ((p.set_key, ('MD2BBB', KEY)), (p.set_partner, ('MD3CCC',)), (p.remove, ('MD2BBB',)),
+                         (p.clear_key, ('MD2BBB',))):
+            with self.subTest(op.__name__), \
+                    mock.patch('UserDB.sync.keys.write_file_atomic', side_effect=OSError('full')), \
+                    self.assertLogs('PoPT', 'ERROR'):
+                with self.assertRaises(keys.KeyError_) as cm:
+                    op(*args)
+                self.assertEqual(cm.exception.reason, 'save')
+            with open(p.path, 'rb') as f:
+                self.assertEqual(f.read(), before)
+            self.assertEqual(p.list(), keys.SyncPartners(p.path).list())
+
+    def test_broken_file_kept_aside_and_keys_expected(self):
+        p = self.a.partners
+        p.set_key('MD2BBB', KEY)
+        with open(p.path, 'w', encoding='utf-8') as f:
+            f.write('{kaputt')
+        with self.assertLogs('PoPT', 'WARNING'):
+            again = keys.SyncPartners(p.path)
+        self.assertTrue(again.load_failed)
+        aside = [n for n in os.listdir(os.path.dirname(p.path)) if '.broken-' in n]
+        self.assertEqual(len(aside), 1)
+        again.set_partner('MD2BBB')
+        self.assertFalse(again.accepts('MD2BBB'))                         # no key yet: refused
+        again.set_key('MD2BBB', KEY)
+        self.assertTrue(again.accepts('MD2BBB'))
+        with open(os.path.join(os.path.dirname(p.path), aside[0]), encoding='utf-8') as f:
+            self.assertEqual(f.read(), '{kaputt')                       # not overwritten
+        # counter check: a sound file - a new partner without key is accepted as before
+        sound = keys.SyncPartners(p.path)
+        self.assertFalse(sound.load_failed)
+        sound.set_partner('MD3CCC')
+        self.assertTrue(sound.accepts('MD3CCC'))
+
+    def test_stale_request_and_offer_refused(self):
+        self.put(self.a, 'MD6XYZ', name='Otto')
+        wire(self.a, self.b)
+        old = int(self.clock()) - session.FRESH_S - 1
+        self.b.hub.on_payload('MD1AAA', uds1.encode('REQ', 'MD1AAA', old, {'since': '0'}), True)
+        self.assertEqual(uds1.decode(self.b.out[-1]).params.get('why'), 'header')
+        recs, _m, to = merge.export_delta(self.a.db, 0)
+        for part in uds1.encode_parts('DATA', 'MD1AAA', old, {'r': f'1-{to}'}, recs):
+            self.b.hub.on_payload('MD1AAA', part, True)
+        self.assertEqual(self.b.hub.reviews(), [])
+        self.assertEqual(self.a.hub.offer('MD2BBB'), '')                   # fresh offer: taken
+        self.assertEqual(len(self.b.hub.reviews()), 1)
 
 
 class TestUdbFile(Base):

@@ -13,13 +13,17 @@ the keys may not):
 - key_expected: once a key was set for a partner it stays True until the sysop clears the key on purpose. If the
   file breaks and the key is gone, the partner is refused (E2) instead of syncing without a signature.
 
-A broken file: WARNING, no partners (nothing is synced until the sysop registers again). Tk-free.
+A broken file: WARNING, it is moved aside as <file>.broken-<ts> (the old keys stay for the sysop), no partners, and
+partners registered from then on expect a key until the sysop sets or clears one (load_failed; "an error never
+means allowed"). Every change is written to a copy first and taken over only when the file is written. Tk-free.
 """
 import json
 import os
 import re
+import copy
 import secrets
 import threading
+import time
 
 from cfg.cfg_fnc import write_file_atomic
 from cfg.constant import CFG_data_path
@@ -64,6 +68,7 @@ class SyncPartners:
     def __init__(self, path: str = ''):
         self.path = path or os.path.join(CFG_data_path, KEYS_FILE)
         self._lock = threading.Lock()
+        self.load_failed = False            # the file was broken at start: new partners expect a key (SOLL 3)
         self._partners = self._load()
 
     # ------------------------------------------------------------------ file
@@ -74,8 +79,15 @@ class SyncPartners:
         except FileNotFoundError:
             return {}
         except (OSError, ValueError) as e:
+            self.load_failed = True
+            aside = f'{self.path}.broken-{int(time.time())}'
+            try:
+                os.replace(self.path, aside)        # keep the old keys for the sysop, never overwrite them
+            except OSError:
+                aside = ''
             logger.warning(f"User-DB sync: {os.path.basename(self.path)} not readable ({type(e).__name__}), "
-                           f"no sync partners until they are registered again")
+                           f"no sync partners until they are registered again"
+                           + (f"; kept as {os.path.basename(aside)}" if aside else ''))
             return {}
         out = {}
         partners = raw.get('partners') if isinstance(raw, dict) else None
@@ -94,9 +106,17 @@ class SyncPartners:
             out[call] = ent
         return out
 
-    def _save(self):
-        data = json.dumps({'v': 1, 'partners': self._partners}, sort_keys=True, indent=1).encode('utf-8')
-        write_file_atomic(self.path, lambda f: f.write(data), mode=0o600)
+    def _commit(self, partners: dict):
+        """ under the lock: writes partners (a changed copy) and takes it over only when the file is written -
+            memory and file never differ (SOLL 2); a failed write -> KeyError_('save'), nothing changed """
+        data = json.dumps({'v': 1, 'partners': partners}, sort_keys=True, indent=1).encode('utf-8')
+        try:
+            write_file_atomic(self.path, lambda f: f.write(data), mode=0o600)
+        except OSError as ex:
+            logger.error(f"User-DB sync: {os.path.basename(self.path)} not written ({type(ex).__name__}), "
+                         f"change not taken")
+            raise KeyError_('save')
+        self._partners = partners
 
     # ------------------------------------------------------------------ partners
     def set_partner(self, call, cap: str = DEFAULT_CAP, enabled: bool = True) -> str:
@@ -107,17 +127,20 @@ class SyncPartners:
         with self._lock:
             if call not in self._partners and len(self._partners) >= PARTNERS_MAX:
                 raise KeyError_('full')
-            ent = self._partners.setdefault(call, {'key': '', 'key_expected': False})
+            new = copy.deepcopy(self._partners)
+            ent = new.setdefault(call, {'key': '', 'key_expected': self.load_failed})
             ent['cap'], ent['enabled'] = cap, bool(enabled)
-            self._save()
+            self._commit(new)
         return call
 
     def remove(self, call) -> bool:
         call = norm_call(call)
         with self._lock:
-            if self._partners.pop(call, None) is None:
+            if call not in self._partners:
                 return False
-            self._save()
+            new = copy.deepcopy(self._partners)
+            del new[call]
+            self._commit(new)
         return True
 
     def get(self, call) -> dict:
@@ -148,11 +171,11 @@ class SyncPartners:
         """ stores the key of a registered partner (normalized); from now on its signature is mandatory """
         call, key = norm_call(call), norm_key(key)
         with self._lock:
-            ent = self._partners.get(call)
-            if ent is None:
+            if call not in self._partners:
                 raise KeyError_('not-partner')
-            ent['key'], ent['key_expected'] = key, True
-            self._save()
+            new = copy.deepcopy(self._partners)
+            new[call]['key'], new[call]['key_expected'] = key, True
+            self._commit(new)
         return call
 
     def new_key(self, call) -> str:
@@ -165,11 +188,11 @@ class SyncPartners:
         """ the sysop removes the key on purpose: no signature expected any more """
         call = norm_call(call)
         with self._lock:
-            ent = self._partners.get(call)
-            if ent is None:
+            if call not in self._partners:
                 return False
-            ent['key'], ent['key_expected'] = '', False
-            self._save()
+            new = copy.deepcopy(self._partners)
+            new[call]['key'], new[call]['key_expected'] = '', False
+            self._commit(new)
         return True
 
     def key_bytes(self, call):

@@ -36,6 +36,9 @@ REVIEW_RECORDS_MAX = 5000       # records collected into one review over m=1 fol
 FOLLOW_UPS_MAX = 20             # m=1 answers fetched on per fetch
 FULL_EVERY_S = 3600.0           # a full sync (since=0) per partner at most once an hour (5.1)
 SERVE_FULL_EVERY_S = 3600.0     # the same as deliverer
+REJECT_AUDIT_S = 60.0           # sync_reject audit lines per (partner, why)
+REJECT_KEYS_MAX = 1000
+FRESH_S = 86400                 # REQ and offers: |base-ts - now| at most this (replay, SECURITY>USERDB-27 KANN 1)
 IDLE, REQUESTED, RECEIVING = 'idle', 'requested', 'receiving'
 
 # error keys of fetch() / offer() / apply() (facade JobFailed)
@@ -88,6 +91,7 @@ class SyncHub:
         self._reviews: Dict[int, Review] = {}
         self._ids = itertools.count(1)
         self.delivered_since: Dict[str, int] = {}       # offer: what we last offered to a partner (in memory)
+        self._reject_seen: Dict[tuple, tuple] = {}      # (partner, why) -> (time of the last audit line, count since)
 
     # ------------------------------------------------------------------ helpers
     def _audit(self, action: str, partner: str, **detail):
@@ -131,8 +135,20 @@ class SyncHub:
         self._send(partner, link, data)
 
     def _reject(self, partner: str, link: _Link, why: str, nak: bool = True):
+        """ one audit line per (partner, why) and REJECT_AUDIT_S at most, with the count since the last one
+            (a forged call with garbage must not fill the audit archive; SECURITY>USERDB-27 SOLL 1) """
         link.last_error = why
-        self._audit('reject', partner, why=why)
+        now = self._clock()
+        last, count = self._reject_seen.get((partner, why), (None, 0))
+        count += 1
+        if last is None or now - last >= REJECT_AUDIT_S or now < last:
+            self._audit('reject', partner, why=why, n=count)
+            self._reject_seen[(partner, why)] = (now, 0)
+            if len(self._reject_seen) > REJECT_KEYS_MAX:
+                for key in sorted(self._reject_seen, key=lambda k: self._reject_seen[k][0])[:REJECT_KEYS_MAX // 2]:
+                    self._reject_seen.pop(key, None)
+        else:
+            self._reject_seen[(partner, why)] = (last, count)
         if nak:
             self._nak(partner, link, why)
 
@@ -200,6 +216,11 @@ class SyncHub:
             if self._norm(msg.sender).split('-')[0] != partner.split('-')[0]:
                 self._reject(partner, link, 'header')
                 return
+            fresh = abs(msg.base_ts - self._clock()) <= FRESH_S
+            if msg.kind == 'REQ' or (msg.kind == 'DATA' and link.state == IDLE):
+                if not fresh:                               # a replayed request / offer
+                    self._reject(partner, link, 'header')
+                    return
             if msg.kind == 'REQ':
                 self._serve(partner, link, msg)
             elif msg.kind == 'DATA' and link.state in (REQUESTED, RECEIVING):

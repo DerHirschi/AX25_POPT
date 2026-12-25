@@ -12,6 +12,7 @@ role admin: syncing writes public user DB fields after a preview, and the partne
     command udbsync.key_clear(call)
     command udbsync.fetch(call, full=False)    REQ to the linked partner (PRP OPT 29)
     command udbsync.offer(call)                our changes to the partner, it decides there
+    query   udbsync.status()                   {keys_load_failed}
     query   udbsync.reviews()                  open previews [{id, partner, kind, n, summary, skipped, ts}]
     query   udbsync.review(id, offset=0)       {items, total, more, gone}: REVIEW_PAGE rows of a preview (gone:
                                                    applied, dropped or unknown)
@@ -65,7 +66,7 @@ def _keys_op(fnc, *args):
         return fnc(*args)
     except KeyError_ as ex:
         raise JobFailed({'call': 'uds_err_call', 'key': 'uds_err_key', 'cap': 'uds_err_cap', 'full': 'uds_err_full',
-                         'not-partner': 'uds_not_partner'}.get(ex.reason, 'uds_err_call'))
+                         'not-partner': 'uds_not_partner', 'save': 'uds_err_save'}.get(ex.reason, 'uds_err_call'))
 
 
 def _text(value) -> str:
@@ -145,6 +146,13 @@ def _offer(core, call):
         raise JobFailed(error)
 
 
+@query('udbsync.status', role='admin', local_only=True)
+def _status(core):
+    """ {keys_load_failed}: the partner/key file was broken at start (moved aside; partners registered since then
+        expect a key) - the window shows it """
+    return {'keys_load_failed': bool(getattr(_hub(core).partners, 'load_failed', False))}
+
+
 @query('udbsync.reviews', role='admin', local_only=True)
 def _reviews(core):
     """ the open previews: [{id, partner, kind (fetch/offer), n, summary {action: count}, skipped, ts}] """
@@ -165,7 +173,7 @@ def _review(core, id, offset):          # noqa: A002 (the facade's argument name
     if rev is None:
         return {'items': [], 'total': 0, 'more': False, 'gone': True}      # applied, dropped or never there
     if not 0 <= offset <= len(rev.items):
-        raise ValueError('offset')
+        raise JobFailed('uds_no_review')
     page = rev.items[offset:offset + REVIEW_PAGE]
     return {'items': [[_text(it.call), _text(it.key), _text(it.value), _text(it.old_value), _text(it.src),
                        _text(it.old_src), _text(it.action), bool(it.new_entry)] for it in page],

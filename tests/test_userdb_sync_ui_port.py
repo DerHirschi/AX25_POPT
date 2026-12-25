@@ -18,7 +18,7 @@ from ui_port_area_check import AreaContract
 from UserDB.sync import hub as hub_mod
 
 KEY = 'c0ffee00' * 8
-NAMES_Q = ('udbsync.partners', 'udbsync.reviews', 'udbsync.review')
+NAMES_Q = ('udbsync.partners', 'udbsync.status', 'udbsync.reviews', 'udbsync.review')
 NAMES_C = ('udbsync.partner_set', 'udbsync.partner_remove', 'udbsync.key_new', 'udbsync.key_set',
            'udbsync.key_clear', 'udbsync.fetch', 'udbsync.offer', 'udbsync.apply',
            'udbsync.discard')
@@ -152,6 +152,18 @@ class TestFacade(Base):
         self.assertEqual(self.admin.query('udbsync.reviews'), [])
         self.assertGreater(self.admin.query('udbsync.partners')[0]['cursor'], 0)
         self.assertFalse(self.run_cmd('udbsync.apply', id=rev['id'])['ok'])        # gone after apply
+
+    def test_status_and_review_offset(self):
+        self.assertEqual(self.admin.query('udbsync.status'), {'keys_load_failed': False})
+        self.assertEqual(self.admin.query('udbsync.review', id=99)['gone'], True)
+
+    def test_save_error_key(self):
+        self.run_cmd('udbsync.partner_set', call='MD2BBB')
+        with mock.patch('UserDB.sync.keys.write_file_atomic', side_effect=OSError('full')), \
+                self.assertLogs('PoPT', 'ERROR'):
+            done = self.run_cmd('udbsync.key_set', call='MD2BBB', key=KEY)
+        self.assertEqual(done['error'], 'uds_err_save')
+        self.assertFalse(self.admin.query('udbsync.partners')[0]['key_set'])
 
     def test_apply_selected_checked(self):
         for bad in (['x'], [True], list(range(5001))):
