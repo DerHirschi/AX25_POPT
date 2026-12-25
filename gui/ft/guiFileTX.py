@@ -17,7 +17,7 @@ import tkinter as tk
 from tkinter import filedialog as fd
 from tkinter import ttk
 
-from ax25.ax25_ft import ft_zip
+import ax25.ax25_ft.ft_zip as ft_zip          # pure (IMPORT_PURE): the scan sees the module, not the package
 from cfg.constant import FT_MODES
 from gui.ft import ft_view
 from gui.ft.ft_rowtip import RowTip

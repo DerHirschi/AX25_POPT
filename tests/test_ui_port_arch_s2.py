@@ -147,6 +147,7 @@ IMPORT_PURE = frozenset((
     'core.statistics.retention_rules', 'core.statistics.audit_export_rules',   # pure parts of compaction/audit_export
     'ax25.ax25_util.mh_retention',                          # MH limits (pure part of ax25MHList, STATISTIK-77)
     'core.statistics.scrub',                                # cleaning of log/audit texts (route audit CSV)
+    'ax25.ax25_ft.ft_fmt', 'ax25.ax25_ft.ft_zip',           # FT formats, ZIP name/check (FT windows, R58)
 ))
 IMPORT_ALLOWED = IMPORT_ALLOWED_LEGACY | IMPORT_PURE
 IMPORT_ALLOWED_PREFIXES = ('core.ui_port', 'cfg.string_tab', 'cfg.schema')    # facade, texts, schemas

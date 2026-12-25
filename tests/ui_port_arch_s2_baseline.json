@@ -109,12 +109,6 @@
  "gui/dama/model.py": {
   "runtime_import": 2
  },
- "gui/ft/ft_view.py": {
-  "runtime_import": 1
- },
- "gui/ft/guiFileTX.py": {
-  "runtime_import": 1
- },
  "gui/guiDualPortMon.py": {
   "runtime_import": 1
  },
