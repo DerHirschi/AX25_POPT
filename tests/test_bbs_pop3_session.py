@@ -131,6 +131,17 @@ class TestLogin(unittest.TestCase):
             self.assertTrue(s.handle(b'CAPA').data.startswith(b'+OK'))
         self.assertTrue(s.handle(b'XYZZY').close)
 
+    def test_login_resets_errors(self):
+        """ BBS-137: in AUTHORIZATION only the successful login resets the count; after it 'in a row' again """
+        s = ps.Pop3Session(context(), FAKE_IP)
+        for _ in range(4):
+            s.handle(b'XYZZY')
+        login(s)
+        self.assertEqual(s.state, ps.TRANSACTION)
+        for _ in range(4):
+            self.assertFalse(s.handle(b'XYZZY').close)
+        self.assertTrue(s.handle(b'XYZZY').close)
+
     def test_login_fail_always_reported(self):
         """ BBS-133 (a): the one report per connection never covers login_fail """
         ctx = context()
