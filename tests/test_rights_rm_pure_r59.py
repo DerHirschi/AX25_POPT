@@ -92,9 +92,13 @@ class TestOldNames(unittest.TestCase):
             self.assertFalse(rm.remote_control_locked())
 
     def test_default_db_follows_userdbmain(self):
-        sentinel = object()
+        from UserDB import UserDBmain
+        sentinel, made = object(), object()
         with patch('UserDB.UserDBmain.USER_DB', sentinel):
-            self.assertIs(rm._default_db(), sentinel)
+            self.assertIs(rm._default_db(), sentinel)           # a patch wins
+        with patch.object(UserDBmain, 'get_user_db', return_value=made):
+            self.assertNotIn('USER_DB', vars(UserDBmain))
+            self.assertIs(rm._default_db(), made)               # else the DB made at its first use
 
 
 class TestRemoteLockFailClosed(unittest.TestCase):

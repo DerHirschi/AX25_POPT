@@ -60,9 +60,11 @@ def _cfg():
 
 
 def _default_db():
-    """ The process's User-DB (UserDB.UserDBmain; late: UserDBmain imports the rights at its first use) """
-    from UserDB.UserDBmain import USER_DB
-    return USER_DB
+    """ The process's User-DB: get_user_db() of UserDB.UserDBmain (made at its first use, USERDB-77); a USER_DB
+        set on that module (a test's patch) wins, like the old from-import """
+    from UserDB import UserDBmain
+    db = vars(UserDBmain).get('USER_DB', _UNSET)
+    return UserDBmain.get_user_db() if db is _UNSET else db
 
 
 def __getattr__(name: str):
