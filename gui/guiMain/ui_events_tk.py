@@ -239,9 +239,9 @@ class TkUiCollector:
             else:
                 # a window without UI client (its making failed): the save must not get lost - over core_boot, the
                 # one place of the window with the live core (KOORDINATION>GUI-181)
-                boot = getattr(self._gui, 'core_boot', None)
-                if boot is not None:
-                    boot.save_without_client()
+                save = getattr(getattr(self._gui, 'core_boot', None), 'save_without_client', None)
+                if callable(save):
+                    save()
                 else:
                     logger.error("UI events: no UI client and no core: the config save requested by the core is lost")
 
@@ -312,10 +312,11 @@ class TkUiCollector:
                       f"UI events: {f.get('dropped', 0)} lost, the window reads the state again")
         self._call('ch_status_update')
         self._call('conn_btn_update')
-        api = getattr(getattr(self._gui, '_popt_handler', None), 'api', None)
-        get_dx = getattr(api, 'get_dxAlarm', None)
-        if callable(get_dx):
-            self._ev_alarm({'name': 'dx', 'on': bool(get_dx())})
+        # S2 (KOORDINATION>GUI-182): the DX alarm from the snapshot core_state (CORE-103), not from the core's api
+        from gui.guiMain.ui_access import snapshot
+        state = snapshot(self._gui, 'core_state')
+        if state is not None and 'dx_alarm' in state:
+            self._ev_alarm({'name': 'dx', 'on': bool(state.get('dx_alarm'))})
 
     def _ev_prp(self, f: dict):
         kind, uid = f.get('kind'), f.get('uid')

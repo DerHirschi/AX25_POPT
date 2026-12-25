@@ -243,7 +243,6 @@
   "runtime_import": 2
  },
  "gui/guiMain/frames/side_global.py": {
-  "get_PH_mainGUI": 1,
   "live_singletons": 1,
   "runtime_import": 2
  },
