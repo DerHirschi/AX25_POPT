@@ -15,6 +15,7 @@ from cfg.mail_srv_cfg import POP3_NUMBERS, check_pop3, getNew_pop3_cfg
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab
 from gui.bbs_gui.bbs_settings.bbs_link import when_done
+from gui.gui_classes.guiCL_tooltip import attach_texts
 
 NUM_FIELDS = ('max_conn', 'max_conn_ip', 'max_msgs', 'max_size', 'idle_auth', 'idle_trans')
 KB = 1024
@@ -33,6 +34,7 @@ class BBSMailSrvSettings(ttk.Frame):
         self.errors = []
         self.save_note = ''
         self._vars = {}
+        self._tips = []
         self._build()
         self._fill(self._cfg)
         self.reload()
@@ -58,16 +60,19 @@ class BBSMailSrvSettings(ttk.Frame):
         v['bind'] = tk.StringVar(self)
         v['port'] = tk.StringVar(self)
         ttk.Label(srv, text=t('mailsrv_bind')).grid(row=1, column=0, sticky=tk.W, padx=6)
-        ttk.Entry(srv, textvariable=v['bind'], width=18).grid(row=1, column=1, sticky=tk.W)
+        self._tip(ttk.Entry(srv, textvariable=v['bind'], width=18), 'bind').grid(row=1, column=1, sticky=tk.W)
         ttk.Label(srv, text=t('mailsrv_port')).grid(row=1, column=2, sticky=tk.W, padx=(12, 2))
-        ttk.Spinbox(srv, from_=0, to=65535, width=7, textvariable=v['port']).grid(row=1, column=3, sticky=tk.W)
+        self._tip(ttk.Spinbox(srv, from_=0, to=65535, width=7, textvariable=v['port']), 'port') \
+            .grid(row=1, column=3, sticky=tk.W)
         for row, key in ((2, 'tls_cert'), (3, 'tls_key')):
             v[key] = tk.StringVar(self)
             ttk.Label(srv, text=t('mailsrv_' + key)).grid(row=row, column=0, sticky=tk.W, padx=6)
-            ttk.Entry(srv, textvariable=v[key], width=48).grid(row=row, column=1, columnspan=3, sticky='we', pady=1)
+            self._tip(ttk.Entry(srv, textvariable=v[key], width=48), key) \
+                .grid(row=row, column=1, columnspan=3, sticky='we', pady=1)
         v['allow_plain'] = tk.BooleanVar(self)
-        ttk.Checkbutton(srv, text=t('mailsrv_allow_plain'), variable=v['allow_plain'],
-                        command=self._plain_note).grid(row=4, column=0, columnspan=4, sticky=tk.W, padx=6, pady=2)
+        self._tip(ttk.Checkbutton(srv, text=t('mailsrv_allow_plain'), variable=v['allow_plain'],
+                                  command=self._plain_note), 'allow_plain') \
+            .grid(row=4, column=0, columnspan=4, sticky=tk.W, padx=6, pady=2)
         self._plain_lbl = ttk.Label(srv, text='', wraplength=520, justify=tk.LEFT)
         self._plain_lbl.grid(row=5, column=0, columnspan=4, sticky=tk.W, padx=6)
         v['dele_mode'] = tk.StringVar(self, value='trash')
@@ -75,8 +80,8 @@ class BBSMailSrvSettings(ttk.Frame):
         dele.grid(row=6, column=0, columnspan=4, sticky=tk.W, padx=6, pady=(2, 6))
         ttk.Label(dele, text=t('mailsrv_dele')).pack(side=tk.LEFT)
         for mode in ('trash', 'read'):
-            ttk.Radiobutton(dele, text=t('mailsrv_dele_' + mode), value=mode,
-                            variable=v['dele_mode']).pack(side=tk.LEFT, padx=(6, 0))
+            self._tip(ttk.Radiobutton(dele, text=t('mailsrv_dele_' + mode), value=mode, variable=v['dele_mode']),
+                      'dele_' + mode).pack(side=tk.LEFT, padx=(6, 0))
         srv.columnconfigure(1, weight=1)
 
         for row, key in enumerate(NUM_FIELDS):
@@ -85,8 +90,8 @@ class BBSMailSrvSettings(ttk.Frame):
             if key == 'max_size':
                 low, high = low // KB, high // KB
             ttk.Label(lim, text=t('mailsrv_' + key)).grid(row=row, column=0, sticky=tk.W, padx=6, pady=1)
-            ttk.Spinbox(lim, from_=low, to=high, width=7, textvariable=v[key]).grid(row=row, column=1, sticky=tk.W,
-                                                                                  padx=(0, 6))
+            self._tip(ttk.Spinbox(lim, from_=low, to=high, width=7, textvariable=v[key]), key) \
+                .grid(row=row, column=1, sticky=tk.W, padx=(0, 6))
         self._build_users()
 
     def _build_users(self):
@@ -130,6 +135,12 @@ class BBSMailSrvSettings(ttk.Frame):
         self._list.bind('<<TreeviewSelect>>', self._pick_user)
         self._rows = []
 
+    def _tip(self, widget, key: str):
+        """ GUI-340 item 5: the tooltip mailsrv_tip_<key> of a technical field; returns the widget """
+        text = self._getTabStr('mailsrv_tip_' + key)
+        if text and not text.startswith('mailsrv_tip_'):
+            self._tips.append(attach_texts(widget, text))
+        return widget
 
     # ------------------------------------------------------------------ form
     def _fill(self, cfg: dict):

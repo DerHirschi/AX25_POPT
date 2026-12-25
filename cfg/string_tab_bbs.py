@@ -870,6 +870,37 @@ _DE_EN = {
     'mailsrv_col_call': ('Rufzeichen', 'Call'),
     'mailsrv_col_access': ('Zugang', 'Access'),
     'mailsrv_col_pw': ('Passwort gesetzt', 'Password set'),
+    # GUI-340 item 5: tooltips of the technical fields
+    'mailsrv_tip_bind': ('Adresse, auf der POP3 lauscht. 127.0.0.1 = nur dieser Rechner; 0.0.0.0 oder :: = alle '
+                         'Netze (dann bitte TLS und eine Whitelist).',
+                         'Address POP3 listens on. 127.0.0.1 = this computer only; 0.0.0.0 or :: = every network '
+                         '(then please TLS and a whitelist).'),
+    'mailsrv_tip_port': ('TCP-Port von POP3 (1024-65535). 0 = nicht gesetzt, der Server startet nicht.',
+                         'TCP port of POP3 (1024-65535). 0 = not set, the server does not start.'),
+    'mailsrv_tip_tls_cert': ('PEM-Datei des Zertifikats für STLS. Leer = kein STLS.',
+                             'PEM file of the certificate for STLS. Empty = no STLS.'),
+    'mailsrv_tip_tls_key': ('PEM-Datei des privaten Schlüssels. Sie muss dir gehören und darf nur für dich lesbar '
+                            'sein (0600), sonst bleibt STLS aus.',
+                            'PEM file of the private key. It must be yours and readable by you only (0600), '
+                            'else STLS stays off.'),
+    'mailsrv_tip_allow_plain': ('Erlaubt USER/PASS ohne TLS auch von anderen Rechnern. Von localhost geht es immer.',
+                                'Allows USER/PASS without TLS from other computers too. From localhost it always '
+                                'works.'),
+    'mailsrv_tip_dele_trash': ('DELE im Mailprogramm legt die Mail in den Papierkorb der Box.',
+                               'DELE in the mail program moves the mail to the trash of the box.'),
+    'mailsrv_tip_dele_read': ('DELE markiert die Mail nur als abgeholt; in der Box bleibt sie.',
+                              'DELE only marks the mail as fetched; it stays in the box.'),
+    'mailsrv_tip_max_conn': ('Höchstzahl gleichzeitiger POP3-Verbindungen.', 'Most POP3 connections at a time.'),
+    'mailsrv_tip_max_conn_ip': ('Höchstzahl gleichzeitiger Verbindungen von einer Adresse.',
+                                'Most connections at a time from one address.'),
+    'mailsrv_tip_max_msgs': ('So viele Mails zeigt eine Sitzung höchstens; der Rest kommt beim nächsten Abruf.',
+                             'A session shows at most this many mails; the rest come with the next fetch.'),
+    'mailsrv_tip_max_size': ('Größte Mail mit Anhängen in kB; größere Anhänge werden weggelassen.',
+                             'Largest mail with attachments in kB; larger attachments are left out.'),
+    'mailsrv_tip_idle_auth': ('Sekunden ohne Eingabe vor dem Login, dann wird die Verbindung getrennt.',
+                              'Seconds without input before the login, then the connection is closed.'),
+    'mailsrv_tip_idle_trans': ('Sekunden ohne Eingabe nach dem Login (mindestens 600 nach RFC 1939).',
+                               'Seconds without input after the login (at least 600 by RFC 1939).'),
     'mailsrv_yes': ('ja', 'yes'),
     'mailsrv_no': ('nein', 'no'),
     'mailsrv_done': ('Gespeichert.', 'Saved.'),

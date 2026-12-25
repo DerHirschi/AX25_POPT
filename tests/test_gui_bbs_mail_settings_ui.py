@@ -71,6 +71,15 @@ class TestMailTabUi(unittest.TestCase):
         page.tk.call(*page.tk.splitlist(page._list.cget('yscrollcommand')), 0.25, 0.75)
         self.assertEqual(tuple(round(x, 2) for x in bars[0].get()), (0.25, 0.75))
 
+    def test_technical_fields_have_tips(self):
+        from cfg.string_tab_bbs import STR_TABLE_BBS
+        for lang in (0, 1):
+            page = self.page(lang)
+            texts = {tip[0]._text for tip in page._tips if tip[0] is not None}
+            self.assertEqual(len(page._tips), len(TIP_FIELDS))
+            for key in TIP_FIELDS:
+                self.assertIn(STR_TABLE_BBS['mailsrv_tip_' + key][lang], texts, key)
+
 
 if __name__ == '__main__':
     unittest.main()
