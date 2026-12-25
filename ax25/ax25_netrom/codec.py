@@ -13,9 +13,11 @@ This module holds no state. Fragment reassembly belongs to the L4 circuit
 (see ax25/ax25_netrom/l4.py), never to the decoder.
 """
 from __future__ import annotations
+import logging
 import string
 
-from cfg.logger_config import logger
+# the PoPT logger by name: no cfg.logger_config import, the module stays pure (S2 IMPORT_PURE, R58)
+logger = logging.getLogger('PoPT')
 
 NETROM_PID = 0xCF
 FLEXNET_PID = 0xCE

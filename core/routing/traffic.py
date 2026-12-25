@@ -20,11 +20,14 @@ Thread model: count() and minute_tick() run in the routing worker (holds db.lock
 snapshot is built there, too. The port counters are read lock-free from ax25Statistics.
 """
 from __future__ import annotations
+import logging
 import time
 from collections import deque
 
 from ax25.ax25_netrom import codec
-from cfg.logger_config import logger
+
+# the PoPT logger by name: no cfg.logger_config import, the module stays pure (S2 IMPORT_PURE, R58)
+logger = logging.getLogger('PoPT')
 
 KINDS = ('nodes', 'inp', 'l3rtt', 'nrr', 'l4ctl', 'l4data', 'ip', 'arp', 'flexnet')
 PAYLOAD_KINDS = frozenset(('l4data', 'ip'))

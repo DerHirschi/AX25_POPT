@@ -174,3 +174,7 @@ PARAM_LIMITS = dict(
 )
 # 0 (= automatic) or at least this
 PARAM_ZERO_OR_MIN = dict(link_pause_max=LINK_PAUSE_MIN, l4_node_gone=10)
+
+# statistics history (core/routing/history.py): upper bounds of the round trip classes 0..6 in 10 ms; class 7 is
+# everything above. Here so the GUI's pure helpers (history_stats) need not load the history writer.
+RTT_CLASSES = (10, 20, 50, 100, 200, 500, 1000)

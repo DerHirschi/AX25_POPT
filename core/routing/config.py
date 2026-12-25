@@ -25,7 +25,7 @@ import logging
 
 from cfg.constant import CLI_TYP_NODE
 from core.routing.bridge import getNew_bridge_cfg, normalize_bridge_cfg
-from core.routing.debug_log import getNew_debug_cfg, normalize_debug_cfg
+from core.routing.debug_cfg import getNew_debug_cfg, normalize_debug_cfg
 from core.routing.constants import DEFAULT_PARAMS, PARAM_LIMITS, PARAM_ZERO_OR_MIN, CODE_TYPES, LOCAL, LOCAL_M
 from core.routing.constants import LINK_PAUSE_IP, LINK_PAUSE_RADIO
 from core.routing.ip.ip_config import getNew_ip_cfg, normalize_ip_cfg

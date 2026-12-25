@@ -36,6 +36,7 @@ import threading
 from cfg.constant import CFG_logging_path
 from cfg.log_files import PrivateRotatingFileHandler
 # constants in core/routing/debug_const.py (the GUI imports them without the log, NETROM-121)
+from core.routing.debug_cfg import getNew_debug_cfg, normalize_debug_cfg  # noqa: F401 (kept here)
 from core.routing.debug_const import (CATEGORIES, DEBUG_LIMITS, DEBUG_SWITCHES, ENV_DEBUG, FRAME,  # noqa: F401
                                       MARK_MAX)
 
@@ -57,34 +58,6 @@ CHANGE_KINDS = {
     'l4': ('l4', logging.INFO), 'nrr': ('nrr', logging.INFO), 'check': ('check', logging.INFO),
     'cfg': ('cfg', logging.INFO), 'ip': ('ip', logging.INFO),
 }
-
-
-def getNew_debug_cfg() -> dict:
-    cfg = {key: value[0] for key, value in DEBUG_LIMITS.items()}
-    cfg.update(DEBUG_SWITCHES)
-    cfg.update(categories=[], frame_calls=[])
-    return cfg
-
-
-def normalize_debug_cfg(debug) -> dict:
-    debug = debug if isinstance(debug, dict) else {}
-    result = getNew_debug_cfg()
-    for key, (default, low, high) in DEBUG_LIMITS.items():
-        try:
-            value = int(debug.get(key, default))
-        except (TypeError, ValueError):
-            value = default
-        result[key] = max(low, min(high, value))
-    for key, default in DEBUG_SWITCHES.items():
-        result[key] = bool(debug.get(key, default))
-    result['categories'] = [c for c in CATEGORIES if c in set(debug.get('categories', []) or [])]
-    calls = set()
-    for call in list(debug.get('frame_calls', []) or []):
-        call = str(call or '').strip().upper()
-        if call:
-            calls.add(call)
-    result['frame_calls'] = sorted(calls)
-    return result
 
 
 def env_categories(value: str | None = None) -> set:

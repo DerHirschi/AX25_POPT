@@ -21,7 +21,7 @@ from core.routing.bridge import CLASSES
 from core.routing.config import (AUTO_LIMITS, AXIP_SHARE_LIMITS, CTEXT_HOLD_MAX, FLAP_DAMP_LIMITS, BEACON_LIMITS, CHECK_LIMITS, getNew_link_cfg, getNew_routing_cfg,
                                  normalize_routing_cfg)
 from core.routing.constants import PARAM_LIMITS
-from core.routing.debug_log import CATEGORIES, DEBUG_LIMITS
+from core.routing.debug_const import CATEGORIES, DEBUG_LIMITS
 from core.routing.ip.ip_config import LIMITS_RANGE
 from core.routing.param_doc_tr import TR
 
