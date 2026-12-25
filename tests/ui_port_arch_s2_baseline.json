@@ -271,9 +271,6 @@
   "live_derived": 4,
   "runtime_import": 3
  },
- "gui/settings/port_settings/link_model.py": {
-  "runtime_import": 1
- },
  "gui/station_monitor/model.py": {
   "live_handed": 2,
   "runtime_import": 2
