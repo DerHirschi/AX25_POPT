@@ -60,3 +60,9 @@ def wx_keep_days_of(aprs_cfg) -> int:
     except (AttributeError, TypeError, ValueError):
         return WX_KEEP_DAYS_DEFAULT
     return max(0, days)
+
+
+def beacon_text_one_line(text) -> str:
+    """ N162 (5), user decision 25.12. via coordination: line breaks in an APRS beacon text become one space
+    each (CR LF counts as one); before, the beacon sent a CR inside the comment, the settings dropped them """
+    return str(text or '').replace('\r\n', ' ').replace('\n', ' ').replace('\r', ' ')

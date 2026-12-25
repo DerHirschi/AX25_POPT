@@ -1,6 +1,8 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- APRS-Baken, geändertes Sendeverhalten: Zeilenumbrüche im Bakentext (auch aus $-Variablen) werden zu Leerzeichen.
+  Bisher ging ein CR mitten im Kommentar hinaus, und die Einstellungen klebten die Zeilen ohne Abstand zusammen.
 - APRS-Digi, ACHTUNG, geändertes Sendeverhalten: Weitergegebene fremde Pakete behalten ihr Zielfeld (z. B. APDR16,
   APRS). Bisher setzte der Digi dort die PoPT-Kennung APZPOP ein. APZPOP steht nur noch in eigenen Paketen. Ein
   Paket ohne gültiges Zielfeld gibt der Digi nicht weiter.

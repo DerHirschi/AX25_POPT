@@ -2,6 +2,7 @@ import tkinter as tk
 from tkinter import ttk
 from tkinter.messagebox import askyesno
 
+from ax25aprs.aprs_checks import beacon_text_one_line
 from ax25aprs.aprs_constant import APRS_INET_PORT_ID, APRS_POS_BEACON_COMMENT_MAX
 from cfg.default_config import getNew_APRS_beacon_cfg
 from cfg.logger_config import logger
@@ -402,7 +403,7 @@ class APRSbeaconSettings(ttk.Frame):
             except ValueError:
                 wide = 0
 
-            text = str(self._tab_vars[k]['be_text_var'].get()).replace('\n', '')[:APRS_POS_BEACON_COMMENT_MAX]
+            text = beacon_text_one_line(self._tab_vars[k]['be_text_var'].get())[:APRS_POS_BEACON_COMMENT_MAX]
 
             cfg = self._beacon_cfg.get(k, getNew_APRS_beacon_cfg())
             cfg['be_text']      = text

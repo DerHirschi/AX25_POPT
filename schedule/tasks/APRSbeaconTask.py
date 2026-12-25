@@ -1,4 +1,5 @@
 from cfg.constant import CLI_TYP_SYSOP
+from ax25aprs.aprs_checks import beacon_text_one_line
 from ax25aprs.aprs_constant import APRS_SW_ID, APRS_POS_BEACON_COMMENT_MAX
 from cfg.popt_config import POPT_CFG
 from cli.StringVARS import replace_StringVARS
@@ -42,7 +43,7 @@ class APRSbeaconTask:
         self._text = replace_StringVARS(self._text,
                                         port_handler=self._port_handler,
                                         )
-        self._text = self._text.replace('\n', '\r')[:APRS_POS_BEACON_COMMENT_MAX]
+        self._text = beacon_text_one_line(self._text)[:APRS_POS_BEACON_COMMENT_MAX]     # N162 (5)
         # T1: never write the replaced text back - self._conf is the scheduler's long-lived copy,
         # the $Var placeholders ($time, sensor values ...) must stay for the next send
         beacon_cfg = dict(self._conf)
