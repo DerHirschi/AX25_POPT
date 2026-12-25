@@ -97,14 +97,18 @@ def forward_subject(subject: str) -> str:
 
 def forward_body(msg: dict, labels: dict = None) -> str:
     """ the forwarded message under a short head (from, to, date, subject); its own quotes stay - a forward
-        passes the message on as it is """
+        passes the message on as it is, only the mail footer of the original goes (BBS-hunt R65, spec 3.3: the
+        sent mail carries exactly one block, ours; with a signature the old one stood in the middle of the text,
+        without one the send replaced it silently) """
     labels = labels or {}
     head = [f"---- {labels.get('fwd_head', 'Forwarded message')} ----"]
     for key, default in (('from', 'From'), ('to', 'To'), ('time', 'Date'), ('subject', 'Subject')):
         value = str(msg.get(key) or '').strip()
         if value:
             head.append(f"{labels.get(key, default)}: {value}")
-    return '\n'.join(head) + '\n\n' + str(msg.get('body') or '').rstrip() + '\n'
+    body = str(msg.get('body') or '').replace('\r\n', '\n').replace('\r', '\n')
+    body = strip_footer(body.replace('\n', '\r')).replace('\r', '\n')
+    return '\n'.join(head) + '\n\n' + body.rstrip() + '\n'
 
 
 # ------------------------------------------------------------------ signatures
