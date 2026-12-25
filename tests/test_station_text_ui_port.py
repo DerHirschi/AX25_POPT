@@ -124,6 +124,67 @@ class SaveTest(_Data):
         self.assertFalse(os.path.exists(os.path.join(self.tmp, 'u', 'MD9XYZ')))
         self.assertFalse(os.path.exists(os.path.join(self.tmp, 'geheim.txt')))
 
+    def test_write_error_in_the_middle(self):
+        """ SECURITY>CONFIG-39: one file fails - its old text stays whole, the others are written, no tmp rest """
+        self.put(f'{CALL}.btx', 'alter Text')
+        real_replace = os.replace
+
+        def replace(src, dst):
+            if dst.endswith('.btx'):
+                raise OSError(28, 'No space left on device')
+            return real_replace(src, dst)
+        with mock.patch('os.replace', side_effect=replace), self.assertLogs('PoPT', level='ERROR') as logs:
+            errors = ST.save_texts(CALL, {f'{CALL}.ctx': 'Neu', f'{CALL}.btx': 'neu', f'{CALL}.itx': 'Info'}, [])
+        self.assertEqual(errors, {f'{CALL}.btx': 'write'})
+        self.assertIn(f'{CALL}.btx not written', logs.output[0])
+        texts = ST.read_texts(CALL)['texts']
+        self.assertEqual(texts, {f'{CALL}.ctx': 'Neu', f'{CALL}.btx': 'alter Text', f'{CALL}.itx': 'Info'})
+        self.assertEqual(sorted(os.listdir(self.folder)), [f'{CALL}.btx', f'{CALL}.ctx', f'{CALL}.itx'])  # no tmp
+        self.assertEqual(ST.save_texts(CALL, {f'{CALL}.btx': 'neu'}, []), {})       # counter-check: then it works
+        self.assertEqual(ST.read_texts(CALL)['texts'][f'{CALL}.btx'], 'neu')
+
+    def test_a_link_is_replaced_never_its_target(self):
+        if not hasattr(os, 'symlink'):
+            self.skipTest('no symlinks')
+        outside = os.path.join(self.tmp, 'geheim.txt')
+        self.put('geheim.txt', 'secret', folder=self.tmp)
+        try:
+            os.symlink(outside, os.path.join(self.folder, f'{CALL}.ctx'))
+        except OSError:
+            self.skipTest('symlink not allowed')
+        self.assertEqual(ST.save_texts(CALL, {f'{CALL}.ctx': 'Hallo'}, []), {})
+        with open(outside, encoding='utf-8') as f:
+            self.assertEqual(f.read(), 'secret')
+        self.assertFalse(os.path.islink(os.path.join(self.folder, f'{CALL}.ctx')))
+
+    def test_folder_leading_out_refused(self):
+        if not hasattr(os, 'symlink'):
+            self.skipTest('no symlinks')
+        elsewhere = os.path.join(self.tmp, 'elsewhere')
+        os.makedirs(elsewhere)
+        self.put('MD2ABC.ctx', 'fremd', folder=elsewhere)
+        try:
+            os.symlink(elsewhere, os.path.join(self.tmp, 'u', 'MD2ABC'))
+        except OSError:
+            self.skipTest('symlink not allowed')
+        answer = ST.read_texts('MD2ABC')
+        self.assertEqual(answer['texts'], {})
+        self.assertIn('outside', answer['error'])
+        with self.assertRaises(ValueError):
+            ST.save_texts('MD2ABC', {'MD2ABC.btx': 'x'}, ['MD2ABC.ctx'])
+        self.assertEqual(os.listdir(elsewhere), ['MD2ABC.ctx'])            # nothing deleted, nothing written
+
+    def test_huge_file_not_read(self):
+        """ SECURITY>CONFIG-38: the size is checked before the file is read """
+        with open(os.path.join(self.folder, f'{CALL}.litx'), 'wb') as f:
+            f.write(b'x' * (ST.MAX_TEXT_CHARS * 4 + 1))
+        self.put(f'{CALL}.ctx', 'Hallo')
+        with mock.patch('fnc.file_fnc.get_str_fm_file', wraps=__import__('fnc.file_fnc').file_fnc.get_str_fm_file) \
+                as read:
+            answer = ST.read_texts(CALL)
+        self.assertEqual((answer['texts'], answer['skipped']), ({f'{CALL}.ctx': 'Hallo'}, [f'{CALL}.litx']))
+        self.assertEqual([c.args[0].endswith('.ctx') for c in read.call_args_list], [True])
+
     def test_admin_local_only(self):
         core = fake_core()
         self.addCleanup(core.ui_jobs.stop, 2.0)

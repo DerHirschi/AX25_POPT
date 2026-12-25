@@ -9,6 +9,12 @@ settings page reads and writes (before, the GUI opened data/userdata/<CALL>/ of 
     stat.texts_save(call, writes, deletes)   command, result {file name: 'delete' / 'write'}: deletes, then writes the
                                              files (the folder is made when missing); {} = all done
 
+Writing is atomic per file (SECURITY>CONFIG-39): a temporary file in the same folder, fsync, os.replace - a crash
+or a full disk never leaves a cut station text (ctx/btx go on air), a link is replaced, never its target; an
+OSError of one file is its error in the result, the others are still written, no temporary file stays. The
+folder itself must lie inside data/userdata (realpath), a file over MAX_TEXT_CHARS * 4 bytes is not read
+(SECURITY>CONFIG-38).
+
 A file name is <CALL>.<kind> or <CALL>.<variant>.<kind>: kind one of TEXT_KINDS or utx (unknown command, U1),
 variant a valid variant name (cfg/station_text_cfg.valid_variant: never a path). The call must be an own
 station (stat config) with a safe folder name (cfg.cfg_fnc.is_safe_call_dirname). Anything else is refused
@@ -16,6 +22,7 @@ before a file is touched. admin, local only. Owner: DEV-Config. Tk-free (Python 
 """
 import os
 
+from cfg.logger_config import logger
 from core.ui_port.commands import command
 from core.ui_port.jobs import JobFailed
 from core.ui_port.queries import query
@@ -27,8 +34,17 @@ EXTRA_KINDS = ('utx',)
 
 
 def text_dir(call: str) -> str:
+    """ data/userdata/<CALL>; ValueError when it leads out of data/userdata (a link) """
     from cfg.constant import CFG_data_path, CFG_usertxt_path
-    return os.path.join(CFG_data_path + CFG_usertxt_path, call)
+    base = os.path.realpath(CFG_data_path + CFG_usertxt_path)
+    folder = os.path.join(base, call)
+    try:
+        inside = os.path.commonpath([os.path.realpath(folder), base]) == base
+    except ValueError:                  # other drive (Windows)
+        inside = False
+    if not inside or os.path.realpath(folder) == base:
+        raise ValueError(f'{call}: text folder outside {CFG_usertxt_path}')
+    return folder
 
 
 def checked_call(call) -> str:
@@ -59,9 +75,9 @@ def read_texts(call: str) -> dict:
     from fnc.file_fnc import get_str_fm_file
     try:
         call = checked_call(call)
+        folder = text_dir(call)
     except ValueError as ex:
         return {'texts': {}, 'skipped': [], 'error': str(ex)}
-    folder = text_dir(call)
     try:
         entries = sorted(os.listdir(folder))
     except OSError:
@@ -71,7 +87,7 @@ def read_texts(call: str) -> dict:
         path = os.path.join(folder, name)
         if not valid_name(call, name) or os.path.islink(path) or not os.path.isfile(path):
             continue
-        if len(texts) >= MAX_FILES:
+        if len(texts) >= MAX_FILES or _size(path) > MAX_TEXT_CHARS * 4:   # never read a huge file whole
             skipped.append(name)
             continue
         text = get_str_fm_file(path)
@@ -85,9 +101,38 @@ def read_texts(call: str) -> dict:
     return {'texts': texts, 'skipped': skipped}
 
 
+def _size(path: str) -> int:
+    try:
+        return os.path.getsize(path)
+    except OSError:
+        return 0
+
+
+def write_atomic(path: str, text: str):
+    """ temporary file in the same folder (unique name, O_EXCL), fsync, os.replace; on OSError the temporary file
+    is removed before it is raised """
+    import tempfile
+    from fnc.file_fnc import TEXT_ENCODING
+    folder, name = os.path.split(path)
+    fd, tmp = tempfile.mkstemp(prefix=f'.{name}.', suffix='.tmp', dir=folder)
+    try:
+        if hasattr(os, 'fchmod'):
+            os.fchmod(fd, 0o644)                    # as the texts were written before (mkstemp: 0o600)
+        with os.fdopen(fd, 'w', encoding=TEXT_ENCODING) as handle:
+            handle.write(text)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass                                    # already replaced
+        raise
+
+
 def save_texts(call: str, writes: dict, deletes: list) -> dict:
     """ {file name: 'delete' / 'write'}; refuses the whole job when a name or a text is not allowed """
-    from fnc.file_fnc import save_str_to_file
     call = checked_call(call)
     if len(writes) + len(deletes) > MAX_FILES:
         raise ValueError('too many files')
@@ -112,12 +157,13 @@ def save_texts(call: str, writes: dict, deletes: list) -> dict:
         except OSError:
             raise JobFailed(f'{call}: text folder not created')
     for name, text in writes.items():
-        path = os.path.join(folder, name)
-        if os.path.islink(path):
+        try:
+            write_atomic(os.path.join(folder, name), text)
+        except OSError as ex:
             errors[name] = 'write'
-            continue
-        if save_str_to_file(path, text) is False:
-            errors[name] = 'write'
+            logger.error(f"Station texts: {name} not written: {type(ex).__name__}")
+    for name in [n for n, e in errors.items() if e == 'delete']:
+        logger.error(f"Station texts: {name} not deleted")
     return errors
 
 
