@@ -6,6 +6,7 @@ import json
 import os
 import stat
 import unittest
+from contextlib import ExitStack
 
 from cfg_tmpdir import TmpDataDirMixin
 import UserDB.UserDBmain, userdb_boot  # noqa: F401  the USER_DB singleton loads here, not in a test's temp dir
@@ -760,6 +761,34 @@ class TestInterop(Base):
         self.assertEqual({it.call for it in self.a.preview_items(rev['id'])}, {'MD5ABC'})
         self.assertEqual(self.a.apply(rev['id'])[0], '')
         self.assertEqual(self.name(self.a, 'MD5ABC'), 'Von B')          # Gegenprobe: a foreign call is taken
+
+    def test_node_alias_and_local_entries_left_out(self):
+        """ Nachtest 123 N2 (Security 002f9af77): the node alias and the local entries (call and alias) of the
+            routing config are own calls too - a partner's record on them never reaches the preview """
+        from types import SimpleNamespace
+        from unittest import mock
+        from core.security.own_calls import OwnCallGuard, popt_providers
+        cfg = SimpleNamespace(get_stat_CFG_keys=lambda: ['MD1AAA'], get_BBS_cfg=lambda: {}, get_pipe_CFG=lambda: {},
+                              get_routing_cfg=lambda: {'node_call': 'MD1AAA', 'alias': 'TSTND',
+                                                       'local': [{'call': 'MD1APP-5', 'alias': 'TSTAP'}]})
+        guard = OwnCallGuard(self.clock)
+        for area, fnc in popt_providers(cfg).items():
+            guard.register(area, fnc)
+        if not {'TSTND', 'TSTAP'} <= set(guard.own_calls_now()):
+            self.skipTest('the central list without the node alias (before 002f9af77)')
+        stack = ExitStack()
+        stack.enter_context(mock.patch('core.security.get_security', return_value=SimpleNamespace(own_calls=guard)))
+        stack.enter_context(mock.patch('cfg.popt_config.POPT_CFG.get_stat_CFG_keys', return_value=['MD1AAA']))
+        stack.enter_context(mock.patch('core.routing.config.get_own_calls', return_value=[]))
+        self.addCleanup(stack.close)
+        from UserDB.sync import hub as hub_mod
+        self.a.hub._own_calls = hub_mod._own_calls
+        for call in ('TSTND', 'TSTAP', 'MD1APP', 'MD5ABC'):
+            self.put(self.b, call, name='Von B')
+        wire(self.a, self.b)
+        self.a.fetch('MD2BBB', full=True)
+        (rev,) = self.a.previews()
+        self.assertEqual({it.call for it in self.a.preview_items(rev['id'])}, {'MD5ABC'})   # foreign one stays
 
     def test_own_calls_unknown_no_preview_no_apply(self):
         self.put(self.b, 'MD5ABC', name='Erika')
