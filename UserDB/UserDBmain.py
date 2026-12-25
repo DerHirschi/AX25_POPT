@@ -94,6 +94,7 @@ LOCAL_ONLY_FIELDS = frozenset((
     'sys_profile', 'sys_profile_seen', 'game_invite', 'comp_peer',
     'meta', 'rev',
     'ab_member', 'ab_fav', 'ab_note',
+    'mail_hint',
 ))
 
 # R1 / N10 F7: fields anyone may see (free list, not a block list): (key, Client attribute, max length).
@@ -226,6 +227,9 @@ class Client(object):
     ab_member                           = False             # in the address book
     ab_fav                              = False             # favourite (shown first)
     ab_note                             = ''                # sysop's note, at most AB_NOTE_MAX
+    # PRIO 90 mail footer (UserDB/userdb_mail_hint.py): last footer seen in a mail of this BBS, unconfirmed,
+    # {sw, f, cs, a, ts, src: 'mail'}; display only, never rights, profile, peer_params. Local only
+    mail_hint                           = {}
     meta                                = {}                # {key: [ts, src, origin, hops, crc]}
     rev                                 = 0
     rights: dict or str or None         = None              # Rechte Level / Custom Rechte
@@ -256,6 +260,7 @@ class Client(object):
         for name in _CLIENT_MUTABLE_DEFAULTS:
             setattr(self, name, list(getattr(Client, name)))
         self.meta = {}
+        self.mail_hint = {}
 
 _CLASS_NAMES = {}
 
