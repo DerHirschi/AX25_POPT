@@ -41,7 +41,9 @@ def put(text: str, now=None):
 
 
 def take() -> list:
-    """ [(time, text)] waiting for the GUI, oldest first; the queue is empty afterwards """
+    """ [(time, text)] waiting for the GUI, oldest first; the queue is empty afterwards - for every front:
+        with two local fronts only the first that asks sees a message (a read pointer per client: S4,
+        SECURITY>CONFIG-45 KANN 1) """
     with _lock:
         items = list(_queue)
         _queue.clear()

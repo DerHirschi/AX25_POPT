@@ -157,6 +157,8 @@ class NotifySettings(SettingsTab):
         ttk.Button(btns, text=self._get('notify_token_change'), command=self._change_token).pack(side='left')
         ttk.Button(btns, text=self._get('notify_token_delete'), command=self._delete_token).pack(
             side='left', padx=(6, 0))
+        # chat ids (and token, api_url) are replaced in popup texts (notify.popup_take) from 5 characters on; a
+        # shorter one stays (SECURITY>CONFIG-45 KANN 2; group chat ids and tokens are longer)
         ttk.Label(frame, text=nm.label('notify.targets.*.chat_ids', lang) + ':').grid(row=2, column=0, sticky='w')
         self._vars['chat_ids'] = tk.StringVar(self, value=self._form['telegram']['chat_ids'])
         ent = ttk.Entry(frame, textvariable=self._vars['chat_ids'], width=24)
