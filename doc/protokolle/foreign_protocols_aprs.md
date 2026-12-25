@@ -94,7 +94,7 @@ the GUI does anything with them: (known deviation, not changed).
 ### 2.3 What PoPT sends
 
 All frames sent through `aprs_station.send_APRS_as_UI` carry the destination `APRS_SW_ID` = `APZPOP`: beacons,
-messages, acks, tracer, and also digipeated foreign packets. The constant carries a TODO in the code. Own lines
+messages, acks, tracer. Digipeated foreign packets keep their own destination (since R58, N162; D1). The constant carries a TODO in the code. Own lines
 to APRS-IS also carry `APZPOP`, because they are built from the same TNC2 line.
 
 | Packet | Format built by PoPT | Code |
@@ -104,7 +104,7 @@ to APRS-IS also carry `APZPOP`, because they are built from the same TNC2 line.
 | Message without ack | `:ADDRESSEE:text`, sent once without number | `send_pn_msg` (`with_ack=False`) |
 | Ack | `:SENDER:ackNNN`, or the reply-ack field returned literally (`ackMM}AA`) | `aprs_sms._send_ack` |
 | Tracer | see `doc/protokolle/aprs_tracer.md` | `aprs_tracer.py` |
-| Digipeated frame | original info field, new path, destination `APZPOP` | section 3.2 |
+| Digipeated frame | original info field and destination, new path (N162, R58; before: destination `APZPOP`) | section 3.2 |
 | RF → IS line | `SRC>DEST,path,qAR,IGATECALL:info` | section 3.3 |
 | APRS-IS filter | `#filter <ais_filter>` after login | section 3.4 |
 | APRS-IS close | a single space as line | `aprs_station._close_connection` |
@@ -211,8 +211,9 @@ Rules in code order (`handle_rx`, `_process_path`):
    - TRACEn-N: like WIDEn-N if `digi_trace_active`; without SSID no digipeat.
    - Other unused elements (e.g. a foreign explicit digi) are copied and the loop goes on
      (`test_skips_unused_explicit_digi`).
-8. Sent on the receive port, destination `APZPOP` instead of the original destination (`test_wide2_2`). Info
-   field unchanged. See D1: fix proposed, decision of the user open.
+8. Sent on the receive port with the original destination and info field (since R58, N162, user decision;
+   before: destination `APZPOP`, D1). Without a valid destination the frame is not repeated
+   (`tests/test_aprs_digi_dest.py`).
 9. Decisions are logged for display (`digi_ok`, `digi_port`, `digi_dupe`, `digi_loop` …; `aprs_decisions.py`).
    This does not change behaviour.
 
@@ -487,7 +488,7 @@ Part of these is fixed on purpose by `tests/test_aprs_send_lock.py` (R1–R5) an
 
 | No. | Area | Deviation | Status |
 |---|---|---|---|
-| D1 | digi | destination replaced by `APZPOP` (R1). For Mic-E the destination holds the latitude, so such packets get broken | fix proposed (destination and info of foreign frames unchanged, `APZPOP` only on own packets); decision of the user open |
+| D1 | digi | destination replaced by `APZPOP` (R1). For Mic-E the destination holds the latitude, so such packets got broken | fixed in R58 (N162, user decision 25.12.): destination and info of foreign frames unchanged, `APZPOP` only on own packets; a frame without a valid destination is not repeated |
 | D2 | digi | duplicate key includes the path, not source/destination/info (R2) | code |
 | D3 | digi | unused explicit digi is skipped, a later WIDE is served (R3) | code |
 | D4 | digi | no hop limit for WIDEn-N; fill-in mode also serves WIDE2+ by default (R4) | code |
@@ -497,7 +498,7 @@ Part of these is fixed on purpose by `tests/test_aprs_send_lock.py` (R1–R5) an
 | D8 | digi, IGate | empty port list = no port | intended (decided 2026-12-22); by default nothing is sent |
 | D9 | IGate | rate limit passes 31 instead of 30 per minute, counts duplicates, drops excess | code |
 | D10 | IGate | unpacked third party goes to IS with `qAO` and the outer path | against the q construct rules: (known deviation, not changed) |
-| D11 | IGate | IS → RF (locked): no third-party wrapping, format name `position` never delivered by aprslib, missing `raw_message_text` – nothing would be sent (R5) | code, locked |
+| D11 | IGate | IS → RF (locked): no third-party wrapping, format name `position` never delivered by aprslib, missing `raw_message_text` – nothing would be sent (R5) | code, locked; note (R57, Testwache A1): IS → RF also goes through `send_APRS_as_UI` with `digi=True`; since N162 (4) such a frame keeps its original destination instead of `APZPOP` – decide with D11 when the lock is lifted. |
 | D12 | APRS-IS | login with `vers aprslib …` instead of PoPT | (known deviation, not changed) |
 | D13 | APRS-IS | RF → IS also with passcode `-1` | (known deviation, not changed) |
 | D14 | messages | reply-ack form uses up to five-digit decimal numbers (`{NNNNN}MM`); the APRS 1.1 addition has two-character numbers there | (known deviation, not changed) |
@@ -536,11 +537,11 @@ MD1ABC>APZPOP,WIDE1-1,WIDE2-1::MD2DEF   :ackAB}42
 MD1ABC>APZPOP,WIDE1-1,WIDE2-1::MD2DEF   :Next{43}AB
 ```
 
-Digipeat by MD9DIG (WIDE2-2, destination replaced):
+Digipeat by MD9DIG (WIDE2-2, destination kept since R58, N162):
 
 ```
 in : MD1AAA>APDR16,WIDE2-2:!5130.00N/00730.00E-
-out: MD1AAA>APZPOP,MD9DIG*,WIDE2-1:!5130.00N/00730.00E-
+out: MD1AAA>APDR16,MD9DIG*,WIDE2-1:!5130.00N/00730.00E-
 ```
 
 RF → IS line of IGate MD9DIG (from the test):

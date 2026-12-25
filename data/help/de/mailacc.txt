@@ -1,0 +1,10 @@
+# PoPT CLI-Hilfe (mailacc, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt
+@short Mail-Zugang (POP3) eines Benutzers ein/aus (Sysop)
+@syntax MAILACC <Rufzeichen> ON|OFF
+@see MAILSRV, MAILPW
+Ohne Mail-Zugang meldet sich ein Benutzer nicht am POP3-Server an, auch
+mit richtigem Mail-Passwort. AUS beendet seine laufenden Sitzungen sofort,
+ohne dass geloeschte Mails entfernt werden.
+Nur mit SYS-Login.
+Beispiel:
+  MAILACC MD1XYZ ON

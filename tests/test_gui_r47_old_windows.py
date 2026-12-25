@@ -48,7 +48,8 @@ class TestAprsMonText(unittest.TestCase):
     def test_monitor_task_trims(self):
         import inspect
         from gui.aprs.guiAPRS_Monitor import guiAPRSmon as mon
-        self.assertIn('trim_text_lines(self.text_widget)', inspect.getsource(mon.AISmonitor._pack_to_mon_task))
+        # R58: the texts come from aprs.mon_text, the window trims where it inserts them
+        self.assertIn('trim_text_lines(self.text_widget)', inspect.getsource(mon.AISmonitor._insert_mon_text))
 
 
 class TestNewMessageEnter(_send_result.TestNewMessageWindow):

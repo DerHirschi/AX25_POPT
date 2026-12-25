@@ -21,6 +21,8 @@ import logging
 import time
 
 from ax25.ax25_ports.telnet.security_hook import FailLock
+from ax25aprs.aprs_srv_config import V4_PRIVATE as _V4_PRIVATE, V6_ULA as _V6_ULA, \
+    network_is_private  # noqa: F401  (moved there, re-exported)
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 
@@ -73,20 +75,6 @@ def address_class(ip) -> str:
     if addr in _V6_ULA:
         return 'private'
     return 'public'
-
-
-def network_is_private(net) -> bool:
-    """ an allow entry counts as private only inside RFC 1918, fc00::/7, link-local or loopback (Python's
-    is_private would also take documentation and other reserved ranges) """
-    if net.version == 4:
-        return any(net.subnet_of(p) for p in _V4_PRIVATE + _V4_LOCAL)
-    return any(net.subnet_of(p) for p in _V6_LOCAL)
-
-
-_V4_PRIVATE = tuple(ipaddress.ip_network(n) for n in ('10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16'))
-_V6_ULA = ipaddress.ip_network('fc00::/7')
-_V4_LOCAL = tuple(ipaddress.ip_network(n) for n in ('127.0.0.0/8', '169.254.0.0/16'))
-_V6_LOCAL = tuple(ipaddress.ip_network(n) for n in ('fc00::/7', 'fe80::/10', '::1/128'))
 
 
 def _load_security():

@@ -9,6 +9,7 @@ import random
 
 from cfg.constant import MH_BEACON_FILTER
 from cfg.popt_config import POPT_CFG
+from gui.guiMain.ui_access import mirror_of
 from cfg.logger_config import logger
 
 from matplotlib.figure import Figure
@@ -190,7 +191,8 @@ class ConnPathsPlot(ttk.Frame):
             return
         self._own_calls = []
         # tmp = PORT_HANDLER.ax25_port_settings.get(port, None)
-        tmp = POPT_CFG.get_stat_CFG_keys()
+        # S2: the main window's config mirror (root_win is the MH window)
+        tmp = mirror_of(getattr(self._root_win, '_root_win', self._root_win)).get_stat_CFG_keys()
         if tmp:
             self._own_calls = list(tmp)
         last_route = self._show_last_route_var.get()

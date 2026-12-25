@@ -19,6 +19,7 @@ from ax25aprs.aprs_msg_store import (BLN_ALARM_DEFAULT, BLN_ALARM_IS_DEFAULT, BL
                                      reply_ack_on)
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
+from gui.aprs import aprs_ui
 from cfg.schema.aprs import GROUPS_MAX, REALARM_MAX_MIN
 from fnc.str_fnc import get_strTab
 from gui.gui_classes.guiCL_tooltip import Tooltip
@@ -41,7 +42,7 @@ class APRSmsgSettings(ttk.Frame):
         # --- own messages and acks ---
         self.path_var = tk.StringVar(self, value=str(aprs_cfg.get('aprs_msg_path', MSG_PATH_DEFAULT) or ''))
         self.reply_ack_var = tk.BooleanVar(self, value=reply_ack_on(aprs_cfg))
-        port_cfgs = POPT_CFG.get_port_CFGs()
+        port_cfgs = aprs_ui.cfg(self).get_port_CFGs()
         self._ports = [str(p) for p in radio_cfg_ids(port_cfgs)]
         self._port_names = {str(p): _port_name(p, port_cfgs) for p in radio_cfg_ids(port_cfgs)}
         # str(port) -> path; entries of ports that are gone stay untouched (saved as they were)

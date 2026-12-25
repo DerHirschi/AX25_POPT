@@ -26,7 +26,9 @@ def in_thread(fnc):
 class FakeGui:
     def __init__(self):
         self.calls = []
-        self._popt_handler = SimpleNamespace(api=SimpleNamespace(get_dxAlarm=lambda: True))
+        self.core_state = {'dx_alarm': True}     # the snapshot core_state (CORE-103), None: no answer
+        self.saves = []                          # the window has no UI client: the save over core_boot
+        self.core_boot = SimpleNamespace(save_without_client=lambda: self.saves.append(1))
 
     def __getattr__(self, name):
         if name.startswith('_'):
@@ -51,6 +53,15 @@ SAMPLES = [
     ('aprs_tab', dict(tab='igate', call='MD2ABC')), ('aprs_msg', dict(pack={'from': 'MD2ABC'})),
     ('aprs_ais_changed', {}),
 ]
+
+
+def _snapshots(test):
+    """ ui_access.snapshot of the fake windows: core_state from gui.core_state """
+    from gui.guiMain import ui_access
+    patcher = mock.patch.object(ui_access, 'snapshot',
+                                lambda gui, name: getattr(gui, 'core_state', None) if name == 'core_state' else None)
+    patcher.start()
+    test.addCleanup(patcher.stop)
 
 
 class TestMapping(unittest.TestCase):
@@ -143,6 +154,7 @@ class TestResync(unittest.TestCase):
         patcher = mock.patch.object(log_helpers, '_THROTTLE', log_helpers.Throttle())
         patcher.start()
         self.addCleanup(patcher.stop)
+        _snapshots(self)
 
     def test_lost_events_read_the_state_again(self):
         events = UiEvents(maxlen=5)
@@ -154,20 +166,21 @@ class TestResync(unittest.TestCase):
                 pass
         names = [c[0] for c in gui.calls]
         self.assertEqual(names.count('sysMsg_to_monitor'), 5)
-        self.assertEqual(names[-3:], ['ch_status_update', 'conn_btn_update', 'dx_alarm'])    # get_dxAlarm: True
+        self.assertEqual(names[-3:], ['ch_status_update', 'conn_btn_update', 'dx_alarm'])    # core_state: True
         self.assertEqual(col.resyncs, 1)
 
     def test_dx_alarm_off_after_resync(self):
         gui = FakeGui()
-        gui._popt_handler = SimpleNamespace(api=SimpleNamespace(get_dxAlarm=lambda: False))
+        gui.core_state = {'dx_alarm': False}
         col = ue.TkUiCollector(gui, UiEvents())
         with self.assertLogs('PoPT', 'WARNING'):
             col.handle('resync', {'dropped': 3})
         self.assertEqual([c[0] for c in gui.calls], ['ch_status_update', 'conn_btn_update', 'reset_dx_alarm'])
 
     def test_window_without_core_api(self):
+        """ no answer to core_state (or an older core without dx_alarm): the DX alarm stays as it is """
         gui = FakeGui()
-        gui._popt_handler = None
+        gui.core_state = None
         col = ue.TkUiCollector(gui, UiEvents())
         with self.assertLogs('PoPT', 'WARNING'):
             col.handle('resync', {'dropped': 1})
@@ -176,13 +189,20 @@ class TestResync(unittest.TestCase):
     def test_resync_warning_throttled(self):
         """ a second resync within the throttle interval reads the state again, but logs nothing """
         gui = FakeGui()
-        gui._popt_handler = None
+        gui.core_state = {'state': 'running'}
         col = ue.TkUiCollector(gui, UiEvents())
         with self.assertLogs('PoPT', 'WARNING'):
             col.handle('resync', {'dropped': 1})
         with assert_no_logs(self, 'PoPT', 'WARNING'):
             col.handle('resync', {'dropped': 2})
         self.assertEqual([c[0] for c in gui.calls], ['ch_status_update', 'conn_btn_update'] * 2)
+
+    def test_resync_does_not_ask_the_core_itself(self):
+        """ S2 (KOORDINATION>GUI-182): the DX alarm comes from the snapshot, not from api.get_dxAlarm """
+        src = inspect.getsource(ue.TkUiCollector._ev_resync)
+        self.assertNotIn('get_dxAlarm', src)
+        self.assertNotIn('_popt_handler', src)
+        self.assertIn("'core_state'", src)
 
 
 class TestAprsTime(unittest.TestCase):
@@ -229,6 +249,7 @@ class TestCoreKeepsTheWindowsSubscription(unittest.TestCase):
         core.ui_events.publish('alarm', name='dx', on=True)
         # published in the Tk thread: delivered at once, in publish order (save_all first)
         self.assertEqual([c[0] for c in gui.calls], ['add_save_all_data_task', 'dx_alarm'])
+        self.assertEqual(gui.saves, [1])        # the fake declined it and has no UI client: over core_boot
         core._unsubscribe_tk()
         self.assertEqual(core.ui_events.subscribers(), ())
 
@@ -247,7 +268,8 @@ class TestTasker(unittest.TestCase):
         from gui.guiMain.guiMain_Tasker import GuiTasker
         order = []
         t = GuiTasker.__new__(GuiTasker)
-        t._popt_handler = SimpleNamespace(popt_core_task=lambda: order.append('core'))
+        from gui.guiMain.core_boot import CoreBoot
+        t._core_boot = CoreBoot(SimpleNamespace(popt_core_task=lambda: order.append('core')))
         t._gui_root = SimpleNamespace(ui_collector=SimpleNamespace(drain=lambda: order.append('events') or 1),
                                       toplevel_manager=SimpleNamespace(tasker_prio=lambda: False))
         t._monitor_task = lambda: False
@@ -260,7 +282,7 @@ class TestTasker(unittest.TestCase):
         """ architecture probe (U8f): gui/ subscribes itself, before the core gets the window """
         from gui.guiMain import guiMain
         src = inspect.getsource(guiMain.PoPT_GUI_Main)
-        self.assertLess(src.index('self.ui_event_sub ='), src.index('self._popt_handler.set_gui(self)'))
+        self.assertLess(src.index('self.ui_event_sub ='), src.index('self.core_boot.attach(self)'))
         self.assertIn('TkUiCollector', inspect.getsource(guiMain))
 
 

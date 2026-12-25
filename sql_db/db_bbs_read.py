@@ -117,6 +117,19 @@ class BbsReadDBMixin:
         ret = self._send_query_bin(f"SELECT COUNT(*) FROM pms_in_msg WHERE {' AND '.join(where)};", tuple(args))
         return int(ret[0][0]) if ret else 0
 
+    def bbs_web_in_set_read(self, typ, to_call=None, exclude_flags=(), marked=None, unmarked=None):
+        """ 'Mark all as read' (GUI-179): new = 0 for the unread mails of the same filter as bbs_web_in_count.
+            -> number of mails that were unread, None if the DB is off or the update failed. """
+        where, args = self._web_in_where(typ, to_call, None, exclude_flags, True, marked, unmarked)
+        count = self._send_query_bin(f"SELECT COUNT(*) FROM pms_in_msg WHERE {' AND '.join(where)};", tuple(args))
+        if not count:
+            return None
+        count = int(count[0][0])
+        if not count:
+            return 0
+        ret = self._run(f"UPDATE pms_in_msg SET new = 0 WHERE {' AND '.join(where)};", tuple(args), commit=True)
+        return None if ret is None else count
+
     def bbs_web_in_get(self, msg_id, typ, to_call=None, exclude_flags=()):
         """ One mail: the columns of bbs_web_in_page plus header, msg; None if not there, filtered out or DB off. """
         where, args = self._web_in_where(typ, to_call, None, exclude_flags)

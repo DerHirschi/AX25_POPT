@@ -6,14 +6,15 @@ from cfg.bundled import bundled
 from cfg.constant import MAX_MCAST_CH
 from cfg.default_config import getNew_mcast_channel_cfg
 from cfg.popt_config import POPT_CFG
-from gui.settings.cfg_write import cfg_tx
+from gui.settings.cfg_write import cfg_tx, mirror_of
 from ax25.ax25_ports.mcast.limits import WELCOME_COOLDOWN_MIN, WELCOME_COOLDOWN_MAX, clamp_cooldown, \
     WELCOME_MAX_PER_MIN, MEMBER_MAX_PPS, MEMBER_MAX_PPS_MAX
 from cfg.logger_config import logger
 from fnc.ax25_fnc import validate_ax25Call
-from fnc.socket_fnc import get_ip_by_hostname
 from fnc.str_fnc import get_timedelta_str_fm_sec, get_strTab
 from gui.guiError import PoPTModulError
+from gui.settings import core_link
+from gui.settings.mcast_link import McastLink
 
 def ch_id_from_tab_text(text: str):
     """ 'CH 12' -> 12 (B10: was the first character only); None if it is no channel tab """
@@ -34,7 +35,8 @@ def mcast_port_cfg(mcast):
     port_id = mcast.get_mcast_port_id() if hasattr(mcast, 'get_mcast_port_id') else None
     if port_id is None:
         return None, {}
-    return port_id, POPT_CFG.get_port_CFG_fm_id(port_id) or {}
+    # R58: the config mirror of the window the link belongs to (a stand-in without one: this module's POPT_CFG)
+    return port_id, mirror_of(getattr(mcast, '_win', None), module_globals=globals()).get_port_CFG_fm_id(port_id) or {}
 # fields without a way before the candidate (gap audit 22.12.): key -> default when missing in older configs
 _LIMIT_DEFAULTS = (('mcast_welcome_max_per_min', WELCOME_MAX_PER_MIN), ('mcast_member_max_pps', MEMBER_MAX_PPS),
                    ('mcast_welcome_text', ''))
@@ -127,37 +129,31 @@ class MCastAddMember(tk.Toplevel):
         abort_btn = ttk.Button(btn_frame, text=self._getTabStr('cancel'), command=self._abort_btn)
         abort_btn.pack(side=tk.RIGHT, anchor=tk.E)
 
-    def _set_member_address(self):
+    def _set_member_address(self) -> bool:
+        """ the core sets the fixed address and puts the member into the default channel (mcast.add_member, it
+        resolves the host name); True if sent - the window closes once the core took it """
         call = self._call_ent_var.get().upper()
         if not validate_ax25Call(call):
             return False
-        address = self._add_ent_var.get()
-        if not get_ip_by_hostname(address):
-            return False
+        address = self._add_ent_var.get().strip()
         try:
             port = int(self._port_ent_var.get())
         except ValueError:
             return False
-        mcast = self._root_win.get_mcast()
-        if not all((
-                hasattr(mcast, 'set_member_ip'),
-                hasattr(mcast, 'move_member_to_channel'),
-                hasattr(mcast, 'get_mcast_cfgs'),
-        )):
+        if not address or not 0 < port < 65536:
             return False
-        if not mcast.set_member_ip(call, (address, port)):
-            return False
-        mcast_conf: dict = mcast.get_mcast_cfgs()
-        default_ch = mcast_conf.get('mcast_default_ch', None)
-        if default_ch is None:
-            return False
-        return mcast.move_member_to_channel(member_call=call, channel_id=default_ch)
+        return bool(self._mcast.change('mcast.add_member', self._added, member_call=call, host=address, port=port))
+
+    def _added(self, ok: bool, error: str):
+        if not ok:
+            logger.warning(f"MCast settings: member not added: {error}")
+            return
+        if hasattr(self._root_win, 'reinit_MCastGui'):
+            self._root_win.reinit_MCastGui()
+        self.destroy_win()
 
     def _ok_btn(self):
-        if self._set_member_address():
-            if hasattr(self._root_win, 'reinit_MCastGui'):
-                self._root_win.reinit_MCastGui()
-            self.destroy_win()
+        self._set_member_address()
 
     def _abort_btn(self):
         self.destroy_win()
@@ -234,14 +230,12 @@ class MCastMoveMember(tk.Toplevel):
             return False
         if sel_ch not in channels:
             return False
-        if not hasattr(self._mcast, 'move_member_to_channel'):
-            return False
-        return self._mcast.move_member_to_channel(member_call=self._member_call, channel_id=sel_ch)
+        root = self._root_win
+        return bool(self._mcast.change('mcast.move_member', lambda ok, _error: ok and hasattr(root, 'reinit_MCastGui')
+                                       and root.reinit_MCastGui(), member_call=self._member_call, channel=sel_ch))
 
     def _ok_btn(self):
-        if self._move_member_to_ch():
-            if hasattr(self._root_win, 'reinit_MCastGui'):
-                self._root_win.reinit_MCastGui()
+        self._move_member_to_ch()       # the member lists follow once the core moved it
         self.destroy_win()
 
     def _abort_btn(self):
@@ -337,7 +331,9 @@ class MCAST_channel_cfg_Tab(ttk.Frame):
         ##################################################################
         # Add / Del Member Btns
         opt_frame_3 = ttk.Frame(self)
-        opt_frame_3.pack(fill=tk.X)
+        # packed before the member list, at the bottom: with little room the list shrinks, never the buttons
+        # (R56 fit test with real channel data, classic theme +10 %)
+        opt_frame_3.pack(fill=tk.X, side=tk.BOTTOM, before=opt_frame_2)
         add_member_btn = ttk.Button(
             opt_frame_3,
             text="Add Member",
@@ -467,18 +463,20 @@ class MCAST_channel_cfg_Tab(ttk.Frame):
 class MulticastSettings(ttk.Frame):
     def __init__(self, tabctl , root_win):
         ttk.Frame.__init__(self, tabctl)
-        ph = root_win.get_PH()
-        if not hasattr(ph, 'get_mcast_server'):
-            # self.destroy_win()
-            raise PoPTModulError
-        self._mcast = ph.get_mcast_server()
-        if not hasattr(self._mcast, 'get_mcast_cfgs'):
-            # self.destroy_win()
-            raise PoPTModulError
+        # R56: the running server only over the facade (mcast.state / mcast.*, gui/settings/mcast_link.py)
+        self._mcast = McastLink(root_win)
         self._lang = POPT_CFG.get_guiCFG_language()
         self._root_win = root_win
         self.value_win = None
         self.errors = []            # input errors of the last save (settings_base contract)
+        self._no_server = not self._mcast.available()
+        if self._no_server:
+            # no MCast server (or no answer of the core): a page that says so instead of an exception the
+            # settings navigation does not catch (KOORDINATION>CONFIG-78); nothing to edit, nothing saved
+            key = 'stat_mcast_inactive' if core_link.connected(root_win) else 'stat_mcast_no_server'
+            self._hint = ttk.Label(self, text=get_strTab(key, self._lang), wraplength=700, justify='left')
+            self._hint.pack(anchor=tk.NW, padx=14, pady=14)
+            return
         # win_width = 800
         # win_height = 580
         # self.style = root_win.style
@@ -624,9 +622,14 @@ class MulticastSettings(ttk.Frame):
             self._tabControl.add(tab, text=port_lable_text)
 
     def reinit_MCastGui(self):
+        if getattr(self, '_no_server', False):
+            return
         """ Members changed on the server (tab change, add/move/del member): refresh the member lists.
             The fields keep what the sysop typed: before, every change of the channel tab reset them to the server
             state, unsaved input was lost (gap audit 22.12.). """
+        refresh = getattr(self._mcast, 'refresh', None)
+        if callable(refresh):
+            refresh()                           # the server's state now (mcast.state)
         self._mcast_cfg: dict = self._mcast.get_mcast_cfgs()
         choices = self._channel_choices()
         self._default_ch_box.configure(values=choices)
@@ -689,13 +692,23 @@ class MulticastSettings(ttk.Frame):
             # user decision, question 14: the default channel cannot be deleted
             logger.info(f"guiMcast-Sett: CH {ch_id} is the default channel, not deleted")
             return
-        # server first: members of the channel move to the default channel
-        self._mcast.del_channel(ch_id)
-        ch_cfgs = self._mcast_cfg.get('mcast_ch_conf', {})
-        del ch_cfgs[ch_id]
-        self._mcast_cfg['mcast_ch_conf'] = dict(ch_cfgs)
-        del self._tab_list[ch_id]
-        self._tabControl.forget(tab_ind)
+        # server first: members of the channel move to the default channel; the config follows once it answered
+        self._mcast.change('mcast.del_channel', lambda ok, error: self._channel_deleted(ch_id, ok, error),
+                           channel=int(ch_id))
+
+    def _channel_deleted(self, ch_id: int, ok: bool, error: str):
+        if not ok:
+            logger.warning(f"guiMcast-Sett: CH {ch_id} not deleted: {error}")
+            return
+        ch_cfgs = dict(self._mcast_cfg.get('mcast_ch_conf', {}))
+        ch_cfgs.pop(ch_id, None)
+        self._mcast_cfg['mcast_ch_conf'] = ch_cfgs
+        tab = self._tab_list.pop(ch_id, None)
+        try:
+            if tab is not None:
+                self._tabControl.forget(tab)
+        except tk.TclError:
+            return                      # window closed meanwhile: the server dropped the channel all the same
         box = getattr(self, '_default_ch_box', None)     # stand-ins of the tests have none
         if box is not None:
             box.configure(values=[str(ch_id) for ch_id in sorted(self._mcast_cfg.get('mcast_ch_conf', {}))])
@@ -769,7 +782,7 @@ class MulticastSettings(ttk.Frame):
         old_cd = clamp_cooldown(self._mcast_cfg.get('mcast_welcome_cooldown', WELCOME_COOLDOWN_MIN))
         conf['mcast_welcome_cooldown'] = clamp_cooldown(notice_cd.get() if notice_cd else old_cd, default=old_cd)
         MulticastSettings._build_limits(self, conf, errors)     # also on stand-ins of the tests
-        conf['mcast_server_call'] = str(POPT_CFG.get_MCast_server_call())
+        conf['mcast_server_call'] = str(mirror_of(self, module_globals=globals()).get_MCast_server_call())
         self.errors = errors
         return conf
 
@@ -851,20 +864,22 @@ class MulticastSettings(ttk.Frame):
 
     def release_fixed(self, member_call: str):
         """ on the server at once, like Del Member; OK keeps it (mcast_fixed_add comes from the server state) """
-        if not member_call or not hasattr(self._mcast, 'release_fixed'):
+        if not member_call:
             return
-        if self._mcast.release_fixed(member_call):
+
+        def done(ok, _error):
+            if not ok:
+                return
             for tab in self._tab_list.values():
                 if hasattr(tab, 'update_member_tree'):
                     tab.update_member_tree()
+        self._mcast.change('mcast.release_fixed', done, member_call=str(member_call))
 
     def del_member(self, member_call: str ):
         if not member_call:
             return
-        if not hasattr(self._mcast, 'del_member'):
-            return
-        self._mcast.del_member(member_call=member_call)
-        self.reinit_MCastGui()
+        self._mcast.change('mcast.del_member', lambda ok, _error: ok and self.reinit_MCastGui(),
+                           member_call=str(member_call))
 
     def open_value_win(self, arg: str):
         if not arg:
@@ -885,11 +900,17 @@ class MulticastSettings(ttk.Frame):
         self.destroy()
 
     def _get_config(self):
+        """ the server's config state now (members may have registered since the tab was filled) """
+        refresh = getattr(self._mcast, 'refresh', None)
+        if callable(refresh):
+            refresh()
         return dict(self._mcast.get_mcast_cfgs())
 
     def save_config(self):
         """ OK/Apply: write and reload the server only if something changed (B5: compared server with server
             before, so changes were never applied and got overwritten on shutdown) """
+        if getattr(self, '_no_server', False):       # (the tab tests call it on a namespace double)
+            return False
         new_cfg = self._build_cfg()
         port_change = MulticastSettings._dup_window(self, self.errors)
         if self.errors:

@@ -23,6 +23,7 @@ OLD_FIELDS = (
     'sys_pw_legacy_popt',                   # U-2 (local only)
     'telnet_access', 'telnet_pw_hash', 'telnet_pw_set',
     'gui_role', 'gui_pw_hash', 'gui_pw_set', 'web_state', 'web_pw_hash', 'web_pw_set',
+    'mail_access', 'mail_pw', 'mail_pw_set',  # POP3 (USERDB-68, local only)
     'sys_profile', 'sys_profile_seen',      # PRIO 62 SP1 (local only)
     'game_invite',                          # PRIO 79 (local only)
     'comp_peer',                            # COMP of DEV-FileTransfer (local only)

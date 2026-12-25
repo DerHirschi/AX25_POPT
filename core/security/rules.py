@@ -64,7 +64,13 @@ KNOWN_SERVICES = ('ax25', 'axip', 'mcast', 'tnc_emu', 'pipe', 'telnet', 'sys_log
                   'bbs_login',               # BBS login in the BOX CLI (DEV-BBS), mostly radio: ip ''
                   'meshtastic',              # Meshtastic text bridge (DEV-Meshtastic): node ids, no IPs
                   'converse_tcp',            # Converse host links over TCP (DEV-Converse S2), off by default
-                  'aprs_srv')                # APRS server for clients (DEV-APRS PRIO 74), off by default, read only
+                  'aprs_srv',                # APRS server for clients (DEV-APRS PRIO 74), off by default, read only
+                  'pop3', 'nntp', 'smtp')    # mail servers of the BBS (DEV-BBS, spec bbs_pop3 6.13); nntp/smtp
+                                             # prepared keys only, no server yet
+# Mail servers (spec bbs_pop3 6.1/6.13): one key per server for lines, rules, events and bans; the login brake per
+# call is shared over MAIL_GROUP (one mail password for all three: separate waits would give three times the tries)
+MAIL_SERVICES = ('pop3', 'nntp', 'smtp')
+MAIL_GROUP = 'mail'
 TCP_SERVICES = ('tnc_emu', 'pipe', 'telnet', 'smtp', 'pop3', 'nntp', 'web_bbs', 'web_sys', 'converse_tcp',
                 'aprs_srv')
 
@@ -104,6 +110,11 @@ RULE_DEFS = {
             'web_bbs': {'count': 10, 'window': 900, 'mode': 'warn'},
             'web_sys': {'count': 3, 'window': 3600, 'mode': 'ban'},
             'prp': {'count': 3, 'window': 3600, 'mode': 'ban'},     # admin access like web_sys (R18, L25)
+            # mail servers (spec bbs_pop3 6.3, BBS-54): a mail password protects personal mail; clients poll with
+            # the stored password, so a wrong one repeats quickly
+            'pop3': {'count': 3, 'window': 3600, 'mode': 'ban'},
+            'nntp': {'count': 3, 'window': 3600, 'mode': 'ban'},
+            'smtp': {'count': 3, 'window': 3600, 'mode': 'ban'},
         },
     },
     'login_fail_series': {                   # Baycom SYS (user decision 2026-12-19): one event per series

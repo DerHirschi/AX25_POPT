@@ -1,0 +1,163 @@
+"""
+S2 facade area 'gpio' (Fern-GUI, R56, KOORDINATION>CONFIG-76): what the GPIO settings page and its pin setup window
+read from the running GPIO part and have it do (core/ui_port/REGISTRIEREN.md). All admin and local only.
+
+    gpio.state            query: {device: a GPIO device runs, backend: its info text, levels: {pin: physical level
+                          (bool) | None} of the pins set up in gpio_cfg - from the hardware thread's snapshot,
+                          errors: {pin: 'read' | 'write'} of the alarm pins the rule core stopped (L11)}
+    gpio.pin_val(pin)     query: the logical value of a set up pin from the snapshot, None (unknown / not set up)
+    gpio.check_pin(pin)   query, slow (asks the hardware thread, up to 2 s): [[kind, detail]] why taking the pin may
+                          break a bus or a device ('bus', 'alt', 'busy'); [] if nothing is known against it
+    gpio.init_pin(pin_conf)   command, slow: sets up one new pin (pin setup window); JobFailed if the hardware
+                              thread refused it or the pin is set up already
+    gpio.reinit           command: the GPIO part takes the stored gpio_cfg in its next round (settings "Save")
+
+Tk-free (Python >= 3.8).
+"""
+from core.ui_port.commands import command
+from core.ui_port.jobs import JobFailed
+from core.ui_port.queries import query
+
+PIN_MAX = 64            # BCM numbers of the boards PoPT knows stay well below
+
+
+def _gpio(core):
+    get = getattr(core, 'get_GPIO', None)
+    return get() if callable(get) else None
+
+
+def _running(core):
+    gpio = _gpio(core)
+    if gpio is None:
+        raise JobFailed('no GPIO device')
+    return gpio
+
+
+def _pin(pin) -> int:
+    if not 0 < pin <= PIN_MAX:
+        raise ValueError(f'pin: 1..{PIN_MAX}')
+    return pin
+
+
+def configured_pins(gpio_cfg) -> list:
+    """ pin numbers set up in the settings (pin_<n> entries with a pin number), sorted (as gui/settings/gpio_model
+    shows them; here, so that the core needs nothing of the GUI) """
+    out = []
+    for name, cfg in dict(gpio_cfg or {}).items():
+        try:
+            pin = int((cfg or {}).get('pin', 0)) if str(name).startswith('pin_') else 0
+        except (TypeError, ValueError, AttributeError):
+            pin = 0
+        if pin:
+            out.append(pin)
+    return sorted(out)
+
+
+def _errors(core) -> dict:
+    get = getattr(core, 'get_automation', None)
+    man = get() if callable(get) else None
+    errors = getattr(man, 'gpio_errors', None)
+    try:
+        got = errors() if callable(errors) else {}
+    except Exception:       # display only (gpio_model.pin_errors did the same): the page shows no error column
+        return {}
+    return {int(pin): str(kind) for pin, kind in dict(got or {}).items()}
+
+
+@query('gpio.state', role='admin', local_only=True)
+def _state(core):
+    """ the GPIO device (there or not, backend), the levels of the pins set up in the settings, alarm pin errors """
+    from cfg.popt_config import POPT_CFG
+    gpio = _gpio(core)
+    if gpio is None:
+        return {'device': False, 'backend': '', 'levels': {}, 'errors': _errors(core)}
+    levels = {}
+    level = getattr(gpio, 'get_pin_level', None)
+    for pin in configured_pins(POPT_CFG.get_gpio_cfg()):
+        value = level(pin) if callable(level) else None
+        levels[int(pin)] = None if value is None else bool(value)
+    info = getattr(gpio, 'get_backend_info', None)
+    return {'device': True, 'backend': str(info() if callable(info) else ''), 'levels': levels,
+            'errors': _errors(core)}
+
+
+@query('gpio.pin_val', role='admin', args={'pin': int}, local_only=True)
+def _pin_val(core, pin):
+    """ logical value of a set up pin (snapshot of the hardware thread); None if unknown or not set up """
+    gpio = _gpio(core)
+    if gpio is None:
+        return None
+    try:
+        value = gpio.get_pin_val(pin_id=_pin(pin))
+    except IOError:
+        return None
+    return None if value is None else bool(value)
+
+
+@query('gpio.check_pin', role='admin', args={'pin': int}, local_only=True, slow=True)
+def _check_pin(core, pin):
+    """ [[kind, detail]] why taking the pin may break something (asks the hardware thread); [] without a device """
+    gpio = _gpio(core)
+    check = getattr(gpio, 'check_pin', None)
+    if not callable(check):
+        return []
+    return [[str(kind), str(detail)] for kind, detail in (check(_pin(pin)) or ())]
+
+
+TIMER_MAX = 86400       # task timer, blink, hold timer: seconds, at most a day
+TASK_NAME_MAX = 64
+
+
+def _int(name, value, low, high) -> int:
+    if type(value) is not int or not low <= value <= high:      # a bool or '5' / 5.7 is no int here
+        raise ValueError(f'{name}: int {low}..{high}')
+    return value
+
+
+def pin_conf_checked(pin_conf: dict) -> dict:
+    """ the pin config of gpio.init_pin, strictly checked (SECURITY>KOORDINATION-274 S1, fail-closed): only the keys
+    of a new pin config, each of its own type and range; missing ones get the defaults of a new pin. A wrong
+    direction or value would drive an output of real hardware: anything else is a ValueError, nothing is set up. """
+    from cfg.default_config import getNew_gpio_pin_cfg
+    unknown = set(pin_conf) - set(getNew_gpio_pin_cfg(1)[1])
+    if unknown:
+        raise ValueError(f"pin_conf: unknown keys {sorted(map(str, unknown))}")
+    if 'pin' not in pin_conf:
+        raise ValueError('pin_conf: pin missing')
+    pin = _pin(_int('pin', pin_conf['pin'], 1, PIN_MAX))
+    conf = getNew_gpio_pin_cfg(pin)[1]
+    for key in ('pin_dir_in',):
+        if key in pin_conf:
+            if type(pin_conf[key]) is not bool:
+                raise ValueError(f'{key}: bool')
+            conf[key] = pin_conf[key]
+    if 'value' in pin_conf:
+        if pin_conf['value'] is not None and type(pin_conf['value']) is not bool:
+            raise ValueError('value: True, False or None')
+        conf['value'] = pin_conf['value']
+    if 'polarity_high' in pin_conf:
+        conf['polarity_high'] = _int('polarity_high', pin_conf['polarity_high'], 0, 1)
+    for key in ('task_timer', 'blink', 'hold_timer'):
+        if key in pin_conf:
+            conf[key] = _int(key, pin_conf[key], 0, TIMER_MAX)
+    if 'task_name' in pin_conf:
+        name = pin_conf['task_name']
+        if type(name) is not str or len(name) > TASK_NAME_MAX or not name.isprintable():
+            raise ValueError(f'task_name: text, at most {TASK_NAME_MAX} characters')
+        conf['task_name'] = name
+    return conf
+
+
+@command('gpio.init_pin', role='admin', slow=True, local_only=True, args={'pin_conf': dict})
+def _init_pin(core, pin_conf):
+    """ sets up one new pin (pin setup window); the hardware thread does it, up to 2 s. Only a strictly checked
+    copy of pin_conf reaches the GPIO part (pin_conf_checked). """
+    conf = pin_conf_checked(pin_conf)
+    if not _running(core).init_pin(pin_conf=conf):
+        raise JobFailed(f"pin {conf['pin']}: not set up (see the log)")
+
+
+@command('gpio.reinit', role='admin', local_only=True, key='')
+def _reinit(core):
+    """ the GPIO part takes the stored pin configuration in its next round """
+    _running(core).reinit_gpio()

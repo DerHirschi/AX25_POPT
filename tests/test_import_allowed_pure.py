@@ -1,0 +1,197 @@
+"""
+Pure modules in the S2 ratchet's IMPORT_ALLOWED (APRS-56, KOORDINATION>TESTWACHE, R58).
+
+IMPORT_ALLOWED (tests/test_ui_port_arch_s2.py) is IMPORT_ALLOWED_LEGACY, the reasoned exceptions of R56 that may
+only shrink, joined with IMPORT_PURE. A module goes into IMPORT_PURE only when this test proves for it, transitively
+over everything its import loads:
+
+- no side effect of the import: no thread started, no logging handler added, no atexit callback, no environment
+  variable changed, no file written (relative to cwd, a fresh empty directory), no error;
+- no Tk: neither tkinter / _tkinter nor a module of gui/ is loaded;
+- no core state: every module of the core packages the import loads is itself pure (IMPORT_PURE), a constant
+  module (IMPORT_ALLOWED_SUFFIXES), a config area (cfg.<area>_cfg), a string table or a package (its __init__,
+  whose own imports and effects are checked the same way) - never a legacy exception
+  (cfg.popt_config, UserDB, the logger) or other core runtime; no loaded module of the repository holds an open
+  file, socket, lock, thread, queue, database connection or Tk object as a global, defines a core singleton name
+  (SINGLETONS, handler names, POPT_CFG, USER_DB) or rebinds a global in a function (`global`).
+
+Each module is imported in a fresh process (tests/import_pure_probe.py). Counter-cases in this file: a module
+importing tkinter, one holding a core singleton, one pulling in cfg.popt_config, one starting a thread are refused.
+"""
+import ast
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+
+from tests import test_ui_port_arch_s2 as S2
+
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
+PROBE = os.path.join(ROOT, 'tests', 'import_pure_probe.py')
+TK_MODULES = ('tkinter', '_tkinter')
+STATE_NAMES = frozenset(S2.SINGLETONS | S2.HANDLER_NAMES | {'POPT_CFG', 'USER_DB'})
+
+
+def probe(module: str, root: str = ROOT) -> dict:
+    with tempfile.TemporaryDirectory() as cwd:
+        env = {k: v for k, v in os.environ.items() if not k.startswith('PYTHON')}
+        env['PYTHONDONTWRITEBYTECODE'] = '1'
+        res = subprocess.run([sys.executable, '-I', PROBE, module, root], cwd=cwd, env=env,
+                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=120)
+    if res.returncode != 0 or not res.stdout.strip():
+        return {'error': f'probe rc={res.returncode}: {res.stderr.decode(errors="replace")[-400:]}'}
+    return json.loads(res.stdout.decode().strip().splitlines()[-1])
+
+
+def transitive_ok(module: str, pure=None) -> bool:
+    """ may a module of the core packages be loaded by a pure module """
+    pure = S2.IMPORT_PURE if pure is None else pure
+    if module.split('.')[0] not in S2.CORE_PACKAGES or module in pure:
+        return True
+    if module in S2.IMPORT_ALLOWED_LEGACY:
+        return False
+    last = module.rsplit('.', 1)[-1]
+    if last.endswith(S2.IMPORT_ALLOWED_SUFFIXES) or module.startswith('cfg.string_tab'):
+        return True
+    return module.startswith('cfg.') and module.count('.') == 1 and last.endswith('_cfg')
+
+
+def _source(module: str, root: str):
+    base = os.path.join(root, *module.split('.'))
+    for path in (base + '.py', os.path.join(base, '__init__.py')):
+        if os.path.isfile(path):
+            with open(path, encoding='utf-8', errors='replace') as f:
+                return f.read()
+    return None
+
+
+def _is_package(module: str, root: str) -> bool:
+    return os.path.isfile(os.path.join(root, *module.split('.'), '__init__.py'))
+
+
+def static_state(module: str, root: str = ROOT) -> list:
+    """ core state in the source: a singleton name defined at module level, a `global` rebinding """
+    src = _source(module, root)
+    if src is None:
+        return []
+    tree = ast.parse(src)
+    out = []
+    for node in tree.body:
+        targets = node.targets if isinstance(node, ast.Assign) else (
+            [node.target] if isinstance(node, (ast.AnnAssign, ast.AugAssign)) else [])
+        out += [f'{module}:{node.lineno} defines {t.id}' for t in targets
+                if isinstance(t, ast.Name) and t.id in STATE_NAMES]
+    out += [f'{module}:{n.lineno} global {", ".join(n.names)}' for n in ast.walk(tree) if isinstance(n, ast.Global)]
+    return out
+
+
+def violations(module: str, root: str = ROOT, pure=None) -> list:
+    """ why module is not pure; [] = it is """
+    pure = S2.IMPORT_PURE if pure is None else pure
+    r = probe(module, root)
+    out = []
+    if r.get('error'):
+        return [f'import: {r["error"]}']
+    mods = r.get('modules', [])
+    if module not in mods:
+        return [f'import: {module} not loaded by the probe']
+    out += [f'loads {m}' for m in mods if m.split('.')[0] in TK_MODULES or m == 'gui' or m.startswith('gui.')]
+    out += [f'loads core runtime {m}' for m in mods if not transitive_ok(m, pure | {module})
+            and not _is_package(m, root)]     # a package's __init__: its own imports and effects count above
+    for key, what in (('threads', 'thread'), ('env', 'environment'), ('files', 'file')):
+        out += [f'{what} {v}' for v in r.get(key) or []]
+    if r.get('handlers'):
+        out.append(f'{r["handlers"]} logging handler(s)')
+    if r.get('atexit'):
+        out.append(f'{r["atexit"]} atexit callback(s)')
+    for name, held in sorted((r.get('held') or {}).items()):
+        out += [f'{name} holds {h}' for h in held]
+    for m in mods:
+        if m.split('.')[0] in S2.CORE_PACKAGES:
+            out += static_state(m, root)
+    return out
+
+
+class TestImportAllowedPure(unittest.TestCase):
+
+    def test_allowed_is_legacy_and_pure(self):
+        self.assertEqual(S2.IMPORT_ALLOWED, S2.IMPORT_ALLOWED_LEGACY | S2.IMPORT_PURE)
+        self.assertFalse(S2.IMPORT_ALLOWED_LEGACY & S2.IMPORT_PURE)
+
+    def test_legacy_only_shrinks(self):
+        # the reasoned exceptions of R56 (772ca65fe): new entries go to IMPORT_PURE and need the proof below
+        r56 = {'cfg.cfg_mirror', 'cfg.log_helpers', 'cfg.logger_config', 'cfg.constant', 'cfg.default_config',
+               'cfg.bundled', 'cfg.units', 'cfg.port_kind', 'cfg.settings_page', 'cfg.notify_category_tr',
+               'cfg.popt_config', 'UserDB.UserDBmain', 'fnc.str_fnc', 'fnc.loc_fnc', 'fnc.ax25_fnc',
+               'fnc.mon_decode', 'fnc.gui_fnc', 'ax25.ax25_ports.port_limits', 'ax25.ax25_ports.telnet.config',
+               'ax25.ax25_ports.mesh.config', 'ax25.ax25_ports.tnc_emu.config', 'ax25.ax25_ports.mcast.limits',
+               'core.routing.config', 'ax25.ax25_l3.eax_config'}
+        self.assertEqual(sorted(S2.IMPORT_ALLOWED_LEGACY - r56), [])
+
+    def test_pure_modules_are_pure(self):
+        for module in sorted(S2.IMPORT_PURE):
+            with self.subTest(module):
+                self.assertEqual(violations(module), [])
+
+
+class TestPurityCheckRefuses(unittest.TestCase):
+    """ counter-cases: modules written into a temporary package next to a copy of nothing but tests/ - the
+    check must refuse each """
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        root = cls.root = cls.tmp.name
+        os.makedirs(os.path.join(root, 'ax25aprs'))
+        os.makedirs(os.path.join(root, 'cfg'))
+        files = {
+            'ax25aprs/__init__.py': '',
+            'cfg/__init__.py': '',
+            'cfg/popt_config.py': 'POPT_CFG = object()\n',
+            'ax25aprs/ok_pure.py': 'LIMIT = 3\n\ndef check(x):\n    return x < LIMIT\n',
+            'ax25aprs/ok_const.py': 'A = 1\n',
+            'ax25aprs/ok_uses_const.py': 'from ax25aprs.ok_const import A\nB = A + 1\n',
+            'ax25aprs/bad_tk.py': 'import tkinter\n',
+            'ax25aprs/bad_tk_indirect.py': 'from ax25aprs import bad_tk\n',
+            'ax25aprs/bad_singleton.py': 'READ_MARKS = {}\n',
+            'ax25aprs/bad_global.py': '_N = 0\n\ndef bump():\n    global _N\n    _N += 1\n',
+            'ax25aprs/bad_cfg.py': 'from cfg.popt_config import POPT_CFG\n',
+            'ax25aprs/bad_thread.py': 'import threading\nthreading.Thread(target=lambda: __import__("time")'
+                                      '.sleep(5), daemon=True).start()\n',
+            'ax25aprs/bad_file.py': 'open("out.txt", "w").close()\n',
+            'ax25aprs/bad_lock.py': 'import threading\nLOCK = threading.Lock()\n',
+            'ax25aprs/bad_core.py': 'from ax25aprs import other_runtime\n',
+            'ax25aprs/other_runtime.py': 'X = 1\n',
+        }
+        for rel, src in files.items():
+            with open(os.path.join(root, rel), 'w') as f:
+                f.write(src)
+        cls.pure = frozenset({'ax25aprs.ok_pure', 'ax25aprs.ok_uses_const'})
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+
+    def _v(self, module):
+        return violations(module, self.root, self.pure)
+
+    def test_pure_ones_pass(self):
+        self.assertEqual(self._v('ax25aprs.ok_pure'), [])
+        self.assertEqual(self._v('ax25aprs.ok_uses_const'), [])
+
+    def test_refused(self):
+        expect = {'ax25aprs.bad_tk': 'loads tkinter', 'ax25aprs.bad_tk_indirect': 'loads tkinter',
+                  'ax25aprs.bad_singleton': 'defines READ_MARKS', 'ax25aprs.bad_global': 'global _N',
+                  'ax25aprs.bad_cfg': 'loads core runtime cfg.popt_config', 'ax25aprs.bad_thread': 'thread ',
+                  'ax25aprs.bad_file': 'file out.txt', 'ax25aprs.bad_lock': 'holds LOCK',
+                  'ax25aprs.bad_core': 'loads core runtime ax25aprs.other_runtime'}
+        for module, part in expect.items():
+            with self.subTest(module):
+                found = self._v(module)
+                self.assertTrue(any(part in v for v in found), found)
+
+
+if __name__ == '__main__':
+    unittest.main()

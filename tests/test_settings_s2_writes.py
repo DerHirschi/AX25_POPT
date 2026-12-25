@@ -38,10 +38,7 @@ WINDOWS = (
     'gui/settings/port_settings/tab.py',
 )
 # writes that remove a record: cfg.set never does that, the core command is still missing (list no. 2 and 23)
-LEFT = {
-    'gui/settings/guiPortSettings.py': ['del_port_CFG_fm_id'],                  # port.delete
-    'gui/settings/guiStationSettings.py': ['del_stat_CFG_fm_call'] * 2,         # stat.delete (rename, delete)
-}
+LEFT = {}       # R56: the last ones (port and station delete) go over port.delete / stat.delete of the core
 
 
 def _tree(rel):

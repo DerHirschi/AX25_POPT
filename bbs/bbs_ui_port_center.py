@@ -17,6 +17,7 @@ time / rx_time / tx_time of rows and mails are epoch numbers or None, converted 
 Snapshot (operator, memory only): bbs.center_status {new, queue, active, hold, fwd_on}.
 Write (admin, slow; job_done, then bbs_changed(what='mail')): bbs.msg_flag, bbs.msg_set_new, bbs.msg_delete,
 bbs.msg_restore, bbs.msg_release, bbs.msg_dequeue, bbs.msg_reroute (error = the text key).
+bbs.msg_all_read(folder) (operator, slow, result {count}): 'Mark all as read' of an incoming folder.
 The own PMS call is bbs.compose_cfg's user (bbs/bbs_ui_port_msg.py); send now is bbs.fwd_start.
 Everything local only. Tk-free.
 """
@@ -317,6 +318,22 @@ def _msg_flag(core, bid, mark, on):
 def _msg_set_new(core, bid, on):
     """ an incoming mail unread (on) or read """
     _done(core, _writer(core).set_new(_text('bid', bid), on))
+
+
+@command('bbs.msg_all_read', role='operator', slow=True, local_only=True, result=True, key='folder',
+         args={'folder': str})
+def _msg_all_read(core, folder):
+    """ 'Mark all as read' (GUI-179): every unread mail of an incoming folder (pms_in, pms_bl, bbs_pn, bbs_bl)
+        read, exactly the mails the folder shows; -> {'count': mails set read}. Operator (KOORDINATION, GUI-179):
+        it changes read marks only; then bbs_changed(what='mail') """
+    from bbs.bbs_center_write import READ_ALL_FOLDERS
+    if folder not in READ_ALL_FOLDERS:
+        raise ValueError(f'folder: one of {READ_ALL_FOLDERS}')
+    ok, count = _writer(core).all_read(folder)
+    core.ui_events.publish('bbs_changed', what='mail')
+    if not ok:
+        raise JobFailed(str(count or 'failed'))
+    return {'count': int(count)}
 
 
 @command('bbs.msg_delete', role='admin', slow=True, local_only=True, key='', args={'folder': str, 'keys': list})

@@ -7,6 +7,7 @@ import os
 import subprocess
 import tempfile
 import unittest
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 from cfg.default_config import getNew_gpio_pin_cfg
@@ -128,46 +129,76 @@ class TextTest(unittest.TestCase):
 
 
 class PinWindowTest(unittest.TestCase):
-    """ the question comes BEFORE init_pin; "No" takes nothing """
+    """ the question comes BEFORE init_pin; "No" takes nothing. R56: the check is the core's gpio.check_pin (slow,
+    its answer comes later: tests/settings_fake.answer_jobs), the pin is set up with gpio.init_pin """
 
-    def _win(self, warnings):
+    def _win(self, warnings, check=True):
+        import poptGPIO.gpio_ui_port  # noqa: F401  (registers gpio.*)
         from gui.settings.guiGPIO_PinSetup import GPIO_pinSetup
+        from settings_fake import settings_owner
+        gpio = SimpleNamespace(init_pin=MagicMock(return_value=True))
+        if check:
+            gpio.check_pin = lambda pin: list(warnings)
+        self.owner = settings_owner(get_GPIO=lambda: gpio)
         win = MagicMock()
-        win._gpio.check_pin.return_value = warnings
+        win._root_win = self.owner
         win._getTabStr = lambda k: get_strTab(k, 1)
+        win._checked = lambda *a: GPIO_pinSetup._checked(win, *a)
+        win._confirm_pin = lambda pin, warn: GPIO_pinSetup._confirm_pin(win, pin, warn)
         return GPIO_pinSetup, win
 
     def test_no_warning_no_question(self):
         cls, win = self._win([])
         with patch('gui.settings.guiGPIO_PinSetup.messagebox.askyesno') as ask:
-            self.assertTrue(cls._confirm_pin(win, 17))
+            self.assertTrue(cls._confirm_pin(win, 17, []))
         ask.assert_not_called()
 
     def test_answer_decides(self):
         cls, win = self._win([('bus', 'I²C1 SDA')])
         for answer in (False, True):
             with patch('gui.settings.guiGPIO_PinSetup.messagebox.askyesno', return_value=answer) as ask:
-                self.assertEqual(cls._confirm_pin(win, 2), answer)
+                self.assertEqual(cls._confirm_pin(win, 2, [('bus', 'I²C1 SDA')]), answer)
             self.assertIn('reserved for I²C1 SDA', ask.call_args[0][1])
             self.assertEqual(ask.call_args[1]['default'], 'no')
 
     def test_new_pin_not_taken_on_no(self):
+        from settings_fake import answer_jobs
         cls, win = self._win([('bus', 'I²C1 SDA')])
         win._pin_id_var.get.return_value = '2'
         win._gpio_cfg = {}
-        win._confirm_pin = lambda pin: cls._confirm_pin(win, pin)
         with patch('gui.settings.guiGPIO_PinSetup.messagebox.askyesno', return_value=False):
             cls.setup_pin_btn(win)
+            self.assertEqual(self.owner.ui_client.queries, [('gpio.check_pin', {'pin': 2})])
+            answer_jobs(self.owner)
         win._setup_pin.assert_not_called()
         with patch('gui.settings.guiGPIO_PinSetup.messagebox.askyesno', return_value=True):
             cls.setup_pin_btn(win)
+            answer_jobs(self.owner)
         win._setup_pin.assert_called_once()
 
-    def test_old_gpio_object_without_check(self):
-        from gui.settings.guiGPIO_PinSetup import GPIO_pinSetup
-        win = MagicMock()
-        win._gpio = object()
-        self.assertTrue(GPIO_pinSetup._confirm_pin(win, 2))
+    def test_gpio_part_without_check(self):
+        """ an old GPIO part without check_pin: nothing speaks against the pin, no question """
+        from settings_fake import answer_jobs
+        cls, win = self._win([], check=False)
+        win._pin_id_var.get.return_value = '2'
+        win._gpio_cfg = {}
+        with patch('gui.settings.guiGPIO_PinSetup.messagebox.askyesno') as ask:
+            cls.setup_pin_btn(win)
+            answer_jobs(self.owner)
+        ask.assert_not_called()
+        win._setup_pin.assert_called_once()
+
+    def test_pin_set_up_by_the_core(self):
+        """ _setup_pin sends gpio.init_pin; the labels follow the answer (refused: reset) """
+        from settings_fake import answer_jobs
+        cls, win = self._win([])
+        cls._setup_pin(win, {'pin': 17})
+        self.assertEqual(self.owner.ui_client.calls, [('gpio.init_pin', {'pin_conf': {'pin': 17}})])
+        win._pin_set_up = lambda *a: cls._pin_set_up(win, *a)
+        answer_jobs(self.owner)
+        win._update_lable_fm_cfg.assert_called_once_with({'pin': 17})
+        cls._pin_set_up(win, {'pin': 17}, False, 'pin 17: not set up')     # counter-check
+        win._reset_pin_lable.assert_called_once_with()
 
 
 if __name__ == '__main__':

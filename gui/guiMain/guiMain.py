@@ -3,7 +3,7 @@ import datetime
 import tkinter as tk
 from tkinter import ttk, messagebox
 import threading
-from core.popt_core import PoPTCore
+from types import SimpleNamespace
 from cfg.bundled import bundled
 from cfg.logger_config import logger, tk_report_callback_exception
 from cfg.popt_config import POPT_CFG
@@ -48,21 +48,14 @@ from sound.speech import ENGINE_GTTS, ENGINE_LOCAL
 from gui.plots.guiLiveConnPath import LiveConnPath
 from gui.guiMain.frames.ax25_details import DETAILS_ENABLED_KEY
 from gui.xft_emoji_guard import apply as xft_guard
-from gui.guiMain.ui_access import busy_channels, channel_row, channel_state, core_call, core_query, gui_cfg_set
+from gui.guiMain.core_boot import CoreBoot
+from gui.guiMain.ui_access import busy_channels, channel_row, channel_state, core_call, core_call_then, core_query, \
+    gui_cfg_set, mirror_of
 
-
-
-def _has_shutdown_disconnect() -> bool:
-    """ True when the core ends connections itself at exit (ShutdownStep 'disconnect_all', PRIO 34). """
-    try:
-        import importlib.util
-        return importlib.util.find_spec('core.shutdown_disconnect') is not None
-    except (ImportError, ValueError):
-        return False
 
 
 class PoPT_GUI_Main(GuiAlarmMixin):
-    def __init__(self, popt_handler: PoPTCore, stop_request=None):
+    def __init__(self, popt_handler, stop_request=None):
         # core.headless.ShutdownRequest (signals SIGTERM/SIGHUP/SIGINT, Windows console events) or None
         self._stop_request = stop_request
         try:
@@ -78,7 +71,7 @@ class PoPT_GUI_Main(GuiAlarmMixin):
             except Exception as ex:
                 logger.debug(f"GUI-Main: show main window after error: {ex!r}")
 
-    def _init_and_run(self, popt_handler: PoPTCore):
+    def _init_and_run(self, popt_handler):
         ######################################
         # GUI Stuff
         self._logTag = 'GUI-Main: '
@@ -148,6 +141,8 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         self.main_win.protocol("WM_DELETE_WINDOW", self._destroy_win)
         ######################################
         ######################################
+        # S2 (GUI-177 B6): the live core only in core_boot - start, tasker drive, UI event bus, end
+        self.core_boot = CoreBoot(popt_handler)
         self._popt_handler = popt_handler
         # Fern-GUI S2 (Auftrag 3): queries and commands only over the UiClient, config through the mirror - first,
         # the window's build already sends commands (RX echo)
@@ -212,10 +207,10 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         self.mon_dec_hex_var        = tk.BooleanVar(self.main_win)
         self.mon_prp_dec_var        = tk.StringVar(self.main_win)
         self.mon_port_on_vars       = {}
-        all_ports = self._popt_handler.port_manager.ax25_ports
-        # also the configured ports that did not open at the start (device unplugged): their stored 'monitor off'
-        # was dropped on load and lost on the next save (bug hunt 22.12.)
-        for port_id in sorted(set(all_ports) | set(POPT_CFG.get_port_CFGs())):
+        # the configured ports, also those that did not open at the start (device unplugged): their stored
+        # 'monitor off' was dropped on load and lost on the next save (bug hunt 22.12.). S2 (GUI-177): a port opened
+        # later gets its variable on first use (mon_port_on_var); the core's ports are not asked during the build
+        for port_id in sorted(set(mirror_of(self).get_port_CFGs())):
             self.mon_port_on_var(port_id)
         self.mon_filter             = MonitorFilter()   # G4: replaced from cfg in _init_GUI_vars_fm_CFG
         self.mon_freeze             = MonitorFreeze()   # GUI-103: monitor pause without loss (not saved)
@@ -352,8 +347,7 @@ class PoPT_GUI_Main(GuiAlarmMixin):
 
         # ===============================
         # GUI-71: splash at exit and port reinit (listener on the core's shutdown coordinator)
-        get_coord = getattr(self._popt_handler, 'get_shutdown_coordinator', None)
-        self.splash = SplashController(self.main_win, get_coord() if get_coord else None)
+        self.splash = SplashController(self.main_win, self.core_boot.shutdown_coordinator())
         # ===============================
         # GUI Tasker
         self._GuiTasker = GuiTasker(self, )
@@ -369,16 +363,6 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         self.set_text_tags()
         # .....
         self.update_qso_Vars()
-        ############################
-        self.monFrame.monitor_start_msg()
-        # audit R42 U-4: first start after an update packed old log files before pruning - say where they are
-        from cfg.logger_config import upgrade_archive_note
-        upgrade_note = upgrade_archive_note(POPT_CFG.get_guiCFG_language())
-        if upgrade_note:
-            self.sysMsg_to_monitor(upgrade_note)
-        # L5: a user DB file that could not be read at start (empty DB, no saving) is shown, not only logged
-        from gui.UserDB.userdb_notice import show_startup_notice
-        show_startup_notice(self, self._popt_handler.get_userDB(), POPT_CFG.get_guiCFG_language())
         ############################
         self.Pacman.update_plot_f_ch()
         ##########################################
@@ -404,9 +388,19 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         from gui.guiMain.ui_streams_tk import StreamReader
         self.ui_streams = StreamReader(self)
         # set GUI Var to Port Handler
-        self._popt_handler.set_gui(self)
-        # S2: set_gui builds the snapshots (prime); the monitor's port colours come from the snapshot ports
+        self.core_boot.attach(self)
+        # S2: set_gui builds the snapshots (prime); the monitor's port colours and its start lines come from the
+        # snapshot ports
         self.monFrame.set_tags()
+        self.monFrame.monitor_start_msg()
+        # audit R42 U-4: first start after an update packed old log files before pruning - say where they are
+        from cfg.logger_config import upgrade_archive_note
+        upgrade_note = upgrade_archive_note(POPT_CFG.get_guiCFG_language())
+        if upgrade_note:
+            self.sysMsg_to_monitor(upgrade_note)
+        # L5: a user DB file that could not be read at start (empty DB, no saving) is shown, not only logged -
+        # asked in the first tasker round (userdb.state; no core round has run yet)
+        self._GuiTasker.add_tasker_q(self._userdb_start_notice, prio=False)
         #######################
         # LOOP LOOP LOOP
         self.main_win.after(GUI_TASKER_NOT_BURN_DELAY, self._GuiTasker.tasker)
@@ -417,6 +411,12 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         self.main_win.mainloop()
 
     ##############################################################
+    def _userdb_start_notice(self) -> bool:
+        from gui.UserDB.userdb_notice import show_startup_notice
+        state = core_query(self, 'userdb.state') or {}
+        return show_startup_notice(self, SimpleNamespace(save_blocked=state.get('save_blocked') is True),
+                                   POPT_CFG.get_guiCFG_language())
+
     def quit_popt(self):
         self._destroy_win()
 
@@ -436,8 +436,7 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         has no UI port (the mirror still writes the GUI's own areas) """
         from cfg.cfg_mirror import CfgMirror
         try:
-            from core.ui_port.client import LocalClient
-            client = LocalClient(self._popt_handler)
+            client = self.core_boot.make_client()
         except (ImportError, AttributeError, TypeError, ValueError) as ex:
             logger.warning(self._logTag + f"no UI client for the core ({ex!r}), commands are not sent")
             client = None
@@ -456,8 +455,7 @@ class PoPT_GUI_Main(GuiAlarmMixin):
             client.close()
 
     def _make_ui_collector(self):
-        get_events = getattr(self._popt_handler, 'get_ui_events', None)
-        events = get_events() if callable(get_events) else None
+        events = self.core_boot.ui_events()
         if events is None:
             return None
         from gui.guiMain.ui_events_tk import TkUiCollector
@@ -466,25 +464,19 @@ class PoPT_GUI_Main(GuiAlarmMixin):
     def _destroy_win(self):
         if self._quit:
             return
-        # closing: hold the ports closed for the rest of the run - on the port manager directly, NOT through the
+        # closing: hold the ports closed for the rest of the run - port.block_all on the port manager, NOT the
         # security center (a closing state must not become the stored incoming mode, R43)
         self._block_ports_for_closing()
         # PRIO 34: no disconnect here - close_popt() runs the shutdown step 'disconnect_all'
-        # (soft disconnect within the time limit, then hard); the exit splash shows its progress.
-        # Only a core without that step (before DEV-Core 43fbbbb2) still gets the old hard disconnect.
-        legacy_disco = not _has_shutdown_disconnect()
-        if legacy_disco:
-            self._popt_handler.connection_manager.disco_all_Conn()
+        # (soft disconnect within the time limit, then hard); the exit splash shows its progress
         self._quit = True
         self._GuiTasker.quit = True
         self._splash_exit_start()               # GUI-71, never raises
-        self._popt_handler.close_sound_PH()
+        self.core_boot.close_sound()
         self.add_thread_gc(SOUND.get_sound_thread())
         if getattr(self, 'dw_monitor', None) is not None:
             self.dw_monitor.stop()          # R40: no more polls of the program manager
         self.monFrame.sysMsg_to_monitor_task(self._getTabStr('mon_end_msg1'))
-        if legacy_disco:
-            self._popt_handler.connection_manager.disco_all_Conn()
         """"""
         self.toplevel_manager.destroy_win()
         """"""
@@ -492,7 +484,7 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         self.save_all_data(save_cfg=False)      # close_popt() saves the config once
         logger.info('GUI: Closing GUI: Closing Ports.')
         self.monFrame.sysMsg_to_monitor_task('Closing Ports.')
-        threading.Thread(target=self._popt_handler.close_popt).start()
+        self.core_boot.close_core()             # close_popt() in its own thread
 
     def _save_GUIvars(self):
         #########################
@@ -544,11 +536,19 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         # guiCfg['gui_cfg_qth'] = str(self.own_qth)
         gui_cfg_set(self, 'gui_main_parm', guiCfg)
 
+    def _save_pacman(self):
+        """ the live paths of the Pacman tab: the GUI's own area gui_pacman (the core no longer writes it, CORE-104;
+        the tab took over what the core stored before, gui/plots/pacman_store) """
+        pacman = getattr(self, 'Pacman', None)
+        paths = pacman.path_config() if callable(getattr(pacman, 'path_config', None)) else None
+        if paths is not None:
+            gui_cfg_set(self, 'gui_pacman', paths)
+
     def save_all_data(self, save_cfg=True):
         """ GUI state into the config; save_cfg: then hand the main config to the background
         writer. False at shutdown: close_popt() saves it once (CONFIG-24, no double pickling). """
         self.monFrame.sysMsg_to_monitor_task('Autosave')
-        #self.Pacman.save_path_data()
+        self._save_pacman()
         self._save_GUIvars()
         self._save_pw_pos()
         self.guiChannels.save_Channel_Vars()
@@ -1101,8 +1101,8 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         if gui_cfg is None:
             gui_cfg = POPT_CFG.load_guiPARM_main()
         self.mon_colors = MonitorColors(gui_cfg.get(MON_COLORS_CFG_KEY, {}),
-                                        pms_calls=(POPT_CFG.get_BBS_cfg().get('user', ''),),
-                                        own_calls=POPT_CFG.get_stat_CFG_keys())
+                                        pms_calls=(mirror_of(self).get_BBS_cfg().get('user', ''),),
+                                        own_calls=mirror_of(self).get_stat_CFG_keys())
         if hasattr(self, 'monFrame'):
             self.monFrame.set_category_tags()
 
@@ -1337,10 +1337,22 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         self._GuiTasker.add_tasker_q(self._GuiTasker.check_port_blocking)
         return not errors
 
-    def _block_ports_for_closing(self):
-        port_manager = getattr(self._popt_handler, 'port_manager', None)
-        if port_manager is not None and hasattr(port_manager, 'block_all_ports'):
-            port_manager.block_all_ports(1)
+    def _block_ports_for_closing(self) -> bool:
+        """ the ports held closed at once (command port.block_all): the tasker drives no core round while closing,
+            so the last core rounds run here until its job_done came (capped, then on in any case). True = held """
+        state = {'done': False}
+
+        def done(_ok, _error):
+            state['done'] = True
+
+        if not core_call_then(self, 'port.block_all', done, state=1):
+            return False
+        collector = getattr(self, 'ui_collector', None)
+        if collector is None:
+            self.core_boot.last_rounds(lambda: False, rounds=1)     # no job_done without the collector: one round
+        else:
+            self.core_boot.last_rounds(lambda: state['done'], drain=collector.drain)
+        return state['done']
 
     # =====================================
     def get_conn(self, con_ind: int = 0):

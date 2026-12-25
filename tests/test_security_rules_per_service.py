@@ -195,8 +195,9 @@ class TestViews(unittest.TestCase):
         rows = model.rule_rows(cfg, s)
         iids = [iid for iid, _v, _t in rows]
         idx = iids.index('login_fail')
-        self.assertEqual(iids[idx + 1:idx + 4], ['login_fail@prp', 'login_fail@web_bbs', 'login_fail@web_sys'])   # below the rule
-        self.assertEqual(len(iids), len(RULE_DEFS) + 6)
+        self.assertEqual(iids[idx + 1:idx + 7], ['login_fail@nntp', 'login_fail@pop3', 'login_fail@prp',
+                                                 'login_fail@smtp', 'login_fail@web_bbs', 'login_fail@web_sys'])
+        self.assertEqual(len(iids), len(RULE_DEFS) + 9)             # R57: + pop3, nntp, smtp (spec bbs_pop3 6.3)
         values = dict((iid, v) for iid, v, _t in rows)
         self.assertTrue(values['login_fail@web_sys'][1].endswith('sec_mode_ban'))
         self.assertEqual(dict(model.rules_of_service('web_sys', cfg))['login_fail'], 'ban')

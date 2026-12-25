@@ -1,13 +1,14 @@
 """
     PoPT - APRS settings, tab "Server": the built-in APRS server (PRIO 74, ax25aprs/aprs_server.py).
-    Checks are Tk-free (aprs_server.cfg_from_form). Public reach only after a two-step confirmation.
+    Checks are Tk-free (aprs_srv_config.cfg_from_form). Public reach only after a two-step confirmation.
     Saving restarts only the server (APRSmain.srv_apply), never APRSmain.reinit(): beacons, digi and IGate stay
     untouched. The password is hashed at once; the entry fields are cleared after saving.
 """
 import tkinter as tk
 from tkinter import messagebox, ttk
 
-from ax25aprs.aprs_server import MAX_CLIENTS, cfg_from_form
+from ax25aprs.aprs_limits_constant import MAX_CLIENTS
+from ax25aprs.aprs_srv_config import cfg_from_form
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab
 from gui.aprs import aprs_ui

@@ -199,8 +199,8 @@ class BBS:
         # J3: clean forward stop at reinit/exit (only if the core offers it)
         self._register_shutdown_step()
 
-        #self._email_server = BBSMailServer(self, use_ssl=False)
-        #self._email_server.start()
+        # BBS-126: mail servers (POP3); nothing listens unless switched on (bbs_mail_servers, local only)
+        self._start_mail_servers()
         logger.info(self._logTag + 'Init complete')
         BBS_LOG.info(self._logTag + 'Init complete')
 
@@ -426,7 +426,27 @@ class BBS:
                     self._fwd_connections.remove(bbs_conn)
         self._update_fwd_alarm()
 
+    def _start_mail_servers(self):
+        self._mail_servers = None
+        try:
+            from bbs.mail_server.manager import MailServers
+            self._mail_servers = MailServers(self)
+            self._mail_servers.apply()
+        except Exception as ex:
+            logger.error(self._logTag + f'Mail servers not started: {ex!r}')
+
+    def mail_servers(self):
+        """ the mail servers (bbs/mail_server/manager.py) or None """
+        return getattr(self, '_mail_servers', None)
+
     def close(self):
+        # BBS-126: the POP3 listener and its sessions stop before the DB closes (no UPDATE)
+        mail = getattr(self, '_mail_servers', None)
+        if mail is not None:
+            try:
+                mail.close()
+            except Exception as ex:
+                logger.error(self._logTag + f'Mail servers: stop failed: {ex!r}')
         passive = getattr(self, '_passive_fwd', None)
         if passive is not None:
             passive.close()
@@ -435,8 +455,6 @@ class BBS:
             inbox.stop()
         self._step('fwd_check_backlog', self._finish_fwd_check_backlog)
         self._save_bbs_statistic()
-        # self._email_server.stop()
-        pass
 
     #################################################
     def tasker(self):

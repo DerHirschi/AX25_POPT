@@ -22,7 +22,8 @@ from cfg.logger_config import logger
 
 # attributes a window or tab uses for the window above it (settings window, main window ...)
 UP_ATTRS = ('cfg_mirror', '_settings_win', '_root_win', 'root_win', '_main_win', 'main_win', '_main_cl',
-            '_main_class', '_gui_root', '_root_class', '_root_cl', '_gui', '_gui_main', '_tab', '_main_stt_win')
+            '_main_class', '_gui_root', '_root_class', '_root_cl', '_gui', '_gui_main', '_tab', '_main_stt_win',
+            '_port_sett_root')
 _LOCAL = weakref.WeakKeyDictionary()     # config -> CfgMirror without client (no main window)
 POLL_MS = 40
 WAIT_S = 15.0
@@ -57,9 +58,9 @@ def mirror_of(owner, depth: int = 6, module_globals=None):
     try:
         mirror = _LOCAL.get(cfg)
         if mirror is None:
-            mirror = _LOCAL[cfg] = CfgMirror(cfg=cfg)
+            mirror = _LOCAL[cfg] = CfgMirror(cfg=cfg, cache=False)     # reads always fresh (no client, R58)
     except TypeError:               # not weakly referable: a mirror for this call only
-        mirror = CfgMirror(cfg=cfg)
+        mirror = CfgMirror(cfg=cfg, cache=False)
     return mirror
 
 

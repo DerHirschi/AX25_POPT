@@ -38,7 +38,7 @@ class MonColorSettings(SettingsTab):
         self.bind('<Configure>', lambda e: hint.configure(wraplength=max(200, e.width - 40)), add='+')
         for row, cat in enumerate(model.CATEGORIES, start=1):
             self._build_row(row, cat)
-        pms = model.base_call(POPT_CFG.get_BBS_cfg().get('user', ''))
+        pms = model.base_call(self.cfg_view().get_BBS_cfg().get('user', ''))
         pms_text = pms if pms and pms != 'NOCALL' else '-'
         ttk.Label(self, text=self._get('cfg_monc_pms_call').format(pms_text)).grid(
             row=len(model.CATEGORIES) + 1, column=0, columnspan=4, sticky='w', pady=(10, 0))

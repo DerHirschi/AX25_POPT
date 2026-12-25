@@ -12,6 +12,7 @@ from tkinter.colorchooser import askcolor
 
 from cfg.cfg_fnc import exist_awthemes_path
 from cfg.popt_config import POPT_CFG
+from gui.settings import core_link
 from gui.settings.cfg_write import cfg_tx
 from cfg.units import METRIC, IMPERIAL, WIND_UNITS
 from fnc.os_fnc import is_linux
@@ -327,8 +328,9 @@ class GeneralSettings(SettingsTab):
     def _current(self):
         if self._remote:
             return tuple(self._src.section(key) for _part, key in self.SECTIONS)
-        return (POPT_CFG.load_guiPARM_main(), POPT_CFG.get_unit_cfg(), POPT_CFG.get_logging_cfg(),
-                POPT_CFG.get_CFG_by_key(model.SHUTDOWN_CFG_KEY), POPT_CFG.get_guestbook_cfg())
+        cfg = self.cfg_view()       # R58: the config mirror (its copies are shared: the model copies them)
+        return (POPT_CFG.load_guiPARM_main(), cfg.get_unit_cfg(), cfg.get_logging_cfg(),
+                cfg.get_CFG_by_key(model.SHUTDOWN_CFG_KEY), cfg.get_guestbook_cfg())
 
     def has_changes(self) -> bool:
         """ Changed by the user since the tab was built. """
@@ -419,7 +421,5 @@ class GeneralSettings(SettingsTab):
                 tx.save_guiPARM_main(parm)
 
     def _apply_autosave(self):
-        try:
-            self._root_win.get_PH().api.set_autosave_param()
-        except AttributeError:
-            pass
+        """ the stored autosave interval takes effect (core.autosave_reinit; R56: over the facade) """
+        core_link.call(self._root_win, 'core.autosave_reinit')

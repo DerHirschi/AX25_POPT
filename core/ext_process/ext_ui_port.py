@@ -5,6 +5,10 @@ For the Dire Wolf tab of the port settings (gui/settings/port_settings/direwolf_
 
     ext.instance   query, admin: state of one instance (ExtProcessInstance.snapshot()) and its last log lines
     ext.release    command, admin, slow: the instance goes when no port names it any more (release_port_instance)
+    ext.start / ext.stop / ext.restart   command, admin, slow (name): the buttons of the Dire Wolf tab (R56,
+                   DEV-Config); stop waits for the program (stop time of the instance)
+    ext.end_leftover   command, admin, slow (name, pid): ends the leftover program the sysop confirmed - only if pid
+                   is still the leftover of name (ExtProcessManager.end_leftover checks PID, start time and program)
 
 admin: the program's output and its state name ports and addresses. Everything local_only (S3: DEV-Security).
 Tk-free, Python >= 3.8.
@@ -55,3 +59,40 @@ def _release(core, name):
     if not known and (mgr is None or mgr.get_instance(name) is None):
         raise JobFailed(f'no instance {name}')
     release_port_instance(cfg, name, mgr, background=False)
+
+
+def _instance_of(core, name):
+    if not name:
+        raise ValueError('name: empty')
+    mgr = _manager(core)
+    if mgr is None or mgr.get_instance(name) is None:
+        raise JobFailed(f'no instance {name}')
+    return mgr
+
+
+@command('ext.start', role='admin', slow=True, local_only=True, args={'name': str}, key='name')
+def _start(core, name):
+    """ starts the program of an instance by hand (also after 'given up') """
+    _instance_of(core, name).start(name)
+
+
+@command('ext.stop', role='admin', slow=True, local_only=True, args={'name': str}, key='name')
+def _stop(core, name):
+    """ stops the program of an instance (own programs only; waits up to its stop time) """
+    _instance_of(core, name).stop(name)
+
+
+@command('ext.restart', role='admin', slow=True, local_only=True, args={'name': str}, key='name')
+def _restart(core, name):
+    """ stops and starts the program of an instance again """
+    _instance_of(core, name).restart(name)
+
+
+@command('ext.end_leftover', role='admin', slow=True, local_only=True, args={'name': str, 'pid': int}, key='name')
+def _end_leftover(core, name, pid):
+    """ ends the leftover program of an instance the sysop confirmed: only when pid is still that leftover """
+    if pid <= 1:
+        raise ValueError('pid: > 1')
+    result = _instance_of(core, name).end_leftover(name, pid)
+    if result != 'ended':
+        raise JobFailed(f'leftover of {name} not ended: {result}')

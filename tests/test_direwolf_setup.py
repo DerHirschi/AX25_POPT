@@ -185,15 +185,16 @@ class TestReleasePortInstance(unittest.TestCase):
         self.assertEqual(cfg.ext, [])                   # without a manager only the config
 
     def test_gui_calls_it(self):
-        """ the port settings call it when a port leaves Direwolf (save) and when a port is deleted """
+        """ the port settings call it when a port leaves Direwolf (save); the core's port.delete when a port is
+        deleted (R56: the settings window sends port.delete) """
         root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         for rel, before in (('gui/settings/port_settings/tab.py', "old_cfg.get('parm_ext_instance')"),
-                            ('gui/settings/guiPortSettings.py', 'del_port_CFG_fm_id(ind)')):
+                            ('core/ui_port/port_cfg_port.py', 'cfg.del_port_CFG_fm_id(port_id)')):
             with open(os.path.join(root, rel), encoding='utf-8') as f:
                 text = f.read()
             self.assertIn(before, text, rel)
             # the config object: POPT_CFG, or the settings window's transaction (Fern-GUI S2, cfg_tx)
-            self.assertRegex(text.split(before, 1)[1][:600], r'release_port_instance\((POPT_CFG|tx),', rel)
+            self.assertRegex(text.split(before, 1)[1][:600], r'release_port_instance\((POPT_CFG|tx|cfg),', rel)
 
     def test_background_stop_with_real_manager(self):
         """ the stop runs in a thread; the config is changed at once """

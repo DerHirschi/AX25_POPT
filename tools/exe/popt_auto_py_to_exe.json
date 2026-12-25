@@ -147,6 +147,10 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "bbs.bbs_ui_port_mailsrv"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "bbs.bbs_ui_port_msg"
     },
     {
@@ -252,6 +256,10 @@
     {
       "optionDest": "hiddenimports",
       "value": "cfg.logger_config"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.mail_srv_cfg"
     },
     {
       "optionDest": "hiddenimports",
@@ -412,6 +420,10 @@
     {
       "optionDest": "hiddenimports",
       "value": "cfg.settings_page"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.settings_ui_port"
     },
     {
       "optionDest": "hiddenimports",
@@ -887,6 +899,10 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "core.printer.printer_ui_port"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "core.restart"
     },
     {
@@ -916,10 +932,6 @@
     {
       "optionDest": "hiddenimports",
       "value": "core.security.stat_provider"
-    },
-    {
-      "optionDest": "hiddenimports",
-      "value": "core.shutdown_disconnect"
     },
     {
       "optionDest": "hiddenimports",
@@ -1104,6 +1116,10 @@
     {
       "optionDest": "hiddenimports",
       "value": "gui.settings.guiGeneralSettings"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "poptGPIO.gpio_ui_port"
     },
     {
       "optionDest": "hiddenimports",

@@ -10,7 +10,7 @@ errors or logs.
 import tkinter as tk
 from tkinter import filedialog, ttk
 
-from cfg.popt_config import POPT_CFG
+from cfg.popt_config import POPT_CFG  # noqa: F401  (the local mirror reads this module's POPT_CFG)
 from gui.settings.cfg_write import cfg_tx
 from gui.settings import db_model as dm
 from gui.settings.port_settings.common import STATE_SYMBOL, show_state
@@ -25,7 +25,7 @@ MASK = '•'
 class DBSettings(SettingsTab):
     def __init__(self, tabctl, settings_win=None):
         SettingsTab.__init__(self, tabctl, settings_win)
-        self._form = dm.form_from_cfg(POPT_CFG.get_db_cfg(), POPT_CFG.get_db_maint_cfg())
+        self._form = dm.form_from_cfg(self.cfg_view().get_db_cfg(), self.cfg_view().get_db_maint_cfg())
         self._vars = {}
         self._choice = {}           # key -> {text: value}
         self._rows = {}             # key -> widgets of its row (storage tab: hidden with SQLite)
@@ -161,10 +161,10 @@ class DBSettings(SettingsTab):
         show_state(self._error_label, 'down', ('\n' + STATE_SYMBOL['down'] + ' ').join(shown))
 
     def has_changes(self) -> bool:
-        return dm.has_changes(self._form_now(), POPT_CFG.get_db_cfg(), POPT_CFG.get_db_maint_cfg())
+        return dm.has_changes(self._form_now(), self.cfg_view().get_db_cfg(), self.cfg_view().get_db_maint_cfg())
 
     def save_config(self) -> bool:
-        old_db, old_maint = POPT_CFG.get_db_cfg(), POPT_CFG.get_db_maint_cfg()
+        old_db, old_maint = self.cfg_view().get_db_cfg(), self.cfg_view().get_db_maint_cfg()
         new_db, new_maint, self.errors = dm.collect(self._form_now(), old_db, old_maint, self._lang)
         self.show_errors()
         if self.errors:

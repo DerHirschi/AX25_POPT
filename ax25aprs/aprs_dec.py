@@ -1,7 +1,8 @@
 import aprslib
 from UserDB.UserDBmain import USER_DB
-from ax25aprs.aprs_constant import APRS_CQ_ADDRESSES, APRS_SW_ID_TAP, APRS_FALLBACK_FORMATS
+from ax25aprs.aprs_constant import APRS_SW_ID_TAP, APRS_FALLBACK_FORMATS
 from ax25aprs import aprs_is_override
+from ax25aprs.aprs_checks import is_cq_call, parse_aprs_fm_aprsframe  # noqa: F401  (moved there, re-exported)
 
 
 def parse_aprs_with_fallback(packet):
@@ -58,17 +59,6 @@ def _tell(on_error, raw, error):
         on_error(raw, f'{type(error).__name__}: {error}')
     except Exception:   # noqa: BLE001 - statistics must not disturb the RX path
         pass
-
-
-def parse_aprs_fm_aprsframe(aprs_frame):
-    try:
-        return aprslib.parse(aprs_frame)
-    except aprslib.UnknownFormat:
-        return {}
-    except aprslib.ParseError as e:
-        # print(e)
-        # print(aprs_msg_input)
-        return {}
 
 
 def format_aprs_f_aprs_mon(aprs_frame, own_locator):
@@ -207,8 +197,6 @@ def format_aprs_msg(aprs_frame: aprslib.parse, own_locator, full_aprs_frame: apr
                     if own_locator and loc:
                         dist = locator_distance(own_locator, loc)
                         ret += f"├►DISTANCE     : {dist} km\n"
-                    # if db_ent:
-                    #     db_ent.Distance = dist
                 elif k in ['tPARM', 'tUNIT', 'tEQNS']:
                     typ = "APRS-TELEMETRIE"
                     ret += f"└┬►{k.upper().ljust(13)}\n"
@@ -225,17 +213,9 @@ def format_aprs_msg(aprs_frame: aprslib.parse, own_locator, full_aprs_frame: apr
         if k in ['weather', 'wx']:
             typ = 'APRS-WX'
 
-    if loc:
-        db_ent = USER_DB.get_entry(full_aprs_frame.get('from', ''), add_new=False)
-        if db_ent:
-            db_ent.LOC = loc
-            db_ent.Lat = aprs_frame['latitude']
-            db_ent.Lon = aprs_frame['longitude']
-            if type(dist) is float:
-                db_ent.Distance = float(dist)
-            if not db_ent.TYP and typ:
-                db_ent.TYP = typ
-
+    # A1 (R57, N161): formatting writes nothing into the User-DB any more - unthrottled, object positions
+    # in the sender's entry, distance to the window's locator. The only writer is the feed in the APRS RX
+    # path (ax25aprs/aprs_userdb_feed.py).
     return ret, dist
 
 
@@ -254,12 +234,6 @@ def get_last_digi_fm_path(pack: dict):
         if call[-1] == '*':
             res = call[:-1]
     return res
-
-def is_cq_call(aprs_call: str):
-    for cq_call in APRS_CQ_ADDRESSES:
-        if aprs_call.startswith(cq_call):
-            return True
-    return False
 
 def get_aprs_software(to_call: str):
     if not to_call:

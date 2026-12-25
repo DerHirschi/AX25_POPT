@@ -19,7 +19,7 @@ from fnc.str_fnc import tk_filter_bad_chars, get_strTab, conv_time_DE_str, zeile
 from gui.boxmail.hook import feed as boxmail_feed
 from gui.guiMain.frames import text_font
 from gui.guiMain.frames.qso_timestamp import Stamper
-from gui.guiMain.ui_access import channel_snap, channel_state, snapshot
+from gui.guiMain.ui_access import channel_snap, channel_state, mirror_of, snapshot
 
 
 
@@ -118,7 +118,7 @@ class QsoFrame(ttk.Frame):
 
     def set_tags(self):
         self._all_tag_calls = []
-        all_stat_cfg = POPT_CFG.get_stat_CFGs()
+        all_stat_cfg = mirror_of(self._gui_root).get_stat_CFGs()
         if all_stat_cfg:
             self._qso_txt.configure(state="normal")
         #guiCFG = POPT_CFG.load_guiPARM_main()

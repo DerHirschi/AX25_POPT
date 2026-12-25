@@ -8,10 +8,9 @@ Example values only: RFC 5737 addresses, UDP ports 10093+n, calls MD<n>xxx."""
 import time
 import unittest
 from types import SimpleNamespace
-from unittest.mock import MagicMock
 
 from settings_fit_base import PageFitTest, ROOMS, all_langs
-from mcast_fake import mcast_cfg, IP_A, IP_B, IP_C
+from mcast_fake import mcast_cfg, IP_A, IP_B, IP_C, settings_owner, answer_jobs
 
 
 def fake_server():
@@ -33,8 +32,8 @@ def fake_server():
 
 
 def owner():
-    win = MagicMock()
-    win.get_PH.return_value.get_mcast_server.return_value = fake_server()
+    win = settings_owner(fake_server())     # R56: mcast.state / mcast.* over the facade
+    win.server = win.ui_client.core.get_mcast_server()
     return win
 
 
@@ -89,9 +88,11 @@ class TestMcastSettingsFit(PageFitTest):
         self.assertEqual(rows, {'MD1AAA': '', 'MD2BBB': '✓'})
         tab._selected_entry = 'MD2BBB'
         tab._release_fixed_btn()
+        self.assertEqual(win.ui_client.calls, [('mcast.release_fixed', {'member_call': 'MD2BBB'})])
+        self.assertEqual(win.server.fixed, set())                           # the core's handler ran
+        answer_jobs(win)                                                    # its job_done: the list follows
         rows = {tab._tree.item(i)['values'][0]: tab._tree.item(i)['values'][3] for i in tab._tree.get_children()}
         self.assertEqual(rows, {'MD1AAA': '', 'MD2BBB': ''})
-        self.assertEqual(page._mcast.fixed, set())
         self.assertIn('MD2BBB', [tab._tree.item(i)['values'][0] for i in tab._tree.get_children()])
 
     def test_tab_change_keeps_typed_values(self):

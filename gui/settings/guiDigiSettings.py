@@ -8,8 +8,8 @@ frame, so a saved change applies at once. Class names and import path stay.
 import tkinter as tk
 from tkinter import ttk
 
-from cfg.popt_config import POPT_CFG
-from gui.settings.cfg_write import cfg_tx
+from cfg.popt_config import POPT_CFG  # noqa: F401  (the local mirror reads this module's POPT_CFG)
+from gui.settings.cfg_write import cfg_tx, mirror_of
 from gui.gui_classes.guiCL_tooltip import Tooltip
 from gui.settings import digi_model as model
 from gui.settings.port_settings.common import state_color
@@ -213,7 +213,7 @@ class DIGI_SettingsWin(SettingsTab):
     def _all_digis(self) -> dict:
         if self._remote:
             return dict(self._src.section(self.SECTION) or {})
-        return POPT_CFG.get_digi_CFG()
+        return mirror_of(self).get_digi_CFG()
 
     def _collect_all(self):
         """ -> ({call: cfg}, errors) without writing """
@@ -249,7 +249,7 @@ class DIGI_SettingsWin(SettingsTab):
     def save_config(self) -> bool:
         if self._remote:
             return False            # P1b: a remote form never writes the local config
-        all_digis = POPT_CFG.get_digi_CFG()
+        all_digis = mirror_of(self).get_digi_CFG()
         new_cfg, self.errors, changed = dict(all_digis), [], False
         for call, tab in self._tab_list.items():
             cfg, errors = tab.get_cfg_fm_vars(all_digis.get(call))

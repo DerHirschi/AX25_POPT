@@ -20,7 +20,6 @@ import tkinter as tk
 import tkinter.font as tkfont
 from tkinter import messagebox, ttk
 
-from ax25aprs.aprs_msg_side import READ_MARKS
 from ax25aprs.aprs_msg_store import bulletin_parts, can_resend, msg_default_path, msg_status, retry_params
 from ax25aprs.aprs_msg_view import bubble_routes, conversations, thread
 from cfg.constant import COLOR_MAP
@@ -28,6 +27,7 @@ from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import convert_umlaute_to_ascii, get_strTab, tk_filter_bad_chars
 from gui.aprs import aprs_ui
+from gui.aprs.aprs_read_marks import CoreReadMarks
 from gui.aprs.guiAPRS_SMS.guiAPRSnewMSG import NewMessageWindow
 from gui.aprs.guiAPRS_SMS.route_schema import RouteSchema, to_map
 from gui.gui_classes.guiCL_info import info_icon
@@ -81,9 +81,9 @@ class APRSMessageWindow(tk.Toplevel):
         aprs_ui.call(self, 'alarm.reset', name='aprs_mail')
         self._mark_bulletins_read()
         self.new_msg_win = None
-        self._own_calls = list(POPT_CFG.get_stat_CFG_keys())
+        self._own_calls = list(aprs_ui.cfg(self).get_stat_CFG_keys())
         self._conv_key = None           # (own, peer) shown in the thread
-        self._read_until = READ_MARKS     # shared with the side tab 'APRS'
+        self._read_until = CoreReadMarks(self)     # the core's, shared with the side tab 'APRS'
         self._bubbles = []
         self._sel_bubble = None
         self._shown_thread = None       # R47 A1: (conversation, rendered bubbles) now in the text widget
@@ -398,6 +398,7 @@ class APRSMessageWindow(tk.Toplevel):
         self._fill_bulletins(pool['bulletin'])
 
     def _fill_conversations(self, messages):
+        self._read_until.refresh()
         rows = conversations(messages, self._own_calls, self._read_until)
         tree = self._conv_tree
         tree.delete(*tree.get_children())
@@ -529,11 +530,11 @@ class APRSMessageWindow(tk.Toplevel):
             return
         self._show_route()
 
-    @staticmethod
-    def map_home() -> tuple:
+    def map_home(self) -> tuple:
         """ start position of the map: the own APRS position, else the own locator; (0, 0) only if neither is
             set (the map then shows open sea, which looks like a map without tiles) """
-        ais = POPT_CFG.get_CFG_aprs_ais()
+        mirror = aprs_ui.cfg(self)
+        ais = mirror.get_CFG_aprs_ais() or {}
         try:
             lat, lon = float(ais.get('ais_lat') or 0.0), float(ais.get('ais_lon') or 0.0)
         except (TypeError, ValueError):
@@ -541,7 +542,7 @@ class APRSMessageWindow(tk.Toplevel):
         if (lat, lon) != (0.0, 0.0):
             return lat, lon
         from fnc.loc_fnc import locator_to_coordinates
-        loc = (ais.get('ais_loc') or POPT_CFG.get_guiCFG_locator() or '').strip()
+        loc = (ais.get('ais_loc') or mirror.get_guiCFG_locator() or '').strip()
         lat, lon = locator_to_coordinates(loc) if loc else (0, 0)
         return float(lat), float(lon)
 

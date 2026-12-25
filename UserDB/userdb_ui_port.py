@@ -24,6 +24,8 @@ The User-DB window (Fern-S2 order 7; all local_only, the window asks the sysop b
     command userdb.entry_new(call) / entry_delete(calls) / copy_from_sysop(call, sysop) / save(distances)
     command userdb.prp_password_set, telnet_access_set, telnet_password_clear, sysweb_access_set,
             sysweb_password_clear             (admin; the error key of the rights manager in job_done.error)
+    query userdb.mail_state(call)             mail access: {access, pw_set, pw_date}, never the hash (admin)
+    command userdb.mail_access_set(call, on) / mail_pw_set(call, password) / mail_pw_clear(call)
 
 The queries above the window part only read and never make an entry. Tk-free.
 """
@@ -389,6 +391,7 @@ def _entry_set(core, call, fields):
             checked.pop('bbs_pw_type', None)
             refused = 'userdb_bbs_pw_short'
     revoke = _revoking(ent, checked)
+    blocking = bool(checked.get('blocked')) and not bool(getattr(ent, 'blocked', False))
     for name, value in checked.items():
         setattr(ent, name, value)
     if profile is not None and hasattr(udb, 'set_sys_profile'):
@@ -402,6 +405,11 @@ def _entry_set(core, call, fields):
     if revoke:
         from UserDB.rights_manager import _save_change
         _save_change(udb, revoke=True)
+    if blocking:
+        # SECURITY>KOORDINATION-278 K2: the rights tab blocked the station - after the save the mail servers end
+        # its sessions
+        from UserDB.mail_access import notify_blocked
+        notify_blocked(ent.call_str)
     if refused:
         raise JobFailed(refused)        # the other fields are stored; the window shows the warning
 
@@ -450,7 +458,8 @@ def _rights_manager(core):
 def _access(core, call):
     """ what the rights tab shows for call: inherited (level, custom or None, from_base: the base call has own
         rights), auth_password (the SYS/PRP login password, shown to the sysop as before), telnet state,
-        System-Web state (never a hash) """
+        System-Web state, mail state {access, pw_set, pw_date} (never a hash) """
+    from UserDB.mail_access import mail_state
     from UserDB.rights_manager import inherited_rights, get_gui_access
     udb = core.get_userDB()
     call = _call(call)
@@ -462,7 +471,8 @@ def _access(core, call):
     return dict(inherited=dict(level=level, custom=_plain_value(custom), from_base=bool(getattr(base_entry, 'rights',
                                                                                              None))),
                 auth_password=str(rights.get_auth_password(call) or ''),
-                telnet=_plain_value(telnet), sysweb=_plain_value(get_gui_access(call, udb)))
+                telnet=_plain_value(telnet), sysweb=_plain_value(get_gui_access(call, udb)),
+                mail=mail_state(udb, call))
 
 
 @command('userdb.prp_password_set', role='admin', local_only=True, args={'call': str, 'password': str})
@@ -637,3 +647,37 @@ def _net_seen(core, call):
         (a hidden alias shown) """
     from core.net_inventory.seen import net_seen_line
     return net_seen_line(core, _call(call), sysop=True)
+
+
+# -- mail servers (POP3; doc/protokolle/bbs_pop3.md 6.8, 6.9, 6.16; KOORDINATION>USERDB-68): UserDB/mail_access
+@query('userdb.mail_state', role='admin', args={'call': str}, local_only=True)
+def _mail_state(core, call):
+    """ {access, pw_set, pw_date} of the base call - "set / not set", never the hash """
+    from UserDB.mail_access import mail_state
+    return mail_state(core.get_userDB(), _call(call))
+
+
+@command('userdb.mail_access_set', role='admin', local_only=True, args={'call': str, 'on': bool})
+def _mail_access_set(core, call, on):
+    """ mail access on/off; off is saved at once and ends the running mail sessions of the call """
+    from UserDB.mail_access import set_mail_access
+    error = set_mail_access(core.get_userDB(), _call(call), bool(on), by='gui')
+    if error:
+        raise JobFailed(error)
+
+
+@command('userdb.mail_pw_set', role='admin', local_only=True, slow=True, args={'call': str, 'password': str})
+def _mail_pw_set(core, call, password):
+    """ the mail password (8..64, stored as PBKDF2 hash only; a replaced one ends the sessions); error key """
+    from UserDB.mail_access import set_mail_pw
+    error = set_mail_pw(core.get_userDB(), _call(call), password, by='gui')
+    if error:
+        raise JobFailed(error)
+
+
+@command('userdb.mail_pw_clear', role='admin', local_only=True, args={'call': str})
+def _mail_pw_clear(core, call):
+    """ removes the mail password (saved at once, the sessions end) """
+    from UserDB.mail_access import clear_mail_pw
+    clear_mail_pw(core.get_userDB(), _call(call), by='gui')
+

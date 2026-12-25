@@ -425,6 +425,54 @@ class TestWindowOverTheFacade(unittest.TestCase):
         self.base.bbs.set_in_msg_notNew.assert_not_called()
 
 
+    # GUI-179 (U9): 'mark all as read' on an incoming folder, DEV-BBS' bbs.msg_all_read
+    def _all_read_registered(self):
+        from core.ui_port.commands import COMMANDS
+        if 'bbs.msg_all_read' in COMMANDS:          # DEV-BBS' command is in: take it as it is
+            return mock.patch.dict(COMMANDS, {})
+        return mock.patch.dict(COMMANDS, {'bbs.msg_all_read': object()})
+
+    def test_all_read_asks_and_goes_out_as_command(self):
+        win = self.base.open()
+        with self._all_read_registered():
+            self.assertTrue(win.can_all_read('pms_in'))
+            with mock.patch('tkinter.messagebox.askyesno', return_value=False) as ask:
+                self.assertEqual(win.mark_all_read('pms_in'), 0)                      # no: nothing sent
+            self.assertIn(' 1 ', ask.call_args[0][1])                                 # the new mails it counts
+            with mock.patch('tkinter.messagebox.askyesno', return_value=True):
+                job = win.mark_all_read('pms_in')
+        self.assertEqual(self.client.calls[1:], [('bbs.msg_all_read', {'folder': 'pms_in'})])  # 1: alarm.reset
+        self.base.root_win.ui_collector.job_waiters.pop(job)(False, 'BBS is off')
+        self.assertEqual(win._write_error, 'BBS is off')                              # says why, in the window
+
+    def test_all_read_only_where_it_means_something(self):
+        win = self.base.open()
+        with self._all_read_registered():
+            self.assertFalse(win.can_all_read('drafts'))                              # not an incoming folder
+            self.assertFalse(win.can_all_read('pms_bl'))                              # no new mail there
+            win._port = False                                                         # old facade: no command
+            self.assertFalse(win.can_all_read('pms_in'))
+            win._port = True
+            self.assertEqual(win.mark_all_read('drafts', ask=False), 0)
+        from core.ui_port.commands import COMMANDS
+        with mock.patch.dict(COMMANDS, {n: c for n, c in COMMANDS.items() if n != 'bbs.msg_all_read'}, clear=True):
+            self.assertFalse(win.can_all_read('pms_in'))                              # DEV-BBS' command not in
+        self.assertEqual(self.client.calls[1:], [])
+
+    def test_all_read_menu_on_the_folder(self):
+        win = self.base.open()
+        win.update()
+        bbox = win._tree.bbox('pms_in')
+        event = SimpleNamespace(y=bbox[1] + 2, x_root=0, y_root=0)
+        with self._all_read_registered(), mock.patch('gui.msgcenter.center_win.popup_menu') as pop:
+            self.assertEqual(win._tree_popup(event), 'break')
+            self.assertEqual(win._tree_menu.entrycget(0, 'state'), 'normal')
+            self.assertEqual(win._tree_menu.entrycget(0, 'label'), win._getTabStr('mc_all_read'))
+            pop.assert_called_once()
+            bbox = win._tree.bbox('drafts')
+            self.assertIsNone(win._tree_popup(SimpleNamespace(y=bbox[1] + 2, x_root=0, y_root=0)))
+
+
 class TestRerouteOverTheFacade(unittest.TestCase):
     def test_reroute_is_a_command_step(self):
         from gui.msgcenter.reroute_win import RerouteDialog

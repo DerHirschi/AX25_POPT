@@ -106,19 +106,21 @@ class TestBbsFwdPathPlot(unittest.TestCase):
 
 class TestPacmanTab(_Tk):
     def _tab(self):
-        from gui.plots.guiLiveConnPath import LiveConnPath
-        mh = mock.Mock()
-        mh.get_pacman_ch_data.return_value = ({'HOME': ['MD2AAA'], 'MD2AAA': ['MD3BBB']}, 'MD3BBB', 7)
+        from gui.plots import guiLiveConnPath as lcp
+        # R57 (KOORDINATION>GUI-183): the paths come from the GUI's own area gui_pacman, not from the MH list
+        stored = {1: ({'HOME': ['MD2AAA'], 'MD2AAA': ['MD3BBB']}, 'MD3BBB', 7)}
         nb = ttk.Notebook(self.root)
         nb.pack()
-        tab = LiveConnPath(SimpleNamespace(get_MH=lambda: mh, channel_index=1), nb)
+        with mock.patch.object(lcp, 'mirror_of', return_value=SimpleNamespace(get_pacman_data=lambda: stored)):
+            tab = lcp.LiveConnPath(SimpleNamespace(channel_index=1), nb)
         nb.add(tab, text='x')
         return tab
 
     def test_hidden_tab_does_not_draw_and_catches_up(self):
         tab = self._tab()                                       # root withdrawn: not viewable
-        with mock.patch.object(tab, '_update_Node_pos') as layout:
+        with mock.patch.object(tab, '_update_node_pos') as layout:
             tab.update_plot_f_ch(1)
+            tab._redraw()                                       # R58 P2: drawn after REDRAW_MS - here at once
             layout.assert_not_called()                          # G6
             self.assertEqual(tab._pending_ch, 1)
             with mock.patch.object(tab, '_visible', return_value=True):
@@ -132,6 +134,7 @@ class TestPacmanTab(_Tk):
                 mock.patch.object(tab._canvas, 'flush_events') as flush, \
                 mock.patch.object(tab._canvas, 'draw_idle') as draw_idle:
             tab.update_plot_f_ch(1)
+            tab._redraw()                                       # R58 P2: drawn after REDRAW_MS - here at once
         draw_idle.assert_called_once_with()                     # G1
         flush.assert_not_called()
         self.assertEqual(plt.get_fignums(), [])                 # G2

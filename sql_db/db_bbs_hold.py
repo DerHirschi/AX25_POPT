@@ -31,7 +31,7 @@ HOLD_ACTIONS = {
     'discard': ('H', 'DL'),
     'restore': ('DL', 'H'),
 }
-HOLD_VIA = ('BOX', 'NODE', 'GUI', 'WEB', '')
+HOLD_VIA = ('BOX', 'NODE', 'GUI', 'WEB', 'POP3', '')     # POP3: DELE at QUIT moves to the trash (BBS-126)
 # R43 (BBS sysop web B3, decision F2): incoming mail to the trash and back, no schema change - the flag before goes
 # to pms_hold_log.reason of the 'trash' entry, 'untrash' puts it back. Held mails ('H') go through the hold actions.
 TRASH_ACTIONS = ('trash', 'untrash')

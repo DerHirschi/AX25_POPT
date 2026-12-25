@@ -2,16 +2,22 @@ import tkinter as tk
 from tkinter import ttk
 from tkinter.messagebox import askyesno
 
+from ax25aprs.aprs_checks import beacon_text_one_line
 from ax25aprs.aprs_constant import APRS_INET_PORT_ID, APRS_POS_BEACON_COMMENT_MAX
 from cfg.default_config import getNew_APRS_beacon_cfg
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
+from gui.aprs import aprs_ui
 from gui.settings.port_settings.radio_ports import radio_cfg_ids
 from fnc.ax25_fnc import validate_ax25Call
 from fnc.str_fnc import get_strTab
 from gui.aprs.guiAPRS_symbol_tab import APRSymbolTab
 from gui.planner.schedule_dialog import PoPT_Set_Scheduler
-from schedule.popt_sched import getNew_schedule_config
+
+
+def _default_schedule() -> dict:
+    """ the scheduler default of a new beacon (cfg.default_config, not schedule.popt_sched: S2) """
+    return dict(getNew_APRS_beacon_cfg()['be_scheduler_cfg'])
 
 
 class APRSbeaconSettings(ttk.Frame):
@@ -27,7 +33,7 @@ class APRSbeaconSettings(ttk.Frame):
         # CFG
         ais_cfg:          dict  = self._root_win.get_aprs_cfg()
         self._beacon_cfg: dict  = ais_cfg.get('aprs_beacons', {})
-        self.schedule_config    = getNew_schedule_config()
+        self.schedule_config    = _default_schedule()
         self.selected_icon      = ''
         ###################################
         self.symbol_win   = None
@@ -83,7 +89,7 @@ class APRSbeaconSettings(ttk.Frame):
         be_wide_var           = tk.StringVar( self, value=str(cfg.get('be_wide',        0)))
         be_enabled_var        = tk.BooleanVar(self, value=cfg.get('be_enabled',         False))
 
-        port_opt  = radio_cfg_ids(POPT_CFG.get_port_CFGs()) + [APRS_INET_PORT_ID]
+        port_opt  = radio_cfg_ids(aprs_ui.cfg(self).get_port_CFGs()) + [APRS_INET_PORT_ID]
         port_cfg  = cfg.get('be_ports',  [])
         port_vars = {}
         for port_id in port_opt:
@@ -119,7 +125,7 @@ class APRSbeaconSettings(ttk.Frame):
         # from_f
         my_call_f = ttk.Frame(addr_f)
         my_call_f.pack(side='left')
-        opt = POPT_CFG.get_stat_CFG_keys()
+        opt = aprs_ui.cfg(self).get_stat_CFG_keys()
         if opt:
             opt = [cfg.get('be_from', opt[0])] + opt
 
@@ -295,7 +301,7 @@ class APRSbeaconSettings(ttk.Frame):
     #############################################
     def _select_scheCfg(self, cfg_k: str):
         cfg = self._beacon_cfg.get(cfg_k, getNew_APRS_beacon_cfg())
-        self.schedule_config = dict(cfg.get('be_scheduler_cfg', dict(getNew_schedule_config())))
+        self.schedule_config = dict(cfg.get('be_scheduler_cfg', _default_schedule()))
 
     def _save_scheCfg(self, cfg_k: str):
         cfg = self._beacon_cfg.get(cfg_k, getNew_APRS_beacon_cfg())
@@ -397,7 +403,7 @@ class APRSbeaconSettings(ttk.Frame):
             except ValueError:
                 wide = 0
 
-            text = str(self._tab_vars[k]['be_text_var'].get()).replace('\n', '')[:APRS_POS_BEACON_COMMENT_MAX]
+            text = beacon_text_one_line(self._tab_vars[k]['be_text_var'].get())[:APRS_POS_BEACON_COMMENT_MAX]
 
             cfg = self._beacon_cfg.get(k, getNew_APRS_beacon_cfg())
             cfg['be_text']      = text

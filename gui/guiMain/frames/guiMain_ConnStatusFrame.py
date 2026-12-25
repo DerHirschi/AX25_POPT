@@ -9,7 +9,7 @@ from fnc.str_fnc import get_time_delta, get_strTab
 from cfg.popt_config import POPT_CFG
 from gui.guiMain.frames import status_next as sn
 from gui.gui_classes.guiCL_tooltip import Tooltip
-from gui.guiMain.ui_access import channel_snap, core_call, core_query
+from gui.guiMain.ui_access import channel_snap, core_call, core_query, mirror_of, snapshot
 
 
 class ConnStatusBar(ttk.Frame):
@@ -18,7 +18,6 @@ class ConnStatusBar(ttk.Frame):
         # self.pack(side='bottom', fill='both', expand=True)
         # ================================
         self._gui_root     = gui_root_cl
-        self._popt_handler = gui_root_cl.get_PH_mainGUI()
         self._style_name   = gui_root_cl.style_name
         self._toplevelMng  = gui_root_cl.toplevel_manager
         # ================================
@@ -210,8 +209,9 @@ class ConnStatusBar(ttk.Frame):
     def update_next(self):
         """ 1-s tasker (Tk thread): the planner's next run; the widget changes only when the text changes """
         lang = POPT_CFG.get_guiCFG_language()
-        shown, full, eid = sn.next_text(self._popt_handler, POPT_CFG.get_planner_cfg(),
-                                        lambda key: get_strTab(key, lang))
+        # S2 (GUI-177): DEV-Scheduler's snapshot sched.next, read only when the field is switched on
+        shown, full, eid = sn.next_text(lambda: snapshot(self._gui_root, 'sched.next'),
+                                        mirror_of(self._gui_root).get_planner_cfg(), lambda key: get_strTab(key, lang))
         self._next_full, self._next_eid = full, eid
         if shown != self._next_var.get():
             self._next_var.set(shown)

@@ -8,7 +8,6 @@ from tkinter import ttk, messagebox
 from tkinter.scrolledtext import ScrolledText
 from gui.guiToplevelBase import theme_scrolled_text
 
-from ax25aprs.aprs_dec import format_aprs_f_aprs_mon
 from cfg.bundled import bundled
 from cfg.constant import APRS_MAX_TREE_ITEMS
 from cfg.logger_config import logger
@@ -17,6 +16,7 @@ from fnc.gui_fnc import delete_tree
 from fnc.str_fnc import tk_filter_bad_chars, get_strTab
 from gui.aprs import aprs_ui
 from gui.aprs.guiAPRS_Monitor.mon_core import MonCore, Symbols
+from gui.aprs.guiAPRS_Monitor.mon_text import MonTextQueue
 from gui.MapView.tkMapView_override import SafeTkinterMapView
 from gui.aprs.guiAPRS_Monitor.guiAPRSmon_DIGI_Tab import APRSmonDIGIMonTree
 from gui.aprs.guiAPRS_Monitor.guiAPRSmon_IGate_Tab import IGateTab
@@ -124,6 +124,8 @@ class AISmonitor(tk.Toplevel):
         # Map View Thread Ctrl.
         self._quit                   = False
         self._withdrawn              = False
+        # R58: the core writes the monitor text (aprs.mon_text), the window inserts it in packet order
+        self._mon_text               = MonTextQueue(self._ask_mon_text, self._insert_mon_text)
         self.is_destroyed            = False
         ##############################################
         self._autoscroll_var        = tk.BooleanVar(self, value=True)
@@ -477,10 +479,9 @@ class AISmonitor(tk.Toplevel):
             self.text_widget.insert(tk.END, "*** ERROR: No AIS found ***")
             logger.error("*** ERROR: No AIS found ***")
             return
-        tr          = False
         flt         = self._mon_filter
         mon_filter  = flt.applies_to_monitor()
-        loc         = self._ais_loc()
+        shown       = []
         for el in aprs_ui.unpacked(rx):
             if not el:
                 continue
@@ -489,10 +490,20 @@ class AISmonitor(tk.Toplevel):
                 self._pack_to_tables(el, init=True)
             if mon_filter and not flt.matches(el):
                 continue
-            tr = True
-            self.text_widget.insert(tk.END, tk_filter_bad_chars(format_aprs_f_aprs_mon(el, loc)))
-        if tr:
-            self._scroll_to_end()
+            shown.append(el)
+        self._mon_text.reset()          # texts still under way belong to the old filter
+        self._mon_text.add(shown)
+
+    def _ask_mon_text(self, packs, done):
+        return aprs_ui.query_then(self, 'aprs.mon_text', done, packs=aprs_ui.packed(packs), loc=self._ais_loc())
+
+    def _insert_mon_text(self, texts):
+        if self._quit or not texts:
+            return
+        for text in texts:
+            self.text_widget.insert(tk.END, tk_filter_bad_chars(text))
+        trim_text_lines(self.text_widget)
+        self._scroll_to_end()
 
     ###########################################################
     def tasker(self):
@@ -517,6 +528,7 @@ class AISmonitor(tk.Toplevel):
 
         if hasattr(self._map_widget, 'tasker'):
             ret = self._map_widget.tasker()
+        self._mon_text.retry()
 
         if not self._tasker_q and not self._tasker_q_prio and not self._tasker_q_init:
             return ret
@@ -582,10 +594,7 @@ class AISmonitor(tk.Toplevel):
         self._pack_to_tables(pack)
         flt = self._mon_filter
         if not flt.applies_to_monitor() or flt.matches(pack):
-            tmp = format_aprs_f_aprs_mon(pack, self._ais_loc())
-            self.text_widget.insert(tk.END, tk_filter_bad_chars(tmp))
-            trim_text_lines(self.text_widget)
-            self._scroll_to_end()
+            self._mon_text.add([pack])
 
         # Marker aktualisieren/hinzufügen
         if 'latitude' in pack and 'longitude' in pack:
@@ -794,6 +803,7 @@ class AISmonitor(tk.Toplevel):
                                   message=self._getTabStr('msg_box_delete_data_msg'),
                                   parent=self):
             aprs_ui.call(self, 'aprs.rx_buffer_delete')
+            self._mon_text.reset()
             self.text_widget.delete(0.0, tk.END)
             for table in self._tables.values():
                 table.clear()

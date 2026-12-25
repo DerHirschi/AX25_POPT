@@ -9,6 +9,7 @@ from cfg.string_tab_rights import STR_TABLE_RIGHTS
 from cli.cli_const import CLI_DEF_CMD_ALL, CLI_FUNCTION_RIGHTS
 from core.rights.legacy import no_login_warn_rights
 from fnc.str_fnc import get_strTab
+from gui.UserDB.guiUserDB_mail import MailAccessFrame
 from gui.UserDB.guiUserDB_sysweb import SysWebAccessFrame
 from gui.UserDB.guiUserDB_telnet import TelnetAccessFrame
 from gui.gui_classes.guiCL_cmd_rights import confirm_no_login
@@ -130,9 +131,13 @@ class GUI_PRP_Rights(ttk.Frame):
         self._sysweb_frame = SysWebAccessFrame(access_f, self._user_db_gui)
         self._sysweb_frame.pack(fill="x", pady=(3, 0), padx=5)
 
-        # === Telnet-Zugang (T4.2) ===
+        # === Telnet-Zugang (T4.2) and Mail-Zugang (POP3, KOORDINATION>USERDB-70) side by side under PRP and
+        # System-Web (pack: the two 'left' frames share the rest of the page): one below the other the access page
+        # was 544 px high (tab 456 px); each of the two is under 400 px wide
         self._telnet_frame = TelnetAccessFrame(access_f, self._user_db_gui)
-        self._telnet_frame.pack(fill="x", pady=(3, 0), padx=5)
+        self._telnet_frame.pack(side="left", fill="both", expand=True, pady=(3, 0), padx=(5, 0))
+        self._mail_frame = MailAccessFrame(access_f, self._user_db_gui)
+        self._mail_frame.pack(side="left", fill="both", expand=True, pady=(3, 0), padx=5)
 
     # --- KOORDINATION>RECHTE-20: rights grid on pages (no scroll bar) ---
     PAGE_ROWS = 6           # check buttons per column (the height of the former scroll row)
@@ -293,6 +298,7 @@ class GUI_PRP_Rights(ttk.Frame):
             self._blocked_var.set(False)
             self._telnet_frame.load(None)
             self._sysweb_frame.load(None)
+            self._mail_frame.load(None)
             self._notes_state = ('', '', '')
             self._update_notes()
             return
@@ -331,6 +337,7 @@ class GUI_PRP_Rights(ttk.Frame):
         self._blocked_var.set(getattr(self._current_entry, 'blocked', False))
         self._telnet_frame.load(self._current_entry, self._access.get('telnet'))
         self._sysweb_frame.load(self._current_entry, self._access.get('sysweb'))
+        self._mail_frame.load(self._current_entry, self._access.get('mail'))
         self._set_notes_state(prp_rights)
 
     def _save_password(self):
@@ -390,6 +397,7 @@ class GUI_PRP_Rights(ttk.Frame):
         # Telnet access mode (password: own dialog, saved at once)
         self._telnet_frame.save()
         self._sysweb_frame.save()           # System-Web role (password: own dialog, saved at once)
+        self._mail_frame.save()             # mail access switch (password: own dialog, saved at once)
 
         #self._user_db.save_data()
         logger.info(f"PRP-Rechte für {self._current_entry.call_str} gespeichert")

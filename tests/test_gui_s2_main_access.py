@@ -142,7 +142,8 @@ class TestMainWindow(unittest.TestCase):
 
     def test_local_client_from_the_core(self):
         win = self.win()
-        win._popt_handler = SimpleNamespace()
+        from gui.guiMain.core_boot import CoreBoot
+        win.core_boot = CoreBoot(SimpleNamespace())          # GUI-177 B6: the client from core_boot
         client, mirror = win._make_ui_client()
         self.assertEqual(client.origin, 'local')
         self.assertTrue(client.client_id)
@@ -176,7 +177,9 @@ class TestMainWindow(unittest.TestCase):
             ui_events_tk.TkUiCollector(gui, UiEvents()).handle('save_all', {})
             rs.assert_not_called()
             gui.add_save_all_data_task = lambda: False
-            del gui.ui_client                               # no UI client (its making failed): saved directly
+            del gui.ui_client                               # no UI client (its making failed): saved over core_boot
+            from gui.guiMain.core_boot import CoreBoot
+            gui.core_boot = CoreBoot(None)                  # KOORDINATION>GUI-181
             ui_events_tk.TkUiCollector(gui, UiEvents()).handle('save_all', {})
             rs.assert_called_once_with()
         self.assertEqual(client.calls, [('core.save_declined', {})])
@@ -641,7 +644,7 @@ class TestMonitorPortTags(unittest.TestCase):
         import inspect
         from gui.guiMain import guiMain
         src = inspect.getsource(guiMain.PoPT_GUI_Main)
-        self.assertLess(src.index('self._popt_handler.set_gui(self)'), src.index('self.monFrame.set_tags()'))
+        self.assertLess(src.index('self.core_boot.attach(self)'), src.index('self.monFrame.set_tags()'))
 
 
 class TestFtInfo(unittest.TestCase):
@@ -758,8 +761,9 @@ class TestGuard(unittest.TestCase):
         found = guard.scan()
         writes = {f: c['POPT_CFG_write'] for f, c in found.items()
                   if f.startswith('gui/guiMain/') and c.get('POPT_CFG_write')}
-        # left: the last resort of the U8 collector for a window without UI client (else core.save_declined)
-        self.assertEqual(writes, {'gui/guiMain/ui_events_tk.py': 1})
+        # left: the last resort for a window without UI client (else core.save_declined), in core_boot since
+        # KOORDINATION>GUI-181 - the one place of the window with the live core
+        self.assertEqual(writes, {'gui/guiMain/core_boot.py': 1})
 
 
 if __name__ == '__main__':

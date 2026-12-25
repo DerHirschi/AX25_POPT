@@ -17,14 +17,17 @@ from ax25aprs.aprs_telemetry import TelemetryStore, parse_base91, parse_report
 from cfg.constant import APRS_MAX_BUFFER
 from .aprs_constant import APRS_SW_ID, APRS_INET_PORT_ID, APRS_STATE_BEACON_RECOUNT, \
     APRS_RUNTIME_SYNC_INTERVAL, APRS_RUNTIME_PURGE_INTERVAL
+from .aprs_checks import ais_config_problem  # noqa: F401  (moved there, re-exported)
 from .aprs_runtime import get_runtime, purge_runtime, put_if_changed
 from .aprs_track import TrackStore, track_limits
 from cfg.popt_config import POPT_CFG
+from fnc.ax25_fnc import validate_ax25Call
 from fnc.loc_fnc import locator_distance, coordinates_to_locator
 from fnc.str_fnc import get_strTab
 from .aprs_digi import APRSDigiPeater
 from .aprs_igate import APRSiGate
 from .aprs_inventory import AprsInventoryFeed
+from .aprs_userdb_feed import UserDbPositionFeed
 from .aprs_is_override import APRS_IS
 from .aprs_node_tab import APRSnodeTab
 from .aprs_rate import RateCounter
@@ -37,17 +40,6 @@ AIS_EVENTS_MAX = 200
 AIS_LOG_THROTTLE_SEC = 600.0     # same APRS-IS warning/error line at most every 10 min
 AIS_EVENT_KINDS = ('ais_up', 'ais_lost', 'ais_login_fail', 'ais_connect_fail', 'ais_watchdog', 'ais_config_error')
 AIS_CFG_NOTICE_SEC = 3600.0     # L20: the same APRS-IS settings problem at most once per hour in the monitor
-
-
-def ais_config_problem(call, passwd, host) -> str:
-    """ L20: '' if the APRS-IS settings are complete, else what is missing: 'call' | 'pass' | 'host' """
-    if not call:
-        return 'call'
-    if not passwd:
-        return 'pass'
-    if not host or not host[0] or not host[1]:
-        return 'host'
-    return ''
 
 
 class APRSmain(object):
@@ -77,6 +69,7 @@ class APRSmain(object):
         self._digi              = APRSDigiPeater(self)
         # network inventory (R41 S4): sources switched on by the inventory (register_aprs, DEV-UserDB)
         self._inv_feed          = AprsInventoryFeed(own_calls_fn=self._inventory_own_calls)
+        self._userdb_feed       = UserDbPositionFeed(self._get_userDB)     # N161: positions always
         self._inv_feed.set_alarm_hook(self._station_alarm)     # APRS over radio only (feed), S2
         """ Monitor analysis (G5): counts only, read by the GUI and the statistics provider """
         self.mon_stats          = APRSmonStats()
@@ -617,6 +610,11 @@ class APRSmain(object):
         aprs_pack['distance'] = self._get_loc_dist(aprs_pack.get('locator', ''))
         self.ais_rx_buff.append(aprs_pack)
         self._inv_feed.offer(aprs_pack)
+        try:
+            self._userdb_feed.offer(aprs_pack)
+        except Exception as ex:     # noqa: BLE001 - the User-DB must never stop the APRS RX path
+            log_throttled(logger, logging.WARNING, ('aprs_userdb_feed', type(ex).__name__),
+                          f'APRS: position not written to the User-DB: {ex!r}')
 
         # GUI APRS Monitor (S1 U7: UI event, the monitor window collects it in the Tk thread)
         self._ui_publish('aprs_monitor', pack=aprs_pack)
@@ -680,8 +678,16 @@ class APRSmain(object):
         path      = pack.get('path', [])
         msg_text  = pack.get('raw_message_text', '').encode('UTF-8', 'ignore')
         from_call = pack.get('from', '')
-        add_str   = f"{APRS_SW_ID}"
         digi      = pack.get('digi', False)
+        # N162 (user decision 25.12. via coordination): a digipeated frame keeps its destination,
+        # APZPOP (APRS_SW_ID) only in our own packets. Without a valid destination it is not repeated.
+        dest      = APRS_SW_ID
+        if digi:
+            dest = str(pack.get('to', '') or '').upper()
+            if not validate_ax25Call(dest):
+                logger.warning(f"APRS-DIGI: no valid destination ({dest!r}) in the frame of {from_call}, not repeated")
+                return False
+        add_str   = f"{dest}"
 
         for elm in path:
             #elm = elm.replace('*', '')

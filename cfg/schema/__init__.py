@@ -24,6 +24,7 @@ LOCAL_ONLY_SECTIONS = frozenset((
     'notify',           # notification targets and bot tokens: no remote redirect of alerts (B-0224)
     'gpio_cfg',         # pin direction and start values switch hardware (PTT, relays) (SECURITY-58 L3)
     'aprs_srv',         # built-in APRS server: listener, bind, allowed networks, password hash (PRIO 74)
+    'bbs_mail_servers',     # BBS POP3 server: listener, bind, TLS, allow_plain (BBS-126, N51)
     'stat_audit_export',    # audit export: writes a file on this computer (DEV-Statistik U8)
     'stat_compaction',      # statistics retention: the disk of this computer (DEV-Statistik S2b)
     'dx_mode_cfg',      # DX mode: stops beacons, forward and transfers on radio ports (PRIO 53, B-0403)
@@ -55,6 +56,8 @@ LOCAL_FIELDS = {
     'aprs_ais':     frozenset(('ais_host',)),
     # built-in APRS server: an import never switches it on or opens it to other addresses (PRIO 74)
     'aprs_srv':     frozenset(('on', 'bind', 'allow', 'public', 'secret')),
+    # BBS mail servers: an import never switches one on, opens it or allows plain logins (BBS-126, N51)
+    'bbs_mail_servers': frozenset(('on', 'bind', 'port', 'tls_cert', 'tls_key', 'allow_plain')),
     # addresses and which of them are fixed (sysop/SETAXIP): only together, else a fixed local address
     # loses its protection against redirection (MULTICAST>CONFIG-8 a)
     'mcast_cfg':    frozenset(('mcast_axip_list', 'mcast_fixed_add')),

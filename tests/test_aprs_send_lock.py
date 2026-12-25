@@ -44,25 +44,25 @@ class TestDigiSendLock(_Base):
     def test_wide2_2(self):
         # R1: destination is replaced by APZPOP (A2)
         self.rx('MD1AAA', 'APDR16', ['WIDE2-2'], POS)
-        self.assertEqual(self.sent(), [('MD1AAA', 'APZPOP MD9DIG* WIDE2-1', POS.encode(), True)])
+        self.assertEqual(self.sent(), [('MD1AAA', 'APDR16 MD9DIG* WIDE2-1', POS.encode(), True)])
 
     def test_fillin_wide1_1_direct(self):
         self.rx('MD1AAA', 'APDR16', ['WIDE1-1', 'WIDE2-1'], POS)
-        self.assertEqual(self.sent(), [('MD1AAA', 'APZPOP MD9DIG* WIDE2-1', POS.encode(), True)])
+        self.assertEqual(self.sent(), [('MD1AAA', 'APDR16 MD9DIG* WIDE2-1', POS.encode(), True)])
 
     def test_after_used_digi(self):
         self.rx('MD1AAA', 'APDR16', ['MD3CCC*', 'WIDE2-1'], POS)
-        self.assertEqual(self.sent(), [('MD1AAA', 'APZPOP MD3CCC* MD9DIG*', POS.encode(), True)])
+        self.assertEqual(self.sent(), [('MD1AAA', 'APDR16 MD3CCC* MD9DIG*', POS.encode(), True)])
 
     def test_wide7_7_no_hop_limit(self):
         # R4: default fill-in + trace_all digipeats any WIDEn-N (A2)
         self.rx('MD1AAA', 'APDR16', ['WIDE7-7'], POS)
-        self.assertEqual(self.sent()[0][1], 'APZPOP MD9DIG* WIDE7-6')
+        self.assertEqual(self.sent()[0][1], 'APDR16 MD9DIG* WIDE7-6')
 
     def test_skips_unused_explicit_digi(self):
         # R3: unused explicit digi is jumped over (A2)
         self.rx('MD1AAA', 'APDR16', ['MD2BBB', 'WIDE2-1'], POS)
-        self.assertEqual(self.sent()[0][1], 'APZPOP MD2BBB MD9DIG*')
+        self.assertEqual(self.sent()[0][1], 'APDR16 MD2BBB MD9DIG*')
 
     def test_dupe_same_path_blocked_other_path_blocked(self):
         # R2 / A2 (Fehlerjagd r42, user decision): the dupe key is source, destination and info, path ignored
@@ -94,7 +94,7 @@ class TestDigiFillInOnly(_Base):
 
     def test_wide1_1_digipeated(self):
         self.rx('MD1AAA', 'APDR16', ['WIDE1-1'], POS)
-        self.assertEqual(self.sent()[0][1], 'APZPOP MD9DIG*')
+        self.assertEqual(self.sent()[0][1], 'APDR16 MD9DIG*')
 
 
 class TestIGateSendLock(_Base):

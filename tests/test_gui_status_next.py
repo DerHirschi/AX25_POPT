@@ -1,6 +1,6 @@
 import cli  # noqa: F401  (import order: avoids circular imports)
 """ PRIO 69 S4e (DEV-Scheduler): field 'Next: …' in the lower status bar, off by default; short text in the bar,
-the full one in the tooltip; a click opens the planner at the entry. """
+the full one in the tooltip; a click opens the planner at the entry. S2 (GUI-177): from the snapshot sched.next. """
 import inspect
 import unittest
 from types import SimpleNamespace
@@ -12,38 +12,48 @@ def tab(key):
     return {'pl_sb_next': 'Next: {what} {t}'}.get(key, key)
 
 
+NOW = 1_800_000_000.0
+
+
+def snap(**kw):
+    """ DEV-Scheduler's sched.next (schedule/sched_ui_port.py) """
+    return dict({'available': True, 'running': True, 'eid': None, 'kind': '', 'title': '', 'next_due': None}, **kw)
+
+
 class TestModel(unittest.TestCase):
     def test_off_by_default(self):
-        called = []
-        self.assertEqual(sn.next_text(None, {}, tab, status_next=lambda *a: called.append(a)), ('', '', None))
+        asked = []
+        self.assertEqual(sn.next_text(lambda: asked.append(1), {}, tab), ('', '', None))
         self.assertEqual(sn.next_text(None, None, tab), ('', '', None))
-        self.assertEqual(called, [], 'off: the planner is not asked (no "not running" hint)')
+        self.assertEqual(asked, [], 'off: the snapshot is not read (no "not running" hint)')
 
     def test_on_short_text_and_eid(self):
-        planner = object()
-        ph = SimpleNamespace(get_scheduled_tasker=lambda: SimpleNamespace(get_planner=lambda: planner))
-        seen = []
-
-        def status_next(p, now, tr):
-            seen.append(p)
-            return 'Next: Beacon MD1ABC with a rather long title in 4 min', 'beacon:1'
-        shown, full, eid = sn.next_text(ph, {'status_next': True}, tab, status_next=status_next)
-        self.assertEqual(seen, [planner])
+        s = snap(eid='beacon:1', kind='beacon', title='MD1ABC with a rather long title', next_due=NOW + 240)
+        shown, full, eid = sn.next_text(lambda: s, {'status_next': True}, tab, now=NOW)
         self.assertEqual(eid, 'beacon:1')
-        self.assertTrue(full.endswith('in 4 min'))
+        self.assertTrue(full.startswith('Next: '))
+        self.assertIn('MD1ABC with a rather long title', full)
+        self.assertTrue(full.endswith('pl_in'), full)              # fmt_in: tab('pl_in').format(...)
         self.assertLessEqual(len(shown), sn.MAX_CHARS)
         self.assertTrue(shown.endswith(sn.ELLIPSIS))
+
+    def test_same_text_as_plan_view(self):
+        """ the pick of plan_view.status_next() on the planner, rebuilt from the snapshot """
+        from schedule.plan_view import fmt_in, kind_text
+        s = snap(eid='b:2', kind='beacon', title='MD2ABC', next_due=NOW + 61)
+        what = f"{kind_text('beacon', tab)} MD2ABC"
+        self.assertEqual(sn.status_text(s, tab, now=NOW), (tab('pl_sb_next').format(what=what, t=fmt_in(61, tab)),
+                                                            'b:2'))
+
+    def test_not_running_and_nothing_planned(self):
+        self.assertEqual(sn.status_text(snap(running=False), tab), ('⚠ pl_sb_not_running', None))
+        self.assertEqual(sn.status_text(snap(), tab), ('', None))
+        self.assertEqual(sn.status_text(snap(available=False, running=False), tab), ('', None))
+        self.assertEqual(sn.status_text(None, tab), ('', None))     # no answer (start-up, no client)
 
     def test_shorten(self):
         self.assertEqual(sn.shorten('short'), 'short')
         self.assertEqual(len(sn.shorten('x' * 100)), sn.MAX_CHARS)
-
-    def test_no_planner(self):
-        self.assertIsNone(sn.planner_of(None))
-        self.assertIsNone(sn.planner_of(SimpleNamespace()))
-
-    def test_real_status_next_without_planner(self):
-        self.assertEqual(sn.next_text(None, {'status_next': True}, tab), ('', '', None))
 
 
 class TestWiring(unittest.TestCase):

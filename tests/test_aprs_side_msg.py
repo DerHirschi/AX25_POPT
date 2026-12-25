@@ -120,7 +120,7 @@ class TestView(unittest.TestCase):
         self.core = aprs_core(ais)
         self.core.get_userDB = lambda: None
         self.gui = aprs_gui(AprsUiClient(self.core), toplevel_manager=mgr)
-        p = mock.patch('gui.aprs.aprs_side_view.POPT_CFG.get_stat_CFG_keys', return_value=OWN)
+        p = mock.patch('cfg.popt_config.POPT_CFG.get_stat_CFG_keys', return_value=OWN)    # R58: read over the mirror
         p.start()
         self.addCleanup(p.stop)
 
@@ -211,11 +211,11 @@ class TestWindowHooks(unittest.TestCase):
             self.root.destroy()
 
     def test_show_conversation_marks_read(self):
-        from ax25aprs import aprs_msg_side
+        from ax25aprs import aprs_read_marks
         from gui.aprs.guiAPRS_SMS.guiAPRS_msg_win import APRSMessageWindow
         marks = ReadMarks(since=0)
-        with mock.patch.object(aprs_msg_side, 'READ_MARKS', marks), \
-                mock.patch('gui.aprs.guiAPRS_SMS.guiAPRS_msg_win.READ_MARKS', marks):
+        # R58 (APRS-56 c): the core keeps the marks, the window sets them with aprs.read_mark
+        with mock.patch.object(aprs_read_marks, 'READ_MARKS', marks):
             win = APRSMessageWindow(self.win_root)
             self.root.update()
             self.assertFalse(win.show_conversation('', 'MD1AAA'))

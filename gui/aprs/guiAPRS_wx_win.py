@@ -18,7 +18,7 @@ from tkinter import filedialog, messagebox, ttk
 import matplotlib.dates as mdates
 from matplotlib.figure import Figure
 
-from ax25aprs.aprs_wx import wx_keep_days
+from ax25aprs.aprs_checks import wx_keep_days_of
 from cfg.bundled import bundled
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
@@ -682,7 +682,7 @@ class WXWin(tk.Toplevel):
     def _ask_keep_days(self):
         """ F2: retention of the WX packets (aprs_ais 'aprs_wx_keep_days'); deleting runs in the nightly job """
         days = ask_integer(_tr('aprs_wx_title'), _tr('aprs_wx_keep_days'), parent=self,
-                           initialvalue=wx_keep_days(aprs_ui.cfg(self).get_CFG_aprs_ais() or {}),
+                           initialvalue=wx_keep_days_of(aprs_ui.cfg(self).get_CFG_aprs_ais() or {}),
                            minvalue=0, maxvalue=36500)
         if days is not None:
             set_wx_keep_days(self, days)

@@ -460,6 +460,31 @@ _DE_EN = {
         'Das fail2ban-Log ist eingeschaltet, aber sein Ordner ist nicht beschreibbar.',
         'The fail2ban log is on, but its folder cannot be written.',
     ),
+    'sec_hint_mail_plain': (
+        'Der Mail-Server {service} erlaubt Anmeldungen ohne TLS außerhalb von localhost ({addr}): Passwörter gehen '
+        'im Klartext über das Netz.',
+        'Mail server {service} allows logins without TLS outside localhost ({addr}): passwords cross the network '
+        'in plain text.',
+    ),
+    'sec_hint_mail_open': (
+        'Der Mail-Server {service} lauscht auf allen Adressen (TCP {port}) ohne Whitelist.',
+        'Mail server {service} listens on all addresses (TCP {port}) without whitelist.',
+    ),
+    'sec_hint_mail_key_mode': (
+        'Die TLS-Schlüsseldatei {path} von {service} ist für andere lesbar (Rechte {mode}): STLS ist aus.',
+        'The TLS key file {path} of {service} can be read by others (mode {mode}): STLS is off.',
+    ),
+    'sec_hint_mail_no_rule': (
+        'Die Regel login_fail ist für den Mail-Server {service} aus: Fehl-Logins werden nicht gesperrt.',
+        'Rule login_fail is off for mail server {service}: failed logins are not banned.',
+    ),
+    'sec_fix_confirm_mail_key_mode': (
+        'Rechte der TLS-Schlüsseldatei des Mail-Servers auf „nur Besitzer“ (0600) setzen?',
+        'Set the TLS key file of the mail server to "owner only" (0600)?',
+    ),
+    'sec_svc_pop3': ('POP3-Server', 'POP3 server'),
+    'sec_svc_nntp': ('NNTP-Server', 'NNTP server'),
+    'sec_svc_smtp': ('SMTP-Server', 'SMTP server'),
     'sec_hint_host_key': (
         'Die Schlüsseldatei {path} ist für andere lesbar (Rechte {mode}).',
         'The key file {path} can be read by others (mode {mode}).',
@@ -1388,6 +1413,78 @@ _OTHER = {
         'Журнал fail2ban увімкнено, але до його теки не можна писати.',
         'El registro de fail2ban está activo, pero su carpeta no se puede escribir.',
     ),
+    'sec_hint_mail_plain': (
+        'Mailserver {service} staat aanmelden zonder TLS buiten localhost toe ({addr}): wachtwoorden gaan als '
+        'platte tekst over het netwerk.',
+        'Le serveur mail {service} accepte des connexions sans TLS hors de localhost ({addr}) : les mots de passe '
+        'passent en clair sur le réseau.',
+        'Poštovní server {service} povoluje přihlášení bez TLS mimo localhost ({addr}): hesla jdou sítí '
+        'nešifrovaně.',
+        'Serwer poczty {service} pozwala logować się bez TLS spoza localhost ({addr}): hasła idą przez sieć '
+        'otwartym tekstem.',
+        'O servidor de correio {service} permite entrar sem TLS fora do localhost ({addr}): as palavras-passe '
+        'passam em claro pela rede.',
+        'Il server di posta {service} consente accessi senza TLS fuori da localhost ({addr}): le password '
+        'passano in chiaro sulla rete.',
+        'Почтовый сервер {service} разрешает вход без TLS не с localhost ({addr}): пароли идут по сети '
+        'открытым текстом.',
+        'Поштовий сервер {service} дозволяє вхід без TLS не з localhost ({addr}): паролі йдуть мережею '
+        'відкритим текстом.',
+        'El servidor de correo {service} permite entrar sin TLS fuera de localhost ({addr}): las contraseñas '
+        'van en claro por la red.',
+    ),
+    'sec_hint_mail_open': (
+        'Mailserver {service} luistert op alle adressen (TCP {port}) zonder whitelist.',
+        'Le serveur mail {service} écoute sur toutes les adresses (TCP {port}) sans liste blanche.',
+        'Poštovní server {service} naslouchá na všech adresách (TCP {port}) bez whitelistu.',
+        'Serwer poczty {service} nasłuchuje na wszystkich adresach (TCP {port}) bez białej listy.',
+        'O servidor de correio {service} escuta em todos os endereços (TCP {port}) sem lista branca.',
+        'Il server di posta {service} ascolta su tutti gli indirizzi (TCP {port}) senza whitelist.',
+        'Почтовый сервер {service} слушает на всех адресах (TCP {port}) без белого списка.',
+        'Поштовий сервер {service} слухає на всіх адресах (TCP {port}) без білого списку.',
+        'El servidor de correo {service} escucha en todas las direcciones (TCP {port}) sin lista blanca.',
+    ),
+    'sec_hint_mail_key_mode': (
+        'Het TLS-sleutelbestand {path} van {service} is leesbaar voor anderen (rechten {mode}): STLS is uit.',
+        "Le fichier de clé TLS {path} de {service} est lisible par d'autres (droits {mode}) : STLS est coupé.",
+        'Soubor klíče TLS {path} serveru {service} mohou číst ostatní (práva {mode}): STLS je vypnuto.',
+        'Plik klucza TLS {path} serwera {service} jest czytelny dla innych (uprawnienia {mode}): STLS wyłączone.',
+        'O ficheiro da chave TLS {path} de {service} pode ser lido por outros (permissões {mode}): STLS desligado.',
+        'Il file della chiave TLS {path} di {service} è leggibile da altri (permessi {mode}): STLS spento.',
+        'Файл ключа TLS {path} сервера {service} доступен другим для чтения (права {mode}): STLS выключен.',
+        'Файл ключа TLS {path} сервера {service} можуть читати інші (права {mode}): STLS вимкнено.',
+        'El archivo de clave TLS {path} de {service} lo pueden leer otros (permisos {mode}): STLS apagado.',
+    ),
+    'sec_hint_mail_no_rule': (
+        'Regel login_fail staat uit voor mailserver {service}: mislukte aanmeldingen worden niet geblokkeerd.',
+        'La règle login_fail est coupée pour le serveur mail {service} : les échecs de connexion ne sont pas bloqués.',
+        'Pravidlo login_fail je pro poštovní server {service} vypnuté: chybná přihlášení se neblokují.',
+        'Reguła login_fail jest wyłączona dla serwera poczty {service}: błędne logowania nie są blokowane.',
+        'A regra login_fail está desligada para o servidor de correio {service}: entradas falhadas não são '
+        'bloqueadas.',
+        'La regola login_fail è spenta per il server di posta {service}: gli accessi falliti non vengono bloccati.',
+        'Правило login_fail выключено для почтового сервера {service}: неудачные входы не блокируются.',
+        'Правило login_fail вимкнено для поштового сервера {service}: невдалі входи не блокуються.',
+        'La regla login_fail está apagada para el servidor de correo {service}: los accesos fallidos no se '
+        'bloquean.',
+    ),
+    'sec_fix_confirm_mail_key_mode': (
+        'TLS-sleutelbestand van de mailserver op „alleen eigenaar” (0600) zetten?',
+        'Restreindre le fichier de clé TLS du serveur mail au propriétaire (0600) ?',
+        'Nastavit soubor klíče TLS poštovního serveru na „jen vlastník“ (0600)?',
+        'Ustawić plik klucza TLS serwera poczty na „tylko właściciel” (0600)?',
+        'Definir o ficheiro da chave TLS do servidor de correio como «só o dono» (0600)?',
+        'Impostare il file della chiave TLS del server di posta su «solo proprietario» (0600)?',
+        'Сделать файл ключа TLS почтового сервера доступным только владельцу (0600)?',
+        'Зробити файл ключа TLS поштового сервера доступним лише власнику (0600)?',
+        '¿Dejar el archivo de clave TLS del servidor de correo solo para el propietario (0600)?',
+    ),
+    'sec_svc_pop3': ('POP3-server', 'Serveur POP3', 'POP3 server', 'Serwer POP3', 'Servidor POP3', 'Server POP3',
+                     'Сервер POP3', 'Сервер POP3', 'Servidor POP3'),
+    'sec_svc_nntp': ('NNTP-server', 'Serveur NNTP', 'NNTP server', 'Serwer NNTP', 'Servidor NNTP', 'Server NNTP',
+                     'Сервер NNTP', 'Сервер NNTP', 'Servidor NNTP'),
+    'sec_svc_smtp': ('SMTP-server', 'Serveur SMTP', 'SMTP server', 'Serwer SMTP', 'Servidor SMTP', 'Server SMTP',
+                     'Сервер SMTP', 'Сервер SMTP', 'Servidor SMTP'),
     'sec_hint_host_key': (
         'Het sleutelbestand {path} is leesbaar voor anderen (rechten {mode}).',
         "Le fichier de clé {path} est lisible par d'autres (droits {mode}).",

@@ -5,6 +5,7 @@ Made-up values only: callsigns MD<n>xxx, no network.
 """
 import os
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from cfg.converse_cfg import getNew_converse_cfg
@@ -259,17 +260,12 @@ class TabTest(TmpDataDirMixin, unittest.TestCase):
         self.notebook.pack()
         self.conv = FakeConverse()
         conv = self.conv
-
-        class Handler:
-            @staticmethod
-            def get_loConverse():
-                return conv
-
-        class SettingsWin:
-            @staticmethod
-            def get_popt_handler():
-                return Handler
-        self.win = SettingsWin()
+        # R56: the tab reads converse.state and sends converse.reload over the facade - the core's own handlers
+        # run on the fake converse (gui_fake_client.CoreRowsClient)
+        import converse.converse_ui_port  # noqa: F401  (registers converse.*)
+        from gui_fake_client import CoreRowsClient
+        self.client = CoreRowsClient(dict, run_commands=True, get_loConverse=lambda: conv)
+        self.win = SimpleNamespace(ui_client=self.client)
 
     def tearDown(self):
         for p in self._patches:
@@ -283,6 +279,29 @@ class TabTest(TmpDataDirMixin, unittest.TestCase):
         self.notebook.add(tab, text='x')
         self.root.update()
         return tab
+
+    def test_reads_and_reloads_over_the_facade(self):
+        """ R56: state from converse.state, reload with converse.reload - no core handler in the tab """
+        self.conv.rows = [{'name': 'md2nod', 'state': 'up', 'locked': False}]
+        tab = self._tab()
+        self.assertIn(('converse.state', {}), self.client.queries)
+        self.assertFalse(hasattr(tab, '_popt_handler'))
+        self.assertEqual(tab._rows(), {'md2nod': self.conv.rows[0]})
+        tab._reload()
+        self.assertEqual(self.client.calls, [('converse.reload', {})])
+        self.assertEqual(self.conv.reloads, 1)
+        tab.destroy_win()
+
+    def test_without_core_nothing_read_or_sent(self):
+        """ counter-check: a window without client shows no state and sends nothing """
+        self.win = SimpleNamespace()
+        tab = self._tab()
+        self.assertEqual(tab._rows(), {})
+        self.assertEqual(tab._server_state(), {})
+        tab._reload()
+        self.assertEqual(self.client.queries, [])
+        self.assertEqual(self.conv.reloads, 0)
+        tab.destroy_win()
 
     def test_ports_without_telnet(self):
         tab = self._tab()
@@ -580,6 +599,9 @@ class TabTest(TmpDataDirMixin, unittest.TestCase):
         self.root.geometry('1200x660')
         self.root.deiconify()
         tab = self._tab()
+        # the 2 s state refresh runs mid-test only under load (CONFIG-81 wobble): the form alone counts here
+        if tab._after_id is not None:
+            tab.after_cancel(tab._after_id)
         for i in range(6):
             tab.clear_editor()
             tab._e_call.set(f'md{i}nod')
@@ -587,8 +609,17 @@ class TabTest(TmpDataDirMixin, unittest.TestCase):
             tab._e_active.set(True)
             tab.set_from_editor()
         tab._inner.select(1)            # user 22.12.: the partner list is on the inner tab 'Partner'
-        self.root.update()
-        self.assertTrue(tab._master_warn.cget('text'))
+        # wait for the finished layout, not for time: until the geometry settles (at most 50 rounds)
+        last = None
+        for _ in range(50):
+            self.root.update_idletasks()
+            self.root.update()
+            now = (tab._tree.winfo_height(), tuple(bool(tab._tree.bbox(i)) for i in tab._tree.get_children()))
+            if now == last and now[0] > 1:
+                break
+            last = now
+        self.assertTrue(tab._master_warn.cget('text'),
+                        f'no warning: host {tab._host_enabled.get()}, links {[(k["name"], k.get("enabled")) for k in tab._links]}')
         visible = [iid for iid in tab._tree.get_children() if tab._tree.bbox(iid)]
         self.assertGreaterEqual(len(visible), 4, f'only {len(visible)} partner rows visible')
         tab.destroy_win()

@@ -16,7 +16,8 @@ FILES = ['gui/aprs/guiAPRS_Monitor/%s.py' % n
          for n in ('guiAPRSmon', 'guiAPRSmon_DIGI_Tab', 'guiAPRSmon_ownIGate_Mon', 'guiAPRSmon_IGate_Tab',
                    'mon_tabs', 'mon_core', 'mon_stats_tab', 'telem_tab')]
 QUERIES = ('aprs.rx_buffer', 'aprs.mon_tables', 'aprs.rx_packets', 'aprs.decisions', 'aprs.mon_stats',
-           'aprs.telemetry', 'aprs.digi_mon', 'aprs.igate_mon', 'aprs.igates', 'aprs.igate', 'aprs.userdb_typ')
+           'aprs.telemetry', 'aprs.digi_mon', 'aprs.igate_mon', 'aprs.igates', 'aprs.igate', 'aprs.userdb_typ',
+           'aprs.mon_text')
 
 
 def telemetry_store():
@@ -31,7 +32,7 @@ def telemetry_store():
 class TestFacade(unittest.TestCase):
     def setUp(self):
         self.ais = _AIS()
-        self.client = AprsUiClient(aprs_core(self.ais))
+        self.client = AprsUiClient(aprs_core(self.ais), slow_jobs=True)     # R58: aprs.mon_text is slow
 
     def test_roles(self):
         from core.ui_port import COMMANDS
@@ -115,7 +116,7 @@ class TestMonitorWindow(unittest.TestCase):
             self.addCleanup(patch.stop)
         self.ais = _AIS()
         self.ais.get_symbol_fm_node_tab = mock.Mock(side_effect=AssertionError('read past the facade'))
-        self.client = AprsUiClient(aprs_core(self.ais))
+        self.client = AprsUiClient(aprs_core(self.ais), slow_jobs=True)     # R58: aprs.mon_text is slow
         self.gui = aprs_gui(self.client, main_win=self.root, text_size=10,
                             guiIcon=SimpleNamespace(get_aprs_icon_tab_16=lambda: {}, get_aprs_icon_tab_24=lambda: {}),
                             add_win_gc=lambda w: None, add_thread_gc=lambda t: None)
@@ -128,7 +129,9 @@ class TestMonitorWindow(unittest.TestCase):
 
     def drain(self):
         for _ in range(200):
-            if not self.mon.tasker() or not (self.mon._tasker_q or self.mon._tasker_q_prio or self.mon._tasker_q_init):
+            more = self.mon.tasker()
+            self.client.deliver(self.gui)                   # R58: the answers of aprs.mon_text
+            if (not more or not (self.mon._tasker_q or self.mon._tasker_q_prio or self.mon._tasker_q_init)) and not self.client.slow_results:
                 break
         self.root.update()
 
@@ -145,7 +148,12 @@ class TestMonitorWindow(unittest.TestCase):
                                     symbol_table='/', symbol='_'))
             self.mon.igate_tree_update(pk('MD6I%02d' % n))
         self.drain()
-        self.assertEqual(self.client.queries[before:], [])
+        asked = self.client.queries[before:]
+        # R58: only the monitor text, and in batches (one open at a time), not one query per packet
+        self.assertEqual({q for q, _a in asked}, {'aprs.mon_text'})
+        self.assertLess(len(asked), 10)
+        self.assertEqual(sum(len(a['packs']) for _q, a in asked), 30)
+        self.assertIn('MD5W29', self.mon.text_widget.get('1.0', 'end'))
         self.assertIn('MD5W29', self.mon._tables['wx'].column_values('node_id'))
         self.assertEqual(self.mon.get_symbol_fm_node_tab('MD5W29'), ('/', '_'))   # before its node event
 
@@ -183,15 +191,8 @@ class TestMonitorWindow(unittest.TestCase):
         rows = [tree.item(i, 'values') for i in tree.get_children()]
         self.assertTrue(any(r[0] == 'MD7IG' and r[3] == '3' for r in rows), rows)
 
-    # R56 (772ca65fe) counts more categories; what is left of them, exactly, so nothing new comes in
-    # (KOORDINATION>APRS-54). runtime_import: pure helpers / limits of ax25aprs runtime modules (to 0: Tk-free
-    # helper modules); POPT_CFG_read: the own station calls (to 0: a query or the mirror); live_singletons: READ_MARKS
-    LEFT = {
-        'guiAPRSmon.py': {'runtime_import': 1},     # aprs_dec.format_aprs_f_aprs_mon (monitor text)
-        'mon_core.py': {'runtime_import': 1},       # aprs_telemetry.new_definition
-        'mon_tabs.py': {'runtime_import': 1},       # aprs_mon_filter (filter rules, pure)
-        'telem_tab.py': {'runtime_import': 1},      # aprs_telemetry.ANALOG_N
-    }
+    # R56 (772ca65fe) counts more categories; since R58 (APRS-56 a-c) nothing of them is left here
+    LEFT = {}
 
     def test_no_core_objects_in_the_monitor(self):
         import os

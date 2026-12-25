@@ -15,6 +15,7 @@ from core.connection_manager import ConnectionManager
 from core.core_api import CoreAPI
 from core.popt_core import PoPTCore
 from core.ui_port import UiEvents
+from gui.guiMain.core_boot import CoreBoot
 from ui_tk_fakes import attach_window, tk_subscribe
 
 
@@ -26,6 +27,8 @@ class _Window:
 
     def __init__(self):
         self.calls = []
+        # like PoPT_GUI_Main: without UI client a declined save_all goes over core_boot (KOORDINATION>GUI-181)
+        self.core_boot = CoreBoot(None)
         for name in self.ALARMS:
             setattr(self, name, (lambda n: (lambda *a, **kw: self.calls.append((n, a, kw))))(name))
 

@@ -23,6 +23,7 @@ from tkinter import filedialog, messagebox, ttk
 from cfg.logger_config import logger
 from core.ext_process import direwolf_conf as dwc
 from gui.gui_classes.guiCL_bind import trace_owned
+from gui.settings import core_link
 from gui.settings.port_settings import direwolf_model as dm
 from gui.settings.port_settings import model as port_model
 from gui.gui_classes.guiCL_info import info_icon
@@ -51,7 +52,7 @@ class DirewolfView:
         self._after = None
         self._last_log = None
         self._last_detail = None
-        self._busy = None               # thread of a running Start/Stop/Restart
+        self._busy = None               # job id of a running Start/Stop/Restart (ext.* of the core, R56)
         self._audio_th = None           # thread of 'Find devices'
         self._audio_after = None        # after() id of its poll
         self._preview_win = None        # the one preview window (reused, closed in stop())
@@ -427,17 +428,20 @@ class DirewolfView:
                               width=14 if key == 'restart_backoff' else 6)
             entry.grid(row=r, column=c * 2 + 1, sticky='w', padx=(6, 16), pady=2)
 
-    def _manager(self):
-        get = getattr(self._tab._popt_handler, 'get_ext_process', None)
-        return get() if callable(get) else None
+    def _win(self):
+        """ the settings window: its main window's client carries ext.* (gui/settings/core_link.py) """
+        return getattr(self._tab, '_main_cl', None)
 
     def _name(self) -> str:
         return self._tab.port_setting.get('parm_ext_instance', '') or ''
 
     def _snapshot(self):
-        mgr, name = self._manager(), self._name()
-        inst = mgr.get_instance(name) if (mgr is not None and name) else None
-        return (inst.snapshot(), inst.get_log(LOG_LINES)) if inst is not None else (None, [])
+        """ (state of the instance, its last log lines) from the core's ext.instance; (None, []) without one """
+        name = self._name()
+        answer = core_link.query(self._win(), 'ext.instance', name=name, lines=LOG_LINES) if name else None
+        if not isinstance(answer, dict) or not answer.get('found'):
+            return None, []
+        return answer.get('state'), list(answer.get('log') or [])
 
     def _refresh(self):
         if not self._alive:
@@ -475,8 +479,6 @@ class DirewolfView:
                 ttk.Label(self._detail, text=self._get(key) + ':').grid(row=row, column=0, sticky='nw')
                 ttk.Label(self._detail, text=value, wraplength=260, justify='left'
                           ).grid(row=row, column=1, sticky='w', padx=(6, 0))
-        if self._busy is not None and not self._busy.is_alive():
-            self._busy = None
         for key, enabled in dm.buttons_enabled(snap).items():
             enabled = enabled and self._busy is None
             self._buttons[key].configure(state='normal' if enabled else 'disabled')
@@ -499,25 +501,26 @@ class DirewolfView:
             if at_end:
                 self._log.see('end')
 
-    def _action(self, key: str):
-        mgr, name = self._manager(), self._name()
-        if mgr is None or not name or self._busy is not None:
-            return
-        func = dict(start=mgr.start, stop=mgr.stop, restart=mgr.restart)[key]
+    def _done(self, what: str, ok: bool, error: str):
+        """ the core answered a button: the next refresh shows the state (and enables the buttons again) """
+        self._busy = None
+        if not ok:
+            logger.error(f"Direwolf view: {what} '{self._name()}': {error}")
 
-        def run():
-            try:
-                func(name)
-            except Exception as ex:
-                logger.error(f"Direwolf view: {key} '{name}': {ex!r}", exc_info=True)
+    def _action(self, key: str):
+        name = self._name()
+        if not name or self._busy is not None:
+            return
+        job = core_link.call_then(self._win(), f'ext.{key}', lambda ok, error: self._done(key, ok, error), name=name)
+        if not job:
+            return
         for btn in self._buttons.values():
-            btn.configure(state='disabled')     # until the next refresh after the thread ended
-        self._busy = threading.Thread(target=run, name=f'ExtProc-GUI-{key}', daemon=True)
-        self._busy.start()
+            btn.configure(state='disabled')     # until the core answered
+        self._busy = job
 
     def _end_leftover(self):
-        mgr, name = self._manager(), self._name()
-        if mgr is None or not name or self._busy is not None:
+        name = self._name()
+        if not name or self._busy is not None:
             return
         pid = dm.leftover_pid(self._snapshot()[0])
         if pid is None:
@@ -526,15 +529,14 @@ class DirewolfView:
                                    parent=self.prog_frame):
             return
 
-        def run():
-            try:
-                mgr.end_leftover(name, pid)     # the confirmed PID; checks start time and program again
-            except Exception as ex:
-                logger.error(f"Direwolf view: end leftover '{name}': {ex!r}", exc_info=True)
+        # the confirmed PID; the core checks start time and program again
+        job = core_link.call_then(self._win(), 'ext.end_leftover',
+                                  lambda ok, error: self._done('end leftover', ok, error), name=name, pid=int(pid))
+        if not job:
+            return
         for btn in list(self._buttons.values()) + [self._leftover_btn]:
             btn.configure(state='disabled')
-        self._busy = threading.Thread(target=run, name='ExtProc-GUI-end-leftover', daemon=True)
-        self._busy.start()
+        self._busy = job
 
     def stop(self):
         self._alive = False

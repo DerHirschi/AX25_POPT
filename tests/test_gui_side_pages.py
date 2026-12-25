@@ -270,6 +270,8 @@ class _DxClient(UiClient):
         return self.version
 
     def query(self, name, /, **args):
+        if name == 'sched.next':
+            return None                 # the planner switch of the tab asks too: no answer (switch disabled)
         assert name == 'dx_state', name
         return dict(self.state)
 
@@ -350,35 +352,66 @@ class TestGlobalTab(unittest.TestCase):
         tab.rx_echo_box.invoke()
         self.assertEqual(calls, [True])
 
-    def test_planner_pause_uses_the_planner_api(self):
-        """ DEV-Scheduler S4d: get_scheduled_tasker().get_planner().pause_all/resume_all -> (ok, reason) """
+    def _sched(self, snap, sent=7):
+        """ the snapshot sched.next and the command sched.pause_all of the fake core (CORE-103) """
         calls = []
-        pl = SimpleNamespace(paused=False, is_paused_all=lambda: pl.paused)
 
-        def switch(on):
-            def fnc(by):
-                calls.append((on, by))
-                pl.paused = on
-                return True, ''
-            return fnc
-        pl.pause_all, pl.resume_all = switch(True), switch(False)
-        ph = self.main.get_PH_mainGUI()
-        ph.get_scheduled_tasker = lambda: SimpleNamespace(get_planner=lambda: pl)
-        self.main.get_PH_mainGUI = lambda: ph
+        def call_then(_root, name, done, **kw):
+            calls.append((name, kw, done))
+            return sent
+        p1 = mock.patch.object(sg, 'snapshot', lambda _root, name: snap if name == 'sched.next' else None)
+        p2 = mock.patch.object(sg, 'core_call_then', call_then)
+        for p in (p1, p2):
+            p.start()
+            self.addCleanup(p.stop)
+        return calls
+
+    def test_planner_pause_over_sched_names(self):
+        """ S2 (KOORDINATION>GUI-182): paused from the snapshot sched.next, the switch sends sched.pause_all;
+            the switch keeps its place until the core answered, a refused command is reported """
+        snap = {'available': True, 'paused': False}
+        calls = self._sched(snap)
+        reports = []
+        self.tab._report = reports.append
         with mock.patch.object(sg, 'dx_of', return_value=None):
             self.tab.sync()
             self.assertNotIn('disabled', self.tab.svc_boxes['sched'].state())
             self.tab.svc_vars['sched'].set(True)
             self.tab._on_service('sched')
-        self.assertEqual(calls, [(True, 'gui')])
+            self.assertEqual([(c[0], c[1]) for c in calls], [('sched.pause_all', {'on': True})])
+            self.tab.sync()                                 # no answer yet: the switch stays on
+            self.assertTrue(self.tab.svc_vars['sched'].get())
+            calls[0][2](True, '')
+            snap['paused'] = True
+            self.tab.sync()
+        self.assertTrue(self.tab.svc_vars['sched'].get())
         self.assertEqual(self.tab.svc_boxes['sched'].cget('style'), sg.ALERT_STYLE)        # brake on: red
-        pl.pause_all = lambda by: (False, 'remote_forbidden')
-        self.assertEqual(sg.set_service(self.main, 'sched', True), 'remote_forbidden')
+        self.assertEqual(reports, [])
+        with mock.patch.object(sg, 'dx_of', return_value=None):
+            self.tab.svc_vars['sched'].set(False)
+            self.tab._on_service('sched')
+            calls[-1][2](False, 'sched_pause_refused: remote_forbidden')
+        self.assertEqual(calls[-1][1], {'on': False})
+        self.assertEqual(reports, ['gtab_glb_svc_failed'])     # the fake tr has no placeholders
+        self.assertTrue(self.tab.svc_vars['sched'].get())   # back to the core's state
+
+    def test_planner_pause_refused_at_once(self):
+        self._sched({'available': True, 'paused': False}, sent=0)
+        self.assertEqual(sg.set_service(self.main, 'sched', True), 'refused')
 
     def test_planner_missing_disables_the_switch(self):
-        self.assertIsNone(sg.service_state(self.main, 'sched'))     # the fake core has no scheduled tasker
-        self.assertIn('disabled', self.tab.svc_boxes['sched'].state())
+        self._sched({'available': False})
+        self.assertIsNone(sg.service_state(self.main, 'sched'))     # no planner in the core
         self.assertEqual(sg.set_service(self.main, 'sched', True), 'n/a')
+
+    def test_planner_without_answer_disables_the_switch(self):
+        self.assertIsNone(sg.service_state(self.main, 'sched'))     # the fake window has no UI client
+        self.assertIn('disabled', self.tab.svc_boxes['sched'].state())
+
+    def test_no_planner_of_the_core_itself(self):
+        src = inspect.getsource(sg)
+        for door in ('get_scheduled_tasker', 'get_planner', 'get_PH_mainGUI'):
+            self.assertNotIn(door, src)
 
     def test_autoroute_api_is_in_the_engine(self):
         """ gap rule: the side frame switch is gone (GUI-134); the main switch stays reachable - the engine API and

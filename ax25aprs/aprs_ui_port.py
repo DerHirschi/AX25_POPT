@@ -423,6 +423,60 @@ def _decisions(core, text):
     return fnc(text) if callable(fnc) else {}
 
 
+@query('aprs.filter_limited', role='operator', args={'text': str}, local_only=True)
+def _filter_limited(core, text):
+    """ settings tab APRS-IS: does this login filter limit the feed enough for the network inventory
+    (aprs_inventory.is_filter_limited)? None if the inventory catalogue has no APRS-IS limits """
+    from ax25aprs.aprs_inventory import is_filter_limited
+    try:
+        return bool(is_filter_limited(text))
+    except Exception:       # noqa: BLE001 - catalogue without the APRS-IS limits (older inventory)
+        return None
+
+
+MON_TEXT_MAX = 500          # packets per aprs.mon_text (the monitor sends 200)
+
+
+@query('aprs.mon_text', role='operator', args={'packs': list, 'loc': str}, local_only=True, slow=True)
+def _mon_text(core, packs, loc):
+    """ the monitor text of each packet (packed like aprs.rx_buffer), in order; '' for one that cannot be
+    shown. aprs_dec.format_aprs_f_aprs_mon as the monitor window did before R58: a position also updates the
+    sender's USER_DB entry (locator, lat/lon, distance, type) """
+    from ax25aprs.aprs_dec import format_aprs_f_aprs_mon
+    from ax25aprs.aprs_wire import from_wire
+    from core.ui_port.streams import unpack
+    if len(packs) > MON_TEXT_MAX:
+        raise ValueError(f'at most {MON_TEXT_MAX} packets')
+    out = []
+    for pack in from_wire(unpack(packs)):
+        try:
+            out.append(format_aprs_f_aprs_mon(pack, loc) if isinstance(pack, dict) else '')
+        except Exception as ex:     # noqa: BLE001 - one odd packet must not cost the batch
+            import logging
+            from cfg.log_helpers import log_throttled
+            from cfg.logger_config import logger
+            log_throttled(logger, logging.WARNING, ('aprs_mon_text', type(ex).__name__),
+                          f'APRS monitor text: packet not shown: {ex!r}')
+            out.append('')
+    return out
+
+
+@query('aprs.read_marks', role='operator', local_only=True)
+def _read_marks(core):
+    """ the read marks of the messages (aprs_read_marks.READ_MARKS): {'since': ts, 'until': [[own, peer, ts]]} """
+    from ax25aprs.aprs_read_marks import READ_MARKS
+    return READ_MARKS.to_plain()
+
+
+@command('aprs.read_mark', role='operator', local_only=True, args={'own': str, 'peer': str, 'ts': (float, 0.0)})
+def _read_mark(core, own, peer, ts):
+    """ conversation (own, peer) is read up to ts (0: now) - the message window showed it """
+    from ax25aprs.aprs_read_marks import READ_MARKS
+    if not own or not peer:
+        raise ValueError('own and peer needed')
+    READ_MARKS.mark((own, peer), ts or None)
+
+
 @query('aprs.mon_stats', role='operator', local_only=True)
 def _mon_stats(core):
     """ the analysis tab: {'10m' / '1h' / 'start': the counters of that window, 'errors': the parse errors},

@@ -1,0 +1,97 @@
+import cli  # noqa: F401  (import order: avoids circular imports)
+"""BBS settings, tab "Mail-Server" (KOORDINATION>BBS-134, GUI-340 items 3-6): the user list is a Treeview with the
+columns call / access / password and a scroll bar, a picked row fills the call field, the technical fields have a
+tooltip in every language, the warning and the answer line wrap at the width of their frame."""
+import os
+import tkinter as tk
+import unittest
+from tkinter import ttk
+from types import SimpleNamespace
+from unittest import mock
+
+OWNER = SimpleNamespace(get_bbs_link=lambda: None, get_root_pms_cfg=lambda: {})
+ROWS = [{'call': f'MD{n}ABC', 'access': n % 2 == 0, 'pw': n % 3 == 0} for n in range(1, 13)]
+TIP_FIELDS = ('bind', 'port', 'tls_cert', 'tls_key', 'allow_plain', 'dele_trash', 'dele_read', 'max_conn',
+              'max_conn_ip', 'max_msgs', 'max_size', 'idle_auth', 'idle_trans')
+
+
+class TestMailTabUi(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        if not os.environ.get('DISPLAY'):
+            raise unittest.SkipTest('no display (use xvfb-run)')
+        try:
+            cls.root = tk.Tk()
+        except tk.TclError:
+            raise unittest.SkipTest('Tk not available')
+        cls.root.withdraw()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.root.destroy()
+
+    def page(self, lang=0):
+        from cfg.popt_config import POPT_CFG
+        from gui.bbs_gui.bbs_settings.guiBBS_Mail_Settings import BBSMailSrvSettings
+        with mock.patch.object(POPT_CFG, 'get_guiCFG_language', return_value=lang):
+            page = BBSMailSrvSettings(self.root, OWNER)
+        self.addCleanup(page.destroy)
+        return page
+
+    def test_user_list_has_columns(self):
+        page = self.page()
+        self.assertIsInstance(page._list, ttk.Treeview)
+        self.assertEqual(page._list['columns'], ('call', 'access', 'pw'))
+        self.assertEqual([str(x) for x in page.tk.splitlist(page._list.cget('show'))], ['headings'])  # no tree col
+        self.assertEqual([page._list.heading(c, 'text') for c in page._list['columns']],
+                         ['Rufzeichen', 'Zugang', 'Passwort gesetzt'])
+        page._users_answer(('ok', ROWS))
+        rows = [page._list.item(i, 'values') for i in page._list.get_children()]
+        self.assertEqual(len(rows), 12)
+        self.assertEqual(tuple(rows[1]), ('MD2ABC', 'ja', 'nein'))
+        self.assertEqual(tuple(rows[2]), ('MD3ABC', 'nein', 'ja'))
+        page._users_answer(('ok', ROWS[:2]))        # a new answer replaces the rows
+        self.assertEqual(len(page._list.get_children()), 2)
+
+    def test_pick_fills_call(self):
+        page = self.page()
+        page._users_answer(('ok', ROWS))
+        page._list.selection_set(page._list.get_children()[4])
+        page._pick_user()
+        self.assertEqual(page._call_var.get(), 'MD5ABC')
+
+    def test_list_scrolls(self):
+        page = self.page()
+        bars = [w for w in page._list.master.winfo_children() if isinstance(w, ttk.Scrollbar)]
+        self.assertEqual(len(bars), 1)
+        self.assertEqual(bars[0].winfo_manager(), 'pack')               # shown, not only made
+        self.assertEqual(str(bars[0].cget('orient')), 'vertical')
+        self.assertIn('yview', str(bars[0].cget('command')))
+        # the list moves the bar: its yscrollcommand is the bar's set
+        page.tk.call(*page.tk.splitlist(page._list.cget('yscrollcommand')), 0.25, 0.75)
+        self.assertEqual(tuple(round(x, 2) for x in bars[0].get()), (0.25, 0.75))
+
+    def test_technical_fields_have_tips(self):
+        from cfg.string_tab_bbs import STR_TABLE_BBS
+        for lang in (0, 1):
+            page = self.page(lang)
+            texts = {tip[0]._text for tip in page._tips if tip[0] is not None}
+            self.assertEqual(len(page._tips), len(TIP_FIELDS))
+            for key in TIP_FIELDS:
+                self.assertIn(STR_TABLE_BBS['mailsrv_tip_' + key][lang], texts, key)
+
+    def test_messages_follow_width(self):
+        page = self.page()
+        page.pack(fill=tk.BOTH, expand=True)
+        for label in (page._plain_lbl, page._user_msg):
+            frame = label.master
+            frame.event_generate('<Configure>', width=700, height=100)
+            wide = int(str(label.cget('wraplength')))
+            frame.event_generate('<Configure>', width=300, height=100)
+            narrow = int(str(label.cget('wraplength')))
+            self.assertGreater(wide, narrow)
+            self.assertLess(narrow, 300)
+
+
+if __name__ == '__main__':
+    unittest.main()

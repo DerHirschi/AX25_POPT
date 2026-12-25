@@ -14,7 +14,7 @@ import threading
 import tkinter as tk
 from tkinter import messagebox, ttk
 
-from cfg.popt_config import POPT_CFG
+from cfg.popt_config import POPT_CFG  # noqa: F401  (the local mirror reads this module's POPT_CFG)
 from gui.settings.cfg_write import cfg_tx
 from gui.gui_classes.guiCL_ask import ask_string
 from gui.gui_classes.guiCL_bind import trace_owned
@@ -45,7 +45,7 @@ def _hub():
 class NotifySettings(SettingsTab):
     def __init__(self, tabctl, settings_win=None):
         SettingsTab.__init__(self, tabctl, settings_win)
-        self._cfg = POPT_CFG.get_notify_cfg()
+        self._cfg = self.cfg_view().get_notify_cfg()
         self._form = nm.form_from_cfg(self._cfg)
         self._targets = list(self._form['targets'])
         self._token = nm.KEEP
@@ -454,7 +454,7 @@ class NotifySettings(SettingsTab):
 
     # ------------------------------------------------------------------ SettingsTab
     def has_changes(self) -> bool:
-        return self._token is not nm.KEEP or nm.has_changes(POPT_CFG.get_notify_cfg(), self._form_now())
+        return self._token is not nm.KEEP or nm.has_changes(self.cfg_view().get_notify_cfg(), self._form_now())
 
     def _confirm_dist(self, dist: str) -> bool:
         try:
@@ -465,7 +465,7 @@ class NotifySettings(SettingsTab):
             return False
 
     def save_config(self) -> bool:
-        old = POPT_CFG.get_notify_cfg()
+        old = self.cfg_view().get_notify_cfg()
         form = self._form_now()
         if nm.dist_needs_confirm(old, form) and not self._confirm_dist(form['report']['dist'].upper()):
             self._vars['report_dist'].set(nm.form_from_cfg(old)['report']['dist'])

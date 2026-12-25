@@ -237,18 +237,16 @@ class TabsTest(TmpDataDirMixin, unittest.TestCase):
         from gui.settings.guiGPIO_Settings import GPIOSettings
         self.cfg.set_gpio_cfg(dict([getNew_gpio_pin_cfg(17)]))
 
+        from settings_fake import gpio_settings_win
+
         class Gpio:
             reinit = 0
 
             def reinit_gpio(self):
                 Gpio.reinit += 1
-
-        class SettingsWin:
-            @staticmethod
-            def get_GPIOfmPH():
-                return Gpio()
+        # R56: the core's gpio.reinit on the fake GPIO part (settings_fake: a stub core)
         with patch.object(GPIOSettings, 'read_pin', staticmethod(lambda pin: 0)):
-            tab = self._add(GPIOSettings(self.notebook, SettingsWin()))
+            tab = self._add(GPIOSettings(self.notebook, gpio_settings_win(Gpio(), cfg=self.cfg)))
             self.assertEqual(len(tab._tree.get_children()), 1)
             self.assertFalse(tab.has_changes())
             self.assertFalse(tab.save_config())

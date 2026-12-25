@@ -11,7 +11,7 @@ from tkinter import ttk
 
 from cfg.dx_mode_cfg import LIMITS, PORT_PARAM_LIMITS
 from cfg.logger_config import logger
-from cfg.popt_config import POPT_CFG
+from cfg.popt_config import POPT_CFG  # noqa: F401  (the local mirror reads this module's POPT_CFG)
 from gui.settings.cfg_write import cfg_tx
 from gui.settings import dx_mode_model as dm
 from gui.settings.settings_base import SettingsTab
@@ -22,7 +22,7 @@ WRAP = 560
 class DxModeSettings(SettingsTab):
     def __init__(self, tabctl, settings_win=None):
         SettingsTab.__init__(self, tabctl, settings_win)
-        self._cfg0 = POPT_CFG.get_dx_mode_cfg()
+        self._cfg0 = self.cfg_view().get_dx_mode_cfg()
         self._form = dm.form_from_cfg(self._cfg0)
         self._vars = {}
         self._port_vars = {key: tk.StringVar(self) for key in dm.PORT_KEYS}
@@ -61,8 +61,8 @@ class DxModeSettings(SettingsTab):
             row += 1
         ttk.Label(page, text=self._get('dxs_text_variant') + ':').grid(row=row, column=0, sticky='w', pady=(6, 2))
         none_text = self._get('dxs_variant_none')
-        names = dm.variant_names({call: POPT_CFG.get_station_text_cfg(call)
-                                  for call in POPT_CFG.get_stat_CFG_keys()})
+        names = dm.variant_names({call: self.cfg_view().get_station_text_cfg(call)
+                                  for call in self.cfg_view().get_stat_CFG_keys()})
         current = self._form['text_variant']
         if current and current not in names:
             names.append(current)                   # kept: a station may get it later (like the core)
@@ -99,7 +99,7 @@ class DxModeSettings(SettingsTab):
 
     def _radio_ports(self) -> list:
         from automation.dx_mode_view import radio_ports
-        cfgs = POPT_CFG.get_port_CFGs()
+        cfgs = self.cfg_view().get_port_CFGs()
         return [(port, f'{port} · {name}' if name else str(port))
                 for port, name, radio in radio_ports(list(cfgs), lambda p: cfgs.get(p)) if radio]
 
@@ -160,7 +160,7 @@ class DxModeSettings(SettingsTab):
         dx = self._dx()
         if dx is not None and callable(getattr(dx, 'set_cfg', None)):
             dx.set_cfg(changes, by='GUI', save=False)      # the settings window saves the main config
-            self._cfg0 = POPT_CFG.get_dx_mode_cfg()
+            self._cfg0 = self.cfg_view().get_dx_mode_cfg()
         else:
             with cfg_tx(self) as tx:
                 tx.set_dx_mode_cfg(dict(tx.get_dx_mode_cfg(), **changes))

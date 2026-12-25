@@ -11,6 +11,23 @@ from fnc.mon_decode import payload_text
 from fnc.str_fnc import tk_filter_bad_chars, get_strTab
 from gui.gui_classes.guiCL_row_menu import RowMenu, open_userdb, station_monitor_entry
 from gui.guiMain.mon_filter_model import only_call_config
+from gui.guiMain.ui_access import core_query, mirror_of, snapshot
+
+DIST_CALLS_MAX = 200        # userdb.distance takes at most so many calls a query (DEV-UserDB, USERDB-67)
+
+
+def batch_lookups(owner, calls) -> tuple:
+    """ S2 (GUI-177): ({call: km or None}, {calls in DX alarm}) for a monitor batch - the distances over
+        userdb.distance (one query per DIST_CALLS_MAX calls), the DX alarm from the snapshot mh_recent (the
+        stations heard last; refreshed every 2 s). Empty without an answer: the rows show no km, no DX icon """
+    calls = sorted({str(c).upper() for c in calls if c})
+    dist = {}
+    for i in range(0, len(calls), DIST_CALLS_MAX):
+        got = core_query(owner, 'userdb.distance', calls=calls[i:i + DIST_CALLS_MAX])
+        if got:
+            dist.update(got)
+    dx = {str(row.get('call', '')) for row in (snapshot(owner, 'mh_recent') or ()) if row.get('dx_alarm')}
+    return dist, dx
 
 
 def mon_encoding_of(gui_root) -> str:
@@ -28,8 +45,6 @@ class MonitorTreeFrame(ttk.Frame):
         # self.pack(side='bottom', fill='both', expand=True)
         # ================================
         self._gui_root     = gui_root_cl
-        self._popt_handler = gui_root_cl.get_PH_mainGUI()
-        self._mh           = self._popt_handler.get_MH
         # ================================
         self._getTabStr    = lambda str_k: get_strTab(str_k, POPT_CFG.get_guiCFG_language())
         # ================================
@@ -132,7 +147,7 @@ class MonitorTreeFrame(ttk.Frame):
         btn_pack_f.pack(fill='x', expand=False, pady=5)
         # Port
         ttk.Label(port_f, text='Port').pack(side='left', anchor='w', padx=5)
-        opt = ['', ''] + [str(x) for x in list(POPT_CFG.get_port_CFGs().keys())]
+        opt = ['', ''] + [str(x) for x in list(mirror_of(self._gui_root).get_port_CFGs().keys())]
         ttk.OptionMenu(port_f,
                        self._mon_tree_port_filter_var,
                        *opt,
@@ -164,9 +179,6 @@ class MonitorTreeFrame(ttk.Frame):
 
     def monitor_tree_update_task(self, ax25pack_batch: list):
         is_scrolled_to_top = self._mon_tree.yview()[0] == 0.0
-        user_db = self._popt_handler.get_userDB()
-        mh = self._mh
-
         port_filter = self._mon_tree_port_filter_var.get()
         fm_call_filter = self._mon_tree_fm_call_filter_var.get().split(' ')
         to_call_filter = self._mon_tree_to_call_filter_var.get().split(' ')
@@ -174,17 +186,18 @@ class MonitorTreeFrame(ttk.Frame):
         fm_call_filter = [x.upper() for x in fm_call_filter if x]
         to_call_filter = [x.upper() for x in to_call_filter if x]
 
-        for ax25pack_conf in ax25pack_batch:
+        # Filter first: a frame that does not match skips only itself, not the rest of the batch
+        shown = [conf for conf in ax25pack_batch if not (
+            (port_filter and port_filter != str(conf.get('port', -1))) or
+            (fm_call_filter and conf.get('from_call_str', '') not in fm_call_filter) or
+            (to_call_filter and conf.get('to_call_str', '') not in to_call_filter))]
+        distances, dx_calls = batch_lookups(self._gui_root, [c.get(k) for c in shown
+                                                             for k in ('from_call_str', 'to_call_str')]) \
+            if shown else ({}, set())
+        for ax25pack_conf in shown:
             from_call = ax25pack_conf.get('from_call_str', '')
             to_call = ax25pack_conf.get('to_call_str', '')
             port = ax25pack_conf.get('port', -1)
-            # Filter first: a frame that does not match skips only itself, not the rest of the batch
-            if (
-                    (port_filter and port_filter != str(port)) or
-                    (fm_call_filter and from_call not in fm_call_filter) or
-                    (to_call_filter and to_call not in to_call_filter)
-            ):
-                continue
 
             # EAX.25 (modulo 128) of other stations: N(R)/N(S), P/F and payload of the modulo-128 reading
             ax25pack_conf, eax_marker = eax_mon_view(ax25pack_conf)
@@ -198,8 +211,8 @@ class MonitorTreeFrame(ttk.Frame):
             payload, _enc = payload_text(ax25pack_conf.get('payload', b''), mon_encoding_of(getattr(self, '_gui_root', None)))
             payload = tk_filter_bad_chars(payload)
             payload = payload.replace('\n', ' ')
-            from_dist = user_db.get_distance(ax25pack_conf.get('from_call_str', -1))
-            to_dist = user_db.get_distance(ax25pack_conf.get('to_call_str', -1))
+            from_dist = distances.get(str(from_call).upper()) or 0
+            to_dist = distances.get(str(to_call).upper()) or 0
             ctl = ax25pack_conf.get('ctl_flag', '') + eax_marker
             pid = ax25pack_conf.get('pid_flag', '')
             # ctl_pack_filter  = self._mon_tree_ctl_packet_filter_var.get()
@@ -244,17 +257,18 @@ class MonitorTreeFrame(ttk.Frame):
             icon_k_k = ''
             # Is DX ?
             if not is_tx:
-                is_dx = mh.is_dx_alarm_f_call(raw_from_call)
+                is_dx = raw_from_call in dx_calls
                 if is_dx:
                     icon_k_k = '-dx'
 
             # Is to own Station ?
-            block_list = POPT_CFG.get_block_list().get(port, {})
+            cfg = mirror_of(self._gui_root)
+            block_list = cfg.get_block_list().get(port, {})
             if is_tx:
-                own_station = POPT_CFG.get_stat_CFG_fm_call(raw_from_call.split('-')[0])
+                own_station = cfg.get_stat_CFG_fm_call(raw_from_call.split('-')[0])
                 block_state = block_list.get(raw_to_call.split('-')[0], 0)
             else:
-                own_station = POPT_CFG.get_stat_CFG_fm_call(raw_to_call.split('-')[0])
+                own_station = cfg.get_stat_CFG_fm_call(raw_to_call.split('-')[0])
                 block_state = block_list.get(raw_from_call.split('-')[0], 0)
 
             if own_station:

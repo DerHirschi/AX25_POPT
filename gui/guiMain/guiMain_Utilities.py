@@ -11,13 +11,12 @@ from gui.guiMain.incoming_mode import MENU_MODES
 from gui.guiMain.guiMain_ViewMode import ACCEL_FULLSCREEN, ACCEL_MENUBAR
 from gui.guiMain import menubar_model as mb
 from gui.guiMain.frames import text_font
-from gui.guiMain.ui_access import core_call, core_query, snapshot
+from gui.guiMain.ui_access import core_call, core_query, mirror_of, snapshot
 
 
 class GuiUtilities:
     def __init__(self, gui_root_cl):
         self._root_cl       = gui_root_cl
-        self._popt_handler  = gui_root_cl.get_PH_mainGUI()
         # ===================================
         self._getTabStr = lambda str_k: get_strTab(str_k, POPT_CFG.get_guiCFG_language())
         # ===================================
@@ -502,7 +501,7 @@ class GuiUtilities:
     # F-Text
     def _insert_ftext_fm_menu(self, f_nr: int):
         try:
-            text, enc = POPT_CFG.get_f_text_fm_id(f_id=f_nr)
+            text, enc = mirror_of(self._root_cl).get_f_text_fm_id(f_id=f_nr)
         except ValueError:
             return
         if not text:
@@ -528,7 +527,7 @@ class GuiUtilities:
         if fi is None:
             return
         try:
-            text, enc = POPT_CFG.get_f_text_fm_id(f_id=fi)
+            text, enc = mirror_of(self._root_cl).get_f_text_fm_id(f_id=fi)
         except ValueError:
             return
         if not text:
@@ -586,8 +585,8 @@ class GuiUtilities:
 
     # ===================================
     def _do_pms_autoFWD(self):
-        bbs = self._popt_handler.get_bbs()
-        if bbs is None:         # BBS init failed (DEV-Core STARTREIHENFOLGE P4)
+        # BBS init failed (DEV-Core STARTREIHENFOLGE P4): no dialog. S2 (GUI-177): snapshot bbs.state
+        if not (snapshot(self._root_cl, 'bbs.state') or {}).get('on'):
             return
         # R34 (DEV-BBS): 'Start forward now ...', all partners preselected = the former 'Start AutoFWD'
         from gui.bbs_gui.guiBBS_fwd_start import FwdStartDialog

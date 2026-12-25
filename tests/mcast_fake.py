@@ -147,3 +147,21 @@ class McastEnv(unittest.TestCase):
     @staticmethod
     def deep(cfg):
         return copy.deepcopy(cfg)
+
+
+
+def settings_owner(server):
+    """ R56: the settings window double of the MCast window (tests/settings_fake.py) - mcast.* run on server.
+    A fake server without get_mcast_port_id / get_member_channel gets neutral ones. """
+    import ax25.ax25_ports.mcast_ui_port  # noqa: F401  (registers mcast.*)
+    from settings_fake import settings_owner as owner
+    for name, value in (('get_mcast_port_id', lambda: None), ('get_member_channel', lambda call: None)):
+        if not hasattr(server, name):
+            setattr(server, name, value)
+    return owner(get_mcast_server=lambda: server)
+
+
+def answer_jobs(win, ok=True, error=''):
+    """ the job_done answers the core gave (tests/settings_fake.py) """
+    from settings_fake import answer_jobs as answer
+    answer(win, ok, error)

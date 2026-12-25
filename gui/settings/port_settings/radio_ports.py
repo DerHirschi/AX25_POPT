@@ -31,3 +31,17 @@ def radio_cfg_ids(port_cfgs) -> list:
     """IDs of the configured radio ports from {port_id: port_cfg} (order kept)."""
     return [port_id for port_id, cfg in dict(port_cfgs or {}).items()
             if not is_virtual_port(cfg=cfg)]
+
+
+def radio_row_ids(rows) -> list:
+    """IDs of the radio ports from the rows of the core's 'ports' snapshot {port_id: row} (row 'virtual':
+    Telnet, TNC2 emulation, internal), sorted; keys may be str after JSON."""
+    ids = []
+    for key, row in dict(rows or {}).items():
+        try:
+            port_id = int(key)
+        except (TypeError, ValueError):
+            continue
+        if isinstance(row, dict) and not row.get('virtual'):
+            ids.append(port_id)
+    return sorted(ids)

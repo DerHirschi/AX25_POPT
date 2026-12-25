@@ -76,6 +76,7 @@ LOCAL_ONLY_FIELDS = frozenset((
     'bbs_pw', 'bbs_pw_type',
     'telnet_access', 'telnet_pw_hash', 'telnet_pw_set',
     'gui_role', 'gui_pw_hash', 'gui_pw_set', 'web_state', 'web_pw_hash', 'web_pw_set',
+    'mail_access', 'mail_pw', 'mail_pw_set',
     'prp_handshake_always', 'prp_cli_esc_always', 'prp_auto_login', 'AXIP',
     'sys_profile', 'sys_profile_seen', 'game_invite', 'comp_peer',
     'meta', 'rev',
@@ -231,6 +232,10 @@ class Client(object):
     web_pw_set                          = ''                # date the password was set
     gui_pw_hash: str or None            = None              # L20: own secret of gui_role (never web_pw_hash)
     gui_pw_set                          = ''                # date the GUI password was set
+    # mail servers (POP3, later NNTP/SMTP; doc/protokolle/bbs_pop3.md 6.9): UserDB/mail_access.py, local only
+    mail_access                         = False             # an old DB without it: no mail access
+    mail_pw                             = ''                # PBKDF2 hash, format like telnet_pw_hash
+    mail_pw_set                         = ''                # date the mail password was set
 
     def __init__(self):
         # U4: mutable class defaults were shared by all entries without an own value
@@ -380,6 +385,9 @@ class UserDB:
             'web_state',
             'web_pw_hash',
             'web_pw_set',
+            'mail_access',
+            'mail_pw',
+            'mail_pw_set',
             'ab_member',
             'ab_fav',
             'ab_note',

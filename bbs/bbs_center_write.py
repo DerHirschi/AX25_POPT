@@ -27,6 +27,7 @@ KEYS_MAX = 50                       # = bbs_trash.APPLY_MAX: one action at most 
 FIELD_MAX = {'to_call': 10, 'to_bbs': 40, 'subject': 100}
 TYPS = ('P', 'B')
 IN_FOLDERS = ('pms_in', 'pms_bl', 'bbs_pn', 'bbs_bl', 'important', 'archive')
+READ_ALL_FOLDERS = ('pms_in', 'pms_bl', 'bbs_pn', 'bbs_bl')     # 'Mark all as read' (GUI-179)
 OUT_FOLDERS = ('outbox', 'sent')
 SV_FOLDERS = ('drafts', 'templates')
 SV_FLAGS = ('E', 'VL')              # a draft or template may be overwritten, a mail in the forward never
@@ -116,6 +117,26 @@ class BbsCenterWrite:
         if not bid:
             return False, 'no BID'
         return (True, '') if self._db().bbs_set_in_msg_new(bid, on) else (False, 'mail not found')
+
+    def all_read(self, folder: str):
+        """ every unread mail of an incoming folder read (GUI-179, 'Mark all as read'): exactly the mails the
+            folder shows (bbs_center_facade._in_parts) -> (True, count) """
+        return self._do('all_read', self._all_read, folder)
+
+    def _all_read(self, folder):
+        from bbs.bbs_center_facade import BbsCenterRead, IN_HIDDEN
+        if folder not in READ_ALL_FOLDERS:
+            return False, 'unknown folder'
+        db = self._db()
+        parts, marked, unmarked = BbsCenterRead._in_parts(folder, self._calls(), None, {})
+        count = 0
+        for typ, to_call in parts:
+            got = db.bbs_web_in_set_read(typ, to_call=to_call, exclude_flags=IN_HIDDEN, marked=marked,
+                                         unmarked=unmarked)
+            if got is None:
+                return False, 'all_read failed'
+            count += got
+        return True, count
 
     # ------------------------------------------------------------------ drafts / templates
     def save_draft(self, row: dict):

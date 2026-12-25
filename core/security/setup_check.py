@@ -135,11 +135,46 @@ def check_own_call_known_old(engine, now) -> list:
     return out
 
 
-FIXABLE = ('off', 'host_key')        # hints with a one-click fix (after confirmation in the GUI)
+FIXABLE = ('off', 'host_key', 'mail_key_mode')   # hints with a one-click fix (after confirmation in the GUI)
+
+# Hints of the mail servers (spec bbs_pop3 6.6/6.13): the check function is DEV-BBS's
+# (sec.register_check('mail_servers', fnc)), the texts and the fix are here. obj = the service ('pop3' ...);
+# args: mail_plain {service, addr}, mail_open {service, port}, mail_key_mode {service, path, mode},
+# mail_no_rule {service}.
+MAIL_HINTS = ('mail_plain', 'mail_open', 'mail_key_mode', 'mail_no_rule')
+MAIL_CFG_KEY = 'bbs_mail_servers'       # POPT_CFG area of the mail servers (spec bbs_pop3 9)
 
 
-def fix(engine, admin, kind: str, who: str = '') -> bool:
-    """ One-click fix of a hint (user: only after confirmation). Returns True if something was done. """
+def mail_key_file(service: str) -> str:
+    """ the configured TLS key file of a mail server ('' = none / no such server): the only file the fix
+        mail_key_mode may touch (never a path from a hint or the GUI) """
+    from core.security.rules import MAIL_SERVICES
+    if service not in MAIL_SERVICES:
+        return ''
+    from cfg.popt_config import POPT_CFG
+    servers = POPT_CFG.get_CFG_by_key(MAIL_CFG_KEY)
+    srv = servers.get(service) if isinstance(servers, dict) else None
+    path = srv.get('tls_key', '') if isinstance(srv, dict) else ''
+    return path if isinstance(path, str) else ''
+
+
+def _fix_key_mode(path: str) -> bool:
+    """ chmod 0600 of an own regular file; a link, another owner or anything else: nothing done (fail closed) """
+    if not path:
+        return False
+    try:
+        st = os.lstat(path)
+        if not stat.S_ISREG(st.st_mode) or (hasattr(os, 'getuid') and st.st_uid != os.getuid()):
+            return False
+        os.chmod(path, 0o600)
+    except OSError:
+        return False
+    return True
+
+
+def fix(engine, admin, kind: str, who: str = '', obj: str = '') -> bool:
+    """ One-click fix of a hint (user: only after confirmation). Returns True if something was done.
+        obj: the object of the hint (the part after 'setup|<kind>|' of its notice key; mail_key_mode: the service) """
     if kind == 'off':
         return not admin.update(enabled=True, who=who)
     if kind == 'host_key':
@@ -149,6 +184,12 @@ def fix(engine, admin, kind: str, who: str = '') -> bool:
         except OSError:
             return False
         admin._audit('sec_fix_host_key', who, path=HOST_KEY_FILE)
+        return True
+    if kind == 'mail_key_mode':
+        path = mail_key_file(str(obj))
+        if not _fix_key_mode(path):
+            return False
+        admin._audit('sec_fix_mail_key_mode', who, svc=str(obj), path=path)
         return True
     return False
 

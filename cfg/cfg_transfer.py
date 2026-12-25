@@ -62,7 +62,7 @@ SECTIONS = OrderedDict([
     ('dualport', ('dualPort_cfg', 'portGroup_cfg')),
     ('pipes',    ('pipe_cfgs',)),
     ('mcast',    ('mcast_cfg',)),
-    ('bbs',      ('bbs_main', 'pms_signatures', 'pms_quote')),     # message center: cfg/pms_compose_cfg.py
+    ('bbs',      ('bbs_main', 'pms_signatures', 'pms_quote', 'bbs_mail_servers')),     # message center: cfg/pms_compose_cfg.py
     ('aprs',     ('aprs_ais', 'aprs_igate', 'aprs_digi', 'aprs_srv')),
     ('routing',  ('routing',)),
     ('security', ('security',)),
@@ -92,6 +92,9 @@ NOT_EXPORTED_SUBKEYS = {
 # (bbs/bbs_cfg_check.RUNTIME_PARTNER_FIELDS); a copy from another host must neither set nor reset it.
 NOT_EXPORTED_PATHS = {
     'bbs_main': (('fwd_bbs_cfg', '*', 'l4_hint_sent'), ('fwd_bbs_cfg', '*', 'self_loop_hint')),
+    # BBS mail servers: the listen address and the TLS key/cert paths are this computer's (as aprs_srv bind/allow,
+    # R17 SOLL-5); an import keeps the local values anyway (LOCAL_FIELDS, CONFIG>KOORDINATION F1 for BBS-126)
+    'bbs_mail_servers': (('pop3', 'bind'), ('pop3', 'tls_cert'), ('pop3', 'tls_key')),
 }
 # Sections whose changes only take effect after a restart of PoPT.
 RESTART_SECTIONS = frozenset(('stations', 'ports', 'dualport', 'mcast', 'routing', 'database', 'web', 'extproc'))
@@ -1631,6 +1634,8 @@ def _write_section(cfg, name, new):
                     save_str_to_file(path, text)
         return
     for key in SECTIONS[name]:
+        if key not in new:          # a key newer than the caller's dict (_new_section fills every key): stays
+            continue
         value = new[key]
         # runtime sub keys are never part of an export: keep the local ones
         current = cfg.get_CFG_by_key(key)

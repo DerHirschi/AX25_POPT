@@ -130,20 +130,8 @@ class TestSettingsSave(unittest.TestCase):
             self.cmd.fnc(self.core, ais={'ais_call': 'MD9NEW'}, areas={}, reinit=True)
         self.assertEqual(self.store['writes'], [])
 
-    # R56 (772ca65fe) counts two more categories; what is left of them, exactly, so nothing new comes in
-    # (KOORDINATION>APRS-54). runtime_import: limits/defaults and pure checks of the ax25aprs runtime modules (to 0:
-    # move them to Tk-free *_constant / limit modules); POPT_CFG_read: port and station config of the choices
-    LEFT = {
-        'guiAPRS_Settings_AIS.py': {'runtime_import': 2},       # aprs_inventory.is_filter_limited,
-                                                                # aprs_station.ais_config_problem
-        'guiAPRS_Settings_Beacon.py': {'POPT_CFG_read': 2,      # get_port_CFGs, get_stat_CFG_keys (choices)
-                                       'runtime_import': 1},    # schedule.popt_sched (scheduler defaults)
-        'guiAPRS_Settings_Monitor.py': {'runtime_import': 3},   # aprs_telemetry, aprs_runtime, aprs_track limits
-        'guiAPRS_Settings_Msg.py': {'POPT_CFG_read': 1,         # get_port_CFGs (port choice)
-                                    'runtime_import': 1},       # aprs_msg_store limits
-        'guiAPRS_Settings_Server.py': {'runtime_import': 1},    # aprs_server.MAX_CLIENTS, cfg_from_form
-        'guiAPRS_Settings_Store.py': {'runtime_import': 2},     # aprs_msg_store, aprs_tracer_model limits
-    }
+    # R56 (772ca65fe) counts more categories; since R58 (APRS-56 a-c) nothing of them is left here
+    LEFT = {}
 
     def test_no_core_objects_in_the_settings(self):
         import os
@@ -214,6 +202,25 @@ class TestSettingsWindow(unittest.TestCase):
         self.client.deliver(self.main)                                      # after_save of the server tab
         win._save_btn()                                                     # the second save sends what changed since
         self.assertEqual(self.client.calls[-1][1]['ais'], {})
+
+    def test_ok_saves_and_closes(self):
+        """ N162 (user decision 25.12.): OK saves like 'Save' and closes the window """
+        win = self.window()
+        win._tab_list['aprs_digi_settings']._digi_active_var.set(True)
+        win._ok_btn()
+        self.assertEqual([c[0] for c in self.client.calls], ['aprs.settings_save'])
+        self.assertTrue(self.client.calls[0][1]['areas']['aprs_digi']['digi_active'])
+        self.assertEqual(self.store['aprs_digi']['digi_active'], True)
+        self.assertFalse(win.winfo_exists())
+        self.assertIsNone(self.main.toplevel_manager.settings_win)
+        self.client.deliver(self.main)                                      # job_done after the close: no error
+
+    def test_cancel_saves_nothing(self):
+        win = self.window()
+        win._tab_list['aprs_digi_settings']._digi_active_var.set(True)
+        win._abort_btn()
+        self.assertEqual(self.client.calls, [])
+        self.assertFalse(win.winfo_exists())
 
     def test_tracer_switch_waits_for_cfg_set(self):
         win = self.window()

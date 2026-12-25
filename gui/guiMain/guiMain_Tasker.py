@@ -24,7 +24,8 @@ class GuiTasker:
         # ================================
         self._gui_root     = gui_root_cl
         self._gui_main_win = gui_root_cl.main_win
-        self._popt_handler = gui_root_cl.get_PH_mainGUI()
+        # S2 (GUI-177 B6): the core round and the core's end only over the window's core_boot (no core: None)
+        self._core_boot    = getattr(gui_root_cl, 'core_boot', None)
         # ================================
         self._Alarm_Frame  = gui_root_cl.Alarm_Frame
         # ================================
@@ -145,7 +146,7 @@ class GuiTasker:
         return GUI_TASKER_NOT_BURN_DELAY
 
     def _tasker_quit(self):
-        if not self._popt_handler.get_ph_end():
+        if self._core_boot is not None and not self._core_boot.ended():
             return False
         #if self._tasker_q:
         #    logger.info('GUI: Still jobs in _tasker_q')
@@ -224,9 +225,9 @@ class GuiTasker:
         if collector is not None:
             tasker_ret = bool(self._guarded('ui_events', collector.drain))
         """ PoPT-Core Tasker """
-        if hasattr(self._popt_handler, 'popt_core_task'):
+        if self._core_boot is not None:
             timer = time.time()
-            self._guarded('popt_core_task', self._popt_handler.popt_core_task)   # a GUI error never stops the core
+            self._guarded('popt_core_task', self._core_boot.core_round)     # a GUI error never stops the core
             t_delta = time.time() - timer
             self._core_t_delta = t_delta
             if t_delta > GUI_TASKER_TIME_D_UNTIL_BURN:

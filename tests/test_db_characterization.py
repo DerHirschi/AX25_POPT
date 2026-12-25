@@ -46,8 +46,10 @@ PUBLIC_METHODS = [
     'bbs_outMsg_wait_by_FWD_ID', 'bbs_set_all_bl_msg_notNew', 'bbs_set_all_pn_msg_notNew',
     'bbs_set_all_pn_msg_notNew_for_call', 'bbs_set_fwd_q_fwdActive', 'bbs_set_in_msg_notNew',
     'bbs_trash_in_msg_by_MID', 'bbs_trash_out_msg_by_MID', 'bbs_unhold_msg_by_BID', 'bbs_update_out_msg',
-    'bbs_web_in_count', 'bbs_web_in_get', 'bbs_web_in_page', 'bbs_web_out_page', 'bbs_web_rubrics',
+    'bbs_web_in_count', 'bbs_web_in_get', 'bbs_web_in_page', 'bbs_web_in_set_read', 'bbs_web_out_page',
+    'bbs_web_rubrics',
     'bbs_search_in', 'bbs_search_out',
+    'bbs_pop3_get', 'bbs_pop3_list', 'bbs_pop3_set_read', 'bbs_pop3_update',       # BBS-126: the POP3 maildrop
     'bbs_mark_get', 'bbs_mark_set', 'bbs_set_in_msg_new', 'bbs_set_out_flag_by_MID',
     'index_build_running', 'pending_indexes', 'start_index_build', 'stop_index_build', 'wait_index_build',
     'schema_marker_get', 'schema_marker_set', 'stat_delete_older', 'stat_drop_duplicate_minutes',

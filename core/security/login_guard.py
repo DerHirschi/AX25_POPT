@@ -17,6 +17,8 @@ LoginBackoff of the web interface. Thread-safe, bounded, no I/O.
 import threading
 import time
 
+from core.security.rules import MAIL_GROUP, MAIL_SERVICES
+
 FREE = 5                # failures until the first wait (after the 5th: 30 s)
 BASE = 30.0             # first wait (s), doubles with every further failure
 MAXIMUM = 900.0         # longest wait (15 min)
@@ -38,8 +40,12 @@ class LoginGuard:
 
     @staticmethod
     def key(service: str, call: str):
-        """ Base call without SSID: a new SSID must not start a fresh count (all SSIDs of a station). """
-        return str(service), str(call or '').strip().upper().split('-')[0][:12]
+        """ Base call without SSID: a new SSID must not start a fresh count (all SSIDs of a station). The mail
+            servers share one count per call (MAIL_GROUP, spec bbs_pop3 6.3): they check the same mail password. """
+        service = str(service)
+        if service in MAIL_SERVICES:
+            service = MAIL_GROUP
+        return service, str(call or '').strip().upper().split('-')[0][:12]
 
     def _delay(self, count: int) -> float:
         over = count - self.free

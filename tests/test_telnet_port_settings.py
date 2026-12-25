@@ -415,15 +415,14 @@ class TestPortTab(unittest.TestCase):
         })
         self.cfg_patch.start()
         self.ports = {0: FakePort(0)}
-        pm = MagicMock()
-        pm.get_all_ports_f_cfg.return_value = self.ports
-        pm.get_multi_ch_master_ports.return_value = {}
-        pm.get_dualPort_primary_PH.return_value = None
-        popt = MagicMock()
-        popt.port_manager = pm
-        popt.get_mcast_server.return_value.get_mcast_port.return_value = None
-        self.main = SimpleNamespace(get_popt_handler=lambda: popt, style_name='default',
-                                    switch_mcast_chb=lambda *a: None)
+        # R56: the tab reaches the core over the facade (settings.port_live on a stub core, tests/settings_fake.py)
+        import cfg.settings_ui_port  # noqa: F401
+        from settings_fake import settings_owner
+        self.main = settings_owner(port_manager=SimpleNamespace(ax25_ports=self.ports, get_multi_ch_master_ports=lambda: {},
+                                                                get_dualPort_primary_PH=lambda port_id: None),
+                                   get_mcast_server=lambda: None)
+        self.main.style_name = 'default'
+        self.main.switch_mcast_chb = lambda *a: None
         from tkinter import ttk
         self.nb = ttk.Notebook(self.root)
         from gui.settings.guiPortSettings import PortSetTab

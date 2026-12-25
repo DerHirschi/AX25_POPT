@@ -18,6 +18,7 @@ AREA_MODULES = (
     'bbs.bbs_ui_port_center',   # DEV-BBS: message center (KOORDINATION>BBS-104)
     'bbs.bbs_ui_port_paths',    # DEV-BBS: forward path plot (KOORDINATION>BBS-116)
     'bbs.bbs_ui_port_settings', # DEV-BBS: BBS settings window (KOORDINATION>BBS-116)
+    'bbs.bbs_ui_port_mailsrv',  # DEV-BBS: mail servers POP3 (KOORDINATION>BBS-126)
     'automation.automation_ui_port',         # DEV-Core for the automation (G16): automation.reload
     'core.ext_process.ext_ui_port',          # DEV-AX25 (Fern-S2 B): Dire Wolf instances
     'schedule.beacon_ui_port',               # DEV-AX25 (Fern-S2 C): beacons
@@ -35,10 +36,13 @@ AREA_MODULES = (
     'prp.prp_ui_port',                       # DEV-PRP (PRP-57): prp.chan, prp.stations
     'prp.prp_ui_port_admin',                 # DEV-PRP (R56 2a): admin jobs, cache, live log
     'prp.prp_ui_port_files',                 # DEV-PRP (R56 2a): prp.file_save
+    'core.printer.printer_ui_port',          # DEV-Config (R58): printer.test_page (printer settings page)
     'converse.converse_ui_port',        # D converse.state, converse.reload (DEV-GUI-2, Fern-S2)
     'core.net_inventory.ui_port',       # E netinv.running, netinv.reload (DEV-GUI-2, Fern-S2)
     'core.pipe_ui_port',                # I pipe.cfgs/remove/detach/save/attach (DEV-GUI-2, Fern-S2)
     'core.routing.routing_ui_port',     # routing.status (DEV-NetRom, GUI-294 Q10)
+    'cfg.settings_ui_port',             # settings.* what the settings pages read from running parts (DEV-Config, R56)
+    'poptGPIO.gpio_ui_port',            # gpio.* GPIO settings page and pin setup window (DEV-Config, R56)
 )
 
 _loaded = {}

@@ -1,3 +1,4 @@
+import copy
 import os
 import tkinter as tk
 from types import SimpleNamespace
@@ -15,11 +16,12 @@ from gui.settings.pipe_fields import PipeFlowFields, PipeRxLimitField, PipeReini
     dialog_dir, keep_stored, stored_name
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
-from gui.settings.cfg_write import cfg_tx
+from gui.settings import core_link
+from gui.settings.cfg_write import cfg_tx, mirror_of
 from cfg.station_text_cfg import STAT_KEY as STATION_TEXT_KEY
 from cli import CLI_OPT
-from cli import cli_prompt
-from cli import cli_winstop
+import cli.cli_prompt as cli_prompt
+import cli.cli_winstop as cli_winstop
 from fnc.ax25_fnc import validate_ax25Call
 from fnc.file_fnc import get_str_fm_file, save_str_to_file
 from fnc.str_fnc import zeilenumbruch_lines, get_strTab, format_number
@@ -68,7 +70,7 @@ class StatSetTab:
         stat_paclen     = self._new_station_setting.get('stat_parm_PacLen', 0)
         stat_maxframe   = self._new_station_setting.get('stat_parm_MaxFrame', 0)
         # Pipe
-        pipe_cfg        = POPT_CFG.get_pipe_CFG_fm_UID(stat_call, -1) or {}
+        pipe_cfg        = mirror_of(self).get_pipe_CFG_fm_UID(stat_call, -1) or {}
         self._stored_pipe_cfg = dict(pipe_cfg)      # U7: values without a field on this page stay on save
         #########################################################################
         # Vars
@@ -491,7 +493,7 @@ class StatSetTab:
         self._textTab.add(tab_unknown,      text=self._getTabStr('stx_unknown_tab'))
         # PRIO 52 P52-4: text variants per port / schedule (gui/settings/guiStationTextTab.py)
         self.text_variant_tab = StationTextTab(
-            self._textTab, self._stat_call, POPT_CFG.get_station_text_cfg(self._stat_call),
+            self._textTab, self._stat_call, mirror_of(self).get_station_text_cfg(self._stat_call),
             self._load_fm_file, self._station_ports(), normal_texts=self._normal_texts)
         self._textTab.add(self.text_variant_tab, text=self._getTabStr('stx_tab'))
         self._textTab.add(tab_pipe,         text='Pipe')
@@ -573,10 +575,9 @@ class StatSetTab:
         tx_widget.see(tk.INSERT)
 
     #=============================================
-    @staticmethod
-    def _station_ports() -> list:
+    def _station_ports(self) -> list:
         return [(port_id, str(cfg.get('parm_PortName', '') or ''))
-                for port_id, cfg in sorted(POPT_CFG.get_port_CFGs().items()) if isinstance(port_id, int)]
+                for port_id, cfg in sorted(mirror_of(self).get_port_CFGs().items()) if isinstance(port_id, int)]
 
     def _normal_texts(self) -> dict:
         widgets = {'ctx': self._c_text_ent, 'btx': self._bye_text_ent, 'itx': self._info_text_ent,
@@ -924,9 +925,9 @@ class StatSetTab:
 
 
         if old_call != call and old_call:
-            # renamed: the old station goes once the new one is stored (cfg.set never removes a station; the
-            # command stat.delete of DEV-Core takes this over, CONFIG>KOORDINATION-140 no. 23)
-            tx.on_done(lambda failed: None if failed else POPT_CFG.del_stat_CFG_fm_call(old_call))
+            # renamed: the old station goes once the new one is stored (cfg.set never removes a station: the
+            # core's stat.delete does, CONFIG>KOORDINATION-140 no. 23, R56)
+            tx.on_done(lambda failed: None if failed else core_link.call(self._root_win, 'stat.delete', call=old_call))
 
         tx.set_digi_CFG_f_call(call, tx.get_digi_CFG_for_Call(call))
 
@@ -936,6 +937,7 @@ class StatSetTab:
 class StationSettingsWin(ttk.Frame):
     def __init__(self, tabctl, root_win=None):
         ttk.Frame.__init__(self, tabctl)
+        self._root_win = root_win       # the settings window: its main window's client carries stat.delete
         self._getTabStr = lambda str_k: get_strTab(str_k, POPT_CFG.get_guiCFG_language())
         self._old_cfg   = self._get_config()
         self.style_name = root_win.style_name
@@ -971,7 +973,8 @@ class StationSettingsWin(ttk.Frame):
         # self.tab_index = 0
         self._tab_list = []
         # Tab Frames ( Station Setting )
-        new_stat_settings = POPT_CFG.get_stat_CFGs()
+        # the tabs edit their station config in place: a copy of their own (the mirror's copy is shared, R58)
+        new_stat_settings = copy.deepcopy(mirror_of(self).get_stat_CFGs())
         for k, cfg in new_stat_settings.items():
             tab = StatSetTab(cfg, self._tabControl, self)
             self._tab_list.append(tab)
@@ -1052,13 +1055,30 @@ class StationSettingsWin(ttk.Frame):
             else:
                 tab: StatSetTab = self._tab_list[ind]
                 call = tab.call_var.get()
-                POPT_CFG.del_stat_CFG_fm_call(call=call)   # Del Pipe-CFG
-                del self._tab_list[ind]
-                self._tabControl.forget(ind)
-
-                messagebox.showwarning(self._getTabStr('del_station_warning_1'), self._getTabStr('del_station_warning_2'), parent=self)
+                if call not in self._get_config():
+                    self._station_deleted(tab, True, '')        # never saved: only its tab goes
+                    return
+                # the core deletes config, digi and pipe entries and the user data (stat.delete, saves at once)
+                job = core_link.call_then(self, 'stat.delete', lambda ok, error: self._station_deleted(tab, ok, error),
+                                          call=call)
+                if not job:
+                    logger.error(f"Station settings: {call} not deleted, no connection to the core")
         else:
             messagebox.showinfo(self._getTabStr('aborted'), self._getTabStr('lob3'), parent=self)
+
+    def _station_deleted(self, tab, ok: bool, error: str):
+        """ the core answered stat.delete (or the tab was never saved): the tab goes """
+        if not ok:
+            logger.error(f"Station settings: station not deleted: {error}")
+            return
+        try:
+            if tab in self._tab_list:
+                self._tab_list.remove(tab)
+                self._tabControl.forget(tab.own_tab)
+            messagebox.showwarning(self._getTabStr('del_station_warning_1'), self._getTabStr('del_station_warning_2'),
+                                   parent=self)
+        except tk.TclError:
+            pass                    # settings window closed meanwhile: the station is gone all the same
 
     def clear_clipboard(self):
         self.clipboard_clear()
@@ -1073,9 +1093,8 @@ class StationSettingsWin(ttk.Frame):
             logger.warning("guiStationSettings: TclError Clipboard no STR")
             return ''
 
-    @staticmethod
-    def _get_config():
-        return dict(POPT_CFG.get_stat_CFGs())
+    def _get_config(self):
+        return dict(mirror_of(self, module_globals=globals()).get_stat_CFGs())
 
     def save_config(self):
         """ errors: the settings window keeps OK from closing (K7); nothing is taken then (Cleanup hunt r42) """

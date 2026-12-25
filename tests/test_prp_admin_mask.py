@@ -30,7 +30,7 @@ def test_remote_source_keeps_its_snapshot():
     assert src.port_cfg(3)['parm_T2'] != 99999                     # copies only
     snap['0']['parm_PortName'] = 'geändert'
     assert src.port_cfg(0)['parm_PortName'] == 'P0'                # copied at the start
-    assert src.port_obj(0) is None and src.port_manager is None and src.mcast_port() is None
+    assert src.port_obj(0) is None and src.mcast_port_id() is None
     assert src.dual_primary_of(0) is None and src.stat_cfgs() == {'MD1ABC': {}}
 
 
@@ -45,7 +45,7 @@ def test_remote_source_multi_channel_masters_from_the_configs():
 
 def test_local_source_without_handler_is_harmless():
     src = LocalCfgSource(None)
-    assert src.remote is False and src.port_manager is None and src.port_obj(0) is None
+    assert src.remote is False and src.port_obj(0) is None and src.mcast_port_id() is None
     assert src.multi_ch_master_ids() == [] and src.dual_primary_of(0) is None
 
 

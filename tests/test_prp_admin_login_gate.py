@@ -413,6 +413,7 @@ class TestLocalOnlyFieldNames(unittest.TestCase):
             'stat_audit_export': getNew_stat_audit_export_cfg(),
             'printer_cfg': getNew_printer_cfg(),         # DEV-TNC R40 (printer, local only)
             'automation_rules_cfg': getNew_automation_rules_cfg(),     # own rules, local only (R40)
+            'bbs_mail_servers': dc.getNew_bbs_mail_servers_cfg(),      # BBS POP3 server (BBS-126, local only)
         }
 
     @staticmethod

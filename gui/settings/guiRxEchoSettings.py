@@ -1,33 +1,35 @@
 """
 Settings tab "RX-Echo" (K7): which radio port sends again what another radio port received.
 
-The rules are runtime state of the port manager (PortManager.rx_echo, not saved in the
-config file, as before). New: changes apply on "Save"/"OK" (before: at once on every
-click); the list shows one line per direction instead of two checkboxes per pair.
+The rules run in the port manager (PortManager.rx_echo) and are saved too (rx_echo_cfg). Changes apply on
+"Save"/"OK": the rules are written, then the core gives the saved ones to the running ports
+(settings.rx_echo_apply). The list shows one line per direction; what runs comes from the core's
+settings.rx_echo and the radio ports from its 'ports' snapshot (R56: no direct core access).
 Values and checks in the Tk-free model gui/settings/rx_echo_model.py.
 Class name and import path stay (gui/settings/guiSettingsMain.py).
 """
 import tkinter as tk
 from tkinter import ttk
 
-from cfg.popt_config import POPT_CFG
+from cfg.popt_config import POPT_CFG  # noqa: F401  (the local mirror reads this module's POPT_CFG)
+from gui.settings import core_link
 from gui.settings.cfg_write import cfg_tx
 from gui.settings import rx_echo_model as model
 from gui.settings.port_settings.common import show_state, state_color
-from gui.settings.port_settings.radio_ports import radio_ports
+from gui.settings.port_settings.radio_ports import radio_row_ids
 from gui.settings.settings_base import SettingsTab
 
 
 class RxEchoSettings(SettingsTab):
     def __init__(self, tabctl, root_win=None):
         SettingsTab.__init__(self, tabctl, root_win, padding=(14, 8))
-        self._popt_handler = root_win.get_popt_handler() if root_win is not None else None
-        port_manager = getattr(self._popt_handler, 'port_manager', None)
-        self._rx_echo = getattr(port_manager, 'rx_echo', {}) or {}
-        ports = radio_ports(self._popt_handler.get_all_ports()) if self._popt_handler is not None else {}
-        self._port_ids = [port_id for port_id in ports if port_id in self._rx_echo]
+        state = core_link.query(root_win, 'settings.rx_echo')
+        state = state if isinstance(state, dict) else {}            # no core: nothing runs, nothing to edit
+        echo_ports = {int(p) for p in state.get('ports') or ()}
+        radio = radio_row_ids(core_link.snapshot(root_win, 'ports')) if echo_ports else []
+        self._port_ids = [port_id for port_id in radio if port_id in echo_ports]
         self._port_texts = {port_id: self._port_text(port_id) for port_id in self._port_ids}
-        self._links = model.links_from_runtime(self._rx_echo)
+        self._links = model.normalize_links(state.get('links'))
         self._links = [link for link in self._links if link[0] in self._port_ids and link[1] in self._port_ids]
         self._start_links = list(self._links)
         self.columnconfigure(0, weight=1)
@@ -50,7 +52,7 @@ class RxEchoSettings(SettingsTab):
         self._fill_list()
 
     def _port_text(self, port_id) -> str:
-        name = POPT_CFG.get_port_CFG_fm_id(port_id).get('parm_PortName', '')
+        name = self.cfg_view().get_port_CFG_fm_id(port_id).get('parm_PortName', '')
         return 'Port {}: {}'.format(port_id, name) if name else 'Port {}'.format(port_id)
 
     # ------------------------------------------------------------------ widgets
@@ -150,9 +152,10 @@ class RxEchoSettings(SettingsTab):
         self.show_errors()
         if self._tree is None or not self.has_changes():
             return False
-        model.apply_links(self._rx_echo, self._links)
-        # saved too (question 22); rules with a port that is not running now stay in the config
+        # saved (question 22); rules with a port that is not running now stay in the config. The running ports
+        # take the saved rules once the core stored them
         with cfg_tx(self) as tx:
-            tx.set_rx_echo_links(model.merge_links(POPT_CFG.get_rx_echo_links(), self._links, self._port_ids))
+            tx.set_rx_echo_links(model.merge_links(self.cfg_view().get_rx_echo_links(), self._links, self._port_ids))
+            tx.on_done(lambda failed: None if failed else core_link.call(self._settings_win, 'settings.rx_echo_apply'))
         self._start_links = list(self._links)
         return True

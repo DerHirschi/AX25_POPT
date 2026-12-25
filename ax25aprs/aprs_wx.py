@@ -2,6 +2,8 @@ import re
 from datetime import datetime, timedelta
 
 from ax25aprs.aprs_dec import parse_aprs_fm_aprsframe
+from ax25aprs.aprs_checks import wx_keep_days_of
+from ax25aprs.aprs_limits_constant import WX_KEEP_DAYS_DEFAULT  # noqa: F401  (re-exported)
 from cfg.logger_config import logger
 
 # Common station bugs: humidity 100 % sent as 'h100' (spec: 'h00'),
@@ -11,19 +13,13 @@ from cfg.logger_config import logger
 _WX_FIX_HUM   = re.compile(r'(?<=\d)h100(?=b\d)')
 _WX_FIX_PRESS = re.compile(r'(?<=\d)b(9\d{3})(?!\d)')
 
-WX_KEEP_DAYS_DEFAULT = 365      # PRIO 23 F2; 0 = keep forever
-
 
 def wx_keep_days(aprs_cfg=None) -> int:
     """ Days a WX packet stays in the DB (POPT_CFG aprs_ais 'aprs_wx_keep_days'); 0 = forever """
     if aprs_cfg is None:
         from cfg.popt_config import POPT_CFG
         aprs_cfg = POPT_CFG.get_CFG_aprs_ais()
-    try:
-        days = int(aprs_cfg.get('aprs_wx_keep_days', WX_KEEP_DAYS_DEFAULT))
-    except (AttributeError, TypeError, ValueError):
-        return WX_KEEP_DAYS_DEFAULT
-    return max(0, days)
+    return wx_keep_days_of(aprs_cfg)
 
 
 def wx_purge_cutoff(keep_days: int, now: datetime = None):

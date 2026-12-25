@@ -20,6 +20,8 @@ from gui.settings.settings_base import SettingsTab
 
 ENTRY_WIDTH = 14
 LIST_WIDTH = 40
+PAIR_WIDTH = 18             # a list of two side by side (_pair)
+PAIR_LABEL_WRAP = 200       # px: a long label (ru, uk) wraps instead of widening its half
 PN_AUTO_PATH_KEYS = {0: 'bbs_pn_auto_path_0', 1: 'bbs_pn_auto_path_1', 2: 'bbs_pn_auto_path_2'}
 
 
@@ -55,7 +57,7 @@ class BBSGeneralSettings(SettingsTab):
         for col, names in ((0, ('box', 'fwd', 'mid')), (1, ('local', 'block', 'web', 'copy'))):
             for n, name in enumerate(names):
                 title = self._get('bbs_lbl_sysop_msg_to' if name == 'copy' else f'bbs_grp_{name}')
-                grp = ttk.LabelFrame(cols[col], text=title, padding=(10, 6))
+                grp = ttk.LabelFrame(cols[col], text=title, padding=(10, 4))
                 grp.grid(row=n, column=0, sticky='nsew', pady=(0, 6) if n < len(names) - 1 else 0)
                 groups[name] = grp
         box, fwd, mid = groups['box'], groups['fwd'], groups['mid']
@@ -72,12 +74,10 @@ class BBSGeneralSettings(SettingsTab):
             row = self._check(fwd, key, form[key], row)
         row = self._pn_auto_path(fwd, form['pn_auto_path'], row)
         self._hours(fwd, form.get('fwd_balance_fail_h', '6'), row)
-        row = 0
-        for key in ('local_dist', 'local_theme'):
-            row = self._entry(local, key, form[key], row, width=LIST_WIDTH, label_key=f'bbs_sett_{key}', above=True)
-        row = 0
-        for key in ('block_bbs', 'block_call'):
-            row = self._entry(block, key, form[key], row, width=LIST_WIDTH, label_key=f'bbs_sett_{key}', above=True)
+        # BBS-134 (GUI-340 item 2): two lists side by side in Local and Block - one above the other the right column
+        # was up to 55 px too high for the real window (1200x660, classic, +10 % fonts)
+        self._pair(local, ('local_dist', 'local_theme'), form, 0)
+        row = self._pair(block, ('block_bbs', 'block_call'), form, 0)
         self._entry(block, 'fwdneg_block', form['fwdneg_block'], row, width=LIST_WIDTH, above=True)
         row = self._entry(web, 'web_bl_dist', form.get('web_bl_dist', ''), 0, width=LIST_WIDTH, above=True)
         # coordination: say it plainly, an empty list means the web sends no bulletins
@@ -111,6 +111,20 @@ class BBSGeneralSettings(SettingsTab):
         self._tip(entry, key)
         return row
 
+    def _pair(self, frame, keys, form: dict, row) -> int:
+        """ two list fields side by side, each with its label above (the halves share the group's width) """
+        for col, key in enumerate(keys):
+            frame.columnconfigure(col, weight=1, uniform=f'pair{id(frame)}')
+            var = tk.StringVar(self, value=form[key])
+            pad = (0, 6) if col == 0 else (6, 0)
+            ttk.Label(frame, text=self._get(f'bbs_sett_{key}') + ':', wraplength=PAIR_LABEL_WRAP, justify='left') \
+                .grid(row=row, column=col, sticky='sw', padx=pad)
+            entry = ttk.Entry(frame, textvariable=var, width=PAIR_WIDTH)
+            entry.grid(row=row + 1, column=col, sticky='we', padx=pad, pady=(0, 6))
+            self._vars[key] = var
+            self._tip(entry, key)
+        return row + 2
+
     def _check(self, frame, key, value, row) -> int:
         var = tk.BooleanVar(self, value=bool(value))
         widget = ttk.Checkbutton(frame, text=self._get(f'bbs_lbl_{key}'), variable=var)
@@ -139,7 +153,7 @@ class BBSGeneralSettings(SettingsTab):
         line = ttk.Frame(frame)
         line.grid(row=row, column=0, columnspan=2, sticky='we', pady=2)
         line.columnconfigure(0, weight=1)
-        label = ttk.Label(line, text=self._get('bbs_lbl_fwd_balance_fail_h') + ':', justify='left', wraplength=200)
+        label = ttk.Label(line, text=self._get('bbs_lbl_fwd_balance_fail_h') + ':', justify='left', wraplength=300)
         label.grid(row=0, column=0, sticky='w')
         var = tk.StringVar(self, value=value)
         entry = ttk.Entry(line, textvariable=var, width=5)

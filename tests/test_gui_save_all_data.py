@@ -13,6 +13,7 @@ class TestSaveAllData(unittest.TestCase):
         order = []
         fake = SimpleNamespace(
             monFrame=SimpleNamespace(sysMsg_to_monitor_task=lambda _t: None),
+            _save_pacman=lambda: order.append('pacman'),       # R57: gui_pacman is the GUI's (GUI-183)
             _save_GUIvars=lambda: order.append('gui_vars'),
             _save_pw_pos=lambda: order.append('pw_pos'),
             guiChannels=SimpleNamespace(save_Channel_Vars=lambda: order.append('channels')),
@@ -21,7 +22,7 @@ class TestSaveAllData(unittest.TestCase):
         with mock.patch.object(guiMain, 'core_call', side_effect=lambda *a, **k: order.append('save')) as rs:
             guiMain.PoPT_GUI_Main.save_all_data(fake)
         rs.assert_called_once_with(fake, 'cfg.save')
-        self.assertEqual(order, ['gui_vars', 'pw_pos', 'channels', 'save'])
+        self.assertEqual(order, ['pacman', 'gui_vars', 'pw_pos', 'channels', 'save'])
 
 
 if __name__ == '__main__':

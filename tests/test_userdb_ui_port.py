@@ -32,7 +32,8 @@ def _udb():
 class TestUserDbUiPortContract(TmpDataDirMixin, AreaContract, unittest.TestCase):
     MODULE = 'UserDB.userdb_ui_port'
     AREA = 'userdb'
-    SAMPLE_ARGS = {'calls': ['MD1ABC', 'MD9ZZZ'], 'call': 'MD3OPS-2', 'limit': 10}
+    SAMPLE_ARGS = {'calls': ['MD1ABC', 'MD9ZZZ'], 'call': 'MD3OPS-2', 'limit': 10, 'on': False,
+                   'password': 'Probe-Mail-1'}
 
     def make_core(self):
         core = fake_core()

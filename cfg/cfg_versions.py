@@ -48,6 +48,7 @@ WRITER_AREAS = {
     'set_CFG_MH':               ('mh_cfg',),
     'set_CFG_aprs_ais':         ('aprs_ais',),
     'set_CFG_aprs_srv':         ('aprs_srv',),
+    'set_CFG_mail_srv':         ('bbs_mail_servers',),
     'set_CFG_aprs_igate':       ('aprs_igate',),
     'set_CFG_aprs_digi':        ('aprs_digi',),
     'set_guiCFG_style_name':    ('gui_main_parm',),

@@ -10,9 +10,8 @@ import tkinter as tk
 import unittest
 from tkinter import ttk
 from types import SimpleNamespace
-from unittest.mock import MagicMock
 
-from mcast_fake import mcast_cfg, IP_A, IP_B, IP_C
+from mcast_fake import mcast_cfg, IP_A, IP_B, IP_C, settings_owner
 
 
 def owner():
@@ -21,9 +20,7 @@ def owner():
     now = time.time()
     server = SimpleNamespace(get_mcast_cfgs=lambda: cfg, reinit_mcast_cfgs=lambda: None,
                              get_mcast_timeout_list=lambda: {call: now - 90 for call in cfg['mcast_axip_list']})
-    win = MagicMock()
-    win.get_PH.return_value.get_mcast_server.return_value = server
-    return win
+    return settings_owner(server)           # R56: the window reads mcast.state over the facade
 
 
 @unittest.skipUnless(os.environ.get('DISPLAY'), 'no display (use xvfb-run)')

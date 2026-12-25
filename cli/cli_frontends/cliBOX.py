@@ -117,6 +117,14 @@ class BoxCLI(DefaultCLI):
         # KOORDINATION>BBS-106/111: bulletins stored with an empty @BBS before the fix; SYS login only
         CliCmd('ATFIX', 5, '_cmd_box_atfix', short='Bulletins without @BBS (Sysop) [<@BBS> ALL|<no>]', area='bbs',
                access=ACCESS_SYSOP, deny=(DENY_ALL,)),
+        # KOORDINATION>BBS-126: POP3 server of the box (doc/protokolle/bbs_pop3.md 9); full names only
+        CliCmd('MAILSRV', 7, '_cmd_box_mailsrv', short='Mail server (Sysop) [POP3 ON|OFF|PORT <n>|BIND <addr>]',
+               area='bbs', access=ACCESS_SYSOP, deny=(DENY_ALL,)),
+        CliCmd('MAILACC', 7, '_cmd_box_mailacc', short='Mail access of a user (Sysop) <call> ON|OFF', area='bbs',
+               access=ACCESS_SYSOP, deny=(DENY_ALL,)),
+        # the password lines never reach the command log; refused on radio, AXIP, NET/ROM, Telnet without TLS
+        CliCmd('MAILPW', 6, '_cmd_box_mailpw', short='Mail password (POP3) [<call>]', area='bbs', log_args='none',
+               deny=(DENY_ALL,)),
     )
 
     HOLD_RIGHT_VIEW    = 'bbs_hold_view'
@@ -165,6 +173,7 @@ class BoxCLI(DefaultCLI):
         self._atfix_map         = {}        # BBS-111: number of the last ATFIX preview -> MSGID
         self._atfix_seen        = ()        # the MSGIDs of that preview, in order (a changed list asks again)
         self._atfix_pending     = None      # (at, mids, numbers, deadline) waiting for J/N
+        self._mailpw_pending    = None      # BBS-126: (call, first input or None, deadline) of MAILPW
         self._fwdneg            = None      # 58e: running FWDNEG negotiation (answerer side B)
         self._fwdneg_buf        = b''
 
@@ -775,6 +784,10 @@ class BoxCLI(DefaultCLI):
             if answer is not None:
                 self.send_output(answer, self._env_var_cmd)
                 return ''
+        if self._mailpw_pending is not None:
+            # the password lines: never into the command log, never run as a command
+            self.send_output(self._mailpw_answer(self._raw_input), self._env_var_cmd)
+            return ''
         self._input = self._raw_input
         self.send_output(self.exec_cmd(), self._env_var_cmd)
         self._last_line = self.new_last_line
@@ -1630,6 +1643,119 @@ class BoxCLI(DefaultCLI):
         mids = [self._atfix_map[n] for n in nums]
         self._atfix_pending = (at, mids, nums, time.time() + self.HOLD_CONFIRM_S)
         return self._getTabStr_CLI('bbs_atfix_ask').format(at=at, count=len(nums), nums=_nums_text(nums))
+
+    # ---- KOORDINATION>BBS-126: mail server commands (doc/protokolle/bbs_pop3.md 6.9, 9)
+    MAILPW_WAIT_S = 120
+
+    def _mail_mgr(self):
+        get = getattr(self._bbs, 'mail_servers', None)
+        return get() if callable(get) else None
+
+    MAILSRV_WAYS = ('local', 'gui')        # the ways that may change the mail server settings (not Telnet TLS)
+
+    def _cmd_box_mailsrv(self):
+        if not self.sysop_right():
+            return self._getTabStr_CLI('bbs_hold_no_right')
+        mgr = self._mail_mgr()
+        if mgr is None:
+            return self._getTabStr_CLI('box_mailsrv_none')
+        words = [w.upper() for w in self._hold_words()]
+        if not words:
+            return self._mailsrv_state(mgr)
+        form = None
+        if len(words) == 2 and words[0] == 'POP3' and words[1] in ('ON', 'OFF'):
+            form = {'on': words[1] == 'ON'}
+        elif len(words) == 3 and words[0] == 'POP3' and words[1] == 'PORT' and words[2].isdigit():
+            form = {'port': int(words[2])}
+        elif len(words) == 3 and words[0] == 'POP3' and words[1] == 'BIND':
+            form = {'bind': self._hold_words()[2].strip()}
+        if form is None:
+            return self._getTabStr_CLI('box_mailsrv_usage')
+        if self._mailpw_kind() not in self.MAILSRV_WAYS:
+            # spec 6.15 (N51, SECURITY-278 M1): on/port/bind are local fields - only at the device
+            return self._getTabStr_CLI('box_mailsrv_not_here')
+        from bbs.mail_server.cfg_apply import apply_form
+        try:
+            res = apply_form(form, mgr, by=bbs_user_login.base_call(self._to_call))
+        except Exception as ex:
+            log_throttled(logger, logging.ERROR, ('box_mailsrv', type(ex).__name__),
+                          self._logTag + f"MAILSRV: not saved ({ex!r})")
+            return self._getTabStr_CLI('box_mailpw_failed')
+        if not res['ok']:
+            fields = ', '.join(sorted({e[0] for e in res['errors']}))
+            return self._getTabStr_CLI('box_mailsrv_bad').format(fields=fields)
+        return self._mailsrv_state(mgr)
+
+    def _mailsrv_state(self, mgr) -> str:
+        st = mgr.state()['pop3']
+        if st.get('running'):
+            return self._getTabStr_CLI('box_mailsrv_run').format(bind=st.get('bind'), port=st.get('port'),
+                                                                 n=st.get('clients', 0),
+                                                                 tls='STLS' if st.get('tls') else '-')
+        return self._getTabStr_CLI('box_mailsrv_off').format(reason=st.get('problem') or 'off')
+
+    def _cmd_box_mailacc(self):
+        if not self.sysop_right():
+            return self._getTabStr_CLI('bbs_hold_no_right')
+        words = self._hold_words()
+        mgr = self._mail_mgr()
+        if mgr is None:
+            return self._getTabStr_CLI('box_mailsrv_none')
+        if len(words) != 2 or words[1].upper() not in ('ON', 'OFF'):
+            return self._getTabStr_CLI('box_mailacc_usage')
+        on = words[1].upper() == 'ON'
+        key = mgr.set_access(words[0], on, by=bbs_user_login.base_call(self._to_call))
+        if key:
+            return self._getTabStr_CLI(key)
+        return self._getTabStr_CLI('box_mailacc_on' if on else 'box_mailacc_off').format(
+            call=bbs_user_login.base_call(words[0]))
+
+    def _mailpw_kind(self) -> str:
+        """ the way of the user's own connection: 'telnet_tls' is the only protected one the box can see today
+        (local console and GUI go through the facade). Radio, AXIP, NET/ROM, Telnet without TLS: refused. """
+        origin = self._origin_conn()
+        if origin is None:
+            return ''
+        if self._origin_kind() == 'TELNET' and getattr(origin, 'telnet_tls', False) is True:
+            return 'telnet_tls'
+        return str(self._origin_kind() or '').lower()
+
+    def _cmd_box_mailpw(self):
+        self._mailpw_pending = None
+        from bbs.mail_server.mail_auth import may_set_here as mail_kind_ok      # here: telnet imports the CLI
+        if not mail_kind_ok(self._mailpw_kind()):
+            return self._getTabStr_CLI('box_mailpw_not_here')
+        words = self._hold_words()
+        own = bbs_user_login.base_call(self._to_call)
+        call = bbs_user_login.base_call(words[0]) if words else own
+        if call != own and not self.sysop_right():
+            return self._getTabStr_CLI('bbs_hold_no_right')
+        if call == own and not (self._user_login_passed or self.sysop_right()):
+            return self._getTabStr_CLI('box_mailpw_login_first')
+        if self._mail_mgr() is None:
+            return self._getTabStr_CLI('box_mailsrv_none')
+        self._mailpw_pending = (call, None, time.time() + self.MAILPW_WAIT_S)
+        return self._getTabStr_CLI('box_mailpw_ask').format(call=call)
+
+    def _mailpw_answer(self, raw) -> str:
+        call, first, deadline = self._mailpw_pending
+        text = bytes(raw or b'').decode('utf-8', 'ignore').replace('\r', '').replace('\n', '')
+        if time.time() > deadline or not text:
+            self._mailpw_pending = None
+            return self._getTabStr_CLI('bbs_hold_cancel')
+        if first is None:
+            self._mailpw_pending = (call, text, deadline)
+            return self._getTabStr_CLI('box_mailpw_again')
+        self._mailpw_pending = None
+        if text != first:
+            return self._getTabStr_CLI('box_mailpw_mismatch')
+        mgr = self._mail_mgr()
+        from bbs.mail_server.mail_auth import may_set_here as mail_kind_ok
+        if mgr is None or not mail_kind_ok(self._mailpw_kind()):
+            return self._getTabStr_CLI('box_mailpw_not_here')
+        key = mgr.set_password(call, text, by=bbs_user_login.base_call(self._to_call), kind=self._mailpw_kind(),
+                               ip=self._origin_ip())
+        return self._getTabStr_CLI(key or 'box_mailpw_set').format(call=call)
 
     def _atfix_answer(self, raw):
         """ the line after the J/N question, as with HOLD: J -> set, N / empty -> cancelled, too late -> cancelled,

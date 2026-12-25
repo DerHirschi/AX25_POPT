@@ -424,16 +424,15 @@ class TestTab(_Files):
         self.cfg_patch.start()
         self.mgr = ExtProcessManager(probe=lambda h, p: False, popen=MagicMock())
         self.mgr.add_instance(dm.dw.build_spec(self.inst()))
-        pm = MagicMock()
-        pm.get_all_ports_f_cfg.return_value = {1: FakePort(1)}
-        pm.get_multi_ch_master_ports.return_value = {}
-        pm.get_dualPort_primary_PH.return_value = None
-        popt = MagicMock()
-        popt.port_manager = pm
-        popt.get_ext_process.return_value = self.mgr
-        popt.get_mcast_server.return_value.get_mcast_port.return_value = None
-        self.main = SimpleNamespace(get_popt_handler=lambda: popt, style_name='default',
-                                    switch_mcast_chb=lambda *a: None)
+        pm = SimpleNamespace(ax25_ports={1: FakePort(1)}, get_multi_ch_master_ports=lambda: {},
+                             get_dualPort_primary_PH=lambda port_id: None)
+        # R56: the tab and its Dire Wolf view reach the core over the facade (settings.port_live, ext.*)
+        import cfg.settings_ui_port  # noqa: F401
+        import core.ext_process.ext_ui_port  # noqa: F401
+        from settings_fake import settings_owner
+        self.main = settings_owner(port_manager=pm, get_ext_process=lambda: self.mgr, get_mcast_server=lambda: None)
+        self.main.style_name = 'default'
+        self.main.switch_mcast_chb = lambda *a: None
         from tkinter import ttk
         self.nb = ttk.Notebook(self.root)
         from gui.settings.guiPortSettings import PortSetTab
@@ -536,6 +535,7 @@ class _FakeMgr:
 
     def end_leftover(self, name, pid):
         self._call('end_leftover', name, pid)
+        return 'ended'
 
 
 class TestView(_Files):
@@ -553,12 +553,16 @@ class TestView(_Files):
         from tkinter import ttk
         from gui.settings.port_settings.direwolf_views import DirewolfView
         from cfg.string_tab import STR_TABLE
+        import core.ext_process.ext_ui_port  # noqa: F401  (registers ext.*)
+        from settings_fake import settings_owner
         self.mgr = _FakeMgr()
+        self.mgr.release.set()              # R56: the commands run at once (the core's ext.* on the fake manager)
         self.reinit = []
+        self.win = settings_owner(get_ext_process=lambda: self.mgr)
         self.fake_tab = SimpleNamespace(
             _get=lambda key: STR_TABLE[key][1],
             set_need_reinit=lambda: self.reinit.append(1),
-            _popt_handler=SimpleNamespace(get_ext_process=lambda: self.mgr),
+            _main_cl=self.win,
             port_setting={'parm_ext_instance': 'dw-port1'},
         )
         self.frame = ttk.Frame(self.root)
@@ -641,13 +645,12 @@ class TestView(_Files):
         self.assertIn('4711', ask.call_args[0][1])
         self.assertIsNone(self.view._busy)
         self.assertEqual(self.mgr.calls, [])
-        self.mgr.release.set()
         def yes_but_changed(*_a, **_kw):               # leftover changes while the dialog is open
             self.mgr.inst.snap['leftover_pid'] = 4712
             return True
         with mock.patch.object(dv.messagebox, 'askyesno', side_effect=yes_but_changed):
             self.view._end_leftover()
-        self.view._busy.join(5)
+        self.assertEqual(self.win.ui_client.calls, [('ext.end_leftover', {'name': 'dw-port1', 'pid': 4711})])
         self.assertEqual(self.mgr.calls, [('end_leftover', 'dw-port1', 4711)])   # the confirmed PID
 
     def test_mode_switch_shows_gen_frame(self):
@@ -712,29 +715,37 @@ class TestView(_Files):
         self.assertFalse(win2.winfo_exists())
         self.assertIsNone(self.view._preview_win)
 
-    def test_double_click_one_thread(self):
+    def test_double_click_one_job(self):
+        from settings_fake import answer_jobs
         self.view._refresh()
         self.view._action('start')
         self.view._action('start')
         self.assertEqual(self.states(), dict(start='disabled', stop='disabled', restart='disabled'))
-        self.view._refresh()                             # thread still runs: stays disabled
+        self.view._refresh()                             # no answer of the core yet: stays disabled
         self.assertEqual(self.states(), dict(start='disabled', stop='disabled', restart='disabled'))
-        self.mgr.release.set()
-        self.view._busy.join(5)
+        answer_jobs(self.win)
         self.view._refresh()
         self.assertEqual(self.mgr.calls, [('start', 'dw-port1')])
         self.assertEqual(self.states()['start'], 'normal')
 
     def test_action_error_logged_and_released(self):
-        self.mgr.release.set()
-
-        def boom(name):
-            raise RuntimeError('x')
-        self.mgr.stop = boom
+        """ the core answered with an error: logged, the buttons are free again """
+        from settings_fake import answer_jobs
         self.view._action('stop')
-        self.view._busy.join(5)
+        self.assertIsNotNone(self.view._busy)
+        from cfg.logger_config import logger
+        with self.assertLogs(logger, 'ERROR') as cm:
+            answer_jobs(self.win, ok=False, error='x')
+        self.assertTrue(any("stop 'dw-port1': x" in r.getMessage() for r in cm.records))
         self.view._refresh()
         self.assertIsNone(self.view._busy)
+
+    def test_no_core_no_job(self):
+        """ counter-check: without a client nothing is sent and the buttons stay free """
+        self.fake_tab._main_cl = SimpleNamespace()
+        self.view._action('start')
+        self.assertIsNone(self.view._busy)
+        self.assertEqual(self.mgr.calls, [])
 
     def test_conf_typed_by_hand_updates_hints(self):
         def texts():

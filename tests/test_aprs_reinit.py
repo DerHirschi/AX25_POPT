@@ -34,7 +34,7 @@ class TestReinit(unittest.TestCase):
         self.store.digi['digi_ports'] = [0]
         self.main.reinit()
         self.rx(POS + '2')
-        self.assertEqual(self.port.sent[0]['add_str'], 'APZPOP MD9DIG* WIDE2-1')   # same as at start
+        self.assertEqual(self.port.sent[0]['add_str'], 'APDR16 MD9DIG* WIDE2-1')   # same as at start
         self.store.digi['digi_active'] = False
         self.main.reinit()
         self.rx(POS + '3')

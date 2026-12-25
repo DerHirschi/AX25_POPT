@@ -57,6 +57,17 @@ def call_then(win, name: str, done, /, **args) -> int:
     return ui_access.core_call_then(main_gui(win), name, done, **args)
 
 
+def query_then(win, name: str, done, /, **args) -> int:
+    """ a slow query, asynchronously: done(ok, error, result) in the Tk thread when its job_done arrives;
+    the job id, -1 if it answered at once, 0 if refused (done is not called then) """
+    return ui_access.core_query_then(main_gui(win), name, done, **args)
+
+
+def query_try(win, name: str, done, /, **args) -> tuple:
+    """ a slow query: done(ok, error, result) in the Tk thread; (job, '') or (0, why it was refused) """
+    return ui_access.core_query_try(main_gui(win), name, done, **args)
+
+
 def unpacked(value):
     """ the answer of a query with packets (aprs.msg_pool, aprs.spooler ...): times and bytes back, the
     recipient keys back to the core's names (ax25aprs/aprs_wire.py) """

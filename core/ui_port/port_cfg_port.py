@@ -2,7 +2,9 @@
 S2 (Fern-GUI), settings windows of the ports (KOORDINATION>CORE-65, CONFIG>KOORDINATION-140 A1-A5):
 
     command port.apply_cfg(port_id, reinit=True)   the saved config of a port -> the running port (live when it can,
-                                                   else a restart of this port only when reinit)
+                                                   else a restart of this port only when reinit); its result
+                                                   {result, connections} also as job_done.result to the caller
+                                                   (R56: the port settings page says a restart disconnected)
     command port.reinit(port_id)                   restart a port with its saved config (also: start a new one)
     command port.delete(port_id)                   disconnect, close, remove config and port file, release its
                                                    Dire Wolf instance (slow: closing waits for the device)
@@ -49,7 +51,7 @@ def _saved(port_id) -> dict:
     return cfg
 
 
-@command('port.apply_cfg', role='admin', args={'port_id': int, 'reinit': (bool, True)})
+@command('port.apply_cfg', role='admin', args={'port_id': int, 'reinit': (bool, True)}, result=True)
 def _port_apply_cfg(core, port_id, reinit):
     """ the saved config of a port to the running port: live when the port can take it, else (reinit) a restart
         of this port only (its connections are disconnected). Result: event port_cfg_applied """
@@ -63,6 +65,7 @@ def _port_apply_cfg(core, port_id, reinit):
         else:
             result = 'reinit_needed'
     _announce(core, port_id, result, connections)
+    return {'result': str(result), 'connections': int(connections)}
 
 
 @command('port.reinit', role='admin', args={'port_id': int})

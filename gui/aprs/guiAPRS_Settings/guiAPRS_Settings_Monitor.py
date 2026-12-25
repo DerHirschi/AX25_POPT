@@ -9,8 +9,9 @@ from tkinter import ttk
 
 from ax25aprs.aprs_telemetry import (MAX_REPORTS_DEFAULT, MAX_STATIONS_DEFAULT, REPORTS_RANGE, STATIONS_RANGE,
                                      limits_from_text, telem_limits)
-from ax25aprs.aprs_runtime import (APRS_NODE_KEEP_DAYS_DEFAULT, APRS_NODE_MAX_DEFAULT, NODE_KEEP_DAYS_RANGE,
-                                   NODE_MAX_RANGE, node_limits_from_text)
+from ax25aprs.aprs_checks import node_limits_from_text
+from ax25aprs.aprs_limits_constant import (APRS_NODE_KEEP_DAYS_DEFAULT, APRS_NODE_MAX_DEFAULT, NODE_KEEP_DAYS_RANGE,
+                                          NODE_MAX_RANGE)
 from ax25aprs.aprs_track import (AGE_MIN_RANGE, POINTS_RANGE, TRACK_KEYS, TRACK_MAX_RANGE, track_limits,
                                  track_limits_from_text)
 from cfg.popt_config import POPT_CFG

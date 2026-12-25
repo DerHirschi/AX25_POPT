@@ -5,7 +5,7 @@ fit, the coordinator chose three groups).
 Operation: FWD on (DEV-BBS set_fwd_enabled, saved), DX mode (core/dx_mode.py), block incoming connects (all ports),
            lock remote control for all connections (DEV-Security; lifting the lock asks first, R47 GUI-2-37)
 Station:   beacon, tracer + auto tracer, DX alarm, RX echo (all ports, GUI-128)
-Sound / pause: sound + bell, speech (voice in its menu), pause the planner (DEV-Scheduler); the monitor pause is
+Sound / pause: sound + bell, speech (voice in its menu), pause the planner (sched.pause_all); the monitor pause is
            under Monitor > Display since 23.12. (GUI-129, side_monitor.py). AutoRoute left the tab 23.12. (user,
            GUI-130/134): its main switch is under Routing > Configuration > Autorouting (DEV-NetRom).
 A service switch whose core API is not there yet is disabled and says so in its tooltip (SERVICES). The fourth group
@@ -94,37 +94,27 @@ def set_dx(root, on: bool, done) -> int:
 
 # Services (GUI-103): (owner, object getter, state, on, off) - the core APIs come from their owners; names as
 # proposed to them 22.12. (post GUI>SCHEDULER / NETROM / SECURITY), checked with hasattr: missing = switch disabled
-def _ph(root):
-    try:
-        return root.get_PH_mainGUI()
-    except Exception:
-        return None
-
-
-def _planner(root):
-    """ DEV-Scheduler S4d: port_handler.get_scheduled_tasker().get_planner() """
-    try:
-        return _ph(root).get_scheduled_tasker().get_planner()
-    except Exception:
-        return None
-
-
 def _sched_state(root):
-    pl = _planner(root)
-    return None if pl is None else pl.is_paused_all()
+    """ S2 (KOORDINATION>GUI-182): 'paused' of DEV-Scheduler's snapshot sched.next (CORE-103); None without a
+        planner (start-up, headless) or an answer """
+    snap = snapshot(root, 'sched.next')
+    if not snap or not snap.get('available'):
+        return None
+    return bool(snap.get('paused'))
 
 
-def _sched_set(root, on: bool):
-    pl = _planner(root)
-    ok, reason = (pl.pause_all if on else pl.resume_all)(by=BY)
-    return '' if ok else str(reason)
+def _sched_set(root, on: bool, done=None):
+    """ S2: command sched.pause_all (the core pauses / resumes with by='gui'): '' when sent - done(ok, error) when
+        the core ran it - else the reason """
+    sent = core_call_then(root, 'sched.pause_all', done or (lambda _ok, _error: None), on=bool(on))
+    return '' if sent else 'refused'
 
 
 def _rlock_state(_root):
     return remote_lock.is_remote_locked()
 
 
-def _rlock_set(_root, on: bool):
+def _rlock_set(_root, on: bool, _done=None):
     if remote_lock.set_remote_locked(on, by=BY):
         return ''
     return remote_lock.lock_state().get('error') or 'not saved'
@@ -132,7 +122,9 @@ def _rlock_set(_root, on: bool):
 
 BY = 'gui'
 SVC_KEYS = {'sched': 'gtab_glb_sched', 'rlock': 'gtab_glb_rlock'}
-# name: (owner, state(root) -> bool | None (no API), set(root, on) -> '' or the error)
+# name: (owner, state(root) -> bool | None (no API), set(root, on, done) -> '' or the error); the switches of
+# ASYNC_SERVICES are commands: '' = sent, done(ok, error) when the core ran it
+ASYNC_SERVICES = ('sched',)
 SERVICES = {
     'sched':  ('DEV-Scheduler', _sched_state, _sched_set),
     'rlock':  ('DEV-Security', _rlock_state, _rlock_set),
@@ -149,12 +141,12 @@ def service_state(root, name):
     return None if state is None else bool(state)
 
 
-def set_service(root, name, on: bool) -> str:
-    """ '' when switched, else the reason (shown to the user) """
+def set_service(root, name, on: bool, done=None) -> str:
+    """ '' when switched (sent, for ASYNC_SERVICES: done(ok, error) follows), else the reason (shown to the user) """
     if service_state(root, name) is None:
         return 'n/a'
     try:
-        return SERVICES[name][2](root, bool(on))
+        return SERVICES[name][2](root, bool(on), done)
     except Exception as ex:
         logger.warning(f"Global tab: {name} switch: {ex!r}")
         return type(ex).__name__
@@ -175,6 +167,7 @@ class GlobalTab:
         self.dx_var = tk.BooleanVar(parent, value=False)
         self.block_var = tk.BooleanVar(parent, value=False)
         self.svc_vars = {name: tk.BooleanVar(parent, value=False) for name in SERVICES}
+        self._svc_wait = {}                 # name -> monotonic time until which sync leaves the switch (commands)
         self.svc_boxes = {}
         style = ttk.Style(parent)
         # 4 rows in ~130 px, also in 'classic' with +10 % fonts (its focus ring and border took 2-3 px a row)
@@ -326,9 +319,22 @@ class GlobalTab:
                 and not self._ask(self._tr(SVC_KEYS[name]), self._tr('gtab_glb_rlock_ask')):
             self.svc_vars[name].set(True)       # R47 (KOORDINATION>GUI-2-37): lifting the lock asks first
             return
-        error = set_service(self._root, name, self.svc_vars[name].get())
+        error = set_service(self._root, name, self.svc_vars[name].get(),
+                            done=lambda ok, err: self._svc_done(name, ok, err))
         if error:
             self._report(self._tr('gtab_glb_svc_failed').format(self._tr(SVC_KEYS[name]), error))
+        elif name in ASYNC_SERVICES:
+            self._svc_wait[name] = time.monotonic() + DX_WAIT_S     # the switch keeps its place until the answer
+            return
+        self.sync()
+
+    def _svc_done(self, name: str, ok: bool, error: str):
+        """ the core ran the command of a service switch (sched.pause_all) """
+        if ok:
+            self._svc_wait[name] = time.monotonic() + DX_SETTLE_S  # the snapshot follows in the next core round
+            return
+        self._svc_wait[name] = 0.0
+        self._report(self._tr('gtab_glb_svc_failed').format(self._tr(SVC_KEYS[name]), error or 'refused'))
         self.sync()
 
     def _ask(self, title, text) -> bool:
@@ -363,7 +369,8 @@ class GlobalTab:
         for name, box in self.svc_boxes.items():
             state = service_state(self._root, name)
             box.configure(state='disabled' if state is None else 'normal')
-            if state is not None and state != self.svc_vars[name].get():
+            waiting = time.monotonic() < self._svc_wait.get(name, 0.0)
+            if state is not None and state != self.svc_vars[name].get() and not waiting:
                 self.svc_vars[name].set(state)
             if name in ALERT_SERVICES:
                 box.configure(style=ALERT_STYLE if state else CHECK_STYLE)

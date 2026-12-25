@@ -154,7 +154,9 @@ class NoDeviceModelTest(unittest.TestCase):
 
     def test_settings_window_uses_it(self):
         src = open('gui/settings/guiSettingsMain.py', encoding='utf-8').read()
-        self.assertIn('gpio_model.show_tab(self.get_GPIOfmPH(), POPT_CFG.get_gpio_cfg())', src)
+        # R56: the device from the core's gpio.state; R58: the pins from the config mirror
+        self.assertIn("gpio_model.show_tab(True if self.gpio_state().get('device') else None, "
+                      "mirror_of(self).get_gpio_cfg())", src)
 
 
 @unittest.skipUnless(os.environ.get('DISPLAY'), 'no display (use xvfb-run)')
@@ -181,9 +183,8 @@ class TableTest(unittest.TestCase):
 
     def tab(self, errors):
         from gui.settings.guiGPIO_Settings import GPIOSettings
-        man = SimpleNamespace(gpio_errors=lambda: errors)
-        win = SimpleNamespace(get_GPIOfmPH=lambda: SimpleNamespace(get_pin_level=lambda pin: 0),
-                              get_PH=lambda: SimpleNamespace(get_automation=lambda: man))
+        from settings_fake import gpio_settings_win        # R56: gpio.state over the facade
+        win = gpio_settings_win(SimpleNamespace(get_pin_level=lambda pin: 0), errors, cfg=self.cfg)
         tab = GPIOSettings(self.notebook, win)
         self.notebook.add(tab, text='x')
         self.root.update()
@@ -201,8 +202,8 @@ class TableTest(unittest.TestCase):
 
     def test_no_device_hint_and_pins(self):
         from gui.settings.guiGPIO_Settings import GPIOSettings
-        win = SimpleNamespace(get_GPIOfmPH=lambda: None, get_PH=lambda: None)
-        tab = GPIOSettings(self.notebook, win)
+        from settings_fake import gpio_settings_win
+        tab = GPIOSettings(self.notebook, gpio_settings_win(None, cfg=self.cfg))
         self.notebook.add(tab, text='y')
         self.root.update()
         self.assertEqual(sorted(self.cells(tab)), ['17', '27'])               # the pins stay visible

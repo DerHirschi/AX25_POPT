@@ -258,9 +258,10 @@ class TestSettingsHint(unittest.TestCase):
             self.skipTest(f'no display: {ex}')
         root.withdraw()
         try:
-            win = mock.Mock()
-            win.style = ttk.Style(root)
-            win.get_aprs_cfg.return_value = {'ais_filter': 'r/0/0/99999'}
+            from aprs_ui_client import AprsUiClient, aprs_core, aprs_gui
+            # R58: the hint asks aprs.filter_limited (the core's inventory), not the inventory module
+            win = aprs_gui(AprsUiClient(aprs_core(object())), style=ttk.Style(root),
+                           get_aprs_cfg=lambda: {'ais_filter': 'r/0/0/99999'})
             with _limits():
                 tab = APRSaisSettings(ttk.Notebook(root), win)
                 texts = {k: set(STR_TABLE_APRS[k]) for k in ('aprs_ais_inv_ok', 'aprs_ais_inv_wide')}

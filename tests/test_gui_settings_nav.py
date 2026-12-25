@@ -231,6 +231,13 @@ class _Window(_Tk):
         probe = patch('gui.settings.port_settings.device_model.probe_text', return_value='TNC2 (KISS)')
         probe.start()
         self.addCleanup(probe.stop)
+        # R56: the MCast page reads mcast.state over the facade - the stand-in server of its own fit test
+        from gui.settings.mcast_link import McastLink
+        from test_gui_mcast_settings_fit import owner
+        mcast_owner = owner()
+        link = patch('gui.settings.guiMCastSettings.McastLink', lambda win: McastLink(mcast_owner))
+        link.start()
+        self.addCleanup(link.stop)
 
     def window(self, lang=0, size=(1280, 720)):
         win = settings_window(self.root, lang)

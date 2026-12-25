@@ -1,4 +1,7 @@
-import time
+"""
+Link holder of the current channel (main window menu). R56: read from the core's channel_detail query and set
+with chan.linkholder over the main window's client - no live connection object (gui/settings/core_link.py).
+"""
 import tkinter as tk
 from tkinter import ttk
 
@@ -7,6 +10,7 @@ from cfg.constant import COLOR_MAP
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab
+from gui.settings import core_link
 
 
 class LinkHolderSettings(tk.Toplevel):
@@ -102,29 +106,34 @@ class LinkHolderSettings(tk.Toplevel):
                             )
         self.text.place(x=x, y=y)
 
-        self.conn = self.root_win.get_conn()
-        if not self.conn:
+        try:
+            self._ch_id = int(getattr(self.root_win, 'channel_index', 0) or 0)
+        except (TypeError, ValueError):
+            self._ch_id = 0
+        # link holder on/text/interval: the channel's detail row (channel_detail; None without a connection)
+        state = core_link.query(self.root_win, 'channel_detail', ch_id=self._ch_id) if self._ch_id else None
+        self._connected = isinstance(state, dict)
+        if not self._connected:
             self.intervall.configure(state='disabled')
             self.text.configure(state='disabled')
             self.l_holder_chk.configure(state='disabled')
         else:
-            text = self.conn.link_holder_text.replace('\r', '\n')
-            self.text.insert(tk.INSERT, text)
-            self.intervall_var.set(self.conn.link_holder_interval)
-            self.l_holder_chk_var.set(self.conn.link_holder_on)
+            self.text.insert(tk.INSERT, str(state.get('link_holder_text') or ''))     # '\r' -> '\n' by the core
+            self.intervall_var.set(state.get('link_holder_min') or 0)
+            self.l_holder_chk_var.set(bool(state.get('link_holder_on')))
 
     def ok_btn_cmd(self):
-        if self.conn:
-            self.conn.link_holder_on        = bool(self.l_holder_chk_var.get())
-            self.conn.link_holder_interval  = int(self.intervall_var.get())
+        if self._connected:
+            on = bool(self.l_holder_chk_var.get())
+            try:
+                minutes = int(self.intervall_var.get())
+            except (ValueError, tk.TclError):
+                minutes = 0                 # not a number: the interval stays as it is
             text = self.text.get('1.0', tk.END)[:-1]
-            text = text.replace('\n', '\r')
-            self.conn.link_holder_text = text
-            if self.conn.link_holder_on:
-                self.conn.link_holder_timer = time.time()
-                self.root_win.link_holder_var.set(True)
-            else:
-                self.root_win.link_holder_var.set(False)
+            # the core sets it on the connection ('\n' -> '\r'); on: the first text goes out in its next round
+            core_link.call(self.root_win, 'chan.linkholder', ch_id=self._ch_id, on=on,
+                           interval_min=max(0, minutes), text=text or None)
+            self.root_win.link_holder_var.set(on)
         self.destroy_win()
 
     def destroy_win(self):

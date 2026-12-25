@@ -31,6 +31,8 @@ class TestMonitorTreeUpdatesQueued(unittest.TestCase):
         self.mon._map_widget = None
         self.mon._igate_mon_cl = _Tab()
         self.mon._digi_mon_cl = _Tab()
+        from gui.aprs.guiAPRS_Monitor.mon_text import MonTextQueue
+        self.mon._mon_text = MonTextQueue(lambda packs, done: 0, lambda texts: None)
         self._init_queues()
 
     def _init_queues(self):

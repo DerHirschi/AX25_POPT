@@ -92,12 +92,15 @@ Converse TCP, station identification and `//` commands, MCast, games.
 | – | Events / notifications (notify hub, PR mail, popup, Telegram) | `core/notify/` | `notify.md`, `foreign_protocols_telegram.md` | written (content DEV-Plan-Headless); code findings reported to the owner | DEV-Plan-Headless, DEV-Scheduler |
 | – | Pipe (AX.25 ↔ file / TCP / serial) | `ax25/ax25_util/ax25UI_Pipe.py`, `core/pipe_manager.py` | `pipe.md` | written from today's code (content DEV-Core); code findings reported to the owner | DEV-Core, DEV-AX25 |
 | – | APRS tracer (identifier APZPOP) | `ax25aprs/aprs_tracer.py` | `aprs_tracer.md` | – | DEV-APRS |
+| – | APRS bulletins/announcements, sending (N162 (3)) | `ax25aprs/aprs_sms.py` (receive only today) | `aprs_bulletin_tx.md` | spec decided (N163), not built; factory off | DEV-APRS |
 | – | File transfer additions (FS share, YAPP RI, `BIN-TX OK`) | `cli/cli_commands/cli_cmd_share.py`, `ax25/ax25_ft/` | `file_transfer_popt.md` | ZIP packing on send | DEV-FileTransfer |
 | – | NET/ROM / INP additions (L3RTT ident, fast measurement) | `ax25/ax25_netrom/`, `core/routing/` | `netrom_popt_deviations.md` | see NET/ROM above | DEV-NetRom |
 | – | Telnet login and virtual L2 station | `ax25/ax25_ports/telnet/` | `telnet_login.md` | – | DEV-Telnet |
 | – | Mesh envelope (AX.25 over Meshtastic/MeshCore) | `ax25/ax25_ports/mesh/codec.py` | `mesh_envelope.md` | – | DEV-Meshtastic |
 | – | BBS SID `[PoPTBOX-…]` and PoPT forward additions | `bbs/` | `bbs_forward.md` | see FBB forward above | DEV-BBS |
 | – | BBS forward negotiation FWDNEG (PRIO 58e) | – (**planned**, not built yet) | `bbs_fwdneg.md` | draft (BBS>DOKU-10), spec before code; open: draft place in the GUI, `PATH` in the offer; tests by DEV-Testwache missing | DEV-BBS |
+| – | BBS POP3 server (personal mail, RFC 1939; N158) | – (**planned**, not built yet) | `bbs_pop3.md` | draft (KOORDINATION>BBS-119), spec before code; review DEV-Security; open: shared service key for NNTP/SMTP, user sets mail password at the BOX, `dele_mode` default; tests by DEV-Testwache missing | DEV-BBS |
+| – | BBS NNTP server (bulletins, RFC 3977; N158) | – (**planned**, not built yet) | `bbs_nntp.md` | draft (KOORDINATION>BBS-139), spec before code; review DEV-Security; open: read only or posting, group naming, access switch | DEV-BBS |
 
 ## 3. Procedure
 

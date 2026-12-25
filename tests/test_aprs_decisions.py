@@ -103,7 +103,7 @@ class TestDigiReasons(_Base):
 
     def test_sent_frame_unchanged(self):
         self.rx(['WIDE2-2'])
-        self.assertEqual(self.port.sent[0]['add_str'], 'APZPOP MD9DIG* WIDE2-1')
+        self.assertEqual(self.port.sent[0]['add_str'], 'APRS MD9DIG* WIDE2-1')
 
 
 class TestDigiFillinReason(_Base):

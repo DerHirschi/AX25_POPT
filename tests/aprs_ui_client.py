@@ -9,6 +9,9 @@ handlers (core/ui_port, ax25aprs/aprs_ui_port) over a fake core - no job runner,
     client.queries    -> [(query, args)]
     gui = aprs_gui(client)                      main window stand-in (ui_client, cfg_mirror, job waiters, manager)
     client.deliver(gui)                         job_done of the commands run so far -> core_call_then's done()
+    AprsUiClient(core, slow_jobs=True)          slow queries answer with a job id like the core (R58
+                                                aprs.mon_text); deliver() hands their result to core_query_try's
+                                                done(ok, error, result). Default: the answer at once (R54 tests)
 """
 from types import SimpleNamespace
 
@@ -36,8 +39,10 @@ def aprs_gui(client, **extra):
     """ the main window as the APRS windows see it: UiClient, CfgMirror, job waiters, toplevel manager """
     from cfg.cfg_mirror import CfgMirror
     manager = SimpleNamespace(aprs_pn_msg_frame=[], aprs_pn_msg_win=None, aprs_mon_win=None)
-    gui = SimpleNamespace(ui_client=client, cfg_mirror=CfgMirror(client=client),
-                          ui_collector=SimpleNamespace(job_waiters={}), toplevel_manager=manager)
+    collector = SimpleNamespace(job_waiters={}, result_waiters={},
+                                results_of=lambda c: getattr(c, 'slow_jobs', False))
+    gui = SimpleNamespace(ui_client=client, cfg_mirror=CfgMirror(client=client), ui_collector=collector,
+                          toplevel_manager=manager)
     for key, value in extra.items():
         setattr(gui, key, value)
     return gui
@@ -48,8 +53,11 @@ class AprsUiClient(UiClient):
     role = 'admin'
     client_id = 'local1'
 
-    def __init__(self, core, run_commands=True, on_cfg_set=None):
+    def __init__(self, core, run_commands=True, on_cfg_set=None, slow_jobs=False):
         self.core = core
+        self.slow_jobs = slow_jobs
+        self.slow_results = {}          # job id -> (ok, error, result) until deliver()
+        self._slow_ids = iter(range(100001, 10 ** 9))
         self.on_cfg_set = on_cfg_set    # (area, value) of every cfg.set, e.g. to keep it in a fake config
         self.run_commands = run_commands
         self.calls, self.queries = [], []
@@ -67,7 +75,14 @@ class AprsUiClient(UiClient):
         q = QUERIES.get(name)
         if q is None:
             raise CommandRefused(f'unknown query {name!r}')
-        return plain(q.fnc(self.core, **args))
+        if not (self.slow_jobs and q.slow):
+            return plain(q.fnc(self.core, **args))
+        job = next(self._slow_ids)
+        try:
+            self.slow_results[job] = (True, '', plain(q.fnc(self.core, **q.check_args(args))))
+        except Exception as ex:         # noqa: BLE001 - as the job runner: job_done with ok False
+            self.slow_results[job] = (False, str(ex), None)
+        return job
 
     def call(self, name, /, **args):
         from core.ui_port import COMMANDS
@@ -97,6 +112,12 @@ class AprsUiClient(UiClient):
             done = waiters.pop(job, None)
             if done is not None:
                 done(ok, error)
+        waiters = getattr(gui.ui_collector, 'result_waiters', {})
+        slow, self.slow_results = self.slow_results, {}
+        for job, (ok, error, result) in sorted(slow.items()):
+            done = waiters.pop(job, None)
+            if done is not None:
+                done(ok, error, result)
 
     def close(self):
         self.closed = True

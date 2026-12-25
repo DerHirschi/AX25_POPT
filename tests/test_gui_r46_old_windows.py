@@ -145,7 +145,8 @@ class TestDualPortChunks(TkCase):
         fake = SimpleNamespace(_ui=ui, port_id=1, _sec_port_id=2, _since=0, _pending=[],
                                _primPort_text=tk.Text(self.root), _secPort_text=tk.Text(self.root),
                                _aprs_dec_var=SimpleNamespace(get=lambda: False),
-                               _scroller=mock.Mock(at_end=lambda: True))
+                               _scroller=mock.Mock(at_end=lambda: True),
+                               _cfg_owner=None)     # as __init__ sets it (R57 S2: the config through the mirror)
         fake._get_mon_buf = lambda: dp.DP_MonitorTab._get_mon_buf(fake)
         fake._limit_lines = dp.DP_MonitorTab._limit_lines
         lines = lambda: int(fake._primPort_text.index('end-1c').split('.')[0]) - 1

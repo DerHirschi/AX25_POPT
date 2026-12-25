@@ -160,7 +160,7 @@ class _MonCase(unittest.TestCase):
         self.ais = _AIS()
         # Fern-GUI S2 order 5: the monitor reaches this APRS object only over the facade (aprs_ui_client.py)
         from aprs_ui_client import AprsUiClient, aprs_core, aprs_gui
-        self.client = AprsUiClient(aprs_core(self.ais))
+        self.client = AprsUiClient(aprs_core(self.ais), slow_jobs=True)     # R58: aprs.mon_text is slow
         self.gc_wins = []
         self.root_win = aprs_gui(self.client, main_win=self.root, text_size=10,
                                  guiIcon=SimpleNamespace(get_aprs_icon_tab_16=lambda: {},
@@ -186,8 +186,10 @@ class _MonCase(unittest.TestCase):
 
     def drain(self):
         for _ in range(200):
-            if not self.mon.tasker() or not (self.mon._tasker_q or self.mon._tasker_q_prio
-                                             or getattr(self.mon, '_tasker_q_init', None)):
+            more = self.mon.tasker()
+            self.client.deliver(self.root_win)              # R58: the answers of aprs.mon_text
+            if (not more or not (self.mon._tasker_q or self.mon._tasker_q_prio
+                                 or getattr(self.mon, '_tasker_q_init', None))) and not self.client.slow_results:
                 break
         self.root.update()
 

@@ -35,6 +35,7 @@ from cfg.route_audit_cfg import getNew_route_audit_cfg
 from automation.rules_store import getNew_automation_rules_cfg, normalize_automation_rules_cfg
 from cfg.planner_cfg import getNew_planner_cfg, normalize_planner_cfg
 from cfg.aprs_srv_cfg import normalize_aprs_srv_cfg
+from cfg.mail_srv_cfg import getNew_mail_srv_cfg, normalize_mail_srv_cfg
 from cfg.station_text_cfg import STAT_KEY as STATION_TEXT_KEY, normalize_station_text_cfg
 from cfg.ext_process_cfg import normalize_ext_process_cfg
 from cfg.ft_cfg import getNew_ft_cfg, normalize_ft_cfg
@@ -234,6 +235,7 @@ class Main_CFG:
             # -- BBS
             'bbs_main': getNew_BBS_cfg,
             'bbs_fwd_statistics': {},
+            'bbs_mail_servers': getNew_mail_srv_cfg,     # POP3 (later NNTP, SMTP) of the BBS (BBS-126, local only)
             # 'pms_home_bbs': getNew_BBS_FWD_cfg,
             ##########################
             # -- MH
@@ -1101,6 +1103,14 @@ class Main_CFG:
     @_locked
     def set_CFG_aprs_ais(self, data: dict):
         self._config['aprs_ais'] = copy.deepcopy(data)
+
+    def get_CFG_mail_srv(self):
+        """ normalized copy of the BBS mail servers (cfg/mail_srv_cfg.py, BBS-126) """
+        return normalize_mail_srv_cfg(self._config.get('bbs_mail_servers', {}))
+
+    @_locked
+    def set_CFG_mail_srv(self, data: dict):
+        self._config['bbs_mail_servers'] = normalize_mail_srv_cfg(data)
 
     def get_CFG_aprs_srv(self):
         """ normalized copy (cfg/aprs_srv_cfg.py, CONFIG>APRS-7) """
