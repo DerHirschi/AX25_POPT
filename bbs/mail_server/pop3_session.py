@@ -166,8 +166,8 @@ class Pop3Session:
             if self.errors >= MAX_ERRORS and not reply.close:
                 self.end()
                 return reply._replace(close=True)
-        else:
-            self.errors = 0
+        elif self.state == TRANSACTION:
+            self.errors = 0                 # before the login nothing resets it: CAPA/NOOP in between (L3)
         return reply
 
     def long_line(self) -> Reply:

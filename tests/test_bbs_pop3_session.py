@@ -123,6 +123,27 @@ class TestLogin(unittest.TestCase):
         s.end('closed')
         self.assertEqual([r[2:] for r in ctx.sec.kinds('report')], [('decode_error', {'reason': 'bad_user'})])
 
+    def test_errors_before_login_never_reset(self):
+        """ BBS-133: CAPA (or USER, NOOP) between the errors does not reset the count before the login """
+        s = ps.Pop3Session(context(), FAKE_IP)
+        for _ in range(4):
+            self.assertFalse(s.handle(b'XYZZY').close)
+            self.assertTrue(s.handle(b'CAPA').data.startswith(b'+OK'))
+        self.assertTrue(s.handle(b'XYZZY').close)
+
+    def test_login_fail_always_reported(self):
+        """ BBS-133 (a): the one report per connection never covers login_fail """
+        ctx = context()
+        s = ps.Pop3Session(ctx, FAKE_IP)
+        s.handle(b'USER MD1/XYZ')
+        s.handle(b'PASS x')
+        s.handle(b'USER MD1XYZ')
+        s.handle(b'PASS falsch-beispiel')
+        s.end('closed')
+        kinds = [r[2] for r in ctx.sec.kinds('report')]
+        self.assertEqual(kinds, ['decode_error'])
+        self.assertEqual(len(ctx.sec.kinds('login_fail')), 2)
+
     def test_auth_deadline_reports(self):
         """ review L3: the end after the AUTHORIZATION deadline - no PASS: no_login, after a PASS: no_pass """
         ctx = context()
@@ -329,6 +350,18 @@ class TestAuthDeadline(unittest.TestCase):
         self.now[0] += 600
         c.tick(self.now[0])
         self.assertTrue(self.closed)
+
+    def test_stls_does_not_restart(self):
+        """ BBS-133 (b): the deadline runs from the connect, STLS does not start it again; (c) one report """
+        from bbs.mail_server import pop3_conn
+        c, ctx = self.conn()
+        self.now[0] += pop3_conn.AUTH_MAX - 30
+        c.tls_ready()                       # as after a handshake
+        self.now[0] += 31
+        c.feed(b'CAPA\r\n')
+        c.tick(self.now[0])
+        self.assertTrue(self.closed)
+        self.assertEqual(len(ctx.sec.kinds('report')), 1)
 
     def test_logged_in_not_affected(self):
         from bbs.mail_server import pop3_conn

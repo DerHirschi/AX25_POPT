@@ -206,7 +206,8 @@ S: +OK 3 messages
 | `QUIT` | `+OK` | UPDATE state, see 3.5 |
 
 - Unknown command → `-ERR unknown command`; wrong state (e.g. `RETR` before login) → `-ERR`; 5 errors in a row
-  end the session.
+  end the session. Only a `+OK` after the login resets the count: before it (AUTHORIZATION) `CAPA`, `NOOP` or
+  `USER` in between do not, so 5 errors in all end a session that has not logged in.
 - `PIPELINING`: commands are read and answered in order; the server does not read ahead more than 16 lines.
 
 ### 3.5 UPDATE state – meaning of DELE
