@@ -37,6 +37,10 @@ ARCHIVE_SPAN_MAX = 400 * 86400              # since: at most this far back (rete
 #                                             window asks 180 days at most)
 ARCHIVE_PAGE_ROWS = 2000                    # rows of one page at most (and the byte budget)
 SKIP_MAX = 100000
+CFG_FIELDS = ('version', 'enabled', 'tx_block', 'ban_base_min', 'ban_factor', 'ban_max_min', 'ban_forget_days',
+              'ban_permanent_after', 'retention_days', 'notice_keep_days', 'f2b_log', 'auto_protect',
+              'protect_private', 'protect', 'whitelist', 'trusted_proxies', 'own_call_guard', 'rules', 'port_allow',
+              'incoming_mode', 'cli_rights')     # security.cfg answers these only (RECHTE>KOORDINATION-84)
 
 
 def _security(core):
@@ -123,7 +127,15 @@ def _cfg(core):
     admin = getattr(security, 'admin', None)
     if admin is None:
         return {'cfg': None}
-    return {'cfg': admin.get_cfg()}
+    try:
+        cfg = admin.get_cfg()
+    except Exception as ex:             # B-0318: no config is 'not known', never an empty (open) one
+        log_throttled(logger, logging.ERROR, ('sec_ui_window_cfg',), f'Security window facade: config {ex!r}')
+        return {'cfg': None}
+    if not isinstance(cfg, Mapping):
+        return {'cfg': None}
+    # only the documented fields: a field added to the config later is not sent until it is listed here
+    return {'cfg': {k: cfg[k] for k in CFG_FIELDS if k in cfg}}
 
 
 @query('security.archive', role='admin', local_only=True, slow=True,
@@ -176,7 +188,12 @@ def _stats(core, range_key):
     security = _security(core)
     if security is None:
         return None
-    snap = security.snapshot() or {}
+    try:
+        snap = security.snapshot()
+    except Exception as ex:             # as _window: a broken snapshot gives no hours, never an exception
+        log_throttled(logger, logging.ERROR, ('sec_ui_window_snap',), f'Security window facade: snapshot {ex!r}')
+        snap = {}
+    snap = snap if isinstance(snap, Mapping) else {}
     return load_stats(security, range_key, list(snap.get('hours') or []))
 
 

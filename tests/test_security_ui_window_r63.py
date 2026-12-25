@@ -223,6 +223,22 @@ class TestCfgQuery(EngineCase):
         self.w.sec = None
         self.assertEqual(self.w.ask('security.cfg')[2], {'cfg': None})
 
+    def test_only_the_listed_fields(self):
+        """ RECHTE>KOORDINATION-84 (1): the core filters on CFG_FIELDS, a field added later is not sent """
+        self.assertEqual(set(W.CFG_FIELDS), CFG_FIELDS)
+        cfg = dict(getNew_security_cfg(), api_secret='made-up', host_mask_key='x')
+        with mock.patch.object(self.sec.admin, 'get_cfg', return_value=MappingProxyType(cfg)):
+            res = self.w.ask('security.cfg')[2]
+        self.assertEqual(set(res['cfg']), CFG_FIELDS)
+
+    def test_raising_get_cfg_is_none(self):
+        """ B-0318: a config that cannot be read is None (not known), the job does not fail with the text """
+        with mock.patch.object(self.sec.admin, 'get_cfg', side_effect=RuntimeError('broken')), \
+                self.assertLogs(level='ERROR'):
+            ok, _e, res = self.w.ask('security.cfg')
+        self.assertTrue(ok)
+        self.assertEqual(res, {'cfg': None})
+
 
 class TestArchiveQuery(EngineCase):
     def _fill(self, rows):
@@ -282,6 +298,14 @@ class TestStatsAndAllow(EngineCase):
         self.assertTrue(ok)
         self.assertEqual((res['range'], res['size']), ('24h', 3600))
         self.assertFalse(self.w.ask('security.stats', range_key='1y')[0])
+
+    def test_stats_raising_snapshot(self):
+        """ RECHTE>KOORDINATION-84 (2): a snapshot that raises is caught as in _window (B-0318) """
+        with mock.patch.object(self.sec, 'snapshot', side_effect=RuntimeError('broken')), \
+                self.assertLogs(level='ERROR'):
+            ok, _e, res = self.w.ask('security.stats', range_key='24h')
+        self.assertTrue(ok)
+        self.assertEqual(res['range'], '24h')
 
     def test_port_allow(self):
         with mock.patch.object(W, '_ports', return_value=[(1, 'Funk', 'KISSSER'), (2, 'AXIP', 'AXIP')]):
