@@ -275,6 +275,10 @@ class TestWindow(unittest.TestCase):
         # test's (frozen snapshots, slow jobs in the job thread, job_done to the window's subscription)
         from core.ui_port import LocalClient
         from tests.test_ui_port_s2_facade import fake_core, tasker_round
+        from core.ui_port import areas
+        # PoPTCore loads every area module at its start; a single test run has to load the window's own (R63 C)
+        self.assertEqual(areas.load(['core.security.security_ui_window', 'core.security.security_ui_cmd']).get(
+            'core.security.security_ui_cmd', ''), '')
         self.core = fake_core()
         self.core.get_security = lambda: self.sec
         self.addCleanup(self.core.ui_jobs.stop, 2.0)
