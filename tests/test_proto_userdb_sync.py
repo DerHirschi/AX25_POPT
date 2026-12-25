@@ -72,7 +72,8 @@ class TestUds1Conformance(unittest.TestCase):
                     self.assertEqual(len(recs), len(msg.records))
                     for a, b in zip(recs, msg.records):
                         self.assertEqual(a.call, b.call)
-                        self.assertEqual([(f.key, f.value, f.ts, f.src, f.hops, f.origin or SENDER)
+                        # 2.2 S3: times go over the wire in whole minutes (floor); the field time is minute x 60
+                        self.assertEqual([(f.key, f.value, int(f.ts) // 60 * 60, f.src, f.hops, f.origin or SENDER)
                                           for f in a.fields],
                                          [(f.key, f.value, f.ts, f.src, f.hops, f.origin) for f in b.fields])
                     self.assertEqual(bool(key), msg.signed)
