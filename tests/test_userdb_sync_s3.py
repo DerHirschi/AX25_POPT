@@ -541,6 +541,13 @@ class TestInterop(Base):
                 with self.assertRaises(session.OwnCallsUnknown):
                     src()
                 self.doCleanups()               # the patches of this case go before the next one
+        from types import SimpleNamespace
+        from unittest import mock
+        from core.security.own_calls import NullOwnCalls
+        from UserDB.sync import hub as hub_mod
+        with mock.patch('core.security.get_security', return_value=SimpleNamespace(own_calls=NullOwnCalls())):
+            with self.assertRaises(session.OwnCallsUnknown):      # null security API: no guard, fail closed
+                hub_mod._own_calls()
 
     def test_bbs_call_and_node_alias_left_out_foreign_taken(self):
         self.a.hub._own_calls = self.own_source()

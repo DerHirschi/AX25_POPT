@@ -20,10 +20,11 @@ def _own_calls() -> list:
         from core.security import get_security
         guard = getattr(get_security(), 'own_calls', None)
         now = getattr(guard, 'own_calls_now', None)
-        if callable(now):
-            calls.extend(now())
-            if getattr(guard, '_area_errors', None):
-                raise OwnCallsUnknown('area')
+        if not callable(now):                   # null security API: the central list is not known (USERDB-33)
+            raise OwnCallsUnknown('no_guard')
+        calls.extend(now())
+        if getattr(guard, '_area_errors', None):
+            raise OwnCallsUnknown('area')
         from core.routing.config import get_own_calls
         calls.extend(get_own_calls(POPT_CFG))
     except OwnCallsUnknown:
