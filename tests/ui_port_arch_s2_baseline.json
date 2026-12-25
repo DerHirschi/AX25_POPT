@@ -207,7 +207,6 @@
  },
  "gui/guiMH/guiMH.py": {
   "POPT_CFG_read": 6,
-  "get_PH_mainGUI": 1,
   "live_derived": 18,
   "live_handed": 15
  },

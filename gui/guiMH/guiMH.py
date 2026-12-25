@@ -1230,10 +1230,6 @@ class MHWin(PoPTToplevel):
     """
     ##########################
 
-    def get_port_handler(self):
-        """ APRS BE tracer tab (guiAPRS_be_tracer.py, not part of order 8): still the core itself """
-        return self._root_win.get_PH_mainGUI()
-
     def get_mh(self):
         """ the MH list as the window, its station alarm fields and the enhanced path plot read it (FacadeMH) """
         return self._mh
