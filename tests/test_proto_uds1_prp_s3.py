@@ -16,6 +16,7 @@ from cfg_tmpdir import TmpDataDirMixin
 def _have():
     try:
         import tests.prp_uds1_link  # noqa: F401
+        import tests.uds1_hub_link  # noqa: F401
         from UserDB.sync import keys, session, state  # noqa: F401
         from prp.prp_userdb_sync import PRPUserDBSync  # noqa: F401
         return True
@@ -81,21 +82,16 @@ class Clock:
 class Base(TmpDataDirMixin, unittest.TestCase):
     def setUp(self):
         super().setUp()
-        from UserDB.UserDBmain import UserDB
-        from UserDB.sync import keys, session, state
+        from tests.uds1_hub_link import Station
         from tests.prp_uds1_link import PrpEnd, Link
         self.clock = Clock()
-        self.dbs, self.hubs = {}, {}
-        for name, call in (('a', 'MD1AAA'), ('b', 'MD2BBB')):
-            db = UserDB()
-            partners = keys.SyncPartners(os.path.join(os.getcwd(), f'{name}_keys.json'))
-            st = state.SyncState(os.path.join(os.getcwd(), f'{name}_sync.json'))
-            self.hubs[call] = session.SyncHub(db, partners, st, own_calls=lambda c=call: [c], clock=self.clock,
-                                              audit=lambda *a, **k: None)
-            self.dbs[call] = db
-        self.ha, self.hb = self.hubs['MD1AAA'], self.hubs['MD2BBB']
-        self.ha.partners.set_partner('MD2BBB')
-        self.hb.partners.set_partner('MD1AAA')
+        tmp = os.getcwd()
+        self.sa = Station(tmp, 'a', 'MD1AAA', self.clock)
+        self.sb = Station(tmp, 'b', 'MD2BBB', self.clock)
+        self.dbs = {'MD1AAA': self.sa.db, 'MD2BBB': self.sb.db}
+        self.ha, self.hb = self.sa.hub, self.sb.hub
+        self.sa.add_partner('MD2BBB')
+        self.sb.add_partner('MD1AAA')
         self.a, self.b = PrpEnd('MD1AAA', self.ha), PrpEnd('MD2BBB', self.hb)
         self.link = Link(self.a, self.b)
 
@@ -218,7 +214,7 @@ class GateTest(Base):
 
     def test_not_partner_nak(self):
         self.fill(3)
-        self.hb.partners = type(self.hb.partners)(os.path.join(os.getcwd(), 'empty_keys.json'))
+        self.hb.partners.remove('MD1AAA')
         self.login()
         self.fetch()
         out = self.msgs('MD2BBB')
@@ -352,8 +348,8 @@ class FreshTest(Base):
 
     def setUp(self):
         super().setUp()
-        self.ha.partners.set_key('MD2BBB', self.KEY)
-        self.hb.partners.set_key('MD1AAA', self.KEY)
+        self.sa.add_partner('MD2BBB', key=self.KEY)
+        self.sb.add_partner('MD1AAA', key=self.KEY)
         self.fill(3)
         self.login()
 
@@ -384,6 +380,25 @@ class FreshTest(Base):
         self.assertTrue(any(m.startswith(b'UDS1 NAK') and b'why=stale' in m for m in out), out)
         self.assertTrue(all(not m.startswith(b'UDS1 DATA') for m in out))
 
+    def raw_req(self, base_ts):
+        """ a REQ of a made with its own base-ts, straight into b's hub (test interface: on_payload) """
+        from UserDB.sync import uds1
+        data = uds1.encode('REQ', 'MD1AAA', int(base_ts), {'c': '0'}, [], key=bytes.fromhex(self.KEY))
+        n = len(self.link.wire)
+        self.hb.on_payload('MD1AAA', data, True)
+        self.link.pump()
+        return [parse_frame(f)['msg'] for c, f in self.link.wire[n:] if c == 'MD2BBB']
+
+    def test_counter_the_edge_itself_is_still_fresh(self):
+        """ 5.3a: the edge of the window is still fresh; one second over it is stale """
+        for delta, stale in ((-86400, False), (86400, False), (-86401, True), (86401, True)):
+            with self.subTest(delta=delta):
+                self.clock.t += 7200             # a new full sync each time, outside the hourly limit
+                out = self.raw_req(self.clock.t + delta)
+                self.assertEqual(any(b'why=stale' in m for m in out), stale, out)
+                if not stale:
+                    self.assertTrue(any(m.startswith(b'UDS1 DATA') for m in out), out)
+
     def test_req_from_more_than_a_day_ahead_is_stale(self):
         self.clock.t += 86401                # a's clock one day ahead when it asks ...
         req = self.first_req()
@@ -393,6 +408,9 @@ class FreshTest(Base):
 
     def test_counter_a_new_req_within_the_window_is_answered(self):
         self.first_req()
+        (rev,) = self.ha.reviews()
+        self.assertEqual(self.ha.apply(rev['id'])[0], '')   # cursor > 0: the next one is a real delta
+        self.put('MD5NEW', qth='Neustadt')
         self.clock.t += 600
         self.ha.fetch('MD2BBB', full=False)          # a delta: 5.1 allows one full sync per hour
         n = len(self.link.wire)
