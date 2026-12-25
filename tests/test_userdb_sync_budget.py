@@ -67,6 +67,7 @@ class Budget(TmpDataDirMixin, unittest.TestCase):
     def test_five_hundred_by_two(self):
         total, parts = self.wire(lambda db: fixture(db, 500))
         self.assertLessEqual(total, B.FIVE_HUNDRED_MAX)         # FIVE_HUNDRED_AIM is a target, not checked
+        self.assertLessEqual(self.wire_total, B.WIRE_FIVE_HUNDRED_MAX)
 
     def test_parts_cut_by_line_length(self):
         """ every part fits one frame on the line although its bytes need escapes (0x8D/0x8F) """
@@ -76,6 +77,10 @@ class Budget(TmpDataDirMixin, unittest.TestCase):
         for p in parts:
             self.assertLessEqual(uds1.prp_wire_len(p), B.WIRE_PART_MAX)
         self.assertEqual(uds1.prp_wire_len(b'a\x8db\x8f'), 7 + 4 + 2)
+        from prp.prp_userdb_sync import prp_wire_len                  # the same count as PRP's own
+        for p in parts + [b'\x8d' * 50, b'']:
+            self.assertEqual(uds1.prp_wire_len(p), prp_wire_len(p))
+        self.assertEqual(uds1.MAX_PART, 2048)
 
 
 if __name__ == '__main__':

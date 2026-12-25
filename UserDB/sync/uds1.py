@@ -16,6 +16,8 @@ import re
 import zlib
 from typing import Dict, List, NamedTuple, Optional, Tuple
 
+from prp.prp_const import PRP_FEND, PRP_FESC, PRP_FRAME_OVERHEAD, PRP_USERDB_SYNC_WIRE_MAX
+
 VERSION = 'UDS1'
 KINDS = ('DATA', 'REQ', 'SUM', 'FILE', 'NAK')
 RECORD_KINDS = ('DATA', 'FILE')
@@ -30,7 +32,7 @@ RANKS = 'MUWCFRBAKI'                # = userdb_meta.RANKS (kept here so the code
 
 MAX_RECORDS = 500                   # per DATA message (all its parts)
 MAX_BODY = 64 * 1024                # decompressed body per DATA message (all its parts)
-MAX_PART = 2048                     # bytes on the wire per part (encode_parts)
+MAX_PART = PRP_USERDB_SYNC_WIRE_MAX # bytes ON THE LINE per part, PRP frame counted (encode_parts, 2048)
 MAX_DATA_WIRE = 4096                # decode: a DATA/REQ/... message on the wire (one record always fits)
 MAX_PARTS = 64                      # parts of one DATA answer (500 records fit in far fewer)
 MAX_LINE_PARTS = 32                 # TAB pieces per record line (9 fields + metas); more = broken line
@@ -214,14 +216,11 @@ def encode(kind: str, sender: str, base_ts: int, params: Optional[Dict[str, str]
     return header.encode('ascii') + b'\n' + body
 
 
-PRP_FRAME_HEAD = 7                  # OPT 29 frame head (DEV-PRP, prp.prp_userdb_sync.prp_wire_len)
-PRP_ESCAPED = (0x8D, 0x8F)          # bytes PRP escapes with one byte more each
-
-
 def prp_wire_len(payload: bytes) -> int:
-    """ bytes of the OPT 29 frame on the line for this message: head + payload + one per escaped byte (the
-        same count as DEV-PRP's prp_wire_len; kept here so UserDB/sync needs nothing of prp/) """
-    return PRP_FRAME_HEAD + len(payload) + sum(payload.count(b) for b in PRP_ESCAPED)
+    """ bytes of the OPT 29 frame on the line for this message: DEV-PRP's prp_wire_len, from the constants of
+        prp_const only (prp_userdb_sync itself imports the hub - no cycle) """
+    data = bytes(payload or b'')
+    return PRP_FRAME_OVERHEAD + len(data) + data.count(PRP_FEND) + data.count(PRP_FESC)
 
 
 def encode_parts(kind: str, sender: str, base_ts: int, params: Dict[str, str], records,

@@ -21,4 +21,5 @@ FIVE_HUNDRED_AIM = 4974     # decodable alone - robust on loss or abort, about 1
 WIRE_NOTHING_MAX = 100
 WIRE_ONE_FIELD_MAX = 130
 WIRE_HUNDRED_MAX = 1250
+WIRE_FIVE_HUNDRED_MAX = 5300
 WIRE_PART_MAX = 2048        # one frame on the line (uds1.MAX_PART, DEV-PRP PRP_USERDB_SYNC_WIRE_MAX)
