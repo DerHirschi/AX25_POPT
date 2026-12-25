@@ -9,6 +9,9 @@ class TestSchemaPure(unittest.TestCase):
     def test_routing_schema_pure(self):
         self.assertEqual(pure.violations('cfg.schema.routing'), [])
 
+    def test_ax25_schema_pure(self):
+        self.assertEqual(pure.violations('cfg.schema.ax25'), [])
+
     def test_ax25_parts_pure(self):
         for mod in ('ax25.ax25_l2.kiss_const', 'ax25.ax25_l3.eax_config', 'ax25.ax25_l3.rnr_courtesy'):
             with self.subTest(mod):
