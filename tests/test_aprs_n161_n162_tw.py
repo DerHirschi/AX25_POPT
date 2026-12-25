@@ -232,17 +232,8 @@ class TestUserDbPositions(_Base):
         self.assertEqual(hits, [])
 
 
-def _monitor_still_writes() -> bool:
-    """ A1 not fixed yet: aprs_dec (monitor text, query aprs.mon_text) still writes positions into the User-DB """
-    import inspect
-    from ax25aprs import aprs_dec
-    src = inspect.getsource(aprs_dec)
-    return '.Lat =' in src or '.LOC =' in src or 'Distance =' in src
-
-
-# A1 (TESTWACHE-72/73): red on 775813868 - the monitor wrote positions unthrottled, also object positions into the
-# sender's entry, with the distance to the window's locator. Runs once DEV-APRS removed that writer.
-@unittest.skipIf(_monitor_still_writes(), 'A1 not fixed yet: aprs_dec still writes positions into the User-DB')
+# A1 (TESTWACHE-72..74): the monitor wrote positions unthrottled, also object positions into the sender's entry,
+# with the distance to the window's locator; fixed in R57 0151a0df7 (DEV-APRS)
 class TestMonitorDoesNotWrite(_Base):
     """ A1: with the monitor window open only the feed writes positions (N161) """
 
