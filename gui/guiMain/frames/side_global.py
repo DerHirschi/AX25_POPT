@@ -21,6 +21,7 @@ until then it is the DX alarm of before - see the marker STATION_ALARM below.
 """
 import time
 import tkinter as tk
+from collections.abc import Mapping
 from tkinter import messagebox, ttk
 
 from cfg.logger_config import logger
@@ -112,8 +113,8 @@ def _sched_set(root, on: bool, done=None):
 def _rlock_info(root):
     """ R62b: security.icon 'remote_lock' {'locked', 'by', 'since', 'error'}; no answer: None """
     snap = snapshot(root, 'security.icon')
-    lock = snap.get('remote_lock') if isinstance(snap, dict) else None
-    return lock if isinstance(lock, dict) else None
+    lock = snap.get('remote_lock') if isinstance(snap, Mapping) else None
+    return dict(lock) if isinstance(lock, Mapping) else None   # snapshots are frozen (MappingProxyType)
 
 
 def _rlock_state(root):

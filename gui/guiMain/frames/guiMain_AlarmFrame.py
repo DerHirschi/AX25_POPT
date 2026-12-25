@@ -1,6 +1,7 @@
 import importlib.util
 import time
 import tkinter as tk
+from collections.abc import Mapping
 from types import SimpleNamespace
 
 from cfg.popt_config import POPT_CFG
@@ -429,8 +430,9 @@ class AlarmIconFrame(tk.Frame):
             snap = snapshot(getattr(self, '_main_gui', None), 'security.icon')
         except Exception:       # the icon must never break the tasker
             snap = None
-        lock = snap.get('remote_lock') if isinstance(snap, dict) else None
-        if not isinstance(lock, dict):          # no answer: as shown; never shown: locked (fail closed, R62b)
+        lock = snap.get('remote_lock') if isinstance(snap, Mapping) else None
+        lock = dict(lock) if isinstance(lock, Mapping) else None     # snapshots are frozen (MappingProxyType)
+        if lock is None:                        # no answer: as shown; never shown: locked (fail closed, R62b)
             last = getattr(self, '_remote_lock', None)
             lock = dict(zip(('locked', 'by', 'since', 'error'), last)) if last else {'locked': True,
                                                                                     'error': 'no answer'}

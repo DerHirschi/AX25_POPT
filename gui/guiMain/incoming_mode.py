@@ -10,6 +10,7 @@ port settings save or restart, and the security center did not know it.
 Tk-free.
 """
 import logging
+from collections.abc import Mapping
 
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
@@ -36,7 +37,7 @@ def current_mode(owner) -> str:
         station (RECHTE>KOORDINATION-80 SOLL 1) """
     try:
         snap = snapshot(owner, 'security.icon')
-        mode = snap.get('incoming') if isinstance(snap, dict) else None
+        mode = snap.get('incoming') if isinstance(snap, Mapping) else None
         return mode if mode in MODES else MODE_UNKNOWN
     except Exception as ex:
         # the tasker asks every second: throttled (B-0318, review DEV-Security SECURITY>GUI-24)

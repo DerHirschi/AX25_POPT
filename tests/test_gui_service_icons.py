@@ -104,10 +104,10 @@ class TestIconFrame(unittest.TestCase):
             self.root = tk.Tk()
         except tk.TclError as e:
             self.skipTest(f'no display: {e}')
-        from gui.guiMain.frames import guiMain_AlarmFrame as af
         from gui.guiMain.frames.guiMain_AlarmFrame import AlarmIconFrame
         self.lock = {'locked': False, 'by': '', 'since': 0.0, 'error': ''}
-        patcher = mock.patch.object(af.remote_lock, 'lock_state', side_effect=lambda: dict(self.lock))
+        # R62b: the lock comes with the snapshot security.icon - the core's read of remote_lock is patched
+        patcher = mock.patch('core.security.remote_lock.lock_state', side_effect=lambda: dict(self.lock))
         patcher.start()
         self.addCleanup(patcher.stop)
         self.opened = []
@@ -193,6 +193,8 @@ class TestIconFrame(unittest.TestCase):
         self.frame.service_icons_tasker()
         self.assertFalse(icon.icon_state)
         self.lock.update(locked=True, by='gui', since=1.0e9, error='not saved (OSError)')
+        self.core.ui_snapshots.mark_dirty('security.icon')     # the core builds the snapshot again
+        self.pump()
         self.frame.service_icons_tasker()
         self.assertTrue(icon.icon_state)
         self.assertEqual(icon.icon.cget('foreground'), '#fa2020')

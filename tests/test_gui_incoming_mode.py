@@ -202,6 +202,32 @@ class TestStatusIconUnknown(unittest.TestCase):
         frame._status_frame.set_icon_state.assert_called_once_with('conn_block', True)
 
 
+class TestFrozenSnapshot(unittest.TestCase):
+    """ R62b: the core hands snapshots out frozen (core.ui_port.plain.freeze: MappingProxyType) - a check for dict
+    took the remote lock for 'no answer' and showed it locked forever """
+    def test_mode_and_lock_read_from_a_frozen_snapshot(self):
+        from core.ui_port.plain import freeze
+        from gui.guiMain.frames import side_global as sg
+        snap = freeze({'incoming': 'reject', 'remote_lock': {'locked': False, 'by': 'gui', 'since': 5.0,
+                                                             'error': ''}})
+        with mock.patch.object(im, 'snapshot', lambda _o, _n: snap):
+            self.assertEqual(im.current_mode(None), 'reject')
+        with mock.patch.object(sg, 'snapshot', lambda _o, _n: snap):
+            self.assertIs(sg._rlock_state(None), False)
+            self.assertEqual(sg._rlock_info(None), {'locked': False, 'by': 'gui', 'since': 5.0, 'error': ''})
+            self.assertIs(type(sg._rlock_info(None)), dict)
+
+    def test_alarm_frame_reads_the_frozen_lock(self):
+        from core.ui_port.plain import freeze
+        from gui.guiMain.frames import guiMain_AlarmFrame as af
+        frame = af.AlarmIconFrame.__new__(af.AlarmIconFrame)
+        frame._main_gui, frame._service_state, frame._sec_level = None, {}, None
+        snap = freeze({'active': True, 'level': 'ok', 'notices_open': 0,
+                       'remote_lock': {'locked': False, 'by': '', 'since': 0.0, 'error': ''}})
+        with mock.patch.object(af, 'snapshot', lambda _o, _n: snap):
+            self.assertIs(frame._security_read()[2]['locked'], False)
+
+
 class TestNoDirectPortSetting(unittest.TestCase):
     def test_no_gui_code_sets_the_ports_for_a_mode(self):
         """ only the closing hold may call block_all_ports; set_port_blocking is gone """
