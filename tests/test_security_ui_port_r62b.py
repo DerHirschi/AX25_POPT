@@ -89,11 +89,14 @@ class TestIconFields(LockFileCase):
         self.assertEqual(got['remote_lock']['by'], 'gui')
 
     def test_fail_closed(self):
+        """ never safer than the station: what the facade cannot read is 'unknown' - neither 'ignore' nor 'allow'
+            (RECHTE>KOORDINATION-80 SOLL 1: without a security system the ports are open) """
         with self.assertLogs('PoPT', 'WARNING'):
-            self.assertEqual(self.icon(FakeSecurity(fail=RuntimeError('x')))['incoming'], 'ignore')
-        self.assertEqual(self.icon(FakeSecurity('open'))['incoming'], 'ignore')          # unknown value
-        self.assertEqual(self.icon(FakeSecurity(None))['incoming'], 'ignore')            # nothing told
-        self.assertEqual(self.icon(None)['incoming'], 'ignore')                          # no security system
+            self.assertEqual(self.icon(FakeSecurity(fail=RuntimeError('x')))['incoming'], 'unknown')
+        for told in ('open', None, 0, 1, True, ' allow', 'ALLOW'):                      # no mode
+            self.assertEqual(self.icon(FakeSecurity(told))['incoming'], 'unknown', told)
+        self.assertEqual(self.icon(None)['incoming'], 'unknown')                         # no security system
+        self.assertEqual(self.icon(FakeSecurity('ignore'))['incoming'], 'ignore')       # counter-check: told
         with mock.patch('core.security.remote_lock.lock_state', side_effect=RuntimeError('x')), \
                 self.assertLogs('PoPT', 'ERROR'):
             self.assertTrue(self.icon(FakeSecurity())['remote_lock']['locked'])
@@ -110,12 +113,16 @@ class TestIconFields(LockFileCase):
         """ asked every second: neither the lock of remote_lock nor a set of the security system """
         self.icon(FakeSecurity())                               # loaded once
         sec = FakeSecurity()
+        done = []
+        t = threading.Thread(target=lambda: done.append(self.icon(sec)), daemon=True)   # a regression hangs no run
         with remote_lock._lock:                                 # a switch in another thread holds the lock
-            done = []
-            t = threading.Thread(target=lambda: done.append(self.icon(sec)))
             t.start()
             t.join(2.0)
-        self.assertTrue(done, 'security.icon waited for the lock of remote_lock')
+            waited = t.is_alive()
+        t.join(2.0)
+        self.assertFalse(waited, 'security.icon waited for the lock of remote_lock')
+        self.assertTrue(done)
+        # (only the very first read after a start / set_path loads the file under the lock: _state None)
         self.assertEqual(sec.sets, [])
 
     def test_texts_bounded(self):
@@ -179,6 +186,14 @@ class TestRemoteLockSet(LockFileCase):
         self.assertFalse(remote_lock.is_remote_locked())
         self.assertEqual([(a[1], k['old'], k['new'], k['call']) for a, k in self.sec.audits],
                          [('remote_lock_on', 'off', 'on', 'gui'), ('remote_lock_off', 'on', 'off', 'gui')])
+
+    def test_same_state_marked_unchanged(self):
+        """ RECHTE>KOORDINATION-80 KANN 3: a switch to the state it had is audited, marked unchanged """
+        with self.assertLogs('PoPT', 'WARNING'):
+            sup._remote_lock_set(None, False)
+            sup._remote_lock_set(None, True)
+        self.assertEqual([(k['old'], k['new'], k.get('unchanged', False)) for _a, k in self.sec.audits],
+                         [('off', 'off', True), ('off', 'on', False)])
 
     def test_not_bool_and_failure(self):
         self.assertEqual(sup._remote_lock_set(None, 1)['ok'], False)
