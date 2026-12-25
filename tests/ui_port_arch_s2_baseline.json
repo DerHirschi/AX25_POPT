@@ -305,7 +305,7 @@
   "runtime_import": 2
  },
  "gui/settings/port_settings/tnc2emu_model.py": {
-  "runtime_import": 4
+  "runtime_import": 3
  },
  "gui/settings/prp_ui_section.py": {
   "runtime_import": 5

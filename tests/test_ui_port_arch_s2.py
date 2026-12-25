@@ -110,6 +110,8 @@ IMPORT_ALLOWED_LEGACY = frozenset((      # reasoned exceptions of R56: may only 
     'fnc.mon_decode', 'fnc.gui_fnc',                                    # pure helpers
     'ax25.ax25_ports.port_limits', 'ax25.ax25_ports.telnet.config', 'ax25.ax25_ports.mesh.config',
     'ax25.ax25_ports.tnc_emu.config', 'ax25.ax25_ports.mcast.limits',   # limit tables of the settings dialogs
+    'ax25.ax25_ports.mcast.limits',
+    'ax25.ax25_l3.eax_config',                          # limit tables of the settings dialogs
 ))
 # pure modules (APRS-56, R58): only with the proof of tests/test_import_allowed_pure.py - no side effect at import,
 # no Tk, no core state, transitively over what they load
@@ -169,6 +171,10 @@ IMPORT_PURE = frozenset((
     'core.ext_process.direwolf_setup',  # default_name/port_mycall/port_tcp; instance_in_use and
                                         # release_port_instance work on the given config (cfg_tx), manager=None
     'core.ext_process.direwolf_gen',    # values, checks and conf text of Dire Wolf without files (CONFIG-94)
+    # R60 (DEV-TNC): the TNC2-EMU settings page; constants and checks in tnc_emu.emu_const (a _const module)
+    'ax25.ax25_ports.tnc_emu.config',   # from the legacy list, proven pure: limits, normalize/validate of the config
+    'ax25.ax25_ports.tnc_emu.setup',    # checks and plans of a port; add/apply work on the given store (POPT_CFG or
+                                        # a test store), nothing at import
 ))
 # modules a pure module may load (same proof), never a GUI import of their own (CONFIG-94, decision A): their functions
 # read files, POPT_CFG or the core when called - an import from gui/ keeps counting as runtime_import
@@ -188,6 +194,11 @@ IMPORT_PURE_DEPS = frozenset((
     # its functions read and write data/UserDB.json. Uses of USER_DB stay counted by the USER_DB category
     'UserDB.UserDBmain', 'UserDB.userdb_meta',
     'UserDB.rights_manager',            # R59: nothing at import; its checks read POPT_CFG and the User-DB when called
+    # R60 (DEV-TNC): runtime classes, nothing at import; loaded by tnc_emu.config/setup (TF value checks)
+    'ax25.ax25_ports.tnc_emu.commands', 'ax25.ax25_ports.tnc_emu.channels',   # TF interpreter, channel table
+    'ax25.ax25_ports.tnc_emu.tf_text', 'ax25.ax25_ports.tnc_emu.tfparse',     # its texts and parser
+    'ax25.ax25_ports.dama_slave',       # DAMA slave detection (class with its own lock); constants: dama_const
+    'ax25.ax25_ports.axip_dupe',        # AXIP I-frame dupe filter (class); AXIP_I_DUPE_DEFAULT_S for the link page
 ))
 IMPORT_ALLOWED = IMPORT_ALLOWED_LEGACY | IMPORT_PURE
 # packages that are pure at import but hand out more than constants (PEP 562): only the names listed here are free,
