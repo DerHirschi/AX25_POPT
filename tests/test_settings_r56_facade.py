@@ -155,6 +155,7 @@ class StationDeleteTest(unittest.TestCase):
                 SimpleNamespace(call_var=SimpleNamespace(get=lambda: call), own_tab='t1')]
         win = SimpleNamespace(_tab_list=tabs, _getTabStr=lambda k: k, ui_client=self.owner.ui_client,
                               ui_collector=self.owner.ui_collector,
+                              _get_config=self.gss.StationSettingsWin._get_config,
                               _tabControl=SimpleNamespace(index=lambda what: 1, forget=self.forgotten.append))
         win._station_deleted = lambda tab, ok, error: self.gss.StationSettingsWin._station_deleted(win, tab, ok, error)
         self.gss.StationSettingsWin._del_station_btn(win)
