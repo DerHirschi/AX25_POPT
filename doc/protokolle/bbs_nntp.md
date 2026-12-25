@@ -1,0 +1,471 @@
+# PoPT BBS NNTP server (bulletins over TCP)
+
+| | |
+|---|---|
+| Status | **draft, specification only – nothing is built** (KOORDINATION>BBS-139 after the POP3 pick in R57). Review by DEV-Security and DEV-Koordination; code only after release. Read only or also posting: open question 1 (section 12) |
+| Version | 1 – document 2026-12-25, code base R57 (683d9e407, VER 2.127.75) |
+| Owner | DEV-BBS |
+| Code (planned) | `bbs/mail_server/nntp_session.py` (`NntpSession`, state machine without sockets), `bbs/mail_server/nntp_conn.py` (`NntpConn`, like `pop3_conn`), `bbs/mail_server/newsfeed.py` (`Newsfeed`, rubrics → groups, articles from `pms_in_msg`), server thread and context shared with POP3 (`mail_tls`, `mail_auth`, `mail_security`, `manager.MailServers`), DB queries `sql_db/db_bbs_nntp.py` |
+| Layer | TCP, RFC 3977 (NNTP), RFC 4642 (STARTTLS), RFC 4643 (AUTHINFO USER/PASS), RFC 5536 (article format), RFC 6048 (LIST extensions); not on radio |
+| Pattern | `doc/protokolle/bbs_pop3.md` (built in R57): everything not said here holds as there, with the service key `nntp` instead of `pop3` |
+| Tests (planned) | see section 11 |
+
+## Kurzfassung (Deutsch)
+
+Der NNTP-Server lässt einen Newsreader (Thunderbird, slrn, tin, Pan …) die **Bulletins** der PoPT-BBS lesen. Jede
+Rubrik ist eine Newsgroup (`bbs.amsat` für die Rubrik AMSAT). Persönliche Nachrichten gibt es über NNTP nie,
+die holt POP3. Der Server ist ab Werk aus und lauscht nach dem Einschalten nur auf 127.0.0.1. Die Anmeldung
+läuft mit demselben **Mail-Passwort** wie bei POP3 (AUTHINFO USER/PASS), Zugang nur mit eingeschaltetem
+Mail-Zugang. Der Server ist ein Dienst des Security-Systems wie POP3: IP-Sperren, Allow-Listen, Regeln,
+Ereignisse, Hinweise, Audit, Drossel je Adresse und die gemeinsame Login-Bremse je Rufzeichen über `mail`.
+Lesen ändert nichts in der BBS: kein „gelesen“-Haken, nichts wird gelöscht, der Lesestand liegt beim Newsreader.
+Verschlüsselung optional über STARTTLS. Ob man in Version 1 auch **posten** darf (ein Bulletin, das dann über
+Funk weitergeleitet wird), ist offen (Frage 1); bis zur Entscheidung beschreibt diese Spec einen reinen
+Lese-Server und in Abschnitt 10 nur, was Posten bräuchte.
+
+## 1. Purpose
+
+- **Peers:** a standard newsreader ↔ the PoPT BBS. Not a PoPT↔PoPT protocol (no NNTP feed between boxes, no
+  peering, no `IHAVE`), not on radio.
+- **Standard:** RFC 3977 reader mode with `OVER` and `LIST OVERVIEW.FMT`, `HDR`, `LIST NEWSGROUPS`,
+  `STARTTLS` (RFC 4642), `AUTHINFO USER/PASS` (RFC 4643); `XOVER` as the old name of `OVER` (RFC 2980, many
+  readers still send it).
+- **PoPT-own** are only: the mapping rubric → newsgroup (3.3), article numbers (3.4), the article format
+  from a BBS row (2.3) and the configuration.
+- **Not in scope:** personal mail (POP3), sending mail (SMTP, later), server-to-server feed (`IHAVE`,
+  `TAKETHIS`, `CHECK`, `MODE STREAM`), `NEWNEWS` in version 1 (open question 5), control messages and cancels
+  (never), any relay to or from Usenet or the Internet (B19).
+- Fixed decisions of 19.12. as for POP3: **I2** every mail server alone, default off; **I3** the one mail
+  password, failures through security; **I5** UTF-8/MIME, line wrap 79; **B19** never mail to the Internet.
+
+## 2. Frame format
+
+### 2.1 Transport
+
+- TCP, one session per connection, the server speaks first (greeting). Plain NNTP on the configured port; TLS
+  only after `STARTTLS` (no implicit-TLS port 563 in version 1).
+- Bind address default **`127.0.0.1`**, other addresses only by explicit configuration (warnings as POP3 6.11).
+- Port: no default; the setup proposes a free one. In this document and in tests only **10093+n** (e.g.
+  10095). Port 119 is privileged and never proposed.
+- The NNTP server runs in the same server thread and selector as POP3 (one listener per service, one worker),
+  so both share the connection count of the host but keep their own limits (5).
+
+### 2.2 Lines
+
+- Commands: ASCII, keyword case-insensitive, arguments separated by SP/TAB, line end CRLF; a bare LF is
+  accepted, a bare CR is not (as POP3).
+- Max command line **512 bytes** incl. CRLF (RFC 3977 3.1). Longer → `501 line too long`, the rest up to the
+  next LF is dropped; three long lines in a row end the session.
+- Bytes ≥ 0x80 in a command only in the `AUTHINFO PASS` argument; elsewhere `501`.
+- Responses: three-digit code, text, CRLF. Multi-line blocks end with `.` CRLF, dot-stuffing as RFC 3977 3.1.1.
+
+### 2.3 Article format (ARTICLE / HEAD / BODY)
+
+Every article is built from the bulletin row (`pms_in_msg`, `typ='B'`) on each request with the renderer of
+POP3 (`maildrop.render`, all its rules: control characters out of every header value before it is used, limits,
+RFC 2047, `format=flowed` wrap at 79, charset guess, attachments as `multipart/mixed`, sanitized file names,
+mime type only from the fixed list). Only the envelope headers differ:
+
+```
+Path: MD1BOX!not-for-mail
+Message-ID: <4711_MD2BBS@MD1BOX.popt.invalid>
+Newsgroups: bbs.amsat
+Date: Fri, 25 Dec 2026 09:58:00 +0100
+From: MD2ABC <MD2ABC@MD2BBS.#NRW.DEU.EU>
+Subject: =?UTF-8?Q?Gr=C3=BC=C3=9Fe?=
+Distribution: ww
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8; format=flowed
+Content-Transfer-Encoding: 8bit
+X-BBS-BID: 4711_MD2BBS
+X-BBS-Rubric: AMSAT
+X-BBS-Dist: WW
+X-BBS-Path: R:261225/0958 @:MD2BBS.#NRW.DEU.EU
+X-BBS-Type: B
+Lines: 12
+```
+
+- **Message-ID** is the one of POP3: `<BID@<own BBS call>.popt.invalid>`. The BID is unique in the box and in
+  the packet network, so the same bulletin keeps its ID across restarts and in every group it could appear in.
+  `.invalid` keeps a reader's answer off the Internet (B19).
+- **Newsgroups** names exactly the one group of the row (3.3). No crossposts (a bulletin has one rubric).
+- **Path** is the own box and `not-for-mail` (RFC 5536 3.1.5); the packet path stays in `X-BBS-Path`.
+- **Distribution** is the distributor (`to_bbs`) in lower case when it is a word of letters/digits (`ww`,
+  `eu`, `dl`); otherwise only `X-BBS-Dist`. Readers only show it.
+- **No `To:`**, no `Return-Path`; `Reply-To` never (a reply by mail would be a PN, out of scope).
+- **Lines** and the size in `OVER` are those of exactly this rendering (CRLF, before dot-stuffing), computed
+  once per article per session and cached (as POP3 sizes).
+- **No header injection:** the POP3 rule (POP3 2.3, M5) holds unchanged; it is the same function.
+
+## 3. Procedures
+
+### 3.1 Greeting and capabilities
+
+```
+S: 201 PoPT NNTP ready, posting not permitted
+C: CAPABILITIES
+S: 101 Capability list:
+S: VERSION 2
+S: READER
+S: OVER MSGID
+S: HDR
+S: LIST ACTIVE NEWSGROUPS OVERVIEW.FMT HEADERS
+S: STARTTLS                 (only if TLS is configured and not active yet)
+S: AUTHINFO USER            (only when a login is allowed on this connection, 6.11 of POP3)
+S: IMPLEMENTATION PoPT      (no version number)
+S: .
+```
+
+- `201` = no posting (version 1 as long as open question 1 is open); with posting it would be `200` and the
+  capability `POST`.
+- `MODE READER` → `201` again (the server is a reader server only; no `MODE-READER` capability needed, RFC
+  3977 5.3).
+- Without a login only `CAPABILITIES`, `MODE READER`, `STARTTLS`, `AUTHINFO`, `DATE`, `HELP` and `QUIT` work;
+  every other command answers `480 authentication required` (RFC 4643 2.1). The group list is no public
+  information of the box (who reads what).
+- After `STARTTLS` and after a successful `AUTHINFO` the client must send `CAPABILITIES` again; the list then
+  has no `STARTTLS` and no `AUTHINFO` (RFC 4643 2.2).
+
+### 3.2 Login (AUTHINFO USER/PASS)
+
+```
+C: AUTHINFO USER MD1XYZ
+S: 381 password required
+C: AUTHINFO PASS geheim-beispiel
+S: 281 authentication accepted
+```
+
+The POP3 login (POP3 3.2) holds point by point, with these codes:
+
+| POP3 | NNTP |
+|---|---|
+| `USER` always `+OK` | `AUTHINFO USER` always `381` (no user enumeration) |
+| `PASS` ok | `281` |
+| every refusal `-ERR [AUTH] login failed` | every refusal `481 authentication failed` (same text, same time, dummy hash) |
+| plain login not allowed here | `483 encryption required` before `USER` already (RFC 4643 2.3.2) |
+| `PASS` before `USER` | `482 authentication commands issued out of sequence` |
+| second login after success | `502 command unavailable` |
+
+- Check order, fail closed on every step, the waits `login_wait('mail', call)` and `login_wait_ip('nntp', ip)`,
+  the fixed **1 s** delay of every answer to `AUTHINFO PASS`, 3 failures end the session, `mail_access` on and
+  `mail_pw` set: all as POP3 3.2 and 6.3.
+- Scanner reports with the rule of POP3 3.2 point 6 (KOORDINATION>BBS-138), for the address, at most one per
+  connection, `login_fail` always besides:
+  - `AUTHINFO USER` with no valid call → `decode_error` `reason='bad_user'`;
+  - every end without a login after a valid `AUTHINFO USER` (with or without `PASS`) → `decode_error`
+    `reason='no_pass'`; without one → `tcp_connect` `reason='no_login'`;
+  - ends by the server itself (shutdown, ban, revocation) and a foreign first line → none.
+- The login phase lasts at most `AUTH_MAX` (5 min, at least the idle timeout) from the connect, also when lines
+  keep coming; `STARTTLS` does not restart it (as POP3).
+- There is **no maildrop lock**: several sessions of one call at a time are fine (reading changes nothing);
+  only the connection limits of section 5 apply.
+
+### 3.3 Groups = rubrics
+
+- A group is a rubric (`to_call` of the bulletin rows) with at least one visible article. Visible = `typ='B'`
+  and a flag other than `DL` (trash) and `H` (held) – the set the BOX and the message center show
+  (`IN_HIDDEN`).
+- Name: `<prefix>.<rubric in lower case>`, prefix from the config (default `bbs`, letters/digits only, 1–16
+  chars): rubric `AMSAT` → `bbs.amsat`. A rubric is `[A-Z0-9]{1,8}` in the box (the web pattern), so the name
+  is always a valid RFC 3977 group name; a stored rubric outside this pattern is not offered (counted in the
+  server state, logged once).
+- The distributor (`to_bbs`) is not part of the name: a reader sees `bbs.amsat` once, not once per
+  `WW`/`EU`/`DL` (open question 2).
+- Rubrics in the config list `hide_rubrics` (default empty) are never offered, e.g. a local sysop rubric. Local
+  rubrics of the box (`local_theme`) are offered like the others: they are bulletins of this box.
+- `LIST ACTIVE [wildmat]` → `bbs.amsat <high> <low> n` (status `n` = no posting); `LIST NEWSGROUPS` → the
+  group and a fixed description `Rubrik AMSAT (PoPT BBS MD1BOX)`; `NEWGROUPS <date> <time>` → groups whose
+  oldest visible article came after that time. At most **500** groups (the web limit), the rest left out and
+  logged once.
+- The group list is read at most once per **60 s** per server (a short cache shared by the sessions), so many
+  readers do not run the `GROUP BY` again and again; the forward keeps the DB lock free.
+
+### 3.4 Article numbers
+
+- Article number = **`MSGID`** of the row in `pms_in_msg`. It is unique in the box, rises with every new mail
+  and never changes or comes back, so a newsrc stays valid across sessions, restarts and expiry. Gaps (other
+  rubrics, PNs, trash) are allowed by RFC 3977 6.1.1.
+- `GROUP g` → `211 count low high g` with count/low/high of the visible articles of that rubric at this moment
+  (no snapshot; RFC 3977 allows the numbers to move). Empty group (all expired): `211 0 high+1 high g`.
+- `LISTGROUP [g [range]]`, `NEXT`, `LAST`, `ARTICLE/HEAD/BODY/STAT [n|<msgid>]`, `OVER [range|<msgid>]`
+  (`XOVER` the same), `HDR field [range|<msgid>]` as RFC 3977, with the current article pointer per session.
+- An article that is trashed, held or expired between `GROUP` and `ARTICLE` → `423 no article with that number`
+  (by number) or `430 no article with that message-id`. Never an error of the session.
+- A `<msgid>` lookup finds only visible bulletins; a PN BID gives `430`, as if it did not exist (no leak that a
+  PN with that BID is in the box).
+
+### 3.5 Reading changes nothing
+
+- No command of the NNTP server writes to the BBS: no `new=0` (that flag is box-wide), no marks, no trash, no
+  lifetime change. The read state is the newsrc of the reader.
+- The expiry of the BBS (`del_old`, lifetimes per rubric) is the expiry of the news server; there is no own one.
+
+### 3.6 Overview
+
+`LIST OVERVIEW.FMT`:
+
+```
+Subject:
+From:
+Date:
+Message-ID:
+References:
+:bytes
+:lines
+Xref:full
+```
+
+- `References` is always empty (bulletins have no thread headers; a `RE:` subject is not guessed into a thread).
+- `Xref` is `<own call> bbs.amsat:4711`.
+- Every value in an overview line loses TAB, CR and LF (RFC 3977 8.3.2) – after the control-character rule.
+- One `OVER`/`XOVER`/`HDR`/`LISTGROUP` answer gives at most **`max_over`** lines (default 1000); a larger range
+  is cut at its start (the newest kept) and the reader asks again. Each article of it is rendered at most once
+  per session (cache of sizes and lines).
+
+## 4. States
+
+```
+            connect
+               │ (IP banned → close without greeting)
+               ▼
+      ┌──── NOT AUTHENTICATED ────┐  AUTHINFO USER/PASS ok
+      │  CAPABILITIES MODE READER │ ─────────────────────────► AUTHENTICATED
+      │  STARTTLS AUTHINFO DATE   │                            LIST GROUP LISTGROUP NEXT LAST
+      │  HELP QUIT                │                            ARTICLE HEAD BODY STAT OVER XOVER HDR
+      └────────────┬──────────────┘                            NEWGROUPS DATE HELP CAPABILITIES QUIT
+                   │ QUIT / 3 failed logins / deadline / timeout          │ QUIT / timeout / revocation
+                   ▼                                                      ▼
+                 closed ◄─────────────────────────────────────────────── closed
+```
+
+- `STARTTLS` only before `AUTHINFO`; after it the state is NOT AUTHENTICATED again, input buffered before the
+  handshake is dropped (command injection, CVE-2011-0411 class), a second `STARTTLS` → `502`.
+- Unknown command → `500`; wrong syntax → `501`; not in this state → `480` (before login) or `502`. The error
+  count of POP3 3.4 holds (BBS-137): 5 errors end the session; before the login only the successful login resets
+  the count, after it every `2xx`/`3xx` answer does.
+
+## 5. Errors, edge cases, limits
+
+| Item | Default | Range | Effect |
+|---|---|---|---|
+| idle timeout before login | 180 s | 180–600 | RFC 3977 3.1: at least 3 min; close, report by 3.2 |
+| login phase in all | 5 min (at least the idle timeout) | – | from the connect, `AUTH_MAX`; close, report by 3.2 |
+| idle timeout after login | 600 s | 180–1800 | close |
+| max session length | 2 h | – | close (`400 session too long`) |
+| waiting for the TLS handshake | 20 s | – | `TLS_WAIT_MAX`, the limits above hold too; close without a plain answer |
+| connections total | 8 | 1–64 | above: `400 too many connections` and close |
+| connections per IP | 3 | 1–16 | same |
+| groups offered | 500 | – | 3.3 |
+| lines per OVER/HDR/LISTGROUP | 1000 | 100–10000 | `max_over`, 3.6 |
+| size of one rendered article | 2 MiB | 64 KiB–16 MiB | as POP3 (`max_size`): attachments left out with a note |
+| wildmat | 64 chars, 8 `*` | – | longer → `501`; matched without regex backtracking |
+| output buffer per session | 256 KiB | – | the server stops reading commands until the client takes the data |
+| command line | 512 bytes | – | 2.2 |
+
+- DB off: greeting still `201`; after the login every group/article command answers `403 archive not
+  available` (not counted as an error of the client).
+- BBS off: the server does not start; the setup shows why.
+- Every exception in a session ends only this session, with one ERROR log line (throttled).
+- Shutdown: `400 server shutting down` to every session, then close; the listener stops before the BBS DB
+  closes (as POP3).
+
+## 6. Security
+
+The NNTP server is a service of the PoPT security system exactly like POP3 (POP3 section 6, user decision for
+the mail servers in KOORDINATION>BBS-120). Everything there holds with the service key **`nntp`**; this section
+names only what is NNTP-own or what DEV-Security must check again.
+
+### 6.1 Service, group and brake
+
+- Service key **`nntp`** (already in `TCP_SERVICES`, and in `KNOWN_SERVICES` since R57), group **`mail`** in
+  the security window; `register_service('nntp', proto='tcp', port_id=-1, local=(bind, port))` when the
+  listener opens, `unregister_service` when it closes or moves.
+- Login brake per call shared over **`mail`** with POP3 (one mail password, one counter per call: the login
+  guard maps `nntp` to `mail`, 6.13 of POP3); waits per address per service (`login_wait_ip('nntp', ip)`).
+  Reports only under `nntp`, never `report('mail', …)`.
+- Rule `login_fail` per_service default ban **3 / 3600 s** for `nntp` (already agreed for the three servers).
+
+### 6.2 Per connection
+
+The POP3 sequence 6.2 unchanged: `accept` before the greeting, own limits, `check_data('nntp', ip, first,
+expect='text')` once on the first line, `count`, `allow`/`allow_tx` before every send and after every receive
+(a ban during a session ends it). Events: `tcp_connect`, `protocol_probe`, `flood`, `not_whitelisted`,
+`login_fail`, `login_ok`, `decode_error` – no new kinds.
+
+### 6.3 What NNTP adds
+
+- **Read amplification:** one short command (`OVER 1-`, `LIST ACTIVE`) can produce a large answer. Against it:
+  `max_over` (3.6), the group cache (3.3), the output buffer stop (5), and `sec.count('nntp', ip, tx=…)` per
+  sent line, so the rule `flood` sees the volume, not only the commands.
+- **Wildmat:** user patterns are matched by an own linear matcher (no `re`, no `fnmatch` translation with
+  backtracking), with the limits of section 5. Test with `*a*a*a*a*a*a*a*b` against a long name.
+- **No enumeration of PNs:** `<msgid>` lookups and `HDR`/`OVER` never touch `typ='P'` rows (the query has
+  `typ='B'` in its WHERE clause, as the web rule that a PN is selected only with the base call).
+- **Who reads what** is no public information: no command before the login lists groups (3.1).
+- **Posting:** not offered (`POST` → `440 posting not permitted`, not counted as an error); a client that tries
+  `IHAVE`, `TAKETHIS`, `CHECK`, `MODE STREAM` gets `500`, counted as an error (a feed bot, no reader).
+
+### 6.4 Hints in the security window
+
+The checks of POP3 6.6 with the object `nntp`: `mail_plain`, `mail_open`, `mail_key_mode`, `mail_no_rule` –
+same texts, same one-click fix for the key mode. No new check kinds.
+
+### 6.5 Audit
+
+As POP3 6.8 with `sec.audit('nntp', …)`: `allow_plain`, `cfg_set` (names of the keys only). There is no
+`dele`/`untrash` (reading changes nothing). `mail_access`/`mail_pw` are audited once by the UserDB (shared).
+
+### 6.6 Rights
+
+- Access: the UserDB field **`mail_access`** of POP3 (one switch for the mail servers) – open question 3 asks
+  whether NNTP gets its own field.
+- A call with a BBS ban, a security lock, an entry of the global block list or `bbs_locked` never logs in, and a
+  running session ends within 30 s (the recheck of POP3 K2) or at once when the UserDB hook `on_revoked`
+  fires (6.16 of POP3; the hooks of K2 for bans are planned by DEV-UserDB/Core).
+- The own station calls log in like everybody else (no trusted path from localhost).
+
+### 6.7 Plain text, TLS, local-only, without security
+
+As POP3 6.11, 6.12 and 6.15, for the `nntp` block of the config:
+- TLS only after `STARTTLS`; a key file of another owner or readable by others switches it off (`tls_problem`);
+- plain `AUTHINFO` only from local addresses unless `allow_plain`, then a WARNING per start and the hint;
+- `on`, `port`, `bind`, `tls_cert`, `tls_key`, `allow_plain` are local fields (refused in PRP `SET_CONFIG`,
+  remote `cfg.set`, imports without `--local`); the export must leave `nntp` bind and the TLS paths out as it
+  does for `pop3` (`cfg_transfer.NOT_EXPORTED_PATHS`, CONFIG F1: three more entries, DEV-Config);
+- changing them only at the device: console (`MAILSRV NNTP …`) or local GUI, never over radio, AXIP, NET/ROM or
+  Telnet (M1 of POP3);
+- without a running security system the own `FailLock` and the 1 s delay; fail closed on every path.
+
+### 6.8 Never over radio, never to the Internet
+
+- NNTP runs only over TCP on the host. Reading bulletins on radio stays the BOX.
+- The read-only server sends nothing anywhere (B19). With posting (section 10) a text from a TCP client would go
+  out on radio under the user's call: that is the reason why posting is a question for the coordination.
+
+## 7. Versions and backward compatibility
+
+- Version 1 as above; `CAPABILITIES` lists what is there, so later extensions (posting, `NEWNEWS`, implicit TLS,
+  `AUTHINFO SASL PLAIN`) are a line each and old readers keep working.
+- Article numbers are `MSGID`: a later version must keep them (a newsrc with other numbers would show everything
+  as new). A DB export/import that renumbers `MSGID` invalidates newsrc files; the manual says so.
+- No new UserDB field in version 1 (it uses `mail_access`, `mail_pw`).
+
+## 8. Compatibility with FBB, TNN, BPQ, OpenBCM
+
+- TNN and FBB (Linux) have no NNTP. OpenBCM has an NNTP server (rubric = group, read and post); BPQ32 has one
+  too. PoPT follows the idea, not their quirks: plain RFC 3977.
+- Interop tests only with standard readers (section 11), not with other boxes.
+
+## 9. Configuration
+
+- In `POPT_CFG` area `bbs_mail_servers` (a local area since R57), a second block next to `pop3`:
+
+```
+nntp = {
+    'on':           False,          # I2: off by default
+    'bind':         '127.0.0.1',
+    'port':         0,              # 0 = not set; the setup proposes a free one
+    'tls_cert':     '', 'tls_key': '',
+    'allow_plain':  False,
+    'group_prefix': 'bbs',          # bbs.<rubric>
+    'hide_rubrics': [],             # never offered
+    'max_conn':     8, 'max_conn_ip': 3, 'max_over': 1000, 'max_size': 2 * 1024 * 1024,
+    'idle_auth':    180, 'idle_trans': 600,
+}
+```
+
+- Checks in `cfg/mail_srv_cfg.py` (`check_nntp`, as `check_pop3`): ports 1024–65535 and not the POP3 port when
+  both bind the same address, prefix `[a-z0-9]{1,16}`, rubric list words of the rubric pattern.
+- **GUI:** the tab "Mail-Server" gets a second section "NNTP (Bulletins)" with the same layout as POP3 (the user
+  list stays one, it is the mail access of both); fit test in the real window (BBS-134 test).
+- **Console:** `MAILSRV NNTP ON|OFF`, `MAILSRV NNTP PORT <n>`, `MAILSRV NNTP BIND <addr>` – only on the ways
+  `local` and `gui` (M1); `MAILSRV` shows both servers.
+- Changes take effect without a restart, as POP3.
+
+## 10. Posting – only what it would need (open question 1)
+
+Not part of version 1 until the coordination decides. If posting comes, it needs at least:
+
+1. `POST` only after login, only with TLS or from a local address (the text goes on air under the call).
+2. `From` is set by the server to the logged-in call; the client's `From`, `Sender`, `Path`, `Message-ID`,
+   `Approved`, `Control`, `Supersedes` are ignored; `Newsgroups` names exactly one offered group (no crosspost,
+   no new group).
+3. The distributor from a `Distribution` header in a fixed list of the box (e.g. the BOX `SB` choices), else the
+   default of the box; address check by `bbs_submit.check_address('B', rubric, dist, …)`.
+4. Text by `bbs_submit.check_text(subject, body, max_bytes=32768)` (the web limit): subject 79 chars, no
+   end-of-mail mark, plain text only; MIME parts other than one `text/plain` refused (`441`), charset to the
+   radio charset of the box.
+5. One way into the box: `BBS.submit_user_msg` (as the BOX `SB` and the webmail), BID by the box, forward by the
+   normal rules; never a second write path.
+6. Limits per call and day (default 5 bulletins), audit `post` (call, group, size – no text), security event
+   on a refused post.
+7. The same rights as `SB` at the BOX (a guest or a call with `mail_access` off never posts).
+
+## 11. Tests for DEV-Testwache (planned)
+
+Unit (no socket, `NntpSession` with a fake newsfeed):
+
+1. Greeting `201`; `CAPABILITIES` before and after login, with and without TLS configured; no `AUTHINFO` when
+   plain is not allowed; no `STARTTLS`/`AUTHINFO` after them.
+2. Before login only the commands of 3.1 work, all others `480`.
+3. AUTHINFO success; wrong password; unknown call; `mail_access` off; no `mail_pw` – all `481`, same text,
+   nearly the same time (dummy hash); `PASS` before `USER` `482`; plain from a non-local address `483`.
+4. Waits per call (shared `mail` with POP3) and per address (`nntp`): password not checked during a wait;
+   3 failures end the session; the 1 s delay of every `AUTHINFO PASS` answer (fake timer).
+5. Scanner reports by POP3 3.2 point 6 (BBS-138): bad user, no_pass after `AUTHINFO USER`, no_login without,
+   one per connection, `login_fail` besides, none on shutdown/ban/revocation; `AUTH_MAX` from the connect,
+   `STARTTLS` does not restart it; `TLS_WAIT_MAX`.
+6. Error count: before login only the login resets it, after it every `2xx`/`3xx` (BBS-137).
+7. Groups: only rubrics with visible bulletins (`DL`, `H` out, PNs never), `hide_rubrics`, prefix, lower case,
+   a rubric outside `[A-Z0-9]{1,8}` left out; at most 500.
+8. Article numbers = `MSGID`, stable over two sessions and a restart; `GROUP` count/low/high; empty group.
+9. `ARTICLE/HEAD/BODY/STAT` by number and by message-id; trashed in between → `423`/`430`; a PN BID → `430`.
+10. Rendering: the POP3 rendering tests (dot-stuffing, CRLF, flowed 79, charsets, RFC 2047, attachments,
+    header injection, file names) once through `ARTICLE`; `Newsgroups`, `Path`, `Distribution`, `Xref`.
+11. `OVER`/`XOVER`/`HDR`: fields of `OVERVIEW.FMT`, no TAB/CR/LF in a value, `:bytes`/`:lines` equal the
+    rendering, `max_over` cut.
+12. Wildmat: `bbs.*`, `!bbs.test*,bbs.*`, a pathological pattern within a time limit, too long → `501`.
+13. Reading changes nothing: after `ARTICLE` of every article the DB rows (new, flag, marks) are unchanged.
+14. `POST` → `440`, not an error; `IHAVE`/`MODE STREAM` → `500`, counted.
+15. Line limits: 513-byte line, bare CR, non-ASCII in a command, three long lines.
+16. `STARTTLS`: pipelined input after it dropped (injection test); second `STARTTLS` `502`.
+17. Logs: no password, no `AUTHINFO PASS` line, no hash.
+18. DB off: `403`, no exception; exception in the newsfeed ends only the session.
+
+Security system (fake with the real API names, then once with the real engine):
+
+19. `register_service('nntp', …)`, line in group `mail`; `accept` false → no greeting; `check_data` once, an
+    HTTP first line closes; a ban during a session ends it.
+20. Setup checks with object `nntp`; audit `cfg_set`, `allow_plain`, also with the security system off.
+21. Fail closed with a raising stub for accept, check_data, allow, allow_tx, login_wait, login_wait_ip, the
+    UserDB, verify_password.
+22. Revocation: `mail_access` off ends a running NNTP and POP3 session of the call.
+23. Local-only and M1: `MAILSRV NNTP ON` refused over radio/AXIP/NET/ROM/Telnet; PRP `SET_CONFIG` refused.
+
+Integration (real socket on 127.0.0.1, port 10093+n, in a test copy, free ports from the Testwache pool):
+
+24. `nntplib` is gone in Python 3.13: an own small client in the test (socket + lines) for login, `LIST`,
+    `GROUP`, `OVER`, `ARTICLE`, `QUIT`; on 3.8–3.12 additionally `nntplib`.
+25. Connection limits, idle timeout (shortened), shutdown order, config change at runtime (port, on → off),
+    POP3 and NNTP at the same time.
+26. TLS with a test certificate made in the test: `STARTTLS`, then `CAPABILITIES`, then `AUTHINFO`.
+
+Manual (TestBBS, local machine only): Thunderbird and slrn against 127.0.0.1:10095 – subscribe, read, mark read
+in the reader, restart PoPT, the newsrc still fits.
+
+## 12. Open questions for the review
+
+1. **Read only or also posting (coordination):** (a) version 1 read only, posting later after its own review;
+   (b) posting in version 1 with the rules of section 10. Recommendation (a): read only is a small, safe step
+   (nothing goes on radio from TCP), posting needs the radio side (charset, size, distributor, daily limit) and
+   one more security look.
+2. **Group per rubric or per distributor and rubric:** `bbs.amsat` (recommended, like the BOX list) or
+   `bbs.ww.amsat`, `bbs.dl.amsat` (more groups, a reader sees the distributor in the name).
+3. **One access switch or two:** `mail_access` for POP3 and NNTP (recommended, one password, one switch) or a
+   new UserDB field `news_access` (DEV-UserDB).
+4. **Anonymous reading from localhost** (no login, only from local addresses): not in version 1
+   (recommended: one way to log in for all mail servers; bulletins are public on radio, but who reads is not).
+5. **`NEWNEWS`:** not offered in version 1 (readers use `GROUP` + `OVER`); a time-indexed query over all rubrics
+   is expensive under the forward's DB lock.
+6. **Security review:** DEV-Security, please check 6.3 (read amplification, wildmat) and whether `nntp` needs a
+   `per_service` value of its own for the rule `flood`.

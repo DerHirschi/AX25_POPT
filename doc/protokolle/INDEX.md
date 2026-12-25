@@ -100,6 +100,7 @@ Converse TCP, station identification and `//` commands, MCast, games.
 | – | BBS SID `[PoPTBOX-…]` and PoPT forward additions | `bbs/` | `bbs_forward.md` | see FBB forward above | DEV-BBS |
 | – | BBS forward negotiation FWDNEG (PRIO 58e) | – (**planned**, not built yet) | `bbs_fwdneg.md` | draft (BBS>DOKU-10), spec before code; open: draft place in the GUI, `PATH` in the offer; tests by DEV-Testwache missing | DEV-BBS |
 | – | BBS POP3 server (personal mail, RFC 1939; N158) | – (**planned**, not built yet) | `bbs_pop3.md` | draft (KOORDINATION>BBS-119), spec before code; review DEV-Security; open: shared service key for NNTP/SMTP, user sets mail password at the BOX, `dele_mode` default; tests by DEV-Testwache missing | DEV-BBS |
+| – | BBS NNTP server (bulletins, RFC 3977; N158) | – (**planned**, not built yet) | `bbs_nntp.md` | draft (KOORDINATION>BBS-139), spec before code; review DEV-Security; open: read only or posting, group naming, access switch | DEV-BBS |
 
 ## 3. Procedure
 
