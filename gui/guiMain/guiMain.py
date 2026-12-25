@@ -475,16 +475,24 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         self._GuiTasker.quit = True
         self._splash_exit_start()               # GUI-71, never raises
         self.core_boot.close_sound()            # R63 S2: the core waits for its own sound thread
-        if getattr(self, 'dw_monitor', None) is not None:
-            self.dw_monitor.stop()          # R40: no more polls of the program manager
-        self.monFrame.sysMsg_to_monitor_task(self._getTabStr('mon_end_msg1'))
-        """"""
-        self.toplevel_manager.destroy_win()
-        """"""
+        # R65 (GUI-2): a step that raises does not stop the shutdown - saving and close_core always follow
+        for step in (lambda: self.dw_monitor.stop() if getattr(self, 'dw_monitor', None) is not None else None,
+                     lambda: self.monFrame.sysMsg_to_monitor_task(self._getTabStr('mon_end_msg1')),
+                     self.toplevel_manager.destroy_win):
+            try:
+                step()          # dw_monitor.stop (R40: no more polls of the program manager), end line, windows
+            except Exception:
+                logger.exception('GUI: Closing GUI: a closing step failed, closing anyway')
         logger.info('GUI: Closing GUI: Save GUI Vars & Parameter.')
-        self.save_all_data(save_cfg=False)      # close_popt() saves the config once
+        try:
+            self.save_all_data(save_cfg=False)  # close_popt() saves the config once
+        except Exception:                       # R65 (GUI-2): PoPT closes and saves the config in any case
+            logger.exception('GUI: Closing GUI: saving the GUI state failed, closing anyway')
         logger.info('GUI: Closing GUI: Closing Ports.')
-        self.monFrame.sysMsg_to_monitor_task('Closing Ports.')
+        try:
+            self.monFrame.sysMsg_to_monitor_task('Closing Ports.')
+        except Exception:
+            pass                                # only a monitor line
         self.core_boot.close_core()             # close_popt() in its own thread
 
     def _save_GUIvars(self):
@@ -549,11 +557,17 @@ class PoPT_GUI_Main(GuiAlarmMixin):
     def save_all_data(self, save_cfg=True):
         """ GUI state into the config; save_cfg: then hand the main config to the background
         writer. False at shutdown: close_popt() saves it once (CONFIG-24, no double pickling). """
-        self.monFrame.sysMsg_to_monitor_task('Autosave')
-        self._save_pacman()
-        self._save_GUIvars()
-        self._save_pw_pos()
-        self.guiChannels.save_Channel_Vars()
+        try:
+            self.monFrame.sysMsg_to_monitor_task('Autosave')
+        except Exception:
+            pass                                # only a monitor line, the saving follows
+        # R65 (GUI-2): each part on its own - one that fails (a Tk error at shutdown) does not cost the others,
+        # and never the shutdown itself (_destroy_win goes on to close_core)
+        for part in (self._save_pacman, self._save_GUIvars, self._save_pw_pos, self.guiChannels.save_Channel_Vars):
+            try:
+                part()
+            except Exception:
+                logger.exception(f'GUI: saving {getattr(part, "__name__", part)} failed, the rest is saved')
         # K2 part C (CONFIG>GUI-8, B5): write the GUI state now, not only with the next autosave;
         # non-blocking, the writer keeps only the newest snapshot per file
         if save_cfg:
@@ -716,13 +730,15 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         if side_h > 0:
             guiCfg['gui_parm_side_pan_ratio'] = self._side_pw.sashpos(0) / side_h
 
-        if not self._mon_mode:
+        # R65 (GUI-2): only with all three text panes (two sashes); a pane missing (monitor mode left unevenly)
+        # keeps the stored ratios instead of raising on quit
+        if not self._mon_mode and len(self._pw.panes()) >= 3:
             pw_h = self._pw.winfo_height()
             if pw_h > 0:
-                text_ratios = []
-                for pan_id in range(2):
-                    text_ratios.append(self._pw.sashpos(pan_id) / pw_h)
-                guiCfg['gui_parm_text_pan_ratio'] = tuple(text_ratios)
+                try:
+                    guiCfg['gui_parm_text_pan_ratio'] = tuple(self._pw.sashpos(pan_id) / pw_h for pan_id in range(2))
+                except tk.TclError:
+                    logger.warning('GUI: text pane positions not read, the stored ones are kept')
 
         guiCfg['gui_parm_main_height'] = main_h
         guiCfg['gui_parm_main_width']  = main_w
@@ -1228,12 +1244,14 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         else:
             self._save_pw_pos()
             if txtWin_pos_cfg == (1, 0, 2):
-                self._pw.remove(self._TXT_upper_frame)
-
+                frame = self._TXT_upper_frame
             elif txtWin_pos_cfg == (1, 2, 0):
-                self._pw.remove(self._TXT_lower_frame)
+                frame = self._TXT_lower_frame
             else:
-                self._pw.remove(self._TXT_mid_frame)
+                frame = self._TXT_mid_frame
+            # R65 (GUI-2): a second call without monitor mode in between finds the pane gone already
+            if str(frame) in [str(p) for p in self._pw.panes()]:
+                self._pw.remove(frame)
 
     def _switch_monitor_mode(self):
         self._switch_mon_mode()
