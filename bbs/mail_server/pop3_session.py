@@ -16,9 +16,9 @@ from collections import namedtuple
 
 from bbs.mail_server import mail_auth
 from bbs.mail_server.maildrop import MaildropOff, dot_stuff, top_lines
-from bbs.mail_server.mail_net import host, is_local
+from bbs.mail_server.mail_net import is_local, norm_ip
 from bbs.mail_server.mail_tls import tls_context
-from cfg.log_helpers import log_throttled
+from cfg.log_helpers import log_throttled, mask_host
 from cfg.logger_config import logger
 
 Reply = namedtuple('Reply', 'data close delay starttls')
@@ -258,7 +258,7 @@ class Pop3Session:
 
     def _fail(self, call: str, reason: str, count=True) -> Reply:
         self.login_fails += 1
-        logger.info(f"POP3: login {call if call != '?' else '-'} from {host(self.ip)} refused")
+        logger.info(f"POP3: login {call if call != '?' else '-'} from {mask_host(norm_ip(self.ip))} refused")
         if count:
             self.ctx.sec.login_fail(self.ip, call if call != '?' else '', reason, attempt=self.login_fails)
         if self.login_fails >= MAX_LOGIN_FAILS:
@@ -293,7 +293,7 @@ class Pop3Session:
                           f'POP3: maildrop not readable ({type(ex).__name__})')
             return _reply(E_NO_DROP)
         sec.login_ok(self.ip, call)
-        logger.info(f'POP3: login {call} from {host(self.ip)} ok')
+        logger.info(f'POP3: login {call} from {mask_host(norm_ip(self.ip))} ok')
         self.call, self.drop, self.state, self.logged_in = call, drop, TRANSACTION, True
         self.fingerprint = self.ctx.auth.fingerprint(call)
         count = len(drop)
