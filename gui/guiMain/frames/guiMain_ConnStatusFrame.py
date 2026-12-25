@@ -1,5 +1,6 @@
 import datetime
 import tkinter as tk
+import tkinter.font as tkfont
 from tkinter import ttk
 
 from cfg.constant import COLOR_MAP, FONT_STAT_BAR, STATION_TYPS, STAT_BAR_TXT_CLR, STAT_BAR_CLR, \
@@ -9,6 +10,7 @@ from fnc.str_fnc import get_time_delta, get_strTab
 from cfg.popt_config import POPT_CFG
 from gui.guiMain.frames import status_next as sn
 from gui.gui_classes.guiCL_tooltip import Tooltip
+from gui.guiMain.frames.guiMain_ChBtnFrame import UNPROVEN_MARK, fit_text, unproven_tip
 from gui.guiMain.ui_access import channel_snap, core_call, core_query, mirror_of, snapshot
 
 
@@ -104,6 +106,10 @@ class ConnStatusBar(ttk.Frame):
                                )
         name_label.pack()
         name_label.bind('<Button-1>', self._toplevelMng.open_user_db_win)
+        # R65: the call (and so name, type ...) came from the node's answer: '?' and why in the tooltip
+        self._name_label = name_label
+        self._unproven = False
+        Tooltip(name_label, lambda: unproven_tip() if self._unproven else '', focus=False)
         qth_label = tk.Label(qth_f,
                              textvariable=self._stat_info_qth_var,
                              bg=bg,
@@ -293,6 +299,9 @@ class ConnStatusBar(ttk.Frame):
         """
         # if self.stat_info_status_var.get() != _status:
         #     self.stat_info_status_var.set(_status)
+        self._unproven = bool(conn is not None and conn.get('call_unproven'))
+        if self._unproven:
+            name = unproven_name(name, tkfont.Font(font=self._name_label.cget('font')))
         if self._stat_info_name_var.get() != name:
             self._stat_info_name_var.set(name)
         if self._stat_info_qth_var.get() != qth:
@@ -352,3 +361,9 @@ class ConnStatusBar(ttk.Frame):
         else:
             self._stat_info_encoding_var.set('UTF-8')
     # ================================
+
+
+def unproven_name(name: str, font) -> str:
+    """ R65: the name with UNPROVEN_MARK, never wider than the name alone (the status line keeps its width at
+        1280x720): shortened with '…' before the mark when needed """
+    return fit_text(name + UNPROVEN_MARK, font, font.measure(name), keep=UNPROVEN_MARK)

@@ -22,6 +22,7 @@ class ChBtnFrame(ttk.Frame):
         self._ch_alarm            = False
         self._comp_marks          = {}      # ch -> (Label, (text, bg)) of the compression mark (sketch 22.12.)
         self._full_text           = {}      # ch -> text the button stands for (shown shortened when narrow)
+        self._unproven            = {}      # ch -> True: the call ends with UNPROVEN_MARK (call_unproven, R65)
         # ================================
         self._init_ch_btn_frame()
 
@@ -84,7 +85,9 @@ class ChBtnFrame(ttk.Frame):
                     btn_txt = 'L>' + btn_txt
                 elif is_pipe:
                     btn_txt = 'P>' + btn_txt
-                self._show_text(i, btn_txt)
+                # R65: a call taken from the node's answer ('*** Connected to ...') is not proven yet: '?' after it
+                self._unproven[i] = bool((states.get(i) or {}).get('call_unproven'))
+                self._show_text(i, btn_txt + (UNPROVEN_MARK if self._unproven[i] else ''))
                 self._set_comp_mark(i, comp_mark((states.get(i) or {}).get('comp')))
                 if i == self._gui_root.channel_index:
                     if is_link:
@@ -157,13 +160,16 @@ class ChBtnFrame(ttk.Frame):
         btn, var = self._con_btn_dict[ch]
         pad = btn.winfo_fpixels(str(btn.cget('padx'))) + btn.winfo_fpixels(str(btn.cget('bd')))
         shown = fit_text(self._full_text.get(ch, str(ch)), tkfont.Font(font=btn.cget('font')),
-                         int(btn.winfo_width() - 2 * pad - 2))
+                         int(btn.winfo_width() - 2 * pad - 2), keep=UNPROVEN_MARK if self._unproven.get(ch) else '')
         if var.get() != shown:
             var.set(shown)
 
     def _tip_text(self, ch: int) -> str:
         full = self._full_text.get(ch, '')
-        return full if self.shown_text(ch) != full else ''
+        lines = [full] if self.shown_text(ch) != full else []
+        if self._unproven.get(ch):
+            lines.append(unproven_tip())
+        return '\n'.join(lines)
 
     def shown_text(self, ch: int) -> str:
         """ what the button of a channel shows now (tests) """
@@ -204,10 +210,27 @@ class ChBtnFrame(ttk.Frame):
         self._gui_root.get_ch_var(ch_index=ch_id).new_data_tr = state
 
 
-def fit_text(text: str, font, room: int) -> str:
-    """ text, or its start with '…' when it is wider than room px; the whole text before the first layout """
+UNPROVEN_MARK = '?'
+
+
+def unproven_tip() -> str:
+    """ R65: the tooltip of a call with UNPROVEN_MARK """
+    from cfg.popt_config import POPT_CFG
+    from fnc.str_fnc import get_strTab
+    return get_strTab('call_unproven_tip', POPT_CFG.get_guiCFG_language())
+
+
+def fit_text(text: str, font, room: int, keep: str = '') -> str:
+    """ text, or its start with '…' when it is wider than room px; the whole text before the first layout.
+    keep: an end that stays when shortened (the '?' of an unproven call, R65) """
     if room <= 1 or font.measure(text) <= room:
         return text
+    if keep and text.endswith(keep):
+        body = text[:-len(keep)]
+        for end in range(len(body) - 1, 0, -1):
+            if font.measure(body[:end] + '…' + keep) <= room:
+                return body[:end] + '…' + keep
+        return body[:1] + keep
     for end in range(len(text) - 1, 0, -1):
         if font.measure(text[:end] + '…') <= room:
             return text[:end] + '…'
