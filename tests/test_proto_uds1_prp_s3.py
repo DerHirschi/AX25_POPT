@@ -1,0 +1,324 @@
+"""
+PRIO 91 UDS1 S3 (OPT 29): independent tests of DEV-Testwache, written from the specs only
+(doc/protokolle/userdb_sync.md 2, 3.1, 3.1a, 3.2, 5; prp.md 2, 2.2, 2.3, 3.7a) and the test interface
+tests/prp_uds1_link.py. The hub is driven the way the PRP tests of DEV-PRP drive it (SyncHub, SyncPartners,
+SyncState). Byte budgets of the user (KOORDINATION, "extremely data saving"): UDS1 without frame - nothing new
+<= 90 B, one field <= 115 B, 100 x 2 fields <= 1000 B, 500 x 2 fields <= 4.5 KiB; the OPT 29 frame adds <= 24 B per
+frame. Parts <= 2 KB. Parts not built yet skip. Calls invented (MD<n>xxx), no user data.
+"""
+import os
+import unittest
+
+from cfg_tmpdir import TmpDataDirMixin
+
+
+def _have():
+    try:
+        import tests.prp_uds1_link  # noqa: F401
+        from UserDB.sync import keys, session, state  # noqa: F401
+        from prp.prp_userdb_sync import PRPUserDBSync  # noqa: F401
+        return True
+    except ImportError:
+        return False
+
+
+HAVE = _have()
+WHY = 'UDS1 S3 (OPT 29 and the sync hub) not built here'
+FEND, FESC = 0x8D, 0x8F
+FLAG = b'\x8d\x81'
+OPT_UDS = 29
+PART_MAX = 2048
+T0 = 1798000000.0
+
+
+def crc16_ccitt_false(data: bytes) -> int:
+    """ prp.md 2: polynomial 0x1021, init 0xFFFF, no reflection, XorOut 0 - written here, not taken from the code """
+    crc = 0xFFFF
+    for byte in data:
+        crc ^= byte << 8
+        for _ in range(8):
+            crc = ((crc << 1) ^ 0x1021) & 0xFFFF if crc & 0x8000 else (crc << 1) & 0xFFFF
+    return crc
+
+
+def unescape(payload: bytes) -> bytes:
+    out, i = bytearray(), 0
+    while i < len(payload):
+        b = payload[i]
+        if b == FESC:
+            nxt = payload[i + 1]
+            out.append({0x9B: FESC, 0x92: FEND}[nxt])
+            i += 2
+        else:
+            out.append(b)
+            i += 1
+    return bytes(out)
+
+
+def parse_frame(frame: bytes) -> dict:
+    """ prp.md 2, read independently: flag, OPT (bit 0-5 id, 6 F1, 7 F2), LEN little endian (escaped length),
+        payload, CRC low byte first over OPT + LEN + escaped payload """
+    assert frame[:2] == FLAG, frame[:4]
+    opt = frame[2]
+    length = frame[3] | frame[4] << 8
+    payload = frame[5:5 + length]
+    crc = frame[5 + length] | frame[6 + length] << 8
+    assert len(frame) == 7 + length, (len(frame), length)
+    return {'opt': opt & 0x3F, 'f1': bool(opt & 0x40), 'f2': bool(opt & 0x80), 'len': length, 'raw': payload,
+            'crc_ok': crc == crc16_ccitt_false(frame[2:5 + length]), 'msg': unescape(payload)}
+
+
+class Clock:
+    def __init__(self, t=T0):
+        self.t = t
+
+    def __call__(self):
+        return self.t
+
+
+@unittest.skipUnless(HAVE, WHY)
+class Base(TmpDataDirMixin, unittest.TestCase):
+    def setUp(self):
+        super().setUp()
+        from UserDB.UserDBmain import UserDB
+        from UserDB.sync import keys, session, state
+        from tests.prp_uds1_link import PrpEnd, Link
+        self.clock = Clock()
+        self.dbs, self.hubs = {}, {}
+        for name, call in (('a', 'MD1AAA'), ('b', 'MD2BBB')):
+            db = UserDB()
+            partners = keys.SyncPartners(os.path.join(os.getcwd(), f'{name}_keys.json'))
+            st = state.SyncState(os.path.join(os.getcwd(), f'{name}_sync.json'))
+            self.hubs[call] = session.SyncHub(db, partners, st, own_calls=lambda c=call: [c], clock=self.clock,
+                                              audit=lambda *a, **k: None)
+            self.dbs[call] = db
+        self.ha, self.hb = self.hubs['MD1AAA'], self.hubs['MD2BBB']
+        self.ha.partners.set_partner('MD2BBB')
+        self.hb.partners.set_partner('MD1AAA')
+        self.a, self.b = PrpEnd('MD1AAA', self.ha), PrpEnd('MD2BBB', self.hb)
+        self.link = Link(self.a, self.b)
+
+    def put(self, who, **fields):
+        self.dbs['MD2BBB'].update(who, fields, 'U', ts=int(self.clock()) - 100, create=True)
+
+    def fill(self, n):
+        for i in range(n):
+            self.put('MD%d%s' % (3 + i % 6, ''.join(chr(65 + (i // 26 ** k) % 26) for k in range(3))),
+                     name='Name%d' % i, qth='Ort%d' % i)
+
+    def login(self):
+        self.a.we_logged_in = True
+        self.b.peer_logged_in = True
+        self.link.task()
+
+    def frames(self, call=None):
+        return [(c, parse_frame(f)) for c, f in self.link.wire if call is None or c == call]
+
+    def msgs(self, call=None):
+        return [p['msg'] for _c, p in self.frames(call)]
+
+    def fetch(self, full=True):
+        self.ha.fetch('MD2BBB', full=full)
+        self.link.pump()
+
+
+# ===================================================================== prp.md 2: frame and escaping (OPT 29)
+class FrameTest(Base):
+    def test_every_frame_is_opt29_f1_no_lzhuf_crc_right(self):
+        self.fill(40)
+        self.login()
+        self.fetch()
+        self.assertGreaterEqual(len(self.link.wire), 2)
+        for call, p in self.frames():
+            with self.subTest(call=call):
+                self.assertEqual((p['opt'], p['f1'], p['f2']), (OPT_UDS, True, False))
+                self.assertTrue(p['crc_ok'])
+                self.assertTrue(p['msg'].startswith(b'UDS1 '))
+                self.assertLessEqual(len(p['msg']), 4096)              # 3.1a: at most 4 KB per message
+                self.assertNotIn(FEND, p['raw'])                     # no raw 0x8D in the payload
+                i = p['raw'].find(bytes([FESC]))
+                while i >= 0:                                        # 0x8F only before 0x92 / 0x9B
+                    self.assertIn(p['raw'][i + 1], (0x92, 0x9B))
+                    i = p['raw'].find(bytes([FESC]), i + 2)
+
+    def test_one_message_per_frame(self):
+        self.fill(5)
+        self.login()
+        self.fetch()
+        for msg in self.msgs():
+            self.assertEqual(msg.count(b'UDS1 '), 1, msg[:60])
+
+    def test_escaped_bytes_survive(self):
+        """ a value with the bytes 0x8D / 0x8F (UTF-8 of I-acute C3 8D, I-diaeresis C3 8F) goes over the wire escaped and arrives
+            unchanged (prp.md 2 escaping; userdb_sync.md 2.2 UTF-8) """
+        self.put('MD5ESC', name='\u00cdigo\u00cf', qth='\u00cfle \u00cd')
+        self.login()
+        self.fetch()
+        (rev,) = self.ha.reviews()
+        self.assertEqual(self.ha.apply(rev['id'])[0], '')
+        ent = self.dbs['MD1AAA'].get_entry('MD5ESC', add_new=False)
+        self.assertEqual((ent.Name, ent.QTH), ('\u00cdigo\u00cf', '\u00cfle \u00cd'))
+        msg = b''.join(self.msgs('MD2BBB'))
+        raw = b''.join(p['raw'] for _c, p in self.frames('MD2BBB'))
+        if FEND in msg or FESC in msg:                       # z=1 may hide them; then nothing to escape
+            self.assertGreater(len(raw), len(msg))
+
+
+# ===================================================================== 3.1a / 3.7a: who may
+class GateTest(Base):
+    def test_no_login_nothing_sent_nothing_taken(self):
+        self.fill(3)
+        self.link.task()                                     # no login in either direction
+        self.ha.fetch('MD2BBB', full=True)
+        self.link.pump()
+        self.assertEqual(self.link.wire, [])
+        self.assertEqual(self.ha.reviews(), [])
+
+    def test_frame_without_login_goes_nowhere(self):
+        """ 3.7a: without a login an OPT 29 frame is dropped, not even given to the hub """
+        self.fill(3)
+        self.login()
+        self.fetch()
+        data_frames = [f for c, f in self.link.wire if c == 'MD2BBB']
+        self.a.we_logged_in = False
+        self.b.peer_logged_in = False
+        self.link.task()
+        before = len(self.ha.reviews())
+        for f in data_frames:
+            self.a.rx(f)                                     # replayed DATA after the logout
+        self.assertEqual(len(self.ha.reviews()), before)
+
+    def test_req_without_right_refused(self):
+        self.fill(3)
+        self.b.right = False
+        self.login()
+        self.fetch()
+        self.assertFalse(any(m.startswith(b'UDS1 DATA') for m in self.msgs('MD2BBB')))
+        self.assertEqual(self.ha.reviews(), [])
+
+    def test_req_right_check_error_counts_as_no(self):
+        def broken(call, function):
+            raise RuntimeError('rights')
+        self.fill(3)
+        self.b.prp_rights.is_function_allowed = broken
+        self.login()
+        self.fetch()
+        self.assertFalse(any(m.startswith(b'UDS1 DATA') for m in self.msgs('MD2BBB')))
+
+    def test_req_needs_the_peer_login_here(self):
+        """ a REQ counts only if the peer logged in HERE: b logged in at a (not a at b) - a's REQ is refused """
+        self.fill(3)
+        self.b.we_logged_in = True
+        self.a.peer_logged_in = True
+        self.link.task()
+        self.ha.fetch('MD2BBB', full=True)
+        self.link.pump()
+        self.assertFalse(any(m.startswith(b'UDS1 DATA') for m in self.msgs('MD2BBB')))
+
+    def test_not_partner_nak(self):
+        self.fill(3)
+        self.hb.partners = type(self.hb.partners)(os.path.join(os.getcwd(), 'empty_keys.json'))
+        self.login()
+        self.fetch()
+        out = self.msgs('MD2BBB')
+        self.assertTrue(out and all(not m.startswith(b'UDS1 DATA') for m in out))
+        self.assertTrue(any(m.startswith(b'UDS1 NAK') and b'why=not-partner' in m for m in out), out)
+        for m in out:
+            self.assertNotIn(b'Name', m)                     # a NAK never carries data
+
+    def test_old_version_or_other_software_gets_nothing(self):
+        from tests.prp_uds1_link import PrpEnd, Link
+        for kw in ({'peer_version': '2.126.1'}, {'software': 'TNN'}):
+            with self.subTest(**kw):
+                a = PrpEnd('MD1AAA', self.ha, **kw)
+                link = Link(a, self.b)
+                a.we_logged_in = self.b.peer_logged_in = True
+                link.task()
+                self.ha.fetch('MD2BBB', full=True)
+                link.pump()
+                self.assertEqual(link.wire, [])
+
+
+# ===================================================================== 3.1 / 3.2: preview first
+class PreviewTest(Base):
+    def test_fetch_applies_nothing_before_apply(self):
+        self.put('MD5ABC', name='Erika', qth='Musterstadt')
+        self.login()
+        self.fetch()
+        self.assertIsNone(self.dbs['MD1AAA'].get_entry('MD5ABC', add_new=False))      # only the preview
+        (rev,) = self.ha.reviews()
+        self.assertEqual(self.ha.apply(rev['id'])[0], '')
+        self.assertEqual(self.dbs['MD1AAA'].get_entry('MD5ABC', add_new=False).Name, 'Erika')
+
+    def test_offer_only_into_the_preview(self):
+        self.dbs['MD1AAA'].update('MD5OFR', {'qth': 'Neustadt'}, 'U', ts=int(T0) - 100, create=True)
+        self.login()
+        self.ha.offer('MD2BBB')
+        self.link.pump()
+        self.assertIsNone(self.dbs['MD2BBB'].get_entry('MD5OFR', add_new=False))
+        self.assertTrue(self.hb.reviews())
+
+    def test_link_down_drops_nothing_applied(self):
+        self.fill(3)
+        self.login()
+        self.fetch()
+        self.ha.link_down('MD2BBB')
+        self.assertIsNone(self.dbs['MD1AAA'].get_entry('MD3AAA', add_new=False))
+
+
+# ===================================================================== 5.1 parts, user byte budgets
+class BudgetTest(Base):
+    def payload_bytes(self):
+        return sum(len(m) for m in self.msgs())
+
+    def frame_extra(self):
+        return [len(f) - len(p['msg']) for (_c, f), (_c2, p) in zip(self.link.wire, self.frames())]
+
+    def check_frames(self):
+        for extra in self.frame_extra():
+            self.assertLessEqual(extra, 24)
+
+    def test_nothing_new_at_most_90(self):
+        self.login()
+        self.fetch(full=False)
+        self.assertTrue(any(b' n=0' in m for m in self.msgs('MD2BBB')))
+        self.assertLessEqual(self.payload_bytes(), 90, self.msgs())
+        self.check_frames()
+
+    def test_one_field_at_most_115(self):
+        self.put('MD5ABC', qth='Neustadt')
+        self.login()
+        self.fetch()
+        self.assertLessEqual(self.payload_bytes(), 115, self.msgs())
+        self.check_frames()
+
+    def test_100_x_2_at_most_1000(self):
+        self.fill(100)
+        self.login()
+        self.fetch()
+        self.assertLessEqual(self.payload_bytes(), 1000)
+        self.check_frames()
+
+    def test_500_x_2_at_most_4_5_kib_and_parts_2kb(self):
+        self.fill(500)
+        self.login()
+        self.fetch()
+        self.assertLessEqual(self.payload_bytes(), 4608)
+        for m in self.msgs('MD2BBB'):
+            self.assertLessEqual(len(m), PART_MAX, m[:80])
+        self.check_frames()
+        (rev,) = self.ha.reviews()
+        self.assertEqual(rev['n'], 1000)                     # 500 entries x 2 fields, nothing lost in the parts
+
+    def test_parts_numbered_and_complete(self):
+        self.fill(500)
+        self.login()
+        self.fetch()
+        heads = [m.split(b'\n', 1)[0].split(b' ') for m in self.msgs('MD2BBB')]
+        parts = [next(x for x in h if x.startswith(b'p=')) for h in heads]
+        total = len(parts)
+        self.assertEqual(parts, [b'p=%d/%d' % (i + 1, total) for i in range(total)])
+
+
+if __name__ == '__main__':
+    unittest.main()
