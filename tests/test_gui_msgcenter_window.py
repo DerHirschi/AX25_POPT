@@ -31,6 +31,10 @@ class FakeFacade:
     def __init__(self, get_bbs, own_calls=None, clock=time.time):
         self.get_bbs = get_bbs
 
+    def own_call(self):
+        """ the old path's own call (R65 B2: the window asks its facade, never the BBS object) """
+        return (self.get_bbs().get_pms_cfg() or {}).get('user', '')
+
     def folders(self):
         return [{'id': 'pms_in', 'parent': 'pms', 'count': 2, 'new': 1},
                 {'id': 'drafts', 'parent': 'pms', 'count': 1, 'new': None},
@@ -95,18 +99,22 @@ class _Base(unittest.TestCase):
         patch = mock.patch('bbs.bbs_center_facade.BbsCenterRead', FakeFacade)
         patch.start()
         self.addCleanup(patch.stop)
-        patch = mock.patch.multiple(cw.MessageCenter, FALLBACK_READ=FakeFacade,      # R62b: the old path's seam
-                                    FALLBACK_WRITE=__import__('bbs.bbs_center_write', fromlist=['x']).BbsCenterWrite,
-                                    FALLBACK_BBS=lambda root: root.get_PH_mainGUI().get_bbs)    # R63 c
+        # the old path's seam (R62b, R65 B2): the test builds the old facades of DEV-BBS on its BBS object
+        self.read_cls = FakeFacade
+        from bbs.bbs_center_write import BbsCenterWrite
+
+        def facades(_root_win):
+            get_bbs = lambda: self.bbs      # noqa: E731
+            return self.read_cls(get_bbs), BbsCenterWrite(get_bbs)
+        patch = mock.patch.object(cw.MessageCenter, 'FALLBACK', staticmethod(facades))
         patch.start()
         self.addCleanup(patch.stop)
         self.bbs = mock.Mock(spec=['get_pms_cfg', 'set_in_msg_notNew'])
         self.bbs.get_pms_cfg.return_value = {'user': 'MD1HST'}
-        handler = SimpleNamespace(get_bbs=lambda: self.bbs)
         self.manager = SimpleNamespace(MSG_Center_win=None, newPMS_MSG_win=None)
         from gui_fake_client import CoreRowsClient
         self.root_win = SimpleNamespace(main_win=self.root, style=ttk.Style(self.root), style_name='default',
-                                        get_PH_mainGUI=lambda: handler, toplevel_manager=self.manager, text_size=10,
+                                        toplevel_manager=self.manager, text_size=10,
                                         ui_client=CoreRowsClient(dict))
 
     def open(self):

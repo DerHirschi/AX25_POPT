@@ -94,14 +94,17 @@ class TestReadDelay(_Read):
         self.pump(win, until=lambda: self.writer.set_new.called)
         self.writer.set_new.assert_called_once_with('2_MD2BBS', False)
 
-    def test_without_write_facade_the_old_way(self):
+    def test_without_write_facade_the_dot_stays(self):
+        """ R65 S2 rest B2: the old way set the mail read on the BBS object itself; without a write facade (no
+            client) nothing is set, the window never reaches the BBS """
         win = self.open_with(0.0)
         win._write_facade = None
         win._list.selection_set('0')
         win.update()
-        self.pump(win, until=lambda: self.bbs.set_in_msg_notNew.called)
-        self.bbs.set_in_msg_notNew.assert_called_once_with('2_MD2BBS')
-        self.assertEqual(_w.cell(win, '0', 'new'), '')
+        self.wait(win, 0.2)
+        self.bbs.set_in_msg_notNew.assert_not_called()
+        self.assertEqual(_w.cell(win, '0', 'new'), cw.NEW_MARK)
+        self.assertFalse(hasattr(win, '_get_bbs') or hasattr(win, '_mark_read'))
 
     def test_refused_keeps_the_dot(self):
         self.writer.set_new.return_value = (False, 'mail not found')

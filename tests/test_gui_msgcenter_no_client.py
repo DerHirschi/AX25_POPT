@@ -1,6 +1,6 @@
 """R62b BBS-146: the message center without the facade (no bbs.msg_list, no client) imports nothing of the BBS and
 shows an empty window with the hint 'no answer from the core'; the write buttons stay grey. The old HoldRunner path
-is only the seam FALLBACK_READ / FALLBACK_WRITE (test_gui_msgcenter_window). Needs a display (xvfb). MD<n>xxx only.
+is only the seam FALLBACK (test_gui_msgcenter_window). Needs a display (xvfb). MD<n>xxx only.
 """
 import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
 import ast
@@ -18,7 +18,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 class TestNoClient(tw._Base):
     def setUp(self):
         super().setUp()
-        patch = mock.patch.multiple(cw.MessageCenter, FALLBACK_READ=cw.NoClientRead, FALLBACK_WRITE=None)
+        patch = mock.patch.object(cw.MessageCenter, 'FALLBACK', None)       # R65 B2: NoClientRead, no writer
         patch.start()
         self.addCleanup(patch.stop)
 
@@ -39,7 +39,7 @@ class TestNoBbsImport(unittest.TestCase):
         self.assertEqual(sorted(m for m in mods if m == 'bbs' or m.startswith('bbs.')), [])
 
     def test_no_client_read_fails_every_read(self):
-        read = cw.NoClientRead(lambda: None)
+        read = cw.NoClientRead()
         for name in ('folders', 'list', 'read', 'rubrics', 'queue_partners', 'route_why', 'status'):
             with self.subTest(name=name), self.assertRaises(cw.NoClient):
                 getattr(read, name)()

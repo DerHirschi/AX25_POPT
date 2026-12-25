@@ -6,7 +6,7 @@ It replaces the old MSG center with its two levels of tabs (F1, F6).
 Data: over the core facade DEV-BBS' slow queries (port_model.PortRead, R55 KOORDINATION>GUI-174), asked from the
 Tk thread, the answer comes with job_done.result; a failed read shows its reason in the window. Without that module
 (no client) the window stays empty with the hint 'no answer from the core' (R62b: no import of the BBS here); the
-old helper thread path of a HoldRunner stays as the seam FALLBACK_READ / FALLBACK_WRITE of the tests.
+old helper thread path of a HoldRunner stays as the seam FALLBACK of the tests (R65 B2).
 Writing (delete, hold, star, archive ...) comes with the write
 facade of DEV-BBS; until it is there those buttons stay grey and say so in their tooltip.
 Composing stays in the compose window BBS_newMSG: reply, forward, drafts and templates open it filled in, with
@@ -199,9 +199,9 @@ class NoClient(Exception):
 
 
 class NoClientRead:
-    """ FALLBACK_READ without a client (R62b BBS-146): every read fails with NoClient, the window says so """
+    """ the read facade without a client (R62b BBS-146): every read fails with NoClient, the window says so """
 
-    def __init__(self, _get_bbs=None):
+    def __init__(self):
         pass
 
     def __getattr__(self, name):
@@ -214,10 +214,10 @@ class NoClientRead:
 
 
 class MessageCenter(PoPTToplevel):
-    FALLBACK_READ = NoClientRead        # without bbs.msg_list (no client); tests set the old read facade here
-    FALLBACK_WRITE = None               # ... and its write facade (None: the write buttons stay grey)
-    FALLBACK_BBS = None                 # ... and f(root_win) -> getter of the BBS object they read (R63 c: the window
-                                        # itself holds no core handler any more; None: no BBS)
+    # without bbs.msg_list (no client): f(root_win) -> (read facade, write facade or None). None: NoClientRead and
+    # no writer (the window says 'no connection', the write buttons stay grey). Only tests set the old facades of
+    # DEV-BBS here; the window itself never reaches the BBS object (R65 S2 rest B2)
+    FALLBACK = None
 
     def __init__(self, root_win, folder: str = 'pms_in'):
         super().__init__(root_win, size=WIN_SIZE, offset=(20, 20), manager_attr='MSG_Center_win')
@@ -229,8 +229,6 @@ class MessageCenter(PoPTToplevel):
         self.style_name = getattr(root_win, 'style_name', '')
         self.text_size = text_size_cfg(getattr(root_win, 'text_size', DEF_TEXTSIZE))
         self.toplevel_manager = root_win.toplevel_manager
-        find_bbs = type(self).FALLBACK_BBS
-        self._bbs_getter = find_bbs(root_win) if callable(find_bbs) else None
         core_call(root_win, 'alarm.reset', name='pms_mail')     # S2: the mail alarm goes off (no client: nothing)
         # S2 (order 8): DEV-BBS' names over the facade; without the module the old facades on the BBS object
         self._port = has_query('bbs.msg_list')
@@ -238,9 +236,8 @@ class MessageCenter(PoPTToplevel):
             self._facade = pm.PortRead(root_win, self)
             self._write_facade = pm.PortWriter(root_win, self.after)
         else:
-            self._facade = self.FALLBACK_READ(self._get_bbs)
-            write_cls = self.FALLBACK_WRITE
-            self._write_facade = write_cls(self._get_bbs) if write_cls is not None else None
+            make = type(self).FALLBACK
+            self._facade, self._write_facade = make(root_win) if callable(make) else (NoClientRead(), None)
         self._runner = HoldRunner(name='MsgCenterGui')
         self._poll_id = self._refresh_id = None
         self._read_timer = None             # GUI-163: the pending 'mark read' of the selected mail
@@ -278,10 +275,6 @@ class MessageCenter(PoPTToplevel):
         """ main window: the forward alarm was reset (as the old center had it) """
         if not self._closing:
             self._refresh_tree()
-
-    def _get_bbs(self):
-        getter = self._bbs_getter
-        return getter() if callable(getter) else None
 
     def _writer(self):
         """ the write facade of DEV-BBS, None until it is there """
@@ -908,17 +901,7 @@ class MessageCenter(PoPTToplevel):
             # the way of the button 'read/unread' (write facade set_new); the counts follow in _marked_read
             self._run_write([('set_new', (row['bid'], False))],
                             on_done=lambda res, err: self._marked_read(row, res, err))
-        else:
-            self._submit(self._mark_read, row, on_done=lambda res, err: self._marked_read(row, res, err))
-
-    def _mark_read(self, row: dict):
-        """ helper thread, without the write facade: a read mail is no longer new (as the old center did) """
-        bbs = self._get_bbs()
-        setter = getattr(bbs, 'set_in_msg_notNew', None)
-        if callable(setter) and row.get('bid'):
-            setter(row['bid'])
-            return True, ''
-        return False, ''
+        # without a write facade (no client) the mail keeps its dot: the window never sets it on the BBS itself
 
     def _marked_read(self, row: dict, result, error):
         """ Tk thread: the dot of the row goes, the counts of the tree and the status line follow """
@@ -1074,10 +1057,9 @@ class MessageCenter(PoPTToplevel):
     def _own_call(self) -> str:
         if self._port:
             return self._facade.own_call()      # bbs.compose_cfg (user), asked again every few seconds
-        bbs = self._get_bbs()
         try:
-            return str((bbs.get_pms_cfg() or {}).get('user', '')) if bbs is not None else ''
-        except AttributeError:
+            return str(self._facade.own_call() or '')       # the old facade of a test; NoClientRead: no client
+        except (NoClient, AttributeError, TypeError):
             return ''
 
     def _compose(self, action: str):
