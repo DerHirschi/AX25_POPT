@@ -25,9 +25,6 @@
  "gui/bbs_gui/bbs_settings/guiBBS_MailBeacon_Settings.py": {
   "POPT_CFG_read": 1
  },
- "gui/bbs_gui/bbs_settings/guiBBS_Passive_Settings.py": {
-  "runtime_import": 1
- },
  "gui/bbs_gui/bbs_settings/guiBBS_Settings_Main.py": {
   "POPT_CFG_read": 1
  },
