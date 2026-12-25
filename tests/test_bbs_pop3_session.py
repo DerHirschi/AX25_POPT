@@ -363,6 +363,27 @@ class TestAuthDeadline(unittest.TestCase):
         self.assertTrue(self.closed)
         self.assertEqual(len(ctx.sec.kinds('report')), 1)
 
+    def test_limits_while_waiting_for_tls(self):
+        """ L4b (BBS-136): after '+OK Begin TLS' a handshake that never ends still meets the limits; the close
+        sends no plain text into the handshake """
+        from bbs.mail_server import pop3_conn
+        c, ctx = self.conn()
+        c.tls_wait = True                   # as after '+OK Begin TLS'
+        sent = len(self.sent)
+        self.now[0] += 59
+        c.tick(self.now[0])
+        self.assertFalse(self.closed)       # within idle_auth: the handshake may still come
+        self.now[0] += 2
+        c.tick(self.now[0])
+        self.assertTrue(self.closed)
+        self.assertEqual(len(self.sent), sent)
+        self.assertEqual(len(ctx.sec.kinds('report')), 1)
+        c, _ctx = self.conn(idle_auth=600)
+        c.tls_wait = True
+        self.now[0] += pop3_conn.AUTH_MAX + 600 + 1
+        c.tick(self.now[0])
+        self.assertTrue(self.closed)
+
     def test_logged_in_not_affected(self):
         from bbs.mail_server import pop3_conn
         c, _ctx = self.conn()

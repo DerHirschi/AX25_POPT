@@ -98,22 +98,29 @@ class Pop3Conn:
         if self.closed:
             return
         now = self._clock() if now is None else now
-        if self.waiting is not None or self.tls_wait:
+        if self.waiting is not None:
             return
         trans = self.session.state == ps.TRANSACTION
         idle = float(self.ctx.cfg.get('idle_trans' if trans else 'idle_auth', 600 if trans else 60))
+        # L4b (KOORDINATION>BBS-136): the limits hold while waiting for the TLS handshake too; then the line is in
+        # the middle of a handshake, so it is closed without the plain -ERR
         if now - self.last > idle or now - self.started > SESSION_MAX:
-            self._send(E_TIMEOUT)
-            self._close('timeout')
+            self._time_up('timeout')
             return
         if self.session.state == ps.AUTHORIZATION and now - self.started > max(AUTH_MAX, idle):
-            self._send(E_TIMEOUT)
-            self._close('auth_deadline')
+            self._time_up('auth_deadline')
+            return
+        if self.tls_wait:
             return
         if trans and now - self._checked >= RECHECK_EVERY:
             self._checked = now
             if not self.ctx.auth.still_allowed(self.session.call, self.session.fingerprint):
                 self.revoke()
+
+    def _time_up(self, reason: str):
+        if not self.tls_wait:
+            self._send(E_TIMEOUT)
+        self._close(reason)
 
     def tls_ready(self):
         """ the handshake after STLS is done: AUTHORIZATION from the start (RFC 2595 4) """
