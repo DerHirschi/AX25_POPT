@@ -999,6 +999,10 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "core.tnc_emu_ui_port"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "core.wizard.access_wizard"
     },
     {

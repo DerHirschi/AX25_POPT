@@ -408,7 +408,6 @@
   "runtime_import": 2
  },
  "gui/settings/port_settings/tnc2emu_model.py": {
-  "POPT_CFG_read": 1,
   "runtime_import": 4
  },
  "gui/settings/prp_ui_section.py": {
