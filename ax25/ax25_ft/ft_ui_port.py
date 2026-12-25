@@ -5,16 +5,18 @@ uses ft_offer / ft.send of core/ui_port/ft_port.py.
 
     query   ft.rows               running and queued transfers (ft_status.active_rows), at most ROWS_MAX
     query   ft.asks               open accept questions (ft_ask.pending), at most ROWS_MAX
-    query   ft.history            {ok, reason, entries}: the FT history, newest first, at most ROWS_MAX
+    query   ft.history (admin)    {ok, reason, entries}: the FT history with local paths, newest first, at most ROWS_MAX
     query   ft.uploads (slow)     {share_enabled, upload_enabled, uploads}: the upload quarantine, at most ROWS_MAX
     query   ft.paths (admin)      folders of this computer for 'open folder'
-    command ft.ask_available(flag), ft.answer(ask_id, accept|deny), ft.abort(key), ft.pause(key),
+    command ft.ask_available(flag, front), ft.answer(ask_id, accept|deny), ft.abort(key), ft.pause(key),
             ft.wait(key, seconds)                                                       (operator)
     command ft.answer_remember(ask_id, always|never), ft.remember_call(call, allow), ft.history_clear(),
             ft.upload_discard(call, name)       write config or files: admin, with an audit line
 
 Tk-free; imports only core.ui_port and the standard library at import time, the FT modules in the handlers.
 """
+import re
+
 from core.ui_port.commands import command
 from core.ui_port.jobs import JobFailed
 from core.ui_port.queries import query
@@ -27,6 +29,7 @@ CALL_MAX = 12
 WAIT_MAX = 3600                 # send pause of a running transfer, seconds
 ANSWERS_OPERATOR = ('accept', 'deny')
 ANSWERS_REMEMBER = ('always', 'never')      # they write the FT config: admin (ft.answer_remember)
+FRONT_RE = re.compile(r'[A-Za-z0-9_-]{1,40}')
 
 
 def _audit(name: str, text: str):
@@ -82,10 +85,11 @@ def _ft_asks(core):
     return _rows(ft_ask.pending())
 
 
-@query('ft.history', role='operator', local_only=True)
+@query('ft.history', role='admin', local_only=True)
 def _ft_history(core):
     """ {ok, reason, entries}: the FT history, newest first (read from its file once, then from memory). A read
-        error is a reason, never an exception to the GUI """
+        error is a reason, never an exception to the GUI. admin: each entry has the local path of the received
+        file (Security-291 K1; before any network use 'path' goes for lower roles) """
     from ax25.ax25_ft import ft_history
     try:
         entries = ft_history.entries()
@@ -145,11 +149,16 @@ def _ft_log_file() -> str:
     return ''
 
 
-@command('ft.ask_available', role='operator', local_only=True, args={'flag': bool})
-def _ft_ask_available(core, flag):
-    """ the accept bar of a front end is there (True) or gone (False): questions wait for an answer """
+@command('ft.ask_available', role='operator', local_only=True, args={'flag': bool, 'front': str})
+def _ft_ask_available(core, flag, front):
+    """ the accept bar 'front' (an id of the front end) is there (True, said again within ft_ask.FRONT_LEASE_S)
+        or gone (False): while one is there, questions wait for an answer. A front end that breaks away without
+        False counts as gone after the lease (Security-291 K2) """
+    if not FRONT_RE.fullmatch(front or ''):
+        raise ValueError('front: 1-40 of A-Z a-z 0-9 _ -')
     from ax25.ax25_ft import ft_ask
-    ft_ask.set_available(flag)
+    if not ft_ask.front_end(front, flag):
+        raise JobFailed('ft_too_many_fronts')
 
 
 @command('ft.answer', role='operator', local_only=True, args={'ask_id': int, 'choice': str})

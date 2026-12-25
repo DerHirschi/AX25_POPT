@@ -201,6 +201,32 @@ class TestAskBar(TkCase):
         bar.destroy()
         self.assertFalse(ft_ask.available())
 
+    def test_bar_says_it_is_there_again_within_the_lease(self):
+        """ the bar renews ft.ask_available(True) with its own id every HEARTBEAT_S (inside the core's lease), never
+            after it is gone (SECURITY>FILETRANSFER-20 K2) """
+        from gui.ft import guiFT_AskBar
+        self.assertLess(guiFT_AskBar.HEARTBEAT_S, ft_ask.FRONT_LEASE_S / 2)
+        clock = [500.0]
+        with Facade() as facade, mock.patch.object(guiFT_AskBar.time, 'monotonic', lambda: clock[0]):
+            bar = guiFT_AskBar.AskBar(self.tk, owner='main')
+            said = lambda: [c for c in facade.calls if c[0] == 'ft.ask_available']
+            self.assertEqual(len(said()), 1)
+            front = said()[0][1]['front']
+            bar.refresh(1)
+            self.assertEqual(len(said()), 1)                    # not yet
+            clock[0] += guiFT_AskBar.HEARTBEAT_S
+            bar.refresh(1)
+            self.assertEqual(said()[-1][1], {'flag': True, 'front': front})
+            self.assertEqual(len(said()), 2)
+            bar.destroy()
+            self.assertEqual(said()[-1][1], {'flag': False, 'front': front})
+            clock[0] += guiFT_AskBar.HEARTBEAT_S
+            bar.hide()                                          # a late call after destroy
+            self.assertEqual(len(said()), 3)
+            other = guiFT_AskBar.AskBar(self.tk, owner='main')
+            self.assertNotEqual(said()[-1][1]['front'], front)  # each bar its own id
+            other.destroy()
+
     def test_node_call_cannot_be_remembered(self):
         from gui.ft.guiFT_AskBar import AskBar
         with Facade():

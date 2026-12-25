@@ -2,7 +2,9 @@
 Accept bar for incoming files (DEV-FileTransfer S6, SKIZZE_FT_GUI section 3): not modal, above the QSO of the
 channel shown (DEV-GUI hooks it into QsoFrame; GUI>FILETRANSFER-1). Also used in the details of the FT manager.
 
-    bar = AskBar(parent, owner)     creating one tells the core that questions can be answered (ft.ask_available);
+    bar = AskBar(parent, owner)     creating one tells the core that questions can be answered (ft.ask_available
+                                    with the bar's own id; show / hide / refresh say it again every HEARTBEAT_S,
+                                    so a bar that dies without a word counts as gone after the core's lease);
                                     owner: the main window (its facade client, gui/guiMain/ui_access)
     bar.show(ask)                   ask: one question of the query ft.asks; refreshes the countdown
     bar.hide()                      both also map / unmap the bar with the geometry manager the parent used
@@ -13,6 +15,8 @@ Buttons: accept / always from <call> / refuse / never from <call>. 'Always' and 
 call is not checked (via a node, R17 MUSS-1); they write the FT config, so they go as ft.answer_remember (admin),
 accept / refuse as ft.answer (operator). No timer of its own: the caller refreshes (tasker / after()).
 """
+import itertools
+import time
 import tkinter as tk
 from tkinter import ttk
 
@@ -21,6 +25,10 @@ from fnc.str_fnc import get_strTab
 from gui.ft import ft_view
 from gui.guiMain import ui_access
 from gui.settings.port_settings.common import show_state
+
+
+HEARTBEAT_S = 10                # well inside the core's lease (ax25_ft/ft_ask.FRONT_LEASE_S, 30 s)
+_bar_numbers = itertools.count(1)
 
 
 def pending_ask(asks, ch_index):
@@ -35,6 +43,9 @@ class AskBar(ttk.Frame):
     def __init__(self, parent, owner=None, on_answer=None, **kw):
         ttk.Frame.__init__(self, parent, padding=(8, 4), **kw)
         self._owner = owner
+        self._front = f'askbar{next(_bar_numbers)}'
+        self._said = 0.0                # monotonic time of the last ft.ask_available(True)
+        self._gone = False
         self._on_answer = on_answer
         self._lang = POPT_CFG.get_guiCFG_language()
         self._ask = None
@@ -52,7 +63,7 @@ class AskBar(ttk.Frame):
             btn.grid(row=2, column=col, sticky='w', padx=(0, 6), pady=(4, 0))
             self._btns[choice] = btn
         self.columnconfigure(3, weight=1)
-        ui_access.core_call(self._owner, 'ft.ask_available', flag=True)
+        self._keep_alive(force=True)
         self.bind('<Destroy>', self._on_destroy, add='+')
 
     def _get(self, key):
@@ -60,13 +71,24 @@ class AskBar(ttk.Frame):
 
     def _on_destroy(self, event=None):
         if event is None or event.widget is self:
-            ui_access.core_call(self._owner, 'ft.ask_available', flag=False)
+            self._gone = True
+            ui_access.core_call(self._owner, 'ft.ask_available', flag=False, front=self._front)
+
+    def _keep_alive(self, force: bool = False):
+        """ tell the core again that this bar can answer (its lease runs out otherwise) """
+        if self._gone:
+            return                      # destroyed: never there again
+        now = time.monotonic()
+        if force or now - self._said >= HEARTBEAT_S:
+            self._said = now
+            ui_access.core_call(self._owner, 'ft.ask_available', flag=True, front=self._front)
 
     @property
     def ask(self):
         return self._ask
 
     def show(self, ask):
+        self._keep_alive()
         if not ask:
             self.hide()
             return
@@ -94,6 +116,7 @@ class AskBar(ttk.Frame):
                                           state='normal' if ask['direct'] else 'disabled')
 
     def hide(self):
+        self._keep_alive()
         self._ask = None
         self._shown = None
         self._set_visible(False)

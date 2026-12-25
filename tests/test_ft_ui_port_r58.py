@@ -33,7 +33,7 @@ except ImportError:
     from test_ui_port_s2_facade import fake_core
     from ui_port_area_check import AreaContract
 
-NEW_QUERIES = {'ft.rows': 'operator', 'ft.asks': 'operator', 'ft.history': 'operator', 'ft.uploads': 'operator',
+NEW_QUERIES = {'ft.rows': 'operator', 'ft.asks': 'operator', 'ft.history': 'admin', 'ft.uploads': 'operator',
                'ft.paths': 'admin'}
 NEW_COMMANDS = {'ft.ask_available': 'operator', 'ft.answer': 'operator', 'ft.answer_remember': 'admin',
                 'ft.remember_call': 'admin', 'ft.history_clear': 'admin', 'ft.upload_discard': 'admin',
@@ -61,7 +61,7 @@ class TestFtUiPortContract(AreaContract, unittest.TestCase):
     """ core/ui_port/REGISTRIEREN.md 3: names, docs, roles, local_only, plain answers over the wire """
     MODULE = 'ax25.ax25_ft.ft_ui_port'
     AREA = 'ft'
-    SAMPLE_ARGS = {'flag': True, 'ask_id': 1, 'choice': 'deny', 'call': 'MD1ABC', 'allow': True, 'name': 'a.bin',
+    SAMPLE_ARGS = {'flag': True, 'front': 'askbar1', 'ask_id': 1, 'choice': 'deny', 'call': 'MD1ABC', 'allow': True, 'name': 'a.bin',
                    'key': 1, 'seconds': 0}
 
     def make_core(self):
@@ -122,6 +122,68 @@ class TestRows(unittest.TestCase):
         with Facade() as facade:
             self.assertEqual(set(facade.core_query('main', 'ft.paths')),
                              {'download_dir', 'upload_root', 'share_root', 'log_file'})
+
+
+class TestSecurityKann(unittest.TestCase):
+    """ SECURITY>FILETRANSFER-20 / KOORDINATION: K1 ft.history admin, K2 front ends one by one with a lease,
+        K3 no bool where a number is wanted """
+
+    def setUp(self):
+        ft_ask.clear()
+        self.addCleanup(ft_ask.clear)
+
+    def test_k1_history_with_paths_only_for_admin(self):
+        entries = [dict(time=1.0, name='a.txt', path='/home/sysop/dl/a.txt')]
+        with mock.patch.object(ft_history, 'entries', return_value=entries):
+            with Facade(role='operator') as facade:
+                self.assertIsNone(facade.core_query('main', 'ft.history'))
+            with Facade() as facade:
+                self.assertEqual(facade.core_query('main', 'ft.history')['entries'][0]['path'], '/home/sysop/dl/a.txt')
+
+    def test_k2_each_front_end_on_its_own(self):
+        with Facade(role='operator') as facade:
+            self.assertTrue(facade.run('ft.ask_available', {'flag': True, 'front': 'askbar1'})[0])
+            self.assertTrue(facade.run('ft.ask_available', {'flag': True, 'front': 'askbar2'})[0])
+            self.assertTrue(facade.run('ft.ask_available', {'flag': True, 'front': 'askbar2'})[0])     # again
+            self.assertTrue(facade.run('ft.ask_available', {'flag': False, 'front': 'askbar1'})[0])
+            self.assertTrue(ft_ask.available())                 # askbar2 is still there
+            self.assertTrue(facade.run('ft.ask_available', {'flag': False, 'front': 'askbar2'})[0])
+            self.assertFalse(ft_ask.available())
+            self.assertTrue(facade.run('ft.ask_available', {'flag': False, 'front': 'never_seen'})[0])
+            for bad in ('', 'a/b', 'x' * 41, 'bar 1', 'bär'):
+                self.assertFalse(facade.run('ft.ask_available', {'flag': True, 'front': bad})[0], bad)
+            self.assertFalse(facade.run('ft.ask_available', {'flag': True})[0])       # the id is required
+        self.assertFalse(ft_ask.available())
+
+    def test_k2_a_front_end_that_breaks_away_runs_out(self):
+        """ True and then nothing (crash, lost link): after the lease the headless rule applies again """
+        clock = [1000.0]
+        with mock.patch.object(ft_ask, '_now', lambda: clock[0]), Facade() as facade:
+            facade.run('ft.ask_available', {'flag': True, 'front': 'askbar7'})
+            clock[0] += ft_ask.FRONT_LEASE_S - 1
+            self.assertTrue(ft_ask.available())
+            clock[0] += 2
+            self.assertFalse(ft_ask.available())
+            req = ft_ask.request('MD1ABC', True, 'a.txt', 10, 'AutoBin', 1, 0, 60)
+        self.assertIsNone(req)                                  # no one to ask: the headless policy decides
+
+    def test_k2_bounded(self):
+        with Facade() as facade:
+            for n in range(ft_ask.MAX_FRONTS):
+                self.assertTrue(facade.run('ft.ask_available', {'flag': True, 'front': f'bar{n}'})[0])
+            self.assertEqual(facade.run('ft.ask_available', {'flag': True, 'front': 'one_more'}),
+                             (False, 'ft_too_many_fronts'))
+
+    def test_k3_bool_is_no_number(self):
+        """ refused by the facade's argument check (core/ui_port/commands check_args: an int is never a bool) """
+        ft = transfer()
+        with Facade({1: connection(1, ft)}) as facade:
+            for name, args in (('ft.wait', {'key': id(ft), 'seconds': True}), ('ft.wait', {'key': True, 'seconds': 5}),
+                               ('ft.abort', {'key': False}), ('ft.pause', {'key': True}),
+                               ('ft.answer', {'ask_id': True, 'choice': 'deny'}),
+                               ('ft.answer_remember', {'ask_id': True, 'choice': 'never'})):
+                self.assertFalse(facade.run(name, args)[0], (name, args))
+        self.assertEqual(ft.got, [])
 
 
 class TestAnswer(unittest.TestCase):
