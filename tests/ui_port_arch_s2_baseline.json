@@ -78,11 +78,8 @@
  "gui/aprs/guiAPRS_wx_win.py": {
   "runtime_import": 1
  },
- "gui/aprs/wx_stats_client.py": {
-  "runtime_import": 1
- },
  "gui/aprs/wx_view_model.py": {
-  "runtime_import": 4
+  "runtime_import": 2
  },
  "gui/automation/guiDxMode.py": {
   "POPT_CFG_read": 2,
@@ -318,14 +315,11 @@
  "gui/plots/guiLiveConnPath.py": {
   "POPT_CFG_read": 1
  },
- "gui/plots/statistic/facade_hub.py": {
-  "runtime_import": 1
- },
  "gui/plots/statistic/fmt.py": {
   "runtime_import": 1
  },
  "gui/plots/statistic/model.py": {
-  "runtime_import": 3
+  "runtime_import": 1
  },
  "gui/plots/statistic/panels.py": {
   "runtime_import": 1
@@ -386,13 +380,13 @@
   "runtime_import": 2
  },
  "gui/route_audit/model.py": {
-  "runtime_import": 4
+  "runtime_import": 3
  },
  "gui/route_audit/report_dlg.py": {
   "runtime_import": 1
  },
  "gui/route_audit/window.py": {
-  "runtime_import": 6
+  "runtime_import": 5
  },
  "gui/routing/check_model.py": {
   "runtime_import": 1
