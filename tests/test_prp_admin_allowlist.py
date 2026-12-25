@@ -183,7 +183,7 @@ class TestAllowListPRPExtras(_AllowListBase):
         self.check.side_effect = lambda *a, **kw: (a[1], [], [])
         self._set('bbs_main', self.cfg.get_CFG_by_key('bbs_main'))
         self.assertEqual(self.check.call_args[1].get('extra_local'),
-                         frozenset({'conn_script', 'web_bl_dist', 'guest_sp_sysop'}))
+                         frozenset({'conn_script', 'web_bl_dist', 'guest_sp_sysop', 'udb_get_enabled'}))
 
 
 if __name__ == '__main__':

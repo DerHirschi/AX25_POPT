@@ -328,7 +328,9 @@ class TestLocalOnlyFields(TmpDataDirMixin, unittest.TestCase):
                            # SECURITY>BBS-12: web bulletin distributors only by the sysop on site
                            ('bbs_main.web_bl_dist', ['WW']), ('bbs_main', {'web_bl_dist': ['WW']}),
                            # guest exception (MUSS, guest without login): only on site
-                           ('bbs_main.guest_sp_sysop', True), ('bbs_main', {'guest_sp_sysop': True})):
+                           ('bbs_main.guest_sp_sysop', True), ('bbs_main', {'guest_sp_sysop': True}),
+                           # UDB GET (PRIO 91 S3f): only on site
+                           ('bbs_main.udb_get_enabled', True), ('bbs_main', {'udb_get_enabled': True})):
             ret = self._set(key, value)
             self.assertEqual(ret['status'], 'error', key)
             self.assertIn('locally only', ret['reason'], key)
@@ -475,7 +477,7 @@ class TestLocalOnlyFieldsFromSchema(unittest.TestCase):
         'beacon_tasks': {'text_filename'},
         'aprs_ais': {'ais_host'},
         'mcast_cfg': {'mcast_axip_list'},
-        'bbs_main': {'axip_add', 'conn_script', 'web_bl_dist', 'guest_sp_sysop'},
+        'bbs_main': {'axip_add', 'conn_script', 'web_bl_dist', 'guest_sp_sysop', 'udb_get_enabled'},
         '1wire_cfg': {'device_path'},
     }
 

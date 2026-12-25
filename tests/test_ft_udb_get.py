@@ -410,3 +410,22 @@ class TestBbsSwitch(unittest.TestCase):
         for key in ('bbs_lbl_udb_get_enabled', 'bbs_tip_udb_get_enabled'):
             self.assertEqual(len(STR_TABLE[key]), 11, key)
         self.assertIn('bbs_main.udb_get_enabled', repr(bbs._ALL))
+
+
+class TestSwitchOnlyOnSite(unittest.TestCase):
+    """ KOORDINATION: udb_get_enabled like guest_sp_sysop - an import never switches it on, PRP never sets it """
+
+    def test_import_never_switches_on(self):
+        from cfg import cfg_transfer as T
+        for local, file_value, expected in ((False, True, False), ({}, True, False), (True, True, True),
+                                            (True, False, False)):
+            with self.subTest(local=local, file=file_value):
+                old = local if isinstance(local, dict) else {'udb_get_enabled': local}
+                new = {'udb_get_enabled': file_value, 'user': 'MD1BBS'}
+                for path in T.IMPORT_NEVER_SWITCHED_ON['bbs_main']:
+                    T._never_switched_on(old, new, path)
+                self.assertEqual((new['udb_get_enabled'], new['user']), (expected, 'MD1BBS'))
+
+    def test_prp_local_only(self):
+        from prp.prp_admin.prp_admin_modules import cfg_rules_const as R
+        self.assertIn('udb_get_enabled', R._LOCAL_ONLY_FIELDS['bbs_main'])
