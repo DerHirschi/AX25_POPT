@@ -111,7 +111,7 @@ class TestLageTab(TestWindow):
         tab._update_fix()
         self.assertEqual(str(tab._fix_btn.cget('state')), 'normal')
         with mock.patch('gui.security.tab_lists.messagebox.askyesno', return_value=False) as ask, \
-                mock.patch.object(self.win, 'submit') as submit:
+                mock.patch.object(self.win, 'do') as submit:             # R63 C: security.* commands
             tab._todo_fix()
         ask.assert_called_once()
         submit.assert_not_called()                                               # "no" changes nothing
