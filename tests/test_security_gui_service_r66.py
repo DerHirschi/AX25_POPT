@@ -4,7 +4,7 @@ the remote GUI listener (doc/protokolle/fern_gui.md 2, 4.1-4.3, 9).
 
 - login_fail bans an address after 3 per hour, like web_sys; addresses on the protect list (127.0.0.1, SSH tunnel)
   are never banned - there the brake per account waits after 3 failures, also for an unknown call;
-- token_reuse and ticket_bad: rule gui_token, warn;
+- token_reuse and ticket_bad: rule gui_misuse, warn;
 - never behind a reverse proxy: a trusted proxy entry for 'gui' is dropped, X-Forwarded-For is never believed;
 - the brake per account never gives way: a full table of waiting calls does not push out a real account, the new
   call waits too, with one notice.
@@ -43,8 +43,9 @@ class TestRules(unittest.TestCase):
                          {'count': 3, 'window': 3600, 'mode': 'ban'})
         login = built['login_fail'].at('gui')
         self.assertEqual((login.count, login.window, login.mode), (3, 3600, 'ban'))
-        token = built['gui_token']
-        self.assertEqual((set(token.events), set(token.services), token.mode), ({'token_reuse', 'ticket_bad'}, {'gui'}, 'warn'))
+        token = built['gui_misuse']
+        self.assertEqual((set(token.events), set(token.services), token.mode),
+                         ({'token_reuse', 'ticket_bad'}, {'gui'}, 'warn'))
         self.assertIn('gui', built['http_abuse'].services)
 
     def test_event_kinds_line_and_group(self):
@@ -55,8 +56,8 @@ class TestRules(unittest.TestCase):
 
     def test_texts_in_every_language(self):
         from cfg import string_tab_security as tab
-        for key in ('sec_svc_gui', 'sec_kind_token_reuse', 'sec_kind_ticket_bad', 'sec_rule_gui_token',
-                    'sec_rule_help_gui_token', 'sec_ntc_login_table_full'):
+        for key in ('sec_svc_gui', 'sec_kind_token_reuse', 'sec_kind_ticket_bad', 'sec_rule_gui_misuse',
+                    'sec_rule_help_gui_misuse', 'sec_ntc_login_table_full'):
             self.assertIn(key, tab._DE_EN, key)
             self.assertEqual(len(tab._OTHER.get(key, ())), 9, key)          # nl .. es: no English stand-ins
             texts = tab.STR_TABLE_SECURITY[key]
@@ -208,7 +209,7 @@ class TestEngine(unittest.TestCase):
             self.clock.add(1)
         self.eng.pump()
         self.assertFalse(self.eng.bans.is_banned(IP_A))
-        self.assertTrue(any(a.get('rule') == 'gui_token' for a in self.eng._alerts))
+        self.assertTrue(any(a.get('rule') == 'gui_misuse' for a in self.eng._alerts))
 
     def test_full_table_raises_one_notice(self):
         self.eng = make_engine(self.clock, self.dir)

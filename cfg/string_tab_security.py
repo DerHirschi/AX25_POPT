@@ -167,8 +167,8 @@ _DE_EN = {
     'sec_rule_not_whitelisted': ('Zugriffe außerhalb der Whitelist', 'Access outside the whitelist'),
     'sec_rule_mcast_new_member': ('Neue MCast-Mitglieder', 'New MCast members'),
     'sec_rule_http_abuse': ('Fehlerhafte Web-Anfragen', 'Bad web requests'),
-    'sec_rule_gui_token': ('Fern-GUI: Token oder Ticket falsch benutzt', 'Remote GUI: token or ticket misused'),
-    'sec_rule_help_gui_token': (
+    'sec_rule_gui_misuse': ('Fern-GUI: Token oder Ticket falsch benutzt', 'Remote GUI: token or ticket misused'),
+    'sec_rule_help_gui_misuse': (
         ('Fern-GUI: ein Token auf einer anderen Verbindung als seiner eigenen oder ein falsches, verbrauchtes oder '
          'fremdes Ereignis-Ticket. Meist ein verwirrter Client, selten ein gestohlenes Token. Vorgabe: warnen.'),
         ('Remote GUI: a token on another connection than its own, or a wrong, used or foreign event ticket. Mostly a '
@@ -5188,7 +5188,7 @@ _OTHER = {
         'Віддалений GUI: недійсний квиток подій',
         'GUI remota: ticket de eventos no válido',
     ),
-    'sec_rule_gui_token': (
+    'sec_rule_gui_misuse': (
         'Remote GUI: token of ticket verkeerd gebruikt',
         'GUI distante : jeton ou ticket mal utilisé',
         'Vzdálené GUI: token nebo lístek zneužit',
@@ -5199,7 +5199,7 @@ _OTHER = {
         'Віддалений GUI: токен або квиток використано неправильно',
         'GUI remota: token o ticket mal usado',
     ),
-    'sec_rule_help_gui_token': (
+    'sec_rule_help_gui_misuse': (
         'Remote GUI: een token op een andere verbinding dan de eigen, of een fout, gebruikt of vreemd ticket. Meestal een verwarde client. Standaard: waarschuwen.',
         'GUI distante : un jeton sur une autre connexion que la sienne, ou un ticket faux, utilisé ou étranger. Le plus souvent un client confus. Par défaut : avertir.',
         'Vzdálené GUI: token na jiném než vlastním spojení nebo chybný, použitý či cizí lístek. Většinou zmatený klient. Výchozí: varovat.',

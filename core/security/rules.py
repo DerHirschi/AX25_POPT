@@ -69,7 +69,7 @@ KNOWN_SERVICES = ('ax25', 'axip', 'mcast', 'tnc_emu', 'pipe', 'telnet', 'sys_log
                   'aprs_srv',                # APRS server for clients (DEV-APRS PRIO 74), off by default, read only
                   'pop3', 'nntp', 'smtp',    # mail servers of the BBS (DEV-BBS, spec bbs_pop3 6.13); nntp/smtp
                                              # prepared keys only, no server yet
-                  'gui')                     # remote GUI listener (doc/protokolle/fern_gui.md, R66 S3.1), off by default
+                  'gui')                     # remote GUI listener (fern_gui.md, R66 S3.1), off by default
 # Mail servers (spec bbs_pop3 6.1/6.13): one key per server for lines, rules, events and bans; the login brake per
 # call is shared over MAIL_GROUP (one mail password for all three: separate waits would give three times the tries)
 MAIL_SERVICES = ('pop3', 'nntp', 'smtp')
@@ -154,7 +154,7 @@ RULE_DEFS = {
         'per_service': {'web_sys': {'count': 10, 'window': 60},    # user N47 (F1): warn, lower limit
                         'gui': {'count': 10, 'window': 60}},       # remote GUI (S3.1): like web_sys
     },
-    'gui_token': {                           # remote GUI (fern_gui 4.2/4.3): a token or ticket used where it does not
+    'gui_misuse': {                          # remote GUI (fern_gui 4.2/4.3): a token or ticket used where it does not
         'events': ('token_reuse', 'ticket_bad'),     # belong - a stolen token or a confused client; warn only
         'services': ('gui',),
         'count': 3, 'window': 600, 'mode': 'warn',
