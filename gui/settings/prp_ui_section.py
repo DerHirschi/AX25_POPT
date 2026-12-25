@@ -218,8 +218,11 @@ class PRPUISection(ttk.LabelFrame):
         if err:
             self._say(self._get(err), error=True)
             return False
+        # KANN 2 (SECURITY>PRP-53): the field is cleared once the key goes to the store, set or not (a refused key
+        # is entered again); a key that does not parse stays for the correction, it went nowhere
+        self.key_var.set('')
+
         def saved():
-            self.key_var.set('')
             self._say(self._get('prp_ui_saved').format(f'{own} - {peer}'))
             self.refresh()
         return self._run('set_key', (own, peer, key), saved)

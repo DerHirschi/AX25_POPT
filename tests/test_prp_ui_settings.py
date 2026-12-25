@@ -76,11 +76,12 @@ class SectionTest(unittest.TestCase):
         self.sec.key_var.set('zu kurz')
         self.assertFalse(self.sec.save_key())
         self.assertEqual(self.sec.msg.cget('text'), STR_TABLE['prp_ui_err_key'][0])
+        self.assertEqual(self.sec.key_var.get(), 'zu kurz')     # did not parse: went nowhere, stays to correct
         self.sec.key_var.set(format_key(KEY))
         with mock.patch.object(self.store, 'set_key', side_effect=OSError('disk')):
             self.assertFalse(self.sec.save_key())
         self.assertIn('OSError', self.sec.msg.cget('text'))
-        self.assertEqual(self.sec.key_var.get(), format_key(KEY))      # kept for a second try
+        self.assertEqual(self.sec.key_var.get(), '')      # KANN 2: cleared, set or not
 
     def test_load_save_mode(self):
         self.sec.load({'ui_enabled': True, 'ui_mode': 'passive'})

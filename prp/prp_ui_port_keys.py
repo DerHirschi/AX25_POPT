@@ -27,6 +27,7 @@ from prp.prp_ui.ui_const import norm_call, parse_key
 
 PAIRS_MAX = 200          # pairs in one answer (the list of the settings page)
 CALL_MAX = 9             # 'MD1ABC-15'
+CALL_RAW_MAX = CALL_MAX + 16    # the call as given, spaces around it included (stripped below)
 SECRET_MAX = 64          # 32 hex digits with separators ('1a2b-3c4d-…' is 39)
 
 
@@ -40,7 +41,7 @@ def _pair(name: str, own, peer):
     """ -> (own, peer) normalised; ValueError naming the argument, never its value beyond the call """
     out = []
     for arg, call in (('own', own), ('peer', peer)):
-        if not isinstance(call, str) or len(call) > SECRET_MAX or len(call.strip()) > CALL_MAX:
+        if not isinstance(call, str) or len(call) > CALL_RAW_MAX or len(call.strip()) > CALL_MAX:
             raise ValueError(f'{name}: {arg} must be a call of at most {CALL_MAX} characters')
         call = norm_call(call)
         if not validate_ax25Call(call):

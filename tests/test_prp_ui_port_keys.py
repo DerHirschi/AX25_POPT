@@ -260,7 +260,9 @@ class TestUiKeyRemove(_StoreCase):
         self.assertIn('key file not readable', str(ctx.exception))
 
     def test_bad_calls(self):
-        for own, peer in ((OWN, OWN), ('', PEER), (OWN, 'X' * 10), (OWN, 7)):
+        K.ui_key_remove(None, own=' ' * 8 + OWN + ' ' * 8, peer=PEER)        # spaces around: fine
+        too_long = ' ' * (K.CALL_RAW_MAX - len(OWN) + 1) + OWN                  # KANN 1: raw bound CALL_RAW_MAX
+        for own, peer in ((OWN, OWN), ('', PEER), (OWN, 'X' * 10), (OWN, 7), (too_long, PEER)):
             with self.subTest(own=own, peer=peer):
                 with self.assertRaises(ValueError):
                     K.ui_key_remove(None, own=own, peer=peer)

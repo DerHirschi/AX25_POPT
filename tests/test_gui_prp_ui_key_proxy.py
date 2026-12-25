@@ -81,7 +81,7 @@ class TestKeyProxy(unittest.TestCase):
         self.assertTrue(self.sec.save_key())
         self.assertEqual(self.link.sent, [('prp.ui_key_set', {'own': 'MD1ABC', 'peer': 'MD3QQQ',
                                                                 'secret': format_key(KEY)})])
-        self.assertEqual(self.sec.key_var.get(), format_key(KEY))      # not yet answered
+        self.assertEqual(self.sec.key_var.get(), '')      # KANN 2: cleared when it is sent, before the answer
         self.link.pairs.append(['MD1ABC', 'MD3QQQ'])
         self.link.answer(True, '', {'own': 'MD1ABC', 'peer': 'MD3QQQ'})
         self.assertEqual(self.sec.key_var.get(), '')
@@ -95,7 +95,7 @@ class TestKeyProxy(unittest.TestCase):
         self.sec.save_key()
         self.link.answer(False, 'prp.ui_key_set: key file not readable')
         self.assertIn('prp_ui_keys.json', self.sec.msg.cget('text'))
-        self.assertEqual(self.sec.key_var.get(), format_key(KEY))      # kept: nothing was stored
+        self.assertEqual(self.sec.key_var.get(), '')      # KANN 2: cleared, though nothing was stored
 
     def test_not_sent(self):
         self.link.refuse = 'no connection to the core'
@@ -105,6 +105,7 @@ class TestKeyProxy(unittest.TestCase):
         self.sec.save_key()
         self.assertEqual(str(self.sec.msg.cget('foreground')), '#b00020')
         self.assertIn('no connection', self.sec.msg.cget('text'))
+        self.assertEqual(self.sec.key_var.get(), '')      # KANN 2: cleared, though not sent
 
     def test_bad_key_not_sent(self):
         self.sec.own_var.set('MD1ABC')
@@ -112,6 +113,7 @@ class TestKeyProxy(unittest.TestCase):
         self.sec.key_var.set('12')
         self.assertFalse(self.sec.save_key())
         self.assertEqual(self.link.sent, [])
+        self.assertEqual(self.sec.key_var.get(), '12')    # did not parse: went nowhere, stays to correct
 
     def test_remove(self):
         self.sec.own_var.set('MD1ABC')
