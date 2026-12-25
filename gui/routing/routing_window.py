@@ -28,7 +28,7 @@ from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab
 from gui.guiToplevelBase import set_popt_icon
 from core.routing.debug_const import DEBUG_LIMITS, DEBUG_SWITCHES
-from gui.guiMain.ui_access import core_call_result, core_query, core_query_try
+from gui.guiMain.ui_access import core_call_result, core_query, core_query_then
 from gui.routing.admin_runner import AdminRunner
 from gui.routing.tab_circuits import CircuitsTab
 from gui.routing.tab_config import ConfigTab
@@ -161,9 +161,8 @@ class RoutingWindow:
                 done(got, None)
 
         def ask(part):
-            job, why = core_query_try(self, 'routing.history', part_done, days=days, part=part)
-            if not job:
-                done(None, RuntimeError(why or 'not sent'))
+            if not core_query_then(self, 'routing.history', part_done, days=days, part=part):
+                done(None, RuntimeError('not sent (no connection to the core or too many open queries)'))
         ask(0)
 
     def has_routing(self) -> bool:
