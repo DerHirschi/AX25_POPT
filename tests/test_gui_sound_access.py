@@ -38,8 +38,12 @@ class FakeFacade:
     def answer(self, index=-1, ok=True, error='', result=None):
         self.sent[index][2](ok, error, result)
 
+    @staticmethod
+    def results_ready(_owner):
+        return True
+
     def patch(self, case):
-        for name in ('snapshot', 'core_call_result'):
+        for name in ('snapshot', 'core_call_result', 'results_ready'):
             p = mock.patch.object(sa, name, getattr(self, name))
             p.start()
             case.addCleanup(p.stop)
@@ -133,6 +137,34 @@ class TestCue(unittest.TestCase):
     def test_not_sent(self):
         with mock.patch.object(sa, 'core_call_result', return_value=0):
             self.assertFalse(sa.cue(None, sa.CUE_BELL))
+
+
+class TestStartUpWithoutSubscription(unittest.TestCase):
+    """ R65 F2 (stress run): at start-up sound.set / sound.speak went out before the result subscription of the
+        UiClient - 'not sent, no result subscription' warnings. Before it, nothing is sent and nothing logged """
+
+    def test_nothing_sent_nothing_logged(self):
+        from tests.gui_sound_fake import CoreSound
+        core = CoreSound(subscribed=False)
+        core.patch(self)
+        owner = SimpleNamespace()
+        with assert_no_logs(self, 'PoPT', level='WARNING'):
+            self.assertFalse(sa.speak(owner, 'Kanal 1'))
+            self.assertFalse(sa.set_flags(owner, sound_on=True))
+            self.assertFalse(sa.cue(owner, sa.CUE_BELL))
+        self.assertEqual(core.spoken, [])
+        self.assertFalse(sa.speaking(owner))
+        core.subscribed = True
+        self.assertTrue(sa.speak(owner, 'Kanal 1'))
+
+    def test_results_ready_of_ui_access(self):
+        from gui.guiMain import ui_access
+        self.assertFalse(ui_access.results_ready(SimpleNamespace()))
+        col = SimpleNamespace(result_waiters={}, results_of=lambda client: client == 'c')
+        with mock.patch.object(ui_access, 'client_of', return_value='c'):
+            self.assertTrue(ui_access.results_ready(SimpleNamespace(ui_collector=col)))
+        with mock.patch.object(ui_access, 'client_of', return_value='other'):
+            self.assertFalse(ui_access.results_ready(SimpleNamespace(ui_collector=col)))
 
 
 class TestSpeak(unittest.TestCase):

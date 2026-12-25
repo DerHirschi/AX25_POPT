@@ -11,7 +11,7 @@ from collections.abc import Mapping
 
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
-from gui.guiMain.ui_access import core_call_result, snapshot
+from gui.guiMain.ui_access import core_call_result, results_ready, snapshot
 from sound.sound_const import ENGINE_GTTS, ENGINE_LOCAL, ENGINES    # constants only (IMPORT_PURE, R63)
 
 # sound.cue names (the *_sound() shortcuts of the core's sound)
@@ -92,6 +92,8 @@ def set_flags(owner, done=None, **flags) -> bool:
     if 'engine' in flags and flags['engine'] not in ENGINES:
         raise ValueError(f"sound.set: unknown engine {flags['engine']!r}")
     args = {k: (v if k == 'engine' else bool(v)) for k, v in flags.items()}
+    if not results_ready(owner):
+        return False        # start-up (R65 F2): the core has the switches from its config already, nothing logged
 
     def answered(ok, error, result=None):
         if done is None:
@@ -115,6 +117,8 @@ def cue(owner, name: str) -> bool:
     """ sound.cue(name): one of CUES, played by the core when its sound is on; fire and forget """
     if name not in CUES:
         raise ValueError(f'sound.cue: unknown cue {name!r}')
+    if not results_ready(owner):
+        return False        # start-up (R65 F2): no result subscription yet
     try:
         return bool(core_call_result(owner, 'sound.cue', _ignore, name=name))
     except Exception as ex:
@@ -127,6 +131,8 @@ def speak(owner, text: str, wait: bool = True, done=None) -> bool:
         SOUND.sprech() returned before: the channel's speech buffer is emptied then). A text sent and not answered
         yet is not sent again (the tasker asks every round). False when not sent (done is not called then) """
     text = str(text)
+    if not results_ready(owner):
+        return False                    # start-up (R65 F2): no result subscription yet - nothing logged
     pending = getattr(owner, _PENDING, None)
     if pending is None:
         pending = set()

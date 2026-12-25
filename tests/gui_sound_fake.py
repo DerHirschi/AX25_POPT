@@ -12,12 +12,13 @@ from sound.sound_const import ENGINE_GTTS, ENGINE_LOCAL
 class CoreSound:
 
     def __init__(self, gtts_ok=True, engine=ENGINE_LOCAL, player_ok=True, speech_ok=True, sound_on=True,
-                 speech_on=True, queued=True, answer=True, snap=True):
+                 speech_on=True, queued=True, answer=True, snap=True, subscribed=True):
         self.st = {'sound_on': sound_on, 'speech_on': speech_on, 'player_ok': player_ok, 'speech_ok': speech_ok,
                    'gtts_ok': gtts_ok, 'engine': engine}
         self.queued = queued
         self.answer = answer
         self.snap = snap            # False: no snapshot yet (start-up)
+        self.subscribed = subscribed    # False: no result subscription yet (start-up, R65 F2)
         self.sets = []
         self.cues = []
         self.spoken = []            # (text, wait)
@@ -57,13 +58,16 @@ class CoreSound:
             self.waiting.append(call)
         return len(self.sets) + len(self.cues) + len(self.spoken)
 
+    def results_ready(self, _owner):
+        return self.subscribed
+
     def release(self):
         calls, self.waiting = self.waiting, []
         for call in calls:
             call()
 
     def patch(self, case):
-        for name in ('snapshot', 'core_call_result'):
+        for name in ('snapshot', 'core_call_result', 'results_ready'):
             p = mock.patch.object(sa, name, getattr(self, name))
             p.start()
             case.addCleanup(p.stop)

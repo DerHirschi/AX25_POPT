@@ -88,7 +88,7 @@ def core_call_result(owner, name: str, done, /, **args) -> int:
     its job_done arrives, as core_query_then (the result reaches only the asking client's subscription). The job
     id, 0 if refused or without client / collector (done is not called then) """
     client, col = client_of(owner), _collector_of(owner)
-    if client is None or col is None or not hasattr(col, 'result_waiters') or not col.results_of(client):
+    if not _results_ready(client, col):
         log_throttled(logger, logging.WARNING, ('ui_access_no_client', name),
                       f"GUI: command {name!r} not sent, no result subscription of the core (UiClient)")
         return 0
@@ -99,6 +99,16 @@ def core_call_result(owner, name: str, done, /, **args) -> int:
             waiters.pop(next(iter(waiters)))        # the oldest: its job_done got lost
         waiters[job] = done
     return job
+
+
+def _results_ready(client, col) -> bool:
+    return client is not None and col is not None and hasattr(col, 'result_waiters') and bool(col.results_of(client))
+
+
+def results_ready(owner) -> bool:
+    """ a command with a result (core_call_result) can be sent now: the window's client has its result
+        subscription (not yet at start-up, R65 F2) """
+    return _results_ready(client_of(owner), _collector_of(owner))
 
 
 def _collector_of(owner):
