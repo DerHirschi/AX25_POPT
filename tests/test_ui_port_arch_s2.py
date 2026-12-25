@@ -76,6 +76,16 @@ import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BASELINE = os.path.join(ROOT, 'tests', 'ui_port_arch_s2_baseline.json')
+# Reasoned exceptions until S4 (Fern-GUI over the network): the counts of these files stay in the baseline on
+# purpose, at a fixed cap, with the reason here - not forgotten work. The boundary of the window's process (core_boot,
+# guiMain) has its cap in tests/test_gui_core_boot.BOOT_CAP; the rest of gui/ is at 0 since R65.
+REASONED_CAPS = {
+    # the map widget's tile disk cache (core.map.tile_disk_cache, shared with the web map since PRIO 66): files on
+    # the disk of the GUI's own machine, no core state; it is not pure in the IMPORT_PURE sense (a global lock and
+    # the shared cache object). A remote GUI keeps its own tile cache anyway (S3/S4), so the import stays
+    # (KOORDINATION R65 S2 rest C, decision (1))
+    'gui/MapView/tkMapView_override.py': {'runtime_import': 1},
+}
 SKIP_DIRS = {'__pycache__'}
 
 CATEGORIES = ('get_PH_mainGUI', 'popt_handler', 'get_conn', 'USER_DB', 'POPT_CFG_write', 'buffers',
@@ -917,6 +927,13 @@ class TestUiPortArchS2(unittest.TestCase):
         bad = stale(self.found, self.base)
         self.assertEqual(bad, [], "access was removed, the ratchet must follow - Baseline senken: "
                                   "python3 -m tests.test_ui_port_arch_s2 --write-baseline\n  " + '\n  '.join(bad))
+
+    def test_reasoned_caps(self):
+        """ a reasoned exception (REASONED_CAPS) stays exactly at its cap: more is a new reach into the core, less
+            means the reason is gone and the entry with it """
+        for path, cap in REASONED_CAPS.items():
+            self.assertEqual(self.base.get(path), cap, path)
+            self.assertEqual(self.found.get(path), cap, path)
 
     def test_baseline_sorted_and_known_categories(self):
         self.assertEqual(list(self.base), sorted(self.base))
