@@ -80,7 +80,6 @@ class MonitorFrame(ttk.Frame):
         # self.pack(side='bottom', fill='both', expand=True)
         # ================================
         self._gui_root     = gui_root_cl
-        self._mh           = gui_root_cl.get_MH
         # ================================
         self._text_size    = gui_root_cl.text_size
         # ================================

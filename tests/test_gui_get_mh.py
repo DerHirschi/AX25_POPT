@@ -38,10 +38,15 @@ class TestMhList(unittest.TestCase):
         from gui.dama import window
         self.assertNotIn('self._ph.get_MH()', inspect.getsource(window))
 
-    def test_main_window_has_get_mh(self):
+    def test_main_window_hands_out_no_live_mh(self):
+        """ R64 S2: get_MH() / get_mh() of the main window gave the core's live MH; nothing in gui/ asked it (the MH
+            window has its own FacadeMH) - gone, with the dead _mh of the monitor frame """
         from gui.guiMain import guiMain
+        from gui.guiMain.frames import guiMain_MonFrame
         src = inspect.getsource(guiMain)
-        self.assertIn('    def get_mh(self):', src)
+        for name in ('    def get_mh(self):', '    def get_MH(self):', '.get_MH'):
+            self.assertNotIn(name, src)
+        self.assertNotIn('get_MH', inspect.getsource(guiMain_MonFrame))
 
 
 if __name__ == '__main__':

@@ -152,7 +152,6 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         self._get_colorMap = lambda : COLOR_MAP.get(self.style_name, ('#000000',  '#d9d9d9'))
         ######################################
         # Init Vars
-        self._mh        = self._popt_handler.get_MH
         self.text_size  = POPT_CFG.load_guiPARM_main().get('gui_parm_text_size', 13)
         ###############################
         self._root_dir  = get_root_dir()
@@ -1406,11 +1405,4 @@ class PoPT_GUI_Main(GuiAlarmMixin):
 
     def get_ais_mon_gui(self):
         return self.toplevel_manager.aprs_mon_win
-
-    def get_MH(self):
-        return self._mh
-
-    def get_mh(self):
-        """ same as get_MH(): one name on both roots (DEV-Core 22.12.: PoPTCore.get_mh()) """
-        return self._mh
 
