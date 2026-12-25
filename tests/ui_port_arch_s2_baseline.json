@@ -115,9 +115,6 @@
  "gui/portgroup/window.py": {
   "POPT_CFG_read": 2
  },
- "gui/rights_block_list.py": {
-  "runtime_import": 1
- },
  "gui/security/incoming_bar.py": {
   "live_derived": 1,
   "runtime_import": 1

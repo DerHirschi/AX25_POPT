@@ -30,16 +30,11 @@ class TestModel(unittest.TestCase):
         self.assertEqual(rbl.as_text(['md2abc', 'MD3DEF']), 'MD2ABC, MD3DEF')
         self.assertEqual(rbl.diff(['MD2ABC', 'MD3DEF'], ['MD3DEF', 'MD4GHI']), (['MD4GHI'], ['MD2ABC']))
 
-    def test_audit_calls_only_and_never_raises(self):
-        sec = mock.Mock()
-        rbl.audit_change(['MD4GHI'], ['MD2ABC'], security=sec)
-        sec.audit.assert_called_once_with('rights', 'block_list_set', added=['MD4GHI'], removed=['MD2ABC'])
-        sec.audit.reset_mock()
-        rbl.audit_change([], [], security=sec)
-        sec.audit.assert_not_called()
-        with self.assertLogs('gui.rights_block_list', 'WARNING') as logs:      # never raises, but logged
-            rbl.audit_change(['MD4GHI'], [], security=mock.Mock(audit=mock.Mock(side_effect=RuntimeError('x'))))
-        self.assertIn('audit failed', logs.output[0])
+    def test_no_audit_here_any_more(self):
+        """ R63: the audit is the core command's (rights.block_list_set); the GUI module reaches no core.security """
+        self.assertFalse(hasattr(rbl, 'audit_change'))
+        with open(rbl.__file__, encoding='utf-8') as f:
+            self.assertNotIn('core.security', f.read())
 
     def test_counter_check_the_list_blocks(self):
         """ Gegenprobe: what the field saves blocks the station (blocked_reason), the emptied field no more """
