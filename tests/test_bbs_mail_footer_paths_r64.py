@@ -209,6 +209,28 @@ class TestMessageCenter(unittest.TestCase):
         [(_new, struc)] = [c for c in bbs.calls if c[0] == 'new']
         self.assertEqual(struc['msg'], 'Grüße\r73'.encode('cp437'))
 
+    def test_not_queued_draft_back_without_block(self):
+        """ BBS hunt R65: send, the queue refuses ('not queued') - the draft is written again as typed, without
+            the block; queued: nothing written back """
+        bbs = self.world.bbs
+        bbs.queued = False
+        self.world.save(msg=MSG, send=True)
+        new, queue, update = bbs.calls
+        self.assertEqual(new[0], 'new')
+        one_block(self, new[1]['msg'], 'Grüße\r73'.encode('cp437'), auto=False)
+        self.assertEqual(queue, ('queue', 41, ''))
+        self.assertEqual(update[0], 'update')
+        self.assertEqual((update[1]['mid'], update[1]['msg'], update[1]['flags']),
+                         (41, 'Grüße\r73'.encode('cp437'), ('E',)))
+        bbs.calls.clear()
+        self.world.save(msg=MSG, mid=7, send=True)                       # an own draft sent again
+        self.assertEqual([c[0] for c in bbs.calls], ['update', 'queue', 'update'])
+        self.assertEqual(bbs.calls[-1][1]['msg'], 'Grüße\r73'.encode('cp437'))
+        bbs.calls.clear()
+        bbs.queued = True
+        self.world.save(msg=MSG, send=True)
+        self.assertEqual([c[0] for c in bbs.calls], ['new', 'queue'])
+
     def test_preview_bad_typ_refused(self):
         from core.ui_port.queries import QueryRefused
         with self.assertRaises(QueryRefused):

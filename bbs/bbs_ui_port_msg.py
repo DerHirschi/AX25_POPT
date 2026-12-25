@@ -184,6 +184,11 @@ def _msg_save(core, msg, mid, send, home_bbs):
     else:
         queued = bbs.add_local_msg_to_fwd_by_id(mid, home_bbs.split('.')[0])
     if not queued:
+        if struc['msg'] is not plain:
+            # BBS hunt R65: the mail stays a draft - as typed, without the footer (the window shows it as preview,
+            # never in the text; a later send adds it again). A refused write leaves the stored text: the next
+            # send replaces its block, the compose window strips it (compose_msg)
+            bbs.update_msg(dict(struc, mid=mid, msg=plain), flags=('E',))
         return {'mid': mid, 'sent': False, 'error': 'not queued'}
     core.ui_events.publish('bbs_msg_saved', mid=mid, sent=True)
     return {'mid': mid, 'sent': True, 'error': ''}
