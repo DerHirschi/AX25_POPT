@@ -67,11 +67,13 @@ SNAPSHOTS = {}      # name -> _Query (kind 'snapshot')
 QUERIES = {}        # name -> _Query (kind 'snapshot' or 'job')
 
 
-def _register(name, fnc, kind, role, args, dirty_on=(), local_only=None, refresh_s=None, slow=False):
+def _register(name, fnc, kind, role, args, dirty_on=(), local_only=None, refresh_s=None, slow=False,
+              with_client=False):
     if name in QUERIES:
         raise ValueError(f'query {name!r} registered twice')
     role_rank(role)
-    q = _Query(name, fnc, role, slow, local_only_for(name, local_only), args, (fnc.__doc__ or '').strip())
+    q = _Query(name, fnc, role, slow, local_only_for(name, local_only), args, (fnc.__doc__ or '').strip(),
+               with_client=with_client)
     q.kind, q.dirty_on = kind, tuple(dirty_on)
     q.refresh_s = REFRESH_S if refresh_s is None else float(refresh_s)
     QUERIES[name] = q
@@ -86,10 +88,12 @@ def snapshot(name: str, role: str = 'viewer', dirty_on=(), local_only=None, refr
     return lambda fnc: _register(name, fnc, 'snapshot', role, None, dirty_on, local_only, refresh_s)
 
 
-def query(name: str, role: str = 'viewer', args=None, local_only=None, slow=False):
+def query(name: str, role: str = 'viewer', args=None, local_only=None, slow=False, with_client: bool = False):
     """ fnc(core, **args) -> plain data; runs as a short job in the core tasker round. local_only: None = by area.
-    slow=True: in the worker thread, the caller gets the job id and the answer as job_done.result (module text) """
-    return lambda fnc: _register(name, fnc, 'job', role, args, local_only=local_only, slow=slow)
+    slow=True: in the worker thread, the caller gets the job id and the answer as job_done.result (module text).
+    with_client: fnc(core, client=id, **args) with the id of the asking client, from the dispatcher (R62b) """
+    return lambda fnc: _register(name, fnc, 'job', role, args, local_only=local_only, slow=slow,
+                                 with_client=with_client)
 
 
 class Snapshots:
@@ -213,7 +217,7 @@ def run_query(core, origin: str, role: str, name: str, args=None, client: str = 
     if q.slow:
         return _run_slow(core, origin, rec, q, args)
     if threading.current_thread() is getattr(core, 'ui_tasker_thread', None):
-        return _answer(origin, f'{rec.id}:?{name}', lambda: q.fnc(core, **args))
+        return _answer(origin, f'{rec.id}:?{name}', lambda: q.call(core, rec.id, args))
     jobs = getattr(core, 'ui_jobs', None)
     if jobs is None:
         raise QueryRefused(f'{name}: the core takes no queries (no job runner)')
@@ -226,7 +230,7 @@ def run_query(core, origin: str, role: str, name: str, args=None, client: str = 
         try:
             if box['expired']:          # the caller gave up: do not run it any more (M3)
                 return
-            box['value'] = _answer(origin, f'{rec.id}:?{name}', lambda: q.fnc(core, **args))
+            box['value'] = _answer(origin, f'{rec.id}:?{name}', lambda: q.call(core, rec.id, args))
         except Exception as ex:         # handed to the caller, not logged as a failed job
             box['error'] = ex
         finally:
@@ -258,7 +262,7 @@ def _run_slow(core, origin, rec, q, args) -> int:
 
     def job():
         try:
-            return _sized(q.name, _answer(origin, name, lambda: q.fnc(core, **args)))
+            return _sized(q.name, _answer(origin, name, lambda: q.call(core, rec.id, args)))
         finally:
             rec.query_done()
     job.on_drop = rec.query_done        # dropped at shutdown, never run: free the open count (Security-261 S2)

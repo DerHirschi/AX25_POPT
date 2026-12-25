@@ -40,6 +40,10 @@ from core.ui_port.plain import plain
 from core.ui_port.roles import ROLES, rank  # noqa: F401  (ROLES: re-exported)
 
 _REQUIRED = object()
+# R62b (KOORDINATION>TNC-32): a handler registered with with_client=True gets the id of the calling client as
+# keyword 'client': the id the core issued (clients.registry, 'local1' for the LocalClient of the GUI), never a
+# value from the arguments - an argument 'client' is unknown to such a handler and refused (check_args)
+CLIENT_ARG = 'client'
 
 # S6 (security review): areas whose commands and queries stay with the local user interface unless decided
 # otherwise; a registration with local_only=False there is refused
@@ -86,14 +90,24 @@ def _check_size(name, value, depth=0):
 
 
 class Command:
-    __slots__ = ('name', 'fnc', 'role', 'slow', 'local_only', 'args', 'doc', 'key', 'result')
+    __slots__ = ('name', 'fnc', 'role', 'slow', 'local_only', 'args', 'doc', 'key', 'result', 'with_client')
 
-    def __init__(self, name, fnc, role, slow, local_only, args, doc='', key=None, result=False):
+    def __init__(self, name, fnc, role, slow, local_only, args, doc='', key=None, result=False, with_client=False):
         self.name, self.fnc, self.role, self.slow, self.local_only = name, fnc, role, bool(slow), bool(local_only)
         self.result = bool(result)
         self.args = dict(args or {})        # name -> type | (type, default)
+        self.with_client = bool(with_client)
+        if self.with_client and CLIENT_ARG in self.args:
+            raise ValueError(f"{name!r}: with_client: the client id comes from the dispatcher, not an argument "
+                             f"'{CLIENT_ARG}'")
         self.doc = doc
         self.key = _default_key(self.args) if key is None else (key or None)
+
+    def call(self, core, client_id: str, args: dict):
+        """ runs the handler: fnc(core, **args), with with_client also client=<the id the core issued> (R62b) """
+        if self.with_client:
+            return self.fnc(core, client=client_id, **args)
+        return self.fnc(core, **args)
 
     def job_name(self, client_id: str, args: dict) -> str:
         """ '<client>:<name>' or '<client>:<name>:<target>': the job queue holds one waiting job per name, so the
@@ -169,10 +183,11 @@ def _default_key(args: dict):
 
 
 def command(name: str, role: str = 'operator', slow: bool = False, local_only=None, args=None, key=None,
-            result: bool = False):
+            result: bool = False, with_client: bool = False):
     """ registers fnc(core, **args) as command name. local_only: None = by area (S6). key: the argument that names
     the target, part of the job name (None: the first of TARGET_ARGS the command has; '' or False: none).
-    result: its return value goes out as job_done.result (plain, sized) """
+    result: its return value goes out as job_done.result (plain, sized). with_client: fnc(core, client=id, **args)
+    with the id of the calling client (R62b) """
     role_rank(role)
     local_only = local_only_for(name, local_only)
 
@@ -180,7 +195,7 @@ def command(name: str, role: str = 'operator', slow: bool = False, local_only=No
         if name in COMMANDS:
             raise ValueError(f'command {name!r} registered twice')
         COMMANDS[name] = Command(name, fnc, role, slow, local_only, args, (fnc.__doc__ or '').strip(), key=key,
-                                 result=result)
+                                 result=result, with_client=with_client)
         return fnc
     return deco
 
@@ -284,9 +299,9 @@ def dispatch(core, origin: str, role: str, name: str, args=None, client: str = '
             _audit_net(rec.id, role, name, None, refused=refused)
             raise CommandRefused(f'{name}: {refused}')
         _audit_net(rec.id, role, name, args)
-        fnc = _net_guard(job_name, lambda: cmd.fnc(core, **args))
+        fnc = _net_guard(job_name, lambda: cmd.call(core, rec.id, args))
     else:
-        fnc = lambda: cmd.fnc(core, **args)     # noqa: E731
+        fnc = lambda: cmd.call(core, rec.id, args)     # noqa: E731
     if cmd.result:
         fnc = _with_result(cmd.name, fnc)
     job_id = jobs.submit(job_name, fnc, slow=cmd.slow, tag=rec.id, lane=origin, with_result=cmd.result)
