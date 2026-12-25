@@ -583,8 +583,10 @@ def granted(rights: dict, is_logged_in: bool, levels: dict) -> list:
 
 # Global switch 'lock remote control' (core/security/remote_lock, DEV-Security; spec DEV-Rechte
 # berichte/SPEC_FERNSTEUERUNG_SPERREN.md): PRP functions refused while locked - admin, log download and the
-# remote monitors (they show other stations' traffic). cli_esc (compression of the CLI stream) stays.
-REMOTE_LOCK_PRP_FUNCTIONS = frozenset({'prp_admin', 'prp_log_dl', 'gui_rem_mon', 'cli_rem_mon', 'remote_monitor'})
+# remote monitors (they show other stations' traffic) and the user DB sync. cli_esc (compression of the CLI
+# stream) stays.
+REMOTE_LOCK_PRP_FUNCTIONS = frozenset({'prp_admin', 'prp_log_dl', 'gui_rem_mon', 'cli_rem_mon', 'remote_monitor',
+                                       'userdb_sync'})   # PRIO 91 S3e: the user DB sync writes the DB
 
 
 def remote_control_locked() -> bool:

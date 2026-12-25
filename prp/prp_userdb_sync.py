@@ -1,0 +1,229 @@
+"""
+PRP transport for the user DB sync UDS1 (OPT 29, PRIO 91 S3e; spec doc/protokolle/userdb_sync.md 3.1/3.2, prp.md).
+
+One OPT 29 frame carries exactly one UDS1 message (at most 4 KiB), uncompressed (UDS1 compresses itself), in the
+stream queue. There is no PRP ACK and no answer frame: the UDS1 messages (REQ, DATA parts, NAK) are the whole
+dialogue. The extra cost on the wire is the plain PRP frame: 7 bytes plus escaping.
+
+The link to the sync hub (UserDB/sync/hub.py) exists only while
+- the peer is PoPT with at least PRP_VER_USERDB_SYNC (handshake), and
+- there is a PRP login between the two stations: the peer logged in here (own 'login_ok') or we logged in there
+  (remote 'login_ok').
+Nothing runs in the background: the hub sends only when the local sysop starts a fetch or offer, or to answer the
+partner. A received message counts as from a sysop (sysop_ok) only if the peer logged in here and has the PRP
+right userdb_sync (level admin, refused while remote control is locked). A REQ (the peer wants our data) needs
+exactly that. Our own login at the peer (remote login_ok) never counts alone: with it only the DATA/NAK answering
+our own running fetch count, and an unasked offer (DATA) only from a partner with a key (the signature
+decides). The hub
+itself still checks the partner list, the key and the ranges. An error in any check counts as no (B-0318).
+"""
+import logging
+import time
+
+from cfg.log_helpers import log_throttled
+from cfg.logger_config import logger
+from prp.prp_const import PRP_OPT_USERDB_SYNC, PRP_VER_USERDB_SYNC, PRP_FNC_USERDB_SYNC, PRP_USERDB_SYNC_MAX
+
+HUB_TICK_S = 5.0        # hub timeouts (120 s) checked this often while a link is up
+
+
+def _version_tuple(text: str) -> tuple:
+    return tuple(int(part) for part in str(text).split('.'))
+
+
+def remote_supports_userdb_sync(remote_identy) -> bool:
+    """ Older PoPT and other programs know no OPT 29: they get nothing. Error -> False. """
+    if remote_identy is None or not str(getattr(remote_identy, 'software', '')).startswith('PoPT'):
+        return False
+    try:
+        return _version_tuple(str(remote_identy.version)) >= _version_tuple(PRP_VER_USERDB_SYNC)
+    except (ValueError, AttributeError, TypeError):
+        return False
+
+
+def is_request(payload: bytes) -> bool:
+    """ the peer asks for our data (UDS1 REQ); a broken or unknown message counts as a request (fail closed) """
+    words = bytes(payload or b'')[:16].split(b' ', 2)
+    return len(words) < 2 or words[0] != b'UDS1' or words[1] not in (b'DATA', b'NAK')
+
+
+def _default_hub():
+    from UserDB.sync.hub import get_hub     # late: the UserDB package is not needed for PRP without sync
+    return get_hub()
+
+
+class PRPUserDBSync:
+    """ OPT 29 on one PRP link. task() runs in the PRP tasker, handle_rx() for every OPT 29 frame. """
+
+    def __init__(self, prp_root, hub_fn=None, clock=time.monotonic):
+        self._prp_root  = prp_root
+        self._hub_fn    = hub_fn or _default_hub
+        self._clock     = clock
+        self._linked    = ''            # partner call the hub has a sender for, '' = none
+        self._last_tick = 0.0
+
+    # ------------------------------------------------------------------ state
+    def _uid(self) -> str:
+        return str(getattr(self._prp_root, 'uid', '?'))
+
+    def _partner(self) -> str:
+        return str(getattr(self._prp_root, 'to_call_str', '') or '').strip().upper()
+
+    def _own_call(self) -> str:
+        conn = getattr(self._prp_root, 'connection', None)
+        return str(getattr(conn, 'my_call_str', '') or '').strip().upper()
+
+    def _states(self):
+        return self._prp_root.prp_state_manager
+
+    def peer_supported(self) -> bool:
+        try:
+            return remote_supports_userdb_sync(self._states().get_remote('stat_identy'))
+        except Exception as ex:     # fail closed: unknown peer = no OPT 29
+            log_throttled(logger, logging.WARNING, ('prp_uds_identy', self._uid()),
+                          f"PRP [{self._uid()}]: peer identity unreadable, no user DB sync: {ex!r}")
+            return False
+
+    def _peer_logged_in(self) -> bool:
+        """ the peer proved the password here (own login_ok, through the auth handler) """
+        try:
+            return self._prp_root.prp_auth.login_valid() is True
+        except Exception as ex:     # fail closed
+            log_throttled(logger, logging.WARNING, ('prp_uds_login', self._uid()),
+                          f"PRP [{self._uid()}]: login state unreadable, no user DB sync: {ex!r}")
+            return False
+
+    def _we_logged_in(self) -> bool:
+        """ we logged in at the peer (remote login_ok: the peer acknowledged our password) """
+        try:
+            return self._states().get_remote('login_ok') is True
+        except Exception as ex:     # fail closed
+            log_throttled(logger, logging.WARNING, ('prp_uds_login', self._uid()),
+                          f"PRP [{self._uid()}]: login state unreadable, no user DB sync: {ex!r}")
+            return False
+
+    def _peer_right(self) -> bool:
+        try:
+            return self._prp_root.prp_rights.is_function_allowed(self._partner(), PRP_FNC_USERDB_SYNC) is True
+        except Exception as ex:     # fail closed (B-0318)
+            log_throttled(logger, logging.WARNING, ('prp_uds_right', type(ex).__name__),
+                          f"PRP [{self._uid()}]: right {PRP_FNC_USERDB_SYNC} unreadable, refused: {ex!r}")
+            return False
+
+    def link_ok(self) -> bool:
+        """ OPT 29 may run on this link now: peer version and a PRP login in either direction """
+        if not self.peer_supported():
+            return False
+        return self._peer_logged_in() or self._we_logged_in()
+
+    def _answer_or_signed(self, payload: bytes) -> bool:
+        """ Our login there (remote login_ok) never counts alone: DATA/NAK count with it only as the answer to
+        our own running fetch (hub waits for it), and an unasked DATA only from a
+        partner with a key (the signature decides). An unasked offer without a key needs the peer's login here
+        (SECURITY>PRP-56 SOLL 1): remote login_ok is the peer's word and proves nobody's identity. Error -> no. """
+        hub = self._hub()
+        try:
+            if hub.link_state(self._linked).get('state') in ('requested', 'receiving'):
+                return True                                 # the answer (DATA or NAK) to our own fetch
+            if not bytes(payload or b'')[:10] == b'UDS1 DATA ':
+                return False                                # an unasked NAK: our login there is not enough
+            return hub.partners.get(self._linked).get('key_set') is True
+        except Exception as ex:     # fail closed (B-0318)
+            log_throttled(logger, logging.WARNING, ('prp_uds_offer_state', self._uid()),
+                          f"PRP [{self._uid()}]: sync state unreadable, offer needs the login here: {ex!r}")
+            return False
+
+    def sysop_ok(self, payload: bytes = b'') -> bool:
+        if not is_request(payload) and self._we_logged_in() and self._answer_or_signed(payload):
+            return True
+        return self._peer_logged_in() and self._peer_right()
+
+    # ------------------------------------------------------------------ hub
+    def _hub(self):
+        try:
+            return self._hub_fn()
+        except Exception as ex:     # no hub: no sync on this link, PRP goes on
+            log_throttled(logger, logging.WARNING, ('prp_uds_hub', type(ex).__name__),
+                          f"PRP [{self._uid()}]: user DB sync not available: {ex!r}")
+            return None
+
+    def send(self, data: bytes) -> bool:
+        """ the hub's sender for this link: one UDS1 message = one OPT 29 frame, stream queue """
+        if not self._linked or not self.link_ok():
+            return False
+        data = bytes(data or b'')
+        if not data or len(data) > PRP_USERDB_SYNC_MAX:
+            log_throttled(logger, logging.WARNING, ('prp_uds_tx_size', self._uid()),
+                          f"PRP [{self._uid()}]: user DB sync message of {len(data)} bytes not sent")
+            return False
+        return self._prp_root.prp_tx(PRP_OPT_USERDB_SYNC, True, data, prio=False, compress=False) is not False
+
+    def _set_link(self, up: bool):
+        hub = self._hub()
+        partner = self._partner() if up else self._linked
+        if hub is None or not partner:
+            self._linked = ''
+            return
+        try:
+            if up:
+                hub.set_link(partner, self.send, self._own_call())
+                self._linked = partner
+            else:
+                self._linked = ''
+                hub.link_down(partner)
+        except Exception as ex:     # the hub never raises by contract; if it does, the link stays down here
+            self._linked = ''
+            log_throttled(logger, logging.WARNING, ('prp_uds_link', self._uid()),
+                          f"PRP [{self._uid()}]: user DB sync link not set: {ex!r}")
+
+    def task(self):
+        """ PRP tasker: follow login and handshake; check the hub's timeouts while linked. Never raises. """
+        try:
+            up = self.link_ok()
+            if up and not self._linked:
+                self._set_link(True)
+            elif self._linked and (not up or self._linked != self._partner()):
+                self._set_link(False)
+            if self._linked:
+                now = self._clock()
+                if now - self._last_tick >= HUB_TICK_S:
+                    self._last_tick = now
+                    hub = self._hub()
+                    tick = getattr(hub, 'tick', None)
+                    if callable(tick):
+                        tick()
+        except Exception as ex:     # never stop the PRP tasker
+            log_throttled(logger, logging.WARNING, ('prp_uds_task', self._uid()),
+                          f"PRP [{self._uid()}]: user DB sync task failed: {ex!r}")
+
+    def close(self):
+        """ link closed or logout: nothing half received is applied (hub.link_down). Never raises. """
+        if self._linked:
+            self._set_link(False)
+
+    # ------------------------------------------------------------------ RX
+    def handle_rx(self, tx: bool, payload: bytes):
+        """ one OPT 29 frame. Dropped without answer: a response flag, no PRP login, an old peer, too large. """
+        if not tx:
+            return
+        payload = bytes(payload or b'')
+        if not payload or len(payload) > PRP_USERDB_SYNC_MAX:
+            log_throttled(logger, logging.WARNING, ('prp_uds_rx_size', self._uid()),
+                          f"PRP [{self._uid()}]: user DB sync frame of {len(payload)} bytes dropped")
+            return
+        if not self.link_ok():
+            log_throttled(logger, logging.WARNING, ('prp_uds_rx_nolink', self._uid()),
+                          f"PRP [{self._uid()}]: user DB sync frame without PRP login dropped")
+            return
+        if not self._linked:
+            self._set_link(True)
+        if not self._linked:
+            return
+        hub = self._hub()
+        if hub is None:
+            return
+        try:
+            hub.on_payload(self._linked, payload, self.sysop_ok(payload))
+        except Exception as ex:     # the hub never raises by contract
+            log_throttled(logger, logging.WARNING, ('prp_uds_rx', self._uid()),
+                          f"PRP [{self._uid()}]: user DB sync frame not handled: {ex!r}")

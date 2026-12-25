@@ -33,7 +33,7 @@ NOTE_NO_LOGIN_WRITE = 'rights_note_no_login_write'      # F-RM1: a writing funct
 # editors is in exactly one of the two sets (tests/test_rights_frm1_warn.py): a new right must be classified.
 NO_LOGIN_WARN_RIGHTS = frozenset({
     'routing_sysop', 'security_sysop', 'mesh_console', 'file_sysop', 'station_text',
-    'bbs_hold_release', 'bbs_hold_discard', 'sched_admin', 'prp_admin', 'beacon_sysop',
+    'bbs_hold_release', 'bbs_hold_discard', 'sched_admin', 'prp_admin', 'beacon_sysop', 'userdb_sync',
 })
 NO_LOGIN_READ_RIGHTS = frozenset({
     'bbs_hold_view', 'sched_view', 'gui_rem_mon', 'cli_rem_mon', 'cli_esc', 'prp_log_dl',

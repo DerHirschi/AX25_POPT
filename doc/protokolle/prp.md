@@ -7,7 +7,7 @@
 | Owner | DEV-PRP |
 | Code | `prp/prp_protocol_handler.py` (frame, escaping, dispatch), `prp/prp_dec_fnc.py` (OPT byte), `fnc/crc_fnc.py` (CRC), `prp/prp_rx_processor.py` (receive, resync, ABORT), `prp/prp_tx_buffer.py` (send priority, preemption), `prp/prp_handshake_handler.py`, `prp/prp_auth_handler.py`, `prp/prp_password.py`, `prp/prp_state_manager.py`, `prp/prp_control_handler.py`, `prp/prp_remote.py` (`PRPremote`, one per connection), `prp/prp_remote_monitor.py`, `prp/prp_mon_decoder.py`, `prp/prp_log_stream.py`, `prp/prp_admin/*` (PRP-Admin; among others `port_guard.py` access port rollback, `cfg_apply.py`, `prpAdmin_fields.py` remote forms, `prpAdmin_logfetch.py` log download client, `prp_admin_modules/prpAdminMod_log.py`, `prp_admin_modules/prpAdminMod_config.py`), `UserDB/rights_manager.py` (`PRPRightsManager`); carriers `ax25/ax25_l3/ax25Connection.py` (`_prp_rx`), `ax25/ax25_netrom/l4_session.py` (`_init_prp`, `_prp_cron`); L3 transport `prp/prp_l3/*` (appendix, off) |
 | Layer | inside the data stream of an existing connection: AX.25 I frames (PID 0xF0) or a NET/ROM L4 circuit; binary frames between normal text; no own PID, no own port. Needs an 8-bit transparent stream: over a Telnet session only with TRANSMIT-BINARY (RFC 856) in both directions (telnet_login.md 2.2); without it PoPT starts no PRP on that session and answers no PRP frame (decision DEV-Plan-Protokoll / DEV-Koordination 2026-12-22, KOORDINATION>PLAN-PROTOKOLL-15/16) |
-| Tests | `tests/test_prp_phase1.py`, `tests/test_prp_phase2.py`, `tests/test_prp_options.py`, `tests/test_prp_remote_smoke.py`, `tests/test_prp_rx_resync.py`, `tests/test_prp_rx_budget.py`, `tests/test_prp_login_limits.py`, `tests/test_prp_login_reflection.py`, `tests/test_prp_login_reflection_own.py`, `tests/test_prp_password.py`, `tests/test_prp_close_on_cleanup.py`, `tests/test_prp_remote_monitor_subscription.py`, `tests/test_prp_port_guard.py`, `tests/test_prp_mon_decoder.py`, `tests/test_prp_log_stream.py`, `tests/test_prp_netrom_l4.py`, `tests/test_prp_admin_*.py` (new among others `_log_download`, `_cfg_apply`, `_allowlist`, `_fields`, `_mask`), `tests/test_prp_run_command.py`, `tests/test_prp_power_actions.py`; shell (in work): `tests/test_prp_shell_k1.py` … `_k4.py`; protocol tests by DEV-Testwache (`feature/proto-tests` 10b23765): `tests/test_proto_prp_frame.py` (section 2: layout, CRC, escaping, F2, ABORT, LEN limit; 2.1 receive and resync; 2.2/2.3 every OPT with junk payload). Not yet covered: 2.3 state update, 3–6, appendices A/B |
+| Tests | `tests/test_prp_phase1.py`, `tests/test_prp_phase2.py`, `tests/test_prp_options.py`, `tests/test_prp_remote_smoke.py`, `tests/test_prp_rx_resync.py`, `tests/test_prp_rx_budget.py`, `tests/test_prp_login_limits.py`, `tests/test_prp_login_reflection.py`, `tests/test_prp_login_reflection_own.py`, `tests/test_prp_password.py`, `tests/test_prp_close_on_cleanup.py`, `tests/test_prp_remote_monitor_subscription.py`, `tests/test_prp_port_guard.py`, `tests/test_prp_mon_decoder.py`, `tests/test_prp_log_stream.py`, `tests/test_prp_userdb_sync.py` (OPT 29, test interface `tests/prp_uds1_link.py`), `tests/test_prp_netrom_l4.py`, `tests/test_prp_admin_*.py` (new among others `_log_download`, `_cfg_apply`, `_allowlist`, `_fields`, `_mask`), `tests/test_prp_run_command.py`, `tests/test_prp_power_actions.py`; shell (in work): `tests/test_prp_shell_k1.py` … `_k4.py`; protocol tests by DEV-Testwache (`feature/proto-tests` 10b23765): `tests/test_proto_prp_frame.py` (section 2: layout, CRC, escaping, F2, ABORT, LEN limit; 2.1 receive and resync; 2.2/2.3 every OPT with junk payload). Not yet covered: 2.3 state update, 3–6, appendices A/B |
 
 ## Kurzfassung (Deutsch)
 
@@ -30,7 +30,8 @@ Neu in PRP-Admin (2.127.44 bis 2.127.55, noch nicht veröffentlicht): **Logs hol
 Admin v2 und Recht `prp_log_dl`, Geheimnisse als `***`), **Zugangsport-Schutz mit Rückfall** (SET_CONFIG
 `confirm`/`pending`: ändert der Fern-Admin den Port seiner eigenen Verbindung, kommen die alten Werte ohne
 Bestätigung nach 300 s zurück), Freigabeliste für SET_CONFIG, Fern-Monitor nur mit Abo und Ende der
-Login-Dienste beim Logout. Die Shell (Sub-op 18, PRIO 77) ist in Arbeit, ab Werk aus und hier noch nicht beschrieben.
+Login-Dienste beim Logout. Neu (PRIO 91): **User-DB-Sync** über OPT 29 – eine UDS1-Nachricht je Rahmen, ohne
+ACK, nur zwischen PoPT mit PRP-Login, nur auf Anstoß des Sysops, Recht `userdb_sync` (3.7a). Die Shell (Sub-op 18, PRIO 77) ist in Arbeit, ab Werk aus und hier noch nicht beschrieben.
 
 ## 1. Purpose
 
@@ -111,7 +112,7 @@ Complete list, `prp/prp_const.py` (OPT 40: `prp/prp_ui/frame.py` `PRP_OPT_UI_DGR
 | 26 | state update | key list | accepted keys / `O` / `F` | yes |
 | 27 | PRP-Admin | admin payload | admin payload | via admin SEQ |
 | 28 | log stream | records (server → client, F1 = 1) | – | no |
-| 29 | reserved (`userdb_sync`, DEV-UserDB) | not specified, not built; no constant in the code | | |
+| 29 | user DB sync (UDS1) | exactly one UDS1 message (`REQ`, `DATA` part, `NAK`), both directions | – | no (the UDS1 messages are the dialogue) |
 | 30–34, 39 | L3 (appendix) | | | |
 | 40 | UI datagram (appendix B) | request (F1 = 0) | answer (F1 = 1) | stop-and-wait by the sender, no ACK frame |
 | 41, 42 | UI objects (appendix C, **draft**) | `PIECE` / control `ANN` `QRY` `GAPS` `DONE` `CANCEL` | – | gap list (`GAPS`), no ACK per frame |
@@ -124,6 +125,8 @@ Complete list, `prp/prp_const.py` (OPT 40: `prp/prp_ui/frame.py` `PRP_OPT_UI_DGR
 - The monitor decoder (overhearing foreign PRP connections) knows only 0–19 and the entries of `PRP_CTL_TAB`;
   in UI frames it decodes OPT 40 (appendix B.7).
 - OPT 40 appears only in UI frames, never in the data stream of a connection; there F1 means answer, not command.
+- OPT 29 is not in `PRP_DONT_ACK`, but it is only sent with F1 = 1, so no central acknowledgement runs; a frame
+  with F1 = 0 is dropped.
 
 ### 2.3 Payloads
 
@@ -169,6 +172,17 @@ keys not confirmed count as refused); `O` if the request was valid but nothing w
 practically never sends `O`, it confirms every accepted key singly; the client understands `O`); `F` if no key
 was accepted or nothing could be decoded. Unknown key-IDs are skipped. Switching off (bool → False) is always
 allowed.
+
+**User DB sync (29)**, `prp/prp_userdb_sync.py` (PRIO 91 S3e): the payload is exactly one UDS1 message as in
+`userdb_sync.md` (2 and 3.1/3.2), at most 4096 bytes (`PRP_USERDB_SYNC_MAX`), **F2 = 0** (no LZHUF; UDS1
+compresses the body itself, 2.4). A larger frame is dropped (warning), nothing is answered. On the wire a
+message costs its own length plus 7 bytes (flag, OPT, length, CRC) plus the escaping of 2.1. Measured
+(tests/test_prp_userdb_sync.py, UDS1 header of ba567bb86): "nothing new" = REQ 36 + DATA 37 = 73 bytes;
+one changed field = REQ 34 + DATA 58 = 92 bytes; 400 entries with 2 fields = 1 REQ + 3 parts, 4517 bytes,
+PRP overhead per part 25, 16 and 9 bytes. The budget of 24 bytes per frame (coordination) holds for small
+messages; a compressed 2 KB part carries about one escaped byte per 128 bytes and can exceed it (measured 25;
+open with DEV-UserDB). There is no ACK, no answer per part and no
+round trip per record: one REQ, then the parts.
 
 **Log stream (28)**, `prp/prp_log_stream.py`: sequence of records `time (3 byte BCD) | head (1 byte: bit 7–5
 level, bit 4–0 source) | text (UTF-8, max. 200 characters) | 00`. Level 1–5 = DEBUG, INFO, WARNING, ERROR,
@@ -434,6 +448,34 @@ MD1ABC <- MD2XYZ   head {"f","off","n","next","size","mtime","crc32","eof","mask
 - The client keeps only one request on the air, so QSO and CLI fit in between. It writes into a new folder
   `<call>_logs_<YYMMDD-HHMMSS>` and never overwrites files.
 
+### 3.7a User DB sync (OPT 29)
+
+Procedure and message format: `userdb_sync.md` 3.1 (fetch) and 3.2 (offer). PRP only carries the messages; the
+sync machine is `UserDB/sync/session.py` (`SyncHub`, one per PoPT, `UserDB/sync/hub.get_hub`).
+
+- **Link.** The PRP tasker gives the hub a sender for the peer (`hub.set_link(peer call, send, own call)`) only
+  while (1) the peer is PoPT with at least `PRP_VER_USERDB_SYNC` (handshake identification) and (2) there is a
+  PRP login between the two: the peer logged in here (own `login_ok`) or we logged in at the peer (remote
+  `login_ok`). When this ends (logout, lock, new password, disconnect, `close()`), `hub.link_down(peer)`:
+  nothing half received is applied, the cursor stays. Older PoPT and other programs get no OPT 29.
+- **Nothing in the background.** Linking sends nothing. Frames go out only when the local sysop starts a fetch or
+  an offer (`udbsync.fetch` / `udbsync.offer`, local only, role admin) or to answer the peer.
+- **Who counts as sysop (`sysop_ok`).** A `REQ` (the peer wants our data) counts only if the peer logged in here
+  **and** has the PRP right `userdb_sync` (level admin, refused while remote control is locked). Our own login at the
+  peer (remote `login_ok`) never counts alone (SECURITY>PRP-56): with it only the `DATA`/`NAK` answering our
+  own running fetch count, and an unasked offer (`DATA`) only from a partner with a key (the signature
+  decides); without a key an offer needs the peer's login here and the right. A message that does not start with `UDS1 DATA` or `UDS1 NAK` counts as a request. Every error in
+  these checks counts as no (B-0318). The hub then checks the partner list, the key (HMAC, mandatory when set),
+  part order and range itself, and answers `NAK why=not-partner` if `sysop_ok` is false.
+- **Login answer.** A login ACK or NACK counts only while our own login waits for it (challenge received or
+  response sent); an unasked one is dropped, so remote `login_ok` cannot be set without a login.
+- **Without a login** an OPT 29 frame is dropped with a throttled warning and goes nowhere, not even to the hub.
+- **Send.** Stream queue (`prio=False`), so QSO text goes first; one message per frame, never batched together
+  with other OPT 29 messages.
+- **Timeouts.** While linked, the PRP tasker calls `hub.tick()` every 5 s (120 s timeout of the hub, 4).
+- **Test interface** (also for DEV-Testwache): `tests/prp_uds1_link.py` – two PRP ends with the real OPT 29 code
+  and the real frame code, a wire list for counting frames and bytes, login, version and right set by hand.
+
 ### 3.8 Admin: remote settings forms (client side)
 
 Code: `prp/prp_admin/prpAdmin_fields.py`, `gui/prp/admin/section_mask.py`. No change on the wire: the forms for
@@ -626,6 +668,7 @@ by the **PoPT version in the station identification** from the handshake (`{PoPT
 |---|---|---|
 | `PRP_VER_LOG_STREAM` | 2.127.15 | the client offers the log stream (OPT 28, state keys 10–13) only from this version |
 | `PRP_VER_ADMIN` | 2.127.12 | the admin client sends requests only to stations from this version; an older one gets none: the job ends at once with "remote too old (needs 2.127.12)" and the admin window shows that instead of empty tabs. Without a version in the handshake (short form) nothing changes. Reason: 2.127.11 and the first 2.127.12 state answer admin requests not at all (mixed test 2026-12-22: 'unknown sub-op 0', no answer, no NACK, every job ended by the 180 s timeout). An early 2.127.12 still costs one timeout; 2.127.13 would lock out a late 2.127.12 whose admin works (decision DEV-Plan-Protokoll, proposal PRP>PLAN-PROTOKOLL-24) |
+| `PRP_VER_USERDB_SYNC` | not set yet (placeholder 2.127.999; the coordination sets it with the merge) | OPT 29 (user DB sync) only with stations from this version |
 | `PRP_VER_ADM_SIG` | 2.127.15 | the server requires signatures from stations from this version (all identifications starting with "PoPT": PoPT, PoPTNode, PoPTBOX, PoPTMCast) |
 | `PRP_VER_RESTR`, `PRP_VER_RESTR_HANDSHAKE`, `PRP_SW_RESTR` | 2.123.20, 2.123.24, "PoPT" | **not used in the code** (only defined); there is no version lock for the handshake |
 
@@ -646,6 +689,8 @@ Further negotiation without a version:
 | (no format change) | 2.127.32 ff. | login-required principle for admin ops, login refusals without challenge, limits for challenges | all |
 | (no format change) | 2.127.38 ff. | new admin ops `extproc_*` in sub-op 9 and 14 | older servers answer "not allowed" |
 | (no format change) | 2.127.44–2.127.55 (allowlist 44, log download 48, schema labels 49, access port fallback 50, monitor subscription 51, port form and own-station reflection 54, beacon list check 55; SET_USERDB source M and shell: no VER yet) | GET_LOGS `files`/`fetch` (log download, needs v2); SET_CONFIG `confirm`/`pending` and `guard` (access port rollback); allow list and more local-only fields for SET_CONFIG; remote monitor only with subscription, logout ends login services; own-station login pairing; OPT 40 UI datagrams (appendix B); sub-op 18 SHELL reserved (in work, off); OPT 29 reserved | older servers answer "not allowed" for new ops; an older client without `guard` gets "access port: confirmation required" for dangerous access port changes |
+
+| (new OPT) | from `PRP_VER_USERDB_SYNC` | OPT 29 user DB sync (UDS1, 3.7a), PRP right `userdb_sync` | older stations get no OPT 29 (version gate); an unknown OPT 29 is ignored there anyway |
 
 ## 8. Compatibility with FBB, TNN and BPQ
 

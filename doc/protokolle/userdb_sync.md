@@ -132,7 +132,7 @@ there is no shared key.
 
 ```
 A (fetches)                                B (delivers)
-PRP login as sysop, both have OPT 29
+PRP login (3.1a), both have OPT 29
 UDS1 REQ MD1AAA <ts36> c=<cursor> s=…     →
                                            ← UDS1 DATA MD2BBB <ts36> r=<to> p=1/3 z=1 s=…
                                            ← UDS1 DATA … p=2/3 …   (each part ≤ 2 KB)
@@ -155,6 +155,25 @@ A checks, shows the preview, the sysop selects, A applies, A sets cursor = to
   could otherwise move it far ahead, and every later change of that partner below the new cursor would never be
   fetched. A partner whose counter really went back (new installation) is caught by `last_full`: the sysop starts a
   full sync (`c=0`).
+
+### 3.1a Case (a), the PRP transport (OPT 29)
+
+Built in S3e (`prp/prp_userdb_sync.py`; PRP side in `prp.md` 2.2, 2.3 and 3.7a).
+
+- One OPT 29 frame carries exactly one UDS1 message, at most 4 KB, F1 = 1, no LZHUF (`compress=False`). No ACK,
+  no answer frame: REQ, the DATA parts and NAK are the whole dialogue.
+- Cost on the wire: message + 7 bytes PRP frame + escaping. Measured with real frames (header of ba567bb86):
+  "nothing new" 73 bytes (REQ 36, DATA 37); one changed field 92 bytes (REQ 34, DATA 58); 400 entries with 2
+  fields = 1 REQ + 3 parts, 4517 bytes. PRP overhead per 2 KB part up to 25 bytes (escaping), above the budget
+  of 24 bytes (open).
+- The link to the hub exists only between PoPT stations from `PRP_VER_USERDB_SYNC` with a PRP login in either
+  direction; logout or disconnect calls `link_down` (nothing applied). Linking sends nothing; a sync only runs
+  when the sysop starts it.
+- `sysop_ok` given to the hub: a REQ needs the peer's PRP login **here** and the PRP right `userdb_sync` (level
+  admin; refused while remote control is locked). Our own login at the peer never counts alone: with it only
+  DATA/NAK answering our running fetch count, and an unasked offer only from a partner with a key; without a key
+  an offer needs the peer's login here and the right (SECURITY>PRP-56). Errors count as no.
+- Test interface: `tests/prp_uds1_link.py` (two PRP ends, real frames, byte counter).
 
 ### 3.2 Case (a), offer
 

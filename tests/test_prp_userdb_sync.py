@@ -1,0 +1,377 @@
+"""UDS1 over PRP OPT 29 (PRIO 91 S3e): real PRP frames between two real SyncHubs (tests/prp_uds1_link.py).
+Login and right gates fail closed, old peers get nothing, a REQ needs the peer's login and right here, no ACK,
+nothing in the background, and the byte budget including the PRP frame. Calls invented (MD<n>xxx), no user data.
+"""
+import os
+import unittest
+
+from cfg_tmpdir import TmpDataDirMixin
+import UserDB.UserDBmain, userdb_boot  # noqa: F401  the USER_DB singleton loads here, not in a test's temp dir
+from UserDB.sync import keys, session, state, uds1
+from prp.prp_const import PRP_OPT_USERDB_SYNC, PRP_FNC_USERDB_SYNC, PRP_FNC_TAB, PRP_USERDB_SYNC_MAX, \
+    PRP_FESC, PRP_FEND
+from prp.prp_userdb_sync import is_request, remote_supports_userdb_sync, PRPUserDBSync
+from tests.log_assert import assert_no_logs
+from tests.prp_uds1_link import PrpEnd, Link, frame_opt, PRP_FRAME_BYTES
+
+KEY = 'c0ffee12' * 8           # made up for the test
+
+
+class Clock:
+    def __init__(self, t=1798000000.0):
+        self.t = t
+
+    def __call__(self):
+        return self.t
+
+
+class Base(TmpDataDirMixin, unittest.TestCase):
+    def setUp(self):
+        super().setUp()
+        from UserDB.UserDBmain import UserDB
+        self.clock = Clock()
+        tmp = self.tmp_data_dir if hasattr(self, 'tmp_data_dir') else os.getcwd()
+        self.hubs, self.dbs, self.states = {}, {}, {}
+        for name, call in (('a', 'MD1AAA'), ('b', 'MD2BBB')):
+            db = UserDB()
+            partners = keys.SyncPartners(os.path.join(tmp, f'{name}_keys.json'))
+            st = state.SyncState(os.path.join(tmp, f'{name}_sync.json'))
+            self.hubs[call] = session.SyncHub(db, partners, st, own_calls=lambda c=call: [c], clock=self.clock,
+                                              audit=lambda *a, **k: None)
+            self.dbs[call], self.states[call] = db, st
+        self.ha, self.hb = self.hubs['MD1AAA'], self.hubs['MD2BBB']
+        self.ha.partners.set_partner('MD2BBB')
+        self.hb.partners.set_partner('MD1AAA')
+        self.a, self.b = PrpEnd('MD1AAA', self.ha), PrpEnd('MD2BBB', self.hb)
+        self.link = Link(self.a, self.b)
+
+    def put(self, call, who, **fields):
+        self.dbs[call].update(who, fields, 'U', ts=int(self.clock()) - 100, create=True)
+
+    def login_a_at_b(self):
+        self.a.we_logged_in = True
+        self.b.peer_logged_in = True
+        self.link.task()
+
+    def payloads(self, call=None):
+        out = []
+        for c, frame in self.link.wire:
+            if call is None or c == call:
+                self.assertEqual(frame_opt(frame), (PRP_OPT_USERDB_SYNC, True, False))
+                out.append(frame[5:-2].replace(PRP_FESC + b'\x92', PRP_FEND).replace(PRP_FESC + b'\x9b', PRP_FESC))
+        return out
+
+
+class TestFetchOffer(Base):
+    def test_fetch_over_prp_frames_one_frame_per_message_no_ack(self):
+        self.put('MD2BBB', 'MD5ABC', name='Erika', qth='Musterstadt')
+        self.login_a_at_b()
+        self.assertTrue(self.ha.has_link('MD2BBB') and self.hb.has_link('MD1AAA'))
+        self.assertEqual(self.link.wire, [])                    # linking sends nothing (no background sync)
+        self.assertEqual(self.ha.fetch('MD2BBB', full=True), '')
+        self.link.pump()
+        req, data = self.payloads()
+        self.assertTrue(req.startswith(b'UDS1 REQ MD1AAA '))
+        self.assertTrue(data.startswith(b'UDS1 DATA MD2BBB '))
+        self.assertEqual(self.link.frames_from('MD1AAA'), 1)    # one REQ, no ACK for the DATA
+        self.assertEqual(self.link.frames_from('MD2BBB'), 1)
+        self.assertIn(('MD1AAA', PRP_FNC_USERDB_SYNC), self.b.right_calls)
+        (rev,) = self.ha.reviews()
+        self.assertEqual((rev['partner'], rev['kind'], rev['n']), ('MD2BBB', 'fetch', 2))     # two fields
+        self.assertEqual(self.ha.apply(rev['id'])[0], '')
+        self.assertEqual(self.dbs['MD1AAA'].get_entry('MD5ABC', add_new=False).Name, 'Erika')
+
+    def test_byte_budget_single_change(self):
+        """ one QTH change: REQ + one DATA; the PRP frame adds 7 bytes per message (+ escaping) """
+        self.put('MD2BBB', 'MD5ABC', qth='Neustadt')
+        self.login_a_at_b()
+        self.ha.fetch('MD2BBB', full=True)
+        self.link.pump()
+        msgs = self.payloads()
+        self.assertEqual(len(msgs), 2)
+        overhead = self.link.bytes_from() - sum(len(m) for m in msgs)
+        escapes = sum(m.count(PRP_FESC) + m.count(PRP_FEND) for m in msgs)
+        self.assertEqual(overhead, 2 * PRP_FRAME_BYTES + escapes)
+        self.assertLessEqual(self.link.bytes_from(), 110)       # measured 92 on ba567bb86 (before 116)
+
+    def test_byte_budget_many_changes_frames_are_parts(self):
+        for i in range(400):
+            self.put('MD2BBB', f'MD{i % 9 + 1}{chr(65 + i // 26 % 26)}{chr(65 + i % 26)}{chr(65 + i % 7)}',
+                     name=f'Name{i}', qth=f'Ort{i * 7919}')
+        self.login_a_at_b()
+        self.ha.fetch('MD2BBB', full=True)
+        self.link.pump()
+        msgs = self.payloads('MD2BBB')
+        self.assertGreater(len(msgs), 1)                        # parts, never one frame per record
+        self.assertLess(len(msgs), 400 // 10)
+        for m in msgs:
+            self.assertLessEqual(len(m), PRP_USERDB_SYNC_MAX)
+        self.assertEqual(self.link.frames_from('MD1AAA'), 1)    # one REQ, no per-part answer
+        escapes = sum(m.count(PRP_FESC) + m.count(PRP_FEND) for m in msgs)
+        self.assertEqual(self.link.bytes_from('MD2BBB') - sum(len(m) for m in msgs),
+                         len(msgs) * PRP_FRAME_BYTES + escapes)
+        (rev,) = self.ha.reviews()
+        self.assertGreaterEqual(rev['n'], 400)
+
+    def frame_overheads(self):
+        return [len(f) - len(m) for (_c, f), m in zip(self.link.wire, self.payloads())]
+
+    def fill_400(self):
+        for i in range(400):
+            self.put('MD2BBB', f'MD{i % 9 + 1}{chr(65 + i // 26 % 26)}{chr(65 + i % 26)}{chr(65 + i % 7)}',
+                     name=f'Name{i}', qth=f'Ort{i * 7919}')
+        self.login_a_at_b()
+        self.ha.fetch('MD2BBB', full=True)
+        self.link.pump()
+
+    def test_frame_overhead_is_7_plus_escapes(self):
+        self.fill_400()
+        msgs = self.payloads()
+        self.assertEqual(len(msgs), 4)                          # 1 REQ + 3 parts of about 2 KB
+        for over, m in zip(self.frame_overheads(), msgs):
+            self.assertEqual(over, PRP_FRAME_BYTES + m.count(PRP_FESC) + m.count(PRP_FEND))
+
+    @unittest.expectedFailure
+    def test_frame_budget_24_bytes_big_parts(self):
+        """ Koordination budget 24 B per frame: a compressed 2 KB part carries about 1 escape per 128 B; measured
+        on ba567bb86: 25 B (18 escapes). Expected to fail until the parts are cut by escape count (DEV-UserDB);
+        then this turns into an unexpected success and the decorator goes. """
+        self.fill_400()
+        for over in self.frame_overheads():
+            self.assertLessEqual(over, 24)
+
+    def test_frame_budget_24_bytes_per_frame_and_nothing_new(self):
+        """ Koordination budget: "nothing new" at most 90 bytes UDS1, at most 24 bytes PRP frame, and the frame
+        never costs more than the message """
+        self.fill_400()
+        self.ha.apply(self.ha.reviews()[0]['id'])
+        self.link.wire.clear()
+        self.ha.fetch('MD2BBB')
+        self.link.pump()
+        msgs = self.payloads()
+        self.assertEqual([m.split(b' ')[1] for m in msgs], [b'REQ', b'DATA'])
+        for (_c, frame), msg in zip(self.link.wire, msgs):
+            self.assertLessEqual(len(msg), 90)
+            self.assertLessEqual(len(frame) - len(msg), min(24, len(msg)))
+        self.assertLessEqual(self.link.bytes_from(), 2 * 90 + 2 * PRP_FRAME_BYTES)
+
+    def test_frame_budget_counter_check(self):
+        """ Gegenprobe: the check sees escaping - a 4 KB message full of 8D/8F bytes costs far more than 24 """
+        self.login_a_at_b()
+        body = bytes([0x8D, 0x8F, 0x41, 0x42]) * 1000
+        self.assertTrue(self.a.prp_userdb_sync.send(b'UDS1 DATA MD1AAA 1 n=0 p=1/1\n' + body[:4000]))
+        frame = self.a.out.pop()
+        self.assertGreater(len(frame) - (29 + 4000), 24)
+        self.assertEqual(len(frame) - (29 + 4000), PRP_FRAME_BYTES + 2000)
+
+    def test_offer_from_logged_in_peer_goes_to_preview(self):
+        self.put('MD1AAA', 'MD6XYZ', name='Otto')
+        self.login_a_at_b()
+        self.assertEqual(self.ha.offer('MD2BBB'), '')
+        self.link.pump()
+        (rev,) = self.hb.reviews()
+        self.assertEqual(rev['kind'], 'offer')
+        self.assertEqual(self.link.frames_from('MD2BBB'), 0)    # no answer to an offer
+
+    def test_unasked_offer_without_key_needs_login_here(self):
+        """ SECURITY>PRP-56 SOLL 1: b offers to a, only a logged in at b, no key: refused, no preview """
+        self.put('MD2BBB', 'MD7QQQ', name='Paula')
+        self.login_a_at_b()
+        self.hb.offer('MD1AAA')
+        self.link.pump()
+        self.assertEqual(self.ha.reviews(), [])
+        self.assertIn(b'NAK', [m.split(b' ')[1] for m in self.payloads('MD1AAA')])
+
+    def test_unasked_offer_counter_checks(self):
+        """ Gegenprobe: the same offer counts with a key on both sides, or with b logged in at a """
+        self.put('MD2BBB', 'MD7QQQ', name='Paula')
+        self.ha.partners.set_key('MD2BBB', KEY)
+        self.hb.partners.set_key('MD1AAA', KEY)
+        self.login_a_at_b()
+        self.hb.offer('MD1AAA')
+        self.link.pump()
+        (rev,) = self.ha.reviews()
+        self.assertEqual((rev['partner'], rev['kind']), ('MD2BBB', 'offer'))
+        self.ha.discard(rev['id'])
+        self.ha.partners.clear_key('MD2BBB')
+        self.hb.partners.clear_key('MD1AAA')
+        self.a.peer_logged_in = True                            # b proved its password at a, right ok
+        self.hb.offer('MD1AAA')
+        self.link.pump()
+        self.assertEqual(len(self.ha.reviews()), 1)
+
+    def test_offer_state_error_fails_closed(self):
+        self.login_a_at_b()
+        self.ha.link_state = lambda partner: 1 / 0
+        with self.assertLogs(level='WARNING'):
+            self.assertFalse(self.a.prp_userdb_sync.sysop_ok(b'UDS1 DATA MD2BBB 1 r=1-0 n=0 p=1/1'))
+        self.assertFalse(self.a.prp_userdb_sync.sysop_ok(b'UDS1 NAK MD2BBB 1 why=x'))
+
+    def test_remote_login_alone_never_counts(self):
+        """ KOORDINATION 25.12.: idle hub, no key, only our login there: neither DATA nor NAK count """
+        self.login_a_at_b()
+        sync = self.a.prp_userdb_sync
+        self.assertFalse(sync.sysop_ok(b'UDS1 DATA MD2BBB 1 r=1-0 n=0 p=1/1'))
+        self.assertFalse(sync.sysop_ok(b'UDS1 NAK MD2BBB 1 why=x'))
+        self.ha.fetch('MD2BBB')                                 # our own fetch runs: its answer counts
+        self.assertTrue(sync.sysop_ok(b'UDS1 NAK MD2BBB 1 why=x'))
+
+
+    def test_signed_fetch_over_prp(self):
+        """ with a key on both sides the signature travels inside the frame unchanged """
+        self.ha.partners.set_key('MD2BBB', KEY)
+        self.hb.partners.set_key('MD1AAA', KEY)
+        self.put('MD2BBB', 'MD5ABC', name='Erika')
+        self.login_a_at_b()
+        self.ha.fetch('MD2BBB', full=True)
+        self.link.pump()
+        (rev,) = self.ha.reviews()
+        self.assertEqual(rev['n'], 1)
+        self.assertIn(b' s=', self.payloads('MD2BBB')[0].split(b'\n')[0])
+
+
+class TestGates(Base):
+    def test_no_login_no_link_frames_dropped(self):
+        self.link.task()
+        self.assertFalse(self.ha.has_link('MD2BBB'))
+        self.assertEqual(self.ha.fetch('MD2BBB'), self.ha.fetch('MD2BBB'))
+        self.assertEqual(self.a.out, [])
+        req = uds1.encode('REQ', 'MD1AAA', int(self.clock()), {'c': '0'})
+        self.a.prp_tx(PRP_OPT_USERDB_SYNC, True, req, compress=False)
+        with self.assertLogs(level='WARNING') as cm:
+            self.link.pump()
+        self.assertIn('without PRP login', ''.join(cm.output))
+        self.assertEqual(self.b.out, [])
+        self.assertEqual(self.b.right_calls, [])
+
+    def test_old_or_foreign_peer_gets_nothing(self):
+        for software, version in (('PoPT', '2.127.81'), ('TNN', '9.999.0'), ('PoPT', 'x.y')):
+            self.assertFalse(remote_supports_userdb_sync(type('I', (), {'software': software,
+                                                                          'version': version})()))
+        self.assertFalse(remote_supports_userdb_sync(None))
+        self.b.identy.version = '2.127.81'
+        self.a.identy.version = '2.127.81'
+        self.login_a_at_b()
+        self.assertFalse(self.ha.has_link('MD2BBB'))
+        self.ha.fetch('MD2BBB')
+        self.assertEqual(self.a.out, [])
+
+    def test_req_needs_peer_login_and_right_here(self):
+        """ b logged in at a, but a's REQ reaches b where a never logged in: refused, no DATA """
+        self.put('MD2BBB', 'MD5ABC', name='Erika')
+        self.b.we_logged_in = True
+        self.a.peer_logged_in = True
+        self.link.task()
+        self.ha.fetch('MD2BBB', full=True)
+        self.link.pump()
+        kinds = [m.split(b' ')[1] for m in self.payloads('MD2BBB')]
+        self.assertNotIn(b'DATA', kinds)
+        self.assertEqual(self.ha.reviews(), [])
+
+    def test_req_without_right_refused(self):
+        self.put('MD2BBB', 'MD5ABC', name='Erika')
+        self.b.right = False
+        self.login_a_at_b()
+        self.ha.fetch('MD2BBB', full=True)
+        self.link.pump()
+        self.assertNotIn(b'DATA', [m.split(b' ')[1] for m in self.payloads('MD2BBB')])
+        self.assertEqual(self.ha.reviews(), [])
+
+    def test_right_check_error_fails_closed(self):
+        def boom(call, fnc):
+            raise RuntimeError('rights broken')
+        self.b.prp_rights.is_function_allowed = boom
+        self.b.peer_logged_in = True
+        self.assertFalse(self.b.prp_userdb_sync.sysop_ok(b'UDS1 REQ MD1AAA 1 c=0'))
+
+    def test_logout_link_down_and_send_refused(self):
+        self.login_a_at_b()
+        self.a.we_logged_in = False
+        self.b.peer_logged_in = False
+        self.link.task()
+        self.assertFalse(self.ha.has_link('MD2BBB'))
+        self.assertFalse(self.hb.has_link('MD1AAA'))
+        self.assertFalse(self.a.prp_userdb_sync.send(b'UDS1 NAK MD1AAA 1 why=x'))
+
+    def test_close_calls_link_down(self):
+        self.login_a_at_b()
+        self.a.prp_userdb_sync.close()
+        self.assertFalse(self.ha.has_link('MD2BBB'))
+
+    def test_size_and_response_flag_dropped(self):
+        self.login_a_at_b()
+        sync = self.b.prp_userdb_sync
+        calls = []
+        self.hb.on_payload = lambda *a: calls.append(a)
+        with self.assertLogs(level='WARNING'):
+            sync.handle_rx(True, b'U' * (PRP_USERDB_SYNC_MAX + 1))
+        with assert_no_logs(self, level='WARNING'):
+            sync.handle_rx(False, b'UDS1 NAK MD1AAA 1 why=x')
+        self.assertEqual(calls, [])
+        self.assertFalse(self.a.prp_userdb_sync.send(b'U' * (PRP_USERDB_SYNC_MAX + 1)))
+
+    def test_is_request_fails_closed(self):
+        self.assertTrue(is_request(b'UDS1 REQ MD1AAA 1 c=0'))
+        self.assertFalse(is_request(b'UDS1 DATA MD1AAA 1 r=1-0 n=0 p=1/1'))
+        self.assertFalse(is_request(b'UDS1 NAK MD1AAA 1 why=x'))
+        for odd in (b'', b'UDS1', b'UDS2 DATA x', b'\x00\xff', b'UDS1 SUM x'):
+            self.assertTrue(is_request(odd))
+
+    def test_hub_missing_or_broken_never_raises(self):
+        def no_hub():
+            raise ImportError('no UserDB')
+        sync = PRPUserDBSync(self.b, hub_fn=no_hub)
+        self.b.peer_logged_in = True
+        with self.assertLogs(level='WARNING'):
+            sync.task()
+            sync.handle_rx(True, b'UDS1 REQ MD1AAA 1 c=0')
+        sync.close()
+
+
+class TestLoginAck(unittest.TestCase):
+    """ SECURITY>PRP-56 MUSS 1: an ACK without our own login response sets no remote login_ok """
+
+    def _auth(self):
+        from prp.prp_auth_handler import PRPAuthHandler
+        auth = PRPAuthHandler.__new__(PRPAuthHandler)
+        states = {}
+        auth._prp_root = type('R', (), {'uid': 'MD1AAA:MD2BBB'})()
+        auth._state_manager = type('S', (), {'set_remote': lambda _s, k, v: states.__setitem__(k, v)})()
+        auth.admin_sig = type('G', (), {'set_tx_key': lambda _s, k: states.__setitem__('tx_key', k)})()
+        auth._password_hash = auth._cli_nonce = auth._pending_key = None
+        return auth, states
+
+    def test_unasked_ack_and_nack_dropped(self):
+        from prp.prp_const import PRP_ACK, PRP_NACK
+        auth, states = self._auth()
+        with self.assertLogs(level='WARNING') as cm:
+            auth.handle_login_resp(False, PRP_ACK)
+        self.assertIn('without our own login request', ''.join(cm.output))
+        auth.handle_login_resp(False, PRP_NACK)                 # same throttled line, also dropped
+        self.assertEqual(states, {})
+
+    def test_counter_check_real_login_and_nack(self):
+        from prp.prp_const import PRP_ACK, PRP_NACK
+        auth, states = self._auth()
+        auth._pending_key = b'k' * 32                          # our response went out
+        auth.handle_login_resp(False, PRP_ACK)
+        self.assertIs(states['login_ok'], True)
+        auth._cli_nonce = b'n' * 16                             # a new login waits: its NACK ends it
+        auth.handle_login_resp(False, PRP_NACK)
+        self.assertIs(states['login_ok'], False)
+
+
+class TestWiring(unittest.TestCase):
+    def test_opt_right_and_lock(self):
+        from prp.prp_protocol_handler import PRPProtocolHandler
+        from UserDB.rights_manager import REMOTE_LOCK_PRP_FUNCTIONS
+        from core.rights_notes import NO_LOGIN_WARN_RIGHTS
+        self.assertEqual(PRP_OPT_USERDB_SYNC, 29)
+        self.assertIn(PRP_FNC_USERDB_SYNC, PRP_FNC_TAB)
+        self.assertIn(PRP_FNC_USERDB_SYNC, REMOTE_LOCK_PRP_FUNCTIONS)
+        self.assertIn(PRP_FNC_USERDB_SYNC, NO_LOGIN_WARN_RIGHTS)
+        self.assertIn('_handle_userdb_sync', PRPProtocolHandler.__dict__)
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -10,7 +10,7 @@ from fnc.lzhuf import LZHUF_Comp, LzhufError, LzhufTimeout, MAX_OUT_PRP
 from prp.prp_const import PRP_FESC, PRP_FEND, PRP_FESC_TFESC, PRP_FESC_TFEND, PRP_FLAG, PRP_OPT_20, PRP_OPT_21, \
     PRP_OPT_DISCO, PRP_OPT_LOGIN_REQ, PRP_OPT_LOGIN_RESP, PRP_OPT_LOGOUT, PRP_OPT_STATE_UPDATE, PRP_OPT_ESC_CLI, \
     PRP_OPT_PRP_BATCH, PRP_DONT_ACK, PRP_NACK, PRP_BATCH_MAX_PAY, PRP_BATCH_MIN_PACK, \
-    PRP_OPT_PRP_ADMIN, PRP_TX_META_OPT_IDS, PRP_OPT_LOG_STREAM, PRP_FRAME_OVERHEAD, PRP_ESC_MIN_GAIN
+    PRP_OPT_PRP_ADMIN, PRP_TX_META_OPT_IDS, PRP_OPT_LOG_STREAM, PRP_OPT_USERDB_SYNC, PRP_FRAME_OVERHEAD, PRP_ESC_MIN_GAIN
 from prp.prp_dec_fnc import pack_6bit_int_and_bool, unpack_6bit_int_and_bool, unpack_time_hms_to_datetime
 from prp.prp_errors import PrpDecodeError
 from prp.prp_rx_budget import RxBudget, BatchBudget
@@ -61,6 +61,7 @@ class PRPProtocolHandler:
             PRP_OPT_STATE_UPDATE:   self._handle_state_update,
             PRP_OPT_PRP_ADMIN:      self._handle_prp_admin,
             PRP_OPT_LOG_STREAM:     self._handle_log_stream,
+            PRP_OPT_USERDB_SYNC:    self._handle_userdb_sync,
             PRP_OPT_ESC_CLI:        self._handle_cli_esc,
             PRP_OPT_PRP_BATCH:      self._handle_batch,
         }
@@ -466,6 +467,11 @@ class PRPProtocolHandler:
         """ Log-Stream 28 (nur Server -> Client) """
         if tx:
             self._prp_root.prp_log_stream.handle_rx(payload)
+        return b''
+
+    def _handle_userdb_sync(self, tx, payload):
+        """ User-DB sync 29 (UDS1, both directions, no ACK) """
+        self._prp_root.prp_userdb_sync.handle_rx(tx, payload)
         return b''
 
     def _handle_cli_esc(self, tx, payload):
