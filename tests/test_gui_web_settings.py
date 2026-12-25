@@ -208,6 +208,10 @@ class TestTab(TmpDataDirMixin, unittest.TestCase):
         for p in self._patches:
             p.stop()
         self.root.destroy()
+        # TESTWACHE (R59): the CFG-Writer writes data/popt_cfg.popt relative to the cwd when it runs - a save still
+        # in it after the chdir of the next test would land in that test's data/ (its Main_CFG would load this
+        # config: save_config() False). Nothing of this test is written any more.
+        self.cfg.discard_saves(timeout=5)
         super().tearDown()
 
     # ------------------------------------------------------------------ accounts (gap audit A3/A4)
