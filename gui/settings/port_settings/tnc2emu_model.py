@@ -147,7 +147,8 @@ def _int(text):
 
 def collect(form: dict, port_ids=(), own_id: int = -1, whitelist_active=None, port_cfgs=None):
     """ Form -> (parm_tnc2emu, errors [(field, text key, args)]).
-    whitelist_active None: the core's answer in the form (CORE_KEY), else asked here (transport.whitelist_active).
+    whitelist_active None: the core's answer in the form (CORE_KEY); without one (core not reachable) a bind
+    outside LOCAL_BINDS is an error that says so (R61: stricter, the GUI does not ask the security system).
     port_cfgs None: the ports in the form (CORE_KEY: the window's mirror), for the clash check (E2); without
     them no clash check (a caller without a window). """
     env = core_env(form)
@@ -155,12 +156,7 @@ def collect(form: dict, port_ids=(), own_id: int = -1, whitelist_active=None, po
         whitelist_active = bool(env['whitelist_active'])
     if port_cfgs is None:
         port_cfgs = env.get('port_cfgs') or {}
-    if whitelist_active is None:
-        from ax25.ax25_ports.tnc_emu.transport import whitelist_active as _wl
-        try:
-            whitelist_active = _wl()
-        except Exception:
-            whitelist_active = False
+    no_core = whitelist_active is None
     errors = []
     raw = {}
     raw['transport'] = form.get('transport') if form.get('transport') in TRANSPORTS else 'tcp'
@@ -181,7 +177,7 @@ def collect(form: dict, port_ids=(), own_id: int = -1, whitelist_active=None, po
         elif not TCP_PORT_RANGE[0] <= port <= TCP_PORT_RANGE[1]:
             errors.append(('tcp_port', 't2e_err_range', TCP_PORT_RANGE))
         if raw['tcp_bind'] not in LOCAL_BINDS and not whitelist_active:
-            errors.append(('tcp_bind', 't2e_err_bind', ()))
+            errors.append(('tcp_bind', 't2e_err_bind_nocore' if no_core else 't2e_err_bind', ()))
     raw['tcp_port'] = port if port is not None else 0
     if transport == 'pty' and raw['pty_link'] and not raw['pty_link'].startswith('/'):
         errors.append(('pty_link', 't2e_err_pty_link', ()))

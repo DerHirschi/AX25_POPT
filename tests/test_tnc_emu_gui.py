@@ -68,6 +68,18 @@ class TestModel(unittest.TestCase):
             ('channels', 't2e_err_range'), ('mycalls', 't2e_err_call'), ('resync_timeout', 't2e_err_range')])
         self.assertEqual(m.collect(good_form(tcp_bind='0.0.0.0'), [1], 9, whitelist_active=True)[1], [])
 
+    def test_bind_without_core_answer(self):
+        # R61: no answer of the core (no CORE_KEY, no argument): the bind is refused and the text says why;
+        # the GUI does not ask the security system itself
+        from unittest import mock
+        with mock.patch('ax25.ax25_ports.tnc_emu.transport.whitelist_active', return_value=True):
+            errors = m.collect(good_form(tcp_bind='0.0.0.0'), [1], 9)[1]
+        self.assertEqual(errors, [('tcp_bind', 't2e_err_bind_nocore', ())])
+        self.assertIn('t2e_err_bind_nocore', STR_TABLE_TNC2EMU)
+        self.assertEqual(m.collect(dict(good_form(tcp_bind='0.0.0.0'), **{m.CORE_KEY: {'whitelist_active': True}}),
+                                   [1], 9)[1], [])
+        self.assertEqual(m.collect(good_form(), [1], 9)[1], [])           # 127.0.0.1 needs no answer
+
     def test_serial_and_pty(self):
         _cfg, errors = m.collect(good_form(transport='serial', ser_dev='', ser_baud='300', ser_format='9X'),
                                  [1], 9, False)

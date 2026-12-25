@@ -18,7 +18,7 @@ from ax25.ax25_ports.port_group_const import (    # constants without the group 
     WARN_LATE_ECHO,
     WARN_SILENT,
 )
-from ax25.ax25_ports.port_group import (
+from ax25.ax25_ports.port_group_model import (    # R61: without the group lock and logic
     default_group_cfg,
     normalize_group_cfg,
     validate_groups,

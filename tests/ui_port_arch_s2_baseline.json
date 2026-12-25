@@ -177,9 +177,6 @@
  "gui/plots/statistic/window.py": {
   "get_PH_mainGUI": 1
  },
- "gui/portgroup/model.py": {
-  "runtime_import": 1
- },
  "gui/portgroup/window.py": {
   "POPT_CFG_read": 2
  },
@@ -275,12 +272,6 @@
   "runtime_import": 3
  },
  "gui/settings/port_settings/link_model.py": {
-  "runtime_import": 1
- },
- "gui/settings/port_settings/mesh_model.py": {
-  "runtime_import": 1
- },
- "gui/settings/port_settings/tnc2emu_model.py": {
   "runtime_import": 1
  },
  "gui/station_monitor/model.py": {

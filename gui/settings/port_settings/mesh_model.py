@@ -12,8 +12,8 @@ from ax25.ax25_ports.mesh.config import (
     is_node_id, DRIVER_DEFAULT, DRIVER_LIBRARY, MESH_LIMITS, DEFAULT_TCP_PORT, CONN_TCP, CONN_SERIAL, FIXED_PORT_PARAMS, PORT_TYPE,
     MESHCORE_PORT_TYPE, MESHCORE_CFG_KEY, MESHCORE_TCP_PORT, MESHCORE_FIXED_PORT_PARAMS,
     normalize_mesh_cfg, normalize_meshcore_cfg, validate_mesh_cfg, FLOAT_KEYS,
+    looks_like_call,    # R61: moved from mesh.text_bridge (pure)
 )
-from ax25.ax25_ports.mesh.text_bridge import looks_like_call
 
 KIND = 'mesh'
 KIND_MESHCORE = 'meshcore'
