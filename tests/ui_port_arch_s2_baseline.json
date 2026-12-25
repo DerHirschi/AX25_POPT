@@ -309,45 +309,22 @@
   "runtime_import": 2
  },
  "gui/route_audit/model.py": {
-  "runtime_import": 3
+  "runtime_import": 2
  },
  "gui/route_audit/report_dlg.py": {
   "runtime_import": 1
  },
  "gui/route_audit/window.py": {
-  "runtime_import": 5
- },
- "gui/routing/check_model.py": {
-  "runtime_import": 1
- },
- "gui/routing/link_dialog.py": {
-  "runtime_import": 1
- },
- "gui/routing/locks_model.py": {
-  "runtime_import": 1
- },
- "gui/routing/param_tips.py": {
-  "runtime_import": 1
+  "runtime_import": 3
  },
  "gui/routing/tab_config.py": {
-  "POPT_CFG_read": 5,
-  "runtime_import": 4
+  "POPT_CFG_read": 5
  },
  "gui/routing/tab_ip.py": {
-  "POPT_CFG_read": 1,
-  "runtime_import": 1
- },
- "gui/routing/tab_monitor.py": {
-  "runtime_import": 1
+  "POPT_CFG_read": 1
  },
  "gui/routing/tab_network.py": {
   "POPT_CFG_read": 2
- },
- "gui/routing/tab_stats.py": {
-  "runtime_import": 1
- },
- "gui/routing/tab_traffic.py": {
-  "runtime_import": 1
  },
  "gui/schema/sources.py": {
   "runtime_import": 3

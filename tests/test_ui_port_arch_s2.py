@@ -110,7 +110,7 @@ IMPORT_ALLOWED_LEGACY = frozenset((      # reasoned exceptions of R56: may only 
     'cfg.popt_config', 'UserDB.UserDBmain',             # uses counted by POPT_CFG_* / USER_DB
     'fnc.str_fnc', 'fnc.loc_fnc', 'fnc.ax25_fnc', 'fnc.mon_decode', 'fnc.gui_fnc',      # pure helpers
     'ax25.ax25_ports.port_limits', 'ax25.ax25_ports.telnet.config', 'ax25.ax25_ports.mesh.config',
-    'ax25.ax25_ports.tnc_emu.config', 'ax25.ax25_ports.mcast.limits', 'core.routing.config',
+    'ax25.ax25_ports.tnc_emu.config', 'ax25.ax25_ports.mcast.limits',
     'ax25.ax25_l3.eax_config',                          # limit tables of the settings dialogs
 ))
 # pure modules (APRS-56, R58): only with the proof of tests/test_import_allowed_pure.py - no side effect at import,
@@ -127,6 +127,13 @@ IMPORT_PURE = frozenset((
     'fnc.os_fnc',                                           # the GUI computer's OS (settings pages, CONFIG-85 B)
     'ax25.ax25_ft.share_area', 'core.pipe.paths',           # share roots, pipe id check (settings pages, CONFIG-85)
     'cli.cli_prompt', 'cli.cli_winstop',                    # prompt templates, WinSTOP switches (station page)
+    'core.routing.config', 'core.routing.debug_cfg',        # routing config defaults/limits (from the legacy list)
+    'core.routing.config_check', 'core.routing.param_doc',  # draft checks, parameter texts (NETROM-128, R58)
+    'core.routing.param_doc_tr',                            # the parameter texts in 11 languages
+    'core.routing.bridge', 'core.routing.locks', 'core.routing.lock_log', 'core.routing.frame_text',
+    'core.routing.traffic', 'core.routing.history_stats',   # lock rules/texts, frame text, traffic kinds, history maths
+    'core.routing.ip.ip_codec', 'core.routing.ip.ip_config', 'ax25.ax25_netrom.codec',   # address/call codecs
+    'core.statistics.route_findings', 'core.statistics.csv_export',     # route audit findings and CSV writer
 ))
 IMPORT_ALLOWED = IMPORT_ALLOWED_LEGACY | IMPORT_PURE
 IMPORT_ALLOWED_PREFIXES = ('core.ui_port', 'cfg.string_tab', 'cfg.schema')    # facade, texts, schemas
