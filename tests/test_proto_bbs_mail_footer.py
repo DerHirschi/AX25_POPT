@@ -205,6 +205,24 @@ class ParseTest(unittest.TestCase):
     def test_t11_extra_line_allowed(self):
         self.assertIsNotNone(FOOTER.parse_footer(self.body(tail='QRV 70cm' + CR)))
 
+    def test_t11_one_line_after_the_block_only_as_valid_extra(self):
+        """ KOORDINATION (spec question R63): one line after the machine line counts as extra only if it passes
+            check_extra; else the block is in the middle and nothing is read """
+        block = CR.join([SEP, HUMAN + '9.9.9', machine_line('9.9.9')]) + CR
+        for tail in ('and more text after it.', '*** more', 'R: 251225/1200z @:MD2BBS', '-- '):
+            with self.subTest(tail=tail):
+                self.assertEqual(FOOTER.check_extra(tail) == '', tail != 'and more text after it.')
+        # a line that is no valid extra: block in the middle
+        for tail in ('*** more', 'R: 251225/1200z @:MD2BBS', '[x] text'):
+            with self.subTest(tail=tail):
+                body = 'Look at this:' + CR + block + tail
+                self.assertIsNone(FOOTER.parse_footer(body))
+                self.assertEqual(FOOTER.strip_footer(body), body)
+        # a valid extra: read, and strip_footer removes it with the block
+        body = 'Look at this:' + CR + CR + block + 'QRV 70cm, sysop MD1BBS' + CR
+        self.assertEqual(str(FOOTER.parse_footer(body)['sw']), '9.9.9')
+        self.assertNotIn('QRV 70cm', FOOTER.strip_footer(body))
+
     def test_t11_unknown_key_skipped(self):
         got = FOOTER.parse_footer(self.body(machine='PoPT: v=1 sw=2.127.80 cs=4 x=1 f=7N'))
         self.assertIsNotNone(got)
@@ -224,7 +242,7 @@ class ParseTest(unittest.TestCase):
     def test_t11_nothing_read(self):
         long_line = 'PoPT: v=1 sw=2.127.80 cs=4 f=' + 'N' * 60
         cases = {
-            # spec 9.1 has ONE line after the block, which 2.1 also allows as extra: asked KOORDINATION; here two
+            # spec 9.1 (KOORDINATION R63): two lines after the block
             'middle': 'Look' + CR + CR.join([SEP, HUMAN + '9.9.9', machine_line('9.9.9')]) + CR + 'more' + CR + 'text.',
             'quoted': 'Text' + CR + CR.join('> ' + ln for ln in [SEP, HUMAN + VER, machine_line()]) + CR,
             'no machine': 'Text' + CR + CR + SEP + CR + HUMAN + VER + CR,
