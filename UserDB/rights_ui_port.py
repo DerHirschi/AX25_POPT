@@ -12,7 +12,8 @@ the global rights are config areas (right_level_tab, glb_rights): the window wri
     command rights.block_list_set(calls)        the rights block list (glb_rights['block_list'], A23) as a whole:
                                                 checked, never an own call, saved before the answer, audited
                                                 with added/removed (R62b, KOORDINATION>RECHTE-43)
-    apply_block_list(calls, origin=, audit_calls=)  the same as a core function (the config import, R63)
+    apply_block_list(calls, origin=, audit_calls=, mode=)  the same as a core function (the config import, R63;
+                                                mode 'add': union under the config lock)
 
 All admin and local only (rights are security relevant; a network release is DEV-Security's, S3). Tk-free.
 """
@@ -140,12 +141,12 @@ def _stat(path):
 
 
 def _store_glb(cfg, glb: dict) -> str:
-    """ glb_rights into the main config and on disk before the answer (like the local console's
-        --rights-block); '' = written, else the reason """
+    """ the main config (glb_rights already set in memory, under the config lock: apply_block_list) on disk before
+        the answer (like the local console's --rights-block); '' = written, else the reason. Not under the config
+        lock: flush_saves waits for the writer thread, which takes it. glb: what was set (for test doubles) """
     from cfg.constant import CFG_data_path, CFG_MAIN_data_file
     main_file = CFG_data_path + CFG_MAIN_data_file
     before = _stat(main_file)
-    cfg.set_global_rights(glb)
     cfg.save_MAIN_CFG_to_file()
     if not cfg.flush_saves(SAVE_WAIT_S):
         return 'main config not written in time (see log)'
@@ -188,28 +189,72 @@ def _origin(value) -> str:
     return text
 
 
-def apply_block_list(calls, *, origin, audit_calls=True, core=None) -> dict:
-    """ R63 (KOORDINATION>RECHTE-44, CONFIG>KOORDINATION-190): the rights block list becomes calls as a whole - the
-        core function of rights.block_list_set, also for the config import (cfg/cfg_transfer.py).
-        Checked like the command (_block_entries: at most BLOCK_LIST_MAX, never an own call, a bad entry ->
-        JobFailed with its position only), saved to disk before it returns; a failed or raising save -> JobFailed
-        and the old list is in force again (B-0318). Exactly one audit entry when the list changed: audit_calls
-        True -> added/removed (cut), False -> origin, n_added, n_removed only. Unchanged: nothing written, no audit.
+MODES = ('replace', 'add')
+
+
+class _NoLock:
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+
+def _cfg_lock(cfg):
+    """ the lock of POPT_CFG (an RLock, also held by set_global_rights and the console's writes) """
+    lock = getattr(cfg, '_cfg_lock', None)
+    return lock if lock is not None else _NoLock()
+
+
+def _block_list_of(cfg) -> list:
+    return [str(c).upper() for c in ((cfg.global_rights or {}).get('block_list') or [])]
+
+
+def _restore(cfg, added, removed):
+    """ a failed save: only this change is taken back, on the list as it is now (a block set meanwhile stays) """
+    try:
+        with _cfg_lock(cfg):
+            glb = copy.deepcopy(cfg.global_rights)
+            now = [str(c).upper() for c in (glb.get('block_list') or [])]
+            glb['block_list'] = [c for c in now if c not in added] + [c for c in removed if c not in now]
+            cfg.set_global_rights(glb)
+    except Exception as ex:     # noqa: BLE001 - reported as not saved anyway
+        log_throttled(logger, logging.ERROR, ('rights_block_list_set', 'restore', type(ex).__name__),
+                      f'Rights block list: old list not restored ({type(ex).__name__})')
+
+
+def apply_block_list(calls, *, origin, audit_calls=True, core=None, mode='replace') -> dict:
+    """ R63 (KOORDINATION>RECHTE-44, CONFIG>KOORDINATION-190): the rights block list from calls - the core function
+        of rights.block_list_set, also for the config import (cfg/cfg_transfer.py).
+        mode 'replace' (default): the list becomes calls. 'add' (SECURITY 316): the union of the list as it is
+        when it is written and calls - built under the config lock, so a block set meanwhile (console) stays;
+        'add' never removes.
+        Checked like the command (_block_entries: at most BLOCK_LIST_MAX - also for the union -, never an own call,
+        a bad entry -> JobFailed with its position only); read, union and set in memory under the config lock,
+        then saved to disk before it returns; a failed or raising save -> JobFailed and this change is taken back
+        (B-0318). Exactly one audit entry when the list changed: audit_calls True -> added/removed (cut), False ->
+        origin, n_added, n_removed only. Unchanged: nothing written, no audit.
         origin: who applies it ('gui', 'cfg_import'). core: for its security system (None: core.security).
         -> {'calls', 'added', 'removed'} """
     origin = _origin(origin)
+    if mode not in MODES:
+        raise ValueError(f"mode: one of {', '.join(MODES)}")
     if not isinstance(calls, (list, tuple)):
         raise JobFailed('block list: a list of calls')
     cfg = _popt_cfg()
-    new = _block_entries(list(calls), cfg.get_stat_CFG_keys())
-    old_glb = copy.deepcopy(cfg.global_rights)
-    old = [str(c).upper() for c in (old_glb.get('block_list') or [])]
-    added = [c for c in new if c not in old]
-    removed = [c for c in old if c not in new]
-    if not added and not removed:
-        return {'calls': old, 'added': [], 'removed': []}
-    glb = copy.deepcopy(old_glb)
-    glb['block_list'] = new
+    given = _block_entries(list(calls), cfg.get_stat_CFG_keys())
+    with _cfg_lock(cfg):
+        old = _block_list_of(cfg)
+        new = old + [c for c in given if c not in old] if mode == 'add' else given
+        if len(new) > BLOCK_LIST_MAX:
+            raise JobFailed(f'block list: at most {BLOCK_LIST_MAX} entries')
+        added = [c for c in new if c not in old]
+        removed = [c for c in old if c not in new]
+        if not added and not removed:
+            return {'calls': old, 'added': [], 'removed': []}
+        glb = copy.deepcopy(cfg.global_rights)
+        glb['block_list'] = new
+        cfg.set_global_rights(glb)
     try:
         error = _store_glb(cfg, glb)
     except Exception as ex:
@@ -217,11 +262,7 @@ def apply_block_list(calls, *, origin, audit_calls=True, core=None) -> dict:
         log_throttled(logger, logging.ERROR, ('rights_block_list_set', 'save', error),
                       f'Rights block list: not saved ({error}), the old list stays', exc_info=True)
     if error:
-        try:
-            cfg.set_global_rights(old_glb)
-        except Exception as ex:     # noqa: BLE001 - reported below as not saved anyway
-            log_throttled(logger, logging.ERROR, ('rights_block_list_set', 'restore', type(ex).__name__),
-                          f'Rights block list: old list not restored ({type(ex).__name__})')
+        _restore(cfg, added, removed)
         raise JobFailed(f'block list not saved: {error}')
     _audit_block_list(core, added, removed, origin=origin, audit_calls=bool(audit_calls))
     return {'calls': new, 'added': added, 'removed': removed}
