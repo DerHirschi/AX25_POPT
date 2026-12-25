@@ -753,13 +753,29 @@ class TestStateQueries(Base):
         self.core.port_manager.rx_echo_on = True
         self.core.ui_snapshots.refresh()
         self.assertEqual(self.client.query('core_state'), {'ending': False, 'can_restart': True, 'rx_echo': True,
-                                                           'glb_port_blocking': 0})
+                                                           'glb_port_blocking': 0, 'dx_alarm': False})
         self.core.port_manager._glb_port_blocking = 2           # GUI>KOORDINATION-302 (5)
         self.core.get_ph_end = lambda: True
         self.core.ui_snapshots.mark_dirty('core_state')
         self.core.ui_snapshots.refresh()
         self.assertTrue(self.client.query('core_state')['ending'])
         self.assertEqual(self.client.query('core_state')['glb_port_blocking'], 2)
+
+    def test_core_state_dx_alarm(self):
+        # CORE-103: the window's resync reads the DX alarm from core_state, not from the api
+        self.core.api.get_dxAlarm.return_value = True
+        self.core.ui_snapshots.refresh()
+        self.assertTrue(self.client.query('core_state')['dx_alarm'])
+        self.core.api.get_dxAlarm.return_value = False
+        self.core.ui_events.publish('alarm', name='dx', on=False)    # the alarm event marks it dirty
+        self.core.ui_events.drain_owned()
+        self.core.ui_snapshots.refresh()
+        self.assertFalse(self.client.query('core_state')['dx_alarm'])
+
+    def test_core_state_dx_alarm_unreadable(self):
+        self.core.api.get_dxAlarm.side_effect = AttributeError('no MH yet')
+        self.core.ui_snapshots.refresh()
+        self.assertFalse(self.client.query('core_state')['dx_alarm'])
 
     def test_port_calls(self):
         self.core.api.get_stat_calls_fm_port.return_value = ['MD1XYZ', 'MD1XYZ-7']

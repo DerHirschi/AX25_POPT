@@ -7,7 +7,7 @@ import unittest
 from types import SimpleNamespace
 
 import schedule.sched_ui_port  # noqa: F401  (registers its names)
-from core.ui_port import QUERIES, LocalClient, NetSession, QueryRefused
+from core.ui_port import QUERIES, CommandRefused, LocalClient, NetSession, QueryRefused
 from schedule.planner import MODE_RUN
 from test_ui_port_s2_facade import fake_core, tasker_round
 from ui_port_area_check import AreaContract
@@ -25,6 +25,22 @@ class FakePlanner:
 
     def is_ticking(self):
         return self.ticking
+
+    paused = None
+    refuse = ''
+
+    def is_paused_all(self):
+        return self.paused is not None
+
+    def pause_all(self, by='gui'):
+        self.paused = by
+        return True, ''
+
+    def resume_all(self, by='gui'):
+        if self.refuse:
+            return False, self.refuse
+        self.paused = None
+        return True, ''
 
     def upcoming(self, n=20, **_kw):
         return list(self.entries[:n])
@@ -84,6 +100,65 @@ class TestNext(unittest.TestCase):
             LocalClient(core, role='viewer').query('sched.next')
         with self.assertRaises(QueryRefused):
             NetSession(core, 'admin').query('sched.next')
+
+
+
+class TestPauseAll(unittest.TestCase):
+    """ CORE-103 (GUI>KOORDINATION-332): the planner switch of the side frame as a command, paused in sched.next """
+
+    def setUp(self):
+        self.planner = FakePlanner([_entry('b1')])
+        self.core = _core(self.planner)
+        self.addCleanup(self.core.ui_jobs.stop, 2.0)
+        self.core.ui_tasker_thread = threading.current_thread()
+
+    def _call(self, on, role='operator'):
+        client = LocalClient(self.core, role=role)
+        self.addCleanup(client.close)
+        rec = []
+        sub = client.subscribe(lambda kind, f: rec.append(f), kinds={'job_done'})
+        job = client.call('sched.pause_all', on=on)
+        tasker_round(self.core)
+        sub.drain()
+        return next(f for f in rec if f.get('id') == job)
+
+    def _next(self):
+        tasker_round(self.core)
+        return LocalClient(self.core, role='operator').query('sched.next')
+
+    def test_pause_and_resume_by_gui(self):
+        self.assertFalse(self._next()['paused'])
+        self.assertTrue(self._call(True)['ok'])
+        self.assertEqual(self.planner.paused, 'gui')
+        self.assertTrue(self._next()['paused'])                # marked dirty: the next round shows it
+        self.assertTrue(self._call(False)['ok'])
+        self.assertFalse(self._next()['paused'])
+
+    def test_paused_also_when_not_ticking(self):
+        self.planner.paused, self.planner.ticking = 'gui', False
+        got = self._next()
+        self.assertEqual((got['running'], got['paused']), (False, True))
+
+    def test_refusal_is_job_failed(self):
+        self.planner.paused, self.planner.refuse = 'gui', 'remote may not resume'
+        done = self._call(False)
+        self.assertFalse(done['ok'])
+        self.assertIn('sched_pause_refused: remote may not resume', done['error'])
+
+    def test_without_planner(self):
+        self.core.get_scheduled_tasker = lambda: None
+        done = self._call(True)
+        self.assertFalse(done['ok'])
+        self.assertIn('sched_no_planner', done['error'])
+
+    def test_role_and_network(self):
+        with self.assertRaises(CommandRefused):
+            LocalClient(self.core, role='viewer').call('sched.pause_all', on=True)
+        session = NetSession(self.core, role='admin')
+        self.addCleanup(session.close)
+        with self.assertRaises(CommandRefused):
+            session.call('sched.pause_all', on=True)
+        self.assertIsNone(self.planner.paused)
 
 
 if __name__ == '__main__':
