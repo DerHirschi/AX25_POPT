@@ -18,11 +18,10 @@ API (Tk-free, any thread; udb = UserDB, default USER_DB):
 Names DEV-GUI proposed (GUI>USERDB-13), same functions: address_book, suggest_to, set_address_book.
 A row: call, name, route ('BBS.#REG.EU'), prmail ('CALL@BBS.#REG.EU' or ''), note, fav, in_book.
 """
-from fnc.ax25_fnc import call_tuple_fm_call_str
-
-ROW_KEYS = ('call', 'name', 'route', 'prmail', 'note', 'fav', 'in_book')
-SUGGEST_MAX = 50
-SYSOP_SRC = 'M'             # userdb_meta.RANKS: the sysop's own value wins over learned ones
+# R62b (USERDB-80): constants and text helpers in the pure module, same objects here; the GUI reaches the address
+# book through the facade addressbook.* (UserDB/addressbook_ui_port.py)
+from UserDB.addressbook_fields import ROW_KEYS, SUGGEST_MAX, SYSOP_SRC, split_address  # noqa: F401
+from UserDB.addressbook_fields import base_call as _base
 
 
 def _udb(udb):
@@ -30,18 +29,6 @@ def _udb(udb):
         from UserDB.UserDBmain import USER_DB
         return USER_DB
     return udb
-
-
-def _base(call) -> str:
-    text = str(call or '').strip().upper()
-    return call_tuple_fm_call_str(text)[0] if text else ''
-
-
-def split_address(address) -> tuple:
-    """ 'MD1ABC@MD2BBS.#XX.DEU.EU' -> ('MD1ABC', 'MD2BBS.#XX.DEU.EU'); 'MD1ABC' -> ('MD1ABC', '') """
-    text = str(address or '').strip().upper().replace(' ', '')
-    call, _, route = text.partition('@')
-    return call, route
 
 
 def route_of(udb, call) -> str:
