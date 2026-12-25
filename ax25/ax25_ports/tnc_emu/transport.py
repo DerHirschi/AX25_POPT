@@ -25,11 +25,17 @@ import logging
 from cfg.logger_config import logger
 from fnc.socket_fnc import set_listen_reuse
 from cfg.log_helpers import log_throttled, mask_host
-from core.security import get_security
 
 SEC_SERVICE = 'tnc_emu'
 SEC_HEAD_LEN = 8                # first bytes of a TCP session checked for foreign protocols
 LOCAL_BINDS = ('127.0.0.1', '::1')      # no 'localhost': /etc/hosts may point it elsewhere (review R20a)
+
+
+def get_security():
+    """ core.security on first use (R59): config, settings model and the console import this module without
+    loading the security core and its state """
+    from core.security import get_security as _get_security
+    return _get_security()
 
 
 def norm_bind(text) -> str:
