@@ -52,4 +52,14 @@ def use_facade(case, get_conv, core=None):
         patcher.start()
         case.addCleanup(patcher.stop)
     case.facade_core = core
+    case.addCleanup(_trace_gone, core)
     return asked
+
+
+def _trace_gone(core):
+    """ the trace of this stand-in core unsubscribed and its idle watch ended: no thread of one test lives on into
+        the next ones of a big block (the watch stops once the core no longer holds its trace) """
+    tr = getattr(core, '_converse_win_trace', None)
+    if tr is not None:
+        tr.off()
+        core._converse_win_trace = None

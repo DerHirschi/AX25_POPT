@@ -99,7 +99,7 @@ class ConverseWin(PoPTToplevel):
         self._tr = tr
         self._root_win = root_win
         # R64: the picture over the facade (converse.win_state); source: a stand-in of tests
-        self._poller = model.Poller(source, start=start) if source else FacadePoller(self)
+        self._poller = model.Poller(source, start=start) if source else StatePoller(self)
         self._data = None
         self._selected = ''             # partner of the link page
         self._channel = None            # channel of the channel page
@@ -1174,7 +1174,7 @@ def action_command(fnc: str, args) -> tuple:
     return command, dict(zip(names, args))
 
 
-class FacadePoller:
+class StatePoller:
     """ R64: the window's picture over converse.win_state (slow query); get() never waits: it asks when no answer
     is on its way and returns the last one (None until the first, and without a converse) """
 
@@ -1186,12 +1186,9 @@ class FacadePoller:
     def get(self):
         if not self._busy:
             self._busy = True
-            if not self._ask('converse.win_state'):
+            if not core_query_then(self._owner, 'converse.win_state', self._done):
                 self._busy = False
         return self._value
-
-    def _ask(self, name: str) -> int:
-        return core_query_then(self._owner, name, self._done)
 
     def _done(self, ok, error, result=None):
         self._busy = False
