@@ -107,6 +107,50 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "ax25.ax25_ports.ax25Port_6PACK"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "ax25.ax25_ports.ax25Port_AGWPE_TCP"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "ax25.ax25_ports.ax25Port_AX25Kernel"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "ax25.ax25_ports.ax25Port_AXIP"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "ax25.ax25_ports.ax25Port_Intern"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "ax25.ax25_ports.ax25Port_KISS"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "ax25.ax25_ports.ax25Port_MeshCore"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "ax25.ax25_ports.ax25Port_Meshtastic"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "ax25.ax25_ports.ax25Port_TNC2EMU"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "ax25.ax25_ports.ax25Port_TNC_EMU"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "ax25.ax25_ports.ax25Port_Telnet"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "ax25.ax25_ports.dama_ui_port"
     },
     {
