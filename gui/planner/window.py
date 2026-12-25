@@ -12,7 +12,7 @@ import tkinter as tk
 from tkinter import messagebox, ttk
 
 from cfg.popt_config import POPT_CFG
-from gui.guiMain.ui_access import core_call_then, core_query, mirror_of
+from gui.guiMain.ui_access import core_call_then, core_query, core_query_then, mirror_of
 from gui.guiToplevelBase import PoPTToplevel
 from gui.planner.rules_tab import RulesTab
 from gui.gui_classes.guiCL_tooltip import Tooltip
@@ -236,6 +236,9 @@ class PlannerWin(PoPTToplevel):
         self._gui_root = root_win                                   # ui_access: the main window's UiClient
         self._ph = root_win.get_PH_mainGUI() if hasattr(root_win, 'get_PH_mainGUI') else None   # rules tab (R64)
         self._plan = dict(NO_PLAN)                                  # the last sched.plan answer
+        self._hist_recs = []                                        # the last sched.history answer
+        self._hist_job = 0                                          # its open slow question
+        self._hist_again = False                                    # asked again while it was open
         self._gen = None
         self._next = 0.0
         self._entries = {}          # eid -> planner entry of the last refresh
@@ -314,10 +317,29 @@ class PlannerWin(PoPTToplevel):
         got = core_query(self, 'sched.plan')
         return got if isinstance(got, dict) else dict(NO_PLAN)
 
-    def history(self, limit: int) -> list:
+    def ask_history(self, limit: int):
+        """ sched.history is slow (up to 5000 rows): asked in the background, the table follows its answer """
         if not self._plan.get('available') or limit < 1:
-            return []
-        return core_query(self, 'sched.history', limit=int(limit)) or []
+            self._hist_recs = []
+            self._fill_history()
+            return
+        if self._hist_job:
+            self._hist_again = True                             # one question at a time, the newest after it
+            return
+
+        def done(ok, _error, result):
+            self._hist_job = 0
+            if ok and isinstance(result, list):
+                self._hist_recs = result
+            try:
+                self._fill_history()
+                if self._hist_again:
+                    self._hist_again = False
+                    self.ask_history(int(self._plan.get('history_max') or 0))
+            except tk.TclError:                                 # the window was closed meanwhile
+                pass
+        job = core_query_then(self, 'sched.history', done, limit=int(limit))
+        self._hist_job = job if job > 0 else 0
 
     def _tags(self):
         colors = palette(self)
@@ -343,8 +365,13 @@ class PlannerWin(PoPTToplevel):
         self._gen = plan.get('generation') if available else None
 
     def _refresh_history(self, now=None):
+        """ the history table: its rows from the last answer at once, then a new answer from the core """
+        self._fill_history(now)
+        self.ask_history(int(self._plan.get('history_max') or 0))
+
+    def _fill_history(self, now=None):
         now = time.time() if now is None else now
-        recs = self.history(int(self._plan.get('history_max') or 0))
+        recs = self._hist_recs
         rows = m.history_rows(recs, now, self.tr, self._filter.get(), self.kind(), self._show_system.get(),
                               self._cleared)
         fill_keyed(self.hist_tree, rows)
@@ -358,7 +385,7 @@ class PlannerWin(PoPTToplevel):
 
     def _on_clear_history(self):
         """ §9.4: only the view; the planner keeps its history (file, CLI) """
-        recs = self.history(1)
+        recs = self._hist_recs[:1]                                  # the newest record of the last answer
         self._cleared = recs[0]['ts'] if recs else time.time()
         self._refresh_history()
 

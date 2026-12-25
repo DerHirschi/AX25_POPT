@@ -58,7 +58,7 @@ class TestPlannerWindow(unittest.TestCase):
         self.tasker = SimpleNamespace(get_planner=lambda: self.planner)
         self.core = fake_core()
         self.core.get_scheduled_tasker = lambda: self.tasker
-        self.client = AprsUiClient(self.core)                   # sched.* run at once over the core's handlers
+        self.client = AprsUiClient(self.core, slow_jobs=True)   # sched.* over the core's handlers; history: slow
         ph = SimpleNamespace(get_automation=None)                 # rules tab (R64)
         self.manager = SimpleNamespace(planner_win=None)
         self.root_win = aprs_gui(self.client, main_win=self.tk_root, toplevel_manager=self.manager,
@@ -71,8 +71,12 @@ class TestPlannerWindow(unittest.TestCase):
         self.tk_root.update_idletasks()
 
     def deliver(self):
-        """ the job_done of the commands sent: status line, refresh """
-        self.client.deliver(self.root_win)
+        """ the job_done of the commands and slow queries sent: status line, refresh, history; an answer may ask
+        again (the newest history after an open question) """
+        for _ in range(5):
+            if not (self.client.results or self.client.slow_results):
+                break
+            self.client.deliver(self.root_win)
 
     def tearDown(self):
         try:
@@ -84,6 +88,7 @@ class TestPlannerWindow(unittest.TestCase):
     def show_system(self):
         self.win._show_system.set(True)
         self.win.refresh()
+        self.deliver()                          # sched.history is slow
 
     def select(self, eid):
         self.win.up_tree.selection_set(eid)
@@ -128,6 +133,7 @@ class TestPlannerWindow(unittest.TestCase):
         self.planner.tick(self.t[0])
         self.assertEqual(self.prov.runs, [('fwd:MD2BBS', 'manual:gui')])
         self.win.refresh()
+        self.deliver()                          # sched.history is slow
         hist = [self.win.hist_tree.item(i, 'values') for i in self.win.hist_tree.get_children()]
         self.assertEqual((hist[0][2], hist[0][3], hist[0][4]), ('Forward MD2BBS', 'ok', 'by hand'))
         self.assertFalse(self.win.hist_empty.winfo_manager())
@@ -142,6 +148,7 @@ class TestPlannerWindow(unittest.TestCase):
         self.deliver()
         self.planner.tick(self.t[0])
         self.win.refresh()
+        self.deliver()                          # sched.history is slow
         self.assertEqual(self.planner.entry('beacon:1:MD1XXX>BEACON')['suspended_until'], float('inf'))
         self.assertEqual(self.win.up_tree.item('beacon:1:MD1XXX>BEACON', 'values')[6], 'suspended')
         self.assertEqual(self.win.up_tree.selection(), ('beacon:1:MD1XXX>BEACON',))   # kept over the refresh
@@ -156,9 +163,11 @@ class TestPlannerWindow(unittest.TestCase):
         self.planner.report('job:db_nightjob', P.OK, '', ts=T0 - 5)
         self.show_system()
         self.win.refresh()
+        self.deliver()                          # sched.history is slow
         self.assertEqual(len(self.win.hist_tree.get_children()), 2)
         self.win._filter.set(P.ERROR)
         self.win._refresh_history()
+        self.deliver()                          # sched.history is slow
         rows = [self.win.hist_tree.item(i, 'values') for i in self.win.hist_tree.get_children()]
         self.assertEqual([r[4] for r in rows], ['backup: disk full'])
 
@@ -184,6 +193,7 @@ class TestPlannerWindow(unittest.TestCase):
         """ PoPT without scheduler tasker (tests, start-up): an empty window, no exception """
         self.tasker = None
         self.win.refresh()
+        self.deliver()                          # sched.history is slow
         self.assertEqual(self.win.up_tree.get_children(), ())
         self.assertTrue(self.win.up_empty.winfo_manager())
         self.assertFalse(self.win.tasker())
@@ -196,6 +206,7 @@ class TestPlannerWindow(unittest.TestCase):
             self.planner.report('job:db_nightjob', P.ERROR, 'backup: ' + 'x' * 120, ts=T0 - i)
         self.win._show_system.set(True)
         self.win.refresh()
+        self.deliver()                          # sched.history is slow
         self.win.deiconify()
         rows = guiCL_fit.fit_report(self.win)
         self.assertEqual(rows, [], [guiCL_fit.fit_line('planner', r) for r in rows])
@@ -204,6 +215,7 @@ class TestPlannerWindow(unittest.TestCase):
     def test_w10_kind_filter(self):
         self.win._kind.set(self.win._kind_texts[m_kinds().index('FWD')])
         self.win.refresh()
+        self.deliver()                          # sched.history is slow
         self.assertEqual(self.win.up_tree.get_children(), ('fwd:MD2BBS',))
         self.assertEqual(self.win.kind(), 'FWD')
 
@@ -212,9 +224,11 @@ class TestPlannerWindow(unittest.TestCase):
         self.assertFalse(self.win.not_running.winfo_manager())
         with mock.patch.object(self.planner, 'is_ticking', return_value=False):
             self.win.refresh()
+            self.deliver()                          # sched.history is slow
             self.assertTrue(self.win.not_running.winfo_manager())
             self.assertTrue(self.disabled(self.win.btn_trigger) and self.disabled(self.win.btn_suspend))
         self.win.refresh()
+        self.deliver()                          # sched.history is slow
         self.assertFalse(self.win.not_running.winfo_manager())
         self.assertFalse(self.disabled(self.win.btn_trigger))
 
@@ -247,11 +261,13 @@ class TestPlannerWindow(unittest.TestCase):
         self.assertEqual(len(self.planner.history(10)), 1)                         # the planner keeps it
         self.planner.report('job:db_nightjob', P.ERROR, 'late', ts=T0 + 5)
         self.win.refresh()
+        self.deliver()                          # sched.history is slow
         self.assertEqual(len(self.win.hist_tree.get_children()), 1)
 
     def test_w14_show_entry(self):
         self.win._kind.set(self.win._kind_texts[m_kinds().index('FWD')])
         self.win.refresh()
+        self.deliver()                          # sched.history is slow
         self.assertTrue(self.win.show_entry('job:db_nightjob'))                # filter off, system jobs on
         self.assertEqual(self.win.up_tree.selection(), ('job:db_nightjob',))
         self.assertTrue(self.win._show_system.get())

@@ -123,6 +123,47 @@ class TestCommands(unittest.TestCase):
         self.assertEqual((detail['cmd_enabled_old'], detail['cmd_enabled_new']), (False, True))
 
 
+class TestSecurity315(unittest.TestCase):
+    """ KOORDINATION>PLAN-WIZARD-28 (Security 315): CMD entries run at once only for admin; suspend 'until' 0 or
+    now .. now + 1 year; sched.history slow """
+
+    def setUp(self):
+        S._triggered.clear()
+        self.addCleanup(S._triggered.clear)
+        self.pl = FakePlanner([_entry('c1', kind='CMD', title='Shell'), _entry('b1')])
+        self.core = _core(self.pl)
+        patch = mock.patch('core.security.get_security', return_value=mock.Mock())
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_cmd_entry_only_for_admin(self):
+        from test_ui_port_s2_facade import cid
+        self.assertTrue(COMMANDS['sched.trigger'].with_client)
+        for client in (cid(self.core, role='operator'), '', 'nobody'):
+            with self.subTest(client), self.assertRaises(JobFailed) as ex:
+                S._trigger(self.core, 'c1', client=client)
+            self.assertIn('sched_trigger_admin', str(ex.exception))
+        self.assertIsNone(self.pl.calls)
+        S._trigger(self.core, 'b1', client=cid(self.core, role='operator'))        # others: operator as before
+        S._trigger(self.core, 'c1', client=cid(self.core, role='admin'))
+        self.assertEqual([c[1] for c in self.pl.calls], ['b1', 'c1'])
+
+    def test_suspend_until_bounds(self):
+        now = S.time.time()
+        for bad in (now - 60, now + S.SUSPEND_MAX_S + 3600, -1.0):
+            with self.subTest(bad), self.assertRaises(JobFailed) as ex:
+                S._suspend(self.core, 'b1', bad)
+            self.assertIn('sched_bad_until', str(ex.exception))
+        self.assertIsNone(self.pl.calls)
+        S._suspend(self.core, 'b1', 0.0)
+        S._suspend(self.core, 'b1', now + 3600)
+        self.assertEqual([c[2] for c in self.pl.calls], [None, now + 3600])
+
+    def test_history_is_slow(self):
+        self.assertTrue(QUERIES['sched.history'].slow)
+        self.assertFalse(QUERIES['sched.plan'].slow)
+
+
 class TestWindowHelpers(unittest.TestCase):
     def test_reason_and_typed_options(self):
         from gui.planner import window as w

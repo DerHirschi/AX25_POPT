@@ -15,10 +15,12 @@ status bar field 'Next: Beacon MD1XXX in 4 min' (gui/guiMain/frames/status_next.
 The planner window (gui/planner/window.py, R63):
     sched.plan           query, operator: {available, running, generation, gui_refresh_s, history_max, entries}
                          - entries: planner.upcoming(200, include_disabled=True) (plain rows)
-    sched.history(limit) query, operator: the newest history records (1..5000)
+    sched.history(limit) query, operator, slow: the newest history records (1..5000)
     sched.trigger(eid)   command, operator: run an existing entry now (it may SEND, e.g. a beacon): only a known
-                         eid, at most once per TRIGGER_GAP_S and eid, written to the security audit
-    sched.suspend(eid, until)  command, operator: leave out its runs until 'until' (epoch; 0 = until resume)
+                         eid, at most once per TRIGGER_GAP_S and eid, written to the security audit; an entry of
+                         the kind CMD (shell command) only for an admin client
+    sched.suspend(eid, until)  command, operator: leave out its runs until 'until' (epoch; 0 = until resume;
+                         otherwise now .. now + 1 year)
     sched.resume(eid)    command, operator
     sched.set_options(options)  command, admin: the window's planner options - checked completely first (one bad
                          value: nothing changes), then planner_cfg set, saved and applied in one step; audited
@@ -116,7 +118,7 @@ def _plan(core):
             'entries': _plain(planner.upcoming(PLAN_N, include_disabled=True, now=time.time()))}
 
 
-@query('sched.history', role='operator', local_only=True, args={'limit': int})
+@query('sched.history', role='operator', local_only=True, args={'limit': int}, slow=True)    # up to 5000 rows
 def _history(core, limit):
     """ the newest history records of the planner (limit 1..5000), [] without a planner """
     if not 1 <= limit <= HISTORY_MAX:
@@ -152,10 +154,24 @@ def _audit(action, **detail):
         logger.error(f'Sched: audit {action}: {ex!r}')
 
 
-@command('sched.trigger', role='operator', args={'eid': str}, local_only=True)
-def _trigger(core, eid):
-    """ run an existing planner entry now (through its gate; it may send) - once per TRIGGER_GAP_S and entry """
+KIND_CMD = 'CMD'            # schedule/planner.KIND_CMD: a shell command of the planner - 'run now' only for admin
+SUSPEND_MAX_S = 366 * 86400  # 'until' at most a year ahead (0 = until resumed)
+
+
+def _is_admin(core, client) -> bool:
+    from core.ui_port.clients import registry
+    from core.ui_port.commands import role_rank
+    rec = registry(core).get(client) if client else None
+    return rec is not None and role_rank(rec.role) >= role_rank('admin')
+
+
+@command('sched.trigger', role='operator', args={'eid': str}, local_only=True, with_client=True)
+def _trigger(core, eid, client=''):
+    """ run an existing planner entry now (through its gate; it may send) - once per TRIGGER_GAP_S and entry; an
+    entry of the kind CMD (shell command) only for an admin client """
     planner, entry = _entry_of(core, eid)
+    if str(entry.get('kind', '')) == KIND_CMD and not _is_admin(core, client):
+        raise JobFailed('sched_trigger_admin: a command entry runs at once only for an admin')
     now = time.monotonic()
     with _trigger_lock:
         last = _triggered.get(eid)
@@ -171,8 +187,12 @@ def _trigger(core, eid):
 @command('sched.suspend', role='operator', args={'eid': str, 'until': (float, 0.0)}, local_only=True)
 def _suspend(core, eid, until):
     """ leave out the runs of an entry until 'until' (epoch seconds; 0 = until resumed) """
+    until = float(until)
+    now = time.time()
+    if until and not now <= until <= now + SUSPEND_MAX_S:
+        raise JobFailed('sched_bad_until: 0 or a time from now to one year ahead')
     planner, _entry = _entry_of(core, eid)
-    _refused('sched_suspend_refused', planner.suspend(eid, float(until) if until else None, BY))
+    _refused('sched_suspend_refused', planner.suspend(eid, until or None, BY))
 
 
 @command('sched.resume', role='operator', args={'eid': str}, local_only=True)
