@@ -261,6 +261,18 @@ class TestTab(_Tk):
             tab.add_LivePath_plot_task(('MD4CCC', 1, 2, []))
         self.assertEqual(len(calls), 2)
 
+    def test_delete_clears_the_red_path(self):
+        """ N2: 'delete' left the connected path of the channel - red edges in the next table """
+        tab = self.tab(stored={})
+        self._calls(tab, answer=lambda: 1)
+        tab.add_LivePath_plot_task(('MD3BBB', 1, 2, ['MD2AAA']))
+        with mock.patch.object(tab, '_update_graph'):
+            tab._reset_btn()
+        self.assertEqual(tab._connected_path[1], ['HOME'])
+        tab.add_LivePath_plot_task(('MD3BBB', 1, 2, []))
+        self.assertFalse(tab._is_conn_path(1, ('HOME', 'MD2AAA')))
+        self.assertTrue(tab._is_conn_path(1, ('HOME', 'MD3BBB')))
+
     def test_many_nodes_split(self):
         tab = self.tab(stored={})
         calls = self._calls(tab, answer=lambda: 1)

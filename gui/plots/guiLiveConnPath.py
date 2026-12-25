@@ -130,6 +130,7 @@ class LiveConnPath(ttk.Frame):
     # ====================================== buttons
     def _reset_btn(self, event=None):
         self._store.reset(self._gui_root.channel_index)
+        self._connected_path[self._gui_root.channel_index] = ['HOME']     # N2: no red path of the deleted table
         self._update_graph(self._gui_root.channel_index)
 
     def _refresh_btn(self, event=None):
