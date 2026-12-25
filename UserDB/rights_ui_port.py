@@ -12,6 +12,7 @@ the global rights are config areas (right_level_tab, glb_rights): the window wri
     command rights.block_list_set(calls)        the rights block list (glb_rights['block_list'], A23) as a whole:
                                                 checked, never an own call, saved before the answer, audited
                                                 with added/removed (R62b, KOORDINATION>RECHTE-43)
+    apply_block_list(calls, origin=, audit_calls=)  the same as a core function (the config import, R63)
 
 All admin and local only (rights are security relevant; a network release is DEV-Security's, S3). Tk-free.
 """
@@ -154,29 +155,53 @@ def _store_glb(cfg, glb: dict) -> str:
     return ''
 
 
-def _audit_block_list(core, added, removed):
-    """ one entry: added and removed only, each cut to AUDIT_CALLS_MAX; never raises (the list is saved) """
+ORIGIN_MAX = 16             # characters of the origin in the audit (cfg_import, gui, ...)
+
+
+def _get_security(core):
+    get = getattr(core, 'get_security', None)
+    security = get() if callable(get) else None
+    if security is None:
+        from core.security import get_security
+        security = get_security()
+    return security
+
+
+def _audit_block_list(core, added, removed, origin: str = '', audit_calls: bool = True):
+    """ one entry; never raises (the list is saved). audit_calls: added and removed, each cut to AUDIT_CALLS_MAX;
+        else only origin, n_added and n_removed (a config import: no call of the file into the audit) """
     try:
-        get = getattr(core, 'get_security', None)
-        security = get() if callable(get) else None
-        if security is None:
-            from core.security import get_security
-            security = get_security()
-        security.audit('rights', 'block_list_set', added=list(added)[:AUDIT_CALLS_MAX],
-                       removed=list(removed)[:AUDIT_CALLS_MAX])
+        if audit_calls:
+            detail = {'added': list(added)[:AUDIT_CALLS_MAX], 'removed': list(removed)[:AUDIT_CALLS_MAX]}
+        else:
+            detail = {'origin': origin, 'n_added': len(added), 'n_removed': len(removed)}
+        _get_security(core).audit('rights', 'block_list_set', **detail)
     except Exception as ex:     # noqa: BLE001 - the change is saved; the loss of its audit goes to the log
         log_throttled(logger, logging.WARNING, ('rights_block_list_set', 'audit', type(ex).__name__),
                       f'Rights block list: change saved, security audit failed ({type(ex).__name__})')
 
 
-@command('rights.block_list_set', role='admin', slow=True, local_only=True, key='', result=True,
-         args={'calls': list})
-def _block_list_set(core, calls):
-    """ the rights block list as a whole (blocks remote access, PRP, telnet, web/GUI login of these calls).
-        Saved to disk before the answer - an added call is a withdrawal (Security condition 2); a failed save is
-        JobFailed and the list in force stays the old one (B-0318). -> {'calls', 'added', 'removed'} """
+def _origin(value) -> str:
+    text = value if isinstance(value, str) else ''
+    if not text or len(text) > ORIGIN_MAX or not all(c.isalnum() or c in '_-.' for c in text):
+        raise ValueError(f'origin: 1-{ORIGIN_MAX} characters A-Z, 0-9, _-.')
+    return text
+
+
+def apply_block_list(calls, *, origin, audit_calls=True, core=None) -> dict:
+    """ R63 (KOORDINATION>RECHTE-44, CONFIG>KOORDINATION-190): the rights block list becomes calls as a whole - the
+        core function of rights.block_list_set, also for the config import (cfg/cfg_transfer.py).
+        Checked like the command (_block_entries: at most BLOCK_LIST_MAX, never an own call, a bad entry ->
+        JobFailed with its position only), saved to disk before it returns; a failed or raising save -> JobFailed
+        and the old list is in force again (B-0318). Exactly one audit entry when the list changed: audit_calls
+        True -> added/removed (cut), False -> origin, n_added, n_removed only. Unchanged: nothing written, no audit.
+        origin: who applies it ('gui', 'cfg_import'). core: for its security system (None: core.security).
+        -> {'calls', 'added', 'removed'} """
+    origin = _origin(origin)
+    if not isinstance(calls, (list, tuple)):
+        raise JobFailed('block list: a list of calls')
     cfg = _popt_cfg()
-    new = _block_entries(calls, cfg.get_stat_CFG_keys())
+    new = _block_entries(list(calls), cfg.get_stat_CFG_keys())
     old_glb = copy.deepcopy(cfg.global_rights)
     old = [str(c).upper() for c in (old_glb.get('block_list') or [])]
     added = [c for c in new if c not in old]
@@ -198,5 +223,15 @@ def _block_list_set(core, calls):
             log_throttled(logger, logging.ERROR, ('rights_block_list_set', 'restore', type(ex).__name__),
                           f'Rights block list: old list not restored ({type(ex).__name__})')
         raise JobFailed(f'block list not saved: {error}')
-    _audit_block_list(core, added, removed)
+    _audit_block_list(core, added, removed, origin=origin, audit_calls=bool(audit_calls))
     return {'calls': new, 'added': added, 'removed': removed}
+
+
+@command('rights.block_list_set', role='admin', slow=True, local_only=True, key='', result=True,
+         args={'calls': list})
+def _block_list_set(core, calls):
+    """ the rights block list as a whole (blocks remote access, PRP, telnet, web/GUI login of these calls).
+        Saved to disk before the answer - an added call is a withdrawal (Security condition 2); a failed save is
+        JobFailed and the list in force stays the old one (B-0318). -> {'calls', 'added', 'removed'}
+        (apply_block_list, the calls into the audit) """
+    return apply_block_list(calls, origin='gui', audit_calls=True, core=core)
