@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | **draft, specification only – nothing is built** (KOORDINATION>BBS-119, user decision N158). Review by DEV-Security and DEV-Koordination; code only after release. Security chapter after KOORDINATION>BBS-120 (user), answers BBS-121 |
+| Status | **draft, specification only – nothing is built** (KOORDINATION>BBS-119, user decision N158). Review by DEV-Security and DEV-Koordination; code only after release. Security chapter after KOORDINATION>BBS-120 (user), answers BBS-121, review SECURITY>KOORDINATION-273 / SECURITY>BBS-54 and N160 (BBS-123, BBS-125) worked in |
 | Version | 1 – document 2026-12-25, code base `integration/2026-12-24-r56` (2d0dbd467, VER 2.127.74) |
 | Owner | DEV-BBS |
 | Code (planned) | `bbs/mail_server/pop3_server.py` (`Pop3Server`, socket and session), `bbs/mail_server/pop3_session.py` (`Pop3Session`, state machine without sockets), `bbs/mail_server/maildrop.py` (`Maildrop`, PN mailbox → RFC 5322 text), `bbs/mail_server/mail_auth.py` (mail password, shared by POP3/NNTP/SMTP later), facade `bbs/bbs_ui_port_mailsrv.py` |
@@ -87,15 +87,26 @@ X-BBS-Type: P
 - **Date:** from the BBS time of the mail, local time zone with offset. Missing time → time of receipt.
 - **Subject and names:** stored bytes are decoded like the message center (`bbs_charset.display_text`:
   UTF-8 kept, else CP437 / cp1252 / latin-1 guessed) and written as RFC 2047 encoded-words if not ASCII (I5).
+- **No header injection** (DEV-Security SECURITY>KOORDINATION-273 M5): every value that comes from a mail
+  (subject, names, From/To addresses, BID, X-BBS-Path, file names) loses its control characters (CR, LF, NUL,
+  ESC and every other char < 0x20 and 0x7F; a TAB becomes a space) **before** it is put into a header – also a
+  pure-ASCII subject. So a sender can never add own header lines (Reply-To, Content-Type, a second From).
+  Then each value is cut to its limit (subject 200 chars, address 120, X-BBS-Path 998 bytes) and folded only
+  by the mail library. Test: subject `x\r\nReply-To: a@b` gives exactly one Subject line and no Reply-To.
 - **Body:** decoded the same way (`msg_charset.decode_body`, `Auto`), CR/CRLF → CRLF, re-encoded as UTF-8.
   Lines longer than **79** chars are wrapped soft (`format=flowed`, RFC 3676: trailing space), so a client
   rejoins them; short lines stay as they are (I5). The R: lines of the header of the mail go into
   `X-BBS-Path` (first and last only, max 998 bytes) and are cut from the body only if the BBS already shows
   them separately; otherwise the body stays verbatim.
 - **Binary content:** a 7plus/AutoBIN attachment that the BBS already decodes (`bbs_attach`) is sent as
-  `multipart/mixed` with the text part plus one part `application/octet-stream` (or the mime type of the file
-  name), `Content-Transfer-Encoding: base64`, `Content-Disposition: attachment; filename*=` (RFC 2231). A
-  7plus block that is not complete stays in the text part (as the BBS shows it).
+  `multipart/mixed` with the text part plus one part, `Content-Transfer-Encoding: base64`,
+  `Content-Disposition: attachment; filename*=` (RFC 2231). A 7plus block that is not complete stays in the
+  text part (as the BBS shows it).
+  - The file name comes from radio: it goes through `sanitize_filename` (base name only, no path parts, no
+    control characters, max 100 chars; empty → `attachment.bin`) (273 S3).
+  - The mime type comes only from a fixed list by the extension (`.txt` text/plain, `.jpg`/`.jpeg` image/jpeg,
+    `.png` image/png, `.gif` image/gif, `.pdf` application/pdf, `.zip` application/zip); everything else is
+    `application/octet-stream`. Never a type the mail names itself.
 - **Size:** `LIST`/`STAT` give the octet size of exactly this rendering (CRLF, before dot-stuffing), as RFC
   1939 requires; the size is computed once per session in the TRANSACTION state and cached for it.
 
@@ -138,17 +149,25 @@ S: +OK 3 messages
 2. `PASS <password>`: the rest of the line after one SP, so a password may contain spaces.
 3. Check order (every refusal answers the same text `-ERR [AUTH] login failed`, timing kept equal by checking
    against a dummy hash when there is no entry):
-   1. security waits `login_wait` (call) and `login_wait_ip` (address), 6.3 – during a wait the password is
-      **not** checked;
+   1. security waits `login_wait('mail', call)` (per call, shared by the mail servers) and
+      `login_wait_ip('pop3', ip)` (per address), 6.3 – during a wait the password is **not** checked;
    2. server lock of the IP or a ban of the security system (`sec.accept`) → the connection is closed
       before the greeting already;
    3. user entry exists, mail access switched on for it (`mail_access`), mail password set;
    4. password hash matches (`verify_password`, PBKDF2, constant-time compare);
    5. the call is not locked by the BBS (`bbs_user_login.locked_calls`) and not banned in the UserDB.
+   Every check fails closed (B-0318, 6.12): if one of them raises (security call, UserDB, hash), the login
+   is refused with the same `-ERR [AUTH] login failed`, never let through.
+   Every answer to `PASS` is sent after a fixed delay of **1 s** (a timer of the server loop, never a sleep in
+   a thread), so a client cannot try fast also when the security system is off (Security 275 S2).
 4. Success: maildrop lock (3.6), then the TRANSACTION state with a snapshot of the maildrop.
 5. Failure: `sec.report('pop3', ip, 'login_fail', …)` (6.3); after **3** failures in one session the server
    closes it. The waits rise per (service, call) and per (service, address).
-6. The own station calls (sysop) log in like everybody else: POP3 has no trusted path, also not from
+6. `USER` with a line that is no valid call (too long, wrong characters, empty) and a session that ends
+   before `PASS` count as `protocol_garbage` for the address; a connection that does not log in within the
+   AUTHORIZATION timeout is reported as `tcp_connect` with `reason='no_login'` (scanner pattern, like Telnet;
+   Security 273 S5).
+7. The own station calls (sysop) log in like everybody else: POP3 has no trusted path, also not from
    localhost (unlike the BBS login at the terminal).
 
 ### 3.3 Maildrop = PN mailbox of the call
@@ -263,10 +282,13 @@ only those names. The same holds later for NNTP and SMTP.
 
 ### 6.1 Service and group
 
-- Service key **`pop3`** (later `nntp`, `smtp`): one key per server, so rules, waits and statistics stay apart
-  (KOORDINATION>BBS-121 answer 1). The three belong to a new group **`mail`** in the system schema and the
+- Service key **`pop3`** (later `nntp`, `smtp`): one key per server for lines, logs, rules, events and ban
+  reasons (KOORDINATION>BBS-121 answer 1). The **login brake per call** is shared over the key **`mail`**:
+  all three servers check the same mail password, separate waits would give an attacker three times the tries
+  (SECURITY>KOORDINATION-273 / BBS-54 M1). Per address the waits stay per service. The three belong to a new group
+  **`mail`** in the system schema and the
   security window (one place in the overview, filter "Mail-Server"). `pop3`, `nntp`, `smtp` are already in
-  `core/security/rules.py` `TCP_SERVICES`; they go into `KNOWN_SERVICES` too (DEV-Security, see 6.11).
+  `core/security/rules.py` `TCP_SERVICES`; they go into `KNOWN_SERVICES` too (DEV-Security builds it, 6.13).
 - `sec.register_service('pop3', proto='tcp', port_id=-1, local=(bind, port))` when the listener opens,
   `unregister_service('pop3', -1)` when it closes (also on `on → off` and a port change: unregister, register
   with the new address). Every report carries the same `port_id` -1 (one listener).
@@ -298,7 +320,7 @@ before every send and after every receive: sec.allow('pop3', ip) and sec.allow_t
 
 ### 6.3 Logins, waits and throttle per address
 
-- Before checking `PASS`: `wait = max(sec.login_wait('pop3', call), sec.login_wait_ip('pop3', ip))`. During
+- Before checking `PASS`: `wait = max(sec.login_wait('mail', call), sec.login_wait_ip('pop3', ip))`. During
   a wait the password is **not** checked and **not** reported; the answer is `-ERR [AUTH] login failed` after
   the wait has been served by the client – the server does not sleep in its thread (it answers at once with the
   same text, so a waiting session cannot hold a thread).
@@ -308,11 +330,14 @@ before every send and after every receive: sec.allow('pop3', ip) and sec.allow_t
 - Failure: `sec.report('pop3', ip, 'login_fail', call=call, attempt=n, reason=r)` with `r` one of `password`,
   `no_access`, `no_password`, `unknown` – the reason only goes to the security system, never to the client.
   Success: `report(…, 'login_ok', call=call)` (resets login_fail of this IP for `pop3`).
+- The failure counts per call go to the shared key: the server also reports the failure with the group key so
+  that `login_wait('mail', call)` rises (DEV-Security sets the login guard up for `mail` as one counter, 6.13).
+  The brake per call holds for addresses of the protection list too (a local TLS proxy, 6.11).
 - The BBS call lock (`bbs_user_login.locked_calls`) and the security waits are both checked; the call lock
   stays a BBS matter (lock provider `bbs_call`, already in the security window).
-- Rule `login_fail`: default values per service to be set by DEV-Security (`per_service`), proposal like
-  `web_sys` 3 / 3600 s **ban** – a mail password protects personal mail, and POP3 clients poll with the
-  stored password, so a wrong one repeats quickly (proposal of DEV-BBS, to be decided in the review).
+- Rule `login_fail`: `per_service` default for `pop3` (and `nntp`, `smtp`) **ban 3 / 3600 s** like `web_sys`
+  (agreed by DEV-Security, BBS-54): a mail password protects personal mail, and clients poll with the stored
+  password, so a wrong one repeats quickly.
 
 ### 6.4 Allow and deny lists
 
@@ -360,9 +385,10 @@ before every send and after every receive: sec.allow('pop3', ip) and sec.allow_t
 
 | action | when | detail |
 |---|---|---|
-| `mail_pw_set` / `mail_pw_clear` | sysop sets or removes the mail password of a user | `user` (never the password) |
-| `mail_access` | access of a user switched on/off | `user`, `on` |
-| `cfg_set` | server switched on/off, bind, port, TLS, `allow_plain`, limits changed | `keys` (names only) |
+| `mail_pw_set` / `mail_pw_clear` | the mail password of a user set (sysop or the user, 6.9) or removed | `user`, `by` (never a value) |
+| `mail_access_set` / `mail_access_clear` | access of a user switched on / off | `user`, `by` |
+| `allow_plain` | plain login outside localhost switched on or off (an own entry, so it shows in the window) | `on` |
+| `cfg_set` | server switched on/off, bind, port, TLS, limits changed | `keys` (names only) |
 | `dele` | a session moved mails to the trash at QUIT | `count` (no BIDs, no subjects) |
 | `untrash` | the sysop restored mails trashed by POP3 | `count` |
 
@@ -374,9 +400,19 @@ before every send and after every receive: sec.allow('pop3', ip) and sec.allow_t
   and salt length), never the password itself. It is shared later by NNTP and SMTP (one mail password per
   user), and is **not** the BayCom/MD5 secret `bbs_pw` of the BBS login (that one must be kept in plain for
   the challenge and must not leave the radio side).
-- Set **only by the sysop** (KOORDINATION>BBS-121 answer 3, until the user decides otherwise): GUI UserDB
-  window, field "Mail-Passwort", shown only as "gesetzt / nicht gesetzt"; console `MAILPW <call>` asks twice
-  without echo. Min. 8 chars. A self-service at the BOX is a possible later addition (open question 11.3).
+- **Who sets it** (user decision N160 a, KOORDINATION>BBS-125; DEV-Security 273 M2):
+  - the sysop, at any time, also to reset it: GUI UserDB window, field "Mail-Passwort", shown only as
+    "gesetzt / nicht gesetzt"; console `MAILPW <call>`;
+  - the user, with the command `MAILPW` only on a **protected way**: the local console or GUI, or Telnet
+    with TLS (as soon as the Telnet port offers TLS; today it has none, so today only console/GUI and the
+    sysop). Only after a successful login with password in the same session; a user without a password
+    cannot set one this way;
+  - **never on a radio or AXIP channel** (also not after a BayCom/MD5 login – that protects the login, not the
+    next line, every listener would have the new password): `MAILPW` is refused there with a hint where it
+    works (`box_mailpw_not_here`: "Mail-Passwort nur über Konsole/GUI oder Telnet mit TLS, oder beim
+    Sysop"). The check uses the kind of the connection (radio, AXIP, NET/ROM, Telnet without TLS), not
+    anything the user types.
+  - Input twice, no echo, never logged; min. **8** chars, max 64.
 - The password goes only through the facade to the core (command `bbs.mailsrv_set_pw`, admin, local_only,
   not logged, result only ok/error).
 - Logs never contain the password, the PASS line, or the hash. A login log line: time, masked host, call,
@@ -391,14 +427,21 @@ before every send and after every receive: sec.allow('pop3', ip) and sec.allow_t
 
 ### 6.11 Plain text and TLS
 
-- TLS: optional, only by `STLS`; certificate and key files are set by the sysop (paths in the server config,
-  key file must be readable only by the PoPT user – hint `mail_key_mode`). Minimum TLS 1.2, Python
+- TLS: optional, only by `STLS`; certificate and key files are set by the sysop (paths in the server config).
+  The key file must be readable only by the PoPT user: with rights for group or others **STLS is switched
+  off** (not offered in CAPA, `STLS` → `-ERR`) until it is 0600 – fail closed, plus hint `mail_key_mode`
+  (273 S4). Certificate and key contents never appear in logs or error texts (only "TLS key not usable"). Minimum
+  TLS 1.2, Python
   `ssl.create_default_context(Purpose.CLIENT_AUTH)`. No own CA, no generated certificate in version 1.
-- Login without TLS is allowed from **127.0.0.1 / ::1** only, by default. Config `allow_plain` (default off)
+- **Local** means: `127.0.0.0/8`, `::1` and the IPv4-mapped `::ffff:127.x.y.z` (dual-stack bind); one test per
+  form (273 S2). Login without TLS is allowed from local addresses only, by default. Config `allow_plain` (default off)
   allows it for other addresses; then:
   - the setup shows a warning "Passwörter gehen im Klartext über das Netz" and the IP range it listens on;
   - PoPT logs one WARNING per server start; the security window shows hint `mail_plain`;
   - if TLS is configured, `allow_plain` is ignored for clients that sent `STLS` (they are always protected).
+- A local TLS proxy (stunnel …) makes every client local: then the waits per address and bans do not act
+  (protection list), only the brake per call (6.3). The manual says so, and the setup shows it as a text next
+  to "bind 127.0.0.1" (Security 275 S1).
 - **Never over radio:** POP3 runs only over TCP on the host; there is no radio path for it (no encryption on
   radio, Amateurfunkrecht).
 
@@ -406,20 +449,46 @@ before every send and after every receive: sec.allow('pop3', ip) and sec.allow_t
 
 - `get_security()` missing or the master switch off (`is_active()` false): the server runs with a small own
   protection as the Telnet port (`FailLock`: 5 failed logins of one IP in 10 min lock that IP for 10 min,
-  memory only) plus its limits of section 5. With an active security system the own lock only counts, it never
+  and 5 failed logins of one call in 10 min lock that call for 10 min, so spreading over many addresses does
+  not help (275 S3); memory only) plus its limits of section 5 and the 1 s delay of 3.2. With an active security
+  system the own lock only counts, it never
   locks (no double bans). The audit (6.8) is written in both cases.
-- Hint for DEV-Security: the server never treats an exception of the security calls as "allowed" for a login
-  wait (B-0318): it then refuses the login with `-ERR [SYS/TEMP]`.
+- **Fail closed on every path** (B-0318, 273 M3 / 275 M2): if `accept`, `check_data`, `allow`, `allow_tx`,
+  `login_wait`, `login_wait_ip`, the UserDB or `verify_password` raises, the connection is closed (before the
+  login) or the login is refused with the same `-ERR [AUTH] login failed` (during it) – never "go on". Each such
+  error is logged throttled. One test per path with a raising stub.
 
-### 6.13 Interfaces needed from DEV-Security (to be agreed)
+### 6.13 Interfaces of DEV-Security (agreed, BBS-54)
 
-1. `pop3` (and later `nntp`, `smtp`) in `KNOWN_SERVICES`, names and help texts in the security window.
-2. A line group **`mail`** in `core/security/lines.py` `GROUPS` and the system schema (today transport, radio,
-   login, unwatched) – or the decision that the mail servers stay in `login`.
-3. Default `per_service` values of the rule `login_fail` for `pop3` (proposal 6.3).
-4. String keys `sec_hint_mail_*` (6.6) and the one-click fix `mail_key_mode`.
-5. Nothing else is new: `register_service`, `accept`, `check_data`, `count`, `allow`, `allow_tx`, `report`,
-   `login_wait`, `login_wait_ip`, `register_check`, `audit` exist.
+1. `pop3`, `nntp`, `smtp` in `KNOWN_SERVICES` with names and help texts – DEV-Security (275 S6).
+2. Own line group **`mail`** in `core/security/lines.py` `GROUPS` and the system schema (filter "Mail-Server"),
+   not under `login` – DEV-Security.
+3. `login_fail` `per_service` default ban 3 / 3600 s for `pop3`, `nntp`, `smtp` – DEV-Security.
+4. The login guard counts the key `mail` as one counter per call (6.3) – DEV-Security.
+5. Hint texts `sec_hint_mail_plain`, `_mail_open`, `_mail_key_mode`, `_mail_no_rule` in the security table and
+   the one-click fix `mail_key_mode` – DEV-Security. The fix gets the path from the hint and checks in the core
+   that it is exactly the configured `tls_key` (no chmod of any other file). The check function
+   (`register_check('mail_servers')`) stays with DEV-BBS, it knows the paths.
+6. Nothing else is new. DEV-Security builds its part only after the release of the coordination.
+
+### 6.15 Local-only settings (273 M1)
+
+- `allow_plain`, `bind`, `tls_cert`, `tls_key` (and `on`, `port`) of every mail server are **local fields**
+  (N51: "allow_plain aus und aus der Ferne nicht änderbar"):
+  - in `cfg_transfer` the area `bbs_mail_servers` is local: an import takes it only with `--local`;
+  - refused in PRP `SET_CONFIG` and in every web or remote configuration (`local_only` facade commands, and
+    the area in the list of local config areas);
+  - changed only at the console or in the local GUI.
+- Test: PRP `SET_CONFIG` and a remote `cfg.set` of `bbs_mail_servers.pop3.allow_plain` are refused, the value
+  stays; an import without `--local` keeps the local values.
+
+### 6.16 Revocation at once (273 M4, PRIO 67)
+
+- `mail_access` off, `mail_pw` changed or removed: saved **synchronously** (revoke, like the rights of PRIO 67)
+  and every running session of that call (all mail servers) ends at once with `-ERR [AUTH] access revoked`
+  **without** UPDATE (no DELE takes effect). The audit of 6.8 is written.
+- Test: a session in TRANSACTION, the sysop switches `mail_access` off → the next command gets the answer and
+  the connection closes, the marked DELE did not happen.
 
 ### 6.14 Mail to the Internet (B19)
 
@@ -443,7 +512,7 @@ before every send and after every receive: sec.allow('pop3', ip) and sec.allow_t
 
 ## 9. Configuration
 
-- In `POPT_CFG` area `bbs_mail_servers` (new, with defaults in `cfg/default_config.py`):
+- In `POPT_CFG` area `bbs_mail_servers` (new, with defaults in `cfg/default_config.py`; a local area, 6.15):
 
 ```
 pop3 = {
@@ -512,22 +581,42 @@ Security system (fake security with the real API names, then once with the real 
 32. Without a security system: own FailLock locks; with an active one it only counts. **Gegenprobe:** an
     exception in `login_wait_ip` refuses the login, never lets it through.
 
+Findings of the security review (273, 275):
+
+33. Header injection: subject `x\r\nReply-To: a@b`, a NUL/ESC in a name, CR in X-BBS-Path → one header line
+    each, no extra header (M5).
+34. Attachment `../../etc/passwd` and `a\x1bb.exe` → sanitized base name; `.exe`, `.html` → octet-stream.
+35. Shared brake: failures at `pop3` raise `login_wait('mail', call)`; the same call waits at the next server
+    (with a second fake service); per address the waits stay per service.
+36. Fixed 1 s delay of every PASS answer (fake timer), also with the security system off.
+37. Fail closed with a raising stub for each of accept, check_data, allow, allow_tx, login_wait,
+    login_wait_ip, the UserDB, verify_password: connection closed or same `-ERR`, never TRANSACTION.
+38. Local forms 127.0.0.1, 127.5.6.7, ::1, ::ffff:127.0.0.1 count as local; 10.0.0.1 and ::ffff:10.0.0.1
+    do not.
+39. TLS key with mode 0644: no STLS in CAPA, `STLS` → `-ERR`; with 0600 offered. No key content in any log.
+40. `MAILPW` refused on a radio, an AXIP and a NET/ROM channel and on Telnet without TLS, with the hint; accepted
+    at the local console after a password login; needs two equal inputs; never in a log (N160).
+41. Local-only: PRP SET_CONFIG and remote cfg.set of `allow_plain` refused; import without `--local` keeps it.
+42. Revocation: `mail_access` off and `mail_pw` change end a running session without UPDATE.
+43. `USER` with a 255-byte line and a session that ends before PASS → `protocol_garbage`; no login within the
+    timeout → `tcp_connect` with `reason='no_login'`.
+44. Audit `allow_plain` on/off, `mail_access_set/clear`, `mail_pw_set/clear` with `by`, never a value.
+
 Integration (real socket on 127.0.0.1, port 10093+n, in a test copy):
 
-33. `poplib` of Python: login, `stat`, `uidl`, `retr`, `dele`, `quit` – then the DB state.
-34. Connection limits total/per IP; idle timeout (shortened).
-35. TLS with a test certificate made in the test (no key in the repo): `poplib.POP3.stls()`.
-36. Shutdown order: running session gets `-ERR`, no UPDATE, listener closed before the DB.
-37. Config change at runtime: port change, `on → off`.
+45. `poplib` of Python: login, `stat`, `uidl`, `retr`, `dele`, `quit` – then the DB state.
+46. Connection limits total/per IP; idle timeout (shortened).
+47. TLS with a test certificate made in the test (no key in the repo): `poplib.POP3.stls()`.
+48. Shutdown order: running session gets `-ERR`, no UPDATE, listener closed before the DB.
+49. Config change at runtime: port change, `on → off`.
 
 Manual (TestBBS, local machine only, not on the testnet): Thunderbird and fetchmail with "keep on server"
 and with delete, against 127.0.0.1:10094.
 
 ## 11. Open questions for the review
 
-Answered by DEV-Koordination (BBS-121): one service key per server plus a group `mail` (6.1); UserDB fields
-`mail_access` / `mail_pw` yes, the order to DEV-UserDB comes with the build; `dele_mode` default `trash`.
-
-1. DEV-Security: the interfaces of 6.13, and the `login_fail` default for `pop3` (ban 3 / 3600 s proposed).
-2. User: may users set their mail password themselves at the BOX after a password login? Until then: only the
-   sysop (6.9).
+All answered: DEV-Koordination (BBS-121, BBS-125) – one service key per server plus a group `mail`, the brake
+per call shared over `mail`; UserDB fields `mail_access` / `mail_pw` (order to DEV-UserDB with the build);
+`dele_mode` default `trash`; the mail password set by the sysop or by the user only on a protected way (N160 a).
+DEV-Security (273, BBS-54): interfaces 6.13, `login_fail` ban 3 / 3600 s, findings M1–M5, S1–S5 worked in
+(S6 is DEV-Security's own part). Next: a short second look of DEV-Security, then the release of the build.
