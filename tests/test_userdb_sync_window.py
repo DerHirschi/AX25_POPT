@@ -12,7 +12,7 @@ from types import MappingProxyType, SimpleNamespace
 from unittest import mock
 
 from gui.UserDB import userdb_sync_model as model_mod
-from gui.UserDB.userdb_sync_model import SyncModel, PAGE
+from gui.UserDB.userdb_sync_model import SyncModel, PAGE, PartnerListModel, LIST_PAGE
 
 KEY = 'c0ffee00' * 8
 
@@ -30,16 +30,25 @@ def frozen(value):
     return value
 
 
+def partner_row(call, key_set=False, key_expected=False, enabled=True, cap='W', reviews=0, last_fetch=0):
+    return {'call': call, 'cap': cap, 'enabled': enabled, 'key_set': key_set, 'key_expected': key_expected,
+            'cursor': 0, 'state': 'idle', 'link': False, 'error': '', 'last_fetch': last_fetch, 'last_offer': 0,
+            'reviews': reviews}
+
+
 class FakePort:
     """ udbsync.* as the facade answers it, frozen; commands answer when answer() is called """
 
-    def __init__(self, rows=0, actions=('new',), state='idle', key_set=False, partner='MD2BBB'):
+    def __init__(self, rows=0, actions=('new',), state='idle', key_set=False, partner='MD2BBB', n_partners=0):
         self.link = {'partner': partner, 'enabled': True, 'cap': 'W', 'key_set': key_set, 'key_expected': False,
                      'link': True, 'state': state, 'error': '', 'cursor': 0}
         self.items = [[f'MD{i % 9 + 1}A{i:03d}'[:9], 'name', f'N{i}', '', 'U', '', actions[i % len(actions)], False]
                       for i in range(rows)]
         self.reviews = [{'id': 7, 'partner': 'MD2BBB', 'kind': 'fetch', 'n': rows, 'summary': {'new': rows},
                          'skipped': 0, 'ts': 0}] if rows else []
+        self.partners = [partner_row(f'MD{i % 9 + 1}P{chr(65 + i)}', key_set=i % 3 == 0, key_expected=i % 3 != 2)
+                         for i in range(n_partners)]
+        self.keys_broken = False
         self.calls = []
         self.queries = []
         self.waiting = []
@@ -51,6 +60,10 @@ class FakePort:
             return frozen(self.link if args['call'] == 'MD2BBB' else dict(self.link, partner=''))
         if name == 'udbsync.reviews':
             return frozen([r for r in self.reviews if r['partner'] == args.get('partner')])
+        if name == 'udbsync.partners':
+            return frozen(self.partners)
+        if name == 'udbsync.status':
+            return frozen({'keys_load_failed': self.keys_broken})
         if name == 'udbsync.review':
             if not any(r['id'] == args['id'] for r in self.reviews):
                 return frozen({'items': [], 'total': 0, 'more': False, 'gone': True})
@@ -183,6 +196,64 @@ class TestModel(unittest.TestCase):
         port.link['state'] = 'idle'
         m.refresh()
         self.assertFalse(m.should_poll())                     # done: stops at once
+
+
+class TestPartnerList(unittest.TestCase):
+    """ L1-L5: the partner list model (Tk-free) against frozen facade answers """
+
+    def test_paging_key_states_dates(self):
+        port = FakePort(n_partners=14)
+        m = PartnerListModel(port, tr)
+        m.refresh()
+        page = m.page()
+        self.assertEqual(len(page), LIST_PAGE)
+        cells = dict(page)
+        self.assertEqual(cells['MD1PA'][3], tr('sync_win_keystate_set'))
+        self.assertEqual(cells['MD2PB'][3], tr('sync_win_keystate_missing'))
+        self.assertEqual(cells['MD3PC'][3], tr('sync_win_keystate_none'))
+        self.assertNotEqual(tr('sync_win_keystate_missing'), tr('sync_win_keystate_none'))   # by text, not colour
+        self.assertEqual(cells['MD1PA'][6], tr('sync_win_never'))
+        self.assertFalse(m.can_prev())
+        m.next_page()
+        self.assertEqual(len(m.page()), 2)
+        self.assertEqual(m.page_text(), tr('sync_win_page').format(13, 14, 14))
+
+    def test_actions_need_a_row_commands(self):
+        port = FakePort(n_partners=3)
+        m = PartnerListModel(port, tr)
+        m.refresh()
+        acts = m.actions()
+        self.assertEqual({k for k, v in acts.items() if v}, {'new'})
+        m.choose('MD1PA')
+        self.assertTrue(m.actions()['remove'])
+        m.toggle()
+        self.assertEqual(port.calls[-1], ('udbsync.partner_set', {'call': 'MD1PA', 'cap': 'W', 'enabled': False}))
+        self.assertFalse(m.actions()['toggle'])                 # waits for the answer
+        port.answer()
+        m.set_cap('M')                                          # not offered: never sent
+        self.assertEqual(len(port.calls), 1)
+        m.set_cap('C')
+        port.answer()
+        m.key_clear()
+        port.answer()
+        m.remove()
+        port.answer(ok=False, error='uds_not_partner')
+        self.assertEqual([c[0] for c in port.calls[1:]],
+                         ['udbsync.partner_set', 'udbsync.key_clear', 'udbsync.partner_remove'])
+        self.assertEqual(m.message, tr('uds_not_partner'))
+        m.register(' md5new ')
+        self.assertEqual(port.calls[-1], ('udbsync.partner_set', {'call': 'MD5NEW'}))
+        port.answer(ok=False, error='uds_err_own')
+        self.assertEqual(m.message, tr('uds_err_own'))
+
+    def test_key_clear_only_with_a_key_or_expected(self):
+        port = FakePort(n_partners=3)
+        m = PartnerListModel(port, tr)
+        m.refresh()
+        m.choose('MD3PC')                                       # none: nothing to clear
+        self.assertFalse(m.actions()['key_clear'])
+        m.choose('MD2PB')
+        self.assertTrue(m.actions()['key_clear'])
 
 
 class FacadePortOver:
@@ -349,17 +420,87 @@ class TestWindow(unittest.TestCase):
         self.assertNotIn(job, self.root.tk.call('after', 'info'))
         self.assertIsNone(getattr(self.fake.toplevel_manager, 'userdb_sync_win'))
 
+    def test_list_without_call_navigation_no_tab_bar(self):
+        port = FakePort(n_partners=14)
+        port.partners[0]['reviews'] = 1
+        port.reviews = [{'id': 7, 'partner': 'MD1PA', 'kind': 'fetch', 'n': 0, 'summary': {}, 'skipped': 0, 'ts': 0}]
+        win = self.open(port, call=None)
+        self.addCleanup(win.destroy_win)
+        self.assertTrue(win._lv.winfo_ismapped())
+        self.assertFalse(win._pv.winfo_ismapped())
+        self.assertEqual(len(win._ltree.get_children()), LIST_PAGE)
+        self.assertFalse([w for w in _all(win) if isinstance(w, (tk.Scrollbar, tk.ttk.Scrollbar, tk.ttk.Notebook))])
+        self.assertEqual(str(win._lbtn['open'].cget('state')), 'disabled')
+        win._ltree.selection_set('MD1PA')
+        self.root.update()
+        self.assertEqual(str(win._lbtn['open'].cget('state')), 'normal')
+        win._lbtn['open'].invoke()
+        self.root.update()
+        self.assertTrue(win._pv.winfo_ismapped())
+        self.assertIn('MD1PA', win.title())
+        self.assertEqual(win._model.reviews[0]['id'], 7)        # its preview, without a link
+        self.assertEqual(str(win._btn['fetch'].cget('state')), 'disabled')
+        win._back.invoke()
+        self.root.update()
+        self.assertTrue(win._lv.winfo_ismapped())
+        self.assertIsNone(win._model)
+
+    def test_list_questions_say_unsigned_default_no(self):
+        port = FakePort(n_partners=3)
+        win = self.open(port, call=None)
+        self.addCleanup(win.destroy_win)
+        win._ltree.selection_set('MD1PA')
+        self.root.update()
+        unsigned = win._getTabStr('sync_win_unsigned_q').format('MD1PA')
+        for btn in ('key_clear', 'remove'):
+            with self.subTest(btn=btn), \
+                    mock.patch('gui.UserDB.guiUserDBsync.messagebox.askyesno', return_value=False) as ask:
+                win._lbtn[btn].invoke()
+                self.assertIn(unsigned, ask.call_args.args[1])
+                self.assertEqual(ask.call_args.kwargs['default'], 'no')
+        self.assertFalse(port.calls)
+        win._new_var.set('md5new')
+        with mock.patch('gui.UserDB.guiUserDBsync.messagebox.askyesno', return_value=True) as ask:
+            win._lbtn['new'].invoke()
+        self.assertIn(win._getTabStr('sync_win_unsigned_q').format('MD5NEW'), ask.call_args.args[1])
+        self.assertIn(win._getTabStr('sync_win_register_q').format('MD5NEW'), ask.call_args.args[1])
+        self.assertEqual(port.calls[-1], ('udbsync.partner_set', {'call': 'MD5NEW'}))
+        with mock.patch('gui.UserDB.guiUserDBsync.messagebox.askyesno', return_value=True):
+            win._lbtn['key_clear'].invoke()
+        self.assertEqual(port.calls[-1][0], 'udbsync.partner_set')    # still waiting: buttons off
+        port.answer()
+        self.root.update()
+        win._ltree.selection_set('MD1PA')
+        self.root.update()
+        with mock.patch('gui.UserDB.guiUserDBsync.messagebox.askyesno', return_value=True):
+            win._lbtn['key_clear'].invoke()
+        self.assertEqual(port.calls[-1], ('udbsync.key_clear', {'call': 'MD1PA'}))
+
+    def test_list_keys_broken_note(self):
+        port = FakePort(n_partners=1)
+        port.keys_broken = True
+        win = self.open(port, call=None)
+        self.addCleanup(win.destroy_win)
+        self.assertTrue(win._keys_note.winfo_ismapped())
+
     def test_fits_1280_and_1536(self):
         from gui.UserDB.guiUserDBsync import SIZE
         from fnc.str_fnc import get_strTab
         for lang in range(11):
             with self.subTest(lang=lang), \
                     mock.patch('gui.guiToplevelBase.POPT_CFG.get_guiCFG_language', return_value=lang):
-                win = self.open(FakePort(rows=20))
+                port = FakePort(rows=20, n_partners=14)
+                port.keys_broken = True
+                win = self.open(port)
                 try:
                     win.update_idletasks()
                     self.assertLessEqual(win.winfo_reqwidth(), SIZE[0], get_strTab('sync_win_title', lang))
                     self.assertLessEqual(win.winfo_reqheight(), SIZE[1])
+                    win.show_list()
+                    win._ltree.selection_set(port.partners[0]['call'])
+                    win.update_idletasks()
+                    self.assertLessEqual(win.winfo_reqwidth(), SIZE[0], get_strTab('sync_win_list_title', lang))
+                    self.assertLessEqual(win.winfo_reqheight(), SIZE[1], get_strTab('sync_win_list_title', lang))
                 finally:
                     win.destroy_win()
         self.assertLessEqual(SIZE[0], 1280 - 100)

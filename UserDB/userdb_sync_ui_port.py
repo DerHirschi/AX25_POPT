@@ -3,9 +3,9 @@ S2 facade of the user DB sync UDS1 (S3c, PRIO 91/92, plan DEV-UserDB PLAN_UDS1_S
 role admin: syncing writes public user DB fields after a preview, and the partner list holds HMAC keys.
 
     query   udbsync.partners()                 [{call, cap, enabled, key_set, key_expected, cursor, state,
-                                                     link, error}] - never a key
-    command udbsync.partner_set(call, cap, enabled)
-    command udbsync.partner_remove(call)       partner, key and cursor go
+                                                     link, error, last_fetch, last_offer, reviews}] - never a key
+    command udbsync.partner_set(call, cap, enabled)   a new partner is never an own call (uds_err_own)
+    command udbsync.partner_remove(call)       partner, key, cursor and its open previews go
     command udbsync.key_new(call)              a new random key; the ONE time it is handed out (job_done.result
                                                    {key}), for the exchange outside the radio
     command udbsync.key_set(call, key)         32..64 hex characters; answers nothing
@@ -83,7 +83,16 @@ def _text(value) -> str:
 def _partners(core):
     """ the registered partners with their cursor and link state - never a key """
     hub = _hub(core)
-    return [_with_link(hub, p) for p in hub.partners.list()]
+    open_ = {}
+    for rev in hub.reviews():
+        open_[rev['partner']] = open_.get(rev['partner'], 0) + 1
+    out = []
+    for p in hub.partners.list():
+        row = _with_link(hub, p)
+        row.update({k: int(v) for k, v in hub.state.times(p['call']).items()})
+        row['reviews'] = int(open_.get(p['call'], 0))
+        out.append(row)
+    return out
 
 
 def _with_link(hub, p: dict) -> dict:
@@ -122,8 +131,14 @@ def _link(core, call):
 @command('udbsync.partner_set', role='admin', local_only=True,
          args={'call': str, 'cap': (str, 'W'), 'enabled': (bool, True)})
 def _partner_set(core, call, cap, enabled):
-    """ registers or changes a partner (rank cap of its data, on/off) """
-    call = _keys_op(_hub(core).partners.set_partner, _call(call), cap, enabled)
+    """ registers or changes a partner (rank cap of its data, on/off); never an own call (fail closed) """
+    hub = _hub(core)
+    call = _call(call)
+    if not hub.partners.get(call):
+        own = hub._own_bases(call)
+        if own is None or call.split('-')[0] in own:
+            raise JobFailed('uds_err_own')
+    call = _keys_op(hub.partners.set_partner, call, cap, enabled)
     _audit('partner_set', call, cap=cap, enabled=bool(enabled))
 
 
@@ -135,7 +150,8 @@ def _partner_remove(core, call):
     if not hub.partners.remove(call):
         raise JobFailed('uds_not_partner')
     hub.state.reset(call)
-    _audit('partner_remove', call)
+    dropped = hub.drop_reviews(call)                 # USERDB-34 SOLL 1: no preview of a removed partner stays
+    _audit('partner_remove', call, reviews=dropped)
 
 
 @command('udbsync.key_new', role='admin', local_only=True, slow=True, result=True, args={'call': str})

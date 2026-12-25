@@ -373,7 +373,7 @@ class SyncHub:
             for part in parts:
                 if not self._send(partner, link, part):
                     return E_SEND
-            self.state.set_offered(partner, rev_to)
+            self.state.set_offered(partner, rev_to, now=int(self._clock()))
             self._audit('offer', partner, n=len(records), parts=len(parts))
             return ''
 
@@ -479,6 +479,11 @@ class SyncHub:
             rev = self._reviews.get(rid)
         if rev is None:
             return E_NO_REVIEW, 0
+        if rev.kind != 'file' and not self.partners.get(rev.partner):
+            with self._lock:                         # partner removed meanwhile: its preview goes (USERDB-34 SOLL 1)
+                self._reviews.pop(rid, None)
+            self._audit('discard', rev.partner, kind=rev.kind, why='not_partner')
+            return E_NOT_PARTNER, 0
         own = self._own_bases(rev.partner)
         if own is None:
             return E_OWN_UNKNOWN, 0                  # the preview stays: applied once the own calls are known
@@ -490,6 +495,17 @@ class SyncHub:
             self.state.set_cursor(rev.partner, rev.cursor_to, full=rev.full, now=int(self._clock()))
         self._audit('apply', rev.partner, kind=rev.kind, n=changed)
         return '', changed
+
+    def drop_reviews(self, partner) -> int:
+        """ partner removed: its open fetch/offer previews go (file previews have no partner bond). How many """
+        partner = self._norm(partner)
+        with self._lock:
+            gone = [r for r, rev in self._reviews.items() if rev.partner == partner and rev.kind != 'file']
+            for r in gone:
+                del self._reviews[r]
+        if gone:
+            self._audit('discard', partner, kind='partner_remove', n=len(gone))
+        return len(gone)
 
     def discard(self, rid: int) -> bool:
         with self._lock:

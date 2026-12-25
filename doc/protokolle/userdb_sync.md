@@ -218,6 +218,17 @@ A sends `UDS1 DATA …` unasked.
   `invalid`, `limit`) are greyed and cannot be chosen. The link state is asked again every second only while a
   fetch runs, at most 130 s. A station that is no partner yet gets the question of E4 ("register as partner").
   Apply, discard and replacing a key ask first.
+- **Partner list** (L1–L5, same window, opened without a call from the menu Tools → "User DB sync: partners"):
+  every partner over `udbsync.partners()` with on/off, rank cap, key state, link, state, last applied fetch
+  (`last_fetch`), last complete offer (`last_offer`, both unix seconds in `data/UserDB_sync.json`, 0 = never) and
+  the number of open previews (`reviews`), 12 rows a page. The key state is told by its text: *set*, *missing*
+  (a key is expected but not there: the partner is refused) and *none* (unsigned). "Open" goes to the partner
+  view (its previews can be applied or dropped there without a connection), "◀ Partner list" back: a navigation,
+  no tab bar. On/off and the rank cap over `partner_set`, "clear key", "remove" and "register" ask first, default
+  No, and say that PoPT then also takes unsigned data of that partner (USERDB-34 SOLL 2). A new partner is checked
+  by the facade with the core's validator; an own call (any SSID) is refused (`uds_err_own`, also when the own
+  calls are not known). Removing a partner drops its open previews; `apply` refuses (and drops) a fetch/offer
+  preview whose partner is no longer registered (USERDB-34 SOLL 1).
 
 ### 3.3 Case (b), file
 

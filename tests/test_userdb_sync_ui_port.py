@@ -154,6 +154,64 @@ class TestFacade(Base):
         self.assertGreater(self.admin.query('udbsync.partners')[0]['cursor'], 0)
         self.assertFalse(self.run_cmd('udbsync.apply', id=rev['id'])['ok'])        # gone after apply
 
+    # -- partner list without a QSO (L1-L5, USERDB-34)
+    def test_partners_times_and_open_reviews(self):
+        self.run_cmd('udbsync.partner_set', call='MD2BBB')
+        (p,) = self.admin.query('udbsync.partners')
+        self.assertEqual((p['last_fetch'], p['last_offer'], p['reviews']), (0, 0, 0))
+        self.b.partners.set_partner('MD1AAA')
+        self.b.db.update('MD5ABC', {'name': 'Erika'}, 'U', ts=int(self.clock()) - 100, create=True)
+        wire(self.a, self.b)
+        self.run_cmd('udbsync.fetch', call='MD2BBB', full=True)
+        (p,) = self.admin.query('udbsync.partners')
+        self.assertEqual(p['reviews'], 1)
+        self.assertEqual(p['last_fetch'], 0)                    # not applied yet
+        (rev,) = self.admin.query('udbsync.reviews')
+        self.run_cmd('udbsync.apply', id=rev['id'])
+        self.a.db.update('MD6XYZ', {'name': 'Neu'}, 'U', ts=int(self.clock()), create=True)
+        self.clock.t += 60
+        self.assertTrue(self.run_cmd('udbsync.offer', call='MD2BBB')['ok'])
+        (p,) = self.admin.query('udbsync.partners')
+        self.assertEqual((p['reviews'], p['last_fetch'] > 0, p['last_offer'] > 0), (0, True, True))
+        self.assertTrue(all(isinstance(p[k], int) for k in ('last_fetch', 'last_offer', 'reviews')))
+
+    def test_remove_drops_previews_apply_refused(self):
+        """ USERDB-34 SOLL 1: a removed partner keeps no preview that could still be applied """
+        self.run_cmd('udbsync.partner_set', call='MD2BBB')
+        self.b.partners.set_partner('MD1AAA')
+        self.b.db.update('MD5ABC', {'name': 'Erika'}, 'U', ts=int(self.clock()) - 100, create=True)
+        wire(self.a, self.b)
+        self.run_cmd('udbsync.fetch', call='MD2BBB', full=True)
+        (rev,) = self.admin.query('udbsync.reviews')
+        self.assertTrue(self.run_cmd('udbsync.partner_remove', call='MD2BBB')['ok'])
+        self.assertEqual(self.admin.query('udbsync.reviews'), [])
+        self.assertEqual(self.run_cmd('udbsync.apply', id=rev['id'])['error'], 'uds_no_review')
+        self.assertFalse(self.a.db.get_entry('MD5ABC', add_new=False))
+
+    def test_apply_refused_when_partner_gone_behind_the_facade(self):
+        self.run_cmd('udbsync.partner_set', call='MD2BBB')
+        self.b.partners.set_partner('MD1AAA')
+        self.b.db.update('MD5ABC', {'name': 'Erika'}, 'U', ts=int(self.clock()) - 100, create=True)
+        wire(self.a, self.b)
+        self.run_cmd('udbsync.fetch', call='MD2BBB', full=True)
+        (rev,) = self.admin.query('udbsync.reviews')
+        self.a.partners.remove('MD2BBB')                       # not over partner_remove: apply checks too
+        self.assertEqual(self.run_cmd('udbsync.apply', id=rev['id'])['error'], 'uds_not_partner')
+        self.assertEqual(self.admin.query('udbsync.reviews'), [])
+        self.assertFalse(self.a.db.get_entry('MD5ABC', add_new=False))
+
+    def test_register_own_call_refused_core_validator(self):
+        for call, err in (('MD1AAA', 'uds_err_own'), ('md1aaa-7', 'uds_err_own'), ('KEIN CALL', 'uds_err_call'),
+                          ('MD2BBB-16', 'uds_err_call')):
+            with self.subTest(call=call):
+                self.assertEqual(self.run_cmd('udbsync.partner_set', call=call)['error'], err)
+        self.assertEqual(self.admin.query('udbsync.partners'), [])
+        self.assertTrue(self.run_cmd('udbsync.partner_set', call='MD2BBB')['ok'])      # Gegenprobe
+        self.a.hub._own_calls = mock.Mock(side_effect=RuntimeError('x'))
+        with self.assertLogs('PoPT', 'ERROR'):
+            self.assertEqual(self.run_cmd('udbsync.partner_set', call='MD3CCC')['error'], 'uds_err_own')
+        self.assertTrue(self.run_cmd('udbsync.partner_set', call='MD2BBB', cap='C')['ok'])  # known: no own check
+
     def test_status_and_review_offset(self):
         self.assertEqual(self.admin.query('udbsync.status'), {'keys_load_failed': False})
         self.assertEqual(self.admin.query('udbsync.review', id=99)['gone'], True)

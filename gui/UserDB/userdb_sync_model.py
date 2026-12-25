@@ -287,3 +287,151 @@ class SyncModel:
         if self._clock() >= self._poll_until:
             return False
         return self.link.get('state') in BUSY_STATES or bool(self._jobs)
+
+
+# ---------------------------------------------------------------------- partner list (L1-L5, no QSO needed)
+LIST_PAGE = 12                  # rows of the partner list (no scroll bar: paging)
+LIST_COLUMNS = ('call', 'on', 'cap', 'key', 'link', 'state', 'fetch', 'offer', 'reviews')
+CAPS = ('W', 'C', 'F', 'R', 'B', 'A', 'K', 'I')     # = keys.CAPS without M/U (udbsync.partner_set refuses them)
+
+
+def key_state(row) -> str:
+    """ 'set' (signed), 'missing' (a key is expected but not there: the partner is refused), 'none' (unsigned) -
+        told apart by the text, not only by a colour (USERDB-34 KANN) """
+    if row.get('key_set'):
+        return 'set'
+    return 'missing' if row.get('key_expected') else 'none'
+
+
+class PartnerListModel:
+    """ all sync partners with state and last exchange; on/off, rank cap, clear key, remove, register - every
+        command over the facade (admin, local_only). The window asks before clear key / remove / register """
+
+    def __init__(self, port, tr, clock=time.time):
+        self._port = port
+        self._tr = tr
+        self._clock = clock
+        self.partners = []              # udbsync.partners
+        self.keys_broken = False        # udbsync.status keys_load_failed
+        self.offset = 0
+        self.chosen = ''                # call of the chosen row
+        self.message = ''
+        self.message_ok = True
+        self._jobs = 0
+        self.on_change = None
+
+    # ------------------------------------------------------------------ reading
+    def refresh(self):
+        rows = self._port.query('udbsync.partners')
+        self.partners = [dict(r) for r in rows if isinstance(r, Mapping) and r.get('call')] \
+            if isinstance(rows, Sequence) and not isinstance(rows, str) else []
+        status = self._port.query('udbsync.status')
+        self.keys_broken = bool(status.get('keys_load_failed')) if isinstance(status, Mapping) else False
+        if self.chosen not in [p['call'] for p in self.partners]:
+            self.chosen = ''
+        if self.offset >= len(self.partners):
+            self.offset = max(0, (len(self.partners) - 1) // LIST_PAGE * LIST_PAGE)
+
+    def row(self) -> dict:
+        return next((p for p in self.partners if p['call'] == self.chosen), {})
+
+    def _date(self, ts) -> str:
+        try:
+            ts = int(ts or 0)
+        except (TypeError, ValueError):
+            ts = 0
+        return time.strftime('%d.%m.%y %H:%M', time.localtime(ts)) if ts > 0 else self._tr('sync_win_never')
+
+    def cells(self, p: dict) -> list:
+        return [_cell(p.get('call')),
+                self._tr('sync_win_on' if p.get('enabled') else 'sync_win_off'),
+                _cell(p.get('cap')),
+                self._tr('sync_win_keystate_' + key_state(p)),
+                self._tr('sync_win_link_up') if p.get('link') else '–',
+                _cell(self._tr('sync_win_state_' + str(p.get('state') or 'idle'))),
+                self._date(p.get('last_fetch')), self._date(p.get('last_offer')),
+                str(int(p.get('reviews') or 0))]
+
+    def page(self) -> list:
+        """ [(call, cells)] of the page shown """
+        return [(p['call'], self.cells(p)) for p in self.partners[self.offset:self.offset + LIST_PAGE]]
+
+    def can_prev(self) -> bool:
+        return self.offset > 0
+
+    def can_next(self) -> bool:
+        return self.offset + LIST_PAGE < len(self.partners)
+
+    def prev_page(self):
+        self.offset = max(0, self.offset - LIST_PAGE)
+
+    def next_page(self):
+        if self.can_next():
+            self.offset += LIST_PAGE
+
+    def page_text(self) -> str:
+        if not self.partners:
+            return self._tr('sync_win_no_partners')
+        return self._tr('sync_win_page').format(self.offset + 1, min(self.offset + LIST_PAGE, len(self.partners)),
+                                                len(self.partners))
+
+    def choose(self, call: str):
+        self.chosen = call if call in [p['call'] for p in self.partners] else ''
+
+    def actions(self) -> dict:
+        row, idle = self.row(), not self._jobs
+        return {'open': bool(row), 'toggle': bool(row) and idle, 'cap': bool(row) and idle,
+                'key_clear': bool(row) and idle and bool(row.get('key_set') or row.get('key_expected')),
+                'remove': bool(row) and idle, 'new': idle}
+
+    # ------------------------------------------------------------------ commands
+    def _send(self, name: str, ok_key: str, **args) -> bool:
+        def done(ok, error, _result=None):
+            self._jobs = max(0, self._jobs - 1)
+            if ok:
+                self._say(self._tr(ok_key))
+            else:
+                key = str(error or '')
+                text = self._tr(key) if key.startswith('uds_') else key
+                self._say(text if key.startswith('uds_') and text != key else self._tr('sync_win_failed'), ok=False)
+            self.refresh()
+            if self.on_change is not None:
+                self.on_change()
+        self._jobs += 1
+        if not self._port.call(name, done, **args):
+            self._jobs = max(0, self._jobs - 1)
+            self._say(self._tr('sync_win_not_sent'), ok=False)
+            return False
+        return True
+
+    def _say(self, text: str, ok: bool = True):
+        self.message, self.message_ok = str(text or ''), bool(ok)
+
+    def toggle(self):
+        row = self.row()
+        if row:
+            self._send('udbsync.partner_set', 'sync_win_saved', call=row['call'], cap=str(row.get('cap') or 'W'),
+                       enabled=not row.get('enabled'))
+
+    def set_cap(self, cap: str):
+        row = self.row()
+        if row and cap in CAPS:
+            self._send('udbsync.partner_set', 'sync_win_saved', call=row['call'], cap=cap,
+                       enabled=bool(row.get('enabled')))
+
+    def key_clear(self):
+        row = self.row()
+        if row:
+            self._send('udbsync.key_clear', 'sync_win_key_cleared', call=row['call'])
+
+    def remove(self):
+        row = self.row()
+        if row:
+            self._send('udbsync.partner_remove', 'sync_win_removed', call=row['call'])
+
+    def register(self, call: str):
+        """ the call is checked by the facade with the core's validator; an own call is refused there """
+        call = str(call or '').strip().upper()
+        if call:
+            self.chosen = call
+            self._send('udbsync.partner_set', 'sync_win_registered', call=call)

@@ -8,16 +8,21 @@ A new key (udbsync.key_new) is shown ONCE in a dialog to be handed to the partne
 never logged and not kept after the dialog closes. Making or setting a key when one is there asks first.
 
     open_sync_window(root_win, call)    opens the window, or brings the open one to this partner
+    open_sync_window(root_win)          the partner list (L1-L5): all partners, on/off, rank cap, clear key,
+                                        remove, register, open one - also without a QSO
 """
 import tkinter as tk
 from tkinter import ttk, messagebox
 
-from gui.UserDB.userdb_sync_model import SyncModel, PAGE, COLUMNS, POLL_S
+from gui.UserDB.userdb_sync_model import (SyncModel, PAGE, COLUMNS, POLL_S, PartnerListModel, LIST_PAGE,
+                                          LIST_COLUMNS, CAPS, key_state)
 from gui.guiToplevelBase import PoPTToplevel
 from gui.guiMain.ui_access import core_query, core_call_result
 
 MANAGER_ATTR = 'userdb_sync_win'
 SIZE = (920, 560)               # fits 1280x720 (tests/test_userdb_sync_window)
+LIST_WIDTH = {'call': 100, 'on': 50, 'cap': 50, 'key': 120, 'link': 60, 'state': 120, 'fetch': 115,
+              'offer': 115, 'reviews': 70}
 COL_WIDTH = {'sel': 34, 'call': 100, 'field': 110, 'value': 220, 'old': 200, 'src': 60, 'action': 120}
 
 
@@ -37,12 +42,17 @@ class UserDBSyncWindow(PoPTToplevel):
         self._key_dialog = None
         self._port = port if port is not None else facade_port(root_win)
         tr = self._getTabStr
+        self._list = None
+        self._status = ttk.Label(self, anchor='w')
+        self._status.pack(side='bottom', fill='x', padx=10, pady=(0, 8))
+        self._pv = pv = ttk.Frame(self)             # one partner (navigation, no tab bar: Koordination 25.12.)
+        self._lv = ttk.Frame(self)                  # the partner list
 
-        top = ttk.Frame(self)
+        top = ttk.Frame(pv)
         top.pack(fill='x', padx=10, pady=(8, 4))
         self._head = ttk.Label(top, anchor='w', justify='left', wraplength=SIZE[0] - 30)
         self._head.pack(fill='x')
-        buttons = ttk.Frame(self)
+        buttons = ttk.Frame(pv)
         buttons.pack(fill='x', padx=10, pady=2)
         self._btn = {}
         for name, key, fnc in (('register', 'sync_win_register', self._ask_register),
@@ -56,7 +66,7 @@ class UserDBSyncWindow(PoPTToplevel):
             btn.pack(side='left', padx=(0, 6))
             self._btn[name] = btn
 
-        mid = ttk.Frame(self)
+        mid = ttk.Frame(pv)
         mid.pack(fill='x', padx=10, pady=(6, 2))
         ttk.Label(mid, text=tr('sync_win_review')).pack(side='left')
         self._review_var = tk.StringVar(self)
@@ -67,7 +77,7 @@ class UserDBSyncWindow(PoPTToplevel):
         self._summary.pack(side='left', fill='x', expand=True, padx=6)
 
         cols = ('sel',) + COLUMNS
-        self._tree = ttk.Treeview(self, columns=cols, show='headings', height=PAGE, selectmode='none')
+        self._tree = ttk.Treeview(pv, columns=cols, show='headings', height=PAGE, selectmode='none')
         for col in cols:
             self._tree.heading(col, text=tr(f'sync_win_col_{col}') if col != 'sel' else '✓')
             self._tree.column(col, width=COL_WIDTH[col], stretch=col in ('value', 'old'),
@@ -76,7 +86,7 @@ class UserDBSyncWindow(PoPTToplevel):
         self._tree.pack(fill='both', expand=True, padx=10, pady=2)
         self._tree.bind('<Button-1>', self._on_click)
 
-        bottom = ttk.Frame(self)
+        bottom = ttk.Frame(pv)
         bottom.pack(fill='x', padx=10, pady=(2, 4))
         self._prev = ttk.Button(bottom, text='◀', width=3, command=lambda: self._do(self._model.prev_page))
         self._prev.pack(side='left')
@@ -91,14 +101,150 @@ class UserDBSyncWindow(PoPTToplevel):
         self._btn['discard'] = ttk.Button(bottom, text=tr('sync_win_discard'),
                                           command=lambda: self._do(self._discard))
         self._btn['discard'].pack(side='right')
+        self._back = ttk.Button(bottom, text=tr('sync_win_back'), command=self.show_list)
+        self._back.pack(side='right', padx=(0, 12))
         self._btn['apply'] = ttk.Button(bottom, text=tr('sync_win_apply'), command=lambda: self._do(self._apply))
         self._btn['apply'].pack(side='right', padx=6)
-        self._status = ttk.Label(self, anchor='w')
-        self._status.pack(fill='x', padx=10, pady=(0, 8))
-        self.set_call(call)
+        self._build_list(self._lv)
+        if call:
+            self.set_call(call)
+        else:
+            self.show_list()
+
+    # ------------------------------------------------------------------ partner list (L1-L5)
+    def _build_list(self, lv):
+        tr = self._getTabStr
+        ttk.Label(lv, text=tr('sync_win_partners'), anchor='w').pack(fill='x', padx=10, pady=(8, 2))
+        self._keys_note = ttk.Label(lv, text=tr('sync_win_keys_broken'), foreground='red3', anchor='w',
+                                    wraplength=SIZE[0] - 30)
+        self._ltree = ttk.Treeview(lv, columns=LIST_COLUMNS, show='headings', height=LIST_PAGE, selectmode='browse')
+        for col in LIST_COLUMNS:
+            self._ltree.heading(col, text=tr(f'sync_win_lcol_{col}'))
+            self._ltree.column(col, width=LIST_WIDTH[col], stretch=col == 'state', anchor='w')
+        self._ltree.tag_configure('missing', foreground='red3')
+        self._ltree.pack(fill='both', expand=True, padx=10, pady=2)
+        self._ltree.bind('<<TreeviewSelect>>', self._on_list_select)
+        self._ltree.bind('<Double-1>', lambda _e: self._open_chosen())
+        nav = ttk.Frame(lv)
+        nav.pack(fill='x', padx=10, pady=2)
+        self._lprev = ttk.Button(nav, text='◀', width=3, command=lambda: self._ldo(self._list.prev_page))
+        self._lprev.pack(side='left')
+        self._lpage = ttk.Label(nav, width=22, anchor='center')
+        self._lpage.pack(side='left', padx=4)
+        self._lnext = ttk.Button(nav, text='▶', width=3, command=lambda: self._ldo(self._list.next_page))
+        self._lnext.pack(side='left')
+        row = ttk.Frame(lv)
+        row.pack(fill='x', padx=10, pady=(4, 2))
+        self._lbtn = {}
+        for name, key, fnc in (('open', 'sync_win_open', self._open_chosen),
+                               ('toggle', 'sync_win_toggle', lambda: self._ldo(self._list.toggle)),
+                               ('cap', 'sync_win_cap_set', self._set_cap),
+                               ('key_clear', 'sync_win_key_clear', self._ask_key_clear),
+                               ('remove', 'sync_win_remove', self._ask_remove)):
+            btn = ttk.Button(row, text=tr(key), command=fnc)
+            btn.pack(side='left', padx=(0, 6))
+            self._lbtn[name] = btn
+            if name == 'cap':
+                self._cap_var = tk.StringVar(self, value=CAPS[0])
+                self._cap_box = ttk.Combobox(row, textvariable=self._cap_var, values=CAPS, state='readonly', width=3)
+                self._cap_box.pack(side='left', padx=(0, 10), before=btn)
+        new = ttk.Frame(lv)
+        new.pack(fill='x', padx=10, pady=(4, 2))
+        ttk.Label(new, text=tr('sync_win_new_call')).pack(side='left')
+        self._new_var = tk.StringVar(self)
+        self._new_entry = ttk.Entry(new, textvariable=self._new_var, width=12)
+        self._new_entry.pack(side='left', padx=6)
+        self._lbtn['new'] = ttk.Button(new, text=tr('sync_win_register'), command=self._ask_new)
+        self._lbtn['new'].pack(side='left')
+
+    def show_list(self):
+        """ the partner list (the partner view's model goes: no polling behind the list) """
+        self._stop_poll()
+        self._model = None
+        self._pv.pack_forget()
+        self._lv.pack(fill='both', expand=True)
+        self.title(self._getTabStr('sync_win_list_title'))
+        if self._list is None:
+            self._list = PartnerListModel(self._port, self._getTabStr)
+            self._list.on_change = self._on_list_answer
+        self._ldo(self._list.refresh)
+
+    def _ldo(self, fnc):
+        if self._list is None:
+            return
+        fnc()
+        self._show_list()
+
+    def _on_list_answer(self):
+        if self._list is not None and self._model is None and self.winfo_exists():
+            self._show_list()
+
+    def _show_list(self):
+        m = self._list
+        if m.keys_broken:
+            self._keys_note.pack(fill='x', padx=10, before=self._ltree)
+        else:
+            self._keys_note.pack_forget()
+        self._ltree.delete(*self._ltree.get_children())
+        for call, cells in m.page():
+            row = next((p for p in m.partners if p['call'] == call), {})
+            self._ltree.insert('', 'end', iid=call, values=cells,
+                               tags=('missing',) if key_state(row) == 'missing' else ())
+        if m.chosen and self._ltree.exists(m.chosen):
+            self._ltree.selection_set(m.chosen)
+        acts = m.actions()
+        for name, btn in self._lbtn.items():
+            btn.configure(state='normal' if acts[name] else 'disabled')
+        self._cap_box.configure(state='readonly' if acts['cap'] else 'disabled')
+        if m.row():
+            self._cap_var.set(str(m.row().get('cap') or CAPS[0]))
+        self._lpage.configure(text=m.page_text())
+        self._lprev.configure(state='normal' if m.can_prev() else 'disabled')
+        self._lnext.configure(state='normal' if m.can_next() else 'disabled')
+        self._status.configure(text=m.message, foreground='' if m.message_ok else 'red3')
+
+    def _on_list_select(self, _event=None):
+        sel = self._ltree.selection()
+        if self._list is not None and sel and sel[0] != self._list.chosen:
+            self._ldo(lambda: self._list.choose(sel[0]))
+
+    def _open_chosen(self):
+        if self._list is not None and self._list.row():
+            self.set_call(self._list.chosen)
+
+    def _set_cap(self):
+        cap = self._cap_var.get()
+        self._ldo(lambda: self._list.set_cap(cap))
+
+    def _unsigned_q(self, call: str) -> str:
+        return self._getTabStr('sync_win_unsigned_q').format(call)
+
+    def _ask_key_clear(self):
+        call = self._list.chosen
+        if messagebox.askyesno(self._getTabStr('sync_win_key_clear'), self._unsigned_q(call), default='no',
+                               parent=self):
+            self._ldo(self._list.key_clear)
+
+    def _ask_remove(self):
+        call = self._list.chosen
+        text = self._getTabStr('sync_win_remove_q').format(call) + '\n\n' + self._unsigned_q(call)
+        if messagebox.askyesno(self._getTabStr('sync_win_remove'), text, default='no', parent=self):
+            self._ldo(self._list.remove)
+
+    def _ask_new(self):
+        call = self._new_var.get().strip().upper()
+        if not call:
+            return
+        text = self._getTabStr('sync_win_register_q').format(call) + '\n\n' + self._unsigned_q(call)
+        if messagebox.askyesno(self._getTabStr('sync_win_register'), text, default='no', parent=self):
+            self._new_var.set('')
+            self._ldo(lambda: self._list.register(call))
 
     # ------------------------------------------------------------------ model <-> widgets
     def set_call(self, call: str):
+        self._stop_poll()
+        self._lv.pack_forget()
+        self._pv.pack(fill='both', expand=True)
         self._model = SyncModel(self._port, call, self._getTabStr)
         self._model.on_change = self._on_answer
         self.title(self._getTabStr('sync_win_title').format(self._model.call))
@@ -165,14 +311,23 @@ class UserDBSyncWindow(PoPTToplevel):
             return
         self._poll_job = self.after(int(POLL_S * 1000), self._poll)
 
+    def _stop_poll(self):
+        if self._poll_job is not None:
+            try:
+                self.after_cancel(self._poll_job)
+            except tk.TclError:
+                pass                # the window is gone: nothing left to cancel
+            self._poll_job = None
+
     def _poll(self):
         self._poll_job = None
         self._do(self._model.refresh)
 
     # ------------------------------------------------------------------ actions with a question first
     def _ask_register(self):
-        if messagebox.askyesno(self._getTabStr('sync_win_register'),
-                               self._getTabStr('sync_win_register_q').format(self._model.call), parent=self):
+        call = self._model.call
+        text = self._getTabStr('sync_win_register_q').format(call) + '\n\n' + self._unsigned_q(call)
+        if messagebox.askyesno(self._getTabStr('sync_win_register'), text, default='no', parent=self):
             self._model.register()
 
     def _apply(self):
@@ -261,25 +416,25 @@ class UserDBSyncWindow(PoPTToplevel):
 
     # ------------------------------------------------------------------ close
     def destroy_win(self):
-        if self._poll_job is not None:
-            try:
-                self.after_cancel(self._poll_job)
-            except tk.TclError:
-                pass                # the window is gone: nothing left to cancel
-            self._poll_job = None
+        self._stop_poll()
         self._close_key_dialog()
         self._model = None
+        self._list = None
         super().destroy_win()
 
 
-def open_sync_window(root_win, call: str, port=None):
-    """ the sync window for this partner: the open one is brought to it, else a new one. The window """
+def open_sync_window(root_win, call=None, port=None):
+    """ the sync window for this partner, or its partner list without a call (menu Tools): the open one is
+        brought to it, else a new one. The window """
     manager = getattr(root_win, 'toplevel_manager', None)
     win = getattr(manager, MANAGER_ATTR, None) if manager is not None else None
     if win is not None:
         try:
             if win.winfo_exists():
-                win.set_call(call)
+                if call:
+                    win.set_call(call)
+                else:
+                    win.show_list()
                 win.lift()
                 return win
         except tk.TclError:
