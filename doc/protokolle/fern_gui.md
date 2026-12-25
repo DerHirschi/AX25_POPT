@@ -195,7 +195,8 @@ dropped. Answer `{"ok": true}`.
 - `seq=N`: the last sequence number the client has (0 at the start). The answer has every event after it, in order.
   `wait` (1–25 s, default 25): how long the core holds the request when nothing is there.
 - **Bundles every 250 ms**: the core answers at the latest 250 ms after the first new event, with everything that
-  came in that time (Q10).
+  came in that time (Q10). **`job_done` and `resync` end the bundle at once** (GUI SOLL): with 200 ms round trip a
+  button answers its command without the extra 250 ms.
 - `f` are the fields of `events.KINDS[kind]`, plain data in the wire form. A client ignores kinds it does not know.
 - What reaches a client: `roles.KIND_ROLE` (allow-list by role), never `LOCAL_KINDS` over the net, `job_done` only of
   its own jobs, `snapshot_changed` only for snapshots that are not `local_only` and whose query role the client has
@@ -320,8 +321,16 @@ class back (`wire.error_from_wire`), an unknown class becomes `RuntimeError`.
 - **O4** `cfg.*` is `local_only`: the remote config mirror needs `cfg.get` (read, by role and area) over the net;
   `cfg.set` stays a decision per area. DEV-Config with Security.
 - **O5** files (S4): own ways for upload and download with limits by size and role.
+- **O7** (DEV-GUI) the snapshots the main window's tick reads are `local_only`: `channel_states`, `core_state`,
+  `dx_state`, `sound.state`, `mh_recent`. Over the net the main window would show none of them. Per name a decision
+  with Security: open from a role, or a net variant without the local parts.
+- **O8** (DEV-GUI) after `snapshot_changed` the GUI reads the snapshot again; over the net in the background (fetch
+  on the event, never in the Tk thread) or the value of small snapshots comes in the bundle itself. GUI side in
+  S3.4b.
 - **O6** which commands a GUI sends more than once a second (GUI sketch §5 point 2), so the job-name rule does not
-  refuse them over the net.
+  refuse them over the net. Measured in S3.3: `notify.popup_take` (259 times in the smoke test, refused once
+  locally), `sound.speak` (queued by the GUI since R65), `chan.bell_ack`; DEV-GUI queues `notify.popup_take` like
+  `sound.speak`.
 
 ## 13. Tests (DEV-Testwache writes them; counter-checks of the security tests by DEV-Security)
 
@@ -358,3 +367,9 @@ Transport:
 Run time:
 19. The GUI groups and the smoke test with the S3.3 test stand at 200 ms: no wait in the Tk thread above the limit
     of the S3.3 report.
+
+## 14. Answers
+
+- **DEV-GUI (GUI>CORE-16, 26.12.):** two connections with ticket (O1: one connection would put every call behind the
+  long-poll); `job_done`/`resync` end the bundle at once (§6.1); versions table fits S3.4a (the GUI reads
+  `snapshot_version` from it, O3 not critical); new O7, O8; streams move to asynchronous reads in S3.4b; O6 list.
