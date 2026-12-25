@@ -728,7 +728,12 @@ class MH(MHList):
         # NetPlan Data
         if port_id is None:
             return
-        node_tab: dict = data[0]
+        self.add_netplan_paths(port_id, data[0])
+
+    def add_netplan_paths(self, port_id: int, node_tab: dict) -> int:
+        """ netplan: each {node: [hop, ...]} once per port and node (facade mh.netplan_add, GUI pacman);
+            -> number of new paths """
+        new = 0
         for node, path in node_tab.items():
             old_data: list = self._path_data.get(port_id, {}).get(node, [])
             if path not in old_data:
@@ -736,3 +741,5 @@ class MH(MHList):
                 if port_id not in self._path_data:
                     self._path_data[port_id] = {}
                 self._path_data[port_id][node] = old_data
+                new += 1
+        return new

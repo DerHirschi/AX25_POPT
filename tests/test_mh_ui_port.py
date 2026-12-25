@@ -121,7 +121,7 @@ class TestMhUiPortContract(AreaContract, unittest.TestCase):
     MODULE = 'ax25.ax25_util.mh_ui_port'
     AREA = 'mh'
     SAMPLE_ARGS = {'call': 'MD1AAA', 'port_id': 1, 'what': 'dx_alarm', 'cfg': {'parm_distance_alarm': 40},
-                   'since': 0}
+                   'since': 0, 'paths': {'MD5NOD': ['MD9DIG', 'MD5NOD']}}
 
     def make_core(self):
         return mh_core()
@@ -277,6 +277,66 @@ class TestAlarmAndReset(Base):
         self.assertEqual(self.core.mh.resets, list(mp.RESETS))
         self.assertFalse(self.cmd('mh.reset', what='all')['ok'])
         self.assertEqual(len(self.core.mh.resets), len(mp.RESETS))
+
+
+class NetplanMH:
+    """ the real MH netplan methods (ax25Statistics.MH) on plain dicts """
+    from ax25.ax25_util.ax25Statistics import MH as _MH
+    add_netplan_paths = _MH.add_netplan_paths
+    set_pacman_ch_data = _MH.set_pacman_ch_data
+    get_netplan_data = _MH.get_netplan_data
+
+    def __init__(self):
+        self._path_data, self._path_ch_data = {}, {}
+
+
+class TestNetplanAdd(Base):
+    """ KOORDINATION>STATISTIK-74: the pacman window (gui_pacman) feeds the netplan over the facade """
+
+    def setUp(self):
+        super().setUp()
+        self.mh = NetplanMH()
+        self.core.get_mh = lambda: self.mh
+
+    def test_adds_each_path_once(self):
+        paths = {'md5nod': ['MD9DIG', 'MD5NOD'], 'MD6NOD': ['MD6NOD']}
+        self.assertTrue(self.cmd('mh.netplan_add', role='operator', port_id=1, paths=paths)['ok'])
+        self.assertTrue(self.cmd('mh.netplan_add', role='operator', port_id=1, paths=paths)['ok'])   # again
+        self.assertTrue(self.cmd('mh.netplan_add', role='operator', port_id=1,
+                                 paths={'MD5NOD': ['MD5NOD']})['ok'])
+        self.assertEqual(self.q('mh.netplan', port_id=1),
+                         {1: {'MD5NOD': [['MD9DIG', 'MD5NOD'], ['MD5NOD']], 'MD6NOD': [['MD6NOD']]}})
+
+    def test_same_as_set_pacman_ch_data(self):
+        # the old way (set_pacman_ch_data with port_id) and the command give the same netplan
+        old = NetplanMH()
+        old.set_pacman_ch_data(1, ({'MD5NOD': ['HOME', 'MD5NOD']}, 'MD5NOD', 7), port_id=2)
+        old.set_pacman_ch_data(1, ({'MD5NOD': ['HOME', 'MD5NOD']}, 'HOME', 7))          # no port: no netplan
+        self.assertTrue(self.cmd('mh.netplan_add', role='operator', port_id=2,
+                                 paths={'MD5NOD': ['HOME', 'MD5NOD']})['ok'])
+        self.assertEqual(self.mh.get_netplan_data(), old.get_netplan_data())
+
+    def test_refused(self):
+        bad = [dict(port_id=-1, paths={}), dict(port_id=1, paths={'MD5NOD': 'MD5NOD'}),
+               dict(port_id=1, paths={'MD5NOD': [5]}), dict(port_id=1, paths={'': ['MD5NOD']}),
+               dict(port_id=1, paths={'MD5 NOD': ['MD5NOD']}), dict(port_id=1, paths={'MD5NOD': ['Ä1X']}),
+               dict(port_id=1, paths={'X' * 17: []}),
+               dict(port_id=1, paths={f'MD{i}N': [] for i in range(mp.NETPLAN_NODES_MAX + 1)}),
+               dict(port_id=1, paths={'MD5NOD': ['MD9DIG'] * (mp.NETPLAN_HOPS_MAX + 1)}),
+               dict(port_id='1', paths={})]
+        from core.ui_port.commands import CommandRefused
+
+        def refused(role='operator', **args):
+            try:      # a wrong type or role is refused at once, a bad value in the job (job_done ok False)
+                return not self.cmd('mh.netplan_add', role=role, **args)['ok']
+            except CommandRefused:
+                return True
+        for args in bad:
+            self.assertTrue(refused(**args), args)
+        self.assertEqual(self.mh.get_netplan_data(), {})
+        self.assertTrue(refused(role='viewer', port_id=1, paths={}))
+        self.core.get_mh = lambda: None
+        self.assertFalse(self.cmd('mh.netplan_add', role='operator', port_id=1, paths={})['ok'])
 
 
 class TestPlots(Base):

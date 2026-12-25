@@ -18,6 +18,8 @@ GUI-2>KOORDINATION-118): what the MH window, its plots and the DAMA window read 
     query   mh.paths(port_id, search, offset, limit)         operator  last route per station (path plot)
     query   mh.netplan(port_id)                              operator  netplan paths {port_id: {node: [[hops]]}}
     query   mh.dama_masters                                  operator  {port_id: [calls]} heard DAMA masters
+    command mh.netplan_add(port_id, paths)                   operator  adds {node: [hop, ...]} to the netplan of a
+                                                                       port (once each; the GUI's pacman paths)
 
 Big answers come in pages: {'total', 'offset', 'rows'} with at most LIST_MAX rows. Times are epoch seconds;
 the connection history entries are streams.pack()ed (datetimes as {'__time__': epoch},
@@ -55,6 +57,9 @@ DEST_MAX = 50                   # mh.by_port: destinations per station (newest)
 DEST_ROUTES_MAX = 20            # ... and routes per destination (newest)
 RESETS = ('main', 'dx_history', 'dx_alarm', 'conn_hist')
 ANY_PORT = -1
+NETPLAN_NODES_MAX = 64          # mh.netplan_add: nodes per call
+NETPLAN_HOPS_MAX = 32           # ... hops per path
+NETPLAN_NAME_MAX = 16           # ... characters per node / hop ('HOME' and calls with SSID)
 
 
 def _mh(core):
@@ -339,6 +344,35 @@ def _netplan(core, port_id):
                                                          if isinstance(p, (list, tuple))][:20]
             n += 1
     return out
+
+
+def _netplan_name(value, what):
+    if not isinstance(value, str):
+        raise ValueError(f'{what} must be str')
+    name = value.strip().upper()
+    if not 0 < len(name) <= NETPLAN_NAME_MAX or not name.isprintable() or not name.isascii() or ' ' in name:
+        raise ValueError(f'{what}: 1..{NETPLAN_NAME_MAX} printable ASCII characters, no space')
+    return name
+
+
+@command('mh.netplan_add', role='operator', local_only=True, args={'port_id': int, 'paths': dict}, key='')
+def _netplan_add(core, port_id, paths):
+    """ adds paths {node: [hop, ...]} to the netplan of port_id (MH.add_netplan_paths: each once per node);
+        what the GUI's pacman window fed into the MH so far (set_pacman_ch_data) """
+    if port_id < 0:
+        raise ValueError('port_id must be >= 0')
+    if len(paths) > NETPLAN_NODES_MAX:
+        raise ValueError(f'paths: at most {NETPLAN_NODES_MAX} nodes')
+    clean = {}
+    for node, hops in paths.items():
+        if not isinstance(hops, list) or len(hops) > NETPLAN_HOPS_MAX:
+            raise ValueError(f'paths: a list of at most {NETPLAN_HOPS_MAX} hops per node')
+        clean[_netplan_name(node, 'node')] = [_netplan_name(h, 'hop') for h in hops]
+    mh = _mh(core)
+    add = getattr(mh, 'add_netplan_paths', None)
+    if not callable(add):
+        raise JobFailed('MH list without netplan')
+    add(int(port_id), clean)
 
 
 @query('mh.dama_masters', role='operator', local_only=True, args={})
