@@ -98,6 +98,10 @@ def _counts(snap: dict, st: dict, now: float):
     per = st.get('per_service')
     lines_cnt = (per or {}).get('lines', {})
     bans_cnt = (per or {}).get('bans', {})
+    if isinstance(lines_cnt, (list, tuple)):
+        # R63: over the facade (security.window) the keys (service, port) come as rows [service, port, counts]
+        lines_cnt = {(str(row[0]), row[1]): row[2] for row in lines_cnt
+                     if isinstance(row, (list, tuple)) and len(row) == 3}
     if per is None:
         # older engine without per_service: count from the live lists of the snapshot
         lines_cnt, bans_cnt = {}, {}

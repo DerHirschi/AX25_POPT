@@ -26,6 +26,7 @@ AREA_MODULES = (
     'ax25.ax25_ports.mcast_ui_port',         # DEV-AX25 (Fern-S2 F): MCast server
     'ax25.ax25_ports.dama_ui_port',          # DEV-AX25 (Fern-S2, GUI-2 g): DAMA window, MH window
     'core.security.security_ui_port',       # DEV-Security: security.lines (system schema, SECURITY-117)
+    'core.security.security_ui_window',     # DEV-Security (R63): the security window (window, cfg, archive ...)
     'ax25.ax25_util.mh_ui_port',             # DEV-Statistik, Fern-S2 order 8: mh.* (MH list, plots, DX alarm)
     'core.statistics.stats_ui_port',         # DEV-Statistik, Fern-S2 order 8: stats.* (statistics hub)
     'core.route_audit.ui_port',              # DEV-Statistik, PRIO 89: routeaudit.report_* (sysop reports)

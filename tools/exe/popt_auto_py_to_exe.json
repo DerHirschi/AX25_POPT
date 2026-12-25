@@ -1031,6 +1031,10 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "core.security.security_ui_window"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "core.security.stat_provider"
     },
     {
