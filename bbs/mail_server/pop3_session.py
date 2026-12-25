@@ -230,8 +230,9 @@ class Pop3Session:
             self.user_garbage = False
         else:
             self.user = '?'
-            if not self.user_garbage:
-                self.user_garbage = True
+            self.user_garbage = True
+            if not self.reported:           # one report per connection, also when USER lines alternate
+                self.reported = True
                 self.ctx.sec.report(self.ip, GARBAGE_KIND, reason='bad_user')
         return _reply(_ok())                # always +OK: no user enumeration
 
@@ -393,14 +394,21 @@ class Pop3Session:
 
     # ------------------------------------------------------------------ end
     def end(self, reason: str = ''):
-        """ the session is over (any way): maildrop lock free; a scanner pattern reported once """
+        """ the session is over (any way): maildrop lock free; a scanner pattern reported at most once per
+        connection (bad_user in _user counts). reason 'auth_deadline' (AUTHORIZATION longer than AUTH_MAX since
+        the connection began): no_login if no PASS ever came, else no_pass """
         if self.state == CLOSED:
             return
         if self.call:
             self.ctx.locks.give(self.call, self)
         if not self.logged_in and not self.reported:
             self.reported = True
-            if self.user and not self.pass_seen and not self.user_garbage:
+            if reason == 'auth_deadline':
+                if self.pass_seen:
+                    self.ctx.sec.report(self.ip, GARBAGE_KIND, reason='no_pass')
+                else:
+                    self.ctx.sec.report(self.ip, 'tcp_connect', reason='no_login')
+            elif self.user and not self.pass_seen:
                 self.ctx.sec.report(self.ip, GARBAGE_KIND, reason='no_pass')
             elif reason == 'timeout' and not self.pass_seen:
                 self.ctx.sec.report(self.ip, 'tcp_connect', reason='no_login')

@@ -113,6 +113,30 @@ class TestLogin(unittest.TestCase):
         s.end('timeout')
         self.assertEqual(ctx.sec.kinds('report')[-1][2:], ('tcp_connect', {'reason': 'no_login'}))
 
+    def test_one_report_per_connection(self):
+        """ review L2: invalid and valid USER alternating, then the end - one decode_error in all """
+        ctx = context()
+        s = ps.Pop3Session(ctx, FAKE_IP)
+        for _ in range(10):
+            s.handle(b'USER MD1/XYZ')
+            s.handle(b'USER MD1XYZ')
+        s.end('closed')
+        self.assertEqual([r[2:] for r in ctx.sec.kinds('report')], [('decode_error', {'reason': 'bad_user'})])
+
+    def test_auth_deadline_reports(self):
+        """ review L3: the end after the AUTHORIZATION deadline - no PASS: no_login, after a PASS: no_pass """
+        ctx = context()
+        s = ps.Pop3Session(ctx, FAKE_IP)
+        s.handle(b'USER MD1XYZ')
+        s.end('auth_deadline')
+        self.assertEqual(ctx.sec.kinds('report')[-1][2:], ('tcp_connect', {'reason': 'no_login'}))
+        ctx = context()
+        s = ps.Pop3Session(ctx, FAKE_IP)
+        s.handle(b'USER MD1XYZ')
+        s.pass_seen = True                  # a PASS came (its answer waits on the delay)
+        s.end('auth_deadline')
+        self.assertEqual(ctx.sec.kinds('report')[-1][2:], ('decode_error', {'reason': 'no_pass'}))
+
     def test_in_use(self):
         ctx = context()
         first = ps.Pop3Session(ctx, FAKE_IP)
@@ -266,3 +290,52 @@ class TestStls(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class TestAuthDeadline(unittest.TestCase):
+    """ review L3: AUTHORIZATION ends 5 min after the connection's start, also when a USER comes every 59 s """
+
+    def conn(self, **cfg):
+        from bbs.mail_server import pop3_conn
+        self.now = [1000.0]
+        self.sent, self.closed = [], []
+        ctx = context(cfg=cfg)
+        c = pop3_conn.Pop3Conn(ctx, FAKE_IP, send=self.sent.append, close=lambda: self.closed.append(True),
+                               call_later=lambda delay, fnc, *a: fnc(*a), clock=lambda: self.now[0])
+        c.start()
+        return c, ctx
+
+    def test_user_every_59_s(self):
+        from bbs.mail_server import pop3_conn
+        c, ctx = self.conn()
+        while self.now[0] - 1000.0 < pop3_conn.AUTH_MAX - 59:
+            self.now[0] += 59
+            c.feed(b'USER MD1XYZ\r\n')
+            c.tick(self.now[0])
+        self.assertFalse(self.closed)
+        self.now[0] += 59
+        c.tick(self.now[0])
+        self.assertTrue(self.closed)
+        self.assertEqual(self.sent[-1], pop3_conn.E_TIMEOUT)
+        self.assertEqual([r[2:] for r in ctx.sec.kinds('report')], [('tcp_connect', {'reason': 'no_login'})])
+
+    def test_never_below_idle(self):
+        from bbs.mail_server import pop3_conn
+        c, _ctx = self.conn(idle_auth=600)
+        self.now[0] += pop3_conn.AUTH_MAX + 1
+        c.feed(b'CAPA\r\n')
+        c.tick(self.now[0])
+        self.assertFalse(self.closed)       # the idle timeout set by the sysop is never cut short
+        self.now[0] += 600
+        c.tick(self.now[0])
+        self.assertTrue(self.closed)
+
+    def test_logged_in_not_affected(self):
+        from bbs.mail_server import pop3_conn
+        c, _ctx = self.conn()
+        c.feed(b'USER MD1XYZ\r\nPASS geheim-beispiel\r\n')
+        self.assertEqual(c.state, ps.TRANSACTION)
+        self.now[0] += pop3_conn.AUTH_MAX + 10
+        c.feed(b'NOOP\r\n')
+        c.tick(self.now[0])
+        self.assertFalse(self.closed)

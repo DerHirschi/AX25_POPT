@@ -29,6 +29,7 @@ LINE_MAX = 255                  # bytes incl. CRLF (spec 2.2)
 LONG_LINES_MAX = 3              # in a row: the session ends
 READ_AHEAD = 16                 # PIPELINING: lines kept while an answer waits (the server stops reading)
 SESSION_MAX = 2 * 3600.0
+AUTH_MAX = 300.0                # AUTHORIZATION in all from the connection's start, at least idle_auth (spec 5)
 RECHECK_EVERY = 30.0            # revocation backstop (6.16): access and password of a TRANSACTION session
 E_TIMEOUT = b'-ERR [SYS/TEMP] timeout\r\n'
 
@@ -104,6 +105,10 @@ class Pop3Conn:
         if now - self.last > idle or now - self.started > SESSION_MAX:
             self._send(E_TIMEOUT)
             self._close('timeout')
+            return
+        if self.session.state == ps.AUTHORIZATION and now - self.started > max(AUTH_MAX, idle):
+            self._send(E_TIMEOUT)
+            self._close('auth_deadline')
             return
         if trans and now - self._checked >= RECHECK_EVERY:
             self._checked = now

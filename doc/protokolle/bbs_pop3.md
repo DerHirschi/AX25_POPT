@@ -165,9 +165,12 @@ S: +OK 3 messages
    closes it. The waits rise per (service, call) and per (service, address).
 6. `USER` with a line that is no valid call (too long, wrong characters, empty) is reported as
    `decode_error` with `reason='bad_user'`, a session that ends after `USER` before `PASS` as `decode_error`
-   with `reason='no_pass'` (once per session, not both), for the address; a connection that does not log in
-   within the AUTHORIZATION timeout is reported as `tcp_connect` with `reason='no_login'` (scanner pattern,
-   like Telnet; Security 273 S5, event kinds SECURITY>BBS-56).
+   with `reason='no_pass'`, for the address; a connection that does not log in within the AUTHORIZATION
+   idle timeout is reported as `tcp_connect` with `reason='no_login'` (scanner pattern, like Telnet; Security
+   273 S5, event kinds SECURITY>BBS-56). AUTHORIZATION lasts at most 5 min in all from the connection's start
+   (at least the idle timeout; table in 5): then the session ends with `no_login` if no `PASS` ever came, else
+   with `no_pass`. One connection gives at most **one** of these reports, also when invalid and valid `USER`
+   lines alternate.
 7. The own station calls (sysop) log in like everybody else: POP3 has no trusted path, also not from
    localhost (unlike the BBS login at the terminal).
 
@@ -256,6 +259,7 @@ S: +OK 3 messages
 | Item | Default | Range | Effect |
 |---|---|---|---|
 | idle timeout AUTHORIZATION | 60 s | 10–600 | close, counted as failure if after USER |
+| AUTHORIZATION in all | 5 min (at least the idle timeout) | – | from the connection's start, also when lines keep coming: close; `tcp_connect` `no_login` if no PASS came, else `decode_error` `no_pass` |
 | idle timeout TRANSACTION | 600 s | 60–1800 | RFC 1939 minimum 10 min; close without UPDATE |
 | max session length | 2 h | – | close without UPDATE |
 | connections total | 8 | 1–64 | above: `-ERR [SYS/TEMP] too many connections` and close |
@@ -604,7 +608,9 @@ Findings of the security review (273, 275):
 41. Local-only: PRP SET_CONFIG and remote cfg.set of `allow_plain` refused; import without `--local` keeps it.
 42. Revocation: `mail_access` off and `mail_pw` change end a running session without UPDATE.
 43. `USER` with a 255-byte line → `decode_error` `reason='bad_user'`, a session that ends before PASS →
-    `decode_error` `reason='no_pass'`; no login within the timeout → `tcp_connect` with `reason='no_login'`.
+    `decode_error` `reason='no_pass'`; no login within the timeout → `tcp_connect` with `reason='no_login'`;
+    at most one report per connection (alternating invalid/valid `USER`); a `USER` every 59 s ends after
+    5 min in all (no `PASS`: `no_login`, after a `PASS`: `no_pass`).
 44. Audit `allow_plain` on/off, `mail_access_set/clear`, `mail_pw_set/clear` with `by`, never a value.
 
 Integration (real socket on 127.0.0.1, port 10093+n, in a test copy):
