@@ -81,7 +81,7 @@ class APRSMessageWindow(tk.Toplevel):
         aprs_ui.call(self, 'alarm.reset', name='aprs_mail')
         self._mark_bulletins_read()
         self.new_msg_win = None
-        self._own_calls = list(POPT_CFG.get_stat_CFG_keys())
+        self._own_calls = list(aprs_ui.cfg(self).get_stat_CFG_keys())
         self._conv_key = None           # (own, peer) shown in the thread
         self._read_until = READ_MARKS     # shared with the side tab 'APRS'
         self._bubbles = []
@@ -529,11 +529,11 @@ class APRSMessageWindow(tk.Toplevel):
             return
         self._show_route()
 
-    @staticmethod
-    def map_home() -> tuple:
+    def map_home(self) -> tuple:
         """ start position of the map: the own APRS position, else the own locator; (0, 0) only if neither is
             set (the map then shows open sea, which looks like a map without tiles) """
-        ais = POPT_CFG.get_CFG_aprs_ais()
+        mirror = aprs_ui.cfg(self)
+        ais = mirror.get_CFG_aprs_ais() or {}
         try:
             lat, lon = float(ais.get('ais_lat') or 0.0), float(ais.get('ais_lon') or 0.0)
         except (TypeError, ValueError):
@@ -541,7 +541,7 @@ class APRSMessageWindow(tk.Toplevel):
         if (lat, lon) != (0.0, 0.0):
             return lat, lon
         from fnc.loc_fnc import locator_to_coordinates
-        loc = (ais.get('ais_loc') or POPT_CFG.get_guiCFG_locator() or '').strip()
+        loc = (ais.get('ais_loc') or mirror.get_guiCFG_locator() or '').strip()
         lat, lon = locator_to_coordinates(loc) if loc else (0, 0)
         return float(lat), float(lon)
 

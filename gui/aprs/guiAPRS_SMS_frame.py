@@ -9,7 +9,6 @@ from datetime import datetime
 from tkinter import ttk
 
 from ax25aprs.aprs_constant import APRS_CQ_ADDRESSES
-from cfg.popt_config import POPT_CFG
 from gui.aprs import aprs_ui
 from gui.gui_classes import guiCL_wheel
 from ax25aprs.aprs_checks import is_cq_call
@@ -176,7 +175,7 @@ class APRSChatFrame(ttk.Frame):
         ttk.Combobox(
             bottom,
             textvariable=self.mycall_var,
-            values=POPT_CFG.get_stat_CFG_keys(),
+            values=aprs_ui.cfg(self).get_stat_CFG_keys(),
             width=10
         ).pack(side="left")
 
@@ -202,9 +201,8 @@ class APRSChatFrame(ttk.Frame):
         ttk.Button(bottom, text="Send", command=self._send).pack(side="left")
 
     # =====================================================
-    @staticmethod
-    def _get_my_call():
-        calls = POPT_CFG.get_stat_CFG_keys()
+    def _get_my_call(self):
+        calls = aprs_ui.cfg(self).get_stat_CFG_keys()
         return calls[0] if calls else ""
 
     # =====================================================

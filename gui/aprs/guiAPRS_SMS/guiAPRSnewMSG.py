@@ -44,8 +44,8 @@ class NewMessageWindow(tk.Toplevel):
             self._port_var            = tk.StringVar(self, value=str(radio_ids[0]))
         else:
             self._port_var            = tk.StringVar(self, value=APRS_INET_PORT_ID)
-        if POPT_CFG.get_stat_CFG_keys():
-            self._from_var        = tk.StringVar(self, value=str(POPT_CFG.get_stat_CFG_keys()[0]))
+        if aprs_ui.cfg(self).get_stat_CFG_keys():
+            self._from_var        = tk.StringVar(self, value=str(aprs_ui.cfg(self).get_stat_CFG_keys()[0]))
         else:
             self._from_var        = tk.StringVar(self, value='')
         self._to_call_var         = tk.StringVar(self)
@@ -77,7 +77,7 @@ class NewMessageWindow(tk.Toplevel):
         label2.pack(side=tk.LEFT)
 
 
-        from_vals = POPT_CFG.get_stat_CFG_keys()
+        from_vals = aprs_ui.cfg(self).get_stat_CFG_keys()
         dropdown2 = ttk.Combobox(from_frame,
                                  width=10,
                                  values=from_vals,
@@ -151,7 +151,7 @@ class NewMessageWindow(tk.Toplevel):
         msg         = self._msg_entry.get(0.0, tk.END)[:-1]
         from_call   = self._from_var.get()
         port_id     = self._port_var.get()
-        if from_call in POPT_CFG.get_stat_CFG_keys():
+        if from_call in aprs_ui.cfg(self).get_stat_CFG_keys():
             add_str = self._to_call_var.get().upper()
             if add_str:
                 # to_call = APRS_SW_ID

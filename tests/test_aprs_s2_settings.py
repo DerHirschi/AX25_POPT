@@ -130,13 +130,8 @@ class TestSettingsSave(unittest.TestCase):
             self.cmd.fnc(self.core, ais={'ais_call': 'MD9NEW'}, areas={}, reinit=True)
         self.assertEqual(self.store['writes'], [])
 
-    # R56 (772ca65fe) counts two more categories; what is left of them, exactly, so nothing new comes in
-    # (KOORDINATION>APRS-54). runtime_import is 0 since APRS-56 a (pure modules in IMPORT_PURE); POPT_CFG_read:
-    # port and station config of the choices (to 0 in step b: the config mirror)
-    LEFT = {
-        'guiAPRS_Settings_Beacon.py': {'POPT_CFG_read': 2},     # get_port_CFGs, get_stat_CFG_keys (choices)
-        'guiAPRS_Settings_Msg.py': {'POPT_CFG_read': 1},        # get_port_CFGs (port choice)
-    }
+    # R56 (772ca65fe) counts more categories; since R58 (APRS-56 a-c) nothing of them is left here
+    LEFT = {}
 
     def test_no_core_objects_in_the_settings(self):
         import os

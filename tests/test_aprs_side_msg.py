@@ -120,7 +120,7 @@ class TestView(unittest.TestCase):
         self.core = aprs_core(ais)
         self.core.get_userDB = lambda: None
         self.gui = aprs_gui(AprsUiClient(self.core), toplevel_manager=mgr)
-        p = mock.patch('gui.aprs.aprs_side_view.POPT_CFG.get_stat_CFG_keys', return_value=OWN)
+        p = mock.patch('cfg.popt_config.POPT_CFG.get_stat_CFG_keys', return_value=OWN)    # R58: read over the mirror
         p.start()
         self.addCleanup(p.stop)
 

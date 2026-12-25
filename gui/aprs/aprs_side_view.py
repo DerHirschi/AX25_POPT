@@ -12,7 +12,6 @@ from tkinter import ttk
 
 from ax25aprs.aprs_msg_side import READ_MARKS, conv_of, new_count, rows_key, side_rows, status_cell
 from cfg.logger_config import logger
-from cfg.popt_config import POPT_CFG
 from gui.aprs import aprs_ui
 from gui.aprs.aprs_row_actions import call_entries
 from gui.gui_classes.guiCL_row_menu import RowMenu
@@ -80,9 +79,8 @@ class APRSMsgSideView(ttk.Frame):
         pool = aprs_ui.unpacked(aprs_ui.query(self, 'aprs.msg_pool')) or {}
         return list(pool.get('message') or [])
 
-    @staticmethod
-    def _own_calls():
-        return list(POPT_CFG.get_stat_CFG_keys())
+    def _own_calls(self):
+        return list(aprs_ui.cfg(self).get_stat_CFG_keys())
 
     def _selected(self):
         sel = self._tree.selection()

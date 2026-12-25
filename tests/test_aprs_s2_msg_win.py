@@ -179,18 +179,10 @@ class TestMsgFacade(unittest.TestCase):
         self.core.get_userDB = lambda: None
         self.assertIsNone(fnc(self.core, call='MD1AAA'))
 
-    # R56 (772ca65fe) counts more categories; what is left of them, exactly, so nothing new comes in
-    # (KOORDINATION>APRS-54). runtime_import: pure helpers / limits of ax25aprs runtime modules (to 0: Tk-free
-    # helper modules); POPT_CFG_read: the own station calls (to 0: a query or the mirror); live_singletons: READ_MARKS
+    # R56 (772ca65fe) counts more categories; since R58 (APRS-56 a, b) only READ_MARKS is left (step c)
     LEFT = {
-        'aprs_side_view.py': {'POPT_CFG_read': 1,                   # get_stat_CFG_keys
-                              'live_singletons': 1,                 # READ_MARKS (read marks of the side view)
-                              'runtime_import': 1},                 # aprs_msg_side (READ_MARKS, step c)
-        'guiAPRS_SMS_frame.py': {'POPT_CFG_read': 2},               # get_stat_CFG_keys (from choice)
-        'guiAPRS_msg_win.py': {'POPT_CFG_read': 2,                  # get_stat_CFG_keys, get_CFG_aprs_ais
-                               'live_singletons': 1,                # READ_MARKS
-                               'runtime_import': 1},                # aprs_msg_side (READ_MARKS, step c)
-        'guiAPRSnewMSG.py': {'POPT_CFG_read': 4},                   # get_stat_CFG_keys (from choice)
+        'aprs_side_view.py': {'live_singletons': 1, 'runtime_import': 1},   # READ_MARKS from aprs_msg_side
+        'guiAPRS_msg_win.py': {'live_singletons': 1, 'runtime_import': 1},  # READ_MARKS from aprs_msg_side
     }
 
     def test_no_core_objects_in_the_windows(self):

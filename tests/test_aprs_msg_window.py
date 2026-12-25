@@ -246,17 +246,18 @@ class TestMessageWindow(unittest.TestCase):
 
     def test_map_home_falls_back_to_locator(self):
         from gui.aprs.guiAPRS_SMS.guiAPRS_msg_win import APRSMessageWindow
-        target = 'gui.aprs.guiAPRS_SMS.guiAPRS_msg_win.POPT_CFG'
-        with mock.patch(f'{target}.get_CFG_aprs_ais', return_value={'ais_lat': 50.5, 'ais_lon': 8.5}):
-            self.assertEqual(APRSMessageWindow.map_home(), (50.5, 8.5))
-        with mock.patch(f'{target}.get_CFG_aprs_ais', return_value={'ais_lat': 0.0, 'ais_lon': 0.0}), \
-                mock.patch(f'{target}.get_guiCFG_locator', return_value='JO40HB'):
-            lat, lon = APRSMessageWindow.map_home()
+        mirror = mock.Mock()                    # R58 (APRS-56 b): the window reads the config mirror
+        with mock.patch('gui.aprs.guiAPRS_SMS.guiAPRS_msg_win.aprs_ui.cfg', return_value=mirror):
+            mirror.get_CFG_aprs_ais.return_value = {'ais_lat': 50.5, 'ais_lon': 8.5}
+            self.assertEqual(APRSMessageWindow.map_home(None), (50.5, 8.5))
+            mirror.get_CFG_aprs_ais.return_value = {'ais_lat': 0.0, 'ais_lon': 0.0}
+            mirror.get_guiCFG_locator.return_value = 'JO40HB'
+            lat, lon = APRSMessageWindow.map_home(None)
             self.assertAlmostEqual(lat, 50.06, places=1)
             self.assertAlmostEqual(lon, 8.62, places=1)
-        with mock.patch(f'{target}.get_CFG_aprs_ais', return_value={}), \
-                mock.patch(f'{target}.get_guiCFG_locator', return_value=''):
-            self.assertEqual(APRSMessageWindow.map_home(), (0.0, 0.0))
+            mirror.get_CFG_aprs_ais.return_value = {}
+            mirror.get_guiCFG_locator.return_value = ''
+            self.assertEqual(APRSMessageWindow.map_home(None), (0.0, 0.0))
 
     def _win(self):
         from cfg.cfg_mirror import CfgMirror

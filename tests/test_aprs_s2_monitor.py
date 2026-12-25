@@ -191,9 +191,7 @@ class TestMonitorWindow(unittest.TestCase):
         rows = [tree.item(i, 'values') for i in tree.get_children()]
         self.assertTrue(any(r[0] == 'MD7IG' and r[3] == '3' for r in rows), rows)
 
-    # R56 (772ca65fe) counts more categories; what is left of them, exactly, so nothing new comes in
-    # (KOORDINATION>APRS-54). runtime_import: pure helpers / limits of ax25aprs runtime modules (to 0: Tk-free
-    # helper modules); POPT_CFG_read: the own station calls (to 0: a query or the mirror); live_singletons: READ_MARKS
+    # R56 (772ca65fe) counts more categories; since R58 (APRS-56 a-c) nothing of them is left here
     LEFT = {}
 
     def test_no_core_objects_in_the_monitor(self):
