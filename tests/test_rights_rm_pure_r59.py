@@ -97,5 +97,51 @@ class TestOldNames(unittest.TestCase):
             self.assertIs(rm._default_db(), sentinel)
 
 
+class TestRemoteLockFailClosed(unittest.TestCase):
+    """ R59 SOLL SECURITY-295: the late import of the remote lock fails -> locked; a failing report never
+    stops the refusal; refuse first, then report """
+    def setUp(self):
+        from tests.test_rights_hunt_r42 import LEVELS, _FakeDB, _entry
+        p = patch('UserDB.rights_manager.POPT_CFG')
+        self.cfg = p.start()
+        self.addCleanup(p.stop)
+        self.cfg.right_level_tab = {k: dict(v) for k, v in LEVELS.items()}
+        self.cfg.global_rights = {'default_level': 'basic', 'remote_access_allowed': True, 'block_list': []}
+        prp_root = SimpleNamespace(prp_auth=SimpleNamespace(is_authenticated=lambda _c: True), connection=None)
+        self.rm = rm.PRPRightsManager(SimpleNamespace(userDB=_FakeDB({'MD2XYZ': _entry(rights='admin')})), prp_root)
+
+    def _broken_import(self):
+        def boom():
+            raise ImportError('no module core.security')
+        return patch.dict(rm._LATE, {'is_remote_locked': boom})
+
+    def test_import_error_counts_as_locked(self):
+        with self._broken_import(), patch.object(rm, 'log_throttled') as log:
+            self.assertTrue(rm.remote_control_locked())
+        self.assertIn('ImportError', log.call_args[0][3])
+        self.assertNotIn('core.security', log.call_args[0][3])       # only the type name
+
+    def test_checks_do_not_raise_and_refuse(self):
+        with patch('UserDB.rights_manager.is_remote_locked', return_value=False):
+            unlocked = self.rm.get_allowed_cli_commands('MD2XYZ', 'NODE', True)
+            self.assertTrue(self.rm.is_function_allowed('MD2XYZ', 'prp_admin'))
+        with self._broken_import(), patch.object(self.rm, '_send_denied_response'), \
+                patch('UserDB.rights_manager.remote_lock_refused'):
+            self.assertFalse(self.rm.is_function_allowed('MD2XYZ', 'prp_admin'))
+            locked = self.rm.get_allowed_cli_commands('MD2XYZ', 'NODE', True)
+        with patch('UserDB.rights_manager.is_remote_locked', return_value=True):
+            self.assertEqual(locked, self.rm.get_allowed_cli_commands('MD2XYZ', 'NODE', True))
+        self.assertLess(len(locked), len(unlocked))         # the login did not count
+
+    def test_failing_report_keeps_the_refusal(self):
+        order = []
+        with patch('UserDB.rights_manager.is_remote_locked', return_value=True), \
+                patch.object(self.rm, '_send_denied_response', side_effect=lambda *_a: order.append('refused')), \
+                patch('UserDB.rights_manager.remote_lock_refused',
+                      side_effect=lambda *_a: (order.append('report'), 1 / 0)):
+            self.assertFalse(self.rm.is_function_allowed('MD2XYZ', 'prp_admin'))
+        self.assertEqual(order, ['refused', 'report'])
+
+
 if __name__ == '__main__':
     unittest.main()

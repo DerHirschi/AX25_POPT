@@ -603,7 +603,21 @@ REMOTE_LOCK_PRP_FUNCTIONS = frozenset({'prp_admin', 'prp_log_dl', 'gui_rem_mon',
 def remote_control_locked() -> bool:
     """ True while remote control is locked; only asks core/security/remote_lock (which never raises and counts
     an error as locked). """
-    return _late('is_remote_locked')() is not False
+    try:
+        return _late('is_remote_locked')() is not False
+    except Exception as ex:     # R59 SECURITY-295: the late import (or the call) failed: locked, fail closed
+        log_throttled(logger, logging.WARNING, ('rights_remote_lock', type(ex).__name__),
+                      f"PoPT Rights: remote lock not readable ({type(ex).__name__}), counted as locked")
+        return True
+
+
+def _report_lock_refused(what: str, call_str: str) -> None:
+    """ Tell core/security/remote_lock about a refusal; an error of it never undoes the refusal """
+    try:
+        _late('remote_lock_refused')(what, call_str)
+    except Exception as ex:
+        log_throttled(logger, logging.WARNING, ('rights_remote_lock_report', type(ex).__name__),
+                      f"PoPT Rights: report of a remote lock refusal failed ({type(ex).__name__})")
 
 
 class PRPRightsManager:
@@ -681,8 +695,9 @@ class PRPRightsManager:
         """ PRP function (e.g. 'gui_rem_mon', 'prp_admin', a PRP state key) for the station on the PRP link.
         Remote lock: admin, log download and the remote monitors are refused (REMOTE_LOCK_PRP_FUNCTIONS). """
         if function in REMOTE_LOCK_PRP_FUNCTIONS and remote_control_locked():
-            _late('remote_lock_refused')(f'PRP function {function}', call_str)
+            # R59 SECURITY-295: refuse first, then report (the report cannot stop the refusal)
             self._send_denied_response(f"Function <{function}> refused: remote control is locked")
+            _report_lock_refused(f'PRP function {function}', call_str)
             return False
         if not CORE_RIGHTS:
             return self._legacy_is_function_allowed(call_str, function)
