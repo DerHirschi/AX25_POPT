@@ -5,6 +5,7 @@ gui.converse_win.window go to the real converse.* handlers (converse/converse_ui
 
     conv = use_facade(testcase, lambda: lc)     patches for the test; returns the list of asked names
 """
+import importlib
 from types import SimpleNamespace
 from unittest import mock
 
@@ -48,7 +49,8 @@ def use_facade(case, get_conv, core=None):
         return 1
 
     for name, fnc in (('core_query_then', then), ('core_call_result', call_result), ('core_call', call)):
-        patcher = mock.patch(f'gui.converse_win.window.{name}', side_effect=fnc)
+        # patch.object on the module in sys.modules, not a text path (Python 3.8 mock, R64 block 28)
+        patcher = mock.patch.object(importlib.import_module('gui.converse_win.window'), name, side_effect=fnc)
         patcher.start()
         case.addCleanup(patcher.stop)
     case.facade_core = core

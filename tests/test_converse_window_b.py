@@ -178,11 +178,11 @@ class TestWindowB(_Stations, unittest.TestCase):
         self.assertEqual(win._page, 'chan')
         self.assertEqual(len(win._members.tree.get_children()), 2)
         win._chan_text.insert(0, 'Wartung')
-        with patch('gui.converse_win.window.messagebox.askyesno', return_value=False) as ask:
+        with patch.object(_win().messagebox, 'askyesno', return_value=False) as ask:
             win._set_topic()
         self.assertEqual(ask.call_args.args[1], tr('cw_send_ask').format('topic 5 Wartung'))
         self.assertEqual(self.A.lc.engine._channels[5].topic, '')          # refused: nothing sent
-        with patch('gui.converse_win.window.messagebox.askyesno', return_value=True) as ask:
+        with patch.object(_win().messagebox, 'askyesno', return_value=True) as ask:
             win._action.configure(text='')
             win._set_topic()
             self.assertTrue(self.done(win))
@@ -204,7 +204,7 @@ class TestWindowB(_Stations, unittest.TestCase):
         self.assertEqual(win._action.cget('text'), tr('cw_only_local'))
         local = [i for i in tree.get_children() if tree.set(i, 'cv_name') == 'MD1AAA'][0]
         tree.selection_set(local)
-        with patch('gui.converse_win.window.messagebox.askyesno', return_value=True):
+        with patch.object(_win().messagebox, 'askyesno', return_value=True):
             win._action.configure(text='')
             win._kick_member()
             self.assertTrue(self.done(win))
@@ -248,7 +248,7 @@ class TestWindowB(_Stations, unittest.TestCase):
         win._refresh()
         self.assertEqual(win._rate_vars['rate_user'].get(), '33')
         win._b_value.insert(0, 'md9xyz')
-        with patch('gui.converse_win.window.messagebox.askyesno', return_value=True):
+        with patch.object(_win().messagebox, 'askyesno', return_value=True):
             win._ban_add()
         self.assertTrue(self.pump(lambda: self.store['cfg']['guard']['bans']))
         win._refresh()
@@ -284,7 +284,7 @@ class TestWindowB(_Stations, unittest.TestCase):
         self.assertTrue(self.pump(lambda: '/..CMSG' in win._ltrace_text.get('1.0', 'end')))
         path = os.path.join(tempfile.mkdtemp(), 'trace.txt')
         self.addCleanup(lambda: os.path.exists(path) and os.remove(path))
-        with patch('gui.converse_win.window.filedialog.asksaveasfilename', return_value=path):
+        with patch.object(_win().filedialog, 'asksaveasfilename', return_value=path):
             win._trace_save()
         saved = open(path, encoding='utf-8').read()
         self.assertIn('/..CMSG md2bbb 5 <…>', saved)
@@ -297,15 +297,38 @@ class TestNoMockLeak(unittest.TestCase):
     gui.routing.common (imported late by the network plan page) """
 
     def test_routing_common_keeps_the_real_config(self):
-        import cfg.popt_config as pc
-        gone = [n for n in sys.modules if n == 'gui.routing.common' or n.startswith(('gui.schema', 'gui.converse_win'))]
-        with patch.dict(sys.modules):
-            for name in gone + ['gui.routing.common']:
-                sys.modules.pop(name, None)
-            result = unittest.TestResult()
-            unittest.defaultTestLoader.loadTestsFromName('test_navigation_and_channel_actions', TestWindowB).run(result)
-            self.assertEqual(result.errors + result.failures, [])
-            self.assertIs(sys.modules['gui.routing.common'].POPT_CFG, pc.POPT_CFG)
+        """ in a process of its own (R64, Testwache block 28): the window test first, then the late import of
+            gui.routing.common must still see the real POPT_CFG. Dropping and importing modules again in this
+            process (patch.dict(sys.modules)) left stale attributes on the parent packages - under Python 3.8
+            mock resolves 'gui.schema...' paths over them, later tests patched the wrong module """
+        import subprocess
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        code = ("import sys, unittest\n"
+                "sys.path[:0] = ['.', 'tests']\n"
+                "import cli\n"
+                "import cfg.popt_config as pc\n"
+                "from tests import test_converse_window_b as wb\n"
+                "result = unittest.TestResult()\n"
+                "unittest.defaultTestLoader.loadTestsFromName('test_navigation_and_channel_actions',"
+                " wb.TestWindowB).run(result)\n"
+                "for _test, text in result.errors + result.failures:\n"
+                "    print(text)\n"
+                "if result.skipped:\n"
+                "    print('SKIPPED', result.skipped[0][1]); sys.exit(3)\n"
+                "same = sys.modules['gui.routing.common'].POPT_CFG is pc.POPT_CFG\n"
+                "print('SAME', same)\n"
+                "sys.exit(0 if same and not (result.errors or result.failures) else 1)\n")
+        run = subprocess.run([sys.executable, '-c', code], cwd=root, capture_output=True, text=True, timeout=120)
+        if run.returncode == 3:
+            self.skipTest(run.stdout.strip()[-200:])
+        self.assertEqual(run.returncode, 0, run.stdout[-3000:] + run.stderr[-3000:])
+        self.assertIn('SAME True', run.stdout)
+
+
+def _win():
+    """ the window module as imported (sys.modules): patch.object on it, never a text path (Python 3.8 mock
+        resolves those over the parent package's attribute, which another test may have left stale) """
+    return importlib.import_module('gui.converse_win.window')
 
 
 class TestFigureColumns(unittest.TestCase):
