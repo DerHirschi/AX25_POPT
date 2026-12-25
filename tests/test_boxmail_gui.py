@@ -70,16 +70,15 @@ class HubSource:
     def __call__(self, _gui_root):
         return self
 
-    def ask(self, name, done, **args):
-        own, box = args.get('own', ''), args.get('box', '')
-        if name == 'boxmail.boxes':
-            answer = [[o, b] for o, b in self.known]
-        elif name == 'boxmail.list':
-            rows, unstored = self._hub.rows(own, box)
-            answer = {'rows': {str(n): r for n, r in rows.items()}, 'unstored': unstored}
-        else:
-            answer = {'text': self._hub.read(own, box, args['nr']), 'cut': False}
-        done(True, '', answer)
+    def boxes(self, done):
+        done(True, '', [[o, b] for o, b in self.known])
+
+    def rows(self, own, box, done):
+        rows, unstored = self._hub.rows(own, box)
+        done(True, '', {'rows': {str(n): r for n, r in rows.items()}, 'unstored': unstored})
+
+    def read(self, own, box, nr, done):
+        done(True, '', {'text': self._hub.read(own, box, nr), 'cut': False})
 
     def delete(self, own, box, nr, done):
         done(True, '', self._hub.delete(own, box, nr))

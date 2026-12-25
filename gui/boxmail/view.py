@@ -25,15 +25,23 @@ BOXES_S = 10.0          # the box list of the combobox
 
 
 class PortSource:
-    """ the facade: done(ok, error, answer) in the Tk thread (ui_access.core_query_try / core_call_then) """
+    """ the facade: done(ok, error, answer) in the Tk thread. The reads are slow queries - asked only through
+        ui_access.core_query_then (its job_done.result, through the beat slow_takt), never synchronously """
 
     def __init__(self, gui_root):
         self._root = gui_root
 
-    def ask(self, name: str, done, **args):
-        job, why = ui_access.core_query_try(self._root, name, done, **args)
-        if not job:
-            done(False, why, None)
+    def boxes(self, done):
+        if not ui_access.core_query_then(self._root, 'boxmail.boxes', done):
+            done(False, 'refused', None)
+
+    def rows(self, own: str, box: str, done):
+        if not ui_access.core_query_then(self._root, 'boxmail.list', done, own=own, box=box):
+            done(False, 'refused', None)
+
+    def read(self, own: str, box: str, nr: int, done):
+        if not ui_access.core_query_then(self._root, 'boxmail.read', done, own=own, box=box, nr=nr):
+            done(False, 'refused', None)
 
     def delete(self, own: str, box: str, nr: int, done):
         if not ui_access.core_call_then(self._root, 'boxmail.delete', lambda ok, err: done(ok, err, ok),
@@ -125,18 +133,18 @@ class BoxMailView(ttk.Frame):
     def _rows(self) -> dict:
         return self._rows_now if self._rows_box == self._box else {}
 
-    def _ask(self, name: str, done, **args):
+    def _ask(self, ask, done, *args):
         self._asking += 1
 
         def back(ok, error, answer):
             self._asking -= 1
             if self.winfo_exists():
                 done(answer if ok else None)
-        self._src.ask(name, back, **args)
+        ask(*args, back)
 
     def _ask_boxes(self):
         self._next_boxes = time.monotonic() + BOXES_S
-        self._ask('boxmail.boxes', self._boxes_done)
+        self._ask(self._src.boxes, self._boxes_done)
 
     def _boxes_done(self, answer):
         if isinstance(answer, list):
@@ -149,7 +157,7 @@ class BoxMailView(ttk.Frame):
         own, box = self._box
         self._next_list = time.monotonic() + POLL_S
         if own and box:
-            self._ask('boxmail.list', lambda a, k=(own, box): self._list_done(k, a), own=own, box=box)
+            self._ask(self._src.rows, lambda a, k=(own, box): self._list_done(k, a), own, box)
 
     def _list_done(self, key, answer):
         if not isinstance(answer, dict):
@@ -287,7 +295,7 @@ class BoxMailView(ttk.Frame):
         own, box = self._box
         if not box:
             return
-        self._ask('boxmail.read', lambda text, k=(own, box): self._show(k, nr, text), own=own, box=box, nr=nr)
+        self._ask(self._src.read, lambda text, k=(own, box): self._show(k, nr, text), own, box, nr)
 
     def _show(self, key, nr: int, answer):
         if isinstance(answer, dict):                    # {text, cut} (boxmail.read, SECURITY>BBS-59 K1)
