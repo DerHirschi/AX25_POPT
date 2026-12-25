@@ -38,7 +38,7 @@ from core.security.notices import Notices
 from core.security.own_calls import OwnCallGuard
 from core.security.port_allow import PortAllow
 from core.security import setup_check
-from core.security.rules import build_rules, rules_for
+from core.security.rules import NO_PROXY_SERVICES, build_rules, rules_for
 from core.security.store import (SecurityStore, write_json_atomic, read_json, make_private_dir, secure_dir,
                                  load_problems)
 from core.security.traffic import TrafficMonitor
@@ -115,7 +115,7 @@ class SecurityEngine:
         self.load_problems = []         # [(file, 'broken' | 'unreadable')] of the start (L29)
         self._actions = deque(maxlen=LIVE_ACTIONS)
         self._audit = deque(maxlen=LIVE_AUDIT)
-        self.logins = LoginGuard(clock=clock)    # wait per (service, call) after failed logins (L25)
+        self.logins = LoginGuard(clock=clock, on_saturated=self._login_table_full)    # wait per (service, call) (L25)
         self.ip_logins = IPLoginGuard(clock=clock)   # wait per (service, ip) after failed logins (R38 T-b)
         self.notices = Notices(clock, keep_days=self._cfg['notice_keep_days'])   # Security Center C2
         self.port_allow = PortAllow()            # R39: allow list per port for incoming connects
@@ -214,7 +214,10 @@ class SecurityEngine:
         return self.protect.contains(ip)
 
     def is_trusted_proxy(self, service: str, ip) -> bool:
-        """ Is ip a configured reverse proxy of the service (X-Forwarded-For is believed only then)? """
+        """ Is ip a configured reverse proxy of the service (X-Forwarded-For is believed only then)? Never for the
+            services of NO_PROXY_SERVICES (remote GUI: token bound to the TCP connection, fern_gui 2) """
+        if service in NO_PROXY_SERVICES:
+            return False
         nets = self._proxies.get(service)
         return bool(ip) and nets is not None and nets.contains(ip)
 
@@ -402,6 +405,13 @@ class SecurityEngine:
                 logger.error(f'Security: bad setup hint {str(h)[:80]!r}: {ex!r}')
         self.notices.close_missing('setup', keys, who='setup check')
         return len(keys)
+
+    def _login_table_full(self, service: str):
+        """ LoginGuard: a new call of a strict service (remote GUI) found the table full of waiting calls and waits
+            too - many made-up calls, mostly an attack on the login. One notice per service and hour. """
+        hour = int(self._clock() // 3600)
+        self.notice('security', 'login_table_full', text_key='sec_ntc_login_table_full', args={'service': service},
+                    severity='alarm', ref=f'service:{service}', key=f'security|login_table_full|{service}|{hour}')
 
     def login_wait(self, service: str, call: str) -> float:
         """ Seconds the login of `call` on `service` has to wait (0.0 = check the attempt now). Logins

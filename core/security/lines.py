@@ -43,6 +43,9 @@ SERVICE_EVENTS = {
        for svc in MAIL_SERVICES},
     # PRIO 74 S8: failed logins slow down (login_wait_ip), login_fail only warns by default
     'aprs_srv': ('tcp_connect', 'protocol_probe', 'flood', 'not_whitelisted', 'login_fail', 'decode_error'),
+    # remote GUI (fern_gui, R66 S3.1): the web set plus the token and ticket misuse
+    'gui': ('tcp_connect', 'protocol_probe', 'flood', 'not_whitelisted', 'login_fail', 'http_bad', 'slow_client',
+            'token_reuse', 'ticket_bad'),
 }
 for _svc in TCP_SERVICES:
     SERVICE_EVENTS.setdefault(_svc, ('tcp_connect', 'protocol_probe', 'flood', 'not_whitelisted', 'login_fail'))

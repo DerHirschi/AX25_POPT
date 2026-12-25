@@ -38,7 +38,7 @@ from core.security.own_calls import getNew_own_call_guard_cfg, normalize_guard_c
 from core.security.port_allow import normalize_port_allow, validate_port_allow
 from core.security.incoming import MODES as INCOMING_MODES, norm_mode as norm_incoming_mode
 from core.security.rules import (RULE_DEFS, MODES, COUNT_RANGE, WINDOW_RANGE, PPS_RANGE, PPS_WINDOW_RANGE,
-                                 MAX_RULE_SERVICES, SERVICE_NAME_LEN, default_rules_cfg, rule_keys)
+                                 MAX_RULE_SERVICES, NO_PROXY_SERVICES, SERVICE_NAME_LEN, default_rules_cfg, rule_keys)
 
 SECURITY_CFG_VERSION = 1
 # CLI commands of the security system (cli/cli_cmd_security.py). Defined here, not in cli/cli_const.py:
@@ -174,6 +174,8 @@ def normalize_security_cfg(cfg) -> dict:
     new['whitelist'] = whitelist
     proxies = {}
     for service, nets in _as_dict(cfg.get('trusted_proxies')).items():
+        if str(service) in NO_PROXY_SERVICES:
+            continue            # fern_gui 2 (Security MUSS 2 to S3.0): never behind a proxy, an entry is dropped
         nets = [ent for ent in _norm_net_list(nets) if not proxy_net_problem(ent['net'])]
         if nets:
             proxies[str(service)] = nets

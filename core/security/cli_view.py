@@ -23,6 +23,7 @@ KIND_LABEL = {
     'banned_hit': 'banned IP', 'tx_blocked': 'TX blocked', 'manual': 'manual',
     'prp_ui_bad_tag': 'PRP-UI bad tag', 'fwd_refused': 'BBS forward refused',
     'axip_block': 'AXIP TX held back', 'cmd_binary': 'binary data at the CLI',
+    'token_reuse': 'GUI token reused', 'ticket_bad': 'GUI ticket bad',
 }
 CALL_STATE = {1: 'ignore', 2: 'reject'}
 
