@@ -62,6 +62,7 @@ class StringTableTest(unittest.TestCase):
                     'gui/settings/onewire_model.py', 'gui/settings/guiGPIO_Settings.py',
                     'gui/settings/gpio_model.py', 'gui/settings/guiMonColorSettings.py',
                     'cfg/cfg_schema.py',      # validation errors of the central schema (SC1)
+                    'cfg/schema/lookup.py',   # the check rules of the schema (R60 plan 2)
                     'cfg/cfg_fnc.py', 'cfg/cfg_writer.py', 'cfg/popt_config.py',   # notices L3/L4
                     'cfg/logger_config.py',    # monitor note of the log archive at an update (U-4)
                     'cfg/cfg_migrate.py'):     # notice auto_conn off (U-5)

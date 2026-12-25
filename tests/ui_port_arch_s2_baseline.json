@@ -277,9 +277,6 @@
  "gui/settings/converse_model.py": {
   "runtime_import": 1
  },
- "gui/settings/guiKISS_Settings.py": {
-  "runtime_import": 1
- },
  "gui/settings/guiNotifySettings.py": {
   "runtime_import": 1
  },
@@ -298,14 +295,8 @@
  "gui/settings/port_settings/mesh_model.py": {
   "runtime_import": 1
  },
- "gui/settings/port_settings/model.py": {
-  "runtime_import": 1
- },
- "gui/settings/port_settings/protocol_model.py": {
-  "runtime_import": 2
- },
  "gui/settings/port_settings/tnc2emu_model.py": {
-  "runtime_import": 3
+  "runtime_import": 1
  },
  "gui/settings/prp_ui_section.py": {
   "runtime_import": 5

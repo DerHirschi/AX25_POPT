@@ -419,6 +419,10 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "cfg.schema.lookup"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "cfg.schema.mcast"
     },
     {

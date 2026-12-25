@@ -37,9 +37,7 @@ STATE_NAMES = frozenset(S2.SINGLETONS | S2.HANDLER_NAMES | {'POPT_CFG', 'USER_DB
 # R60 (KOORDINATION>CONFIG-99, step 0; general, port_stat, printer, bbs pure since step 1): the prefix cfg.schema is free in the ratchet (IMPORT_ALLOWED_PREFIXES), so every
 # schema module must be pure. These were not when the check came: the list only shrinks (a module that became pure
 # must leave it, a new impure one fails). Owners: KOORDINATION>CONFIG-99 2./3.
-KNOWN_IMPURE_SCHEMA_R60 = frozenset((
-    'cfg.schema.net_inventory',     # core.net_inventory.*
-))
+KNOWN_IMPURE_SCHEMA_R60 = frozenset()    # empty since R60 (net_inventory: catalog_const); it stays empty
 KNOWN_IMPURE_SCHEMA = KNOWN_IMPURE_SCHEMA_R60
 
 

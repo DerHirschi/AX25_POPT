@@ -13,8 +13,9 @@ from ax25.ax25_ports.tnc_emu.config import (
     normalize_tnc2emu_cfg, TRANSPORTS, START_MODES, RADIO_PARAMS, KISS_MODES, CHANNELS_MIN, CHANNELS_MAX,
     CALL_MAX, SER_BAUDS, NOT_RADIO_TYPES, tf_default_value,
 )
-from ax25.ax25_ports.tnc_emu.commands import TF_DEFAULTS
-from ax25.ax25_ports.tnc_emu.transport import LOCAL_BINDS, parse_ser_format, norm_bind, pty_available
+from ax25.ax25_ports.tnc_emu.emu_const import (     # R60: without the emulator classes
+    TF_DEFAULTS, LOCAL_BINDS, parse_ser_format, norm_bind, pty_available,
+)
 from ax25.ax25_ports.tnc_emu.setup import (  # noqa: F401  (moved to the core for console and wizard, R43 E5/E6)
     INTERN_RADIO, INTERN_TYPE, INTERN_CALL, INTERN_BAUD, clash_errors, pty_link_problem, plan_mycalls,
     tnc_station_cfg, apply_mycalls, plan_intern_pair, intern_pair_cfgs, create_intern_pair, port_label,

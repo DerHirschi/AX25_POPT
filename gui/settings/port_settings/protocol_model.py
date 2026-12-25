@@ -14,9 +14,10 @@ byte-identical, also with old types (EAX mode 1 instead of 'accept') or hand edi
 import re
 
 from ax25.ax25_l3.eax_config import EAX_MODES, eax_mode_of
-from ax25.ax25_ports.dama_slave import DAMA_SLAVE_MODES
+from ax25.ax25_ports.dama_const import DAMA_SLAVE_MODES      # R60: without the DAMA logic
 from ax25.ax25_ports.port_limits import RX_WAIT_BYPASS_MODES
-from cfg import cfg_schema
+from cfg.schema.ax25 import ENTRIES as AX25_ENTRIES       # pure since R60 (test_schema_prefix_pure)
+from cfg.schema.lookup import find_in, validate_entry
 
 GROUP = 'protocol'
 _PATH = 'port_cfgs.*.'
@@ -72,7 +73,7 @@ def default(key: str):
 
 
 def entry_of(key: str) -> dict:
-    return cfg_schema.find(_PATH.replace('*', '0') + key)
+    return find_in(AX25_ENTRIES, _PATH.replace('*', '0') + key)
 
 
 def type_of(field: str) -> str:
@@ -161,10 +162,9 @@ def apply_to_cfg(new: dict, cfg: dict, form: dict, errors: list):
             calls = _calls_of(raw)
             if calls == _calls_of(stored):
                 continue
-            ok, normalized, _error = cfg_schema.validate(_PATH.replace('*', '0') + key, calls)
+            ok, normalized, _error = validate_entry(entry_of(key), calls)
             if not ok:
-                bad = next(call for call in calls if not cfg_schema.validate(
-                    _PATH.replace('*', '0') + key, [call])[0])
+                bad = next(call for call in calls if not validate_entry(entry_of(key), [call])[0])
                 errors.append((field, 't2e_err_call', (bad,)))
                 continue
             unique = []

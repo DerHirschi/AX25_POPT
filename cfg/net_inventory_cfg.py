@@ -9,11 +9,11 @@ src_*              sources (NET/ROM, MH, APRS RF, APRS-IS, BBS, connects), defau
 pull_s ...         intervals and limits, int, see LIMITS
 keep_*_d           retention in days for the night job (0 = never delete), see core/net_inventory/retention.py
 
-The values come from core/net_inventory/catalog.DEFAULTS (one source); 'enabled' is always off here.
+The values come from core/net_inventory/catalog_const.DEFAULTS (one source, re-exported by catalog); 'enabled' is always off here.
 Normalizing: unknown keys are dropped, a value of the wrong type gives the default, numbers are clamped.
 """
-from core.net_inventory.catalog import AIS_DAY_MAX as _AIS_DAY_MAX
-from core.net_inventory.catalog import DEFAULTS as _CATALOG_DEFAULTS
+from core.net_inventory.catalog_const import AIS_DAY_MAX as _AIS_DAY_MAX     # pure constants (R60 USERDB-79)
+from core.net_inventory.catalog_const import DEFAULTS as _CATALOG_DEFAULTS
 
 CFG_KEY = 'net_inventory'
 

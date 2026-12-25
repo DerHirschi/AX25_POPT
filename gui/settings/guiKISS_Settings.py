@@ -5,7 +5,7 @@ from tkinter.messagebox import showerror
 
 from ax25.ax25_l2.ax25Kiss import SMACK_MODES
 from ax25.ax25_l2.ax25dec_enc import bytearray2hexstr
-from ax25.ax25_ports.ax25Port_MultiCH_TNC import used_channels
+from ax25.ax25_ports.multi_ch_const import used_channels     # R60: without the port classes
 from ax25.ax25_ports.port_limits import PORT_LIMITS, KISS_DEFAULTS as KD
 
 KISS_UNIT_10MS = '×10ms'      # TXD/SLOT/TAIL go to the TNC in 10 ms steps (KISS spec)

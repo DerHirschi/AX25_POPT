@@ -28,6 +28,8 @@ from gui.settings.port_settings import axip_block_model
 from gui.settings.port_settings import protocol_model
 from cfg.port_kind import PORT_KIND_KEY, PORT_KINDS, KIND_AUTO, kind_of_type, normalize_port_kind
 from cfg.schema.port_stat import ENTRIES as PORT_KIND_ENTRIES, GROUPS as PORT_KIND_GROUPS
+from cfg.schema.ax25 import ENTRIES as AX25_ENTRIES       # pure since R60 (test_schema_prefix_pure)
+from cfg.schema.lookup import find_in
 
 MASTER_PREFIX = 'Multiport(Master-Port): '
 SLAVE_PREFIX = 'Multiport(Slave): '
@@ -252,8 +254,7 @@ def t1_range(field: str = 't1_min') -> tuple:
 
 def t1_texts(field: str, lang: int) -> dict:
     """ label, help and unit of a T1 field from the config schema (cfg/schema/ax25.py), DE for index 0, else EN """
-    from cfg import cfg_schema
-    entry = cfg_schema.find('port_cfgs.0.' + T1_KEYS[field])
+    entry = find_in(AX25_ENTRIES, 'port_cfgs.0.' + T1_KEYS[field])     # cfg/schema/lookup.py (R60 plan 2)
     return dict(label=_schema_text(entry['label'], lang), help=_schema_text(entry['help'], lang),
                 unit=entry.get('unit') or '')
 
