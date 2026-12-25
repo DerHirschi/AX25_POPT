@@ -168,7 +168,7 @@ class TestHub(Base):
 
     def test_sysop_not_ok_refused(self):
         wire(self.a, self.b)
-        req = uds1.encode('REQ', 'MD1AAA', int(self.clock()), {'since': '0'})
+        req = uds1.encode('REQ', 'MD1AAA', int(self.clock()), {'c': '0'})
         self.b.hub.on_payload('MD1AAA', req, False)
         self.assertEqual(uds1.decode(self.b.out[-1]).params.get('why'), 'not-partner')
 
@@ -225,7 +225,7 @@ class TestHub(Base):
 
         def mangle(src, i, data):
             if src is self.b and data.startswith(b'UDS1 DATA'):
-                return data.replace(b' r=1-', b' r=5-', 1)
+                return data.replace(b' r=', b' r=9999999', 1)       # to far beyond since + REV_STEP_MAX
             return data
         wire(self.a, self.b, mangle=mangle)
         self.a.hub.fetch('MD2BBB', full=True)
@@ -256,7 +256,7 @@ class TestHub(Base):
         for _ in range(300):
             blob = bytes(rnd.randrange(256) for _ in range(rnd.randrange(0, 300)))
             if rnd.random() < 0.5:
-                blob = b'UDS1 DATA MD2BBB 1798000000 r=1-2 p=1/1 ' + blob
+                blob = b'UDS1 DATA MD2BBB tqhdog r=2 p=1/1 ' + blob
             self.a.hub.on_payload('MD2BBB', blob, True)
         self.a.hub.on_payload(None, None, True)
         self.a.hub.on_payload('MD2BBB', 'text', True)
@@ -296,7 +296,7 @@ class TestSecurity27(Base):
     def test_reject_audit_throttled(self):
         self.a.partners.set_key('MD2BBB', KEY)
         wire(self.a, self.b)
-        bad = uds1.encode('REQ', 'MD2BBB', int(self.clock()), {'since': '0'}, key=bytes.fromhex('00' * 32))
+        bad = uds1.encode('REQ', 'MD2BBB', int(self.clock()), {'c': '0'}, key=bytes.fromhex('00' * 32))
         for _ in range(1000):
             self.a.hub.on_payload('MD2BBB', bad, True)
         self.assertEqual([k['n'] for k in self.rejects(self.a)], [1])
@@ -349,10 +349,10 @@ class TestSecurity27(Base):
         self.put(self.a, 'MD6XYZ', name='Otto')
         wire(self.a, self.b)
         old = int(self.clock()) - session.FRESH_S - 1
-        self.b.hub.on_payload('MD1AAA', uds1.encode('REQ', 'MD1AAA', old, {'since': '0'}), True)
+        self.b.hub.on_payload('MD1AAA', uds1.encode('REQ', 'MD1AAA', old, {'c': '0'}), True)
         self.assertEqual(uds1.decode(self.b.out[-1]).params.get('why'), 'header')
         recs, _m, to = merge.export_delta(self.a.db, 0)
-        for part in uds1.encode_parts('DATA', 'MD1AAA', old, {'r': f'1-{to}'}, recs):
+        for part in uds1.encode_parts('DATA', 'MD1AAA', old, {'r': str(to)}, recs):
             self.b.hub.on_payload('MD1AAA', part, True)
         self.assertEqual(self.b.hub.reviews(), [])
         self.assertEqual(self.a.hub.offer('MD2BBB'), '')                   # fresh offer: taken
@@ -395,7 +395,7 @@ class TestUdbFile(Base):
         with self.assertRaises(uds1.UDSError):
             self.f.read_file(data, 'MD3CCC')                                       # 5.3: header call != link
         with self.assertRaises(uds1.UDSError):
-            self.f.read_file(uds1.encode('REQ', 'MD2BBB', 1798000000, {'since': '0'}), 'MD2BBB')
+            self.f.read_file(uds1.encode('REQ', 'MD2BBB', 1798000000, {'c': '0'}), 'MD2BBB')
 
     def test_limits_wire_and_records(self):
         import random

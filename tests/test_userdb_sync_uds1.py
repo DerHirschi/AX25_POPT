@@ -98,13 +98,12 @@ class LineTest(unittest.TestCase):
 class MessageTest(unittest.TestCase):
     def test_round_trip_compressed_and_signed(self):
         recs = sample_records(40)
-        wire = uds1.encode('DATA', 'MD2BBB', T0, {'r': '41-80'}, recs, KEY)
+        wire = uds1.encode('DATA', 'MD2BBB', T0, {'r': '80'}, recs, KEY)
         header = wire.split(b'\n', 1)[0].decode()
-        self.assertTrue(header.startswith('UDS1 DATA MD2BBB 1798000000 r=41-80 n=40 z=1 k=1 s='))
+        self.assertRegex(header, r'^UDS1 DATA MD2BBB tqhdog r=80 z=[12] s=[A-Za-z0-9_-]{11}$')      # S3: compact
         msg = uds1.decode(wire, KEY)
         self.assertTrue(msg.signed)
         self.assertEqual(msg.records, tuple(recs))
-        self.assertEqual(msg.param_int('n'), 40)
 
     def test_small_body_not_compressed(self):
         wire = uds1.encode('DATA', 'MD2BBB', T0, {}, [rec('MD1ABC', Field('qth', 'X', T0, 'U'))])
@@ -150,12 +149,14 @@ class MessageTest(unittest.TestCase):
             b'UDS1 HELLO MD2BBB 1\n': 'header',
             b'UDS1 DATA md2bbb 1\n': 'header',
             b'UDS1 DATA MD2BBB -1\n': 'header',
-            b'UDS1 DATA MD2BBB 1 s=0123456789abcdef n=0\n': 'header',      # s not last
+            b'UDS1 DATA MD2BBB 1 s=0123456789a n=0\n': 'header',           # s not last
+            b'UDS1 DATA MD2BBB 1 n=0 s=0123456789abcdef\n': 'header',      # S1 hex signature: refused
             b'UDS1 DATA MD2BBB 1 n=0 n=0\n': 'header',                     # twice
             b'UDS1 DATA MD2BBB 1 N=0\n': 'header',
             b'UDS1 DATA MD2BBB 1 n=2\nMD1ABC\t@0U\tNx\n': 'count',
-            b'UDS1 DATA MD2BBB 1 z=1 k=7\n\x00': 'dictionary',
-            b'UDS1 DATA MD2BBB 1 z=1 k=1\n\xff\xff\xff': 'inflate',
+            b'UDS1 DATA MD2BBB 1 z=7\n\x00': 'dictionary',
+            b'UDS1 DATA MD2BBB 1 z=1\n\xff\xff\xff': 'inflate',
+            b'UDS1 DATA MD2BBB 1798000000\n': 'header',                   # S1 decimal base-ts: 10 characters
             b'UDS1 DATA MD2BBB 1 ' + b'x=' + b'a' * 600 + b'\n': 'header',
         }
         for wire, reason in bad.items():

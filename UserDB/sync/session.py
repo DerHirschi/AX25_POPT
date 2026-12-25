@@ -239,7 +239,7 @@ class SyncHub:
     def _serve(self, partner: str, link: _Link, msg: uds1.Message):
         if not link.own_call:
             return
-        since = msg.param_int('since', -1)
+        since = msg.param_int('c', -1)
         if since < 0:
             self._reject(partner, link, 'header')
             return
@@ -251,7 +251,7 @@ class SyncHub:
             link.last_served_full = now
         records, more, rev_to = merge.export_delta(self.db, since)
         rev_to = max(int(rev_to), since)
-        params = {'r': f'{since + 1}-{rev_to}'}
+        params = {'r': str(rev_to)}
         if more:
             params['m'] = '1'
         parts = uds1.encode_parts('DATA', link.own_call, int(now), params, records,
@@ -289,7 +289,7 @@ class SyncHub:
             return ''
 
     def _request(self, partner: str, link: _Link, since: int) -> bool:
-        data = uds1.encode('REQ', link.own_call, int(self._clock()), {'since': str(since)},
+        data = uds1.encode('REQ', link.own_call, int(self._clock()), {'c': str(since)},
                            key=self.partners.key_bytes(partner))
         link.state, link.since, link.last_part = REQUESTED, since, self._clock()
         link.collector.reset()
@@ -331,7 +331,7 @@ class SyncHub:
             since = self.delivered_since.get(partner, 0)
             records, more, rev_to = merge.export_delta(self.db, since)
             rev_to = max(int(rev_to), since)
-            params = {'r': f'{since + 1}-{rev_to}'}
+            params = {'r': str(rev_to)}
             if more:
                 params['m'] = '1'
             parts = uds1.encode_parts('DATA', link.own_call, int(self._clock()), params, records,

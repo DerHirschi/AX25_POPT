@@ -2,12 +2,14 @@
 
 Tk-free, stdlib only, no UserDB access (merge.py does the field checks and the rank rule).
 
-    header  UDS1 <kind> <from> <base-ts> <k=v ...> [s=<16 hex>] LF      always plain text
-    body    one line per record, see encode_line(); raw deflate (z=1, dictionary k=1) if that saves >= 16 bytes
+    header  UDS1 <kind> <from> <base-ts base 36> <k=v ...> [s=<11 base64url>] LF      always plain text
+    body    one line per record, see encode_line(); per part the shortest of raw, raw deflate with dictionary 1
+            (z=1) and raw deflate without dictionary (z=2) - ' z=<m>' counted (S3, extremely data saving)
 
 decode() is strict on the message (version, header, signature, size, decompression, record count: UDSError, nothing
 is used) and lenient on single lines (a broken line or field is skipped and counted, the rest is used).
 """
+import base64
 import hashlib
 import hmac
 import re
@@ -40,8 +42,8 @@ MAX_VALUE = 256                     # codec limit; the real limits per field are
 MAX_HOPS = 15
 REV_STEP_MAX = 100000               # r=<from>-<to>: to at most from - 1 + this (3.1, range check)
 REV_MAX = 2 ** 31 - 1
-MIN_SAVING = 16                     # compress only if it saves at least this many bytes
-SIG_LEN = 16                        # hex characters (8 bytes of HMAC-SHA256)
+SIG_BYTES = 8                       # of HMAC-SHA256, sent as base64url without padding (S3, 11 characters)
+SIG_LEN = 11
 
 # Preset dictionary 1 for raw deflate: frequent pieces of UDS1 bodies (own text, no foreign tables). Never change
 # it: a new content needs a new id. zlib prefers matches near the end, so the most frequent pieces come last.
@@ -52,6 +54,10 @@ DICTS = {
         b'\tLJO\tLJN\tLJP\tLIO\tLIN\tQ\tN\tZ\tW\thttps://\thttp://www.'
         b'.DEU.EU\t.AUT.EU\t.CHE.EU\t.NLD.EU\t.BEL.EU\t.EU\tH@\t.#\tTNODE\tTBBS\tTSYSOP\t@'),
 }
+
+# z=<method> of a compressed body (S3): raw deflate with the preset dictionary 1, or without one. Fixed and
+# versioned like DICTS: a new method gets a new id; an unknown id refuses the message ('dictionary').
+ZMETHODS = {'1': DICTS[1], '2': b''}
 
 _CALL_RE = re.compile(r'^[A-Z0-9]{2,6}(-([0-9]|1[0-5]))?$')
 _PARAM_RE = re.compile(r'^([a-z]{1,8})=([\x21-\x7e]{0,300})$')
@@ -127,7 +133,8 @@ def clean_value(value) -> str:
 
 
 def sign(key: bytes, signed_part: bytes) -> str:
-    return hmac.new(key, signed_part, hashlib.sha256).hexdigest()[:SIG_LEN]
+    digest = hmac.new(key, signed_part, hashlib.sha256).digest()[:SIG_BYTES]
+    return base64.urlsafe_b64encode(digest).decode('ascii').rstrip('=')
 
 
 # ---------------------------------------------------------------- encode
@@ -158,7 +165,9 @@ def _header(kind: str, sender: str, base_ts: int, params: Dict[str, str]) -> str
         raise ValueError('kind')
     if not valid_call(sender):
         raise ValueError('sender')
-    words = [VERSION, kind, sender, str(int(base_ts))]
+    if int(base_ts) < 0:
+        raise ValueError('base_ts')
+    words = [VERSION, kind, sender, to36(int(base_ts))]
     for name, value in params.items():
         token = f'{name}={value}'
         if name == 's' or not _PARAM_RE.match(token):
@@ -175,17 +184,21 @@ def encode(kind: str, sender: str, base_ts: int, params: Optional[Dict[str, str]
     if kind in RECORD_KINDS:
         lines = [encode_line(r, sender, base_ts) for r in records]
         lines = [line for line in lines if '\t' in line]
-        params['n'] = str(len(lines))
         body = ''.join(line + '\n' for line in lines).encode('utf-8')
         if compress and body:
-            comp = zlib.compressobj(9, zlib.DEFLATED, -15, 9, zlib.Z_DEFAULT_STRATEGY, DICTS[1])
-            packed = comp.compress(body) + comp.flush()
-            if len(packed) + MIN_SAVING <= len(body):
-                body = packed
-                params['z'] = '1'
-                params['k'] = '1'
+            best, method = body, ''                 # the shortest of raw and each method, ' z=<m>' counted
+            for zid, zdict in ZMETHODS.items():
+                comp = (zlib.compressobj(9, zlib.DEFLATED, -15, 9, zlib.Z_DEFAULT_STRATEGY, zdict) if zdict
+                        else zlib.compressobj(9, zlib.DEFLATED, -15, 9))
+                packed = comp.compress(body) + comp.flush()
+                if len(packed) + len(' z=') + len(zid) < len(best) + (len(' z=') + len(method) if method else 0):
+                    best, method = packed, zid
+            if method:
+                body = best
+                params['z'] = method
     elif records:
         raise ValueError('records')
+    params.pop('n', None)
     header = _header(kind, sender, base_ts, params)
     if key:
         header += ' s=' + sign(key, header.encode('ascii') + b'\n' + body)
@@ -214,6 +227,8 @@ def encode_parts(kind: str, sender: str, base_ts: int, params: Dict[str, str], r
     if not done:
         done.append([])
     total = len(done)
+    if total == 1:                                  # p= only when there are parts (S3: no p=1/1)
+        return [encode(kind, sender, base_ts, dict(params), done[0], key)]
     return [encode(kind, sender, base_ts, dict(params, p=f'{i}/{total}'), group, key)
             for i, group in enumerate(done, 1)]
 
@@ -230,8 +245,8 @@ def _parse_header(line: bytes) -> Tuple[str, str, int, Dict[str, str], str, byte
     words = text.split(' ')
     if not words or words[0] != VERSION:
         raise UDSError('version' if words and words[0].startswith('UDS') else 'header')
-    if len(words) < 4 or words[1] not in KINDS or not valid_call(words[2]) or not words[3].isdigit() \
-            or len(words[3]) > 12:
+    if len(words) < 4 or words[1] not in KINDS or not valid_call(words[2]) \
+            or not re.fullmatch(r'[0-9a-z]{1,8}', words[3]):
         raise UDSError('header')
     params: Dict[str, str] = {}
     sig = ''
@@ -240,22 +255,21 @@ def _parse_header(line: bytes) -> Tuple[str, str, int, Dict[str, str], str, byte
         if not m or m.group(1) in params:
             raise UDSError('header')
         if m.group(1) == 's':
-            if pos != len(words) - 1 or not re.fullmatch(r'[0-9a-f]{%d}' % SIG_LEN, m.group(2)):
+            if pos != len(words) - 1 or not re.fullmatch(r'[A-Za-z0-9_-]{%d}' % SIG_LEN, m.group(2)):
                 raise UDSError('header')
             sig = m.group(2)
             continue
         params[m.group(1)] = m.group(2)
     signed_header = line[:line.rfind(b' s=')] if sig else line
-    return words[1], words[2], int(words[3]), params, sig, signed_header
+    return words[1], words[2], int(words[3], 36), params, sig, signed_header
 
 
 def _inflate(body: bytes, params: Dict[str, str], max_body: int) -> bytes:
-    if params.get('z') != '1':
+    if 'z' not in params:
         if len(body) > max_body:
             raise UDSError('size')
         return body
-    kid = params.get('k', '')
-    zdict = DICTS.get(int(kid)) if kid.isdigit() and len(kid) < 4 else (b'' if kid == '' else None)
+    zdict = ZMETHODS.get(params['z'])
     if zdict is None:
         raise UDSError('dictionary')
     try:
@@ -355,15 +369,14 @@ def decode(data: bytes, key: Optional[bytes] = None, need_signature: bool = Fals
 
 
 def check_range(msg: Message, since: int) -> int:
-    """ Section 3.1: the r=<from>-<to> of a DATA answer to our REQ since=<since>, checked before anything is
-        applied or the cursor moves. Returns to (the next cursor). from must be since + 1, to within
-        from - 1 ... from - 1 + REV_STEP_MAX and below 2^31; otherwise UDSError('range'): a forged, broken or
-        reset peer must not push the cursor ahead (every change below it would never be fetched). """
-    m = re.fullmatch(r'([0-9]{1,10})-([0-9]{1,10})', msg.params.get('r', ''))
+    """ Section 3.1 (S3): r=<to> of a DATA answer to our REQ c=<since> - the records after since up to rev to
+        (r=<since>: nothing new). Checked before anything is applied or the cursor moves: to within since ...
+        since + REV_STEP_MAX and at most 2^31 - 1; else UDSError('range') """
+    m = re.fullmatch(r'[0-9]{1,10}', msg.params.get('r', ''))
     if msg.kind != 'DATA' or not m or isinstance(since, bool) or not isinstance(since, int) or since < 0:
         raise UDSError('range')
-    first, to = int(m.group(1)), int(m.group(2))
-    if first != since + 1 or not first - 1 <= to <= first - 1 + REV_STEP_MAX or to > REV_MAX:
+    to = int(m.group(0))
+    if not since <= to <= since + REV_STEP_MAX or to > REV_MAX:
         raise UDSError('range')
     return to
 

@@ -24,7 +24,7 @@ def _new_db():
 def send(db, since, sender='MD2BBB', key=None, limit=uds1.MAX_RECORDS):
     """ B answers REQ since=: all parts through the codec and the collector, like on the wire. """
     records, more, rev_to = merge.export_delta(db, since, limit)
-    params = {'r': f'{since + 1}-{rev_to}'}
+    params = {'r': str(rev_to)}
     if more:
         params['m'] = '1'
     col = uds1.PartCollector()
