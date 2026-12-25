@@ -120,35 +120,52 @@ class TimeoutTest(F.WorldCase):
         self.assertEqual(reps[0]['service'], 'pop3')
         self.assertEqual(reps[0]['ip'], F.LOCAL_IP)
 
+    # KOORDINATION>TESTWACHE-68 (SECURITY>BBS-56): a USER line that is no call and a session without PASS are
+    # reported as decode_error (reason bad_user / no_pass), not protocol_garbage; the mail-server line of the
+    # security system (core/security/lines.py) carries decode_error
+    GARBAGE = 'decode_error'
+
+    def _garbage(self, reason=None):
+        reps = self.w.sec.reports_of(self.GARBAGE, 'pop3')
+        return [r for r in reps if reason is None or r.get('reason') == reason]
+
     def test_user_garbage_reported(self):
-        """ item 43, 3.2.6: USER with a 255-byte line (no valid call) -> protocol_garbage for the address """
+        """ item 43, 3.2.6: USER with a 255-byte line (no valid call) -> decode_error 'bad_user' for the address """
         h = self.w.session()
         line = b'USER ' + b'A' * (F.MAX_LINE - 2 - 5)
         h.feed(line + F.CRLF)
-        garbage = self.w.sec.reports_of('protocol_garbage', 'pop3')
-        self.assertEqual(len(garbage), 1)
+        garbage = self._garbage()
+        self.assertEqual(len(garbage), 1, self.w.sec.reports)
+        self.assertEqual(garbage[0].get('reason'), 'bad_user')
         self.assertEqual(garbage[0]['ip'], F.LOCAL_IP)
+        self.assertEqual(self.w.sec.reports_of('protocol_garbage'), [])
 
     def test_user_bad_chars_reported(self):
-        """ 3.2.1/3.2.6: wrong characters or empty -> protocol_garbage """
+        """ 3.2.1/3.2.6: wrong characters or empty -> decode_error 'bad_user', once per session """
         for arg in ('MD1/XYZ', '', 'MD1XYZ;DROP', 'A' * 13):
             h = self.w.session()
             h.cmd(('USER ' + arg).rstrip())
             h.lost()
-        self.assertEqual(len(self.w.sec.reports_of('protocol_garbage', 'pop3')), 4)
+        self.assertEqual(len(self._garbage('bad_user')), 4, self.w.sec.reports)
+        self.assertEqual(len(self._garbage()), 4, self.w.sec.reports)      # no extra no_pass for the same session
+        self.assertTrue(all(r['ip'] == F.LOCAL_IP for r in self._garbage()))
 
     def test_end_before_pass_reported(self):
-        """ item 43, 3.2.6: a session that ends before PASS -> protocol_garbage """
+        """ item 43, 3.2.6: a session that ends before PASS -> decode_error 'no_pass' """
         h = self.w.session()
         h.cmd('USER ' + F.USER)
         h.lost()
-        self.assertEqual(len(self.w.sec.reports_of('protocol_garbage', 'pop3')), 1)
+        garbage = self._garbage()
+        self.assertEqual(len(garbage), 1, self.w.sec.reports)
+        self.assertEqual(garbage[0].get('reason'), 'no_pass')
+        self.assertEqual(garbage[0]['ip'], F.LOCAL_IP)
 
     def test_good_login_no_garbage(self):
         """ 3.2.6 Gegenprobe: a normal login and QUIT are no garbage """
         self.mails(1)
         h = self.login()
         h.cmd('QUIT')
+        self.assertEqual(self.w.sec.reports_of(self.GARBAGE), [])
         self.assertEqual(self.w.sec.reports_of('protocol_garbage'), [])
 
 
