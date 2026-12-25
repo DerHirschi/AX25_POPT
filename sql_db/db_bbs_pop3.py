@@ -67,12 +67,13 @@ class BbsPop3DBMixin:
         """ RETR: new = 0 at once (like reading at the BOX). False if the DB is off. """
         return self._run("UPDATE pms_in_msg SET new = 0 WHERE MSGID = %s;", (int(msg_id),), commit=True) is not None
 
-    def bbs_pop3_update(self, rows, call: str, mode: str = 'trash', now=None) -> list:
+    def bbs_pop3_update(self, rows, call: str, mode: str = 'trash', now=None, trash_apply=None) -> list:
         """
         UPDATE state (QUIT): rows [(MSGID, BID), ...] marked with DELE. 'trash': flag DL through bbs_trash_apply
         (via 'POP3', trash log), 'read': the mark POP3_MARK; both set read. One transaction: everything or
         nothing. -> the BIDs really changed. Raises DBOff (rolled back) if the DB went away, ValueError for a
-        wrong mode.
+        wrong mode. trash_apply: the bbs_trash_apply to use (default: this object's; the maildrop gives the one
+        of the DB object it holds).
         """
         if mode not in ('trash', 'read'):
             raise ValueError(f'bbs_pop3_update: unknown mode {mode!r}')
@@ -84,8 +85,8 @@ class BbsPop3DBMixin:
             raise DBOff('trash tables missing')
         with self.transaction():
             if mode == 'trash':
-                changed = self.bbs_trash_apply([b for _m, b in rows], 'trash', by_call=call, via='POP3',
-                                               now=time.time() if now is None else now)
+                changed = (trash_apply or self.bbs_trash_apply)([b for _m, b in rows], 'trash', by_call=call,
+                                                                via='POP3', now=time.time() if now is None else now)
             else:
                 ts = datetime.now().strftime(SQL_TIME_FORMAT)
                 changed = []

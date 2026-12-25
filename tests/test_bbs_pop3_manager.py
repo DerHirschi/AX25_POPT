@@ -104,12 +104,28 @@ class FakeServer:
                 'tls_reason': 'tls_off', 'bind': self.cfg['bind'], 'port': self.cfg['port']}
 
 
-def manager(users=None, cfg=None):
+class AuditSec:
+    """ core.security.get_security() for the UserDB audits (UserDB/mail_access.py) """
+    def __init__(self, sec):
+        self.sec = sec
+
+    def audit(self, service, action, call='', ip='', **detail):
+        self.sec.calls.append(('audit', action, detail.get('user', ''), dict(detail, service=service)))
+
+
+def manager(users=None, cfg=None, test=None):
+    """ test: also the revocation hook of the UserDB (removed at the end) and its audits """
     fcfg = FakeCfg(cfg)
     bbs = SimpleNamespace(get_userDB=lambda: users, get_pms_cfg=lambda: {'user': 'MD1BOX', 'regio': '#NRW.DEU.EU'},
                           _db=None)
     sec = FakeSec()
-    mgr = MailServers(bbs, get_cfg=fcfg.get_CFG_mail_srv, server_cls=FakeServer, security_cls=lambda _s: sec)
+    mgr = MailServers(bbs, cfg_store=fcfg, server_cls=FakeServer, security_cls=lambda _s: sec,
+                      revocations=test is not None)
+    if test is not None:
+        test.addCleanup(mgr.close)
+        patcher = mock.patch('core.security.get_security', return_value=AuditSec(sec))
+        patcher.start()
+        test.addCleanup(patcher.stop)
     return mgr, sec, fcfg
 
 
@@ -137,7 +153,7 @@ class TestMailAuth(unittest.TestCase):
 
     def test_dummy_hash_for_refusals(self):
         a = self.auth(MD1NOA=entry(access=False, pw=PW))
-        with mock.patch.object(telnet_auth, 'dummy_verify') as dummy:
+        with mock.patch.object(mail_auth, 'dummy_verify') as dummy:
             a.check('MD9UNK', PW)
             a.check('MD1NOA', PW)
         self.assertEqual(dummy.call_count, 2)
@@ -151,7 +167,7 @@ class TestMailAuth(unittest.TestCase):
         with self.assertLogs('PoPT', 'ERROR'):
             self.assertFalse(a.still_allowed('MD1XYZ', 'x'))
         a = self.auth(MD1XYZ=entry(pw=PW))
-        with mock.patch.object(telnet_auth, 'verify_password', side_effect=ValueError('hash')), \
+        with mock.patch.object(mail_auth, 'verify_password', side_effect=ValueError('hash')), \
                 self.assertLogs('PoPT', 'ERROR'):
             self.assertEqual(a.check('MD1XYZ', PW), (False, 'error'))
 
@@ -199,20 +215,24 @@ class TestManager(unittest.TestCase):
     def test_set_password(self):
         ent = entry()
         users = UserDB(MD1XYZ=ent)
-        mgr, sec, _cfg = manager(users, cfg=ON)
+        mgr, sec, _cfg = manager(users, cfg=ON, test=self)
         mgr.apply()
         rec = capture(self)
         self.assertEqual(mgr.set_password('MD1XYZ', PW, by='MD1BOX', kind='radio'), 'box_mailpw_not_here')
         self.assertEqual(ent.mail_pw, '')
         self.assertEqual(mgr.set_password('MD1XYZ', 'kurz', kind='gui'), 'box_mailpw_short')
         self.assertEqual(mgr.set_password('MD9UNK', PW, kind='gui'), 'box_mailpw_unknown')
-        self.assertEqual(mgr.set_password('MD1XYZ-3', PW, by='SYSOP', kind='gui'), '')
+        self.assertEqual(mgr.set_password('MD1XYZ-3', PW, by='gui', kind='gui'), '')
         self.assertNotEqual(ent.mail_pw, PW)
         self.assertTrue(telnet_auth.verify_password(PW, ent.mail_pw))
-        self.assertEqual(users.saved, 1)                          # saved at once (6.16)
+        self.assertEqual(FakeServer.started[-1].revoked, [])     # a first password takes nothing away
+        self.assertEqual(mgr.set_password('MD1XYZ', 'anders-beispiel', by='gui', kind='gui'), '')
+        self.assertEqual(users.saved, 2)                          # the replacement saved at once (6.16)
         self.assertEqual(FakeServer.started[-1].revoked, ['MD1XYZ'])
         audit = sec.kinds('audit')[-1]
         self.assertEqual(audit[1:3], ('mail_pw_set', 'MD1XYZ'))
+        self.assertEqual(audit[3]['by'], 'gui')
+        self.assertEqual(len(sec.kinds('audit')), 2)              # one audit per change (the UserDB's)
         self.assertNotIn(PW, repr(sec.calls))
         self.assertFalse([line for line in rec.lines if PW in line or ent.mail_pw in line])
         self.assertEqual(mgr.set_password('MD1XYZ', '', kind='gui'), '')
@@ -221,8 +241,9 @@ class TestManager(unittest.TestCase):
 
     def test_set_access(self):
         ent = entry(access=False)
-        mgr, sec, _cfg = manager(UserDB(MD1XYZ=ent), cfg=ON)
+        mgr, sec, _cfg = manager(UserDB(MD1XYZ=ent), cfg=ON, test=self)
         mgr.apply()
+        self.assertEqual(mgr.set_access('MD9UNK', True, by='gui'), 'box_mailpw_unknown')
         self.assertEqual(mgr.set_access('MD1XYZ', True, by='SYSOP'), '')
         self.assertTrue(ent.mail_access)
         self.assertEqual(FakeServer.started[-1].revoked, [])
@@ -234,28 +255,31 @@ class TestManager(unittest.TestCase):
         self.assertEqual(mgr.users(), [{'call': 'MD1XYZ', 'access': True, 'pw': False}])
 
     def test_hints(self):
-        engine = SimpleNamespace(cfg={'whitelist': {}}, rules={})
         for cfg, want in (({'pop3': {'on': True, 'port': 10094}}, []),
                           ({'pop3': {'on': True, 'port': 10094, 'bind': '0.0.0.0', 'allow_plain': True}},
                            ['mail_plain', 'mail_open']),
                           ({'pop3': {'on': False, 'port': 10094, 'bind': '0.0.0.0'}}, [])):
             mgr, sec, _cfg = manager(cfg=cfg)
-            sec.engine = lambda: engine
             self.assertEqual([h['check'] for h in mgr.setup_hints()], want, cfg)
-        engine.cfg['whitelist'] = {'pop3': {'enabled': True}}
+        mgr = manager(cfg={'pop3': {'on': True, 'port': 10094, 'bind': '0.0.0.0', 'allow_plain': True}})[0]
+        hints = {h['check']: h for h in mgr.setup_hints()}
+        self.assertEqual(hints['mail_plain']['args'], {'service': 'pop3', 'addr': '0.0.0.0'})
+        self.assertEqual(hints['mail_open']['args'], {'service': 'pop3', 'port': 10094})
+        self.assertEqual({h['obj'] for h in hints.values()}, {'pop3'})
         mgr, sec, _cfg = manager(cfg={'pop3': {'on': True, 'port': 10094, 'bind': '::'}})
-        sec.engine = lambda: engine
+        sec.whitelist_on = lambda: True
         self.assertEqual(mgr.setup_hints(), [])
 
     def test_hint_no_rule(self):
-        rule = SimpleNamespace(at=lambda service: SimpleNamespace(mode='off' if service == 'pop3' else 'ban'))
         mgr, sec, _cfg = manager(cfg=ON)
-        sec.engine = lambda: SimpleNamespace(cfg={}, rules={'login_fail': rule})
-        self.assertEqual([h['check'] for h in mgr.setup_hints()], ['mail_no_rule'])
+        sec.rule_mode = lambda rule: 'off' if rule == 'login_fail' else 'ban'
+        hints = mgr.setup_hints()
+        self.assertEqual([h['check'] for h in hints], ['mail_no_rule'])
+        self.assertEqual(hints[0]['args'], {'service': 'pop3'})
 
     def test_hint_never_raises(self):
         mgr, sec, _cfg = manager(cfg=ON)
-        sec.engine = mock.Mock(side_effect=RuntimeError('x'))
+        sec.rule_mode = mock.Mock(side_effect=RuntimeError('x'))
         with self.assertLogs('PoPT', 'WARNING'):
             self.assertEqual(mgr.setup_hints(), [])
 
@@ -299,6 +323,10 @@ class StubMgr:
 
     def users(self):
         return [{'call': 'MD1XYZ', 'access': True, 'pw': True}]
+
+    @staticmethod
+    def cfg():
+        return getNew_mail_srv_cfg()
 
     def apply(self):
         self.calls.append(('apply',))
@@ -360,10 +388,10 @@ class TestFacade(unittest.TestCase):
 
     def test_set_pw_and_access(self):
         self.assertEqual(self.ask('bbs.mailsrv_set_pw', call='MD1XYZ', password=PW), ('ok', ''))
-        self.assertEqual(self.mgr.calls[-1], ('set_password', 'MD1XYZ', 'SYSOP', 'gui'))
+        self.assertEqual(self.mgr.calls[-1], ('set_password', 'MD1XYZ', 'gui', 'gui'))
         self.assertEqual(self.ask('bbs.mailsrv_set_pw', call='MD1XYZ', password='x' * 65), ('ok', 'box_mailpw_long'))
         self.assertEqual(self.ask('bbs.mailsrv_set_access', call='MD1XYZ', on=False), ('ok', ''))
-        self.assertEqual(self.mgr.calls[-1], ('set_access', 'MD1XYZ', False, 'SYSOP'))
+        self.assertEqual(self.mgr.calls[-1], ('set_access', 'MD1XYZ', False, 'gui'))
 
     def test_apply_bad_form(self):
         self.assertEqual(self.ask('bbs.mailsrv_apply', cfg={'nntp': {}})[0], 'err')

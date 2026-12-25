@@ -1,8 +1,8 @@
 """
 Mail password and mail access of a user (spec doc/protokolle/bbs_pop3.md 3.2, 6.7, 6.9; I3, N160 a). Tk-free.
 
-UserDB fields on the entry of the base call (built by DEV-UserDB, feature/udb-r57-mail-fields; an entry without
-them means 'no mail access'):
+UserDB fields on the entry of the base call (UserDB/mail_access.py; an entry without them means 'no mail
+access'):
     mail_access   bool, default False - the sysop switches it on per user
     mail_pw       PBKDF2 hash (format of telnet_auth.hash_password), never the password; shared by POP3/NNTP/SMTP;
                   not the BayCom/MD5 secret bbs_pw of the radio login
@@ -13,7 +13,7 @@ to the client; the reason only goes to the security system. Every exception is a
 import logging
 import re
 
-from ax25.ax25_ports.telnet import telnet_auth
+from ax25.ax25_ports.telnet.telnet_auth import dummy_verify, verify_password
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 
@@ -36,21 +36,17 @@ def valid_call(call) -> bool:
     return bool(CALL_RE.match(str(call or '').strip().upper()))
 
 
+# rule keys of UserDB.mail_access.check_mail_pw_rules -> text keys of the BOX and the tab
+RULE_TEXT = {'mail_pw_empty': 'box_mailpw_short', 'mail_pw_short': 'box_mailpw_short',
+             'mail_pw_long': 'box_mailpw_long', 'mail_pw_ctrl': 'box_mailpw_bad', 'mail_pw_space': 'box_mailpw_bad',
+             'mail_err_call': 'box_mailpw_unknown'}
+
+
 def password_problem(password) -> str:
-    """ '' if the password may be set, else a reason key (box_mailpw_*) """
-    if not isinstance(password, str):
-        return 'box_mailpw_bad'
-    if len(password) < PW_MIN:
-        return 'box_mailpw_short'
-    if len(password) > PW_MAX:
-        return 'box_mailpw_long'
-    if any(ord(c) < 0x20 or ord(c) == 0x7F for c in password):
-        return 'box_mailpw_bad'
-    return ''
-
-
-def hash_mail_pw(password: str) -> str:
-    return telnet_auth.hash_password(password)
+    """ '' if the password may be set, else a text key (box_mailpw_*); the rules of the UserDB """
+    from UserDB.mail_access import check_mail_pw_rules
+    problem = check_mail_pw_rules(password)
+    return RULE_TEXT.get(problem, 'box_mailpw_bad') if problem else ''
 
 
 def may_set_here(kind: str) -> bool:
@@ -69,6 +65,11 @@ class MailAuth:
             raise LookupError('no UserDB')
         return user_db.get_entry(base_call(call), add_new=False)
 
+    def _blocked(self, call: str) -> bool:
+        """ a BBS ban: block list or the blocked flag of the UserDB (rights_manager), raises if unreadable """
+        from UserDB.rights_manager import is_blocked
+        return is_blocked(call, self._get_user_db())
+
     def _bbs_locked(self, call: str) -> bool:
         if self._locked_calls is None:
             from bbs.bbs_user_login import locked_calls
@@ -83,18 +84,18 @@ class MailAuth:
         try:
             ent = self._entry(call)
             if not ent:
-                telnet_auth.dummy_verify(password)
+                dummy_verify(password)
                 return False, R_UNKNOWN
             stored = str(getattr(ent, 'mail_pw', '') or '')
             if getattr(ent, 'mail_access', False) is not True:
-                telnet_auth.dummy_verify(password)
+                dummy_verify(password)
                 return False, R_ACCESS
             if not stored:
-                telnet_auth.dummy_verify(password)
+                dummy_verify(password)
                 return False, R_NO_PW
-            if not telnet_auth.verify_password(password, stored):
+            if not verify_password(password, stored):
                 return False, R_PASSWORD
-            if getattr(ent, 'blocked', False) or self._bbs_locked(call):
+            if self._blocked(call) or self._bbs_locked(call):
                 return False, R_LOCKED
             return True, OK
         except Exception as ex:     # noqa: BLE001 - fail closed (B-0318)

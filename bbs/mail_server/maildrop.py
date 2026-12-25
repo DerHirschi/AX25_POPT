@@ -11,6 +11,7 @@ PN mailbox of a call -> RFC 5322 messages for POP3 (doc/protokolle/bbs_pop3.md 2
 - Size = octets of exactly this rendering (CRLF, before dot-stuffing).
 """
 import base64
+import logging
 import os
 from datetime import datetime
 from email.header import Header
@@ -19,6 +20,8 @@ from urllib.parse import quote
 
 from bbs.bbs_charset import display_text
 from cfg.constant import SQL_TIME_FORMAT
+from cfg.log_helpers import log_throttled
+from cfg.logger_config import logger
 
 CRLF = '\r\n'
 SUBJECT_MAX = 200
@@ -64,8 +67,9 @@ def addr_part(value, limit: int = ADDR_MAX) -> str:
 
 
 def address(call, bbs) -> str:
+    """ call@bbs, at most ADDR_MAX characters in all (the BBS part is cut) """
     call = addr_part(call, 12) or 'UNKNOWN'
-    bbs = addr_part(bbs)
+    bbs = addr_part(bbs)[:max(0, ADDR_MAX - len(call) - 1)]
     return f'{call}@{bbs}' if bbs else call
 
 
@@ -296,7 +300,8 @@ class Maildrop:
         if self.dele_mode == 'read':
             from sql_db.db_bbs_pop3 import POP3_MARK
             without = POP3_MARK
-        res = db.bbs_pop3_list(self.call, self.EXCLUDE, without_mark=without, limit=max_msgs) if db else None
+        res = _db_call('list', db.bbs_pop3_list, self.call, self.EXCLUDE, without_mark=without,
+                       limit=max_msgs) if db else None
         if res is None:
             raise MaildropOff('list')
         self.total, rows = res
@@ -313,17 +318,19 @@ class Maildrop:
     def message(self, n: int):
         """ -> rendered bytes, None if the mail is no longer there; raises MaildropOff """
         msg_id, bid = self.rows[n - 1]
-        row = self._db.bbs_pop3_get(msg_id, self.call, self.EXCLUDE)
+        row = _db_call('get', self._db.bbs_pop3_get, msg_id, self.call, self.EXCLUDE)
         if row is None:
             raise MaildropOff('get')
         if not row:
             return None
-        files = ()
+        files = body_files(row[C_MSG], self._max_size)
         if self._attachments is not None:
             try:
-                files = self._attachments(str(row[C_BID] or '')) or ()
+                have = {(name, len(data)) for name, data in files}
+                files += [f for f in self._attachments(str(row[C_BID] or '')) or ()
+                          if (f[0], len(f[1] or b'')) not in have]
             except Exception:     # noqa: BLE001 - without the file the text still goes
-                files = ()
+                pass
         data = render(row, self._own_call, self._own_bbs, files, self._max_size)
         self._sizes[n] = len(data)
         return data
@@ -336,13 +343,40 @@ class Maildrop:
         return self._sizes[n]
 
     def set_read(self, n: int) -> bool:
-        return bool(self._db.bbs_pop3_set_read(self.rows[n - 1][0]))
+        return bool(_db_call('read', self._db.bbs_pop3_set_read, self.rows[n - 1][0]))
 
     def update(self, numbers) -> list:
-        """ QUIT: the DELE marked messages; -> the BIDs changed. Raises MaildropOff (nothing changed). """
-        from sql_db.db_bbs_pop3 import DBOff
+        """ QUIT: the DELE marked messages; -> the BIDs changed. Raises MaildropOff (nothing changed). The trash
+        goes through the BBS's own bbs_trash_apply (via 'POP3', the trash log), inside the one transaction. """
         rows = [self.rows[n - 1] for n in sorted(set(numbers))]
-        try:
-            return self._db.bbs_pop3_update(rows, self.call, self.dele_mode)
-        except DBOff as ex:
-            raise MaildropOff(str(ex)) from ex
+        changed = _db_call('update', self._db.bbs_pop3_update, rows, self.call, self.dele_mode,
+                           trash_apply=self._db.bbs_trash_apply)
+        if changed is None:
+            raise MaildropOff('update')
+        return changed
+
+
+def _db_call(what: str, fnc, *args, **kwargs):
+    """ a DB call of the maildrop: an exception (DB gone, DBOff of a rolled back UPDATE) is 'DB off' -> None """
+    try:
+        return fnc(*args, **kwargs)
+    except Exception as ex:     # noqa: BLE001 - the session answers -ERR [SYS/TEMP], the server goes on
+        log_throttled(logger, logging.WARNING, ('pop3_db', what, type(ex).__name__),
+                      f'POP3: database not usable ({what}: {type(ex).__name__})')
+        return None
+
+
+def body_files(msg, max_size: int) -> list:
+    """ [(name, bytes)] of the complete 7plus files in the text of one mail (what the BBS decodes, spec 2.3);
+    an incomplete block stays text. Never raises. """
+    raw = bytes(msg or b'') if not isinstance(msg, str) else msg.encode('latin-1', 'replace')
+    if b'go_7+' not in raw:
+        return []
+    try:
+        from fnc import sevenplus
+        found = sevenplus.decode_mails([raw], max_size=max(1, int(max_size)))
+    except Exception as ex:     # noqa: BLE001 - the text goes without the file
+        log_throttled(logger, logging.WARNING, ('pop3_7plus', type(ex).__name__),
+                      f'POP3: 7plus block not decoded ({type(ex).__name__})')
+        return []
+    return [(f.name, bytes(f.data)) for f in found if f.complete and f.verified and f.data is not None]

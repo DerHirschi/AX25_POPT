@@ -835,76 +835,80 @@ def retr(h, n):
 
 
 # ===============================================================================================================
-# 3. ADAPTER - TODO DEV-BBS: bind to the real signature when DEV-BBS builds it.
-#    Everything below guesses names the spec does not fix. Only this section may change when the code exists.
+# 3. ADAPTER - bound by DEV-BBS to the code of R57 (KOORDINATION>BBS-128). Only this section is DEV-BBS's.
+#    bbs.mail_server: pop3_conn.Pop3Conn (bytes, timers, limits) around pop3_session.Pop3Session (commands);
+#    manager.make_context (what the sessions of one server share), manager.MailServers (start/stop/apply,
+#    hints, mail password and access through UserDB/mail_access.py), the facade bbs/bbs_ui_port_mailsrv.py.
 # ===============================================================================================================
+CONN_MOD = 'bbs.mail_server.pop3_conn'
+MANAGER_MOD = 'bbs.mail_server.manager'
+_STATES = {'auth': 'AUTHORIZATION', 'trans': 'TRANSACTION', 'update': 'UPDATE', 'closed': 'CLOSED'}
+
+
 def _mod(name):
     return importlib.import_module(name)
 
 
+def _clock_of(world):
+    return time.time if world.real_time else world.clock
+
+
+def _mail_security(world):
+    """ the binding of the server to the security system; world.security() is None without a security object """
+    MailSecurity = _mod(SECURITY_MOD).MailSecurity
+    return MailSecurity('pop3', clock=_clock_of(world), get_security=world.security)
+
+
 def new_context(world):
-    """ TODO DEV-BBS: the object that holds what all sessions of one server share (maildrop locks 3.6, FailLock
-        6.12, connection counts 5, revocation 6.16). Guess: a Pop3Server that is built but not started. """
-    Pop3Server = _mod(SERVER_MOD).Pop3Server
-    return Pop3Server(cfg=world.cfg, bbs_db=world.db, user_db=world.userdb, security=world.security(),
-                      clock=world.clock, call_later=world.timer.call_later, own_call=world.own_call,
-                      own_bbs=world.own_bbs)
+    """ the shared state of the sessions of one server: maildrop locks (3.6), own FailLock (6.12, in the
+        MailSecurity), TLS context, the open connections (revocation 6.16); the cfg dict is read live """
+    make_context = _mod(MANAGER_MOD).make_context
+    return make_context(world.cfg, world.db, lambda: world.userdb, _mail_security(world), world.own_call,
+                        world.own_bbs, clock=_clock_of(world))
 
 
 def new_session(h):
-    """ TODO DEV-BBS: build one Pop3Session (sans socket). It must send through h._send(bytes), close through
-        h._close(), ask for the TLS handshake through h._start_tls(), and use the fake clock / timer of the world
-        (the 1 s PASS delay is a timer of the server loop, never a sleep). """
-    Pop3Session = _mod(SESSION_MOD).Pop3Session
+    """ one Pop3Conn without a socket: sends through h._send, closes through h._close, asks for the handshake
+        through h._start_tls; the 1 s PASS delay is a timer of the world (call_later), never a sleep """
+    Pop3Conn = _mod(CONN_MOD).Pop3Conn
     w = h.world
-    return Pop3Session(server=w.context(), peer=(h.ip, h.port), send=h._send, close=h._close,
-                       start_tls=h._start_tls)
+    return Pop3Conn(w.context(), h.ip, h.port, send=h._send, close=h._close, start_tls=h._start_tls,
+                    call_later=w.timer.call_later, clock=w.clock)
 
 
 def session_start(h):
-    """ TODO DEV-BBS: the session sends the greeting (after accept / own limits of the server). """
     h.session.start()
 
 
 def session_feed(h, data: bytes):
-    """ TODO DEV-BBS: bytes received from the client """
     h.session.feed(data)
 
 
 def session_tick(h):
-    """ TODO DEV-BBS: periodic call of the server loop (idle timeouts, 5) """
-    tick = getattr(h.session, 'tick', None)
-    if tick is not None:
-        tick(h.world.clock())
+    h.session.tick(h.world.clock())
 
 
 def session_lost(h):
-    """ TODO DEV-BBS: the TCP connection broke (no QUIT) """
     h.session.connection_lost()
 
 
 def session_tls_ready(h):
-    """ TODO DEV-BBS: the server finished the handshake after STLS (4: state AUTHORIZATION again) """
     h.session.tls_ready()
 
 
 def session_state(h) -> str:
-    """ TODO DEV-BBS: 'AUTHORIZATION' | 'TRANSACTION' | 'UPDATE' | 'CLOSED' (4) """
+    """ 'AUTHORIZATION' | 'TRANSACTION' | 'UPDATE' | 'CLOSED' (4) """
     if h.closed:
         return 'CLOSED'
-    st = getattr(h.session, 'state', '')
-    st = getattr(st, 'name', st)
-    return str(st).upper()
+    return _STATES.get(h.session.state, str(h.session.state).upper())
 
 
 def tls_usable(world) -> bool:
-    """ TODO DEV-BBS: the server's view whether STLS is offered (cert+key set, key 0600, loads) """
     return bool(world.context().tls_usable())
 
 
 def patch_verify(stack, wraps=None, side_effect=None):
-    """ TODO DEV-BBS: patch the verify_password the session really calls (mail_auth.verify_password, and the name
-        imported into pop3_session if it does 'from ... import verify_password'). Returns the mock. """
+    """ the verify_password the login really calls: mail_auth imports it by name (the session has none) """
     from unittest import mock
     auth = _mod(AUTH_MOD)
     real = getattr(auth, 'verify_password')
@@ -917,8 +921,8 @@ def patch_verify(stack, wraps=None, side_effect=None):
 
 
 def revoke(world, call, what='mail_access'):
-    """ TODO DEV-BBS (6.16): the sysop switches mail_access off / changes / removes mail_pw; saved synchronously,
-        every running session of the call ends. Guess: the UserDB entry changes, then the server's revoke hook. """
+    """ 6.16: the UserDB entry changes, then the revocation hook (UserDB.mail_access.on_revoked calls the
+        manager, the manager its servers, a server its connections: here the context of the world) """
     ent = world.userdb.db[call]
     if what == 'mail_access':
         ent.mail_access = False
@@ -929,76 +933,185 @@ def revoke(world, call, what='mail_access'):
     world.context().revoke(call)
 
 
+class _WorldCfgStore:
+    """ the config store of the manager: {'pop3': world.cfg} (the world's cfg is the POP3 part of section 9) """
+    def __init__(self, world):
+        self.world = world
+        self.saves = 0
+
+    def get_CFG_mail_srv(self):
+        return {'pop3': dict(self.world.cfg)}
+
+    def set_CFG_mail_srv(self, data):
+        self.world.cfg.update(dict(data.get('pop3') or {}))
+
+    def request_save(self):
+        self.saves += 1
+
+
+class _SysopUserDB:
+    """ the sysop's way to the UserDB (UserDB/mail_access.py): FakeUserDB stands for the UserDB of an existing
+        user - the facade sets only entries that exist (the manager looks first), the UserDB saves a revocation """
+    def __init__(self, fake):
+        self._fake = fake
+
+    def get_entry(self, call, add_new=False, **_kw):
+        return self._fake.get_entry(call, add_new=False)
+
+    def save_data(self):
+        return None
+
+
+def _world_manager(world):
+    """ the MailServers of the world (one per world): cfg from the world, its DB, UserDB and security """
+    mgr = getattr(world, '_mail_manager', None)
+    if mgr is None:
+        MailServers = _mod(MANAGER_MOD).MailServers
+        mgr = MailServers(cfg_store=_WorldCfgStore(world), get_user_db=lambda: world.userdb, db=world.db,
+                          own=(world.own_call, world.own_bbs), get_security=world.security,
+                          clock=_clock_of(world), revocations=False)
+        world._mail_manager = mgr
+    return mgr
+
+
+@contextlib.contextmanager
+def _sysop_way(world, mgr):
+    """ the UserDB audits through core.security.get_security(): here the world's security """
+    from unittest import mock
+    old = mgr._get_user_db
+    mgr._get_user_db = lambda: _SysopUserDB(world.userdb)
+    try:
+        with mock.patch('core.security.get_security', return_value=world.sec):
+            yield
+    finally:
+        mgr._get_user_db = old
+
+
 def setup_hints(world) -> list:
-    """ TODO DEV-BBS (6.6): the hints of the check registered as sec.register_check('mail_servers', fnc). The
-        server (or the BBS) registers it; the adapter builds the context and calls the registered fnc. """
-    world.context()
+    """ 6.6: the hints of the check the manager registers as sec.register_check('mail_servers', fnc) """
+    _world_manager(world)
     fnc = world.sec.checks.get('mail_servers')
-    if fnc is None:
-        register = getattr(_mod(SECURITY_MOD), 'register_checks', None)
-        if register is not None:
-            register(world.sec, lambda: world.cfg)
-        fnc = world.sec.checks.get('mail_servers')
     if fnc is None:
         raise AssertionError("no sec.register_check('mail_servers', fnc) (6.6)")
     return list(fnc() or [])
 
 
+def _engine(world):
+    """ the config of the security engine as the check reads it (SecurityAPI.engine: cfg['whitelist'], rules) """
+    eng = getattr(world.sec, 'engine', None)
+    if eng is None:
+        eng = SimpleNamespace(cfg={'whitelist': {}}, rules={})
+        world.sec.engine = eng
+    return eng
+
+
+class _Rule:
+    def __init__(self, modes):
+        self.modes = modes
+        self.mode = 'ban'
+
+    def at(self, service):
+        return SimpleNamespace(mode=self.modes.get(service, self.mode))
+
+
 def set_whitelist(world, service, addresses):
-    """ TODO DEV-BBS / DEV-Security: switch the admin whitelist of a service on (6.4). """
+    """ switch the admin whitelist of a service on (6.4): the engine's cfg and FakeSecurity's own check """
     world.sec.whitelists[service] = set(addresses)
+    _engine(world).cfg['whitelist'][service] = {'enabled': True, 'list': list(addresses)}
 
 
 def set_rule_off(world, rule, service):
-    """ TODO DEV-BBS: how the check of mail_no_rule reads the rule mode (6.6). Guess: FakeSecurity.rule_modes. """
+    """ mail_no_rule reads the rule mode of the engine (rules[rule].at(service).mode) """
     world.sec.rule_modes[(rule, service)] = 'off'
+    rules = _engine(world).rules
+    rules.setdefault(rule, _Rule({})).modes[service] = 'off'
 
 
-# -- server with a real socket (integration 45-49, security 26/27)
+# -- server with a real socket (integration 45-49, security 26/27): the manager of the world runs it
 def make_server(world, **cfg):
-    """ TODO DEV-BBS: a Pop3Server with real sockets and its own loop thread (real time). """
     world.cfg.update(cfg)
-    Pop3Server = _mod(SERVER_MOD).Pop3Server
-    return Pop3Server(cfg=world.cfg, bbs_db=world.db, user_db=world.userdb, security=world.security(),
-                      own_call=world.own_call, own_bbs=world.own_bbs)
+    return _world_manager(world)
 
 
 def server_start(srv):
-    """ TODO DEV-BBS """
-    srv.start()
+    running, reason = srv.apply()
+    if not running:
+        raise AssertionError(f'POP3 server did not start: {reason}')
 
 
 def server_stop(srv):
-    """ TODO DEV-BBS: on -> off: sessions get -ERR [SYS/TEMP], listener closed (9) """
+    """ on -> off: sessions get -ERR [SYS/TEMP], listener closed (9) """
     srv.stop()
 
 
 def server_shutdown(srv):
-    """ TODO DEV-BBS: PoPT shutdown (5, bbs_shutdown order): -ERR [SYS/TEMP] server shutting down, no UPDATE """
-    srv.shutdown()
+    """ PoPT shutdown (the BBS closes the manager before the DB): -ERR [SYS/TEMP] server shutting down """
+    srv.stop()
 
 
 def server_apply(srv, **changes):
-    """ TODO DEV-BBS: config change at runtime (9): port/bind -> listener anew, running sessions stay """
-    cfg = dict(srv.cfg) if hasattr(srv, 'cfg') else {}
-    cfg.update(changes)
-    srv.apply_cfg(cfg)
+    """ config change at runtime (9): saved, then apply - port/bind: the old listener drains, a new one starts """
+    srv.cfg_store.world.cfg.update(changes)
+    srv.apply()
 
 
 # -- facade / console (6.8, 6.9, 6.16)
 def facade_call(world, cmd, **args):
-    """ TODO DEV-BBS: run a facade command of bbs/bbs_ui_port_mailsrv.py (bbs.mailsrv_set_pw, bbs.mailsrv_apply,
-        ...) as the local GUI would, with the world's security for the audit. Returns the result dict/ok. """
-    facade = _mod(FACADE_MOD)
-    return facade.run_command(cmd, args, security=world.sec, user_db=world.userdb, server=world.context(),
-                              cfg=world.cfg, who=OWN_CALL)
+    """ a facade command of bbs/bbs_ui_port_mailsrv.py as the local GUI runs it (checked arguments), with the
+        world's manager; bbs.mailsrv_apply takes changes={...} here (the facade: cfg={'pop3': {...}}). Returns a
+        dict: the result of mailsrv_apply, else {'ok': result == '', 'result': text key} """
+    from core.ui_port import COMMANDS, QUERIES
+    _mod(FACADE_MOD)
+    mgr = _world_manager(world)
+    core = SimpleNamespace(get_bbs=lambda: SimpleNamespace(mail_servers=lambda: mgr))
+    if 'changes' in args:
+        args = {'cfg': {'pop3': dict(args.pop('changes'))}}
+    entry = COMMANDS.get(cmd) or QUERIES[cmd]
+    checked = entry.check_args(dict(args))
+    try:
+        with _sysop_way(world, mgr):
+            res = entry.fnc(core, **checked)
+    finally:
+        if cmd == 'bbs.mailsrv_apply':
+            mgr.stop()                  # no BBS keeps the listener of the world
+    return res if isinstance(res, dict) else {'ok': res == '', 'result': res}
+
+
+_MAILPW_PORTS = {'radio': 'PORT', 'axip': 'AXIP', 'netrom': 'NETROM', 'telnet': 'TELNET', 'telnet_tls': 'TELNET',
+                 'console': 'PORT'}
 
 
 def run_mailpw(world, kind, inputs, logged_in_with_password=True, call=USER):
-    """ TODO DEV-BBS (6.9, item 40): the BOX command MAILPW on a connection of kind 'radio' | 'axip' | 'netrom' |
-        'telnet' (no TLS) | 'telnet_tls' | 'console'; inputs = the lines typed after MAILPW (twice the password).
-        Returns the text the user sees. Must use the KIND of the connection, never anything the user types. """
-    raise NotImplementedError('bind run_mailpw to the BOX CLI MAILPW command (DEV-BBS)')
+    """ 6.9, item 40: the BOX command MAILPW on a connection of kind 'radio' | 'axip' | 'netrom' | 'telnet' (no TLS)
+        | 'telnet_tls' | 'console'; inputs = the lines typed after MAILPW. Returns what the user sees (German).
+        The way comes from the connection (port kind, telnet_tls), never from what the user types. 'console':
+        the BOX has no console connection (the sysop at the device uses the GUI and the facade), so the dialog
+        runs with the way 'local' - the protected way of the local console (mail_auth.PROTECTED_KINDS). """
+    from unittest import mock
+    try:
+        cli_fake = importlib.import_module('cli_fake')
+    except ImportError:
+        cli_fake = importlib.import_module('tests.cli_fake')
+    c, _sent = cli_fake.make_cli('BOX', allowed=cli_fake.allowed_full('BOX') + ['MAILPW'], lang=0, call=call)
+    mgr = _world_manager(world)
+    c._bbs.mail_servers = lambda: mgr
+    conn = c._connection
+    conn.is_local_link = lambda: False
+    conn.own_port.port_kind = _MAILPW_PORTS[kind]
+    conn.telnet_tls = kind == 'telnet_tls'
+    c._user_login_passed = bool(logged_in_with_password)
+    c._parameter = []
+    out = []
+    with contextlib.ExitStack() as stack:
+        stack.enter_context(_sysop_way(world, mgr))
+        if kind == 'console':
+            stack.enter_context(mock.patch.object(c, '_mailpw_kind', return_value='local'))
+        out.append(c._cmd_box_mailpw())
+        for line in inputs:
+            if c._mailpw_pending is None:
+                break
+            out.append(c._mailpw_answer((line + '\r').encode('utf-8')))
+    return ''.join(str(x or '') for x in out)
 
 
 # ---------------------------------------------------------------------------------------------------------------

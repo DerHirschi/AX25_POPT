@@ -190,8 +190,10 @@ class TestMailSecurity(unittest.TestCase):
                     self.assertFalse(ms.admit('192.0.2.1'))
                 elif name == 'check_data':
                     self.assertFalse(ms.check_first('192.0.2.1', b'USER x\r\n'))
-                elif name in ('allow', 'allow_tx'):
-                    self.assertFalse(ms.allowed('192.0.2.1'))
+                elif name == 'allow':
+                    self.assertFalse(ms.allowed_rx('192.0.2.1'))
+                elif name == 'allow_tx':
+                    self.assertFalse(ms.allowed_tx('192.0.2.1'))
                 elif name == 'is_active':
                     self.assertFalse(ms.admit('192.0.2.1'))
                 else:

@@ -99,7 +99,7 @@ class TestLogin(unittest.TestCase):
         s = ps.Pop3Session(ctx, FAKE_IP)
         self.assertEqual(s.handle(b'USER ' + b'A' * 30).data, b'+OK\r\n')
         self.assertEqual(s.handle(b'PASS x').data, b'-ERR [AUTH] login failed\r\n')
-        self.assertEqual(ctx.sec.kinds('report')[0][2], 'protocol_garbage')
+        self.assertEqual(ctx.sec.kinds('report')[0][2], 'decode_error')
         self.assertEqual(ctx.auth.checked, [])
 
     def test_end_before_pass_and_no_login(self):
@@ -107,7 +107,7 @@ class TestLogin(unittest.TestCase):
         s = ps.Pop3Session(ctx, FAKE_IP)
         s.handle(b'USER MD1XYZ')
         s.end('closed')
-        self.assertEqual(ctx.sec.kinds('report')[-1][2:], ('protocol_garbage', {'reason': 'no_pass'}))
+        self.assertEqual(ctx.sec.kinds('report')[-1][2:], ('decode_error', {'reason': 'no_pass'}))
         ctx = context()
         s = ps.Pop3Session(ctx, FAKE_IP)
         s.end('timeout')

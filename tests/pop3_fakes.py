@@ -45,7 +45,10 @@ class FakeDB:
         self.new[msg_id] = 0
         return True
 
-    def bbs_pop3_update(self, rows, call, mode='trash'):
+    def bbs_trash_apply(self, *args, **kwargs):
+        raise AssertionError('FakeDB.bbs_pop3_update trashes by itself')
+
+    def bbs_pop3_update(self, rows, call, mode='trash', trash_apply=None):
         from sql_db.db_bbs_pop3 import DBOff
         if self.off or self.fail_update:
             raise DBOff('off')
@@ -70,6 +73,7 @@ class FakeSec:
         self.calls = []
         self.wait = wait
         self.external = True
+        self.service = 'pop3'
 
     def report(self, ip, kind, **detail):
         self.calls.append(('report', ip, kind, detail))
@@ -93,8 +97,17 @@ class FakeSec:
     def check_first(self, ip, line):
         return True
 
-    def allowed(self, ip):
+    def allowed_rx(self, ip):
         return True
+
+    def allowed_tx(self, ip):
+        return True
+
+    def whitelist_on(self):
+        return False
+
+    def rule_mode(self, rule):
+        return 'ban'
 
     def count(self, ip, rx=0, tx=0):
         pass
@@ -142,6 +155,8 @@ class FakeAuth:
 
 
 def context(db=None, sec=None, auth=None, cfg=None, tls_ready=False, locks=None):
+    """ tls_ready=True: STLS usable without files (a server-side SSLContext without a key is never used to
+        wrap here: the session tests only ask for tls_ready) """
     from bbs.mail_server.maildrop import Maildrop
     db = db if db is not None else FakeDB([row(1, '4711_MD2BBS'), row(2, '4712_MD2BBS', msg=b'.\n..x\nende\n')])
     cfg = dict({'allow_plain': False, 'max_msgs': 500, 'max_size': 2 * 1024 * 1024, 'dele_mode': 'trash',
@@ -150,7 +165,9 @@ def context(db=None, sec=None, auth=None, cfg=None, tls_ready=False, locks=None)
     def open_drop(call):
         return Maildrop(db, call, 'MD1BOX', 'MD1BOX.#NRW.DEU.EU', max_msgs=cfg['max_msgs'],
                         max_size=cfg['max_size'], dele_mode=cfg['dele_mode'])
-    ctx = Pop3Context(sec or FakeSec(), auth or FakeAuth(), open_drop, cfg, locks=locks or MaildropLocks(),
-                      tls_ready=tls_ready)
+    ctx = Pop3Context(sec or FakeSec(), auth or FakeAuth(), open_drop, cfg, locks=locks or MaildropLocks())
+    if tls_ready:
+        import ssl
+        ctx.ssl = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     ctx.db = db
     return ctx

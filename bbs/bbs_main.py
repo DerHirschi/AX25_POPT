@@ -444,7 +444,7 @@ class BBS:
         mail = getattr(self, '_mail_servers', None)
         if mail is not None:
             try:
-                mail.stop()
+                mail.close()
             except Exception as ex:
                 logger.error(self._logTag + f'Mail servers: stop failed: {ex!r}')
         passive = getattr(self, '_passive_fwd', None)

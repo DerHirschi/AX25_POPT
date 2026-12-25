@@ -9,6 +9,8 @@ allow_plain are LOCAL_FIELDS (an import keeps the local values, spec 6.15, N51).
 Normalizing: unknown keys are dropped, a value of the wrong type gives the default, numbers are clamped. A hand
 edited popt_cfg.popt never makes a listening server run into an exception.
 """
+import ipaddress
+
 CFG_KEY = 'bbs_mail_servers'
 SERVERS = ('pop3',)
 
@@ -79,3 +81,47 @@ def normalize_mail_srv_cfg(raw) -> dict:
     """ config value -> a new, valid dict with exactly the known servers and keys """
     raw = raw if isinstance(raw, dict) else {}
     return {'pop3': normalize_pop3_cfg(raw.get('pop3'))}
+
+
+def bind_ok(value) -> bool:
+    text = str(value or '').strip()
+    if text == 'localhost':
+        return True
+    try:
+        ipaddress.ip_address(text)
+    except ValueError:
+        return False
+    return True
+
+
+def check_pop3(form: dict) -> list:
+    """ the form of the tab -> [[field, text key]] of the wrong values ([] = all fine) """
+    errors = []
+    defaults = getNew_pop3_cfg()
+    for key in form:
+        if key not in defaults:
+            errors.append([key, 'mailsrv_err_key'])
+    for key in ('on', 'allow_plain'):
+        if key in form and not isinstance(form[key], bool):
+            errors.append([key, 'mailsrv_err_bool'])
+    if 'bind' in form and not bind_ok(form['bind']):
+        errors.append(['bind', 'mailsrv_err_bind'])
+    port = form.get('port', defaults['port'])
+    if not isinstance(port, int) or isinstance(port, bool) or not (port == 0 or 1024 <= port <= 65535):
+        errors.append(['port', 'mailsrv_err_port'])
+    elif form.get('on') and port == 0:
+        errors.append(['port', 'mailsrv_err_port'])
+    for key in ('tls_cert', 'tls_key'):
+        value = form.get(key, '')
+        if not isinstance(value, str) or len(value) > PATH_MAX or any(ord(c) < 0x20 for c in value):
+            errors.append([key, 'mailsrv_err_path'])
+    if bool(str(form.get('tls_cert', '')).strip()) != bool(str(form.get('tls_key', '')).strip()):
+        errors.append(['tls_key', 'mailsrv_err_tls_pair'])
+    if 'dele_mode' in form and form['dele_mode'] not in DELE_MODES:
+        errors.append(['dele_mode', 'mailsrv_err_dele'])
+    for key, (_default, low, high) in POP3_NUMBERS.items():
+        if key in form:
+            value = form[key]
+            if not isinstance(value, int) or isinstance(value, bool) or not low <= value <= high:
+                errors.append([key, 'mailsrv_err_range'])
+    return errors

@@ -107,7 +107,7 @@ class TestMaildropDB(unittest.TestCase):
                     raise RuntimeError('disk full')
             return real(query, data, commit)
         w.db._run = failing
-        with self.assertRaises(RuntimeError), self.assertLogs('PoPT', 'ERROR'):
+        with self.assertRaises(MaildropOff), self.assertLogs('PoPT', 'WARNING'):
             drop.update([1, 2])
         w.db._run = real
         self.assertEqual(flag_of(w.db, w.a), ('IN', 1))

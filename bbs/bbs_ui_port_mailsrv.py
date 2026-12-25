@@ -39,7 +39,11 @@ def _mgr(core, need=True):
     return mgr
 
 
-def _cfg():
+def _cfg(core=None):
+    """ the saved settings: from the manager's store while the BBS runs, else from POPT_CFG """
+    mgr = _mgr(core, need=False) if core is not None else None
+    if mgr is not None:
+        return mgr.cfg()
     from cfg.popt_config import POPT_CFG
     return POPT_CFG.get_CFG_mail_srv()
 
@@ -48,7 +52,7 @@ def _cfg():
 @query('bbs.mailsrv_cfg', role='admin', local_only=True)
 def _mailsrv_cfg(core):
     """ the settings of the mail servers (normalized) """
-    return _cfg()
+    return _cfg(core)
 
 
 @query('bbs.mailsrv_state', role='admin', local_only=True)
@@ -86,11 +90,11 @@ def _mailsrv_set_pw(core, call, password):
     """ the sysop sets (or with '' clears) the mail password of a user: '' or a text key; never logged """
     if len(password) > PW_MAX:
         return 'box_mailpw_long'
-    return _mgr(core).set_password(call, password, by='SYSOP', kind='gui')
+    return _mgr(core).set_password(call, password, by='gui', kind='gui')
 
 
 @command('bbs.mailsrv_set_access', role='admin', slow=True, local_only=True, result=True, key='call',
          args={'call': str, 'on': bool})
 def _mailsrv_set_access(core, call, on):
     """ mail access of a user on/off (off ends the running sessions of the call at once): '' or a text key """
-    return _mgr(core).set_access(call, on, by='SYSOP')
+    return _mgr(core).set_access(call, on, by='gui')

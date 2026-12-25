@@ -123,13 +123,26 @@ class MailSecurity:
         return self._call('check_data', self.service, norm_ip(ip), bytes(line[:256]), expect='text',
                           port_id=-1) not in (False, REFUSE)
 
-    def allowed(self, ip) -> bool:
-        """ before a send / after a receive: a ban during the session ends it """
-        ip = norm_ip(ip)
-        for name in ('allow', 'allow_tx'):
-            if self._call(name, self.service, ip) in (False, REFUSE):
-                return False
-        return True
+    def allowed_rx(self, ip) -> bool:
+        """ after a receive: a ban (or whitelist change) during the session ends it """
+        return self._call('allow', self.service, norm_ip(ip)) not in (False, REFUSE)
+
+    def allowed_tx(self, ip) -> bool:
+        """ before every send: a banned address gets nothing more """
+        return self._call('allow_tx', self.service, norm_ip(ip)) not in (False, REFUSE)
+
+    # ------------------------------------------------------------------ config of the security system (6.6)
+    def whitelist_on(self) -> bool:
+        """ the admin whitelist of this service is switched on """
+        engine = self.engine()
+        whitelist = (getattr(engine, 'cfg', None) or {}).get('whitelist') or {}
+        return bool((whitelist.get(self.service) or {}).get('enabled'))
+
+    def rule_mode(self, rule: str) -> str:
+        """ the mode of a rule for this service ('' if unknown) """
+        rules = getattr(self.engine(), 'rules', None) or {}
+        entry = rules.get(rule)
+        return str(entry.at(self.service).mode) if entry is not None else ''
 
     def count(self, ip, rx: int = 0, tx: int = 0):
         self._call('count', self.service, norm_ip(ip), rx=int(rx), tx=int(tx), port_id=-1)

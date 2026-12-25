@@ -19,8 +19,11 @@ PW = 'geheim-beispiel'
 
 
 def start(ctx, **cfg):
+    """ the server and its sessions share one cfg dict (as the manager builds them) """
+    ctx.cfg.update(cfg)
     for n in PORTS:
-        server = Pop3Server(dict({'on': True, 'bind': '127.0.0.1', 'port': 10093 + n}, **dict(ctx.cfg, **cfg)), ctx)
+        ctx.cfg.update({'on': True, 'bind': '127.0.0.1', 'port': 10093 + n})
+        server = Pop3Server(ctx.cfg, ctx)
         ok, reason = server.start()
         if ok:
             return server, 10093 + n
@@ -43,6 +46,8 @@ class Base(unittest.TestCase):
         self.ctx = context(db=self.db, sec=self.sec)
 
     def serve(self, **cfg):
+        if 'tls_cert' in cfg:                       # the TLS context is the context's (built from its cfg)
+            self.ctx = context(db=self.db, sec=self.sec, cfg=cfg)
         self.server, self.port = start(self.ctx, **cfg)
         self.addCleanup(self.server.stop)
         return self.server
@@ -139,7 +144,7 @@ class TestPoplib(Base):
 
     def test_idle_timeout(self):
         self.serve(idle_auth=60)
-        self.server._cfg['idle_auth'] = 0.3          # shortened for the test
+        self.ctx.cfg['idle_auth'] = 0.3              # shortened for the test (the sessions read it live)
         pop = self.client()
         self.assertTrue(self.wait_for(lambda: self.server.status()['clients'] == 0, 3))
         self.assertEqual(self.sec.kinds('report')[-1][2:], ('tcp_connect', {'reason': 'no_login'}))
@@ -164,7 +169,7 @@ class TestPoplib(Base):
     def test_ban_during_session(self):
         self.serve()
         pop = self.client()
-        self.sec.allowed = lambda ip: False
+        self.sec.allowed_rx = lambda ip: False
         with self.assertRaises((poplib.error_proto, OSError, EOFError)):
             pop.noop()
 
@@ -196,7 +201,8 @@ class TestPoplib(Base):
         pop.user('MD1XYZ')
         pop.pass_(PW)
         self.ctx.auth.allowed = False
-        server._last_recheck = 0
+        for conn in list(server._conns):
+            conn._checked = 0                        # the 30 s backstop is due now
         self.assertEqual(pop.file.readline(), b'-ERR [AUTH] access revoked\r\n')
 
     def test_drain_keeps_sessions(self):

@@ -1,7 +1,7 @@
 """
 POP3 state machine without sockets (RFC 1939, RFC 2449 CAPA, RFC 2595 STLS; doc/protokolle/bbs_pop3.md 3, 4).
-Tk-free. handle() runs in the worker thread of the server (a hash and the DB may take time), one command of a
-session at a time, in order; the server thread only reads, writes and keeps the timers.
+Tk-free. The byte side (lines, limits, timers) is pop3_conn.Pop3Conn; handle() runs in its thread (the worker
+of the server: a hash and the DB may take time), one command of a session at a time, in order.
 
     reply = session.handle(line)        # line: bytes without CRLF
     reply.data, reply.close, reply.delay, reply.starttls
@@ -11,11 +11,13 @@ delay: seconds after the receipt of the line before the answer may go (PASS: 1 s
 import logging
 import re
 import threading
+import time
 from collections import namedtuple
 
 from bbs.mail_server import mail_auth
 from bbs.mail_server.maildrop import MaildropOff, dot_stuff, top_lines
-from bbs.mail_server.mail_net import is_local
+from bbs.mail_server.mail_net import host, is_local
+from bbs.mail_server.mail_tls import tls_context
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 
@@ -27,6 +29,9 @@ MAX_ERRORS = 5
 TOP_MAX = 10000
 PASS_DELAY = 1.0
 USER_RE = re.compile(r'^[A-Za-z0-9-]{1,12}$')
+# scanner patterns of 3.2.6 (USER no call, end before PASS): the event of the security system for undecodable
+# input (SECURITY>BBS-56: there is no event 'protocol_garbage')
+GARBAGE_KIND = 'decode_error'
 
 GREETING = b'+OK PoPT POP3 ready\r\n'
 E_LOGIN = '-ERR [AUTH] login failed'
@@ -80,15 +85,34 @@ class MaildropLocks:
 
 
 class Pop3Context:
-    """ what the sessions of one server share """
+    """ what the sessions of one server share: the security binding, the login check, the maildrop, the config
+    (read live), the maildrop locks (shared with a drained server), the TLS context and the running connections
+    (revocation 6.16). revoke() and the connections run in one thread (the worker of the server). """
 
-    def __init__(self, sec, auth, open_maildrop, cfg: dict, locks=None, tls_ready=False):
+    def __init__(self, sec, auth, open_maildrop, cfg: dict, locks=None, clock=time.time):
         self.sec = sec                          # mail_security.MailSecurity('pop3')
         self.auth = auth                        # mail_auth.MailAuth
         self.open_maildrop = open_maildrop      # (call) -> maildrop.Maildrop, raises MaildropOff
         self.cfg = cfg
+        self.clock = clock
         self.locks = locks if locks is not None else MaildropLocks()
-        self.tls_ready = bool(tls_ready)
+        self.ssl, self.tls_reason = tls_context(str(cfg.get('tls_cert', '') or ''), str(cfg.get('tls_key', '') or ''))
+        self.conns = set()                      # pop3_conn.Pop3Conn objects still open
+
+    @property
+    def tls_ready(self) -> bool:
+        return self.ssl is not None
+
+    def tls_usable(self) -> bool:
+        return self.ssl is not None
+
+    def revoke(self, call: str) -> int:
+        """ access off / password changed (6.16): the sessions of this base call end at once, without UPDATE """
+        call = mail_auth.base_call(call)
+        hit = [c for c in list(self.conns) if call and c.session.call == call]
+        for conn in hit:
+            conn.revoke()
+        return len(hit)
 
 
 class Pop3Session:
@@ -208,7 +232,7 @@ class Pop3Session:
             self.user = '?'
             if not self.user_garbage:
                 self.user_garbage = True
-                self.ctx.sec.report(self.ip, 'protocol_garbage', reason='user')
+                self.ctx.sec.report(self.ip, GARBAGE_KIND, reason='bad_user')
         return _reply(_ok())                # always +OK: no user enumeration
 
     def _pass(self, rest: bytes) -> Reply:
@@ -229,6 +253,7 @@ class Pop3Session:
 
     def _fail(self, call: str, reason: str, count=True) -> Reply:
         self.login_fails += 1
+        logger.info(f"POP3: login {call if call != '?' else '-'} from {host(self.ip)} refused")
         if count:
             self.ctx.sec.login_fail(self.ip, call if call != '?' else '', reason, attempt=self.login_fails)
         if self.login_fails >= MAX_LOGIN_FAILS:
@@ -243,8 +268,7 @@ class Pop3Session:
             # a wait (or a failing check): the password is not checked, nothing more is counted
             return self._fail(call, 'wait', count=False)
         if call == '?' or password is None:
-            from ax25.ax25_ports.telnet.telnet_auth import dummy_verify
-            dummy_verify(password or '')
+            mail_auth.dummy_verify(password or '')
             return self._fail(call, mail_auth.R_UNKNOWN if call == '?' else mail_auth.R_PASSWORD)
         ok, reason = self.ctx.auth.check(call, password)
         if not ok:
@@ -264,6 +288,7 @@ class Pop3Session:
                           f'POP3: maildrop not readable ({type(ex).__name__})')
             return _reply(E_NO_DROP)
         sec.login_ok(self.ip, call)
+        logger.info(f'POP3: login {call} from {host(self.ip)} ok')
         self.call, self.drop, self.state, self.logged_in = call, drop, TRANSACTION, True
         self.fingerprint = self.ctx.auth.fingerprint(call)
         count = len(drop)
@@ -375,8 +400,8 @@ class Pop3Session:
             self.ctx.locks.give(self.call, self)
         if not self.logged_in and not self.reported:
             self.reported = True
-            if self.user and not self.pass_seen:
-                self.ctx.sec.report(self.ip, 'protocol_garbage', reason='no_pass')
+            if self.user and not self.pass_seen and not self.user_garbage:
+                self.ctx.sec.report(self.ip, GARBAGE_KIND, reason='no_pass')
             elif reason == 'timeout' and not self.pass_seen:
                 self.ctx.sec.report(self.ip, 'tcp_connect', reason='no_login')
         self.state = CLOSED

@@ -11,8 +11,7 @@ try; the password goes only into the command argument 'password' (the facade red
 import tkinter as tk
 from tkinter import ttk
 
-from bbs.mail_server.cfg_apply import check_pop3
-from cfg.mail_srv_cfg import POP3_NUMBERS, getNew_pop3_cfg
+from cfg.mail_srv_cfg import POP3_NUMBERS, check_pop3, getNew_pop3_cfg
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab
 from gui.bbs_gui.bbs_settings.bbs_link import when_done
