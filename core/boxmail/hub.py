@@ -4,21 +4,24 @@ process, the GUI reads over the facade (core/boxmail/boxmail_ui_port.py) and is 
 
     attach(core)                    the core's start: one hub, its switch read from the config
     boxmail_tap(conn, kind, data)   the connections' QSO RX/TX path (kind 'RX' / 'TX', data bytes): while the hub
-                                    is off or not attached only one flag check; never raises (throttled log)
-    tick()                          the core's 1 s round: settles finished reads, follows the switch
+                                    is off or not attached only one flag check; on: one append to a bounded queue
+                                    (Q_MAX, a drop is counted and logged throttled); never raises
+    tick()                          the core's 1 s round: decodes and parses the queue in its order, settles
+                                    finished reads, follows the switch
     detach()                        the core's end
 
 The switch is the GUI parameter gui_parm_boxmail_on (missing = on): read in tick, not per frame. Stored as before:
 data/userdata/<CALL>/boxmail (core.boxmail.store, same files and paths). Only boxes we connected to are observed (an
 incoming station is no box, security hunt r42). boxmail_changed carries own and box only, no text, at most once
 per CHANGED_GAP_S per box (the GUI reads the box again then).
-Thread rule: the tap runs in the port thread, tick and the reads in the core tasker / worker: one lock around the
-observer and the stores. Tk-free (Python >= 3.8).
+Thread rule: the tap runs in the port / L4 thread and only appends; decoding and parsing run in tick (core tasker),
+the reads in the worker: one lock around the observer and the stores, one short lock for the queue. Tk-free (Python >= 3.8).
 """
 import logging
 import os
 import threading
 import time
+from collections import deque
 
 from cfg.cfg_fnc import is_safe_call_dirname
 from cfg.constant import CFG_data_path, CFG_usertxt_path
@@ -30,6 +33,7 @@ from core.boxmail.store import BoxMailStore, root_for
 
 CFG_KEY = 'gui_parm_boxmail_on'
 CHANGED_GAP_S = 2.0             # boxmail_changed: at most once per box in this time
+Q_MAX = 2000                    # tap items waiting for the tick (about 2 s of busy QSO data)
 PENDING_MAX = 64                # boxes waiting for their boxmail_changed
 
 _HUB = None                     # the attached hub; None = the tap does nothing
@@ -58,6 +62,9 @@ class BoxMailHub:
         self._last_sent = {}            # (own, box) -> clock of the last boxmail_changed
         self._pending = {}              # (own, box) -> True: a change waiting for its gap
         self.on = False
+        self._q_lock = threading.Lock()
+        self._q = deque()
+        self.dropped = 0                    # tap items dropped because the queue was full
         self.observer = BoxMailObserver(self.store_for, enabled=lambda: self.on)
         self.refresh_switch()
 
@@ -88,17 +95,33 @@ class BoxMailHub:
         ent = getattr(conn, 'user_db_ent', None)
         if ent:
             enc = str(getattr(ent, 'Encoding', '') or 'UTF-8')
-        try:
-            text = bytes(data).decode(enc, 'ignore')
-        except LookupError:
-            text = bytes(data).decode('UTF-8', 'ignore')
-        own, box, key = str(conn.my_call_str), str(conn.to_call_str), conn.ch_index
-        with self._lock:
-            if kind == 'RX':
-                self.observer.feed_rx(key, own, box, text)
+        item = (conn.ch_index, str(conn.my_call_str), str(conn.to_call_str), kind == 'RX', enc, bytes(data))
+        with self._q_lock:                  # only this append in the RX/TX thread (DEV-NetRom, R62b)
+            if len(self._q) >= Q_MAX:
+                self.dropped += 1
+                dropped = True
             else:
-                self.observer.feed_tx(key, own, box, text)
-            self._note_change()
+                self._q.append(item)
+                dropped = False
+        if dropped:
+            log_throttled(logger, logging.WARNING, 'boxmail_hub_q_full',
+                          f"Box mail: queue full ({Q_MAX}), data dropped ({self.dropped} so far)")
+
+    def _drain(self):
+        """ core tasker: decode and parse what the tap queued, in its order (RX/TX per connection kept) """
+        with self._q_lock:
+            items, self._q = self._q, deque()
+        for key, own, box, rx, enc, raw in items:
+            try:
+                text = raw.decode(enc, 'ignore')
+            except LookupError:
+                text = raw.decode('UTF-8', 'ignore')
+            with self._lock:
+                if rx:
+                    self.observer.feed_rx(key, own, box, text)
+                else:
+                    self.observer.feed_tx(key, own, box, text)
+                self._note_change()
 
     def _note_change(self):
         """ under the lock: a new change of the observer waits for its boxmail_changed """
@@ -112,6 +135,7 @@ class BoxMailHub:
     # ------------------------------------------------------------------ round (core tasker)
     def tick(self):
         self.refresh_switch()
+        self._drain()
         with self._lock:
             if self.on:
                 self.observer.tick()
