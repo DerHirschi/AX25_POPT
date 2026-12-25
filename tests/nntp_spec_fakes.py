@@ -385,10 +385,10 @@ class Client:
 
 
 # ===============================================================================================================
-# 3. ADAPTER - TODO DEV-BBS: bind to the real code (spec header "Code (planned)"). Only this section is DEV-BBS's.
-#    Guessed after the POP3 server: nntp_conn.NntpConn (bytes, timers, limits) around nntp_session.NntpSession,
-#    a context of the server (the shared group cache, sessions per call, render budget) like manager.make_context,
-#    the server thread of POP3 (manager.MailServers, block 'nntp' of bbs_mail_servers).
+# 3. ADAPTER - bound to the real code by DEV-BBS (KOORDINATION>BBS-143). Only this section is DEV-BBS's.
+#    nntp_conn.NntpConn (bytes, timers, limits) around nntp_session.NntpSession, manager.make_nntp_context (the
+#    news feed with the shared group cache, sessions per call), the server thread of POP3 (nntp_server.NntpServer,
+#    started by manager.MailServers.apply(server='nntp'), block 'nntp' of bbs_mail_servers).
 # ===============================================================================================================
 MANAGER_MOD = 'bbs.mail_server.manager'
 SECURITY_MOD = 'bbs.mail_server.mail_security'
@@ -422,6 +422,11 @@ def new_session(h):
 
 
 def session_start(h):
+    """ the server's accept step first (6.2: admit before the greeting, pop3_server._accept), then the greeting """
+    if not h.world.context().sec.admit(h.ip):
+        h.session.connection_lost()
+        h.closed = True
+        return
     h.session.start()
 
 
@@ -492,6 +497,24 @@ def revoke(world, call, what='mail_access'):
     world.context().revoke(call)
 
 
+class _NntpServerHandle:
+    """ the NNTP part of a MailServers: apply() -> (running, reason) of the NNTP server """
+    def __init__(self, mgr):
+        self.mgr = mgr
+
+    def apply(self):
+        return self.mgr.apply(server='nntp')
+
+    def stop(self):
+        self.mgr.stop()
+
+    def shutdown(self):
+        self.mgr.stop()
+
+    def __getattr__(self, name):
+        return getattr(self.mgr, name)
+
+
 def make_server(world, port):
     """ the NNTP listener of the world on 127.0.0.1:port (the POP3 server thread, 2.1) -> object with
         apply() -> (running, reason), stop(), shutdown() """
@@ -504,7 +527,7 @@ def make_server(world, port):
                           own=(world.own_call, world.own_bbs), get_security=world.security,
                           clock=_clock_of(world), revocations=False)
         world._nntp_manager = mgr
-    return mgr
+    return _NntpServerHandle(mgr)
 
 
 class _NntpCfgStore:
