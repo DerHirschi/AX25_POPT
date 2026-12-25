@@ -156,6 +156,8 @@ IMPORT_PURE = frozenset((
     'UserDB.userdb_fields', 'UserDB.rights_values',         # window field lists, rights tab values (USERDB-72)
     'UserDB.peer_params_model', 'UserDB.peer_params_view',  # peer parameter records and their text (USERDB-72)
     'core.rights_notes',                                    # notes of the rights editors, F-RM1 sets (USERDB-72)
+    'core.rights', 'core.rights.roles', 'core.rights.identity', 'core.rights.caps',   # the rights model; shared
+    'core.rights.policy', 'core.rights.registry', 'core.rights.legacy',               # registry in a holder (R59)
 ))
 IMPORT_ALLOWED = IMPORT_ALLOWED_LEGACY | IMPORT_PURE
 IMPORT_ALLOWED_PREFIXES = ('core.ui_port', 'cfg.string_tab', 'cfg.schema')    # facade, texts, schemas

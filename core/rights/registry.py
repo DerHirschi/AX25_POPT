@@ -4,7 +4,6 @@ Rights registry (PLAN_RECHTE 2.3): every right has a name, a service and a minim
 Fail closed: a right that is not registered needs 'admin' (get()) and is in no role table (policy).
 There is no 'all' placeholder: 'admin' gets every registered right except the explicit_only ones.
 """
-import threading
 from typing import NamedTuple
 
 from core.rights.roles import ROLES
@@ -179,18 +178,14 @@ def default_registry() -> RightsRegistry:
     return reg
 
 
-_SHARED = None
-_SHARED_LOCK = threading.Lock()
+_SHARED = {}     # R59: holder of the shared registry, filled at the first use (no lock, no state at import)
 
 
 def shared_registry() -> FrozenRegistry:
     """ R55 F2: the default registry, built once per process and read only (was ~101 Rights per manager,
-    3 managers per connection). default_registry() still gives a fresh registry one may extend. """
-    global _SHARED
-    reg = _SHARED
+    3 managers per connection). default_registry() still gives a fresh registry one may extend.
+    Two threads building at once: dict.setdefault is atomic, both get the same object (the other one is dropped). """
+    reg = _SHARED.get('reg')
     if reg is None:
-        with _SHARED_LOCK:
-            if _SHARED is None:
-                _SHARED = FrozenRegistry(default_registry().rights())
-            reg = _SHARED
+        reg = _SHARED.setdefault('reg', FrozenRegistry(default_registry().rights()))
     return reg

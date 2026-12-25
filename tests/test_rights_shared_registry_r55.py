@@ -1,8 +1,11 @@
 """ R55 F2: one read-only rights registry per process instead of one per PRPRightsManager (3 per connection). """
+import threading
+import time
 import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from core.rights import registry as registry_mod
 from core.rights import Right, RightsRegistry, FrozenRegistry, default_registry, shared_registry
 from core.rights.legacy import role_tab_from_levels
 from UserDB.rights_manager import PRPRightsManager
@@ -62,6 +65,30 @@ class TestSharedRegistry(unittest.TestCase):
                                  b.get_allowed_cli_commands(call, 'NODE', auth))
                 for right in ('QUIT', 'BBS', 'prp.admin', 'md.unknown'):
                     self.assertEqual(a.is_cli_right(call, right, auth), b.is_cli_right(call, right, auth))
+
+
+class TestSharedRegistryThreads(unittest.TestCase):
+    """ R59: the holder has no lock; threads building at the same first use still get one object """
+    def test_one_object_for_threads_at_first_use(self):
+        real = registry_mod.default_registry
+
+        def slow():
+            time.sleep(0.05)        # every thread builds before any stores
+            return real()
+        barrier, got = threading.Barrier(8), []
+
+        def run():
+            barrier.wait()
+            got.append(registry_mod.shared_registry())
+        with patch.dict(registry_mod._SHARED, clear=True), patch.object(registry_mod, 'default_registry', slow):
+            threads = [threading.Thread(target=run) for _ in range(8)]
+            for t in threads:
+                t.start()
+            for t in threads:
+                t.join(5)
+            self.assertEqual(len(got), 8)
+            self.assertEqual(len({id(r) for r in got}), 1)
+            self.assertIs(got[0], registry_mod.shared_registry())
 
 
 if __name__ == '__main__':
