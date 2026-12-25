@@ -293,6 +293,11 @@ class TkUiCollector:
         """ S2 (DEV-BBS, PRIO 88): the attachment snapshots are dirty; windows read bbs.attach_* themselves """
         return None
 
+    def _ev_boxmail_changed(self, f: dict):
+        """ S2 (DEV-BBS, R62b): a box mail list of the core's hub changed; the box mail window reads boxmail.*
+        itself """
+        return None
+
     def _ev_station_dump_done(self, f: dict):
         """ S2 (DEV-Core): answer to station.dump; the station monitor shows the path itself """
         return None

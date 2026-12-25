@@ -68,6 +68,7 @@ KINDS = {
     'bbs_msg_saved':   ('mid', 'sent'),                     # S2 (DEV-BBS): answer to bbs.msg_save/msg_send
     'stats_ready':     ('kind', 'provider'),                # S2 (DEV-Statistik): a stats.cached refresh is done
     'station_dump_done': ('call', 'path', 'error'),         # S2: answer to station.dump (local windows only)
+    'boxmail_changed': ('own', 'box'),                      # S2 (DEV-BBS, R62b): a box mail list changed
 }
 
 # kind -> field that makes up the coalesce key (None: one per kind)

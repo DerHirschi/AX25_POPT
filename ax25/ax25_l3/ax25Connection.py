@@ -40,6 +40,7 @@ from prp import PRPremote
 from ax25.ax25_ft.ax25FileTransfer import FileTransport, ft_rx_header_lookup, ft_discard_rx
 from ax25.ax25_comp.conn_comp import ConnComp, default_family as comp_default_family, station_allows
 from fnc.loc_fnc import locator_distance
+from core.boxmail.hub import boxmail_tap
 
 # AXIP links (no shared radio channel): floor of the initial round trip time (T1 = 3 x IRTT) and
 # upper limit of the automatic T2, both in the units of calc_irtt (IRTT ms, T2 s). Live test 2026-12-20.
@@ -1767,6 +1768,7 @@ class AX25Conn:
         """ to QSO (TX-Echo)"""
         if self.ft_obj or self.pipe or self.app_bind is not None:
             return
+        boxmail_tap(self, 'TX', data)       # R62b: the core's box mail hub (one flag check while off)
         self.rx_tx_buf_guiData.buffer_write(
             ('TX', data)
         )
@@ -1776,6 +1778,7 @@ class AX25Conn:
         """ to QSO (RX Date to QSO)"""
         if self.ft_obj or self.pipe or self.app_bind is not None:
             return
+        boxmail_tap(self, 'RX', data)       # R62b: the core's box mail hub (one flag check while off)
         self.rx_tx_buf_guiData.buffer_write(
             ('RX', data)
         )
