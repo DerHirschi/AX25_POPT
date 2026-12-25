@@ -162,6 +162,23 @@ def install(delay=None):
         pass
     _state['installed'] = True
     atexit.register(report)
+    _report_on_term()
+
+
+def _report_on_term():
+    """ a run cut off by 'timeout' (SIGTERM, the smoke test at 200/500 ms) reports too, then ends as it would """
+    import signal
+    if threading.current_thread() is not threading.main_thread():
+        return
+    old = signal.getsignal(signal.SIGTERM)
+
+    def on_term(signum, frame):
+        report()
+        if callable(old):
+            old(signum, frame)
+        else:
+            os._exit(128 + signum)
+    signal.signal(signal.SIGTERM, on_term)
 
 
 def sites() -> dict:
@@ -170,6 +187,9 @@ def sites() -> dict:
 
 
 def report(out=None):
+    if _state.get('reported'):
+        return                          # once: SIGTERM, then atexit
+    _state['reported'] = True
     out = out or sys.stdout
     got = sites()
     calls = sum(c for c, _t in got.values())

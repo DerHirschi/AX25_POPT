@@ -53,6 +53,15 @@ class TestLatencyProbe(unittest.TestCase):
         gui_s = float([ln for ln in res.stdout.splitlines() if ln.startswith('GUI_S')][0].split()[1])
         self.assertGreaterEqual(gui_s, 0.2)                # two round trips of 100 ms
 
+    def test_reports_when_cut_off_by_sigterm(self):
+        """ the smoke test at 200/500 ms runs into 'timeout' (SIGTERM): the lines come anyway, once """
+        script = SCRIPT + 'import os, signal; os.kill(os.getpid(), signal.SIGTERM); time.sleep(5)\n'
+        env = dict(os.environ, POPT_LOG_LEVEL='WARNING', POPT_FUNK_LATENCY_MS='0')
+        res = subprocess.run([sys.executable, '-c', script], cwd=ROOT, env=env, stdout=subprocess.PIPE,
+                             stderr=subprocess.STDOUT, universal_newlines=True, timeout=120)
+        self.assertEqual(res.returncode, 128 + 15, res.stdout[-2000:])
+        self.assertEqual(res.stdout.count('LATENCY_PROBE '), 1)
+
     def test_off_without_the_variable(self):
         res = run(None)
         self.assertNotEqual(res.returncode, 0)             # the script asserts the probe is installed
