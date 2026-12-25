@@ -59,10 +59,39 @@ class TestEntries(unittest.TestCase):
         (kind, label, enabled, cb), = _lines({'state': 'err', 'on': False, 'peer_can': False, 'error': 'x'})
         self.assertEqual((label, enabled), (tr('qcomp_no_peer'), False))
 
-    def test_uds_greyed(self):
+    def test_uds_greyed_without_call(self):
         (kind, label, enabled, cb), = object_lines(qm.uds_entries(tr), lambda x: x)
         self.assertFalse(enabled)
-        self.assertIn('UDS1', label)
+        self.assertEqual(label, 'User-DB synchronisieren')
+
+
+class TestUdsSync(unittest.TestCase):
+    """ R65: the entry opens the UserDB sync window (open_sync_window(root, call)) of the call on the channel,
+        read from the snapshot 'channels'; without a call (no connection) it stays greyed """
+
+    def entries(self, row, ch_id=2):
+        root = SimpleNamespace()
+        with mock.patch.object(qm, 'core_query_then', side_effect=lambda o, n, done, **a: done(True, '', None)), \
+                mock.patch.object(qm, 'channel_snap', return_value=row) as snap:
+            ents = qm.QsoCompMenu(root, tr).entries(ch_id)
+        return root, ents, snap
+
+    def test_active_with_a_call(self):
+        root, ents, snap = self.entries({'to_call': 'MD2ABC-3'})
+        self.assertEqual(snap.call_args.args[1], 2)
+        (kind, label, enabled, cb), = object_lines([ents[-1]], lambda x: x)
+        self.assertTrue(enabled)
+        with mock.patch('gui.UserDB.guiUserDBsync.open_sync_window') as opened:
+            cb()
+        opened.assert_called_once_with(root, 'MD2ABC-3')
+
+    def test_counter_check_without_call(self):
+        for row in (None, {'to_call': ''}):
+            _root, ents, _snap = self.entries(row)
+            self.assertFalse(object_lines([ents[-1]], lambda x: x)[0][2], row)
+        _root, ents, snap = self.entries({'to_call': 'MD2ABC'}, ch_id=0)       # channel 0: no connection
+        self.assertFalse(object_lines([ents[-1]], lambda x: x)[0][2])
+        snap.assert_not_called()
 
     def test_texts_all_languages(self):
         for key, row in STR_TABLE_QSOMENU.items():

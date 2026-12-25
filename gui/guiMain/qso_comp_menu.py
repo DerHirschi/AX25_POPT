@@ -5,10 +5,11 @@ Only over the facade (core/ui_port/comp_port.py): conn.comp_state (query) when t
 access to the core. A refusal of the core comes back as a short line in the QSO window of that channel.
 
     comp_entries(state, tr, switch) -> menu entries (gui/gui_classes/row_menu_model.object_lines), Tk-free
-    uds_entries(tr, sync=None)      -> the User-DB sync entry; greyed out until PRIO 91 (UDS1) brings a facade
+    uds_entries(tr, sync=None)      -> the User-DB sync entry: opens the UserDB sync window of the channel's call
+                                       (gui/UserDB/guiUserDBsync.open_sync_window, R65); greyed out without a call
     QsoCompMenu(root_cl, tr).entries(ch_id) -> both, for guiMain_Utilities._qso_menu_entries
 """
-from gui.guiMain.ui_access import core_call_result, core_query_then
+from gui.guiMain.ui_access import channel_snap, core_call_result, core_query_then
 
 BUSY_STATES = ('ask', 'tx', 'rx')       # switching under way: no second switch
 
@@ -59,4 +60,15 @@ class QsoCompMenu:
     def entries(self, ch_id) -> list:
         ch_id = int(ch_id or 0)
         return (comp_entries(self._state(ch_id), self._tr, lambda on: self.switch(ch_id, on))
-                + uds_entries(self._tr))
+                + uds_entries(self._tr, self._sync(ch_id)))
+
+    def _sync(self, ch_id):
+        """ R65: open the UserDB sync window for the call on the channel; None (greyed) without a call """
+        call = str((channel_snap(self._root, ch_id) or {}).get('to_call', '') or '') if ch_id else ''
+        if not call:
+            return None
+
+        def open_window():
+            from gui.UserDB.guiUserDBsync import open_sync_window
+            open_sync_window(self._root, call)
+        return open_window

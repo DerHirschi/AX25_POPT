@@ -1,6 +1,6 @@
 """
 Texts of the QSO window's right-click menu: online compression of the connection (PRIO 92a, facade conn.comp_state /
-conn.comp_set) and the User-DB sync entry (PRIO 92b, active with UDS1). DEV-GUI-2, R64. R65: the hint for a call not proven yet (call_unproven). Complete rows: DE, EN, NL,
+conn.comp_set) and the User-DB sync entry (PRIO 92b; R65: opens the sync window of the channel's call). DEV-GUI-2, R64. R65: the hint for a call not proven yet (call_unproven). Complete rows: DE, EN, NL,
 FR, CZ, PL, PT, IT, RU, UA, ESP. Placeholder {} keeps its place in every language.
 """
 
@@ -41,12 +41,9 @@ STR_TABLE_QSOMENU = {
         'Compressão recusada: {}', 'Compressione rifiutata: {}', 'Сжатие отклонено: {}',
         'Стиснення відхилено: {}', 'Compresión rechazada: {}'),
     'qmenu_uds_sync': (
-        'User-DB synchronisieren (kommt mit UDS1)', 'Sync User DB (comes with UDS1)',
-        'User-DB synchroniseren (komt met UDS1)', 'Synchroniser la base utilisateurs (arrive avec UDS1)',
-        'Synchronizovat User-DB (přijde s UDS1)', 'Synchronizuj User-DB (pojawi się z UDS1)',
-        'Sincronizar User-DB (chega com UDS1)', 'Sincronizza User-DB (arriva con UDS1)',
-        'Синхронизировать User-DB (появится с UDS1)', 'Синхронізувати User-DB (з’явиться з UDS1)',
-        'Sincronizar User-DB (llega con UDS1)'),
+        'User-DB synchronisieren', 'Sync User DB', 'User-DB synchroniseren', 'Synchroniser la base utilisateurs',
+        'Synchronizovat User-DB', 'Synchronizuj User-DB', 'Sincronizar User-DB', 'Sincronizza User-DB',
+        'Синхронизировать User-DB', 'Синхронізувати User-DB', 'Sincronizar User-DB'),
     'call_unproven_tip': (
         'Rufzeichen, Name und Typ stammen aus der Knoten-Antwort und sind unbestätigt',
         'Call, name and type come from the node answer and are not confirmed',
