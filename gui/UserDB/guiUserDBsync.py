@@ -373,11 +373,14 @@ class UserDBSyncWindow(PoPTToplevel):
         ttk.Label(dlg, text=self._getTabStr(text_key), wraplength=520, justify='left').pack(padx=12, pady=(10, 6),
                                                                                            anchor='w')
         var = tk.StringVar(dlg)
-        entry = ttk.Entry(dlg, textvariable=var, width=70)
+        # exportselection off (R65 GUI-2, bug hunt 155): a selected key does not go into the X selection (middle-click
+        # paste); only an explicit copy (Ctrl+C, menu) puts it on the clipboard
+        entry = ttk.Entry(dlg, textvariable=var, width=70, exportselection=False)
         entry.pack(padx=12, pady=4)
         row = ttk.Frame(dlg)
         row.pack(pady=(6, 10))
         dlg.protocol('WM_DELETE_WINDOW', lambda: (var.set(''), self._close_key_dialog()))
+        dlg.bind('<Escape>', lambda _e: (var.set(''), self._close_key_dialog()))   # bug hunt 155: Esc closes
         self._key_dialog = dlg
         return dlg, var, entry, row
 
@@ -395,6 +398,8 @@ class UserDBSyncWindow(PoPTToplevel):
             var.set('')
             self._close_key_dialog()
         ttk.Button(row, text=self._getTabStr('OK'), command=close).pack()
+        dlg.bind('<Return>', lambda _e: close())          # bug hunt 155: Enter closes the shown key
+        dlg.bind('<KP_Enter>', lambda _e: close())
 
     def _key_entry_dialog(self):
         dlg, var, entry, row = self._key_box('sync_win_key_set', 'sync_win_key_enter')
