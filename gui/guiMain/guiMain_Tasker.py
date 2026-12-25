@@ -10,11 +10,11 @@ from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab
 from classes.CLbuffers import ListBuffer
 from gui.guiMain import incoming_mode
+from gui.guiMain import sound_access
 from gui.guiMain import tasker_profile
 from gui.guiMain.ui_access import snapshot
 from gui.guiMain.tk_gc import MainThreadGC
 from gui import guiNotifyPopup
-from sound.popt_sound import SOUND
 
 
 class GuiTasker:
@@ -287,13 +287,11 @@ class GuiTasker:
             # R62b: the main window object - its client asks notify.popup_take, the popup opens on main_win
             self.add_tasker_q(guiNotifyPopup.tasker, self._gui_root)
 
-            if SOUND.master_sound_on:
-                # TODO Sound Task
-                # self._gui_root.rx_beep_sound()
+            sound = sound_access.state(self._gui_root)      # R63 S2: snapshot sound.state of the core
+            if sound['sound_on']:
                 self.add_tasker_q(self._gui_root.rx_beep_sound)
-                if SOUND.master_sprech_on:
+                if sound['speech_on']:
                     self.add_tasker_q(self._gui_root.check_sprech_ch_buf)
-                    # self._gui_root.check_sprech_ch_buf()
 
             #####################
             self._non_non_prio_task_timer = time.time() + self._parm_non_non_prio_task_timer
