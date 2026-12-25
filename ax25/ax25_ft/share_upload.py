@@ -27,13 +27,11 @@ import threading
 import time
 import weakref
 
-from cfg.constant import CFG_data_path
 from cfg.ft_cfg import base_call
 from cfg.logger_config import logger
 from ax25.ax25_ft.ft_rx_guard import RxFile, MAX_COLLISIONS, REASON_STORE
-from ax25.ax25_ft.share_area import ShareArea, visible_name
+from ax25.ax25_ft.share_area import UPLOAD_ROOT, ShareArea, visible_name  # noqa: F401 - UPLOAD_ROOT kept here
 
-UPLOAD_ROOT = os.path.join(CFG_data_path, 'ft_share_upload')
 GRANT_WAIT_S = 120              # the file has to start this soon after the command
 RESERVE_MAX_S = 24 * 3600       # a reservation whose transfer never ended (crash) is dropped after this
 MAX_SCAN = 5000                 # entries looked at when summing up the quarantine

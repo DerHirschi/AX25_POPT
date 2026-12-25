@@ -340,9 +340,6 @@
  "gui/settings/converse_model.py": {
   "runtime_import": 1
  },
- "gui/settings/ft_model.py": {
-  "runtime_import": 1
- },
  "gui/settings/guiBeaconSettings.py": {
   "runtime_import": 1
  },
