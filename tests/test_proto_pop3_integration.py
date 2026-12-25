@@ -1,6 +1,6 @@
 """
 POP3 server of the PoPT BBS (spec pop3_spec 621689c74), integration items 45-49: the real Pop3Server on 127.0.0.1
-(ports 10097-10100 only), Python's poplib as the client, the real BBS DB in memory, FakeSecurity. TLS with a test
+(own free ports of PORT_POOL, 10093+n, TESTWACHE-70), Python's poplib as the client, the real BBS DB in memory, FakeSecurity. TLS with a test
 certificate made at run time (never in the repo). Skipped until DEV-BBS builds R57.
 """
 import contextlib
@@ -11,13 +11,10 @@ import ssl
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 from tests import pop3_spec_fakes as F
 
-PORT = F.PORTS['integration']
-PORT2 = F.PORTS['integration2']
-PORT3 = F.PORTS['integration3']
-PORT_LIM = F.PORTS['limits']
 
 
 def _read_line(sock, timeout=3.0) -> bytes:
@@ -63,14 +60,12 @@ def _refused(port) -> bool:
 
 class _ServerCase(F.WorldCase):
     world_kw = {'real_time': True}
-    port = PORT
     server_cfg = {}
 
     def setUp(self):
         super().setUp()
-        self.srv = F.make_server(self.w, port=self.port, **dict(self.server_cfg))
+        self.srv, self.port = F.start_server_free(self.w, **dict(self.server_cfg))    # own free port (TESTWACHE-70)
         self.addCleanup(self._stop)
-        F.server_start(self.srv)
         self.clients = []
 
     def _stop(self):
@@ -132,8 +127,34 @@ class PoplibTest(_ServerCase):
 
 
 @unittest.skipUnless(F.SERVER_BUILT, F.SKIP_TEXT)
+class BlockedPortTest(F.WorldCase):
+    """ TESTWACHE-70 Gegenprobe: ports held by another slot - the server still starts on a free one """
+    world_kw = {'real_time': True}
+
+    def test_start_with_blocked_ports(self):
+        blockers = []
+        self.addCleanup(lambda: [b.close() for b in blockers])
+        for port in F.PORT_POOL:
+            if len(blockers) >= 4:
+                break
+            if F.port_free(port):
+                b = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+                b.bind((F.LOCAL_IP, port))
+                b.listen(1)
+                blockers.append(b)
+        held = {b.getsockname()[1] for b in blockers}
+        with mock.patch.object(F, 'port_free', lambda port, ip='127.0.0.1': True):
+            # the probe is fooled (another slot binds between probe and bind): bind_failed, the next port
+            srv, port = F.start_server_free(self.w)
+        self.addCleanup(lambda: F.server_stop(srv))
+        self.assertNotIn(port, held)
+        sock = socket.create_connection((F.LOCAL_IP, port), timeout=3)
+        self.addCleanup(sock.close)
+        self.assertTrue(_read_line(sock).startswith(F.GREETING))
+
+
+@unittest.skipUnless(F.SERVER_BUILT, F.SKIP_TEXT)
 class ConnLimitTest(_ServerCase):
-    port = PORT_LIM
     server_cfg = {'max_conn': 2, 'max_conn_ip': 1, 'idle_auth': 10}
 
     def test_per_ip(self):
@@ -184,7 +205,6 @@ class ConnLimitTest(_ServerCase):
 
 @unittest.skipUnless(F.SERVER_BUILT, F.SKIP_TEXT)
 class TlsTest(_ServerCase):
-    port = PORT2
 
     def setUp(self):
         if not F.tls_tool_available():
@@ -235,7 +255,6 @@ class TlsTest(_ServerCase):
 
 @unittest.skipUnless(F.SERVER_BUILT, F.SKIP_TEXT)
 class ShutdownTest(_ServerCase):
-    port = PORT3
 
     def test_shutdown_order(self):
         """ item 48, 5: running session gets '-ERR [SYS/TEMP] server shutting down', no UPDATE, listener closed """
@@ -259,7 +278,6 @@ class ShutdownTest(_ServerCase):
 
 @unittest.skipUnless(F.SERVER_BUILT, F.SKIP_TEXT)
 class RuntimeConfigTest(_ServerCase):
-    port = PORT3
 
     def test_port_change(self):
         """ item 49, 9: port change at runtime - new port listens, old not, a running session lives on """
@@ -267,11 +285,12 @@ class RuntimeConfigTest(_ServerCase):
         cl = self.pop()
         cl.user(F.USER)
         cl.pass_(F.USER_PW)
-        F.server_apply(self.srv, port=PORT2)
+        old, new = self.port, F.free_port()
+        F.server_apply(self.srv, port=new)
         time.sleep(0.3)
         self.assertEqual(cl.stat()[0], 1)
-        self.assertTrue(_refused(PORT3))
-        cl2 = self.pop(PORT2)
+        self.assertTrue(_refused(old))
+        cl2 = self.pop(new)
         self.assertTrue(cl2.getwelcome().startswith(F.GREETING))
         cl.quit()
 
@@ -288,7 +307,7 @@ class RuntimeConfigTest(_ServerCase):
         F.server_apply(self.srv, on=False)
         self.assertTrue(_read_line(sock).startswith(F.SYS_TEMP))
         self.assertTrue(_closed(sock))
-        self.assertTrue(_refused(PORT3))
+        self.assertTrue(_refused(self.port))
         self.assertEqual(F.pn_row(self.w.db, bids[0])['flag'], 'IN')
 
 

@@ -125,13 +125,61 @@ USER2_PW = 'zweites-passwort'
 OWN_CALL = 'MD1BOX'
 OWN_BBS = 'MD1BOX.#NRW.DEU.EU'
 SENDER_BBS = 'MD2BBS.#NRW.DEU.EU'
-PORTS = {'security': 10095, 'security2': 10096, 'integration': 10097, 'integration2': 10098,
-         'integration3': 10099, 'limits': 10100}
+# Test ports (KOORDINATION>TESTWACHE-70, BBS-135): no fixed ports - a parallel run in another slot of the same test
+# machine held 10100 (bind_failed). Every server test takes a free port of its own from PORT_POOL (10093+n only,
+# never port 0, never other ranges) with free_port() / start_server_free(); a port is handed out once per process.
+PORT_POOL = tuple(range(10800, 10864))      # 10093+707 .. 10093+770, used by no other test
+_ports_given = set()
+_ports_lock = threading.Lock()
+
+
+def port_free(port: int, ip: str = '127.0.0.1') -> bool:
+    """ bind probe (without SO_REUSEADDR: a port in TIME_WAIT counts as taken too) """
+    import socket
+    probe = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        probe.bind((ip, int(port)))
+        return True
+    except OSError:
+        return False
+    finally:
+        probe.close()
+
+
+def free_port(ip: str = '127.0.0.1') -> int:
+    """ a free port of PORT_POOL not handed out before in this process; the start point is spread by the process
+        id so parallel slots try different ports first; a taken port: the next one """
+    n = len(PORT_POOL)
+    start = (os.getpid() * 7) % n
+    with _ports_lock:
+        for _round in range(2):
+            for i in range(n):
+                port = PORT_POOL[(start + i) % n]
+                if port not in _ports_given and port_free(port, ip):
+                    _ports_given.add(port)
+                    return port
+            _ports_given.clear()        # all handed out once: the ones closed again may be taken again
+    raise AssertionError(f'no free test port in {PORT_POOL[0]}-{PORT_POOL[-1]}')
+
+
+def start_server_free(world, tries: int = 8, **cfg):
+    """ make_server + start on a free port; bind_failed (another slot was faster between probe and bind): the
+        next port. -> (server, port) """
+    reason = ''
+    for _ in range(tries):
+        port = free_port()
+        srv = make_server(world, port=port, **cfg)
+        running, reason = srv.apply()
+        if running:
+            return srv, port
+        if 'bind' not in str(reason):
+            break
+    raise AssertionError(f'POP3 server did not start: {reason}')
 
 
 def pop3_cfg(**over) -> dict:
     """ cfg of section 9 with test values (port 10093+n). """
-    cfg = {'on': True, 'bind': '127.0.0.1', 'port': PORTS['integration'], 'tls_cert': '', 'tls_key': '',
+    cfg = {'on': True, 'bind': '127.0.0.1', 'port': PORT_POOL[0], 'tls_cert': '', 'tls_key': '',
            'allow_plain': False, 'dele_mode': 'trash', 'max_conn': 8, 'max_conn_ip': 3, 'max_msgs': 500,
            'max_size': 2 * 1024 * 1024, 'idle_auth': 60, 'idle_trans': 600}
     cfg.update(over)

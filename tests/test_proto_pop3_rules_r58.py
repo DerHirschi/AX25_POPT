@@ -173,7 +173,6 @@ class BeforeHandshakeTest(_TlsCase):
 class HandshakeTimeoutTest(F.WorldCase):
     """ L4: the real server closes a connection whose TLS handshake does not come (TLS_HANDSHAKE_MAX) """
     world_kw = {'real_time': True}
-    port = 10102                    # 10093+9, only this module (10095-10100: the other POP3 modules)
 
     def setUp(self):
         super().setUp()
@@ -188,9 +187,8 @@ class HandshakeTimeoutTest(F.WorldCase):
         patcher = mock.patch.object(srv_mod, 'TLS_HANDSHAKE_MAX', 1.0)
         patcher.start()
         self.addCleanup(patcher.stop)
-        self.srv = F.make_server(self.w, port=self.port, tls_cert=files[0], tls_key=files[1])
+        self.srv, self.port = F.start_server_free(self.w, tls_cert=files[0], tls_key=files[1])
         self.addCleanup(lambda: F.server_stop(self.srv))
-        F.server_start(self.srv)
 
     def _sock(self):
         sock = socket.create_connection((F.LOCAL_IP, self.port), timeout=3)

@@ -80,9 +80,31 @@ class SpecHelperTest(unittest.TestCase):
             self.assertIn(key, cfg)
         self.assertEqual(cfg['bind'], '127.0.0.1')
         self.assertIs(cfg['allow_plain'], False)
-        for port in F.PORTS.values():
+        self.assertIn(cfg['port'], F.PORT_POOL)
+        for port in F.PORT_POOL:
             self.assertGreaterEqual(port, 10094)
-        self.assertEqual(len(set(F.PORTS.values())), len(F.PORTS))
+        self.assertEqual(len(set(F.PORT_POOL)), len(F.PORT_POOL))
+
+    def test_free_port_skips_taken(self):
+        """ TESTWACHE-70 Gegenprobe: a port another slot holds is skipped; a port is handed out once """
+        import socket
+        first = F.free_port()
+        blockers = []
+        try:
+            for port in F.PORT_POOL:                    # hold the next candidates as another slot would
+                if port != first and F.port_free(port) and len(blockers) < 3:
+                    b = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+                    b.bind(('127.0.0.1', port))
+                    b.listen(1)
+                    blockers.append(b)
+            held = {b.getsockname()[1] for b in blockers}
+            got = {F.free_port() for _ in range(3)}
+            self.assertFalse(got & held, (got, held))
+            self.assertNotIn(first, got)
+            self.assertTrue(got <= set(F.PORT_POOL))
+        finally:
+            for b in blockers:
+                b.close()
 
     def test_module_built_is_safe(self):
         """ find_spec of a missing parent package raises - the helper answers False instead """

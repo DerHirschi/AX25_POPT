@@ -455,14 +455,15 @@ class AuditTest(F.WorldCase):
 
     def test_allow_plain_and_cfg_set(self):
         """ item 44 / 31: allow_plain on/off has its own entry; cfg_set with key names only """
-        F.facade_call(self.w, 'bbs.mailsrv_apply', changes={'allow_plain': True, 'port': F.PORTS['security2']})
+        new_port = F.free_port()
+        F.facade_call(self.w, 'bbs.mailsrv_apply', changes={'allow_plain': True, 'port': new_port})
         F.facade_call(self.w, 'bbs.mailsrv_apply', changes={'allow_plain': False})
         plain = self._audits('allow_plain')
         self.assertEqual([a.get('on') for a in plain], [True, False])
         cfg = self._audits('cfg_set')
         self.assertTrue(cfg)
         self.assertIn('port', str(cfg[0].get('keys')))
-        self.assertNotIn(str(F.PORTS['security2']), repr(cfg))
+        self.assertNotIn(str(new_port), repr(cfg))
 
     def test_audit_with_security_off(self):
         """ item 31: written also with the security system off """
@@ -587,14 +588,13 @@ def _read_some(sock, timeout=3.0) -> bytes:
 
 @unittest.skipUnless(F.SERVER_BUILT, F.SKIP_TEXT)
 class ListenerSecurityTest(F.WorldCase):
-    """ items 26 / 27 with a real listener on 127.0.0.1:10095 """
+    """ items 26 / 27 with a real listener on 127.0.0.1 (own free port) """
     world_kw = {'real_time': True}
 
     def setUp(self):
         super().setUp()
-        self.srv = F.make_server(self.w, port=F.PORTS['security'])
+        self.srv, self.port = F.start_server_free(self.w)       # own free port (TESTWACHE-70)
         self.addCleanup(self._stop)
-        F.server_start(self.srv)
 
     def _stop(self):
         with contextlib.suppress(Exception):
@@ -603,22 +603,23 @@ class ListenerSecurityTest(F.WorldCase):
     def test_register_unregister(self):
         """ item 26, 6.1: register_service('pop3', 'tcp', -1, (bind, port)) at start, unregister at stop """
         self.assertEqual(self.w.sec.services.get(('pop3', -1)),
-                         {'proto': 'tcp', 'local': (F.LOCAL_IP, F.PORTS['security'])})
+                         {'proto': 'tcp', 'local': (F.LOCAL_IP, self.port)})
         F.server_stop(self.srv)
         self.assertNotIn(('pop3', -1), self.w.sec.services)
         self.assertEqual(self.w.sec.service_log[-1][:3], ('unregister', 'pop3', -1))
 
     def test_port_change_reregisters(self):
         """ item 26 / 49: port change -> unregister, register with the new address """
-        F.server_apply(self.srv, port=F.PORTS['security2'])
-        self.assertEqual(self.w.sec.services.get(('pop3', -1))['local'], (F.LOCAL_IP, F.PORTS['security2']))
+        new = F.free_port()
+        F.server_apply(self.srv, port=new)
+        self.assertEqual(self.w.sec.services.get(('pop3', -1))['local'], (F.LOCAL_IP, new))
         kinds = [e[0] for e in self.w.sec.service_log]
         self.assertEqual(kinds[-2:], ['unregister', 'register'])
 
     def test_accept_false_closes_before_greeting(self):
         """ item 27, 6.2: accept False -> closed before the greeting """
         self.w.sec.ban(F.LOCAL_IP)
-        sock = _connect(F.PORTS['security'])
+        sock = _connect(self.port)
         try:
             self.assertEqual(_read_some(sock, 2.0), b'')
         finally:
@@ -629,13 +630,13 @@ class ListenerSecurityTest(F.WorldCase):
         """ item 37: accept raises -> connection closed, listener lives on """
         self.w.sec.raise_on.add('accept')
         with F.LogCapture():
-            sock = _connect(F.PORTS['security'])
+            sock = _connect(self.port)
             try:
                 self.assertNotIn(F.GREETING, _read_some(sock, 2.0))
             finally:
                 sock.close()
             self.w.sec.raise_on.clear()
-            sock = _connect(F.PORTS['security'])
+            sock = _connect(self.port)
             try:
                 self.assertTrue(_read_some(sock).startswith(F.GREETING))
             finally:
@@ -643,7 +644,7 @@ class ListenerSecurityTest(F.WorldCase):
 
     def test_accept_args(self):
         """ 6.2: accept('pop3', ip) with port_id -1 """
-        sock = _connect(F.PORTS['security'])
+        sock = _connect(self.port)
         try:
             self.assertTrue(_read_some(sock).startswith(F.GREETING))
         finally:
