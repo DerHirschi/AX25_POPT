@@ -346,7 +346,7 @@ class PoPT_GUI_Main(GuiAlarmMixin):
 
         # ===============================
         # GUI-71: splash at exit and port reinit (listener on the core's shutdown coordinator)
-        self.splash = SplashController(self.main_win, self.core_boot.shutdown_coordinator())
+        self.splash = SplashController(self.main_win, self.core_boot.shutdown_coordinator(), owner=self)
         # ===============================
         # GUI Tasker
         self._GuiTasker = GuiTasker(self, )

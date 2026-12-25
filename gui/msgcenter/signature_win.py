@@ -41,12 +41,13 @@ def help_text(lang) -> str:
     return out.strip()
 
 
-def own_station_calls() -> list:
-    """ the own calls of the stations (as the compose window offers them in 'from') """
+def own_station_calls(owner=None) -> list:
+    """ the own calls of the stations (as the compose window offers them in 'from'), over the config mirror
+        (R65 S2) """
     try:
         from cfg.constant import CLI_TYP_SYSOP
-        from cfg.popt_config import POPT_CFG
-        return list(POPT_CFG.get_stat_CFGs_by_typ(CLI_TYP_SYSOP).keys())
+        from gui.guiMain.ui_access import mirror_of
+        return list(mirror_of(owner).get_stat_CFGs_by_typ(CLI_TYP_SYSOP).keys())
     except (ImportError, AttributeError, KeyError, TypeError):
         return []
 
@@ -60,9 +61,9 @@ class SignatureWin(PoPTToplevel):
         from gui.msgcenter.center_win import quote_cfg, signature_cfg
         self._bases = {pcc.SIG_KEY: cfg_area_version(root_win, pcc.SIG_KEY),
                        pcc.QUOTE_KEY: cfg_area_version(root_win, pcc.QUOTE_KEY)}
-        self._sig = sm.norm(signature_cfg())
-        quote = quote_cfg()
-        self._own_calls = [c for c in list(own_calls or ()) + own_station_calls() if c]
+        self._sig = sm.norm(signature_cfg(root_win))
+        quote = quote_cfg(root_win)
+        self._own_calls = [c for c in list(own_calls or ()) + own_station_calls(root_win) if c]
         self._none = self._getTabStr('mc_sig_none')
         self._all = self._getTabStr('mc_sig_all')
         self._quote_on = tk.BooleanVar(self, quote['on'])

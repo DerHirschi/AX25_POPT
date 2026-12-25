@@ -27,7 +27,7 @@ from gui.bbs_gui.bbs_MSGcenter_gui.msg_charset import decode_body
 from gui.gui_classes.guiCL_popup import popup_menu
 from gui.gui_classes.guiCL_row_menu import RowMenu, mouse_buttons
 from gui.gui_classes.guiCL_tooltip import CellTip, Tooltip
-from gui.guiMain.ui_access import core_call, core_call_then, has_query
+from gui.guiMain.ui_access import core_call, core_call_then, has_query, mirror_of
 from gui.guiToplevelBase import PoPTToplevel
 from gui.msgcenter import compose_model as cm
 from gui.msgcenter import data_model as dm
@@ -122,29 +122,30 @@ def row_values(row: dict, no_time: str = '') -> tuple:
             fmt_time(row) or no_time, fmt_size(row.get('size')))
 
 
-def quote_cfg() -> dict:
-    """ pms_quote of DEV-Config (N150 F4): {on, max_lines, cut_old}, normalised (defaults on, 20, True) """
-    return pcc.normalize_pms_quote_cfg(POPT_CFG.get_CFG_by_key(pcc.QUOTE_KEY))
+def quote_cfg(owner=None) -> dict:
+    """ pms_quote of DEV-Config (N150 F4): {on, max_lines, cut_old}, normalised (defaults on, 20, True); over the
+        config mirror of owner's main window (R65 S2; without owner: the local mirror) """
+    return pcc.normalize_pms_quote_cfg(mirror_of(owner).get_CFG_by_key(pcc.QUOTE_KEY))
 
 
-def signature_cfg() -> dict:
-    """ pms_signatures of DEV-Config: {sigs: [{name, text}], default: {CALL: {PN: name, BL: name}}} """
-    return pcc.normalize_pms_signatures_cfg(POPT_CFG.get_CFG_by_key(pcc.SIG_KEY))
+def signature_cfg(owner=None) -> dict:
+    """ pms_signatures of DEV-Config: {sigs: [{name, text}], default: {CALL: {PN: name, BL: name}}}; as quote_cfg """
+    return pcc.normalize_pms_signatures_cfg(mirror_of(owner).get_CFG_by_key(pcc.SIG_KEY))
 
 
-def compose_msg(action: str, mail: dict, own_call: str = '', folder: str = '') -> dict:
+def compose_msg(action: str, mail: dict, own_call: str = '', folder: str = '', owner=None) -> dict:
     """ the dict BBS_newMSG opens as a draft (flag E): to, subject and the body ready - reply with the trimmed
         quote, forward with the head, drafts and templates as they are; the signature below '-- '. Tk-free. """
     mail = dict(mail or {})
     mail['subject'] = dm.row_of(mail)['subject']           # bytes of the DB -> text
     typ = str(mail.get('typ') or 'P').upper()[:1] or 'P'
     body = decode_body(mail.get('msg', b''), mail.get('enc', 'Auto')).replace('\r\n', '\n').replace('\r', '\n')
-    sig = pcc.default_signature(signature_cfg(), own_call or str(mail.get('to_call') or ''),
+    sig = pcc.default_signature(signature_cfg(owner), own_call or str(mail.get('to_call') or ''),
                                 'BL' if typ == 'B' else 'PN')
     base = {'flag': 'E', 'typ': typ, 'from_call': own_call, 'to_call': '', 'to_bbs': '', 'subject': '',
             'enc': mail.get('enc', 'Auto')}
     if action == fm.A_REPLY:
-        quote = quote_cfg()
+        quote = quote_cfg(owner)
         msg = {'from': mail.get('from_call', ''), 'body': body}
         to_call, to_bbs = (mail.get('to_call', ''), mail.get('to_bbs', '')) if typ == 'B' else \
             (mail.get('from_call', ''), mail.get('from_bbs', ''))
@@ -1087,7 +1088,7 @@ class MessageCenter(PoPTToplevel):
                 pass                        # closed meanwhile: nothing to bring up
             return
         from gui.bbs_gui.guiBBS_newMSG import BBS_newMSG
-        msg = compose_msg(action, self._mail or {}, self._own_call(), self._item)
+        msg = compose_msg(action, self._mail or {}, self._own_call(), self._item, owner=self._root_win)
         BBS_newMSG(self, msg)
 
     def _write(self, action: str):
@@ -1144,7 +1145,7 @@ class MessageCenter(PoPTToplevel):
             self._compose(fm.A_NEW)                 # brings the open one up
             return
         from gui.bbs_gui.guiBBS_newMSG import BBS_newMSG
-        msg = compose_msg(fm.A_NEW, {}, self._own_call())
+        msg = compose_msg(fm.A_NEW, {}, self._own_call(), owner=self._root_win)
         call, _sep, route = str(address or '').partition('@')
         msg.update(to_call=call, to_bbs=route)
         BBS_newMSG(self, msg)

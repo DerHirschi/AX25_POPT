@@ -25,6 +25,7 @@ from cfg.popt_config import POPT_CFG
 from gui.gui_classes.autoscroll_model import count_lines
 from gui.gui_classes.guiCL_autoscroll import AutoScroll
 from gui.guiMain.mon_color_model import CATEGORIES, tag_name
+from gui.guiMain.ui_access import mirror_of
 from gui.guiMain.mon_format import mon_conf_from, format_batch, port_tag_options
 from gui.guiToplevelBase import PoPTToplevel
 from cfg.logger_config import logger
@@ -122,7 +123,7 @@ class StationMonitorWin(PoPTToplevel):
             logger.warning(f"Station monitor: ports: {ex}")
             ports = {}
         for port_id in ports.keys():
-            tx_opts, rx_opts = port_tag_options(POPT_CFG.get_port_CFG_fm_id(port_id))
+            tx_opts, rx_opts = port_tag_options(mirror_of(self._root_win).get_port_CFG_fm_id(port_id))    # R65 S2
             self.text.tag_config(f"tx{port_id}", **tx_opts)
             self.text.tag_config(f"rx{port_id}", **rx_opts)
         colors = getattr(self._root_win, 'mon_colors', None)

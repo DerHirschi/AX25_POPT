@@ -7,6 +7,7 @@ from gui.settings.port_settings.radio_ports import VIRTUAL_PORT_TYPES
 from fnc.ax25_fnc import get_list_fm_viaStr
 from fnc.socket_fnc import get_ip_by_hostname, check_ip_add_format
 from fnc.str_fnc import get_strTab
+from gui.guiMain.ui_access import mirror_of
 from gui.guiToplevelBase import PoPTToplevel
 from ax25.ax25_l2.ax25_path import duplicate_digi      # R41 3a (DEV-AX25)
 
@@ -413,7 +414,7 @@ class NewConnWin(PoPTToplevel):
         """ own station calls of a port that exists (api.get_stat_calls_fm_port did the same) """
         if port_id not in self._ports():
             return []
-        return list(POPT_CFG.get_stationCalls_fm_port(port_id) or [])
+        return list(mirror_of(self._main).get_stationCalls_fm_port(port_id) or [])     # R65 S2: the mirror
 
     def _free_ssids(self, call: str) -> list:
         try:
