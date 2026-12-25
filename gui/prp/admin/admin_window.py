@@ -23,7 +23,7 @@ from tkinter import ttk
 from cfg.bundled import bundled
 from cfg.constant import SERVICE_CH_START
 from core.ui_port.plain import thaw
-from gui.guiMain.ui_access import client_of, core_query, snapshot
+from gui.guiMain.ui_access import core_query, snapshot, snapshot_version
 from prp.prp_const import PRP_VER_ADMIN, PRP_RM_RESP_LOGIN, PRP_RM_RESP_LOGOUT
 from .common import first_field
 from .client_proxy import ClientProxy
@@ -557,9 +557,7 @@ class PRPAdminWindow(tk.Toplevel):
             self._login_sent = 0.0
 
     def _snap_version(self) -> int:
-        client = client_of(self._gui_root)
-        get = getattr(client, 'snapshot_version', None)
-        return int(get('prp.station_states') or 0) if callable(get) else 0
+        return int(snapshot_version(self._gui_root, 'prp.station_states') or 0)
 
     def _check_login(self):
         """ after a login answer: login_ok in the snapshot - fine; still not there after LOGIN_GRACE_S - refused

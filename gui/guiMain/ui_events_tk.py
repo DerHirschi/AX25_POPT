@@ -25,6 +25,7 @@ import tkinter as tk
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 from gui.guiMain.slow_takt import SlowTakt
+from gui.guiMain.ui_snap_versions import SnapVersions
 
 DRAIN_BUDGET_S = 0.02       # one round of the Tk tasker: at most this long in the handlers
 DRAIN_MAX = 200
@@ -97,6 +98,8 @@ class TkUiCollector:
         # GUI-192: slow queries go out in one beat, as many at once as the core keeps for a client (slow_takt)
         self.slow_takt = SlowTakt(self.result_waiters)
         self.result_sub, self._result_client = None, None
+        # S3.4a: the snapshot versions from the client's events (ui_access.snapshot asks the core only on a change)
+        self.snap_versions = SnapVersions()
         self.sub = events.subscribe(self.handle, name=name)
 
     # ------------------------------------------------------------ Tk thread
@@ -107,6 +110,7 @@ class TkUiCollector:
         rsub = self.result_sub
         if rsub is not None and rsub.has_work():
             n += rsub.drain(DRAIN_BUDGET_S, DRAIN_MAX)
+        n += self.snap_versions.drain(DRAIN_BUDGET_S, DRAIN_MAX)
         sub = self.sub
         if sub is None or not sub.has_work():
             return n
@@ -151,6 +155,7 @@ class TkUiCollector:
 
     def close(self):
         self._drop_results()
+        self.snap_versions.detach()
         sub, self.sub = self.sub, None
         if sub is not None:
             self._events.unsubscribe(sub)
@@ -259,7 +264,7 @@ class TkUiCollector:
             done(bool(f.get('ok')), str(f.get('error') or ''))
 
     def _ev_snapshot_changed(self, f: dict):
-        """ S2: the Tk window still reads the core directly; it uses the snapshots once its windows move (S2 3) """
+        """ S3.4a: the versions come over the client's own subscription (snap_versions), not this one """
         return None
 
     def _ev_cfg_changed(self, f: dict):

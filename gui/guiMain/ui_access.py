@@ -248,14 +248,33 @@ def gui_cfg_merge(owner, area: str, values: dict) -> bool:
 
 
 # ------------------------------------------------------------------------------------------------- channels
+def snapshot_version(owner, name: str) -> int:
+    """ the version of a snapshot (0 before its first build, without client or versions). S3.4a: from the event
+    stream (snapshot_changed, ui_snap_versions) when the window has its collector - over a network every
+    snapshot_version is a round trip; else asked of the client as before """
+    client = client_of(owner)
+    return _version(owner, client, name) if client is not None else 0
+
+
+def _version(owner, client, name: str) -> int:
+    get_version = getattr(client, 'snapshot_version', None)
+    if not callable(get_version):
+        return 0
+    from gui.guiMain.ui_snap_versions import SnapVersions
+    versions = getattr(_collector_of(owner), 'snap_versions', None)
+    if not isinstance(versions, SnapVersions):
+        return get_version(name)        # no collector (or a test's stand-in): asked of the client as before
+    return versions.version(client, name, get_version)
+
+
 def snapshot(owner, name: str):
     """ a snapshot query, read again only when its version changed (snapshot_version costs no rate token:
-    the window reads channels in every tasker round); None without client or answer """
+    the window reads channels in every tasker round; S3.4a: the version comes with the events); None without
+    client or answer """
     client = client_of(owner)
     if client is None:
         return None
-    get_version = getattr(client, 'snapshot_version', None)
-    version = get_version(name) if callable(get_version) else 0
+    version = _version(owner, client, name)
     cache = client.__dict__.setdefault('_gui_snapshots', {})
     hit = cache.get(name)
     if hit is not None and version and hit[0] == version:
