@@ -139,6 +139,53 @@ class TestCue(unittest.TestCase):
             self.assertFalse(sa.cue(None, sa.CUE_BELL))
 
 
+class TestSpeechQueue(unittest.TestCase):
+    """ R65 F1 (stress run): the core takes one sound.speak per client at a time (job key ''), a second one was
+        refused - channel announcements on fast channel switches got lost. The texts wait in the GUI now """
+
+    def setUp(self):
+        from tests.gui_sound_fake import CoreSound
+        self.core = CoreSound(answer=False)
+        self.core.patch(self)
+        self.owner = SimpleNamespace()
+
+    def test_fast_channel_switches_lose_no_announcement_and_keep_the_order(self):
+        got = []
+        texts = [f'Kanal {n}' for n in (1, 2, 3, 4, 5, 6)]
+        with assert_no_logs(self, 'PoPT', level='WARNING'):
+            for text in texts:          # six switches before the core answers the first one
+                self.assertTrue(sa.speak(self.owner, text, wait=False, done=lambda q, t=text: got.append((t, q))))
+            self.assertTrue(sa.speaking(self.owner))
+            self.core.release()
+        self.assertEqual(self.core.refused, [])
+        self.assertEqual([t for t, _w in self.core.spoken], texts)
+        self.assertEqual(got, [(t, True) for t in texts])
+        self.assertFalse(sa.speaking(self.owner))
+
+    def test_one_at_a_time(self):
+        for text in ('a', 'b', 'c'):
+            sa.speak(self.owner, text)
+        self.assertEqual([t for t, _w in self.core.spoken], ['a'])
+        self.core.release_one()
+        self.assertEqual([t for t, _w in self.core.spoken], ['a', 'b'])
+
+    def test_queue_is_bounded(self):
+        sa.speak(self.owner, 'first')
+        for n in range(sa.QUEUE_MAX):
+            self.assertTrue(sa.speak(self.owner, f't{n}'))
+        with self.assertLogs('PoPT', level='WARNING'):
+            self.assertFalse(sa.speak(self.owner, 'one too many'))
+
+    def test_a_waiting_text_not_sent_gets_false(self):
+        got = []
+        sa.speak(self.owner, 'a')
+        sa.speak(self.owner, 'b', done=got.append)
+        with mock.patch.object(sa, 'core_call_result', return_value=0):
+            self.core.release_one()
+        self.assertEqual(got, [False])
+        self.assertFalse(sa.speaking(self.owner))
+
+
 class TestStartUpWithoutSubscription(unittest.TestCase):
     """ R65 F2 (stress run): at start-up sound.set / sound.speak went out before the result subscription of the
         UiClient - 'not sent, no result subscription' warnings. Before it, nothing is sent and nothing logged """
@@ -192,11 +239,13 @@ class TestSpeak(unittest.TestCase):
     def test_the_same_text_is_not_sent_twice_before_the_answer(self):
         self.assertTrue(sa.speak(self.owner, 'buf'))
         self.assertFalse(sa.speak(self.owner, 'buf'))
-        self.assertTrue(sa.speak(self.owner, 'other'))
-        self.assertEqual(len(self.f.sent), 2)
+        self.assertTrue(sa.speak(self.owner, 'other'))      # waits behind 'buf' (R65 F1)
+        self.assertFalse(sa.speak(self.owner, 'other'))     # waiting: not taken again
+        self.assertEqual(len(self.f.sent), 1)
         self.f.answer(index=0, result={'queued': True})
-        self.assertTrue(sa.speak(self.owner, 'buf'))    # answered: may go again
-        self.assertEqual(len(self.f.sent), 3)
+        self.assertEqual(self.f.sent[-1][1]['text'], 'other')
+        self.assertTrue(sa.speak(self.owner, 'buf'))        # answered: may go again, behind 'other'
+        self.assertEqual(len(self.f.sent), 2)
 
     def test_not_sent_is_not_pending(self):
         with mock.patch.object(sa, 'core_call_result', return_value=0):

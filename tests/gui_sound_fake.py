@@ -19,6 +19,7 @@ class CoreSound:
         self.answer = answer
         self.snap = snap            # False: no snapshot yet (start-up)
         self.subscribed = subscribed    # False: no result subscription yet (start-up, R65 F2)
+        self.refused = []           # sound.speak refused: the same command still waits (the core, key '')
         self.sets = []
         self.cues = []
         self.spoken = []            # (text, wait)
@@ -43,6 +44,9 @@ class CoreSound:
                 self.st['engine'] = args['engine']
             result = freeze(dict(self.st))
         elif name == 'sound.speak':
+            if any(w.speak for w in self.waiting):      # as the core: one sound.speak job per client at a time
+                self.refused.append(args['text'])
+                return 0
             self.spoken.append((args['text'], args['wait']))
             result = {'queued': self.queued}
         elif name == 'sound.cue':
@@ -52,19 +56,23 @@ class CoreSound:
 
         def call():
             done(True, '', result)
+        call.speak = name == 'sound.speak'
         if self.answer:
             call()
         else:
             self.waiting.append(call)
         return len(self.sets) + len(self.cues) + len(self.spoken)
 
+    def release(self):
+        """ answers what waits, also what those answers sent meanwhile, until nothing waits """
+        while self.waiting:
+            self.waiting.pop(0)()
+
+    def release_one(self):
+        self.waiting.pop(0)()
+
     def results_ready(self, _owner):
         return self.subscribed
-
-    def release(self):
-        calls, self.waiting = self.waiting, []
-        for call in calls:
-            call()
 
     def patch(self, case):
         for name in ('snapshot', 'core_call_result', 'results_ready'):

@@ -7,7 +7,9 @@ before (KOORDINATION 25.12.: playing on the GUI's machine is S4, the queries sta
 Tk-free. Never raises into the caller: the tasker asks every round.
 """
 import logging
+from collections import deque
 from collections.abc import Mapping
+from types import SimpleNamespace
 
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
@@ -27,7 +29,8 @@ FLAGS = ('sound_on', 'speech_on', 'engine')
 STATE_OFF = {'sound_on': False, 'speech_on': False, 'player_ok': False, 'speech_ok': False, 'gtts_ok': False,
              'engine': ENGINE_LOCAL}
 
-_PENDING = '_sound_speak_pending'       # owner attribute: texts sent to sound.speak, not answered yet
+_SPEECH = '_sound_speech'               # owner attribute: the text sent to sound.speak and the ones waiting
+QUEUE_MAX = 32                          # texts waiting at most (a burst of channel switches); more are dropped
 
 __all__ = ['ENGINE_LOCAL', 'ENGINE_GTTS', 'ENGINES', 'CUE_BELL', 'CUE_RX_BEEP', 'CUE_APRS_MAIL', 'CUE_BBS_MAIL',
            'CUES', 'FLAGS', 'STATE_OFF', 'state', 'engine', 'sound_on', 'speech_on', 'set_flags', 'cue', 'speak',
@@ -126,38 +129,68 @@ def cue(owner, name: str) -> bool:
         return False
 
 
+def _speech(owner):
+    """ {busy: text sent and not answered (None), queue: deque of (text, wait, done)} of the owner """
+    sp = getattr(owner, _SPEECH, None)
+    if sp is None:
+        sp = SimpleNamespace(busy=None, queue=deque())
+        try:
+            setattr(owner, _SPEECH, sp)
+        except AttributeError:          # an owner without attributes: no queue across calls
+            pass
+    return sp
+
+
 def speak(owner, text: str, wait: bool = True, done=None) -> bool:
     """ sound.speak(text, wait): done(queued) in the Tk thread - True when the core took the text (as
-        SOUND.sprech() returned before: the channel's speech buffer is emptied then). A text sent and not answered
-        yet is not sent again (the tasker asks every round). False when not sent (done is not called then) """
+        SOUND.sprech() returned before: the channel's speech buffer is emptied then). One text at a time: the core
+        refuses sound.speak while the same command still waits (R65 F1, stress run: channel announcements were
+        lost), so the texts wait here in order and go out one after the other. A text sent or waiting is not taken
+        again (the tasker asks every round). True when sent or waiting; False when not taken (done is not called
+        then): no result subscription yet (start-up, R65 F2), already there, the queue full or not sent """
     text = str(text)
     if not results_ready(owner):
-        return False                    # start-up (R65 F2): no result subscription yet - nothing logged
-    pending = getattr(owner, _PENDING, None)
-    if pending is None:
-        pending = set()
-        try:
-            setattr(owner, _PENDING, pending)
-        except AttributeError:          # an owner without attributes: no dedup
-            pass
-    if text in pending:
+        return False                    # start-up: no result subscription yet - nothing to say, nothing logged
+    sp = _speech(owner)
+    if text == sp.busy or any(text == t for t, _w, _d in sp.queue):
         return False
+    if sp.busy is not None:
+        if len(sp.queue) >= QUEUE_MAX:
+            log_throttled(logger, logging.WARNING, ('gui_sound_speak', 'queue'),
+                          f"GUI: speech queue full ({QUEUE_MAX}), text dropped")
+            return False
+        sp.queue.append((text, bool(wait), done))
+        return True
+    return _send(owner, sp, text, bool(wait), done)
 
+
+def _send(owner, sp, text, wait, done) -> bool:
     def answered(ok, _error, result=None):
-        pending.discard(text)
+        sp.busy = None
+        _next(owner, sp)                # the next one first: a text done() speaks queues behind the waiting ones
         if done is not None:
             done(bool(ok and isinstance(result, Mapping) and result.get('queued')))
+    sp.busy = text
     try:
-        job = core_call_result(owner, 'sound.speak', answered, text=text, wait=bool(wait))
+        job = core_call_result(owner, 'sound.speak', answered, text=text, wait=wait)
     except Exception as ex:
         log_throttled(logger, logging.WARNING, ('gui_sound_speak', type(ex).__name__),
                       f"GUI: speech not sent: {ex!r}")
-        return False
-    if job:
-        pending.add(text)
+        job = 0
+    if not job:
+        sp.busy = None
     return bool(job)
 
 
+def _next(owner, sp):
+    """ sends the next waiting text; one that cannot be sent gets done(False) (the buffer keeps it) """
+    while sp.queue and sp.busy is None:
+        text, wait, done = sp.queue.popleft()
+        if not _send(owner, sp, text, wait, done) and done is not None:
+            done(False)
+
+
 def speaking(owner) -> bool:
-    """ a text sent to sound.speak is not answered yet (the speech buffer of a channel waits for it) """
-    return bool(getattr(owner, _PENDING, None))
+    """ a text sent to sound.speak is not answered yet or waits (the speech buffer of a channel waits for it) """
+    sp = getattr(owner, _SPEECH, None)
+    return sp is not None and (sp.busy is not None or bool(sp.queue))
