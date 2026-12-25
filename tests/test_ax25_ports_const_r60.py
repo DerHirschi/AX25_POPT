@@ -21,10 +21,23 @@ class TestSameObjects(unittest.TestCase):
         self.assertEqual(port_group_const.GROUP_LIMITS['tx_guard_ms'], (0, 2000))
         self.assertFalse(hasattr(port_group_const, 'GROUP_CHANGE_LOCK'))
 
+    def test_dama(self):
+        from ax25.ax25_ports import dama_const, dama_master, dama_slave
+        self.assertIs(dama_slave.RANGES, dama_const.DAMA_SLAVE_RANGES)
+        self.assertIs(dama_slave._LIMITS, dama_const.DAMA_SLAVE_RANGES)
+        self.assertIs(dama_slave.DAMA_SLAVE_MODES, dama_const.DAMA_SLAVE_MODES)
+        self.assertIs(dama_slave.DAMA_SLAVE_DEFAULTS, dama_const.DAMA_SLAVE_DEFAULTS)
+        self.assertIs(dama_master.RANGES, dama_const.DAMA_MASTER_RANGES)
+        self.assertIs(dama_master._LIMITS, dama_const.DAMA_MASTER_RANGES)
+        self.assertIs(dama_master.DAMA_MASTER_DEFAULTS, dama_const.DAMA_MASTER_DEFAULTS)
+        self.assertEqual(dama_const.DAMA_SLAVE_MODES, ('off', 'fixed', 'auto'))
+        self.assertEqual(dama_const.DAMA_MASTER_RANGES['dama_tout_s'], (0.0, 10.0))
+
 
 class TestNewModulesLoadNothing(unittest.TestCase):
     def test_no_popt_module_loaded(self):
-        for mod in ('ax25.ax25_ports.port_group_const',):
+        for mod in ('ax25.ax25_ports.port_group_const',
+                    'ax25.ax25_ports.dama_const',):
             loaded = run(f'import {mod}\nprint(json.dumps(sorted(m for m in sys.modules '
                          f'if m.split(".")[0] in ("ax25", "cfg", "core", "UserDB", "fnc", "cli", "classes"))))')
             self.assertEqual(sorted(set(loaded) - {'ax25', 'ax25.ax25_ports', 'ax25.ax25_ports.tnc_emu', 'fnc',
