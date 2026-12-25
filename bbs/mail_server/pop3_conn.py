@@ -30,6 +30,7 @@ LONG_LINES_MAX = 3              # in a row: the session ends
 READ_AHEAD = 16                 # PIPELINING: lines kept while an answer waits (the server stops reading)
 SESSION_MAX = 2 * 3600.0
 AUTH_MAX = 300.0                # AUTHORIZATION in all from the connection's start, at least idle_auth (spec 5)
+TLS_WAIT_MAX = 20.0             # after '+OK Begin TLS' the handshake must be done in this time (L4b, spec 5)
 RECHECK_EVERY = 30.0            # revocation backstop (6.16): access and password of a TRANSACTION session
 E_TIMEOUT = b'-ERR [SYS/TEMP] timeout\r\n'
 
@@ -53,6 +54,7 @@ class Pop3Conn:
         self.first = True               # the first line goes to check_data (6.2)
         self.waiting = None             # timer handle of an answer that waits for its delay (PASS)
         self.tls_wait = False           # +OK of STLS sent: nothing is taken until the handshake is done
+        self.tls_since = 0.0            # when tls_wait began (TLS_WAIT_MAX)
         self.closed = False
         self.reason = ''
         now = self._clock()
@@ -111,6 +113,8 @@ class Pop3Conn:
             self._time_up('auth_deadline')
             return
         if self.tls_wait:
+            if now - self.tls_since > TLS_WAIT_MAX:
+                self._time_up('timeout')
             return
         if trans and now - self._checked >= RECHECK_EVERY:
             self._checked = now
@@ -230,6 +234,7 @@ class Pop3Conn:
             self.lines.clear()
             self.inbuf, self.skipping = b'', False
             self.tls_wait = True
+            self.tls_since = self._clock()
             self._send(reply.data)
             if not self.closed and self._start_tls_cb is not None:
                 self._start_tls_cb()

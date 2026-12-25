@@ -379,7 +379,7 @@ class TestAuthDeadline(unittest.TestCase):
         sends no plain text into the handshake """
         from bbs.mail_server import pop3_conn
         c, ctx = self.conn()
-        c.tls_wait = True                   # as after '+OK Begin TLS'
+        c.tls_wait, c.tls_since = True, self.now[0] + 1e6     # as after '+OK Begin TLS' (own limit far)
         sent = len(self.sent)
         self.now[0] += 59
         c.tick(self.now[0])
@@ -390,10 +390,13 @@ class TestAuthDeadline(unittest.TestCase):
         self.assertEqual(len(self.sent), sent)
         self.assertEqual(len(ctx.sec.kinds('report')), 1)
         c, _ctx = self.conn(idle_auth=600)
-        c.tls_wait = True
-        self.now[0] += pop3_conn.AUTH_MAX + 600 + 1
+        c.tls_wait, c.tls_since = True, self.now[0]
+        self.now[0] += pop3_conn.TLS_WAIT_MAX - 1
         c.tick(self.now[0])
-        self.assertTrue(self.closed)
+        self.assertFalse(self.closed)
+        self.now[0] += 2
+        c.tick(self.now[0])
+        self.assertTrue(self.closed)        # TLS_WAIT_MAX, long before idle_auth 600
 
     def test_logged_in_not_affected(self):
         from bbs.mail_server import pop3_conn

@@ -264,7 +264,7 @@ S: +OK 3 messages
 | AUTHORIZATION in all | 5 min (at least the idle timeout) | – | from the connection's start, also when lines keep coming: close; `tcp_connect` `no_login` if no PASS came, else `decode_error` `no_pass` |
 | idle timeout TRANSACTION | 600 s | 60–1800 | RFC 1939 minimum 10 min; close without UPDATE |
 | max session length | 2 h | – | close without UPDATE |
-| waiting for the TLS handshake | – | – | after `+OK Begin TLS` the limits above still hold (idle, AUTHORIZATION in all, session length) and the server's handshake limit (20 s); the close then sends no plain `-ERR` |
+| waiting for the TLS handshake | – | – | after `+OK Begin TLS` the limits above still hold (idle, AUTHORIZATION in all, session length) and the handshake must be done within 20 s (`TLS_WAIT_MAX` of the session, the server's own handshake limit as well); the close then sends no plain `-ERR` |
 | connections total | 8 | 1–64 | above: `-ERR [SYS/TEMP] too many connections` and close |
 | connections per IP | 3 | 1–16 | same |
 | messages per snapshot | 500 | 10–5000 | 3.3 |
