@@ -31,7 +31,7 @@ class EntryView:
 
     def changed(self) -> dict:
         """ {field: new value} of the writable fields set since the copy was made (or since the last sent()) """
-        from UserDB.userdb_ui_port import SET_FIELDS
+        from UserDB.userdb_fields import SET_FIELDS
         out = {}
         for name in SET_FIELDS:
             if name not in self.__dict__:

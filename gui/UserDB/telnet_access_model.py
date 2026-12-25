@@ -3,7 +3,7 @@ Tk-free logic of the section "Telnet access" in the user DB (tab rights, T4.2).
 The password itself never passes through here: only the state from
 rights_manager.get_telnet_state() (mode, password set?, date, blocked).
 """
-from ax25.ax25_ports.telnet.telnet_auth import TN_ACCESS_MODES, TN_ACCESS_OFF, TN_ACCESS_PASSWORD, \
+from UserDB.userdb_fields import TN_ACCESS_MODES, TN_ACCESS_OFF, TN_ACCESS_PASSWORD, \
     TN_ACCESS_CALL, normalize_access
 
 MODE_KEYS = {

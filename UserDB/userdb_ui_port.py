@@ -33,6 +33,8 @@ from cfg.logger_config import logger
 from core.ui_port.commands import command
 from core.ui_port.jobs import JobFailed
 from core.ui_port.queries import query
+from UserDB.userdb_fields import CALL_MAX, TEXT_MAX, FIELD_MAX, SYS_PW_MAX, CALLS_MAX, ENTRY_FIELDS, \
+    SET_FIELDS, ONE_LINE_FIELDS, PAC_LEN_RANGE, MAX_PAC_RANGE, TN_ACCESS_MODES     # noqa: F401 (the window's lists)
 
 STATIONS_MAX = 200          # calls per question (a monitor batch asks for a few dozen)
 NAME_MAX = 20               # as PUBLIC_PERSONAL_FIELDS 'name'
@@ -122,38 +124,7 @@ def _prmail_all(core):
 # only 'set or not' (sys_pw_set, bbs_pw_set, telnet/System-Web state) - with one exception the window had before:
 # the SYS/PRP login password, which the rights tab shows to the sysop in clear (admin, local only).
 
-CALL_MAX = 12
-TEXT_MAX = 4000             # Info, CText
-FIELD_MAX = 200             # one line fields
-SYS_PW_MAX = 1000           # SYS password (a string the BAYCOM / MD5 login picks from)
-CALLS_MAX = 5000            # calls per delete / list
-# the fields the window shows (read) - the plain copy of an entry; passwords are not among them
-ENTRY_FIELDS = ('call_str', 'Name', 'QTH', 'LOC', 'Distance', 'PRmail', 'Email', 'HTTP', 'Encoding', 'Software',
-                'ZIP', 'Land', 'TYP', 'pac_len', 'max_pac', 'last_edit', 'Connects', 'Language', 'Info', 'CText',
-                'sys_pw_legacy_popt', 'sys_pw_autologin', 'sys_pw_parm', 'sys_pw_type', 'bbs_pw_type', 'AXIP',
-                'Sysop_Call', 'sys_profile_seen', 'prp_handshake_always', 'prp_cli_esc_always', 'prp_auto_login',
-                'comp_peer', 'rights', 'blocked', 'Lat', 'Lon')
-# the fields the window writes: name -> (type(s), max length or None)
-_STR, _INT, _BOOL = (str,), (int,), (bool,)
-SET_FIELDS = {
-    'Name': (_STR, FIELD_MAX), 'QTH': (_STR, FIELD_MAX), 'LOC': (_STR, 10), 'PRmail': (_STR, FIELD_MAX),
-    'Email': (_STR, FIELD_MAX), 'HTTP': (_STR, FIELD_MAX), 'Encoding': (_STR, 40), 'ZIP': (_STR, 40),
-    'Land': (_STR, FIELD_MAX), 'Language': (_INT, None), 'pac_len': (_INT, None), 'max_pac': (_INT, None),
-    'CText': (_STR, TEXT_MAX), 'Info': (_STR, TEXT_MAX), 'sys_pw_parm': ((list,), 3),
-    'sys_pw_autologin': (_BOOL, None), 'sys_pw_legacy_popt': (_BOOL, None), 'sys_pw_type': (_STR, 10),
-    'TYP': (_STR, 15), 'Sysop_Call': (_STR, CALL_MAX), 'AXIP': ((list,), 2), 'sys_profile': (_STR, 64),
-    'prp_handshake_always': ((bool, type(None)), None), 'prp_cli_esc_always': ((bool, type(None)), None),
-    'prp_auto_login': (_BOOL, None), 'comp_peer': (_STR, 20), 'rights': ((str, dict, type(None)), None),
-    'blocked': (_BOOL, None),
-    # new passwords only (the window takes a new one or 'delete'): '' clears; never answered
-    'sys_pw': (_STR, SYS_PW_MAX), 'bbs_pw': (_STR, None), 'bbs_pw_type': (_STR, 10),
-}
-# SECURITY>KOORDINATION-255 S2: one line fields (CLI output, answers to other stations) - control characters are
-# removed (CR/LF, ESC sequences); Info and CText keep theirs (several lines, the sysop's own texts)
-ONE_LINE_FIELDS = ('Name', 'QTH', 'LOC', 'PRmail', 'Email', 'HTTP', 'Encoding', 'ZIP', 'Land', 'TYP', 'Sysop_Call',
-                   'sys_profile', 'comp_peer', 'sys_pw_type', 'bbs_pw_type')
-PAC_LEN_RANGE = (0, 256)        # the window's choice; 0 = the port's value (ax25Connection takes only != 0)
-MAX_PAC_RANGE = (0, 7)
+# the field lists and limits of the window: UserDB/userdb_fields.py (pure, the GUI imports them)
 _HOST_CHARS = frozenset('abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-:[]')
 _RIGHT_NAME_MAX = 40
 _RIGHT_NAMES_MAX = 500
@@ -491,7 +462,7 @@ def _prp_password_set(core, call, password):
          args={'call': str, 'mode': str, 'password': (str, '')})
 def _telnet_access_set(core, call, mode, password):
     """ telnet access of call (off/password/call), with a new password if given; the error key on refusal """
-    if mode not in ('off', 'password', 'call'):
+    if mode not in TN_ACCESS_MODES:
         raise ValueError(f'mode {mode!r}')
     error = _rights_manager(core).set_telnet_access(_call(call), mode, password or None)
     if error:
