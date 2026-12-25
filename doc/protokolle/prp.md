@@ -466,8 +466,9 @@ sync machine is `UserDB/sync/session.py` (`SyncHub`, one per PoPT, `UserDB/sync/
   decides); without a key an offer needs the peer's login here and the right. A message that does not start with `UDS1 DATA` or `UDS1 NAK` counts as a request. Every error in
   these checks counts as no (B-0318). The hub then checks the partner list, the key (HMAC, mandatory when set),
   part order and range itself, and answers `NAK why=not-partner` if `sysop_ok` is false.
-- **Login answer.** A login ACK or NACK counts only while our own login waits for it (challenge received or
-  response sent); an unasked one is dropped, so remote `login_ok` cannot be set without a login.
+- **Login answer.** A login ACK counts only after our own response with the password went out; a NACK while
+  any login of ours waits (challenge or response). An unasked one is dropped, so remote `login_ok` cannot be set
+  without a login (SECURITY>PRP-56/57).
 - **Without a login** an OPT 29 frame is dropped with a throttled warning and goes nowhere, not even to the hub.
 - **Send.** Stream queue (`prio=False`), so QSO text goes first; one message per frame, never batched together
   with other OPT 29 messages.

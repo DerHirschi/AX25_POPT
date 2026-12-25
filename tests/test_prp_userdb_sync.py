@@ -338,7 +338,7 @@ class TestLoginAck(unittest.TestCase):
         from prp.prp_auth_handler import PRPAuthHandler
         auth = PRPAuthHandler.__new__(PRPAuthHandler)
         states = {}
-        auth._prp_root = type('R', (), {'uid': 'MD1AAA:MD2BBB'})()
+        auth._prp_root = type('R', (), {'uid': f'MD1AAA:MD2BBB:{self.id()}'})()     # own throttle key per test
         auth._state_manager = type('S', (), {'set_remote': lambda _s, k, v: states.__setitem__(k, v)})()
         auth.admin_sig = type('G', (), {'set_tx_key': lambda _s, k: states.__setitem__('tx_key', k)})()
         auth._password_hash = auth._cli_nonce = auth._pending_key = None
@@ -353,12 +353,23 @@ class TestLoginAck(unittest.TestCase):
         auth.handle_login_resp(False, PRP_NACK)                 # same throttled line, also dropped
         self.assertEqual(states, {})
 
+    def test_challenge_without_password_then_ack_dropped(self):
+        """ SECURITY>PRP-57: a foreign challenge (no login of ours, no response sent) plus ACK sets nothing """
+        from prp.prp_const import PRP_ACK
+        auth, states = self._auth()
+        auth._cli_nonce = b'n' * 16                             # _receive_challenge without _password_hash
+        with self.assertLogs(level='WARNING'):
+            auth.handle_login_resp(False, PRP_ACK)
+        self.assertEqual(states, {})
+
     def test_counter_check_real_login_and_nack(self):
         from prp.prp_const import PRP_ACK, PRP_NACK
         auth, states = self._auth()
+        auth._cli_nonce = b'n' * 16
         auth._pending_key = b'k' * 32                          # our response went out
         auth.handle_login_resp(False, PRP_ACK)
         self.assertIs(states['login_ok'], True)
+        self.assertEqual(states['tx_key'], b'k' * 32)          # PRP-Admin gets the real key
         auth._cli_nonce = b'n' * 16                             # a new login waits: its NACK ends it
         auth.handle_login_resp(False, PRP_NACK)
         self.assertIs(states['login_ok'], False)
