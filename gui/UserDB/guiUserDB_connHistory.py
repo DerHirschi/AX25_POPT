@@ -83,22 +83,35 @@ class GuiUserDbConnHistory(ttk.Frame):
         if not hasattr(curr_ent, 'call_str'):
             return
         self._asked_call = curr_ent.call_str
+        self._ask_page(curr_ent.call_str, 0)
+
+    def _ask_page(self, call: str, skip: int):
+        """ one page of userdb.conn_history (CONN_HIST_ROWS_MAX rows); the next older one follows when it is
+            answered, until the last - all entries end up in the table (Tk thread) """
         from gui.guiMain.ui_access import core_query_then
         core_query_then(self._popt_root, 'userdb.conn_history',
-                        lambda ok, error, rows, call=curr_ent.call_str: self._fill_conn_his(call, rows if ok else None),
-                        call=curr_ent.call_str)
+                        lambda ok, error, page, c=call, s=skip: self._fill_conn_his(c, s, page if ok else None),
+                        call=call, skip=skip)
 
-    def _fill_conn_his(self, call: str, conn_history):
-        """ Tk thread: the plain rows of userdb.conn_history (oldest first) - newest on top """
+    def _fill_conn_his(self, call: str, skip: int, page):
+        """ Tk thread: a page {rows (oldest first), more} - the first replaces the table (newest on top), older
+            pages go below; then the next page is asked """
         try:
             if not self.winfo_exists() or call != self._asked_call:
                 return
         except tk.TclError:
             return
-        delete_tree(self._conn_his_tab)
-        for ent in conn_history or ():
-            if not isinstance(ent, dict):
-                continue
+        if not skip:
+            delete_tree(self._conn_his_tab)
+        page = page if isinstance(page, dict) else {}
+        rows = [ent for ent in page.get('rows') or () if isinstance(ent, dict)]
+        self._insert_rows(rows)
+        if page.get('more') and rows:
+            self._ask_page(call, skip + len(rows))
+
+    def _insert_rows(self, conn_history):
+        """ rows oldest first, older than all in the table: newest of them on top of them, below the rest """
+        for ent in reversed(conn_history):
             port        = ent.get('port_id', -1)
             typ         = ent.get('typ', '')
             image_typ   = str(ent.get('image_typ', ''))
@@ -122,9 +135,9 @@ class GuiUserDbConnHistory(ttk.Frame):
                 time_str,  # time (Duration)
             )
             if image:
-                self._conn_his_tab.insert('', 0, values=ent_values, tags=tags, image=image)
+                self._conn_his_tab.insert('', 'end', values=ent_values, tags=tags, image=image)
             else:
-                self._conn_his_tab.insert('', 0, values=ent_values, tags=tags)
+                self._conn_his_tab.insert('', 'end', values=ent_values, tags=tags)
 
     #######################################
     def _sort_conn_his(self, flag: str):

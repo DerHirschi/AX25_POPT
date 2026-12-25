@@ -117,7 +117,8 @@ class FacadeR63(TmpDataDirMixin, unittest.TestCase):
         done = self.slow(self.op, call=' md1abc-7 ')
         self.assertTrue(done['ok'], done)
         self.mh.get_conn_hist_by_call.assert_called_once_with('MD1ABC')     # normalized base call
-        rows = done['result']
+        self.assertFalse(done['result']['more'])
+        rows = done['result']['rows']
         self.assertEqual(len(rows), 2)                                       # the other call is left out
         from UserDB.userdb_fields import CONN_HIST_FIELDS
         self.assertEqual(tuple(rows[0]), CONN_HIST_FIELDS)
@@ -129,7 +130,7 @@ class FacadeR63(TmpDataDirMixin, unittest.TestCase):
 
     def test_conn_history_open_connection(self):
         self.mh.get_conn_hist_by_call.return_value = _hist('MD1ABC', disco=False, time=None)
-        row = self.slow(self.op, call='MD1ABC')['result'][0]
+        row = self.slow(self.op, call='MD1ABC')['result']['rows'][0]
         self.assertEqual((row['duration'], row['time']), ('', ''))
 
     def test_conn_history_bounds(self):
@@ -139,8 +140,10 @@ class FacadeR63(TmpDataDirMixin, unittest.TestCase):
             _hist('MD1ABC', CONN_HIST_ROWS_MAX + 5, own_call=long, typ=long, via=[long] * 50, ch_id='nan')
             + ['kein dict', None])
         done = self.slow(self.op, call='MD1ABC')
-        rows = done['result']
-        self.assertEqual(len(rows or ()), CONN_HIST_ROWS_MAX, done)
+        self.assertTrue(done['ok'], done)
+        self.assertTrue(done['result']['more'])
+        rows = done['result']['rows']
+        self.assertEqual(len(rows), CONN_HIST_ROWS_MAX)
         from fnc.str_fnc import conv_time_DE_str
         self.assertEqual(rows[0]['time'], conv_time_DE_str(datetime(2026, 1, 2, 3, 9, 5)))    # the oldest 5 dropped
         row = rows[0]
@@ -156,7 +159,31 @@ class FacadeR63(TmpDataDirMixin, unittest.TestCase):
                 self.assertFalse(self.slow(self.op, call=bad)['ok'])
         self.mh.get_conn_hist_by_call.assert_not_called()
         self.core.get_mh = lambda: None
-        self.assertEqual(self.slow(self.op, call='MD1ABC')['result'], [])
+        self.assertEqual(self.slow(self.op, call='MD1ABC')['result'], {'rows': [], 'more': False})
+
+    def test_conn_history_pages_reach_all(self):
+        """ more than 1000 entries: page by page (skip = rows so far) every entry comes exactly once, newest page
+            first, each page oldest first; skip out of range is refused """
+        n = 1234
+        self.mh.get_conn_hist_by_call.return_value = _hist('MD1ABC', n, tx_bytes_n=0)
+        for i, ent in enumerate(self.mh.get_conn_hist_by_call.return_value):
+            ent['tx_bytes_n'] = i                                        # the index, to check order and gaps
+        got, skip, pages = [], 0, 0
+        while True:
+            done = self.slow(self.op, call='MD1ABC', skip=skip)
+            self.assertTrue(done['ok'], done)
+            rows = done['result']['rows']
+            got = [r['tx_bytes_n'] for r in rows] + got
+            skip += len(rows)
+            pages += 1
+            if not done['result']['more']:
+                break
+        self.assertEqual(got, list(range(n)))
+        from UserDB.userdb_fields import CONN_HIST_ROWS_MAX, CONN_HIST_SKIP_MAX
+        self.assertEqual(pages, -(-n // CONN_HIST_ROWS_MAX))
+        self.assertEqual(self.slow(self.op, call='MD1ABC', skip=n + 5)['result'], {'rows': [], 'more': False})
+        for bad in (-1, CONN_HIST_SKIP_MAX + 1):
+            self.assertFalse(self.slow(self.op, call='MD1ABC', skip=bad)['ok'], bad)
 
     # -- symbols
     def test_symbols(self):
@@ -207,34 +234,60 @@ class GuiConnHistoryTab(unittest.TestCase):
         self.tk.withdraw()
         self.addCleanup(self.tk.destroy)
 
-    def test_fill(self):
+    def _tab(self):
         from gui.UserDB import guiUserDB_connHistory as m
-        root = mock.Mock()
-        root.guiIcon.get_conn_typ_icon_16.return_value = {}
-        udb_gui = mock.Mock(gui_popt_root=root)
+        self.root = mock.Mock()
+        self.root.guiIcon.get_conn_typ_icon_16.return_value = {}
+        udb_gui = mock.Mock(gui_popt_root=self.root)
         udb_gui.current_ent = mock.Mock(call_str='MD1ABC')
-        tab = m.GuiUserDbConnHistory(self.tk, udb_gui)
+        return m.GuiUserDbConnHistory(self.tk, udb_gui)
+
+    @staticmethod
+    def _row(i):
+        return dict(ch_id=2, own_call='MD9OWN', port_id=1, typ='AX25', image_typ='ax25', via=['MD5DIG', 'MD6DIG'],
+                    duration='', tx_bytes_n=i, rx_bytes_n=5, tx_pack_n=3, rx_pack_n=4, time='02.01.26 03:04:05')
+
+    def test_fill_and_stale(self):
+        tab = self._tab()
         asked = []
         with mock.patch('gui.guiMain.ui_access.core_query_then',
                         side_effect=lambda owner, name, done, **a: asked.append((owner, name, done, a)) or 1):
             tab.update_conn_his()
-        (owner, name, done, args), = asked
-        self.assertEqual((owner, name, args), (root, 'userdb.conn_history', {'call': 'MD1ABC'}))
-        row = dict(ch_id=2, own_call='MD9OWN', port_id=1, typ='AX25', image_typ='ax25', via=['MD5DIG', 'MD6DIG'],
-                   duration='', tx_bytes_n=1234, rx_bytes_n=5, tx_pack_n=3, rx_pack_n=4, time='02.01.26 03:04:05')
-        done(True, '', [row, 'kein dict'])
+            (owner, name, done, args), = asked
+            self.assertEqual((owner, name, args), (self.root, 'userdb.conn_history', {'call': 'MD1ABC', 'skip': 0}))
+            done(True, '', {'rows': [self._row(1), 'kein dict'], 'more': False})
         items = tab._conn_his_tab.get_children('')
         self.assertEqual(len(items), 1)
         vals = tab._conn_his_tab.item(items[0], 'values')
-        self.assertEqual(vals[1], 'MD9OWN')
-        self.assertEqual(vals[4], 'MD5DIG>MD6DIG')
-        self.assertEqual(vals[5], '--:--:--')
+        self.assertEqual((vals[1], vals[4], vals[5]), ('MD9OWN', 'MD5DIG>MD6DIG', '--:--:--'))
+        self.assertEqual(len(asked), 1)                         # no more: no next page
         tab._asked_call = 'MD2XYZ'                              # an other call asked meanwhile: old answer dropped
-        done(True, '', [row, row])
+        done(True, '', {'rows': [self._row(1)] * 2, 'more': False})
         self.assertEqual(len(tab._conn_his_tab.get_children('')), 1)
         tab._asked_call = 'MD1ABC'
         done(False, 'x', None)                                  # failed: empty table, no error
         self.assertEqual(len(tab._conn_his_tab.get_children('')), 0)
+
+    def test_all_pages_loaded(self):
+        """ more than 1000 entries: the tab asks page after page until the last, all rows in the table, newest on
+            top, no button and no window scroll needed """
+        from UserDB.userdb_fields import CONN_HIST_ROWS_MAX
+        n = 1234
+        tab = self._tab()
+        asked = []
+
+        def answer(owner, name, done, call, skip):
+            asked.append(skip)
+            end = max(n - skip, 0)
+            start = max(end - CONN_HIST_ROWS_MAX, 0)
+            done(True, '', {'rows': [self._row(i) for i in range(start, end)], 'more': start > 0})
+            return 1
+        with mock.patch('gui.guiMain.ui_access.core_query_then', side_effect=answer):
+            tab.update_conn_his()
+        self.assertEqual(asked, list(range(0, n, CONN_HIST_ROWS_MAX)))
+        shown = [int(tab._conn_his_tab.item(k, 'values')[6].replace('.', '').replace(',', '') or 0)
+                 for k in tab._conn_his_tab.get_children('')]
+        self.assertEqual(shown, list(range(n - 1, -1, -1)))     # every entry once, newest on top
 
 
 if __name__ == '__main__':

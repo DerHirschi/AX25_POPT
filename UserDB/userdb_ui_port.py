@@ -27,8 +27,9 @@ The User-DB window (Fern-S2 order 7; all local_only, the window asks the sysop b
             sysweb_password_clear             (admin; the error key of the rights manager in job_done.error)
     query userdb.sys_profiles()               the system profile ids for the window's choice (admin, slow)
     query userdb.own_position()               {lat, lon} of the own station (APRS config) - only these two
-    query userdb.conn_history(call)           the newest CONN_HIST_ROWS_MAX connections of a base call, plain rows
-                                              (CONN_HIST_FIELDS, texts bounded; slow: the MH database)
+    query userdb.conn_history(call, skip=0)   {rows, more}: a page of CONN_HIST_ROWS_MAX connections of a base call,
+                                              newest first by page (skip the skip newest), plain rows (CONN_HIST_FIELDS,
+                                              texts bounded; slow: the MH database); the tab loads all pages
     query userdb.symbols(calls)               {call: APRS symbol} for the overview list
     query userdb.mail_state(call)             mail access: {access, pw_set, pw_date}, never the hash (admin)
     command userdb.mail_access_set(call, on) / mail_pw_set(call, password) / mail_pw_clear(call)
@@ -41,7 +42,7 @@ from core.ui_port.jobs import JobFailed
 from core.ui_port.queries import query
 from UserDB.userdb_fields import CALL_MAX, TEXT_MAX, FIELD_MAX, SYS_PW_MAX, CALLS_MAX, ENTRY_FIELDS, \
     SET_FIELDS, ONE_LINE_FIELDS, PAC_LEN_RANGE, MAX_PAC_RANGE, TN_ACCESS_MODES, \
-    CONN_HIST_ROWS_MAX, CONN_HIST_TEXT_MAX, CONN_HIST_VIA_MAX, CONN_HIST_FIELDS     # noqa: F401 (the window's lists)
+    CONN_HIST_ROWS_MAX, CONN_HIST_SKIP_MAX, CONN_HIST_TEXT_MAX, CONN_HIST_VIA_MAX, CONN_HIST_FIELDS     # noqa: F401 (the window's lists)
 
 STATIONS_MAX = 200          # calls per question (a monitor batch asks for a few dozen)
 NAME_MAX = 20               # as PUBLIC_PERSONAL_FIELDS 'name'
@@ -746,11 +747,15 @@ def _hist_row(ent: dict) -> dict:
         time=_hist_text(conv_time_DE_str(when)) if when else '')
 
 
-@query('userdb.conn_history', role='operator', args={'call': str}, local_only=True, slow=True)
-def _conn_history(core, call):
-    """ the connections of a base call (every SSID), oldest first, the newest CONN_HIST_ROWS_MAX: plain rows of
+@query('userdb.conn_history', role='operator', args={'call': str, 'skip': (int, 0)}, local_only=True, slow=True)
+def _conn_history(core, call, skip):
+    """ one page of the connections of a base call (every SSID): {rows, more}. rows: oldest first, at most
+        CONN_HIST_ROWS_MAX, the newest after skipping the skip newest ones (page 1: skip=0, next page: skip + len of
+        the pages so far) - every entry is reachable page by page; more: older entries are left. Plain rows of
         CONN_HIST_FIELDS (texts at most CONN_HIST_TEXT_MAX, via at most CONN_HIST_VIA_MAX); duration '' while
-        connected. [] without MH. Slow: reads the MH database """
+        connected. Empty without MH. Slow: reads the MH database """
+    if not 0 <= skip <= CONN_HIST_SKIP_MAX:
+        raise ValueError(f'skip 0-{CONN_HIST_SKIP_MAX}')
     base = _call(call).split('-')[0]
     get = getattr(core, 'get_mh', None)
     mh = get() if callable(get) else None
@@ -759,10 +764,12 @@ def _conn_history(core, call):
     elif hasattr(mh, 'get_conn_hist'):
         hist = mh.get_conn_hist()
     else:
-        return []
+        return dict(rows=[], more=False)
     rows = [e for e in hist if isinstance(e, dict)
             and str(e.get('from_call', '')).split('-')[0].upper() == base]
-    return [_hist_row(e) for e in rows[-CONN_HIST_ROWS_MAX:]]
+    end = max(len(rows) - skip, 0)
+    start = max(end - CONN_HIST_ROWS_MAX, 0)
+    return dict(rows=[_hist_row(e) for e in rows[start:end]], more=start > 0)
 
 
 @query('userdb.symbols', role='operator', args={'calls': list}, local_only=True)
