@@ -70,7 +70,10 @@ class TestCalls(unittest.TestCase):
         self.link = DirectLink(self.bbs)
 
     def ask(self, name, **args):
-        return self.link.request(name, **args).poll()
+        """ queries over query_then (slow ones only there, KOORDINATION>BBS-124), commands over request """
+        from core.ui_port.queries import QUERIES
+        way = self.link.query_then if name in QUERIES else self.link.request
+        return way(name, **args).poll()
 
     def test_reads(self):
         self.assertEqual(self.ask('bbs.mid'), ('ok', 4711))
@@ -131,7 +134,8 @@ class TestCalls(unittest.TestCase):
         for name, args in (('bbs.mid', {}), ('bbs.suggestions', {}), ('bbs.fwdneg_drafts', {}),
                            ('bbs.mid_set', {'mid': 1}), ('bbs.fwdneg_drop', {'call': 'MD4BBS'}),
                            ('bbs.fwdneg_code', {'call': 'MD4BBS'})):
-            self.assertEqual(link.request(name, **args).poll(), ('err', port.OFF), name)
+            way = link.query_then if name in QUERIES else link.request
+            self.assertEqual(way(name, **args).poll(), ('err', port.OFF), name)
         self.assertEqual(link.partner_states(), {})
 
 
