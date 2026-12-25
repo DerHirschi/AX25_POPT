@@ -24,6 +24,7 @@ import tkinter as tk
 
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
+from gui.guiMain.slow_takt import SlowTakt
 
 DRAIN_BUDGET_S = 0.02       # one round of the Tk tasker: at most this long in the handlers
 DRAIN_MAX = 200
@@ -93,12 +94,16 @@ class TkUiCollector:
         # job id -> done(ok, error, result): slow queries (ui_access.core_query_then). Their result reaches only a
         # subscription of the asking client (KOORDINATION>CORE-94), so the collector keeps one of the client too
         self.result_waiters = {}
+        # GUI-192: slow queries go out in one beat, as many at once as the core keeps for a client (slow_takt)
+        self.slow_takt = SlowTakt(self.result_waiters)
         self.result_sub, self._result_client = None, None
         self.sub = events.subscribe(self.handle, name=name)
 
     # ------------------------------------------------------------ Tk thread
     def drain(self) -> int:
         n = 0
+        if self.slow_takt is not None:
+            self.slow_takt.pump()
         rsub = self.result_sub
         if rsub is not None and rsub.has_work():
             n += rsub.drain(DRAIN_BUDGET_S, DRAIN_MAX)
@@ -126,6 +131,8 @@ class TkUiCollector:
         return True
 
     def _drop_results(self):
+        if self.slow_takt is not None:
+            self.slow_takt.clear()          # the jobs of the old client never answer here
         sub, client = self.result_sub, self._result_client
         self.result_sub, self._result_client = None, None
         if sub is not None and client is not None:
