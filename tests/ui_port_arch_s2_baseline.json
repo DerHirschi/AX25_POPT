@@ -155,9 +155,6 @@
   "live_singletons": 1,
   "runtime_import": 2
  },
- "gui/guiMain/frames/status_next.py": {
-  "runtime_import": 1
- },
  "gui/guiMain/guiMain.py": {
   "live_derived": 1,
   "live_handed": 3,
@@ -228,21 +225,11 @@
   "POPT_CFG_read": 1,
   "runtime_import": 2
  },
- "gui/planner/model.py": {
-  "runtime_import": 1
- },
- "gui/planner/rules_tab.py": {
-  "runtime_import": 1
- },
- "gui/planner/schedule_dialog.py": {
-  "runtime_import": 2
- },
  "gui/planner/window.py": {
   "POPT_CFG_read": 2,
   "POPT_CFG_write": 2,
   "get_PH_mainGUI": 1,
-  "live_handed": 3,
-  "runtime_import": 2
+  "live_handed": 3
  },
  "gui/plots/statistic/fmt.py": {
   "runtime_import": 1
@@ -306,7 +293,7 @@
   "runtime_import": 1
  },
  "gui/rights_block_list.py": {
-  "runtime_import": 2
+  "runtime_import": 1
  },
  "gui/route_audit/model.py": {
   "runtime_import": 2
@@ -474,53 +461,27 @@
   "live_handed": 1
  },
  "gui/wizard/access_app.py": {
-  "POPT_CFG_read": 1,
-  "runtime_import": 2
+  "POPT_CFG_read": 1
  },
  "gui/wizard/aprs_app.py": {
-  "POPT_CFG_read": 4,
-  "runtime_import": 2
- },
- "gui/wizard/bbs_app.py": {
-  "runtime_import": 2
+  "POPT_CFG_read": 4
  },
  "gui/wizard/beacon_app.py": {
-  "POPT_CFG_read": 3,
-  "runtime_import": 2
- },
- "gui/wizard/center_app.py": {
-  "runtime_import": 1
+  "POPT_CFG_read": 3
  },
  "gui/wizard/converse_app.py": {
-  "POPT_CFG_read": 4,
-  "runtime_import": 2
- },
- "gui/wizard/core_link.py": {
-  "runtime_import": 1
- },
- "gui/wizard/first_start_app.py": {
-  "runtime_import": 2
- },
- "gui/wizard/fwd_app.py": {
-  "runtime_import": 2
+  "POPT_CFG_read": 4
  },
  "gui/wizard/netrom_app.py": {
-  "POPT_CFG_read": 3,
-  "runtime_import": 2
+  "POPT_CFG_read": 3
  },
  "gui/wizard/node_app.py": {
-  "POPT_CFG_read": 3,
-  "runtime_import": 2
+  "POPT_CFG_read": 3
  },
  "gui/wizard/port_app.py": {
-  "POPT_CFG_read": 2,
-  "runtime_import": 2
- },
- "gui/wizard/tk_wizard.py": {
-  "runtime_import": 1
+  "POPT_CFG_read": 2
  },
  "gui/wizard/tnn_app.py": {
-  "POPT_CFG_read": 4,
-  "runtime_import": 2
+  "POPT_CFG_read": 4
  }
 }

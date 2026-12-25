@@ -108,7 +108,7 @@ IMPORT_ALLOWED_LEGACY = frozenset((      # reasoned exceptions of R56: may only 
     'cfg.default_config', 'cfg.units', 'cfg.port_kind', 'cfg.settings_page',
     'cfg.notify_category_tr',                           # constants, defaults, paths, units, texts
     'cfg.popt_config', 'UserDB.UserDBmain',             # uses counted by POPT_CFG_* / USER_DB
-    'fnc.str_fnc', 'fnc.loc_fnc', 'fnc.ax25_fnc', 'fnc.mon_decode', 'fnc.gui_fnc',      # pure helpers
+    'fnc.str_fnc', 'fnc.loc_fnc', 'fnc.mon_decode', 'fnc.gui_fnc',      # pure helpers
     'ax25.ax25_ports.port_limits', 'ax25.ax25_ports.telnet.config', 'ax25.ax25_ports.mesh.config',
     'ax25.ax25_ports.tnc_emu.config', 'ax25.ax25_ports.mcast.limits',
     'ax25.ax25_l3.eax_config',                          # limit tables of the settings dialogs
@@ -134,6 +134,15 @@ IMPORT_PURE = frozenset((
     'core.routing.traffic', 'core.routing.history_stats',   # lock rules/texts, frame text, traffic kinds, history maths
     'core.routing.ip.ip_codec', 'core.routing.ip.ip_config', 'ax25.ax25_netrom.codec',   # address/call codecs
     'core.statistics.route_findings', 'core.statistics.csv_export',     # route audit findings and CSV writer
+    'fnc.ax25_fnc',                                         # from the legacy list, proven pure (WIZARD, R58)
+    'core.wizard.model', 'core.wizard.checks', 'core.wizard.probes', 'core.wizard.remote',   # wizard framework,
+    'core.wizard.tnn_texts', 'core.wizard.setup_check',     # checks, remote apply; the wizard definitions (build,
+    'core.wizard.first_start', 'core.wizard.port_wizard', 'core.wizard.node_wizard',         # steps, plan) the
+    'core.wizard.netrom_wizard', 'core.wizard.bbs_wizard', 'core.wizard.fwd_wizard',         # windows show; their
+    'core.wizard.beacon_wizard', 'core.wizard.aprs_wizard', 'core.wizard.converse_wizard',   # apply runs in the
+    'core.wizard.tnn_wizard', 'core.wizard.access_wizard',  # core (wizard.apply, Fern-S2 order 8; WIZARD, R58)
+    'schedule.planner_const', 'schedule.sched_defaults',   # planner modes/results, default schedule (WIZARD, R58)
+    'schedule.plan_view', 'schedule.rule_view',             # Tk-free planner views (gui/planner, WIZARD, R58)
 ))
 IMPORT_ALLOWED = IMPORT_ALLOWED_LEGACY | IMPORT_PURE
 IMPORT_ALLOWED_PREFIXES = ('core.ui_port', 'cfg.string_tab', 'cfg.schema')    # facade, texts, schemas
@@ -938,7 +947,7 @@ class TestScanPatterns(unittest.TestCase):
             "from fnc.os_fnc import is_linux",                          # allowed (IMPORT_PURE, proven)
             "from fnc.one_wire_fnc import get_sensors",                 # import 1
             "from bbs import BBS",                                      # import 2
-            "import core.wizard.model, cfg.constant",                   # import 3 (only the wizard)
+            "import core.routing.engine, cfg.constant",                 # import 3 (only the engine)
             "from . import sibling",                                    # relative: not counted
             "def f():",
             "    POPT_CFG.get_guiCFG_language()",                       # allowed (GUI area)
