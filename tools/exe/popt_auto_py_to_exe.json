@@ -939,6 +939,10 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "core.station_text_ui_port"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "core.statistics.aprs_provider"
     },
     {

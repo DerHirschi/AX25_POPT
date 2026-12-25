@@ -38,6 +38,7 @@ AREA_MODULES = (
     'prp.prp_ui_port_files',                 # DEV-PRP (R56 2a): prp.file_save
     'core.printer.printer_ui_port',          # DEV-Config (R58): printer.test_page (printer settings page)
     'core.onewire_ui_port',                  # DEV-Config (R58): onewire.available / onewire.sensors
+    'core.station_text_ui_port',             # DEV-Config (R58): stat.texts / stat.texts_save
     'converse.converse_ui_port',        # D converse.state, converse.reload (DEV-GUI-2, Fern-S2)
     'core.net_inventory.ui_port',       # E netinv.running, netinv.reload (DEV-GUI-2, Fern-S2)
     'core.pipe_ui_port',                # I pipe.cfgs/remove/detach/save/attach (DEV-GUI-2, Fern-S2)

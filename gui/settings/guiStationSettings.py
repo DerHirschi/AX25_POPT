@@ -1,5 +1,4 @@
 import copy
-import os
 import tkinter as tk
 from types import SimpleNamespace
 from tkinter import ttk, messagebox
@@ -9,8 +8,7 @@ from tkinter.colorchooser import askcolor
 # Automatische Port-Erkennung
 import serial.tools.list_ports
 
-from cfg.cfg_fnc import is_safe_call_dirname
-from cfg.constant import CFG_data_path, CFG_usertxt_path, COLOR_MAP, CLI_TYP_PIPE, CLI_TYP_NO_CLI, CLI_TYP_CONVERSE
+from cfg.constant import COLOR_MAP, CLI_TYP_PIPE, CLI_TYP_NO_CLI, CLI_TYP_CONVERSE
 from cfg.default_config import getNew_pipe_cfg, getNew_station_cfg, PIPE_TCP_DEFAULT_ADDR
 from gui.settings.pipe_fields import PipeFlowFields, PipeRxLimitField, PipeReinitField, PipeFolderLabel, \
     dialog_dir, keep_stored, stored_name
@@ -23,7 +21,6 @@ from cli import CLI_OPT
 import cli.cli_prompt as cli_prompt
 import cli.cli_winstop as cli_winstop
 from fnc.ax25_fnc import validate_ax25Call
-from fnc.file_fnc import get_str_fm_file, save_str_to_file
 from fnc.str_fnc import zeilenumbruch_lines, get_strTab, format_number
 from gui.guiMsgBoxes import AskMsg, call_vali_warning
 from gui.gui_classes import guiCL_text_menu as text_menu
@@ -45,6 +42,9 @@ class StatSetTab:
         # Config
         self._new_station_setting = new_setting
         self._stat_call = self._new_station_setting.get('stat_parm_Call', 'NOCALL')
+        # R58 (CONFIG-87 C3): the text files come from the core (stat.texts) and go back with stat.texts_save
+        self._texts = self._read_texts()
+        self._writes, self._deletes = {}, []
 
         c_text  = self._load_fm_file(self._stat_call + '.ctx')
         b_text  = self._load_fm_file(self._stat_call + '.btx')
@@ -584,38 +584,32 @@ class StatSetTab:
                    'litx': self._long_info_text_ent, 'atx': self._akt_info_text_ent}
         return {kind: w.get('1.0', tk.END)[:-1] for kind, w in widgets.items()}
 
-    def _delete_file(self, filename: str):
-        file_n = CFG_data_path + CFG_usertxt_path + self._stat_call + '/' + filename
-        try:
-            os.remove(file_n)
-        except FileNotFoundError:
-            pass        # an empty variant text never had a file: nothing to delete
-        except OSError as ex:
-            logger.error(f"guiStationSettings: cannot delete {filename}: {ex}")
+    def _read_texts(self) -> dict:
+        """ {file name: text} of a stored station from the core; a new station has none """
+        if self._stat_call not in mirror_of(self).get_stat_CFG_keys():
+            return {}
+        answer = core_link.query(self, 'stat.texts', call=self._stat_call)
+        if not isinstance(answer, dict):
+            logger.warning(f"Station settings: texts of {self._stat_call} not read (no answer of the core)")
+            return {}
+        if answer.get('skipped'):
+            logger.warning(f"Station settings: texts of {self._stat_call} too long, not shown: {answer['skipped']}")
+        return dict(answer.get('texts') or {})
 
     def _load_fm_file(self, filename: str):
-        file_n = CFG_data_path + \
-                      CFG_usertxt_path + \
-                      self._stat_call + '/' + \
-                      filename
-
-        return get_str_fm_file(file_n)
+        return self._texts.get(filename)
 
     def _save_to_file(self, filename: str, data: str):
-        file_n = CFG_data_path + \
-                      CFG_usertxt_path + \
-                      self._stat_call + '/' + \
-                      filename
-        # a new or renamed station has no folder yet: every text was lost until a second OK (Cleanup hunt r42)
-        if is_safe_call_dirname(str(self._stat_call)):
-            try:
-                os.makedirs(os.path.dirname(file_n), exist_ok=True)
-            except OSError as ex:
-                logger.error(f"Station settings: folder for {self._stat_call} not created: {ex}")
-        out = save_str_to_file(file_n, data)
-        if out:
-            return out
+        """ collected; stat.texts_save writes them after the config of this save (a new station is stored then) """
+        self._writes[filename] = data
+        if filename in self._deletes:
+            self._deletes.remove(filename)
         return ''
+
+    def _delete_file(self, filename: str):
+        self._writes.pop(filename, None)
+        if filename not in self._deletes:
+            self._deletes.append(filename)
 
     #=============================================
     def _choose_color(self, fg_bg: str):
@@ -930,6 +924,18 @@ class StatSetTab:
             tx.on_done(lambda failed: None if failed else core_link.call(self._root_win, 'stat.delete', call=old_call))
 
         tx.set_digi_CFG_f_call(call, tx.get_digi_CFG_for_Call(call))
+        self._send_texts(tx, call)
+
+    def _send_texts(self, tx, call: str):
+        """ the collected text files go to the core after the cfg.set of this transaction (stat.texts_save): the
+        core knows a new or renamed station then """
+        if not (self._writes or self._deletes):
+            return
+        tx.call('stat.texts_save', call=call, writes=dict(self._writes), deletes=list(self._deletes))
+        self._texts.update(self._writes)
+        for name in self._deletes:
+            self._texts.pop(name, None)
+        self._writes, self._deletes = {}, []
 
     def get_new_stat_sett(self):
         return self._new_station_setting

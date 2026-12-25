@@ -39,16 +39,17 @@ class TestSaveFileDialog(unittest.TestCase):
 
 class TestStationTextFolder(unittest.TestCase):
     def test_new_station_gets_its_folder(self):
+        """ R58: the core writes the texts (stat.texts_save, core/station_text_ui_port.py) and makes the folder """
+        from core import station_text_ui_port as st
         tmp = tempfile.mkdtemp()
         try:
-            fake = SimpleNamespace(_stat_call='MD1NEW')
-            with mock.patch.object(gs, 'CFG_data_path', tmp + '/'), mock.patch.object(gs, 'CFG_usertxt_path', 'u/'):
-                gs.StatSetTab._save_to_file(fake, 'ctext.txt', 'Hallo')
-            with open(os.path.join(tmp, 'u', 'MD1NEW', 'ctext.txt')) as f:
-                self.assertEqual(f.read(), 'Hallo')
-            fake._stat_call = '../EVIL'                      # no safe folder name: nothing is created
-            with mock.patch.object(gs, 'CFG_data_path', tmp + '/'), mock.patch.object(gs, 'CFG_usertxt_path', 'u/'):
-                gs.StatSetTab._save_to_file(fake, 'ctext.txt', 'x')
+            with mock.patch('cfg.constant.CFG_data_path', tmp + '/'), mock.patch('cfg.constant.CFG_usertxt_path', 'u/'), \
+                    mock.patch('cfg.popt_config.POPT_CFG.get_stat_CFG_keys', return_value=['MD1NEW']):
+                self.assertEqual(st.save_texts('MD1NEW', {'MD1NEW.ctx': 'Hallo'}, []), {})
+                with open(os.path.join(tmp, 'u', 'MD1NEW', 'MD1NEW.ctx'), encoding='utf-8') as f:
+                    self.assertEqual(f.read(), 'Hallo')
+                with self.assertRaises(ValueError):                 # no safe folder name: nothing is created
+                    st.save_texts('../EVIL', {'../EVIL.ctx': 'x'}, [])
             self.assertFalse(os.path.exists(os.path.join(tmp, 'EVIL')))
         finally:
             shutil.rmtree(tmp, ignore_errors=True)

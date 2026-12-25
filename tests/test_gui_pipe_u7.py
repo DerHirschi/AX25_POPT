@@ -273,8 +273,8 @@ class TestStationPipePage(_TkCase):
                            pipe_be_queue_kib=128, pipe_parm_rx_max_kib=512, pipe_be_reinit_conn=True,
                            pipe_parm_Proto=True, pipe_parm_permanent=True)
         self.set_pipe = mock.Mock()
-        for p in (mock.patch('gui.settings.guiStationSettings.CFG_data_path', tmp + '/'),
-                  mock.patch('gui.settings.guiStationSettings.CFG_usertxt_path', 'u/'),
+        for p in (mock.patch('cfg.constant.CFG_data_path', tmp + '/'),
+                  mock.patch('cfg.constant.CFG_usertxt_path', 'u/'),
                   mock.patch.object(POPT_CFG, 'get_pipe_CFG_fm_UID', return_value=dict(self.stored)),
                   mock.patch.object(POPT_CFG, 'set_pipe_CFG', self.set_pipe),
                   mock.patch.object(POPT_CFG, 'del_pipe_CFG')):

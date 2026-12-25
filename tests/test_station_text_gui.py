@@ -231,9 +231,9 @@ class TestStationWindow(unittest.TestCase):
         for name, text in FILES.items():
             with open(os.path.join(self.tmp, 'u', CALL, name), 'w') as fh:
                 fh.write(text)
-        for p in (patch('gui.settings.guiStationSettings.CFG_data_path', self.tmp + '/'),
-                  patch('gui.settings.guiStationSettings.CFG_usertxt_path', 'u/'),
-                  patch('gui.settings.guiStationSettings.POPT_CFG.get_station_text_cfg', return_value=CFG),
+        from settings_fake import station_texts_over_core
+        station_texts_over_core(self, self.tmp, [CALL])         # R58: the texts go over the core
+        for p in (patch('gui.settings.guiStationSettings.POPT_CFG.get_station_text_cfg', return_value=CFG),
                   patch('gui.settings.guiStationSettings.POPT_CFG.get_port_CFGs',
                         return_value={0: {'parm_PortName': 'P0'}, 2: {'parm_PortName': 'P2'}})):
             p.start()
