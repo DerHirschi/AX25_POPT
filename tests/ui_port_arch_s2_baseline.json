@@ -20,28 +20,9 @@
   "live_handed": 3,
   "popt_handler": 7
  },
- "gui/guiMain/frames/guiMain_TabbedSideFrame.py": {
-  "live_singletons": 3,
-  "runtime_import": 1
- },
- "gui/guiMain/frames/side_global.py": {
-  "live_singletons": 1,
-  "runtime_import": 1
- },
  "gui/guiMain/guiMain.py": {
-  "live_derived": 1,
-  "live_handed": 3,
-  "live_singletons": 20,
-  "popt_handler": 3,
-  "runtime_import": 2
- },
- "gui/guiMain/guiMain_AlarmMixin.py": {
-  "live_singletons": 4,
-  "runtime_import": 1
- },
- "gui/guiMain/guiMain_Tasker.py": {
-  "live_singletons": 2,
-  "runtime_import": 1
+  "live_handed": 2,
+  "popt_handler": 1
  },
  "gui/guiMain/guiMain_ToplevelManager.py": {
   "get_PH_mainGUI": 1,
