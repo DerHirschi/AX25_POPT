@@ -11,6 +11,9 @@ from ui_port_area_check import AreaContract
 class TestAutomationUiPortContract(AreaContract, unittest.TestCase):
     MODULE = 'automation.automation_ui_port'
     AREA = 'automation'
+    SAMPLE_ARGS = {'lang': 'de', 'rule_id': 'r1', 'rule': {'id': 'r1', 'trigger': {'type': 'cli', 'command': 'GO'},
+                                                          'actions': [{'type': 'sysop_msg', 'on': 'x'}]},
+                   'confirmed': False, 'expect': ''}       # automation.rules_* (R64)
 
 
 class TestAutomationReload(unittest.TestCase):
