@@ -324,6 +324,10 @@ def _apply(cfg, area, value) -> bool:
         norm = pms.normalize_pms_signatures_cfg if area == 'pms_signatures' else pms.normalize_pms_quote_cfg
         cfg.set_CFG_by_key(area, norm(value))
         return True
+    if area == 'pms_footer':
+        from cfg import pms_footer_cfg
+        cfg.set_CFG_by_key(area, pms_footer_cfg.normalize(value))      # mail footer (PRIO 90)
+        return True
     setter = AREA_SETTERS.get(area)
     if setter:
         return getattr(cfg, setter)(value) is not False

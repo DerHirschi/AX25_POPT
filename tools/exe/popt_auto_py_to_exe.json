@@ -355,6 +355,10 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "cfg.pms_footer_cfg"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "cfg.popt_config"
     },
     {
@@ -460,6 +464,10 @@
     {
       "optionDest": "hiddenimports",
       "value": "cfg.schema.pms_compose"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.schema.pms_footer"
     },
     {
       "optionDest": "hiddenimports",

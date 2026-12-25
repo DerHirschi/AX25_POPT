@@ -31,6 +31,7 @@ from cfg.dx_mode_cfg import getNew_dx_mode_cfg, normalize_dx_mode_cfg
 from cfg.stat_audit_export_cfg import getNew_stat_audit_export_cfg
 from cfg.stat_compaction_cfg import getNew_stat_compaction_cfg
 from cfg.pms_compose_cfg import getNew_pms_quote_cfg, getNew_pms_signatures_cfg
+from cfg.pms_footer_cfg import default_config as getNew_pms_footer_cfg
 from cfg.route_audit_cfg import getNew_route_audit_cfg
 from automation.rules_store import getNew_automation_rules_cfg, normalize_automation_rules_cfg
 from cfg.planner_cfg import getNew_planner_cfg, normalize_planner_cfg
@@ -221,6 +222,8 @@ class Main_CFG:
             # writing mails in the message center: signatures, quote (cfg/pms_compose_cfg.py, PRIO 86)
             'pms_signatures': getNew_pms_signatures_cfg,
             'pms_quote': getNew_pms_quote_cfg,
+            # mail footer: on, full version (cfg/pms_footer_cfg.py, PRIO 90, doc/protokolle/bbs_mail_fusszeile.md)
+            'pms_footer': getNew_pms_footer_cfg,
             # route audit thresholds + hidden suggestions (cfg/route_audit_cfg.py, DEV-Statistik PRIO 73 R6)
             'route_audit_cfg': getNew_route_audit_cfg,
             'ext_process': list,               # managed programs, e.g. Direwolf (cfg/ext_process_cfg.py, DEV-Direwolf)

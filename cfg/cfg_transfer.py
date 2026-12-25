@@ -1735,6 +1735,9 @@ def _write_section(cfg, name, new):
             from cfg import pms_compose_cfg as pms
             norm = pms.normalize_pms_signatures_cfg if key == 'pms_signatures' else pms.normalize_pms_quote_cfg
             cfg.set_CFG_by_key(key, norm(value))    # message center (PRIO 86)
+        elif key == 'pms_footer':
+            from cfg import pms_footer_cfg
+            cfg.set_CFG_by_key(key, pms_footer_cfg.normalize(value))    # mail footer (PRIO 90)
         else:
             cfg.set_CFG_by_key(key, value)
 
