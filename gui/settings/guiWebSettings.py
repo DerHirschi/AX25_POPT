@@ -10,7 +10,7 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
 from cfg.logger_config import logger
-from cfg.popt_config import POPT_CFG
+from cfg.popt_config import POPT_CFG  # noqa: F401  (the local mirror reads this module's POPT_CFG)
 from gui.settings.cfg_write import cfg_tx
 from cfg.web_cfg import AREAS
 from gui.gui_classes.guiCL_bind import trace_owned
@@ -37,7 +37,7 @@ ACC_ERRORS = {'bad_call': 'web_acc_e_call', 'locked': 'web_acc_e_locked', 'busy'
 class WebSettings(SettingsTab):
     def __init__(self, tabctl, settings_win=None):
         SettingsTab.__init__(self, tabctl, settings_win)
-        self._cfg = POPT_CFG.get_web_cfg()
+        self._cfg = self.cfg_view().get_web_cfg()
         self._form = wm.form_from_cfg(self._cfg)
         self._vars = {area: {} for area in AREAS}
         self._plain_labels = {}
@@ -632,10 +632,10 @@ class WebSettings(SettingsTab):
 
     # ------------------------------------------------------------------ SettingsTab
     def has_changes(self) -> bool:
-        return wm.has_changes(POPT_CFG.get_web_cfg(), self._form_now())
+        return wm.has_changes(self.cfg_view().get_web_cfg(), self._form_now())
 
     def save_config(self) -> bool:
-        old = POPT_CFG.get_web_cfg()
+        old = self.cfg_view().get_web_cfg()
         new, self.errors = wm.collect(old, self._form_now(), self._lang)
         self.show_errors()
         if self.errors or new == old:

@@ -483,9 +483,6 @@
   "POPT_CFG_read": 2,
   "runtime_import": 3
  },
- "gui/settings/guiConverseSettings.py": {
-  "POPT_CFG_read": 5
- },
  "gui/settings/guiDigiSettings.py": {
   "POPT_CFG_read": 2
  },
@@ -528,7 +525,6 @@
   "POPT_CFG_read": 3
  },
  "gui/settings/guiPrinterSettings.py": {
-  "POPT_CFG_read": 4,
   "runtime_import": 1
  },
  "gui/settings/guiRxEchoSettings.py": {
@@ -541,9 +537,6 @@
  "gui/settings/guiStationSettings.py": {
   "POPT_CFG_read": 5,
   "runtime_import": 5
- },
- "gui/settings/guiWebSettings.py": {
-  "POPT_CFG_read": 3
  },
  "gui/settings/notify_model.py": {
   "runtime_import": 4

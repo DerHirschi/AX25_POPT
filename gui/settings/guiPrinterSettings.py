@@ -10,7 +10,7 @@ import threading
 import tkinter as tk
 from tkinter import filedialog, ttk
 
-from cfg.popt_config import POPT_CFG
+from cfg.popt_config import POPT_CFG  # noqa: F401  (the local mirror reads this module's POPT_CFG)
 from gui.settings.cfg_write import cfg_tx
 from gui.gui_classes.guiCL_tooltip import Tooltip
 from gui.settings import printer_model as pm
@@ -25,7 +25,7 @@ ERROR_LINES = 3             # errors shown at once below the tabs (the page must
 class PrinterSettings(SettingsTab):
     def __init__(self, tabctl, settings_win=None):
         SettingsTab.__init__(self, tabctl, settings_win)
-        self._form = pm.form_from_cfg(POPT_CFG.get_printer_cfg())      # start values
+        self._form = pm.form_from_cfg(self.cfg_view().get_printer_cfg())      # start values
         self._vars = {}
         self._choice = {}           # key -> {text: value}
         self._rows = {}             # key -> widgets of its row (target tab: hidden per target)
@@ -165,7 +165,7 @@ class PrinterSettings(SettingsTab):
     def _test_page(self):
         if self._worker is not None:
             return
-        cfg, self.errors = pm.test_cfg(self._form_now(), POPT_CFG.get_printer_cfg(), self._lang)
+        cfg, self.errors = pm.test_cfg(self._form_now(), self.cfg_view().get_printer_cfg(), self._lang)
         self.show_errors()
         if self.errors:
             return
@@ -218,11 +218,11 @@ class PrinterSettings(SettingsTab):
         SettingsTab.destroy_win(self)
 
     def has_changes(self) -> bool:
-        return pm.has_changes(self._form_now(), POPT_CFG.get_printer_cfg())
+        return pm.has_changes(self._form_now(), self.cfg_view().get_printer_cfg())
 
     def save_config(self) -> bool:
         form = self._form_now()
-        old = POPT_CFG.get_printer_cfg()
+        old = self.cfg_view().get_printer_cfg()
         new, self.errors = pm.collect(form, old, self._lang)
         self.show_errors()
         if self.errors:

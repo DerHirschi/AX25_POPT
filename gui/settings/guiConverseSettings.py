@@ -15,7 +15,7 @@ import tkinter as tk
 from tkinter import ttk, messagebox
 
 from cfg.logger_config import logger
-from cfg.popt_config import POPT_CFG
+from cfg.popt_config import POPT_CFG  # noqa: F401  (the local mirror reads this module's POPT_CFG)
 from gui.settings import core_link
 from gui.settings.cfg_write import cfg_tx
 from gui.gui_classes.guiCL_info import info_icon
@@ -48,13 +48,13 @@ class ConverseSettings(SettingsTab):
     def __init__(self, tabctl, root_win=None):
         SettingsTab.__init__(self, tabctl, root_win, padding=(14, 8))
         self._conv_state = None     # converse.state of this refresh round (None: not read yet)
-        self._start_cfg = POPT_CFG.get_converse_cfg()
+        self._start_cfg = self.cfg_view().get_converse_cfg()
         form = model.form_from_cfg(self._start_cfg)
         self._links = form['links']
         self._edit_name = None
         self._after_id = None
         self._conds = []            # LocalConverse.conditions() (warning line)
-        port_cfgs = POPT_CFG.get_port_CFGs() or {}
+        port_cfgs = self.cfg_view().get_port_CFGs() or {}
         self._port_ids = radio_cfg_ids(port_cfgs)
         self._port_texts = {pid: self._port_text(pid, port_cfgs.get(pid, {})) for pid in self._port_ids}
         self._mode_texts = {m: self._get('cv_mode_' + m) for m in _MODES}
@@ -177,7 +177,7 @@ class ConverseSettings(SettingsTab):
         self._station_none = self._get('cv_station_none')
         try:
             from cfg.constant import CLI_TYP_CONVERSE
-            conv_calls = POPT_CFG.get_stat_CFGs_by_typ(CLI_TYP_CONVERSE).keys()
+            conv_calls = self.cfg_view().get_stat_CFGs_by_typ(CLI_TYP_CONVERSE).keys()
         except Exception as ex:
             logger.debug(f"Converse settings: stations not readable: {ex}")
             conv_calls = []
@@ -554,14 +554,14 @@ class ConverseSettings(SettingsTab):
         self.show_errors()
         if self.errors:
             return False
-        cfg = model.build_cfg(POPT_CFG.get_converse_cfg(), values, self._links)
+        cfg = model.build_cfg(self.cfg_view().get_converse_cfg(), values, self._links)
         if model.same_cfg(cfg, self._start_cfg):
             return False
         count = model.master_off_partners(values['host_enabled'], self._links)
         if count and self._ask_master_on(count):
             values['host_enabled'] = True
             self._host_enabled.set(True)
-            cfg = model.build_cfg(POPT_CFG.get_converse_cfg(), values, self._links)
+            cfg = model.build_cfg(self.cfg_view().get_converse_cfg(), values, self._links)
         with cfg_tx(self) as tx:
             tx.set_converse_cfg(cfg)
             self._start_cfg = tx.get_converse_cfg()

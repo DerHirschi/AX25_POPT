@@ -56,6 +56,9 @@ PAGES = (
     ('gui.settings.guiDBSettings', 'DBSettings', ('db_cfg', 'db_maint_cfg')),
     ('gui.settings.guiFTSettings', 'FTSettings', ('ft_cfg', 'log_cfg')),
     ('gui.settings.guiNetInventorySettings', 'NetInventorySettings', ('net_inventory',)),
+    ('gui.settings.guiConverseSettings', 'ConverseSettings', ('converse', 'port_cfgs', 'stat_cfgs')),
+    ('gui.settings.guiWebSettings', 'WebSettings', ('web',)),
+    ('gui.settings.guiPrinterSettings', 'PrinterSettings', ('printer_cfg',)),
 )
 
 
