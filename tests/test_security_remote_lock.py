@@ -75,7 +75,7 @@ class TestState(LockBase):
     def test_audited(self):
         with self.assertLogs(rl.logger, 'WARNING'):
             rl.set_remote_locked(True, by='gui')
-        self.sec.audit.assert_called_once_with('security', 'remote_lock_on', call='gui')
+        self.sec.audit.assert_called_once_with('security', 'remote_lock_on', call='gui', old='off', new='on')   # R62b
 
     def test_by_is_cleaned(self):
         with self.assertLogs(rl.logger, 'WARNING'):

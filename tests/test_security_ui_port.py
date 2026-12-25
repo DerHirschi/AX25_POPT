@@ -34,7 +34,7 @@ def sec_core(snap=None, cfg=None, security=True, state=None):
         engine = SimpleNamespace(cfg=cfg if cfg is not None else getNew_security_cfg())
         core.get_security = lambda: SimpleNamespace(snapshot=lambda: snap if snap is not None else SNAP,
                                                     state=lambda: dict(state if state is not None else STATE),
-                                                    engine=engine)
+                                                    engine=engine, incoming_mode=lambda: 'allow')
     return core
 
 
@@ -102,12 +102,23 @@ class TestLinesFake(Base):
             self.ask(core)
 
 
+def old_fields(icon):
+    """ the fields before R62b (incoming and remote_lock: tests/test_security_ui_port_r62b.py) """
+    return {k: v for k, v in icon.items() if k not in ('incoming', 'remote_lock')} if isinstance(icon, dict) else icon
+
+
 class TestIcon(Base):
+    def icon_all(self, core, role='operator'):
+        self.addCleanup(core.ui_jobs.stop, 2.0)
+        core.ui_tasker_thread = threading.current_thread()
+        tasker_round(core)
+        return thaw(LocalClient(core, role=role).query('security.icon'))
+
     def icon(self, core, role='operator'):
         self.addCleanup(core.ui_jobs.stop, 2.0)
         core.ui_tasker_thread = threading.current_thread()
         tasker_round(core)                      # a snapshot is built in the core round
-        return thaw(LocalClient(core, role=role).query('security.icon'))
+        return old_fields(thaw(LocalClient(core, role=role).query('security.icon')))
 
     def test_shape_role_local_only(self):
         q = QUERIES['security.icon']
@@ -122,8 +133,10 @@ class TestIcon(Base):
             NetSession(core, 'admin').query('security.icon')
 
     def test_no_address_no_call_small(self):
-        got = self.icon(sec_core())
-        self.assertEqual(set(got), {'active', 'level', 'notices_open'})
+        got = self.icon_all(sec_core())
+        self.assertEqual(set(got), {'active', 'level', 'notices_open', 'incoming', 'remote_lock'})   # R62b
+        self.assertEqual(got['incoming'], 'allow')
+        self.assertEqual(set(got['remote_lock']), {'locked', 'by', 'since', 'error'})
         text = json.dumps(got)
         for raw in ('192.0.2.5', '10093', IP_A, 'axip'):
             self.assertNotIn(raw, text)
@@ -164,7 +177,7 @@ class TestIconRealEngine(SchemaCase):
         self.snap()
         api = SimpleNamespace(state=self.eng.state, snapshot=lambda: self.eng.snapshot_data)
         core = SimpleNamespace(get_security=lambda: api)
-        return QUERIES['security.icon'].fnc(core)
+        return old_fields(QUERIES['security.icon'].fnc(core))
 
     def test_follows_the_engine(self):
         self.assertEqual(self.icon(), {'active': True, 'level': 'ok', 'notices_open': 0})

@@ -107,6 +107,14 @@ def _current() -> tuple:
     return state
 
 
+def _current_locked() -> bool:
+    """ the lock as it is now, for the audit of a switch (called under _lock: reads the file without the lock) """
+    state = _state
+    if state is None:
+        state = _read(_path)
+    return state[0] is not False
+
+
 def is_remote_locked() -> bool:
     """ True while remote control is locked. Never raises: any error counts as locked (fail closed). """
     try:
@@ -145,6 +153,10 @@ def set_remote_locked(on: bool, by: str = 'gui') -> bool:
     by = ''.join(ch for ch in str(by or '') if ' ' <= ch <= '~')[:BY_MAX] or '?'
     now = time.time()
     with _lock:
+        try:
+            old = _current_locked()
+        except Exception:                           # unreadable: it counted as locked
+            old = True
         if on:
             _generation += 1
         _state = (on, by, now, '')
@@ -164,7 +176,8 @@ def set_remote_locked(on: bool, by: str = 'gui') -> bool:
         logger.warning(f'Security: remote control for all connections unlocked by {by}')
     try:
         from core.security import get_security
-        get_security().audit('security', 'remote_lock_on' if on else 'remote_lock_off', call=by)
+        get_security().audit('security', 'remote_lock_on' if on else 'remote_lock_off', call=by,
+                             old='on' if old else 'off', new='on' if on else 'off')     # R62b: old and new value
     except Exception as ex:                         # the audit never stops the switch
         log_throttled(logger, logging.WARNING, ('remote_lock_audit', type(ex).__name__),
                       f'Security: audit of the remote lock failed ({type(ex).__name__})')
