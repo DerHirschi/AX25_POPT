@@ -181,6 +181,23 @@ class TestMailAuth(unittest.TestCase):
         ent.mail_pw, ent.mail_access = fp, False
         self.assertFalse(a.still_allowed('MD1XYZ', fp))
 
+    def test_still_allowed_sees_bans(self):
+        """ SECURITY-278 K2: a ban during the session - UserDB flag, global block list, BBS login lock """
+        ent = entry(pw=PW)
+        locked = []
+        a = mail_auth.MailAuth(lambda: UserDB(MD1XYZ=ent), locked_calls=lambda: locked)
+        fp = a.fingerprint('MD1XYZ')
+        self.assertTrue(a.still_allowed('MD1XYZ-2', fp))
+        ent.blocked = True
+        self.assertFalse(a.still_allowed('MD1XYZ', fp))
+        ent.blocked = False
+        with mock.patch('UserDB.rights_manager.POPT_CFG', SimpleNamespace(global_rights={'block_list': ['MD1XYZ']})):
+            self.assertFalse(a.still_allowed('MD1XYZ', fp))
+        locked.append({'call': 'MD1XYZ', 'left': 30})
+        self.assertFalse(a.still_allowed('MD1XYZ', fp))
+        locked[0]['left'] = 0
+        self.assertTrue(a.still_allowed('MD1XYZ', fp))
+
     def test_password_rules_and_ways(self):
         self.assertEqual(mail_auth.password_problem('kurz'), 'box_mailpw_short')
         self.assertEqual(mail_auth.password_problem('x' * 65), 'box_mailpw_long')

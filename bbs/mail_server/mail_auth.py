@@ -104,11 +104,14 @@ class MailAuth:
             return False, R_ERROR
 
     def still_allowed(self, call: str, fingerprint: str) -> bool:
-        """ a running session: access on and the same password hash (spec 6.16, revocation) """
+        """ a running session: access on, the same password hash, not banned meanwhile - the UserDB flag, the
+        global block list (rights_manager.is_blocked) or the BBS login lock (spec 6.16, SECURITY-278 K2) """
+        call = base_call(call)
         try:
             ent = self._entry(call)
             return bool(ent) and getattr(ent, 'mail_access', False) is True \
-                and not getattr(ent, 'blocked', False) and str(getattr(ent, 'mail_pw', '') or '') == fingerprint
+                and str(getattr(ent, 'mail_pw', '') or '') == fingerprint \
+                and not self._blocked(call) and not self._bbs_locked(call)
         except Exception as ex:     # noqa: BLE001 - fail closed: the session ends
             log_throttled(logger, logging.ERROR, ('mail_auth_still', type(ex).__name__),
                           f'Mail login: access check failed ({type(ex).__name__}), session ended')
