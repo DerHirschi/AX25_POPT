@@ -26,19 +26,25 @@ from gui.settings.port_settings.common import show_state
 from gui.settings.settings_base import SettingsTab
 
 WRAP = 760
-STATUS_POLL_MS = 1000           # after the test button: read hub.status() this often ...
+STATUS_POLL_MS = 1000           # after the test button: ask notify.status this often ...
 STATUS_POLLS = 15               # ... this many times (the hub sends in its own thread)
 NOTE_HEIGHT = 3
 TARGET_TITLES = {'log': 'Log', 'telegram': 'Telegram'}
 TARGET_TITLE_KEYS = {'pr_mail': 'notify_target_pr_mail', 'popup': 'notify_target_popup'}
 
 
-def _hub():
+def _ask_status(win):
+    """ the core's notify.status (R61, CONFIG-101), or None: no core, no hub, refused """
     try:
-        from core import notify
-    except ImportError:
+        answer = core_link.query(win, 'notify.status')
+    except Exception:               # refused or the core stopped: the state line shows 'unknown' (no log, DEV-GUI)
         return None
-    return notify.get_notify()
+    return answer if isinstance(answer, dict) and answer.get('hub') else None
+
+
+def _ask_test(win, done) -> tuple:
+    """ the core's notify.test: done(ok, error, result) in the Tk thread; (job, '') or (0, reason) """
+    return core_link.call_result(win, 'notify.test', done)
 
 
 class NotifySettings(SettingsTab):
@@ -376,16 +382,10 @@ class NotifySettings(SettingsTab):
 
     # ------------------------------------------------------------------ test button and state
     def _status(self):
-        hub = _hub()
-        if hub is None:
-            return None
-        try:
-            return hub.status()
-        except Exception:           # hub stopped meanwhile: the state line shows 'unknown' (no log, DEV-GUI)
-            return None
+        return _ask_status(self)
 
     def _refresh_test(self):
-        enabled, hint = nm.test_button(_hub(), self.has_changes())
+        enabled, hint = nm.test_button(self._status(), self.has_changes())
         try:
             self._test_btn.state(['!disabled'] if enabled else ['disabled'])
             self._test_hint.configure(text=self._get(hint) if hint else '')
@@ -393,17 +393,27 @@ class NotifySettings(SettingsTab):
             pass
 
     def _send_test(self):
-        hub = _hub()
-        enabled, _hint = nm.test_button(hub, self.has_changes())
+        enabled, _hint = nm.test_button(self._status(), self.has_changes())
         if not enabled:
             self._refresh_test()
             return
-        try:
-            hub.send_test()
-        except Exception:           # hub stopped meanwhile: the state line shows 'unknown' (no log, DEV-GUI)
+        job, _reason = _ask_test(self, self._test_done)
+        if not job:
             self._show_states(None)
             return
-        self._test_hint.configure(text=self._get('notify_test_sent'))
+
+    def _test_done(self, ok, error, result):
+        """ the answer of notify.test (Tk thread) """
+        try:
+            if not self.winfo_exists():
+                return
+        except tk.TclError:
+            return
+        key, args = nm.test_answer(ok, result)
+        self._test_hint.configure(text=self._get(key).format(*args))
+        if key != 'notify_test_sent':
+            self._show_states(self._status())
+            return
         self._cancel_poll()                 # a second click restarts the query, never a second chain
         self._polls = STATUS_POLLS
         self._poll_id = self.after(STATUS_POLL_MS, self._poll_status)

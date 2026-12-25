@@ -6,17 +6,43 @@ S2 facade of the notifications for the settings page (gui/settings/guiNotifySett
                             itself. {ok, subject, text, cut, error}; error: 'no_job' (no report job running) or
                             'failed' (the reason is in the core's log), never an exception to the GUI.
 
+    notify.status           query, admin: the state of the running hub for the state line of the page.
+                            {hub, enabled, targets, sent, failed, queued, dropped, problems, test_wait_s}; only
+                            target names and problem keys (PROBLEMS, else 'other'): no token, no chat id, no
+                            address or URL of a target (R61, KOORDINATION>CONFIG-101). Without hub {hub: False}.
+    notify.test             command, admin, result: ONE test message to every enabled target (hub.send_test, as
+                            before). The core lets one through every TEST_GAP_S for every front together; an audit
+                            line without content. Result {ok, error, wait_s}; error 'no_hub', 'wait' or 'failed'
+                            (the reason is in the core's log), never an exception to the GUI.
+
 admin and local_only: the report names ports, stations and numbers of this PoPT (DEV-Security, S3).
 Tk-free, Python >= 3.8.
 """
 import logging
+import threading
+import time
 
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
+from core.ui_port.commands import command
 from core.ui_port.queries import RESULT_MAX_BYTES, query
 
 TEXT_MAX_BYTES = RESULT_MAX_BYTES - 8192        # room for the subject and the frame of the answer
 SUBJECT_MAX = 200
+TARGETS_MAX = 32            # target names in notify.status
+NAME_MAX = 40               # characters of one target name
+TEST_GAP_S = 30.0           # notify.test: at most one test message in this time, for every front together
+# the problems the targets name (core/notify/telegram.py, bbs_mail.py, hub.py): fixed texts, never a value of the
+# config; anything else goes out as 'other' (the page shows a general text, the core's log the reason)
+PROBLEMS = frozenset((
+    'no valid bot token', 'no chat id', 'api_url not allowed', 'unknown target type', 'no receiver call',
+    'receiver call not valid', 'BBS not running', 'BBS cannot take system mail',
+    'bot token refused by Telegram (check it in the settings)',
+    'every chat refused the bot (blocked, removed or unknown chat id)'))
+
+_test_lock = threading.Lock()
+_test_last = {'at': None}       # monotonic time of the last test message let through
+_clock = time.monotonic
 
 
 def _cut(text: str, max_bytes: int) -> tuple:
@@ -47,3 +73,84 @@ def _report_preview(core, note, dist):
         return {'ok': False, 'subject': '', 'text': '', 'cut': False, 'error': 'failed'}
     text, cut = _cut(text, TEXT_MAX_BYTES)
     return {'ok': True, 'subject': str(subject)[:SUBJECT_MAX], 'text': text, 'cut': cut, 'error': ''}
+
+
+def _hub():
+    from core.notify import get_notify
+    return get_notify()
+
+
+def _int(value) -> int:
+    try:
+        return max(0, int(value))
+    except (TypeError, ValueError):
+        return 0
+
+
+def _test_wait(now: float) -> int:
+    """ seconds until the next test message is let through (0 = now) """
+    last = _test_last['at']
+    if last is None:
+        return 0
+    left = TEST_GAP_S - (now - last)
+    return int(left + 0.999) if left > 0 else 0
+
+
+@query('notify.status', role='admin', local_only=True)
+def _status(core):
+    """ the state of the notification hub: target names, counters and problem keys, never a secret """
+    hub = _hub()
+    if hub is None:
+        return {'hub': False}
+    try:
+        state = hub.status()
+    except Exception as ex:      # noqa: hub stopped meanwhile; the page shows 'unknown'
+        log_throttled(logger, logging.WARNING, ('notify_status', type(ex).__name__),
+                      f"Notify: status failed: {type(ex).__name__}")
+        return {'hub': False}
+    state = state if isinstance(state, dict) else {}
+    names = [str(n)[:NAME_MAX] for n in list(state.get('targets') or ())[:TARGETS_MAX]]
+    problems = {}
+    for name, problem in list((state.get('problems') or {}).items())[:TARGETS_MAX]:
+        if problem:
+            problems[str(name)[:NAME_MAX]] = problem if problem in PROBLEMS else 'other'
+    with _test_lock:
+        wait = _test_wait(_clock())
+    return {'hub': True, 'enabled': bool(state.get('enabled')), 'targets': names,
+            'sent': _int(state.get('sent')), 'failed': _int(state.get('failed')),
+            'queued': _int(state.get('queued')), 'dropped': _int(state.get('dropped')),
+            'problems': problems, 'test_wait_s': wait}
+
+
+def _audit_test():
+    """ the test message into the audit of the security center: no content, no target data """
+    try:
+        from core.security import get_security
+        sec = get_security()
+        if sec is not None:
+            sec.audit('ui', 'notify_test')
+    except Exception as ex:
+        log_throttled(logger, logging.WARNING, ('notify_test_audit', type(ex).__name__),
+                      f"Notify: test message: no audit entry: {type(ex).__name__}")
+
+
+@command('notify.test', role='admin', local_only=True, result=True, key='')
+def _test(core):
+    """ one test message to every enabled target; at most one every TEST_GAP_S (every front) """
+    hub = _hub()
+    if hub is None:
+        return {'ok': False, 'error': 'no_hub', 'wait_s': 0}
+    with _test_lock:
+        now = _clock()
+        wait = _test_wait(now)
+        if wait:
+            return {'ok': False, 'error': 'wait', 'wait_s': wait}
+        _test_last['at'] = now          # also when the send fails: no burst of retries
+    _audit_test()
+    try:
+        hub.send_test()
+    except Exception as ex:      # noqa: hub stopped meanwhile; the reason stays in the core's log
+        log_throttled(logger, logging.WARNING, ('notify_test', type(ex).__name__),
+                      f"Notify: test message failed: {type(ex).__name__}")
+        return {'ok': False, 'error': 'failed', 'wait_s': 0}
+    return {'ok': True, 'error': '', 'wait_s': 0}

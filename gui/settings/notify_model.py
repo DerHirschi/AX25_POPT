@@ -316,13 +316,30 @@ def needs_confirm(target: str, was_on: bool, now_on: bool) -> bool:
 
 
 # ---------------------------------------------------------------------- test button / state
-def test_button(hub, changes: bool):
-    """ (enabled, string key of the hint or '') """
-    if hub is None:
+def test_button(status, changes: bool):
+    """ (enabled, string key of the hint or '') - status: the core's notify.status or None (no hub) """
+    if status is None:
         return False, 'notify_test_no_hub'
     if changes:
         return False, 'notify_test_save_first'
     return True, ''
+
+
+def test_answer(ok: bool, result) -> tuple:
+    """ (string key, args) of the hint after notify.test: queued, wait n s, or not running / failed """
+    result = result if isinstance(result, dict) else {}
+    if ok and result.get('ok'):
+        return 'notify_test_sent', ()
+    error = result.get('error', '')
+    if error == 'wait':
+        try:
+            wait = max(1, int(result.get('wait_s', 0)))
+        except (TypeError, ValueError):
+            wait = 1
+        return 'notify_test_wait', (wait,)
+    if error == 'no_hub':
+        return 'notify_test_no_hub', ()
+    return 'notify_test_failed', ()
 
 
 def target_states(status, notify_cfg: dict) -> list:

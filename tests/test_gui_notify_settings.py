@@ -383,7 +383,7 @@ class TestTab(TmpDataDirMixin, unittest.TestCase):
         self.cfg = Main_CFG()
         self._patches = [patch('gui.settings.guiNotifySettings.POPT_CFG', self.cfg),
                          patch('gui.settings.settings_base.POPT_CFG', self.cfg),
-                         patch('gui.settings.guiNotifySettings._hub', lambda: None)]
+                         patch('gui.settings.guiNotifySettings._ask_status', lambda win: None)]
         for p in self._patches:
             p.start()
         self.notebook = ttk.Notebook(self.root)
@@ -423,15 +423,14 @@ class TestTab(TmpDataDirMixin, unittest.TestCase):
     def test_test_button_locked_until_saved(self):
         sent = []
 
-        class Hub:
-            def status(self):
-                return {'problems': {}, 'sent': 0, 'failed': 0, 'queued': 0}
+        status = {'hub': True, 'problems': {}, 'sent': 0, 'failed': 0, 'queued': 0}
 
-            def send_test(self):
-                sent.append(1)
-                return True
-        hub = Hub()
-        with patch('gui.settings.guiNotifySettings._hub', lambda: hub):
+        def ask_test(win, done):                            # the core's notify.test (fake, no hub, no sending)
+            sent.append(1)
+            done(True, '', {'ok': True, 'error': '', 'wait_s': 0})
+            return 7, ''
+        with patch('gui.settings.guiNotifySettings._ask_status', lambda win: status), \
+                patch('gui.settings.guiNotifySettings._ask_test', ask_test):
             self.tab._vars['enabled'].set(True)
             self.tab._changed()
             self.assertIn('disabled', self.tab._test_btn.state())
@@ -442,6 +441,26 @@ class TestTab(TmpDataDirMixin, unittest.TestCase):
             self.tab._send_test()
             self.assertEqual(sent, [1])
         self.assertTrue(self.cfg.get_notify_cfg()['enabled'])
+
+    def test_test_answer_hints(self):
+        """ R61: the answer of notify.test - queued, wait (the core's gap), failed; counter-check: no chain """
+        status = {'hub': True, 'problems': {}, 'sent': 0, 'failed': 0, 'queued': 0}
+        answers = [{'ok': False, 'error': 'wait', 'wait_s': 12}, {'ok': False, 'error': 'failed', 'wait_s': 0}]
+
+        def ask_test(win, done):
+            done(True, '', answers.pop(0))
+            return 7, ''
+        with patch('gui.settings.guiNotifySettings._ask_status', lambda win: status), \
+                patch('gui.settings.guiNotifySettings._ask_test', ask_test):
+            self.tab._refresh_test()
+            self.tab._send_test()
+            self.assertEqual(self.tab._test_hint.cget('text'), self.tab._get('notify_test_wait').format(12))
+            self.assertIsNone(self.tab._poll_id)                # no state chain for a test that did not go out
+            self.tab._send_test()
+            self.assertEqual(self.tab._test_hint.cget('text'), self.tab._get('notify_test_failed'))
+        self.assertEqual(nm.test_answer(False, None), ('notify_test_failed', ()))
+        self.assertEqual(nm.test_answer(False, {'error': 'no_hub'}), ('notify_test_no_hub', ()))
+        self.assertEqual(nm.test_answer(True, {'ok': True}), ('notify_test_sent', ()))
 
     def test_telegram_details_ask(self):
         var = self.tab._vars[('telegram', 'details')]
@@ -516,15 +535,15 @@ class TestTab(TmpDataDirMixin, unittest.TestCase):
     def test_status_query_is_cancelled(self):
         polls = []
 
-        class Hub:
-            def status(self):
-                polls.append(1)
-                return {'problems': {}, 'sent': 0, 'failed': 0, 'queued': 0}
+        def ask_status(win):
+            polls.append(1)
+            return {'hub': True, 'problems': {}, 'sent': 0, 'failed': 0, 'queued': 0}
 
-            def send_test(self):
-                return True
-        hub = Hub()
-        with patch('gui.settings.guiNotifySettings._hub', lambda: hub), \
+        def ask_test(win, done):
+            done(True, '', {'ok': True, 'error': '', 'wait_s': 0})
+            return 7, ''
+        with patch('gui.settings.guiNotifySettings._ask_status', ask_status), \
+                patch('gui.settings.guiNotifySettings._ask_test', ask_test), \
                 patch('gui.settings.guiNotifySettings.STATUS_POLL_MS', 1):
             self.tab._send_test()
             first = self.tab._poll_id
