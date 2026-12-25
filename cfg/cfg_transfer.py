@@ -49,35 +49,8 @@ FORMAT_VERSION = 1
 SCHEMA_VERSION = 1
 MAX_IMPORT_SIZE = 32 * 1024 * 1024      # bytes; a real export is far smaller
 
-MODE_MERGE = 'merge'
-MODE_REPLACE = 'replace'
-MODES = (MODE_MERGE, MODE_REPLACE)
+from cfg.cfg_transfer_const import MODE_MERGE, MODE_REPLACE, MODES, SECTIONS  # noqa: F401  (R60: pure, the GUI's names)
 
-# Section name -> config keys. Order is the order shown to the user.
-SECTIONS = OrderedDict([
-    ('stations', ('stat_cfgs',)),
-    ('ports',    ('port_cfgs', 'block_list')),
-    ('beacons',  ('beacon_tasks',)),
-    ('digi',     ('digi_cfg',)),
-    ('dualport', ('dualPort_cfg', 'portGroup_cfg')),
-    ('pipes',    ('pipe_cfgs',)),
-    ('mcast',    ('mcast_cfg',)),
-    ('bbs',      ('bbs_main', 'pms_signatures', 'pms_quote', 'bbs_mail_servers')),     # message center: cfg/pms_compose_cfg.py
-    ('aprs',     ('aprs_ais', 'aprs_igate', 'aprs_digi', 'aprs_srv')),
-    ('routing',  ('routing',)),
-    ('security', ('security',)),
-    ('web',      ('web',)),         # allow_plain is never imported (local GUI only, N51)
-    ('notify',   ('notify',)),      # notifications (core/notify); a bot token only with secrets (SECRET_KEY)
-    ('rights',   ('glb_rights', 'right_level_tab', 'prp_cfg')),
-    ('gpio',     ('gpio_cfg', '1wire_cfg')),
-    ('automation', ('automation_rules_cfg',)),    # own rules: checked by automation/rules_store.for_import
-    ('extproc',  ('ext_process',)),
-    ('gui',      ('gui_main_parm',)),
-    ('general',  ('mh_cfg', 'log_cfg', 'unit_cfg', 'rx_echo_cfg', 'cli_alias', 'converse', 'ft_cfg',
-                  'shutdown_cfg', 'guestbook', 'net_inventory', 'dx_mode_cfg', 'planner_cfg',
-                  'printer_cfg', 'stat_audit_export', 'route_audit_cfg', 'stat_compaction')),
-    ('database', ('db_cfg', 'db_maint_cfg')),     # password only with secrets (SECRET_KEY)
-])
 # Runtime data: one table for import, PRP and web in cfg/schema (CONFIG>PRP-12). RUNTIME_KEYS: the old name.
 RUNTIME_KEYS = RUNTIME_SECTIONS
 # LOCAL_FIELDS that are not even exported: they name a place on this computer (R17 SOLL-5: a shared

@@ -15,7 +15,7 @@ import os
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox, font as tkfont
 
-from cfg import cfg_transfer as T
+import cfg.cfg_transfer_const as T
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab
 from gui.settings.cfg_transfer import model

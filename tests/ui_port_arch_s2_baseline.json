@@ -274,12 +274,6 @@
   "live_derived": 4,
   "runtime_import": 3
  },
- "gui/settings/cfg_transfer/model.py": {
-  "runtime_import": 1
- },
- "gui/settings/cfg_transfer/tab.py": {
-  "runtime_import": 1
- },
  "gui/settings/converse_model.py": {
   "runtime_import": 1
  },

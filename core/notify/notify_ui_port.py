@@ -43,7 +43,7 @@ def _report_preview(core, note, dist):
         subject, text = job.build(job.preview_period(), note=note, dist=clean_dist(dist))
     except Exception as ex:      # noqa: the page shows 'failed', the reason stays here
         log_throttled(logger, logging.WARNING, ('notify_report_preview', type(ex).__name__),
-                      f"Notify: report preview failed: {ex!r}")
+                      f"Notify: report preview failed: {type(ex).__name__}")   # the type only (SECURITY-296 KANN)
         return {'ok': False, 'subject': '', 'text': '', 'cut': False, 'error': 'failed'}
     text, cut = _cut(text, TEXT_MAX_BYTES)
     return {'ok': True, 'subject': str(subject)[:SUBJECT_MAX], 'text': text, 'cut': cut, 'error': ''}

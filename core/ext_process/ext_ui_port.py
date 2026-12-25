@@ -264,12 +264,31 @@ def _audio_scan() -> _AudioScan:
 
 
 def _bounded_run(argv, **_kw):
-    """ subprocess.run for list_audio_devices: fixed options, no shell, time limit, output cut to AUDIO_OUT_MAX """
-    res = subprocess.run(list(argv), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL,
-                         timeout=AUDIO_TIMEOUT_S, check=False, shell=False)
-    out = (res.stdout or b'')[:AUDIO_OUT_MAX]
-    res.stdout = b'\n'.join(out.splitlines()[:AUDIO_LINES_MAX])
-    return res
+    """ subprocess.run for list_audio_devices: fixed options, no shell, time limit. At most AUDIO_OUT_MAX bytes are
+        read (SECURITY-296 KANN): a tool that prints more or does not end in time is killed. """
+    proc = subprocess.Popen(list(argv), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL,
+                            shell=False)
+    got = []
+    reader = threading.Thread(target=lambda: got.append(proc.stdout.read(AUDIO_OUT_MAX)), name='DwAudioRead',
+                              daemon=True)
+    try:
+        reader.start()
+        reader.join(AUDIO_TIMEOUT_S)
+        if reader.is_alive():
+            raise subprocess.TimeoutExpired(list(argv), AUDIO_TIMEOUT_S)
+        try:
+            proc.wait(timeout=0.5)
+        except subprocess.TimeoutExpired:
+            pass                            # more output than read, or slow to end: killed below
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+        reader.join(1.0)
+        proc.stdout.close()
+    out = got[0] if got else b''
+    return subprocess.CompletedProcess(list(argv), proc.returncode,
+                                       stdout=b'\n'.join(out.splitlines()[:AUDIO_LINES_MAX]))
 
 
 @query('ext.dw_audio', role='admin', slow=True, local_only=True)

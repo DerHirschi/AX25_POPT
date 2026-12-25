@@ -6,6 +6,9 @@ reasons, never resolved paths or file contents. Paths in a temporary folder; no 
 """
 import os
 import stat
+import io
+import sys
+import time
 import subprocess
 import tempfile
 import threading
@@ -143,16 +146,48 @@ class TestDwAudio(unittest.TestCase):
         self.addCleanup(ext_ui_port._AUDIO.clear)
 
     def test_fixed_argv_no_shell(self):
-        res = subprocess.CompletedProcess([], 0, stdout=b'card 1: USB [USB Audio], device 0: X [Y]\n' * 200)
+        out = b'card 1: USB [USB Audio], device 0: X [Y]\n' * 200
+        calls = []
+
+        class FakePopen:
+            def __init__(self, argv, **kw):
+                calls.append((argv, kw))
+                self.stdout, self.returncode = io.BytesIO(out), 0
+
+            def poll(self):
+                return self.returncode
+
+            def wait(self, timeout=None):
+                return self.returncode
+
+            def kill(self):
+                raise AssertionError('not killed: it ended')
         with mock.patch.object(ext_ui_port.shutil, 'which', return_value='/usr/bin/arecord'), \
-                mock.patch.object(ext_ui_port.subprocess, 'run', return_value=res) as run:
+                mock.patch.object(ext_ui_port.subprocess, 'Popen', FakePopen), \
+                mock.patch.object(ext_ui_port.subprocess, 'run', side_effect=AssertionError('no run')):
             ans = ext_ui_port._dw_audio(None)
-        argv, kw = run.call_args
-        self.assertEqual(argv[0], ['/usr/bin/arecord', '-l'])
+        argv, kw = calls[0]
+        self.assertEqual(argv, ['/usr/bin/arecord', '-l'])
         self.assertIs(kw['shell'], False)
-        self.assertEqual(kw['timeout'], ext_ui_port.AUDIO_TIMEOUT_S)
         self.assertEqual(len(ans['devices']), ext_ui_port.AUDIO_DEVICES_MAX)
         self.assertEqual(ans['error'], '')
+
+    def test_reads_at_most_the_limit(self):
+        """ SECURITY-296 KANN: more output than AUDIO_OUT_MAX is not read, the tool is killed """
+        with mock.patch.object(ext_ui_port, 'AUDIO_OUT_MAX', 4096):
+            res = ext_ui_port._bounded_run(
+                [sys.executable, '-c', 'import sys\nwhile True: sys.stdout.write("x" * 65536 + "\\n")'])
+        self.assertLessEqual(len(res.stdout), 4096)
+        self.assertNotEqual(res.returncode, 0)                          # killed, it never ends by itself
+        res = ext_ui_port._bounded_run([sys.executable, '-c', 'print("card 1: A")'])
+        self.assertEqual((res.returncode, res.stdout), (0, b'card 1: A'))   # counter-check: small output whole
+
+    def test_time_limit(self):
+        with mock.patch.object(ext_ui_port, 'AUDIO_TIMEOUT_S', 0.3):
+            t0 = time.monotonic()
+            with self.assertRaises(subprocess.TimeoutExpired):
+                ext_ui_port._bounded_run([sys.executable, '-c', 'import time; time.sleep(30)'])
+        self.assertLess(time.monotonic() - t0, 5)
 
     def test_one_at_a_time_and_cached(self):
         calls = []

@@ -255,6 +255,10 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "cfg.cfg_transfer_const"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "cfg.cfg_versions"
     },
     {

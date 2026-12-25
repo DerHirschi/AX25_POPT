@@ -55,7 +55,11 @@ class TestPreview(unittest.TestCase):
         with self.assertLogs('PoPT', 'WARNING') as logs:
             ans = self.ask(FakeJob(fail=KeyError('x')))
         self.assertEqual((ans['ok'], ans['error']), (False, 'failed'))
-        self.assertIn('report preview failed', logs.output[0])
+        self.assertIn('report preview failed: KeyError', logs.output[0])
+        with self.assertLogs('PoPT', 'WARNING') as logs:
+            self.ask(FakeJob(fail=OSError('/secret/MD9QQQ')))
+        self.assertNotIn('/secret', logs.output[0])                     # the type only, not the text
+        self.assertIn('OSError', logs.output[0])
 
     def test_bounded(self):
         from cfg.notify_cfg import REPORT_DIST_MAX, REPORT_NOTE_MAX
