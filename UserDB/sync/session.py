@@ -1,0 +1,381 @@
+"""UDS1 sync machine (S3b, doc/protokolle/userdb_sync.md 3.1, 3.2, 4, 5; plan PLAN_UDS1_S3): transport neutral.
+
+The transport (PRP OPT 29, DEV-PRP) only hands raw messages in and takes raw messages out:
+
+    hub.set_link(partner, send, own_call)   a sysop link with OPT 29 is up: send(bytes) -> bool, own_call = the
+                                             call we use on that link (header <from>); send=None: link gone
+    hub.on_payload(partner, payload, sysop_ok)   one UDS1 message from the partner (sysop_ok: PRP sysop login and
+                                             right userdb_sync); never raises
+    hub.link_down(partner)                   the link broke: nothing of a running answer is applied
+    hub.tick()                               timeouts (requested / receiving: 120 s without a part)
+
+What the sysop does (facade userdb_sync.*, UserDB/userdb_sync_ui_port.py):
+
+    hub.fetch(partner, full=False)   REQ since=<cursor> (0 with full); answers with m=1 are fetched on at once and
+                                     collected into ONE review; the cursor moves only when that review is applied
+    hub.offer(partner)               DATA unasked: our changes since the partner's cursor as we keep it for it
+    hub.reviews() / review(id) / apply(id, selected) / discard(id)
+
+Receiving side rules: only registered, enabled partners whose key is there if one is expected (keys.SyncPartners
+.accepts) get an answer or may offer; everybody else gets NAK not-partner. With a key the signature is mandatory.
+An offer never touches the cursor. At most REVIEWS_PER_PARTNER open reviews per partner (the oldest goes). Tk-free.
+"""
+import itertools
+import threading
+import time
+from typing import Callable, Dict, List, Optional
+
+from cfg.logger_config import logger
+from UserDB.sync import merge, uds1
+
+TIMEOUT_S = 120.0               # requested / receiving without a part (section 4)
+REVIEWS_PER_PARTNER = 2
+REVIEWS_MAX = 20
+REVIEW_RECORDS_MAX = 5000       # records collected into one review over m=1 follow-ups
+FOLLOW_UPS_MAX = 20             # m=1 answers fetched on per fetch
+FULL_EVERY_S = 3600.0           # a full sync (since=0) per partner at most once an hour (5.1)
+SERVE_FULL_EVERY_S = 3600.0     # the same as deliverer
+IDLE, REQUESTED, RECEIVING = 'idle', 'requested', 'receiving'
+
+# error keys of fetch() / offer() / apply() (facade JobFailed)
+E_NOT_PARTNER = 'uds_not_partner'
+E_NO_LINK = 'uds_no_link'
+E_BUSY = 'uds_busy'
+E_RATE = 'uds_rate'
+E_NO_REVIEW = 'uds_no_review'
+E_SEND = 'uds_send'
+
+
+class Review:
+    def __init__(self, rid: int, partner: str, kind: str, items: list, cursor_to: Optional[int], full: bool,
+                 skipped: int, now: float):
+        self.id, self.partner, self.kind = rid, partner, kind
+        self.items, self.cursor_to, self.full = items, cursor_to, full
+        self.skipped, self.ts = skipped, now
+
+    def info(self) -> dict:
+        return {'id': self.id, 'partner': self.partner, 'kind': self.kind, 'n': len(self.items),
+                'summary': merge.summary(self.items), 'skipped': self.skipped, 'ts': int(self.ts)}
+
+
+class _Link:
+    def __init__(self):
+        self.send: Optional[Callable[[bytes], bool]] = None
+        self.own_call = ''
+        self.state = IDLE
+        self.since = 0                  # since of the REQ we wait for
+        self.full = False
+        self.first_since = 0
+        self.collector = uds1.PartCollector()
+        self.offer_collector = uds1.PartCollector()
+        self.collected: List[uds1.Message] = []
+        self.follow_ups = 0
+        self.last_part = 0.0
+        self.last_full = -1e18
+        self.last_served_full = -1e18
+        self.last_error = ''
+
+
+class SyncHub:
+    def __init__(self, db, partners, state, own_calls: Callable[[], List[str]] = lambda: [],
+                 clock: Callable[[], float] = time.time, audit: Optional[Callable] = None):
+        self.db, self.partners, self.state = db, partners, state
+        self._own_calls, self._clock = own_calls, clock
+        self._audit_fn = audit
+        self._lock = threading.RLock()
+        self._links: Dict[str, _Link] = {}
+        self._reviews: Dict[int, Review] = {}
+        self._ids = itertools.count(1)
+        self.delivered_since: Dict[str, int] = {}       # offer: what we last offered to a partner (in memory)
+
+    # ------------------------------------------------------------------ helpers
+    def _audit(self, action: str, partner: str, **detail):
+        fn = self._audit_fn
+        if fn is None:
+            try:
+                from core.security import get_security
+                fn = get_security().audit
+            except Exception:                   # no security core (tests, tools): no audit line
+                return
+        try:
+            fn('userdb', f'sync_{action}', call=partner, by='uds1', **detail)
+        except Exception as ex:
+            logger.warning(f"User-DB sync: audit failed {type(ex).__name__}")
+
+    def _link(self, partner: str) -> _Link:
+        return self._links.setdefault(partner, _Link())
+
+    @staticmethod
+    def _norm(partner) -> str:
+        text = str(partner or '').strip().upper()
+        return text if uds1.valid_call(text) else ''
+
+    def _send(self, partner: str, link: _Link, data: bytes) -> bool:
+        send = link.send
+        if send is None:
+            return False
+        try:
+            return send(data) is not False
+        except Exception as ex:
+            logger.warning(f"User-DB sync: send to partner failed ({type(ex).__name__})")
+            return False
+
+    def _nak(self, partner: str, link: _Link, why: str):
+        if link.send is None or not link.own_call:
+            return
+        try:
+            data = uds1.encode('NAK', link.own_call, int(self._clock()), {'why': why})
+        except ValueError:
+            return
+        self._send(partner, link, data)
+
+    def _reject(self, partner: str, link: _Link, why: str, nak: bool = True):
+        link.last_error = why
+        self._audit('reject', partner, why=why)
+        if nak:
+            self._nak(partner, link, why)
+
+    def _abort(self, link: _Link, why: str = ''):
+        link.state, link.collected, link.follow_ups = IDLE, [], 0
+        link.collector.reset()
+        if why:
+            link.last_error = why
+
+    # ------------------------------------------------------------------ transport side
+    def set_link(self, partner, send: Optional[Callable[[bytes], bool]], own_call: str = ''):
+        partner = self._norm(partner)
+        if not partner:
+            return
+        with self._lock:
+            link = self._link(partner)
+            if send is None:
+                link.send, link.own_call = None, ''
+                self._abort(link, 'link')
+                link.offer_collector.reset()
+                return
+            own = self._norm(own_call)
+            link.send, link.own_call = send, own
+
+    def link_down(self, partner):
+        self.set_link(partner, None)
+
+    def has_link(self, partner) -> bool:
+        partner = self._norm(partner)
+        with self._lock:
+            link = self._links.get(partner)
+            return bool(link and link.send and link.own_call)
+
+    def tick(self):
+        now = self._clock()
+        with self._lock:
+            for partner, link in self._links.items():
+                if link.state != IDLE and now - link.last_part > TIMEOUT_S:
+                    self._abort(link, 'timeout')
+                    self._audit('timeout', partner)
+
+    def on_payload(self, partner, payload, sysop_ok: bool):
+        """ one UDS1 message from the partner; never raises """
+        try:
+            self._on_payload(partner, payload, sysop_ok)
+        except Exception as ex:                                     # a bug here must never break the link
+            logger.error(f"User-DB sync: payload not handled ({type(ex).__name__}: {ex})")
+
+    def _on_payload(self, partner, payload, sysop_ok: bool):
+        partner = self._norm(partner)
+        if not partner:
+            return
+        with self._lock:
+            link = self._link(partner)
+            if not sysop_ok or not self.partners.accepts(partner):
+                self._reject(partner, link, 'not-partner')
+                return
+            try:
+                msg = uds1.decode(payload, key=self.partners.key_bytes(partner))
+            except uds1.UDSError as ex:
+                self._reject(partner, link, ex.reason, nak=ex.reason not in ('signature',))
+                if link.state != IDLE:
+                    self._abort(link, ex.reason)
+                return
+            if self._norm(msg.sender).split('-')[0] != partner.split('-')[0]:
+                self._reject(partner, link, 'header')
+                return
+            if msg.kind == 'REQ':
+                self._serve(partner, link, msg)
+            elif msg.kind == 'DATA' and link.state in (REQUESTED, RECEIVING):
+                self._answer_part(partner, link, msg)
+            elif msg.kind == 'DATA':
+                self._offer_part(partner, link, msg)
+            elif msg.kind == 'NAK':
+                why = msg.params.get('why', '')[:16]
+                if link.state != IDLE:
+                    self._abort(link, 'nak')
+                link.last_error = 'nak:' + ''.join(ch for ch in why if ch.isalnum() or ch == '-')
+                self._audit('nak', partner, why=link.last_error[4:])
+            # SUM / FILE over a link: not in S3, ignored
+
+    # ------------------------------------------------------------------ deliverer
+    def _serve(self, partner: str, link: _Link, msg: uds1.Message):
+        if not link.own_call:
+            return
+        since = msg.param_int('since', -1)
+        if since < 0:
+            self._reject(partner, link, 'header')
+            return
+        now = self._clock()
+        if since == 0:
+            if now - link.last_served_full < SERVE_FULL_EVERY_S:
+                self._reject(partner, link, 'size')
+                return
+            link.last_served_full = now
+        records, more, rev_to = merge.export_delta(self.db, since)
+        rev_to = max(int(rev_to), since)
+        params = {'r': f'{since + 1}-{rev_to}'}
+        if more:
+            params['m'] = '1'
+        parts = uds1.encode_parts('DATA', link.own_call, int(now), params, records,
+                                  key=self.partners.key_bytes(partner))
+        for part in parts:
+            if not self._send(partner, link, part):
+                link.last_error = 'send'
+                return
+        self._audit('served', partner, n=len(records), parts=len(parts), since=since)
+
+    # ------------------------------------------------------------------ fetching
+    def fetch(self, partner, full: bool = False) -> str:
+        """ '' when the REQ went out, else an error key """
+        partner = self._norm(partner)
+        if not partner or not self.partners.accepts(partner):
+            return E_NOT_PARTNER
+        with self._lock:
+            link = self._link(partner)
+            if not link.send or not link.own_call:
+                return E_NO_LINK
+            if link.state != IDLE:
+                return E_BUSY
+            since = 0 if full else int(self.state.cursor(partner))
+            now = self._clock()
+            if since == 0:
+                if now - link.last_full < FULL_EVERY_S:
+                    return E_RATE
+                link.last_full = now
+            link.full, link.first_since, link.follow_ups, link.collected = since == 0, since, 0, []
+            if not self._request(partner, link, since):
+                self._abort(link, 'send')
+                return E_SEND
+            self._audit('fetch', partner, since=since)
+            return ''
+
+    def _request(self, partner: str, link: _Link, since: int) -> bool:
+        data = uds1.encode('REQ', link.own_call, int(self._clock()), {'since': str(since)},
+                           key=self.partners.key_bytes(partner))
+        link.state, link.since, link.last_part = REQUESTED, since, self._clock()
+        link.collector.reset()
+        return self._send(partner, link, data)
+
+    def _answer_part(self, partner: str, link: _Link, msg: uds1.Message):
+        link.last_part = self._clock()
+        link.state = RECEIVING
+        try:
+            whole = link.collector.add(msg)
+            if whole is None:
+                return
+            to = uds1.check_range(whole, link.since)
+        except uds1.UDSError as ex:
+            self._abort(link, ex.reason)
+            self._reject(partner, link, ex.reason, nak=False)
+            return
+        link.collected.append(whole)
+        n = sum(len(m.records) for m in link.collected)
+        if whole.params.get('m') == '1' and to > link.since and n < REVIEW_RECORDS_MAX \
+                and link.follow_ups < FOLLOW_UPS_MAX:
+            link.follow_ups += 1
+            if not self._request(partner, link, to):
+                self._abort(link, 'send')
+            return
+        self._make_review(partner, 'fetch', link.collected, to, link.full)
+        link.state, link.collected = IDLE, []
+
+    # ------------------------------------------------------------------ offers
+    def offer(self, partner) -> str:
+        partner = self._norm(partner)
+        if not partner or not self.partners.accepts(partner):
+            return E_NOT_PARTNER
+        with self._lock:
+            link = self._link(partner)
+            if not link.send or not link.own_call:
+                return E_NO_LINK
+            since = self.delivered_since.get(partner, 0)
+            records, more, rev_to = merge.export_delta(self.db, since)
+            rev_to = max(int(rev_to), since)
+            params = {'r': f'{since + 1}-{rev_to}'}
+            if more:
+                params['m'] = '1'
+            parts = uds1.encode_parts('DATA', link.own_call, int(self._clock()), params, records,
+                                      key=self.partners.key_bytes(partner))
+            for part in parts:
+                if not self._send(partner, link, part):
+                    return E_SEND
+            self.delivered_since[partner] = rev_to
+            self._audit('offer', partner, n=len(records), parts=len(parts))
+            return ''
+
+    def _offer_part(self, partner: str, link: _Link, msg: uds1.Message):
+        try:
+            whole = link.offer_collector.add(msg)
+        except uds1.UDSError as ex:
+            self._reject(partner, link, ex.reason, nak=False)
+            return
+        if whole is not None:
+            self._make_review(partner, 'offer', [whole], None, False)
+
+    # ------------------------------------------------------------------ reviews
+    def _make_review(self, partner: str, kind: str, msgs: List[uds1.Message], cursor_to, full: bool):
+        cap = self.partners.cap(partner)
+        own = [str(c).split('-')[0].upper() for c in (self._own_calls() or ())]
+        items: list = []
+        for m in msgs:
+            items.extend(merge.preview(self.db, m, own_calls=own, cap=cap))
+        rid = next(self._ids)
+        self._reviews[rid] = Review(rid, partner, kind, items, cursor_to, full,
+                                    sum(m.skipped for m in msgs), self._clock())
+        mine = sorted(r for r, v in self._reviews.items() if v.partner == partner)
+        for old in mine[:-REVIEWS_PER_PARTNER]:
+            self._reviews.pop(old, None)
+        for old in sorted(self._reviews)[:-REVIEWS_MAX]:
+            self._reviews.pop(old, None)
+        self._audit('review', partner, kind=kind, n=len(items), **{k: v for k, v in merge.summary(items).items()})
+
+    def reviews(self) -> list:
+        with self._lock:
+            return [self._reviews[r].info() for r in sorted(self._reviews)]
+
+    def review(self, rid: int) -> Optional[Review]:
+        with self._lock:
+            return self._reviews.get(rid)
+
+    def apply(self, rid: int, selected=None):
+        """ (error key, fields changed): applies the selection; a fetch review then moves the cursor """
+        with self._lock:
+            rev = self._reviews.pop(rid, None)
+        if rev is None:
+            return E_NO_REVIEW, 0
+        changed = merge.apply(self.db, rev.items, selected)
+        if rev.cursor_to is not None:
+            self.state.set_cursor(rev.partner, rev.cursor_to, full=rev.full, now=int(self._clock()))
+        self._audit('apply', rev.partner, kind=rev.kind, n=changed)
+        return '', changed
+
+    def discard(self, rid: int) -> bool:
+        with self._lock:
+            rev = self._reviews.pop(rid, None)
+        if rev is not None:
+            self._audit('discard', rev.partner, kind=rev.kind)
+        return rev is not None
+
+    def link_state(self, partner) -> dict:
+        partner = self._norm(partner)
+        with self._lock:
+            link = self._links.get(partner)
+            if link is None:
+                return {'state': IDLE, 'link': False, 'error': ''}
+            return {'state': link.state, 'link': bool(link.send and link.own_call), 'error': link.last_error}
