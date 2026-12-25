@@ -344,6 +344,10 @@ class TestS5Audit(Base):
 
 class TestS6LocalOnly(unittest.TestCase):
     def test_net_lists(self):
+        # every area module registered (CONFIG-90): alone, this test saw only what other tests had imported
+        from core.ui_port import areas
+        areas.load()
+        self.assertEqual({m: e for m, e in areas._loaded.items() if e}, {})     # none failed to load
         self.assertEqual({n for n, c in COMMANDS.items() if not c.local_only}, NET_COMMANDS)
         self.assertEqual({n for n, q in QUERIES.items() if not q.local_only}, NET_QUERIES)
 
