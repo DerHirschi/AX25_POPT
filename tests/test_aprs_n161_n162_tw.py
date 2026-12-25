@@ -232,6 +232,56 @@ class TestUserDbPositions(_Base):
         self.assertEqual(hits, [])
 
 
+def _monitor_still_writes() -> bool:
+    """ A1 not fixed yet: aprs_dec (monitor text, query aprs.mon_text) still writes positions into the User-DB """
+    import inspect
+    from ax25aprs import aprs_dec
+    src = inspect.getsource(aprs_dec)
+    return '.Lat =' in src or '.LOC =' in src or 'Distance =' in src
+
+
+# A1 (TESTWACHE-72/73): red on 775813868 - the monitor wrote positions unthrottled, also object positions into the
+# sender's entry, with the distance to the window's locator. Runs once DEV-APRS removed that writer.
+@unittest.skipIf(_monitor_still_writes(), 'A1 not fixed yet: aprs_dec still writes positions into the User-DB')
+class TestMonitorDoesNotWrite(_Base):
+    """ A1: with the monitor window open only the feed writes positions (N161) """
+
+    def setUp(self):
+        super().setUp()
+        self.db = _UserDB()
+        self.handler.user_db = self.db
+        self.now = [5000.0]
+        self.main._userdb_feed._clock = lambda: self.now[0]
+
+    def _monitor(self, packs, loc='JO30AA'):
+        import datetime
+        from ax25aprs import aprs_dec
+        with mock.patch.object(aprs_dec, 'USER_DB', self.db):
+            for pack in packs:
+                pack = dict(pack)
+                pack.setdefault('rx_time', datetime.datetime.now())
+                aprs_dec.format_aprs_f_aprs_mon(pack, loc)
+
+    def test_monitor_open_only_feed_writes(self):
+        self.rx('MD1AAA', 'APDR16', [], POS)                            # the feed: 51.5 / 7.5
+        packs = list(self.main.ais_rx_buff)
+        moved = dict(packs[-1], latitude=53.0, longitude=9.0, locator='JO43AA')
+        self._monitor(packs + [moved])                                  # the window shows the packets
+        e = self.db.entries['MD1AAA']
+        self.assertAlmostEqual(e.Lat, 51.5, places=2)
+        self.assertAlmostEqual(e.Lon, 7.5, places=2)
+
+    def test_monitor_object_not_written(self):
+        self._monitor([{'from': 'MD1AAA', 'to': 'APDR16', 'format': 'object', 'object_name': 'MD1OBJ',
+                        'latitude': 10.0, 'longitude': 10.0, 'path': [], 'raw': 'x', 'port_id': '0'}])
+        self.assertEqual(self.db.entries['MD1AAA'].Lat, 0.0)
+
+    def test_monitor_distance_not_written(self):
+        self._monitor([{'from': 'MD2BBB', 'to': 'APDR16', 'format': 'uncompressed', 'latitude': 52.0,
+                        'longitude': 8.0, 'path': [], 'raw': 'x', 'port_id': '0'}], loc='JO30AA')
+        self.assertEqual(self.db.entries['MD2BBB'].Distance, -1)
+
+
 class TestBeaconLineBreaks(unittest.TestCase):
     """ N162 (5): line breaks in the beacon text become spaces - with the real beacon builder """
 
