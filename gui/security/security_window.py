@@ -205,7 +205,7 @@ class SecurityWindow:
         self._next_data = now + DATA_INTERVAL
         try:
             tab = self.visible_tab()
-            if tab is not None and hasattr(tab, 'update_snapshot') and not self.link.pending('security.window'):
+            if tab is not None and hasattr(tab, 'update_snapshot'):
                 self._ask_snapshot(tab)
             self._try_select(tab, now)
         except tk.TclError:
@@ -222,8 +222,10 @@ class SecurityWindow:
         known = self._known if self._known is not None and self._known[0] == parts else None
         if self._tab_seen.get(tab) is None:
             known = None                # refresh(): the tab is drawn again from a full answer
-        self.link.ask('security.window', lambda ok, error, result: self._got_snapshot(tab, parts, ok, error, result),
-                      parts=list(parts), known=[known[1], known[2]] if known else None)
+        def done(ok, error, result):
+            self._got_snapshot(tab, parts, ok, error, result)
+        self.link.query_then('security.window', done, once=True, parts=list(parts),
+                             known=[known[1], known[2]] if known else None)      # not twice while one waits
 
     def _got_snapshot(self, tab, parts, ok, error, result):
         if self._quit:
@@ -258,7 +260,7 @@ class SecurityWindow:
         tab.update_snapshot(snap)
 
     # ---- reading over the facade (answers in the Tk thread)
-    def ask(self, name: str, on_done=None, **args):
+    def query_then(self, name: str, on_done=None, once: bool = False, **args):
         """ a security.* query; on_done(result, error) in the Tk thread - error None when it worked, a failure
             goes to the status line """
         def done(ok, error, result):
@@ -269,7 +271,7 @@ class SecurityWindow:
                 self.set_status(tr('sec_read_failed').format(error), 'login')
             if on_done is not None:
                 on_done(result if ok else None, None if ok else (error or name))
-        self.link.ask(name, done, **args)
+        self.link.query_then(name, done, once=once, **args)
 
     def ask_archive(self, kind: str, since: float, limit: int, on_done):
         """ archive rows of kind since since, oldest first, at most limit of the newest: page by page
@@ -282,12 +284,12 @@ class SecurityWindow:
                 return
             rows[:0] = result.get('rows') or []
             if result.get('more') and len(rows) < limit and pages < ARCHIVE_PAGES_MAX:
-                self.ask('security.archive', lambda r, e: page(r, e, pages + 1), kind=kind, since=float(since),
+                self.query_then('security.archive', lambda r, e: page(r, e, pages + 1), kind=kind, since=float(since),
                          until=result.get('until'), skip=int(result.get('skip') or 0))
                 return
             on_done(rows[-limit:], None)
 
-        self.ask('security.archive', page, kind=kind, since=float(since))
+        self.query_then('security.archive', page, kind=kind, since=float(since))
 
     # ---- actions (runner thread)
     def submit(self, fnc, *args, done_text: str = '', on_done=None, **kwargs):

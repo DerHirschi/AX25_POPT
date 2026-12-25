@@ -6,7 +6,7 @@ plain data (thawed: the core hands out frozen snapshots, the window changes its 
 a failed or a lost answer is ok=False with the reason - never an empty 'all well'. Tk-free.
 
     link = SecurityLink(client)
-    link.ask('security.window', done, parts=['status'], known=None)     # slow query
+    link.query_then('security.window', done, parts=['status'], known=None)     # slow query
     link.do('security.ban', done, target='192.0.2.7', ...)               # command with result
     link.poll()                                                          # in the window's thread
 """
@@ -43,8 +43,12 @@ class SecurityLink:
     def pending(self, name: str) -> bool:
         return any(rec[1] == name for rec in self._waits.values())
 
-    def ask(self, name: str, done, **args) -> bool:
-        """ a query; done(ok, error, result) later in poll(). False if it was refused at once (done gets it too) """
+    def query_then(self, name: str, done, once: bool = False, **args) -> bool:
+        """ a query, asynchronous (KOORDINATION>TESTWACHE-56: a slow query answers with job_done, never at once);
+            done(ok, error, result) later in poll(). False if it was refused at once (done gets it too).
+            once: not again while the same query still waits for its answer (False, done is not called) """
+        if once and self.pending(name):
+            return False
         return self._send(name, done, 'query', args)
 
     def do(self, name: str, done, **args) -> bool:

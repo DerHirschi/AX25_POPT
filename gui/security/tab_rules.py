@@ -300,10 +300,8 @@ class RulesTab(ttk.Frame):
 
     def _load(self):
         """ R63: the config comes from the core (query security.cfg), the form fills when it is there """
-        if self._win.link.pending('security.cfg'):
-            return
         gen = self._cfg_gen
-        self._win.ask('security.cfg', on_done=lambda result, error: self._got_cfg(result, error, gen))
+        self._win.query_then('security.cfg', once=True, on_done=lambda result, error: self._got_cfg(result, error, gen))
 
     def _got_cfg(self, result, error, gen=None):
         if error is not None or self._loaded or (gen is not None and gen != self._cfg_gen):

@@ -93,9 +93,9 @@ class PortAllowPage(ttk.Frame):
     # ------------------------------------------------------------------ data
     def update_snapshot(self, _snap=None):
         """ R63: ports, allow lists and their states come from the core (query security.port_allow) """
-        if not self._win.link.pending('security.port_allow'):
-            gen = self._gen
-            self._win.ask('security.port_allow', on_done=lambda result, error: self._got(result, error, gen))
+        gen = self._gen
+        self._win.query_then('security.port_allow', once=True,
+                             on_done=lambda result, error: self._got(result, error, gen))
 
     def _got(self, result, error, gen=None):
         if error is not None or not isinstance(result, dict):

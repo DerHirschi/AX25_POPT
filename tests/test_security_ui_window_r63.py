@@ -323,7 +323,7 @@ class TestStatsAndAllow(EngineCase):
 class TestLink(EngineCase):
     def _link_ask(self, link, name, **args):
         out = []
-        link.ask(name, lambda ok, error, result: out.append((ok, error, result)), **args)
+        link.query_then(name, lambda ok, error, result: out.append((ok, error, result)), **args)
         self.w.pump()
         link.poll()
         return out
@@ -340,10 +340,24 @@ class TestLink(EngineCase):
         self.assertNotIsInstance(res['status'], MappingProxyType)
         res['status']['x'] = 1                          # the window may change its copy
 
+    def test_once_asks_not_twice_while_one_waits(self):
+        """ SECURITY-150: query_then(once=True) sends no second query while the first waits; no callback then """
+        link = SecurityLink(self.w.client)
+        self.addCleanup(link.close)
+        out = []
+        self.assertTrue(link.query_then('security.cfg', lambda *a: out.append(a), once=True))
+        self.assertFalse(link.query_then('security.cfg', lambda *a: out.append(('again',) + a), once=True))
+        self.assertTrue(link.pending('security.cfg'))
+        self.w.pump()
+        link.poll()
+        self.assertEqual(len(out), 1)
+        self.assertTrue(out[0][0])
+        self.assertTrue(link.query_then('security.cfg', lambda *a: out.append(a), once=True))     # answered: again
+
     def test_no_client_refused_and_lost(self):
         out = []
         link = SecurityLink(None)
-        self.assertFalse(link.ask('security.cfg', lambda *a: out.append(a)))
+        self.assertFalse(link.query_then('security.cfg', lambda *a: out.append(a)))
         self.assertEqual(out, [])                       # never inside ask
         link.poll()
         self.assertEqual(out, [(False, NO_CORE, None)])
@@ -353,7 +367,7 @@ class TestLink(EngineCase):
         out = self._link_ask(link, 'security.window', parts=['nope'])
         self.assertFalse(out[0][0])
         out.clear()
-        link.ask('security.cfg', lambda *a: out.append(a))      # its job_done never drained: lost
+        link.query_then('security.cfg', lambda *a: out.append(a))      # its job_done never drained: lost
         clock[0] = 1000.0
         link.poll()
         self.assertEqual(len(out), 1)

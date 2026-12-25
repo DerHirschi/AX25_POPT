@@ -41,9 +41,9 @@ class TestOwnCallFields(unittest.TestCase):
         win = MagicMock()
         cfg = getNew_security_cfg()
         cfg['own_call_guard'] = guard
-        # R63: the tab reads the config over the facade (win.ask('security.cfg')); the answer comes at once here
+        # R63: the tab reads the config over the facade (win.query_then('security.cfg')); the answer comes at once here
         win.link.pending.return_value = False
-        win.ask.side_effect = lambda name, on_done=None, **_a: on_done({'cfg': copy.deepcopy(cfg)}, None)
+        win.query_then.side_effect = lambda name, on_done=None, **_a: on_done({'cfg': copy.deepcopy(cfg)}, None)
         tab = RulesTab(book, win)
         book.add(tab, text='Rules')
         tab._load()
