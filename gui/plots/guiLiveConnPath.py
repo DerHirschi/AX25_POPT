@@ -22,6 +22,7 @@ from gui.guiMain.ui_access import core_call_then, mirror_of
 from gui.plots.pacman_store import NETPLAN_NODES_MAX, PacmanStore, netplan_paths
 
 NETPLAN_WAIT_S = 5.0        # a sent mh.netplan_add whose job_done got lost blocks the next one at most this long
+SENT_NODES_MAX = 1000       # nodes per port whose sent hops are remembered (the core keeps 1000 per port too)
 REDRAW_MS = 150             # Pacman review P2: a burst of live path events is drawn once, at most every REDRAW_MS
 
 from matplotlib.figure import Figure
@@ -38,6 +39,7 @@ class LiveConnPath(ttk.Frame):
         self._store        = PacmanStore(stored)
         self._netplan      = {}     # port_id -> {node: hops} not sent yet (merged; one mh.netplan_add at a time)
         self._netplan_wait = 0.0    # monotonic time until which the sent mh.netplan_add is waited for
+        self._netplan_sent = {}     # port_id -> {node: set of hops sent} (Pacman review P4: only new hops go)
         # ================================
         self._pos            = None
         self._connected_path = {}
@@ -117,13 +119,25 @@ class LiveConnPath(ttk.Frame):
         changed = [self.change_node(node=digi, ch_id=ch_id, port_id=port_id) for digi in path]
         changed.append(self.change_node(node=node, ch_id=ch_id, port_id=port_id))
         if any(changed) and port_id is not None:
-            # as set_pacman_ch_data(..., port_id) did after each change: the netplan of the port learns the whole
-            # path table of the channel (a channel that goes on over another port brings its known edges along)
-            for hop_node, hops in self._get_ch_data(ch_id)[0].items():
-                self._netplan_merge(int(port_id), hop_node, hops)
+            self._netplan_learn(int(port_id), self._get_ch_data(ch_id)[0])
         self._send_netplan()
         if ch_id == self._gui_root.channel_index:
             self.update_plot_f_ch(ch_id=ch_id)
+
+    def _netplan_learn(self, port_id: int, paths: dict):
+        """ the netplan of the port learns the path table of the channel, as set_pacman_ch_data(..., port_id) did
+        after each change (a channel that goes on over another port brings its known edges along). The core
+        merges the hops per node (DEV-Statistik, review P1), so only the hops not sent for this port yet go
+        (review P4: the whole table went with every event) """
+        sent = self._netplan_sent.setdefault(port_id, {})
+        if len(sent) > SENT_NODES_MAX:
+            sent.clear()            # sent again then: the core merges, nothing doubles
+        for node, hops in paths.items():
+            known = sent.setdefault(node, set())
+            new = [hop for hop in hops if hop not in known]
+            if new:
+                known.update(new)
+                self._netplan_merge(port_id, node, new)
 
     def resetHome_LivePath_plot_task(self, ch_id: int):
         # print(f"CH: {ch_id} self.CH_ID: {self.channel_index} - RESET")

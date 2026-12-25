@@ -154,6 +154,23 @@ class TestTab(_Tk):
         calls[2][2](True, '')
         self.assertEqual(len(calls), 3)
 
+    def test_only_new_hops_per_port(self):
+        """ review P4 (R58): the whole path table went with every event; now only the hops the port has not got -
+            a new port still gets the known edges of the channel once """
+        tab = self.tab(stored={})
+        calls = self._calls(tab, answer=lambda: 1)
+        tab.add_LivePath_plot_task(('MD3BBB', 1, 2, ['MD2AAA']))
+        calls[0][2](True, '')
+        tab.add_LivePath_plot_task(('MD4CCC', 1, 2, []))                 # MD3BBB -> MD4CCC is all that is new
+        self.assertEqual(calls[1][1], {'port_id': 2, 'paths': {'MD3BBB': ['MD4CCC']}})
+        calls[1][2](True, '')
+        tab.resetHome_LivePath_plot_task(1)
+        tab.add_LivePath_plot_task(('MD3BBB', 1, 2, ['MD2AAA']))         # the same way again: nothing new
+        self.assertEqual(len(calls), 2)
+        tab.add_LivePath_plot_task(('MD5DDD', 1, 7, []))                 # other port: the table once
+        self.assertEqual(calls[2][1]['paths'], {'HOME': ['MD2AAA'], 'MD2AAA': ['MD3BBB'],
+                                                'MD3BBB': ['MD4CCC', 'MD5DDD']})
+
     def test_waiting_changes_keep_every_edge(self):
         tab = self.tab(stored={})
         calls = self._calls(tab, answer=lambda: 1)

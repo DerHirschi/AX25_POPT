@@ -10,10 +10,10 @@ writes it back with its save_all (to_config, ui_access.gui_cfg_set). DEV-Core no
 
 The netplan of the core (mh.netplan, the enhanced path plot of the MH window) was fed by set_pacman_ch_data as a
 side effect; it is fed by netplan_paths() + command mh.netplan_add now (DEV-Statistik, STATISTIK>GUI-31): after a
-live path event that changed the channel its whole path table for the port of the event, as before, at most
-NETPLAN_NODES_MAX nodes per command and NETPLAN_HOPS_MAX hops per node. Changes that wait for
-the command are merged per node (union of the hop lists, newest last): the netplan may miss an in-between list of
-a node, no edge (beyond NETPLAN_HOPS_MAX hops of one node the oldest ones).
+live path event that changed the channel the hops of its path table not sent for the port of the event yet (the
+core merges them per node, review P1/P4), at most NETPLAN_NODES_MAX nodes per command and NETPLAN_HOPS_MAX hops
+per node. Changes that wait for the command are merged per node (union of the hop lists, newest last): no edge
+gets lost (beyond NETPLAN_HOPS_MAX hops of one node the oldest ones).
 
 One channel: (paths, last_hop, seed) - paths {node: [next hop, ...]} as the window draws them, last_hop the node
 the connection is at ('HOME' at the start), seed of the spring layout. Tk-free, Python >= 3.8.
