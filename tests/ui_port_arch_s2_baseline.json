@@ -43,45 +43,21 @@
   "live_singletons": 1,
   "runtime_import": 1
  },
- "gui/aprs/aprs_ui.py": {
-  "runtime_import": 2
- },
- "gui/aprs/guiAPRS_Monitor/detail_model.py": {
-  "runtime_import": 1
- },
  "gui/aprs/guiAPRS_Monitor/guiAPRSmon.py": {
-  "runtime_import": 1
- },
- "gui/aprs/guiAPRS_Monitor/mon_core.py": {
-  "runtime_import": 1
- },
- "gui/aprs/guiAPRS_Monitor/mon_tabs.py": {
-  "runtime_import": 1
- },
- "gui/aprs/guiAPRS_Monitor/stats_model.py": {
-  "runtime_import": 1
- },
- "gui/aprs/guiAPRS_Monitor/telem_model.py": {
-  "runtime_import": 1
- },
- "gui/aprs/guiAPRS_Monitor/telem_tab.py": {
   "runtime_import": 1
  },
  "gui/aprs/guiAPRS_SMS/guiAPRS_msg_win.py": {
   "POPT_CFG_read": 2,
   "live_singletons": 1,
-  "runtime_import": 3
+  "runtime_import": 1
  },
  "gui/aprs/guiAPRS_SMS/guiAPRSnewMSG.py": {
   "POPT_CFG_read": 4,
-  "runtime_import": 2
- },
- "gui/aprs/guiAPRS_SMS/route_schema.py": {
   "runtime_import": 1
  },
  "gui/aprs/guiAPRS_SMS_frame.py": {
   "POPT_CFG_read": 2,
-  "runtime_import": 3
+  "runtime_import": 2
  },
  "gui/aprs/guiAPRS_Settings/guiAPRS_Settings_AIS.py": {
   "runtime_import": 2
@@ -91,17 +67,13 @@
   "runtime_import": 1
  },
  "gui/aprs/guiAPRS_Settings/guiAPRS_Settings_Monitor.py": {
-  "runtime_import": 3
+  "runtime_import": 1
  },
  "gui/aprs/guiAPRS_Settings/guiAPRS_Settings_Msg.py": {
-  "POPT_CFG_read": 1,
-  "runtime_import": 1
+  "POPT_CFG_read": 1
  },
  "gui/aprs/guiAPRS_Settings/guiAPRS_Settings_Server.py": {
   "runtime_import": 1
- },
- "gui/aprs/guiAPRS_Settings/guiAPRS_Settings_Store.py": {
-  "runtime_import": 2
  },
  "gui/aprs/guiAPRS_wx_win.py": {
   "runtime_import": 1

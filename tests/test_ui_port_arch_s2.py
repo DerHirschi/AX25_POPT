@@ -102,7 +102,7 @@ CFG_READ_ALLOWED = frozenset((        # read only gui_main_parm / gui_channel_va
     'load_guiCH_VARS'))
 CORE_PACKAGES = frozenset(('cfg', 'core', 'ax25', 'ax25aprs', 'bbs', 'UserDB', 'prp', 'schedule', 'automation',
                            'cli', 'fnc', 'converse', 'sound', 'mesh', 'netrom'))
-IMPORT_ALLOWED = frozenset((
+IMPORT_ALLOWED_LEGACY = frozenset((      # reasoned exceptions of R56: may only shrink (test_import_allowed_pure)
     'cfg.cfg_mirror',                                   # the way for config
     'cfg.log_helpers', 'cfg.logger_config',             # logging of the GUI
     'cfg.constant', 'cfg.default_config', 'cfg.bundled', 'cfg.units', 'cfg.port_kind', 'cfg.settings_page',
@@ -113,6 +113,14 @@ IMPORT_ALLOWED = frozenset((
     'ax25.ax25_ports.tnc_emu.config', 'ax25.ax25_ports.mcast.limits', 'core.routing.config',
     'ax25.ax25_l3.eax_config',                          # limit tables of the settings dialogs
 ))
+# pure modules (APRS-56, R58): only with the proof of tests/test_import_allowed_pure.py - no side effect at import,
+# no Tk, no core state, transitively over what they load
+IMPORT_PURE = frozenset((
+    'ax25aprs.aprs_wire', 'ax25aprs.aprs_msg_route', 'ax25aprs.aprs_msg_view', 'ax25aprs.aprs_msg_store',
+    'ax25aprs.aprs_telemetry', 'ax25aprs.aprs_decisions', 'ax25aprs.aprs_track', 'ax25aprs.aprs_mon_filter',
+    'ax25aprs.aprs_tracer_model',
+))
+IMPORT_ALLOWED = IMPORT_ALLOWED_LEGACY | IMPORT_PURE
 IMPORT_ALLOWED_PREFIXES = ('core.ui_port', 'cfg.string_tab', 'cfg.schema')    # facade, texts, schemas
 IMPORT_ALLOWED_SUFFIXES = ('_const', '_constant', 'constants')                 # constant modules
 
