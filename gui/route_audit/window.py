@@ -21,12 +21,12 @@ from cfg.log_helpers import Throttle, log_throttled
 from cfg.logger_config import logger
 import core.statistics.csv_export as csv_export
 import core.statistics.route_findings as rf
-from core.statistics.provider import ROUTE_COLUMNS
+from core.statistics.route_const import ROUTE_COLUMNS
 from core.statistics.types import Kpi, Table
+from gui.guiMain.ui_access import core_call_result, core_call_then
 from gui.guiToplevelBase import PoPTToplevel
 from gui.plots.statistic.panels import KpiTiles
 from gui.plots.statistic.window import get_hub
-from core.route_audit.engine import get_engine
 from gui.route_audit.model import (OVERVIEW, PERIODS, ROUTES_TAB, SUGGESTIONS, RouteAuditModel,
                                    export_neighbour_rows, export_rows, hops_states, neighbour_view, path_text,
                                    route_hops)
@@ -39,6 +39,7 @@ ROWS_SHOWN = 2000                   # most rows a Tk table of this window gets (
 REFRESH_LOG = Throttle(900.0)       # a lasting refresh fault: one log line per 15 min, not one per refresh
 TIME_FMT = '%d.%m.%Y %H:%M'
 COL = {c: i for i, c in enumerate(ROUTE_COLUMNS)}
+HIDE_DAYS = 30              # a hidden suggestion comes back after this (core/route_audit/engine.HIDE_DAYS)
 EXPORT_HEADS = ('ra_c_target', 'ra_c_path', 'ra_c_port', 'ra_c_last', 'ra_c_heard', 'ra_c_connects', 'ra_c_ok',
                 'ra_c_quality', 'ra_c_hops')
 # neighbour table of the live findings: (column, title key, width, anchor)
@@ -512,16 +513,22 @@ class RouteAuditWindow(PoPTToplevel):
             return dlg
 
         def saved(cfg):
-            get_engine(self._hub).configure(cfg)
-            if self.model is not None:
-                self.model.suggestions_changed()
+            """ the dialog wrote route_audit_cfg; routing.audit_set checks, stores and hands it to the engine """
+            def applied(ok, error, _result):
+                if not ok:
+                    logger.warning(f'Route audit: thresholds not applied: {error}')
+                if self.model is not None:
+                    self.model.suggestions_changed()
+            from cfg.route_audit_cfg import LIMITS
+            values = {k: v for k, v in dict(cfg).items() if k in LIMITS}
+            if not core_call_result(self, 'routing.audit_set', applied, values=values):
+                applied(False, 'no connection to the core', None)
         self._th_dlg = ThresholdsDialog(self, self._getTabStr, POPT_CFG, on_saved=saved)
         return self._th_dlg
 
     def _report(self):
         """ PRIO 89: report of the open BBS suggestions to the sysops of the boxes involved (preview, confirm) """
         from cfg.popt_config import POPT_CFG
-        from core.route_audit import sysop_report
         from gui.route_audit.report_dlg import ReportDialog
         dlg = getattr(self, '_report_dlg', None)
         if dlg is not None and dlg.winfo_exists():
@@ -529,22 +536,22 @@ class RouteAuditWindow(PoPTToplevel):
             return dlg
         sug, hidden = self._chosen_suggestion()
         chosen = sug.id if sug is not None and not hidden and sug.kind == 'bbs' else ''
-        bbs, userdb = sysop_report.context(self._hub)
-        self._report_dlg = ReportDialog(self, self._getTabStr, (self._sug or {}).get('open') or [], chosen,
-                                        bbs=bbs, userdb=userdb, popt_cfg=POPT_CFG)
+        self._report_dlg = ReportDialog(self, self._getTabStr, chosen, popt_cfg=POPT_CFG)
         return self._report_dlg
 
     def _hide_suggestion(self):
         sug, hidden = self._chosen_suggestion()
         if sug is None or self._hub is None:
             return
-        engine = get_engine(self._hub)
-        if hidden:
-            engine.unhide(sug.id)
-        else:
-            engine.hide(sug)
-        self.model.select_suggestion('')
-        self.model.suggestions_changed()
+        def done(ok, error=''):
+            if not ok:
+                logger.warning(f'Route audit: suggestion {sug.id} not {"shown" if hidden else "hidden"}: {error}')
+            if self.model is not None:
+                self.model.select_suggestion('')
+                self.model.suggestions_changed()
+        name, args = ('routeaudit.unhide', {}) if hidden else ('routeaudit.hide', {'days': HIDE_DAYS})
+        if not core_call_then(self, name, done, id=sug.id, **args):
+            done(False, 'no connection to the core')
 
     def _show_other(self):
         m = self.model

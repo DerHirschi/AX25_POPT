@@ -28,6 +28,9 @@ class FakeCfg:
     def set_CFG_by_key(self, key, data):
         self.stored = data
 
+    def save_MAIN_CFG_to_file(self):        # routing.audit_set without routing writes at once (R58)
+        self.saved = getattr(self, 'saved', 0) + 1
+
 
 class TestFields(unittest.TestCase):
     def test_every_value_has_a_field(self):
@@ -63,6 +66,8 @@ class TestDialog(unittest.TestCase):
     def test_save_clamps_keeps_hidden_and_applies(self):
         cfg = FakeCfg({'a2_min_tries': 9, 'hidden': {'sug1': [time.time() + 999, 'sig']}})
         engine = get_engine(self.hub)
+        from tests.test_route_audit_window import facade_calls
+        facade_calls(self, self.hub)
         with mock.patch('cfg.popt_config.POPT_CFG', cfg), \
                 mock.patch.object(self.win.model, 'suggestions_changed') as changed:
             dlg = self.win._thresholds()
@@ -77,6 +82,8 @@ class TestDialog(unittest.TestCase):
         self.assertEqual(cfg.stored, saved)
         self.assertEqual(engine.settings()['window_days'], 10)          # the running engine
         changed.assert_called_once_with()
+        self.assertEqual([n for n, _a in self.facade_log], ['routing.audit_set'])     # over the facade (R58)
+        self.assertNotIn('hidden', self.facade_log[0][1]['values'])
 
     def test_defaults_button(self):
         dlg = ThresholdsDialog(self.win, self.win._getTabStr, FakeCfg({'a1_direct_days': 50}))

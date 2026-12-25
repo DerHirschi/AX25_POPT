@@ -9,6 +9,36 @@ from types import SimpleNamespace
 from unittest import mock
 
 from core.statistics.hub import StatisticsHub
+
+
+def facade_calls(test, hub):
+    """ the window's commands (routing.audit_set, routeaudit.hide / unhide, R58) run their real facade handlers
+    at once against a core with this hub and without NET/ROM routing """
+    from core.route_audit import ui_port as ra
+    from core.routing import routing_ui_port as ru
+    core = SimpleNamespace(get_statistics=lambda: hub, get_routing_engine=lambda: None)
+    handlers = {'routing.audit_set': ru._audit_set, 'routeaudit.hide': ra._hide, 'routeaudit.unhide': ra._unhide}
+    test.facade_log = []
+
+    def run(name, args):
+        test.facade_log.append((name, dict(args)))
+        try:
+            return True, '', handlers[name](core, **args)
+        except Exception as ex:      # noqa: BLE001  as the job_done of the facade
+            return False, str(ex), None
+
+    def call_then(owner, name, done, **args):
+        ok, error, _result = run(name, args)
+        done(ok, error)
+        return 1
+
+    def call_result(owner, name, done, **args):
+        done(*run(name, args))
+        return 1
+    for name, fnc in (('core_call_then', call_then), ('core_call_result', call_result)):
+        patcher = mock.patch(f'gui.route_audit.window.{name}', fnc)
+        patcher.start()
+        test.addCleanup(patcher.stop)
 from tests.test_route_audit import FakeMH, provider
 
 
@@ -122,12 +152,15 @@ class TestRouteAuditWindow(unittest.TestCase):
                     out['hidden'] = [x for x in (b, a) if x.id in state['hidden']]
                 return out
 
-            def hide(self, x):
+            def hide(self, x, days=30):
                 state['hidden'].add(x.id)
+                return True
 
             def unhide(self, sid):
                 state['hidden'].discard(sid)
+                return True
         self.hub.route_audit = Engine()
+        facade_calls(self, self.hub)
         self.hub.run_job = lambda kind, pid, args, orig=self.hub.run_job: (
             self.hub.route_audit.suggestions(args.get('force'), args.get('with_hidden'))
             if kind == 'suggestions' else orig(kind, pid, args))
@@ -152,6 +185,8 @@ class TestRouteAuditWindow(unittest.TestCase):
         self.assertEqual(str(self.win._hide_btn.cget('text')), self.win._getTabStr('ra_s_unhide'))
         self.win._hide_suggestion()
         self.assertTrue(self.pump(lambda: state['hidden'] == set()))
+        self.assertEqual([n for n, _a in self.facade_log], ['routeaudit.hide', 'routeaudit.unhide'])
+        self.assertEqual(self.facade_log[0][1]['days'], 30)
 
     def test_lasting_refresh_fault_logged_once(self):
         # CLEANUP R39 T1: a refresh that fails every minute must not write a line every minute
