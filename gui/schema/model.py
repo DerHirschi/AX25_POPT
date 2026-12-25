@@ -30,11 +30,14 @@ inputs = {
   'bbs': {'active', 'queued', 'held', 'last_error'},
   'web': {'areas': {area: web.service status() entry: running, address, sessions, problem, tls, loopback,
                     proxy}, 'sys_available': bool},                                   # DEV-Web (SW1)
+  'mail': bbs.mailsrv_state {'pop3'|'nntp': {running, problem, bind, port, clients, logged_in, tls}}, optional
+                                                                                      # DEV-BBS (R63)
   'converse': LocalConverse.host_status() + 'participants': n,                        # DEV-Converse (SC1)
               + optional 'users', 'remote', 'channels': n, 'partners': [{'name', 'call', 'state', 'locked',
               'reason', 'remote'}]                                     # PRIO 47 (sources.converse_details)
 }
 """
+from collections.abc import Mapping
 from typing import Callable, Dict, List, Optional, Tuple
 
 # states of boxes and lines; each one has a mark, so colour is never the only signal
@@ -51,6 +54,8 @@ RADIO_SERVICE = 'ax25'
 OWN_BOX_SERVICES = ('ax25', 'mcast')                             # lines that are not a port's transport line
 WEB_LINE = 'web'                    # the one web -> security line; its level is the weaker of these services
 WEB_SERVICES = {'bbs': 'web_bbs', 'sys': 'web_sys'}             # web/security_hook.py SERVICES (DEV-Web)
+MAIL_LINE = 'mail'                  # the one mail -> security line; its level is the weaker of the running servers
+MAIL_SERVERS = ('pop3', 'nntp')     # bbs.mailsrv_state (DEV-BBS); the security services have the same names
 SEC_ORDER = ('empty', 'half', 'full')
 CONV_CONNECTING_WARN_S = 60     # a host link that dials longer than this turns the converse box yellow
 # fixed stages; slot = (column, row) in the grid of the drawing layer (columns: 0 radio ... 4 IP side)
@@ -134,6 +139,7 @@ class SchemaView:
         self.counters: Dict[str, Tuple[int, int]] = {}  # node id: (rx_bytes, tx_bytes) for the next rates
         self.rates: Dict[str, Tuple[float, float]] = {}
         self.web_services: List[str] = []           # security services of the running web areas (SW1)
+        self.mail_services: List[str] = []          # security services of the running mail servers (R63)
         self.conn_rates: Dict[str, float] = {}      # conn uid: B/s rx + tx in the last period (R49)
         self.pkts: Dict[str, Tuple[int, int]] = {}  # node id: (rx_pkts, tx_pkts), MCast (R49)
         self.pkt_rates: Dict[str, float] = {}       # node id: packets/s rx + tx in the last period
@@ -259,6 +265,7 @@ def build_view(inputs: dict, prev: Optional[SchemaView] = None, tr: Callable[[st
     _web(view, inputs.get('web'), (4, ip_row), tr, inputs.get('converse'))
     _mcast(view, inputs.get('mcast'), (4, ip_row + 1), prev, tr)
     _aprsis(view, inputs.get('aprs'), (4, ip_row + 2), tr)
+    _mail(view, inputs.get('mail'), (4, ip_row + 3), tr)
 
     # ---- lines
     port_of = {f"port:{p.get('id')}": p for p in ports or []}
@@ -280,6 +287,10 @@ def build_view(inputs: dict, prev: Optional[SchemaView] = None, tr: Callable[[st
         elif node.id == 'web':
             edge = SchemaEdge('web', 'security', 'TCP')
             edge.sec_service = WEB_LINE
+            view.edges.append(edge)
+        elif node.id == 'mail':
+            edge = SchemaEdge('mail', 'security', 'TCP')
+            edge.sec_service = MAIL_LINE
             view.edges.append(edge)
         elif node.id == 'mcast':
             edge = SchemaEdge('mcast', 'security', 'UDP')
@@ -608,6 +619,53 @@ def _web(view: SchemaView, w: Optional[dict], slot, tr, conv: Optional[dict] = N
             break
 
 
+def mail_local(bind) -> bool:
+    """ a mail server that listens only on this computer """
+    host = str(bind or '').strip('[]').lower()
+    return host == 'localhost' or host == '::1' or host.startswith('127.')
+
+
+def mail_protection(st: dict, tr) -> str:
+    """ R63: how a running mail server is reached: TLS | local (only this computer) | '' (plain on the network) """
+    if st.get('tls'):
+        return 'TLS'
+    if mail_local(st.get('bind')):
+        return tr('sy_web_local')
+    return ''
+
+
+def _mail(view: SchemaView, mail: Optional[dict], slot, tr):
+    """R63: one service box for the mail servers of the BBS (POP3, NNTP; bbs.mailsrv_state of DEV-BBS), like the
+    web box: per running server its state and protection, addresses only in the detail panel. No box while no
+    server runs (nor without the data: the query is admin only)."""
+    if not isinstance(mail, Mapping):
+        return
+    running = [name for name in MAIL_SERVERS if isinstance(mail.get(name), Mapping) and mail[name].get('running')]
+    if not running:
+        return
+    node = SchemaNode('mail', 'service', 'MAIL', slot, 'ip')
+    view.nodes['mail'] = node
+    states, lines = [], []
+    for name in running:
+        st = mail[name]
+        label = name.upper()
+        view.mail_services.append(name)
+        n = _as_int(st.get('clients'))
+        how = mail_protection(st, tr)
+        lines.append(f"{label} ●{NBSP + str(n) if n else ''}" + (f" · {how}" if how else ''))
+        states.append(ACTIVE if n else OK)
+        if not how:                         # plain on the network: its own line, as the web box (PRIO 48)
+            lines.append(f"⚠ {label} {tr('sy_web_plain')}")
+            states.append(WARN)
+        node.notes.append(f"{label}: {st.get('bind') or '*'}:{st.get('port')}, {tr('sy_web_sessions')} {n} "
+                          f"({_as_int(st.get('logged_in'))}), TLS {_onoff(bool(st.get('tls')), tr)}")
+    node.lines = lines
+    for state in (WARN, ACTIVE, OK):
+        if state in states:
+            node.state = state
+            break
+
+
 CONV_MARK = {'up': '●', 'connecting': '◐', 'idle': '✕', 'off': '○', 'held': '■'}   # readable without colour
 CONV_BOX_PARTNERS = 3           # partner lines in the box; all of them in the detail panel
 
@@ -762,8 +820,9 @@ def _security(view: SchemaView, lines: Optional[list], ports: list, tr, state=No
     for e in view.edges:
         if not e.sec_service:
             continue
-        if e.sec_service == WEB_LINE:               # web: the weaker protection of the running areas (W2)
-            found = [by_service[x] for x in view.web_services if x in by_service]
+        if e.sec_service in (WEB_LINE, MAIL_LINE):  # web/mail: the weaker protection of the running ones (W2)
+            names = view.web_services if e.sec_service == WEB_LINE else view.mail_services
+            found = [by_service[x] for x in names if x in by_service]
             entry = min(found, key=lambda x: SEC_ORDER.index(x.get('level')) if x.get('level') in SEC_ORDER
                         else 0) if found else None
         elif e.sec_service in OWN_BOX_SERVICES:     # one line_states entry for all radio ports / MCast

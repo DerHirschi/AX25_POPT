@@ -52,6 +52,11 @@ def cases() -> dict:
     out['many_radio'] = dict(base, ports=_ports(('KISSSER',) * 5 + ('TNC-EMU-TCP-SRV',) * 3 + ('AXIP',), True))
     out['many_ip'] = dict(base, ports=_ports(('KISSSER',) + ('AXIP',) * 4 + ('TELNET',) * 4, True))
     out['echo'] = dict(base, rx_echo={'on': True, 'rules': [(0, 1, ()), (1, 0, ()), (0, 2, ()), (3, 0, ())]})
+    mail = {'pop3': {'running': True, 'tls': True, 'bind': '192.0.2.5', 'port': 10094, 'clients': 1},
+            'nntp': {'running': True, 'tls': False, 'bind': '192.0.2.5', 'port': 10095, 'clients': 0}}
+    out['mail'] = dict(base, mail=mail)                                         # R63: MAIL box under APRS-IS
+    out['mail_many_ip'] = dict(out['many_ip'], mail=mail)
+    out['mail_all_types'] = dict(out['all_types_digi'], mail=mail)
     out['no_data'] = {'ts': 1000.0}
     return out
 
@@ -70,7 +75,7 @@ class TestNoLineThroughABox(unittest.TestCase):
             very many ports and the compact drawing may still share pieces (not crossing a box) """
         bad = []
         for name in ('demo', 'digi_axip', 'digi_all', 'all_types', 'all_types_digi', 'many_radio', 'echo',
-                     'no_data'):
+                     'mail', 'mail_all_types', 'no_data'):
             view = m.build_view(cases()[name], None, lambda k: k)
             for width, height in SIZES[:4]:
                 boxes = SchemaCanvas._layout(None, view, width, height)
