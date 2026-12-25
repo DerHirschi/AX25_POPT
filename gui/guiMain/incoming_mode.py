@@ -24,7 +24,7 @@ MENU_MODES = {
     'port_block_reject_all': MODE_REJECT,
 }
 __all__ = ['WHO', 'MENU_MODES', 'MODES', 'MODE_ALLOW', 'MODE_IGNORE', 'MODE_REJECT', 'MODE_UNKNOWN',
-           'current_mode', 'set_mode', 'icon_on', 'tip_key']
+           'current_mode', 'set_mode', 'icon_on', 'icon_unknown', 'tip_key']
 
 
 MODE_UNKNOWN = 'unknown'        # security.icon could not tell the mode: shown as "not readable", never as a mode
@@ -66,8 +66,17 @@ def set_mode(owner, mode: str, done) -> bool:
 
 def icon_on(mode: str, port_state: int = 0) -> bool:
     """ the status bar icon: on while the stored mode is not 'allow' - or while the ports are held closed for a
-        moment without a stored mode (start until the release, --start-blocked, closing PoPT) """
-    return mode != MODE_ALLOW or bool(port_state)           # unknown: on (attention), the tooltip says it
+        moment without a stored mode (start until the release, --start-blocked, closing PoPT). Unknown is not
+        'closed' (R62b, KOORDINATION): the icon is on only for a hold of the ports, and it blinks (the alarm frame,
+        icon_unknown), its tooltip says 'not readable' """
+    if mode == MODE_UNKNOWN:
+        return bool(port_state)
+    return mode != MODE_ALLOW or bool(port_state)
+
+
+def icon_unknown(mode: str) -> bool:
+    """ the status bar icon blinks: the core does not tell the mode (R62b) """
+    return mode == MODE_UNKNOWN
 
 
 def tip_key(mode: str) -> str:

@@ -474,10 +474,11 @@ class TestGlobalTab(unittest.TestCase):
             self.assertIsNone(sg.block_state(self.main))
             before = self.tab.block_var.get()
             self.tab.sync()
-            self.assertEqual(str(self.tab.block_box.cget('state')), 'disabled')
+            self.assertTrue(self.tab.block_box.instate(['disabled', 'alternate']))   # neither open nor closed
             self.assertEqual(self.tab.block_var.get(), before)
         self.tab.sync()
-        self.assertEqual(str(self.tab.block_box.cget('state')), 'normal')
+        self.assertFalse(self.tab.block_box.instate(['disabled']))
+        self.assertFalse(self.tab.block_box.instate(['alternate']))
 
     def test_fwd_switch(self):
         self.assertTrue(self.tab.fwd_var.get())

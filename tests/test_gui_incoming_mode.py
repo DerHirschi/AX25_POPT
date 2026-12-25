@@ -82,9 +82,12 @@ class TestHelper(unittest.TestCase):
             self.assertEqual(im.current_mode(None), im.MODE_UNKNOWN)       # the tasker asks every second
         self.assertEqual(len([r for r in logs.records if 'incoming mode unreadable' in r.getMessage()]), 1)
 
-    def test_unknown_lights_the_icon_and_has_its_text(self):
+    def test_unknown_icon_and_its_text(self):
         from fnc.str_fnc import get_strTab
-        self.assertTrue(im.icon_on(im.MODE_UNKNOWN, 0))
+        self.assertFalse(im.icon_on(im.MODE_UNKNOWN, 0))      # never shown as closed (KOORDINATION, R62b)
+        self.assertTrue(im.icon_on(im.MODE_UNKNOWN, 1))       # a real hold of the ports is closed
+        self.assertTrue(im.icon_unknown(im.MODE_UNKNOWN))
+        self.assertFalse(any(im.icon_unknown(m) for m in im.MODES))
         self.assertEqual(im.tip_key(im.MODE_UNKNOWN), 'sec_incoming_state_unknown')
         self.assertEqual(im.tip_key('nonsense'), 'sec_incoming_state_unknown')
         text = get_strTab('sec_incoming_state_unknown', 0)
@@ -171,6 +174,32 @@ class TestTaskerAndIcon(unittest.TestCase):
             manager._glb_port_blocking = 1                  # start until the release / closing: held
             tasker._check_port_blocking_task()
         tasker._Alarm_Frame.set_PortBlocking.assert_called_with(set_on=True, mode='allow')
+
+
+class TestStatusIconUnknown(unittest.TestCase):
+    """ R62b: the status icon at 'unknown' blinks (alarm state), steady only for a real hold of the ports """
+    def frame(self):
+        from gui.guiMain.frames.guiMain_AlarmFrame import AlarmIconFrame
+        frame = AlarmIconFrame.__new__(AlarmIconFrame)
+        alarms = set()
+        frame._status_frame = mock.Mock(
+            set_icon_alarm_state=mock.Mock(side_effect=lambda n, on: alarms.add(n) if on else alarms.discard(n)),
+            get_icon_alarm_state=mock.Mock(side_effect=lambda n: n in alarms))
+        frame._glb_port_blocking, frame._incoming_mode = False, 'allow'
+        return frame, alarms
+
+    def test_unknown_blinks_and_is_not_closed(self):
+        frame, alarms = self.frame()
+        frame.set_PortBlocking(set_on=im.icon_on(im.MODE_UNKNOWN, 0), mode=im.MODE_UNKNOWN)
+        self.assertEqual(alarms, {'conn_block'})
+        frame._status_frame.set_icon_state.assert_not_called()      # stays off: not closed
+        self.assertEqual(frame._incoming_mode, im.MODE_UNKNOWN)
+        alarms.clear()                                              # a short warning blink ended it
+        frame.set_PortBlocking(set_on=False, mode=im.MODE_UNKNOWN)
+        self.assertEqual(alarms, {'conn_block'})
+        frame.set_PortBlocking(set_on=im.icon_on('ignore', 0), mode='ignore')
+        self.assertEqual(alarms, set())
+        frame._status_frame.set_icon_state.assert_called_once_with('conn_block', True)
 
 
 class TestNoDirectPortSetting(unittest.TestCase):

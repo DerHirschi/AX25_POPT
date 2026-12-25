@@ -9,7 +9,7 @@ from fnc.str_fnc import get_strTab
 from gui.guiMain.init_indicator import InitIndicator
 from gui.guiMain.service_states import SERVICES, SERVICE_TIPS, router_health_of, router_tip, security_of, \
     web_active, web_problems
-from gui.guiMain.incoming_mode import tip_key
+from gui.guiMain.incoming_mode import icon_unknown, tip_key
 from gui.guiMain.ui_access import core_call, core_query, snapshot
 from gui.routing.common import Tooltip
 from gui.gui_classes.guiCL_status_icons import STATE_ICON_DEF_COLOR_DISABLED, STAT_FRAME_DEF_STAT_KEY, \
@@ -547,6 +547,13 @@ class AlarmIconFrame(tk.Frame):
     def set_PortBlocking(self, set_on=True, mode=None):
         if mode is not None:
             self._incoming_mode = mode          # the tooltip says it (R43, SKIZZE_R43_EINGANGSMODUS)
+            unknown = icon_unknown(mode)
+            # R62b: a mode the core does not tell blinks - neither open nor closed, the tooltip says why; set again
+            # when a short warning blink (set_PortBlocking_warning) ended it meanwhile
+            if unknown != getattr(self, '_mode_unknown', False) or \
+                    (unknown and not self._status_frame.get_icon_alarm_state('conn_block')):
+                self._mode_unknown = unknown
+                self._status_frame.set_icon_alarm_state('conn_block', unknown)
         if self._glb_port_blocking == set_on:
             return
         self._status_frame.set_icon_state('conn_block', set_on)

@@ -384,7 +384,8 @@ class GlobalTab:
         if time.monotonic() >= getattr(self, '_dx_wait', 0.0) and dx_active(dx) != self.dx_var.get():
             self.dx_var.set(dx_active(dx))
         blocked = block_state(self._root)
-        self.block_box.configure(state='disabled' if blocked is None else 'normal')     # R62b: not readable
+        # R62b: not readable - disabled and half set (ttk 'alternate'): neither open nor closed
+        self.block_box.state(['disabled', 'alternate'] if blocked is None else ['!disabled', '!alternate'])
         if blocked is not None and blocked != self.block_var.get():
             self.block_var.set(blocked)
         for name, box in self.svc_boxes.items():
