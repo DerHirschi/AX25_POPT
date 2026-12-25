@@ -4,7 +4,8 @@ bbs_nntp.md 9): the POP3 and the NNTP server of the box and the mail access / ma
 both). Through the facade only (bbs.mailsrv_*, bbs_link); no scroll bar, no sub-tab, fits 1280x720 and 1536x810.
 
 The settings are not part of the BBS config of the window: OK / Save of the window send them with
-bbs.mailsrv_apply when they changed (checked here first with the same rules as the core, bbs.mail_server.cfg_apply).
+bbs.mailsrv_apply when they changed (checked here first with the same rules as the core, bbs.mail_server.cfg_apply),
+only after the window's own check and bbs.cfg_apply went through (save_own, BBS-hunt R65).
 Mail access and password are actions of their own (buttons), at once. The password fields are emptied after every
 try; the password goes only into the command argument 'password' (the facade redacts it, never logged).
 """
@@ -278,8 +279,8 @@ class BBSMailSrvSettings(ttk.Frame):
         return self._loaded and (self._pop3_changed() or self._nntp_changed())
 
     def save_config(self):
-        """ checked here (both servers, also the port of the other one); each changed server is sent with its own
-        bbs.mailsrv_apply """
+        """ checked here (both servers, also the port of the other one); nothing is sent here - save_own sends each
+        changed server with its own bbs.mailsrv_apply after the window's apply (BBS-hunt R65) """
         self.errors = []
         if not self.has_changes():
             return
@@ -288,17 +289,38 @@ class BBSMailSrvSettings(ttk.Frame):
             self.errors += [(field, key, '') for field, key in check_pop3(pop3, nntp)]
         if self._nntp_changed():
             self.errors += [('nntp:' + field, key, '') for field, key in check_nntp(nntp, pop3)]
-        if self.errors or self._link is None:
+
+    def save_own(self, done):
+        """ BBS-hunt R65: the window's checks and bbs.cfg_apply went through - now each changed server goes with its
+        own bbs.mailsrv_apply. done(ok, text) once all answered (at once when nothing changed); a refused or failed
+        apply: its text, the window stays open """
+        parts = []
+        if self._link is not None and self.has_changes():
+            if self._pop3_changed():
+                parts.append(({'pop3': self.form()}, ''))
+            if self._nntp_changed():
+                parts.append(({'nntp': self.nntp_form()}, 'nntp:'))
+        if not parts:
+            done(True)
             return
-        if self._pop3_changed():
-            when_done(self, self._link.request('bbs.mailsrv_apply', cfg={'pop3': self.form()}), self._applied)
-        if self._nntp_changed():
-            when_done(self, self._link.request('bbs.mailsrv_apply', cfg={'nntp': self.nntp_form()}),
-                      lambda res: self._applied(res, 'nntp:'))
+        left, failed = [len(parts)], []
+
+        def answer(res, prefix):
+            text = self._applied(res, prefix)
+            if text:
+                failed.append(text)
+            left[0] -= 1
+            if not left[0]:
+                done(not failed, '; '.join(failed))
+        for cfg, prefix in parts:
+            when_done(self, self._link.request('bbs.mailsrv_apply', cfg=cfg), lambda res, p=prefix: answer(res, p))
 
     def error_lines(self) -> list:
+        return self._lines(self.errors)
+
+    def _lines(self, errors) -> list:
         out = []
-        for field, key, _value in self.errors:
+        for field, key, _value in errors:
             name, nntp = (field[5:], True) if field.startswith('nntp:') else (field, False)
             known = name in (self._nvars if nntp else self._vars)
             label = self._getTabStr('mailsrv_' + name) if known else name
@@ -308,15 +330,19 @@ class BBSMailSrvSettings(ttk.Frame):
     def saved(self):
         """ the BBS config of the window was saved (nothing of this tab is in it) """
 
-    def _applied(self, res, prefix: str = ''):
+    def _applied(self, res, prefix: str = '') -> str:
+        """ the answer of one bbs.mailsrv_apply: '' when saved (the tab reads again), else the text of the failure """
         if res[0] != 'ok' or not isinstance(res[1], dict):
-            self._show_state_text(str(res[1] or '-'))
-            return
+            text = str(res[1] or '-')
+            self._show_state_text(text)
+            return text
         if not res[1].get('ok'):
-            self.errors = [(prefix + e[0], e[1], '') for e in res[1].get('errors') or ()]
-            self._show_state_text('; '.join(self.error_lines()))
-            return
+            errors = [(prefix + e[0], e[1], '') for e in res[1].get('errors') or ()]
+            text = '; '.join(self._lines(errors)) or '-'
+            self._show_state_text(text)
+            return text
         self.reload()
+        return ''
 
     # ------------------------------------------------------------------ answers of the core
     def reload(self):

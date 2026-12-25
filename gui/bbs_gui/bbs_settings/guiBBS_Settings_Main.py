@@ -219,12 +219,12 @@ class BBSSettingsMain(tk.Toplevel):
             the mail footer of General) write it - never before, so a refused apply writes nothing of them.
             done(True) when all answered ok (at once if none has anything to write); a failure: its text in the
             message line, done(False) - OK keeps the window open """
-        tabs = [tab for tab in self._tab_list.values() if callable(getattr(tab, 'save_own', None))]
+        tabs = [(name, tab) for name, tab in self._tab_list.items() if callable(getattr(tab, 'save_own', None))]
         left, failed = [len(tabs)], []
 
-        def one(ok, text=''):
+        def one(name, ok, text=''):
             if not ok:
-                failed.append(str(text or '-'))
+                failed.append(f"{self._tab_title(name).strip()}: {text or '-'}")
             left[0] -= 1
             if left[0]:
                 return
@@ -239,8 +239,8 @@ class BBSSettingsMain(tk.Toplevel):
         if not tabs:
             done(True)
             return
-        for tab in tabs:
-            tab.save_own(one)
+        for name, tab in tabs:
+            tab.save_own(lambda ok, text='', n=name: one(n, ok, text))
 
     def _applied(self, res) -> bool:
         """ the answer of bbs.cfg_apply: ('ok', {ok, errors, note}) or ('err', reason) """
