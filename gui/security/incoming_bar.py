@@ -2,13 +2,13 @@
 Security window > Calls: the global mode for incoming connects of all ports (R43, SKIZZE_R43_EINGANGSMODUS).
 
 One row on top of the calls tab: allow / ignore / reject, and the state as a sentence. The same setting as the menu
-"Connections" and the icon of the main window (all through sec.set_incoming_mode). Colour is never the only signal:
+"Connections" and the icon of the main window (all through security.incoming_set). Colour is never the only signal:
 the sentence says it.
 """
 import tkinter as tk
 from tkinter import ttk
 
-from core.security.incoming import MODE_ALLOW, MODES, norm_mode
+from core.security.incoming import MODES, norm_mode
 from gui.security.model import tr
 
 
@@ -34,11 +34,11 @@ class IncomingModeBar(ttk.Frame):
         st = (snap or {}).get('status') or {}
         mode = st.get('incoming_mode')
         if mode is None:
-            sec = getattr(self._win, 'sec', None)
-            try:
-                mode = sec.incoming_mode() if sec is not None else MODE_ALLOW
-            except Exception:
-                mode = None
+            # R63 C: not known (no running system, an old snapshot) - no radio button set, never 'allow'
+            self._shown = ''
+            self._mode.set('')
+            self._state.configure(text='? ' + tr('sec_allow_state_unknown'))
+            return
         mode = norm_mode(mode)
         self._shown = mode
         self._mode.set(mode)
@@ -46,15 +46,17 @@ class IncomingModeBar(ttk.Frame):
 
     def _set(self):
         mode = self._mode.get()
-        if mode == self._shown:
-            return
-        sec = getattr(self._win, 'sec', None)
-        if sec is None or not hasattr(sec, 'set_incoming_mode'):
-            self._mode.set(self._shown)
+        if mode == self._shown or mode not in MODES:
             return
 
         def done(result, error):
-            if error is None and result:
-                self._win.set_status(tr('sec_incoming_failed').format(result[0][1]), 'login')
-        self._win.submit(sec.set_incoming_mode, mode, who='GUI', on_done=done,
-                         done_text=tr('sec_incoming_done').format(tr('sec_incoming_' + mode)))
+            if error is not None:
+                self._mode.set(self._shown)
+                return
+            errors = list((result or {}).get('errors') or [])
+            if errors:
+                self._mode.set(self._shown)
+                self._win.set_status(tr('sec_incoming_failed').format(errors[0][1]), 'login')
+                return
+            self._win.set_status(tr('sec_incoming_done').format(tr('sec_incoming_' + mode)), 'ok')
+        self._win.do('security.incoming_set', mode=mode, on_done=done)

@@ -4,8 +4,8 @@ Security window: tab 'Own calls' (Security Center C7, berichte/SKIZZE_SECURITY_C
 Left the directory of own calls per area (stations, node, BBS, pipes ... - the providers of
 core/security/own_calls.py), right the observations of the last 7 days (call, path, port, source,
 strength, count, last), below the known devices (A8) with duration and note.
-Reads only the published snapshot ('own_call'); writes go through win.submit (runner thread):
-admin.own_call_known / admin.own_call_known_remove, both audited by the admin (who='GUI').
+Reads only the published snapshot ('own_call'); writes are security.* commands (win.do, R63 C):
+security.own_call_known / security.own_call_known_remove, both audited by the admin (who='GUI').
 The switches (measure, notices) stay under Rules > System; this tab only points there.
 No scrolling main frame (B-0400): the lists shrink, the form keeps its size.
 """
@@ -162,11 +162,12 @@ class OwnCallsTab(ttk.Frame):
         hours = model.KNOWN_HOURS[max(0, self._hours.current())]
 
         def done(result, error):
-            if error is None and result:
-                self._win.set_status(tr('sec_err_cfg').format(result[0][1]), 'login')
+            errors = (result or {}).get('errors') if error is None else None
+            if errors:
+                self._win.set_status(tr('sec_err_cfg').format(errors[0][1]), 'login')
 
-        self._win.submit(self._win.admin.own_call_known, call, path, hours, self._note.get().strip(), who='GUI',
-                         done_text=tr('sec_done_own_call_known').format(call), on_done=done)
+        self._win.do('security.own_call_known', call=call, path=path, hours=float(hours),
+                     note=self._note.get().strip(), done_text=tr('sec_done_own_call_known').format(call), on_done=done)
 
     def _remove(self):
         ent = self._known.get(self._known_tree.selected())
@@ -177,8 +178,8 @@ class OwnCallsTab(ttk.Frame):
         if not messagebox.askyesno(tr('sec_confirm_title'), tr('sec_oc_remove_confirm').format(
                 call=call, path=path or tr('sec_oc_every_path')), parent=self):
             return
-        self._win.submit(self._win.admin.own_call_known_remove, call, path, who='GUI',
-                         done_text=tr('sec_oc_done_remove').format(call))
+        self._win.do('security.own_call_known_remove', call=call, path=path,
+                     done_text=tr('sec_oc_done_remove').format(call))
 
     def _open_switch(self):
         self._win.show('rules', section='system')

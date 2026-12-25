@@ -133,7 +133,7 @@ class TestOwnCallsAllLanguages(_oc.TestOwnCallsWindow):
                     tkfont.Font(root=self.root, name=name, exists=True).configure(size=size)
                 fit.scale_fonts(self.root, factor)
                 with mock.patch('gui.security.model.POPT_CFG.get_guiCFG_language', return_value=lang):
-                    win = self.win = SecurityWindow(self.groot, security=self.sec)
+                    win = self.win = SecurityWindow(self.groot)
                     try:
                         win.show('owncalls')
                         tab = win.tabs['owncalls']

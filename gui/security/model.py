@@ -13,7 +13,7 @@ import time
 from cfg.popt_config import POPT_CFG
 from cfg.string_tab_security import STR_TABLE_SECURITY
 from core.security.cli_view import fmt_bytes, fmt_duration
-from core.security.config import parse_net
+from core.security.config import merge_cfg, parse_net  # noqa: F401 (merge_cfg: the tabs, tests; R63 C in the core)
 from core.security.incoming import MODE_ALLOW as INCOMING_ALLOW, norm_mode as norm_incoming_mode
 from core.security.lines import BUSY_EVENTS_HOUR, WHITELIST_SERVICES  # one source: the core (SECURITY-117)
 from core.security.rules import RULE_DEFS
@@ -740,26 +740,6 @@ def _rule_row(ent: dict, name: str, s):
     tag = {'ban': 'login', 'warn': 'garbage', 'off': 'knock'}[mode]
     sym = {'ban': '⊘', 'warn': '◐', 'off': '○'}[mode]
     return (name, f'{sym} {s("sec_mode_" + mode)}', limit), (tag,)
-
-
-def merge_cfg(base: dict, edited: dict, current: dict, path: str = ''):
-    """ Three-way merge (GUI_LEITFADEN): only what was edited in the window overwrites `current`
-        (changes made meanwhile e.g. by the CLI stay). Returns (merged, overwritten_paths). """
-    merged = dict(current)
-    overwritten = []
-    for key in set(edited) | set(base):
-        sub = f'{path}.{key}' if path else str(key)
-        e_val, b_val, c_val = edited.get(key), base.get(key), current.get(key)
-        if isinstance(e_val, dict) and isinstance(b_val, dict) and isinstance(c_val, dict):
-            merged[key], over = merge_cfg(b_val, e_val, c_val, sub)
-            overwritten += over
-            continue
-        if e_val == b_val:
-            continue                                    # not edited here: keep current
-        if c_val != b_val and c_val != e_val:
-            overwritten.append(sub)                     # changed elsewhere too: the window wins
-        merged[key] = e_val
-    return merged, overwritten
 
 
 def protect_rows(snap: dict, cfg: dict, s=tr) -> list:

@@ -2,7 +2,7 @@
 Security window: rules and settings.
 
 Edits a copy of the security config; "Save" merges three-way (model.merge_cfg) against the
-config of that moment in the runner thread and applies it through SecurityAdmin.set_cfg
+config of that moment in the core (security.cfg_set, R63 C) and applies it through SecurityAdmin.set_cfg
 (validation there; nothing changes on errors). Protection list entries and whitelist nets
 are edited in the same copy.
 """
@@ -565,17 +565,12 @@ class RulesTab(ttk.Frame):
     def _save(self):
         if self._edit is None or not self._collect():
             return
-        admin = self._win.admin
         base, edit = copy.deepcopy(self._base), copy.deepcopy(self._edit)
-
-        def run():
-            merged, overwritten = model.merge_cfg(base, edit, admin.get_cfg())
-            return admin.set_cfg(merged, who='GUI'), overwritten
 
         def done(result, error):
             if error is not None:
                 return
-            errors, overwritten = result
+            errors, overwritten = list(result.get('errors') or []), list(result.get('overwritten') or [])
             if errors:
                 self._win.set_status(tr('sec_err_cfg').format('; '.join(f'{p}: {m}' for p, m in errors)), 'login')
                 return
@@ -586,4 +581,4 @@ class RulesTab(ttk.Frame):
                 text += ' ' + tr('sec_overwritten').format(', '.join(overwritten))
             self._win.set_status(text, 'ok')
 
-        self._win.submit(run, on_done=done)
+        self._win.do('security.cfg_set', base=base, edit=edit, on_done=done)     # merged in the core (R63 C)

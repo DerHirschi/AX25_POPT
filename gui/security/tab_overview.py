@@ -215,5 +215,5 @@ class OverviewTab(ttk.Frame):
         if ntc is None:
             self._win.set_status(tr('sec_select_notice'), 'knock')
             return
-        self._win.submit(self._win.admin.notice_state, [str(ntc.get('id'))], 'seen', who='GUI',
-                         done_text=tr('sec_done_ntc_seen').format(1))
+        self._win.do('security.notice_state', ids=[str(ntc.get('id'))], state='seen',
+                     done_text=tr('sec_done_ntc_seen').format(1))

@@ -1,8 +1,8 @@
 """
 Security window: list tabs – IP bans, call block list (former guiBlockList), events.
 
-Writes go through win.submit (runner thread): sec.ban/unban/block_call/unblock_call,
-admin.reset_history/set_ban_note, sec.load_archive.
+Writes are security.* commands (win.do, R63 C): ban/unban/call_block/call_unblock,
+reset_history/ban_note; the archive comes page by page (win.ask_archive).
 """
 import time
 import tkinter as tk
@@ -151,7 +151,7 @@ class BansTab(ttk.Frame):
         def done(result, error):
             if error is not None or not result:
                 return
-            ban, err = result
+            ban, err = result.get('ban'), result.get('error', '')
             if ban:
                 self._win.set_status(tr('sec_done_ban').format(ban['key']), 'ok')
                 self._target.set('')
@@ -172,36 +172,35 @@ class BansTab(ttk.Frame):
         if not target:
             self._win.set_status(tr('sec_err_target'), 'login')
             return
-        self._win.submit(self._win.sec.ban, target, duration, reason=reason, force=force, who='GUI', on_done=done)
+        self._win.do('security.ban', target=target, duration=duration, reason=reason, force=bool(force), on_done=done)
 
     def _extend(self):
         ban = self._selected()
         if ban:
-            self._win.submit(self._win.sec.ban, ban['key'], None, reason=ban.get('reason', ''), force=True, who='GUI',
-                             done_text=tr('sec_done_extend').format(ban['key']))
+            self._win.do('security.ban', target=ban['key'], duration=None, reason=ban.get('reason', ''), force=True,
+                         done_text=tr('sec_done_extend').format(ban['key']))
 
     def _permanent(self):
         ban = self._selected()
         if ban:
-            self._win.submit(self._win.sec.ban, ban['key'], 0, reason=ban.get('reason', ''), force=True, who='GUI',
-                             done_text=tr('sec_done_permanent').format(ban['key']))
+            self._win.do('security.ban', target=ban['key'], duration=0, reason=ban.get('reason', ''), force=True,
+                         done_text=tr('sec_done_permanent').format(ban['key']))
 
     def _unban(self):
         ban = self._selected()
         if ban:
-            self._win.submit(self._win.sec.unban, ban['key'], who='GUI', done_text=tr('sec_done_unban').format(ban['key']))
+            self._win.do('security.unban', target=ban['key'], done_text=tr('sec_done_unban').format(ban['key']))
 
     def _reset(self):
         ban = self._selected()
-        if ban and self._win.admin is not None:
-            self._win.submit(self._win.admin.reset_history, ban['key'], who='GUI',
-                             done_text=tr('sec_done_reset').format(ban['key']))
+        if ban:
+            self._win.do('security.reset_history', target=ban['key'], done_text=tr('sec_done_reset').format(ban['key']))
 
     def _save_note(self):
         ban = self._selected()
-        if ban and self._win.admin is not None:
-            self._win.submit(self._win.admin.set_ban_note, ban['key'], self._note_var.get().strip(), who='GUI',
-                             done_text=tr('sec_done_note'))
+        if ban:
+            self._win.do('security.ban_note', target=ban['key'], note=self._note_var.get().strip(),
+                         done_text=tr('sec_done_note'))
 
 
 # ============================================================================== calls
@@ -342,8 +341,8 @@ class CallsTab(ttk.Frame):
             self._win.set_status(tr('sec_select_login_wait'), 'knock')
             return
         service, _sep, call = iid.partition('|')
-        self._win.submit(self._win.admin.login_unlock, service, call, source='GUI',
-                         done_text=tr('sec_done_login_unlock').format(call))
+        self._win.do('security.login_unlock', service=service, call=call,
+                     done_text=tr('sec_done_login_unlock').format(call))
 
     def _ports_arg(self):
         text = self._ports.get().strip()
@@ -381,27 +380,29 @@ class CallsTab(ttk.Frame):
 
         def done(result, error):
             if error is None:
-                if result:
-                    self._win.set_status(tr('sec_done_block_call').format(call, ', '.join(map(str, result))), 'ok')
-                    self.pending_select = f'{result[0]}|{norm_call(call)}'
+                done = list((result or {}).get('ports') or [])
+                if done:
+                    self._win.set_status(tr('sec_done_block_call').format(call, ', '.join(map(str, done))), 'ok')
+                    self.pending_select = f'{done[0]}|{norm_call(call)}'
                 else:
                     self._win.set_status(tr('sec_err_block_pattern' if is_pattern(call) else 'sec_err_block_call')
                                          .format(call), 'login')
 
-        self._win.submit(self._win.sec.block_call, call, self._state.get(), ports, duration or None,
-                         self._reason.get().strip(), who='GUI', on_done=done)
+        self._win.do('security.call_block', call=call, state=int(self._state.get()),
+                     ports=None if ports == 'all' else ports, duration=duration or None,
+                     reason=self._reason.get().strip(), on_done=done)
 
     def _unblock(self):
         entry = self._selected()
         if entry:
-            self._win.submit(self._win.sec.unblock_call, entry['call'], [entry['port_id']], who='GUI',
-                             done_text=tr('sec_done_unblock_call').format(entry['call'], entry['port_id']))
+            self._win.do('security.call_unblock', call=entry['call'], ports=[int(entry['port_id'])],
+                         done_text=tr('sec_done_unblock_call').format(entry['call'], entry['port_id']))
 
     def _unblock_all(self):
         entry = self._selected()
         if entry:
-            self._win.submit(self._win.sec.unblock_call, entry['call'], 'all', who='GUI',
-                             done_text=tr('sec_done_unblock_all').format(entry['call']))
+            self._win.do('security.call_unblock', call=entry['call'], ports=None,
+                         done_text=tr('sec_done_unblock_all').format(entry['call']))
 
     def _ban_ip(self):
         entry = self._selected()
@@ -630,7 +631,7 @@ def fix_notice(win, ntc, parent) -> bool:
     if not messagebox.askyesno(tr('sec_confirm_title'), tr(f'sec_fix_confirm_{kind}'), parent=parent):
         return False
     obj = str(ntc.get('key') or '').split('|', 2)[2] if str(ntc.get('key') or '').count('|') >= 2 else ''
-    win.submit(win.admin.fix_hint, kind, who='GUI', obj=obj, done_text=tr('sec_done_ntc_fix'))
+    win.do('security.fix_hint', kind=str(kind or ''), obj=obj, done_text=tr('sec_done_ntc_fix'))
     return True
 
 
@@ -641,8 +642,8 @@ def known_device(win, ntc, parent) -> bool:
                                        tr('sec_own_call_known_confirm').format(call=call, path=path), parent=parent)
     if answer is None:
         return False
-    win.submit(win.admin.own_call_known, call, path if answer else '', who='GUI',
-               done_text=tr('sec_done_own_call_known').format(call))
+    win.do('security.own_call_known', call=call, path=path if answer else '',
+           done_text=tr('sec_done_own_call_known').format(call))
     return True
 
 
@@ -721,7 +722,7 @@ class NoticesTab(ttk.Frame):
         self._fix_btn.configure(state=tk.NORMAL if self._fix_kind() else tk.DISABLED, text=model.fix_label(ntc))
 
     def _check(self):
-        self._win.submit(self._win.admin.run_checks, done_text=tr('sec_done_ntc_check'))
+        self._win.do('security.run_checks', done_text=tr('sec_done_ntc_check'))
 
     def _fix(self):
         ids = self._selected_ids()
@@ -733,14 +734,14 @@ class NoticesTab(ttk.Frame):
         if not ids:
             self._win.set_status(tr('sec_select_notice'), 'knock')
             return
-        self._win.submit(self._win.admin.notice_state, ids, state, who='GUI',
-                         done_text=tr(f'sec_done_ntc_{state}').format(len(ids)))
+        self._win.do('security.notice_state', ids=[str(i) for i in ids], state=state,
+                     done_text=tr(f'sec_done_ntc_{state}').format(len(ids)))
 
     def _all_seen(self):
         ids = [nid for nid, n in self._notices.items() if n.get('state') == 'open']
         if ids:
-            self._win.submit(self._win.admin.notice_state, ids, 'seen', who='GUI',
-                             done_text=tr('sec_done_ntc_seen').format(len(ids)))
+            self._win.do('security.notice_state', ids=[str(i) for i in ids], state='seen',
+                         done_text=tr('sec_done_ntc_seen').format(len(ids)))
 
     def _cause(self):
         ids = self._selected_ids()
