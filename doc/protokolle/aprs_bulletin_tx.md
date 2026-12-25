@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | spec only (N162 (3), user decision 25.12. via coordination: "ja, ab Werk aus"; DEV-APRS). Nothing of it is built; building it is a later order |
+| Status | spec only, decided (N162 (3) and N163, user decisions 25.12. via coordination; DEV-APRS). Nothing of it is built; building it is a later order |
 | Version | – (standard APRS, no PoPT-own format on the wire) |
 | Owner | DEV-APRS |
 | Code (today, receive side) | `ax25aprs/aprs_sms.py` (`_bulletin_rx`), `ax25aprs/aprs_msg_store.py` (`BULLETIN_FORMATS`, `bulletin_id`, `bln_groups`, `bulletin_wanted`, `upsert_bulletin`, `clean_tx_path`, `msg_default_path`) |
@@ -54,7 +54,7 @@ MD1XYZ-1>APZPOP,WIDE1-1::BLN2CLUB :Digi MD2ABC off until Friday
 | send for, limits | 1 h – 24 h | 1 h – 4 days |
 
 - APRS 1.0.1 asks for bulletins "a few times an hour for a few hours" and announcements less often "for a few
-  days"; the values above follow that. Open point for the user: factory values and limits (section 7).
+  days"; the values above follow that (decided, section 7).
 - At most 10 own lines active at a time. Between two own bulletin frames on one port at least 10 s (no burst after
   a start or a restart). After the "send for" time a line stops by itself and stays in the list (inactive).
 - The first frame goes out right after "start" (sysop action), then by interval. A restart of PoPT continues an
@@ -91,8 +91,13 @@ MD1XYZ-1>APZPOP,WIDE1-1::BLN2CLUB :Digi MD2ABC off until Friday
 - Facade: `aprs.bln_tx_set` checks in the core; `aprs.bln_tx_list` round trip; role/local_only.
 - Counter-check: master switch off or `NOCALL` → no frame.
 
-## 7. Open points (user)
+## 7. Decided (user, N163, 25.12. via coordination)
 
-1. Factory intervals and durations (section 3) – proposal as above.
-2. APRS-IS allowed for own bulletins, or RF only? Proposal: allowed per line, factory off.
-3. Group bulletins: free group names, or only the groups the station receives (`bln_groups`)? Proposal: free.
+All three proposals hold:
+
+1. Factory intervals and durations as in section 3 (bulletin every 30 min for 4 h, announcement every 60 min
+   for 2 days; limits as in the table).
+2. APRS-IS is allowed per line, factory off (`inet = False`).
+3. Group names are free (1–5 letters/digits), not limited to the groups the station receives.
+
+Building it is a later, separate order.

@@ -92,7 +92,7 @@ Converse TCP, station identification and `//` commands, MCast, games.
 | – | Events / notifications (notify hub, PR mail, popup, Telegram) | `core/notify/` | `notify.md`, `foreign_protocols_telegram.md` | written (content DEV-Plan-Headless); code findings reported to the owner | DEV-Plan-Headless, DEV-Scheduler |
 | – | Pipe (AX.25 ↔ file / TCP / serial) | `ax25/ax25_util/ax25UI_Pipe.py`, `core/pipe_manager.py` | `pipe.md` | written from today's code (content DEV-Core); code findings reported to the owner | DEV-Core, DEV-AX25 |
 | – | APRS tracer (identifier APZPOP) | `ax25aprs/aprs_tracer.py` | `aprs_tracer.md` | – | DEV-APRS |
-| – | APRS bulletins/announcements, sending (N162 (3)) | `ax25aprs/aprs_sms.py` (receive only today) | `aprs_bulletin_tx.md` | spec only, not built; factory off | DEV-APRS |
+| – | APRS bulletins/announcements, sending (N162 (3)) | `ax25aprs/aprs_sms.py` (receive only today) | `aprs_bulletin_tx.md` | spec decided (N163), not built; factory off | DEV-APRS |
 | – | File transfer additions (FS share, YAPP RI, `BIN-TX OK`) | `cli/cli_commands/cli_cmd_share.py`, `ax25/ax25_ft/` | `file_transfer_popt.md` | ZIP packing on send | DEV-FileTransfer |
 | – | NET/ROM / INP additions (L3RTT ident, fast measurement) | `ax25/ax25_netrom/`, `core/routing/` | `netrom_popt_deviations.md` | see NET/ROM above | DEV-NetRom |
 | – | Telnet login and virtual L2 station | `ax25/ax25_ports/telnet/` | `telnet_login.md` | – | DEV-Telnet |
