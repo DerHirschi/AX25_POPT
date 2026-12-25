@@ -43,7 +43,6 @@ EXTRA_TKFREE = (
     'gui.settings.port_settings.model',
     'gui.station_monitor.model',
     'gui.tnc_term.host_trace',
-    'gui.tnc_term.targets',
 )
 
 _BAD = ('tkinter', '_tkinter', 'matplotlib')

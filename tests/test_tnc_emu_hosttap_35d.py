@@ -15,7 +15,7 @@ import cli  # noqa: F401  import order (circular imports in PoPT)
 from ax25.ax25_ports.tnc_emu.hostmode import build_block, resp_short, resp_text, resp_data, C_MSG, C_CONN_INFO
 from ax25.ax25_ports.tnc_emu.hosttap import HostTap, IN, OUT
 from gui.tnc_term.host_trace import HostTrace, show
-from gui.tnc_term.targets import LocalTargets
+from core.tnc_term_targets import LocalTargets
 from gui.tnc_term.term_model import TermModel
 from tests.test_tnc_emu_port import PORT_ID, setup_port_cfg, make_handler
 from tests.test_tnc_emu_term import PortHandler

@@ -9,7 +9,7 @@ import unittest
 from types import SimpleNamespace
 
 import cli  # noqa: F401  import order (circular imports in PoPT)
-from gui.tnc_term.targets import LocalTargets
+from core.tnc_term_targets import LocalTargets
 from gui.tnc_term.term_model import TermDecoder, History, TermModel, refused_command, refused_line, MAX_LINES
 from tests.test_tnc_emu_port import PORT_ID, setup_port_cfg, make_handler
 

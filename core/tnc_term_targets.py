@@ -1,6 +1,7 @@
 """
 TNC terminal (PRIO 35c), in the core since R62b: the targets the terminal window can talk to. The window reaches
-them only through the facade tncterm.* (core/tnc_term_ui_port.py); gui/tnc_term/targets.py keeps the old names.
+them only through the facade tncterm.* (core/tnc_term_ui_port.py). LocalTargets: the target source of the model
+straight on a port handler, for tests and callers in the core's process (from gui/tnc_term/targets.py, R65 S2).
 
 A target is one PoPT port the window can be the terminal of. TermModel (term_model.py) only talks to a
 TermTarget, never to a port or a transport, so another kind of target fits in later without touching the model
@@ -393,6 +394,17 @@ def find_targets(port_handler, kinds=TARGET_KINDS) -> dict:
     if SerialTncTarget in kinds:
         found.update(_stopped_serial(port_handler, ports or {}))
     return dict(sorted(found.items()))
+
+
+class LocalTargets:
+    """ target source of TermModel: find_targets() on a port handler in the same process (tests, a caller in the
+        core's process without the facade; the window reaches the targets over tncterm.*) """
+    def __init__(self, port_handler, kinds=TARGET_KINDS):
+        self._ph = port_handler
+        self.kinds = kinds
+
+    def targets(self) -> dict:
+        return find_targets(self._ph, self.kinds)
 
 
 def _stopped_serial(port_handler, running) -> dict:

@@ -4,8 +4,8 @@ TNC terminal window (PRIO 35), Tk free: the window of PoPT as the client of a TN
 The model only talks to a target (PRIO 35c): a TNC2-EMU port, whose local client it is (TNC2EMUPort.attach_local:
 first come, first served, one client per port), or a real TNC on a serial KISS port. It gets them from a target
 source with targets() -> {port_id: target}: since R62b the window's source is RemoteTargets (gui/tnc_term/remote.py,
-the facade tncterm.*); tests and callers in the core's process may use targets.LocalTargets. The window polls the
-model from the Tk main loop (gui/tnc_term/term_win.py).
+the facade tncterm.*); tests and callers in the core's process may use core.tnc_term_targets.LocalTargets.
+The window polls the model from the Tk main loop (gui/tnc_term/term_win.py).
 Messages are (string tab key, args) so the model needs no language.
 """
 import re

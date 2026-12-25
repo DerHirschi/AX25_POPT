@@ -3,7 +3,7 @@ fake ports. Conditions: (1) read/tap_read/send are signs of life, after LEASE_S 
 (also while it is still being lent); (2) send, read and tap_read are bounded, 'dropped' counted; (3) one audit line
 for attach and detach (window, lease, shutdown), only port id, kind and reason; (4) the session belongs to its
 client, a foreign or expired token gets a reason, at most one session per port; (5) local only, admin;
-(6) gui/tnc_term/targets.py keeps the old names as the same objects.
+(6) gui/tnc_term/targets.py kept the old names until R65; the GUI module is gone, LocalTargets is in the core.
 """
 import threading
 import unittest
@@ -372,10 +372,14 @@ class TestWindowModelThroughFacade(FacadeCase):
 
 
 class TestOldNames(unittest.TestCase):
-    def test_gui_targets_are_the_core_objects(self):
-        from gui.tnc_term import targets
-        for name in ('TermTarget', 'EmuTarget', 'SerialTncTarget', 'TARGET_KINDS', 'find_targets', '_stopped_serial'):
-            self.assertIs(getattr(targets, name), getattr(tnc_term_targets, name), name)
+    """ R65 S2 rest B3: gui/tnc_term/targets.py (old names, a port handler handed to find_targets) is gone; the
+        tests and callers in the core's process take LocalTargets from the core """
+
+    def test_gui_module_gone(self):
+        import importlib.util
+        self.assertIsNone(importlib.util.find_spec('gui.tnc_term.targets'))
+        self.assertTrue(callable(tnc_term_targets.LocalTargets(None).targets))
+        self.assertEqual(tnc_term_targets.LocalTargets(None).targets(), {})
 
 
 class TestTncTermContract(AreaContract, unittest.TestCase):
