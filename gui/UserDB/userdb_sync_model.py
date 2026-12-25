@@ -249,8 +249,9 @@ class SyncModel:
                           call=self.call, full=bool(full)):
             self._poll_until = 0.0
 
-    def offer(self):
-        self._send('udbsync.offer', lambda _r: self._say(self._tr('sync_win_offer_sent')), call=self.call)
+    def offer(self, full: bool = False):
+        self._send('udbsync.offer', lambda _r: self._say(self._tr('sync_win_offer_sent')), call=self.call,
+                   full=bool(full))
 
     def apply(self):
         if not self.review_id:

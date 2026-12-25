@@ -511,6 +511,101 @@ class TestInterop(Base):
     def rejects(self, st):
         return [k for a, k in st.audit if a == ('userdb', 'sync_reject')]
 
+    # -- SECURITY>USERDB-32 MUSS 1: every own call (central list), fail closed
+    def own_source(self, calls=('MD1AAA', 'MD1BBS', 'TSTNOD-3'), errors=(), stations=('MD1AAA',), boom=None):
+        """ hub._own_calls with a security guard of these own calls (BBS call, node alias: no station) """
+        from contextlib import ExitStack
+        from types import SimpleNamespace
+        from unittest import mock
+        guard = SimpleNamespace(own_calls_now=lambda: list(calls), _area_errors=list(errors))
+        if boom is not None:
+            guard.own_calls_now = mock.Mock(side_effect=boom)
+        stack = ExitStack()
+        stack.enter_context(mock.patch('core.security.get_security', return_value=SimpleNamespace(own_calls=guard)))
+        stack.enter_context(mock.patch('cfg.popt_config.POPT_CFG.get_stat_CFG_keys', return_value=list(stations)))
+        stack.enter_context(mock.patch('core.routing.config.get_own_calls', return_value=[]))
+        self.addCleanup(stack.close)
+        from UserDB.sync import hub as hub_mod
+        return hub_mod._own_calls
+
+    def test_own_calls_central_list_first_station_first(self):
+        from UserDB.sync import hub as hub_mod
+        self.own_source()
+        self.assertEqual(hub_mod._own_calls(), ['MD1AAA', 'MD1BBS', 'TSTNOD-3'])
+
+    def test_own_calls_fail_closed(self):
+        """ an area that could not be read, no own call at all, a failing source: OwnCallsUnknown, never [] """
+        for kw in ({'errors': ['bbs']}, {'calls': (), 'stations': ()}, {'boom': RuntimeError('x')}):
+            with self.subTest(**{k: str(v) for k, v in kw.items()}):
+                src = self.own_source(**kw)
+                with self.assertRaises(session.OwnCallsUnknown):
+                    src()
+                self.doCleanups()               # the patches of this case go before the next one
+
+    def test_bbs_call_and_node_alias_left_out_foreign_taken(self):
+        self.a.hub._own_calls = self.own_source()
+        for call in ('MD1BBS', 'TSTNOD', 'MD5ABC'):
+            self.put(self.b, call, name='Von B')
+        wire(self.a, self.b)
+        self.a.fetch('MD2BBB', full=True)
+        (rev,) = self.a.previews()
+        self.assertEqual({it.call for it in self.a.preview_items(rev['id'])}, {'MD5ABC'})
+        self.assertEqual(self.a.apply(rev['id'])[0], '')
+        self.assertEqual(self.name(self.a, 'MD5ABC'), 'Von B')          # Gegenprobe: a foreign call is taken
+
+    def test_own_calls_unknown_no_preview_no_apply(self):
+        self.put(self.b, 'MD5ABC', name='Erika')
+        wire(self.a, self.b)
+        self.a.fetch('MD2BBB', full=True)
+        (rev,) = self.a.previews()
+        good = self.a.hub._own_calls
+        self.a.hub._own_calls = self.own_source(errors=['node'])
+        with self.assertLogs('PoPT', 'ERROR'):
+            self.assertEqual(self.a.apply(rev['id']), (session.E_OWN_UNKNOWN, 0))
+        self.assertIsNone(self.name(self.a, 'MD5ABC'))
+        self.assertEqual(len(self.a.previews()), 1)                     # kept: applied once they are known
+        self.a.hub.discard(rev['id'])
+        self.clock.t += 3600
+        with self.assertLogs('PoPT', 'ERROR'):
+            self.a.fetch('MD2BBB', full=True)
+        self.assertEqual(self.a.previews(), [])
+        self.assertEqual(self.a.hub.link_state('MD2BBB')['error'], 'own_unknown')
+        self.assertTrue(self.audits(self.a, 'own_unknown'))
+        self.a.hub._own_calls = good
+        self.clock.t += 3600
+        self.a.fetch('MD2BBB', full=True)
+        self.assertEqual(len(self.a.previews()), 1)
+
+    def test_own_dropped_notice_once_per_partner_and_day(self):
+        from types import SimpleNamespace
+        from unittest import mock
+        sec = SimpleNamespace(notice=mock.Mock(return_value=1))
+        self.put(self.b, 'MD1AAA', name='Fremd')
+        self.put(self.b, 'MD5ABC', name='Erika')
+        wire(self.a, self.b)
+        with mock.patch('core.security.get_security', return_value=sec):
+            self.a.fetch('MD2BBB', full=True)
+            self.clock.t += 3600
+            self.a.fetch('MD2BBB', full=True)
+        keys = {c.kwargs['key'] for c in sec.notice.call_args_list}
+        self.assertEqual(len(keys), 1)                                  # same partner, same day: one notice
+        self.assertEqual(sec.notice.call_args.kwargs['args'], {'call': 'MD2BBB', 'n': 1})
+
+    def test_offer_full_from_the_start(self):
+        self.put(self.a, 'MD6XYZ', name='Neu')
+        wire(self.a, self.b)
+        self.a.offer('MD2BBB')
+        self.b.hub.discard(self.b.previews()[0]['id'])
+        self.clock.t += 60
+        self.a.out.clear()
+        self.a.offer('MD2BBB')
+        self.assertEqual([r for d in self.a.out if d.startswith(b'UDS1 DATA') for r in uds1.decode(d).records], [])
+        self.clock.t += 60
+        self.a.out.clear()
+        self.assertEqual(self.a.hub.offer('MD2BBB', full=True), '')
+        self.assertEqual({r.call for d in self.a.out if d.startswith(b'UDS1 DATA') for r in uds1.decode(d).records},
+                         {'MD6XYZ'})
+
     def test_opt29_info_line_once_per_link(self):
         with self.assertLogs('PoPT', 'INFO') as cm:
             for _ in range(3):

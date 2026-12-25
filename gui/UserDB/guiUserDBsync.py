@@ -49,6 +49,7 @@ class UserDBSyncWindow(PoPTToplevel):
                                ('fetch', 'sync_win_fetch', lambda: self._model.fetch()),
                                ('full', 'sync_win_fetch_full', lambda: self._model.fetch(full=True)),
                                ('offer', 'sync_win_offer', lambda: self._model.offer()),
+                               ('offer_full', 'sync_win_offer_full', lambda: self._model.offer(full=True)),
                                ('key_new', 'sync_win_key_new', self._key_new),
                                ('key_set', 'sync_win_key_set', self._key_set)):
             btn = ttk.Button(buttons, text=tr(key), command=lambda f=fnc: self._do(f))
@@ -121,7 +122,8 @@ class UserDBSyncWindow(PoPTToplevel):
         self._head.configure(text=m.header())
         acts = m.actions()
         for name, btn in self._btn.items():
-            btn.configure(state='normal' if acts['fetch' if name == 'full' else name] else 'disabled')
+            act = {'full': 'fetch', 'offer_full': 'offer'}.get(name, name)
+            btn.configure(state='normal' if acts[act] else 'disabled')
         if acts['register']:
             self._btn['register'].pack(side='left', padx=(0, 6), before=self._btn['fetch'])
         else:

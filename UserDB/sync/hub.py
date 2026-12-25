@@ -8,11 +8,32 @@ _LOCK = threading.Lock()
 
 
 def _own_calls() -> list:
+    """ Every own call of this PoPT for rule 0 (a partner never changes the own station, SECURITY>USERDB-32):
+        the central list of the security system (stations, BBS, node with aliases, pipes, converse and every
+        registered provider), plus the station configs and the port station calls. Fail closed: a provider that
+        could not be read, or no own call at all, raises OwnCallsUnknown - then there is no preview and no apply """
+    from UserDB.sync.session import OwnCallsUnknown
+    calls = []
     try:
         from cfg.popt_config import POPT_CFG
-        return list(POPT_CFG.get_stat_CFG_keys() or ())
-    except Exception:           # no config (tools, tests): no own calls, nothing is taken as ours
-        return []
+        calls.extend(POPT_CFG.get_stat_CFG_keys() or ())        # first: the first station is "us" in a tie
+        from core.security import get_security
+        guard = getattr(get_security(), 'own_calls', None)
+        now = getattr(guard, 'own_calls_now', None)
+        if callable(now):
+            calls.extend(now())
+            if getattr(guard, '_area_errors', None):
+                raise OwnCallsUnknown('area')
+        from core.routing.config import get_own_calls
+        calls.extend(get_own_calls(POPT_CFG))
+    except OwnCallsUnknown:
+        raise
+    except Exception as ex:
+        raise OwnCallsUnknown(type(ex).__name__)
+    calls = list(dict.fromkeys(str(c).strip().upper() for c in calls if str(c or '').strip()))
+    if not calls:
+        raise OwnCallsUnknown('empty')
+    return calls
 
 
 def get_hub(core=None):

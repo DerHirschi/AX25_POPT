@@ -50,6 +50,12 @@ E_BUSY = 'uds_busy'
 E_RATE = 'uds_rate'
 E_NO_REVIEW = 'uds_no_review'
 E_SEND = 'uds_send'
+E_OWN_UNKNOWN = 'uds_own_unknown'
+
+
+class OwnCallsUnknown(Exception):
+    """ the own calls could not be read completely: fail closed, nothing of a partner is shown or applied
+        (rule 0, SECURITY>USERDB-32) """
 
 
 class Review:
@@ -345,7 +351,7 @@ class SyncHub:
         link.state, link.collected = IDLE, []
 
     # ------------------------------------------------------------------ offers
-    def offer(self, partner) -> str:
+    def offer(self, partner, full: bool = False) -> str:
         self.tick()                                  # timeouts are checked on use as well
         partner = self._norm(partner)
         if not partner or not self.partners.accepts(partner):
@@ -354,7 +360,9 @@ class SyncHub:
             link = self._link(partner)
             if not link.send or not link.own_call:
                 return E_NO_LINK
-            since = self.state.offered(partner)          # per partner, kept in the cursor file (interop B3)
+            # per partner, kept in the cursor file (interop B3); full: from the start (partner set up its DB anew,
+            # SECURITY>USERDB-32 KANN 1) - set_offered keeps the maximum, so full only widens this offer
+            since = 0 if full else self.state.offered(partner)
             records, more, rev_to = merge.export_delta(self.db, since, skip_origin=partner)
             rev_to = max(int(rev_to), since)
             params = {'r': str(rev_to)}
@@ -379,15 +387,48 @@ class SyncHub:
             self._make_review(partner, 'offer', [whole], None, False)
 
     # ------------------------------------------------------------------ reviews
+    def _own_bases(self, partner: str) -> Optional[list]:
+        """ the own base calls, None when they are not known completely (audited; fail closed) """
+        try:
+            calls = list(self._own_calls() or ())
+        except Exception as ex:                 # OwnCallsUnknown or any failure of the source
+            calls, why = [], type(ex).__name__
+        else:
+            why = 'empty'
+        own = list(dict.fromkeys(str(c).strip().upper().split('-')[0] for c in calls if str(c or '').strip()))
+        if not own:
+            self._audit('own_unknown', partner or '-', why=why)
+            logger.error("User-DB sync: own calls not known completely - no preview, nothing applied")
+            return None
+        return own
+
+    def _notice_own_dropped(self, partner: str, n: int):
+        """ a partner sent entries of the own station: a security notice, once per partner and day (SECURITY>
+            USERDB-32 KANN 2: set up wrong, or an attempt) """
+        try:
+            from core.security import get_security
+            day = time.strftime('%Y%m%d', time.gmtime(self._clock()))
+            get_security().notice('userdb', 'sync_own_dropped', text_key='sec_ntc_udb_own_dropped',
+                                  args={'call': partner, 'n': int(n)}, severity='warn', ref=f'call:{partner}',
+                                  key=f'userdb|sync_own_dropped|{partner}|{day}')
+        except Exception as ex:                 # noqa: BLE001 - the notice is a hint, the drop happened anyway
+            logger.warning(f"User-DB sync: security notice failed ({type(ex).__name__})")
+
     def _make_review(self, partner: str, kind: str, msgs: List[uds1.Message], cursor_to, full: bool):
         cap = self.partners.cap(partner)
-        own = [str(c).split('-')[0].upper() for c in (self._own_calls() or ())]
+        own = self._own_bases(partner)
+        if own is None:
+            link = self._links.get(partner)
+            if link is not None:
+                link.last_error = 'own_unknown'
+            return
         items: list = []
         dropped: list = []
         for m in msgs:
             items.extend(merge.preview(self.db, m, own_calls=own, cap=cap, dropped=dropped))
         if dropped:
             self._audit('own_dropped', partner, kind=kind, n=sum(dropped))
+            self._notice_own_dropped(partner, sum(dropped))
         if all(it.action == merge.SAME for it in items):
             # empty, or only values we have already: no preview of its own (interop B1); a fetch moves the cursor
             if cursor_to is not None:
@@ -409,7 +450,9 @@ class SyncHub:
             known origin); no partner needed, no cursor. The review id """
         partner = self._norm(link_call) or self._norm(msg.sender)
         cap = merge.FILE_CAP if partner else merge.UNKNOWN_FILE_CAP
-        own = [str(c).split('-')[0].upper() for c in (self._own_calls() or ())]
+        own = self._own_bases(partner or '-')
+        if own is None:
+            raise OwnCallsUnknown('file')
         dropped: list = []
         with self._lock:
             items = merge.preview(self.db, msg, own_calls=own, cap=cap, dropped=dropped)
@@ -433,10 +476,16 @@ class SyncHub:
     def apply(self, rid: int, selected=None):
         """ (error key, fields changed): applies the selection; a fetch review then moves the cursor """
         with self._lock:
-            rev = self._reviews.pop(rid, None)
+            rev = self._reviews.get(rid)
         if rev is None:
             return E_NO_REVIEW, 0
-        changed = merge.apply(self.db, rev.items, selected, own_calls=self._own_calls() or ())
+        own = self._own_bases(rev.partner)
+        if own is None:
+            return E_OWN_UNKNOWN, 0                  # the preview stays: applied once the own calls are known
+        with self._lock:
+            if self._reviews.pop(rid, None) is None:
+                return E_NO_REVIEW, 0                # applied or dropped meanwhile
+        changed = merge.apply(self.db, rev.items, selected, own_calls=own)
         if rev.cursor_to is not None:
             self.state.set_cursor(rev.partner, rev.cursor_to, full=rev.full, now=int(self._clock()))
         self._audit('apply', rev.partner, kind=rev.kind, n=changed)

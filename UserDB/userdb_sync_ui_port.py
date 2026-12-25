@@ -11,7 +11,7 @@ role admin: syncing writes public user DB fields after a preview, and the partne
     command udbsync.key_set(call, key)         32..64 hex characters; answers nothing
     command udbsync.key_clear(call)
     command udbsync.fetch(call, full=False)    REQ to the linked partner (PRP OPT 29)
-    command udbsync.offer(call)                our changes to the partner, it decides there
+    command udbsync.offer(call, full=False)    our changes since the last offer (full: all) to the partner
     query   udbsync.link(call)                 {partner, enabled, cap, key_set, key_expected, link, state, error,
                                                    cursor} of one partner (PRIO 92 window); an invalid or unknown
                                                    call answers partner '' - never a key
@@ -171,10 +171,11 @@ def _fetch(core, call, full):
         raise JobFailed(error)
 
 
-@command('udbsync.offer', role='admin', local_only=True, args={'call': str})
-def _offer(core, call):
-    """ offers our changes to the partner (it reviews them there) """
-    error = _hub(core).offer(_call(call))
+@command('udbsync.offer', role='admin', local_only=True, args={'call': str, 'full': (bool, False)})
+def _offer(core, call, full):
+    """ offers our changes since the last offer to the partner (it reviews them there); full: everything again
+        (the partner set up its user DB anew) """
+    error = _hub(core).offer(_call(call), full=bool(full))
     if error:
         raise JobFailed(error)
 

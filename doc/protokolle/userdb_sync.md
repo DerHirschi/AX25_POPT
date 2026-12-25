@@ -190,7 +190,8 @@ A sends `UDS1 DATA …` unasked.
 - B accepts offers only from registered partners; otherwise it answers `NAK … why=not-partner`.
 - An offer never moves B's cursor.
 - A offers only what changed since its last complete offer to this partner (`offered`, per partner in
-  `data/UserDB_sync.json`, kept over a restart), and never the fields whose origin is this partner: it has them
+  `data/UserDB_sync.json`, kept over a restart; "offer all" in the window starts from the beginning once, e.g. after
+  the partner set up its user DB anew), and never the fields whose origin is this partner: it has them
   already. The DATA answer to a partner's `REQ` leaves those out too (no echo; interop TEST02/03, 2026-12-25).
 - A preview that is empty or holds only values the receiver has already (all `same`) is not kept: a fetch then
   moves the cursor at once. The window always shows the partner's newest preview.
@@ -269,7 +270,11 @@ If the connection breaks, nothing is applied; the next REQ starts at the old cur
 
 0. **The own station is never changed by a partner** (KOORDINATION MUSS, 2026-12-25): records of the own base
    calls, with any SSID, are left out before the preview is built and counted in one audit line
-   (`userdb sync_own_dropped`, partner and number of fields). `apply()` refuses them as well.
+   (`userdb sync_own_dropped`, partner and number of fields) and a security notice once per partner and day.
+   `apply()` refuses them as well. The own calls are the central list of the security system (stations, BBS,
+   node with its aliases, pipes, converse and every registered area) plus the station configs and the port
+   station calls. **Fail closed** (SECURITY>USERDB-32): if an area could not be read or no own call is known, there
+   is no preview and no apply (`uds_own_unknown`, audit `userdb sync_own_unknown`); an open preview stays.
 1. `M` is never replaced by foreign data.
 2. `U` is only replaced by a newer `U`.
 3. Otherwise the higher rank wins, then the newer time, then the smaller origin call (deterministic: both sides
