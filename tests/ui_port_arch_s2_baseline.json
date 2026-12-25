@@ -280,9 +280,6 @@
  "gui/settings/guiNotifySettings.py": {
   "runtime_import": 1
  },
- "gui/settings/guiPRPSettings.py": {
-  "runtime_import": 2
- },
  "gui/settings/guiPipeToolSettings.py": {
   "runtime_import": 2
  },
@@ -297,9 +294,6 @@
  },
  "gui/settings/port_settings/tnc2emu_model.py": {
   "runtime_import": 1
- },
- "gui/settings/prp_ui_section.py": {
-  "runtime_import": 5
  },
  "gui/settings/station_text_model.py": {
   "runtime_import": 1
