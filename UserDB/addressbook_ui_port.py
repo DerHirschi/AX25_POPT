@@ -11,9 +11,12 @@ computer (never synced, exported or sent to a network client); not in NET_QUERIE
                                                                     with the sysop's rank
     command addressbook.remove(call)                                admin
     command addressbook.add_sender(from_address)                   admin
-A row is a plain dict of str / bool - no other field of the entry. Refusals: JobFailed('ab_err_call') for an
+A row is a plain dict of str / bool - no other field of the entry; the note only for an admin, an operator gets ''
+(SECURITY>USERDB-25 KANN 2, private notes of the sysop). Refusals: JobFailed('ab_err_call') for an
 invalid call, JobFailed('ab_err_long') for a too long value or one with control characters; nothing changes then.
-Each write leaves one audit line: the base call and what changed - never the note, name or route text.
+Each write leaves one audit line: the base call and what changed - never the note or name text. The route (home
+BBS, steers the mail forward; a call address, no secret) goes in as route_old / route_new when it changes
+(SECURITY>USERDB-25 KANN 1).
 """
 import logging
 
@@ -38,8 +41,20 @@ def _ascii_call(call) -> str:
     return base_call(call)
 
 
-def _rows(rows) -> list:
-    return [{k: (bool(r[k]) if k in ('fav', 'in_book') else str(r[k] or '')) for k in ROW_KEYS} for r in rows]
+def _is_admin(core, client) -> bool:
+    """ the asking client has the admin role (or more) """
+    from core.ui_port.clients import registry
+    from core.ui_port.commands import role_rank
+    rec = registry(core).get(client)
+    return rec is not None and role_rank(rec.role) >= role_rank('admin')
+
+
+def _rows(rows, admin: bool) -> list:
+    out = [{k: (bool(r[k]) if k in ('fav', 'in_book') else str(r[k] or '')) for k in ROW_KEYS} for r in rows]
+    if not admin:
+        for row in out:
+            row['note'] = ''
+    return out
 
 
 def _audit(action: str, call: str, **detail):
@@ -55,23 +70,25 @@ def _audit(action: str, call: str, **detail):
 
 
 @query('addressbook.list', role='operator', local_only=True,
-       args={'query': (str, ''), 'fav_only': (bool, False), 'limit': (int, LIST_MAX)})
-def _list(core, query, fav_only, limit):
+       args={'query': (str, ''), 'fav_only': (bool, False), 'limit': (int, LIST_MAX)}, with_client=True)
+def _list(core, client, query, fav_only, limit):
     """ address book rows (ROW_KEYS), favourites first; query: call prefix or part of a name; [] for a bad query """
     from UserDB import addressbook as ab
     if not _plain(query, QUERY_MAX):
         return []
     return _rows(ab.address_book(query, fav_only=fav_only, limit=max(0, min(int(limit), LIST_MAX)),
-                                 udb=core.get_userDB()))
+                                 udb=core.get_userDB()), _is_admin(core, client))
 
 
-@query('addressbook.suggest', role='operator', local_only=True, args={'prefix': (str, ''), 'limit': (int, 10)})
-def _suggest(core, prefix, limit):
+@query('addressbook.suggest', role='operator', local_only=True, args={'prefix': (str, ''), 'limit': (int, 10)},
+       with_client=True)
+def _suggest(core, client, prefix, limit):
     """ rows for the To field: the address book first, then User-DB calls with a known route; [] for a bad prefix """
     from UserDB import addressbook as ab
     if not _plain(prefix, FROM_MAX) or not prefix.isascii():
         return []
-    return _rows(ab.suggest(core.get_userDB(), prefix, max(0, min(int(limit), SUGGEST_MAX))))
+    return _rows(ab.suggest(core.get_userDB(), prefix, max(0, min(int(limit), SUGGEST_MAX))),
+                 _is_admin(core, client))
 
 
 @query('addressbook.address_of', role='operator', local_only=True, args={'call': str})
@@ -95,10 +112,14 @@ def _save(core, call, name, route, note, fav):
             raise JobFailed('ab_err_long')
     if route is not None and not route.isascii():
         raise JobFailed('ab_err_long')
-    if not ab.save(core.get_userDB(), base, name=name, route=route, note=note, fav=fav):
+    udb = core.get_userDB()
+    route_old = ab.route_of(udb, base)
+    if not ab.save(udb, base, name=name, route=route, note=note, fav=fav):
         raise JobFailed('ab_err_call')
     changed = [k for k, v in (('name', name), ('route', route), ('note', note), ('fav', fav)) if v is not None]
-    _audit('ab_save', base, changed=','.join(changed) or '-')
+    route_new = ab.route_of(udb, base)
+    extra = dict(route_old=route_old or '-', route_new=route_new or '-') if route_new != route_old else {}
+    _audit('ab_save', base, changed=','.join(changed) or '-', **extra)
     return True
 
 
@@ -127,5 +148,6 @@ def _add_sender(core, from_address):
     had_route = bool(ab.route_of(udb, base))
     if not ab.add_sender(udb, from_address):
         raise JobFailed('ab_err_call')
-    _audit('ab_add_sender', base, route_set=bool(route) and not had_route)
+    extra = dict(route_old='-', route_new=ab.route_of(udb, base) or '-') if route and not had_route else {}
+    _audit('ab_add_sender', base, route_set=bool(extra), **extra)
     return True

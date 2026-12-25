@@ -146,12 +146,24 @@ class TestQueries(FacadeTest):
         self.assertEqual([r['call'] for r in got], ['MD1ABC', 'MD3CCC'])
         self.assertTrue(all(tuple(r) == ROW_KEYS for r in got))
         self.assertEqual(got[0], dict(call='MD1ABC', name='Ann', route='MD2BBS.#XX.DEU.EU',
-                                      prmail='MD1ABC@MD2BBS.#XX.DEU.EU', note='Club', fav=True, in_book=True))
+                                      prmail='MD1ABC@MD2BBS.#XX.DEU.EU', note='', fav=True, in_book=True))
         self.assertEqual([r['call'] for r in self.op.query('addressbook.list', fav_only=True)], ['MD1ABC'])
         self.assertEqual([r['call'] for r in self.op.query('addressbook.list', query='leo')], ['MD3CCC'])
         self.assertEqual(len(self.op.query('addressbook.list', limit=1)), 1)
         self.assertEqual(len(self.op.query('addressbook.list', limit=10 ** 6)), 2)     # capped at LIST_MAX
         self.assertEqual(self.op.query('addressbook.list', limit=-5), [])
+
+    def test_note_only_for_admin(self):
+        """ SECURITY>USERDB-25 KANN 2: the sysop's note goes to an admin, an operator gets '' (list and suggest) """
+        for name, args in (('addressbook.list', {}), ('addressbook.suggest', {'prefix': 'MD1'})):
+            with self.subTest(name):
+                self.assertEqual([r['note'] for r in self.admin.query(name, **args) if r['call'] == 'MD1ABC'],
+                                 ['Club'])
+                self.assertEqual([r['note'] for r in self.op.query(name, **args) if r['call'] == 'MD1ABC'], [''])
+                self.assertNotIn('Club', repr(self.op.query(name, **args)))
+                viewer = LocalClient(self.core, role='viewer')
+                with self.assertRaises(QueryRefused):
+                    viewer.query(name, **args)
 
     def test_list_bad_query_empty(self):
         for q in ('x' * 13, 'MD\x01', 'MD\x7f'):
@@ -187,12 +199,29 @@ class TestCommands(FacadeTest):
         self.assertTrue(done['ok'], done)
         row = [r for r in self.rows() if r['call'] == 'MD5NEW'][0]
         self.assertEqual((row['name'], row['route'], row['note'], row['fav']), ('Neu', 'MD2BBS', NOTE, True))
-        self.sec.audit.assert_called_once_with('userdb', 'ab_save', call='MD5NEW', by='ui', changed='name,route,note,fav')
+        self.sec.audit.assert_called_once_with('userdb', 'ab_save', call='MD5NEW', by='ui', changed='name,route,note,fav',
+                                               route_old='-', route_new='MD2BBS')
         self.assertNotIn(NOTE, repr(self.sec.audit.call_args_list))
         self.assertNotIn('Neu', repr(self.sec.audit.call_args_list))
         self.sec.reset_mock()
         self.assertTrue(self.run_job('addressbook.save', call='MD5NEW', fav=False)['ok'])
         self.sec.audit.assert_called_once_with('userdb', 'ab_save', call='MD5NEW', by='ui', changed='fav')
+        self.sec.reset_mock()
+        self.assertTrue(self.run_job('addressbook.save', call='MD5NEW', route='MD2BBS', note='x')['ok'])     # same route
+        self.sec.audit.assert_called_once_with('userdb', 'ab_save', call='MD5NEW', by='ui', changed='route,note')
+
+    def test_save_route_change_audited_old_and_new(self):
+        """ SECURITY>USERDB-25 KANN 1: a changed home BBS (it steers the forward) with old and new; never the note """
+        done = self.run_job('addressbook.save', call='MD1ABC', route='MD7NEU.#YY.DEU.EU', note=NOTE, name='Neu-Name')
+        self.assertTrue(done['ok'], done)
+        self.sec.audit.assert_called_once_with('userdb', 'ab_save', call='MD1ABC', by='ui', changed='name,route,note',
+                                               route_old='MD2BBS.#XX.DEU.EU', route_new='MD7NEU.#YY.DEU.EU')
+        self.assertNotIn(NOTE, repr(self.sec.audit.call_args_list))
+        self.assertNotIn('Neu-Name', repr(self.sec.audit.call_args_list))
+        self.sec.reset_mock()
+        self.assertTrue(self.run_job('addressbook.save', call='MD1ABC', route='')['ok'])                    # cleared
+        self.sec.audit.assert_called_once_with('userdb', 'ab_save', call='MD1ABC', by='ui', changed='route',
+                                               route_old='MD7NEU.#YY.DEU.EU', route_new='-')
 
     def test_save_refused_nothing_changes(self):
         before = self.rows()
@@ -227,7 +256,8 @@ class TestCommands(FacadeTest):
         from UserDB import addressbook as ab
         self.assertTrue(self.run_job('addressbook.add_sender', from_address='md5new@md2bbs.#xx.deu.eu')['ok'])
         self.assertEqual(ab.route_of(self.db, 'MD5NEW'), 'MD2BBS.#XX.DEU.EU')
-        self.sec.audit.assert_called_once_with('userdb', 'ab_add_sender', call='MD5NEW', by='ui', route_set=True)
+        self.sec.audit.assert_called_once_with('userdb', 'ab_add_sender', call='MD5NEW', by='ui', route_set=True,
+                                               route_old='-', route_new='MD2BBS.#XX.DEU.EU')
         self.sec.reset_mock()
         self.assertTrue(self.run_job('addressbook.add_sender', from_address='MD1ABC@MD7OTH')['ok'])
         self.assertEqual(ab.route_of(self.db, 'MD1ABC'), 'MD2BBS.#XX.DEU.EU')         # a known route stays
