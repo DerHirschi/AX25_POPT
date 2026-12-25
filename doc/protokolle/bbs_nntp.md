@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | **draft, specification only – nothing is built** (KOORDINATION>BBS-139 after the POP3 pick in R57). Review by DEV-Security and DEV-Koordination; code only after release. Read only or also posting: open question 1 (section 12) |
+| Status | **draft, specification only – nothing is built** (KOORDINATION>BBS-139 after the POP3 pick in R57). Questions 2–5 decided by DEV-Koordination (BBS-139); read only or also posting with the user (N164); security review of 6.3 with DEV-Security; code only after release |
 | Version | 1 – document 2026-12-25, code base R57 (683d9e407, VER 2.127.75) |
 | Owner | DEV-BBS |
 | Code (planned) | `bbs/mail_server/nntp_session.py` (`NntpSession`, state machine without sockets), `bbs/mail_server/nntp_conn.py` (`NntpConn`, like `pop3_conn`), `bbs/mail_server/newsfeed.py` (`Newsfeed`, rubrics → groups, articles from `pms_in_msg`), server thread and context shared with POP3 (`mail_tls`, `mail_auth`, `mail_security`, `manager.MailServers`), DB queries `sql_db/db_bbs_nntp.py` |
@@ -33,7 +33,7 @@ Lese-Server und in Abschnitt 10 nur, was Posten bräuchte.
 - **PoPT-own** are only: the mapping rubric → newsgroup (3.3), article numbers (3.4), the article format
   from a BBS row (2.3) and the configuration.
 - **Not in scope:** personal mail (POP3), sending mail (SMTP, later), server-to-server feed (`IHAVE`,
-  `TAKETHIS`, `CHECK`, `MODE STREAM`), `NEWNEWS` in version 1 (open question 5), control messages and cancels
+  `TAKETHIS`, `CHECK`, `MODE STREAM`), `NEWNEWS` in version 1 (decided, 12.5), control messages and cancels
   (never), any relay to or from Usenet or the Internet (B19).
 - Fixed decisions of 19.12. as for POP3: **I2** every mail server alone, default off; **I3** the one mail
   password, failures through security; **I5** UTF-8/MIME, line wrap 79; **B19** never mail to the Internet.
@@ -170,7 +170,7 @@ The POP3 login (POP3 3.2) holds point by point, with these codes:
   is always a valid RFC 3977 group name; a stored rubric outside this pattern is not offered (counted in the
   server state, logged once).
 - The distributor (`to_bbs`) is not part of the name: a reader sees `bbs.amsat` once, not once per
-  `WW`/`EU`/`DL` (open question 2).
+  `WW`/`EU`/`DL` (decided, 12.2).
 - Rubrics in the config list `hide_rubrics` (default empty) are never offered, e.g. a local sysop rubric. Local
   rubrics of the box (`local_theme`) are offered like the others: they are bulletins of this box.
 - `LIST ACTIVE [wildmat]` → `bbs.amsat <high> <low> n` (status `n` = no posting); `LIST NEWSGROUPS` → the
@@ -317,8 +317,8 @@ As POP3 6.8 with `sec.audit('nntp', …)`: `allow_plain`, `cfg_set` (names of th
 
 ### 6.6 Rights
 
-- Access: the UserDB field **`mail_access`** of POP3 (one switch for the mail servers) – open question 3 asks
-  whether NNTP gets its own field.
+- Access: the UserDB field **`mail_access`** of POP3 – one switch and one password for POP3 and NNTP (decided,
+  12.3); no anonymous reading, also not from localhost (12.4).
 - A call with a BBS ban, a security lock, an entry of the global block list or `bbs_locked` never logs in, and a
   running session ends within 30 s (the recheck of POP3 K2) or at once when the UserDB hook `on_revoked`
   fires (6.16 of POP3; the hooks of K2 for bans are planned by DEV-UserDB/Core).
@@ -453,19 +453,17 @@ Integration (real socket on 127.0.0.1, port 10093+n, in a test copy, free ports 
 Manual (TestBBS, local machine only): Thunderbird and slrn against 127.0.0.1:10095 – subscribe, read, mark read
 in the reader, restart PoPT, the newsrc still fits.
 
-## 12. Open questions for the review
+## 12. Questions of the review
 
-1. **Read only or also posting (coordination):** (a) version 1 read only, posting later after its own review;
-   (b) posting in version 1 with the rules of section 10. Recommendation (a): read only is a small, safe step
-   (nothing goes on radio from TCP), posting needs the radio side (charset, size, distributor, daily limit) and
-   one more security look.
-2. **Group per rubric or per distributor and rubric:** `bbs.amsat` (recommended, like the BOX list) or
-   `bbs.ww.amsat`, `bbs.dl.amsat` (more groups, a reader sees the distributor in the name).
-3. **One access switch or two:** `mail_access` for POP3 and NNTP (recommended, one password, one switch) or a
-   new UserDB field `news_access` (DEV-UserDB).
-4. **Anonymous reading from localhost** (no login, only from local addresses): not in version 1
-   (recommended: one way to log in for all mail servers; bulletins are public on radio, but who reads is not).
-5. **`NEWNEWS`:** not offered in version 1 (readers use `GROUP` + `OVER`); a time-indexed query over all rubrics
-   is expensive under the forward's DB lock.
-6. **Security review:** DEV-Security, please check 6.3 (read amplification, wildmat) and whether `nntp` needs a
+1. **Read only or also posting – open, with the user (N164):** (a) version 1 read only, posting later after its
+   own review; (b) posting in version 1 with the rules of section 10. Recommendation of DEV-BBS and of the
+   coordination: (a) – read only is a small, safe step (nothing goes on radio from TCP), posting needs the radio
+   side (charset, size, distributor, daily limit) and one more security look. Until the answer this spec
+   describes a read-only server.
+2. **Decided (BBS-139):** one group per rubric, `bbs.amsat`; the distributor only in the headers.
+3. **Decided (BBS-139):** one switch: `mail_access` holds for POP3 and NNTP, one mail password; no new UserDB
+   field.
+4. **Decided (BBS-139):** no anonymous reading, also not from localhost.
+5. **Decided (BBS-139):** no `NEWNEWS` in version 1 (readers use `GROUP` + `OVER`).
+6. **Open, with DEV-Security:** check 6.3 (read amplification, wildmat) and whether `nntp` needs a
    `per_service` value of its own for the rule `flood`.
