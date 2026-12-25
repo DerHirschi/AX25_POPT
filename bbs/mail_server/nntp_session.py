@@ -627,7 +627,12 @@ class NntpSession:
             return rows
         return _reply(_block('225 headers follow', [f'{n} {f[key]}' for n, f in rows]))
 
-    _r_xhdr = _r_hdr
+    def _r_xhdr(self, args) -> Reply:
+        """ XHDR (RFC 2980 2.6, used by nntplib, slrn, tin): HDR with the answer code 221 of RFC 2980 """
+        reply = self._r_hdr(args)
+        if reply.data.startswith(b'225 '):
+            return reply._replace(data=b'221' + reply.data[3:])
+        return reply
 
     def _r_newnews(self, args) -> Reply:
         return _reply(E_UNAVAILABLE)

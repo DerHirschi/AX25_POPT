@@ -194,6 +194,8 @@ The POP3 login (POP3 3.2) holds point by point, with these codes:
   (no snapshot; RFC 3977 allows the numbers to move). Empty group (all expired): `211 0 high+1 high g`.
 - `LISTGROUP [g [range]]`, `NEXT`, `LAST`, `ARTICLE/HEAD/BODY/STAT [n|<msgid>]`, `OVER [range|<msgid>]`
   (`XOVER` the same), `HDR field [range|<msgid>]` as RFC 3977, with the current article pointer per session.
+  `XHDR field [range|<msgid>]` (RFC 2980 2.6; nntplib, slrn and tin use it) is `HDR` with the answer code `221`
+  instead of `225`; same fields, same limits, same errors. Not in `CAPABILITIES` (RFC 3977 lists only `HDR`).
 - An article that is trashed, held or expired between `GROUP` and `ARTICLE` → `423 no article with that number`
   (by number) or `430 no article with that message-id`. Never an error of the session.
 - A `<msgid>` lookup finds only visible bulletins; a PN BID gives `430`, as if it did not exist (no leak that a
@@ -236,6 +238,8 @@ Xref:full
 - **Render budget** (280 N2): `ARTICLE`/`BODY` (and `HEAD` with attachments) render; each session may render at
   most **`render_budget`** (default 32 MiB) per minute. Above it the next such command gets `403 temporarily
   unavailable, try again later` (not counted as an error, no event); the budget fills again with the minute.
+  The budget is charged after rendering (the size is known only then), so one article may overshoot it by at
+  most `max_size`; this is intended (SECURITY-292 K2): the next rendering command is refused.
   One rendered article is cached for its next command in the session (`HEAD` then `BODY`).
 
 ## 4. States

@@ -135,6 +135,17 @@ class TestSession(unittest.TestCase):
         self.assertIn(b'\r\n1 Betreff\r\n', s.handle(b'HDR Subject 1-').data)
         self.assertEqual(code(s.handle(b'OVER 50-60')), b'423')
 
+    def test_xhdr_is_hdr_with_221(self):
+        """ RFC 2980 2.6 (BBS-144 K1): XHDR gives the lines of HDR, code 221; its errors are those of HDR """
+        ctx, _db, _c = world()
+        s = logged_in(ctx)
+        s.handle(b'GROUP bbs.amsat')
+        hdr, xhdr = s.handle(b'HDR Subject 1-').data, s.handle(b'XHDR Subject 1-').data
+        self.assertEqual(xhdr[:4], b'221 ')
+        self.assertEqual(xhdr.split(b'\r\n', 1)[1], hdr.split(b'\r\n', 1)[1])
+        self.assertEqual(code(s.handle(b'XHDR X-BBS-Path 1-')), b'503')
+        self.assertEqual(code(s.handle(b'XHDR')), b'501')
+
     def test_max_over_newest(self):
         ctx, _db, _c = world({'max_over': 100}, rows=105)
         s = logged_in(ctx)
@@ -198,6 +209,17 @@ class TestSession(unittest.TestCase):
         self.assertEqual(code(s.handle(f'BODY {last_ok}'.encode())), b'222')       # cached, no new render
         clock.now += ns.RENDER_WINDOW + 1
         self.assertEqual(code(s.handle(b'ARTICLE 6')), b'220')
+
+    def test_render_budget_overshoot_one_article(self):
+        """ spec 3.6 (BBS-144 K2): the budget is charged after rendering - the article that crosses it is still
+        given out (overshoot at most max_size), the next rendering command gets 403 """
+        ctx, db, _clock = world({'render_budget': 4 * 1024 * 1024}, rows=0)
+        for n in range(1, 5):
+            add(db, n, msg=b'z' * 1500 * 1024)
+        s = logged_in(ctx)
+        s.handle(b'GROUP bbs.amsat')
+        self.assertEqual([code(s.handle(f'BODY {n}'.encode())) for n in range(1, 5)],
+                         [b'222', b'222', b'222', b'403'])
 
     def test_reading_changes_nothing(self):
         ctx, db, _c = world()
