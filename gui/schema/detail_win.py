@@ -41,11 +41,10 @@ class SchemaDetailWin(PoPTToplevel):
     TITLE_KEY = ''
     LABEL_MIN_WIDTH = 0         # line labels at any width (D1/D2); D3: as the converse network plan
 
-    QUERY = ''                  # the facade query of the window's data (schema.*)
 
     def __init__(self, root_win, source=None):
         self._tr = lambda k: get_strTab(k, POPT_CFG.get_guiCFG_language())
-        self._value = None          # the last answer of QUERY
+        self._value = None          # the last answer of the window's query (send)
         self._pending = False       # a query is on its way: no second one
         self._fresh = False         # an answer came since the last tick
         super().__init__(root_win, title=self._tr(self.TITLE_KEY), size=(1000, 620),
@@ -62,18 +61,23 @@ class SchemaDetailWin(PoPTToplevel):
 
     # ---------------------------------------------------------------- to override
     def collect(self):
-        """data for build(): the last answer of QUERY; asks for the next one (Tk thread, never waits)"""
+        """data for build(): the last answer of the query; asks for the next one (Tk thread, never waits)"""
         self.ask()
         return self._value
 
     def ask(self):
-        """QUERY over the facade; a slow one answers later (job_done), a fast one at once. Refused (no client,
+        """send() over the facade; a slow one answers later (job_done), a fast one at once. Refused (no client,
         role): no answer, the window keeps its picture."""
-        if not self.QUERY or self._pending:
+        if self._pending:
             return
         self._pending = True
-        if core_query_then(self._root_win, self.QUERY, self._answer) == 0:
+        if self.send(self._answer) == 0:
             self._pending = False
+
+    def send(self, done) -> int:
+        """the query itself (its name written out in the core_query_then call: tests/test_gui_slow_query_async
+        checks that a slow query only goes the asynchronous way); the job id, -1 answered at once, 0 refused"""
+        return 0
 
     def _answer(self, ok, _error, result):
         self._pending = False
@@ -102,7 +106,8 @@ class CircuitsDetailWin(SchemaDetailWin):
     """D1: routing circuits (published routing snapshot: lock-free, query schema.circuits)."""
     KIND = 'circuits'
     TITLE_KEY = 'sy_d_cir_title'
-    QUERY = 'schema.circuits'
+    def send(self, done) -> int:
+        return core_query_then(self._root_win, 'schema.circuits', done)
 
     def build(self, data) -> DetailView:
         return detail_circuits.build(data, self._tr)
@@ -125,7 +130,8 @@ class ConverseDetailWin(SchemaDetailWin):
     KIND = 'converse'
     TITLE_KEY = 'sy_d_conv_title'
     LABEL_MIN_WIDTH = LABEL_MIN_WIDTH
-    QUERY = 'schema.converse'
+    def send(self, done) -> int:
+        return core_query_then(self._root_win, 'schema.converse', done)      # slow: converse locks
 
     def build(self, data) -> DetailView:
         return detail_converse.build(from_facade(data), self._tr)
@@ -136,7 +142,8 @@ class McastDetailWin(SchemaDetailWin):
     core's worker thread, never the Tk thread); no new answer keeps the last picture, marked with its time."""
     KIND = 'mcast'
     TITLE_KEY = 'sy_d_mc_title'
-    QUERY = 'schema.mcast'
+    def send(self, done) -> int:
+        return core_query_then(self._root_win, 'schema.mcast', done)         # slow: server lock
 
     def __init__(self, root_win, source=None):
         self._last_at = ''
