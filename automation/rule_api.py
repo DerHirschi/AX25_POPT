@@ -395,6 +395,9 @@ class RuleApi:
                 rule['imported'], rule['enabled'] = True, False
             else:
                 rule.pop('imported', None)
+                # the on/off state stays as stored: only switch_on / switch_off switch (an update never switches a
+                # rule on silently, R64 SOLL 2)
+                rule['enabled'] = bool(old.get('enabled', True))
             refused, detail = self._mqtt_radio(old, rule, who)
             if refused:
                 return _result(False, refused, rule_id)

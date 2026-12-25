@@ -85,6 +85,15 @@ class TestListLeak(Base):
         self.assertEqual(QUERIES['automation.rules_get'].role, 'admin')
 
 
+class TestRejectedBounded(Base):
+    def test_rejected_at_most_list_max(self):
+        """ R64 SOLL 1: the rejected rules are bounded like the rules """
+        many = [{'id': f'x{i}', 'reason': 'r'} for i in range(A.LIST_MAX + 50)]
+        with mock.patch.object(rule_api.RuleApi, 'rejected', lambda self: list(many)):
+            got = A._rules_list(self.core, 'de')
+        self.assertEqual(len(got['rejected']), A.LIST_MAX)
+
+
 class TestSwitches(Base):
     def test_switch_on_needs_the_shown_version(self):
         res = A._rules_switch_on(self.core, 'r1', False, 'ffffffffffffffff')
@@ -135,6 +144,15 @@ class TestUpdateDeleteExpect(Base):
         self.assertEqual(self.stored('r1')['name'], 'Neu')
         with self.assertRaises(ValueError):
             A._rules_update(self.core, 'r1', new, '')
+
+    def test_update_keeps_the_switch(self):
+        """ R64 SOLL 2: update never switches a rule on (or off) - only switch_on / switch_off do """
+        draft = dict(self.stored('r1'), enabled=True, name='Neu')          # r1 is off
+        self.assertTrue(A._rules_update(self.core, 'r1', draft, self.fp('r1'))['ok'])
+        self.assertEqual((self.stored('r1')['name'], self.stored('r1')['enabled']), ('Neu', False))
+        draft = dict(self.stored('mail'), enabled=False)                   # mail is on
+        self.assertTrue(A._rules_update(self.core, 'mail', draft, self.fp('mail'))['ok'])
+        self.assertTrue(self.stored('mail')['enabled'])
 
     def test_delete(self):
         stale = self.fp('mail')

@@ -127,7 +127,7 @@ def _rules_list(core, lang, client=''):
     admin = _is_admin(core, client)
     try:
         mod, api = _rule_api(core)
-        rows, rejected = api.list_rules()[:LIST_MAX], api.rejected()
+        rows, rejected = api.list_rules()[:LIST_MAX], api.rejected()[:LIST_MAX]   # both bounded (R64 SOLL 1)
         full = {r.get('id'): r for r in api._stored() + api._builtin()}      # describe: types and trigger only
     except Exception as ex:     # noqa: no config / rule core yet - an empty list, the tab says so
         from cfg.logger_config import logger
