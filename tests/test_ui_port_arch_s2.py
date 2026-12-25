@@ -153,6 +153,10 @@ IMPORT_PURE = frozenset((
     'cli.cli_help.registry', 'cli.cli_main.login_pw', 'core.call_pattern', 'core.console_files',
     'core.ext_process.tx_confirm', 'core.schema_sources', 'core.statistics.provider', 'fnc.socket_fnc',
     'UserDB.overview_rows',
+    'cli.cli_main.login_pw', 'UserDB.overview_rows',        # login password types, overview rows (USERDB-72)
+    'UserDB.userdb_fields', 'UserDB.rights_values',         # window field lists, rights tab values (USERDB-72)
+    'UserDB.peer_params_model', 'UserDB.peer_params_view',  # peer parameter records and their text (USERDB-72)
+    'core.rights_notes',                                    # notes of the rights editors, F-RM1 sets (USERDB-72)
 ))
 IMPORT_ALLOWED = IMPORT_ALLOWED_LEGACY | IMPORT_PURE
 IMPORT_ALLOWED_PREFIXES = ('core.ui_port', 'cfg.string_tab', 'cfg.schema')    # facade, texts, schemas
