@@ -279,6 +279,10 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "cfg.converse_const"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "cfg.db_cfg"
     },
     {
@@ -916,6 +920,10 @@
     {
       "optionDest": "hiddenimports",
       "value": "cli.converse_tcp"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cli.station_text_rules"
     },
     {
       "optionDest": "hiddenimports",
