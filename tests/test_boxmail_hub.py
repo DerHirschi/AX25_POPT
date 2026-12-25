@@ -13,12 +13,29 @@ import unittest
 from types import SimpleNamespace as NS
 from unittest import mock
 
-from core.boxmail import boxmail_ui_port as port
 from core.boxmail import hub as hub_mod
 from core.boxmail.store import BoxMailStore
 from core.ui_port import COMMANDS, QUERIES
 from test_boxmail_core import ROWS, popt_list, popt_read
 from ui_port_area_check import AreaContract
+
+
+port = None        # core.boxmail.boxmail_ui_port, imported only while this file runs (see tearDownModule)
+
+
+def setUpModule():
+    global port
+    import importlib
+    port = importlib.import_module('core.boxmail.boxmail_ui_port')
+
+
+def tearDownModule():
+    """ the facade names leave the tables again: other test files see no core hub (gui/boxmail/hook feeds there) """
+    import sys
+    for table in (QUERIES, COMMANDS):
+        for name in [n for n in table if n.startswith('boxmail.')]:
+            del table[name]
+    sys.modules.pop('core.boxmail.boxmail_ui_port', None)
 
 
 class FakeConn:
@@ -121,6 +138,29 @@ class TestChanged(_Base):
             hub_mod.tick()
 
 
+class TestNoDoubleFeed(_Base):
+    def test_gui_hook_feeds_nothing_while_the_core_hub_is_there(self):
+        from gui.boxmail import hook
+        gui_hub = hook.BoxMailHub(enabled=lambda: True)
+        gui_hub.store_for = self._store
+        gui_hub.observer._store_for = self._store
+        root = NS(_boxmail_hub=gui_hub)
+        data = popt_list(ROWS).encode('CP437')
+        with mock.patch.object(gui_hub.observer, 'feed_rx', wraps=gui_hub.observer.feed_rx) as gui_feed, \
+                mock.patch.object(self.hub.observer, 'feed_rx', wraps=self.hub.observer.feed_rx) as core_feed:
+            hook.feed(root, FakeConn(), 'RX', data)         # the QSO window's path
+            hub_mod.boxmail_tap(FakeConn(), 'RX', data)     # the core's path
+        self.assertTrue(hook.core_hub_active())
+        self.assertEqual((gui_feed.call_count, core_feed.call_count), (0, 1))
+
+    def test_gui_hook_feeds_without_the_core_hub(self):
+        from gui.boxmail import hook
+        with mock.patch.object(hook, 'core_hub_active', return_value=False), \
+                mock.patch.object(hook, 'get_hub') as get_hub:
+            hook.feed(NS(), FakeConn(), 'RX', b'x\r')
+        get_hub.assert_called_once()
+
+
 class TestUpgrade(_Base):
     def test_existing_boxes_are_read(self):
         # a box list stored by the GUI hook before R62b: same folder, same index.json
@@ -146,7 +186,7 @@ class TestFacade(_Base):
             q = QUERIES[name]
             self.assertEqual((q.role, q.slow, q.local_only), ('operator', True, True), name)
         c = COMMANDS['boxmail.delete']
-        self.assertEqual((c.role, c.slow, c.result, c.local_only), ('operator', True, True, True))
+        self.assertEqual((c.role, c.slow, c.result, c.local_only), ('admin', True, True, True))
 
     def test_reads(self):
         hub_mod.boxmail_tap(FakeConn(), 'RX', popt_list(ROWS).encode('CP437'))
@@ -156,6 +196,32 @@ class TestFacade(_Base):
         self.assertEqual((sorted(out['rows']), out['unstored']), (['11', '12', '123456'], False))
         self.assertEqual(port._read(None, 'MD1USR', 'MD1BBS', 12), '')
         self.assertTrue(port._delete(None, 'MD1USR', 'MD1BBS', 12))
+
+    def test_delete_audit_and_changed(self):
+        hub_mod.boxmail_tap(FakeConn(), 'RX', popt_list(ROWS).encode('CP437'))
+        self.hub.tick()
+        self.events.clear()
+        sec = mock.Mock()
+        with mock.patch('core.security.get_security', return_value=sec):
+            self.assertTrue(port._delete(None, 'MD1USR', 'MD1BBS', 12))
+        sec.audit.assert_called_once_with('ui', 'boxmail_delete', own='MD1USR', box='MD1BBS', nr=12)
+        self.now[0] += hub_mod.CHANGED_GAP_S
+        self.hub.tick()
+        self.assertEqual(self.events, [('boxmail_changed', {'own': 'MD1USR', 'box': 'MD1BBS'})])
+
+    def test_delete_refuses_paths(self):
+        for own, box in (('../MD1USR', 'MD1BBS'), ('MD1USR', '../MD1BBS'), ('MD1USR', 'MD1BBS/..'), ('..', 'x')):
+            with self.subTest(own=own, box=box), self.assertRaises(ValueError):
+                port._delete(None, own, box, 1)
+        self.assertEqual(self.files(), [])
+
+    def test_delete_refused_below_admin(self):
+        from test_ui_port_s2_facade import fake_core
+        from core.ui_port import LocalClient
+        from core.ui_port.commands import CommandRefused
+        client = LocalClient(fake_core(), role='operator')
+        with self.assertRaises(CommandRefused):
+            client.call('boxmail.delete', own='MD1USR', box='MD1BBS', nr=1)
 
     def test_limits(self):
         for bad in ('', '../x', 'A' * 13, 'MD1/USR'):

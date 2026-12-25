@@ -74,8 +74,17 @@ def get_hub(gui_root) -> BoxMailHub:
     return hub
 
 
+def core_hub_active() -> bool:
+    """ R62b: the core has its box mail hub (area boxmail registered, DEV-Core taps the RX/TX path): then the GUI
+        feeds nothing - one observer only, never two writers of the same files """
+    from gui.guiMain.ui_access import has_query
+    return has_query('boxmail.list')
+
+
 def feed(gui_root, conn, kind: str, data):
     """ never lets the QSO window fail: the observer is a passive extra """
+    if core_hub_active():
+        return
     try:
         get_hub(gui_root).feed(conn, kind, data)
     except Exception as ex:      # noqa: BLE001 - must not break the QSO output

@@ -6,12 +6,17 @@ Read (operator, slow: files; everything local only - user text):
     boxmail.boxes                      [[own, box]] of every stored list
     boxmail.list(own, box)             {rows: {nr (text): row}, unstored: bool}
     boxmail.read(own, box, nr)         the local copy of one mail ('' without one)
-Write (operator, slow, result):
-    boxmail.delete(own, box, nr)       deletes the local copy of one mail: bool
+Write (admin: deletes data; slow, result):
+    boxmail.delete(own, box, nr)       deletes the local copy of one mail in the own box folder: bool; one audit
+                                       line (own, box, nr, never the text), then boxmail_changed
 Without an attached hub (no core hub, tests): the reads answer empty, delete False. Calls are checked like the
 store's folder names (letters, digits, '-', at most CALL_MAX). Tk-free.
 """
+import logging
+
 from cfg.cfg_fnc import is_safe_call_dirname
+from cfg.log_helpers import log_throttled
+from cfg.logger_config import logger
 from core.boxmail import hub as box_hub
 from core.boxmail.box_const import box_key
 from core.ui_port.commands import command
@@ -60,10 +65,27 @@ def _read(core, own, box, nr):
     return str(hub.read(own, box, nr) or '') if hub is not None else ''
 
 
-@command('boxmail.delete', role='operator', local_only=True, slow=True, result=True, key='box',
+def _audit_delete(own: str, box: str, nr: int):
+    """ the deletion into the audit of the security center: calls and number only, never the text """
+    try:
+        from core.security import get_security
+        sec = get_security()
+        if sec is not None:
+            sec.audit('ui', 'boxmail_delete', own=own, box=box, nr=nr)
+    except Exception as ex:
+        log_throttled(logger, logging.WARNING, ('ui_boxmail_delete_audit', type(ex).__name__),
+                      f'UI boxmail.delete: no audit entry: {ex!r}')
+
+
+@command('boxmail.delete', role='admin', local_only=True, slow=True, result=True, key='box',
          args={'own': str, 'box': str, 'nr': int})
 def _delete(core, own, box, nr):
     """ deletes the local copy of one mail (the list row stays, as the store does it): bool """
     own, box, nr = _call('own', own), _call('box', box), _nr(nr)
     hub = box_hub.get_hub()
-    return bool(hub.delete(own, box, nr)) if hub is not None else False
+    if hub is None:
+        return False
+    done = bool(hub.delete(own, box, nr))
+    if done:
+        _audit_delete(own, box, nr)
+    return done
