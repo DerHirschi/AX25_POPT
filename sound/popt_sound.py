@@ -39,6 +39,9 @@ from sound.speech import LocalSpeech, ENGINE_GTTS, ENGINE_LOCAL, normalize_engin
 GTTS_TIMEOUT    = 10        # s, the Google request must never block closing PoPT (S2)
 SPEECH_Q_MAX    = 20        # texts waiting; older ones are dropped
 JOIN_TIMEOUT    = 2.0       # s, close_sound() waits at most this long for the speech worker
+SPEECH_WAIT_BASE    = 10.0  # s, a spoken text may play this long plus SPEECH_WAIT_PER_CHAR per character ...
+SPEECH_WAIT_PER_CHAR = 0.2  # s
+SPEECH_WAIT_MAX     = 60.0  # s, ... but never longer: a hanging player / sound server must not block speech (R63)
 
 
 class POPT_Sound:
@@ -243,11 +246,23 @@ class POPT_Sound:
             return None
         with self._lock:
             self._sounds.append(handle)
-        self._wait_speech(handle)
+        self._wait_speech(handle, len(text))
         return True
 
-    def _wait_speech(self, sound):
+    @staticmethod
+    def _speech_wait_s(text_len: int) -> float:
+        return min(SPEECH_WAIT_MAX, SPEECH_WAIT_BASE + SPEECH_WAIT_PER_CHAR * max(0, text_len))
+
+    def _wait_speech(self, sound, text_len: int = 0):
+        """ waits until the text is spoken; stops it when sound/speech is switched off, on close, or when it
+            plays longer than _speech_wait_s (hanging player or sound server: WARNING, then the next text) """
+        deadline = time.monotonic() + self._speech_wait_s(text_len)
         while self._alive(sound):
+            if time.monotonic() > deadline:
+                log_throttled(logger, logging.WARNING, 'sound_speech_hang',
+                              f"Sound: speech output did not end within {self._speech_wait_s(text_len):.0f} s, stopped")
+                self._stop(sound)
+                break
             if self._quit or self._speech_abort or not (self.master_sound_on and self.master_sprech_on):
                 self._stop(sound)
                 break
@@ -267,7 +282,7 @@ class POPT_Sound:
             sound = self._play(path)
             if sound is None:
                 return None
-            self._wait_speech(sound)
+            self._wait_speech(sound, len(text))
             return True
         finally:
             try:

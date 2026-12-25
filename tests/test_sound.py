@@ -208,5 +208,35 @@ class TestEngine(_Base):
         self.assertEqual(fake.spoken[0][1], 'uk')
 
 
+class TestSpeechWaitLimit(_Base):
+    """ R63 (GUI find): a hanging player or sound server must not block the speech worker for ever """
+
+    def test_limit_by_length_capped(self):
+        f = popt_sound.POPT_Sound._speech_wait_s
+        self.assertEqual(f(0), popt_sound.SPEECH_WAIT_BASE)
+        self.assertLess(f(10), f(100))
+        self.assertEqual(f(10 ** 6), popt_sound.SPEECH_WAIT_MAX)
+        self.assertLessEqual(popt_sound.SPEECH_WAIT_MAX, 60.0)
+
+    def test_hanging_output_stopped_with_one_warning(self):
+        hang = _FakeSound('/x/speech.mp3', duration=3600)
+        hang2 = _FakeSound('/x/speech2.mp3', duration=3600)
+        with mock.patch.object(popt_sound, 'SPEECH_WAIT_MAX', 0.2), LogCapture('PoPT') as cap:
+            start = time.monotonic()
+            self.snd._wait_speech(hang, 1000)
+            self.snd._wait_speech(hang2, 1000)
+            took = time.monotonic() - start
+        self.assertTrue(hang.stopped and hang2.stopped)
+        self.assertLess(took, 2.0)
+        self.assertEqual(len([m for m in cap.messages(logging.WARNING) if 'did not end' in m]), 1)   # throttled
+
+    def test_counter_normal_end_not_stopped(self):
+        short = _FakeSound('/x/speech.mp3', duration=0.1)
+        with mock.patch.object(popt_sound, 'SPEECH_WAIT_MAX', 5.0), LogCapture('PoPT') as cap:
+            self.snd._wait_speech(short, 10)
+        self.assertFalse(short.stopped)
+        self.assertEqual(cap.messages(logging.WARNING), [])
+
+
 if __name__ == '__main__':
     unittest.main()
