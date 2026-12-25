@@ -55,6 +55,34 @@ class TestStore(unittest.TestCase):
             store.reset(1)
         self.assertEqual(store.get(1), ({}, 'HOME', 99))
 
+    def test_channels_without_paths_not_stored(self):
+        """ review P5 (R58): drawing a channel stored an entry with a new seed; the config kept every channel ever
+            drawn """
+        store = ps.PacmanStore(OLD)
+        for ch_id in range(10, 30):
+            store.get(ch_id)
+        self.assertEqual(sorted(store.to_config()), [1])               # channel 3 had no paths either
+        store.set(12, {'HOME': ['MD2AAA']}, 'MD2AAA', store.get(12)[2])
+        self.assertEqual(sorted(store.to_config()), [1, 12])
+        store.reset(12)
+        self.assertEqual(sorted(store.to_config()), [1])
+        self.assertEqual(store.get(12)[:2], ({}, 'HOME'))
+
+    def test_paths_of_a_channel_have_limits(self):
+        many = {'HOME': ['MD1AAA']}
+        many.update({f'MD{i}XYZ': [f'MD{j}HOP' for j in range(ps.NODE_HOPS_MAX + 10)]
+                     for i in range(ps.CHANNEL_NODES_MAX + 20)})
+        store = ps.PacmanStore()
+        store.set(1, many, 'HOME', 7)
+        paths = store.get(1)[0]
+        self.assertEqual(len(paths), ps.CHANNEL_NODES_MAX)
+        self.assertIn('HOME', paths)                                    # HOME stays, the oldest others go
+        self.assertNotIn('MD0XYZ', paths)
+        self.assertIn(f'MD{ps.CHANNEL_NODES_MAX + 19}XYZ', paths)
+        self.assertEqual(paths['MD100XYZ'], [f'MD{j}HOP' for j in range(10, ps.NODE_HOPS_MAX + 10)])
+        stored = ps.PacmanStore({1: (many, 'X', 7)}).get(1)[0]          # loaded the same way
+        self.assertEqual(len(stored), ps.CHANNEL_NODES_MAX)
+
     def test_netplan_paths_newest_hops(self):
         hops = [f'MD{i}AAA' for i in range(40)]
         self.assertEqual(ps.netplan_paths('HOME', hops), {'HOME': hops[-ps.NETPLAN_HOPS_MAX:]})

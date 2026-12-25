@@ -26,6 +26,10 @@ HOME = 'HOME'
 NETPLAN_HOPS_MAX = 32       # mh.netplan_add takes at most 32 hops per node (ax25/ax25_util/mh_ui_port.py)
 NETPLAN_NODES_MAX = 64      # ... and at most 64 nodes per call
 SEED_MAX = 10000
+# Pacman review P5 (R58): the paths of a channel grew without a limit (kept in gui_pacman). Beyond these the oldest
+# nodes / hops go; HOME stays.
+CHANNEL_NODES_MAX = 200
+NODE_HOPS_MAX = 64
 
 
 def _seed() -> int:
@@ -33,16 +37,23 @@ def _seed() -> int:
 
 
 def _paths(value) -> dict:
-    """ {node: [hop, ...]} with str names; anything else of a stored record is dropped """
+    """ {node: [hop, ...]} with str names, within CHANNEL_NODES_MAX / NODE_HOPS_MAX (the newest); anything else of
+    a stored record is dropped """
     if not isinstance(value, dict):
         return {}
-    return {str(node): [str(h) for h in hops if h] for node, hops in value.items()
-            if node and isinstance(hops, (list, tuple))}
+    paths = {str(node): [str(h) for h in hops if h][-NODE_HOPS_MAX:] for node, hops in value.items()
+             if node and isinstance(hops, (list, tuple))}
+    if len(paths) > CHANNEL_NODES_MAX:
+        drop = [node for node in paths if node != HOME][:len(paths) - CHANNEL_NODES_MAX]
+        for node in drop:
+            del paths[node]
+    return paths
 
 
 class PacmanStore:
     def __init__(self, stored=None):
         self._ch = {}
+        self._seeds = {}            # seed of a channel without paths (drawn, not stored - review P5)
         self._load(stored)
 
     def _load(self, stored):
@@ -57,10 +68,13 @@ class PacmanStore:
                 logger.warning(f"Pacman: stored paths of channel {ch_id!r} skipped: {ex!r}")
 
     def get(self, ch_id: int) -> tuple:
-        """ (paths copy, last_hop, seed); a new channel gets its seed once (the layout must not jump) """
+        """ (paths copy, last_hop, seed); a new channel gets its seed once (the layout must not jump), but no entry
+        until it has paths (review P5: every channel ever drawn was stored) """
         ch_id = int(ch_id)
         if ch_id not in self._ch:
-            self._ch[ch_id] = ({}, HOME, _seed())
+            if ch_id not in self._seeds:
+                self._seeds[ch_id] = _seed()
+            return {}, HOME, self._seeds[ch_id]
         paths, last_hop, seed = self._ch[ch_id]
         return {k: list(v) for k, v in paths.items()}, last_hop, seed
 
@@ -69,16 +83,18 @@ class PacmanStore:
 
     def reset(self, ch_id: int):
         """ button 'delete': the channel starts again at HOME with a new layout """
-        self._ch[int(ch_id)] = ({}, HOME, _seed())
+        self._ch.pop(int(ch_id), None)
+        self._seeds[int(ch_id)] = _seed()
 
     def new_seed(self, ch_id: int):
         paths, last_hop, _seed_old = self.get(ch_id)
         self.set(ch_id, paths, last_hop, _seed())
 
     def to_config(self) -> dict:
-        """ the area gui_pacman: {ch_id: (paths, last_hop, seed)}, as the core wrote it """
+        """ the area gui_pacman: {ch_id: (paths, last_hop, seed)}, as the core wrote it; channels without paths
+        are left out """
         return {ch_id: ({k: list(v) for k, v in paths.items()}, last_hop, seed)
-                for ch_id, (paths, last_hop, seed) in self._ch.items()}
+                for ch_id, (paths, last_hop, seed) in self._ch.items() if paths}
 
 
 def netplan_paths(node: str, hops) -> dict:
