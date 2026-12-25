@@ -324,6 +324,9 @@ before every send and after every receive: sec.allow('pop3', ip) and sec.allow_t
 - `check_data` once per session, on the first line (POP3 is a client-speaks-second protocol: after the
   greeting). After `STLS` it is not called again (RFC 2595 starts the plain text again, but the session is
   already known).
+- A password line never goes to `check_data`, not even in part (KOORDINATION>BBS-140, SECURITY>KOORDINATION-280
+  S4): if the first line is `PASS …` (a client that pipelines wrongly), only the keyword `PASS` is passed;
+  `check_data` may store samples in an event (`mail_security.first_sample`, also for `AUTHINFO PASS`, `AUTH`).
 - A client that sends nothing before the AUTHORIZATION timeout is closed; it is no event of its own (the rule
   `conn_flood` sees it through `tcp_connect`).
 

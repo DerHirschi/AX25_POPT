@@ -26,6 +26,22 @@ CALL_MAX = 12
 REFUSE = object()           # a check raised: refuse (B-0318)
 
 
+# commands whose argument is a password (POP3 PASS, NNTP AUTHINFO PASS; later SMTP AUTH): keyword words only
+_PASS_KEYS = ((b'PASS',), (b'AUTHINFO', b'PASS'), (b'AUTH',))
+
+
+def first_sample(line) -> bytes:
+    """ what of the first line may go to check_data (it may store samples in an event): the line up to 256
+        bytes, but for a password command only its keyword(s) - never the password, not even a part of it """
+    raw = bytes(line or b'')[:256]
+    words = raw.split()
+    upper = [w.upper() for w in words]
+    for keys in _PASS_KEYS:
+        if tuple(upper[:len(keys)]) == keys:
+            return b' '.join(keys)
+    return raw
+
+
 def _load_security():
     try:
         from core.security import get_security
@@ -119,8 +135,9 @@ class MailSecurity:
         return self._call('accept', self.service, ip, -1) not in (False, REFUSE)
 
     def check_first(self, ip, line: bytes) -> bool:
-        """ the first command line: False = foreign protocol (HTTP, TLS, SSH ...) or an error, close """
-        return self._call('check_data', self.service, norm_ip(ip), bytes(line[:256]), expect='text',
+        """ the first command line: False = foreign protocol (HTTP, TLS, SSH ...) or an error, close.
+            A password line never goes to check_data, not in part: only its keyword (BBS-140, SECURITY-280 S4) """
+        return self._call('check_data', self.service, norm_ip(ip), first_sample(line), expect='text',
                           port_id=-1) not in (False, REFUSE)
 
     def allowed_rx(self, ip) -> bool:

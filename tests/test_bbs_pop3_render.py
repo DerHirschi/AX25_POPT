@@ -239,6 +239,21 @@ class TestMailSecurity(unittest.TestCase):
                 else:
                     self.assertIs(ms.login_wait('192.0.2.1', 'MD1XYZ'), REFUSE)
 
+    def test_password_never_to_check_data(self):
+        """ BBS-140 (SECURITY-280 S4): a PASS line as the first line gives only the keyword to check_data """
+        from bbs.mail_server.mail_security import first_sample
+        for line, want in ((b'PASS geheim-beispiel\r\n', b'PASS'), (b'pass  geheim beispiel\n', b'PASS'),
+                           (b'AUTHINFO PASS geheim-beispiel\r\n', b'AUTHINFO PASS'),
+                           (b'AUTH PLAIN AGdlaGVpbQ==\r\n', b'AUTH'), (b'PASS\tgeheim\r\n', b'PASS'),
+                           (b'USER MD1XYZ\r\n', b'USER MD1XYZ\r\n'), (b'GET / HTTP/1.1\r\n', b'GET / HTTP/1.1\r\n')):
+            self.assertEqual(first_sample(line), want, line)
+        sec = _Sec()
+        ms = MailSecurity('pop3', get_security=lambda: sec)
+        ms.check_first('192.0.2.1', b'PASS geheim-beispiel\r\n')
+        sent = [c for c in sec.calls if c[0] == 'check_data']
+        self.assertEqual(len(sent), 1)
+        self.assertNotIn(b'geheim', b' '.join(a for a in sent[0][1] if isinstance(a, bytes)))
+
     def test_get_security_raises(self):
         def broken():
             raise RuntimeError('x')
