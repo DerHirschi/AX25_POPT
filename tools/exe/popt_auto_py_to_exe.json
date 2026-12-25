@@ -147,6 +147,10 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "bbs.bbs_ui_port_mailsrv"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "bbs.bbs_ui_port_msg"
     },
     {
@@ -252,6 +256,10 @@
     {
       "optionDest": "hiddenimports",
       "value": "cfg.logger_config"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.mail_srv_cfg"
     },
     {
       "optionDest": "hiddenimports",
