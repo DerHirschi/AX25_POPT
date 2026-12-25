@@ -1,8 +1,6 @@
 import copy
-import os
 import tkinter as tk
 from tkinter import messagebox
-from tkinter import filedialog as fd
 from tkinter import ttk as ttk
 from tkinter import scrolledtext  # noqa: F401  (loads tk.scrolledtext used below)
 from cfg.constant import GUI_DISABLED_CLR
@@ -12,11 +10,9 @@ from cfg.popt_config import POPT_CFG
 from gui.settings.cfg_write import cfg_tx, mirror_of
 from gui.settings import core_link
 from gui.settings.port_settings.radio_ports import radio_cfg_ids, radio_row_ids
-from fnc.file_fnc import get_bin_fm_file
 from fnc.str_fnc import tk_filter_bad_chars, get_strTab, zeilenumbruch_lines
 from gui.planner.schedule_dialog import PoPT_Set_Scheduler
 from schedule.popt_sched import getNew_schedule_config
-from schedule.tasks.BeaconTask import BEACON_DIR, beacon_file_name, resolve_beacon_file
 from gui import fonts
 
 
@@ -198,18 +194,23 @@ class BeaconTab:
         # call_y = 100
         call_label = ttk.Label(self.own_tab, text=f"{self._getTabStr('text_fm_file')}:")
         call_label.place(x=call_x, y=call_y)
+        # R58 (CONFIG-87 C2): a list of the files in data/beacon of the core's computer (beacon.files) - before, a
+        # file dialog showed the GUI's own computer and a typed path was previewed unchecked
         self.be_txt_filename_var = tk.StringVar(self.own_tab)
-        self._be_txt_filename = ttk.Entry(self.own_tab, textvariable=self.be_txt_filename_var, width=50)
-        self._be_txt_filename.bind("<KeyRelease>", self._on_key_press_filename_ent)
+        self._be_txt_filename = ttk.Combobox(self.own_tab, textvariable=self.be_txt_filename_var, width=48,
+                                             state='readonly', postcommand=self._fill_file_list)
+        self._be_txt_filename.bind('<<ComboboxSelected>>', self._on_file_chosen)
         self._b_text_bg_color = self.b_text_ent.cget('background')
         self.be_txt_filename_var.set(beacon.get('text_filename', ''))
         self._be_txt_filename.place(x=call_x + 140, y=call_y)
-        be_txt_openfile_btn = ttk.Button(self.own_tab, text=self._getTabStr('file_1'), command=self._select_files)
-        be_txt_openfile_btn.place(x=call_x + 710, y=call_y - 2)
+        be_txt_reload_btn = ttk.Button(self.own_tab, text=self._getTabStr('pl_be_reload'),
+                                       command=self._reload_files)
+        be_txt_reload_btn.place(x=call_x + 710, y=call_y - 2)
         # P1b: the file is on the other station (local only field, R17b): neither shown for change nor read here
         self._file_locked = remote
         if remote:
-            be_txt_openfile_btn.configure(state='disabled')
+            be_txt_reload_btn.configure(state='disabled')
+            self._be_txt_filename.configure(state='disabled')
         #################
         # Byte Zähler
         call_x = 10
@@ -271,69 +272,39 @@ class BeaconTab:
         # self._root.change_port(None)
         self._need_reinit = True
 
-    def _on_key_press_filename_ent(self, event):
-        # print(event)
-        filename = self.be_txt_filename_var.get()
-        if filename:
-            self.beacon['text_filename'] = filename
-            bin_text = get_bin_fm_file(filename)
-            if bin_text:
-                self.beacon['text'] = bin_text.decode('utf-8', 'ignore')[:256]
-                self.b_text_ent.configure(state='normal', background=GUI_DISABLED_CLR)
-                self.b_text_ent.delete('1.0', tk.END)
-                self.b_text_ent.insert(tk.END, tk_filter_bad_chars(self.beacon['text']))
-                self.b_text_ent.configure(state='disabled')
-            else:
-                self.b_text_ent.configure(state='normal', background=self._b_text_bg_color)
-                # self.be_txt_filename_var.set('')
-                self.beacon['text_filename'] = ''
-        else:
-            # self.be_txt_filename_var.set('')
-            self.beacon['text_filename'] = ''
-            self.b_text_ent.configure(state='normal', background=self._b_text_bg_color)
-        self._need_reinit = True
-        self._update_byte_c_var_fm_text()
+    # ------------------------------------------------------------------ beacon file (over the core)
+    def _fill_file_list(self):
+        """ the names in data/beacon of the core's computer; '' first: no file """
+        names = core_link.query(self, 'beacon.files')
+        self._be_txt_filename.configure(values=[''] + [str(n) for n in names] if isinstance(names, list) else [''])
 
-    def _select_files(self):
-        # self._root.attributes("-topmost", False)
-        # self.root.lower
-        filetypes = (
-            ('text files', '*.txt'),
-            ('All files', '*.*')
-        )
+    def _reload_files(self):
+        self._fill_file_list()
+        self._on_file_chosen()
 
-        os.makedirs(BEACON_DIR, exist_ok=True)
-        filenames = fd.askopenfilenames(
-            title='Open files',
-            initialdir=BEACON_DIR,
-            filetypes=filetypes,
-            parent=self._root_win)
-        # self._root.lift()
-        if filenames:
-            name, problem = beacon_file_name(filenames[0])
-            if name is None:
-                # L6: a file outside data/beacon is never sent; before, the chooser took it with a preview
-                logger.info(f"Beacon settings: file refused ({problem})")
-                messagebox.showwarning(self._getTabStr('text_fm_file'), self._getTabStr('pl_be_file_outside'),
-                                       parent=self._root_win)
-                return
-            self.be_txt_filename_var.set(name)
+    def _on_file_chosen(self, _event=None):
+        """ preview the chosen file (beacon.file_preview: only inside data/beacon); no text: back to typing """
+        name = self.be_txt_filename_var.get().strip()
+        answer = core_link.query(self, 'beacon.file_preview', name=name) if name else None
+        answer = answer if isinstance(answer, dict) else {}
+        text = str(answer.get('text') or '')
+        if name and answer and not answer.get('inside'):
+            # L6: a file outside data/beacon is never sent; the page says so instead of showing it
+            logger.info(f"Beacon settings: file refused ({answer.get('problem', '')})")
+            messagebox.showwarning(self._getTabStr('text_fm_file'), self._getTabStr('pl_be_file_outside'),
+                                   parent=self._root_win)
+        if name and text:
             self.beacon['text_filename'] = name
-            bin_text = get_bin_fm_file(resolve_beacon_file(name)[0] or filenames[0])
-            if bin_text:
-                self.beacon['text'] = str(bin_text.decode('utf-8', 'ignore'))[:256]
-                self.b_text_ent.configure(state='normal', background=GUI_DISABLED_CLR)
-                self.b_text_ent.delete('1.0', tk.END)
-                self.b_text_ent.insert(tk.END, tk_filter_bad_chars(self.beacon['text']))
-                self.b_text_ent.configure(state='disabled')
-            else:
-                self.b_text_ent.configure(state='normal', background=self._b_text_bg_color)
-                self.be_txt_filename_var.set('')
-                self.beacon['text_filename'] = ''
+            self.beacon['text'] = text
+            self.b_text_ent.configure(state='normal', background=GUI_DISABLED_CLR)
+            self.b_text_ent.delete('1.0', tk.END)
+            self.b_text_ent.insert(tk.END, tk_filter_bad_chars(text))
+            self.b_text_ent.configure(state='disabled')
         else:
             self.be_txt_filename_var.set('')
             self.beacon['text_filename'] = ''
             self.b_text_ent.configure(state='normal', background=self._b_text_bg_color)
+        self._need_reinit = True
         self._update_byte_c_var_fm_text()
 
     def _disable_intervall(self):

@@ -91,6 +91,8 @@ _ROWS = (
      'Маяк отправляет только файлы из папки data/beacon. Скопируйте файл туда и выберите его там.',
      'Маяк надсилає лише файли з теки data/beacon. Скопіюйте файл туди й виберіть його там.',
      'La baliza solo envía archivos de la carpeta data/beacon. Copie el archivo allí y elíjalo allí.'),
+    ('pl_be_reload', 'Neu laden', 'Reload', 'Opnieuw laden', 'Recharger', 'Znovu načíst', 'Wczytaj ponownie',
+     'Recarregar', 'Ricarica', 'Обновить', 'Оновити', 'Recargar'),
     ('pl_rs_paused', 'Planer pausiert', 'planner paused', 'planner gepauzeerd', 'planificateur en pause',
      'plánovač pozastaven', 'planista wstrzymany', 'planejador em pausa', 'pianificatore in pausa',
      'планировщик на паузе', 'планувальник на паузі', 'planificador en pausa'),

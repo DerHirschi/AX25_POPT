@@ -15,6 +15,7 @@ from ui_port_area_check import AreaContract
 class TestBeaconUiPortContract(AreaContract, unittest.TestCase):
     MODULE = 'schedule.beacon_ui_port'
     AREA = 'beacon'
+    SAMPLE_ARGS = {'name': 'bake.txt'}             # beacon.file_preview (R58)
 
     def make_core(self):
         core = fake_core()

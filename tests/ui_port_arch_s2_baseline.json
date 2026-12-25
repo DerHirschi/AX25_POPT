@@ -405,7 +405,7 @@
   "runtime_import": 1
  },
  "gui/settings/guiBeaconSettings.py": {
-  "runtime_import": 3
+  "runtime_import": 1
  },
  "gui/settings/guiDxModeSettings.py": {
   "runtime_import": 2
