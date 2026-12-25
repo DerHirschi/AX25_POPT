@@ -86,10 +86,14 @@ class LimitsTest(_ServerCase):
         extra = self.client()
         self.assertEqual(code(extra.greeting), CODES['too_many'])
 
-    def test_idle_timeout_shortened(self):
-        self.w.cfg['idle_auth'] = 0.3           # shortened for the test (read live, as POP3)
+    def test_idle_auth_clamped(self):
+        # BBS>TESTWACHE-14: idle_auth below 180 s is clamped (spec 5/9, RFC 3977 3.1); the idle close itself is
+        # tested on the fake clock (test_proto_nntp_session ScannerReportsTest.test_timeout_without_user)
+        from cfg.mail_srv_cfg import normalize_nntp_cfg
+        self.assertEqual(normalize_nntp_cfg(dict(self.w.cfg, idle_auth=0.3))['idle_auth'], 180)
         c = self.client()
-        self.assertTrue(self.wait_for(lambda: _closed(c), 5), 'idle connection not closed')
+        time.sleep(1.0)
+        self.assertFalse(_closed(c), 'closed after 1 s although idle_auth is at least 180 s')
 
     def test_stop_says_400(self):
         c = self.client()

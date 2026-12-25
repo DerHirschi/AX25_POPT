@@ -764,7 +764,7 @@ class MsgidArgumentTest(F.WorldCase):
         self.h = self.login()
 
     def test_bad_msgids_501(self):
-        for arg in ('<' + 'a' * (F.MSGID_MAX - 2) + '>', '<a\x01b@x>', '<a>b@x>', '<ab@x'):
+        for arg in ('<' + 'a' * (F.MSGID_MAX - 1) + '>', '<a\x01b@x>', '<a>b@x>', '<ab@x'):
             with self.subTest(arg=arg[:20]):
                 self.assertEqual(code(self.h.cmd('STAT ' + arg)[0]), CODES['syntax'])
                 if self.h.closed:
