@@ -12,8 +12,12 @@ role admin: syncing writes public user DB fields after a preview, and the partne
     command udbsync.key_clear(call)
     command udbsync.fetch(call, full=False)    REQ to the linked partner (PRP OPT 29)
     command udbsync.offer(call)                our changes to the partner, it decides there
+    query   udbsync.link(call)                 {partner, enabled, cap, key_set, key_expected, link, state, error,
+                                                   cursor} of one partner (PRIO 92 window); an invalid or unknown
+                                                   call answers partner '' - never a key
     query   udbsync.status()                   {keys_load_failed}
-    query   udbsync.reviews()                  open previews [{id, partner, kind, n, summary, skipped, ts}]
+    query   udbsync.reviews(partner=None)      open previews [{id, partner, kind, n, summary, skipped, ts}], only
+                                                   those of partner if given (an invalid call: none)
     query   udbsync.review(id, offset=0)       {items, total, more, gone}: REVIEW_PAGE rows of a preview (gone:
                                                    applied, dropped or unknown)
     command udbsync.apply(id, selected=None)   applies the chosen rows (indexes; None = all), result {changed}
@@ -34,6 +38,7 @@ REVIEW_PAGE = 200
 TEXT_MAX = 256                  # = uds1.MAX_VALUE: a value as the codec takes it
 SELECT_MAX = 5000               # = session.REVIEW_RECORDS_MAX ... indexes of one apply
 ID_MAX = 10 ** 9
+ERROR_MAX = 20                  # link error as the window shows it (SECURITY>USERDB-31)
 
 
 def _hub(core):
@@ -78,12 +83,40 @@ def _text(value) -> str:
 def _partners(core):
     """ the registered partners with their cursor and link state - never a key """
     hub = _hub(core)
-    out = []
-    for p in hub.partners.list():
-        link = hub.link_state(p['call'])
-        out.append(dict(p, cursor=int(hub.state.cursor(p['call'])), state=link['state'], link=link['link'],
-                        error=_text(link['error'])[:20]))
-    return out
+    return [_with_link(hub, p) for p in hub.partners.list()]
+
+
+def _with_link(hub, p: dict) -> dict:
+    link = hub.link_state(p['call'])
+    return dict(p, cursor=int(hub.state.cursor(p['call'])), state=link['state'], link=link['link'],
+                error=_text(link['error'])[:ERROR_MAX])
+
+
+def _soft_call(value) -> str:
+    """ the normalized call, '' if it is none (queries answer empty instead of failing; SECURITY>USERDB-31) """
+    from UserDB.sync.keys import KeyError_, norm_call
+    try:
+        return norm_call(value)
+    except KeyError_:
+        return ''
+
+
+NO_LINK = {'partner': '', 'enabled': False, 'cap': '', 'key_set': False, 'key_expected': False, 'link': False,
+           'state': 'idle', 'error': '', 'cursor': 0}
+
+
+@query('udbsync.link', role='admin', local_only=True, args={'call': str})
+def _link(core, call):
+    """ one partner as the sync window shows it (PRIO 92): partner '' when the call is invalid or no partner """
+    call = _soft_call(call)
+    hub = _hub(core)
+    info = hub.partners.get(call) if call else {}
+    if not info:
+        return dict(NO_LINK)
+    row = _with_link(hub, info)
+    return {'partner': row['call'], 'enabled': bool(row['enabled']), 'cap': str(row['cap']),
+            'key_set': bool(row['key_set']), 'key_expected': bool(row['key_expected']), 'link': bool(row['link']),
+            'state': str(row['state']), 'error': row['error'], 'cursor': row['cursor']}
 
 
 @command('udbsync.partner_set', role='admin', local_only=True,
@@ -153,10 +186,15 @@ def _status(core):
     return {'keys_load_failed': bool(getattr(_hub(core).partners, 'load_failed', False))}
 
 
-@query('udbsync.reviews', role='admin', local_only=True)
-def _reviews(core):
-    """ the open previews: [{id, partner, kind (fetch/offer), n, summary {action: count}, skipped, ts}] """
-    return _hub(core).reviews()
+@query('udbsync.reviews', role='admin', local_only=True, args={'partner': (str, None)})
+def _reviews(core, partner):
+    """ the open previews: [{id, partner, kind (fetch/offer), n, summary {action: count}, skipped, ts}]; partner
+        given: only its own (an invalid call: none) """
+    revs = _hub(core).reviews()
+    if partner is None:
+        return revs
+    call = _soft_call(partner)
+    return [r for r in revs if call and r.get('partner') == call]
 
 
 def _id(value) -> int:

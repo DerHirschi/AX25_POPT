@@ -205,6 +205,13 @@ A sends `UDS1 DATA …` unasked.
   (`udbsync.key_clear`). A partner that expects a key but has none (broken file) is refused, and the window
   says so (E2). A partner that never had a key syncs with the PRP login alone.
 - **Never in the background:** no timer, no automatic fetch or offer; every sync is started by the sysop.
+- **Window** (PRIO 92, `gui/UserDB/guiUserDBsync.py`, from the QSO window's right-click menu "sync user DB"): one
+  partner; its state over `udbsync.link(call)` (partner `''` for an invalid or unknown call, link error at most
+  20 characters without control characters, never a key) and its previews over `udbsync.reviews(partner)`. The
+  table shows 15 rows a page (no scroll bar); rows that change nothing (`same`, `lose`, `tomb`, `check`,
+  `invalid`, `limit`) are greyed and cannot be chosen. The link state is asked again every second only while a
+  fetch runs, at most 130 s. A station that is no partner yet gets the question of E4 ("register as partner").
+  Apply, discard and replacing a key ask first.
 
 ### 3.3 Case (b), file
 

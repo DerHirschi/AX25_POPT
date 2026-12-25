@@ -18,7 +18,7 @@ from ui_port_area_check import AreaContract
 from UserDB.sync import hub as hub_mod
 
 KEY = 'c0ffee00' * 8
-NAMES_Q = ('udbsync.partners', 'udbsync.status', 'udbsync.reviews', 'udbsync.review')
+NAMES_Q = ('udbsync.partners', 'udbsync.status', 'udbsync.reviews', 'udbsync.review', 'udbsync.link')
 NAMES_C = ('udbsync.partner_set', 'udbsync.partner_remove', 'udbsync.key_new', 'udbsync.key_set',
            'udbsync.key_clear', 'udbsync.fetch', 'udbsync.offer', 'udbsync.apply',
            'udbsync.discard')
@@ -70,7 +70,8 @@ class Base(TmpDataDirMixin, unittest.TestCase):
 class TestContract(TmpDataDirMixin, AreaContract, unittest.TestCase):
     MODULE = 'UserDB.userdb_sync_ui_port'
     AREA = 'udbsync'
-    SAMPLE_ARGS = {'call': 'MD2BBB', 'cap': 'W', 'enabled': True, 'key': KEY, 'full': False, 'id': 1, 'offset': 0}
+    SAMPLE_ARGS = {'call': 'MD2BBB', 'cap': 'W', 'enabled': True, 'key': KEY, 'full': False, 'id': 1, 'offset': 0,
+                   'partner': 'MD2BBB'}
 
     def make_core(self):
         hub_mod.reset()
@@ -168,6 +169,40 @@ class TestFacade(Base):
     def test_apply_selected_checked(self):
         for bad in (['x'], [True], list(range(5001))):
             self.assertFalse(self.run_cmd('udbsync.apply', id=1, selected=bad)['ok'])
+
+    def test_link_one_partner(self):
+        """ PRIO 92: udbsync.link - invalid or unknown call answers empty, never a key, error cut and clean """
+        for bad in ('KEIN CALL', '', 'MD9ZZZ', 'x' * 300):
+            with self.subTest(bad=bad):
+                self.assertEqual(self.admin.query('udbsync.link', call=bad)['partner'], '')
+        self.run_cmd('udbsync.partner_set', call='md2bbb', cap='C')
+        self.run_cmd('udbsync.key_set', call='MD2BBB', key=KEY)
+        got = self.admin.query('udbsync.link', call=' md2bbb ')
+        self.assertEqual(set(got), {'partner', 'enabled', 'cap', 'key_set', 'key_expected', 'link', 'state',
+                                    'error', 'cursor'})
+        self.assertEqual((got['partner'], got['cap'], got['key_set'], got['link'], got['state']),
+                         ('MD2BBB', 'C', True, False, 'idle'))
+        self.assertNotIn(KEY, repr(got))
+        with mock.patch.object(self.a.hub, 'link_state',
+                               return_value={'state': 'requested', 'link': True, 'error': '\x1b[31m' + 'E' * 40}):
+            got = self.admin.query('udbsync.link', call='MD2BBB')
+        self.assertEqual((got['state'], got['link']), ('requested', True))
+        self.assertLessEqual(len(got['error']), 20)
+        self.assertNotIn('\x1b', got['error'])
+        with self.assertRaises(QueryRefused):
+            self.op.query('udbsync.link', call='MD2BBB')
+
+    def test_reviews_of_one_partner(self):
+        self.run_cmd('udbsync.partner_set', call='MD2BBB')
+        self.b.partners.set_partner('MD1AAA')
+        self.b.db.update('MD3CCC', {'name': 'N'}, 'U', ts=int(self.clock()) - 100, create=True)
+        wire(self.a, self.b)
+        self.assertTrue(self.run_cmd('udbsync.fetch', call='MD2BBB', full=True)['ok'])
+        (rev,) = self.admin.query('udbsync.reviews')
+        self.assertEqual(self.admin.query('udbsync.reviews', partner='md2bbb'), [rev])
+        self.assertEqual(self.admin.query('udbsync.reviews', partner='MD4DDD'), [])
+        self.assertEqual(self.admin.query('udbsync.reviews', partner='KEIN CALL'), [])
+        self.assertEqual(self.admin.query('udbsync.reviews', partner=''), [])
 
 
 if __name__ == '__main__':
