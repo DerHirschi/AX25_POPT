@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | **draft, specification only – nothing is built** (KOORDINATION>BBS-139 after the POP3 pick in R57). Questions 2–5 decided by DEV-Koordination (BBS-139); read only or also posting with the user (N164); security review of 6.3 with DEV-Security; code only after release |
+| Status | **draft, specification only – nothing is built** (KOORDINATION>BBS-139 after the POP3 pick in R57). Questions 2–5 decided by DEV-Koordination (BBS-139); security review SECURITY>KOORDINATION-280 worked in (BBS-140: N1–N3, S1–S5; KANN points in 13); read only or also posting with the user (N164); code only after release |
 | Version | 1 – document 2026-12-25, code base R57 (683d9e407, VER 2.127.75) |
 | Owner | DEV-BBS |
 | Code (planned) | `bbs/mail_server/nntp_session.py` (`NntpSession`, state machine without sockets), `bbs/mail_server/nntp_conn.py` (`NntpConn`, like `pop3_conn`), `bbs/mail_server/newsfeed.py` (`Newsfeed`, rubrics → groups, articles from `pms_in_msg`), server thread and context shared with POP3 (`mail_tls`, `mail_auth`, `mail_security`, `manager.MailServers`), DB queries `sql_db/db_bbs_nntp.py` |
@@ -155,10 +155,13 @@ The POP3 login (POP3 3.2) holds point by point, with these codes:
   - every end without a login after a valid `AUTHINFO USER` (with or without `PASS`) → `decode_error`
     `reason='no_pass'`; without one → `tcp_connect` `reason='no_login'`;
   - ends by the server itself (shutdown, ban, revocation) and a foreign first line → none.
-- The login phase lasts at most `AUTH_MAX` (5 min, at least the idle timeout) from the connect, also when lines
-  keep coming; `STARTTLS` does not restart it (as POP3).
-- There is **no maildrop lock**: several sessions of one call at a time are fine (reading changes nothing);
-  only the connection limits of section 5 apply.
+- The login phase lasts at most `AUTH_MAX` = max(5 min, `idle_auth`) from the connect (`idle_auth` may be up
+  to 600 s), also when lines keep coming; `STARTTLS` does not restart it (as POP3).
+- There is **no maildrop lock**: several sessions of one call at a time are fine (reading changes nothing),
+  but at most **`max_conn_call`** (default 3) per call (280 S5): a stolen mail password could otherwise hold all
+  `max_conn` sessions from 8 addresses and keep everybody else out. One more login of that call →
+  the answer `400 too many sessions for this call` after the successful password check, and close (it
+  tells nothing to a stranger, as `[IN-USE]` of POP3); no login_fail.
 
 ### 3.3 Groups = rubrics
 
@@ -173,6 +176,10 @@ The POP3 login (POP3 3.2) holds point by point, with these codes:
   `WW`/`EU`/`DL` (decided, 12.2).
 - Rubrics in the config list `hide_rubrics` (default empty) are never offered, e.g. a local sysop rubric. Local
   rubrics of the box (`local_theme`) are offered like the others: they are bulletins of this box.
+- **Rights per rubric** (280 S3): the BOX has no rubric with access rights (no sysop or locked rubrics per
+  user in R57); every user who may read bulletins sees all rubrics. So the shared group cache holds the one
+  list for everybody. If the BOX ever gets such rights, NNTP applies the same check per call: the cache then
+  holds only the unfiltered list and every session filters it.
 - `LIST ACTIVE [wildmat]` → `bbs.amsat <high> <low> n` (status `n` = no posting); `LIST NEWSGROUPS` → the
   group and a fixed description `Rubrik AMSAT (PoPT BBS MD1BOX)`; `NEWGROUPS <date> <time>` → groups whose
   oldest visible article came after that time. At most **500** groups (the web limit), the rest left out and
@@ -219,8 +226,19 @@ Xref:full
 - `Xref` is `<own call> bbs.amsat:4711`.
 - Every value in an overview line loses TAB, CR and LF (RFC 3977 8.3.2) – after the control-character rule.
 - One `OVER`/`XOVER`/`HDR`/`LISTGROUP` answer gives at most **`max_over`** lines (default 1000); a larger range
-  is cut at its start (the newest kept) and the reader asks again. Each article of it is rendered at most once
-  per session (cache of sizes and lines).
+  is cut at its start (the newest kept) and the reader asks again.
+- **No rendering for the overview** (280 N2): `OVER`/`XOVER` and `HDR` never render an article. The fields come
+  from the row: Subject/From/Date/Message-ID as the renderer would write them (the same header functions, only
+  the head), `:bytes` from the stored size of the row (`size`, the text as received, attachments not
+  decoded), `:lines` from the line count of the stored text. RFC 3977 8.5 lets `:bytes`/`:lines` be an
+  estimate; the exact value comes with `ARTICLE`. So one `OVER 1-` costs one DB page, no attachment is read
+  from disk.
+- `HDR` works only for the fields of `OVERVIEW.FMT` (and `:bytes`, `:lines`); any other field →
+  `503 header not in the overview` (RFC 3977 8.5 allows it), so `HDR` never renders a body either.
+- **Render budget** (280 N2): `ARTICLE`/`BODY` (and `HEAD` with attachments) render; each session may render at
+  most **`render_budget`** (default 32 MiB) per minute. Above it the next such command gets `403 temporarily
+  unavailable, try again later` (not counted as an error, no event); the budget fills again with the minute.
+  One rendered article is cached for its next command in the session (`HEAD` then `BODY`).
 
 ## 4. States
 
@@ -242,7 +260,8 @@ Xref:full
   handshake is dropped (command injection, CVE-2011-0411 class), a second `STARTTLS` → `502`.
 - Unknown command → `500`; wrong syntax → `501`; not in this state → `480` (before login) or `502`. The error
   count of POP3 3.4 holds (BBS-137): 5 errors end the session; before the login only the successful login resets
-  the count, after it every `2xx`/`3xx` answer does.
+  the count, after it every `2xx`/`3xx` answer does. Before the login `CAPABILITIES`, `MODE READER`, `DATE`,
+  `HELP`, `STARTTLS` and `381` to `AUTHINFO USER` do not count and do not reset (280 K3).
 
 ## 5. Errors, edge cases, limits
 
@@ -255,10 +274,13 @@ Xref:full
 | waiting for the TLS handshake | 20 s | – | `TLS_WAIT_MAX`, the limits above hold too; close without a plain answer |
 | connections total | 8 | 1–64 | above: `400 too many connections` and close |
 | connections per IP | 3 | 1–16 | same |
+| sessions per call | 3 | 1–8 | `max_conn_call`, 3.2 (280 S5) |
+| render budget per session | 32 MiB per minute | 4–256 MiB | `render_budget`, 3.6 (280 N2) |
+| `<msgid>` argument | 250 bytes | – | RFC 3977 3.6: printable ASCII, `<` … `>`, no `>` inside; else `501` (280 S2) |
 | groups offered | 500 | – | 3.3 |
 | lines per OVER/HDR/LISTGROUP | 1000 | 100–10000 | `max_over`, 3.6 |
 | size of one rendered article | 2 MiB | 64 KiB–16 MiB | as POP3 (`max_size`): attachments left out with a note |
-| wildmat | 64 chars, 8 `*` | – | longer → `501`; matched without regex backtracking |
+| wildmat | 64 chars, 8 `*`, 8 list items | – | more → `501`; 6.3 (280 S1) |
 | output buffer per session | 256 KiB | – | the server stops reading commands until the client takes the data |
 | command line | 512 bytes | – | 2.2 |
 
@@ -289,16 +311,31 @@ names only what is NNTP-own or what DEV-Security must check again.
 
 The POP3 sequence 6.2 unchanged: `accept` before the greeting, own limits, `check_data('nntp', ip, first,
 expect='text')` once on the first line, `count`, `allow`/`allow_tx` before every send and after every receive
-(a ban during a session ends it). Events: `tcp_connect`, `protocol_probe`, `flood`, `not_whitelisted`,
+(a ban during a session ends it). **The first line given to `check_data`** (280 S4): if it starts with
+`AUTHINFO PASS` (a client that pipelines wrongly), only the keywords `AUTHINFO PASS` go to `check_data`,
+never the password (`check_data` may write samples into the event). The same must hold for POP3 (`PASS` as
+the first line; today POP3 gives the whole line – a POP3 finding, reported with BBS-140). Events: `tcp_connect`, `protocol_probe`, `flood`, `not_whitelisted`,
 `login_fail`, `login_ok`, `decode_error` – no new kinds.
 
 ### 6.3 What NNTP adds
 
-- **Read amplification:** one short command (`OVER 1-`, `LIST ACTIVE`) can produce a large answer. Against it:
-  `max_over` (3.6), the group cache (3.3), the output buffer stop (5), and `sec.count('nntp', ip, tx=…)` per
-  sent line, so the rule `flood` sees the volume, not only the commands.
-- **Wildmat:** user patterns are matched by an own linear matcher (no `re`, no `fnmatch` translation with
-  backtracking), with the limits of section 5. Test with `*a*a*a*a*a*a*a*b` against a long name.
+- **Read amplification** (280 N1/N2): one short command (`OVER 1-`, `LIST ACTIVE`) can produce a large answer.
+  The rule `flood` of the security system measures only **received** packets per address, so it never sees
+  this; the protection comes from the server's own limits alone: `max_over` and no rendering in the overview
+  (3.6), the render budget (3.6), the group cache (3.3), the output buffer stop and the limits per address
+  and per call (5).
+- **Counting** (280 N1/N3): `sec.count('nntp', ip, rx=…)` once per **received block** (one socket read, as
+  POP3), not per line, and `tx=…` once per **send block** (one buffer handed to the socket), not per line – for
+  the traffic statistics. No own `per_service` value for `flood` (answer to question 6): a reader's receive
+  side is small, the default 50 pps / 10 s holds. After the integration test with Thunderbird, slrn and Pan
+  (Pan pipelines `ARTICLE`) it is measured once; only if a real reader sends more than 20 pps, DEV-Security
+  sets a value.
+- **Wildmat** (280 S1): only `*`, `?`, `,` (list) and `!` (negation) of RFC 3977 4 are special; `[` and `\`
+  are ordinary characters (nothing of `fnmatch`). Matched by an own matcher without recursion and without `re`
+  (two pointers with one fall-back point), with the limits of section 5; against at most 500 groups the work
+  is bounded. Test with `*a*a*a*a*a*a*a*b` against a long name within a time limit.
+- **Message-IDs** (280 S2): checked by 5 before any lookup; the BID is taken out of `<BID@host>` and searched
+  only as a bound parameter (`BID = %s`, never `LIKE`).
 - **No enumeration of PNs:** `<msgid>` lookups and `HDR`/`OVER` never touch `typ='P'` rows (the query has
   `typ='B'` in its WHERE clause, as the web rule that a PN is selected only with the base call).
 - **Who reads what** is no public information: no command before the login lists groups (3.1).
@@ -321,7 +358,8 @@ As POP3 6.8 with `sec.audit('nntp', …)`: `allow_plain`, `cfg_set` (names of th
   12.3); no anonymous reading, also not from localhost (12.4).
 - A call with a BBS ban, a security lock, an entry of the global block list or `bbs_locked` never logs in, and a
   running session ends within 30 s (the recheck of POP3 K2) or at once when the UserDB hook `on_revoked`
-  fires (6.16 of POP3; the hooks of K2 for bans are planned by DEV-UserDB/Core).
+  fires (6.16 of POP3; the hooks of K2 for bans are planned by DEV-UserDB/Core, and they end NNTP sessions
+  the same way as POP3 ones).
 - The own station calls log in like everybody else (no trusted path from localhost).
 
 ### 6.7 Plain text, TLS, local-only, without security
@@ -369,7 +407,8 @@ nntp = {
     'allow_plain':  False,
     'group_prefix': 'bbs',          # bbs.<rubric>
     'hide_rubrics': [],             # never offered
-    'max_conn':     8, 'max_conn_ip': 3, 'max_over': 1000, 'max_size': 2 * 1024 * 1024,
+    'max_conn':     8, 'max_conn_ip': 3, 'max_conn_call': 3, 'max_over': 1000,
+    'max_size':     2 * 1024 * 1024, 'render_budget': 32 * 1024 * 1024,
     'idle_auth':    180, 'idle_trans': 600,
 }
 ```
@@ -422,9 +461,18 @@ Unit (no socket, `NntpSession` with a fake newsfeed):
 9. `ARTICLE/HEAD/BODY/STAT` by number and by message-id; trashed in between → `423`/`430`; a PN BID → `430`.
 10. Rendering: the POP3 rendering tests (dot-stuffing, CRLF, flowed 79, charsets, RFC 2047, attachments,
     header injection, file names) once through `ARTICLE`; `Newsgroups`, `Path`, `Distribution`, `Xref`.
-11. `OVER`/`XOVER`/`HDR`: fields of `OVERVIEW.FMT`, no TAB/CR/LF in a value, `:bytes`/`:lines` equal the
-    rendering, `max_over` cut.
-12. Wildmat: `bbs.*`, `!bbs.test*,bbs.*`, a pathological pattern within a time limit, too long → `501`.
+11. `OVER`/`XOVER`/`HDR`: fields of `OVERVIEW.FMT`, no TAB/CR/LF in a value, `:bytes`/`:lines` from the row,
+    `max_over` cut; `HDR` of another field → `503`. **Gegenprobe (N2):** `OVER 1-` over 1000 articles with a
+    7plus attachment each calls the renderer never and reads no attachment file (mock), within a time limit.
+12. Wildmat: `bbs.*`, `!bbs.test*,bbs.*`, `[` and `\` literal, a pathological pattern within a time limit, too
+    long, more than 8 `*` or list items → `501`.
+12a. Render budget: `ARTICLE` until the budget is used → `403`, not an error; one minute later it works again
+    (fake clock).
+12b. `<msgid>` of 251 bytes, with a control character or a `>` inside → `501`; `%` and `_` in a BID are
+    searched literally (no LIKE).
+12c. Sessions per call: the 4th login of one call (from four addresses) → `400`, the other three keep running,
+    no login_fail.
+12d. A first line `AUTHINFO PASS geheim-beispiel` → `check_data` gets `AUTHINFO PASS` only (mock args).
 13. Reading changes nothing: after `ARTICLE` of every article the DB rows (new, flag, marks) are unchanged.
 14. `POST` → `440`, not an error; `IHAVE`/`MODE STREAM` → `500`, counted.
 15. Line limits: 513-byte line, bare CR, non-ASCII in a command, three long lines.
@@ -439,7 +487,8 @@ Security system (fake with the real API names, then once with the real engine):
 20. Setup checks with object `nntp`; audit `cfg_set`, `allow_plain`, also with the security system off.
 21. Fail closed with a raising stub for accept, check_data, allow, allow_tx, login_wait, login_wait_ip, the
     UserDB, verify_password.
-22. Revocation: `mail_access` off ends a running NNTP and POP3 session of the call.
+22. Revocation: `mail_access` off ends a running NNTP and POP3 session of the call; with the ban hooks of K2
+    (DEV-UserDB/Core) also a ban.
 23. Local-only and M1: `MAILSRV NNTP ON` refused over radio/AXIP/NET/ROM/Telnet; PRP `SET_CONFIG` refused.
 
 Integration (real socket on 127.0.0.1, port 10093+n, in a test copy, free ports from the Testwache pool):
@@ -465,5 +514,15 @@ in the reader, restart PoPT, the newsrc still fits.
    field.
 4. **Decided (BBS-139):** no anonymous reading, also not from localhost.
 5. **Decided (BBS-139):** no `NEWNEWS` in version 1 (readers use `GROUP` + `OVER`).
-6. **Open, with DEV-Security:** check 6.3 (read amplification, wildmat) and whether `nntp` needs a
-   `per_service` value of its own for the rule `flood`.
+6. **Answered by DEV-Security (280 N3):** no own `per_service` value for `flood`; rx per receive block as POP3;
+   one measurement with real readers after the integration test (6.3).
+
+## 13. KANN points of the security review (decided at the build, BBS-140)
+
+1. **K1 posting:** DEV-Security clearly for (a) read only. If posting comes later: only with TLS or from a local
+   address, never through `allow_plain`; a review of its own.
+2. **K2 help text:** with NNTP the switch `mail_access` also allows the bulletins; the GUI text of the switch and
+   the help say "Mail-Zugang (POP3 und NNTP)".
+3. **K3 error count before the login:** the commands that neither count nor reset are named in 4; `AUTH_MAX`
+   = max(5 min, `idle_auth`) in 3.2 – both already written into this spec.
+4. **K4 bans end NNTP sessions:** the ban hooks of POP3 K2 end NNTP sessions too; test 22 includes a ban.
