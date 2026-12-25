@@ -8,6 +8,8 @@ bootstrap of PoPT with its window in one process. Only what core and window must
 - end: the ports held closed (command port.block_all), the last core rounds for the commands sent at closing
   (at most LAST_ROUNDS rounds and LAST_ROUNDS_S seconds, then on in any case), the sound closed, close_popt in
   its own thread
+- no UI client (its making failed): the config save the window declined is requested of the live config here,
+  so no setting gets lost (KOORDINATION>GUI-181)
 
 Everything else of the window goes over the client (gui/guiMain/ui_access). tests/test_gui_core_boot holds the
 handler names used here to BOOT_NAMES; the S2 ratchet keeps this file at a fixed count, no exception elsewhere.
@@ -87,6 +89,12 @@ class CoreBoot:
                 logger.error(f"GUI-Main: closing: last core round failed, going on: {ex!r}", exc_info=True)
                 break
         return count
+
+    @staticmethod
+    def save_without_client():
+        """ the window has no UI client and declined a save_all (quitting): the config save must not get lost """
+        from cfg.popt_config import POPT_CFG
+        POPT_CFG.request_save()
 
     def close_sound(self):
         self._popt_handler.close_sound_PH()

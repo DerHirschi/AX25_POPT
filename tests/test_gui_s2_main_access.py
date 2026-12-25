@@ -177,7 +177,9 @@ class TestMainWindow(unittest.TestCase):
             ui_events_tk.TkUiCollector(gui, UiEvents()).handle('save_all', {})
             rs.assert_not_called()
             gui.add_save_all_data_task = lambda: False
-            del gui.ui_client                               # no UI client (its making failed): saved directly
+            del gui.ui_client                               # no UI client (its making failed): saved over core_boot
+            from gui.guiMain.core_boot import CoreBoot
+            gui.core_boot = CoreBoot(None)                  # KOORDINATION>GUI-181
             ui_events_tk.TkUiCollector(gui, UiEvents()).handle('save_all', {})
             rs.assert_called_once_with()
         self.assertEqual(client.calls, [('core.save_declined', {})])
@@ -759,8 +761,9 @@ class TestGuard(unittest.TestCase):
         found = guard.scan()
         writes = {f: c['POPT_CFG_write'] for f, c in found.items()
                   if f.startswith('gui/guiMain/') and c.get('POPT_CFG_write')}
-        # left: the last resort of the U8 collector for a window without UI client (else core.save_declined)
-        self.assertEqual(writes, {'gui/guiMain/ui_events_tk.py': 1})
+        # left: the last resort for a window without UI client (else core.save_declined), in core_boot since
+        # KOORDINATION>GUI-181 - the one place of the window with the live core
+        self.assertEqual(writes, {'gui/guiMain/core_boot.py': 1})
 
 
 if __name__ == '__main__':

@@ -237,9 +237,13 @@ class TkUiCollector:
             if client_of(self._gui) is not None:
                 core_call(self._gui, 'core.save_declined')
             else:
-                # a window without UI client (its making failed): the save must not get lost
-                from cfg.popt_config import POPT_CFG
-                POPT_CFG.request_save()
+                # a window without UI client (its making failed): the save must not get lost - over core_boot, the
+                # one place of the window with the live core (KOORDINATION>GUI-181)
+                boot = getattr(self._gui, 'core_boot', None)
+                if boot is not None:
+                    boot.save_without_client()
+                else:
+                    logger.error("UI events: no UI client and no core: the config save requested by the core is lost")
 
     def _ev_job_done(self, f: dict):
         """ the result of a command the window waits for (core_call_then); the others it does not show """

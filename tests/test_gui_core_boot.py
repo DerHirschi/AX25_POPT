@@ -20,8 +20,9 @@ from gui.guiMain import guiMain
 from gui.guiMain.ui_events_tk import TkUiCollector
 
 BOOT_FILE = 'gui/guiMain/core_boot.py'
-# the fixed cap of the S2 ratchet for core_boot.py: the BOOT_NAMES and the client / close thread handed the handler
-BOOT_CAP = {'live_handed': 3, 'popt_handler': 7}
+# the fixed cap of the S2 ratchet for core_boot.py: the BOOT_NAMES, the client / close thread handed the handler and
+# the config save of a window without UI client (KOORDINATION>GUI-181)
+BOOT_CAP = {'POPT_CFG_write': 1, 'live_handed': 3, 'popt_handler': 7}
 
 
 class Core:
@@ -109,6 +110,24 @@ class TestCoreBoot(unittest.TestCase):
         with self.assertLogs('PoPT', level='ERROR') as logs:
             self.assertEqual(cb.CoreBoot(core).last_rounds(lambda: False), 1)
         self.assertIn('broken', '\n'.join(logs.output))
+
+    def test_save_without_client(self):
+        with mock.patch('cfg.popt_config.POPT_CFG.request_save') as save:
+            cb.CoreBoot(Core()).save_without_client()
+        save.assert_called_once_with()
+
+    def test_window_without_client_saves_over_core_boot(self):
+        """ save_all declined (quitting), no UI client: the save goes to core_boot, nothing is lost """
+        from gui.guiMain.ui_events_tk import TkUiCollector
+        boot = mock.Mock()
+        gui = SimpleNamespace(ui_client=None, core_boot=boot, add_save_all_data_task=lambda: False)
+        collector = TkUiCollector.__new__(TkUiCollector)
+        collector._gui = gui
+        collector._ev_save_all({})
+        boot.save_without_client.assert_called_once_with()
+        gui.core_boot = None
+        with self.assertLogs('PoPT', level='ERROR'):
+            collector._ev_save_all({})
 
     def test_close_popt_in_its_own_thread(self):
         core = Core()

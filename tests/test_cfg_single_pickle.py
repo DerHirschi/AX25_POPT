@@ -94,7 +94,9 @@ class SavePoptDataTest(unittest.TestCase):
         self.assertEqual(self.calls, ['save'])
 
     def test_older_gui_without_answer_core_saves(self):
-        gui = SimpleNamespace(add_save_all_data_task=lambda: None)
+        # no UI client: the save goes over the window's core_boot (KOORDINATION>GUI-181)
+        from gui.guiMain.core_boot import CoreBoot
+        gui = SimpleNamespace(add_save_all_data_task=lambda: None, core_boot=CoreBoot(None))
         self.autosave(gui)
         self.assertEqual(self.calls, ['save'])
 
