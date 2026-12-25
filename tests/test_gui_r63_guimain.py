@@ -42,15 +42,14 @@ class TestMainWindowWithoutAprsAis(unittest.TestCase):
 
 
 class TestHandlerOnlyInCoreBoot(unittest.TestCase):
-    """ R64 S2 step 2: the main window keeps no handler of its own; get_PH_mainGUI() (for the windows of other
-        areas not moved yet) gives core_boot's """
+    """ R64 S2 step 2: the main window keeps no handler of its own; R65 step 3: get_PH_mainGUI() and
+        core_boot.core are gone - no window takes the live core any more """
 
-    def test_get_ph_from_core_boot(self):
+    def test_main_window_hands_out_no_core(self):
         from gui.guiMain.core_boot import CoreBoot
         from gui.guiMain.guiMain import PoPT_GUI_Main
-        core = object()
-        win = SimpleNamespace(core_boot=CoreBoot(core))
-        self.assertIs(PoPT_GUI_Main.get_PH_mainGUI(win), core)
+        self.assertFalse(hasattr(PoPT_GUI_Main, 'get_PH_mainGUI'))
+        self.assertFalse(hasattr(CoreBoot, 'core'))
 
     def test_who_still_asks_the_live_core(self):
         """ R64: only the windows whose facades are with their owners (KOORDINATION R64 step 3); the route audit
@@ -64,8 +63,8 @@ class TestHandlerOnlyInCoreBoot(unittest.TestCase):
                     if 'get_PH_mainGUI' in fh.read():
                         users.add(os.path.relpath(path, ROOT).replace(os.sep, '/'))
         # RoutingWindow (NETROM-121), the planner's rules tab (automation.rules_*) and the converse window
-        # (converse.*) no longer take it (R64)
-        self.assertEqual(users, {'gui/guiMain/guiMain.py', 'gui/guiMain/core_boot.py'})
+        # (converse.*) no longer take it (R64); R65: the main window has no get_PH_mainGUI() at all
+        self.assertEqual(users, set())
 
     def test_no_handler_attribute(self):
         with open(os.path.join(ROOT, 'gui', 'guiMain', 'guiMain.py'), encoding='utf-8') as fh:

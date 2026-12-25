@@ -70,7 +70,7 @@ class TestCoreBoot(unittest.TestCase):
         core.end = True
         self.assertTrue(boot.ended())
         self.assertEqual(core.calls, [('set_gui', 'win'), ('round',)])
-        self.assertIs(boot.core, core)
+        self.assertFalse(hasattr(boot, 'core'))      # R65: the handler is never handed out (get_PH_mainGUI gone)
 
     def test_a_core_without_them(self):
         boot = cb.CoreBoot(SimpleNamespace())

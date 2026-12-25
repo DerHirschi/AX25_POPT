@@ -1398,11 +1398,6 @@ class PoPT_GUI_Main(GuiAlarmMixin):
             self.mon_port_on_vars[port_id] = var
         return var
 
-    def get_PH_mainGUI(self):
-        """ the live core for the windows of other areas not moved to the facade yet (routing, converse, planner
-            rules; KOORDINATION R64) - it lives in core_boot only (R64 S2) """
-        return self.core_boot.core
-
     def get_ais_mon_gui(self):
         return self.toplevel_manager.aprs_mon_win
 
