@@ -27,7 +27,7 @@ class TestNotifyFits(TmpDataDirMixin, unittest.TestCase):
         self.cfg = Main_CFG()
         self._patches = [patch('gui.settings.guiNotifySettings.POPT_CFG', self.cfg),
                          patch('gui.settings.settings_base.POPT_CFG', self.cfg),
-                         patch('gui.settings.guiNotifySettings._hub', lambda: None)]
+                         patch('gui.settings.guiNotifySettings._ask_status', lambda win: None)]
         for p in self._patches:
             p.start()
         self.top, self.tab = self.rebuild(*ROOMS[0])

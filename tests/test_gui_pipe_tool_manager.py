@@ -281,8 +281,8 @@ class TestProblemText(unittest.TestCase):
         import inspect
         import re
         from cfg.string_tab_mon import STR_TABLE_MON
-        from core import pipe_manager
-        src = inspect.getsource(pipe_manager)
+        from core import pipe_manager, pipe_model
+        src = inspect.getsource(pipe_manager) + inspect.getsource(pipe_model)    # the checks: pipe_model (R61)
         keys = set(re.findall(r"'(pipe_(?:err|warn)_[a-z_]+)'", src))
         self.assertIn('pipe_err_call', keys)
         for key in keys:
