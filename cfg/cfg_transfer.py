@@ -92,6 +92,9 @@ NOT_EXPORTED_SUBKEYS = {
 # (bbs/bbs_cfg_check.RUNTIME_PARTNER_FIELDS); a copy from another host must neither set nor reset it.
 NOT_EXPORTED_PATHS = {
     'bbs_main': (('fwd_bbs_cfg', '*', 'l4_hint_sent'), ('fwd_bbs_cfg', '*', 'self_loop_hint')),
+    # BBS mail servers: the listen address and the TLS key/cert paths are this computer's (as aprs_srv bind/allow,
+    # R17 SOLL-5); an import keeps the local values anyway (LOCAL_FIELDS, CONFIG>KOORDINATION F1 for BBS-126)
+    'bbs_mail_servers': (('pop3', 'bind'), ('pop3', 'tls_cert'), ('pop3', 'tls_key')),
 }
 # Sections whose changes only take effect after a restart of PoPT.
 RESTART_SECTIONS = frozenset(('stations', 'ports', 'dualport', 'mcast', 'routing', 'database', 'web', 'extproc'))
