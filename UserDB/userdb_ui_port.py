@@ -24,6 +24,9 @@ The User-DB window (Fern-S2 order 7; all local_only, the window asks the sysop b
     command userdb.entry_new(call) / entry_delete(calls) / copy_from_sysop(call, sysop) / save(distances)
     command userdb.prp_password_set, telnet_access_set, telnet_password_clear, sysweb_access_set,
             sysweb_password_clear             (admin; the error key of the rights manager in job_done.error)
+    query userdb.mail_state(call)             mail access: {access, pw_set, pw_date}, never the hash (admin)
+    command userdb.mail_access_set(call, on) / mail_pw_set(call, password) / mail_pw_clear(call)
+    query userdb.mail_check(call, password)   the mail login check, True/False (admin, slow)
 
 The queries above the window part only read and never make an entry. Tk-free.
 """
@@ -637,3 +640,43 @@ def _net_seen(core, call):
         (a hidden alias shown) """
     from core.net_inventory.seen import net_seen_line
     return net_seen_line(core, _call(call), sysop=True)
+
+
+# -- mail servers (POP3; doc/protokolle/bbs_pop3.md 6.8, 6.9, 6.16; KOORDINATION>USERDB-68): UserDB/mail_access
+@query('userdb.mail_state', role='admin', args={'call': str}, local_only=True)
+def _mail_state(core, call):
+    """ {access, pw_set, pw_date} of the base call - "set / not set", never the hash """
+    from UserDB.mail_access import mail_state
+    return mail_state(core.get_userDB(), _call(call))
+
+
+@command('userdb.mail_access_set', role='admin', local_only=True, args={'call': str, 'on': bool})
+def _mail_access_set(core, call, on):
+    """ mail access on/off; off is saved at once and ends the running mail sessions of the call """
+    from UserDB.mail_access import set_mail_access
+    error = set_mail_access(core.get_userDB(), _call(call), bool(on), by='gui')
+    if error:
+        raise JobFailed(error)
+
+
+@command('userdb.mail_pw_set', role='admin', local_only=True, slow=True, args={'call': str, 'password': str})
+def _mail_pw_set(core, call, password):
+    """ the mail password (8..64, stored as PBKDF2 hash only; a replaced one ends the sessions); error key """
+    from UserDB.mail_access import set_mail_pw
+    error = set_mail_pw(core.get_userDB(), _call(call), password, by='gui')
+    if error:
+        raise JobFailed(error)
+
+
+@command('userdb.mail_pw_clear', role='admin', local_only=True, args={'call': str})
+def _mail_pw_clear(core, call):
+    """ removes the mail password (saved at once, the sessions end) """
+    from UserDB.mail_access import clear_mail_pw
+    clear_mail_pw(core.get_userDB(), _call(call), by='gui')
+
+
+@query('userdb.mail_check', role='admin', args={'call': str, 'password': str}, local_only=True, slow=True)
+def _mail_check(core, call, password):
+    """ True if call may log in to the mail servers with password (access on, not blocked, hash matches) """
+    from UserDB.mail_access import check_mail_login
+    return bool(check_mail_login(core.get_userDB(), _call(call), password))
