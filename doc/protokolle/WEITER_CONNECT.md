@@ -191,7 +191,10 @@ When an answer is taken (3.1 step 2 or 3.3):
   (`FWD_TYPED_WINDOW_S`). Output of our CLI (`note_tx_gap`) opens none.
 - In it, without an expectation (3.1), a `connected to` answer (2.1) is taken without a destination check, but only
   when the current hop is a node the sysop set: user DB TYP `NODE` with source `M`, unchanged since (meta crc). A hop
-  that is itself unproven never counts; a type learned from a station ident never counts.
+  taken from a node's line (alias, short command: `call_by_alias`) never counts; a type learned from a station
+  ident never counts. A `reconnected to` back to a hop we proved ourselves (its stored `call_by_alias` is False;
+  a hop entry without it counts as unproven) does: 'm', 'B', 'm' at a node works (SECURITY>CORE-35). The call
+  stays unproven for SYS auto login and CLI rights (`call_by_reconnect`, 3.3); a reconnect uses the window up.
 - The call is always unproven (`call_by_alias`, 3.4): no SYS auto login, CLI rights as a stranger, user DB type
   unconfirmed. The previous hop goes on the stack (3.3). Logbook line with `(unbestätigt)`; INFO log line with the
   call through `safe_text`. The channel state carries `call_unproven` for the window (DEV-GUI).

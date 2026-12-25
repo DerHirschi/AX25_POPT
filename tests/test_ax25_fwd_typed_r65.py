@@ -186,11 +186,68 @@ class TestNodeHop(_Base):
     def test_unproven_hop_never_counts(self):
         self.check(node_ent(), False, call_by_alias=True)
         self.setUp()
-        self.check(node_ent(), False, call_by_reconnect=True)
+        self.check(node_ent(), False, call_by_alias=None)
+
+    def test_reconnect_to_a_proven_hop_counts(self):
+        self.check(node_ent(), True, call_by_reconnect=True)
 
     def test_hop_is_node_direct(self):
         self.assertTrue(hop_is_node(SimpleNamespace(user_db_ent=node_ent())))
         self.assertFalse(hop_is_node(SimpleNamespace(user_db_ent=node_ent(src='I'))))
+
+
+class TestReconnectThenTyped(_Base):
+    """ 'm', 'B', 'm' at a node (Testwache, SECURITY>CORE-35) """
+
+    def m(self, answer=ANSWER):
+        self.send(b'm\r')
+        with self.assertLogs('PoPT', 'INFO'):
+            self.assertTrue(self.rx(answer))
+
+    def back(self, line=b'*** reconnected to MD6NOD\r'):
+        self.send(b'B\r')
+        self.assertTrue(self.rx(line))
+        self.conn.user_db_ent = node_ent()          # _set_user_db_ent (a mock here) loads the node entry again
+
+    def test_m_b_m(self):
+        self.m()
+        self.back()
+        self.assertTrue(self.conn.call_unproven if hasattr(self.conn, 'call_unproven') else
+                        self.conn.call_by_reconnect)
+        self.assertIs(self.conn.call_by_alias, False)
+        self.m()
+        self.assertEqual(self.conn.to_call_str, 'MD6BBS')
+        self.assertIs(self.conn.call_by_alias, True)
+
+    def test_chain_l2_typed_reconnect_l2(self):
+        """ L2 hop A (MD6NOD), typed hop B (MD6BBS, itself a sysop NODE), C by a connect command, back to B: B is
+            unproven """
+        self.m()
+        self.conn.user_db_ent = node_ent()          # B is a node of the sysop too
+        self.send(b'C MD7XXX\r')
+        self.assertTrue(self.rx(b'*** Connected to MD7XXX\r'))
+        self.back(b'*** reconnected to MD6BBS\r')
+        self.assertEqual(self.conn.to_call_str, 'MD6BBS')
+        self.assertIs(self.conn.call_by_alias, True)
+        self.send(b'm\r')
+        self.assertFalse(self.rx(b'*** Connected to MD7YYY\r'))     # Gegenprobe: a typed hop never counts
+        self.back()
+        self.assertEqual(self.conn.to_call_str, 'MD6NOD')
+        self.m()                                    # back on the L2 hop A: works again
+        self.assertEqual(self.conn.to_call_str, 'MD6BBS')
+
+    def test_hop_entry_without_state_is_unproven(self):
+        fwd_state(self.conn).hops.append(('MD6NOD', ''))
+        self.conn.to_call_str = 'MD6BBS'
+        self.assertTrue(self.rx(b'*** reconnected to MD6NOD\r'))
+        self.assertIs(self.conn.call_by_alias, True)
+
+    def test_reconnect_uses_the_window_up(self):
+        self.m()
+        self.send(b'B\r')
+        self.rx(b'*** reconnected to MD6NOD\r')
+        self.conn.user_db_ent = node_ent()
+        self.assertFalse(self.rx(b'*** Connected to MD7XXX\r'))
 
 
 class TestProgressLine(unittest.TestCase):

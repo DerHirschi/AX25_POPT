@@ -187,9 +187,10 @@ def _busy_args(reason, on, call: str):
 
 def hop_is_node(conn) -> bool:
     """ fwd_connect 6.: the current hop of the link is a node the sysop set: user DB TYP NODE of source M, the value
-        unchanged since (meta crc). Never a hop that is itself unproven, never a type learned from a station ident
-        (Security SECURITY>CORE-33) """
-    if getattr(conn, 'call_by_alias', False) is True or getattr(conn, 'call_by_reconnect', False) is True:
+        unchanged since (meta crc). Never a hop taken from a node's line (alias, short command: call_by_alias), never
+        a type learned from a station ident (Security SECURITY>CORE-33). A 'reconnected to' back to a hop we proved
+        ourselves counts (its stored call_by_alias is False: 'm', 'B', 'm' at a node, SECURITY>CORE-35) """
+    if getattr(conn, 'call_by_alias', False) is not False:
         return False
     ent = getattr(conn, 'user_db_ent', None)
     typ = getattr(ent, 'TYP', '')
@@ -3894,8 +3895,10 @@ class AX25Conn:
                     logger.debug(f"Conn {uid}: '{tmp_line}' ignored, {call} was no hop below on this link")
                     continue
                 call, alias = hop[0], hop[1]   # MUSS AX25-36, PP AX25-50: the stored hop and its alias
-                unproven = bool(hop[2]) if len(hop) > 2 else False
+                # SECURITY>CORE-35 SOLL: a hop entry without its state counts as unproven
+                unproven = hop[2] is not False if len(hop) > 2 else True
                 reconnect = True
+                fwd.typed_used()                # CORE-35 KANN: the reconnect is the answer to the line before it
             else:
                 expect = fwd.expecting(now)
                 if expect is None:
