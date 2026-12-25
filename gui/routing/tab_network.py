@@ -12,7 +12,7 @@ import tkinter as tk
 from tkinter import ttk
 
 from cfg.popt_config import POPT_CFG
-from gui.guiMain.ui_access import core_query, gui_cfg_merge
+from gui.guiMain.ui_access import core_query, gui_cfg_merge, mirror_of
 from fnc.str_fnc import get_strTab
 from gui.gui_classes.guiCL_bind import trace_owned
 from gui.routing import node_menu
@@ -257,10 +257,19 @@ class NetworkTab(ttk.Frame):
         place = self._place(call)
         pos = (float(place[0]), float(place[1])) if place and (place[0] or place[1]) else None
         if pos is None and self._net is not None and call == self._net.own:
-            ais = POPT_CFG.get_CFG_aprs_ais()
-            if ais.get('ais_lat') or ais.get('ais_lon'):
-                pos = (float(ais.get('ais_lat', 0.0)), float(ais.get('ais_lon', 0.0)))
+            lat, lon = self._own_lat_lon()
+            if lat or lon:
+                pos = (lat, lon)
         return pos
+
+    def _own_lat_lon(self) -> tuple:
+        """ own position from the aprs_ais mirror: only lat and lon are read (the area also holds the APRS-IS
+        login - nothing else of it is kept, shown or logged) """
+        ais = mirror_of(self._win).get_CFG_aprs_ais() or {}
+        try:
+            return float(ais.get('ais_lat') or 0.0), float(ais.get('ais_lon') or 0.0)
+        except (TypeError, ValueError):
+            return 0.0, 0.0
 
     def _locator(self, call: str) -> str:
         place = self._place(call)
@@ -526,8 +535,7 @@ class NetworkTab(ttk.Frame):
         from gui.MapView.tkMapView_override import SafeTkinterMapView
         self._map = SafeTkinterMapView(root_win=self, master=self._map_f, corner_radius=0)
         self._map.pack(fill=tk.BOTH, expand=True)
-        ais = POPT_CFG.get_CFG_aprs_ais()
-        self._map.set_position(ais.get('ais_lat', 0.0), ais.get('ais_lon', 0.0))
+        self._map.set_position(*self._own_lat_lon())
         self._map.set_zoom(6)
         self._layer = NetworkMapLayer(self._map, map_palette(), on_click=self._select)
 

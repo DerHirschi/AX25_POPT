@@ -12,6 +12,7 @@ import tkinter as tk
 from tkinter import ttk, messagebox
 
 from cfg.popt_config import POPT_CFG
+from gui.guiMain.ui_access import mirror_of
 from core.routing.bridge import CLASSES
 from core.routing.config import get_node_stations, get_own_calls, resolve_node_call, normalize_routing_cfg, norm_alias, \
     LOCAL_LINK_TYPES, AUTO_LIMITS, BEACON_LIMITS, get_station_ports, normalize_auto_cfg, getNew_link_cfg, \
@@ -97,10 +98,11 @@ class ConfigTab(ttk.Frame):
         super().__init__(master)
         self._getTabStr = lambda str_k: get_strTab(str_k, POPT_CFG.get_guiCFG_language())
         self._win = window
+        self._mcfg = mirror_of(window)      # config reads: versioned copies over the facade (R63)
         s = self._getTabStr
-        self._base = POPT_CFG.get_routing_cfg()
+        self._base = self._mcfg.get_routing_cfg()
         self._cfg = copy.deepcopy(self._base)
-        self._audit_base = am.load(POPT_CFG)     # route audit thresholds (own config key, NETROM-92)
+        self._audit_base = am.load(self._mcfg)     # route audit thresholds (own config key, NETROM-92)
         self._dirty = False
         self._loading = False
         self._next_external = 0.0
@@ -163,7 +165,7 @@ class ConfigTab(ttk.Frame):
         param_tip(pt.NODE['enabled'], enabled)
         call_label = ttk.Label(node, text=s('rt_lbl_node_call'))
         call_label.grid(row=0, column=1, padx=(16, 2))
-        self._node_call = ttk.Combobox(node, state='readonly', width=10, values=get_node_stations(POPT_CFG))
+        self._node_call = ttk.Combobox(node, state='readonly', width=10, values=get_node_stations(self._mcfg))
         self._node_call.grid(row=0, column=2)
         param_tip(pt.NODE['node_call'], call_label, self._node_call)
         self._node_call.bind('<<ComboboxSelected>>',
@@ -175,7 +177,7 @@ class ConfigTab(ttk.Frame):
         alias_entry.grid(row=0, column=4)
         param_tip(pt.NODE['alias'], alias_label, alias_entry)
         trace_owned(self, self._alias, 'write', lambda *_a: self._mark())
-        if not get_node_stations(POPT_CFG):
+        if not get_node_stations(self._mcfg):
             ttk.Label(node, text=s('rt_hint_no_node_station')).grid(row=1, column=0, columnspan=5, sticky='w')
         if self._cfg.get('migrated_from'):
             ttk.Label(node, text=s('rt_hint_migrated')).grid(row=2, column=0, columnspan=5, sticky='w')
@@ -552,7 +554,7 @@ class ConfigTab(ttk.Frame):
             trace_owned(self, hold, 'write', lambda *_a: self._mark())
             spin = ttk.Spinbox(ports, from_=0, to=CTEXT_HOLD_MAX, textvariable=hold, width=4)
             spin.grid(row=index, column=3, padx=(6, 2))
-            std = ctext_hold_default(POPT_CFG.get_port_CFG_fm_id(port_id) or {})
+            std = ctext_hold_default(self._mcfg.get_port_CFG_fm_id(port_id) or {})
             ttk.Label(ports, text=s('rt_auto_ctext_hold_std').format(std)).grid(row=index, column=4, sticky='w')
             param_tip(pt.AUTO_HOLD, spin)
             self._auto_holds[port_id] = hold
@@ -595,7 +597,7 @@ class ConfigTab(ttk.Frame):
         """Only ports of the node call are offered; a port that is set elsewhere stays
         changeable (to switch it off) and is marked."""
         s = self._getTabStr
-        node_ports = set(get_station_ports(POPT_CFG, self._node_call.get()))
+        node_ports = set(get_station_ports(self._mcfg, self._node_call.get()))
         for port_id, (box, note) in self._auto_modes.items():
             mode = box.current()
             if port_id in node_ports:
@@ -626,7 +628,7 @@ class ConfigTab(ttk.Frame):
         cfg = self._cfg
         ip_cfg = cfg.get('ip') or getNew_ip_cfg()
         self._enabled.set(cfg['enabled'])
-        self._node_call.set(resolve_node_call(POPT_CFG, cfg) or cfg.get('node_call', ''))
+        self._node_call.set(resolve_node_call(self._mcfg, cfg) or cfg.get('node_call', ''))
         self._alias.set(cfg['alias'])
         for key, var in self._params.items():
             var.set(str(cfg['params'].get(key, '')))
@@ -694,7 +696,7 @@ class ConfigTab(ttk.Frame):
         node_call = self._node_call.get()
         local = {item['call']: item for item in self._cfg['local']}
         rows = []
-        for call, stat in sorted(POPT_CFG.get_stat_CFGs().items()):
+        for call, stat in sorted(self._mcfg.get_stat_CFGs().items()):
             if call == node_call:
                 continue
             item = local.get(call)
@@ -802,7 +804,7 @@ class ConfigTab(ttk.Frame):
         if now < self._next_external or 'disabled' in self._save_btn.state():
             return False                # throttled, or our own save is running
         self._next_external = now + EXTERNAL_CHECK
-        stored = POPT_CFG.get_routing_cfg()
+        stored = self._mcfg.get_routing_cfg()
         if stored == self._base or stored == self._external_seen:
             return False
         self._take_external(stored)
@@ -844,9 +846,9 @@ class ConfigTab(ttk.Frame):
 
     def _run_check(self, extra: list | None = None):
         draft = self._collect()
-        problems = validate(draft, ports=set(self._win.port_choices()), node_stations=get_node_stations(POPT_CFG),
-                            node_ports=get_station_ports(POPT_CFG, draft.get('node_call', '')),
-                            own_locator=POPT_CFG.get_guiCFG_locator(), own_calls=get_own_calls(POPT_CFG))
+        problems = validate(draft, ports=set(self._win.port_choices()), node_stations=get_node_stations(self._mcfg),
+                            node_ports=get_station_ports(self._mcfg, draft.get('node_call', '')),
+                            own_locator=POPT_CFG.get_guiCFG_locator(), own_calls=get_own_calls(self._mcfg))
         text = self._check
         text.configure(state=tk.NORMAL)
         text.delete('1.0', tk.END)
@@ -1077,8 +1079,8 @@ class ConfigTab(ttk.Frame):
 
     def _reload(self):
         self._external_seen = None
-        self._base = POPT_CFG.get_routing_cfg()
+        self._base = self._mcfg.get_routing_cfg()
         self._cfg = copy.deepcopy(self._base)
-        self._audit_base = am.load(POPT_CFG)
+        self._audit_base = am.load(self._mcfg)
         self._fill_all()
         self._state.configure(text='')
