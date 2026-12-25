@@ -23,7 +23,6 @@
 """
 import copy
 import logging
-import random
 import threading
 import time
 from collections import deque
@@ -62,6 +61,9 @@ MH_BACKLOG_WARN       = 2000
 MH_TASK_BUDGET_BACKLOG_S = 0.4
 
 
+NETPLAN_HOPS_PER_NODE = 64     # netplan: hops kept per node (the newest; Pacman review P1, STATISTIK-76)
+NETPLAN_NODES_PER_PORT = 1000  # ... nodes per port
+NETPLAN_NODES_TOTAL = 5000     # ... nodes over all ports
 _NODB_CAP_WARNED = []          # once per program run: the cap without database dropped entries
 
 
@@ -139,6 +141,46 @@ class FrameQueue:
         return n
 
 
+def netplan_merge(old: list, hops) -> tuple:
+    """ the hop list of a netplan node with hops merged in: each once, order of the first sighting, the newest
+        NETPLAN_HOPS_PER_NODE -> (list, new hops, hops cut) """
+    out = list(old)
+    seen = set(out)
+    n_new = 0
+    for hop in hops or ():
+        if hop not in seen:
+            seen.add(hop)
+            out.append(hop)
+            n_new += 1
+    cut = max(0, len(out) - NETPLAN_HOPS_PER_NODE)
+    return out[cut:], n_new, cut
+
+
+def netplan_normalize(data) -> tuple:
+    """ a stored netplan (also of older versions: one list per grown hop list, without limits) as
+        {port_id: {node: [[hop, ...]]}} within the limits -> (netplan, hops/nodes dropped) """
+    out, dropped, total = {}, 0, 0
+    for port_id, nodes in (data or {}).items() if isinstance(data, dict) else ():
+        if not isinstance(nodes, dict):
+            continue
+        port = {}
+        for node, paths in nodes.items():
+            if not isinstance(paths, (list, tuple)):
+                continue
+            if len(port) >= NETPLAN_NODES_PER_PORT or total >= NETPLAN_NODES_TOTAL:
+                dropped += 1
+                continue
+            merged = []
+            for path in paths:
+                if isinstance(path, (list, tuple)):
+                    merged, _n, cut = netplan_merge(merged, [h for h in path if isinstance(h, str)])
+                    dropped += cut
+            port[node] = [merged]
+            total += 1
+        out[port_id] = port
+    return out, dropped
+
+
 class MH(MHList):
     conn_hist_nodb_max = CONN_HIST_NODB_MAX     # without database: most connection history entries kept
     conn_hist_in_worker = False     # core/conn_hist_worker writes the history: mh_task leaves it out (L1)
@@ -154,8 +196,7 @@ class MH(MHList):
         logger.info("MH: loading Conn-History Data")
         self._init_conn_hist_state(POPT_CFG.get_conn_hist())
         ##################
-        # Pacman/Netplan Data
-        self._path_ch_data = LockedDict()
+        # Netplan Data
         self._path_data    = LockedDict()
         self._load_path_data()
         logger.info("MH: Init Complete")
@@ -685,61 +726,42 @@ class MH(MHList):
         POPT_CFG.set_conn_hist(hist)
 
     #########################
-    # Pacman/Netplan
+    # Netplan (the pacman paths per channel are the GUI's area gui_pacman since R57, CORE-104)
     def _load_path_data(self):
-        logger.info("MH: loading Pacman Data")
-        for ch_id, ch_data in POPT_CFG.get_pacman_data().items():
-            try:
-                path_data, last_hop, seed = ch_data
-                self._path_ch_data[ch_id] = path_data, 'HOME', seed
-            except ValueError:
-                pass
         logger.info("MH: loading Netplan Data")
-        for node, path_data in POPT_CFG.get_netplan_data().items():
-            self._path_data[node] = path_data
-
-    def save_pacman_data(self):
-        logger.info('MH: Save Pacman Data')
-        POPT_CFG.set_pacman_data(dict(self._path_ch_data))
+        data, dropped = netplan_normalize(POPT_CFG.get_netplan_data())
+        if dropped:
+            logger.info(f"MH: netplan of an older version merged, {dropped} hops/nodes over the limits dropped")
+        for port_id, nodes in data.items():
+            self._path_data[port_id] = nodes
 
     def save_netplan_data(self):
         logger.info('MH: Save Netplan Data')
         POPT_CFG.set_netplan_data(dict(self._path_data))
 
     def reset_pacman_data(self):
+        """ empties the netplan """
         self._path_data = LockedDict()
-
-    def reset_pacman_ch_data(self, ch_id: int):
-        self._path_ch_data[ch_id] = ({}, 'HOME', int(random.randint(1, 10000)))
-
-    def pacman_new_ch_seed_(self, ch_id: int):
-        path_data, last_hop, seed = self.get_pacman_ch_data(ch_id)
-        seed = random.randint(1, 10000)
-        self._path_ch_data[ch_id] = dict(path_data), str(last_hop), int(seed)
-
-    def get_pacman_ch_data(self, ch_id: int):
-        return tuple(self._path_ch_data.get(ch_id, ({}, 'HOME', int(random.randint(1, 10000)))))
 
     def get_netplan_data(self):
         return copy.deepcopy(dict(self._path_data))
 
-    def set_pacman_ch_data(self, ch_id: int, data: tuple, port_id: int or None = None):
-        self._path_ch_data[ch_id] = data
-        # NetPlan Data
-        if port_id is None:
-            return
-        self.add_netplan_paths(port_id, data[0])
-
-    def add_netplan_paths(self, port_id: int, node_tab: dict) -> int:
-        """ netplan: each {node: [hop, ...]} once per port and node (facade mh.netplan_add, GUI pacman);
-            -> number of new paths """
-        new = 0
-        for node, path in node_tab.items():
-            old_data: list = self._path_data.get(port_id, {}).get(node, [])
-            if path not in old_data:
-                old_data.append(path)
-                if port_id not in self._path_data:
-                    self._path_data[port_id] = {}
-                self._path_data[port_id][node] = old_data
-                new += 1
-        return new
+    def add_netplan_paths(self, port_id: int, node_tab: dict) -> dict:
+        """ netplan (facade mh.netplan_add, GUI pacman): {node: [hop, ...]} merged into the one hop list of the node
+            per port - each hop once, the newest NETPLAN_HOPS_PER_NODE; a new node only below the node limits.
+            -> {'added': new hops, 'dropped': hops/nodes over the limits} """
+        added = dropped = 0
+        nodes = dict(self._path_data.get(port_id, {}) or {})
+        total = sum(len(n or {}) for pid, n in self._path_data.items() if pid != port_id)
+        for node, hops in node_tab.items():
+            if node not in nodes:
+                if len(nodes) >= NETPLAN_NODES_PER_PORT or total + len(nodes) >= NETPLAN_NODES_TOTAL:
+                    dropped += 1
+                    continue
+                nodes[node] = [[]]
+            merged, n_new, n_cut = netplan_merge(nodes[node][0] if nodes[node] else [], hops)
+            nodes[node] = [merged]
+            added += n_new
+            dropped += n_cut
+        self._path_data[port_id] = nodes
+        return {'added': added, 'dropped': dropped}

@@ -283,47 +283,64 @@ class NetplanMH:
     """ the real MH netplan methods (ax25Statistics.MH) on plain dicts """
     from ax25.ax25_util.ax25Statistics import MH as _MH
     add_netplan_paths = _MH.add_netplan_paths
-    set_pacman_ch_data = _MH.set_pacman_ch_data
     get_netplan_data = _MH.get_netplan_data
 
     def __init__(self):
-        self._path_data, self._path_ch_data = {}, {}
+        self._path_data = {}
 
 
 class TestNetplanAdd(Base):
-    """ KOORDINATION>STATISTIK-74: the pacman window (gui_pacman) feeds the netplan over the facade """
+    """ KOORDINATION>STATISTIK-74/76: the pacman window (gui_pacman) feeds the netplan over the facade; one hop
+        list per node with limits (review P1), invalid entries dropped one by one (P3) """
 
     def setUp(self):
         super().setUp()
         self.mh = NetplanMH()
         self.core.get_mh = lambda: self.mh
 
-    def test_adds_each_path_once(self):
-        paths = {'md5nod': ['MD9DIG', 'MD5NOD'], 'MD6NOD': ['MD6NOD']}
-        self.assertTrue(self.cmd('mh.netplan_add', role='operator', port_id=1, paths=paths)['ok'])
-        self.assertTrue(self.cmd('mh.netplan_add', role='operator', port_id=1, paths=paths)['ok'])   # again
-        self.assertTrue(self.cmd('mh.netplan_add', role='operator', port_id=1,
-                                 paths={'MD5NOD': ['MD5NOD']})['ok'])
-        self.assertEqual(self.q('mh.netplan', port_id=1),
-                         {1: {'MD5NOD': [['MD9DIG', 'MD5NOD'], ['MD5NOD']], 'MD6NOD': [['MD6NOD']]}})
+    def add(self, port_id=1, **paths):
+        res = self.cmd('mh.netplan_add', role='operator', port_id=port_id, paths=paths)
+        self.assertTrue(res['ok'], res)
+        return res['result']
 
-    def test_same_as_set_pacman_ch_data(self):
-        # the old way (set_pacman_ch_data with port_id) and the command give the same netplan
-        old = NetplanMH()
-        old.set_pacman_ch_data(1, ({'MD5NOD': ['HOME', 'MD5NOD']}, 'MD5NOD', 7), port_id=2)
-        old.set_pacman_ch_data(1, ({'MD5NOD': ['HOME', 'MD5NOD']}, 'HOME', 7))          # no port: no netplan
-        self.assertTrue(self.cmd('mh.netplan_add', role='operator', port_id=2,
-                                 paths={'MD5NOD': ['HOME', 'MD5NOD']})['ok'])
-        self.assertEqual(self.mh.get_netplan_data(), old.get_netplan_data())
+    def test_merged_into_one_list_per_node(self):
+        self.assertEqual(self.add(md5nod=['MD9DIG', 'MD5NOD'], MD6NOD=['MD6NOD']), {'added': 3, 'dropped': 0})
+        self.assertEqual(self.add(MD5NOD=['MD9DIG', 'MD5NOD']), {'added': 0, 'dropped': 0})      # again
+        self.assertEqual(self.add(MD5NOD=['MD9DIG', 'MD5NOD', 'MD7XXX']), {'added': 1, 'dropped': 0})
+        self.assertEqual(self.q('mh.netplan', port_id=1),
+                         {1: {'MD5NOD': [['MD9DIG', 'MD5NOD', 'MD7XXX']], 'MD6NOD': [['MD6NOD']]}})
+
+    def test_growing_list_stays_linear(self):
+        # review P1: the GUI sends the growing union of a node's hops; before, each step was a list of its own
+        for n in range(1, 201):
+            self.add(MD5NOD=[f'MD{i % 9}X{i}' for i in range(max(0, n - 32), n)])
+        lists = self.mh.get_netplan_data()[1]['MD5NOD']
+        self.assertEqual(len(lists), 1)
+        from ax25.ax25_util import ax25Statistics as st
+        self.assertEqual(len(lists[0]), st.NETPLAN_HOPS_PER_NODE)
+        self.assertEqual(lists[0][-1], 'MD1X199')                                         # the newest kept
+
+    def test_node_limits(self):
+        from ax25.ax25_util import ax25Statistics as st
+        with mock.patch.object(st, 'NETPLAN_NODES_PER_PORT', 3), mock.patch.object(st, 'NETPLAN_NODES_TOTAL', 4):
+            self.assertEqual(self.add(**{f'MD{i}AAA': ['MD9DIG'] for i in range(1, 6)}),
+                             {'added': 3, 'dropped': 2})
+            self.assertEqual(self.add(port_id=2, MD1BBB=['MD9DIG'], MD2BBB=['MD9DIG']),
+                             {'added': 1, 'dropped': 1})                                  # total 4
+            self.assertEqual(self.add(MD1AAA=['MD8DIG']), {'added': 1, 'dropped': 0})    # known node: merged
+
+    def test_invalid_entries_dropped_one_by_one(self):
+        # review P3: one bad name no longer costs the other nodes of the batch
+        paths = {'MD5NOD': ['MD9DIG', 'MD 9', 'Ä1X', 5], 'MD5 NOD': ['MD9DIG'], '': ['MD9DIG'], 'X' * 17: [],
+                 'MD6NOD': 'MD6NOD', 'MD7NOD': ['MD9DIG'] * 0 + [f'MD{i % 9}H{i}' for i in range(40)]}
+        res = self.add(**paths)
+        self.assertEqual(res['dropped'], 3 + 4 + 8)          # 3 hops, 4 nodes (bad name or no list), 8 over 32 hops
+        data = self.mh.get_netplan_data()[1]
+        self.assertEqual(sorted(data), ['MD5NOD', 'MD7NOD'])
+        self.assertEqual(data['MD5NOD'], [['MD9DIG']])
+        self.assertEqual(data['MD7NOD'][0][0], 'MD8H8')                                  # the newest 32
 
     def test_refused(self):
-        bad = [dict(port_id=-1, paths={}), dict(port_id=1, paths={'MD5NOD': 'MD5NOD'}),
-               dict(port_id=1, paths={'MD5NOD': [5]}), dict(port_id=1, paths={'': ['MD5NOD']}),
-               dict(port_id=1, paths={'MD5 NOD': ['MD5NOD']}), dict(port_id=1, paths={'MD5NOD': ['Ä1X']}),
-               dict(port_id=1, paths={'X' * 17: []}),
-               dict(port_id=1, paths={f'MD{i}N': [] for i in range(mp.NETPLAN_NODES_MAX + 1)}),
-               dict(port_id=1, paths={'MD5NOD': ['MD9DIG'] * (mp.NETPLAN_HOPS_MAX + 1)}),
-               dict(port_id='1', paths={})]
         from core.ui_port.commands import CommandRefused
 
         def refused(role='operator', **args):
@@ -331,12 +348,40 @@ class TestNetplanAdd(Base):
                 return not self.cmd('mh.netplan_add', role=role, **args)['ok']
             except CommandRefused:
                 return True
-        for args in bad:
+        for args in (dict(port_id=-1, paths={}), dict(port_id='1', paths={}), dict(port_id=1, paths=[]),
+                     dict(port_id=1, paths={f'MD{i}N': [] for i in range(mp.NETPLAN_NODES_MAX + 1)})):
             self.assertTrue(refused(**args), args)
         self.assertEqual(self.mh.get_netplan_data(), {})
         self.assertTrue(refused(role='viewer', port_id=1, paths={}))
         self.core.get_mh = lambda: None
-        self.assertFalse(self.cmd('mh.netplan_add', role='operator', port_id=1, paths={})['ok'])
+        self.assertTrue(refused(port_id=1, paths={'MD5NOD': []}))
+
+
+class TestNetplanLoad(unittest.TestCase):
+    """ review P1: a netplan of an older version (one list per grown hop list) is merged and capped at loading """
+
+    def test_old_pickle_merged_and_capped(self):
+        from ax25.ax25_util import ax25Statistics as st
+        grown = [[f'MD{i % 9}X{j}' for j in range(n)] for n in range(1, 101) for i in (n,)]
+        old = {1: {'MD5NOD': grown, 'MD6NOD': [['MD6NOD'], ('MD9DIG', 'MD6NOD'), 'bad', [5, 'MD7DIG']],
+                   'BAD': 'x'}, 2: 'x'}
+        data, dropped = st.netplan_normalize(old)
+        self.assertEqual(set(data), {1})
+        self.assertEqual(len(data[1]['MD5NOD']), 1)
+        self.assertEqual(len(data[1]['MD5NOD'][0]), st.NETPLAN_HOPS_PER_NODE)
+        self.assertEqual(data[1]['MD6NOD'], [['MD6NOD', 'MD9DIG', 'MD7DIG']])
+        self.assertNotIn('BAD', data[1])
+        self.assertGreater(dropped, 0)
+        with mock.patch.object(st, 'NETPLAN_NODES_TOTAL', 1):
+            self.assertEqual(len(st.netplan_normalize(old)[0][1]), 1)
+
+    def test_load_uses_it(self):
+        from ax25.ax25_util import ax25Statistics as st
+        mh = SimpleNamespace(_path_data={})
+        with mock.patch.object(st.POPT_CFG, 'get_netplan_data',
+                               return_value={1: {'MD5NOD': [['MD9DIG'], ['MD9DIG', 'MD5NOD']]}}):
+            st.MH._load_path_data(mh)
+        self.assertEqual(mh._path_data, {1: {'MD5NOD': [['MD9DIG', 'MD5NOD']]}})
 
 
 class TestPlots(Base):

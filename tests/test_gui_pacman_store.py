@@ -227,11 +227,10 @@ class TestNetplanContract(_Tk):
             self.skipTest('mh.netplan_add (DEV-Statistik d688d5faf) not in this tree')
 
         class Netplan:
-            add_netplan_paths, set_pacman_ch_data = MH.add_netplan_paths, MH.set_pacman_ch_data
-            get_netplan_data = MH.get_netplan_data
+            add_netplan_paths, get_netplan_data = MH.add_netplan_paths, MH.get_netplan_data
 
             def __init__(self):
-                self._path_data, self._path_ch_data = {}, {}
+                self._path_data = {}
         old, new = Netplan(), Netplan()
         cmd, core, sent = COMMANDS['mh.netplan_add'], SimpleNamespace(get_mh=lambda: new), []
         tab = self.tab(stored={})
@@ -240,7 +239,8 @@ class TestNetplanContract(_Tk):
         def old_change_node(ch_id, node, port_id):        # what the tab did until R57, after its own change
             if not change(ch_id=ch_id, node=node, port_id=port_id):
                 return False
-            old.set_pacman_ch_data(ch_id, tab._get_ch_data(ch_id), port_id=port_id)
+            # as set_pacman_ch_data(..., port_id) did; it is gone from the core since STATISTIK-76 (review P10)
+            old.add_netplan_paths(port_id, tab._get_ch_data(ch_id)[0])
             return True
         tab.change_node = old_change_node
         events = [('MD3BBB', 1, 2, ['MD2AAA']), ('MD4CCC', 1, 2, []), ('MD2AAA', 3, 2, []),
