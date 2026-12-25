@@ -37,7 +37,9 @@ def mirror_of(owner):
         if isinstance(mirror, CfgMirror):
             return mirror
     if not _LOCAL_MIRROR:
-        _LOCAL_MIRROR.append(CfgMirror())
+        # no cache (as CfgMirror documents for a window without the main window): its config may change without a
+        # new area version - a test patching a getter got the copy of an earlier test (R65)
+        _LOCAL_MIRROR.append(CfgMirror(cache=False))
     return _LOCAL_MIRROR[0]
 
 
