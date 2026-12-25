@@ -122,7 +122,7 @@ class TestCompSet(_Base):
                 mock.patch.object(self.conn.comp, 'stop', return_value='') as stop:
             self._call(ch_id=1, on=True, family='top')
             self._call(ch_id=1, on=False)
-        start.assert_called_once_with('top', force=False)
+        start.assert_called_once_with('top', force=False, refuse_busy=True)
         stop.assert_called_once_with()
 
     def test_no_connection(self):
@@ -249,6 +249,56 @@ class TestSwitchRace(unittest.TestCase):
         self.assertFalse(waited)
         self.assertNotIn(b'//COMP 1', frame)            # the race: a packed frame before the announcement
         self.assertNotEqual(frame, b'hello\r')
+
+
+def _free_elsewhere(lock) -> bool:
+    """ can another thread take the lock now """
+    got = []
+
+    def take():
+        if lock.acquire(blocking=False):
+            got.append(True)
+            lock.release()
+    th = threading.Thread(target=take)
+    th.start()
+    th.join(1.0)
+    return bool(got)
+
+
+class TestLockKann(unittest.TestCase):
+    """ Security KANN (PRIO 92a): busy check and switch under one lock; notices only after the lock is free """
+
+    def test_busy_checked_under_the_lock(self):
+        comp = _conn().comp
+        seen = []
+        comp._busy = lambda: seen.append(_free_elsewhere(comp._lock)) or False
+        self.assertEqual(comp.start('sp', refuse_busy=True), '')
+        self.assertEqual(seen, [False])                 # held by the switch while busy was asked
+
+    def test_counter_busy_refuses_and_cli_path_does_not_ask(self):
+        comp = _conn().comp
+        comp._busy = mock.Mock(return_value=True)
+        self.assertIn('file transfer', comp.start('sp', refuse_busy=True))
+        self.assertFalse(comp.tx_waiting())
+        comp._busy.reset_mock()
+        self.assertEqual(comp.start('sp'), '')          # COMP of the CLI: no busy check, as before
+        comp._busy.assert_not_called()
+
+    def test_notice_after_the_lock(self):
+        free = []
+        comp = ConnComp(notice=lambda text: free.append((text, _free_elsewhere(comp._lock))))
+        comp.peer_offers(SID)
+        comp.start('sp')
+        comp.stop()
+        self.assertTrue(free)                           # counter-check: the notices still come
+        self.assertTrue(all(ok for _text, ok in free), free)
+
+    def test_notice_error_never_breaks(self):
+        comp = ConnComp(notice=mock.Mock(side_effect=RuntimeError('gui gone')))
+        comp.peer_offers(SID)
+        with mock.patch('ax25.ax25_comp.conn_comp._log_error') as log_error:
+            self.assertEqual(comp.start('sp'), '')
+        log_error.assert_called()
 
 
 if __name__ == '__main__':
