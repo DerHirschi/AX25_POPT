@@ -71,10 +71,8 @@
   "POPT_CFG_read": 1
  },
  "gui/planner/window.py": {
-  "POPT_CFG_read": 2,
-  "POPT_CFG_write": 2,
   "get_PH_mainGUI": 1,
-  "live_handed": 3
+  "live_handed": 1
  },
  "gui/plots/statistic/window.py": {
   "get_PH_mainGUI": 1

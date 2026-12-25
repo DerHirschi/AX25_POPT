@@ -10,6 +10,8 @@ from cfg.popt_config import POPT_CFG
 from gui.planner import window as w
 from schedule import planner as P
 from schedule.plan_rules import IntervalRule
+from aprs_ui_client import AprsUiClient, aprs_gui
+from test_ui_port_s2_facade import fake_core
 
 T0 = 1_800_000_000.0
 
@@ -51,17 +53,26 @@ class TestPlannerWindow(unittest.TestCase):
         self.prov = Provider(clock)
         self.planner.register(self.prov)
         self.planner.tick(T0)                                   # owner thread = this (Tk) thread
-        tasker = SimpleNamespace(get_planner=lambda: self.planner)
-        ph = SimpleNamespace(get_scheduled_tasker=lambda: tasker)
+        import schedule.sched_ui_port as sched_port  # registers sched.*
+        sched_port._triggered.clear()                           # 'run now' gap per eid: a fresh one per test
+        self.tasker = SimpleNamespace(get_planner=lambda: self.planner)
+        self.core = fake_core()
+        self.core.get_scheduled_tasker = lambda: self.tasker
+        self.client = AprsUiClient(self.core)                   # sched.* run at once over the core's handlers
+        ph = SimpleNamespace(get_automation=None)                 # rules tab (R64)
         self.manager = SimpleNamespace(planner_win=None)
-        self.root_win = SimpleNamespace(main_win=self.tk_root, toplevel_manager=self.manager,
-                                        get_PH_mainGUI=lambda: ph)
+        self.root_win = aprs_gui(self.client, main_win=self.tk_root, toplevel_manager=self.manager,
+                                 get_PH_mainGUI=lambda: ph)
         for patch in (mock.patch.object(POPT_CFG, 'get_guiCFG_language', lambda: 1),
                       mock.patch.object(w.time, 'time', lambda: self.t[0])):       # window and planner: one clock
             patch.start()
             self.addCleanup(patch.stop)
         self.win = w.PlannerWin(self.root_win)
         self.tk_root.update_idletasks()
+
+    def deliver(self):
+        """ the job_done of the commands sent: status line, refresh """
+        self.client.deliver(self.root_win)
 
     def tearDown(self):
         try:
@@ -112,6 +123,8 @@ class TestPlannerWindow(unittest.TestCase):
         self.assertEqual(self.prov.runs, [])
         with mock.patch.object(w.messagebox, 'askokcancel', return_value=True):
             self.win._on_trigger()
+        self.assertEqual(self.client.calls[-1], ('sched.trigger', {'eid': 'fwd:MD2BBS'}))
+        self.deliver()
         self.planner.tick(self.t[0])
         self.assertEqual(self.prov.runs, [('fwd:MD2BBS', 'manual:gui')])
         self.win.refresh()
@@ -126,6 +139,7 @@ class TestPlannerWindow(unittest.TestCase):
         self.assertIsNone(self.planner.entry('beacon:1:MD1XXX>BEACON')['suspended_until'])
         with mock.patch.object(w._SuspendDialog, 'ask', return_value='inf'):
             self.win._on_suspend()
+        self.deliver()
         self.planner.tick(self.t[0])
         self.win.refresh()
         self.assertEqual(self.planner.entry('beacon:1:MD1XXX>BEACON')['suspended_until'], float('inf'))
@@ -133,6 +147,7 @@ class TestPlannerWindow(unittest.TestCase):
         self.assertEqual(self.win.up_tree.selection(), ('beacon:1:MD1XXX>BEACON',))   # kept over the refresh
         self.assertFalse(self.disabled(self.win.btn_resume))
         self.win._on_resume()
+        self.deliver()
         self.planner.tick(self.t[0])
         self.assertIsNone(self.planner.entry('beacon:1:MD1XXX>BEACON')['suspended_until'])
 
@@ -167,7 +182,7 @@ class TestPlannerWindow(unittest.TestCase):
 
     def test_w08_no_planner(self):
         """ PoPT without scheduler tasker (tests, start-up): an empty window, no exception """
-        self.win._ph = None
+        self.tasker = None
         self.win.refresh()
         self.assertEqual(self.win.up_tree.get_children(), ())
         self.assertTrue(self.win.up_empty.winfo_manager())
@@ -247,8 +262,7 @@ class TestPlannerWindow(unittest.TestCase):
         """ B11 / A25 / U11: the options that had no setter; local, applied at once, fits in every language """
         from gui.gui_classes import guiCL_fit
         saved, applied = [], []
-        tasker = SimpleNamespace(get_planner=lambda: self.planner, apply_planner_cfg=lambda: applied.append(1))
-        self.win._ph = SimpleNamespace(get_scheduled_tasker=lambda: tasker)
+        self.tasker = SimpleNamespace(get_planner=lambda: self.planner, apply_planner_cfg=lambda: applied.append(1))
         with mock.patch.object(POPT_CFG, 'get_planner_cfg', lambda: {'history_max': 800}), \
                 mock.patch.object(POPT_CFG, 'set_planner_cfg', saved.append), \
                 mock.patch.object(POPT_CFG, 'request_save', lambda: True):
@@ -265,6 +279,7 @@ class TestPlannerWindow(unittest.TestCase):
             dlg._kb.set('512')
             dlg._hmax.set('1200')                                                    # R43 gap audit
             self.win.save_options(dlg.values())
+            self.deliver()
             dlg.destroy()
         self.assertEqual((saved[0]['status_next'], saved[0]['cmd_enabled'], saved[0]['history_file_max_kb'],
                           saved[0]['history_max'], saved[0]['history_file']), (True, True, 512, 1200, False))
