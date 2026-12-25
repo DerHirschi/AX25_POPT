@@ -9,17 +9,28 @@ core/route_audit/sysop_report.py). For the button 'Report to sysop …' of the r
     command routeaudit.report_send(boxes, scope='all')  admin, slow  sends the reports of these boxes (after the
             confirmation in the GUI) as PN to SYSOP@box; JobFailed if the suggestions are not ready, there is no
             BBS, or a report was not taken.
+    Both take only_ids (optional, R58): at most ONLY_IDS_MAX ids of open suggestions, the report is built of
+    these only; one unknown id refuses the whole call. Without only_ids as before.
+    command routeaudit.hide(id, days=HIDE_DAYS) / routeaudit.unhide(id)   admin  hide an open suggestion for days
+            days (1..HIDE_DAYS_MAX) or show a hidden one again; stored (route_audit_cfg hidden), logged; the id
+            must be one of the current suggestions.
 
 Only the open suggestions (hidden ones are never reported). Everything local_only (S3: DEV-Security).
 Tk-free, Python >= 3.8.
 """
+import logging
+
 from core.route_audit import sysop_report as sr
 from core.statistics.stats_ui_port import lookup
 from core.ui_port.commands import command
 from core.ui_port.jobs import JobFailed
 from core.ui_port.queries import query
 
+logger = logging.getLogger('PoPT')
+
 KIND = 'suggestions'
+ONLY_IDS_MAX = 50
+HIDE_DAYS_MAX = 365
 SCOPE_MAX = 200
 BOXES_MAX = 200
 
@@ -40,13 +51,30 @@ def _context(core):
     return hub, bbs, (get_udb() if callable(get_udb) else None)
 
 
-def _reports(core, scope):
-    """ (reports or None if the suggestions are not computed yet, pending, bbs) """
+def _only_ids(only_ids):
+    """ the checked shape of only_ids (None: not given) """
+    if only_ids is None:
+        return None
+    if not 0 < len(only_ids) <= ONLY_IDS_MAX or \
+            not all(isinstance(i, str) and 0 < len(i) <= SCOPE_MAX for i in only_ids):
+        raise ValueError(f'only_ids: 1..{ONLY_IDS_MAX} suggestion ids of at most {SCOPE_MAX} characters')
+    return set(only_ids)
+
+
+def _reports(core, scope, only_ids=None):
+    """ (reports or None if the suggestions are not computed yet, pending, bbs); only_ids that are not all open
+    suggestions: ValueError """
     only = _scope(scope)
+    ids = _only_ids(only_ids)
     _hub, bbs, userdb = _context(core)
     value, pending = lookup(core, KIND, '', {})
     if not isinstance(value, dict):
         return None, pending, bbs
+    if ids is not None:
+        unknown = ids - {getattr(sug, 'id', None) for sug in value.get('open') or []}
+        if unknown:
+            raise ValueError(f'only_ids: {len(unknown)} id(s) not among the open suggestions')
+        only = ids if only is None else only & ids
     reports = sr.add_routes(bbs, sr.build(value.get('open') or [], sr.own_call(bbs), sr.userdb_lang(userdb),
                                           only_ids=only))
     return reports, pending, bbs
@@ -57,10 +85,11 @@ def _store(core):
     return store if store is not None else sr.default_store()
 
 
-@query('routeaudit.report_preview', role='admin', local_only=True, args={'scope': (str, 'all')})
-def _preview(core, scope):
+@query('routeaudit.report_preview', role='admin', local_only=True,
+       args={'scope': (str, 'all'), 'only_ids': (list, None)})
+def _preview(core, scope, only_ids=None):
     """ the reports per box as the dialog shows them: {value: [report] or None, pending} """
-    reports, pending, _bbs = _reports(core, scope)
+    reports, pending, _bbs = _reports(core, scope, only_ids)
     if reports is None:
         return {'value': None, 'pending': pending}
     store = _store(core)
@@ -75,13 +104,13 @@ def _preview(core, scope):
 
 
 @command('routeaudit.report_send', role='admin', slow=True, local_only=True,
-         args={'boxes': list, 'scope': (str, 'all')}, key='')
-def _send(core, boxes, scope):
+         args={'boxes': list, 'scope': (str, 'all'), 'only_ids': (list, None)}, key='')
+def _send(core, boxes, scope, only_ids=None):
     """ sends the reports of these boxes as PN to SYSOP@box (the GUI asked for confirmation first) """
     if not boxes or len(boxes) > BOXES_MAX or not all(isinstance(b, str) and 0 < len(b) <= 12 for b in boxes):
         raise ValueError(f'boxes: 1..{BOXES_MAX} calls')
     want = {b.strip().upper() for b in boxes}
-    reports, _pending, bbs = _reports(core, scope)
+    reports, _pending, bbs = _reports(core, scope, only_ids)
     if reports is None:
         raise JobFailed('suggestions not ready, try again')
     if not sr.own_call(bbs):
@@ -93,3 +122,43 @@ def _send(core, boxes, scope):
     failed = [box for box, res in done if not res.get('ok')]
     if failed:
         raise JobFailed(f'not sent: {", ".join(failed)}')
+
+
+# ---- hiding suggestions (R58, NETROM-128 B2) ---------------------------------------------------------------------
+def _engine(core):
+    from core.route_audit.engine import get_engine
+    hub = _context(core)[0]
+    return get_engine(hub)
+
+
+def _suggestion(engine, sid, hidden: bool):
+    """ the current suggestion sid among the open (hidden False) or the hidden ones, else ValueError """
+    if not isinstance(sid, str) or not 0 < len(sid) <= SCOPE_MAX:
+        raise ValueError(f'id: a suggestion id of at most {SCOPE_MAX} characters')
+    found = engine.suggestions(with_hidden=True)
+    for sug in found.get('hidden' if hidden else 'open') or []:
+        if getattr(sug, 'id', None) == sid:
+            return sug
+    raise ValueError(f'id: not among the {"hidden" if hidden else "open"} suggestions')
+
+
+@command('routeaudit.hide', role='admin', local_only=True, args={'id': str, 'days': (int, 30)}, key='id')
+def _hide(core, id, days=30):         # noqa: A002 (the facade argument name)
+    """ hide an open suggestion for days days (or until its basis changes) """
+    if isinstance(days, bool) or not isinstance(days, int) or not 1 <= days <= HIDE_DAYS_MAX:
+        raise ValueError(f'days: 1..{HIDE_DAYS_MAX}')
+    engine = _engine(core)
+    sug = _suggestion(engine, id, hidden=False)
+    if not engine.hide(sug, days):
+        raise JobFailed('not hidden')
+    logger.info(f'Route audit: suggestion {sug.id} hidden for {days} day(s) (facade)')
+
+
+@command('routeaudit.unhide', role='admin', local_only=True, args={'id': str}, key='id')
+def _unhide(core, id):                # noqa: A002 (the facade argument name)
+    """ show a hidden suggestion again """
+    engine = _engine(core)
+    sug = _suggestion(engine, id, hidden=True)
+    if not engine.unhide(sug.id):
+        raise JobFailed('not hidden')
+    logger.info(f'Route audit: suggestion {sug.id} shown again (facade)')

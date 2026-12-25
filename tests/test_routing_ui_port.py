@@ -379,6 +379,30 @@ class TestStage2(unittest.TestCase):
         cfg.save_MAIN_CFG_to_file.assert_called_once_with()
 
 
+class TestAuditSetWithoutRouting(unittest.TestCase):
+    """ R58 B1: the route audit window stores its thresholds over routing.audit_set also without NET/ROM routing """
+
+    def test_stored_and_applied_without_engine(self):
+        from types import SimpleNamespace
+        from core.routing import routing_ui_port as m
+        stored = {'route_audit_cfg': {'hidden': {'s1': [9e9, 'sig']}}}
+        cfg = SimpleNamespace(get_CFG_by_key=lambda key: stored[key],
+                              set_CFG_by_key=lambda key, value: stored.__setitem__(key, value),
+                              save_MAIN_CFG_to_file=lambda: stored.__setitem__('saved', True))
+        applied = []
+        hub = SimpleNamespace(route_audit=SimpleNamespace(configure=applied.append))
+        core = SimpleNamespace(get_routing_engine=lambda: None, get_statistics=lambda: hub)
+        with mock.patch('cfg.popt_config.POPT_CFG', cfg):
+            got = m._audit_set(core, values={'window_days': 10})
+            with self.assertRaises(ValueError):
+                m._audit_set(core, values={'window_days': 9999})
+        self.assertEqual(got['window_days'], 10)
+        self.assertNotIn('hidden', got)
+        self.assertIn('s1', stored['route_audit_cfg']['hidden'])     # the hidden suggestions kept
+        self.assertTrue(stored['saved'])
+        self.assertEqual(applied[0]['window_days'], 10)
+
+
 class TestAddressesBelowAdmin(unittest.TestCase):
     """ SECURITY>KOORDINATION-269: M1 no AXIP address for the operator, S1/S2 strict link values """
 
