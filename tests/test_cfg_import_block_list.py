@@ -101,6 +101,13 @@ class TestUnion(ImportCase):
         self.assertNotIn('X!Y', repr(res))
         self.assertEqual(res['sections'], ['rights'])               # the rest of the section is imported
 
+    def test_other_exception_only_by_type(self):
+        self.local(['MD2ABC'])
+        self.core.fail = RuntimeError('MD4GHI broke')
+        res = self.imp(['MD2ABC', 'MD4GHI'])
+        self.assertEqual(res['refused'], ['glb_rights.block_list: RuntimeError'])
+        self.assertNotIn('MD4GHI', repr(res))
+
     def test_missing_core_function_is_refused(self):
         self.local(['MD2ABC'])
         with mock.patch.object(T, '_block_list_core', side_effect=ImportError('x')):
@@ -202,6 +209,15 @@ class TestPlanAndDialog(unittest.TestCase):
         self.assertTrue(model.import_args('/x.json', form)['block_list_remove'])
         self.assertEqual(model.block_list_counts({'added': 2, 'removed': 0}), (2, 0))
         self.assertIsNone(model.block_list_counts(None))
+
+    def test_dialog_asks_before_lifting(self):
+        form = model.import_form({'sections': ['rights', 'ports']})
+        rows = [{'name': 'rights', 'block_list': (0, 3)}, {'name': 'ports', 'block_list': None}]
+        self.assertEqual(model.block_list_lifts(rows, form), 0)          # counter-check: option off
+        form['block_list_remove'] = True
+        self.assertEqual(model.block_list_lifts(rows, form), 3)
+        form['selected']['rights'] = False
+        self.assertEqual(model.block_list_lifts(rows, form), 0)
 
 
 class TestFacade(unittest.TestCase):

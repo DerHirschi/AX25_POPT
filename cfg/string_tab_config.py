@@ -71,6 +71,8 @@ _DE_EN = {
                               'Rights block list: {} added, {} removed.'),
     'cfg_import_block_list_remove': ('Sperrliste der Datei darf Sperren aufheben',
                                      'File block list may lift blocks'),
+    'cfg_import_block_list_lift': ('Der Import hebt {} Sperre(n) der Rechte-Sperrliste auf. Wirklich fortfahren?',
+                                   'The import lifts {} block(s) of the rights block list. Really continue?'),
     # ------------------------------------------------------------ errors
     'cfg_err_no_section': ('Kein Bereich gewählt.', 'No section chosen.'),
     'cfg_err_no_file': ('Keine Datei gewählt.', 'No file chosen.'),

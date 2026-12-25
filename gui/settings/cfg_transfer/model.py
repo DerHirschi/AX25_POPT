@@ -189,6 +189,15 @@ def import_rows(preview, form: dict) -> list:
     return rows
 
 
+def block_list_lifts(rows, form) -> int:
+    """ the number of blocks the import would lift (only with block_list_remove): the dialog asks once more for
+        it (SECURITY>CONFIG-48 KANN 2: a file with an empty list would otherwise lift every block with one tick) """
+    if not (form or {}).get('block_list_remove'):
+        return 0
+    chosen = set(selected_sections(form))
+    return sum((row.get('block_list') or (0, 0))[1] for row in rows or () if row.get('name') in chosen)
+
+
 def block_list_counts(info):
     """ (added, removed) of the rights block list of the core's answer (numbers only), None without one """
     if not isinstance(info, dict):

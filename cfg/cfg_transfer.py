@@ -1595,8 +1595,11 @@ def _apply_block_list(cfg, doc, remove: bool, who: str, refused: list):
         return None
     try:
         res = apply(new, origin='cfg_import', audit_calls=False)   # who: in the import's own audit
-    except Exception as ex:      # noqa: JobFailed / ValueError: the reason names a position, never a call
-        refused.append(f'glb_rights.block_list: {str(ex)[:120]}')
+    except Exception as ex:      # noqa: BLE001 - any refusal leaves the list as it is
+        # JobFailed / ValueError of the core name a position, never a call; anything else only by its type, so no
+        # value from the file reaches the answer (SECURITY>CONFIG-48 KANN 1)
+        known = type(ex).__name__ in ('JobFailed', 'ValueError')
+        refused.append('glb_rights.block_list: ' + (str(ex)[:120] if known else type(ex).__name__))
         return None
     res = res if isinstance(res, dict) else {}
     return {'added': len(res.get('added') or ()), 'removed': len(res.get('removed') or ()), 'lifts_kept': lifts}

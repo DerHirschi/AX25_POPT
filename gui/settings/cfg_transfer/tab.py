@@ -445,6 +445,11 @@ class ConfigTransferTab(ttk.Frame):
         if not messagebox.askyesno(self._get('cfg_import_confirm_title'),
                                    self._get('cfg_import_confirm').format(summary), parent=self):
             return
+        lifts = model.block_list_lifts(self._rows, self._import_form)
+        if lifts and not messagebox.askyesno(self._get('cfg_import_confirm_title'),
+                                             self._get('cfg_import_block_list_lift').format(lifts), parent=self,
+                                             icon='warning', default='no'):
+            return
         seq = self._start(self._import_state)
         job, reason = call_result(self._owner(), 'cfg.import',
                                   lambda ok, error, result: self._import_done(seq, ok, error, result),
