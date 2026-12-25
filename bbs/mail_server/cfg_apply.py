@@ -32,15 +32,12 @@ def apply_form(form: dict, mgr, popt_cfg=None, by: str = 'gui', server: str = 'p
     cfg.request_save()
     if mgr is None:
         return {'ok': True, 'errors': [], 'running': False, 'reason': 'bbs_off'}
-    sec = mgr.security(server) if hasattr(mgr, 'security') else mgr.sec
+    sec = mgr.security(server) if hasattr(mgr, 'security') else mgr.sec     # a stub of the facade tests: sec
     if old[server]['allow_plain'] != new[server]['allow_plain']:
         sec.audit('allow_plain', call=by, on=new[server]['allow_plain'])
     if changed:
         sec.audit('cfg_set', call=by, keys=','.join(changed))
-    res = mgr.apply()                   # restarts only a server whose settings changed
-    if isinstance(res, dict):           # MailServers since R58: {server: (running, reason)}
-        res = res.get(server, (False, ''))
-    running, reason = res
+    running, reason = mgr.apply() if server == 'pop3' else mgr.apply(server=server)
     return {'ok': True, 'errors': [], 'running': bool(running), 'reason': str(reason or '')}
 
 

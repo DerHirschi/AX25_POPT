@@ -24,7 +24,7 @@ class FakeCfg:
 
 
 class Mgr:
-    """ the manager's API for apply_form: security(server), apply() -> {server: (running, reason)} """
+    """ the manager's API for apply_form: security(server), apply(server) -> (running, reason) of server """
     def __init__(self):
         self.secs = {'pop3': FakeSec(), 'nntp': FakeSec()}
         self.applied = 0
@@ -32,9 +32,9 @@ class Mgr:
     def security(self, server):
         return self.secs[server]
 
-    def apply(self):
+    def apply(self, server='pop3'):
         self.applied += 1
-        return {'pop3': (False, 'off'), 'nntp': (True, '')}
+        return {'pop3': (False, 'off'), 'nntp': (True, '')}[server]
 
 
 class TestNntpCfg(unittest.TestCase):
@@ -109,7 +109,7 @@ class TestNntpApply(unittest.TestCase):
         self.assertFalse(apply_form({}, mgr, popt_cfg=fcfg, server='smtp')['ok'])
 
     def test_apply_pop3_still_tuple(self):
-        """ the pop3 result of a manager that answers per server """
+        """ the pop3 result of a manager with two servers """
         mgr, fcfg = Mgr(), FakeCfg()
         res = apply_form({'port': 10096}, mgr, popt_cfg=fcfg)
         self.assertEqual((res['running'], res['reason']), (False, 'off'))
