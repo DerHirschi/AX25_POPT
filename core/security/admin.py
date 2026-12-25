@@ -91,12 +91,34 @@ class SecurityAdmin:
         if errors:
             return errors
         with self._lock:
-            old = self._engine.cfg
-            new = normalize_security_cfg(cfg)
-            changes = cfg_changes(old, new)
-            self._engine.apply_cfg(new)
-            if self._cfg_set is not None:
-                self._cfg_set(copy.deepcopy(new))
+            changes = self._apply_locked(cfg)
+        self._after_cfg(changes, save, who, action, detail)
+        return []
+
+    def update_cfg(self, change, save: bool = True, who: str = '', action: str = 'sec_cfg', **detail) -> tuple:
+        """ R63 C (RECHTE>KOORDINATION-85): read, change and apply in one step under the lock, so a change made
+            meanwhile (CLI, another window) is never lost between reading and writing. change(current copy) ->
+            (cfg, extra); cfg is checked like set_cfg. Returns (errors, extra); nothing changes on errors. """
+        with self._lock:
+            cfg, extra = change(copy.deepcopy(self._engine.cfg))
+            errors = validate_security_cfg(cfg)
+            if errors:
+                return errors, extra
+            changes = self._apply_locked(cfg)
+        self._after_cfg(changes, save, who, action, detail)
+        return [], extra
+
+    def _apply_locked(self, cfg: dict) -> list:
+        """ under self._lock: normalize, apply to the engine and the stored mirror; the changed paths """
+        old = self._engine.cfg
+        new = normalize_security_cfg(cfg)
+        changes = cfg_changes(old, new)
+        self._engine.apply_cfg(new)
+        if self._cfg_set is not None:
+            self._cfg_set(copy.deepcopy(new))
+        return changes
+
+    def _after_cfg(self, changes: list, save: bool, who: str, action: str, detail: dict):
         if changes:
             lines = {f'c{i + 1}': text for i, text in enumerate(changes[:AUDIT_CHANGES])}
             if len(changes) > AUDIT_CHANGES:
@@ -104,7 +126,6 @@ class SecurityAdmin:
             self._audit(action, who, changed=len(changes), **detail, **lines)
         if save:
             self._save_async()
-        return []
 
     def reload_stored(self, who: str = '', action: str = 'sec_cfg_reload', **detail) -> list:
         """ R43 (config import): take the stored section security (POPT_CFG, written by someone else) into the

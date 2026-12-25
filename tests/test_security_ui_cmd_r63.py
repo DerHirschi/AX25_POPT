@@ -15,6 +15,7 @@ import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
 import shutil
 import tempfile
 import unittest
+from unittest import mock
 
 import core.security.security_ui_cmd as C
 from core.ui_port.client import NetSession
@@ -205,6 +206,81 @@ class TestCfgSet(Case):
         self.assertTrue(ok)
         self.assertTrue(res['errors'])
         self.assertEqual(self.sec.admin.get_cfg()['ban_base_min'], base_cfg['ban_base_min'])
+
+
+class TestCfgSetRechte85(Case):
+    """ RECHTE>KOORDINATION-85: SOLL 1/2 and the three KANN, each with its counter check """
+
+    def test_incoming_mode_never_over_cfg_set(self):
+        base_cfg = self.sec.admin.get_cfg()
+        ok, error, _r = self.do('security.cfg_set', base=base_cfg, edit=dict(base_cfg, incoming_mode='reject'))
+        self.assertFalse(ok)
+        self.assertIn('security.incoming_set', error)
+        self.assertEqual(self.sec.admin.get_cfg()['incoming_mode'], base_cfg['incoming_mode'])
+        # counter check: closed meanwhile over its own way; a save of the rules tab with the old value keeps it
+        self.assertEqual(self.sec.admin.set_incoming_mode('reject', save=False, who='test'), [])
+        ok, _e, res = self.do('security.cfg_set', base=base_cfg, edit=dict(base_cfg, ban_base_min=25))
+        self.assertTrue(ok)
+        self.assertEqual(res['errors'], [])
+        now = self.sec.admin.get_cfg()
+        self.assertEqual((now['incoming_mode'], now['ban_base_min']), ('reject', 25))
+
+    def test_version_and_cli_rights_stay(self):
+        base_cfg = self.sec.admin.get_cfg()
+        for key, value in (('version', 99), ('cli_rights', 7)):
+            with self.subTest(key):
+                ok, error, _r = self.do('security.cfg_set', base=base_cfg, edit=dict(base_cfg, **{key: value}))
+                self.assertFalse(ok)
+                self.assertIn(key, error)
+                self.assertEqual(self.sec.admin.get_cfg()[key], base_cfg[key])
+        # counter check: the same values pass, the value in force stays even if the window's copy is older
+        migrated = base_cfg['cli_rights'] + 1
+        self.assertEqual(self.sec.admin.set_cfg(dict(base_cfg, cli_rights=migrated), save=False, who='test'), [])
+        ok, _e, res = self.do('security.cfg_set', base=base_cfg, edit=dict(base_cfg, retention_days=30))
+        self.assertTrue(ok)
+        self.assertEqual(res['errors'], [])
+        now = self.sec.admin.get_cfg()
+        self.assertEqual((now['cli_rights'], now['version'], now['retention_days']),
+                         (migrated, base_cfg['version'], 30))
+
+    def test_base_and_edit_same_fields(self):
+        base_cfg = self.sec.admin.get_cfg()
+        edit = dict(base_cfg)
+        del edit['f2b_log']
+        ok, error, _r = self.do('security.cfg_set', base=base_cfg, edit=edit)
+        self.assertFalse(ok)
+        self.assertIn('same fields', error)
+        ok, _e, _r = self.do('security.cfg_set', base=base_cfg, edit=dict(base_cfg))      # counter check
+        self.assertTrue(ok)
+
+    def test_merge_and_write_under_the_lock(self):
+        from core.security import config
+        seen = []
+        real = config.merge_cfg
+
+        def spy(*a, **k):
+            seen.append(self.sec.admin._lock.locked())
+            return real(*a, **k)
+        base_cfg = self.sec.admin.get_cfg()
+        with mock.patch.object(config, 'merge_cfg', spy):
+            ok, _e, _r = self.do('security.cfg_set', base=base_cfg, edit=dict(base_cfg, ban_base_min=26))
+        self.assertTrue(ok)
+        self.assertEqual(seen[:1], [True])
+        self.assertFalse(self.sec.admin._lock.locked())                    # counter check: released after
+        self.assertEqual(self.sec.admin.get_cfg()['ban_base_min'], 26)
+
+    def test_update_cfg_errors_change_nothing(self):
+        before = self.sec.admin.get_cfg()
+        errors, extra = self.sec.admin.update_cfg(lambda cur: (dict(cur, ban_base_min=-1), 'x'), who='test')
+        self.assertTrue(errors)
+        self.assertEqual(extra, 'x')
+        self.assertEqual(self.sec.admin.get_cfg(), before)
+        self.assertFalse(self.sec.admin._lock.locked())
+
+    def test_port_allow_remove_normalized(self):
+        self.assertEqual(self.do('security.port_allow_add', port_id=1, entry='MD1ABC')[2], {'errors': []})
+        self.assertEqual(self.do('security.port_allow_remove', port_id=1, entry='md1abc')[2], {'done': True})
+        self.assertEqual(self.do('security.port_allow_remove', port_id=1, entry='md1abc')[2], {'done': False})
 
 
 if __name__ == '__main__':

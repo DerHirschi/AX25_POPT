@@ -11,8 +11,9 @@ Rules of this module:
 - Without a running security system a command refuses (JobFailed 'security not running'), never 'done'.
 - The audit is the one of SecurityAdmin, as before: who = 'GUI' (the window's own commands; a remote client never
   reaches them while 'security.' is local only).
-- security.cfg_set merges in the core: only what the window edited (base -> edit) overwrites the config in force
-  (changes made meanwhile by the CLI stay), with the fields of security.cfg only.
+- security.cfg_set merges in the core under the admin's lock: only what the window edited (base -> edit) overwrites
+  the config in force (changes made meanwhile by the CLI stay), with the fields of security.cfg only; incoming_mode,
+  version and cli_rights are never set there (CFG_SET_KEEP).
 
     command security.ban(target, duration, reason, note, force)   -> {'ban': {...} | None, 'error': text}
     command security.unban(target)                                 -> {'done': bool}
@@ -251,8 +252,9 @@ def _port_allow_add(core, port_id, entry):
          args={'port_id': int, 'entry': str})
 def _port_allow_remove(core, port_id, entry):
     """ remove a call / pattern from the allow list of a port -> {'done'} """
+    from core.security.port_allow import norm_entry
     port_id, entry = _port_id(port_id), _text('entry', entry, ENTRY_MAX, empty=False)
-    return {'done': bool(_security(core).admin.port_allow_remove(port_id, entry, who=WHO))}
+    return {'done': bool(_security(core).admin.port_allow_remove(port_id, norm_entry(entry), who=WHO))}
 
 
 # ------------------------------------------------------------------ config
@@ -267,11 +269,18 @@ def _bounded(name: str, value):
         raise JobFailed(f'{name}: at most {CFG_BYTES_MAX} bytes')
 
 
+# fields of security.cfg the rules tab may not set (RECHTE>KOORDINATION-85): incoming_mode only over
+# security.incoming_set (closing saved at once, the ports follow through the applier); version and cli_rights are
+# migration marks. Their values in base and edit must be equal; the value in force always stays.
+CFG_SET_KEEP = ('incoming_mode', 'version', 'cli_rights')
+
+
 @command('security.cfg_set', role='admin', local_only=True, slow=True, key='', result=True,
          args={'base': dict, 'edit': dict})
 def _cfg_set(core, base, edit):
     """ save the rules tab: base = the config the window loaded, edit = as edited; merged in the core over the
-        config in force (fields of security.cfg only), checked and audited -> {'errors', 'overwritten'} """
+        config in force under the admin's lock (fields of security.cfg only, the same in both; incoming_mode,
+        version and cli_rights are never set here), checked and audited -> {'errors', 'overwritten'} """
     from core.security.config import merge_cfg
     from core.security.security_ui_window import CFG_FIELDS
     from core.ui_port.plain import thaw
@@ -280,8 +289,23 @@ def _cfg_set(core, base, edit):
         if unknown:
             raise JobFailed(f'{name}: unknown fields {unknown[:5]}')
         _bounded(name, value)
-    admin = _security(core).admin
+    if set(base) != set(edit):
+        raise JobFailed('base and edit: the same fields')
     base, edit = thaw(base), thaw(edit)
-    merged, overwritten = merge_cfg(base, edit, admin.get_cfg())
-    errors = admin.set_cfg(merged, who=WHO)
-    return {'errors': _errors(errors), 'overwritten': [str(p) for p in overwritten][:50]}
+    for key in CFG_SET_KEEP:
+        if key in edit and edit[key] != base.get(key):
+            via = ' (security.incoming_set)' if key == 'incoming_mode' else ''
+            raise JobFailed(f'{key}: not set here{via}')
+        base.pop(key, None)
+        edit.pop(key, None)
+    admin = _security(core).admin
+
+    def change(current):
+        merged, overwritten = merge_cfg(base, edit, current)
+        for key in CFG_SET_KEEP:            # the value in force, whatever the merge did
+            if key in current:
+                merged[key] = current[key]
+        return merged, overwritten
+
+    errors, overwritten = admin.update_cfg(change, who=WHO)
+    return {'errors': _errors(errors), 'overwritten': [str(p) for p in (overwritten or [])][:50]}
