@@ -281,5 +281,27 @@ class TestPrpSecretsMasked(_MonText):
         self.assertEqual(conf['prp_mon']['items'][0]['data'], SECRET)
 
 
+class TestMaskedNoteInTheWindow(_MonText):
+    """ R62 KANN (SECURITY>PRP-55): the monitor tab says a masked frame is masked, in the window language """
+    def test_masked_frame_marked(self):
+        from cfg.string_tab_prp import STR_TABLE_PRP as _L
+        from gui.prp.admin import tab_monitor as T
+        ring = self.a.prp.mon_ring
+        ring.append(_frame(1, payload=_prp_bytes(PRP_OPT_LOGIN_REQ, SECRET)))
+        ring.append(_frame(2, payload=b'plain on the prp connection'))
+        ring.append(_frame(3, payload=b'other qso', from_call_str='MD5AAA', to_call_str='MD6BBB'))
+        frames = [unpack(f) for f in self.text(last=3)['frames']]
+        for lang in (0, 1):
+            with self.subTest(lang=lang), mock.patch.object(T, 'tr', lambda key, lang=lang: _L[key][lang]):
+                notes = [T.masked_note(f) for f in frames]
+                self.assertIn(_L['prpa_mon_masked'][lang], notes[0])
+                self.assertIn(_L['prpa_mon_masked'][lang], notes[1])
+                self.assertEqual(notes[2], '', 'counter-check: a frame not masked gets no note')
+        self.assertEqual(_L['prpa_mon_masked'][:2], ('maskiert (PRP-Verbindung)', 'masked (PRP connection)'))
+        self.assertEqual(len(_L['prpa_mon_masked']), len(_L['prpa_mon_clear']), 'every language')
+        self.assertEqual(T.masked_note(None), '')
+        self.assertEqual(T.masked_note({'prp_masked': False}), '')
+
+
 if __name__ == '__main__':
     unittest.main()

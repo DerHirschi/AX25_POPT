@@ -63,6 +63,14 @@ def tree_row(pack: dict, encoding: str = 'Auto'):
     return [tk_filter_bad_chars(v) if isinstance(v, str) else v for v in row]
 
 
+def masked_note(pack) -> str:
+    """ R62 KANN (SECURITY>PRP-55): the core masked this frame (prp_masked) - a PRP login/admin frame or, on a
+    connection that carried PRP, a payload that is not clean PRP (up to 1 h, fail closed). Said in the text, so no one
+    takes the empty frame for a fault. """
+    if not isinstance(pack, dict) or not pack.get('prp_masked'):
+        return ''
+    return f"   └─▶ [{tr('prpa_mon_masked')}]\n"
+
 class MonitorTab(TabBase):
     def __init__(self, master, win):
         super().__init__(master, win)
@@ -343,6 +351,7 @@ class MonitorTab(TabBase):
         is_tx = bool(pack.get('tx', False))
         tag = ('tx',) if is_tx else ()
         text = tk_filter_bad_chars(text) if isinstance(text, str) else ''     # gerendert im Kern (prp.mon_text)
+        text += masked_note(pack)
         if text:
             txt = self._txt
             txt.configure(state='normal')

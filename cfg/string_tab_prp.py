@@ -1625,6 +1625,12 @@ _MON = {
     'prpa_mon_clear': (
         'Leeren', 'Clear',
         'Wissen', 'Effacer', 'Vymazat', 'Wyczyść', 'Limpar', 'Svuota', 'Очистить', 'Очистити', 'Vaciar'),
+    # R62 KANN (SECURITY>PRP-55): a frame the core masked (PRP login/admin or a later fragment on a PRP connection)
+    'prpa_mon_masked': (
+        'maskiert (PRP-Verbindung)', 'masked (PRP connection)',
+        'gemaskeerd (PRP-verbinding)', 'masqué (connexion PRP)', 'skryto (spojení PRP)', 'ukryte (połączenie PRP)',
+        'oculto (ligação PRP)', 'mascherato (connessione PRP)', 'скрыто (PRP-соединение)', 'приховано (PRP-з’єднання)',
+        'oculto (conexión PRP)'),
     'prpa_mon_sum': (
         'Die Station schickt: {}', 'The station sends: {}',
         'Het station stuurt: {}', 'La station envoie : {}', 'Stanice posílá: {}', 'Stacja wysyła: {}',
