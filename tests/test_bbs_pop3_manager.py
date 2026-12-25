@@ -414,7 +414,8 @@ class TestFacade(unittest.TestCase):
         self.assertEqual(self.mgr.calls[-1], ('set_access', 'MD1XYZ', False, 'gui'))
 
     def test_apply_bad_form(self):
-        self.assertEqual(self.ask('bbs.mailsrv_apply', cfg={'nntp': {}})[0], 'err')
+        self.assertEqual(self.ask('bbs.mailsrv_apply', cfg={'smtp': {}})[0], 'err')
+        self.assertEqual(self.ask('bbs.mailsrv_apply', cfg={'pop3': {}, 'nntp': {}})[0], 'err')    # one per call
         res = self.ask('bbs.mailsrv_apply', cfg={'pop3': {'on': True, 'port': 80}})
         self.assertEqual(res[0], 'ok')
         self.assertFalse(res[1]['ok'])

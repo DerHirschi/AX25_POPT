@@ -117,8 +117,9 @@ class BoxCLI(DefaultCLI):
         # KOORDINATION>BBS-106/111: bulletins stored with an empty @BBS before the fix; SYS login only
         CliCmd('ATFIX', 5, '_cmd_box_atfix', short='Bulletins without @BBS (Sysop) [<@BBS> ALL|<no>]', area='bbs',
                access=ACCESS_SYSOP, deny=(DENY_ALL,)),
-        # KOORDINATION>BBS-126: POP3 server of the box (doc/protokolle/bbs_pop3.md 9); full names only
-        CliCmd('MAILSRV', 7, '_cmd_box_mailsrv', short='Mail server (Sysop) [POP3 ON|OFF|PORT <n>|BIND <addr>]',
+        # KOORDINATION>BBS-126/141: POP3 and NNTP server of the box (bbs_pop3.md 9, bbs_nntp.md 9); full names only
+        CliCmd('MAILSRV', 7, '_cmd_box_mailsrv',
+               short='Mail server (Sysop) [POP3|NNTP ON|OFF|PORT <n>|BIND <addr>]',
                area='bbs', access=ACCESS_SYSOP, deny=(DENY_ALL,)),
         CliCmd('MAILACC', 7, '_cmd_box_mailacc', short='Mail access of a user (Sysop) <call> ON|OFF', area='bbs',
                access=ACCESS_SYSOP, deny=(DENY_ALL,)),
@@ -1663,11 +1664,12 @@ class BoxCLI(DefaultCLI):
         if not words:
             return self._mailsrv_state(mgr)
         form = None
-        if len(words) == 2 and words[0] == 'POP3' and words[1] in ('ON', 'OFF'):
+        server = words[0].lower() if words[0] in ('POP3', 'NNTP') else ''
+        if server and len(words) == 2 and words[1] in ('ON', 'OFF'):
             form = {'on': words[1] == 'ON'}
-        elif len(words) == 3 and words[0] == 'POP3' and words[1] == 'PORT' and words[2].isdigit():
+        elif server and len(words) == 3 and words[1] == 'PORT' and words[2].isdigit():
             form = {'port': int(words[2])}
-        elif len(words) == 3 and words[0] == 'POP3' and words[1] == 'BIND':
+        elif server and len(words) == 3 and words[1] == 'BIND':
             form = {'bind': self._hold_words()[2].strip()}
         if form is None:
             return self._getTabStr_CLI('box_mailsrv_usage')
@@ -1676,7 +1678,7 @@ class BoxCLI(DefaultCLI):
             return self._getTabStr_CLI('box_mailsrv_not_here')
         from bbs.mail_server.cfg_apply import apply_form
         try:
-            res = apply_form(form, mgr, by=bbs_user_login.base_call(self._to_call))
+            res = apply_form(form, mgr, by=bbs_user_login.base_call(self._to_call), server=server)
         except Exception as ex:
             log_throttled(logger, logging.ERROR, ('box_mailsrv', type(ex).__name__),
                           self._logTag + f"MAILSRV: not saved ({ex!r})")
@@ -1687,12 +1689,20 @@ class BoxCLI(DefaultCLI):
         return self._mailsrv_state(mgr)
 
     def _mailsrv_state(self, mgr) -> str:
-        st = mgr.state()['pop3']
-        if st.get('running'):
-            return self._getTabStr_CLI('box_mailsrv_run').format(bind=st.get('bind'), port=st.get('port'),
-                                                                 n=st.get('clients', 0),
-                                                                 tls='STLS' if st.get('tls') else '-')
-        return self._getTabStr_CLI('box_mailsrv_off').format(reason=st.get('problem') or 'off')
+        state = mgr.state()
+        out = []
+        for server, name, tls in (('pop3', 'POP3', 'STLS'), ('nntp', 'NNTP', 'STARTTLS')):
+            st = state.get(server)
+            if st is None:
+                continue
+            if st.get('running'):
+                out.append(self._getTabStr_CLI('box_mailsrv_run').format(
+                    name=name, bind=st.get('bind'), port=st.get('port'), n=st.get('clients', 0),
+                    tls=tls if st.get('tls') else '-'))
+            else:
+                out.append(self._getTabStr_CLI('box_mailsrv_off').format(name=name,
+                                                                          reason=st.get('problem') or 'off'))
+        return ''.join(out)
 
     def _cmd_box_mailacc(self):
         if not self.sysop_right():

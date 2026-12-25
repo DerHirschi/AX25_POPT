@@ -1,18 +1,22 @@
 """
-S2 facade of the BBS mail servers (KOORDINATION>BBS-126, doc/protokolle/bbs_pop3.md 6.9, 6.15, 9): the BBS settings
-tab "Mail-Server" and the console. Everything admin and local only (the area is local, PRP/web never write it).
+S2 facade of the BBS mail servers (KOORDINATION>BBS-126, doc/protokolle/bbs_pop3.md 6.9, 6.15, 9; NNTP since R58,
+BBS-141, bbs_nntp.md 6.7, 9): the BBS settings tab "Mail-Server" and the console. Everything admin and local only
+(the area is local, PRP/web never write it).
 
-    query   bbs.mailsrv_cfg              the normalized config {'pop3': {...}} (cfg/mail_srv_cfg.py)
-    query   bbs.mailsrv_state            {'pop3': {running, problem, bind, port, clients, logged_in, tls, ...}}
+    query   bbs.mailsrv_cfg              the normalized config {'pop3': {...}, 'nntp': {...}} (cfg/mail_srv_cfg.py)
+    query   bbs.mailsrv_state            {'pop3': {running, problem, bind, port, clients, logged_in, tls, ...},
+                                          'nntp': {...}}
     query   bbs.mailsrv_users (slow)     [{call, access, pw}] users with mail access or a mail password (no hash)
-    command bbs.mailsrv_apply(cfg)       slow, result {ok, errors [[field, text key]], running, reason}: checks,
-                                         saves, audits (cfg_set, allow_plain) and restarts the listener
+    command bbs.mailsrv_apply(cfg)       slow, cfg {'pop3': {...}} or {'nntp': {...}} (one server per call),
+                                         result {ok, errors [[field, text key]], running, reason}: checks, saves,
+                                         audits (cfg_set, allow_plain, the server's service key) and restarts it
     command bbs.mailsrv_set_pw(call, password)   slow, result '' or a text key; the password is never logged
                                          (the facade redacts the argument 'password'), '' clears it
     command bbs.mailsrv_set_access(call, on)     slow, result '' or a text key
 Tk-free.
 """
 from bbs.mail_server.cfg_apply import apply_form
+from cfg.mail_srv_cfg import SERVERS
 from core.ui_port.commands import command
 from core.ui_port.jobs import JobFailed
 from core.ui_port.queries import query
@@ -60,10 +64,10 @@ def _mailsrv_state(core):
     """ state of the mail servers; without a running BBS: not running, problem 'bbs_off' """
     mgr = _mgr(core, need=False)
     if mgr is None:
-        cfg = _cfg()['pop3']
-        return {'pop3': {'running': False, 'problem': 'bbs_off', 'on': cfg['on'], 'bind': cfg['bind'],
-                         'port': cfg['port'], 'clients': 0, 'logged_in': 0, 'tls': False, 'tls_reason': '',
-                         'allow_plain': cfg['allow_plain'], 'security': False}}
+        cfg = _cfg()
+        return {name: {'running': False, 'problem': 'bbs_off', 'on': cfg[name]['on'], 'bind': cfg[name]['bind'],
+                       'port': cfg[name]['port'], 'clients': 0, 'logged_in': 0, 'tls': False, 'tls_reason': '',
+                       'allow_plain': cfg[name]['allow_plain'], 'security': False} for name in SERVERS}
     return mgr.state()
 
 
@@ -77,11 +81,12 @@ def _mailsrv_users(core):
 # ---------------------------------------------------------------------------------------------------- write
 @command('bbs.mailsrv_apply', role='admin', slow=True, local_only=True, result=True, key='', args={'cfg': dict})
 def _mailsrv_apply(core, cfg):
-    """ checks and saves the settings of POP3 and restarts its listener: {ok, errors, running, reason} """
-    form = cfg.get('pop3') if isinstance(cfg.get('pop3'), dict) else None
-    if form is None or len(cfg) > 4 or len(form) > CFG_MAX_KEYS:
-        raise ValueError('cfg: {"pop3": {...}}')
-    return apply_form(form, _mgr(core, need=False), by='gui')
+    """ checks and saves the settings of one server and restarts its listener: {ok, errors, running, reason} """
+    names = [name for name in SERVERS if name in cfg]
+    form = cfg.get(names[0]) if len(names) == 1 else None
+    if not isinstance(form, dict) or len(cfg) > 4 or len(form) > CFG_MAX_KEYS:
+        raise ValueError('cfg: {"pop3": {...}} or {"nntp": {...}}')
+    return apply_form(form, _mgr(core, need=False), by='gui', server=names[0])
 
 
 @command('bbs.mailsrv_set_pw', role='admin', slow=True, local_only=True, result=True, key='call',

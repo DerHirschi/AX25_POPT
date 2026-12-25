@@ -3,10 +3,11 @@ own security object per service, apply(server) restarts only that one, state, re
 both. Own tests of DEV-BBS; fake servers, no socket, no Tk."""
 import unittest
 from types import SimpleNamespace
+from unittest import mock
 
 from bbs.mail_server.manager import MailServers, make_nntp_context
 from bbs.mail_server.nntp_session import NntpContext
-from test_bbs_pop3_manager import FakeCfg, FakeServer
+from test_bbs_pop3_manager import FakeCfg, FakeServer, StubMgr, TestBoxCommands, bbs_with
 from pop3_fakes import FakeSec
 
 
@@ -102,6 +103,57 @@ class TestManager(unittest.TestCase):
         self.assertIs(ctx.sec, sec)
         self.assertEqual(ctx.feed.own_call, 'MD1BOX')
         self.assertFalse(ctx.tls_ready)
+
+
+
+class TestFacade(unittest.TestCase):
+    def test_apply_nntp(self):
+        from bbs_settings_link import DirectLink
+        mgr = StubMgr()
+        link = DirectLink(bbs_with(mgr))
+        with mock.patch('bbs.bbs_ui_port_mailsrv.apply_form',
+                        return_value={'ok': True, 'errors': [], 'running': True, 'reason': ''}) as apply:
+            res = link.request('bbs.mailsrv_apply', cfg={'nntp': {'on': True, 'port': 10095}}).poll()
+        self.assertEqual(res[0], 'ok')
+        self.assertEqual((apply.call_args.args[0], apply.call_args.kwargs['server']), ({'on': True, 'port': 10095},
+                                                                                     'nntp'))
+
+    def test_state_bbs_off(self):
+        from bbs_settings_link import DirectLink
+        st = DirectLink(None).request('bbs.mailsrv_state').poll()[1]
+        self.assertEqual((st['nntp']['problem'], st['nntp']['running']), ('bbs_off', False))
+
+
+class TestConsole(unittest.TestCase):
+    box = TestBoxCommands.box
+    cmd = staticmethod(TestBoxCommands.cmd)
+
+    def test_nntp_switch(self):
+        c = self.box()
+        with mock.patch('bbs.mail_server.cfg_apply.apply_form',
+                        return_value={'ok': True, 'errors': [], 'running': True, 'reason': ''}) as apply, \
+                mock.patch.object(c, '_mailpw_kind', return_value='local'):
+            self.cmd(c, 'mailsrv', 'NNTP PORT 10095')
+            self.cmd(c, 'mailsrv', 'nntp off')
+            self.cmd(c, 'mailsrv', 'POP3 ON')
+        self.assertEqual([(a.args[0], a.kwargs['server']) for a in apply.call_args_list],
+                         [({'port': 10095}, 'nntp'), ({'on': False}, 'nntp'), ({'on': True}, 'pop3')])
+        self.assertEqual(self.cmd(c, 'mailsrv', 'SMTP ON'), c._getTabStr_CLI('box_mailsrv_usage'))
+
+    def test_nntp_only_at_the_device(self):
+        c = self.box(kind='TELNET', tls=True)
+        with mock.patch('bbs.mail_server.cfg_apply.apply_form') as apply:
+            self.assertEqual(self.cmd(c, 'mailsrv', 'NNTP ON'), c._getTabStr_CLI('box_mailsrv_not_here'))
+        apply.assert_not_called()
+
+    def test_state_both(self):
+        c = self.box()
+        self.mgr.state = lambda: {'pop3': {'running': True, 'bind': '127.0.0.1', 'port': 10094, 'clients': 0},
+                                  'nntp': {'running': False, 'problem': 'off'}}
+        out = self.cmd(c, 'mailsrv')
+        self.assertIn('POP3', out)
+        self.assertIn('NNTP', out)
+        self.assertIn('10094', out)
 
 
 if __name__ == '__main__':
