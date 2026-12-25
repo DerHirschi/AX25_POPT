@@ -4,7 +4,7 @@ PoPT main window: alarm/icon frame, notification bell, DX alarm and APRS tracer 
 Moved unchanged out of gui/guiMain/guiMain.py; PoPT_GUI_Main inherits it. Every public ``x()`` may be
 called from any thread: it only queues ``x_task()`` in the GUI tasker, which runs it in the Tk thread.
 Uses on the host: setting_sound, _GuiTasker, Alarm_Frame, toplevel_manager, tabbed_sideFrame(2), setting_* Tk variables,
-_tracer_alarm, _quit, _init_state, _getTabStr, get_conn(), switch_channel(), main_win, channel_index.
+_tracer_alarm, _quit, _init_state, _getTabStr, switch_channel(), main_win, channel_index.
 The tracer switches go through the area module of DEV-APRS (GUI-177): snapshot aprs.state, commands
 aprs.tracer_active, aprs.auto_tracer(on) and aprs.auto_tracer_duration(minutes).
 """

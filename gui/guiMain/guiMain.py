@@ -1359,16 +1359,6 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         return state['done']
 
     # =====================================
-    def get_conn(self, con_ind: int = 0):
-        # TODO Call just if necessary
-        # TODO current Chanel.connection to var, prevent unnecessary calls
-        if not con_ind:
-            con_ind = int(self.channel_index)
-        all_conn = self._popt_handler.get_all_connections()
-        if con_ind in all_conn.keys():
-            return all_conn[con_ind]
-        return None
-
     # Channel Vars
     def get_ch_var(self, ch_index=0):
         return self.guiChannels.get_ch_var(ch_index=ch_index)
