@@ -806,20 +806,20 @@ class PoPT_GUI_Main(GuiAlarmMixin):
 
     def _kanal_switch_sprech_th(self):
         ch_vars = self.get_ch_var(ch_index=self.channel_index)
-        if channel_row(self, self.channel_index) is not None:
+        row = channel_row(self, self.channel_index)
+        if row is not None:
             if ch_vars.t2speech \
                     and ch_vars.t2speech_buf:
-                # to_speech = 'Kanal {} .'.format(self.channel_index)
-                # to_speech += '{} .'.format(conn.to_call_str)
                 to_speech = str(ch_vars.t2speech_buf)
                 if SOUND.sprech(to_speech):
                     ch_vars.t2speech_buf = ''
 
             else:
+                # GUI-190: the call from the channel row (conn was the live object before S2, unset since)
                 ch_vars.t2speech_buf = ''
                 SOUND.sprech('{} {} . {} .'.format(self._getTabStr('channel'),
                                                    self.channel_index,
-                                                   conn.to_call_str), wait=False)
+                                                   row.get('to_call', '')), wait=False)
 
         else:
             if not ch_vars.t2speech:
