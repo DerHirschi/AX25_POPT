@@ -79,6 +79,14 @@ class _Client:
 
 
 class Pop3Server:
+    """ NNTP (nntp_server.NntpServer) is the same server with its own connection class and names """
+    CONN_CLS = Pop3Conn
+    NAME = 'POP3'
+    E_BUSY = ps.E_BUSY
+    LOGGED_IN = ps.TRANSACTION
+    TLS_WORD = 'STLS'
+    INBUF_MAX = INBUF_MAX
+
     def __init__(self, cfg: dict, ctx, clock=time.time):
         self._cfg = dict(cfg or {})
         self.ctx = ctx
@@ -140,7 +148,7 @@ class Pop3Server:
             if lsock is not None:
                 lsock.close()
             self.problem = 'bind_failed'
-            logger.warning(f'POP3: cannot listen on port {port}: {ex.strerror or type(ex).__name__}')
+            logger.warning(f'{self.NAME}: cannot listen on port {port}: {ex.strerror or type(ex).__name__}')
             return False, 'bind_failed'
         self._lsock = lsock
         self.local = (bind, port)
@@ -153,15 +161,15 @@ class Pop3Server:
         self._shut.clear()
         self.sec.register((bind, port))
         if self._cfg.get('allow_plain'):
-            logger.warning('POP3: plain text logins allowed from every address (allow_plain): passwords go '
+            logger.warning(f'{self.NAME}: plain text logins allowed from every address (allow_plain): passwords go '
                            'unencrypted over the network')
         self.problem = ''
-        self._worker = threading.Thread(target=self._work, name='POP3-Worker', daemon=True)
+        self._worker = threading.Thread(target=self._work, name=f'{self.NAME}-Worker', daemon=True)
         self._worker.start()
-        self._thread = threading.Thread(target=self._run, name='POP3-Server', daemon=True)
+        self._thread = threading.Thread(target=self._run, name=f'{self.NAME}-Server', daemon=True)
         self._thread.start()
-        logger.info(f"POP3: listening on {'loopback' if is_local_bind(bind) else 'network'} port {port}"
-                    f"{', STLS' if self.ctx.ssl is not None else ''}")
+        logger.info(f"{self.NAME}: listening on {'loopback' if is_local_bind(bind) else 'network'} port {port}"
+                    f"{', ' + self.TLS_WORD if self.ctx.ssl is not None else ''}")
         return True, ''
 
     def stop(self, timeout: float = 3.0, unregister: bool = True):
@@ -181,7 +189,7 @@ class Pop3Server:
             self._worker = None
         if unregister and not self._draining:
             self.sec.unregister()
-        logger.info('POP3: stopped')
+        logger.info(f'{self.NAME}: stopped')
 
     def shutdown(self, timeout: float = 3.0):
         """ PoPT ends (bbs close): the same as stop """
@@ -215,7 +223,7 @@ class Pop3Server:
         clients = list(self._clients.values())
         return dict(self.counts, running=self.running, problem=self.problem, tls=self.ctx.ssl is not None,
                     tls_reason=self.ctx.tls_reason, clients=len(clients),
-                    logged_in=sum(1 for c in clients if c.conn is not None and c.conn.state == ps.TRANSACTION),
+                    logged_in=sum(1 for c in clients if c.conn is not None and c.conn.state == self.LOGGED_IN),
                     bind=self.local[0], port=self.local[1])
 
     # ------------------------------------------------------------------ worker thread
@@ -236,7 +244,7 @@ class Pop3Server:
             fnc(*args)
         except Exception as ex:     # noqa: BLE001 - one connection, never the worker
             log_throttled(logger, logging.ERROR, ('pop3_worker', kind, type(ex).__name__),
-                          f'POP3: worker error ({type(ex).__name__}), session closed')
+                          f'{self.NAME}: worker error ({type(ex).__name__}), session closed')
             if conn is not None and not conn.closed:
                 try:
                     conn.connection_lost()
@@ -253,7 +261,7 @@ class Pop3Server:
 
         def start_tls(c=client):
             self._done.put(('tls', c, None))
-        conn = Pop3Conn(self.ctx, client.ip, client.port, send=send, close=close, start_tls=start_tls,
+        conn = self.CONN_CLS(self.ctx, client.ip, client.port, send=send, close=close, start_tls=start_tls,
                         call_later=self._call_later, clock=self._clock)
         client.conn = conn
         self._conns.add(conn)
@@ -286,7 +294,7 @@ class Pop3Server:
                 self._new_conn(client)
             except Exception as ex:     # noqa: BLE001 - this connection only
                 log_throttled(logger, logging.ERROR, ('pop3_open', type(ex).__name__),
-                              f'POP3: connection not started ({type(ex).__name__})')
+                              f'{self.NAME}: connection not started ({type(ex).__name__})')
                 self._done.put(('close', client, None))
             return
         if kind == 'revoke':
@@ -334,7 +342,7 @@ class Pop3Server:
                 self._results()
                 self._timeouts()
         except Exception as ex:     # noqa: BLE001 - the server thread must end cleanly and say why
-            logger.error(f'POP3: server stopped by error ({type(ex).__name__})', exc_info=True)
+            logger.error(f'{self.NAME}: server stopped by error ({type(ex).__name__})', exc_info=True)
             self.problem = 'error'
         finally:
             self._results()
@@ -366,7 +374,7 @@ class Pop3Server:
                 self._flush(client)
         except Exception as ex:     # noqa: BLE001 - ends only this session
             log_throttled(logger, logging.ERROR, ('pop3_conn', type(ex).__name__),
-                          f'POP3: connection error ({type(ex).__name__}), session closed')
+                          f'{self.NAME}: connection error ({type(ex).__name__}), session closed')
             self._close(client, 'error')
 
     def _drain_wake(self):
@@ -388,7 +396,7 @@ class Pop3Server:
             # EMFILE and friends: pause accepting instead of spinning
             self._accept_paused_until = now + ACCEPT_PAUSE
             log_throttled(logger, logging.WARNING, ('pop3_accept', type(ex).__name__),
-                          f'POP3: accept failed ({type(ex).__name__}), paused')
+                          f'{self.NAME}: accept failed ({type(ex).__name__}), paused')
             return
         ip = str(addr[0])
         if not self.sec.admit(ip):
@@ -401,7 +409,7 @@ class Pop3Server:
             self.counts['busy'] += 1        # a limit of spec 5: no security event (6.5)
             try:
                 sock.setblocking(False)
-                sock.send(ps.E_BUSY)
+                sock.send(self.E_BUSY)
             except OSError:
                 pass    # closing anyway
             self._drop_sock(sock)
@@ -444,10 +452,9 @@ class Pop3Server:
             self._jobs.put(('feed', client, data))
         self._interest(client)
 
-    @staticmethod
-    def _may_read(client) -> bool:
+    def _may_read(self, client) -> bool:
         return not client.closed and not client.close_after and not client.tls_after and not client.handshake \
-            and client.pending + client.backlog < INBUF_MAX and len(client.outbuf) < OUT_MAX
+            and client.pending + client.backlog < self.INBUF_MAX and len(client.outbuf) < OUT_MAX
 
     # ------------------------------------------------------------------ results of the worker
     def _results(self):
@@ -615,4 +622,4 @@ class Pop3Server:
             client.lost = True
             self._jobs.put(('lost', client, None))
         if reason not in ('done', 'closed', 'shutdown'):
-            logger.debug(f'POP3: {host(client.ip)} closed ({reason})')
+            logger.debug(f'{self.NAME}: {host(client.ip)} closed ({reason})')
