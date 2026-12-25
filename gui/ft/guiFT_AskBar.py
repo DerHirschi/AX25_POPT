@@ -2,28 +2,39 @@
 Accept bar for incoming files (DEV-FileTransfer S6, SKIZZE_FT_GUI section 3): not modal, above the QSO of the
 channel shown (DEV-GUI hooks it into QsoFrame; GUI>FILETRANSFER-1). Also used in the details of the FT manager.
 
-    bar = AskBar(parent)            creating one tells the core that questions can be answered (ft_ask)
-    bar.show(ask)                   ask: dict of gui.ft.ft_view.pending_ask(ch_index); refreshes the countdown
+    bar = AskBar(parent, owner)     creating one tells the core that questions can be answered (ft.ask_available);
+                                    owner: the main window (its facade client, gui/guiMain/ui_access)
+    bar.show(ask)                   ask: one question of the query ft_asks; refreshes the countdown
     bar.hide()                      both also map / unmap the bar with the geometry manager the parent used
                                     (pack or grid, the options are kept)
     bar.refresh(ch_index)           convenience for a tasker: show the open question of the channel, or hide
 
 Buttons: accept / always from <call> / refuse / never from <call>. 'Always' and 'never' are disabled when the
-call is not checked (via a node, R17 MUSS-1). No timer of its own: the caller refreshes (tasker / after()).
+call is not checked (via a node, R17 MUSS-1); they write the FT config, so they go as ft.answer_remember (admin),
+accept / refuse as ft.answer (operator). No timer of its own: the caller refreshes (tasker / after()).
 """
 import tkinter as tk
 from tkinter import ttk
 
-from ax25.ax25_ft import ft_ask
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab
 from gui.ft import ft_view
+from gui.guiMain import ui_access
 from gui.settings.port_settings.common import show_state
 
 
+def pending_ask(asks, ch_index):
+    """ the oldest open question of a channel from the ft_asks answer (dict), None if there is none """
+    for ask in asks or ():
+        if ask.get('ch_index') == ch_index:
+            return dict(ask)
+    return None
+
+
 class AskBar(ttk.Frame):
-    def __init__(self, parent, on_answer=None, **kw):
+    def __init__(self, parent, owner=None, on_answer=None, **kw):
         ttk.Frame.__init__(self, parent, padding=(8, 4), **kw)
+        self._owner = owner
         self._on_answer = on_answer
         self._lang = POPT_CFG.get_guiCFG_language()
         self._ask = None
@@ -41,7 +52,7 @@ class AskBar(ttk.Frame):
             btn.grid(row=2, column=col, sticky='w', padx=(0, 6), pady=(4, 0))
             self._btns[choice] = btn
         self.columnconfigure(3, weight=1)
-        ft_ask.set_available(True)
+        ui_access.core_call(self._owner, 'ft.ask_available', flag=True)
         self.bind('<Destroy>', self._on_destroy, add='+')
 
     def _get(self, key):
@@ -49,7 +60,7 @@ class AskBar(ttk.Frame):
 
     def _on_destroy(self, event=None):
         if event is None or event.widget is self:
-            ft_ask.set_available(False)
+            ui_access.core_call(self._owner, 'ft.ask_available', flag=False)
 
     @property
     def ask(self):
@@ -112,7 +123,7 @@ class AskBar(ttk.Frame):
 
     def refresh(self, ch_index) -> bool:
         """ True while a question of the channel is shown """
-        ask = ft_view.pending_ask(ch_index)
+        ask = pending_ask(ui_access.core_query(self._owner, 'ft_asks'), ch_index)
         if ask is None:
             self.hide()
             return False
@@ -123,7 +134,8 @@ class AskBar(ttk.Frame):
         ask = self._ask
         if ask is None:
             return
-        ft_view.answer(ask['ask_id'], choice)
+        name = 'ft.answer_remember' if choice in ('always', 'never') else 'ft.answer'
+        ui_access.core_call(self._owner, name, ask_id=int(ask['ask_id']), choice=choice)
         self.hide()
         if callable(self._on_answer):
             try:

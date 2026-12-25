@@ -3,42 +3,50 @@ import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
 accept bar."""
 import tkinter as tk
 import unittest
+from unittest import mock
 from tkinter import ttk
 from types import SimpleNamespace
 
 from ax25.ax25_ft import ft_ask, ft_status
 from gui.ft import guiFileTX, guiFT_Manager
-from gui.ft.guiFileTX import FileSend, queue_files
+from gui.ft.guiFileTX import FileSend
 from gui.ft.guiFT_Manager import FileTransferManager, sync_tree
+
+try:
+    from tests.ft_facade_fake import Facade
+except ImportError:
+    from ft_facade_fake import Facade
 
 
 class TestFileSend(unittest.TestCase):
-    def test_file_goes_to_the_queue_of_its_own_connection(self):
-        conn_a, conn_b = SimpleNamespace(ft_queue=[]), SimpleNamespace(ft_queue=[])
-        made = []
+    def test_files_go_to_the_channel_of_the_window(self):
+        """ PRIO 28: ft.send names the channel the window was opened for, not the one shown now """
+        sent, closed = [], []
+        win = SimpleNamespace(ch_id=2, offer=dict(usable=True, alive=True), _job=0, _files={'i1': (__file__, 10)},
+                              _main_win=SimpleNamespace(channel_index=5), destroy_win=lambda: closed.append(1),
+                              chosen_protocol=lambda: 'Yapp', _get_wait=lambda: 30, _change_settings=lambda: None)
+        win._alive = lambda: FileSend._alive(win)
+        win._usable = lambda: FileSend._usable(win)
+        win._sent = lambda ok, error='': FileSend._sent(win, ok, error)
+        real = guiFileTX.ui_access.core_call_then
+        guiFileTX.ui_access.core_call_then = lambda owner, name, done, **args: sent.append((name, args, done)) or 7
+        try:
+            FileSend._ok_btn_cmd(win)
+        finally:
+            guiFileTX.ui_access.core_call_then = real
+        self.assertEqual([(n, a) for n, a, _d in sent],
+                         [('ft.send', dict(ch_id=2, paths=[__file__], protocol='Yapp', zip=False, tx_wait=30))])
+        self.assertEqual((win._job, closed), (7, []))
+        sent[0][2](True)
+        self.assertEqual((win._job, closed), (0, [1]))
 
-        def new(path):
-            ft = SimpleNamespace(e=False, connection=conn_a, ft_init=lambda: True, path=path)
-            made.append(ft)
-            return ft
-        closed = []
-        # a file that exists: OK checks each listed file again (R47 F2)
-        win = SimpleNamespace(conn=conn_a, _files={'i1': (__file__, 10)}, _new_file_obj=new,
-                              destroy_win=lambda: closed.append(1), FileOBJ=None,
-                              _root_win=SimpleNamespace(get_conn=lambda: conn_b))    # channel switched meanwhile
-        FileSend._ok_btn_cmd(win)
-        self.assertEqual((conn_a.ft_queue, conn_b.ft_queue, closed), (made, [], [1]))
-        self.assertEqual(queue_files(conn_a, made), 0)          # twice: queued once
-        self.assertEqual(conn_a.ft_queue, made)
-
-    def test_link_gone_keeps_the_dialog(self):
-        """ CLEANUP>FILETRANSFER-3: the connection went while the dialog was open - a message, the dialog and its
-            files stay (before: it closed without a word) """
-        made, closed, shown = [], [], []
-        win = SimpleNamespace(conn=None, _files={'i1': ('a.txt', 10)}, FileOBJ=None, _msg='msg',
-                              _new_file_obj=lambda p: made.append(SimpleNamespace(e=False, ft_init=lambda: True))
-                              or made[-1],
+    def test_no_connection_nothing_sent(self):
+        """ CLEANUP>FILETRANSFER-3: no link (ft_offer None) - a message, the dialog and its files stay """
+        closed, shown = [], []
+        win = SimpleNamespace(offer=None, _job=0, _files={'i1': ('a.txt', 10)}, _msg='msg',
                               _getTabStr=lambda key: f'<{key}>', destroy_win=lambda: closed.append(1))
+        win._alive = lambda: FileSend._alive(win)
+        win._usable = lambda: FileSend._usable(win)
         real = guiFileTX.show_state
         guiFileTX.show_state = lambda label, state, text: shown.append((label, state, text))
         try:
@@ -49,16 +57,12 @@ class TestFileSend(unittest.TestCase):
         self.assertEqual(shown, [('msg', 'down', '<ft_send_link_gone>')])
         self.assertEqual(win._files, {'i1': ('a.txt', 10)})
 
-    def test_broken_file_not_queued(self):
-        conn = SimpleNamespace(ft_queue=[])
-        self.assertEqual(queue_files(conn, [SimpleNamespace(e=True), None]), 0)
-        self.assertEqual(queue_files(None, [SimpleNamespace(e=False)]), 0)
-
     def test_connection_of_an_external_program(self):
-        # TNC emulation (conn.app_bind): the program owns the link, PoPT queues no files there
-        conn = SimpleNamespace(ft_queue=[], app_bind=object())
-        self.assertEqual(queue_files(conn, [SimpleNamespace(e=False)]), 0)
-        self.assertEqual(conn.ft_queue, [])
+        # TNC emulation (app_bind): the core says usable False - the dialog sends nothing there
+        win = SimpleNamespace(offer=dict(usable=False, alive=True))
+        self.assertFalse(FileSend._usable(win))
+        win._usable = lambda: FileSend._usable(win)
+        self.assertFalse(FileSend._alive(win))
 
     def test_file_size(self):
         self.assertEqual(guiFileTX.file_size(__file__) > 0, True)
@@ -75,17 +79,23 @@ class TestDeleteUpload(unittest.TestCase):
                             _refresh_share=lambda keep_msg=False: calls['refresh'].append(keep_msg))
         return w, calls
 
-    def run_delete(self, result):
+    def run_delete(self, result, sel_call='MD1ABC'):
+        """ the window's delete through the facade (ft.upload_discard -> share_upload.discard) """
+        from ax25.ax25_ft import share_upload
         w, calls = self.win()
+        w._tree_share.selection = lambda: [f'{sel_call}/a.bin']
+        w._call = lambda command, done=None, /, **args: FileTransferManager._call(w, command, done, **args)
+        w._discarded = lambda name, ok, error='': FileTransferManager._discarded(w, name, ok, error)
+        w._owner = 'main'
+        got = []
         mgr = guiFT_Manager
-        saved = (mgr.messagebox.askyesno, mgr.share_upload.discard, mgr.show_state)
-        mgr.messagebox.askyesno = lambda *a, **kw: True
-        mgr.share_upload.discard = lambda call, name: result
-        mgr.show_state = lambda label, state, text: calls['state'].append((label, state, text))
-        try:
+        with Facade() as facade, mock.patch.object(mgr.messagebox, 'askyesno', lambda *a, **kw: True), \
+                mock.patch.object(share_upload, 'discard', lambda call, name: got.append((call, name)) or result), \
+                mock.patch.object(mgr, 'show_state', lambda label, state, text: calls['state'].append(
+                    (label, state, text))):
             FileTransferManager._delete_upload(w)
-        finally:
-            mgr.messagebox.askyesno, mgr.share_upload.discard, mgr.show_state = saved
+        calls['discard'] = got
+        calls['facade'] = facade.calls
         return calls
 
     def test_failure_shows_the_reason(self):
@@ -96,6 +106,13 @@ class TestDeleteUpload(unittest.TestCase):
     def test_success_as_before(self):
         calls = self.run_delete((True, ''))
         self.assertEqual((calls['state'], calls['refresh']), ([], [False]))
+        self.assertEqual(calls['discard'], [('MD1ABC', 'a.bin')])
+
+    def test_bad_call_never_reaches_the_disk(self):
+        """ ft.upload_discard checks call and name before share_upload.discard (traversal) """
+        calls = self.run_delete((True, ''), sel_call='../MD1')
+        self.assertEqual(calls['discard'], [])
+        self.assertFalse(calls['facade'][0][2])
 
     def test_reasons_are_translated(self):
         get = lambda key: f'<{key}>'
@@ -134,15 +151,25 @@ class TestFTManager(TkCase):
         # rows hold plain values (R22c NIT-1): the window looks the transfer up for the command
         # (R47 F4: the box applies to the transfer it was filled for, _wait_key)
         conns = {1: SimpleNamespace(ft_obj=obj, ft_queue=[])}
-        win = SimpleNamespace(_tx_wait_var=var, _wait_key=id(obj), _connections=lambda: conns,
+        win = SimpleNamespace(_tx_wait_var=var, _wait_key=id(obj), _owner='main',
                               _rows={str(id(obj)): {'key': id(obj), 'wait': 5}})
-        var.set('20')
-        FileTransferManager._tx_wait_combox_cmd(win)
-        self.assertEqual(obj.param_wait, 20)
-        win._rows[str(id(obj))]['wait'] = obj.param_wait        # the next refresh
-        var.set('x')
-        FileTransferManager._tx_wait_combox_cmd(win)            # no ValueError; the old value comes back
-        self.assertEqual((obj.param_wait, var.get()), (20, '20'))
+        win._call = lambda command, done=None, /, **args: FileTransferManager._call(win, command, done, **args)
+        with Facade(conns) as facade:
+            var.set('20')
+            FileTransferManager._tx_wait_combox_cmd(win)        # ft.wait in the core
+            self.assertEqual(obj.param_wait, 20)
+            win._rows[str(id(obj))]['wait'] = obj.param_wait    # the next refresh
+            var.set('x')
+            FileTransferManager._tx_wait_combox_cmd(win)        # no ValueError; the old value comes back
+            self.assertEqual((obj.param_wait, var.get()), (20, '20'))
+            var.set('99999')
+            FileTransferManager._tx_wait_combox_cmd(win)        # limited to the core's range
+            self.assertEqual(obj.param_wait, 3600)
+            conns.clear()                                       # the transfer ended meanwhile
+            var.set('7')
+            FileTransferManager._tx_wait_combox_cmd(win)
+        self.assertEqual(obj.param_wait, 3600)
+        self.assertEqual(facade.calls[-1][2:], (False, 'ft_no_transfer'))
 
 
 class TestAskBar(TkCase):
@@ -156,7 +183,9 @@ class TestAskBar(TkCase):
         frame = ttk.Frame(self.tk)
         frame.pack()
         answered = []
-        bar = AskBar(frame, on_answer=lambda ask, choice: answered.append(choice))
+        self.facade = Facade().__enter__()
+        self.addCleanup(self.facade.__exit__)
+        bar = AskBar(frame, owner='main', on_answer=lambda ask, choice: answered.append(choice))
         bar.pack(fill='x')
         self.assertTrue(ft_ask.available())
         self.assertFalse(bar.refresh(1))
@@ -174,7 +203,12 @@ class TestAskBar(TkCase):
 
     def test_node_call_cannot_be_remembered(self):
         from gui.ft.guiFT_AskBar import AskBar
-        bar = AskBar(self.tk)
+        with Facade():
+            self._node_call()
+
+    def _node_call(self):
+        from gui.ft.guiFT_AskBar import AskBar
+        bar = AskBar(self.tk, owner='main')
         ft_ask.request('MD2ABC', False, 'a.txt', 10, 'Yapp', 3, 0, 60)
         bar.refresh(3)
         self.assertEqual(str(bar._btns['always'].cget('state')), 'disabled')
@@ -182,6 +216,18 @@ class TestAskBar(TkCase):
         self.assertEqual(str(bar._btns['accept'].cget('state')), 'normal')
         bar.destroy()
         self.assertFalse(ft_ask.available())
+
+    def test_remember_needs_admin(self):
+        """ 'always' / 'never' write the FT config: ft.answer_remember (admin); an operator may only accept / deny """
+        ft_ask.set_available(True)
+        self.addCleanup(ft_ask.set_available, False)
+        req = ft_ask.request('MD1ABC', True, 'a.txt', 10, 'AutoBin', 1, 0, 60)
+        with Facade(role='operator') as facade:
+            self.assertFalse(facade.run('ft.answer', {'ask_id': req.ask_id, 'choice': 'always'})[0])
+            self.assertFalse(facade.run('ft.answer_remember', {'ask_id': req.ask_id, 'choice': 'always'})[0])
+            self.assertIsNone(req.decision)
+            self.assertTrue(facade.run('ft.answer', {'ask_id': req.ask_id, 'choice': 'deny'})[0])
+        self.assertEqual((req.decision, req.remember), (False, None))
 
 
 if __name__ == '__main__':

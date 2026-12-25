@@ -101,6 +101,7 @@ _DE_EN = {
                          'dieses Programm.',
                          'This connection belongs to an external program (TNC emulation). That program sends the '
                          'files there.'),
+    'ft_send_failed': ('Die Dateien wurden nicht gesendet: {}', 'The files were not sent: {}'),
     'ft_send_files': ('Dateien', 'Files'),
     'ft_btn_add': ('+ Hinzufügen', '+ Add'),
     'ft_btn_remove': ('✕ Entfernen', '✕ Remove'),

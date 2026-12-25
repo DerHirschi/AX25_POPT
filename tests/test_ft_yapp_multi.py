@@ -173,7 +173,7 @@ class TestMark(unittest.TestCase):
             self.yapp_batch = None
 
     def test_mark_only_yapp_and_several(self):
-        from gui.ft.guiFileTX import mark_yapp_batch
+        from core.ui_port.ft_port import mark_yapp_batch    # the core builds the batch now (ft.send, R58)
         two = [self._Ft('Yapp'), self._Ft('Yapp')]
         self.assertTrue(mark_yapp_batch(two))
         self.assertIsNotNone(two[0].yapp_batch)

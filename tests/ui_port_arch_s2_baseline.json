@@ -110,22 +110,10 @@
   "runtime_import": 2
  },
  "gui/ft/ft_view.py": {
-  "POPT_CFG_read": 2,
-  "runtime_import": 2
- },
- "gui/ft/guiFT_AskBar.py": {
   "runtime_import": 1
  },
- "gui/ft/guiFT_Manager.py": {
-  "get_PH_mainGUI": 1,
-  "live_handed": 1,
-  "popt_handler": 1,
-  "runtime_import": 2
- },
  "gui/ft/guiFileTX.py": {
-  "get_conn": 1,
-  "live_handed": 12,
-  "runtime_import": 2
+  "runtime_import": 1
  },
  "gui/guiDualPortMon.py": {
   "runtime_import": 1

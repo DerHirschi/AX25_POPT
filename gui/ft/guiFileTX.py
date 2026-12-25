@@ -1,12 +1,16 @@
 """
 Send dialog (DEV-FileTransfer S6, SKIZZE_FT_GUI section 2; style checked by DEV-GUI, GUI>FILETRANSFER-1).
 
-The connection is taken when the window opens (PRIO 28: a channel switch later must not redirect the files).
+Fern-GUI S2 (R58): the dialog reaches the core only through the facade of the main window (gui/guiMain/ui_access):
+    query   ft_offer(ch_id)     peer, usable / alive, automatic protocol and why, baud of the port
+    command ft.send(...)        OK: the core queues the files on that channel's connection (core/ui_port/ft_port.py)
+The channel is taken when the window opens (PRIO 28: a channel switch later must not redirect the files).
 Several files, protocol 'automatic' (DIDADIT if the station announced it, else AutoBIN) or a fixed one,
-send pause, rough duration from the baud rate of the port. OK puts one FileTransport per file into the queue
-of that connection, each file once; the files are read in a worker thread (load_async), never in the Tk thread.
-'Pack as ZIP' (F5.5, off when the window opens): all files as one archive (ax25_ft/ft_zip), one FileTransport.
-R47: the window watches its link (link_alive) and checks every listed file again on OK (empty, gone).
+send pause, rough duration from the baud rate of the port. The core puts one FileTransport per file into the queue
+of that connection, each file once, read in its load worker. 'Pack as ZIP' (F5.5, off when the window opens): all
+files as one archive (ax25_ft/ft_zip), one FileTransport.
+R47: the window watches its link (ft_offer alive) and checks every listed file again on OK (empty, gone); the core
+checks them once more and answers with the dialog's string key.
 """
 import os
 import tkinter as tk
@@ -14,16 +18,18 @@ from tkinter import filedialog as fd
 from tkinter import ttk
 
 from ax25.ax25_ft import ft_zip
-from ax25.ax25_ft.ax25FileTransfer import FileTransport, YAPP_MODES
 from cfg.constant import FT_MODES
 from gui.ft import ft_view
 from gui.ft.ft_rowtip import RowTip
 from gui.ft.ft_tkfont import text_width
+from gui.guiMain import ui_access
 from gui.guiToplevelBase import PoPTToplevel
 from gui.settings.port_settings.common import show_state
 
 AUTO = 'auto'
 LINK_WATCH_MS = 1000
+# string keys the core answers a refused ft.send with ('key' or 'key: detail'), shown as the dialog showed them
+SEND_ERRORS = ('ft_send_no_conn', 'ft_send_app_bind', 'ft_send_link_gone', 'ft_send_files_bad', 'ft_send_zip_error')
 
 
 def file_size(path: str):
@@ -34,61 +40,26 @@ def file_size(path: str):
         return None
 
 
-def usable(conn) -> bool:
-    """ a connection files can be queued on: not bound to an external program (TNC emulation, app_bind) """
-    return conn is not None and hasattr(conn, 'ft_queue') and getattr(conn, 'app_bind', None) is None
-
-
-# L2 states of a link that is gone or going (ax25_L3_StateTab: 0 end, 1 free, 4 release)
-_GONE_STATES = (0, 1, 4)
-
-
-def link_alive(conn) -> bool:
-    """ R47 F1: the connection still carries data. After a disconnect the object lives on (the dialog holds it)
-        and keeps an ft_queue that nothing reads any more; files put there were lost without a word. """
-    if not usable(conn):
-        return False
-    if getattr(conn, '_cleaned_up', False) is True or getattr(conn, '_await_disco', False) is True:
-        return False
-    is_disco = getattr(conn, 'is_disco', None)         # NET/ROM L4 session
-    if callable(is_disco) and is_disco() is True:
-        return False
-    state = getattr(conn, 'l3_state_id', None)
-    return not (isinstance(state, int) and state in _GONE_STATES)
-
-
-def queue_files(conn, ft_objs) -> int:
-    """ append to conn.ft_queue what is not in it yet; number appended (0 if the link is gone) """
-    if not link_alive(conn):
-        return 0
-    added = 0
-    for ft in ft_objs:
-        if ft is not None and not getattr(ft, 'e', True) and ft not in conn.ft_queue:
-            conn.ft_queue.append(ft)
-            added += 1
-    return added
-
-
-def mark_yapp_batch(ft_objs) -> bool:
-    """ several YAPP files of one send: one YAPP transfer (SI once, HD per file, ET after the last; F3.4) """
-    objs = [ft for ft in ft_objs if ft is not None and getattr(ft, 'param_protocol', '') in YAPP_MODES]
-    if len(objs) < 2 or len(objs) != len(ft_objs):
-        return False
-    token = object()
-    for ft in objs:
-        ft.yapp_batch = token
-    return True
+def error_key(error) -> tuple:
+    """ ('ft_send_files_bad', 'a, b') from the core's answer; ('', text) for anything else """
+    text = str(error or '')
+    key, _sep, detail = text.partition(': ')
+    return (key, detail) if key in SEND_ERRORS else ('', text)
 
 
 class FileSend(PoPTToplevel):
     def __init__(self, root_win):
         PoPTToplevel.__init__(self, root_win, size=(720, 470), resizable=(True, True), manager_attr='FileSend_win')
-        self.conn = root_win.get_conn() or None
+        self._main_win = root_win
+        try:
+            self.ch_id = int(getattr(root_win, 'channel_index', 0) or 0)
+        except (TypeError, ValueError):
+            self.ch_id = 0
         self._files = {}                # iid -> (path, size or None)
-        self.FileOBJ = None             # last queued (old name, kept for callers)
-        call, _direct = ft_view.peer(self.conn) if self.conn is not None else ('-', False)
-        ch = getattr(self.conn, 'ch_index', '-') if self.conn is not None else '-'
-        self.title(self._getTabStr('ft_send_title').format(call, ch))
+        self._job = 0                   # ft.send sent, its answer not here yet
+        self.offer = self._ask_offer()  # None: no connection on the channel (or no core)
+        call = self.offer.get('peer', '-') if self.offer else '-'
+        self.title(self._getTabStr('ft_send_title').format(call, self.ch_id if self.offer else '-'))
 
         main = ttk.Frame(self, padding=(10, 8))
         main.pack(fill=tk.BOTH, expand=True)
@@ -118,7 +89,8 @@ class FileSend(PoPTToplevel):
 
         proto = ttk.LabelFrame(main, text=self._getTabStr('ft_send_proto'), padding=(8, 6))
         proto.pack(fill=tk.X, pady=(8, 0))
-        auto_proto, why = ft_view.auto_protocol(self.conn)
+        auto_proto = str(self.offer.get('auto_protocol', 'AutoBin')) if self.offer else 'AutoBin'
+        why = str(self.offer.get('why', 'ft_proto_auto_why_bin')) if self.offer else 'ft_proto_auto_why_bin'
         self._auto_proto = auto_proto
         self.protocol_var = tk.StringVar(self, value=AUTO)
         ttk.Radiobutton(proto, variable=self.protocol_var, value=AUTO, command=self._change_settings,
@@ -147,14 +119,26 @@ class FileSend(PoPTToplevel):
         self._ok_btn.pack(side=tk.LEFT)
         ttk.Button(btns, text=self._getTabStr('ft_btn_cancel'), command=self._chancel_btn_cmd).pack(side=tk.RIGHT)
 
-        if self.conn is None:
+        if self.offer is None:
             show_state(self._msg, 'down', self._getTabStr('ft_send_no_conn'))
             self._add_btn.configure(state='disabled')
-        elif not usable(self.conn):
+        elif not self.offer.get('usable'):
             show_state(self._msg, 'down', self._getTabStr('ft_send_app_bind'))
             self._add_btn.configure(state='disabled')
         self._change_settings()
-        self._watch_id = self.after(LINK_WATCH_MS, self._watch_link) if usable(self.conn) else None
+        self._watch_id = self.after(LINK_WATCH_MS, self._watch_link) if self._usable() else None
+
+    # ---------------------------------------------------------------- core (facade)
+    def _ask_offer(self):
+        """ ft_offer of the window's channel: a dict, None without a connection or a core """
+        got = ui_access.core_query(self._main_win, 'ft_offer', ch_id=self.ch_id) if self.ch_id else None
+        return dict(got) if got else None
+
+    def _usable(self) -> bool:
+        return bool(self.offer and self.offer.get('usable'))
+
+    def _alive(self) -> bool:
+        return bool(self._usable() and self.offer.get('alive'))
 
     # ---------------------------------------------------------------- files
     def _select_files(self):
@@ -203,7 +187,10 @@ class FileSend(PoPTToplevel):
 
     def _change_settings(self, event=None):
         total = sum(s or 0 for _p, s in self._files.values())
-        baud = ft_view.port_baud(self.conn)
+        try:
+            baud = int(self.offer.get('baud', 0) or 0) if self.offer else 0
+        except (TypeError, ValueError):
+            baud = 0
         secs = ft_view.estimate_seconds(total, baud)
         text = self._getTabStr('ft_send_estimate').format(baud, ft_view.fmt_secs(secs)) if secs is not None \
             else self._getTabStr('ft_send_estimate_none')
@@ -212,7 +199,7 @@ class FileSend(PoPTToplevel):
         if self._files and self._zip_wanted():
             text += '\n' + self._getTabStr('ft_send_zip_as').format(ft_zip.zip_name(self._paths()))
         self._estimate.configure(text=text if self._files else '')
-        self._ok_btn.configure(state='normal' if self._files and link_alive(self.conn) else 'disabled')
+        self._ok_btn.configure(state='normal' if self._files and self._alive() and not self._job else 'disabled')
 
     def _zip_wanted(self) -> bool:
         var = getattr(self, 'zip_var', None)
@@ -225,55 +212,54 @@ class FileSend(PoPTToplevel):
         return [path for path, _size in self._files.values()]
 
     # ---------------------------------------------------------------- OK / cancel
-    def _new_file_obj(self, path: str):
-        return FileTransport(filename=path, protocol=self.chosen_protocol(), connection=self.conn,
-                             tx_wait=self._get_wait(), direction='TX', load_async=True)
-
-    def _new_zip_obj(self, paths: list):
-        """ one FileTransport for all files, packed in its load worker """
-        return FileTransport(filename=ft_zip.zip_name(paths), protocol=self.chosen_protocol(), connection=self.conn,
-                             tx_wait=self._get_wait(), direction='TX', zip_paths=paths)
-
     def _bad_files(self) -> list:
         """ R47 F2: names of listed files that are gone, unreadable or empty now (a stat each, no read) """
         return [os.path.basename(path) or path for path in FileSend._paths(self) if not file_size(path)]
 
     def _ok_btn_cmd(self):
-        objs = []
+        if self._job:
+            return                          # the core has the files already, its answer is on the way
         paths = FileSend._paths(self)
-        # R47 F1: the link went while the dialog was open - say so before anything is built
-        if not link_alive(self.conn):
+        # R47 F1: the link went while the dialog was open - say so before anything is sent
+        if not self._alive():
             show_state(self._msg, 'down', self._getTabStr('ft_send_link_gone'))
             return
-        # R47 F2: a file deleted or emptied after it was listed - name it (before: 'connection gone', or the
-        # file was dropped without a word while the others were sent)
+        # R47 F2: a file deleted or emptied after it was listed - name it
         bad = FileSend._bad_files(self)
         if bad:
             show_state(self._msg, 'down', self._getTabStr('ft_send_files_bad').format(', '.join(bad)))
             return
-        if FileSend._zip_wanted(self):
+        zip_wanted = FileSend._zip_wanted(self)
+        if zip_wanted:
             error = ft_zip.check(paths)         # a stat per file, no read
             if error:
                 show_state(self._msg, 'down', self._getTabStr('ft_send_zip_error').format(error))
                 return
-            groups = [self._new_zip_obj(paths)]
-        else:
-            groups = [self._new_file_obj(path) for path in paths]
-            mark_yapp_batch(groups)
-        for ft in groups:
-            if not ft.e:
-                ft.ft_init()
-            objs.append(ft)
-        if objs:
-            self.FileOBJ = objs[-1]
-        # PRIO 28: the connection of the window, not the channel shown now
-        if objs and not queue_files(self.conn, objs):
-            # the link went while the dialog was open: say so, the dialog and its file list stay
-            # (CLEANUP>FILETRANSFER-3; before, it closed without a word)
-            show_state(self._msg, 'down', self._getTabStr('ft_send_link_gone'))
+        if not paths:
             return
-        self._files.clear()
-        self.destroy_win()
+        # PRIO 28: the channel of the window, not the one shown now
+        self._job = ui_access.core_call_then(self._main_win, 'ft.send', self._sent, ch_id=self.ch_id, paths=paths,
+                                             protocol=self.chosen_protocol(), zip=zip_wanted,
+                                             tx_wait=self._get_wait())
+        if not self._job:
+            show_state(self._msg, 'down', self._getTabStr('ft_send_no_conn'))
+            return
+        self._change_settings()
+
+    def _sent(self, ok: bool, error=''):
+        """ the core's answer to ft.send (Tk thread): closed when queued, else its reason; the list stays """
+        self._job = 0
+        if ok:
+            self._files.clear()
+            self.destroy_win()
+            return
+        key, detail = error_key(error)
+        text = self._getTabStr(key).format(detail) if key else self._getTabStr('ft_send_failed').format(detail)
+        show_state(self._msg, 'down', text)
+        try:
+            self._change_settings()
+        except tk.TclError:
+            pass                            # the window was closed meanwhile
 
     def _chancel_btn_cmd(self):
         self.destroy_win()
@@ -283,7 +269,8 @@ class FileSend(PoPTToplevel):
         """ R47 F1: the link went while the dialog is open - say so at once, OK off, the list stays. Own timer:
             the send dialog is not one of the windows the main tasker calls. """
         self._watch_id = None
-        if not link_alive(self.conn):
+        self.offer = self._ask_offer() or (dict(self.offer, alive=False) if self.offer else None)
+        if not self._alive():
             show_state(self._msg, 'down', self._getTabStr('ft_send_link_gone'))
             self._add_btn.configure(state='disabled')
             self._change_settings()
