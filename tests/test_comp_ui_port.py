@@ -169,5 +169,87 @@ class TestCompSetPeerWithout(_Base):
         self.assertTrue(self.conn.comp.tx_waiting())
 
 
+class TestCompSetBusy(_Base):
+    """ SOLL (Security PRIO 92a): no switching on while a pipe, a BBS forward or a file transfer runs """
+
+    def make_conn(self):
+        conn = _conn()
+        conn.busy = True
+        conn.comp._busy = lambda: conn.busy
+        return conn
+
+    def test_on_refused_with_reason(self):
+        done = self._call(ch_id=1, on=True)
+        self.assertFalse(done['ok'])
+        self.assertIn('file transfer', done['error'])
+        self.assertFalse(self.conn.comp.tx_waiting())
+        self.assertEqual(self.sec.audit.call_args.kwargs['result'], 'refused')
+
+    def test_counter_not_busy_switches(self):
+        self.conn.busy = False
+        self.assertTrue(self._call(ch_id=1, on=True)['ok'])
+
+    def test_off_always_acts(self):
+        self.conn.busy = False
+        self._call(ch_id=1, on=True)
+        self.conn.busy = True
+        done = self._call(ch_id=1, on=False)
+        self.assertTrue(done['ok'])
+        self.assertEqual(done['result']['state'], 'off')
+
+
+class _NoLock:
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+
+class TestSwitchRace(unittest.TestCase):
+    """ MUSS (Security PRIO 92a): start() in the core tasker, payload() in the port thread. Forced interleaving: the
+        port thread asks for a frame right after the link set TX on, before '//COMP 1' is queued """
+
+    def _race(self, comp):
+        link = comp.links['sp']
+        tx_set, go = threading.Event(), threading.Event()
+        orig = link.start
+
+        def slow_start(force=False):
+            outs = orig(force)          # TX is on now, the control line is not queued yet
+            tx_set.set()
+            go.wait(2.0)
+            return outs
+
+        link.start = slow_start
+        switch = threading.Thread(target=comp.start, args=('sp',), daemon=True)
+        switch.start()
+        self.assertTrue(tx_set.wait(2.0))
+        frames = []
+        port = threading.Thread(target=lambda: frames.append(bytes(comp.payload(256, lambda n: b'hello\r'))),
+                                daemon=True)
+        port.start()
+        port.join(0.3)
+        waited = port.is_alive()
+        go.set()
+        switch.join(2.0)
+        port.join(2.0)
+        return waited, frames[0]
+
+    def test_control_line_first(self):
+        comp = _conn().comp
+        waited, frame = self._race(comp)
+        self.assertTrue(waited)                         # the port thread waited for the switch
+        self.assertIn(b'//COMP 1', frame)               # the announcement goes first, plain
+
+    def test_counter_without_lock_packed_first(self):
+        comp = _conn().comp
+        comp._lock = _NoLock()
+        waited, frame = self._race(comp)
+        self.assertFalse(waited)
+        self.assertNotIn(b'//COMP 1', frame)            # the race: a packed frame before the announcement
+        self.assertNotEqual(frame, b'hello\r')
+
+
 if __name__ == '__main__':
     unittest.main()

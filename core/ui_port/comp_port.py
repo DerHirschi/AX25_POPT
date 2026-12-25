@@ -10,7 +10,9 @@ context menu of the QSO window.
     command  conn.comp_set(ch_id, on, family=None) -> conn.comp_state (result)
              the same switch as the CLI command COMP (ConnComp.start / ConnComp.stop), no second path. Unlike COMP
              (typed by the peer itself, force) SP is refused here while the peer has not offered //COMP: the
-             sysop's menu must not send packed text to a station without COMP. A refusal is job_done ok=False
+             sysop's menu must not send packed text to a station without COMP. Switching on is refused while a pipe,
+             a BBS forward or a file transfer runs (ConnComp.is_busy); switching off always acts. ConnComp locks the
+             switch against payload/rx of the port thread. A refusal is job_done ok=False
              with the reason of ConnComp. Every switch is audited (security 'comp', no text).
 
 Local only, role operator. Tk-free (Python >= 3.8).
@@ -83,7 +85,10 @@ def _comp_set(core, ch_id, on, family):
     action = 'comp_on' if on else 'comp_off'
     reason, result = '', 'error'
     try:
-        reason = comp.start(family or '', force=False) if on else comp.stop()
+        if on and comp.is_busy():
+            reason = 'a pipe, a BBS forward or a file transfer runs on this connection'
+        else:
+            reason = comp.start(family or '', force=False) if on else comp.stop()
         result = 'refused' if reason else 'ok'
     finally:
         _audit(ch_id, action, family, result)
