@@ -16,7 +16,7 @@ from tkinter import ttk
 
 from cfg.logger_config import logger
 from cfg.net_inventory_cfg import SWITCHES
-from cfg.popt_config import POPT_CFG
+from cfg.popt_config import POPT_CFG  # noqa: F401  (the local mirror reads this module's POPT_CFG)
 from gui.settings import core_link
 from gui.settings.cfg_write import cfg_tx
 from gui.settings import net_inventory_model as nm
@@ -34,7 +34,7 @@ ERROR_LINES = 3             # errors shown at once below the tabs (the page must
 class NetInventorySettings(SettingsTab):
     def __init__(self, tabctl, root_win=None):
         SettingsTab.__init__(self, tabctl, root_win, padding=(14, 8))
-        cfg = POPT_CFG.get_net_inventory_cfg()
+        cfg = self.cfg_view().get_net_inventory_cfg()
         self._vars = {key: tk.BooleanVar(self, value=bool(cfg[key])) for key in SWITCHES}
         self._num_vars = {key: tk.StringVar(self, value=value) for key, value in nm.form_from_cfg(cfg).items()}
         self.columnconfigure(0, weight=1)
@@ -113,7 +113,7 @@ class NetInventorySettings(SettingsTab):
 
     def _form(self):
         """ (new cfg, errors): switches of the page, numbers through the model (errors: the old cfg) """
-        old = POPT_CFG.get_net_inventory_cfg()
+        old = self.cfg_view().get_net_inventory_cfg()
         cfg, errors = nm.collect(self._numbers(), old, self._lang)
         if errors:
             return old, errors
@@ -134,7 +134,7 @@ class NetInventorySettings(SettingsTab):
         show_state(self._error_label, 'down', ('\n' + STATE_SYMBOL['down'] + ' ').join(shown))
 
     def has_changes(self) -> bool:
-        old = POPT_CFG.get_net_inventory_cfg()
+        old = self.cfg_view().get_net_inventory_cfg()
         if nm.has_changes(self._numbers(), old):
             return True
         return any(bool(var.get()) != bool(old[key]) for key, var in self._vars.items())
@@ -142,7 +142,7 @@ class NetInventorySettings(SettingsTab):
     def save_config(self) -> bool:
         cfg, self.errors = self._form()
         self.show_errors()
-        if self.errors or cfg == POPT_CFG.get_net_inventory_cfg():
+        if self.errors or cfg == self.cfg_view().get_net_inventory_cfg():
             return False
         with cfg_tx(self) as tx:
             tx.set_net_inventory_cfg(cfg)

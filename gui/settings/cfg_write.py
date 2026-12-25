@@ -57,9 +57,9 @@ def mirror_of(owner, depth: int = 6, module_globals=None):
     try:
         mirror = _LOCAL.get(cfg)
         if mirror is None:
-            mirror = _LOCAL[cfg] = CfgMirror(cfg=cfg)
+            mirror = _LOCAL[cfg] = CfgMirror(cfg=cfg, cache=False)     # reads always fresh (no client, R58)
     except TypeError:               # not weakly referable: a mirror for this call only
-        mirror = CfgMirror(cfg=cfg)
+        mirror = CfgMirror(cfg=cfg, cache=False)
     return mirror
 
 

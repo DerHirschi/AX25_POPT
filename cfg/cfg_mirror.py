@@ -477,9 +477,12 @@ def _digest(value) -> bytes:
 class CfgMirror:
     """ The GUI's view of the config. Reading methods as POPT_CFG; writing only with set() (cfg.set). """
 
-    def __init__(self, client=None, cfg=None):
+    def __init__(self, client=None, cfg=None, cache=True):
         self._client = client       # UiClient of DEV-Core: call(name, **args) -> job id
         self._cfg = cfg
+        # cache=False: every read is a fresh copy (the local mirror of a window without the main window, R58:
+        # its config may change without a new area version, e.g. a test that patches a getter)
+        self._use_cache = cache
         self._lock = threading.Lock()
         self._cache = {}            # (name, args, kwargs) -> (area, version, value, digest)
         self._seen = {}             # area -> version of the last copy handed out (base_version of set)
@@ -503,7 +506,7 @@ class CfgMirror:
         if area == ARG0:
             area = args[0] if args else kwargs.get('cfg_key')
         try:
-            key = (name, args, tuple(sorted(kwargs.items())))
+            key = (name, args, tuple(sorted(kwargs.items()))) if self._use_cache else None
             hash(key)
         except TypeError:
             key = None

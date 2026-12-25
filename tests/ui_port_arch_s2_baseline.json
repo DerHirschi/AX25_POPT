@@ -486,18 +486,12 @@
  "gui/settings/guiConverseSettings.py": {
   "POPT_CFG_read": 5
  },
- "gui/settings/guiDBSettings.py": {
-  "POPT_CFG_read": 6
- },
  "gui/settings/guiDigiSettings.py": {
   "POPT_CFG_read": 2
  },
  "gui/settings/guiDxModeSettings.py": {
   "POPT_CFG_read": 5,
   "runtime_import": 2
- },
- "gui/settings/guiFTSettings.py": {
-  "POPT_CFG_read": 6
  },
  "gui/settings/guiGPIO_PinSetup.py": {
   "POPT_CFG_read": 3
@@ -518,9 +512,6 @@
  },
  "gui/settings/guiMonColorSettings.py": {
   "POPT_CFG_read": 1
- },
- "gui/settings/guiNetInventorySettings.py": {
-  "POPT_CFG_read": 4
  },
  "gui/settings/guiNotifySettings.py": {
   "POPT_CFG_read": 3,

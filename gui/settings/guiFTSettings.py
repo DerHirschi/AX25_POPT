@@ -9,7 +9,7 @@ import tkinter as tk
 from tkinter import filedialog, ttk
 
 from cfg.ft_cfg import FT_CFG_LOCK, RANGES
-from cfg.popt_config import POPT_CFG
+from cfg.popt_config import POPT_CFG  # noqa: F401  (the local mirror reads this module's POPT_CFG)
 from gui.settings.cfg_write import cfg_tx
 from gui.settings import ft_model as fm
 from gui.settings.port_settings.common import show_state
@@ -23,7 +23,7 @@ ROW_PAD = 0         # px above/below a field row: 'Receive' has 15 fields and a 
 class FTSettings(SettingsTab):
     def __init__(self, tabctl, settings_win=None):
         SettingsTab.__init__(self, tabctl, settings_win)
-        self._form = fm.form_from_cfg(POPT_CFG.get_ft_cfg(), POPT_CFG.get_logging_cfg())   # start values
+        self._form = fm.form_from_cfg(self.cfg_view().get_ft_cfg(), self.cfg_view().get_logging_cfg())   # start values
         self._vars = {}
         self._choice = {}           # key -> {text: value}
         self._hint = None
@@ -116,14 +116,14 @@ class FTSettings(SettingsTab):
 
     # ------------------------------------------------------------------ SettingsTab
     def has_changes(self) -> bool:
-        return fm.has_changes(self._form_now(), POPT_CFG.get_ft_cfg(), POPT_CFG.get_logging_cfg(), self._form)
+        return fm.has_changes(self._form_now(), self.cfg_view().get_ft_cfg(), self.cfg_view().get_logging_cfg(), self._form)
 
     def save_config(self) -> bool:
         form = self._form_now()
         changed = False
         with FT_CFG_LOCK:           # the accept bar may remember a call at the same time (ft_ask.remember_call)
-            old = POPT_CFG.get_ft_cfg()
-            log_cfg = POPT_CFG.get_logging_cfg()
+            old = self.cfg_view().get_ft_cfg()
+            log_cfg = dict(self.cfg_view().get_logging_cfg())
             new, log_on, self.errors = fm.collect(form, old, log_cfg, self._lang, self._form)
             if not self.errors:
                 with cfg_tx(self) as tx:

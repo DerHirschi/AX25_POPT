@@ -38,6 +38,13 @@ class SettingsTab(ttk.Frame):
     def _get(self, key: str) -> str:
         return get_strTab(key, self._lang)
 
+    def cfg_view(self):
+        """ R58 (S2 ratchet POPT_CFG_read): the config to read - the main window's mirror (cfg/cfg_mirror.py, reading
+        methods as POPT_CFG), without one a local mirror on this page module's POPT_CFG. The copy may be shared
+        with other readers: never change it in place (dict(...) / copy first). """
+        from gui.settings.cfg_write import mirror_of
+        return mirror_of(self)
+
     def _get_optional(self, key: str) -> str:
         """ text of an optional key (a tooltip only some fields have): '' if there is none, no WARNING -
         a missing optional key is normal, not a missing translation (logscan r42 smoke) """
