@@ -107,8 +107,11 @@ def preview_args(path: str, form=None) -> dict:
     if form is None:
         return dict(path=path, dry_run=True)        # sections / modes left out: the core's default (all, merge)
     names = selected_sections(form)
-    return dict(path=path, sections=names, modes={n: form.get('modes', {}).get(n, T.MODE_MERGE) for n in names},
+    args = dict(path=path, sections=names, modes={n: form.get('modes', {}).get(n, T.MODE_MERGE) for n in names},
                 dry_run=True)
+    if form.get('block_list_remove'):
+        args['block_list_remove'] = True     # R63: the file's block list may lift blocks (an explicit choice)
+    return args
 
 
 def import_args(path: str, form: dict) -> dict:
@@ -134,6 +137,7 @@ def import_form(info: dict) -> dict:
     return dict(
         selected={name: True for name in names},
         modes={name: T.MODE_MERGE for name in names},
+        block_list_remove=False,        # R63 (SECURITY-312): the file's block list only adds blocks by default
     )
 
 
@@ -180,8 +184,19 @@ def import_rows(preview, form: dict) -> list:
             kept_local=list(info.get('kept_local', ())),
             weaker=list(info.get('weaker', ())),
             refused=list(info.get('refused', ())),
+            block_list=block_list_counts(info.get('block_list')),
         ))
     return rows
+
+
+def block_list_counts(info):
+    """ (added, removed) of the rights block list of the core's answer (numbers only), None without one """
+    if not isinstance(info, dict):
+        return None
+    try:
+        return max(0, int(info.get('added', 0))), max(0, int(info.get('removed', 0)))
+    except (TypeError, ValueError):
+        return None
 
 
 def kept_local_text(kept, limit=MAX_DETAIL_LINES) -> str:

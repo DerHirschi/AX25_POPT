@@ -233,16 +233,19 @@ def _rows(preview) -> list:
                      'more': max(0, len(changes) - MAX_DETAIL_LINES),
                      'kept_local': [str(x) for x in info.get('kept_local', ())],
                      'weaker': [str(x) for x in info.get('weaker', ())],
-                     'refused': [str(x) for x in info.get('refused', ())]})
+                     'refused': [str(x) for x in info.get('refused', ())],
+                     'block_list': {k: int(v) for k, v in (info.get('block_list') or {}).items()} or None})
     return rows
 
 
 @command('cfg.import', role='admin', slow=True, local_only=True, result=True, key='',
-         args={'path': str, 'sections': (list, None), 'modes': (dict, None), 'dry_run': (bool, True)})
-def _cfg_import(core, path, sections, modes, dry_run):
+         args={'path': str, 'sections': (list, None), 'modes': (dict, None), 'dry_run': (bool, True),
+               'block_list_remove': (bool, False)})
+def _cfg_import(core, path, sections, modes, dry_run, block_list_remove=False):
     """ dry_run (default): what an import of the file would change, per section. Else imports the sections
     (None: every section of the file but the GUI's) with modes {section: 'merge'|'replace'} (default merge);
-    backup first, never the local fields or remote commands """
+    backup first, never the local fields or remote commands. The rights block list of the file only adds blocks
+    (union); block_list_remove=True takes it as it is and may lift blocks (R63, SECURITY-312) """
     from cfg import cfg_transfer as T
     path = _path('cfg_import', path)
     try:
@@ -265,12 +268,13 @@ def _cfg_import(core, path, sections, modes, dry_run):
     _fetch_running(core, doc['sections'] if dry_run else use)
     try:
         if dry_run:
-            preview = T.preview_import(cfg, doc, modes, sections=use)
+            preview = T.preview_import(cfg, doc, modes, sections=use, block_list_remove=block_list_remove)
             return {'dry_run': True, 'file': _file_info(doc), 'preview': _rows(preview), 'ui_sections': ui}
         reloaded = []
         # TODO(S3, SECURITY-264 S2): who from the client/account ('UI <account>') before the network release
         result = T.apply_import(cfg, doc, modes=modes, sections=use, who='UI',
-                                on_written=lambda name: _reload_running(core, name, reloaded))
+                                on_written=lambda name: _reload_running(core, name, reloaded),
+                                block_list_remove=block_list_remove)
     except T.TransferError as ex:
         raise JobFailed(f'cfg_import_invalid: {ex}') from None
     except OSError as ex:
@@ -282,4 +286,4 @@ def _cfg_import(core, path, sections, modes, dry_run):
             'weaker': [str(x) for x in result.get('weaker', ())],
             'refused': [str(x) for x in result.get('refused', ())],
             'automation_taken': [str(x) for x in result.get('automation_taken', ())],
-            'reloaded': reloaded, 'ui_sections': ui}
+            'reloaded': reloaded, 'ui_sections': ui, 'block_list': result.get('block_list')}
