@@ -25,25 +25,22 @@ import hmac
 import json
 import logging
 import os
-import re
 import threading
 import time
 
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
+from prp.prp_ui.ui_const import (KEY_LEN, FILE_NAME, new_key, parse_key,  # noqa: F401  (R61:
+                                 format_key, norm_call)          # the settings page reads ui_const)
 
-KEY_LEN       = 16
 TAG_LEN       = 6
 CTR_MAX       = 0xFFFFFFFF
 LABEL         = b'PRP-UI|v1|'
 LABEL_OBJ     = b'PRP-UI-OBJ|v1|'    # OCTL frames of appendix C (own label: never valid as an OPT 40 tag)
-FILE_NAME     = 'prp_ui_keys.json'
 FILE_VERSION  = 1
 FAIL_LIMIT    = 5
 FAIL_WINDOW_S = 600.0
 FAIL_QUIET_S  = 1800.0
-
-_HEX_SEP = re.compile(r'[\s:\-]')
 
 
 def _fsync_dir(path):
@@ -60,28 +57,6 @@ def _fsync_dir(path):
     except OSError as ex:
         log_throttled(logger, logging.WARNING, ('prp_ui_dir_fsync', type(ex).__name__),
                       f"PRP-UI: folder of {os.path.basename(path)} not synced ({type(ex).__name__})")
-
-
-def new_key() -> bytes:
-    return os.urandom(KEY_LEN)
-
-
-def parse_key(text) -> bytes:
-    """ '1a2b 3c4d …' (32 hex digits, spaces, '-' and ':' allowed) -> 16 bytes; ValueError otherwise """
-    raw = _HEX_SEP.sub('', str(text or ''))
-    if len(raw) != KEY_LEN * 2:
-        raise ValueError(f'key needs {KEY_LEN * 2} hex digits')
-    return bytes.fromhex(raw)
-
-
-def format_key(key: bytes) -> str:
-    """ 16 bytes -> '1a2b-3c4d-…' (8 groups of 4 hex digits, for typing it in at the other end) """
-    raw = bytes(key).hex()
-    return '-'.join(raw[i:i + 4] for i in range(0, len(raw), 4))
-
-
-def norm_call(call) -> str:
-    return str(call or '').strip().upper()
 
 
 def base_call(call) -> str:

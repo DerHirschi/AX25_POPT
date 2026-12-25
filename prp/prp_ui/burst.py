@@ -22,12 +22,7 @@ from collections import deque
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 
-MODES = {
-    'passive':    {'quiet_s': 30.0, 'burst': 2, 'per_min': 10},
-    'normal':     {'quiet_s': 10.0, 'burst': 4, 'per_min': 20},
-    'aggressive': {'quiet_s': 3.0,  'burst': 7, 'per_min': 30},
-}
-DEFAULT_MODE = 'normal'
+from prp.prp_ui.ui_const import MODES, DEFAULT_MODE  # noqa: F401  (R61: the settings page reads ui_const)
 # hard limits, also for 'aggressive' and for any setting
 HARD_BURST_MAX   = 7
 HARD_QUIET_MIN_S = 3.0
