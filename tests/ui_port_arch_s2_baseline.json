@@ -206,24 +206,13 @@
   "runtime_import": 1
  },
  "gui/guiMH/guiMH.py": {
-  "POPT_CFG_read": 6,
-  "live_derived": 18,
-  "live_handed": 15
+  "POPT_CFG_read": 6
  },
  "gui/guiMH/gui_ConnPath_plot.py": {
-  "POPT_CFG_read": 1,
-  "live_derived": 1,
-  "live_handed": 1
- },
- "gui/guiMH/gui_EnhancedConnPathsPlot.py": {
-  "live_derived": 3,
-  "live_handed": 2
+  "POPT_CFG_read": 1
  },
  "gui/guiMH/mh_limits_dlg.py": {
   "runtime_import": 1
- },
- "gui/guiMH/station_alarm_fields.py": {
-  "live_handed": 6
  },
  "gui/guiMain/core_boot.py": {
   "POPT_CFG_write": 1,

@@ -37,6 +37,13 @@ PoPT. Categories (names looked up in gui/ on r53, 53ef6f5a5):
   too; so is an attribute of a live object (engine.admin); a method's result is data. Also every call of a
   runner wrapper (WRAPPERS: engine_call, submit) through another object (self._win.submit(admin.link_set, ...)):
   it runs a core function in the window's runner.
+  Facade objects are not live (KOORDINATION>TESTWACHE-65, GUI>KOORDINATION-334): a class named Facade* in gui/
+  whose source proves it holds no live core object (facade_violations: no handler, live getter, live attribute,
+  singleton, POPT_CFG / USER_DB, no runtime import in its module) is a facade; so is what it is built into
+  (self._mh = FacadeMH(...)), a method returning that (MH window get_mh), and what reaches it over a constructor
+  argument whose every call site in gui/ hands the window itself or that bound method (EnhancedConnPathsPlot(
+  frame, self) -> root_win.get_mh(); StationAlarmFields(..., self.get_mh, ...) -> self._get_mh()). The names a
+  facade asks are checked against the real registry in TestFacadeClasses.
 - 'live_handed': such a live object handed on as a call argument (port_choices(self._win.popt),
   FileTransport(get_conn()), submit(admin.link_set, ...), getattr(get_mh(), 'x')).
 - 'live_singletons': uses of the live module singletons of the core (SINGLETONS: SOUND, READ_MARKS; also under an
@@ -311,6 +318,112 @@ class _Scanner(ast.NodeVisitor):
         self.generic_visit(node)
 
 
+FACADE_PREFIX = 'Facade'
+
+
+def facade_violations(cls, module) -> list:
+    """ why the class cls (ast.ClassDef in the module tree) is not a facade; [] = it holds no live core object:
+    no handler name or getter, no live getter or live attribute read, no singleton, POPT_CFG or USER_DB, and its
+    module imports nothing of the core runtime (import_allowed). Defining an attribute of a live name on itself
+    (the MHList stand-in's MH_db) is no violation, reading one from another object is """
+    forbidden = (set(HANDLER_NAMES) | set(HANDLER_GETTERS) | set(LIVE_GETTERS) | set(LIVE_ATTRS) | set(SINGLETONS)
+                 | {'POPT_CFG', 'USER_DB'})
+    out = []
+    for node in ast.walk(cls):
+        if isinstance(node, ast.Name) and node.id in forbidden:
+            out.append(f'{cls.name}:{node.lineno} name {node.id}')
+        elif isinstance(node, ast.Attribute) and node.attr in forbidden and not (
+                isinstance(node.value, ast.Name) and node.value.id == 'self' and node.attr in LIVE_ATTRS):
+            out.append(f'{cls.name}:{node.lineno} .{node.attr}')
+        elif isinstance(node, ast.FunctionDef) and node.name in forbidden - set(LIVE_ATTRS):
+            out.append(f'{cls.name}:{node.lineno} def {node.name}')
+        elif (isinstance(node, ast.Call) and _getattr_name(node) is not None
+              and _getattr_name(node)[1] in forbidden):
+            out.append(f'{cls.name}:{node.lineno} getattr {_getattr_name(node)[1]}')
+    for node in ast.walk(module):
+        if isinstance(node, ast.ImportFrom) and node.module and not node.level and not import_allowed(node.module):
+            out.append(f'import {node.module}')
+        elif isinstance(node, ast.Import):
+            out += [f'import {a.name}' for a in node.names if not import_allowed(a.name)]
+    return out
+
+
+class _Facades:
+    """ the facade knowledge over all trees of gui/: proven Facade* classes, per class the attributes built from
+    one and the methods returning one, the type of constructor arguments from their call sites """
+
+    def __init__(self, trees):
+        trees = list(trees)
+        self.classes = {}                       # name -> (ClassDef, module tree), the first of that name
+        for tree in trees:
+            for node in ast.walk(tree):
+                if isinstance(node, ast.ClassDef):
+                    self.classes.setdefault(node.name, (node, tree))
+        self.proven = frozenset(n for n, (c, t) in self.classes.items()
+                                if n.startswith(FACADE_PREFIX) and not facade_violations(c, t))
+        self.params, self.attrs, self.returns = {}, {}, {}
+        self._walk(trees)
+
+    def is_build(self, node) -> bool:
+        return isinstance(node, ast.Call) and _callee(node.func) in self.proven
+
+    def _walk(self, trees):
+        """ one pass over every tree with the enclosing class: self.<a> assignments (facade construction or not),
+        constructor call sites of gui classes with the kind of argument, returns of the methods """
+        good, bad, rets, seen = {}, {}, {}, {}
+
+        def visit(node, cls, fn):
+            if isinstance(node, ast.ClassDef):
+                cls, fn = node.name, None
+            elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and cls is not None and fn is None:
+                fn = node.name
+                rets.setdefault((cls, fn), [])
+            elif isinstance(node, ast.Assign) and cls is not None:
+                for t in node.targets:
+                    k = _key(t)
+                    if k and k[0] == 's':
+                        (good if self.is_build(node.value) else bad).setdefault(cls, set()).add(k[1])
+            elif isinstance(node, ast.Return) and fn is not None and node.value is not None:
+                rets[(cls, fn)].append(node.value)
+            if isinstance(node, ast.Call) and cls is not None:
+                c = _callee(node.func)
+                if c in self.classes:
+                    params = self._init_params(self.classes[c][0])
+                    pairs = list(zip(params, node.args)) + [(kw.arg, kw.value) for kw in node.keywords if kw.arg]
+                    for name, arg in pairs:
+                        if isinstance(arg, ast.Name) and arg.id == 'self':
+                            typ = ('obj', cls)
+                        elif (isinstance(arg, ast.Attribute) and isinstance(arg.value, ast.Name)
+                              and arg.value.id == 'self'):
+                            typ = ('bound', cls, arg.attr)
+                        else:
+                            typ = None
+                        seen.setdefault((c, name), set()).add(typ)
+            for child in ast.iter_child_nodes(node):
+                visit(child, cls, fn)
+        for tree in trees:
+            visit(tree, None, None)
+        for cls, attrs in good.items():
+            attrs = attrs - bad.get(cls, set())
+            if attrs:
+                self.attrs[cls] = attrs
+                self.returns[cls] = {fn for (c, fn), values in rets.items() if c == cls and values and all(
+                    _key(v) is not None and _key(v)[0] == 's' and _key(v)[1] in attrs for v in values)}
+        for (c, name), types in seen.items():
+            if len(types) == 1 and None not in types:
+                self.params.setdefault(c, {})[name] = next(iter(types))
+
+    @staticmethod
+    def _init_params(cls) -> list:
+        for node in cls.body:
+            if isinstance(node, ast.FunctionDef) and node.name == '__init__':
+                return [a.arg for a in node.args.args[1:]]
+        return []
+
+    def returns_facade(self, cls_name, method) -> bool:
+        return method in self.returns.get(cls_name, ())
+
+
 def _key(node):
     """ a plain name ('n', x) or self.<x> ('s', x), else None """
     if isinstance(node, ast.Name):
@@ -324,8 +437,10 @@ class _LiveScan:
     """ live_derived / live_handed / live_singletons of one file. accessors: GUI method / property names that
     return a live value (over all of gui/, see live_accessors) """
 
-    def __init__(self, tree, accessors=frozenset()):
+    def __init__(self, tree, accessors=frozenset(), facades=None):
         self.tree, self.acc = tree, accessors
+        self.fac = facades if facades is not None else _Facades([tree])
+        self._facade_keys()                     # self.facade: keys holding a facade object, never live
         known = getattr(tree, '_s2_known', None)          # per tree once: handler aliases, singleton aliases
         if known is None:
             base = _base_scanner(tree)
@@ -339,11 +454,93 @@ class _LiveScan:
         self.taint = {}
         self._propagate()
 
+    def _classes(self):
+        cached = getattr(self.tree, '_s2_classes', None)
+        if cached is None:
+            cached = self.tree._s2_classes = [n for n in ast.walk(self.tree) if isinstance(n, ast.ClassDef)]
+        return cached
+
+    @staticmethod
+    def _stored(cls, param) -> set:
+        """ self.<a> = <param> in the class """
+        out = set()
+        for node in ast.walk(cls):
+            if isinstance(node, ast.Assign) and isinstance(node.value, ast.Name) and node.value.id == param:
+                out |= {('s', t.attr) for t in node.targets if _key(t) and _key(t)[0] == 's'}
+        return out
+
+    def is_facade(self, node) -> bool:
+        """ node evaluates to a facade object """
+        k = _key(node)
+        if k is not None:
+            return k in self.facade
+        if self.fac.is_build(node):
+            return True
+        if isinstance(node, ast.Call):
+            f = node.func
+            if _key(f) is not None and _key(f) in self.facade_fn:
+                return True                     # self._get_mh() / get_mh(): a bound method returning a facade
+            if isinstance(f, ast.Attribute):
+                recv = f.value
+                if isinstance(recv, ast.Name) and recv.id == 'self':
+                    return f.attr in self._self_returns
+                typ = self._types.get(_key(recv)) if _key(recv) is not None else None
+                if typ is not None:
+                    return self.fac.returns_facade(typ, f.attr)
+        return False
+
+    def _facade_keys(self):
+        cached = getattr(self.tree, '_s2_facade', None)
+        if cached is not None and cached[0] is self.fac:     # per tree and facade knowledge once
+            self._types, self.facade_fn, self.facade, self._self_returns = cached[1]
+            return
+        self._find_facade_keys()
+        self.tree._s2_facade = (self.fac, (self._types, self.facade_fn, self.facade, self._self_returns))
+
+    def _find_facade_keys(self):
+        self._types, self.facade_fn, self.facade = {}, set(), set()
+        self._self_returns = set()          # self.m() of a class of this file that returns a facade
+        for cls in self._classes():
+            self._self_returns |= self.fac.returns.get(cls.name, set())
+            for param, typ in self.fac.params.get(cls.name, {}).items():
+                keys = {('n', param)} | self._stored(cls, param)
+                if typ[0] == 'obj':
+                    for k in keys:
+                        self._types[k] = typ[1]
+                elif self.fac.returns_facade(typ[1], typ[2]):
+                    self.facade_fn |= keys
+            self.facade |= {('s', a) for a in self.fac.attrs.get(cls.name, ())}
+        assigns = [n for n in ast.walk(self.tree) if isinstance(n, ast.Assign)]
+        changed = True
+        while changed:
+            changed = False
+            for node in assigns:
+                if self.is_facade(node.value):
+                    for t in node.targets:
+                        k = _key(t)
+                        if k is not None and k not in self.facade:
+                            self.facade.add(k)
+                            changed = True
+
+    def _facade_root(self, node) -> bool:
+        """ node is a facade object or an attribute / item / method result of one """
+        while True:
+            if self.is_facade(node):
+                return True
+            if isinstance(node, (ast.Attribute, ast.Subscript)):
+                node = node.value
+            elif isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+                node = node.func.value
+            else:
+                return False
+
     def _is_handler_key(self, k):
         return k is not None and ((k[0] == 'n' and k[1] in self.h_names) or (k[0] == 's' and k[1] in self.h_self))
 
     def origin(self, node):
         """ why node is a live value (str), None if it is not seen as one """
+        if self._facade_root(node):
+            return None                         # a facade object and what comes from it: plain data
         if isinstance(node, ast.IfExp):
             return self.origin(node.body) or self.origin(node.orelse)
         if isinstance(node, ast.BoolOp):
@@ -401,7 +598,8 @@ class _LiveScan:
                     continue
                 for t in (target.elts if isinstance(target, (ast.Tuple, ast.List)) else [target]):
                     k = _key(t)
-                    if k is not None and k not in self.taint and not self._is_handler_key(k):
+                    if (k is not None and k not in self.taint and not self._is_handler_key(k)
+                            and k not in self.facade):
                         self.taint[k] = o
                         changed = True
 
@@ -448,14 +646,14 @@ class _LiveScan:
         return c
 
 
-def live_accessors(trees) -> frozenset:
+def live_accessors(trees, facades=None) -> frozenset:
     """ the GUI accessors: KNOWN_ACCESSORS and the method names over all trees that return a live value, to a
     fixed point """
     acc = KNOWN_ACCESSORS
     for _ in range(8):
         new = set(acc)
         for tree in trees:
-            new |= _LiveScan(tree, acc).returns_live()
+            new |= _LiveScan(tree, acc, facades).returns_live()
         if new == acc:
             break
         acc = frozenset(new)
@@ -470,12 +668,12 @@ def _base_scanner(tree):
     return s
 
 
-def _scan_tree(tree, accessors) -> dict:
+def _scan_tree(tree, accessors, facades=None) -> dict:
     s = _base_scanner(tree)
     s.counts = {}
     s.visit(tree)
     counts = dict(s.counts)
-    for k, v in _LiveScan(tree, accessors).counts().items():
+    for k, v in _LiveScan(tree, accessors, facades).counts().items():
         counts[k] = counts.get(k, 0) + v
     return {k: v for k, v in sorted(counts.items()) if v}
 
@@ -484,7 +682,8 @@ def scan_source(src: str, filename: str = '<src>', accessors=None) -> dict:
     """ {category: count} for one source text (categories with 0 left out); accessors: those of gui/ (scan),
     else the ones this source defines itself """
     tree = ast.parse(src, filename=filename)
-    return _scan_tree(tree, live_accessors([tree]) if accessors is None else accessors)
+    facades = _Facades([tree])
+    return _scan_tree(tree, live_accessors([tree], facades) if accessors is None else accessors, facades)
 
 
 def scan(root=ROOT) -> dict:
@@ -500,10 +699,11 @@ def scan(root=ROOT) -> dict:
             rel = os.path.relpath(path, root).replace(os.sep, '/')
             with open(path, encoding='utf-8', errors='replace') as f:
                 trees[rel] = ast.parse(f.read(), filename=rel)
-    accessors = live_accessors(trees.values())
+    facades = _Facades(trees.values())
+    accessors = live_accessors(trees.values(), facades)
     found = {}
     for rel, tree in trees.items():
-        counts = _scan_tree(tree, accessors)
+        counts = _scan_tree(tree, accessors, facades)
         if counts:
             found[rel] = counts
     return dict(sorted(found.items()))
@@ -737,6 +937,83 @@ class TestScanPatterns(unittest.TestCase):
         ))
         self.assertEqual(self._scan_file(src), {'live_derived': 2, 'live_handed': 1})
 
+    def test_facade_objects_are_not_live(self):
+        # TESTWACHE-65: a proven Facade* class, the attribute built from it, a method returning it, a constructor
+        # argument typed by its call sites (the window itself, the bound method) - none of it counts as live
+        src = '\n'.join((
+            "from cfg.logger_config import logger",
+            "class FacadeXY:",
+            "    def __init__(self, ui):",
+            "        self._ui = ui",
+            "    @property",
+            "    def MH_db(self):",                                          # defines a live name: allowed
+            "        return {}",
+            "    def get_sort_mh_entry(self):",
+            "        return self._ui.query('mh.list')",
+            "class Win:",
+            "    def __init__(self, ui):",
+            "        self._mh = FacadeXY(ui)",
+            "        self._plot = Plot(self, self)",
+            "        self._fields = Fields(self.get_mh)",
+            "    def get_mh(self):",
+            "        return self._mh",
+            "    def run(self):",
+            "        self._mh.get_sort_mh_entry()",
+            "        mh = self.get_mh()",
+            "        mh.MH_db.items()",
+            "        show(self._mh, mh.MH_db)",
+            "class Plot:",
+            "    def __init__(self, frame, root_win):",
+            "        self._mh = root_win.get_mh()",
+            "        self._mh.MH_db.items()",
+            "class Fields:",
+            "    def __init__(self, get_mh):",
+            "        self._get_mh = get_mh",
+            "    def read(self):",
+            "        getattr(self._get_mh(), 'parm_x', None)",
+        ))
+        self.assertEqual(self._scan_file(src), {})
+
+    def test_facade_with_a_live_access_is_no_facade(self):
+        # the proof fails (a live getter in the class): its objects count as live again
+        src = '\n'.join((
+            "class FacadeBad:",
+            "    def __init__(self, root):",
+            "        self._mh = root.get_mh()",                             # live getter: not a facade
+            "class Win:",
+            "    def __init__(self, root):",
+            "        self._x = FacadeBad(root)",
+            "    def get_mh(self):",
+            "        return self._x",
+            "    def run(self, root):",
+            "        root.get_mh().MH_db.items()",                          # live (the core's get_mh)
+        ))
+        found = self._scan_file(src)
+        self.assertGreaterEqual(found.get('live_derived', 0), 2, found)
+        tree = ast.parse(src)
+        cls = next(n for n in ast.walk(tree) if isinstance(n, ast.ClassDef) and n.name == 'FacadeBad')
+        self.assertTrue(facade_violations(cls, tree))
+        self.assertNotIn('FacadeBad', _Facades([tree]).proven)
+
+    def test_facade_typing_needs_every_call_site(self):
+        # one call site hands something else than the window: the argument stays untyped, get_mh() is live
+        src = '\n'.join((
+            "class FacadeXY:",
+            "    def __init__(self, ui):",
+            "        self._ui = ui",
+            "class Win:",
+            "    def __init__(self, ui, other):",
+            "        self._mh = FacadeXY(ui)",
+            "        Plot(self)",
+            "        Plot(other)",
+            "    def get_mh(self):",
+            "        return self._mh",
+            "class Plot:",
+            "    def __init__(self, root_win):",
+            "        root_win.get_mh().MH_db.items()",
+        ))
+        self.assertEqual(self._scan_file(src).get('live_derived'), 2)    # .MH_db, .items on the untyped result
+
     def test_new_file_is_red(self):
         found = {'gui/new.py': {'get_conn': 1}}
         bad = rises(found, {})
@@ -749,6 +1026,52 @@ class TestScanPatterns(unittest.TestCase):
         self.assertEqual(stale({'gui/guiMain/guiMain.py': {'popt_handler': 2}}, base),
                          ['gui/guiMain/guiMain.py [popt_handler] 3 -> 2'])
         self.assertEqual(stale({}, {'gui/gone_for_good.py': {'USER_DB': 1}}), ['gui/gone_for_good.py: file gone'])
+
+
+class TestFacadeClasses(unittest.TestCase):
+    """ TESTWACHE-65: what the ratchet takes as a facade is one: every Facade* class of gui/ that passes the
+    proof holds no live core object (facade_violations) and asks the core only under names the real registry of
+    the facade knows (queries, snapshots, commands after areas.load()); FacadeMH (the MH window) is one """
+
+    @classmethod
+    def setUpClass(cls):
+        trees = {}
+        for dirpath, dirnames, filenames in os.walk(os.path.join(ROOT, 'gui')):
+            dirnames[:] = sorted(d for d in dirnames if d not in SKIP_DIRS)
+            for fn in sorted(filenames):
+                if fn.endswith('.py'):
+                    path = os.path.join(dirpath, fn)
+                    with open(path, encoding='utf-8', errors='replace') as f:
+                        trees[os.path.relpath(path, ROOT)] = ast.parse(f.read())
+        cls.facades = _Facades(trees.values())
+
+    def test_mh_window_facade_is_proven(self):
+        self.assertIn('FacadeMH', self.facades.proven,
+                      facade_violations(*self.facades.classes['FacadeMH']) if 'FacadeMH' in self.facades.classes
+                      else 'FacadeMH gone')
+
+    def test_proven_facades_ask_only_facade_names(self):
+        import re
+        import logging
+        from unittest import mock
+        from core.ui_port import commands, queries
+        try:
+            from core.ui_port import areas
+        except ImportError:
+            areas = None
+        if areas is not None:
+            with mock.patch.object(logging.getLogger('PoPT'), 'error'):     # a module that cannot load here
+                areas.load()
+        known = set(queries.QUERIES) | set(queries.SNAPSHOTS) | set(commands.COMMANDS)
+        pattern = re.compile(r'^[a-z][a-z0-9_]*(\.[a-z0-9_]+)+$')
+        for name in sorted(self.facades.proven):
+            cls, _tree = self.facades.classes[name]
+            asked = {n.args[0].value for n in ast.walk(cls)
+                     if isinstance(n, ast.Call) and n.args and isinstance(n.args[0], ast.Constant)
+                     and isinstance(n.args[0].value, str) and pattern.match(n.args[0].value)}
+            with self.subTest(name):
+                self.assertTrue(asked, f'{name}: asks no facade name at all')
+                self.assertEqual(sorted(asked - known), [], f'{name}: asks names the facade does not know')
 
 
 if __name__ == '__main__':
