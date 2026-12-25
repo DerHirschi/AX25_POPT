@@ -13,6 +13,8 @@ from core.rights import Right, RightsRegistry, Policy, shared_registry, make_ide
 from core.rights.caps import Cap, TELNET_GUEST_DENY, NO_CAPS
 from core.rights.legacy import right_of, user_rights_from_legacy, role_tab_from_levels
 from core.security.remote_lock import is_remote_locked, refused as remote_lock_refused
+# the values the User-DB window needs: pure, in UserDB/rights_values.py (R58 USERDB-72); the names stay here
+from UserDB.rights_values import CUSTOM_CLI_RIGHTS, PRP_ADMIN_LEVEL, rights_to_store  # noqa: F401
 
 
 def save_soon(user_db):
@@ -48,7 +50,6 @@ PRP_NACK                = b'F'
 PRP_OPT_STATE_UPDATE    = 26 # State Update > PRP Einstellungen/Zustände ändern
 PRP_ADMIN_FNC           = 'prp_admin'  # PRP-Admin Funktion
 
-CUSTOM_CLI_RIGHTS = 2      # version of the routing/IP commands merged into custom rights
 # DEV-Rechte R4: the public checks of PRPRightsManager decide through core/rights (one decision for every
 # access path). False = the previous implementation (_legacy_*), kept until R13 for the comparison test.
 CORE_RIGHTS = True
@@ -105,21 +106,6 @@ def inherited_rights(user_db, call_str: str):
         if rights:
             return rights, None
     return POPT_CFG.global_rights.get('default_level', 'basic'), None
-
-
-def rights_to_store(chosen, shown_inherited=None):
-    """ What the rights tab stores. shown_inherited: the inherited rights the tab showed for an entry without
-    own rights (level name or custom dict), else None. Saved unchanged -> None ('not set', follows the base
-    call / default level). R17b U-S1: any choice the sysop made is stored explicitly - also a level equal to
-    the inherited one, so a later raise of the base call does not raise the SSID silently. """
-    if shown_inherited is None:
-        return chosen
-    if isinstance(chosen, str) and isinstance(shown_inherited, str):
-        return None if chosen == shown_inherited else chosen
-    if isinstance(chosen, dict) and isinstance(shown_inherited, dict):
-        same = all(set(chosen.get(k, [])) == set(shown_inherited.get(k, [])) for k in ('no_login', 'with_login'))
-        return None if same else chosen
-    return chosen
 
 
 def blocked_reason(call_str: str, user_db=None, global_rights=None) -> str:
@@ -528,9 +514,7 @@ def merge_routing_cmds(rights: dict) -> bool:
 # N54 (user decision): 'all' in no_login never counts without login - there the station gets the
 # no_login list of this level instead ("like a user"); with the SYS/PRP login 'all' counts.
 NO_LOGIN_ALL_FALLBACK = 'basic'
-# N54: PRP admin only for the level 'admin' (or custom rights per call that name it / 'all'), never through
-# with_login or 'all' of another level, never automatically with the PRP login.
-PRP_ADMIN_LEVEL = 'admin'
+# N54: PRP admin only for the level PRP_ADMIN_LEVEL (UserDB/rights_values.py)
 
 
 def _as_list(value) -> list:
