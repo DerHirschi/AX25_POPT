@@ -129,6 +129,54 @@ class TestCreateSecurityReal(unittest.TestCase):
         self.assertEqual((result.errors, result.failures), ([], []))
 
 
+CORE_START = r"""
+import json, os, sys, time
+sys.path.insert(0, os.getcwd())
+from cfg.cfg_fnc import init_dir_struct
+init_dir_struct()
+from core.popt_core import PoPTCore
+core = PoPTCore(gui_app=False)
+out = {}
+try:
+    end = time.monotonic() + 30
+    while time.monotonic() < end and not core.is_running:
+        time.sleep(0.1)
+    import core.security as security
+    from core.security.api import SecurityAPI
+    sec = security.get_security()
+    out = {'running': bool(core.is_running), 'api': isinstance(sec, SecurityAPI),
+           'same': sec is getattr(core, '_security', None), 'attr': security._instance is sec,
+           'active': bool(sec.is_active())}
+finally:
+    core.close_popt()
+print('RESULT ' + json.dumps(out))
+"""
+
+
+@unittest.skipUnless(sys.platform.startswith('linux'), 'Linux only (symlinked installation)')
+class TestRealCoreStart(unittest.TestCase):
+    """ KOORDINATION>SECURITY-149: PoPTCore(gui_app=False) really starts (own process, fresh data/) and
+        get_security() is the core's SecurityAPI - the revert of R63 A broke exactly this """
+
+    def test_core_start_installs_the_api(self):
+        import json
+        import tempfile
+        with tempfile.TemporaryDirectory(prefix='popt-sec-r63-start-') as tmp:
+            for name in os.listdir(ROOT):
+                if name in ('data',) or name.startswith('.'):
+                    continue
+                os.symlink(os.path.join(ROOT, name), os.path.join(tmp, name))
+            os.makedirs(os.path.join(tmp, 'data'))
+            env = dict(os.environ, POPT_LOG_LEVEL='ERROR', PYTHONDONTWRITEBYTECODE='1')
+            env.pop('DISPLAY', None)
+            res = subprocess.run([sys.executable, '-c', CORE_START], cwd=tmp, env=env, capture_output=True,
+                                 text=True, timeout=180)
+            line = [ln for ln in res.stdout.splitlines() if ln.startswith('RESULT ')]
+            self.assertTrue(line, f'rc={res.returncode}: {res.stderr[-3000:]}')
+            self.assertEqual(json.loads(line[-1][7:]),
+                             {'running': True, 'api': True, 'same': True, 'attr': True, 'active': True})
+
+
 class TestCoreStartOrder(unittest.TestCase):
     def test_same_point_and_order(self):
         """ core/popt_core.py: create, install, sessions, start, remote lock - after the multicast/converse objects
