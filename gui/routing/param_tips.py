@@ -3,7 +3,7 @@
 Tk-free: the tabs take the keys from here, tests/test_gui_routing_param_tips.py checks that every
 key used here gives a tooltip. The texts live only in param_doc (DEV-NetRom); keys are the path
 under 'routing' in the config, '*' stands for a table entry."""
-from core.routing import param_doc
+import core.routing.param_doc as param_doc
 
 NODE = dict(enabled='enabled', node_call='node_call', alias='alias')
 LINK_FIELDS = ('call', 'alias', 'typ', 'port_id', 'digis', 'hidden', 'enabled', 'axip_ip', 'axip_port', 'info',

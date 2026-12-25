@@ -9,7 +9,7 @@ from unittest import mock
 
 from cfg.popt_config import POPT_CFG
 from cfg_tmpdir import TmpDataDirMixin
-import UserDB.UserDBmain  # noqa: F401  the USER_DB singleton loads here, not in a test's temp dir
+import UserDB.UserDBmain, userdb_boot  # noqa: F401  the USER_DB singleton loads here, not in a test's temp dir
 from tests.test_gui_userdb_mh_fit import _NoTiles, fill_userdb, make_mh, root_win
 
 OWN = (50.0, 8.0)

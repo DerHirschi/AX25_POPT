@@ -25,7 +25,7 @@ from datetime import datetime
 
 from cfg.station_text_cfg import (MAX_VARIANTS, MAX_WINDOWS, PORT_NO_CTEXT, TEXT_KINDS,
                                   normalize_station_text_cfg, valid_variant)
-from cli import station_texts
+import cli.station_text_rules as station_texts     # pure rules, no runtime state (R61)
 
 ALL_DAYS = list(range(7))
 _HHMM_RE = re.compile(r'^([01][0-9]|2[0-3]):[0-5][0-9]$')

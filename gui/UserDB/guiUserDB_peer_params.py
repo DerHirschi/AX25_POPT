@@ -11,7 +11,7 @@ from tkinter import ttk
 
 from cfg.logger_config import logger
 from fnc.str_fnc import conv_time_DE_str, get_strTab
-from UserDB import peer_params_view as pv
+import UserDB.peer_params_view as pv      # pure (IMPORT_PURE), named by its module
 
 COLUMNS = ('param', 'value', 'range', 'level', 'n', 'last')
 COLUMN_KEYS = ('pp_col_param', 'pp_col_value', 'pp_col_range', 'pp_col_level', 'pp_col_n', 'pp_col_last')

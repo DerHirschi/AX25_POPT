@@ -192,13 +192,10 @@ class RoutingAdmin:
     def audit_set(self, values: dict) -> dict:
         """Route audit thresholds (NETROM-92, config 'route_audit_cfg'): stored with the hidden suggestions kept,
         written to the file; the caller hands them to a running audit engine."""
-        from cfg.route_audit_cfg import CFG_KEY, normalize_route_audit_cfg
-        with self._lock:
+        from core.route_audit.engine import CFG_LOCK
+        with self._lock, CFG_LOCK:
             popt_cfg = self._cfg()
-            current = popt_cfg.get_CFG_by_key(CFG_KEY)
-            current = dict(current) if isinstance(current, dict) else {}
-            value = normalize_route_audit_cfg(dict(current, **values))
-            popt_cfg.set_CFG_by_key(CFG_KEY, value)
+            value = _audit_merge(popt_cfg, values)
             self._save(popt_cfg)
         return dict(value)
 
@@ -625,3 +622,26 @@ class RoutingAdmin:
         def fnc(routing):
             self._ip_cfg(routing).setdefault('limits', {}).update({k: int(v) for k, v in limits.items()})
         self._change_ip(fnc)
+
+
+def _audit_merge(popt_cfg, values: dict) -> dict:
+    """ route_audit_cfg with values put in, the hidden suggestions kept; set in popt_cfg (not written) """
+    from cfg.route_audit_cfg import CFG_KEY, normalize_route_audit_cfg
+    current = popt_cfg.get_CFG_by_key(CFG_KEY)
+    current = dict(current) if isinstance(current, dict) else {}
+    value = normalize_route_audit_cfg(dict(current, **values))
+    popt_cfg.set_CFG_by_key(CFG_KEY, value)
+    return value
+
+
+def audit_store(values: dict) -> dict:
+    """ route audit thresholds without a routing engine (no RoutingAdmin): merged and written at once """
+    from cfg.popt_config import POPT_CFG
+    from core.route_audit.engine import CFG_LOCK
+    with CFG_LOCK:
+        value = _audit_merge(POPT_CFG, values)
+        try:
+            POPT_CFG.save_MAIN_CFG_to_file()
+        except Exception as ex:
+            raise AdminError(f'config not saved: {ex}')
+    return dict(value)

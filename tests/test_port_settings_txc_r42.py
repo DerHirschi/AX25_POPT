@@ -12,6 +12,7 @@ from cfg.default_config import getNew_port_cfg
 from cfg.string_tab import STR_TABLE
 from cfg.string_tab_direwolf import STR_TABLE_DIREWOLF
 from core.ext_process.manager import ExtProcessManager
+from core.ext_process import direwolf
 from gui.settings.port_settings import direwolf_model as dm
 from gui.settings.port_settings import model
 from tests.test_direwolf_port_settings import FakePort, _Files, port_cfg
@@ -210,7 +211,7 @@ class TestTxConfirmTab(_Files):
         })
         self.cfg_patch.start()
         self.mgr = ExtProcessManager(probe=lambda h, p: False, popen=MagicMock())
-        self.mgr.add_instance(dm.dw.build_spec(inst))
+        self.mgr.add_instance(direwolf.build_spec(inst))
         pm = MagicMock()
         pm.get_all_ports_f_cfg.return_value = {1: FakePort(1)}
         pm.get_multi_ch_master_ports.return_value = {}

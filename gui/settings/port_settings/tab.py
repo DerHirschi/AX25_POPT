@@ -14,7 +14,7 @@ import tkinter as tk
 from tkinter import ttk, messagebox
 from tkinter.colorchooser import askcolor
 
-from ax25.ax25_ports import AX25DeviceTAB
+from ax25.ax25_ports import PORT_TYPES     # names only: no port driver is loaded (R59)
 from ax25.ax25_ports.telnet.config import TELNET_LIMITS, FIXED_PORT_PARAMS
 from cfg.constant import DEF_PORT_MON_TX_COL, DEF_PORT_MON_BG_COL, DEF_PORT_MON_RX_COL, MULTI_CH_TNC_DEV
 from cfg.popt_config import POPT_CFG  # noqa: F401  (cfg_tx without the main window writes this module's config)
@@ -117,7 +117,7 @@ class PortSetTab:
         # Multiport TNC: master ports to choose, slave of a master
         self._master_ids = self._src.multi_ch_master_ids()
         slave_of = self.port_setting.get('parm_kiss_multi_master', -1)
-        self._choices = model.type_choices(list(AX25DeviceTAB.keys()), self._master_ids, slave_of)
+        self._choices = model.type_choices(list(PORT_TYPES), self._master_ids, slave_of)
         # Dual port: a secondary port shows no station list (and saves none, like before)
         self._dual_primary = self._src.dual_primary_of(port_nr)
         self._all_stat_cfgs = self._src.stat_cfgs()
@@ -127,7 +127,8 @@ class PortSetTab:
             self._station_keys += [call for call in self.port_setting.get('parm_StationCalls', []) or []
                                    if call not in self._station_keys]
         self._form = model.form_from_cfg(self.port_setting, _platform(), self._station_keys,
-                                         station_list=self._dual_primary is None)
+                                         station_list=self._dual_primary is None,
+                                         ext_cfgs=getattr(self._src, 'ext_cfgs', list)())
         if self._is_new and not self._remote:
             self._type_defaults()
 
@@ -265,6 +266,7 @@ class PortSetTab:
                                                            self.port_setting.get('parm_PortNr', -1),
                                                            intern_label=self._get('t2e_radio_intern'))
                 on_terminal = self._open_tnc_terminal if not self._is_new else None
+                self._tnc_env_into_form()
                 self._tnc2emu_view = Tnc2EmuView(conn_page, self._form['tnc2emu'], self._get, choices,
                                                  self.set_need_reinit, on_terminal=on_terminal,
                                                  tnc_parent=page('t2e_grp_tnc'),
@@ -920,7 +922,7 @@ class PortSetTab:
         port_nr = self.port_setting.get('parm_PortNr', -1)
         sessions = TelnetSessionsView(inner, self._get, self._live_port, self._set_sessions_title)
         inner.add(sessions.frame, text=self._get('tn_tab_sessions').format(sessions.count))
-        log = TelnetLogView(inner, self._get, self._live_port, port_nr)
+        log = TelnetLogView(inner, self._get, self._live_port, port_nr, win=self)
         inner.add(log.frame, text=self._get('tn_tab_log'))
         self._telnet_views = [sessions, log]
         inner.bind('<<NotebookTabChanged>>', self._on_inner_tab, add='+')
@@ -1222,6 +1224,7 @@ class PortSetTab:
     def collect_remote(self):
         """ P1b: widgets -> (new config, errors) without writing anything (remote source) """
         self._sync_form()
+        self._tnc_env_into_form()
         new_cfg, errors = model.collect(self.port_setting, self._form, self._src.port_cfg, self._station_keys)
         self.errors = errors
         self._show_errors()
@@ -1250,6 +1253,7 @@ class PortSetTab:
 
     def _set_vars_to_cfg(self, tx):
         self._sync_form()
+        self._tnc_env_into_form()
         old_cfg = dict(self.port_setting)
         new_cfg, self.errors = model.collect(self.port_setting, self._form, tx.get_port_CFG_fm_id,
                                              self._station_keys)
@@ -1294,6 +1298,21 @@ class PortSetTab:
             self._need_reinit = True
         self._is_new = False                # saved: a later type change keeps the values (U2c B3, CONFIG>TNC-3)
         return True
+
+    def _tnc_env_into_form(self):
+        """ R58 (CONFIG-87 C4): the TNC form gets the ports of this window's source (clash check) and, for the own
+        station, what the core's computer offers (port.tnc_env: pty, whitelist) - asked once per tab """
+        form = self._form.get('tnc2emu')
+        if not isinstance(form, dict) or self._kind() != 'tnc2emu':
+            return
+        env = dict(tnc2emu_model.core_env(form))
+        env['port_cfgs'] = self._src.port_cfgs()
+        if not self._remote and 'pty_available' not in env:
+            answer = core_link.query(self._main_cl, 'port.tnc_env')
+            if isinstance(answer, dict):
+                env.update(pty_available=bool(answer.get('pty_available')),
+                           whitelist_active=bool(answer.get('whitelist_active')))
+        form[tnc2emu_model.CORE_KEY] = env
 
     def _create_intern_pair(self, parm: dict):
         """ T11: INTERN pair A (PoPT side) / B (radio port of this emulator) -> (a, b) or None """

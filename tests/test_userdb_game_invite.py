@@ -5,7 +5,7 @@ Agreed with DEV-Plan-Automation (PLAN-AUTOMATION>USERDB-1/-2). Calls invented (M
 import unittest
 
 from cfg_tmpdir import TmpDataDirMixin
-import UserDB.UserDBmain  # noqa: F401  the USER_DB singleton loads here, not in a test's temp dir
+import UserDB.UserDBmain, userdb_boot  # noqa: F401  the USER_DB singleton loads here, not in a test's temp dir
 
 
 class GameInviteTest(TmpDataDirMixin, unittest.TestCase):

@@ -18,8 +18,14 @@ def page_cls():
 def filled(page):
     page._vars['allow_plain'].set(True)
     page._vars['tls_cert'].set('/etc/popt/' + 'x' * 60 + '/cert.pem')
+    if hasattr(page, '_nvars'):                 # NNTP section (R58, BBS-141): its longest values too
+        page._nvars['allow_plain'].set(True)
+        page._nvars['tls_key'].set('/etc/popt/' + 'y' * 60 + '/key.pem')
+        page._nvars['hide_rubrics'].set(' '.join(f'RUBRIK{n:02d}' for n in range(20)))
     page._plain_note()
     page._state_answer(('ok', {'pop3': {'running': True, 'bind': '2001:db8:1234:5678::10', 'port': 10094,
+                                        'clients': 8, 'tls': True},
+                               'nntp': {'running': True, 'bind': '2001:db8:1234:5678::11', 'port': 10095,
                                         'clients': 8, 'tls': True}}))
     page._users_answer(('ok', [{'call': f'MD{n}ABC', 'access': n % 2 == 0, 'pw': n % 3 == 0} for n in range(1, 13)]))
     page._user_msg.configure(text=page._getTabStr('box_mailpw_not_here').strip())

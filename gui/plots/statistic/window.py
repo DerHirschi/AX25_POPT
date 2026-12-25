@@ -19,7 +19,8 @@ from datetime import datetime
 from tkinter import filedialog, messagebox, ttk
 
 from cfg.logger_config import logger
-from core.statistics import audit, csv_export
+import core.statistics.audit as audit
+import core.statistics.csv_export as csv_export
 from gui.gui_classes.guiCL_bind import bind_class_owned
 from gui.guiToplevelBase import PoPTToplevel
 from gui.gui_classes.guiCL_row_menu import call_from_shown, open_station_monitor
@@ -749,7 +750,7 @@ class StatWindow(PoPTToplevel):
         """ settings of the running audit export (B9); saving restarts the export through the hub """
         from cfg.constant import CFG_logging_path
         from cfg.popt_config import POPT_CFG
-        from core.statistics.audit_export import FILE_NAME
+        from core.statistics.audit_export_rules import FILE_NAME
         from gui.plots.statistic.audit_export_dlg import AuditExportDialog
         dlg = getattr(self, '_aexp_dlg', None)
         if dlg is not None and dlg.winfo_exists():

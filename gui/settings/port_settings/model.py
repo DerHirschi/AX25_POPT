@@ -28,6 +28,8 @@ from gui.settings.port_settings import axip_block_model
 from gui.settings.port_settings import protocol_model
 from cfg.port_kind import PORT_KIND_KEY, PORT_KINDS, KIND_AUTO, kind_of_type, normalize_port_kind
 from cfg.schema.port_stat import ENTRIES as PORT_KIND_ENTRIES, GROUPS as PORT_KIND_GROUPS
+from cfg.schema.ax25 import ENTRIES as AX25_ENTRIES       # pure since R60 (test_schema_prefix_pure)
+from cfg.schema.lookup import find_in
 
 MASTER_PREFIX = 'Multiport(Master-Port): '
 SLAVE_PREFIX = 'Multiport(Slave): '
@@ -192,7 +194,8 @@ def baud_value(kind: str, cfg: dict):
     return str(cfg.get('parm_baud', 1200)), True
 
 
-def form_from_cfg(cfg: dict, platform: str = 'linux', station_keys=(), station_list: bool = True) -> dict:
+def form_from_cfg(cfg: dict, platform: str = 'linux', station_keys=(), station_list: bool = True,
+                  ext_cfgs=None) -> dict:
     choice = initial_choice(cfg)
     param1, param2 = connection_values(kind_of(choice), cfg, platform)
     baud, _editable = baud_value(kind_of(choice), cfg)
@@ -221,7 +224,7 @@ def form_from_cfg(cfg: dict, platform: str = 'linux', station_keys=(), station_l
         station_list=bool(station_list),
         telnet=telnet_form(cfg.get('parm_telnet', {})),
         mesh=mesh_model.mesh_form_of(cfg),
-        direwolf=dict(direwolf_model.dw_form_of(cfg), port_tx_confirm=tx_confirm_of(cfg)),
+        direwolf=dict(direwolf_model.dw_form_of(cfg, ext_cfgs), port_tx_confirm=tx_confirm_of(cfg)),
         agw=agw_model.form_of(cfg),
         device=device_model.form_of(cfg),
         link=link_model.form_of(cfg),
@@ -251,8 +254,7 @@ def t1_range(field: str = 't1_min') -> tuple:
 
 def t1_texts(field: str, lang: int) -> dict:
     """ label, help and unit of a T1 field from the config schema (cfg/schema/ax25.py), DE for index 0, else EN """
-    from cfg import cfg_schema
-    entry = cfg_schema.find('port_cfgs.0.' + T1_KEYS[field])
+    entry = find_in(AX25_ENTRIES, 'port_cfgs.0.' + T1_KEYS[field])     # cfg/schema/lookup.py (R60 plan 2)
     return dict(label=_schema_text(entry['label'], lang), help=_schema_text(entry['help'], lang),
                 unit=entry.get('unit') or '')
 

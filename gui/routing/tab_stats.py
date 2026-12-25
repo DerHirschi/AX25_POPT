@@ -12,7 +12,7 @@ from tkinter import ttk
 from matplotlib.figure import Figure
 
 from cfg.popt_config import POPT_CFG
-from core.routing import history_stats as hs
+import core.routing.history_stats as hs
 from fnc.str_fnc import get_strTab
 from gui import FigureCanvasTkAgg
 from gui.plots.compact_toolbar import CompactToolbar

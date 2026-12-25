@@ -87,8 +87,21 @@ def fmt_hex(data, limit: int = 64) -> str:
 # Key of the host mask: random per installation, kept in data/ so a mask stays the same across restarts.
 # A SECRET (with it every IPv4 mask can be reversed in minutes): mode 0600, never exported, never committed.
 HOST_KEY_FILE = os.path.join('data', 'host_mask.key')
-_host_key = None
-_host_key_lock = threading.Lock()
+
+
+class _HostKey:
+    """ the key and its lock, made at the first mask (importing this module holds no lock, CONFIG-86) """
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.key = None
+
+
+_HOST = {}
+
+
+def _host() -> _HostKey:
+    # dict.setdefault is atomic: every thread gets the same object (one key file load), also at the first call
+    return _HOST.get('k') or _HOST.setdefault('k', _HostKey())
 
 
 def _replace_short_key(path: str) -> bytes:
@@ -146,19 +159,19 @@ def _load_host_key(path: str) -> bytes:
 
 def set_host_key(key=None, path: str = ''):
     """ Tests and tools: use this key (bytes), or load it from path; None and no path = load again lazily. """
-    global _host_key
-    with _host_key_lock:
-        _host_key = bytes(key) if key is not None else (_load_host_key(path) if path else None)
+    host = _host()
+    with host.lock:
+        host.key = bytes(key) if key is not None else (_load_host_key(path) if path else None)
 
 
 def _get_host_key() -> bytes:
-    global _host_key
-    key = _host_key
+    host = _host()
+    key = host.key
     if key is None:
-        with _host_key_lock:
-            if _host_key is None:
-                _host_key = _load_host_key(HOST_KEY_FILE)
-            key = _host_key
+        with host.lock:
+            if host.key is None:
+                host.key = _load_host_key(HOST_KEY_FILE)
+            key = host.key
     return key
 
 

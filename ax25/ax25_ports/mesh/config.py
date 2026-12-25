@@ -9,7 +9,17 @@ Nothing is hard coded: no host, device path or node id has a default. normalize_
 and clamps to the allowed ranges; validate_mesh_cfg() reports out-of-range values for the GUI.
 Channel keys (PSKs) are never stored in PoPT: the device holds them.
 """
+import re
+
 from ax25.ax25_ports.mesh.codec import max_info_len
+
+# an AX.25 call with optional SSID in mesh text (moved from text_bridge, R61: the mesh page needs it)
+_CALL_RE = re.compile(r'^[A-Z0-9]{1,3}[0-9][A-Z0-9]{0,3}[A-Z](-([0-9]|1[0-5]))?$')
+
+
+def looks_like_call(text: str) -> bool:
+    return bool(_CALL_RE.match(str(text or '').upper()))
+
 
 PORT_TYPE = 'MESHTASTIC'
 DEFAULT_TCP_PORT = 4403         # meshtastic API port of a WiFi/ethernet node

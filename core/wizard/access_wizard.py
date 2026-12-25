@@ -103,7 +103,7 @@ def check_telnet(state, info) -> list:
         return []                               # mode password, the stored hash stays
     if pw != (state.get('tn_pw2') or ''):
         return [('tn_pw2', 'tn_pw_mismatch', ())]
-    error = check_password_rules(pw)
+    error = check_password_rules(pw, state.get('call') or '')
     return [('tn_pw', error, ())] if error else []
 
 

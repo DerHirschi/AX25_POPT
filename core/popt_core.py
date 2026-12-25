@@ -11,7 +11,7 @@ from ax25.ax25_ports.ax25Multicast import ax25Multicast
 from core.routing.engine import RoutingEngine
 from cfg import cfg_notices
 from cfg.popt_config import POPT_CFG
-from cfg.logger_config import logger, prune_logs_at_start
+from cfg.logger_config import logger, prune_logs_at_start, setup_logging
 from cfg.log_helpers import log_throttled
 from core.connection_manager import ConnectionManager
 from core.ext_process.core_setup import create_ext_process, shutdown_ext_process, start_port_relink
@@ -150,6 +150,7 @@ class PoPTCore(object):
         An exception in the init ends the parts started so far (threads, ports, ...) without saving and is
         raised again: before, their threads kept the process alive after PoPT.py had given up (diag E2).
         """
+        setup_logging('core')      # CONFIG-86 safety net: nothing when the start path did it (it should)
         logger.info("PH: Init")
         for name in CORE_PART_SLOTS:        # P0: every late part reads as None until it is built
             setattr(self, name, None)

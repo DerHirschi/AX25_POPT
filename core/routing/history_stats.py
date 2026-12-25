@@ -8,7 +8,7 @@ Records of the same hour (PoPT restarted within an hour, 'partial') are merged f
 from __future__ import annotations
 import time
 
-from core.routing.history import RTT_CLASSES
+from core.routing.constants import RTT_CLASSES
 from core.routing.traffic import OVERHEAD_KINDS
 
 # metric -> (counter kinds summed, per link possible)

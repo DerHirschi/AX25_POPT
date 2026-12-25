@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 import cli  # noqa: F401  (import order: avoids circular imports)
 from cfg_tmpdir import TmpDataDirMixin
-import UserDB.UserDBmain  # noqa: F401  the USER_DB singleton loads here, not in a test's temp dir
+import UserDB.UserDBmain, userdb_boot  # noqa: F401  the USER_DB singleton loads here, not in a test's temp dir
 
 
 def _data(**kw):

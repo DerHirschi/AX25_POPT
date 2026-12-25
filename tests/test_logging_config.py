@@ -11,6 +11,8 @@ import unittest
 from cfg import logger_config as lc
 from log_capture import LogCapture
 
+lc.setup_logging('test')        # CONFIG-86: the handlers checked below (nothing when tests/__init__ did it)
+
 # the PRP admin log module (prpAdminMod_log) filters lines with this regex: keep the full names
 _PRP_ADMIN_LEVEL_RE = re.compile(r'\b(CRITICAL|ERROR|WARNING|INFO|DEBUG)\b')
 _LINE_RE = re.compile(r'^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{3} (INFO|WARNING|ERROR|DEBUG|CRITICAL) +'

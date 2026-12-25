@@ -241,6 +241,10 @@ class AreasTest(unittest.TestCase):
         # an area owner only adds cfg/schema/<area>.py, no shared line (SC2)
         folder = os.path.join(os.path.dirname(S.__file__), 'schema')
         files = {name[:-3] for name in os.listdir(folder) if name.endswith('.py') and not name.startswith('_')}
+        self.assertLessEqual(S.HELPER_MODULES, files)                   # R60: helpers, no area
+        self.assertFalse(any(hasattr(__import__('cfg.schema.' + h, fromlist=['x']), 'ENTRIES')
+                             for h in S.HELPER_MODULES))
+        files -= S.HELPER_MODULES
         self.assertEqual(set(S.AREAS), files)
         self.assertEqual(len(S.AREAS), len(set(S.AREAS)))
         known = [name for name in S.ORDER if name in files]

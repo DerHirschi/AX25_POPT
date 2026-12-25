@@ -10,11 +10,11 @@ Without scroll bars (KOORDINATION round 40, sketch 'Einstellungen ohne Scrollbal
 channels (Telegram, PR mail) and monthly report; the long hints are ⓘ tooltips (same string keys).
 """
 import copy
-import threading
 import tkinter as tk
 from tkinter import messagebox, ttk
 
 from cfg.popt_config import POPT_CFG  # noqa: F401  (the local mirror reads this module's POPT_CFG)
+from gui.settings import core_link
 from gui.settings.cfg_write import cfg_tx
 from gui.gui_classes.guiCL_ask import ask_string
 from gui.gui_classes.guiCL_bind import trace_owned
@@ -26,20 +26,25 @@ from gui.settings.port_settings.common import show_state
 from gui.settings.settings_base import SettingsTab
 
 WRAP = 760
-STATUS_POLL_MS = 1000           # after the test button: read hub.status() this often ...
+STATUS_POLL_MS = 1000           # after the test button: ask notify.status this often ...
 STATUS_POLLS = 15               # ... this many times (the hub sends in its own thread)
-PREVIEW_POLL_MS = 200           # the preview is built in a thread; the tab looks for the result this often
 NOTE_HEIGHT = 3
 TARGET_TITLES = {'log': 'Log', 'telegram': 'Telegram'}
 TARGET_TITLE_KEYS = {'pr_mail': 'notify_target_pr_mail', 'popup': 'notify_target_popup'}
 
 
-def _hub():
+def _ask_status(win):
+    """ the core's notify.status (R61, CONFIG-101), or None: no core, no hub, refused """
     try:
-        from core import notify
-    except ImportError:
+        answer = core_link.query(win, 'notify.status')
+    except Exception:               # refused or the core stopped: the state line shows 'unknown' (no log, DEV-GUI)
         return None
-    return notify.get_notify()
+    return answer if isinstance(answer, dict) and answer.get('hub') else None
+
+
+def _ask_test(win, done) -> tuple:
+    """ the core's notify.test: done(ok, error, result) in the Tk thread; (job, '') or (0, reason) """
+    return core_link.call_result(win, 'notify.test', done)
 
 
 class NotifySettings(SettingsTab):
@@ -52,8 +57,7 @@ class NotifySettings(SettingsTab):
         self._tooltips = []
         self._polls = 0
         self._poll_id = None           # after() id of the state query after the test button
-        self._preview_id = None        # after() id while the preview is being built
-        self._preview_out = None       # [result] filled by the preview thread
+        self._preview_id = None        # query id while the core builds the preview
         self._preview_win = None
         self._vars = {}
         self._build()
@@ -176,7 +180,7 @@ class NotifySettings(SettingsTab):
         ent.grid(row=0, column=1, sticky='w', padx=(6, 0))
         self._tip(ent, nm.help_text('notify.targets.*.call', lang))
         trace_owned(self, self._vars['pr_call'], 'write', lambda *_a: self._changed())
-        sysop = nm.sysop_call() or self._get('notify_pr_mail_none')
+        sysop = nm.sysop_call(self.cfg_view().get_BBS_cfg()) or self._get('notify_pr_mail_none')
         ttk.Label(frame, text=self._get('notify_pr_mail_sysop').format(sysop), wraplength=260,
                   justify='left').grid(row=1, column=0, columnspan=2, sticky='w', pady=(2, 0))
 
@@ -229,39 +233,38 @@ class NotifySettings(SettingsTab):
 
     # ------------------------------------------------------------------ report preview
     def _preview(self):
+        """ the core's notify.report_preview (CONFIG-95 F4); the answer comes in the Tk thread """
         if self._preview_id is not None:
             return                          # one preview at a time
-        self._preview_btn.state(['disabled'])
-        out = self._preview_out = []
-        note = self._note_text()
-        dist = self._vars['report_dist'].get()
+        job = core_link.query_then(self, 'notify.report_preview', self._preview_done,
+                                   note=self._note_text()[:nm.REPORT_NOTE_MAX],
+                                   dist=self._vars['report_dist'].get().strip()[:nm.REPORT_DIST_MAX])
+        if not job:
+            self._preview_info('notify_report_no_core')
+            return
+        if job != -1 and self._preview_id is None:
+            self._preview_id = job
+            self._preview_btn.state(['disabled'])
 
-        def work():
-            try:
-                out.append(nm.report_preview(note, dist))
-            except Exception as ex:         # shown in the tab, nothing in the log (DEV-GUI)
-                out.append(ex)
+    def _preview_info(self, key: str):
+        try:
+            messagebox.showinfo(self._get('notify_report_preview'), self._get(key), parent=self)
+        except tk.TclError:
+            pass                            # the tab closed meanwhile: nobody to tell
 
-        threading.Thread(target=work, name='ReportPreview', daemon=True).start()
-        self._preview_id = self.after(PREVIEW_POLL_MS, self._preview_poll)
-
-    def _preview_poll(self):
+    def _preview_done(self, ok, error, answer):
         self._preview_id = None
         try:
             if not self.winfo_exists():
                 return
+            self._preview_btn.state(['!disabled'])
         except tk.TclError:
             return
-        if not self._preview_out:
-            self._preview_id = self.after(PREVIEW_POLL_MS, self._preview_poll)
+        if not ok or not isinstance(answer, dict) or not answer.get('ok'):
+            no_job = isinstance(answer, dict) and answer.get('error') == 'no_job'
+            self._preview_info('notify_report_no_core' if no_job else 'notify_report_failed')
             return
-        result = self._preview_out[0]
-        self._preview_btn.state(['!disabled'])
-        if not isinstance(result, tuple):
-            key = 'notify_report_no_core' if result is None else 'notify_report_failed'
-            messagebox.showinfo(self._get('notify_report_preview'), self._get(key), parent=self)
-            return
-        self._show_preview(*result)
+        self._show_preview(str(answer.get('subject') or ''), str(answer.get('text') or ''))
 
     def _show_preview(self, subject: str, text: str):
         win = self._preview_win
@@ -379,16 +382,10 @@ class NotifySettings(SettingsTab):
 
     # ------------------------------------------------------------------ test button and state
     def _status(self):
-        hub = _hub()
-        if hub is None:
-            return None
-        try:
-            return hub.status()
-        except Exception:           # hub stopped meanwhile: the state line shows 'unknown' (no log, DEV-GUI)
-            return None
+        return _ask_status(self)
 
     def _refresh_test(self):
-        enabled, hint = nm.test_button(_hub(), self.has_changes())
+        enabled, hint = nm.test_button(self._status(), self.has_changes())
         try:
             self._test_btn.state(['!disabled'] if enabled else ['disabled'])
             self._test_hint.configure(text=self._get(hint) if hint else '')
@@ -396,17 +393,27 @@ class NotifySettings(SettingsTab):
             pass
 
     def _send_test(self):
-        hub = _hub()
-        enabled, _hint = nm.test_button(hub, self.has_changes())
+        enabled, _hint = nm.test_button(self._status(), self.has_changes())
         if not enabled:
             self._refresh_test()
             return
-        try:
-            hub.send_test()
-        except Exception:           # hub stopped meanwhile: the state line shows 'unknown' (no log, DEV-GUI)
+        job, _reason = _ask_test(self, self._test_done)
+        if not job:
             self._show_states(None)
             return
-        self._test_hint.configure(text=self._get('notify_test_sent'))
+
+    def _test_done(self, ok, error, result):
+        """ the answer of notify.test (Tk thread) """
+        try:
+            if not self.winfo_exists():
+                return
+        except tk.TclError:
+            return
+        key, args = nm.test_answer(ok, result)
+        self._test_hint.configure(text=self._get(key).format(*args))
+        if key != 'notify_test_sent':
+            self._show_states(self._status())
+            return
         self._cancel_poll()                 # a second click restarts the query, never a second chain
         self._polls = STATUS_POLLS
         self._poll_id = self.after(STATUS_POLL_MS, self._poll_status)
@@ -470,7 +477,8 @@ class NotifySettings(SettingsTab):
         if nm.dist_needs_confirm(old, form) and not self._confirm_dist(form['report']['dist'].upper()):
             self._vars['report_dist'].set(nm.form_from_cfg(old)['report']['dist'])
             form = self._form_now()
-        new, self.errors = nm.collect(old, form, self._lang, token=self._token)
+        new, self.errors = nm.collect(old, form, self._lang, token=self._token,
+                                      sysop=nm.sysop_call(self.cfg_view().get_BBS_cfg()))
         self.show_errors()
         if not self.errors and new == old and self._token is not nm.KEEP:
             self._token = nm.KEEP           # the same token again: nothing to save, no pending change

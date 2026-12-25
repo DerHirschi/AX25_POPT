@@ -99,8 +99,8 @@ Converse TCP, station identification and `//` commands, MCast, games.
 | – | Mesh envelope (AX.25 over Meshtastic/MeshCore) | `ax25/ax25_ports/mesh/codec.py` | `mesh_envelope.md` | – | DEV-Meshtastic |
 | – | BBS SID `[PoPTBOX-…]` and PoPT forward additions | `bbs/` | `bbs_forward.md` | see FBB forward above | DEV-BBS |
 | – | BBS forward negotiation FWDNEG (PRIO 58e) | – (**planned**, not built yet) | `bbs_fwdneg.md` | draft (BBS>DOKU-10), spec before code; open: draft place in the GUI, `PATH` in the offer; tests by DEV-Testwache missing | DEV-BBS |
-| – | BBS POP3 server (personal mail, RFC 1939; N158) | – (**planned**, not built yet) | `bbs_pop3.md` | draft (KOORDINATION>BBS-119), spec before code; review DEV-Security; open: shared service key for NNTP/SMTP, user sets mail password at the BOX, `dele_mode` default; tests by DEV-Testwache missing | DEV-BBS |
-| – | BBS NNTP server (bulletins, RFC 3977; N158) | – (**planned**, not built yet) | `bbs_nntp.md` | draft (KOORDINATION>BBS-139), spec before code; review DEV-Security; open: read only or posting, group naming, access switch | DEV-BBS |
+| – | BBS POP3 server (personal mail, RFC 1939; N158) | `bbs/mail_server/` (R57) | `bbs_pop3.md` | built R57 (2.127.75): review DEV-Security (SECURITY-278), independent tests DEV-Testwache; mail password only over Telnet+TLS, local or sysop (N159/N160) | DEV-BBS |
+| – | BBS NNTP server (bulletins, RFC 3977; N158) | `bbs/mail_server/` (R58) | `bbs_nntp.md` | V1 built R58, read only (N164), one group per rubric, no anonymous reading, no NEWNEWS; spec review DEV-Security (SECURITY-280/281), independent tests DEV-Testwache (TESTWACHE-77); posting later as an own step | DEV-BBS |
 
 ## 3. Procedure
 

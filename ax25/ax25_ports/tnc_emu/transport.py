@@ -15,7 +15,6 @@ import queue
 import re
 import select
 import socket
-import sys
 import threading
 import time
 from collections import deque
@@ -25,25 +24,26 @@ import logging
 from cfg.logger_config import logger
 from fnc.socket_fnc import set_listen_reuse
 from cfg.log_helpers import log_throttled, mask_host
-from core.security import get_security
+from .emu_const import (  # noqa: F401  (R60: in emu_const for the settings page; the names stay here)
+    LOCAL_BINDS, TCP_DEFAULT_PORT, norm_bind, parse_ser_format, pty_available,
+)
 
 SEC_SERVICE = 'tnc_emu'
 SEC_HEAD_LEN = 8                # first bytes of a TCP session checked for foreign protocols
-LOCAL_BINDS = ('127.0.0.1', '::1')      # no 'localhost': /etc/hosts may point it elsewhere (review R20a)
 
 
-def norm_bind(text) -> str:
-    """ Bind address as stored: empty -> 127.0.0.1, 'localhost' -> 127.0.0.1 (never resolved). """
-    text = str(text or '').strip()
-    if not text or text.lower() == 'localhost':
-        return '127.0.0.1'
-    return text
+def get_security():
+    """ core.security on first use (R59): config, settings model and the console import this module without
+    loading the security core and its state """
+    from core.security import get_security as _get_security
+    return _get_security()
+
+
 SER_REOPEN = 5.0                # seconds between tries to reopen a lost serial device
 SER_BUSY = 60.0                 # serial: a client counts as present this long after its last byte (PRIO 35)
 LOCAL_IN_MAX = 64              # local terminal: input chunks waiting for the port thread
 LOCAL_OUT_MAX = 65536          # local terminal: output bytes kept for the window (oldest dropped)
 SER_POLL = 0.05                 # read timeout of the serial device (poll() waits at most this)
-TCP_DEFAULT_PORT = 10093
 TX_PENDING_MAX = 65536          # bytes waiting for a slow client (TCP/PTY); more: TCP closes, PTY drops (SOLL-7)
 TX_STALL_S = 10.0               # TCP: no byte taken this long while data waits -> client closed (SOLL-7)
 PTY_EXCL_CHECK_S = 2.0          # PTY without client: this often check that the slave can still be opened (F1)
@@ -595,15 +595,6 @@ class PtyTransport(BaseTransport):
 
 
 # ---------------------------------------------------------------------------------------------- serial
-def parse_ser_format(fmt: str):
-    """ '8N1' -> (8, 'N', 1). Raises ValueError. """
-    fmt = str(fmt or '8N1').upper().strip()
-    if not 3 <= len(fmt) <= 5 or fmt[0] not in '5678' or fmt[1] not in 'NEOMS':
-        raise ValueError(f'serial format {fmt!r}')
-    stop = fmt[2:]
-    if stop not in ('1', '2', '15', '1.5'):
-        raise ValueError(f'serial format {fmt!r}')
-    return int(fmt[0]), fmt[1], 1.5 if stop in ('15', '1.5') else int(stop)
 
 
 class SerialTransport(BaseTransport):
@@ -784,19 +775,6 @@ class LocalTransport(BaseTransport):
                 self.out_dropped += len(old)
         self.tx_bytes += len(data)
         return True
-
-
-def pty_available() -> bool:
-    """ P14 (platform audit r42 part 3): a pseudo terminal needs os.openpty and termios (tty.setraw); Windows has
-        neither. The port settings offer the transport 'pty' only where this is True. """
-    if not hasattr(os, 'openpty') or sys.platform == 'win32':
-        return False
-    try:
-        import termios  # noqa: F401
-        import fcntl  # noqa: F401
-    except ImportError:
-        return False
-    return True
 
 
 def make_transport(cfg: dict, port_id: int = -1) -> BaseTransport:

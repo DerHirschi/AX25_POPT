@@ -36,13 +36,22 @@ AREA_MODULES = (
     'prp.prp_ui_port',                       # DEV-PRP (PRP-57): prp.chan, prp.stations
     'prp.prp_ui_port_admin',                 # DEV-PRP (R56 2a): admin jobs, cache, live log
     'prp.prp_ui_port_files',                 # DEV-PRP (R56 2a): prp.file_save
+    'prp.prp_ui_port_keys',                  # DEV-PRP (R61): prp.ui_keys, prp.ui_key_set/_remove
     'core.printer.printer_ui_port',          # DEV-Config (R58): printer.test_page (printer settings page)
+    'core.onewire_ui_port',                  # DEV-Config (R58): onewire.available / onewire.sensors
+    'core.station_text_ui_port',             # DEV-Config (R58): stat.texts / stat.texts_save
+    'core.tnc_emu_ui_port',                  # DEV-Config (R58): port.tnc_env (TNC2 emulator settings)
+    'core.telnet_ui_port',                   # DEV-Config (R59, CONFIG-95 F3): telnet.access_log
+    'core.notify.notify_ui_port',            # DEV-Config (R59, CONFIG-95 F4): notify.report_preview; R61 status, test
+    'core.map.map_ui_port',                  # DEV-Config (R59, CONFIG-95 F5): map.tile_source
+    'core.mesh_ui_port',                     # DEV-Config (R59, CONFIG-93): mesh.library
     'converse.converse_ui_port',        # D converse.state, converse.reload (DEV-GUI-2, Fern-S2)
     'core.net_inventory.ui_port',       # E netinv.running, netinv.reload (DEV-GUI-2, Fern-S2)
     'core.pipe_ui_port',                # I pipe.cfgs/remove/detach/save/attach (DEV-GUI-2, Fern-S2)
     'core.routing.routing_ui_port',     # routing.status (DEV-NetRom, GUI-294 Q10)
     'cfg.settings_ui_port',             # settings.* what the settings pages read from running parts (DEV-Config, R56)
     'poptGPIO.gpio_ui_port',            # gpio.* GPIO settings page and pin setup window (DEV-Config, R56)
+    'ax25.ax25_ft.ft_ui_port',          # ft.* FT manager and accept bar (DEV-FileTransfer, R58)
 )
 
 _loaded = {}

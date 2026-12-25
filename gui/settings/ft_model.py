@@ -112,8 +112,7 @@ def _bad_dir(path: str) -> bool:
     """ control characters, or inside the file area / its quarantine (stations could fetch received files) """
     if any(unicodedata.category(c).startswith('C') for c in path):
         return True
-    from ax25.ax25_ft.share_area import SHARE_ROOT
-    from ax25.ax25_ft.share_upload import UPLOAD_ROOT
+    from ax25.ax25_ft.share_area import SHARE_ROOT, UPLOAD_ROOT
     try:
         real = os.path.realpath(os.path.abspath(path))
         for root in (SHARE_ROOT, UPLOAD_ROOT):

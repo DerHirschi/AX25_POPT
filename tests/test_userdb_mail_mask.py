@@ -154,6 +154,19 @@ class TestOperatorGetsNothing(_Base):
         self.assertFalse(self.entry().mail_access)
 
 
+def _settled_size(root, widget, rounds: int = 50) -> tuple:
+    """ the requested size once the geometry managers are done: idle passes until two give the same size (a
+        nested pack/grid needs more than one pass; no time assumption, so a loaded host gives the same) """
+    last = None
+    for _ in range(rounds):
+        root.update_idletasks()
+        size = (widget.winfo_reqwidth(), widget.winfo_reqheight())
+        if size == last:
+            return size
+        last = size
+    raise AssertionError(f'geometry of {widget} not settled after {rounds} idle passes: {last}')
+
+
 class TestFit(unittest.TestCase):
     def test_rights_tab_with_mail_fits_in_every_language(self):
         """ the access page (PRP, System-Web, Telnet, Mail) stays within the rights tab of the user DB window
@@ -170,8 +183,30 @@ class TestFit(unittest.TestCase):
                 tab = tab_mod.GUI_PRP_Rights(root, SimpleNamespace(style_name='default', current_ent=None,
                                                                    get_userDB=lambda: None))
                 self.assertTrue(tab._mail_frame.winfo_manager() == 'pack')
-                root.update_idletasks()
-                size = (tab.winfo_reqwidth(), tab.winfo_reqheight())
+                size = _settled_size(root, tab)
+                tab.destroy()
+            if size[0] > 860 or size[1] > 460:
+                too_big[lang] = size
+        self.assertEqual(too_big, {})
+
+    def test_base_call_titles_fit_in_every_language(self):
+        """ an SSID entry: System-Web, Telnet and Mail name the base call in their titles - still within the tab
+            (KOORDINATION>USERDB-75: French with the vps fonts) """
+        from test_gui_ap9b_windows import _tk_root
+        import gui.UserDB.guiUserDB_rights as tab_mod
+        root = _tk_root()
+        self.addCleanup(root.destroy)
+        too_big = {}
+        for lang in range(11):
+            with mock.patch.object(tab_mod.POPT_CFG, 'get_guiCFG_language', return_value=lang), \
+                    mock.patch('gui.UserDB.guiUserDB_sysweb.POPT_CFG.get_guiCFG_language', return_value=lang), \
+                    mock.patch('gui.UserDB.guiUserDB_mail.POPT_CFG.get_guiCFG_language', return_value=lang):
+                tab = tab_mod.GUI_PRP_Rights(root, SimpleNamespace(style_name='default', current_ent=None,
+                                                                   get_userDB=lambda: None))
+                for frame, key in ((tab._sysweb_frame, 'sysweb_title_base'), (tab._telnet_frame, 'tn_access_title_base'),
+                                   (tab._mail_frame, 'mail_title_base')):
+                    frame.configure(text=frame._get(key).format('MD1ABC'))
+                size = _settled_size(root, tab)
                 tab.destroy()
             if size[0] > 860 or size[1] > 460:
                 too_big[lang] = size

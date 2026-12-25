@@ -1,11 +1,13 @@
 """
-The mail servers of one BBS (KOORDINATION>BBS-126): start and stop by the config, state line, mail password and
-access of users, revocation, setup check (doc/protokolle/bbs_pop3.md 6.6, 6.8, 6.9, 6.16, 9). Tk-free.
+The mail servers of one BBS (KOORDINATION>BBS-126; NNTP since R58, BBS-141): start and stop by the config,
+state line, mail password and access of users, revocation, setup check (doc/protokolle/bbs_pop3.md 6.6, 6.8,
+6.9, 6.16, 9; bbs_nntp.md 6, 9). Tk-free.
 
     mgr = MailServers(bbs)      # built by the BBS; nothing listens before apply()
-    mgr.apply()                 # (re)start after the config 'bbs_mail_servers'
+    mgr.apply(server='pop3')    # (re)start after the config 'bbs_mail_servers' -> (running, reason) of server;
+                                # the named server always restarts, the other one only if its settings changed
     mgr.stop()                  # BBS close: before the DB closes, every session without UPDATE
-    mgr.state()                 # for the facade: running, problem, port, sessions ...
+    mgr.state()                 # for the facade: {'pop3': {running, problem, port, sessions ...}, 'nntp': ...}
     mgr.set_password(call, pw, by=..., kind=...), mgr.set_access(call, on, by=...)
 
 The fields mail_access / mail_pw belong to the UserDB (UserDB/mail_access.py): it saves a revocation at once,
@@ -24,6 +26,8 @@ from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 
 CHECK_NAME = 'mail_servers'
+SERVERS = ('pop3', 'nntp')
+NAMES = {'pop3': 'POP3', 'nntp': 'NNTP'}
 ATTACH_MAX = 16 * 1024 * 1024
 
 
@@ -40,6 +44,17 @@ def make_context(cfg: dict, db, get_user_db, sec, own_call: str, own_bbs: str, l
                         dele_mode=str(cfg.get('dele_mode', 'trash')), attachments=attachments)
     auth = mail_auth.MailAuth(get_user_db, locked_calls=locked_calls)
     return Pop3Context(sec, auth, open_drop, cfg, locks=locks, clock=clock)
+
+
+def make_nntp_context(cfg: dict, db, get_user_db, sec, own_call: str, own_bbs: str, counts=None, attachments=None,
+                      clock=time.time, locked_calls=None):
+    """ the shared state of the sessions of one NNTP server: cfg is the NNTP part of 'bbs_mail_servers' (read
+    live), db the BBS database, sec a MailSecurity('nntp'); the news feed with its group cache """
+    from bbs.mail_server.newsfeed import Newsfeed
+    from bbs.mail_server.nntp_session import NntpContext
+    feed = Newsfeed(db, own_call, own_bbs, cfg, attachments=attachments, clock=clock)
+    auth = mail_auth.MailAuth(get_user_db, locked_calls=locked_calls)
+    return NntpContext(sec, auth, feed, cfg, counts=counts, clock=clock)
 
 
 class _PoptCfgStore:
@@ -62,23 +77,25 @@ class _PoptCfgStore:
 
 class MailServers:
     def __init__(self, bbs=None, cfg_store=None, server_cls=None, security_cls=None, get_user_db=None, db=None,
-                 own=None, get_security=None, clock=time.time, revocations=True):
+                 own=None, get_security=None, clock=time.time, revocations=True, nntp_server_cls=None):
         self._bbs = bbs
         self.cfg_store = cfg_store if cfg_store is not None else _PoptCfgStore()
-        self._server_cls = server_cls
+        self._server_cls = {'pop3': server_cls, 'nntp': nntp_server_cls}
         self._get_user_db = get_user_db
         self._db = db
         self._own_fixed = own
         self._clock = clock
         self._lock = threading.RLock()
         if security_cls is not None:
-            self.sec = security_cls('pop3')
+            self.secs = {name: security_cls(name) for name in SERVERS}
         else:
-            self.sec = MailSecurity('pop3', clock=clock, get_security=get_security)
-        self._pop3 = None
-        self._old = []                  # drained servers: no listener, sessions run to their end
+            self.secs = {name: MailSecurity(name, clock=clock, get_security=get_security) for name in SERVERS}
+        self.sec = self.secs['pop3']
+        self._servers = {name: None for name in SERVERS}
+        self._olds = {name: [] for name in SERVERS}     # drained servers: no listener, sessions run to their end
+        self.problems = {name: 'off' for name in SERVERS}
         self.locks = None
-        self.problem = 'off'
+        self.counts = None
         self._revoked_fn = None
         if revocations:
             try:
@@ -89,14 +106,27 @@ class MailServers:
         self.sec.register_check(CHECK_NAME, self.setup_hints)
 
     # ------------------------------------------------------------------ helpers
+    @property
+    def problem(self) -> str:
+        return self.problems['pop3']
+
+    @property
+    def _pop3(self):
+        return self._servers['pop3']
+
+    def security(self, server: str = 'pop3'):
+        """ the MailSecurity of one server (its own service key: reports, audit) """
+        return self.secs[server]
+
     def user_db(self):
         if self._get_user_db is not None:
             return self._get_user_db()
         return self._bbs.get_userDB() if self._bbs is not None else None
 
     def cfg(self) -> dict:
-        """ {'pop3': {...}} as saved """
-        return self.cfg_store.get_CFG_mail_srv()
+        """ {'pop3': {...}, 'nntp': {...}} as saved (normalized: a store of an older layout has no 'nntp') """
+        from cfg.mail_srv_cfg import normalize_mail_srv_cfg
+        return normalize_mail_srv_cfg(self.cfg_store.get_CFG_mail_srv())
 
     def _own(self) -> tuple:
         if self._own_fixed is not None:
@@ -129,47 +159,79 @@ class MailServers:
                 continue
         return out
 
-    def context(self, cfg: dict):
+    def context(self, cfg: dict, server: str = 'pop3'):
         own_call, own_bbs = self._own()
+        if server == 'nntp':
+            if self.counts is None:
+                from bbs.mail_server.nntp_session import SessionCounts
+                self.counts = SessionCounts()   # shared by old and new servers: max_conn_call
+            return make_nntp_context(cfg, self._bbs_db(), self.user_db, self.secs['nntp'], own_call, own_bbs,
+                                     counts=self.counts, attachments=self._attachments, clock=self._clock)
         if self.locks is None:
             from bbs.mail_server.pop3_session import MaildropLocks
             self.locks = MaildropLocks()    # shared by old and new servers: one session per call
         return make_context(cfg, self._bbs_db(), self.user_db, self.sec, own_call, own_bbs, locks=self.locks,
                             attachments=self._attachments, clock=self._clock)
 
-    # ------------------------------------------------------------------ control
-    def apply(self):
-        """ -> (running, reason) of the POP3 server after the saved config """
-        with self._lock:
-            from bbs.mail_server.pop3_server import Pop3Server
-            cfg = dict(self.cfg()['pop3'])
-            self._old = [srv for srv in self._old if srv.running]
-            if not cfg.get('on'):
-                self._stop_pop3()
-                self.problem = 'off'
-                return False, 'off'
-            old, self._pop3 = self._pop3, None
-            if old is not None:
-                old.drain()                 # spec 9: running sessions keep going, the port is free again
-                self._old.append(old)
-            server = (self._server_cls or Pop3Server)(cfg, self.context(cfg))
-            ok, reason = server.start()
-            self._pop3 = server if ok else None
-            self.problem = reason
-            return ok, reason
+    def _server_class(self, server: str):
+        if self._server_cls.get(server) is not None:
+            return self._server_cls[server]
+        if server == 'nntp':
+            from bbs.mail_server.nntp_server import NntpServer
+            return NntpServer
+        from bbs.mail_server.pop3_server import Pop3Server
+        return Pop3Server
 
-    def _stop_pop3(self):
-        server, self._pop3 = self._pop3, None
-        old, self._old = self._old, []
+    # ------------------------------------------------------------------ control
+    def apply(self, server: str = 'pop3'):
+        """ -> (running, reason) of server after the saved config. The named server (re)starts; the other one
+        only if its saved settings differ from the running ones (a POP3 change leaves NNTP sessions alone) """
+        with self._lock:
+            cfg = self.cfg()
+            result = (False, 'off')
+            for name in SERVERS:
+                res = self._apply_one(name, dict(cfg[name]), force=name == server)
+                if name == server:
+                    result = res
+            return result
+
+    def _apply_one(self, name: str, cfg: dict, force: bool):
+        self._olds[name] = [srv for srv in self._olds[name] if srv.running]
+        if not cfg.get('on'):
+            self._stop_server(name)
+            self.problems[name] = 'off'
+            return False, 'off'
+        running = self._servers[name]
+        if not force and running is not None and getattr(running, 'cfg', None) == cfg:
+            return True, ''
+        if not force and running is None and self.problems[name] not in ('', 'off'):
+            return False, self.problems[name]   # it failed with these settings: tried again on its own change
+        old, self._servers[name] = running, None
+        if old is not None:
+            old.drain()                 # spec 9: running sessions keep going, the port is free again
+            self._olds[name].append(old)
+        srv = self._server_class(name)(cfg, self.context(cfg, name))
+        ok, reason = srv.start()
+        self._servers[name] = srv if ok else None
+        self.problems[name] = reason
+        return ok, reason
+
+    def _stop_server(self, name: str):
+        server, self._servers[name] = self._servers[name], None
+        old, self._olds[name] = self._olds[name], []
         for srv in old:
             srv.stop(unregister=False)
         if server is not None:
             server.stop()
 
+    def _stop_pop3(self):
+        self._stop_server('pop3')
+
     def stop(self):
         with self._lock:
-            self._stop_pop3()
-            self.problem = 'off'
+            for name in SERVERS:
+                self._stop_server(name)
+                self.problems[name] = 'off'
 
     def close(self):
         """ the BBS ends: servers off, no more revocation calls """
@@ -180,17 +242,23 @@ class MailServers:
             self._revoked_fn = None
 
     def state(self) -> dict:
-        cfg = self.cfg()['pop3']
-        server = self._pop3
-        st = server.status() if server is not None else {'running': False, 'clients': 0, 'logged_in': 0,
-                                                         'tls': False, 'tls_reason': ''}
-        return {'pop3': dict(st, problem=self.problem if server is None else st.get('problem', ''),
-                             on=bool(cfg.get('on')), bind=cfg.get('bind'), port=cfg.get('port'),
-                             allow_plain=bool(cfg.get('allow_plain')), security=self.sec.external)}
+        cfg = self.cfg()
+        out = {}
+        for name in SERVERS:
+            server = self._servers[name]
+            st = server.status() if server is not None else {'running': False, 'clients': 0, 'logged_in': 0,
+                                                             'tls': False, 'tls_reason': ''}
+            part = cfg[name]
+            out[name] = dict(st, problem=self.problems[name] if server is None else st.get('problem', ''),
+                             on=bool(part.get('on')), bind=part.get('bind'), port=part.get('port'),
+                             allow_plain=bool(part.get('allow_plain')), security=self.secs[name].external)
+        return out
 
     def revoke(self, call: str) -> int:
-        """ fn of UserDB.mail_access.on_revoked (and the backstop of the sessions): end the sessions of call """
-        servers = [srv for srv in [self._pop3] + list(self._old) if srv is not None]
+        """ fn of UserDB.mail_access.on_revoked (and the backstop of the sessions): end the sessions of call on
+        every server (one mail password for POP3 and NNTP) """
+        servers = [srv for name in SERVERS for srv in [self._servers[name]] + list(self._olds[name])
+                   if srv is not None]
         return sum(srv.revoke(call) for srv in servers)
 
     # ------------------------------------------------------------------ users (UserDB.mail_access)
@@ -263,33 +331,41 @@ class MailServers:
             return []
 
     def _hints(self) -> list:
-        """ the hints of SECURITY>BBS-56: obj = the service; args mail_plain {service, addr}, mail_open {service,
-        port}, mail_key_mode {service, path, mode}, mail_no_rule {service} """
+        """ the hints of SECURITY>BBS-56 per server: obj = the service; args mail_plain {service, addr}, mail_open
+        {service, port}, mail_key_mode {service, path, mode}, mail_no_rule {service} """
+        cfg = self.cfg()
+        out = []
+        for name in SERVERS:
+            out += self._server_hints(cfg[name], self.secs[name], NAMES[name])
+        return out
+
+    @staticmethod
+    def _server_hints(cfg: dict, sec, title: str) -> list:
         from core.security.setup_check import hint
-        cfg = self.cfg()['pop3']
         if not cfg.get('on'):
             return []
-        svc = self.sec.service
+        svc = sec.service
         out = []
         bind = str(cfg.get('bind') or '')
         cert, key = str(cfg.get('tls_cert', '') or ''), str(cfg.get('tls_key', '') or '')
         tls = bool(cert and key)
         if not is_local_bind(bind) and cfg.get('allow_plain') and not tls:
-            out.append(hint('mail_plain', svc, 'POP3 allows plain text logins outside localhost without TLS: '
+            out.append(hint('mail_plain', svc, f'{title} allows plain text logins outside localhost without TLS: '
                                                'passwords go unencrypted', ref='bbs:mail_servers', service=svc,
                             addr=bind))
-        if is_all_bind(bind) and not self.sec.whitelist_on():
-            out.append(hint('mail_open', svc, 'POP3 listens on all addresses without a whitelist',
+        if is_all_bind(bind) and not sec.whitelist_on():
+            out.append(hint('mail_open', svc, f'{title} listens on all addresses without a whitelist',
                             ref=f'service:{svc}', service=svc, port=cfg.get('port')))
         if tls and tls_problem(cert, key) == 'tls_key_mode':
             try:
                 mode = oct(os.stat(key).st_mode & 0o777)
             except OSError:
                 mode = ''
-            out.append(hint('mail_key_mode', svc, 'The TLS key file of POP3 is readable by others (not 0600): '
-                                                  'STLS is off', ref='bbs:mail_servers', service=svc, path=key,
+            word = 'STARTTLS' if svc == 'nntp' else 'STLS'
+            out.append(hint('mail_key_mode', svc, f'The TLS key file of {title} is readable by others (not 0600): '
+                                                  f'{word} is off', ref='bbs:mail_servers', service=svc, path=key,
                             mode=mode))
-        if self.sec.rule_mode('login_fail') == 'off':
-            out.append(hint('mail_no_rule', svc, 'The rule login_fail is off for POP3', ref='rule:login_fail',
+        if sec.rule_mode('login_fail') == 'off':
+            out.append(hint('mail_no_rule', svc, f'The rule login_fail is off for {title}', ref='rule:login_fail',
                             service=svc))
         return out

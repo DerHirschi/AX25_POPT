@@ -13,7 +13,7 @@ from unittest import mock
 import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
 from cfg_tmpdir import TmpDataDirMixin
 from cfg.logger_config import logger
-import UserDB.UserDBmain  # noqa: F401  the USER_DB singleton loads here, not in a test's temp dir
+import UserDB.UserDBmain, userdb_boot  # noqa: F401  the USER_DB singleton loads here, not in a test's temp dir
 
 FIXTURE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'old_userdb', 'v2_127_11')
 

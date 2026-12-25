@@ -26,6 +26,8 @@ from cfg.constant import CFG_mh_data_file, CLI_TYP_DIGI, MAX_PORTS
 from core.station_alarm import WINDOW as HEARD_DAYS, StationAlarm, days_set, mark, station_alarm_event
 from cfg.logger_config import logger, LOG_BOOK
 from cfg.popt_config import POPT_CFG
+from ax25.ax25_util.mh_retention import (MH_LIMITS, MH_MAX_ENTRIES, MH_MAX_ROUTES_PER_CALL,  # noqa: F401
+                                         MH_MAX_TO_CALLS_PER_CALL, mh_limits)
 from fnc.socket_fnc import check_ip_add_format
 from fnc.str_fnc import conv_time_for_key
 
@@ -39,33 +41,12 @@ DAMA_SLAVE_MIN_OBS = 5          # user decision P-13: 'DAMA slave' only as "like
 DAMA_MASTER_KEEP_S = 24 * 3600  # a station counts as DAMA master this long after its last master frame
 PROTO_KINDS = ('eax', 'dama_master', 'dama_slave')
 # Retention (ROADMAP_CLEANUP 13g, user decision 2026-12-18): the MH no longer grows without limit
-# Defaults; the limits are set in mh_cfg (see MH_LIMITS, cfg/schema/mh.py)
-MH_MAX_ENTRIES = 500            # entries (call per port) over all ports; the longest unheard go first
-MH_MAX_ROUTES_PER_CALL = 20     # all_routes per entry, the oldest go first
-MH_MAX_TO_CALLS_PER_CALL = 50   # to_calls per entry, the destination seen longest ago goes first
+# Defaults and mh_cfg ranges (MH_LIMITS, cfg/schema/mh.py) in ax25/ax25_util/mh_retention.py
 MH_PATHS_PER_CALL = 8           # path_stats per entry (route audit E1), the path heard longest ago goes first
 MH_TRIM_EVERY_SEC = 600         # mh_task checks the limit at most this often (and save_mh_data always)
-# mh_cfg key: (default, lowest, highest); values outside are clamped, unreadable ones give the default
-MH_LIMITS = (
-    ('parm_mh_max_entries',   MH_MAX_ENTRIES,           100, 100000),
-    ('parm_mh_max_routes',    MH_MAX_ROUTES_PER_CALL,   5,   1000),
-    ('parm_mh_max_to_calls',  MH_MAX_TO_CALLS_PER_CALL, 5,   1000),
-)
 # Copy of the MH file made once before the first trim (KOORDINATION>CLEANUP-16)
 MH_BACKUP_SUFFIX = '.pre_retention'
 MH_BACKUP_RETRY_SEC = 600       # a failed copy is retried after this time; nothing is trimmed meanwhile
-
-
-def mh_limits(mh_cfg) -> tuple:
-    """ (max entries, max routes per entry, max destinations per entry) from mh_cfg, within MH_LIMITS """
-    ret = []
-    for key, default, lowest, highest in MH_LIMITS:
-        try:
-            value = int((mh_cfg or {}).get(key, default))
-        except (TypeError, ValueError, AttributeError):
-            value = default
-        ret.append(min(max(value, lowest), highest))
-    return tuple(ret)
 
 
 def base_call(call: str) -> str:

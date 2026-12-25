@@ -34,11 +34,10 @@ from cfg.logger_config import logger
 from schedule.plan_brake import make_brake
 from schedule.plan_ids import conf_hash
 from schedule.plan_rules import KIND_DUE, KIND_EVENT, KIND_IMPOSSIBLE
+from schedule.planner_const import ERROR, MODE_OBSERVE, MODE_RUN, OK, SKIPPED  # noqa: F401  (the old names)
 
 LOG_TAG = 'Planner: '
 
-MODE_RUN, MODE_OBSERVE = 'run', 'observe'
-OK, SKIPPED, ERROR = 'ok', 'skipped', 'error'
 KIND_NONE = 'none'                  # next_kind of an entry that is off
 
 KIND_BEACON, KIND_APRS, KIND_FWD, KIND_MAIL = 'BEACON', 'APRS-BEACON', 'FWD', 'MAIL'

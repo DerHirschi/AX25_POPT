@@ -26,6 +26,27 @@ def with_crc(data: bytes) -> bytes:
     return data + bytes.fromhex(hex(crc)[2:].zfill(4))[::-1]
 
 
+RX_WAIT_S = 5.0                 # longest wait for a datagram on loopback (a loaded test host)
+GARBAGE_RULE_COUNT = getNew_security_cfg()['rules']['axip_garbage']['count']
+GARBAGE_RESERVE = 5
+
+
+class _CountingSocket:
+    """ the AXIP socket of the test, counting the datagrams recvfrom really returned """
+
+    def __init__(self, sock):
+        self._sock = sock
+        self.received = 0
+
+    def recvfrom(self, size):
+        data = self._sock.recvfrom(size)
+        self.received += 1
+        return data
+
+    def __getattr__(self, name):
+        return getattr(self._sock, name)
+
+
 class SecurityEnv(unittest.TestCase):
     """ Real engine (no worker thread: pump() by hand) installed as get_security(). """
     def setUp(self):
@@ -51,7 +72,8 @@ class TestAxipPort(SecurityEnv):
         self.cli.bind((LOCAL, 0))
         self.cli.settimeout(0.3)
         self.port = AXIP.__new__(AXIP)          # no config, no thread: only _rx/_tx_device are used
-        self.port.device = self.srv
+        self.dev = _CountingSocket(self.srv)
+        self.port.device = self.dev
         self.port.port_id = 3
         self.port._port_param = self.srv.getsockname()
 
@@ -61,12 +83,18 @@ class TestAxipPort(SecurityEnv):
         super().tearDown()
 
     def rx(self):
-        for _ in range(50):
+        """ the RxBuf of the next datagram: polls _rx until the port has really taken one from the socket (a
+            dropped datagram has neither raw_data nor axip_add, so the buffer alone does not tell); no fixed wait
+            that a loaded host could outrun (flaky under load, BBS R58) """
+        taken = self.dev.received
+        deadline = time.monotonic() + RX_WAIT_S
+        while True:
             buf = self.port._rx()
-            if buf is not None and (buf.raw_data or buf.axip_add):
+            if self.dev.received > taken:
                 return buf
-            time.sleep(0.01)
-        return self.port._rx()
+            if time.monotonic() > deadline:
+                self.fail(f'no datagram arrived within {RX_WAIT_S} s')
+            time.sleep(0.005)
 
     def send(self, data: bytes):
         self.cli.sendto(data, self.srv.getsockname())
@@ -79,23 +107,26 @@ class TestAxipPort(SecurityEnv):
         self.assertEqual(totals['rx_pkts'], 1)
 
     def test_localhost_is_protected(self):
-        for _ in range(25):
+        sent = GARBAGE_RULE_COUNT + GARBAGE_RESERVE
+        for _ in range(sent):
             self.send(b'garbage without crc')
             self.rx()
+        self.assertEqual(self.dev.received, sent)
         self.eng.pump()
         self.assertFalse(self.eng.bans.is_banned(LOCAL))           # protected: alert only
         self.assertTrue(self.eng._alerts and self.eng._alerts[-1]['protected'])
 
     def test_garbage_bans_and_drops(self):
         self.eng.protect.replace([])                              # simulate a foreign address
-        for _ in range(20):
+        sent = GARBAGE_RULE_COUNT + GARBAGE_RESERVE              # a reserve above the threshold of the rule
+        for _ in range(sent):
             self.send(b'garbage without crc')
             self.rx()
+        self.assertEqual(self.dev.received, sent)                 # every one of them reached the port
         self.eng.pump()
         self.assertTrue(self.eng.bans.is_banned(LOCAL))
         self.send(with_crc(b'\x96\x88\x84\x40\x40\x40\x60valid'))
-        time.sleep(0.05)
-        buf = self.port._rx()
+        buf = self.rx()                                            # waits until the port has taken it
         self.assertFalse(buf.raw_data)                             # dropped before decoding
         self.eng.tick()
         self.assertGreaterEqual(self.eng._hour['banned_hits'], 1)
@@ -106,6 +137,7 @@ class TestAxipPort(SecurityEnv):
             self.cli.recvfrom(800)
         self.eng.unban(LOCAL)
         self.port._tx_device(frame)
+        self.cli.settimeout(RX_WAIT_S)                            # the positive check waits for its datagram
         self.assertEqual(self.cli.recvfrom(800)[0], with_crc(frame.data_bytes))
 
     def test_oversize(self):

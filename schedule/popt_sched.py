@@ -6,6 +6,7 @@ from typing import Optional
 from automation.rules import in_window
 from cfg.logger_config import logger
 from fnc.str_fnc import get_weekDay_fm_dt
+from schedule.sched_defaults import getNew_schedule_config  # noqa: F401  (the old name)
 
 
 def wall_ts(dt: datetime) -> float:
@@ -32,37 +33,6 @@ SEARCH_YEARS = 28
 CLOCK_BACK_SLACK_S = 120.0     # a clock step back by more than this recalculates the plan (NTP slews are smaller)
 # Days of each month in a leap year: 29.02. exists (in some years), 30.02. never.
 _MAX_MONTH_DAYS = (31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)
-
-
-def getNew_schedule_config(intervall: float = 0,
-                           move_time: int = 0,
-                           minutes=None,
-                           hours=None,
-                           week_days=None,
-                           month=None,
-                           month_day=None,
-                           set_interval=True,
-                           ):
-    if month_day is None:
-        month_day = {}
-    if month is None:
-        month = {}
-    if week_days is None:
-        week_days = {}
-    if hours is None:
-        hours = {}
-    if minutes is None:
-        minutes = {}
-    return {
-        "repeat_min": int(intervall),
-        "move": int(move_time),
-        "minutes": dict(minutes),
-        "hours": dict(hours),
-        "week_days": dict(week_days),
-        "month": dict(month),
-        "month_day": dict(month_day),
-        "set_interval": bool(set_interval),
-    }
 
 
 class PoPTSchedule:

@@ -104,18 +104,20 @@ CORE_PACKAGES = frozenset(('cfg', 'core', 'ax25', 'ax25aprs', 'bbs', 'UserDB', '
                            'cli', 'fnc', 'converse', 'sound', 'mesh', 'netrom'))
 IMPORT_ALLOWED_LEGACY = frozenset((      # reasoned exceptions of R56: may only shrink (test_import_allowed_pure)
     'cfg.cfg_mirror',                                   # the way for config
-    'cfg.log_helpers', 'cfg.logger_config',             # logging of the GUI
-    'cfg.default_config', 'cfg.units', 'cfg.port_kind', 'cfg.settings_page',
+    'cfg.settings_page',
     'cfg.notify_category_tr',                           # constants, defaults, paths, units, texts
-    'cfg.popt_config', 'UserDB.UserDBmain',             # uses counted by POPT_CFG_* / USER_DB
-    'fnc.str_fnc', 'fnc.loc_fnc', 'fnc.ax25_fnc', 'fnc.mon_decode', 'fnc.gui_fnc',      # pure helpers
-    'ax25.ax25_ports.port_limits', 'ax25.ax25_ports.telnet.config', 'ax25.ax25_ports.mesh.config',
-    'ax25.ax25_ports.tnc_emu.config', 'ax25.ax25_ports.mcast.limits', 'core.routing.config',
-    'ax25.ax25_l3.eax_config',                          # limit tables of the settings dialogs
+    'cfg.popt_config',                                  # uses counted by POPT_CFG_*
+    'fnc.mon_decode', 'fnc.gui_fnc',                                    # pure helpers
+    'ax25.ax25_ports.telnet.config', 'ax25.ax25_ports.mesh.config',
+    'ax25.ax25_ports.mcast.limits',                     # limit tables of the settings dialogs
 ))
 # pure modules (APRS-56, R58): only with the proof of tests/test_import_allowed_pure.py - no side effect at import,
 # no Tk, no core state, transitively over what they load
 IMPORT_PURE = frozenset((
+    'cfg.logger_config', 'cfg.log_helpers', 'cfg.cfg_notices',      # no state at import since CONFIG-86
+    'cfg.units', 'cfg.port_kind',       # from the legacy list, proven pure (R60 CONFIG-99 1.): unit and port kind tables
+    'ax25.ax25_l3.eax_config',          # from the legacy list, proven pure (R60): EAX limits of the settings dialogs
+    'cli.station_text_rules', 'core.pipe_model',    # R61 CONFIG-100: station text rules, pipe checks (settings pages)
     'ax25aprs.aprs_wire', 'ax25aprs.aprs_msg_route', 'ax25aprs.aprs_msg_view', 'ax25aprs.aprs_msg_store',
     'ax25aprs.aprs_telemetry', 'ax25aprs.aprs_decisions', 'ax25aprs.aprs_track', 'ax25aprs.aprs_mon_filter',
     'ax25aprs.aprs_tracer_model',
@@ -127,10 +129,99 @@ IMPORT_PURE = frozenset((
     'fnc.os_fnc',                                           # the GUI computer's OS (settings pages, CONFIG-85 B)
     'ax25.ax25_ft.share_area', 'core.pipe.paths',           # share roots, pipe id check (settings pages, CONFIG-85)
     'cli.cli_prompt', 'cli.cli_winstop',                    # prompt templates, WinSTOP switches (station page)
+    'core.routing.config', 'core.routing.debug_cfg',        # routing config defaults/limits (from the legacy list)
+    'core.routing.config_check', 'core.routing.param_doc',  # draft checks, parameter texts (NETROM-128, R58)
+    'core.routing.param_doc_tr',                            # the parameter texts in 11 languages
+    'core.routing.bridge', 'core.routing.locks', 'core.routing.lock_log', 'core.routing.frame_text',
+    'core.routing.traffic', 'core.routing.history_stats',   # lock rules/texts, frame text, traffic kinds, history maths
+    'core.routing.ip.ip_codec', 'core.routing.ip.ip_config', 'ax25.ax25_netrom.codec',   # address/call codecs
+    'core.statistics.route_findings', 'core.statistics.csv_export',     # route audit findings and CSV writer
+    'fnc.ax25_fnc',                                         # from the legacy list, proven pure (WIZARD, R58)
+    'core.wizard.model', 'core.wizard.checks', 'core.wizard.probes', 'core.wizard.remote',   # wizard framework,
+    'core.wizard.tnn_texts', 'core.wizard.setup_check',     # checks, remote apply; the wizard definitions (build,
+    'core.wizard.first_start', 'core.wizard.port_wizard', 'core.wizard.node_wizard',         # steps, plan) the
+    'core.wizard.netrom_wizard', 'core.wizard.bbs_wizard', 'core.wizard.fwd_wizard',         # windows show; their
+    'core.wizard.beacon_wizard', 'core.wizard.aprs_wizard', 'core.wizard.converse_wizard',   # apply runs in the
+    'core.wizard.tnn_wizard', 'core.wizard.access_wizard',  # core (wizard.apply, Fern-S2 order 8; WIZARD, R58)
+    'schedule.planner_const', 'schedule.sched_defaults',   # planner modes/results, default schedule (WIZARD, R58)
+    'schedule.plan_view', 'schedule.rule_view',             # Tk-free planner views (gui/planner, WIZARD, R58)
+    'core.statistics.audit',                               # audit list maths (STATISTIK-77, R58)
+    'core.statistics.retention_rules', 'core.statistics.audit_export_rules',   # pure parts of compaction/audit_export
+    'ax25.ax25_util.mh_retention',                          # MH limits (pure part of ax25MHList, STATISTIK-77)
+    'core.statistics.scrub',                                # cleaning of log/audit texts (route audit CSV)
+    'ax25.ax25_ft.ft_fmt', 'ax25.ax25_ft.ft_zip',           # FT formats, ZIP name/check (FT windows, R58)
+    # CONFIG-86 (R58): pure since cfg.logger_config sets nothing up at import (proof: test_import_allowed_pure)
+    'ax25aprs.aprs_symbol', 'ax25.ax25_l2.ax25_path', 'bbs.bbs_charset', 'bbs.bbs_hold', 'cli.cli_help.help_store',
+    'cli.cli_help.registry', 'cli.cli_main.login_pw', 'core.call_pattern', 'core.console_files',
+    'core.ext_process.tx_confirm', 'core.schema_sources', 'core.statistics.provider', 'fnc.socket_fnc',
+    'UserDB.overview_rows',
+    'UserDB.userdb_fields', 'UserDB.rights_values',         # window field lists, rights tab values (USERDB-72)
+    'UserDB.peer_params_model', 'UserDB.peer_params_view',  # peer parameter records and their text (USERDB-72)
+    'core.rights_notes',                                    # notes of the rights editors, F-RM1 sets (USERDB-72)
+    'core.rights', 'core.rights.roles', 'core.rights.identity', 'core.rights.caps',   # the rights model; shared
+    'core.rights.policy', 'core.rights.registry', 'core.rights.legacy',               # registry in a holder (R59)
+    # CONFIG-94 (R59), used by gui/ for constants and pure functions only:
+    'fnc.str_fnc',                      # from the legacy list, proven pure (loaded by ax25dec_enc)
+    'fnc.loc_fnc',                      # from the legacy list, proven pure: locator math (USERDB-77)
+    'cfg.default_config',               # from the legacy list, proven pure: default dicts (CONFIG-96)
+    'ax25.ax25_l2.ax25Kiss',            # SMACK_MODES of the KISS page (the Kiss class only codes bytes)
+    'ax25.ax25_l2.ax25dec_enc',         # PIDByte, bytearray2hexstr of the pipe tool (frame coding, no I/O)
+    'automation.dx_mode_view',          # texts of the DX mode line; the language is a parameter now
+    'core.ext_process.direwolf_setup',  # default_name/port_mycall/port_tcp; instance_in_use and
+                                        # release_port_instance work on the given config (cfg_tx), manager=None
+    'core.ext_process.direwolf_gen',    # values, checks and conf text of Dire Wolf without files (CONFIG-94)
+    # R60 (DEV-TNC): the TNC2-EMU settings page; constants and checks in tnc_emu.emu_const (a _const module)
+    'ax25.ax25_ports.tnc_emu.config',   # from the legacy list, proven pure: limits, normalize/validate of the config
+    'ax25.ax25_ports.port_limits',      # from the legacy list, proven pure: port limit tables, KISS defaults
+    'ax25.ax25_ports.tnc_emu.setup',    # checks and plans of a port; add/apply work on the given store (POPT_CFG or
+                                        # a test store), nothing at import
+    # R61 (DEV-TNC): the port group window
+    'ax25.ax25_ports.port_group_model', # group config defaults, normalizing, core check; no lock (stays in port_group)
+    # R60 (NETROM-130): limit tables read by cfg.schema.ax25 (eax_config moved here from the legacy list)
+    'ax25.ax25_l3.rnr_courtesy',
+))
+# modules a pure module may load (same proof), never a GUI import of their own (CONFIG-94, decision A): their functions
+# read files, POPT_CFG or the core when called - an import from gui/ keeps counting as runtime_import
+IMPORT_PURE_DEPS = frozenset((
+    'cfg.value_check',                  # R60 CONFIG-99 1.: number checks of guestbook_cfg / printer_cfg (schemas)
+    'bbs.bbs_mail_beacon',              # R60: RANGES of the MAIL beacon for cfg/schema/bbs.py (stdlib only)
+    'core.pipe.runtime',                # R61: loopback_client for core.pipe_model (pure at import, probe)
+    'ax25.ax25Error', 'ax25.ax25_netrom.ax25NetRom', 'ax25.ax25_netrom.monitor',   # loaded by ax25dec_enc
+    'core.ext_process.direwolf',        # read_conf reads a file
+    'core.ext_process.direwolf_conf',   # write_conf, is_generated_file, list_audio_devices (files, arecord)
+    'core.ext_process.manager',         # starts and stops programs
+    'core.statistics.hourly',           # counters of the manager
+    # CONFIG-96: for UserDB.UserDBmain (lazy, DEV-UserDB) and the rights modules (DEV-Rechte)
+    'cfg.cfg_fnc',                      # makes folders, reads and writes config files
+    'automation.rules', 'automation.gpio_actions', 'automation.rules_store',   # rule engine and its store
+    'schedule.popt_sched',              # the scheduler (getNew_schedule_config: schedule.sched_defaults)
+    # USERDB-77: the User-DB of the process is made at its first use (get_user_db), the import makes nothing;
+    # its functions read and write data/UserDB.json. Uses of USER_DB stay counted by the USER_DB category
+    'UserDB.UserDBmain', 'UserDB.userdb_meta',
+    'UserDB.rights_manager',            # R59: nothing at import; its checks read POPT_CFG and the User-DB when called
+    # R60 (DEV-TNC): runtime classes, nothing at import; loaded by tnc_emu.config/setup (TF value checks)
+    'ax25.ax25_ports.tnc_emu.commands', 'ax25.ax25_ports.tnc_emu.channels',   # TF interpreter, channel table
+    'ax25.ax25_ports.tnc_emu.tf_text', 'ax25.ax25_ports.tnc_emu.tfparse',     # its texts and parser
+    'ax25.ax25_ports.dama_slave',       # DAMA slave detection (class with its own lock); constants: dama_const
+    'ax25.ax25_ports.axip_dupe',        # AXIP I-frame dupe filter (class); AXIP_I_DUPE_DEFAULT_S for the link page
 ))
 IMPORT_ALLOWED = IMPORT_ALLOWED_LEGACY | IMPORT_PURE
+# packages that are pure at import but hand out more than constants (PEP 562): only the names listed here are free,
+# and only as 'from <package> import <name>'; any other name (a driver class, a submodule) and 'import <package>' count
+IMPORT_PURE_NAMES = {
+    'ax25.ax25_ports': frozenset((
+        'PORT_TYPES',       # the port type names, no driver loads (R59 lazy package; AX25DeviceTAB loads all drivers)
+    )),
+}
 IMPORT_ALLOWED_PREFIXES = ('core.ui_port', 'cfg.string_tab', 'cfg.schema')    # facade, texts, schemas
 IMPORT_ALLOWED_SUFFIXES = ('_const', '_constant', 'constants')                 # constant modules
+
+
+def import_from_allowed(module: str, names) -> bool:
+    """ 'from module import names' does not count as runtime_import """
+    if module in IMPORT_PURE_NAMES:
+        return all(name in IMPORT_PURE_NAMES[module] for name in names)
+    return import_allowed(module)
 
 
 def import_allowed(module: str) -> bool:
@@ -306,7 +397,7 @@ class _Scanner(ast.NodeVisitor):
                 self._add('runtime_import')
 
     def visit_ImportFrom(self, node):
-        if node.module and not node.level and not import_allowed(node.module):
+        if node.module and not node.level and not import_from_allowed(node.module, [a.name for a in node.names]):
             self._add('runtime_import')
 
     def _targets(self, targets):
@@ -357,7 +448,8 @@ def facade_violations(cls, module) -> list:
               and _getattr_name(node)[1] in forbidden):
             out.append(f'{cls.name}:{node.lineno} getattr {_getattr_name(node)[1]}')
     for node in ast.walk(module):
-        if isinstance(node, ast.ImportFrom) and node.module and not node.level and not import_allowed(node.module):
+        if (isinstance(node, ast.ImportFrom) and node.module and not node.level
+                and not import_from_allowed(node.module, [a.name for a in node.names])):
             out.append(f'import {node.module}')
         elif isinstance(node, ast.Import):
             out += [f'import {a.name}' for a in node.names if not import_allowed(a.name)]
@@ -822,7 +914,7 @@ class TestScanPatterns(unittest.TestCase):
         src = '\n'.join((
             "from cfg.popt_config import POPT_CFG",
             "from cfg.popt_config import POPT_CFG as PC",
-            "from UserDB.UserDBmain import USER_DB",
+            "from UserDB.UserDBmain import USER_DB",                    # runtime_import 1 (IMPORT_PURE_DEPS)
             "class W:",
             "    def __init__(self, root):",
             "        self._popt_handler = root.get_PH_mainGUI()",          # get_PH 1
@@ -847,7 +939,7 @@ class TestScanPatterns(unittest.TestCase):
         ))
         self.assertEqual(self._scan_file(src), {
             'get_PH_mainGUI': 3, 'popt_handler': 5, 'get_conn': 1, 'USER_DB': 1, 'POPT_CFG_write': 6,
-            'buffers': 2, 'live_derived': 1})          # .x on the live port manager the handler handed out
+            'buffers': 2, 'live_derived': 1, 'runtime_import': 1})          # .x on the live port manager the handler handed out
 
     def test_scan_ignores_counter_cases(self):
         src = '\n'.join((
@@ -931,7 +1023,7 @@ class TestScanPatterns(unittest.TestCase):
             "from fnc.os_fnc import is_linux",                          # allowed (IMPORT_PURE, proven)
             "from fnc.one_wire_fnc import get_sensors",                 # import 1
             "from bbs import BBS",                                      # import 2
-            "import core.wizard.model, cfg.constant",                   # import 3 (only the wizard)
+            "import core.security.incoming, cfg.constant",              # import 3 (only the security module)
             "from . import sibling",                                    # relative: not counted
             "def f():",
             "    POPT_CFG.get_guiCFG_language()",                       # allowed (GUI area)

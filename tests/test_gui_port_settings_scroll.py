@@ -11,6 +11,7 @@ from unittest.mock import MagicMock, patch
 
 from test_direwolf_port_settings import _Files, port_cfg, FakePort
 from core.ext_process.manager import ExtProcessManager
+from core.ext_process import direwolf
 from gui.settings.port_settings import direwolf_model as dm
 
 TYPES = ('KISSTCP', 'DIREWOLF', 'KISSSER', '6PACK', 'AXIP', 'AX25KERNEL', 'TNC-EMU-TCP-SRV', 'TNC-EMU-TCP-CL',
@@ -51,7 +52,7 @@ class _Tk(_Files):
         patcher.start()
         self.addCleanup(patcher.stop)
         mgr = ExtProcessManager(probe=lambda h, p: False, popen=MagicMock())
-        mgr.add_instance(dm.dw.build_spec(self.inst()))
+        mgr.add_instance(direwolf.build_spec(self.inst()))
         self.addCleanup(mgr.shutdown, 1)
         pm = MagicMock()
         pm.get_all_ports_f_cfg.return_value = {1: FakePort(1)}

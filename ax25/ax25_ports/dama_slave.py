@@ -25,20 +25,11 @@ from collections import deque
 
 from fnc.ax25_fnc import reverse_uid
 from cfg.log_helpers import log_throttled
+from ax25.ax25_ports.dama_const import DAMA_SLAVE_MODES, DAMA_SLAVE_DEFAULTS, DAMA_SLAVE_RANGES  # noqa: F401 (R60)
 
 logger = logging.getLogger(__name__)
 
-DAMA_SLAVE_MODES = ('off', 'fixed', 'auto')
-DAMA_SLAVE_DEFAULTS = dict(
-    dama_slave_mode='off',
-    dama_masters=[],            # calls with SSID, first = preferred
-    dama_min_frames=3,          # criterion 2: frames ...
-    dama_window_s=60.0,         # ... within this time
-    dama_lost_s=120.0,          # criterion 4
-    dama_back_s=300.0,          # hysteresis back to a more preferred master
-)
-_LIMITS = dict(dama_min_frames=(1, 100), dama_window_s=(5.0, 3600.0), dama_lost_s=(10.0, 3600.0),
-               dama_back_s=(0.0, 86400.0))
+_LIMITS = DAMA_SLAVE_RANGES
 RANGES = _LIMITS     # public: cfg/schema reads the limits from here (one source, DEV-Config SC2)
 PROOF_FLAGS = ('UA', 'DM', 'I', 'RR', 'RNR', 'REJ', 'SREJ')
 CANDIDATES_MAX = 50

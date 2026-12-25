@@ -12,7 +12,7 @@ Only one mailbox wizard at a time.
 """
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
-from core.wizard import bbs_wizard
+import core.wizard.bbs_wizard as bbs_wizard
 from core.wizard.model import WizardRun
 from gui.wizard.beacon_app import _settings_open_fnc
 from gui.wizard.core_link import ask, link, ui_client

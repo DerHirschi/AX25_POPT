@@ -11,7 +11,7 @@ from unittest import mock
 import cli  # noqa: F401  (import order: avoids circular imports, as the Testwache tests)
 import UserDB.userdb_ui_port  # noqa: F401  registers the userdb.* area (module run of suite.sh, Security KANN)
 from cfg_tmpdir import TmpDataDirMixin
-import UserDB.UserDBmain  # noqa: F401  the USER_DB singleton loads here, not in a test's temp dir
+import UserDB.UserDBmain, userdb_boot  # noqa: F401  the USER_DB singleton loads here, not in a test's temp dir
 from core.ui_port import COMMANDS, CommandRefused, LocalClient, QueryRefused
 from test_ui_port_s2_facade import fake_core
 from ui_port_area_check import AreaContract

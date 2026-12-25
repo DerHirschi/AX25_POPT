@@ -175,7 +175,7 @@ class TestCfg(unittest.TestCase):
     def test_normalize(self):
         cfg = normalize_mail_srv_cfg({'pop3': {'on': 'yes', 'port': 99999, 'max_conn': True, 'evil': 1,
                                                'dele_mode': 'hard', 'bind': ''}, 'x': {}})
-        self.assertEqual(set(cfg), {'pop3'})
+        self.assertEqual(set(cfg), {'pop3', 'nntp'})
         pop = cfg['pop3']
         self.assertFalse(pop['on'])
         self.assertEqual(pop['port'], 65535)

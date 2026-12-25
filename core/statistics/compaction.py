@@ -17,28 +17,12 @@ import time
 from datetime import date, datetime, timedelta
 
 from cfg.logger_config import logger
+from core.statistics.retention_rules import CFG_KEY, DEFAULTS, KEEP_RANGE, compaction_cfg  # noqa: F401
 
-CFG_KEY = 'stat_compaction'             # POPT_CFG section (DEV-Config), local only
-DEFAULTS = {'minute_keep_days': 30, 'hour_keep_days': 400}
-KEEP_RANGE = (2, 3650)                  # 0 = never; else days in this range
 # (level written, level read, cfg key, portion per stat_roll_up call): minutes go one hour at a time (lock ~20 ms
 # instead of ~420 ms for a day of 6 ports, DB>STATISTIK-12), hours one day at a time
 STEPS = (('hour', 'minute', 'minute_keep_days', timedelta(hours=1)),
          ('day', 'hour', 'hour_keep_days', timedelta(days=1)))
-
-
-def compaction_cfg(raw) -> dict:
-    """ settings over the factory values; unreadable -> factory value, 1 -> 2, above 3650 -> 3650 """
-    cfg = dict(DEFAULTS)
-    if isinstance(raw, dict):
-        for key in DEFAULTS:
-            try:
-                val = int(raw.get(key, cfg[key]))
-            except (TypeError, ValueError):
-                continue
-            # like cfg/stat_compaction_cfg.normalize (DEV-Config e916ff42): 0 = never, else clamped
-            cfg[key] = 0 if val <= 0 else min(KEEP_RANGE[1], max(KEEP_RANGE[0], val))
-    return cfg
 
 
 def read_cfg() -> dict:

@@ -6,7 +6,7 @@ same functions as the UserDB window and the console tool). Only one access wizar
 """
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
-from core.wizard import access_wizard
+import core.wizard.access_wizard as access_wizard
 from core.wizard.model import WizardRun
 from gui.wizard.core_link import ask, link, ui_client
 from gui.wizard.tk_wizard import WizardWindow

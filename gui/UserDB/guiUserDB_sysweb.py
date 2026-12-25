@@ -9,7 +9,7 @@ The System-Web login (web/sys_auth.py) needs gui_role and the own password gui_p
   write an audit line. Fern-S2 order 7: the state comes from userdb.access, the commands answer in the Tk thread. The password is never shown, never logged and not kept after
   the dialog closes.
 Local only: this window is the only place that sets it - never over radio, telnet or the web.
-While remote control is locked (core/security/remote_lock) the state line says that System-Web refuses every
+While remote control is locked (core/security/remote_lock, told by userdb.access) the state line says that System-Web refuses every
 sysop login; setting role and password here stays possible.
 """
 import tkinter as tk
@@ -47,13 +47,12 @@ def state_sentence(get, state, selected_role, locked: bool) -> tuple:
     return 'up', get('sysweb_state_ok').format(role, state['pw_date'] or '?', state['call'])
 
 
-def remote_locked() -> bool:
-    try:
-        from core.security.remote_lock import lock_state
-        return bool(lock_state().get('locked'))
-    except Exception as ex:          # only the hint; the lock itself is checked in web/api_sys
-        logger.debug(f'System-Web access: lock state not readable: {ex!r}')
-        return False
+def remote_locked(state) -> bool:
+    """ the remote lock as the core told it with the state (userdb.access sysweb.remote_locked); not told: locked
+        (fail closed) - only the hint, the lock itself is checked in web/api_sys """
+    if not isinstance(state, dict):
+        return True                 # SECURITY-294 KANN 2: nothing told (no state) counts as locked, too
+    return state.get('remote_locked') is not False
 
 
 class SysWebAccessFrame(ttk.LabelFrame):
@@ -118,7 +117,7 @@ class SysWebAccessFrame(ttk.LabelFrame):
 
     def _show_state(self):
         selected = self._selected_role()
-        tag, text = state_sentence(self._get, self._state, selected, remote_locked())
+        tag, text = state_sentence(self._get, self._state, selected, remote_locked(self._state))
         show_state(self._state_label, tag, text)
         has_pw = bool(self._state and self._state.get('pw_set'))
         self._set_btn.configure(text=self._get('sysweb_pw_change_btn' if has_pw else 'sysweb_pw_set_btn'),

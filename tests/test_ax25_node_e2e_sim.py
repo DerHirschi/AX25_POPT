@@ -11,6 +11,9 @@ import unittest
 
 from cfg.constant import SERVICE_CH_START
 from node_e2e_sim import CALL_A, CALL_C, NodeSim, STATION
+from cfg.logger_config import setup_logging
+
+setup_logging('test')       # CONFIG-86: the log book level (nothing when tests/__init__ did it)
 
 DATA_A = bytes((i * 7) % 26 + 65 for i in range(700))
 DATA_C = bytes((i * 11) % 26 + 97 for i in range(700))

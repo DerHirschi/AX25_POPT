@@ -846,6 +846,7 @@ class ImportTest(TmpDataDirMixin, unittest.TestCase):
 
     def test_probe_does_not_touch_the_live_log_handler_or_the_config(self):
         from cfg import logger_config
+        logger_config.setup_logging('test')                           # CONFIG-86: the live handler exists
         section = next(name for name, keys in T.SECTIONS.items() if 'log_cfg' in keys)
         new = {key: copy.deepcopy(self.dst.get_CFG_by_key(key)) for key in T.SECTIONS[section]}
         new['log_cfg'] = dict(new['log_cfg'] or {}, max_mb=(new['log_cfg'] or {}).get('max_mb', 1) % 50 + 1)

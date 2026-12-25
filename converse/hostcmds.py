@@ -22,21 +22,7 @@ from converse import texts
 from converse.guard import facts
 from converse.hostlink import HostLink, RemoteUser, Destination, ST_HOST, ST_UNKNOWN
 
-HOST_LIMITS = {
-    'links_max':        10,     # TNN MAXCVSHOST
-    'link_rate_lines':  200,    # inbound lines per link and window ...
-    'link_rate_window': 10,     # ... in seconds (0 lines = off)
-    'link_fwd_lines':   20,     # unknown host commands passed on per link and window
-    'link_fwd_len':     256,    # longest unknown host command that is passed on
-    'link_queue':       131072, # max output bytes per link and delivery; more: link dropped
-    'dump_max':         1048576, # bytes of the state dump to a new neighbour; more is cut (counted)
-    'chan_per_remote':  64,     # channels of one remote user; more joins are dropped (counted)
-    'remote_members_link': 8000, # channel memberships of the remote users of one link; more dropped
-    'remote_users_max': 500,
-    'dests_max':        200,
-    'host_timeout':     60,     # s for /..HOST after the link came up (TNN)
-    'trace':            False,  # protocol trace to channel TRACE_CHANNEL (TNN cvs_pc)
-}
+from cfg.converse_const import HOST_LIMITS  # noqa: F401  (R61: pure, the settings page reads it)
 TRACE_CHANNEL = 32767
 TRACE_OUT_MAX = 2000    # trace lines waiting for the next delivery (window subscribers)
 # The state dump to a new neighbour waits in a backlog of its link and goes out in pieces of

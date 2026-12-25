@@ -27,22 +27,11 @@ from collections import OrderedDict, deque
 from ax25.ax25_l3.eax_config import dama_master_wanted
 from ax25.ax25_ports.dama_slave import dama_conn_key, dama_frame_key
 from cfg.log_helpers import log_throttled
+from ax25.ax25_ports.dama_const import DAMA_MASTER_DEFAULTS, DAMA_MASTER_RANGES  # noqa: F401 (R60)
 
 logger = logging.getLogger(__name__)
 
-DAMA_MASTER_DEFAULTS = dict(
-    dama_tout_s=1.0,            # TNN DAMA-Tout 100 = 1 s (0-10 s)
-    dama_max_prio=15,           # longest poll interval of an idle user, s
-    dama_idle_after_s=600.0,    # no data both ways for this long ...
-    dama_idle_poll_s=60.0,      # ... then only every 60 s
-    dama_pause_every_s=30.0,    # silent window for new connects
-    dama_n2=10,                 # polls without answer -> drop
-    dama_max_poll_violations=0,  # 0 = only count
-    dama_mc_rotation=True,      # multi connect: one link per station and round
-)
-_LIMITS = dict(dama_tout_s=(0.0, 10.0), dama_max_prio=(1, 60), dama_idle_after_s=(10.0, 86400.0),
-               dama_idle_poll_s=(1.0, 600.0), dama_pause_every_s=(0.0, 3600.0), dama_n2=(1, 100),
-               dama_max_poll_violations=(0, 1000))
+_LIMITS = DAMA_MASTER_RANGES
 RANGES = _LIMITS     # public: cfg/schema reads the limits from here (one source, DEV-Config SC2)
 EVENTS_MAX = 500
 DAMA_TX_DONE_GRACE_S = 10.0     # real TX end expected (6PACK) but never reported: the window closes this much later

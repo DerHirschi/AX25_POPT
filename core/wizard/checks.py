@@ -9,7 +9,19 @@ import ipaddress
 import re
 
 from fnc.ax25_fnc import validate_ax25Call
-from fnc.loc_fnc import clean_locator, is_valid_locator   # shared with the settings (review R17 S4)
+
+
+def clean_locator(value) -> str:
+    """ fnc.loc_fnc.clean_locator, shared with the settings (review R17 S4). Loaded on the call: fnc.loc_fnc
+    imports the logger, this module stays pure at import (R58, tests/test_import_allowed_pure.py) """
+    from fnc.loc_fnc import clean_locator as clean
+    return clean(value)
+
+
+def is_valid_locator(value) -> bool:
+    """ fnc.loc_fnc.is_valid_locator (see clean_locator) """
+    from fnc.loc_fnc import is_valid_locator as valid
+    return valid(value)
 
 PORT_RANGE = (1, 65535)
 

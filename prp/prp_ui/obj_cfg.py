@@ -4,6 +4,7 @@ with 'ui_', which SET_CONFIG of the remote admin refuses). Unreadable or out-of-
 default or the nearest limit; never raises.
 """
 from prp.prp_ui.burst import MODES
+from prp.prp_ui.ui_const import BC_FROM_MAX  # noqa: F401  (R61: the settings page reads ui_const)
 from prp.prp_ui.obj_frame import PSIZE_MIN, PSIZE_MAX, INDEX_SPACE, L_MAX, n_pieces, n_blocks, n_list_pieces
 
 KIB = 1024
@@ -20,7 +21,6 @@ _NUM = (('ui_obj_max',            1 * MIB,      1 * KIB,     8 * MIB),
         ('ui_obj_gap_beacon_s',   300.0,        120.0,       3600.0),
         ('ui_obj_idle_s',         86400.0,      600.0,       7 * 86400.0))
 _BOOL = (('ui_obj_enabled', False), ('ui_obj_passive', False), ('ui_obj_bc_auto', False))
-BC_FROM_MAX   = 50
 OPEN_PER_SENDER = 4             # obj_open_max
 # SECURITY>PRP-48 (2): open objects over all senders and the bytes of their candidate pieces (RAM). Without it
 # broadcasts under forged calls of ui_obj_bc_from (SSIDs multiply them) or passive listening grew until

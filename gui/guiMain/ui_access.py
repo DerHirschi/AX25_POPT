@@ -123,9 +123,11 @@ QUERY_BUSY = 'too many open queries'    # the core's M3 refusal (core/ui_port/cl
 
 
 def core_query_try(owner, name: str, done, /, **args) -> tuple:
-    """ core_query_then, and why it was refused: (job, '') or (0, reason). A reason ending in QUERY_BUSY is the
-    client's limit of open slow queries (shared by all windows of the process): the caller may ask again soon,
-    that refusal is not logged """
+    """ core_query_then, and why it was refused: (job, '') or (0, reason). With the main window's collector a slow
+    query goes through its beat (slow_takt, GUI-192): the client's limit of open slow queries (shared by all windows
+    of the process) makes it wait, not refuse - job is then a ticket of the beat, done comes later, with the reason
+    if the core kept refusing. Without the beat (stand-ins) a reason ending in QUERY_BUSY is that limit: the caller
+    may ask again soon, that refusal is not logged """
     client, col = client_of(owner), _collector_of(owner)
     if client is None or col is None or not hasattr(col, 'result_waiters'):
         log_throttled(logger, logging.WARNING, ('ui_access_no_client', name),
@@ -135,6 +137,14 @@ def core_query_try(owner, name: str, done, /, **args) -> tuple:
     slow = bool(getattr(QUERIES.get(name), 'slow', False))
     if slow and not col.results_of(client):
         return 0, 'no result subscription'
+    takt = getattr(col, 'slow_takt', None) if slow else None
+    if takt is not None:
+        # GUI-192: one beat for the slow queries of all windows (gui/guiMain/slow_takt.py) - busy and lost results
+        # wait and go out again, done gets the reason at the end
+        job, why = takt.ask(owner, name, lambda: client.query(name, **args), done)
+        if not job:
+            log_throttled(logger, logging.WARNING, ('ui_access_query', name), f"GUI: query {name!r} failed: {why}")
+        return job, why
     from core.ui_port.commands import CommandRefused
     from core.ui_port.jobs import JobFailed
     from core.ui_port.queries import QueryTimeout
@@ -154,6 +164,15 @@ def core_query_try(owner, name: str, done, /, **args) -> tuple:
             waiters.pop(next(iter(waiters)))        # the oldest: its job_done got lost
         waiters[job] = done
     return job, ''
+
+
+def core_queries_forget(owner):
+    """ Tk thread: owner (a window) closes - its slow queries still waiting leave the beat, an answer on its way is
+    dropped (no done on a destroyed widget). Windows that are widgets are dropped by the beat anyway when it sees
+    them gone; this is for an owner that is not a widget, or to free the queue at once """
+    takt = getattr(_collector_of(owner), 'slow_takt', None)
+    if takt is not None:
+        takt.forget(owner)
 
 
 def core_query(owner, name: str, /, **args):

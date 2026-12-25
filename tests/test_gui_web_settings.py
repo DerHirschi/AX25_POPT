@@ -208,6 +208,10 @@ class TestTab(TmpDataDirMixin, unittest.TestCase):
         for p in self._patches:
             p.stop()
         self.root.destroy()
+        # TESTWACHE (R59): the CFG-Writer writes data/popt_cfg.popt relative to the cwd when it runs - a save still
+        # in it after the chdir of the next test would land in that test's data/ (its Main_CFG would load this
+        # config: save_config() False). Nothing of this test is written any more.
+        self.cfg.discard_saves(timeout=5)
         super().tearDown()
 
     # ------------------------------------------------------------------ accounts (gap audit A3/A4)
@@ -394,15 +398,21 @@ class TestTab(TmpDataDirMixin, unittest.TestCase):
         from gui.settings.port_settings.common import state_text
         label = self.tab._map_label
         self.assertEqual(label.grid_info(), {})                    # 'off': no hint
-        infos = {'mbtiles': {'exists': True, 'usable': True, 'zoom': (3, 11)}, 'folder': {'exists': False}}
-        with patch('core.map.tile_source.source_info', side_effect=lambda mode: infos[mode]) as info, \
+        infos = {'mbtiles': {'exists': True, 'usable': True, 'zoom': [3, 11]}, 'folder': {'exists': False}}
+        asked = []
+
+        def query_then(win, name, done, **args):                  # the core's map.tile_source (CONFIG-95 F5)
+            asked.append((name, args))
+            done(True, '', infos[args['mode']])
+            return -1
+        with patch('gui.settings.guiWebSettings.core_link.query_then', query_then), \
                 patch('gui.settings.guiWebSettings.messagebox.askyesno') as ask:
             self._pick('MBTiles')
             self.assertIn('3-11', label.cget('text'))
             self.assertEqual(label.cget('text'), state_text('up', wm.map_source_hint('mbtiles', self.tab._lang, info_fn=infos.get)[1]))
             self.assertNotEqual(label.grid_info(), {})
-            self.tab._vars['bbs']['max_conn'].set('20')            # other input: not read again
-            self.assertEqual(info.call_count, 1)
+            self.tab._vars['bbs']['max_conn'].set('20')            # other input: not asked again
+            self.assertEqual(asked, [('map.tile_source', {'mode': 'mbtiles'})])
             self._pick('Ordner' if self.tab._lang == 0 else 'folder')
             self.assertEqual(label.cget('text'), state_text('wait', wm.map_source_hint('folder', self.tab._lang, info_fn=infos.get)[1]))
             self._pick('gespeichert' if self.tab._lang == 0 else 'Stored')
@@ -412,6 +422,20 @@ class TestTab(TmpDataDirMixin, unittest.TestCase):
         self.assertTrue(self.tab.save_config())
         self.assertEqual(self.cfg.get_web_cfg()['bbs']['map_tiles'], 'cache')
 
+
+    def test_map_source_hint_without_core(self):
+        """ CONFIG-95 F5: without the core the label says the source is not checked; a late answer for an old
+        choice changes nothing """
+        from gui.settings.port_settings.common import state_text
+        label = self.tab._map_label
+        with patch('gui.settings.guiWebSettings.core_link.query_then', return_value=0):
+            self._pick('MBTiles')
+        self.assertEqual(label.cget('text'), state_text('wait', wm.map_source_unchecked('mbtiles', self.tab._lang)[1]))
+        self.assertNotIn('3-11', label.cget('text'))
+        self.tab._map_answer('folder', True, {'exists': True, 'usable': True, 'zoom': [3, 11]})
+        self.assertNotIn('3-11', label.cget('text'))              # not the shown choice: ignored
+        self.tab._map_answer('mbtiles', True, {'exists': True, 'usable': True, 'zoom': [3, 11]})
+        self.assertIn('3-11', label.cget('text'))                 # counter-check
     def test_sys_switch_usable_stage_a(self):
         widget = self.tab._widgets['sys']['enabled']
         self.assertFalse(widget.instate(['disabled']))                 # SYS-Web stage A is built

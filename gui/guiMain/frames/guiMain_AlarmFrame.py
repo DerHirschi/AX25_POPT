@@ -329,7 +329,7 @@ class AlarmIconFrame(tk.Frame):
         self._dx_shown = ''
         try:
             if importlib.util.find_spec('automation.dx_mode_view') is not None:
-                from automation import dx_mode_view
+                import automation.dx_mode_view as dx_mode_view
                 self._dx_view = dx_mode_view
         except (ImportError, ValueError):
             self._dx_view = None
@@ -350,7 +350,7 @@ class AlarmIconFrame(tk.Frame):
     def _dx_tip_text(self) -> str:
         if self._dx_view is None or self._dx is None:
             return ''
-        return self._dx_view.status_tip(self._dx)
+        return self._dx_view.status_tip(self._dx, self._lang())
 
     def dx_tasker(self):
         """ every second: show or hide the DX line; Tk only gets a new text when it changed """
@@ -360,7 +360,7 @@ class AlarmIconFrame(tk.Frame):
         if state is None:               # no answer (no client, refused): the line stays as it is
             return
         self._dx = dx_status_of(state)
-        line = self._dx_view.status_line(self._dx) if self._dx is not None else ''
+        line = self._dx_view.status_line(self._dx, self._lang()) if self._dx is not None else ''
         if line == self._dx_shown:
             return
         if line:
@@ -395,8 +395,11 @@ class AlarmIconFrame(tk.Frame):
         self._flip05 = not self._flip05
 
     @staticmethod
-    def _tr(key: str) -> str:
-        return get_strTab(key, POPT_CFG.get_guiCFG_language())
+    def _lang():
+        return POPT_CFG.get_guiCFG_language()
+
+    def _tr(self, key: str) -> str:
+        return get_strTab(key, self._lang())
 
     def service_icons_tasker(self):
         """ PRIO 36: security / router / web icons on or off (cheap reads, every second): security.icon of

@@ -6,11 +6,12 @@ Layout with grid and field groups; values and checks in the Tk-free model
 gui/settings/general_model.py. Writes only through the setters of POPT_CFG.
 Class name and import path stay (gui/settings/guiSettingsMain.py).
 """
+import os
 import tkinter as tk
 from tkinter import ttk
 from tkinter.colorchooser import askcolor
 
-from cfg.cfg_fnc import exist_awthemes_path
+from cfg.constant import STYLES_AWTHEMES_PATH
 from cfg.popt_config import POPT_CFG
 from gui.settings import core_link
 from gui.settings.cfg_write import cfg_tx
@@ -153,7 +154,7 @@ class GeneralSettings(SettingsTab):
         ttk.Combobox(frame, textvariable=self._var('text_win', form['text_win']), values=labels, state='readonly',
                      width=max(len(t) for t in labels) + 1).grid(row=0, column=1, sticky='w', pady=2)
         self._label(frame, 1, 'cfg_gen_theme')
-        styles = model.style_names(is_linux(), exist_awthemes_path())
+        styles = model.style_names(is_linux(), os.path.exists(STYLES_AWTHEMES_PATH))   # the GUI's own theme files
         if form['style'] not in styles:
             styles.append(form['style'])
         ttk.Combobox(frame, textvariable=self._var('style', form['style']), values=styles, state='readonly',

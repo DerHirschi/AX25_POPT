@@ -1,35 +1,37 @@
 """
 Report to the sysops of other BBS (PRIO 89 B, core/route_audit/sysop_report.py). Opened from the suggestions area
 of the route audit window (button 'Report to sysop …'): preview per box (recipient, language, text), sending only
-after a confirmation, in its own thread (the BBS stores the mail). The automatic report (route_audit_cfg
+after a confirmation. Both over the facade (R58, NETROM-128 C): query routeaudit.report_preview and command
+routeaudit.report_send, the marked row as only_ids; the core builds and sends the mails in its own job. The automatic report (route_audit_cfg
 report_auto/report_days) is set here too. No scrolling (fit rules): the list and the text have a fixed size.
 """
-import queue
-import threading
 import tkinter as tk
 from datetime import datetime
 from tkinter import messagebox, ttk
 
 from cfg.route_audit_cfg import CFG_KEY, REPORT_LIMITS, normalize_route_audit_cfg
-from core.route_audit import sysop_report as sr
+from gui.guiMain.ui_access import core_call_then, core_query
 
-POLL_MS = 200
+POLL_MS = 400               # the suggestions are still being computed: ask again after this
+POLL_MAX = 75               # ... at most this often (30 s)
+WIDTH = 79                  # line length of the reports (core/route_audit/sysop_report.WIDTH)
 
 
 class ReportDialog(tk.Toplevel):
-    def __init__(self, master, tr, suggestions, chosen_id='', bbs=None, userdb=None, popt_cfg=None,
-                 store=None):
+    def __init__(self, master, tr, chosen_id='', popt_cfg=None, preview=None, send=None):
+        """ preview(only_ids) -> {value, pending} and send(boxes, only_ids, done(ok, error)): the facade of the
+        master window by default (tests hand in their own) """
         super().__init__(master)
         self._tr = tr
-        self._sugs = list(suggestions or [])
         self._chosen_id = chosen_id
-        self._bbs = bbs
-        self._own = sr.own_call(bbs)
-        self._lang_of = sr.userdb_lang(userdb)
         self._popt_cfg = popt_cfg
-        self._store = store or sr.default_store()
+        self._ask = preview or (lambda only_ids: core_query(
+            master, 'routeaudit.report_preview', **({'only_ids': only_ids} if only_ids else {})))
+        self._send = send or (lambda boxes, only_ids, done: core_call_then(
+            master, 'routeaudit.report_send', done, boxes=boxes, **({'only_ids': only_ids} if only_ids else {})))
         self._reports = []
-        self._results = queue.SimpleQueue()
+        self._pending = False
+        self._polls = 0
         self._poll_id = None
         self._busy = False
         self.title(tr('ra_rp_title'))
@@ -65,7 +67,7 @@ class ReportDialog(tk.Toplevel):
         right.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=(8, 0))
         self.info = ttk.Label(right, text='', anchor=tk.W)
         self.info.pack(fill=tk.X)
-        self.preview = tk.Text(right, width=sr.WIDTH + 2, height=20, wrap=tk.NONE, state=tk.DISABLED)
+        self.preview = tk.Text(right, width=WIDTH + 2, height=20, wrap=tk.NONE, state=tk.DISABLED)
         self.preview.pack(fill=tk.BOTH, expand=True)
         auto = ttk.Frame(body)
         auto.pack(fill=tk.X)
@@ -95,15 +97,35 @@ class ReportDialog(tk.Toplevel):
             raw = None
         return normalize_route_audit_cfg(raw)
 
+    def _only(self):
+        return [self._chosen_id] if self.scope_var.get() == 'row' and self._chosen_id else None
+
     def _fill(self):
-        only = {self._chosen_id} if self.scope_var.get() == 'row' and self._chosen_id else None
-        self._reports = sr.add_routes(self._bbs, sr.build(self._sugs, self._own, self._lang_of, only_ids=only))
+        got = self._ask(self._only())
+        value = got.get('value') if isinstance(got, dict) else None
+        self._pending = value is None and isinstance(got, dict) and bool(got.get('pending'))
+        self._reports = list(value or [])
+        if self._pending and self._poll_id is None and self._polls < POLL_MAX:
+            self._polls += 1
+            self._poll_id = self.after(POLL_MS, self._again)
         self.box_list.delete(0, tk.END)
         for rep in self._reports:
             self.box_list.insert(tk.END, rep['box'])
         if self._reports:
             self.box_list.selection_set(0)
         self._show()
+
+    def _again(self):
+        self._poll_id = None
+        self._fill()
+
+    def _route_note(self, rep) -> str:
+        """ 'via <partner>' / 'no route (reason)' / 'address unknown' (as sysop_report.route_note) """
+        if rep.get('route_ok'):
+            return self._tr('ra_rp_via').format(partner=rep.get('via') or '?')
+        if rep.get('route_reason'):
+            return self._tr('ra_rp_no_route').format(reason=rep['route_reason'])
+        return self._tr('ra_rp_addr_unknown')
 
     def _chosen(self):
         sel = self.box_list.curselection()
@@ -113,20 +135,20 @@ class ReportDialog(tk.Toplevel):
         rep = self._chosen()
         self.preview.configure(state=tk.NORMAL)
         self.preview.delete('1.0', tk.END)
-        ready = bool(self._own) and not self._busy
+        ready = not self._busy and not self._pending
         if rep is None:
             self.info.configure(text='')
-            self.preview.insert('1.0', self._tr('ra_rp_none') if self._own else self._tr('ra_rp_no_bbs'))
+            self.preview.insert('1.0', '…' if self._pending else self._tr('ra_rp_none'))
         else:
-            last = self._store.last(rep['box'])
-            when = datetime.fromtimestamp(last[0]).strftime('%Y-%m-%d %H:%M') if last else self._tr('ra_rp_never')
+            last = rep.get('last')
+            when = datetime.fromtimestamp(last).strftime('%Y-%m-%d %H:%M') if last else self._tr('ra_rp_never')
             self.info.configure(text=self._tr('ra_rp_to').format(to=rep['to'], lang=rep['lang'], n=rep['n'],
-                                                                 last=when) + ' · ' + sr.route_note(rep, self._tr))
+                                                                 last=when) + ' · ' + self._route_note(rep))
             self.preview.insert('1.0', f"{rep['subject']}\n\n{rep['text']}")
         self.preview.configure(state=tk.DISABLED)
-        self.send_one_btn.configure(state=tk.NORMAL if ready and rep is not None and sr.sendable(rep)
+        self.send_one_btn.configure(state=tk.NORMAL if ready and rep is not None and rep.get('route_ok')
                                     else tk.DISABLED)
-        self.send_all_btn.configure(state=tk.NORMAL if ready and any(map(sr.sendable, self._reports))
+        self.send_all_btn.configure(state=tk.NORMAL if ready and any(r.get('route_ok') for r in self._reports)
                                     else tk.DISABLED)
 
     # ---------------------------------------------------------------- actions
@@ -145,9 +167,10 @@ class ReportDialog(tk.Toplevel):
         self.days_var.set(cfg['report_days'])
 
     def send(self, all_: bool, confirm=None):
-        """ after a confirmation (confirm(text) -> bool, default a message box) in a thread of its own """
-        reports = [r for r in (self._reports if all_ else [self._chosen()]) if r is not None and sr.sendable(r)]
-        if not reports or self._busy or not self._own:
+        """ after a confirmation (confirm(text) -> bool, default a message box) as the command
+        routeaudit.report_send; the answer comes back in the Tk thread """
+        reports = [r for r in (self._reports if all_ else [self._chosen()]) if r is not None and r.get('route_ok')]
+        if not reports or self._busy:
             return False
         text = self._tr('ra_rp_confirm').format(n=len(reports), to=', '.join(r['to'] for r in reports))
         ask = confirm or (lambda t: messagebox.askyesno(self._tr('ra_rp_title'), t, parent=self))
@@ -155,30 +178,19 @@ class ReportDialog(tk.Toplevel):
             return False
         self._busy = True
         self._show()
-        bbs, store, results = self._bbs, self._store, self._results
+        boxes = [r['box'] for r in reports]
 
-        def job():
-            try:
-                results.put(sr.send_all(bbs, reports, store, 'manual'))
-            except Exception as ex:     # noqa: BLE001  shown in the status line, the dialog stays usable
-                results.put([('', {'ok': False, 'error': repr(ex)})])
-        threading.Thread(target=job, name='RouteAuditReport', daemon=True).start()
-        self._poll_id = self.after(POLL_MS, self._poll)
+        def done(ok, error=''):
+            if not self.winfo_exists():
+                return
+            self._busy = False
+            n = len(boxes)
+            self.status.configure(text=self._tr('ra_rp_sent').format(ok=n if ok else 0, n=n, path='…') +
+                                  ('' if ok else '  ' + str(error or '?')[:200]))
+            self._fill()
+        if not self._send(boxes, self._only(), done):
+            done(False, 'not sent (no connection to the core)')
         return True
-
-    def _poll(self):
-        self._poll_id = None
-        try:
-            done = self._results.get_nowait()
-        except queue.Empty:
-            self._poll_id = self.after(POLL_MS, self._poll)
-            return
-        self._busy = False
-        ok = sum(1 for _box, res in done if res.get('ok'))
-        errors = [f"{box}: {res.get('error')}" for box, res in done if not res.get('ok')]
-        self.status.configure(text=self._tr('ra_rp_sent').format(ok=ok, n=len(done), path=self._store.path) +
-                              ('  ' + '; '.join(errors[:3]) if errors else ''))
-        self._show()
 
     def close(self):
         self.destroy()

@@ -6,21 +6,21 @@ Runs before the main window and before the core (own tk.Tk + mainloop, like the 
 Cancel writes nothing and does not mark the setup as done: the wizard shows up again on the next
 start (plan W1). The theme is previewed live; it is saved only with 'Finish'.
 """
+import os
 import tkinter as tk
 from tkinter import ttk
 
-from cfg.cfg_fnc import exist_awthemes_path
 from cfg.constant import STYLES_AWTHEMES, STYLES_AWTHEMES_PATH, STYLES_BULD_IN_LINUX, STYLES_BULD_IN_WIN
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
-from core.wizard import first_start
+import core.wizard.first_start as first_start
 from core.wizard.model import WizardRun
 from fnc.os_fnc import is_linux
 
 
 def available_themes(cur_theme: str) -> list:
     themes = list(STYLES_BULD_IN_LINUX if is_linux() else STYLES_BULD_IN_WIN)
-    if exist_awthemes_path():
+    if os.path.exists(STYLES_AWTHEMES_PATH):    # cfg.cfg_fnc.exist_awthemes_path (GUI's own theme files)
         themes += list(STYLES_AWTHEMES)
     if cur_theme and cur_theme not in themes:
         themes.insert(0, cur_theme)

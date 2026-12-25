@@ -19,13 +19,13 @@ Directions:
     sysop (console)                       -> mesh broadcast or direct message (send_text)
 """
 import logging
-import re
 import threading
 import time
 from collections import OrderedDict, deque
 
 from ax25.ax25_ports.mesh.codec import split_utf8
 from ax25.ax25_ports.mesh.config import BROADCAST_ID, UNKNOWN_NODE
+from ax25.ax25_ports.mesh.config import _CALL_RE, looks_like_call  # noqa: F401 (R61: pure, for the GUI)
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 
@@ -39,13 +39,6 @@ CHUNK = 200                     # bytes per mesh text packet sent by the bridge
 CHAT_LOG_MAX = 300
 CONVERSE_COMMANDS = ('who', 'w', 'quit', 'q', 'bye', 'help', 'h', 'channel', 'c', 'join', 'j')
 QUIT_COMMANDS = ('quit', 'q', 'bye')
-_CALL_RE = re.compile(r'^[A-Z0-9]{1,3}[0-9][A-Z0-9]{0,3}[A-Z](-([0-9]|1[0-5]))?$')
-
-
-def looks_like_call(text: str) -> bool:
-    return bool(_CALL_RE.match(str(text or '').upper()))
-
-
 def clean_text(data: bytes) -> str:
     """ Mesh payload -> one line of text: UTF-8, control characters removed, at most MAX_TEXT bytes. """
     text = bytes(data[:MAX_TEXT]).decode('utf-8', 'ignore')

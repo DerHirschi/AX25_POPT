@@ -47,6 +47,7 @@ import time
 from collections import deque
 
 from cfg.logger_config import logger
+from core.routing.constants import RTT_CLASSES     # 10 ms: upper bounds of rtt_h classes 0..6
 
 FLUSH_SEC = 60
 LOCK_MONTH_MAX = 5000       # lock log entries per month file (NETROM-119, lock_log.MONTH_MAX)
@@ -55,7 +56,6 @@ FLAP_WINDOW = 600           # s: node lost and learned again within this time = 
 FLAP_TOP = 20               # nodes per hour with their own flap count (the rest as one sum)
 RECENT_RTT = 40            # last round trips per link in memory (statistics, span 1 h)
 RECENT_HOURS = 24           # closed hours kept in memory (CLI ROUTING FLAP, no file I/O in the worker)
-RTT_CLASSES = (10, 20, 50, 100, 200, 500, 1000)    # 10 ms: upper bounds of rtt_h classes 0..6
 COUNT_ONLY = frozenset(('route+', 'route-', 'l4'))
 NEIGHBOUR_KINDS = ('l_try', 'l_up', 'l_up_out', 'l_down', 'l_flap')    # per link in the hour record (B14)
 LINK_KINDS = frozenset(('link', 'rtt', 'type', 'clear'))   # text starts with the link call

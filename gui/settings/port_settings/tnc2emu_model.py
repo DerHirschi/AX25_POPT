@@ -13,8 +13,9 @@ from ax25.ax25_ports.tnc_emu.config import (
     normalize_tnc2emu_cfg, TRANSPORTS, START_MODES, RADIO_PARAMS, KISS_MODES, CHANNELS_MIN, CHANNELS_MAX,
     CALL_MAX, SER_BAUDS, NOT_RADIO_TYPES, tf_default_value,
 )
-from ax25.ax25_ports.tnc_emu.commands import TF_DEFAULTS
-from ax25.ax25_ports.tnc_emu.transport import LOCAL_BINDS, parse_ser_format, norm_bind, pty_available
+from ax25.ax25_ports.tnc_emu.emu_const import (     # R60: without the emulator classes
+    TF_DEFAULTS, LOCAL_BINDS, parse_ser_format, norm_bind, pty_available,
+)
 from ax25.ax25_ports.tnc_emu.setup import (  # noqa: F401  (moved to the core for console and wizard, R43 E5/E6)
     INTERN_RADIO, INTERN_TYPE, INTERN_CALL, INTERN_BAUD, clash_errors, pty_link_problem, plan_mycalls,
     tnc_station_cfg, apply_mycalls, plan_intern_pair, intern_pair_cfgs, create_intern_pair, port_label,
@@ -92,12 +93,14 @@ def parse_tf_text(text, channels=CHANNELS_MAX):
     return values, bad
 
 
-def _saved_port_cfgs() -> dict:
-    try:
-        from cfg.popt_config import POPT_CFG
-        return POPT_CFG.get_port_CFGs()
-    except Exception:              # no main config (tools, tests): nothing to compare with
-        return {}
+# R58 (CONFIG-87 C4): what the port tab knows of the core and the config (port.tnc_env + the ports of the
+# window's mirror), put into the TNC form under this key; collect() and the views take it from there
+CORE_KEY = '_core'
+
+
+def core_env(form: dict) -> dict:
+    env = form.get(CORE_KEY) if isinstance(form, dict) else None
+    return env if isinstance(env, dict) else {}
 
 
 def parse_calls(text) -> list:
@@ -144,14 +147,16 @@ def _int(text):
 
 def collect(form: dict, port_ids=(), own_id: int = -1, whitelist_active=None, port_cfgs=None):
     """ Form -> (parm_tnc2emu, errors [(field, text key, args)]).
-    whitelist_active None: asked from the security system (transport.whitelist_active).
-    port_cfgs None: the saved ports of the main config, for the clash check (E2). """
-    if whitelist_active is None:
-        from ax25.ax25_ports.tnc_emu.transport import whitelist_active as _wl
-        try:
-            whitelist_active = _wl()
-        except Exception:
-            whitelist_active = False
+    whitelist_active None: the core's answer in the form (CORE_KEY); without one (core not reachable) a bind
+    outside LOCAL_BINDS is an error that says so (R61: stricter, the GUI does not ask the security system).
+    port_cfgs None: the ports in the form (CORE_KEY: the window's mirror), for the clash check (E2); without
+    them no clash check (a caller without a window). """
+    env = core_env(form)
+    if whitelist_active is None and 'whitelist_active' in env:
+        whitelist_active = bool(env['whitelist_active'])
+    if port_cfgs is None:
+        port_cfgs = env.get('port_cfgs') or {}
+    no_core = whitelist_active is None
     errors = []
     raw = {}
     raw['transport'] = form.get('transport') if form.get('transport') in TRANSPORTS else 'tcp'
@@ -172,7 +177,7 @@ def collect(form: dict, port_ids=(), own_id: int = -1, whitelist_active=None, po
         elif not TCP_PORT_RANGE[0] <= port <= TCP_PORT_RANGE[1]:
             errors.append(('tcp_port', 't2e_err_range', TCP_PORT_RANGE))
         if raw['tcp_bind'] not in LOCAL_BINDS and not whitelist_active:
-            errors.append(('tcp_bind', 't2e_err_bind', ()))
+            errors.append(('tcp_bind', 't2e_err_bind_nocore' if no_core else 't2e_err_bind', ()))
     raw['tcp_port'] = port if port is not None else 0
     if transport == 'pty' and raw['pty_link'] and not raw['pty_link'].startswith('/'):
         errors.append(('pty_link', 't2e_err_pty_link', ()))
@@ -222,7 +227,7 @@ def collect(form: dict, port_ids=(), own_id: int = -1, whitelist_active=None, po
             errors.append(('tf_text', 't2e_err_tf', ('; '.join(bad),)))
     cfg = normalize_tnc2emu_cfg(raw)
     if not any(field in ('tcp_port', 'pty_link', 'ser_dev') for field, _key, _args in errors):
-        errors += clash_errors(cfg, _saved_port_cfgs() if port_cfgs is None else port_cfgs, own_id)
+        errors += clash_errors(cfg, port_cfgs, own_id)
     if radio == INTERN_RADIO:
         cfg['radio_port'] = INTERN_RADIO    # only until saving: create_intern_pair() puts the real port in
     return cfg, errors

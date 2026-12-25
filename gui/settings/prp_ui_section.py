@@ -1,9 +1,10 @@
 """
 PRIO 76 U3c: settings section "PRP over UI" in the PRP tab - switch on, sending mode, pair keys.
 
-Keys are entered here only (SECURITY>PRP-23 MUSS-1: never sent). They go to the shared key store
-(prp/prp_ui/service.get_store) at once; the list shows the pairs, never a key. "New key" fills the field with
-16 random bytes to read out / write down for the other station. Switch and mode are written with the tab
+Keys are entered here only (SECURITY>PRP-23 MUSS-1: never sent over the air). They go to the shared key store of
+the core at once, through the facade (R61: gui/prp/ui_key_proxy.py -> prp.ui_key_set / prp.ui_key_remove); the
+list shows the pairs, never a key. "New key" fills the field with 16 random bytes to read out / write down for the
+other station. Switch and mode are written with the tab
 (save_into), like the other PRP settings.
 """
 import tkinter as tk
@@ -11,16 +12,14 @@ from tkinter import ttk
 
 from fnc.ax25_fnc import validate_ax25Call
 from gui.gui_classes.guiCL_tooltip import Tooltip
-from prp.prp_ui.burst import MODES, DEFAULT_MODE
-from prp.prp_ui.obj_cfg import BC_FROM_MAX
-from prp.prp_ui.service import UI_AVAILABLE
-from prp.prp_ui.ui_sig import format_key, new_key, parse_key, norm_call, FILE_NAME
+from prp.prp_ui.ui_const import (MODES, DEFAULT_MODE, BC_FROM_MAX, UI_AVAILABLE, format_key, new_key, parse_key,
+                                 norm_call, FILE_NAME)
 
 MODE_KEYS = tuple(MODES)                     # passive, normal, aggressive
 # Gap audit A8-A11 (KOORDINATION>PRP-39/-40): no service uses PRP datagrams (OPT 40) yet and objects (OPT 41/42)
 # stay off until R43. Until then the section only shows what is stored, greyed out with a hint, so nothing is
 # switched on that would then drop every frame quietly. The core holds the switch (KOORDINATION>PRP-43: a value
-# saved before r42 counts as off there too). R43: set prp/prp_ui/service.UI_AVAILABLE True.
+# saved before r42 counts as off there too). R43: set prp/prp_ui/ui_const.UI_AVAILABLE True.
 AVAILABLE = UI_AVAILABLE
 
 
@@ -37,6 +36,7 @@ def check_pair(own, peer, key_text):
 
 
 OBJ_DEFAULT_MODE = 'passive'                # prp/prp_ui/obj_cfg.py
+NOT_READABLE = 'key file not readable'      # the facade's reason (prp/prp_ui_port_keys.py)
 
 
 def parse_bc_from(text):
@@ -58,6 +58,8 @@ def parse_bc_from(text):
 
 class PRPUISection(ttk.LabelFrame):
     def __init__(self, parent, get_str, own_calls=(), store=None):
+        """ store: the key store - gui/prp/ui_key_proxy.UiKeyProxy (the settings page), a store of its own in tests;
+        without one the section has no keys to show """
         ttk.LabelFrame.__init__(self, parent, text=get_str('prp_ui_title'))
         self._get = get_str
         self._store_obj = store
@@ -151,9 +153,33 @@ class PRPUISection(ttk.LabelFrame):
     # ------------------------------------------------------------------ store
     def _store(self):
         if self._store_obj is None:
-            from prp.prp_ui.service import get_store
-            self._store_obj = get_store()
+            raise LookupError('no key store')
         return self._store_obj
+
+    def _run(self, method, args, on_ok) -> bool:
+        """ a store call: at once for a store of its own, through done for the facade proxy (answered later) """
+        def done(ok, error=''):
+            if not ok:
+                self._store_error(error)
+                return
+            on_ok()
+        try:
+            store = self._store()
+            if getattr(store, 'asynchronous', False):
+                getattr(store, method)(*args, done)
+                return True
+            getattr(store, method)(*args)
+        except Exception as ex:
+            self._say(self._get('prp_ui_err_store').format(type(ex).__name__), error=True)
+            return False
+        on_ok()
+        return True
+
+    def _store_error(self, error: str):
+        if NOT_READABLE in str(error):
+            self._say(self._get('prp_ui_keys_unreadable').format(FILE_NAME), error=True)
+            return
+        self._say(self._get('prp_ui_err_store').format(str(error)[:80]), error=True)
 
     def _say(self, text, error=False):
         self.msg.configure(text=text, foreground='#b00020' if error else '')
@@ -192,30 +218,25 @@ class PRPUISection(ttk.LabelFrame):
         if err:
             self._say(self._get(err), error=True)
             return False
-        try:
-            self._store().set_key(own, peer, key)
-        except Exception as ex:
-            self._say(self._get('prp_ui_err_store').format(type(ex).__name__), error=True)
-            return False
+        # KANN 2 (SECURITY>PRP-53): the field is cleared once the key goes to the store, set or not (a refused key
+        # is entered again); a key that does not parse stays for the correction, it went nowhere
         self.key_var.set('')
-        self._say(self._get('prp_ui_saved').format(f'{own} - {peer}'))
-        self.refresh()
-        return True
+
+        def saved():
+            self._say(self._get('prp_ui_saved').format(f'{own} - {peer}'))
+            self.refresh()
+        return self._run('set_key', (own, peer, key), saved)
 
     def remove_key(self) -> bool:
         own, peer = norm_call(self.own_var.get()), norm_call(self.peer_var.get())
         if not own or not peer or own == peer:
             self._say(self._get('prp_ui_err_call'), error=True)
             return False
-        try:
-            self._store().remove_key(own, peer)
-        except Exception as ex:
-            self._say(self._get('prp_ui_err_store').format(type(ex).__name__), error=True)
-            return False
-        self.key_var.set('')
-        self._say(self._get('prp_ui_removed').format(f'{own} - {peer}'))
-        self.refresh()
-        return True
+        def removed():
+            self.key_var.set('')
+            self._say(self._get('prp_ui_removed').format(f'{own} - {peer}'))
+            self.refresh()
+        return self._run('remove_key', (own, peer), removed)
 
     # ------------------------------------------------------------------ switch and mode (saved with the tab)
     def load(self, prp_cfg: dict):

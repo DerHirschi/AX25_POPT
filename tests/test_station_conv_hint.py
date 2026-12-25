@@ -34,9 +34,9 @@ class TestStationTab(unittest.TestCase):
         tmp = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, tmp, True)
         os.makedirs(os.path.join(tmp, 'u', CALL))
-        for p in (patch('gui.settings.guiStationSettings.CFG_data_path', tmp + '/'),
-                  patch('gui.settings.guiStationSettings.CFG_usertxt_path', 'u/'),
-                  patch('gui.settings.guiStationSettings.POPT_CFG.get_guiCFG_language', return_value=0)):
+        from settings_fake import station_texts_over_core
+        station_texts_over_core(self, tmp, [CALL])              # R58: the texts go over the core
+        for p in (patch('gui.settings.guiStationSettings.POPT_CFG.get_guiCFG_language', return_value=0),):
             p.start()
             self.addCleanup(p.stop)
         self.root.style_name = 'default'

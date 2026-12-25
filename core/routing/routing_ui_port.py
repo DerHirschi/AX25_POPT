@@ -631,7 +631,15 @@ def _audit_set(core, values):
     running audit engine; the stored thresholds (without the hidden suggestions) """
     from cfg.route_audit_cfg import LIMITS
     clean = _limited(dict(values), {k: (lo, lo, hi) for k, (lo, hi) in LIMITS.items()}, {}, 'audit')
-    stored = _admin_run(_admin(core).audit_set, clean)
+    admin = getattr(core.get_routing_engine(), 'admin', None)
+    if admin is not None:
+        stored = _admin_run(admin.audit_set, clean)
+    else:                       # the route audit runs without NET/ROM routing too (R58 B1)
+        from core.routing.admin import AdminError, audit_store
+        try:
+            stored = audit_store(clean)
+        except AdminError as ex:
+            raise JobFailed(str(ex))
     hub = getattr(core, 'get_statistics', lambda: None)()
     configure = getattr(getattr(hub, 'route_audit', None), 'configure', None)
     if callable(configure):

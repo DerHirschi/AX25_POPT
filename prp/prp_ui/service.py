@@ -26,6 +26,8 @@ from prp.prp_ui.hub import PRPDatagramHub, BAUD_DEFAULT
 from prp.prp_ui.obj_cfg import obj_cfg
 from prp.prp_ui.obj_store import ObjStore, DIR_NAME
 from prp.prp_ui.ui_sig import UISigStore, FILE_NAME
+# R43 switch (gap audit A8-A11) in ui_const: the settings page reads it there (R61)
+from prp.prp_ui.ui_const import UI_AVAILABLE
 
 _HUBS = weakref.WeakKeyDictionary()     # core -> hub
 _LOCK = threading.RLock()                # get_hub -> _make_hub -> get_store take it again
@@ -36,12 +38,6 @@ def _prp_cfg() -> dict:
     from cfg.popt_config import POPT_CFG
     cfg = POPT_CFG.prp_cfg
     return cfg if isinstance(cfg, dict) else {}
-
-
-# Gap audit A8-A11 / B3 (b), KOORDINATION>PRP-39/-40/-43: no service uses PRP over UI before R43. Until then
-# a 'ui_enabled' / 'ui_obj_enabled' = True saved before r42 counts as off (the settings show both greyed out,
-# so it could not be switched off there); the value in the file stays as it is. R43: set True.
-UI_AVAILABLE = False
 
 
 def ui_enabled() -> bool:

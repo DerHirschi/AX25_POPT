@@ -11,7 +11,7 @@ import unittest
 from unittest import mock
 
 from cfg_tmpdir import TmpDataDirMixin
-import UserDB.UserDBmain  # noqa: F401  the USER_DB singleton loads here, not in a test's temp dir
+import UserDB.UserDBmain, userdb_boot  # noqa: F401  the USER_DB singleton loads here, not in a test's temp dir
 
 BBS_PW, SYS_PW = 'k3x9qZt7mQ', 'p8Rw2vXc5N'
 SECRET_FIELDS = ('bbs_pw', 'bbs_pw_type', 'sys_pw', 'sys_pw_parm', 'sys_pw_type', 'sys_pw_autologin',

@@ -15,7 +15,7 @@ from tkinter import ttk
 
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
-from core.wizard import setup_check
+import core.wizard.setup_check as setup_check
 from fnc.str_fnc import get_strTab
 from gui.wizard.icons import ACCENT, draw_icon
 

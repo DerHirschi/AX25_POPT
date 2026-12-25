@@ -209,22 +209,22 @@ class TelnetPasswordDialog(tk.Toplevel):
             pass
 
     def _save(self):
-        from ax25.ax25_ports.telnet.telnet_auth import check_password_rules
         password = self._pw1.get()
-        error = check_password_rules(password)
-        if not error and password != self._pw2.get():
-            error = 'tn_pw_mismatch'
-        if error:
-            self._answer(error)
+        if not password:                # an empty field is no password (the core takes '' as "no new password")
+            self._answer('tn_pw_empty')
             return
+        if password != self._pw2.get():
+            self._pw2.set('')
+            self._answer('tn_pw_mismatch')
+            return
+        # the core checks the other rules (telnet_auth.check_password_rules): the error key comes back by job_done
         self._on_save(password, self._answer)        # Fern-S2 order 7: the core answers (job_done)
         password = None
 
     def _answer(self, error: str):
-        """ '' = saved: the dialog closes; else the error under the fields """
+        """ '' = saved: the dialog closes; else the error under the fields, the input stays (a rule of the core) """
         if error:
             try:
-                self._pw2.set('')
                 show_state(self._error, 'down', self._get(error))
             except tk.TclError:
                 pass        # the dialog went away meanwhile

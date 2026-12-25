@@ -4,11 +4,13 @@ FT manager (DEV-FileTransfer S6, SKIZZE_FT_GUI section 1; style checked by DEV-G
 Own window (PoPTToplevel), only ttk and the theme helpers. Tabs:
     Active      running and queued transfers of all channels, details below (progress, send pause, pause/abort,
                 the accept bar for an open question, protocol log)
-    History     the last transfers with result (ft_history): show file, allow a refused call, clear
+    History     the last transfers with result (ft.history): show file, allow a refused call, clear
     File area   switch state, uploads waiting in the quarantine (delete, open folder)
 
-Reads only (gui/ft/ft_view.py) and sends commands (request_*, ft_ask.answer); the port thread changes the
-transfers (F1.6). The tasker of the main window calls tasker(); lists are rebuilt in place (rows keep their id,
+Fern-GUI S2 (R58): reads the core only through the facade of the main window (gui/guiMain/ui_access, queries
+ft.rows, ft.asks, ft.history, ft.uploads (slow, in the worker), ft.paths) and sends commands (ft.abort, ft.pause,
+ft.wait, ft.remember_call, ft.history_clear, ft.upload_discard; ax25/ax25_ft/ft_ui_port.py); the port thread changes
+the transfers (F1.6). The tasker of the main window calls tasker(); lists are rebuilt in place (rows keep their id,
 so the selection stays), a widget is only set when its value changed.
 """
 import os
@@ -16,18 +18,18 @@ import time
 import tkinter as tk
 from tkinter import messagebox, ttk
 
-from ax25.ax25_ft import ft_ask, ft_history, share_upload
-from ax25.ax25_ft.share_area import ShareArea
-from ax25.ax25_ft.ft_rx_guard import load_ft_cfg
+from core.ui_port.plain import thaw
 from gui.ft import ft_view
 from gui.ft.ft_tkfont import text_width
 from gui.ft.guiFT_AskBar import AskBar
+from gui.guiMain import ui_access
 from gui.guiToplevelBase import PoPTToplevel
 from gui.settings.port_settings.common import show_state
 
 ACTIVE_COLS = ('dir', 'call', 'file', 'proto', 'progress', 'rest', 'state')
 HIST_COLS = ('time', 'dir', 'call', 'file', 'proto', 'size', 'result', 'reason')
 SHARE_COLS = ('call', 'file', 'size', 'time')
+WAIT_MAX = 3600                 # send pause limit of ft.wait (ax25/ax25_ft/ft_ui_port.WAIT_MAX)
 ACTIVE_EVERY_S = 1.0
 SLOW_EVERY_S = 5.0
 
@@ -85,7 +87,9 @@ class FileTransferManager(PoPTToplevel):
     def __init__(self, root_win):
         PoPTToplevel.__init__(self, root_win, size=(1120, 640), manager_attr='settings_win')
         self.title(self._getTabStr('ft_mgr_title'))
-        self._popt_handler = root_win.get_PH_mainGUI()
+        self._owner = root_win          # its facade client carries every query and command (S2)
+        self._paths = {}                # ft.paths: folders of this computer for 'open folder'
+        self._upl_job = 0               # ft.uploads asked, its answer not here yet
         self._rows = {}                 # iid -> active row (ft_view.active_rows)
         self._hist = {}                 # iid -> history row
         self._shown = {}                # set_if_changed cache
@@ -102,7 +106,7 @@ class FileTransferManager(PoPTToplevel):
         ttk.Button(top, text=self._getTabStr('ft_btn_settings'), command=self._open_settings).pack(side=tk.LEFT,
                                                                                                   padx=(6, 0))
         ttk.Button(top, text=self._getTabStr('ft_btn_dl_dir'),
-                   command=lambda: ft_view.open_folder(ft_view.download_dir())).pack(side=tk.LEFT, padx=(6, 0))
+                   command=lambda: self._open_path('download_dir')).pack(side=tk.LEFT, padx=(6, 0))
 
         self._tabs = ttk.Notebook(main)
         self._tabs.pack(fill=tk.BOTH, expand=True, pady=(8, 0))
@@ -167,7 +171,7 @@ class FileTransferManager(PoPTToplevel):
         self._det_bytes.pack(anchor='w')
         self._det_state = ttk.Label(det)
         self._det_state.pack(anchor='w')
-        self._ask_bar = AskBar(det, on_answer=lambda ask, choice: self._refresh(force=True))
+        self._ask_bar = AskBar(det, owner=self._owner, on_answer=lambda ask, choice: self._refresh(force=True))
         self._ask_bar.pack(fill=tk.X, pady=(4, 0))
         self._ask_bar.hide()
         ctl = ttk.Frame(det)
@@ -232,9 +236,9 @@ class FileTransferManager(PoPTToplevel):
         btns.pack(fill=tk.X, pady=(6, 0))
         ttk.Button(btns, text=self._getTabStr('ft_btn_upl_del'), command=self._delete_upload).pack(side=tk.LEFT)
         ttk.Button(btns, text=self._getTabStr('ft_btn_open_quar'),
-                   command=lambda: ft_view.open_folder(share_upload.upload_root())).pack(side=tk.LEFT, padx=(6, 0))
+                   command=lambda: self._open_path('upload_root')).pack(side=tk.LEFT, padx=(6, 0))
         ttk.Button(btns, text=self._getTabStr('ft_btn_open_share'),
-                   command=lambda: ft_view.open_folder(ShareArea().root())).pack(side=tk.LEFT, padx=(6, 0))
+                   command=lambda: self._open_path('share_root')).pack(side=tk.LEFT, padx=(6, 0))
         ttk.Label(page, text=self._getTabStr('ft_share_hint'), wraplength=900).pack(anchor='w', pady=(6, 0))
 
     # ================================================================ refresh
@@ -249,6 +253,7 @@ class FileTransferManager(PoPTToplevel):
                 self._refresh_active()
             if force or now >= self._next_slow:
                 self._next_slow = now + SLOW_EVERY_S
+                self._paths = self._query('ft.paths') or {}
                 current = self._tabs.select()
                 if current == str(self._page_hist):
                     self._refresh_history()
@@ -257,14 +262,25 @@ class FileTransferManager(PoPTToplevel):
         except tk.TclError:
             pass            # window closing
 
-    def _connections(self) -> dict:
-        try:
-            return dict(self._popt_handler.get_all_connections())
-        except Exception:
-            return {}
+    # ================================================================ core (facade)
+    def _query(self, query: str, /, **args):
+        """ a copy of the core's answer (plain dicts and lists), None without a core or an answer """
+        got = ui_access.core_query(self._owner, query, **args)
+        return thaw(got) if got is not None else None
+
+    def _call(self, command: str, done=None, /, **args) -> int:
+        """ a command (args may be called 'name': ft.upload_discard), done(ok, error) when the core answered """
+        if done is None:
+            return ui_access.core_call(self._owner, command, **args)
+        return ui_access.core_call_then(self._owner, command, done, **args)
+
+    def _open_path(self, what: str):
+        if not self._paths:
+            self._paths = self._query('ft.paths') or {}
+        ft_view.open_folder(self._paths.get(what, ''))
 
     def _refresh_active(self):
-        rows = ft_view.active_rows(self._connections())
+        rows = self._query('ft.rows') or []
         self._rows = {str(r['key']): r for r in rows}
         sync_tree(self._tree_act, {iid: (self._getTabStr('ft_dir_' + r['dir']) if r['dir'] in ('TX', 'RX')
                                          else r['dir'], r['call'], r['name'], r['proto'], r['bar'], r['rest'],
@@ -280,7 +296,7 @@ class FileTransferManager(PoPTToplevel):
 
     def _show_details(self):
         row = self._selected_row()
-        log = ft_view.ft_log_file()
+        log = self._paths.get('log_file', '')
         set_if_changed(self._log_label, self._shown, 'log', log,
                        lambda v: self._log_label.configure(
                            text=self._getTabStr('ft_log_on').format(os.path.basename(v)) if v
@@ -338,7 +354,8 @@ class FileTransferManager(PoPTToplevel):
 
     # ---------------------------------------------------------------- history / share
     def _refresh_history(self):
-        entries = ft_history.entries()
+        answer = self._query('ft.history') or {}
+        entries = answer.get('entries') or []
         sig = (len(entries), entries[0].get('time') if entries else None)
         if sig == self._hist_sig:
             return
@@ -373,8 +390,14 @@ class FileTransferManager(PoPTToplevel):
         if not ft_view.can_allow(row):
             self._hist_msg.configure(text=self._getTabStr('ft_allow_unchecked'))
             return
-        if ft_ask.remember_call(row['call'], True):
-            show_state(self._hist_msg, 'up', self._getTabStr('ft_allow_done').format(row['call']))
+        call = row['call']
+
+        def done(ok, error=''):
+            if ok:
+                show_state(self._hist_msg, 'up', self._getTabStr('ft_allow_done').format(call))
+            else:
+                show_state(self._hist_msg, 'down', ft_view.reason_text(error, self._getTabStr))
+        self._call('ft.remember_call', done, call=call, allow=True)
 
     def _clear_history(self):
         try:
@@ -383,25 +406,43 @@ class FileTransferManager(PoPTToplevel):
                 return
         except tk.TclError:
             return
-        ft_history.clear()
-        self._hist_sig = None
-        self._refresh_history()
+        def done(ok, error=''):
+            self._hist_sig = None
+            try:
+                self._refresh_history()
+            except tk.TclError:
+                pass                # the window was closed meanwhile
+        self._call('ft.history_clear', done)
 
     def _refresh_share(self, keep_msg: bool = False):
-        cfg = load_ft_cfg()
-        area = ShareArea()
-        if cfg.get('share_enabled'):
-            show_state(self._share_state, 'up', self._getTabStr('ft_share_on').format(area.root()))
-        else:
-            show_state(self._share_state, 'off', self._getTabStr('ft_share_off'))
-        if not keep_msg:
-            show_state(self._upl_state, 'up' if cfg.get('share_upload_enabled') else 'off',
-                       self._getTabStr('ft_share_upl_on' if cfg.get('share_upload_enabled') else 'ft_share_upl_off'))
-        rows = {}
-        for call, e in share_upload.list_uploads():
-            when = time.strftime('%d.%m. %H:%M', time.localtime(e.mtime)) if e.mtime else ''
-            rows[f"{call}/{e.name}"] = (call, e.name, ft_view.fmt_size(e.size, self._getTabStr), when)
-        sync_tree(self._tree_share, rows)
+        """ the uploads are listed on the disk by the core: asked in its worker (ft.uploads is slow), shown when the
+            answer comes (one question at a time) """
+        if self._upl_job:
+            return
+        self._upl_job = ui_access.core_query_then(self._owner, 'ft.uploads',
+                                                  lambda ok, error, answer: self._show_share(ok, answer, keep_msg))
+
+    def _show_share(self, ok: bool, answer, keep_msg: bool = False):
+        self._upl_job = 0
+        answer = thaw(answer) if ok and answer is not None else {}
+        try:
+            if answer.get('share_enabled'):
+                show_state(self._share_state, 'up', self._getTabStr('ft_share_on').format(
+                    self._paths.get('share_root', '')))
+            else:
+                show_state(self._share_state, 'off', self._getTabStr('ft_share_off'))
+            upl = bool(answer.get('upload_enabled'))
+            if not keep_msg:
+                show_state(self._upl_state, 'up' if upl else 'off',
+                           self._getTabStr('ft_share_upl_on' if upl else 'ft_share_upl_off'))
+            rows = {}
+            for e in answer.get('uploads') or ():
+                when = time.strftime('%d.%m. %H:%M', time.localtime(e['mtime'])) if e.get('mtime') else ''
+                rows[f"{e['call']}/{e['name']}"] = (e['call'], e['name'], ft_view.fmt_size(e['size'], self._getTabStr),
+                                                    when)
+            sync_tree(self._tree_share, rows)
+        except tk.TclError:
+            pass                    # the window was closed meanwhile
 
     def _delete_upload(self):
         sel = self._tree_share.selection()
@@ -414,44 +455,50 @@ class FileTransferManager(PoPTToplevel):
                 return
         except tk.TclError:
             return
-        ok, reason = share_upload.discard(call, name)
-        if not ok:
-            # CLEANUP>FILETRANSFER-3 NIT: say why it stays (it is gone already, was swapped, cannot be deleted)
-            show_state(self._upl_state, 'down', self._getTabStr('ft_upl_del_fail').format(
-                name, ft_view.reason_text(reason, self._getTabStr)))
-            self._tree_share.selection_set(())
-            self._refresh_share(keep_msg=True)
-            return
-        self._refresh_share()
+        self._call('ft.upload_discard', lambda ok, error='': self._discarded(name, ok, error), call=call, name=name)
+
+    def _discarded(self, name: str, ok: bool, reason=''):
+        try:
+            if not ok:
+                # CLEANUP>FILETRANSFER-3 NIT: say why it stays (it is gone already, was swapped, cannot be deleted)
+                show_state(self._upl_state, 'down', self._getTabStr('ft_upl_del_fail').format(
+                    name, ft_view.reason_text(reason, self._getTabStr)))
+                self._tree_share.selection_set(())
+                self._refresh_share(keep_msg=True)
+                return
+            self._refresh_share()
+        except tk.TclError:
+            pass                    # the window was closed meanwhile
 
     # ================================================================ commands (port thread applies them)
-    def _selected_ft(self):
-        """ the transfer of the selected row, looked up now (rows hold no live object, R22c NIT-1) """
+    def _selected_key(self):
+        """ the transfer of the selected row: its key, the core looks it up when the command runs (R22c NIT-1) """
         row = self._selected_row()
-        return ft_view.find_ft(self._connections(), row['key']) if row is not None else None
+        return int(row['key']) if row is not None else None
 
     def _abort_btn_cmd(self, event=None):
-        ft = self._selected_ft()
-        if ft is not None:
-            ft.request_abort()
+        key = self._selected_key()
+        if key is not None:
+            self._call('ft.abort', key=key)
 
     def _pause_btn_cmd(self, event=None):
-        ft = self._selected_ft()
-        if ft is not None:
-            ft.request_pause()
+        key = self._selected_key()
+        if key is not None:
+            self._call('ft.pause', key=key)
 
     def _tx_wait_combox_cmd(self, event=None):
         """ R47 F4: applies to the transfer the box was filled for (_wait_key), not to the row selected now:
             FocusOut comes after the click on another row has changed the selection """
         key = self._wait_key
         row = self._rows.get(str(key)) if key is not None else None
-        ft = ft_view.find_ft(self._connections(), key) if row is not None else None
-        if row is None or ft is None:
+        if row is None:
             return
         try:
-            ft.request_wait(max(0, int(self._tx_wait_var.get())))
+            seconds = max(0, int(self._tx_wait_var.get()))
         except ValueError:                  # PRIO 28: the box can be typed into
             self._tx_wait_var.set(str(row['wait']))
+            return
+        self._call('ft.wait', key=int(key), seconds=min(seconds, WAIT_MAX))
 
     def _open_send(self):
         self._root_win.toplevel_manager.open_window('ft_send')

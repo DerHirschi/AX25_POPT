@@ -59,7 +59,7 @@ PAGES = (
     ('gui.settings.guiConverseSettings', 'ConverseSettings', ('converse', 'port_cfgs', 'stat_cfgs')),
     ('gui.settings.guiWebSettings', 'WebSettings', ('web',)),
     ('gui.settings.guiPrinterSettings', 'PrinterSettings', ('printer_cfg',)),
-    ('gui.settings.guiNotifySettings', 'NotifySettings', ('notify',)),
+    ('gui.settings.guiNotifySettings', 'NotifySettings', ('notify', 'bbs_main')),   # bbs_main: the sysop call (CONFIG-95)
     ('gui.settings.guiMonColorSettings', 'MonColorSettings', ('bbs_main',)),
 )
 

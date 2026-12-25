@@ -8,7 +8,7 @@
 import math
 from datetime import datetime
 
-from cfg import units
+import cfg.units as units
 
 UNIT_FMT = {
     'distance': units.fmt_distance,

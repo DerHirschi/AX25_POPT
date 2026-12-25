@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | **draft, specification only – nothing is built** (KOORDINATION>BBS-139 after the POP3 pick in R57). Questions 2–5 decided by DEV-Koordination (BBS-139); security review SECURITY>KOORDINATION-280 worked in (BBS-140: N1–N3, S1–S5; KANN points in 13); read only or also posting with the user (N164); code only after release |
+| Status | **draft, specification only – nothing is built** (KOORDINATION>BBS-139 after the POP3 pick in R57). Questions 2–5 decided by DEV-Koordination (BBS-139); security review SECURITY>KOORDINATION-280 worked in (BBS-140: N1–N3, S1–S5; KANN points in 13); user decision N164 (BBS-141): version 1 is **read only**, posting later; built in R58 |
 | Version | 1 – document 2026-12-25, code base R57 (683d9e407, VER 2.127.75) |
 | Owner | DEV-BBS |
 | Code (planned) | `bbs/mail_server/nntp_session.py` (`NntpSession`, state machine without sockets), `bbs/mail_server/nntp_conn.py` (`NntpConn`, like `pop3_conn`), `bbs/mail_server/newsfeed.py` (`Newsfeed`, rubrics → groups, articles from `pms_in_msg`), server thread and context shared with POP3 (`mail_tls`, `mail_auth`, `mail_security`, `manager.MailServers`), DB queries `sql_db/db_bbs_nntp.py` |
@@ -19,9 +19,8 @@ läuft mit demselben **Mail-Passwort** wie bei POP3 (AUTHINFO USER/PASS), Zugang
 Mail-Zugang. Der Server ist ein Dienst des Security-Systems wie POP3: IP-Sperren, Allow-Listen, Regeln,
 Ereignisse, Hinweise, Audit, Drossel je Adresse und die gemeinsame Login-Bremse je Rufzeichen über `mail`.
 Lesen ändert nichts in der BBS: kein „gelesen“-Haken, nichts wird gelöscht, der Lesestand liegt beim Newsreader.
-Verschlüsselung optional über STARTTLS. Ob man in Version 1 auch **posten** darf (ein Bulletin, das dann über
-Funk weitergeleitet wird), ist offen (Frage 1); bis zur Entscheidung beschreibt diese Spec einen reinen
-Lese-Server und in Abschnitt 10 nur, was Posten bräuchte.
+Verschlüsselung optional über STARTTLS. Version 1 ist **nur lesen** (Nutzerentscheidung N164): Posten kommt
+später mit eigenem Review; Abschnitt 10 hält fest, was es bräuchte.
 
 ## 1. Purpose
 
@@ -116,8 +115,7 @@ S: IMPLEMENTATION PoPT      (no version number)
 S: .
 ```
 
-- `201` = no posting (version 1 as long as open question 1 is open); with posting it would be `200` and the
-  capability `POST`.
+- `201` = no posting (version 1, N164); with posting later it would be `200` and the capability `POST`.
 - `MODE READER` → `201` again (the server is a reader server only; no `MODE-READER` capability needed, RFC
   3977 5.3).
 - Without a login only `CAPABILITIES`, `MODE READER`, `STARTTLS`, `AUTHINFO`, `DATE`, `HELP` and `QUIT` work;
@@ -196,6 +194,8 @@ The POP3 login (POP3 3.2) holds point by point, with these codes:
   (no snapshot; RFC 3977 allows the numbers to move). Empty group (all expired): `211 0 high+1 high g`.
 - `LISTGROUP [g [range]]`, `NEXT`, `LAST`, `ARTICLE/HEAD/BODY/STAT [n|<msgid>]`, `OVER [range|<msgid>]`
   (`XOVER` the same), `HDR field [range|<msgid>]` as RFC 3977, with the current article pointer per session.
+  `XHDR field [range|<msgid>]` (RFC 2980 2.6; nntplib, slrn and tin use it) is `HDR` with the answer code `221`
+  instead of `225`; same fields, same limits, same errors. Not in `CAPABILITIES` (RFC 3977 lists only `HDR`).
 - An article that is trashed, held or expired between `GROUP` and `ARTICLE` → `423 no article with that number`
   (by number) or `430 no article with that message-id`. Never an error of the session.
 - A `<msgid>` lookup finds only visible bulletins; a PN BID gives `430`, as if it did not exist (no leak that a
@@ -238,6 +238,8 @@ Xref:full
 - **Render budget** (280 N2): `ARTICLE`/`BODY` (and `HEAD` with attachments) render; each session may render at
   most **`render_budget`** (default 32 MiB) per minute. Above it the next such command gets `403 temporarily
   unavailable, try again later` (not counted as an error, no event); the budget fills again with the minute.
+  The budget is charged after rendering (the size is known only then), so one article may overshoot it by at
+  most `max_size`; this is intended (SECURITY-292 K2): the next rendering command is refused.
   One rendered article is cached for its next command in the session (`HEAD` then `BODY`).
 
 ## 4. States
@@ -416,15 +418,17 @@ nntp = {
 
 - Checks in `cfg/mail_srv_cfg.py` (`check_nntp`, as `check_pop3`): ports 1024–65535 and not the POP3 port when
   both bind the same address, prefix `[a-z0-9]{1,16}`, rubric list words of the rubric pattern.
-- **GUI:** the tab "Mail-Server" gets a second section "NNTP (Bulletins)" with the same layout as POP3 (the user
-  list stays one, it is the mail access of both); fit test in the real window (BBS-134 test).
+- **GUI:** the tab "Mail-Server" gets a second section "NNTP (Bulletins)" under POP3 (the user list stays one, it
+  is the mail access of both, titled "Mail-Zugang (POP3 und NNTP)"); no sub-tab, no scroll bar; fit test in the
+  real window (BBS-134 test). `max_size` and `render_budget` are not in the form (config file only). OK / Save
+  send one `bbs.mailsrv_apply` per changed server.
 - **Console:** `MAILSRV NNTP ON|OFF`, `MAILSRV NNTP PORT <n>`, `MAILSRV NNTP BIND <addr>` – only on the ways
   `local` and `gui` (M1); `MAILSRV` shows both servers.
 - Changes take effect without a restart, as POP3.
 
-## 10. Posting – only what it would need (open question 1)
+## 10. Posting – only what it would need (later, N164)
 
-Not part of version 1 until the coordination decides. If posting comes, it needs at least:
+Not part of version 1 (user decision N164: read only). If posting comes later, it needs at least:
 
 1. `POST` only after login, only with TLS or from a local address (the text goes on air under the call).
 2. `From` is set by the server to the logged-in call; the client's `From`, `Sender`, `Path`, `Message-ID`,
@@ -465,7 +469,8 @@ Unit (no socket, `NntpSession` with a fake newsfeed):
 11. `OVER`/`XOVER`/`HDR`: fields of `OVERVIEW.FMT`, no TAB/CR/LF in a value, `:bytes`/`:lines` from the row,
     `max_over` cut; `HDR` of another field → `503`. **Gegenprobe (N2):** `OVER 1-` over 1000 articles with a
     7plus attachment each calls the renderer never and reads no attachment file (mock), within a time limit.
-12. Wildmat: `bbs.*`, `!bbs.test*,bbs.*`, `[` and `\` literal, a pathological pattern within a time limit, too
+12. Wildmat: `bbs.*`, `bbs.*,!bbs.test*` (all but the test groups; RFC 3977 4.2: the right-most matching item
+    decides, so `!bbs.test*,bbs.*` gives all groups), `[` and `\` literal, a pathological pattern within a time limit, too
     long, more than 8 `*` or list items → `501`.
 12a. Render budget: `ARTICLE` until the budget is used → `403`, not an error; one minute later it works again
     (fake clock).
@@ -505,11 +510,8 @@ in the reader, restart PoPT, the newsrc still fits.
 
 ## 12. Questions of the review
 
-1. **Read only or also posting – open, with the user (N164):** (a) version 1 read only, posting later after its
-   own review; (b) posting in version 1 with the rules of section 10. Recommendation of DEV-BBS and of the
-   coordination: (a) – read only is a small, safe step (nothing goes on radio from TCP), posting needs the radio
-   side (charset, size, distributor, daily limit) and one more security look. Until the answer this spec
-   describes a read-only server.
+1. **Decided by the user (N164, BBS-141):** version 1 is read only; posting later after its own review
+   (section 10, 13.1).
 2. **Decided (BBS-139):** one group per rubric, `bbs.amsat`; the distributor only in the headers.
 3. **Decided (BBS-139):** one switch: `mail_access` holds for POP3 and NNTP, one mail password; no new UserDB
    field.

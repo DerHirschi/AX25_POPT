@@ -30,6 +30,7 @@ import unicodedata
 from cfg.constant import CFG_data_path
 
 SHARE_ROOT = os.path.join(CFG_data_path, 'ft_share')
+UPLOAD_ROOT = os.path.join(CFG_data_path, 'ft_share_upload')    # quarantine of share_upload (pure, R58)
 MAX_DEPTH = 8                   # directory levels below the root
 MAX_ENTRIES = 500               # entries read per directory
 MAX_NAME = 120                  # longer names are not offered

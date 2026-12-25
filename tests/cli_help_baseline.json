@@ -1442,7 +1442,7 @@
     "MAILSRV",
     7,
     false,
-    "Mail server (Sysop) [POP3 ON|OFF|PORT <n>|BIND <addr>]"
+    "Mail server (Sysop) [POP3|NNTP ON|OFF|PORT <n>|BIND <addr>]"
    ],
    [
     "MAILACC",

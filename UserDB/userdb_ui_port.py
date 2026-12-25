@@ -19,11 +19,12 @@ The User-DB window (Fern-S2 order 7; all local_only, the window asks the sysop b
                                               only sys_pw_set / bbs_pw_set)
     query userdb.sysop_stations(call)         {typ: [calls]} of a sysop
     query userdb.access(call)                 rights tab: inherited rights, SYS/PRP password (shown to the sysop
-                                              as before), telnet and System-Web state (admin)
+                                              as before), telnet and System-Web state (with remote_locked) (admin)
     command userdb.entry_set(call, fields)    the changed fields of SET_FIELDS (admin)
     command userdb.entry_new(call) / entry_delete(calls) / copy_from_sysop(call, sysop) / save(distances)
     command userdb.prp_password_set, telnet_access_set, telnet_password_clear, sysweb_access_set,
             sysweb_password_clear             (admin; the error key of the rights manager in job_done.error)
+    query userdb.sys_profiles()               the system profile ids for the window's choice (admin, slow)
     query userdb.mail_state(call)             mail access: {access, pw_set, pw_date}, never the hash (admin)
     command userdb.mail_access_set(call, on) / mail_pw_set(call, password) / mail_pw_clear(call)
 
@@ -33,6 +34,8 @@ from cfg.logger_config import logger
 from core.ui_port.commands import command
 from core.ui_port.jobs import JobFailed
 from core.ui_port.queries import query
+from UserDB.userdb_fields import CALL_MAX, TEXT_MAX, FIELD_MAX, SYS_PW_MAX, CALLS_MAX, ENTRY_FIELDS, \
+    SET_FIELDS, ONE_LINE_FIELDS, PAC_LEN_RANGE, MAX_PAC_RANGE, TN_ACCESS_MODES     # noqa: F401 (the window's lists)
 
 STATIONS_MAX = 200          # calls per question (a monitor batch asks for a few dozen)
 NAME_MAX = 20               # as PUBLIC_PERSONAL_FIELDS 'name'
@@ -122,38 +125,7 @@ def _prmail_all(core):
 # only 'set or not' (sys_pw_set, bbs_pw_set, telnet/System-Web state) - with one exception the window had before:
 # the SYS/PRP login password, which the rights tab shows to the sysop in clear (admin, local only).
 
-CALL_MAX = 12
-TEXT_MAX = 4000             # Info, CText
-FIELD_MAX = 200             # one line fields
-SYS_PW_MAX = 1000           # SYS password (a string the BAYCOM / MD5 login picks from)
-CALLS_MAX = 5000            # calls per delete / list
-# the fields the window shows (read) - the plain copy of an entry; passwords are not among them
-ENTRY_FIELDS = ('call_str', 'Name', 'QTH', 'LOC', 'Distance', 'PRmail', 'Email', 'HTTP', 'Encoding', 'Software',
-                'ZIP', 'Land', 'TYP', 'pac_len', 'max_pac', 'last_edit', 'Connects', 'Language', 'Info', 'CText',
-                'sys_pw_legacy_popt', 'sys_pw_autologin', 'sys_pw_parm', 'sys_pw_type', 'bbs_pw_type', 'AXIP',
-                'Sysop_Call', 'sys_profile_seen', 'prp_handshake_always', 'prp_cli_esc_always', 'prp_auto_login',
-                'comp_peer', 'rights', 'blocked', 'Lat', 'Lon')
-# the fields the window writes: name -> (type(s), max length or None)
-_STR, _INT, _BOOL = (str,), (int,), (bool,)
-SET_FIELDS = {
-    'Name': (_STR, FIELD_MAX), 'QTH': (_STR, FIELD_MAX), 'LOC': (_STR, 10), 'PRmail': (_STR, FIELD_MAX),
-    'Email': (_STR, FIELD_MAX), 'HTTP': (_STR, FIELD_MAX), 'Encoding': (_STR, 40), 'ZIP': (_STR, 40),
-    'Land': (_STR, FIELD_MAX), 'Language': (_INT, None), 'pac_len': (_INT, None), 'max_pac': (_INT, None),
-    'CText': (_STR, TEXT_MAX), 'Info': (_STR, TEXT_MAX), 'sys_pw_parm': ((list,), 3),
-    'sys_pw_autologin': (_BOOL, None), 'sys_pw_legacy_popt': (_BOOL, None), 'sys_pw_type': (_STR, 10),
-    'TYP': (_STR, 15), 'Sysop_Call': (_STR, CALL_MAX), 'AXIP': ((list,), 2), 'sys_profile': (_STR, 64),
-    'prp_handshake_always': ((bool, type(None)), None), 'prp_cli_esc_always': ((bool, type(None)), None),
-    'prp_auto_login': (_BOOL, None), 'comp_peer': (_STR, 20), 'rights': ((str, dict, type(None)), None),
-    'blocked': (_BOOL, None),
-    # new passwords only (the window takes a new one or 'delete'): '' clears; never answered
-    'sys_pw': (_STR, SYS_PW_MAX), 'bbs_pw': (_STR, None), 'bbs_pw_type': (_STR, 10),
-}
-# SECURITY>KOORDINATION-255 S2: one line fields (CLI output, answers to other stations) - control characters are
-# removed (CR/LF, ESC sequences); Info and CText keep theirs (several lines, the sysop's own texts)
-ONE_LINE_FIELDS = ('Name', 'QTH', 'LOC', 'PRmail', 'Email', 'HTTP', 'Encoding', 'ZIP', 'Land', 'TYP', 'Sysop_Call',
-                   'sys_profile', 'comp_peer', 'sys_pw_type', 'bbs_pw_type')
-PAC_LEN_RANGE = (0, 256)        # the window's choice; 0 = the port's value (ax25Connection takes only != 0)
-MAX_PAC_RANGE = (0, 7)
+# the field lists and limits of the window: UserDB/userdb_fields.py (pure, the GUI imports them)
 _HOST_CHARS = frozenset('abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-:[]')
 _RIGHT_NAME_MAX = 40
 _RIGHT_NAMES_MAX = 500
@@ -458,7 +430,7 @@ def _rights_manager(core):
 def _access(core, call):
     """ what the rights tab shows for call: inherited (level, custom or None, from_base: the base call has own
         rights), auth_password (the SYS/PRP login password, shown to the sysop as before), telnet state,
-        System-Web state, mail state {access, pw_set, pw_date} (never a hash) """
+        System-Web state (with remote_locked), mail state {access, pw_set, pw_date} (never a hash) """
     from UserDB.mail_access import mail_state
     from UserDB.rights_manager import inherited_rights, get_gui_access
     udb = core.get_userDB()
@@ -471,8 +443,26 @@ def _access(core, call):
     return dict(inherited=dict(level=level, custom=_plain_value(custom), from_base=bool(getattr(base_entry, 'rights',
                                                                                              None))),
                 auth_password=str(rights.get_auth_password(call) or ''),
-                telnet=_plain_value(telnet), sysweb=_plain_value(get_gui_access(call, udb)),
+                telnet=_plain_value(telnet), sysweb=_sysweb_state(get_gui_access(call, udb)),
                 mail=mail_state(udb, call))
+
+
+def _remote_locked() -> bool:
+    """ R58 USERDB-72: the remote lock for the System-Web hint of the rights tab; any error counts as locked
+        (fail closed; only the hint - web/api_sys checks the lock itself) """
+    try:
+        from core.security.remote_lock import lock_state
+        return lock_state().get('locked') is not False
+    except Exception as ex:
+        logger.debug(f'User-DB facade: remote lock state not readable: {ex!r}')
+        return True
+
+
+def _sysweb_state(state):
+    """ get_gui_access() plus remote_locked; None stays None (no entry) """
+    if not state:
+        return None
+    return dict(_plain_value(state), remote_locked=_remote_locked())
 
 
 @command('userdb.prp_password_set', role='admin', local_only=True, args={'call': str, 'password': str})
@@ -491,7 +481,7 @@ def _prp_password_set(core, call, password):
          args={'call': str, 'mode': str, 'password': (str, '')})
 def _telnet_access_set(core, call, mode, password):
     """ telnet access of call (off/password/call), with a new password if given; the error key on refusal """
-    if mode not in ('off', 'password', 'call'):
+    if mode not in TN_ACCESS_MODES:
         raise ValueError(f'mode {mode!r}')
     error = _rights_manager(core).set_telnet_access(_call(call), mode, password or None)
     if error:
@@ -648,6 +638,22 @@ def _net_seen(core, call):
     from core.net_inventory.seen import net_seen_line
     return net_seen_line(core, _call(call), sysop=True)
 
+
+SYS_PROFILES_MAX = 200          # profile ids per answer (the combobox of the window)
+
+
+@query('userdb.sys_profiles', role='admin', local_only=True, slow=True)
+def _sys_profiles(core):
+    """ R58 USERDB-72: the system profile ids for the window's choice (core/sysprofile: shipped and overrides,
+        read through the store's cache), sorted, at most SYS_PROFILES_MAX, ids of at most 64 characters (as
+        SET_FIELDS sys_profile); [] when not loadable """
+    try:
+        from core.sysprofile import load_profiles
+        ids = {str(p.id) for p in load_profiles() if isinstance(getattr(p, 'id', None), str)}
+    except Exception as ex:
+        logger.warning(f"User-DB facade: system profiles not loaded ({type(ex).__name__})")
+        return []
+    return sorted(i for i in ids if i and len(i) <= SET_FIELDS['sys_profile'][1])[:SYS_PROFILES_MAX]
 
 # -- mail servers (POP3; doc/protokolle/bbs_pop3.md 6.8, 6.9, 6.16; KOORDINATION>USERDB-68): UserDB/mail_access
 @query('userdb.mail_state', role='admin', args={'call': str}, local_only=True)

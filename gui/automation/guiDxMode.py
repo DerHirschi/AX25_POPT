@@ -17,7 +17,7 @@ import time
 import tkinter as tk
 from tkinter import ttk
 
-from automation import dx_mode_view as view
+import automation.dx_mode_view as view
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from gui.gui_classes.guiCL_tooltip import Tooltip
@@ -58,7 +58,7 @@ class DxModeWin(PoPTToplevel):
         super().__init__(root_win, title='', size=WIN_SIZE, resizable=(False, False),
                          manager_attr='dx_mode_win')
         self.title(self._getTabStr('dx_win_title'))
-        self._lang = view.gui_lang()
+        self._lang = self._gui_lang()
         get = getattr(root_win, 'get_ui_client', None)
         self._ui = get() if callable(get) else None             # None: no core (only 'not available')
         self._sub = (self._ui.subscribe(self._on_ui_event, kinds={'job_done'}, name='dx_mode_win')

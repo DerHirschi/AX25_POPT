@@ -334,8 +334,12 @@ class MessageCenter(PoPTToplevel):
         for seq in mouse_buttons(self._tree):
             self._tree.bind(seq, self._tree_popup, add='+')
         split.add(left, weight=0)
-        right = ttk.PanedWindow(split, orient=tk.VERTICAL)
+        right = self._right = ttk.PanedWindow(split, orient=tk.VERTICAL)
         split.add(right, weight=1)
+        # GUI-193: the sash between tree and list is set at the first layout and kept left of where the list's
+        # fixed columns stop fitting - on a resize and on a drag alike (no timing decides where it lands);
+        # _sash_layout runs on the list's <Configure>
+        self._sash_placed = False
         top = ttk.Frame(right)
         cols = [c[0] for c in COLUMNS]
         self._list = ttk.Treeview(top, columns=cols, show='headings', selectmode='extended', height=9)
@@ -348,6 +352,8 @@ class MessageCenter(PoPTToplevel):
         list_sb.pack(side=tk.RIGHT, fill=tk.Y)
         self._list.pack(fill=tk.BOTH, expand=True)
         self._list.bind('<<TreeviewSelect>>', self._list_selected)
+        # GUI-193: the list is laid out last, after the split and its panes - so the widths are fresh here
+        self._list.bind('<Configure>', self._sash_layout, add='+')
         self._list.bind('<Double-1>', lambda _e: self._do(self._default_action()))
         # N5: the row menu only opens or files away, it never sends or deletes
         RowMenu(self._list, [('action', 'mc_ab_add_sender', self._add_sender, 'from')], self._getTabStr)
@@ -550,17 +556,68 @@ class MessageCenter(PoPTToplevel):
             need = max(need, font.measure(self._tree.item(iid, 'text')) + indent * depth + TREE_PAD)
         return need
 
+    def tree_width(self) -> int:
+        """ the tree column's width for its longest row, between the start width and TREE_MAX """
+        return min(max(self.tree_need(), TREE_WIDTH - 20), TREE_MAX)
+
     def _fit_tree(self):
         """ widen the tree (not narrower than the user made it) so no folder name is cut, up to TREE_MAX """
-        width = min(max(self.tree_need(), TREE_WIDTH - 20), TREE_MAX)
-        if width <= int(self._tree.column('#0', 'width')):
-            return
-        self._tree.column('#0', width=width)
+        width = self.tree_width()
+        if width > int(self._tree.column('#0', 'width')):
+            self._tree.column('#0', width=width)
+        if self._sash_placed:
+            self._place_sash(max(self._sash_now(), self.sash_want()))
+        # not laid out yet: the first layout places the sash (_sash_layout)
+
+    # ------------------------------------------------------------------ sash (GUI-193)
+    def list_need(self) -> int:
+        """ px the list's shown columns need at least: the fixed ones in full, the wide one at its minimum """
+        need = 0
+        for col in self._list['displaycolumns']:
+            col = str(col)
+            stretch = str(self._list.column(col, 'stretch')).lower() in ('1', 'true', 'yes')
+            need += int(self._list.column(col, 'minwidth' if stretch else 'width'))
+        return need
+
+    def sash_max(self) -> int:
+        """ the rightmost sash position at which the list's columns still fit; 0 while not laid out """
+        total, right, listed = self._split.winfo_width(), self._right.winfo_width(), self._list.winfo_width()
+        if total <= 1 or right <= 1 or listed <= 1:
+            return 0
+        sash = total - self._sash_now() - right         # the sash itself
+        around = right - listed                         # scrollbar, padding beside the list
+        return total - sash - around - self.list_need() - 2
+
+    def sash_want(self) -> int:
+        """ where the sash goes at the first layout: the tree column + its scrollbar (from the names, not from the
+        column's width - that one stretches with the pane) """
+        return self.tree_width() + 20
+
+    def _sash_now(self) -> int:
         try:
-            if self._split.winfo_ismapped() and self._split.sashpos(0) < width + 20:
-                self._split.sashpos(0, width + 20)        # + the tree's scrollbar
+            return int(self._split.sashpos(0))
         except tk.TclError:
-            pass                                          # not laid out yet: the requested width does it
+            return 0
+
+    def _place_sash(self, pos: int):
+        hi = self.sash_max()
+        if hi <= 0:
+            return
+        pos = max(1, min(pos, hi))
+        if pos != self._sash_now():
+            try:
+                self._split.sashpos(0, pos)
+            except tk.TclError:
+                pass                                      # closed meanwhile
+
+    def _sash_layout(self, _event=None):
+        if self._closing or self.sash_max() <= 0:
+            return
+        if not self._sash_placed:
+            self._sash_placed = True
+            self._place_sash(self.sash_want())
+        elif self._sash_now() > self.sash_max():
+            self._place_sash(self._sash_now())            # clamp: a smaller window or a drag to the right
 
     # ------------------------------------------------------------------ all read (GUI-179)
     def can_all_read(self, folder: str) -> bool:
@@ -644,6 +701,11 @@ class MessageCenter(PoPTToplevel):
         base = next(width for col, _k, width, _a in COLUMNS if col == wide)
         if have > 1 and rest > base:
             self._list.column(wide, width=rest)
+        elif have > 1 and rest < base:
+            # GUI-193: the other way round too - the fixed widths of the new folder must not cut the list
+            self._list.column(wide, width=max(rest, int(self._list.column(wide, 'minwidth'))))
+        if self._sash_placed and self._sash_now() > self.sash_max() > 0:
+            self._place_sash(self._sash_now())            # GUI-193: the new columns need more room
 
     def cell_tip(self, iid: str, col: str) -> str:
         """ 'rerouted' in the waiting column says why there is no time """

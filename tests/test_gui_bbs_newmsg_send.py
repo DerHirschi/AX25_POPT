@@ -157,9 +157,12 @@ class TestSaveWatch(unittest.TestCase):
         from core.ui_port.clients import MAX_OPEN_QUERIES
         for _ in range(MAX_OPEN_QUERIES):
             self.world.client.query('bbs.msg_save', msg=self.msg)       # another window's saves, not run yet
-        with assert_no_logs(self, 'PoPT', 'WARNING'):
+        from gui.guiMain import slow_takt
+        with assert_no_logs(self, 'PoPT', 'WARNING'), mock.patch.object(slow_takt, 'BACKOFF_S', 0.0):  # no clock
             self.assertTrue(self.watch.msg_save(self.done, msg=self.msg, send=True))
-            self.assertEqual(self.watch._job, nm.BUSY_JOB)
+            # GUI-192: with the main window's collector the beat (slow_takt) holds the save until the client has
+            # room - a ticket of the beat; without it SaveWatch asks again itself (BUSY_JOB)
+            self.assertTrue(self.watch.busy)
             self.tk.run(self.world)
         self.assertEqual(self.got, [(True, '', 43)])        # the others got 41 and 42: ours is its own result
 

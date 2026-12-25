@@ -34,6 +34,30 @@ TK_MODULES = ('tkinter', '_tkinter')
 STATE_NAMES = frozenset(S2.SINGLETONS | S2.HANDLER_NAMES | {'POPT_CFG', 'USER_DB'})
 
 
+# R60 (KOORDINATION>CONFIG-99, step 0; general, port_stat, printer, bbs pure since step 1): the prefix cfg.schema is free in the ratchet (IMPORT_ALLOWED_PREFIXES), so every
+# schema module must be pure. These were not when the check came: the list only shrinks (a module that became pure
+# must leave it, a new impure one fails). Owners: KOORDINATION>CONFIG-99 2./3.
+KNOWN_IMPURE_SCHEMA_R60 = frozenset()    # empty since R60 (net_inventory: catalog_const); it stays empty
+KNOWN_IMPURE_SCHEMA = KNOWN_IMPURE_SCHEMA_R60
+
+
+def schema_modules(root: str = ROOT) -> list:
+    """ cfg.schema and every module file below cfg/schema/ (read from the folder, nothing imported) """
+    out = []
+    for top, dirs, files in os.walk(os.path.join(root, 'cfg', 'schema')):
+        dirs[:] = sorted(d for d in dirs if d != '__pycache__')
+        rel = os.path.relpath(top, root).replace(os.sep, '.')
+        for name in sorted(files):
+            if name.endswith('.py'):
+                out.append(rel if name == '__init__.py' else f'{rel}.{name[:-3]}')
+    return out
+
+
+def impure_schema(root: str = ROOT, pure=None) -> dict:
+    """ {schema module: its violations} of the schema modules that are not pure """
+    return {m: v for m in schema_modules(root) for v in [violations(m, root, pure)] if v}
+
+
 def probe(module: str, root: str = ROOT) -> dict:
     with tempfile.TemporaryDirectory() as cwd:
         env = {k: v for k, v in os.environ.items() if not k.startswith('PYTHON')}
@@ -47,7 +71,7 @@ def probe(module: str, root: str = ROOT) -> dict:
 
 def transitive_ok(module: str, pure=None) -> bool:
     """ may a module of the core packages be loaded by a pure module """
-    pure = S2.IMPORT_PURE if pure is None else pure
+    pure = S2.IMPORT_PURE | S2.IMPORT_PURE_DEPS if pure is None else pure
     if module.split('.')[0] not in S2.CORE_PACKAGES or module in pure:
         return True
     if module in S2.IMPORT_ALLOWED_LEGACY:
@@ -89,7 +113,7 @@ def static_state(module: str, root: str = ROOT) -> list:
 
 def violations(module: str, root: str = ROOT, pure=None) -> list:
     """ why module is not pure; [] = it is """
-    pure = S2.IMPORT_PURE if pure is None else pure
+    pure = S2.IMPORT_PURE | S2.IMPORT_PURE_DEPS if pure is None else pure
     r = probe(module, root)
     out = []
     if r.get('error'):
@@ -119,6 +143,29 @@ class TestImportAllowedPure(unittest.TestCase):
     def test_allowed_is_legacy_and_pure(self):
         self.assertEqual(S2.IMPORT_ALLOWED, S2.IMPORT_ALLOWED_LEGACY | S2.IMPORT_PURE)
         self.assertFalse(S2.IMPORT_ALLOWED_LEGACY & S2.IMPORT_PURE)
+        self.assertFalse(S2.IMPORT_PURE_DEPS & (S2.IMPORT_PURE | S2.IMPORT_ALLOWED_LEGACY))
+
+    def test_deps_free_no_gui_import(self):
+        """ CONFIG-94 A: a module of IMPORT_PURE_DEPS may be loaded by a pure module, a GUI import of it counts """
+        for module in sorted(S2.IMPORT_PURE_DEPS):
+            with self.subTest(module):
+                self.assertFalse(S2.import_allowed(module))
+                self.assertEqual(S2.scan_source(f'from {module} import x\n', 'gui/x.py'), {'runtime_import': 1})
+        # counter-check: the same import of an IMPORT_PURE module does not count
+        self.assertEqual(S2.scan_source('from cfg.log_helpers import x\n', 'gui/x.py'), {})
+
+    def test_pure_names_only(self):
+        """ CONFIG-98: of a lazy package only the listed names are free, each package proven pure """
+        self.assertFalse(set(S2.IMPORT_PURE_NAMES) & (S2.IMPORT_ALLOWED | S2.IMPORT_PURE_DEPS))
+        self.assertEqual(S2.scan_source('from ax25.ax25_ports import PORT_TYPES\n', 'gui/x.py'), {})
+        for src in ('from ax25.ax25_ports import AX25DeviceTAB\n', 'from ax25.ax25_ports import PORT_TYPES, KissTCP\n',
+                    'from ax25.ax25_ports import ax25Port_KISS\n', 'import ax25.ax25_ports\n',
+                    'import ax25.ax25_ports as p\n'):
+            with self.subTest(src):
+                self.assertEqual(S2.scan_source(src, 'gui/x.py'), {'runtime_import': 1})
+        for module in sorted(S2.IMPORT_PURE_NAMES):
+            with self.subTest(module):
+                self.assertEqual(violations(module), [])
 
     def test_legacy_only_shrinks(self):
         # the reasoned exceptions of R56 (772ca65fe): new entries go to IMPORT_PURE and need the proof below
@@ -130,8 +177,24 @@ class TestImportAllowedPure(unittest.TestCase):
                'core.routing.config', 'ax25.ax25_l3.eax_config'}
         self.assertEqual(sorted(S2.IMPORT_ALLOWED_LEGACY - r56), [])
 
+    def test_schema_prefix_pure(self):
+        """ R60 step 0: the free prefix cfg.schema holds only pure modules, except the shrinking list """
+        self.assertIn('cfg.schema', S2.IMPORT_ALLOWED_PREFIXES)
+        self.assertLessEqual(KNOWN_IMPURE_SCHEMA, KNOWN_IMPURE_SCHEMA_R60)         # only shrinks
+        modules = schema_modules()
+        self.assertIn('cfg.schema', modules)
+        self.assertIn('cfg.schema.notify', modules)
+        self.assertLessEqual(KNOWN_IMPURE_SCHEMA, set(modules), 'a listed module is gone: take it out')
+        impure = impure_schema()
+        for module in modules:
+            with self.subTest(module):
+                if module in KNOWN_IMPURE_SCHEMA:
+                    self.assertIn(module, impure, f'{module} is pure now: take it out of KNOWN_IMPURE_SCHEMA')
+                else:
+                    self.assertEqual(impure.get(module, []), [], f'{module}: the cfg.schema prefix is free')
+
     def test_pure_modules_are_pure(self):
-        for module in sorted(S2.IMPORT_PURE):
+        for module in sorted(S2.IMPORT_PURE | S2.IMPORT_PURE_DEPS):
             with self.subTest(module):
                 self.assertEqual(violations(module), [])
 
@@ -145,8 +208,11 @@ class TestPurityCheckRefuses(unittest.TestCase):
         cls.tmp = tempfile.TemporaryDirectory()
         root = cls.root = cls.tmp.name
         os.makedirs(os.path.join(root, 'ax25aprs'))
-        os.makedirs(os.path.join(root, 'cfg'))
+        os.makedirs(os.path.join(root, 'cfg', 'schema'))
         files = {
+            'cfg/schema/__init__.py': 'P = 1\n',
+            'cfg/schema/ok_area.py': 'from cfg.schema import P\nENTRIES = ({"path": "x.y", "default": P},)\n',
+            'cfg/schema/bad_area.py': 'from ax25aprs import other_runtime\nENTRIES = ()\n',
             'ax25aprs/__init__.py': '',
             'cfg/__init__.py': '',
             'cfg/popt_config.py': 'POPT_CFG = object()\n',
@@ -176,6 +242,13 @@ class TestPurityCheckRefuses(unittest.TestCase):
 
     def _v(self, module):
         return violations(module, self.root, self.pure)
+
+    def test_impure_schema_module_found(self):
+        """ R60 step 0 counter-check: an impure schema module is found, a pure one and the package are not """
+        self.assertEqual(schema_modules(self.root), ['cfg.schema', 'cfg.schema.bad_area', 'cfg.schema.ok_area'])
+        found = impure_schema(self.root, self.pure)
+        self.assertEqual(sorted(found), ['cfg.schema.bad_area'])
+        self.assertIn('loads core runtime ax25aprs.other_runtime', found['cfg.schema.bad_area'])
 
     def test_pure_ones_pass(self):
         self.assertEqual(self._v('ax25aprs.ok_pure'), [])

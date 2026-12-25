@@ -22,7 +22,9 @@ from core.ui_port.plain import plain, thaw
 from core.ui_port.roles import ROLES
 from test_ui_port_s2_facade import fake_core, tasker_round
 
-NET_RELEASED = frozenset()      # names DEV-Security released for the network (S3); none yet
+NET_RELEASED = frozenset((     # names DEV-Security released for the network (S3)
+    'onewire.available', 'onewire.sensors',         # SECURITY>CONFIG-36 (read only, operator, cached)
+))
 
 
 class AreaContract:

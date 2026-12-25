@@ -10,7 +10,6 @@ from cfg.bundled import bundled
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from gui.settings.cfg_write import cfg_tx, mirror_of
-from fnc.one_wire_fnc import is_1wire_device
 from fnc.str_fnc import get_strTab, lob_gen
 from gui.settings.cfg_transfer.tab import ConfigTransferTab
 from gui.settings.gui1WireSettings import OneWireSettings
@@ -95,8 +94,8 @@ class SettingsMain(tk.Toplevel):
             'net_inventory_settings': NetInventorySettings,   # DEV-UserDB, PRIO 63 (Lücken-Audit B7)
             'cfg_transfer_tab'  : ConfigTransferTab,
         }
-        # 1-Wire
-        if is_1wire_device():
+        # 1-Wire: only when the core's computer has a bus (R58: asked over the facade, not this computer)
+        if self.onewire_available():
             self._win_tab.update({
                 '1-Wire'        : OneWireSettings
             })
@@ -178,6 +177,10 @@ class SettingsMain(tk.Toplevel):
         {} without a core """
         state = core_link.query(self, 'gpio.state')
         return state if isinstance(state, dict) else {}
+
+    def onewire_available(self) -> bool:
+        """ R58: the core's computer has a 1-Wire bus (onewire.available); False without a core """
+        return core_link.query(self, 'onewire.available') is True
 
     ################################################
     def _save_cfg(self):

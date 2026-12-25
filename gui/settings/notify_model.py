@@ -14,14 +14,16 @@ Rules (planung/HEADLESS/SKIZZE_GUI_BENACHRICHTIGUNGEN.md §5, §10):
 * The test button works on the saved config only: locked while the form has changes.
 * Unknown keys (e.g. api_url of the tests) are kept.
 * Monthly report (PRIO 54, core/notify/status_report.py): switch, category and note in the form
-  ('report'); the preview builds the text from the running PoPT (report_preview, any thread but Tk).
+  ('report'); the preview is the core's notify.report_preview (core/notify/notify_ui_port.py, CONFIG-95 F4).
 """
 import copy
 import re
 
 from cfg.log_helpers import safe_text
-from cfg.notify_cfg import (CALL_MAX_LEN, CALLS_MAX, CATEGORIES, CHAT_ID_RANGE, REPORT_NOTE_MAX, TELEGRAM_MAX_CHATS, WINDOW_RANGE,
-                            clean_dist, clean_topic, normalize_notify_cfg)
+from cfg.notify_cfg import (CALL_MAX_LEN, CALLS_MAX, CATEGORIES, CHAT_ID_RANGE, REPORT_DIST_MAX, REPORT_NOTE_MAX,  # noqa: F401 (the page)
+                            TELEGRAM_MAX_CHATS, WINDOW_RANGE,
+                            clean_dist, clean_topic, normalize_notify_cfg, split_calls, sysop_of, valid_call,
+                            valid_token)
 from cfg.schema.notify import CATEGORY_TEXTS, ENTRIES, GROUPS
 from cfg.notify_category_tr import CATEGORY_TR
 
@@ -164,12 +166,12 @@ def parse_chat_ids(text: str):
 
 
 def _valid_token(token: str) -> bool:
-    from core.notify.telegram import valid_token     # network modules only when a token is checked
     return valid_token(token)
 
 
-def collect(notify_cfg: dict, form: dict, lang: int = 1, token=KEEP):
-    """ (new config, errors). errors: (path, string key, args). token: KEEP, DELETE or a new token. """
+def collect(notify_cfg: dict, form: dict, lang: int = 1, token=KEEP, sysop=None):
+    """ (new config, errors). errors: (path, string key, args). token: KEEP, DELETE or a new token.
+        sysop: the sysop call of the BBS settings (sysop_call(bbs cfg) of the page's config view) """
     old = normalize_notify_cfg(notify_cfg)
     new = copy.deepcopy(old)
     errors = []
@@ -232,7 +234,7 @@ def collect(notify_cfg: dict, form: dict, lang: int = 1, token=KEEP):
                 errors.append(('notify.targets.telegram.chat_ids', 'notify_err_chats_missing', ()))
     pm = new['targets'].get('pr_mail')
     if pm is not None:
-        _collect_pr_mail(pm, pm_form, lang, errors)
+        _collect_pr_mail(pm, pm_form, lang, errors, sysop_call() if sysop is None else sysop)
     if 'report' in form:
         _collect_report(new, form['report'], lang, errors)
     return normalize_notify_cfg(new), errors
@@ -268,23 +270,12 @@ def dist_needs_confirm(notify_cfg: dict, form: dict) -> bool:
     return bool(new) and new != old
 
 
-def report_preview(note: str = None, dist: str = None):
-    """ (subject, text) of the previous month from the running PoPT, or None without one. Slow (reads the
-    statistics of a month): call it outside the Tk thread. """
-    from core.notify import status_report
-    job = status_report.current_job()
-    if job is None:
-        return None
-    return job.build(job.preview_period(), note=note, dist=dist)
+def sysop_call(bbs_cfg=None) -> str:
+    """ the sysop call of the BBS settings (the page's config view: get_BBS_cfg()), '' without one """
+    return sysop_of(bbs_cfg)
 
 
-def sysop_call() -> str:
-    from core.notify.bbs_mail import sysop_call as _sysop
-    return _sysop()
-
-
-def _collect_pr_mail(pm: dict, pm_form: dict, lang: int, errors: list):
-    from core.notify.bbs_mail import split_calls, valid_call
+def _collect_pr_mail(pm: dict, pm_form: dict, lang: int, errors: list, sysop: str = ''):
     calls = split_calls(pm_form.get('call', ''))
     if any(len(c) > CALL_MAX_LEN or not valid_call(c) for c in calls):
         errors.append(('notify.targets.pr_mail.call', 'notify_err_call', (label('notify.targets.*.call', lang),)))
@@ -296,7 +287,7 @@ def _collect_pr_mail(pm: dict, pm_form: dict, lang: int, errors: list):
     call = ', '.join(calls)
     if call or 'call' in pm:
         pm['call'] = call
-    if pm.get('enabled') and not call and not sysop_call():
+    if pm.get('enabled') and not call and not sysop:
         errors.append(('notify.targets.pr_mail.call', 'notify_err_call_missing', ()))
 
 
@@ -325,13 +316,30 @@ def needs_confirm(target: str, was_on: bool, now_on: bool) -> bool:
 
 
 # ---------------------------------------------------------------------- test button / state
-def test_button(hub, changes: bool):
-    """ (enabled, string key of the hint or '') """
-    if hub is None:
+def test_button(status, changes: bool):
+    """ (enabled, string key of the hint or '') - status: the core's notify.status or None (no hub) """
+    if status is None:
         return False, 'notify_test_no_hub'
     if changes:
         return False, 'notify_test_save_first'
     return True, ''
+
+
+def test_answer(ok: bool, result) -> tuple:
+    """ (string key, args) of the hint after notify.test: queued, wait n s, or not running / failed """
+    result = result if isinstance(result, dict) else {}
+    if ok and result.get('ok'):
+        return 'notify_test_sent', ()
+    error = result.get('error', '')
+    if error == 'wait':
+        try:
+            wait = max(1, int(result.get('wait_s', 0)))
+        except (TypeError, ValueError):
+            wait = 1
+        return 'notify_test_wait', (wait,)
+    if error == 'no_hub':
+        return 'notify_test_no_hub', ()
+    return 'notify_test_failed', ()
 
 
 def target_states(status, notify_cfg: dict) -> list:

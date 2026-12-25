@@ -174,6 +174,8 @@ class LogFilesTest(unittest.TestCase):
 class LoggerConfigUsesPrivateHandlers(unittest.TestCase):
     def test_all_file_handlers_of_logger_config(self):
         from cfg import logger_config as lc
+        lc.setup_logging('test')                                      # CONFIG-86: the handlers below exist
+        self.assertIsNotNone(lc.main_log_handler)
         for name in ('main_log_handler', 'fileHandler', 'fileHandler_bbs', 'fileHandler_prp_admin',
                      'fileHandler_cmd', 'fileHandler_ft', 'fileHandler_netrom', 'fileHandler_aprs_bln'):
             h = getattr(lc, name, None)

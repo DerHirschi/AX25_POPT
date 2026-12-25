@@ -9,6 +9,8 @@ rx_policy_headless decides.
     set_available(True/False)  a front end (GUI accept bar) appears / goes: counted, so the bar of the main
                                window and the one in the FT manager do not switch each other off. With none
                                'ask' falls back to rx_policy_headless at once (headless start, tests)
+    front_end(id, True/False)  a front end of the facade (ft.ask_available) on its own, with a lease of
+                               FRONT_LEASE_S: one that breaks away without False is gone after it
     request(...)               core thread: new question (one per transfer)
     pending()                  GUI (any thread): list of snapshot dicts of the open questions
     answer(ask_id, accept, remember=None)   GUI: the decision; remember 'allow' / 'deny' also puts the call on
@@ -70,19 +72,41 @@ class AskRequest:
                     remaining=self.remaining(), timeout_s=self.timeout_s)
 
 
+FRONT_LEASE_S = 30          # a front end that said nothing for this long counts as gone (crash, lost link)
+MAX_FRONTS = 32
+_fronts = {}                # front end id -> monotonic deadline (Security-291 K2: each one on its own)
+
+
 def set_available(flag: bool):
+    """ a front end in this process (count; the facade uses front_end() with an id and a lease) """
     global _available
     with _lock:
         _available = _available + 1 if flag else max(0, _available - 1)
 
 
+def front_end(front_id: str, flag: bool, lease_s: float = FRONT_LEASE_S) -> bool:
+    """ a front end that can answer says it is there (flag, again within lease_s) or gone; False: too many """
+    now = _now()
+    with _lock:
+        for key in [k for k, end in _fronts.items() if end <= now]:
+            del _fronts[key]
+        if not flag:
+            _fronts.pop(front_id, None)
+            return True
+        if front_id not in _fronts and len(_fronts) >= MAX_FRONTS:
+            return False
+        _fronts[front_id] = now + lease_s
+        return True
+
+
 def available() -> bool:
-    return _available > 0
+    with _lock:
+        return _available > 0 or any(end > _now() for end in _fronts.values())
 
 
 def request(call, direct, name, size, proto, ch_index=0, port_id=-1, timeout_s=DEFAULT_TIMEOUT_S, guest=False):
     """ new question, or None (no front end, or too many open): the caller uses the headless policy """
-    if not _available:
+    if not available():
         return None
     with _lock:
         if len(_pending) >= MAX_PENDING:
@@ -126,6 +150,7 @@ def clear():
     """ tests """
     with _lock:
         _pending.clear()
+        _fronts.clear()
 
 
 def remember_call(call: str, allow: bool) -> bool:

@@ -12,6 +12,7 @@ from .tf_text import (
     NOT_WHILE_CONNECTED, LINE_IGNORED, MESSAGE_TOO_LONG, NO_MESSAGE, path_text, stamp_text, ctrl_text,
 )
 from .tfparse import Cursor, TRUE, ERROR, call_base, ascii_upper
+from .emu_const import TF_DEFAULTS  # noqa: F401  (TF defaults, spec §5 Tab. 5; in emu_const since R60)
 
 UTEXT_MAX = 72
 TIMER_MAX = 65535                # [PoPT] @T2/@T3 in 10 ms: a 16-bit word (the TF manuals give no limit, D5)
@@ -24,12 +25,6 @@ A_HOST_ON = 'host_on'
 A_HOST_OFF = 'host_off'
 A_KISS = 'kiss'
 A_QRES = 'qres'
-
-# TF defaults (spec §5, Tab. 5); keys of the 'tf_defaults' port config
-TF_DEFAULTS = {
-    'A': 1, 'E': 1, 'F': 500, 'K': 0, 'M': '', 'N': 10, 'O': 2, 'P': 32, 'R': 1, 'T': 25, 'U': 0,
-    'W': 10, 'X': 1, 'Z': 3, '@D': 0, '@F': 0, '@I': 60, '@T2': 150, '@T3': 18000, '@U': 0, '@V': 0,
-}
 
 
 class Result:

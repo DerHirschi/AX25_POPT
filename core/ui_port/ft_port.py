@@ -18,6 +18,8 @@ gui/ft/guiFileTX.py):
                                   key: ft_send_no_conn, ft_send_app_bind, ft_send_link_gone,
                                   'ft_send_files_bad: a, b', 'ft_send_zip_error: text'
 
+The FT manager and the accept bar have their own area module: ax25/ax25_ft/ft_ui_port.py (R58).
+
 ft.send takes local paths and sends their content over the air: admin and local only (S3: Security decides
 whether a network client may ever send files, and from where). ft_offer is operator (the peer call).
 
@@ -53,7 +55,7 @@ def port_baud(conn) -> int:
         from cfg.popt_config import POPT_CFG
         cfg = POPT_CFG.get_port_CFG_fm_id(int(getattr(conn, 'port_id', -1))) or {}
         return int(cfg.get('parm_baud', 0) or 0)
-    except Exception:
+    except Exception:           # noqa: no port config known - no estimate (0)
         return 0
 
 

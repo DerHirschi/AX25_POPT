@@ -94,7 +94,10 @@ class TestSysAccounts(unittest.TestCase):
         def rights():
             raise RuntimeError('cfg')
         acc = SysAccounts(self.db, rights)
-        with self.assertLogs('PoPT', level='ERROR'):
+        # TESTWACHE (R59): _fail logs once per 60 s and key ('web_auth', 'block check', RuntimeError) - the same key as
+        # a test of test_web_auth before it: a throttle of its own for this test
+        from cfg.log_helpers import Throttle
+        with mock.patch('cfg.log_helpers._THROTTLE', Throttle()), self.assertLogs('PoPT', level='ERROR'):
             self.assertFalse(acc.lookup('MD1SYS').can_login)
 
 

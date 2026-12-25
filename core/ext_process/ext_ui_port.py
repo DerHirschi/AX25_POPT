@@ -10,14 +10,42 @@ For the Dire Wolf tab of the port settings (gui/settings/port_settings/direwolf_
     ext.end_leftover   command, admin, slow (name, pid): ends the leftover program the sysop confirmed - only if pid
                    is still the leftover of name (ExtProcessManager.end_leftover checks PID, start time and program)
 
+For the Dire Wolf page, so it touches no file and runs no program on the computer of the GUI (CONFIG-94/95/97):
+    ext.dw_conf    query, admin, slow (path): the parts of an own direwolf.conf PoPT reads (KISS port, channels,
+                   GPIO pins, warnings) - never its text. NEVER a network query (tests/test_ui_port_s2_security
+                   NET_QUERIES): from the network it would probe any file of this computer
+    ext.dw_env     query, admin: PTT types and platform of the core's computer
+    ext.dw_check   query, admin, slow (inst): the file checks of an instance (program there, executable, nobody
+                   else may change it; the conf readable) - only the reasons, no resolved paths
+    ext.dw_audio   query, admin, slow: the capture devices ('arecord -l', fixed argv, no shell, 3 s); one at a time,
+                   the answer is kept a few seconds
+
 admin: the program's output and its state name ports and addresses. Everything local_only (S3: DEV-Security).
 Tk-free, Python >= 3.8.
 """
+import os
+import re
+import shutil
+import stat
+import subprocess
+import sys
+import threading
+import time
+
 from core.ui_port.commands import command
 from core.ui_port.jobs import JobFailed
 from core.ui_port.queries import query
 
 LOG_LINES_MAX = 1000        # lines of one answer at most (the ring of an instance holds 500)
+PATH_MAX = 4096             # characters of a path argument
+CONF_MAX_BYTES = 1024 * 1024
+INST_MAX_BYTES = 16 * 1024  # an instance config in its wire form (ext.dw_check)
+INST_LIST_MAX = 64          # items of a list in it (extra_args, restart_backoff)
+AUDIO_TIMEOUT_S = 3.0
+AUDIO_OUT_MAX = 64 * 1024   # bytes of 'arecord -l' output read
+AUDIO_LINES_MAX = 512
+AUDIO_DEVICES_MAX = 64
+AUDIO_CACHE_S = 5.0
 
 
 def _cfg():
@@ -96,3 +124,189 @@ def _end_leftover(core, name, pid):
     result = _instance_of(core, name).end_leftover(name, pid)
     if result != 'ended':
         raise JobFailed(f'leftover of {name} not ended: {result}')
+
+
+# ------------------------------------------------------------------ Dire Wolf page (CONFIG-94/95/97)
+def _reason_only(text: str) -> str:
+    """ a check text without a path or OS error behind the reason ('exe: file not found: /x' -> 'exe: file not
+        found'): the answer never names a resolved path, a folder or file contents """
+    text = str(text)
+    out = re.sub(r":\s*(?:/|~|[A-Za-z]:[\\/]|\\\\|\[Errno).*$", '', text).strip()
+    if out != text and ' ' not in out:          # 'exe: [Errno 13] ...' -> 'exe: not readable'
+        out += ': not readable'
+    return out[:300]
+
+
+def _read_conf_plain(path: str):
+    """ (text, reason): only a plain file (no link, no folder, no FIFO), at most CONF_MAX_BYTES """
+    try:
+        st = os.lstat(path)
+    except FileNotFoundError:
+        return None, 'not found'
+    except OSError:
+        return None, 'not readable'
+    if stat.S_ISLNK(st.st_mode):
+        return None, 'a link, not a file'
+    if not stat.S_ISREG(st.st_mode):
+        return None, 'not a plain file'
+    if st.st_size > CONF_MAX_BYTES:
+        return None, 'too large'
+    flags = os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_NONBLOCK', 0)
+    try:
+        fd = os.open(path, flags)
+    except OSError:
+        return None, 'not readable'
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):      # swapped after the lstat
+            return None, 'not a plain file'
+        with os.fdopen(fd, 'rb') as f:
+            fd = -1
+            data = f.read(CONF_MAX_BYTES + 1)
+    except OSError:
+        return None, 'not readable'
+    finally:
+        if fd >= 0:
+            os.close(fd)
+    if len(data) > CONF_MAX_BYTES:
+        return None, 'too large'
+    return data.decode('utf-8', errors='replace'), ''
+
+
+def _check_path(path) -> str:
+    if not path or len(path) > PATH_MAX or '\x00' in path:
+        raise ValueError(f'path: 1..{PATH_MAX} characters')
+    if not os.path.isabs(path):
+        raise ValueError('path: absolute path required')
+    return path
+
+
+@query('ext.dw_conf', role='admin', args={'path': str}, slow=True, local_only=True)
+def _dw_conf(core, path):
+    """ the parts of an own direwolf.conf the Dire Wolf page shows: {ok, error, kiss_port, kiss_ports,
+        kiss_disabled, agw_port, channels, conf_channels, gpio_pins, warnings}. error: the reason only. """
+    from core.ext_process import direwolf_gen as dwg
+    _check_path(path)
+    text, reason = _read_conf_plain(path)
+    if text is None:
+        return {'ok': False, 'error': f'direwolf.conf {reason}'}
+    info = dwg.parse_conf(text)
+    return {'ok': True, 'error': '',
+            'kiss_port': info.kiss_port, 'kiss_ports': [[p, c] for p, c in info.kiss_ports][:64],
+            'kiss_disabled': bool(info.kiss_disabled), 'agw_port': info.agw_port,
+            'channels': list(info.channels)[:64], 'conf_channels': sorted(dwg.conf_channels(text))[:64],
+            'gpio_pins': [[c, p, n] for c, p, n in info.gpio_pins][:64],
+            'tx_keywords': [[k, n] for k, n in info.tx_keywords][:64],
+            'warnings': [_reason_only(w) for w in info.warnings()][:64]}
+
+
+@query('ext.dw_env', role='admin', local_only=True)
+def _dw_env(core):
+    """ what the core's computer offers: PTT types (GPIO only on Linux) and its platform """
+    from core.ext_process import direwolf_gen as dwg
+    return {'ptt_types': list(dwg.ptt_types()), 'platform': str(sys.platform)}
+
+
+def _check_inst(inst) -> dict:
+    """ strict types and size of an instance config from the page (ext.dw_check) """
+    from core.ext_process import direwolf_gen as dwg
+    from core.ui_port.wire import dumps
+    if not isinstance(inst, dict):
+        raise ValueError('inst: dict required')
+    try:
+        size = len(dumps(inst).encode('utf-8'))
+    except (TypeError, ValueError):
+        raise ValueError('inst: not plain data') from None
+    if size > INST_MAX_BYTES:
+        raise ValueError(f'inst: at most {INST_MAX_BYTES} bytes')
+    base = dwg.new_instance_cfg()
+    unknown = sorted(set(inst) - set(base))
+    if unknown:
+        raise ValueError(f"inst: unknown key(s) {', '.join(map(str, unknown))[:200]}")
+    for key, value in inst.items():
+        default = base[key]
+        if isinstance(default, bool):
+            ok = isinstance(value, bool)
+        elif isinstance(default, (int, float)):
+            ok = isinstance(value, (int, float)) and not isinstance(value, bool)
+        elif isinstance(default, (list, tuple)):
+            ok = isinstance(value, (list, tuple)) and len(value) <= INST_LIST_MAX
+        elif isinstance(default, dict):
+            ok = isinstance(value, dict) and len(value) <= INST_LIST_MAX
+        else:
+            ok = isinstance(value, str) and len(value) <= PATH_MAX
+        if not ok:
+            raise ValueError(f'inst: {key}: wrong type or too large')
+    return dict(base, **inst)
+
+
+@query('ext.dw_check', role='admin', args={'inst': dict}, slow=True, local_only=True)
+def _dw_check(core, inst):
+    """ the checks of the instance with its files on this computer: {errors, warnings}, each the reason only """
+    from core.ext_process import direwolf as dw
+    cfg = _check_inst(inst)
+    errors, warnings, _info = dw.check_instance_cfg(cfg, check_files=True)
+    return {'errors': [_reason_only(t) for t in errors][:64], 'warnings': [_reason_only(t) for t in warnings][:64]}
+
+
+class _AudioScan:
+    """ one 'arecord -l' at a time; its answer is kept AUDIO_CACHE_S """
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.at = 0.0
+        self.answer = None
+
+
+_AUDIO = {}
+
+
+def _audio_scan() -> _AudioScan:
+    return _AUDIO.get('scan') or _AUDIO.setdefault('scan', _AudioScan())
+
+
+def _bounded_run(argv, **_kw):
+    """ subprocess.run for list_audio_devices: fixed options, no shell, time limit. At most AUDIO_OUT_MAX bytes are
+        read (SECURITY-296 KANN): a tool that prints more or does not end in time is killed. """
+    proc = subprocess.Popen(list(argv), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL,
+                            shell=False)
+    got = []
+    reader = threading.Thread(target=lambda: got.append(proc.stdout.read(AUDIO_OUT_MAX)), name='DwAudioRead',
+                              daemon=True)
+    try:
+        reader.start()
+        reader.join(AUDIO_TIMEOUT_S)
+        if reader.is_alive():
+            raise subprocess.TimeoutExpired(list(argv), AUDIO_TIMEOUT_S)
+        try:
+            proc.wait(timeout=0.5)
+        except subprocess.TimeoutExpired:
+            pass                            # more output than read, or slow to end: killed below
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+        reader.join(1.0)
+        proc.stdout.close()
+    out = got[0] if got else b''
+    return subprocess.CompletedProcess(list(argv), proc.returncode,
+                                       stdout=b'\n'.join(out.splitlines()[:AUDIO_LINES_MAX]))
+
+
+@query('ext.dw_audio', role='admin', slow=True, local_only=True)
+def _dw_audio(core):
+    """ capture devices of the core's computer: {devices: [[device, label]], error: '' | 'not_found' | 'failed'} """
+    from core.ext_process import direwolf_conf as dwc
+    scan = _audio_scan()
+    if not scan.lock.acquire(timeout=AUDIO_TIMEOUT_S + 2.0):
+        raise JobFailed('ext.dw_audio: another scan is still running')
+    try:
+        now = time.monotonic()
+        if scan.answer is not None and now - scan.at < AUDIO_CACHE_S:
+            return scan.answer
+        devices, error = dwc.list_audio_devices(run=_bounded_run, which=shutil.which, timeout=AUDIO_TIMEOUT_S,
+                                                tool='arecord')
+        scan.answer = {'devices': [[str(d)[:128], str(label)[:200]] for d, label in devices][:AUDIO_DEVICES_MAX],
+                       'error': error}
+        scan.at = time.monotonic()
+        return scan.answer
+    finally:
+        scan.lock.release()

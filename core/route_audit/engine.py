@@ -19,6 +19,10 @@ from core.route_audit import rules as rl
 
 THROTTLE_S = 300.0
 HIDE_DAYS = 30
+# route_audit_cfg is written by two ways: the hidden suggestions (save of get_engine) and the thresholds
+# (core/routing/admin.audit_set / audit_store). Each reads, merges and sets the whole section - under this lock,
+# so neither loses the other's change (SECURITY>NETROM-21 K2)
+CFG_LOCK = threading.RLock()
 HIDDEN_MAX = 2000
 AREA = 'routes'
 
@@ -183,9 +187,10 @@ def get_engine(hub):
                     return dict((POPT_CFG.get_CFG_by_key('route_audit_cfg') or {}).get('hidden') or {})
 
                 def save(hidden):
-                    cur = dict(POPT_CFG.get_CFG_by_key('route_audit_cfg') or {})
-                    cur['hidden'] = hidden
-                    POPT_CFG.set_CFG_by_key('route_audit_cfg', cur)
+                    with CFG_LOCK:
+                        cur = dict(POPT_CFG.get_CFG_by_key('route_audit_cfg') or {})
+                        cur['hidden'] = hidden
+                        POPT_CFG.set_CFG_by_key('route_audit_cfg', cur)
         except ImportError:
             pass                                    # tree without the config: memory only
         engine = RouteAuditEngine(hub, cfg, load=load, save=save)

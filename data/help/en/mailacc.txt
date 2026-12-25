@@ -1,10 +1,10 @@
 # PoPT CLI help (mailacc, en) - lines <= 79 characters, see data/help/README.txt
-@short Mail access (POP3) of a user on/off (Sysop)
+@short Mail access (POP3 and NNTP) of a user on/off (Sysop)
 @syntax MAILACC <call> ON|OFF
 @see MAILSRV, MAILPW
-Without mail access a user cannot log in to the POP3 server, also not with
-the right mail password. OFF ends the running sessions of the user at once,
-without removing mails marked deleted.
+Without mail access a user cannot log in to the POP3 or the NNTP server,
+also not with the right mail password. OFF ends the running sessions of the
+user at once, without removing mails marked deleted.
 SYS login only.
 Example:
   MAILACC MD1XYZ ON

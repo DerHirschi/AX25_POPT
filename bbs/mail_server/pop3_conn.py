@@ -2,7 +2,8 @@
 One POP3 connection without a socket (doc/protokolle/bbs_pop3.md 2.2, 3.4, 4, 5, 6.2): bytes in, bytes out.
 Lines and their limits, the first-line check, PIPELINING in order, the 1 s PASS delay as a timer, idle and
 session timeouts, STLS (input read before the handshake is dropped), revocation and shutdown. The command logic
-is pop3_session.Pop3Session. Tk-free, standard library only.
+is pop3_session.Pop3Session. Tk-free, standard library only. NNTP (nntp_conn.NntpConn) is the same class with
+its own protocol module, line length and name (class attributes PROTO, LINE_MAX, NAME).
 
 The server (pop3_server) runs every connection in its worker thread; tests run it directly:
 
@@ -36,6 +37,11 @@ E_TIMEOUT = b'-ERR [SYS/TEMP] timeout\r\n'
 
 
 class Pop3Conn:
+    PROTO = ps                  # the session module: Session class, states, the E_* answers
+    NAME = 'POP3'
+    LINE_MAX = LINE_MAX
+    E_TIMEOUT = E_TIMEOUT
+
     def __init__(self, ctx, ip: str, port: int = 0, send=None, close=None, start_tls=None, call_later=None,
                  clock=None):
         self.ctx = ctx
@@ -46,7 +52,7 @@ class Pop3Conn:
         self._start_tls_cb = start_tls
         self._call_later = call_later
         self._clock = clock or getattr(ctx, 'clock', None) or time.time
-        self.session = ps.Pop3Session(ctx, self.ip)
+        self.session = self.PROTO.Session(ctx, self.ip)
         self.inbuf = b''
         self.lines = deque()
         self.skipping = False           # dropping the rest of a too long line
@@ -66,12 +72,12 @@ class Pop3Conn:
     # ------------------------------------------------------------------ state
     @property
     def state(self) -> str:
-        return ps.CLOSED if self.closed else self.session.state
+        return self.PROTO.CLOSED if self.closed else self.session.state
 
     @property
     def backlog(self) -> int:
         """ lines and bytes not answered yet: the server reads no more while it is high """
-        return len(self.lines) * LINE_MAX + len(self.inbuf)
+        return len(self.lines) * self.LINE_MAX + len(self.inbuf)
 
     @property
     def wants_input(self) -> bool:
@@ -102,14 +108,14 @@ class Pop3Conn:
         now = self._clock() if now is None else now
         if self.waiting is not None:
             return
-        trans = self.session.state == ps.TRANSACTION
+        trans = self.session.state == self.PROTO.TRANSACTION
         idle = float(self.ctx.cfg.get('idle_trans' if trans else 'idle_auth', 600 if trans else 60))
         # L4b (KOORDINATION>BBS-136): the limits hold while waiting for the TLS handshake too; then the line is in
         # the middle of a handshake, so it is closed without the plain -ERR
         if now - self.last > idle or now - self.started > SESSION_MAX:
             self._time_up('timeout')
             return
-        if self.session.state == ps.AUTHORIZATION and now - self.started > max(AUTH_MAX, idle):
+        if self.session.state == self.PROTO.AUTHORIZATION and now - self.started > max(AUTH_MAX, idle):
             self._time_up('auth_deadline')
             return
         if self.tls_wait:
@@ -123,7 +129,7 @@ class Pop3Conn:
 
     def _time_up(self, reason: str):
         if not self.tls_wait:
-            self._send(E_TIMEOUT)
+            self._send(self.E_TIMEOUT)
         self._close(reason)
 
     def tls_ready(self):
@@ -146,7 +152,7 @@ class Pop3Conn:
             return
         self.lines.clear()
         self._cancel_wait()
-        self._send(ps.E_REVOKED)
+        self._send(self.PROTO.E_REVOKED)
         self._close('revoked')
 
     def shutdown(self):
@@ -155,7 +161,7 @@ class Pop3Conn:
             return
         self.lines.clear()
         self._cancel_wait()
-        self._send(ps.E_SHUTDOWN)
+        self._send(self.PROTO.E_SHUTDOWN)
         self._close('shutdown')
 
     # ------------------------------------------------------------------ lines
@@ -171,14 +177,14 @@ class Pop3Conn:
                 self.skipping = False
                 continue
             if pos < 0:
-                if len(self.inbuf) >= LINE_MAX:
+                if len(self.inbuf) >= self.LINE_MAX:
                     self.inbuf = b''
                     self.skipping = True
                     if not self._long_line():
                         return False
                 return True
             raw, self.inbuf = self.inbuf[:pos + 1], self.inbuf[pos + 1:]
-            if len(raw) > LINE_MAX:
+            if len(raw) > self.LINE_MAX:
                 if not self._long_line():
                     return False
                 continue
@@ -198,7 +204,7 @@ class Pop3Conn:
         self.long_lines += 1
         self.first = False
         if self.long_lines >= LONG_LINES_MAX:
-            self._send(ps.E_LONG)
+            self._send(self.PROTO.E_LONG)
             self._close('long_lines')
             return False
         if self.waiting is None and not self.lines:
@@ -255,7 +261,7 @@ class Pop3Conn:
             self._send_cb(bytes(data))
         except Exception as ex:     # noqa: BLE001 - the connection is gone: ends only this session
             log_throttled(logger, logging.WARNING, ('pop3_send', type(ex).__name__),
-                          f'POP3: send failed ({type(ex).__name__}), session closed')
+                          f'{self.NAME}: send failed ({type(ex).__name__}), session closed')
             self._close('closed')
             return
         sec.count(self.ip, tx=len(data))
@@ -280,6 +286,6 @@ class Pop3Conn:
             self.session.end(reason)
         except Exception as ex:     # noqa: BLE001 - the lock is freed in end() first
             log_throttled(logger, logging.ERROR, ('pop3_end', type(ex).__name__),
-                          f'POP3: session end failed ({type(ex).__name__})')
+                          f'{self.NAME}: session end failed ({type(ex).__name__})')
         if self._close_cb is not None:
             self._close_cb()

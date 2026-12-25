@@ -229,6 +229,26 @@ class TestMeshPortTab(unittest.TestCase):
         self.assertTrue(self.setting['parm_meshcore']['bridge_console'])
         self.assertEqual(self.setting['parm_PortParm'], ('192.0.2.21', 5000))
 
+    def test_library_hint_from_the_core(self):
+        """ R59 CONFIG-93: whether the packages are there is the core's answer (mesh.library), not the GUI's Python """
+        import core.mesh_ui_port  # noqa: F401  (registers mesh.library)
+        self.switch_to_mesh()
+        view = self.tab._mesh_view
+        hint = view._library_hint
+        missing = (False, "python package 'meshtastic' not installed")
+        with patch('ax25.ax25_ports.mesh.link.library_available', return_value=missing):
+            view._vars['driver'].set(mesh_model.DRIVER_LIBRARY)
+            view._update_library_hint()
+        self.assertIn('meshtastic_install', hint.cget('text'))
+        self.assertIn('mesh.library', [name for name, _a in self.main.ui_client.queries])
+        with patch('ax25.ax25_ports.mesh.link.library_available', return_value=(True, '')):
+            view._update_library_hint()
+        self.assertEqual(hint.cget('text'), '')                            # counter-check: installed
+        with patch('ax25.ax25_ports.mesh.link.library_available', return_value=missing), \
+                patch('gui.settings.port_settings.mesh_views.core_link.query', return_value=None):
+            view._update_library_hint()
+        self.assertEqual(hint.cget('text'), '')                            # no core: nothing to say about it
+
     def test_errors_shown(self):
         self.switch_to_mesh()
         self.tab._vars['param1'].set('')

@@ -15,7 +15,7 @@ from unittest import mock
 from cfg.constant import LANG_IND
 from cfg.popt_config import POPT_CFG
 from cfg_tmpdir import TmpDataDirMixin
-import UserDB.UserDBmain  # noqa: F401  the USER_DB singleton loads here, not in a test's temp dir
+import UserDB.UserDBmain, userdb_boot  # noqa: F401  the USER_DB singleton loads here, not in a test's temp dir
 
 FACTORS = (1.0, 1.1)
 LANGS = range(len(LANG_IND))

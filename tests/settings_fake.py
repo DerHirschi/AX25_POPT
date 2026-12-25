@@ -5,6 +5,8 @@
                                  core's own query and command handlers on a stub core with core_attrs at once, its
                                  collector keeps the waiting answers (job_waiters, result_waiters; a slow query's
                                  answer waits like a command result)
+* station_texts_over_core(test, data_dir, calls)   the station page's text files (stat.texts / stat.texts_save)
+                                 handled at once by the core's own functions on data_dir/u/<CALL>/
 * answer_jobs(win, ok, error)    the job_done answers of the core: what TkUiCollector.drain does in the Tk thread;
                                  a command with a result (command(result=True)) answers with what its handler gave
 
@@ -79,3 +81,30 @@ def gpio_settings_win(gpio, errors=None, cfg=None):
             return SettingsMain.gpio_state(win)
     win.gpio_state = gpio_state
     return win
+
+
+def station_texts_over_core(test, data_dir: str, calls):
+    """ R58 (CONFIG-87 C3): the station tab reads its texts with stat.texts and sends them with stat.texts_save
+    after the config - here both run at once in the core's own functions, on data_dir + '/u/<CALL>/' """
+    from unittest.mock import patch
+    import core.station_text_ui_port as st
+    from core.ui_port.queries import QUERIES
+    from gui.settings import core_link
+    from gui.settings.guiStationSettings import StatSetTab
+
+    def query(win, name, /, **args):
+        return QUERIES[name].fnc(None, **args) if name == 'stat.texts' else orig_query(win, name, **args)
+
+    def send(tab, _tx, call):
+        if tab._writes or tab._deletes:
+            st.save_texts(call, dict(tab._writes), list(tab._deletes))
+            tab._writes, tab._deletes = {}, []
+
+    orig_query = core_link.query
+    for p in (patch('cfg.constant.CFG_data_path', data_dir.rstrip('/') + '/'),
+              patch('cfg.constant.CFG_usertxt_path', 'u/'),
+              patch('cfg.popt_config.POPT_CFG.get_stat_CFG_keys', return_value=list(calls)),
+              patch.object(core_link, 'query', query),
+              patch.object(StatSetTab, '_send_texts', send)):
+        p.start()
+        test.addCleanup(p.stop)

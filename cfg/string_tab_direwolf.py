@@ -33,6 +33,11 @@ _DE_EN = {
     'dw_hint_local': ('Pfade gibt es nur hier lokal, nie über Fernzugriff. PoPT ändert die direwolf.conf nicht.',
                       'Paths are only set here locally, never remotely. PoPT does not change the direwolf.conf.'),
     'dw_hint_no_conf': ('Keine direwolf.conf gewählt.', 'No direwolf.conf chosen.'),
+    'dw_hint_conf_wait': ('direwolf.conf wird geprüft …', 'Checking the direwolf.conf …'),
+    'dw_hint_conf_unchecked': ('Ohne Verbindung zum Kern: direwolf.conf nicht geprüft.',
+                               'No connection to the core: direwolf.conf not checked.'),
+    'dw_hint_files_unchecked': ('Ohne Kern: Programm und Dateien ungeprüft.',
+                                'No core: program and files not checked.'),
     'dw_hint_kissport': ('KISS-Port laut direwolf.conf: {}', 'KISS port in direwolf.conf: {}'),
     'dw_hint_channels': ('direwolf.conf hat die Funkkanäle {}: je Kanal ein eigener Port mit diesem KISS-Port und '
                          'seinem KISS-Kanal (KISS-Einstellungen des Ports).',

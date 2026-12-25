@@ -9,6 +9,7 @@ import time
 import tkinter as tk
 import unittest
 from types import SimpleNamespace
+from unittest import mock
 
 from core.route_audit import rules as rl
 from bbs.bbs_submit import is_call
@@ -350,6 +351,111 @@ class TestFacade(unittest.TestCase):
             self.q(scope='')
 
 
+class TestFacadeR58(unittest.TestCase):
+    """ R58 (NETROM-128): only_ids for preview/send, routeaudit.hide / unhide - with counter-cases """
+
+    def setUp(self):
+        self.core = facade_core(self)
+        self.sugs = list(suggestions())
+        self.ids = [s.id for s in self.sugs]
+
+    def preview(self, **args):
+        end = time.monotonic() + 5.0
+        while time.monotonic() < end:
+            got = _ra_port._preview(self.core, args.pop('scope', 'all'), args.get('only_ids'))
+            if got['value'] is not None:
+                return got['value']
+            time.sleep(0.02)
+        self.fail('no preview')
+
+    def test_only_ids(self):
+        self.preview()                                          # suggestions computed
+        everything = {r['box'] for r in self.preview()}
+        one = [i for i in self.ids if i.endswith('MD5BBE')][:1]
+        self.assertEqual({r['box'] for r in self.preview(only_ids=one)}, {'MD5BBE'})
+        self.assertGreater(len(everything), 1)                  # without only_ids as before
+        for bad in ([], ['x'] * 51, [5], ['no-such-id'], one + ['no-such-id']):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                _ra_port._preview(self.core, 'all', bad)
+        with self.assertRaises(ValueError):                     # send refuses the whole call as well
+            _ra_port._send(self.core, ['MD5BBE'], 'all', one + ['no-such-id'])
+        self.assertEqual(self.core.bbs.sent, [])
+
+    def test_hide_unhide(self):
+        calls = []
+        state = {'hidden': []}
+        engine = SimpleNamespace(
+            suggestions=lambda force=False, with_hidden=False: {
+                'open': [s for s in self.sugs if s.id not in state['hidden']],
+                'hidden': [s for s in self.sugs if s.id in state['hidden']]},
+            hide=lambda sug, days: calls.append(('hide', sug.id, days)) or state['hidden'].append(sug.id) or True,
+            unhide=lambda sid: calls.append(('unhide', sid)) or state['hidden'].remove(sid) or True)
+        self.core.get_statistics().route_audit = engine
+        sid = self.ids[0]
+        with self.assertLogs('PoPT', 'INFO') as log:
+            _ra_port._hide(self.core, sid, 7)
+        self.assertIn(sid, log.output[0])
+        for args in ((sid, 7), ('no-such-id', 7), (self.ids[1], 0), (self.ids[1], 366), (self.ids[1], True),
+                     (self.ids[1], '7'), ('', 7)):
+            with self.subTest(args=args), self.assertRaises(ValueError):
+                _ra_port._hide(self.core, *args)                # already hidden, unknown, days out of range
+        with self.assertRaises(ValueError):
+            _ra_port._unhide(self.core, self.ids[1])            # not hidden
+        _ra_port._unhide(self.core, sid)
+        self.assertEqual(calls, [('hide', sid, 7), ('unhide', sid)])
+        from core.ui_port.commands import COMMANDS
+        self.assertEqual({COMMANDS[n].role for n in ('routeaudit.hide', 'routeaudit.unhide')}, {'admin'})
+        self.assertTrue(all(COMMANDS[n].local_only for n in ('routeaudit.hide', 'routeaudit.unhide')))
+
+
+class TestKann(unittest.TestCase):
+    """ SECURITY>NETROM-21: K1 hold period per box for reports by hand, K2 one lock for route_audit_cfg """
+
+    def setUp(self):
+        self.core = facade_core(self)
+        end = time.monotonic() + 5.0
+        while _ra_port._preview(self.core, 'all', None)['value'] is None and time.monotonic() < end:
+            time.sleep(0.02)
+        self.ids = [s.id for s in suggestions() if s.id.endswith('MD5BBE')]
+
+    def test_k1_box_hold_period(self):
+        from core.ui_port.jobs import JobFailed
+        _ra_port._send(self.core, ['MD5BBE'], 'all')
+        self.assertEqual(len(self.core.bbs.sent), 1)
+        for args in ((['MD5BBE'], 'all'), (['MD5BBE'], 'all', self.ids[:1])):     # again, or split by only_ids
+            with self.subTest(args=args), self.assertRaisesRegex(JobFailed, 'recently sent'):
+                _ra_port._send(self.core, *args)
+        self.assertEqual(len(self.core.bbs.sent), 1)
+        later = time.time() + _ra_port.MANUAL_GAP_S + 1
+        with mock.patch('core.route_audit.ui_port.time.time', return_value=later):
+            _ra_port._send(self.core, ['MD5BBE'], 'all')
+        self.assertEqual(len(self.core.bbs.sent), 2)
+        self.assertEqual(_ra_port.MANUAL_GAP_S, 3600.0)
+
+    def test_k2_one_lock_for_both_ways(self):
+        from core.route_audit import engine as ra_engine
+        from core.routing import admin
+        store = {'route_audit_cfg': {}}
+        cfg = SimpleNamespace(get_CFG_by_key=lambda key: store[key],
+                              set_CFG_by_key=lambda key, value: store.__setitem__(key, value),
+                              save_MAIN_CFG_to_file=lambda: None)
+        hub = SimpleNamespace(route_audit=None)
+        with mock.patch('cfg.popt_config.POPT_CFG', cfg):
+            engine = ra_engine.get_engine(hub)
+            for name, work in (('audit_store', lambda: admin.audit_store({'window_days': 11})),
+                               ('hidden save', lambda: engine._save({'s1': [9e9, 'sig']}))):
+                with self.subTest(name):
+                    done = threading.Event()
+                    with ra_engine.CFG_LOCK:
+                        th = threading.Thread(target=lambda: (work(), done.set()), daemon=True)
+                        th.start()
+                        self.assertFalse(done.wait(0.3), f'{name} wrote while the lock was held')
+                    self.assertTrue(done.wait(5.0))
+                    th.join(5.0)
+        self.assertEqual(store['route_audit_cfg']['window_days'], 11)       # neither lost the other's change
+        self.assertIn('s1', store['route_audit_cfg']['hidden'])
+
+
 class TestDialog(TmpStore):
     def setUp(self):
         super().setUp()
@@ -361,20 +467,43 @@ class TestDialog(TmpStore):
         self.addCleanup(self.root.destroy)
 
     def dialog(self, chosen='', bbs=None, cfg=None):
+        """ the dialog over the real facade handlers (routeaudit.report_preview / report_send, R58) """
         from cfg.string_tab_stat import STR_TABLE_STAT
         from gui.route_audit.report_dlg import ReportDialog
         popt_cfg = SimpleNamespace(store=dict(cfg or {}))
         popt_cfg.get_CFG_by_key = lambda key: popt_cfg.store
         popt_cfg.set_CFG_by_key = lambda key, val: popt_cfg.store.update(val)
-        dlg = ReportDialog(self.root, lambda k: STR_TABLE_STAT[k][1], suggestions(), chosen,
-                           bbs=bbs if bbs is not None else FakeBBS(), userdb=FakeUserDB(), popt_cfg=popt_cfg,
-                           store=self.store)
+        core = facade_core(self)
+        core.route_audit_report_store = self.store
+        core.bbs = bbs if bbs is not None else FakeBBS()
+        self.asked = []
+
+        def preview(only_ids):
+            self.asked.append(only_ids)
+            end = time.monotonic() + 5.0
+            while True:
+                got = _ra_port._preview(core, 'all', only_ids)
+                if got['value'] is not None or time.monotonic() > end:
+                    return got
+                time.sleep(0.02)
+
+        def send(boxes, only_ids, done):
+            try:
+                _ra_port._send(core, boxes, 'all', only_ids)
+            except Exception as ex:     # noqa: BLE001  as the job_done of the facade
+                done(False, str(ex))
+                return 1
+            done(True)
+            return 1
+        dlg = ReportDialog(self.root, lambda k: STR_TABLE_STAT[k][1], chosen, popt_cfg=popt_cfg,
+                           preview=preview, send=send)
         dlg.update_idletasks()
         return dlg, popt_cfg
 
     def test_preview_scope_and_fit(self):
         dlg, _cfg = self.dialog(chosen='B4|bbs|MD5BBE')
         self.assertEqual(dlg.scope_var.get(), 'row')
+        self.assertEqual(self.asked[0], ['B4|bbs|MD5BBE'])      # the marked row as only_ids
         self.assertEqual(dlg.box_list.get(0, tk.END), ('MD5BBE',))
         self.assertIn('SYSOP@MD5BBE', dlg.info.cget('text'))
         self.assertIn('Hallo Sysop von MD5BBE', dlg.preview.get('1.0', tk.END))
@@ -399,6 +528,7 @@ class TestDialog(TmpStore):
         self.assertEqual(len(bbs.sent), 1)
         self.assertIn('SYSOP@', asked[0])
         self.assertIn('1', dlg.status.cget('text'))
+        self.assertEqual(self.asked[0], None)                   # scope 'all': without only_ids
 
     def test_no_bbs_no_send(self):
         dlg, _cfg = self.dialog(bbs=SimpleNamespace(get_pms_cfg=lambda: {}))

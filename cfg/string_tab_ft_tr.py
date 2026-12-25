@@ -800,6 +800,17 @@ _TR_FT = {
         'Не вибрано підключений канал – спершу підключіться.',
         'Ningún canal conectado elegido – conecte primero.',
     ),
+    'ft_send_failed': (
+        'De bestanden zijn niet verzonden: {}',
+        "Les fichiers n'ont pas été envoyés : {}",
+        'Soubory nebyly odeslány: {}',
+        'Pliki nie zostały wysłane: {}',
+        'Os ficheiros não foram enviados: {}',
+        'I file non sono stati inviati: {}',
+        'Файлы не отправлены: {}',
+        'Файли не надіслано: {}',
+        'Los archivos no se enviaron: {}',
+    ),
     'ft_send_link_gone': (
         'De verbinding bestaat niet meer – de bestanden zijn niet verzonden.',
         "La connexion n'existe plus – les fichiers n'ont pas été envoyés.",

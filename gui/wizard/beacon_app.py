@@ -9,7 +9,7 @@ Only one beacon wizard at a time.
 """
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
-from core.wizard import beacon_wizard
+import core.wizard.beacon_wizard as beacon_wizard
 from core.wizard.model import WizardRun
 from gui.wizard.core_link import link, ui_client
 from gui.wizard.tk_wizard import WizardWindow

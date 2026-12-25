@@ -8,7 +8,7 @@ Only one port wizard at a time.
 """
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
-from core.wizard import port_wizard
+import core.wizard.port_wizard as port_wizard
 from core.wizard.model import WizardRun
 from gui.wizard.core_link import link, ui_client
 from gui.wizard.tk_wizard import WizardWindow

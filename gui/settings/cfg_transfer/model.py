@@ -13,7 +13,7 @@ Import form:  {'selected': {name: bool}, 'modes': {name: 'merge'|'replace'}}
 import datetime
 import re
 
-from cfg import cfg_transfer as T
+import cfg.cfg_transfer_const as T
 
 MAX_DETAIL_LINES = 40
 CHANGE_SYMBOL = {'added': '+', 'removed': '-', 'changed': '~'}

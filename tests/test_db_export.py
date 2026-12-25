@@ -149,8 +149,8 @@ class TestRoundTrip(ExportBase):
                 while not stop.is_set():
                     conn.execute("INSERT INTO net_seen_day (day, callsign, src, port_id, n, first_ts, last_ts) "
                                  "VALUES ('2026-12-23', 'MD1W', 'MH', ?, 1, ?, ?);", (written[0], T0, T0))
+                    written[0] += 1     # counted before the commit: a row the snapshot sees is always counted
                     conn.commit()
-                    written[0] += 1
             finally:
                 conn.close()
 

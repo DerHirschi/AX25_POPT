@@ -3,7 +3,7 @@ local only; name and @-route are the User-DB fields; old files read as 'not in t
 import unittest
 
 from cfg_tmpdir import TmpDataDirMixin
-import UserDB.UserDBmain  # noqa: F401  the USER_DB singleton loads here, not in a test's temp dir
+import UserDB.UserDBmain, userdb_boot  # noqa: F401  the USER_DB singleton loads here, not in a test's temp dir
 from UserDB import addressbook as ab
 
 

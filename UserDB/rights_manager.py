@@ -4,15 +4,76 @@ import logging
 
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
-from cfg.popt_config import POPT_CFG
 from fnc.ax25_fnc import call_tuple_fm_call_str
-from cli.cli_const import CLI_DEF_CMD_SYSOP, CLI_DEF_CMD_NODE, CLI_DEF_CMD_BOX, CLI_DEF_CMD_MCAST, CLI_DEF_CMD_CONV, \
-    CLI_DEF_CMD_BASIC
 from cfg.constant import CLI_TYP_SYSOP, CLI_TYP_NODE, CLI_TYP_BOX, CLI_TYP_CONVERSE, CLI_TYP_MCAST
 from core.rights import Right, RightsRegistry, Policy, shared_registry, make_identity, with_login, CAPS
 from core.rights.caps import Cap, TELNET_GUEST_DENY, NO_CAPS
 from core.rights.legacy import right_of, user_rights_from_legacy, role_tab_from_levels
-from core.security.remote_lock import is_remote_locked, refused as remote_lock_refused
+# the values the User-DB window needs: pure, in UserDB/rights_values.py (R58 USERDB-72); the names stay here
+from UserDB.rights_values import CUSTOM_CLI_RIGHTS, PRP_ADMIN_LEVEL, rights_to_store  # noqa: F401
+
+
+# == R59 (KOORDINATION>RECHTE-39): no state at import =============================================================
+# The config, the remote lock and the CLI lists load core runtime (cfg.popt_config, the package core.security):
+# they are imported at their first use. The old module names stay reachable through __getattr__ (readers,
+# mock.patch('UserDB.rights_manager.POPT_CFG') of the tests); code of this module never reads them bare - a bare
+# name does not reach __getattr__ (tests/test_rights_rm_pure_r59.py checks it).
+def _popt_cfg():
+    from cfg.popt_config import POPT_CFG
+    return POPT_CFG
+
+
+def _remote_lock(name: str):
+    from core.security import remote_lock
+    return getattr(remote_lock, name)
+
+
+def _cli_const(name: str):
+    from cli import cli_const
+    return getattr(cli_const, name)
+
+
+_LATE = {
+    'POPT_CFG': _popt_cfg,
+    'is_remote_locked': lambda: _remote_lock('is_remote_locked'),
+    'remote_lock_refused': lambda: _remote_lock('refused'),
+    'CLI_DEF_CMD_SYSOP': lambda: _cli_const('CLI_DEF_CMD_SYSOP'),
+    'CLI_DEF_CMD_NODE': lambda: _cli_const('CLI_DEF_CMD_NODE'),
+    'CLI_DEF_CMD_BOX': lambda: _cli_const('CLI_DEF_CMD_BOX'),
+    'CLI_DEF_CMD_MCAST': lambda: _cli_const('CLI_DEF_CMD_MCAST'),
+    'CLI_DEF_CMD_CONV': lambda: _cli_const('CLI_DEF_CMD_CONV'),
+    'CLI_DEF_CMD_BASIC': lambda: _cli_const('CLI_DEF_CMD_BASIC'),
+}
+_UNSET = object()
+
+
+def _late(name: str):
+    """ A name of _LATE: the value set on this module (a test's patch), else the late import """
+    value = globals().get(name, _UNSET)
+    if value is not _UNSET:
+        return value
+    return _LATE[name]()
+
+
+def _cfg():
+    return _late('POPT_CFG')
+
+
+def _default_db():
+    """ The process's User-DB: get_user_db() of UserDB.UserDBmain (made at its first use, USERDB-77); a USER_DB
+        set on that module (a test's patch) wins, like the old from-import """
+    from UserDB import UserDBmain
+    db = vars(UserDBmain).get('USER_DB', _UNSET)
+    return UserDBmain.get_user_db() if db is _UNSET else db
+
+
+def __getattr__(name: str):
+    if name in _LATE:
+        return _late(name)
+    if name == 'RIGHTS_LEVELS':
+        return _rights_levels()
+    raise AttributeError(f'module {__name__!r} has no attribute {name!r}')
+
 
 
 def save_soon(user_db):
@@ -48,7 +109,6 @@ PRP_NACK                = b'F'
 PRP_OPT_STATE_UPDATE    = 26 # State Update > PRP Einstellungen/Zustände ändern
 PRP_ADMIN_FNC           = 'prp_admin'  # PRP-Admin Funktion
 
-CUSTOM_CLI_RIGHTS = 2      # version of the routing/IP commands merged into custom rights
 # DEV-Rechte R4: the public checks of PRPRightsManager decide through core/rights (one decision for every
 # access path). False = the previous implementation (_legacy_*), kept until R13 for the comparison test.
 CORE_RIGHTS = True
@@ -104,22 +164,7 @@ def inherited_rights(user_db, call_str: str):
             return 'custom', rights
         if rights:
             return rights, None
-    return POPT_CFG.global_rights.get('default_level', 'basic'), None
-
-
-def rights_to_store(chosen, shown_inherited=None):
-    """ What the rights tab stores. shown_inherited: the inherited rights the tab showed for an entry without
-    own rights (level name or custom dict), else None. Saved unchanged -> None ('not set', follows the base
-    call / default level). R17b U-S1: any choice the sysop made is stored explicitly - also a level equal to
-    the inherited one, so a later raise of the base call does not raise the SSID silently. """
-    if shown_inherited is None:
-        return chosen
-    if isinstance(chosen, str) and isinstance(shown_inherited, str):
-        return None if chosen == shown_inherited else chosen
-    if isinstance(chosen, dict) and isinstance(shown_inherited, dict):
-        same = all(set(chosen.get(k, [])) == set(shown_inherited.get(k, [])) for k in ('no_login', 'with_login'))
-        return None if same else chosen
-    return chosen
+    return _cfg().global_rights.get('default_level', 'basic'), None
 
 
 def blocked_reason(call_str: str, user_db=None, global_rights=None) -> str:
@@ -131,13 +176,12 @@ def blocked_reason(call_str: str, user_db=None, global_rights=None) -> str:
         return ''
     base_call = _base_call_of(call)
     if global_rights is None:
-        global_rights = POPT_CFG.global_rights
+        global_rights = _cfg().global_rights
     block_list = [str(c).upper() for c in (global_rights.get('block_list') or [])]
     if call in block_list or base_call in block_list:
         return 'block_list'
     if user_db is None:
-        from UserDB.UserDBmain import USER_DB
-        user_db = USER_DB
+        user_db = _default_db()
     for key in (base_call, call):
         entry = user_db.get_entry(key, add_new=False)
         if entry and bool(getattr(entry, 'blocked', False)):
@@ -161,8 +205,7 @@ def gui_role_of(call_str: str, user_db=None, global_rights=None) -> str:
     """ L20: the sysop role of a station, '' = none. Only gui_role of the base call's entry, only while it has
     its own secret gui_pw_hash, never for a blocked station. Not taken from web_pw_hash/web_state or rights. """
     if user_db is None:
-        from UserDB.UserDBmain import USER_DB
-        user_db = USER_DB
+        user_db = _default_db()
     entry = user_db.get_entry(_base_call_of(call_str), add_new=False) if call_str else None
     if not entry:
         return ''
@@ -179,8 +222,7 @@ def check_gui_login(call_str: str, password: str, user_db=None, global_rights=No
     unknown call or a call without role). Never checks web_pw_hash, telnet or PRP passwords. """
     from ax25.ax25_ports.telnet.telnet_auth import verify_password, dummy_verify
     if user_db is None:
-        from UserDB.UserDBmain import USER_DB
-        user_db = USER_DB
+        user_db = _default_db()
     role = gui_role_of(call_str, user_db, global_rights)
     if not role:
         dummy_verify(password)
@@ -197,8 +239,7 @@ def set_gui_access(call_str: str, role: str, password: str = None, user_db=None,
     if role and role not in GUI_ROLES:
         return 'gui_err_role'
     if user_db is None:
-        from UserDB.UserDBmain import USER_DB
-        user_db = USER_DB
+        user_db = _default_db()
     entry = user_db.get_entry(_base_call_of(call_str), add_new=bool(role)) if call_str else None
     if not entry:
         return 'gui_err_call'
@@ -234,8 +275,7 @@ def get_gui_access(call_str: str, user_db=None) -> dict:
     window; None without a call or entry. 'pw_set': an own GUI password (hash) is stored - without it nobody can
     log in to System-Web with that role. Never returns the hash. """
     if user_db is None:
-        from UserDB.UserDBmain import USER_DB
-        user_db = USER_DB
+        user_db = _default_db()
     base = _base_call_of(call_str) if call_str else ''
     entry = user_db.get_entry(base, add_new=False) if base else None
     if not entry:
@@ -249,8 +289,7 @@ def clear_gui_password(call_str: str, user_db=None) -> str:
     """ Removes the own GUI password of the base call; the role stays (no System-Web login until a new
     password is set). '' = ok, else an error key. Local only (user DB window). """
     if user_db is None:
-        from UserDB.UserDBmain import USER_DB
-        user_db = USER_DB
+        user_db = _default_db()
     entry = user_db.get_entry(_base_call_of(call_str), add_new=False) if call_str else None
     if not entry:
         return 'gui_err_call'
@@ -289,13 +328,18 @@ def _factory_levels() -> tuple:
 
 # H3 (Lücken-Audit R42 Teil 4): levels a station can be given (factory; the telnet guest level is fixed and
 # belongs to no station). The sysop's own levels: known_rights_levels().
-RIGHTS_LEVELS = _factory_levels()
+# Computed at the first use (cfg.default_config is core runtime) and kept on the module.
+def _rights_levels() -> tuple:
+    levels = globals().get('RIGHTS_LEVELS')
+    if levels is None:
+        levels = globals().setdefault('RIGHTS_LEVELS', _factory_levels())
+    return levels
 
 
 def known_rights_levels() -> tuple:
     """ Levels of the current configuration a station can be given (factory and own ones, sorted) """
-    levels = POPT_CFG.right_level_tab
-    names = levels.keys() if isinstance(levels, dict) else RIGHTS_LEVELS
+    levels = _cfg().right_level_tab
+    names = levels.keys() if isinstance(levels, dict) else _rights_levels()
     return tuple(sorted(str(level) for level in names if level != TELNET_GUEST_LEVEL))
 
 
@@ -307,8 +351,7 @@ def set_rights_level(call_str: str, level: str, user_db=None, by: str = 'local')
     if level not in known_rights_levels():
         return 'rights_err_level'
     if user_db is None:
-        from UserDB.UserDBmain import USER_DB
-        user_db = USER_DB
+        user_db = _default_db()
     call = str(call_str or '').upper().strip()
     entry = user_db.get_entry(call, add_new=True, with_ssid=True) if call else None
     stored = getattr(user_db, 'db', {})
@@ -404,8 +447,7 @@ def set_custom_rights(call_str: str, no_login, with_login, user_db=None, by: str
     if set(no_login) & set(with_login):
         return 'rights_err_both'
     if user_db is None:
-        from UserDB.UserDBmain import USER_DB
-        user_db = USER_DB
+        user_db = _default_db()
     call = str(call_str or '').upper().strip()
     entry = user_db.get_entry(call, add_new=True, with_ssid=True) if call else None
     stored = getattr(user_db, 'db', {})
@@ -417,7 +459,7 @@ def set_custom_rights(call_str: str, no_login, with_login, user_db=None, by: str
         old_rights = custom if custom is not None else level
     old = old_rights if isinstance(old_rights, str) else 'custom'
     new = {'no_login': sorted(no_login), 'with_login': sorted(with_login), 'cli_rights': CUSTOM_CLI_RIGHTS}
-    levels = POPT_CFG.right_level_tab
+    levels = _cfg().right_level_tab
     taken = bool(rights_opened(new, old_rights, levels))       # anything less than before
     given = bool(rights_opened(old_rights, new, levels))       # anything more
     entry.rights = new
@@ -439,10 +481,9 @@ def rights_overview(user_db=None, global_rights=None, levels=None) -> dict:
     as plain data - never a password, hash or IP. Calls: only entries with something set (own rights, blocked,
     a password, telnet mode or System-Web role). Tk-free, never raises for a broken entry. """
     if user_db is None:
-        from UserDB.UserDBmain import USER_DB
-        user_db = USER_DB
-    glb = global_rights if isinstance(global_rights, dict) else POPT_CFG.global_rights
-    levels = levels if isinstance(levels, dict) else POPT_CFG.right_level_tab
+        user_db = _default_db()
+    glb = global_rights if isinstance(global_rights, dict) else _cfg().global_rights
+    levels = levels if isinstance(levels, dict) else _cfg().right_level_tab
     level_rows = []
     for name in sorted(levels if isinstance(levels, dict) else ()):
         table = levels.get(name) if isinstance(levels.get(name), dict) else {}
@@ -528,9 +569,7 @@ def merge_routing_cmds(rights: dict) -> bool:
 # N54 (user decision): 'all' in no_login never counts without login - there the station gets the
 # no_login list of this level instead ("like a user"); with the SYS/PRP login 'all' counts.
 NO_LOGIN_ALL_FALLBACK = 'basic'
-# N54: PRP admin only for the level 'admin' (or custom rights per call that name it / 'all'), never through
-# with_login or 'all' of another level, never automatically with the PRP login.
-PRP_ADMIN_LEVEL = 'admin'
+# N54: PRP admin only for the level PRP_ADMIN_LEVEL (UserDB/rights_values.py)
 
 
 def _as_list(value) -> list:
@@ -566,7 +605,21 @@ REMOTE_LOCK_PRP_FUNCTIONS = frozenset({'prp_admin', 'prp_log_dl', 'gui_rem_mon',
 def remote_control_locked() -> bool:
     """ True while remote control is locked; only asks core/security/remote_lock (which never raises and counts
     an error as locked). """
-    return is_remote_locked() is not False
+    try:
+        return _late('is_remote_locked')() is not False
+    except Exception as ex:     # R59 SECURITY-295: the late import (or the call) failed: locked, fail closed
+        log_throttled(logger, logging.WARNING, ('rights_remote_lock', type(ex).__name__),
+                      f"PoPT Rights: remote lock not readable ({type(ex).__name__}), counted as locked")
+        return True
+
+
+def _report_lock_refused(what: str, call_str: str) -> None:
+    """ Tell core/security/remote_lock about a refusal; an error of it never undoes the refusal """
+    try:
+        _late('remote_lock_refused')(what, call_str)
+    except Exception as ex:
+        log_throttled(logger, logging.WARNING, ('rights_remote_lock_report', type(ex).__name__),
+                      f"PoPT Rights: report of a remote lock refusal failed ({type(ex).__name__})")
 
 
 class PRPRightsManager:
@@ -599,7 +652,7 @@ class PRPRightsManager:
     @property
     def _predefined_levels(self):
         override = self.__dict__.get('_levels_override')
-        return POPT_CFG.right_level_tab if override is None else override
+        return _cfg().right_level_tab if override is None else override
 
     @_predefined_levels.setter
     def _predefined_levels(self, value):
@@ -608,7 +661,7 @@ class PRPRightsManager:
     @property
     def _global_rights(self):
         override = self.__dict__.get('_glb_override')
-        return POPT_CFG.global_rights if override is None else override
+        return _cfg().global_rights if override is None else override
 
     @_global_rights.setter
     def _global_rights(self, value):
@@ -644,8 +697,9 @@ class PRPRightsManager:
         """ PRP function (e.g. 'gui_rem_mon', 'prp_admin', a PRP state key) for the station on the PRP link.
         Remote lock: admin, log download and the remote monitors are refused (REMOTE_LOCK_PRP_FUNCTIONS). """
         if function in REMOTE_LOCK_PRP_FUNCTIONS and remote_control_locked():
-            remote_lock_refused(f'PRP function {function}', call_str)
+            # R59 SECURITY-295: refuse first, then report (the report cannot stop the refusal)
             self._send_denied_response(f"Function <{function}> refused: remote control is locked")
+            _report_lock_refused(f'PRP function {function}', call_str)
             return False
         if not CORE_RIGHTS:
             return self._legacy_is_function_allowed(call_str, function)
@@ -983,7 +1037,7 @@ class PRPRightsManager:
             return 'tn_err_call'
         old = access_state(entry)
         if password:
-            error = apply_password(entry, password, conv_time_DE_str())
+            error = apply_password(entry, password, conv_time_DE_str(), call=call_str)
             if error:
                 return error
         set_access(entry, mode)
@@ -1014,14 +1068,14 @@ class PRPRightsManager:
         user_value = self._get_user_prop(call_str, 'prp_handshake_always', None)
         if user_value is not None:
             return bool(user_value)
-        return bool(POPT_CFG.prp_cfg.get('handshake_always', False))
+        return bool(_cfg().prp_cfg.get('handshake_always', False))
 
     def get_prp_cli_esc_always(self, call_str: str):
         """User-Override vor globaler PRP-Option."""
         user_value = self._get_user_prop(call_str, 'prp_cli_esc_always', None)
         if user_value is not None:
             return bool(user_value)
-        return bool(POPT_CFG.prp_cfg.get('cli_esc_always', True))
+        return bool(_cfg().prp_cfg.get('cli_esc_always', True))
 
     def get_prp_auto_login(self, call_str: str):
         """PRP-Auto-Login ist ausschließlich User-spezifisch."""
@@ -1030,7 +1084,7 @@ class PRPRightsManager:
     def get_prp_handshake_timeout(self):
         """Handshake-Timeout in Sekunden (global, 60-3600)."""
         try:
-            timeout = int(POPT_CFG.prp_cfg.get('handshake_timeout', 90))
+            timeout = int(_cfg().prp_cfg.get('handshake_timeout', 90))
         except (TypeError, ValueError):
             timeout = 90
         return max(60, min(timeout, 3600))
@@ -1106,13 +1160,13 @@ class PRPRightsManager:
     def _get_base_cli_commands(cli_type: str):
         """Base-Commands pro CLI-Typ (aus deinen Beispielen)"""
         defaults = {
-            CLI_TYP_NODE:      CLI_DEF_CMD_NODE,
-            CLI_TYP_SYSOP:     CLI_DEF_CMD_SYSOP,
-            CLI_TYP_BOX:       CLI_DEF_CMD_BOX,
-            CLI_TYP_MCAST:     CLI_DEF_CMD_MCAST,
-            CLI_TYP_CONVERSE:  CLI_DEF_CMD_CONV,
+            CLI_TYP_NODE:      _late('CLI_DEF_CMD_NODE'),
+            CLI_TYP_SYSOP:     _late('CLI_DEF_CMD_SYSOP'),
+            CLI_TYP_BOX:       _late('CLI_DEF_CMD_BOX'),
+            CLI_TYP_MCAST:     _late('CLI_DEF_CMD_MCAST'),
+            CLI_TYP_CONVERSE:  _late('CLI_DEF_CMD_CONV'),
         }
-        return defaults.get(cli_type, CLI_DEF_CMD_BASIC)
+        return defaults.get(cli_type, _late('CLI_DEF_CMD_BASIC'))
 
     def _send_denied_response(self, message: str):
         """Sendet eine NACK-Response oder Error-MSG via PRP (z. B. bei State-Update)"""

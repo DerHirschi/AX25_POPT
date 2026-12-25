@@ -87,7 +87,8 @@ class Tnc2EmuView:
     # ------------------------------------------------------------------ groups
     def _build_client(self, parent):
         frame = ttk.LabelFrame(parent, text=self._get('t2e_grp_client'), padding=(10, 4))
-        self._combo(frame, 'transport', m.transports_offered(self._form.get('transport')), TRANSPORT_KEYS, 0, 0,
+        self._combo(frame, 'transport', m.transports_offered(self._form.get('transport'),
+                                                       m.core_env(self._form).get('pty_available')), TRANSPORT_KEYS, 0, 0,
                     't2e_transport',
                     command=self._show_transport)
         self._tr_frames = {}

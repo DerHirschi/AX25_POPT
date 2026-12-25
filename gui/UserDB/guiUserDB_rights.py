@@ -7,7 +7,8 @@ from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from cfg.string_tab_rights import STR_TABLE_RIGHTS
 from cli.cli_const import CLI_DEF_CMD_ALL, CLI_FUNCTION_RIGHTS
-from core.rights.legacy import no_login_warn_rights
+from core.rights_notes import no_login_warn_rights, entry_notes
+from UserDB.rights_values import CUSTOM_CLI_RIGHTS, PRP_ADMIN_LEVEL, rights_to_store
 from fnc.str_fnc import get_strTab
 from gui.UserDB.guiUserDB_mail import MailAccessFrame
 from gui.UserDB.guiUserDB_sysweb import SysWebAccessFrame
@@ -193,7 +194,7 @@ class GUI_PRP_Rights(ttk.Frame):
                 self._functions_tab[cmd] = f"{cmd}"
         return self._functions_tab.get(func_key, func_key.replace('_', ' ').title())
 
-    # --- R5' (DEV-Rechte): notes for the shown entry (core.rights.legacy.entry_notes) ---
+    # --- R5' (DEV-Rechte): notes for the shown entry (core.rights_notes.entry_notes) ---
     def _set_notes_state(self, own_rights):
         call = str(getattr(self._current_entry, 'call_str', '') or '').upper()
         if own_rights:
@@ -205,7 +206,6 @@ class GUI_PRP_Rights(ttk.Frame):
         self._update_notes()
 
     def _update_notes(self):
-        from core.rights.legacy import entry_notes
         label = getattr(self, '_notes_label', None)
         if label is None:
             return
@@ -246,7 +246,6 @@ class GUI_PRP_Rights(ttk.Frame):
             level: the level shown (None = own rights, Custom). PRP admin and its log download come only with the
             level 'admin' or own rights (rights_manager._prp_admin_allowed) - never through another level, so
             'extended' with 'all' after the login no longer ticks them (RECHTE>USERDB-3). """
-        from UserDB.rights_manager import PRP_ADMIN_LEVEL
         never = set() if level is None or level == PRP_ADMIN_LEVEL else set(PRP_ADMIN_ONLY)
         allowed_wo = set(rights.get('no_login', []) or [])
         allowed_w = set(rights.get('with_login', []) or [])
@@ -364,7 +363,6 @@ class GUI_PRP_Rights(ttk.Frame):
         self._user_db_gui.user_db.call('prp_password_set', done, call=call, password=pw)
 
     def _collect_custom(self) -> dict:
-        from UserDB.rights_manager import CUSTOM_CLI_RIGHTS
         return {
             'no_login':   sorted({func for func, var in self._vars_wo.items() if var[0].get()}
                                  | set(self._hidden_custom.get('no_login', []))),
@@ -387,7 +385,6 @@ class GUI_PRP_Rights(ttk.Frame):
             chosen = level
         # R17 M2 / R17b U-S1: inherited rights saved unchanged stay 'not set' (follow the base call / default
         # level); every choice of the sysop is stored explicitly
-        from UserDB.rights_manager import rights_to_store
         setattr(self._current_entry, 'rights', rights_to_store(chosen, getattr(self, '_shown_inherited', None)))
 
         self._save_password()

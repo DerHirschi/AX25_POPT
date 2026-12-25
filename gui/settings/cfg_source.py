@@ -128,6 +128,10 @@ class LocalCfgSource:
     def stat_cfgs(self) -> dict:
         return self._cfg().get_stat_CFGs()
 
+    def ext_cfgs(self) -> list:
+        """ the managed programs ('ext_process', normalized): the Dire Wolf instances of the ports """
+        return self._cfg().get_ext_process_cfg()
+
     def section(self, key):
         """ a copy of a config section (None: unknown) """
         return copy.deepcopy(self._cfg().get_CFG_by_key(key))
@@ -194,6 +198,10 @@ class RemoteCfgSource:
 
     def stat_cfgs(self) -> dict:
         return copy.deepcopy(self._stats)
+
+    def ext_cfgs(self) -> list:
+        """ none: the paths of Dire Wolf are set only locally, never remotely """
+        return []
 
     def section(self, key):
         return copy.deepcopy(self._sections.get(key))

@@ -19,6 +19,14 @@ Neu:
   GUI-Einstellungen, sonst die erste vorhandene aus DejaVu Sans Mono, Noto Sans Mono, Liberation Mono, Consolas,
   Cascadia Mono, Menlo, Courier New. So geht es unter Windows, macOS und Linux ohne Installation. Die
   Schriftgröße (A−/A+) bleibt. Bäume, Knöpfe und Beschriftungen bleiben, wie sie waren.
+- Dateiübertragung, FT-Manager, Sendedialog und Annahmezeile: Sie sprechen mit dem Kern nur noch über die Fassade
+  (Abfragen ft.rows, ft.asks, ft.history, ft.uploads, ft.paths, ft_offer und Befehle ft.*), wie es später auch ein
+  Fern-Fenster tut. Für den Sysop ändert sich wenig: Der Sendedialog schließt erst, wenn der Kern die Dateien
+  eingereiht hat, sonst nennt er den Grund. „Immer“ und „Nie“ in der Annahmezeile schreiben die Konfiguration und
+  brauchen Sysop-Rechte. Löschen eines Uploads, Leeren des Verlaufs und Merken eines Rufzeichens stehen mit einer
+  Audit-Zeile im Log. Listen sind auf 500 Einträge begrenzt. Der Verlauf mit den Speicherorten braucht
+  Sysop-Rechte. Bricht ein Fenster mit Annahmezeile ohne Abmeldung weg (Absturz), gilt nach 30 s wieder die Regel
+  für den Betrieb ohne Bediener, statt dass Fragen bis zum Zeitablauf warten.
 - Routing-Fenster: Es spricht mit dem Kern nur noch über die Fassade (Abfragen und Befehle routing.*), wie es
   später auch ein Fern-Fenster tut. Für den Sysop ändert sich wenig: Wegverfolgung (NRR) und IP-Ping sind gebremst
   (je Ziel höchstens alle 10 s bzw. 5 s, höchstens 10 pro Minute). Jeder eingegebene Wert wird im Kern nach seinem

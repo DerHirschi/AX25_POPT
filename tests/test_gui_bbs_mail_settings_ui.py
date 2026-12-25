@@ -13,9 +13,13 @@ OWNER = SimpleNamespace(get_bbs_link=lambda: None, get_root_pms_cfg=lambda: {})
 ROWS = [{'call': f'MD{n}ABC', 'access': n % 2 == 0, 'pw': n % 3 == 0} for n in range(1, 13)]
 TIP_FIELDS = ('bind', 'port', 'tls_cert', 'tls_key', 'allow_plain', 'dele_trash', 'dele_read', 'max_conn',
               'max_conn_ip', 'max_msgs', 'max_size', 'idle_auth', 'idle_trans')
+# the NNTP section (KOORDINATION>BBS-141): bind and allow_plain share the POP3 texts
+NNTP_TIP_FIELDS = ('bind', 'nntp_port', 'nntp_group_prefix', 'allow_plain', 'tls_cert', 'tls_key', 'hide_rubrics',
+                   'nntp_max_conn', 'nntp_max_conn_ip', 'nntp_max_conn_call', 'nntp_max_over', 'nntp_idle_auth',
+                   'nntp_idle_trans')
 
 
-class TestMailTabUi(unittest.TestCase):
+class _TkCase(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         if not os.environ.get('DISPLAY'):
@@ -38,6 +42,8 @@ class TestMailTabUi(unittest.TestCase):
         self.addCleanup(page.destroy)
         return page
 
+
+class TestMailTabUi(_TkCase):
     def test_user_list_has_columns(self):
         page = self.page()
         self.assertIsInstance(page._list, ttk.Treeview)
@@ -76,8 +82,8 @@ class TestMailTabUi(unittest.TestCase):
         for lang in (0, 1):
             page = self.page(lang)
             texts = {tip[0]._text for tip in page._tips if tip[0] is not None}
-            self.assertEqual(len(page._tips), len(TIP_FIELDS))
-            for key in TIP_FIELDS:
+            self.assertEqual(len(page._tips), len(TIP_FIELDS) + len(NNTP_TIP_FIELDS))
+            for key in TIP_FIELDS + NNTP_TIP_FIELDS:
                 self.assertIn(STR_TABLE_BBS['mailsrv_tip_' + key][lang], texts, key)
 
     def test_messages_follow_width(self):
@@ -91,6 +97,52 @@ class TestMailTabUi(unittest.TestCase):
             narrow = int(str(label.cget('wraplength')))
             self.assertGreater(wide, narrow)
             self.assertLess(narrow, 300)
+
+
+class TestNntpSection(_TkCase):
+    """ the NNTP section of the tab (KOORDINATION>BBS-141): fill, form, checks, one apply per changed server """
+
+    def test_fill_and_form(self):
+        page = self.page()
+        page._cfg_answer(('ok', {'pop3': {'port': 10094}, 'nntp': {'on': True, 'port': 10095,
+                                                                    'hide_rubrics': ['ALLE', 'SYSOP']}}))
+        self.assertEqual(page._nvars['hide_rubrics'].get(), 'ALLE SYSOP')
+        self.assertFalse(page.has_changes())
+        page._nvars['hide_rubrics'].set('dx, alle')
+        page._nvars['max_conn_call'].set('2')
+        form = page.nntp_form()
+        self.assertEqual((form['hide_rubrics'], form['max_conn_call'], form['port']), (['ALLE', 'DX'], 2, 10095))
+        self.assertTrue(page.has_changes())
+
+    def test_save_sends_only_the_changed_server(self):
+        page = self.page()
+        page._link = mock.Mock()
+        page._cfg_answer(('ok', {'pop3': {'port': 10094}, 'nntp': {'port': 10095}}))
+        page._nvars['on'].set(True)
+        with mock.patch('gui.bbs_gui.bbs_settings.guiBBS_Mail_Settings.when_done') as done:
+            page.save_config()
+        self.assertEqual(page.errors, [])
+        self.assertEqual([list(c.kwargs['cfg']) for c in page._link.request.call_args_list], [['nntp']])
+        self.assertEqual(done.call_count, 1)
+
+    def test_check_port_clash(self):
+        page = self.page()
+        page._link = mock.Mock()
+        page._cfg_answer(('ok', {'pop3': {'port': 10094}, 'nntp': {'port': 10095}}))
+        page._nvars['port'].set('10094')
+        page.save_config()
+        self.assertEqual(page.errors, [('nntp:port', 'mailsrv_err_port_used', '')])
+        self.assertIn('NNTP', page.error_lines()[0])
+        page._link.request.assert_not_called()
+
+    def test_state_both(self):
+        page = self.page()
+        page._state_answer(('ok', {'pop3': {'running': True, 'bind': '127.0.0.1', 'port': 10094, 'clients': 1},
+                                   'nntp': {'running': False, 'problem': 'no_port'}}))
+        text = page._state.cget('text')
+        self.assertIn('POP3: ', text)
+        self.assertIn('NNTP: ', text)
+        self.assertIn(page._getTabStr('mailsrv_prob_no_port'), text)
 
 
 if __name__ == '__main__':

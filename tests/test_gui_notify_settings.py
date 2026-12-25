@@ -300,9 +300,9 @@ class TestReportForm(unittest.TestCase):
         self.assertEqual(S.find('notify.status_report.dist')['max_len'], NC.REPORT_DIST_MAX)
 
     def test_preview_without_running_popt(self):
-        from core.notify import status_report
+        from core.notify import notify_ui_port, status_report
         with patch.object(status_report, '_current', None):
-            self.assertIsNone(nm.report_preview('x'))
+            self.assertEqual(notify_ui_port._report_preview(None, 'x', '')['error'], 'no_job')
 
 
 class TestState(unittest.TestCase):
@@ -383,7 +383,7 @@ class TestTab(TmpDataDirMixin, unittest.TestCase):
         self.cfg = Main_CFG()
         self._patches = [patch('gui.settings.guiNotifySettings.POPT_CFG', self.cfg),
                          patch('gui.settings.settings_base.POPT_CFG', self.cfg),
-                         patch('gui.settings.guiNotifySettings._hub', lambda: None)]
+                         patch('gui.settings.guiNotifySettings._ask_status', lambda win: None)]
         for p in self._patches:
             p.start()
         self.notebook = ttk.Notebook(self.root)
@@ -423,15 +423,14 @@ class TestTab(TmpDataDirMixin, unittest.TestCase):
     def test_test_button_locked_until_saved(self):
         sent = []
 
-        class Hub:
-            def status(self):
-                return {'problems': {}, 'sent': 0, 'failed': 0, 'queued': 0}
+        status = {'hub': True, 'problems': {}, 'sent': 0, 'failed': 0, 'queued': 0}
 
-            def send_test(self):
-                sent.append(1)
-                return True
-        hub = Hub()
-        with patch('gui.settings.guiNotifySettings._hub', lambda: hub):
+        def ask_test(win, done):                            # the core's notify.test (fake, no hub, no sending)
+            sent.append(1)
+            done(True, '', {'ok': True, 'error': '', 'wait_s': 0})
+            return 7, ''
+        with patch('gui.settings.guiNotifySettings._ask_status', lambda win: status), \
+                patch('gui.settings.guiNotifySettings._ask_test', ask_test):
             self.tab._vars['enabled'].set(True)
             self.tab._changed()
             self.assertIn('disabled', self.tab._test_btn.state())
@@ -442,6 +441,26 @@ class TestTab(TmpDataDirMixin, unittest.TestCase):
             self.tab._send_test()
             self.assertEqual(sent, [1])
         self.assertTrue(self.cfg.get_notify_cfg()['enabled'])
+
+    def test_test_answer_hints(self):
+        """ R61: the answer of notify.test - queued, wait (the core's gap), failed; counter-check: no chain """
+        status = {'hub': True, 'problems': {}, 'sent': 0, 'failed': 0, 'queued': 0}
+        answers = [{'ok': False, 'error': 'wait', 'wait_s': 12}, {'ok': False, 'error': 'failed', 'wait_s': 0}]
+
+        def ask_test(win, done):
+            done(True, '', answers.pop(0))
+            return 7, ''
+        with patch('gui.settings.guiNotifySettings._ask_status', lambda win: status), \
+                patch('gui.settings.guiNotifySettings._ask_test', ask_test):
+            self.tab._refresh_test()
+            self.tab._send_test()
+            self.assertEqual(self.tab._test_hint.cget('text'), self.tab._get('notify_test_wait').format(12))
+            self.assertIsNone(self.tab._poll_id)                # no state chain for a test that did not go out
+            self.tab._send_test()
+            self.assertEqual(self.tab._test_hint.cget('text'), self.tab._get('notify_test_failed'))
+        self.assertEqual(nm.test_answer(False, None), ('notify_test_failed', ()))
+        self.assertEqual(nm.test_answer(False, {'error': 'no_hub'}), ('notify_test_no_hub', ()))
+        self.assertEqual(nm.test_answer(True, {'ok': True}), ('notify_test_sent', ()))
 
     def test_telegram_details_ask(self):
         var = self.tab._vars[('telegram', 'details')]
@@ -516,15 +535,15 @@ class TestTab(TmpDataDirMixin, unittest.TestCase):
     def test_status_query_is_cancelled(self):
         polls = []
 
-        class Hub:
-            def status(self):
-                polls.append(1)
-                return {'problems': {}, 'sent': 0, 'failed': 0, 'queued': 0}
+        def ask_status(win):
+            polls.append(1)
+            return {'hub': True, 'problems': {}, 'sent': 0, 'failed': 0, 'queued': 0}
 
-            def send_test(self):
-                return True
-        hub = Hub()
-        with patch('gui.settings.guiNotifySettings._hub', lambda: hub), \
+        def ask_test(win, done):
+            done(True, '', {'ok': True, 'error': '', 'wait_s': 0})
+            return 7, ''
+        with patch('gui.settings.guiNotifySettings._ask_status', ask_status), \
+                patch('gui.settings.guiNotifySettings._ask_test', ask_test), \
                 patch('gui.settings.guiNotifySettings.STATUS_POLL_MS', 1):
             self.tab._send_test()
             first = self.tab._poll_id
@@ -569,39 +588,47 @@ class TestTab(TmpDataDirMixin, unittest.TestCase):
         self.assertEqual(self.tab._vars['report_dist'].get(), 'DL')
         self.assertFalse(self.tab.has_changes())
 
-    def test_report_preview(self):
-        notes = []
+    def _query_then(self, answer, asked):
+        """ core_link.query_then of the page: the core's answer comes later, done() is kept """
+        def fake(win, name, done, **args):
+            asked.append((name, args))
+            self._done = lambda: done(True, '', answer)
+            return 7
+        return fake
 
-        def fake(note, dist=None):
-            notes.append(note)
-            return 'PoPT status MD1ABC 2026-11', 'line 1\nline 2\n'
+    def test_report_preview(self):
+        asked = []
         self.tab._note.insert('1.0', 'Hallo')
-        with patch('gui.settings.guiNotifySettings.nm.report_preview', fake), \
-                patch('gui.settings.guiNotifySettings.PREVIEW_POLL_MS', 1):
+        self.tab._vars['report_dist'].set('dl')
+        answer = {'ok': True, 'subject': 'PoPT status MD1ABC 2026-11', 'text': 'line 1\nline 2\n', 'cut': False,
+                  'error': ''}
+        with patch('gui.settings.guiNotifySettings.core_link.query_then', self._query_then(answer, asked)):
             self.tab._preview()
-            for _ in range(200):
-                self.root.update()
-                if self.tab._preview_win is not None:
-                    break
-                self.root.after(5)
+            self.assertIn('disabled', self.tab._preview_btn.state())
+            self.tab._preview()                                 # one at a time
+            self._done()
         win = self.tab._preview_win
-        self.assertEqual(notes, ['Hallo'])
+        self.assertEqual(asked, [('notify.report_preview', {'note': 'Hallo', 'dist': 'dl'})])
         self.assertEqual(win.text.get('1.0', 'end-1c'), 'line 1\nline 2\n')
         self.assertEqual(str(win.text.cget('state')), 'disabled')
         self.assertEqual(win.subject.cget('text'), 'PoPT status MD1ABC 2026-11')
         self.assertNotIn('disabled', self.tab._preview_btn.state())
 
     def test_report_preview_without_core(self):
-        with patch('gui.settings.guiNotifySettings.nm.report_preview', lambda note, dist=None: None), \
-                patch('gui.settings.guiNotifySettings.PREVIEW_POLL_MS', 1), \
+        with patch('gui.settings.guiNotifySettings.core_link.query_then', return_value=0), \
                 patch('gui.settings.guiNotifySettings.messagebox.showinfo') as info:
             self.tab._preview()
-            for _ in range(200):
-                self.root.update()
-                if info.called:
-                    break
-                self.root.after(5)
         self.assertIn(self.tab._get('notify_report_no_core'), info.call_args[0])
+        self.assertIsNone(self.tab._preview_win)
+        self.assertNotIn('disabled', self.tab._preview_btn.state())
+        # the core answers but has no report job / the build failed
+        for error, key in (('no_job', 'notify_report_no_core'), ('failed', 'notify_report_failed')):
+            answer = {'ok': False, 'subject': '', 'text': '', 'cut': False, 'error': error}
+            with patch('gui.settings.guiNotifySettings.core_link.query_then', self._query_then(answer, [])), \
+                    patch('gui.settings.guiNotifySettings.messagebox.showinfo') as info:
+                self.tab._preview()
+                self._done()
+            self.assertIn(self.tab._get(key), info.call_args[0])
         self.assertIsNone(self.tab._preview_win)
 
     def test_errors_are_shown_and_nothing_saved(self):

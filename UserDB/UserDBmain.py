@@ -1,5 +1,10 @@
 """
 TODO: Cleanup/Again/Crap/Bullshit/Kurva
+
+No state at import (KOORDINATION>USERDB-77, R59): the User-DB of the process is made at its first use -
+get_user_db(), or the old name USER_DB through the module __getattr__ (PEP 562); the live config is imported
+where it is used (_cfg(), the old name POPT_CFG stays readable). In every start path the first
+"from UserDB.UserDBmain import USER_DB" (ax25aprs/aprs_dec.py) builds it at the same moment as the import did.
 """
 # import datetime
 import atexit
@@ -16,7 +21,6 @@ import logging
 from datetime import datetime
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
-from cfg.popt_config import POPT_CFG
 
 from fnc.ax25_fnc import call_tuple_fm_call_str, validate_ax25Call, validate_aprs_call
 from cfg.cfg_fnc import set_obj_att, cleanup_obj_dict, set_obj_att_fm_dict, write_file_atomic
@@ -24,6 +28,15 @@ from UserDB import userdb_meta as udb_meta
 from fnc.loc_fnc import locator_to_coordinates, locator_distance, coordinates_to_locator, clean_locator
 from fnc.str_fnc import conv_time_for_sorting, conv_time_DE_str, str_to_datetime
 from cfg.constant import CFG_user_db, MH_BEACON_FILTER, CFG_user_db_json, CFG_data_path
+
+def _cfg():
+    """ the live config (cfg.popt_config.POPT_CFG), imported at the use: the import of this module loads no config.
+        A test may set UserDBmain.POPT_CFG (mock.patch.object), that one counts then """
+    cfg = globals().get('POPT_CFG')
+    if cfg is None:
+        from cfg.popt_config import POPT_CFG as cfg
+    return cfg
+
 
 HOLD_NEW_MAX = 1000               # calls held at once (hold_new), more -> refused
 HOLD_NEW_TTL = 24 * 3600         # a hold without release falls away after this (seconds)
@@ -480,7 +493,7 @@ class UserDB:
         e.g. by an older config copied back) must not replace the copy of the original with an N54 state. """
         from cfg.cfg_migrate import N54_USERDB_TASK
         from UserDB.rights_freeze import apply_n54_task
-        glb = POPT_CFG.global_rights
+        glb = _cfg().global_rights
         task = glb.get(N54_USERDB_TASK) if isinstance(glb, dict) else None
         if not task or self._save_blocked:
             return
@@ -504,8 +517,8 @@ class UserDB:
         self._rights_notice(task, glb.get('default_level', ''))
         new_glb = dict(glb)
         new_glb.pop(N54_USERDB_TASK, None)
-        POPT_CFG.set_global_rights(new_glb)
-        POPT_CFG.request_save()         # background writer, created on the first call (R28 S1, USERDB>CONFIG-1)
+        _cfg().set_global_rights(new_glb)
+        _cfg().request_save()         # background writer, created on the first call (R28 S1, USERDB>CONFIG-1)
 
     @staticmethod
     def _rights_notice(task: dict, new_default: str):
@@ -790,7 +803,7 @@ class UserDB:
         return ent.TYP
 
     def set_distance(self, entry_call: str):
-        own_loc = POPT_CFG.get_guiCFG_locator()
+        own_loc = _cfg().get_guiCFG_locator()
         if not own_loc:
             return False
         ent = self.get_entry(entry_call, False)
@@ -1105,7 +1118,7 @@ class UserDB:
                         break
             if value:
                 info[key] = value
-        own_loc = plausible_locator(POPT_CFG.get_guiCFG_locator())
+        own_loc = plausible_locator(_cfg().get_guiCFG_locator())
         if own_loc and info.get('loc'):
             try:
                 info['distance'] = round(float(locator_distance(own_loc, info['loc'])), 1)
@@ -1607,7 +1620,41 @@ class UserDB:
             logger.error(f"User-DB: Save User-DB > {e}")
 
 
-USER_DB = UserDB()
+# the User-DB of the process, made at its first use (R59 USERDB-77): 'db', the 'lock' of the first build, 'building'
+# (the thread making it). A dict made at import, the lock only at the first use: no state at import
+_HOLD = {}
+
+
+def get_user_db() -> UserDB:
+    """ the User-DB of the process; the first call makes it (loads the file) - exactly once, also when threads ask at
+        the same time. Asked again by the thread that is making it (from its own __init__): AttributeError, as the
+        import of the half loaded module refused it before (a from-import turns it into ImportError) """
+    db = _HOLD.get('db')
+    if db is not None:
+        return db
+    me = threading.get_ident()
+    if _HOLD.get('building') == me:
+        raise AttributeError("UserDB.UserDBmain.USER_DB: asked while it is being made")
+    with _HOLD.setdefault('lock', threading.Lock()):
+        db = _HOLD.get('db')
+        if db is None:
+            _HOLD['building'] = me
+            try:
+                db = UserDB()
+            finally:
+                _HOLD.pop('building', None)
+            _HOLD['db'] = db
+    return db
+
+
+def __getattr__(name: str):
+    """ PEP 562: the old names, made or imported at the first use - USER_DB (get_user_db) and POPT_CFG """
+    if name == 'USER_DB':
+        return get_user_db()
+    if name == 'POPT_CFG':
+        from cfg.popt_config import POPT_CFG
+        return POPT_CFG
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 # USER_DB.get_all_PRmail()
 """
 class AXIPClientDB(object):

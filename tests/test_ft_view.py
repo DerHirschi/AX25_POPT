@@ -8,8 +8,13 @@ import unittest
 from types import SimpleNamespace
 from unittest import mock
 
-from ax25.ax25_ft import ft_ask
+from ax25.ax25_ft import ft_ask, ft_status
 from gui.ft import ft_view
+
+try:
+    from tests.ft_facade_fake import Facade
+except ImportError:
+    from ft_facade_fake import Facade
 
 
 def conn(ch=1, call='MD1ABC', incoming=True, didadit=False, queue=(), running=None):
@@ -49,14 +54,17 @@ GET_DE = lambda key: __import__('fnc.str_fnc', fromlist=['get_strTab']).get_strT
 
 
 class TestStatusModule(unittest.TestCase):
-    """ F5.3 E3: the status part lives in ax25/ax25_ft/ft_status.py; ft_view only re-exports it """
+    """ F5.3 E3 / R58: the formats live in ax25/ax25_ft/ft_fmt.py (pure); ft_status and ft_view re-export them,
+        the status part with core state (rows, questions) is reached only through the facade """
 
     def test_same_objects(self):
-        from ax25.ax25_ft import ft_status
-        for name in ('active_rows', 'find_ft', 'history_rows', 'reason_text', 'fmt_size', 'fmt_secs',
-                     'progress_bar', 'pending_ask', 'asks_by_channel', 'answer', 'can_show', 'can_allow', 'peer',
+        from ax25.ax25_ft import ft_fmt
+        for name in ('history_rows', 'reason_text', 'fmt_size', 'fmt_secs', 'progress_bar', 'can_show', 'can_allow',
                      'REASON_KEYS', 'REASON_PREFIX_KEYS'):
-            self.assertIs(getattr(ft_view, name), getattr(ft_status, name), name)
+            self.assertIs(getattr(ft_view, name), getattr(ft_fmt, name), name)
+            self.assertIs(getattr(ft_status, name), getattr(ft_fmt, name), name)
+        for name in ('active_rows', 'find_ft', 'pending_ask', 'answer', 'peer', 'auto_protocol', 'download_dir'):
+            self.assertFalse(hasattr(ft_view, name), name)
 
     def test_no_tk_no_gui(self):
         import subprocess
@@ -112,7 +120,7 @@ class TestActiveRows(unittest.TestCase):
 
     def test_running_first_then_queue(self):
         run, queued = ft('run.bin'), ft('next.bin', started=False)
-        rows = ft_view.active_rows({1: conn(running=run, queue=[queued])})
+        rows = ft_status.active_rows({1: conn(running=run, queue=[queued])})
         self.assertEqual([(r['name'], r['state']) for r in rows], [('run.bin', 'ft_st_run'),
                                                                    ('next.bin', 'ft_st_wait')])
         self.assertEqual((rows[0]['done'], rows[0]['size'], rows[0]['rest']), (250, 1000, '0:30'))
@@ -122,45 +130,45 @@ class TestActiveRows(unittest.TestCase):
         # R22c NIT-1: plain values only; a command finds the transfer again by its key
         self.assertNotIn('ft', rows[0])
         connections = {1: conn(running=run, queue=[queued])}
-        self.assertIs(ft_view.find_ft(connections, id(queued)), queued)
-        self.assertIsNone(ft_view.find_ft(connections, 12345))
-        self.assertIsNone(ft_view.find_ft(None, id(run)))
+        self.assertIs(ft_status.find_ft(connections, id(queued)), queued)
+        self.assertIsNone(ft_status.find_ft(connections, 12345))
+        self.assertIsNone(ft_status.find_ft(None, id(run)))
 
     def test_rx_target_name(self):
         rx = ft('ann.bin', direction='RX')
         rx.class_protocol = SimpleNamespace(file=SimpleNamespace(name='ann_1.bin'))
-        rows = ft_view.active_rows({1: conn(running=rx)})
+        rows = ft_status.active_rows({1: conn(running=rx)})
         self.assertEqual(rows[0]['target'], 'ann_1.bin')
-        self.assertEqual(ft_view.active_rows({1: conn(running=ft())})[0]['target'], '')
+        self.assertEqual(ft_status.active_rows({1: conn(running=ft())})[0]['target'], '')
 
     def test_pause_done_and_ri_placeholder(self):
-        rows = ft_view.active_rows({1: conn(running=ft(pause=True)), 2: conn(ch=2, running=ft(done=True))})
+        rows = ft_status.active_rows({1: conn(running=ft(pause=True)), 2: conn(ch=2, running=ft(done=True))})
         self.assertEqual([r['state'] for r in rows], ['ft_st_pause', 'ft_st_DONE'])
         ri = ft()
         ri.ri_spec = 'X.TXT'
-        self.assertEqual(ft_view.active_rows({1: conn(running=ri)}), [])
+        self.assertEqual(ft_status.active_rows({1: conn(running=ri)}), [])
 
     def test_open_question_on_the_row(self):
         rx = ft('in.bin', direction='RX', started=False)
         req = ft_ask.set_available(True) or ft_ask.request('MD1ABC', True, 'in.bin', 10, 'AutoBin', 4, 0, 60)
         self.addCleanup(ft_ask.set_available, False)
         rx.ask_req = req
-        rows = ft_view.active_rows({4: conn(ch=4, running=rx)})
+        rows = ft_status.active_rows({4: conn(ch=4, running=rx)})
         self.assertEqual(rows[0]['state'], 'ft_st_ask')
         self.assertEqual(rows[0]['ask']['ask_id'], req.ask_id)
-        self.assertEqual(ft_view.pending_ask(4)['name'], 'in.bin')
-        self.assertIsNone(ft_view.pending_ask(5))
+        self.assertEqual(ft_status.pending_ask(4)['name'], 'in.bin')
+        self.assertIsNone(ft_status.pending_ask(5))
         with mock.patch.object(ft_ask, 'remember_call') as remember:      # never the real deny list
-            self.assertTrue(ft_view.answer(req.ask_id, 'never'))
+            self.assertTrue(ft_status.answer(req.ask_id, 'never'))
         remember.assert_called_once_with('MD1ABC', False)
         self.assertEqual((req.decision, req.remember), (False, 'deny'))
-        self.assertIsNone(ft_view.pending_ask(4))
+        self.assertIsNone(ft_status.pending_ask(4))
 
     def test_broken_getters(self):
         bad = ft()
         bad.get_ft_infos = lambda: 1 / 0
         bad.get_ft_can_pause = None
-        row = ft_view.active_rows({1: conn(running=bad)})[0]
+        row = ft_status.active_rows({1: conn(running=bad)})[0]
         self.assertEqual((row['pct'], row['can_pause']), (0.0, False))
 
 
@@ -182,9 +190,10 @@ class TestHistoryAndSend(unittest.TestCase):
         self.assertFalse(ft_view.can_allow(None))
 
     def test_auto_protocol(self):
-        self.assertEqual(ft_view.auto_protocol(conn(didadit=True))[0], 'DIDADIT')
-        self.assertEqual(ft_view.auto_protocol(conn())[0], 'AutoBin')
-        self.assertEqual(ft_view.auto_protocol(None)[0], 'AutoBin')
+        from core.ui_port.ft_port import auto_protocol      # the core decides it now (ft_offer, R58)
+        self.assertEqual(auto_protocol(conn(didadit=True))[0], 'DIDADIT')
+        self.assertEqual(auto_protocol(conn())[0], 'AutoBin')
+        self.assertEqual(auto_protocol(None)[0], 'AutoBin')
 
     def test_open_folder_refuses_missing(self):
         self.assertFalse(ft_view.open_folder(''))
@@ -207,8 +216,7 @@ class TestWindowsSmoke(unittest.TestCase):
         self.tm = SimpleNamespace(open_window=opened.append, open_settings_window=opened.append,
                                   settings_win=None, FileSend_win=None)
         self.root = SimpleNamespace(main_win=self.tk, toplevel_manager=self.tm, style=None,
-                                    get_conn=lambda: self.conn,
-                                    get_PH_mainGUI=lambda: SimpleNamespace(get_all_connections=lambda: {1: self.conn}))
+                                    get_conn=lambda: self.conn, channel_index=1)
 
     def tearDown(self):
         ft_ask.clear()
@@ -216,6 +224,8 @@ class TestWindowsSmoke(unittest.TestCase):
 
     def test_manager(self):
         from gui.ft.guiFT_Manager import FileTransferManager
+        facade = Facade({1: self.conn}).__enter__()          # the real ft_port queries against these connections
+        self.addCleanup(facade.__exit__)
         win = FileTransferManager(self.root)
         self.assertIs(self.tm.settings_win, win)
         self.assertEqual(len(win._tree_act.get_children()), 2)
@@ -278,9 +288,24 @@ class TestWindowsSmoke(unittest.TestCase):
         self.assertEqual(tip.text, '')
         tree.destroy()
 
+    def offer(self):
+        """ the facade of the main window: ft_offer of channel 1 as the core answers it, ft.send collected """
+        from gui.ft import guiFileTX
+        self.sent = []
+        answer = dict(ch_id=1, peer='MD1ABC', direct=True, usable=True, alive=True, auto_protocol='AutoBin',
+                      why='ft_proto_auto_why_bin', baud=1200, protocols=['AutoBin', 'Yapp'])
+        for target, fake in (('core_query', lambda owner, name, **args: dict(answer) if args == {'ch_id': 1} else None),
+                             ('core_call_then', lambda owner, name, done, **args: self.sent.append(
+                                 (name, args, done)) or len(self.sent))):
+            patch = mock.patch.object(guiFileTX.ui_access, target, fake)
+            patch.start()
+            self.addCleanup(patch.stop)
+
     def test_send_dialog(self):
         from gui.ft.guiFileTX import FileSend
+        self.offer()
         win = FileSend(self.root)
+        self.assertEqual(win.title(), win._getTabStr('ft_send_title').format('MD1ABC', 1))
         self.assertIs(self.tm.FileSend_win, win)
         self.assertEqual(str(win._ok_btn.cget('state')), 'disabled')
         win.add_file(__file__)
@@ -313,15 +338,9 @@ class TestWindowsSmoke(unittest.TestCase):
         self.assertIsNone(self.tm.FileSend_win)
 
     def test_send_dialog_zip(self):
-        """ F5.5: 'pack as ZIP' is off when the window opens; on: one FileTransport for all files """
+        """ F5.5: 'pack as ZIP' is off when the window opens; on: ft.send with zip, the core packs one archive """
         from gui.ft import guiFileTX
-        made = []
-
-        def fake_ft(**kw):
-            obj = mock.Mock(e=False, **{'ft_init.return_value': True})
-            made.append((kw, obj))
-            return obj
-
+        self.offer()
         win = guiFileTX.FileSend(self.root)
         self.assertFalse(win.zip_var.get())
         other = os.path.join(os.path.dirname(__file__), 'ft_loopback.py')
@@ -330,21 +349,17 @@ class TestWindowsSmoke(unittest.TestCase):
         win.zip_var.set(True)
         win._change_settings()
         self.assertIn('test_ft_view_2.zip', win._estimate.cget('text'))
-        with mock.patch.object(guiFileTX, 'FileTransport', side_effect=fake_ft):
-            with mock.patch.object(guiFileTX.ft_zip, 'ZIP_MAX_FILES', 1):
-                win._ok_btn_cmd()                               # limit: message, nothing queued, window stays
-            self.assertEqual(made, [])
-            self.assertIn('more than 1 files', win._msg.cget('text'))
-            win._ok_btn_cmd()
-        self.assertEqual(len(made), 1)
-        kw, obj = made[0]
-        self.assertEqual(kw['zip_paths'], [__file__, other])
-        self.assertEqual(kw['filename'], 'test_ft_view_2.zip')
-        self.assertEqual(kw['direction'], 'TX')
-        obj.ft_init.assert_called_once_with()
-        self.assertIn(obj, self.conn.ft_queue)
+        with mock.patch.object(guiFileTX.ft_zip, 'ZIP_MAX_FILES', 1):
+            win._ok_btn_cmd()                               # limit: message, nothing sent, window stays
+        self.assertEqual(self.sent, [])
+        self.assertIn('more than 1 files', win._msg.cget('text'))
+        win._ok_btn_cmd()
+        self.assertEqual([(n, a) for n, a, _d in self.sent],
+                         [('ft.send', dict(ch_id=1, paths=[__file__, other], protocol='AutoBin', zip=True,
+                                           tx_wait=0))])
+        self.assertEqual(str(win._ok_btn.cget('state')), 'disabled')      # until the core answered
+        self.sent[0][2](True, '')
         self.assertIsNone(self.tm.FileSend_win)
-
 
 if __name__ == '__main__':
     unittest.main()

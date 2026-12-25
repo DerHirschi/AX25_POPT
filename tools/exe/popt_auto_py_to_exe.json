@@ -75,6 +75,10 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "UserDB.UserDBmain"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "UserDB.rights_ui_port"
     },
     {
@@ -100,6 +104,54 @@
     {
       "optionDest": "hiddenimports",
       "value": "ax25"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "ax25.ax25_ft.ft_ui_port"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "ax25.ax25_ports.ax25Port_6PACK"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "ax25.ax25_ports.ax25Port_AGWPE_TCP"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "ax25.ax25_ports.ax25Port_AX25Kernel"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "ax25.ax25_ports.ax25Port_AXIP"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "ax25.ax25_ports.ax25Port_Intern"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "ax25.ax25_ports.ax25Port_KISS"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "ax25.ax25_ports.ax25Port_MeshCore"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "ax25.ax25_ports.ax25Port_Meshtastic"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "ax25.ax25_ports.ax25Port_TNC2EMU"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "ax25.ax25_ports.ax25Port_TNC_EMU"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "ax25.ax25_ports.ax25Port_Telnet"
     },
     {
       "optionDest": "hiddenimports",
@@ -203,6 +255,10 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "cfg.cfg_transfer_const"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "cfg.cfg_versions"
     },
     {
@@ -220,6 +276,10 @@
     {
       "optionDest": "hiddenimports",
       "value": "cfg.converse_cfg"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.converse_const"
     },
     {
       "optionDest": "hiddenimports",
@@ -360,6 +420,10 @@
     {
       "optionDest": "hiddenimports",
       "value": "cfg.schema.gui"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.schema.lookup"
     },
     {
       "optionDest": "hiddenimports",
@@ -859,6 +923,10 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "cli.station_text_rules"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "cli.station_texts"
     },
     {
@@ -879,6 +947,14 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "core.map.map_ui_port"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "core.mesh_ui_port"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "core.net_inventory.calls_provider"
     },
     {
@@ -888,6 +964,14 @@
     {
       "optionDest": "hiddenimports",
       "value": "core.net_inventory.ui_port"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "core.notify.notify_ui_port"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "core.onewire_ui_port"
     },
     {
       "optionDest": "hiddenimports",
@@ -932,6 +1016,10 @@
     {
       "optionDest": "hiddenimports",
       "value": "core.security.stat_provider"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "core.station_text_ui_port"
     },
     {
       "optionDest": "hiddenimports",
@@ -988,6 +1076,14 @@
     {
       "optionDest": "hiddenimports",
       "value": "core.statistics.tnc_provider"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "core.telnet_ui_port"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "core.tnc_emu_ui_port"
     },
     {
       "optionDest": "hiddenimports",
@@ -1139,6 +1235,10 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "prp.prp_ui_port_keys"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "schedule.beacon_api"
     },
     {
@@ -1175,6 +1275,10 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "schedule.planner_const"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "schedule.popt_sched"
     },
     {
@@ -1184,6 +1288,10 @@
     {
       "optionDest": "hiddenimports",
       "value": "schedule.rule_view"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "schedule.sched_defaults"
     },
     {
       "optionDest": "hiddenimports",

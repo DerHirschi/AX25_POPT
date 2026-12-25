@@ -30,7 +30,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 # S6: what a network client may send / read. A new entry is a decision with DEV-Security.
 NET_COMMANDS = {'alarm.reset', 'chan.bell_ack', 'chan.set_rnr'}
-NET_QUERIES = {'channels', 'ports', 'channel'}
+NET_QUERIES = {'channels', 'ports', 'channel',
+               'onewire.available', 'onewire.sensors'}     # SECURITY>CONFIG-36: read only, operator
 
 
 class Base(unittest.TestCase):
@@ -343,6 +344,10 @@ class TestS5Audit(Base):
 
 class TestS6LocalOnly(unittest.TestCase):
     def test_net_lists(self):
+        # every area module registered (CONFIG-90): alone, this test saw only what other tests had imported
+        from core.ui_port import areas
+        areas.load()
+        self.assertEqual({m: e for m, e in areas._loaded.items() if e}, {})     # none failed to load
         self.assertEqual({n for n, c in COMMANDS.items() if not c.local_only}, NET_COMMANDS)
         self.assertEqual({n for n, q in QUERIES.items() if not q.local_only}, NET_QUERIES)
 

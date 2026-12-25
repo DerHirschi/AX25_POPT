@@ -413,3 +413,6 @@ class Pop3Session:
             else:
                 self.ctx.sec.report(self.ip, 'tcp_connect', reason='no_login')
         self.state = CLOSED
+
+
+Session = Pop3Session      # the session class of this protocol (pop3_conn.Pop3Conn.PROTO)

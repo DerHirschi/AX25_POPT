@@ -12,6 +12,9 @@ from unittest import mock
 from ax25.ax25_ft import ft_log
 from ft_loopback import ft_env
 from test_ft_didadit import PrepLoopback as FtLoopback   # waits for the DIDADIT MD5/gzip worker
+from cfg.logger_config import setup_logging
+
+setup_logging('test')       # CONFIG-86: the FT log level and file handler (nothing when tests/__init__ did it)
 
 DATA = bytes(range(256)) * 4
 

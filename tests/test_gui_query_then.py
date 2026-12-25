@@ -115,9 +115,15 @@ class TestCoreQueryThen(unittest.TestCase):
         self.assertEqual(other.subs, [])
 
     def test_refused_and_no_client(self):
+        """ GUI-192: busy waits in the beat (a ticket, done later); another refusal and no client: 0 at once """
         self.client.refuse = True
         with assert_no_logs(self, 'PoPT', 'ERROR'):
-            self.assertEqual(ui_access.core_query_then(self.gui, SLOW, self.done), 0)
+            self.assertGreater(ui_access.core_query_then(self.gui, SLOW, self.done), 0)
+        self.assertEqual((self.col.slow_takt.waiting, self.col.result_waiters), (1, {}))
+        ui_access.core_queries_forget(self.gui)
+        with mock.patch.object(self.client, 'query', side_effect=CommandRefused(f'{SLOW}: role too low')):
+            with assert_no_logs(self, 'PoPT', 'ERROR'):
+                self.assertEqual(ui_access.core_query_then(self.gui, SLOW, self.done), 0)
         self.assertEqual(ui_access.core_query_then(SimpleNamespace(), SLOW, self.done), 0)
         self.assertEqual((self.got, self.col.result_waiters), ([], {}))
 
@@ -129,10 +135,14 @@ class TestCoreQueryThen(unittest.TestCase):
         self.assertEqual(self.client.subs, [])
 
     def test_waiters_bounded(self):
-        for _ in range(ui_access.JOB_WAITERS_MAX + 5):
-            ui_access.core_query_then(self.gui, SLOW, self.done)
-        self.assertEqual(len(self.col.result_waiters), ui_access.JOB_WAITERS_MAX)
-        self.assertNotIn(1, self.col.result_waiters)        # the oldest went
+        """ GUI-192: only the beat's width is out (result_waiters), WAIT_MAX wait, a further one is refused """
+        from gui.guiMain import slow_takt
+        width = self.col.slow_takt.width
+        jobs = [ui_access.core_query_then(self.gui, SLOW, self.done) for _ in range(width + slow_takt.WAIT_MAX + 1)]
+        self.assertEqual(sorted(self.col.result_waiters), list(range(1, width + 1)))
+        self.assertEqual(self.col.slow_takt.waiting, slow_takt.WAIT_MAX)
+        self.assertEqual(jobs[-1], 0)
+        self.assertTrue(all(j > 0 for j in jobs[:-1]))
 
     def test_command_waiters_untouched(self):
         """ a command's job_done still goes to job_waiters (core_call_then), not to the result waiters """
