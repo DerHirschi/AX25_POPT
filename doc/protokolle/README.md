@@ -41,6 +41,7 @@ owners: `INDEX.md`.
 | `netrom_popt_deviations.md` | PoPT additions and deviations in NET/ROM, INP and IP routing |
 | `bbs_forward.md` | BBS: SID `[PoPTBOX-…]`, forwarding (FBB/W0RLI) and PoPT additions |
 | `bbs_fwdneg.md` | BBS forward negotiation FWDNEG between two PoPT BBS (draft, not built yet) |
+| `bbs_mail_fusszeile.md` | BBS mail footer: human and machine line at the end of mails made at this station (spec, not built yet) |
 | `mqtt.md` | MQTT – experimental, not active (planned framework) |
 | `INDEX.md` | index of all protocols with gaps and owners |
 
