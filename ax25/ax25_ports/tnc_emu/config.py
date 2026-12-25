@@ -5,9 +5,9 @@ normalize_tnc2emu_cfg() never raises: unknown or bad values fall back to the def
 validate_tnc2emu_cfg() lists the problems for the GUI (no silent clamping there).
 """
 from .channels import ChannelTable
-from .commands import TF_DEFAULTS, TFState, TFCommands
+from .commands import TFState, TFCommands
+from .emu_const import TF_DEFAULTS, parse_ser_format, LOCAL_BINDS, norm_bind
 from .tf_text import R_OK
-from .transport import parse_ser_format, LOCAL_BINDS, norm_bind
 
 PORT_TYPE = 'TNC2-EMU'
 # port types the emulator cannot use as its radio port: no AX.25 links behind them (virtual ports;

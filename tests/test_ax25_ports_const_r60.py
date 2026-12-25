@@ -40,12 +40,27 @@ class TestSameObjects(unittest.TestCase):
                                                  'parm_kiss_channel': 2}}
         self.assertEqual(multi_ch_const.used_channels(cfgs, 1), {0: 1, 2: 4})
 
+    def test_tnc2emu(self):
+        from ax25.ax25_ports.tnc_emu import commands, config, emu_const, setup, transport
+        for name in ('LOCAL_BINDS', 'TCP_DEFAULT_PORT', 'norm_bind', 'parse_ser_format', 'pty_available'):
+            self.assertIs(getattr(transport, name), getattr(emu_const, name), name)
+        self.assertIs(commands.TF_DEFAULTS, emu_const.TF_DEFAULTS)
+        self.assertIs(config.TF_DEFAULTS, emu_const.TF_DEFAULTS)
+        self.assertIs(setup.pty_available, emu_const.pty_available)
+        self.assertEqual(emu_const.parse_ser_format('7e2'), (7, 'E', 2))
+        self.assertEqual(emu_const.norm_bind(' localhost '), '127.0.0.1')
+
+    def test_settings_side_loads_no_transport(self):
+        # config and setup (port settings, console, wizard) no longer load the transports (sockets, pty, serial)
+        for mod in ('ax25.ax25_ports.tnc_emu.config', 'ax25.ax25_ports.tnc_emu.setup'):
+            loaded = run(f'import {mod}\nprint(json.dumps(sorted(sys.modules)))')
+            self.assertNotIn('ax25.ax25_ports.tnc_emu.transport', loaded, mod)
+
 
 class TestNewModulesLoadNothing(unittest.TestCase):
     def test_no_popt_module_loaded(self):
-        for mod in ('ax25.ax25_ports.port_group_const',
-                    'ax25.ax25_ports.dama_const',
-                    'ax25.ax25_ports.multi_ch_const',):
+        for mod in ('ax25.ax25_ports.port_group_const', 'ax25.ax25_ports.dama_const',
+                    'ax25.ax25_ports.multi_ch_const', 'ax25.ax25_ports.tnc_emu.emu_const'):
             loaded = run(f'import {mod}\nprint(json.dumps(sorted(m for m in sys.modules '
                          f'if m.split(".")[0] in ("ax25", "cfg", "core", "UserDB", "fnc", "cli", "classes"))))')
             self.assertEqual(sorted(set(loaded) - {'ax25', 'ax25.ax25_ports', 'ax25.ax25_ports.tnc_emu', 'fnc',

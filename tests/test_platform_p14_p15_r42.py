@@ -10,7 +10,7 @@ import unittest
 from unittest import mock
 
 import cli  # noqa: F401  (import order: avoids circular imports)
-from ax25.ax25_ports.tnc_emu import transport
+from ax25.ax25_ports.tnc_emu import emu_const   # pty_available lives there since R60
 from ax25.ax25_ports.tnc_emu.transport import PtyTransport, TransportError, pty_available
 from cfg.string_tab import STR_TABLE
 from gui.settings import printer_model as pm
@@ -23,7 +23,7 @@ class TestPtyAvailable(unittest.TestCase):
         self.assertTrue(pty_available())
 
     def test_windows_platform(self):
-        with mock.patch.object(transport.sys, 'platform', 'win32'):
+        with mock.patch.object(emu_const.sys, 'platform', 'win32'):
             self.assertFalse(pty_available())
 
     def test_no_fcntl(self):
@@ -31,11 +31,11 @@ class TestPtyAvailable(unittest.TestCase):
             self.assertFalse(pty_available())
 
     def test_no_openpty(self):
-        with mock.patch.object(transport, 'os', mock.Mock(spec=[])):
+        with mock.patch.object(emu_const, 'os', mock.Mock(spec=[])):
             self.assertFalse(pty_available())
 
     def test_open_refused_clearly(self):
-        with mock.patch.object(transport.sys, 'platform', 'win32'):
+        with mock.patch.object(emu_const.sys, 'platform', 'win32'):
             with self.assertRaises(TransportError):
                 PtyTransport({}, 1).open()
 
@@ -51,7 +51,7 @@ class TestTransportsOffered(unittest.TestCase):
         self.assertIn('pty', tnc2emu_model.transports_offered('pty', has_pty=False))
 
     def test_windows_end_to_end(self):
-        with mock.patch.object(transport.sys, 'platform', 'win32'):
+        with mock.patch.object(emu_const.sys, 'platform', 'win32'):
             self.assertNotIn('pty', tnc2emu_model.transports_offered('serial'))
 
 

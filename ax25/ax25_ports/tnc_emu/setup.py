@@ -16,7 +16,7 @@ from cfg.constant import CLI_TYP_TNC
 from .config import (
     PORT_TYPE, NOT_RADIO_TYPES, TRANSPORTS, START_MODES, SER_BAUDS, normalize_tnc2emu_cfg, validate_tnc2emu_cfg,
 )
-from .transport import TCP_DEFAULT_PORT, pty_available, parse_ser_format
+from .emu_const import TCP_DEFAULT_PORT, pty_available, parse_ser_format
 
 INTERN_RADIO = -2                   # parm value 'internal (no radio)' until the pair exists (T11)
 INTERN_TYPE = 'INTERN'
