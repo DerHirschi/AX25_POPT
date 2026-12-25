@@ -15,8 +15,8 @@ from cfg.popt_config import POPT_CFG
 from gui.guiToplevelBase import PoPTToplevel
 from gui.planner.rules_tab import RulesTab
 from gui.gui_classes.guiCL_tooltip import Tooltip
-from schedule import rule_view as rv
-from schedule import plan_view as m
+import schedule.rule_view as rv
+import schedule.plan_view as m
 from gui.routing.common import palette
 
 UP_WIDTHS = (95, 80, 90, 250, 150, 170, 130)

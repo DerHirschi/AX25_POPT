@@ -13,7 +13,7 @@ from tkinter import messagebox, ttk
 
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab
-from schedule import rule_view as rv
+import schedule.rule_view as rv
 
 COLS = ('name', 'state', 'what')
 WIDTHS = (170, 110, 560)

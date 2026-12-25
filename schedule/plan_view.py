@@ -10,7 +10,7 @@ import time
 from datetime import datetime, timedelta
 from typing import Callable, List, Optional
 
-from schedule.planner import ERROR, MODE_RUN, OK, SKIPPED
+from schedule.planner_const import ERROR, MODE_RUN, OK, SKIPPED
 
 KINDS = ('BEACON', 'APRS-BEACON', 'FWD', 'MAIL', 'RULE', 'JOB', 'MAIL-BEACON', 'CMD')
 RESULTS = (OK, SKIPPED, ERROR)

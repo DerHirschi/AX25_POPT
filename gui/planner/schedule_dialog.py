@@ -12,10 +12,10 @@ from tkinter import ttk
 from cfg.bundled import bundled
 from cfg.constant import WEEK_DAYS_GE
 from cfg.logger_config import logger
-from schedule.popt_sched import getNew_schedule_config
+from schedule.sched_defaults import getNew_schedule_config
 from fnc.str_fnc import get_strTab
 from cfg.popt_config import POPT_CFG
-from schedule import plan_view as pm
+import schedule.plan_view as pm
 from gui.gui_classes.guiCL_tooltip import Tooltip
 
 
