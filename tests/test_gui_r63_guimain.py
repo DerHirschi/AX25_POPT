@@ -5,6 +5,7 @@ import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
 import ast
 import os
 import unittest
+from types import SimpleNamespace
 from unittest import mock
 
 from gui.guiMain import sound_access
@@ -55,6 +56,34 @@ class TestTaskerAsksSoundState(unittest.TestCase):
     def test_no_live_sound(self):
         with open(os.path.join(ROOT, 'gui', 'guiMain', 'guiMain_Tasker.py'), encoding='utf-8') as fh:
             self.assertNotIn('popt_sound', fh.read())
+
+
+
+class TestVoiceMenu(unittest.TestCase):
+    """ R63 step 4: Set > GL voice menu - the Google voice is offered after sound.state (gtts_ok; before:
+        SOUND.is_gTTS() once at build time); GUI-195: its tooltip says the texts go to Google """
+
+    def test_google_entry_follows_gtts_ok(self):
+        from gui.guiMain.frames.side_global import GlobalTab
+        menu = mock.Mock()
+        tab = SimpleNamespace(_root=object())
+        for ok, want in ((True, 'normal'), (False, 'disabled')):
+            with mock.patch.object(sound_access, 'state', return_value=dict(sound_access.STATE_OFF, gtts_ok=ok)):
+                GlobalTab._voice_menu_state(tab, menu)
+            menu.entryconfigure.assert_called_with(1, state=want)
+
+    def test_hint_in_every_language(self):
+        from fnc.str_fnc import get_strTab
+        texts = [get_strTab('gtab_glb_voice_google', lang) for lang in range(11)]
+        self.assertTrue(all('Google' in t for t in texts), texts)
+        self.assertEqual(len(set(texts)), 11)
+
+    def test_tooltip_and_no_live_sound(self):
+        with open(os.path.join(ROOT, 'gui', 'guiMain', 'frames', 'side_global.py'), encoding='utf-8') as fh:
+            src = fh.read()
+        self.assertIn("self._tr('gtab_glb_voice_google')", src)
+        self.assertNotIn('popt_sound', src)
+        self.assertIn('postcommand=', src)
 
 
 if __name__ == '__main__':
