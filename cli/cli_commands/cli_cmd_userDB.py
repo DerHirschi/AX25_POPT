@@ -145,16 +145,28 @@ class CliCmdUserDB(CliModulBase):
         return udb_get_enabled()
 
     def _udb_get_right(self, call: str) -> bool:
-        """ the right udb_get (ex works in no level: the sysop grants it to a level or a call); any error: no """
-        check = getattr(getattr(self._cliMain, 'rights_manager', None), 'is_cli_right', None)
-        if not callable(check):
-            return False
+        """ the right udb_get through the one check of the CLI (sysop_right: fixed level of the port, remote lock,
+            guest, unproven call; RECHTE>KOORDINATION-87); ex works in no level; any error: no """
         try:
-            auth = getattr(getattr(self._cliMain, '_BaycomAuth_srv', None), 'is_auth', False)
-            return bool(check(self._to_call_str, RIGHT_UDB_GET, bool(auth)))
+            return self._cliMain.sysop_right(RIGHT_UDB_GET) is True
         except Exception as ex:
             logger.warning(f"User-DB: UDB GET rights check failed: {ex!r}")
             return False
+
+    def _udb_privat_off_checked(self, call: str):
+        """ Security SOLL 3: (allowed, checked). A call with a BBS password stored needs the password login of the
+            box (or SYS); without one OFF stays allowed, unchecked (audited). Any error: refused """
+        try:
+            ent = self._user_db.get_entry(str(call).split('-')[0], add_new=False)
+            stored = bool(getattr(ent, 'bbs_pw', '')) if ent is not None else False
+            if not stored:
+                return True, False
+            box = getattr(self._cliMain, '_user_login_passed', False) is True
+            sys_ = getattr(getattr(self._cliMain, '_BaycomAuth_srv', None), 'is_auth', False) is True
+            return box or sys_, True
+        except Exception as ex:
+            logger.warning(f"User-DB: UDB PRIVAT login check failed: {ex!r}")
+            return False, True
 
     def _udb_file_cmd(self, cmd: str, args) -> str:
         from ax25.ax25_ft import ft_udb
@@ -165,7 +177,12 @@ class CliCmdUserDB(CliModulBase):
             word = args[0].upper() if args else 'ON'
             if word not in ('ON', 'OFF'):
                 return 'Syntax: UDB PRIVAT [ON|OFF]'
-            return ft_udb.set_private(self._user_db, call, word == 'ON')
+            if word == 'ON':
+                return ft_udb.set_private(self._user_db, call, True)
+            allowed, checked = self._udb_privat_off_checked(call)
+            if not allowed:
+                return 'Log in to the box first: a password is stored for your call'
+            return ft_udb.set_private(self._user_db, call, False, checked=checked)
         if self._cliMain.cli_name != CLI_TYP_BOX or not self._udb_get_enabled():
             return 'UDB GET is not enabled here'
         if not call or not self._udb_get_right(call):

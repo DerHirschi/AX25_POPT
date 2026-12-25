@@ -68,12 +68,23 @@ def send_file(conn, data: bytes, name: str, proto: str, on_end=None):
 
 def link_call(conn) -> str:
     """ the call the file came from: the trusted L2 call; through a node (outgoing, the text names the station)
-        the station's call; never a telnet guest (its call is only claimed) """
+        the station's call; never a telnet guest (its call is only claimed). A call taken from a typed alias or a
+        'reconnected to' line (conn.call_unproven, Security SOLL 1) gives '': the preview then caps it as of
+        unknown origin. The text call is only ever the destination of our own connect command: fwd_connect
+        (ax25Connection) takes a 'connected to' line only when it matches the target we typed """
     from ax25.ax25_ft.ft_rx_guard import is_guest, peer_calls
     trusted, calls = peer_calls(conn)
     if trusted:
         return trusted
     if conn is None or is_guest(conn):
+        return ''
+    try:
+        unproven = conn.call_unproven() is not False
+    except AttributeError:
+        unproven = False                # a connection without node lines (no fwd_connect): nothing taken over
+    except Exception:                   # noqa: unknown -> unproven (fail closed, B-0318)
+        unproven = True
+    if unproven:
         return ''
     text = str(getattr(conn, 'to_call_str', '') or '')
     return text if text and not getattr(conn, 'is_incoming_conn', False) else ''
@@ -158,11 +169,17 @@ def parse_since(args) -> tuple:
     return calendar.timegm(day), wp, ''
 
 
+def _spawn(fnc):
+    """ the worker of UDB GET (tests replace it) """
+    threading.Thread(target=fnc, name='FT-UDB-build', daemon=True).start()
+
+
 def fetch(conn, db, sender: str, call: str, args, didadit: bool, now: float) -> str:
     """ UDB GET of call on conn (the CLI checked switch, right and proven call): the reply line. One fetch per call
-        and UTC day, 2 at once (udb_file.GATE); the file is built in memory and sent (DIDADIT if announced, else
-        AutoBIN); the gate is freed when the transfer ends. Every fetch is logged (6) """
-    from UserDB.sync import udb_file, uds1
+        and UTC day, 2 at once (udb_file.GATE). The file is built in a worker, never in the port thread (Security
+        SOLL 4: build_file may compress several times), and sent when it is ready (DIDADIT if announced, else
+        AutoBIN); the gate stays taken until the transfer ends (on_end) or the build fails. Every fetch is logged """
+    from UserDB.sync import udb_file
     since_ts, wp, error = parse_since(args)
     if error:
         return 'Syntax: UDB GET [SINCE YYMMDD]'
@@ -176,22 +193,36 @@ def fetch(conn, db, sender: str, call: str, args, didadit: bool, now: float) -> 
     if refused:
         return 'Busy, try again later'
     try:
+        _spawn(lambda: _build_and_send(conn, db, sender, call, since_ts, didadit, now))
+    except Exception as ex:             # noqa: no worker -> the gate is freed, the kind is logged
+        udb_file.GATE.end(call)
+        logger.warning(f"FT-UDB: no worker for {safe_text(call, 12)}: {type(ex).__name__}")
+        return 'User DB file not available'
+    return 'Building the user DB file, it is sent when it is ready'
+
+
+def _build_and_send(conn, db, sender, call, since_ts, didadit, now):
+    """ the worker: build the file, then queue it on the connection; any end without a transfer frees the gate.
+        The user sees no line from here (the port thread owns the TX buffer): the outcome is logged """
+    from UserDB.sync import udb_file
+    try:
         data, records, cut = udb_file.build_file(db, sender, now, since_ts)
     except Exception as ex:             # noqa: any error frees the gate; the kind is logged
         udb_file.GATE.end(call)
         logger.warning(f"FT-UDB: file for {safe_text(call, 12)} not built: {type(ex).__name__}")
-        return 'User DB file not available'
+        return
     if not records:
         udb_file.GATE.end(call)
-        return 'No entries'
+        logger.info(f"FT-UDB: {safe_text(call, 12)} fetches nothing (no entries)")
+        return
     name = udb_file.file_name(sender, now)
     proto = PROTO_DIDADIT if didadit else PROTO_AUTOBIN
     ft, reason = send_file(conn, data, name, proto, on_end=lambda: udb_file.GATE.end(call))
     if ft is None:
-        return f'Not sent: {reason}'
+        logger.warning(f"FT-UDB: {name} for {safe_text(call, 12)} not sent: {reason}")
+        return
     logger.info(f"FT-UDB: {safe_text(call, 12)} fetches {name} ({records} records, {len(data)} bytes, {proto}"
                 f"{', cut' if cut else ''}{', since ' + time_text(since_ts) if since_ts else ''})")
-    return f"Sending {name}: {records} entries{' (newest only)' if cut else ''}, {len(data)} bytes, {proto}"
 
 
 def time_text(ts) -> str:
@@ -200,7 +231,7 @@ def time_text(ts) -> str:
 
 
 PRIVAT_PER_HOUR = 4             # UDB PRIVAT changes of one call per hour (brake, KOORDINATION)
-PRIVAT_CALLS_MAX = 500          # calls remembered for the brake (the dict never grows beyond)
+PRIVAT_CALLS_MAX = 500          # calls remembered for the brake; a new one pushes out the oldest (Security KANN 2)
 _privat = {}                    # base call -> [times of UDB PRIVAT in the last hour]
 _privat_lock = threading.Lock()
 
@@ -211,15 +242,42 @@ def _privat_brake(call: str, now: float) -> bool:
         for key in [k for k, ts in _privat.items() if not ts or now - ts[-1] >= 3600]:
             del _privat[key]
         hist = [t for t in _privat.get(call, ()) if now - t < 3600]
-        if len(hist) >= PRIVAT_PER_HOUR or (call not in _privat and len(_privat) >= PRIVAT_CALLS_MAX):
+        if len(hist) >= PRIVAT_PER_HOUR:
             return False
+        if call not in _privat and len(_privat) >= PRIVAT_CALLS_MAX:
+            del _privat[min(_privat, key=lambda k: _privat[k][-1])]     # forged calls never lock out the others
+        _privat.pop(call, None)
         _privat[call] = hist + [now]
         return True
 
 
-def set_private(db, call: str, on: bool, now: float = None) -> str:
-    """ UDB PRIVAT [ON|OFF]: the reply line; braked (PRIVAT_PER_HOUR), every change in the audit log; the entry
-        is never made by this """
+def _audit(base: str, on: bool, result: str, checked: bool):
+    """ UDB PRIVAT into the security audit (archive, Security KANN 1) and the log; no other data """
+    logger.info(f"UI audit: UDB PRIVAT {safe_text(base, 12)} {'on' if on else 'off'} {result}"
+                f"{'' if checked else ' (no password stored: not checked)'}")
+    try:
+        from core.security import get_security
+        get_security().audit('userdb', 'udb_privat', call=base, on=bool(on), result=result, checked=bool(checked))
+    except Exception as ex:             # noqa: no security core (tests, tools): the log line above stays
+        logger.debug(f"FT-UDB: no audit: {type(ex).__name__}")
+
+
+def _save_now(db) -> bool:
+    """ PRIO 67: a withdrawal is saved at once; False if the save is refused or fails """
+    if getattr(db, '_save_blocked', False) is True:
+        return False
+    try:
+        return db.save_data() is not False
+    except Exception as ex:             # noqa: the kind is logged, the user gets an error line
+        logger.error(f"FT-UDB: User-DB not saved: {type(ex).__name__}")
+        return False
+
+
+def set_private(db, call: str, on: bool, now: float = None, checked: bool = True) -> str:
+    """ UDB PRIVAT [ON|OFF]: the reply line; braked (PRIVAT_PER_HOUR), every change audited; the entry is never
+        made by this. ON takes the entry out of every file and is saved at once (Security SOLL 2, PRIO 67).
+        checked=False: OFF without a password stored for the call (the CLI asks a login where one is) - allowed,
+        the audit says so, so the sysop sees an unwanted OFF (Security SOLL 3) """
     import time
     from UserDB.sync import udb_file
     base = str(call or '').strip().upper().split('-')[0]
@@ -228,7 +286,12 @@ def set_private(db, call: str, on: bool, now: float = None) -> str:
         return 'Too many changes, try again later'
     if not udb_file.set_private(db, base, on):
         return 'No entry for your call'
-    logger.info(f"UI audit: UDB PRIVAT {safe_text(base, 12)} {'on' if on else 'off'}")
+    if on and not _save_now(db):
+        _audit(base, on, 'not saved', checked)
+        return 'Error: not saved, please try again later'
+    _audit(base, on, 'ok', checked)
+    if not checked:
+        logger.warning(f"FT-UDB: UDB PRIVAT OFF of {safe_text(base, 12)} without a password check")
     return 'Your entry is never in a user DB file' if on else 'Your entry may be in a user DB file again'
 
 

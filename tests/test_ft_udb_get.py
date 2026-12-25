@@ -59,6 +59,9 @@ class Base(TmpDataDirMixin, unittest.TestCase):
         guest = mock.patch('ax25.ax25_ft.ft_rx_guard.is_guest', lambda conn: bool(getattr(conn, 'guest', False)))
         guest.start()
         self.addCleanup(guest.stop)
+        spawn = mock.patch.object(ft_udb, '_spawn', lambda fnc: fnc())     # the build worker runs at once here
+        spawn.start()
+        self.addCleanup(spawn.stop)
 
     def sent(self, conn):
         """ (ft, data) of the one queued TX """
@@ -85,7 +88,7 @@ class TestFetch(Base):
     def test_sends_public_file_and_frees_gate_at_the_end(self):
         conn = Conn('MD5ABC', incoming=True)
         reply = self.fetch(conn, didadit=True)
-        self.assertIn('MD2BBB_udb_261223.uds', reply)
+        self.assertEqual(reply, 'Building the user DB file, it is sent when it is ready')
         ft, data = self.sent(conn)
         self.assertEqual((ft.param_filename, ft.param_protocol),
                          ('MD2BBB_udb_261223.uds', 'DIDADIT'))
@@ -97,7 +100,7 @@ class TestFetch(Base):
 
     def test_autobin_without_didadit(self):
         conn = Conn('MD5ABC', incoming=True)
-        self.assertIn('AutoBin', self.fetch(conn))
+        self.fetch(conn)
         ft, data = self.sent(conn)
         self.assertEqual(ft.param_protocol, 'AutoBin')
         self.assertEqual(ft._read_opened(ft._opener, ft._read_limit)[0], data)     # the load worker reads it
@@ -121,7 +124,7 @@ class TestFetch(Base):
         self.assertEqual(self.fetch(Conn('MD5ABC'), now=NOW + 86400), 'Busy, try again later')    # both still run
         for conn in (first, second):
             conn.ft_queue[0]._udb_end('ABORT')
-        self.assertIn('Sending', self.fetch(Conn('MD5ABC'), now=NOW + 86400))       # next UTC day
+        self.assertEqual(self.fetch(Conn('MD5ABC'), now=NOW + 86400), 'Building the user DB file, it is sent when it is ready')       # next UTC day
 
     def test_gate_freed_when_it_cannot_start(self):
         conn = Conn('MD5ABC')
@@ -129,10 +132,10 @@ class TestFetch(Base):
         self.assertEqual(self.fetch(conn), 'A transfer is running, try again later')
         self.assertEqual(udb_file.GATE._running, set())
         with mock.patch.object(udb_file, 'build_file', side_effect=RuntimeError('x')):
-            self.assertEqual(self.fetch(Conn('MD7ABC'), call='MD7ABC'), 'User DB file not available')
+            self.assertEqual(self.fetch(Conn('MD7ABC'), call='MD7ABC'), 'Building the user DB file, it is sent when it is ready')
         self.assertEqual(udb_file.GATE._running, set())
         with mock.patch.object(ft_udb, 'send_file', lambda conn, data, name, proto, on_end: (on_end(), (None, 'x'))[1]):
-            self.assertEqual(self.fetch(Conn('MD8ABC'), call='MD8ABC'), 'Not sent: x')
+            self.assertEqual(self.fetch(Conn('MD8ABC'), call='MD8ABC'), 'Building the user DB file, it is sent when it is ready')
         self.assertEqual(udb_file.GATE._running, set())
 
     def test_syntax_and_wp(self):
@@ -146,6 +149,56 @@ class TestFetch(Base):
         self.fetch(conn, args=['since', ft_udb.time_text(NOW - 86400)])
         _ft, data = self.sent(conn)
         self.assertNotIn('MD5OLD', {r.call for r in udb_file.read_file(data, BBS).records})
+
+    def test_built_in_a_worker_not_in_the_port_thread(self):
+        """ Security SOLL 4: fetch returns before the file is built; the gate stays taken meanwhile """
+        jobs = []
+        conn = Conn('MD5ABC')
+        with mock.patch.object(ft_udb, '_spawn', jobs.append), \
+                mock.patch.object(udb_file, 'build_file', side_effect=AssertionError('built in the port thread')):
+            self.assertEqual(self.fetch(conn), 'Building the user DB file, it is sent when it is ready')
+        self.assertEqual((len(jobs), conn.ft_queue), (1, []))
+        self.assertIn('MD5ABC', udb_file.GATE._running)
+        jobs[0]()                               # the worker
+        ft, _data = self.sent(conn)
+        self.assertIn('MD5ABC', udb_file.GATE._running)                  # until the transfer ends
+        ft._udb_end('DONE')
+        self.assertNotIn('MD5ABC', udb_file.GATE._running)
+        with mock.patch.object(ft_udb, '_spawn', side_effect=RuntimeError('no thread')):
+            self.assertEqual(self.fetch(Conn('MD7ABC'), call='MD7ABC'), 'User DB file not available')
+        self.assertNotIn('MD7ABC', udb_file.GATE._running)
+
+
+
+class TestSpawn(unittest.TestCase):
+
+    def test_spawn_is_a_daemon_thread(self):
+        import threading
+        with mock.patch.object(threading, 'Thread') as thread:
+            ft_udb._spawn(len)
+        self.assertEqual(thread.call_args[1], dict(target=len, name='FT-UDB-build', daemon=True))
+        thread.return_value.start.assert_called_once_with()
+
+
+class TestLinkCall(unittest.TestCase):
+    """ Security SOLL 1: a call taken from an alias or a 'reconnected to' line is no origin """
+
+    def conn(self, **kw):
+        conn = Conn('MD1BBS')
+        conn.is_incoming_conn = False
+        for key, value in kw.items():
+            setattr(conn, key, value)
+        return conn
+
+    def test_unproven_call_gives_nothing(self):
+        with mock.patch('ax25.ax25_ft.ft_rx_guard.peer_calls', lambda conn: ('', [])), \
+                mock.patch('ax25.ax25_ft.ft_rx_guard.is_guest', lambda conn: False):
+            self.assertEqual(ft_udb.link_call(self.conn(call_unproven=lambda: False)), 'MD1BBS')   # C MD1BBS
+            for why in ('alias', 'reconnect'):
+                with self.subTest(why):
+                    self.assertEqual(ft_udb.link_call(self.conn(call_unproven=lambda: True)), '')
+            self.assertEqual(ft_udb.link_call(self.conn(call_unproven=lambda: 1 / 0)), '')      # unknown: no
+            self.assertEqual(ft_udb.link_call(self.conn(call_unproven=lambda: None)), '')
 
 
 class TestReceive(Base):
@@ -227,7 +280,7 @@ class TestEndToEnd(Base):
         lb.rx.is_incoming_conn = False          # the user connected to the BBS
         with ft_env(dl):
             reply = ft_udb.fetch(lb.tx, self.db, 'MD1TX', 'MD2RX', [], proto_didadit, NOW)
-            self.assertIn('Sending MD1TX_udb_261223.uds', reply)
+            self.assertEqual(reply, 'Building the user DB file, it is sent when it is ready')
             self.assertTrue(lb.run())
         files = [f.lower() for f in os.listdir(dl)]       # AutoBIN writes the name in capitals
         for t in [t for t in threading.enumerate() if t.name == 'FT-UDB-review']:
@@ -265,8 +318,14 @@ class FakeCli:
         self.parameter = []
         self.stat_identifier = types.SimpleNamespace(didadit=True)
         self.rights = []
-        self.rights_manager = types.SimpleNamespace(is_cli_right=lambda call, r, auth: self.rights.append(r) or right)
+        self._right = right
         self._unproven = unproven
+        self._user_login_passed = False
+        self._BaycomAuth_srv = None
+
+    def sysop_right(self, right='', login_too=False):
+        self.rights.append(right)
+        return self._right
 
     def call_unproven(self):
         return self._unproven
@@ -298,7 +357,7 @@ class TestCli(Base):
             with self.subTest(value):
                 popt.get_BBS_cfg.return_value = {} if value is None else {'udb_get_enabled': value}
                 self.assertIs(ft_udb.udb_get_enabled(), on)
-                self.assertEqual('Sending' in self.cmd(['GET'])[0], on)
+                self.assertEqual(self.cmd(['GET'])[0] == '# ' + 'Building the user DB file, it is sent when it is ready', on)
                 udb_file.GATE = udb_file.FetchGate()
         popt.get_BBS_cfg.side_effect = OSError('x')
         self.assertIs(ft_udb.udb_get_enabled(), False)
@@ -306,7 +365,7 @@ class TestCli(Base):
     def test_get_with_switch_right_and_proven_call(self):
         with mock.patch.object(ft_udb, 'udb_get_enabled', lambda: True):
             reply, cli, conn = self.cmd(['GET'])
-            self.assertIn('Sending MD2BBB_udb_', reply)
+            self.assertEqual(reply, '# ' + 'Building the user DB file, it is sent when it is ready')
             self.assertEqual(cli.rights, ['udb_get'])
             self.assertEqual(len(conn.ft_queue), 1)
             for kw, why in ((dict(right=False), 'right'), (dict(unproven=True), 'guest'), (dict(cli_name='NODE'), 'node')):
@@ -338,8 +397,63 @@ class TestCli(Base):
         self.assertEqual(sum('UI audit: UDB PRIVAT MD5ABC' in line for line in logs.output), ft_udb.PRIVAT_PER_HOUR + 1)
         self.assertNotIn('Too many', ft_udb.set_private(self.db, 'MD5ABC', True, NOW + 3601))     # an hour later
         ft_udb._privat.clear()
-        ft_udb._privat.update({f'MD{i}X': [NOW] for i in range(ft_udb.PRIVAT_CALLS_MAX)})
-        self.assertEqual(ft_udb.set_private(self.db, 'MD6PRI', True, NOW + 1), 'Too many changes, try again later')
+        ft_udb._privat.update({f'MD{i}X': [NOW + i / 1000] for i in range(ft_udb.PRIVAT_CALLS_MAX)})
+        # Security KANN 2: forged calls never lock the others out, the oldest is pushed out
+        self.assertEqual(ft_udb.set_private(self.db, 'MD6PRI', True, NOW + 1), 'Your entry is never in a user DB file')
+        self.assertEqual(len(ft_udb._privat), ft_udb.PRIVAT_CALLS_MAX)
+        self.assertNotIn('MD0X', ft_udb._privat)
+        self.assertIn('MD6PRI', ft_udb._privat)
+
+    def test_privat_on_saved_at_once(self):
+        """ Security SOLL 2 (PRIO 67): ON is saved at once; a failed save gives an error line """
+        ft_udb._privat.clear()
+        self.addCleanup(ft_udb._privat.clear)
+        with mock.patch.object(self.db, 'save_data', return_value=None) as save:
+            self.assertEqual(ft_udb.set_private(self.db, 'MD5ABC', True, NOW), 'Your entry is never in a user DB file')
+            self.assertEqual(save.call_count, 1)
+            ft_udb.set_private(self.db, 'MD5ABC', False, NOW + 1)
+            self.assertEqual(save.call_count, 1)                    # OFF is no withdrawal: the normal save
+        for kind in (dict(side_effect=OSError('disk')), dict(return_value=False)):
+            with self.subTest(kind), mock.patch.object(self.db, 'save_data', **kind):
+                self.assertEqual(ft_udb.set_private(self.db, 'MD6PRI', True, NOW + 2),
+                                 'Error: not saved, please try again later')
+            ft_udb._privat.clear()
+        self.db._save_blocked = True
+        self.addCleanup(setattr, self.db, '_save_blocked', False)
+        self.assertEqual(ft_udb.set_private(self.db, 'MD5ABC', True, NOW + 3), 'Error: not saved, please try again later')
+
+    def test_privat_off_needs_the_box_login_where_a_password_is_stored(self):
+        """ Security SOLL 3: OFF of a call with a BBS password only after the password login """
+        ft_udb._privat.clear()
+        self.addCleanup(ft_udb._privat.clear)
+        ent = self.db.get_entry('MD5ABC', add_new=False)
+        ent.udb_private = True
+        ent.bbs_pw = 'geheim12345'
+        self.addCleanup(setattr, ent, 'bbs_pw', '')
+        reply, _cli, _conn = self.cmd(['PRIVAT', 'OFF'])
+        self.assertEqual(reply, '# Log in to the box first: a password is stored for your call')
+        self.assertIs(ent.udb_private, True)
+        self.assertEqual(self.cmd(['PRIVAT', 'ON'])[0], '# Your entry is never in a user DB file')    # ON: always
+        from cli.cli_commands.cli_cmd_userDB import CliCmdUserDB
+        conn = Conn('MD5ABC', incoming=True)
+        conn.my_call_str = BBS
+        cli = FakeCli(conn)
+        cli.userDB = self.db
+        cli._user_login_passed = True
+        cli.parameter = [b'PRIVAT', b'OFF']
+        self.assertEqual(CliCmdUserDB(cli).cmd_udb().strip(), '# Your entry may be in a user DB file again')
+        self.assertIs(ent.udb_private, False)
+
+    def test_privat_off_without_password_audited_unchecked(self):
+        ft_udb._privat.clear()
+        self.addCleanup(ft_udb._privat.clear)
+        audits = []
+        sec = types.SimpleNamespace(audit=lambda *a, **k: audits.append((a, k)))
+        with mock.patch('core.security.get_security', lambda: sec), self.assertLogs('PoPT', 'WARNING') as logs:
+            self.assertEqual(self.cmd(['PRIVAT', 'OFF'])[0], '# Your entry may be in a user DB file again')
+        self.assertEqual(audits, [(('userdb', 'udb_privat'),
+                                   dict(call='MD5ABC', on=False, result='ok', checked=False))])
+        self.assertIn('without a password check', '\n'.join(logs.output))
 
     def test_udb_lookup_unchanged(self):
         self.assertIn('MD5ABC', self.cmd(['MD5*'])[0])

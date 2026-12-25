@@ -6,7 +6,9 @@ Neu:
   Ab Werk aus: Schalter „UDB GET erlauben“ in den BBS-Einstellungen (Allgemein), dazu das neue Recht udb_get (ab
   Werk in keiner Stufe: der Sysop gibt es gezielt einer Stufe oder einem Rufzeichen). In der Datei stehen nur Angaben der Person, des
   Sysops oder aus WP, nie Sysop-Daten oder Einträge mit UDB PRIVAT. Mit UDB PRIVAT widerspricht jede Station mit
-  bewiesenem Rufzeichen (höchstens 4 Änderungen je Stunde, jede im Log). Empfängt PoPT eine solche Datei von genau der
+  bewiesenem Rufzeichen (höchstens 4 Änderungen je Stunde, jede im Audit; der Widerspruch wird sofort
+  gespeichert). Aufheben (UDB PRIVAT OFF) geht nur nach dem Passwort-Login der Box, wenn für das Rufzeichen ein
+  Passwort hinterlegt ist. Die Datei wird im Hintergrund erstellt und gesendet, sobald sie fertig ist. Empfängt PoPT eine solche Datei von genau der
   Station, deren Rufzeichen im Kopf steht, landet sie in der Vorschau der User-DB; übernommen wird nur, was der
   Sysop dort auswählt.
 - APRS-Baken, geändertes Sendeverhalten: Zeilenumbrüche im Bakentext (auch aus $-Variablen) werden zu Leerzeichen.
