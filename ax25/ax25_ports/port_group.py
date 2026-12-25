@@ -30,32 +30,22 @@ import threading
 import time
 from collections import OrderedDict, deque
 
+# constants of the group settings: their own module (R60), so config schema and GUI import them without the
+# group logic and its lock; the names stay here
+from ax25.ax25_ports.port_group_const import (  # noqa: F401
+    PORTGROUP_RADIO_TYPES, PORTGROUP_TX_MODES, DISTANCE_FALLBACK_MODES, DEDUP_MS_DEFAULT, DEDUP_MS_MIN,
+    DEDUP_MS_MAX, ECHO_MS_DEFAULT, TX_GUARD_MS_MAX, GROUP_LIMITS, WARN_DOWN, WARN_SILENT, WARN_LATE_COPY,
+    WARN_LATE_ECHO,
+)
+
 logger = logging.getLogger(__name__)
 
-PORTGROUP_RADIO_TYPES = ('KISSSER', 'KISSTCP', 'AX25KERNEL', 'AGWPE-TCP', 'TNC-EMU-TCP-SRV', 'TNC-EMU-TCP-CL')
-# not '6PACK' yet (DEV-AX25, B-0218): its frames wait in the driver for the channel access (DCD), the TX lock
-# of the group is held from the hand-over for the estimated time only; first the lock until on_tx_done
-PORTGROUP_TX_MODES = ('primary', 'fixed', 'first_rx', 'last_rx', 'best', 'distance')
-DISTANCE_FALLBACK_MODES = ('last_rx', 'first_rx', 'best', 'primary')
 DIST_CACHE_S = 600            # distance per station: locators change seldom, no DB access per frame
 DIST_CACHE_MAX = 512
 
-DEDUP_MS_DEFAULT = 1500
-DEDUP_MS_MIN = 200
-DEDUP_MS_MAX = 5000
-ECHO_MS_DEFAULT = 4000
 SEEN_MAX = 4096
 ECHO_MAX = 1024
 TX_GUARD_S = 0.15       # after the estimated end of a TX before another member may key (default)
-TX_GUARD_MS_MAX = 2000  # cfg 'tx_guard_ms': the airtime is an estimate (TNC TXD/tail, no persistence/slottime)
-# number settings of a group (min, max): normalize_group_cfg and the config schema (cfg/schema/ax25.py)
-GROUP_LIMITS = dict(
-    dedup_ms=(DEDUP_MS_MIN, DEDUP_MS_MAX),
-    echo_ms=(DEDUP_MS_MIN, 60000),         # never below dedup_ms (normalize_group_cfg)
-    hold_idle_s=(0, 3600),
-    tx_guard_ms=(0, TX_GUARD_MS_MAX),
-    best_window_min=(1, 1440),
-)
 HELD_KEEP_S = 600       # choose_tx entries of stations without TX are dropped after this
 HISTORY_H = 48          # hours of member counters kept for the statistics window (D3 'when')
 HISTORY_KEYS = ('rx', 'first', 'dup', 'only_here')
@@ -93,10 +83,6 @@ LATE_MAX_S = DEDUP_MS_MAX / 1000      # later than this: a repetition (L2 T1), n
 SUGGEST_DEDUP_MAX_MS = 3000           # suggestion capped (above it: capped=True, look at the link)
 SUGGEST_ECHO_MAX_MS = 8000
 
-WARN_DOWN = 'down'            # port reports its TNC link down (set_member_up)
-WARN_SILENT = 'silent'
-WARN_LATE_COPY = 'late_copy'  # copies after dedup_ms: processed twice
-WARN_LATE_ECHO = 'late_echo'  # own frames heard back after echo_ms: processed as received
 
 RX_NEW = 'new'
 RX_COPY = 'copy'

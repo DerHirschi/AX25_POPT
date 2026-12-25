@@ -1,0 +1,35 @@
+"""R60 (DEV-TNC, KOORDINATION>TNC-29/30): constants of port groups and DAMA, the channel function of the multi
+channel TNC and what the TNC2-EMU settings need in their own modules (port_group_const, dama_const, multi_ch_const,
+tnc_emu.emu_const). The old modules keep every name
+as the same object (moved, not copied); the new modules load no PoPT module, so the config schema and the GUI can
+import them without the group lock, the DAMA logic or the port classes.
+"""
+import unittest
+
+from tests.test_ax25_ports_lazy_r59 import run
+
+GROUP_NAMES = ('PORTGROUP_RADIO_TYPES', 'PORTGROUP_TX_MODES', 'DISTANCE_FALLBACK_MODES', 'DEDUP_MS_DEFAULT',
+               'DEDUP_MS_MIN', 'DEDUP_MS_MAX', 'ECHO_MS_DEFAULT', 'TX_GUARD_MS_MAX', 'GROUP_LIMITS', 'WARN_DOWN',
+               'WARN_SILENT', 'WARN_LATE_COPY', 'WARN_LATE_ECHO')
+
+
+class TestSameObjects(unittest.TestCase):
+    def test_port_group(self):
+        from ax25.ax25_ports import port_group, port_group_const
+        for name in GROUP_NAMES:
+            self.assertIs(getattr(port_group, name), getattr(port_group_const, name), name)
+        self.assertEqual(port_group_const.GROUP_LIMITS['tx_guard_ms'], (0, 2000))
+        self.assertFalse(hasattr(port_group_const, 'GROUP_CHANGE_LOCK'))
+
+
+class TestNewModulesLoadNothing(unittest.TestCase):
+    def test_no_popt_module_loaded(self):
+        for mod in ('ax25.ax25_ports.port_group_const',):
+            loaded = run(f'import {mod}\nprint(json.dumps(sorted(m for m in sys.modules '
+                         f'if m.split(".")[0] in ("ax25", "cfg", "core", "UserDB", "fnc", "cli", "classes"))))')
+            self.assertEqual(sorted(set(loaded) - {'ax25', 'ax25.ax25_ports', 'ax25.ax25_ports.tnc_emu', 'fnc',
+                                                    'fnc.os_fnc', mod}), [], mod)
+
+
+if __name__ == '__main__':
+    unittest.main()
