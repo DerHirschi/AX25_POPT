@@ -103,6 +103,10 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "ax25.ax25_ft.ft_ui_port"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "ax25.ax25_ports.dama_ui_port"
     },
     {
