@@ -13,7 +13,7 @@ Tk-free, standard library and core.security only (Python >= 3.8).
 import time
 
 from core.security.incoming import MODE_ALLOW as INCOMING_ALLOW, norm_mode as norm_incoming_mode
-from core.security.rules import ANY, RULE_DEFS, TCP_SERVICES
+from core.security.rules import ANY, MAIL_GROUP, MAIL_SERVICES, RULE_DEFS, TCP_SERVICES
 
 BUSY_EVENTS_HOUR = 100          # more events in the last hour = "noticeable"
 WHITELIST_SERVICES = tuple(s for s in TCP_SERVICES)
@@ -38,6 +38,9 @@ SERVICE_EVENTS = {
     'ax25': (),
     # S2: host links without password (TNN/conversd); login_fail comes with S4 (user clients)
     'converse_tcp': ('tcp_connect', 'protocol_probe', 'flood', 'not_whitelisted', 'decode_error'),
+    # mail servers (spec bbs_pop3 6.5): the TCP set plus decode_error (a USER line that is no call, no PASS)
+    **{svc: ('tcp_connect', 'protocol_probe', 'flood', 'not_whitelisted', 'login_fail', 'decode_error')
+       for svc in MAIL_SERVICES},
     # PRIO 74 S8: failed logins slow down (login_wait_ip), login_fail only warns by default
     'aprs_srv': ('tcp_connect', 'protocol_probe', 'flood', 'not_whitelisted', 'login_fail', 'decode_error'),
 }
@@ -49,7 +52,7 @@ NOT_FULL_RULES = ('protocol_probe',)
 
 LEVELS = ('empty', 'half', 'full')
 ALARMS = ('calm', 'busy', 'alert')
-GROUPS = ('transport', 'radio', 'login', 'unwatched')
+GROUPS = ('transport', 'radio', 'login', MAIL_GROUP, 'unwatched')   # mail: spec bbs_pop3 6.1
 # reason keys of a line (string table keys of the window: cfg/string_tab_security)
 REASONS = ('sec_line_unwatched', 'sec_line_down', 'sec_line_off', 'sec_line_calls', 'sec_line_radio',
            'sec_line_bans', 'sec_line_whitelist', 'sec_line_warns', 'sec_line_no_rule')
@@ -118,7 +121,8 @@ def _counts(snap: dict, st: dict, now: float):
 def line_rows(snap: dict, cfg: dict, now=None, with_local: bool = False) -> list:
     """ One dict per line of the system schema (read only, from the published snapshot):
 
-        service, port_id, proto, group ('transport' | 'radio' | 'login' | 'unwatched'),
+        service, port_id, proto, group ('transport' | 'radio' | 'login' | 'mail' | 'unwatched'; mail: the mail
+                servers of the BBS, one line per registered server like transport),
         level   'empty' | 'half' | 'full'   what the system would do on this line
                 (full: a rule other than protocol_probe bans, or the whitelist is on; half: rules only
                 warn; empty: system off/not running, all rules off, or the service is not watched),
@@ -138,7 +142,8 @@ def line_rows(snap: dict, cfg: dict, now=None, with_local: bool = False) -> list
     regs = {(v.get('service', ''), v.get('port_id', -1)): v for v in snap.get('services', [])}
     keys = set(regs)
     keys |= {k for k in lines_cnt if k[0] not in LOGIN_SERVICES and k[0] != RADIO_SERVICE}
-    entries = [(k, 'transport') for k in sorted(keys, key=lambda k: (k[0], k[1] if k[1] is not None else -1))]
+    entries = [(k, MAIL_GROUP if k[0] in MAIL_SERVICES else 'transport')
+               for k in sorted(keys, key=lambda k: (k[0], k[1] if k[1] is not None else -1))]
     entries.append(((RADIO_SERVICE, -1), 'radio'))
     entries += [((svc, -1), 'login') for svc in LOGIN_SERVICES]
     entries += [((svc, -1), 'unwatched') for svc in UNWATCHED_CLIENTS if not any(k[0] == svc for k in keys)]

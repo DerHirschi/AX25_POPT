@@ -358,10 +358,11 @@ class SecurityAdmin:
             self._audit('login_unlock', source, svc=service, target=str(call)[:12], source=source)
         return done
 
-    def fix_hint(self, kind: str, who: str = '') -> bool:
-        """ One-click fix of a setup hint (C3; the GUI asks first). Runs the check again after it. """
+    def fix_hint(self, kind: str, who: str = '', obj: str = '') -> bool:
+        """ One-click fix of a setup hint (C3; the GUI asks first). Runs the check again after it. obj: the object
+            of the hint (its notice key 'setup|<kind>|<obj>'; mail_key_mode: the mail service) """
         from core.security import setup_check
-        done = setup_check.fix(self._engine, self, kind, who)
+        done = setup_check.fix(self._engine, self, kind, who, obj)
         if done:
             self._engine.run_checks()
         return done

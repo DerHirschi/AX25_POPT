@@ -631,7 +631,8 @@ def fix_notice(win, ntc, parent) -> bool:
     kind = ntc.get('kind')
     if not messagebox.askyesno(tr('sec_confirm_title'), tr(f'sec_fix_confirm_{kind}'), parent=parent):
         return False
-    win.submit(win.admin.fix_hint, kind, who='GUI', done_text=tr('sec_done_ntc_fix'))
+    obj = str(ntc.get('key') or '').split('|', 2)[2] if str(ntc.get('key') or '').count('|') >= 2 else ''
+    win.submit(win.admin.fix_hint, kind, who='GUI', obj=obj, done_text=tr('sec_done_ntc_fix'))
     return True
 
 
