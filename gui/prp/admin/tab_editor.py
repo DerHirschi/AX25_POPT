@@ -26,7 +26,7 @@ from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from gui.gui_classes.guiCL_tooltip import Tooltip
-from prp.prp_admin import prpAdmin_fields as fields
+import prp.prp_admin.prpAdmin_fields as fields
 import prp.prp_admin.port_guard_const as port_guard
 from prp.prp_const import PRP_VER_STAT_TEXT
 
