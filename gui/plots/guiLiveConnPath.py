@@ -187,15 +187,17 @@ class LiveConnPath(ttk.Frame):
             return                  # P2: the same graph is drawn already (a live path event changed nothing seen)
         self._drawn_key = key
         self._update_Node_pos(ch_id)
-        self._update_node_label()
+        self._update_node_label(ch_id)
         self._plot1.axis('off')
         # PRIO 28 G1: draw_idle, no flush_events (it ran Tk events in the middle of a channel switch)
         self._canvas.draw_idle()
 
-    def _update_node_label(self):
+    def _update_node_label(self, ch_id: int):
+        """ the names of the nodes of channel ch_id, its last hop red (review P8: the label took the current
+        channel, the graph the given one) """
         if not self._pos:
             return
-        path_data, last_hop, seed = self._get_ch_data(self._gui_root.channel_index)
+        last_hop = self._get_ch_data(ch_id)[1]
         last_hop = self._home(last_hop)
         tmp = []
         for node_name, l_pos in self._pos.items():

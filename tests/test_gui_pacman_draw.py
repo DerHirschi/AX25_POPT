@@ -102,7 +102,7 @@ class TestP7(_Tab):
         self.assertEqual(self.tab._connected_path[1], ['HOME'])
         self.tab._update_Node_pos(1)
         with mock.patch.object(self.tab._plot1, 'text') as text:
-            self.tab._update_node_label()
+            self.tab._update_node_label(1)
         red = [c.kwargs['s'] for c in text.call_args_list if c.kwargs['bbox']['facecolor'] == '#f70505']
         self.assertEqual(red, ['HOME'])
 
@@ -122,6 +122,18 @@ class TestP7(_Tab):
         self.tab._store.set(1, {'HOME': ['MD1XYZ', 'MD2AAA']}, 'HOME', 7)
         self.tab._update_Node_pos(1)
         self.assertEqual(sorted(map(sorted, self.tab._g.edges())), [['HOME', 'MD2AAA']])
+
+
+class TestP8(_Tab):
+    def test_label_of_the_drawn_channel(self):
+        """ review P8: graph of channel 2 while channel 1 is the current one - the red label is channel 2's """
+        with mock.patch.object(self.tab, 'update_plot_f_ch'):
+            self.event('MD2AAA', ch_id=1)
+            self.event('MD3BBB', ch_id=2)
+        with mock.patch.object(self.tab._plot1, 'text') as text:
+            self.tab._update_Graph(2)
+        red = [c.kwargs['s'] for c in text.call_args_list if c.kwargs['bbox']['facecolor'] == '#f70505']
+        self.assertEqual(red, ['MD3BBB'])
 
 
 class TestStoreStep(unittest.TestCase):
