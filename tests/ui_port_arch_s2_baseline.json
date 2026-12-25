@@ -19,40 +19,17 @@
  "gui/automation/guiDxMode.py": {
   "POPT_CFG_read": 2
  },
- "gui/bbs_gui/bbs_settings/general_model.py": {
-  "runtime_import": 1
- },
  "gui/bbs_gui/bbs_settings/guiBBS_AutoMail_Settings.py": {
-  "POPT_CFG_read": 1,
-  "runtime_import": 1
+  "POPT_CFG_read": 1
  },
  "gui/bbs_gui/bbs_settings/guiBBS_MailBeacon_Settings.py": {
-  "POPT_CFG_read": 1,
-  "runtime_import": 1
- },
- "gui/bbs_gui/bbs_settings/guiBBS_Partner_Settings.py": {
-  "runtime_import": 2
+  "POPT_CFG_read": 1
  },
  "gui/bbs_gui/bbs_settings/guiBBS_Passive_Settings.py": {
   "runtime_import": 1
  },
  "gui/bbs_gui/bbs_settings/guiBBS_Settings_Main.py": {
   "POPT_CFG_read": 1
- },
- "gui/bbs_gui/bbs_settings/guiBBS_fwdPort_Settings.py": {
-  "runtime_import": 1
- },
- "gui/bbs_gui/bbs_settings/partner_model.py": {
-  "runtime_import": 1
- },
- "gui/bbs_gui/bbs_settings/ports_model.py": {
-  "runtime_import": 1
- },
- "gui/bbs_gui/bbs_settings/routing_model.py": {
-  "runtime_import": 3
- },
- "gui/bbs_gui/bbs_status_view.py": {
-  "runtime_import": 1
  },
  "gui/bbs_gui/guiBBS_fwd_q.py": {
   "POPT_CFG_read": 3
@@ -65,9 +42,6 @@
   "runtime_import": 2
  },
  "gui/boxmail/model.py": {
-  "runtime_import": 2
- },
- "gui/boxmail/view.py": {
   "runtime_import": 1
  },
  "gui/converse_win/model.py": {
@@ -153,17 +127,10 @@
   "live_derived": 1,
   "live_handed": 1,
   "popt_handler": 1,
-  "runtime_import": 4
- },
- "gui/msgcenter/route_model.py": {
-  "runtime_import": 1
- },
- "gui/msgcenter/signature_model.py": {
-  "runtime_import": 1
+  "runtime_import": 3
  },
  "gui/msgcenter/signature_win.py": {
-  "POPT_CFG_read": 1,
-  "runtime_import": 1
+  "POPT_CFG_read": 1
  },
  "gui/planner/window.py": {
   "POPT_CFG_read": 2,
