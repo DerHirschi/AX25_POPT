@@ -110,6 +110,7 @@ IMPORT_ALLOWED_LEGACY = frozenset((      # reasoned exceptions of R56: may only 
     'fnc.mon_decode', 'fnc.gui_fnc',                                    # pure helpers
     'ax25.ax25_ports.port_limits', 'ax25.ax25_ports.telnet.config', 'ax25.ax25_ports.mesh.config',
     'ax25.ax25_ports.tnc_emu.config', 'ax25.ax25_ports.mcast.limits',   # limit tables of the settings dialogs
+    'ax25.ax25_ports.telnet.config', 'ax25.ax25_ports.mesh.config',
     'ax25.ax25_ports.mcast.limits',
 ))
 # pure modules (APRS-56, R58): only with the proof of tests/test_import_allowed_pure.py - no side effect at import,
@@ -172,6 +173,7 @@ IMPORT_PURE = frozenset((
     'core.ext_process.direwolf_gen',    # values, checks and conf text of Dire Wolf without files (CONFIG-94)
     # R60 (DEV-TNC): the TNC2-EMU settings page; constants and checks in tnc_emu.emu_const (a _const module)
     'ax25.ax25_ports.tnc_emu.config',   # from the legacy list, proven pure: limits, normalize/validate of the config
+    'ax25.ax25_ports.port_limits',      # from the legacy list, proven pure: port limit tables, KISS defaults
     'ax25.ax25_ports.tnc_emu.setup',    # checks and plans of a port; add/apply work on the given store (POPT_CFG or
                                         # a test store), nothing at import
     # R60 (NETROM-130): limit tables read by cfg.schema.ax25 (eax_config moved here from the legacy list)
