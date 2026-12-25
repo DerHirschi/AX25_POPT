@@ -453,7 +453,8 @@ def _rights_manager(core):
 def _access(core, call):
     """ what the rights tab shows for call: inherited (level, custom or None, from_base: the base call has own
         rights), auth_password (the SYS/PRP login password, shown to the sysop as before), telnet state,
-        System-Web state (never a hash) """
+        System-Web state, mail state {access, pw_set, pw_date} (never a hash) """
+    from UserDB.mail_access import mail_state
     from UserDB.rights_manager import inherited_rights, get_gui_access
     udb = core.get_userDB()
     call = _call(call)
@@ -465,7 +466,8 @@ def _access(core, call):
     return dict(inherited=dict(level=level, custom=_plain_value(custom), from_base=bool(getattr(base_entry, 'rights',
                                                                                              None))),
                 auth_password=str(rights.get_auth_password(call) or ''),
-                telnet=_plain_value(telnet), sysweb=_plain_value(get_gui_access(call, udb)))
+                telnet=_plain_value(telnet), sysweb=_plain_value(get_gui_access(call, udb)),
+                mail=mail_state(udb, call))
 
 
 @command('userdb.prp_password_set', role='admin', local_only=True, args={'call': str, 'password': str})
