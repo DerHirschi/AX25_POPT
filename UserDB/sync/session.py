@@ -348,6 +348,21 @@ class SyncHub:
             self._reviews.pop(old, None)
         self._audit('review', partner, kind=kind, n=len(items), **{k: v for k, v in merge.summary(items).items()})
 
+    def file_review(self, msg: uds1.Message, link_call: str = '') -> int:
+        """ case (b): a received UDS1 FILE (udb_file.read_file checked it) into a preview, rank cap C (I without a
+            known origin); no partner needed, no cursor. The review id """
+        partner = self._norm(link_call) or self._norm(msg.sender)
+        cap = merge.FILE_CAP if partner else merge.UNKNOWN_FILE_CAP
+        own = [str(c).split('-')[0].upper() for c in (self._own_calls() or ())]
+        with self._lock:
+            items = merge.preview(self.db, msg, own_calls=own, cap=cap)
+            rid = next(self._ids)
+            self._reviews[rid] = Review(rid, partner or '-', 'file', items, None, False, msg.skipped, self._clock())
+            for old in sorted(self._reviews)[:-REVIEWS_MAX]:
+                self._reviews.pop(old, None)
+        self._audit('review', partner or '-', kind='file', n=len(items))
+        return rid
+
     def reviews(self) -> list:
         with self._lock:
             return [self._reviews[r].info() for r in sorted(self._reviews)]

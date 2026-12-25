@@ -29,6 +29,7 @@ OLD_FIELDS = (
     'comp_peer',                            # COMP of DEV-FileTransfer (local only)
     'ab_member', 'ab_fav', 'ab_note',       # PRIO 86 E7 address book (local only)
     'mail_hint',                            # PRIO 90 mail footer hint (local only)
+    'udb_private',                          # PRIO 91 UDS1 UDB PRIVAT (local only)
     'meta', 'rev',                          # A3 S0 model v2
 )
 

@@ -95,6 +95,7 @@ LOCAL_ONLY_FIELDS = frozenset((
     'meta', 'rev',
     'ab_member', 'ab_fav', 'ab_note',
     'mail_hint',
+    'udb_private',
 ))
 
 # R1 / N10 F7: fields anyone may see (free list, not a block list): (key, Client attribute, max length).
@@ -230,6 +231,8 @@ class Client(object):
     # PRIO 90 mail footer (UserDB/userdb_mail_hint.py): last footer seen in a mail of this BBS, unconfirmed,
     # {sw, f, cs, a, ts, src: 'mail'}; display only, never rights, profile, peer_params. Local only
     mail_hint                           = {}
+    # PRIO 91 UDS1 case (b) (UserDB/sync/udb_file.py): the station objected with UDB PRIVAT - never in a UDB GET file
+    udb_private                         = False
     meta                                = {}                # {key: [ts, src, origin, hops, crc]}
     rev                                 = 0
     rights: dict or str or None         = None              # Rechte Level / Custom Rechte

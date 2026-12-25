@@ -284,3 +284,82 @@ class TestHub(Base):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class TestUdbFile(Base):
+    """ S3d: the UDB GET file (case b) - privacy, limits, gate, reading back into a file preview """
+
+    def setUp(self):
+        super().setUp()
+        from UserDB.sync import udb_file
+        self.f = udb_file
+
+    def test_only_person_sysop_wp_and_not_private(self):
+        t = int(self.clock()) - 100
+        self.b.db.update('MD5ABC', {'name': 'Erika', 'qth': 'Musterstadt'}, 'U', ts=t, create=True)
+        self.b.db.update('MD5ABC', {'loc': 'JO50AB'}, 'A', ts=t)                   # APRS: not in the file
+        self.b.db.update('MD6PRI', {'name': 'Privat'}, 'U', ts=t, create=True)
+        self.assertTrue(self.f.set_private(self.b.db, 'md6pri-3', True))
+        self.assertFalse(self.f.set_private(self.b.db, 'MD9ZZZ', True))
+        self.assertIsNone(self.b.db.get_entry('MD9ZZZ', add_new=False))
+        data, n, cut = self.f.build_file(self.b.db, 'MD2BBB', self.clock())
+        self.assertFalse(cut)
+        msg = self.f.read_file(data, 'MD2BBB-8')
+        self.assertEqual(msg.kind, 'FILE')
+        calls = {r.call for r in msg.records}
+        self.assertIn('MD5ABC', calls)
+        self.assertNotIn('MD6PRI', calls)
+        keys_ = {f.key for r in msg.records for f in r.fields}
+        self.assertNotIn('loc', keys_)
+        self.assertNotIn(b' s=', data.split(b'\n')[0])
+        self.assertEqual(self.f.file_name('MD2BBB-1', 1798000000), 'MD2BBB_udb_261223.uds')
+
+    def test_since_and_foreign_header(self):
+        self.b.db.update('MD5OLD', {'name': 'Alt'}, 'U', ts=int(self.clock()) - 10 * 86400, create=True)
+        self.b.db.update('MD5NEU', {'name': 'Neu'}, 'U', ts=int(self.clock()) - 100, create=True)
+        data, n, _ = self.f.build_file(self.b.db, 'MD2BBB', self.clock(), since_ts=int(self.clock()) - 86400)
+        self.assertEqual({r.call for r in self.f.read_file(data, 'MD2BBB').records}, {'MD5NEU'})
+        with self.assertRaises(uds1.UDSError):
+            self.f.read_file(data, 'MD3CCC')                                       # 5.3: header call != link
+        with self.assertRaises(uds1.UDSError):
+            self.f.read_file(uds1.encode('REQ', 'MD2BBB', 1798000000, {'since': '0'}), 'MD2BBB')
+
+    def test_limits_wire_and_records(self):
+        import random
+        rnd = random.Random(5)
+        t = int(self.clock()) - 100
+        for i in range(2500):
+            call = 'MD%d%s' % (i % 9 + 1, ''.join(chr(65 + (i // 26 ** k) % 26) for k in range(3)))
+            self.b.db.update(call, {'name': ''.join(rnd.choice('abcdefghijklmnopqrstuvwxyz') for _ in range(20)),
+                                    'qth': ''.join(rnd.choice('ABCDEFGHIJKLMNOPQRSTUVWXYZ') for _ in range(40))},
+                             'U', ts=t - i, create=True)
+        data, n, cut = self.f.build_file(self.b.db, 'MD2BBB', self.clock())
+        self.assertTrue(cut)
+        self.assertLessEqual(len(data), uds1.FILE_MAX_WIRE)
+        msg = self.f.read_file(data, 'MD2BBB')
+        self.assertEqual((len(msg.records), msg.params.get('m')), (n, '1'))
+        self.assertGreater(n, 100)
+
+    def test_gate(self):
+        g = self.f.FetchGate()
+        day = 1798000000
+        self.assertEqual(g.begin('MD5ABC-1', day), '')
+        self.assertEqual(g.begin('MD5ABC', day + 10), self.f.E_DAY)
+        self.assertEqual(g.begin('MD6ABC', day), '')
+        self.assertEqual(g.begin('MD7ABC', day), self.f.E_BUSY)
+        g.end('MD5ABC')
+        self.assertEqual(g.begin('MD7ABC', day), '')
+        g.end('MD6ABC')
+        g.end('MD7ABC')
+        self.assertEqual(g.begin('MD5ABC', day + 86400), '')
+
+    def test_file_review_cap_c(self):
+        self.b.db.update('MD5ABC', {'name': 'Erika'}, 'M', ts=int(self.clock()) - 100, create=True)
+        data, _n, _ = self.f.build_file(self.b.db, 'MD2BBB', self.clock())
+        rid = self.a.hub.file_review(self.f.read_file(data, 'MD2BBB'), 'MD2BBB')
+        rev = self.a.hub.review(rid)
+        self.assertEqual(rev.kind, 'file')
+        self.assertEqual({it.src for it in rev.items}, {'C'})                      # M from outside: capped to C
+        self.assertEqual(self.a.hub.apply(rid)[0], '')
+        self.assertEqual(self.name(self.a, 'MD5ABC'), 'Erika')
+        self.assertEqual(self.a.state.cursor('MD2BBB'), 0)
