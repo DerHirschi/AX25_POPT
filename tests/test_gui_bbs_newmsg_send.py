@@ -179,6 +179,7 @@ def win(save=True, dest=True, busy=False, cc_add='', cc_msg=None):
     w = NS(_save_watch=NS(busy=busy, start=lambda name, fnc, **a: log.append(('start', name, a)),
                           msg_save=lambda fnc, **a: log.append(('start', 'bbs.msg_save', a))),
            _save_msg=lambda: save, _dest_call_check=lambda *a: dest, _close=lambda: log.append('close'),
+           _remember_sender=lambda _s: None,
            _save_draft=lambda fnc, send=False: log.append(('save', send)),
            _show_not_saved=lambda error='': log.append(('not saved', error)), winfo_exists=lambda: True,
            _cc_msg=lambda: cc_msg, _home_bbs_var=NS(get=lambda: 'AUTO'), _on_sent=None,
