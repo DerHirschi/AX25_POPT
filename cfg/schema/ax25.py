@@ -10,8 +10,8 @@ multicast (DEV-Multicast) and the dict settings station_tx / dist_km of a group 
 from ax25.ax25_l2.kiss_const import SMACK_MODES
 from ax25.ax25_ports.kernel_const import KERNEL_OUTGOING_MODES     # no fcntl: Windows (AX25-49)
 from ax25.ax25_l3.eax_config import EAX_LIMITS, EAX_MODES
-from ax25.ax25_ports import dama_master, dama_slave
-from ax25.ax25_ports.port_group import DISTANCE_FALLBACK_MODES, GROUP_LIMITS, PORTGROUP_TX_MODES
+from ax25.ax25_ports.dama_const import DAMA_MASTER_RANGES, DAMA_SLAVE_MODES, DAMA_SLAVE_RANGES
+from ax25.ax25_ports.port_group_const import DISTANCE_FALLBACK_MODES, GROUP_LIMITS, PORTGROUP_TX_MODES
 from ax25.ax25_ports.port_limits import PORT_LIMITS, RX_WAIT_BYPASS_MODES
 from cfg.constant import MAX_PORTS
 from cfg.schema import P
@@ -451,7 +451,7 @@ ENTRIES = [
        'pollt.',
        'off (default): normal CSMA. fixed masters: only the listed masters count. automatic: a master counts '
        'when it sends enough DAMA frames and has answered us. With a master PoPT sends only when polled.'),
-      'choice', choices=tuple((mode, _DAMA_SLAVE_NAMES[mode]) for mode in dama_slave.DAMA_SLAVE_MODES),
+      'choice', choices=tuple((mode, _DAMA_SLAVE_NAMES[mode]) for mode in DAMA_SLAVE_MODES),
       restart=True, protect='access_port', owner=_OWNER),
     P(_PORT + 'parm_dama_masters', 'ax25.dama_slave', ('DAMA-Master', 'DAMA masters'),
       ('Rufzeichen mit SSID, der erste ist der bevorzugte.', 'Calls with SSID, the first is preferred.'),
@@ -459,18 +459,18 @@ ENTRIES = [
     _port_num('parm_dama_min_frames', 'ax25.dama_slave', ('Mindestzahl Frames', 'Minimum frames'),
               ('So viele DAMA-Frames muss ein Master im Zeitfenster senden. Ab Werk 3.',
                'A master must send this many DAMA frames within the window. Default 3.'), '',
-              dama_slave.RANGES['dama_min_frames']),
+              DAMA_SLAVE_RANGES['dama_min_frames']),
     _port_num('parm_dama_window_s', 'ax25.dama_slave', ('Zeitfenster', 'Window'),
               ('Zeitfenster für die Mindestzahl Frames. Ab Werk 60 s.', 'Window for the minimum frames. Default 60 s.'),
-              's', dama_slave.RANGES['dama_window_s']),
+              's', DAMA_SLAVE_RANGES['dama_window_s']),
     _port_num('parm_dama_lost_s', 'ax25.dama_slave', ('Master verloren nach', 'Master lost after'),
               ('So lange kein Frame vom Master: zurück zu CSMA oder zum nächsten Master. Ab Werk 120 s.',
                'No frame from the master for this long: back to CSMA or to the next master. Default 120 s.'),
-              's', dama_slave.RANGES['dama_lost_s']),
+              's', DAMA_SLAVE_RANGES['dama_lost_s']),
     _port_num('parm_dama_back_s', 'ax25.dama_slave', ('Zurück zum bevorzugten nach', 'Back to preferred after'),
               ('Nach dieser Zeit wechselt PoPT zurück zu einem weiter vorn eingetragenen Master. Ab Werk 300 s.',
                'After this time PoPT goes back to a master listed further up. Default 300 s.'),
-              's', dama_slave.RANGES['dama_back_s']),
+              's', DAMA_SLAVE_RANGES['dama_back_s']),
     # == DAMA master (ax25/ax25_ports/dama_master.py, PLAN_PROTOKOLL P11)
     _port_bool('parm_dama_master', 'ax25.dama_master', ('DAMA-Master', 'DAMA master'),
                ('Ab Werk aus. An: PoPT steuert als Master, wann die Stationen auf diesem Kanal senden dürfen. Nur '
@@ -481,30 +481,30 @@ ENTRIES = [
                 'port then.')),
     _port_num('parm_dama_tout_s', 'ax25.dama_master', ('Pause nach Poll', 'Pause after poll'),
               ('Stille nach einem Poll, bevor der nächste Nutzer dran ist. Ab Werk 1 s.',
-               'Silence after a poll before the next user. Default 1 s.'), 's', dama_master.RANGES['dama_tout_s']),
+               'Silence after a poll before the next user. Default 1 s.'), 's', DAMA_MASTER_RANGES['dama_tout_s']),
     _port_num('parm_dama_max_prio', 'ax25.dama_master', ('Längster Poll-Abstand', 'Longest poll interval'),
               ('Längster Abstand zwischen zwei Polls eines Nutzers ohne Daten. Ab Werk 15 s.',
                'Longest interval between two polls of a user without data. Default 15 s.'), 's',
-              dama_master.RANGES['dama_max_prio']),
+              DAMA_MASTER_RANGES['dama_max_prio']),
     _port_num('parm_dama_idle_after_s', 'ax25.dama_master', ('Ruhend nach', 'Idle after'),
               ('So lange keine Daten in beide Richtungen: der Nutzer gilt als ruhend. Ab Werk 600 s.',
                'No data both ways for this long: the user counts as idle. Default 600 s.'), 's',
-              dama_master.RANGES['dama_idle_after_s']),
+              DAMA_MASTER_RANGES['dama_idle_after_s']),
     _port_num('parm_dama_idle_poll_s', 'ax25.dama_master', ('Poll-Abstand ruhend', 'Poll interval idle'),
               ('Ruhende Nutzer werden nur so oft gepollt. Ab Werk 60 s.', 'Idle users are polled only this often. '
-               'Default 60 s.'), 's', dama_master.RANGES['dama_idle_poll_s']),
+               'Default 60 s.'), 's', DAMA_MASTER_RANGES['dama_idle_poll_s']),
     _port_num('parm_dama_pause_every_s', 'ax25.dama_master', ('Connect-Pause alle', 'Connect pause every'),
               ('So oft eine stille Pause für neue Verbindungen. 0 = keine. Ab Werk 30 s.',
                'This often a silent pause for new connects. 0 = none. Default 30 s.'), 's',
-              dama_master.RANGES['dama_pause_every_s']),
+              DAMA_MASTER_RANGES['dama_pause_every_s']),
     _port_num('parm_dama_n2', 'ax25.dama_master', ('Polls ohne Antwort', 'Polls without answer'),
               ('So viele Polls ohne Antwort, dann wird die Verbindung getrennt. Ab Werk 10.',
                'This many polls without an answer, then the link is dropped. Default 10.'), '',
-              dama_master.RANGES['dama_n2']),
+              DAMA_MASTER_RANGES['dama_n2']),
     _port_num('parm_dama_max_poll_violations', 'ax25.dama_master', ('Eigenmächtiges Senden', 'Unpolled sending'),
               ('Nutzer, die ohne Poll senden: nach so vielen Verstößen trennen. 0 = nur zählen (ab Werk).',
                'Users sending without a poll: drop after this many. 0 = only count (default).'), '',
-              dama_master.RANGES['dama_max_poll_violations']),
+              DAMA_MASTER_RANGES['dama_max_poll_violations']),
     _port_bool('parm_dama_mc_rotation', 'ax25.dama_master', ('Eine Verbindung je Station und Runde',
                                                              'One link per station and round'),
                ('Hat eine Station mehrere Verbindungen, kommt je Runde nur eine dran. Ab Werk an.',
