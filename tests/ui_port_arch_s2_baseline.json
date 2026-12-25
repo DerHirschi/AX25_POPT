@@ -248,15 +248,8 @@
  "gui/rights_block_list.py": {
   "runtime_import": 1
  },
- "gui/route_audit/model.py": {
-  "runtime_import": 2
- },
- "gui/route_audit/window.py": {
-  "runtime_import": 4
- },
  "gui/routing/tab_config.py": {
-  "POPT_CFG_read": 5,
-  "runtime_import": 1
+  "POPT_CFG_read": 5
  },
  "gui/routing/tab_ip.py": {
   "POPT_CFG_read": 1
@@ -405,44 +398,27 @@
   "live_handed": 1
  },
  "gui/wizard/access_app.py": {
-  "POPT_CFG_read": 1,
-  "runtime_import": 1
+  "POPT_CFG_read": 1
  },
  "gui/wizard/aprs_app.py": {
-  "POPT_CFG_read": 4,
-  "runtime_import": 1
- },
- "gui/wizard/bbs_app.py": {
-  "runtime_import": 1
+  "POPT_CFG_read": 4
  },
  "gui/wizard/beacon_app.py": {
-  "POPT_CFG_read": 3,
-  "runtime_import": 1
+  "POPT_CFG_read": 3
  },
  "gui/wizard/converse_app.py": {
-  "POPT_CFG_read": 4,
-  "runtime_import": 1
- },
- "gui/wizard/first_start_app.py": {
-  "runtime_import": 2
- },
- "gui/wizard/fwd_app.py": {
-  "runtime_import": 1
+  "POPT_CFG_read": 4
  },
  "gui/wizard/netrom_app.py": {
-  "POPT_CFG_read": 3,
-  "runtime_import": 1
+  "POPT_CFG_read": 3
  },
  "gui/wizard/node_app.py": {
-  "POPT_CFG_read": 3,
-  "runtime_import": 1
+  "POPT_CFG_read": 3
  },
  "gui/wizard/port_app.py": {
-  "POPT_CFG_read": 2,
-  "runtime_import": 1
+  "POPT_CFG_read": 2
  },
  "gui/wizard/tnn_app.py": {
-  "POPT_CFG_read": 4,
-  "runtime_import": 1
+  "POPT_CFG_read": 4
  }
 }
