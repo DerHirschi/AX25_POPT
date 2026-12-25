@@ -12,16 +12,5 @@
  },
  "gui/guiMain/guiMain.py": {
   "live_handed": 2
- },
- "gui/msgcenter/center_win.py": {
-  "live_derived": 1,
-  "live_handed": 1
- },
- "gui/station_monitor/model.py": {
-  "live_handed": 2
- },
- "gui/tnc_term/targets.py": {
-  "live_handed": 2,
-  "runtime_import": 1
  }
 }
