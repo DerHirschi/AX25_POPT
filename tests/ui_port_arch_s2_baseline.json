@@ -75,15 +75,11 @@
   "live_derived": 1
  },
  "gui/security/tab_allow.py": {
-  "POPT_CFG_read": 1,
   "live_derived": 6,
   "live_handed": 3
  },
- "gui/security/tab_analysis.py": {
-  "live_derived": 1
- },
  "gui/security/tab_lists.py": {
-  "live_derived": 25,
+  "live_derived": 23,
   "live_handed": 8
  },
  "gui/security/tab_overview.py": {
@@ -95,7 +91,7 @@
   "live_handed": 2
  },
  "gui/security/tab_rules.py": {
-  "live_derived": 4
+  "live_derived": 3
  },
  "gui/station_monitor/model.py": {
   "live_handed": 2
