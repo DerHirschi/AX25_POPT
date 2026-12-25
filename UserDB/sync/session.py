@@ -7,9 +7,10 @@ The transport (PRP OPT 29, DEV-PRP) only hands raw messages in and takes raw mes
     hub.on_payload(partner, payload, sysop_ok)   one UDS1 message from the partner (sysop_ok: PRP sysop login and
                                              right userdb_sync); never raises
     hub.link_down(partner)                   the link broke: nothing of a running answer is applied
-    hub.tick()                               timeouts (requested / receiving: 120 s without a part)
+    hub.tick()                               timeouts (requested / receiving: 120 s without a part); also run
+                                             by fetch / offer / link_state, so no own timer is needed
 
-What the sysop does (facade userdb_sync.*, UserDB/userdb_sync_ui_port.py):
+What the sysop does (facade udbsync.*, UserDB/userdb_sync_ui_port.py):
 
     hub.fetch(partner, full=False)   REQ since=<cursor> (0 with full); answers with m=1 are fetched on at once and
                                      collected into ONE review; the cursor moves only when that review is applied
@@ -243,6 +244,7 @@ class SyncHub:
     # ------------------------------------------------------------------ fetching
     def fetch(self, partner, full: bool = False) -> str:
         """ '' when the REQ went out, else an error key """
+        self.tick()                                  # timeouts are checked on use as well
         partner = self._norm(partner)
         if not partner or not self.partners.accepts(partner):
             return E_NOT_PARTNER
@@ -297,6 +299,7 @@ class SyncHub:
 
     # ------------------------------------------------------------------ offers
     def offer(self, partner) -> str:
+        self.tick()                                  # timeouts are checked on use as well
         partner = self._norm(partner)
         if not partner or not self.partners.accepts(partner):
             return E_NOT_PARTNER
@@ -373,6 +376,7 @@ class SyncHub:
         return rev is not None
 
     def link_state(self, partner) -> dict:
+        self.tick()                                  # timeouts are checked on use as well
         partner = self._norm(partner)
         with self._lock:
             link = self._links.get(partner)

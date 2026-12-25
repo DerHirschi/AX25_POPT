@@ -87,6 +87,10 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "UserDB.userdb_sync_ui_port"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "UserDB.userdb_ui_port"
     },
     {

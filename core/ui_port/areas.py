@@ -34,6 +34,7 @@ AREA_MODULES = (
     'ax25aprs.aprs_ui_port',            # APRS state (DEV-APRS, GUI-294 Q7)
     'UserDB.userdb_ui_port',        # DEV-UserDB: userdb.stations, userdb.state (GUI-294 Q8)
     'UserDB.addressbook_ui_port',            # DEV-UserDB (R62b): addressbook.* (message center address book)
+    'UserDB.userdb_sync_ui_port',            # DEV-UserDB (PRIO 91): udbsync.* (UDS1 partners, keys, previews)
     'UserDB.rights_ui_port',                 # DEV-Rechte: rights levels (rights.level_*, rights.report)
     'core.wizard.wizard_ui_port',       # DEV-Plan-Wizard: wizard.apply, wizard.apply_result (Fern-S2)
     'prp.prp_ui_port',                       # DEV-PRP (PRP-57): prp.chan, prp.stations
