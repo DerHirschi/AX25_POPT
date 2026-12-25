@@ -13,6 +13,8 @@ A label_key starting with '=' is shown as is (names like 'Pipe-Tool').
 SEP = None
 CHECK_VIEW = 'check_view'
 RESTART = 'restart'         # enabled/disabled each time its menu opens (core.can_restart)
+# R65: entries for the admin (sysop) GUI only: greyed (not hidden) when its menu opens with another role
+ADMIN_ONLY = ('uds_partners',)
 
 # accelerators: text only; the bindings are in GuiUtilities.set_keybinds() and ViewMode.bind_keys()
 ACCEL_NEW_CONN   = 'Esc / Alt+C'
@@ -86,6 +88,7 @@ MENUBAR = (
         ('=Priv', 'priv'),
         SEP,
         ('t2e_term_title', 'tnc_terminal'),
+        ('mb_uds_partners', 'uds_partners'),            # R65 (DEV-UserDB): UserDB sync partner list, admin
     )),
     ('=APRS', (
         ('aprs_mon', 'aprs_monitor'),

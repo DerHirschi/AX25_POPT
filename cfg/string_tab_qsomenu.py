@@ -40,6 +40,12 @@ STR_TABLE_QSOMENU = {
         'Compression refusée : {}', 'Komprese odmítnuta: {}', 'Kompresja odrzucona: {}',
         'Compressão recusada: {}', 'Compressione rifiutata: {}', 'Сжатие отклонено: {}',
         'Стиснення відхилено: {}', 'Compresión rechazada: {}'),
+    # R65 (DEV-UserDB): Tools menu, the UserDB sync window on its partner list (admin only)
+    'mb_uds_partners': (
+        'User-DB-Sync: Partner …', 'User DB sync: partners …', 'User-DB-sync: partners …',
+        'Synchro base utilisateurs : partenaires …', 'Synchronizace DB: partneři …', 'Synchronizacja bazy: partnerzy …',
+        'Sincronização da BD: parceiros …', 'Sincronizzazione DB: partner …', 'Синхронизация базы: партнёры …',
+        'Синхронізація бази: партнери …', 'Sincronización BD: socios …'),
     'qmenu_uds_sync': (
         'User-DB synchronisieren', 'Sync User DB', 'User-DB synchroniseren', 'Synchroniser la base utilisateurs',
         'Synchronizovat User-DB', 'Synchronizuj User-DB', 'Sincronizar User-DB', 'Sincronizza User-DB',
