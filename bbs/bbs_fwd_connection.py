@@ -188,18 +188,16 @@ def parse_rx_mail(headers: dict, msg: bytes, log_tag: str):
         path_data.append(stamp_data)
         path_line   = stamp_data.get('path_str', '')
         tmp_bid     = stamp_data.get('bid', '')
-        # BID Shit
-        if not stamp_bid and tmp_bid:
-            stamp_bid = str(tmp_bid)
-        if stamp_bid != tmp_bid and tmp_bid:
-            BBS_LOG.warning(logTag + f"Stamp BID != Last Stamp BID: {stamp_bid} != {tmp_bid}")
         # BBS-18: an R: line without number/'$:' (e.g. WinBox) is valid and carries no BID
         if tmp_bid:
-            stamp_bid = str(tmp_bid)
-
-        if bid != stamp_bid and bid and tmp_bid:
-            BBS_LOG.warning(logTag + f"Stamp BID != Last Stamp BID: {stamp_bid} != {tmp_bid}")
+            stamp_bid = str(tmp_bid).strip()
+        # R63 (live log 25.12.): the BID of an R: line without '$:' is built from that hop's own number ('#:' or
+        # 'nr@BBS'), so it differs from hop to hop - normal, not a warning. Before, two WARNING lines printed the
+        # same value twice ('<bid> != <bid>': the new one against itself). Now: the BID found against this one.
+        if bid != stamp_bid and bid and stamp_bid:
+            BBS_LOG.debug(logTag + f"Stamp BID {stamp_bid!r} differs from the BID found {bid!r}")
             if bid in headers and stamp_bid in headers:
+                BBS_LOG.warning(logTag + f"Stamp BID != BID found: {stamp_bid!r} != {bid!r}")
                 BBS_LOG.error(logTag + f"Two BIDs found in MSG Header: bid: {bid} - stamp_bid: {stamp_bid}")
                 BBS_LOG.error(logTag + f"Path-Line: {path_line}")
                 BBS_LOG.debug(logTag + f"MSG: {msg}")
@@ -235,7 +233,8 @@ def parse_rx_mail(headers: dict, msg: bytes, log_tag: str):
                 continue
 
     if not all((from_address, to_address)):
-        BBS_LOG.warning(logTag + f" From:/To: not Found: {(from_address, to_address)}")
+        # BBS-106 / R63: some box programs send no From:/To: - the proposal's fields are used, the mail is stored
+        BBS_LOG.info(logTag + f"From:/To: not found {(from_address, to_address)}, using the proposal")
 
     ####################################
     # BID Checks
@@ -264,16 +263,13 @@ def parse_rx_mail(headers: dict, msg: bytes, log_tag: str):
         to_address.remove('')
     to_address   = ''.join(to_address[:3]).replace(' ', '')
 
-    try:
-        sender_call, sender_bbs     = from_address.split('@')
-    except ValueError:
-        BBS_LOG.warning(logTag + f"ValueError: from_address split @: {from_address}")
-        sender_call, sender_bbs = from_address, ''
-    try:
-        receiver_call, receiver_bbs = to_address.split('@')
-    except ValueError:
-        BBS_LOG.warning(logTag + f"ValueError: to_address split @: {to_address}")
-        receiver_call, receiver_bbs = to_address, ''
+    # R63: no '@' (or none at all, see above) is not an error: the proposal fills in. Two '@' kept the old
+    # ValueError path and its warning; split at the first one now, the rest belongs to the BBS part.
+    sender_call, _at, sender_bbs = from_address.partition('@')
+    receiver_call, _at, receiver_bbs = to_address.partition('@')
+    for name, value in (('From:', from_address), ('To:', to_address)):
+        if value and '@' not in value:
+            BBS_LOG.debug(logTag + f"{name} {value!r} without @BBS, using the proposal's")
 
     # B0.13: From:/To: win over the (maybe cut) proposal fields
     for key, head_val in (('sender', sender_call), ('receiver', receiver_call)):
