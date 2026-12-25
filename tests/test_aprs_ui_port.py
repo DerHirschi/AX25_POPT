@@ -91,7 +91,8 @@ class TestAprsUiPortContract(AreaContract, unittest.TestCase):
     WX_START = datetime(2026, 12, 24, 12, 0).timestamp()     # local time, as the WX DB stores it
     SAMPLE_ARGS = {'call': 'MD2ABC', 'text': 'MD2ABC>APDR16:>status', 'start': WX_START, 'end': WX_START + 3600,
                    'resolution': 'minute', 'offset': 0, 'limit': 10,     # aprs.wx_export (slow, from R54)
-                   'on': True, 'minutes': 60}                            # aprs.auto_tracer(_duration)
+                   'on': True, 'minutes': 60,                            # aprs.auto_tracer(_duration)
+                   'packs': [], 'loc': 'JO31AA'}                         # aprs.mon_text (slow, R58)
 
     def make_core(self):
         ais = FakeAis()

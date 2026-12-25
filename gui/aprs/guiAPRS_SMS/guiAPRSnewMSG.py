@@ -2,7 +2,7 @@ import datetime
 import tkinter as tk
 from tkinter import messagebox, ttk
 
-from ax25aprs.aprs_dec import parse_aprs_fm_aprsframe
+from ax25aprs.aprs_checks import parse_aprs_fm_aprsframe
 from ax25aprs.aprs_constant import APRS_SW_ID, APRS_INET_PORT_ID
 from ax25aprs.aprs_msg_store import msg_default_path
 from cfg.bundled import bundled

@@ -11,7 +11,11 @@ from fnc.ax25_fnc import validate_ax25Call
 from fnc.str_fnc import get_strTab
 from gui.aprs.guiAPRS_symbol_tab import APRSymbolTab
 from gui.planner.schedule_dialog import PoPT_Set_Scheduler
-from schedule.popt_sched import getNew_schedule_config
+
+
+def _default_schedule() -> dict:
+    """ the scheduler default of a new beacon (cfg.default_config, not schedule.popt_sched: S2) """
+    return dict(getNew_APRS_beacon_cfg()['be_scheduler_cfg'])
 
 
 class APRSbeaconSettings(ttk.Frame):
@@ -27,7 +31,7 @@ class APRSbeaconSettings(ttk.Frame):
         # CFG
         ais_cfg:          dict  = self._root_win.get_aprs_cfg()
         self._beacon_cfg: dict  = ais_cfg.get('aprs_beacons', {})
-        self.schedule_config    = getNew_schedule_config()
+        self.schedule_config    = _default_schedule()
         self.selected_icon      = ''
         ###################################
         self.symbol_win   = None
@@ -295,7 +299,7 @@ class APRSbeaconSettings(ttk.Frame):
     #############################################
     def _select_scheCfg(self, cfg_k: str):
         cfg = self._beacon_cfg.get(cfg_k, getNew_APRS_beacon_cfg())
-        self.schedule_config = dict(cfg.get('be_scheduler_cfg', dict(getNew_schedule_config())))
+        self.schedule_config = dict(cfg.get('be_scheduler_cfg', _default_schedule()))
 
     def _save_scheCfg(self, cfg_k: str):
         cfg = self._beacon_cfg.get(cfg_k, getNew_APRS_beacon_cfg())

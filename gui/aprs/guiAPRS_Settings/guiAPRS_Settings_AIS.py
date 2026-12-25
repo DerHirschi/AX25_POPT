@@ -5,8 +5,8 @@ from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from fnc.loc_fnc import coordinates_to_locator, locator_to_coordinates
 from fnc.str_fnc import get_strTab
-from ax25aprs.aprs_inventory import is_filter_limited
-from ax25aprs.aprs_station import ais_config_problem
+from ax25aprs.aprs_checks import ais_config_problem
+from gui.aprs import aprs_ui
 from gui.gui_classes.guiCL_info import info_icon
 
 
@@ -27,9 +27,8 @@ def _is_int(text) -> bool:
 
 class APRSaisSettings(ttk.Frame):
     def _update_inv_hint(self):
-        try:
-            ok = is_filter_limited(self._ais_filter_var.get())
-        except Exception:      # catalogue without the APRS-IS limits (older inventory): say nothing
+        ok = aprs_ui.query(self, 'aprs.filter_limited', text=str(self._ais_filter_var.get()))
+        if ok is None:          # no core, or a catalogue without the APRS-IS limits: say nothing
             self._inv_hint.configure(text='')
             return
         self._inv_hint.configure(text=self._getTabStr('aprs_ais_inv_ok' if ok else 'aprs_ais_inv_wide'))

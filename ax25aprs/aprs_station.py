@@ -17,6 +17,7 @@ from ax25aprs.aprs_telemetry import TelemetryStore, parse_base91, parse_report
 from cfg.constant import APRS_MAX_BUFFER
 from .aprs_constant import APRS_SW_ID, APRS_INET_PORT_ID, APRS_STATE_BEACON_RECOUNT, \
     APRS_RUNTIME_SYNC_INTERVAL, APRS_RUNTIME_PURGE_INTERVAL
+from .aprs_checks import ais_config_problem  # noqa: F401  (moved there, re-exported)
 from .aprs_runtime import get_runtime, purge_runtime, put_if_changed
 from .aprs_track import TrackStore, track_limits
 from cfg.popt_config import POPT_CFG
@@ -37,17 +38,6 @@ AIS_EVENTS_MAX = 200
 AIS_LOG_THROTTLE_SEC = 600.0     # same APRS-IS warning/error line at most every 10 min
 AIS_EVENT_KINDS = ('ais_up', 'ais_lost', 'ais_login_fail', 'ais_connect_fail', 'ais_watchdog', 'ais_config_error')
 AIS_CFG_NOTICE_SEC = 3600.0     # L20: the same APRS-IS settings problem at most once per hour in the monitor
-
-
-def ais_config_problem(call, passwd, host) -> str:
-    """ L20: '' if the APRS-IS settings are complete, else what is missing: 'call' | 'pass' | 'host' """
-    if not call:
-        return 'call'
-    if not passwd:
-        return 'pass'
-    if not host or not host[0] or not host[1]:
-        return 'host'
-    return ''
 
 
 class APRSmain(object):

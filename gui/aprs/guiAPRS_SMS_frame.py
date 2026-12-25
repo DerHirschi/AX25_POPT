@@ -12,9 +12,8 @@ from ax25aprs.aprs_constant import APRS_CQ_ADDRESSES
 from cfg.popt_config import POPT_CFG
 from gui.aprs import aprs_ui
 from gui.gui_classes import guiCL_wheel
-from ax25aprs.aprs_dec import is_cq_call
-from ax25aprs.aprs_msg_store import MSG_STATE_SYMBOL, msg_status
-from ax25aprs.aprs_sms import clean_tx_path
+from ax25aprs.aprs_checks import is_cq_call
+from ax25aprs.aprs_msg_store import MSG_STATE_SYMBOL, clean_tx_path, msg_status
 
 TX_PATH_PRESETS = ('WIDE1-1>WIDE2-1', 'WIDE1-1', 'WIDE2-1', 'WIDE2-2')
 

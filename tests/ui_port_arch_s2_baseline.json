@@ -43,43 +43,22 @@
   "live_singletons": 1,
   "runtime_import": 1
  },
- "gui/aprs/guiAPRS_Monitor/guiAPRSmon.py": {
-  "runtime_import": 1
- },
  "gui/aprs/guiAPRS_SMS/guiAPRS_msg_win.py": {
   "POPT_CFG_read": 2,
   "live_singletons": 1,
   "runtime_import": 1
  },
  "gui/aprs/guiAPRS_SMS/guiAPRSnewMSG.py": {
-  "POPT_CFG_read": 4,
-  "runtime_import": 1
+  "POPT_CFG_read": 4
  },
  "gui/aprs/guiAPRS_SMS_frame.py": {
-  "POPT_CFG_read": 2,
-  "runtime_import": 2
- },
- "gui/aprs/guiAPRS_Settings/guiAPRS_Settings_AIS.py": {
-  "runtime_import": 2
+  "POPT_CFG_read": 2
  },
  "gui/aprs/guiAPRS_Settings/guiAPRS_Settings_Beacon.py": {
-  "POPT_CFG_read": 2,
-  "runtime_import": 1
- },
- "gui/aprs/guiAPRS_Settings/guiAPRS_Settings_Monitor.py": {
-  "runtime_import": 1
+  "POPT_CFG_read": 2
  },
  "gui/aprs/guiAPRS_Settings/guiAPRS_Settings_Msg.py": {
   "POPT_CFG_read": 1
- },
- "gui/aprs/guiAPRS_Settings/guiAPRS_Settings_Server.py": {
-  "runtime_import": 1
- },
- "gui/aprs/guiAPRS_wx_win.py": {
-  "runtime_import": 1
- },
- "gui/aprs/wx_view_model.py": {
-  "runtime_import": 2
  },
  "gui/automation/guiDxMode.py": {
   "POPT_CFG_read": 2,

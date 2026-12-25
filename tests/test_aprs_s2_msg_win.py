@@ -185,14 +185,12 @@ class TestMsgFacade(unittest.TestCase):
     LEFT = {
         'aprs_side_view.py': {'POPT_CFG_read': 1,                   # get_stat_CFG_keys
                               'live_singletons': 1,                 # READ_MARKS (read marks of the side view)
-                              'runtime_import': 1},                 # aprs_msg_side
-        'guiAPRS_SMS_frame.py': {'POPT_CFG_read': 2,                # get_stat_CFG_keys (from choice)
-                                 'runtime_import': 3},              # aprs_dec, aprs_msg_store, aprs_sms helpers
+                              'runtime_import': 1},                 # aprs_msg_side (READ_MARKS, step c)
+        'guiAPRS_SMS_frame.py': {'POPT_CFG_read': 2},               # get_stat_CFG_keys (from choice)
         'guiAPRS_msg_win.py': {'POPT_CFG_read': 2,                  # get_stat_CFG_keys, get_CFG_aprs_ais
                                'live_singletons': 1,                # READ_MARKS
-                               'runtime_import': 3},                # aprs_msg_side, aprs_msg_store, aprs_msg_view
-        'guiAPRSnewMSG.py': {'POPT_CFG_read': 4,                    # get_stat_CFG_keys (from choice)
-                             'runtime_import': 2},                  # aprs_dec parser, aprs_msg_store path
+                               'runtime_import': 1},                # aprs_msg_side (READ_MARKS, step c)
+        'guiAPRSnewMSG.py': {'POPT_CFG_read': 4},                   # get_stat_CFG_keys (from choice)
     }
 
     def test_no_core_objects_in_the_windows(self):

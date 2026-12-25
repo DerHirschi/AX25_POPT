@@ -118,7 +118,7 @@ class TestAprsMonitorWindow(unittest.TestCase):
         self.ais = _AIS()
         # Fern-GUI S2 order 5: the window reaches this APRS object only over the facade (aprs_ui_client.py)
         from aprs_ui_client import AprsUiClient, aprs_core, aprs_gui
-        self.client = AprsUiClient(aprs_core(self.ais))
+        self.client = AprsUiClient(aprs_core(self.ais), slow_jobs=True)     # R58: aprs.mon_text is slow
         self.root_win = aprs_gui(self.client, main_win=self.root, text_size=10,
                                  guiIcon=SimpleNamespace(get_aprs_icon_tab_16=lambda: {},
                                                          get_aprs_icon_tab_24=lambda: {}),
@@ -137,7 +137,9 @@ class TestAprsMonitorWindow(unittest.TestCase):
 
     def drain(self):
         for _ in range(200):
-            if not self.mon.tasker() or not (self.mon._tasker_q or self.mon._tasker_q_prio):
+            more = self.mon.tasker()
+            self.client.deliver(self.root_win)              # R58: the answers of aprs.mon_text
+            if (not more or not (self.mon._tasker_q or self.mon._tasker_q_prio)) and not self.client.slow_results:
                 break
         self.root.update()
 
@@ -163,6 +165,7 @@ class TestAprsMonitorWindow(unittest.TestCase):
         bar = self.mon._filter_bar
         bar.calls_var.set('MD3*')
         bar.apply()
+        self.drain()                                    # R58: the monitor text comes from the core
         # the message MD2MSG -> MD3ABC matches by its addressee
         self.assertEqual(sorted(self.calls('packets')), ['MD2MSG', 'MD3ABC'])
         self.assertEqual(self.calls('msg'), ['MD2MSG'])
@@ -175,15 +178,18 @@ class TestAprsMonitorWindow(unittest.TestCase):
         self.assertEqual(len(self.calls('packets')), 4)
         bar.source_var.set('is')
         bar.apply()
+        self.drain()
         self.assertEqual(self.calls('packets'), ['MD1WXA'])
         self.assertEqual(self.calls('nodes'), [])                              # stations: source still counts
         bar.reset()
         bar.type_vars['pos'].set(False)
         bar.apply()
+        self.drain()
         self.assertEqual(sorted(self.calls('packets')), ['MD1WXA', 'MD2MSG'])
         self.assertEqual(len(self.calls('nodes')), 2)                          # stations: no packet type
         bar.monitor_var.set(False)
         bar.apply()
+        self.drain()
         self.assertIn('MD4POS', self.text())                                   # tables only
 
     def test_new_packet_and_pause(self):

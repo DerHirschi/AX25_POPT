@@ -13,8 +13,8 @@ import math
 from datetime import datetime
 
 from ax25aprs.aprs_constant import APRS_INET_PORT_ID
-from ax25aprs.aprs_stat_provider import STATION_COLUMNS
-from cfg import units
+from ax25aprs.aprs_wx_stat_constant import STATION_COLUMNS
+import cfg.units as units
 from core.statistics.periods import PERIODS, STEP
 from core.statistics.types import Query
 

@@ -119,6 +119,7 @@ IMPORT_PURE = frozenset((
     'ax25aprs.aprs_wire', 'ax25aprs.aprs_msg_route', 'ax25aprs.aprs_msg_view', 'ax25aprs.aprs_msg_store',
     'ax25aprs.aprs_telemetry', 'ax25aprs.aprs_decisions', 'ax25aprs.aprs_track', 'ax25aprs.aprs_mon_filter',
     'ax25aprs.aprs_tracer_model',
+    'ax25aprs.aprs_checks', 'ax25aprs.aprs_srv_config',     # checks of the APRS dialogs (APRS-56 a)
     'core.statistics.types', 'core.statistics.periods',     # result dataclasses, period maths (STATISTIK-75)
 ))
 IMPORT_ALLOWED = IMPORT_ALLOWED_LEGACY | IMPORT_PURE

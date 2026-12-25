@@ -1,7 +1,8 @@
 import aprslib
 from UserDB.UserDBmain import USER_DB
-from ax25aprs.aprs_constant import APRS_CQ_ADDRESSES, APRS_SW_ID_TAP, APRS_FALLBACK_FORMATS
+from ax25aprs.aprs_constant import APRS_SW_ID_TAP, APRS_FALLBACK_FORMATS
 from ax25aprs import aprs_is_override
+from ax25aprs.aprs_checks import is_cq_call, parse_aprs_fm_aprsframe  # noqa: F401  (moved there, re-exported)
 
 
 def parse_aprs_with_fallback(packet):
@@ -58,17 +59,6 @@ def _tell(on_error, raw, error):
         on_error(raw, f'{type(error).__name__}: {error}')
     except Exception:   # noqa: BLE001 - statistics must not disturb the RX path
         pass
-
-
-def parse_aprs_fm_aprsframe(aprs_frame):
-    try:
-        return aprslib.parse(aprs_frame)
-    except aprslib.UnknownFormat:
-        return {}
-    except aprslib.ParseError as e:
-        # print(e)
-        # print(aprs_msg_input)
-        return {}
 
 
 def format_aprs_f_aprs_mon(aprs_frame, own_locator):
@@ -254,12 +244,6 @@ def get_last_digi_fm_path(pack: dict):
         if call[-1] == '*':
             res = call[:-1]
     return res
-
-def is_cq_call(aprs_call: str):
-    for cq_call in APRS_CQ_ADDRESSES:
-        if aprs_call.startswith(cq_call):
-            return True
-    return False
 
 def get_aprs_software(to_call: str):
     if not to_call:

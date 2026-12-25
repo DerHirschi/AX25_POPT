@@ -21,13 +21,12 @@ import copy
 from datetime import datetime, timedelta
 
 from cfg.logger_config import logger
+from ax25aprs.aprs_checks import node_limits_from_text  # noqa: F401  (moved there, re-exported)
+from ax25aprs.aprs_limits_constant import APRS_NODE_KEEP_DAYS_DEFAULT, APRS_NODE_MAX_DEFAULT, \
+    NODE_KEEP_DAYS_RANGE, NODE_MAX_RANGE  # noqa: F401  (re-exported)
 from cfg.popt_config import POPT_CFG
 
 APRS_RUNTIME_NAME = 'aprs'
-APRS_NODE_KEEP_DAYS_DEFAULT = 30
-APRS_NODE_MAX_DEFAULT = 20000           # stations in the node table (CORE>APRS-4: without it the table grew
-NODE_MAX_RANGE = (1000, 200000)         # without end with a world wide APRS-IS filter)
-NODE_KEEP_DAYS_RANGE = (0, 3650)
 APRS_RETENTION_MIN_PAUSE = timedelta(minutes=10)    # shorter restarts are not noted
 APRS_RETENTION_MAX_PAUSES = 100
 
@@ -44,21 +43,6 @@ def node_keep_days() -> int:
     except (TypeError, ValueError):
         return APRS_NODE_KEEP_DAYS_DEFAULT
     return max(0, days)
-
-
-def node_limits_from_text(keep_text, max_text):
-    """ settings tab -> ({'aprs_node_keep_days': n, 'aprs_node_max': n}, bad keys); clamped, Tk-free """
-    values, bad = {}, []
-    for key, text, default, (low, high) in (
-            ('aprs_node_keep_days', keep_text, APRS_NODE_KEEP_DAYS_DEFAULT, NODE_KEEP_DAYS_RANGE),
-            ('aprs_node_max', max_text, APRS_NODE_MAX_DEFAULT, NODE_MAX_RANGE)):
-        try:
-            value = int(str(text).strip())
-        except (TypeError, ValueError):
-            value = default
-            bad.append(key)
-        values[key] = min(max(value, low), high)
-    return values, bad
 
 
 def node_max() -> int:

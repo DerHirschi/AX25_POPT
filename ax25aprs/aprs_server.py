@@ -29,121 +29,18 @@ import time
 from collections import deque
 
 from ax25aprs.aprs_passcode import passcode_matches
+from ax25aprs.aprs_limits_constant import DEFAULT_PORT, FEED_QUEUE_MAX, IDLE_TIMEOUT, INBUF_MAX, KEEPALIVE, \
+    LINE_MAX, LOGIN_TIMEOUT_LOCAL, LOGIN_TIMEOUT_PUBLIC, LOOPBACK_MAX, MAX_CLIENTS, MAX_PER_IP, OUT_BYTES_MAX, \
+    OUT_LINES_MAX, PBKDF2_BUDGET, PBKDF2_WINDOW, RX_LINES_PER_SEC, SECRET_MAX_LEN, SECRET_MIN_LEN, \
+    STALL_TIMEOUT  # noqa: F401  (re-exported: aprs_server.MAX_CLIENTS ...)
+from ax25aprs.aprs_srv_config import LOOPBACK_BINDS, cfg_from_form, check_config, hash_secret, \
+    is_loopback_bind, parse_allow  # noqa: F401  (Tk-free checks, re-exported)
 from ax25aprs.aprs_srv_filter import APRSServerFilter
 from ax25aprs.aprs_srv_sec import APRSServerSecurity, address_class, network_is_private, norm_ip
 from cfg.default_config import getNew_APRS_srv_cfg
 from cfg.log_helpers import log_throttled, mask_host
 from cfg.logger_config import logger
 from fnc.socket_fnc import set_listen_reuse
-
-# fixed limits (SECURITY>APRS-2 MUSS-P3: no setting goes beyond them)
-MAX_CLIENTS = 16
-MAX_PER_IP = 2
-LOOPBACK_MAX = 4                # own slots of clients on this machine (R40 SOLL-3)
-PBKDF2_BUDGET = 6               # password checks for all clients together per window (R40 MUSS-1)
-PBKDF2_WINDOW = 10.0
-SECRET_MAX_LEN = 128
-LOGIN_TIMEOUT_LOCAL = 15.0
-LOGIN_TIMEOUT_PUBLIC = 10.0
-IDLE_TIMEOUT = 30 * 60.0
-STALL_TIMEOUT = 60.0
-KEEPALIVE = 20.0
-RX_LINES_PER_SEC = 10
-LINE_MAX = 510
-INBUF_MAX = 4096
-OUT_LINES_MAX = 256
-OUT_BYTES_MAX = 64 * 1024
-FEED_QUEUE_MAX = 5000
-SECRET_MIN_LEN = 12
-DEFAULT_PORT = 14580
-LOOPBACK_BINDS = ('127.0.0.1', '::1', 'localhost')
-
-
-def is_loopback_bind(bind: str) -> bool:
-    if bind in LOOPBACK_BINDS:
-        return True
-    try:
-        return ipaddress.ip_address(bind).is_loopback
-    except ValueError:
-        return False
-
-
-def parse_allow(allow) -> list:
-    nets = []
-    for text in allow or ():
-        try:
-            nets.append(ipaddress.ip_network(str(text).strip(), strict=False))
-        except ValueError:
-            continue
-    return nets
-
-
-def check_config(cfg: dict) -> str:
-    """ '' = startable, else the reason (text key suffix) """
-    bind = str(cfg.get('bind', '') or '')
-    try:
-        port = int(cfg.get('port', 0))
-    except (TypeError, ValueError):
-        return 'bad_port'
-    if not 1024 <= port <= 65535:
-        return 'bad_port'
-    if not is_loopback_bind(bind):
-        try:
-            ipaddress.ip_address(bind)
-        except ValueError:
-            return 'bad_bind'
-        if not cfg.get('secret'):
-            return 'no_secret'          # MUSS-P1: outside loopback only with server password
-        allow = [a for a in (cfg.get('allow') or ()) if str(a).strip()]
-        nets = parse_allow(allow)
-        if len(nets) != len(allow):
-            return 'bad_allow'          # R40 SOLL-4: an unreadable entry would widen the reach, not narrow it
-        if any(not network_is_private(n) for n in nets) or not nets:
-            if not cfg.get('public'):
-                return 'not_confirmed'  # public reach only after the local confirmation
-    return ''
-
-
-def cfg_from_form(old: dict, on: bool, bind: str, port, allow_text: str, max_clients, feed_is: bool,
-                  new_pw: str = '', new_pw2: str = '', clear_pw: bool = False):
-    """ settings tab -> (cfg, error, error_arg, needs_confirm); Tk-free. error '' = ok. A new password is
-    hashed here, the clear text is not kept. needs_confirm: public reach that was not confirmed yet. """
-    cfg = dict(getNew_APRS_srv_cfg(), **(old or {}))
-    bind = str(bind or '').strip() or '127.0.0.1'
-    try:
-        port = int(str(port).strip())
-    except (TypeError, ValueError):
-        return cfg, 'bad_port', '', False
-    try:
-        max_clients = max(1, min(MAX_CLIENTS, int(str(max_clients).strip())))
-    except (TypeError, ValueError):
-        max_clients = 4
-    allow = [part for part in str(allow_text or '').replace(',', ' ').split() if part][:32]
-    for part in allow:
-        try:
-            ipaddress.ip_network(part, strict=False)
-        except ValueError:
-            return cfg, 'bad_allow', part[:40], False
-    if new_pw or new_pw2:
-        if new_pw != new_pw2:
-            return cfg, 'pw_differ', '', False
-        if len(new_pw) < SECRET_MIN_LEN:
-            return cfg, 'pw_short', '', False
-    old_reach = (cfg.get('bind'), list(cfg.get('allow') or []))
-    cfg.update(on=bool(on), bind=bind, port=port, allow=allow, max_clients=max_clients, feed_is=bool(feed_is))
-    if clear_pw:
-        cfg['secret'] = ''
-    if new_pw:
-        cfg['secret'] = hash_secret(new_pw)
-    if (bind, allow) != old_reach:
-        cfg['public'] = False           # a new reach needs a new confirmation
-    reason = check_config(cfg)
-    if reason == 'not_confirmed':
-        return cfg, '', '', bool(on)
-    if reason and on:
-        return cfg, reason, '', False
-    return cfg, '', '', False
-
 
 def verify_secret(password: str, stored: str) -> bool:
     if not stored or not password:
@@ -155,11 +52,6 @@ def verify_secret(password: str, stored: str) -> bool:
         log_throttled(logger, logging.WARNING, ('aprs_srv_secret', type(ex).__name__),
                       f'APRS server: stored password not readable: {ex}')
         return False
-
-
-def hash_secret(password: str) -> str:
-    from ax25.ax25_ports.telnet.telnet_auth import hash_password
-    return hash_password(password)
 
 
 def _valid_call(call: str) -> bool:
