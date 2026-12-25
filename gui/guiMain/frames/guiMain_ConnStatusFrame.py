@@ -48,12 +48,40 @@ class ConnStatusBar(ttk.Frame):
         room allows (KOORDINATION 22.12.): self.size_limit = the largest size that fits now. """
         cfg_size, cfg_pad = bar_cfg('bottom')
         self._size_want = (cfg_size if size is None else size, cfg_pad if pad is None else pad)
+        self._set_wrap(False)
         self.size_now, self.size_limit = fit_size(self, *self._size_want)
-        self._size_room = self.winfo_width()
+        room = self.winfo_width()
+        if room > 1 and self.winfo_reqwidth() > room:
+            # one line does not fit even at the smallest size: the tail on a second line, nothing is cut off
+            self._set_wrap(True)
+            self.size_now, self.size_limit = fit_size(self, *self._size_want)
+        self._size_room = room
+
+    def _set_wrap(self, wrap: bool):
+        """ R65 F3: one line (head and tail side by side) or two (the tail below, right-aligned); only on a change,
+            only from apply_size, i.e. after a resize (debounced), never while the divider is dragged """
+        if wrap == self.wrapped:
+            return
+        self.wrapped = wrap
+        self._head.pack_forget()
+        self._tail.pack_forget()
+        if wrap:
+            self._head.pack(side='top', fill='x', expand=True)
+            self._tail.pack(side='top', anchor='e')
+        else:
+            self._head.pack(side='left', fill='x', expand=True)
+            self._tail.pack(side='left')
 
     def _on_size_room(self, _event=None):
         """ the window got wider or narrower: fit the wanted size again (debounced) """
-        if getattr(self, '_size_job', None) is not None or self.winfo_width() == getattr(self, '_size_room', 0):
+        room = self.winfo_width()
+        if room > 1 and self.wrapped is not None:
+            # R65 F3: the second line follows the width at once, but only when it crosses the width of one line
+            # (no flicker while the divider is dragged: one switch per crossing)
+            one_line = self._head.winfo_reqwidth() + self._tail.winfo_reqwidth()
+            if (room < one_line) != self.wrapped:
+                self._set_wrap(room < one_line)
+        if getattr(self, '_size_job', None) is not None or room == getattr(self, '_size_room', 0):
             return
 
         def refit():
@@ -66,14 +94,20 @@ class ConnStatusBar(ttk.Frame):
     def _init_frame(self):
         ###############################################
         # Connection Status bar
-        name_f  = ttk.Frame(self)
-        qth_f   = ttk.Frame(self)
-        loc_f   = ttk.Frame(self)
-        typ_f   = tk.Frame( self, bg="#0ed8c3")
-        sw_f    = tk.Frame( self, bg="#ffd444")
-        stat_f  = ttk.Frame(self)
-        time_f  = ttk.Frame(self)
-        enc_f   = ttk.Frame(self)
+        # R65 F3: head (name ... state) and tail (time, encoding, 'Next') side by side; the tail goes to a second
+        # line only when one line does not fit (1280x720 with the factory divider: 280 px for ~400 px), see _set_wrap
+        self._head = ttk.Frame(self)
+        self._tail = ttk.Frame(self)
+        self.wrapped = None
+        self._set_wrap(False)
+        name_f  = ttk.Frame(self._head)
+        qth_f   = ttk.Frame(self._head)
+        loc_f   = ttk.Frame(self._head)
+        typ_f   = tk.Frame( self._head, bg="#0ed8c3")
+        sw_f    = tk.Frame( self._head, bg="#ffd444")
+        stat_f  = ttk.Frame(self._head)
+        time_f  = ttk.Frame(self._tail)
+        enc_f   = ttk.Frame(self._tail)
 
         name_f.pack(side='left', expand=True, anchor="center")
         qth_f.pack( side='left', expand=True, anchor="center")
@@ -84,7 +118,7 @@ class ConnStatusBar(ttk.Frame):
         time_f.pack(side='left', expand=False, anchor="center", padx=7)
         enc_f.pack( side='left', expand=False, anchor="center", fill='x')
         # PRIO 69 S4e: 'Next: …' of the planner, right of the encoding; packed only while switched on
-        self._next_f = ttk.Frame(self)
+        self._next_f = ttk.Frame(self._tail)
         self.next_label = ttk.Label(self._next_f, textvariable=self._next_var, cursor='hand2',
                                     font=(FONT_STAT_BAR, STAT_BAR_SIZE))
         self.next_label.pack(fill='x', padx=(6, 2))

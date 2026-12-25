@@ -328,6 +328,9 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         self.tabbed_sideFrame2  = SideTabbedFrame(self, tabbedF_lower_frame,
                                                   plot_frame=lambda nb: BwPlotFrame(self, nb))
         self.BwPlot             = self.tabbed_sideFrame2.side_plot
+        # R65 F3: the upper side frame (178 px at 1280x720): Set and Mon are taller on purpose (user N149, GUI-2-49:
+        # the user moves the divider, nothing scrolls); the fit report marks their height 'known', width stays a finding
+        self.tabbed_sideFrame.mark_fit_known(('settings', 'monitor'), 'N149/GUI-2-49')
         self._side_guard        = side_pane_guard.install(self._side_pw)     # user report 22.12.: tabs twice
 
         ######################################################################

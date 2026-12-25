@@ -18,6 +18,32 @@ from tkinter import ttk
 
 SIZES = ((1280, 720), (1536, 810))
 TOLERANCE = 4               # px: borders and rounding
+# R65 F3 (KOORDINATION): a frame whose too great HEIGHT the user accepted (N149 channel tab in the dev look,
+# GUI-2-49 monitor fits the lower side frame): rows cut inside it only in height carry 'known'; width stays a finding
+KNOWN_ATTR = '_popt_fit_known_h'
+
+
+def mark_known_height(widget, reason: str):
+    """ the height of widget (and what is inside) may exceed the window: an accepted decision named by reason """
+    setattr(widget, KNOWN_ATTR, reason)
+
+
+def known_height(top, where: str, dx: int) -> str:
+    """ the reason when the row (where, dx) is cut only in height inside a marked frame, else '' """
+    if dx > TOLERANCE:
+        return ''
+    if where.startswith('window(') and where.endswith(')'):
+        where = where[len('window('):-1]            # the window row names its widget so
+    try:
+        widget = top.nametowidget(where)
+    except (KeyError, tk.TclError, ValueError):
+        return ''
+    while widget is not None:
+        reason = getattr(widget, KNOWN_ATTR, '')
+        if reason:
+            return reason
+        widget = getattr(widget, 'master', None)
+    return ''
 
 
 def _children(widget):
@@ -214,7 +240,7 @@ def fit_report(top, sizes=SIZES) -> list:
                 top.update_idletasks()
                 for where, dx, dy in overflow(top):
                     rows.append({'size': f'{width}x{height}', 'tab': ' > '.join(path), 'where': where,
-                                 'dx': dx, 'dy': dy})
+                                 'dx': dx, 'dy': dy, 'known': known_height(top, where, dx)})
     finally:
         try:
             top.geometry(old)
@@ -226,7 +252,7 @@ def fit_report(top, sizes=SIZES) -> list:
 def fit_line(name: str, row: dict) -> str:
     """ one line for logs: FIT <window> <size> <tab> <where> +dx +dy """
     return (f"FIT {name} {row['size']} [{row['tab'] or '-'}] {row['where']} "
-            f"+{row['dx']}x +{row['dy']}y")
+            f"+{row['dx']}x +{row['dy']}y" + (f" known ({row['known']})" if row.get('known') else ''))
 
 
 # ---------------------------------------------------------------------- table columns (DEV-UserDB, R45)
