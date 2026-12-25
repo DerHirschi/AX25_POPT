@@ -10,6 +10,7 @@ from fnc.str_fnc import convert_str_to_datetime
 from sql_db.db_aprs_wx import AprsWxDBMixin
 from sql_db.db_base import DBBase
 from sql_db.db_bbs_read import BbsReadDBMixin
+from sql_db.db_bbs_nntp import BbsNntpDBMixin
 from sql_db.db_bbs_pop3 import BbsPop3DBMixin
 from sql_db.db_bbs_search import BbsSearchDBMixin
 from sql_db.db_bbs_mark import BbsMarkDBMixin
@@ -101,7 +102,7 @@ def popt_schema(mysql: bool) -> dict:
 class SQL_Database(DBBase, ConnHistDBMixin, GuestbookDBMixin, BbsBidDBMixin, BbsNetDBMixin, BbsReadDBMixin,
                    AprsWxDBMixin, StatisticDBMixin, NetInventoryDBMixin, BbsHoldMixin, DbSizeMixin,
                    IndexBuildMixin, MysqlMaintMixin, CheckpointMixin, PeerParamsDBMixin, BbsSearchDBMixin,
-                   BbsMarkDBMixin, BbsPop3DBMixin):
+                   BbsMarkDBMixin, BbsPop3DBMixin, BbsNntpDBMixin):
     def __init__(self, port_handler, db_cfg: dict = None):
         """ db_cfg: backend/host/port/name/user/password; None: db_settings() (config, else cfg/constant.py). """
         self._logTag = "Database: "

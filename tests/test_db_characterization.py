@@ -50,6 +50,8 @@ PUBLIC_METHODS = [
     'bbs_web_rubrics',
     'bbs_search_in', 'bbs_search_out',
     'bbs_pop3_get', 'bbs_pop3_list', 'bbs_pop3_set_read', 'bbs_pop3_update',       # BBS-126: the POP3 maildrop
+    'bbs_nntp_by_bid', 'bbs_nntp_get', 'bbs_nntp_groups', 'bbs_nntp_numbers', 'bbs_nntp_over',     # BBS-141: NNTP
+    'bbs_nntp_over_bid',
     'bbs_mark_get', 'bbs_mark_set', 'bbs_set_in_msg_new', 'bbs_set_out_flag_by_MID',
     'index_build_running', 'pending_indexes', 'start_index_build', 'stop_index_build', 'wait_index_build',
     'schema_marker_get', 'schema_marker_set', 'stat_delete_older', 'stat_drop_duplicate_minutes',

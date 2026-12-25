@@ -194,43 +194,87 @@ def _b64_lines(data: bytes) -> str:
 
 
 # ---------------------------------------------------------------------- message
-def render(row, own_call: str, own_bbs: str, attachments=(), max_size: int = 2 * 1024 * 1024,
-           boundary_key: str = '') -> bytes:
-    """ a POP3_COLS row -> the message, CRLF, at most max_size octets (attachments dropped first).
-    boundary_key: the secret part of the MIME boundary (one per maildrop: the same message renders to the same
-    octets within a session); empty = a new random one. A mail text cannot guess it (SECURITY-278 K4). """
+def message_id(bid, msg_id, own_call: str) -> str:
+    """ <BID@OWNCALL.popt.invalid> (POP3 and NNTP: the same bulletin keeps its ID, B19) """
+    own = addr_part(own_call, 12) or 'POPT'
+    return f'<{addr_part(clean(bid, 40), 40) or "M" + str(int(msg_id))}@{own}.{DOMAIN}>'
+
+
+def from_value(call, bbs) -> str:
+    return f'{addr_part(call, 12) or "UNKNOWN"} <{address(call, bbs)}>'
+
+
+def news_dist(to_bbs) -> str:
+    """ the distributor of a bulletin as a Distribution value ('ww'), '' if it is no plain word """
+    word = addr_part(to_bbs, 12)
+    return word.lower() if word.isalnum() and word.isascii() else ''
+
+
+def header_value(name: str, value: str) -> str:
+    """ the value of header_line(name, value) unfolded to one line (an overview field, RFC 3977 8.3) """
+    line = header_line(name, value)[len(name) + 2:]
+    return line.replace('\r\n', '').replace('\t', ' ').replace('\r', '').replace('\n', '')
+
+
+def _envelope(row, own_call: str, own_bbs: str, news) -> tuple:
+    """ (head, extra) header lines of a POP3 message, or with news={'group': ..} of an NNTP article """
     msg_id, bid = int(row[C_MSGID]), clean(row[C_BID], 40)
     sender = address(row[C_FROM], row[C_FROM_BBS])
-    receiver = address(row[C_TO], row[C_TO_BBS] or own_bbs)
-    from_bbs = addr_part(row[C_FROM_BBS]).split('.')[0] or addr_part(row[C_FROM], 12) or 'UNKNOWN'
     own = addr_part(own_call, 12) or 'POPT'
     when = mail_date(row[C_TIME], row[C_RX_TIME])
-    rx_when = mail_date(row[C_RX_TIME], row[C_TIME])
-    head = [
-        header_line('Return-Path', f'<{sender}>'),
-        header_line('Received', f'from {from_bbs} by {own} (PoPT BBS)'
-                                + (f'; {format_datetime(rx_when)}' if rx_when else '')),
-        header_line('Message-ID', f'<{addr_part(bid, 40) or "M" + str(msg_id)}@{own}.{DOMAIN}>'),
-    ]
+    if news:
+        head = [f'Path: {own}!not-for-mail', header_line('Message-ID', message_id(bid, msg_id, own_call)),
+                header_line('Newsgroups', addr_part(news.get('group', ''), 80) or 'bbs')]
+    else:
+        receiver = address(row[C_TO], row[C_TO_BBS] or own_bbs)
+        from_bbs = addr_part(row[C_FROM_BBS]).split('.')[0] or addr_part(row[C_FROM], 12) or 'UNKNOWN'
+        rx_when = mail_date(row[C_RX_TIME], row[C_TIME])
+        head = [
+            header_line('Return-Path', f'<{sender}>'),
+            header_line('Received', f'from {from_bbs} by {own} (PoPT BBS)'
+                                    + (f'; {format_datetime(rx_when)}' if rx_when else '')),
+            header_line('Message-ID', message_id(bid, msg_id, own_call)),
+        ]
     if when:
         head.append(header_line('Date', format_datetime(when)))
-    head += [
-        header_line('From', f'{addr_part(row[C_FROM], 12) or "UNKNOWN"} <{sender}>'),
-        header_line('To', f'{addr_part(row[C_TO], 12) or "UNKNOWN"} <{receiver}>'),
-        header_line('Subject', clean(row[C_SUBJECT], SUBJECT_MAX)),
-        'MIME-Version: 1.0',
-    ]
+    head.append(header_line('From', from_value(row[C_FROM], row[C_FROM_BBS])))
+    if not news:
+        head.append(header_line('To', f'{addr_part(row[C_TO], 12) or "UNKNOWN"} <{receiver}>'))
+    head.append(header_line('Subject', clean(row[C_SUBJECT], SUBJECT_MAX)))
+    dist = news_dist(row[C_TO_BBS]) if news else ''
+    if dist:
+        head.append(f'Distribution: {dist}')
+    head.append('MIME-Version: 1.0')
     extra = [header_line('X-BBS-BID', bid or f'M{msg_id}')]
+    if news:
+        extra.append(header_line('X-BBS-Rubric', addr_part(row[C_TO], 12)))
+        if addr_part(row[C_TO_BBS], 40):
+            extra.append(header_line('X-BBS-Dist', addr_part(row[C_TO_BBS], 40)))
     path = x_bbs_path(row[C_HEADER])
     if path:
         extra.append(header_line('X-BBS-Path', path))
-    extra.append('X-BBS-Type: P')
+    extra.append('X-BBS-Type: B' if news else 'X-BBS-Type: P')
+    return head, extra
+
+
+def render(row, own_call: str, own_bbs: str, attachments=(), max_size: int = 2 * 1024 * 1024,
+           boundary_key: str = '', news=None) -> bytes:
+    """ a POP3_COLS row -> the message, CRLF, at most max_size octets (attachments dropped first).
+    boundary_key: the secret part of the MIME boundary (one per maildrop: the same message renders to the same
+    octets within a session); empty = a new random one. A mail text cannot guess it (SECURITY-278 K4).
+    news: {'group': 'bbs.amsat'} renders an NNTP article (bbs_nntp.md 2.3): Path, Newsgroups, Distribution,
+    Lines instead of Return-Path, Received, To; everything else the same rules. """
+    msg_id = int(row[C_MSGID])
+    head, extra = _envelope(row, own_call, own_bbs, news)
     text = flowed(decode_body(row[C_MSG]))
     text_type = 'Content-Type: text/plain; charset=UTF-8; format=flowed'
     cte = 'Content-Transfer-Encoding: 8bit'
 
+    def lines(body: str) -> list:
+        return [f'Lines: {body.count(CRLF)}'] if news else []
+
     def plain(body: str) -> bytes:
-        return (CRLF.join(head + [text_type, cte] + extra) + CRLF + CRLF + body).encode('utf-8')
+        return (CRLF.join(head + [text_type, cte] + extra + lines(body)) + CRLF + CRLF + body).encode('utf-8')
 
     files = [(attach_name(n), bytes(d)) for n, d in attachments or () if d is not None]
     if files:
@@ -246,7 +290,7 @@ def render(row, own_call: str, own_bbs: str, attachments=(), max_size: int = 2 *
                          + f'Content-Disposition: attachment; {disposition_name(name)}' + CRLF + CRLF
                          + _b64_lines(data))
         body = CRLF.join(parts) + f'--{boundary}--' + CRLF
-        msg = (CRLF.join(head + [f'Content-Type: multipart/mixed; boundary="{boundary}"'] + extra)
+        msg = (CRLF.join(head + [f'Content-Type: multipart/mixed; boundary="{boundary}"'] + extra + lines(body))
                + CRLF + CRLF + body).encode('utf-8')
         if len(msg) <= max_size:
             return msg
