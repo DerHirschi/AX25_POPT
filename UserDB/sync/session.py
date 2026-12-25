@@ -295,6 +295,9 @@ class SyncHub:
             that fetch (as a timeout would) """
         if link.state == IDLE:
             return False
+        head = bytes(payload).split(b'\n', 1)[0]
+        if b' s=' in head:                          # signed, but not with our key: a wrong signature stays one
+            return False
         try:
             msg = uds1.decode(payload)
         except uds1.UDSError:
