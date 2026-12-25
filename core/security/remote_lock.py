@@ -176,8 +176,11 @@ def set_remote_locked(on: bool, by: str = 'gui') -> bool:
         logger.warning(f'Security: remote control for all connections unlocked by {by}')
     try:
         from core.security import get_security
+        # R62b: old and new value; a switch to the state it had is marked unchanged (RECHTE>KOORDINATION-80 KANN 3) -
+        # still audited: locking again starts a new generation, every remote session opened before it ends
+        detail = {'unchanged': True} if old == on else {}
         get_security().audit('security', 'remote_lock_on' if on else 'remote_lock_off', call=by,
-                             old='on' if old else 'off', new='on' if on else 'off')     # R62b: old and new value
+                             old='on' if old else 'off', new='on' if on else 'off', **detail)
     except Exception as ex:                         # the audit never stops the switch
         log_throttled(logger, logging.WARNING, ('remote_lock_audit', type(ex).__name__),
                       f'Security: audit of the remote lock failed ({type(ex).__name__})')
