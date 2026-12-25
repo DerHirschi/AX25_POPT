@@ -93,9 +93,11 @@ def _check_size(name, value, depth=0):
 
 
 class Command:
-    __slots__ = ('name', 'fnc', 'role', 'slow', 'local_only', 'args', 'doc', 'key', 'result', 'with_client')
+    __slots__ = ('name', 'fnc', 'role', 'slow', 'local_only', 'args', 'doc', 'key', 'result', 'with_client',
+                 'choices')
 
-    def __init__(self, name, fnc, role, slow, local_only, args, doc='', key=None, result=False, with_client=False):
+    def __init__(self, name, fnc, role, slow, local_only, args, doc='', key=None, result=False, with_client=False,
+                 choices=None):
         self.name, self.fnc, self.role, self.slow, self.local_only = name, fnc, role, bool(slow), bool(local_only)
         self.result = bool(result)
         self.args = dict(args or {})        # name -> type | (type, default)
@@ -103,6 +105,10 @@ class Command:
         if self.with_client and CLIENT_ARG in self.args:
             raise ValueError(f"{name!r}: with_client: the client id comes from the dispatcher, not an argument "
                              f"'{CLIENT_ARG}'")
+        self.choices = {arg: tuple(values) for arg, values in (choices or {}).items()}  # arg -> allowed values
+        unknown = sorted(set(self.choices) - set(self.args))
+        if unknown:
+            raise ValueError(f"{name!r}: choices for unknown argument(s) {', '.join(unknown)}")
         self.doc = doc
         self.key = _default_key(self.args) if key is None else (key or None)
 
@@ -159,6 +165,9 @@ class Command:
                 value = float(value)
             if not isinstance(value, typ) or (typ is int and isinstance(value, bool)):
                 raise CommandRefused(f"{self.name}: argument '{arg}' must be {typ.__name__}")
+            if arg in self.choices and value not in self.choices[arg]:
+                raise CommandRefused(f"{self.name}: argument '{arg}' must be one of "
+                                     f"{', '.join(map(str, self.choices[arg]))}")
             out[arg] = value
         return out
 
@@ -186,11 +195,12 @@ def _default_key(args: dict):
 
 
 def command(name: str, role: str = 'operator', slow: bool = False, local_only=None, args=None, key=None,
-            result: bool = False, with_client: bool = False):
+            result: bool = False, with_client: bool = False, choices=None):
     """ registers fnc(core, **args) as command name. local_only: None = by area (S6). key: the argument that names
     the target, part of the job name (None: the first of TARGET_ARGS the command has; '' or False: none).
     result: its return value goes out as job_done.result (plain, sized). with_client: fnc(core, client=id, **args)
-    with the id of the calling client (R62b) """
+    with the id of the calling client (R62b). choices: {arg: allowed values}, any other value is refused before the
+    command runs (CommandRefused, R63 sound.cue) """
     role_rank(role)
     local_only = local_only_for(name, local_only)
 
@@ -198,7 +208,7 @@ def command(name: str, role: str = 'operator', slow: bool = False, local_only=No
         if name in COMMANDS:
             raise ValueError(f'command {name!r} registered twice')
         COMMANDS[name] = Command(name, fnc, role, slow, local_only, args, (fnc.__doc__ or '').strip(), key=key,
-                                 result=result, with_client=with_client)
+                                 result=result, with_client=with_client, choices=choices)
         return fnc
     return deco
 

@@ -1339,6 +1339,10 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "sound"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "sql_db.db_conn_hist"
     },
     {

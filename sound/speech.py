@@ -17,9 +17,8 @@ import sys
 from cfg.logger_config import logger
 from sound.player import _ProcHandle
 
-ENGINE_LOCAL    = 'local'
-ENGINE_GTTS     = 'gtts'
-ENGINES         = (ENGINE_LOCAL, ENGINE_GTTS)
+from sound.sound_const import ENGINE_LOCAL, ENGINE_GTTS, ENGINES  # noqa: F401  (old names, R63)
+
 MAX_TEXT        = 500       # characters per text
 
 # P17: PowerShell reads stdin in the OEM code page; the text comes as UTF-8 (umlauts were spoken wrong)
