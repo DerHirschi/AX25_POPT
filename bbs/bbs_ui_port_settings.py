@@ -1,0 +1,161 @@
+"""
+S2 facade of the BBS (core/ui_port/REGISTRIEREN.md), KOORDINATION>BBS-116: the BBS settings window
+(gui/bbs_gui/bbs_settings) without the live BBS object. Each name is one BBS method; the rules stay there.
+
+Read (admin: partner addresses and settings of the box):
+    query   bbs.mid                  (slow: DB)        the current message number (BBS.get_bid)
+    query   bbs.partner_states       (memory)          {call: {state, mode, next_try, last_ok, last_err, queued_pn,
+                                                       queued_bl}} (BBS.get_partner_states, never blocks)
+    query   bbs.suggestions          (slow: DB)        partner suggestions, PRIO 58c (BBS.get_partner_suggestions)
+    query   bbs.fwdneg_drafts        (memory)          finished FWDNEG negotiations (BBS.get_fwdneg_drafts)
+Write (admin, job_done; result where the window needs the answer):
+    command bbs.cfg_apply(cfg)       slow, result      {ok, errors [[field, text key, value]], note}: BBS.apply_cfg,
+                                                       without a running BBS bbs_cfg_check.apply_offline (saved,
+                                                       takes effect after a restart); note '' / 'bbs_apply_pending' /
+                                                       'bbs_apply_offline'
+    command bbs.mid_set(mid)         slow              BBS.set_bid
+    command bbs.suggestion_state(kind, subject, state)  slow, result  bool (BBS.set_suggestion_state)
+    command bbs.fwdneg_drop(call)    result            bool (BBS.drop_fwdneg_draft)
+    command bbs.fwdneg_start(call, kind, code, port_id)  slow, result  [ok, text] (BBS.fwdneg_start: connects)
+    command bbs.fwdneg_code(call)    result            the one-time code for the other sysop (BBS.fwdneg_issue_code),
+                                                       only to the asking window, never logged here
+Answers are plain (tuples as lists, times as epoch, other objects as text). Everything local only. Tk-free.
+"""
+from bbs.bbs_ui_port_center import plain_out
+from core.ui_port.commands import command
+from core.ui_port.jobs import JobFailed
+from core.ui_port.queries import query
+
+OFF = 'BBS is off'
+CALL_MAX = 12
+TEXT_MAX = 64
+CODE_MAX = 64
+CFG_MAX_KEYS = 200              # top level keys of a BBS config (it has about 60)
+SUGGEST_KINDS = ('direct', 'second', 'partner_bad')     # = partner_model.SUGGEST_ACTIONS
+SUGGEST_STATES = ('declined', 'accepted')
+FWDNEG_KINDS = ('AUTH', 'CODE')
+MID_MAX = 2 ** 31 - 1
+
+
+def _bbs(core):
+    get_bbs = getattr(core, 'get_bbs', None)
+    bbs = get_bbs() if callable(get_bbs) else None
+    if bbs is None:
+        raise JobFailed(OFF)
+    return bbs
+
+
+def _call(value: str) -> str:
+    call = str(value or '').strip().upper()
+    if not call or len(call) > CALL_MAX or not call.isascii() or not all(c.isalnum() or c == '-' for c in call):
+        raise ValueError('call: 1-12 letters, digits or -')
+    return call
+
+
+def _text(name: str, value: str, limit: int = TEXT_MAX) -> str:
+    value = str(value or '')
+    if len(value) > limit:
+        raise ValueError(f'{name}: at most {limit} characters')
+    return value
+
+
+# ---------------------------------------------------------------------------------------------------- read
+@query('bbs.mid', role='admin', local_only=True, slow=True)
+def _mid(core):
+    """ the current message number of the box (MID/BID counter) """
+    return int(_bbs(core).get_bid() or 0)
+
+
+@query('bbs.partner_states', role='admin', local_only=True)
+def _partner_states(core):
+    """ {call: {state, mode, next_try, last_ok, last_err, queued_pn, queued_bl}} of the forward partners
+        (memory only, never blocks); {} without a running BBS """
+    get_bbs = getattr(core, 'get_bbs', None)
+    bbs = get_bbs() if callable(get_bbs) else None
+    if bbs is None:
+        return {}
+    return plain_out(bbs.get_partner_states() or {})
+
+
+@query('bbs.suggestions', role='admin', local_only=True, slow=True)
+def _suggestions(core):
+    """ the partner suggestions (PRIO 58c): only a list, nothing is saved and no connection is made """
+    return plain_out(list(_bbs(core).get_partner_suggestions() or ()))
+
+
+@query('bbs.fwdneg_drafts', role='admin', local_only=True)
+def _fwdneg_drafts(core):
+    """ the finished FWDNEG negotiations waiting for the sysop (drafts, never stored as partners) """
+    return plain_out(list(_bbs(core).get_fwdneg_drafts() or ()))
+
+
+# ---------------------------------------------------------------------------------------------------- write
+def _errors(errors) -> list:
+    out = []
+    for err in errors or ():
+        field, key, value = (tuple(err) + ('', '', ''))[:3]
+        out.append([str(field), str(key), plain_out(value)])
+    return out
+
+
+@command('bbs.cfg_apply', role='admin', slow=True, local_only=True, result=True, key='',
+         args={'cfg': dict})
+def _cfg_apply(core, cfg):
+    """ checks the BBS settings of the window and saves them (one save path, BS1b): {ok, errors, note} """
+    if len(cfg) > CFG_MAX_KEYS:
+        raise ValueError(f'cfg: at most {CFG_MAX_KEYS} keys')
+    get_bbs = getattr(core, 'get_bbs', None)
+    bbs = get_bbs() if callable(get_bbs) else None
+    if bbs is not None:
+        ok, errors, pending = bbs.apply_cfg(cfg)
+        note = 'bbs_apply_pending' if ok and pending else ''
+    else:
+        from bbs import bbs_cfg_check
+        ok, errors, _pending = bbs_cfg_check.apply_offline(cfg)
+        note = 'bbs_apply_offline' if ok else ''
+    return {'ok': bool(ok), 'errors': _errors(errors), 'note': note}
+
+
+@command('bbs.mid_set', role='admin', slow=True, local_only=True, key='', args={'mid': int})
+def _mid_set(core, mid):
+    """ sets the message number of the box (the sysop confirmed it) """
+    if not 0 <= mid <= MID_MAX:
+        raise ValueError(f'mid: 0 - {MID_MAX}')
+    _bbs(core).set_bid(mid)
+
+
+@command('bbs.suggestion_state', role='admin', slow=True, local_only=True, result=True, key='subject',
+         args={'kind': str, 'subject': str, 'state': str})
+def _suggestion_state(core, kind, subject, state):
+    """ a partner suggestion declined (quiet for 3 months) or accepted (after the window was saved): bool """
+    if kind not in SUGGEST_KINDS:
+        raise ValueError(f'kind: one of {SUGGEST_KINDS}')
+    if state not in SUGGEST_STATES:
+        raise ValueError(f'state: one of {SUGGEST_STATES}')
+    return bool(_bbs(core).set_suggestion_state(kind, _text('subject', subject), state))
+
+
+@command('bbs.fwdneg_drop', role='admin', local_only=True, result=True, args={'call': str})
+def _fwdneg_drop(core, call):
+    """ drops a FWDNEG draft (taken as partner and saved, or rejected): bool """
+    return bool(_bbs(core).drop_fwdneg_draft(_call(call)))
+
+
+@command('bbs.fwdneg_start', role='admin', slow=True, local_only=True, result=True,
+         args={'call': str, 'kind': (str, 'AUTH'), 'code': (str, ''), 'port_id': (int, -1)})
+def _fwdneg_start(core, call, kind, code, port_id):
+    """ connects to call and negotiates the forward (AUTH: our S&F password, CODE: the other sysop's one-time
+        code): [ok, text] """
+    if kind not in FWDNEG_KINDS:
+        raise ValueError(f'kind: one of {FWDNEG_KINDS}')
+    if not -1 <= port_id <= 255:
+        raise ValueError('port_id: -1 - 255')
+    ok, text = (tuple(_bbs(core).fwdneg_start(_call(call), kind, _text('code', code, CODE_MAX), port_id) or ())
+                + (False, ''))[:2]
+    return [bool(ok), str(text or '')]
+
+
+@command('bbs.fwdneg_code', role='admin', local_only=True, result=True, args={'call': str})
+def _fwdneg_code(core, call):
+    """ a one-time code for the sysop of the other box ('' if none): only in the answer to this window """
+    return str(_bbs(core).fwdneg_issue_code(_call(call)) or '')

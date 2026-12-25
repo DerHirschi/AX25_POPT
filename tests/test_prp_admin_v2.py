@@ -274,19 +274,7 @@ def test_adaptive_timeout_grows_with_expected_size():
     assert big.state == JOB_ERROR and big.error == 'timeout' and small.state != JOB_ERROR
 
 
-def test_resume_offset_only_for_same_source(tmp_path):
-    from gui.prp.admin.tab_files import resume_offset, PART_SUFFIX
-    target = str(tmp_path / 'blob.bin')
-    meta = {'call': 'DB0XYZ', 'path': 'blob.bin', 'size': 5000, 'mtime': 123}
-    assert resume_offset(target, meta) == 0                          # nichts da
-    with open(target + PART_SUFFIX, 'wb') as fh:
-        fh.write(b'x' * 1200)
-    with open(target + PART_SUFFIX + '.json', 'w') as fh:
-        json.dump(meta, fh)
-    assert resume_offset(target, meta) == 1200
-    assert resume_offset(target, dict(meta, mtime=124)) == 0         # Datei auf der Station geändert
-    assert resume_offset(target, dict(meta, size=1000)) == 0         # .part größer als die Datei
-    assert resume_offset(target, dict(meta, call='DB0ABC')) == 0
+# the resume of a download (same source only) moved to the core: tests/test_prp_ui_port_files.py (R56 2a)
 
 
 def _wait_encoded(sv, timeout=20.0):

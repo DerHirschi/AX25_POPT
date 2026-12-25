@@ -14,6 +14,7 @@ from fnc.str_fnc import zeilenumbruch, tk_filter_bad_chars
 from gui.settings import ftext_model as model
 from gui.settings.port_settings.common import show_state, state_color
 from gui.settings.settings_base import SettingsTab
+from gui import fonts
 
 
 class FText_Tab(ttk.Frame):
@@ -26,7 +27,7 @@ class FText_Tab(ttk.Frame):
         text_size = int(POPT_CFG.load_guiPARM_main().get('gui_parm_text_size', int(DEF_TEXTSIZE)))
         self.columnconfigure(0, weight=1)
         self.rowconfigure(0, weight=1)
-        self._text = tk.Text(self, font=("Courier", text_size), relief='flat', highlightthickness=0,
+        self._text = tk.Text(self, font=fonts.mono(self, text_size), relief='flat', highlightthickness=0,
                              width=82, height=20, undo=True)
         self._text.grid(row=0, column=0, sticky='nsew')
         scrollbar = ttk.Scrollbar(self, orient=tk.VERTICAL, command=self._text.yview)

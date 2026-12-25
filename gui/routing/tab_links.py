@@ -11,7 +11,7 @@ from gui.routing.auto_model import peer_auto_text, link_from_auto, km_text, sour
     link_off_from_auto, is_auto_link
 from gui.routing.common import SortableTree, LogText, fmt_ms, fmt_age, peer_tag, STATE_SYMBOL
 from gui.gui_classes.row_menu_model import call_from_shown
-from gui.routing.link_dialog import LinkDialog, port_choices
+from gui.routing.link_dialog import LinkDialog
 from gui.routing import locks_model
 from gui.routing import share_model
 from gui.gui_classes.guiCL_tooltip import CellTip
@@ -87,9 +87,19 @@ class LinksTab(ttk.Frame):
             self.table.tree.selection_set(iid)
             self.table.tree.see(iid)
 
+    def _axip_text(self, peer) -> str:
+        """ the AXIP address of a link for the detail lines (routing.link_addresses; without it only whether one is
+        configured) """
+        full = getattr(self, '_addr', {}).get(f"{peer['call']}|{peer['port_id']}")
+        if full is None:
+            return '…' if peer.get('tunnel') else '(MH/UserDB)'
+        return f"{full['host'] or '(MH/UserDB)'}:{full['port'] or ''}"
+
     def update_snapshot(self, snap: dict):
         s = self._getTabStr
         self._snap = snap
+        fetch = getattr(self._win, 'link_addresses', None)  # admin query: AXIP address and full texts per link
+        self._addr = fetch() if callable(fetch) else {}
         dst_count = {}
         for node in snap.get('nodes', []):
             if node['best_peer']:
@@ -100,7 +110,8 @@ class LinksTab(ttk.Frame):
             tag = peer_tag(peer)
             alias = (('#' if peer['hidden'] and not peer['alias'].startswith('#') else '') + peer['alias'])
             typ = peer['soll_typ'] if peer['soll_typ'] == peer['typ'] else f"{peer['soll_typ']}/{peer['typ']}"
-            info = peer['last_error'] or peer['info']
+            full = self._addr.get(f"{peer['call']}|{peer['port_id']}", {})
+            info = full.get('last_error', peer['last_error']) or full.get('info', peer['info'])
             share = share_model.state_line(peer, s)
             if peer['soll_typ'] == 'F' and not peer['last_error']:
                 ssid_low = peer['call'].partition('-')[2] or '0'
@@ -172,7 +183,7 @@ class LinksTab(ttk.Frame):
             s('rt_link_detail_1').format(call=peer['call'], alias=peer['alias'] or '-', soll=peer['soll_typ'],
                                          name=peer['type_name'], typ=peer['typ'], port=peer['port_id'],
                                          digis=' '.join(peer['digis']) or '-'),
-            s('rt_link_detail_2').format(axip=f"{peer['axip'][0] or '(MH/UserDB)'}:{peer['axip'][1] or ''}",
+            s('rt_link_detail_2').format(axip=self._axip_text(peer),
                                          hidden=s('rt_yes') if peer['hidden'] else s('rt_no'),
                                          enabled=s('rt_yes') if peer['enabled'] else s('rt_no'),
                                          conn=peer['conn_uid'] or '-'),
@@ -225,13 +236,13 @@ class LinksTab(ttk.Frame):
     def _measure(self):
         peer = self._selected_peer()
         if peer:
-            self._win.engine_call('measure', peer['call'], peer['port_id'])
+            self._win.command('routing.measure', call=peer['call'], port_id=peer['port_id'])
             self._win.set_status(self._getTabStr('rt_done_measure').format(call=peer['call']))
 
     def _disconnect(self):
         peer = self._selected_peer()
         if peer:
-            self._win.engine_call('disconnect', peer['call'], peer['port_id'])
+            self._win.command('routing.disconnect', call=peer['call'], port_id=peer['port_id'])
             self._win.set_status(self._getTabStr('rt_done_disconnect').format(call=peer['call']))
 
     def _share_unlock(self):
@@ -243,22 +254,22 @@ class LinksTab(ttk.Frame):
         if not messagebox.askyesno(s('rt_btn_share_unlock'), s('rt_share_ask_unlock').format(call=peer['call']),
                                    default='no', parent=self):
             return
-        self._win.engine_call('axip_unlock', peer['call'], peer['port_id'])
+        self._win.command('routing.axip_unlock', call=peer['call'], port_id=peer['port_id'])
         self._win.set_status(s('rt_done_share_unlock').format(call=peer['call']))
 
     def _toggle_enabled(self):
         peer = self._selected_peer()
-        admin = self._win.admin()
-        if peer is None or admin is None or peer['internal']:
+        if peer is None or not self._win.has_routing() or peer['internal']:
             return
         if is_auto_link(peer, self._snap):      # not in the config: store it as disabled link
-            self._auto_off(peer, admin)
+            self._auto_off(peer)
             return
         new = not peer['enabled']
         text = self._getTabStr('rt_done_enabled' if new else 'rt_done_disabled').format(call=peer['call'])
-        self._win.submit(admin.link_set, peer['call'], peer['port_id'], enabled=new, done_text=text)
+        self._win.command('routing.link_set', done_text=text, call=peer['call'], port_id=peer['port_id'],
+                          values={'enabled': bool(new)})
 
-    def _auto_off(self, peer, admin):
+    def _auto_off(self, peer):
         """Switch an automatic link off: it is stored as configured, disabled link (a configured
         link always wins, so autorouting does not take the station again). Switching it on again
         is 'Link on/off' on that configured link; deleting it in the configuration releases it."""
@@ -266,41 +277,39 @@ class LinksTab(ttk.Frame):
         if not messagebox.askyesno(s('rt_btn_enable_toggle'), s('rt_ask_auto_off').format(call=peer['call']),
                                    parent=self):
             return
-        self._win.submit(admin.link_put, dict(getNew_link_cfg(), **link_off_from_auto(peer)), None,
-                         done_text=s('rt_done_auto_off').format(call=peer['call']))
+        self._win.command('routing.link_put', done_text=s('rt_done_auto_off').format(call=peer['call']),
+                          link=dict(getNew_link_cfg(), **link_off_from_auto(peer)), orig=None)
 
     def _take_auto(self):
         """Automatic link -> configured link: the link dialog, prefilled with call, port and
-        type; saving stores it (admin.link_put), the configured link then replaces the auto link."""
+        type; saving stores it (routing.link_put), the configured link then replaces the auto link."""
         peer = self._selected_peer()
-        if peer is None or self._win.admin() is None:
+        if peer is None or not self._win.has_routing():
             return
         if not is_auto_link(peer, self._snap):
             self._win.set_status(self._getTabStr('rt_auto_already_configured').format(call=peer['call']))
             return
         link = dict(getNew_link_cfg(), **link_from_auto(peer))
         configured = [p for p in self._snap.get('peers', []) if not is_auto_link(p, self._snap)]
-        LinkDialog(self, port_choices(self._win.popt), link, self._store_link,
+        LinkDialog(self, self._win.port_choices(), link, self._store_link,
                    [dict(call=p['call'], port_id=p['port_id']) for p in configured], self._win.add_win_gc,
                    new=True, link_calls=[p['call'] for p in configured])
 
     def _store_link(self, _orig, link):
-        admin = self._win.admin()
-        if admin is None:
+        if not self._win.has_routing():
             return
-        self._win.submit(admin.link_put, link, None,
-                         done_text=self._getTabStr('rt_done_link_saved').format(call=link['call']))
+        self._win.command('routing.link_put', done_text=self._getTabStr('rt_done_link_saved').format(call=link['call']),
+                          link=dict(link), orig=None)
 
     def _set_quality(self):
         """ROUTES <call> QUAL= (THENET links): runtime only, through the worker queue."""
         peer = self._selected_peer()
-        admin = self._win.admin()
-        if peer is None or admin is None:
+        if peer is None or not self._win.has_routing():
             return
         value = ask_integer(self._getTabStr('rt_btn_quality'),
                             self._getTabStr('rt_ask_quality').format(call=peer['call']),
                             minvalue=10, maxvalue=255, parent=self)
         if value is None:
             return
-        admin.peer_l4para(peer['call'], peer['port_id'], quality=value)
+        self._win.command('routing.peer_l4para', call=peer['call'], port_id=peer['port_id'], quality=int(value))
         self._win.set_status(self._getTabStr('rt_done_quality').format(call=peer['call'], q=value))

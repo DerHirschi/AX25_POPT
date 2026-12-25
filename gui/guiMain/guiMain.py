@@ -92,6 +92,8 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         guiCL_text_menu.install(self.main_win)
         from gui.gui_classes import guiCL_row_menu
         guiCL_row_menu.install(self.main_win)       # PRIO 67: copy cell / row(s) on every table
+        from gui import fonts
+        fonts.init(self.main_win)                   # GUI-2-69: packet text (TkFixedFont) in a Unicode monospace font
         ###########################################
         self.style_name = POPT_CFG.get_guiCFG_style_name()
         logger.info(self._logTag + f'loading Style: {self.style_name}')
@@ -1046,8 +1048,8 @@ class PoPT_GUI_Main(GuiAlarmMixin):
 
     def apply_text_font(self):
         """ sketch 22.12.: the text windows take the font of the GUI settings at once """
-        from gui.guiMain.frames import text_font
-        text_font.forget()
+        from gui import fonts
+        fonts.init(self.main_win)                   # forgets the cached choice, TkFixedFont takes the new family
         try:
             self._guiUtils.set_textsize(self.text_size)
         except (tk.TclError, AttributeError) as ex:

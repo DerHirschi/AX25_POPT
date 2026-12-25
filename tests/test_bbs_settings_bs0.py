@@ -6,6 +6,8 @@ import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
 import tkinter as tk
 import unittest
 from unittest import mock
+
+from bbs_settings_link import DirectLink
 from types import SimpleNamespace
 
 from cfg.default_config import getNew_AUTOMAIL_task, getNew_BBS_FWD_cfg, getNew_BBS_REJ_cfg
@@ -119,7 +121,7 @@ class TestF4SaveOrder(unittest.TestCase):
         events = []
         win._getTabStr = lambda key: key
         win._root_win = SimpleNamespace(sysMsg_to_monitor=lambda msg: None)
-        win._bbs_obj = None
+
         win._pms_cfg = {'fwd_bbs_cfg': {'MD2BBS': getNew_BBS_FWD_cfg()}}
 
         class Fwd:
@@ -144,9 +146,13 @@ class TestF4SaveOrder(unittest.TestCase):
         win._lang = 1
         win._current_tab = lambda: ''
         win.title = lambda *_a: 'BBS'
-        with mock.patch.object(sm, 'POPT_CFG'), \
-                mock.patch.object(sm.bss, 'save', return_value=(True, [], '')):     # BS2: one apply
-            win._save_cfg()
+        bbs = mock.Mock()
+        bbs.apply_cfg.return_value = (True, [], False)
+        win._bbs_link = DirectLink(bbs)                             # BS2: one apply (bbs.cfg_apply, BBS-116)
+        win.winfo_exists = lambda: True
+        with mock.patch.object(sm, 'POPT_CFG'):
+            self.assertTrue(win._save_cfg())
+        bbs.apply_cfg.assert_called_once()
         self.assertEqual(events, ['fwd saved', 'routing saved', 'routing follows'])
         self.assertIn('MD3BBS', win._pms_cfg['fwd_bbs_cfg'])
 

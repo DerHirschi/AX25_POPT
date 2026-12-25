@@ -35,6 +35,7 @@ from gui.msgcenter import route_model as rm
 from gui.msgcenter import way_model as wy
 from gui.msgcenter import write_model as wm
 from gui.settings.port_settings.common import text_colors
+from gui import fonts
 
 WIN_SIZE = (1220, 660)          # fits 1280x720 with the window frame (user rule: no window scroll)
 TREE_WIDTH = 230
@@ -392,9 +393,8 @@ class MessageCenter(PoPTToplevel):
         head.columnconfigure(0, weight=1)
         ttk.Separator(bottom, orient=tk.HORIZONTAL).pack(side=tk.TOP, fill=tk.X, pady=(2, 2))
         fg, bg, cursor = text_colors(self)
-        import tkinter.font as tkfont
-        self._text_font = tkfont.Font(self, font=tkfont.nametofont('TkTextFont'))
-        self._text_font.configure(size=self.text_size)
+        # GUI-2-69 (user): mail text in the Unicode monospace font of packet text - ASCII art keeps its columns
+        self._text_font = fonts.mono_font(self, self.text_size)
         self._preview = tk.Text(bottom, wrap='word', height=12, state='disabled', foreground=fg, background=bg,
                                 insertbackground=cursor, borderwidth=0, highlightthickness=0, font=self._text_font)
         self._update_font_btns()

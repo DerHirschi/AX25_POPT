@@ -69,28 +69,3 @@ def changed(new: dict, stored: dict) -> bool:
     stored = normalize_route_audit_cfg(stored)
     return any(new.get(key) != stored.get(key) for key in KEYS)
 
-
-def store(popt_cfg, cfg: dict):
-    """ write the thresholds, keeping the hidden suggestions as they are now (the engine writes them too) """
-    current = popt_cfg.get_CFG_by_key(CFG_KEY)
-    current = dict(current) if isinstance(current, dict) else {}
-    value = normalize_route_audit_cfg(dict(current, **{key: cfg[key] for key in KEYS}))
-    popt_cfg.set_CFG_by_key(CFG_KEY, value)
-    return value
-
-
-def apply_to_engine(popt, cfg: dict) -> bool:
-    """ hand the thresholds to a running audit engine (statistics hub of the core), so they count at once.
-    Without a hub or engine (route audit never opened) the engine reads them from the config when it starts. """
-    getter = getattr(popt, 'get_statistics', None)
-    try:
-        hub = getter() if callable(getter) else None
-    except Exception:       # a core without statistics must not break saving the routing config
-        return False
-    engine = getattr(hub, 'route_audit', None)
-    configure = getattr(engine, 'configure', None)
-    if not callable(configure):
-        return False
-    configure(dict(cfg))
-    return True
-

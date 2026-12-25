@@ -27,6 +27,30 @@ PoPT. Categories (names looked up in gui/ on r53, 53ef6f5a5):
   object, read and cleared by the APRS monitor). GUI-local lists (mon_buf, _port_mon_buf, tx_buff vars) and
   get_tx_buff_len (a number) do not count.
 
+- 'live_derived' (R56, KOORDINATION>TESTWACHE-58/59, pattern of DEV-NetRom NETROM>KOORDINATION-228): attribute
+  access on a live core object the GUI got hold of in a way the categories above count only once, or not at all:
+  a value derived from the handler (self._engine = popt_handler.get_routing_engine(); self._engine.admin.x), the
+  result of a live getter (LIVE_GETTERS: get_routing_engine(), get_all_ports(), get_mh(), get_aprs_ais(), ...),
+  an attribute that holds one (LIVE_ATTRS: port_manager, bbs_obj, ...), or a GUI accessor: a method / property in
+  gui/ that returns such a value (found over all of gui/ to a fixed point, e.g. routing_window.engine, .popt,
+  .admin(), get_root_bbs_obj(), _get_mh()). Names bound from those (for, with, assignment, also self.<x>) are live
+  too; so is an attribute of a live object (engine.admin); a method's result is data. Also every call of a
+  runner wrapper (WRAPPERS: engine_call, submit) through another object (self._win.submit(admin.link_set, ...)):
+  it runs a core function in the window's runner.
+- 'live_handed': such a live object handed on as a call argument (port_choices(self._win.popt),
+  FileTransport(get_conn()), submit(admin.link_set, ...), getattr(get_mh(), 'x')).
+- 'live_singletons': uses of the live module singletons of the core (SINGLETONS: SOUND, READ_MARKS; also under an
+  import alias); the import line does not count.
+
+- 'POPT_CFG_read' (R56, KOORDINATION>TESTWACHE-59, list released by DEV-Koordination): calls of the live config
+  (POPT_CFG or an import alias) that are not writes - except CFG_READ_ALLOWED, the getters that only read the GUI's
+  own areas (cfg_mirror.GUI_AREAS: gui_main_parm, gui_channel_vars; cfg/popt_config.py get_guiCFG_*,
+  load_guiPARM_main, get_guiPARM_main_param_by_key, load_guiCH_VARS): those stay with the GUI in the remote GUI too.
+- 'runtime_import': imports (import x / from x import y, not relative ones) of modules of the core packages
+  (CORE_PACKAGES) except IMPORT_ALLOWED: the facade, the config mirror, logging, constants, texts, schemas and
+  defaults of the config areas, limit tables, pure helpers (fnc.str_fnc ...), and cfg.popt_config /
+  UserDB.UserDBmain whose uses other categories count. One per imported module per statement.
+
 The way out is the facade: core/ui_port queries (client.query) for state, commands (client.call) for actions,
 CfgMirror (cfg/cfg_mirror.py) + cfg.set for config, ui_port events/streams for buffers.
 
@@ -47,7 +71,56 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BASELINE = os.path.join(ROOT, 'tests', 'ui_port_arch_s2_baseline.json')
 SKIP_DIRS = {'__pycache__'}
 
-CATEGORIES = ('get_PH_mainGUI', 'popt_handler', 'get_conn', 'USER_DB', 'POPT_CFG_write', 'buffers')
+CATEGORIES = ('get_PH_mainGUI', 'popt_handler', 'get_conn', 'USER_DB', 'POPT_CFG_write', 'buffers',
+              'live_derived', 'live_handed', 'live_singletons', 'POPT_CFG_read', 'runtime_import')
+LIVE_GETTERS = frozenset(('get_PH_mainGUI', 'get_popt_handler', 'get_port_handler', 'get_PH', 'get_conn',
+                          'get_all_connections', 'get_all_ports', 'get_port_by_id', 'get_aprs_ais', 'get_bbs',
+                          'get_userDB', 'get_routing_engine', 'get_MH', 'get_mh', 'get_database', 'get_statistics',
+                          'get_scheduler', 'get_dx_alarm', 'get_ais', 'get_conn_by_ch', 'get_prp', 'get_converse',
+                          'get_converse_engine', 'get_mesh', 'get_netrom', 'get_beacons', 'get_ft', 'get_pipe',
+                          'get_ph_end'))
+LIVE_ATTRS = frozenset(('port_manager', 'bbs_obj', 'ais_obj', 'MH_db'))
+WRAPPERS = frozenset(('engine_call', 'submit'))
+# GUI accessors known as live whoever defines them (KOORDINATION>TESTWACHE-60, NETROM>KOORDINATION-233): found on
+# R56 772ca65fe; without the list a rebuild of the defining window (routing_window) silently lowered the counts
+# of files that only call them (gui/security tabs, converse_win/model). live_accessors adds the ones found in gui/
+KNOWN_ACCESSORS = frozenset(('admin', 'engine', 'popt', 'popt_handler', 'get_root_bbs_obj', '_get_bbs', '_get_mh',
+                             'get_mh', 'get_MH', 'get_AIS_mainGUI', 'get_PH', 'get_PH_mainGUI', 'get_conn',
+                             'get_popt_handler', 'get_port_handler'))
+LIVE_ELEMENTS = frozenset(('values', 'items', 'get', 'copy'))    # of a live dict: its live objects (not keys)
+SINGLETONS = frozenset(('SOUND', 'READ_MARKS'))
+CFG_READ_ALLOWED = frozenset((        # read only gui_main_parm / gui_channel_vars (cfg_mirror.GUI_AREAS)
+    'get_guiCFG_language', 'get_guiCFG_style_name', 'get_guiCFG_text_size', 'get_guiCFG_textWin_pos',
+    'get_guiCFG_locator', 'get_guiCFG_qth', 'load_guiPARM_main', 'get_guiPARM_main_param_by_key',
+    'load_guiCH_VARS'))
+CORE_PACKAGES = frozenset(('cfg', 'core', 'ax25', 'ax25aprs', 'bbs', 'UserDB', 'prp', 'schedule', 'automation',
+                           'cli', 'fnc', 'converse', 'sound', 'mesh', 'netrom'))
+IMPORT_ALLOWED = frozenset((
+    'cfg.cfg_mirror',                                   # the way for config
+    'cfg.log_helpers', 'cfg.logger_config',             # logging of the GUI
+    'cfg.constant', 'cfg.default_config', 'cfg.bundled', 'cfg.units', 'cfg.port_kind', 'cfg.settings_page',
+    'cfg.notify_category_tr',                           # constants, defaults, paths, units, texts
+    'cfg.popt_config', 'UserDB.UserDBmain',             # uses counted by POPT_CFG_* / USER_DB
+    'fnc.str_fnc', 'fnc.loc_fnc', 'fnc.ax25_fnc', 'fnc.mon_decode', 'fnc.gui_fnc',      # pure helpers
+    'ax25.ax25_ports.port_limits', 'ax25.ax25_ports.telnet.config', 'ax25.ax25_ports.mesh.config',
+    'ax25.ax25_ports.tnc_emu.config', 'ax25.ax25_ports.mcast.limits', 'core.routing.config',
+    'ax25.ax25_l3.eax_config',                          # limit tables of the settings dialogs
+))
+IMPORT_ALLOWED_PREFIXES = ('core.ui_port', 'cfg.string_tab', 'cfg.schema')    # facade, texts, schemas
+IMPORT_ALLOWED_SUFFIXES = ('_const', '_constant', 'constants')                 # constant modules
+
+
+def import_allowed(module: str) -> bool:
+    """ an import of module does not count as runtime_import """
+    if module.split('.')[0] not in CORE_PACKAGES or module in IMPORT_ALLOWED:
+        return True
+    if any(module == p or module.startswith(p + '.') or (p.endswith('string_tab') and module.startswith(p))
+           for p in IMPORT_ALLOWED_PREFIXES):
+        return True
+    last = module.rsplit('.', 1)[-1]
+    if module.startswith('cfg.') and module.count('.') == 1 and last.endswith('_cfg'):
+        return True                                     # cfg.<area>_cfg: defaults / checks of a config area
+    return last.endswith(IMPORT_ALLOWED_SUFFIXES)
 HANDLER_NAMES = frozenset(('popt_handler', '_popt_handler', 'port_handler', '_port_handler', 'PORT_HANDLER'))
 HANDLER_GETTERS = frozenset(('get_PH_mainGUI', 'get_popt_handler', 'get_port_handler', 'get_PH'))
 BUFFER_NAMES = frozenset(('rx_tx_buf_guiData', 'get_monitor_data', 'dualPort_monitor_buf',
@@ -64,6 +137,11 @@ WAY = {
     'USER_DB': "core/ui_port: userdb queries/commands",
     'POPT_CFG_write': "cfg/cfg_mirror.CfgMirror.set(area, value, version) = command cfg.set",
     'buffers': "core/ui_port events/streams with sequence numbers (sketch §3.5)",
+    'live_derived': "core/ui_port: the area's queries/commands instead of the live object (engine, ports, MH ...)",
+    'live_handed': "core/ui_port: hand on plain data or the UiClient, not the live object",
+    'live_singletons': "core/ui_port: commands/queries of the area (sound.*, aprs read marks)",
+    'POPT_CFG_read': "cfg/cfg_mirror.CfgMirror (mirror_of(owner).get(area)) or the area's queries",
+    'runtime_import': "core/ui_port (queries/commands); only constants, texts, schemas, limits stay importable",
 }
 
 
@@ -193,9 +271,20 @@ class _Scanner(ast.NodeVisitor):
             recv, meth = a
             if self._is_cfg(recv) and (meth.startswith(CFG_WRITE_PREFIXES) or meth in CFG_WRITE_NAMES):
                 self._add('POPT_CFG_write')
+            elif self._is_cfg(recv) and meth not in CFG_READ_ALLOWED:
+                self._add('POPT_CFG_read')
             elif meth in MUTATORS and not self._is_cfg(recv) and self._cfg_chain(recv):
                 self._add('POPT_CFG_write')
         self.generic_visit(node)
+
+    def visit_Import(self, node):
+        for a in node.names:
+            if not import_allowed(a.name):
+                self._add('runtime_import')
+
+    def visit_ImportFrom(self, node):
+        if node.module and not node.level and not import_allowed(node.module):
+            self._add('runtime_import')
 
     def _targets(self, targets):
         for t in targets:
@@ -222,17 +311,185 @@ class _Scanner(ast.NodeVisitor):
         self.generic_visit(node)
 
 
-def scan_source(src: str, filename: str = '<src>') -> dict:
-    """ {category: count} for one source text (categories with 0 left out) """
-    tree = ast.parse(src, filename=filename)
-    s = _Scanner(tree)
+def _key(node):
+    """ a plain name ('n', x) or self.<x> ('s', x), else None """
+    if isinstance(node, ast.Name):
+        return ('n', node.id)
+    if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id == 'self':
+        return ('s', node.attr)
+    return None
+
+
+class _LiveScan:
+    """ live_derived / live_handed / live_singletons of one file. accessors: GUI method / property names that
+    return a live value (over all of gui/, see live_accessors) """
+
+    def __init__(self, tree, accessors=frozenset()):
+        self.tree, self.acc = tree, accessors
+        known = getattr(tree, '_s2_known', None)          # per tree once: handler aliases, singleton aliases
+        if known is None:
+            base = _base_scanner(tree)
+            single = set(SINGLETONS)
+            for node in ast.walk(tree):
+                if isinstance(node, ast.ImportFrom):
+                    single |= {a.asname for a in node.names if a.name in SINGLETONS and a.asname}
+            known = tree._s2_known = (frozenset(base._names), frozenset(base._self_attrs) | HANDLER_NAMES,
+                                      frozenset(single))
+        self.h_names, self.h_self, self.single = known
+        self.taint = {}
+        self._propagate()
+
+    def _is_handler_key(self, k):
+        return k is not None and ((k[0] == 'n' and k[1] in self.h_names) or (k[0] == 's' and k[1] in self.h_self))
+
+    def origin(self, node):
+        """ why node is a live value (str), None if it is not seen as one """
+        if isinstance(node, ast.IfExp):
+            return self.origin(node.body) or self.origin(node.orelse)
+        if isinstance(node, ast.BoolOp):
+            for v in node.values:
+                o = self.origin(v)
+                if o:
+                    return o
+            return None
+        k = _key(node)
+        if k is not None:
+            return 'handler' if self._is_handler_key(k) else self.taint.get(k)
+        if isinstance(node, ast.Call):
+            c = _callee(node.func)
+            if c in LIVE_GETTERS:
+                return f'{c}()'
+            if c in self.acc and isinstance(node.func, ast.Attribute):
+                return f'.{c}()'
+            if c in LIVE_ELEMENTS and isinstance(node.func, ast.Attribute):
+                return self.origin(node.func.value)     # get_all_ports().values(): the live objects in it
+            return None                         # a method's result: data
+        if isinstance(node, ast.Attribute):
+            if node.attr in LIVE_ATTRS or node.attr in self.acc:
+                return f'.{node.attr}'
+            return self.origin(node.value)      # an attribute of a live object (engine.admin)
+        if isinstance(node, ast.Subscript):
+            return self.origin(node.value)
+        return None
+
+    def _bindings(self):
+        """ (target, value) of every binding in the file, built once per tree """
+        cached = getattr(self.tree, '_s2_bindings', None)
+        if cached is not None:
+            return cached
+        pairs = []
+        for node in ast.walk(self.tree):
+            if isinstance(node, ast.Assign):
+                pairs += [(t, node.value) for t in node.targets]
+            elif isinstance(node, ast.AnnAssign) and node.value is not None:
+                pairs.append((node.target, node.value))
+            elif isinstance(node, (ast.For, ast.comprehension)):
+                pairs.append((node.target, node.iter))
+            elif isinstance(node, ast.withitem) and node.optional_vars is not None:
+                pairs.append((node.optional_vars, node.context_expr))
+        self.tree._s2_bindings = pairs
+        return pairs
+
+    def _propagate(self):
+        pairs = self._bindings()
+        changed = True
+        while changed:
+            changed = False
+            for target, value in pairs:
+                o = self.origin(value)
+                if not o:
+                    continue
+                for t in (target.elts if isinstance(target, (ast.Tuple, ast.List)) else [target]):
+                    k = _key(t)
+                    if k is not None and k not in self.taint and not self._is_handler_key(k):
+                        self.taint[k] = o
+                        changed = True
+
+    def returns_live(self) -> set:
+        """ names of the methods of this file that return a live value """
+        rets = getattr(self.tree, '_s2_returns', None)
+        if rets is None:
+            rets = []
+            for node in ast.walk(self.tree):
+                if (isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.args.args
+                        and node.args.args[0].arg == 'self'):
+                    rets.append((node.name, [r.value for r in ast.walk(node)
+                                             if isinstance(r, ast.Return) and r.value is not None]))
+            self.tree._s2_returns = rets
+        return {name for name, values in rets if any(self.origin(v) for v in values)}
+
+    def counts(self) -> dict:
+        c = {}
+
+        def add(cat):
+            c[cat] = c.get(cat, 0) + 1
+        for node in ast.walk(self.tree):
+            if isinstance(node, ast.Attribute):
+                v = node.value
+                k = _key(v)
+                if self._is_handler_key(k):
+                    pass                        # popt_handler counts it
+                elif isinstance(v, ast.Call) and _callee(v.func) in HANDLER_GETTERS:
+                    pass                        # get_PH_mainGUI / popt_handler count it
+                elif self.origin(v):
+                    add('live_derived')
+            elif isinstance(node, ast.Call):
+                if (isinstance(node.func, ast.Attribute) and node.func.attr in WRAPPERS
+                        and not (isinstance(node.func.value, ast.Name) and node.func.value.id == 'self')
+                        and not (_callee(node.func.value) or '').endswith('runner')):
+                    add('live_derived')         # self._win.submit(...) / engine_call(...): runs core code
+                ga = _getattr_name(node)
+                for a in list(node.args) + [kw.value for kw in node.keywords]:
+                    o = self.origin(a)
+                    if o and not (o == 'handler' and ga is not None):    # getattr(handler, 'x'): popt_handler
+                        add('live_handed')
+            elif isinstance(node, ast.Name) and node.id in self.single and isinstance(node.ctx, ast.Load):
+                add('live_singletons')
+        return c
+
+
+def live_accessors(trees) -> frozenset:
+    """ the GUI accessors: KNOWN_ACCESSORS and the method names over all trees that return a live value, to a
+    fixed point """
+    acc = KNOWN_ACCESSORS
+    for _ in range(8):
+        new = set(acc)
+        for tree in trees:
+            new |= _LiveScan(tree, acc).returns_live()
+        if new == acc:
+            break
+        acc = frozenset(new)
+    return acc
+
+
+def _base_scanner(tree):
+    """ the _Scanner of a tree, built once (its alias search walks the tree to a fixed point) """
+    s = getattr(tree, '_s2_scanner', None)
+    if s is None:
+        s = tree._s2_scanner = _Scanner(tree)
+    return s
+
+
+def _scan_tree(tree, accessors) -> dict:
+    s = _base_scanner(tree)
+    s.counts = {}
     s.visit(tree)
-    return {k: v for k, v in sorted(s.counts.items()) if v}
+    counts = dict(s.counts)
+    for k, v in _LiveScan(tree, accessors).counts().items():
+        counts[k] = counts.get(k, 0) + v
+    return {k: v for k, v in sorted(counts.items()) if v}
+
+
+def scan_source(src: str, filename: str = '<src>', accessors=None) -> dict:
+    """ {category: count} for one source text (categories with 0 left out); accessors: those of gui/ (scan),
+    else the ones this source defines itself """
+    tree = ast.parse(src, filename=filename)
+    return _scan_tree(tree, live_accessors([tree]) if accessors is None else accessors)
 
 
 def scan(root=ROOT) -> dict:
     """ {'gui/...py': {category: count}} over root/gui/**.py, files without access left out """
-    found = {}
+    trees = {}
     gui = os.path.join(root, 'gui')
     for dirpath, dirnames, filenames in os.walk(gui):
         dirnames[:] = sorted(d for d in dirnames if d not in SKIP_DIRS)
@@ -242,9 +499,13 @@ def scan(root=ROOT) -> dict:
             path = os.path.join(dirpath, fn)
             rel = os.path.relpath(path, root).replace(os.sep, '/')
             with open(path, encoding='utf-8', errors='replace') as f:
-                counts = scan_source(f.read(), rel)
-            if counts:
-                found[rel] = counts
+                trees[rel] = ast.parse(f.read(), filename=rel)
+    accessors = live_accessors(trees.values())
+    found = {}
+    for rel, tree in trees.items():
+        counts = _scan_tree(tree, accessors)
+        if counts:
+            found[rel] = counts
     return dict(sorted(found.items()))
 
 
@@ -298,8 +559,12 @@ def _totals_text(found):
 
 class TestUiPortArchS2(unittest.TestCase):
 
+    @classmethod
+    def setUpClass(cls):
+        cls._found = scan()                 # one scan for the class (the live taint over gui/ takes seconds)
+
     def setUp(self):
-        self.found = scan()
+        self.found = self._found
         self.base = load_baseline()
 
     def test_no_count_rises(self):
@@ -348,7 +613,7 @@ class TestScanPatterns(unittest.TestCase):
             "        self._ph = root.get_popt_handler()",
             "    def run(self, conn):",
             "        self._popt_handler.get_all_ports()",                   # handler 1
-            "        self._ph.port_manager.x = 1",                          # handler 2 (alias)
+            "        self._ph.port_manager.x = 1",                          # handler 2 (alias); live_derived 1
             "        ph = self._root.get_PH_mainGUI()",                     # get_PH 2
             "        ph.close_popt()",                                      # handler 3 (alias)
             "        getattr(self._popt_handler, 'connection_manager', None)",  # handler 4
@@ -366,7 +631,7 @@ class TestScanPatterns(unittest.TestCase):
         ))
         self.assertEqual(self._scan_file(src), {
             'get_PH_mainGUI': 3, 'popt_handler': 5, 'get_conn': 1, 'USER_DB': 1, 'POPT_CFG_write': 6,
-            'buffers': 2})
+            'buffers': 2, 'live_derived': 1})          # .x on the live port manager the handler handed out
 
     def test_scan_ignores_counter_cases(self):
         src = '\n'.join((
@@ -386,7 +651,91 @@ class TestScanPatterns(unittest.TestCase):
             "    mon_buf = []; self._tx_buff_var = 1; conn.get_tx_buff_len",
             "    replace_StringVARS(port_handler=self.x)",
         ))
-        self.assertEqual(self._scan_file(src), {})
+        self.assertEqual(self._scan_file(src), {'POPT_CFG_read': 2})     # get_port_CFGs, get_stat_CFGs: reads
+
+    def test_scan_finds_live_patterns(self):
+        src = '\n'.join((
+            "from sound.popt_sound import SOUND",
+            "from ax25aprs.aprs_msg_side import READ_MARKS as RM",
+            "class Win:",
+            "    def __init__(self, popt_handler):",
+            "        self._engine = popt_handler.get_routing_engine()",     # handler 1 (counted there)
+            "    @property",
+            "    def engine(self):",
+            "        return self._engine",
+            "    def admin(self):",
+            "        return self._engine.admin if self._engine is not None else None",   # derived 1
+            "    def run(self):",
+            "        self._engine.post('gui', 1)",                          # derived 2
+            "class Tab:",
+            "    def go(self, win, root):",
+            "        win.engine.route_trace('MD1XYZ')",                     # derived 3
+            "        admin = win.admin()",
+            "        admin.link_put({})",                                   # derived 4
+            "        win.submit(admin.link_set, 1)",                        # derived 5 (wrapper), 6; handed 1
+            "        win.engine_call('measure', 'MD1XYZ', 1)",              # derived 7 (wrapper)
+            "        port_choices(win.engine)",                             # handed 2
+            "        for p in root.get_all_ports().values():",              # derived 8 (.values on a live result)
+            "            p.device_is_running",                              # derived 9 (p: a live port)
+            "        SOUND.new_conn_sound()",                               # singleton 1
+            "        RM.mark('x')",                                         # singleton 2
+        ))
+        self.assertEqual(self._scan_file(src), {
+            'popt_handler': 1, 'live_derived': 9, 'live_handed': 2, 'live_singletons': 2,
+            'runtime_import': 2})                       # the two singleton imports (sound, ax25aprs)
+
+    def test_live_scan_ignores_data_and_own_runner(self):
+        src = '\n'.join((
+            "class Win:",
+            "    def __init__(self, root):",
+            "        self.runner = Runner()",
+            "        rows = root.query_rows()",                              # no live getter
+            "        rows.append(1)",
+            "    def submit(self, fnc, *args):",
+            "        self.runner.submit(fnc, *args)",                        # the window's own runner
+            "    def again(self):",
+            "        self.submit(print, 1)",                                 # own method, data argument
+            "        n = self._root.get_all_ports().keys()",                 # .keys counts, n is data
+            "        n.sort()",
+            "        s = 'SOUND get_mh() engine.admin'",
+        ))
+        self.assertEqual(self._scan_file(src), {'live_derived': 1})
+
+    def test_scan_cfg_read_and_runtime_import(self):
+        src = '\n'.join((
+            "from cfg.popt_config import POPT_CFG",                     # allowed (uses counted)
+            "from cfg.popt_config import POPT_CFG as PC",
+            "from cfg.logger_config import logger",                     # allowed
+            "from cfg.string_tab_rights import STR_TABLE_RIGHTS",       # allowed (texts)
+            "from cfg.schema.gui import X",                             # allowed (schema)
+            "from cfg.web_cfg import getNew_web_cfg",                   # allowed (cfg.<area>_cfg)
+            "from prp.prp_const import PRP_FLAG",                       # allowed (constants)
+            "from core.ui_port.client import UiClient",                 # allowed (facade)
+            "import fnc.str_fnc",                                       # allowed (pure helper)
+            "from fnc.os_fnc import is_linux",                          # import 1
+            "from bbs import BBS",                                      # import 2
+            "import core.wizard.model, cfg.constant",                   # import 3 (only the wizard)
+            "from . import sibling",                                    # relative: not counted
+            "def f():",
+            "    POPT_CFG.get_guiCFG_language()",                       # allowed (GUI area)
+            "    PC.load_guiPARM_main()",                               # allowed (GUI area)
+            "    POPT_CFG.get_port_CFGs()",                             # read 1
+            "    PC.get_stat_CFG_keys()",                               # read 2 (alias)
+            "    POPT_CFG.set_gpio_cfg({})",                            # write, not read
+        ))
+        self.assertEqual(self._scan_file(src), {'POPT_CFG_read': 2, 'POPT_CFG_write': 1, 'runtime_import': 3})
+
+    def test_known_accessor_without_its_definition(self):
+        # TESTWACHE-60: a tab that calls win.admin() counts even when no file defines admin() any more
+        src = '\n'.join((
+            "class Tab:",
+            "    def go(self, win):",
+            "        admin = win.admin()",
+            "        admin.link_put({})",                                   # derived 1
+            "        win.engine.route_trace('MD1XYZ')",                     # derived 2
+            "        port_choices(win.popt)",                               # handed 1
+        ))
+        self.assertEqual(self._scan_file(src), {'live_derived': 2, 'live_handed': 1})
 
     def test_new_file_is_red(self):
         found = {'gui/new.py': {'get_conn': 1}}

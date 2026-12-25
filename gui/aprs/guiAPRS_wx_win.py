@@ -8,7 +8,6 @@
     that the window empties in the Tk thread (after() timer) - no DB access in the Tk thread (S1).
     Model (Tk-free): gui/aprs/wx_view_model.py. Graph toolbar: gui/plots/compact_toolbar.py (DEV-Statistik).
 """
-import io
 import math
 import queue
 import threading
@@ -28,16 +27,13 @@ from gui import FigureCanvasTkAgg
 from gui.aprs import aprs_ui
 from gui.guiMain import ui_access
 from gui.gui_classes.guiCL_ask import ask_integer
+from gui.aprs.wx_stats_client import StatsClient
 from gui.aprs.wx_view_model import GRAPHS, LIST_COLUMNS, LIST_PERIODS, LIVE_PLOT_S, PLOT_PERIODS, SOURCES, \
     WXViewModel, normalize_wx_gui_cfg
 from gui.plots.compact_toolbar import CompactToolbar
 from gui.routing.common import SortableTree, is_dark, palette, theme_background
 
 POLL_MS = 200
-# GUI>APRS-6 #1: hub.cached() never calls back on a fresh cache hit, so every request gets a deadline;
-# a request the hub has not answered by then is dropped and the poll stops when none is left
-HIT_WAIT_S = 5.0            # cache hit: a refresh may still come (stale entry), but not for long
-MISS_WAIT_S = 120.0         # no cache entry: the hub job runs (DB query)
 EXPORT_PAGE_ROWS = 1000     # CSV rows of one aprs.wx_export answer (worst row ~120 bytes: below 192 KiB)
 MIN_PANEL_PX = 60           # GUI>APRS-6 #3: below this height per graph, fewer graphs are drawn
 MIN_GRAPH_AREA_PX = 300     # the list never takes the graphs' room below this
@@ -72,92 +68,10 @@ def save_wx_gui_cfg(cfg: dict, owner=None):
     ui_access.gui_cfg_merge(aprs_ui.main_gui(owner), 'gui_main_parm', {CFG_KEY: dict(cfg)})
 
 
-def stats_client(widget, hub):
-    """ Fern-GUI S2 (KOORDINATION>APRS-48): stats.cached over the facade once the core registered it; until R54
-    brings it in, the direct path over the hub (ui_access.has_query; removed after the integration) """
-    if ui_access.has_query('stats.cached'):
-        from gui.aprs.wx_stats_client import StatsClient
-        return StatsClient(widget)
-    return HubClient(widget, hub)
-
-
-def _make_done(inbox, token):
-    """ hub thread callback: holds only the queue and a number - never a widget, so no Tk object is ever
-    released (garbage collected) in the hub thread (Tcl_AsyncDelete crash) """
-    def done(result):
-        inbox.put((token, result))
-    return done
-
-
-class HubClient:
-    """ hub.cached() for a Tk widget: results come back in the Tk thread via a queue + after() """
-
-    def __init__(self, widget, hub):
-        self._widget = widget
-        self._hub = hub
-        self._inbox = queue.SimpleQueue()
-        self._handlers = {}                 # token -> (on_result, deadline) (Tk side only)
-        self._token = 0
-        self._poll_id = None
-
-    def request(self, kind, on_result, max_age=30.0, **args):
-        if self._hub is None:
-            return
-        self._token += 1
-        token = self._token
-        self._handlers[token] = (on_result, time.monotonic() + MISS_WAIT_S)
-        done = _make_done(self._inbox, token)
-        hit = self._hub.cached(kind, PROVIDER, callback=done, max_age=max_age, **args)
-        if hit is not None:
-            # fresh hit: the hub will not call back; stale hit: the refresh may follow shortly
-            self._handlers[token] = (on_result, time.monotonic() + HIT_WAIT_S)
-            on_result(hit)
-        self._schedule()
-
-    @property
-    def pending(self) -> int:
-        return len(self._handlers)
-
-    def _schedule(self):
-        if self._poll_id is None:
-            self._poll_id = self._widget.after(POLL_MS, self._poll)
-
-    def _poll(self):
-        self._poll_id = None
-        while True:
-            try:
-                token, result = self._inbox.get_nowait()
-            except queue.Empty:
-                break
-            entry = self._handlers.pop(token, None)
-            if entry is None:
-                continue                    # dropped after its deadline, or window closing
-            try:
-                entry[0](result)
-            except tk.TclError:
-                return                      # window closed meanwhile
-            except Exception as ex:   # noqa: BLE001 - GUI>APRS-6 #2: one bad result must not end the poll chain
-                logger.error(f'APRS-WX: showing a statistics result failed: {ex}', exc_info=True)
-        now = time.monotonic()
-        for token in [t for t, (_cb, deadline) in self._handlers.items() if deadline < now]:
-            del self._handlers[token]
-        if self._handlers:
-            self._schedule()
-
-    def stop(self):
-        self._handlers.clear()
-        if self._poll_id is not None:
-            try:
-                self._widget.after_cancel(self._poll_id)
-            except tk.TclError:
-                pass
-            self._poll_id = None
-
-
 class WXGraphFrame(ttk.Frame):
     """ header, period choice, compact toolbar, one axes per visible graph, graph check boxes """
 
-    def __init__(self, master, model: WXViewModel, client: HubClient, on_cfg_changed=None):
+    def __init__(self, master, model: WXViewModel, client: StatsClient, on_cfg_changed=None):
         super().__init__(master)
         self.model = model
         self._client = client
@@ -490,15 +404,16 @@ def _dt(epoch):
 class WXGraphWin(tk.Toplevel):
     """ graphs of one station in a window of their own (F1, row menu 'in new window') """
 
-    def __init__(self, master, hub, call: str, cfg: dict):
+    def __init__(self, master, call: str, cfg: dict):
         super().__init__(master)
+        self._root_win = master             # the WX window: its way to the UiClient (aprs_ui.main_gui)
         self.title(f'{_tr("aprs_wx_title")} – {call}')
         self.geometry('900x620')
         self.minsize(560, 380)
         self._on_close = None
         self.model = WXViewModel(cfg)
         self.model.station = call
-        self.client = stats_client(self, hub)
+        self.client = StatsClient(self)
         self.graph = WXGraphFrame(self, self.model, self.client)
         self.graph.pack(fill=tk.BOTH, expand=True)
         self.graph.set_info({'call': call})
@@ -514,17 +429,12 @@ class WXGraphWin(tk.Toplevel):
 
 
 class WXWin(tk.Toplevel):
-    def __init__(self, root_win, hub=None):
+    def __init__(self, root_win):
         tk.Toplevel.__init__(self, master=root_win.main_win)
         self._root_win = root_win
-        self._facade = ui_access.has_query('stats.cached')
-        if hub is None and not self._facade:
-            core = root_win.get_PH_mainGUI()        # direct path until R54 (stats_client)
-            if hasattr(core, 'get_statistics'):
-                hub = core.get_statistics()
-        self._hub = hub
         self.model = WXViewModel(load_wx_gui_cfg(self))
-        self.client = stats_client(self, hub)
+        # Fern-GUI S2 (KOORDINATION>APRS-48/51): table and graphs over stats.cached, no direct core access
+        self.client = StatsClient(self)
         self.table = None
         self._last_of_station = None
         self._graph_wins = []
@@ -670,7 +580,7 @@ class WXWin(tk.Toplevel):
 
     # ---------------------------------------------------------------- row menu
     def _open_new_window(self, iid):
-        win = WXGraphWin(self, self._hub, iid, self.model.to_cfg())
+        win = WXGraphWin(self, iid, self.model.to_cfg())
         win._on_close = self._graph_win_closed
         self._graph_wins.append(win)
 
@@ -692,19 +602,7 @@ class WXWin(tk.Toplevel):
                                             filetypes=[('CSV', '*.csv')])
         if not path or query is None:
             return
-        if ui_access.has_query('aprs.wx_export'):
-            self._export_over_facade(path, iid, query)
-            return
-        if self._hub is None:
-            return
-        hub = self._hub
-
-        def produce():                      # direct path until R54: DB in the thread
-            data = hub.series(PROVIDER, query)
-            buf = io.StringIO()
-            hub.export_csv(buf, data)
-            return buf.getvalue()
-        self._write_export(path, produce)
+        self._export_over_facade(path, iid, query)
 
     def _export_over_facade(self, path, iid, query):
         """ Fern-GUI S2 (KOORDINATION>APRS-48): the core makes the CSV (slow query aprs.wx_export, pages of

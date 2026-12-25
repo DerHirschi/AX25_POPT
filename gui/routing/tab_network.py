@@ -11,8 +11,8 @@ import time
 import tkinter as tk
 from tkinter import ttk
 
-from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
+from gui.guiMain.ui_access import core_query, gui_cfg_merge
 from fnc.str_fnc import get_strTab
 from gui.gui_classes.guiCL_bind import trace_owned
 from gui.routing import node_menu
@@ -30,6 +30,7 @@ LIST_COLUMNS = [('call', 'rt_col_alias_call', 150), ('kind', 'rt_col_kind', 70, 
                 ('hops', 'Hops', 45, tk.CENTER), ('q', 'rt_col_runtime_ms', 80, tk.CENTER),
                 ('ways', 'rt_col_ways', 45, tk.CENTER), ('ip', 'IP', 120), ('loc', 'rt_col_location', 90)]
 POSITION_TTL = 60.0         # s: User-DB positions are looked up again after this time
+LOCATIONS_BATCH = 200       # calls per userdb.locations query (its limit)
 ZOOM_MIN, ZOOM_MAX, ZOOM_STEP = 1.0, 8.0, 1.25      # schema zoom: factor of the fitted picture
 TYPES = ('', 'I', 'N+', 'N', 'N-', 'F', 'L', 'L+')
 
@@ -154,7 +155,7 @@ class NetworkTab(ttk.Frame):
         self._snap = {}
         self._selected = ''
         self._schema_sig = None
-        self._positions = {}        # call -> ((lat, lon) | None, looked-up time)
+        self._places = {}           # call -> ((lat, lon, locator) | None, looked-up time) of the User-DB
         self._last_peer = {}        # destination -> link of its last best route (keeps it in its ring group)
         self._map = None
         self._layer = None
@@ -169,8 +170,9 @@ class NetworkTab(ttk.Frame):
         self.dirty = True
 
     def _view_option(self):
-        POPT_CFG.set_guiPARM_main({VIEW_CFG_KEY: {'measured_only': bool(self._v_measured.get()),
-                                                  'hide_no_route': bool(self._v_no_route.get())}})
+        gui_cfg_merge(self._win, 'gui_main_parm',                    # GUI config (mirror)
+                      {VIEW_CFG_KEY: {'measured_only': bool(self._v_measured.get()),
+                                      'hide_no_route': bool(self._v_no_route.get())}})
         self._mark()
 
     def _filter(self) -> NetFilter:
@@ -218,40 +220,51 @@ class NetworkTab(ttk.Frame):
         """Filter 'with location only': destinations without a User-DB position are hidden
         (own node and links stay, they carry the structure)."""
         net = self._net
+        self._fetch_places([call for call, node in net.nodes.items() if node.kind == 'dest'])
         gone = {call for call, node in net.nodes.items() if node.kind == 'dest' and not self._location(call)}
         for call in gone:
             del net.nodes[call]
         net.edges = [e for e in net.edges if e.a not in gone and e.b not in gone]
 
+    def _fetch_places(self, calls):
+        """ User-DB places of calls not cached (or older than POSITION_TTL), each with its base call, over the
+        query userdb.locations in batches of LOCATIONS_BATCH; a failed query caches nothing (asked again later) """
+        now = time.monotonic()
+        want = []
+        for call in calls:
+            cached = self._places.get(call)
+            if cached is None or now - cached[1] >= POSITION_TTL:
+                want.append(call)
+        keys = sorted({key for call in want for key in (call, call.split('-')[0])})
+        found = {}
+        for i in range(0, len(keys), LOCATIONS_BATCH):
+            got = core_query(self._win, 'userdb.locations', calls=keys[i:i + LOCATIONS_BATCH])
+            if not isinstance(got, dict):
+                return
+            found.update(got)
+        for call in want:
+            place = found.get(call) or found.get(call.split('-')[0])
+            self._places[call] = (tuple(place) if place else None, now)
+
+    def _place(self, call: str):
+        """ (lat, lon, locator) of call from the User-DB (base call as fallback) or None """
+        self._fetch_places([call])
+        cached = self._places.get(call)
+        return cached[0] if cached else None
+
     def _location(self, call: str):
         """(lat, lon) from the User-DB (base call as fallback), cached POSITION_TTL seconds."""
-        now = time.monotonic()
-        cached = self._positions.get(call)
-        if cached is not None and now - cached[1] < POSITION_TTL:
-            return cached[0]
-        pos = None
-        try:
-            user_db = self._win.popt.get_userDB()
-            for key in (call, call.split('-')[0]):
-                lat, lon, _loc = user_db.get_location(key)
-                if lat or lon:
-                    pos = (float(lat), float(lon))
-                    break
-        except Exception as ex:
-            logger.debug(f'Routing map: no position for {call}: {ex}')
+        place = self._place(call)
+        pos = (float(place[0]), float(place[1])) if place and (place[0] or place[1]) else None
         if pos is None and self._net is not None and call == self._net.own:
             ais = POPT_CFG.get_CFG_aprs_ais()
             if ais.get('ais_lat') or ais.get('ais_lon'):
                 pos = (float(ais.get('ais_lat', 0.0)), float(ais.get('ais_lon', 0.0)))
-        self._positions[call] = (pos, now)
         return pos
 
     def _locator(self, call: str) -> str:
-        try:
-            user_db = self._win.popt.get_userDB()
-            return user_db.get_location(call)[2] or user_db.get_location(call.split('-')[0])[2] or ''
-        except Exception:
-            return ''
+        place = self._place(call)
+        return str(place[2] or '') if place else ''
 
     # ---- list ----------------------------------------------------------------------------------
     def _fill_list(self):

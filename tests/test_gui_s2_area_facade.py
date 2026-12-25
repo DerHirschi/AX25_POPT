@@ -183,7 +183,7 @@ class TestPrp(unittest.TestCase):
         from gui.prp.guiPRP_control import PRP_ControlFrame
         frame = PRP_ControlFrame.__new__(PRP_ControlFrame)
         frame._main_gui = self.root(answers)
-        frame._get_conn = frame._main_gui.get_conn
+        frame._get_station, frame._station = None, None
         return frame
 
     def test_admin_window_current_station(self):
@@ -202,9 +202,48 @@ class TestPrp(unittest.TestCase):
             self.assertEqual(self.control({'channels': self.ROWS, 'prp.chan': None})._admin_uid(), 'conn-uid-2')
             self.assertEqual(self.control({'channels': {}, 'prp.chan': self.LINK})._admin_uid(), '')
 
-    def test_side_bar_without_the_module_reads_directly(self):
+    CHAN = {'2': {'ch_id': 2, 'uid': 'prp-uid-2', 'inst': 4, 'call': 'MD2ABC', 'listed': False, 'handshake': False,
+                  'hs_pending': False, 'rem': {'login_ok': False}, 'own': {'cli_esc': True}, 'pending': [],
+                  'login_pending': False, 'rem_mon_wish': {}}}
+
+    def test_side_bar_reads_the_link_of_the_channel(self):
+        """ R56 2b: the side bar takes its link from prp.chan_states, starts the handshake with prp.chan_handshake """
+        with _registered('prp.chan_states'):
+            frame = self.control({'prp.chan_states': self.CHAN})
+            prp = frame._get_prp()
+            self.assertEqual((prp.uid, prp.listed, prp.is_handshake, prp.is_handshake_pending),
+                             ('prp-uid-2', False, False, False))
+            self.assertIs(frame._get_prp(), prp, 'the same link: the same proxy')
+            self.assertTrue(prp.manual_handshake())
+            self.assertEqual(frame._main_gui.ui_client.calls[-1],
+                             ('prp.chan_handshake', {'ch_id': 2, 'uid': 'prp-uid-2'}))
+            frame._main_gui.ui_client.answers['prp.chan_states'] = {
+                '2': dict(self.CHAN['2'], inst=5, hs_pending=None, listed=True)}
+            again = frame._get_prp()
+            self.assertTrue(again.manual_handshake())
+            self.assertEqual(frame._main_gui.ui_client.calls[-1][0], 'prp.handshake',
+                             'a listed station: the handshake of the admin window (its auto login as configured)')
+            self.assertIsNot(again, prp, 'a new link on the same uid: a new proxy')
+            self.assertIsNone(again.is_handshake_pending, 'a failed handshake stays visible')
+            frame._main_gui.ui_client.answers['prp.chan_states'] = {}
+            self.assertIsNone(frame._get_prp())
+
+    def test_side_bar_own_cli_esc_only(self):
+        with _registered('prp.chan_states'):
+            frame = self.control({'prp.chan_states': self.CHAN})
+            self.assertTrue(frame._get_prp().update_own_states({'cli_esc': False}))
+            self.assertEqual(frame._main_gui.ui_client.calls[-1],
+                             ('prp.state_update', {'ch_id': 2, 'uid': 'prp-uid-2', 'updates': {'cli_esc': False},
+                                                   'own_only': True}))
+
+    def test_side_bar_without_the_module_has_no_station(self):
+        from core.ui_port.queries import QUERIES
+        # R56: the admin window imports prp/prp_ui_port.py, so prp.chan is registered in this process - take it
+        # out here, this test is about a core without the module
+        saved = {n: QUERIES.pop(n) for n in [n for n in QUERIES if n.startswith('prp.')]}
+        self.addCleanup(QUERIES.update, saved)
         frame = self.control({})
-        conn = SimpleNamespace(uid='conn-uid-2', prp=SimpleNamespace(uid='prp-uid-2'))
-        frame._get_conn = lambda: conn
-        self.assertEqual(frame._admin_uid(), 'prp-uid-2')
+        # R56 2b: no connection object any more - without the PRP module there is no station to open
+        self.assertEqual(frame._admin_uid(), '')
+        self.assertIsNone(frame._get_prp())
         self.assertEqual(frame._main_gui.ui_client.queries, [])

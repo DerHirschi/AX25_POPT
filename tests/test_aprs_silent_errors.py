@@ -92,12 +92,22 @@ class TestWXExport(unittest.TestCase):
     def tearDown(self):
         self._wxt.tearDown(self)
 
+    @staticmethod
+    def core_answers(ok, error, result):
+        """ aprs.wx_export over DEV-GUI's core_query_then: done(ok, error, result) with this answer """
+        from gui.guiMain import ui_access
+
+        def query_then(owner, name, done, **args):
+            done(ok, error, result)
+            return 1
+        return mock.patch.object(ui_access, 'core_query_then', query_then, create=True)
+
     def test_failed_export_is_shown(self):
         win = self.win
         with mock.patch('gui.aprs.guiAPRS_wx_win.filedialog.asksaveasfilename',
                         return_value='/nonexistent-dir-popt/x.csv'), \
-                mock.patch.object(win.model, 'series_query', return_value={'call': 'MD5WX'}), \
-                mock.patch.object(self.hub, 'series', return_value=[]), \
+                mock.patch.object(win.model, 'series_query', return_value=self.query()), \
+                self.core_answers(False, 'no WX data', None), \
                 mock.patch('gui.aprs.guiAPRS_wx_win.messagebox.showerror') as err:
             win._export_csv('MD5WX')
             end = time.monotonic() + 8
@@ -113,9 +123,8 @@ class TestWXExport(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = os.path.join(tmp, 'x.csv')
             with mock.patch('gui.aprs.guiAPRS_wx_win.filedialog.asksaveasfilename', return_value=path), \
-                    mock.patch.object(win.model, 'series_query', return_value={'call': 'MD5WX'}), \
-                    mock.patch.object(self.hub, 'series', return_value=[]), \
-                    mock.patch.object(self.hub, 'export_csv', side_effect=lambda f, d: f.write('a;b\n')), \
+                    mock.patch.object(win.model, 'series_query', return_value=self.query()), \
+                    self.core_answers(True, '', {'csv': 'a;b\r\n', 'rows': 1, 'total': 1}), \
                     mock.patch('gui.aprs.guiAPRS_wx_win.messagebox.showerror') as err:
                 win._export_csv('MD5WX')
                 end = time.monotonic() + 8
@@ -125,7 +134,14 @@ class TestWXExport(unittest.TestCase):
                 for _ in range(20):
                     self.root.update()
                     time.sleep(0.02)
+                with open(path, encoding='utf-8', newline='') as f:
+                    self.assertEqual(f.read(), 'a;b\r\n')
             self.assertFalse(err.called)
+
+    @staticmethod
+    def query():
+        from core.statistics.types import Query
+        return Query(['wx_temp'], 1.0, 2.0, 'minute', ['MD5WX'])
 
 
 if __name__ == '__main__':

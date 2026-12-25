@@ -18,6 +18,11 @@ class FakeWin:
     def submit(self, fnc, *args, on_done=None, **kwargs):
         on_done(fnc(*args, **kwargs), None)
 
+    def command(self, name, on_done=None, own_call='', dest=''):
+        """ routing.l4_connect over the S2 facade (NETROM-121): [channel, text] """
+        session, msg = self._engine.l4_connect(own_call, dest)
+        on_done([session.ch_index, msg], None)
+
     def set_status(self, text, tag=''):
         self.status.append((text, tag))
 

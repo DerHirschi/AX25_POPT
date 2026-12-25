@@ -32,10 +32,20 @@ class StationListEmpty(unittest.TestCase):
             self.skipTest(f'Tk nicht verfügbar: {ex}')
         self.root.withdraw()
         self.conns = {}
-        ph = SimpleNamespace(connection_manager=SimpleNamespace(
-            get_all_connections=lambda with_null=True: dict(self.conns)))
+        # R56: the window reads the snapshot prp.station_states through its UiClient (no core handler)
+        import prp.prp_ui_port  # noqa: F401  (registers the prp.* names)
+        from core.ui_port import LocalClient
+        from test_ui_port_s2_facade import fake_core
+        self.core = fake_core()
+        # the snapshot is built every 0.2 s of wall time; the test runs core rounds faster: build it in each
+        from core.ui_port.queries import SNAPSHOTS
+        _snap = SNAPSHOTS['prp.station_states']
+        _refresh, _snap.refresh_s = _snap.refresh_s, 0.0
+        self.addCleanup(setattr, _snap, 'refresh_s', _refresh)
+        self.core.get_all_connections = lambda: dict(self.conns)
+        self.addCleanup(self.core.ui_jobs.stop, 2.0)
         self.gui_root = SimpleNamespace(main_win=self.root, toplevel_manager=SimpleNamespace(prp_admin_win=None),
-                                        get_PH_mainGUI=lambda: ph, get_conn=lambda: None,
+                                        ui_client=LocalClient(self.core, role='admin'), channel_index=0,
                                         get_remote_monitor_pack_buffer=lambda: {})
 
     def tearDown(self):
@@ -44,8 +54,13 @@ class StationListEmpty(unittest.TestCase):
         except tk.TclError:
             pass        # already gone
 
+    def _core_round(self):
+        from test_ui_port_s2_facade import tasker_round
+        tasker_round(self.core)
+
     def _win(self):
         from gui.prp.admin.admin_window import PRPAdminWindow
+        self._core_round()
         win = PRPAdminWindow(self.gui_root)
         self.root.update()
         return win
@@ -64,11 +79,13 @@ class StationListEmpty(unittest.TestCase):
         self.assertIn(str(SERVICE_CH_START - 1), win._st_empty.cget('text'))
         a = self._node_conn(1)
         self.conns[1] = a
+        self._core_round()
         win._scan_stations()
         self.root.update()
         self.assertFalse(win._st_empty.winfo_ismapped())
         self.assertEqual(win._st_tree.get_children(''), (str(a.prp.uid),))
         del self.conns[1]                                   # getrennt
+        self._core_round()
         win._scan_stations()
         self.root.update()
         self.assertTrue(win._st_empty.winfo_ismapped())

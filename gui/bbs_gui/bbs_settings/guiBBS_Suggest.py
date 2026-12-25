@@ -2,46 +2,25 @@
 PRIO 58c: 'Suggest partners' list of the BBS settings window, partner tab (BS3). Kernel and rows: DEV-BBS
 (BBS.get_partner_suggestions, BBS.set_suggestion_state, partner_model.suggestion_rows).
 
-- The DB queries run in a worker thread, never in the Tk thread. The worker never touches Tk: it leaves its result
-  in a slot that the Tk thread fetches with after() (SuggestWorker.poll).
-- One worker at a time: the action buttons are locked while it runs.
+- The DB queries run in the core's worker (KOORDINATION>BBS-116: bbs.suggestions / bbs.suggestion_state through
+  bbs_link.BbsLink, never the live BBS object); the Tk thread fetches the answer with after() (Request.poll).
+- One request at a time: the action buttons are locked while it runs.
 - Accept (only 'direct'): the partner tab pre-fills its editor with a new partner. Nothing is saved and no
   connection is made; 'accepted' is set only after the sysop saved the window (BBSPartnerSettings.saved).
 - Decline: 'declined' (quiet for 3 months). Later: the row leaves this list, nothing is stored.
 - The main frame never scrolls; only the list does (user rule 1280x720 / 1536x810).
 """
-import threading
 import tkinter as tk
 from tkinter import ttk
 
-from cfg.logger_config import logger
 from gui.bbs_gui.bbs_settings import partner_model as pm
+from gui.bbs_gui.bbs_settings.bbs_link import BBS_OFF
 from gui.settings.port_settings.common import show_state
 
 POLL_MS = 100
 DETAIL_WRAP = 640                  # start value; then the window's width
 BTN_WRAP = 200
 BTN_STYLE = 'BBSWrap.TButton'      # long translations wrap inside the button, the row stays
-
-
-class SuggestWorker:
-    """ runs func() in a thread; poll() (Tk thread) -> None while running, else ('ok', result) | ('err', text) """
-    def __init__(self, func):
-        self._slot = None
-        self._done = threading.Event()
-        self._thread = threading.Thread(target=self._run, args=(func,), name='BBS-suggest', daemon=True)
-        self._thread.start()
-
-    def _run(self, func):
-        try:
-            self._slot = ('ok', func())
-        except Exception as ex:         # shown in the dialog; the BBS goes on
-            logger.error(f"BBS suggestions: {ex!r}")
-            self._slot = ('err', f"{type(ex).__name__}: {ex}")
-        self._done.set()
-
-    def poll(self):
-        return self._slot if self._done.is_set() else None
 
 
 def info_text(row: dict, tr) -> str:
@@ -53,11 +32,11 @@ def info_text(row: dict, tr) -> str:
 
 
 class BBSSuggestDialog(tk.Toplevel):
-    def __init__(self, tab, bbs, tr):
-        """ tab: BBSPartnerSettings (accept_suggestion, suggest_closed); bbs: None = not running; tr: text getter """
+    def __init__(self, tab, link, tr):
+        """ tab: BBSPartnerSettings (accept_suggestion, suggest_closed); link: bbs_link.BbsLink; tr: text getter """
         tk.Toplevel.__init__(self, tab)
         self._tab = tab
-        self._bbs = bbs
+        self._link = link
         self._tr = tr
         self._rows = {}                 # iid -> row of suggestion_rows
         self._worker = None
@@ -69,11 +48,7 @@ class BBSSuggestDialog(tk.Toplevel):
         self._build()
         self.bind('<Escape>', lambda _e: self.close())
         self.geometry('900x420')
-        if bbs is None:
-            show_state(self._msg, 'off', tr('bbs_suggest_no_bbs'))
-            self._lock(True)
-        else:
-            self._start(lambda: bbs.get_partner_suggestions(), self._loaded, 'bbs_suggest_loading')
+        self._start(lambda: self._link.query_then('bbs.suggestions'), self._loaded, 'bbs_suggest_loading')
 
     # ------------------------------------------------------------------ build
     def _build(self):
@@ -117,14 +92,15 @@ class BBSSuggestDialog(tk.Toplevel):
         self._update_buttons()
 
     # ------------------------------------------------------------------ worker
-    def _start(self, func, on_done, msg_key):
-        """ one worker at a time (DEV-BBS: no second DB job from this window) """
+    def _start(self, ask, on_done, msg_key):
+        """ ask() -> the link's Request (query_then for the slow list, request for a command); one request at a
+            time (DEV-BBS: no second DB job from this window) """
         if self._worker is not None:
             return False
-        self._worker, self._on_done = SuggestWorker(func), on_done
+        self._worker, self._on_done = ask(), on_done
         show_state(self._msg, 'wait', self._tr(msg_key))
         self._lock(True)
-        self._after_id = self.after(POLL_MS, self._poll)
+        self._poll()                    # an answer that is there already (the BBS is off) shows at once
         return True
 
     def _poll(self):
@@ -135,6 +111,10 @@ class BBSSuggestDialog(tk.Toplevel):
             return
         on_done, self._worker, self._on_done = self._on_done, None, None
         self._lock(False)
+        if res[0] == 'err' and res[1] == BBS_OFF:
+            show_state(self._msg, 'off', self._tr('bbs_suggest_no_bbs'))
+            self._lock(True)
+            return
         if res[0] == 'err':
             show_state(self._msg, 'down', self._tr('bbs_suggest_error').format(res[1]))
             return
@@ -196,7 +176,8 @@ class BBSSuggestDialog(tk.Toplevel):
             self._drop(iid)
         elif action == 'decline':
             kind, subject = row['kind'], row['subject']
-            self._start(lambda: self._bbs.set_suggestion_state(kind, subject, 'declined'),
+            self._start(lambda: self._link.request('bbs.suggestion_state', kind=kind, subject=subject,
+                                                   state='declined'),
                         lambda ok: self._declined(iid, ok), 'bbs_suggest_loading')
         elif action == 'accept':
             if self._tab.accept_suggestion(row['kind'], row['subject']):

@@ -1,20 +1,22 @@
 """
 PRIO 58e FWDNEG, GUI part (gap audit R42 B1/A12-A18, BBS>GUI-43): 'Negotiate partner ...' window of the BBS
 settings, partner tab. Kernel and rows: DEV-BBS (BBS.fwdneg_start, fwdneg_issue_code, get_fwdneg_drafts,
-drop_fwdneg_draft; partner_model.fwdneg_rows / partner_from_draft; doc/protokolle/bbs_fwdneg.md).
+drop_fwdneg_draft; partner_model.fwdneg_rows / partner_from_draft; doc/protokolle/bbs_fwdneg.md). The window reaches
+them only through the facade (KOORDINATION>BBS-116: bbs.fwdneg_* by bbs_link.BbsLink).
 
 - Start: call, port (the chosen partner's, else a choice), AUTH (S&F password from the user DB) or CODE (one-time
-  code from the other sysop). fwdneg_start runs in a worker thread, never in the Tk thread (it connects).
+  code from the other sysop). bbs.fwdneg_start runs in the core's worker, never in the Tk thread (it connects).
 - One-time code for the other box: shown here only - never logged, never in a tooltip or the monitor.
 - Drafts: 'Take ...' pre-fills the partner editor (nothing is saved; the draft is dropped only after the window
   was saved, BBSPartnerSettings.saved), 'Discard' drops it.
-- One worker at a time; the buttons are locked while it runs. The main frame never scrolls, only the list does.
+- One request at a time; the buttons are locked while it runs. The main frame never scrolls, only the list does.
 """
 import tkinter as tk
 from tkinter import ttk
 
 from gui.bbs_gui.bbs_settings import partner_model as pm
-from gui.bbs_gui.bbs_settings.guiBBS_Suggest import BTN_STYLE, BTN_WRAP, POLL_MS, SuggestWorker, info_text
+from gui.bbs_gui.bbs_settings.bbs_link import BBS_OFF
+from gui.bbs_gui.bbs_settings.guiBBS_Suggest import BTN_STYLE, BTN_WRAP, POLL_MS, info_text
 from gui.gui_classes.guiCL_tooltip import attach_texts
 from gui.settings.port_settings.common import show_state
 
@@ -23,12 +25,13 @@ WRAP = 560
 
 
 class BBSFwdnegDialog(tk.Toplevel):
-    def __init__(self, tab, bbs, tr, port_choice: dict, port_text: str = ''):
-        """ tab: BBSPartnerSettings (take_fwdneg, fwdneg_closed); bbs: None = not running; tr: text getter;
+    def __init__(self, tab, link, tr, port_choice: dict, port_text: str = ''):
+        """ tab: BBSPartnerSettings (take_fwdneg, fwdneg_closed); link: bbs_link.BbsLink; tr: text getter;
             port_choice: shown text -> port id (the partner tab's); port_text: the chosen partner's port """
         tk.Toplevel.__init__(self, tab)
         self._tab = tab
-        self._bbs = bbs
+        self._link = link
+        self._off = False               # the BBS is not running (answer of the first request)
         self._tr = tr
         self._ports = dict(port_choice or {})
         self._drafts = {}               # iid (call) -> raw draft
@@ -41,11 +44,7 @@ class BBSFwdnegDialog(tk.Toplevel):
         self.protocol('WM_DELETE_WINDOW', self.close)
         self._build(port_text)
         self.bind('<Escape>', lambda _e: self.close())
-        if bbs is None:
-            show_state(self._msg, 'off', tr('bbs_fwdneg_no_bbs'))
-            self._lock(True)
-        else:
-            self._load()
+        self._load()
 
     # ------------------------------------------------------------------ build
     def _build(self, port_text: str):
@@ -133,19 +132,19 @@ class BBSFwdnegDialog(tk.Toplevel):
             self._update_buttons()
 
     def _update_buttons(self):
-        if self._worker is not None or self._bbs is None:
+        if self._worker is not None or self._off:
             return
         chosen = bool(self._tree.selection())
         for action in ('take', 'reject'):
             self._btn[action].state(['!disabled'] if chosen else ['disabled'])
 
     # ------------------------------------------------------------------ worker (as the suggestion list)
-    def _run(self, func, on_done) -> bool:
-        if self._worker is not None:
+    def _run(self, name: str, args: dict, on_done) -> bool:
+        if self._worker is not None or self._off:
             return False
-        self._worker, self._on_done = SuggestWorker(func), on_done
+        self._worker, self._on_done = self._link.request(name, **args), on_done
         self._lock(True)
-        self._after_id = self.after(POLL_MS, self._poll)
+        self._poll()                    # an answer that is there already (the BBS is off) shows at once
         return True
 
     def _poll(self):
@@ -156,6 +155,11 @@ class BBSFwdnegDialog(tk.Toplevel):
             return
         on_done, self._worker, self._on_done = self._on_done, None, None
         self._lock(False)
+        if res[0] == 'err' and res[1] == BBS_OFF:
+            self._off = True
+            show_state(self._msg, 'off', self._tr('bbs_fwdneg_no_bbs'))
+            self._lock(True)
+            return
         if res[0] == 'err':
             show_state(self._msg, 'down', self._tr('bbs_fwdneg_not_started').format(res[1]))
             return
@@ -164,8 +168,7 @@ class BBSFwdnegDialog(tk.Toplevel):
 
     # ------------------------------------------------------------------ drafts
     def _load(self):
-        bbs = self._bbs
-        self._run(lambda: list(bbs.get_fwdneg_drafts() or ()), self._loaded)
+        self._run('bbs.fwdneg_drafts', {}, lambda drafts: self._loaded(list(drafts or ())))
 
     def _loaded(self, drafts):
         self._drafts = {}
@@ -183,15 +186,14 @@ class BBSFwdnegDialog(tk.Toplevel):
 
     def _draft_action(self, action: str):
         sel = self._tree.selection()
-        if not sel or self._bbs is None:
+        if not sel or self._off:
             return
         call = sel[0]
         if action == 'take':
             if self._tab.take_fwdneg(dict(self._drafts.get(call) or {})):
                 self.close()
             return
-        bbs = self._bbs
-        self._run(lambda: bbs.drop_fwdneg_draft(call), lambda _ok: self._load())
+        self._run('bbs.fwdneg_drop', {'call': call}, lambda _ok: self._load())
 
     # ------------------------------------------------------------------ start / code
     def _start(self):
@@ -202,7 +204,6 @@ class BBSFwdnegDialog(tk.Toplevel):
             port_id = int(self._ports.get(self._port_var.get(), -1))
         except (TypeError, ValueError):
             port_id = -1
-        bbs = self._bbs
 
         def done(res):
             ok, text = (tuple(res) + ('', ''))[:2] if isinstance(res, (tuple, list)) else (False, str(res))
@@ -211,11 +212,10 @@ class BBSFwdnegDialog(tk.Toplevel):
             else:
                 show_state(self._msg, 'down', self._tr('bbs_fwdneg_not_started').format(text or '-'))
         self._code_var.set('')          # a one-time code is used once
-        self._run(lambda: bbs.fwdneg_start(call, kind, code, port_id), done)
+        self._run('bbs.fwdneg_start', {'call': call, 'kind': kind, 'code': code, 'port_id': port_id}, done)
 
     def _issue_code(self):
         call = self._call_var.get().strip().upper()
-        bbs = self._bbs
 
         def done(code):
             if not code:
@@ -228,7 +228,7 @@ class BBSFwdnegDialog(tk.Toplevel):
             out.insert('1.0', self._tr('bbs_fwdneg_code_text').format(call, code))
             out.configure(state='disabled')
             out.grid()
-        self._run(lambda: str(bbs.fwdneg_issue_code(call) or ''), done)
+        self._run('bbs.fwdneg_code', {'call': call}, lambda code: done(str(code or '')))
 
     # ------------------------------------------------------------------ close
     def close(self):

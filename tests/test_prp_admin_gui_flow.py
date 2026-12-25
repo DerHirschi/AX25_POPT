@@ -44,19 +44,42 @@ def setup():
     b.cli.stat_identifier = None
     a.ch_index, b.ch_index = 1, 13
     mon_buf = {}
-    ph = SimpleNamespace(connection_manager=SimpleNamespace(
-        get_all_connections=lambda with_null=True: {1: a, 13: b}))
+    # R56: the window reaches the core only through its UiClient (prp.* of prp/prp_ui_port.py); one core round
+    # (snapshots, jobs) per pump step, in this thread as the core tasker
+    import prp.prp_ui_port  # noqa: F401  (registers the prp.* names)
+    from core.ui_port import LocalClient
+    from test_ui_port_s2_facade import fake_core, tasker_round
+    core = fake_core({1: a, 13: b})
+    # the snapshot is built every 0.2 s of wall time; the test runs core rounds faster: build it in each
+    from core.ui_port.queries import SNAPSHOTS
+    _snaps = [SNAPSHOTS['prp.station_states'], SNAPSHOTS['prp.admin_jobs'], SNAPSHOTS['prp.logs_fetches']]
+    _refresh = [snap.refresh_s for snap in _snaps]
+    for snap in _snaps:
+        snap.refresh_s = 0.0
+    # what the window uses of TkUiCollector: job_waiters (commands), result_waiters (slow queries, commands with a
+    # result: admin results, cache, prp.file_save)
+    collector = SimpleNamespace(job_waiters={}, result_waiters={}, results_of=lambda _client: True)
+    client = LocalClient(core)
+
+    def job_done(_kind, f):         # what TkUiCollector does: the waiting window gets ok, error (and the result)
+        done = collector.result_waiters.pop(f.get('id'), None)
+        if done is not None:
+            done(bool(f.get('ok')), str(f.get('error') or ''), f.get('result'))
+            return
+        done = collector.job_waiters.pop(f.get('id'), None)
+        if done is not None:
+            done(bool(f.get('ok')), str(f.get('error') or ''))
+    client.subscribe(job_done, kinds={'job_done'})
     gui_root = SimpleNamespace(main_win=root, toplevel_manager=SimpleNamespace(prp_admin_win=None),
-                               get_PH_mainGUI=lambda: ph, get_conn=lambda: a,
-                               get_remote_monitor_pack_buffer=lambda: mon_buf)
+                               ui_client=client, ui_collector=collector,
+                               channel_index=1, get_remote_monitor_pack_buffer=lambda: mon_buf)
+    tasker_round(core)
     win = PRPAdminWindow(gui_root)
     # Rückwege PRP -> GUI wie im Hauptprogramm (popt_core -> guiMain -> ToplevelManager)
     popt = a.prp._port_handler
 
-    def mon_rx(pack, uid):
+    def mon_rx(pack, uid):         # R56 2b: the window reads the frames through prp.mon_lines, not from here
         mon_buf.setdefault(uid, []).append(pack)
-        if gui_root.toplevel_manager.prp_admin_win is not None:
-            gui_root.toplevel_manager.prp_admin_win.rem_mon_update(pack, uid)
 
     def resp(r, uid):
         if gui_root.toplevel_manager.prp_admin_win is not None:
@@ -68,11 +91,15 @@ def setup():
         for _ in range(n):
             a.cron()
             b.cron()
+            tasker_round(core)
             w = gui_root.toplevel_manager.prp_admin_win
             if w is not None:
                 w.tasker()
             root.update()
-    yield SimpleNamespace(root=root, win=win, a=a, b=b, eng=eng, pump=pump, gui_root=gui_root)
+    yield SimpleNamespace(root=root, win=win, a=a, b=b, eng=eng, pump=pump, gui_root=gui_root, core=core)
+    core.ui_jobs.stop(2.0)
+    for snap, refresh in zip(_snaps, _refresh):
+        snap.refresh_s = refresh
     try:
         root.destroy()
     except tk.TclError:
@@ -99,14 +126,14 @@ def test_full_admin_flow(setup):
     win, a, b = s.win, s.a, s.b
     # == Stationsliste: nur die Node (CH 1), nicht die Gegenrichtung (CH 13)
     assert set(win._st_tree.get_children('')) == {str(a.prp.uid)}
-    assert win._prp is a.prp
+    assert win._prp.uid == str(a.prp.uid)
     assert win._view == 'gate'
 
     # == Handshake über den Knopf
     win._auth_action()
     s.pump()
     assert a.prp.is_handshake and win._view == 'tabs'
-    assert win._station_state(a.prp) == 'handshake'
+    assert win._station_state(win._prp) == 'handshake'
 
     # == Anfrage vor dem Login: wird nicht gesendet, Hinweis statt NACK
     sent_before = len(_admin_frames(s.eng))

@@ -130,13 +130,29 @@ class TestSettingsSave(unittest.TestCase):
             self.cmd.fnc(self.core, ais={'ais_call': 'MD9NEW'}, areas={}, reinit=True)
         self.assertEqual(self.store['writes'], [])
 
+    # R56 (772ca65fe) counts two more categories; what is left of them, exactly, so nothing new comes in
+    # (KOORDINATION>APRS-54). runtime_import: limits/defaults and pure checks of the ax25aprs runtime modules (to 0:
+    # move them to Tk-free *_constant / limit modules); POPT_CFG_read: port and station config of the choices
+    LEFT = {
+        'guiAPRS_Settings_AIS.py': {'runtime_import': 2},       # aprs_inventory.is_filter_limited,
+                                                                # aprs_station.ais_config_problem
+        'guiAPRS_Settings_Beacon.py': {'POPT_CFG_read': 2,      # get_port_CFGs, get_stat_CFG_keys (choices)
+                                       'runtime_import': 1},    # schedule.popt_sched (scheduler defaults)
+        'guiAPRS_Settings_Monitor.py': {'runtime_import': 3},   # aprs_telemetry, aprs_runtime, aprs_track limits
+        'guiAPRS_Settings_Msg.py': {'POPT_CFG_read': 1,         # get_port_CFGs (port choice)
+                                    'runtime_import': 1},       # aprs_msg_store limits
+        'guiAPRS_Settings_Server.py': {'runtime_import': 1},    # aprs_server.MAX_CLIENTS, cfg_from_form
+        'guiAPRS_Settings_Store.py': {'runtime_import': 2},     # aprs_msg_store, aprs_tracer_model limits
+    }
+
     def test_no_core_objects_in_the_settings(self):
+        import os
         from test_ui_port_arch_s2 import scan_source
         for path in FILES:
             with open(path, encoding='utf-8') as f:
                 src = f.read()
             with self.subTest(path):
-                self.assertEqual(scan_source(src), {})
+                self.assertEqual(scan_source(src), self.LEFT.get(os.path.basename(path), {}))
                 for name in ('get_AIS_mainGUI', 'get_aprs_ais', 'popt_handler', 'request_save'):
                     self.assertNotIn(name, src)
 

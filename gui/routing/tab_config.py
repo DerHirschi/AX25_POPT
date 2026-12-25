@@ -28,7 +28,7 @@ from gui.gui_classes.guiCL_bind import trace_owned
 from gui.routing.auto_model import mode_texts, collect_auto, link_from_auto, link_off_from_auto, auto_iid, \
     auto_peers_for_config, is_auto_link
 from gui.routing.common import SortableTree, Tooltip, palette, param_tip, heading_tips
-from gui.routing.link_dialog import LinkDialog, port_choices
+from gui.routing.link_dialog import LinkDialog
 from gui.routing import audit_model as am
 from gui.routing import param_tips as pt
 from gui.routing import share_model as sm
@@ -376,7 +376,7 @@ class ConfigTab(ttk.Frame):
         param_tip(pt.BEACON_PORTS, ports)
         self._beacon_ports = {}         # port_id -> BooleanVar
         self._metric_ports = {}         # port_id -> BooleanVar (METRIC beacon, TNN BEACON metric 2)
-        choices = sorted(port_choices(self._win.popt).items())
+        choices = sorted(self._win.port_choices().items())
         if not choices:
             ttk.Label(box, text=s('rt_auto_no_ports')).grid(row=3, column=0, columnspan=3, sticky='w')
         for index, (port_id, (name, typ)) in enumerate(choices):
@@ -500,7 +500,7 @@ class ConfigTab(ttk.Frame):
             head.grid(row=0, column=col)
             param_tip(pt.IP_PORT[key], head)
         self._port_vars = {}
-        for row, (port_id, (name, typ)) in enumerate(sorted(port_choices(self._win.popt).items())):
+        for row, (port_id, (name, typ)) in enumerate(sorted(self._win.port_choices().items())):
             ttk.Label(ports, text=f'{port_id}: {name}').grid(row=row + 1, column=0, sticky='w')
             ip_var, arp_var = tk.BooleanVar(self), tk.BooleanVar(self)
             for col, (key, var) in enumerate((('ip', ip_var), ('arp', arp_var)), start=1):
@@ -534,7 +534,7 @@ class ConfigTab(ttk.Frame):
         self._auto_modes = {}           # port_id -> (combobox, note label)
         self._auto_holds = {}           # port_id -> StringVar of the C-Text hold ('' = by the port)
         modes = mode_texts(s)
-        choices = sorted(port_choices(self._win.popt).items())
+        choices = sorted(self._win.port_choices().items())
         if not choices:
             ttk.Label(ports, text=s('rt_auto_no_ports')).grid(row=0, column=0, sticky='w')
         else:
@@ -782,7 +782,7 @@ class ConfigTab(ttk.Frame):
         """Edit on an automatic link: the link dialog prefilled with call, port and type; OK
         puts it into the draft as configured link (it replaces the auto link when saved)."""
         link = dict(getNew_link_cfg(), **link_from_auto(peer))
-        LinkDialog(self, port_choices(self._win.popt), link, self._store_link, self._cfg['links'], self._win.add_win_gc,
+        LinkDialog(self, self._win.port_choices(), link, self._store_link, self._cfg['links'], self._win.add_win_gc,
                    new=True, link_calls=[lk['call'] for lk in self._cfg['links']
                                          if lk['typ'] not in LOCAL_LINK_TYPES])
 
@@ -844,7 +844,7 @@ class ConfigTab(ttk.Frame):
 
     def _run_check(self, extra: list | None = None):
         draft = self._collect()
-        problems = validate(draft, ports=set(port_choices(self._win.popt)), node_stations=get_node_stations(POPT_CFG),
+        problems = validate(draft, ports=set(self._win.port_choices()), node_stations=get_node_stations(POPT_CFG),
                             node_ports=get_station_ports(POPT_CFG, draft.get('node_call', '')),
                             own_locator=POPT_CFG.get_guiCFG_locator(), own_calls=get_own_calls(POPT_CFG))
         text = self._check
@@ -880,7 +880,7 @@ class ConfigTab(ttk.Frame):
         self._mark()
 
     def _dialog(self, link, local):
-        LinkDialog(self, port_choices(self._win.popt), link, self._store_link, self._cfg['links'], self._win.add_win_gc,
+        LinkDialog(self, self._win.port_choices(), link, self._store_link, self._cfg['links'], self._win.add_win_gc,
                    local_only=local, link_calls=[lk['call'] for lk in self._cfg['links']
                                                  if lk['typ'] not in LOCAL_LINK_TYPES])
 
@@ -1029,8 +1029,7 @@ class ConfigTab(ttk.Frame):
 
     # ================================================================ save
     def _save(self):
-        admin = self._win.admin()
-        if admin is None:
+        if not self._win.has_routing():
             return
         draft = self._collect()
         audit, audit_bad = self._collect_audit()
@@ -1038,17 +1037,15 @@ class ConfigTab(ttk.Frame):
             self._run_check()
             return
         audit_old = self._audit_base
-        if am.changed(audit, audit_old):
-            # stored before the routing save, which writes the config file; taken back if that fails
-            audit = am.store(POPT_CFG, audit)
         self._save_btn.state(['disabled'])
         self._state.configure(text=self._getTabStr('rt_cfg_saving'))
 
         def done(result, error):
             self._save_btn.state(['!disabled'])
-            if error is not None:
-                if am.changed(audit, audit_old):
-                    am.store(POPT_CFG, audit_old)
+            if error is None and isinstance(result, dict) and not result.get('ok', True):
+                error = RuntimeError('invalid configuration')
+                error.problems = result.get('problems', [])
+            if error is not None:           # the audit thresholds are stored only after the routing config
                 problems = getattr(error, 'problems', None)
                 if problems is not None:
                     self._state.configure(text=self._getTabStr('rt_cfg_not_saved'))
@@ -1059,8 +1056,7 @@ class ConfigTab(ttk.Frame):
             self._base = result['cfg']
             self._cfg = copy.deepcopy(self._base)
             if am.changed(audit, audit_old):
-                am.apply_to_engine(self._win.popt, audit)
-            self._audit_base = audit
+                self._save_audit(audit)
             extra = [(self._getTabStr('rt_cfg_saved'), 'ok')]
             if result['overwritten']:
                 extra.append((self._getTabStr('rt_cfg_overwritten').format(
@@ -1068,8 +1064,16 @@ class ConfigTab(ttk.Frame):
             self._fill_all()
             self._run_check(extra)
             self._state.configure(text=self._getTabStr('rt_cfg_saved'))
-        self._win.submit(admin.apply_config, draft, self._base, set(port_choices(self._win.popt)),
-                         get_node_stations(POPT_CFG), on_done=done)
+        self._win.command('routing.config_apply', on_done=done, draft=draft, base=self._base)
+
+    def _save_audit(self, audit: dict):
+        """ the route audit thresholds (command routing.audit_set: stored, written, given to the audit engine) """
+        def done(stored, error):
+            if error is None:
+                self._audit_base = dict(self._audit_base, **stored)
+            else:
+                self._state.configure(text=f"{self._getTabStr('rt_cfg_not_saved')}: {error}")
+        self._win.command('routing.audit_set', on_done=done, values={key: audit[key] for key in am.KEYS})
 
     def _reload(self):
         self._external_seen = None

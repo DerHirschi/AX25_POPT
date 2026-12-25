@@ -43,29 +43,5 @@ class TestTagCall(unittest.TestCase):
         self.assertEqual(ch_var.last_tag_name, 'MD1ABC')
 
 
-class _Conn(NS):
-    pass
-
-
-class TestConnectionRows(unittest.TestCase):
-    def test_every_channel_0_connection(self):
-        from gui.guiMain.frames.guiMain_TabbedSideFrame import connection_rows
-        up1, up2, user = _Conn(ch_index=0), _Conn(ch_index=0), _Conn(ch_index=2)
-        ph = NS(connection_manager=NS(all_connections=lambda: [up1, user, up2]),
-                get_all_connections=lambda with_null=False: {0: up1, 2: user})
-        rows = connection_rows(ph)
-        self.assertEqual(len(rows), 3)
-        self.assertEqual([c for _k, c in rows][-1], user)              # channel 0 first, then by channel
-        self.assertEqual({id(c) for _k, c in rows[:2]}, {id(up1), id(up2)})
-        self.assertEqual(rows[-1][0], 2)                                # a user channel keeps its key
-        self.assertEqual(len({k for k, _c in rows}), 3)                 # one tree row each
-
-    def test_older_core_falls_back(self):
-        from gui.guiMain.frames.guiMain_TabbedSideFrame import connection_rows
-        a, b = _Conn(ch_index=0), _Conn(ch_index=1)
-        ph = NS(connection_manager=NS(), get_all_connections=lambda with_null=False: {1: b, 0: a})
-        self.assertEqual(connection_rows(ph), [(0, a), (1, b)])
-
-
 if __name__ == '__main__':
     unittest.main()

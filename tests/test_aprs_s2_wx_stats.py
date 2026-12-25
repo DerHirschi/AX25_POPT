@@ -1,7 +1,7 @@
 """Fern-GUI S2 order 5, WX window part 2 (KOORDINATION>APRS-48): table and graphs over stats.cached (a dummy with
 the signature, answer and event of DEV-Statistik's, tests/stats_cached_dummy.py, over the REAL hub and provider
 'aprs'), the CSV export as the slow query aprs.wx_export in pages - the user still chooses the file, the window
-writes it. Without stats.cached the window keeps the direct path (test_aprs_wx_window.py). Calls MD<n>xxx only."""
+writes it. The window has no other way to the core (R56, KOORDINATION>APRS-51). Calls MD<n>xxx only."""
 import cli  # noqa: F401  (test convention: import cli first)
 import inspect
 import io

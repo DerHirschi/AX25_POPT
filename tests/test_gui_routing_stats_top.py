@@ -40,7 +40,7 @@ class TestStatsTop(unittest.TestCase):
     def test_load_fills_both_tables(self):
         """load() hands the hour records to the tables, like the events."""
         window = mock.MagicMock()
-        window.submit = lambda fn, *a, on_done: on_done(dict(hours=_hours(), events=[]), None)
+        window.history = lambda days, done: done(dict(hours=_hours(), events=[]), None)   # routing.history
         self.tab._win = window
         self.tab.load()
         self.assertIn('MD2BBB', self.rows(self.tab.flaps))

@@ -7,7 +7,6 @@ from types import SimpleNamespace
 
 from cfg.constant import ENCODINGS
 from gui.bbs_gui.bbs_MSGcenter_gui import msg_charset as mc
-from gui.bbs_gui.bbs_MSGcenter_gui.guiBBS_MSG_c_base import MSG_Center_base
 from gui.bbs_gui.bbs_MSGcenter_gui.hold_view import body_text
 
 TEXT = 'Grüße aus Köln'
@@ -41,10 +40,8 @@ class TestAuto(unittest.TestCase):
         self.assertEqual(mc.decode_body(TEXT.encode('cp437'), 'CP437'), TEXT)
         self.assertEqual(mc.decode_body(TEXT.encode('cp437'), 'NO-SUCH-CHARSET'), TEXT)     # unknown: guessed
 
-    def test_message_and_hold_view_use_it(self):
+    def test_hold_view_uses_it(self):
         raw = TEXT.encode('cp437') + b'\r73'
-        self.assertEqual(MSG_Center_base._decode_msg(raw, 'Auto'), TEXT + '\n73')
-        self.assertEqual(MSG_Center_base._decode_msg(raw, 'Auto', bbs_style=True), TEXT + '\n73')
         self.assertEqual(body_text(raw), TEXT + '\n73')                  # default Auto
         self.assertEqual(body_text(raw, 'CP437'), TEXT + '\n73')
 

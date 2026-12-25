@@ -18,7 +18,7 @@ from gui.aprs import aprs_ui
 
 PROVIDER = 'aprs'
 POLL_MS = 1000              # KOORDINATION>APRS-48: ask again once a second while a refresh runs
-MISS_WAIT_S = 120.0         # a refresh not done by then is no longer waited for (as the direct path)
+MISS_WAIT_S = 120.0         # a refresh not done by then is no longer waited for (as the old hub client did)
 DEFAULT_MAX_AGE = 30.0      # the hub's CACHE_MAX_AGE: asking again after a refresh needs no forcing
 
 

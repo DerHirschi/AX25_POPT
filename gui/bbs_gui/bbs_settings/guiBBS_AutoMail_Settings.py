@@ -3,13 +3,14 @@ from copy import deepcopy
 from tkinter import ttk, scrolledtext
 
 from bbs.bbs_constant import GET_MSG_STRUC
-from cfg.constant import ENCODINGS, FONT, COLOR_MAP, CLI_TYP_SYSOP
+from cfg.constant import ENCODINGS, COLOR_MAP, CLI_TYP_SYSOP
 from cfg.default_config import getNew_AUTOMAIL_task
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab, format_number, zeilenumbruch
 from gui.planner.schedule_dialog import PoPT_Set_Scheduler
 from schedule.popt_sched import getNew_schedule_config
+from gui import fonts
 
 
 class BBSAutoMailSettings(ttk.Frame):
@@ -164,7 +165,8 @@ class BBSAutoMailSettings(ttk.Frame):
         frame = ttk.Frame(frame_unten)
         frame.pack(side=tk.TOP, fill=tk.BOTH, expand=True)
         text_ent = scrolledtext.ScrolledText(frame,
-                                               font=(FONT, POPT_CFG.load_guiPARM_main().get('gui_parm_text_size', 13)),
+                                               font=fonts.mono(self, POPT_CFG.load_guiPARM_main().get(
+                                                   'gui_parm_text_size', 13)),
                                                bd=0,
                                                height=3,
                                                borderwidth=0,

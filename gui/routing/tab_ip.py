@@ -244,12 +244,11 @@ class PingPage(_IpPage):
         self._ping()
 
     def _ping(self):
-        engine = self._win.engine
         text = self._target.get().strip()
-        if engine is None or not text:
+        if not text:
             return
         try:
-            target = ip2int(text)
+            ip2int(text)
         except ValueError:
             self._win.set_status(self._getTabStr('rt_err_ip').format(ip=text))
             return
@@ -258,7 +257,7 @@ class PingPage(_IpPage):
             if error is None:
                 self.log.append([(self._getTabStr('rt_ping_sent' if token else 'rt_ping_no_route').format(ip=text),
                                   'off' if token else 'down')])
-        self._win.submit(engine.ip_ping, target, 'GUI', on_done=done)
+        self._win.command('routing.ip_ping', target=text, on_done=done)
 
 
 class IpTabs(ttk.Frame):

@@ -13,9 +13,9 @@ import tkinter as tk
 from tkinter import ttk
 
 from bbs.bbs_hold import REASON_RULE
-from cfg.constant import FONT
 from cfg.logger_config import logger
 from gui.bbs_gui.bbs_MSGcenter_gui.msg_charset import ENC_AUTO, decode_body
+from gui import fonts
 
 POLL_MS     = 100           # Tk thread: deliver finished jobs while one is running
 COUNT_MS    = 5000          # Tk thread: 'Hold (n)' and the counter from held_summary()
@@ -194,7 +194,7 @@ class HoldReadWin(tk.Toplevel):
         for row, line in enumerate(header_lines(entry, get)):
             ttk.Label(frame, text=line, wraplength=760, justify=tk.LEFT).grid(row=row, column=0, columnspan=2,
                                                                                sticky='w')
-        self.text = tk.Text(frame, font=(FONT, text_size), wrap='word', height=5)
+        self.text = tk.Text(frame, font=fonts.mono(self, text_size), wrap='word', height=5)
         sb = ttk.Scrollbar(frame, orient=tk.VERTICAL, command=self.text.yview)
         self.text.configure(yscrollcommand=sb.set)
         self.text.grid(row=3, column=0, sticky='nsew', pady=(5, 0))

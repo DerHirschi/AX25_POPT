@@ -4,8 +4,8 @@ Tab Monitor: mithören, was die Gegenstation auf einem ihrer Ports hört und sen
 Jedes mitgehörte Paket läuft ein zweites Mal über diesen Link. Deshalb stehen Filter und Sammeln
 gleich neben dem Start-Knopf, und die Kopfzeile sagt, was der Monitor gerade kostet.
 
-Daten: Der PortHandler puffert alle Remote-Monitor-Pakete je Verbindung (guiMain._remote_mon_pack_buff);
-neue Pakete reicht der ToplevelManager über PRPAdminWindow.rem_mon_update() herein.
+Daten: Der Kern puffert die Remote-Monitor-Pakete je Verbindung (prp/prp_mon_ring.py); das Fenster holt sie
+über prp.mon_lines (R56 2b) und reicht die neuen per add_packet() herein.
 Steuerung: PRP-State-Update (OPT 26) wie im alten Remote-Monitor-Fenster.
 """
 import datetime

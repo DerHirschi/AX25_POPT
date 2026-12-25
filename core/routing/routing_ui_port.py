@@ -1,11 +1,17 @@
 """
-S2 facade of the routing (core/ui_port/REGISTRIEREN.md, GUI-294 Q10): what the status view of the side frame shows
-(RoutingStatusView: engine, circuits, bridge, IP, traffic, links), read only.
+S2 facade of the routing (core/ui_port/REGISTRIEREN.md): what the status view of the side frame shows (GUI-294 Q10,
+routing.status), the router icon (GUI-177, routing.health), and the routing window (NETROM-121 stage 1: its
+snapshot, its port choice, its actions and the admin setters).
 
 The handler runs in the core thread: it only reads the snapshot the routing worker already published (no lock, no
 building) and asks for the parts of the next one; the first call after a pause therefore answers None until the
 worker published them (at most 1 s, like the local GUI).
 """
+import threading
+import time
+
+from core.ui_port.commands import command
+from core.ui_port.jobs import JobFailed
 from core.ui_port.queries import query
 
 PARTS = ('status', 'peers', 'circuits', 'ip', 'traffic')
@@ -41,4 +47,593 @@ def _routing_status(core):
     snap = engine.latest_snapshot()
     if not snap or not {'status', 'peers'} <= set(snap.get('parts', ())):
         return None
-    return _plain({key: snap[key] for key in PARTS + ('parts',) if key in snap})
+    return _operator_view(_plain({key: snap[key] for key in PARTS + ('parts',) if key in snap}))
+
+
+# ---- addresses stay below admin (SECURITY>KOORDINATION-269 M1) ------------------------------------------------
+PEER_ADDR_KEYS = ('axip',)              # (host, port) of an AXIP link: only routing.link_addresses (admin)
+PEER_TEXT_KEYS = ('info', 'last_error')  # free texts of a link row: addresses in them are masked
+ADDR_MASK = '…'
+
+
+def _mask_text(text: str) -> str:
+    """ IPv4/IPv6 addresses and host names in a free text replaced by ADDR_MASK (leak scanner patterns) """
+    from core.ui_port import leaks
+    for pattern in (leaks.IPV4, leaks.IPV6, leaks.HOSTNAME):
+        text = pattern.sub(ADDR_MASK, text)
+    return text
+
+
+def _operator_view(snap):
+    """ a plain snapshot for the operator role: the link rows without their AXIP address (tunnel says whether
+    one is configured), addresses in their free texts masked """
+    if not isinstance(snap, dict) or not isinstance(snap.get('peers'), list):
+        return snap
+    rows = []
+    for row in snap['peers']:
+        if isinstance(row, dict):
+            row = dict(row)
+            addr = row.pop('axip', None)
+            row['tunnel'] = bool(addr and addr[0])
+            for key in PEER_TEXT_KEYS:
+                if isinstance(row.get(key), str):
+                    row[key] = _mask_text(row[key])
+        rows.append(row)
+    return dict(snap, peers=rows)
+
+
+def _count(value):
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+@query('routing.health', role='operator', local_only=True)
+def _routing_health(core):
+    """ state of the router icon (GUI-177): {enabled, level off|ok|warn, links_up, links_total, problem, present}
+    (present: this PoPT has a routing engine at all, the routing window says so).
+    Reads only the published status part; before it is published (or from an older engine without the fields)
+    ok without counts, never a guessed warning """
+    engine = core.get_routing_engine()
+    out = {'enabled': False, 'level': 'off', 'links_up': None, 'links_total': None, 'problem': None,
+           'present': engine is not None}
+    if engine is None or not getattr(engine, 'enabled', False):
+        return out
+    out.update(enabled=True, level='ok')
+    engine.want_snapshot('status')
+    snap = engine.latest_snapshot()
+    status = snap.get('status') if isinstance(snap, dict) else None
+    if not isinstance(status, dict):
+        return out
+    out['links_up'], out['links_total'] = _count(status.get('links_up')), _count(status.get('links_total'))
+    if status.get('problem'):
+        out.update(problem=str(status['problem']), level='warn')
+    return out
+
+
+
+# ================================================================ routing window (NETROM-121 stage 1)
+def _engine(core):
+    engine = core.get_routing_engine()
+    if engine is None:
+        raise JobFailed('NET/ROM routing is not available')
+    return engine
+
+
+def _admin(core):
+    admin = getattr(_engine(core), 'admin', None)
+    if admin is None:
+        raise JobFailed('NET/ROM routing is not available')
+    return admin
+
+
+def _call(value, what='call') -> str:
+    """ a call of user input (call_ok), normalised like the routing does (no -0) """
+    from cli.cli_call_ok import call_ok
+    call = str(value or '').strip().upper()
+    if call.endswith('-0'):
+        call = call[:-2]
+    if not call_ok(call):
+        raise ValueError(f'{what}: no valid call')
+    return call
+
+
+def _port(value) -> int:
+    if not isinstance(value, int) or isinstance(value, bool) or not 0 <= value <= 255:
+        raise ValueError('port_id: 0..255')
+    return value
+
+
+def _limited(values, limits: dict, switches: dict, what: str) -> dict:
+    """ the setter values by range: limits {key: (default, low, high)} ints, switches {key: default} bools """
+    out = {}
+    for key, value in values.items():
+        if key in limits:
+            _default, low, high = limits[key]
+            if not isinstance(value, int) or isinstance(value, bool) or not low <= value <= high:
+                raise ValueError(f'{what}.{key}: {low}..{high}')
+        elif key in switches:
+            if not isinstance(value, bool):
+                raise ValueError(f'{what}.{key}: true or false')
+        else:
+            raise ValueError(f'{what}: unknown key {key!r}')
+        out[key] = value
+    return out
+
+
+def _calls(value, what, most=64) -> list:
+    if not isinstance(value, list) or len(value) > most:
+        raise ValueError(f'{what}: list of at most {most} calls')
+    return [_call(v, what) for v in value]
+
+
+def _admin_run(fnc, *args, **kwargs):
+    """ an admin setter; its expected refusals (AdminError) reach the sysop as job_done.error """
+    from core.routing.admin import AdminError
+    try:
+        return fnc(*args, **kwargs)
+    except AdminError as ex:
+        raise JobFailed(str(ex) or type(ex).__name__)
+
+
+class _Pace:
+    """ at most `burst` requests per `window` s, and per target one every `gap` s (no constant fire on the net) """
+
+    def __init__(self, gap: float, burst: int, window: float):
+        self.gap, self.burst, self.window = gap, burst, window
+        self._lock = threading.Lock()
+        self._last = {}
+        self._times = []
+
+    def take(self, target: str, now=None) -> bool:
+        now = time.monotonic() if now is None else now
+        with self._lock:
+            self._times = [t for t in self._times if now - t < self.window]
+            if len(self._times) >= self.burst or now - self._last.get(target, -1e9) < self.gap:
+                return False
+            self._times.append(now)
+            self._last = {k: t for k, t in self._last.items() if now - t < self.gap}
+            self._last[target] = now
+            return True
+
+
+TRACE_PACE = _Pace(gap=10.0, burst=10, window=60.0)       # NRR: a frame through the whole net
+PING_PACE = _Pace(gap=5.0, burst=10, window=60.0)
+PACE_TEXT = 'too many requests, try again in a few seconds'
+
+
+@query('routing.snapshot', role='operator', args={'parts': list}, local_only=True)
+def _routing_snapshot(core, parts):
+    """ the routing window's data: the asked parts of the last published snapshot as plain data, plus parts and
+    time; None without a routing engine or before the worker published them (ask again in the next round) """
+    from core.routing.engine import SNAP_PARTS
+    if len(parts) > len(SNAP_PARTS) or any(p not in SNAP_PARTS for p in parts):
+        raise ValueError(f'parts: some of {", ".join(SNAP_PARTS)}')
+    engine = core.get_routing_engine()
+    if engine is None:
+        return None
+    engine.want_snapshot(*parts)
+    snap = engine.latest_snapshot()
+    if not snap or not set(parts) <= set(snap.get('parts', ())):
+        return None
+    keys = {PART_KEYS.get(part, part) for part in parts} | {'time'}
+    out = _plain({key: value for key, value in snap.items() if key in keys})
+    out['parts'] = sorted(set(parts))
+    return _operator_view(out)
+
+
+# snapshot part -> its keys in the snapshot (most parts are one key of the same name)
+PART_KEYS = {'heard': 'heard_nodes'}
+
+
+@query('routing.link_addresses', role='admin', local_only=True)
+def _link_addresses(core):
+    """ the AXIP addresses and full texts of the link rows (admin): {'CALL|port_id': {host, port, info,
+    last_error}}; {} before the peers are published """
+    engine = core.get_routing_engine()
+    if engine is None:
+        return {}
+    engine.want_snapshot('peers')
+    snap = engine.latest_snapshot() or {}
+    out = {}
+    for row in snap.get('peers', []) or []:
+        addr = tuple(row.get('axip') or ('', 0))
+        out[f"{row.get('call')}|{row.get('port_id')}"] = dict(
+            host=str(addr[0] or ''), port=int(addr[1] or 0) if len(addr) > 1 else 0,
+            info=str(row.get('info') or ''), last_error=str(row.get('last_error') or ''))
+    return out
+
+
+@query('routing.ports', role='operator', local_only=True)
+def _routing_ports(core):
+    """ ports that can carry routing (links, autorouting, IP): {port_id: [name, type]}, virtual ports left out;
+    {} without a routing engine """
+    engine = core.get_routing_engine()
+    admin = getattr(engine, 'admin', None) if engine is not None else None
+    if admin is None:
+        return {}
+    return {int(k): [str(v[0]), str(v[1])] for k, v in admin.port_choices().items()}
+
+
+@query('routing.stations', role='operator', local_only=True)
+def _routing_stations(core):
+    """ calls of the own PoPT stations (choice of the own call of an L4 connect); [] without a routing engine """
+    engine = core.get_routing_engine()
+    admin = getattr(engine, 'admin', None) if engine is not None else None
+    return list(admin.station_calls()) if admin is not None else []
+
+
+# ---- simple actions (the routing worker does them in its next round) -----------------------------------------
+def _post(core, action, arg1, arg2):
+    _engine(core).post('gui', action, arg1, arg2)
+
+
+@command('routing.measure', role='operator', key='call', local_only=True, args={'call': str, 'port_id': int})
+def _measure(core, call, port_id):
+    """ measure the link to a neighbour now (an up NET/ROM link), or connect it again when it is down """
+    _post(core, 'measure', _call(call), _port(port_id))
+
+
+@command('routing.disconnect', role='operator', key='call', local_only=True, args={'call': str, 'port_id': int})
+def _disconnect(core, call, port_id):
+    """ disconnect the link to a neighbour """
+    _post(core, 'disconnect', _call(call), _port(port_id))
+
+
+@command('routing.circuit_disc', role='operator', key='circuit', local_only=True, args={'circuit': int})
+def _circuit_disc(core, circuit):
+    """ disconnect an L4 circuit (its index in the snapshot's circuits) """
+    if isinstance(circuit, bool) or not 0 <= circuit < 4096:
+        raise ValueError('circuit: 0..4095')
+    _post(core, 'l4_disc', circuit, 0)
+
+
+@command('routing.axip_unlock', role='admin', key='call', local_only=True,
+         args={'call': str, 'port_id': (int, None)})
+def _axip_unlock(core, call, port_id):
+    """ release an AXIP address lock by hand (a call of the lock; port_id None: on every port) """
+    _post(core, 'axip_unlock', _call(call), None if port_id is None else _port(port_id))
+
+
+# ---- requests to the net (paced) -----------------------------------------------------------------------------
+@command('routing.trace', role='operator', slow=True, result=True, key='dest', local_only=True,
+         args={'dest': str, 'via': (str, '')})
+def _trace(core, dest, via):
+    """ NET/ROM route trace (NRR) to dest, via: first hop over this neighbour; [request id, error text] """
+    dest = _call(dest, 'dest')
+    via = _call(via, 'via') if via else ''
+    if not TRACE_PACE.take(dest):
+        raise JobFailed(PACE_TEXT)
+    uid, err = _engine(core).route_trace(dest, 'GUI', via)
+    return [int(uid or 0), str(err or '')]
+
+
+@command('routing.ip_ping', role='operator', slow=True, result=True, key='target', local_only=True,
+         args={'target': str})
+def _ip_ping(core, target):
+    """ IP ping (TNN PING) to an address a.b.c.d; the request token, 0 without a route """
+    from core.routing.ip.ip_codec import ip2int
+    try:
+        number = ip2int(str(target).strip())
+    except (ValueError, TypeError):
+        raise ValueError('target: an IPv4 address')
+    if not PING_PACE.take(str(number)):
+        raise JobFailed(PACE_TEXT)
+    token = _engine(core).ip_ping(number, 'GUI')
+    if token is None:
+        raise JobFailed('NET/ROM routing busy, try again')
+    return int(token)
+
+
+@command('routing.l4_connect', role='operator', slow=True, result=True, key='dest', local_only=True,
+         args={'own_call': str, 'dest': str})
+def _l4_connect(core, own_call, dest):
+    """ open a NET/ROM L4 circuit (or a plain connect behind it) from an own station call to dest (node call or
+    alias); [channel, text] - the window switches to the channel """
+    engine = _engine(core)
+    own = str(own_call or '').strip().upper()
+    if own not in {str(c).upper() for c in engine.admin.station_calls()}:
+        raise ValueError('own_call: not a station of this PoPT')
+    dest = str(dest or '').strip().upper()
+    if not dest or len(dest) > 9 or not dest.replace('-', '').isalnum() or not dest.isascii():
+        raise ValueError('dest: node call or alias')
+    session, msg = engine.l4_connect(own, dest)
+    if session is None:
+        raise JobFailed(str(msg or 'no connection'))
+    ch = getattr(session, 'ch_index', None)
+    return [ch if isinstance(ch, int) and not isinstance(ch, bool) else None, str(msg or '')]
+
+
+# ---- admin setters (stored in the config and applied) ---------------------------------------------------------
+@command('routing.check_set', role='admin', slow=True, result=True, key='', local_only=True,
+         args={'values': dict})
+def _check_set(core, values):
+    """ switches and limits of the route check (config CHECK_LIMITS / CHECK_SWITCHES, links: calls); the stored
+    check settings """
+    from core.routing.config import CHECK_LIMITS, CHECK_SWITCHES
+    values = dict(values)
+    links = values.pop('links', None)
+    clean = _limited(values, CHECK_LIMITS, CHECK_SWITCHES, 'check')
+    if links is not None:
+        clean['links'] = _calls(links, 'check.links', most=256)
+    return _plain(_admin_run(_admin(core).check_set, **clean))
+
+
+@command('routing.flap_damp_set', role='admin', slow=True, result=True, key='', local_only=True,
+         args={'values': dict})
+def _flap_damp_set(core, values):
+    """ flap damping (config FLAP_DAMP_LIMITS / FLAP_DAMP_SWITCHES); the stored settings """
+    from core.routing.config import FLAP_DAMP_LIMITS, FLAP_DAMP_SWITCHES
+    clean = _limited(dict(values), FLAP_DAMP_LIMITS, FLAP_DAMP_SWITCHES, 'flap')
+    return _plain(_admin_run(_admin(core).flap_damp_set, **clean))
+
+
+@command('routing.debug_set', role='admin', slow=True, result=True, key='', local_only=True,
+         args={'values': dict})
+def _debug_set(core, values):
+    """ routing debug log (categories, frames, frame_calls, anonymize, log_mb, log_files, status_min); the stored
+    settings """
+    from core.routing.debug_log import CATEGORIES, DEBUG_LIMITS, DEBUG_SWITCHES
+    values = dict(values)
+    cats = values.pop('categories', None)
+    calls = values.pop('frame_calls', None)
+    clean = _limited(values, DEBUG_LIMITS, DEBUG_SWITCHES, 'debug')
+    if cats is not None:
+        if not isinstance(cats, list) or any(c not in CATEGORIES for c in cats):
+            raise ValueError(f'debug.categories: some of {", ".join(CATEGORIES)}')
+        clean['categories'] = list(cats)
+    if calls is not None:
+        clean['frame_calls'] = _calls(calls, 'debug.frame_calls')
+    return _plain(_admin_run(_admin(core).debug_set, **clean))
+
+
+@command('routing.check_block', role='admin', slow=True, result=True, key='dest', local_only=True,
+         args={'dest': str, 'nbr': str, 'blocked': bool})
+def _check_block(core, dest, nbr, blocked):
+    """ lock (blocked true) or release the way dest via the neighbour nbr by hand; true if it changed """
+    dest, nbr = _call(dest, 'dest'), _call(nbr, 'nbr')
+    if dest == nbr:
+        raise ValueError('dest and nbr are the same')
+    return bool(_admin_run(_admin(core).check_block, dest, nbr, blocked))
+
+
+@command('routing.link_set', role='admin', slow=True, result=True, key='call', local_only=True,
+         args={'call': str, 'port_id': (int, None), 'values': dict})
+def _link_set(core, call, port_id, values):
+    """ switch a link on / off (enabled) or its constatus; the number of changed links """
+    clean = _limited(dict(values), {}, {'enabled': True, 'constatus': True}, 'link')
+    return int(_admin_run(_admin(core).link_set, _call(call), None if port_id is None else _port(port_id),
+                          **clean))
+
+
+LINK_KEYS = ('call', 'alias', 'typ', 'port_id', 'digis', 'hidden', 'enabled', 'axip_ip', 'axip_port', 'info',
+             'constatus', 'no_export_via', 'no_transit_with', 'export_self_only', 'transit_self_only')
+
+
+@command('routing.link_put', role='admin', slow=True, result=True, key='', local_only=True,
+         args={'link': dict, 'orig': (list, None)})
+def _link_put(core, link, orig):
+    """ store one complete link (the link dialog); orig [call, port_id] is replaced when the dialog changed call or
+    port; the text for the sysop """
+    from core.routing.config import LINK_TYPES
+    unknown = set(link) - set(LINK_KEYS)
+    if unknown:
+        raise ValueError(f'link: unknown keys {sorted(unknown)}')
+    for key in LINK_BOOLS:                  # never a silent conversion ('no' must not mean on, SOLL S2)
+        if key in link and not isinstance(link[key], bool):
+            raise ValueError(f'link.{key}: true or false')
+    if 'typ' in link and link['typ'] not in LINK_TYPES:
+        raise ValueError(f'link.typ: one of {", ".join(LINK_TYPES)}')
+    alias = link.get('alias', '')
+    if not isinstance(alias, str) or len(alias) > 7 or not alias.isascii() \
+            or any(not (ch.isalnum() or ch in '#-_') for ch in alias):
+        raise ValueError('link.alias: up to 6 letters, digits, - or _ (a leading # hides it)')
+    if 'axip_port' in link and (not isinstance(link['axip_port'], int) or isinstance(link['axip_port'], bool)
+                                or not 0 <= link['axip_port'] <= 65535):
+        raise ValueError('link.axip_port: 0..65535')
+    if 'axip_ip' in link:
+        _axip_host(link['axip_ip'])
+    clean = dict(link, call=_call(link.get('call'), 'link.call'), port_id=_port(link.get('port_id')))
+    for key in ('digis', 'no_export_via', 'no_transit_with'):
+        if key in clean:
+            clean[key] = _calls(clean[key], f'link.{key}', most=8 if key == 'digis' else 64)
+    if 'info' in clean and (not isinstance(clean['info'], str) or len(clean['info']) > 200):
+        raise ValueError('link.info: text of at most 200 characters')
+    if orig is not None:
+        if len(orig) != 2:
+            raise ValueError('orig: [call, port_id]')
+        orig = (_call(orig[0], 'orig'), _port(orig[1]))
+    return str(_admin_run(_admin(core).link_put, clean, orig))
+
+
+LINK_BOOLS = ('hidden', 'enabled', 'constatus', 'export_self_only', 'transit_self_only')
+HOST_MAX = 253
+
+
+def _axip_host(value):
+    """ AXIP host of a link (SOLL S1): '' (from MH / UserDB), an IPv4/IPv6 address or a host name; no blanks or
+    control characters, at most HOST_MAX characters """
+    import ipaddress
+    import re
+    if not isinstance(value, str) or len(value) > HOST_MAX or not value.isascii():
+        raise ValueError(f'link.axip_ip: address or host name of at most {HOST_MAX} characters')
+    if value == '':
+        return
+    try:
+        ipaddress.ip_address(value)
+        return
+    except ValueError:
+        pass                    # no address: checked as a host name below
+    label = r'(?!-)[A-Za-z0-9-]{1,63}(?<!-)'
+    if not re.fullmatch(rf'{label}(\.{label})*\.?', value):
+        raise ValueError('link.axip_ip: no valid address or host name')
+
+
+@command('routing.link_delete', role='admin', slow=True, result=True, key='call', local_only=True,
+         args={'call': str, 'port_id': int})
+def _link_delete(core, call, port_id):
+    """ remove a link; true if there was one """
+    return bool(_admin_run(_admin(core).link_delete, _port(port_id), _call(call)))
+
+
+@command('routing.peer_l4para', role='admin', slow=True, key='call', local_only=True,
+         args={'call': str, 'port_id': int, 'quality': (int, None), 'constatus': (int, None)})
+def _peer_l4para(core, call, port_id, quality, constatus):
+    """ ROUTES <call> QUAL= / CONSTATUS= of a neighbour: applied at once and stored """
+    from core.routing.config import ROUTE_QUALITY_RANGE
+    low, high = ROUTE_QUALITY_RANGE
+    if quality is not None and not low <= quality <= high:
+        raise ValueError(f'quality: {low}..{high}')
+    if constatus not in (None, 0, 1):
+        raise ValueError('constatus: 0 or 1')
+    _admin_run(_admin(core).peer_l4para, _call(call), _port(port_id), quality=quality, constatus=constatus)
+
+
+@command('routing.config_apply', role='admin', slow=True, result=True, key='', local_only=True,
+         args={'draft': dict, 'base': (dict, None)})
+def _config_apply(core, draft, base):
+    """ store and apply the whole routing config of the editor (base: the config it started from, changes made
+    meanwhile elsewhere are named in overwritten); {ok, cfg, warnings, overwritten} or {ok false, problems} """
+    from core.routing.admin import AdminValidationError
+    admin = _admin(core)
+    try:
+        result = admin.apply_config_checked(draft, base)
+    except AdminValidationError as ex:
+        return dict(ok=False, problems=[_problem(p) for p in getattr(ex, 'problems', None) or []])
+    except Exception as ex:     # noqa: BLE001 - AdminError and a failed save: the text for the sysop
+        from core.routing.admin import AdminError
+        if isinstance(ex, AdminError):
+            raise JobFailed(str(ex) or type(ex).__name__)
+        raise
+    return _plain(dict(result, ok=True, warnings=[_problem(p) for p in result.get('warnings', [])]))
+
+
+def _problem(p) -> dict:
+    return dict(level=str(getattr(p, 'level', '')), where=str(getattr(p, 'where', '')),
+                key=str(getattr(p, 'key', '')), args=_plain(dict(getattr(p, 'args', {}) or {})))
+
+
+
+# ================================================================ routing window stage 2 (NETROM-121)
+FRAMES_MAX = 500            # frames of the monitor trace per read
+
+
+@query('routing.frames', role='operator', args={'since': (int, 0)}, local_only=True)
+def _routing_frames(core, since):
+    """ the routing frame monitor as a stream: {seq, entries, dropped, more}; entry {seq, time, dir, call, port,
+    raw (hex of the frame)}, at most FRAMES_MAX after since (seq); dropped: frames after since that the ring no longer
+    holds. Reading it switches nothing on (the engine traces anyway while the routing runs) """
+    engine = core.get_routing_engine()
+    if engine is None:
+        return {'seq': since, 'entries': [], 'dropped': False, 'more': False}
+    items = engine.get_trace(since)
+    more = len(items) > FRAMES_MAX
+    items = items[:FRAMES_MAX]
+    dropped = bool(items) and since > 0 and items[0][0] > since + 1
+    entries = [dict(seq=int(seq), time=float(ts), dir=str(direction), call=str(call), port=port,
+                    raw=bytes(frame).hex()) for seq, ts, direction, call, port, frame in items]
+    return {'seq': entries[-1]['seq'] if entries else since, 'entries': entries, 'dropped': dropped, 'more': more}
+
+
+# ---- statistics history (blocking file reads: slow, paged to fit the result limit) -------------------------------
+HISTORY_DAYS = (1, 7, 30, 90)
+HISTORY_PART_BYTES = 150 * 1024     # wire size of one part (the slow-query limit is 192 KiB)
+HISTORY_KEEP_S = 120.0              # a loaded history stays this long for its further parts
+HISTORY_REREAD_S = 5.0              # part 0 reads the files again only after this (a repeated ask gets the same)
+_HISTORY = {'lock': threading.Lock(), 'key': None, 'parts': None, 'time': 0.0}
+
+
+def _history_parts(result: dict) -> list:
+    """ the hours and events of load_history cut into parts of about HISTORY_PART_BYTES (wire form) """
+    from core.ui_port.wire import dumps
+    parts, cur, size = [], {'hours': [], 'events': []}, 0
+    for kind in ('hours', 'events'):
+        for item in result.get(kind, []):
+            item = _plain(item)
+            n = len(dumps(item).encode('utf-8')) + 2
+            if size and size + n > HISTORY_PART_BYTES:
+                parts.append(cur)
+                cur, size = {'hours': [], 'events': []}, 0
+            cur[kind].append(item)
+            size += n
+    parts.append(cur)
+    head = dict(bad_lines=int(result.get('bad_lines', 0)), since=float(result.get('since', 0.0)),
+                until=float(result.get('until', 0.0)))
+    return [dict(part, **head) for part in parts]
+
+
+@query('routing.history', role='operator', slow=True, local_only=True, args={'days': int, 'part': (int, 0)})
+def _routing_history(core, days, part):
+    """ routing statistics history (data/routing hour records and events) of the last days (1, 7, 30, 90), in
+    parts: {hours, events, part, parts, bad_lines, since, until}; part 0 reads the files (again after
+    HISTORY_REREAD_S), the further parts come from that read (for HISTORY_KEEP_S) """
+    import time as _time
+    from core.routing.history import load_history
+    if days not in HISTORY_DAYS:
+        raise ValueError(f'days: one of {HISTORY_DAYS}')
+    if not 0 <= part < 10000:
+        raise ValueError('part: 0..9999')
+    engine = _engine(core)
+    path = getattr(getattr(engine, 'history', None), 'path', None)
+    if not path:
+        raise JobFailed('no routing history')
+    now = _time.monotonic()
+    with _HISTORY['lock']:
+        age = now - _HISTORY['time'] if _HISTORY['key'] == (path, days) else HISTORY_KEEP_S
+        if (part == 0 and age >= HISTORY_REREAD_S) or age >= HISTORY_KEEP_S:
+            if part != 0:
+                raise JobFailed('history expired, read it again from part 0')
+            _HISTORY.update(key=(path, days), time=now,
+                            parts=_history_parts(load_history(path, _time.time() - days * 86400)))
+        parts = _HISTORY['parts']
+        if part >= len(parts):
+            raise ValueError(f'part: 0..{len(parts) - 1}')
+        return dict(parts[part], part=part, parts=len(parts))
+
+
+# ---- debug log ---------------------------------------------------------------------------------------------------
+@query('routing.debug_status', role='operator', local_only=True)
+def _debug_status(core):
+    """ state of the routing debug log: {file, categories, env, frames, frame_calls, log_mb, log_files,
+    status_min, anonymize, last_bundle} """
+    from core.routing.debug_log import LOG
+    return _plain(LOG.status())
+
+
+@command('routing.debug_mark', role='operator', slow=True, result=True, key='', local_only=True,
+         args={'text': str, 'by': (str, '')})
+def _debug_mark(core, text, by):
+    """ a sysop mark in the routing debug log (CLI ROUTING DEBUG MARK); the written line """
+    from core.routing.debug_log import LOG, MARK_MAX
+    if len(text) > MARK_MAX * 2 or len(by) > 12:
+        raise ValueError(f'text: at most {MARK_MAX} characters')
+    by = by if by in ('', 'GUI') else _call(by, 'by')      # the node call, or 'GUI' without one
+    return str(LOG.mark(text, by=by))
+
+
+@command('routing.debug_bundle', role='admin', slow=True, result=True, key='', local_only=True,
+         args={'note': (str, ''), 'anonymize': (bool, None)})
+def _debug_bundle(core, note, anonymize):
+    """ write a debug bundle (ZIP for a bug report) into PoPT's log folder; its path. The place is fixed (no path
+    from the window); addresses are masked unless anonymize is false """
+    from core.routing.debug_bundle import create_bundle
+    if len(note) > 100:
+        raise ValueError('note: at most 100 characters')
+    try:
+        return str(create_bundle(_engine(core), note=note, anonymize=anonymize))
+    except OSError as ex:
+        raise JobFailed(f'debug bundle not written: {ex.strerror or ex}')
+
+
+# ---- route audit thresholds (NETROM-92) -------------------------------------------------------------------------
+@command('routing.audit_set', role='admin', slow=True, result=True, key='', local_only=True,
+         args={'values': dict})
+def _audit_set(core, values):
+    """ thresholds of the route audit suggestions (cfg/route_audit_cfg LIMITS): stored, written, and handed to a
+    running audit engine; the stored thresholds (without the hidden suggestions) """
+    from cfg.route_audit_cfg import LIMITS
+    clean = _limited(dict(values), {k: (lo, lo, hi) for k, (lo, hi) in LIMITS.items()}, {}, 'audit')
+    stored = _admin_run(_admin(core).audit_set, clean)
+    hub = getattr(core, 'get_statistics', lambda: None)()
+    configure = getattr(getattr(hub, 'route_audit', None), 'configure', None)
+    if callable(configure):
+        configure(dict(stored))
+    return _plain({k: v for k, v in stored.items() if k != 'hidden'})

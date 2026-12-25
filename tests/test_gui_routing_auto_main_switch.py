@@ -7,7 +7,7 @@ import os
 import tkinter as tk
 import unittest
 from tkinter import ttk
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 
 from cfg.constant import LANG_IND
 from cfg.popt_config import POPT_CFG
@@ -68,14 +68,15 @@ class TestTab(unittest.TestCase):
         window.popt = MagicMock()
         self.submitted = []
 
-        def submit(_fn, draft, base, *_args, on_done):
+        def command(name, on_done, draft, base):      # routing.config_apply (S2 facade, NETROM-121)
+            self.assertEqual(name, 'routing.config_apply')
             self.submitted.append(draft)
-            on_done(dict(cfg=draft, overwritten=[]), None)
-        window.submit = submit
-        with patch('gui.routing.tab_config.port_choices', return_value={0: 'P0'}):
-            tab = ConfigTab(nb, window)
-            nb.add(tab, text='cfg')
-            top.update()
+            on_done(dict(ok=True, cfg=draft, overwritten=[], warnings=[]), None)
+        window.command = command
+        window.port_choices.return_value = {0: ('P0', 'KISS')}
+        tab = ConfigTab(nb, window)
+        nb.add(tab, text='cfg')
+        top.update()
         return tab
 
     def test_shows_the_stored_state(self):

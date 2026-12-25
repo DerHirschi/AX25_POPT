@@ -146,6 +146,26 @@ def _tracer_active(core, on):
     _ais_or_fail(core).set_be_tracer_active(bool(on))
 
 
+AUTO_TRACER_MIN = (5, 1440)  # minutes, as the field in the MH window (gui/guiMH/guiMH.py, parse_int_field)
+
+
+@command('aprs.auto_tracer', role='operator', args={'on': bool}, local_only=True)
+def _auto_tracer(core, on):
+    """ auto tracer on or off (KOORDINATION>APRS-52): its timer starts again; stays off while the beacon tracer
+    runs (the station's own rule, as the main window's switch). The value: aprs.state auto_tracer """
+    _ais_or_fail(core).tracer_auto_tracer_set(bool(on))
+
+
+@command('aprs.auto_tracer_duration', role='operator', args={'minutes': int}, local_only=True)
+def _auto_tracer_duration(core, minutes):
+    """ minutes the auto tracer runs (AUTO_TRACER_MIN), stored in the APRS config; aprs.state
+    auto_tracer_duration """
+    low, high = AUTO_TRACER_MIN
+    if not low <= minutes <= high:
+        raise ValueError(f'minutes {low}..{high}')
+    _ais_or_fail(core).tracer_auto_tracer_duration_set(int(minutes))
+
+
 @command('aprs.tracer_traces_delete', role='operator', local_only=True)
 def _tracer_traces_delete(core):
     """ deletes the traces of the beacon tracer """

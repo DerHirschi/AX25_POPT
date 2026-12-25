@@ -9,6 +9,8 @@ from types import SimpleNamespace
 from unittest import mock
 
 from cfg.default_config import getNew_BBS_cfg, getNew_BBS_FWD_cfg
+from bbs_settings_link import DirectLink, open_settings_main
+from gui.bbs_gui.bbs_settings.bbs_link import OffLink
 
 MOD = 'gui.bbs_gui.bbs_settings.guiBBS_Partner_Settings'
 
@@ -78,7 +80,7 @@ class _Base(unittest.TestCase):
         self.bbs = mock.Mock()
         self.bbs.get_partner_states.side_effect = lambda: self.states
         self.events = []
-        self.root_win = SimpleNamespace(style=None, add_win=None, get_root_bbs_obj=lambda: self.bbs,
+        self.root_win = SimpleNamespace(style=None, add_win=None, get_bbs_link=lambda: DirectLink(self.bbs),
                                         get_root_pms_cfg=lambda: self.cfg,
                                         flush_routing=lambda: self.events.append('flush'),
                                         partners_changed=lambda: self.events.append('changed'))
@@ -219,15 +221,16 @@ class TestPasswordAndAlterPath(_Base):
         self.assertNotIn('bbs_pw', tab.form_now())
 
     def test_window_passes_user_db(self):
+        """ BBS-116: yes/no from userdb.bbs_pw_set (never the password); None while the core does not answer """
         from gui.bbs_gui.bbs_settings import guiBBS_Settings_Main as sm
         win = sm.BBSSettingsMain.__new__(sm.BBSSettingsMain)
         entry = SimpleNamespace(bbs_pw='x')
         db = SimpleNamespace(get_entry=lambda call, add_new=False: entry if call == 'MD2BBS' else None)
-        win._popt_handler = SimpleNamespace(get_userDB=lambda: db)
+        win._bbs_link = DirectLink(None, userdb=db)
         check = win.get_has_bbs_pw()
         self.assertTrue(check('MD2BBS-1'))
         self.assertFalse(check('MD4BBS'))
-        win._popt_handler = SimpleNamespace()
+        win._bbs_link = OffLink()                   # the core does not answer: nothing is checked
         self.assertIsNone(win.get_has_bbs_pw())
 
     def test_alter_path_switch(self):
@@ -340,12 +343,10 @@ class TestWindow(unittest.TestCase):
         self.bbs.apply_cfg.return_value = (True, [], False)
         self.bbs.get_partner_states.return_value = {}
         self.bbs.get_bid.return_value = 1
-        handler = SimpleNamespace(get_bbs=lambda: self.bbs, get_all_ports=lambda: {0: None})
         root_win = SimpleNamespace(main_win=self.root, style=ttk.Style(self.root), style_name='default',
-                                   get_PH_mainGUI=lambda: handler,
                                    toplevel_manager=SimpleNamespace(settings_win=None),
                                    sysMsg_to_monitor=lambda _m: None)
-        self.win = BBSSettingsMain(root_win)
+        self.win = open_settings_main(BBSSettingsMain, root_win, self.bbs)
         self.addCleanup(lambda: self.win.winfo_exists() and self.win.destroy_win())
         self.win.update_idletasks()
         self.tab = self.win._tab_list['fwd_settings']

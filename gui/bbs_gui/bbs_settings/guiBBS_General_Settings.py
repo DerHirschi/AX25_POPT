@@ -13,6 +13,7 @@ from tkinter import messagebox, ttk
 
 from cfg.logger_config import logger
 from gui.bbs_gui.bbs_settings import general_model as gm
+from gui.bbs_gui.bbs_settings.bbs_link import BBS_OFF, link_of, when_done
 from gui.bbs_gui.bbs_settings.bbs_settings_save import error_line
 from gui.gui_classes.guiCL_tooltip import attach_texts
 from gui.settings.settings_base import SettingsTab
@@ -26,7 +27,7 @@ class BBSGeneralSettings(SettingsTab):
     def __init__(self, tabctl, root_win, source=None):
         SettingsTab.__init__(self, tabctl, root_win, source=source)
         self._root_win = root_win
-        self._bbs_obj = root_win.get_root_bbs_obj() if hasattr(root_win, 'get_root_bbs_obj') else None
+        self._link = link_of(root_win)       # BBS-116: bbs.mid / bbs.mid_set through the facade
         self._pms_cfg: dict = root_win.get_root_pms_cfg()
         form = gm.form_from_cfg(self._pms_cfg)
         self._form0 = dict(form)            # fields not shown (single_auto_conn) go back unchanged
@@ -165,22 +166,30 @@ class BBSGeneralSettings(SettingsTab):
 
     # ------------------------------------------------------------------ MID (acts at once)
     def _show_mid(self):
-        if self._bbs_obj is None:
+        """ asks the core for the MID (bbs.mid, a DB read in the core's worker) """
+        when_done(self, self._link.query_then('bbs.mid'), self._mid_answer)
+
+    def _mid_answer(self, res):
+        try:
+            if not self.winfo_exists():
+                return
+        except tk.TclError:
+            return
+        kind, value = res
+        if kind == 'err' and value == BBS_OFF:
             self._mid_label.configure(text=self._get('bbs_mid_no_bbs'))
             self._mid_entry.state(['disabled'])
             self._mid_btn.state(['disabled'])
             return
-        try:
-            mid = self._bbs_obj.get_bid()
-        except Exception as ex:             # the BBS DB may be gone; the tab stays usable
-            logger.warning(f"BBS settings: MID not readable: {ex}")
-            mid = '-'
-        self._mid_label.configure(text=self._get('bbs_mid_now').format(mid))
-        self._mid_var.set(str(mid))
+        if kind == 'err':               # the BBS DB may be gone; the tab stays usable
+            logger.warning(f"BBS settings: MID not readable: {value}")
+            value = '-'
+        self._mid_entry.state(['!disabled'])
+        self._mid_btn.state(['!disabled'])
+        self._mid_label.configure(text=self._get('bbs_mid_now').format(value))
+        self._mid_var.set(str(value))
 
     def _set_mid(self):
-        if self._bbs_obj is None:
-            return
         try:
             mid = int(str(self._mid_var.get()).strip())
         except ValueError:
@@ -196,7 +205,11 @@ class BBSGeneralSettings(SettingsTab):
             return
         if not yes:
             return
-        self._bbs_obj.set_bid(mid)
+        when_done(self, self._link.request('bbs.mid_set', mid=mid), self._mid_set_answer)
+
+    def _mid_set_answer(self, res):
+        if res[0] == 'err':
+            logger.warning(f"BBS settings: MID not set: {res[1]}")
         self._show_mid()
 
     # ------------------------------------------------------------------ form

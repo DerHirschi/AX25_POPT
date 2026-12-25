@@ -46,10 +46,9 @@ class _Base(unittest.TestCase):
         self.root.destroy()
 
     def build(self, prp, lang=0):
-        conn = NS(prp=prp) if prp is not None else None
         holder = tk.Frame(self.root)
         with mock.patch.object(gc.POPT_CFG, 'get_guiCFG_language', return_value=lang):
-            c = gc.PRP_ControlFrame(holder, main_gui=NS(), get_conn=lambda: conn, frame_title='PRP',
+            c = gc.PRP_ControlFrame(holder, main_gui=NS(), get_station=lambda: prp, frame_title='PRP',
                                     polling_fallback=True)
         c.pack(fill='both', expand=True)
         holder.pack()
@@ -144,6 +143,22 @@ class TestContent(_Base):
         c.refresh()
         self.assertEqual((c._start_btn.winfo_manager(), c._stop_btn.winfo_manager()), ('', 'grid'))
         self.assertEqual(str(c._stop_btn.cget('state')), 'normal')
+
+    def test_unlisted_link_offers_the_handshake_only(self):
+        """ R56 2b (KOORDINATION option b): a link the station list does not take - only the handshake """
+        prp = FakePRP(hs=False)
+        prp.listed = True
+        _h, c = self.build(prp)
+        self.assertEqual(str(c._login_btn.cget('state')), 'normal')
+        prp.listed = False
+        c.refresh()
+        self.assertEqual(str(c._handshake_btn.cget('state')), 'normal')
+        for name in ('_login_btn', '_logout_btn', '_disco_btn', '_start_btn', '_stop_btn', '_update_btn',
+                     '_admin_btn'):
+            self.assertEqual(str(getattr(c, name).cget('state')), 'disabled', name)
+        prp.is_handshake = True
+        c.refresh()
+        self.assertEqual(str(c._handshake_btn.cget('state')), 'disabled')
 
     def test_no_prp_short_line_full_sentence_as_tooltip(self):
         from fnc.str_fnc import get_strTab

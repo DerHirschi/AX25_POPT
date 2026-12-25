@@ -73,5 +73,5 @@ class CircuitsTab(ttk.Frame):
     def _disconnect(self):
         iid = self.table.selected()
         if iid != '':
-            self._win.engine_call('l4_disc', int(iid), 0)
+            self._win.command('routing.circuit_disc', circuit=int(iid))
             self._win.set_status(self._getTabStr('rt_done_cir_disc').format(cir=iid))

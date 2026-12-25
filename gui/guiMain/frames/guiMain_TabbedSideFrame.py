@@ -4,16 +4,14 @@ from datetime import datetime
 from tkinter import ttk, TclError, messagebox
 
 from ax25.ax25_l2.ax25dec_enc import PIDByte
-from cfg.constant import CFG_TR_DX_ALARM_BG_CLR, ENCODINGS, COLOR_MAP, CLI_TYP_DIGI, CLI_TYP_PIPE, CLI_TYP_BOX, \
-    CLI_TYP_TASK_FWD
-from cfg.logger_config import logger
+from cfg.constant import CFG_TR_DX_ALARM_BG_CLR, ENCODINGS, COLOR_MAP
 from cfg.popt_config import POPT_CFG
-from fnc.str_fnc import conv_time_DE_str, get_time_delta, get_kb_str_fm_bytes, get_strTab
-from gui.guiMain import conn_icons
+from fnc.str_fnc import get_time_delta, get_kb_str_fm_bytes, get_strTab
+from gui.guiMH.mh_facade import ConnHistSource
 from gui.gui_classes.conn_hist_model import ConnHistFeed, SIDE_MAX_ROWS, side_row, image_key
 from gui.gui_classes.guiCL_tables import BoundedTree, feed_rows
 from gui.gui_classes.guiCL_row_menu import RowMenu, open_userdb, station_monitor_entry
-from gui.gui_classes.table_models import traces_change_key, side_mh_key, trace_rows
+from gui.gui_classes.table_models import connect_rows, side_mh_rows, trace_rows
 from gui.schema.frame import SystemSchemaFrame
 from gui.guiMain.mon_filter_model import describe
 from gui.gui_classes.guiCL_tooltip import TabTip
@@ -24,34 +22,14 @@ from gui.guiMain.frames.side_pages import FIXED, GROUP_KEY, GROUP_SHORT, PAGES, 
 from gui.prp.guiPRP_control import PRP_ControlFrame
 from gui.routing.status_view import RoutingStatusView
 from gui.guiMain.ui_access import (channel_row, channel_state, core_call, core_call_then, core_query,
-                                   gui_cfg_merge, has_query, snapshot)
-from gui.bbs_gui.bbs_status_view import BBSStatusView, run_action as bbs_run_action
+                                   gui_cfg_merge, snapshot)
+from gui.bbs_gui.bbs_status_view import BBSStatusView
 from gui.boxmail.hook import tick as boxmail_tick
 from gui.boxmail.view import BoxMailView
 from gui.aprs.aprs_side_view import APRSMsgSideView
 from sound.popt_sound import SOUND
 
 
-
-def connection_rows(port_handler) -> list:
-    """ [(key, conn)] of the side tab 'Connects', by channel. Channel 0 is no channel (CORE-53): many connections
-        can have it at once (uplink of a local link, not yet assigned) - each gets a row of its own, keyed
-        '0:<id>'; get_all_connections(with_null=True) held only one of them. Falls back to that dict without
-        ConnectionManager.all_connections (older core). """
-    cm = getattr(port_handler, 'connection_manager', None)
-    every = getattr(cm, 'all_connections', None)
-    if not callable(every):
-        return sorted(port_handler.get_all_connections(with_null=True).items(), key=lambda kv: kv[0])
-    rows, used = [], set()
-    for conn in every():
-        try:
-            ch = int(getattr(conn, 'ch_index', 0) or 0)
-        except (TypeError, ValueError):
-            ch = 0
-        key = ch if ch > 0 and ch not in used else f'{ch}:{id(conn)}'
-        used.add(key)
-        rows.append((ch, str(key), key, conn))
-    return [(key, conn) for _ch, _s, key, conn in sorted(rows, key=lambda r: (r[0], r[1]))]
 
 class SideTabbedFrame:
     def __init__(self, main_cl, frame, plot_frame=None, path_frame=None):
@@ -73,22 +51,21 @@ class SideTabbedFrame:
             style=TAB_STYLE,
         )
         self._tabControl.bind('<<NotebookTabChanged>>', self.on_ch_stat_change)
-        port_handler    = self._root_class.get_PH_mainGUI()
         ##########################################
         # Vars
         self._ch_is_disc  = True
         # M
         self._tree_data   = []
-        self._last_mh_ent = []
-        self._last_mh_key = None        # side_mh_key(): the entries change in place (PRIO 28)
+        self._last_mh_key = None        # (shown rows, DX alarm on): the table is rebuilt only on a change
         self._mh_iid_map  = {}  # Map: unique_key (z.B. call-port) -> Treeview IID
         # Tracer Tab
         self._trace_tree_data       = []
-        self._trace_tree_data_old   = None     # change key (table_models.traces_change_key)
         # Connect Tab
         self._connects_iid_map  = {}  # Map: ch_id -> Treeview IID
         # Connect History (G3: display limit, reset detection – conn_hist_model)
         self._conn_hist_feed = ConnHistFeed(SIDE_MAX_ROWS)
+        # GUI-177: the connect history over the query mh.conn_hist (sequence numbers, only new entries)
+        self._conn_hist_src = ConnHistSource(lambda name, **args: core_query(self._root_class, name, **args))
         ##########################################
         # GUI Vars
         self._max_frame_var  = tk.StringVar( frame, value='1')
@@ -169,8 +146,7 @@ class SideTabbedFrame:
         ################################################
         self._prp_control = PRP_ControlFrame(
             tab_prp,
-            main_gui=self._root_class,
-            get_conn=self._root_class.get_conn,
+            main_gui=self._root_class,          # R56 2b: the link of the channel from prp.chan_states
             frame_title='PRP',
             polling_fallback=True,
         )
@@ -251,7 +227,7 @@ class SideTabbedFrame:
         for x in list(dict(pid.pac_types).keys()):
             pid.pac_types[int(x)]()
             pid_vals.append(f"{str(hex(int(x))).upper()}>{pid.flag}")
-        port_vals = [str(x) for x in list(port_handler.get_all_ports().keys())] or ['0']
+        port_vals = self._port_ids() or ['0']
         # TX (UI) in three rows (was placed down to y~140), side_monitor.py
         build_mon_tx(mon_nb, self, pid_vals, port_vals)
         # =============================================
@@ -504,21 +480,20 @@ class SideTabbedFrame:
     def _chk_sprech_on(self):
         self._root_class.chk_master_sprech_on()
 
+    def _port_ids(self) -> list:
+        """ the port ids as text, ascending (snapshot ports, GUI-177); [] without an answer """
+        ports = snapshot(self._root_class, 'ports') or {}
+        return [str(x) for x in sorted(int(k) for k in ports)]      # int keys here, str keys after JSON
+
     def _chk_mon_port(self, event=None):
-        port_handler = self._root_class.get_PH_mainGUI()
-        port_id = int(self._root_class.mon_port_var.get())
-        vals = port_handler.api.get_stat_calls_fm_port(port_id)
+        try:
+            port_id = int(self._root_class.mon_port_var.get())
+        except (TypeError, ValueError, TclError):
+            return
+        vals = core_query(self._root_class, 'port_calls', port_id=port_id) or []    # GUI-177
         if vals:
             self._root_class.mon_call_var.set(vals[0])
         self._mon_call_ent.configure(values=vals)
-
-    """
-    def _chk_mon_port_filter(self):
-        port_handler = self._root_class.get_PH_mainGUI()
-        all_ports = port_handler.ax25_ports
-        for port_id in all_ports:
-            all_ports[port_id].monitor_out = self._root_class.mon_port_on_vars[port_id].get()
-    """
 
     def update_mon_filter_info(self):
         """G4: show the monitor filter state (after load, dialog, toggle)."""
@@ -536,9 +511,8 @@ class SideTabbedFrame:
         self._root_class.set_mon_filter(cfg)
 
     def update_mon_port_id(self):
-        port_handler = self._root_class.get_PH_mainGUI()
-        if port_handler.get_all_ports().keys():
-            vals = [str(x) for x in list(port_handler.get_all_ports().keys())]
+        vals = self._port_ids()
+        if vals:
             self._mon_call_ent.configure(values=vals)
 
     def _set_t2(self, event):
@@ -585,49 +559,26 @@ class SideTabbedFrame:
         return ret
 
     def _update_routing_status(self):
-        """Routing tab: published engine snapshot, no lock in the Tk thread."""
-        if has_query('routing.status'):
-            # S2 (area module of DEV-NetRom): the last published parts as plain data; None: not yet (or no engine)
-            snap = core_query(self._root_class, 'routing.status')
-            if snap is not None:
-                self._routing_status.update_snapshot(snap)
-            return False
-        engine = self._root_class.get_PH_mainGUI().get_routing_engine()
-        if engine is None:
-            self._routing_status.update_snapshot(None)
-            return False
-        engine.want_snapshot('status', 'peers', 'circuits', 'ip', 'traffic')
-        snap = engine.latest_snapshot()
-        if snap is None or not {'status', 'peers'} <= snap['parts']:
-            return False
-        self._routing_status.update_snapshot(snap)
+        """Routing tab: the last published parts as plain data (query routing.status of DEV-NetRom); None: not
+        yet published (or no engine) - the view stays"""
+        snap = core_query(self._root_class, 'routing.status')
+        if snap is not None:
+            self._routing_status.update_snapshot(snap)
         return False
 
-    def _get_bbs(self):
-        get_bbs = getattr(self._root_class.get_PH_mainGUI(), 'get_bbs', None)
-        return get_bbs() if callable(get_bbs) else None
-
     def _update_bbs_status(self):
-        """BBS tab: BBS.get_status_snapshot() reads memory only (cached 1 s), no DB in the Tk thread."""
-        if has_query('bbs.state'):
-            # S2 (area module of DEV-BBS): snapshot bbs.state, {'on': False} when the BBS is off
-            snap = snapshot(self._root_class, 'bbs.state')
-            if snap is not None:        # None: no answer (no client, refused) - keep the view
-                self._bbs_status.update_snapshot(snap if snap.get('on') else None)
-            return False
-        bbs = self._get_bbs()
-        self._bbs_status.update_snapshot(bbs.get_status_snapshot() if bbs is not None else None)
+        """BBS tab: snapshot bbs.state of DEV-BBS (memory only, no DB in the Tk thread), {'on': False} when the BBS
+        is off"""
+        snap = snapshot(self._root_class, 'bbs.state')
+        if snap is not None:        # None: no answer (no client, refused) - keep the view
+            self._bbs_status.update_snapshot(snap if snap.get('on') else None)
         return False
 
     def _bbs_action(self, action: str, call: str):
-        """Right-click on a partner: forward now / block / release (as the FWD queue window does)."""
-        if has_query('bbs.state'):
-            # S2: command bbs.action, the view follows when the core ran it
-            core_call_then(self._root_class, 'bbs.action', lambda _ok, _err: self._update_bbs_status(),
-                           action=action, call=call)
-            return
-        if bbs_run_action(self._get_bbs(), action, call):
-            self._update_bbs_status()
+        """Right-click on a partner: forward now / block / release (as the FWD queue window does); command
+        bbs.action, the view follows when the core ran it"""
+        core_call_then(self._root_class, 'bbs.action', lambda _ok, _err: self._update_bbs_status(),
+                       action=action, call=call)
 
     def _open_bbs(self, area: str, key: str):
         """Click on a line: new mail and hold -> message center at that folder (PRIO 86), partner -> FWD queue
@@ -691,10 +642,8 @@ class SideTabbedFrame:
         # self._main_win.open_be_tracer_win()
 
     def _tracer_send(self):
-        ais = self._root_class.get_PH_mainGUI().get_aprs_ais()
-        if ais is None:         # APRS init failed (DEV-Core STARTREIHENFOLGE P4): nothing to send
-            return
-        ais.tracer_sendit()
+        """ one tracer beacon now (command aprs.tracer_send of DEV-APRS; without APRS the core refuses it) """
+        core_call(self._root_class, 'aprs.tracer_send')
 
     # MH
 
@@ -747,71 +696,28 @@ class SideTabbedFrame:
     ##########################################################
     # Connects
     def _update_connects(self):
+        """ one row per connection, also every one on channel 0 (snapshot connections, CORE-53 / GUI-177) """
         self._update_conn_his()
-        port_handler = self._root_class.get_PH_mainGUI()
-        rows = connection_rows(port_handler)    # CORE-53: every connection on channel 0, not just one of them
-        connects = dict(rows)
-        current_chids = set(connects.keys())  # Set für schnelle Checks
-
-        # Entferne Einträge, die nicht mehr existieren
-        for ch_id in list(self._connects_iid_map.keys()):
-            if ch_id not in current_chids:
-                self._connects_tree.delete(self._connects_iid_map[ch_id])
-                del self._connects_iid_map[ch_id]
-
-        # Update oder füge neue Einträge hinzu (sortiert)
-        ch_list = [key for key, _conn in rows]
-        for ch_id in ch_list:
-            conn        = connects[ch_id]
-            timer       = datetime.now() - conn.time_start
-            timer       = str(timer).split('.')[0]
-            typ         = conn.cli_type
-            bell        = conn.noty_bell
-            ent_call    = str(conn.to_call_str)
-            if typ == CLI_TYP_BOX:
-                if POPT_CFG.get_BBS_FWD_cfg(ent_call.split('-')[0]):
-                    typ = CLI_TYP_TASK_FWD
-
-            is_digi = False
-            if conn.is_link:
-                is_digi = True
-                if hasattr(conn.LINK_Connection, 'to_call_str'):
-                    typ = f'DIGI {conn.LINK_Connection.to_call_str}'
-                else:
-                    typ = CLI_TYP_DIGI
-            if conn.pipe:
-                typ = CLI_TYP_PIPE
-            ent = [
-                int(conn.ch_index),
-                ent_call,
-                str(conn.my_call_str),
-                int(conn.port_id),
-                str(typ),
-                timer,
-            ]
-            if is_digi:
-                typ = CLI_TYP_DIGI
-            image = self._conn_typ_icon_tab.get(conn_icons.side_icon_key(typ, conn), None)   # GUI-91
-            tags  = ('bell',) if bell else ()
-
-            if ch_id in self._connects_iid_map:
-                # Bestehenden Eintrag aktualisieren (nur nötige Daten: typ, timer, aber für Konsistenz alle)
-                iid = self._connects_iid_map[ch_id]
-                if image:
-                    self._connects_tree.item(iid, values=ent, tags=tags, image=image)
-                else:
-                    self._connects_tree.item(iid, values=ent, tags=tags)
+        snap = snapshot(self._root_class, 'connections')
+        if snap is None:            # no answer (no client, refused): keep the table
+            return
+        rows = connect_rows(snap)
+        current = {key for key, _v, _i, _b in rows}
+        for key in list(self._connects_iid_map):
+            if key not in current:
+                self._connects_tree.delete(self._connects_iid_map.pop(key))
+        for key, values, icon_key, bell in rows:
+            image = self._conn_typ_icon_tab.get(icon_key, None)      # GUI-91
+            opts = dict(values=list(values), tags=('bell',) if bell else ())
+            if image:
+                opts['image'] = image
+            if key in self._connects_iid_map:
+                self._connects_tree.item(self._connects_iid_map[key], **opts)
             else:
-                # Neuen Eintrag hinzufügen
-                if image:
-                    iid = self._connects_tree.insert('', 'end', values=ent, tags=tags, image=image)
-                else:
-                    iid = self._connects_tree.insert('', 'end', values=ent, tags=tags)
-
-                self._connects_iid_map[ch_id] = iid
+                self._connects_iid_map[key] = self._connects_tree.insert('', 'end', **opts)
 
     def _update_conn_his(self):
-        rebuild, entries = self._conn_hist_feed.poll(self._get_mh())
+        rebuild, entries = self._conn_hist_feed.poll(self._conn_hist_src)
         rows = feed_rows(entries, side_row, self._conn_typ_icon_tab, image_key)
         if rebuild:
             self._conn_his_rows.fill(rows)
@@ -824,98 +730,41 @@ class SideTabbedFrame:
     def _update_tree(self):
         for i in self._tree.get_children():
             self._tree.delete(i)
-        mh = self._get_mh()
-        for ret_ent in self._tree_data:
-            if ret_ent[1] and mh.dx_alarm_trigger:
-                self._tree.insert('', 'end', values=ret_ent[0], tags=('dx_alarm',))
+        alarm_on = bool(getattr(self._root_class, 'dx_alarm_on', False))
+        for values, dx_alarm in self._tree_data:
+            if dx_alarm and alarm_on:
+                self._tree.insert('', 'end', values=values, tags=('dx_alarm',))
             else:
-                self._tree.insert('', 'end', values=ret_ent[0], )
+                self._tree.insert('', 'end', values=values, )
 
-    def _format_tree_ent(self):
-        self._tree_data = []
-        mh = self._get_mh()
-        for k in self._last_mh_ent:
-            # ent: MyHeard
-            ent = k
-            route = ent.route
-            dx_alarm = mh.is_dx_alarm_f_call(ent.own_call)
-
-            self._tree_data.append(
-                ((
-                     f"{conv_time_DE_str(ent.last_seen).split(' ')[1]}",
-                     f'{ent.own_call}',
-                     f'{ent.distance}',
-                     f'{ent.port}',
-                     f'{ent.pac_n}',
-                     ' '.join(route),
-                 ), dx_alarm)
-            )
-
-    def _update_side_mh(self):
-        mh = self._get_mh()
-        mh_ent = list(mh.output_sort_entr(20))
-        key = side_mh_key(mh_ent)
-        if key != self._last_mh_key:
+    def _update_side_mh(self, force=False):
+        """ the 20 stations heard last (snapshot mh_recent, GUI-177); a station marks red while the DX alarm is on
+            (the window's flag from the alarm events, as MHList.dx_alarm_trigger) """
+        rows = snapshot(self._root_class, 'mh_recent')
+        if rows is None:            # no answer (no client, refused): keep the table
+            return
+        data = side_mh_rows(rows)
+        key = (tuple(data), bool(getattr(self._root_class, 'dx_alarm_on', False)))
+        if force or key != self._last_mh_key:
             self._last_mh_key = key
-            self._last_mh_ent = mh_ent
-            self._format_tree_ent()
+            self._tree_data = data
             self._update_tree()
 
     def reset_dx_alarm(self):
-        mh = self._get_mh()
-        mh_ent = list(mh.output_sort_entr(20))
-        self._last_mh_ent = mh_ent
-        self._format_tree_ent()
-        self._update_tree()
+        self._update_side_mh(force=True)
 
-    ############################################################
-    # Tracer
     def _update_side_trace(self):
         self._format_trace_tree_data()
         # self._update_trace_tree()
 
     def _format_trace_tree_data(self):
-        if has_query('aprs.traces'):
-            # S2 (area module of DEV-APRS): the newest trace per station, newest first
-            snap = snapshot(self._root_class, 'aprs.traces')
-            if snap is None:            # no answer (no client, refused): keep the table, as without APRS
-                return
-            rows = trace_rows(snap)
-            if rows != self._trace_tree_data:
-                self._trace_tree_data = rows
-                self._update_trace_tree()
+        """ the newest trace per station, newest first (snapshot aprs.traces of DEV-APRS) """
+        snap = snapshot(self._root_class, 'aprs.traces')
+        if snap is None:            # no answer (no client, refused): keep the table, as without APRS
             return
-        ais = self._root_class.get_PH_mainGUI().get_aprs_ais()
-        if ais is None:         # APRS init failed (DEV-Core STARTREIHENFOLGE P4): no traces
-            return
-        traces: dict = dict(ais.tracer_traces_get())
-        change_key = traces_change_key(traces)
-        if self._trace_tree_data_old != change_key:
-            self._trace_tree_data_old = change_key
-            self._trace_tree_data = []
-            for k in traces.keys():
-                pack: dict = traces[k][-1]
-                rx_time = pack.get('rx_time', datetime.now())
-                delta = datetime.now() - rx_time
-                if not delta.days:
-                    if rx_time:
-                        rx_time = rx_time.strftime('%H:%M:%S')
-                    path = pack.get('path', [])
-                    call = pack.get('call', '')
-                    if call:
-                        path = ', '.join(path)
-                        port_id = pack.get('port_id', -1)
-                        # rtt = pack.get('rtt', 0)
-                        # loc = pack.get('locator', '')
-                        dist = pack.get('distance', 0)
-
-                        self._trace_tree_data.append((
-                            rx_time,
-                            call,
-                            port_id,
-                            dist,
-                            path,
-                        ))
+        rows = trace_rows(snap)
+        if rows != self._trace_tree_data:
+            self._trace_tree_data = rows
             self._update_trace_tree()
 
     def _update_trace_tree(self):
@@ -1226,11 +1075,3 @@ class SideTabbedFrame:
         page = page_of(tab_id)
         if page is not None:
             self.select_page(shown_page(page, self._hidden))
-
-    def _get_mh(self):
-        try:
-            port_handler = self._root_class.get_PH_mainGUI()
-            return port_handler.get_MH
-        except Exception as ex:
-            logger.error(ex)
-            return None

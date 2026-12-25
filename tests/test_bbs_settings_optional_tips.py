@@ -10,6 +10,7 @@ from tkinter import ttk
 
 from cfg.default_config import getNew_BBS_cfg
 from tests.test_bbs_settings_bs3 import _partner, _tk_root
+from bbs_settings_link import DirectLink
 
 
 class OptionalTipsTest(unittest.TestCase):
@@ -39,7 +40,8 @@ class OptionalTipsTest(unittest.TestCase):
     def test_general_tab_opens_without_string_warnings(self):
         from gui.bbs_gui.bbs_settings.guiBBS_General_Settings import BBSGeneralSettings
         self._no_string_warnings(lambda: BBSGeneralSettings(
-            ttk.Notebook(self.root), SimpleNamespace(get_root_pms_cfg=lambda: self.cfg, get_root_bbs_obj=lambda: None)))
+            ttk.Notebook(self.root),
+            SimpleNamespace(get_root_pms_cfg=lambda: self.cfg, get_bbs_link=lambda: DirectLink(None))))
 
     def test_get_optional(self):
         from gui.bbs_gui.bbs_settings.guiBBS_Routing_Settings import BBSRoutingSettings

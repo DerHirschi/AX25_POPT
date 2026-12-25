@@ -30,6 +30,7 @@ from gui.gui_classes.guiCL_info import info_icon
 from gui.gui_classes.guiCL_popup import popup_menu
 from gui.gui_classes.guiCL_tooltip import Tooltip
 from gui.settings.guiStationTextTab import StationTextTab
+from gui import fonts
 
 
 class StatSetTab:
@@ -211,7 +212,7 @@ class StatSetTab:
 
         c_text_frame = ttk.Frame(tab_ctext)
         c_text_frame.pack(padx=50, pady=10, fill='y', expand=True)
-        self._c_text_ent = tk.Text(c_text_frame, font=("Courier", 12))
+        self._c_text_ent = tk.Text(c_text_frame, font=fonts.mono(c_text_frame, 12))
         self._c_text_ent.configure(width=80, height=17)
         self._c_text_ent.pack(fill='y', expand=True)
         self._c_text_ent.insert(tk.END, c_text)
@@ -228,7 +229,7 @@ class StatSetTab:
 
         b_text_frame = ttk.Frame(tab_byetext)
         b_text_frame.pack(padx=50, pady=10, fill='y', expand=True)
-        self._bye_text_ent = tk.Text(b_text_frame, font=("Courier", 12))
+        self._bye_text_ent = tk.Text(b_text_frame, font=fonts.mono(b_text_frame, 12))
         self._bye_text_ent.configure(width=80, height=17)
         self._bye_text_ent.pack(fill='y', expand=True)
         self._bye_text_ent.insert(tk.END, b_text)
@@ -244,7 +245,7 @@ class StatSetTab:
 
         i_text_frame = ttk.Frame(tab_infotext)
         i_text_frame.pack(padx=50, pady=10, fill='y', expand=True)
-        self._info_text_ent = tk.scrolledtext.ScrolledText(i_text_frame, font=("Courier", 12))
+        self._info_text_ent = tk.scrolledtext.ScrolledText(i_text_frame, font=fonts.mono(i_text_frame, 12))
         self._info_text_ent.configure(width=80 , height=17)
         self._info_text_ent.pack(fill='y', expand=True)
         self._info_text_ent.insert(tk.END, i_text)
@@ -260,7 +261,7 @@ class StatSetTab:
 
         li_text_frame = ttk.Frame(tab_loinfotext)
         li_text_frame.pack(padx=50, pady=10, fill='y', expand=True)
-        self._long_info_text_ent = tk.scrolledtext.ScrolledText(li_text_frame, font=("Courier", 12))
+        self._long_info_text_ent = tk.scrolledtext.ScrolledText(li_text_frame, font=fonts.mono(li_text_frame, 12))
         self._long_info_text_ent.configure(width=80, height=17)
         self._long_info_text_ent.pack(fill='y', expand=True)
         self._long_info_text_ent.insert(tk.END, li_text)
@@ -276,7 +277,7 @@ class StatSetTab:
 
         a_text_frame = ttk.Frame(tab_akttext)
         a_text_frame.pack(padx=50, pady=10, fill='y', expand=True)
-        self._akt_info_text_ent = tk.scrolledtext.ScrolledText(a_text_frame, font=("Courier", 12))
+        self._akt_info_text_ent = tk.scrolledtext.ScrolledText(a_text_frame, font=fonts.mono(a_text_frame, 12))
         self._akt_info_text_ent.configure(width=80, height=17)
         self._akt_info_text_ent.pack(fill='y', expand=True)
         self._akt_info_text_ent.insert(tk.END, a_text)
@@ -293,7 +294,7 @@ class StatSetTab:
         u_text_frame.pack(padx=50, pady=10)
         ttk.Label(u_text_frame, text=self._getTabStr('stx_unknown_hint'), wraplength=700,
                   justify='left').pack(anchor='w', pady=(0, 5))
-        self._unknown_text_ent = tk.scrolledtext.ScrolledText(u_text_frame, font=("Courier", 12))
+        self._unknown_text_ent = tk.scrolledtext.ScrolledText(u_text_frame, font=fonts.mono(u_text_frame, 12))
         self._unknown_text_ent.configure(width=80, height=8)
         self._unknown_text_ent.pack()
         self._unknown_text_ent.insert(tk.END, u_text)

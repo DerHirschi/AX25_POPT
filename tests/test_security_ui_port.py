@@ -1,4 +1,5 @@
-""" core/security/security_ui_port.py: security.lines for the system schema without language (KOORDINATION>SECURITY-117).
+""" core/security/security_ui_port.py: security.lines for the system schema without language (KOORDINATION>SECURITY-117)
+and the snapshot security.icon of the main window's status icon (KOORDINATION>SECURITY-124).
 Addresses RFC 5737 / 0.0.0.0, ports 10093+. """
 import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
 
@@ -14,7 +15,7 @@ from core.ui_port.client import NetSession
 from core.ui_port.plain import thaw
 from gui.security import model
 from test_security_schema import IP_A, IP_B, SchemaCase
-from test_ui_port_s2_facade import fake_core
+from test_ui_port_s2_facade import fake_core, tasker_round
 from ui_port_area_check import AreaContract
 
 SNAP = {'status': {'running': True, 'enabled': True, 'calls': 0, 'events_1h': 3, 'bans': 1,
@@ -24,11 +25,15 @@ SNAP = {'status': {'running': True, 'enabled': True, 'calls': 0, 'events_1h': 3,
         'bans': [{'key': IP_A, 'start': 50.0, 'service': 'axip'}], 'alerts': [], 'events': []}
 
 
-def sec_core(snap=None, cfg=None, security=True):
+STATE = {'enabled': True, 'level': 'warn', 'notices_open': 2, 'notices_alarm': 0, 'bans': 1, 'generation': 7}
+
+
+def sec_core(snap=None, cfg=None, security=True, state=None):
     core = fake_core()
     if security:
         engine = SimpleNamespace(cfg=cfg if cfg is not None else getNew_security_cfg())
         core.get_security = lambda: SimpleNamespace(snapshot=lambda: snap if snap is not None else SNAP,
+                                                    state=lambda: dict(state if state is not None else STATE),
                                                     engine=engine)
     return core
 
@@ -95,6 +100,78 @@ class TestLinesFake(Base):
         core.get_security = lambda: SimpleNamespace(snapshot=lambda: 1 / 0, engine=None)
         with self.assertRaises(ZeroDivisionError):
             self.ask(core)
+
+
+class TestIcon(Base):
+    def icon(self, core, role='operator'):
+        self.addCleanup(core.ui_jobs.stop, 2.0)
+        core.ui_tasker_thread = threading.current_thread()
+        tasker_round(core)                      # a snapshot is built in the core round
+        return thaw(LocalClient(core, role=role).query('security.icon'))
+
+    def test_shape_role_local_only(self):
+        q = QUERIES['security.icon']
+        self.assertEqual((q.kind, q.role, q.local_only), ('snapshot', 'operator', True))
+        self.assertEqual(self.icon(sec_core()), {'active': True, 'level': 'warn', 'notices_open': 2})
+        core = sec_core()
+        self.addCleanup(core.ui_jobs.stop, 2.0)
+        core.ui_tasker_thread = threading.current_thread()
+        with self.assertRaises(QueryRefused):
+            LocalClient(core, role='viewer').query('security.icon')
+        with self.assertRaises(QueryRefused):
+            NetSession(core, 'admin').query('security.icon')
+
+    def test_no_address_no_call_small(self):
+        got = self.icon(sec_core())
+        self.assertEqual(set(got), {'active', 'level', 'notices_open'})
+        text = json.dumps(got)
+        for raw in ('192.0.2.5', '10093', IP_A, 'axip'):
+            self.assertNotIn(raw, text)
+
+    def test_levels(self):
+        for level in ('ok', 'warn', 'alarm', 'off'):
+            with self.subTest(level):
+                self.assertEqual(self.icon(sec_core(state=dict(STATE, level=level)))['level'], level)
+
+    def test_never_ok_for_what_cannot_be_read(self):
+        """ B-0318: no system, not running, switched off, an unknown level or garbage: 'off', never 'ok' """
+        stopped = dict(SNAP, status=dict(SNAP['status'], running=False))
+        disabled = dict(SNAP, status=dict(SNAP['status'], enabled=False))
+        ok = dict(STATE, level='ok')
+        cases = {'no system': sec_core(security=False), 'no snapshot': sec_core(snap={}, state=ok),
+                 'not running': sec_core(snap=stopped, state=ok), 'switched off': sec_core(snap=disabled, state=ok),
+                 'unknown level': sec_core(state=dict(STATE, level='none')),
+                 'garbage': sec_core(state=dict(STATE, level=None, notices_open='x'))}
+        for name, core in cases.items():
+            with self.subTest(name):
+                got = self.icon(core)
+                self.assertEqual(got['level'], 'off')
+                self.assertGreaterEqual(got['notices_open'], 0)
+        self.assertFalse(self.icon(sec_core(security=False))['active'])
+
+    def test_state_error_is_no_answer(self):
+        """ B-0318: a failing source is not shown as calm (the snapshot keeps its last value) """
+        from core.ui_port.queries import QUERIES as Q
+        core = fake_core()
+        core.get_security = lambda: SimpleNamespace(snapshot=lambda: SNAP, state=lambda: 1 / 0)
+        with self.assertRaises(ZeroDivisionError):
+            Q['security.icon'].fnc(core)
+
+
+class TestIconRealEngine(SchemaCase):
+    """ gegenprobe: the snapshot follows the engine - ok, warn after a notice, alarm after an alarm notice """
+    def icon(self):
+        self.snap()
+        api = SimpleNamespace(state=self.eng.state, snapshot=lambda: self.eng.snapshot_data)
+        core = SimpleNamespace(get_security=lambda: api)
+        return QUERIES['security.icon'].fnc(core)
+
+    def test_follows_the_engine(self):
+        self.assertEqual(self.icon(), {'active': True, 'level': 'ok', 'notices_open': 0})
+        self.eng.notice('setup', 'hunt_test', text='x', severity='warn')
+        self.assertEqual(self.icon(), {'active': True, 'level': 'warn', 'notices_open': 1})
+        self.eng.notice('setup', 'hunt_test2', text='y', severity='alarm')
+        self.assertEqual(self.icon(), {'active': True, 'level': 'alarm', 'notices_open': 2})
 
 
 class TestLinesRealEngine(SchemaCase):

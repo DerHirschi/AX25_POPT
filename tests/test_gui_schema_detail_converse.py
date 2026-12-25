@@ -10,6 +10,7 @@ from unittest import mock
 from fnc.str_fnc import get_strTab
 from gui.schema import detail_converse as dv
 from gui.schema.detail_view import ACTIVE, ERROR, WARN
+from test_gui_schema_detail_mcast import facade
 
 ROWS = [{'name': 'md2xyz', 'call': 'MD2XYZ-3', 'mode': 'l2', 'port_id': 1, 'via': [], 'state': 'up',
          'locked': False, 'reason': ''},
@@ -75,6 +76,7 @@ class TestModel(unittest.TestCase):
 
 @unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
 class TestWindow(unittest.TestCase):
+    """ over the facade (GUI-2-68): the slow query answers here at once """
     def test_read_in_background_and_draw(self):
         import tkinter as tk
         from gui.schema.detail_win import ConverseDetailWin
@@ -85,13 +87,13 @@ class TestWindow(unittest.TestCase):
         conv.snapshot.return_value = {'links': LINKS, 'dests': DESTS}
         conv.link_rows.return_value = ROWS
         manager = NS(schema_detail_converse=None)
-        root_win = NS(main_win=root, toplevel_manager=manager, style=None,
-                      get_PH_mainGUI=lambda: NS(get_loConverse=lambda: conv))
+        root_win = NS(main_win=root, toplevel_manager=manager, style=None)     # no core: schema.converse
+        asked = []
+        patch = mock.patch('gui.schema.detail_win.core_query_then', facade(NS(get_loConverse=lambda: conv), asked))
+        patch.start()
         try:
-            with mock.patch('gui.schema.sources.Background._thread', lambda self, target: target()):
-                win = ConverseDetailWin(root_win)
+            win = ConverseDetailWin(root_win)
             self.assertIs(manager.schema_detail_converse, win)
-            self.assertEqual(win._read()['hostname'], 'test01')
             # the picture needs a canvas with its size: wait for the window manager instead of a fixed time
             # (on a busy host one update() was sometimes not enough - flaky, KOORDINATION>CONVERSE-34)
             deadline = time.monotonic() + 10.0
@@ -107,9 +109,11 @@ class TestWindow(unittest.TestCase):
             win.tasker()                    # ... and the picture follows
             win.frame.redraw(force=True)          # drawn at the size the canvas has now
             self.assertTrue(win.frame.canvas.find_withtag('n:p:md2xyz'))
+            self.assertEqual(set(asked), {'schema.converse'})
             win.destroy_win()
             self.assertIsNone(manager.schema_detail_converse)
         finally:
+            patch.stop()
             root.destroy()
 
 

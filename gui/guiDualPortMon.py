@@ -3,7 +3,7 @@ import tkinter as tk
 from tkinter import ttk, TclError, Menu
 
 from ax25.ax25_util.ax25monitor import monitor_frame_inp
-from cfg.constant import FONT, PARAM_MAX_MON_LEN
+from cfg.constant import PARAM_MAX_MON_LEN
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
@@ -12,6 +12,7 @@ from fnc.str_fnc import tk_filter_bad_chars, get_strTab
 from gui.gui_classes.guiCL_autoscroll import AutoScroll
 from gui.gui_classes.autoscroll_model import count_lines
 from gui.guiToplevelBase import PoPTToplevel
+from gui import fonts
 
 DP_MAX_LINES = PARAM_MAX_MON_LEN    # lines per text widget (like the main monitor)
 # R46: frame pairs formatted per tick (0.25 s). A tab that was not shown collects up to GROUP_MON_MAX pairs in the
@@ -65,7 +66,7 @@ class DP_MonitorTab(ttk.Frame):
         pw_pn.pack(fill=tk.BOTH, expand=True)
         self._scroll_l = ttk.Scrollbar(frame_l, command=self.sync_scroll)
         self._primPort_text = tk.Text(frame_l,
-                                      font=(FONT, self._text_size),
+                                      font=fonts.mono(self, self._text_size),
                                       bd=0,
                                       height=3,
                                       width=10,
@@ -82,7 +83,7 @@ class DP_MonitorTab(ttk.Frame):
 
         self._scroll_r = ttk.Scrollbar(frame_r, command=self.sync_scroll)
         self._secPort_text = tk.Text(frame_r,
-                                     font=(FONT, self._text_size),
+                                     font=fonts.mono(self, self._text_size),
                                      bd=0,
                                      height=3,
                                      width=10,
@@ -109,14 +110,14 @@ class DP_MonitorTab(ttk.Frame):
     def increase_textsize(self):
         self._text_size += 1
         self._text_size = max(self._text_size, 3)
-        self._primPort_text.configure(font=(FONT, self._text_size), )
-        self._secPort_text.configure(font=(FONT, self._text_size), )
+        self._primPort_text.configure(font=fonts.mono(self, self._text_size), )
+        self._secPort_text.configure(font=fonts.mono(self, self._text_size), )
 
     def decrease_textsize(self):
         self._text_size -= 1
         self._text_size = max(self._text_size, 3)
-        self._primPort_text.configure(font=(FONT, self._text_size), )
-        self._secPort_text.configure(font=(FONT, self._text_size), )
+        self._primPort_text.configure(font=fonts.mono(self, self._text_size), )
+        self._secPort_text.configure(font=fonts.mono(self, self._text_size), )
 
     def sync_scroll(self, *args):
         """ https://stackoverflow.com/questions/74635102/tkinter-how-can-i-sync-two-scrollbars-with-two-text-widgets-to-mirrow-each-o """

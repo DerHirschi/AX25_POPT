@@ -4,7 +4,8 @@ GUI-2>KOORDINATION-118): what the MH window, its plots and the DAMA window read 
 
     query   mh.list(sort, reverse, port_id, offset, limit)   operator  one page of the MH list, plain rows with the
                                                                        UserDB and APRS fields of the window
-    query   mh.axip(port_id)                                 admin     AXIP address and fail counter per station
+    query   mh.axip(port_id)                                 admin     AXIP address and fail counter per station,
+                                                                       direct (route empty), last_seen (epoch/None)
                                                                        (the leak scan counts axip* as address)
     query   mh.conn_hist(since)                              operator  connection history as a stream (sequence)
     query   mh.dx_alarm_history                              operator  the DX alarm list (CLI DX list)
@@ -202,7 +203,8 @@ def _list(core, sort, reverse, port_id, offset, limit):
 
 @query('mh.axip', role='admin', local_only=True, args={'port_id': (int, ANY_PORT)})
 def _axip(core, port_id):
-    """ AXIP address and fail counter of the stations heard over AXIP: [{call, port_id, addr, fail}] """
+    """ AXIP address and fail counter of the stations heard over AXIP: [{call, port_id, addr, fail, direct,
+        last_seen}]; direct: heard without digipeaters (route empty), last_seen epoch or None (BBS-116) """
     _port_ok(port_id)
     mh = _mh(core)
     out = []
@@ -211,7 +213,9 @@ def _axip(core, port_id):
         if not addr or not addr[0]:
             continue
         out.append({'call': _text(getattr(ent, 'own_call', '')), 'port_id': int(_num(getattr(ent, 'port_id', 0))),
-                    'addr': [_text(addr[0]), int(_num(addr[1]))], 'fail': int(_num(getattr(ent, 'axip_fail', 0)))})
+                    'addr': [_text(addr[0]), int(_num(addr[1]))], 'fail': int(_num(getattr(ent, 'axip_fail', 0))),
+                    'direct': not (getattr(ent, 'route', None) or []),
+                    'last_seen': _epoch(getattr(ent, 'last_seen', None))})
         if len(out) >= LIST_MAX:
             break
     return out

@@ -11,7 +11,7 @@ import threading
 import tkinter as tk
 from tkinter import ttk
 
-from cfg.constant import ONE_WIRE_MAP, FONT
+from cfg.constant import ONE_WIRE_MAP
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from gui.settings.cfg_write import cfg_tx
@@ -20,6 +20,7 @@ from fnc.one_wire_fnc import is_1wire_device, get_all_1wire_paths, get_1wire_tem
 from gui.settings import onewire_model as model
 from gui.settings.port_settings.common import show_state, state_color
 from gui.settings.settings_base import SettingsTab
+from gui import fonts
 
 POLL_MS = 150
 
@@ -82,7 +83,8 @@ class OneWireSettings(SettingsTab):
             row=0, column=1, padx=(6, 0))
         self._state = ttk.Label(opts, anchor='w')
         self._state.grid(row=2, column=0, columnspan=2, sticky='w', pady=(6, 0))
-        ttk.Label(top, text=ONE_WIRE_MAP, font=(FONT, 9), justify='left').grid(row=0, column=1, sticky='n', padx=10)
+        ttk.Label(top, text=ONE_WIRE_MAP, font=fonts.mono(top, 9), justify='left').grid(row=0, column=1, sticky='n',
+                                                                                         padx=10)
 
         ttk.Label(self, text=self._get('cfg_ow_hint'), wraplength=900, justify='left',
                   foreground=state_color(self, 'off')).grid(row=1, column=0, sticky='w', pady=(6, 4))

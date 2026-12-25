@@ -2,24 +2,25 @@
 PMS/BBS settings window (DEV-BBS area, PRIO 68 by DEV-Multicast).
 
 BS2: OK = check, save, close; Save = check and save; Cancel asks when something changed (closing the window
-too). Saving goes one way only: the tabs write into the window's copy, then BBS.apply_cfg (no BBS:
-bbs_cfg_check.apply_offline) checks the whole config and sets it, or sets nothing and the error line names the
-fields (the tab of the first one comes to the front). A running forward delays the takeover ('pending').
+too). Saving goes one way only: the tabs write into the window's copy, then the command bbs.cfg_apply (BBS.apply_cfg,
+no BBS: bbs_cfg_check.apply_offline, in the core's worker) checks the whole config and sets it, or sets nothing and
+the error line names the fields (the tab of the first one comes to the front). A running forward delays the takeover
+('pending'). KOORDINATION>BBS-116: the window and its tabs reach the BBS only through the facade (bbs_link.BbsLink),
+never through the live core handler or BBS object.
 Tabs General and Ports are SettingsTab views of the Tk-free models of DEV-BBS; the other tabs follow in
 BS3-BS6. User rule: at 1280x720 no tab needs scrolling.
 """
 import copy
-import functools
 import tkinter as tk
 from tkinter import messagebox, ttk
 
 from cfg.bundled import bundled
 from cfg.logger_config import logger
-from bbs.bbs_fwd_pw import has_bbs_pw
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab, lob_gen
 from gui.settings.settings_nav import NavNotebook
 from gui.bbs_gui.bbs_settings import bbs_settings_save as bss
+from gui.bbs_gui.bbs_settings.bbs_link import BbsLink, when_done
 from gui.settings.port_settings.common import STATE_SYMBOL, show_state
 from gui.bbs_gui.bbs_settings.guiBBS_AutoMail_Settings import BBSAutoMailSettings
 from gui.bbs_gui.bbs_settings.guiBBS_MailBeacon_Settings import BBSMailBeaconSettings
@@ -57,9 +58,8 @@ class BBSSettingsMain(tk.Toplevel):
             except Exception as ex:
                 logger.warning(ex)
         self.lift()
-        self._popt_handler = root_win.get_PH_mainGUI()
         self._lang      = POPT_CFG.get_guiCFG_language()
-        self._bbs_obj   = self._popt_handler.get_bbs()
+        self._bbs_link  = BbsLink(root_win)
         self._getTabStr = lambda str_k: get_strTab(str_k, self._lang)
         self._root_win  = root_win
         self.add_win    = None
@@ -139,19 +139,12 @@ class BBSSettingsMain(tk.Toplevel):
         return self._pms_cfg
 
     def get_axip_lookup(self) -> dict:
-        """ R48: user DB and MH for the AXIP suggestion of the partner tab (read only) """
-        ret = {}
-        for key, owner, name in (('userdb', self._popt_handler, 'get_userDB'), ('mh', self._root_win, 'get_mh')):
-            get = getattr(owner, name, None)
-            if callable(get):
-                try:
-                    ret[key] = get()
-                except Exception as ex:     # not there yet (start): no suggestion from it
-                    logger.debug(f"BBS settings: {name} not readable: {ex}")
-        return ret
+        """ R48: user DB and MH for the AXIP suggestion of the partner tab (read only, userdb.axip / mh.axip) """
+        return self._bbs_link.axip_lookup()
 
-    def get_root_bbs_obj(self):
-        return self._bbs_obj
+    def get_bbs_link(self):
+        """ BBS-116: the tabs' and dialogs' way to the BBS """
+        return self._bbs_link
 
     ################################################
     def _reinit_fwdBBS_tabs(self):
@@ -174,8 +167,11 @@ class BBSSettingsMain(tk.Toplevel):
         """ the partner tab added/removed/renamed a partner: the routing tab lists partners """
         self._reinit_fwdBBS_tabs()
 
-    def _save_cfg(self) -> bool:
-        """ All tabs into the window's copy, then one apply (BS2). True = saved. """
+    def _save_cfg(self, done=None):
+        """ All tabs into the window's copy, then one apply (BS2) through bbs.cfg_apply. done(saved) when the core
+            answered; returns True / False if that was at once (input errors, or a link that answers at once),
+            None while the answer is outstanding. """
+        done = done if callable(done) else (lambda _saved: None)
         # BS0 F4: the FWD tab is saved before the routing tab; a changed partner list rebuilt the routing tab
         # right then, before its own values were read - they were lost. Rebuild only after all tabs are saved.
         self._saving, self._reinit_pending = True, False
@@ -198,9 +194,31 @@ class BBSSettingsMain(tk.Toplevel):
                 # BS4: the routing tab holds forms of several partners - bring the one of the first error
                 self._first_field = str(tab.errors[0][0]) if tab.errors[0] else ''
                 self._show_errors(lines, strTab_name)
+                done(False)
                 return False
         # the 'NOCALL' placeholder and the runtime flags (l4_hint_sent) are handled by apply_cfg (merge_runtime)
-        ok, errors, note = bss.save(self._pms_cfg, self._bbs_obj, POPT_CFG)
+        box = []
+
+        def answer(res):
+            saved = self._applied(res)
+            box.append(saved)
+            done(saved)
+        when_done(self, self._bbs_link.request('bbs.cfg_apply', cfg=copy.deepcopy(self._pms_cfg)), answer)
+        return box[0] if box else None
+
+    def _applied(self, res) -> bool:
+        """ the answer of bbs.cfg_apply: ('ok', {ok, errors, note}) or ('err', reason) """
+        try:
+            if not self.winfo_exists():
+                return False
+        except tk.TclError:
+            return False
+        if res[0] != 'ok' or not isinstance(res[1], dict):
+            self._first_field = ''
+            self._show_errors([str(res[1] or '-')], self._current_tab())
+            return False
+        ok, note = bool(res[1].get('ok')), str(res[1].get('note') or '')
+        errors = [bss.wire_error(e) for e in res[1].get('errors') or ()]
         if not ok:
             self._first_field = errors[0][0] if errors else ''
             self._show_errors(bss.error_lines(errors, self._lang), bss.first_tab(errors))
@@ -274,27 +292,29 @@ class BBSSettingsMain(tk.Toplevel):
         self._ok_btn()
         return 'break'
 
-    def _run_save(self) -> bool:
-        """ one save at a time; buttons grey meanwhile (OK clicked twice = one apply) """
+    def _run_save(self, close: bool = False):
+        """ one save at a time; buttons grey until the core answered (OK clicked twice = one apply). close: OK -
+            the window closes after a successful save. True / False if answered at once, None while waiting """
         if self._busy:
             return False
         self._busy = True
         for btn in (self._ok_b, self._save_b):
             btn.state(['disabled'])
-        try:
-            return self._save_cfg()
-        finally:
-            self._busy = False
-            for btn in (self._ok_b, self._save_b):
-                try:
-                    btn.state(['!disabled'])
-                except tk.TclError:
-                    pass        # window destroyed after OK: nothing to grey back
+        return self._save_cfg(lambda saved: self._save_done(saved, close))
+
+    def _save_done(self, saved: bool, close: bool):
+        self._busy = False
+        for btn in (self._ok_b, self._save_b):
+            try:
+                btn.state(['!disabled'])
+            except tk.TclError:
+                pass            # window destroyed meanwhile: nothing to grey back
+        if saved and close:
+            self.destroy_win()
 
     def _ok_btn(self):
         """ OK = save and close (N1, decision DEV-Koordination 21.12.); with errors the window stays open """
-        if self._run_save():
-            self.destroy_win()
+        self._run_save(close=True)
 
     def _save_btn(self):
         self._run_save()
@@ -320,19 +340,9 @@ class BBSSettingsMain(tk.Toplevel):
         self._root_win.sysMsg_to_monitor(msg)
 
     def get_has_bbs_pw(self):
-        """ for the partner tab: call -> has the user DB a BBS password (yes/no only, never the password) """
-        get_db = getattr(self._popt_handler, 'get_userDB', None)
-        if not callable(get_db):
-            return None
-        try:
-            user_db = get_db()
-        except Exception as ex:             # no user DB yet (start, tests): the editor shows no password state
-            logger.warning(f"BBS settings: user DB not reachable ({type(ex).__name__})")
-            return None
-        return functools.partial(has_bbs_pw, user_db) if user_db is not None else None
-
-    def get_popt_handler(self):
-        return self._popt_handler
+        """ for the partner tab: call -> has the user DB a BBS password (yes/no only, never the password; through
+            userdb.bbs_pw_set); None if the core does not answer (nothing is checked then) """
+        return self._bbs_link.pw_check()
 
     def destroy_win(self):
         if hasattr(self.add_win, 'destroy'):

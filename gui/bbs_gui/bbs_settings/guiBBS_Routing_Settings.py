@@ -30,6 +30,7 @@ from tkinter import ttk
 
 from cfg.logger_config import logger
 from gui.bbs_gui.bbs_settings import routing_model as rm
+from gui.bbs_gui.bbs_settings.bbs_link import link_of
 from gui.bbs_gui.bbs_settings.bbs_settings_save import ROUTE_COLS, ROUTE_LAYOUT, error_line
 # one Tk style for the switches of both tabs: the same wrap value (the last tab built would set it)
 from gui.bbs_gui.bbs_settings.guiBBS_Partner_Settings import HINT_WRAP as WRAP, WRAP_STYLE
@@ -66,7 +67,7 @@ class BBSRoutingSettings(SettingsTab):
         self._win_text = {}             # window field -> label with its text
         self._win_dialog = None
         self._after_id = None
-        self._bbs_obj = root_win.get_root_bbs_obj() if hasattr(root_win, 'get_root_bbs_obj') else None
+        self._link = link_of(root_win)       # BBS-116: the BBS only through the facade
         self._groups_ok0 = self._groups_ok()
         self._tips = []
         self._loading = False
@@ -321,14 +322,7 @@ class BBSRoutingSettings(SettingsTab):
 
     # ------------------------------------------------------------------ window state (get_partner_states)
     def _states(self) -> dict:
-        get = getattr(self._bbs_obj, 'get_partner_states', None) if self._bbs_obj is not None else None
-        if not callable(get):
-            return {}
-        try:
-            return get() or {}
-        except Exception as ex:          # the BBS is shutting down: no state
-            logger.warning(f"BBS routing: states not readable: {ex}")
-            return {}
+        return self._link.partner_states()      # bbs.partner_states: {} without an answer
 
     def _when(self, epoch) -> str:
         tm = time.localtime(epoch)

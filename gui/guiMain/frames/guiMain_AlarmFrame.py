@@ -8,10 +8,10 @@ from classes.CLbuffers import ListBuffer
 from core.security import remote_lock
 from fnc.str_fnc import get_strTab
 from gui.guiMain.init_indicator import InitIndicator
-from gui.guiMain.service_states import SERVICES, SERVICE_TIPS, router_health, router_tip, service_states, \
-    security_level, web_problems
+from gui.guiMain.service_states import SERVICES, SERVICE_TIPS, router_health_of, router_tip, security_of, \
+    web_active, web_problems
 from gui.guiMain.incoming_mode import tip_key
-from gui.guiMain.ui_access import core_call, has_query, snapshot
+from gui.guiMain.ui_access import core_call, core_query, snapshot
 from gui.routing.common import Tooltip
 from gui.gui_classes.guiCL_status_icons import STATE_ICON_DEF_COLOR_DISABLED, STAT_FRAME_DEF_STAT_KEY, \
     STAT_FRAME_DEF_VAL_NO_ALARM, StatusFrame
@@ -258,7 +258,6 @@ class AlarmIconFrame(tk.Frame):
         tk.Frame.__init__(self, root, bg='#313336')
         self.pack(fill='x', expand=False)
         self._main_gui         = main_gui
-        self._popt_handler     = main_gui.get_PH_mainGUI()
         self._toplevel_manager = main_gui.toplevel_manager
         # =============================
         # New Frame
@@ -400,26 +399,47 @@ class AlarmIconFrame(tk.Frame):
         return get_strTab(key, POPT_CFG.get_guiCFG_language())
 
     def service_icons_tasker(self):
-        """ PRIO 36: security / router / web icons on or off (cheap reads, every second) """
-        states = service_states(self._popt_handler)
-        active = states['web']
+        """ PRIO 36: security / router / web icons on or off (cheap reads, every second): security.icon of
+            DEV-Security, routing.health of DEV-NetRom (GUI-177); the web service runs in this process """
+        active = self._web_read()
         if self._service_state.get('web') != active:
             self._service_state['web'] = active
             self._status_frame.set_icon_state('web', active)
-        self._service_state['security'] = states['security']
-        try:
-            health = router_health(self._popt_handler)
-        except Exception:       # the icon must never break the tasker
-            health = {'level': 'off'}
+        security, level = self._security_read()
+        self._service_state['security'] = security
+        health = self._router_read()
         self._service_state['router'] = health.get('level') != 'off'
         self.show_router_health(health)
         self._show_web_problems(web_problems())
-        try:
-            level = security_level(self._popt_handler)
-        except Exception:
-            level = ('off', 0)
         self.show_security_level(*level)
         self.show_remote_lock(remote_lock.lock_state())
+
+    @staticmethod
+    def _web_read() -> bool:
+        try:
+            return bool(web_active())
+        except Exception:       # the icon must never break the tasker
+            return False
+
+    def _security_read(self) -> tuple:
+        """ (active, (level, notices)) from the snapshot security.icon; no answer: the last values """
+        try:
+            snap = snapshot(getattr(self, '_main_gui', None), 'security.icon')
+        except Exception:       # the icon must never break the tasker
+            snap = None
+        if snap is None:
+            return self._service_state.get('security', False), (self._sec_level or ('off', 0))
+        return security_of(snap)
+
+    def _router_read(self) -> dict:
+        """ router_health() from the query routing.health; no answer: as shown """
+        try:
+            answer = core_query(getattr(self, '_main_gui', None), 'routing.health')
+        except Exception:       # the icon must never break the tasker
+            answer = None
+        if answer is None:
+            return dict(zip(('level', 'links_up', 'links_total', 'problem'), self._router_health or ('off',)))
+        return router_health_of(answer)
 
     def show_remote_lock(self, state: dict):
         """ lock icon while remote control is locked (or its file is broken: fail closed); the tooltip says since
@@ -609,22 +629,14 @@ class AlarmIconFrame(tk.Frame):
 
     def _TracerIcon_tasker(self):
         """ tracer icon: beacon tracer / auto tracer on """
-        if has_query('aprs.state'):
-            # S2 (area module of DEV-APRS): snapshot aprs.state
-            state = snapshot(getattr(self, '_main_gui', None), 'aprs.state')
-            if state is None:           # no answer (no client, refused): the icon stays as it is
-                return
-            if not state.get('available'):
-                self.set_Tracer(False)
-                return
-            at_active, t_active = bool(state.get('auto_tracer')), bool(state.get('tracer'))
-        else:
-            tracer  = self._popt_handler.get_aprs_ais()
-            if not tracer:
-                self.set_Tracer(False)
-                return
-            at_active = tracer.tracer_auto_tracer_get_active()
-            t_active  = tracer.tracer_tracer_get_active()
+        # snapshot aprs.state of DEV-APRS
+        state = snapshot(getattr(self, '_main_gui', None), 'aprs.state')
+        if state is None:           # no answer (no client, refused): the icon stays as it is
+            return
+        if not state.get('available'):
+            self.set_Tracer(False)
+            return
+        at_active, t_active = bool(state.get('auto_tracer')), bool(state.get('tracer'))
         if not t_active and not at_active:
             self.set_Tracer(False)
             self.set_autoTracer(False)

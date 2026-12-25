@@ -14,6 +14,7 @@ from unittest import mock
 from cfg.constant import LANG_IND
 from cfg.popt_config import POPT_CFG
 from gui.settings.settings_nav import NavNotebook
+from bbs_settings_link import open_settings_main
 
 THEMES = ('default', 'clam', 'alt', 'classic')     # built in (awthemes need data/)
 
@@ -172,19 +173,17 @@ class TestBBSWindow(WindowMixin, unittest.TestCase):
         ports = mock.patch.object(POPT_CFG, 'get_port_CFGs', return_value={})
         ports.start()
         self.addCleanup(ports.stop)
-        bbs = mock.Mock()
+        self.bbs = bbs = mock.Mock()
         bbs.apply_cfg.return_value = (True, [], False)
         bbs.get_partner_states.return_value = {}
         bbs.get_bid.return_value = 1
-        handler = SimpleNamespace(get_bbs=lambda: bbs, get_all_ports=lambda: {0: None})
         self.root_win = SimpleNamespace(main_win=self.root, style=ttk.Style(self.root), style_name='default',
-                                        get_PH_mainGUI=lambda: handler,
                                         toplevel_manager=SimpleNamespace(settings_win=None),
                                         sysMsg_to_monitor=lambda _m: None)
 
     def window(self):
         from gui.bbs_gui.bbs_settings.guiBBS_Settings_Main import BBSSettingsMain
-        win = BBSSettingsMain(self.root_win)
+        win = open_settings_main(BBSSettingsMain, self.root_win, self.bbs)
         win.update_idletasks()
         return win
 

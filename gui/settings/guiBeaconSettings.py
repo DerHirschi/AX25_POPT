@@ -16,6 +16,7 @@ from fnc.str_fnc import tk_filter_bad_chars, get_strTab, zeilenumbruch_lines
 from gui.planner.schedule_dialog import PoPT_Set_Scheduler
 from schedule.popt_sched import getNew_schedule_config
 from schedule.tasks.BeaconTask import BEACON_DIR, beacon_file_name, resolve_beacon_file
+from gui import fonts
 
 
 class BeaconTab:
@@ -183,7 +184,7 @@ class BeaconTab:
         call_x = 10
         call_y = 175
         # call_y = 100
-        self.b_text_ent = tk.scrolledtext.ScrolledText(self.own_tab, font=("Courier", 12))
+        self.b_text_ent = tk.scrolledtext.ScrolledText(self.own_tab, font=fonts.mono(self.own_tab, 12))
         # self.b_text_ent.configure(width=83, height=15)
         self.b_text_ent.configure(width=82, height=8)
         self.b_text_ent.place(x=call_x, y=call_y)

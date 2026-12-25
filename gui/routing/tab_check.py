@@ -13,6 +13,7 @@ import tkinter as tk
 from tkinter import ttk
 
 from cfg.popt_config import POPT_CFG
+from gui.guiMain.ui_access import gui_cfg_merge
 from core.routing.config import CHECK_LIMITS, FLAP_DAMP_LIMITS
 from fnc.str_fnc import get_strTab
 from gui.routing.common import SortableTree, param_tip, fmt_age, fmt_clock, fmt_bytes
@@ -233,20 +234,13 @@ class CheckTab(ttk.Frame):
         self._flap_state.configure(text=text)
 
     def _flap_switch(self):
-        engine = self._win.engine
-        if engine is None:
-            return
-
         def done(_result, error):
             if error is not None:
                 self._flap_seen = None
-        self._win.submit(engine.admin.flap_damp_set, done_text=self._getTabStr('rt_done_saved'), on_done=done,
-                         on=bool(self._flap_on.get()))
+        self._win.command('routing.flap_damp_set', done_text=self._getTabStr('rt_done_saved'), on_done=done,
+                          values={'on': bool(self._flap_on.get())})
 
     def _flap_apply(self):
-        engine = self._win.engine
-        if engine is None:
-            return
         values = {}
         for key, var in self._flap_lim.items():
             _default, low, high = FLAP_DAMP_LIMITS[key]
@@ -260,7 +254,7 @@ class CheckTab(ttk.Frame):
                 return
             values[key] = value
         self._flap_seen = None
-        self._win.submit(engine.admin.flap_damp_set, done_text=self._getTabStr('rt_done_saved'), **values)
+        self._win.command('routing.flap_damp_set', done_text=self._getTabStr('rt_done_saved'), values=values)
 
     # ------------------------------------------------------------------ snapshot
     def update_snapshot(self, snap):
@@ -327,7 +321,7 @@ class CheckTab(ttk.Frame):
     def _filter_changed(self):
         index = self._filter_box.current()
         self._filter = FILTERS[index] if 0 <= index < len(FILTERS) else FILTER_DEFAULT
-        POPT_CFG.set_guiPARM_main({FILTER_CFG_KEY: self._filter})
+        gui_cfg_merge(self._win, 'gui_main_parm', {FILTER_CFG_KEY: self._filter})     # GUI config (mirror)
         if self._snap:
             self.update_snapshot(dict(check=self._snap))
 
@@ -380,10 +374,7 @@ class CheckTab(ttk.Frame):
 
     # ------------------------------------------------------------------ actions
     def _apply(self):
-        engine = self._win.engine
-        if engine is None:
-            return
-        values = {key: var.get() for key, var in self._sw.items()}
+        values = {key: bool(var.get()) for key, var in self._sw.items()}
         numbers, bad = collect_limits({key: var.get() for key, var in self._lim.items()}, self._lim)
         if bad:
             _default, low, high = CHECK_LIMITS[bad]
@@ -392,33 +383,28 @@ class CheckTab(ttk.Frame):
             return
         values.update(numbers)
         self._cfg_seen = None
-        self._win.submit(engine.admin.check_set, done_text=self._getTabStr('rt_done_saved'), **values)
+        self._win.command('routing.check_set', done_text=self._getTabStr('rt_done_saved'), values=values)
 
     def _switch(self, key: str):
         """A switch is saved at once (the apply button belongs to the limits)."""
-        engine = self._win.engine
-        if engine is None:
-            return
         value = bool(self._sw[key].get())
 
         def done(_result, error):
             if error is not None:                       # show the stored state again
                 self._cfg_seen = None
-        self._win.submit(engine.admin.check_set, done_text=self._getTabStr('rt_done_saved'), on_done=done,
-                         **{key: value})
+        self._win.command('routing.check_set', done_text=self._getTabStr('rt_done_saved'), on_done=done,
+                          values={key: value})
 
     def _block(self, blocked: bool):
-        engine = self._win.engine
         sel = self._selected()
-        if engine is None or sel is None:
+        if sel is None:
             return
         text = self._getTabStr('rt_done_blocked' if blocked else 'rt_done_unblocked').format(dest=sel[0], nbr=sel[1])
-        self._win.submit(engine.admin.check_block, sel[0], sel[1], blocked, done_text=text)
+        self._win.command('routing.check_block', done_text=text, dest=sel[0], nbr=sel[1], blocked=bool(blocked))
 
     def _check(self):
-        engine = self._win.engine
         sel = self._selected()
-        if engine is None or sel is None:
+        if sel is None:
             return
 
         def done(result, error):
@@ -426,4 +412,4 @@ class CheckTab(ttk.Frame):
                 uid, err = result
                 self._win.set_status(err or self._getTabStr('rt_done_nrr_sent').format(dest=sel[0]),
                                      'down' if err else 'up')
-        self._win.submit(engine.route_trace, sel[0], 'GUI', sel[1], on_done=done)
+        self._win.command('routing.trace', dest=sel[0], via=sel[1], on_done=done)

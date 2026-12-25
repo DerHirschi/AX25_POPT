@@ -11,6 +11,7 @@ Cheap reads only (GUI tasker, Tk thread, about once a second):
             web package (DEV-Web, feature/web) the icon stays off.
 Every read is guarded: an error or a missing part reads as 'off', never as an exception.
 """
+from collections.abc import Mapping
 from typing import Dict, Optional
 
 SERVICES = ('security', 'router', 'web')
@@ -125,4 +126,33 @@ def service_states(core, web_service=None) -> Dict[str, Optional[bool]]:
             out[name] = bool(fnc())
         except Exception:
             out[name] = False
+    return out
+
+
+# GUI-177 (B3/B4): the icons over snapshots of the specialists - security.icon (DEV-Security) and routing.health
+# (DEV-NetRom); the names and fields as proposed to them. Plain data in, the values of the direct reads out.
+def security_of(snap) -> tuple:
+    """ (active, (level, open notices)) of security.icon {active, level, notices_open} """
+    snap = snap if isinstance(snap, Mapping) else {}     # snapshots are frozen (mappingproxy)
+    level = str(snap.get('level', 'off'))
+    try:
+        notices = max(0, int(snap.get('notices_open', 0) or 0))
+    except (TypeError, ValueError):
+        notices = 0
+    return bool(snap.get('active')), ((level if level in SEC_LEVELS else 'off'), notices)
+
+
+def router_health_of(snap) -> dict:
+    """ router_health() of routing.health {enabled, links_up, links_total, problem} """
+    snap = snap if isinstance(snap, Mapping) else {}
+    out = {'level': 'off', 'links_up': None, 'links_total': None, 'problem': None}
+    if not snap.get('enabled'):
+        return out
+    out['level'] = 'ok'
+    for key in ('links_up', 'links_total'):
+        value = snap.get(key)
+        out[key] = value if isinstance(value, int) and not isinstance(value, bool) else None
+    if snap.get('problem'):
+        out['problem'] = str(snap['problem'])
+        out['level'] = 'warn'
     return out

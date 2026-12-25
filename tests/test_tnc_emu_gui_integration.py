@@ -50,7 +50,7 @@ class TestPortSettingsModel(unittest.TestCase):
         self.assertEqual(new['parm_StationCalls'], ['MD1POP', 'MD1TNC'])
 
     def test_virtual_port_lists(self):
-        from gui.routing.port_model import is_virtual_port as routing_virtual
+        from core.routing.port_model import is_virtual_port as routing_virtual
         from gui.settings.port_settings.radio_ports import radio_cfg_ids
         self.assertTrue(routing_virtual({'parm_PortTyp': 'TNC2-EMU'}))
         self.assertEqual(radio_cfg_ids({1: {'parm_PortTyp': 'KISSTCP'}, 9: {'parm_PortTyp': 'TNC2-EMU'}}), [1])

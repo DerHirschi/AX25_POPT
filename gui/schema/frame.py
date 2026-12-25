@@ -19,6 +19,7 @@ from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab
 from gui.gui_classes.guiCL_tables import bind_deselect
 from gui.guiMain.mon_filter_model import only_call_config
+from gui.guiMain.ui_access import gui_cfg_merge
 from gui.schema import model as m
 from gui.schema.canvas import SchemaCanvas
 from gui.schema.demo import demo_inputs
@@ -165,7 +166,7 @@ class SystemSchemaFrame(ttk.Frame):
             self._right.pack_forget()
         self.canvas.set_table_shown(shown)
         if save:
-            POPT_CFG.set_guiPARM_main({TABLE_CFG_KEY: bool(shown)})
+            gui_cfg_merge(self._gui_root, 'gui_main_parm', {TABLE_CFG_KEY: bool(shown)})   # S2: GUI area
 
     def toggle_table(self):
         self.show_table(not self.table_shown(), save=True)

@@ -1,12 +1,12 @@
 """
 BBS settings window (PRIO 68 BS2): the one save path and the error lines, Tk-free.
 
-save() hands the window's config to BBS.apply_cfg (running BBS) or bbs_cfg_check.apply_offline (no BBS): the
-same check for GUI, CLI and Web, nothing is set when it finds an error. error_lines() turns the errors
+The window saves through the command bbs.cfg_apply (bbs/bbs_ui_port_settings.py: BBS.apply_cfg, without a running
+BBS bbs_cfg_check.apply_offline): the same check for GUI, CLI and Web, nothing is set when it finds an error;
+wire_error() takes its errors back from the wire form. error_lines() turns the errors
 (field, string_tab_key, value) of the tab models and of bbs_cfg_check.check_all into sentences that name the
 field; tab_of() tells which tab shows the field, so the window can bring it to the front.
 """
-from bbs import bbs_cfg_check as chk
 from fnc.str_fnc import get_strTab
 
 GENERAL_FIELDS = ('user', 'sysop', 'regio', 'sysop_msg_to', 'enable_fwd', 'auto_conn', 'single_auto_conn', 'bin_mode',
@@ -53,15 +53,11 @@ PARTNER_TAB_FIELDS = ('pn_fwd_alter_path',)        # a routing switch shown in t
 MAX_LINES = 8                       # more errors: the first ones and '+n'
 
 
-def save(pms_cfg: dict, bbs=None, popt_cfg=None) -> tuple:
-    """ -> (ok, errors, note_key). note_key: '' / 'bbs_apply_pending' (a forward runs, the BBS takes it after it)
-        / 'bbs_apply_offline' (no BBS: saved, takes effect after a restart). """
-    apply_cfg = getattr(bbs, 'apply_cfg', None) if bbs is not None else None
-    if callable(apply_cfg):
-        ok, errors, pending = apply_cfg(pms_cfg)
-        return ok, list(errors or []), ('bbs_apply_pending' if ok and pending else '')
-    ok, errors, _pending = chk.apply_offline(pms_cfg, popt_cfg)
-    return ok, list(errors or []), ('bbs_apply_offline' if ok else '')
+def wire_error(error) -> tuple:
+    """ an error of bbs.cfg_apply as it came over the wire ([field, key, value], tuples as lists) -> the
+        (field, key, value) of bbs_cfg_check; a list value goes back to the tuple of format arguments """
+    field, key, value = (tuple(error or ()) + ('', '', ''))[:3]
+    return str(field), str(key), tuple(value) if isinstance(value, list) else value
 
 
 def _split(field: str) -> tuple:

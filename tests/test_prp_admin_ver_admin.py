@@ -160,9 +160,14 @@ class _Lbl:
 class TestWindowView(unittest.TestCase):
 
     def _win(self, ident):
+        from gui.prp.admin.station_proxy import StationProxy
         client, cl, _sv = _pair()
         cl.prp_state_manager = SimpleNamespace(get_remote=lambda key: ident)
-        return SimpleNamespace(_prp=cl, _client=client, _view=None, _empty_title=_Lbl(), _empty_text=_Lbl(),
+        # R56: the window reads the row of prp.station_states, built from the admin client as prp_ui_port does
+        row = {'uid': 'U1', 'handshake': True, 'remote_too_old': client.remote_too_old(),
+               'remote_version': client.remote_version()}
+        return SimpleNamespace(_prp=StationProxy(None, row), _client=client, _view=None, _empty_title=_Lbl(),
+                               _empty_text=_Lbl(),
                                _empty=mock.Mock(), _nb=mock.Mock())
 
     def test_old_station_shows_why_no_tabs(self):

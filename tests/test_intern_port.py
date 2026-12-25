@@ -191,7 +191,7 @@ class TestSettingsModel(unittest.TestCase):
                 self.assertIn(key, STR_TABLE_TNC2EMU)
 
     def test_virtual_type_lists(self):
-        from gui.routing import port_model
+        from core.routing import port_model
         from gui.settings.port_settings import radio_ports
         from ax25.ax25_ports.tnc_emu.config import NOT_RADIO_TYPES
         self.assertIn('INTERN', port_model.VIRTUAL_PORT_TYPES)

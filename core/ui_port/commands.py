@@ -135,6 +135,9 @@ class Command:
                 out[arg] = default
                 continue
             value = args[arg]
+            if value is None and default is None:   # None is the default: an explicit None means the same
+                out[arg] = None
+                continue
             if typ is float and type(value) is int:
                 value = float(value)
             if not isinstance(value, typ) or (typ is int and isinstance(value, bool)):

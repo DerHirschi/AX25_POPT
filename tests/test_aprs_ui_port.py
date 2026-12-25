@@ -33,7 +33,16 @@ class FakeAis:
         return self.auto_until
 
     def tracer_auto_tracer_get_duration(self):
-        return 60
+        return self.duration
+
+    duration = 60
+
+    def tracer_auto_tracer_set(self, state=None):       # as AprsTracer: stays off while the beacon tracer runs
+        self.auto = False if self.tracer else bool(state)
+        return self.auto
+
+    def tracer_auto_tracer_duration_set(self, dur):
+        self.duration = dur
 
     def tracer_get_last_send(self):
         return 30.4
@@ -81,7 +90,8 @@ class TestAprsUiPortContract(AreaContract, unittest.TestCase):
     AREA = 'aprs'
     WX_START = datetime(2026, 12, 24, 12, 0).timestamp()     # local time, as the WX DB stores it
     SAMPLE_ARGS = {'call': 'MD2ABC', 'text': 'MD2ABC>APDR16:>status', 'start': WX_START, 'end': WX_START + 3600,
-                   'resolution': 'minute', 'offset': 0, 'limit': 10}      # aprs.wx_export (slow, from R54)
+                   'resolution': 'minute', 'offset': 0, 'limit': 10,     # aprs.wx_export (slow, from R54)
+                   'on': True, 'minutes': 60}                            # aprs.auto_tracer(_duration)
 
     def make_core(self):
         ais = FakeAis()
@@ -104,6 +114,54 @@ class TestAprsUiPortContract(AreaContract, unittest.TestCase):
         self.addCleanup(hub.stop, timeout=2.0)
         core.get_statistics = lambda: hub
         return core
+
+
+class TestAutoTracerCommands(unittest.TestCase):
+    """ KOORDINATION>APRS-52: the main window's auto tracer switch and duration over the facade """
+
+    def run_cmd(self, ais, name, **args):
+        import ax25aprs.aprs_ui_port  # noqa: F401  (registers)
+        from core.ui_port import COMMANDS
+        cmd = COMMANDS[name]
+        return cmd.fnc(_core(ais), **cmd.check_args(args))
+
+    def test_roles_and_local_only(self):
+        import ax25aprs.aprs_ui_port  # noqa: F401
+        from core.ui_port import COMMANDS
+        for name in ('aprs.auto_tracer', 'aprs.auto_tracer_duration'):
+            self.assertEqual((COMMANDS[name].role, COMMANDS[name].local_only),
+                             (COMMANDS['aprs.tracer_active'].role, True), name)
+
+    def test_switch(self):
+        ais = FakeAis()
+        self.run_cmd(ais, 'aprs.auto_tracer', on=True)
+        self.assertTrue(ais.auto)
+        self.run_cmd(ais, 'aprs.auto_tracer', on=False)
+        self.assertFalse(ais.auto)
+        ais.tracer = True                                   # the station's rule: not with the beacon tracer
+        self.run_cmd(ais, 'aprs.auto_tracer', on=True)
+        self.assertFalse(ais.auto)
+
+    def test_duration_range(self):
+        ais = FakeAis()
+        for minutes in (5, 90, 1440):
+            self.run_cmd(ais, 'aprs.auto_tracer_duration', minutes=minutes)
+            self.assertEqual(ais.duration, minutes)
+        for bad in (0, 4, 1441, -60):
+            with self.subTest(bad), self.assertRaises(ValueError):
+                self.run_cmd(ais, 'aprs.auto_tracer_duration', minutes=bad)
+        self.assertEqual(ais.duration, 1440)
+
+    def test_types_checked(self):
+        from core.ui_port.commands import CommandRefused
+        for name, args in (('aprs.auto_tracer', {'on': 'yes'}), ('aprs.auto_tracer_duration', {'minutes': '60'})):
+            with self.subTest(name), self.assertRaises((CommandRefused, TypeError, ValueError)):
+                self.run_cmd(FakeAis(), name, **args)
+
+    def test_without_aprs(self):
+        from core.ui_port.jobs import JobFailed
+        with self.assertRaises(JobFailed):
+            self.run_cmd(None, 'aprs.auto_tracer', on=True)
 
 
 class TestWxExportSample(unittest.TestCase):

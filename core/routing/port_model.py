@@ -1,4 +1,4 @@
-"""Ports of the routing GUI without Tk and without the config singleton: which configured
+"""Ports of the routing (core and GUI) without Tk and without the config singleton: which configured
 ports can carry routing (links, autorouting, IP/ARP). Virtual ports (Telnet, no radio)
 are left out - by the port type in the configuration or by the running port object."""
 

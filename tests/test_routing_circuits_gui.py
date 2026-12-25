@@ -35,7 +35,7 @@ class TestStrings(unittest.TestCase):
 
 
 class FakeWindow:
-    def engine_call(self, *args):
+    def command(self, name, **args):        # routing.* over the S2 facade (NETROM-121)
         pass
 
     def set_status(self, text, tag=''):

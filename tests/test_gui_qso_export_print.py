@@ -70,6 +70,11 @@ class TestPrint(unittest.TestCase):
     def test_prints_export_bytes_in_thread(self):
         gate = threading.Event()
         mod = fake_printer(gate=gate)
+        # the export head carries the time (HH:MM): fixed, a minute change between print and check is no failure
+        strftime, epoch = time.strftime, time.gmtime(0)
+        fixed = mock.patch.object(qw.time, 'strftime', lambda fmt, *a: strftime(fmt, epoch))
+        fixed.start()
+        self.addCleanup(fixed.stop)
         win = self.make(mod)
         win._print()
         self.assertIn('disabled', win._print_btn.state())          # one job at a time
