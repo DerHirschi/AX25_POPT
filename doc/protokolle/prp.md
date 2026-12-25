@@ -668,7 +668,7 @@ by the **PoPT version in the station identification** from the handshake (`{PoPT
 |---|---|---|
 | `PRP_VER_LOG_STREAM` | 2.127.15 | the client offers the log stream (OPT 28, state keys 10–13) only from this version |
 | `PRP_VER_ADMIN` | 2.127.12 | the admin client sends requests only to stations from this version; an older one gets none: the job ends at once with "remote too old (needs 2.127.12)" and the admin window shows that instead of empty tabs. Without a version in the handshake (short form) nothing changes. Reason: 2.127.11 and the first 2.127.12 state answer admin requests not at all (mixed test 2026-12-22: 'unknown sub-op 0', no answer, no NACK, every job ended by the 180 s timeout). An early 2.127.12 still costs one timeout; 2.127.13 would lock out a late 2.127.12 whose admin works (decision DEV-Plan-Protokoll, proposal PRP>PLAN-PROTOKOLL-24) |
-| `PRP_VER_USERDB_SYNC` | not set yet (placeholder 2.127.999; the coordination sets it with the merge) | OPT 29 (user DB sync) only with stations from this version |
+| `PRP_VER_USERDB_SYNC` | 2.127.82 (set by the coordination with the R64 merge) | OPT 29 (user DB sync) only with stations from this version |
 | `PRP_VER_ADM_SIG` | 2.127.15 | the server requires signatures from stations from this version (all identifications starting with "PoPT": PoPT, PoPTNode, PoPTBOX, PoPTMCast) |
 | `PRP_VER_RESTR`, `PRP_VER_RESTR_HANDSHAKE`, `PRP_SW_RESTR` | 2.123.20, 2.123.24, "PoPT" | **not used in the code** (only defined); there is no version lock for the handshake |
 
