@@ -337,11 +337,14 @@ class TestLoginAck(unittest.TestCase):
     def _auth(self):
         from prp.prp_auth_handler import PRPAuthHandler
         auth = PRPAuthHandler.__new__(PRPAuthHandler)
-        states = {}
-        auth._prp_root = type('R', (), {'uid': f'MD1AAA:MD2BBB:{self.id()}'})()     # own throttle key per test
+        states, sent = {}, []
+        auth._prp_root = type('R', (), {'uid': f'MD1AAA:MD2BBB:{self.id()}',          # own throttle key per test
+                                        'prp_tx': lambda _s, **kw: sent.append(kw)})()
         auth._state_manager = type('S', (), {'set_remote': lambda _s, k, v: states.__setitem__(k, v)})()
         auth.admin_sig = type('G', (), {'set_tx_key': lambda _s, k: states.__setitem__('tx_key', k)})()
+        auth._nonces = type('N', (), {'is_ours': lambda _s, nonce: False})()          # a foreign challenge
         auth._password_hash = auth._cli_nonce = auth._pending_key = None
+        auth.sent = sent
         return auth, states
 
     def test_unasked_ack_and_nack_dropped(self):
@@ -354,26 +357,33 @@ class TestLoginAck(unittest.TestCase):
         self.assertEqual(states, {})
 
     def test_challenge_without_password_then_ack_dropped(self):
-        """ SECURITY>PRP-57: a foreign challenge (no login of ours, no response sent) plus ACK sets nothing """
+        """ SECURITY>PRP-57/58: a foreign challenge through the real path (handle_login_req, no login of ours, so
+        no response) plus ACK sets nothing """
         from prp.prp_const import PRP_ACK
         auth, states = self._auth()
-        auth._cli_nonce = b'n' * 16                             # _receive_challenge without _password_hash
+        auth.handle_login_req(False, b'n' * 16)
+        self.assertEqual(auth.sent, [])                         # no password: no response went out
         with self.assertLogs(level='WARNING'):
             auth.handle_login_resp(False, PRP_ACK)
         self.assertEqual(states, {})
 
     def test_counter_check_real_login_and_nack(self):
-        from prp.prp_const import PRP_ACK, PRP_NACK
+        """ Gegenprobe through the real path: our password, the challenge, our response, the ACK """
+        import hashlib
+        from prp.prp_admin.prpAdmin_sig import derive_key
+        from prp.prp_const import PRP_ACK, PRP_NACK, PRP_OPT_LOGIN_RESP
         auth, states = self._auth()
-        auth._cli_nonce = b'n' * 16
-        auth._pending_key = b'k' * 32                          # our response went out
+        pw_hash = hashlib.sha256(b'test-passwort-123').digest()                    # made up for the test
+        auth._password_hash = pw_hash
+        auth.handle_login_req(False, b'n' * 16)
+        (resp,) = auth.sent
+        self.assertEqual((resp['opt_id'], resp['tx_flag']), (PRP_OPT_LOGIN_RESP, True))
         auth.handle_login_resp(False, PRP_ACK)
         self.assertIs(states['login_ok'], True)
-        self.assertEqual(states['tx_key'], b'k' * 32)          # PRP-Admin gets the real key
-        auth._cli_nonce = b'n' * 16                             # a new login waits: its NACK ends it
+        self.assertEqual(states['tx_key'], derive_key(pw_hash, b'n' * 16))     # PRP-Admin gets the real key
+        auth.handle_login_req(False, b'm' * 16)                 # a new challenge waits: its NACK ends it
         auth.handle_login_resp(False, PRP_NACK)
         self.assertIs(states['login_ok'], False)
-
 
 class TestWiring(unittest.TestCase):
     def test_opt_right_and_lock(self):
