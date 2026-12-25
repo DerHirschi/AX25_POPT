@@ -41,6 +41,22 @@ class TestMainWindowWithoutAprsAis(unittest.TestCase):
                     self.assertNotIn('get_AIS_mainGUI', fh.read(), os.path.join(folder, name))
 
 
+class TestHandlerOnlyInCoreBoot(unittest.TestCase):
+    """ R64 S2 step 2: the main window keeps no handler of its own; get_PH_mainGUI() (for the windows of other
+        areas not moved yet) gives core_boot's """
+
+    def test_get_ph_from_core_boot(self):
+        from gui.guiMain.core_boot import CoreBoot
+        from gui.guiMain.guiMain import PoPT_GUI_Main
+        core = object()
+        win = SimpleNamespace(core_boot=CoreBoot(core))
+        self.assertIs(PoPT_GUI_Main.get_PH_mainGUI(win), core)
+
+    def test_no_handler_attribute(self):
+        with open(os.path.join(ROOT, 'gui', 'guiMain', 'guiMain.py'), encoding='utf-8') as fh:
+            self.assertNotIn('_popt_handler', fh.read())
+
+
 class TestTaskerAsksSoundState(unittest.TestCase):
     """ R63 step 3: the 1 s tasker plans the rx beep and the speech buffer after the snapshot sound.state
         (before: SOUND.master_sound_on / master_sprech_on of the live singleton) """

@@ -144,7 +144,6 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         ######################################
         # S2 (GUI-177 B6): the live core only in core_boot - start, tasker drive, UI event bus, end
         self.core_boot = CoreBoot(popt_handler)
-        self._popt_handler = popt_handler
         # Fern-GUI S2 (Auftrag 3): queries and commands only over the UiClient, config through the mirror - first,
         # the window's build already sends commands (RX echo)
         self.ui_client, self.cfg_mirror = self._make_ui_client()
@@ -552,7 +551,6 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         self._save_GUIvars()
         self._save_pw_pos()
         self.guiChannels.save_Channel_Vars()
-        #self._popt_handler.save_popt_data()
         # K2 part C (CONFIG>GUI-8, B5): write the GUI state now, not only with the next autosave;
         # non-blocking, the writer keeps only the newest snapshot per file
         if save_cfg:
@@ -1401,7 +1399,9 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         return var
 
     def get_PH_mainGUI(self):
-        return self._popt_handler
+        """ the live core for the windows of other areas not moved to the facade yet (routing, converse, planner
+            rules; KOORDINATION R64) - it lives in core_boot only (R64 S2) """
+        return self.core_boot.core
 
     def get_ais_mon_gui(self):
         return self.toplevel_manager.aprs_mon_win
