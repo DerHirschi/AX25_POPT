@@ -2295,4 +2295,17 @@ STR_TABLE_USERDB = {
         'Власний позивний не може бути партнером (або власні позивні не читаються).',
         'Un indicativo propio no puede ser socio (o los indicativos propios no se pueden leer).',
     ),
+    'uds_cursor_unsaved': (
+        'Übernommen, aber der Stand des Abgleichs konnte nicht gespeichert werden (Platte voll oder schreibgeschützt?) – der nächste Abruf zeigt die Daten evtl. noch einmal.',
+        'Applied, but the sync position could not be saved (disk full or read-only?) – the next fetch may show the data again.',
+        'Toegepast, maar de sync-stand kon niet worden opgeslagen (schijf vol of alleen-lezen?) – de volgende ophaling toont de gegevens mogelijk opnieuw.',
+        'Appliqué, mais la position de synchro n’a pas pu être enregistrée (disque plein ou en lecture seule ?) – le prochain relevé peut remontrer les données.',
+        'Použito, ale stav synchronizace nelze uložit (plný disk nebo jen ke čtení?) – další stažení může data ukázat znovu.',
+        'Zastosowano, ale stanu synchronizacji nie udało się zapisać (pełny dysk lub tylko do odczytu?) – następne pobranie może pokazać dane ponownie.',
+        'Aplicado, mas a posição da sincronização não pôde ser guardada (disco cheio ou só de leitura?) – a próxima obtenção pode voltar a mostrar os dados.',
+        'Applicato, ma la posizione della sincronizzazione non è stata salvata (disco pieno o sola lettura?) – il prossimo prelievo potrebbe mostrare di nuovo i dati.',
+        'Применено, но позицию синхронизации сохранить не удалось (диск полон или только для чтения?) – следующий запрос может показать данные снова.',
+        'Застосовано, але позицію синхронізації зберегти не вдалося (диск повний або лише для читання?) – наступний запит може показати дані знову.',
+        'Aplicado, pero no se pudo guardar la posición de la sincronización (¿disco lleno o solo lectura?) – la próxima obtención puede mostrar los datos otra vez.',
+    ),
 }

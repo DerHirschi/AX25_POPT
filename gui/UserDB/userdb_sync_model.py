@@ -257,8 +257,15 @@ class SyncModel:
         if not self.review_id:
             return
         chosen = sorted(self.selected)
-        self._send('udbsync.apply', lambda r: self._say(self._tr('sync_win_applied').format(
-            int((r if isinstance(r, Mapping) else {}).get('changed') or 0))), id=self.review_id, selected=chosen)
+        def done(r):
+            r = r if isinstance(r, Mapping) else {}
+            text = self._tr('sync_win_applied').format(int(r.get('changed') or 0))
+            warning = str(r.get('warning') or '')
+            if warning.startswith('uds_'):                  # applied, the cursor not saved (SECURITY-356 SOLL 3)
+                self._say(f"{text} {self._tr(warning)}", ok=False)
+            else:
+                self._say(text)
+        self._send('udbsync.apply', done, id=self.review_id, selected=chosen)
 
     def discard(self):
         if self.review_id:

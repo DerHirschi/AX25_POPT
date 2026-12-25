@@ -8,6 +8,7 @@ Only numbers and calls; the HMAC keys come later (S3, with DEV-Security) and the
 import json
 import os
 import threading
+import time
 
 from cfg.cfg_fnc import write_file_atomic
 from cfg.constant import CFG_data_path
@@ -30,16 +31,29 @@ class SyncState:
         except FileNotFoundError:
             return {}
         except (OSError, ValueError) as e:
-            logger.warning(f"User-DB sync: {self.path} not readable ({type(e).__name__}), cursors start at 0")
-            return {}
+            return self._broken(type(e).__name__)
         out = {}
         partners = raw.get('partners') if isinstance(raw, dict) else None
+        if not isinstance(partners, dict):
+            return self._broken('form')
         for call, item in (partners.items() if isinstance(partners, dict) else ()):
             if not uds1.valid_call(call) or not isinstance(item, dict):
                 continue
             out[call] = {k: v for k, v in item.items()
                          if k in ('cursor', 'last_full', 'offered', 'last_fetch', 'last_offer') and isinstance(v, int) and not isinstance(v, bool) and v >= 0}
         return out
+
+    def _broken(self, why: str) -> dict:
+        """ KANN 2 (SECURITY>KOORDINATION-356): a broken cursor file is kept as .broken-<time> for the search of
+            the fault, not written over; cursors start at 0 (a full fetch into a preview, harmless) """
+        aside = f'{self.path}.broken-{int(time.time())}'
+        try:
+            os.replace(self.path, aside)
+        except OSError:
+            aside = ''
+        logger.warning(f"User-DB sync: {os.path.basename(self.path)} broken ({why}), cursors start at 0"
+                       + (f"; kept as {os.path.basename(aside)}" if aside else ''))
+        return {}
 
     def _save(self):
         data = json.dumps({'v': 1, 'partners': self._partners}, sort_keys=True, indent=1).encode('utf-8')

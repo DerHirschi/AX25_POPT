@@ -356,7 +356,14 @@ If the connection breaks, nothing is applied; the next REQ starts at the old cur
     atomically: `{"v":1,"partners":{"<CALL>":{"cap":"W","enabled":true,"key":"<hex>","key_expected":true}}}`.
     A change is written to a copy first and taken over only when the file is written. A file that does not load
     is moved aside as `UserDB_sync_keys.json.broken-<ts>` (the old keys stay for the sysop); until a key is set
-    again, partners registered after it expect one ("an error never means allowed").
+    again, partners registered after it expect one ("an error never means allowed"). "Does not load" also means
+    valid JSON of a wrong form: no object, `partners` no object, a bad call, a missing field or one of a wrong type,
+    more than 200 partners - nothing of such a file is taken, nothing is made anew without the sysop, the window
+    shows the note. On load (POSIX) the file and its `.broken` copy are set to mode 0600, with a warning if they
+    were open to others or the mode cannot be set (SECURITY>KOORDINATION-356). A broken `UserDB_sync.json`
+    (cursors) is kept aside as `.broken-<ts>` too; cursors then start at 0. If the cursor file cannot be written
+    after an apply or an offer, the data stays applied or sent and the audit line is written; the window says
+    "applied, the sync position not saved" (`uds_cursor_unsaved`).
 - If the receiver has a key for the partner, the signature is mandatory: missing or wrong → drop (`signature`).
   Without a key (PRP, the session is already logged in) it is optional. Files from case (b) are unsigned and
   therefore get rank cap `C`.

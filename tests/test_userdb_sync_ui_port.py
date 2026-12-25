@@ -149,7 +149,7 @@ class TestFacade(Base):
         self.assertFalse(rest['more'])
         done = self.run_cmd('udbsync.apply', id=rev['id'], selected=[0, 1])
         self.assertTrue(done['ok'], done)
-        self.assertEqual(done['result']['changed'], 2)
+        self.assertEqual(done['result'], {'changed': 2, 'warning': ''})
         self.assertEqual(self.admin.query('udbsync.reviews'), [])
         self.assertGreater(self.admin.query('udbsync.partners')[0]['cursor'], 0)
         self.assertFalse(self.run_cmd('udbsync.apply', id=rev['id'])['ok'])        # gone after apply

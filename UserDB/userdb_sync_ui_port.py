@@ -244,10 +244,13 @@ def _apply(core, id, selected):         # noqa: A002
     if selected is not None:
         if len(selected) > SELECT_MAX or any(isinstance(i, bool) or not isinstance(i, int) for i in selected):
             raise ValueError('selected')
+    from UserDB.sync.session import E_CURSOR_UNSAVED
     error, changed = _hub(core).apply(rid, selected)        # the hub writes the audit line (sync_apply)
+    if error == E_CURSOR_UNSAVED:                           # applied: no failure, the window says it (SOLL 3)
+        return {'changed': changed, 'warning': E_CURSOR_UNSAVED}
     if error:
         raise JobFailed(error)
-    return {'changed': changed}
+    return {'changed': changed, 'warning': ''}
 
 
 @command('udbsync.discard', role='admin', local_only=True, args={'id': int})

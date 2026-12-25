@@ -122,6 +122,22 @@ class TestModel(unittest.TestCase):
         self.assertEqual(m.message, tr('sync_win_applied').format(2))
         self.assertEqual((m.review_id, m.rows), (0, []))
 
+    def test_applied_but_cursor_unsaved_shown(self):
+        """ SECURITY>KOORDINATION-356 SOLL 3: applied, the cursor not saved - said in the window, not 'failed' """
+        port = FakePort(rows=3)
+        m = SyncModel(port, 'MD2BBB', tr)
+        m.refresh()
+        m.apply()
+        port.answer(result=frozen({'changed': 3, 'warning': 'uds_cursor_unsaved'}))
+        self.assertIn(tr('sync_win_applied').format(3), m.message)
+        self.assertIn(tr('uds_cursor_unsaved'), m.message)
+        self.assertFalse(m.message_ok)
+        port.reviews = [dict(id=8, partner='MD2BBB', kind='fetch', n=3, summary={}, skipped=0, ts=0)]
+        m.refresh()
+        m.apply()
+        port.answer(result=frozen({'changed': 1, 'warning': ''}))
+        self.assertEqual((m.message, m.message_ok), (tr('sync_win_applied').format(1), True))
+
     def test_jumps_to_newest_review(self):
         """ interop B1: a new preview of the partner is shown at once, also when an older one is still open """
         port = FakePort(rows=2)

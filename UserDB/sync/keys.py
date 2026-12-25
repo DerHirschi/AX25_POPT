@@ -74,39 +74,74 @@ class SyncPartners:
 
     # ------------------------------------------------------------------ file
     def _load(self) -> dict:
+        """ the partners of the file. Broken = unreadable, no JSON, or valid JSON of a wrong form (no object, partners
+            no object, a bad call, a missing field or one of a wrong type, more than PARTNERS_MAX): fail closed
+            (KOORDINATION 26.12. MUSS, SECURITY>KOORDINATION-356) - moved aside as .broken-<time>, load_failed (new
+            partners expect a key, the window says so), never written over """
         try:
             with open(self.path, encoding='utf-8') as f:
                 raw = json.load(f)
         except FileNotFoundError:
             return {}
         except (OSError, ValueError) as e:
-            self.load_failed = True
-            aside = f'{self.path}.broken-{int(time.time())}'
-            try:
-                os.replace(self.path, aside)        # keep the old keys for the sysop, never overwrite them
-            except OSError:
-                aside = ''
-                self.aside_failed = True
-            logger.warning(f"User-DB sync: {os.path.basename(self.path)} not readable ({type(e).__name__}), "
-                           f"no sync partners until they are registered again"
-                           + (f"; kept as {os.path.basename(aside)}" if aside else ''))
-            return {}
-        out = {}
-        partners = raw.get('partners') if isinstance(raw, dict) else None
-        for call, item in (partners.items() if isinstance(partners, dict) else ()):
-            if len(out) >= PARTNERS_MAX:
-                break
-            if not isinstance(call, str) or not uds1.valid_call(call) or not isinstance(item, dict):
-                continue
-            ent = {'cap': item.get('cap') if item.get('cap') in CAPS else DEFAULT_CAP,
-                   'enabled': item.get('enabled') is True,
-                   'key_expected': item.get('key_expected') is True}
-            try:
-                ent['key'] = norm_key(item.get('key')) if item.get('key') else ''
-            except KeyError_:
-                ent['key'] = ''                     # a broken key is no key; key_expected keeps the partner refused
-            out[call] = ent
+            return self._broken(type(e).__name__)
+        self._private(self.path)
+        out, why = self._parse(raw)
+        if why:
+            return self._broken(why)
         return out
+
+    @staticmethod
+    def _parse(raw):
+        """ (partners, '') or ({}, why) """
+        partners = raw.get('partners') if isinstance(raw, dict) else None
+        if not isinstance(partners, dict):
+            return {}, 'form'
+        if len(partners) > PARTNERS_MAX:
+            return {}, 'too many partners'
+        out = {}
+        for call, item in partners.items():
+            if not isinstance(call, str) or not uds1.valid_call(call) or not isinstance(item, dict):
+                return {}, 'entry'
+            cap, enabled, expected, key = (item.get(k) for k in ('cap', 'enabled', 'key_expected', 'key'))
+            if cap not in CAPS or not isinstance(enabled, bool) or not isinstance(expected, bool) \
+                    or not isinstance(key, str):
+                return {}, 'field'
+            try:
+                key = norm_key(key) if key else ''
+            except KeyError_:
+                return {}, 'key'
+            out[call] = {'cap': cap, 'enabled': enabled, 'key_expected': expected, 'key': key}
+        return out, ''
+
+    def _broken(self, why: str) -> dict:
+        self.load_failed = True
+        aside = f'{self.path}.broken-{int(time.time())}'
+        try:
+            os.replace(self.path, aside)        # keep the old keys for the sysop, never overwrite them
+            self._private(aside)
+        except OSError:
+            aside = ''
+            self.aside_failed = True
+        logger.warning(f"User-DB sync: {os.path.basename(self.path)} broken ({why}), "
+                       f"no sync partners until they are registered again"
+                       + (f"; kept as {os.path.basename(aside)}" if aside else '; could not be moved aside'))
+        return {}
+
+    @staticmethod
+    def _private(path: str):
+        """ SECURITY>KOORDINATION-356 SOLL 2: the key file (and its .broken copy) readable by its owner only """
+        if os.name != 'posix':
+            return
+        try:
+            mode = os.stat(path).st_mode & 0o777
+            if mode & 0o077:
+                os.chmod(path, 0o600)
+                logger.warning(f"User-DB sync: {os.path.basename(path)} was readable by others (mode "
+                               f"{mode:o}), set to 600")
+        except OSError as ex:
+            logger.warning(f"User-DB sync: mode of {os.path.basename(path)} not checked or set "
+                           f"({type(ex).__name__}) - check it by hand")
 
     def _commit(self, partners: dict):
         """ under the lock: writes partners (a changed copy) and takes it over only when the file is written -

@@ -51,6 +51,7 @@ E_RATE = 'uds_rate'
 E_NO_REVIEW = 'uds_no_review'
 E_SEND = 'uds_send'
 E_OWN_UNKNOWN = 'uds_own_unknown'
+E_CURSOR_UNSAVED = 'uds_cursor_unsaved'     # applied, but the cursor file not written: no failure
 
 
 class OwnCallsUnknown(Exception):
@@ -373,8 +374,8 @@ class SyncHub:
             for part in parts:
                 if not self._send(partner, link, part):
                     return E_SEND
-            self.state.set_offered(partner, rev_to, now=int(self._clock()))
             self._audit('offer', partner, n=len(records), parts=len(parts))
+            self._keep_cursor(lambda: self.state.set_offered(partner, rev_to, now=int(self._clock())))
             return ''
 
     def _offer_part(self, partner: str, link: _Link, msg: uds1.Message):
@@ -431,9 +432,10 @@ class SyncHub:
             self._notice_own_dropped(partner, sum(dropped))
         if all(it.action == merge.SAME for it in items):
             # empty, or only values we have already: no preview of its own (interop B1); a fetch moves the cursor
-            if cursor_to is not None:
-                self.state.set_cursor(partner, cursor_to, full=full, now=int(self._clock()))
             self._audit('review', partner, kind=kind, n=0, closed=len(items))
+            if cursor_to is not None:
+                self._keep_cursor(lambda: self.state.set_cursor(partner, cursor_to, full=full,
+                                                                now=int(self._clock())))
             return
         rid = next(self._ids)
         self._reviews[rid] = Review(rid, partner, kind, items, cursor_to, full,
@@ -491,10 +493,23 @@ class SyncHub:
             if self._reviews.pop(rid, None) is None:
                 return E_NO_REVIEW, 0                # applied or dropped meanwhile
         changed = merge.apply(self.db, rev.items, selected, own_calls=own)
-        if rev.cursor_to is not None:
-            self.state.set_cursor(rev.partner, rev.cursor_to, full=rev.full, now=int(self._clock()))
-        self._audit('apply', rev.partner, kind=rev.kind, n=changed)
+        self._audit('apply', rev.partner, kind=rev.kind, n=changed)          # first: the data changed anyway
+        if rev.cursor_to is not None and not self._keep_cursor(
+                lambda: self.state.set_cursor(rev.partner, rev.cursor_to, full=rev.full, now=int(self._clock()))):
+            return E_CURSOR_UNSAVED, changed
         return '', changed
+
+    @staticmethod
+    def _keep_cursor(write) -> bool:
+        """ SECURITY>KOORDINATION-356 SOLL 3: a cursor file that cannot be written costs no applied data and no
+            audit line; logged, the caller tells the window """
+        try:
+            write()
+            return True
+        except OSError as ex:
+            logger.error(f"User-DB sync: cursor not saved ({type(ex).__name__}) - applied, the next fetch may "
+                         f"show the same data again")
+            return False
 
     def drop_reviews(self, partner) -> int:
         """ partner removed: its open fetch/offer previews go (file previews have no partner bond). How many """

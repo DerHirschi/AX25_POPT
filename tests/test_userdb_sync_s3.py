@@ -9,7 +9,7 @@ import unittest
 
 from cfg_tmpdir import TmpDataDirMixin
 import UserDB.UserDBmain, userdb_boot  # noqa: F401  the USER_DB singleton loads here, not in a test's temp dir
-from UserDB.sync import keys, merge, session, uds1
+from UserDB.sync import keys, merge, session, state, uds1
 
 KEY = 'a1b2c3d4' * 8           # 64 hex, made up for the test
 
@@ -421,6 +421,103 @@ class TestSecurity27(Base):
         self.clock.t += 60
         self.assertEqual(b.offer('MD1AAA'), '')
         self.assertEqual(len(a.previews()), 1)
+
+class TestSyncFiles356(Base):
+    """ SECURITY>KOORDINATION-356: wrong form of the key file is broken (fail closed), file modes, cursor write
+        errors cost no applied data and no audit line; the cursor file kept aside when broken """
+
+    def keyfile(self, text):
+        p = self.a.partners
+        p.set_key('MD2BBB', KEY)
+        with open(p.path, 'w', encoding='utf-8') as f:
+            f.write(text)
+        return p.path
+
+    def test_wrong_form_is_broken_fail_closed(self):
+        import json
+        good = {'cap': 'W', 'enabled': True, 'key_expected': True, 'key': KEY}
+        cases = {'list': [], 'null': None, 'partners list': {'v': 1, 'partners': []},
+                 'bad call': {'partners': {'KEIN CALL': good}},
+                 'missing field': {'partners': {'MD2BBB': {'cap': 'W', 'enabled': True, 'key': KEY}}},
+                 'enabled text': {'partners': {'MD2BBB': dict(good, enabled='yes')}},
+                 'key number': {'partners': {'MD2BBB': dict(good, key=5)}},
+                 'bad cap': {'partners': {'MD2BBB': dict(good, cap='M')}},
+                 'too many': {'partners': {f'MD{i % 9 + 1}{chr(65 + i // 26 % 26)}{chr(65 + i % 26)}X': good
+                                           for i in range(keys.PARTNERS_MAX + 1)}}}
+        for why, raw in cases.items():
+            with self.subTest(why):
+                path = self.keyfile(json.dumps(raw))
+                for name in os.listdir(os.path.dirname(path)):
+                    if '.broken-' in name:
+                        os.remove(os.path.join(os.path.dirname(path), name))
+                with self.assertLogs('PoPT', 'WARNING'):
+                    again = keys.SyncPartners(path)
+                self.assertTrue(again.load_failed)
+                self.assertFalse(os.path.exists(path))                       # aside, nothing made anew
+                aside = [n for n in os.listdir(os.path.dirname(path)) if '.broken-' in n]
+                self.assertEqual(len(aside), 1)
+                with open(os.path.join(os.path.dirname(path), aside[0]), encoding='utf-8') as f:
+                    self.assertEqual(json.load(f), raw)                     # kept as it was
+                again.set_partner('MD2BBB')
+                self.assertFalse(again.accepts('MD2BBB'))                     # no unsigned exchange
+        sound = self.keyfile(json.dumps({'v': 1, 'partners': {'MD2BBB': good}}))      # Gegenprobe
+        ok = keys.SyncPartners(sound)
+        self.assertFalse(ok.load_failed)
+        self.assertTrue(ok.get('MD2BBB')['key_set'])
+
+    @unittest.skipUnless(os.name == 'posix', 'file modes')
+    def test_key_file_mode_set_on_load(self):
+        path = self.a.partners.path
+        self.a.partners.set_key('MD2BBB', KEY)
+        os.chmod(path, 0o644)
+        with self.assertLogs('PoPT', 'WARNING') as log:
+            keys.SyncPartners(path)
+        self.assertEqual(os.stat(path).st_mode & 0o777, 0o600)
+        self.assertNotIn(KEY, repr(log.output))
+        with open(path, 'w', encoding='utf-8') as f:
+            f.write('[]')
+        os.chmod(path, 0o644)
+        with self.assertLogs('PoPT', 'WARNING'):
+            keys.SyncPartners(path)
+        (aside,) = [n for n in os.listdir(os.path.dirname(path)) if '.broken-' in n]
+        self.assertEqual(os.stat(os.path.join(os.path.dirname(path), aside)).st_mode & 0o777, 0o600)
+        from unittest import mock
+        self.a.partners.set_partner('MD2BBB')
+        os.chmod(path, 0o644)
+        with mock.patch('UserDB.sync.keys.os.chmod', side_effect=OSError('ro')):
+            with self.assertLogs('PoPT', 'WARNING') as log:
+                keys.SyncPartners(path)
+        self.assertIn('check it by hand', ' '.join(log.output))
+
+    def test_cursor_write_error_keeps_audit_and_data(self):
+        from unittest import mock
+        self.put(self.b, 'MD5ABC', name='Erika')
+        wire(self.a, self.b)
+        self.a.fetch('MD2BBB', full=True)
+        (rev,) = self.a.previews()
+        with mock.patch('UserDB.sync.state.write_file_atomic', side_effect=OSError('full')), \
+                self.assertLogs('PoPT', 'ERROR'):
+            err, changed = self.a.hub.apply(rev['id'])
+        self.assertEqual((err, changed), (session.E_CURSOR_UNSAVED, 1))
+        self.assertEqual(self.name(self.a, 'MD5ABC'), 'Erika')
+        self.assertEqual([k.get('n') for a, k in self.a.audit if a == ('userdb', 'sync_apply')], [1])
+        self.put(self.a, 'MD6XYZ', name='Neu')
+        self.clock.t += 60
+        with mock.patch('UserDB.sync.state.write_file_atomic', side_effect=OSError('full')), \
+                self.assertLogs('PoPT', 'ERROR'):
+            self.assertEqual(self.a.hub.offer('MD2BBB'), '')                    # sent: no failure
+        self.assertTrue([1 for a, _k in self.a.audit if a == ('userdb', 'sync_offer')])
+
+    def test_broken_cursor_file_kept_aside(self):
+        path = self.a.state.path
+        with open(path, 'w', encoding='utf-8') as f:
+            f.write('[1, 2]')
+        with self.assertLogs('PoPT', 'WARNING'):
+            st = state.SyncState(path)
+        self.assertEqual(st.cursor('MD2BBB'), 0)
+        aside = [n for n in os.listdir(os.path.dirname(path)) if os.path.basename(path) + '.broken-' in n]
+        self.assertEqual(len(aside), 1)
+
 
 class TestInterop(Base):
     """ Findings of the interop run on TEST02/03 (TESTBBS>USERDB-3, KOORDINATION 25.12.) """
