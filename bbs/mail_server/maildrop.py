@@ -13,6 +13,7 @@ PN mailbox of a call -> RFC 5322 messages for POP3 (doc/protokolle/bbs_pop3.md 2
 import base64
 import logging
 import os
+import secrets
 from datetime import datetime
 from email.header import Header
 from email.utils import format_datetime
@@ -25,6 +26,7 @@ from cfg.logger_config import logger
 
 CRLF = '\r\n'
 SUBJECT_MAX = 200
+BOUNDARY_BYTES = 12                     # random part of the MIME boundary (24 hex digits)
 ADDR_MAX = 120
 PATH_MAX = 998
 NAME_MAX = 100
@@ -192,8 +194,11 @@ def _b64_lines(data: bytes) -> str:
 
 
 # ---------------------------------------------------------------------- message
-def render(row, own_call: str, own_bbs: str, attachments=(), max_size: int = 2 * 1024 * 1024) -> bytes:
-    """ a POP3_COLS row -> the message, CRLF, at most max_size octets (attachments dropped first) """
+def render(row, own_call: str, own_bbs: str, attachments=(), max_size: int = 2 * 1024 * 1024,
+           boundary_key: str = '') -> bytes:
+    """ a POP3_COLS row -> the message, CRLF, at most max_size octets (attachments dropped first).
+    boundary_key: the secret part of the MIME boundary (one per maildrop: the same message renders to the same
+    octets within a session); empty = a new random one. A mail text cannot guess it (SECURITY-278 K4). """
     msg_id, bid = int(row[C_MSGID]), clean(row[C_BID], 40)
     sender = address(row[C_FROM], row[C_FROM_BBS])
     receiver = address(row[C_TO], row[C_TO_BBS] or own_bbs)
@@ -229,7 +234,10 @@ def render(row, own_call: str, own_bbs: str, attachments=(), max_size: int = 2 *
 
     files = [(attach_name(n), bytes(d)) for n, d in attachments or () if d is not None]
     if files:
-        boundary = f'=_popt_{msg_id}_{len(files)}'
+        key = str(boundary_key or '') or secrets.token_hex(BOUNDARY_BYTES)
+        boundary = f'=_popt_{key}_{msg_id}'
+        while boundary in text:             # never a line of the text itself
+            boundary = f'=_popt_{secrets.token_hex(BOUNDARY_BYTES)}_{msg_id}'
         parts = [f'--{boundary}' + CRLF + text_type + CRLF + cte + CRLF + CRLF + text]
         for name, data in files:
             parts.append(f'--{boundary}' + CRLF
@@ -296,6 +304,7 @@ class Maildrop:
         self._max_size = int(max_size)
         self.dele_mode = dele_mode if dele_mode in ('trash', 'read') else 'trash'
         self._attachments = attachments         # (bid) -> [(name, bytes)]
+        self._boundary_key = secrets.token_hex(BOUNDARY_BYTES)
         without = None
         if self.dele_mode == 'read':
             from sql_db.db_bbs_pop3 import POP3_MARK
@@ -331,7 +340,7 @@ class Maildrop:
                           if (f[0], len(f[1] or b'')) not in have]
             except Exception:     # noqa: BLE001 - without the file the text still goes
                 pass
-        data = render(row, self._own_call, self._own_bbs, files, self._max_size)
+        data = render(row, self._own_call, self._own_bbs, files, self._max_size, boundary_key=self._boundary_key)
         self._sizes[n] = len(data)
         return data
 

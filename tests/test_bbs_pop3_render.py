@@ -91,6 +91,24 @@ class TestRender(unittest.TestCase):
         self.assertEqual([p.get_content_type() for p in parts], ['application/octet-stream'] * 2)
         self.assertEqual(parts[0].get_content(), b'abc')
 
+    def test_boundary_not_guessable(self):
+        """ SECURITY-278 K4: a radio mail text with a boundary line fakes no part; the key is random """
+        from unittest import mock
+        files = [('a.txt', b'abc')]
+        fake = b'Hallo\n--=_popt_1_1\nContent-Type: text/plain\n\nfalsch\n--=_popt_1_1\n'
+        msg = parse(md.render(row(1, '1_X', msg=fake), 'MD1BOX', 'MD1BOX', attachments=files))
+        self.assertEqual([p.get_filename() for p in msg.iter_attachments()], ['a.txt'])
+        self.assertEqual(len(list(msg.iter_parts())), 2)
+        one = md.render(row(1, '1_X'), 'MD1BOX', 'MD1BOX', attachments=files)
+        self.assertNotEqual(one, md.render(row(1, '1_X'), 'MD1BOX', 'MD1BOX', attachments=files))
+        same = md.render(row(1, '1_X'), 'MD1BOX', 'MD1BOX', attachments=files, boundary_key='k' * 24)
+        self.assertEqual(same, md.render(row(1, '1_X'), 'MD1BOX', 'MD1BOX', attachments=files, boundary_key='k' * 24))
+        # the key a mail text happens to contain is never used: a new random one
+        text = b'--=_popt_' + b'b' * 24 + b'_1\n'
+        with mock.patch.object(md.secrets, 'token_hex', side_effect=['c' * 24]):
+            data = md.render(row(1, '1_X', msg=text), 'MD1BOX', 'MD1BOX', attachments=files, boundary_key='b' * 24)
+        self.assertIn(b'boundary="=_popt_' + b'c' * 24 + b'_1"', data)
+
     def test_mime_types_fixed_list(self):
         self.assertEqual(md.mime_type('a.JPG'), 'image/jpeg')
         self.assertEqual(md.mime_type('a.html'), 'application/octet-stream')
