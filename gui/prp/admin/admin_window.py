@@ -40,7 +40,7 @@ from .tab_system import SystemTab
 from .tab_console import ConsoleTab
 from .tab_extproc import ExtProcTab
 
-MON_HISTORY       = 400        # frames shown when a station is chosen
+MON_HISTORY       = 50         # frames shown when a station is chosen (prp.mon_text: at most MON_LINES_MAX)
 MON_PAGES         = 4          # answers of prp.mon_lines per tasker round (50 frames each)
 LOGIN_GRACE_S     = 1.0        # nach der Login-Antwort: so lange, bis login_ok in der Momentaufnahme stehen muss
 STATUS_HOLD_S     = 20.0

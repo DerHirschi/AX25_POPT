@@ -367,6 +367,9 @@ MON_MASK_OPTS = frozenset((PRP_OPT_LOGIN_REQ, PRP_OPT_LOGIN_RESP, PRP_OPT_PRP_AD
 MON_TEXT_MAX = 4000             # characters of the text of one frame
 MON_CFG = {'aprs_dec': bool, 'nr_dec': bool, 'hex_out': bool, 'distance': bool, 'decoding': str, 'prp_dec': str}
 MON_PRP_DEC = ('off', 'short', 'full')
+# SECURITY>PRP-54 SOLL 1: mon_text renders in the tasker round (like mon_lines) - at most MON_LINES_MAX frames a call,
+# and the answer within MON_TEXT_BUDGET (text and payload); the newest kept, the cut reported
+MON_TEXT_BUDGET = 96 * 1024
 
 
 def _clean_prp(conf) -> bool:
@@ -494,8 +497,8 @@ def _mon_text(core, ch_id, uid, seq, last, mon_cfg):
     """ the remote monitor frames after seq with their monitor text: {seq, frames (packed), texts, more} - the
     limits of prp.mon_lines; last=n: the last n; mon_cfg: the tab's settings (MON_CFG) """
     cfg = _mon_cfg(mon_cfg)
-    if not 0 <= last <= MON_LAST_MAX:
-        raise ValueError(f'last: 0..{MON_LAST_MAX}')
+    if not 0 <= last <= MON_LINES_MAX:
+        raise ValueError(f'last: 0..{MON_LINES_MAX}')
     ring = getattr(_target(core, ch_id, uid), 'mon_ring', None)
     if ring is None:
         return {'seq': seq, 'frames': [], 'texts': [], 'more': False}
@@ -507,6 +510,18 @@ def _mon_text(core, ch_id, uid, seq, last, mon_cfg):
         more = len(items) > MON_LINES_MAX
         items = items[:MON_LINES_MAX]
         newest = items[-1][0] if more else newest
-    safe = [_safe_frame(c) for _s, c in items]
-    return {'seq': newest, 'frames': [_plain_frame(c) for c in safe], 'texts': [_mon_render(c, cfg) for c in safe],
-            'more': more}
+    rows = [(s, _safe_frame(c)) for s, c in items]
+    rows = [(s, c, _mon_render(c, cfg)) for s, c in rows]
+    cut, used, keep = False, 0, []
+    for s, c, text in (reversed(rows) if last else rows):
+        used += len(text) + 2 * len(c.get('payload') or b'') + 256
+        if keep and used > MON_TEXT_BUDGET:
+            cut = True
+            break
+        keep.append((s, c, text))
+    if last:
+        keep.reverse()
+    elif cut:
+        more, newest = True, keep[-1][0]
+    return {'seq': newest, 'frames': [_plain_frame(c) for _s, c, _t in keep], 'texts': [t for _s, _c, t in keep],
+            'more': more, 'cut': cut}

@@ -69,6 +69,7 @@ class TestMonText(_MonText):
         first = self.text()
         self.assertTrue(first['more'])
         self.assertEqual(len(first['frames']), A.MON_LINES_MAX)
+        self.assertFalse(first['cut'])
         self.assertEqual(len(first['texts']), A.MON_LINES_MAX)
         self.assertIn('MD3ABC to MD4XYZ', first['texts'][0])
         self.assertIn('hello 0', first['texts'][0])
@@ -79,6 +80,7 @@ class TestMonText(_MonText):
         last = self.text(last=3)
         self.assertEqual(len(last['texts']), 3)
         self.assertEqual(last['seq'], rest['seq'])
+        self.assertEqual(len(self.text(last=A.MON_LINES_MAX)['texts']), A.MON_LINES_MAX)
         # the same frames and sequence numbers as prp.mon_lines
         lines = thaw(A._mon_lines(self.core, 1, self.uid, 0, 0))
         self.assertEqual(first['frames'], lines['frames'])
@@ -117,7 +119,7 @@ class TestMonText(_MonText):
 
     def test_refused_and_registered(self):
         with self.assertRaises(ValueError):
-            self.text(last=A.MON_LAST_MAX + 1)
+            self.text(last=A.MON_LINES_MAX + 1)            # SECURITY>PRP-54 SOLL 1: rendered in the tasker round
         with self.assertRaises(JobFailed):
             A._mon_text(self.core, 1, 'MD9XXX-other', 0, 0, None)
         q = QUERIES['prp.mon_text']
@@ -129,6 +131,42 @@ class TestMonText(_MonText):
         answer = self.text()
         self.assertNotIn('axip_add', unpack(answer['frames'][0]))
         self.assertNoSecret(answer)
+
+
+class TestBudget(_MonText):
+    """ SECURITY>PRP-54 SOLL 1: the answer stays within MON_TEXT_BUDGET; the newest kept, the cut reported """
+    def fill(self, n=A.MON_LINES_MAX):
+        for i in range(n):
+            self.a.prp.mon_ring.append(_frame(i, payload=b'%03d' % i + b'y' * 3000))
+
+    def test_large_last(self):
+        self.fill()
+        with self.assertRaises(ValueError):
+            self.text(last=A.MON_LAST_MAX)
+        from core.ui_port import wire
+        from core.ui_port.queries import RESULT_MAX_BYTES
+        raw = A._mon_text(self.core, 1, self.uid, 0, A.MON_LINES_MAX, {'hex_out': True, 'prp_dec': 'full'})
+        self.assertLess(len(wire.dumps(raw).encode('utf-8')), RESULT_MAX_BYTES)     # in the wire form
+        self.assertTrue(raw['cut'])
+
+    def test_last_keeps_the_newest(self):
+        self.fill()
+        answer = self.text(last=A.MON_LINES_MAX, mon_cfg={'hex_out': True})
+        self.assertTrue(answer['cut'])
+        self.assertLess(len(answer['frames']), A.MON_LINES_MAX)
+        self.assertEqual(unpack(answer['frames'][-1])['n'], A.MON_LINES_MAX - 1)
+        self.assertLessEqual(sum(len(t) for t in answer['texts']), A.MON_TEXT_BUDGET)
+
+    def test_after_seq_goes_on_where_it_was_cut(self):
+        self.fill()
+        seen, seq = [], 0
+        for _round in range(A.MON_LINES_MAX):
+            answer = self.text(seq, mon_cfg={'hex_out': True})
+            seen += [unpack(f)['n'] for f in answer['frames']]
+            seq = answer['seq']
+            if not answer['more']:
+                break
+        self.assertEqual(seen, list(range(A.MON_LINES_MAX)), 'nothing lost, nothing twice')
 
 
 class TestFragments(_MonText):
