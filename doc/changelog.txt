@@ -1,6 +1,9 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- APRS-Digi, ACHTUNG, geändertes Sendeverhalten: Weitergegebene fremde Pakete behalten ihr Zielfeld (z. B. APDR16,
+  APRS). Bisher setzte der Digi dort die PoPT-Kennung APZPOP ein. APZPOP steht nur noch in eigenen Paketen. Ein
+  Paket ohne gültiges Zielfeld gibt der Digi nicht weiter.
 - APRS-Einstellungen: „OK“ speichert jetzt und schließt das Fenster (bisher schloss es nur, ohne zu speichern).
 - APRS, User-DB: Standort und Entfernung von APRS-Stationen (Funk und APRS-IS) trägt PoPT jetzt immer in die
   User-DB ein, nicht mehr nur bei offenem APRS-Monitor. Nur gültige Rufzeichen mit vorhandenem Eintrag, je

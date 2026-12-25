@@ -21,6 +21,7 @@ from .aprs_checks import ais_config_problem  # noqa: F401  (moved there, re-expo
 from .aprs_runtime import get_runtime, purge_runtime, put_if_changed
 from .aprs_track import TrackStore, track_limits
 from cfg.popt_config import POPT_CFG
+from fnc.ax25_fnc import validate_ax25Call
 from fnc.loc_fnc import locator_distance, coordinates_to_locator
 from fnc.str_fnc import get_strTab
 from .aprs_digi import APRSDigiPeater
@@ -677,8 +678,16 @@ class APRSmain(object):
         path      = pack.get('path', [])
         msg_text  = pack.get('raw_message_text', '').encode('UTF-8', 'ignore')
         from_call = pack.get('from', '')
-        add_str   = f"{APRS_SW_ID}"
         digi      = pack.get('digi', False)
+        # N162 (user decision 25.12. via coordination): a digipeated frame keeps its destination,
+        # APZPOP (APRS_SW_ID) only in our own packets. Without a valid destination it is not repeated.
+        dest      = APRS_SW_ID
+        if digi:
+            dest = str(pack.get('to', '') or '').upper()
+            if not validate_ax25Call(dest):
+                logger.warning(f"APRS-DIGI: no valid destination ({dest!r}) in the frame of {from_call}, not repeated")
+                return False
+        add_str   = f"{dest}"
 
         for elm in path:
             #elm = elm.replace('*', '')

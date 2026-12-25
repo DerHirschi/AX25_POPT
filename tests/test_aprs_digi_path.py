@@ -29,13 +29,13 @@ class TestDigiPathElements(unittest.TestCase):
 
     def test_trace_with_ssid_unchanged(self):
         self.rx(['TRACE2-2'])
-        self.assertEqual(self.port.sent[0]['add_str'], 'APZPOP MD9DIG* TRACE2-1')
+        self.assertEqual(self.port.sent[0]['add_str'], 'APRS MD9DIG* TRACE2-1')
 
     def test_invalid_ssid_debug_only(self):
         with LogCapture() as cap:
             self.rx(['WIDE1-1-X', 'WIDE2-1'])
         self.assertFalse([r for r in cap.records if r.levelname in ('ERROR', 'WARNING')])
-        self.assertEqual(self.port.sent[0]['add_str'], 'APZPOP WIDE1-1-X MD9DIG*')
+        self.assertEqual(self.port.sent[0]['add_str'], 'APRS WIDE1-1-X MD9DIG*')
 
 
 if __name__ == '__main__':
