@@ -61,8 +61,6 @@ class TestMonitorTree(TkCase):
         )
         fake = SimpleNamespace(
             _mon_tree=tree,
-            _popt_handler=SimpleNamespace(get_userDB=lambda: SimpleNamespace(get_distance=lambda _c: 0)),
-            _mh=SimpleNamespace(is_dx_alarm_f_call=lambda _c: False),
             _mon_tree_port_filter_var=_Var(port_filter),
             _mon_tree_fm_call_filter_var=_Var(fm_filter),
             _mon_tree_to_call_filter_var=_Var(to_filter),

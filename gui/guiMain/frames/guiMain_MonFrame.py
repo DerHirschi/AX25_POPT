@@ -60,7 +60,6 @@ class MonitorFrame(ttk.Frame):
         # self.pack(side='bottom', fill='both', expand=True)
         # ================================
         self._gui_root     = gui_root_cl
-        self._popt_handler = gui_root_cl.get_PH_mainGUI()
         self._mh           = gui_root_cl.get_MH
         # ================================
         self._text_size    = gui_root_cl.text_size
@@ -150,15 +149,16 @@ class MonitorFrame(ttk.Frame):
         self.sysMsg_to_monitor_task('Python Other Packet Terminal ' + VER)
         for stat in POPT_CFG.get_stat_CFG_keys():
             self.sysMsg_to_monitor_task(self._getTabStr('mon_start_msg1').format(stat))
-        all_ports = self._popt_handler.port_manager.ax25_ports
-        for port_k in all_ports.keys():
+        # S2 (GUI-177): the ports from the snapshot 'ports' (built by set_gui: called after it)
+        ports = snapshot(self._gui_root, 'ports') or {}
+        for port_k in sorted(int(k) for k in ports):
+            row = ports.get(port_k, ports.get(str(port_k))) or {}
             msg = self._getTabStr('mon_start_msg2')
-            if all_ports[port_k].device_is_running:
+            if row.get('running'):
                 msg = self._getTabStr('mon_start_msg3')
-            elif getattr(all_ports[port_k], 'device_state', '') == 'reconnecting':
+            elif row.get('device_state') == 'reconnecting':
                 # U2c (DEV-TNC, review CORE>TNC-5 K2): device not there yet, the port keeps connecting
-                msg = self._getTabStr('t2e_dev_state_reconnecting').format(
-                    int(all_ports[port_k].device_status().get('retries', 0) or 0) + 1)
+                msg = self._getTabStr('t2e_dev_state_reconnecting').format(int(row.get('device_retries') or 0) + 1)
             port_cfg = POPT_CFG.get_port_CFG_fm_id(port_k)
             self.sysMsg_to_monitor_task('Info: Port {}: {} - {} {}'
                                    .format(port_k,

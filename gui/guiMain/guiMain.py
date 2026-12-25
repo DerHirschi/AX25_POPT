@@ -3,7 +3,7 @@ import datetime
 import tkinter as tk
 from tkinter import ttk, messagebox
 import threading
-from core.popt_core import PoPTCore
+from types import SimpleNamespace
 from cfg.bundled import bundled
 from cfg.logger_config import logger, tk_report_callback_exception
 from cfg.popt_config import POPT_CFG
@@ -55,7 +55,7 @@ from gui.guiMain.ui_access import busy_channels, channel_row, channel_state, cor
 
 
 class PoPT_GUI_Main(GuiAlarmMixin):
-    def __init__(self, popt_handler: PoPTCore, stop_request=None):
+    def __init__(self, popt_handler, stop_request=None):
         # core.headless.ShutdownRequest (signals SIGTERM/SIGHUP/SIGINT, Windows console events) or None
         self._stop_request = stop_request
         try:
@@ -71,7 +71,7 @@ class PoPT_GUI_Main(GuiAlarmMixin):
             except Exception as ex:
                 logger.debug(f"GUI-Main: show main window after error: {ex!r}")
 
-    def _init_and_run(self, popt_handler: PoPTCore):
+    def _init_and_run(self, popt_handler):
         ######################################
         # GUI Stuff
         self._logTag = 'GUI-Main: '
@@ -207,10 +207,10 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         self.mon_dec_hex_var        = tk.BooleanVar(self.main_win)
         self.mon_prp_dec_var        = tk.StringVar(self.main_win)
         self.mon_port_on_vars       = {}
-        all_ports = self._popt_handler.port_manager.ax25_ports
-        # also the configured ports that did not open at the start (device unplugged): their stored 'monitor off'
-        # was dropped on load and lost on the next save (bug hunt 22.12.)
-        for port_id in sorted(set(all_ports) | set(POPT_CFG.get_port_CFGs())):
+        # the configured ports, also those that did not open at the start (device unplugged): their stored
+        # 'monitor off' was dropped on load and lost on the next save (bug hunt 22.12.). S2 (GUI-177): a port opened
+        # later gets its variable on first use (mon_port_on_var); the core's ports are not asked during the build
+        for port_id in sorted(set(POPT_CFG.get_port_CFGs())):
             self.mon_port_on_var(port_id)
         self.mon_filter             = MonitorFilter()   # G4: replaced from cfg in _init_GUI_vars_fm_CFG
         self.mon_freeze             = MonitorFreeze()   # GUI-103: monitor pause without loss (not saved)
@@ -364,16 +364,6 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         # .....
         self.update_qso_Vars()
         ############################
-        self.monFrame.monitor_start_msg()
-        # audit R42 U-4: first start after an update packed old log files before pruning - say where they are
-        from cfg.logger_config import upgrade_archive_note
-        upgrade_note = upgrade_archive_note(POPT_CFG.get_guiCFG_language())
-        if upgrade_note:
-            self.sysMsg_to_monitor(upgrade_note)
-        # L5: a user DB file that could not be read at start (empty DB, no saving) is shown, not only logged
-        from gui.UserDB.userdb_notice import show_startup_notice
-        show_startup_notice(self, self._popt_handler.get_userDB(), POPT_CFG.get_guiCFG_language())
-        ############################
         self.Pacman.update_plot_f_ch()
         ##########################################
         # GUI-71: built - show the main window again before anything measures it (geometry, pane positions)
@@ -399,8 +389,18 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         self.ui_streams = StreamReader(self)
         # set GUI Var to Port Handler
         self.core_boot.attach(self)
-        # S2: set_gui builds the snapshots (prime); the monitor's port colours come from the snapshot ports
+        # S2: set_gui builds the snapshots (prime); the monitor's port colours and its start lines come from the
+        # snapshot ports
         self.monFrame.set_tags()
+        self.monFrame.monitor_start_msg()
+        # audit R42 U-4: first start after an update packed old log files before pruning - say where they are
+        from cfg.logger_config import upgrade_archive_note
+        upgrade_note = upgrade_archive_note(POPT_CFG.get_guiCFG_language())
+        if upgrade_note:
+            self.sysMsg_to_monitor(upgrade_note)
+        # L5: a user DB file that could not be read at start (empty DB, no saving) is shown, not only logged -
+        # asked in the first tasker round (userdb.state; no core round has run yet)
+        self._GuiTasker.add_tasker_q(self._userdb_start_notice, prio=False)
         #######################
         # LOOP LOOP LOOP
         self.main_win.after(GUI_TASKER_NOT_BURN_DELAY, self._GuiTasker.tasker)
@@ -411,6 +411,12 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         self.main_win.mainloop()
 
     ##############################################################
+    def _userdb_start_notice(self) -> bool:
+        from gui.UserDB.userdb_notice import show_startup_notice
+        state = core_query(self, 'userdb.state') or {}
+        return show_startup_notice(self, SimpleNamespace(save_blocked=state.get('save_blocked') is True),
+                                   POPT_CFG.get_guiCFG_language())
+
     def quit_popt(self):
         self._destroy_win()
 

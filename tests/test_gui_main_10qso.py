@@ -160,7 +160,7 @@ class TestMonitorPortVars(TkCase):
         from gui.guiMain.guiMain import PoPT_GUI_Main
         g = SimpleNamespace(main_win=self.root, mon_port_on_vars={})
         with mock.patch.object(POPT_CFG, 'get_port_CFGs', return_value={0: {}, 2: {}}):
-            for port_id in sorted({0} | set(POPT_CFG.get_port_CFGs())):     # as in PoPT_GUI_Main.__init__
+            for port_id in sorted(set(POPT_CFG.get_port_CFGs())):           # as in PoPT_GUI_Main.__init__
                 PoPT_GUI_Main.mon_port_on_var(g, port_id)
         self.assertEqual(normalize_ports_off([2], g.mon_port_on_vars), [2])
 
@@ -169,7 +169,8 @@ class TestMonitorPortVars(TkCase):
         import inspect
         from gui.guiMain import guiMain
         src = inspect.getsource(guiMain)
-        self.assertIn('set(all_ports) | set(POPT_CFG.get_port_CFGs())', src)
+        # S2 (GUI-177): the configured ports only, the core's ports are not asked during the build
+        self.assertIn('for port_id in sorted(set(POPT_CFG.get_port_CFGs())):', src)
         # the method name is no attribute of the window too (first try was 'mon_port_var', a StringVar of the
         # monitor: with ports configured the start would have failed - the smoke has none)
         self.assertNotRegex(src, r'self\.mon_port_on_var\s*=')
