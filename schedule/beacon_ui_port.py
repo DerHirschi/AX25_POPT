@@ -69,6 +69,8 @@ def file_preview(name: str) -> dict:
     base = _beacon_dir()
     if path is None or not _inside(os.path.realpath(path), base):
         return {'text': '', 'inside': False, 'problem': problem or 'outside data/beacon'}
+    if not os.path.isfile(path):               # a folder, a FIFO (open() would block the worker), nothing yet
+        return {'text': '', 'inside': True, 'problem': 'not a file'}
     try:
         with open(path, 'rb') as handle:
             raw = handle.read(PREVIEW_BYTES)

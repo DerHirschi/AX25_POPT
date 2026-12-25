@@ -12,7 +12,8 @@ remote GUI).
 operator; read only, no argument from the client (the device paths come from the bus, never from the caller).
 Network clients (Fern-GUI) may ask too (SECURITY>CONFIG-36): a failed read is logged throttled (one line per
 reason and minute), and onewire.sensors reads the bus at most once per CACHE_S and never twice at a time - a
-second caller gets the running or the last answer, so no client fills the slow pool. At most MAX_SENSORS
+caller while a read runs does not wait: it gets the last answer (or 'busy'), so no client fills the slow pool
+(SECURITY>CONFIG-37). At most MAX_SENSORS
 readings. Owner: DEV-Config.
 Tk-free (Python >= 3.8).
 """
@@ -28,6 +29,7 @@ MAX_SENSORS = 64
 CACHE_S = 10.0
 _read_lock = threading.Lock()
 _last = {}                  # 'at': monotonic time, 'answer': the last answer of onewire.sensors
+BUSY = {'readings': {}, 'max': 0, 'error': 'busy: the bus is being read, try again'}
 
 
 def read_bus():
@@ -58,14 +60,19 @@ def read_result(read=None) -> dict:
 
 
 def cached_read(read=None, clock=time.monotonic) -> dict:
-    """ read_result at most once per CACHE_S; a caller while a read runs waits for it and gets its answer """
-    with _read_lock:
+    """ read_result at most once per CACHE_S; a caller while a read runs gets the last answer at once (or BUSY) """
+    if not _read_lock.acquire(blocking=False):
+        last = _last.get('answer')
+        return _copy(last) if last else dict(BUSY, readings={})
+    try:
         now = clock()
         if _last and now - _last['at'] < CACHE_S:
             return _copy(_last['answer'])
         answer = read_result(read)
         _last.update(at=clock(), answer=answer)
         return _copy(answer)
+    finally:
+        _read_lock.release()
 
 
 def _copy(answer: dict) -> dict:

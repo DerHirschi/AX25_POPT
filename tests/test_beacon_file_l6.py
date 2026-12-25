@@ -128,6 +128,11 @@ class ChooserTest(_Dir):
         answer = bup.file_preview('lang.txt')
         self.assertEqual((len(answer['text']), answer['inside']), (bup.PREVIEW_CHARS, True))
         self.assertEqual(bup.file_preview('fehlt.txt')['text'], '')              # inside, not there: no text
+        os.makedirs(os.path.join(self.bdir, 'ordner'))
+        self.assertEqual(bup.file_preview('ordner')['problem'], 'not a file')
+        if hasattr(os, 'mkfifo'):                       # SECURITY>CONFIG-37: a FIFO would block open()
+            os.mkfifo(os.path.join(self.bdir, 'fifo.txt'))
+            self.assertEqual(bup.file_preview('fifo.txt'), {'text': '', 'inside': True, 'problem': 'not a file'})
         gbs, win = self._win('bake.txt')
         with mock.patch('gui.settings.core_link.query', return_value=None), \
                 mock.patch.object(gbs.messagebox, 'showwarning') as warn:        # counter-check: no core

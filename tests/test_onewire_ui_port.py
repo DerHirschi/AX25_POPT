@@ -120,11 +120,18 @@ class OneWireQueriesTest(unittest.TestCase):
         self.assertTrue(started.wait(5))
         second = threading.Thread(target=lambda: answers.append(OW.cached_read(slow_read)))
         second.start()
+        second.join(5)
+        self.assertFalse(second.is_alive())                     # did not wait for the running read
         release.set()
         first.join(5)
-        second.join(5)
-        self.assertEqual(len(reads), 1)                         # the second caller got the running read's answer
-        self.assertEqual([a['readings'] for a in answers], [{'/sys/bus/w1/devices/28-00000abcdef0': '20.0'}] * 2)
+        self.assertEqual(len(reads), 1)
+        self.assertEqual(answers[0], OW.BUSY)                   # nothing read before: busy, at once
+        self.assertEqual(answers[1]['readings'], {'/sys/bus/w1/devices/28-00000abcdef0': '20.0'})
+        _last_at = OW._last['at']
+        OW._last['at'] = _last_at - OW.CACHE_S - 1              # expired, a read running: the last answer
+        with OW._read_lock:
+            self.assertEqual(OW.cached_read(slow_read)['readings'], answers[1]['readings'])
+        self.assertEqual(len(reads), 1)
 
 
 if __name__ == '__main__':
