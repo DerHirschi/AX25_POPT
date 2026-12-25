@@ -48,7 +48,7 @@ class BBSSuggestDialog(tk.Toplevel):
         self._build()
         self.bind('<Escape>', lambda _e: self.close())
         self.geometry('900x420')
-        self._start(('bbs.suggestions', {}), self._loaded, 'bbs_suggest_loading')
+        self._start(lambda: self._link.query_then('bbs.suggestions'), self._loaded, 'bbs_suggest_loading')
 
     # ------------------------------------------------------------------ build
     def _build(self):
@@ -93,11 +93,11 @@ class BBSSuggestDialog(tk.Toplevel):
 
     # ------------------------------------------------------------------ worker
     def _start(self, ask, on_done, msg_key):
-        """ ask: (name, args) of the facade; one request at a time (DEV-BBS: no second DB job from this window) """
+        """ ask() -> the link's Request (query_then for the slow list, request for a command); one request at a
+            time (DEV-BBS: no second DB job from this window) """
         if self._worker is not None:
             return False
-        name, args = ask
-        self._worker, self._on_done = self._link.request(name, **args), on_done
+        self._worker, self._on_done = ask(), on_done
         show_state(self._msg, 'wait', self._tr(msg_key))
         self._lock(True)
         self._poll()                    # an answer that is there already (the BBS is off) shows at once
@@ -176,7 +176,8 @@ class BBSSuggestDialog(tk.Toplevel):
             self._drop(iid)
         elif action == 'decline':
             kind, subject = row['kind'], row['subject']
-            self._start(('bbs.suggestion_state', {'kind': kind, 'subject': subject, 'state': 'declined'}),
+            self._start(lambda: self._link.request('bbs.suggestion_state', kind=kind, subject=subject,
+                                                   state='declined'),
                         lambda ok: self._declined(iid, ok), 'bbs_suggest_loading')
         elif action == 'accept':
             if self._tab.accept_suggestion(row['kind'], row['subject']):

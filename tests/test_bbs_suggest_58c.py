@@ -125,7 +125,8 @@ class TestList(_Tab):
         dlg = self.tab._suggest_win
         dlg.update()
         self.assertTrue(dlg.busy())
-        self.assertFalse(dlg._start(('bbs.suggestions', {}), lambda _r: None, 'bbs_suggest_loading'))
+        self.assertFalse(dlg._start(lambda: dlg._link.query_then('bbs.suggestions'), lambda _r: None,
+                                    'bbs_suggest_loading'))
         self.assertEqual(self.enabled(dlg), set())
         self.tab._suggest()                                                      # second click: same window
         self.assertIs(self.tab._suggest_win, dlg)

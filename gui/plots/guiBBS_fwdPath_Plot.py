@@ -33,7 +33,6 @@ DEFAULT_COUNTRY_CFG = {
     'GBR': ((53.8, -2.3), 0.7, 'purple'),
     'FIN': ((63.7, 27.1), 0.7, 'grey'),
 }
-PATHS_QUERY = 'bbs.fwd_paths'            # bbs/bbs_ui_port_paths.py (KOORDINATION>BBS-116)
 LOCATIONS_QUERY = 'userdb.locations'     # DEV-UserDB: {call: [lat, lon, locator]}
 LOCATIONS_BATCH = 200                    # = userdb_ui_port.STATIONS_MAX
 DEFAULT_REGIO_DEU_CFG = {
@@ -167,7 +166,7 @@ class FwdGraph(tk.Toplevel):
     # ---------------------------------------------------------------- data (S2: through the facade, BBS-116)
     def _load_paths(self):
         """ asks the core for the paths (slow query); the plot is drawn again when the answer comes """
-        if not ui_access.core_query_then(self._root_win, PATHS_QUERY, self._on_paths):
+        if not ui_access.core_query_then(self._root_win, 'bbs.fwd_paths', self._on_paths):   # slow (BBS-116)
             logger.warning("FWD path plot: no forward paths from the core")
 
     def _on_paths(self, ok, error, result):

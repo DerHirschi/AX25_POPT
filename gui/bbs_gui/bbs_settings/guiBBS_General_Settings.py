@@ -167,7 +167,7 @@ class BBSGeneralSettings(SettingsTab):
     # ------------------------------------------------------------------ MID (acts at once)
     def _show_mid(self):
         """ asks the core for the MID (bbs.mid, a DB read in the core's worker) """
-        when_done(self, self._link.request('bbs.mid'), self._mid_answer)
+        when_done(self, self._link.query_then('bbs.mid'), self._mid_answer)
 
     def _mid_answer(self, res):
         try:

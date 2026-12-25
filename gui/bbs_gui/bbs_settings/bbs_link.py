@@ -3,7 +3,7 @@ KOORDINATION>BBS-116: how the BBS settings window and its dialogs reach the BBS 
 (bbs/bbs_ui_port_settings.py, userdb.*, mh.*), never through the live BBS object.
 
     link = BbsLink(root_win)
-    req = link.request('bbs.suggestions')        # Tk thread; the dialogs poll it with after()
+    req = link.query_then('bbs.suggestions')        # Tk thread; the dialogs poll it with after()
     req.poll()                                   # None while it runs, ('ok', result) or ('err', text)
     link.send('bbs.fwdneg_drop', call='MD2BBS')  # without waiting; a failure is logged
     link.partner_states()                        # {call: {...}}, {} without an answer (memory, short query)
@@ -19,6 +19,7 @@ from gui.guiMain import ui_access
 
 NO_CORE = 'no connection to the core'
 BBS_OFF = 'BBS is off'          # = bbs_ui_port_settings.OFF: the reason of a request while the BBS is off
+SLOW_HERE = 'slow query: ask it with query_then'      # request() of a slow query (KOORDINATION>BBS-124)
 
 
 class Request:
@@ -91,6 +92,18 @@ class BbsLink:
 
     # ---------------------------------------------------------------- for the window
     def request(self, name: str, **args) -> Request:
+        """ a command or a short query. A slow query is refused here: it goes through query_then, the one
+            asynchronous way the GUI check knows (tests/test_gui_slow_query_async, KOORDINATION>BBS-124) """
+        req = Request()
+        from core.ui_port.queries import QUERIES
+        if name in QUERIES and getattr(QUERIES[name], 'slow', False):
+            req.finish(False, SLOW_HERE)
+            return req
+        self._ask(name, req, **args)
+        return req
+
+    def query_then(self, name: str, **args) -> Request:
+        """ a query, slow ones asynchronously (core_query_try, job_done.result): the Request ends with its answer """
         req = Request()
         self._ask(name, req, **args)
         return req

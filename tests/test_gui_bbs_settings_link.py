@@ -73,9 +73,14 @@ class TestRealLink(unittest.TestCase):
         return req.poll()
 
     def test_slow_query_in_job_done(self):
-        req = self.link.request('bbs.mid')
+        req = self.link.query_then('bbs.mid')
         self.assertIsNone(req.poll())                       # asked, not answered in this round
         self.assertEqual(self.answer(req), ('ok', 4711))
+
+    def test_slow_query_only_through_query_then(self):
+        """ KOORDINATION>BBS-124: request() refuses a slow query (the GUI check sees only query_then) """
+        self.assertEqual(self.link.request('bbs.mid').poll(), ('err', bl.SLOW_HERE))
+        self.assertEqual(self.link.request('bbs.partner_states').poll()[0], 'ok')        # a short one still
 
     def test_command_with_result(self):
         self.assertEqual(self.answer(self.link.request('bbs.fwdneg_code', call='MD4BBS')), ('ok', 'K7Q2'))
@@ -87,7 +92,7 @@ class TestRealLink(unittest.TestCase):
         self.assertEqual(self.answer(self.link.request('bbs.mid_set', mid=9)), ('ok', None))
         self.bbs.set_bid.assert_called_once_with(9)
         self.world.bbs = None
-        self.assertEqual(self.answer(self.link.request('bbs.suggestions')), ('err', bl.BBS_OFF))
+        self.assertEqual(self.answer(self.link.query_then('bbs.suggestions')), ('err', bl.BBS_OFF))
         self.assertEqual(self.answer(self.link.request('bbs.fwdneg_code', call='MD4BBS')), ('err', bl.BBS_OFF))
 
     def test_short_queries(self):
@@ -126,8 +131,8 @@ class TestRealLink(unittest.TestCase):
 class TestWithoutCore(unittest.TestCase):
     def test_every_request_ends_at_once(self):
         link = bl.BbsLink(NS())
-        for name, args in (('bbs.mid', {}), ('bbs.partner_states', {}), ('bbs.cfg_apply', {'cfg': {}}),
-                           ('bbs.mid_set', {'mid': 1})):
+        self.assertEqual(link.query_then('bbs.mid').poll(), ('err', bl.NO_CORE))
+        for name, args in (('bbs.partner_states', {}), ('bbs.cfg_apply', {'cfg': {}}), ('bbs.mid_set', {'mid': 1})):
             self.assertEqual(link.request(name, **args).poll(), ('err', bl.NO_CORE), name)
         self.assertEqual(link.partner_states(), {})
         self.assertIsNone(link.has_bbs_pw('MD2BBS'))
@@ -137,7 +142,7 @@ class TestWithoutCore(unittest.TestCase):
     def test_off_link(self):
         link = bl.link_of(NS())
         self.assertIsInstance(link, bl.OffLink)
-        self.assertEqual(link.request('bbs.mid').poll(), ('err', bl.BBS_OFF))
+        self.assertEqual(link.query_then('bbs.mid').poll(), ('err', bl.BBS_OFF))
         self.assertEqual(link.axip_lookup(), {})
 
     def test_off_text_is_the_facade_one(self):
