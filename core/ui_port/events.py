@@ -74,11 +74,10 @@ KINDS = {
     'notify_waiting':  ('n',),                              # S3.4b: messages wait for the popup (notify.popup_take)
 }
 
-def _snapshot_local_only(name) -> bool:
-    """ snapshot_changed: the snapshot is local only; an unknown name counts as local only (fail-closed) """
+def _snapshot_of(name):
+    """ snapshot_changed: the registered snapshot query, None for an unknown name (fail-closed) """
     from core.ui_port.queries import SNAPSHOTS     # late: queries is built on top of this module's users
-    q = SNAPSHOTS.get(name) if isinstance(name, str) else None
-    return q is None or getattr(q, 'local_only', True) is not False
+    return SNAPSHOTS.get(name) if isinstance(name, str) else None
 
 
 # kind -> field that makes up the coalesce key (None: one per kind)
@@ -141,10 +140,22 @@ class Subscription:
             return False                    # allow-list per role (M1)
         if kind == 'job_done' and self.client is not None and fields.get('tag') != self.client:
             return False                    # job_done only to the sender's subscription (M3)
-        if kind == 'snapshot_changed' and self.client is not None and self.origin != 'local' \
-                and _snapshot_local_only(fields.get('name')):
-            return False                    # a local_only snapshot's version is no news for the net (KOORDINATION R66)
+        if kind == 'snapshot_changed' and self.client is not None and not self._may_see_snapshot(fields.get('name')):
+            return False
         return True
+
+    def _may_see_snapshot(self, name) -> bool:
+        """ snapshot_changed to a client: a local_only snapshot only to origin local (KOORDINATION R66), and only to a
+            role that may read the snapshot's query (SECURITY>CORE-36). Unknown name or role: local only, admin """
+        q = _snapshot_of(name)
+        local_only = q is None or getattr(q, 'local_only', True) is not False
+        if local_only and self.origin != 'local':
+            return False
+        need = getattr(q, 'role', None) if q is not None else None
+        try:
+            return rank(self.role) >= rank(need if need is not None else 'admin')
+        except ValueError:
+            return False
 
     def _fields_for(self, kind: str, fields: dict) -> dict:
         """ a slow query's result goes only to the asking client (CORE-94): a subscription without a client (the

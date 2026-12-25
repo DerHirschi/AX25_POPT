@@ -5,6 +5,7 @@ snapshot without local_only goes to every role as before; an unknown name is fai
 without a client (the Tk collector, the snapshot builder) get everything as before.
 """
 import unittest
+from types import SimpleNamespace
 
 import core.ui_port  # noqa: F401  (registers the snapshots)
 from core.ui_port.events import UiEvents
@@ -25,7 +26,7 @@ class TestSnapshotChangedLocal(unittest.TestCase):
     def run_names(self, *names):
         subs = [self.sub('net', client='c-net', role='viewer', origin='net'),
                 self.sub('net_admin', client='c-adm', role='admin', origin='net'),
-                self.sub('local', client='c-loc', role='viewer', origin='local'),
+                self.sub('local', client='c-loc', role='admin', origin='local'),
                 self.sub('tk')]
         for name in names:
             self.events.publish('snapshot_changed', name=name, version=1)
@@ -59,6 +60,37 @@ class TestSnapshotChangedLocal(unittest.TestCase):
         self.assertEqual(got['net'], [])
         self.assertEqual(got['net_admin'], [])
         self.assertEqual(got['local'], ['no.such.snapshot', None, 42])
+
+
+class TestSnapshotChangedRole(unittest.TestCase):
+    """ SECURITY>CORE-36: only a role that may read the snapshot's query; unknown name or role: admin """
+
+    setUp = TestSnapshotChangedLocal.setUp
+    sub = TestSnapshotChangedLocal.sub
+
+    def run_roles(self, name, origin='local'):
+        subs = {role: self.sub(role, client=f'c-{role}', role=role, origin=origin)
+                for role in ('viewer', 'operator', 'admin')}
+        self.events.publish('snapshot_changed', name=name, version=1)
+        for sub in subs.values():
+            sub.drain()
+        return {role: bool(self.got[role]) for role in subs}
+
+    def test_operator_snapshot(self):
+        self.assertEqual(SNAPSHOTS['connections'].role, 'operator')
+        self.assertEqual(self.run_roles('connections'), {'viewer': False, 'operator': True, 'admin': True})
+
+    def test_viewer_snapshot(self):
+        self.assertEqual(SNAPSHOTS['channels'].role, 'viewer')
+        self.assertEqual(self.run_roles('channels', origin='net'), {'viewer': True, 'operator': True, 'admin': True})
+
+    def test_unknown_name_admin_only(self):
+        self.assertEqual(self.run_roles('no.such.snapshot'), {'viewer': False, 'operator': False, 'admin': True})
+
+    def test_snapshot_without_role_admin_only(self):
+        from unittest import mock
+        with mock.patch.dict(SNAPSHOTS, {'channels': SimpleNamespace(local_only=False, role=None)}):
+            self.assertEqual(self.run_roles('channels'), {'viewer': False, 'operator': False, 'admin': True})
 
 
 if __name__ == '__main__':
