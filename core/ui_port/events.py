@@ -74,6 +74,13 @@ KINDS = {
     'notify_waiting':  ('n',),                              # S3.4b: messages wait for the popup (notify.popup_take)
 }
 
+def _snapshot_local_only(name) -> bool:
+    """ snapshot_changed: the snapshot is local only; an unknown name counts as local only (fail-closed) """
+    from core.ui_port.queries import SNAPSHOTS     # late: queries is built on top of this module's users
+    q = SNAPSHOTS.get(name) if isinstance(name, str) else None
+    return q is None or getattr(q, 'local_only', True) is not False
+
+
 # kind -> field that makes up the coalesce key (None: one per kind)
 COALESCE = {
     'channel_changed': 'what',
@@ -134,6 +141,9 @@ class Subscription:
             return False                    # allow-list per role (M1)
         if kind == 'job_done' and self.client is not None and fields.get('tag') != self.client:
             return False                    # job_done only to the sender's subscription (M3)
+        if kind == 'snapshot_changed' and self.client is not None and self.origin != 'local' \
+                and _snapshot_local_only(fields.get('name')):
+            return False                    # a local_only snapshot's version is no news for the net (KOORDINATION R66)
         return True
 
     def _fields_for(self, kind: str, fields: dict) -> dict:
