@@ -18,6 +18,19 @@ gui/ft/guiFileTX.py):
                                   key: ft_send_no_conn, ft_send_app_bind, ft_send_link_gone,
                                   'ft_send_files_bad: a, b', 'ft_send_zip_error: text'
 
+R58 (KOORDINATION>FILETRANSFER-45/46, DEV-FileTransfer): the FT manager and the accept bar (gui/ft/guiFT_Manager.py,
+guiFT_AskBar.py), all local_only (DEV-Security decides on network use after its review; ft_paths stays local):
+
+    query   ft_rows               running and queued transfers (ft_status.active_rows), at most ROWS_MAX
+    query   ft_asks               open accept questions (ft_ask.pending), at most ROWS_MAX
+    query   ft_history            {ok, reason, entries}: the FT history, newest first, at most ROWS_MAX
+    query   ft_uploads (slow)     {share_enabled, upload_enabled, uploads}: the upload quarantine, at most ROWS_MAX
+    query   ft_paths (admin)      folders of this computer for 'open folder'
+    command ft.ask_available(flag), ft.answer(ask_id, accept|deny), ft.abort(key), ft.pause(key),
+            ft.wait(key, seconds)                                                       (operator)
+    command ft.answer_remember(ask_id, always|never), ft.remember_call(call, allow), ft.history_clear(),
+            ft.upload_discard(call, name)       write config or files: admin, with an audit line
+
 ft.send takes local paths and sends their content over the air: admin and local only (S3: Security decides
 whether a network client may ever send files, and from where). ft_offer is operator (the peer call).
 
