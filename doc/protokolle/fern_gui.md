@@ -56,14 +56,16 @@ their own ways (§12).
   from outside is an SSH tunnel to 127.0.0.1.
 - **"Remote off"** (`remote_lock`) closes the `gui` listener too: new connections get 503, open sessions end.
 - **HTTP/1.1, keep-alive.** A client holds two connections: the control connection (`login`, `query`, `call`) and
-  the event connection (`events`). Each request carries `Authorization: Bearer <token>` (except `login` and
-  `events/attach`, §4.3).
+  the event connection (`events`). Each request carries `Authorization: Bearer <token>` (except `login`;
+  `events/attach` carries token and ticket, §4.3).
 - **Host list** (MUSS 3): the `Host` header must be on the listener's list, also on 127.0.0.1 (DNS rebinding).
-  Default list: `127.0.0.1:<port>`, `localhost:<port>`, plus the bind address. Else 403.
+  Default list: `127.0.0.1:<port>`, `localhost:<port>`, `[::1]:<port>`, plus the bind address. Else 403.
 - **No browser** (MUSS 3): a request with an `Origin` header is refused (403). That is why there is no cookie and
   no CSRF token. Content type `application/json; charset=utf-8` only; anything else 415.
 - **Limits**:
-  - request body at most `wire.MAX_TEXT_BYTES` (256 KiB), refused before it is read (413); nesting at most
+  - request body at most `wire.MAX_TEXT_BYTES` (256 KiB), refused before it is read (413); a body needs
+    `Content-Length` (411 without), `Transfer-Encoding: chunked` is refused (411); header lines and their total
+    size limited as in the web stack; nesting at most
     `wire.MAX_DEPTH` (32); arguments of a query or command again by the facade (`commands.NET_MAX_*`: text 4096,
     1000 items, depth 8, 64 KiB);
   - at most 3 logged-in GUIs (setting, Q8); unauthenticated connections have their own small limit (proposal: 2) and 10 s
@@ -72,7 +74,9 @@ their own ways (§12).
     job queries (`clients.py`); more is refused (429);
   - a slow reader never blocks the core: bounded queue per subscription (`events.QUEUE_MAX` 2000), then drop and
     `resync` (§6.4).
-- **Reverse proxy**: `X-Forwarded-For` only from a proxy address the sysop entered, as for the web.
+- **No reverse proxy** (Security MUSS 2 to S3.0): binding the token to the connection and pinning the certificate
+  do not work behind a proxy. `gui/1` never reads `X-Forwarded-For` (nor similar headers): audit, ban and binding
+  always use the address of the TCP connection. The way from outside is TLS directly or an SSH tunnel.
 
 Example values in this file: server 192.0.2.10 port 10093, calls MD1xxx.
 
@@ -99,11 +103,16 @@ Example values in this file: server 192.0.2.10 port 10093, calls MD1xxx.
     "popt_ver": "2.128.0", "warn": [], "idle_s": 900, "max_s": 43200, "ticket": "<one-time ticket, §4.3>"}
 ```
 
-- Checked with `check_gui_login` (PBKDF2, the same run time for an unknown call). The role comes from the user DB
+- Checked with `check_gui_login` against the account's own GUI password (`gui_pw_hash`), never the SYS or PRP
+  password; PBKDF2 with the same run time for an unknown call, run in a worker thread, never in the core round
+  (many logins must not slow it). The role comes from the user DB
   (`gui_role`), never from the request. A call without a GUI role or with the account switched off: refused like a
   wrong password.
 - A failed login goes to Security as `login_fail`, service `gui`: ban from 3 per hour, a wait per account
-  (`login_waits`), as for web_sys and PRP; no warning before. The answer to a failed login is always the same
+  (`login_waits`), as for web_sys and PRP; no warning before. Over an SSH tunnel every login comes from
+  127.0.0.1, which is on the protected list (N47) and never banned: there the brake is the account alone, at most
+  3 failures per account and hour, then the account waits whatever the address, with a Security notice the first
+  time. The answer to a failed login is always the same
   (`AuthFailed`, 401), whatever the reason.
 - The core registers the client (`clients.registry(core).register('net', role)`); `client_id` is issued by the
   core, never chosen by the client (M2). One `NetSession` per login.
@@ -115,11 +124,12 @@ Example values in this file: server 192.0.2.10 port 10093, calls MD1xxx.
 - At least 256 bit from `secrets.token_urlsafe(32)`; the core keeps only its hash; compared with
   `hmac.compare_digest`.
 - Never in a URL, never in a log line (log scan test), never on the disk of either side.
-- **Bound to the connection** on which `login` ran (the TCP connection, under TLS its TLS session). The same token
+- **Bound to the TCP connection** on which `login` ran (the control connection), also under TLS; never to a TLS
+  session, which session resumption could hand to a second connection. The same token
   on another connection is refused (401), and the attempt is logged throttled. The event connection binds itself
   with a ticket (§4.3).
 - Lifetime: invalid after `idle_s` (900 s) without a request, after `max_s` (12 h) in any case, and at once on
-  `logout`, when the connection closes, on a password or role change of the account, when the account is switched
+  `logout`, when the **control** connection closes (a broken event connection does not end it: a new ticket, §4.3), on a password or role change of the account, when the account is switched
   off, when "remote off" is set and when the core restarts (tokens live in memory only). A client then logs in again
   (§6.5).
 
@@ -130,12 +140,14 @@ Example values in this file: server 192.0.2.10 port 10093, calls MD1xxx.
 <- {"ok": true, "seq": 0}
 ```
 
-- The ticket (256 bit) is single use, valid 10 s, and only together with the token of the same login. Its
-  connection is from then on the event connection of that login: it takes only `GET /gui/v1/events`. A new ticket
-  comes from `POST /gui/v1/ticket` on the control connection (after an event connection broke).
-- **Open point for Security (O1):** this binds both connections without a second password check. Alternative:
-  one connection only, with `events` as long-poll between the requests (simpler binding, but a `call` waits behind
-  a running long-poll unless the client pipelines).
+- The request carries `Authorization: Bearer <token>` **and** the ticket (Security MUSS 1 to S3.0); both belong to
+  the same login, and the source address is that of the control connection. A ticket without its token, with
+  another token or from another address is refused (`AuthFailed`). The ticket (256 bit) is single use and valid
+  10 s.
+- From then on the connection is the event connection of that login: it takes only `GET /gui/v1/events`. A new
+  ticket comes from `POST /gui/v1/ticket` on the control connection (after an event connection broke).
+- Decided (O1, Security and DEV-GUI): two connections with a ticket, no second password check. One connection only
+  would put every `call` behind the long-poll and miss the 200 ms target.
 
 ### 4.4 `POST /gui/v1/logout`
 
@@ -177,6 +189,8 @@ dropped. Answer `{"ok": true}`.
   arguments, `choices`, rate, a full job queue (`jobs.NET_JOBS_MAX` 20 per queue; the local sysop keeps room).
 - Job names carry the source (`net3:chan.set_rnr:3`), so one GUI does not block another; a second command with the
   same job name while the first waits is refused (the GUI queues frequent commands itself, e.g. `sound_access`).
+- **viewer never writes** (Security SOLL 5): in the core, not in the GUI. Every command has its own role in the
+  table; a command without one counts as admin (fail-closed).
 - **Audit** (SOLL): every writing command with account, role, command, target and source IP. A command that sends
   over radio names the account in the log (call responsibility). **viewer never sends.**
 
@@ -243,7 +257,12 @@ another connection), then steps 2–5; with `seq` of the tail no event is lost, 
   (`streams.py`: `{seq, entries, dropped, more}`, ring of 2000 per channel / monitor).
 - QSO without loss and in exact order (RX, TX, SYS, PRP); the monitor throttled and filtered at the source (50
   frames/s per GUI, Q10) with "N dropped".
-- **Today both queries are `local_only`** (streams.py: "S3: Security"). Open point O2.
+- **Today both queries are `local_only`** (streams.py). Decided for the build (O2, Security):
+  - `qso` from role viewer (user question 5). MUSS: own login answers never travel in clear over the net (SYS,
+    BayCom and PRP answers and password lines PoPT or the sysop sends): masked in the stream.
+  - `monitor` from role operator (it shows AXIP, Telnet and TCP traffic that is not public); entries of ports
+    that are not radio only from admin.
+  - Both with the throttle above.
 
 ## 7. Errors
 
@@ -289,7 +308,7 @@ class back (`wire.error_from_wire`), an unknown class becomes `RuntimeError`.
 | MUSS 2 | token 256 bit, short-lived, bound to the connection, `compare_digest`, never logged or in a URL | §4.2, §4.3 |
 | MUSS 3 | host list also on loopback, Origin refused, therefore no CSRF | §2 |
 | MUSS 4 | an error in a check means refused, throttled log, test per path | §7 |
-| SOLL | `login_fail` service `gui`; limits for unauthenticated connections and message size; slow reader → `resync`; audit of writing commands; certificate fingerprint pinned on the GUI side (confirm once, never accept a change silently); `X-Forwarded-For` only from a known proxy | §2, §4.1, §5.2, §11 |
+| SOLL | `login_fail` service `gui`; limits for unauthenticated connections and message size; slow reader → `resync`; audit of writing commands; certificate fingerprint pinned on the GUI side (confirm once, never accept a change silently); no reverse proxy, `X-Forwarded-For` never read (MUSS 2 to S3.0) | §2, §4.1, §5.2, §11 |
 
 ## 10. Run time (N165: usable up to 200 ms)
 
@@ -313,13 +332,15 @@ class back (`wire.error_from_wire`), an unknown class becomes `RuntimeError`.
 
 ## 12. Open points (for the build, not decided here)
 
-- **O1** binding of the event connection (§4.3): ticket or one connection only. Security.
-- **O2** `qso` and `monitor` are `local_only` today: which role may read them over the net (sketch question 5:
-  viewer reads QSO). Security with DEV-Core.
+- **O1** decided: ticket (§4.3).
+- **O2** decided for the build (§6.6); open is only the build (masking of login answers, port filter).
 - **O3** combining `snapshot_changed` of one name within a bundle to the newest version (core, events queue:
   today a coalesce keeps the oldest waiting event). DEV-Core, after S3.4a.
-- **O4** `cfg.*` is `local_only`: the remote config mirror needs `cfg.get` (read, by role and area) over the net;
-  `cfg.set` stays a decision per area. DEV-Config with Security.
+- **O4** `cfg.*` is `local_only`: the remote config mirror needs `cfg.get` over the net. Conditions (Security):
+  per area a registered redact function and a lowest role, else the area stays `local_only` (fail-closed); secrets
+  (passwords, keys, tokens) never, addresses only to admin; the areas security, `gui` listener, web listener, TLS,
+  `remote_lock` and `allow_plain` never; `cfg.set` over the net nowhere by default, an opening per area only with
+  Security, admin only, with audit. Build: DEV-Config with DEV-Core.
 - **O5** files (S4): own ways for upload and download with limits by size and role.
 - **O7** (DEV-GUI) the snapshots the main window's tick reads are `local_only`: `channel_states`, `core_state`,
   `dx_state`, `sound.state`, `mh_recent`. Over the net the main window would show none of them. Per name a decision
@@ -351,21 +372,31 @@ Events:
 
 Login and token:
 10. Wrong password, unknown call, no GUI role, account off → the same answer and run time order; `login_fail` at
-    Security; ban after 3 per hour.
+    Security; ban after 3 per hour; over loopback no ban, the account waits after 3 failures per hour.
 11. Token: on a second connection → refused; after logout, password change, role change, account off, "remote
     off", core restart, `idle_s`, `max_s` → refused.
-12. Ticket: single use, 10 s, only with its token; the event connection takes nothing but `events`.
+12. Ticket: single use, 10 s, only with its token; without token, with another login's token or from another
+    address → refused; the event connection takes nothing but `events`; a broken event connection ends no token.
 13. Protocol: no common version → `ProtocolMismatch`, no token; other `popt_ver` → token and `warn`.
 
 Transport:
-14. Origin header → refused; host not on the list on 127.0.0.1 → refused; other content type → refused.
+14. Origin header → refused; host not on the list on 127.0.0.1 → refused; other content type → refused;
+    `X-Forwarded-For` changes neither the address in audit and ban nor the binding.
 15. Non-loopback address without TLS → the listener does not start; key file readable by others → does not start.
-16. Unauthenticated connections over the limit, login deadline 10 s, body over the limit → closed / refused.
+16. Unauthenticated connections over the limit, login deadline 10 s, body over the limit, chunked body, no
+    `Content-Length`, headers over the limits → closed / refused.
 17. Raising stub per check path (role, token, Security `allow`, host list) → refused, throttled log (MUSS 4).
 18. Log scan: no token, no password, no ticket in any log line of the whole run.
 
+Roles and data:
+20. A viewer calls every registered command → each refused; a command without a role needs admin.
+21. `qso` over the net: own login answers and password lines masked; `monitor` entries of non-radio ports only to
+    admin.
+22. `cfg.get` of an area without a redact entry → refused; a registered area gives no secret, addresses only to
+    admin.
+
 Run time:
-19. The GUI groups and the smoke test with the S3.3 test stand at 200 ms: no wait in the Tk thread above the limit
+23. The GUI groups and the smoke test with the S3.3 test stand at 200 ms: no wait in the Tk thread above the limit
     of the S3.3 report.
 
 ## 14. Answers
@@ -373,3 +404,8 @@ Run time:
 - **DEV-GUI (GUI>CORE-16, 26.12.):** two connections with ticket (O1: one connection would put every call behind the
   long-poll); `job_done`/`resync` end the bundle at once (§6.1); versions table fits S3.4a (the GUI reads
   `snapshot_version` from it, O3 not critical); new O7, O8; streams move to asynchronous reads in S3.4b; O6 list.
+- **DEV-Security (SECURITY>CORE-38, 26.12.):** 2 MUSS (attach with token and ticket from the same address; no
+  reverse proxy), 5 SOLL (login brake per account over loopback; only the control connection ends the token;
+  binding to the TCP connection, not the TLS session; chunked and header limits; viewer never writes, in the core),
+  3 KANN (own GUI password, PBKDF2 in a worker, `[::1]` on the host list), decisions O1 (ticket), O2, O4. All in the
+  text above; tests 10, 12, 14, 16 extended, 20–22 new (run time is 23).
