@@ -6,7 +6,6 @@ does not scroll at 1280x720 and 1536x810).
 """
 import os
 import tempfile
-import time
 import tkinter as tk
 import unittest
 from unittest import mock
@@ -110,9 +109,13 @@ class TestPage(unittest.TestCase):
         self.tk.destroy()
         self.tmp.cleanup()
 
-    def page(self, parent=None):
+    def page(self, parent=None, owner=None):
+        """ R58: the test page goes to the core (printer.test_page); owner: the settings window double """
+        import core.printer.printer_ui_port  # noqa: F401  (registers printer.*)
         from gui.settings.guiPrinterSettings import PrinterSettings
-        tab = PrinterSettings(parent or self.tk)
+        from settings_fake import settings_owner
+        self.owner = owner or settings_owner()
+        tab = PrinterSettings(parent or self.tk, self.owner)
         tab.pack(fill='both', expand=True)
         return tab
 
@@ -149,18 +152,17 @@ class TestPage(unittest.TestCase):
         self.assertFalse(self.stored['cfg']['on'])
         tab.destroy_win()
 
-    def test_test_page_in_worker(self):
+    def test_test_page_over_the_core(self):
+        from settings_fake import answer_jobs
         path = os.path.join(self.tmp.name, 'out.prn')
         tab = self.page()
         tab._vars['file'].set(path)
         tab._test_page()
-        self.assertIsNotNone(tab._worker)
+        self.assertIn(('printer.test_page', {'cfg': mock.ANY}), self.owner.ui_client.calls)
         self.assertIn('disabled', tab._test_btn.state())
-        deadline = time.monotonic() + 10
-        while tab._worker is not None and time.monotonic() < deadline:
-            self.tk.update()
-            time.sleep(0.02)
-        self.assertIsNone(tab._worker)
+        tab._test_page()                                   # a second click while printing: nothing sent
+        self.assertEqual(len(self.owner.ui_client.calls), 1)
+        answer_jobs(self.owner)
         self.assertNotIn('disabled', tab._test_btn.state())
         self.assertIn('●', tab._state.cget('text'))
         with open(path, 'rb') as handle:
@@ -169,29 +171,41 @@ class TestPage(unittest.TestCase):
         tab.destroy_win()
 
     def test_test_page_error_shown(self):
+        from settings_fake import answer_jobs
         tab = self.page()
-        self.set_choice(tab, 'target', 'device')
-        tab._vars['device'].set(os.path.join(self.tmp.name, 'nope'))
+        tab._vars['file'].set(self.tmp.name)               # a directory: prn_err_error from the core
         with self.assertLogs('PoPT', 'WARNING'):
             tab._test_page()
-            tab._worker.join(10)
-            deadline = time.monotonic() + 10
-            while tab._worker is not None and time.monotonic() < deadline:
-                self.tk.update()
-                time.sleep(0.02)
+        answer_jobs(self.owner)
         self.assertIn('✕', tab._state.cget('text'))
+        tab._state.configure(text='')
+        with self.assertLogs('PoPT', 'WARNING'):
+            tab._test_page()
+        answer_jobs(self.owner, ok=False, error='failed')  # a failed job: the general error
+        self.assertIn('✕', tab._state.cget('text'))
+        self.assertNotIn('disabled', tab._test_btn.state())
+        tab.destroy_win()
+
+    def test_without_core_says_so(self):
+        """ counter-check: no client - nothing printed, the button comes back, an error is shown """
+        from unittest.mock import MagicMock
+        path = os.path.join(self.tmp.name, 'out.prn')
+        tab = self.page(owner=MagicMock(ui_client=None, ui_collector=None))
+        tab._vars['file'].set(path)
+        tab._test_page()                                   # (warns once per process: no connection to the core)
+        self.assertNotIn('disabled', tab._test_btn.state())
+        self.assertIn('✕', tab._state.cget('text'))
+        self.assertFalse(os.path.exists(path))
         tab.destroy_win()
 
     def test_close_while_printing(self):
-        """ the window closes during a test page: the tick is cancelled, no Tcl error afterwards """
+        """ the window closes before the core answers: the late answer does no harm """
+        from settings_fake import answer_jobs
         tab = self.page()
         tab._vars['file'].set(os.path.join(self.tmp.name, 'out.prn'))
         tab._test_page()
-        worker = tab._worker
         tab.destroy_win()
-        worker.join(10)
-        self.tk.update()
-        time.sleep(0.3)
+        answer_jobs(self.owner)
         self.tk.update()
 
     def test_fit_b0400(self):

@@ -35,6 +35,7 @@ AREA_MODULES = (
     'prp.prp_ui_port',                       # DEV-PRP (PRP-57): prp.chan, prp.stations
     'prp.prp_ui_port_admin',                 # DEV-PRP (R56 2a): admin jobs, cache, live log
     'prp.prp_ui_port_files',                 # DEV-PRP (R56 2a): prp.file_save
+    'core.printer.printer_ui_port',          # DEV-Config (R58): printer.test_page (printer settings page)
     'converse.converse_ui_port',        # D converse.state, converse.reload (DEV-GUI-2, Fern-S2)
     'core.net_inventory.ui_port',       # E netinv.running, netinv.reload (DEV-GUI-2, Fern-S2)
     'core.pipe_ui_port',                # I pipe.cfgs/remove/detach/save/attach (DEV-GUI-2, Fern-S2)

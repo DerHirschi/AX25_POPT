@@ -891,6 +891,10 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "core.printer.printer_ui_port"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "core.restart"
     },
     {

@@ -474,9 +474,6 @@
  "gui/settings/guiPortSettings.py": {
   "POPT_CFG_read": 3
  },
- "gui/settings/guiPrinterSettings.py": {
-  "runtime_import": 1
- },
  "gui/settings/guiSettingsMain.py": {
   "runtime_import": 1
  },

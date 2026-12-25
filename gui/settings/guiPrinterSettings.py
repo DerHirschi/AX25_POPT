@@ -3,14 +3,14 @@ Settings page "Printer" (DEV-TNC R40 stage 1; layout agreed with DEV-GUI, GUI>TN
 
 Three inner tabs (target / form / echo printing), so the main frame never scrolls (B-0400). The fields of the
 other targets are hidden with grid_remove. Logic in gui/settings/printer_model.py (Tk-free), printing in
-core/printer. The test page runs in a worker thread: the printer may block up to ~30 s; the thread only sets
-self._result, the Tk tick (after) shows it (thread rule, no after() from the thread). printer_cfg is local only.
+core/printer. The test page is the core's command printer.test_page (R58, slow: the printer may block up to
+~30 s); its answer comes as job_done in the Tk thread (core_link.call_result). printer_cfg is local only.
 """
-import threading
 import tkinter as tk
 from tkinter import filedialog, ttk
 
 from cfg.popt_config import POPT_CFG  # noqa: F401  (the local mirror reads this module's POPT_CFG)
+from gui.settings import core_link
 from gui.settings.cfg_write import cfg_tx
 from gui.gui_classes.guiCL_tooltip import Tooltip
 from gui.settings import printer_model as pm
@@ -18,7 +18,6 @@ from gui.settings.port_settings.common import STATE_SYMBOL, show_state
 from gui.settings.settings_base import SettingsTab
 
 WRAP = 560
-POLL_MS = 200
 ERROR_LINES = 3             # errors shown at once below the tabs (the page must not grow, B-0400)
 
 
@@ -29,8 +28,7 @@ class PrinterSettings(SettingsTab):
         self._vars = {}
         self._choice = {}           # key -> {text: value}
         self._rows = {}             # key -> widgets of its row (target tab: hidden per target)
-        self._result = []           # [(ok, err_key)] filled by the test page thread
-        self._worker = None
+        self._printing = False      # a test page is on its way (printer.test_page sent, no answer yet)
         self._after_id = None
 
         nb = ttk.Notebook(self)
@@ -163,7 +161,7 @@ class PrinterSettings(SettingsTab):
         return form
 
     def _test_page(self):
-        if self._worker is not None:
+        if self._printing:
             return
         cfg, self.errors = pm.test_cfg(self._form_now(), self.cfg_view().get_printer_cfg(), self._lang)
         self.show_errors()
@@ -171,28 +169,24 @@ class PrinterSettings(SettingsTab):
             return
         show_state(self._state, 'wait', self._get('prn_state_printing'))
         self._test_btn.state(['disabled'])
-        # the thread gets only the list, never self: no Tk object may be freed in the worker thread
-        self._result = result = []
-        self._worker = threading.Thread(target=_test_page_job, args=(cfg, result), daemon=True,
-                                        name='printer_test_page')
-        self._worker.start()
-        self._after_id = self.after(POLL_MS, self._poll_result)
+        self._printing = True
+        job, reason = core_link.call_result(self, 'printer.test_page', self._test_done, cfg=cfg)
+        if not job:
+            self._test_done(False, reason, None)       # no core: say so at once
 
-    def _poll_result(self):
-        self._after_id = None
-        if not self._result:
-            if self._worker is not None and self._worker.is_alive():
-                self._after_id = self.after(POLL_MS, self._poll_result)
-                return
-            self._result.append((False, 'prn_err_error'))
-        ok, err_key = self._result[0]
-        self._worker = None
+    def _test_done(self, ok: bool, _error: str, err_key):
+        """ the core answered printer.test_page: '' printed, else the error key (a failed job: prn_err_error) """
+        self._printing = False
         try:
+            if not self.winfo_exists():
+                return
             self._test_btn.state(['!disabled'])
-            if ok:
+            if ok and err_key == '':
                 show_state(self._state, 'up', self._get('prn_state_ok'))
             else:
-                show_state(self._state, 'down', self._get(err_key))
+                key = err_key if ok and isinstance(err_key, str) and err_key.startswith('prn_err_') else \
+                    'prn_err_error'
+                show_state(self._state, 'down', self._get(key))
         except tk.TclError:
             pass                    # the window was closed meanwhile
 
@@ -234,8 +228,3 @@ class PrinterSettings(SettingsTab):
             tx.set_printer_cfg(new)
         return True
 
-
-def _test_page_job(cfg: dict, result: list):
-    """ worker thread: the test page; the answer goes into result (read by the Tk tick) """
-    from core.printer import test_page
-    result.append(test_page(cfg))
