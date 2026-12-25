@@ -574,7 +574,7 @@ class TestNachtest123(Base):
         self.a.fetch('MD2BBB')
         self.assertEqual(self.err(), 'nak:not-partner:unsigned')
         self.assertEqual(self.a.hub.link_state('MD2BBB')['state'], session.IDLE)
-        for _ in range(3):                                      # audit throttled per partner (USERDB-37)
+        for _ in range(9):                                      # 10 unsigned NAKs: one audit line (USERDB-37)
             self.clock.t += 1
             self.a.fetch('MD2BBB')
         self.assertEqual(len([k for a, k in self.a.audit if a == ('userdb', 'sync_nak') and not k['signed']]), 1)

@@ -280,13 +280,14 @@ class SyncHub:
         if signed:
             self._audit('nak', partner, why=why, signed=True)
             return
-        now = self._clock()                         # unsigned: one audit line per partner a minute at most
-        last, count = self._reject_seen.get((partner, 'nak-unsigned'), (None, 0))
+        now = self._clock()                         # unsigned: one audit line per partner and why a minute at most
+        key = (partner, 'nak-unsigned:' + why)
+        last, count = self._reject_seen.get(key, (None, 0))
         if last is None or now - last >= REJECT_AUDIT_S or now < last:
             self._audit('nak', partner, why=why, signed=False, n=count + 1)
-            self._reject_seen[(partner, 'nak-unsigned')] = (now, 0)
+            self._reject_seen[key] = (now, 0)
         else:
-            self._reject_seen[(partner, 'nak-unsigned')] = (last, count + 1)
+            self._reject_seen[key] = (last, count + 1)
 
     def _unsigned_nak(self, partner: str, link: _Link, payload) -> bool:
         """ N1: a NAK the partner could not sign (it has no key for us: not-partner) still tells the reason. Only a
