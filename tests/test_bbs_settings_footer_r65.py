@@ -19,9 +19,9 @@ INFO = {'ver': '2.127.80', 'f': '7N', 'cs': 4}
 
 class TestModel(unittest.TestCase):
     def test_form_and_defaults(self):
-        self.assertEqual(fm.form_from_cfg(None), {'on': True, 'extra': ''})
+        self.assertEqual(fm.form_from_cfg(None), {'on': True, 'full_version': True, 'extra': ''})
         form = fm.form_from_cfg({'on': False, 'extra': '73 de MD2BBS'})
-        self.assertEqual(form, {'on': False, 'extra': '73 de MD2BBS'})
+        self.assertEqual(form, {'on': False, 'full_version': True, 'extra': '73 de MD2BBS'})
 
     def test_collect_keeps_the_other_keys(self):
         new, errors = fm.collect(ON, {'on': False, 'extra': '  73 de MD2BBS  '})
@@ -124,14 +124,14 @@ class TestDialog(unittest.TestCase):
         self.spin()
         self.assertEqual(self.cfg.get_CFG_by_key('pms_footer'), dict(ON, extra='73 de MD2BBS'))
         self.assertFalse(dlg.winfo_exists())
-        self.assertEqual(self.done, [{'on': True, 'extra': '73 de MD2BBS'}])
+        self.assertEqual(self.done, [{'on': True, 'full_version': True, 'extra': '73 de MD2BBS'}])
 
     def test_ok_unchanged_sends_nothing(self):
         dlg = self.dialog()
         dlg.ok()
         self.spin()
         self.assertEqual(self.asked_set(), [])
-        self.assertEqual(self.done, [{'on': True, 'extra': ''}])
+        self.assertEqual(self.done, [{'on': True, 'full_version': True, 'extra': ''}])
 
     def test_bad_line_stays_open(self):
         dlg = self.dialog()
@@ -152,6 +152,29 @@ class TestDialog(unittest.TestCase):
         self.assertTrue(dlg.winfo_exists())
         self.assertIn('StaleVersion', dlg._note.cget('text'))
         self.assertEqual(dlg.group.form_now()['extra'], '73 de MD2BBS')
+
+    def test_full_version_switch(self):
+        """ SECURITY>BBS-61 KANN 1: the switch with its help line; the preview changes at once; saved at OK """
+        from fnc.str_fnc import get_strTab
+        dlg = self.dialog()
+        grp = dlg.group
+        self.assertEqual(grp._full_help.cget('text'), get_strTab('bbs_help_footer_full_version', 0))
+        self.assertIn(mf.HUMAN + '2.127.', grp.preview_text())
+        full = grp.preview_text().split('\n')[1]
+        grp._full.set(False)
+        short = grp._preview.cget('text').split('\n')
+        self.assertNotEqual(short[1], full)
+        self.assertEqual(short[1].count('.'), full.count('.') - 1)      # main version only
+        self.assertIn(' sw=' + short[1][len(mf.HUMAN):] + ' ', short[2])
+        dlg.ok()
+        self.spin()
+        self.assertEqual(self.cfg.get_CFG_by_key('pms_footer'), dict(ON, full_version=False))
+
+    def test_window_switch_keeps_full_version(self):
+        """ counter: the switch of the tab saves on only, full_version stays as it is """
+        from gui.bbs_gui.bbs_settings import footer_model as model
+        new = model.collect(dict(ON, full_version=False), {'on': False, 'extra': ''})[0]
+        self.assertFalse(new['full_version'])
 
     def test_switch_off_still_shows_what_would_be_added(self):
         dlg = self.dialog(on=False)

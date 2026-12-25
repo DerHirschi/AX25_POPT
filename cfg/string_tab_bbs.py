@@ -990,6 +990,14 @@ _DE_EN = {
         'höchstens {} Zeichen',
         'at most {} characters',
     ),
+    'bbs_lbl_footer_full_version': (
+        'volle Version (2.127.80 statt 2.127)',
+        'full version (2.127.80 instead of 2.127)',
+    ),
+    'bbs_help_footer_full_version': (
+        'Volle Version zeigt Empfängern den genauen Stand.',
+        'The full version shows receivers the exact state.',
+    ),
     'bbs_footer_edit': (
         'Bearbeiten…',
         'Edit…',
@@ -4137,6 +4145,28 @@ _TR_BBS = {
         'не более {} знаков',
         'не більше {} знаків',
         'como máximo {} caracteres',
+    ),
+    'bbs_lbl_footer_full_version': (
+        'volledige versie (2.127.80 i.p.v. 2.127)',
+        'version complète (2.127.80 au lieu de 2.127)',
+        'plná verze (2.127.80 místo 2.127)',
+        'pełna wersja (2.127.80 zamiast 2.127)',
+        'versão completa (2.127.80 em vez de 2.127)',
+        'versione completa (2.127.80 invece di 2.127)',
+        'полная версия (2.127.80 вместо 2.127)',
+        'повна версія (2.127.80 замість 2.127)',
+        'versión completa (2.127.80 en lugar de 2.127)',
+    ),
+    'bbs_help_footer_full_version': (
+        'De volledige versie toont ontvangers de exacte stand.',
+        'La version complète montre aux destinataires l’état exact.',
+        'Plná verze ukáže příjemcům přesný stav.',
+        'Pełna wersja pokazuje odbiorcom dokładny stan.',
+        'A versão completa mostra aos destinatários o estado exato.',
+        'La versione completa mostra ai destinatari lo stato esatto.',
+        'Полная версия показывает получателям точное состояние.',
+        'Повна версія показує одержувачам точний стан.',
+        'La versión completa muestra a los destinatarios el estado exacto.',
     ),
     'bbs_footer_edit': (
         'Bewerken…',

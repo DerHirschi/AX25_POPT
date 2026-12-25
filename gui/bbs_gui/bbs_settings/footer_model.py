@@ -2,7 +2,7 @@
 R65 L7 (gap audit, KOORDINATION): the mail footer (PRIO 90, doc/protokolle/bbs_mail_fusszeile.md 6.1) in the BBS
 settings - switch and sysop line, with the grey preview of the block. Tk-free.
 
-    form_from_cfg(cfg)          -> {'on': bool, 'extra': str} of the config area pms_footer
+    form_from_cfg(cfg)          -> {'on': bool, 'full_version': bool, 'extra': str} of the config area pms_footer
     collect(cfg, form)          -> (new_cfg, errors); new_cfg keeps every other key (bl, auto, ...) as it was;
                                    errors [(field, string_tab_key, value)] as general_model's
     preview(cfg, form, info)    -> the block as a mail of type P gets it ('\n' lines), '' when switched off;
@@ -15,19 +15,21 @@ from collections.abc import Mapping
 from bbs.bbs_mail_footer import CR, LINE_MAX, build_block, check_extra
 from cfg.pms_footer_cfg import KEY, normalize
 
-FIELDS = ('on', 'extra')
+FIELDS = ('on', 'full_version', 'extra')
 QUERY = 'bbs.footer_info'
 
 
 def form_from_cfg(cfg) -> dict:
     cfg = normalize(dict(cfg) if isinstance(cfg, Mapping) else cfg)
-    return {'on': bool(cfg['on']), 'extra': str(cfg['extra'])}
+    return {'on': bool(cfg['on']), 'full_version': bool(cfg['full_version']), 'extra': str(cfg['extra'])}
 
 
 def collect(cfg, form: dict) -> tuple:
     new = normalize(dict(cfg) if isinstance(cfg, Mapping) else cfg)
     errors = []
     new['on'] = bool(form.get('on'))
+    if 'full_version' in form:          # R65 (SECURITY>BBS-61 KANN 1): the dialog's switch
+        new['full_version'] = bool(form['full_version'])
     extra = str(form.get('extra') or '').strip()
     if extra and not check_extra(extra):
         key = 'bbs_err_footer_long' if len(extra) > LINE_MAX else 'bbs_err_footer_extra'

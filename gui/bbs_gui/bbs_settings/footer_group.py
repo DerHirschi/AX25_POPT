@@ -84,9 +84,16 @@ class FooterGroup(ttk.Frame):
         self._extra = tk.StringVar(self, value=form['extra'])
         check = ttk.Checkbutton(self, text=get_text('bbs_lbl_footer_on'), variable=self._on)
         check.grid(row=0, column=0, columnspan=2, sticky='w', pady=(0, 4))
-        ttk.Label(self, text=get_text('bbs_lbl_footer_extra') + ':').grid(row=1, column=0, sticky='w', padx=(0, 6))
+        # SECURITY>BBS-61 KANN 1: the full version tells every receiver the exact state - said next to the switch
+        self._full = tk.BooleanVar(self, value=form['full_version'])
+        full = ttk.Checkbutton(self, text=get_text('bbs_lbl_footer_full_version'), variable=self._full)
+        full.grid(row=1, column=0, columnspan=2, sticky='w')
+        self._full_help = ttk.Label(self, text=get_text('bbs_help_footer_full_version'), foreground=PREVIEW_FG,
+                                    justify='left', wraplength=NOTE_WRAP)
+        self._full_help.grid(row=2, column=0, columnspan=2, sticky='w', padx=(22, 0), pady=(0, 4))
+        ttk.Label(self, text=get_text('bbs_lbl_footer_extra') + ':').grid(row=3, column=0, sticky='w', padx=(0, 6))
         entry = ttk.Entry(self, textvariable=self._extra, width=EXTRA_WIDTH)
-        entry.grid(row=1, column=1, sticky='we')
+        entry.grid(row=3, column=1, sticky='we')
         self.entry = entry
         self._tips = []
         for widget, key in ((check, 'bbs_tip_footer_on'), (entry, 'bbs_tip_footer_extra')):
@@ -96,8 +103,8 @@ class FooterGroup(ttk.Frame):
         # the block as a mail gets it: grey, never editable; room for 4 lines of 79 characters
         self._preview = tk.Label(self, text='', anchor='nw', justify=tk.LEFT, foreground=PREVIEW_FG,
                                  font=fonts.mono(self, 8), padx=0, pady=0, height=4)
-        self._preview.grid(row=2, column=0, columnspan=2, sticky='we', pady=(8, 0))
-        for var in (self._on, self._extra):
+        self._preview.grid(row=4, column=0, columnspan=2, sticky='we', pady=(8, 0))
+        for var in (self._on, self._full, self._extra):
             var.trace_add('write', lambda *_a: self._refresh())
         when_done(self, self._link.query_then(fm.QUERY, encoding='UTF-8'), self._info_answer)
 
@@ -108,7 +115,7 @@ class FooterGroup(ttk.Frame):
         self._refresh()
 
     def form_now(self) -> dict:
-        return {'on': bool(self._on.get()), 'extra': str(self._extra.get())}
+        return {'on': bool(self._on.get()), 'full_version': bool(self._full.get()), 'extra': str(self._extra.get())}
 
     def preview_text(self) -> str:
         return fm.preview(self._area.cfg or {}, self.form_now(), self._info)
