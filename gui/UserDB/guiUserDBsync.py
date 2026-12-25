@@ -240,6 +240,7 @@ class UserDBSyncWindow(PoPTToplevel):
 
     def _key_entry_dialog(self):
         dlg, var, entry, row = self._key_box('sync_win_key_set', 'sync_win_key_enter')
+        entry.configure(show='*')       # typed key not readable over the shoulder (SECURITY>KOORDINATION-345 KANN)
         entry.focus_set()
 
         def store():

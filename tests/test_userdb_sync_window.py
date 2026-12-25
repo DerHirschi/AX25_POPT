@@ -303,6 +303,20 @@ class TestWindow(unittest.TestCase):
         self.assertIsNone(win._key_dialog)
         self.assertNotIn(KEY, repr(vars(win)) + repr(vars(win._model)))
 
+    def test_key_entry_hidden(self):
+        port = FakePort()
+        win = self.open(port)
+        self.addCleanup(win.destroy_win)
+        win._btn['key_set'].invoke()
+        self.root.update()
+        entry = [w for w in _all(win._key_dialog) if isinstance(w, tk.ttk.Entry)][0]
+        self.assertEqual(str(entry.cget('show')), '*')
+        entry.insert(0, KEY)
+        entry.event_generate('<Return>')
+        self.root.update()
+        self.assertEqual(port.calls[-1], ('udbsync.key_set', {'call': 'MD2BBB', 'key': KEY}))
+        self.assertIsNone(win._key_dialog)
+
     def test_poll_after_cancel_on_close(self):
         port = FakePort(state='requested')
         win = self.open(port)
