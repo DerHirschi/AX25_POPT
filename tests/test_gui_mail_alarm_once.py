@@ -16,8 +16,12 @@ class Host(am.GuiAlarmMixin):
 
 class TestMailSoundOnce(unittest.TestCase):
     def setUp(self):
-        patcher = mock.patch.object(am, 'SOUND')
-        self.sound = patcher.start()
+        # R63 S2: the sounds are sound.cue commands (sound_access); counted per cue as the old SOUND methods
+        self.sound = mock.Mock()
+        sa = am.sound_access
+        names = {sa.CUE_BBS_MAIL: 'new_bbs_mail_sound', sa.CUE_APRS_MAIL: 'new_aprs_mail_sound'}
+        patcher = mock.patch.object(sa, 'cue', side_effect=lambda _owner, name: getattr(self.sound, names[name])())
+        patcher.start()
         self.addCleanup(patcher.stop)
 
     def test_bbs_many_mails_one_sound(self):

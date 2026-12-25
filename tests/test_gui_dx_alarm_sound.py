@@ -28,13 +28,14 @@ class _Win(am.GuiAlarmMixin):
 class TestDxSound(unittest.TestCase):
     def run_alarms(self, win, times, ack_after=None):
         clock = SimpleNamespace(t=0.0)
-        with mock.patch.object(am.SOUND, 'bell_sound') as bell, mock.patch.object(am.time, 'time', lambda: clock.t):
+        with mock.patch.object(am.sound_access, 'cue') as cue, mock.patch.object(am.time, 'time', lambda: clock.t):
             for i, t in enumerate(times):
                 clock.t = t
                 win.dx_alarm_task()
                 if ack_after is not None and i == ack_after:
                     win.reset_dx_alarm_task()
-            return bell.call_count
+            self.assertEqual({c.args for c in cue.call_args_list} - {(win, am.sound_access.CUE_BELL)}, set())
+            return cue.call_count
 
     def test_series_rings_once_per_gap(self):
         self.assertEqual(self.run_alarms(_Win(), [1000, 1005, 1030, 1059]), 1)

@@ -7,12 +7,13 @@ Uses on the host: setting_sound, _GuiTasker, Alarm_Frame, toplevel_manager, tabb
 _tracer_alarm, _quit, _init_state, _getTabStr, switch_channel(), main_win, channel_index.
 The tracer switches go through the area module of DEV-APRS (GUI-177): snapshot aprs.state, commands
 aprs.tracer_active, aprs.auto_tracer(on) and aprs.auto_tracer_duration(minutes).
+The alarm sounds are sound.cue commands of the core (gui/guiMain/sound_access, R63 S2).
 """
 import time
 from collections.abc import Mapping
 from tkinter import messagebox
 
-from sound.popt_sound import SOUND
+from gui.guiMain import sound_access
 from gui.guiMain.ui_access import channel_row, core_call, snapshot
 
 
@@ -99,7 +100,7 @@ class GuiAlarmMixin:
         self.Alarm_Frame.set_aprsMail_alarm(True)
         if not self._aprs_mail_on:
             self._aprs_mail_on = True
-            SOUND.new_aprs_mail_sound()
+            sound_access.cue(self, sound_access.CUE_APRS_MAIL)
 
     def reset_aprsMail_alarm(self):
         self._GuiTasker.add_tasker_q(self.reset_aprsMail_alarm_task)
@@ -127,7 +128,7 @@ class GuiAlarmMixin:
         if self._dx_sound_ts and now - self._dx_sound_ts < DX_SOUND_MIN_GAP:
             return
         self._dx_sound_ts = now
-        SOUND.bell_sound()
+        sound_access.cue(self, sound_access.CUE_BELL)
 
     def tracer_alarm(self):
         self._GuiTasker.add_tasker_q(self.tracer_alarm_task)
@@ -166,7 +167,7 @@ class GuiAlarmMixin:
         self.Alarm_Frame.set_pmsMailAlarm(True)
         if not self._pms_mail_on:
             self._pms_mail_on = True
-            SOUND.new_bbs_mail_sound()
+            sound_access.cue(self, sound_access.CUE_BBS_MAIL)
 
     def reset_pmsMail_alarm(self):
         self._GuiTasker.add_tasker_q(self.reset_pmsMail_alarm_task)
@@ -243,7 +244,7 @@ class GuiAlarmMixin:
 
         if self.setting_noty_bell.get():
             if self.setting_sound.get():
-                SOUND.bell_sound()
+                sound_access.cue(self, sound_access.CUE_BELL)
             # Tk is not thread-safe: the dialog used to run in its own thread. As its own
             # after() callback it does not block the GUI tasker either: the modal dialog
             # runs a nested event loop in which the tasker keeps being scheduled.
