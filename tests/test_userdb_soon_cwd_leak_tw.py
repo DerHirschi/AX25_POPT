@@ -50,5 +50,34 @@ class SoonSaveStaysInItsDirTest(unittest.TestCase):
         self.assertFalse(self._run(settle=True), "the test's user DB reached the next test's dir")
 
 
+class SingletonSoonSaveTest(unittest.TestCase):
+    """ R61: a save_data_soon of the User-DB of the process (userdb_boot, made outside the test) during a mixin test
+        is written before the chdir back, not into the next test's dir """
+
+    def test_singleton_settled_by_the_mixin(self):
+        class Inner(TmpDataDirMixin, unittest.TestCase):
+            def runTest(self):
+                pass
+        old = os.getcwd()
+        self.addCleanup(os.chdir, old)
+        nxt = tempfile.TemporaryDirectory()
+        self.addCleanup(nxt.cleanup)
+        os.makedirs(os.path.join(nxt.name, 'data', 'userdata'))
+        single = udbm.UserDB()                  # stands for the process User-DB, made before the test
+        hold = dict(udbm._HOLD)
+        self.addCleanup(lambda: (udbm._HOLD.clear(), udbm._HOLD.update(hold)))
+        udbm._HOLD['db'] = single
+        inner = Inner()
+        inner.setUp()
+        single.save_soon_delay = 0.3
+        single.get_entry('MD1AAA', add_new=True).Name = 'Cleo'
+        single.save_data_soon()
+        inner.tearDown()
+        os.chdir(nxt.name)                      # the next test
+        single.flush_soon()                     # as the late worker would
+        self.assertFalse(os.path.exists(os.path.join(nxt.name, 'data', 'UserDB.json')),
+                         'the process User-DB reached the next test dir')
+
+
 if __name__ == '__main__':
     unittest.main()

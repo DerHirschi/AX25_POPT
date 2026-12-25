@@ -56,7 +56,15 @@ class TmpDataDirMixin:
                 cfg.flush_saves(timeout=5)       # what is pending is written now, into THIS test's data/
             except Exception:           # noqa: BLE001 - a half-made Main_CFG: nothing of it can be pending
                 pass
-        for udb in list(self._udbs_made):
+        udbs = list(self._udbs_made)
+        try:                            # R61: the User-DB of the process too (userdb_boot), never made here
+            import UserDB.UserDBmain as _udbm
+            single = _udbm._HOLD.get('db')
+        except (ImportError, AttributeError):
+            single = None
+        if single is not None and all(single is not u for u in udbs):
+            udbs.append(single)
+        for udb in udbs:
             self._settle_user_db(udb)
         os.chdir(self._old_cwd)
         self._tmp.cleanup()
