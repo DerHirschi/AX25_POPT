@@ -9,8 +9,8 @@ from cfg_tmpdir import TmpDataDirMixin
 import UserDB.UserDBmain, userdb_boot  # noqa: F401  the USER_DB singleton loads here, not in a test's temp dir
 from UserDB.sync import keys, session, state, uds1
 from prp.prp_const import PRP_OPT_USERDB_SYNC, PRP_FNC_USERDB_SYNC, PRP_FNC_TAB, PRP_USERDB_SYNC_MAX, \
-    PRP_FESC, PRP_FEND
-from prp.prp_userdb_sync import is_request, remote_supports_userdb_sync, PRPUserDBSync
+    PRP_USERDB_SYNC_WIRE_MAX, PRP_FESC, PRP_FEND
+from prp.prp_userdb_sync import is_request, remote_supports_userdb_sync, PRPUserDBSync, prp_wire_len
 from tests.log_assert import assert_no_logs
 from tests.prp_uds1_link import PrpEnd, Link, frame_opt, PRP_FRAME_BYTES
 
@@ -94,75 +94,78 @@ class TestFetchOffer(Base):
         self.assertEqual(overhead, 2 * PRP_FRAME_BYTES + escapes)
         self.assertLessEqual(self.link.bytes_from(), 110)       # measured 92 on ba567bb86 (before 116)
 
-    def test_byte_budget_many_changes_frames_are_parts(self):
-        for i in range(400):
+    def fill(self, n):
+        for i in range(n):
             self.put('MD2BBB', f'MD{i % 9 + 1}{chr(65 + i // 26 % 26)}{chr(65 + i % 26)}{chr(65 + i % 7)}',
                      name=f'Name{i}', qth=f'Ort{i * 7919}')
-        self.login_a_at_b()
-        self.ha.fetch('MD2BBB', full=True)
-        self.link.pump()
-        msgs = self.payloads('MD2BBB')
-        self.assertGreater(len(msgs), 1)                        # parts, never one frame per record
-        self.assertLess(len(msgs), 400 // 10)
-        for m in msgs:
-            self.assertLessEqual(len(m), PRP_USERDB_SYNC_MAX)
-        self.assertEqual(self.link.frames_from('MD1AAA'), 1)    # one REQ, no per-part answer
-        escapes = sum(m.count(PRP_FESC) + m.count(PRP_FEND) for m in msgs)
-        self.assertEqual(self.link.bytes_from('MD2BBB') - sum(len(m) for m in msgs),
-                         len(msgs) * PRP_FRAME_BYTES + escapes)
-        (rev,) = self.ha.reviews()
-        self.assertGreaterEqual(rev['n'], 400)
 
-    def frame_overheads(self):
-        return [len(f) - len(m) for (_c, f), m in zip(self.link.wire, self.payloads())]
-
-    def fill_400(self):
-        for i in range(400):
-            self.put('MD2BBB', f'MD{i % 9 + 1}{chr(65 + i // 26 % 26)}{chr(65 + i % 26)}{chr(65 + i % 7)}',
-                     name=f'Name{i}', qth=f'Ort{i * 7919}')
-        self.login_a_at_b()
-        self.ha.fetch('MD2BBB', full=True)
-        self.link.pump()
-
-    def test_frame_overhead_is_7_plus_escapes(self):
-        self.fill_400()
-        msgs = self.payloads()
-        self.assertEqual(len(msgs), 4)                          # 1 REQ + 3 parts of about 2 KB
-        for over, m in zip(self.frame_overheads(), msgs):
-            self.assertEqual(over, PRP_FRAME_BYTES + m.count(PRP_FESC) + m.count(PRP_FEND))
-
-    @unittest.expectedFailure
-    def test_frame_budget_24_bytes_big_parts(self):
-        """ Koordination budget 24 B per frame: a compressed 2 KB part carries about 1 escape per 128 B; measured
-        on ba567bb86: 25 B (18 escapes). Expected to fail until the parts are cut by escape count (DEV-UserDB);
-        then this turns into an unexpected success and the decorator goes. """
-        self.fill_400()
-        for over in self.frame_overheads():
-            self.assertLessEqual(over, 24)
-
-    def test_frame_budget_24_bytes_per_frame_and_nothing_new(self):
-        """ Koordination budget: "nothing new" at most 90 bytes UDS1, at most 24 bytes PRP frame, and the frame
-        never costs more than the message """
-        self.fill_400()
-        self.ha.apply(self.ha.reviews()[0]['id'])
+    def fetch_all(self, full=True):
         self.link.wire.clear()
-        self.ha.fetch('MD2BBB')
+        self.ha.fetch('MD2BBB', full=full)
         self.link.pump()
-        msgs = self.payloads()
-        self.assertEqual([m.split(b' ')[1] for m in msgs], [b'REQ', b'DATA'])
-        for (_c, frame), msg in zip(self.link.wire, msgs):
-            self.assertLessEqual(len(msg), 90)
-            self.assertLessEqual(len(frame) - len(msg), min(24, len(msg)))
-        self.assertLessEqual(self.link.bytes_from(), 2 * 90 + 2 * PRP_FRAME_BYTES)
+        return self.payloads()
 
-    def test_frame_budget_counter_check(self):
-        """ Gegenprobe: the check sees escaping - a 4 KB message full of 8D/8F bytes costs far more than 24 """
+    def assert_frames(self, msgs):
+        """ every frame: head fixed at 7 bytes, prp_wire_len exact, never over 2048 bytes on the wire """
+        for (_c, frame), msg in zip(self.link.wire, msgs):
+            self.assertEqual(len(frame), prp_wire_len(msg))
+            self.assertEqual(len(frame) - len(msg) - msg.count(PRP_FESC) - msg.count(PRP_FEND), PRP_FRAME_BYTES)
+            self.assertLessEqual(len(frame), PRP_USERDB_SYNC_WIRE_MAX)
+
+    def test_budget_nothing_new_100(self):
+        """ KOORDINATION 25.12.: totals on the wire with frames - nothing new <= 100 B """
+        self.put('MD2BBB', 'MD5ABC', qth='Neustadt')
         self.login_a_at_b()
-        body = bytes([0x8D, 0x8F, 0x41, 0x42]) * 1000
-        self.assertTrue(self.a.prp_userdb_sync.send(b'UDS1 DATA MD1AAA 1 n=0 p=1/1\n' + body[:4000]))
-        frame = self.a.out.pop()
-        self.assertGreater(len(frame) - (29 + 4000), 24)
-        self.assertEqual(len(frame) - (29 + 4000), PRP_FRAME_BYTES + 2000)
+        self.fetch_all()
+        self.ha.apply(self.ha.reviews()[0]['id'])
+        msgs = self.fetch_all(full=False)
+        self.assertEqual([m.split(b' ')[1] for m in msgs], [b'REQ', b'DATA'])
+        self.assert_frames(msgs)
+        self.assertLessEqual(self.link.bytes_from(), 100)
+
+    def test_budget_one_field_130(self):
+        self.put('MD2BBB', 'MD5ABC', qth='Neustadt')
+        self.login_a_at_b()
+        msgs = self.fetch_all()
+        self.assertEqual(len(msgs), 2)
+        self.assert_frames(msgs)
+        self.assertLessEqual(self.link.bytes_from(), 130)
+
+    def test_budget_100_entries_2_fields_1250(self):
+        self.fill(100)
+        self.login_a_at_b()
+        msgs = self.fetch_all()
+        self.assert_frames(msgs)
+        self.assertEqual(self.link.frames_from('MD1AAA'), 1)    # one REQ, no per-part answer
+        self.assertLessEqual(self.link.bytes_from(), 1250)
+        (rev,) = self.ha.reviews()
+        self.assertGreaterEqual(rev['n'], 200)
+
+    def test_budget_counter_checks(self):
+        """ Gegenprobe: the checks see escaping and the wire limit """
+        self.assertEqual(prp_wire_len(b''), 7)
+        self.assertEqual(prp_wire_len(b'UDS1'), 11)
+        self.assertEqual(prp_wire_len(bytes([0x8D, 0x8F, 0x41])), 7 + 3 + 2)
+        self.login_a_at_b()
+        sync = self.a.prp_userdb_sync
+        head = b'UDS1 DATA MD1AAA 1 r=1\n'
+        fit = head + b'A' * (PRP_USERDB_SYNC_WIRE_MAX - 7 - len(head))
+        self.assertEqual(prp_wire_len(fit), PRP_USERDB_SYNC_WIRE_MAX)
+        self.assertTrue(sync.send(fit))
+        self.assertEqual(len(self.a.out.pop()), PRP_USERDB_SYNC_WIRE_MAX)
+        over = fit[:-1] + b'\x8d'                               # same length, one escape: 2049 on the wire
+        with self.assertLogs(level='WARNING') as cm:
+            self.assertFalse(sync.send(over))
+        self.assertIn('2049 on the wire', ''.join(cm.output))
+        self.assertEqual(self.a.out, [])
+
+    def test_large_delta_never_over_2048_on_the_wire(self):
+        """ 400 entries: whatever the hub cuts, no frame over 2048 bytes leaves (DEV-UserDB cuts by prp_wire_len) """
+        self.fill(400)
+        self.login_a_at_b()
+        self.fetch_all()
+        for _c, frame in self.link.wire:
+            self.assertLessEqual(len(frame), PRP_USERDB_SYNC_WIRE_MAX)
 
     def test_offer_from_logged_in_peer_goes_to_preview(self):
         self.put('MD1AAA', 'MD6XYZ', name='Otto')

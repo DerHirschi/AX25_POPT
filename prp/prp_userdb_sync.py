@@ -1,9 +1,9 @@
 """
 PRP transport for the user DB sync UDS1 (OPT 29, PRIO 91 S3e; spec doc/protokolle/userdb_sync.md 3.1/3.2, prp.md).
 
-One OPT 29 frame carries exactly one UDS1 message (at most 4 KiB), uncompressed (UDS1 compresses itself), in the
-stream queue. There is no PRP ACK and no answer frame: the UDS1 messages (REQ, DATA parts, NAK) are the whole
-dialogue. The extra cost on the wire is the plain PRP frame: 7 bytes plus escaping.
+One OPT 29 frame carries exactly one UDS1 message, at most 2048 bytes on the wire (prp_wire_len), uncompressed
+(UDS1 compresses itself), in the stream queue. There is no PRP ACK and no answer frame: the UDS1 messages (REQ,
+DATA parts, NAK) are the whole dialogue. The extra cost on the wire is the plain PRP frame: 7 bytes plus escaping.
 
 The link to the sync hub (UserDB/sync/hub.py) exists only while
 - the peer is PoPT with at least PRP_VER_USERDB_SYNC (handshake), and
@@ -22,9 +22,18 @@ import time
 
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
-from prp.prp_const import PRP_OPT_USERDB_SYNC, PRP_VER_USERDB_SYNC, PRP_FNC_USERDB_SYNC, PRP_USERDB_SYNC_MAX
+from prp.prp_const import PRP_OPT_USERDB_SYNC, PRP_VER_USERDB_SYNC, PRP_FNC_USERDB_SYNC, PRP_USERDB_SYNC_MAX, \
+    PRP_USERDB_SYNC_WIRE_MAX, PRP_FRAME_OVERHEAD, PRP_FEND, PRP_FESC
 
 HUB_TICK_S = 5.0        # hub timeouts (120 s) checked this often while a link is up
+
+
+def prp_wire_len(payload: bytes) -> int:
+    """ Bytes of the OPT 29 frame for this UDS1 message on the wire: head 7 (flag, OPT, length, CRC) plus the
+    payload, each 0x8D/0x8F counted twice (escaping, prp.md 2.1). Pure, for DEV-UserDB to cut its parts so that
+    prp_wire_len(part) <= PRP_USERDB_SYNC_WIRE_MAX (KOORDINATION 25.12.). """
+    data = bytes(payload or b'')
+    return PRP_FRAME_OVERHEAD + len(data) + data.count(PRP_FEND) + data.count(PRP_FESC)
 
 
 def _version_tuple(text: str) -> tuple:
@@ -152,9 +161,10 @@ class PRPUserDBSync:
         if not self._linked or not self.link_ok():
             return False
         data = bytes(data or b'')
-        if not data or len(data) > PRP_USERDB_SYNC_MAX:
+        if not data or len(data) > PRP_USERDB_SYNC_MAX or prp_wire_len(data) > PRP_USERDB_SYNC_WIRE_MAX:
             log_throttled(logger, logging.WARNING, ('prp_uds_tx_size', self._uid()),
-                          f"PRP [{self._uid()}]: user DB sync message of {len(data)} bytes not sent")
+                          f"PRP [{self._uid()}]: user DB sync message of {len(data)} bytes "
+                          f"({prp_wire_len(data)} on the wire, max {PRP_USERDB_SYNC_WIRE_MAX}) not sent")
             return False
         return self._prp_root.prp_tx(PRP_OPT_USERDB_SYNC, True, data, prio=False, compress=False) is not False
 

@@ -174,14 +174,13 @@ was accepted or nothing could be decoded. Unknown key-IDs are skipped. Switching
 allowed.
 
 **User DB sync (29)**, `prp/prp_userdb_sync.py` (PRIO 91 S3e): the payload is exactly one UDS1 message as in
-`userdb_sync.md` (2 and 3.1/3.2), at most 4096 bytes (`PRP_USERDB_SYNC_MAX`), **F2 = 0** (no LZHUF; UDS1
-compresses the body itself, 2.4). A larger frame is dropped (warning), nothing is answered. On the wire a
-message costs its own length plus 7 bytes (flag, OPT, length, CRC) plus the escaping of 2.1. Measured
-(tests/test_prp_userdb_sync.py, UDS1 header of ba567bb86): "nothing new" = REQ 36 + DATA 37 = 73 bytes;
-one changed field = REQ 34 + DATA 58 = 92 bytes; 400 entries with 2 fields = 1 REQ + 3 parts, 4517 bytes,
-PRP overhead per part 25, 16 and 9 bytes. The budget of 24 bytes per frame (coordination) holds for small
-messages; a compressed 2 KB part carries about one escaped byte per 128 bytes and can exceed it (measured 25;
-open with DEV-UserDB). There is no ACK, no answer per part and no
+`userdb_sync.md` (2 and 3.1/3.2), **F2 = 0** (no LZHUF; UDS1 compresses the body itself, 2.4). Limit
+(decision KOORDINATION 25.12.): the frame on the wire, head and escaping included, is at most 2048 bytes
+(`PRP_USERDB_SYNC_WIRE_MAX`); the sender refuses a larger one (warning). `prp_wire_len(payload)` in
+`prp/prp_userdb_sync.py` gives that size (head 7 bytes + payload + one byte per 0x8D/0x8F); DEV-UserDB cuts its
+parts with it. The receiver drops payloads over 4096 bytes (`PRP_USERDB_SYNC_MAX`). Budgets on the wire, frames
+included (tests/test_prp_userdb_sync.py): "nothing new" ≤ 100 bytes (measured 69), one field ≤ 130 (92),
+100 entries with 2 fields ≤ 1250 (1098). There is no ACK, no answer per part and no
 round trip per record: one REQ, then the parts.
 
 **Log stream (28)**, `prp/prp_log_stream.py`: sequence of records `time (3 byte BCD) | head (1 byte: bit 7–5

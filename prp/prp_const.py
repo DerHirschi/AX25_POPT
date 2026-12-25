@@ -34,6 +34,7 @@ PRP_OPT_PRP_ADMIN       = 27 # PRP-Admin
 PRP_OPT_LOG_STREAM      = 28 # Log-Stream (Server -> Client, kein ACK, Stream-Queue)
 PRP_OPT_USERDB_SYNC     = 29 # User-DB-Sync UDS1 (beide Richtungen, eine UDS1-Nachricht je Frame, kein ACK)
 PRP_USERDB_SYNC_MAX     = 4096  # one UDS1 message per OPT 29 frame, at most 4 KiB (userdb_sync.md 5.1)
+PRP_USERDB_SYNC_WIRE_MAX = 2048  # KOORDINATION 25.12.: an OPT 29 frame on the wire (head + escaping) at most 2 KiB
 # 30er-Bereich reserviert für L3
 PRP_OPT_L3_SYN          = 30  # Layer 3 SYN
 PRP_OPT_L3_ACK          = 31  # Layer 3 ACK

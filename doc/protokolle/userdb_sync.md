@@ -160,12 +160,12 @@ A checks, shows the preview, the sysop selects, A applies, A sets cursor = to
 
 Built in S3e (`prp/prp_userdb_sync.py`; PRP side in `prp.md` 2.2, 2.3 and 3.7a).
 
-- One OPT 29 frame carries exactly one UDS1 message, at most 4 KB, F1 = 1, no LZHUF (`compress=False`). No ACK,
-  no answer frame: REQ, the DATA parts and NAK are the whole dialogue.
-- Cost on the wire: message + 7 bytes PRP frame + escaping. Measured with real frames (header of ba567bb86):
-  "nothing new" 73 bytes (REQ 36, DATA 37); one changed field 92 bytes (REQ 34, DATA 58); 400 entries with 2
-  fields = 1 REQ + 3 parts, 4517 bytes. PRP overhead per 2 KB part up to 25 bytes (escaping), above the budget
-  of 24 bytes (open).
+- One OPT 29 frame carries exactly one UDS1 message, F1 = 1, no LZHUF (`compress=False`). No ACK, no answer
+  frame: REQ, the DATA parts and NAK are the whole dialogue.
+- Size (decision KOORDINATION 25.12.): a frame is at most 2048 bytes **on the wire** (head 7 bytes + message +
+  escaping). Parts are cut with `prp.prp_userdb_sync.prp_wire_len(part) <= 2048`.
+- Budgets on the wire with frames: nothing new ≤ 100 bytes (measured 69), one field ≤ 130 (92), 100 entries with
+  2 fields ≤ 1250 (1098).
 - The link to the hub exists only between PoPT stations from `PRP_VER_USERDB_SYNC` with a PRP login in either
   direction; logout or disconnect calls `link_down` (nothing applied). Linking sends nothing; a sync only runs
   when the sysop starts it.
@@ -361,7 +361,7 @@ UDS1 NAK MD2BBB tqhdog why=not-partner      (refusal)
 **Byte budgets** (S3, KOORDINATION>USERDB-82; REQ plus answer, signed, without the PRP frame; constants in
 `tests/uds1_budget.py`, checked by `tests/test_userdb_sync_budget.py` with invented values of realistic size:
 first names, town names, 2–3 letter suffixes, times over 30 days). Seconds at about 50 bytes/s effective on
-1200 Bd. The PRP frame of OPT 29 adds at most 24 bytes per frame (DEV-PRP's; end-to-end test with S3e).
+1200 Bd. The PRP frame of OPT 29 adds 7 bytes plus escaping; a frame is at most 2048 bytes on the wire (3.1a).
 
 | Case | Budget | Measured S3 | Time | S1 format |
 |---|---|---|---|---|
