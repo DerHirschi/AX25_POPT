@@ -6,6 +6,7 @@ from cfg.constant import DEF_STAT_QSO_TX_COL, DEF_STAT_QSO_RX_COL, DEF_PORT_MON_
     TASK_TYP_MAIL, CLI_TYP_NO_CLI
 from schedule.popt_sched import getNew_schedule_config
 from cfg.aprs_srv_cfg import getNew_APRS_srv_cfg  # noqa: F401  (PRIO 74: config key 'aprs_srv')
+from cfg.mail_srv_cfg import getNew_mail_srv_cfg  # noqa: F401  (BBS-126: config key 'bbs_mail_servers')
 
 
 #######################################

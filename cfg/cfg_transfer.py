@@ -62,7 +62,7 @@ SECTIONS = OrderedDict([
     ('dualport', ('dualPort_cfg', 'portGroup_cfg')),
     ('pipes',    ('pipe_cfgs',)),
     ('mcast',    ('mcast_cfg',)),
-    ('bbs',      ('bbs_main', 'pms_signatures', 'pms_quote')),     # message center: cfg/pms_compose_cfg.py
+    ('bbs',      ('bbs_main', 'pms_signatures', 'pms_quote', 'bbs_mail_servers')),     # message center: cfg/pms_compose_cfg.py
     ('aprs',     ('aprs_ais', 'aprs_igate', 'aprs_digi', 'aprs_srv')),
     ('routing',  ('routing',)),
     ('security', ('security',)),
@@ -1631,6 +1631,8 @@ def _write_section(cfg, name, new):
                     save_str_to_file(path, text)
         return
     for key in SECTIONS[name]:
+        if key not in new:          # a key newer than the caller's dict (_new_section fills every key): stays
+            continue
         value = new[key]
         # runtime sub keys are never part of an export: keep the local ones
         current = cfg.get_CFG_by_key(key)

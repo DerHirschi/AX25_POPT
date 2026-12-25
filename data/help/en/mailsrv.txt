@@ -1,0 +1,18 @@
+# PoPT CLI help (mailsrv, en) - lines <= 79 characters, see data/help/README.txt
+@short Show and switch the POP3 server of the box (Sysop)
+@syntax MAILSRV
+@syntax MAILSRV POP3 ON|OFF
+@syntax MAILSRV POP3 PORT <n>
+@syntax MAILSRV POP3 BIND <address>
+@see MAILACC, MAILPW
+With POP3 a mail program (Thunderbird, fetchmail) fetches the personal
+mails (PN) of a call. MAILSRV without arguments shows whether the server
+runs, on which address and with how many sessions.
+Default is off and 127.0.0.1 only. Another address opens the server to the
+network; passwords then go only encrypted with TLS (STLS).
+TLS files and limits are set in the BBS settings, tab "Mail-Server".
+Running sessions stay to their end after a change; OFF ends them.
+SYS login only.
+Example:
+  MAILSRV POP3 PORT 10094
+  MAILSRV POP3 ON

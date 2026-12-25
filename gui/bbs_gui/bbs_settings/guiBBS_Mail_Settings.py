@@ -1,0 +1,282 @@
+"""
+BBS settings, tab "Mail-Server" (KOORDINATION>BBS-126, doc/protokolle/bbs_pop3.md 9): the POP3 server of the box
+and the mail access / mail password of users. Through the facade only (bbs.mailsrv_*, bbs_link); no scroll bar,
+fits 1280x720 and 1536x810.
+
+The settings are not part of the BBS config of the window: OK / Save of the window send them with
+bbs.mailsrv_apply when they changed (checked here first with the same rules as the core, bbs.mail_server.cfg_apply).
+Mail access and password are actions of their own (buttons), at once. The password fields are emptied after every
+try; the password goes only into the command argument 'password' (the facade redacts it, never logged).
+"""
+import tkinter as tk
+from tkinter import ttk
+
+from bbs.mail_server.cfg_apply import check_pop3
+from cfg.mail_srv_cfg import POP3_NUMBERS, getNew_pop3_cfg
+from cfg.popt_config import POPT_CFG
+from fnc.str_fnc import get_strTab
+from gui.bbs_gui.bbs_settings.bbs_link import when_done
+
+NUM_FIELDS = ('max_conn', 'max_conn_ip', 'max_msgs', 'max_size', 'idle_auth', 'idle_trans')
+KB = 1024
+
+
+class BBSMailSrvSettings(ttk.Frame):
+    def __init__(self, tabctl, root_win):
+        ttk.Frame.__init__(self, tabctl)
+        self._root_win = root_win
+        self._lang = POPT_CFG.get_guiCFG_language()
+        self._getTabStr = lambda key: get_strTab(key, self._lang)
+        get_link = getattr(root_win, 'get_bbs_link', None)
+        self._link = get_link() if callable(get_link) else None
+        self._cfg = getNew_pop3_cfg()           # what the core has; the form is compared with it
+        self._loaded = False
+        self.errors = []
+        self.save_note = ''
+        self._vars = {}
+        self._build()
+        self._fill(self._cfg)
+        self.reload()
+
+    # ------------------------------------------------------------------ layout
+    def _build(self):
+        t = self._getTabStr
+        self._state = ttk.Label(self, text='', anchor=tk.W)
+        self._state.pack(side=tk.TOP, fill=tk.X, padx=10, pady=(8, 2))
+        body = ttk.Frame(self)
+        body.pack(side=tk.TOP, fill=tk.X, padx=10)
+        srv = ttk.LabelFrame(body, text=t('mailsrv_pop3'))
+        srv.grid(row=0, column=0, sticky='nsew', padx=(0, 8), pady=4)
+        lim = ttk.LabelFrame(body, text=t('mailsrv_limits'))
+        lim.grid(row=0, column=1, sticky='nsew', pady=4)
+        body.columnconfigure(0, weight=3)
+        body.columnconfigure(1, weight=1)
+
+        v = self._vars
+        v['on'] = tk.BooleanVar(self)
+        ttk.Checkbutton(srv, text=t('mailsrv_on'), variable=v['on']).grid(row=0, column=0, columnspan=4, sticky=tk.W,
+                                                                         padx=6, pady=2)
+        v['bind'] = tk.StringVar(self)
+        v['port'] = tk.StringVar(self)
+        ttk.Label(srv, text=t('mailsrv_bind')).grid(row=1, column=0, sticky=tk.W, padx=6)
+        ttk.Entry(srv, textvariable=v['bind'], width=18).grid(row=1, column=1, sticky=tk.W)
+        ttk.Label(srv, text=t('mailsrv_port')).grid(row=1, column=2, sticky=tk.W, padx=(12, 2))
+        ttk.Spinbox(srv, from_=0, to=65535, width=7, textvariable=v['port']).grid(row=1, column=3, sticky=tk.W)
+        for row, key in ((2, 'tls_cert'), (3, 'tls_key')):
+            v[key] = tk.StringVar(self)
+            ttk.Label(srv, text=t('mailsrv_' + key)).grid(row=row, column=0, sticky=tk.W, padx=6)
+            ttk.Entry(srv, textvariable=v[key], width=48).grid(row=row, column=1, columnspan=3, sticky='we', pady=1)
+        v['allow_plain'] = tk.BooleanVar(self)
+        ttk.Checkbutton(srv, text=t('mailsrv_allow_plain'), variable=v['allow_plain'],
+                        command=self._plain_note).grid(row=4, column=0, columnspan=4, sticky=tk.W, padx=6, pady=2)
+        self._plain_lbl = ttk.Label(srv, text='', wraplength=520, justify=tk.LEFT)
+        self._plain_lbl.grid(row=5, column=0, columnspan=4, sticky=tk.W, padx=6)
+        v['dele_mode'] = tk.StringVar(self, value='trash')
+        dele = ttk.Frame(srv)
+        dele.grid(row=6, column=0, columnspan=4, sticky=tk.W, padx=6, pady=(2, 6))
+        ttk.Label(dele, text=t('mailsrv_dele')).pack(side=tk.LEFT)
+        for mode in ('trash', 'read'):
+            ttk.Radiobutton(dele, text=t('mailsrv_dele_' + mode), value=mode,
+                            variable=v['dele_mode']).pack(side=tk.LEFT, padx=(6, 0))
+        srv.columnconfigure(1, weight=1)
+
+        for row, key in enumerate(NUM_FIELDS):
+            v[key] = tk.StringVar(self)
+            _default, low, high = POP3_NUMBERS[key]
+            if key == 'max_size':
+                low, high = low // KB, high // KB
+            ttk.Label(lim, text=t('mailsrv_' + key)).grid(row=row, column=0, sticky=tk.W, padx=6, pady=1)
+            ttk.Spinbox(lim, from_=low, to=high, width=7, textvariable=v[key]).grid(row=row, column=1, sticky=tk.W,
+                                                                                  padx=(0, 6))
+        self._build_users()
+
+    def _build_users(self):
+        t = self._getTabStr
+        usr = ttk.LabelFrame(self, text=t('mailsrv_users'))
+        usr.pack(side=tk.TOP, fill=tk.BOTH, expand=True, padx=10, pady=(4, 6))
+        form = ttk.Frame(usr)
+        form.pack(side=tk.LEFT, anchor=tk.N, padx=6, pady=4)
+        self._call_var = tk.StringVar(self)
+        self._pw1, self._pw2 = tk.StringVar(self), tk.StringVar(self)
+        ttk.Label(form, text=t('mailsrv_user_call')).grid(row=0, column=0, sticky=tk.W)
+        ttk.Entry(form, textvariable=self._call_var, width=12).grid(row=0, column=1, sticky=tk.W)
+        acc = ttk.Frame(form)
+        acc.grid(row=1, column=0, columnspan=2, sticky=tk.W, pady=2)
+        ttk.Button(acc, text=t('mailsrv_access_on'), command=lambda: self._access(True)).pack(side=tk.LEFT)
+        ttk.Button(acc, text=t('mailsrv_access_off'), command=lambda: self._access(False)).pack(side=tk.LEFT, padx=4)
+        ttk.Label(form, text=t('mailsrv_pw_new')).grid(row=2, column=0, sticky=tk.W)
+        ttk.Entry(form, textvariable=self._pw1, show='*', width=20).grid(row=2, column=1, sticky=tk.W)
+        ttk.Label(form, text=t('mailsrv_pw_again')).grid(row=3, column=0, sticky=tk.W)
+        ttk.Entry(form, textvariable=self._pw2, show='*', width=20).grid(row=3, column=1, sticky=tk.W)
+        pwb = ttk.Frame(form)
+        pwb.grid(row=4, column=0, columnspan=2, sticky=tk.W, pady=2)
+        ttk.Button(pwb, text=t('mailsrv_pw_set'), command=self._set_pw).pack(side=tk.LEFT)
+        ttk.Button(pwb, text=t('mailsrv_pw_clear'), command=self._clear_pw).pack(side=tk.LEFT, padx=4)
+        right = ttk.Frame(usr)
+        right.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=6, pady=4)
+        # the answer line under the list (the list gives way): never below the form, which has no room left
+        self._user_msg = ttk.Label(right, text='', wraplength=520, justify=tk.LEFT)
+        self._user_msg.pack(side=tk.BOTTOM, fill=tk.X)
+        self._list = tk.Listbox(right, height=4, exportselection=False)
+        self._list.pack(side=tk.TOP, fill=tk.BOTH, expand=True)
+        self._list.bind('<<ListboxSelect>>', self._pick_user)
+        self._rows = []
+
+    # ------------------------------------------------------------------ form
+    def _fill(self, cfg: dict):
+        for key in ('on', 'allow_plain'):
+            self._vars[key].set(bool(cfg.get(key)))
+        for key in ('bind', 'tls_cert', 'tls_key', 'dele_mode'):
+            self._vars[key].set(str(cfg.get(key, '')))
+        self._vars['port'].set(str(cfg.get('port', 0)))
+        for key in NUM_FIELDS:
+            value = int(cfg.get(key, POP3_NUMBERS[key][0]))
+            self._vars[key].set(str(value // KB if key == 'max_size' else value))
+        self._plain_note()
+
+    def form(self) -> dict:
+        """ the values of the form; a field that is no number stays text (the check names it) """
+        out = {key: bool(self._vars[key].get()) for key in ('on', 'allow_plain')}
+        for key in ('bind', 'tls_cert', 'tls_key', 'dele_mode'):
+            out[key] = self._vars[key].get().strip()
+        for key in ('port',) + NUM_FIELDS:
+            text = self._vars[key].get().strip()
+            try:
+                value = int(text)
+            except ValueError:
+                out[key] = text
+                continue
+            out[key] = value * KB if key == 'max_size' else value
+        return out
+
+    def _plain_note(self):
+        self._plain_lbl.configure(text=self._getTabStr('mailsrv_warn_plain') if self._vars['allow_plain'].get()
+                                  else '')
+
+    # ------------------------------------------------------------------ the window's OK / Save
+    def has_changes(self) -> bool:
+        return self._loaded and self.form() != {k: self._cfg.get(k) for k in self.form()}
+
+    def save_config(self):
+        """ checked here; sent with bbs.mailsrv_apply only when something changed """
+        self.errors = []
+        if not self.has_changes():
+            return
+        form = self.form()
+        self.errors = [(field, key, '') for field, key in check_pop3(dict(self._cfg, **form))]
+        if self.errors or self._link is None:
+            return
+        when_done(self, self._link.request('bbs.mailsrv_apply', cfg={'pop3': form}), self._applied)
+
+    def error_lines(self) -> list:
+        return [f"{self._getTabStr('mailsrv_' + field) if field in self._vars else field}: "
+                f"{self._getTabStr(key)}" for field, key, _value in self.errors]
+
+    def saved(self):
+        """ the BBS config of the window was saved (nothing of this tab is in it) """
+
+    def _applied(self, res):
+        if res[0] != 'ok' or not isinstance(res[1], dict):
+            self._show_state_text(str(res[1] or '-'))
+            return
+        if not res[1].get('ok'):
+            self.errors = [(e[0], e[1], '') for e in res[1].get('errors') or ()]
+            self._show_state_text('; '.join(self.error_lines()))
+            return
+        self.reload()
+
+    # ------------------------------------------------------------------ answers of the core
+    def reload(self):
+        if self._link is None:
+            return
+        when_done(self, self._link.request('bbs.mailsrv_cfg'), self._cfg_answer)
+        when_done(self, self._link.request('bbs.mailsrv_state'), self._state_answer)
+        when_done(self, self._link.query_then('bbs.mailsrv_users'), self._users_answer)
+
+    def _cfg_answer(self, res):
+        if res[0] == 'ok' and isinstance(res[1], dict) and isinstance(res[1].get('pop3'), dict):
+            self._cfg = dict(getNew_pop3_cfg(), **res[1]['pop3'])
+            self._fill(self._cfg)
+            self._loaded = True
+
+    def _state_answer(self, res):
+        if res[0] != 'ok' or not isinstance(res[1], dict):
+            self._show_state_text(str(res[1] or '-'))
+            return
+        st = res[1].get('pop3') or {}
+        if st.get('running'):
+            text = self._getTabStr('mailsrv_state_run').format(bind=st.get('bind', ''), port=st.get('port', ''),
+                                                               n=st.get('clients', 0),
+                                                               tls=', STLS' if st.get('tls') else '')
+        else:
+            reason = str(st.get('problem') or 'off')
+            text = self._getTabStr('mailsrv_state_off').format(reason=self._getTabStr('mailsrv_prob_' + reason)
+                                                               if reason in PROBLEMS else reason)
+        self._show_state_text('POP3: ' + text)
+
+    def _show_state_text(self, text: str):
+        try:
+            self._state.configure(text=text)
+        except tk.TclError:
+            pass    # window closed meanwhile
+
+    def _users_answer(self, res):
+        if res[0] != 'ok' or not isinstance(res[1], list):
+            return
+        yes, no = self._getTabStr('mailsrv_yes'), self._getTabStr('mailsrv_no')
+        self._rows = [r for r in res[1] if isinstance(r, dict)]
+        self._list.delete(0, tk.END)
+        for r in self._rows:
+            self._list.insert(tk.END, self._getTabStr('mailsrv_user_row').format(
+                call=r.get('call', ''), access=yes if r.get('access') else no, pw=yes if r.get('pw') else no))
+
+    def _pick_user(self, _event=None):
+        sel = self._list.curselection()
+        if sel and sel[0] < len(self._rows):
+            self._call_var.set(self._rows[sel[0]].get('call', ''))
+
+    # ------------------------------------------------------------------ users
+    def _user_answer(self, res):
+        if res[0] == 'ok' and not res[1]:
+            text = self._getTabStr('mailsrv_done')
+        elif res[0] == 'ok':
+            text = self._getTabStr(str(res[1])).strip().lstrip('#').strip()
+        else:
+            text = str(res[1] or '-')
+        try:
+            self._user_msg.configure(text=text)
+        except tk.TclError:
+            return
+        if self._link is not None:
+            when_done(self, self._link.query_then('bbs.mailsrv_users'), self._users_answer)
+
+    def _access(self, on: bool):
+        call = self._call_var.get().strip().upper()
+        if self._link is None or not call:
+            return
+        when_done(self, self._link.request('bbs.mailsrv_set_access', call=call, on=bool(on)), self._user_answer)
+
+    def _set_pw(self):
+        call = self._call_var.get().strip().upper()
+        pw1, pw2 = self._pw1.get(), self._pw2.get()
+        self._pw1.set('')
+        self._pw2.set('')
+        if self._link is None or not call:
+            return
+        if pw1 != pw2:
+            self._user_msg.configure(text=self._getTabStr('mailsrv_pw_mismatch'))
+            return
+        if not pw1:
+            return
+        when_done(self, self._link.request('bbs.mailsrv_set_pw', call=call, password=pw1), self._user_answer)
+
+    def _clear_pw(self):
+        call = self._call_var.get().strip().upper()
+        self._pw1.set('')
+        self._pw2.set('')
+        if self._link is None or not call:
+            return
+        when_done(self, self._link.request('bbs.mailsrv_set_pw', call=call, password=''), self._user_answer)
+
+
+PROBLEMS = ('off', 'no_port', 'bind_failed', 'bbs_off', 'error')
