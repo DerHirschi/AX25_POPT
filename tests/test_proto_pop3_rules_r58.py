@@ -8,10 +8,10 @@ L2 (DEV-BBS builds): at most ONE scanner report per connection - decode_error ba
    tcp_connect no_login, whatever the client does (USER garbage, a valid USER, again garbage, no PASS, timeout).
 L3 (DEV-BBS builds): a fixed overall deadline for AUTHORIZATION, counted from the connect, whatever the client
    sends (proposal 5 min): bbs.mail_server.pop3_conn.AUTH_MAX in seconds. At the deadline the session closes
-   with one report: decode_error no_pass after a USER, tcp_connect no_login without one.
+   with one report: decode_error no_pass after a PASS, tcp_connect no_login if no PASS came (spec 3.2 6).
    L2 and L3 come together; until then (pop3_conn has no AUTH_MAX) both classes are skipped.
 L4: the TLS handshake after STLS: a client that never starts it is closed (pop3_server TLS_HANDSHAKE_MAX), and
-   the time after '+OK Begin TLS' does not escape the session limits of Pop3Conn (SESSION_MAX).
+   the time after '+OK Begin TLS' is limited too (pop3_conn.TLS_WAIT_MAX; skipped until DEV-BBS names it).
 """
 import contextlib
 import importlib
@@ -119,9 +119,26 @@ class AuthorizationDeadlineTest(_ScannerCase):
         return h, t
 
     def test_user_every_minute_closed_at_deadline(self):
+        # spec 3.2 6 / table 5 (BBS-130): at the deadline no_login if no PASS ever came - a USER alone is no PASS
         h, t = self._busy('USER ' + F.USER, self.auth_max + 3 * self.step)
         self.assertTrue(h.closed, 'still in AUTHORIZATION after AUTH_MAX')
         self.assertGreater(t, self.auth_max - self.step - 1)     # not much before the deadline either
+        self.assertLessEqual(t, self.auth_max + self.step + 1)
+        self.assertEqual(self.scanner_reports(), [('tcp_connect', 'no_login')])
+
+    def test_after_a_pass_deadline_is_no_pass(self):
+        # ... and no_pass after a PASS (one wrong password, then the client keeps sending CAPA)
+        h = self.w.session()
+        h.cmd('USER ' + F.USER)
+        h.cmd('PASS falsch-beispiel')
+        h.tick(F.PASS_DELAY + 0.05)
+        self.assertFalse(h.closed)
+        t = F.PASS_DELAY
+        while not h.closed and t <= self.auth_max + 3 * self.step:
+            h.cmd('CAPA')
+            h.tick(self.step)
+            t += self.step
+        self.assertTrue(h.closed)
         self.assertLessEqual(t, self.auth_max + self.step + 1)
         self.assertEqual(self.scanner_reports(), [('decode_error', 'no_pass')])
 
@@ -155,18 +172,42 @@ class _TlsCase(F.WorldCase):
         self.w.cfg['tls_cert'], self.w.cfg['tls_key'] = files
 
 
-@unittest.skipUnless(RULES_BUILT, RULES_SKIP)     # red on b34e64072 (tick returns early while tls_wait): with the fix
-class BeforeHandshakeTest(_TlsCase):
-    """ L4: after '+OK Begin TLS' the connection waits for the handshake; the session limit still holds """
+def _tls_wait_max():
+    mod = _conn_mod()
+    return getattr(mod, 'TLS_WAIT_MAX', None) if mod is not None else None
 
-    def test_session_limit_while_waiting_for_tls(self):
+
+TLS_WAIT_BUILT = F.SESSION_BUILT and _tls_wait_max() is not None
+
+
+# red on b026f7659 (Pop3Conn.tick returns before every limit while tls_wait, finding L4b): runs once DEV-BBS
+# names the limit pop3_conn.TLS_WAIT_MAX (seconds after '+OK Begin TLS' until the handshake must be done)
+@unittest.skipUnless(TLS_WAIT_BUILT, 'POP3 L4b not built yet (bbs.mail_server.pop3_conn.TLS_WAIT_MAX)')
+class BeforeHandshakeTest(_TlsCase):
+    """ L4: after '+OK Begin TLS' the connection waits for the handshake; it does not wait for ever """
+
+    def _stls(self):
         h = self.w.session(ip=F.FOREIGN_IP)
         reply = h.cmd('STLS')
         self.assertTrue(reply and reply[0].startswith(b'+OK'), reply)
         self.assertEqual(h.tls_requests, 1)
-        session_max = float(getattr(_conn_mod(), 'SESSION_MAX', 7200.0))
-        h.tick(session_max + 60)                    # the handshake never ends (server never calls tls_ready)
-        self.assertTrue(h.closed, 'a connection waiting for TLS outlives SESSION_MAX')
+        return h
+
+    def test_limit_sane(self):
+        self.assertLessEqual(float(_tls_wait_max()), float(getattr(_conn_mod(), 'SESSION_MAX', 7200.0)))
+
+    def test_handshake_never_done(self):
+        h = self._stls()
+        h.tick(float(_tls_wait_max()) + 60)         # the handshake never ends (server never calls tls_ready)
+        self.assertTrue(h.closed, 'a connection waiting for TLS outlives its limit')
+
+    def test_handshake_done_in_time(self):
+        # counter-case: a handshake within the limit - AUTHORIZATION again, open
+        h = self._stls()
+        h.tick(min(1.0, float(_tls_wait_max()) / 2))
+        h.tls_done()
+        self.assertFalse(h.closed)
+        self.assertEqual(h.state, 'AUTHORIZATION')
 
 
 @unittest.skipUnless(F.SERVER_BUILT, F.SKIP_TEXT)

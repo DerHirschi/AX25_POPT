@@ -85,14 +85,45 @@ class StateTest(F.WorldCase):
         h.cmd('XYZZY')
         self.assertTrue(h.closed)
 
-    def test_errors_not_in_a_row_do_not_end(self):
-        """ 3.4: 'in a row' - a good command between resets the count """
+    # KOORDINATION>TESTWACHE-71 (BBS-133, security line): in AUTHORIZATION only a successful login resets the error
+    # count - CAPA or another good command before it does not; in TRANSACTION it stays 'in a row'
+    def test_errors_in_authorization_count_across_good_commands(self):
+        """ 3.4: AUTHORIZATION - CAPA between the errors does not reset: ERRORS_END errors in all end it """
         h = self.w.session()
+        for i in range(F.ERRORS_END - 1):
+            h.cmd('XYZZY')
+            self.assertTrue(h.cmd('CAPA')[0].startswith(b'+OK'))
+            self.assertFalse(h.closed, f'closed after {i + 1} errors')
+        h.cmd('XYZZY')
+        self.assertTrue(h.closed)
+
+    def test_errors_in_authorization_below_limit_stay(self):
+        """ Gegenprobe AUTHORIZATION: ERRORS_END - 1 errors with CAPA between - still open """
+        h = self.w.session()
+        for _ in range(F.ERRORS_END - 1):
+            h.cmd('XYZZY')
+            h.cmd('CAPA')
+        self.assertFalse(h.closed)
+        self.assertTrue(h.cmd('CAPA')[0].startswith(b'+OK'))
+
+    def test_errors_in_transaction_not_in_a_row_do_not_end(self):
+        """ 3.4: TRANSACTION - 'in a row': a good command between resets the count """
+        self.mails(1)
+        h = self.login()
         for _ in range(3):
             for _ in range(F.ERRORS_END - 1):
                 h.cmd('XYZZY')
-            self.assertTrue(h.cmd('CAPA')[0].startswith(b'+OK'))
+            self.assertTrue(h.cmd('NOOP')[0].startswith(b'+OK'))
         self.assertFalse(h.closed)
+        self.assertEqual(h.state, 'TRANSACTION')
+
+    def test_errors_in_transaction_in_a_row_end(self):
+        """ Gegenprobe TRANSACTION: ERRORS_END errors in a row end it """
+        self.mails(1)
+        h = self.login()
+        for _ in range(F.ERRORS_END):
+            h.cmd('XYZZY')
+        self.assertTrue(h.closed)
 
     def test_quit_in_authorization(self):
         """ 3.5: QUIT in AUTHORIZATION: just +OK and close """
