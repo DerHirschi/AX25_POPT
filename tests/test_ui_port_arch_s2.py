@@ -209,11 +209,19 @@ IMPORT_PURE_DEPS = frozenset((
     'ax25.ax25_ports.axip_dupe',        # AXIP I-frame dupe filter (class); AXIP_I_DUPE_DEFAULT_S for the link page
 ))
 IMPORT_ALLOWED = IMPORT_ALLOWED_LEGACY | IMPORT_PURE
-# packages that are pure at import but hand out more than constants (PEP 562): only the names listed here are free,
-# and only as 'from <package> import <name>'; any other name (a driver class, a submodule) and 'import <package>' count
+# packages that are pure at import but hand out more than constants (PEP 562), and modules of which the GUI may use
+# only some names: only the names listed here are free, and only as 'from <module> import <name>'; any other name
+# (a driver class, a submodule) and 'import <package>' count
 IMPORT_PURE_NAMES = {
     'ax25.ax25_ports': frozenset((
         'PORT_TYPES',       # the port type names, no driver loads (R59 lazy package; AX25DeviceTAB loads all drivers)
+    )),
+    # GUI-194 (R62): DAMA texts, rows and labels of given snapshots (gui/dama/model.py); not port_snapshots, which
+    # asks live port objects (the window reads dama.ports)
+    'ax25.ax25_ports.dama_diag': frozenset((
+        'MARK_OUR_MASTER', 'MARK_OUR_USER', 'SLAVE_REASONS', 'USER_STATES', '_text', 'diag_ports', 'event_rows',
+        'master_head', 'master_rows', 'mh_dama_label', 'mh_masters_by_port', 'norm_call', 'own_dama', 'port_label',
+        'port_summary', 'reason_text', 'secs', 'slave_head', 'slave_rows', 'state_text',
     )),
 }
 IMPORT_ALLOWED_PREFIXES = ('core.ui_port', 'cfg.string_tab', 'cfg.schema')    # facade, texts, schemas

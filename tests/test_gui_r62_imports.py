@@ -56,5 +56,18 @@ class TestStationMonitorModel(unittest.TestCase):
         self.assertEqual(got, [('', 'LookupError: ' + M.NO_SOURCE)])
 
 
+class TestPureNames(unittest.TestCase):
+    def test_only_the_pure_dama_names_are_free(self):
+        from tests import test_ui_port_arch_s2 as S2
+        self.assertEqual(S2.IMPORT_PURE_NAMES['ax25.ax25_ports.dama_diag'], frozenset(TestDamaModel.PURE))
+        self.assertEqual(S2.scan_source('from ax25.ax25_ports.dama_diag import own_dama, secs\n', 'gui/x.py'), {})
+        for src in ('from ax25.ax25_ports.dama_diag import *\n',
+                    'from ax25.ax25_ports.dama_diag import port_snapshots\n',
+                    'from ax25.ax25_ports.dama_diag import secs, _snapshot_failed\n',
+                    'import ax25.ax25_ports.dama_diag\n'):
+            with self.subTest(src):
+                self.assertEqual(S2.scan_source(src, 'gui/x.py'), {'runtime_import': 1})
+
+
 if __name__ == '__main__':
     unittest.main()
