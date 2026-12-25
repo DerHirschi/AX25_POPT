@@ -96,11 +96,27 @@ class TestFeed(unittest.TestCase):
         w = World()
         w.feed.groups()
         w.feed._db = None
+        self.assertEqual(len(w.feed.groups()), 2)       # within the cache time
         w.clock[0] += 100
-        self.assertEqual(len(w.feed.groups()), 2)       # the last list stays
+        with self.assertRaises(MaildropOff):            # DB off: 403, also with an old list (spec 5)
+            w.feed.groups()
         feed = nf.Newsfeed(None, OWN, OWN_BBS, w.cfg)
         with self.assertRaises(MaildropOff):
             feed.groups()
+
+    def test_stat_step(self):
+        w = World()
+        grp = w.feed.group('bbs.amsat')
+        self.assertEqual(w.feed.stat(grp), (2, 1, 6))
+        self.assertEqual((w.feed.step(grp, 1), w.feed.step(grp, 6), w.feed.step(grp, 6, False)), (6, 0, 1))
+        w.db.db.conn.execute("UPDATE pms_in_msg SET flag = 'DL' WHERE to_call = 'AMSAT';")
+        self.assertEqual(w.feed.stat(grp), (0, 7, 6))                  # RFC 3977 6.1.1: empty group
+
+    def test_newgroups(self):
+        from datetime import timezone
+        w = World()
+        since = datetime(2026, 12, 25, 10, 2).astimezone(timezone.utc)
+        self.assertEqual([g.name for g in w.feed.newgroups(since)], ['bbs.dx'])
 
     def test_prefix(self):
         w = World({'group_prefix': 'pr2'})

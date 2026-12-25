@@ -145,7 +145,8 @@ class Newsfeed:
 
     # ------------------------------------------------------------------ groups
     def groups(self) -> list:
-        """ [Group] sorted by name; raises MaildropOff if the DB is off and nothing is cached """
+        """ [Group] sorted by name, read at most once per GROUPS_TTL; raises MaildropOff if the DB is off (also
+        with an old list: DB off is 403 for every group command, spec 5) """
         with self._lock:
             now = self._clock()
             if self._groups is not None and now - self._read_at < GROUPS_TTL:
@@ -153,9 +154,8 @@ class Newsfeed:
             rows = self._call('groups', getattr(self._db, 'bbs_nntp_groups', None), EXCLUDE, GROUPS_MAX) \
                 if self._db is not None else None
             if rows is None:
-                if self._groups is None:
-                    raise MaildropOff('groups')
-                return list(self._groups)
+                self._groups = None
+                raise MaildropOff('groups')
             hide = set(self.cfg.get('hide_rubrics') or ())
             out, skipped = [], 0
             for rubric, count, low, high, first in rows:
@@ -182,6 +182,32 @@ class Newsfeed:
 
     def description(self, grp: Group) -> str:
         return f'Rubrik {grp.rubric} (PoPT BBS {addr_part(self.own_call, 12) or "POPT"})'
+
+    def stat(self, grp: Group) -> tuple:
+        """ (count, low, high) now; an empty group gives (0, high + 1, high) with the last known high """
+        res = self._call('stat', self._db.bbs_nntp_stat, grp.rubric, EXCLUDE)
+        if res is None:
+            raise MaildropOff('stat')
+        count, low, high = res
+        if not count:
+            high = max(high, grp.high)
+            return 0, high + 1, high
+        return count, low, high
+
+    def step(self, grp: Group, number: int, forward: bool = True) -> int:
+        res = self._call('step', self._db.bbs_nntp_step, grp.rubric, int(number), bool(forward), EXCLUDE)
+        if res is None:
+            raise MaildropOff('step')
+        return res
+
+    def newgroups(self, since) -> list:
+        """ the groups whose oldest visible article came after since (an aware datetime) """
+        out = []
+        for grp in self.groups():
+            first = mail_date(grp.first)
+            if first is not None and first > since:
+                out.append(grp)
+        return out
 
     # ------------------------------------------------------------------ numbers and overview
     def numbers(self, grp: Group, low: int = 0, high=None, limit: int = 1000) -> list:

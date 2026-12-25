@@ -47,6 +47,28 @@ class BbsNntpDBMixin:
             return None
         return [(str(r[0] or ''), int(r[1]), int(r[2]), int(r[3]), r[4]) for r in rows]
 
+    def bbs_nntp_stat(self, rubric, exclude_flags=('DL', 'H')):
+        """ (count, low, high) of the visible articles of a group now (GROUP, RFC 3977 6.1.1); (0, 0, 0) if none,
+        None if the DB is off """
+        where, args = self._nntp_where(rubric, exclude_flags)
+        rows = self._run(f"SELECT COUNT(*), MIN(MSGID), MAX(MSGID) FROM pms_in_msg WHERE {' AND '.join(where)};",
+                         tuple(args))
+        if rows is None:
+            return None
+        count, low, high = rows[0] if rows else (0, 0, 0)
+        return int(count or 0), int(low or 0), int(high or 0)
+
+    def bbs_nntp_step(self, rubric, number, forward=True, exclude_flags=('DL', 'H')):
+        """ NEXT / LAST: the next higher (lower) article number of the group, 0 if there is none, None (DB off) """
+        where, args = self._nntp_where(rubric, exclude_flags)
+        where.append("MSGID > %s" if forward else "MSGID < %s")
+        args.append(int(number))
+        rows = self._run(f"SELECT {'MIN' if forward else 'MAX'}(MSGID) FROM pms_in_msg WHERE {' AND '.join(where)};",
+                         tuple(args))
+        if rows is None:
+            return None
+        return int(rows[0][0] or 0) if rows else 0
+
     def bbs_nntp_numbers(self, rubric, low=0, high=None, exclude_flags=('DL', 'H'), limit=NNTP_ROWS_MAX):
         """ article numbers (MSGID) of a group in low..high, ascending; of a larger range the highest limit ones
         (the newest kept, spec 3.6). None if the DB is off """
