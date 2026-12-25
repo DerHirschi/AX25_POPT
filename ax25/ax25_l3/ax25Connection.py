@@ -16,9 +16,10 @@ from ax25.ax25_l3.ax25RTT import RTT
 from ax25.ax25_l3.ax25Pid8 import Pid8Reassembler, segment, PID_SEGMENT
 from ax25.ax25_l3.rnr_courtesy import (COURTESY_BOOL, COURTESY_INT, NO_COURTESY_PORT_TYPES, REASONS, STATES,
                                        Courtesy, courtesy_cfg)
-from ax25.ax25_l3.fwd_connect import by_alias, fwd_state, is_end_answer, norm_call, parse_answer, target_matches
+from ax25.ax25_l3.fwd_connect import (by_alias, fwd_state, is_end_answer, is_progress_line, norm_call, parse_answer,
+                                      target_matches)
 from cfg.constant import TAG_QSO_PRP_STATUS_RX, TAG_QSO_PRP_STATUS_TX, CLI_TYP_PIPE, CLI_TYP_NO_CLI, CLI_TYP_TASK_FWD, \
-    CLI_TYP_TNC
+    CLI_TYP_TNC, CLI_TYP_NODE
 from classes.CLbuffers import ByteArrayBuffer, ListBuffer
 from cli.cli_frontends.cliConv import ConverseCLI
 from cli import CLI_OPT, NoneCLI
@@ -32,8 +33,9 @@ from ax25.ax25_l3.eax_config import (normalize_eax_cfg, eax_peer, eax_peer_set, 
 from ax25.ax25_l2.ax25_xid import encode_xid_info, decode_xid_info
 from cfg.default_config import getNew_pipe_cfg, getNew_station_cfg
 from cfg.logger_config import logger, LOG_BOOK
-from cfg.log_helpers import fmt_logbook, log_throttled
+from cfg.log_helpers import fmt_logbook, log_throttled, safe_text
 from cfg.popt_config import POPT_CFG
+from UserDB import userdb_meta as udb_meta
 from fnc.ax25_fnc import reverse_uid
 from fnc.str_fnc import conv_time_DE_str
 from prp import PRPremote
@@ -180,6 +182,21 @@ def _busy_args(reason, on, call: str):
     """ R52-RNR-1: reason is a text, on a flag (bool or 0/1); a swapped call fails loudly """
     if not isinstance(reason, str) or isinstance(on, str) or not isinstance(on, (bool, int)):
         raise TypeError(f'{call}: got reason={reason!r}, on={on!r}')
+
+
+
+def hop_is_node(conn) -> bool:
+    """ fwd_connect 6.: the current hop of the link is a node the sysop set: user DB TYP NODE of source M, the value
+        unchanged since (meta crc). Never a hop that is itself unproven, never a type learned from a station ident
+        (Security SECURITY>CORE-33) """
+    if getattr(conn, 'call_by_alias', False) is True or getattr(conn, 'call_by_reconnect', False) is True:
+        return False
+    ent = getattr(conn, 'user_db_ent', None)
+    typ = getattr(ent, 'TYP', '')
+    if typ != CLI_TYP_NODE:
+        return False
+    item = udb_meta.clean_meta(getattr(ent, 'meta', None)).get('typ')
+    return item is not None and item[1] == 'M' and item[4] == udb_meta.value_crc(typ)
 
 
 class AX25Conn:
@@ -3863,8 +3880,11 @@ class AX25Conn:
                 if fwd.expecting(now) is not None and is_end_answer(line):
                     logger.debug(f"Conn {uid}: onward connect to {fwd.expect['target']} did not come off")
                     fwd.expect = None
+                if fwd.typed(now) and line.strip() and not is_progress_line(line):
+                    fwd.typed_used()        # 6.: any other line of the node ends the short command's window
                 continue
             again, call, alias = answer
+            typed = False
             tmp_line = line.decode('ASCII', 'ignore').strip()
             if again:
                 # KOORDINATION>AX25-46, PP AX25-50: any hop below, also without our leave command (the remote side
@@ -3879,17 +3899,25 @@ class AX25Conn:
             else:
                 expect = fwd.expecting(now)
                 if expect is None:
-                    logger.debug(f"Conn {uid}: '{tmp_line}' ignored, no connect command of ours before it")
-                    continue
-                if not target_matches(expect['target'], call, alias):
+                    # fwd_connect 6.: after a line of ours without connect command ('m' of a node), only on a node
+                    # the sysop set, always unproven (Security SECURITY>CORE-32/33)
+                    if not fwd.typed(now) or not hop_is_node(self):
+                        logger.debug(f"Conn {uid}: '{safe_text(tmp_line)}' ignored, no connect command of ours "
+                                     f"before it")
+                        continue
+                    typed = True
+                    fwd.typed_used()
+                elif not target_matches(expect['target'], call, alias):
                     # never another destination than typed (Security SOLL S1): foreign text in the window
                     logger.debug(f"Conn {uid}: '{tmp_line}' ignored, not the destination {expect['target']}")
                     continue
-                unproven = by_alias(expect['target'])
+                unproven = True if typed else by_alias(expect['target'])
                 reconnect = False
                 fwd.hops.append((norm_call(self.to_call_str), str(getattr(self, '_to_call_alias', '') or ''),
                                  getattr(self, 'call_by_alias', False) is True))
-                fwd.expect = None
+                if not typed:
+                    fwd.expect = None
+                fwd.typed_used()
             call = norm_call(call)                  # SOLL 4: 'MD6NOD-0' is MD6NOD (user DB, logbook)
             old_call = self.to_call_str
             self.to_call_str = call
@@ -3902,6 +3930,10 @@ class AX25Conn:
                 log_throttled(logger, logging.INFO, ('fwd_reconnect', uid),
                               f"Conn {uid}: {old_call} -> back to {call} on the node's 'reconnected to', unproven "
                               f"(no SYS auto login)")
+            elif typed:
+                logger.info(f"Conn {uid}: {safe_text(old_call)} -> {safe_text(call)} taken from the node's answer "
+                            f"after a line of ours without connect command, unproven (CLI rights, user DB type, "
+                            f"no SYS auto login)")
             elif unproven:
                 logger.info(f"Conn {uid}: {call} taken from the node's answer to an alias, unproven for CLI rights "
                             f"and the user DB type")
@@ -3911,7 +3943,9 @@ class AX25Conn:
             self._set_user_db_ent()
             #self._set_packet_param()
             self._reinit_cli()
-            LOG_BOOK.info(fmt_logbook(int(self.ch_index), self.my_call_str, tmp_line, self.uid, int(self.port_id)))
+            # Security SOLL 2 (SECURITY>CORE-32): an unproven call is marked in the logbook
+            book_line = f"{safe_text(tmp_line, 120)} (unbestätigt)" if unproven or reconnect else tmp_line
+            LOG_BOOK.info(fmt_logbook(int(self.ch_index), self.my_call_str, book_line, self.uid, int(self.port_id)))
             gui = self._popt_handler.get_gui()
             if hasattr(gui, 'add_LivePath_plot') and hasattr(gui, 'on_channel_status_change'):
                 # the reached call is spoken on the user channels 1-10 only, never on a service connection (forward

@@ -33,11 +33,17 @@ a mail, a foreign station's text): the link took a call it never connected to. N
    line in work is no line start any more, Security SOLL 2). CR, CR LF and LF end a line (NIT 7).
 5. A connect script's exact destination (expect_onward_connect with a call) is not replaced by an alias of the
    command line sent after it (Security SOLL 5).
+6. 'connected to' after any whole line of ours that is no connect command (a node's short command like 'm' for its
+   box, KOORDINATION>CORE R65, Security SECURITY>CORE-32/33): taken within FWD_TYPED_WINDOW_S, always unproven
+   (call_by_alias), and only when the current hop is a node the sysop set (user DB TYP NODE of source M: the caller
+   checks). The first answer uses it up, so do an end answer and any other line of the node but a progress line
+   ('Link setup', 'Trying'). An expected connect (1.) goes first; its destination check is never bypassed.
 Formats from the node manuals and own captures, no foreign source code. Protocol code, no Tk.
 """
 import re
 
 FWD_CONNECT_WINDOW_S = 180.0
+FWD_TYPED_WINDOW_S = 30.0      # 6.: a node's short command is answered at once
 CONNECT_WORDS = frozenset(('c', 'co', 'conn', 'connect'))
 # a whole line that leaves the current hop of a node (TNN, TheNet/NET/ROM, BPQ, FlexNet): the node answers
 # 'reconnected to' the hop below (KOORDINATION>AX25-44)
@@ -64,6 +70,10 @@ _END = re.compile(rb'^\s*(?:\*\*\*\s*|' + _NODE + rb'\s*)?(?:(?:busy\s+f(?:ro)?m
                   rb'|node\s+not\s+(?:available|avilabile)|node\s+busy|link\s+table\s+full'
                   rb'|circuit\s+table\s+full|port\s+not\s+in\s+use|failed\s+to\s+connect\s+to|link\s+busy'
                   rb'|disconnected\s+fm)\b|disconnected\s*$)', re.I)
+# progress lines of a node while it builds the onward connect (TNN 'Link setup...', TheNet/BPQ 'Trying ...',
+# 'Connecting ...'): they do not use up the typed window (6.)
+_PROGRESS = re.compile(rb'^\s*(?:\*\*\*\s*|' + _NODE + rb'\s*)?(?:link\s+setup|trying|connecting|please\s+wait|wait)\b',
+                       re.I)
 _MONITOR_HEAD = re.compile(rb'^\s*(?:fm\s+\S+\s+to\s|\d{1,2}:\d{2}(?::\d{2})?\s|[A-Za-z0-9\-]{1,9}>[A-Za-z0-9\-]{1,9})',
                            re.I)
 _MONITOR_CTL = re.compile(rb'\sctl\s', re.I)
@@ -94,6 +104,11 @@ def parse_answer(line: bytes):
 def is_end_answer(line: bytes) -> bool:
     """ the node's answer that the connect did not come off ('busy from', 'failure with', ...) """
     return not is_monitor_line(line) and bool(_END.match(line))
+
+
+def is_progress_line(line: bytes) -> bool:
+    """ the node's 'Link setup...' / 'Trying ...' while the onward connect is built """
+    return not is_monitor_line(line) and bool(_PROGRESS.match(line))
 
 
 def command_target(line: bytes):
@@ -195,6 +210,7 @@ class FwdConnect:
         self.tx_tail = b''
         self.tx_broken = False      # the tail is cut (longer than _TX_TAIL_MAX): its line is no command
         self.expect = None          # dict(target, until, explicit)
+        self.typed_until = 0.0      # 6.: a whole line of ours without connect command, until then
         self.hops = []              # [(call, alias, call_by_alias)], the start call at the bottom
         self.rx_buf = b''           # the line in work (no CR yet)
         self.rx_broken = False      # ... does not start at a line start (too long, data passed by: rx_gap)
@@ -217,6 +233,8 @@ class FwdConnect:
             target = command_target(line)
             if target:
                 self.expect_target(target, now)
+            elif line.strip():
+                self.typed_until = now + FWD_TYPED_WINDOW_S
 
     def note_tx_gap(self):
         """ text of our CLI went out (from_cli): it may mirror the remote side ('ECHO C BOX'), so it sets nothing, and
@@ -273,6 +291,15 @@ class FwdConnect:
         if self.expect is not None and now > self.expect['until']:
             self.expect = None
         return self.expect
+
+    def typed(self, now: float) -> bool:
+        """ a line of ours without connect command went out at most FWD_TYPED_WINDOW_S ago (6.) """
+        if self.typed_until and now > self.typed_until:
+            self.typed_until = 0.0
+        return bool(self.typed_until)
+
+    def typed_used(self):
+        self.typed_until = 0.0
 
     def back_to(self, call: str, alias: str):
         """ 'reconnected to': the nearest hop below that matches (call, alias, call_by_alias); it and the hops above

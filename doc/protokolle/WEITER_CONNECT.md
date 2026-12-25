@@ -30,6 +30,13 @@ Weil diese Zeile nur Text ist, kann jede Station sie schreiben. Deshalb gilt:
 - Busy, Failure und ähnliche Meldungen beenden das Warten ohne Wechsel.
 - Monitorzeilen werden nie ausgewertet.
 
+**Neu R65 (Kurzbefehl eines Knotens, z. B. „m“ für seine Box):** Ein „connected to“ nach einer beliebigen
+eigenen Zeile ohne Connect-Befehl übernimmt PoPT höchstens 30 s danach, aber nur, wenn die aktuelle Gegenstation
+ein Knoten ist, den der Sysop in der User-DB als Typ NODE eingetragen hat. Ein Typ, den PoPT aus der Stationskennung
+gelernt hat, genügt nicht. Das Rufzeichen gilt dann als unbestätigt: keine SYS-Anmeldung, CLI-Rechte wie für einen
+Fremden, Logbuch mit „(unbestätigt)“. Damit Kurzbefehle wie „m“ übernommen werden, trägt der Sysop den Typ NODE
+im User-DB-Eintrag des Knotens ein.
+
 **Neu (MUSS, Befund DEV-Security):** Nach einem Rufzeichenwechsel durch eine solche Zeile meldet sich PoPT bei
 der neuen Gegenstation nie automatisch mit SYS an. Den SYS-Login startet der Nutzer selbst.
 
@@ -177,6 +184,20 @@ When an answer is taken (3.1 step 2 or 3.3):
 - Every line of a frame is looked at in order; the first change ends the frame (later lines of the same frame
   are not looked at for a second change). After a monitor head, the rest of that frame is skipped, and across a
   frame boundary the one line that continues it.
+
+### 3.6 Answer after a short command of a node (R65, SECURITY>CORE-32/33)
+
+- Any whole line of ours that is no connect command (2.3), not cut and not empty, opens a window of 30 s
+  (`FWD_TYPED_WINDOW_S`). Output of our CLI (`note_tx_gap`) opens none.
+- In it, without an expectation (3.1), a `connected to` answer (2.1) is taken without a destination check, but only
+  when the current hop is a node the sysop set: user DB TYP `NODE` with source `M`, unchanged since (meta crc). A hop
+  that is itself unproven never counts; a type learned from a station ident never counts.
+- The call is always unproven (`call_by_alias`, 3.4): no SYS auto login, CLI rights as a stranger, user DB type
+  unconfirmed. The previous hop goes on the stack (3.3). Logbook line with `(unbestätigt)`; INFO log line with the
+  call through `safe_text`. The channel state carries `call_unproven` for the window (DEV-GUI).
+- The window is used up by the first answer, by an end answer (2.2) and by any other non-empty line of the node
+  except a progress line (`Link setup`, `Trying`, `Connecting`, `wait`).
+- An expectation (3.1) goes first: an answer that does not fit it is ignored and never falls back to the window.
 
 ## 4. States
 
