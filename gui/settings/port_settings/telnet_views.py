@@ -2,16 +2,15 @@
 Port settings, telnet port: tabs "Sessions" and "Access log" (T5.3).
 
 Sessions: port.get_telnet_sessions() (snapshot, no lock), refreshed every 2 s.
-Access log: the in-memory list of the running port (access_log.recent(), fast) refreshed every
-5 s while the tab is visible; "Load from file" reads the monthly files in a daemon thread
-(access_log.load() blocks) and hands the result to the Tk thread through after().
-Both tables are bounded (LIVE_ROWS / FILE_ROWS).
+Access log: the core's telnet.access_log (core/telnet_ui_port.py, CONFIG-95 F3): the live list of the running
+port, asked again every 5 s while the tab is visible, or "Load from file" (the files of FILE_DAYS days); the
+answers come in the Tk thread (core_link.query_then). Hosts come masked, a filter on an IP works in the core.
+Both tables are bounded (LIVE_ROWS / FILE_ROWS, and the size of one answer).
 """
-import threading
-import time
 import tkinter as tk
 from tkinter import ttk
 
+from gui.settings import core_link
 from gui.settings.port_settings import model
 from gui.settings.port_settings.common import show_state, state_color
 
@@ -104,14 +103,17 @@ class TelnetSessionsView(_View):
 
 
 class TelnetLogView(_View):
-    def __init__(self, parent, get, port_getter, port_id: int):
+    def __init__(self, parent, get, port_getter, port_id: int, win=None):
         super().__init__(parent)
         self._get = get
         self._port_getter = port_getter
         self._port_id = port_id
-        self._from_file = None          # entries loaded from file (None: live list)
-        self._loading = False
-        self._result = None
+        self._win = win                 # the port tab: its main window's client asks the core
+        self._from_file = False         # the shown entries come from the files (else the live list)
+        self._loading = False           # a telnet.access_log is on its way
+        self._entries = []
+        self._running = False
+        self._no_core = False
         self.frame.columnconfigure(0, weight=1)
         self.frame.rowconfigure(2, weight=1)
 
@@ -145,85 +147,78 @@ class TelnetLogView(_View):
         self._show()
         self._tick()
 
-    # ------------------------------------------------------------------ data
-    def _live_log(self):
-        port = self._port_getter()
-        return getattr(getattr(port, 'server', None), 'access_log', None)
-
+    # ------------------------------------------------------------------ data (core: telnet.access_log)
     def _kinds(self):
         return model.FAIL_KINDS if self._fail_only.get() else None
 
     def _show_live(self):
-        self._from_file = None
+        self._from_file = False
         self._show()
 
     def _show(self):
+        """ ask the core for the entries as filter and source stand; the answer redraws the table """
+        if not self._alive or self._loading:
+            return
+        days = FILE_DAYS if self._from_file else 0
+        job = core_link.query_then(self._win, 'telnet.access_log', self._answer, port_id=int(self._port_id),
+                                   match=self._filter.get().strip()[:64], fail_only=bool(self._fail_only.get()),
+                                   days=days)
+        self._no_core = not job
+        if job and job != -1:
+            self._loading = True
+            if self._from_file:
+                self._load_btn.configure(state='disabled')
+        self._render()
+
+    def _answer(self, ok, error, answer):
+        self._loading = False
         if not self._alive:
             return
-        match = self._filter.get().strip()
-        from ax25.ax25_ports.telnet.access_log import entry_matches
-        if self._from_file is not None:
-            entries = [e for e in self._from_file if entry_matches(e, match, self._kinds(), self._port_id)]
-            limit = FILE_ROWS
+        if ok and isinstance(answer, dict):
+            self._entries = [e for e in answer.get('entries') or [] if isinstance(e, dict)]
+            self._running = bool(answer.get('running'))
         else:
-            log = self._live_log()
-            entries = log.recent(LIVE_ROWS, match, self._kinds(), self._port_id) if log is not None else []
-            limit = LIVE_ROWS
-        rows = model.log_rows(self._get, entries, limit)
+            self._entries, self._running = [], False
+        try:
+            self._load_btn.configure(state='normal')
+        except tk.TclError:
+            self._alive = False
+            return
+        self._render()
+
+    def _render(self):
+        if not self._alive:
+            return
+        try:
+            self._render_once()
+        except tk.TclError:
+            self._alive = False
+
+    def _render_once(self):
+        rows = model.log_rows(self._get, self._entries, FILE_ROWS if self._from_file else LIVE_ROWS)
         self._tree.delete(*self._tree.get_children())
         for row in rows:
             self._tree.insert('', 'end', values=row[:5], tags=(row[5],))
-        if self._loading:
+        if self._loading and self._from_file:
             show_state(self._info, 'wait', self._get('tn_log_loading'))
-        elif not rows and self._from_file is None and not getattr(self._port_getter(), 'device_is_running', False):
+        elif self._no_core or (not rows and not self._from_file and not self._running):
             show_state(self._info, 'off', self._get('tn_log_not_running'))
         elif not rows:
             show_state(self._info, 'off', self._get('tn_log_empty'))
         else:
-            key = 'tn_log_count_file' if self._from_file is not None else 'tn_log_count'
+            key = 'tn_log_count_file' if self._from_file else 'tn_log_count'
             show_state(self._info, 'off', self._get(key).format(len(rows)))
 
     def _tick(self):
         if not self._alive:
             return
-        if self._visible and self._from_file is None and not self._loading:
+        if self._visible and not self._from_file and not self._loading:
             self._show()
         self._schedule(LOG_MS, self._tick)
 
-    # ------------------------------------------------------------------ file (background thread)
     def _load_file(self):
+        """ "Load from file": the files of FILE_DAYS days, read by the core """
         if self._loading:
             return
-        self._loading = True
-        self._load_btn.configure(state='disabled')
-        log = self._live_log()
-        if log is None:
-            from ax25.ax25_ports.telnet.access_log import TelnetAccessLog
-            from cfg.constant import CFG_data_path
-            log = TelnetAccessLog(CFG_data_path + 'telnet/')      # read only, its writer never starts
-        since = time.time() - FILE_DAYS * 86400
-        port_id = self._port_id
-
-        def work():
-            try:
-                self._result = log.load(since, port_id=port_id, limit=FILE_ROWS * 4)[-FILE_ROWS:]
-            except Exception:
-                self._result = []
-
-        threading.Thread(target=work, name='telnet_log_load', daemon=True).start()
-        self._show()
-        self._schedule(200, self._wait_file)
-
-    def _wait_file(self):
-        if not self._alive:
-            return
-        if self._result is None:
-            self._schedule(200, self._wait_file)
-            return
-        self._from_file, self._result = self._result, None
-        self._loading = False
-        try:
-            self._load_btn.configure(state='normal')
-        except tk.TclError:
-            return
+        self._from_file = True
         self._show()

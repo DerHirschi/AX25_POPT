@@ -32,7 +32,6 @@ Sending, by the answer of the Bot API (notify bug hunt N1):
 import http.client
 import json
 import logging
-import re
 import ssl
 import threading
 import time
@@ -41,6 +40,7 @@ import urllib.parse
 import urllib.request
 
 from cfg.log_helpers import Throttle, log_throttled, mask_host
+from cfg.notify_cfg import TOKEN_RE, valid_token  # noqa: F401  (moved there, CONFIG-95; the names stay here)
 from cfg.logger_config import logger
 from core.notify.targets import NotifyTarget, TargetBusy, TargetRejected
 
@@ -50,17 +50,12 @@ POLL_TIMEOUT_S = 25             # long polling: the server holds the request up 
 POLL_BACKOFF_S = (5, 15, 30, 60, 120, 300)   # pause after 1st, 2nd, ... polling error in a row
 MAX_MSG_LEN    = 4000           # Telegram limit is 4096 characters
 UNKNOWN_LOG_S  = 600            # at most one log line about unknown chats in this time (all chats together)
-TOKEN_RE       = re.compile(r'^\d{3,15}:[A-Za-z0-9_-]{30,64}$')
 _LOOPBACK      = ('127.0.0.1', 'localhost', '::1', '[::1]')
 OUTAGE_WAIT_S  = (30, 60, 120, 300)     # Telegram not reachable: wait before the next try (1st, 2nd, ... in a row)
 TOKEN_RETRY_S  = 600                    # token refused (401/404): try again after this time (it may be fixed)
 CHAT_RETRY_S   = 3600                   # chat refused the bot (403, chat not found): left out for this time
 GROUP_GAP_S    = 3.0                    # group chats: Telegram allows about 20 messages a minute
 _API_HOST      = 'api.telegram.org'
-
-
-def valid_token(token) -> bool:
-    return isinstance(token, str) and bool(TOKEN_RE.match(token))
 
 
 def parse_chat_ids(value) -> list:

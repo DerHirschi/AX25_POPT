@@ -21,6 +21,7 @@ Secrets of targets (e.g. a bot token) use key names that cfg/cfg_transfer.py tre
 secret ('token'): never exported without --with-secrets.
 """
 import copy
+import re
 
 NOTIFY_CFG_VERSION = 1
 
@@ -183,3 +184,33 @@ def target_wants(cfg: dict, target: str, category: str) -> bool:
 def target_details(cfg: dict, target: str) -> bool:
     tcfg = cfg.get('targets', {}).get(target, {})
     return bool(tcfg.get('details', cfg.get('details', False)))
+
+
+# ---------------------------------------------------------------- checks of the settings page and the targets
+TOKEN_RE = re.compile(r'^\d{3,15}:[A-Za-z0-9_-]{30,64}$')     # Telegram bot token (core/notify/telegram.py)
+
+
+def valid_token(token) -> bool:
+    return isinstance(token, str) and bool(TOKEN_RE.match(token))
+
+
+def split_calls(text) -> list:
+    """ 'md1abc, MD2XYZ md1abc' -> ['MD1ABC', 'MD2XYZ'] (upper case, order kept, no doubles) """
+    out = []
+    for part in re.split(r'[,;\s]+', str(text or '').upper()):
+        if part and part not in out:
+            out.append(part)
+    return out
+
+
+def valid_call(call: str) -> bool:
+    from fnc.ax25_fnc import validate_ax25Call
+    try:
+        return bool(validate_ax25Call(str(call or '').upper()))
+    except (ValueError, TypeError):
+        return False
+
+
+def sysop_of(bbs_cfg) -> str:
+    """ the sysop call of the BBS settings (receiver of the PR mail target without own call), '' without one """
+    return str((bbs_cfg or {}).get('sysop', '') or '').strip().upper() if isinstance(bbs_cfg, dict) else ''

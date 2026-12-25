@@ -127,7 +127,8 @@ class PortSetTab:
             self._station_keys += [call for call in self.port_setting.get('parm_StationCalls', []) or []
                                    if call not in self._station_keys]
         self._form = model.form_from_cfg(self.port_setting, _platform(), self._station_keys,
-                                         station_list=self._dual_primary is None)
+                                         station_list=self._dual_primary is None,
+                                         ext_cfgs=getattr(self._src, 'ext_cfgs', list)())
         if self._is_new and not self._remote:
             self._type_defaults()
 
@@ -921,7 +922,7 @@ class PortSetTab:
         port_nr = self.port_setting.get('parm_PortNr', -1)
         sessions = TelnetSessionsView(inner, self._get, self._live_port, self._set_sessions_title)
         inner.add(sessions.frame, text=self._get('tn_tab_sessions').format(sessions.count))
-        log = TelnetLogView(inner, self._get, self._live_port, port_nr)
+        log = TelnetLogView(inner, self._get, self._live_port, port_nr, win=self)
         inner.add(log.frame, text=self._get('tn_tab_log'))
         self._telnet_views = [sessions, log]
         inner.bind('<<NotebookTabChanged>>', self._on_inner_tab, add='+')

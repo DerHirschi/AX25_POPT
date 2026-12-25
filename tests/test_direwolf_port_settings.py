@@ -13,6 +13,8 @@ from cfg.default_config import getNew_port_cfg
 from cfg.string_tab_direwolf import STR_TABLE_DIREWOLF
 from core.ext_process import manager as m
 from core.ext_process.manager import ExtProcessManager, ExtProcessSpec
+from core.ext_process import direwolf
+from core.ext_process import ext_ui_port
 from core.ext_process.port_link import sync_instance
 from gui.settings.port_settings import direwolf_model as dm
 from gui.settings.port_settings import model
@@ -44,7 +46,12 @@ class _Files(unittest.TestCase):
     def inst(self, **kw):
         d = dict(name='dw-port1', exe=self.exe, conf=self.conf)
         d.update(kw)
-        return dm.dw.new_instance_cfg(**d)
+        return dm.dwg.new_instance_cfg(**d)
+
+    @staticmethod
+    def conf_answer(path):
+        """ what the core's ext.dw_conf answers for path (CONFIG-95 F1) """
+        return ext_ui_port._dw_conf(None, path)
 
 
 class TestModel(_Files):
@@ -86,7 +93,7 @@ class TestModel(_Files):
             form = model.form_from_cfg(cfg, 'linux', [], True)
         self.assertEqual(form['direwolf']['name'], 'dw-port3')
         self.assertEqual(model.connection_values('direwolf', cfg), ('127.0.0.1', '8001'))
-        self.assertEqual(dm.connection_values(cfg, dict(conf=self.conf)), ('127.0.0.1', '10095'))
+        self.assertEqual(dm.connection_values(cfg, self.conf_answer(self.conf)), ('127.0.0.1', '10095'))
 
     def test_remote_host_becomes_local(self):
         """ GUI-2>DIREWOLF-3: a KISSTCP port to another computer switched to DIREWOLF must reach the Dire Wolf
@@ -97,7 +104,7 @@ class TestModel(_Files):
                            ('127.0.0.2', '127.0.0.2'), ('::1', '::1')):
             new = dict(parm_PortParm=(host, 10095))
             with patch.object(dm, 'instance_from_form', return_value=(dict(name='dw-port3'), ['stop'])):
-                dm.apply_to_cfg(new, dict(direwolf={}), [], check_files=False)
+                dm.apply_to_cfg(new, dict(direwolf={}), [])
             self.assertEqual(new['parm_PortParm'], (want, 10095), host)
 
     def test_collect_errors(self):
@@ -147,7 +154,7 @@ class TestModel(_Files):
         form['direwolf'].update(exe=self.exe, conf=self.conf)
         dm.save_instance(form, store)
         self.assertIs(store.data[0]['tx_confirm'], True)
-        self.assertIn('-d', dm.dw.build_argv(store.data[0]))
+        self.assertIn('-d', dm.dwg.build_argv(store.data[0]))
         for stored in (False, True):
             store.data = [self.inst(tx_confirm=stored)]
             cfg = port_cfg(1, 'KISSTCP', ('127.0.0.1', 10095), parm_ext_instance='dw-port1')
@@ -162,14 +169,41 @@ class TestModel(_Files):
             self.assertIs(store.data[0]['tx_confirm'], stored)
 
     def test_conf_hints(self):
-        hints = dm.conf_hints(dict(conf=self.conf))
+        hints = dm.conf_hints(dict(conf=self.conf), None, self.conf_answer(self.conf))
         keys = [k for _t, k, _a in hints]
         self.assertIn('dw_hint_kissport', keys)
         self.assertIn('dw_hint_gpio', keys)
         self.assertTrue(any('PBEACON' in a[0] for _t, k, a in hints if k == 'dw_err_text'))
         self.assertEqual(dm.conf_hints(dict(conf=''))[0][1], 'dw_hint_no_conf')
-        self.assertEqual(dm.conf_hints(dict(conf=self.conf + 'x'))[0][0], 'down')
+        self.assertEqual(dm.conf_hints(dict(conf=self.conf + 'x'), None, self.conf_answer(self.conf + 'x'))[0][0],
+                         'down')
+        # without the core's answer: waiting, or no core - never a file read here
+        self.assertEqual(dm.conf_hints(dict(conf=self.conf), None, dm.CONF_WAIT), [('wait', 'dw_hint_conf_wait', ())])
+        self.assertEqual(dm.conf_hints(dict(conf=self.conf), None, dm.CONF_NO_CORE)[0][1], 'dw_hint_conf_unchecked')
         self.assertNotIn('dw_hint_channels', keys)                   # one channel: no hint
+
+    def test_file_check_of_the_core(self):
+        """ CONFIG-97 F6: saving takes the page's last ext.dw_check answer when it belongs to these paths """
+        form = dm.dw_form(self.inst())
+        new = dict(parm_PortParm=('127.0.0.1', 10095))
+        inst = dm.instance_from_form(form, new)[0]
+        errors = []
+        dm.apply_to_cfg(new, dict(direwolf=form), errors)
+        self.assertEqual(errors, [])                    # values only: no file is looked at here
+        form[dm.FILE_CHECK_KEY] = {'key': list(dm.file_check_key(inst)), 'errors': ['exe: not executable'],
+                                   'warnings': []}
+        dm.apply_to_cfg(new, dict(direwolf=form), errors)
+        self.assertEqual([f for f, _k, _a in errors], ['dw_exe'])
+        self.assertEqual(dm.file_hints(form[dm.FILE_CHECK_KEY], inst), [('down', 'dw_err_text', ('exe: not executable',))])
+        # counter-check: an answer for other paths is not used, the hint says the check is coming
+        form[dm.FILE_CHECK_KEY]['key'][0] = '/elsewhere/direwolf'
+        errors = []
+        dm.apply_to_cfg(new, dict(direwolf=form), errors)
+        self.assertEqual(errors, [])
+        self.assertEqual(dm.file_hints(form[dm.FILE_CHECK_KEY], inst), [])
+        self.assertEqual(dm.file_hints(dm.CONF_NO_CORE, inst), [])           # the state line says it instead
+        self.assertEqual(dm.status_of(None, files_unchecked=True), ('wait', 'dw_hint_files_unchecked', ()))
+        self.assertEqual(dm.status_of(None), ('off', 'dw_st_not_loaded', ()))
 
     def test_conf_hint_two_channels(self):
         """ Lückenprüfung L1: an own conf with ACHANNELS 2 - one PoPT port per channel """
@@ -177,7 +211,7 @@ class TestModel(_Files):
         with open(two, 'w') as f:
             f.write('ADEVICE plughw:1,0\nACHANNELS 2\nCHANNEL 0\nMYCALL MD1ABC\nMODEM 1200\n'
                     'CHANNEL 1\nMYCALL MD1ABC-1\nMODEM 9600\nKISSPORT 10095\nAGWPORT 0\n')
-        hints = {k: a for _t, k, a in dm.conf_hints(dict(conf=two))}
+        hints = {k: a for _t, k, a in dm.conf_hints(dict(conf=two), None, self.conf_answer(two))}
         self.assertEqual(hints.get('dw_hint_channels'), ('0, 1',))
         from fnc.str_fnc import get_strTab
         for lang in range(11):
@@ -210,7 +244,8 @@ class TestModel(_Files):
                  'dw_st_not_loaded', 'dw_st_crashed_wait', 'dw_pid', 'dw_uptime', 'dw_restarts', 'dw_last_rc',
                  'dw_last_error', 'dw_note', 'dw_grp_prog', 'dw_grp_status', 'dw_autostart', 'dw_restart',
                  'dw_btn_start', 'dw_btn_stop', 'dw_btn_restart', 'dw_log', 'dw_hint_save', 'dw_hint_local',
-                 'dw_browse'}
+                 'dw_browse', 'dw_hint_conf_wait', 'dw_hint_conf_unchecked',
+                 'dw_hint_files_unchecked'}
         self.assertEqual(sorted(k for k in keys if k not in STR_TABLE_DIREWOLF), [])
         self.assertTrue(all(len(v) == 11 for v in STR_TABLE_DIREWOLF.values()))
         from cfg.string_tab import STR_TABLE
@@ -229,7 +264,7 @@ class TestStage2Model(_Files):
         return form
 
     def test_form_roundtrip(self):
-        inst = self.inst(conf_mode='popt', gen=dm.dwc.new_gen(modem=9600, ptt_type='gpio', ptt_gpio=4,
+        inst = self.inst(conf_mode='popt', gen=dm.dwg.new_gen(modem=9600, ptt_type='gpio', ptt_gpio=4,
                                                             ptt_invert=True))
         form = dm.dw_form(inst)
         self.assertEqual((form['conf_mode'], form['g_modem'], form['g_ptt_type'], form['g_ptt_gpio']),
@@ -328,7 +363,7 @@ class TestStage2Model(_Files):
                                                      'dw_audio_not_found', 'dw_audio_failed', 'dw_audio_none',
                                                      'dw_audio_found', 'dw_preview_errors', 'dw_g_preview',
                                                      'dw_g_from_kiss'] + \
-                [f'dw_ptt_{t}' for t in dm.dwc.PTT_TYPES]:
+                [f'dw_ptt_{t}' for t in dm.dwg.PTT_TYPES]:
             if key.startswith('dw_'):
                 self.assertIn(key, keys)
                 self.assertEqual(len(STR_TABLE_DIREWOLF[key]), 11, key)
@@ -423,7 +458,7 @@ class TestTab(_Files):
         })
         self.cfg_patch.start()
         self.mgr = ExtProcessManager(probe=lambda h, p: False, popen=MagicMock())
-        self.mgr.add_instance(dm.dw.build_spec(self.inst()))
+        self.mgr.add_instance(direwolf.build_spec(self.inst()))
         pm = SimpleNamespace(ax25_ports={1: FakePort(1)}, get_multi_ch_master_ports=lambda: {},
                              get_dualPort_primary_PH=lambda port_id: None)
         # R56: the tab and its Dire Wolf view reach the core over the facade (settings.port_live, ext.*)
@@ -650,7 +685,8 @@ class TestView(_Files):
             return True
         with mock.patch.object(dv.messagebox, 'askyesno', side_effect=yes_but_changed):
             self.view._end_leftover()
-        self.assertEqual(self.win.ui_client.calls, [('ext.end_leftover', {'name': 'dw-port1', 'pid': 4711})])
+        self.assertEqual([c for c in self.win.ui_client.calls if not c[0].startswith('ext.dw_')],
+                         [('ext.end_leftover', {'name': 'dw-port1', 'pid': 4711})])
         self.assertEqual(self.mgr.calls, [('end_leftover', 'dw-port1', 4711)])   # the confirmed PID
 
     def test_mode_switch_shows_gen_frame(self):
@@ -690,14 +726,26 @@ class TestView(_Files):
         self.view.show_audio([], 'not_found')
         self.assertIn('arecord', self.view._audio_label.cget('text'))
 
-    def test_scan_audio_thread(self):
-        from gui.settings.port_settings import direwolf_views as dv
-        with patch.object(dv.dwc, 'list_audio_devices', return_value=([('plughw:2,0', 'X')], '')):
+    def test_scan_audio_over_core(self):
+        """ CONFIG-97 F7: 'Find devices' asks the core (ext.dw_audio), the view runs no program itself """
+        from core.ext_process import direwolf_conf
+        from settings_fake import answer_jobs
+        ext_ui_port._AUDIO.clear()
+        with patch.object(direwolf_conf, 'list_audio_devices', return_value=([('plughw:2,0', 'X')], '')) as scan:
             self.view._scan_audio()
-            self.view._audio_th.join(5)
-        self.view._scan_done()
-        self.assertIsNone(self.view._audio_th)
+            self.assertEqual(str(self.view._scan_btn.cget('state')), 'disabled')
+            answer_jobs(self.win)
+        self.assertEqual(scan.call_count, 1)
+        self.assertEqual(self.win.ui_client.queries[-1][0], 'ext.dw_audio')
+        self.assertIsNone(self.view._audio_job)
+        self.assertEqual(str(self.view._scan_btn.cget('state')), 'normal')
         self.assertEqual(list(self.view._adevice.cget('values')), ['plughw:2,0'])
+        # counter-check: without a core no program runs and the view says it failed
+        self.fake_tab._main_cl = SimpleNamespace()
+        with patch.object(direwolf_conf, 'list_audio_devices') as scan:
+            self.view._scan_audio()
+        scan.assert_not_called()
+        self.assertIn(STR_TABLE_DIREWOLF['dw_audio_failed'][1], self.view._audio_label.cget('text'))
 
     def test_preview_window(self):
         self.fake_tab.port_setting.update(parm_StationCalls=['MD1ABC'], parm_PortParm=('127.0.0.1', 10095))
@@ -755,7 +803,11 @@ class TestView(_Files):
         self.assertTrue(self.view._conf_entry.bind('<Return>'))
         self.view._vars['conf'].set(self.conf)
         self.view._show_hints()
+        self.assertNotIn('10095', texts())                  # the core's answer is still coming
+        from settings_fake import answer_jobs
+        answer_jobs(self.win)
         self.assertIn('10095', texts())
+        self.assertIn(('ext.dw_conf', {'path': self.conf}), self.win.ui_client.queries)
 
     def test_var_change_needs_reinit(self):
         self.assertEqual(self.reinit, [])
@@ -782,11 +834,11 @@ class TestDocSecondChannel(unittest.TestCase):
             path = os.path.join(tmp, 'direwolf.conf')
             with open(path, 'w') as f:
                 f.write(example)
-            info, err = dm.dw.read_conf(path)
+            info, err = direwolf.read_conf(path)
             self.assertIsNotNone(info, err)
             self.assertEqual(info.warnings(), [])
             self.assertEqual(info.kiss_port, 10094)
-            keys = [k for _t, k, _a in dm.conf_hints(dict(conf=path))]
+            keys = [k for _t, k, _a in dm.conf_hints(dict(conf=path), None, _Files.conf_answer(path))]
             self.assertIn('dw_hint_channels', keys)
         for call in ('MD1ABC', 'MD1ABC-1'):
             self.assertIn(call, example)

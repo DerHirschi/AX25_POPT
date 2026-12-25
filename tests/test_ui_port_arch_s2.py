@@ -167,6 +167,7 @@ IMPORT_PURE = frozenset((
     'automation.dx_mode_view',          # texts of the DX mode line; the language is a parameter now
     'core.ext_process.direwolf_setup',  # default_name/port_mycall/port_tcp; instance_in_use and
                                         # release_port_instance work on the given config (cfg_tx), manager=None
+    'core.ext_process.direwolf_gen',    # values, checks and conf text of Dire Wolf without files (CONFIG-94)
 ))
 # modules a pure module may load (same proof), never a GUI import of their own (CONFIG-94, decision A): their functions
 # read files, POPT_CFG or the core when called - an import from gui/ keeps counting as runtime_import

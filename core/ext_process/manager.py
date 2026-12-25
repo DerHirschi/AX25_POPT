@@ -52,49 +52,20 @@ from collections import deque
 from typing import Callable, Dict, List, NamedTuple, Optional
 
 from cfg.logger_config import logger
+from core.ext_process.ext_const import (  # noqa: F401  (moved there, CONFIG-94; the names stay here)
+    STATE_STOPPED, STATE_STARTING, STATE_RUNNING, STATE_STOPPING, STATE_EXITED,
+    STATE_CRASHED, STATE_GIVEN_UP, STATE_FOREIGN, STATE_FAILED, ALL_STATES,
+    ACTIVE_STATES, RESTART_BACKOFF, RESTART_MAX, RESTART_WINDOW, READY_TIMEOUT,
+    STOP_TIMEOUT, STOP_TIMEOUT_MAX, RESTART_WAIT_MAX, RESTART_MAX_MAX, RESTART_WINDOW_MIN,
+    RESTART_WINDOW_MAX, LOG_LINES, PROBE_TIMEOUT, SUPERVISOR_POLL, READY_TIMEOUT_MIN,
+    READY_TIMEOUT_MAX, LOG_LINE_READ, LOG_LINE_MAX,
+    LEVEL_INFO, LEVEL_WARN, LEVEL_ERR, LEVEL_POPT, LEVELS,
+    _finite, check_ready_timeout, check_restart_params)
 from core.statistics.hourly import HourlyCounters
 
-STATE_STOPPED  = 'stopped'
-STATE_STARTING = 'starting'
-STATE_RUNNING  = 'running'
-STATE_STOPPING = 'stopping'
-STATE_EXITED   = 'exited'
-STATE_CRASHED  = 'crashed'
-STATE_GIVEN_UP = 'given_up'
-STATE_FOREIGN  = 'foreign'
-STATE_FAILED   = 'failed'
-
-ALL_STATES = (STATE_STOPPED, STATE_STARTING, STATE_RUNNING, STATE_STOPPING, STATE_EXITED,
-              STATE_CRASHED, STATE_GIVEN_UP, STATE_FOREIGN, STATE_FAILED)
-# States in which PoPT owns a living process (or is about to restart it)
-ACTIVE_STATES = (STATE_STARTING, STATE_RUNNING, STATE_STOPPING, STATE_CRASHED)
-
-# Factory values; every instance may set its own (ExtProcessSpec, user rule B-0141 'all adjustable')
-RESTART_BACKOFF  = (5.0, 10.0, 30.0, 60.0)    # s, index = restarts in the window
-RESTART_MAX      = 5                          # restarts ...
-RESTART_WINDOW   = 600.0                      # ... within 10 min
-READY_TIMEOUT    = 10.0                       # s, wait for the TCP port
-STOP_TIMEOUT     = 5.0                        # s, terminate -> kill (DEV-Core deadline)
-STOP_TIMEOUT_MAX = 30.0
-RESTART_WAIT_MAX = 3600.0
-RESTART_MAX_MAX  = 100
-RESTART_WINDOW_MIN = 10.0
-RESTART_WINDOW_MAX = 86400.0
-LOG_LINES        = 500                        # ring buffer per instance
-PROBE_TIMEOUT    = 0.5                        # s, one TCP connect
-SUPERVISOR_POLL  = 0.5                        # s
-READY_TIMEOUT_MIN = 1.0                       # s, allowed range of ready_timeout
-READY_TIMEOUT_MAX = 120.0
-LOG_LINE_READ    = 4096                       # bytes per readline (a line without newline cannot grow)
-LOG_LINE_MAX     = 1000                       # characters kept per log line
 LISTENER_ERROR_EVERY_S = 60.0                 # a failing log/state listener: one ERROR per minute and instance
 # Level of an output line, set once when it is read (DW monitor sketch §5). Only a few general words, nothing taken
 # from the programs' own texts; a line of PoPT itself starts with POPT_PREFIX.
-LEVEL_INFO = 'info'
-LEVEL_WARN = 'warn'
-LEVEL_ERR  = 'err'
-LEVEL_POPT = 'popt'
-LEVELS     = (LEVEL_INFO, LEVEL_WARN, LEVEL_ERR, LEVEL_POPT)
 POPT_PREFIX = '[PoPT]'
 ERR_WORDS   = ('error', 'fatal', 'could not', 'cannot', "can't", 'failed', 'failure')
 WARN_WORDS  = ('warning',)
@@ -115,17 +86,6 @@ def tcp_probe(host: str, port: int, timeout: float = PROBE_TIMEOUT) -> bool:
         return False
 
 
-def check_ready_timeout(value) -> float:
-    """ Finite number in READY_TIMEOUT_MIN..READY_TIMEOUT_MAX, else ValueError (review R17b D3: nan/inf) """
-    try:
-        val = float(value)
-    except (TypeError, ValueError):
-        raise ValueError("ready_timeout: number required")
-    if isinstance(value, bool) or not math.isfinite(val) or not READY_TIMEOUT_MIN <= val <= READY_TIMEOUT_MAX:
-        raise ValueError(f"ready_timeout: {READY_TIMEOUT_MIN:.0f}-{READY_TIMEOUT_MAX:.0f} s")
-    return val
-
-
 def _signal_group(proc, kill: bool):
     """ terminate/kill the whole process group of a real child (review R17b D1): a wrapper
         script or helper processes of the program end too. POSIX + real Popen only; the
@@ -142,31 +102,6 @@ def _signal_group(proc, kill: bool):
         proc.kill()
     else:
         proc.terminate()
-
-
-def _finite(value, name, lo, hi) -> float:
-    if isinstance(value, bool):
-        raise ValueError(f"{name}: number required")
-    try:
-        val = float(value)
-    except (TypeError, ValueError):
-        raise ValueError(f"{name}: number required")
-    if not math.isfinite(val) or not lo <= val <= hi:
-        raise ValueError(f"{name}: {lo:g}-{hi:g}")
-    return val
-
-
-def check_restart_params(backoff=RESTART_BACKOFF, restart_max=RESTART_MAX, window=RESTART_WINDOW,
-                         stop_timeout=STOP_TIMEOUT, min_wait: float = 0.1):
-    """ Normalized (backoff tuple, max, window, stop_timeout) or ValueError """
-    if isinstance(backoff, (str, bytes)) or not isinstance(backoff, (list, tuple)) or not 1 <= len(backoff) <= 8:
-        raise ValueError("restart_backoff: list of 1-8 waits (s)")
-    waits = tuple(_finite(w, 'restart_backoff', min_wait, RESTART_WAIT_MAX) for w in backoff)
-    if isinstance(restart_max, bool) or not isinstance(restart_max, int) or not 1 <= restart_max <= RESTART_MAX_MAX:
-        raise ValueError(f"restart_max: 1-{RESTART_MAX_MAX}")
-    win = _finite(window, 'restart_window', RESTART_WINDOW_MIN, RESTART_WINDOW_MAX)
-    stop = _finite(stop_timeout, 'stop_timeout', 1.0, STOP_TIMEOUT_MAX)
-    return waits, restart_max, win, stop
 
 
 def missing_file(paths) -> Optional[OSError]:

@@ -12,7 +12,7 @@ from gui.settings import core_link
 from gui.settings.port_settings.radio_ports import radio_cfg_ids, radio_row_ids
 from fnc.str_fnc import tk_filter_bad_chars, get_strTab, zeilenumbruch_lines
 from gui.planner.schedule_dialog import PoPT_Set_Scheduler
-from schedule.popt_sched import getNew_schedule_config
+from schedule.sched_defaults import getNew_schedule_config
 from gui import fonts
 
 

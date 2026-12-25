@@ -138,14 +138,13 @@ class TestCheck(unittest.TestCase):
             errs = dwc.check_gen(_gen(dcd_gpio=22), 10093, platform=platform)
             self.assertTrue(any('gen.dcd_gpio' in e and 'Linux' in e for e in errs), (platform, errs))
             self.assertEqual(dwc.check_gen(_gen(dcd_gpio=-1), 10093, platform=platform), [])
-        from unittest import mock
         from gui.settings.port_settings import direwolf_model as dm
         rows = ('dwait', 'dcd_gpio')
-        with mock.patch.object(dwc.sys, 'platform', 'win32'), mock.patch.dict('sys.modules', {'fcntl': None}):
-            self.assertEqual(dm.timing_rows(rows, {'g_dcd_gpio': '-1'}), ['dwait'])
-            self.assertEqual(dm.timing_rows(rows, {'g_dcd_gpio': '22'}), list(rows))     # stored: shown, reported
-        with mock.patch.object(dwc.sys, 'platform', 'linux'):
-            self.assertEqual(dm.timing_rows(rows, {'g_dcd_gpio': '-1'}), list(rows))
+        # the PTT types of the computer Dire Wolf runs on (the page asks the core: ext.dw_env, CONFIG-95 F2)
+        win, linux = dwc.ptt_types('win32'), dwc.ptt_types('linux')
+        self.assertEqual(dm.timing_rows(rows, {'g_dcd_gpio': '-1'}, win), ['dwait'])
+        self.assertEqual(dm.timing_rows(rows, {'g_dcd_gpio': '22'}, win), list(rows))     # stored: shown, reported
+        self.assertEqual(dm.timing_rows(rows, {'g_dcd_gpio': '-1'}, linux), list(rows))
 
     def test_windows_simulated(self):
         """ sys.platform patched (and no fcntl) at call time, as in the Windows exe """

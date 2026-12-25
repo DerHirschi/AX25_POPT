@@ -931,6 +931,14 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "core.map.map_ui_port"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "core.mesh_ui_port"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "core.net_inventory.calls_provider"
     },
     {
@@ -940,6 +948,10 @@
     {
       "optionDest": "hiddenimports",
       "value": "core.net_inventory.ui_port"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "core.notify.notify_ui_port"
     },
     {
       "optionDest": "hiddenimports",
@@ -1048,6 +1060,10 @@
     {
       "optionDest": "hiddenimports",
       "value": "core.statistics.tnc_provider"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "core.telnet_ui_port"
     },
     {
       "optionDest": "hiddenimports",

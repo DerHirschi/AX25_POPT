@@ -62,7 +62,15 @@ def _core(mgr):
 class TestExtUiPortContract(AreaContract, unittest.TestCase):
     MODULE = 'core.ext_process.ext_ui_port'
     AREA = 'ext'
-    SAMPLE_ARGS = {'name': 'dw1', 'lines': 5}
+    SAMPLE_ARGS = {'name': 'dw1', 'lines': 5, 'path': '/nonexistent-popt-test/direwolf.conf', 'inst': {}}
+
+    def setUp(self):
+        from core.ext_process import direwolf_conf
+        ext_ui_port._AUDIO.clear()
+        patcher = mock.patch.object(direwolf_conf, 'list_audio_devices', return_value=([], 'not_found'))
+        patcher.start()             # ext.dw_audio: no arecord in the contract run
+        self.addCleanup(patcher.stop)
+        self.addCleanup(ext_ui_port._AUDIO.clear)
 
     def make_core(self):
         return _core(FakeManager('dw1'))

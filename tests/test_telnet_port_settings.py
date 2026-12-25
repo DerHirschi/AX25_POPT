@@ -417,6 +417,7 @@ class TestPortTab(unittest.TestCase):
         self.ports = {0: FakePort(0)}
         # R56: the tab reaches the core over the facade (settings.port_live on a stub core, tests/settings_fake.py)
         import cfg.settings_ui_port  # noqa: F401
+        import core.telnet_ui_port  # noqa: F401  (telnet.access_log of the log tab, CONFIG-95 F3)
         from settings_fake import settings_owner
         self.main = settings_owner(port_manager=SimpleNamespace(ax25_ports=self.ports, get_multi_ch_master_ports=lambda: {},
                                                                 get_dualPort_primary_PH=lambda port_id: None),
@@ -535,6 +536,16 @@ class TestPortTab(unittest.TestCase):
         self.root.update()
         self.assertEqual(len(self.tab._telnet_views[0]._tree.get_children()), 1)
         self.assertIn('1', self.tab._inner.tab(2, 'text'))
+        # the log tab asks the core (telnet.access_log), it reads no log itself
+        from settings_fake import answer_jobs
+        log_view = self.tab._telnet_views[1]
+        self.assertEqual([a for n, a in self.main.ui_client.queries if n == 'telnet.access_log'][-1],
+                         dict(port_id=0, match='', fail_only=False, days=0))
+        answer_jobs(self.main)
+        self.assertFalse(log_view._loading)
+        log_view._load_file()
+        self.assertEqual([a for n, a in self.main.ui_client.queries if n == 'telnet.access_log'][-1]['days'], 30)
+        answer_jobs(self.main)
         views = list(self.tab._telnet_views)
         self.nb.destroy()
         self.assertTrue(all(not view._alive for view in views))

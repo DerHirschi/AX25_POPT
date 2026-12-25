@@ -7,8 +7,8 @@ import tkinter as tk
 from tkinter import ttk
 
 from ax25.ax25_ports.mesh.config import MESH_LIMITS, CONN_TCP, CONN_SERIAL, DRIVER_BUILTIN, DRIVER_LIBRARY
-from ax25.ax25_ports.mesh.link import INSTALL_GUIDE, install_command, library_available
 from gui.gui_classes.guiCL_info import info_icon
+from gui.settings import core_link
 from gui.settings.port_settings import mesh_model
 from gui.settings.port_settings.common import show_state, text_colors
 
@@ -108,8 +108,11 @@ class MeshSettingsView:
         if hint is None:
             return
         driver = self._vars['driver'].get() if 'driver' in self._vars else ''
-        if mesh_model.library_hint_needed(self._tab._kind(), driver, library_available()[0]):
-            show_state(hint, 'down', self._get('mesh_no_library').format(install_command(), INSTALL_GUIDE))
+        lib = None
+        if mesh_model.library_hint_needed(self._tab._kind(), driver, False):
+            lib = core_link.query(self._tab, 'mesh.library')     # the core's Python runs the port (CONFIG-93)
+        if isinstance(lib, dict) and not lib.get('available', True):
+            show_state(hint, 'down', self._get('mesh_no_library').format(lib.get('install', ''), lib.get('guide', '')))
             hint.grid()
         else:
             hint.configure(text='')

@@ -11,6 +11,7 @@ from tkinter import filedialog, messagebox, ttk
 
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG  # noqa: F401  (the local mirror reads this module's POPT_CFG)
+from gui.settings import core_link
 from gui.settings.cfg_write import cfg_tx
 from cfg.web_cfg import AREAS
 from gui.gui_classes.guiCL_bind import trace_owned
@@ -269,13 +270,27 @@ class WebSettings(SettingsTab):
         if self._map_label is None or mode == self._map_shown:
             return
         self._map_shown = mode
-        hint = wm.map_source_hint(mode, self._lang)
-        if hint:
-            show_state(self._map_label, hint[0], hint[1])
-            self._map_label.grid()
-        else:
+        if mode not in wm.MAP_OFFLINE_MODES:
             self._map_label.configure(text='')
             self._map_label.grid_remove()
+            return
+        # the core looks at the source (CONFIG-95 F5: map.tile_source); the answer may come later
+        job = core_link.query_then(self, 'map.tile_source', lambda ok, _err, ans: self._map_answer(mode, ok, ans),
+                                   mode=mode)
+        if not job:
+            self._show_map_hint(wm.map_source_unchecked(mode, self._lang))
+
+    def _map_answer(self, mode, ok, answer):
+        if mode != self._map_shown:
+            return                          # the choice changed meanwhile: its own answer follows
+        self._show_map_hint(wm.map_source_hint(mode, self._lang, info_fn=lambda _m: answer if ok else None))
+
+    def _show_map_hint(self, hint):
+        try:
+            show_state(self._map_label, hint[0], hint[1])
+            self._map_label.grid()
+        except tk.TclError:
+            pass                            # the tab closed meanwhile
 
     # ------------------------------------------------------------------ accounts (gap audit R42 A3/A4)
     def _build_accounts(self, frame):

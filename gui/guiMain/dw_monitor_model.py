@@ -17,9 +17,9 @@ The view (Tk) calls poll() from after() in the Tk thread and appends the returne
 import time
 from typing import Callable, Dict, List, NamedTuple, Optional
 
-from core.ext_process.manager import (LEVEL_ERR, LEVEL_INFO, LEVEL_POPT, LEVEL_WARN, STATE_CRASHED,
-                                      STATE_EXITED, STATE_FAILED, STATE_FOREIGN, STATE_GIVEN_UP, STATE_RUNNING,
-                                      STATE_STARTING, STATE_STOPPED, STATE_STOPPING)
+from core.ext_process.ext_const import (LEVEL_ERR, LEVEL_INFO, LEVEL_POPT, LEVEL_WARN, STATE_CRASHED,
+                                        STATE_EXITED, STATE_FAILED, STATE_FOREIGN, STATE_GIVEN_UP, STATE_RUNNING,
+                                        STATE_STARTING, STATE_STOPPED, STATE_STOPPING)
 
 PROFILES = ('direwolf',)            # which programs the choice offers (sketch §9: Dire Wolf only for now)
 POLL_MS = 500

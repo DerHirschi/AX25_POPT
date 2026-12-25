@@ -19,10 +19,9 @@ No Tk here; tests run without a display.
 """
 import shlex
 
-from core.ext_process import direwolf as dw
-from core.ext_process import direwolf_conf as dwc
+import core.ext_process.direwolf_gen as dwg
+import core.ext_process.ext_const as em
 from core.ext_process.direwolf_setup import default_name, port_mycall, port_tcp  # noqa: F401 (also used by the views)
-from core.ext_process import manager as em
 
 TYPE_CHOICE = 'DIREWOLF'            # pseudo type in the type list
 BASE_TYPE = 'KISSTCP'               # what is saved as parm_PortTyp
@@ -65,8 +64,8 @@ def is_direwolf_cfg(cfg: dict) -> bool:
 
 
 def _ext_cfgs():
-    from cfg.popt_config import POPT_CFG
-    return POPT_CFG.get_ext_process_cfg()
+    """ no list given (a caller without the tab's config source, cfg_source.ext_cfgs): no stored instance """
+    return []
 
 
 def find_instance(name: str, ext_cfgs=None):
@@ -86,7 +85,7 @@ def _fmt_num(value) -> str:
 
 
 def dw_form(inst_cfg: dict) -> dict:
-    cfg = dw.new_instance_cfg(**(inst_cfg or {}))
+    cfg = dwg.new_instance_cfg(**(inst_cfg or {}))
     return dict(
         name=str(cfg['name']),
         exe=str(cfg['exe']),
@@ -106,9 +105,9 @@ def dw_form(inst_cfg: dict) -> dict:
 
 def gen_form(cfg: dict) -> dict:
     """ conf_mode + g_<key> strings/bools of an instance config """
-    mode = cfg.get('conf_mode', dwc.CONF_MODE_OWN)
-    gen = dwc.normalize_gen(cfg.get('gen'))
-    out = dict(conf_mode=mode if mode in dwc.CONF_MODES else dwc.CONF_MODE_OWN)
+    mode = cfg.get('conf_mode', dwg.CONF_MODE_OWN)
+    gen = dwg.normalize_gen(cfg.get('gen'))
+    out = dict(conf_mode=mode if mode in dwg.CONF_MODES else dwg.CONF_MODE_OWN)
     for key in GEN_INT_FIELDS:
         out[f'g_{key}'] = str(gen[key])
     for key in GEN_STR_FIELDS:
@@ -132,15 +131,15 @@ def is_local_host(host) -> bool:
     return h in ('localhost', '::1', '[::1]') or h.startswith('127.')
 
 
-def connection_values(cfg: dict, form: dict = None):
+def connection_values(cfg: dict, conf=None):
     """ (host, port) shown when DIREWOLF is chosen: 127.0.0.1 and the KISSPORT of the conf (8001).
-        A host that is not this computer (port was KISSTCP to another one) becomes 127.0.0.1 """
+        A host that is not this computer (port was KISSTCP to another one) becomes 127.0.0.1.
+        conf: the answer of ext.dw_conf for the chosen direwolf.conf, if there is one """
     parm = tuple((cfg or {}).get('parm_PortParm', ('', 0)) or ('', 0)) + ('', 0)
     host, port = parm[0], parm[1]
-    if not port and form and form.get('conf'):
-        info, _err = dw.read_conf(form['conf'])
-        port = info.kiss_port if info is not None and info.kiss_port else 0
-    return (host if is_local_host(host) else DEFAULT_HOST), str(port or dw.DW_DEFAULT_KISSPORT)
+    if not port and isinstance(conf, dict) and conf.get('ok'):
+        port = conf.get('kiss_port') or 0
+    return (host if is_local_host(host) else DEFAULT_HOST), str(port or dwg.DW_DEFAULT_KISSPORT)
 
 
 # ------------------------------------------------------------------ collect
@@ -152,12 +151,12 @@ def _float(text):
 
 
 # PRIO 39 D1: taken from the KISS parameters of the port, not from the form (one source)
-FROM_PORT_KISS = tuple(key for key, _parm in dwc.PORT_KISS_KEYS) + ('fulldup',)
+FROM_PORT_KISS = tuple(key for key, _parm in dwg.PORT_KISS_KEYS) + ('fulldup',)
 
 
 def port_kiss_summary(port_cfg) -> tuple:
     """ (TXDELAY, PERSIST, SLOTTIME, TXTAIL, full duplex) the generated conf takes from the port """
-    gen = dwc.with_port_kiss(dwc.new_gen(), port_cfg)
+    gen = dwg.with_port_kiss(dwg.new_gen(), port_cfg)
     return gen['txdelay'], gen['persist'], gen['slottime'], gen['txtail'], gen['fulldup']
 
 
@@ -166,7 +165,7 @@ def gen_from_form(form: dict, port_cfg=None, from_port_kiss: bool = True):
         from_port_kiss (generated mode): the KISS timing from the port, not from the form.
         Off ('own' mode): the stored g_ values are kept as they are (no change, no reinit). """
     errors = []
-    gen = dwc.new_gen(mycall=port_mycall(port_cfg))
+    gen = dwg.new_gen(mycall=port_mycall(port_cfg))
     for key in GEN_INT_FIELDS:
         if from_port_kiss and key in FROM_PORT_KISS:
             continue
@@ -181,7 +180,7 @@ def gen_from_form(form: dict, port_cfg=None, from_port_kiss: bool = True):
         if not (from_port_kiss and key in FROM_PORT_KISS):
             gen[key] = bool(form.get(f'g_{key}', gen[key]))
     if from_port_kiss:
-        gen.update(dwc.port_kiss_values(port_cfg))
+        gen.update(dwg.port_kiss_values(port_cfg))
     return gen, errors
 
 
@@ -189,7 +188,7 @@ def instance_from_form(form: dict, port_cfg=None):
     """ -> (instance cfg dict, errors). Paths stay as typed (strip only).
         port_cfg: the port being saved (stage 2: MYCALL and KISSPORT of the generated conf). """
     errors = []
-    inst = dw.new_instance_cfg(
+    inst = dwg.new_instance_cfg(
         name=str(form.get('name', '') or '').strip(),
         exe=str(form.get('exe', '') or '').strip(),
         conf=str(form.get('conf', '') or '').strip(),
@@ -217,21 +216,32 @@ def instance_from_form(form: dict, port_cfg=None):
     inst['restart_backoff'] = waits
     if isinstance(form.get('tx_confirm'), bool):
         inst['tx_confirm'] = form['tx_confirm']
-    mode = form.get('conf_mode', dwc.CONF_MODE_OWN)
-    inst['conf_mode'] = mode if mode in dwc.CONF_MODES else dwc.CONF_MODE_OWN
-    inst['gen'], gen_errors = gen_from_form(form, port_cfg, inst['conf_mode'] == dwc.CONF_MODE_POPT)
-    if inst['conf_mode'] == dwc.CONF_MODE_POPT:
+    mode = form.get('conf_mode', dwg.CONF_MODE_OWN)
+    inst['conf_mode'] = mode if mode in dwg.CONF_MODES else dwg.CONF_MODE_OWN
+    inst['gen'], gen_errors = gen_from_form(form, port_cfg, inst['conf_mode'] == dwg.CONF_MODE_POPT)
+    if inst['conf_mode'] == dwg.CONF_MODE_POPT:
         errors += gen_errors
         inst['kiss_port'] = port_tcp(port_cfg)
     else:
         if gen_errors:                          # not used: keep the stored values valid
-            inst['gen'] = dwc.new_gen(mycall=port_mycall(port_cfg))
+            inst['gen'] = dwg.new_gen(mycall=port_mycall(port_cfg))
     return inst, errors
 
 
-def check_instance(inst: dict, check_files: bool = True):
-    """ -> (errors [(field, key, args)], warnings [str]) via the Dire Wolf profile check """
-    errs, warnings, _info = dw.check_instance_cfg(inst, check_files=check_files)
+def file_check_key(inst: dict) -> tuple:
+    """ what the file check of ext.dw_check depends on: a result for another key is not used """
+    inst = inst or {}
+    return (str(inst.get('exe', '')), str(inst.get('conf', '')), str(inst.get('conf_mode', '')))
+
+
+def check_instance(inst: dict, file_check=None):
+    """ -> (errors [(field, key, args)], warnings [str]): the values (direwolf_gen, no file is looked at) and, when
+        file_check is the core's ext.dw_check answer for these paths ({'key', 'errors', 'warnings'}), its results """
+    # 'linux': GPIO is allowed here, the core's ext.dw_check knows the computer Dire Wolf runs on
+    errs, warnings, _info = dwg.check_instance_cfg(inst, platform='linux')
+    if isinstance(file_check, dict) and tuple(file_check.get('key') or ()) == file_check_key(inst):
+        errs = errs + [t for t in file_check.get('errors') or [] if t not in errs]
+        warnings = warnings + list(file_check.get('warnings') or [])
     errors = []
     for text in errs:
         field = text.split(':', 1)[0].strip().replace('gen.', 'g_')
@@ -239,13 +249,14 @@ def check_instance(inst: dict, check_files: bool = True):
     return errors, warnings
 
 
-def apply_to_cfg(new: dict, form: dict, errors: list, check_files: bool = True):
-    """ model.collect() hook for kind 'direwolf': port saved as KISSTCP + instance reference """
+def apply_to_cfg(new: dict, form: dict, errors: list):
+    """ model.collect() hook for kind 'direwolf': port saved as KISSTCP + instance reference. The file checks are
+        the page's last ext.dw_check answer (form['direwolf'][FILE_CHECK_KEY]) when it belongs to these paths """
     dwf = form.get('direwolf') or {}
     inst, errs = instance_from_form(dwf, new)
     errors += errs
     if not errs:
-        more, _warn = check_instance(inst, check_files=check_files)
+        more, _warn = check_instance(inst, dwf.get(FILE_CHECK_KEY))
         errors += more
     new['parm_PortTyp'] = BASE_TYPE
     new['parm_ext_instance'] = inst['name']
@@ -271,8 +282,7 @@ def save_instance(form: dict, cfg=None, port_cfg=None) -> bool:
     """ Store form['direwolf'] in 'ext_process' (call after a successful collect, port_cfg =
         the saved port). True if the instance config changed (port reinit restarts the program). """
     if cfg is None:
-        from cfg.popt_config import POPT_CFG
-        cfg = POPT_CFG
+        return False                    # S2: always the settings window's transaction (cfg_tx)
     inst, errors = instance_from_form(form.get('direwolf') or {}, port_cfg)
     if errors:
         return False
@@ -292,10 +302,10 @@ def gen_preview(form: dict, port_cfg=None):
     if errs:
         return '', ['{}: number'.format(field[5:]) for field, _k, _a in errs]
     kiss = port_tcp(port_cfg)
-    errors = dwc.check_gen(gen, kiss)
+    errors = dwg.check_gen(gen, kiss)
     if errors:
         return '', errors
-    return dwc.build_conf(gen, kiss), []
+    return dwg.build_conf(gen, kiss), []
 
 
 def audio_choices(devices) -> list:
@@ -303,10 +313,42 @@ def audio_choices(devices) -> list:
     return [dev for dev, _label in devices or []]
 
 
-def conf_hints(form: dict, port_cfg=None):
-    """ [(state tag, text)] about the conf for the view: warnings of the check, KISS port """
+FILE_CHECK_KEY = '_file_check'     # in form['direwolf']: the page's last ext.dw_check answer, never stored
+CONF_WAIT = 'wait'                  # conf_hints(conf=...): the core's answer is still coming
+CONF_NO_CORE = 'no_core'            # ... no connection to the core: nothing could be read
+
+
+def conf_info(answer):
+    """ a DirewolfConfInfo from the answer of ext.dw_conf (None without a readable conf) """
+    if not isinstance(answer, dict) or not answer.get('ok'):
+        return None
+    info = dwg.DirewolfConfInfo()
+    info.kiss_ports = [(int(p), c) for p, c in answer.get('kiss_ports') or []]
+    info.kiss_disabled = bool(answer.get('kiss_disabled'))
+    info.agw_port = answer.get('agw_port', info.agw_port)
+    info.channels = list(answer.get('channels') or [])
+    info.gpio_pins = [tuple(g) for g in answer.get('gpio_pins') or []]
+    info.tx_keywords = [tuple(k) for k in answer.get('tx_keywords') or [] if k and k[0] in dwg.DW_TX_KEYWORDS]
+    return info
+
+
+def file_hints(file_check, inst=None) -> list:
+    """ [(state tag, text key, args)] of the file check: its errors and warnings. Nothing while it is coming or
+        without a core (the state line says that: status_of(..., files_unchecked=True)), so the group keeps its
+        height (window fit, no scroll bars) """
+    if not isinstance(file_check, dict) or (inst is not None and
+                                            tuple(file_check.get('key') or ()) != file_check_key(inst)):
+        return []
+    return ([('down', 'dw_err_text', (t,)) for t in file_check.get('errors') or []] +
+            [('wait', 'dw_err_text', (t,)) for t in file_check.get('warnings') or []])
+
+
+def conf_hints(form: dict, port_cfg=None, conf=None):
+    """ [(state tag, text)] about the conf for the view: warnings of the check, KISS port. conf: the core's
+        ext.dw_conf answer for form['conf'], CONF_WAIT while it is coming, CONF_NO_CORE without a core """
     dwf = form or {}
-    if dwf.get('conf_mode') == dwc.CONF_MODE_POPT:
+    answer = conf if isinstance(conf, dict) else None
+    if dwf.get('conf_mode') == dwg.CONF_MODE_POPT:
         hints = [('up', 'dw_hint_gen', ())]
         if not port_mycall(port_cfg):
             hints.append(('down', 'dw_hint_gen_nocall', ()))
@@ -315,16 +357,17 @@ def conf_hints(form: dict, port_cfg=None):
         elif dwf.get('g_ptt_type') == 'gpio':
             hints.append(('wait', 'dw_hint_gpio', (dwf.get('g_ptt_gpio', ''),)))
         return hints
-    conf = str(dwf.get('conf', '') or '').strip()
-    if not conf:
+    if not str(dwf.get('conf', '') or '').strip():
         return [('off', 'dw_hint_no_conf', ())]
-    info, err = dw.read_conf(conf)
+    if answer is None:
+        return [('wait', 'dw_hint_conf_unchecked' if conf == CONF_NO_CORE else 'dw_hint_conf_wait', ())]
+    info = conf_info(answer)
     if info is None:
-        return [('down', 'dw_err_text', (err,))]
+        return [('down', 'dw_err_text', (str(answer.get('error') or ''),))]
     hints = [('wait', 'dw_err_text', (w,)) for w in info.warnings()]
     if info.kiss_port:
         hints.append(('up', 'dw_hint_kissport', (info.kiss_port,)))
-    channels = conf_file_channels(conf)
+    channels = sorted(int(c) for c in answer.get('conf_channels') or [])
     if len(channels) > 1:       # Lückenprüfung L1: two channels only with an own conf; one PoPT port per channel
         hints.append(('wait', 'dw_hint_channels', (', '.join(str(c) for c in channels),)))
     if info.gpio_pins:
@@ -343,7 +386,7 @@ def txc_hints(form: dict, port_cfg=None):
     from core.ext_process.tx_confirm import has_tx_lines
     hints = []
     inst, _errors = instance_from_form(dwf, port_cfg)
-    if not has_tx_lines(dw.build_argv(inst)):
+    if not has_tx_lines(dwg.build_argv(inst)):
         hints.append(('wait', 'dw_txc_hint_nolines', ()))
     if (port_cfg or {}).get('parm_kiss_F_Duplex', 0):
         hints.append(('wait', 'dw_txc_hint_duplex', ()))
@@ -351,10 +394,11 @@ def txc_hints(form: dict, port_cfg=None):
 
 
 # ------------------------------------------------------------------ status
-def status_of(snapshot):
-    """ (state tag, text key, args) for the header line of the view """
+def status_of(snapshot, files_unchecked: bool = False):
+    """ (state tag, text key, args) for the header line of the view; files_unchecked: no core to check the
+        program and files (CONFIG-97: the window says so) """
     if not snapshot:
-        return 'off', 'dw_st_not_loaded', ()
+        return ('wait', 'dw_hint_files_unchecked', ()) if files_unchecked else ('off', 'dw_st_not_loaded', ())
     tag, key = STATE_TEXT.get(snapshot.get('state'), ('off', 'dw_st_stopped'))
     if snapshot.get('state') == em.STATE_CRASHED and snapshot.get('next_restart_in') is not None:
         return tag, 'dw_st_crashed_wait', (int(round(snapshot['next_restart_in'])),)
@@ -406,18 +450,8 @@ def buttons_enabled(snapshot) -> dict:
                 restart=running or state in (em.STATE_CRASHED, em.STATE_GIVEN_UP, em.STATE_EXITED))
 
 
-def timing_rows(rows, form: dict) -> list:
+def timing_rows(rows, form: dict, ptt_types=dwg.PTT_TYPES) -> list:
     """ Rows of the timing block: DCD GPIO only where GPIO exists (Linux, Lückenprüfung L2) - or when a value is
         stored, so the check can report it and the user can clear it """
     stored = str(form.get('g_dcd_gpio', -1)).strip() not in ('', '-1')
-    return [k for k in rows if k != 'dcd_gpio' or 'gpio' in dwc.ptt_types() or stored]
-
-
-def conf_file_channels(path: str) -> list:
-    """ radio channels of an own direwolf.conf (direwolf_conf.conf_channels), [] if it cannot be read """
-    try:
-        with open(path, 'r', encoding='utf-8', errors='replace') as f:
-            text = f.read(256 * 1024)
-    except OSError:
-        return []
-    return sorted(dwc.conf_channels(text))
+    return [k for k in rows if k != 'dcd_gpio' or 'gpio' in ptt_types or stored]

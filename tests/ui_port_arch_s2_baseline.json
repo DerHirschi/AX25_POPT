@@ -88,9 +88,6 @@
   "live_handed": 3,
   "popt_handler": 7
  },
- "gui/guiMain/dw_monitor_model.py": {
-  "runtime_import": 1
- },
  "gui/guiMain/frames/guiMain_AlarmFrame.py": {
   "runtime_import": 1
  },
@@ -286,12 +283,6 @@
  "gui/settings/converse_model.py": {
   "runtime_import": 1
  },
- "gui/settings/guiBeaconSettings.py": {
-  "runtime_import": 1
- },
- "gui/settings/guiGeneralSettings.py": {
-  "runtime_import": 1
- },
  "gui/settings/guiKISS_Settings.py": {
   "runtime_import": 1
  },
@@ -307,23 +298,10 @@
  "gui/settings/guiStationSettings.py": {
   "runtime_import": 1
  },
- "gui/settings/notify_model.py": {
-  "runtime_import": 4
- },
- "gui/settings/port_settings/direwolf_model.py": {
-  "POPT_CFG_read": 1,
-  "runtime_import": 3
- },
- "gui/settings/port_settings/direwolf_views.py": {
-  "runtime_import": 1
- },
  "gui/settings/port_settings/link_model.py": {
   "runtime_import": 1
  },
  "gui/settings/port_settings/mesh_model.py": {
-  "runtime_import": 1
- },
- "gui/settings/port_settings/mesh_views.py": {
   "runtime_import": 1
  },
  "gui/settings/port_settings/model.py": {
@@ -335,9 +313,6 @@
  "gui/settings/port_settings/tab.py": {
   "runtime_import": 1
  },
- "gui/settings/port_settings/telnet_views.py": {
-  "runtime_import": 2
- },
  "gui/settings/port_settings/tnc2emu_model.py": {
   "runtime_import": 4
  },
@@ -345,9 +320,6 @@
   "runtime_import": 5
  },
  "gui/settings/station_text_model.py": {
-  "runtime_import": 1
- },
- "gui/settings/web_model.py": {
   "runtime_import": 1
  },
  "gui/station_monitor/model.py": {

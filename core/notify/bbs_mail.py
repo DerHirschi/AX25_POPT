@@ -16,10 +16,9 @@ Target config (POPT_CFG 'notify' -> targets -> 'pr_mail'):
     details, categories   as for every target
 Tk-free.
 """
-import re
 
 from cfg.logger_config import logger
-from cfg.notify_cfg import CALLS_MAX
+from cfg.notify_cfg import CALLS_MAX, split_calls, sysop_of, valid_call  # noqa: F401  (split_calls, valid_call moved there, CONFIG-95)
 from core.notify.targets import NotifyTarget, mask_ips
 
 MIN_GAP_S   = 30.0          # at most one mail per 30 s; the hub groups equal events before (window_s)
@@ -49,27 +48,10 @@ def _bbs():
 def sysop_call() -> str:
     try:
         from cfg.popt_config import POPT_CFG
-        return str(POPT_CFG.get_BBS_cfg().get('sysop', '') or '').strip().upper()
+        return sysop_of(POPT_CFG.get_BBS_cfg())
     except Exception as ex:         # no BBS settings yet: the target reports 'no receiver call'
         logger.debug(f"Notify: pr_mail: sysop call: {ex!r}")
         return ''
-
-
-def valid_call(call: str) -> bool:
-    from fnc.ax25_fnc import validate_ax25Call
-    try:
-        return bool(validate_ax25Call(str(call or '').upper()))
-    except (ValueError, TypeError):
-        return False
-
-
-def split_calls(text) -> list:
-    """ 'md1abc, MD2XYZ md1abc' -> ['MD1ABC', 'MD2XYZ'] (upper case, order kept, no doubles) """
-    out = []
-    for part in re.split(r'[,;\s]+', str(text or '').upper()):
-        if part and part not in out:
-            out.append(part)
-    return out
 
 
 def build_mail(text: str):

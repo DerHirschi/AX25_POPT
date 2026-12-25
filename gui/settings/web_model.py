@@ -174,20 +174,32 @@ def needs_choice_confirm(key: str, old: str, new: str) -> bool:
     return key == 'map_tiles' and new == 'fetch' and old != 'fetch'
 
 
-def map_source_hint(mode: str, lang: int, info_fn=None):
-    """ PRIO 66 O2: (tag, text) under web.bbs.map_tiles for an offline source ('folder', 'mbtiles'): is it there,
-    readable, which zoom levels; None for the other modes. info_fn: core.map.tile_source.source_info (tests). """
-    if mode not in ('folder', 'mbtiles'):
-        return None
-    if info_fn is None:
-        from core.map.tile_source import source_info as info_fn
-    try:
-        info = info_fn(mode)
-    except Exception:           # noqa: BLE001 - a hint only
-        info = None
+MAP_OFFLINE_MODES = ('folder', 'mbtiles')
+
+
+def _map_source_name(mode: str, lang: int) -> str:
     what = (('Ordner data/map_tiles_web', 'folder data/map_tiles_web') if mode == 'folder'
             else ('Datei data/map_tiles_web.mbtiles', 'file data/map_tiles_web.mbtiles'))
-    name = text_of(what, lang)
+    return text_of(what, lang)
+
+
+def map_source_unchecked(mode: str, lang: int):
+    """ (tag, text) while the core is not there to look at the offline source (CONFIG-95 F5) """
+    return 'wait', text_of(('{} ungeprüft (ohne Verbindung zum Kern).', '{} not checked (no connection to the core).'),
+                           lang).format(_map_source_name(mode, lang))
+
+
+def map_source_hint(mode: str, lang: int, info_fn=None):
+    """ PRIO 66 O2: (tag, text) under web.bbs.map_tiles for an offline source ('folder', 'mbtiles'): is it there,
+    readable, which zoom levels; None for the other modes. info_fn(mode): the answer of the core's map.tile_source
+    (core/map/map_ui_port.py, CONFIG-95 F5) or None. """
+    if mode not in MAP_OFFLINE_MODES:
+        return None
+    try:
+        info = info_fn(mode) if info_fn is not None else None
+    except Exception:           # noqa: BLE001 - a hint only
+        info = None
+    name = _map_source_name(mode, lang)
     if not info or not info.get('exists'):
         return 'wait', text_of(('{} fehlt - die Karte zeigt nur das Gitter.',
                                 '{} missing - the map shows the grid only.'), lang).format(name)
