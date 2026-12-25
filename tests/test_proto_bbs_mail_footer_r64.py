@@ -133,5 +133,97 @@ class HintReadTest(TmpDataDirMixin, unittest.TestCase):
         self.assertEqual(HINT_OF(other), {})
 
 
+# ===================================================================== 3.4 / E10: source of the hint (T12a)
+def _rx_built():
+    try:
+        from bbs.bbs_main import BBS
+        return hasattr(BBS, 'note_rx_footer') and HINT_OF is not None and ADD is not None
+    except ImportError:
+        return False
+
+
+@unittest.skipUnless(_rx_built(), 'BBS.note_rx_footer (R64) not built yet')
+class HintSourceTest(TmpDataDirMixin, unittest.TestCase):
+    def setUp(self):
+        super().setUp()
+        from UserDB.UserDBmain import UserDB
+        from bbs.bbs_main import BBS
+        self.udb = UserDB()
+        for c in ('MD1BBS', 'MD2BBS', 'MD3BBS'):
+            self.udb.get_entry(c, add_new=True)
+        self.bbs = BBS.__new__(BBS)
+        self.bbs._logTag, self.bbs._pms_cfg = 'T: ', {'user': 'MD1BBS'}
+        self.bbs.get_userDB = lambda: self.udb
+
+    def hint(self, call):
+        return HINT_OF(self.udb.get_entry(call, add_new=False))
+
+    def mail(self, sender='MD2BBS.#HH.DEU.EU', typ='B', to='DL', body=None, eol='\n', **kw):
+        body = add('Hi', typ=typ) if body is None else body
+        m = {'message_type': typ, 'sender_bbs': sender, 'recipient_bbs': to,
+             'msg': body.replace('\r', eol).encode('ascii')}
+        m.update(kw)
+        return m
+
+    def test_t12a_direct_from_its_sender_bbs(self):
+        for n, (sender, partner, eol) in enumerate((('MD2BBS.#HH.DEU.EU', 'MD2BBS', '\n'),
+                                                    ('MD2BBS', 'MD2BBS-1', '\r\n'),
+                                                    ('md2bbs-3.#hh.deu.eu', 'MD2BBS', '\r'))):
+            with self.subTest(sender=sender, partner=partner):
+                from UserDB import userdb_mail_hint
+                userdb_mail_hint.reset()
+                self.udb.get_entry('MD2BBS', add_new=False).mail_hint = None
+                self.assertIs(self.bbs.note_rx_footer(self.mail(sender, eol=eol), partner), True)
+                self.assertEqual(str(self.hint('MD2BBS')['sw']), VER)
+        self.assertEqual(self.hint('MD1BBS'), {})
+        self.assertEqual(self.hint('MD3BBS'), {})
+
+    def test_t12a_pn_to_us(self):
+        for to in ('', 'MD1BBS.#HH.DEU.EU', 'MD1BBS'):
+            with self.subTest(to=to):
+                from UserDB import userdb_mail_hint
+                userdb_mail_hint.reset()
+                self.assertIs(self.bbs.note_rx_footer(self.mail(typ='P', to=to), 'MD2BBS'), True)
+
+    def test_t12a_counter_nothing_read(self):
+        cases = {
+            'several hops / forged @BBS': (self.mail('MD2BBS.#HH.DEU.EU'), 'MD3BBS'),
+            'no sender bbs': (self.mail(''), 'MD2BBS'),
+            'no partner (local, import)': (self.mail(), ''),
+            'partner None (passive)': (self.mail(), None),
+            'own mail': (self.mail('MD1BBS.#HH.DEU.EU'), 'MD1BBS'),
+            'pn in transit': (self.mail(typ='P', to='MD3BBS.#HH.DEU.EU'), 'MD2BBS'),
+            'type T': (self.mail(typ='T'), 'MD2BBS'),
+            'held': (self.mail(hold=True), 'MD2BBS'),
+            'flag H': (self.mail(flag='H'), 'MD2BBS'),
+            'no footer': (self.mail(body='Hi\r'), 'MD2BBS'),
+            'footer not at the end (more than one line after it, T11)': (self.mail(body=add('Hi', typ='B') + 'P.S. more\rand more\rand even more text\r'), 'MD2BBS'),
+        }
+        for name, (m, partner) in cases.items():
+            with self.subTest(name):
+                self.assertIs(self.bbs.note_rx_footer(m, partner), False)
+        for c in ('MD1BBS', 'MD2BBS', 'MD3BBS'):
+            self.assertEqual(self.hint(c), {}, c)
+        # the brake was not counted: the first real one is stored at once
+        self.assertIs(self.bbs.note_rx_footer(self.mail(), 'MD2BBS'), True)
+
+    def test_t12a_forged_never_sets_another_station(self):
+        """ MD3BBS brings a mail that claims MD2BBS: neither MD2BBS nor MD3BBS gets a hint """
+        self.assertIs(self.bbs.note_rx_footer(self.mail('MD2BBS.#HH.DEU.EU'), 'MD3BBS'), False)
+        self.assertEqual((self.hint('MD2BBS'), self.hint('MD3BBS')), ({}, {}))
+
+    def test_t12a_brake_one_per_bbs_and_hour(self):
+        self.assertIs(self.bbs.note_rx_footer(self.mail(), 'MD2BBS'), True)
+        self.assertIs(self.bbs.note_rx_footer(self.mail(), 'MD2BBS'), False)
+
+    def test_t12a_never_raises(self):
+        for m in ({}, {'msg': None, 'message_type': 'B', 'sender_bbs': 'MD2BBS'}, None,
+                  {'msg': b'\xff\xfe' * 50, 'message_type': 'B', 'sender_bbs': 'MD2BBS', 'recipient_bbs': 'DL'}):
+            with self.subTest(m=repr(m)[:40]):
+                self.assertIs(self.bbs.note_rx_footer(m, 'MD2BBS'), False)
+        self.bbs.get_userDB = lambda: None
+        self.assertIs(self.bbs.note_rx_footer(self.mail(), 'MD2BBS'), False)
+
+
 if __name__ == '__main__':
     unittest.main()
