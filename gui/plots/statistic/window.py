@@ -44,16 +44,6 @@ RANGE_WIDTH = 33                 # characters of the period label (longest: '{} 
 AUDIT_COLORS = {'alarm': 'down', 'warn': 'wait', 'info': 'static'}     # palette names of the severities
 
 
-def get_hub(root_win):
-    """ StatisticsHub of the core, None without one (route audit window; the statistics window: get_facade_hub) """
-    getter = getattr(root_win, 'get_PH_mainGUI', None) or getattr(root_win, 'get_popt_handler', None)
-    core = getter() if callable(getter) else None
-    if core is None:
-        return None
-    getter = getattr(core, 'get_statistics', None)
-    return getter() if callable(getter) else None
-
-
 def get_facade_hub(root_win):
     """ the statistics hub as the window sees it: FacadeHub over the S2 facade (Fern-S2 order 8, stats.*),
     None without a UiClient """

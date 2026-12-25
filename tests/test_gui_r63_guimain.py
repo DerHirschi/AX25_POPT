@@ -52,6 +52,21 @@ class TestHandlerOnlyInCoreBoot(unittest.TestCase):
         win = SimpleNamespace(core_boot=CoreBoot(core))
         self.assertIs(PoPT_GUI_Main.get_PH_mainGUI(win), core)
 
+    def test_who_still_asks_the_live_core(self):
+        """ R64: only the windows whose facades are with their owners (KOORDINATION R64 step 3); the route audit
+            window takes the statistics over stats.* now, get_hub of the statistics window is gone """
+        users = set()
+        for folder, _dirs, files in os.walk(os.path.join(ROOT, 'gui')):
+            for name in (f for f in files if f.endswith('.py')):
+                path = os.path.join(folder, name)
+                with open(path, encoding='utf-8') as fh:
+                    if 'get_PH_mainGUI' in fh.read():
+                        users.add(os.path.relpath(path, ROOT).replace(os.sep, '/'))
+        # the planner's rules tab (automation.rules_*) no longer takes it (R64)
+        self.assertEqual(users, {'gui/guiMain/guiMain.py', 'gui/guiMain/core_boot.py',
+                                 'gui/guiMain/guiMain_ToplevelManager.py',       # RoutingWindow (DEV-NetRom)
+                                 'gui/converse_win/window.py'})
+
     def test_no_handler_attribute(self):
         with open(os.path.join(ROOT, 'gui', 'guiMain', 'guiMain.py'), encoding='utf-8') as fh:
             self.assertNotIn('_popt_handler', fh.read())
