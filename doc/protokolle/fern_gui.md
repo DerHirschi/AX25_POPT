@@ -343,11 +343,16 @@ class back (`wire.error_from_wire`), an unknown class becomes `RuntimeError`.
   Security, admin only, with audit. Build: DEV-Config with DEV-Core.
 - **O5** files (S4): own ways for upload and download with limits by size and role.
 - **O7** (DEV-GUI) the snapshots the main window's tick reads are `local_only`: `channel_states`, `core_state`,
-  `dx_state`, `sound.state`, `mh_recent`. Over the net the main window would show none of them. Per name a decision
-  with Security: open from a role, or a net variant without the local parts.
+  `dx_state`, `sound.state`, `mh_recent`. Over the net the main window would show none of them. Frame (Security
+  SECURITY>CORE-39): no opening as a whole; per snapshot a net variant with an explicit field allow-list and a
+  role (a field not on the list never travels), addresses only to admin. Expected: `channel_states` from viewer
+  without addresses or hosts of AXIP/Telnet partners, with `call_unproven`; `core_state` from viewer without paths,
+  host or file names and error texts with paths; `mh_recent` from viewer only call, port, time, counters (AXIP
+  addresses only to admin); `dx_state` and `sound.state` from operator. Per name a test against a frozen snapshot
+  of a real core: the net variant has no key off the list.
 - **O8** (DEV-GUI) after `snapshot_changed` the GUI reads the snapshot again; over the net in the background (fetch
   on the event, never in the Tk thread) or the value of small snapshots comes in the bundle itself. GUI side in
-  S3.4b.
+  S3.4b. Never values of large snapshots in the bundle, so the size limits hold (Security).
 - **O6** which commands a GUI sends more than once a second (GUI sketch §5 point 2), so the job-name rule does not
   refuse them over the net. Measured in S3.3: `notify.popup_take` (259 times in the smoke test, refused once
   locally), `sound.speak` (queued by the GUI since R65), `chan.bell_ack`; DEV-GUI queues `notify.popup_take` like
@@ -409,3 +414,4 @@ Run time:
   binding to the TCP connection, not the TLS session; chunked and header limits; viewer never writes, in the core),
   3 KANN (own GUI password, PBKDF2 in a worker, `[::1]` on the host list), decisions O1 (ticket), O2, O4. All in the
   text above; tests 10, 12, 14, 16 extended, 20–22 new (run time is 23).
+- **DEV-Security (SECURITY>CORE-39, 26.12.):** S3.0 acceptable as it stands; frame for O7 and a limit for O8 in §12.
