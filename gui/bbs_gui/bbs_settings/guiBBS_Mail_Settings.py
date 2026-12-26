@@ -1,19 +1,18 @@
 """
 BBS settings, tab "Mail-Server" (KOORDINATION>BBS-126, doc/protokolle/bbs_pop3.md 9; NNTP since R58, BBS-141,
-bbs_nntp.md 9): the POP3 and the NNTP server of the box and the mail access / mail password of users (one for
-both). Through the facade only (bbs.mailsrv_*, bbs_link); no scroll bar, no sub-tab, fits 1280x720 and 1536x810.
+bbs_nntp.md 9; SMTP since R70, bbs_smtp.md 9): the POP3, NNTP and SMTP server of the box. The mail access / mail
+password of users (one for all three) is the tab "Mail-Zugang" since R70 (N179, guiBBS_MailAccess_Settings).
+Through the facade only (bbs.mailsrv_*, bbs_link); no scroll bar, no sub-tab, fits 1280x720 and 1536x810.
 
 The settings are not part of the BBS config of the window: OK / Save of the window send them with
 bbs.mailsrv_apply when they changed (checked here first with the same rules as the core, bbs.mail_server.cfg_apply),
 only after the window's own check and bbs.cfg_apply went through (save_own, BBS-hunt R65).
-Mail access and password are actions of their own (buttons), at once. The password fields are emptied after every
-try; the password goes only into the command argument 'password' (the facade redacts it, never logged).
 """
 import tkinter as tk
 from tkinter import ttk
 
-from cfg.mail_srv_cfg import (GROUP_CASES, NNTP_NUMBERS, POP3_NUMBERS, check_nntp, check_pop3, getNew_nntp_cfg,
-                              getNew_pop3_cfg)
+from cfg.mail_srv_cfg import (GROUP_CASES, NNTP_NUMBERS, POP3_NUMBERS, SMTP_NUMBERS, check_nntp, check_pop3,
+                              check_smtp, getNew_nntp_cfg, getNew_pop3_cfg, getNew_smtp_cfg)
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab
 from gui.bbs_gui.bbs_settings.bbs_link import when_done
@@ -23,6 +22,9 @@ NUM_FIELDS = ('max_conn', 'max_conn_ip', 'max_msgs', 'max_size', 'idle_auth', 'i
 # NNTP: the numbers in one row; max_size and render_budget keep their defaults here (config file)
 NNTP_NUM_FIELDS = ('max_conn', 'max_conn_ip', 'max_conn_call', 'max_over', 'idle_auth', 'idle_trans')
 NNTP_TEXT_FIELDS = ('bind', 'tls_cert', 'tls_key', 'group_prefix')
+# SMTP: the numbers a sysop changes; max_conn, max_conn_ip and the idle times keep their defaults (config file)
+SMTP_NUM_FIELDS = ('day_pn', 'day_bl', 'max_rcpt', 'max_size')
+SMTP_TEXT_FIELDS = ('bind', 'tls_cert', 'tls_key')
 KB = 1024
 CASE_TEXTS = ('afu', 'AFU')          # GROUP_CASES lower / upper: the example rubric as shown
 
@@ -37,15 +39,18 @@ class BBSMailSrvSettings(ttk.Frame):
         self._link = get_link() if callable(get_link) else None
         self._cfg = getNew_pop3_cfg()           # what the core has; the form is compared with it
         self._ncfg = getNew_nntp_cfg()
+        self._scfg = getNew_smtp_cfg()
         self._loaded = False
         self.errors = []
         self.save_note = ''
         self._vars = {}
         self._nvars = {}
+        self._svars = {}
         self._tips = []
         self._build()
         self._fill(self._cfg)
         self._fill_nntp(self._ncfg)
+        self._fill_smtp(self._scfg)
         self.reload()
 
     # ------------------------------------------------------------------ layout
@@ -106,7 +111,7 @@ class BBSMailSrvSettings(ttk.Frame):
             self._tip(ttk.Spinbox(lim, from_=low, to=high, width=7, textvariable=v[key]), key) \
                 .grid(row=row, column=1, sticky=tk.W, padx=(0, 6))
         self._build_nntp(body)
-        self._build_users()
+        self._build_smtp(body)
 
     def _build_nntp(self, body):
         """ the NNTP server (bulletins as newsgroups, read only): a compact frame under POP3 - the settings left in
@@ -121,6 +126,7 @@ class BBSMailSrvSettings(ttk.Frame):
         v = self._nvars
         v['on'] = tk.BooleanVar(self)
         v['allow_plain'] = tk.BooleanVar(self)
+        v['allow_post'] = tk.BooleanVar(self)
         self._case_var = tk.StringVar(self, CASE_TEXTS[0])
         for key in NNTP_TEXT_FIELDS + ('port', 'hide_rubrics'):
             v[key] = tk.StringVar(self)
@@ -130,9 +136,13 @@ class BBSMailSrvSettings(ttk.Frame):
         ttk.Label(left, text=t('mailsrv_port')).grid(row=0, column=3, sticky=tk.W, padx=(10, 2))
         self._tip(ttk.Spinbox(left, from_=0, to=65535, width=7, textvariable=v['port']), 'nntp_port') \
             .grid(row=0, column=4, sticky=tk.W)
-        self._tip(ttk.Checkbutton(right, text=t('mailsrv_nntp_plain'), variable=v['allow_plain'],
-                                  command=self._plain_note), 'allow_plain') \
-            .grid(row=0, column=0, columnspan=4, sticky=tk.W)
+        flags = ttk.Frame(right)
+        flags.grid(row=0, column=0, columnspan=4, sticky=tk.W)
+        self._tip(ttk.Checkbutton(flags, text=t('mailsrv_nntp_plain'), variable=v['allow_plain'],
+                                  command=self._plain_note), 'allow_plain').pack(side=tk.LEFT)
+        # R70 (N176): posting through the acceptance of SMTP, off from the factory (bbs_nntp.md 10)
+        self._tip(ttk.Checkbutton(flags, text=t('mailsrv_nntp_post'), variable=v['allow_post']), 'nntp_allow_post') \
+            .pack(side=tk.LEFT, padx=(10, 0))
         # small widths: the entries grow with the window (expand), the fit test at +10 % fonts needs the room
         for row, pairs in ((1, (('group_prefix', 'nntp_group_prefix', 6), ('hide_rubrics', 'hide_rubrics', 8))),
                            (2, (('tls_cert', 'tls_cert', 6), ('tls_key', 'tls_key', 6)))):
@@ -157,50 +167,48 @@ class BBSMailSrvSettings(ttk.Frame):
             self._tip(ttk.Spinbox(right, from_=low, to=high, width=5, textvariable=v[key]), 'nntp_' + key) \
                 .grid(row=row, column=col + 1, sticky=tk.W, pady=1)
 
-    def _build_users(self):
+    def _build_smtp(self, body):
+        """ the SMTP server (mail program sends PN and bulletins, R70): on, address and port, then TLS left; plain
+        login and four numbers right (rows of two); no sub-tab, no scroll bar """
         t = self._getTabStr
-        usr = ttk.LabelFrame(self, text=t('mailsrv_users'))
-        usr.pack(side=tk.TOP, fill=tk.BOTH, expand=True, padx=10, pady=(2, 4))
-        form = ttk.Frame(usr)
-        form.pack(side=tk.LEFT, anchor=tk.N, padx=6, pady=2)
-        self._call_var = tk.StringVar(self)
-        self._pw1, self._pw2 = tk.StringVar(self), tk.StringVar(self)
-        # three rows (R58: the NNTP section took the room): call + access, the two password fields, their buttons
-        ttk.Label(form, text=t('mailsrv_user_call')).grid(row=0, column=0, sticky=tk.W)
-        acc = ttk.Frame(form)
-        acc.grid(row=0, column=1, sticky=tk.W)
-        ttk.Entry(acc, textvariable=self._call_var, width=12).pack(side=tk.LEFT)
-        ttk.Button(acc, text=t('mailsrv_access_on'), command=lambda: self._access(True)).pack(side=tk.LEFT, padx=(6, 0))
-        ttk.Button(acc, text=t('mailsrv_access_off'), command=lambda: self._access(False)).pack(side=tk.LEFT, padx=4)
-        ttk.Label(form, text=t('mailsrv_pw_new')).grid(row=1, column=0, sticky=tk.W)
-        pws = ttk.Frame(form)
-        pws.grid(row=1, column=1, sticky=tk.W, pady=1)
-        ttk.Entry(pws, textvariable=self._pw1, show='*', width=12).pack(side=tk.LEFT)
-        ttk.Label(pws, text=t('mailsrv_pw_again')).pack(side=tk.LEFT, padx=(6, 2))
-        ttk.Entry(pws, textvariable=self._pw2, show='*', width=12).pack(side=tk.LEFT)
-        pwb = ttk.Frame(form)
-        pwb.grid(row=2, column=1, sticky=tk.W)
-        ttk.Button(pwb, text=t('mailsrv_pw_set'), command=self._set_pw).pack(side=tk.LEFT)
-        ttk.Button(pwb, text=t('mailsrv_pw_clear'), command=self._clear_pw).pack(side=tk.LEFT, padx=4)
-        right = ttk.Frame(usr)
-        right.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=6, pady=4)
-        # the answer line under the list (the list gives way): never below the form, which has no room left
-        self._user_msg = ttk.Label(right, text='', justify=tk.LEFT)
-        self._user_msg.pack(side=tk.BOTTOM, fill=tk.X)
-        self._follow_width(right, self._user_msg, 4)
-        # GUI-340 items 3/4: a Treeview with columns as the other BBS tabs, and a scroll bar (lists may scroll)
-        box = ttk.Frame(right)
-        box.pack(side=tk.TOP, fill=tk.BOTH, expand=True)
-        self._list = ttk.Treeview(box, columns=USER_COLS, show='headings', height=4, selectmode='browse')
-        for col, width in zip(USER_COLS, (110, 90, 90)):
-            self._list.heading(col, text=t('mailsrv_col_' + col), anchor=tk.W)
-            self._list.column(col, width=width, minwidth=60, stretch=True, anchor=tk.W)
-        bar = ttk.Scrollbar(box, orient=tk.VERTICAL, command=self._list.yview)
-        self._list.configure(yscrollcommand=bar.set)
-        bar.pack(side=tk.RIGHT, fill=tk.Y)
-        self._list.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
-        self._list.bind('<<TreeviewSelect>>', self._pick_user)
-        self._rows = []
+        frm = ttk.LabelFrame(body, text=t('mailsrv_smtp'))
+        frm.grid(row=2, column=0, columnspan=2, sticky='nsew', pady=(0, 2))
+        left, right = ttk.Frame(frm), ttk.Frame(frm)
+        left.grid(row=0, column=0, sticky='nsew', padx=6, pady=(0, 2))
+        right.grid(row=0, column=1, sticky='ne', padx=6, pady=(0, 2))
+        frm.columnconfigure(0, weight=1)
+        v = self._svars
+        v['on'] = tk.BooleanVar(self)
+        v['allow_plain'] = tk.BooleanVar(self)
+        for key in SMTP_TEXT_FIELDS + ('port',) + SMTP_NUM_FIELDS:
+            v[key] = tk.StringVar(self)
+        self._tip(ttk.Checkbutton(left, text=t('mailsrv_smtp_on'), variable=v['on']), 'smtp_on') \
+            .grid(row=0, column=0, sticky=tk.W)
+        ttk.Label(left, text=t('mailsrv_bind')).grid(row=0, column=1, sticky=tk.W, padx=(10, 2))
+        self._tip(ttk.Entry(left, textvariable=v['bind'], width=10), 'smtp_bind').grid(row=0, column=2, sticky='we')
+        ttk.Label(left, text=t('mailsrv_port')).grid(row=0, column=3, sticky=tk.W, padx=(10, 2))
+        self._tip(ttk.Spinbox(left, from_=0, to=65535, width=7, textvariable=v['port']), 'smtp_port') \
+            .grid(row=0, column=4, sticky=tk.W)
+        # plain login right above the numbers, as in NNTP: in the row of address and port it was 20 px too wide
+        self._tip(ttk.Checkbutton(right, text=t('mailsrv_nntp_plain'), variable=v['allow_plain'],
+                                  command=self._plain_note), 'allow_plain') \
+            .grid(row=0, column=0, columnspan=4, sticky=tk.W)
+        line = ttk.Frame(left)
+        line.grid(row=1, column=0, columnspan=5, sticky='we', pady=1)
+        for n, key in enumerate(('tls_cert', 'tls_key')):
+            ttk.Label(line, text=t('mailsrv_' + key)).pack(side=tk.LEFT, padx=(8 if n else 0, 2))
+            self._tip(ttk.Entry(line, textvariable=v[key], width=6), 'smtp_' + key) \
+                .pack(side=tk.LEFT, fill=tk.X, expand=True)
+        left.columnconfigure(2, weight=1)
+        for n, key in enumerate(SMTP_NUM_FIELDS):
+            _default, low, high = SMTP_NUMBERS[key]
+            if key == 'max_size':
+                low, high = low // KB, high // KB
+            row, col = 1 + n // 2, (n % 2) * 2
+            ttk.Label(right, text=t('mailsrv_smtp_' + key)).grid(row=row, column=col, sticky=tk.W,
+                                                                 padx=(0 if col == 0 else 8, 2))
+            self._tip(ttk.Spinbox(right, from_=low, to=high, width=6, textvariable=v[key]), 'smtp_' + key) \
+                .grid(row=row, column=col + 1, sticky=tk.W, pady=1)
 
     @staticmethod
     def _follow_width(frame, label, pad: int):
@@ -227,7 +235,7 @@ class BBSMailSrvSettings(ttk.Frame):
         self._plain_note()
 
     def _fill_nntp(self, cfg: dict):
-        for key in ('on', 'allow_plain'):
+        for key in ('on', 'allow_plain', 'allow_post'):
             self._nvars[key].set(bool(cfg.get(key)))
         for key in NNTP_TEXT_FIELDS:
             self._nvars[key].set(str(cfg.get(key, '')))
@@ -238,10 +246,37 @@ class BBSMailSrvSettings(ttk.Frame):
             self._nvars[key].set(str(int(cfg.get(key, NNTP_NUMBERS[key][0]))))
         self._plain_note()
 
+    def _fill_smtp(self, cfg: dict):
+        for key in ('on', 'allow_plain'):
+            self._svars[key].set(bool(cfg.get(key)))
+        for key in SMTP_TEXT_FIELDS:
+            self._svars[key].set(str(cfg.get(key, '')))
+        self._svars['port'].set(str(cfg.get('port', 0)))
+        for key in SMTP_NUM_FIELDS:
+            value = int(cfg.get(key, SMTP_NUMBERS[key][0]))
+            self._svars[key].set(str(value // KB if key == 'max_size' else value))
+        self._plain_note()
+
+    def smtp_form(self) -> dict:
+        """ the SMTP values of the form; max_size in kB as POP3 """
+        v = self._svars
+        out = {key: bool(v[key].get()) for key in ('on', 'allow_plain')}
+        for key in SMTP_TEXT_FIELDS:
+            out[key] = v[key].get().strip()
+        for key in ('port',) + SMTP_NUM_FIELDS:
+            text = v[key].get().strip()
+            try:
+                value = int(text)
+            except ValueError:
+                out[key] = text
+                continue
+            out[key] = value * KB if key == 'max_size' else value
+        return out
+
     def nntp_form(self) -> dict:
         """ the NNTP values of the form; hide_rubrics: words separated by blanks or commas, in capitals """
         v = self._nvars
-        out = {key: bool(v[key].get()) for key in ('on', 'allow_plain')}
+        out = {key: bool(v[key].get()) for key in ('on', 'allow_plain', 'allow_post')}
         for key in NNTP_TEXT_FIELDS:
             out[key] = v[key].get().strip()
         out['group_case'] = GROUP_CASES[CASE_TEXTS.index(self._case_var.get())] \
@@ -272,7 +307,7 @@ class BBSMailSrvSettings(ttk.Frame):
 
     def _plain_note(self):
         """ the warning under POP3: for every server with a plain login from outside """
-        plain = self._vars['allow_plain'].get() or ('allow_plain' in self._nvars and self._nvars['allow_plain'].get())
+        plain = any(v['allow_plain'].get() for v in (self._vars, self._nvars, self._svars) if 'allow_plain' in v)
         self._plain_lbl.configure(text=self._getTabStr('mailsrv_warn_plain') if plain else '')
         if plain:
             self._plain_lbl.grid()
@@ -286,20 +321,26 @@ class BBSMailSrvSettings(ttk.Frame):
     def _nntp_changed(self) -> bool:
         return self.nntp_form() != {k: self._ncfg.get(k) for k in self.nntp_form()}
 
+    def _smtp_changed(self) -> bool:
+        return self.smtp_form() != {k: self._scfg.get(k) for k in self.smtp_form()}
+
     def has_changes(self) -> bool:
-        return self._loaded and (self._pop3_changed() or self._nntp_changed())
+        return self._loaded and (self._pop3_changed() or self._nntp_changed() or self._smtp_changed())
 
     def save_config(self):
-        """ checked here (both servers, also the port of the other one); nothing is sent here - save_own sends each
+        """ checked here (every server, also the ports of the others); nothing is sent here - save_own sends each
         changed server with its own bbs.mailsrv_apply after the window's apply (BBS-hunt R65) """
         self.errors = []
         if not self.has_changes():
             return
         pop3, nntp = dict(self._cfg, **self.form()), dict(self._ncfg, **self.nntp_form())
+        smtp = dict(self._scfg, **self.smtp_form())
         if self._pop3_changed():
-            self.errors += [(field, key, '') for field, key in check_pop3(pop3, nntp)]
+            self.errors += [(field, key, '') for field, key in check_pop3(pop3, [nntp, smtp])]
         if self._nntp_changed():
-            self.errors += [('nntp:' + field, key, '') for field, key in check_nntp(nntp, pop3)]
+            self.errors += [('nntp:' + field, key, '') for field, key in check_nntp(nntp, [pop3, smtp])]
+        if self._smtp_changed():
+            self.errors += [('smtp:' + field, key, '') for field, key in check_smtp(smtp, [pop3, nntp])]
 
     def save_own(self, done):
         """ BBS-hunt R65: the window's checks and bbs.cfg_apply went through - now each changed server goes with its
@@ -311,6 +352,8 @@ class BBSMailSrvSettings(ttk.Frame):
                 parts.append(({'pop3': self.form()}, ''))
             if self._nntp_changed():
                 parts.append(({'nntp': self.nntp_form()}, 'nntp:'))
+            if self._smtp_changed():
+                parts.append(({'smtp': self.smtp_form()}, 'smtp:'))
         if not parts:
             done(True)
             return
@@ -332,10 +375,10 @@ class BBSMailSrvSettings(ttk.Frame):
     def _lines(self, errors) -> list:
         out = []
         for field, key, _value in errors:
-            name, nntp = (field[5:], True) if field.startswith('nntp:') else (field, False)
-            known = name in (self._nvars if nntp else self._vars)
-            label = self._getTabStr('mailsrv_' + name) if known else name
-            out.append(f"{'NNTP ' if nntp else ''}{label}: {self._getTabStr(key)}")
+            server, _sep, name = field.rpartition(':')
+            fields = {'nntp': self._nvars, 'smtp': self._svars}.get(server, self._vars)
+            label = self._getTabStr('mailsrv_' + name) if name in fields else name
+            out.append(f"{server.upper() + ' ' if server else ''}{label}: {self._getTabStr(key)}")
         return out
 
     def saved(self):
@@ -361,7 +404,6 @@ class BBSMailSrvSettings(ttk.Frame):
             return
         when_done(self, self._link.request('bbs.mailsrv_cfg'), self._cfg_answer)
         when_done(self, self._link.request('bbs.mailsrv_state'), self._state_answer)
-        when_done(self, self._link.query_then('bbs.mailsrv_users'), self._users_answer)
 
     def _cfg_answer(self, res):
         if res[0] == 'ok' and isinstance(res[1], dict) and isinstance(res[1].get('pop3'), dict):
@@ -370,6 +412,9 @@ class BBSMailSrvSettings(ttk.Frame):
             if isinstance(res[1].get('nntp'), dict):
                 self._ncfg = dict(getNew_nntp_cfg(), **res[1]['nntp'])
                 self._fill_nntp(self._ncfg)
+            if isinstance(res[1].get('smtp'), dict):
+                self._scfg = dict(getNew_smtp_cfg(), **res[1]['smtp'])
+                self._fill_smtp(self._scfg)
             self._loaded = True
 
     def _state_answer(self, res):
@@ -377,7 +422,8 @@ class BBSMailSrvSettings(ttk.Frame):
             self._show_state_text(str(res[1] or '-'))
             return
         parts = []
-        for server, name, tls in (('pop3', 'POP3', 'STLS'), ('nntp', 'NNTP', 'STARTTLS')):
+        for server, name, tls in (('pop3', 'POP3', 'STLS'), ('nntp', 'NNTP', 'STARTTLS'),
+                                  ('smtp', 'SMTP', 'STARTTLS')):
             st = res[1].get(server)
             if not isinstance(st, dict):
                 continue
@@ -398,67 +444,5 @@ class BBSMailSrvSettings(ttk.Frame):
         except tk.TclError:
             pass    # window closed meanwhile
 
-    def _users_answer(self, res):
-        if res[0] != 'ok' or not isinstance(res[1], list):
-            return
-        yes, no = self._getTabStr('mailsrv_yes'), self._getTabStr('mailsrv_no')
-        self._rows = [r for r in res[1] if isinstance(r, dict)]
-        try:
-            self._list.delete(*self._list.get_children())
-            for n, r in enumerate(self._rows):
-                self._list.insert('', tk.END, iid=str(n), values=(
-                    r.get('call', ''), yes if r.get('access') else no, yes if r.get('pw') else no))
-        except tk.TclError:
-            pass    # window closed meanwhile
-
-    def _pick_user(self, _event=None):
-        sel = self._list.selection()
-        if sel and sel[0].isdigit() and int(sel[0]) < len(self._rows):
-            self._call_var.set(self._rows[int(sel[0])].get('call', ''))
-
-    # ------------------------------------------------------------------ users
-    def _user_answer(self, res):
-        if res[0] == 'ok' and not res[1]:
-            text = self._getTabStr('mailsrv_done')
-        elif res[0] == 'ok':
-            text = self._getTabStr(str(res[1])).strip().lstrip('#').strip()
-        else:
-            text = str(res[1] or '-')
-        try:
-            self._user_msg.configure(text=text)
-        except tk.TclError:
-            return
-        if self._link is not None:
-            when_done(self, self._link.query_then('bbs.mailsrv_users'), self._users_answer)
-
-    def _access(self, on: bool):
-        call = self._call_var.get().strip().upper()
-        if self._link is None or not call:
-            return
-        when_done(self, self._link.request('bbs.mailsrv_set_access', call=call, on=bool(on)), self._user_answer)
-
-    def _set_pw(self):
-        call = self._call_var.get().strip().upper()
-        pw1, pw2 = self._pw1.get(), self._pw2.get()
-        self._pw1.set('')
-        self._pw2.set('')
-        if self._link is None or not call:
-            return
-        if pw1 != pw2:
-            self._user_msg.configure(text=self._getTabStr('mailsrv_pw_mismatch'))
-            return
-        if not pw1:
-            return
-        when_done(self, self._link.request('bbs.mailsrv_set_pw', call=call, password=pw1), self._user_answer)
-
-    def _clear_pw(self):
-        call = self._call_var.get().strip().upper()
-        self._pw1.set('')
-        self._pw2.set('')
-        if self._link is None or not call:
-            return
-        when_done(self, self._link.request('bbs.mailsrv_set_pw', call=call, password=''), self._user_answer)
-
 
 PROBLEMS = ('off', 'no_port', 'bind_failed', 'bbs_off', 'error')
-USER_COLS = ('call', 'access', 'pw')

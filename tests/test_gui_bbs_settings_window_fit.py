@@ -36,8 +36,10 @@ class _MailMgr:
 
 
 def _fill_mail(win):
-    from test_gui_bbs_mail_settings_fit import filled
+    from test_gui_bbs_mail_settings_fit import filled, filled_access
     filled(win._tab_list['mail_srv_settings'])
+    if 'mail_access_settings' in win._tab_list:         # R70 (N179)
+        filled_access(win._tab_list['mail_access_settings'])
 
 
 class TestBbsWindowFits(unittest.TestCase):

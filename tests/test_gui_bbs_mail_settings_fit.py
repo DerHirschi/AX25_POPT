@@ -22,12 +22,30 @@ def filled(page):
         page._nvars['allow_plain'].set(True)
         page._nvars['tls_key'].set('/etc/popt/' + 'y' * 60 + '/key.pem')
         page._nvars['hide_rubrics'].set(' '.join(f'RUBRIK{n:02d}' for n in range(20)))
+    if hasattr(page, '_svars'):                 # SMTP section (R70): its longest values too
+        page._svars['allow_plain'].set(True)
+        page._svars['tls_cert'].set('/etc/popt/' + 'z' * 60 + '/smtp.pem')
+        for key in ('day_pn', 'day_bl'):
+            page._svars[key].set('100000')
     page._plain_note()
     page._state_answer(('ok', {'pop3': {'running': True, 'bind': '2001:db8:1234:5678::10', 'port': 10094,
                                         'clients': 8, 'tls': True},
                                'nntp': {'running': True, 'bind': '2001:db8:1234:5678::11', 'port': 10095,
-                                        'clients': 8, 'tls': True}}))
-    page._users_answer(('ok', [{'call': f'MD{n}ABC', 'access': n % 2 == 0, 'pw': n % 3 == 0} for n in range(1, 13)]))
+                                        'clients': 8, 'tls': True},
+                               'smtp': {'running': True, 'bind': '2001:db8:1234:5678::12', 'port': 10096,
+                                        'clients': 4, 'tls': True}}))
+    if hasattr(page, '_users_answer'):          # before R70 the users were in this tab
+        filled_access(page)
+
+
+def access_cls():
+    from gui.bbs_gui.bbs_settings.guiBBS_MailAccess_Settings import BBSMailAccessSettings
+    return BBSMailAccessSettings
+
+
+def filled_access(page):
+    """ tab Mail-Zugang (R70, N179): a full list and the longest answer """
+    page._users_answer(('ok', [{'call': f'MD{n}ABC', 'access': n % 2 == 0, 'pw': n % 3 == 0} for n in range(1, 40)]))
     page._user_msg.configure(text=page._getTabStr('box_mailpw_not_here').strip())
 
 
@@ -39,10 +57,18 @@ class TestMailTabFits(PageFitTest):
         self.assertFitsWiderFonts(page_cls(), owner=OWNER, prepare=filled, langs=all_langs(), themes=THEMES)
 
 
+class TestMailAccessTabFits(PageFitTest):
+    def test_fits(self):
+        self.assertFits(access_cls(), owner=OWNER, prepare=filled_access)
+
+    def test_fits_every_language_theme_wider_fonts(self):
+        self.assertFitsWiderFonts(access_cls(), owner=OWNER, prepare=filled_access, langs=all_langs(), themes=THEMES)
+
+
 class TestMailTabForm(PageFitTest):
     """ the form <-> config and the save path of the window, with a recording link """
 
-    def make(self, answers=None):
+    def make(self, answers=None, cls=None):
         import tkinter as tk
         from tkinter import ttk
         from gui.bbs_gui.bbs_settings.bbs_link import Request
@@ -60,7 +86,7 @@ class TestMailTabForm(PageFitTest):
         top = tk.Toplevel(self.root)
         self.addCleanup(top.destroy)
         nb = ttk.Notebook(top)
-        page = page_cls()(nb, owner)
+        page = (cls or page_cls())(nb, owner)
         return page, asked
 
     CFG = {'pop3': {'on': True, 'bind': '127.0.0.1', 'port': 10094, 'tls_cert': '', 'tls_key': '',
@@ -97,7 +123,7 @@ class TestMailTabForm(PageFitTest):
         self.assertTrue(page.error_lines()[0])
 
     def test_password_fields_emptied(self):
-        page, asked = self.make({'bbs.mailsrv_cfg': self.CFG, 'bbs.mailsrv_set_pw': ''})
+        page, asked = self.make({'bbs.mailsrv_set_pw': ''}, cls=access_cls())
         page._call_var.set('md1xyz')
         page._pw1.set('geheim-beispiel')
         page._pw2.set('anders-beispiel')

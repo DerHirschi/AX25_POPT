@@ -878,9 +878,55 @@ _DE_EN = {
     'mailsrv_dele_trash': ('in den Papierkorb', 'to the trash'),
     'mailsrv_dele_read': ('nur gelesen, bleibt in der Box', 'read only, stays in the box'),
     'mailsrv_limits': ('Grenzen', 'Limits'),
-    'mailsrv_nntp': ('NNTP (Newsreader liest Bulletins, nur lesen)', 'NNTP (a newsreader reads bulletins, read only)'),
+    'mailsrv_nntp': ('NNTP (Bulletins im Newsreader)', 'NNTP (bulletins in a newsreader)'),
+    'mailsrv_nntp_post': ('Posten erlauben', 'allow posting'),
+    'mailsrv_tip_nntp_allow_post': ('Ein Newsreader darf Bulletins posten (Antwort in einer Gruppe). Nur nach dem '
+                                    'Login, mit TLS oder von diesem Rechner, mit dem Recht SB; Tagesgrenzen von SMTP. '
+                                    'Ab Werk aus: der Text geht unter dem Rufzeichen auf Sendung.',
+                                    'A newsreader may post bulletins (a reply in a group). Only after the login, with '
+                                    'TLS or from this computer, with the right SB; day limits of SMTP. Off from the '
+                                    'factory: the text goes on air under the call.'),
+    # R70 (N179): tab 'Mail-Zugang' (guiBBS_MailAccess_Settings): the users of POP3, NNTP and SMTP
+    'mailacc_tab': ('Mail-Zugang', 'Mail access'),
+    'mailacc_hint': ('Wer sich mit einem Mailprogramm anmelden darf: Zugang ein und ein eigenes Mail-Passwort (nicht '
+                     'das Login-Passwort der Box). Gilt für POP3, NNTP und SMTP zugleich.',
+                     'Who may log in with a mail program: access on and a mail password of its own (not the login '
+                     'password of the box). Holds for POP3, NNTP and SMTP alike.'),
     'mailsrv_nntp_on': ('NNTP-Server ein', 'NNTP server on'),
     'mailsrv_nntp_plain': ('Klartext-Login von außen (unsicher)', 'plain login from outside (unsafe)'),
+    'mailsrv_smtp': ('SMTP (Mailprogramm sendet PN und Bulletins)', 'SMTP (a mail program sends PN and bulletins)'),
+    'mailsrv_smtp_on': ('SMTP-Server ein', 'SMTP server on'),
+    'mailsrv_smtp_day_pn': ('PN/Tag:', 'PN/day:'),
+    'mailsrv_smtp_day_bl': ('Bulletins/Tag:', 'Bulletins/day:'),
+    'mailsrv_smtp_max_rcpt': ('Empfänger:', 'Recipients:'),
+    'mailsrv_smtp_max_size': ('kB/Mail:', 'kB/mail:'),
+    'mailsrv_day_pn': ('PN/Tag', 'PN/day'),
+    'mailsrv_day_bl': ('Bulletins/Tag', 'Bulletins/day'),
+    'mailsrv_max_rcpt': ('Empfänger', 'Recipients'),
+    'mailsrv_tip_smtp_on': ('Nimmt Mails des Mailprogramms an (nach dem Login mit dem Mail-Passwort). Alles, was '
+                            'angenommen wird, geht unter dem Rufzeichen des Nutzers in die Box und auf Sendung.',
+                            'Takes mails of the mail program (after the login with the mail password). Everything '
+                            'taken goes into the box and on air under the call of the user.'),
+    'mailsrv_tip_smtp_bind': ('Adresse, auf der SMTP lauscht. 127.0.0.1 = nur dieser Rechner; 0.0.0.0 oder :: = alle '
+                              'Netze (dann bitte TLS und eine Whitelist).',
+                              'Address SMTP listens on. 127.0.0.1 = this computer only; 0.0.0.0 or :: = every '
+                              'network (then please TLS and a whitelist).'),
+    'mailsrv_tip_smtp_port': ('TCP-Port von SMTP (1024-65535, nicht der von POP3 oder NNTP). 0 = nicht gesetzt.',
+                              'TCP port of SMTP (1024-65535, not the one of POP3 or NNTP). 0 = not set.'),
+    'mailsrv_tip_smtp_tls_cert': ('PEM-Datei des Zertifikats für STARTTLS. Leer = kein STARTTLS.',
+                                  'PEM file of the certificate for STARTTLS. Empty = no STARTTLS.'),
+    'mailsrv_tip_smtp_tls_key': ('PEM-Datei des privaten Schlüssels, nur für dich lesbar (0600), sonst bleibt '
+                                 'STARTTLS aus.',
+                                 'PEM file of the private key, readable by you only (0600), else STARTTLS stays off.'),
+    'mailsrv_tip_smtp_day_pn': ('Höchstens so viele PN je Rufzeichen und Tag (jede gespeicherte Mail zählt). '
+                                '0 = unbegrenzt.',
+                                'At most this many PN per call and day (every stored mail counts). 0 = unlimited.'),
+    'mailsrv_tip_smtp_day_bl': ('Höchstens so viele Bulletins je Rufzeichen und Tag. 0 = unbegrenzt: dann könnte '
+                                'ein gestohlenes Mail-Passwort Bulletins ohne Grenze senden.',
+                                'At most this many bulletins per call and day. 0 = unlimited: then a stolen mail '
+                                'password could send bulletins without limit.'),
+    'mailsrv_tip_smtp_max_rcpt': ('Höchstens so viele Empfänger je Mail.', 'At most this many recipients per mail.'),
+    'mailsrv_tip_smtp_max_size': ('Größte Mail in kB, die SMTP annimmt.', 'Largest mail in kB that SMTP takes.'),
     'mailsrv_group_prefix': ('Präfix:', 'Prefix:'),
     'mailsrv_hide_rubrics': ('Rubriken ausblenden:', 'Hide rubrics:'),
     'mailsrv_tip_nntp_group_case': ('Schreibweise der Rubrik im Gruppennamen: afu = bbs.afu (ab Werk), AFU = '
@@ -923,7 +969,7 @@ _DE_EN = {
     'mailsrv_state_run': ('läuft auf {bind}:{port}, {n} Sitzung(en){tls}',
                           'runs on {bind}:{port}, {n} session(s){tls}'),
     'mailsrv_state_off': ('läuft nicht: {reason}', 'not running: {reason}'),
-    'mailsrv_users': ('Mail-Zugang (POP3 und NNTP)', 'Mail access (POP3 and NNTP)'),
+    'mailsrv_users': ('Mail-Zugang (POP3, NNTP, SMTP)', 'Mail access (POP3, NNTP, SMTP)'),
     'mailsrv_user_call': ('Rufzeichen:', 'Call:'),
     'mailsrv_access_on': ('Zugang ein', 'Access on'),
     'mailsrv_access_off': ('Zugang aus', 'Access off'),
@@ -978,8 +1024,8 @@ _DE_EN = {
     'mailsrv_err_path': ('ungültiger Dateipfad', 'not a valid file path'),
     'mailsrv_err_tls_pair': ('Zertifikat und Schlüssel nur zusammen', 'certificate and key only together'),
     'mailsrv_err_dele': ('trash oder read', 'trash or read'),
-    'mailsrv_err_port_used': ('Port schon vom anderen Mail-Server belegt',
-                              'port already used by the other mail server'),
+    'mailsrv_err_port_used': ('Port schon von einem anderen Mail-Server belegt',
+                              'port already used by another mail server'),
     'mailsrv_err_prefix': ('Präfix: 1-16 Kleinbuchstaben oder Ziffern', 'prefix: 1-16 lower case letters or digits'),
     'mailsrv_err_case': ('Rubrik: afu oder AFU', 'rubric: afu or AFU'),
     'mailsrv_err_rubrics': ('Rubriken: Großbuchstaben/Ziffern, je 1-8', 'rubrics: capitals/digits, 1-8 each'),
