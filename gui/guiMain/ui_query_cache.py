@@ -99,6 +99,20 @@ class QueryCache:
                 self._entries.pop(key, None)    # no async way: the next read asks at once
         return n
 
+    def drop(self, name: str = None, **match) -> int:
+        """ the entries of name (all with None) whose args contain match are forgotten: the next read asks at once
+        and waits (a change of the reader's own that it must see in its very next read) """
+        n = 0
+        for key, entry in list(self._entries.items()):
+            if name is not None and entry.name != name:
+                continue
+            if any(entry.args.get(k) != v for k, v in match.items()):
+                continue
+            self._drop_ticket(entry)
+            self._entries.pop(key, None)
+            n += 1
+        return n
+
     def close(self):
         """ the window closes: its renewals on the way are cancelled (CORE>GUI-37 KANN b - the owner is the main
         window, so core_queries_forget is no way here), a late done finds no entry """

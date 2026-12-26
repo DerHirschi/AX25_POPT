@@ -22,8 +22,9 @@ class McastLink:
         self._state = None
 
     def refresh(self):
-        """ the next read asks the core again """
+        """ the next read asks the core again (after a change: the kept mcast.state is forgotten, core_link.KEPT) """
         self._state = None
+        core_link.fresh(self._win, 'mcast.state')
 
     def _st(self) -> dict:
         if self._state is None:
