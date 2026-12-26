@@ -22,7 +22,7 @@ import logging
 import re
 import threading
 
-from cfg.log_helpers import log_throttled, mask_host, safe_text
+from cfg.log_helpers import Throttle, log_throttled, mask_host, safe_text
 from cfg.logger_config import logger
 from core.ui_port import commands, queries
 from core.ui_port.client import NetSession
@@ -118,6 +118,7 @@ class GuiApi:
                                 on_misuse=self._on_misuse, **kw)
         self.collector = collector or Collector()
         self._clock = clock
+        self._replaced_throttle = Throttle(self.REPLACED_NOTICE_S, **({'clock': clock} if clock else {}))
         self.popt_ver = _own_version()
         self._closing = False
         self._lock = threading.Lock()
@@ -139,6 +140,21 @@ class GuiApi:
         except Exception as ex:     # noqa: BLE001
             log_throttled(logger, logging.ERROR, ('gui_audit', action, ex.__class__.__name__),
                           f'GUI listener: audit {action} failed ({ex.__class__.__name__})')
+
+    REPLACED_NOTICE_S = 600         # at most one notice per call in 10 minutes; the notice key counts repeats
+
+    def _notice_replaced(self, call, ip):
+        """ R68 S4: a new login of call replaced its old one - an info notice at the core machine (never on the
+        wire: a stranger must not learn whether a call is logged in); throttled per call """
+        if not self._replaced_throttle.allow(('gui_replaced', call))[0]:
+            return
+        try:
+            self._sec().notice('gui', 'login_replaced', text=f'remote GUI: a new login of {call} replaced the old',
+                               text_key='sec_ntc_gui_replaced', args={'call': call, 'ip': mask_host(ip)},
+                               severity='info', key=f'gui|login_replaced|{call}')
+        except Exception as ex:     # noqa: BLE001 - the login stands anyway
+            log_throttled(logger, logging.ERROR, ('gui_notice', ex.__class__.__name__),
+                          f'GUI listener: notice login_replaced failed ({ex.__class__.__name__})')
 
     def _lock_state(self):
         mod = self._lock_mod or _remote_lock()
@@ -264,6 +280,7 @@ class GuiApi:
         except Exception:
             session.close()
             raise
+        replaces = any(lg.call == call for lg in self.store.logins())
         try:
             login, token, ticket = self.store.new(call, role, session, conn_key, ip, fingerprint, gen)
         except Exception:
@@ -271,6 +288,8 @@ class GuiApi:
             session.close()
             raise
         login.stream = stream
+        if replaces:
+            self._notice_replaced(call, ip)
         self._report(ip, 'login_ok', call=call)
         self._audit('login_ok', call=call, ip=ip, role=role)
         logger.info(f'GUI listener: {session.client_id} logged in ({role}) from {mask_host(ip)}')

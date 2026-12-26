@@ -103,5 +103,60 @@ class TestApi(Env):
                         self.log.lines)
 
 
+class TestReplacedNotice(Env):
+    """ Koordination R68: the remote admin sees at the core machine that a new login replaced the old one - an info
+    notice, throttled per call, text key in 11 languages; never on the wire """
+
+    def setUp(self):
+        super().setUp()
+        self.notices = []
+        self.sec.notice = lambda *a, **k: self.notices.append((a, k)) or 1
+
+    def test_notice_on_replace(self):
+        self.ok_login(conn=C1)
+        self.assertEqual(self.notices, [])                       # counter-check: a first login gives none
+        b = self.ok_login(conn=C2, ip='192.0.2.44')
+        self.assertEqual(len(self.notices), 1)
+        (area, kind), k = self.notices[0]
+        self.assertEqual((area, kind, k['severity'], k['text_key']), ('gui', 'login_replaced', 'info',
+                                                                       'sec_ntc_gui_replaced'))
+        self.assertEqual(k['args']['call'], CALL)
+        self.assertNotIn('192.0.2.44', repr(self.notices))      # the address masked
+        self.assertEqual(k['key'], f'gui|login_replaced|{CALL}')
+        self.assertNotIn('replace', repr(b).lower())             # nothing on the wire
+
+    def test_throttled_per_call(self):
+        for conn in (C1, C2, C3, 'conn-d'):
+            self.ok_login(conn=conn)
+        self.assertEqual(len(self.notices), 1)
+        self.ok_login(conn='conn-v1', call=VIEW)
+        self.ok_login(conn='conn-v2', call=VIEW)
+        self.assertEqual(len(self.notices), 2)                   # another call: its own throttle
+        self.clock.t += 601
+        self.ok_login(conn='conn-e')
+        self.assertEqual(len(self.notices), 3)
+
+    def test_no_notice_without_replace(self):
+        self.ok_login(conn=C1)
+        self.ok_login(conn=C2, call=VIEW)
+        self.login(conn=C3, pw='wrong-secret-77')
+        self.assertEqual(self.notices, [])
+
+    def test_notice_failure_keeps_the_login(self):
+        self.ok_login(conn=C1)
+        self.sec.notice = unittest.mock.Mock(side_effect=RuntimeError('broken'))
+        self.ok_login(conn=C2)
+        self.assertTrue(any('notice login_replaced failed (RuntimeError)' in t for t in self.log.lines))
+
+    def test_text_in_eleven_languages(self):
+        from cfg.string_tab_security import STR_TABLE_SECURITY, _OTHER
+        row = STR_TABLE_SECURITY['sec_ntc_gui_replaced']
+        self.assertEqual(len(row), 11)
+        self.assertEqual(len(_OTHER['sec_ntc_gui_replaced']), 9)
+        self.assertEqual(len(set(row)), 11)
+        for text in row:
+            self.assertEqual(text.format(call=CALL, ip='host-1'), text.replace('{call}', CALL).replace('{ip}', 'host-1'))
+
+
 if __name__ == '__main__':
     unittest.main()

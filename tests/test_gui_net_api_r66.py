@@ -51,6 +51,10 @@ class FakeSec:
     def audit(self, service, action, call='', ip='', **detail):
         self.calls.append(('audit', service, action, call, ip, detail))
 
+    def notice(self, *args, **kwargs):           # R68: login_replaced
+        self.calls.append(('notice', args, kwargs))
+        return 1
+
     def reports(self, kind):
         return [c for c in self.calls if c[0] == 'report' and c[3] == kind]
 

@@ -842,6 +842,11 @@ _DE_EN = {
         'No longer treat {call} ({path}) as a known device? Notices come again from then on.'),
     'sec_oc_done_remove': ('{} ist kein bekanntes Gerät mehr.',
         '{} is no longer a known device.'),
+    # remote GUI, one login per call (R68 S4): a new login replaced the old one
+    'sec_ntc_gui_replaced': ('Fern-GUI: Eine neue Anmeldung von {call} (von {ip}) hat die bisherige ersetzt. War das '
+                             'kein eigenes Login, ist das GUI-Passwort von {call} vermutlich bekannt: ändern.',
+                             'Remote GUI: a new login of {call} (from {ip}) replaced the previous one. If that was '
+                             'not your own login, the GUI password of {call} is probably known: change it.'),
 }
 
 # NL, FR, CZ, PL, PT, IT, RU, UA, ESP – filled by the translation step; missing keys use EN.
@@ -6244,6 +6249,17 @@ _OTHER = {
         'Импорт настроек ослабил {n} правил(о) системы безопасности: {paths}. Проверьте в Правила.',
         'Імпорт налаштувань послабив {n} правил(о) системи безпеки: {paths}. Перевірте в Правила.',
         'Una importación de los ajustes debilitó {n} regla(s) del sistema de seguridad: {paths}. Revíselo en Reglas.',
+    ),
+    'sec_ntc_gui_replaced': (
+        'Remote-GUI: een nieuwe login van {call} (vanaf {ip}) heeft de vorige vervangen. Was u dat niet, dan is het GUI-wachtwoord van {call} waarschijnlijk bekend: wijzigen.',
+        'GUI distante : une nouvelle connexion de {call} (depuis {ip}) a remplacé la précédente. Si ce n’était pas vous, le mot de passe GUI de {call} est probablement connu : changez-le.',
+        'Vzdálené GUI: nové přihlášení {call} (z {ip}) nahradilo předchozí. Pokud jste to nebyli vy, heslo GUI pro {call} je pravděpodobně známé: změňte ho.',
+        'Zdalne GUI: nowe logowanie {call} (z {ip}) zastąpiło poprzednie. Jeśli to nie Ty, hasło GUI {call} jest prawdopodobnie znane: zmień je.',
+        'GUI remota: um novo login de {call} (de {ip}) substituiu o anterior. Se não foi você, a senha GUI de {call} é provavelmente conhecida: altere-a.',
+        'GUI remota: un nuovo accesso di {call} (da {ip}) ha sostituito quello precedente. Se non sei stato tu, la password GUI di {call} è probabilmente nota: cambiala.',
+        'Удалённый GUI: новый вход {call} (с {ip}) заменил предыдущий. Если это были не вы, пароль GUI для {call}, вероятно, известен: смените его.',
+        'Віддалений GUI: новий вхід {call} (з {ip}) замінив попередній. Якщо це були не ви, пароль GUI для {call}, ймовірно, відомий: змініть його.',
+        'GUI remota: un nuevo inicio de sesión de {call} (desde {ip}) reemplazó al anterior. Si no fue usted, la contraseña GUI de {call} probablemente es conocida: cámbiela.',
     ),
 }
 
