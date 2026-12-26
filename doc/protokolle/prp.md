@@ -367,6 +367,8 @@ Before N169 one field, `auth_password` (clear text), was the PRP login password 
     If the SYS password is still the same, the migration restores the own PRP secret (WARNING, saved at once). If
     the older version changed the password, the new one wins: PRP takes the SYS password again, with a WARNING
     to set an own one with `--for prp`. H is as secret as the PRP password: the same protection as the UserDB.
+    That case also gets a security notice `userdb/prp_from_sys` (warn) per call; an unreadable file gets one
+    (info) per migrated call, because then an own PRP password may have been lost. Never a password or hash.
   At load the file follows the entries (an own PRP password set by an R68 build before this file is picked up).
 - **Removing one of the two** (R68, S6): after the migration PRP and SYS are the same password in two fields;
   removing one leaves the other. The console (`--clear`) says "the other password is still set" and, when both

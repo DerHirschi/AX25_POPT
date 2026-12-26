@@ -109,6 +109,9 @@ class _RealDb(unittest.TestCase):
     def _migrations(self):
         return [c for c in self.sec.audit.call_args_list if c.args[:2] == ('rights', 'prp_pw_migrated')]
 
+    def _notices(self):
+        return [c for c in self.sec.notice.call_args_list if c.args[:2] == ('userdb', 'prp_from_sys')]
+
 
 class TestDowngradeUpgrade(_RealDb):
     def test_removed_prp_stays_removed_over_downgrade(self):
@@ -216,6 +219,42 @@ class TestOwnPrpOverDowngradeF1(_RealDb):
         self.assertTrue(any('was changed by an older PoPT' in line for line in cm.output), cm.output)
         from UserDB.UserDBmain import load_prp_keep
         self.assertEqual(load_prp_keep()[1], {})                     # now the same password: nothing kept
+        notes = self._notices()
+        self.assertEqual(len(notes), 1)
+        self.assertEqual(notes[0].kwargs['args'], {'call': 'MD2XYZ'})
+        self.assertEqual(notes[0].kwargs['severity'], 'warn')
+        self.assertNotIn('Neu-im-Alten-3', repr(notes[0]))
+
+    def test_restored_no_notice(self):
+        self._own()
+        self._downgrade()
+        self._load()
+        self.assertEqual(self._notices(), [])
+
+    def test_broken_file_notice_per_migrated_call(self):
+        """ KOORDINATION: without a readable prp_keep an own PRP password may be lost - say it (info) """
+        self._own()
+        self._downgrade()
+        from UserDB.UserDBmain import CFG_prp_keep_json
+        with open(CFG_prp_keep_json, 'w') as f:
+            f.write('{kaputt')
+        with self.assertLogs('PoPT', level='WARNING'):
+            udb = self._load()
+        self.assertEqual(udb.db['MD2XYZ'].prp_pw_sha256, _hex(PW))
+        notes = self._notices()
+        self.assertEqual([n.kwargs['severity'] for n in notes], ['info'])
+
+    def test_first_migration_no_notice(self):
+        self._write({'MD2XYZ': {'call_str': 'MD2XYZ', 'Call': 'MD2XYZ', 'auth_password': PW}})
+        self._load()
+        self.assertEqual(self._notices(), [])
+
+    def test_notice_text_exists(self):
+        from cfg.string_tab_rights import STR_TABLE_RIGHTS
+        texts = STR_TABLE_RIGHTS['sec_ntc_udb_prp_from_sys']
+        self.assertEqual(len(texts), 11)
+        for text in texts:
+            self.assertIn('{call}', text)
 
     def test_sys_change_in_r67_follows(self):
         udb = self._own()

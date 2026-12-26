@@ -314,9 +314,10 @@ def remove_stale_temp_files(path: str = None, now: float = None) -> int:
     return removed
 
 
-def load_prp_keep() -> tuple:
+def load_prp_keep(broken=None) -> tuple:
     """ (revoked: set of base calls, own: {base: {'h', 's'}}) of CFG_prp_keep_json; empty without the file.
-    Unreadable or broken: empty, with a WARNING (the migration then works as before this file) """
+    Unreadable or broken: empty, with a WARNING (the migration then works as before this file); a list given as
+    broken gets True then """
     from UserDB.prp_secret import secret_bytes
     try:
         with open(CFG_prp_keep_json, 'r', encoding='utf-8') as inp:
@@ -326,10 +327,14 @@ def load_prp_keep() -> tuple:
     except (OSError, ValueError) as ex:
         logger.warning(f"User-DB: {CFG_prp_keep_json} not readable ({type(ex).__name__}): removed and own PRP "
                        f"passwords are not known to the N169 migration")
+        if isinstance(broken, list):
+            broken.append(True)
         return set(), {}
     if not isinstance(data, dict) or not isinstance(data.get('revoked', []), list) \
             or not isinstance(data.get('own', {}), dict):
         logger.warning(f"User-DB: {CFG_prp_keep_json} has an unknown layout, ignored")
+        if isinstance(broken, list):
+            broken.append(True)
         return set(), {}
     revoked = {c for c in data.get('revoked', []) if isinstance(c, str) and validate_ax25Call(c)}
     own = {}
@@ -338,6 +343,21 @@ def load_prp_keep() -> tuple:
                 and secret_bytes(rec.get('h')) is not None and isinstance(rec.get('s'), str):
             own[call] = {'h': rec['h'], 's': rec['s']}
     return revoked, own
+
+
+def _notice_prp_from_sys(calls, own_lost: bool):
+    """ R68 (DEV-PRP F1, KOORDINATION): a security notice per base call whose PRP password the N169 migration set
+    from the SYS password again - own_lost: an own one was known and is gone; else it may have been. Never raises,
+    never a password or hash; once per call and day (key). """
+    try:
+        from core.security import get_security
+        day = time.strftime('%Y%m%d', time.gmtime())
+        for call in sorted(calls)[:50]:
+            get_security().notice('userdb', 'prp_from_sys', text_key='sec_ntc_udb_prp_from_sys',
+                                  args={'call': call}, severity='warn' if own_lost else 'info',
+                                  ref=f'call:{call}', key=f'userdb|prp_from_sys|{call}|{day}')
+    except Exception as ex:     # noqa: BLE001 - the WARNING in the log says it already
+        logger.warning(f"User-DB: security notice N169 PRP failed ({type(ex).__name__})")
 
 
 def store_prp_keep(revoked, own) -> bool:
@@ -553,7 +573,8 @@ class UserDB:
             logger.warning("User-DB: N169 migration skipped: user DB not saved (blocked), no PRP login until it is")
             return
         from UserDB.prp_secret import base_of, migrate, restore_own
-        revoked, own = load_prp_keep()
+        broken = []
+        revoked, own = load_prp_keep(broken)
         kept_off = sorted(k for k in legacy if base_of(k) in revoked and k in self.db)
         with self._lock:
             restored, stale = restore_own(self.db, legacy, own)
@@ -567,6 +588,11 @@ class UserDB:
             logger.warning(f"User-DB: N169 migration again: the SYS password of {', '.join(stale[:50])}"
                            f"{' ...' if len(stale) > 50 else ''} was changed by an older PoPT - its own PRP password "
                            f"is gone, PRP uses the SYS password again (set an own one with --for prp)")
+        if stale:
+            _notice_prp_from_sys(stale, own_lost=True)
+        if broken and done:
+            # without the file nobody can tell an entry an older PoPT wrote from one of before N169
+            _notice_prp_from_sys([k for k in done if base_of(k) == k], own_lost=False)
         if restored and not done:
             self.save_data()
         if kept_off:
