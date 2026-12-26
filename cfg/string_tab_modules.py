@@ -68,7 +68,7 @@ _M = {
     'mod_auto': ('Planer / Automatik', 'Planner / automation', 'Planner / automatisering',
                  'Planificateur / automatisme', 'Plánovač / automatika', 'Planer / automatyka',
                  'Planeador / automação', 'Pianificatore / automazione', 'Планировщик / автоматика',
-                 'Планувальник / автоматика', 'Planificador / automatización'),
+                 'Розклад / автоматика', 'Planificador / automatización'),
     'mod_auto_help': ('Zeitpläne, Regeln, DX-Modus', 'Schedules, rules, DX mode', 'Schema’s, regels, DX-modus',
                       'Plannings, règles, mode DX', 'Plány, pravidla, režim DX', 'Harmonogramy, reguły, tryb DX',
                       'Horários, regras, modo DX', 'Pianificazioni, regole, modo DX', 'Расписания, правила, DX',
