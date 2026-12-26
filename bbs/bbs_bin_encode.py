@@ -6,9 +6,15 @@ BBS tasker on the main thread, once per forward partner: the whole station (L2 t
 Now a mail of SYNC_MAX bytes or less is encoded at once as before. A longer one is encoded once by one worker
 thread; until it is ready the mail is left out of the forward queue, the worker then asks for a new queue
 build. The result is kept per BID and content, so a bulletin for several partners is encoded only once.
+
+Budget (Umstiegstest MD2BBS, R67): the short mails of one queue build together could still stop the station -
+201 waiting mails of 3 kB after an update took 6 to 30 s in the core tasker (about 50 ms each here, a Pi is
+several times slower). begin_round() starts a queue build; short mails are encoded at once only until
+SYNC_BUDGET_S is spent in that build, the rest goes to the worker like a long mail.
 """
 import hashlib
 import threading
+import time
 from collections import OrderedDict
 
 from bbs.bbs_fnc import encode_fa_header
@@ -17,6 +23,7 @@ from cfg.logger_config import BBS_LOG
 SYNC_MAX = 8 * 1024             # bytes encoded at once in the caller (well under a second)
 CACHE_MAX = 32                  # finished mails kept (a 5 block of 5 partners fits)
 CACHE_MAX_BYTES = 2 * 1024 * 1024
+SYNC_BUDGET_S = 0.3             # seconds of encoding at once per queue build (begin_round)
 
 
 def _key(bid: str, title: str, content: bytes) -> tuple:
@@ -33,12 +40,28 @@ class BinEncoder:
         self._todo = OrderedDict()          # key -> (title, content)
         self._failed = set()
         self._worker = None
+        self._spent = 0.0                   # encoding at once in the current round (caller thread only)
+
+    def begin_round(self):
+        """ a new queue build: the budget for encoding at once starts again """
+        self._spent = 0.0
 
     def get(self, bid: str, title: str, content: bytes):
         """ the encoded mail, or None while the worker is still busy with it """
+        key = None
         if len(content) <= SYNC_MAX:
-            return bytes(self._encode(content, title))
-        key = _key(bid, title, content)
+            key = _key(bid, title, content)
+            with self._lock:
+                done = self._done.get(key)
+            if done is not None:
+                return done
+            if self._spent < SYNC_BUDGET_S:
+                start = time.monotonic()
+                try:
+                    return bytes(self._encode(content, title))
+                finally:
+                    self._spent += time.monotonic() - start
+        key = key or _key(bid, title, content)
         with self._lock:
             if key in self._done:
                 self._done.move_to_end(key)
@@ -49,7 +72,8 @@ class BinEncoder:
             else:
                 fail = False
                 if key not in self._todo:   # one INFO per job, not per partner and queue build (DEV-Core a)
-                    BBS_LOG.info(f'B1 encoding of {bid} ({len(content)} bytes) in background')
+                    (BBS_LOG.info if len(content) > SYNC_MAX else BBS_LOG.debug)(
+                        f'B1 encoding of {bid} ({len(content)} bytes) in background')
                     self._todo[key] = (title, bytes(content))
                 self._start()
         if fail:

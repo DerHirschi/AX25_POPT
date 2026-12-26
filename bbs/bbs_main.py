@@ -2433,13 +2433,16 @@ class BBS:
         self._build_new_fwd_Q()
         self._check_new_port_tasks()
 
-    def _bin_encode(self, bid: str, title: str, content: bytes):
+    def _bin_encoder_obj(self) -> BinEncoder:
         enc = self.__dict__.get('_bin_encoder')
         if enc is None:
             enc = self._bin_encoder = BinEncoder(
                 on_ready=self._b1_ready,
                 encode=lambda content, title: encode_fa_header(mail_content=content, title=title))
-        return enc.get(bid, title, content)
+        return enc
+
+    def _bin_encode(self, bid: str, title: str, content: bytes):
+        return self._bin_encoder_obj().get(bid, title, content)
 
     def _note_gone_partners(self, gone: dict, log_tag: str):
         """ mails in the forward queue of a partner that is no longer entered (KOORDINATION r50, TestBBS-112 b).
@@ -2464,6 +2467,7 @@ class BBS:
         Get active Fwd-Msg fm DB and prepare them for BBS-FWD-Q (self._fwd_cfg[bbs_call])
         """
         log_tag = self._logTag + 'Build FWD-Q> '
+        self._bin_encoder_obj().begin_round()     # Umstiegstest MD2BBS: B1 at once only within SYNC_BUDGET_S
         db_fwd_q: list = self._db.pms_get_active_fwd_q()
         bid_list       = [x[1] for x in db_fwd_q]
         out_msg_list   = self._db.bbs_get_outMsg_by_BID(bid_list)
