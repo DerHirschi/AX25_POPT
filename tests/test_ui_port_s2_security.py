@@ -29,7 +29,8 @@ from tests.test_ui_port_s2_facade import SAMPLE_ARGS, Conn, core_only, Rec, fake
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 # S6: what a network client may send / read. A new entry is a decision with DEV-Security.
-NET_COMMANDS = {'alarm.reset', 'chan.bell_ack', 'chan.set_rnr'}
+NET_COMMANDS = {'alarm.reset', 'chan.bell_ack', 'chan.set_rnr',
+                'gui.own_password_set'}     # S4: the login's own password with the old one (RECHTE>CORE-9 D)
 NET_QUERIES = {'channels', 'ports', 'channel',
                'onewire.available', 'onewire.sensors'}     # SECURITY>CONFIG-36: read only, operator
 
