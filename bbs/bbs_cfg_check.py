@@ -331,6 +331,8 @@ def check_routing(entry: dict) -> tuple:
 # ---------------------------------------------------------------------- whole config (BS1b)
 # set by the BBS while it runs: a settings copy never resets them
 RUNTIME_PARTNER_FIELDS = ('l4_hint_sent', 'self_loop_hint')
+# set by the BBS while it runs, top level: always the live value, a settings copy neither sets nor clears it (3.16)
+RUNTIME_FIELDS = ('pn_route_change_noted',)
 
 
 def check_all(cfg: dict, ports: dict, own_calls=(), own_ports=None) -> tuple:
@@ -354,6 +356,11 @@ def merge_runtime(new_cfg: dict, live_cfg: dict) -> dict:
     new = copy.deepcopy(new_cfg or {})
     partners = new.get('fwd_bbs_cfg') or {}
     partners.pop('NOCALL', None)
+    for field in RUNTIME_FIELDS:
+        if field in (live_cfg or {}):
+            new[field] = copy.deepcopy(live_cfg[field])
+        else:
+            new.pop(field, None)
     live = (live_cfg or {}).get('fwd_bbs_cfg') or {}
     for call, pcfg in partners.items():
         if not isinstance(pcfg, dict):
