@@ -50,6 +50,7 @@ REMOTE_SYSTEM = frozenset({
     'bbs.import_state',                 # the absolute mail import folder of the core's computer
     'pacsat.delete_received',           # deletes received files on the core's computer (KOORDINATION, B-0567)
     'pacsat.out_add',                   # copies any file of the core's computer into the out folder (B-0567)
+    'sys.serial_ports',                 # the devices of the core's computer (KOORDINATION>CORE-138)
 })
 
 # local_only entries the guard test would flag (argument path/file/cmd..., or dump/run/file... in the name) that
