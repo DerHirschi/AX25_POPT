@@ -169,6 +169,12 @@ Neu:
   Stunde, mehr meldet das Sicherheitssystem); ein Stopp von einem Hörer wird ignoriert. Nur normale Dateien, keine
   Links; eine geänderte Datei bekommt eine neue Datei-Nummer. Ab Werk aus; Einstellungen > Dateiübertragung >
   Freigabe: „PACSAT: Dateien rundsenden“ mit eigenen Ports (ft_cfg: pb_tx_*).
+- Dateiübertragung, PACSAT-Rundsendung (Stufe 4, Kern): Die Fernbedienung (Kern-Schnittstelle) zeigt den Stand
+  (empfangene Dateien, gehörte Server mit ihrem Verzeichnis, eigene Rotation und Luftzeit) und kann einen Schlüssel
+  vergessen, eine empfangene Datei löschen, Lücken sofort nachfordern (Grenzen bleiben) und Dateien in den
+  Ausgangsordner kopieren oder daraus entfernen. Nie aus dem Datenordner, nie ein Link. Dateien löschen oder
+  hinzufügen geht übers Netz nur mit remote_system. Der Kern startet den PACSAT-Dienst selbst, auch auf einem stillen
+  Kanal. Gefälschte Rufzeichen lassen den Speicher nicht mehr wachsen. Die Oberfläche folgt.
 - AX.25: Setzt die Gegenstation eine bestehende Verbindung mit SABM zurück, schickt PoPT nach dem UA erst nur einen
   Rahmen mit Poll statt des ganzen Fensters (auf 1200 Bd vorher bis zu 13 s am Stück). Nach der ersten Quittung gilt
   wieder das normale Fenster (als DAMA-Slave ohne Poll). Kommen SABM-Bündel (SABM weniger als 30 s auseinander, ein
