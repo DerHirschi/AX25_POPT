@@ -280,11 +280,14 @@ class ToplevelManager:
         self.open_settings_window('ft_manager')
 
     def open_settings_window(self, win_key: str):
+        """ the settings window of win_key, opened or lifted; -> that window (an exclusive one already open:
+        that one), None if it did not open. R66 (GUI-2 bug hunt): returned None always, so the wizards' buttons
+        (aprs_app.open_aprs_bulletins: show_tab) never reached their page """
         if not win_key:
-            return
+            return None
         settings_win = SETTINGS_WINDOWS.get(win_key)
         if not callable(settings_win):
-            return
+            return None
         self._prune_settings_wins()
         open_win = self._settings_wins.get(win_key)
         if open_win is None and win_key in SETTINGS_EXCLUSIVE:
@@ -294,7 +297,7 @@ class ToplevelManager:
                     break
         if open_win is not None:
             open_win.lift()
-            return
+            return open_win
         self._settings_opening = win_key
         try:
             win = settings_win(self._gui_root)
@@ -303,6 +306,8 @@ class ToplevelManager:
         if _win_alive(win):
             self._settings_wins.pop(win_key, None)
             self._settings_wins[win_key] = win
+            return win
+        return None
 
     def module_hidden(self, win_key: str) -> bool:
         """ N131 M1: a window of a hidden GUI module: the hint 'Show module' instead (gui/guiMain/module_hint.py);
