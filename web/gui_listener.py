@@ -102,8 +102,11 @@ class GuiHTTPServer(AreaHTTPServer):
                     state.timed_out = True
                     late.append(state)
         for state in late:
-            # the deadline exceeded: reported like a slow head, the ban rule decides about repeats
-            listener.security.slow_client(state.peer_ip)
+            # the deadline exceeded: reported like a slow head, the ban rule decides about repeats; a connection
+            # that had a login (logout, idle_s/max_s, "remote off", account end) is closed without a report -
+            # else a remote admin could get banned for it (SECURITY>KOORDINATION-405 S3)
+            if not state.was_bound:
+                listener.security.slow_client(state.peer_ip)
             try:
                 state.sock.shutdown(socket.SHUT_RDWR)
             except OSError:
@@ -205,7 +208,9 @@ class GuiListener(WebListener):
             return
         try:
             locked = api._lock_state()[0]
-        except Exception:       # noqa: BLE001 - not readable counts as locked (fail closed)
+        except Exception as ex:     # noqa: BLE001 - not readable counts as locked (fail closed), B-0318: logged
+            log_throttled(logger, logging.WARNING, ('gui_lock_state',),
+                          f'GUI listener: remote lock not readable ({ex.__class__.__name__}) - counts as off')
             locked = True
         if locked and not self._remote_off:
             logger.warning('GUI listener: remote control off - every remote GUI logged out')
@@ -291,6 +296,8 @@ class GuiListener(WebListener):
             def still_open():
                 return self._running.is_set() and conn is not None and not conn.timed_out
             status, answer = api.request(way, token, body, key, peer, query=query, still_bound=still_open)
+        if status == 200 and conn is not None and not conn.was_bound and api.store.bound(key):
+            conn.was_bound = True       # login or event attach: no slow_client once it is unbound again (S3)
         return wire_response(status, answer)
 
     @staticmethod

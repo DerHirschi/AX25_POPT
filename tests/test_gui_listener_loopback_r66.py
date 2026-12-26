@@ -368,6 +368,75 @@ class TestUnauthLimits(Env):
         self.assertEqual([c[2] for c in self.sec.reports('slow_client')], [LOCAL])
 
 
+class TestUnboundSilent(Env):
+    """ SECURITY>KOORDINATION-405 S3: a keep-alive connection that had a login and lost it (logout, idle_s/max_s,
+    "remote off") is closed after the login deadline without a slow_client report; S5: an unreadable remote lock
+    is logged with its class name and counts as off """
+    extra = dict(head_timeout=10.0)
+
+    def setUp(self):
+        super().setUp()
+        self.listener.cfg['login_deadline_s'] = 0.3     # below the config range: set on the running listener
+
+    def closed(self, c):
+        c.sock.settimeout(4)
+        return c.sock.recv(10) == b''
+
+    def wait_reaper(self):
+        time.sleep(1.5)                     # the reaper runs about every 0.5 s: a report would be there by now
+
+    def test_logout_closed_without_report(self):
+        ctl = self.conn()
+        a = self.ok_login(ctl)
+        self.assertEqual(self.send(ctl, 'POST', '/gui/v1/logout', {}, a['token'])[0], 200)
+        self.assertTrue(self.closed(ctl))
+        self.wait_reaper()
+        self.assertEqual(self.sec.reports('slow_client'), [])
+
+    def test_lifetime_end_closed_without_report(self):
+        ctl = self.conn()
+        self.ok_login(ctl)
+        self.listener.api.store.clear('max_s')          # idle_s/max_s end the login the same way
+        self.assertTrue(self.closed(ctl))
+        self.wait_reaper()
+        self.assertEqual(self.sec.reports('slow_client'), [])
+
+    def test_remote_off_closed_without_report(self):
+        ctl = self.conn()
+        self.ok_login(ctl)
+        self.lock.locked = True
+        self.assertTrue(self.closed(ctl))
+        self.wait_reaper()
+        self.assertEqual(self.sec.reports('slow_client'), [])
+
+    def test_counter_check_failed_login_still_reported(self):
+        ctl = self.conn()
+        self.assertEqual(self.login(ctl, pw='wrong-secret-77')[0], 401)    # never bound: the deadline counts
+        self.assertTrue(self.closed(ctl))
+        for _ in range(40):
+            if self.sec.reports('slow_client'):
+                break
+            time.sleep(0.05)
+        self.assertEqual([c[2] for c in self.sec.reports('slow_client')], [LOCAL])
+
+    def test_unreadable_lock_logged_and_off(self):
+        from cfg.logger_config import logger
+        import logging
+        lines = []
+        handler = logging.Handler(logging.WARNING)
+        handler.emit = lambda record: lines.append(record.getMessage())
+        logger.addHandler(handler)
+        self.addCleanup(logger.removeHandler, handler)
+        ctl = self.conn()
+        a = self.ok_login(ctl)
+        self.lock.raise_ = True
+        end = time.monotonic() + 3
+        while registry(self.core).get(a['client_id']) is not None and time.monotonic() < end:
+            time.sleep(0.05)
+        self.assertIsNone(registry(self.core).get(a['client_id']))          # fail closed: every login ended
+        self.assertTrue(any('remote lock not readable (RuntimeError)' in t for t in lines), lines)
+
+
 class TestCheckDataHead(Env):
     """ SECURITY>CORE-45 KANN 2: the first-bytes probe gets the head only, never the body of /login """
 

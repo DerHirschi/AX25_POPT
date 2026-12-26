@@ -96,7 +96,7 @@ def _accepts_gzip(value) -> bool:
 
 class ConnState:
     """ One TCP connection; the reaper thread closes it when a deadline is over. """
-    __slots__ = ('peer_ip', 'sock', 'deadline', 'timed_out', 'phase', 'accepted', 'idle_since', 'key')
+    __slots__ = ('peer_ip', 'sock', 'deadline', 'timed_out', 'phase', 'accepted', 'idle_since', 'key', 'was_bound')
 
     def __init__(self, peer_ip: str, sock):
         self.key = os.urandom(12).hex()     # never reused: binds a gui token to this connection (S3.1)
@@ -107,6 +107,7 @@ class ConnState:
         self.phase = ''
         self.accepted = 0.0
         self.idle_since = 0.0
+        self.was_bound = False              # a gui token was bound to it once (S3.1): unbound later is no slow client
 
 
 def _norm_ip(ip: str) -> str:
