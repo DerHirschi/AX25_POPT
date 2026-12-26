@@ -164,6 +164,17 @@ class WebSecurity:
         return self._call('notice', self.service, kind, text=text, args=dict(args or {}), severity=severity,
                           fail=0) or 0
 
+    def notice_done(self, nid: int, who: str):
+        """ a notice of this service is no longer true (the listener closed): state 'done' """
+        sec = self._sec()
+        admin = getattr(sec, 'admin', None) if sec is not None and nid else None
+        if admin is None or not hasattr(admin, 'notice_state'):
+            return
+        try:
+            admin.notice_state([int(nid)], 'done', who=who)
+        except Exception as ex:     # noqa: BLE001 - only the notice state; the listener is closed anyway
+            _warn(self.service, 'notice_state', ex)
+
     # ------------------------------------------------------------------ checks (fail closed)
     def admit(self, peer_ip: str) -> bool:
         """ Right after accept(); reports tcp_connect / not_whitelisted itself. """

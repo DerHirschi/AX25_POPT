@@ -130,6 +130,7 @@ class GuiListener(WebListener):
         self.tick_hooks.append(self._tick)
         self._remote_off = False
         self._open_args = None          # the listener_open notice went out (listener_closed at the stop)
+        self._open_id = 0
 
     @property
     def api(self):
@@ -179,8 +180,11 @@ class GuiListener(WebListener):
         logger.info(f'GUI listener: listening on port {port}{" (TLS)" if self.ssl_ctx else ""}')
         # KOORDINATION>CORE-110 (Security 376): every way the remote control goes on is seen by the sysop
         self._open_args = {'host': str(host), 'port': int(port), 'tls': bool(self.ssl_ctx)}
-        self.security.notice('listener_open', f"remote GUI listener open on {host}:{port}, "
-                                              f"TLS {'yes' if self.ssl_ctx else 'no'}", self._open_args)
+        # SECURITY>CORE-50: outside loopback the remote control is reachable from the net - 'warn' (the same test
+        # as the TLS duty above)
+        self._open_id = self.security.notice(
+            'listener_open', f"remote GUI listener open on {host}:{port}, TLS {'yes' if self.ssl_ctx else 'no'}",
+            self._open_args, severity='info' if is_loopback(cfg['host']) else 'warn')
         return ''
 
     def stop(self):
@@ -189,6 +193,8 @@ class GuiListener(WebListener):
         super().stop()
         opened, self._open_args = getattr(self, '_open_args', None), None
         if opened:
+            self.security.notice_done(getattr(self, '_open_id', 0), 'gui_listener')   # KANN: only what is open
+            self._open_id = 0
             self.security.notice('listener_closed', f"remote GUI listener closed ({opened['host']}:"
                                                     f"{opened['port']})", opened)
 

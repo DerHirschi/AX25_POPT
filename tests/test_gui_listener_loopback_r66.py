@@ -37,6 +37,8 @@ class Sec(WebSec, ApiSec):
 
     def __init__(self):
         WebSec.__init__(self)
+        self.admin.notice_state = lambda ids, state, who='': self.calls.append(
+            ('notice_state', list(ids), state, who)) or list(ids)
         self.wait = self.wait_ip = 0.0
         self.raise_wait = False
 
@@ -51,7 +53,8 @@ class Sec(WebSec, ApiSec):
 
     def notice(self, area, kind, text='', text_key='', args=None, severity='warn', ref='', key=''):
         self.calls.append(('notice', area, kind, dict(args or {}), severity))
-        return 1
+        return 7
+
 
     def notices(self, kind):
         return [c for c in self.calls if c[0] == 'notice' and c[2] == kind]
@@ -526,6 +529,11 @@ class TestListenerNotice(Env):
         self.listener.stop()                                        # a second stop: no second notice
         self.assertEqual(len(self.sec.notices('listener_closed')), 1)
 
+    def test_open_notice_done_at_the_stop(self):
+        self.listener.stop()
+        self.assertEqual([c for c in self.sec.calls if c[0] == 'notice_state'],
+                         [('notice_state', [7], 'done', 'gui_listener')])
+
     def test_no_notice_when_not_started(self):
         before = len(self.sec.notices('listener_open'))
         listener = self.make_listener({'host': '192.0.2.10'}, start=False)     # outside loopback without TLS
@@ -533,6 +541,24 @@ class TestListenerNotice(Env):
         listener.stop()
         self.assertEqual(len(self.sec.notices('listener_open')), before)
         self.assertEqual(self.sec.notices('listener_closed'), [])
+
+
+
+@unittest.skipUnless(shutil.which('openssl'), 'openssl not here')
+class TestNoticeOutsideLoopback(TestTls):
+    """ SECURITY>CORE-50: bound outside loopback the notice is 'warn' - decided by the same is_loopback as the TLS
+    duty of start() (patched here: the test listens on loopback, with TLS) """
+    def setUp(self):
+        from unittest import mock
+        from web import gui_listener
+        p = mock.patch.object(gui_listener, 'is_loopback', return_value=False)
+        p.start()
+        self.addCleanup(p.stop)
+        super().setUp()
+
+    def test_warn(self):
+        opened = self.sec.notices('listener_open')
+        self.assertEqual([(c[3]['tls'], c[4]) for c in opened], [(True, 'warn')])
 
 
 if __name__ == '__main__':
