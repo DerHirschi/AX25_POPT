@@ -496,9 +496,13 @@ class AISmonitor(tk.Toplevel):
         self._mon_text.add(shown)
 
     def _telemetry_came(self):
-        """ R68: new telemetry (asked without waiting): the packet shown in detail gets its converted values """
+        """ R68: new telemetry (asked without waiting): the visible telemetry list follows at once (not only with
+        the 1-s tick, review B1), the packet shown in detail gets its converted values """
         try:
-            if not self._quit and self._detail.winfo_exists() and self._detail.pack_data:
+            if self._quit:
+                return
+            self._refresh_stats_tab()
+            if self._detail.winfo_exists() and self._detail.pack_data:
                 self._detail.show(self._detail.pack_data)
         except tk.TclError:
             pass                        # the window closed meanwhile

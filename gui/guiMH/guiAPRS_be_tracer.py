@@ -268,7 +268,10 @@ class BeaconTracer(ttk.Frame):
             port_id = int(port_id)
         except (TypeError, ValueError):
             return []
-        redraw = (lambda: self._new_port_calls(port_id, choose)) if on_new else None
+        redraw = None
+        if on_new:                  # one callback per port and kind (review N3: a new lambda each read piles up)
+            redraw = self.__dict__.setdefault('_redraw_of_port', {}).setdefault(
+                (port_id, choose), lambda: self._new_port_calls(port_id, choose))
         return list(aprs_ui.kept(self, 'port_calls', None, redraw, port_id=port_id) or [])
 
     def _new_port_calls(self, port_id, choose=False):

@@ -130,12 +130,14 @@ from core.ui_port.client import UiClient    # noqa: E402
 
 
 class _AsyncClient(UiClient):
-    """ a UiClient with query_async: the answers wait for deliver() """
+    """ a UiClient with query_async (core.ui_port.async_tickets): the answers come in the collector's drain """
     origin = 'local'
 
     def __init__(self, answers):
+        from core.ui_port.async_tickets import AsyncTickets
         self.answers = answers
         self.waiting_queries = []
+        self.book = AsyncTickets(50)
         self.async_open = []
 
     def query(self, name, **args):
@@ -143,46 +145,78 @@ class _AsyncClient(UiClient):
         return self.answers.get(name)
 
     def query_async(self, name, args=None, done=None, owner=None):
-        self.async_open.append((name, done))
-        return len(self.async_open)
+        ticket = self.book.new(name, done, owner, 30.0)
+        self.async_open.append((ticket, name))
+        return ticket
 
     def cancel(self, ticket):
-        pass
+        self.book.cancel(ticket)
 
-    def deliver(self):
+    def poll(self):
+        return self.book.poll()
+
+    def answer_all(self):
         while self.async_open:
-            name, done = self.async_open.pop(0)
-            done(True, '', self.answers.get(name))
+            ticket, name = self.async_open.pop(0)
+            self.book.answer(ticket, True, '', self.answers.get(name))
 
 
 class TestUiHelpers(unittest.TestCase):
+    """ with a real TkUiCollector (review N1): the answers come in its drain, as live """
+
     def setUp(self):
+        from core.ui_port.events import UiEvents
+        from gui.guiMain.ui_events_tk import TkUiCollector
         self.client = _AsyncClient({'aprs.srv_status': {'running': True, 'clients': 2},
                                     'aprs.msg_pool': {'message': [], 'bulletin': []}})
-        self.gui = SimpleNamespace(ui_client=self.client, ui_collector=SimpleNamespace())
+        self.col = TkUiCollector(SimpleNamespace(), UiEvents())
+        self.addCleanup(self.col.close)
+        self.gui = SimpleNamespace(ui_client=self.client, ui_collector=self.col)
         self.win = SimpleNamespace(_root_win=self.gui)
+
+    def deliver(self):
+        self.client.answer_all()
+        self.col.drain()
 
     def test_ask_shows_later_without_waiting(self):
         shown = []
         self.assertFalse(aprs_ui.ask(self.win, 'aprs.srv_status', shown.append))
         self.assertEqual((shown, self.client.waiting_queries), ([], []))
-        self.client.deliver()
+        self.deliver()
         self.assertEqual(shown, [{'running': True, 'clients': 2}])
 
     def test_kept_first_fill_without_waiting(self):
         redraw = mock.Mock()
         self.assertIsNone(aprs_ui.kept(self.win, 'aprs.msg_pool', None, redraw))
-        self.client.deliver()
+        self.deliver()
         redraw.assert_called_once_with()
         self.assertEqual(aprs_ui.kept(self.win, 'aprs.msg_pool'), {'message': [], 'bulletin': []})
         self.assertEqual(self.client.waiting_queries, [])
 
     def test_new_client_new_answers(self):
         aprs_ui.kept(self.win, 'aprs.msg_pool')
-        self.client.deliver()
+        self.deliver()
         self.gui.ui_client = other = _AsyncClient({})
         self.assertIsNone(aprs_ui.kept(self.win, 'aprs.msg_pool'))      # nothing of the old client's answers
         self.assertEqual(len(other.async_open), 1)
+
+    def test_collector_without_poll_the_old_way(self):
+        """ review N1: a stand-in collector without poll_client would never deliver: asked at once """
+        self.gui.ui_collector = SimpleNamespace()
+        self.assertEqual(aprs_ui.kept(self.win, 'aprs.msg_pool'), {'message': [], 'bulletin': []})
+        self.assertEqual(self.client.waiting_queries, ['aprs.msg_pool'])
+        self.assertEqual(aprs_ui.query_async(self.win, 'aprs.srv_status', lambda *a: None), 0)
+
+
+class TestTelemetryCame(unittest.TestCase):
+    def test_visible_list_follows_at_once(self):
+        """ review B1: new telemetry redraws the visible telemetry list at once, not only with the 1-s tick """
+        from gui.aprs.guiAPRS_Monitor.guiAPRSmon import AISmonitor
+        win = SimpleNamespace(_quit=False, _refresh_stats_tab=mock.Mock(),
+                              _detail=mock.Mock(pack_data={'from': 'MD2XYZ'}))
+        AISmonitor._telemetry_came(win)
+        win._refresh_stats_tab.assert_called_once_with()
+        win._detail.show.assert_called_once_with({'from': 'MD2XYZ'})
 
 
 class TestNoWaitingRead(unittest.TestCase):

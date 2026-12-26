@@ -57,6 +57,12 @@ def query(win, name: str, /, **args):
 _KEPT_ATTR = '_aprs_kept_answers'
 
 
+def _polls(owner) -> bool:
+    """ a collector that polls the client: only then does a query_async ticket get its done (review N1, as R68
+    6f4761cae for call_async) - a stand-in without poll_client goes the old way """
+    return hasattr(ui_access._collector_of(owner), 'poll_client')
+
+
 def _kept_of(owner):
     """ the KeptAnswers of the main window for its current client """
     from gui.aprs.aprs_kept import KeptAnswers
@@ -70,8 +76,8 @@ def _kept_of(owner):
         held[1].close()
     kept_answers = KeptAnswers(
         lambda name, **args: ui_access.core_query(owner, name, **args),
-        (lambda name, args, done: ui_access.core_query_async(owner, name, done, **args)) if client is not None
-        else None,
+        (lambda name, args, done: ui_access.core_query_async(owner, name, done, **args))
+        if client is not None and _polls(owner) else None,
         lambda ticket: ui_access.core_query_cancel(owner, ticket))
     try:
         setattr(owner, _KEPT_ATTR, (client, kept_answers))
@@ -90,7 +96,7 @@ def kept(win, name: str, default=None, on_new=None, /, **args):
 def query_async(win, name: str, done, /, **args) -> int:
     """ done(ok, error, value) in a later collector round; the ticket, 0 if not sent (then ask with query) """
     owner = main_gui(win)
-    if ui_access.client_of(owner) is None:
+    if ui_access.client_of(owner) is None or not _polls(owner):
         return 0
     return int(ui_access.core_query_async(owner, name, done, **args) or 0)
 

@@ -109,8 +109,9 @@ class APRStracerSettings(ttk.Frame):
 
     def _station_options(self, port_id: int) -> list:
         """ query port_calls (R68: the last answer at once, the list follows when it changed) """
-        return list(aprs_ui.kept(self, 'port_calls', None, lambda: self._new_station_options(port_id),
-                                 port_id=port_id) or [])
+        redraw = self.__dict__.setdefault('_redraw_of_port', {}).setdefault(
+            port_id, lambda: self._new_station_options(port_id))       # one callback per port (review N3)
+        return list(aprs_ui.kept(self, 'port_calls', None, redraw, port_id=port_id) or [])
 
     def _new_station_options(self, port_id):
         opt = getattr(self, '_be_stat_opt', None)
