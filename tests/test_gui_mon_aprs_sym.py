@@ -1,5 +1,6 @@
-""" APRS symbols in the text monitor (GUI-103 point 6): the image of the MH / map icon table in front of an APRS
-frame, inserted backwards so the offsets stay right; off with the switch or without APRS decoding. """
+""" APRS symbols in the text monitor (GUI-103 point 6): the image of the MH / map icon table, inserted backwards so
+the offsets stay right; off with the switch or without APRS decoding. R69 (user wish): in the SYMBOL line of the
+APRS block, no longer in front of the frame header. Calls MD<n>xxx. """
 import cli  # noqa: F401  (import order: avoids circular imports)
 import tkinter as tk
 import unittest
@@ -12,7 +13,7 @@ from gui.guiMain.frames import guiMain_MonFrame as mf
 
 class TestKey(unittest.TestCase):
     def test_position_packet_has_a_symbol(self):
-        frame = {'ctl_flag': 'UI', 'from_call_str': 'MD1TES', 'to_call_str': 'APRS', 'via_calls_str_c_bit': [],
+        frame = {'ctl_flag': 'UI', 'from_call_str': 'MD1ABC', 'to_call_str': 'APRS', 'via_calls_str_c_bit': [],
                  'payload': b'!4903.50N/07201.75W-Test'}
         self.assertIsNotNone(mon_format.aprs_symbol_key(frame))
 
@@ -20,12 +21,32 @@ class TestKey(unittest.TestCase):
         self.assertIsNone(mon_format.aprs_symbol_key({'ctl_flag': 'I', 'payload': b'!4903.50N/07201.75W-'}))
         self.assertIsNone(mon_format.aprs_symbol_key({'ctl_flag': 'UI', 'payload': b'\xff\xfe broken'}))
 
-    def test_starts(self):
-        starts = []
-        frames = [{'nr': 0}, {'nr': 1}]
-        with mock.patch.object(mon_format, 'monitor_frame_inp', side_effect=['ab\n', 'cde\n']):
-            text, _spans = mon_format.format_batch(frames, {}, None, starts)
-        self.assertEqual((text, starts), ('ab\ncde\n', [0, 3]))
+    def test_symbol_offsets(self):
+        """ the offset of the SYMBOL field per frame (None without the line), counted in the whole batch """
+        from ax25aprs.aprs_dec import SYMBOL_FIELD
+        at = []
+        frames = [{'nr': 0}, {'nr': 1}, {'nr': 2}]
+        texts = ['ab\n', f"hd\n{SYMBOL_FIELD}(/-)\n", f"{SYMBOL_FIELD}(/>)\n"]
+        with mock.patch.object(mon_format, 'monitor_frame_inp', side_effect=texts):
+            text, _spans = mon_format.format_batch(frames, {}, None, at)
+        self.assertEqual(text, ''.join(texts))
+        self.assertIsNone(at[0])
+        self.assertEqual(text[at[1]:at[1] + 4], '(/-)')
+        self.assertEqual(text[at[2]:at[2] + 4], '(/>)')
+
+    def test_real_frame_symbol_in_the_block_not_the_header(self):
+        """ a real position frame through the monitor text: the offset sits in the SYMBOL line, not on line 1 """
+        frame = {'ctl_flag': 'UI', 'from_call_str': 'MD1ABC', 'to_call_str': 'APDW17', 'via_calls_str_c_bit': [],
+                 'payload': b'!4903.50N/07201.75W-Test', 'nr': 0}
+        at = []
+        head = 'DW 12:00:00: MD1ABC to APDW17 ctl UI\n'
+        from ax25aprs.aprs_dec import format_aprs_f_monitor
+        with mock.patch.object(mon_format, 'monitor_frame_inp', side_effect=lambda f, c: head + format_aprs_f_monitor(f)):
+            text, _spans = mon_format.format_batch([frame], {}, None, at)
+        self.assertGreater(at[0], len(head))
+        line = text[:at[0]].rsplit('\n', 1)[1]
+        self.assertTrue(line.startswith('├►SYMBOL'))
+        self.assertEqual(text[at[0]:at[0] + 4], '(/-)')
 
 
 class TestInsert(unittest.TestCase):
@@ -46,19 +67,24 @@ class TestInsert(unittest.TestCase):
     def tearDown(self):
         self.root.destroy()
 
-    def run_batch(self):
+    def run_batch(self, at=(10, None, 32)):
         self.text.insert('end', 'old\n')
         end_idx = self.text.index('end-1c')
-        self.text.insert('end', 'line a\nline b\nline c\n')
+        # frame 0: head + SYMBOL line (offset 10 = after 'S: '), frame 1 no line, frame 2: head + line (32)
+        self.text.insert('end', 'head a\nS: (/-)\nhead b\nhead c\nS: (/-)\n')
         frames = [{'nr': 0}, {'nr': 1}, {'nr': 2}]
-        keys = {0: ('/', '-'), 1: None, 2: ('/', '-')}
+        keys = {0: ('/', '-'), 1: ('/', '-'), 2: ('/', '-')}
         with mock.patch.object(mf, 'aprs_symbol_key', side_effect=lambda f: keys[f['nr']]):
-            mf.insert_aprs_symbols(self.mon, frames, [0, 7, 14], end_idx)
+            mf.insert_aprs_symbols(self.mon, frames, list(at), end_idx)
         return [index for key, _value, index in self.text.dump('1.0', 'end', image=True) if key == 'image']
 
-    def test_images_in_front_of_aprs_frames(self):
-        self.assertEqual(self.run_batch(), ['2.0', '4.0'])
-        self.assertEqual(self.text.get('2.0', '2.end'), 'line a')       # the text is untouched
+    def test_images_in_the_symbol_line_not_the_header(self):
+        self.assertEqual(self.run_batch(), ['3.3', '6.3'])
+        self.assertEqual(self.text.get('2.0', '2.end'), 'head a')       # the header has no image
+        self.assertEqual(self.text.get('3.4', '3.end'), '(/-)')         # the text is untouched behind the image
+
+    def test_no_symbol_line_no_image(self):
+        self.assertEqual(self.run_batch(at=(None, None, None)), [])
 
     def test_switch_off(self):
         self.sym.value = False

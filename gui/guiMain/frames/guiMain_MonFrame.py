@@ -26,9 +26,11 @@ def _mon_conf_of(frame) -> dict:
                          own_loc=mirror_of(frame._gui_root).get_guiCFG_locator())
 
 
-def insert_aprs_symbols(mon, mon_batch, starts, end_idx):
-    """ GUI-103 point 6: the APRS symbol in front of an APRS frame, same images as MH and map (DEV-APRS
-    b992367b). Inserted from the last frame backwards: an image takes one index and would shift the next.
+def insert_aprs_symbols(mon, mon_batch, symbol_at, end_idx):
+    """ GUI-103 point 6: the APRS symbol of an APRS frame, same images as MH and map (DEV-APRS b992367b).
+    R69 (user wish): in the SYMBOL line of the APRS block (symbol_at from format_batch), no longer in front of the
+    frame header; a frame without that line gets no image. Inserted from the last frame backwards: an image takes
+    one index and would shift the next.
     Cut with its line by the line limit. Switch: Monitor tab 'Symbols' (default on, needs APRS decoding). """
     sym_var = getattr(mon, '_mon_aprs_sym_var', None)
     if sym_var is None or not sym_var.get() or not mon._mon_dec_aprs_var.get():
@@ -40,10 +42,12 @@ def insert_aprs_symbols(mon, mon_batch, starts, end_idx):
         tab = None
     if not tab:
         return
-    for frame, start in reversed(list(zip(mon_batch, starts))):
+    for frame, at in reversed(list(zip(mon_batch, symbol_at))):
+        if at is None:
+            continue
         img = tab.get(aprs_symbol_key(frame))
         if img is not None:
-            mon.mon_txt.image_create(f"{end_idx} + {start}c", image=img, padx=1)
+            mon.mon_txt.image_create(f"{end_idx} + {at}c", image=img, padx=1)
 
 
 def cut_to_limit(mon, keep_lines: int = 0):
@@ -226,8 +230,8 @@ class MonitorFrame(ttk.Frame):
         colors = colors if colors is not None and colors.active else None
         end_idx = self.mon_txt.index('end-1c')  # Cache Index
         # PRIO 65 D4: text and tags Tk-free (gui/guiMain/mon_format.py), shared with the station monitor
-        starts = []
-        full_text, spans = format_batch(mon_batch, _mon_conf_of(self), colors, starts)
+        symbol_at = []
+        full_text, spans = format_batch(mon_batch, _mon_conf_of(self), colors, symbol_at)
         tags_to_add = [(tag, f"{end_idx} + {start}c", f"{end_idx} + {end}c") for tag, start, end in spans]
 
         # Batch-Insert
@@ -240,7 +244,7 @@ class MonitorFrame(ttk.Frame):
                 mon_txt_tags.add(f"rx{tag[2:]}")
             if tag in mon_txt_tags:
                 self.mon_txt.tag_add(tag, start, end)
-        insert_aprs_symbols(self, mon_batch, starts, end_idx)
+        insert_aprs_symbols(self, mon_batch, symbol_at, end_idx)
 
         # Periodisches Cleanup (statt pro Task)
         # keep_lines: a resumed monitor pause keeps all its lines (user 22.12., GUI-103: never dropped)
