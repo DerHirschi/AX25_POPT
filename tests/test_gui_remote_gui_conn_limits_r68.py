@@ -39,6 +39,14 @@ class TestModel(unittest.TestCase):
         self.assertIn(('max_conn', 'rgui_err_range', (lo, hi)), errors)
         self.assertIn(('max_conn_ip', 'rgui_err_number', ()), errors)
 
+    def test_zero_locks_nobody_out(self):
+        """ GUI>PLAN-WIZARD-12 NIT: 0 would refuse every connection (web/server.py len(conns) >= max_conn) """
+        lo, hi = RANGES['max_conn']
+        self.assertEqual(lo, 1)
+        _new, errors = rm.collect(self.cfg, dict(self.form, max_conn='0', max_conn_ip='0'))
+        self.assertIn(('max_conn', 'rgui_err_range', (1, hi)), errors)
+        self.assertIn(('max_conn_ip', 'rgui_err_range', RANGES['max_conn_ip']), errors)
+
     def test_per_address_not_above_connections(self):
         _new, errors = rm.collect(self.cfg, dict(self.form, max_conn='4', max_conn_ip='5'))
         self.assertEqual([e[:2] for e in errors], [('max_conn_ip', 'rgui_err_conn_ip')])
