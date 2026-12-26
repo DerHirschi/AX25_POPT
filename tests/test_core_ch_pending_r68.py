@@ -126,6 +126,16 @@ class TestPending(unittest.TestCase):
             t.join(10)
         self.assertEqual(len({c.ch_index for c in conns}), 40)
 
+    def test_a_twin_left_is_a_warning(self):
+        """ B1: a twin still found is repaired and logged as WARNING, not ERROR """
+        cm = manager()
+        a, b = Conn('MD2AAA:MD1NOD'), Conn('MD3BBB:MD1NOD')
+        a.ch_index = b.ch_index = 5
+        cm.port.connections.update({a.uid: a, b.uid: b})
+        with self.assertLogs(cm_mod.logger, 'WARNING') as logs:
+            self.assertEqual(cm.repair_channel_twins(), 1)
+        self.assertEqual([r.levelname for r in logs.records], ['WARNING'])
+
     def test_manager_built_with_new_has_no_state(self):
         self.assertIsNone(ConnectionManager._ch_pending)
         cm = manager()

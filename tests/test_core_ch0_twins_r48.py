@@ -67,7 +67,7 @@ class TestChannelZero(unittest.TestCase):
         cm, _ports = _manager({0: {'a': a, 'b': b}}, l4={'LL-1': ll1, 'LL-2': ll2})
         cm.get_all_connections(with_null=True)                  # S2 1d: the getter only reads
         self.assertEqual((a.ch_index, b.ch_index), (2, 2))
-        with self.assertLogs('PoPT', 'ERROR') as logs:
+        with self.assertLogs('PoPT', 'WARNING') as logs:        # WARNING since R68 B1
             self.assertEqual(cm.repair_channel_twins(), 1)
         self.assertEqual((a.ch_index, b.ch_index), (2, 1))
         self.assertEqual((ll1.ch_index, ll2.ch_index), (0, 0))

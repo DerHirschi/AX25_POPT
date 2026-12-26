@@ -495,7 +495,9 @@ class ConnectionManager:
                 ret[new_ch] = conn
                 moved.append((name, ch, new_ch))
         for name, ch, new_ch in moved:
-            logger.error(f"Connection-Manager: {name} had the same channel {ch} as another one, now {new_ch}")
+            # WARNING since R68 B1: repaired here; the known cause (a link inside its constructor) is closed by
+            # _ch_pending - one left over is no lost connection, both links go on
+            logger.warning(f"Connection-Manager: {name} had the same channel {ch} as another one, now {new_ch}")
         if moved:
             self._gui_conn_btn_update()
         return len(moved)

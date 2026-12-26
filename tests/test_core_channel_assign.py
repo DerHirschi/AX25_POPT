@@ -142,8 +142,9 @@ class TestGetter(unittest.TestCase):
             before = cm.get_all_connections()                    # S2 1d: a pure read - the twins wait
         self.assertEqual(before, {2: a, 3: c3, SERVICE_CH_START: s1})
         self.assertEqual((b.ch_index, s2.ch_index, gui.updates), (2, SERVICE_CH_START, 0))
-        with self.assertLogs(cm_mod.logger, 'ERROR') as logs:
+        with self.assertLogs(cm_mod.logger, 'WARNING') as logs:     # WARNING since R68 B1
             self.assertEqual(cm.repair_channel_twins(), 2)       # the core tasker's check step
+        self.assertEqual({r.levelname for r in logs.records}, {'WARNING'})
         ret = cm.get_all_connections()
         self.assertEqual(a.ch_index, 2)                          # the first keeps it
         self.assertEqual(b.ch_index, 1)                          # next free user channel
@@ -157,7 +158,7 @@ class TestGetter(unittest.TestCase):
     def test_l4_collision_logged_too(self):
         a, l4 = _Conn(1), _Conn(1)
         cm, _ports = _manager({0: {'a': a}}, l4={'x': l4})
-        with self.assertLogs(cm_mod.logger, 'ERROR'):
+        with self.assertLogs(cm_mod.logger, 'WARNING'):
             cm.repair_channel_twins()
         self.assertEqual((a.ch_index, l4.ch_index), (1, 2))
 
