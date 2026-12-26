@@ -326,14 +326,18 @@ job = client.call('cfg.set', area='routing', value=..., base_version=7)
   server text, never a path or a token.
 - **Exactly once:** every command the client sent gets exactly one end: its real `job_done`, or the unknown one.
   A real `job_done` that arrives after the unknown one (the same login after a `resync`) is dropped, logged at
-  debug only.
+  debug only. Limit: the client remembers an id that ended as unknown for `call_book.ENDED_KEEP_S` (1 h)
+  and at most `call_book.ENDED_MAX` (4096) ids; a real `job_done` later than that would end it a second time
+  (a login lasts at most `MAX_S`, a stream that late is not expected).
 - **The caller reloads:** after an unknown result the caller reads the affected state again (snapshot, `cfg.get`,
   the list of the window) before it shows a value or lets the user change it again; a config write that comes back
   `StaleVersion` then is the normal case. The GUI shows the third state itself (DEV-GUI, on this field).
 - **Never repeated by the client:** the client never sends an unknown command again by itself (it could run twice:
   a second radio transmission, a second link). Only the user decides that, after the reload.
-- **Limits:** at most `call_book.MAX_OPEN` (64) open commands per client; beyond that the oldest ends as unknown at
-  once (its `job_done` would no longer find a waiter, `ui_access.JOB_WAITERS_MAX` 64). No deadline of its own
+- **Limits:** at most `call_book.MAX_OPEN` (64) open commands per client (sent, or waiting for `job_done`); beyond
+  that the oldest waiting one ends as unknown at once (its `job_done` would no longer find a waiter,
+  `ui_access.JOB_WAITERS_MAX` 64). Are all 64 still being sent (no answer yet), a further `call` is refused with 0
+  and not sent. No deadline of its own
   while the connection stands: a command can wait in the job queue.
 - **Rights and audit:** unchanged. The server audits every command it queued (§5.2), also when its answer got lost
   on the way back; nothing of this travels on the wire.

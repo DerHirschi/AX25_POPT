@@ -33,6 +33,8 @@ class FakeNetClient:
     def call(self, name, **args):
         local, ends = self.book.sending(name) if self.book is not None else (0, [])
         self.out += ends
+        if self.book is not None and local == 0:
+            return 0                        # the book is full of commands still sending: not sent
         self.sent.append(name)
         try:
             job = self.transport(name, args)
@@ -130,6 +132,39 @@ class TestBook(unittest.TestCase):
         _loc, ends = b.sending('c')
         self.assertEqual([(e['id'], e['name']) for e in ends], [(1, 'a')])
         self.assertFalse(b.done(1))
+
+    def test_all_sending_refuses_the_next(self):
+        """ CORE-62 KANN 2: _sending is capped as well - nothing is sent then """
+        b = PendingCalls(max_open=2)
+        b.sending('a')
+        b.sending('b')
+        self.assertEqual(b.sending('c'), (0, []))
+        self.assertEqual(len(b), 2)
+
+    def test_ended_kept_by_time(self):
+        """ CORE-62 KANN 1: an id that ended as unknown is remembered by time, not only by a small count """
+        now = [100.0]
+        b = PendingCalls(max_open=2, clock=lambda: now[0])
+        loc, _ = b.sending('a')
+        b.accepted(loc, 1)
+        b.lost()
+        for i in range(2, 600):                 # far more unknown ends than 4 * max_open
+            loc, _ = b.sending('x')
+            b.accepted(loc, i)
+            b.lost()
+        self.assertFalse(b.done(1))             # still dropped
+        loc, _ = b.sending('a')
+        b.accepted(loc, 900)
+        b.lost()
+        now[0] += call_book.ENDED_KEEP_S + 1
+        self.assertTrue(b.done(900))            # past the limit: not remembered any more (spec limit)
+
+    def test_bool_is_no_job_id(self):
+        b = PendingCalls()
+        loc, _ = b.sending('a')
+        b.accepted(loc, 1)
+        self.assertFalse(b.done(True))
+        self.assertTrue(b.done(1))
 
     def test_is_unknown_only_the_field(self):
         self.assertFalse(is_unknown({'ok': False, 'error': RESULT_UNKNOWN}))

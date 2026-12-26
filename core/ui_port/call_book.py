@@ -2,7 +2,8 @@
 PRIO 98 (fern_gui.md §5.2a): the client side of a command whose end got lost on the net - "result unknown".
 
     book = PendingCalls()
-    local = book.sending('cfg.set')          # before the POST /gui/v1/call: a local id < 0
+    local, ends = book.sending('cfg.set')    # before the POST /gui/v1/call: a local id < 0, or 0: the book is
+                                             # full of commands still waiting for an answer - do not send
     job = book.accepted(local, job_id)       # the answer {"ok": true, "job_id": n}: the id the caller gets (job_id,
                                              # or `local` if lost() ended it meanwhile)
     book.refused(local)                      # an error answer (§7): not queued, call gives 0, no job_done
@@ -24,11 +25,15 @@ Tk-free, standard library only, any thread (Python >= 3.8).
 import collections
 import itertools
 import threading
+import time
 
 from cfg.logger_config import logger
 
 RESULT_UNKNOWN = 'connection lost - result unknown'
-MAX_OPEN = 64                   # open commands per client (as ui_access.JOB_WAITERS_MAX): beyond, the oldest ends
+MAX_OPEN = 64                   # open commands per client, sent or waiting for job_done (as ui_access.JOB_WAITERS_MAX):
+                                # beyond, the oldest waiting one ends as unknown; all of them still sending: refused
+ENDED_KEEP_S = 3600.0           # an id that ended as unknown: its late real job_done is dropped for this long
+ENDED_MAX = 4096                # ... and at most this many ids (beyond, the oldest is forgotten: §5.2a limit)
 
 
 def is_unknown(fields) -> bool:
@@ -41,21 +46,25 @@ def unknown_job_done(job_id: int, name: str) -> dict:
 
 
 class PendingCalls:
-    def __init__(self, max_open: int = MAX_OPEN):
+    def __init__(self, max_open: int = MAX_OPEN, clock=time.monotonic):
         self._lock = threading.Lock()
         self._max = max(1, int(max_open))
+        self._clock = clock
         self._local_ids = itertools.count(1)
         self._sending = {}                          # local id (< 0) -> name: POST sent, no answer yet
         self._open = collections.OrderedDict()      # job id (> 0) or local id (< 0) -> name: waiting for job_done
-        self._ended = collections.OrderedDict()     # job ids that ended as unknown: their late job_done is dropped
+        self._ended = collections.OrderedDict()     # job id -> time it ended as unknown: its late job_done is dropped
 
     def __len__(self):
         with self._lock:
             return len(self._sending) + len(self._open)
 
     def sending(self, name: str) -> tuple:
-        """ before the POST: (local id < 0, [unknown job_done of the oldest open command if the book was full]) """
+        """ before the POST: (local id < 0, [unknown job_done of the oldest waiting command if the book was full]);
+        (0, []) if all MAX_OPEN are still being sent (no answer yet): refused, do not send (CORE-62) """
         with self._lock:
+            if len(self._sending) >= self._max:
+                return 0, []
             local = -next(self._local_ids)
             self._sending[local] = str(name)
             return local, self._trim()
@@ -83,6 +92,8 @@ class PendingCalls:
 
     def done(self, job_id) -> bool:
         """ a job_done of the stream: True = it ends an open command (deliver it), False = no open command """
+        if isinstance(job_id, bool):
+            return False
         try:
             job_id = int(job_id)
         except (TypeError, ValueError):
@@ -90,6 +101,7 @@ class PendingCalls:
         with self._lock:
             if self._open.pop(job_id, None) is not None:
                 return True
+            self._expire()
             if self._ended.pop(job_id, None) is not None:
                 logger.debug(f'call_book: job_done {job_id} after its unknown end, dropped')
                 return False
@@ -118,6 +130,16 @@ class PendingCalls:
         return ends
 
     def _mark_ended(self, job: int):
-        self._ended[job] = True
-        while len(self._ended) > 4 * self._max:
+        self._ended[job] = self._clock()
+        self._ended.move_to_end(job)
+        self._expire()
+        while len(self._ended) > ENDED_MAX:
+            self._ended.popitem(last=False)
+
+    def _expire(self):
+        until = self._clock() - ENDED_KEEP_S
+        while self._ended:
+            job, ts = next(iter(self._ended.items()))
+            if ts > until:
+                break
             self._ended.popitem(last=False)
