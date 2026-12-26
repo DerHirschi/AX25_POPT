@@ -23,8 +23,7 @@ class Core:
         self.ids, self.page = list(range(n, 0, -1)), page
         self.asked, self.waiting, self.tickets, self.cancelled = [], [], 0, []
 
-    def ask(self, name, args, done):
-        assert name == 'mh.conn_hist_page', name
+    def ask(self, args, done):
         self.tickets += 1
         self.asked.append(args['before_id'])
         self.waiting.append((args, done))
@@ -76,14 +75,14 @@ class TestPager(unittest.TestCase):
 
     def test_refused_ends_it_logged(self):
         failed = []
-        pager = ConnHistPager(lambda n, a, done: done(False, 'only from the local user interface', None) or 1,
-                              lambda t: None, on_failed=lambda name, err: failed.append(name))
+        pager = ConnHistPager(lambda a, done: done(False, 'only from the local user interface', None) or 1,
+                              lambda t: None, on_failed=failed.append)
         pager.load(self.got.append)
-        self.assertEqual((failed, pager.more, self.got), (['mh.conn_hist_page'], False, []))
+        self.assertEqual((failed, pager.more, self.got), (['only from the local user interface'], False, []))
         self.assertFalse(pager.load(self.got.append))
 
     def test_without_query_async_nothing(self):
-        pager = ConnHistPager(lambda n, a, done: 0, lambda t: None)
+        pager = ConnHistPager(lambda a, done: 0, lambda t: None)
         self.assertFalse(pager.load(self.got.append))
         self.assertFalse(pager.more)
 

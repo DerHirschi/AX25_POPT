@@ -28,6 +28,7 @@ at once and asks mh.conn_hist for what is new over query_async, page after page 
 show it). Reading all 4000 entries had held the Tk thread 100-170 ms at each opening, filter change or reset.
 """
 import datetime
+import logging
 import time
 from collections import OrderedDict
 from collections.abc import Mapping
@@ -208,8 +209,9 @@ class ConnHistPager:
     """ V1 (R70): the connect history older than the memory of the core, from its database over the query
         mh.conn_hist_page, a page at a time: load(done) asks for the next page (before_id 0 = below memory, then
         'next') and gives done(entries newest first) in the Tk thread; nothing while a page is on its way or once
-        'more' was False. A refused or failed query ends it (logged by the facade). reset(): from the newest page
-        again, an answer on its way is dropped. ask_async(name, args, done) -> ticket (0: cannot). Tk-free. """
+        'more' was False. A refused or failed query ends it (on_failed(error), logged by the facade). reset(): from
+        the newest page again, an answer on its way is dropped. ask_async(args, done) -> ticket (0: cannot): the
+        facade names the query itself in its ui_access.core_query_async call (a slow query, R69 Testwache). Tk-free """
 
     def __init__(self, ask_async, cancel, limit: int = HIST_PAGE, on_failed=None):
         self._ask_async, self._cancel, self._limit = ask_async, cancel, int(limit)
@@ -228,7 +230,7 @@ class ConnHistPager:
             return False
         rnd, asking = self._round, object()
         self._ticket = asking       # an answer given at once (inside ask_async) clears it
-        ticket = self._ask_async('mh.conn_hist_page', {'before_id': self._next, 'limit': self._limit},
+        ticket = self._ask_async({'before_id': self._next, 'limit': self._limit},
                                  lambda *a: self._answer(rnd, done, *a))
         if self._ticket is asking:
             self._ticket = ticket
@@ -244,7 +246,7 @@ class ConnHistPager:
         if not ok or not isinstance(value, Mapping):
             self.more = False
             if callable(self._on_failed):
-                self._on_failed('mh.conn_hist_page', error)
+                self._on_failed(error)
             return
         entries = [unpack(e) for e in value.get('entries') or []]
         nxt = value.get('next')
@@ -312,14 +314,17 @@ class FacadeMH:
                               on_failed=self._log_failed)
 
     def _older_pager(self, owner):
+        from cfg.log_helpers import log_throttled
         from core.ui_port.plain import thaw
         from gui.guiMain import ui_access
 
-        def ask_async(name, args, done):
-            return ui_access.core_query_async(owner, name, lambda ok, error='', value=None: done(
+        def ask_async(args, done):          # a slow query: only over core_query_async (never synchronously)
+            return ui_access.core_query_async(owner, 'mh.conn_hist_page', lambda ok, error='', value=None: done(
                 ok, error, thaw(value) if ok else None), **args)
-        return ConnHistPager(ask_async, lambda ticket: ui_access.core_query_cancel(owner, ticket),
-                             on_failed=self._log_failed)
+
+        def failed(error):
+            log_throttled(logger, logging.WARNING, ('mh_conn_hist_page',), f"MH window: older connect history: {error}")
+        return ConnHistPager(ask_async, lambda ticket: ui_access.core_query_cancel(owner, ticket), on_failed=failed)
 
     def conn_hist_older(self, done) -> bool:
         """ V1 (R70): the next older page of the connect history from the database - done(entries newest first)

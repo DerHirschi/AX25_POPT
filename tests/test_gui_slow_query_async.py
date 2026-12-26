@@ -19,7 +19,9 @@ from unittest import mock
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 GUI = os.path.join(ROOT, 'gui')
 
-ASYNC_CALLEES = {'core_query_then', 'query_then'}   # gui/guiMain/ui_access.core_query_then and local aliases of it
+# gui/guiMain/ui_access.core_query_then and local aliases of it; ui_access.core_query_async (S3.4c: done follows
+# in a later round, the Tk thread never waits - the V1 pager of mh.conn_hist_page, R69)
+ASYNC_CALLEES = {'core_query_then', 'query_then', 'core_query_async'}
 NAME_ONLY = {'has_query'}                           # asks only whether the name is registered
 
 
