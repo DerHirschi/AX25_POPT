@@ -67,7 +67,7 @@ class TestCompleteness(unittest.TestCase):
         self.assertEqual(stale, [], f'{kind}: modules for parts that are gone')
 
     def test_menu(self):
-        self.check('menu', menu_actions(), extra_ok=('modules',))      # 'Module …' comes with M3
+        self.check('menu', menu_actions())
 
     def test_windows(self):
         win, sett = window_keys()

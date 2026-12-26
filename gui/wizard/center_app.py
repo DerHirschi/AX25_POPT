@@ -71,6 +71,9 @@ def _open_assistant(main_gui, name):
     if name == 'tnn':
         from gui.wizard.tnn_app import open_tnn_wizard
         return open_tnn_wizard(main_gui)
+    if name == 'modules':
+        from gui.wizard.modules_app import open_modules_window
+        return open_modules_window(main_gui)
     if name == setup_check.FIX_SETTINGS:
         manager = getattr(main_gui, 'toplevel_manager', None)
         if manager is not None:
@@ -192,6 +195,9 @@ class SetupCenter:
         buttons = ttk.Frame(outer)
         buttons.pack(side='bottom', fill='x', padx=12, pady=10)
         ttk.Button(buttons, text=self._t('wz_btn_close'), command=self.close).pack(side='right')
+        # N131 M3: 'Modules …' as a button (a tenth tile does not fit the window, R66 gap 7)
+        self.btn_modules = ttk.Button(buttons, text=self._t('mod_menu'), command=lambda: self.open('modules'))
+        self.btn_modules.pack(side='left')
         ttk.Separator(outer, orient='horizontal').pack(side='bottom', fill='x')
         head = ttk.Frame(outer)
         head.pack(fill='x', padx=18, pady=(10, 4))

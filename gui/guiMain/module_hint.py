@@ -22,9 +22,14 @@ def modules_cfg():
 def show_module(owner, module: str):
     """ store the modules shown with this one added, in the GUI's own config area (never through the core);
     -> the new value """
-    from gui.guiMain.ui_access import gui_cfg_set
     on = set(gui_modules.modules_on(modules_cfg())) | {module}
-    value = gui_modules.make_cfg(on)
+    return store_modules(owner, gui_modules.make_cfg(on))
+
+
+def store_modules(owner, value: dict) -> dict:
+    """ N131 M3: store a gui_cfg_modules value (window 'Modules …', module hint) in the GUI's own config area """
+    from gui.guiMain.ui_access import gui_cfg_set
+    value = gui_modules.normalize(value)
     data = dict(POPT_CFG.load_guiPARM_main() or {})
     data[CFG_KEY] = value                       # also when an old config has no such key yet
     gui_cfg_set(owner, 'gui_main_parm', data)

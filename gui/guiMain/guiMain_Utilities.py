@@ -128,6 +128,14 @@ class GuiUtilities:
         except Exception as ex:
             logger.error(f'Setup center: {ex!r}', exc_info=True)
 
+    def _open_modules(self):
+        """ Settings > Modules … (N131 M3): which GUI modules are shown """
+        try:
+            from gui.wizard.modules_app import open_modules_window
+            open_modules_window(self._root_cl)
+        except Exception as ex:
+            logger.error(f'Modules window: {ex!r}', exc_info=True)
+
     # ===================================
     # Main Menu Bar
     @staticmethod
@@ -312,6 +320,7 @@ class GuiUtilities:
             'bbs_settings':          lambda: sett('pms_all_sett'),
             'settings':              lambda: sett('all_sett'),
             'setup_center':          self._open_setup_center,
+            'modules':               self._open_modules,
             'wizard_port':           self._open_port_wizard,
             'wizard_beacon':         self._open_beacon_wizard,
             'wizard_aprs':           self._open_aprs_wizard,
