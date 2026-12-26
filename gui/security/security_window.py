@@ -84,6 +84,10 @@ class SecurityWindow:
         self._window.geometry(f'{width}x{height}+{main_win.winfo_x()}+{main_win.winfo_y()}')
         self._window.minsize(780, 460)
         self._window.protocol('WM_DELETE_WINDOW', self.close)
+        # R67 (DEV-GUI find, pattern of the routing window d70e31db4): the Toplevel destroyed another way than
+        # close() (a helper destroying raw Toplevels, the main window going) unregisters as well - else
+        # toplevel_manager kept a dead window and the next open ended in a TclError
+        self._window.bind('<Destroy>', self._destroyed, add='+')
         set_popt_icon(self._window)       # cached small logo, not popt.png decoded on every opening (GUI>SECURITY-12)
         self.is_destroyed = False
         self._quit = False
@@ -331,6 +335,12 @@ class SecurityWindow:
         if getattr(self._gui_root.toplevel_manager, 'security_win', None) is self:
             self._gui_root.toplevel_manager.security_win = None
         self._gui_root.add_win_gc(self)
+
+    def _destroyed(self, event):
+        """ <Destroy> of the Toplevel itself (not of a child): close() once, the Toplevel is gone already """
+        if event.widget is self._window and not self._quit:
+            self.is_destroyed = True        # nothing left for the tasker to destroy
+            self.close()
 
     def destroy(self):
         self.close()
