@@ -1920,3 +1920,91 @@ STR_TABLE_WIZARD.update({
                       'Ядро не подключено: мастер не открыт', 'Ядро не підключено: майстер не відкрито',
                       'Núcleo no conectado: asistente no abierto'),
 })
+
+# R69 L7 (DEV-APRS/berichte/BEFUND_R69_APRS_NEULING.md): 'Check the setup' looks at the own APRS beacons too,
+# all 11 languages (DE, EN, NL, FR, CZ, PL, PT, IT, RU, UA, ESP); rules agreed with DEV-APRS (APRS>PLAN-WIZARD-4/-5)
+STR_TABLE_WIZARD.update({
+    'wz_ck_aprs_no_port': (
+        'APRS-Bake {} ist eingeschaltet, hat aber keinen Port – sie sendet nicht.',
+        'APRS beacon {} is switched on but has no port – it does not transmit.',
+        'APRS-baken {} is ingeschakeld maar heeft geen poort – hij zendt niet.',
+        'La balise APRS {} est activée mais n’a pas de port – elle n’émet pas.',
+        'APRS maják {} je zapnutý, ale nemá port – nevysílá.',
+        'Radiolatarnia APRS {} jest włączona, ale nie ma portu – nie nadaje.',
+        'O farol APRS {} está ligado mas não tem porta – não transmite.',
+        'Il beacon APRS {} è acceso ma non ha una porta – non trasmette.',
+        'APRS-маяк {} включён, но у него нет порта – он не передаёт.',
+        'APRS-маяк {} увімкнено, але він не має порту – він не передає.',
+        'La baliza APRS {} está encendida pero no tiene puerto – no transmite.'),
+    'wz_ck_aprs_interval': (
+        'APRS-Bake {} hat das Intervall 0 Minuten – sie sendet nie (Vorschlag: 30 Minuten).',
+        'APRS beacon {} has an interval of 0 minutes – it never transmits (suggestion: 30 minutes).',
+        'APRS-baken {} heeft een interval van 0 minuten – hij zendt nooit (voorstel: 30 minuten).',
+        'La balise APRS {} a un intervalle de 0 minute – elle n’émet jamais (proposition : 30 minutes).',
+        'APRS maják {} má interval 0 minut – nikdy nevysílá (návrh: 30 minut).',
+        'Radiolatarnia APRS {} ma odstęp 0 minut – nigdy nie nadaje (propozycja: 30 minut).',
+        'O farol APRS {} tem intervalo de 0 minutos – nunca transmite (sugestão: 30 minutos).',
+        'Il beacon APRS {} ha un intervallo di 0 minuti – non trasmette mai (proposta: 30 minuti).',
+        'У APRS-маяка {} интервал 0 минут – он никогда не передаёт (предложение: 30 минут).',
+        'APRS-маяк {} має інтервал 0 хвилин – він ніколи не передає (пропозиція: 30 хвилин).',
+        'La baliza APRS {} tiene un intervalo de 0 minutos – nunca transmite (propuesta: 30 minutos).'),
+    'wz_ck_aprs_no_symbol': (
+        'APRS-Bake {} hat kein Symbol – sie wird ohne Meldung nicht gesendet.',
+        'APRS beacon {} has no symbol – it is not sent, without a message.',
+        'APRS-baken {} heeft geen symbool – hij wordt zonder melding niet verzonden.',
+        'La balise APRS {} n’a pas de symbole – elle n’est pas envoyée, sans message.',
+        'APRS maják {} nemá symbol – bez upozornění se neodešle.',
+        'Radiolatarnia APRS {} nie ma symbolu – nie zostanie wysłana, bez komunikatu.',
+        'O farol APRS {} não tem símbolo – não é enviado, sem aviso.',
+        'Il beacon APRS {} non ha un simbolo – non viene inviato, senza avviso.',
+        'У APRS-маяка {} нет символа – он не отправляется, без сообщения.',
+        'APRS-маяк {} не має символу – він не надсилається, без повідомлення.',
+        'La baliza APRS {} no tiene símbolo – no se envía, sin aviso.'),
+    'wz_ck_aprs_pos_zero': (
+        'APRS hat keine Position (weder Breite/Länge noch ein gültiger Locator) – die Bake wird nicht gesendet.',
+        'APRS has no position (neither latitude/longitude nor a valid locator) – the beacon is not sent.',
+        'APRS heeft geen positie (geen breedte/lengte en geen geldige locator) – de baken wordt niet verzonden.',
+        'APRS n’a pas de position (ni latitude/longitude ni locator valide) – la balise n’est pas envoyée.',
+        'APRS nemá polohu (ani šířku/délku, ani platný lokátor) – maják se neodešle.',
+        'APRS nie ma pozycji (ani szerokości/długości, ani prawidłowego lokatora) – radiolatarnia nie zostanie '
+        'wysłana.',
+        'O APRS não tem posição (nem latitude/longitude nem locator válido) – o farol não é enviado.',
+        'APRS non ha una posizione (né latitudine/longitudine né un locator valido) – il beacon non viene inviato.',
+        'У APRS нет позиции (ни широты/долготы, ни правильного локатора) – маяк не отправляется.',
+        'APRS не має позиції (ні широти/довготи, ні правильного локатора) – маяк не надсилається.',
+        'APRS no tiene posición (ni latitud/longitud ni un locator válido) – la baliza no se envía.'),
+    'wz_ck_aprs_off': (
+        'APRS-Bake {} ist eingerichtet, aber ausgeschaltet – einschalten in den APRS-Einstellungen oder im Assistenten.',
+        'APRS beacon {} is set up but switched off – switch it on in the APRS settings or the assistant.',
+        'APRS-baken {} is ingesteld maar uitgeschakeld – inschakelen in de APRS-instellingen of de assistent.',
+        'La balise APRS {} est configurée mais désactivée – activez-la dans les réglages APRS ou l’assistant.',
+        'APRS maják {} je nastavený, ale vypnutý – zapněte ho v nastavení APRS nebo v průvodci.',
+        'Radiolatarnia APRS {} jest skonfigurowana, ale wyłączona – włącz ją w ustawieniach APRS lub w kreatorze.',
+        'O farol APRS {} está configurado mas desligado – ligue-o nas definições APRS ou no assistente.',
+        'Il beacon APRS {} è configurato ma spento – accendilo nelle impostazioni APRS o nella procedura.',
+        'APRS-маяк {} настроен, но выключен – включите его в настройках APRS или в мастере.',
+        'APRS-маяк {} налаштовано, але вимкнено – увімкніть його в налаштуваннях APRS або в майстрі.',
+        'La baliza APRS {} está configurada pero apagada – enciéndela en los ajustes APRS o en el asistente.'),
+    'wz_ck_aprs_axip': (
+        'APRS-Bake {} sendet nur auf AXIP-Ports ohne Ziel (kein Multicast, Routing aus) – sie kommt bei niemandem an.',
+        'APRS beacon {} transmits only on AXIP ports with no target (no multicast, routing off) – it reaches nobody.',
+        'APRS-baken {} zendt alleen op AXIP-poorten zonder doel (geen multicast, routing uit) – hij bereikt niemand.',
+        'La balise APRS {} n’émet que sur des ports AXIP sans cible (pas de multicast, routage coupé) – elle '
+        'n’atteint personne.',
+        'APRS maják {} vysílá jen na portech AXIP bez cíle (žádný multicast, směrování vypnuté) – k nikomu nedojde.',
+        'Radiolatarnia APRS {} nadaje tylko na portach AXIP bez celu (bez multicastu, routing wyłączony) – do nikogo '
+        'nie dotrze.',
+        'O farol APRS {} só transmite em portas AXIP sem destino (sem multicast, encaminhamento desligado) – não '
+        'chega a ninguém.',
+        'Il beacon APRS {} trasmette solo su porte AXIP senza destinazione (niente multicast, routing spento) – non '
+        'arriva a nessuno.',
+        'APRS-маяк {} передаёт только на портах AXIP без цели (нет мультикаста, маршрутизация выключена) – он ни до '
+        'кого не доходит.',
+        'APRS-маяк {} передає лише на портах AXIP без цілі (немає мультикасту, маршрутизацію вимкнено) – він ні до '
+        'кого не доходить.',
+        'La baliza APRS {} solo transmite en puertos AXIP sin destino (sin multicast, enrutamiento apagado) – no '
+        'llega a nadie.'),
+    'wz_sc_fix_aprs': ('APRS-Assistent', 'APRS assistant', 'APRS-assistent', 'Assistant APRS', 'Průvodce APRS',
+                       'Kreator APRS', 'Assistente APRS', 'Procedura APRS', 'Мастер APRS', 'Майстер APRS',
+                       'Asistente APRS'),
+})
