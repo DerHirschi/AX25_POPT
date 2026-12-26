@@ -401,7 +401,8 @@ def _links_restart(core):
     return _run(core, 'restart_links', audit='links_restart')
 
 
-@command('converse.console', role='admin', local_only=True, result=True, key='', args={'line': str})
+@command('converse.console', role='admin', local_only=True, result=True, key='', args={'line': str},
+         secret_result=True)     # 421: a free host answer (users' addresses) - not to the network (until secret_read)
 def _console(core, line):
     """ one host command line to the engine under the console call (not audited, not logged) """
     line = _text(line, CONSOLE_MAX, 'line')

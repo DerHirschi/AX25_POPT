@@ -25,6 +25,11 @@ Two kinds:
               ones. At most RESULTS_WAITING_MAX results wait unread per subscription (events.py); a further one
               comes as ok=False 'result not delivered ...'. After a 'resync' a result may be lost: ask again.
 
+Secrets (SECURITY>KOORDINATION-421, fern_gui.md 8): every answer to a network client - snapshot, job, slow,
+async - goes through leaks.redact_result. A query whose answer is a secret by itself (the SYS password of
+userdb.access, the passwords in cfg.get) carries secret_result=True and is refused for the network before it runs
+(commands.refuse_secret), until secret_read exists.
+
     @query('userdb.search', role='operator', args={'text': str}, slow=True)
     def _search(core, text): return [...]          # in the worker thread: no live core objects without a lock
 
@@ -38,7 +43,8 @@ import time
 
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
-from core.ui_port.commands import Command, CommandRefused, check_client, local_only_for, role_rank
+from core.ui_port import leaks
+from core.ui_port.commands import Command, CommandRefused, check_client, local_only_for, refuse_secret, role_rank
 from core.ui_port.jobs import JobFailed
 from core.ui_port.plain import freeze, plain
 
@@ -70,14 +76,14 @@ QUERIES = {}        # name -> _Query (kind 'snapshot' or 'job')
 
 
 def _register(name, fnc, kind, role, args, dirty_on=(), local_only=None, refresh_s=None, slow=False,
-              with_client=False):
+              with_client=False, secret_result=False):
     if name in QUERIES:
         raise ValueError(f'query {name!r} registered twice')
     role_rank(role)
     if with_client and kind == 'snapshot':
         raise ValueError(f'{name!r}: a snapshot is built once for every client - with_client is for queries only')
     q = _Query(name, fnc, role, slow, local_only_for(name, local_only), args, (fnc.__doc__ or '').strip(),
-               with_client=with_client)
+               with_client=with_client, secret_result=secret_result)
     q.kind, q.dirty_on = kind, tuple(dirty_on)
     q.refresh_s = REFRESH_S if refresh_s is None else float(refresh_s)
     QUERIES[name] = q
@@ -86,19 +92,23 @@ def _register(name, fnc, kind, role, args, dirty_on=(), local_only=None, refresh
     return fnc
 
 
-def snapshot(name: str, role: str = 'viewer', dirty_on=(), local_only=None, refresh_s=None):
+def snapshot(name: str, role: str = 'viewer', dirty_on=(), local_only=None, refresh_s=None,
+             secret_result: bool = False):
     """ fnc(core) -> plain data; built in the core tasker round when marked dirty or after refresh_s (default
     REFRESH_S); the version goes up only when the value changed. local_only: None = local only, False = also from
-    the network (S6, fail-closed since R66) """
-    return lambda fnc: _register(name, fnc, 'snapshot', role, None, dirty_on, local_only, refresh_s)
+    the network (S6, fail-closed since R66). secret_result: never to the network (421) """
+    return lambda fnc: _register(name, fnc, 'snapshot', role, None, dirty_on, local_only, refresh_s,
+                                 secret_result=secret_result)
 
 
-def query(name: str, role: str = 'viewer', args=None, local_only=None, slow=False, with_client: bool = False):
+def query(name: str, role: str = 'viewer', args=None, local_only=None, slow=False, with_client: bool = False,
+          secret_result: bool = False):
     """ fnc(core, **args) -> plain data; runs as a short job in the core tasker round. local_only: None = local only (R66).
     slow=True: in the worker thread, the caller gets the job id and the answer as job_done.result (module text).
-    with_client: fnc(core, client=id, **args) with the id of the asking client, from the dispatcher (R62b) """
+    with_client: fnc(core, client=id, **args) with the id of the asking client, from the dispatcher (R62b).
+    secret_result: the answer is a secret by itself - refused for the network before it runs (421) """
     return lambda fnc: _register(name, fnc, 'job', role, args, local_only=local_only, slow=slow,
-                                 with_client=with_client)
+                                 with_client=with_client, secret_result=secret_result)
 
 
 class Snapshots:
@@ -206,6 +216,7 @@ def _check(core, origin, role, name, args, client):
     if q.local_only and origin != 'local':
         raise QueryRefused(f'{name}: only from the local user interface')
     try:
+        refuse_secret(q, origin)
         args = q.check_args(args, origin)
     except CommandRefused as ex:
         raise QueryRefused(str(ex)) from None
@@ -224,7 +235,8 @@ def snapshot_versions(core, origin: str, role: str, names) -> dict:
     for name in names:
         try:
             q = SNAPSHOTS.get(name)
-            if q is None or role_rank(role) < role_rank(q.role) or (q.local_only and origin != 'local'):
+            if q is None or role_rank(role) < role_rank(q.role) or (q.local_only and origin != 'local') \
+                    or (q.secret_result and origin != 'local'):
                 continue
             out[name] = int(snaps.get(name)[0]) if snaps is not None else 0
         except Exception as ex:     # noqa: BLE001  fail-closed: the name is left out
@@ -250,7 +262,7 @@ def submit_query(core, origin: str, role: str, name: str, args=None, client: str
         snaps = getattr(core, 'ui_snapshots', None)
         if snaps is None:
             raise QueryRefused(f'{name}: the core keeps no snapshots')
-        return 'value', snaps.get(name)[1]
+        return 'value', _for(origin, snaps.get(name)[1])
     jobs = getattr(core, 'ui_jobs', None)
     if jobs is None:
         raise QueryRefused(f'{name}: the core takes no queries (no job runner)')
@@ -312,7 +324,7 @@ def run_query(core, origin: str, role: str, name: str, args=None, client: str = 
         snaps = getattr(core, 'ui_snapshots', None)
         if snaps is None:
             raise QueryRefused(f'{name}: the core keeps no snapshots')
-        return snaps.get(name)[1]
+        return _for(origin, snaps.get(name)[1])
     if q.slow:
         return _run_slow(core, origin, rec, q, args)
     if threading.current_thread() is getattr(core, 'ui_tasker_thread', None):
@@ -408,12 +420,17 @@ def _sized(name, value):
     return value
 
 
+def _for(origin, value):
+    """ 421: what a network client gets - secret and address values redacted (leaks.redact_result); local as it is """
+    return value if origin == 'local' else leaks.redact_result(value)
+
+
 def _answer(origin, label, fnc):
-    """ plain copy of the answer; for 'net' a general error text (S1) """
+    """ plain copy of the answer; for 'net' redacted (421) and a general error text (S1) """
     if origin == 'local':
         return plain(fnc())
     try:
-        return plain(fnc())
+        return leaks.redact_result(plain(fnc()))
     except JobFailed:
         raise
     except Exception as ex:

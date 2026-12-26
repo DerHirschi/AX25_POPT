@@ -91,7 +91,8 @@ def attach(events, cfg=None):
     return detach
 
 
-@query('cfg.get', role='admin', args={'area': str})
+@query('cfg.get', role='admin', args={'area': str},
+       secret_result=True)       # 421: the passwords of the area - not to the network (until secret_read)
 def _cfg_get(core, area):
     """ one area of the main config: {'area', 'version', 'value'} (deep copy). The GUI's own areas (Art H,
     cfg_mirror.GUI_AREAS) never cross the facade: they live on the GUI's computer """

@@ -454,7 +454,8 @@ def _rights_manager(core):
     return PRPRightsManager(SimpleNamespace(userDB=core.get_userDB()))
 
 
-@query('userdb.access', role='admin', args={'call': str}, local_only=True)
+@query('userdb.access', role='admin', args={'call': str}, local_only=True,
+       secret_result=True)       # 421: the SYS password in clear - not to the network (until secret_read)
 def _access(core, call):
     """ what the rights tab shows for call: inherited (level, custom or None, from_base: the base call has own
         rights), auth_password (the SYS login password, shown to the sysop as before), prp_set (N169: a PRP

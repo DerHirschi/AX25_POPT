@@ -26,6 +26,13 @@ sind die JSON-Drahtform aus `core/ui_port/wire.py`; Fehler kommen als `{"error":
   mit einem Einmal-Ticket. Nie in einer URL, nie im Log, nie auf der Platte der GUI.
 - Über das Netz gilt nie „lokal“, auch nicht über Loopback oder einen SSH-Tunnel. Was nur lokal ist, steht in einer
   Tabelle im Kern; Unbekanntes wird abgelehnt. Wirft eine Prüfung, wird abgelehnt.
+- Geheimnisse in Antworten (R69, SECURITY>KOORDINATION-421): Jede Antwort an einen Netz-Client läuft durch
+  `leaks.redact_result`, ob Befehlsergebnis, Query oder Momentaufnahme. Werte unter Geheimnis- und Adressschlüsseln
+  werden zu `***`; ja/nein und leer bleiben stehen.
+- Ist die Antwort selbst das Geheimnis, trägt der Name `secret_result` und wird vom Netz abgelehnt, bevor er läuft:
+  `udbsync.key_new`, `bbs.fwdneg_code`, `converse.console`, `userdb.access`, `cfg.get`.
+- Das ist ein Übergang bis `secret_read` (§8, offener Schritt S4), keine Dauerregel: Danach sieht ein Fern-admin,
+  was die lokale GUI sieht, mit Schalter, Warnung und Audit (N172/N173).
 - Ohne Warten (R68): `snapshot_versions(names)` liest die Versionen mehrerer Momentaufnahmen auf einmal (§5.1b),
   `call_async` sendet Befehle wie `query_async` mit Ticket und `done` im `poll()` (§5.2b). Keine neue Drahtform,
   keine neuen Rechte.
@@ -531,6 +538,29 @@ class back (`wire.error_from_wire`), an unknown class becomes `RuntimeError`.
   Always local: Security as a whole, `allow_plain`, the `gui` listener's address, TLS and switch, admin of rights and
   accounts, "remote off"/`remote_lock`. Never at all (N51): shell, reboot, file browser.
 - Events: `KIND_ROLE` allow-list, `LOCAL_KINDS` never over the net, `snapshot_changed` as in §6.1.
+- **Secrets in answers** (R69, SECURITY>KOORDINATION-421 MUSS; `leaks.py`, `commands.py`, `queries.py`):
+  - every answer to a network client, for any role, goes through `leaks.redact_result`: command results
+    (`result=True`, also in `job_done.result`), job, slow and asynchronous queries, snapshots. The value under a
+    secret or address key (`leaks.SECRET_KEY`, `leaks.ADDR_KEY`) becomes `leaks.REDACTED` (`'***'`); a bool or
+    `null` there stays (`pw_set`, `prp_set`, `with_secrets` say whether, never what). Local answers are unchanged;
+    the audit keeps `leaks.redact`.
+  - `secret_result=True` on `@command`/`@query`/`@snapshot`: the answer **is** the secret, without a key the redact
+    would find. For `net` it is refused in the check, **before** the handler runs (slow queries before
+    `jobs.submit`): `udbsync.key_new` would otherwise replace the partner's key and drop the new one. Refused also
+    for admin; `snapshot_versions` leaves such a snapshot out. Marked today: `udbsync.key_new` (the key),
+    `bbs.fwdneg_code` (one-time code), `converse.console` (free host answer, users' addresses), `userdb.access`
+    (SYS password in clear), `cfg.get` (the area's passwords).
+  - DEV-Core (KOORDINATION>CORE-135): `cfg.set`/`cfg.set_many` from `net` take a value equal to `leaks.REDACTED`
+    as unchanged, also nested - a client never writes the mark back as a password. Required before `cfg.*` opens
+    to the network. The core puts its own value in the place of each mark: in dicts by key, in lists by position
+    (only at the same length); a mark without such a place refuses the whole write (`RedactedLeft`).
+    Limit: a client that reorders a list with secrets at the same length moves the values by position - a remote
+    editor of such lists sends real values or does not move the entry.
+  - **Open step S4 (N172/N173, not a lasting rule):** the redact of addresses for admin and the refusal of
+    `secret_result` are the fail-closed transition until `secret_read` exists (SKIZZE_FERN_ADMIN_TRANSPORT §3–§5:
+    audit `secret_read` with area and field, never the value; at most 30 per login and hour; step-up per
+    `gui.step_up`; answer marked `secret: true`, never cached or logged by the client). Then a remote admin sees
+    what the local GUI sees - secrets and addresses - with switch, warning and audit.
 - `viewer` reads (also QSO texts, user question 5) but never sends over radio and never writes.
 
 ## 9. Security summary (verbindlich: SKIZZE_FERN_GUI §9.1)

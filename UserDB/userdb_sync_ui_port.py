@@ -156,7 +156,8 @@ def _partner_remove(core, call):
     _audit('partner_remove', call, reviews=dropped)
 
 
-@command('udbsync.key_new', role='admin', local_only=True, slow=True, result=True, args={'call': str})
+@command('udbsync.key_new', role='admin', local_only=True, slow=True, result=True, args={'call': str},
+         secret_result=True)     # 421: the key itself - never to the network (until secret_read)
 def _key_new(core, call):
     """ a new random key for the partner: {key} - shown once to be given to the partner's sysop outside the radio """
     call = _call(call)
