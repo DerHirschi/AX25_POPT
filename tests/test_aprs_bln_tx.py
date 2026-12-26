@@ -185,6 +185,34 @@ class TestResetIsReportedA5(unittest.TestCase):
             self.assertIn('aprs_bln_tx', normalize_cfg({'aprs_bln_tx': [dict(good, **bad)]})[1], bad)
 
 
+class TestShimsNotUsedA7(unittest.TestCase):
+    def test_no_module_outside_tests_imports_the_shims(self):
+        """ SPEC_CODE_ABGLEICH_R66 A7: BulletinScheduler, set_cfg and bln_user_* are spec-test shims only """
+        import os
+        import re
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        names = r'BulletinScheduler|set_cfg|bln_user_(start|stop|delete|list)|_shim_service'
+        pat = re.compile(r'aprs_bln_tx\.(' + names + r')\b|from\s+ax25aprs(\.aprs_bln_tx|\s+import\s+aprs_bln_tx)')
+        bad = []
+        for top, dirs, files in os.walk(root):
+            dirs[:] = [d for d in dirs if d not in ('tests', 'data', '.git', '__pycache__', 'venv', '.venv')]
+            for name in files:
+                path = os.path.join(top, name)
+                if not name.endswith('.py') or path.endswith(os.path.join('ax25aprs', 'aprs_bln_tx.py')):
+                    continue
+                with open(path, encoding='utf-8', errors='replace') as f:
+                    for no, text in enumerate(f, 1):
+                        if pat.search(text) and re.search(names, text):
+                            bad.append(f'{os.path.relpath(path, root)}:{no}')
+        self.assertEqual(bad, [])
+
+    def test_the_shim_runs_bln_service(self):
+        """ counter-check: the shim sends through BlnService (one rule set) """
+        from ax25aprs import aprs_bln_core, aprs_bln_tx
+        sched = aprs_bln_tx.BulletinScheduler({'aprs_bln_tx_active': True, 'ais_call': 'MD1XYZ'}, None, lambda: 0.0)
+        self.assertIsInstance(sched._svc, aprs_bln_core.BlnService)
+
+
 if __name__ == '__main__':
     unittest.main()
 

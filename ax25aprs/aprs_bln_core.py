@@ -62,8 +62,12 @@ def _log_event(why: str, line: dict, conn_typ: str = '', port=''):
 
 
 class BlnService:
-    def __init__(self, station, clock=time.time, mono=time.monotonic):
+    def __init__(self, station, clock=time.time, mono=time.monotonic, cfg_obj=None, locked=None, runtime=None,
+                 path_of=None):
+        """ cfg_obj, locked, runtime (get, put), path_of: only for the spec-test shims in aprs_bln_tx; the station
+        passes none of them (POPT_CFG, the remote lock, aprs_runtime, msg_default_path) """
         self._station = station
+        self._cfg_obj, self._locked_fn, self._runtime, self._path_of = cfg_obj, locked, runtime, path_of
         self._clock, self._mono = clock, mono
         self._lock = threading.RLock()
         self._sched = BlnScheduler()
@@ -75,10 +79,16 @@ class BlnService:
         self._dirty = False             # state changed outside the user functions (sysop start times)
 
     # ---------------------------------------------------------------- config and state
+    def _c(self):
+        return self._cfg_obj if self._cfg_obj is not None else _cfg()
+
+    def _locked(self) -> bool:
+        return (self._locked_fn or _remote_locked)()
+
     def cfg(self) -> dict:
         raw = {}
         try:
-            raw = dict(_cfg().get_CFG_aprs_ais() or {})
+            raw = dict(self._c().get_CFG_aprs_ais() or {})
         except Exception as ex:     # noqa: BLE001
             log_throttled(logger, logging.ERROR, ('bln_cfg', type(ex).__name__), f"APRS-BLN: config not readable: {ex!r}")
         clean, bad = normalize_cfg(raw)
@@ -95,14 +105,18 @@ class BlnService:
             return
         self._loaded = True
         try:
-            from ax25aprs.aprs_runtime import get_runtime
+            get_runtime = self._runtime[0] if self._runtime else None
+            if get_runtime is None:
+                from ax25aprs.aprs_runtime import get_runtime
             self._state = users.clean_state(get_runtime(STATE_KEY, {}))
         except Exception as ex:     # noqa: BLE001 - no store (tests, start): empty state
             logger.warning(f"APRS-BLN: runtime state not readable: {ex!r}")
 
     def _store(self):
         try:
-            from ax25aprs.aprs_runtime import put_if_changed
+            put_if_changed = self._runtime[1] if self._runtime else None
+            if put_if_changed is None:
+                from ax25aprs.aprs_runtime import put_if_changed
             put_if_changed(**{STATE_KEY: self._state})
         except Exception as ex:     # noqa: BLE001
             log_throttled(logger, logging.WARNING, ('bln_store', type(ex).__name__),
@@ -111,15 +125,15 @@ class BlnService:
     def own_calls(self) -> list:
         calls = []
         try:
-            calls += [str(c) for c in _cfg().get_stat_CFG_keys()]
-            calls.append(str(_cfg().get_CFG_aprs_ais().get('ais_call', '') or ''))
+            calls += [str(c) for c in self._c().get_stat_CFG_keys()]
+            calls.append(str(self._c().get_CFG_aprs_ais().get('ais_call', '') or ''))
         except Exception:           # noqa: BLE001 - config not readable: the calls found so far (the tick logs it)
             calls = calls or []
         return [c.upper() for c in calls if c]
 
     def _beacon_on(self) -> bool:
         try:
-            return bool(_cfg().get_guiPARM_main_param_by_key('gui_cfg_beacon'))
+            return bool(self._c().get_guiPARM_main_param_by_key('gui_cfg_beacon'))
         except Exception:           # noqa: BLE001 - unknown: off
             return False
 
@@ -211,7 +225,7 @@ class BlnService:
         stopped = users.drop_port(self._state, cfg['aprs_bln_user_ports'], now)
         changed = changed or bool(stopped)
         running = cfg['aprs_bln_tx_active'] and self._beacon_on()
-        user_ok = running and cfg['aprs_bln_user_tx'] and not _remote_locked()
+        user_ok = running and cfg['aprs_bln_user_tx'] and not self._locked()
         lines = self._lines(cfg, now, user_ok)
         if not running:
             self._running = False
@@ -221,7 +235,7 @@ class BlnService:
                 self._running = True
             elif user_ok and self._user_ok is False:      # A6: remote lock over or user TX on again
                 self._sched.spread({k: v for k, v in lines.items() if k[0] == 'U'}, now)
-            sysop_call = str(_cfg().get_CFG_aprs_ais().get('ais_call', '') or '').upper()
+            sysop_call = str(self._c().get_CFG_aprs_ais().get('ais_call', '') or '').upper()
             for key, port in self._sched.tick(lines, now, mono):
                 self._send(key, port, lines[key]['line'], sysop_call)
         self._user_ok = bool(user_ok)
@@ -238,7 +252,9 @@ class BlnService:
             log_throttled(logger, logging.WARNING, ('bln_nocall', from_call[:12]),
                           f"APRS-BLN: no valid source call, bulletin BLN{line['id']}{line['group']} not sent")
             return False
-        from ax25aprs.aprs_msg_store import msg_default_path
+        msg_default_path = self._path_of
+        if msg_default_path is None:
+            from ax25aprs.aprs_msg_store import msg_default_path
         path = tx_path(msg_default_path(port), line.get('via', '') if user else '')
         pack = {'from': from_call, 'to': APRS_SW_ID, 'port_id': str(port), 'tx_port': port, 'path': path,
                 'raw_message_text': info_field(line['id'], line['group'], line['text']),
@@ -279,7 +295,7 @@ class BlnService:
     # ---------------------------------------------------------------- user interface (CLI)
     def user_refusal(self, call, proven: bool) -> str:
         cfg = self.cfg()
-        locked = not self._beacon_on() or _remote_locked()
+        locked = not self._beacon_on() or self._locked()
         return users.sender_refusal(call, proven, cfg, self.own_calls(), locked)
 
     def user_ports(self, ports_ok) -> list:
@@ -402,7 +418,7 @@ class BlnService:
     # ---------------------------------------------------------------- sysop lines in the config
     def _write_sysop(self, change):
         """ change(lines) -> new lines, under the config lock (read, change, write) """
-        cfg_obj = _cfg()
+        cfg_obj = self._c()
         lock = getattr(cfg_obj, '_cfg_lock', None) or threading.RLock()
         with lock:
             data = cfg_obj.get_CFG_aprs_ais()

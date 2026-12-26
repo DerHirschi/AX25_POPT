@@ -12,6 +12,7 @@ time.monotonic()). Python >= 3.8, standard library only.
     BlnScheduler                 4.2: queue per port, 30 s spacing, 30 per rolling hour, no catch-up,
                                  start hold 120 s and spreading over 600 s
 """
+import copy
 import random
 import re
 
@@ -396,89 +397,151 @@ def build_frame(line: dict, port_id, station_call: str = '', aprs_cfg=None) -> d
             'info': info_field(bid, group, text)}
 
 
-def _valid_source(call: str) -> bool:
-    base = str(call or '').upper().split('-')[0]
-    return bool(re.fullmatch(r'[A-Z0-9]{1,6}', base)) and base != 'NOCALL' and any(c.isdigit() for c in base) \
-        and any(c.isalpha() for c in base)
+# ---------------------------------------------------------------- spec-test shims (A7)
+# ONLY for tests/test_proto_aprs_bulletins.py (DEV-Testwache): the program never calls BulletinScheduler, set_cfg
+# or bln_user_*; tests/test_aprs_bln_tx.TestShimsNotUsedA7 guards that. They are thin hulls around
+# aprs_bln_core.BlnService with the config as a plain dict, so the spec tests run the rules of the station.
+# After the RC they move to tests/ (Ideenliste).
+
+class _DictCfg:
+    """ the config object BlnService reads, over a live dict (the 7.1 keys, ais_call, gui_cfg_beacon) """
+    def __init__(self, data):
+        self.data = data
+
+    def get_CFG_aprs_ais(self):
+        return self.data
+
+    def set_CFG_aprs_ais(self, data):
+        if data is not self.data:
+            self.data.clear()
+            self.data.update(data)
+
+    def get_stat_CFG_keys(self):
+        return []
+
+    def get_guiPARM_main_param_by_key(self, key):
+        return self.data.get(key, True) is True if key == 'gui_cfg_beacon' else None
+
+
+class _ShimStation:
+    """ the station of BlnService: RF ports = the ports named in the config; a frame goes to send(port, frame) """
+    def __init__(self, cfg, send):
+        self._cfg, self._send = cfg, send
+        self.sent = []
+        self._port_handler = self
+
+    def get_all_ports(self):
+        ports = set(p for p in self._cfg.get('aprs_bln_user_ports', []) or [] if isinstance(p, int))
+        for line in self._cfg.get('aprs_bln_tx', []) or []:
+            if isinstance(line, dict) and isinstance(line.get('ports'), (list, tuple)):
+                ports |= {p for p in line['ports'] if isinstance(p, int) and not isinstance(p, bool)}
+        return ports
+
+    def send_APRS_as_UI(self, pack):
+        frame = {'src': pack['from'], 'dest': pack['to'], 'path': list(pack['path']),
+                 'info': pack['raw_message_text']}
+        ok = bool(self._send(pack['tx_port'], frame)) if self._send else True
+        if ok:
+            self.sent.append((pack, frame))
+        return ok
+
+
+def _shim_service(cfg: dict, send, clock):
+    from ax25aprs.aprs_bln_core import BlnService, STATE_KEY
+    store = {}
+    station = _ShimStation(cfg, send)
+    svc = BlnService(station, clock=clock, mono=clock, cfg_obj=_DictCfg(cfg),
+                     locked=lambda: cfg.get('remote_lock') is True,
+                     runtime=(lambda key, default=None: copy.deepcopy(store.get(key, default)),
+                              lambda **kv: store.update(copy.deepcopy(kv)) or True),
+                     path_of=lambda port, aprs_cfg=None: list(cfg.get('msg_default_path', ['WIDE1-1'])))
+    return svc, station, store, STATE_KEY
 
 
 class BulletinScheduler:
-    """ the sysop lines of a config on a clock: BulletinScheduler(cfg, send, clock); send(port_id, frame) -> bool.
+    """ spec-test shim (see above): BulletinScheduler(cfg, send, clock); send(port_id, frame) -> bool.
     cfg keys besides 7.1: ais_call (source), gui_cfg_beacon (off: nothing), remote_lock (stops user lines, Q1).
     .cfg is the live dict (a change counts at the next tick). """
 
     def __init__(self, cfg, send, clock):
         self.cfg = cfg
-        self._send, self._clock = send, clock
-        self._sched = BlnScheduler()
-        self._lines = {}            # key -> line dict (id, group, text, ports, interval_min, duration_min, started, active)
-        self._running = False
-        self._mono0 = None
+        self._clock = clock
+        self._svc, self._station, store, key = _shim_service(cfg, send, clock)
+        sysop = {}
         for line in normalize_cfg(cfg)[0]['aprs_bln_tx']:
-            self.add(line, started=line.get('started'), active=line['active'])
+            if line['active'] and 'started' in line:
+                sysop[f"{line['id']}|{line['group']}"] = {'started': line['started'], 'text': line['text']}
+        store[key] = {'lines': [], 'counters': {}, 'sysop': sysop}
+
+    def _state(self):
+        self._svc._load()
+        return self._svc._state.setdefault('sysop', {})
 
     def add(self, line: dict, started=None, active=True):
         item = normalize_line(dict(line, active=active))
         if item is None:
             raise BlnError('invalid line')
-        key = ('S', item['id'], item['group'])
-        item['started'] = float(started) if started is not None else self._clock()
-        self._lines[key] = item
-        return key
+        item.pop('started', None)
+
+        def change(lines):
+            return [ln for ln in lines if (ln['id'], ln['group']) != (item['id'], item['group'])] + [item]
+        self._svc._write_sysop(change)
+        if active:
+            self._state()[f"{item['id']}|{item['group']}"] = {
+                'started': float(started) if started is not None else self._clock(), 'text': item['text']}
+        return 'S', item['id'], item['group']
 
     def change(self, key, text):
-        line = self._lines[key]
-        line['text'] = check_text(text)
-        self._sched.due_now(key, self._clock())
+        text = check_text(text)
+
+        def change(lines):
+            for ln in lines:
+                if (ln['id'], ln['group']) == key[1:]:
+                    ln['text'] = text
+            return lines
+        self._svc._write_sysop(change)
 
     def stop(self, key):
-        self._lines[key]['active'] = False
-        self._sched.forget(key)
+        self._svc.sysop_line_active(key[1] + key[2], False)
 
     def delete(self, key) -> bool:
-        line = self._lines.get(key)
-        if line is None or line['active']:
+        try:
+            self._svc.sysop_line_delete(key[1] + key[2])
+        except BlnError:
             return False
-        del self._lines[key]
         return True
 
     def lines(self) -> list:
-        return [dict(line) for line in self._lines.values()]
+        sysop = self._state()
+        out = []
+        for line in normalize_cfg(self.cfg)[0]['aprs_bln_tx']:
+            entry = sysop.get(f"{line['id']}|{line['group']}")
+            if entry is not None:
+                line['started'] = entry['started']
+            out.append(line)
+        return out
 
     def tick(self):
-        now = self._clock()
-        mono = now                  # the fake clock of the tests is both; BlnService uses time.monotonic
-        cfg = normalize_cfg(self.cfg)[0]
-        on = cfg['aprs_bln_tx_active'] and self.cfg.get('gui_cfg_beacon', True) is True
-        source = str(self.cfg.get('ais_call', '') or '')
-        active = {key: {'ports': [p for p in ln['ports'] if str(p) not in INET_PORT_IDS],
-                        'interval_s': ln['interval_min'] * 60, 'until': ln['started'] + ln['duration_min'] * 60}
-                  for key, ln in self._lines.items() if ln['active']}
-        if not on:
-            self._running = False
-            return []
-        if not self._running:
-            self._sched.restart(active, now, mono)
-            self._running = True
-        sent = []
-        for key, port in self._sched.tick(active, now, mono):
-            if not _valid_source(source):
-                continue
-            frame = build_frame(self._lines[key], port, station_call=source,
-                                aprs_cfg={'msg_default_path': self.cfg.get('msg_default_path', ['WIDE1-1'])})
-            if self._send(port, frame):
-                sent.append((key, port))
-        return sent
+        """ -> [(key, port)] sent in this tick """
+        start = len(self._station.sent)
+        self._svc.task()
+        out = []
+        for pack, _frame in self._station.sent[start:]:
+            bid, group = pack['raw_message_text'][4], pack['raw_message_text'][5:10].strip()
+            key = ('U', pack['from'], bid, group) if pack['digi'] else ('S', bid, group)
+            out.append((key, pack['tx_port']))
+        return out
 
 
-# ---------------------------------------------------------------- core functions of 7.3 (module state, tests)
-_core = {'cfg': None, 'state': None}
+# ---------------------------------------------------------------- core functions of 7.3 (spec-test shims)
+_core = {'cfg': None, 'svc': None, 'now': None}
 
 
 def set_cfg(cfg):
     """ the config these functions check against (a live dict); the user state starts empty """
-    from ax25aprs import aprs_bln_users as users
-    _core['cfg'], _core['state'] = cfg, users.new_state()
+    import time as _time
+    _core['cfg'] = cfg
+    _core['svc'] = _shim_service(cfg, None, lambda: _core['now'] if _core['now'] is not None else _time.time())[0]
 
 
 def log_bln_user(why: str, call: str, bid: str, group: str, **info):
@@ -488,12 +551,10 @@ def log_bln_user(why: str, call: str, bid: str, group: str, **info):
         ' · '.join(f"{k} {str(v)[:67]}" for k, v in sorted(info.items())))
 
 
-def _core_state():
-    from ax25aprs import aprs_bln_users as users
-    if _core['state'] is None:
-        _core['state'] = users.new_state()
-    cfg = _core['cfg'] if isinstance(_core['cfg'], dict) else {}
-    return users, cfg, normalize_cfg(cfg)[0], _core['state']
+def _svc():
+    if _core['svc'] is None:
+        set_cfg({})
+    return _core['svc']
 
 
 def _conn_proven(conn) -> bool:
@@ -503,65 +564,42 @@ def _conn_proven(conn) -> bool:
         return False
 
 
+def _with_now(now, fn, action, call, bid, group) -> str:
+    """ run fn at 'now'; '' or the reason; the log hook of the spec tests (B19) gets each action, never a text """
+    from ax25aprs.aprs_bln_users import base_call
+    _core['now'] = now
+    try:
+        fn()
+        log_bln_user(action, base_call(call), bid, group)
+        return ''
+    except BlnError as ex:
+        log_bln_user('refused', base_call(call), bid, group, reason=str(ex))
+        return str(ex)
+    finally:
+        _core['now'] = None
+
+
 def bln_user_start(call, bid, group, text, ports, hours, conn, now=None) -> str:
-    """ '' or a reason key (aprs_bln_users.R_*); every check of 6.3 / 6.4 """
-    import time as _time
-    users, raw, cfg, state = _core_state()
-    own = [str(raw.get('ais_call', '') or '')]
-    why = users.sender_refusal(call, _conn_proven(conn), cfg, own,
-                               locked=raw.get('gui_cfg_beacon', True) is not True or raw.get('remote_lock') is True)
-    if not why:
-        wanted = cfg['aprs_bln_user_ports'] if ports is None else [p for p in ports if p in cfg['aprs_bln_user_ports']]
-        ok_ports = []
-        for port in wanted:
-            try:
-                if conn.user_may_send(port):
-                    ok_ports.append(port)
-            except Exception:       # noqa: BLE001 - a failing check leaves the port out
-                continue
-        try:
-            status, _line = users.start(state, call, bid, group, text, ok_ports,
-                                        str(raw.get('ais_call', '') or ''), _time.time() if now is None else now, hours)
-            log_bln_user(status, users.base_call(call), bid, group, text=text)
-            return ''
-        except BlnError as ex:
-            why = str(ex)
-    log_bln_user('refused', users.base_call(call), bid, group, reason=why)
-    return why
+    """ '' or a reason key (aprs_bln_users.R_*); every check of 6.3 / 6.4, in BlnService """
+    svc = _svc()
+
+    def ports_ok(port):
+        return (ports is None or port in ports) and conn.user_may_send(port) is True
+    via = str(_core['cfg'].get('ais_call', '') or '')
+    return _with_now(now, lambda: svc.user_start(call, bid, group, text, _conn_proven(conn), ports_ok, via, hours),
+                     'start', call, bid, group)
 
 
 def bln_user_stop(call, bid, group, conn, now=None) -> str:
-    import time as _time
-    users, _raw, _cfg, state = _core_state()
-    if not _conn_proven(conn):
-        why = users.R_UNPROVEN
-    else:
-        try:
-            users.stop(state, call, bid, group, _time.time() if now is None else now)
-            log_bln_user('stop', users.base_call(call), bid, group)
-            return ''
-        except BlnError as ex:
-            why = str(ex)
-    log_bln_user('refused', users.base_call(call), bid, group, reason=why)
-    return why
+    svc = _svc()
+    return _with_now(now, lambda: svc.user_stop(call, bid, group, _conn_proven(conn)), 'stop', call, bid, group)
 
 
 def bln_user_delete(call, bid, group, conn) -> str:
-    users, _raw, _cfg, state = _core_state()
-    if not _conn_proven(conn):
-        why = users.R_UNPROVEN
-    else:
-        try:
-            users.delete(state, call, bid, group)
-            log_bln_user('delete', users.base_call(call), bid, group)
-            return ''
-        except BlnError as ex:
-            why = str(ex)
-    log_bln_user('refused', users.base_call(call), bid, group, reason=why)
-    return why
+    svc = _svc()
+    return _with_now(None, lambda: svc.user_delete(call, bid, group, _conn_proven(conn)), 'delete', call, bid,
+                     group)
 
 
 def bln_user_list(call) -> list:
-    users, _raw, _cfg, state = _core_state()
-    base = users.base_call(call)
-    return [dict(line) for line in state['lines'] if line['call'] == base]
+    return _svc().user_list(call)
