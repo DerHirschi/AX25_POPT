@@ -64,9 +64,10 @@ class UiDigi(unittest.TestCase):
             p = mock.patch.object(ax25Digi.AX25DigiConnection, name, fn, create=True)
             p.start()
             self.addCleanup(p.stop)
-        lt = getattr(ax25Digi, 'log_throttled', None)
-        if lt is not None and hasattr(lt, 'cache_clear'):
-            lt.cache_clear()
+        from cfg import log_helpers                 # a fresh global log throttle (keys per digi call)
+        p = mock.patch.object(log_helpers, '_THROTTLE', type(log_helpers._THROTTLE)())
+        p.start()
+        self.addCleanup(p.stop)
 
     def test_one_character_sender_goes_out(self):
         self.d._UI_digi(heard(b'A'))
