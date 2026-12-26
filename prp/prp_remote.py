@@ -552,7 +552,9 @@ class PRPremote:
             # SECURITY condition 25.12.): the handshake only, a login is the user's own step
             self.no_auto_login_once = False
             return False
-        if self._prp_auth.is_authenticated(self._to_call_str):
+        # R66 bug hunt: our login there (remote login_ok), not the peer's login here (own login_ok): a peer
+        # that logged in here first must not keep us from logging in there
+        if self._state_manager.get_remote('login_ok'):
             return False
         if not self._rights.get_prp_auto_login(self._to_call_str):
             return False
