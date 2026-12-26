@@ -2651,7 +2651,13 @@ class AX25Conn:
         logger.debug(f"end_connection: {self.uid}")
         self._bbsFwd_disc()
         self.ft_discard = None
-        ft_link_end(self)       # the transfer and the queue end (history, FT log, UDB gate), ft_obj None
+        try:
+            ft_link_end(self)   # the transfer and the queue end (history, FT log, UDB gate), ft_obj None
+        except Exception as ex:
+            # never costs the end of the link (Core R67): link_disco, T1 and vr/vs below must run
+            logger.error(f"end_connection {self.uid}: ending the file transfer failed: {ex!r}", exc_info=True)
+            self.ft_obj = None
+            self.ft_queue = []
         self.link_disco(reconnect=reconn)
         self.set_T1()
         self.vr  = 0

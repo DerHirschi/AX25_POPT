@@ -120,6 +120,23 @@ class TestLinkEndsMidTransfer(unittest.TestCase):
         ft.ft_end.assert_called_once_with()
         self.assertIsNone(conn.ft_obj)
 
+    def test_a_broken_transfer_never_costs_the_end_of_the_link(self):
+        """ Core R67: an exception in the FT end must not skip link_disco, T1 and vr/vs """
+        class Broken:
+            @property
+            def done(self):
+                raise RuntimeError('broken')
+        conn = _link(Broken(), ['not a job'])
+        conn.uid = 'MD1TX:MD2RX'
+        conn.vr = conn.vs = 5
+        with self.assertLogs(level='ERROR'):
+            AX25Conn.end_connection(conn, reconn=False)
+        conn.link_disco.assert_called_once_with(reconnect=False)
+        conn.set_T1.assert_called_once_with()
+        self.assertEqual((conn.vr, conn.vs), (0, 0))
+        self.assertIsNone(conn.ft_obj)
+        self.assertEqual(conn.ft_queue, [])
+
     def test_protocol_list_is_complete(self):
         """ a new protocol in FT_MODES needs its line here ('Text' has no receiver of its own) """
         self.assertEqual(set(FT_MODES) - {'Text'}, set(PROTOS))
