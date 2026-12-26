@@ -1427,6 +1427,10 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "web.gui_listener"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "web.mail_body"
     },
     {
