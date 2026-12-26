@@ -206,6 +206,40 @@ class TestUserLines(_Page):
         self.assertIn('2', page.more_var.get())
 
 
+class TestRealClosedClient(_TkCase):
+    """ KOORDINATION 26.12. (GUI-2>RECHTE-10): a real LocalClient of the core port, open and then closed;
+    core_ok and the query are not mocked """
+    def setUp(self):
+        super().setUp()
+        import ax25aprs.aprs_ui_port  # noqa: F401  (registers aprs.bln_tx_list)
+        from core.ui_port.client import LocalClient
+        from test_aprs_ui_port import FakeAis, _core
+        self.root_win.cfg = {}
+        self.patch(f'{MOD}.messagebox.showwarning')
+        self.patch(f'{MOD}.radio_cfg_ids', return_value=[1, 2])
+        import threading
+        from test_ui_port_s2_facade import tasker_round
+        core = _core(FakeAis())
+        self.addCleanup(core.ui_jobs.stop, 2.0)
+        tasker_round(core)                              # this thread is the core's tasker: queries answer at once
+        core.ui_tasker_thread = threading.current_thread()
+        self.client = LocalClient(core)
+        holder = mock.Mock(spec=['ui_client'], ui_client=self.client)
+        self.patch(f'{MOD}.aprs_ui.main_gui', return_value=holder)
+
+    def test_closed_client_shows_no_core(self):
+        from gui.aprs.guiAPRS_Settings.guiAPRS_Settings_BlnTx import APRSblnTxSettings
+        page = APRSblnTxSettings(self.root, self.root_win)
+        self.assertTrue(page.core_ok())
+        self.assertEqual(page.more_var.get(), '')               # counter-check: open client, live core, no lines
+        self.client.close()
+        page.refresh_users()
+        self.assertTrue(page.core_ok())                         # the closed client is still a client ...
+        self.assertEqual(page.more_var.get(), page._s('bt_no_core'))     # ... the page says no core
+        self.assertIn('disabled', page._stop_btn.state())
+        self.assertEqual(page.user_action('stop'), 0)
+
+
 class TestRegistered(unittest.TestCase):
     def test_in_the_settings_window_and_eleven_languages(self):
         import inspect
