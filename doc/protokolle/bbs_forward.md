@@ -850,6 +850,12 @@ slow radio path, the hub is reached over AXIP) would see its PNs move. Therefore
   and sends the sysop one PN (`bbs_spn_t_route_changed`, station language, 3.15 rules for subjects). Remembered per
   pair (P, X) across restarts (BBS config `pn_route_change_noted`, at most 50 pairs, the oldest dropped), so the
   sysop hears it once, not per mail.
+- **Daily cap (SECURITY>BBS-63, R68):** at most 5 such notes (WARNING + sysop PN) per calendar day, counted across
+  restarts (BBS config `pn_route_change_day` = [date, count]). A pair over the cap is not noted, so it is told on a
+  later day; instead one throttled log line gives the number of pairs not told today. Reason: a foreign station
+  could push pairs out of the 50 list in turn with changing @ addresses and so cause one sysop PN per mail.
+  `pn_route_change_noted` and `pn_route_change_day` are state of this station (local only: not exported, not
+  imported, not written remotely or by a settings copy).
 - **Changelog** (user part): "PNs to a forward partner go to it directly now, also when an earlier partner has a
   matching H rule; see the log / sysop PN on the first such mail."
 - route_why (3.8): an earlier partner whose H rule matched but lost gets the new trace reason `h_after_named`
