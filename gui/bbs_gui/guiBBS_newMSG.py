@@ -371,6 +371,11 @@ class BBS_newMSG(tk.Toplevel):
         if off:
             self._attach_btn.state(['disabled'])
         self._add_tip(self._attach_btn, self._getTabStr(off) if off else '')
+        from gui.gui_classes.guiCL_tooltip import HelpButton
+        from gui.msgcenter.attach_model import HELP_TOPIC
+        from gui.msgcenter.signature_win import help_text
+        HelpButton(root_frame, help_text(POPT_CFG.get_guiCFG_language(), HELP_TOPIC),
+                   title=self._getTabStr('mc_att_title')).pack(side=tk.LEFT, expand=False)
         ttk.Button(root_frame,
                   text=self._getTabStr('discard'),
                   command=self._btn_delete_all

@@ -1,0 +1,19 @@
+# PoPT help (attachments, nl) - lines <= 79 chars, see data/help/README.txt
+@short Bestanden als 7PLUS-mails verzenden en ontvangen
+Verzenden: in het venster "Nieuwe PR-Mail" de knop "Bijlage ...". Tot 32
+bestanden van de PoPT-computer; meerdere gaan als één ZIP-bestand. De regel
+onder het onderwerp toont namen, grootte en het geschatte aantal delen (één
+mail per deel, ca. 9,8 kB tekst). "Versturen" stuurt eerst de tekst, dan de
+delen; het onderwerp staat voor elk deel. De CC-kopie gaat zonder bestanden.
+Wordt de bijlage geweigerd, dan blijft het venster open en stuurt "Versturen"
+alleen nog de bijlage. Concepten en sjablonen bewaren geen bestanden. Grenzen:
+hoogstens 512 KB en 255 delen per zending. Bulletins met bestanden alleen als
+de sysop ze in de BBS-instellingen toestaat (eigen grootte- en daggrens). Bij
+1200 Bd duurt een groot bestand uren. Ontvangen: menu PMS/BBS "Ontvangen
+bestanden" of "Bestanden ..." in het berichtencentrum. Boven de complete
+bestanden (bij ZIP de uitgepakte namen eronder), onder de onvolledige met
+ontbrekende delen en vervaldatum. "Opslaan als ..." kopieert een bestand naar
+een plek naar keuze, "Map tonen" opent de map. Geen "Openen": ontvangen
+bestanden komen van vreemde stations en kunnen programma's zijn. PoPT start ze
+nooit; controleer ze zelf voor u ze opent. Via het netwerk (GUI op afstand)
+werken bijlagen niet: de bestanden staan op de PoPT-computer.

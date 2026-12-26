@@ -1,0 +1,18 @@
+# PoPT help (attachments, en) - lines <= 79 chars, see data/help/README.txt
+@short Send and receive files as 7PLUS mails
+Sending: in the window "New PR-Mail" the button "Attachment ...". Up to 32
+files of the PoPT computer; several go as one ZIP file. The line below the
+subject shows names, size and the rough number of parts (one mail per part,
+about 9.8 kB of text). "Send" sends the text first, then the parts; the subject
+comes before each part. The CC copy goes without files. If the attachment is
+refused, the window stays open and "Send" sends only the attachment. Drafts and
+templates keep no files. Limits: at most 512 KB and 255 parts per sending.
+Bulletins with files only if the sysop allows them in the BBS settings (own
+size and day limit). At 1200 Bd a big file takes hours. Receiving: menu PMS/BBS
+"Received files" or "Files ..." in the message center. At the top the complete
+files (for a ZIP the unpacked names below it), below the incomplete ones with
+missing parts and expiry. "Save as ..." copies a file to a place you choose,
+"Show folder" opens the folder they are kept in. No "Open": received files come
+from other stations and can be programs. PoPT never starts them; check them
+yourself before you open them. Over a network (remote GUI) attachments do not
+work: the files are on the PoPT computer.

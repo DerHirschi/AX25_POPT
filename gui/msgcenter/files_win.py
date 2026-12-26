@@ -75,6 +75,12 @@ class ReceivedFilesWin(PoPTToplevel):
         self._save_btn.grid(row=0, column=0, sticky='w')
         self._folder_btn = ttk.Button(bar, text=tr('mc_files_folder'), command=self._on_folder)
         self._folder_btn.grid(row=0, column=1, sticky='w', padx=(6, 0))
+        from cfg.popt_config import POPT_CFG
+        from gui.gui_classes.guiCL_tooltip import HelpButton
+        from gui.msgcenter.signature_win import help_text
+        self._help_btn = HelpButton(bar, help_text(POPT_CFG.get_guiCFG_language(), am.HELP_TOPIC),
+                                    title=tr('mc_files_title'))
+        self._help_btn.grid(row=0, column=3, sticky='e', padx=(6, 0))
         self._status = _wrapping_label(self, text='', width=1)
         self._status.grid(row=7, column=0, sticky='ew', padx=8, pady=(0, 6))
         self.rowconfigure(2, weight=3)

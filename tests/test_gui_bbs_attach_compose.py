@@ -127,6 +127,36 @@ class TestModel(unittest.TestCase):
         self.assertEqual(seen[-1], ac.FAILED)
 
 
+class TestHelp(unittest.TestCase):
+    """ data/help/<lang>/topics/attachments.txt: every language of the help, the button names of the windows as
+        the GUI shows them, the limits and why there is no 'Open' """
+
+    def test_every_language_names_the_buttons(self):
+        from cfg.constant import LANG_IND
+        from fnc.str_fnc import get_strTab
+        from gui.msgcenter.attach_model import HELP_TOPIC
+        from gui.msgcenter.signature_win import help_text
+        for lang in sorted(LANG_IND.values()):
+            with self.subTest(lang):
+                text = help_text(lang, HELP_TOPIC)
+                for key in ('new_pr_mail', 'mc_att_btn', 'send', 'mc_files_title', 'mc_files_open_btn',
+                            'mc_files_save', 'mc_files_folder'):
+                    self.assertIn(get_strTab(key, lang).replace('…', '...'), text, key)
+                self.assertIn('512', text)
+                self.assertIn('32', text)
+                self.assertIn('PoPT', text)
+
+    def test_files_of_the_help(self):
+        root = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'data', 'help')
+        langs = sorted(d for d in os.listdir(root) if os.path.isdir(os.path.join(root, d)))
+        self.assertEqual(len(langs), 11)
+        for lang in langs:
+            with open(os.path.join(root, lang, 'topics', 'attachments.txt'), encoding='utf-8') as fh:
+                lines = fh.read().splitlines()
+            self.assertTrue(lines[1].startswith('@short '), lang)
+            self.assertEqual([n for n, line in enumerate(lines) if len(line) > 79 or '\t' in line], [], lang)
+
+
 def flow_win(cc_add=''):
     """ the send flow of BBS_newMSG on a fake window (as test_gui_bbs_newmsg_send) """
     from gui.bbs_gui.guiBBS_newMSG import BBS_newMSG as W
@@ -285,6 +315,13 @@ class TestWindow(unittest.TestCase):
         win._msg_typ_var.set('P')
         self.pump(win, lambda: isinstance(win._attach_plan.plan, dict))
         self.assertNotIn('disabled', win._send_btn.state())
+
+    def test_help_button_next_to_attachment(self):
+        win = self.open()
+        from gui.gui_classes.guiCL_tooltip import HelpButton
+        helps = [w for w in win._attach_btn.master.winfo_children() if isinstance(w, HelpButton)]
+        self.assertEqual(len(helps), 1)
+        self.assertIn('512', helps[0].help_text)
 
     def test_remote_button_off(self):
         self.world.client.origin = 'net'

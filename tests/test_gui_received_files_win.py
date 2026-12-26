@@ -209,6 +209,11 @@ class TestReceivedFilesWin(unittest.TestCase):
         self.assertTrue(model.downloads[0][5].cancelled)
         self.assertIsNone(root.toplevel_manager.bbs_files_win)
 
+    def test_help_button(self):
+        win, _root = self.win(FakeModel())
+        self.assertIn('512', win._help_btn.help_text)               # data/help/<lang>/topics/attachments.txt
+        self.assertTrue(win._help_btn.winfo_ismapped())
+
     def test_folder_not_there_says_so(self):
         model = FakeModel()
         win, _root = self.win(model)

@@ -23,11 +23,12 @@ FIRST_LINE_MAX = 80
 HELP_TOPIC = 'signatures'
 
 
-def help_text(lang) -> str:
-    """ the help page (data/help/<lang>/topics/signatures.txt, missing language: en), '' without """
+def help_text(lang, topic: str = HELP_TOPIC) -> str:
+    """ the help page (data/help/<lang>/topics/<topic>.txt, missing language: en), '' without; also the
+        attachment windows (topic 'attachments', PRIO 88 stage 5) """
     try:
         from cli.cli_help.help_store import HELP_STORE
-        page = HELP_STORE.get_topic(HELP_TOPIC, lang)
+        page = HELP_STORE.get_topic(topic, lang)
     except (ImportError, OSError):
         return ''
     if page is None:

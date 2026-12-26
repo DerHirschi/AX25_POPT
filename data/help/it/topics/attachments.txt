@@ -1,0 +1,18 @@
+# PoPT help (attachments, it) - lines <= 79 chars, see data/help/README.txt
+@short Inviare e ricevere file come mail 7PLUS
+Invio: nella finestra "Nuova PR-Mail" il pulsante "Allegato ...". Fino a 32
+file del computer PoPT; più file partono come un unico file ZIP. La riga sotto
+l'oggetto mostra nomi, dimensione e il numero circa delle parti (una mail per
+parte, circa 9,8 kB di testo). "Invia" manda prima il testo, poi le parti;
+l'oggetto sta davanti a ogni parte. La copia CC parte senza file. Se l'allegato
+è rifiutato, la finestra resta aperta e "Invia" manda solo l'allegato. Bozze e
+modelli non salvano file. Limiti: al massimo 512 KB e 255 parti per invio.
+Bollettini con file solo se il sysop li consente nelle impostazioni BBS (limite
+proprio di dimensione e giornaliero). A 1200 Bd un file grande richiede ore.
+Ricezione: menu PMS/BBS "File ricevuti" o "File ..." nel centro messaggi. In
+alto i file completi (per uno ZIP i nomi estratti sotto), in basso quelli
+incompleti con le parti mancanti e la scadenza. "Salva come ..." copia un file
+dove vuoi, "Mostra cartella" apre la cartella. Nessun "Apri": i file ricevuti
+vengono da altre stazioni e possono essere programmi. PoPT non li avvia mai;
+controllali tu prima di aprirli. Attraverso la rete (GUI remota) gli allegati
+non funzionano: i file sono sul computer PoPT.

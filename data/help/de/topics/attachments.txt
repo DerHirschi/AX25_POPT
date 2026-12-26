@@ -1,0 +1,19 @@
+# PoPT help (attachments, de) - lines <= 79 chars, see data/help/README.txt
+@short Dateien als 7PLUS-Mails senden und empfangen
+Senden: im Fenster "Neue PR-Mail" der Knopf "Anhang ...". Bis zu 32 Dateien vom
+PoPT-Rechner; mehrere gehen als eine ZIP-Datei. Die Zeile unter dem Betreff
+zeigt Namen, Größe und die ungefähre Zahl der Teile (eine Mail je Teil, ca. 9,8
+kB Text). "Senden" schickt erst den Text, dann die Teile; der Betreff steht vor
+jedem Teil. Die CC-Kopie geht ohne Dateien. Wird der Anhang abgelehnt, bleibt
+das Fenster offen und "Senden" schickt nur noch den Anhang. Entwürfe und
+Vorlagen speichern keine Dateien. Grenzen: höchstens 512 KB und 255 Teile je
+Sendung. Bulletins mit Dateien nur, wenn der Sysop sie in den BBS-Einstellungen
+erlaubt (eigene Größen- und Tagesgrenze). Bei 1200 Bd dauert eine große Datei
+Stunden. Empfangen: Menü PMS/BBS "Empfangene Dateien" oder im
+Nachrichten-Center "Dateien ...". Oben die fertigen Dateien (bei ZIP die
+entpackten Namen darunter), unten die unvollständigen mit fehlenden Teilen und
+Ablauf. "Speichern unter ..." kopiert eine Datei an einen Ort Ihrer Wahl,
+"Ordner zeigen" öffnet den Ablageordner. Kein "Öffnen": empfangene Dateien
+kommen von fremden Stationen und können Programme sein. PoPT startet sie nie;
+prüfen Sie sie vor dem Öffnen selbst. Über das Netz (Fern-GUI) gehen Anhänge
+nicht: die Dateien liegen auf dem PoPT-Rechner.

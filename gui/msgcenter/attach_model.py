@@ -30,6 +30,7 @@ from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 from gui.guiMain import ui_access
 
+HELP_TOPIC = 'attachments'  # data/help/<lang>/topics/attachments.txt: both windows (send and receive)
 FILES = 'bbs.attach_files'
 PENDING = 'bbs.attach_pending'
 GET = 'bbs.attach_get'
