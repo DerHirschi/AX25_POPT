@@ -80,6 +80,16 @@ def aprs_pack(pack) -> dict:
     return pack
 
 
+def _done_on_window(done, what: str, *args):
+    """ GUI-2-177 Fund 1 (KOORDINATION>GUI-196): a window closed while its command or slow query ran - its done
+    reaches destroyed widgets. That TclError is logged as debug and the other events of this round go on; any
+    other exception stays as before """
+    try:
+        done(*args)
+    except tk.TclError as ex:
+        logger.debug(f'UI events: {what} for a closed window dropped ({ex})')
+
+
 class TkUiCollector:
 
     def __init__(self, gui, events, name: str = 'tk'):
@@ -172,7 +182,8 @@ class TkUiCollector:
             return                          # resync: a lost result stays lost, its waiter is dropped by age
         done = self.result_waiters.pop(fields.get('id'), None)
         if done is not None:
-            done(bool(fields.get('ok')), str(fields.get('error') or ''), fields.get('result'))
+            _done_on_window(done, 'job_done (slow query)', bool(fields.get('ok')), str(fields.get('error') or ''),
+                            fields.get('result'))
 
     def close(self):
         self._drop_results()
@@ -282,7 +293,7 @@ class TkUiCollector:
         """ the result of a command the window waits for (core_call_then); the others it does not show """
         done = self.job_waiters.pop(f.get('id'), None)
         if done is not None:
-            done(bool(f.get('ok')), str(f.get('error') or ''))
+            _done_on_window(done, 'job_done', bool(f.get('ok')), str(f.get('error') or ''))
 
     def _ev_snapshot_changed(self, f: dict):
         """ S3.4a: the versions come over the client's own subscription (snap_versions), not this one """
