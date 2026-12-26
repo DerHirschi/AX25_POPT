@@ -441,9 +441,13 @@ class AlarmIconFrame(tk.Frame):
         return (*security_of(snap), lock)
 
     def _router_read(self) -> dict:
-        """ router_health() from the query routing.health; no answer: as shown """
+        """ router_health() from the snapshot routing.health_state (S3.4b: read only when it changed, no job each
+        second); before its first build or from an older core the query routing.health; no answer: as shown """
+        owner = getattr(self, '_main_gui', None)
         try:
-            answer = core_query(getattr(self, '_main_gui', None), 'routing.health')
+            answer = snapshot(owner, 'routing.health_state')
+            if answer is None:
+                answer = core_query(owner, 'routing.health')
         except Exception:       # the icon must never break the tasker
             answer = None
         if answer is None:

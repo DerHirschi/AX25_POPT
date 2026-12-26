@@ -12,7 +12,7 @@ import time
 
 from core.ui_port.commands import command
 from core.ui_port.jobs import JobFailed
-from core.ui_port.queries import query
+from core.ui_port.queries import query, snapshot
 
 PARTS = ('status', 'peers', 'circuits', 'ip', 'traffic')
 _DEPTH = 12
@@ -86,13 +86,24 @@ def _count(value):
     return value if isinstance(value, int) and not isinstance(value, bool) else None
 
 
+HEALTH_REFRESH_S = 1.0      # routing.health_state: built again after this long (the icon, as fast as the old tick)
+
+
+@snapshot('routing.health_state', role='operator', local_only=True, refresh_s=HEALTH_REFRESH_S)
+def _routing_health_state(core):
+    """ S3.4b: routing.health as a snapshot - the main window's tasker reads it only when it changed, not as a job
+    each second (over a network a round trip each) """
+    return _routing_health(core)
+
+
 @query('routing.health', role='operator', local_only=True)
 def _routing_health(core):
     """ state of the router icon (GUI-177): {enabled, level off|ok|warn, links_up, links_total, problem, present}
     (present: this PoPT has a routing engine at all, the routing window says so).
     Reads only the published status part; before it is published (or from an older engine without the fields)
-    ok without counts, never a guessed warning """
-    engine = core.get_routing_engine()
+    ok without counts, never a guessed warning (a core without routing at all: off, the snapshot builds) """
+    get_engine = getattr(core, 'get_routing_engine', None)
+    engine = get_engine() if callable(get_engine) else None
     out = {'enabled': False, 'level': 'off', 'links_up': None, 'links_total': None, 'problem': None,
            'present': engine is not None}
     if engine is None or not getattr(engine, 'enabled', False):

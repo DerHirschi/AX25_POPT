@@ -484,7 +484,10 @@ class TestAlarmFrame(unittest.TestCase):
         world.core.get_routing_engine = lambda: SimpleNamespace(enabled=True)      # no want_snapshot: it raises
         frame = alarm_frame(world.root())
         frame._router_health = ('ok', None, None, None)
-        self.assertEqual(frame._router_read()['level'], 'ok')                       # as shown
+        # S3.4b: the snapshot routing.health_state keeps the core's last good state (off) when its builder fails
+        self.assertEqual(frame._router_read()['level'], 'off')
+        with mock.patch('gui.guiMain.frames.guiMain_AlarmFrame.snapshot', side_effect=RuntimeError('boom')):
+            self.assertEqual(frame._router_read()['level'], 'ok')                   # a failing read: as shown
 
     def test_service_icons_tasker_reads_no_core(self):
         world = World(self)
