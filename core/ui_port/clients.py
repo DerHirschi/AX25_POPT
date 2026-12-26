@@ -31,6 +31,7 @@ ORIGINS = ('local', 'net')
 MAX_OPEN_QUERIES_BY_ORIGIN = {'local': 4, 'net': 2}
 MAX_OPEN_QUERIES = MAX_OPEN_QUERIES_BY_ORIGIN['net']    # the smallest (old name; GUI helpers size by it)
 MAX_OPEN_ASYNC = {'local': 32, 'net': 8}
+MAX_OPEN_CALLS = {'local': 64, 'net': 8}   # call_async tickets per client (fern_gui.md 5.2b): net = the job room of one account
 ACCOUNTS_MAX = 256              # idle account counters beyond this are forgotten
 RATE_PER_S = 20.0               # 'net'
 RATE_BURST = 40.0

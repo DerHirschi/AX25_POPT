@@ -23,14 +23,18 @@ its login. The network code never builds a LocalClient (architecture test).
 
 Tk-free, standard library only (Python >= 3.8).
 """
+import itertools
 import logging
 
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 from core.ui_port import commands, queries
 from core.ui_port.async_tickets import NO_CONNECTION, AsyncTickets
-from core.ui_port.clients import MAX_OPEN_ASYNC, registry
+from core.ui_port.clients import MAX_OPEN_ASYNC, MAX_OPEN_CALLS, registry
 from core.ui_port.roles import ROLES
+
+
+CALL_TICKET_BASE = 1 << 40     # call_async tickets (5.2b) count from here: cancel() tells them from query tickets
 
 
 class UiClient:
@@ -50,6 +54,12 @@ class UiClient:
         raise NotImplementedError
 
     def query_async(self, name: str, args=None, done=None, owner=None) -> int:
+        raise NotImplementedError
+
+    def call_async(self, name: str, args=None, done=None, owner=None) -> int:
+        raise NotImplementedError
+
+    def snapshot_versions(self, names) -> dict:
         raise NotImplementedError
 
     def cancel(self, ticket: int):
@@ -86,6 +96,10 @@ class _CoreSideClient(UiClient):
         """ the version of a snapshot (0 before the first build) - cheap test whether to read it again """
         snaps = getattr(self._core, 'ui_snapshots', None)
         return snaps.get(name)[0] if snaps is not None else 0
+
+    def snapshot_versions(self, names) -> dict:
+        """ fern_gui.md 5.1b: {name: version} of the snapshots this client may read (others missing) """
+        return queries.snapshot_versions(self._core, self.origin, self.role, names)
 
     def call(self, name: str, /, **args) -> int:
         return commands.dispatch(self._core, self.origin, self.role, name, args, client=self.client_id)
@@ -124,6 +138,8 @@ class LocalClient(_CoreSideClient):
     def __init__(self, core, role: str = 'admin'):
         super().__init__(core, role)
         self._tickets = AsyncTickets(MAX_OPEN_ASYNC[self.origin])
+        self._calls = AsyncTickets(MAX_OPEN_CALLS[self.origin])     # call_async: own limit, no deadline
+        self._call_keys = itertools.count(1)
 
     def query_async(self, name: str, args=None, done=None, owner=None) -> int:
         """ S3.4c (fern_gui.md §5.1a): a ticket (> 0); done(ok, error, value) comes exactly once in a later
@@ -155,14 +171,40 @@ class LocalClient(_CoreSideClient):
             tickets.answer(ticket, True, '', value)
         return ticket
 
+    def call_async(self, name: str, args=None, done=None, owner=None) -> int:
+        """ fern_gui.md 5.2b: a ticket (> 0; from CALL_TICKET_BASE on, apart from the query_async tickets);
+        done(ok, error, result) exactly once in a later poll() when the command ended. 0 when refused at once
+        (unknown name, arguments, role, limit, the same command still waiting): no done then. Never waits """
+        shown = name if name in commands.COMMANDS else '(unregistered)'
+        # a key of its own per ticket: no hold-back by name, no deadline while the core runs (5.2b)
+        no = self._calls.new(f'call#{next(self._call_keys)}', done, owner, float('inf'))
+        if not no:
+            log_throttled(logger, logging.WARNING, ('ui_call_async_refused', self.client_id, shown, 'full'),
+                          f"UI commands: call_async '{shown}' of {self.client_id} refused: too many open commands")
+            return 0
+        calls = self._calls
+        try:
+            commands.dispatch(self._core, self.origin, self.role, name, dict(args or {}), client=self.client_id,
+                              on_end=lambda ok, error, result: calls.answer(no, ok, error, result))
+        except commands.CommandRefused as ex:
+            calls.drop(no)
+            log_throttled(logger, logging.WARNING, ('ui_call_async_refused', self.client_id, shown),
+                          f"UI commands: call_async '{shown}' refused: {ex if shown == name else 'unknown command'}")
+            return 0
+        return CALL_TICKET_BASE + no
+
     def cancel(self, ticket: int):
-        self._tickets.cancel(ticket)
+        if ticket >= CALL_TICKET_BASE:
+            self._calls.cancel(ticket - CALL_TICKET_BASE)
+        else:
+            self._tickets.cancel(ticket)
 
     def cancel_owner(self, owner):
         self._tickets.cancel_owner(owner)
+        self._calls.cancel_owner(owner)
 
     def poll(self) -> int:
-        return self._tickets.poll()
+        return self._tickets.poll() + self._calls.poll()
 
     def close(self):
         """ KOORDINATION>CORE-120 (fern_gui.md 5.1a): every open ticket gets its done(False, NO_CONNECTION) exactly
@@ -170,10 +212,13 @@ class LocalClient(_CoreSideClient):
         empty and a late answer of the core is dropped. Before, the tickets were cleared without done: a window
         waiting for its answer never asked again (routing window frozen, a statistics request on its way forever) """
         self._tickets.fail_all(NO_CONNECTION)
+        self._calls.fail_all(NO_CONNECTION)
         try:
             self._tickets.poll()        # done calls; an exception of one is logged by poll, never raised
+            self._calls.poll()
         finally:
             self._tickets.clear()
+            self._calls.clear()
         super().close()
 
 
