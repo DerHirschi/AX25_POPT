@@ -122,11 +122,20 @@ class TestFiveFromTwoWindows(TaktCase):
         self.assertEqual(self.col.result_waiters, {})
 
     def test_width_follows_both_core_bounds(self):
-        self.assertEqual(self.col.slow_takt.width, max(1, min(MAX_OPEN_QUERIES, RESULTS_WAITING_MAX)))
+        from gui.guiMain.slow_takt import KEEP_FOR_TK
+        self.assertEqual(self.col.slow_takt.width,
+                         max(1, min(MAX_OPEN_QUERIES - KEEP_FOR_TK, RESULTS_WAITING_MAX)))
         w = Window(self.gui)
         for n in range(5):
             self.ask(w, [], n=n)
         self.assertEqual(len(self.client.open), self.col.slow_takt.width)
+
+    def test_a_full_beat_leaves_room_for_the_tk_thread(self):
+        """ S3.4b point 7: with slow queries waiting, a job query of the Tk thread still finds an open place """
+        w = Window(self.gui)
+        for n in range(5):
+            self.ask(w, [], n=n)
+        self.assertGreaterEqual(MAX_OPEN_QUERIES - len(self.client.open), 1)
 
     def test_without_the_beat_the_third_is_refused(self):
         """ the finding of GUI-191: the old way gives the third query of the process nothing """
@@ -138,6 +147,7 @@ class TestFiveFromTwoWindows(TaktCase):
 
 class TestRetries(TaktCase):
     def test_a_lost_result_goes_out_again_and_the_order_stays(self):
+        self.col.slow_takt.width = MAX_OPEN_QUERIES      # two on their way (as before S3.4b point 7)
         w = Window(self.gui)
         got = []
         self.ask(w, got, n=1)
@@ -197,6 +207,7 @@ class TestRetries(TaktCase):
 
 class TestClosedWindow(TaktCase):
     def test_closed_window_leaves_the_queue_without_callbacks(self):
+        self.col.slow_takt.width = MAX_OPEN_QUERIES      # two on their way (as before S3.4b point 7)
         w1, w2 = Window(self.gui), Window(self.gui)
         got1, got2 = [], []
         for n in range(4):

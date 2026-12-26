@@ -42,11 +42,16 @@ GONE = 'no answer from the core within {:.0f} s'
 TICKET_BASE = 1 << 40       # a ticket of a waiting query: positive, never a job id of the core
 
 
+KEEP_FOR_TK = 1             # S3.4b point 7: open places the beat leaves to the Tk thread's own (job) queries
+
+
 def width() -> int:
-    """ slow queries on their way at once: what both bounds of the core allow (read, not copied) """
+    """ slow queries on their way at once: what both bounds of the core allow (read, not copied), less KEEP_FOR_TK -
+    the job queries of the Tk thread share MAX_OPEN_QUERIES with them; a full beat refused them at start-up
+    ('channel: too many open queries', live log R65) """
     from core.ui_port.clients import MAX_OPEN_QUERIES
     from core.ui_port.events import RESULTS_WAITING_MAX
-    return max(1, min(int(MAX_OPEN_QUERIES), int(RESULTS_WAITING_MAX)))
+    return max(1, min(int(MAX_OPEN_QUERIES) - KEEP_FOR_TK, int(RESULTS_WAITING_MAX)))
 
 
 def is_busy(reason: str) -> bool:
