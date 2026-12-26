@@ -6,6 +6,8 @@ S3.4c (fern_gui.md §5.1a): the client side of query_async - a ticket book share
     book.answer(ticket, ok, error, value)          # any thread (job thread, network thread)
     book.bind_job(ticket, job_id); book.answer_job(job_id, ok, error, value)   # NetClient: job_done by its id
     book.cancel(ticket); book.cancel_owner('win7')  # no done after that, a late answer is dropped
+    book.on_give_up(ticket, fnc)                    # LocalClient: fnc() when the ticket ends without its answer
+                                                    # (deadline, cancel, close) - frees the core's place (R69)
     book.fail_all('no connection to the core')      # connection lost, resync, logout
     book.poll()                                     # the GUI's fetch tick: the due done(ok, error, value) calls
 
@@ -28,12 +30,13 @@ NO_CONNECTION = 'no connection to the core'
 
 
 class _Ticket:
-    __slots__ = ('no', 'name', 'done', 'owner', 'until', 'answer', 'job_id')
+    __slots__ = ('no', 'name', 'done', 'owner', 'until', 'answer', 'job_id', 'give_up')
 
     def __init__(self, no, name, done, owner, until):
         self.no, self.name, self.done, self.owner, self.until = no, name, done, owner, until
         self.answer = None              # (ok, error, value) once it came
         self.job_id = 0
+        self.give_up = None             # fnc() when it ends without its answer (on_give_up)
 
 
 class AsyncTickets:
@@ -68,12 +71,33 @@ class AsyncTickets:
         """ a ticket refused at once (query_async returned 0): gone without done """
         self.cancel(ticket)
 
+    def on_give_up(self, ticket: int, fnc):
+        """ fnc() once, outside the book's lock, when the ticket ends without the core's answer: past its deadline,
+        cancelled, failed by fail_all or cleared (R69: the LocalClient frees the core's place, queries.give_up). A
+        ticket that is gone or answered already: nothing """
+        with self._lock:
+            t = self._tickets.get(ticket)
+            if t is not None and t.answer is None:
+                t.give_up = fnc
+
+    @staticmethod
+    def _give_up(tickets):
+        for t in tickets:
+            fnc, t.give_up = t.give_up, None
+            if fnc is None:
+                continue
+            try:
+                fnc()
+            except Exception as ex:     # noqa: BLE001  the core frees the place when the job ends: only logged
+                logger.warning(f"UI query_async: give up of '{t.name}' failed: {ex!r}")
+
     def answer(self, ticket: int, ok: bool, error: str = '', value=None):
         """ the answer of a ticket (any thread); the first one counts, one of an unknown ticket is dropped """
         with self._lock:
             t = self._tickets.get(ticket)
             if t is not None and t.answer is None:
                 t.answer = (bool(ok), str(error or ''), value if ok else None)
+                t.give_up = None        # the core answered: its place is free
 
     def bind_job(self, ticket: int, job_id: int):
         with self._lock:
@@ -93,28 +117,34 @@ class AsyncTickets:
 
     def cancel(self, ticket: int):
         with self._lock:
-            self._remove(ticket)
+            gone = [self._remove(ticket)]
+        self._give_up([t for t in gone if t is not None])
 
     def cancel_owner(self, owner):
         with self._lock:
-            for no in [no for no, t in self._tickets.items() if t.owner == owner]:
-                self._remove(no)
+            gone = [self._remove(no) for no in [no for no, t in self._tickets.items() if t.owner == owner]]
+        self._give_up([t for t in gone if t is not None])
 
     def fail_all(self, text: str = NO_CONNECTION):
         """ every open ticket without an answer ends with done(False, text) at the next poll; the job ids are
         forgotten, a later job_done finds no ticket """
         with self._lock:
+            gone = []
             for t in self._tickets.values():
                 if t.answer is None:
                     t.answer = (False, str(text), None)
+                    gone.append(t)
             self._by_job.clear()
+        self._give_up(gone)
 
     def clear(self):
         """ the client closes: all tickets gone, no done """
         with self._lock:
+            gone = list(self._tickets.values())
             self._tickets.clear()
             self._by_name.clear()
             self._by_job.clear()
+        self._give_up(gone)
 
     def _remove(self, no):
         """ under _lock """
@@ -136,7 +166,7 @@ class AsyncTickets:
     def poll(self, now: float = None) -> int:
         """ calls the due done in this thread; the number called """
         now = self._clock() if now is None else now
-        due = []
+        due, expired = [], []
         with self._lock:
             for name in list(self._by_name):
                 q = self._by_name[name]
@@ -146,8 +176,10 @@ class AsyncTickets:
                         if now < t.until:
                             break
                         t.answer = (False, TIMEOUT_TEXT, None)
+                        expired.append(t)
                     self._remove(t.no)
                     due.append(t)
+        self._give_up(expired)
         due.sort(key=lambda t: t.no)
         for t in due:
             ok, error, value = t.answer

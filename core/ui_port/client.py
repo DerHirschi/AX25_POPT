@@ -173,6 +173,9 @@ class LocalClient(_CoreSideClient):
             return 0
         if way == 'value':
             tickets.answer(ticket, True, '', value)
+        else:                   # R69: a ticket given up frees the core's place too (queries.give_up)
+            client_id, job_id = self.client_id, value
+            tickets.on_give_up(ticket, lambda: queries.give_up(client_id, job_id))
         return ticket
 
     def call_async(self, name: str, args=None, done=None, owner=None) -> int:

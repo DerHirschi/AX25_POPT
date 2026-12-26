@@ -277,11 +277,15 @@ def submit_query(core, origin: str, role: str, name: str, args=None, client: str
         raise QueryRefused(f'{name}: {refused}')
     label = f'{rec.id}:?{name}:a{next(_async_numbers)}'
     ended = []
+    key = []                            # (client id, job id) in _OPEN_ASYNC once queued (give_up)
 
     def end(ok, error, value):
-        if ended:
-            return
-        ended.append(True)
+        with _OPEN_ASYNC_LOCK:
+            if ended:
+                return
+            ended.append(True)
+            if key:
+                _OPEN_ASYNC.pop(key[0], None)
         rec.async_done()
         if deliver is not None:
             try:
@@ -312,7 +316,40 @@ def submit_query(core, origin: str, role: str, name: str, args=None, client: str
     if not job_id:
         rec.async_done()
         raise QueryRefused(f'{name}: not queued (queue full or shutdown)')
+    if deliver is not None:
+        with _OPEN_ASYNC_LOCK:
+            if not ended:               # it may have run already (a worker thread)
+                key.append((rec.id, job_id))
+                _OPEN_ASYNC[key[0]] = (jobs, label, end)
     return 'job', job_id
+
+
+# R69 (Testwache 7796faf54, smoke 'too many open queries' of the local GUI): a LocalClient that gives a query_async
+# ticket up (its deadline, cancel, close) frees the core's place too - the job still waiting is taken out of the
+# queue. Before, the client's ticket was free at once, the core's place only when the busy job runner reached the
+# job: the core counted more open queries than the client knew of and refused. Only for this process' clients
+# (deliver); a network client's job_done goes out by itself (its limits stay as they are, Security)
+_OPEN_ASYNC = {}                        # (client id, job id) -> (job runner, job name, end)
+_OPEN_ASYNC_LOCK = threading.Lock()
+GIVEN_UP = 'given up by the client'
+
+
+def give_up(client_id: str, job_id: int) -> bool:
+    """ the client no longer wants the answer of its query_async job: a job still waiting is taken out of the
+    queue and its open place freed (True); a running or ended one ends by itself (False). Never raises """
+    with _OPEN_ASYNC_LOCK:
+        entry = _OPEN_ASYNC.get((client_id, job_id))
+    if entry is None:
+        return False
+    jobs, label, end = entry
+    try:
+        taken = bool(jobs.discard(label))
+    except Exception as ex:     # noqa: BLE001  the place is freed when the job ends: only logged
+        log_throttled(logger, logging.WARNING, ('ui_async_give_up',), f'UI queries: give_up {label!r}: {ex!r}')
+        return False
+    if taken:
+        end(False, GIVEN_UP, None)      # the ticket is gone already: the delivery is dropped by the book
+    return taken
 
 
 def run_query(core, origin: str, role: str, name: str, args=None, client: str = '', reveal: bool = False):
