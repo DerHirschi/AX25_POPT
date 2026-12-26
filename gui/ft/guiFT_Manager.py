@@ -23,6 +23,7 @@ from gui.ft import ft_view
 from gui.ft.ft_tkfont import text_width
 from gui.ft.guiFT_AskBar import AskBar
 from gui.guiMain import ui_access
+from gui.guiMain.ui_round import RoundQuery
 from gui.guiToplevelBase import PoPTToplevel
 from gui.settings.port_settings.common import show_state
 
@@ -89,6 +90,9 @@ class FileTransferManager(PoPTToplevel):
         self.title(self._getTabStr('ft_mgr_title'))
         self._owner = root_win          # its facade client carries every query and command (S2)
         self._paths = {}                # ft.paths: folders of this computer for 'open folder'
+        # PRIO 98 (200 ms bar, R67): read every round - the open waits once, later rounds show the last answer
+        # and ask again over query_async (gui/guiMain/ui_round.py); a round's answer is drawn when it came
+        self._rows_round, self._paths_round = self._round_queries()
         self._upl_job = 0               # ft.uploads asked, its answer not here yet
         self._rows = {}                 # iid -> active row (ft_view.active_rows)
         self._hist = {}                 # iid -> history row
@@ -253,7 +257,7 @@ class FileTransferManager(PoPTToplevel):
                 self._refresh_active()
             if force or now >= self._next_slow:
                 self._next_slow = now + SLOW_EVERY_S
-                self._paths = self._query('ft.paths') or {}
+                self._paths = self._paths_round.get() or {}
                 current = self._tabs.select()
                 if current == str(self._page_hist):
                     self._refresh_history()
@@ -279,8 +283,25 @@ class FileTransferManager(PoPTToplevel):
             self._paths = self._query('ft.paths') or {}
         ft_view.open_folder(self._paths.get(what, ''))
 
+    def _round_queries(self) -> tuple:
+        return (RoundQuery(self._owner, 'ft.rows', on_answer=self._rows_answer, ask=lambda: self._query('ft.rows')),
+                RoundQuery(self._owner, 'ft.paths', on_answer=self._paths_answer, ask=lambda: self._query('ft.paths')))
+
+    def _rows_answer(self, rows):
+        try:
+            if self.winfo_exists():
+                self._show_active(rows)
+        except tk.TclError:
+            pass            # window closing
+
+    def _paths_answer(self, paths):
+        self._paths = paths or {}
+
     def _refresh_active(self):
-        rows = self._query('ft.rows') or []
+        self._show_active(self._rows_round.get())
+
+    def _show_active(self, rows):
+        rows = rows or []
         self._rows = {str(r['key']): r for r in rows}
         sync_tree(self._tree_act, {iid: (self._getTabStr('ft_dir_' + r['dir']) if r['dir'] in ('TX', 'RX')
                                          else r['dir'], r['call'], r['name'], r['proto'], r['bar'], r['rest'],
@@ -514,6 +535,8 @@ class FileTransferManager(PoPTToplevel):
             pass
 
     def destroy_win(self):
+        self._rows_round.close()        # no round answer after the close
+        self._paths_round.close()
         try:
             self._ask_bar.destroy()
         except tk.TclError:
