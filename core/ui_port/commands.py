@@ -319,6 +319,22 @@ def _short(value, n: int = 40) -> str:
 
 
 ARGS_NOT_AUDITED = frozenset({'gui.own_password_set'})
+# arguments that carry a secret under a name leaks.SECRET_KEY does not take: '***' in the audit, the rest stays
+# (SECURITY>CORE-73 MUSS 2; guard: tests/test_ui_port_net_admin_r69.py TestAuditGuard)
+AUDIT_REDACT = {
+    'udbsync.key_set': ('key',),        # the partner's sync key
+    'bbs.fwdneg_start': ('code',),      # the forward code (bbs.fwdneg_code is secret_result)
+}
+
+
+def _audit_args(name, args):
+    if name in ARGS_NOT_AUDITED:
+        return {}
+    out = leaks.redact(args)
+    hide = AUDIT_REDACT.get(name)
+    if hide and isinstance(out, dict):
+        out = {k: (leaks.REDACTED if k in hide else v) for k, v in out.items()}
+    return out
 
 
 def _audit_net(client, role, name, args, refused: str = ''):
@@ -329,7 +345,7 @@ def _audit_net(client, role, name, args, refused: str = ''):
         return
     try:
         # a name in ARGS_NOT_AUDITED: only its name, never an argument (gui.own_password_set: two passwords)
-        _audit['hook'](client, role, name, {} if name in ARGS_NOT_AUDITED else leaks.redact(args))
+        _audit['hook'](client, role, name, _audit_args(name, args))
     except Exception as ex:
         log_throttled(logger, logging.ERROR, 'ui_audit_hook', f"UI audit: hook failed: {ex!r}")
 
@@ -447,12 +463,16 @@ def dispatch(core, origin: str, role: str, name: str, args=None, client: str = '
     if on_end is not None:
         fnc = _with_end(fnc, on_end, cmd.result)
     fnc.secret = gate is not None       # S4: job_done carries secret=True (never cached or logged by the client)
+    plan = False                        # S4: the notice is decided before the job may run (CORE-73 SOLL 4)
+    if origin != 'local' and cmd.local_only:
+        from core.ui_port import net_admin
+        plan = net_admin.plan_notice(cmd, args, rec)
     job_id = jobs.submit(job_name, fnc, slow=cmd.slow, tag=rec.id, lane=origin, with_result=cmd.result)
     if not job_id:
         raise CommandRefused(f'{name}: not queued (the same command still waits, queue full or shutdown)')
-    if origin != 'local' and cmd.local_only:
+    if plan is not False:
         from core.ui_port import net_admin
-        net_admin.after_dispatch(cmd, args, rec)       # S4: the notices of a remote admin (SKIZZE §3)
+        net_admin.after_dispatch(cmd, args, rec, plan)     # S4: the notices of a remote admin (SKIZZE §3)
     return job_id
 
 

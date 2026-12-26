@@ -659,6 +659,9 @@ class back (`wire.error_from_wire`), an unknown class becomes `RuntimeError`.
     brake refuses without a check; the audit gets its name only (`commands.ARGS_NOT_AUDITED`). After a change the
     listener's hook (`clients.set_password_changed_hook`) ends the account's other logins (without it: all of them,
     by the fingerprint).
+  - Audit (SECURITY>CORE-73): a secret under a name `leaks.SECRET_KEY` misses goes in as `'***'`
+    (`commands.AUDIT_REDACT`: `udbsync.key_set` key, `bbs.fwdneg_start` code); a guard test covers every argument
+    named like key, code, psk, pass, token, hash. The notice of a command is decided before it is queued.
   - Refusal texts (DEV-Web maps them to 403): `net_admin.LOCAL_TEXT`, `CORE_ONLY_TEXT`, `REMOTE_SYSTEM_TEXT`.
   - Notices (warn) at the core's computer: `remote_quit`, `remote_restart`, `remote_security_cfg` (`security.cfg_set`:
     Security off, protect list ...), `remote_admin_grant`/`remote_admin_pw` (F5, with the target call),

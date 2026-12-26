@@ -15,6 +15,7 @@ Calls and addresses: MD<n>xxx, RFC 5737.
 """
 import ast
 import os
+import re
 import time
 import unittest
 from unittest import mock
@@ -313,6 +314,84 @@ class TestCfgLocalFields(Base):
         self.assertEqual(set(LOCAL_FIELDS) - net_admin.FILE_AREAS - net_admin.NET_AREAS, set())
         fake = dict(LOCAL_FIELDS, new_area=frozenset({'x'}))                  # counter check
         self.assertEqual(set(fake) - net_admin.FILE_AREAS - net_admin.NET_AREAS, {'new_area'})
+
+
+class TestCore73(Base):
+    def test_combo_of_two_entries_is_new(self):
+        match = net_admin._local_field_match('ext_process')
+        old = {'list': [{'exe': '/usr/bin/a', 'extra_args': '-x'}, {'exe': '/usr/bin/b', 'extra_args': '-y'}]}
+        mixed = {'list': [{'exe': '/usr/bin/a', 'extra_args': '-y'}]}
+        self.assertEqual(net_admin.cfg_hits('ext_process', old, mixed)[0], ['exe', 'extra_args'])
+        same = {'list': [{'exe': '/usr/bin/b', 'extra_args': '-y'}, {'exe': '/usr/bin/a', 'extra_args': '-x'}]}
+        self.assertEqual(net_admin.cfg_hits('ext_process', old, same), ([], []))           # order only
+        masked = {'list': [{'exe': '/usr/bin/a', 'extra_args': '***'}]}
+        self.assertEqual(net_admin.cfg_hits('ext_process', old, masked), ([], []))
+        self.assertEqual(net_admin.combo_hits(old, same, match), [])
+
+    def test_audit_keeps_secret_args_out(self):
+        from core.ui_port import commands as c
+        self.assertEqual(c._audit_args('udbsync.key_set', {'call': 'MD2BBS', 'key': 'MDkey-123'}),
+                         {'call': 'MD2BBS', 'key': '***'})
+        self.assertEqual(c._audit_args('bbs.fwdneg_start', {'call': 'MD2BBS', 'code': '4711'})['code'], '***')
+        self.assertEqual(c._audit_args('gui.own_password_set', {'old_password': 'x'}), {})
+
+    def test_notice_decided_before_the_job_runs(self):
+        """ CORE-73 SOLL 4: a job that ran at once leaves the stored state changed - the notice comes anyway """
+        import UserDB.rights_manager as rm
+        state = {'done': False}
+        name = 'userdb.sysweb_access_set'
+        COMMANDS.pop(name, None)
+        command(name, role='admin', local_only=True, args={'call': str, 'role': str})(
+            lambda core, call, role: state.update(done=True))
+        for helper, fnc in (('gui_admins', lambda *a, **k: frozenset({'MD1ADM'})),
+                            ('gui_admins_after', lambda *a, **k: frozenset({'MD1ADM', 'MD5OPR'})),
+                            ('own_account_hit', lambda *a, **k: False),
+                            ('f5_action', lambda *a, **k: '' if state['done'] else 'admin_grant'),
+                            ('rights_opening', lambda *a, **k: '')):
+            p = mock.patch.object(rm, helper, fnc, create=True)
+            p.start()
+            self.addCleanup(p.stop)
+        jobs = self.core.ui_jobs
+        submit = jobs.submit
+
+        def at_once(job_name, fnc, **kw):
+            fnc()
+            return submit(job_name, lambda: None, **kw)
+        self.rec(self.adm).mark_step_up()
+        with mock.patch.object(jobs, 'submit', at_once):
+            self.adm.call(name, call='MD5OPR', role='admin')
+        self.assertTrue(state['done'])
+        self.assertEqual([c.args[1] for c in self.notices()], ['remote_admin_grant'])
+
+
+# --------------------------------------------------------------------------- audit guard (CORE-73 MUSS 2)
+SECRET_ARG = re.compile(r'(?i)(^|_)(key|code|passcode|psk|secret\w*|pw|pass\w*|token\w*|hash\w*)($|_)')
+NOT_SECRET_ARGS = {
+    'ft.abort': 'key is the id of a transfer', 'ft.pause': 'key is the id of a transfer',
+    'ft.wait': 'key is the id of a transfer', 'pipe.remove': 'key is the id of a pipe',
+    'prp.admin_request': 'cache_key names a cache entry', 'prp.cache_put': 'key names a cache entry',
+    'prp.cache': 'cache_key names a cache entry', 'pipe.save': 'old_key is the id of the pipe before the change',
+    'security.stats': 'range_key is the time range (24h, 7d ...)',
+}
+
+
+class TestAuditGuard(unittest.TestCase):
+    def test_every_secret_looking_argument_is_covered(self):
+        from core.ui_port.leaks import SECRET_KEY
+        bad = []
+        for name, _lo, args, rel in registered_entries():
+            for arg in args:
+                if not SECRET_ARG.search(arg) or SECRET_KEY.search(arg):
+                    continue
+                if name in commands.ARGS_NOT_AUDITED or arg in commands.AUDIT_REDACT.get(name, ()) \
+                        or name in NOT_SECRET_ARGS:
+                    continue
+                bad.append(f'{name}.{arg} ({rel})')
+        self.assertEqual(bad, [])
+
+    def test_counter_check(self):
+        self.assertTrue(SECRET_ARG.search('key') and SECRET_ARG.search('fwd_code'))
+        self.assertFalse(SECRET_ARG.search('keyboard') or SECRET_ARG.search('barcode'))
 
 
 class Accounts(Base):

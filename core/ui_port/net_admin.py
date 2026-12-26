@@ -184,6 +184,37 @@ def _leaves(value, match, path=''):
     return out
 
 
+def _elements(value, path=''):
+    """ (path, dict) of every dict inside a list, any depth """
+    out = []
+    if isinstance(value, dict):
+        for key, item in value.items():
+            out.extend(_elements(item, f'{path}.{key}'))
+    elif isinstance(value, (list, tuple)):
+        for item in value:
+            if isinstance(item, dict):
+                out.append((f'{path}[]', item))
+            out.extend(_elements(item, f'{path}[]'))
+    return out
+
+
+def combo_hits(old, new, match) -> list:
+    """ CORE-73 KANN 3: a list element of new whose fields (match, '***' left out) no stored element of the same
+    place has together - exe of one entry with extra_args of another. The keys of such an element """
+    from core.ui_port.leaks import REDACTED
+    stored = {}
+    for p, item in _elements(old):
+        stored.setdefault(p, []).append({k: repr(v) for k, v in item.items() if match(k)})
+    hits = []
+    for p, item in _elements(new):
+        mine = {k: repr(v) for k, v in item.items() if match(k) and v != REDACTED}
+        if len(mine) < 2:
+            continue                    # one field alone: new_leaves counts it
+        if not any(all(other.get(k) == v for k, v in mine.items()) for other in stored.get(p, ())):
+            hits.extend(sorted(mine))
+    return hits
+
+
 def new_leaves(old, new, match) -> list:
     """ the keys whose value the client set: in new, not (as often) in old. A value '***' (the redact mark: the
     stored value stays, KOORDINATION>CORE-135) and a field sent back unchanged are no hit; order does not count """
@@ -212,9 +243,10 @@ def cfg_hits(area, old, new) -> tuple:
     if area == 'web':
         sub = lambda v: {k: x for k, x in v.items() if k != 'gui'} if isinstance(v, dict) else v    # noqa: E731
         return new_leaves(sub(old), sub(new), lambda k: k in WEB_FILE_FIELDS), []
-    keys = new_leaves(old, new, _local_field_match(area))
+    match = _local_field_match(area)
+    keys = new_leaves(old, new, match)
     if area in FILE_AREAS:
-        return keys, []
+        return keys + [k for k in combo_hits(old, new, match) if k not in keys], []
     return [k for k in keys if k in FILE_FIELDS], [k for k in keys if k not in FILE_FIELDS]
 
 
@@ -421,10 +453,11 @@ _remote_system_said = collections.OrderedDict()     # login ids that got their f
 SAID_MAX = 1024
 
 
-def after_dispatch(entry, args, rec):
-    """ the notices of SKIZZE §3 for a queued command of a network admin; never raises """
+def plan_notice(entry, args, rec):
+    """ (kind, text) of the SKIZZE §3 notice a network admin's command raises, or None - decided BEFORE the job
+    is queued: it may run at once and then the stored state no longer shows the change (CORE-73 SOLL 4).
+    Never raises: in doubt a notice remote_admin_action """
     try:
-        from core.security import get_security
         name = entry.name
         account = safe_text(str(getattr(rec, 'account', '') or '?'), 12)
         kind = NOTICE_ALWAYS.get(name)
@@ -442,10 +475,24 @@ def after_dispatch(entry, args, rec):
         if not kind and name == 'security.unban' and own_address_hit((args or {}).get('target'),
                                                                      getattr(rec, 'peer', '')):
             kind = 'remote_own_unban'                   # the login's own address (or its net) unbanned
-        if kind:
-            what = f' ({target})' if target else ''
-            get_security().notice('gui', kind, text=f'Remote GUI: {name}{what} by {account} from the network',
-                                  severity='warn')
+        if not kind:
+            return None
+        what = f' ({target})' if target else ''
+        return kind, f'Remote GUI: {name}{what} by {account} from the network'
+    except Exception as ex:     # noqa: BLE001  in doubt the notice (fail-closed for visibility)
+        log_throttled(logger, logging.WARNING, ('net_admin_plan',), f'net admin: notice not decided: {ex!r}')
+        return 'remote_admin_action', f"Remote GUI: {getattr(entry, 'name', '?')} from the network"
+
+
+def after_dispatch(entry, args, rec, plan=None):
+    """ sends the notices of SKIZZE §3 for a queued command of a network admin (plan: plan_notice before the
+    submit); never raises """
+    try:
+        from core.security import get_security
+        name = entry.name
+        account = safe_text(str(getattr(rec, 'account', '') or '?'), 12)
+        if plan:
+            get_security().notice('gui', plan[0], text=plan[1], severity='warn')
         if name in REMOTE_SYSTEM:
             login = str(getattr(rec, 'id', ''))
             with _lock:
