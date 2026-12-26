@@ -168,8 +168,21 @@ class SettingsMain(tk.Toplevel):
 
     def apply_modules(self) -> bool:
         """ N131 M3 (GUI-2 NIT 186): the GUI modules changed while the window is open - the pages follow at once.
-        A page that goes loses its unsaved input; was it the one shown, the module hint says why. -> changed? """
-        new = shown_pages(self._all_pages)
+        A page that goes with unsaved input stays until Save, OK or Cancel (GUI-2 SOLL, KOORDINATION>PLAN-WIZARD-31),
+        the monitor says so once; an unchanged page that goes and was the one shown gets the module hint. -> changed? """
+        shown = shown_pages(self._all_pages)
+        kept = set(self.__dict__.setdefault('_kept_pages', set()))
+        for name in [n for n in self._win_tab if n not in shown]:
+            if self._page_changed(name):
+                if name not in kept:
+                    self._root_win.sysMsg_to_monitor(get_strTab('mod_page_kept', self._lang).format(
+                        get_strTab(name, self._lang).strip()))
+                kept.add(name)
+            else:
+                kept.discard(name)
+        kept &= set(self._all_pages) - set(shown)
+        self._kept_pages = kept
+        new = {n: f for n, f in self._all_pages.items() if n in shown or n in kept}
         if list(new) == list(self._win_tab):
             return False
         try:
@@ -190,6 +203,14 @@ class SettingsMain(tk.Toplevel):
             self._tabControl.select(self._tabControl.names()[0])
             self._page_gone_hint(current)
         return True
+
+    def _page_changed(self, name: str) -> bool:
+        check = getattr(self._tab_list.get(name), 'has_changes', None)
+        try:
+            return bool(callable(check) and check())
+        except Exception as ex:                 # cannot tell: keep it, losing input is worse
+            logger.warning(f'Settings: has_changes of {name}: {ex!r}')
+            return True
 
     def _page_gone_hint(self, page: str):
         from gui import gui_modules
@@ -324,6 +345,8 @@ class SettingsMain(tk.Toplevel):
             self._show_error_tab(error_tab)
             return False
         self._root_win.sysMsg_to_monitor(lob_gen(self._lang))
+        if getattr(self, '_kept_pages', None):
+            self.apply_modules()                # saved: pages of hidden modules kept for their input may go now
         return True
 
     def _abort_btn(self):
