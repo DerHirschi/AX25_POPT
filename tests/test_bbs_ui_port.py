@@ -151,7 +151,7 @@ class TestRegistered(unittest.TestCase):
 
     def test_not_from_the_network(self):
         world = World(self)
-        net = NetSession(world.core, 'admin')
+        net = NetSession(world.core, 'operator')
         for name in NAMES + ADMIN_NAMES:
             with self.subTest(name), self.assertRaises(QueryRefused if name in QUERIES else CommandRefused):
                 (net.query(name) if name in QUERIES else net.call(name, from_call='MD1ABC', to_call='MD2XYZ',

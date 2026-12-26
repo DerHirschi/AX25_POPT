@@ -127,7 +127,7 @@ class TestRegistration(unittest.TestCase):
 
 class TestNetworkRefused(FacadeTest):
     def test_net_session_refused_for_all_six(self):
-        net = NetSession(self.core, 'admin')
+        net = NetSession(self.core, 'operator')
         for name in QUERY_NAMES:
             with self.subTest(name), self.assertRaises((QueryRefused, CommandRefused)):
                 net.query(name, call='MD1ABC') if name.endswith('address_of') else net.query(name)

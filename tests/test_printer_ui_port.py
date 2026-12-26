@@ -81,7 +81,7 @@ class PrinterTestPageTest(unittest.TestCase):
         with self.assertRaises(CommandRefused):
             LocalClient(core, role='operator').call('printer.test_page', **args)
         with self.assertRaises(CommandRefused):
-            NetSession(core, 'admin').call('printer.test_page', **args)
+            NetSession(core, 'operator').call('printer.test_page', **args)
         self.assertFalse(os.path.exists(args['cfg']['file']))
 
 

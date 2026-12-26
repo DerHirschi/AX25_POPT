@@ -214,10 +214,17 @@ def _check(core, origin, role, name, args, client, reveal=False):
         raise QueryRefused(f'unknown query {name!r}')
     if role_rank(role) < role_rank(q.role):
         raise QueryRefused(f"{name}: needs role '{q.role}'")
-    if q.local_only and origin != 'local':
-        raise QueryRefused(f'{name}: only from the local user interface')
+    from core.ui_port import net_admin
+    if q.local_only and origin != 'local' and role_rank(role) < role_rank('admin'):
+        raise QueryRefused(f'{name}: {net_admin.LOCAL_TEXT}')
     try:
         args = q.check_args(args, origin)
+        why = net_admin.refusal(q, origin, role, args, rec)
+        if why:
+            raise QueryRefused(f'{name}: {why}')
+        need = net_admin.step_up_need(q, args, rec) if origin != 'local' else ''
+        if (need == 'always' or (need == 'switch' and secret_gate.step_up_on())) and not secret_gate.step_up_ok(rec):
+            raise QueryRefused(f'{secret_gate.STEP_UP_REQUIRED}: {name}: enter the password again')
         gate = secret_gate.open_gate(rec, origin, role, q, args, reveal=reveal)
         refuse_secret(q, origin, gate)
     except (CommandRefused, secret_gate.Refused) as ex:
@@ -237,7 +244,7 @@ def snapshot_versions(core, origin: str, role: str, names) -> dict:
     for name in names:
         try:
             q = SNAPSHOTS.get(name)
-            if q is None or role_rank(role) < role_rank(q.role) or (q.local_only and origin != 'local') \
+            if q is None or role_rank(role) < role_rank(q.role) or _net_refused(q, origin, role) \
                     or (q.secret_result and origin != 'local'):
                 continue
             out[name] = int(snaps.get(name)[0]) if snaps is not None else 0
@@ -451,8 +458,17 @@ def _still_allowed(core, rec, q):
     end its record) and its role must still cover the name - else no result goes out """
     from core.ui_port.clients import registry
     cur = registry(core).get(rec.id)
-    if cur is not rec or role_rank(cur.role) < role_rank(q.role) or (q.local_only and rec.origin != 'local'):
+    if cur is not rec or role_rank(cur.role) < role_rank(q.role) or _net_refused(q, rec.origin, cur.role):
         raise JobFailed('no longer allowed')
+
+
+def _net_refused(q, origin, role) -> bool:
+    """ local_only for this origin and role (S4 net_admin: open for a network admin but for the core's table;
+    the argument rules ran at the start) """
+    if not q.local_only or origin == 'local':
+        return False
+    from core.ui_port import net_admin
+    return bool(net_admin.refusal(q, origin, role))
 
 
 def _sized(name, value):

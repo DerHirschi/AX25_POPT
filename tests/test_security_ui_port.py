@@ -75,7 +75,7 @@ class TestLinesFake(Base):
         with self.assertRaises(QueryRefused):
             LocalClient(core, role='viewer').query('security.lines')
         with self.assertRaises(QueryRefused):
-            NetSession(core, 'admin').query('security.lines')
+            NetSession(core, 'operator').query('security.lines')
 
     def test_without_security_system(self):
         for core in (sec_core(security=False), sec_core(snap={})):
@@ -130,7 +130,7 @@ class TestIcon(Base):
         with self.assertRaises(QueryRefused):
             LocalClient(core, role='viewer').query('security.icon')
         with self.assertRaises(QueryRefused):
-            NetSession(core, 'admin').query('security.icon')
+            NetSession(core, 'operator').query('security.icon')
 
     def test_no_address_no_call_small(self):
         got = self.icon_all(sec_core())

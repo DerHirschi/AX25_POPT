@@ -131,7 +131,7 @@ class TestNext(unittest.TestCase):
         with self.assertRaises(QueryRefused):
             LocalClient(core, role='viewer').query('sched.next')
         with self.assertRaises(QueryRefused):
-            NetSession(core, 'admin').query('sched.next')
+            NetSession(core, 'operator').query('sched.next')
 
 
 

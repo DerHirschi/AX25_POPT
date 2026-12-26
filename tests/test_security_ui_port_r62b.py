@@ -224,7 +224,9 @@ class TestRegistration(unittest.TestCase):
         core.ui_tasker_thread = threading.current_thread()
         for args in ({'on': False}, {'on': True}):
             with self.assertRaises(CommandRefused):
-                NetSession(core, 'admin').call('security.remote_lock_set', **args)
+                NetSession(core, 'operator').call('security.remote_lock_set', **args)
+        with self.assertRaises(CommandRefused):     # S4 core_only: off only at the core (on from afar: net_admin)
+            NetSession(core, 'admin').call('security.remote_lock_set', on=False)
             with self.assertRaises(CommandRefused):
                 LocalClient(core, role='operator').call('security.remote_lock_set', **args)
         for mode in ('allow', 'reject'):

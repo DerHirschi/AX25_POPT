@@ -200,7 +200,8 @@ class EventStream:
             return out
         mine = rank(self.role)
         for name, q in list(SNAPSHOTS.items()):
-            if q.local_only or rank(q.role) > mine:
+            if rank(q.role) > mine or getattr(q, 'secret_result', False) or (
+                    q.local_only and _net_refused(q, self.role)):
                 continue
             try:
                 out[name] = int(snaps.get(name)[0])
@@ -218,3 +219,9 @@ class EventStream:
         events = getattr(self.core, 'ui_events', None)
         if sub is not None and events is not None:
             events.unsubscribe(sub)
+
+
+def _net_refused(q, role) -> bool:
+    """ S4: a local_only snapshot is open to a network admin but for the core's table (net_admin) """
+    from core.ui_port import net_admin
+    return bool(net_admin.refusal(q, 'net', role))

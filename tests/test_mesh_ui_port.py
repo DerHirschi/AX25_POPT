@@ -48,7 +48,7 @@ class TestLibrary(unittest.TestCase):
         with self.assertRaises(QueryRefused):
             LocalClient(core, role='operator').query('mesh.library')
         with self.assertRaises(QueryRefused):
-            NetSession(core, 'admin').query('mesh.library')
+            NetSession(core, 'operator').query('mesh.library')
         self.assertIn('available', LocalClient(core, role='admin').query('mesh.library'))   # counter-check
 
 

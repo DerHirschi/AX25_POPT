@@ -56,7 +56,7 @@ class TestRegistration(unittest.TestCase):
                 with self.assertRaises(QueryRefused):
                     LocalClient(core, role='operator').query(name, **args.get(name, {}))
                 with self.assertRaises(QueryRefused):
-                    NetSession(core, 'admin').query(name, **args.get(name, {}))
+                    NetSession(core, 'operator').query(name, **args.get(name, {}))
 
 
 class TestDwConf(_Tmp):

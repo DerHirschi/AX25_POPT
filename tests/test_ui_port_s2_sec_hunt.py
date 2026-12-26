@@ -36,12 +36,14 @@ class TestRoleAndOrigin(Base):
             dispatch(self.core, 'net', 'operator', 'chan.set_rnr', {'ch_id': 3, 'on': True}, client=cid)
 
     def test_cfg_and_local_only_from_net_admin(self):
-        net = NetSession(self.core, 'admin')
+        """ local_only from the net: shut for an operator; a network admin: core/ui_port/net_admin.py (S4 core_only,
+        tests/test_ui_port_net_admin_r69.py) - cfg.get stays refused for it too (secret_result, no reveal) """
+        net = NetSession(self.core, 'operator')
         for name in [n for n, c in COMMANDS.items() if c.local_only]:
             with self.subTest(name), self.assertRaises(CommandRefused):
                 net.call(name)
         with self.assertRaises(QueryRefused):
-            net.query('cfg.get', area='port_cfgs')
+            NetSession(self.core, 'admin').query('cfg.get', area='port_cfgs')
 
     def test_name_tricks(self):
         net = NetSession(self.core, 'admin')

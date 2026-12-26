@@ -90,7 +90,7 @@ class TestRightsUiPort(unittest.TestCase):
             self.assertTrue(entry.local_only, name)
 
     def test_operator_and_net_refused(self):
-        for origin, role in (('local', 'operator'), ('net', 'admin')):
+        for origin, role in (('local', 'operator'), ('net', 'operator')):
             with self.subTest(origin=origin, role=role):
                 with self.assertRaises(CommandRefused):
                     dispatch(self.core, origin, role, 'rights.level_clear', {'level': 'basic'},

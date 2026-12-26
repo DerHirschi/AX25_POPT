@@ -582,8 +582,9 @@ class back (`wire.error_from_wire`), an unknown class becomes `RuntimeError`.
 - `local_only` per command and query in **one** table in the core (`commands.py`, `local_only_for`); by area
   `LOCAL_ONLY_PREFIXES` (`security.`, `rights.`, `cfg.`, `port.`, `system.` …), changed only with DEV-Security.
   Always local: Security as a whole, `allow_plain`, the `gui` listener's address, TLS and switch, admin of rights and
-  accounts, "remote off"/`remote_lock`. Never at all (N51): shell, reboot, file browser.
-- Events: `KIND_ROLE` allow-list, `LOCAL_KINDS` never over the net, `snapshot_changed` as in §6.1.
+  accounts, "remote off"/`remote_lock` - for `viewer`/`operator`; a remote admin: `core_only` below (S4).
+- Events: `KIND_ROLE` allow-list, `LOCAL_KINDS` never over the net but for a network admin (`core_only` below),
+  `snapshot_changed` as in §6.1.
 - **Secrets in answers** (R69, SECURITY>KOORDINATION-421 MUSS; `leaks.py`, `commands.py`, `queries.py`):
   - every answer to a network client, for any role, goes through `leaks.redact_result`: command results
     (`result=True`, also in `job_done.result`), job, slow and asynchronous queries, snapshots. The value under a
@@ -625,9 +626,37 @@ class back (`wire.error_from_wire`), an unknown class becomes `RuntimeError`.
     (`job_done` goes to the sender alone), never stored; each one raises a notice `secret_read_key_new` (warn) at
     the core's computer (`secret_gate.NOTICE_ENTRIES`); the stored key stays unreadable (`udbsync.link`: `key_set`
     only). The audit line carries the login's peer address (`ClientRecord.peer`, set by the listener).
-    Without reveal nothing changed. Local clients: no gate, no audit. Reachable only where the entry is open to the
-    net: `cfg.*`, `userdb.access` and the other marked ones stay `local_only` until the stage `core_only` (SKIZZE
-    §4, next order).
+    Without reveal nothing changed. Local clients: no gate, no audit.
+- **Remote admin: `core_only`** (S4, R69, SKIZZE_FERN_ADMIN_TRANSPORT §4/§5, SECURITY>CORE-70, RECHTE>CORE-9..11;
+  `core/ui_port/net_admin.py`, one table, changed only with DEV-Security). `local_only` means for `net`:
+  - `viewer`/`operator`: shut, as before (the allow-list is the `local_only=False` names).
+  - `admin`: open (N172 "alles steuern"), the same entries as the local GUI, except
+    - `CORE_ONLY`: never from the net;
+    - `REMOTE_SYSTEM` (pipe tool, external programs, files of the core's computer: `ft.*`, `cfg.import`/`export` with
+      a path, `prp.file_save`, `prp.logs_fetch`, `routing.debug_bundle`, `station.dump`, `ext.dw_conf`,
+      `bbs.import_state`): only while the local switch `gui.remote_system` is on (default off; a read error = off);
+    - `ARG_RULES` on the checked arguments: `security.remote_lock_set` on=True from afar, off only at the core;
+      `prp.admin_request` sub_op RUN_COMMAND/REBOOT/SHUTDOWN/FILE_* only with `gui.remote_system`; `cfg.set`/
+      `set_many` of `web` only narrower for the `gui` listener (a switch off, `step_up` on, a limit down - anything
+      else, host, port, certificate, private nets, `behind_proxy`: core_only); accounts (`userdb.sysweb_access_set`,
+      `sysweb_password_clear`, `entry_set`, `entry_delete`, `rights.block_list_set`): nothing that leaves no admin
+      in effect, nothing on one's own account (`rights_manager.gui_admins_after`, `own_account_hit`, DEV-Rechte).
+    - every error in the decision, a missing helper: core_only (fail-closed).
+  - Step-up (`StepUpRequired`, the gate of `secret_read`): with `gui.step_up` on for passwords and access of
+    accounts, security writes, the key commands of PRP and udbsync, `core.quit`, every `REMOTE_SYSTEM` entry and an
+    opening of the rights (`rights_manager.rights_opening`: telnet mode up, unblock, a shorter block list, more
+    rights, `glb_rights` remote access); **always** (F5, `rights_manager.f5_action`): another account becomes
+    admin, a password for another admin.
+  - One's own password: `gui.own_password_set(old, new)` (any role, `net` only) - the login's account, never an
+    argument; a wrong old password counts as `login_fail` in the `gui` login brake, a waiting brake refuses without
+    a check.
+  - Notices (warn) at the core's computer: `remote_quit`, `remote_restart` each time; `remote_system_used` at the
+    first `REMOTE_SYSTEM` entry of a login.
+  - Events: `save_all` also to a network admin, `station_dump_done` only with `gui.remote_system`; every event
+    payload to a network client goes through `leaks.redact_result` (events have no reveal: ask with a query).
+  - Guard (`tests/test_ui_port_net_admin_r69.py`): every `local_only` entry with a path/file/dir/cmd/program/script
+    argument or dump/debug/export/import/run/exec/shell/start/file/browse in its name is in `REMOTE_SYSTEM`,
+    `CORE_ONLY`, `ARG_RULES` or `SAFE_REMOTE` (with its reason) - a new one does not open silently.
 - `viewer` reads (also QSO texts, user question 5) but never sends over radio and never writes.
 
 ## 9. Security summary (verbindlich: SKIZZE_FERN_GUI §9.1)

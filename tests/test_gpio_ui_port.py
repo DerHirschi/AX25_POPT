@@ -151,7 +151,7 @@ class GpioTest(unittest.TestCase):
             op.query('gpio.state')
         with self.assertRaises(CommandRefused):
             op.call('gpio.reinit')
-        net = NetSession(core, 'admin')
+        net = NetSession(core, 'operator')
         with self.assertRaises(QueryRefused):
             net.query('gpio.state')
         with self.assertRaises(CommandRefused):

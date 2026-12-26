@@ -196,7 +196,7 @@ class TestRoles(Base):
         op = LocalClient(self.core, role='operator')
         with self.assertRaises(QueryRefused):
             op.query('mcast.state')
-        net = NetSession(self.core, 'admin')
+        net = NetSession(self.core, 'operator')
         with self.assertRaises(QueryRefused):
             net.query('mcast.state')
         for cmd in ('mcast.reload', 'mcast.fetch'):

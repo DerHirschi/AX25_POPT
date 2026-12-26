@@ -113,14 +113,14 @@ class TestRegistration(unittest.TestCase):
         for name, args in (('prp.ui_key_set', {'own': OWN, 'peer': PEER, 'secret': KEY_TEXT}),
                            ('prp.ui_key_remove', {'own': OWN, 'peer': PEER})):
             with self.assertRaises(CommandRefused) as ctx:
-                check('net', 'admin', name, args)
+                check('net', 'operator', name, args)
             for needle in _needles():
                 self.assertNotIn(needle, str(ctx.exception))
 
     def test_network_query_refused(self):
         core = fake_core()
         self.addCleanup(core.ui_jobs.stop, 2.0)
-        net = NetSession(core, 'admin')
+        net = NetSession(core, 'operator')
         with mock.patch.object(K, '_store', side_effect=AssertionError('store read for the network')):
             with self.assertRaises(CommandRefused):
                 net.query('prp.ui_keys')

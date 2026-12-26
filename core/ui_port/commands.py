@@ -240,8 +240,10 @@ def check_client(core, origin: str, role: str, client):
     return rec
 
 
-def check(origin: str, role: str, name: str, args=None, reveal: bool = False) -> tuple:
-    """ (Command, checked args) or CommandRefused - nothing runs """
+def check(origin: str, role: str, name: str, args=None, reveal: bool = False, rec=None) -> tuple:
+    """ (Command, checked args) or CommandRefused - nothing runs. local_only from the net (S4, net_admin.py): shut
+    below admin; for admin open but for the core's table (CORE_ONLY, REMOTE_SYSTEM, ARG_RULES on the checked
+    arguments; rec: the login, for the rules on one's own account) """
     if origin not in ORIGINS:
         raise CommandRefused(f'unknown origin {origin!r}')
     cmd = COMMANDS.get(name)
@@ -249,12 +251,28 @@ def check(origin: str, role: str, name: str, args=None, reveal: bool = False) ->
         raise CommandRefused(f'unknown command {name!r}')
     if role_rank(role) < role_rank(cmd.role):
         raise CommandRefused(f"{name}: needs role '{cmd.role}'")
-    if cmd.local_only and origin != 'local':
-        raise CommandRefused(f'{name}: only from the local user interface')
+    from core.ui_port import net_admin
+    if cmd.local_only and origin != 'local' and role_rank(role) < role_rank('admin'):
+        raise CommandRefused(f'{name}: {net_admin.LOCAL_TEXT}')
     if reveal and origin != 'local' and not cmd.result:
         raise CommandRefused(f'{name}: reveal - the command returns nothing')
     refuse_secret(cmd, origin, gate=True if reveal else None)    # the gate itself: dispatch (_reveal_gate)
-    return cmd, cmd.check_args(args, origin)
+    checked = cmd.check_args(args, origin)
+    why = net_admin.refusal(cmd, origin, role, checked, rec)
+    if why:
+        raise CommandRefused(f'{name}: {why}')
+    return cmd, checked
+
+
+def _step_up_gate(rec, origin, role, cmd, args):
+    """ S4 (SKIZZE §5): a network admin's command that needs the password again (net_admin.step_up_need) """
+    if origin == 'local':
+        return
+    from core.ui_port import net_admin, secret_gate
+    need = net_admin.step_up_need(cmd, args, rec)
+    if need == 'always' or (need == 'switch' and secret_gate.step_up_on()):
+        if not secret_gate.step_up_ok(rec):
+            raise CommandRefused(f'{secret_gate.STEP_UP_REQUIRED}: {cmd.name}: enter the password again')
 
 
 def _reveal_gate(rec, origin, role, cmd, args, reveal):
@@ -398,7 +416,8 @@ def dispatch(core, origin: str, role: str, name: str, args=None, client: str = '
     audited, job_done with secret=True; refused by the gate (StepUpRequired, brake) before it is queued """
     try:
         rec = check_client(core, origin, role, client)
-        cmd, args = check(origin, role, name, args, reveal=reveal)
+        cmd, args = check(origin, role, name, args, reveal=reveal, rec=rec)
+        _step_up_gate(rec, origin, role, cmd, args)
         gate = _reveal_gate(rec, origin, role, cmd, args, reveal)
     except CommandRefused as ex:
         if origin == 'net':
@@ -427,6 +446,9 @@ def dispatch(core, origin: str, role: str, name: str, args=None, client: str = '
     job_id = jobs.submit(job_name, fnc, slow=cmd.slow, tag=rec.id, lane=origin, with_result=cmd.result)
     if not job_id:
         raise CommandRefused(f'{name}: not queued (the same command still waits, queue full or shutdown)')
+    if origin != 'local' and cmd.local_only:
+        from core.ui_port import net_admin
+        net_admin.after_dispatch(cmd, args, rec)       # S4: the notices of a remote admin (SKIZZE §3)
     return job_id
 
 

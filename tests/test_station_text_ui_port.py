@@ -195,7 +195,7 @@ class SaveTest(_Data):
         with self.assertRaises(QueryRefused):
             LocalClient(core, role='operator').query('stat.texts', call=CALL)
         with self.assertRaises(QueryRefused):
-            NetSession(core, 'admin').query('stat.texts', call=CALL)
+            NetSession(core, 'operator').query('stat.texts', call=CALL)
         with self.assertRaises(CommandRefused):
             LocalClient(core, role='operator').call('stat.texts_save', **args)
         with self.assertRaises(CommandRefused):

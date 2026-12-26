@@ -26,10 +26,11 @@ NET_NAMES = frozenset((
     'channels', 'ports',                                    # snapshots, viewer (net variants: fern_gui.md O7)
     'channel',                                              # query, viewer
     'onewire.available', 'onewire.sensors',                 # queries, operator (SECURITY>CONFIG-36)
+    'gui.own_password_set',     # command, viewer: the login's own password with the old one (S4, RECHTE>CORE-9 D)
 ))
 NET_ROLES = {'alarm.reset': 'operator', 'chan.bell_ack': 'operator', 'chan.set_rnr': 'operator',
              'channels': 'viewer', 'ports': 'viewer', 'channel': 'viewer',
-             'onewire.available': 'operator', 'onewire.sensors': 'operator'}
+             'onewire.available': 'operator', 'onewire.sensors': 'operator', 'gui.own_password_set': 'viewer'}
 
 
 def _load_registry():
@@ -98,9 +99,11 @@ class TestDefaults(unittest.TestCase):
 
     def test_default_is_refused_from_net(self):
         self.tmp.command('zztest.netc', role='viewer')
-        with self.assertRaises(CommandRefused):
-            check('net', 'admin', 'zztest.netc', {})
+        for role in ('viewer', 'operator'):
+            with self.assertRaises(CommandRefused):
+                check('net', role, 'zztest.netc', {})
         check('local', 'viewer', 'zztest.netc', {})        # local stays as it was
+        check('net', 'admin', 'zztest.netc', {})           # S4 core_only: a network admin, but for net_admin's table
 
     def test_norole_refused_for_operator_locally(self):
         self.tmp.command('zztest.adm')
@@ -146,14 +149,15 @@ class TestRealRegistry(unittest.TestCase):
                         check(origin, 'viewer', name, {})
                     self.assertIn('needs role', str(cm.exception))
 
-    def test_every_command_from_net_as_admin(self):
-        """ from the net even an admin reaches only the frozen names """
+    def test_every_command_from_net_as_operator(self):
+        """ from the net an operator reaches only the frozen names; a network admin: local_only is open but for
+        core/ui_port/net_admin.py (S4 core_only, SECURITY>CORE-70; tests/test_ui_port_net_admin_r69.py) """
         for name, cmd in sorted(COMMANDS.items()):
             if name in NET_NAMES:
                 continue
             with self.subTest(name):
                 with self.assertRaises(CommandRefused):
-                    check('net', 'admin', name, {})
+                    check('net', 'operator', name, {})
 
     def test_every_query_as_viewer(self):
         """ every query and snapshot above viewer is refused for a viewer (local client and network session)
@@ -173,16 +177,16 @@ class TestRealRegistry(unittest.TestCase):
             for client in clients:
                 client.close()
 
-    def test_every_query_from_net_as_admin(self):
+    def test_every_query_from_net_as_operator(self):
         core = fake_core()
-        client = NetSession(core, 'admin')
+        client = NetSession(core, 'operator')
         try:
             for name in sorted(QUERIES):
                 if name in NET_NAMES:
                     continue
                 with self.subTest(name):
                     with self.assertRaises(QueryRefused):
-                        run_query(core, 'net', 'admin', name, {}, client=client.client_id)
+                        run_query(core, 'net', 'operator', name, {}, client=client.client_id)
         finally:
             client.close()
 

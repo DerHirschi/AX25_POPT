@@ -53,7 +53,7 @@ class TestRegistered(unittest.TestCase):
     def test_net_admin_gets_none_of_them(self):
         core = fake_core({3: Conn(3)})
         self.addCleanup(core.ui_jobs.stop, 2.0)
-        net = NetSession(core, 'admin')
+        net = NetSession(core, 'operator')
         for name in NEW_COMMANDS:
             with self.subTest(name), self.assertRaises(CommandRefused):
                 net.call(name)
@@ -520,9 +520,9 @@ class TestMainWindowCommands(Base):
     def test_all_local_only(self):
         from core.ui_port import actions
         names = [n for n, c in COMMANDS.items() if c.fnc.__module__ == actions.__name__]
-        self.assertEqual(len(names), 16)        # R67: chan.set_courtesy
+        self.assertEqual(len(names), 17)        # R67: chan.set_courtesy; R69 S4: gui.own_password_set (net only)
         for name in names:
-            self.assertTrue(COMMANDS[name].local_only, name)
+            self.assertEqual(COMMANDS[name].local_only, name != 'gui.own_password_set', name)
         self.assertEqual((COMMANDS['core.quit'].role, COMMANDS['core.restart'].role), ('admin', 'admin'))
 
     def test_chan_send_encoding(self):
