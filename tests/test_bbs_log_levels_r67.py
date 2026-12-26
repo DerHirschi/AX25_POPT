@@ -118,7 +118,7 @@ class TestA3BulletinNoPartner(unittest.TestCase):
         with mock.patch.object(nr, 'NOTES_MAX', 3):
             for i in range(5):
                 notes.first_today(f'D{i}', now=1798000000 + i * 86400)
-        self.assertEqual(sorted(notes._days), ['D2', 'D3', 'D4'])
+        self.assertEqual(sorted(k for k in notes._days if k != '#count'), ['D2', 'D3', 'D4'])   # H1: day count
 
     def test_distributor_key(self):
         self.assertEqual(nr.distributor({'recipient_bbs': 'eu', 'receiver': 'ALL'}), 'EU')

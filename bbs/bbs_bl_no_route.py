@@ -12,6 +12,8 @@ from cfg.logger_config import BBS_LOG
 
 NOTES_FILE = 'bl_no_route_noted.json'
 NOTES_MAX = 200                         # distributors remembered; the oldest days go first
+DAY_MAX = 10                            # PNs per local day over all distributors (BBS hunt R67 H1)
+COUNT_KEY = '#count'                    # 'YYYY-MM-DD=n' in the same file
 
 
 def distributor(msg: dict) -> str:
@@ -30,7 +32,8 @@ class NoRouteNotes:
         try:
             with open(self._file, 'r', encoding='utf-8') as f:
                 data = json.load(f)
-            return {str(k)[:40]: str(v)[:10] for k, v in data.items()} if isinstance(data, dict) else {}
+            return {str(k)[:40]: str(v)[:16 if k == COUNT_KEY else 10] for k, v in data.items()} \
+                if isinstance(data, dict) else {}
         except FileNotFoundError:
             return {}
         except (OSError, ValueError) as ex:
@@ -54,9 +57,17 @@ class NoRouteNotes:
                 self._days = self._load()
             if self._days.get(key) == day:
                 return False
+            # H1: the distributor is the user's choice - SB to @X1, @X2 ... gave one PN each (and after NOTES_MAX
+            # the oldest were forgotten, the PN came again). At most DAY_MAX PNs a day over all distributors.
+            c_day, _sep, c_n = str(self._days.get(COUNT_KEY, '')).partition('=')
+            count = int(c_n) if c_day == day and c_n.isdigit() else 0
+            if count >= DAY_MAX:
+                return False
             self._days[key] = day
-            if len(self._days) > NOTES_MAX:
-                for old in sorted(self._days, key=self._days.get)[:len(self._days) - NOTES_MAX]:
+            self._days[COUNT_KEY] = f'{day}={count + 1}'
+            days = [k for k in self._days if k != COUNT_KEY]
+            if len(days) > NOTES_MAX:
+                for old in sorted(days, key=self._days.get)[:len(days) - NOTES_MAX]:
                     del self._days[old]
             self._save()
             return True
