@@ -121,6 +121,36 @@ class TestAuditWho(unittest.TestCase):
         self.assertTrue(all(c.kwargs['by'] == 'MD1ABC (admin)' for c in self.run_change('MD1ABC (admin)')))
         self.assertTrue(all(c.kwargs['by'] == 'console' for c in self.run_change()))
 
+    def test_failed_set_by_a_then_another_way_is_not_a(self):
+        """ CORE-60: cfg.set by A fails (stale) - the next change from the console is not named A """
+        from core.ui_port import cfg_port
+        from core.ui_port.actor import running
+        stab = st.Stability()
+        stab.configure({})
+        core = mock.Mock()
+        core.get_routing_engine.return_value = mock.Mock(stability=stab)
+        cfg = mock.Mock(_cfg_lock=None)
+        cfg.set_area.side_effect = ValueError('StaleVersion')
+        value = {'stability': {'mode': 'active'}}
+        with mock.patch.object(cfg_port, '_cfg', return_value=cfg), \
+                mock.patch.object(cfg_port, '_with_core_fields', side_effect=lambda c, a, v: v), \
+                running('MDA (admin)'), self.assertRaises(cfg_port.JobFailed):
+            cfg_port._cfg_set(core, 'routing', value, 1)
+        sec = mock.Mock()
+        with mock.patch('core.security.get_security', return_value=sec):
+            stab.configure({'mode': 'active'})                  # the same value, from another way
+        self.assertEqual([c.kwargs['by'] for c in sec.audit.call_args_list], ['console'])
+
+    def test_noted_writer_expires(self):
+        stab = st.Stability()
+        stab.configure({})
+        stab.change_by('MDA (admin)', {'mode': 'active'})
+        sec = mock.Mock()
+        later = st.time.time() + st.CHANGE_BY_S + 1
+        with mock.patch('core.security.get_security', return_value=sec), mock.patch('time.time', lambda: later):
+            stab.configure({'mode': 'active'})
+        self.assertEqual(sec.audit.call_args.kwargs['by'], 'console')
+
     def test_admin_write_notes_the_ui_user(self):
         from core.routing.admin import _note_stability_writer
         from core.ui_port.actor import running

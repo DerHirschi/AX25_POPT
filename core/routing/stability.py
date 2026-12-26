@@ -27,6 +27,7 @@ INT31 = 2147483647              # P1: a number outside 0..2^31-1 is the trace of
 UNKNOWN_HOPS = (10, 11)         # P4: the usual 'unknown' hop counts (finding LB5) never count
 COUNT_KEYS = ('tnn64', 'p3', 'p4', 'p5', 'out_refused', 'flood', 'hold_unreach', 'hold_s')
 SUSPECT_KEYS = ('tnn64', 'p3', 'p4', 'p5')     # stage D: the counts that demote a neighbour (§7.1)
+CHANGE_BY_S = 30                # a noted writer counts only for a configure this soon after (CORE-60)
 STATE_MAX = 20000               # stage C/D: destinations / (neighbour, destination) pairs with state
 NBR_MAX = 2000                  # neighbours with counters kept (more: the oldest hour is dropped first)
 ERR_KEYS_MAX = 5000             # (neighbour, destination, rule) keys of the ERROR line per hour
@@ -115,7 +116,8 @@ class Stability:
             self._configured = True
             pending, self._change_by = self._change_by, None
         if not first:
-            by = pending[0] if pending is not None and pending[1] == new else 'console'
+            fresh = pending is not None and 0 <= time.time() - pending[2] <= CHANGE_BY_S
+            by = pending[0] if fresh and pending[1] == new else 'console'
             _audit_changes(prev, new, by)
 
     def change_by(self, who: str, stab_cfg):
@@ -123,7 +125,7 @@ class Stability:
         value names it in the audit. Without it the change comes from CLI/console: 'console' """
         try:
             with self._lock:
-                self._change_by = (str(who or 'console')[:40], normalize_stability_cfg(stab_cfg))
+                self._change_by = (str(who or 'console')[:40], normalize_stability_cfg(stab_cfg), time.time())
         except Exception as ex:     # principle 4: the audit entry then says 'console'
             log_throttled(logger, logging.WARNING, ('stab_by',), f'Routing stability: writer not noted: {ex!r}')
 

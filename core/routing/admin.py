@@ -129,9 +129,9 @@ class RoutingAdmin:
             before = copy.deepcopy(routing)
             result = fnc(routing)
             self.check_new_errors(before, routing, own_calls=self._own_calls())
-            _note_stability_writer(self.e, routing)
             popt_cfg.set_routing_cfg(routing)
             self._save(popt_cfg)
+            _note_stability_writer(self.e, routing)      # once saved (CORE-60)
         self.e.reload_config(wait=self.RELOAD_WAIT)
         return result
 
@@ -166,9 +166,9 @@ class RoutingAdmin:
                 changed = set(diff_configs(stored_n, new))
                 overwritten = [p for p in diff_configs(base, stored_n) if p in changed]
             new['cli_rights'] = stored.get('cli_rights', new.get('cli_rights', 0))
-            _note_stability_writer(self.e, new)
             popt_cfg.set_routing_cfg(new)
             self._save(popt_cfg)
+            _note_stability_writer(self.e, new)      # once saved (CORE-60)
             result = popt_cfg.get_routing_cfg()
         self.e.reload_config(wait=self.RELOAD_WAIT)
         return dict(cfg=result, warnings=problems, overwritten=overwritten)
@@ -401,9 +401,9 @@ class RoutingAdmin:
             before = copy.deepcopy(routing)
             result = fnc(routing)
             self.check_new_errors(before, routing, own_calls=self._own_calls())
-            _note_stability_writer(self.e, routing)
             popt_cfg.set_routing_cfg(routing)
             self._save(popt_cfg)
+            _note_stability_writer(self.e, routing)      # once saved (CORE-60)
             routing = popt_cfg.get_routing_cfg()
         engine = self.e
 
@@ -429,9 +429,9 @@ class RoutingAdmin:
             routing['check'] = check
             self.check_new_errors(before, routing, own_calls=self._own_calls())
             routing['check'] = normalize_check_cfg(check)
-            _note_stability_writer(self.e, routing)
             popt_cfg.set_routing_cfg(routing)
             self._save(popt_cfg)
+            _note_stability_writer(self.e, routing)      # once saved (CORE-60)
             check = popt_cfg.get_routing_cfg().get('check', {})
         self.e.run_locked(lambda: self.e.check.configure(check), 'admin check')
         return result
@@ -489,9 +489,9 @@ class RoutingAdmin:
             if changed:
                 auto['enabled'] = on
                 routing['auto'] = auto
-                _note_stability_writer(self.e, routing)
                 popt_cfg.set_routing_cfg(routing)
                 self._save(popt_cfg)
+                _note_stability_writer(self.e, routing)      # once saved (CORE-60)
         auto_route = getattr(self.e, 'auto', None)
         if isinstance(getattr(auto_route, 'cfg', None), dict):
             auto_route.cfg = dict(auto_route.cfg, enabled=on)     # one reference swap: any thread reads it
@@ -513,9 +513,9 @@ class RoutingAdmin:
                 if key in debug:
                     debug[key] = value
             routing['debug'] = normalize_debug_cfg(debug)
-            _note_stability_writer(self.e, routing)
             popt_cfg.set_routing_cfg(routing)
             self._save(popt_cfg)
+            _note_stability_writer(self.e, routing)      # once saved (CORE-60)
             debug = popt_cfg.get_routing_cfg().get('debug', {})
         LOG.configure(debug)
         LOG.get_logger('cfg').info(f'debug settings: {LOG.status()}')
