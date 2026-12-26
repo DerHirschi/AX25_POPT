@@ -756,23 +756,43 @@ class FileTransport(object):
         logger.info(f"{self.log_prefix()} YAPP: {self.param_filename!r} not sent, batch ended with ET")
 
     def ft_end(self):
+        """
+        End of the transfer. Every step is guarded on its own (Testwache R67, link end): one that fails (disk full
+        for the history or the FT log, a file that cannot be closed) is logged and the others still run. The UDB
+        fetch gate of the peer (_udb_end) is freed in any case, also when computing the result fails; before, a
+        failing step kept it held until its 30 min net, also on the second try of ft_disconnected.
+        """
         # self.debug_find_missing_data()
-        self._yapp_cont_unused()
+        step = self._end_step
+        step('YAPP continuation', self._yapp_cont_unused)
         if self.class_protocol is not None:
-            self.class_protocol.close_file()     # RX: an unfinished file stays '.part'
-        self._release_rnr()
-        share_upload.done_grant(getattr(self, 'upload_grant', None))
-        ft_ask.close(getattr(self, 'ask_req', None))    # the transfer ended while the question was open
+            step('close file', self.class_protocol.close_file)     # RX: an unfinished file stays '.part'
+        step('RNR', self._release_rnr)
+        step('upload grant', share_upload.done_grant, getattr(self, 'upload_grant', None))
+        step('question', ft_ask.close, getattr(self, 'ask_req', None))     # the question was still open
         self.ask_req = None
-        if not self.done:
-            result = self._trace_result()
-            trace_end(self, result)
+        if self.done:
+            return
+        result = 'ERROR'
+        try:
+            result = step('result', self._trace_result) or 'ERROR'
+            step('FT log', trace_end, self, result)
             if FT_STATS is not None and self.history:      # not the RI placeholder (no transfer of its own)
-                FT_STATS.count_end(self, result)
+                step('statistics', FT_STATS.count_end, self, result)
             if self.history:
-                ft_history.record(self)
+                step('history', ft_history.record, self)
+        finally:
+            self.done = True
             self._udb_end(result)
-        self.done = True
+
+    def _end_step(self, what: str, fn, *args):
+        """ one step of ft_end: an exception is logged (throttled per step) and costs no other step """
+        try:
+            return fn(*args)
+        except Exception as ex:
+            log_throttled(logger, logging.ERROR, f'ft_end:{what}',
+                          f"{self.log_prefix()} end of the transfer: {what} failed: {ex!r}")
+            return None
 
     def _udb_end(self, result: str):
         """ UDB GET (S3f, ft_udb): the sender's gate is freed, a received user DB file goes into a preview """

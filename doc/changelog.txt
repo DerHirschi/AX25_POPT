@@ -3025,6 +3025,8 @@ Fixes:
   der Statistik und im FT-Protokoll, und ein abgebrochener UDB-Abruf sperrte die Gegenstation bis zu 30 Minuten.
   Eine angefangene Empfangsdatei bleibt wie bisher als „.popt-part“ für die Wiederaufnahme liegen.
   Wartende Aufträge, die noch nicht gestartet waren, stehen im Verlauf mit dem Grund „Link beendet vor Start“.
+  Scheitert beim Ende ein Schritt (etwa der Verlaufseintrag bei voller Platte), laufen die übrigen weiter, und die
+  UDB-Abrufsperre der Gegenstation wird trotzdem freigegeben.
 - Telnet: Bei `printf … | nc` gegen einen ausgelasteten Knoten fehlte die Antwort auf die gepipten Befehle: Die
   Sitzung endete 1 s nach dem Verbindungstext. Jetzt wartet sie, bis der Knoten die Eingabe bestätigt hat, und
   zählt erst ab dann die Ruhezeit (längstens weiter 10 s nach dem EOF).

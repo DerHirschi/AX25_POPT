@@ -176,6 +176,34 @@ class TestLinkEndsMidTransfer(unittest.TestCase):
         self.assertIsNone(conn.ft_obj)
         self.assertEqual(conn.ft_queue, [])
 
+    def test_a_failing_end_step_costs_no_other_step(self):
+        """ Testwache R67: ft_end - a failing step (FT log, statistics, result) is logged, the others run and the
+            UDB gate of the peer is freed once """
+        from ax25.ax25_ft import ax25FileTransfer as aft
+        stats = mock.Mock()
+        stats.count_end.side_effect = OSError(28, 'No space left on device')
+        for target in ((aft, 'trace_end'), (aft, 'FT_STATS'), (FileTransport, '_trace_result')):
+            with self.subTest(target=target[1]):
+                with ft_env(self.rx_dir):
+                    lb = self._running('Bin')
+                    ft = lb.rx.ft_obj
+                    ft.end_hook = gate = mock.Mock()
+                    conn = _link(ft)
+                    if target[1] == 'FT_STATS':
+                        patch = mock.patch.object(aft, 'FT_STATS', stats)
+                    else:
+                        patch = mock.patch.object(*target, side_effect=OSError(28, 'No space left on device'))
+                    with patch, self.assertLogs(level='ERROR') as logs:
+                        AX25Conn.end_connection(conn)
+                    entries = list(ft_history._all())
+                gate.assert_called_once_with()
+                self.assertTrue(ft.done)
+                conn.link_disco.assert_called_once_with(reconnect=True)
+                self.assertEqual(len(entries), 1, 'the history entry still comes')
+                self.assertTrue(any('end of the transfer' in line for line in logs.output), logs.output)
+                ft.ft_end()                                 # a second end does nothing again
+                gate.assert_called_once_with()
+
     def test_protocol_list_is_complete(self):
         """ a new protocol in FT_MODES needs its line here ('Text' has no receiver of its own) """
         self.assertEqual(set(FT_MODES) - {'Text'}, set(PROTOS))
