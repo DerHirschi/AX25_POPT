@@ -66,7 +66,7 @@ class TestAbln(unittest.TestCase):
         rows = [r for r in run(c, 'cmd_abln').split('\r') if r]
         self.assertEqual(rows[0].split()[1], 'MD4GHI')
         self.assertTrue(all(len(r) <= 79 for r in rows))
-        self.assertEqual(len([r for r in rows if r.startswith(' ')]), 1)    # the long announcement wraps
+        self.assertEqual(len([r for r in rows if r.startswith(' ')]), 2)    # the long word is broken, not cut (A3)
         self.assertNotIn('\x1b', ''.join(rows))
         self.assertTrue(all(p['unread'] for p in aprs.aprs_sms.aprs_msg_pool['bulletin']))   # read marks stay
 
@@ -201,6 +201,18 @@ class TestHelpPerRole(unittest.TestCase):
                     self.assertEqual(H.shelp_names(c) & ours, exp)
                     for cmd in ours - exp:                  # counter-check: HELP <cmd> gives no page
                         self.assertNotIn('ABTX [', H.ask(c, 'cmd_help', cmd))
+
+
+class TestWrapA3(unittest.TestCase):
+    def test_long_word_is_broken_not_cut(self):
+        """ SPEC_CODE_ABGLEICH_R66 A3 (spec 6.1): a word longer than the room of a row goes on, nothing is lost """
+        from cli.cli_commands.cli_cmd_aprsBln import wrap_row
+        head = 'x' * 27
+        word = ''.join(chr(65 + n % 26) for n in range(67))
+        rows = wrap_row(head, 'go ' + word)
+        self.assertTrue(all(len(r) <= 79 for r in rows))
+        self.assertEqual(''.join(r[27:] for r in rows).replace(' ', ''), 'go' + word)
+        self.assertEqual(wrap_row(head, 'short text'), [head + 'short text'])     # counter-check
 
 
 if __name__ == '__main__':

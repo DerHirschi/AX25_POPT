@@ -71,14 +71,19 @@ def _when(stamp, now=None) -> str:
 
 
 def wrap_row(head: str, text: str, width: int = ROW_MAX) -> list:
-    """ one board row: head + text, a longer text goes on indented rows """
+    """ one board row: head + text, a longer text goes on indented rows; a word longer than a row is broken
+    over rows, never cut (spec 6.1, A3) """
     pad = ' ' * len(head)
-    rows, line = [], head
+    room = max(1, width - len(pad))
+    words = []
     for word in text.split(' '):
+        words += [word[i:i + room] for i in range(0, len(word), room)] or ['']
+    rows, line = [], head
+    for word in words:
         if len(line) + len(word) + (0 if line in (head, pad) else 1) > width and line not in (head, pad):
             rows.append(line.rstrip())
             line = pad
-        line += ('' if line in (head, pad) else ' ') + word[:width - len(pad)]
+        line += ('' if line in (head, pad) else ' ') + word
     rows.append(line.rstrip())
     return rows
 
