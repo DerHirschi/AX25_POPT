@@ -641,7 +641,14 @@ class back (`wire.error_from_wire`), an unknown class becomes `RuntimeError`.
       else, host, port, certificate, private nets, `behind_proxy`: core_only); accounts (`userdb.sysweb_access_set`,
       `sysweb_password_clear`, `entry_set`, `entry_delete`, `rights.block_list_set`): nothing that leaves no admin
       in effect, nothing on one's own account (`rights_manager.gui_admins_after`, `own_account_hit`, DEV-Rechte).
-    - every error in the decision, a missing helper: core_only (fail-closed).
+    - `cfg.set`/`set_many` (SECURITY>CORE-72): a field of `cfg/schema.LOCAL_FIELDS` the client changes (any depth,
+      order free, a value sent back or `'***'` is no change) in a program, file or device area
+      (`net_admin.FILE_AREAS`: pipe, external programs, printer, file transfer, 1-wire, planner, beacon files) or a
+      TLS certificate/key (web sys/bbs, mail servers): only with `gui.remote_system`. A network endpoint
+      (`NET_AREAS`: APRS server, mail servers, multicast, BBS AXIP, APRS-IS host): allowed, with step-up and a notice
+      `remote_endpoint`. A secret (`leaks.SECRET_KEY`) set anew: step-up.
+    - every error in the decision, a missing helper: core_only (fail-closed); an entry with an argument rule asked
+      without arguments: core_only, but for the probe of a snapshot list (`probe=True`).
   - Step-up (`StepUpRequired`, the gate of `secret_read`): with `gui.step_up` on for passwords and access of
     accounts, security writes, the key commands of PRP and udbsync, `core.quit`, every `REMOTE_SYSTEM` entry and an
     opening of the rights (`rights_manager.rights_opening`: telnet mode up, unblock, a shorter block list, more
@@ -654,7 +661,8 @@ class back (`wire.error_from_wire`), an unknown class becomes `RuntimeError`.
     by the fingerprint).
   - Refusal texts (DEV-Web maps them to 403): `net_admin.LOCAL_TEXT`, `CORE_ONLY_TEXT`, `REMOTE_SYSTEM_TEXT`.
   - Notices (warn) at the core's computer: `remote_quit`, `remote_restart`, `remote_security_cfg` (`security.cfg_set`:
-    Security off, protect list ...), `remote_f5` and `remote_own_unban` (the login's own address) each time;
+    Security off, protect list ...), `remote_admin_grant`/`remote_admin_pw` (F5, with the target call),
+    `remote_endpoint` and `remote_own_unban` (the login's own address) each time;
     `remote_system_used` at the first `REMOTE_SYSTEM` entry of a login.
   - Events: `save_all` also to a network admin, `station_dump_done` only with `gui.remote_system`; every event
     payload to a network client goes through `leaks.redact_result` (events have no reveal: ask with a query).

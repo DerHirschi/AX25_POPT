@@ -224,4 +224,4 @@ class EventStream:
 def _net_refused(q, role) -> bool:
     """ S4: a local_only snapshot is open to a network admin but for the core's table (net_admin) """
     from core.ui_port import net_admin
-    return bool(net_admin.refusal(q, 'net', role))
+    return bool(net_admin.refusal(q, 'net', role, probe=True))

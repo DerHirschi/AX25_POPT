@@ -209,6 +209,112 @@ class TestArgRules(Base):
         self.assertEqual(len(self.ran), 2)
 
 
+class TestCfgLocalFields(Base):
+    """ SECURITY>CORE-72 MUSS 1: cfg.set is no way around REMOTE_SYSTEM """
+    def setUp(self):
+        super().setUp()
+        self.stored = {'ext_process': {'dw1': {'exe': '/usr/bin/direwolf', 'extra_args': '', 'name': 'dw1'}},
+                       'aprs_srv': {'on': False, 'bind': '127.0.0.1', 'port': 10093},
+                       'db_cfg': {'host': 'db', 'password': 'MDpw-db'},
+                       'web': {'sys': {'enabled': True, 'tls_cert': '/etc/x.pem'}, 'gui': {'enabled': False}},
+                       'beacon': {'text': 'x'}}
+        p = mock.patch.object(net_admin, '_stored', lambda area: self.stored.get(area, {}))
+        p.start()
+        self.addCleanup(p.stop)
+        self.set = self.cmd('cfg.set', args={'area': str, 'value': dict})
+        self.many = self.cmd('cfg.set_many', args={'items': list})
+
+    def value(self, area, **change):
+        import copy
+        v = copy.deepcopy(self.stored[area])
+        for path, item in change.items():
+            node = v
+            *head, last = path.split('__')
+            for key in head:
+                node = node[key]
+            node[last] = item
+        return v
+
+    def test_program_needs_the_switch(self):
+        bad = self.value('ext_process', dw1__exe='/tmp/evil')
+        with self.assertRaisesRegex(CommandRefused, 'remote system'):
+            self.adm.call(self.set, area='ext_process', value=bad)
+        with self.assertRaisesRegex(CommandRefused, 'remote system'):
+            self.adm.call(self.many, items=[{'area': 'beacon', 'value': {'text': 'y'}},
+                                            {'area': 'ext_process', 'value': bad}])
+        new_entry = self.value('ext_process')
+        new_entry['dw2'] = {'exe': '/usr/bin/direwolf', 'name': 'dw2'}           # a second one, same program
+        with self.assertRaisesRegex(CommandRefused, 'remote system'):
+            self.adm.call(self.set, area='ext_process', value=new_entry)
+        self.run_jobs()
+        self.assertEqual(self.ran, [])
+        self.system(True)
+        self.adm.call(self.set, area='ext_process', value=bad)
+        self.run_jobs()
+        self.assertEqual(len(self.ran), 1)
+
+    def test_unchanged_and_redacted_are_no_hit(self):
+        self.adm.call(self.set, area='ext_process', value=self.value('ext_process', dw1__name='dw-x'))
+        self.run_jobs()
+        self.adm.call(self.set, area='ext_process', value=self.value('ext_process', dw1__exe='***'))
+        self.run_jobs()
+        self.adm.call(self.set, area='beacon', value={'text': 'z'})
+        self.run_jobs()
+        self.assertEqual(len(self.ran), 3)
+        self.assertEqual(self.notices(), [])
+
+    def test_every_file_area(self):
+        from cfg.schema import LOCAL_FIELDS
+        for area in sorted(net_admin.FILE_AREAS):
+            field = sorted(f.rstrip('*') for f in LOCAL_FIELDS[area])[0]
+            with self.subTest(area):
+                old = {'one': {field: 'a'}}
+                self.assertEqual(net_admin.cfg_hits(area, old, {'one': {field: 'b'}})[0], [field])
+                self.assertEqual(net_admin.cfg_hits(area, old, {'one': {field: 'a'}}), ([], []))     # counter
+
+    def test_web_tls_files(self):
+        bad = self.value('web', sys__tls_cert='/tmp/other.pem')
+        with self.assertRaisesRegex(CommandRefused, 'remote system'):
+            self.adm.call(self.set, area='web', value=bad)
+        self.adm.call(self.set, area='web', value=self.value('web', sys__enabled=False))
+        self.run_jobs()
+        self.assertEqual(len(self.ran), 1)
+
+    def test_endpoint_step_up_and_notice(self):
+        wide = self.value('aprs_srv', on=True, bind='0.0.0.0')
+        self.adm.call(self.set, area='aprs_srv', value=wide)                  # gui.step_up off: allowed
+        self.run_jobs()
+        (notice,) = self.notices('remote_endpoint')
+        self.assertIn('aprs_srv.on', notice.kwargs['text'])
+        self.step_up(True)
+        with self.assertRaisesRegex(CommandRefused, secret_gate.STEP_UP_REQUIRED):
+            self.adm.call(self.set, area='aprs_srv', value=wide)
+
+    def test_secret_step_up(self):
+        self.step_up(True)
+        with self.assertRaisesRegex(CommandRefused, secret_gate.STEP_UP_REQUIRED):
+            self.adm.call(self.set, area='db_cfg', value=self.value('db_cfg', password='MDpw-new'))
+        self.adm.call(self.set, area='db_cfg', value=self.value('db_cfg', password='***', host='db2'))
+        self.run_jobs()
+        self.assertEqual(len(self.ran), 1)
+
+    def test_error_in_the_compare_is_core_only(self):
+        with mock.patch.object(net_admin, '_stored', side_effect=RuntimeError('cfg broken')):
+            with self.assertRaisesRegex(CommandRefused, net_admin.CORE_ONLY_TEXT):
+                self.adm.call(self.set, area='beacon', value={'text': 'q'})
+
+    def test_rule_without_args_needs_probe(self):
+        cmd = COMMANDS[self.set]
+        self.assertEqual(net_admin.refusal(cmd, 'net', 'admin'), net_admin.CORE_ONLY_TEXT)
+        self.assertEqual(net_admin.refusal(cmd, 'net', 'admin', probe=True), '')
+
+    def test_every_local_field_area_sorted(self):
+        from cfg.schema import LOCAL_FIELDS
+        self.assertEqual(set(LOCAL_FIELDS) - net_admin.FILE_AREAS - net_admin.NET_AREAS, set())
+        fake = dict(LOCAL_FIELDS, new_area=frozenset({'x'}))                  # counter check
+        self.assertEqual(set(fake) - net_admin.FILE_AREAS - net_admin.NET_AREAS, {'new_area'})
+
+
 class Accounts(Base):
     """ the rights helpers of DEV-Rechte (UserDB.rights_manager, RECHTE>CORE-10), faked """
     def helpers(self, before, after, own_hit=False, f5='', opening=''):
@@ -356,7 +462,9 @@ class TestNotices(Base):
         self.run_jobs()
         self.adm.call(unban, target='198.51.100.7')
         self.run_jobs()
-        self.assertEqual([c.args[1] for c in self.notices()], ['remote_f5', 'remote_security_cfg', 'remote_own_unban'])
+        self.assertEqual([c.args[1] for c in self.notices()],
+                         ['remote_admin_grant', 'remote_security_cfg', 'remote_own_unban'])
+        self.assertIn('MD5OPR', self.notices()[0].kwargs['text'])
 
     def test_lost_notice_never_raises(self):
         self.sec.notice.side_effect = RuntimeError('down')

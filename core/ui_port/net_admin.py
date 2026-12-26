@@ -19,6 +19,7 @@ Change these tables only with DEV-Security.
 
 Tk-free, standard library only (Python >= 3.8).
 """
+import collections
 import logging
 import threading
 
@@ -153,17 +154,106 @@ def _cfg_items(name, args):
     return [(item.get('area'), item.get('value')) for item in args.get('items') or () if isinstance(item, dict)]
 
 
+# ------------------------------------------------------------------ cfg.set: fields on this computer (CORE-72)
+# cfg/schema LOCAL_FIELDS name a program, file, device or network endpoint of this computer. From the net:
+#   FILE_AREAS (program, file, device): only with gui.remote_system (REMOTE_SYSTEM_TEXT) - else the switch were
+#     bypassed by writing ext_process.exe and restarting
+#   NET_AREAS (network endpoints): admin may (N172), with step-up 'switch' and a notice
+# a field of NET_AREAS listed in FILE_FIELDS is a file (TLS certificate and key) and counts as FILE_AREAS
+FILE_AREAS = frozenset({'pipe_cfgs', 'ext_process', 'printer_cfg', 'ft_cfg', '1wire_cfg', 'planner_cfg',
+                        'beacon_tasks'})
+NET_AREAS = frozenset({'aprs_srv', 'bbs_mail_servers', 'mcast_cfg', 'bbs_main', 'aprs_ais'})
+FILE_FIELDS = frozenset({'tls_cert', 'tls_key'})
+WEB_FILE_FIELDS = frozenset({'tls_cert', 'tls_key'})        # web sys/bbs: PEM files (not in LOCAL_FIELDS)
+
+
+def _leaves(value, match, path=''):
+    """ (path without list positions, repr of the value) of every dict key that match() takes, any depth """
+    out = []
+    if isinstance(value, dict):
+        for key, item in value.items():
+            sub = f'{path}.{key}'
+            if match(key):
+                out.append((sub, repr(item), key))
+            else:
+                out.extend(_leaves(item, match, sub))
+    elif isinstance(value, (list, tuple)):
+        for item in value:
+            out.extend(_leaves(item, match, f'{path}[]'))
+    return out
+
+
+def new_leaves(old, new, match) -> list:
+    """ the keys whose value the client set: in new, not (as often) in old. A value '***' (the redact mark: the
+    stored value stays, KOORDINATION>CORE-135) and a field sent back unchanged are no hit; order does not count """
+    from collections import Counter
+    from core.ui_port.leaks import REDACTED
+    before = Counter((p, v) for p, v, _k in _leaves(old, match))
+    hits = []
+    for p, v, key in _leaves(new, match):
+        if v == repr(REDACTED):
+            continue
+        if before[(p, v)] > 0:
+            before[(p, v)] -= 1
+        else:
+            hits.append(key)
+    return hits
+
+
+def _local_field_match(area):
+    from cfg.schema import LOCAL_FIELDS, is_local_field
+    fields = LOCAL_FIELDS.get(area, ())
+    return lambda key: is_local_field(key, fields)
+
+
+def cfg_hits(area, old, new) -> tuple:
+    """ (file fields, endpoint fields) the client changes in area """
+    if area == 'web':
+        sub = lambda v: {k: x for k, x in v.items() if k != 'gui'} if isinstance(v, dict) else v    # noqa: E731
+        return new_leaves(sub(old), sub(new), lambda k: k in WEB_FILE_FIELDS), []
+    keys = new_leaves(old, new, _local_field_match(area))
+    if area in FILE_AREAS:
+        return keys, []
+    return [k for k in keys if k in FILE_FIELDS], [k for k in keys if k not in FILE_FIELDS]
+
+
+def _stored(area):
+    from core.ui_port.cfg_port import _cfg
+    return _cfg().get_area(area)[1]
+
+
 def _cfg_rule(name):
     def rule(args, rec):
-        """ the web.gui listener only narrower from the net (SKIZZE §4) """
-        from core.ui_port.cfg_port import _cfg
+        """ web.gui only narrower (SKIZZE §4); a program, file or device of this computer: REMOTE_SYSTEM (CORE-72) """
         for area, value in _cfg_items(name, args):
+            old = _stored(area)
             if area == 'web':
-                why = area_rule('web', _cfg().get_area('web')[1], value)
+                why = area_rule('web', old, value)
                 if why:
                     return why
+            files, _net = cfg_hits(area, old, value)
+            if files:
+                return REMOTE_SYSTEM_TEXT
         return ''
     return rule
+
+
+def _cfg_secret(key) -> bool:
+    from core.ui_port.leaks import SECRET_KEY
+    return isinstance(key, str) and bool(SECRET_KEY.search(key))
+
+
+def _cfg_step_up(name, args) -> str:
+    """ CORE-72: a network endpoint (b) or a secret (SOLL 2) the client sets: 'switch' """
+    for area, value in _cfg_items(name, args):
+        old = _stored(area)
+        if cfg_hits(area, old, value)[1] or new_leaves(old, value, _cfg_secret):
+            return 'switch'
+    return ''
+
+
+def _cfg_endpoints(name, args) -> list:
+    return [f'{area}.{k}' for area, value in _cfg_items(name, args) for k in cfg_hits(area, _stored(area), value)[1]]
 
 
 ARG_RULES = {
@@ -195,6 +285,7 @@ def _account_step_up(name, args, rec) -> str:
         for area, value in _cfg_items(name, args):          # set_many: per item (SECURITY KANN 3)
             if area in RIGHTS_AREAS and _rm('rights_opening')('cfg.set', {'area': area, 'value': value}):
                 return 'switch'
+        return _cfg_step_up(name, args)
     return ''
 
 # ---------------------------------------------------------------------------------------------- web.gui (area)
@@ -249,8 +340,10 @@ def remote_system_on() -> bool:
         return False
 
 
-def refusal(entry, origin: str, role: str, args=None, rec=None) -> str:
-    """ '' when entry may run for this client, else the reason. Never raises: an error is CORE_ONLY_TEXT """
+def refusal(entry, origin: str, role: str, args=None, rec=None, probe: bool = False) -> str:
+    """ '' when entry may run for this client, else the reason. Never raises: an error is CORE_ONLY_TEXT.
+    probe=True: may the name reach this client at all (a snapshot list, a recheck after the start) - its argument
+    rules ran at the start; without probe an entry with a rule and no arguments is core_only (CORE-72 KANN 1) """
     try:
         if origin == 'local':
             return ''
@@ -265,6 +358,8 @@ def refusal(entry, origin: str, role: str, args=None, rec=None) -> str:
         if name in REMOTE_SYSTEM and not remote_system_on():
             return REMOTE_SYSTEM_TEXT
         rule = ARG_RULES.get(name)
+        if rule is not None and args is None and not probe:
+            return CORE_ONLY_TEXT
         if rule is not None and args is not None:
             why = rule(dict(args), rec)
             if why == REMOTE_SYSTEM_TEXT and remote_system_on():
@@ -294,7 +389,8 @@ def step_up_need(entry, args=None, rec=None) -> str:
 
 
 _lock = threading.Lock()
-_remote_system_said = set()             # login ids that got their first REMOTE_SYSTEM notice
+_remote_system_said = collections.OrderedDict()     # login ids that got their first REMOTE_SYSTEM notice
+SAID_MAX = 1024
 
 
 def after_dispatch(entry, args, rec):
@@ -304,21 +400,31 @@ def after_dispatch(entry, args, rec):
         name = entry.name
         account = safe_text(str(getattr(rec, 'account', '') or '?'), 12)
         kind = NOTICE_ALWAYS.get(name)
-        if not kind and step_up_need(entry, args, rec) == 'always':
-            kind = 'remote_f5'                          # another account admin, another admin's password (F5)
+        target = ''
+        if not kind and name == 'userdb.sysweb_access_set':
+            f5 = _rm('f5_action')(name, dict(args or {}), _base(getattr(rec, 'account', '')))
+            if f5:                                      # F5 each time (SKIZZE §4, CORE-72 SOLL 1); never a password
+                kind, target = f'remote_{f5}', safe_text(str((args or {}).get('call', '')), 12)
+        if not kind and name in STEP_UP_ALWAYS:
+            kind = 'remote_f5'
+        if not kind and name in ('cfg.set', 'cfg.set_many'):
+            ends = _cfg_endpoints(name, dict(args or {}))
+            if ends:                                    # a network endpoint of this computer (CORE-72 (b))
+                kind, target = 'remote_endpoint', safe_text(','.join(ends), 80)
         if not kind and name == 'security.unban' and str((args or {}).get('target', '')) == str(
                 getattr(rec, 'peer', '') or '\x00'):
             kind = 'remote_own_unban'                   # the login's own address unbanned
         if kind:
-            get_security().notice('gui', kind, text=f'Remote GUI: {name} by {account} from the network',
+            what = f' ({target})' if target else ''
+            get_security().notice('gui', kind, text=f'Remote GUI: {name}{what} by {account} from the network',
                                   severity='warn')
         if name in REMOTE_SYSTEM:
             login = str(getattr(rec, 'id', ''))
             with _lock:
                 first = login not in _remote_system_said
-                _remote_system_said.add(login)
-                if len(_remote_system_said) > 1024:
-                    _remote_system_said.clear()
+                _remote_system_said[login] = True
+                while len(_remote_system_said) > SAID_MAX:
+                    _remote_system_said.popitem(last=False)     # the oldest login (CORE-72 KANN 2)
             if first:
                 get_security().notice('gui', 'remote_system_used',
                                       text=f'Remote GUI: {account} uses programs/files of this computer ({name})',

@@ -468,7 +468,7 @@ def _net_refused(q, origin, role) -> bool:
     if not q.local_only or origin == 'local':
         return False
     from core.ui_port import net_admin
-    return bool(net_admin.refusal(q, origin, role))
+    return bool(net_admin.refusal(q, origin, role, probe=True))
 
 
 def _sized(name, value):
