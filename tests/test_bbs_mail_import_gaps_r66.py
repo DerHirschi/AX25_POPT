@@ -1,6 +1,7 @@
 """R66 gaps spec against code (LUECKEN_SPEC_CODE_R65), mail import (doc/protokolle/bbs_mail_import.md):
 - B12 (4.3/4.5): the '.failed' cannot be written, the whole file is kept: the PN says so and lists the mails stored
   already; put back, those are left out (not stored twice) and the PN says how many
+- B13 (2): '@' of the head without blanks is taken (tolerant, as the code always did)
 Calls MD<n>xxx only."""
 import cli  # noqa: F401  (import order)
 import logging
@@ -109,6 +110,21 @@ class TestWholeFileKept(Base):
         [(_topic, text)] = self.run_task(self.box(iter((41, 0))))
         self.assertIn('put the file back to import the rest', text)
         self.assertNotIn('WHOLE', text)
+
+
+class TestAtWithoutBlanks(Base):
+    def test_head_at_without_blanks(self):
+        self.write(b'SB ALL@WW < MD5USR\rRund\rText\r/EX\rSP MD6USR@MD2BBS.#HH.DEU.EU < MD5USR@MD3BBS\rS\rT\r/EX\r')
+        taken = self.take(lambda mail: 1)
+        self.assertEqual([(m['receiver'], m['recipient_bbs']) for m in taken.mails],
+                         [('ALL', 'WW'), ('MD6USR', 'MD2BBS.#HH.DEU.EU')])
+        self.assertEqual(taken.bad_file, '')
+
+    def test_sb_without_distribution_still_refused(self):
+        self.write(b'SB ALL < MD5USR\rRund\rText\r/EX\r')
+        taken = self.take(lambda mail: 1)
+        self.assertTrue(taken.bad_file)
+        self.assertIn("SB without", taken.error)
 
 
 if __name__ == '__main__':
