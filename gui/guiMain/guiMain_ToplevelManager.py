@@ -15,6 +15,7 @@ from gui.bbs_gui.guiBBS_fwd_q import BBS_fwd_Q
 from gui.bbs_gui.guiBBS_newMSG import BBS_newMSG
 from gui.msgcenter.center_win import MessageCenter
 from gui.msgcenter.signature_win import SignatureWin
+from gui.msgcenter.files_win import ReceivedFilesWin
 from gui.ft.guiFT_Manager import FileTransferManager
 from gui.ft.guiFileTX import FileSend
 from gui.guiAbout import About
@@ -158,6 +159,7 @@ class ToplevelManager:
         self.MSG_Center_win         = None
         self.addressbook_win        = None      # PRIO 86 E7
         self.signature_win          = None      # PRIO 86 M5 (GUI-170)
+        self.bbs_files_win          = None      # PRIO 88 stage 5 (GUI-201): received files
         self.newPMS_MSG_win         = None
         self.fwd_Path_plot_win      = None
         self.dualPortMon_win        = None
@@ -390,6 +392,7 @@ class ToplevelManager:
             'pms_fwq_q': (self.BBS_fwd_q_list, BBS_fwd_Q),
             'pms_msg_center': (self.MSG_Center_win, MessageCenter),     # PRIO 86: the new center (F6)
             'pms_signatures': (self.signature_win, SignatureWin),       # PRIO 86 M5 (GUI-170)
+            'pms_files': (self.bbs_files_win, ReceivedFilesWin),        # PRIO 88 stage 5 (GUI-201)
             'pms_new_msg': (self.newPMS_MSG_win, BBS_newMSG),
             'userDB_tree': (self.userDB_tree_win, UserDBtreeview),
             'ft_send': (self.FileSend_win, FileSend),
@@ -581,6 +584,7 @@ class ToplevelManager:
             self.MSG_Center_win,
             self.addressbook_win,
             self.signature_win,
+            self.bbs_files_win,
             self.newPMS_MSG_win,
             self.fwd_Path_plot_win,
             self.dualPortMon_win,

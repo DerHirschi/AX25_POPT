@@ -71,8 +71,8 @@ OWNER = {
         'tnc_terminal': 'tools', 'uds_partners': 'tools',
         # APRS, PMS/BBS
         'aprs_monitor': 'aprs', 'wx_stations': 'aprs', 'aprs_private_msg': 'aprs', 'aprs_settings': 'aprs',
-        'bbs_new_msg': 'bbs', 'bbs_msg_center': 'bbs', 'bbs_signatures': 'bbs', 'bbs_fwd_queue': 'bbs',
-        'bbs_fwd_routes': 'bbs', 'bbs_auto_fwd': 'bbs', 'bbs_settings': 'bbs',
+        'bbs_new_msg': 'bbs', 'bbs_msg_center': 'bbs', 'bbs_signatures': 'bbs', 'bbs_files': 'bbs',
+        'bbs_fwd_queue': 'bbs', 'bbs_fwd_routes': 'bbs', 'bbs_auto_fwd': 'bbs', 'bbs_settings': 'bbs',
         # assistants and settings menu
         'wizard_aprs': 'aprs', 'wizard_node': 'node', 'wizard_netrom': 'node', 'wizard_tnn': 'node',
         'port_group': 'node', 'wizard_converse': 'converse', 'wizard_bbs': 'bbs', 'wizard_fwd': 'bbs',
@@ -82,7 +82,7 @@ OWNER = {
         'new_conn': 'term', 'locator_calc': 'term', 'userDB_tree': 'term', 'mon_filter': 'term',
         'qso_export': 'term', 'PortStat': 'stat',
         'wx_win': 'aprs', 'aprs_mon': 'aprs', 'aprs_msg': 'aprs',
-        'pms_fwq_q': 'bbs', 'pms_msg_center': 'bbs', 'pms_signatures': 'bbs', 'pms_new_msg': 'bbs',
+        'pms_fwq_q': 'bbs', 'pms_msg_center': 'bbs', 'pms_signatures': 'bbs', 'pms_files': 'bbs', 'pms_new_msg': 'bbs',
         'fwdPath': 'bbs',
         'ft_send': 'ft',
         'route_audit': 'node', 'dualPort_monitor': 'node', 'system_schema': 'node', 'port_group': 'node',

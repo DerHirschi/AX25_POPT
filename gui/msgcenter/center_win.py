@@ -323,6 +323,10 @@ class MessageCenter(PoPTToplevel):
         self._more = ttk.Button(find, text=self._getTabStr('mc_more'), command=self._load_more)
         self._more.pack(side=tk.LEFT, padx=(8, 0))
         ttk.Button(find, text=self._getTabStr('mc_ab_title'), command=self.open_address_book).pack(side=tk.RIGHT)
+        # PRIO 88 stage 5 (GUI-201): the received 7plus files in their own window
+        files = ttk.Button(find, text=self._getTabStr('mc_files_open_btn'), command=self.open_received_files)
+        files.pack(side=tk.RIGHT, padx=(0, 6))
+        self._tips.append(Tooltip(files, self._getTabStr('mc_files_title')))
         self._count_label = ttk.Label(find)
         self._count_label.pack(side=tk.RIGHT, padx=(0, 8))
         # GUI-176: the search row has no room for a long reason - the count says 'no data', the tip says why
@@ -1094,6 +1098,11 @@ class MessageCenter(PoPTToplevel):
         self.on_bbsTab_select()
 
     # ------------------------------------------------------------------ address book (E7)
+    def open_received_files(self):
+        manager = getattr(self, 'toplevel_manager', None) or getattr(self._root_win, 'toplevel_manager', None)
+        if manager is not None and hasattr(manager, 'open_window'):
+            manager.open_window('pms_files')
+
     def open_address_book(self):
         win = getattr(self.toplevel_manager, 'addressbook_win', None)
         if win is not None:
