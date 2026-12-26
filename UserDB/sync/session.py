@@ -95,6 +95,7 @@ class _Link:
         self.peer_full = 0.0            # the partner said with NAK rate w= when its next full answer goes (R66 H1)
         self.dict_nak = None            # when this link last sent NAK dictionary (at most one a DICT_NAK_S, B1)
         self.z3 = False                 # the partner knows z=3 (PRP handshake, spec 2.4); off after NAK dictionary
+        self.z3_full_prev = None        # (last_served_full before, when) of our last full answer with z=3 (Z1)
         self.last_error = ''
 
 
@@ -112,6 +113,7 @@ class SyncHub:
         self._ids = itertools.count(1)
         self._reject_seen: Dict[tuple, tuple] = {}      # (partner, why) -> (time of the last audit line, count since)
         self._seen: Dict[tuple, float] = {}             # (partner, message hash) -> when (replay guard)
+        self._z3_unbrake: Dict[str, float] = {}         # partner -> when (monotonic) a NAK dictionary undid the brake
 
     # ------------------------------------------------------------------ helpers
     def _audit(self, action: str, partner: str, **detail):
@@ -236,7 +238,7 @@ class SyncHub:
         with self._lock:
             link = self._link(partner)
             if send is None:
-                link.send, link.own_call, link.z3 = None, '', False
+                link.send, link.own_call, link.z3, link.z3_full_prev = None, '', False, None
                 self._abort(link, 'link')
                 link.offer_collector.reset()
                 return
@@ -319,6 +321,16 @@ class SyncHub:
             self._abort(link, 'nak')
         if why == 'dictionary' and link.z3 and signed:
             link.z3 = False                          # this link only, until link down (spec 2.4, B2)
+            held, link.z3_full_prev = link.z3_full_prev, None
+            now = self._clock()
+            if held is not None and 0 <= now - held[1] <= TIMEOUT_S \
+                    and not 0 <= self._mono() - self._z3_unbrake.get(partner, -1e18) < SERVE_FULL_EVERY_S:
+                # R67 hunt Z1: the partner could not read our full answer with z=3 (NAK right after it): it does
+                # not count for the brake, so the retry (now z=1/z=2) goes at once, not an hour later. At most
+                # once an hour per partner, whatever the link does (a new link turns z3 on again)
+                self._z3_unbrake[partner] = self._mono()
+                link.last_served_full = held[0]
+                self._keep_cursor(lambda: self.state.set_served_full(partner, max(0, int(held[0]))))
             self._audit('z3_off', partner)
             logger.warning(f"User-DB sync: z=3 off for {partner}: dictionary or key mismatch, or forged frame")
         link.last_error = 'nak:' + why + ('' if signed else ':unsigned')
@@ -372,6 +384,7 @@ class SyncHub:
                 self._nak(partner, link, 'rate', {'w': str(int(wait) + 1)})   # w: seconds until it goes (R66 H1)
                 return
             prev_served, link.last_served_full = link.last_served_full, now
+            link.z3_full_prev = (prev_served, now) if link.z3 else None
             self._keep_cursor(lambda: self.state.set_served_full(partner, int(now)))   # outlives a restart
         records, more, rev_to = merge.export_delta(self.db, since, skip_origin=partner)    # no echo (B3)
         rev_to = max(int(rev_to), since)

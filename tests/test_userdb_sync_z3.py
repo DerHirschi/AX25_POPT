@@ -157,6 +157,75 @@ class Hub(TmpDataDirMixin, unittest.TestCase):
         self.assertFalse(any(b' z=3' in h for h in heads))
         self.assertEqual(len(self.a.previews()), 1)
 
+    def _old_a(self):
+        real = self.a.hub.on_payload
+
+        def old_a(*args, **kw):
+            with old_decoder():
+                return real(*args, **kw)
+        self.a.hub.on_payload = old_a
+
+    def _rate_naks(self):
+        return [m for m in self.b.out if m.startswith(b'UDS1 NAK') and b'why=rate' in m]
+
+    def test_retry_after_dictionary_nak_not_braked(self):
+        """ R67 hunt Z1 (two real PoPT over PRP): the full answer the partner could not read does not count for
+            the deliverer's brake - the retry right after it (now z=1/z=2) is served, not NAK rate w=3600 """
+        self._old_a()
+        wire(self.a, self.b, z3=(False, True))
+        self.a.fetch('MD2BBB')
+        self.assertIn(('userdb', 'sync_z3_off'), [a for a, _k in self.b.audit])
+        self.assertEqual(self.a.previews(), [])
+        self.clock.t += 5
+        n = len(self.b.out)
+        self.assertEqual(self.a.fetch('MD2BBB'), '')
+        heads = [m.split(b'\n', 1)[0] for m in self.b.out[n:] if m.startswith(b'UDS1 DATA')]
+        self.assertTrue(heads)
+        self.assertFalse(any(b' z=3' in h for h in heads))
+        self.assertEqual(self._rate_naks(), [])
+        self.assertEqual(len(self.a.previews()), 1)
+        self.clock.t += 5                       # the retry counts: a third full fetch is braked as before
+        self.a.hub._links['MD2BBB'].last_full = -1e18
+        self.a.fetch('MD2BBB', full=True)
+        self.assertEqual(len(self._rate_naks()), 1)
+
+    def test_dictionary_nak_unbrakes_once_an_hour(self):
+        """ Z1: a partner with the key cannot get a full answer each time it brings the link up again (z3 on
+            again) and answers NAK dictionary: the brake is undone once an hour per partner """
+        from UserDB.sync import session
+        served = []
+        for i in range(3):
+            n = len(self.b.out)
+            # the partner's own code: it reads the answer (no NAK of its own) and then sends NAK dictionary itself
+            wire(self.a, self.b, z3=(True, True))
+            self.clock.t += 5
+            self.a.hub._links['MD2BBB'].last_full = -1e18
+            self.a.hub._links['MD2BBB'].state = session.IDLE
+            self.a.fetch('MD2BBB', full=True)
+            served.append(bool([m for m in self.b.out[n:] if m.startswith(b'UDS1 DATA')]))
+            nak = uds1.encode('NAK', 'MD1AAA', int(self.clock()) + i, {'why': 'dictionary'}, [], key=KEY)
+            self.b.hub.on_payload('MD1AAA', nak, True)
+            self.b.hub.link_down('MD1AAA')
+            self.a.hub.link_down('MD2BBB')
+        self.assertEqual(served, [True, True, False])       # undone once; the second NAK leaves the brake on
+        self.assertEqual(len(self._rate_naks()), 1)
+
+    def test_late_dictionary_nak_keeps_the_brake(self):
+        """ Z1: only a NAK within TIMEOUT_S of the full answer undoes the brake """
+        from UserDB.sync import session
+        held = []
+        wire(self.a, self.b, z3=(True, True), drop=lambda src, i, d: src is self.b and held.append(d) is None)
+        self.a.fetch('MD2BBB')
+        self.assertTrue(held)
+        self.clock.t += session.TIMEOUT_S + 1
+        nak = uds1.encode('NAK', 'MD1AAA', int(self.clock()), {'why': 'dictionary'}, [], key=KEY)
+        self.b.hub.on_payload('MD1AAA', nak, True)
+        self.assertFalse(self.b.hub._links['MD1AAA'].z3)
+        self.a.hub._links['MD2BBB'].last_full = -1e18
+        self.a.hub._links['MD2BBB'].state = session.IDLE
+        self.a.fetch('MD2BBB', full=True)
+        self.assertEqual(len(self._rate_naks()), 1)
+
     def test_no_key_no_z3(self):
         self.a.partners.clear_key('MD2BBB')
         self.b.partners.clear_key('MD1AAA')

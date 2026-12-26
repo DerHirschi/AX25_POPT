@@ -20,6 +20,12 @@ class Supports(unittest.TestCase):
         self.assertGreater(P._version_tuple(PRP_VER_UDS1_Z3), P._version_tuple(PRP_VER_USERDB_SYNC))
         self.assertFalse(P.remote_supports_uds1_z3(identy('PoPT', PRP_VER_USERDB_SYNC)))
 
+    def test_gate_above_the_last_version_without_z3(self):
+        """ R67 hunt Z1: an older PoPT refuses a z=3 message as 'signature' without a NAK, so the sender never
+            falls back - the gate is its only protection. 2.127.84 (R66) is the last version without z=3 """
+        self.assertGreater(P._version_tuple(PRP_VER_UDS1_Z3), (2, 127, 84))
+        self.assertFalse(P.remote_supports_uds1_z3(identy('PoPT', '2.127.84')))
+
     def test_fail_closed(self):
         with mock.patch.object(P, 'PRP_VER_UDS1_Z3', NEW):
             self.assertTrue(P.remote_supports_uds1_z3(identy('PoPT', NEW)))

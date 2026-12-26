@@ -152,10 +152,18 @@ Unknown codes are ignored.
     most once a link and `DICT_NAK_S` = 600 s, counted on the monotonic clock (B1: forged frames give no
     amplification); with each such NAK a WARNING `z=3 refused from <call>: dictionary or key mismatch` (a wrong
     key of the partner looks the same here, whereas `z=1`/`z=2` say `signature`; SECURITY>USERDB-41).
-  - Fallback: a signed `NAK why=dictionary` (an older partner that does not know `z=3`, or the case above)
+  - Fallback: a signed `NAK why=dictionary` (a partner whose dictionary 3 differs, or the case above)
     turns `z=3` off for this link until it goes down, never stored (B2); audit `userdb sync_z3_off` and once a
     WARNING `z=3 off for <call>: dictionary or key mismatch, or forged frame` (no body data). The message is not resent
     on its own; the next fetch or offer goes with `z=1`/`z=2`. An unsigned NAK turns nothing off.
+  - Brake (R67 hunt Z1, two real PoPT): if that NAK comes within `TIMEOUT_S` of a full answer we sent with
+    `z=3`, that answer does not count for the deliverer's brake (`SERVE_FULL_EVERY_S`): the partner's retry goes
+    at once with `z=1`/`z=2`, not an hour later (`NAK why=rate w=…`). At most once an hour per partner, whatever
+    the link does, so a partner with the key cannot get a full answer at every new link.
+  - An older PoPT (up to R66, without `z=3`) cannot take part in this: it checks the signature first, and the
+    HMAC of a `z=3` message covers dictionary 3 as well, so it refuses the message as `signature`, sends no NAK
+    and its fetch ends by timeout. The version gate `PRP_VER_UDS1_Z3` is therefore the only protection of older
+    partners and must never be lower than the first version that knows `z=3`.
   - The switch (code names, fixed): `SyncHub.set_link(partner, send, own_call, z3=True)` allows `z=3` towards
     this partner (per link; the PRP transport passes `z3=True` only when the handshake allows it, else it leaves
     the keyword out); `uds1.encode(..., z3=True)` and `uds1.encode_parts(..., z3=True)` let the encoder choose
@@ -451,8 +459,9 @@ applied leaves the cursor where it was, and the next fetch is a full one again (
   `n=`). Nothing of S1 was ever sent over the air (there was no transport), so the word stays `UDS1`; an S1
   header (decimal base-ts, hex signature) is refused as broken (`header`).
 - `z=3` (2.4) only from `PRP_VER_UDS1_Z3` on: an older partner never gets it and is answered with `z=1`/`z=2`
-  as before; it answers an unexpected `z=3` with `NAK why=dictionary` (unknown method), after which the sender
-  stops using `z=3` towards it (fallback 2.4).
+  as before. An unexpected `z=3` (gate set too low) would not come back as `NAK why=dictionary`: `z=3` goes out
+  signed only, and an older PoPT refuses it as `signature` without a NAK (measured with R66, R67 hunt), so the
+  fallback of 2.4 does not reach it; the gate alone protects it.
 - Data model: an older PoPT loads a user database with source and time without error and keeps all values; when
   saving it only loses source and time. The new version records them again at the next start. Before the first
   migration a one-time backup `UserDB.json.v1.bak` is written.
