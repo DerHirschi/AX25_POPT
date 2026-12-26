@@ -76,7 +76,8 @@ def out_check(proto: str, dest, alias, value, hops, to_call: str, max_lt: int, s
 
 
 class Stability:
-    """ one per routing engine (engine.stability); worker thread, a lock for the snapshot readers """
+    """ one per routing engine (engine.stability); worker thread, a lock for the snapshot readers.
+    Lock order (Security KANN, CORE-58): db.lock -> self._lock. Under self._lock never take db.lock. """
 
     def __init__(self, clock=None):
         self._clock = clock or (lambda: time.time())       # looked up at each call (tests patch time.time)
@@ -93,7 +94,7 @@ class Stability:
 
     def _cd_clear(self):
         """ stage C/D state (memory only, §6/§7) """
-        self._cur = {}              # (destination, options) -> call of the best neighbour chosen last (6.1)
+        self._cur = {}              # destination -> {options: call of the best neighbour chosen last} (6.1)
         self._hold = {}             # destination -> echo hold-down after the loss of its best way (6.2)
         self._impr = {}             # (call, port_id, destination) -> time of the last improvement taken (6.3)
         self._demoted = {}          # (call, port_id) -> last time its suspect counts reached demote_hits (7.1)
@@ -330,14 +331,12 @@ class Stability:
         now = self._clock()
         cfg = self.cfg
         active = cfg['mode'] == 'active'
-        key = (call, options)
         hold = self._hold.get(call)
         if hold is not None and now - hold['t'] >= cfg['echo_hold_s']:
             self._close_hold(call, hold, now)
             hold = None
-            for k in [k for k in self._cur if k[0] == call]:
-                self._cur.pop(k, None)      # after the hold-down: 6.1 from scratch
-        cur = self._cur.get(key)
+            self._cur.pop(call, None)       # after the hold-down: 6.1 from scratch
+        cur = self._cur.get(call, {}).get(options)
         if hold is None and cur is not None and not excluded and cfg['echo_hold_s'] \
                 and all(c[1].call != cur for c in cands):
             lost = next((p for p in db.peers if p.call == cur), None)
@@ -358,10 +357,14 @@ class Stability:
                 best = (q_cur, next(c[1] for c in cands if c[1].call == cur))       # 6.1: the current way stays
         if not excluded:
             if best[1] is not None:
-                if key in self._cur or len(self._cur) < STATE_MAX:
-                    self._cur[key] = best[1].call
+                if call in self._cur or len(self._cur) < STATE_MAX:
+                    self._cur.setdefault(call, {})[options] = best[1].call
             elif hold is None:
-                self._cur.pop(key, None)
+                by_opt = self._cur.get(call)
+                if by_opt is not None:
+                    by_opt.pop(options, None)
+                    if not by_opt:
+                        del self._cur[call]
         return best
 
     def route_lost(self, db, peer, call: str):
@@ -370,11 +373,14 @@ class Stability:
             return
         try:
             with self._lock:
-                keys = [k for k, c in self._cur.items() if k[0] == call and c == peer.call]
-                if not keys:
+                # Security SOLL (CORE-58): per destination, O(1) - a big neighbour lost is no scan under db.lock
+                by_opt = self._cur.get(call)
+                if not by_opt or peer.call not in by_opt.values():
                     return
-                for k in keys:
-                    self._cur.pop(k, None)
+                for opt in [o for o, c in by_opt.items() if c == peer.call]:
+                    del by_opt[opt]
+                if not by_opt:
+                    del self._cur[call]
                 if call not in self._hold:
                     self._start_hold(db, peer, call, self._clock())
         except Exception as ex:     # principle 4: no hold-down, the choice as before

@@ -206,6 +206,7 @@ The existing flap damping (`routing.flap_damp`, own switch, default off) counts 
 - Neighbours in `trusted`, local links (L/L+) and internal links are never demoted.
 - One WARNING when a neighbour is demoted and one INFO when it is released: neighbour, port, counts.
 - `demote_factor` 1 switches the rule off.
+- A station that sends under the call of a good neighbour (radio) keeps that neighbour demoted as long as it goes on; the WARNING names neighbour and port, and the sysop can put it into `trusted` (Security, CORE-58).
 
 ### 7.2 Release
 
