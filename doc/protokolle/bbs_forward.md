@@ -547,7 +547,21 @@ Sending a file:
 5. Subject: `[PREFIX ]NAME.EXT NN/TT 7+`, part numbers with as many digits as the total (at least two),
    at most 80 characters (the title limit of a binary proposal); the name is the plain name of `safe_name`
    (at most 40 characters), the prefix a text of the user (at most 30 characters).
-6. Stage 1 sends PN only; a bulletin gives `bbs_7p_bulletin` and stores nothing.
+6. PN and bulletins (KOORDINATION>BBS-159, R69). Any other type gives `bbs_7p_bulletin` and stores nothing.
+
+Bulletins with files (R69). A bulletin is copied to every box of its area, so it has its own limits:
+
+* one bulletin per part, each with its own BID, to `TOPIC @ DISTRIBUTOR`; it goes by the distributor to the BL
+  partners like any own bulletin (`add_local_msg_to_fwd_by_id` without home BBS). No BL partner: part 1 is not
+  queued, flag `DL`, `bbs_7p_no_route` (the NO ROUTE PN of an own bulletin as for any SB);
+* size and parts, set by the sysop in `pms_cfg` (`bbs_attach.BL_LIMITS`; a value that is not a number gives the
+  default, every value is kept in its range): `attach_bl_max_kb` (default 64, 1..512) for the coded data after
+  the ZIP step, `attach_bl_max_parts` (default 8, 1..64). Over: `bbs_7p_bl_too_big`, nothing stored;
+* a day limit per sender (base call, local day): `attach_bl_day_max` sendings (default 3, 0..50; 0 = no bulletin
+  files). Over: `bbs_7p_bl_day`, nothing stored. Counted is a sending that queued at least one part (also
+  `bbs_7p_partial`); a refused request does not count. The counter is kept in
+  `data/bbs/bl_7plus_day.json` (at most 500 senders, the oldest days go first), so it holds over a restart;
+* the role: the facade command needs operator (3.11), as for a PN.
 
 Remote GUI (SECURITY>KOORDINATION-253 S2): `paths` reads files of the PoPT computer. Over the network that would be a
 file browser, so a command for this facade is local only; a network client may only send `files=[(name, bytes)]`.
@@ -557,8 +571,8 @@ flag `DL` and nothing else is stored (`bbs_7p_no_route`). A later part that is n
 sending: `bbs_7p_partial` with the MIDs of the parts that went, one ERROR line in the BBS log. Success:
 `bbs_7p_ok` with the MIDs, one INFO line. Any other error: `bbs_7p_failed`.
 
-Receiving: section 3.10. Not yet: `.err`/`.cor`, bulletins with files, binary mails (stage 3, only after a test
-against a real FBB/OpenBCM).
+Receiving: section 3.10. Not yet: `.err`/`.cor`, binary mails (stage 3, only after a test against a real
+FBB/OpenBCM).
 
 ### 3.10 File attachments: receiving 7PLUS parts (PRIO 88, stage 2)
 
@@ -568,7 +582,9 @@ against a real FBB/OpenBCM).
 Taking a mail (`BBS.note_rx_mail`, called after the mail is stored: forward receive, passive forward, local
 delivery). This runs in the receive thread and only looks; it never raises:
 
-* only a PN (`P`) to an own call (sysop stations, BBS sysop; SSID ignored); not held (flag `H` / `hold`);
+* a PN (`P`) to an own call (sysop stations, BBS sysop; SSID ignored), or a bulletin (`B`, R69): its topic is the
+  receiver (at most 12 characters; an empty topic is not taken). Not held (flag `H` / `hold`). For bulletins
+  every limit below holds as for a PN: per sender and in all;
 * the text has at most 160 KiB and contains ` go_7+.`;
 * the mail goes into a queue of at most 200 entries (full: dropped, one WARNING until it drains) and wakes the
   worker thread `BBS-7plus-RX`. Everything below runs there.
@@ -624,7 +640,7 @@ them need the role operator (sender calls are QSO content) and are local only. A
 | `bbs.attach_pending` | snapshot | - | files being collected: sender, receiver, name83, size, total, parts, first |
 | `bbs.attach_get` | query | name, offset (0), length (32768) | `{file, size, offset, data (base64), eof}` |
 | `bbs.attach_folder` | query | - | the folder of the received files |
-| `bbs.attach_send` | command, slow | from_call, to_call, paths, to_bbs, zip (true), prefix, home_bbs | 3.9 as PN |
+| `bbs.attach_send` | command, slow | from_call, to_call, paths, to_bbs, zip (true), prefix, home_bbs, typ ('P') | 3.9: typ `P` (PN) or `B` (bulletin: to_call the topic, to_bbs the distributor); else refused |
 
 * The snapshots are built again on the UI event `bbs_attach_changed` (no fields). The inbox's worker publishes it
   after it took a mail or removed an expired group. Without the event they are built every 30 s.

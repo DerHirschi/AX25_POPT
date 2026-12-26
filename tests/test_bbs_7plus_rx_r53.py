@@ -71,7 +71,7 @@ class TestOffer(Base):
 
     def test_only_pn_to_own_calls_not_held_bounded(self):
         body = parts()[0]
-        for msg in (mail(body, typ='B'), mail(body, receiver='MD9OTH'), mail(body, flag='H'),
+        for msg in (mail(body, typ='T'), mail(body, receiver='MD9OTH'), mail(body, flag='H'),   # B: R69 test
                     mail(body, hold=True), mail(b'hello'), mail(b' go_7+.' + b'x' * rx.MAX_MAIL_BYTES)):
             self.assertFalse(self.box.offer(msg), msg.get('receiver'))
         self.assertTrue(self.box.offer(mail(body, receiver='MD1ABC-5')))

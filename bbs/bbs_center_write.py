@@ -206,7 +206,8 @@ class BbsCenterWrite:
     # ------------------------------------------------------------------ attachments (PRIO 88)
     def send_7plus(self, row: dict):
         """ Stage 1: files as 7PLUS parts, one PN per part (bbs_attach). row: from_call, to_call, to_bbs, typ
-            ('P'; 'B' gives bbs_7p_bulletin), paths (list of files) or path, or files ([(name, bytes)]) or
+            ('P' or 'B': R69, a bulletin with the limits of bbs_attach.BL_LIMITS and a day limit per sender),
+            paths (list of files) or path, or files ([(name, bytes)]) or
             name + data, zip (default True: pack before coding, several files always), prefix (text in front of
             the subject), home_bbs (a partner; empty or AUTO: the routing decides). The window asked before.
             -> (key, [mids]): key bbs_7p_ok, or a bbs_7p_* reason; bbs_7p_partial with the parts that went """
@@ -219,15 +220,25 @@ class BbsCenterWrite:
         if base is None:
             logger.warning(f'BBS message center: 7plus not sent ({reason})')
             return attach.FAILED, []
-        if base['message_type'] != 'P':
-            return attach.BULLETIN, []
+        bulletin = base['message_type'] == 'B'
+        pms_cfg = bbs.get_pms_cfg() or {}
+        if bulletin:
+            day = attach.bl_day_count(bbs)
+            if day.used(base['sender']) >= attach.bl_limit(pms_cfg, 'attach_bl_day_max'):
+                logger.warning(f"BBS message center: 7plus bulletin of {base['sender']} refused (day limit)")
+                return attach.BL_DAY, []
         try:
             name, data = attach.pack(self._attach_files(row), use_zip=row.get('zip', True) is not False)
             parts = attach.plan(data, name, prefix=_text(row.get('prefix')))
+            if bulletin:
+                attach.bl_check(pms_cfg, parts, len(data))
         except attach.AttachError as ex:
             return ex.args[0], []
         home_bbs = _text(row.get('home_bbs')).strip().upper().split('.')[0]
-        return attach.queue(bbs, base, parts, '' if home_bbs == 'AUTO' else home_bbs)
+        key, mids = attach.queue(bbs, base, parts, '' if home_bbs == 'AUTO' else home_bbs)
+        if bulletin and mids:
+            day.add(base['sender'])     # a sending that put parts on the air counts (also partial)
+        return key, mids
 
     @staticmethod
     def _attach_files(row) -> list:
