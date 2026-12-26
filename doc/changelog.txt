@@ -1,6 +1,21 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- Beenden-Abfrage: Beim Schließen von PoPT fragt eine Ja/Nein-Abfrage, ob das Programm wirklich beendet
+  werden soll. Ab Werk an; abschaltbar in den Einstellungen. Beim Beenden per Signal oder aus der Ferne wird
+  nicht gefragt.
+- NNTP: Gruppennamen ab Werk klein (bbs.afu); Einstellung „Groß-/Kleinschreibung“ im Reiter Mail-Server zeigt
+  sie groß (bbs.AFU). „GROUP AFU“ ohne Präfix findet die Gruppe weiterhin. Versteckte Rubriken gelten jetzt auch
+  in Kleinschreibung (aus Datei oder Import).
+- Monatsbericht der BBS: oben Locator und QTH aus den allgemeinen Einstellungen; „Stationen gehört“ erscheint
+  immer, ohne Daten mit „keine Daten (erfasst seit …)“.
+- NET/ROM-Routing: stabilere Routen. Ein neuer Weg wird erst genommen, wenn er mindestens 20 % besser ist
+  (kein Hin und Her), Routen laufen bei leicht schwankenden Meldungen nicht ab, beim Ausfall eines Knotens
+  keine Meldungsflut.
+- Weiter-Connect: „Returned to Node …“ (BPQ mit „C <port> <call> S“) und „Reconnected to …“ setzen den
+  Kanal-Call auf den vorigen Knoten zurück; ein fremder Call wird nie übernommen. Abgehende Verbindungen melden
+  wieder „Connected to“, ankommende „Connected fm“.
+- MH-Liste: öffnet wieder bei jeder Form der Verbindungsdauer; eine fehlerhafte Zeile zeigt --:--:--.
 - PRP-Login als Client: Das „Sys-Passwort“ der Gegenstation gilt nicht mehr als PRP-Passwort (in der Vorversion
   nur noch mit Warnung). Ohne PRP-Passwort im Eintrag der Gegenstation gibt es keinen PRP-Login und kein
   Auto-Login, dafür einen Hinweis im Log. --for prp nötig: --set-password <call> --for prp oder Reiter
