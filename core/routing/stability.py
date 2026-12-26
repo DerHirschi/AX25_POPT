@@ -403,6 +403,18 @@ class Stability:
                         del self._cur[call]
         return best
 
+    def forget(self, calls):
+        """ destinations that left the table (engine._on_nodes_lost, R68 review K4): their 6.1 state goes - else _cur
+        grew up to STATE_MAX with nodes long gone (with echo_hold_s 0 nothing else removed them) and new
+        destinations got no hysteresis. A running hold-down (6.2) stays: an echo of the lost node is still held;
+        6.3 marks end in minute(). O(1) per destination. Never raises """
+        try:
+            with self._lock:
+                for call in calls or ():
+                    self._cur.pop(call, None)
+        except Exception as ex:     # principle 4: the state then stays until the destination comes back
+            log_throttled(logger, logging.WARNING, ('stab_forget',), f'Routing stability: forget lost: {ex!r}')
+
     def route_lost(self, db, peer, call: str):
         """ the way to call over peer became unusable (routing_db._set_route): if it was the best one, 6.2 starts """
         if not self.on or not self.cfg['echo_hold_s']:

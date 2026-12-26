@@ -1440,6 +1440,7 @@ class RoutingEngine:
         for call in calls:
             self._guarded('node_lost', self.l4.node_lost, call)
             self._guarded('node_removed', self.ip.node_removed, call)
+        self._guarded('stability_forget', self.stability.forget, calls)     # R68 review K4: 6.1 state of gone nodes
 
     def _link_down(self, conn, reason: str = '', cause: str = ''):
         """reason: '' / 'busy' / 'failed' (decides about the routes, as TNN netrom_status); cause: text for the
