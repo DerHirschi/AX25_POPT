@@ -31,7 +31,7 @@ from fnc.str_fnc import get_strTab
 from gui.guiToplevelBase import set_popt_icon
 from core.routing.debug_const import DEBUG_LIMITS, DEBUG_SWITCHES
 from gui.guiMain.ui_access import (core_call_result, core_queries_forget, core_query, core_query_async,
-                                   core_query_then)
+                                   core_query_cancel, core_query_then)
 from gui.routing.admin_runner import AdminRunner
 from gui.routing.tab_circuits import CircuitsTab
 from gui.routing.tab_config import ConfigTab
@@ -57,6 +57,7 @@ class RoutingWindow:
         """_core: no longer used (the window talks to the core over the facade only, NETROM-121)"""
         self._getTabStr = lambda str_k: get_strTab(str_k, POPT_CFG.get_guiCFG_language())
         self._gui_root = gui_root
+        self._ports_cache = None        # PRIO 98: QueryCache of routing.ports (port_choices), made on first read
         self._present = bool((core_query(self, 'routing.health') or {}).get('present'))
         self.runner = AdminRunner()
         main_win = gui_root.main_win
@@ -340,8 +341,22 @@ class RoutingWindow:
 
     def port_choices(self) -> dict:
         """ {port_id: (name, type)} of the ports that can carry routing (query routing.ports) """
-        rows = core_query(self, 'routing.ports')
-        return {int(k): tuple(v) for k, v in rows.items()} if isinstance(rows, dict) else {}
+        rows = self._ports().get('routing.ports', None)
+        return {int(k): tuple(v) for k, v in rows.items()} if isinstance(rows, Mapping) else {}   # frozen too
+
+    def _ports(self):
+        """ PRIO 98 (200 ms bar, R67): the tabs and link dialogs read routing.ports again and again (21 waits in
+        the smoke), the ports change seldom - kept per window (QueryCache): the first read waits, later reads
+        get the kept answer and renew it over query_async after MAX_AGE_S """
+        if getattr(self, '_ports_cache', None) is None:      # also a window built without __init__ (tests)
+            from gui.guiMain.ui_query_cache import QueryCache
+
+            def ask(name, default, **args):
+                value = core_query(self, name, **args)
+                return default if value is None else value
+            self._ports_cache = QueryCache(ask, lambda name, args, done: core_query_async(self, name, done, **args),
+                                           lambda ticket: core_query_cancel(self, ticket))
+        return self._ports_cache
 
     # ---- actions ----------------------------------------------------------------------------
     def command(self, name: str, done_text: str = '', on_done=None, **args) -> int:
@@ -452,6 +467,8 @@ class RoutingWindow:
             return
         self._quit = True
         core_queries_forget(self)           # open query_async tickets: no answer after this
+        if getattr(self, '_ports_cache', None) is not None:
+            self._ports_cache.close()
         self._snap_ticket = self._frames_ticket = 0
         try:
             self._window.withdraw()
