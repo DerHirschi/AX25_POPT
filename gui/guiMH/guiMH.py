@@ -9,12 +9,11 @@ from cfg.constant import CFG_TR_DX_ALARM_BG_CLR, CLI_TYP_SYSOP, CLI_TYP_NODE, CL
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from gui.guiMain.ui_access import mirror_of
-from fnc.gui_fnc import delete_tree
 from fnc.str_fnc import conv_time_DE_str
 from gui.MapView.tkMapView_override import SafeTkinterMapView
 from gui.gui_classes.conn_hist_model import ConnHistFeed, MH_MAX_ROWS, mh_row, mh_filter, store_hint, \
     image_key
-from gui.gui_classes.guiCL_tables import BoundedTree, feed_rows
+from gui.gui_classes.guiCL_tables import PagedTree, feed_rows
 from gui.guiMH.guiAPRS_be_tracer import BeaconTracer
 from gui.guiMH.dx_alarm_model import alarm_row, alarm_ports, parse_int_field, distance_setting_km
 from gui.guiMH.station_alarm_fields import StationAlarmFields
@@ -56,6 +55,28 @@ def _cfg(win):
     """ S2: the config mirror of the main window (the MH window's root) """
     return mirror_of(getattr(win, '_root_win', None))
 
+
+
+def conn_his_sort_key(flag: str, value):
+    """ sort key of one connect history cell (a heading click); the cell as the table shows it (str) """
+    value = '' if value is None else str(value)
+    if flag in ('channel', 'port', 'dist'):
+        try:
+            return float(value)
+        except ValueError:
+            return -1.0 if flag != 'channel' else 0.0
+    if flag == 'dauer':
+        try:
+            h, m, sec = map(int, value.split(':'))      # "--:--:--" (no duration): 0
+        except ValueError:
+            return 0
+        return h * 3600 + m * 60 + sec
+    if flag == 'time':
+        try:
+            return datetime.strptime(value, '%d.%m.%y %H:%M:%S')
+        except ValueError:
+            return datetime.min                         # no time: at the end
+    return value
 
 
 def dama_diag_shown() -> bool:
@@ -112,6 +133,8 @@ class MHWin(PoPTToplevel):
         self._mh_sort                = ('last', False)   # PRIO 28: (flag, reverse) of the shown MH table
         self._jitter                 = {}  # call: (dlat, dlon), fixed per call so markers do not jump
         self._rev_conn_his           = False
+        self._conn_his_data          = []       # R69: rows of the connect history, newest first (MH_MAX_ROWS)
+        self._conn_his_sort          = None     # (column, reverse) of the last click on a heading
         self._tree_data              = []
         self._alarm_tree_data        = []
         self._alarm_ports            = {}  # port_id: BooleanVar (GUI-27: keyed by port id)
@@ -410,8 +433,7 @@ class MHWin(PoPTToplevel):
         self._conn_his_tab.pack(side='left', fill='both', expand=True)
 
         scrollbar_y = ttk.Scrollbar(co_tree_f, orient='vertical', command=self._conn_his_tab.yview)
-        self._conn_his_tab.configure(yscrollcommand=scrollbar_y.set)
-        self._conn_his_rows = BoundedTree(self._conn_his_tab, MH_MAX_ROWS)
+        self._conn_his_rows = PagedTree(self._conn_his_tab, scroll_set=scrollbar_y.set)  # R69: pages
         scrollbar_y.pack(side='left', fill='y')
 
         # self._conn_his_tab.tag_configure("bell", background=CFG_TR_DX_ALARM_BG_CLR, foreground='black')
@@ -475,7 +497,7 @@ class MHWin(PoPTToplevel):
         self._alarm_tree.pack(side='left', fill='both', expand=True)
         # add a scrollbar
         scrollbar = ttk.Scrollbar(alarm_tree_f, orient='vertical', command=self._alarm_tree.yview)
-        self._alarm_tree.configure(yscrollcommand=scrollbar.set)
+        self._alarm_pages = PagedTree(self._alarm_tree, scroll_set=scrollbar.set)       # R69: pages
         scrollbar.pack(side='left', fill='y', expand=False)
 
         self._alarm_tree.heading('mh_call',       text='Call',          )
@@ -535,7 +557,7 @@ class MHWin(PoPTToplevel):
         self._tree.pack(side='left', fill='both', expand=True)
         # add a scrollbar
         scrollbar = ttk.Scrollbar(tree_frame, orient='vertical', command=self._tree.yview)
-        self._tree.configure(yscrollcommand=scrollbar.set)
+        self._mh_pages = PagedTree(self._tree, scroll_set=scrollbar.set, key='mh_call')  # R69: pages
         scrollbar.pack(side='left', fill='y', expand=False)
 
         self._tree.heading('mh_call',       text='Call',            command=lambda: self._sort_entry('call'))
@@ -806,14 +828,24 @@ class MHWin(PoPTToplevel):
     def _update_conn_his(self):
         rebuild, entries = self._conn_hist_feed.poll(self.get_mh())
         rows = feed_rows(entries, mh_row, self._conn_typ_icon_tab, image_key)
+        rows.reverse()                                  # newest first
         if rebuild:
-            self._conn_his_rows.fill(rows)
-        else:
-            for values, image, tags in rows:
-                self._conn_his_rows.add(values, image, tags)
+            self._conn_his_data = rows
+        elif rows:
+            self._conn_his_data = (rows + self._conn_his_data)[:MH_MAX_ROWS]
         if rebuild or rows:
-            self._update_conn_hist_label(len(self._conn_his_rows))
+            self._show_conn_his(first_page=rebuild)
+            self._update_conn_hist_label(len(self._conn_his_data))
         self._show_hist_hint()
+
+    def _show_conn_his(self, first_page: bool = False):
+        """ R69: the rows (sorted as last clicked) into the paged table """
+        rows = self._conn_his_data
+        if self._conn_his_sort is not None:
+            flag, reverse = self._conn_his_sort
+            col = list(self._conn_his_tab['columns']).index(flag)
+            rows = sorted(rows, key=lambda row: conn_his_sort_key(flag, row[0][col]), reverse=reverse)
+        self._conn_his_rows.show(rows, first_page=first_page)
 
     def _show_hist_hint(self):
         text = store_hint(self.get_mh(), self._getTabStr)
@@ -827,47 +859,11 @@ class MHWin(PoPTToplevel):
             self._hist_hint.pack_forget()
 
     def _sort_conn_his(self, flag: str):
-        # Thanks Grok-AI
-        # Alle Einträge aus dem Treeview holen
-        items = [(self._conn_his_tab.set(k, flag), k) for k in self._conn_his_tab.get_children('')]
-
-        # Sortierfunktion basierend auf Flag definieren
-        def sort_key(item):
-            value = item[0]
-            if flag == 'channel':
-                return int(value) if value else 0
-            elif flag == 'port':
-                return int(value) if value else -1
-            elif flag == 'dist':
-                return int(value) if value else -1
-            elif flag == 'dauer':
-                # Dauer als Sekunden umwandeln (z.B. "--:--:--" ignorieren, sonst HH:MM:SS)
-                if value == "--:--:--":
-                    return 0
-                try:
-                    h, m, s = map(int, value.split(':'))
-                    return h * 3600 + m * 60 + s
-                except ValueError:
-                    return 0
-            elif flag == 'time':
-                # Deutsches Format parsen: DD.MM.YYYY HH:MM:SS
-                try:
-                    return datetime.strptime(value, '%d.%m.%y %H:%M:%S')
-                except ValueError:
-                    return datetime.min  # Ungültige Zeiten ans Ende sortieren
-            else:
-                # Für Strings: lexikographisch, leere Strings ans Ende
-                return value if value else ''
-
-        # Sortieren
-        items.sort(key=sort_key, reverse=self._rev_conn_his)
-
-        # Richtungswechsel für nächsten Klick
+        """ Click on a column head: all rows sorted by flag (R69: not only the shown page); every click turns
+            the direction """
+        self._conn_his_sort = (flag, self._rev_conn_his)
         self._rev_conn_his = not self._rev_conn_his
-
-        # Einträge neu einfügen
-        for index, (val, k) in enumerate(items):
-            self._conn_his_tab.move(k, '', index)
+        self._show_conn_his()
 
     def _on_filter_select(self):
         self._conn_hist_feed.set_filter(mh_filter(self._port_filter_var.get(), self._typ_filter_var.get()))
@@ -881,11 +877,7 @@ class MHWin(PoPTToplevel):
         # self._update_map()
 
     def _update_alarm_tree(self):
-        for i in self._alarm_tree.get_children():
-            self._alarm_tree.delete(i)
-
-        for ret_ent in self._alarm_tree_data:
-            self._alarm_tree.insert('', 'end', values=ret_ent[0], )
+        self._alarm_pages.show((ret_ent[0], None, ()) for ret_ent in self._alarm_tree_data)
 
     def _format_alarm_tree_data(self, force_update: bool):
         mh = self.get_mh()
@@ -960,25 +952,13 @@ class MHWin(PoPTToplevel):
         self._update_map()
 
     def _update_tree(self):
-        # PRIO 28: refreshed every 2 s while shown -> keep the chosen rows (by call) and the scroll position
-        chosen = {self._tree.set(i, 'mh_call') for i in self._tree.selection()}
-        top = self._tree.yview()[0]
-        for i in self._tree.get_children():
-            self._tree.delete(i)
-
-        for ret_ent in self._tree_data:
-            tag     = ('dx_alarm',) if ret_ent[1] else ()
-            call    = ret_ent[0][0]
-            symbol  = self._symbol(call)
-            image   = self._aprs_icon_tab_16.get(symbol, None)
-
-            if image:
-                iid = self._tree.insert('', 'end', values=ret_ent[0], tags=tag, image=image)
-            else:
-                iid = self._tree.insert('', 'end', values=ret_ent[0], tags=tag)
-            if call in chosen:
-                self._tree.selection_add(iid)
-        self._tree.yview_moveto(top)
+        # PRIO 28: refreshed every 2 s while shown -> keep the chosen rows (by call) and the scroll position;
+        # R69: shown a page at a time (PagedTree), the pages already loaded stay
+        rows = []
+        for values, dx_alarm in self._tree_data:
+            image = lambda call=values[0]: self._aprs_icon_tab_16.get(self._symbol(call), None)    # shown rows only
+            rows.append((values, image, ('dx_alarm',) if dx_alarm else ()))
+        self._mh_pages.show(rows)
 
     def _sort_entry(self, flag: str):
         """ Click on a column head: sort by flag; every click turns the direction. """
@@ -1033,9 +1013,15 @@ class MHWin(PoPTToplevel):
     def _station(self, call: str):
         """ the MH entry of a call (last mh.list read, else mh.station), None if not heard """
         mh = self.get_mh()
-        for ent in mh.get_sort_mh_entry().values():
-            if ent.own_call == call:
-                return ent
+        heard = mh.get_sort_mh_entry()
+        if heard is not getattr(self, '_station_src', None):     # R69: an index per list read, not a search per call
+            index = {}
+            for ent in heard.values():
+                index.setdefault(ent.own_call, ent)                 # the first one, as the search was
+            self._station_src, self._station_idx = heard, index
+        ent = self._station_idx.get(call)
+        if ent is not None:
+            return ent
         return mh.mh_get_data_fm_call(call)
 
     def _symbol(self, call: str):
@@ -1218,7 +1204,7 @@ class MHWin(PoPTToplevel):
             mh = self.get_mh()
             mh.reset_mainMH()
             self._old_mh_data = None
-            delete_tree(self._tree)
+            self._mh_pages.show([], first_page=True)
             self._refresh_mh()          # PRIO 28: was _update_mh() with the old rows -> they came back
 
     def _reset_dx_history(self):
@@ -1227,7 +1213,7 @@ class MHWin(PoPTToplevel):
             mh = self.get_mh()
             mh.reset_dxHistory()
             self._old_alarm_his_len = None
-            delete_tree(self._alarm_tree)
+            self._alarm_pages.show([], first_page=True)
             self._update_dx_his()
 
     def _reset_conn_history(self):

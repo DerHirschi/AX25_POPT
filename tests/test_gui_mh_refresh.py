@@ -110,7 +110,9 @@ class TestTreeKeepsSelection(unittest.TestCase):
             tv.yview_moveto(0.4)
             root.update()
             top = tv.yview()[0]
-            f = SimpleNamespace(_tree=tv, _tree_data=rows, _aprs_icon_tab_16={}, _symbol=lambda c: None)
+            from gui.gui_classes.guiCL_tables import PagedTree
+            f = SimpleNamespace(_tree=tv, _tree_data=rows, _aprs_icon_tab_16={}, _symbol=lambda c: None,
+                                _mh_pages=PagedTree(tv, key='mh_call'))
             MHWin._update_tree(f)
             root.update()
             self.assertEqual([tv.set(i, 'mh_call') for i in tv.selection()], ['MD12ABC'])

@@ -4,6 +4,7 @@ The Cleanup draft (``entwurf/gui_tables.py``) builds its own Treeview; the PoPT 
 (columns, headings, bindings). These helpers wrap an existing Treeview, so the layout stays as it is.
 Tk thread only.
 """
+import tkinter as tk
 from collections import deque
 from typing import Iterable, Optional, Sequence
 
@@ -54,6 +55,98 @@ class BoundedTree:
             exists = [i for i in drop if self.tree.exists(i)]
             if exists:
                 self.tree.delete(*exists)
+
+
+# ------------------------------------------------------------------ pages (R69, KOORDINATION: load more at the end)
+PAGE_ROWS = 250             # rows a paged table shows at first, and adds each time its view reaches the end
+AT_END = 0.999              # yview()[1] from here on: the last shown row is in view
+
+
+class PagedTree:
+    """Treeview showing a long row list one page at a time: the first ``page`` rows, a page more each time the
+    view reaches the end (scrolled down, or all shown rows fit in). The rows are the window's own data - nothing
+    is asked from the core while scrolling, so the Tk thread never waits; the next page goes in at the next idle
+    moment. A new row list keeps the pages already loaded, the selection (by ``key`` column) and the scroll
+    position. Rows: ``(values, image, tags)``; image may be a function (called when its row goes in). Tk thread only.
+    """
+
+    def __init__(self, tree, page: int = PAGE_ROWS, scroll_set=None, key: Optional[str] = None):
+        self.tree = tree
+        self.page = max(1, int(page))
+        self._scroll_set = scroll_set   # the scrollbar's set (the tree's yscrollcommand goes through here)
+        self._key = key                 # column that names a row (selection kept over a new row list)
+        self._rows = []
+        self._shown = 0                 # rows in the tree
+        self._want = self.page          # rows to show: grows by a page at the end
+        self._idle = None
+        tree.configure(yscrollcommand=self._on_yscroll)
+
+    def __len__(self):
+        return len(self._rows)
+
+    @property
+    def shown(self) -> int:
+        return self._shown
+
+    def has_more(self) -> bool:
+        return self._shown < len(self._rows)
+
+    def show(self, rows: Iterable[tuple], first_page: bool = False):
+        """The table shows ``rows`` (display order) from now on; first_page: back to one page, view on top."""
+        rows = list(rows)
+        if first_page:
+            self._want = self.page
+        chosen = self._chosen()
+        top = self.tree.yview()[0]
+        children = self.tree.get_children()
+        if children:
+            self.tree.delete(*children)
+        self._rows, self._shown = rows, 0
+        self._insert(min(self._want, len(rows)), chosen)
+        self.tree.yview_moveto(0.0 if first_page else top)
+
+    def more(self) -> int:
+        """One page more (the view reached the end): the number of rows added."""
+        if not self.has_more():
+            return 0
+        before = self._shown
+        self._want = self._shown + self.page
+        self._insert(min(self._want, len(self._rows)), set())
+        return self._shown - before
+
+    def _chosen(self) -> set:
+        if self._key is None:
+            return set()
+        return {self.tree.set(i, self._key) for i in self.tree.selection()}
+
+    def _insert(self, end: int, chosen: set):
+        col = None
+        if chosen:
+            col = list(self.tree['columns']).index(self._key)
+        for values, image, tags in self._rows[self._shown:end]:
+            if callable(image):
+                image = image()             # looked up for the shown rows only
+            kw = {'values': list(values), 'tags': tags}
+            if image:
+                kw['image'] = image
+            iid = self.tree.insert('', 'end', **kw)
+            if col is not None and str(values[col]) in chosen:
+                self.tree.selection_add(iid)
+        self._shown = max(self._shown, end)
+
+    def _on_yscroll(self, first, last):
+        if self._scroll_set is not None:
+            self._scroll_set(first, last)
+        if float(last) >= AT_END and self.has_more() and self._idle is None:
+            self._idle = self.tree.after_idle(self._at_end)
+
+    def _at_end(self):
+        self._idle = None
+        try:
+            if self.tree.yview()[1] >= AT_END:     # still at the end once the shown rows are drawn
+                self.more()
+        except tk.TclError:
+            pass                                    # the window is gone meanwhile
 
 
 def feed_rows(entries: Iterable[dict], row_fn, image_tab: Optional[dict], image_key_fn) -> list:

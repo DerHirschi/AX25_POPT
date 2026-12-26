@@ -64,8 +64,10 @@ class TestAlarmTableFill(unittest.TestCase):
             columns = ('mh_call', 'mh_alarm_ts', 'mh_alarm_reason', 'mh_port', 'mh_loc', 'mh_dist', 'mh_nPackets',
                        'mh_route', 'mh_first_seen', 'mh_last_seen')
             tree = ttk.Treeview(root, columns=columns, show='headings')
+            from gui.gui_classes.guiCL_tables import PagedTree
             fake = SimpleNamespace(get_mh=lambda: mh, _port_filter_var=SimpleNamespace(get=lambda: ''),
                                    _old_alarm_his_len=-1, _alarm_tree_data=[], _alarm_tree=tree,
+                                   _alarm_pages=PagedTree(tree),
                                    _getTabStr=lambda k: STR_TABLE[k][1])
             guiMH.MHWin._format_alarm_tree_data(fake, False)
             guiMH.MHWin._update_alarm_tree(fake)
