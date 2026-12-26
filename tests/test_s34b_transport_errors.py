@@ -138,14 +138,15 @@ class TestCollectorAndLinks(unittest.TestCase):
         self.assertFalse(link._ready[0][1])
 
 
-# direct client calls outside ui_access, per file (S3.4b: 45 in 17 files). Each catches errors itself (the smoke
-# test in raise mode); they move into the area helpers over ui_access in S3.4c - the numbers only go down
+# direct client calls outside ui_access, per file (S3.4b: 37 in 16 files, R66 48eda4674). Each catches errors
+# itself (the smoke test in raise mode); they move into the area helpers over ui_access in S3.4c - the
+# numbers only go down
 DIRECT_CALLS = {
-    'gui/automation/guiDxMode.py': 5, 'gui/bbs_gui/guiBBS_fwd_start.py': 2, 'gui/dama/window.py': 1,
-    'gui/guiDualPortMon.py': 3, 'gui/guiMH/mh_facade.py': 3, 'gui/guiNewConnWin.py': 5,
-    'gui/guiRightLevelEditor.py': 3, 'gui/mesh/chat_model.py': 2, 'gui/plots/statistic/facade_hub.py': 2,
-    'gui/portgroup/window.py': 4, 'gui/schema/sources.py': 1, 'gui/security/core_link.py': 1,
-    'gui/settings/cfg_write.py': 1, 'gui/settings/guiPipeToolSettings.py': 4, 'gui/station_monitor/window.py': 4,
+    'gui/automation/guiDxMode.py': 4, 'gui/dama/window.py': 1,
+    'gui/guiDualPortMon.py': 3, 'gui/guiMH/mh_facade.py': 3, 'gui/guiNewConnWin.py': 4,
+    'gui/guiRightLevelEditor.py': 2, 'gui/mesh/chat_model.py': 2, 'gui/plots/statistic/facade_hub.py': 2,
+    'gui/portgroup/window.py': 3, 'gui/schema/sources.py': 1, 'gui/security/core_link.py': 1,
+    'gui/settings/cfg_write.py': 1, 'gui/settings/guiPipeToolSettings.py': 3, 'gui/station_monitor/window.py': 3,
     'gui/tnc_term/remote.py': 3, 'gui/wizard/core_link.py': 1,
 }
 DIRECT = re.compile(r"(?<![\w.])(?:self\.)?(?:_?client|_ui|ui_client|_link\._client)\."
