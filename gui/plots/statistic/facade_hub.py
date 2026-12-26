@@ -14,6 +14,11 @@ callback once it is no longer pending. Tk-free, Python >= 3.8.
 S3.4b point 3: stats.providers and stats.describe are kept (gui/guiMain/ui_query_cache.QueryCache) - the model reads
 them on every view change. The event stats_ready makes them invalid and asks again at once over query_async (S3.4c,
 when the hub has an owner to reach the client's collector through); MAX_AGE_S is only the fall-back.
+
+PRIO 98 (200 ms bar): with an owner, stats.cached goes over query_async too - cached() answers None at once and the
+callback gets the result in a later collector round (a value while a refresh is pending first, the final one when
+it is done); poll() asks the open requests again without waiting, every POLL_S until stats_ready was seen, then
+every EVENT_FALLBACK_S (the event asks at once). Without an owner (or a client without query_async) as before.
 """
 import time
 from types import SimpleNamespace
@@ -24,6 +29,7 @@ from gui.guiMain.ui_query_cache import QueryCache
 
 POLL_S = 0.1            # open requests asked again at most this often (a cache read in the core)
 PENDING_MAX_S = 60.0    # a request still pending after this long is given up (callback(None), as a failed refresh)
+EVENT_FALLBACK_S = 1.0  # PRIO 98: once stats_ready came, open requests are asked again only this often without it
 
 
 def _obj(cls, raw):
@@ -133,6 +139,9 @@ class FacadeHub:
         self._owner = owner
         self._kept = QueryCache(self._ask, self._ask_async if owner is not None else None,
                                 self._cancel if owner is not None else None, clock=clock)
+        self._flight = {}           # key of _open -> query_async ticket of stats.cached on its way (PRIO 98)
+        self._hit = set()           # keys of _open whose first value went to the callbacks already
+        self._events = False        # stats_ready seen: the slow fall-back poll
 
     # ------------------------------------------------------------ as the hub
     def providers(self) -> list:
@@ -144,13 +153,16 @@ class FacadeHub:
         return self._kept.get('stats.describe', None, provider=str(provider_id))
 
     def cached(self, kind: str, provider_id: str, callback=None, **args):
-        """ the last result at once (or None); pending: callback(result) follows from poll() """
+        """ the last result at once (or None); pending: callback(result) follows from poll(). With an owner
+        (PRIO 98): None at once, callback(result) follows in a later collector round """
         args = plain_args(kind, args)
+        key = (kind, str(provider_id or ''), repr(sorted(args.items())))
+        if callback is not None and self._owner is not None and self._cached_async(key, kind, args, callback):
+            return None
         answer = self._ask('stats.cached', None, kind=kind, provider=str(provider_id or ''), args=args)
         if not isinstance(answer, dict):
             return None
         if answer.get('pending') and callback is not None:
-            key = (kind, str(provider_id or ''), repr(sorted(args.items())))
             entry = self._open.setdefault(key, [kind, str(provider_id or ''), args, [], self._clock()])
             entry[3].append(callback)
         return from_plain(kind, answer.get('value'))
@@ -174,9 +186,13 @@ class FacadeHub:
         now = self._clock()
         if not self._open or (now < self._next and not force):
             return 0
-        self._next = now + POLL_S
         done = 0
+        self._next = now + (EVENT_FALLBACK_S if self._events else POLL_S)
         for key, (kind, provider, args, callbacks, since) in list(self._open.items()):
+            if key in self._flight:
+                continue                    # its answer is on the way
+            if self._owner is not None and self._send(key, kind, provider, args):
+                continue
             answer = self._ask('stats.cached', None, kind=kind, provider=provider, args=args)
             gave_up = now - since > PENDING_MAX_S
             if isinstance(answer, dict) and answer.get('pending') and not gave_up:
@@ -192,6 +208,7 @@ class FacadeHub:
         """ event stats_ready: the next poll asks at once; the kept provider list and this provider's description
         are invalid at once and renewed on their next read without waiting (the event comes after every refresh of
         stats.cached: renewing every description each time cost 84 jobs in the smoke test) """
+        self._events = True
         if any(k[0] == kind and k[1] == (provider or '') for k in self._open):
             self._next = 0.0
         self._kept.invalidate('stats.providers', now=False)
@@ -201,7 +218,54 @@ class FacadeHub:
     def close(self):
         """ the window closes: nothing kept, a late answer is dropped """
         self._kept.close()
+        for ticket in self._flight.values():
+            self._cancel(ticket)
+        self._flight.clear()
         self._open.clear()
+        self._hit.clear()
+
+    # ------------------------------------------------------------ stats.cached over query_async (PRIO 98)
+    def _cached_async(self, key, kind, args, callback) -> bool:
+        """ the request joins the open ones and is sent unless already on its way; False: no query_async """
+        entry = self._open.get(key)
+        if entry is not None:
+            entry[3].append(callback)
+            return key in self._flight or self._send(key, *entry[:3])
+        self._open[key] = [kind, key[1], args, [callback], self._clock()]
+        if self._send(key, kind, key[1], args):
+            return True
+        self._open.pop(key, None)       # the old way: cached() asks and waits
+        return False
+
+    def _send(self, key, kind, provider, args) -> bool:
+        ticket = self._ask_async('stats.cached', {'kind': kind, 'provider': provider, 'args': args},
+                                 lambda ok, _error, value, k=key: self._answered(k, ok, value))
+        if ticket:
+            self._flight[key] = ticket
+        return bool(ticket)
+
+    def _answered(self, key, ok, answer):
+        """ collector round (Tk thread): a value while pending goes to the callbacks once, the final one ends it """
+        self._flight.pop(key, None)
+        entry = self._open.get(key)
+        if entry is None:
+            return                      # closed meanwhile
+        gave_up = self._clock() - entry[4] > PENDING_MAX_S
+        pending = ok and isinstance(answer, dict) and bool(answer.get('pending')) and not gave_up
+        value = from_plain(entry[0], answer.get('value')) if ok and isinstance(answer, dict) else None
+        if pending:
+            if value is not None and key not in self._hit:
+                self._hit.add(key)
+                self._call(entry[3], value)
+            return
+        self._open.pop(key, None)
+        self._hit.discard(key)
+        self._call(entry[3], value)
+
+    @staticmethod
+    def _call(callbacks, value):
+        for callback in list(callbacks):
+            callback(value)
 
     def _cancel(self, ticket: int):
         from gui.guiMain import ui_access
