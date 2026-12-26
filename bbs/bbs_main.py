@@ -42,7 +42,7 @@ from bbs.bbs_fnc import generate_sid, spilt_regio, build_msg_header, get_pathlis
     join_fwd_header_text, guard_text_eom, split_fwd_message, crlf_lines
 from bbs.bbs_fwd_connection import BBSConnection
 from bbs.bbs_shutdown import BBSFwdShutdownStep, FWD_STOP_DEADLINE, FWD_STOP_GRACE
-from bbs.bbs_mail_import import take_mail_import, origin_bbs
+from bbs.bbs_mail_import import take_mail_import, origin_bbs, import_state
 from bbs import bbs_mail_beacon as mail_beacon
 from bbs.bbs_passive_fwd import PassiveForward, heard_calls
 from bbs import bbs_submit as submit
@@ -159,6 +159,7 @@ class BBS:
         # GUI-35 system schema: last forward error kept in memory, (text, time.time())
         self._last_fwd_error        = None
         self._incoming_fwd_bids     = []   # Incoming FWD BIDs
+        self._import_last           = {}   # R66: the last mail import that did something (import_state)
         # PRIO 57: passive forward (listens only, off by default; hooked by main_cron)
         self._passive_fwd           = PassiveForward(self)
         # PRIO 58b: status overview (side frame tab, FWDINFO STATUS), memory only
@@ -1946,6 +1947,25 @@ class BBS:
             return mid
 
         taken = take_mail_import(store)
+        not_queued = []
+        try:
+            self._mail_import_report(taken, refused, not_queued)
+        finally:
+            self._note_import(taken, not_queued)
+
+    def _note_import(self, taken, not_queued):
+        """ R66 (gap audit): the last import that did something, for the settings tab (bbs.import_state) """
+        if not (taken.mails or taken.bad_file or taken.failed_file or taken.skipped):
+            return
+        self._import_last = dict(time=time.time(), stored=len(taken.mails), failed=int(taken.failed or 0),
+                                 skipped=int(taken.skipped or 0), bad=bool(taken.bad_file),
+                                 not_queued=len(not_queued))
+
+    def import_state(self) -> dict:
+        """ R66: the import folder (absolute, on this computer), the file name and the last import ({} none yet) """
+        return import_state(getattr(self, '_import_last', None))
+
+    def _mail_import_report(self, taken, refused, not_queued):
         if taken.bad_file:
             # L28: the file is kept, nothing of it imported; the sysop has to fix and put it back
             self.send_sysop_msg('IMPORT ERROR', "*** Mail import: format error, nothing imported ***\r"
@@ -1953,8 +1973,8 @@ class BBS:
                                                 f"File kept: {taken.bad_file}\r"
                                                 "Every mail needs SP/SB line, subject, text and /EX.\r")
         # BBS hunt R65: a mail the DB refused (mid 0) is never queued; it stays in the '.failed' file
-        not_queued = [mail['mid'] for mail in taken.mails
-                      if not self.add_local_msg_to_fwd_by_id(mid=mail['mid'], bid=mail.get('bid', ''))]
+        not_queued.extend(mail['mid'] for mail in taken.mails
+                          if not self.add_local_msg_to_fwd_by_id(mid=mail['mid'], bid=mail.get('bid', '')))
         if taken.failed_file or not_queued or taken.skipped:
             text = "*** Mail import: not every mail went out ***\r"
             if taken.failed_file and taken.whole:

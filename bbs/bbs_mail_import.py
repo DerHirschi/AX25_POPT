@@ -59,6 +59,16 @@ def _mark_stuck(work_file, why):
     BBS_LOG.error(LOG_TAG + f"{why}; {work_file} is skipped until it changes, please move it away by hand")
 
 
+def import_state(last=None) -> dict:
+    """ R66 (gap audit): {folder, file, last} for the settings tab - folder absolute on this computer (fixed, from
+        cfg.constant: never from a request), last a copy of the last import that did something ({} none yet):
+        time (epoch), stored, failed, skipped, bad (format error, file kept), not_queued """
+    keys = ('time', 'stored', 'failed', 'skipped', 'bad', 'not_queued')
+    last = last if isinstance(last, dict) else {}
+    return dict(folder=os.path.abspath(CFG_bbs_import_path), file=CFG_bbs_import_file,
+                last={k: last[k] for k in keys if k in last})
+
+
 def take_mail_import(store, import_file: str = '') -> Taken:
     """ L28 (Lücken-Audit R42 T2): the file is renamed to '.work' first (atomic: a writer starts a new file), then
         parsed. A format error keeps it whole as '.bad-<time>' and stores nothing. Else store(mail) -> mid (0: not

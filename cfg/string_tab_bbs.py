@@ -1071,6 +1071,22 @@ _DE_EN = {
     'bbs_fwdw_no_partner': ('Kein Partner an diesem Port.', 'No partner on this port.'),
     'bbs_fwd_start_no_core': ('Keine Verbindung zum Kern, kein Forward gestartet.',
                               'No connection to the core, no forward started.'),
+    # R66 gap audit: the mail import line of the General tab (gui/bbs_gui/bbs_settings/import_line.py)
+    'bbs_import_lbl': ('Mail-Import', 'Mail import'),
+    'bbs_import_open': ('Ordner öffnen', 'Open folder'),
+    'bbs_import_none': ('Noch kein Import seit dem Start.', 'No import since the start.'),
+    'bbs_import_last': ('Zuletzt {}: {} gespeichert', 'Last {}: {} stored'),
+    'bbs_import_rest': (', {} nicht übernommen', ', {} not taken'),
+    'bbs_import_last_bad': ('Zuletzt {}: Formatfehler, Datei behalten', 'Last {}: format error, file kept'),
+    'bbs_import_failed': ('{} nicht gespeichert (Datei .failed)', '{} not stored (file .failed)'),
+    'bbs_import_skipped': ('{} ausgelassen (schon gespeichert)', '{} left out (stored already)'),
+    'bbs_import_not_queued': ('{} nicht eingereiht (Entwürfe)', '{} not queued (drafts)'),
+    'bbs_import_local_only': ('Ordner und Stand nur in der lokalen GUI mit laufendem Kern.',
+                              'Folder and state only in the local GUI with a running core.'),
+    'bbs_tip_import': ('Eine Datei import.poxt in diesem Ordner wird automatisch importiert (SP/SB, Betreff, '
+                       'Text, /EX). Fehler meldet eine PN an den Sysop.',
+                       'A file import.poxt in this folder is imported by itself (SP/SB, subject, text, /EX). '
+                       'Errors come as a PN to the sysop.'),
 }
 
 _TR_BBS = {
@@ -2579,7 +2595,7 @@ _TR_BBS = {
                                    'Partner se považuje za vypadlého po (h)', 'Partner uznany za niedostępny po (h)',
                                    'Parceiro considerado em falha após (h)', 'Partner considerato fuori uso dopo (h)',
                                    'Партнёр считается отказавшим через (ч)',
-                                   'Партнер вважається таким, що відмовив, через (год)',
+                                   'Партнер недоступний через (год)',     # R66: one line, room for the import line
                                    'Socio se considera caído tras (h)'),
     'bbs_tip_fwd_balance_fail_h': (
         'Uren zonder geslaagde forward-sessie, 1 tot 168, standaard 6. Daarna kiest de verdeling een andere partner.',
@@ -4441,6 +4457,137 @@ _TR_BBS = {
                               'Нет соединения с ядром, forward не запущен.',
                               "Немає з'єднання з ядром, forward не запущено.",
                               'Sin conexión con el núcleo, ningún forward iniciado.'),
+    # R66 gap audit: the mail import line (AI translated)
+    'bbs_import_lbl': (
+        'Mail-import',
+        'Import de mails',
+        'Import mailů',
+        'Import maili',
+        'Importar mails',
+        'Importazione mail',
+        'Импорт',
+        'Імпорт листів',
+        'Importar correo',
+    ),
+    'bbs_import_open': (
+        'Map openen',
+        'Ouvrir le dossier',
+        'Otevřít složku',
+        'Otwórz folder',
+        'Abrir pasta',
+        'Apri cartella',
+        'Открыть папку',
+        'Відкрити теку',
+        'Abrir carpeta',
+    ),
+    'bbs_import_none': (
+        'Nog geen import sinds de start.',
+        'Aucun import depuis le démarrage.',
+        'Od spuštění žádný import.',
+        'Brak importu od startu.',
+        'Nenhuma importação desde o início.',
+        'Nessuna importazione dall’avvio.',
+        'С запуска импорта не было.',
+        'Від запуску імпорту не було.',
+        'Ninguna importación desde el inicio.',
+    ),
+    'bbs_import_last': (
+        'Laatst {}: {} opgeslagen',
+        'Dernier {} : {} enregistré(s)',
+        'Naposledy {}: {} uloženo',
+        'Ostatnio {}: {} zapisano',
+        'Último {}: {} guardado(s)',
+        'Ultimo {}: {} salvate',
+        'Последний {}: сохранено {}',
+        'Останній {}: збережено {}',
+        'Último {}: {} guardado(s)',
+    ),
+    'bbs_import_rest': (
+        ', {} niet overgenomen',
+        ', {} non repris',
+        ', {} nepřevzato',
+        ', {} nie przejęto',
+        ', {} não aceite(s)',
+        ', {} non accettate',
+        ', не принято {}',
+        ', не прийнято {}',
+        ', {} no aceptado(s)',
+    ),
+    'bbs_import_last_bad': (
+        'Laatst {}: formaatfout, bestand bewaard',
+        'Dernier {} : erreur de format, fichier gardé',
+        'Naposledy {}: chyba formátu, soubor ponechán',
+        'Ostatnio {}: błąd formatu, plik zachowany',
+        'Último {}: erro de formato, ficheiro mantido',
+        'Ultimo {}: errore di formato, file tenuto',
+        'Последний {}: ошибка формата, файл сохранён',
+        'Останній {}: помилка формату, файл збережено',
+        'Último {}: error de formato, archivo guardado',
+    ),
+    'bbs_import_failed': (
+        '{} niet opgeslagen (bestand .failed)',
+        '{} non enregistré(s) (fichier .failed)',
+        '{} neuloženo (soubor .failed)',
+        '{} nie zapisano (plik .failed)',
+        '{} não guardado(s) (ficheiro .failed)',
+        '{} non salvate (file .failed)',
+        'не сохранено {} (файл .failed)',
+        'не збережено {} (файл .failed)',
+        '{} no guardado(s) (archivo .failed)',
+    ),
+    'bbs_import_skipped': (
+        '{} overgeslagen (al opgeslagen)',
+        '{} omis (déjà enregistrés)',
+        '{} vynecháno (už uloženo)',
+        '{} pominięto (już zapisane)',
+        '{} omitido(s) (já guardado)',
+        '{} saltate (già salvate)',
+        'пропущено {} (уже сохранено)',
+        'пропущено {} (вже збережено)',
+        '{} omitido(s) (ya guardado)',
+    ),
+    'bbs_import_not_queued': (
+        '{} niet in de wachtrij (concepten)',
+        '{} pas en file (brouillons)',
+        '{} nezařazeno (koncepty)',
+        '{} nie w kolejce (szkice)',
+        '{} fora da fila (rascunhos)',
+        '{} non in coda (bozze)',
+        'не в очереди {} (черновики)',
+        'не в черзі {} (чернетки)',
+        '{} fuera de la cola (borradores)',
+    ),
+    'bbs_import_local_only': (
+        'Map en stand alleen in de lokale GUI met draaiende kern.',
+        'Dossier et état seulement dans la GUI locale avec le noyau actif.',
+        'Složka a stav jen v místním GUI s běžícím jádrem.',
+        'Folder i stan tylko w lokalnym GUI z działającym rdzeniem.',
+        'Pasta e estado só na GUI local com o núcleo a correr.',
+        'Cartella e stato solo nella GUI locale con il nucleo attivo.',
+        'Папка и состояние только в локальном GUI с работающим ядром.',
+        'Тека і стан лише в локальному GUI з працюючим ядром.',
+        'Carpeta y estado solo en la GUI local con el núcleo activo.',
+    ),
+    'bbs_tip_import': (
+        'Een bestand import.poxt in deze map wordt automatisch geïmporteerd (SP/SB, onderwerp, tekst, /EX). '
+        'Fouten komen als PN naar de sysop.',
+        'Un fichier import.poxt dans ce dossier est importé automatiquement (SP/SB, sujet, texte, /EX). Les '
+        'erreurs arrivent en PN au sysop.',
+        'Soubor import.poxt v této složce se importuje sám (SP/SB, předmět, text, /EX). Chyby přijdou '
+        'sysopovi jako PN.',
+        'Plik import.poxt w tym folderze jest importowany automatycznie (SP/SB, temat, tekst, /EX). Błędy '
+        'trafiają do sysopa jako PN.',
+        'Um ficheiro import.poxt nesta pasta é importado automaticamente (SP/SB, assunto, texto, /EX). Os '
+        'erros chegam ao sysop como PN.',
+        'Un file import.poxt in questa cartella viene importato da solo (SP/SB, oggetto, testo, /EX). Gli '
+        'errori arrivano al sysop come PN.',
+        'Файл import.poxt в этой папке импортируется автоматически (SP/SB, тема, текст, /EX). Ошибки '
+        'приходят сисопу как PN.',
+        'Файл import.poxt у цій теці імпортується автоматично (SP/SB, тема, текст, /EX). Помилки надходять '
+        'сисопу як PN.',
+        'Un archivo import.poxt en esta carpeta se importa solo (SP/SB, asunto, texto, /EX). Los errores '
+        'llegan al sysop como PN.',
+    ),
 }
 
 

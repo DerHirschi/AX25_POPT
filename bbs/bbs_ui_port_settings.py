@@ -10,6 +10,9 @@ Read (admin: partner addresses and settings of the box):
     query   bbs.fwdneg_drafts        (memory)          finished FWDNEG negotiations (BBS.get_fwdneg_drafts)
     query   bbs.passive_stats        (memory)          {rx_*/drop_*: int} counters of the passive forward
                                                        (PassiveForward.stats, R62b; at most STATS_MAX_KEYS)
+    query   bbs.import_state         (memory)          {folder, file, last}: the mail import folder on the PoPT computer
+                                                       and the last import (bbs_mail_import.import_state, R66); the
+                                                       folder also while the BBS is off (fixed path, cfg.constant)
 Write (admin, job_done; result where the window needs the answer):
     command bbs.cfg_apply(cfg)       slow, result      {ok, errors [[field, text key, value]], note}: BBS.apply_cfg,
                                                        without a running BBS bbs_cfg_check.apply_offline (saved,
@@ -93,6 +96,15 @@ def _passive_stats(core):
                 and isinstance(val, int) and not isinstance(val, bool):
             out[key] = val
     return out
+
+
+@query('bbs.import_state', role='admin', local_only=True)
+def _import_state(core):
+    """ the mail import folder (fixed, absolute on the PoPT computer: stays local) and the last import """
+    from bbs.bbs_mail_import import import_state
+    get_bbs = getattr(core, 'get_bbs', None)
+    bbs = get_bbs() if callable(get_bbs) else None
+    return plain_out(bbs.import_state() if bbs is not None else import_state())
 
 
 @query('bbs.suggestions', role='admin', local_only=True, slow=True)

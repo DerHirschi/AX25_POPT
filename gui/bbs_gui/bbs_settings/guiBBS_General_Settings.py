@@ -16,6 +16,7 @@ from gui.bbs_gui.bbs_settings import general_model as gm
 from gui.bbs_gui.bbs_settings.bbs_link import BBS_OFF, link_of, when_done
 from gui.bbs_gui.bbs_settings.bbs_settings_save import error_line
 from gui.bbs_gui.bbs_settings.footer_group import FooterArea, FooterDialog
+from gui.bbs_gui.bbs_settings.import_line import ImportLine
 from gui.gui_classes.guiCL_tooltip import attach_texts
 from gui.settings.settings_base import SettingsTab
 
@@ -91,6 +92,10 @@ class BBSGeneralSettings(SettingsTab):
         self._check(web, 'udb_get_enabled', form['udb_get_enabled'], row + 1)
         self._build_mid(mid)
         self._build_footer(cols[1], 4)        # under local, block, web, copy
+        # R66 gap audit: the mail import folder (fixed path, only shown) and its last import, under the MID: the
+        # left column has 44 px or more left (uk, clam, +10 % fonts), the right one about 0 (ru)
+        self._import_line = ImportLine(cols[0], self._link, self._get)
+        self._import_line.grid(row=3, column=0, sticky='we', pady=(2, 0))
 
     def _build_footer(self, column, row):
         """ R65 L7 (decision E): the mail footer as one line under the right column's groups - its switch and
