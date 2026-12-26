@@ -9,6 +9,7 @@ is_tx_buff_empty, clear_tx_buff() and get_tx_buff (FileTransport), _send_gui_QSO
     ft_rx(conn, data)        -> True: the frame belongs to a transfer (no CLI, no QSO window)
     ft_cron(conn)            -> True: a transfer is active (call once per cron of the transport)
     ft_disconnected(conn)    the transport is gone: end the transfer (a partial file stays '.part')
+    ft_link_end(conn)        AX25Conn.end_connection: abort the running transfer, then ft_disconnected
     l4_backlog(circuit)      bytes queued on a NET/ROM L4 circuit and not sent yet (its "TX buffer")
 """
 from cfg.logger_config import logger
@@ -68,6 +69,23 @@ def ft_disconnected(conn):
     conn.ft_obj = None
     if hasattr(conn, 'ft_queue'):
         conn.ft_queue = []
+
+
+def ft_link_end(conn):
+    """
+    AX25Conn.end_connection (DISC, DM, N2 / T3 out): the link is gone. Before, the running transfer only got
+    ft_abort() and was dropped with the queue: ft_end() never ran for #BIN#, AutoBin, YAPP and YAPP-C (no history
+    entry, no end in the FT log and the statistics, upload reservation and the UDB fetch gate of the peer held,
+    an open RX question stayed). Now the abort (QSO note of the bytes not sent, RNR released) is followed by the
+    same end as on the other transports.
+    """
+    ft = getattr(conn, 'ft_obj', None)
+    if ft is not None and not ft.done:
+        try:
+            ft.ft_abort(drain=False)        # the link is gone: no rest of the peer to discard
+        except Exception as ex:
+            logger.warning(f"FT: abort after disconnect failed: {ex!r}")
+    ft_disconnected(conn)
 
 
 def l4_backlog(circuit) -> int:

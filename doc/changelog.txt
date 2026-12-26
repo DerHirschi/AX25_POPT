@@ -3020,6 +3020,10 @@ Neu:
   L3RTT-Laufzeit (Mittel, Maximum, Messungen).
 
 Fixes:
+- Dateiübertragung: Bricht die Verbindung mitten in einer Übertragung ab (DISC, DM, Timeout), endet sie jetzt
+  bei allen Verfahren sauber als „Abbruch“. Bisher fehlte sie bei #BIN#, AutoBin, YAPP und YAPP-C im Verlauf, in
+  der Statistik und im FT-Protokoll, und ein abgebrochener UDB-Abruf sperrte die Gegenstation bis zu 30 Minuten.
+  Eine angefangene Empfangsdatei bleibt wie bisher als „.popt-part“ für die Wiederaufnahme liegen.
 - Telnet: Bei `printf … | nc` gegen einen ausgelasteten Knoten fehlte die Antwort auf die gepipten Befehle: Die
   Sitzung endete 1 s nach dem Verbindungstext. Jetzt wartet sie, bis der Knoten die Eingabe bestätigt hat, und
   zählt erst ab dann die Ruhezeit (längstens weiter 10 s nach dem EOF).

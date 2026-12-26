@@ -40,6 +40,7 @@ from fnc.ax25_fnc import reverse_uid
 from fnc.str_fnc import conv_time_DE_str
 from prp import PRPremote
 from ax25.ax25_ft.ax25FileTransfer import FileTransport, ft_rx_header_lookup, ft_discard_rx
+from ax25.ax25_ft.ft_transport import ft_link_end
 from ax25.ax25_comp.conn_comp import ConnComp, default_family as comp_default_family, station_allows
 from fnc.loc_fnc import locator_distance
 from core.boxmail.hub import boxmail_tap
@@ -2649,11 +2650,8 @@ class AX25Conn:
     def end_connection(self, reconn=True):
         logger.debug(f"end_connection: {self.uid}")
         self._bbsFwd_disc()
-        self.ft_queue = []
         self.ft_discard = None
-        if self.ft_obj:
-            self.ft_obj.ft_abort()
-        self.ft_obj = None
+        ft_link_end(self)       # the transfer and the queue end (history, FT log, UDB gate), ft_obj None
         self.link_disco(reconnect=reconn)
         self.set_T1()
         self.vr  = 0
