@@ -1,0 +1,13 @@
+{
+ "answer": {
+  "dest": "MD4DST",
+  "dest_known": true,
+  "nearest": {
+   "call": "MD1NOD",
+   "reason": "no_route"
+  },
+  "paths": [],
+  "truncated": false
+ },
+ "format": 1
+}

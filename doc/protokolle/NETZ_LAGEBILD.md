@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Specification, released by the user over KOORDINATION (26.12.) with changes: the NET/ROM view stays apart from the picture (§3.4), a NET/ROM route search with a chain of hand connects is new (§6). **Nothing is built yet.** Target R70. Read by DEV-Security (§8) before the facade is built. |
+| Status | Specification, released by the user over KOORDINATION (26.12.) with changes: the NET/ROM view stays apart from the picture (§3.4), a NET/ROM route search with a chain of hand connects is new (§6). Read by DEV-Security: facade released (SECURITY>KOORDINATION-420, no MUST), three SHOULD taken in (§4.3, §4.4, §8). Built: stage 1 (`core/netgraph` model and both searches). Target R70. |
 | Version | No wire change. Nothing in this document sends a frame, except the NRR check of §6.6, which is the existing command `routing.trace` and runs only on a click. |
 | Owner | DEV-Core (core/netgraph, live paths, facade `net.*`); DEV-GUI (Pacman as a view, §4.6), DEV-GUI-2 (picture, map, route window), DEV-Security (§8), DEV-Testwache (§10) |
 | Code (planned) | `core/netgraph/` (model, merge, rules, search, limits), `core/netgraph/live_edges.py` (D4), `core/netgraph/netgraph_ui_port.py` (facade); hooks in `core/connection_manager.py` and `ax25/ax25_l3/ax25Connection.py` (typed `livepath`) |
@@ -112,13 +112,15 @@ The snapshot `channels` gets the field `path` per channel: `[{call, kind, proven
 
 The core fills it itself on every typed event; no GUI writes it any more (`mh.netplan_add` is not called for new data).
 - Edge: (a, b, port, kind) with `first`, `last`, `n`, `proven` (true once any event proved it).
-- Limits: `EDGES_MAX` 5000 in all, `EDGES_PORT_MAX` 1000 per port, `EDGE_NEXT_MAX` 64 successors per node. The edge with the oldest `last` goes first.
+- Limits: `EDGES_MAX` 5000 in all, `EDGES_PORT_MAX` 1000 per port, `EDGE_NEXT_MAX` 64 successors per node. When a limit is reached, an edge with `proven=False` goes first (the oldest `last` of them); a proven edge goes only when no unproven one is left in that limit (Security SHOULD 3: a flood of node texts cannot push out what the station proved itself).
 - Names: a call (3.5) or a NET/ROM alias; anything else (empty, longer than 9 characters, control characters, "HOME") is refused and counted.
 - Only edges of the current connection are learned, with its port (review F5).
 
 ### 4.4 Storage
 
 Own config area `net_live_edges` (DEV-Config schema), written like `netplan` (autosave, no write per event): `{version: 1, migrated: bool, edges: [[a, b, port, kind, first, last, n, proven]]}`. Loading checks every field; a broken entry is dropped and counted, never raises.
+
+**Never exported** (Security SHOULD 2): the area is a picture of this station's net. The config export leaves it out (`cfg/cfg_transfer.py` `NOT_EXPORTED_PATHS` or the runtime sections of `cfg/schema`), an import keeps the local area as it is; neither PRP nor Web hands it on.
 
 ### 4.5 Taking over the old data (once)
 
@@ -225,8 +227,9 @@ The button "check way (NRR)" calls the existing command `routing.trace` (role op
 
 ## 8. Security (for the review)
 
-- **Stage 1: everything `local_only`.** The picture of a station's net and its positions are sensitive in operation (who is heard where, which links). Origin `net` (remote GUI, S4) only after the review, then: operator role, no `history_days`, smaller limits (500 / 1500), no positions of users (typ `user`) unless the station shows them in its own map.
-- No secret is read: no passwords, no AXIP addresses (`Peer.axip` is never copied), no IP of a Telnet user. Calls, aliases, ports, times, qualities only.
+- **Stage 1: everything `local_only`.** The picture of a station's net and its positions are sensitive in operation (who is heard where, which links). Origin `net` (remote GUI, S4) with the review: operator is acceptable (smaller limits 500 / 1500, no `history_days`, no positions of users of typ `user` unless the station shows them in its own map); a remote admin sees everything a local one does (N172, switch + warning + audit as there).
+- **Allow list of fields** (Security SHOULD 1): MH entries carry `axip_add` (IP and port of an AXIP station), peers `axip`. The builder copies from every source only the fields of an allow list (call, alias, port id, times, counters, quality, digis, H bits, kind, proven); an answer never contains an IP address or a UDP/TCP port. A leak test (§10 point 11) feeds sources with AXIP addresses and checks every answer of `net.*` for them.
+- No secret is read: no passwords, no AXIP addresses, no IP of a Telnet user. Calls, aliases, ports, times, qualities only.
 - Every text that leaves goes through `safe_text` (control characters), calls through the call check of §4.3.
 - CPU: the building is bounded by the limits of §9; one graph build at a time per origin (a second request waits for the cached one).
 - The NRR check is the existing command with its rights (operator) and limits; `net.nr_route` itself sends nothing.
@@ -261,6 +264,8 @@ Measured with `AGENTS/tools/ram_n174.py` (seed at station size plus a graph quer
 8. Live edges: limits (oldest out), refused names counted, the takeover of `gui_pacman`/`netplan` once (the marker), "HOME" → own call.
 9. `channels.path` after an accepted connection, after an onward connect, after a disconnect.
 10. Facade: roles and `local_only` refused for origin `net`; unknown layer or mode refused; slow queries never run in the Tk thread.
+11. Leak test: sources with AXIP addresses (MH `axip_add`, peer `axip`, RFC 5737 IPs and ports 10093+n) - no answer of `net.*` contains such an IP or port (text search over the JSON).
+12. Live edges full: an unproven edge is dropped before a proven one; `net_live_edges` is not in a config export, an import keeps the local area.
 
 ## 11. Stages of the build (R70)
 

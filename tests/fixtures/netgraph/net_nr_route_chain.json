@@ -1,0 +1,67 @@
+{
+ "answer": {
+  "ambiguous": [],
+  "chains": [
+   {
+    "cost": 670,
+    "links": [
+     {
+      "alias": "NBA",
+      "args": {
+       "port": 2,
+       "quality": 20
+      },
+      "cert": "proven",
+      "connect": "C MD2NBA",
+      "from": "",
+      "port": 2,
+      "reason": "nr_link_up",
+      "to": "MD2NBA"
+     },
+     {
+      "alias": "DST4",
+      "args": {
+       "tt": 300
+      },
+      "cert": "reported",
+      "connect": "C MD4DST",
+      "from": "MD2NBA",
+      "port": -1,
+      "reason": "nr_reported",
+      "to": "MD4DST"
+     },
+     {
+      "alias": "",
+      "args": {
+       "last": 1799996400.0,
+       "n": 4
+      },
+      "cert": "proven",
+      "connect": "C MD7USR",
+      "from": "MD4DST",
+      "port": -1,
+      "reason": "live_seen",
+      "to": "MD7USR"
+     }
+    ],
+    "mode": "best",
+    "steps": [
+     "C MD2NBA",
+     "C MD4DST",
+     "C MD7USR"
+    ],
+    "uncertain": false
+   }
+  ],
+  "dest": "MD7USR",
+  "dest_kind": "station",
+  "dest_resolved": "MD7USR",
+  "nearest": null,
+  "nrr_hint": {
+   "node": "MD7USR",
+   "possible": false
+  },
+  "truncated": false
+ },
+ "format": 1
+}
