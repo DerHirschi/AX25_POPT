@@ -9,7 +9,7 @@ _LISTENER_KEYS = ('on', 'bind', 'port', 'tls_cert', 'tls_key')
 AUDIT_KEYS = _LISTENER_KEYS + ('dele_mode',) + tuple(POP3_NUMBERS)
 AUDIT_KEYS_SERVER = {
     'pop3': AUDIT_KEYS,
-    'nntp': _LISTENER_KEYS + ('group_prefix', 'hide_rubrics') + tuple(NNTP_NUMBERS),
+    'nntp': _LISTENER_KEYS + ('group_prefix', 'group_case', 'hide_rubrics') + tuple(NNTP_NUMBERS),
 }
 
 

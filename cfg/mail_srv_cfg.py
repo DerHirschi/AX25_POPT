@@ -18,6 +18,7 @@ PORT_RANGE = (0, 65535)             # 0 = not set: the server does not start
 TEXT_MAX = 64
 PATH_MAX = 512
 DELE_MODES = ('trash', 'read')
+GROUP_CASES = ('lower', 'upper')     # NNTP group names bbs.afu / bbs.AFU (R68, KOORDINATION)
 # key -> (default, low, high)
 POP3_NUMBERS = {
     'max_conn':    (8, 1, 64),
@@ -70,6 +71,7 @@ def getNew_nntp_cfg() -> dict:
         'tls_key':      '',
         'allow_plain':  False,
         'group_prefix': 'bbs',
+        'group_case':   'lower',
         'hide_rubrics': [],
     }
     cfg.update({key: value[0] for key, value in NNTP_NUMBERS.items()})
@@ -130,6 +132,8 @@ def normalize_nntp_cfg(raw) -> dict:
     _listener(raw, result, NNTP_NUMBERS)
     if prefix_ok(raw.get('group_prefix')):
         result['group_prefix'] = raw['group_prefix']
+    if raw.get('group_case') in GROUP_CASES:
+        result['group_case'] = raw['group_case']
     hide = raw.get('hide_rubrics')
     if isinstance(hide, (list, tuple)):
         result['hide_rubrics'] = sorted({h for h in hide if rubric_ok(h)})[:HIDE_MAX]
@@ -198,6 +202,8 @@ def check_nntp(form: dict, other: dict = None) -> list:
     errors = _check_listener(form, getNew_nntp_cfg(), NNTP_NUMBERS)
     if 'group_prefix' in form and not prefix_ok(form['group_prefix']):
         errors.append(['group_prefix', 'mailsrv_err_prefix'])
+    if 'group_case' in form and form['group_case'] not in GROUP_CASES:
+        errors.append(['group_case', 'mailsrv_err_case'])
     hide = form.get('hide_rubrics', [])
     if not isinstance(hide, (list, tuple)) or len(hide) > HIDE_MAX or not all(rubric_ok(h) for h in hide):
         errors.append(['hide_rubrics', 'mailsrv_err_rubrics'])

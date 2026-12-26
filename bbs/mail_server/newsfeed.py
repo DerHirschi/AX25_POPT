@@ -1,7 +1,8 @@
 """
 The bulletins of the BBS as newsgroups for NNTP (doc/protokolle/bbs_nntp.md 2.3, 3.3-3.6, 6.3). Tk-free.
 
-- A group is a rubric with at least one visible bulletin (typ 'B', flag not DL/H): '<prefix>.<rubric lower>'.
+- A group is a rubric with at least one visible bulletin (typ 'B', flag not DL/H): '<prefix>.<rubric>', the rubric
+  in lower case (default) or as in the box (group_case 'upper', R68).
   The list is read at most once per GROUPS_TTL seconds and shared by every session of a server.
 - Article number = MSGID. An article is rendered with maildrop.render(news=...) - the POP3 rules (no header
   injection, limits, charset, flowed text, attachments).
@@ -46,8 +47,9 @@ def rubric_ok(rubric) -> bool:
     return 1 <= len(text) <= RUBRIC_MAX and text.isascii() and text.isalnum() and text == text.upper()
 
 
-def group_name(prefix: str, rubric: str) -> str:
-    return f'{prefix}.{rubric.lower()}'
+def group_name(prefix: str, rubric: str, case: str = 'lower') -> str:
+    """ case 'upper' (R68): the rubric as the box writes it, bbs.AFU; else bbs.afu. The prefix is always lower """
+    return f"{prefix}.{rubric.upper() if case == 'upper' else rubric.lower()}"
 
 
 # ---------------------------------------------------------------------- wildmat
@@ -133,6 +135,10 @@ class Newsfeed:
     def prefix(self) -> str:
         return str(self.cfg.get('group_prefix') or 'bbs')
 
+    @property
+    def case(self) -> str:
+        return 'upper' if self.cfg.get('group_case') == 'upper' else 'lower'
+
     def _call(self, what: str, fnc, *args, **kwargs):
         if self._db is None:
             return None
@@ -164,7 +170,7 @@ class Newsfeed:
                 if not rubric_ok(rubric):
                     bad.append(rubric)
                     continue
-                out.append(Group(group_name(self.prefix, rubric), rubric, int(count), int(low), int(high), first))
+                out.append(Group(group_name(self.prefix, rubric, self.case), rubric, int(count), int(low), int(high), first))
             skipped = len(bad)
             if skipped and skipped != self.skipped:
                 # R68: which ones - shown with repr() and cut (a stored rubric may hold any byte), at most 5
@@ -180,11 +186,12 @@ class Newsfeed:
         """ the Group of a name, None if it is not offered. R68 (live case, KOORDINATION>BBS-162): a name without a
             dot is taken as the rubric itself (GROUP AFU -> bbs.afu): readers subscribed by hand with the rubric
             names of the box. Only GROUP / LISTGROUP select by name; the answer names the group as listed (spec 3.3).
-            The lists (LIST, NEWGROUPS) never show the short form. """
+            The lists (LIST, NEWGROUPS) never show the short form. Any case (also with group_case 'upper'): a
+            subscription of before the switch goes on working. """
         name = str(name or '').lower()
         groups = self.groups()
         for grp in groups:
-            if grp.name == name:
+            if grp.name.lower() == name:
                 return grp
         if name and '.' not in name:
             for grp in groups:
@@ -249,7 +256,7 @@ class Newsfeed:
 
     def over_fields(self, row) -> dict:
         when = mail_date(row[O_TIME], row[O_RX_TIME])
-        grp = group_name(self.prefix, str(row[O_TO] or ''))
+        grp = group_name(self.prefix, str(row[O_TO] or ''), self.case)
         return {
             'subject': _field(header_value('Subject', clean(row[O_SUBJECT], SUBJECT_MAX))),
             'from': _field(header_value('From', from_value(row[O_FROM], row[O_FROM_BBS]))),
@@ -285,6 +292,6 @@ class Newsfeed:
                           if (f[0], len(f[1] or b'')) not in have]
             except Exception:     # noqa: BLE001 - without the file the text still goes
                 pass
-        name = group_name(self.prefix, str(row[4]))
+        name = group_name(self.prefix, str(row[4]), self.case)
         data = render(row, self.own_call, self.own_bbs, files, max_size, news={'group': name})
         return int(row[0]), name, data

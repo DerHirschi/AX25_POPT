@@ -177,7 +177,15 @@ The POP3 login (POP3 3.2) holds point by point, with these codes:
 - **Short name (R68, live case):** `GROUP` and `LISTGROUP` also take the rubric alone, without a dot and in any
   case (`GROUP AFU`, `GROUP afu`): readers subscribed by hand with the rubric names of the box. The answer names
   the group as listed: `211 3 1 3 bbs.afu` (RFC 3977 6.1.1: the response gives the name of the selected group).
-  A name with a dot is only the full name. The lists (`LIST ACTIVE`, `LIST NEWSGROUPS`, `NEWGROUPS`) and the
+  A name with a dot is only the full name. The search ignores the case (`GROUP BBS.AFU` too).
+- **Case of the rubric (R68, user decision):** config `group_case`, `lower` by default (`bbs.afu`, as up to R67)
+  or `upper` (`bbs.AFU`, the rubric as the box writes it); the prefix stays lower case. Every place that names
+  a group follows it (lists, 211, `Newsgroups:`, `Xref:`). The search stays case-blind, so a subscription of
+  before a switch goes on reading. Thunderbird (checked in its NNTP client, 153 ESR) keeps its subscriptions
+  as exact names and does not take the name of the 211 answer: after a switch the old folders go on working,
+  and the subscribe list shows the new names as further groups. Subscribing both gives every article twice
+  with two read states; the GUI field says so (tooltip). `LIST ACTIVE <wildmat>` matches the name as listed,
+  case-sensitive as RFC 3977 4. The lists (`LIST ACTIVE`, `LIST NEWSGROUPS`, `NEWGROUPS`) and the
   headers (`Newsgroups:`, `Xref:`) always give the full name, so a new subscription gets it. The server never
   gives the short form itself; a reader has it only from its user.
 - The distributor (`to_bbs`) is not part of the name: a reader sees `bbs.amsat` once, not once per
@@ -422,6 +430,7 @@ nntp = {
     'tls_cert':     '', 'tls_key': '',
     'allow_plain':  False,
     'group_prefix': 'bbs',          # bbs.<rubric>
+    'group_case':   'lower',        # 'lower' bbs.afu, 'upper' bbs.AFU (R68)
     'hide_rubrics': [],             # never offered
     'max_conn':     8, 'max_conn_ip': 3, 'max_conn_call': 3, 'max_over': 1000,
     'max_size':     2 * 1024 * 1024, 'render_budget': 32 * 1024 * 1024,

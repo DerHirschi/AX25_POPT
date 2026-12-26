@@ -14,7 +14,7 @@ ROWS = [{'call': f'MD{n}ABC', 'access': n % 2 == 0, 'pw': n % 3 == 0} for n in r
 TIP_FIELDS = ('bind', 'port', 'tls_cert', 'tls_key', 'allow_plain', 'dele_trash', 'dele_read', 'max_conn',
               'max_conn_ip', 'max_msgs', 'max_size', 'idle_auth', 'idle_trans')
 # the NNTP section (KOORDINATION>BBS-141): bind and allow_plain share the POP3 texts
-NNTP_TIP_FIELDS = ('bind', 'nntp_port', 'nntp_group_prefix', 'allow_plain', 'tls_cert', 'tls_key', 'hide_rubrics',
+NNTP_TIP_FIELDS = ('bind', 'nntp_port', 'nntp_group_prefix', 'nntp_group_case', 'allow_plain', 'tls_cert', 'tls_key', 'hide_rubrics',
                    'nntp_max_conn', 'nntp_max_conn_ip', 'nntp_max_conn_call', 'nntp_max_over', 'nntp_idle_auth',
                    'nntp_idle_trans')
 
@@ -112,6 +112,17 @@ class TestNntpSection(_TkCase):
         page._nvars['max_conn_call'].set('2')
         form = page.nntp_form()
         self.assertEqual((form['hide_rubrics'], form['max_conn_call'], form['port']), (['ALLE', 'DX'], 2, 10095))
+        self.assertTrue(page.has_changes())
+
+    def test_group_case_field(self):
+        """ R68: afu / AFU next to the prefix, a choice only; the form gives group_case """
+        page = self.page()
+        page._cfg_answer(('ok', {'pop3': {'port': 10094}, 'nntp': {'port': 10095, 'group_case': 'upper'}}))
+        self.assertEqual(page._case_var.get(), 'AFU')
+        self.assertEqual(str(page._case_box.cget('state')), 'readonly')
+        self.assertFalse(page.has_changes())
+        page._case_var.set('afu')
+        self.assertEqual(page.nntp_form()['group_case'], 'lower')
         self.assertTrue(page.has_changes())
 
     def test_save_sends_only_the_changed_server(self):
