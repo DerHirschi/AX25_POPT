@@ -147,6 +147,14 @@ class TestQuestion(Base):
             self.assertIsNone(ui_access.held_snapshot(owner, 'ports'))
         self.assertEqual(client.queried, [])
 
+    def test_texts_in_the_gui_table(self):
+        from cfg.string_tab_config import STR_TABLE_CONFIG
+        from cfg.string_tab_mon import STR_TABLE_MON
+        for key in KEYS[1:]:                # quit_ask_*: GUI texts, not the config transfer's cfg_ table
+            self.assertIn(key, STR_TABLE_MON)
+            self.assertNotIn(key, STR_TABLE_CONFIG)
+        self.assertIn('cfg_gen_ask_quit', STR_TABLE_CONFIG)     # the settings field, used by the general tab
+
     def test_texts_in_all_languages(self):
         for key in KEYS:
             texts = [get_strTab(key, lang) for lang in range(11)]

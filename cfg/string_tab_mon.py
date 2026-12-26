@@ -1,12 +1,22 @@
 """
 DEV-GUI texts for the monitor filter (G4), autoscroll (G5), view (G6), DX alarm table (G7), QSO export (G8) and row menus (RM), merged into cfg/string_tab.STR_TABLE.
 
-Prefixes: monf_, asc_, view_, dxa_, qexp_, splash_, web_ (settings tab Web), sbar_ (status bars on/off), sprech_gtts (Google voice), rm_ (rm_ also for other teams' tables), sm_ (station monitor, PRIO 65 D4). (Texts of the settings tab "Monitor colours": cfg_monc_* in cfg/string_tab_config.py.) Order like STR_TABLE: DE, EN, NL, FR, CZ, PL, PT, IT, RU, UA, ESP (index 10).
+Prefixes: monf_, asc_, view_, dxa_, qexp_, splash_, web_ (settings tab Web), sbar_ (status bars on/off), sprech_gtts (Google voice), rm_ (rm_ also for other teams' tables), sm_ (station monitor, PRIO 65 D4), quit_ask_ (quit question, R68). (Texts of the settings tab "Monitor colours": cfg_monc_* in cfg/string_tab_config.py.) Order like STR_TABLE: DE, EN, NL, FR, CZ, PL, PT, IT, RU, UA, ESP (index 10).
 DE/EN written by hand in _DE_EN; the other nine languages in _TR_MON were translated by an AI agent
 and keep placeholders ({}) and technical terms (PID, SSID). A key missing in _TR_MON falls back to English.
 """
 
 _DE_EN = {
+    # R68 (user): the quit question (gui/guiMain/quit_ask.py)
+    'quit_ask_title': ('PoPT beenden', 'Quit PoPT'),
+    'quit_ask_text': ('PoPT wirklich beenden?', 'Really quit PoPT?'),
+    'quit_ask_conns': ('Aktive Verbindungen: {n}. Sie werden getrennt.',
+                       'Active connections: {n}. They will be disconnected.'),
+    'quit_ask_remote_title': ('Fern-GUI schließen', 'Close remote GUI'),
+    'quit_ask_remote_text': ('Dieses Fenster schließen? PoPT läuft auf dem Server weiter.',
+                             'Close this window? PoPT keeps running on the server.'),
+    'quit_ask_remote_conns': ('Aktive Verbindungen: {n}. Sie bleiben bestehen.',
+                              'Active connections: {n}. They stay up.'),
     # KOORDINATION>GUI-2-40: the own input dialog (gui/gui_classes/guiCL_ask.py)
     'dlg_ask_int': ('Bitte eine ganze Zahl eingeben.', 'Please enter a whole number.'),
     'dlg_ask_range': ('Erlaubt ist {low} bis {high}.', 'Allowed: {low} to {high}.'),
@@ -1120,6 +1130,41 @@ _DE_EN = {
 }
 
 _TR_MON = {
+    'quit_ask_title': ('PoPT afsluiten', 'Quitter PoPT', 'Ukončit PoPT', 'Zamknij PoPT', 'Sair do PoPT',
+                       'Esci da PoPT', 'Выход из PoPT', 'Вихід з PoPT', 'Salir de PoPT'),
+    'quit_ask_text': ('PoPT echt afsluiten?', 'Vraiment quitter PoPT ?', 'Opravdu ukončit PoPT?',
+                      'Na pewno zamknąć PoPT?', 'Sair mesmo do PoPT?', 'Uscire davvero da PoPT?',
+                      'Действительно выйти из PoPT?', 'Справді вийти з PoPT?', '¿Salir realmente de PoPT?'),
+    'quit_ask_conns': ('Actieve verbindingen: {n}. Ze worden verbroken.',
+                       'Liaisons actives : {n}. Elles seront coupées.',
+                       'Aktivní spojení: {n}. Budou odpojena.',
+                       'Aktywne połączenia: {n}. Zostaną rozłączone.',
+                       'Ligações ativas: {n}. Serão desligadas.',
+                       'Collegamenti attivi: {n}. Verranno chiusi.',
+                       'Активные соединения: {n}. Они будут разорваны.',
+                       'Активні з’єднання: {n}. Їх буде розірвано.',
+                       'Enlaces activos: {n}. Se desconectarán.'),
+    'quit_ask_remote_title': ('Remote-GUI sluiten', 'Fermer la GUI distante', 'Zavřít vzdálené GUI',
+                              'Zamknij zdalne GUI', 'Fechar a GUI remota', 'Chiudi la GUI remota',
+                              'Закрыть удалённый GUI', 'Закрити віддалений GUI', 'Cerrar la GUI remota'),
+    'quit_ask_remote_text': ('Dit venster sluiten? PoPT blijft op de server draaien.',
+                             'Fermer cette fenêtre ? PoPT continue de tourner sur le serveur.',
+                             'Zavřít toto okno? PoPT na serveru dál běží.',
+                             'Zamknąć to okno? PoPT dalej działa na serwerze.',
+                             'Fechar esta janela? O PoPT continua a correr no servidor.',
+                             'Chiudere questa finestra? PoPT continua a girare sul server.',
+                             'Закрыть это окно? PoPT продолжит работать на сервере.',
+                             'Закрити це вікно? PoPT і далі працює на сервері.',
+                             '¿Cerrar esta ventana? PoPT sigue funcionando en el servidor.'),
+    'quit_ask_remote_conns': ('Actieve verbindingen: {n}. Ze blijven bestaan.',
+                              'Liaisons actives : {n}. Elles restent établies.',
+                              'Aktivní spojení: {n}. Zůstanou zachována.',
+                              'Aktywne połączenia: {n}. Pozostaną aktywne.',
+                              'Ligações ativas: {n}. Mantêm-se.',
+                              'Collegamenti attivi: {n}. Restano attivi.',
+                              'Активные соединения: {n}. Они сохранятся.',
+                              'Активні з’єднання: {n}. Вони залишаться.',
+                              'Enlaces activos: {n}. Se mantienen.'),
     # DEV-GUI R50: NL, FR, CZ, PL, PT, IT, RU, UA, ES
     'sy_tip_table': ('Tabel „Verbindingen” verbergen of tonen (F11). Verborgen krijgt het schema de volle breedte.',
                      'Masquer ou afficher le tableau « Connexions » (F11). Masqué, le schéma prend toute la largeur.',
