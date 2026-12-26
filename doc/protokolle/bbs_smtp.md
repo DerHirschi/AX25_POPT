@@ -5,10 +5,10 @@
 | Status | **released by the user with changes (N176, 26.12.); review SECURITY>BBS-65 (no MUSS, 6 SOLL worked in, KANN decided in 13); base server in R70** (PRIO 102, sketch `DEV-BBS/berichte/SKIZZE_PRIO102_SMTP.md`). Questions 4–8 decided by DEV-Koordination, U1–U3 by the user (section 12). Build order: (a) base server SMTP + `mail_submit`, (b) NNTP `POST` on it, (c) attachments as the last step (R70–R71) |
 | Version | 1 – draft 2026-12-26, code base R68 |
 | Owner | DEV-BBS |
-| Code | planned: `bbs/mail_server/smtp_session.py` (`SmtpSession`, state machine without sockets), `smtp_conn.py` (`SmtpConn(Pop3Conn)`), `smtp_server.py` (`SmtpServer(Pop3Server)`), `mail_submit.py` (shared acceptance of SMTP and NNTP `POST`: MIME, addresses, limits, rights, attachments), config block `smtp` in `cfg/mail_srv_cfg.py` (`check_smtp`) |
+| Code | built R70 (attachments R71): `bbs/mail_server/smtp_session.py` (`SmtpSession`, state machine without sockets), `smtp_conn.py` (`SmtpConn(Pop3Conn)`), `smtp_server.py` (`SmtpServer(Pop3Server)`), `mail_submit.py` (shared acceptance of SMTP and NNTP `POST`: MIME, addresses, limits, rights, attachments), config block `smtp` in `cfg/mail_srv_cfg.py` (`check_smtp`) |
 | Layer | TCP, RFC 6409 (message submission), RFC 5321 (SMTP, the subset of 2), RFC 3207 (STARTTLS), RFC 4954 (AUTH), RFC 4616 (PLAIN), RFC 3463 / 2034 (enhanced status codes), RFC 1870 (SIZE), RFC 6152 (8BITMIME), RFC 5322 / 2045–2049 (message format); not on radio |
 | Pattern | `doc/protokolle/bbs_pop3.md` (built R57) and `bbs_nntp.md` (R58): everything not said here holds as there, with the service key `smtp` |
-| Tests | planned, section 11 |
+| Tests | section 11; built: `tests/test_bbs_smtp_r70.py`, `tests/test_bbs_nntp_post_r70.py` (DEV-BBS), independent tests DEV-Testwache planned |
 
 ## Kurzfassung (Deutsch)
 
@@ -165,9 +165,10 @@ As POP3 6 with the service key `smtp`, group `mail`:
 
 ## 7. NNTP POST (switch)
 
-- Config `nntp.allow_post`, default off. On: `CAPABILITIES` lists `POST`, `LIST ACTIVE` status `y`, `POST` takes
-  the article through `mail_submit` with the rules of `bbs_nntp.md` 10 (exactly one offered group, distributor
-  from `Distribution` in `web_bl_dist`, same limits, rights, audit `post`).
+- Config `nntp.allow_post`, default off (built in R70). On: `CAPABILITIES` lists `POST`, `LIST ACTIVE` status
+  `y`, `POST` takes the article through `mail_submit` with the rules of `bbs_nntp.md` 10 (exactly one offered
+  group, distributor from `Distribution` in `web_bl_dist`, else the first entry of `web_bl_dist`; same limits,
+  rights, audit `post`).
 - Both ways for bulletins (U1, N176, "as Thunderbird handles it"): a mail to `RUBRIC@DIST` goes over SMTP, a
   reply or a new article in a newsgroup over `POST`. Same acceptance, same checks, same day counter.
 

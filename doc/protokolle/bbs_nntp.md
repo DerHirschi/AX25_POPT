@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | **built in R58, read only** (KOORDINATION>BBS-141; spec KOORDINATION>BBS-139 after the POP3 pick in R57). Questions 2–5 decided by DEV-Koordination (BBS-139); security review SECURITY>KOORDINATION-280 worked in (BBS-140: N1–N3, S1–S5; KANN points in 13); user decision N164 (BBS-141): version 1 is **read only**; posting (section 10) and `NEWNEWS` stay planned |
+| Status | **built in R58, read only** (KOORDINATION>BBS-141; spec KOORDINATION>BBS-139 after the POP3 pick in R57). Questions 2–5 decided by DEV-Koordination (BBS-139); security review SECURITY>KOORDINATION-280 worked in (BBS-140: N1–N3, S1–S5; KANN points in 13); user decision N164 (BBS-141): version 1 is **read only**; `NEWNEWS` stays planned. **R70 (N176, PRIO 102): posting behind the switch `allow_post` (default off), section 10, through the acceptance of the SMTP server (`bbs_smtp.md` 7)** |
 | Version | 1 – document 2026-12-25, code base R57 (683d9e407, VER 2.127.75) |
 | Owner | DEV-BBS |
 | Code | `bbs/mail_server/nntp_session.py` (`NntpSession`, `NntpContext`, state machine without sockets), `bbs/mail_server/nntp_conn.py` (`NntpConn(Pop3Conn)`), `bbs/mail_server/nntp_server.py` (`NntpServer(Pop3Server)`), `bbs/mail_server/newsfeed.py` (`Newsfeed`, rubrics → groups, articles from `pms_in_msg`), context shared with POP3 (`mail_tls`, `mail_auth`, `mail_security`, `manager.MailServers`), DB queries `sql_db/db_bbs_nntp.py`, config check `check_nntp` in `cfg/mail_srv_cfg.py` |
@@ -115,7 +115,8 @@ S: IMPLEMENTATION PoPT      (no version number)
 S: .
 ```
 
-- `201` = no posting (version 1, N164); with posting later it would be `200` and the capability `POST`.
+- `201` = no posting (version 1, N164); with `allow_post` on (R70) the greeting and `MODE READER` say `200`, and
+  `CAPABILITIES` lists `POST` once the session may post (after the login, with TLS or from a local address).
 - `MODE READER` → `201` again (the server is a reader server only; no `MODE-READER` capability needed, RFC
   3977 5.3).
 - Without a login only `CAPABILITIES`, `MODE READER`, `STARTTLS`, `AUTHINFO`, `DATE`, `HELP` and `QUIT` work;
@@ -196,7 +197,8 @@ The POP3 login (POP3 3.2) holds point by point, with these codes:
   user in R57); every user who may read bulletins sees all rubrics. So the shared group cache holds the one
   list for everybody. If the BOX ever gets such rights, NNTP applies the same check per call: the cache then
   holds only the unfiltered list and every session filters it.
-- `LIST ACTIVE [wildmat]` → `bbs.amsat <high> <low> n` (status `n` = no posting); `LIST NEWSGROUPS` → the
+- `LIST ACTIVE [wildmat]` → `bbs.amsat <high> <low> n` (status `n` = no posting, `y` while the session may post,
+  R70); `LIST NEWSGROUPS` → the
   group and a fixed description `Rubrik AMSAT (PoPT BBS MD1BOX)`; `NEWGROUPS <date> <time>` → groups whose
   oldest visible article came after that time. At most **500** groups (the web limit), the rest left out and
   logged once.
@@ -360,7 +362,8 @@ Events: `tcp_connect`, `protocol_probe`, `flood`, `not_whitelisted`,
 - **No enumeration of PNs:** `<msgid>` lookups and `HDR`/`OVER` never touch `typ='P'` rows (the query has
   `typ='B'` in its WHERE clause, as the web rule that a PN is selected only with the base call).
 - **Who reads what** is no public information: no command before the login lists groups (3.1).
-- **Posting:** not offered (`POST` → `440 posting not permitted`, not counted as an error); a client that tries
+- **Posting:** off by default (`POST` → `440 posting not permitted`, not counted as an error); with `allow_post`
+  as section 10 (R70); a client that tries
   `IHAVE`, `TAKETHIS`, `CHECK`, `MODE STREAM` gets `500`, counted as an error (a feed bot, no reader).
 
 ### 6.4 Hints in the security window
@@ -448,9 +451,31 @@ nntp = {
   `local` and `gui` (M1); `MAILSRV` shows both servers.
 - Changes take effect without a restart, as POP3.
 
-## 10. Posting – only what it would need (later, N164)
+## 10. Posting – built in R70 behind `allow_post` (N176)
 
-Not part of version 1 (user decision N164: read only). If posting comes later, it needs at least:
+Not part of version 1 (user decision N164: read only); built in R70 after the user's release N176 (both ways for
+bulletins: a mail to `RUBRIC@DIST` over SMTP, a reply in a newsgroup over `POST`), behind the switch
+`nntp.allow_post` (default off, a local field: an import never opens it). The points below are the rules; how
+they are built:
+
+- `POST` → `340`, the article up to `.` alone (dot unstuffed; an article line may have 998 bytes, a command
+  keeps 512), then `240 article received` or `441 posting failed: <reason>`. Before the login `480`; switch off or
+  no acceptance `440 posting not permitted`; from outside without TLS `440 posting only with TLS or from this
+  computer` (also with `allow_plain`); without `SB` `440 posting not permitted for this call` and the event
+  `cmd_denied` (reason `right`). `440` is not counted, `441` counts as an error.
+- The article goes through `mail_submit` as an SMTP mail: the raw limits before the parser (`max_size` of NNTP),
+  only `text/plain` (HTML only or an attachment → `441`), subject and text by the box, the sender is the login
+  call, `From`, `Sender`, `Path`, `Message-ID`, `References` and the rest of the client's head are not taken.
+- The group: `Newsgroups` names exactly one offered group (also the short form without the prefix, 3.3); more
+  than one, a hidden one or an unknown one → `441` and `cmd_denied` (reason `group`). The rubric is the group's
+  rubric as it is - never the rule of the BOX `S` (a rubric that looks like a call, `7PLUS`, stays a bulletin).
+- The distributor: a `Distribution` header if it names one of `web_bl_dist`, else the first entry of
+  `web_bl_dist` (the sysop's order; Thunderbird sends no `Distribution`); `web_bl_dist` empty → `441` (no
+  bulletins from outside).
+- The day limit is that of SMTP (`smtp.day_bl`, read live, 0 = unlimited) on one day counter for SMTP and
+  `POST` (`bbs_smtp.md` 6); the audit `post` names call, group, recipient and size, never subject or text.
+
+The rules:
 
 1. `POST` only after login, only with TLS or from a local address (the text goes on air under the call).
 2. `From` is set by the server to the logged-in call; the client's `From`, `Sender`, `Path`, `Message-ID`,
@@ -502,7 +527,8 @@ Unit (no socket, `NntpSession` with a fake newsfeed):
     no login_fail.
 12d. A first line `AUTHINFO PASS geheim-beispiel` → `check_data` gets `AUTHINFO PASS` only (mock args).
 13. Reading changes nothing: after `ARTICLE` of every article the DB rows (new, flag, marks) are unchanged.
-14. `POST` → `440`, not an error; `IHAVE`/`MODE STREAM` → `500`, counted.
+14. `POST` → `440`, not an error (switch off); `IHAVE`/`MODE STREAM` → `500`, counted. With `allow_post`: the
+    cases of `tests/test_bbs_nntp_post_r70.py` (R70).
 15. Line limits: 513-byte line, bare CR, non-ASCII in a command, three long lines.
 16. `STARTTLS`: pipelined input after it dropped (injection test); second `STARTTLS` `502`.
 17. Logs: no password, no `AUTHINFO PASS` line, no hash.

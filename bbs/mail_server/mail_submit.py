@@ -305,12 +305,21 @@ def _box_rights(get_user_db, call: str) -> list:
 
 
 class Submitter:
-    def __init__(self, get_bbs, get_user_db, cfg: dict, counter: DayCounter = None, rights=None):
+    """ the one acceptance of SMTP and NNTP POST (bbs_smtp.md 3, 6, 7): addresses, rights, day limits, the store
+    through BBS.submit_user_msg. cfg: the SMTP part of bbs_mail_servers (its day limits count for POST too, N176),
+    a dict read live or a callable returning it; src: the label in the log of the box ('SMTP' / 'NNTP') """
+
+    def __init__(self, get_bbs, get_user_db, cfg, counter: DayCounter = None, rights=None, src: str = 'SMTP'):
         self._get_bbs = get_bbs
         self._get_user_db = get_user_db
-        self.cfg = cfg                              # the server's part of bbs_mail_servers, read live
+        self.cfg = cfg
+        self.src = src
         self.counter = counter if counter is not None else DayCounter()
         self._rights = rights if rights is not None else (lambda call: _box_rights(get_user_db, call))
+
+    def limits(self) -> dict:
+        cfg = self.cfg() if callable(self.cfg) else self.cfg
+        return cfg if isinstance(cfg, dict) else {}
 
     def _bbs(self):
         bbs = self._get_bbs() if callable(self._get_bbs) else None
@@ -323,7 +332,7 @@ class Submitter:
             allowed = self._rights(call)
         except Exception as ex:     # noqa: BLE001 - fail closed
             log_throttled(logger, logging.ERROR, ('smtp_rights', type(ex).__name__),
-                          f'SMTP: rights not readable ({type(ex).__name__}), refused')
+                          f'{self.src}: rights not readable ({type(ex).__name__}), refused')
             return False
         return ('SP' if typ == 'P' else 'SB') in allowed
 
@@ -333,15 +342,35 @@ class Submitter:
         if path is None or path == ('', ''):
             raise Refused('550', '5.7.1', 'only packet addresses', event='relay')
         bbs = self._bbs()
-        cfg = bbs.get_pms_cfg() if callable(getattr(bbs, 'get_pms_cfg', None)) else {}
-        entry = classify(path[0], path[1], (cfg or {}).get('web_bl_dist') or ())
+        entry = classify(path[0], path[1], _dists(bbs))
+        return self._admit(bbs, call, entry, pending)
+
+    def bulletin(self, call: str, rubric: str, distribution: str = '') -> Rcpt:
+        """ NNTP POST (bbs_smtp.md 7, bbs_nntp.md 10): the rubric of the one group, the distributor of the
+            Distribution header if one is given, else the first of web_bl_dist (the sysop's order). Raises Refused """
+        bbs = self._bbs()
+        dists = _dists(bbs)
+        dist = str(distribution or '').strip().upper()
+        if not dist:
+            if not dists:
+                raise Refused('550', '5.7.1', 'no distributor for bulletins (web_bl_dist empty)')
+            dist = dists[0]
+        if not LABEL_RE.fullmatch(dist) or dist.startswith('#') or dist not in dists:
+            raise Refused('550', '5.7.1', 'distributor not allowed for bulletins')
+        rubric = str(rubric or '').upper()
+        if not LOCAL_RE.fullmatch(rubric):
+            raise Refused('550', '5.1.3', 'no rubric')
+        # never classify(): a rubric that looks like a call (7PLUS) stays a bulletin of its group
+        return self._admit(bbs, call, Rcpt('B', rubric, dist, safe_text(f'{rubric}@{dist}', LOG_TEXT)), {})
+
+    def _admit(self, bbs, call: str, entry: Rcpt, pending: dict) -> Rcpt:
         if not self.may(call, entry.typ):
             raise Refused('550', '5.7.1', 'not allowed for this call', event='right')
         if entry.typ == 'P':
             addr = bbs.check_address('P', entry.to, entry.at)
             if not addr.get('ok'):
                 raise Refused('550', '5.1.1', 'address refused by the box')
-        limit = limit_of(self.cfg, entry.typ)
+        limit = limit_of(self.limits(), entry.typ)
         if limit and self.counter.used(call, entry.typ) + pending.get(entry.typ, 0) >= limit:
             raise Refused('452', '4.5.3', 'day limit reached', event='day_limit')
         return entry
@@ -352,24 +381,43 @@ class Submitter:
         enc = _encoding(self._get_user_db, call)
         body = text.encode(enc, 'replace')
         if len(subject) > SUBJECT_MAX:
-            logger.info(f'SMTP: subject of {call} cut to {SUBJECT_MAX} characters')
+            logger.info(f'{self.src}: subject of {call} cut to {SUBJECT_MAX} characters')
             subject = subject[:SUBJECT_MAX]
         stored = failed = 0
         for entry in entries:
             try:
                 res = bbs.submit_user_msg(call, entry.typ, entry.to, entry.at, subject, body, max_bytes=TEXT_MAX,
-                                          src='SMTP')
+                                          src=self.src)
             except Exception as ex:     # noqa: BLE001 - this recipient failed, the others go on
                 log_throttled(logger, logging.ERROR, ('smtp_store', type(ex).__name__),
-                              f'SMTP: mail of {call} not stored ({type(ex).__name__})')
+                              f'{self.src}: mail of {call} not stored ({type(ex).__name__})')
                 res = {'ok': False}
             if res.get('ok'):
                 stored += 1
                 self.counter.add(call, entry.typ)
             else:
                 failed += 1
-                logger.info(f"SMTP: mail of {call} to {entry.text} refused by the box ({res.get('text_key', '')})")
+                logger.info(f"{self.src}: mail of {call} to {entry.text} refused by the box "
+                            f"({res.get('text_key', '')})")
         return stored, failed
+
+
+def _dists(bbs) -> list:
+    """ web_bl_dist of the box in capitals, in the sysop's order """
+    cfg = bbs.get_pms_cfg() if callable(getattr(bbs, 'get_pms_cfg', None)) else {}
+    return [str(x).upper() for x in ((cfg or {}).get('web_bl_dist') or [])]
+
+
+def article_heads(raw: bytes) -> tuple:
+    """ NNTP POST: (newsgroups list, distribution) of an article that passed RawLimits; never raises """
+    try:
+        from email.parser import BytesHeaderParser
+        from email import policy
+        head = BytesHeaderParser(policy=policy.default).parsebytes(raw)
+        groups = [g.strip() for g in str(head.get('Newsgroups', '') or '').split(',') if g.strip()]
+        return groups, str(head.get('Distribution', '') or '').strip()
+    except Exception:     # noqa: BLE001 - an unreadable head: no group, refused by the caller
+        return [], ''
 
 
 def _encoding(get_user_db, call: str) -> str:

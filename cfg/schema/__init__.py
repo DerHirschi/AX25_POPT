@@ -58,9 +58,10 @@ LOCAL_FIELDS = {
     # port too (SECURITY>KOORDINATION-373, R66): it moves the listener like bind
     'aprs_srv':     frozenset(('on', 'bind', 'port', 'allow', 'public', 'secret')),
     # BBS mail servers: an import never switches one on, opens it or allows plain logins (BBS-126, N51)
-    # SMTP since R70: its day limits and recipients too (SECURITY>BBS-65 SOLL 6: only at the device)
+    # SMTP since R70: its day limits and recipients too (SECURITY>BBS-65 SOLL 6: only at the device), and NNTP
+    # allow_post (an import never opens posting)
     'bbs_mail_servers': frozenset(('on', 'bind', 'port', 'tls_cert', 'tls_key', 'allow_plain', 'day_pn', 'day_bl',
-                                   'max_rcpt')),
+                                   'max_rcpt', 'allow_post')),
     # addresses and which of them are fixed (sysop/SETAXIP): only together, else a fixed local address
     # loses its protection against redirection (MULTICAST>CONFIG-8 a)
     'mcast_cfg':    frozenset(('mcast_axip_list', 'mcast_fixed_add')),

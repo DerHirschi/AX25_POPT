@@ -47,21 +47,22 @@ def make_context(cfg: dict, db, get_user_db, sec, own_call: str, own_bbs: str, l
 
 
 def make_nntp_context(cfg: dict, db, get_user_db, sec, own_call: str, own_bbs: str, counts=None, attachments=None,
-                      clock=time.time, locked_calls=None):
+                      clock=time.time, locked_calls=None, submitter=None):
     """ the shared state of the sessions of one NNTP server: cfg is the NNTP part of 'bbs_mail_servers' (read
-    live), db the BBS database, sec a MailSecurity('nntp'); the news feed with its group cache """
+    live), db the BBS database, sec a MailSecurity('nntp'); the news feed with its group cache; submitter the
+    acceptance of POST (mail_submit.Submitter, R70) or None (POST refused) """
     from bbs.mail_server.newsfeed import Newsfeed
     from bbs.mail_server.nntp_session import NntpContext
     feed = Newsfeed(db, own_call, own_bbs, cfg, attachments=attachments, clock=clock)
     auth = mail_auth.MailAuth(get_user_db, locked_calls=locked_calls)
-    return NntpContext(sec, auth, feed, cfg, counts=counts, clock=clock)
+    return NntpContext(sec, auth, feed, cfg, counts=counts, clock=clock, submitter=submitter)
 
 
 def make_smtp_context(cfg: dict, get_bbs, get_user_db, sec, counter=None, clock=time.time, locked_calls=None,
                       rights=None):
     """ the shared state of the sessions of one SMTP server (bbs_smtp.md): cfg is the SMTP part of
     'bbs_mail_servers' (read live), get_bbs the BBS (its one write path submit_user_msg), counter the day counter
-    shared with a drained server (and later NNTP POST) """
+    shared with a drained server and NNTP POST """
     from bbs.mail_server.mail_submit import Submitter
     from bbs.mail_server.smtp_session import SmtpContext
     auth = mail_auth.MailAuth(get_user_db, locked_calls=locked_calls)
@@ -176,23 +177,32 @@ class MailServers:
 
     def context(self, cfg: dict, server: str = 'pop3'):
         if server == 'smtp':
-            if self.day_counter is None:
-                from bbs.mail_server.mail_submit import DayCounter
-                self.day_counter = DayCounter(clock=self._clock)     # shared by old and new servers
             return make_smtp_context(cfg, lambda: self._bbs, self.user_db, self.secs['smtp'],
-                                     counter=self.day_counter, clock=self._clock, rights=self._smtp_rights)
+                                     counter=self._day_counter(), clock=self._clock, rights=self._smtp_rights)
         own_call, own_bbs = self._own()
         if server == 'nntp':
             if self.counts is None:
                 from bbs.mail_server.nntp_session import SessionCounts
                 self.counts = SessionCounts()   # shared by old and new servers: max_conn_call
+            from bbs.mail_server.mail_submit import Submitter
+            # POST (R70, N176): the acceptance of SMTP with the day limits of the SMTP settings, one day counter
+            post = Submitter(lambda: self._bbs, self.user_db, lambda: self.cfg()['smtp'], counter=self._day_counter(),
+                             rights=self._smtp_rights, src='NNTP')
             return make_nntp_context(cfg, self._bbs_db(), self.user_db, self.secs['nntp'], own_call, own_bbs,
-                                     counts=self.counts, attachments=self._attachments, clock=self._clock)
+                                     counts=self.counts, attachments=self._attachments, clock=self._clock,
+                                     submitter=post)
         if self.locks is None:
             from bbs.mail_server.pop3_session import MaildropLocks
             self.locks = MaildropLocks()    # shared by old and new servers: one session per call
         return make_context(cfg, self._bbs_db(), self.user_db, self.sec, own_call, own_bbs, locks=self.locks,
                             attachments=self._attachments, clock=self._clock)
+
+    def _day_counter(self):
+        """ stored mails per call and day: one for SMTP and NNTP POST, shared by old and new servers """
+        if self.day_counter is None:
+            from bbs.mail_server.mail_submit import DayCounter
+            self.day_counter = DayCounter(clock=self._clock)
+        return self.day_counter
 
     def _server_class(self, server: str):
         if self._server_cls.get(server) is not None:
