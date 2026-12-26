@@ -119,6 +119,7 @@ class Peer:
         self.stats = dict(rx_frames=0, tx_frames=0, rx_bytes=0, tx_bytes=0, rx_l3=0, tx_l3=0,
                           rx_nodes=0, tx_nodes=0, rx_rtt=0, tx_rtt=0, errors=0, timeouts=0, resets=0)
         self.last_error = ''
+        self.inp_hint = False       # R69 B3: speaks INP on a link that is no type I (netrom_l3.inp_hint)
         # autorouting (core/routing/auto_route.py): runtime link, not in the config
         self.auto = False
         self.auto_km = None
@@ -201,7 +202,7 @@ class Peer:
             ssid_high=self.ssid_high, constatus=self.constatus, on_demand=self.on_demand,
             l3_idle=int(time.time() - self.l3_activity) if self.l3_activity and self.link_state == 'up' else 0,
             num_routes=self.num_routes, contime=self.contime, last_change=self.last_change,
-            stats=dict(self.stats), last_error=self.last_error,
+            stats=dict(self.stats), last_error=self.last_error, inp_hint=self.inp_hint,
             connect_tries=self.connect_tries,
             pause_left=max(0, int(self.next_connect - time.time())) if self.link_state != 'up' else 0,
             conn_uid=str(getattr(self.conn, 'uid', '') or ''),

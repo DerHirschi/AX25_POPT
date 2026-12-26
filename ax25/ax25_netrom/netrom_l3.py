@@ -21,10 +21,26 @@ from core.routing.link_manager import mark_disco
 from core.routing.constants import (
     INP, TNN, THENET, NETROM, LEARN, HORIZON, DIRTY, DEFAULT_LT, LEARNQUAL, L3_RTT_TIME,
     L3_RTT_TIMEOUT, L3_RTT_DEFER_MAX, L3_RTT_ECHO_MAX, L3_RTT_FAST_TIME, DONT_CHANGE_QUAL, DG, VC, VC_FAR, HOST_MASK, rtt2qual, qual2rtt, is_netrom_class,
-    LOCAL, LOCAL_M, THENETMOD, L4NOBAKE, OBC_INI, OBC_BRO, DEMAND_QUEUE_MAX,
+    LOCAL, LOCAL_M, THENETMOD, L4NOBAKE, OBC_INI, OBC_BRO, DEMAND_QUEUE_MAX, ROUTE_TIMEOUT, TYPE_CODES,
 )
 
 DLOG = get_debug_log('l3')
+
+
+def inp_hint(peer, why: str):
+    """ R69 B3 (TestBBS): a neighbour that speaks INP ($N in L3RTT, RIF) on a link that is no type I keeps
+        unsecured routes: INP reports only changes, so they expire after ROUTE_TIMEOUT minutes in a quiet net.
+        The type stays the sysop's choice (no switch); one WARNING per neighbour and run, flag inp_hint for the
+        link views (peer snapshot, status block of routing.log) """
+    soll = getattr(peer, 'soll_typ', INP)
+    if getattr(peer, 'typ', INP) == INP or getattr(peer, 'inp_hint', False):
+        return
+    if soll == INP or (L4NOBAKE and soll == NETROM):
+        return      # type I (after a link reset 'N' until $N comes) or 'N' that $N turns into I: no hint
+    peer.inp_hint = True
+    logger.warning(f"NET/ROM: neighbour {peer.call} (port {peer.port_id}) speaks INP ({why}), link type "
+                   f"{TYPE_CODES.get(peer.soll_typ, '?')}: set link type I, else its routes expire after "
+                   f"{ROUTE_TIMEOUT} min without a change")
 
 CHANGES = 0
 ALL = 1
@@ -409,6 +425,8 @@ class NetRomL3:
             if L4NOBAKE:
                 peer.soll_typ = INP     # type fixed now (runtime only, the config keeps 'N')
             self.send_inp_nodebeacon(peer)
+        if rtt['inp']:
+            inp_hint(peer, '$N in L3RTT')
         if peer.typ == INP:
             maxtime = int(rtt['maxtime'] or 0)
             # out of range ($M <= 0 or beyond HORIZON, e.g. a broken build): no limit, as without $M.
@@ -491,6 +509,7 @@ class NetRomL3:
     def rx_inp_broadcast(self, peer, payload: bytes):
         """INP RIF (rx_inp_broadcast)"""
         peer.stats['rx_nodes'] += 1
+        inp_hint(peer, 'RIF')
         max_lt = self.e.params['l3_max_lt']
         for item in codec.decode_RIF(payload):
             rip = item['rif_data']
