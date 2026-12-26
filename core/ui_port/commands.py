@@ -318,6 +318,9 @@ def _short(value, n: int = 40) -> str:
     return text if len(text) <= n else text[:n] + '...'
 
 
+ARGS_NOT_AUDITED = frozenset({'gui.own_password_set'})
+
+
 def _audit_net(client, role, name, args, refused: str = ''):
     if refused:
         # the client may be anything a network client sent: a str key for the throttle (SOLL 3, R53 hunt)
@@ -325,7 +328,8 @@ def _audit_net(client, role, name, args, refused: str = ''):
                       f"UI audit: {_short(client)} ({_short(role, 12)}) {_short(name)} refused: {_short(refused, 120)}")
         return
     try:
-        _audit['hook'](client, role, name, leaks.redact(args))
+        # a name in ARGS_NOT_AUDITED: only its name, never an argument (gui.own_password_set: two passwords)
+        _audit['hook'](client, role, name, {} if name in ARGS_NOT_AUDITED else leaks.redact(args))
     except Exception as ex:
         log_throttled(logger, logging.ERROR, 'ui_audit_hook', f"UI audit: hook failed: {ex!r}")
 

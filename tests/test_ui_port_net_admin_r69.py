@@ -495,7 +495,8 @@ class TestOwnPassword(Base):
         import core.ui_port.actions  # noqa: F401
         from core.ui_port import actions
         COMMANDS['gui.own_password_set'] = commands.Command(
-            'gui.own_password_set', actions._own_password_set, 'viewer', True, False, {'old': str, 'new': str},
+            'gui.own_password_set', actions._own_password_set, 'viewer', True, False,
+            {'old_password': str, 'new_password': str},
             key='', with_client=True)
         import UserDB.rights_manager as rm
         self.change = mock.MagicMock(return_value='')
@@ -508,25 +509,43 @@ class TestOwnPassword(Base):
         return SB.done_of(self, client, lambda: client.call('gui.own_password_set', **args))
 
     def test_account_from_the_login(self):
-        got = self.done(self.op, old='MDpw-old-1', new='MDpw-new-1')
+        got = self.done(self.op, old_password='MDpw-old-1', new_password='MDpw-new-1')
         self.assertTrue(got['ok'], got)
         self.assertEqual(self.change.call_args.args[:3], ('MD2OPR', 'MDpw-old-1', 'MDpw-new-1'))
 
+    def test_audit_has_the_name_only(self):
+        hooked = []
+        with mock.patch.dict(commands._audit, {'hook': lambda *a: hooked.append(a)}):
+            self.done(self.op, old_password='MDpw-old-1', new_password='MDpw-new-1')
+        (entry,) = [a for a in hooked if a[2] == 'gui.own_password_set']
+        self.assertEqual(entry[3], {})
+        self.assertNotIn('MDpw', repr(hooked))
+
+    def test_hook_ends_other_logins(self):
+        from core.ui_port import clients
+        got = []
+        clients.set_password_changed_hook(lambda account, cid: got.append((account, cid)))
+        self.addCleanup(clients.set_password_changed_hook, None)
+        self.done(self.op, old_password='MDpw-old-1', new_password='MDpw-new-1')
+        self.assertEqual(got, [('MD2OPR', self.op.client_id)])
+        clients.set_password_changed_hook(lambda *a: 1 / 0)          # a failing hook: the command still ok
+        self.assertTrue(self.done(self.op, old_password='MDpw-old-1', new_password='MDpw-new-2')['ok'])
+
     def test_wrong_old_feeds_the_brake(self):
         self.change.return_value = 'gui_err_old'
-        got = self.done(self.op, old='x', new='MDpw-new-1')
+        got = self.done(self.op, old_password='x', new_password='MDpw-new-1')
         self.assertFalse(got['ok'])
         self.assertEqual(self.sec.report.call_args.args[2], 'login_fail')
         self.assertEqual(self.sec.report.call_args.kwargs['call'], 'MD2OPR')
 
     def test_brake_waits(self):
         self.sec.login_wait.return_value = 5.0
-        got = self.done(self.op, old='MDpw-old-1', new='MDpw-new-1')
+        got = self.done(self.op, old_password='MDpw-old-1', new_password='MDpw-new-1')
         self.assertFalse(got['ok'])
         self.change.assert_not_called()
 
     def test_local_has_no_account(self):
-        got = self.done(self.loc, old='MDpw-old-1', new='MDpw-new-1')
+        got = self.done(self.loc, old_password='MDpw-old-1', new_password='MDpw-new-1')
         self.assertFalse(got['ok'])
         self.change.assert_not_called()
 

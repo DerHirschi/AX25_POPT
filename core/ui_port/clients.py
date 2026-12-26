@@ -22,6 +22,7 @@ import itertools
 import threading
 import time
 
+from cfg.logger_config import logger
 from core.ui_port.roles import ROLES
 
 ORIGINS = ('local', 'net')
@@ -221,3 +222,23 @@ def registry(core) -> ClientRegistry:
                 reg = ClientRegistry()
                 core.ui_clients = reg
     return reg
+
+
+# S4 (KANN 4, DEV-Web): the gui listener ends the other logins of an account whose password changed
+_PW_HOOK = [None]
+
+
+def set_password_changed_hook(fnc):
+    """ fnc(account, client_id) or None; called from the job thread after gui.own_password_set succeeded """
+    _PW_HOOK[0] = fnc
+
+
+def password_changed(account: str, client_id: str):
+    """ never raises: without a hook or when it fails the listener's fingerprint ends every login (fail-closed) """
+    fnc = _PW_HOOK[0]
+    if fnc is None:
+        return
+    try:
+        fnc(account, client_id)
+    except Exception as ex:     # noqa: BLE001  the password is changed; the fingerprint ends the logins anyway
+        logger.warning(f'UI clients: password_changed hook failed: {ex!r}')

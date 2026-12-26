@@ -223,11 +223,12 @@ def _core_save_declined(core):
 
 
 @command('gui.own_password_set', role='viewer', local_only=False, slow=True, key='', with_client=True,
-         args={'old': str, 'new': str})
-def _own_password_set(core, client, old, new):
+         args={'old_password': str, 'new_password': str})
+def _own_password_set(core, client, old_password, new_password):
     """ S4 (SKIZZE §4, RECHTE>CORE-9 D): the logged-in remote GUI account changes its own password with the old one
     (instead of a step-up). The account is the login's (never an argument); behind the login brake of 'gui'.
-    Fails with the error key of UserDB.rights_manager.change_own_gui_password """
+    Fails with the error key of UserDB.rights_manager.change_own_gui_password. The audit gets its name only
+    (commands.ARGS_NOT_AUDITED). After a change the listener's hook ends the account's other logins (KANN 4) """
     from core.security import get_security
     from core.ui_port.clients import registry
     from UserDB import rights_manager
@@ -238,8 +239,10 @@ def _own_password_set(core, client, old, new):
     sec = get_security()
     if sec.login_wait('gui', account) > 0:
         raise JobFailed('gui_err_old')
-    err = rights_manager.change_own_gui_password(account, old, new, by=f'net:{account}')
+    err = rights_manager.change_own_gui_password(account, old_password, new_password, by=f'net:{account}')
     if err == 'gui_err_old':
         sec.report('gui', getattr(rec, 'peer', '') or '', 'login_fail', call=account)
     if err:
         raise JobFailed(str(err))
+    from core.ui_port.clients import password_changed
+    password_changed(account, client)

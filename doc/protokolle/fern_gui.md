@@ -647,9 +647,12 @@ class back (`wire.error_from_wire`), an unknown class becomes `RuntimeError`.
     opening of the rights (`rights_manager.rights_opening`: telnet mode up, unblock, a shorter block list, more
     rights, `glb_rights` remote access); **always** (F5, `rights_manager.f5_action`): another account becomes
     admin, a password for another admin.
-  - One's own password: `gui.own_password_set(old, new)` (any role, `net` only) - the login's account, never an
-    argument; a wrong old password counts as `login_fail` in the `gui` login brake, a waiting brake refuses without
-    a check.
+  - One's own password: `gui.own_password_set(old_password, new_password)` (any role, `net` only) - the login's
+    account, never an argument; a wrong old password counts as `login_fail` in the `gui` login brake, a waiting
+    brake refuses without a check; the audit gets its name only (`commands.ARGS_NOT_AUDITED`). After a change the
+    listener's hook (`clients.set_password_changed_hook`) ends the account's other logins (without it: all of them,
+    by the fingerprint).
+  - Refusal texts (DEV-Web maps them to 403): `net_admin.LOCAL_TEXT`, `CORE_ONLY_TEXT`, `REMOTE_SYSTEM_TEXT`.
   - Notices (warn) at the core's computer: `remote_quit`, `remote_restart`, `remote_security_cfg` (`security.cfg_set`:
     Security off, protect list ...), `remote_f5` and `remote_own_unban` (the login's own address) each time;
     `remote_system_used` at the first `REMOTE_SYSTEM` entry of a login.
