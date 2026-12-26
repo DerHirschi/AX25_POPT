@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | stage 1 implemented (receiver), O1–O6 answered by a TNN capture (section 9), Testwache findings PB-SPEC-1..5 worked in; KOORDINATION>FILETRANSFER-38/41/42 |
+| Status | stage 1 implemented (receiver); stages 2–4 in work (2026-12-26, user decision N181); O1–O6 answered by a TNN capture (section 9), Testwache findings PB-SPEC-1..5 worked in; KOORDINATION>FILETRANSFER-38/41/42 |
 | Version | no version field of its own; the wire format is PACSAT Broadcast Protocol version 0 (flags VV = 0). Document 2026-12-24, base `integration/2026-12-24-r53` (678a6f509) |
 | Owner | DEV-FileTransfer (PID table: DEV-AX25, security review: DEV-Security, tests: DEV-Testwache) |
 | Code | `ax25/ax25_ft/pacsat/` stage 1: `pb_frame.py` codec, `pfh.py` file header, `pb_store.py` piece store, `pb_rx.py` receiver; planned: `pb_req.py` hole requests, `pb_tx.py` server. Hooks (B-0558, DEV-AX25 files): `ax25Port._rx_UI_handler` (PID 0xBB/0xBD), `ax25monitor` (`pb_monitor`); the monitor line also for the remote GUI monitor (`core/ui_port/dualport.py` `mon_pacsat`, field `pb` of the compact frame) and the CLI monitor (`cli/cliMonitorManager.py`, `pacsat_fn` = `pb_rx.monitor_text`). PID names in `PIDByte` left out: they would change the legacy codec equivalence tests of DEV-AX25 |
@@ -23,7 +23,7 @@ wann die Datei vollständig ist und ob sie stimmt. Wer Lücken hat, kann sie bei
 
 PoPT baut das in Stufen: (1) **nur Empfangen** und passiv Mitsammeln in einen Stück-Speicher mit Budget, fertige
 Dateien nach Prüfung in eine Quarantäne unter `data/`, Anzeige im Monitor – PoPT sendet dabei **nichts**;
-(2) Lückenanforderung mit PoPT-eigener NAK-Unterdrückung und Drossel; (3) eigener Server mit Karussell,
+(2) Lückenanforderung mit PoPT-eigener NAK-Unterdrückung und Drossel; (3) eigener Server mit Karussell, Verzeichnis-Frames (0xBD wie TNN), Sendefenster,
 Kanal-frei-Regel und Funklast-Deckel; (4) GUI/CLI. **Alles ist ab Werk aus.** Nichts wird je ausgeführt oder
 entpackt; Namen werden wie bei den anderen FT-Protokollen bereinigt.
 
@@ -394,9 +394,24 @@ and never CC = 1 (stop).
    DEV-Security). CC = 0 (start) is honoured only for files in the out folder; CC = 1 (stop) from a listener is
    ignored (one listener must not stop the broadcast for the others) and counted. Requests for unknown file ids are
    ignored.
-6. **E flag:** not set until O1 is resolved; listeners do not need it.
-7. **No directory frames** until O2 is resolved.
+6. **E flag:** never set (O1: TNN never sets it, its bit stays unknown); listeners do not need it.
+7. **Directory frames [PB-28]:** with `pb_tx_dir` on (default off, like every switch) the server sends one PID 0xBD
+   frame per file in turn, in step with the file frames, laid out as TNN sends them (2.6): flags 0x20, plus 0x40 on
+   the newest file of the rotation; offset 0; t_old = t_new = the file's create time; the PFH without its end item;
+   CRC as 2.4. An entry that does not fit into PACLEN − 19 bytes of header is not sent (the file frames still are).
+   Directory frames count against the air-time cap and the bursts like file frames. Directory **requests** stay
+   undefined (O2/O3): PoPT sends none and answers none (counter `dir_req`).
 8. No path, unless the sysop sets one per port (`pb_tx_path`, default empty) – digipeater load.
+9. **Send window and size of the rotation:** the server sends only inside `pb_tx_hours` (local time, `HH-HH`, e.g.
+   `22-06` over midnight; empty = always) and keeps at most `pb_tx_max_files` (default 16) files in the rotation, the
+   oldest of the out folder first; others wait (`queued`). Outside the window hole requests are dropped too (counted).
+10. **file_id:** the counter and the ids of the last 30 days are kept in `data/ft_pacsat/tx_state.json`; a file keeps
+    its id while it is unchanged in the out folder (key: name, size, mtime, SHA-256). A changed file gets a new id.
+11. **Title/keywords:** no side file in this version; the PFH carries the user file name (0x26) only.
+12. **Request flood:** more than `pb_tx_req_per_call_h` requests of one call in an hour are reported once per call and
+    hour to the security system with the existing kind `flood` (detail `pacsat_req`); no new event kind.
+13. **Own call:** the server sends under the port's station call (as TNN under the node call); frames heard with our
+    own call as source are ignored by the receiver (section 5).
 
 ## 4. States
 
@@ -411,7 +426,17 @@ Receiver key: `provisional` → (`refused` | `active`) → `complete` | `dropped
 | dropped | timeout, budget, too many holes, 3 invalid PFHs | at once: the key is forgotten (`state` gives none); a later frame of it starts a new provisional key (PB-SPEC-5) |
 
 Request planner per key: `idle` → `waiting` (random delay) → `sent` | `cancelled` → `idle` (after the gap).
-Server file: `queued` → `rotating` → `removed` (file deleted or disabled by the sysop).
+Server file: `queued` → `rotating` → `removed` (file deleted, changed or disabled by the sysop).
+
+### 4.1 Stage 4 (GUI, CLI) – content, not layout
+
+Local only (S2 facade `core/ui_port`, `local_only=True`), nothing over the network in this version:
+* queries/snapshots: received files (quarantine, per source call), keys in progress with their state and holes, heard
+  servers with their directory (from the PFHs of the file frames and the 0xBD frames), the server's rotation with
+  air time used, counters;
+* commands (admin): delete a received file, forget a key, add a file to / remove it from the out folder (copy, never
+  a link), request holes of one key now (still under the limits of 3.5.3 and the channel rules of 3.5.4).
+The window layout (tab or own window) is decided by the user before it is built.
 
 ## 5. Errors, edge cases, limits
 
@@ -529,7 +554,8 @@ exact. Minimum set:
 8. Requests (stage 2): suppression by a covering foreign request and by new pieces; gap and hourly limit; hole list
    cut to PACLEN; never start/stop [PB-24] [PB-25].
 9. Server (stage 3): quiet time, burst size, pause, air-time cap; hole requests served first; stop from a listener
-   ignored; request flood limited [PB-26] [PB-27].
+   ignored; request flood limited [PB-26] [PB-27]; directory frames as 2.6, none with `pb_tx_dir` off, none for an
+   entry that does not fit [PB-28]; nothing outside `pb_tx_hours`.
 
 Contract names for the adapter (`tests/pacsat_spec_adapter.py` BINDINGS), stage 1:
 `crc16`, `decode_broadcast`, `encode_broadcast`, `classify`, `decode_request`, `encode_request` in `pb_frame`;
@@ -554,4 +580,6 @@ Stage 1: `pb_rx_enabled` (off), `pb_monitor` (off), `pb_rx_ports` ([]), `pb_rx_a
 `pb_req_enabled` (off), `pb_req_ports` ([]), `pb_req_idle_s` (120), `pb_req_delay_min`/`max` (10/60),
 `pb_req_min_gap_s` (300), `pb_req_max_per_hour` (6), `pb_req_min_hole` (32), `pb_req_server_seen_min` (10),
 `pb_req_dest` ({}); stage 3: `pb_tx_enabled` (off), `pb_tx_ports` ([]), `pb_tx_max_size` (2 MiB), `pb_tx_pfh_every` (32),
-`pb_quiet_s` (5), `pb_tx_airtime_pct` (20), `pb_tx_hole_gap_s` (60), `pb_tx_req_per_call_h` (12), `pb_tx_path` ('').
+`pb_quiet_s` (5), `pb_tx_airtime_pct` (20), `pb_tx_hole_gap_s` (60), `pb_tx_req_per_call_h` (12), `pb_tx_path` (''), `pb_tx_dir` (off),
+`pb_tx_hours` (''), `pb_tx_max_files` (16). Requests and the server need their switch **and** the port in their own
+port list; a port without a known baud rate (`parm_baud`) never broadcasts.
