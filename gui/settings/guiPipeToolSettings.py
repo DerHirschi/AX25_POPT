@@ -14,6 +14,7 @@ from cfg.popt_config import POPT_CFG
 from cfg.logger_config import logger
 from core.pipe_model import cfg_key, kind_of, problems_of, warnings as pipe_warnings  # pure (R61)
 from fnc.str_fnc import get_strTab
+from gui.gui_classes.ui_subscribe import subscribe_or_none
 from gui.settings.pipe_fields import PipeFlowFields, PipeRxLimitField, PipeReinitField, PipeFolderLabel, \
     dialog_dir, stored_name
 
@@ -488,8 +489,7 @@ class PipeToolSettings(tk.Toplevel):
         # Fern-S2 I (KOORDINATION>GUI-2-64): everything through pipe.* of the facade, no core objects
         get_ui = getattr(root, 'get_ui_client', None)
         self._ui = get_ui() if callable(get_ui) else None
-        self._sub = (self._ui.subscribe(self._on_event, kinds={'job_done'}, name='pipe_window')
-                     if self._ui is not None else None)
+        self._sub = subscribe_or_none(self._ui, self._on_event, {'job_done'}, 'pipe_window')   # R66: closed core
         self._todo = []                 # [(tab, cfg)] still to apply on OK
         self._pending = None            # (job id, tab, cfg) of the running pipe.save / pipe.attach
         self._side_jobs = set()         # pipe.remove / pipe.detach: a failure is logged

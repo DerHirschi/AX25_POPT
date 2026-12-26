@@ -22,6 +22,7 @@ from cfg.logger_config import logger
 from gui.gui_classes.guiCL_tooltip import Tooltip
 from gui.guiMain.ui_access import mirror_of
 from gui.guiToplevelBase import PoPTToplevel
+from gui.gui_classes.ui_subscribe import subscribe_or_none
 
 REFRESH_MS = 1000
 JOB_POLL_MS = 100           # job_done of a button, looked for this often while one is open
@@ -61,8 +62,7 @@ class DxModeWin(PoPTToplevel):
         self._lang = self._gui_lang()
         get = getattr(root_win, 'get_ui_client', None)
         self._ui = get() if callable(get) else None             # None: no core (only 'not available')
-        self._sub = (self._ui.subscribe(self._on_ui_event, kinds={'job_done'}, name='dx_mode_win')
-                     if self._ui is not None else None)
+        self._sub = subscribe_or_none(self._ui, self._on_ui_event, {'job_done'}, 'dx_mode_win')   # R66: closed core
         self._jobs = {}                 # job id -> (kind, args) of the buttons, until its job_done
         self._poll_id = None
         self._port_vars = {}
