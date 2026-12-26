@@ -33,11 +33,14 @@ import threading
 import time
 
 ENV = 'POPT_FUNK_LATENCY_MS'
+# S3.4b point 6: with POPT_FUNK_LATENCY_RAISE=1 every call from gui/ in the Tk thread raises ConnectionError after it
+# was counted, as a network client whose connection is gone - the smoke test then shows every way that breaks
+ENV_RAISE = 'POPT_FUNK_LATENCY_RAISE'
 METHODS = ('query', 'snapshot_version', 'call')
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _GUI = os.path.join(_ROOT, 'gui') + os.sep
 
-_state = {'delay': 0.0, 'installed': False}
+_state = {'delay': 0.0, 'installed': False, 'raise': False}
 _sites = {}             # (method, kind, name, site, via, test) -> [count, total_s]
 _lock = threading.Lock()
 _patched = set()
@@ -112,6 +115,8 @@ def _wrap(cls, method):
                     rec = _sites.setdefault(key, [0, 0.0])
                     rec[0] += 1
                     rec[1] += time.monotonic() - start
+                if _state['raise']:
+                    raise ConnectionError('latency probe: the connection to the core is gone')
         _inside.depth = 1
         try:
             return orig(self, *args, **kwargs)
@@ -144,6 +149,7 @@ def install(delay=None):
     if delay is None:
         delay = float(os.environ.get(ENV, '0') or 0)
     _state['delay'] = max(0.0, float(delay)) / 1000.0
+    _state['raise'] = os.environ.get(ENV_RAISE, '') not in ('', '0')
     from core.ui_port.client import UiClient
     _patch_tree(UiClient)
     old = UiClient.__dict__.get('__init_subclass__')
@@ -197,6 +203,10 @@ def report(out=None):
     for (method, kind, name, site, via, test), (count, total) in sorted(got.items(), key=lambda kv: -kv[1][1]):
         out.write(f'LATENCY {count} {total * 1000:.0f} {method} {kind} {name or "-"} {site} {via} {test}\n')
     out.flush()
+
+
+def raising() -> bool:
+    return bool(_state['raise'])
 
 
 def active() -> bool:
