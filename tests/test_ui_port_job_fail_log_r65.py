@@ -53,6 +53,18 @@ class TestJobFailLog(unittest.TestCase):
         self.assertEqual(len(self.events.done), 175)                    # the caller still gets every error
         self.assertTrue(all(not d['ok'] and d['error'].startswith('TypeError') for d in self.events.done))
 
+    def test_numbered_job_names_as_live(self):
+        """ R66 live log: the real names carry a running number ('local1:?security.window:110') - the throttle
+        keys on the name without it; another query or client still has its own key """
+        with self.assertLogs(logger, level='ERROR') as cm:
+            logger.error('marker')
+            for i in range(175):
+                self.runner._run(f'local1:?zz.window:{100 + i}', broken)
+                self.runner._run(f'net2:?zz.window:a{i}', broken)
+                self.now[0] += 0.5
+        records = [r for r in cm.records if r.getMessage() != 'marker']
+        self.assertEqual(len(records), 2)
+
     def test_later_lines_count_and_carry_no_traceback(self):
         self.run_jobs(3)
         self.now[0] += 600.0
