@@ -11,6 +11,7 @@ import os
 import re
 import time
 
+from bbs.bbs_private_files import open_new, private_dir
 from cfg.logger_config import BBS_LOG
 
 RX_ERROR_DIR        = 'data/bbs/rx_error/'
@@ -46,6 +47,7 @@ def save_rx_error(raw: bytes, bid: str, partner: str, reason: str, path=RX_ERROR
     """ Returns the file name, or '' if it could not be written. Never raises. """
     try:
         os.makedirs(path, exist_ok=True)
+        private_dir(path)                       # R67 hunt: raw mail texts, owner only
         raw = bytes(raw or b'')
         cut = len(raw) > file_max
         head = (f"X-PoPT-RX-Error: {reason}\r"
@@ -59,7 +61,7 @@ def save_rx_error(raw: bytes, bid: str, partner: str, reason: str, path=RX_ERROR
         while os.path.exists(file):
             file = os.path.join(path, f'{name}_{n}.mail')
             n += 1
-        with open(file, 'wb') as f:
+        with open_new(file) as f:               # 0o600
             f.write(head + raw[:file_max])
     except Exception as ex:
         # the caller reports 'NOT SAVED'; the reason (disk full, rights, path) belongs in the log

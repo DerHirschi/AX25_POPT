@@ -7,6 +7,7 @@ from collections import OrderedDict, namedtuple
 
 from bbs import bbs_submit as submit
 from bbs.bbs_constant import GET_MSG_STRUC
+from bbs.bbs_private_files import open_new, private_dir, private_file
 from fnc.str_fnc import find_eol
 from cfg.constant import CFG_bbs_import_path, CFG_bbs_import_file
 from cfg.log_helpers import log_throttled
@@ -78,6 +79,7 @@ def take_mail_import(store, import_file: str = '') -> Taken:
         '.failed-<time>', in the import format. See doc/protokolle/bbs_mail_import.md """
     import_file = import_file or CFG_bbs_import_path + CFG_bbs_import_file
     work_file = import_file + '.work'
+    private_dir(os.path.dirname(import_file) or '.')    # R67 hunt: 0o700, the kept files may hold private mail
     if work_file in _STUCK:
         if _STUCK[work_file] is not None and _STUCK[work_file] == _stat_key(work_file):
             log_throttled(BBS_LOG, logging.WARNING, ('mail_import', 'stuck'),
@@ -145,6 +147,7 @@ def _keep_bad(import_file, work_file, error) -> Taken:
     except OSError as e:
         _mark_stuck(work_file, f"format error, can't rename the bad import file {work_file}: {e!r}")
         return Taken([], work_file, error, '', 0)
+    private_file(bad_file)
     BBS_LOG.error(LOG_TAG + f"format error ({error}), nothing imported, kept: {bad_file}")
     return Taken([], bad_file, error, '', 0)
 
@@ -155,7 +158,7 @@ def _keep_failed(import_file, work_file, failed: list, n_stored: int) -> tuple:
         -> (file kept, whole) """
     failed_file = import_file + time.strftime('.failed-%Y%m%d-%H%M%S')
     try:
-        with open(failed_file, 'xb') as out:
+        with open_new(failed_file) as out:          # 0o600: PN texts (R67 hunt)
             out.write(b''.join(failed))
     except OSError as e:
         BBS_LOG.error(LOG_TAG + f"can't write {failed_file}: {e!r}, the whole file is kept")
@@ -164,6 +167,7 @@ def _keep_failed(import_file, work_file, failed: list, n_stored: int) -> tuple:
         except OSError as e2:
             _mark_stuck(work_file, f"{len(failed)} mail(s) not stored, can't keep them: {e2!r}")
             return work_file, True
+        private_file(failed_file)
         return failed_file, True
     BBS_LOG.error(LOG_TAG + f"{len(failed)} mail(s) not stored ({n_stored} stored), kept: {failed_file}")
     _remove(work_file, import_file)

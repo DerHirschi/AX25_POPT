@@ -41,7 +41,10 @@ class Base(unittest.TestCase):
             if 'x' in mode:
                 raise PermissionError('ro')
             return real_open(path, mode, *args, **kw)
-        with mock.patch('builtins.open', side_effect=no_x):
+        def no_new(path, exclusive=True):
+            raise PermissionError('ro')
+        # R67 hunt: '.failed' is created 0o600 through open_new (os.open), no more open(..., 'xb')
+        with mock.patch('builtins.open', side_effect=no_x), mock.patch.object(imp, 'open_new', no_new):
             return imp.take_mail_import(store, self.file)
 
     def box(self, mids):

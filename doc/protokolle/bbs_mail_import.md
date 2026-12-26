@@ -22,6 +22,8 @@ eingereiht. Die Datei verschwindet erst, wenn **alle** Mails gespeichert sind:
   Lässt sich `.failed` nicht schreiben, bleibt die ganze Datei dort; die PN sagt das und nennt die schon
   gespeicherten Mails. Solange PoPT läuft, werden diese beim Zurücklegen ausgelassen; nach einem Neustart
   entfernt der Sysop sie vorher von Hand.
+- Rechte: Der Ordner wird auf 0700 gesetzt, `.failed` und `.bad` auf 0600, egal welche umask. Ein Programm unter
+  einem anderen Benutzer kann dann nicht mehr hineinschreiben. Unter Windows ändert sich nichts.
 - Eine gespeicherte Mail lässt sich nicht einreihen: sie liegt bei den Entwürfen, die PN nennt ihre MID.
 - Eine `$BID` im Kopf bleibt erhalten, wenn sie gültig und hier unbekannt ist (danach gilt sie als bekannt).
   Eine bekannte oder ungültige BID: diese Mail kommt nach `.failed`, mit Grund in der PN.
@@ -37,6 +39,10 @@ eingereiht. Die Datei verschwindet erst, wenn **alle** Mails gespeichert sind:
   `import.poxt`, which the next round takes. A `.work` that is left (crash) is taken before a new file.
 - A `.work` that can be neither removed nor renamed (read-only directory) is marked and not taken again until it
   changes (no import twice, one log line).
+- Rights (R67 hunt): the folder is set to owner only (0700) once per run, `.failed-<time>` and `.bad-<time>` are
+  0600 (they may hold PN texts), whatever the umask; as the logs and exports. A program of another user can no
+  longer write into the folder: run it as the PoPT user. On Windows nothing changes. The raw texts of received
+  mails that could not be stored (`data/bbs/rx_error/`) are kept the same way.
 
 ## 2. Format
 
