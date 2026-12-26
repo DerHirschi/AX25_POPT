@@ -2328,6 +2328,15 @@ _ROUTE_AUDIT_LB = {
         'Notificado inalcanzable (saltos sobre el límite o tiempo 60000)',
     ),
 }
+# PRIO 96 9.3 (DEV-GUI): the four stability columns of the audit window (the nine single values: ra_lb_c_* above)
+_ROUTE_AUDIT_LB['ra_lb_c_susp'] = ('Verd.', 'Susp.', 'Verd.', 'Susp.', 'Podez.', 'Podejrz.', 'Susp.', 'Sosp.',
+                                   'Подозр.', 'Підозр.', 'Sosp.')
+_ROUTE_AUDIT_LB['ra_lb_c_ref_flood'] = ('Abgel./Flut', 'Refused/Flood', 'Gew./Vloed', 'Refus/Flot', 'Odm./Zahl.',
+                                        'Odrz./Zalew', 'Recus./Inund.', 'Rifiut./Flood', 'Откл./Поток',
+                                        'Відх./Потік', 'Rech./Inund.')
+_ROUTE_AUDIT_LB['ra_lb_c_held_ns'] = ('Gehalten n/s', 'Held n/s', 'Vastgeh. n/s', 'Retenu n/s', 'Drženo n/s',
+                                      'Wstrzym. n/s', 'Retido n/s', 'Tratten. n/s', 'Удерж. n/s', 'Утрим. n/s',
+                                      'Retenido n/s')
 for _key, _texts in _ROUTE_AUDIT_LB.items():
     _DE_EN[_key] = _texts[:2]
     _TR_STAT[_key] = _texts[2:]
