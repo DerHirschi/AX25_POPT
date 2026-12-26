@@ -51,7 +51,7 @@ class SnapVersions:
             return False
         try:
             self._sub = subscribe(self._handle, kinds=KINDS, name='tk-snapshots')
-        except RuntimeError as ex:      # no event bus / client closed
+        except (RuntimeError, OSError, EOFError) as ex:     # no event bus / client closed / connection gone
             log_throttled(logger, logging.WARNING, 'ui_snap_versions',
                           f'UI events: no snapshot subscription ({ex}), versions are asked each time')
             self._sub = None
@@ -64,7 +64,7 @@ class SnapVersions:
         if sub is not None and client is not None:
             try:
                 client.unsubscribe(sub)
-            except (RuntimeError, AttributeError):
+            except (RuntimeError, AttributeError, OSError, EOFError):
                 pass                    # closed meanwhile: nothing left to stop
 
     def has_work(self) -> bool:

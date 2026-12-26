@@ -15,6 +15,20 @@ from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 
 _LOCAL_MIRROR = []          # CfgMirror without client: GUI areas only (windows built without the main window)
+# S3.4b point 6 (GUI-2>KOORDINATION-162 find 3): what a client raises when its connection to the core is gone (a
+# network client: ConnectionError, TimeoutError, a closed socket) - handled like "no client", never into a window
+TRANSPORT_ERRORS = (OSError, EOFError)
+NO_CONNECTION = 'no connection to the core'
+
+
+def transport(fnc, name: str, /, *args, **kwargs):
+    """ fnc(*args, **kwargs) of a client; a transport error becomes the client's refusal CommandRefused(no
+    connection), which every caller of a client already handles (None / 0, logged throttled) """
+    try:
+        return fnc(*args, **kwargs)
+    except TRANSPORT_ERRORS as ex:
+        from core.ui_port.commands import CommandRefused
+        raise CommandRefused(f'{name}: {NO_CONNECTION} ({type(ex).__name__}: {ex})') from None
 
 
 def client_of(owner):
@@ -52,7 +66,7 @@ def core_call(owner, name: str, /, **args) -> int:
         return 0
     from core.ui_port.commands import CommandRefused
     try:
-        return int(client.call(name, **args) or 0)
+        return int(transport(client.call, name, name, **args) or 0)
     except CommandRefused as ex:
         log_throttled(logger, logging.WARNING, ('ui_access_refused', name), f"GUI: command {name!r} refused: {ex}")
         return 0
@@ -153,7 +167,7 @@ def core_query_try(owner, name: str, done, /, **args) -> tuple:
     if takt is not None:
         # GUI-192: one beat for the slow queries of all windows (gui/guiMain/slow_takt.py) - busy and lost results
         # wait and go out again, done gets the reason at the end
-        job, why = takt.ask(owner, name, lambda: client.query(name, **args), done)
+        job, why = takt.ask(owner, name, lambda: transport(client.query, name, name, **args), done)
         if not job:
             log_throttled(logger, logging.WARNING, ('ui_access_query', name), f"GUI: query {name!r} failed: {why}")
         return job, why
@@ -161,7 +175,7 @@ def core_query_try(owner, name: str, done, /, **args) -> tuple:
     from core.ui_port.jobs import JobFailed
     from core.ui_port.queries import QueryTimeout
     try:
-        answer = client.query(name, **args)
+        answer = transport(client.query, name, name, **args)
     except (CommandRefused, QueryTimeout, JobFailed) as ex:
         if not str(ex).endswith(QUERY_BUSY):
             log_throttled(logger, logging.WARNING, ('ui_access_query', name), f"GUI: query {name!r} failed: {ex}")
@@ -203,7 +217,7 @@ def core_query(owner, name: str, /, **args):
     from core.ui_port.jobs import JobFailed
     from core.ui_port.queries import QueryTimeout
     try:
-        return client.query(name, **args)
+        return transport(client.query, name, name, **args)
     except (CommandRefused, QueryTimeout, JobFailed) as ex:
         log_throttled(logger, logging.WARNING, ('ui_access_query', name), f"GUI: query {name!r} failed: {ex}")
         return None
@@ -257,9 +271,17 @@ def snapshot_version(owner, name: str) -> int:
 
 
 def _version(owner, client, name: str) -> int:
-    get_version = getattr(client, 'snapshot_version', None)
-    if not callable(get_version):
+    get = getattr(client, 'snapshot_version', None)
+    if not callable(get):
         return 0
+
+    def get_version(snap_name):
+        try:
+            return get(snap_name)
+        except TRANSPORT_ERRORS as ex:  # S3.4b point 6: as no answer - the snapshot query says so (throttled)
+            log_throttled(logger, logging.WARNING, ('ui_access_transport', snap_name),
+                          f"GUI: snapshot {snap_name!r}: {NO_CONNECTION} ({type(ex).__name__})")
+            return 0
     from gui.guiMain.ui_snap_versions import SnapVersions
     versions = getattr(_collector_of(owner), 'snap_versions', None)
     if not isinstance(versions, SnapVersions):

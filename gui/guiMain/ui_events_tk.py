@@ -129,7 +129,7 @@ class TkUiCollector:
             return False
         try:
             self.result_sub = subscribe(self._result, kinds=('job_done',), name='tk-results')
-        except RuntimeError as ex:          # no event bus / client closed: no result can come
+        except (RuntimeError, OSError, EOFError) as ex:     # no bus / client closed / connection gone: no result
             log_throttled(logger, logging.WARNING, 'ui_events_tk_results', f'UI events: no result subscription ({ex})')
             self.result_sub = None
             return False
@@ -144,7 +144,7 @@ class TkUiCollector:
         if sub is not None and client is not None:
             try:
                 client.unsubscribe(sub)
-            except (RuntimeError, AttributeError):
+            except (RuntimeError, AttributeError, OSError, EOFError):
                 pass                        # closed meanwhile: nothing left to stop
 
     def _result(self, kind: str, fields: dict):

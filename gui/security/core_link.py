@@ -96,7 +96,7 @@ class SecurityLink:
         from core.ui_port.queries import QUERIES, QueryTimeout
         try:
             answer = getattr(self._client, how)(name, **args)
-        except (CommandRefused, QueryTimeout, JobFailed, RuntimeError) as ex:
+        except (CommandRefused, QueryTimeout, JobFailed, RuntimeError, OSError, EOFError) as ex:    # S3.4b point 6
             log_throttled(logger, logging.WARNING, ('sec_link_refused', name), f'Security window: {name}: {ex}')
             self._ready.append((done, False, f'{name}: {ex}', None))
             return False
