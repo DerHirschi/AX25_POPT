@@ -127,7 +127,8 @@ class RouteAuditWindow(PoPTToplevel):
         ttk.Entry(bar, textvariable=self._port_var, width=8).pack(side=tk.LEFT)
         ttk.Label(bar, text=s('stat_audit_search')).pack(side=tk.LEFT, padx=(8, 2))
         self._search_var = tk.StringVar(bar)
-        ttk.Entry(bar, textvariable=self._search_var, width=14).pack(side=tk.LEFT)
+        self._search_entry = ttk.Entry(bar, textvariable=self._search_var, width=14)
+        self._search_entry.pack(side=tk.LEFT)
         for var in (self._port_var, self._search_var):      # removed in destroy_win (B-0369)
             self._traces.append((var, var.trace_add('write', lambda *_a: self._filter_changed())))
 
@@ -249,6 +250,22 @@ class RouteAuditWindow(PoPTToplevel):
     def _filter_changed(self):
         if self.model is not None:
             self.model.set_filter(self._port_var.get().strip(), self._search_var.get().strip())
+
+    def show_area(self, area: str, search: str = '') -> bool:
+        """ R66 (for DEV-BBS 'show in the route audit', PRIO 87 R4): opens an area of the audit, the search text
+            visible in the search field and filtered over its trace (model.set_filter, like typing it).
+            False: no model or the area is not there / not available (nothing changes then). """
+        if self.model is None or not self.model.select(area):
+            return False
+        try:
+            if self._nav.exists(area):
+                self._nav.selection_set(area)
+                self._nav.see(area)
+            self._search_var.set(str(search or ''))     # the trace filters
+            self._search_entry.icursor(tk.END)
+        except tk.TclError:
+            return False                                # the window is going
+        return True
 
     def _nav_selected(self, _event=None):
         sel = self._nav.selection()
