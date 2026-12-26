@@ -147,6 +147,14 @@ class TestChangedKeys(unittest.TestCase):
         self.assertEqual(len(keys), cfg_port.AUDIT_KEYS_MAX + 1)
         self.assertEqual(keys[-1], '+5')
 
+    def test_control_characters_out(self):
+        sec = mock.Mock()
+        with mock.patch('core.security.get_security', return_value=sec):
+            cfg_port._audit_area('we\x1bb', {}, {'k\r\nX': 1})
+        kw = sec.audit.call_args.kwargs
+        self.assertNotIn('\x1b', kw['area'])
+        self.assertFalse(any(c in kw['keys'][0] for c in '\r\n'))
+
 
 if __name__ == '__main__':
     unittest.main()

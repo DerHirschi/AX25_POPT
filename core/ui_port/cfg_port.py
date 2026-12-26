@@ -31,7 +31,7 @@ import contextlib
 import copy
 import logging
 
-from cfg.log_helpers import log_throttled
+from cfg.log_helpers import log_throttled, safe_text
 from cfg.logger_config import logger
 from core.ui_port.commands import command
 from core.ui_port.jobs import JobFailed
@@ -165,10 +165,12 @@ def _audit_area(area: str, before, after):
             return                                      # the same value again: nothing changed
         from core.security import get_security
         from core.ui_port.actor import current
-        shown = [k[:40] for k in keys[:AUDIT_KEYS_MAX]]
+        shown = [safe_text(k, 40) for k in keys[:AUDIT_KEYS_MAX]]     # free keys: no control characters
         if len(keys) > AUDIT_KEYS_MAX:
             shown.append(f'+{len(keys) - AUDIT_KEYS_MAX}')
-        get_security().audit('cfg', 'area_set', by=current() or 'system', area=str(area)[:40], keys=shown)
+        get_security().audit('cfg', 'area_set', by=current() or 'system', area=safe_text(area, 40), keys=shown)
+    # a lost line is only logged today; once a remote admin may write over cfg.set (N172) it must refuse that way
+    # or raise a notice (SECURITY>CORE-64 KANN 2)
     except Exception as ex:     # noqa: BLE001  the area is written; a lost audit line is logged, never raised
         log_throttled(logger, logging.WARNING, ('cfg_audit', str(area)), f'UI cfg audit: {area}: {ex!r}')
 
