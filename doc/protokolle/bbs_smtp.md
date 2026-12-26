@@ -5,10 +5,10 @@
 | Status | **released by the user with changes (N176, 26.12.); review SECURITY>BBS-65 (no MUSS, 6 SOLL worked in, KANN decided in 13); base server in R70** (PRIO 102, sketch `DEV-BBS/berichte/SKIZZE_PRIO102_SMTP.md`). Questions 4–8 decided by DEV-Koordination, U1–U3 by the user (section 12). Build order: (a) base server SMTP + `mail_submit`, (b) NNTP `POST` on it, (c) attachments as the last step (R70–R71) |
 | Version | 1 – draft 2026-12-26, code base R68 |
 | Owner | DEV-BBS |
-| Code | built R70 (attachments R71): `bbs/mail_server/smtp_session.py` (`SmtpSession`, state machine without sockets), `smtp_conn.py` (`SmtpConn(Pop3Conn)`), `smtp_server.py` (`SmtpServer(Pop3Server)`), `mail_submit.py` (shared acceptance of SMTP and NNTP `POST`: MIME, addresses, limits, rights, attachments), config block `smtp` in `cfg/mail_srv_cfg.py` (`check_smtp`) |
+| Code | built R70, attachments R71 (5): `bbs/mail_server/smtp_session.py` (`SmtpSession`, state machine without sockets), `smtp_conn.py` (`SmtpConn(Pop3Conn)`), `smtp_server.py` (`SmtpServer(Pop3Server)`), `mail_submit.py` (shared acceptance of SMTP and NNTP `POST`: MIME, addresses, limits, rights, attachments), config block `smtp` in `cfg/mail_srv_cfg.py` (`check_smtp`) |
 | Layer | TCP, RFC 6409 (message submission), RFC 5321 (SMTP, the subset of 2), RFC 3207 (STARTTLS), RFC 4954 (AUTH), RFC 4616 (PLAIN), RFC 3463 / 2034 (enhanced status codes), RFC 1870 (SIZE), RFC 6152 (8BITMIME), RFC 5322 / 2045–2049 (message format); not on radio |
 | Pattern | `doc/protokolle/bbs_pop3.md` (built R57) and `bbs_nntp.md` (R58): everything not said here holds as there, with the service key `smtp` |
-| Tests | section 11; built: `tests/test_bbs_smtp_r70.py`, `tests/test_bbs_nntp_post_r70.py` (DEV-BBS), independent tests DEV-Testwache planned |
+| Tests | section 11; built: `tests/test_bbs_smtp_r70.py`, `tests/test_bbs_nntp_post_r70.py`, `tests/test_bbs_smtp_attach_r71.py` (DEV-BBS), independent tests DEV-Testwache planned |
 
 ## Kurzfassung (Deutsch)
 
@@ -125,14 +125,34 @@ PN; anything else → bulletin (rubric).
 
 ## 5. Attachments (7plus)
 
-- Every part that is neither the text nor an `alternative` of it is an attachment. They take the path of the
-  message center (BBS-160): `bbs_attach.pack` → `plan` → `queue`, 7plus parts as own mails after the text mail,
-  ZIP after the box setting; limits `MAX_FILE`, `attach_types`, `attach_on`.
-- `attach_on` off or a type not allowed → the **whole mail** `554 5.7.0 attachments not allowed` (not dropped
-  silently). Bulletin attachments only as far as the 7plus bulletin share allows (bbs_forward 3.10).
-- The air time (`bbs_attach.estimate`) goes into the audit entry.
-- In version 1 (U3, N176), built as the **last step** after the base server and `POST`: until then a mail with an
-  attachment gets `554 5.7.0 attachments not yet supported` (never stored without it).
+Built in R71 on the R69 state of `bbs_attach` (branch `feature/bbs-r71-smtp-attach`):
+
+- **Which parts:** in `multipart/mixed` the first part is the text (`text/plain`, or a `multipart/alternative` of
+  which only `text/plain` is taken - HTML and its inline images in `multipart/related` are dropped with it); every
+  other part is a file. A mail of one non-text part is a file without text. A part that is itself multipart (a
+  forwarded mail, `message/rfc822` is read as such) → `554 5.6.0 nested attachments not supported`. The name is
+  the client's `filename` (else `file<n>`), made plain by `bbs_attach.pack` (`sevenplus.safe_name`: no path, no
+  `..`, at most `NAME_MAX`; KANN 5). NNTP `POST` keeps refusing files (`554 5.7.0 attachments not allowed`).
+- **The way of the message center** (BBS-160): `bbs_attach.pack` (several files: one ZIP; one file: ZIP only if
+  smaller, never for a packed type) → `plan` (7PLUS parts, `MAX_FILE`, at most 255 parts).
+- **Checked before anything is stored, for every recipient - the whole mail is refused, never stored without its
+  files:** too big / too many (`552 5.3.4 attachment too big`), an encrypted ZIP (`554 5.7.0 encrypted ZIP not
+  allowed`), empty or not readable (`554 5.6.0`). With a bulletin among the recipients the bulletin share of the
+  box (bbs_forward 3.9): the switch `attach_bl` off or the day limit 0 → `554 5.7.0 attachments not allowed in
+  bulletins` (event `cmd_denied`, reason `attach`); over `attach_bl_max_kb` / `attach_bl_max_parts` → `552 5.3.4
+  attachment too big for a bulletin`; the files per sender and day (`attach_bl_day_max`, the counter of the
+  message center, base call) → `452 4.5.3 day limit of bulletin files reached` (event `day_limit`).
+- **Stored:** per recipient first the text mail (`submit_user_msg`), then the parts with
+  `BBS.submit_user_7plus` (any thread): the address as `submit_user_msg` (bulletins only into `web_bl_dist`), one
+  mail per part (`new_msg`: no footer, no text check - coded data), given to the forward by the BBS task within
+  2 s after the text mails (`add_local_msg_to_fwd_by_id`, as `attach.queue`: no CC copy of a part). A mail of
+  files only has no text mail. A queue of more than `USER_7P_Q_MAX` (2000) waiting parts refuses the parts
+  (nothing stored of them, the recipient counts as failed). The parts of one recipient that could not all be
+  stored count that recipient as failed (`250 n of m` / `554 5.0.0`); a bulletin sending that stored parts counts
+  in the files per day (also partial).
+- **Audit** `smtp_submit` gets `files`, `parts` (per recipient) and `air_min` (`bbs_attach.estimate`, minutes at
+  1200 Bd) - never names or contents.
+- The day limits of SMTP (`day_pn`, `day_bl`) count the mail per recipient as before, with or without files.
 
 ## 6. Security
 
@@ -247,6 +267,6 @@ instance on loopback (also O1), then the forward of the mails made into the test
 | 2 | errors before AUTH to the security as POP3 | built, POP3's way only |
 | 3 | `safe_text` for EHLO host, MAIL FROM, refused RCPT | built |
 | 4 | never a bounce / DSN | built (1) |
-| 5 | file names of attachments through `bbs_attach`, 7plus parts count | with the attachment step |
+| 5 | file names of attachments through `bbs_attach`, 7plus parts count | built R71 (5): names by `pack`, parts and air time in the audit |
 | 6 | a session maximum besides `idle_trans` | `SESSION_MAX` 2 h of `Pop3Conn`; `max_conn` limits the rest |
 

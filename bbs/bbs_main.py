@@ -147,6 +147,7 @@ class BBS:
         self._sys_bl_q              = []   # (topic, subject, text, bid) from any thread (queue_system_bulletin)
         # webmail N1: mids stored by submit_user_msg from another thread, given to the forward by main_cron
         self._user_msg_q            = []
+        self._user_7p_q             = []      # PRIO 102 c: 7PLUS parts of a mail program's mail (after its text)
         # B3 'L' like FBB: highest MID each call has listed with L. In memory only (a persistent table is
         # asked of DEV-DB): after a restart the first L lists everything once, which is harmless.
         self._last_l                = {}
@@ -1731,6 +1732,7 @@ class BBS:
     ###################################
     # One way to send a user mail: box prompt and BBS web (webmail N1, bbs/bbs_submit.py)
     USER_MSG_Q_MAX = 200
+    USER_7P_Q_MAX = 2000                # 7PLUS parts waiting for the forward task (2 s): 255 parts of 7 mails
 
     def check_address(self, typ: str, to: str, at: str = '') -> dict:
         """ Read only: dict(ok, receiver, recipient_bbs, route 'local'|'fwd', text_key, args). to may be
@@ -1817,13 +1819,57 @@ class BBS:
                     args=tuple(args), size=size, no_route=no_route)
 
     def _user_msg_task(self):
-        if not getattr(self, '_user_msg_q', None):
+        if not getattr(self, '_user_msg_q', None) and not getattr(self, '_user_7p_q', None):
             return
         with self._user_msg_lock:
             todo, self._user_msg_q[:] = list(self._user_msg_q), []
+            parts = list(getattr(self, '_user_7p_q', ()))
+            if parts:
+                self._user_7p_q[:] = []
         for mid in todo:
             if self.add_cli_msg_to_fwd_by_id(mid) is None and not self._was_bl_no_route(mid):
                 BBS_LOG.error(self._logTag + f'Web mail {mid}: not given to the forward')
+        # the 7PLUS parts after the text mails, as the message center queues them (attach.queue: the forward of a
+        # mail written here, no CC copy of a part)
+        for mid in parts:
+            if not self.add_local_msg_to_fwd_by_id(mid):
+                BBS_LOG.error(self._logTag + f'7plus part {mid} of a user mail: not given to the forward')
+
+    def submit_user_7plus(self, sender: str, typ: str, to: str, at: str, parts: list, src: str = '') -> dict:
+        """ PRIO 102 c (bbs_smtp.md 5, any thread): the 7PLUS parts [(subject, body)] of a user's mail (bbs_attach
+            plan), one mail each to the same address as its text mail, given to the forward within 2 s after the
+            text (main_cron). The address is checked as for submit_user_msg (a bulletin only into web_bl_dist).
+            No footer and no text check: the parts are coded data. -> dict(ok, mids, text_key) """
+        if not submit.is_call(str(sender or '').upper()):
+            return dict(ok=False, mids=[], text_key='bbs_err_invalid_call')
+        typ = str(typ).upper()
+        addr = self.check_address(typ, to, at)
+        if not addr['ok'] or typ not in ('P', 'B'):
+            return dict(ok=False, mids=[], text_key=addr.get('text_key') or 'bbs_err_store')
+        if typ == 'B':
+            allowed = [str(x).upper() for x in ((self._pms_cfg or {}).get('web_bl_dist') or [])]
+            if str(addr['recipient_bbs'] or '').upper() not in allowed:
+                return dict(ok=False, mids=[], text_key='bbs_err_web_bl_dist')
+        with self._user_msg_lock:
+            if len(self._user_7p_q) + len(parts) > self.USER_7P_Q_MAX:
+                BBS_LOG.error(self._logTag + f'7plus parts of {sender}: queue full, nothing stored')
+                return dict(ok=False, mids=[], text_key='bbs_err_store')
+        mids = []
+        for title, body in parts:
+            msg = GET_MSG_STRUC()
+            msg.update(dict(message_type=typ, sender=str(sender).upper(), sender_bbs=str(self._own_bbs_address),
+                            receiver=addr['receiver'], recipient_bbs=addr['recipient_bbs'], subject=title,
+                            msg=bytes(body)))
+            mid = self.new_msg(msg)
+            if not mid:
+                BBS_LOG.error(self._logTag + f'7plus part of {sender}: not stored ({len(mids)} of {len(parts)})')
+                break
+            mids.append(mid)
+        with self._user_msg_lock:
+            self._user_7p_q.extend(mids)
+        BBS_LOG.info(getattr(self, '_logTag', '') + f"{safe_text(str(src or 'Web'), 20)} 7plus: {len(mids)} parts "
+                                                     f"from {str(sender).upper()} ({typ})")
+        return dict(ok=len(mids) == len(parts) and bool(mids), mids=mids, text_key='' if mids else 'bbs_err_store')
 
     def _user_lang(self, call: str) -> str:
         try:

@@ -402,13 +402,18 @@ class SmtpSession:
                           f'SMTP: mail of {self.call} refused ({data.problem})')
             return _reply('554 5.6.0 message refused (format)')
         try:
-            subject, text = parse_message(data.data())
-            stored, failed = self.ctx.submitter.store(self.call, rcpts, subject, text)
+            subject, text, files = parse_message(data.data(), files=True)
+            # spec 5: the files are checked for every recipient before anything is stored (whole mail refused)
+            att = self.ctx.submitter.attach_plan(self.call, rcpts, files)
+            stored, failed = self.ctx.submitter.store(self.call, rcpts, subject, text, att)
         except Refused as ref:
+            if ref.event:
+                self.ctx.sec.report(self.ip, 'cmd_denied', reason=ref.event, call=self.call)
             return _reply(ref.line)
+        extra = {} if att is None else dict(files=len(files), parts=len(att.parts), air_min=att.minutes)
         self.ctx.sec.audit('smtp_submit', call=self.call, ip=self.ip, stored=stored, failed=failed,
                            size=data.size, types=''.join(sorted({e.typ for e in rcpts})),
-                           to=','.join(e.to for e in rcpts[:5]))       # calls / rubrics only (BBS-66 KANN 3)
+                           to=','.join(e.to for e in rcpts[:5]), **extra)  # calls / rubrics only (BBS-66 KANN 3)
         if not stored:
             return _reply('554 5.0.0 refused by the box')
         if failed:

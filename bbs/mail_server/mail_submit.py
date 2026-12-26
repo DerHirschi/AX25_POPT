@@ -7,8 +7,10 @@ webmail). Tk-free, never raises to the session: a refusal is an Refused(code, te
     sub = Submitter(get_bbs, get_user_db, cfg, counter=DayCounter())
     entry = sub.rcpt(call, 'MD2ABC@MD2BBS')         # -> Rcpt or raises Refused
     raw = RawLimits(max_size); raw.add(line) ...; raw.problem
-    subject, text = parse_message(raw.data())       # raises Refused
-    stored, failed = sub.store(call, [entry, ...], subject, text)
+    subject, text = parse_message(raw.data())       # raises Refused (NNTP POST: no attachment)
+    subject, text, files = parse_message(raw.data(), files=True)    # SMTP: the attachments too (spec 5)
+    att = sub.attach_plan(call, entries, files)     # None without files; raises Refused
+    stored, failed = sub.store(call, [entry, ...], subject, text, att)
 
 Never a bounce or a DSN (spec 1): every refusal is the answer of the session.
 """
@@ -41,6 +43,8 @@ FALLBACK_ENC = 'cp437'
 _BOUNDARY_RE = re.compile(rb'boundary\s*=\s*(?:"([^"\r\n]{1,70})"|([0-9A-Za-z\'()+_,./:=?-]{1,70}))', re.I)
 
 Rcpt = namedtuple('Rcpt', 'typ to at text')             # typ 'P'/'B', to and at for submit_user_msg, text for logs
+# the attachments of one mail (spec 5): the packed file, its 7PLUS parts, the air time; per recipient the same parts
+Attach = namedtuple('Attach', 'name size parts minutes')
 
 
 class Refused(Exception):
@@ -215,22 +219,31 @@ def _text_of(part) -> str:
     return text
 
 
-def parse_message(raw: bytes) -> tuple:
-    """ -> (subject, text) of a message whose raw limits passed. Raises Refused: plain text only, no attachment in
-        this version (the attachment step comes last, spec 5); any error of the parser or of a decoding is 554 """
+def parse_message(raw: bytes, files: bool = False) -> tuple:
+    """ -> (subject, text) of a message whose raw limits passed; with files=True (SMTP, spec 5) (subject, text,
+        [(name, bytes)]) with every part that is neither the text nor an alternative of it as a file. Raises
+        Refused: plain text only, an attachment without files=True (NNTP POST); any error of the parser or of a
+        decoding is 554 """
     try:
         msg = BytesParser(policy=policy.default).parsebytes(raw)
         if _depth(msg) > DEPTH_MAX:
             raise Refused('554', '5.6.0', 'message nested too deep')
         subject = str(msg.get('subject', '') or '')
-        ctype = msg.get_content_type()
+        got = []
         if not msg.is_multipart():
+            ctype = msg.get_content_type()
             if ctype == 'text/html':
                 raise Refused('554', '5.6.1', 'plain text only')
             if ctype != 'text/plain' or msg.get_content_disposition() == 'attachment':
-                raise Refused('554', '5.7.0', 'attachments not yet supported')
-            return subject, _text_of(msg)
-        return subject, _multipart_text(msg)
+                if not files:
+                    raise Refused('554', '5.7.0', 'attachments not allowed')
+                got.append(_file_of(msg, 1))
+                text = ''
+            else:
+                text = _text_of(msg)
+        else:
+            text = _multipart_text(msg, got if files else None)
+        return (subject, text, got) if files else (subject, text)
     except Refused:
         raise
     except Exception as ex:     # noqa: BLE001 - parser, decoding, charset (LookupError): 554, nothing stored
@@ -239,8 +252,9 @@ def parse_message(raw: bytes) -> tuple:
         raise Refused('554', '5.6.0', 'message not readable') from None
 
 
-def _multipart_text(msg) -> str:
-    """ multipart/alternative: its text/plain; multipart/mixed: one text part (or alternative) and nothing else """
+def _multipart_text(msg, files=None) -> str:
+    """ multipart/alternative: its text/plain; multipart/mixed: one text part (or alternative) first, the rest are
+        files (files is None: refused) """
     ctype = msg.get_content_type()
     parts = list(msg.iter_parts())
     if ctype == 'multipart/alternative':
@@ -250,13 +264,33 @@ def _multipart_text(msg) -> str:
         return _text_of(plain[0])
     if ctype == 'multipart/mixed' and parts:
         first, rest = parts[0], parts[1:]
-        if rest:
-            raise Refused('554', '5.7.0', 'attachments not yet supported')
+        text = None
         if first.get_content_type() == 'multipart/alternative':
-            return _multipart_text(first)
-        if first.get_content_type() == 'text/plain' and first.get_content_disposition() != 'attachment':
-            return _text_of(first)
-    raise Refused('554', '5.7.0', 'attachments not yet supported')
+            text = _multipart_text(first)
+        elif first.get_content_type() == 'text/plain' and first.get_content_disposition() != 'attachment':
+            text = _text_of(first)
+        elif first.get_content_type() == 'text/html' and not rest:
+            raise Refused('554', '5.6.1', 'plain text only')
+        else:
+            rest = parts                    # no text part: every part is a file
+        if rest and files is None:
+            raise Refused('554', '5.7.0', 'attachments not allowed')
+        for part in rest:
+            if part.is_multipart():         # a nested mail or a group of files: not taken apart (spec 5)
+                raise Refused('554', '5.6.0', 'nested attachments not supported')
+            files.append(_file_of(part, len(files) + 1))
+        return text or ''
+    raise Refused('554', '5.6.0', 'message type not supported')
+
+
+def _file_of(part, number: int) -> tuple:
+    """ (name, bytes) of an attachment part; the name is the client's, made plain by bbs_attach.pack (sevenplus
+        safe_name, KANN 5); without one 'file<n>' """
+    data = part.get_payload(decode=True)
+    if not isinstance(data, (bytes, bytearray)):
+        raise Refused('554', '5.6.0', 'attachment not readable')
+    name = str(part.get_filename() or '').strip() or f'file{number}'
+    return name, bytes(data)
 
 
 # ---------------------------------------------------------------------- day limits (spec 6, SOLL 6)
@@ -375,8 +409,43 @@ class Submitter:
             raise Refused('452', '4.5.3', 'day limit reached', event='day_limit')
         return entry
 
-    def store(self, call: str, entries, subject: str, text: str) -> tuple:
-        """ one BBS mail per recipient -> (stored, failed) counts; every stored one counts in the day limit """
+    def attach_plan(self, call: str, entries, files) -> 'Attach':
+        """ spec 5: the attachments of one mail as the message center sends them (bbs_attach pack -> plan; ZIP for
+            several files or when smaller; names made plain), checked for every recipient before anything is
+            stored: the whole mail is refused, never stored without its files. None without files. Raises Refused """
+        if not files:
+            return None
+        from bbs import bbs_attach as attach
+        bbs = self._bbs()
+        pms_cfg = (bbs.get_pms_cfg() if callable(getattr(bbs, 'get_pms_cfg', None)) else {}) or {}
+        try:
+            name, data = attach.pack(list(files), use_zip=True)
+            parts = attach.plan(data, name)
+        except attach.AttachError as ex:
+            key = ex.args[0] if ex.args else attach.FAILED
+            logger.info(f'{self.src}: attachment of {call} refused ({key})')
+            if key in (attach.TOO_BIG, attach.TOO_MANY):
+                raise Refused('552', '5.3.4', 'attachment too big') from None
+            if key == attach.ENCRYPTED:
+                raise Refused('554', '5.7.0', 'encrypted ZIP not allowed') from None
+            raise Refused('554', '5.6.0', 'attachment empty or not readable') from None
+        if any(e.typ == 'B' for e in entries):
+            # the bulletin share of the box (bbs_forward 3.9): switch, size, parts, files per sender and day
+            if attach.bl_limit(pms_cfg, 'attach_bl_day_max') <= 0:
+                raise Refused('554', '5.7.0', 'attachments not allowed in bulletins', event='attach')
+            try:
+                attach.bl_check(pms_cfg, parts, len(data))
+            except attach.AttachError:
+                raise Refused('552', '5.3.4', 'attachment too big for a bulletin') from None
+            n_bl = sum(1 for e in entries if e.typ == 'B')
+            if attach.bl_day_count(bbs).used(call) + n_bl > attach.bl_limit(pms_cfg, 'attach_bl_day_max'):
+                raise Refused('452', '4.5.3', 'day limit of bulletin files reached', event='day_limit')
+        minutes = attach.estimate([len(data)], use_zip=False)['minutes_1200']
+        return Attach(name, len(data), parts, minutes)
+
+    def store(self, call: str, entries, subject: str, text: str, att: 'Attach' = None) -> tuple:
+        """ one BBS mail per recipient -> (stored, failed) counts; every stored one counts in the day limit. att:
+            the 7PLUS parts go to the same recipient after its text mail (a mail of files only: the parts only) """
         bbs = self._bbs()
         enc = _encoding(self._get_user_db, call)
         body = text.encode(enc, 'replace')
@@ -386,8 +455,13 @@ class Submitter:
         stored = failed = 0
         for entry in entries:
             try:
-                res = bbs.submit_user_msg(call, entry.typ, entry.to, entry.at, subject, body, max_bytes=TEXT_MAX,
-                                          src=self.src)
+                if att is not None and not text.strip():
+                    res = {'ok': True}          # files only: no empty text mail, the parts carry the subject
+                else:
+                    res = bbs.submit_user_msg(call, entry.typ, entry.to, entry.at, subject, body,
+                                              max_bytes=TEXT_MAX, src=self.src)
+                if res.get('ok') and att is not None:
+                    res = self._store_parts(bbs, call, entry, att)
             except Exception as ex:     # noqa: BLE001 - this recipient failed, the others go on
                 log_throttled(logger, logging.ERROR, ('smtp_store', type(ex).__name__),
                               f'{self.src}: mail of {call} not stored ({type(ex).__name__})')
@@ -400,6 +474,16 @@ class Submitter:
                 logger.info(f"{self.src}: mail of {call} to {entry.text} refused by the box "
                             f"({res.get('text_key', '')})")
         return stored, failed
+
+    def _store_parts(self, bbs, call: str, entry: Rcpt, att: 'Attach') -> dict:
+        from bbs import bbs_attach as attach
+        res = bbs.submit_user_7plus(call, entry.typ, entry.to, entry.at, att.parts, src=self.src)
+        if entry.typ == 'B' and res.get('mids'):
+            attach.bl_day_count(bbs).add(call)      # a sending that put parts on the air counts (also partial)
+        if not res.get('ok'):
+            logger.warning(f"{self.src}: 7plus parts of {call} to {entry.text}: {len(res.get('mids') or ())} of "
+                           f"{len(att.parts)} stored ({res.get('text_key', '')})")
+        return {'ok': bool(res.get('ok')), 'text_key': res.get('text_key', '')}
 
 
 def _dists(bbs) -> list:
