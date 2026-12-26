@@ -304,6 +304,45 @@ class TestIsUserLineA12(Base):
         self.assertFalse(self.svc.is_user_line(None, None))
 
 
+class TestSweepLogA13(Base):
+    """ SPEC_CODE_ABGLEICH_R66 A13 (spec 8): expiry, removal after 24 h and a stop by the port list of a user line
+    go into the bulletin log, each once """
+    def setUp(self):
+        super().setUp()
+        self.cfg.aprs['aprs_bln_tx'] = []
+
+    def _log(self):
+        return self.assertLogs('APRSBulletins', level='INFO')
+
+    def test_expired_then_removed(self):
+        self.svc.user_start('MD2ABC-7', '3', '', 'Looking for a yagi', True, lambda p: True, 'MD1XYZ-1')
+        with self._log() as cm:
+            self.run_for(240 * 60 + 30, step=60)                # lifetime 240 min
+        expired = [r for r in cm.output if 'user expired' in r]
+        self.assertEqual(len(expired), 1)
+        self.assertIn('MD2ABC · BLN3', expired[0])
+        self.assertIn('Looking for a yagi', expired[0])
+        self.assertFalse([r for r in cm.output if 'user removed' in r])     # counter-check: not before 24 h
+        with self._log() as cm:
+            self.run_for(24 * 3600 + 60, step=600)
+        self.assertEqual(len([r for r in cm.output if 'user removed' in r]), 1)
+        self.assertFalse([r for r in cm.output if 'user expired' in r])     # once only
+        self.assertEqual(self.svc.user_list('MD2ABC'), [])
+
+    def test_stop_by_the_port_list(self):
+        self.svc.user_start('MD2ABC-7', '3', '', 'Looking for a yagi', True, lambda p: True, 'MD1XYZ-1')
+        self.cfg.aprs['aprs_bln_user_ports'] = [2]
+        with self._log() as cm:
+            self.run_for(20)
+        self.assertEqual(len([r for r in cm.output if 'user stop no port · MD2ABC · BLN3' in r]), 1)
+
+    def test_counter_check_a_running_line_logs_nothing(self):
+        self.svc.user_start('MD2ABC-7', '3', '', 'Looking for a yagi', True, lambda p: True, 'MD1XYZ-1')
+        with patch.object(core._bln_log, 'info') as info:
+            self.run_for(600, step=60)
+        self.assertFalse([c for c in info.call_args_list if 'user ' in str(c)])
+
+
 class TestFirstFrameA10(Base):
     """ SPEC_CODE_ABGLEICH_R66 A10 (spec 6.2, 10.1): the core tells when the first frame of a line started now goes;
     the frame never goes before that time and not much later (start jitter, one tick) """

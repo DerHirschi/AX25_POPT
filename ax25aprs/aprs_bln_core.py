@@ -221,9 +221,11 @@ class BlnService:
         self._load()
         now, mono = self._clock(), self._mono()
         cfg = self.cfg()
-        changed = bool(users.sweep(self._state, now))
+        events = users.sweep(self._state, now)
         stopped = users.drop_port(self._state, cfg['aprs_bln_user_ports'], now)
-        changed = changed or bool(stopped)
+        for why, line in events + [('stop no port', line) for line in stopped]:
+            _log_event(why, line)           # 8 (A13): expiry, removal after 24 h and a stop by the port list
+        changed = bool(events) or bool(stopped)
         running = cfg['aprs_bln_tx_active'] and self._beacon_on()
         user_ok = running and cfg['aprs_bln_user_tx'] and not self._locked()
         lines = self._lines(cfg, now, user_ok)
