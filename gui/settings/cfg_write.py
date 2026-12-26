@@ -340,8 +340,9 @@ class _Resend:
             self._send(client, name, name, **args)
 
     def _send(self, client, name: str, what: str, **args):
+        from gui.guiMain import ui_access
         try:
-            self.jobs[client.call(name, **args)] = what
+            self.jobs[ui_access.transport(client.call, name, name, **args)] = what     # S3.4b point 6
         except Exception as ex:     # noqa: BLE001 - CommandRefused (stale, no connection): the window says so
             logger.warning(f"Settings: {what} refused again: {ex}")
             self.applied[what] = (False, str(ex))
