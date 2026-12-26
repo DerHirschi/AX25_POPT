@@ -33,6 +33,7 @@ _LARGE_NON_CFG_KEYS = frozenset({
     'bbs_fwd_statistics',
     'aprs_node_tab',
     'netplan',
+    'net_live_edges',   # a picture of this station's net: never handed on (NETZ_LAGEBILD 4.4, Security SHOULD 2)
 })
 
 # Keys that are safe to reset to default (runtime data, not user config). P2: 'beacon_tasks' is

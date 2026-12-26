@@ -79,6 +79,7 @@ LOCAL_FIELDS = {
 RUNTIME_SECTIONS = frozenset((
     'first_setup', 'bbs_fwd_statistics', 'aprs_node_tab', 'aprs_IGate_tab',
     'gui_channel_vars', 'gui_pacman', 'netplan', 'conn_history',
+    'net_live_edges',   # the live edges of the core: a picture of this station's net (NETZ_LAGEBILD 4.4, Security)
     'cfg_schema',       # file layout version of popt_cfg.popt (cfg/cfg_migrate.py), not a setting
     'cfg_steps_done',   # migration steps that ran on popt_cfg.popt (cfg/cfg_migrate.py, U-5), state
     'cli_rights',       # applied version of the CLI rights migration (cfg/popt_config.py), state

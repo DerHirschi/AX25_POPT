@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Specification, released by the user over KOORDINATION (26.12.) with changes: the NET/ROM view stays apart from the picture (§3.4), a NET/ROM route search with a chain of hand connects is new (§6). Read by DEV-Security: facade released (SECURITY>KOORDINATION-420, no MUST), three SHOULD taken in (§4.3, §4.4, §8). Built: stage 1 (`core/netgraph` model and both searches) and the facade of stage 3 without the live edges (`core/netgraph/sources.py`, `netgraph_ui_port.py`); stage 2 (D1–D4) open. Target R70. |
+| Status | Specification, released by the user over KOORDINATION (26.12.) with changes: the NET/ROM view stays apart from the picture (§3.4), a NET/ROM route search with a chain of hand connects is new (§6). Read by DEV-Security: facade released (SECURITY>KOORDINATION-420, no MUST), three SHOULD taken in (§4.3, §4.4, §8). Built: stage 1 (`core/netgraph` model and both searches), stage 2 D1–D4 (`core/netgraph/live.py`, config area `net_live_edges`) and the facade (`core/netgraph/sources.py`, `netgraph_ui_port.py`). Open: Pacman as a view of `net.live_edges` (DEV-GUI), `fern_gui.md` section. Target R70. |
 | Version | No wire change. Nothing in this document sends a frame, except the NRR check of §6.6, which is the existing command `routing.trace` and runs only on a click. |
 | Owner | DEV-Core (core/netgraph, live paths, facade `net.*`); DEV-GUI (Pacman as a view, §4.6), DEV-GUI-2 (picture, map, route window), DEV-Security (§8), DEV-Testwache (§10) |
 | Code (planned) | `core/netgraph/` (model, merge, rules, search, limits), `core/netgraph/live_edges.py` (D4), `core/netgraph/netgraph_ui_port.py` (facade); hooks in `core/connection_manager.py` and `ax25/ax25_l3/ax25Connection.py` (typed `livepath`) |
@@ -102,7 +102,9 @@ The event `livepath` gets two fields; the old fields stay for older readers:
 - `my_call`: the own call of the connection (instead of the GUI's "HOME");
 - `hops`: `[[call, kind, proven, alias]]`, `kind` in `digi` | `dest` | `node_ax25` | `netrom` | `uncertain`.
 
-An accepted connection sends its digis (`digi`, proven) and the station (`dest`, proven). An onward connect (`ax25Connection`, the node's "connected to") sends the reached call with the kind of §3.3 and `proven=False`.
+An accepted connection sends its digis (`digi`, proven) and the station (`dest`, proven unless `call_unproven`). An onward connect (`ax25Connection`, the node's "connected to") sends the reached call with the kind of §3.3 and `proven=False`.
+
+Built (R70): both sites call `core/netgraph/live.learn_livepath` before they publish (the core learns, the event goes out as before, a failure to learn is logged and never stops the connection); `onward_kind` gives the kind of §3.3. A "reconnected to" back to a call already in the channel's path goes back there and learns no edge. Channel 0 keeps no path (many connections share it): an onward hop there is not learnt.
 
 ### 4.2 Path per channel (D1)
 
@@ -128,8 +130,11 @@ At the first start with this version (marker `migrated` false):
 - every edge of `gui_pacman` (all channels) and of `mh.netplan` becomes an edge with `kind=uncertain`, `proven=False`, `first=last=` time of the takeover, `n=1`;
 - "HOME" becomes the own call of the port when it is unique, else the main call;
 - the old areas stay as they are until after the next release (way back possible); `migrated` prevents a second takeover.
+- the takeover is written at once (the area with `migrated` true); the autosave writes the area only when the list changed (`dirty`).
 
-### 4.6 Snapshot `livepath.edges`
+### 4.6 Snapshot `net.live_edges`
+
+(Named `livepath.edges` in the first draft; renamed so that every name of the module is in the area `net`, core/ui_port/REGISTRIEREN.md 3.)
 
 Role viewer, `local_only` in stage 1 (§8), `dirty_on=('livepath',)`, with a version for `snapshot_versions` (fern_gui.md §5.1b). Content: the edge list, newest first, at most `EDGES_MAX`. Pacman becomes a pure view of it (choose a channel, draw a part); `pacman_store` keeps only seed and layout (DEV-GUI).
 
@@ -217,7 +222,7 @@ The button "check way (NRR)" calls the existing command `routing.trace` (role op
 | `net.nr_route` | query, slow | operator, local_only | `dest`, `mode`, `since_h`, `max_links` (1–8) | §6.4 |
 | `net.station` | query (job) | operator, local_only | `call` | sources, positions with origin, edges of the call (≤ 200), NET/ROM line, last NRR |
 | `net.version` | snapshot | viewer, local_only | — | counter that grows when a source changes noticeably; the GUI asks `net.graph` again only on a new version |
-| `livepath.edges` | snapshot | viewer, local_only | — | §4.6 |
+| `net.live_edges` | snapshot | viewer, local_only | — | §4.6 |
 | `channels` | snapshot (exists) | as today | — | new field `path` (§4.2) |
 
 - Lists, not dicts, in the big answers; call texts, not indexes (sketch, question 6). At most `RESULT_MAX_BYTES` (192 KiB): first the surroundings of the own station, then by age; `truncated` says how much is missing.
@@ -272,5 +277,5 @@ Measured with `AGENTS/tools/ram_n174.py` (seed at station size plus a graph quer
 ## 11. Stages of the build (R70)
 
 1. `core/netgraph` model, merge, rules, `net.route`, `net.nr_route` on made-up graphs, with tests.
-2. D1–D4: typed `livepath`, `channels.path`, live edge list with storage and takeover, snapshot `livepath.edges`; with DEV-GUI for Pacman.
+2. D1–D4: typed `livepath`, `channels.path`, live edge list with storage and takeover, snapshot `net.live_edges`; with DEV-GUI for Pacman.
 3. Facade `net.*`, section in `fern_gui.md`, measurement, review by DEV-Security, tests of DEV-Testwache.

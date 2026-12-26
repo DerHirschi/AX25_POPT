@@ -256,6 +256,7 @@ class Main_CFG:
             'gui_channel_vars': {},
             'gui_pacman':       {},     # Netplan per Channel
             'netplan':          {},     # Netplan all Data
+            'net_live_edges':   {},     # live edges of the core (core/netgraph/live.py), runtime, never exported
             'conn_history':     [],
             ##########################
             # -- Beacon
@@ -1255,6 +1256,16 @@ class Main_CFG:
         if not data:
             return
         self._config['netplan'] = copy.deepcopy(data)
+
+    # Live edges of the core (NETZ_LAGEBILD 4.4): runtime data, cfg/schema RUNTIME_SECTIONS
+    def get_net_live_edges(self):
+        return copy.deepcopy(self._config.get('net_live_edges', {}))
+
+    @_locked
+    def set_net_live_edges(self, data: dict):
+        if not isinstance(data, dict) or not data:
+            return
+        self._config['net_live_edges'] = copy.deepcopy(data)
 
     """
     def get_pacman_fix(self):

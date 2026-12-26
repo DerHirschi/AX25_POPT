@@ -16,7 +16,7 @@ import threading
 import time
 
 from core.netgraph import ax25_route, nr_route, sources
-from core.netgraph.limits import (AX25_HOPS_MAX, GRAPH_CACHE_MAX, GRAPH_CACHE_S, GRAPH_EDGES_MAX, GRAPH_NODES_MAX,
+from core.netgraph.limits import (AX25_HOPS_MAX, EDGES_MAX, GRAPH_CACHE_MAX, GRAPH_CACHE_S, GRAPH_EDGES_MAX, GRAPH_NODES_MAX,
                                   NR_CHAIN_MAX, SINCE_H_DEFAULT, SINCE_H_MAX, STATION_EDGES_MAX)
 from core.netgraph.model import DEFAULT_LAYERS, LAYERS, norm_name
 from core.ui_port.queries import RESULT_MAX_BYTES, query, snapshot
@@ -194,6 +194,16 @@ def _net_station(core, call):
             'edges': [e.row() for e in edges[:STATION_EDGES_MAX]], 'edges_total': len(edges), 'nrr': last_nrr}
 
 
+@snapshot('net.live_edges', role='viewer', local_only=True, dirty_on=('livepath',))
+def _livepath_edges(core):
+    """ the live edge list of the core (NETZ_LAGEBILD 4.6): {edges: [[a, b, port, kind, first, last, n, proven]]
+    newest first (<= EDGES_MAX), total} """
+    store = getattr(core, 'net_live', None)
+    if store is None:
+        return {'edges': [], 'total': 0}
+    return {'edges': store.rows(EDGES_MAX), 'total': len(store)}
+
+
 @snapshot('net.version', role='viewer', local_only=True, refresh_s=VERSION_REFRESH_S)
 def _net_version(core):
     """ a fingerprint of the sources (counts and times, no content): its snapshot version goes up when it changes """
@@ -213,4 +223,5 @@ def _net_version(core):
     last_change = round(float(changes[-1][0]), 1) if changes else 0.0
     nrr = getattr(getattr(engine, 'nrr', None), '_seq', 0)
     minute = int(time.time() // 60)        # live sources age: at least once a minute a new picture
-    return [n_mh, n_conn, len(getattr(db, 'nodes', ()) or ()), last_change, int(nrr or 0), minute]
+    live = int(getattr(getattr(core, 'net_live', None), 'version', 0) or 0)
+    return [n_mh, n_conn, len(getattr(db, 'nodes', ()) or ()), last_change, int(nrr or 0), minute, live]

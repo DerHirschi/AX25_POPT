@@ -61,6 +61,7 @@ WRITER_AREAS = {
     'save_guiCH_VARS':          ('gui_channel_vars',),
     'set_pacman_data':          ('gui_pacman',),
     'set_netplan_data':         ('netplan',),
+    'set_net_live_edges':       ('net_live_edges',),
     'set_Beacon_tasks':         ('beacon_tasks',),
     'set_dualPort_CFG':         ('dualPort_cfg',),
     'set_portGroup_CFG':        ('portGroup_cfg', 'dualPort_cfg'),

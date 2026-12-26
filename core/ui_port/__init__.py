@@ -36,7 +36,7 @@ Event kinds (plain fields only):
   alarm(name, on[, ch_id, text])      name: dx, aprs_mail, pms_mail, pms_fwd, tracer, diesel, bell
   sysmsg(text, target='monitor'|'qso'[, ch_id])
   channel_changed(what)               what: status, buttons, channel (coalesced)
-  livepath(ch_id, node, port_id, path) / livepath(ch_id, reset=True)
+  livepath(ch_id, node, port_id, path, my_call, hops) / livepath(ch_id, reset=True)  (hops: NETZ_LAGEBILD 4.1)
   port_block_hit(port_id)             (coalesced)
   job_done(name, ok, error, id, tag)  result of a JobRunner job (error is for the sysop, not for end users)
                                       [result]: the answer of a slow query (query(..., slow=True)), only

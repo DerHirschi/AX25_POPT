@@ -250,6 +250,29 @@ def add_positions(graph: Graph, limit: int = POS_MAX):
 
 
 # ---- the two products -------------------------------------------------------------------------------------------
+LIVE_CERT = {'netrom': 'reported', 'node_ax25': 'reported', 'uncertain': 'uncertain'}
+
+
+def live_rows(core) -> list:
+    """ the live edges of the core (D4): [a, b, port, kind, first, last, n, proven] - calls, ports, times only """
+    store = getattr(core, 'net_live', None)
+    try:
+        return store.rows() if store is not None else []
+    except Exception:       # noqa: BLE001  no live edges: the picture has no live layer
+        return []
+
+
+def add_live(graph: Graph, rows: list, since_s: float, now: float):
+    """ the live layer (§3.2): proven when an own connection proved it, else by kind (§3.4) """
+    for a, b, port, kind, first, last, n, proven in rows:
+        if now - last > since_s:
+            continue
+        cert = 'proven' if proven else LIVE_CERT.get(kind, 'uncertain')
+        for call in (a, b):
+            graph.add_station(call, 'live', typ='unknown', last=last)
+        graph.add_edge(a, b, 'live', cert, 'live', last=last, first=first, n=n, port=port, kind=kind)
+
+
 def build_graph(core, since_s: float, layers, now: float = None, rc=None) -> tuple:
     """ (Graph, own anchor, own calls, routing copy or None) """
     now = time.time() if now is None else now
@@ -260,6 +283,8 @@ def build_graph(core, since_s: float, layers, now: float = None, rc=None) -> tup
         g.add_station(own, 'own', typ='own', last=now)
     add_mh(g, mh_rows(core, since_s, now), own)
     add_conns(g, conn_rows(core), own, now)
+    if 'live' in layers:
+        add_live(g, live_rows(core), since_s, now)
     rc = routing_copy(core) if rc is None else rc
     if rc is not None:
         add_heard_nodes(g, rc, own, since_s, now)
@@ -273,7 +298,7 @@ def nr_sources(core, rc=None) -> NrSources:
     rc = routing_copy(core) if rc is None else rc
     own = own_calls(core)
     if rc is None:
-        return NrSources(own=own)
+        return NrSources(own=own, live=[tuple(r) for r in live_rows(core)])
     return NrSources(own=own, peers=rc['peers'], routes=rc['routes'], nodes=rc['nodes'], heard=rc['heard'],
-                     nrr=rc['nrr'], live=())
+                     nrr=rc['nrr'], live=[tuple(r) for r in live_rows(core)])
 

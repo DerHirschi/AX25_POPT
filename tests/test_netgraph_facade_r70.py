@@ -21,6 +21,7 @@ from core.netgraph import netgraph_ui_port as ng
 from core.netgraph import sources
 from core.ui_port.queries import QUERIES, RESULT_MAX_BYTES
 from core.ui_port.wire import dumps
+from ui_port_area_check import AreaContract
 
 IPS = ('192.0.2.7', '198.51.100.3', '203.0.113.9', '192.0.2.44')
 PORTS = (10093, 10094, 10095, 10096)
@@ -136,6 +137,27 @@ class TestLeak(_Base):
         self.assertEqual(leaks(rc), [])
         self.assertEqual(leaks(sources.mh_rows(core, 86400, time.time())), [])
         self.assertEqual(leaks(sources.conn_rows(core)), [])
+
+
+class TestNetgraphContract(AreaContract, unittest.TestCase):
+    """ core/ui_port/REGISTRIEREN.md 3: every net.* query answers plain data that survives the JSON wire """
+    MODULE = 'core.netgraph.netgraph_ui_port'
+    AREA = 'net'
+    SAMPLE_ARGS = {'dest': 'MD7USR', 'call': 'MD7USR'}
+
+    def setUp(self):
+        _Base.setUp(self)
+
+    def make_core(self):
+        from test_ui_port_s2_facade import fake_core as facade_core
+        from core.netgraph.live import LiveEdges
+        core = facade_core()
+        made = fake_core()
+        core.get_mh, core.get_routing_engine = made.get_mh, made.get_routing_engine
+        core.conns = dict(made.get_all_connections())
+        core.net_live = LiveEdges()
+        core.net_live.learn(3, 1, 'MD1NOD', [['MD9DIG', 'digi', True, ''], ['MD7USR', 'dest', True, '']], reset=True)
+        return core
 
 
 class TestRegistration(unittest.TestCase):
