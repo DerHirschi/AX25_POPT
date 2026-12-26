@@ -1,11 +1,12 @@
 """
 SECURITY>KOORDINATION-405 S4 (R68, decided by DEV-Koordination; doc/protokolle/fern_gui.md §4.1): at most one remote
 GUI login per call - a new login of the same call ends the old one ('replaced'), max_gui counts the other calls only,
-a failed login never ends the old one.
+a failed login never ends the old one. Plus the KANN of the same review: the dummy check is logged.
 Calls MD<n>xxx, addresses RFC 5737.
 """
 import threading
 import unittest
+import unittest.mock
 
 from core.ui_port.net.tokens import TokenStore
 from core.ui_port.net.errors import Refused
@@ -93,6 +94,13 @@ class TestApi(Env):
         status, answer = self.login(api=api, conn=C2, call=VIEW)
         self.assertEqual((status, answer['error']), (403, 'Refused'))
         self.assertEqual(self.login(api=api, conn=C3)[0], 200)            # the own call replaces
+
+    def test_dummy_failure_logged(self):        # KANN: no silent except in GuiApi._dummy (B-0318)
+        with unittest.mock.patch('ax25.ax25_ports.telnet.telnet_auth.dummy_verify',
+                                 side_effect=RuntimeError('broken')):
+            self.assertEqual(self.login(call='?', pw='x')[0], 401)     # not a call: the dummy check
+        self.assertTrue(any('dummy password check failed (RuntimeError)' in t for t in self.log.lines),
+                        self.log.lines)
 
 
 if __name__ == '__main__':

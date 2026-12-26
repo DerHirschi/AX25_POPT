@@ -156,8 +156,9 @@ class GuiApi:
         try:
             from ax25.ax25_ports.telnet.telnet_auth import dummy_verify
             dummy_verify(password)
-        except Exception:       # noqa: BLE001 - only the time
-            pass
+        except Exception as ex:     # noqa: BLE001 - only the time; B-0318: logged (SECURITY>KOORDINATION-405 KANN)
+            log_throttled(logger, logging.WARNING, ('gui_dummy', ex.__class__.__name__),
+                          f'GUI listener: dummy password check failed ({ex.__class__.__name__})')
 
     # ------------------------------------------------------------------ token life
     def _validate(self, login) -> str:
