@@ -12,7 +12,7 @@ class SystemSchemaWin(PoPTToplevel):
     def __init__(self, root_win, source=None, demo: bool = False):
         tr = lambda k: get_strTab(k, POPT_CFG.get_guiCFG_language())    # noqa: E731
         if source is None and not demo:          # SY3: real sources; Fern-S2 order 8: query schema.state
-            source = facade_source(root_win, POPT_CFG)
+            source = facade_source(root_win)      # R67: the core's security config, not POPT_CFG
         title = tr('sy_title') + ('' if source else f"  ({tr('sy_demo_short')})")
         super().__init__(root_win, title=title, size=(1320, 760), manager_attr='schema_win')
         self.minsize(700, 420)

@@ -17,8 +17,6 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 # file -> places (R67, 255c38828); expires with R67 (KOORDINATION): to be emptied by DEV-GUI-2's rebuild
 HANDED_ALLOWED = {
-    'gui/schema/frame.py': 1,
-    'gui/schema/window.py': 1,
     'gui/settings/cfg_write.py': 6,
 }
 

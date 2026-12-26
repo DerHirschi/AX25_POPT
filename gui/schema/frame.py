@@ -87,7 +87,7 @@ class SystemSchemaFrame(ttk.Frame):
         if theme is not None:          # 'dark' | 'theme' | 'window' (ttk colours of the host window)
             style = 'dark' if theme == 'dark' else 'theme'
         if source is None and (win is not None or (compact and hasattr(gui_root, 'get_ui_client'))):
-            source = facade_source(gui_root, POPT_CFG)      # SY7: side tab reads live too; S2: schema.state
+            source = facade_source(gui_root)      # R67: no POPT_CFG (security.cfg of the core); SY7: side tab reads live too; S2: schema.state
         self._source = source
         self._demo = source is None
         self._tr = lambda k: get_strTab(k, POPT_CFG.get_guiCFG_language())
