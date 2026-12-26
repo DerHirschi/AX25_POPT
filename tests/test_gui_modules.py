@@ -160,5 +160,17 @@ class TestTexts(unittest.TestCase):
         self.assertEqual(get_strTab('prof_all', LANG_IND['UA']), 'Усе')
 
 
+
+class TestSetupCenterTiles(unittest.TestCase):
+    """ M2: the setup center shows the tiles of the modules shown """
+
+    def test_all_and_term(self):
+        from gui.wizard import center_app as ca
+        self.assertIs(ca.shown_assistants(None), ca.ASSISTANTS)
+        self.assertIs(ca.shown_assistants({'profile': 'all'}), ca.ASSISTANTS)
+        self.assertEqual([a[0] for a in ca.shown_assistants({'profile': 'term'})], ['port', 'beacon'])
+        self.assertEqual([a[0] for a in ca.shown_assistants({'profile': 'term_mail'})], ['port', 'beacon', 'bbs'])
+
+
 if __name__ == '__main__':
     unittest.main()

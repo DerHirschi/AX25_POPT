@@ -18,6 +18,7 @@ from cfg.popt_config import POPT_CFG
 import core.wizard.setup_check as setup_check
 from fnc.str_fnc import get_strTab
 from gui.wizard.icons import ACCENT, draw_icon
+from gui import gui_modules
 
 WIN_W, WIN_H = 980, 660
 TILE_PIC = 36
@@ -76,6 +77,12 @@ def _open_assistant(main_gui, name):
             return manager.open_settings_window('all_sett')
     return None
 
+
+
+def shown_assistants(modules_cfg) -> tuple:
+    """ N131 M2: the tiles of the GUI modules shown ('all': ASSISTANTS itself, nothing changes) """
+    shown = tuple(a for a in ASSISTANTS if gui_modules.is_on('wizard', a[0], modules_cfg))
+    return ASSISTANTS if len(shown) == len(ASSISTANTS) else shown
 
 class SetupCenter:
 
@@ -204,8 +211,9 @@ class SetupCenter:
         tiles = ttk.Frame(outer)
         tiles.pack(fill='both', expand=True, padx=18)
         self.tiles = {}
-        cols = min(len(ASSISTANTS), TILE_COLS)
-        for i, (name, title_key, help_key, icon) in enumerate(ASSISTANTS):
+        shown = shown_assistants(POPT_CFG.get_guiPARM_main_param_by_key('gui_cfg_modules'))
+        cols = max(1, min(len(shown), TILE_COLS))
+        for i, (name, title_key, help_key, icon) in enumerate(shown):
             col = i % cols
             tile = ttk.Frame(tiles, relief='groove', borderwidth=2, padding=(6, 2), cursor='hand2')
             tile.grid(row=i // cols, column=col, sticky='nsew', padx=(0, 8 if col < cols - 1 else 0),
