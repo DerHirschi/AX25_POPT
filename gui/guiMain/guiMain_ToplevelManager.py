@@ -86,6 +86,49 @@ def _guarded_call(name: str, fn):
         return False
 
 
+def _alive(win) -> bool:
+    """ the window still exists in Tk (a window whose build failed or that Tk destroyed does not) """
+    exists = getattr(win, 'winfo_exists', None)
+    if not callable(exists):
+        return win is not None
+    try:
+        return bool(exists())
+    except tk.TclError:
+        return False
+
+
+def _forget_dead(manager, win):
+    """ None if win is gone (its build failed or Tk destroyed it): every attribute that held it is cleared, so
+        the next click builds it again (live 2.127.84: a failed MH window stayed registered, lift and the
+        close at the end raised TclError) """
+    if win is None or _alive(win):
+        return win
+    for attr, value in list(vars(manager).items()):
+        if value is win:
+            setattr(manager, attr, None)
+    return None
+
+def _build_window(manager, name: str, build) -> bool:
+    """ build(): a window that registers itself here. If it fails, nothing of it stays: the attributes it set
+        go back, the half-built window is destroyed, the error is logged (the click opens nothing, the
+        next one tries again) """
+    before = dict(vars(manager))
+    try:
+        build()
+        return True
+    except Exception as ex:     # noqa: BLE001 - any error of a window's build: it must not stay half open
+        logger.error(f"GUI: window {name} not opened: {ex!r}", exc_info=True)
+    for attr, value in list(vars(manager).items()):
+        if isinstance(value, tk.Misc) and value is not before.get(attr):
+            try:
+                if _alive(value):
+                    tk.Toplevel.destroy(value)
+            except tk.TclError:
+                pass            # gone with its build already
+            setattr(manager, attr, before.get(attr))
+    return False
+
+
 class ToplevelManager:
     def __init__(self, gui_root_cl):
         # ================================
@@ -372,8 +415,8 @@ class ToplevelManager:
         }.get(win_key, None)
         if not win_list:
             return
-        if win_list[0]:
-            win = win_list[0]
+        win = _forget_dead(self, win_list[0])
+        if win:
             # R46: a minimised window came not back (the click looked dead); withdrawn ones stay as they are
             try:
                 if win.state() == 'iconic':
@@ -384,8 +427,7 @@ class ToplevelManager:
                 win.lift()
             return
         if callable(win_list[1]):
-            #self.main_win.update_idletasks()
-            win_list[1](self._gui_root)
+            _build_window(self, win_key, lambda: win_list[1](self._gui_root))
 
     def open_msg_center(self, folder: str = 'pms_in'):
         """ PRIO 86: the message center at a folder (side panel, 'open at ...') """
@@ -417,10 +459,11 @@ class ToplevelManager:
         self._gui_root.reset_tracer_alarm()  # ??? PORTHANDLER set_tracerAlram ???
         core_call(self._gui_root, 'alarm.reset', name='dx')
 
-        if hasattr(self.mh_window, 'lift'):
-            self.mh_window.lift()
+        win = _forget_dead(self, self.mh_window)
+        if hasattr(win, 'lift'):
+            win.lift()
             return
-        MHWin(self._gui_root)
+        _build_window(self, 'mh', lambda: MHWin(self._gui_root))
 
     def open_BlockList_win(self):
         """ Call block list: now the "Calls" tab of the security window. """
@@ -558,12 +601,17 @@ class ToplevelManager:
             self.mesh_chat_win,
             self.tnc_term_win,
         ]:
-            if hasattr(wn, 'destroy_win'):
-                wn.destroy_win()
-            elif hasattr(wn, '_destroy_win'):   # older close name (APRS PN, PRP remote)
-                wn._destroy_win()
-            if hasattr(wn, 'destroy'):
-                wn.destroy()
+            if wn is None or not _alive(wn):
+                continue            # never built or gone already: nothing to close (TclError at the end before)
+            try:
+                if hasattr(wn, 'destroy_win'):
+                    wn.destroy_win()
+                elif hasattr(wn, '_destroy_win'):   # older close name (APRS PN, PRP remote)
+                    wn._destroy_win()
+                if hasattr(wn, 'destroy'):
+                    wn.destroy()
+            except tk.TclError as ex:
+                logger.warning(f"GUI: a window not closed cleanly at the end: {ex}")
         # Windows that stop their own threads/hand themselves to the win GC:
         # close only, no raw destroy() afterwards.
         for wn in (self.locator_calc_window, self.FileSend_win):
