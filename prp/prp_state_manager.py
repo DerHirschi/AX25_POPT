@@ -5,7 +5,7 @@ import time
 
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
-from prp.prp_const import PRP_OPT_STATE_UPDATE, PRP_ACK, PRP_NACK, PRP_IS_ACK
+from prp.prp_const import PRP_OPT_STATE_UPDATE, PRP_OPT_LOGOUT, PRP_ACK, PRP_NACK, PRP_IS_ACK
 
 RIGHTS_RECHECK_S = 2.0     # s: running subscriptions are checked against lock and rights again (P3/P4)
 LOG_VALUE_MAX = 40          # characters of a state value in a log line
@@ -211,19 +211,23 @@ class PRPStateManager:
 
     def ack_pending_remote_states(self, opt_id: int):
         if not self._ack_pending(opt_id):
+            if opt_id == PRP_OPT_LOGOUT:
+                return                  # the server's own logout (debug in _ack_pending); OPT 25 clears it
             logger.error(
                 f"RPR: ACK-BufferError: OPT-ID({opt_id}) nicht gefunden in self._pending_remote_states.")
             logger.error("RPR:   self._pending_remote_states:")
             for k, val in self._pending_remote_states.items():
                 logger.error(f"RPR:   {k}: {val}")
             return
-        # Update Remote States
-        self._ack_pending(opt_id)
-        # Lösche aus Pending Buffer
-        self.del_pending(opt_id)
+        # _ack_pending took the states over and removed them (R66, KOORDINATION>PRP-66: a second call here logged
+        # "ACK for unknown OPT-ID" after every acknowledged state, e.g. every logout, ID 25)
 
     def _ack_pending(self, opt_id: int):
         if opt_id not in self._pending_remote_states:
+            if opt_id == PRP_OPT_LOGOUT:
+                # the server ended our login itself (lock, password changed, bad signatures): nothing was pending
+                logger.debug(f"PRPStateManager: logout from the server ({getattr(self._prp_root, 'uid', '-')})")
+                return False
             logger.warning(f"PRPStateManager: ACK for unknown OPT-ID {opt_id} ({getattr(self._prp_root, 'uid', '-')})")
             return False
         cfg = self._pending_remote_states.pop(opt_id)
