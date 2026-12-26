@@ -66,7 +66,9 @@ class TestMonitorPortConf(unittest.TestCase):
         full = deep_size(dict(cfg))
         self.assertGreater(full, 1500)                      # the old copy per frame (counter check of the bound)
         conf = monitor_conf(cfg)
-        self.assertLess(deep_size(conf['port_conf']), 600)
+        slim = deep_size(conf['port_conf'])
+        self.assertLess(slim, 800)                          # 3.11: ~470 B, 3.8: ~640 B (dict layout)
+        self.assertLess(slim * 2, full)
         self.assertLessEqual(set(conf['port_conf']), set(MON_PORT_KEYS))
         self.assertEqual(conf['port_conf'], dict(parm_PortNr=3, parm_PortName='TEST3', parm_PortTyp='AXIP',
                                                   parm_axip_Multicast=False))
