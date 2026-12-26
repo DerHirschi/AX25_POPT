@@ -20,7 +20,8 @@ import time
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 
-MAX_AGE_S = 5.0             # a version without event is asked again after this long (lost event)
+MAX_AGE_S = 30.0            # a version without event is asked again after this long (lost event); PRIO 98: was 5 s,
+                            # one round trip per name and 5 s over a network - the stream resyncs on loss (CORE>GUI-41)
 KINDS = ('snapshot_changed',)
 DRAIN_BUDGET_S = 0.02        # a read drains what is already queued, no more
 DRAIN_MAX = 200

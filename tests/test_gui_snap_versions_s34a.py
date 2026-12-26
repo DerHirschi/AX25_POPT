@@ -152,8 +152,11 @@ class TestSafetyNet(unittest.TestCase):
         self.assertEqual(ui_access.busy_channels(win), {4})         # at most MAX_AGE_S later
         self.assertEqual(client.version_asked, ['channels', 'channels'])
 
-    def test_max_age_at_most_five_seconds(self):
-        self.assertLessEqual(ui_snap_versions.MAX_AGE_S, 5.0)
+    def test_max_age_safety_net_only(self):
+        """ PRIO 98 (CORE>GUI-41): the stream is reliable (drop -> resync, merged per name), the net only catches a
+        lost event - every 5 s it cost one round trip per name (200 ms smoke: ~7.5 s per name); at most 30 s """
+        self.assertGreaterEqual(ui_snap_versions.MAX_AGE_S, 20.0)
+        self.assertLessEqual(ui_snap_versions.MAX_AGE_S, 30.0)
 
     def test_an_event_restarts_the_age(self):
         clock = Clock()
