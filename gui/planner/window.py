@@ -15,7 +15,7 @@ from cfg.popt_config import POPT_CFG
 from gui.guiMain.ui_access import core_call_then, core_query, core_query_then, mirror_of
 from gui.guiToplevelBase import PoPTToplevel
 from gui.planner.rules_remote import RemoteRules
-from gui.planner.rules_tab import RulesTab
+from gui.planner.rules_tab import RulesTab, dialog_keys
 from gui.gui_classes.guiCL_tooltip import Tooltip
 import schedule.plan_view as m
 from gui.routing.common import palette
@@ -72,15 +72,17 @@ class _SuspendDialog(tk.Toplevel):
         body = ttk.Frame(self, padding=12)
         body.pack(fill=tk.BOTH, expand=True)
         ttk.Label(body, text=tr('pl_conf_suspend').format(title=title), wraplength=360).pack(anchor=tk.W)
+        self.first = None
         for choice in m.SUSPEND_CHOICES:
-            ttk.Radiobutton(body, text=tr(f'pl_susp_{choice}'), value=choice, variable=self._var).pack(
-                anchor=tk.W, pady=(6, 0))
+            radio = ttk.Radiobutton(body, text=tr(f'pl_susp_{choice}'), value=choice, variable=self._var)
+            radio.pack(anchor=tk.W, pady=(6, 0))
+            self.first = self.first or radio
         foot = ttk.Frame(body)
         foot.pack(fill=tk.X, pady=(12, 0))
         ttk.Button(foot, text=tr('OK'), command=self._ok).pack(side=tk.RIGHT)
         ttk.Button(foot, text=tr('cancel'), command=self.destroy).pack(side=tk.RIGHT, padx=(0, 6))
         self.protocol('WM_DELETE_WINDOW', self.destroy)
-        self.bind('<Escape>', lambda _e: self.destroy())
+        dialog_keys(self, self.first, lambda: self._ok())       # R66 sweep: focus, Enter = OK, Esc = cancel
 
     def _ok(self):
         self.result = self._var.get()
@@ -109,8 +111,11 @@ class _OptionsDialog(tk.Toplevel):
         self._kb = tk.StringVar(self, value=str(options.get('history_file_max_kb', 256)))
         body = ttk.Frame(self, padding=12)
         body.pack(fill=tk.BOTH, expand=True)
+        self.first = None
         for key in ('status_next', 'log_skips'):
-            ttk.Checkbutton(body, text=tr(f'pl_opt_{key}'), variable=self._vars[key]).pack(anchor=tk.W, pady=(0, 4))
+            box = ttk.Checkbutton(body, text=tr(f'pl_opt_{key}'), variable=self._vars[key])
+            box.pack(anchor=tk.W, pady=(0, 4))
+            self.first = self.first or box
         # R43 gap audit: history in memory (history_max)
         self._hmax = tk.StringVar(self, value=str(options.get('history_max', 500)))
         hrow = ttk.Frame(body)
@@ -169,7 +174,7 @@ class _OptionsDialog(tk.Toplevel):
         ttk.Button(foot, text=tr('OK'), command=self._ok).pack(side=tk.RIGHT)
         ttk.Button(foot, text=tr('cancel'), command=self.destroy).pack(side=tk.RIGHT, padx=(0, 6))
         self.protocol('WM_DELETE_WINDOW', self.destroy)
-        self.bind('<Escape>', lambda _e: self.destroy())
+        dialog_keys(self, self.first, lambda: self._ok())       # R66 sweep: focus, Enter = OK, Esc = cancel
 
     def _update_catchup(self):
         """ catch up only with the history file (it tells whether a date was missed) """
