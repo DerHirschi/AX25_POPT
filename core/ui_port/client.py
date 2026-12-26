@@ -136,11 +136,12 @@ class LocalClient(_CoreSideClient):
         query (only for a done or owner that is no callable or key) """
         q = queries.QUERIES.get(name)
         slow = q is not None and bool(q.slow)
+        shown = q.name if q is not None else '(unregistered)'     # the log names only registered queries (F2)
         ticket = self._tickets.new(name, done, owner,
                                    queries.SLOW_DEADLINE_S if slow else queries.JOB_WAIT_S)
         if not ticket:
-            log_throttled(logger, logging.WARNING, ('ui_async_full', self.client_id, name),
-                          f"UI queries: '{name}' of {self.client_id} refused: too many open queries")
+            log_throttled(logger, logging.WARNING, ('ui_async_full', self.client_id, shown),
+                          f"UI queries: '{shown}' of {self.client_id} refused: too many open queries")
             return 0
         tickets = self._tickets
         try:
@@ -149,8 +150,10 @@ class LocalClient(_CoreSideClient):
                 deliver=lambda ok, error, val: tickets.answer(ticket, ok, error, val))
         except queries.QueryRefused as ex:
             tickets.drop(ticket)
-            log_throttled(logger, logging.WARNING, ('ui_async_refused', self.client_id, name),
-                          f"UI queries: query_async refused: {ex}")
+            if 'too many open queries' not in str(ex):      # the core's limit: it logged ui_async_full already
+                text = str(ex) if q is not None else 'unknown query'
+                log_throttled(logger, logging.WARNING, ('ui_async_refused', self.client_id, shown),
+                              f"UI queries: query_async '{shown}' refused: {text}")
             return 0
         if way == 'value':
             tickets.answer(ticket, True, '', value)

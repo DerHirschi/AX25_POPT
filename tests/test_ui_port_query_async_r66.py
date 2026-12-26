@@ -4,6 +4,7 @@ One done per ticket, only inside poll(), never an exception; ticket 0 when refus
 order per name; limits; the same checks as query. Fake core as in test_ui_port_s2_facade.
 """
 import threading
+from unittest.mock import patch as _patch
 import time
 import unittest
 
@@ -36,6 +37,10 @@ def _slow(core, n=0):
     return {'slow': n}
 
 
+def mock_patch(obj, name, value):
+    return _patch.object(obj, name, value)
+
+
 def setUpModule():
     query(FAST, role='viewer', local_only=False, args={'mode': (str, 'ok'), 'n': (int, 0)})(_fast)
     query(SLOW, role='viewer', local_only=False, slow=True, args={'n': (int, 0)})(_slow)
@@ -58,6 +63,10 @@ class Rec:
 
 class Base(unittest.TestCase):
     def setUp(self):
+        from cfg import log_helpers
+        p = _patch.object(log_helpers, '_THROTTLE', log_helpers.Throttle(60.0))   # each test its own throttle
+        p.start()
+        self.addCleanup(p.stop)
         GATE.set()
         self.core = fake_core()
         self.addCleanup(self.core.ui_jobs.stop, 2.0)
@@ -126,6 +135,18 @@ class TestLocal(Base):
         self.client.poll()
         self.assertEqual(rec.got, [])
         self.assertEqual(len(self.client._tickets), 0)
+
+    def test_log_names_only_registered_queries(self):
+        """ KOORDINATION>CORE-111 F2: an unregistered name never reaches the log; the core's limit one line """
+        with self.assertLogs(level='WARNING') as cm:
+            self.assertEqual(self.client.query_async('evil\nname\x1b[31m', None, Rec()), 0)
+        self.assertNotIn('evil', '\n'.join(cm.output))
+        from core.ui_port import clients
+        rec = clients.registry(self.core).get(self.client.client_id)
+        with mock_patch(clients, 'MAX_OPEN_ASYNC', {'local': 0, 'net': 0}), self.assertLogs(level='WARNING') as cm:
+            self.client.query_async(FAST, None, Rec())
+        self.assertEqual(len([r for r in cm.output if FAST in r]), 1, cm.output)
+        self.assertEqual(rec.open_async, 0)
 
     def test_done_must_be_callable_owner_a_key(self):
         with self.assertRaises(TypeError):
