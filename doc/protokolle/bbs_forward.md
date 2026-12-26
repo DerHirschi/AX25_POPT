@@ -88,6 +88,8 @@ flags    = [ "B" ] [ "F" ] "M" "H"    ; the "$" follows as the last character be
 
 - Base set `F M H` plus `$`: `bbs/bbs_main.py` (`features_flag`); dropping `F`: `bbs/bbs_fwd_w0rli.py`
   (`sid_features`).
+- The SID without a partner (greeting of a station that is not a forward partner, FWDNEG before the login:
+  `BBS.bbs_id_flag`) is the base set `F M H` plus `$`, never `B` (R66 B20).
 - `cfg/constant.py` (`BBS_FEATURE_FLAGS`) is only the list of known flags, not what PoPT offers.
 
 ### 2.3 Foreign SIDs

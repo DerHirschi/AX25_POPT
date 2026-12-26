@@ -56,7 +56,8 @@ Each mail is:
 1. **Head line**, starts with `SP ` (personal mail) or `SB ` (bulletin), any case:
    `SP|SB <to> [@ <to_bbs>] < <from>[@<from_bbs>] [$<bid>]`
    - ` < ` (blank, `<`, blank) separates recipient and sender; it is required.
-   - `SB` needs ` @ <distribution>`.
+   - `SB` needs `@ <distribution>`.
+   - Blanks around `@` are optional (`ALL@WW` is taken); ` < ` keeps its blanks.
    - Blanks around each part are dropped, each part is upper case.
    - `<to>` and `<from>`: a call as at the box prompt (`bbs_submit.is_call`: 2–6 ASCII letters or digits, SSID
      0–15). For `SB`, `<to>` is the topic (`ALL`, `WX`), the same rule.
@@ -108,11 +109,15 @@ Without a format error, each mail in order:
 3. If some were refused: their lines (head to `/EX`, the file's line end) are written to
    `import.poxt.failed-<time>`, the `.work` is removed. The stored mails are **not** in it: putting it back as
    `import.poxt` imports only the rest, nothing twice. If `.failed` cannot be written, the whole `.work` is
-   renamed to it (the PN says how many were stored already).
+   renamed to it: the stored mails are in it too. The PN says the WHOLE file is kept and lists each stored mail
+   (MID, recipient, subject). Put back as it is, the mails stored from it are left out while PoPT runs (their raw
+   lines are remembered, sha256, at most 5000, in memory only); a mail with a BID is refused by its BID anyway (5.).
+   After a restart, remove the stored mails by hand as the PN lists them.
 4. Each stored mail is queued for forward (`add_local_msg_to_fwd_by_id`). A mail with MID 0 is never queued. A
    stored mail that cannot be queued stays in the outbox as draft.
 5. A refused store or a mail not queued: one PN to the sysop, topic `IMPORT ERROR`, with the number of refused
-   mails, the `.failed` file, the number stored, and the MIDs not queued.
+   mails, the `.failed` file, the number stored, and the MIDs not queued; for a whole file: that it is whole and
+   the stored mails; mails left out as stored already: how many.
 
 Nothing went wrong: no PN.
 
