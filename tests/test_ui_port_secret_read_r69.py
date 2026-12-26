@@ -15,6 +15,7 @@ import unittest
 from unittest import mock
 
 import cli  # noqa: F401  import order of PoPT
+import UserDB.userdb_sync_ui_port  # noqa: F401  registers udbsync.* before the tables are patched
 from core.ui_port import commands, leaks, queries, secret_gate
 from core.ui_port.clients import registry
 from core.ui_port.commands import CommandRefused, command
@@ -115,6 +116,45 @@ class TestReveal(Gate):
         self.assertEqual((done['result'], done['secret']), ({'key': 'MD-new-key'}, True))
         self.assertEqual(self.ran, [CMD_SECRET])
 
+    def test_result_only_to_the_asking_client(self):
+        """ SECURITY>CORE-67: a revealed result reaches the sender alone - not another login of the same account,
+        not the local GUI, not a subscription without a client (the Tk collector, a log) """
+        from core.ui_port.client import NetSession
+        from test_ui_port_s2_facade import Rec
+        other, seen = NetSession(self.core, 'admin', 'MD1ADM'), {}
+        subs = {}
+        for key, client in (('other', other), ('local', self.loc)):
+            seen[key] = Rec()
+            subs[key] = client.subscribe(seen[key], kinds={'job_done'})
+        seen['bus'] = Rec()
+        self.core.ui_events.subscribe(seen['bus'], kinds={'job_done'})
+        done = self.done_of(self.net, lambda: self.net.call_reveal(CMD_SECRET))
+        self.assertEqual(done['result'], {'key': 'MD-new-key'})
+        for sub in subs.values():
+            sub.drain()
+        for key in ('other', 'local'):
+            self.assertEqual([f for k, f in seen[key].got if f.get('id') == done['id']], [], key)
+        self.assertTrue(all('result' not in f for _k, f in seen['bus'].got), seen['bus'].got)
+
+    def test_key_new_notice_each_time(self):
+        """ SECURITY>CORE-67: the real udbsync.key_new is marked; each granted reveal of it raises a warn notice,
+        with the partner, never the key """
+        real = commands.COMMANDS['udbsync.key_new']
+        self.assertTrue(real.secret_result and real.result)
+        self.assertIn('udbsync.key_new', secret_gate.NOTICE_ENTRIES)
+        rec = self.rec()
+        rec.peer = '192.0.2.44'
+        for _ in range(2):
+            gate = secret_gate.open_gate(rec, 'net', 'admin', real, {'call': 'MD5PAR'}, reveal=True)
+            self.assertEqual(gate.out({'key': 'ab' * 16}), {'key': 'ab' * 16})
+        notices = [c for c in self.sec.notice.call_args_list if c.args[:2] == ('gui', 'secret_read_key_new')]
+        self.assertEqual(len(notices), 2)
+        self.assertEqual(notices[0].kwargs['severity'], 'warn')
+        self.assertIn('MD5PAR', notices[0].kwargs['text'])
+        self.assertNotIn('abab', str(notices))
+        self.assertEqual(self.audits()[0].kwargs['ip'], '192.0.2.44')
+        self.assertEqual(self.audits()[0].kwargs['target'], 'call=MD5PAR')
+
     def test_reveal_on_command_without_result_refused(self):
         name = 'test_sr.noresult'
         command(name, role='admin', local_only=False)(lambda core: None)
@@ -151,9 +191,9 @@ class TestRefused(Gate):
             self.net.call_reveal(CMD_SECRET)
         self.assertEqual((self.ran, self.audits()), ([], []))           # nothing ran, nothing read
         import time
-        self.rec().step_up_at = time.monotonic()                         # the listener's step-up (DEV-Web)
+        self.rec().mark_step_up()                                       # the listener's step-up (DEV-Web)
         self.assertEqual(self.net.query_reveal(Q_SECRET), 'MDsys')
-        self.rec().step_up_at = time.monotonic() - secret_gate.STEP_UP_S - 1
+        self.rec().mark_step_up(time.monotonic() - secret_gate.STEP_UP_S - 1)
         with self.assertRaises(QueryRefused):
             self.net.query_reveal(Q_SECRET)
 
@@ -193,6 +233,19 @@ class TestRefused(Gate):
 
 
 class TestParts(unittest.TestCase):
+    def test_step_up_on_the_record(self):
+        from core.ui_port.clients import ClientRecord
+        rec = ClientRecord('net9', 'net', 'admin', 'MD1ADM')
+        self.assertFalse(rec.step_up_ok(100.0))
+        rec.mark_step_up(100.0)
+        self.assertTrue(rec.step_up_ok(100.0 + secret_gate.STEP_UP_S - 1))
+        self.assertFalse(rec.step_up_ok(100.0 + secret_gate.STEP_UP_S))
+        self.assertFalse(rec.step_up_ok(50.0))                          # a clock jump back: no step-up
+        rec.step_up_until = True
+        self.assertFalse(rec.step_up_ok(100.0))
+        self.assertFalse(secret_gate.step_up_ok(object()))              # a record without it
+
+
     def test_reveal_paths(self):
         value, paths = leaks.reveal({'a': [{'ip': '192.0.2.1', 'n': 1}], 'pw': None, 'priv_key': 'k',
                                      'secrets': {'password': 'x', 'gui_pw_hash': 'h'}})

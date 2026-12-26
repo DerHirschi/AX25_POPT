@@ -28,13 +28,16 @@ import time
 from cfg.log_helpers import log_throttled, safe_text
 from cfg.logger_config import logger
 from core.ui_port import leaks
+from core.ui_port.clients import STEP_UP_S  # noqa: F401  (re-exported: secret_gate.STEP_UP_S)
 
 READS_PER_HOUR = 30         # SKIZZE §5: an account that reads every password stands out
 WINDOW_S = 3600.0
-STEP_UP_S = 600.0           # SKIZZE §5: a step-up holds 10 minutes per login
 ACCOUNTS_MAX = 256          # accounts whose reveal times are kept (idle ones are forgotten first)
 TARGET_ARGS = ('area', 'call', 'name', 'port_id', 'ch_id')     # named in the audit line (no values of secrets)
 STEP_UP_REQUIRED = 'StepUpRequired'
+# entries whose granted reveal also raises a notice (warn) at the core's computer, every time (SECURITY>CORE-67:
+# a new udbsync key made from the net replaces the partner's - the sysop at the core shall see it)
+NOTICE_ENTRIES = {'udbsync.key_new': 'secret_read_key_new'}
 LIMIT_TEXT = f'secret_read: at most {READS_PER_HOUR} per hour'
 
 _lock = threading.Lock()
@@ -58,13 +61,14 @@ def step_up_on() -> bool:
 
 
 def step_up_ok(rec, now: float = None) -> bool:
-    """ the login proved its password again within STEP_UP_S (rec.step_up_at: monotonic, set by the listener's
-    step-up; DEV-Web). None or missing: no step-up """
-    at = getattr(rec, 'step_up_at', None)
-    if not isinstance(at, (int, float)) or isinstance(at, bool):
+    """ the login proved its password again within STEP_UP_S (ClientRecord.mark_step_up, called by the listener's
+    step-up; DEV-Web). A record without it: no step-up """
+    check = getattr(rec, 'step_up_ok', None)
+    try:
+        return bool(check(now)) if callable(check) else False
+    except Exception as ex:     # noqa: BLE001  fail-closed: an error in the check is no step-up
+        log_throttled(logger, logging.WARNING, ('secret_gate_step_up_ok',), f'secret_read: step-up check: {ex!r}')
         return False
-    now = time.monotonic() if now is None else now
-    return 0 <= now - at <= STEP_UP_S
 
 
 def _account(rec) -> str:
@@ -136,7 +140,22 @@ class Reveal:
     def out(self, value):
         value, paths = leaks.reveal(value)
         self.audit(paths)
+        if self.name in NOTICE_ENTRIES:
+            self.notice()
         return value
+
+    def notice(self):
+        """ SECURITY>CORE-67: one notice (warn) per granted reveal of a NOTICE_ENTRIES entry; never a value """
+        try:
+            from core.security import get_security
+            account = safe_text(str(getattr(self.rec, 'account', '') or '?'), 12)
+            target = ' '.join(f'{k}={v}' for k, v in self.target.items())
+            get_security().notice('gui', NOTICE_ENTRIES[self.name],
+                                  text=f'Remote GUI: {self.name} by {account} from the network ({target})',
+                                  severity='warn')
+        except Exception as ex:     # noqa: BLE001  the answer goes out; a lost notice is logged, never raised
+            log_throttled(logger, logging.WARNING, ('secret_gate_notice', self.name),
+                          f'secret_read: notice of {self.name} lost: {ex!r}')
 
     def audit(self, paths):
         """ never raises: a lost line is logged (the answer is built; SECURITY>CORE-64 KANN 2 for later) """
@@ -145,7 +164,8 @@ class Reveal:
             from core.ui_port.actor import who_of
             shown = _fields(paths)
             account = str(getattr(self.rec, 'account', '') or '')
-            get_security().audit('gui', 'secret_read', call=account, by=who_of('net', self.role, account),
+            get_security().audit('gui', 'secret_read', call=account, ip=str(getattr(self.rec, 'peer', '') or ''),
+                                 by=who_of('net', self.role, account),
                                  login=str(getattr(self.rec, 'id', '')), entry=self.name, fields=shown,
                                  target=' '.join(f'{k}={v}' for k, v in self.target.items()))
         except Exception as ex:     # noqa: BLE001  the answer goes out; a lost audit line is logged, never raised

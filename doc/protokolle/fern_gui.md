@@ -564,7 +564,7 @@ class back (`wire.error_from_wire`), an unknown class becomes `RuntimeError`.
     side of `reveal: true`; the protocol field is DEV-Web's). Then, in this order, **before anything runs**:
     - role below admin: refused;
     - `gui.step_up` on (default off; a read error counts as on) and no step-up of this login within 10 min
-      (`ClientRecord.step_up_at`, set by the listener): refused `StepUpRequired: ...` (O9);
+      (`ClientRecord.mark_step_up`, called by the listener's step-up): refused `StepUpRequired: ...` (O9);
     - more than 30 reveals of one **account** in the last hour (all its logins together, so a new login does not
       reset it): refused, and once an hour a notice `secret_read_limit` (warn) at the core's computer.
     Granted: the answer goes out like the local one, but values under hashes and key material
@@ -575,8 +575,11 @@ class back (`wire.error_from_wire`), an unknown class becomes `RuntimeError`.
     never a value. A slow query, an async query and a command with result send `job_done` with `secret: true`
     (`events.KINDS` job_done `[secret]`); the client keeps such an answer in no cache and writes it into no log or
     file, and shows it masked until the user chooses "show" (DEV-GUI).
-    A `secret_result` entry runs from the net only with a granted reveal (`udbsync.key_new`: the one time its new
-    key is shown, so it is not lost); a reveal on a command without result is refused. Without reveal nothing
+    A `secret_result` entry runs from the net only with a granted reveal; a reveal on a command without result is
+    refused. `udbsync.key_new` (SECURITY>CORE-67): its new key is shown this one time, only to the asking client
+    (`job_done` goes to the sender alone), never stored; each one raises a notice `secret_read_key_new` (warn) at
+    the core's computer (`secret_gate.NOTICE_ENTRIES`); the stored key stays unreadable (`udbsync.link`: `key_set`
+    only). The audit line carries the login's peer address (`ClientRecord.peer`, set by the listener). Without reveal nothing
     changed. Local clients: no gate, no audit. Reachable only where the entry is open to the net: `cfg.*`,
     `userdb.access` and the other marked ones stay `local_only` until the stage `core_only` (SKIZZE §4, next order).
 - `viewer` reads (also QSO texts, user question 5) but never sends over radio and never writes.
