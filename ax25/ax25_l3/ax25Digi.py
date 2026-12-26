@@ -1,5 +1,6 @@
 import logging
 import time
+from ax25.ax25Error import AX25EncodingERROR
 from ax25.ax25_l3.ax25Connection import AX25Conn
 from cfg.logger_config import logger
 from cfg.log_helpers import log_throttled
@@ -381,7 +382,15 @@ class AX25DigiConnection:
             return
         # set our H bit and encode: before, the UI went out unchanged and receivers took it as not
         # repeated (PRIO 38 D2/M4)
-        if not ax25_frame.digi_check_and_encode(call=self._ui_entry(ax25_frame), h_bit_enc=True):
+        try:
+            in_path = ax25_frame.digi_check_and_encode(call=self._ui_entry(ax25_frame), h_bit_enc=True)
+        except AX25EncodingERROR as ex:
+            # CORE-114 MUSS: a heard frame with a call we never send (empty sender): not repeated, one throttled
+            # line - before the error went up into the port loop, a stream of them could close the port
+            log_throttled(logger, logging.WARNING, ('digi_enc_drop', str(self._digi_call)),
+                          f"{self._tag}UI: not digipeated, address not sendable: {ex.reason or ex}")
+            return
+        if not in_path:
             # foreign stations can cause it with every frame (DEV-Logs F2)
             log_throttled(logger, logging.WARNING, ('digi_not_in_path', str(self._digi_call)),
                           f"{self._tag}UI: not in the path, not digipeated")

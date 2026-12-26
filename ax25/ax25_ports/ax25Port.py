@@ -790,7 +790,9 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
                 if not frame.digi_check_and_encode(call=new_vias[index], h_bit_enc=True):
                     continue
             except AX25EncodingERROR as ex:
-                logger.warning(self._logTag + f"UI gateway: encoding failed: {ex}")
+                # a heard foreign frame: throttled per port and cause (CORE-114, no line per frame)
+                log_throttled(logger, logging.WARNING, ('ui_gw_enc', self.port_id, getattr(ex, 'reason', '')),
+                              self._logTag + f"UI gateway: not passed on: {ex}")
                 return True
             target.add_frame_to_digiBuff(frame)     # repeated for others: digi traffic of port n
             sent += 1
@@ -1791,7 +1793,7 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
             self._mh_input(ax25frame_conf, tx=False)
             if hasattr(self._mcast_server, 'mcast_update_member_ip'):
                 self._mcast_server.mcast_update_member_ip(ax25frame=ax25frame)
-            self.rx_handler(ax25frame)
+            self._rx_guarded(self.rx_handler, ax25frame, 'rx')
             if hasattr(self._mcast_server, 'mcast_rx'):
                 self._mcast_server.mcast_rx(ax25frame=ax25frame)
         if getattr(ax25frame, 'group_rx', RX_NEW) == RX_NEW:
@@ -1799,7 +1801,20 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
             own_calls = get_security().own_calls    # O1: own call from a foreign path? (DEV-Security)
             if own_calls.on:
                 own_calls.rx(ax25frame, self.port_id, self.port_typ)
-            self._rx_echo(ax25_frame=ax25frame)
+            self._rx_guarded(lambda f: self._rx_echo(ax25_frame=f), ax25frame, 'echo')
+
+    def _rx_guarded(self, handler, ax25frame, where: str):
+        """ CORE-114 MUSS: a heard frame that cannot be encoded again (digi, RX echo, gateway: a call we never
+        send, e.g. an empty sender) is dropped there - one throttled WARNING per port, place and cause with a
+        count; never a port loop error. Before, a stream of such frames could close the port (LOOP_ERROR_MAX). """
+        try:
+            handler(ax25frame)
+        except AX25EncodingERROR as ex:
+            self.rx_enc_drops = getattr(self, 'rx_enc_drops', 0) + 1
+            reason = getattr(ex, 'reason', '') or 'encoding'
+            log_throttled(logger, logging.WARNING, ('rx_enc_drop', self.port_id, where, reason),
+                          f"{log_ctx(self.port_id, self.portname)} heard frame {where} not passed on, "
+                          f"{reason} ({self.rx_enc_drops} dropped so far)")
 
     def _axip_rx_seen(self, ax25frame):
         """ PRIO 44: AXIP port notes sender call and UDP source address (axip_watch); other ports: nothing """
@@ -2707,7 +2722,10 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
             frame.to_call.call_str = dest_call
             try:
                 frame.encode_ax25frame(digi=digi)
-            except AX25EncodingERROR:
+            except AX25EncodingERROR as ex:
+                # our own UI frame (beacon, CLI, script): an error of ours, not of the channel (CORE-114)
+                log_throttled(logger, logging.ERROR, ('ui_tx_enc', self.port_id, own_call, dest_call),
+                              f"Port {self.port_id}: UI frame {own_call}>{dest_call} not sent: {ex}")
                 return False
             except (UnicodeEncodeError, ValueError) as e:
                 # a call with non ASCII characters or a broken SSID (Security SOLL to validate_ax25Call): no frame,

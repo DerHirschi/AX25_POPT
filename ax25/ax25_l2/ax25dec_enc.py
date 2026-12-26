@@ -158,12 +158,14 @@ class Call:
         elif self.call:
             self.call_str = get_call_str(self.call, self.ssid)
         else:
-            logger.error(f'AX.25 encoding: no call set (call={self.call!r}, call_str={self.call_str!r})')
-            raise AX25EncodingERROR()
+            # CORE-114: no ERROR here - a heard foreign frame (empty sender, digi) gets here with every frame; the
+            # catcher logs throttled (foreign) or as an error (own frame)
+            logger.debug(f'AX.25 encoding: no call set (call={self.call!r}, call_str={self.call_str!r})')
+            raise AX25EncodingERROR(reason='no call set')
         if not isinstance(self.call, str) or not self.validate(sending=True):
             # before the bytes are built: a bad SSID (-1, '5', None) raised ValueError/TypeError below (CORE-114)
-            logger.error(f'AX.25 encoding: call not sendable (call={self.call!r}, ssid={self.ssid!r})')
-            raise AX25EncodingERROR()
+            logger.debug(f'AX.25 encoding: call not sendable (call={self.call!r}, ssid={self.ssid!r})')
+            raise AX25EncodingERROR(reason='call not sendable')
         out = ''
         # Address
         ascii_str = "{:<6}".format(self.call.upper())
@@ -1033,11 +1035,11 @@ class AX25Frame:
         try:
             self.to_call.enc_call()
         except AX25EncodingERROR:
-            raise AX25EncodingERROR()
+            raise
         try:
             self.from_call.enc_call()
         except AX25EncodingERROR:
-            raise AX25EncodingERROR()
+            raise
 
         self.data_bytes += self.to_call.hex_str
         self.data_bytes += self.from_call.hex_str
@@ -1050,7 +1052,7 @@ class AX25Frame:
             try:
                 station.enc_call()
             except AX25EncodingERROR:
-                raise AX25EncodingERROR()
+                raise
             self.data_bytes += station.hex_str
         self._digi_set_h_bits()
         # C Byte
@@ -1084,9 +1086,9 @@ class AX25Frame:
             self.data_len = len(payload)
             self.data_bytes += payload
         if not self._validate(sending=True):
-            logger.error(f'AX.25 encoding: frame invalid: {self._validate_err} '
+            logger.debug(f'AX.25 encoding: frame invalid: {self._validate_err} '
                          f'({self.from_call.call_str}>{self.to_call.call_str})')
-            raise AX25EncodingERROR
+            raise AX25EncodingERROR(self, reason='frame invalid')
         # Build address UID
         self._build_uid(dec=False)
         # NET/ROM content of own frames for the monitor (TX was shown as <BIN> before)

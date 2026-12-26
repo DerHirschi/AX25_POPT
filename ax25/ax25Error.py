@@ -11,12 +11,14 @@ from cfg.log_helpers import mask_host
 
 class AX25EncodingERROR(Exception):
     """ Frame could not be encoded. """
-    def __init__(self, frame=None):
+    def __init__(self, frame=None, reason: str = ''):
         super().__init__()
         self.payload = getattr(frame, 'payload', None) if frame is not None else None
+        self.reason = reason        # why ('call not sendable'); the catcher logs it (CORE-114: no log per frame here)
 
     def __str__(self):
-        return 'AX.25 encoding error' + (f', payload {self.payload!r:.80}' if self.payload else '')
+        return ('AX.25 encoding error' + (f': {self.reason}' if self.reason else '')
+                + (f', payload {self.payload!r:.80}' if self.payload else ''))
 
 
 class AX25DecodingERROR(Exception):
