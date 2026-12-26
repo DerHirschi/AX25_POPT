@@ -732,7 +732,7 @@ class MHWin(PoPTToplevel):
         if dlg is not None and dlg.winfo_exists():
             dlg.lift()
             return dlg
-        self._mh_lim_dlg = MHLimitsDialog(self, self._getTabStr, POPT_CFG)
+        self._mh_lim_dlg = MHLimitsDialog(self, self._getTabStr)       # R67: the core's mh_cfg (cfg.get / cfg.set)
         return self._mh_lim_dlg
 
     def _apply_alarm_cfg(self, cfg: dict) -> bool:
