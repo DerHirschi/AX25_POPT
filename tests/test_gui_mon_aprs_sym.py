@@ -26,7 +26,8 @@ class TestKey(unittest.TestCase):
         from ax25aprs.aprs_dec import SYMBOL_FIELD
         at = []
         frames = [{'nr': 0}, {'nr': 1}, {'nr': 2}]
-        texts = ['ab\n', f"hd\n{SYMBOL_FIELD}(/-)\n", f"{SYMBOL_FIELD}(/>)\n"]
+        head = '┌──┴─▶ APRS▽    : MD1ABC\n'
+        texts = ['ab\n', f"hd\n{head}{SYMBOL_FIELD}(/-)\n", f"{head}{SYMBOL_FIELD}(/>)\n"]
         with mock.patch.object(mon_format, 'monitor_frame_inp', side_effect=texts):
             text, _spans = mon_format.format_batch(frames, {}, None, at)
         self.assertEqual(text, ''.join(texts))

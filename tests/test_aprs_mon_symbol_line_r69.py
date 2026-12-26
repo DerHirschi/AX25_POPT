@@ -16,6 +16,7 @@ def ui(payload: bytes, **kw):
     return frame
 
 
+HEAD = '┌──┴─▶ APRS▽'                         # head line of the APRS block
 POS = b'!5130.00N/00730.00E-test'           # table '/', code '-'
 POS_ALT = b'=5130.00N\\00730.00E>car'       # alternate table '\', code '>'
 STATUS = b'>just a status'                   # no symbol
@@ -65,6 +66,20 @@ class TestSymbolLine(unittest.TestCase):
         self.assertEqual(text[off:off + 4], '(/-)')
         self.assertIsNone(symbol_field_offset(format_aprs_f_monitor(ui(STATUS))))
         self.assertIsNone(symbol_field_offset(''))
+
+    def test_payload_or_comment_with_a_symbol_field_does_not_move_the_image(self):
+        """ DEV-GUI GUI>APRS-29: received text that looks like the field - in the payload lines in front of the
+        block, in the comment behind it, or as a fake block head - never takes the image """
+        fake = SYMBOL_FIELD + '(X)'
+        block = format_aprs_f_monitor(ui(POS + b' ' + fake.encode()))
+        for text in (f"hd\n├►{fake}\n└►{HEAD} x\n└──┐\n" + block,   # payload lines first
+                     f"hd\n{fake}\n└──┐\n" + block):                                       # field without prefix
+            with self.subTest(text=text[:40]):
+                off = symbol_field_offset(text)
+                self.assertEqual(text[off:off + 4], '(/-)')
+                line_start = text.rfind('\n', 0, off) + 1
+                self.assertGreater(line_start, text.index(HEAD + ' '))
+        self.assertIsNone(symbol_field_offset(f"hd\n{fake}\n"))       # no APRS block: no image at all
 
 
 if __name__ == '__main__':
