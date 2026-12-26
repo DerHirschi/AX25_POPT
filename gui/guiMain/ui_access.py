@@ -323,12 +323,21 @@ def owner_key(owner) -> str:
 def core_query_async(owner, name: str, done, /, **args) -> int:
     """ Tk thread, S3.4c (fern_gui.md 5.1a): the query without waiting - done(ok, error, value) follows exactly
     once in a later round of the collector (TkUiCollector.drain polls the client); a refusal, a timeout or a lost
-    connection come as done(False, text, None). The ticket; 0 if refused at once, without a client or a client
-    without query_async (done is not called then: the caller asks the old way) """
+    connection come as done(False, text, None). The ticket.
+    R69 (KOORDINATION, Rueckfall-Auftrag): with the main window's collector the query goes through its gate
+    (async_gate): staggered below the client's bound and sent again after a refusal; the ticket is then always
+    > 0 and done always follows, a refusal for good as done(False, ...). 0 only without a client, a client without
+    query_async, or without a collector (stand-ins) - done is not called then and the caller shows a hint or
+    nothing: it never asks the old way in the Tk thread (test_ui_async_no_sync_fallback) """
     client = client_of(owner)
     fnc = getattr(client, 'query_async', None)
     if not callable(fnc):
         return 0
+    col = _collector_of(owner)
+    gate = getattr(col, 'async_gate', None) if col is not None else None
+    if gate is not None:
+        col.poll_client = client        # the collector's drain delivers the done calls (client.poll)
+        return gate.ask(client, owner, owner_key(owner), name, dict(args), done)
     try:
         ticket = int(transport(fnc, name, name, dict(args), done, owner=owner_key(owner)) or 0)
     except Exception as ex:     # noqa: BLE001 - CommandRefused (no connection) or a client refusing the owner
@@ -342,6 +351,11 @@ def core_query_async(owner, name: str, done, /, **args) -> int:
 
 def core_query_cancel(owner, ticket: int):
     """ Tk thread: a query_async ticket that is no longer wanted - no done after that, its place is free (S3.4c) """
+    col = _collector_of(owner)
+    gate = getattr(col, 'async_gate', None) if col is not None else None
+    if ticket and gate is not None and gate.owns(ticket):
+        gate.cancel(int(ticket))        # waiting: out of the queue; open: the client's ticket is cancelled too
+        return
     cancel = getattr(client_of(owner), 'cancel', None)
     if not ticket or not callable(cancel):
         return
@@ -425,6 +439,9 @@ def core_queries_forget(owner):
     takt = getattr(_collector_of(owner), 'slow_takt', None)
     if takt is not None:
         takt.forget(owner)
+    gate = getattr(_collector_of(owner), 'async_gate', None)
+    if gate is not None:
+        gate.forget(owner_key(owner))
     cancel = getattr(client_of(owner), 'cancel_owner', None)
     if callable(cancel):
         try:
