@@ -59,6 +59,10 @@ class _Manager:
     def __getattr__(self, name):
         return None
 
+    @staticmethod
+    def module_hidden(_win_key):
+        return False        # N131 M1: every GUI module shown ('all'), as in the real manager by default
+
 
 class TestOpenWindowDeiconifies(unittest.TestCase):
     """ a stub window: xvfb has no window manager, iconify() does nothing there """
