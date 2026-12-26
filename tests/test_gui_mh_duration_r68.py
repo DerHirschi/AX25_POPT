@@ -41,6 +41,13 @@ class TestDelta(unittest.TestCase):
             with self.subTest(value):
                 self.assertEqual(conv_timestamp_delta(value), NO_DURATION)
 
+    def test_beyond_float(self):
+        """ TW R68 find A: an int (or a day count in the text) too big for a float - a damaged entry - raised
+            OverflowError; no duration instead """
+        for value in (10 ** 400, '9' * 400 + ' days, 0:00:01'):
+            with self.subTest(str(value)[:12]):
+                self.assertEqual(conv_timestamp_delta(value), NO_DURATION)
+
 
 def entry(**kw):
     from cfg.default_config import getNew_ConnHistory_struc

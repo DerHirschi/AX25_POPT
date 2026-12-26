@@ -190,7 +190,10 @@ def conv_timestamp_delta(delta):
         ('2:03:04', '1 day, 2:03:04.5') or seconds as text (old stored entries). NO_DURATION for None, 0 / ''
         (no duration yet), a negative or unreadable value - it never raises (live 2.127.84: one entry of the
         history kept the MH window from opening) """
-    seconds = _delta_seconds(delta) if delta else None
+    try:
+        seconds = _delta_seconds(delta) if delta else None
+    except OverflowError:       # an int (or a day count) beyond float: a damaged entry, no duration (TW R68)
+        seconds = None
     if seconds is None or seconds < 0 or seconds != seconds or seconds == float('inf'):
         return NO_DURATION
     hours, rest = divmod(int(round(seconds)), 3600)
