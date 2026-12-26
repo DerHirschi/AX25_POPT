@@ -13,6 +13,7 @@ from cfg.logger_config import logger
 from gui.settings.cfg_source import RemoteCfgSource
 import prp.prp_admin.prpAdmin_fields as fields
 
+from .common import dialog_keys, first_field
 from .theme import tr
 
 TOP_KEY = 'port_cfgs'
@@ -63,6 +64,8 @@ class PortMaskDialog(tk.Toplevel):
         foot.grid(row=1, column=0, sticky='ew', padx=8, pady=(0, 8))
         ttk.Button(foot, text=tr('prpa_cancel'), command=self.destroy).pack(side=tk.RIGHT)
         ttk.Button(foot, text=tr('prpa_mask_apply'), command=self.apply).pack(side=tk.RIGHT, padx=(0, 8))
+        # R66: focus on the first field of the mask, Enter = apply (into the pending changes, nothing is sent), Esc
+        dialog_keys(self, first_field(self), self.apply)
         self.geometry('980x640')
 
     def apply(self):

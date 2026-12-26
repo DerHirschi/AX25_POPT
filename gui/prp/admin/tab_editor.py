@@ -30,7 +30,7 @@ import prp.prp_admin.prpAdmin_fields as fields
 import prp.prp_admin.port_guard_const as port_guard
 from prp.prp_const import PRP_VER_STAT_TEXT
 
-from .common import TabBase
+from .common import TabBase, dialog_keys
 from .port_mask import PortMaskDialog, port_item_of
 from .section_mask import SectionMaskDialog, area_of, sections_of, list_tops, moved_paths
 from .stat_text_dialog import StatTextDialog
@@ -941,8 +941,7 @@ class EditorTab(TabBase):
         ok = ttk.Button(btns, text=tr('prpa_guard_with'), command=with_guard)
         ok.pack(side=tk.RIGHT, padx=(0, 8))
         win.protocol('WM_DELETE_WINDOW', close)
-        win.bind('<Escape>', lambda e: close())
-        ok.focus_set()
+        dialog_keys(win, spin, with_guard, close)    # R66: minutes first, Enter = with fallback, Esc = cancel
 
     def _guard_requests(self, guard):
         """ one SET 'port_cfgs.<id>' with the whole port and the guard, the other changes as usual """
@@ -1027,8 +1026,7 @@ class EditorTab(TabBase):
         send = ttk.Button(btns, text=tr('prpa_ed_send'), command=ok)
         send.pack(side=tk.RIGHT, padx=(0, 8))
         win.protocol('WM_DELETE_WINDOW', close)
-        win.bind('<Escape>', lambda e: close())
-        send.focus_set()
+        dialog_keys(win, send, ok, close)            # R66: Enter = send (as the focused button), Esc = cancel
 
     def _do_send(self, guard=None):
         reqs = self._guard_requests(guard) if guard else self._set_requests()
