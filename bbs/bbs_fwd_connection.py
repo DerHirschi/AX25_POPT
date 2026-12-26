@@ -1,3 +1,4 @@
+import logging
 import re
 import threading
 import time
@@ -18,6 +19,7 @@ from cli.cliStationIdent import get_station_id_obj
 from cli.cli_main import login_pw as lp
 from core.security import conn_ip, get_security
 from fnc.str_fnc import find_eol
+from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger, BBS_LOG
 from cfg.popt_config import POPT_CFG
 
@@ -198,9 +200,9 @@ def parse_rx_mail(headers: dict, msg: bytes, log_tag: str):
         if bid != stamp_bid and bid and stamp_bid:
             BBS_LOG.debug(logTag + f"Stamp BID {stamp_bid!r} differs from the BID found {bid!r}")
             if bid in headers and stamp_bid in headers:
-                BBS_LOG.warning(logTag + f"Stamp BID != BID found: {stamp_bid!r} != {bid!r}")
-                BBS_LOG.error(logTag + f"Two BIDs found in MSG Header: bid: {bid} - stamp_bid: {stamp_bid}")
-                BBS_LOG.error(logTag + f"Path-Line: {path_line}")
+                # R67 log levels (B3): the partner's header, not our fault - one WARNING
+                BBS_LOG.warning(logTag + f"Two BIDs found in MSG Header: bid: {bid} - stamp_bid: {stamp_bid}")
+                BBS_LOG.debug(logTag + f"Path-Line: {path_line}")
                 BBS_LOG.debug(logTag + f"MSG: {msg}")
                 bid_found_e = True
 
@@ -914,7 +916,7 @@ class BBSConnection:
             self.end_conn()
         elif self._get_lines_fm_rx_buff('**', cut_rx_buff=False, whole_line=True):
             self.e = True
-            BBS_LOG.error(f"{self._dest_bbs_call} is sending Error: {self._rx_buff}")
+            self._partner_warn('error_line', f"{self._dest_bbs_call} is sending Error: {bytes(self._rx_buff)[:80]}")
             self._state = 21
             self.end_conn()
 
@@ -936,8 +938,7 @@ class BBSConnection:
             if bin_mode:
                 result = decode_bin_mail(next_mail)
                 if not result:
-                    BBS_LOG.error(self._logTag + f"Fehler beim Dekodieren der Binärnachricht für BID: {bid}")
-                    logger.error(self._logTag + f"Fehler beim Dekodieren der Binärnachricht für BID: {bid}")
+                    self._partner_warn('bin_decode', f"binary mail {bid} of {self._dest_bbs_call} not decoded")
                     self.end_conn()
                     return
                 self._rx_msg_header[bid]['subject'] = result.get('title', b'')
@@ -971,7 +972,7 @@ class BBSConnection:
             return False
         if count < self.FWD_OFFSET_MAX:
             return False
-        BBS_LOG.error(self._logTag + f"{bid}: {self._dest_bbs_call} asked {count}x to resume at an offset, "
+        self._partner_warn('offset', f"{bid}: {self._dest_bbs_call} asked {count}x to resume at an offset, "
                                      f"resume not negotiated: given up (EO)")
         self._bbs.ack_next_fwd_q(fwd_id, 'EO')
         self._bbs.send_sysop_msg(topic=spn('bbs_spn_t_error_mail'),
@@ -1128,7 +1129,7 @@ class BBSConnection:
             return
         if self._get_lines_fm_rx_buff('**', cut_rx_buff=False, whole_line=True):
             self.e = True
-            BBS_LOG.error(f"{self._dest_bbs_call} is sending Error: {self._rx_buff}")
+            self._partner_warn('error_line', f"{self._dest_bbs_call} is sending Error: {bytes(self._rx_buff)[:80]}")
             self._state = 21
             self.end_conn()
             return
@@ -1177,7 +1178,7 @@ class BBSConnection:
                     return True
                 return None
             if errors and line.startswith('***'):
-                BBS_LOG.error(self._logTag + f'W0RLI> partner sends error: {line[:80]}')
+                self._partner_warn('error_line', f'W0RLI> partner sends error: {line[:80]}')
                 return False
             if w0rli.is_prompt(line):
                 return True
@@ -1268,7 +1269,7 @@ class BBSConnection:
         bid = self._w_bid
         fwd_id = self._get_fwd_id(bid)
         if line.startswith('***'):
-            BBS_LOG.error(self._logTag + f'W0RLI> partner sends error: {line[:80]}')
+            self._partner_warn('error_line', f'W0RLI> partner sends error: {line[:80]}')
             self._w_error_end()
             return
         code = w0rli.parse_response(line)
@@ -1295,7 +1296,7 @@ class BBSConnection:
                 self._state = 30
                 return
             # Accepted, but nothing to send: the partner waits for a mail. Leave, retry later.
-            BBS_LOG.error(self._logTag + f'W0RLI> no text for {bid}')
+            self._partner_warn('no_text', f'W0RLI> no text for {bid}')
             self._w_later(fwd_id)
             self._w_bid = ''
             self._close(send_fq=False)
@@ -1339,7 +1340,7 @@ class BBSConnection:
                 self._close(send_fq=False)
                 return
             if text.startswith('***'):
-                BBS_LOG.error(self._logTag + f'W0RLI> partner sends error: {text[:80]}')
+                self._partner_warn('error_line', f'W0RLI> partner sends error: {text[:80]}')
                 self._w_error_end()
                 return
             if _OTHER_SEND_RE.match(text):
@@ -1451,8 +1452,8 @@ class BBSConnection:
                 #logger.debug(f"stat_identifier found!: {temp_stat_identifier}")
                 self._set_user_db_software_id()
                 if self._dest_stat_id.typ != 'BBS':
-                    BBS_LOG.error("Gegenstation ist keine BBS !")
-                    logger.error("Gegenstation ist keine BBS !")
+                    self._partner_warn('no_bbs', f"{self._dest_bbs_call}: the other station is no BBS "
+                                                 f"(SID type {self._dest_stat_id.typ}), forward ended")
                     self.e      = True
                     self._state = 21
                     return False
@@ -1532,6 +1533,12 @@ class BBSConnection:
 
     ########################################################
     #
+    def _partner_warn(self, cause: str, text: str):
+        """ R67 log levels (KOORDINATION go B1-B5): what the partner sends wrong is a WARNING, not our ERROR;
+            throttled per partner and cause, so a partner that keeps sending nonsense fills no log """
+        log_throttled(BBS_LOG, logging.WARNING, ('bbs_partner_data', str(self._dest_bbs_call), cause),
+                      self._logTag + text)
+
     def _parse_header(self, header_lines):
         logTag = self._logTag + 'RX-Header-Parser> '
         # self._rx_msg_header = self._bbs.get_fwd_headers()
@@ -1545,7 +1552,7 @@ class BBSConnection:
                 msg = parse_forward_header(el)
                 if not msg:
                     # Error
-                    BBS_LOG.error(logTag + f"Can't parse Header: msg: {msg} - Header-Line: {el}")
+                    self._partner_warn('header', f"RX-Header-Parser> Can't parse Header: {el[:80]!r}")
                     BBS_LOG.debug(logTag + f"Header-Lines: {header_lines}")
                     # pn_check += FWD_RESP_ERR
                     self._bbs.set_bbs_statistic(self._dest_bbs_call, 'mail_rx_error', 1)
@@ -1581,7 +1588,7 @@ class BBSConnection:
                         BBS_LOG.info(logTag + f"{k} : {val}")
                 return res_rej_tab
         if not bid:
-            BBS_LOG.error(logTag + f"No BID-MID found: msg: {msg} - Header-Line: {line}")
+            self._partner_warn('no_bid', f"RX-Header-Parser> No BID-MID found: Header-Line: {str(line)[:80]!r}")
             self._bbs.set_bbs_statistic(self._dest_bbs_call, 'mail_rx_error', 1)
             self._bbs.set_bbs_statistic(self._dest_bbs_call, 'mail_rx_rej', 1)
             return FWD_RESP_REJ

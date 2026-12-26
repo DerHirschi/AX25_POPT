@@ -3,6 +3,7 @@ TESTWACHE>BBS-3: address fields (sender, receiver, BBS) of a partner's forward p
 SEND_CMD) are printable ASCII without space, at most 40; else the proposal is refused (FBB: '-'/'R', W0RLI: NO).
 The L/LL lists show old stored rows with '?' instead of control bytes. Calls invented (MD<n>xxx).
 """
+import logging
 import unittest
 from unittest import mock
 
@@ -70,8 +71,9 @@ class TestParsers(unittest.TestCase):
             for _ in range(20):
                 bbs_fnc.parse_forward_header(BAD_FBB[0])
                 bbs_fnc.parse_forward_header('FB P short')
-        self.assertLessEqual(log.log.call_count, 1)
+        self.assertLessEqual(log.log.call_count, 2)        # R67 log levels B1: throttled per cause (here 2)
         self.assertEqual(log.error.call_count, 0)
+        self.assertTrue(all(c[0][0] == logging.WARNING for c in log.log.call_args_list))
         for call in log.log.call_args_list:
             self.assertLessEqual(len(call[0][1]), 200)
 
