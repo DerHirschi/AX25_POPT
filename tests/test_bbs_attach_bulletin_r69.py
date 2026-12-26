@@ -23,7 +23,8 @@ ROW = dict(from_call='MD1ABC', to_call='HAMNET', to_bbs='DEU', typ='B', zip=Fals
 
 def fake_bbs(cfg=None):
     bbs = mock.MagicMock()
-    bbs.get_pms_cfg.return_value = dict({'user': 'MD1BBS', 'regio': '#BLN.DEU.EU'}, **(cfg or {}))
+    # R69 BBS-168: bulletin files are off from the factory - the tests of the limits switch them on
+    bbs.get_pms_cfg.return_value = dict({'user': 'MD1BBS', 'regio': '#BLN.DEU.EU', 'attach_bl': True}, **(cfg or {}))
     mids = iter(range(100, 300))
     bbs.new_msg.side_effect = lambda struc: next(mids)
     bbs.add_local_msg_to_fwd_by_id.side_effect = lambda *a: True
@@ -70,7 +71,8 @@ class Send(Base):
     def test_range_of_the_settings(self):
         self.assertEqual(attach.bl_limit({'attach_bl_max_kb': 10 ** 6}, 'attach_bl_max_kb'), 512)
         self.assertEqual(attach.bl_limit({'attach_bl_max_parts': -3}, 'attach_bl_max_parts'), 1)
-        self.assertEqual(attach.bl_limit({}, 'attach_bl_day_max'), 3)
+        self.assertEqual(attach.bl_limit({'attach_bl': True}, 'attach_bl_day_max'), 3)
+        self.assertEqual(attach.bl_limit({}, 'attach_bl_day_max'), 0)          # R69 BBS-168: off from the factory
 
     def test_day_limit_per_sender_over_a_restart(self):
         bbs = fake_bbs()

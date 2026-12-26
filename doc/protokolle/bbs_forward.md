@@ -551,6 +551,12 @@ Sending a file:
 
 Bulletins with files (R69). A bulletin is copied to every box of its area, so it has its own limits:
 
+* the switch `attach_bl` (R69, KOORDINATION>BBS-168, user: off from the factory). Only `True` opens it; a config
+  without the key (older ones) is off. Off: the day limit counts as 0 (`bbs_7p_bl_day`, `compose_cfg`
+  `attach_types` `['P']`). Set up in the BBS settings, tab "Files (7PLUS)" (`guiBBS_Attach_Settings`,
+  `attach_model`), with the limits below; `bbs.cfg_apply` checks them (`bbs_cfg_check.check_attach`: booleans,
+  whole numbers in range - named, never cut silently);
+
 * one bulletin per part, each with its own BID, to `TOPIC @ DISTRIBUTOR`; it goes by the distributor to the BL
   partners like any own bulletin (`add_local_msg_to_fwd_by_id` without home BBS). No BL partner: part 1 is not
   queued, flag `DL`, `bbs_7p_no_route` (the NO ROUTE PN of an own bulletin as for any SB);
@@ -629,8 +635,8 @@ Trust: the sender is the From of the mail. Whoever writes a mail chooses it, so 
 comes from the global limits (spool, disk, files a day, the global repair budget); the limits per sender only
 keep one honest sender from taking all of it.
 
-ZIP: stored as it came. Unpacking only with `pms_cfg['attach_unzip'] is True` (default off; the setting comes
-with the GUI stage). Into the folder `<stem>_zip/` (taken: another unique folder). Refused, and the ZIP stays
+ZIP: stored as it came. Unpacking only with `pms_cfg['attach_unzip'] is True` (default off; set in the tab
+"Files (7PLUS)" of the BBS settings, R69). Into the folder `<stem>_zip/` (taken: another unique folder). Refused, and the ZIP stays
 packed, with the reason in the index and one WARNING:
 
 * not readable; more than 64 entries; an encrypted entry; a link entry;

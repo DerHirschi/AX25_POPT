@@ -134,7 +134,7 @@ class TestComposeCfg(unittest.TestCase):
         world = World(self)
         self.assertEqual(thaw(world.client.query('bbs.compose_cfg')),
                          {'user': 'MD1BBS', 'regio': '#HH.DEU.EU', 'home_bbs': ['MD3BBS.#NI.DEU.EU'],
-                          'attach_on': True, 'attach_types': ['P', 'B']})
+                          'attach_on': True, 'attach_types': ['P']})             # R69: bulletin files off
 
     def test_off(self):
         world = World(self)

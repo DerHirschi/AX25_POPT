@@ -24,6 +24,7 @@ import time
 import zipfile
 
 from cfg.logger_config import BBS_LOG
+from bbs.bbs_cfg_check import ATTACH_BL_LIMITS
 from fnc import sevenplus
 
 MAX_FILE = 512 * 1024                   # bytes per file in stage 1 (question 3: ~60 parts, hours at 1200 Bd)
@@ -54,17 +55,24 @@ RESULT_KEYS = (OK, EMPTY, TOO_BIG, NO_FILE, BULLETIN, NO_ROUTE, PARTIAL, FAILED,
 
 # Bulletins with files (R69): pms_cfg key -> (default, lowest, highest). A bulletin is copied to every box of its
 # area: kept well below the PN limits; day: files (sendings) per sender and local day, 0 = no bulletin files
-BL_LIMITS = {
-    'attach_bl_max_kb': (64, 1, MAX_FILE // 1024),
-    'attach_bl_max_parts': (8, 1, 64),
-    'attach_bl_day_max': (3, 0, 50),
-}
+BL_LIMITS = ATTACH_BL_LIMITS        # kept in bbs_cfg_check (pure, the settings window checks with it)
+BL_ON = 'attach_bl'             # R69 (KOORDINATION>BBS-168, user): the switch, off from the factory; a config
+                                # without it (older ones, a hand-written one) is off - no bulletin files at all
+UNZIP = 'attach_unzip'          # unpack received ZIP files (bbs_7plus_rx), off from the factory
 BL_DAY_FILE = 'bl_7plus_day.json'
 BL_DAY_SENDERS_MAX = 500
 
 
+def bl_on(pms_cfg) -> bool:
+    """ bulletins with files switched on by the sysop (only True, never a truthy value) """
+    return (pms_cfg or {}).get(BL_ON) is True
+
+
 def bl_limit(pms_cfg, key: str) -> int:
-    """ the sysop's value of a bulletin limit, the default if not set or not a number, kept in its range """
+    """ the sysop's value of a bulletin limit, the default if not set or not a number, kept in its range;
+        the day limit is 0 (no bulletin files) while the switch attach_bl is off """
+    if key == 'attach_bl_day_max' and not bl_on(pms_cfg):
+        return 0
     default, low, high = BL_LIMITS[key]
     value = (pms_cfg or {}).get(key, default)
     if isinstance(value, bool):

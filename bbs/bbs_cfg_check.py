@@ -282,7 +282,38 @@ def check_general(pms_cfg: dict) -> tuple:
             errors.append((field, 'bbs_err_list_entry', item))
     if pms.get('pn_auto_path', 1) not in (0, 1, 2):
         warnings.append(('pn_auto_path', 'bbs_warn_unknown_value', pms.get('pn_auto_path')))
+    errors += check_attach(pms)
     return errors, warnings
+
+
+ATTACH_BOOLS = ('attach_bl', 'attach_unzip')
+# Bulletins with files (R69): pms_cfg key -> (default, lowest, highest), used by bbs.bbs_attach (BL_LIMITS); here so
+# that the settings window checks without loading bbs_attach. 512 = bbs_attach.MAX_FILE // 1024 (a test keeps it)
+ATTACH_BL_LIMITS = {
+    'attach_bl_max_kb': (64, 1, 512),
+    'attach_bl_max_parts': (8, 1, 64),
+    'attach_bl_day_max': (3, 0, 50),
+}
+
+
+def check_attach(pms_cfg: dict) -> list:
+    """ -> errors of the 7PLUS file settings (R69, bbs_forward.md 3.9): the switches are booleans, the limits
+        whole numbers in the ranges of bbs_attach.BL_LIMITS. A key the config does not have is no error (its
+        default holds; attach_bl missing = off). """
+    pms = pms_cfg or {}
+    errors = []
+    for key in ATTACH_BOOLS:
+        if key in pms and not isinstance(pms[key], bool):
+            errors.append((key, 'mailsrv_err_bool', pms[key]))
+    for key, (_default, low, high) in ATTACH_BL_LIMITS.items():
+        if key not in pms:
+            continue
+        value = pms[key]
+        if isinstance(value, bool) or not isinstance(value, int):
+            errors.append((key, 'bbs_err_number', value))
+        elif not low <= value <= high:
+            errors.append((key, 'bbs_err_range', f'{value} ({low}-{high})'))
+    return errors
 
 
 # ---------------------------------------------------------------------- routing of a partner (BS4)

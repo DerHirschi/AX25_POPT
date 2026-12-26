@@ -65,7 +65,7 @@ class Estimate(unittest.TestCase):
 class Facade(unittest.TestCase):
     def setUp(self):
         self.world = World(self)
-        self.world.bbs.get_pms_cfg = lambda: {'attach_bl_max_kb': 10, 'attach_bl_day_max': 2}
+        self.world.bbs.get_pms_cfg = lambda: {'attach_bl': True, 'attach_bl_max_kb': 10, 'attach_bl_day_max': 2}
         self.client = LocalClient(self.world.core, role='operator')
 
     def q(self, name, **kw):
@@ -91,8 +91,11 @@ class Facade(unittest.TestCase):
     def test_compose_cfg_attach_types(self):
         got = self.q('bbs.compose_cfg')
         self.assertEqual((got['attach_on'], got['attach_types']), (True, ['P', 'B']))
-        self.world.bbs.get_pms_cfg = lambda: {'attach_bl_day_max': 0}                    # no bulletin files
+        self.world.bbs.get_pms_cfg = lambda: {'attach_bl': True, 'attach_bl_day_max': 0}  # no bulletin files
         self.assertEqual(self.q('bbs.compose_cfg')['attach_types'], ['P'])
+        for off in ({}, {'attach_bl': False, 'attach_bl_day_max': 5}, {'attach_bl': 1}):   # R69 BBS-168: off
+            self.world.bbs.get_pms_cfg = lambda cfg=off: cfg
+            self.assertEqual(self.q('bbs.compose_cfg')['attach_types'], ['P'], off)
         self.world.core.get_bbs = lambda: None
         got = self.q('bbs.compose_cfg')
         self.assertEqual((got['attach_on'], got['attach_types']), (False, []))

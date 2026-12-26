@@ -201,6 +201,12 @@ def getNew_BBS_cfg():
         local_theme     = ['TEST'],                     # Local Bulletin Theme
         local_dist      = ['LOCAL', 'LOKAL', 'HOME'],   # Local Distributor - Default ['<OWN-BBS-CALL>']
         web_bl_dist     = [],           # distributors web users may write bulletins to; empty = none (DEV-BBS)
+        # 7PLUS files (PRIO 88, bbs/bbs_attach.py; R69 KOORDINATION>BBS-168: bulletins with files off by default)
+        attach_bl       = False,        # bulletins with files at all
+        attach_bl_max_kb = 64,          # coded data of one sending, KB (1-512)
+        attach_bl_max_parts = 8,        # parts of one sending (1-64)
+        attach_bl_day_max = 3,          # sendings per sender and day (0-50)
+        attach_unzip    = False,        # unpack received ZIP files (bbs/bbs_7plus_rx.py)
         guest_sp_sysop  = False,        # a guest without login may send one SP to the sysop (DEV-BBS); default off
         udb_get_enabled = False,        # UDB GET: the public user DB as a file (PRIO 91 S3f, E8); default off
         fwd_balance_fail_h = 6,         # PN distribution (58d): a waiting PN moves on after this many hours (1-168)
