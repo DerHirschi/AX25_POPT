@@ -75,7 +75,7 @@ class WebSettings(SettingsTab):
             self._update_hints(area)
         self._sys_unavailable()
         self._sys_stage_a()
-        self._show_run_state(web_apply.read_status())
+        web_apply.read_status(self, self._status_came)
 
     # ------------------------------------------------------------------ build
     def _build_area(self, parent, area):
@@ -576,12 +576,20 @@ class WebSettings(SettingsTab):
             else:
                 show_state(label, state[0], self._get(state[1]).format(state[2]))
 
+    def _status_came(self, status):
+        """ the answer to web.status (web_apply.read_status), in a later Tk round: the page may be gone """
+        try:
+            if self.winfo_exists():
+                self._show_run_state(status)
+        except tk.TclError:             # the settings window closed before the answer: nothing to show
+            pass
+
     def _applied(self, _applied: bool):
         """ the core answered the save and web.apply (SECURITY>GUI-32; a failure is logged there and shown by the
         settings window): the state the web service reports now """
         try:
             if self.winfo_exists():
-                self._show_run_state(web_apply.read_status())
+                web_apply.read_status(self, self._status_came)
         except tk.TclError:             # window closed with OK meanwhile: the core applied anyway
             pass
 

@@ -356,21 +356,77 @@ class TestApplyAfterSave(unittest.TestCase):
         self.assertEqual(self.shown, [False])
 
 
-def core_reports_gui() -> bool:
-    """ web.service status() names the area gui (KOORDINATION: finding to DEV-Core, R67) """
+def started_service(test):
+    """ a real WebService with the area gui configured and switched off (CORE>GUI-41): start() takes the config,
+    an area that is off starts no listener - status() names gui with running False, problem 'off' """
     from web.service import WebService
-    return GUI_AREA in WebService().status()
+    svc = WebService(get_cfg=lambda: {GUI_AREA: {'enabled': False}})
+    svc.start()
+    test.addCleanup(svc.stop)
+    return svc
 
 
-@unittest.skipUnless(core_reports_gui(), 'web.service status() does not report the area gui yet (DEV-Core, R67)')
 class TestRealCoreState(unittest.TestCase):
-    """ once the core reports the listener: the page reads its real entry - no "state unknown" any more """
+    """ R67 (9f14dd737, c8646b58e): the core reports the listener - the page reads its real entry, no "state
+    unknown" any more; and the query web.status gives the same """
     def test_off_listener_is_no_unknown_state(self):
-        from web.service import WebService
-        status = WebService().status()
+        status = started_service(self).status()
         self.assertFalse(status[GUI_AREA]['running'])
         self.assertNotEqual(rm.run_state(status, True), ('wait', 'rgui_run_unknown', ''))
         self.assertIsNone(rm.run_state(status, False))
+
+    def test_query_web_status_names_the_area(self):
+        from core.ui_port import settings_port
+        svc = started_service(self)
+        with patch('web.service.get_web_service', return_value=svc):
+            status = settings_port._web_status(None)
+        self.assertIn(GUI_AREA, status)
+        self.assertNotEqual(rm.run_state(status, True), ('wait', 'rgui_run_unknown', ''))
+
+
+class _Owner:
+    ui_client = object()
+
+
+class TestReadStatus(unittest.TestCase):
+    """ KOORDINATION (R67, SKIZZE_WEB_APPLY_KERN): the state lines ask the core's web.status over query_async - no
+    web.service import with a client, no wait in the Tk thread (PRIO 98) """
+    def setUp(self):
+        from gui.guiMain import ui_access
+        from gui.settings import web_apply
+        self.wa, self.asked, self.shown = web_apply, [], []
+
+        def ask(owner, name, done, /, **args):
+            self.asked.append((name, done))
+            return 7
+        for target, kw in (('client_of', {'side_effect': lambda owner: getattr(owner, 'ui_client', None)}),
+                           ('core_query_async', {'side_effect': ask}),
+                           ('core_query', {'side_effect': AssertionError('waits in the Tk thread')})):
+            patcher = patch.object(ui_access, target, **kw)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def test_asks_the_core_without_waiting(self):
+        with patch('web.service.get_web_service', side_effect=AssertionError('read in this process')):
+            self.wa.read_status(_Owner(), self.shown.append)
+            self.assertEqual(self.shown, [])
+            self.assertEqual([n for n, _d in self.asked], ['web.status'])
+            from core.ui_port.plain import freeze
+            self.asked[0][1](True, '', freeze({GUI_AREA: {'running': True, 'address': ['192.0.2.1', 10094]}}))
+        self.assertEqual(self.shown, [{GUI_AREA: {'running': True, 'address': ['192.0.2.1', 10094]}}])
+        self.assertEqual(rm.run_state(self.shown[0], True), ('up', 'rgui_run_on', '192.0.2.1:10094'))
+
+    def test_no_answer_is_unknown(self):
+        self.wa.read_status(_Owner(), self.shown.append)
+        self.asked[0][1](False, 'timeout', None)
+        self.assertEqual(self.shown, [None])
+
+    def test_without_client_this_process(self):
+        svc = started_service(self)
+        with patch('web.service.get_web_service', return_value=svc):
+            self.wa.read_status(object(), self.shown.append)
+        self.assertEqual(self.asked, [])
+        self.assertIn(GUI_AREA, self.shown[0])
 
 
 class TestBothPagesInOneSave(TmpDataDirMixin, unittest.TestCase):

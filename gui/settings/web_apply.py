@@ -6,10 +6,14 @@ KOORDINATION (Security KANN): sent only once the core took the section web over 
 nothing (a restart drops the sessions for nothing). Two pages in one save send it once, and both lines show the
 state afterwards.
 
-The state line still reads web.service status() of this process (read only); a remote GUI needs a query of the
-core for it (finding to DEV-Core, with the area gui in status()). Tk-free.
+The state lines ask the core's query web.status (GUI>CORE-18, R67: status() of the web service with the area
+gui) over query_async - no wait in the Tk thread (PRIO 98); only a window without a client to the core (tests,
+the page on its own) reads web.service status() of this process. Tk-free.
 """
+from collections.abc import Mapping
+
 APPLY = 'web.apply'
+STATUS = 'web.status'
 AREA = 'web'                    # config area of set_web_cfg (cfg.set answers per area)
 _WAITERS = '_web_apply_waiters'
 
@@ -45,7 +49,25 @@ def apply_after_save(tx, owner, shown):
     tx.on_done(saved)
 
 
-def read_status():
+def read_status(win, shown):
+    """ shown(status) in the Tk thread: the core's web.status (a plain copy; None: no web service, refused or no
+    answer). Over query_async, else query_then; status() of this process only without a client to the core """
+    from core.ui_port.plain import thaw
+    from gui.guiMain import ui_access
+    from gui.settings import core_link
+
+    def done(ok, _error, answer):
+        shown(thaw(answer) if ok and isinstance(answer, Mapping) else None)
+    owner = core_link.owner_of(win)
+    if owner is None or ui_access.client_of(owner) is None:
+        shown(local_status())
+        return
+    if ui_access.core_query_async(owner, STATUS, done) or core_link.query_then(win, STATUS, done):
+        return
+    shown(None)                         # refused (role, origin net): the state is unknown here
+
+
+def local_status():
     """ status() of the web service in this process, None without one """
     try:
         from web.service import get_web_service

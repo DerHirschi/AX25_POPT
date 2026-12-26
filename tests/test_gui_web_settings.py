@@ -496,7 +496,8 @@ class TestTab(TmpDataDirMixin, unittest.TestCase):
         status = {'bbs': {'running': True, 'address': ['127.0.0.1', 10093]}, 'sys': {'running': False,
                                                                                     'problem': 'off'}}
         self.tab._vars['bbs']['enabled'].set(True)
-        with patch('gui.settings.web_apply.read_status', return_value=status), self.assertLogs('PoPT', 'WARNING'):
+        came = patch('gui.settings.web_apply.read_status', side_effect=lambda _win, shown: shown(status))
+        with came, self.assertLogs('PoPT', 'WARNING'):
             self.assertTrue(self.tab.save_config())
         self.assertIn('127.0.0.1:10093', self.tab._run_labels['bbs'].cget('text'))
         self.assertEqual(self.tab._run_labels['sys'].cget('text'), '')

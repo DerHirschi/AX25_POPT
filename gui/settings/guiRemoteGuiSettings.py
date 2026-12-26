@@ -75,7 +75,7 @@ class RemoteGuiSettings(SettingsTab):
         self._userdb_btn.pack(side='top', anchor='w', pady=(4, 2))
 
         self._update_hints()
-        self._show_run_state(web_apply.read_status())
+        web_apply.read_status(self, self._status_came)
 
     # ------------------------------------------------------------------ build
     def _build_field(self, frame, key, typ, label_key, row) -> int:
@@ -147,11 +147,19 @@ class RemoteGuiSettings(SettingsTab):
         tag, key, arg = state
         show_state(self._run, tag, self._get(key).format(arg) if arg else self._get(key))
 
+    def _status_came(self, status):
+        """ the answer to web.status (web_apply.read_status), in a later Tk round: the page may be gone """
+        try:
+            if self.winfo_exists():
+                self._show_run_state(status)
+        except tk.TclError:             # the settings window closed before the answer: nothing to show
+            pass
+
     def _applied(self, _applied: bool):
         """ the core answered the save and web.apply (SECURITY>GUI-32; a failure is logged there) """
         try:
             if self.winfo_exists():
-                self._show_run_state(web_apply.read_status())
+                web_apply.read_status(self, self._status_came)
         except tk.TclError:             # closed with OK meanwhile: the core applied anyway
             pass
 
