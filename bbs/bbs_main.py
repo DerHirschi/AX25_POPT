@@ -1679,15 +1679,18 @@ class BBS:
             return self._submit_res(True, mid=mid, queued=True, size=len(body))
         ret = self.add_cli_msg_to_fwd_by_id(mid)
         if ret is None:
+            if self._was_bl_no_route(mid):      # logged (WARNING) and told once a day (A3); the answer as before
+                return self._submit_res(False, mid=mid, text_key='bbs_err_fwd', no_route=True)
             BBS_LOG.error(self._logTag + f'submit: mail {mid} not given to the forward')
             return self._submit_res(False, mid=mid, text_key='bbs_err_fwd')
         bid, fwd_bbs = ret
         return self._submit_res(True, mid=mid, bid=bid, fwd_bbs=list(fwd_bbs), size=len(body))
 
     @staticmethod
-    def _submit_res(ok, mid=None, bid='', fwd_bbs=(), queued=False, text_key='', args=(), size=0) -> dict:
+    def _submit_res(ok, mid=None, bid='', fwd_bbs=(), queued=False, text_key='', args=(), size=0,
+                    no_route=False) -> dict:
         return dict(ok=ok, mid=mid, bid=bid, fwd_bbs=list(fwd_bbs), queued=queued, text_key=text_key,
-                    args=tuple(args), size=size)
+                    args=tuple(args), size=size, no_route=no_route)
 
     def _user_msg_task(self):
         if not getattr(self, '_user_msg_q', None):
@@ -1695,7 +1698,7 @@ class BBS:
         with self._user_msg_lock:
             todo, self._user_msg_q[:] = list(self._user_msg_q), []
         for mid in todo:
-            if self.add_cli_msg_to_fwd_by_id(mid) is None:
+            if self.add_cli_msg_to_fwd_by_id(mid) is None and not self._was_bl_no_route(mid):
                 BBS_LOG.error(self._logTag + f'Web mail {mid}: not given to the forward')
 
     def _user_lang(self, call: str) -> str:
@@ -2082,9 +2085,7 @@ class BBS:
         if msg_typ == 'B':
             fwd_bbs_list: list = self._get_fwd_bbs_bl(msg=new_msg)
             if not fwd_bbs_list:
-                # BBS_LOG.error(log_tag + "Error no BBS to FWD: add_msg_to_fwd_by_id BL")
-                BBS_LOG.error(log_tag + f"Msg: {mid}: No BBS to FWD - BL")
-                self.send_sysop_msg(spn('bbs_spn_t_no_route'), spn('bbs_spn_no_route_short', mid, 'BL'))
+                self._bl_no_route(log_tag, mid, new_msg)
                 return False
             BBS_LOG.info(log_tag + f"Msg: {mid}  BL FWD to {fwd_bbs_list}")
             self._db.bbs_insert_msg_fm_fwd(msg_struc=new_msg)
@@ -2102,6 +2103,29 @@ class BBS:
 
         BBS_LOG.error(log_tag + f"Error no BBS msgType: {msg_typ} - add_msg_to_fwd_by_id")
         return False
+
+    BL_NO_ROUTE_MIDS_MAX = 50
+
+    def _bl_no_route(self, log_tag: str, mid, msg: dict):
+        """ R67 log levels (KOORDINATION go A3): no BL partner takes this own bulletin - a WARNING (throttled per
+            distributor), the sysop PN once per distributor and day (bbs_bl_no_route, over a restart). The mid is
+            noted so the callers do not log the same as an ERROR again. """
+        from bbs.bbs_bl_no_route import NoRouteNotes, distributor
+        key = distributor(msg)
+        log_throttled(BBS_LOG, logging.WARNING, ('bbs_bl_no_route', key),
+                      log_tag + f"Msg: {mid}: No BBS to FWD - BL @ {key}")
+        mids = self.__dict__.setdefault('_bl_no_route_mids', [])
+        mids.append(mid)
+        del mids[:-self.BL_NO_ROUTE_MIDS_MAX]
+        notes = self.__dict__.get('_bl_no_route_notes')
+        if notes is None:
+            from cfg.constant import CFG_bbs_data_path
+            notes = self._bl_no_route_notes = NoRouteNotes(CFG_bbs_data_path)
+        if notes.first_today(key):
+            self.send_sysop_msg(spn('bbs_spn_t_no_route'), spn('bbs_spn_no_route_short', mid, f'BL @ {key}'))
+
+    def _was_bl_no_route(self, mid) -> bool:
+        return mid in self.__dict__.get('_bl_no_route_mids', ())
 
     def add_cli_msg_to_fwd_by_id(self, mid: int, cc_check=True):
         log_tag   = self._logTag + 'Forward Check - BOX-CLI> '
@@ -2157,8 +2181,7 @@ class BBS:
         if msg_typ == 'B':
             fwd_bbs_list: list = self._get_fwd_bbs_bl(msg=new_msg)
             if not fwd_bbs_list:
-                BBS_LOG.error(log_tag + f"Msg: {mid}: No BBS to FWD - BL")
-                self.send_sysop_msg(spn('bbs_spn_t_no_route'), spn('bbs_spn_no_route_short', mid, 'BL'))
+                self._bl_no_route(log_tag, mid, new_msg)
                 return None
             BBS_LOG.info(log_tag + f"Msg: {mid}  BL FWD to {fwd_bbs_list}")
             self._db.bbs_insert_msg_fm_fwd(msg_struc=new_msg)
@@ -2289,7 +2312,8 @@ class BBS:
                 fwd_bbs_call = self._get_fwd_bbs_pn(msg=msg)
                 if not fwd_bbs_call:
                     if fwd_bbs_call is not None:
-                        BBS_LOG.error(log_tag + f"Msg: {msg_id} - {bid}: No BBS to FWD - PN")
+                        # R67 log levels (A2): mostly a typing error of the address; the lookup logged why
+                        BBS_LOG.warning(log_tag + f"Msg: {msg_id} - {bid}: No BBS to FWD - PN")
                         self.send_sysop_msg(spn('bbs_spn_t_no_route'), spn(
                             'bbs_spn_no_route', msg_id, 'P', bid,
                             f"{msg.get('receiver', '')}@{msg.get('recipient_bbs', '')}", msg.get('subject', '')))

@@ -889,8 +889,13 @@ class BoxCLI(DefaultCLI):
             # PRIO 90: the charset the user typed in - the mail footer's cs digit (KOORDINATION R64)
             res = self._bbs.submit_prepared(self._out_msg, sync=True, enc=str(self._encoding[0] or ''))
             if not res['ok']:
-                logger.error(self._logTag + f"_s8: {res['text_key']} mid {res['mid']}")
-                BBS_LOG.error(self._logTag + f"_s8: {res['text_key']} mid {res['mid']}")
+                # R67 log levels (KOORDINATION go A1): a refused text is the user's input - one WARNING; only a
+                # store or forward failure of the box is an ERROR. One line, not one in each log.
+                # A3: a bulletin no BL partner takes is logged by the box already (one throttled WARNING)
+                own_fault = res['text_key'] in ('bbs_err_store', 'bbs_err_fwd')
+                if not res.get('no_route'):
+                    BBS_LOG.log(logging.ERROR if own_fault else logging.WARNING,
+                                self._logTag + f"_s8: {self._to_call}: {res['text_key']} mid {res['mid']}")
                 self._out_msg = GET_MSG_STRUC()
                 self._send_msg_state = 0
                 self.change_cli_state(1)
