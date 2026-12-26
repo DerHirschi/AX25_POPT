@@ -455,7 +455,10 @@ class AuditTest(F.WorldCase):
 
     def test_allow_plain_and_cfg_set(self):
         """ item 44 / 31: allow_plain on/off has its own entry; cfg_set with key names only """
+        old = (getattr(self.w, 'cfg', None) or F.pop3_cfg()).get('port')
         new_port = F.free_port()
+        while new_port == old:          # free_port may give the configured port: then nothing changes (flake)
+            new_port = F.free_port()
         F.facade_call(self.w, 'bbs.mailsrv_apply', changes={'allow_plain': True, 'port': new_port})
         F.facade_call(self.w, 'bbs.mailsrv_apply', changes={'allow_plain': False})
         plain = self._audits('allow_plain')
