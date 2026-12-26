@@ -254,7 +254,7 @@ class GuiApi:
             self._report(ip, 'login_fail', call=brake_call)
             self._audit('login_fail', call=brake_call, ip=ip, why=why if why in WHY else 'bad_pw')
             raise AuthFailed(LOGIN_FAILED)
-        if not self.store.free():
+        if not self.store.free(call):
             self._audit('login_fail', call=call, ip=ip, why='full')
             raise Refused('too many remote GUIs logged in')
         session = NetSession(self.core, role, account=call)

@@ -20,6 +20,8 @@ Vier Wege: `login`, `query`, `call` und `events` (Long-Poll, Bündel alle 250 ms
 sind die JSON-Drahtform aus `core/ui_port/wire.py`; Fehler kommen als `{"error": <Klasse>, "msg": <Text>}`.
 
 - Anmeldung mit Rufzeichen und GUI-Passwort (`check_gui_login`); Rolle admin, operator oder viewer aus der UserDB.
+- Höchstens eine Anmeldung je Rufzeichen (R68, Security S4): eine neue Anmeldung desselben Rufzeichens beendet die
+  alte (`replaced`). Ein Konto belegt so nie mehr als einen der `max_gui`-Plätze.
 - Das Token (256 Bit) gilt nur auf der Verbindung, auf der es ausgegeben wurde; die Ereignis-Verbindung bindet sich
   mit einem Einmal-Ticket. Nie in einer URL, nie im Log, nie auf der Platte der GUI.
 - Über das Netz gilt nie „lokal“, auch nicht über Loopback oder einen SSH-Tunnel. Was nur lokal ist, steht in einer
@@ -169,6 +171,11 @@ Example values in this file: server 192.0.2.10 port 10093, calls MD1xxx.
   3 failures per account and hour, then the account waits whatever the address, with a Security notice the first
   time. The answer to a failed login is always the same
   (`AuthFailed`, 401), whatever the reason.
+- At most one login per call (R68, SECURITY>KOORDINATION-405 S4, decided by DEV-Koordination): a successful login
+  of a call that is logged in already ends the old login (`session_end`, why `replaced`; its control connection is
+  then closed like after a logout, without a `slow_client` report). `max_gui` counts the other calls only, so one
+  account, also with a stolen viewer password, never holds more than one place. The old login ends only when the
+  new one is in place (password, role, account and lock checked); a failed login never ends it.
 - The core registers the client (`clients.registry(core).register('net', role)`); `client_id` is issued by the
   core, never chosen by the client (M2). One `NetSession` per login.
 - The password is never written to a log, never kept by the core after the check and never stored by the GUI
@@ -185,7 +192,7 @@ Example values in this file: server 192.0.2.10 port 10093, calls MD1xxx.
   with a ticket (§4.3).
 - Lifetime: invalid after `idle_s` (900 s) without a request, after `max_s` (12 h) in any case, and at once on
   `logout`, when the **control** connection closes (a broken event connection does not end it: a new ticket, §4.3), on a password or role change of the account, when the account is switched
-  off, when "remote off" is set and when the core restarts (tokens live in memory only). A client then logs in again
+  off, when the same call logs in again (`replaced`, §4.1), when "remote off" is set and when the core restarts (tokens live in memory only). A client then logs in again
   (§6.5).
 
 ### 4.3 The event connection: `POST /gui/v1/events/attach`
