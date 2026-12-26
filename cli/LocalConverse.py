@@ -606,11 +606,24 @@ class LocalConverse:
             logger.debug(f"Converse: converse station not checked: {ex}")
         return ''
 
+    def _call_unproven(self, connection) -> bool:
+        """ KOORDINATION>CORE-113 (Security-382): the call is a node's word only (a 'connected/reconnected to'
+        line, a local link of a claimed call): never a host partner in the name of another station. Logged
+        once per link. call_unproven is a property (bool) on AX25Conn and LocalLinkSession """
+        if getattr(connection, 'call_unproven', False) is not True:
+            return False
+        call = str(getattr(connection, 'to_call_str', '') or '')
+        self._log_once('unproven', f'{call} {id(connection)}', logging.WARNING,
+                       f"Converse: {call} is a host partner, but the call is unproven (a node's line): handled "
+                       f"as a user")
+        return True
+
     def is_host_partner(self, connection) -> bool:
         from UserDB.rights_manager import fixed_rights_level
         if fixed_rights_level(connection):
             return False        # L3: never for a telnet guest
-        return self._host_enabled and self._match_incoming(connection) is not None
+        return self._host_enabled and self._match_incoming(connection) is not None \
+            and not self._call_unproven(connection)
 
     def _match_incoming(self, connection):
         """ The partner of an incoming connection, only over its configured way (review R21):
@@ -643,6 +656,8 @@ class LocalConverse:
         p = self._match_incoming(connection)
         if p is None:
             return False
+        if self._call_unproven(connection):
+            return False        # a user, never the partner's host link (CORE-113)
         if p.held:
             # held by the sysop (converse window): neither a host link nor a user with its call
             logger.info(f"Converse: incoming host link from {p.name} refused: held by the sysop")
