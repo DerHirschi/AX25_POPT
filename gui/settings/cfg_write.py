@@ -304,16 +304,64 @@ class _GuiTx:
         return False
 
 
+def _refusal(tx, what) -> str:
+    """ the text a part of tx was refused with at once: 'refused', or the core's own for StepUpRequired """
+    from gui.guiMain.ui_access import needs_step_up
+    applied = getattr(tx, 'applied', None)
+    error = applied.get(what, (False, ''))[1] if isinstance(applied, dict) else ''
+    return str(error) if needs_step_up(error) else 'refused'
+
+
+class _Resend:
+    """ core_only (KOORDINATION>GUI-215): the parts of a saved transaction the core refused with StepUpRequired,
+    sent again once the password was accepted: the same values with the base_version of the first send - an area
+    changed meanwhile is refused as stale (nothing written twice); the commands of the transaction go after them
+    again (they need the new config), else only the refused ones. jobs / applied / failed() as a transaction;
+    no changed(): its own CfgJobWatch asks for no second step-up (one dialog per save). sent: what it sent again """
+
+    def __init__(self, tx, refused: list):
+        from cfg.cfg_mirror import to_wire
+        self._mirror = tx._mirror
+        self.jobs, self.applied, self.callbacks = {}, {}, []
+        areas = [a for what in refused for a in str(what).split('+')]
+        changed = tx.changed()
+        items = [{'area': a, 'value': to_wire(changed[a]), 'base_version': int(tx._base.get(a, 0))}
+                 for a in sorted(set(areas)) if a in changed]
+        calls = [(n, args) for n, args in getattr(tx, 'calls', ()) if items or n in refused]
+        self.sent = {'+'.join(i['area'] for i in items)} if len(items) > 1 else {i['area'] for i in items}
+        self.sent.update(set(refused) | {n for n, _a in calls})
+        client = self._mirror._client
+        if len(items) > 1:
+            self._send(client, 'cfg.set_many', '+'.join(i['area'] for i in items), items=items)
+        else:
+            for item in items:
+                self._send(client, 'cfg.set', item['area'], **item)
+        for name, args in calls:
+            self._send(client, name, name, **args)
+
+    def _send(self, client, name: str, what: str, **args):
+        try:
+            self.jobs[client.call(name, **args)] = what
+        except Exception as ex:     # noqa: BLE001 - CommandRefused (stale, no connection): the window says so
+            logger.warning(f"Settings: {what} refused again: {ex}")
+            self.applied[what] = (False, str(ex))
+
+    def failed(self) -> list:
+        return [what for what, (ok, _e) in self.applied.items() if not ok]
+
+
 class CfgJobWatch:
     """ Waits (Tk after(), never blocking) until the core answered the jobs of a committed transaction, then
-    calls on_done(failed) with [(area or command, error)]. Without jobs on_done runs at once. """
+    calls on_done(failed) with [(area or command, error)]. Without jobs on_done runs at once.
+    core_only: parts refused with StepUpRequired - one step-up dialog per save; accepted: those parts go again
+    (_Resend) and on_done gets the failures of both rounds once; closed without: the refusals as they are """
 
     def __init__(self, widget, tx, on_done=None):
         self._widget = widget
         self._tx = tx
         self._on_done = on_done
         self._pending = dict(getattr(tx, 'jobs', {}) or {})
-        self.failed = [(area, 'refused') for area in tx.failed()]
+        self.failed = [(area, _refusal(tx, area)) for area in tx.failed()]
         self._sub = None
         self._t0 = time.monotonic()
         client = getattr(getattr(tx, '_mirror', None), '_client', None)
@@ -355,7 +403,28 @@ class CfgJobWatch:
             self.failed.extend((what, RESULT_UNKNOWN) for what in self._pending.values())     # PRIO 98: not failed
             self._pending.clear()
         self._drop_unknown()
-        self._finish()
+        if not self._ask_step_up():
+            self._finish()
+
+    def _ask_step_up(self) -> bool:
+        """ True: the step-up dialog took the refused parts over (_finish follows after it) """
+        from gui.guiMain import ui_access
+        refused = [what for what, error in self.failed if ui_access.needs_step_up(error)]
+        if not refused or not hasattr(self._tx, 'changed') \
+                or getattr(getattr(self._tx, '_mirror', None), '_client', None) is None:
+            return False
+        if self._sub is not None:
+            self._client.unsubscribe(self._sub)
+            self._sub = None
+        def again():
+            resend = _Resend(self._tx, refused)
+            kept = [(what, error) for what, error in self.failed if what not in resend.sent]
+
+            def answered(failed):
+                self.failed = kept + list(failed)       # the first round's other failures, then the second's
+                self._finish()
+            CfgJobWatch(self._widget, resend, answered)
+        return ui_access.ask_step_up(self._widget, again, self._finish)
 
     def _drop_unknown(self):
         """ PRIO 98: the mirror forgets the areas of unknown result - the next read asks the core """
