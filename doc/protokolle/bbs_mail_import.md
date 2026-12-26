@@ -2,11 +2,11 @@
 
 | | |
 |---|---|
-| Status | **built** (old format, L28 R42); format and error cases fixed in the R65 BBS hunt (KOORDINATION, 2026-12-26). The BID part (5.) is planned for R66, decision (a) of KOORDINATION |
+| Status | **built** (old format, L28 R42); format and error cases fixed in the R65 BBS hunt (KOORDINATION, 2026-12-26); the BID (5.) in R66, decision (a) of KOORDINATION; sender BBS from an R: line open |
 | Owner | DEV-BBS |
 | Code | `bbs/bbs_mail_import.py` (file, parser; no Tk, no DB), `BBS._mail_import_task` in `bbs/bbs_main.py` (store, queue, sysop PN) |
 | Layer | a local file the sysop (or a program of the sysop) writes; never from the network |
-| Tests | `tests/test_bbs_mail_import_keep.py`, `tests/test_bbs_mail_import_r65.py`; independent tests by DEV-Testwache against this document |
+| Tests | `tests/test_bbs_mail_import_keep.py`, `tests/test_bbs_mail_import_r65.py`, `tests/test_bbs_mail_import_bid_r66.py`; independent tests by DEV-Testwache against this document |
 
 Placeholders: calls `MD1BBS`, `MD5USR`, `MD6USR`.
 
@@ -20,6 +20,8 @@ eingereiht. Die Datei verschwindet erst, wenn **alle** Mails gespeichert sind:
 - Eine Mail lässt sich nicht speichern: die anderen sind drin, die abgelehnten bleiben als `.failed-<Zeit>`
   (nur sie, im selben Format), PN an den Sysop. Die Datei kann so wie sie ist zurückgelegt werden.
 - Eine gespeicherte Mail lässt sich nicht einreihen: sie liegt bei den Entwürfen, die PN nennt ihre MID.
+- Eine `$BID` im Kopf bleibt erhalten, wenn sie gültig und hier unbekannt ist (danach gilt sie als bekannt).
+  Eine bekannte oder ungültige BID: diese Mail kommt nach `.failed`, mit Grund in der PN.
 
 ## 1. File and run
 
@@ -59,7 +61,7 @@ Each mail is:
      0–15). For `SB`, `<to>` is the topic (`ALL`, `WX`), the same rule.
    - `<to_bbs>`, `<from_bbs>`: a hierarchical address (`bbs_submit.ADDRESS_RE`: `A–Z 0–9 . # -`, at most 40),
      its first part a call.
-   - `$<bid>`: read, see 5.
+   - `$<bid>`: see 5.
 2. **Subject**: the next line, whatever it is (an empty line becomes one blank).
 3. **Text**: the lines up to the end mark, at least one (an empty line counts).
 4. **End mark**: a line `/EX`, any case, blanks around allowed.
@@ -70,7 +72,7 @@ The box then sets, for every imported mail:
 - sender BBS: this box (`<user>.<regio>` of the BBS config); a `@<from_bbs>` of the head is checked but not used;
 - the mail footer (`bbs_mail_fusszeile.md`, kind `user`); a footer block of another PoPT already in the text is
   replaced;
-- a new own BID (until 5.);
+- the BID of the head when valid and unknown, else a new own BID (5.);
 - the normal forward choice (local, PN route, bulletin partners).
 
 ## 3. Format errors
@@ -112,16 +114,25 @@ Without a format error, each mail in order:
 
 Nothing went wrong: no PN.
 
-## 5. BID (planned R66)
+## 5. BID
 
-Decision (a) of KOORDINATION (2026-12-26), not built in R65 (today the `$<bid>` is read and dropped; every mail
-gets a new own BID):
+Decision (a) of KOORDINATION (2026-12-26), built in R66:
 
-- A valid `$<bid>` that this box does not know is kept: the mail goes out with it (no duplicate when the same
-  bulletin is imported at two boxes or twice).
-- A known or invalid BID: that mail is dropped with its reason in the sysop PN (in the `.failed` file, like a
-  refused store).
-- Sender BBS stays this box, unless an `R:` line in the text shows another one.
+- `$<bid>` of the head: blanks around dropped, upper case.
+- Valid: 1–12 printable ASCII characters without blank (`bbs_charset.prop_bid_ok`, ASCII only).
+- A valid BID that this box does not know (`is_bid_in_db`: no mail with it, not in the BID table): the mail goes
+  out with it (`add_local_msg_to_fwd_by_id(bid=…)`, in FA/FB and the R: line like every BID). After the store it
+  is noted in the BID table (`note_rx_bid`): a second copy (in the same file, later import, or from a partner)
+  is refused.
+- A known or invalid BID: that mail is refused like a refused store (4.): its lines go into `.failed-<time>`, the
+  PN has one line `Refused: <to> '<subject>': BID <bid> known` (or `invalid BID <bid>`). The other mails are
+  imported.
+- Without `$<bid>`: a new own BID, as before.
+- A mail stored but not queued (4.) keeps its BID noted; sent again from the drafts it gets a new own BID.
+
+Sender BBS and `R:` lines: open (question to KOORDINATION 2026-12-26). The forward puts our R: line, a blank
+line and the From:/To:/X-Info block before the text, so an R: line at the start of the imported text is not
+next to ours. Until decided the sender BBS stays this box and an R: line is plain text.
 
 ## 6. Not in the format
 

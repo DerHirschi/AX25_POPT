@@ -37,7 +37,7 @@ from bbs import bbs_empty_at
 from bbs.bbs_hold import BBSHold
 from bbs.bbs_trash import BBSMailTrash
 # from bbs.bbs_email_server import BBSMailServer
-from bbs.bbs_charset import subject_to_bytes
+from bbs.bbs_charset import subject_to_bytes, prop_bid_ok, display_addr
 from bbs.bbs_fnc import generate_sid, spilt_regio, build_msg_header, get_pathlist_fm_header, encode_fa_header, build_fwd_proposal, \
     join_fwd_header_text, guard_text_eom, split_fwd_message, crlf_lines
 from bbs.bbs_fwd_connection import BBSConnection
@@ -1928,8 +1928,20 @@ class BBS:
         """ the mail import file (doc/protokolle/bbs_mail_import.md): each mail stored, then queued; the file goes
             only when all are stored. A format error, a refused store or a mail not queued: a PN to the sysop """
         log_tag   = self._logTag + 'Mail Import Task> '
+        refused = []
 
         def store(mail):
+            # R66 Fund 4 (a): a valid BID this box does not know goes out with the mail (no duplicate in the net);
+            # a known or invalid one: the mail is refused (into '.failed', the reason in the PN)
+            bid = str(mail.get('bid') or '').strip().upper()
+            if bid and not (bid.isascii() and prop_bid_ok(bid)):
+                refused.append(f"{mail.get('receiver', '')} '{mail.get('subject', '')[:30]}': invalid BID "
+                               f"{display_addr(bid)[:20]}")
+                return 0
+            if bid and self.is_bid_in_db(bid) != FWD_RESP_OK:
+                refused.append(f"{mail.get('receiver', '')} '{mail.get('subject', '')[:30]}': BID {bid} known")
+                return 0
+            mail['bid'] = bid
             mail['sender_bbs'] = self._pms_cfg.get('user', '') + f".{self._pms_cfg.get('regio', '')}"
             BBS_LOG.info(log_tag + f"Import Mail: {format_number(mail.get('message_size', 0))} Bytes")
             BBS_LOG.info(log_tag + f"  From: {mail.get('sender', '')}")
@@ -1937,7 +1949,10 @@ class BBS:
             BBS_LOG.info(log_tag + f"  Subj: {mail.get('subject', '')[:20]}..")
             BBS_LOG.info(log_tag + f"  Typ : {mail.get('message_type', '')}")
             BBS_LOG.info(log_tag + f"  BID : {mail.get('bid', '')}")
-            return self.new_own_msg(mail, 'user')     # PRIO 90: a block of another PoPT in the file is replaced
+            mid = self.new_own_msg(mail, 'user')     # PRIO 90: a block of another PoPT in the file is replaced
+            if mid and bid:
+                self.note_rx_bid(bid, mid)      # known from now: a second copy (file, partner) is refused
+            return mid
 
         taken = take_mail_import(store)
         if taken.bad_file:
@@ -1947,12 +1962,14 @@ class BBS:
                                                 f"File kept: {taken.bad_file}\r"
                                                 "Every mail needs SP/SB line, subject, text and /EX.\r")
         # BBS hunt R65: a mail the DB refused (mid 0) is never queued; it stays in the '.failed' file
-        not_queued = [mail['mid'] for mail in taken.mails if not self.add_local_msg_to_fwd_by_id(mid=mail['mid'])]
+        not_queued = [mail['mid'] for mail in taken.mails
+                      if not self.add_local_msg_to_fwd_by_id(mid=mail['mid'], bid=mail.get('bid', ''))]
         if taken.failed_file or not_queued:
             text = "*** Mail import: not every mail went out ***\r"
             if taken.failed_file:
                 text += (f"{taken.failed} mail(s) not stored, kept: {taken.failed_file}\r"
                          f"{len(taken.mails)} other mail(s) stored; put the file back to import the rest.\r")
+                text += ''.join(f"Refused: {why}\r" for why in refused)
             if not_queued:
                 text += f"Stored, but not queued (in the drafts): MID {', '.join(str(mid) for mid in not_queued)}\r"
             self.send_sysop_msg('IMPORT ERROR', text)

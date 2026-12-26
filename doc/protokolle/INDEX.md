@@ -107,7 +107,7 @@ Converse TCP, station identification and `//` commands, MCast, games.
 | – | BBS forward negotiation FWDNEG (PRIO 58e) | `bbs/bbs_fwdneg.py`, `bbs/bbs_fwdneg_link.py`, side B in `cli/cli_frontends/cliBOX.py` | `bbs_fwdneg.md` | built R42 (security review passed), login challenge R44; keys `fwdneg_accept`, `fwdneg_send_path`, `fwdneg_block` | DEV-BBS |
 | – | BBS mail footer ("generated with PoPT", machine line `PoPT: v=1`; PRIO 90) | `bbs/bbs_mail_footer.py`, `bbs/bbs_footer_out.py`, `cfg/pms_footer_cfg.py`, `UserDB/userdb_mail_hint.py` | `bbs_mail_fusszeile.md` | built R64, settings R65; decisions E1–E13; tests by DEV-Testwache (9.2) | DEV-BBS |
 | – | BBS POP3 server (personal mail, RFC 1939; N158) | `bbs/mail_server/` (R57) | `bbs_pop3.md` | built R57 (2.127.75): review DEV-Security (SECURITY-278), independent tests DEV-Testwache; mail password only over Telnet+TLS, local or sysop (N159/N160) | DEV-BBS |
-| – | BBS mail import file (`import.poxt`: SP/SB line, subject, text, /EX) | `bbs/bbs_mail_import.py` | `bbs_mail_import.md` | built (L28 R42), format and error cases fixed R65 (BBS hunt); BID kept: planned R66; independent tests DEV-Testwache | DEV-BBS |
+| – | BBS mail import file (`import.poxt`: SP/SB line, subject, text, /EX) | `bbs/bbs_mail_import.py` | `bbs_mail_import.md` | built (L28 R42), format and error cases fixed R65 (BBS hunt); BID kept R66; independent tests DEV-Testwache | DEV-BBS |
 | – | BBS NNTP server (bulletins, RFC 3977; N158) | `bbs/mail_server/` (R58) | `bbs_nntp.md` | V1 built R58, read only (N164), one group per rubric, no anonymous reading, no NEWNEWS; spec review DEV-Security (SECURITY-280/281), independent tests DEV-Testwache (TESTWACHE-77); posting later as an own step | DEV-BBS |
 
 ## 3. Procedure

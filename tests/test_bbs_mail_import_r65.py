@@ -88,13 +88,13 @@ class TestStoreFirst(Base):
         box._logTag = 't: '
         box._pms_cfg = {'user': 'MD1BBS', 'regio': '#TEST.DEU.EU'}
         box.send_sysop_msg = mock.Mock()
-        box.add_local_msg_to_fwd_by_id = mock.Mock(side_effect=lambda mid: mid != 43)
+        box.add_local_msg_to_fwd_by_id = mock.Mock(side_effect=lambda mid, bid='': mid != 43)
         mids = iter((41, 0, 43))
         box.new_own_msg = mock.Mock(side_effect=lambda mail, kind: next(mids))
         self.write(ONE + TWO + THREE)
         with mock.patch.object(bbs_main, 'take_mail_import', lambda store: imp.take_mail_import(store, self.file)):
             box._mail_import_task()
-        self.assertEqual(box.add_local_msg_to_fwd_by_id.call_args_list, [mock.call(mid=41), mock.call(mid=43)])
+        self.assertEqual(box.add_local_msg_to_fwd_by_id.call_args_list, [mock.call(mid=41, bid=''), mock.call(mid=43, bid='')])
         self.assertEqual(box.new_own_msg.call_args_list[0][0][0]['sender_bbs'], 'MD1BBS.#TEST.DEU.EU')
         [(topic, text)] = [c[0] for c in box.send_sysop_msg.call_args_list]
         self.assertEqual(topic, 'IMPORT ERROR')
