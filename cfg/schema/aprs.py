@@ -44,6 +44,26 @@ ENTRIES = [
        f'Group bulletins (BLNnGROUP) that are reported, at most {GROUPS_MAX}. Empty = all. Names longer than '
        f'{BLN_GROUP_MAX} characters do not count. Everything is stored; general bulletins and announcements '
        'always.'), 'list', item_type='str', max_len=GROUPS_MAX, owner=_OWNER),
+    # own bulletins (N128, doc/protokolle/aprs_bulletins.md 7.1): every switch off ex works; the sysop lines
+    # (aprs_bln_tx, a list of dicts) are set over aprs.bln_tx_set, checked in ax25aprs/aprs_bln_tx.normalize_cfg
+    P('aprs_ais.aprs_bln_tx_active', _G, ('Eigene Bulletins senden', 'Send own bulletins'),
+      ('Hauptschalter für alle eigenen Bulletins (Sysop- und Nutzerzeilen), nur auf Funk-Ports, nie APRS-IS. '
+       'Der Bakenschalter stoppt sie ebenso.',
+       'Master switch of all own bulletins (sysop and user lines), RF ports only, never APRS-IS. '
+       'The beacon switch stops them as well.'), 'bool', owner=_OWNER),
+    P('aprs_ais.aprs_bln_user_tx', _G, ('Nutzer dürfen Bulletins senden (ABTX)', 'Users may send bulletins (ABTX)'),
+      ('Nur mit geprüftem Rufzeichen, unter dem eigenen Ruf, mit festen Grenzen (2 aktiv, 4 am Tag, 6 je Station).',
+       'Only with a proven call, under the own call, with fixed limits (2 active, 4 a day, 6 per station).'),
+      'bool', owner=_OWNER),
+    P('aprs_ais.aprs_bln_user_ports', _G, ('Ports für Nutzer-Bulletins', 'Ports for user bulletins'),
+      ('Funk-Ports, auf denen Nutzerzeilen gesendet werden. Leer = keine.',
+       'RF ports user lines are sent on. Empty = none.'), 'list', item_type='int', max_len=16, owner=_OWNER),
+    P('aprs_ais.aprs_bln_user_allow', _G, ('Nur diese Rufe dürfen senden', 'Only these calls may send'),
+      ('Leer = jeder geprüfte Ruf.', 'Empty = every proven call.'), 'list', item_type='call', max_len=200,
+      owner=_OWNER),
+    P('aprs_ais.aprs_bln_user_block', _G, ('Diese Rufe dürfen nie senden', 'These calls may never send'),
+      ('Grundrufzeichen ohne SSID.', 'Base calls without SSID.'), 'list', item_type='call', max_len=200,
+      owner=_OWNER),
     # sending messages (PRIO 32 M2, ax25aprs/aprs_msg_store.msg_default_path / reply_ack_on; audit Z16,
     # KOORDINATION>CONFIG-48). Read at every message: no restart.
     P('aprs_ais.aprs_msg_path', 'aprs.messages', ('Weg für Nachrichten', 'Path for messages'),

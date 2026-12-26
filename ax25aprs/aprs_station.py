@@ -19,6 +19,7 @@ from .aprs_constant import APRS_SW_ID, APRS_INET_PORT_ID, APRS_STATE_BEACON_RECO
     APRS_RUNTIME_SYNC_INTERVAL, APRS_RUNTIME_PURGE_INTERVAL
 from .aprs_checks import ais_config_problem  # noqa: F401  (moved there, re-exported)
 from .aprs_runtime import get_runtime, purge_runtime, put_if_changed
+from .aprs_bln_core import BlnService
 from .aprs_track import TrackStore, track_limits
 from cfg.popt_config import POPT_CFG
 from fnc.ax25_fnc import validate_ax25Call
@@ -63,6 +64,8 @@ class APRSmain(object):
         self.aprs_sms           = APRSsms(self, port_handler)
         """ Beacon Tracer """
         self._aprs_tracer       = APRSTracer(self, port_handler)
+        """ Own bulletins (N128, ax25aprs/aprs_bln_core.py): sysop and user lines, RF only """
+        self.bln                = BlnService(self)
         """ I-Gate """
         self._i_gate            = APRSiGate(self, port_handler)
         """ DIGI """
@@ -322,6 +325,8 @@ class APRSmain(object):
             self._aprs_tracer.aprs_tracer_tasker()
             # Runtime store
             self._runtime_tasks()
+            # Own bulletins (N128)
+            self.bln.task()
 
             self._non_prio_task_timer = time.monotonic() + self._parm_non_prio_task_timer
             return True

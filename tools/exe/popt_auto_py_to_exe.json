@@ -703,6 +703,10 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "cli.cli_commands.cli_cmd_aprsBln"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "cli.cli_commands.cli_cmd_aprsChat"
     },
     {

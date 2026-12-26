@@ -24,7 +24,7 @@ TAG_LOGIN = 'login'          # starts a login
 
 CLI_TAGS = {
     # CQ sends a UI frame, BEACON may set beacons (T1 / KOORDINATION>CLI-74: never for the telnet guest)
-    TAG_AIR: ('CONNECT', 'C!', 'AXIP', 'SETAXIP', 'PING', 'ACHAT', 'CQ', 'BEACON'),
+    TAG_AIR: ('CONNECT', 'C!', 'AXIP', 'SETAXIP', 'PING', 'ACHAT', 'ABTX', 'CQ', 'BEACON'),
     TAG_MONITOR: ('MONITOR',),
     TAG_MAIL: ('LB', 'LN', 'LM', 'LL', 'L<', 'L>', 'L@', 'R', 'FWDINFO', 'SP', 'SR', 'SB', 'K', 'KM', 'MR', 'ALTER',
                'PRMAIL', 'EMAIL', 'WEBCODE'),
@@ -33,7 +33,7 @@ CLI_TAGS = {
     TAG_USERINFO: ('USER', 'UDB', 'PATH', 'CSTAT', 'CHIST', 'LCSTATUS', 'RTT', 'ATR', 'KERNELIF'),
     TAG_ALIAS: ('ALIAS',),
     TAG_GAME: ('GAME', 'POKER'),
-    TAG_APRS: ('AMSGS',),
+    TAG_APRS: ('AMSGS', 'ABLN'),
     TAG_LOGIN: ('SYS',),
 }
 

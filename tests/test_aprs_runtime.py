@@ -45,7 +45,8 @@ class TestSpec(unittest.TestCase):
         # moved keys plus the retention state, which only exists in the runtime file
         # (and the telemetry definitions, PRIO 37, and the tracer model, tracer T1)
         self.assertEqual(set(spec.factory()),
-                         set(RUNTIME_KEYS) | {'aprs_retention', 'aprs_telem_defs', 'be_tracer_model'})
+                         set(RUNTIME_KEYS) | {'aprs_retention', 'aprs_telem_defs', 'be_tracer_model',
+                                             'aprs_bln_tx_state'})     # N128 user bulletin lines
 
     def test_settings_only_in_aprs_ais(self):
         ais = getNew_APRS_ais_cfg()

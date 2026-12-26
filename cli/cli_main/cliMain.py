@@ -10,6 +10,7 @@ from UserDB.rights_manager import PRPRightsManager, fixed_rights_level
 from cfg.popt_config import POPT_CFG
 from classes.CLbuffers import ByteArrayBuffer
 from cli.cli_commands.cli_cmd_aprsChat import CliCmdAprsChat
+from cli.cli_commands.cli_cmd_aprsBln import CliCmdAprsBln
 from cli.cli_commands.cli_cmd_conv import CliCmdConv
 from cli.cli_commands.cli_cmd_cliCfg import CliCmdCliCFG
 from cli.cli_commands.cli_cmd_help import CliCmdHelp
@@ -255,6 +256,7 @@ class DefaultCLI(object):
         ('_beacon_cmds',     CliCmdBeacon,       'CLI_CMDS'),       # BEACON like TNN (PRIO 9 E3)
         ('_dxpipe_cmds',     CliCmdDxPipe,       'CLI_CMDS'),       # DXMODE (X-G1), PIPE (D2), sysop
         ('_rule_cmds',       CliCmdRule,         'CLI_CMDS'),       # RULE FIRE (B2/A19, automation), sysop
+        ('_aprs_bln_cmds',   CliCmdAprsBln,      'CLI_CMDS'),       # ABLN ABTX (APRS bulletins, N128)
     )
 
     def __init__(self, connection):

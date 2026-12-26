@@ -268,6 +268,8 @@ STR_TABLE_SP = {
     'cmd_help_set_email': 'Enter E-MAIL Address',
     'cmd_help_set_http': 'Enter HTTP',
     'cmd_help_aclear': 'Delete / Clear APRS Messages',
+    'cmd_help_abln': 'Read APRS bulletins',
+    'cmd_help_abtx': 'Send, change, stop own APRS bulletins',
     'cli_error_no_call': ' # No call specified.',
     'cli_error_no_call_in_mh_db': ' # {0} not found in MH database.',
     'cli_error': ' # Error.',

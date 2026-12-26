@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | **spec before code (not built yet).** User release N128 (2026-12-26, via KOORDINATION). Replaces `aprs_bulletin_tx.md` (N162 (3), N163); where they differ, this file holds (section 11.1). Questions F1–F4 decided by KOORDINATION (2026-12-26, section 11.3); the user may still object |
+| Status | **built** (DEV-Rechte, feature/rechte-n128-bln; `ax25aprs/aprs_bln_tx.py`, `aprs_bln_users.py`, `aprs_bln_core.py`, `cli/cli_commands/cli_cmd_aprsBln.py`). User release N128 (2026-12-26, via KOORDINATION). Replaces `aprs_bulletin_tx.md` (N162 (3), N163); where they differ, this file holds (section 11.1). Questions F1–F4 decided by KOORDINATION (2026-12-26, section 11.3); the user may still object |
 | Version | – (standard APRS, no PoPT-own format on the wire) |
 | Owner | DEV-APRS (core, scheduler, store), DEV-CLI (commands `ABLN`, `ABTX`), DEV-Config (keys), DEV-GUI (settings page, board) |
 | Code (today, receive side) | `ax25aprs/aprs_sms.py` (`_bulletin_rx`, `_bulletin_alarm`, `bulletins_mark_read`), `ax25aprs/aprs_msg_store.py` (`BULLETIN_FORMATS`, `bulletin_id`, `bulletin_parts`, `bln_groups`, `bulletin_wanted`, `upsert_bulletin`, `prune`, `log_bulletin`, `clean_tx_path`, `msg_default_path`), `ax25aprs/aprs_station.py` (`send_it`, `send_APRS_as_UI`), `cli/cli_commands/cli_cmd_aprsChat.py` (`ACHAT`, `AMSGS`, `ACLEAR`) |
@@ -86,7 +86,8 @@ MD2ABC>APZPOP,MD1XYZ-1*,WIDE1-1::BLN3     :Looking for a 70cm yagi, QRV 2m
 - Exactly 9 characters, padded with spaces: `BLN` + id + group.
 - General bulletin: id `0`–`9`, no group.
 - Announcement: id `A`–`Z`, no group.
-- Group bulletin: id `0`–`9` plus a group name of 1–5 letters or digits (ASCII, upper case; `BLN_GROUP_MAX`).
+- Group bulletin: id `0`–`9` plus a group name of 1–5 letters or digits with at least one letter (ASCII, upper
+  case; `BLN_GROUP_MAX`; `BLN10` is refused, B1).
   Group names are free (N163 (3)), not limited to the groups the station receives.
 - Anything else is refused at input, with a message; nothing is cut.
 
@@ -156,8 +157,10 @@ MD2ABC>APZPOP,MD1XYZ-1*,WIDE1-1::BLN3     :Looking for a 70cm yagi, QRV 2m
     that is shorter): line `k` of `n` active lines on a port at `120 s + k × (600 s / n)`, plus a random 0–30 s.
   - The 30-s spacing and the hourly cap still apply.
   - A line whose lifetime ended while PoPT was down is not sent; it is inactive.
-- **The global beacon switch** (`gui_cfg_beacon`) and the APRS send lock stop bulletin sending like beacons.
-  Lines keep their due times; after switching on again the spreading of "after the start" applies.
+- **The global beacon switch** (`gui_cfg_beacon`) stops all bulletin sending (sysop and user lines) like beacons;
+  the remote lock (`core/security/remote_lock`) also stops the user lines (decision Q1, KOORDINATION 26.12.).
+  There is no other "APRS send lock". Lines keep their due times; after switching on again the spreading of
+  "after the start" applies.
 
 ### 4.3 Change
 
@@ -199,6 +202,9 @@ The receive side stays as in section 2. New or fixed by this spec:
 Both commands are in the command registry (`cli/cli_help/registry.py`), area `aprs`, at the BBS prompt (`cliBOX`)
 and the node prompt (`cliNODE`). Default right lists: NODE and BOX; not `MCAST`, not the sysop CLI type `USER`
 (as `ACHAT`). Help texts in the CLI string tables (DE and EN).
+`ABLN` is also in the level `guest` (reading the public board), `ABTX` is not; the level `telnet_guest` has
+neither (decision Q2, KOORDINATION 26.12., `CLI_RIGHTS_MIGRATION` 19 and 20). `ABTX` carries the tag "air" of
+`core/rights` like `ACHAT`.
 
 ### 6.1 `ABLN` – read
 
@@ -243,7 +249,7 @@ ABTX DEL <id>[<group>]       delete an own stopped line
 All of these must hold, checked in the core, not only in the CLI:
 
 1. The sysop switched user lines on (`aprs_bln_user_tx = True`, factory off) and gave at least one RF port.
-2. The global beacon switch and the APRS send lock allow sending (4.2).
+2. The global beacon switch is on and the remote lock is off (4.2, decision Q1).
 3. **The call is proven:** `call_unproven()` is false.
    - Refused: Telnet guest without login, a call taken from an alias or a `*** reconnected` line.
    - Allowed: an AX.25 connection with its own source call, a Telnet or web login with password, a passed BBS
@@ -285,6 +291,9 @@ Reading (`ABLN`) needs none of this, but `ABLN MY` needs 3.
 
 - `normalize` checks every key: types, ids, groups, texts (3.2), limits (4.1), ports (RF only, existing).
   A bad value gets its factory value and one throttled log line without the text.
+  In a stored sysop line an interval or lifetime outside 4.1 gets its factory value, `I-NET` and bad ports are left
+  out of its port list; a bad id or text drops the line. `aprs.bln_tx_set` is strict instead: any such value refuses
+  the whole list (KOORDINATION 26.12.).
 - An old config with `inet: True` in a sysop line loads with `inet` dropped and one log line (11.1).
 
 ### 7.2 Runtime (`aprs_runtime`)

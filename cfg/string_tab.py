@@ -3547,6 +3547,31 @@ STR_TABLE = {
         'Видалити повідомлення APRS',                  # UA
     ),
 
+    'cmd_help_abln': (
+        'APRS-Bulletins lesen',                        # DE
+        'Read APRS bulletins',                         # EN
+        'APRS-bulletins lezen',                        # NL
+        'Lire les bulletins APRS',                     # FR
+        'Číst bulletiny APRS',                         # CZ
+        'Czytaj biuletyny APRS',                       # PL
+        'Ler boletins APRS',                           # PT
+        'Leggi i bollettini APRS',                     # IT
+        'Читать бюллетени APRS',                       # RU
+        'Читати бюлетені APRS',                        # UA
+    ),
+    'cmd_help_abtx': (
+        'Eigene APRS-Bulletins senden, ändern, stoppen',   # DE
+        'Send, change, stop own APRS bulletins',           # EN
+        'Eigen APRS-bulletins zenden, wijzigen, stoppen',  # NL
+        'Envoyer, modifier, arrêter ses bulletins APRS',   # FR
+        'Odeslat, změnit, zastavit vlastní bulletiny APRS',  # CZ
+        'Wysyłaj, zmieniaj, zatrzymuj własne biuletyny APRS',  # PL
+        'Enviar, alterar, parar boletins APRS próprios',   # PT
+        'Invia, modifica, ferma i propri bollettini APRS',  # IT
+        'Отправить, изменить, остановить свои бюллетени APRS',  # RU
+        'Надіслати, змінити, зупинити свої бюлетені APRS',  # UA
+    ),
+
     # =============================
     'cli_error_no_call': (
         " # Kein Call angegeben.",                    # DE

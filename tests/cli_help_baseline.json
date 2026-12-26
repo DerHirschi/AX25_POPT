@@ -53,6 +53,8 @@
    "ALIAS",
    "SYS",
    "LOGOUT",
+   "ABLN",
+   "ABTX",
    "LB",
    "LN",
    "LM",
@@ -71,11 +73,18 @@
    "ALTER",
    "WEBCODE"
   ],
-  "help": "\r=== Help ===\r-- General --\r ?         BELL      BYE       COMP      HELP      QUIT\r-- Node / connect --\r ALIAS     CH        CONV      LCSTATUS  USER\r-- MH / heard --\r PATH\r-- Statistics --\r BWSTAT    CHIST     CSTAT     PSTAT     RTT\r-- Info --\r INFO      LINFO     NEWS      POPT      VERSION\r-- User data --\r EMAIL     LOC       NAME      PRMAIL    QTH       UDB       WEB       ZIP\r-- APRS --\r ACHAT     ACLEAR    AMSGS     WX\r-- CLI settings --\r ENCODER   LANG      OP        UMLAUT\r-- Games --\r GAME      POKER\r-- BBS / mail --\r ALTER     FWDINFO   K         KM        L         L<        L>        L@\r LB        LL        LM        LN        MR        R         S         SB\r SP        SR\r-- Sysop --\r LOGOUT    SYS\r HELP <cmd> = details, HELP ALL = all with text, HELP INDEX = topics\r\r",
+  "help": "\r=== Help ===\r-- General --\r ?         BELL      BYE       COMP      HELP      QUIT\r-- Node / connect --\r ALIAS     CH        CONV      LCSTATUS  USER\r-- MH / heard --\r PATH\r-- Statistics --\r BWSTAT    CHIST     CSTAT     PSTAT     RTT\r-- Info --\r INFO      LINFO     NEWS      POPT      VERSION\r-- User data --\r EMAIL     LOC       NAME      PRMAIL    QTH       UDB       WEB       ZIP\r-- APRS --\r ABLN      ABTX      ACHAT     ACLEAR    AMSGS     WX\r-- CLI settings --\r ENCODER   LANG      OP        UMLAUT\r-- Games --\r GAME      POKER\r-- BBS / mail --\r ALTER     FWDINFO   K         KM        L         L<        L>        L@\r LB        LL        LM        LN        MR        R         S         SB\r SP        SR\r-- Sysop --\r LOGOUT    SYS\r HELP <cmd> = details, HELP ALL = all with text, HELP INDEX = topics\r\r",
   "resolve_basic": {
    "?": "?",
    "?X": "\r # The system does not know this command !\r",
    "A": "ALTER",
+   "AB": "\r # The system does not know this command !\r # ABLN ABTX ?\r",
+   "ABL": "ABLN",
+   "ABLN": "ABLN",
+   "ABLNX": "\r # The system does not know this command !\r",
+   "ABT": "ABTX",
+   "ABTX": "ABTX",
+   "ABTXX": "\r # The system does not know this command !\r",
    "AC": "ACHAT",
    "ACH": "ACHAT",
    "ACHA": "ACHAT",
@@ -470,6 +479,13 @@
    "?": "?",
    "?X": "\r # The system does not know this command !\r",
    "A": "ALTER",
+   "AB": "\r # The system does not know this command !\r # ABLN ABTX ?\r",
+   "ABL": "ABLN",
+   "ABLN": "ABLN",
+   "ABLNX": "\r # The system does not know this command !\r",
+   "ABT": "ABTX",
+   "ABTX": "ABTX",
+   "ABTXX": "\r # The system does not know this command !\r",
    "AC": "ACHAT",
    "ACH": "ACHAT",
    "ACHA": "ACHAT",
@@ -860,7 +876,7 @@
    "ZIP": "ZIP",
    "ZIPX": "\r # The system does not know this command !\r"
   },
-  "shelp": "\r # ? ACHAT ACLEAR ALIAS ALTER AMSGS BELL BWSTAT BYE CH CHIST \r # COMP CONV CSTAT EMAIL ENCODER FWDINFO GAME HELP INFO K \r # KM L L< L> L@ LANG LB LCSTATUS LINFO LL LM LN LOC LOGOUT \r # MR NAME NEWS OP PATH POKER POPT PRMAIL PSTAT QTH QUIT R \r # RTT S SB SP SR SYS UDB UMLAUT USER VERSION WEB WX ZIP \r\r",
+  "shelp": "\r # ? ABLN ABTX ACHAT ACLEAR ALIAS ALTER AMSGS BELL BWSTAT BYE \r # CH CHIST COMP CONV CSTAT EMAIL ENCODER FWDINFO GAME HELP \r # INFO K KM L L< L> L@ LANG LB LCSTATUS LINFO LL LM LN \r # LOC LOGOUT MR NAME NEWS OP PATH POKER POPT PRMAIL PSTAT \r # QTH QUIT R RTT S SB SP SR SYS UDB UMLAUT USER VERSION WEB \r # WX ZIP \r\r",
   "table": [
    [
     "QUIT",
@@ -1289,6 +1305,18 @@
     "Automation rules with a CLI trigger (Sysop) [FIRE <command>]"
    ],
    [
+    "ABLN",
+    4,
+    false,
+    "Read APRS bulletins"
+   ],
+   [
+    "ABTX",
+    4,
+    false,
+    "Send, change, stop own APRS bulletins"
+   ],
+   [
     "L",
     1,
     false,
@@ -1508,6 +1536,13 @@
    "?": "?",
    "?X": "\r # The system does not know this command !\r",
    "A": "\r # The system does not know this command !\r",
+   "AB": "\r # The system does not know this command !\r",
+   "ABL": "\r # The system does not know this command !\r",
+   "ABLN": "\r # The system does not know this command !\r",
+   "ABLNX": "\r # The system does not know this command !\r",
+   "ABT": "\r # The system does not know this command !\r",
+   "ABTX": "\r # The system does not know this command !\r",
+   "ABTXX": "\r # The system does not know this command !\r",
    "AC": "\r # The system does not know this command !\r",
    "ACH": "\r # The system does not know this command !\r",
    "ACHA": "\r # The system does not know this command !\r",
@@ -1843,6 +1878,13 @@
    "?": "?",
    "?X": "\r # The system does not know this command !\r",
    "A": "\r # The system does not know this command !\r",
+   "AB": "\r # The system does not know this command !\r",
+   "ABL": "\r # The system does not know this command !\r",
+   "ABLN": "\r # The system does not know this command !\r",
+   "ABLNX": "\r # The system does not know this command !\r",
+   "ABT": "\r # The system does not know this command !\r",
+   "ABTX": "\r # The system does not know this command !\r",
+   "ABTXX": "\r # The system does not know this command !\r",
    "AC": "\r # The system does not know this command !\r",
    "ACH": "\r # The system does not know this command !\r",
    "ACHA": "\r # The system does not know this command !\r",
@@ -2603,6 +2645,18 @@
     "Automation rules with a CLI trigger (Sysop) [FIRE <command>]"
    ],
    [
+    "ABLN",
+    4,
+    false,
+    "Read APRS bulletins"
+   ],
+   [
+    "ABTX",
+    4,
+    false,
+    "Send, change, stop own APRS bulletins"
+   ],
+   [
     "CHLIST",
     3,
     false,
@@ -2695,6 +2749,8 @@
    "DXMODE",
    "PIPE",
    "RULE",
+   "ABLN",
+   "ABTX",
    "NODES",
    "DEST",
    "ROUTES",
@@ -2721,11 +2777,18 @@
    "DAMA",
    "TNLOG"
   ],
-  "help": "\r=== Help ===\r-- General --\r ?         BELL      BYE       COMP      ECHO      HELP      QUIT\r-- Node / connect --\r ALIAS     BEACON    C!        CH        CONNECT   CONV      CQ        LCSTATUS\r MONITOR   PORT      TALK      TIME      USER\r-- MH / heard --\r AXIP      DXLIST    LMH       MH        PATH\r-- Statistics --\r BWSTAT    CHIST     CSTAT     PSTAT     RTT       STAT\r-- Info --\r FS        INFO      LINFO     NEWS      POPT      VERSION\r-- User data --\r EMAIL     LOC       NAME      PRMAIL    QTH       UDB       WEB       ZIP\r-- APRS --\r ACHAT     ACLEAR    AMSGS     ATR       WX\r-- CLI settings --\r ENCODER   LANG      OP        UMLAUT\r-- Games --\r GAME      POKER\r-- Routing (NET/ROM, FlexNet) --\r DEST      L3MHEARD  L4PARMS   LINKS     NODES     PARMS     ROUTES    ROUTING\r-- IP --\r ARP       IPADDR    IPROUTE   IPSTAT    KERNELIF  PING\r-- Sysop --\r AUDIT     DAMA      DEBUG     DUMP      DXMODE    EXTPROC   FT        LOGOUT\r MESH      PIPE      RULE      SCHED     SEC       SYS       TEXT      TNLOG\r WEBUSER\r HELP <cmd> = details, HELP ALL = all with text, HELP INDEX = topics\r\r",
+  "help": "\r=== Help ===\r-- General --\r ?         BELL      BYE       COMP      ECHO      HELP      QUIT\r-- Node / connect --\r ALIAS     BEACON    C!        CH        CONNECT   CONV      CQ        LCSTATUS\r MONITOR   PORT      TALK      TIME      USER\r-- MH / heard --\r AXIP      DXLIST    LMH       MH        PATH\r-- Statistics --\r BWSTAT    CHIST     CSTAT     PSTAT     RTT       STAT\r-- Info --\r FS        INFO      LINFO     NEWS      POPT      VERSION\r-- User data --\r EMAIL     LOC       NAME      PRMAIL    QTH       UDB       WEB       ZIP\r-- APRS --\r ABLN      ABTX      ACHAT     ACLEAR    AMSGS     ATR       WX\r-- CLI settings --\r ENCODER   LANG      OP        UMLAUT\r-- Games --\r GAME      POKER\r-- Routing (NET/ROM, FlexNet) --\r DEST      L3MHEARD  L4PARMS   LINKS     NODES     PARMS     ROUTES    ROUTING\r-- IP --\r ARP       IPADDR    IPROUTE   IPSTAT    KERNELIF  PING\r-- Sysop --\r AUDIT     DAMA      DEBUG     DUMP      DXMODE    EXTPROC   FT        LOGOUT\r MESH      PIPE      RULE      SCHED     SEC       SYS       TEXT      TNLOG\r WEBUSER\r HELP <cmd> = details, HELP ALL = all with text, HELP INDEX = topics\r\r",
   "resolve_basic": {
    "?": "?",
    "?X": "\r # Invalid command. Try HELP.\r",
-   "A": "\r # The system does not know this command !\r # AXIP ATR ACHAT AMSGS ACLEAR ALIAS ARP ?\r",
+   "A": "\r # The system does not know this command !\r # AXIP ATR ACHAT AMSGS ACLEAR ALIAS ABLN ABTX ARP ?\r",
+   "AB": "\r # The system does not know this command !\r # ABLN ABTX ?\r",
+   "ABL": "ABLN",
+   "ABLN": "ABLN",
+   "ABLNX": "\r # Invalid command. Try HELP.\r",
+   "ABT": "ABTX",
+   "ABTX": "ABTX",
+   "ABTXX": "\r # Invalid command. Try HELP.\r",
    "AC": "ACHAT",
    "ACH": "ACHAT",
    "ACHA": "ACHAT",
@@ -3176,7 +3239,14 @@
   "resolve_full": {
    "?": "?",
    "?X": "\r # Invalid command. Try HELP.\r",
-   "A": "\r # The system does not know this command !\r # AXIP ATR ACHAT AMSGS ACLEAR ALIAS AUDIT ARP ?\r",
+   "A": "\r # The system does not know this command !\r # AXIP ATR ACHAT AMSGS ACLEAR ALIAS AUDIT ABLN ABTX ARP ?\r",
+   "AB": "\r # The system does not know this command !\r # ABLN ABTX ?\r",
+   "ABL": "ABLN",
+   "ABLN": "ABLN",
+   "ABLNX": "\r # Invalid command. Try HELP.\r",
+   "ABT": "ABTX",
+   "ABTX": "ABTX",
+   "ABTXX": "\r # Invalid command. Try HELP.\r",
    "AC": "ACHAT",
    "ACH": "ACHAT",
    "ACHA": "ACHAT",
@@ -3624,7 +3694,7 @@
    "ZIP": "ZIP",
    "ZIPX": "\r # Invalid command. Try HELP.\r"
   },
-  "shelp": "\r # ? ACHAT ACLEAR ALIAS AMSGS ARP ATR AUDIT AXIP BEACON BELL \r # BWSTAT BYE C! CH CHIST COMP CONNECT CONV CQ CSTAT DAMA \r # DEBUG DEST DUMP DXLIST DXMODE ECHO EMAIL ENCODER EXTPROC \r # FS FT GAME HELP INFO IPADDR IPROUTE IPSTAT KERNELIF L3MHEARD \r # L4PARMS LANG LCSTATUS LINFO LINKS LMH LOC LOGOUT MESH \r # MH MONITOR NAME NEWS NODES OP PARMS PATH PING PIPE POKER \r # POPT PORT PRMAIL PSTAT QTH QUIT ROUTES ROUTING RTT \r # RULE SCHED SEC STAT SYS TALK TEXT TIME TNLOG UDB UMLAUT \r # USER VERSION WEB WEBUSER WX ZIP \r\r",
+  "shelp": "\r # ? ABLN ABTX ACHAT ACLEAR ALIAS AMSGS ARP ATR AUDIT AXIP BEACON \r # BELL BWSTAT BYE C! CH CHIST COMP CONNECT CONV CQ CSTAT \r # DAMA DEBUG DEST DUMP DXLIST DXMODE ECHO EMAIL ENCODER \r # EXTPROC FS FT GAME HELP INFO IPADDR IPROUTE IPSTAT KERNELIF \r # L3MHEARD L4PARMS LANG LCSTATUS LINFO LINKS LMH LOC \r # LOGOUT MESH MH MONITOR NAME NEWS NODES OP PARMS PATH PING \r # PIPE POKER POPT PORT PRMAIL PSTAT QTH QUIT ROUTES ROUTING \r # RTT RULE SCHED SEC STAT SYS TALK TEXT TIME TNLOG UDB \r # UMLAUT USER VERSION WEB WEBUSER WX ZIP \r\r",
   "table": [
    [
     "QUIT",
@@ -4053,6 +4123,18 @@
     "Automation rules with a CLI trigger (Sysop) [FIRE <command>]"
    ],
    [
+    "ABLN",
+    4,
+    false,
+    "Read APRS bulletins"
+   ],
+   [
+    "ABTX",
+    4,
+    false,
+    "Send, change, stop own APRS bulletins"
+   ],
+   [
     "NODES",
     1,
     false,
@@ -4283,6 +4365,13 @@
    "?": "?",
    "?X": "\r # The system does not know this command !\r",
    "A": "\r # The system does not know this command !\r # AXIP ATR ALIAS ?\r",
+   "AB": "\r # The system does not know this command !\r",
+   "ABL": "\r # The system does not know this command !\r",
+   "ABLN": "\r # The system does not know this command !\r",
+   "ABLNX": "\r # The system does not know this command !\r",
+   "ABT": "\r # The system does not know this command !\r",
+   "ABTX": "\r # The system does not know this command !\r",
+   "ABTXX": "\r # The system does not know this command !\r",
    "AC": "\r # The system does not know this command !\r",
    "ACH": "\r # The system does not know this command !\r",
    "ACHA": "\r # The system does not know this command !\r",
@@ -4600,6 +4689,13 @@
    "?": "?",
    "?X": "\r # The system does not know this command !\r",
    "A": "\r # The system does not know this command !\r # AXIP ATR ALIAS ?\r",
+   "AB": "\r # The system does not know this command !\r",
+   "ABL": "\r # The system does not know this command !\r",
+   "ABLN": "\r # The system does not know this command !\r",
+   "ABLNX": "\r # The system does not know this command !\r",
+   "ABT": "\r # The system does not know this command !\r",
+   "ABTX": "\r # The system does not know this command !\r",
+   "ABTXX": "\r # The system does not know this command !\r",
    "AC": "\r # The system does not know this command !\r",
    "ACH": "\r # The system does not know this command !\r",
    "ACHA": "\r # The system does not know this command !\r",
@@ -5334,6 +5430,18 @@
     4,
     false,
     "Automation rules with a CLI trigger (Sysop) [FIRE <command>]"
+   ],
+   [
+    "ABLN",
+    4,
+    false,
+    "Read APRS bulletins"
+   ],
+   [
+    "ABTX",
+    4,
+    false,
+    "Send, change, stop own APRS bulletins"
    ]
   ]
  }

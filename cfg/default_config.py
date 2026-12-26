@@ -506,6 +506,14 @@ def getNew_APRS_ais_cfg():
         'aprs_bln_realarm_min': 5,
         'aprs_bln_alarm_is': False,
         'aprs_bln_groups': [],
+        # own bulletins (N128, doc/protokolle/aprs_bulletins.md 7.1, ax25aprs/aprs_bln_tx.normalize_cfg): all off,
+        # never over APRS-IS; sysop lines [{id, group, text, ports, interval_min, duration_min, active}]
+        'aprs_bln_tx_active': False,
+        'aprs_bln_tx': [],
+        'aprs_bln_user_tx': False,          # user lines over ABTX
+        'aprs_bln_user_ports': [],          # RF ports for user lines
+        'aprs_bln_user_allow': [],          # empty = every user that passes 6.3; else only these base calls
+        'aprs_bln_user_block': [],          # base calls that may never send
         # sending messages (PRIO 32 M2, user decisions Q2/Q3): retries after 30 s doubling up to 480 s,
         # at most 6 tries; path of our messages and acks ('' = direct), per port {port_id: path} first
         'aprs_msg_retry_first': 30,
@@ -537,6 +545,7 @@ def getNew_aprs_runtime():
         'aprs_msg_ack_c':           0,
         'aprs_retention':           {'last_run': None, 'pauses': []},   # running time for the retention
         'aprs_telem_defs':          {},     # call -> telemetry definition (PARM/UNIT/EQNS/BITS, PRIO 37)
+        'aprs_bln_tx_state':        {'lines': [], 'counters': {}},  # user bulletin lines and counters (N128 7.2)
     }
 
 def getNew_APRS_beacon_cfg():
