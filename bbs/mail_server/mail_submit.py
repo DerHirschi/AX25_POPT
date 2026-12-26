@@ -1,0 +1,375 @@
+"""
+The one acceptance of mails from a mail client (PRIO 102, doc/protokolle/bbs_smtp.md 3, 4, 6; later NNTP POST, 7):
+addresses by an allow list, the raw limits of a message before the email parser, the text of a message, the rights
+and the day limits of the call, and the store through BBS.submit_user_msg (the one write path of SP/SB and the
+webmail). Tk-free, never raises to the session: a refusal is an Refused(code, text) or an answer tuple.
+
+    sub = Submitter(get_bbs, get_user_db, cfg, counter=DayCounter())
+    entry = sub.rcpt(call, 'MD2ABC@MD2BBS')         # -> Rcpt or raises Refused
+    raw = RawLimits(max_size); raw.add(line) ...; raw.problem
+    subject, text = parse_message(raw.data())       # raises Refused
+    stored, failed = sub.store(call, [entry, ...], subject, text)
+
+Never a bounce or a DSN (spec 1): every refusal is the answer of the session.
+"""
+import logging
+import re
+import threading
+import time
+from collections import namedtuple
+from email import policy
+from email.parser import BytesParser
+
+from cfg.log_helpers import log_throttled, safe_text
+from cfg.logger_config import logger
+
+LOCAL_RE = re.compile(r'[A-Z0-9]{1,8}')                 # a call (PN: at most 6) or a rubric (bulletin)
+LABEL_RE = re.compile(r'#?[A-Z0-9]{1,8}')
+DOMAIN_MAX = 40                                         # bbs_submit.ADDRESS_MAX
+ADDR_MAX = 64
+LINE_MAX = 998                                          # RFC 5322 2.1.1, without CRLF
+HEADERS_MAX = 100
+HEADER_BYTES_MAX = 4096
+PARTS_MAX = 20
+BOUNDARIES_MAX = 5
+DEPTH_MAX = 3
+SUBJECT_MAX = 79
+TEXT_MAX = 32768                                        # bbs_submit.WEB_MAX_BYTES
+LOG_TEXT = 40
+FALLBACK_ENC = 'cp437'
+_BOUNDARY_RE = re.compile(rb'boundary\s*=\s*(?:"([^"\r\n]{1,70})"|([0-9A-Za-z\'()+_,./:=?-]{1,70}))', re.I)
+
+Rcpt = namedtuple('Rcpt', 'typ to at text')             # typ 'P'/'B', to and at for submit_user_msg, text for logs
+
+
+class Refused(Exception):
+    """ an SMTP answer of a refusal: code '550', status '5.7.1', text """
+
+    def __init__(self, code: str, status: str, text: str, relay: bool = False):
+        super().__init__(f'{code} {status} {text}')
+        self.code, self.status, self.text = code, status, text
+        self.relay = relay              # no packet address at all: an event for the security system
+
+    @property
+    def line(self) -> str:
+        return f'{self.code} {self.status} {self.text}'
+
+
+def _is_call(call: str) -> bool:
+    from bbs.bbs_submit import is_call
+    return is_call(call)
+
+
+def _has_digit(call: str) -> bool:
+    return any(ch.isdigit() for ch in call)
+
+
+# ---------------------------------------------------------------------- addresses (spec 3, SECURITY>BBS-65 SOLL 1)
+def parse_path(arg: str):
+    """ '<local[@domain]>' -> (local, domain) upper case, or None for anything else (the allow list: no quotes,
+        no '%', '!', source route, comment, blank, IP literal, 8 bit). '' for '<>' """
+    if not isinstance(arg, str) or len(arg) > ADDR_MAX + 2 or not arg.isascii():
+        return None
+    if len(arg) < 2 or arg[0] != '<' or arg[-1] != '>' or arg.count('<') != 1 or arg.count('>') != 1:
+        return None
+    inner = arg[1:-1].upper()
+    if inner == '':
+        return '', ''
+    local, sep, domain = inner.partition('@')
+    if not LOCAL_RE.fullmatch(local):
+        return None
+    if not sep:
+        return local, ''
+    if not domain or len(domain) > DOMAIN_MAX or not all(LABEL_RE.fullmatch(lb) for lb in domain.split('.')):
+        return None
+    return local, domain
+
+
+def classify(local: str, domain: str, bl_dists) -> Rcpt:
+    """ the rule of the BOX command S: a call with a digit -> PN, anything else -> bulletin. Raises Refused """
+    text = safe_text(f'{local}@{domain}' if domain else local, LOG_TEXT)
+    if _has_digit(local) and len(local) <= 6 and _is_call(local):
+        if domain:
+            first = domain.split('.')[0]
+            if first.startswith('#') or not _has_digit(first) or not _is_call(first):
+                raise Refused('550', '5.7.1', 'only packet addresses', relay=True)      # e.g. an Internet domain
+        return Rcpt('P', local, domain, text)
+    if not domain:
+        raise Refused('550', '5.1.3', 'a bulletin needs @distributor')
+    if '.' in domain or domain.startswith('#'):
+        raise Refused('550', '5.7.1', 'only packet addresses', relay=True)              # RUBRIC@DIST, one label
+    allowed = {str(d).upper() for d in (bl_dists or ())}
+    if domain not in allowed:
+        raise Refused('550', '5.7.1', 'distributor not allowed for bulletins')
+    return Rcpt('B', local, domain, text)
+
+
+# ---------------------------------------------------------------------- raw limits (spec 4, SOLL 2)
+class RawLimits:
+    """ the lines of DATA as they come (dot unstuffed, without CRLF): counted before any parser. problem is '' or
+        'size' (552) or another word (554); data() only when there is no problem """
+
+    def __init__(self, max_size: int):
+        self.max_size = int(max_size)
+        self.size = 0
+        self.lines = []
+        self.problem = ''
+        self.in_header = True
+        self.headers = 0
+        self.header_bytes = 0
+        self.boundaries = set()
+        self.delims = 0
+
+    def bad(self, word: str):
+        if not self.problem:
+            self.problem = word
+            self.lines = []
+
+    def add(self, line: bytes):
+        self.size += len(line) + 2
+        if self.problem:
+            return
+        if self.size > self.max_size:
+            self.bad('size')
+            return
+        if len(line) > LINE_MAX:
+            self.bad('long_line')
+            return
+        if self.in_header:
+            if not line:
+                self.in_header = False
+            elif line[:1] in (b' ', b'\t'):
+                self.header_bytes += len(line) + 2
+            else:
+                self.headers += 1
+                self.header_bytes = len(line) + 2
+            if self.headers > HEADERS_MAX:
+                self.bad('headers')
+                return
+            if self.header_bytes > HEADER_BYTES_MAX:
+                self.bad('header_long')
+                return
+        for m in _BOUNDARY_RE.finditer(line):
+            self.boundaries.add(m.group(1) or m.group(2))
+            if len(self.boundaries) > BOUNDARIES_MAX:
+                self.bad('parts')
+                return
+        if line.startswith(b'--') and line.rstrip(b' \t')[2:] in self.boundaries:
+            self.delims += 1
+            if self.delims > PARTS_MAX:
+                self.bad('parts')
+                return
+        self.lines.append(line)
+
+    def data(self) -> bytes:
+        return b'\r\n'.join(self.lines) + b'\r\n'
+
+
+# ---------------------------------------------------------------------- message (spec 4)
+def _depth(part, level: int = 1) -> int:
+    if not part.is_multipart():
+        return level
+    return max((_depth(p, level + 1) for p in part.iter_parts()), default=level)
+
+
+def unflow(text: str, delsp: bool) -> str:
+    """ RFC 3676: format=flowed lines joined again; quote depth kept, space stuffing removed """
+    out, cur, cur_depth = [], None, 0
+    for line in text.split('\n'):
+        depth = len(line) - len(line.lstrip('>'))
+        body = line[depth:]
+        if body.startswith(' '):
+            body = body[1:]                         # space stuffing (or the blank after the quote marks)
+        soft = body.endswith(' ') and body != '-- '
+        if delsp and soft:
+            body = body[:-1]
+        if cur is not None and depth == cur_depth:
+            cur += body
+        else:
+            if cur is not None:
+                out.append(('>' * cur_depth + ' ' if cur_depth else '') + cur)
+            cur, cur_depth = body, depth
+        if not soft:
+            out.append(('>' * cur_depth + ' ' if cur_depth else '') + cur)
+            cur = None
+    if cur is not None:
+        out.append(('>' * cur_depth + ' ' if cur_depth else '') + cur)
+    return '\n'.join(out)
+
+
+def _text_of(part) -> str:
+    text = part.get_content()                       # decodes base64 / QP and the charset (LookupError on unknown)
+    if not isinstance(text, str):
+        raise Refused('554', '5.6.0', 'text part not readable')
+    text = text.replace('\r\n', '\n').replace('\r', '\n')
+    if str(part.get_param('format', '', header='content-type')).lower() == 'flowed':
+        text = unflow(text, str(part.get_param('delsp', '', header='content-type')).lower() == 'yes')
+    return text
+
+
+def parse_message(raw: bytes) -> tuple:
+    """ -> (subject, text) of a message whose raw limits passed. Raises Refused: plain text only, no attachment in
+        this version (the attachment step comes last, spec 5); any error of the parser or of a decoding is 554 """
+    try:
+        msg = BytesParser(policy=policy.default).parsebytes(raw)
+        if _depth(msg) > DEPTH_MAX:
+            raise Refused('554', '5.6.0', 'message nested too deep')
+        subject = str(msg.get('subject', '') or '')
+        ctype = msg.get_content_type()
+        if not msg.is_multipart():
+            if ctype == 'text/html':
+                raise Refused('554', '5.6.1', 'plain text only')
+            if ctype != 'text/plain' or msg.get_content_disposition() == 'attachment':
+                raise Refused('554', '5.7.0', 'attachments not yet supported')
+            return subject, _text_of(msg)
+        return subject, _multipart_text(msg)
+    except Refused:
+        raise
+    except Exception as ex:     # noqa: BLE001 - parser, decoding, charset (LookupError): 554, nothing stored
+        log_throttled(logger, logging.INFO, ('smtp_parse', type(ex).__name__),
+                      f'SMTP: message not readable ({type(ex).__name__}), refused')
+        raise Refused('554', '5.6.0', 'message not readable') from None
+
+
+def _multipart_text(msg) -> str:
+    """ multipart/alternative: its text/plain; multipart/mixed: one text part (or alternative) and nothing else """
+    ctype = msg.get_content_type()
+    parts = list(msg.iter_parts())
+    if ctype == 'multipart/alternative':
+        plain = [p for p in parts if p.get_content_type() == 'text/plain']
+        if not plain:
+            raise Refused('554', '5.6.1', 'plain text only')
+        return _text_of(plain[0])
+    if ctype == 'multipart/mixed' and parts:
+        first, rest = parts[0], parts[1:]
+        if rest:
+            raise Refused('554', '5.7.0', 'attachments not yet supported')
+        if first.get_content_type() == 'multipart/alternative':
+            return _multipart_text(first)
+        if first.get_content_type() == 'text/plain' and first.get_content_disposition() != 'attachment':
+            return _text_of(first)
+    raise Refused('554', '5.7.0', 'attachments not yet supported')
+
+
+# ---------------------------------------------------------------------- day limits (spec 6, SOLL 6)
+class DayCounter:
+    """ stored mails per call, type and local day; memory only (a restart is the sysop's). Shared by SMTP and POST """
+
+    def __init__(self, clock=time.time):
+        self._clock = clock
+        self._lock = threading.Lock()
+        self._day = ''
+        self._n = {}
+
+    def _today(self) -> str:
+        day = time.strftime('%Y-%m-%d', time.localtime(self._clock()))
+        if day != self._day:
+            self._day, self._n = day, {}
+        return day
+
+    def used(self, call: str, typ: str) -> int:
+        with self._lock:
+            self._today()
+            return self._n.get((call, typ), 0)
+
+    def add(self, call: str, typ: str, n: int = 1):
+        with self._lock:
+            self._today()
+            self._n[(call, typ)] = self._n.get((call, typ), 0) + int(n)
+
+
+def limit_of(cfg: dict, typ: str) -> int:
+    """ the day limit of a type, 0 = unlimited """
+    try:
+        return max(0, int(cfg.get('day_pn' if typ == 'P' else 'day_bl', 0) or 0))
+    except (TypeError, ValueError):
+        return 0
+
+
+# ---------------------------------------------------------------------- the BBS side
+def _box_rights(get_user_db, call: str) -> list:
+    """ the BOX commands of call as at a connect without login (SP / SB); [] if not readable (fail closed) """
+    from types import SimpleNamespace
+    from cfg.constant import CLI_TYP_BOX
+    from UserDB.rights_manager import PRPRightsManager
+    mgr = PRPRightsManager(SimpleNamespace(userDB=get_user_db()))
+    return list(mgr.get_allowed_cli_commands(call, CLI_TYP_BOX, is_auth=False) or ())
+
+
+class Submitter:
+    def __init__(self, get_bbs, get_user_db, cfg: dict, counter: DayCounter = None, rights=None):
+        self._get_bbs = get_bbs
+        self._get_user_db = get_user_db
+        self.cfg = cfg                              # the server's part of bbs_mail_servers, read live
+        self.counter = counter if counter is not None else DayCounter()
+        self._rights = rights if rights is not None else (lambda call: _box_rights(get_user_db, call))
+
+    def _bbs(self):
+        bbs = self._get_bbs() if callable(self._get_bbs) else None
+        if bbs is None:
+            raise Refused('451', '4.3.0', 'mail box not available')
+        return bbs
+
+    def may(self, call: str, typ: str) -> bool:
+        try:
+            allowed = self._rights(call)
+        except Exception as ex:     # noqa: BLE001 - fail closed
+            log_throttled(logger, logging.ERROR, ('smtp_rights', type(ex).__name__),
+                          f'SMTP: rights not readable ({type(ex).__name__}), refused')
+            return False
+        return ('SP' if typ == 'P' else 'SB') in allowed
+
+    def rcpt(self, call: str, arg: str, pending: dict) -> Rcpt:
+        """ one RCPT TO of the logged-in call; pending: {typ: n} accepted in this mail so far. Raises Refused """
+        path = parse_path(arg)
+        if path is None or path == ('', ''):
+            raise Refused('550', '5.7.1', 'only packet addresses', relay=True)
+        bbs = self._bbs()
+        cfg = bbs.get_pms_cfg() if callable(getattr(bbs, 'get_pms_cfg', None)) else {}
+        entry = classify(path[0], path[1], (cfg or {}).get('web_bl_dist') or ())
+        if not self.may(call, entry.typ):
+            raise Refused('550', '5.7.1', 'not allowed for this call')
+        if entry.typ == 'P':
+            addr = bbs.check_address('P', entry.to, entry.at)
+            if not addr.get('ok'):
+                raise Refused('550', '5.1.1', 'address refused by the box')
+        limit = limit_of(self.cfg, entry.typ)
+        if limit and self.counter.used(call, entry.typ) + pending.get(entry.typ, 0) >= limit:
+            raise Refused('452', '4.5.3', 'day limit reached')
+        return entry
+
+    def store(self, call: str, entries, subject: str, text: str) -> tuple:
+        """ one BBS mail per recipient -> (stored, failed) counts; every stored one counts in the day limit """
+        bbs = self._bbs()
+        enc = _encoding(self._get_user_db, call)
+        body = text.encode(enc, 'replace')
+        if len(subject) > SUBJECT_MAX:
+            logger.info(f'SMTP: subject of {call} cut to {SUBJECT_MAX} characters')
+            subject = subject[:SUBJECT_MAX]
+        stored = failed = 0
+        for entry in entries:
+            try:
+                res = bbs.submit_user_msg(call, entry.typ, entry.to, entry.at, subject, body, max_bytes=TEXT_MAX,
+                                          src='SMTP')
+            except Exception as ex:     # noqa: BLE001 - this recipient failed, the others go on
+                log_throttled(logger, logging.ERROR, ('smtp_store', type(ex).__name__),
+                              f'SMTP: mail of {call} not stored ({type(ex).__name__})')
+                res = {'ok': False}
+            if res.get('ok'):
+                stored += 1
+                self.counter.add(call, entry.typ)
+            else:
+                failed += 1
+                logger.info(f"SMTP: mail of {call} to {entry.text} refused by the box ({res.get('text_key', '')})")
+        return stored, failed
+
+
+def _encoding(get_user_db, call: str) -> str:
+    """ the radio charset of the call (UserDB Encoding, as the webmail), cp437 if none or unknown """
+    import codecs
+    try:
+        user_db = get_user_db()
+        entry = user_db.get_entry(call, add_new=False) if user_db is not None else None
+        return codecs.lookup(str(getattr(entry, 'Encoding', '') or FALLBACK_ENC)).name
+    except Exception:     # noqa: BLE001 - LookupError or no UserDB: the default of the box
+        return FALLBACK_ENC

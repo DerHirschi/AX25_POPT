@@ -1744,11 +1744,12 @@ class BBS:
                                     user_db, cfg.get('local_dist', []) or [], cfg.get('local_theme', []) or [])
 
     def submit_user_msg(self, sender: str, typ: str, to: str, at: str, subject, body,
-                        max_bytes=submit.WEB_MAX_BYTES, sync: bool = False, origin: str = '') -> dict:
+                        max_bytes=submit.WEB_MAX_BYTES, sync: bool = False, origin: str = '', src: str = '') -> dict:
         """ Web (any thread): address check, text check, store; the forward follows within 2 s (main_cron).
             sender = the logged-in call; callers must never take it from user input (SECURITY>BBS-10, the BBS
             trusts the caller and checks only the form: full call incl. SSID).
             origin: who sends, for the log only ('' = web; e.g. 'route_audit', KOORDINATION>BBS-113).
+            src: the way of a user's mail for the log ('' = Web, 'SMTP' PRIO 102); a user mail (footer 'user').
             -> dict(ok, mid, bid, fwd_bbs, queued, text_key, args); nothing is stored when ok is False before
             the store. """
         if not submit.is_call(str(sender or '').upper()):
@@ -1773,7 +1774,7 @@ class BBS:
         if res.get('ok'):
             # LOGS>BBS-4 W1: where a mail came from (never subject or text)
             to_txt = safe_text(str(to).upper(), 40)
-            src = safe_text(str(origin), 20) if origin else 'Web'
+            src = safe_text(str(origin or src), 20) if (origin or src) else 'Web'
             BBS_LOG.info(getattr(self, '_logTag', '') +
                          f"{src} mail {res.get('mid')} from {str(sender).upper()} ({typ} to {to_txt})")
         return res

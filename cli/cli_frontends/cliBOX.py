@@ -1675,7 +1675,7 @@ class BoxCLI(DefaultCLI):
         if not words:
             return self._mailsrv_state(mgr)
         form = None
-        server = words[0].lower() if words[0] in ('POP3', 'NNTP') else ''
+        server = words[0].lower() if words[0] in ('POP3', 'NNTP', 'SMTP') else ''
         if server and len(words) == 2 and words[1] in ('ON', 'OFF'):
             form = {'on': words[1] == 'ON'}
         elif server and len(words) == 3 and words[1] == 'PORT' and words[2].isdigit():
@@ -1702,7 +1702,8 @@ class BoxCLI(DefaultCLI):
     def _mailsrv_state(self, mgr) -> str:
         state = mgr.state()
         out = []
-        for server, name, tls in (('pop3', 'POP3', 'STLS'), ('nntp', 'NNTP', 'STARTTLS')):
+        for server, name, tls in (('pop3', 'POP3', 'STLS'), ('nntp', 'NNTP', 'STARTTLS'),
+                                  ('smtp', 'SMTP', 'STARTTLS')):
             st = state.get(server)
             if st is None:
                 continue

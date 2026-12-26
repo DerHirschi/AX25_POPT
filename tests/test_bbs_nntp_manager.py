@@ -45,7 +45,7 @@ class TestManager(unittest.TestCase):
 
     def test_own_security_per_service(self):
         mgr, secs, _f = manager()
-        self.assertEqual(sorted(secs), ['nntp', 'pop3'])
+        self.assertEqual(sorted(secs), ['nntp', 'pop3', 'smtp'])
         self.assertIs(mgr.security('nntp'), secs['nntp'])
         self.assertIs(mgr.sec, secs['pop3'])
 
@@ -76,7 +76,7 @@ class TestManager(unittest.TestCase):
         mgr, _s, fcfg = manager()
         fcfg.get_CFG_mail_srv = lambda: {'pop3': {'on': True, 'port': 10094}}
         self.assertEqual(mgr.apply(), (True, ''))
-        self.assertEqual(set(mgr.state()), {'pop3', 'nntp'})
+        self.assertEqual(set(mgr.state()), {'pop3', 'nntp', 'smtp'})
 
     def test_revoke_both(self):
         mgr, _s, _f = manager(BOTH)
@@ -138,7 +138,7 @@ class TestConsole(unittest.TestCase):
             self.cmd(c, 'mailsrv', 'POP3 ON')
         self.assertEqual([(a.args[0], a.kwargs['server']) for a in apply.call_args_list],
                          [({'port': 10095}, 'nntp'), ({'on': False}, 'nntp'), ({'on': True}, 'pop3')])
-        self.assertEqual(self.cmd(c, 'mailsrv', 'SMTP ON'), c._getTabStr_CLI('box_mailsrv_usage'))
+        self.assertEqual(self.cmd(c, 'mailsrv', 'IMAP ON'), c._getTabStr_CLI('box_mailsrv_usage'))
 
     def test_nntp_only_at_the_device(self):
         c = self.box(kind='TELNET', tls=True)

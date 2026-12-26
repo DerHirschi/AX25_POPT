@@ -87,7 +87,7 @@ class MailServerExportTest(TmpDataDirMixin, unittest.TestCase):
 
     def test_listed(self):
         self.assertEqual(T.NOT_EXPORTED_PATHS['bbs_mail_servers'],
-                         tuple((server, key) for server in ('pop3', 'nntp') for key in HIDDEN))
+                         tuple((server, key) for server in ('pop3', 'nntp', 'smtp') for key in HIDDEN))
 
 
 if __name__ == '__main__':

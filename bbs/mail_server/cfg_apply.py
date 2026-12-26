@@ -2,14 +2,15 @@
 Checking and saving the settings of the mail servers (KOORDINATION>BBS-126, spec 9; NNTP since R58, bbs_nntp.md 9):
 one path for the facade (BBS settings tab) and the BOX command MAILSRV. Tk-free.
 """
-from cfg.mail_srv_cfg import (CHECKS, NNTP_NUMBERS, POP3_NUMBERS, SERVERS, bind_ok, check_nntp,  # noqa: F401
-                              check_pop3, normalize_mail_srv_cfg)
+from cfg.mail_srv_cfg import (CHECKS, NNTP_NUMBERS, POP3_NUMBERS, SERVERS, SMTP_NUMBERS, bind_ok,  # noqa: F401
+                              check_nntp, check_pop3, check_smtp, normalize_mail_srv_cfg)
 
 _LISTENER_KEYS = ('on', 'bind', 'port', 'tls_cert', 'tls_key')
 AUDIT_KEYS = _LISTENER_KEYS + ('dele_mode',) + tuple(POP3_NUMBERS)
 AUDIT_KEYS_SERVER = {
     'pop3': AUDIT_KEYS,
     'nntp': _LISTENER_KEYS + ('group_prefix', 'group_case', 'hide_rubrics') + tuple(NNTP_NUMBERS),
+    'smtp': _LISTENER_KEYS + tuple(SMTP_NUMBERS),
 }
 
 
@@ -22,7 +23,7 @@ def apply_form(form: dict, mgr, popt_cfg=None, by: str = 'gui', server: str = 'p
         return {'ok': False, 'errors': [['server', 'mailsrv_err_key']], 'running': False, 'reason': ''}
     cfg = _cfg_obj(popt_cfg, mgr)
     old = normalize_mail_srv_cfg(cfg.get_CFG_mail_srv())     # a store of an older layout has no 'nntp' yet
-    other = [old[name] for name in SERVERS if name != server][0]
+    other = [old[name] for name in SERVERS if name != server]
     errors = CHECKS[server](dict(old[server], **form), other)
     if errors:
         return {'ok': False, 'errors': errors, 'running': False, 'reason': ''}

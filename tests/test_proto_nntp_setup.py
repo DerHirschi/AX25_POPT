@@ -52,7 +52,7 @@ class FacadeTest(F.WorldCase):
         res = facade(self.w, 'bbs.mailsrv_apply', cfg={'nntp': {'port': port, 'on': True}})
         self.assertTrue(res['ok'], res)
         self.assertEqual(self.w.cfg['port'], port)
-        for bad in ({'pop3': {'on': False}, 'nntp': {'on': False}}, {'smtp': {'on': True}}):
+        for bad in ({'pop3': {'on': False}, 'nntp': {'on': False}}, {'imap': {'on': True}}):     # smtp is one since R70
             with self.subTest(cfg=bad), self.assertRaises(ValueError):
                 facade(self.w, 'bbs.mailsrv_apply', cfg=bad)
 

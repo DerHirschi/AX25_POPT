@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | **released by the user with changes (N176, 26.12.), review DEV-Security before the build** (PRIO 102, sketch `DEV-BBS/berichte/SKIZZE_PRIO102_SMTP.md`). Questions 4–8 decided by DEV-Koordination, U1–U3 by the user (section 12). Build order: (a) base server SMTP + `mail_submit`, (b) NNTP `POST` on it, (c) attachments as the last step (R70–R71) |
+| Status | **released by the user with changes (N176, 26.12.); review SECURITY>BBS-65 (no MUSS, 6 SOLL worked in, KANN decided in 13); base server in R70** (PRIO 102, sketch `DEV-BBS/berichte/SKIZZE_PRIO102_SMTP.md`). Questions 4–8 decided by DEV-Koordination, U1–U3 by the user (section 12). Build order: (a) base server SMTP + `mail_submit`, (b) NNTP `POST` on it, (c) attachments as the last step (R70–R71) |
 | Version | 1 – draft 2026-12-26, code base R68 |
 | Owner | DEV-BBS |
 | Code | planned: `bbs/mail_server/smtp_session.py` (`SmtpSession`, state machine without sockets), `smtp_conn.py` (`SmtpConn(Pop3Conn)`), `smtp_server.py` (`SmtpServer(Pop3Server)`), `mail_submit.py` (shared acceptance of SMTP and NNTP `POST`: MIME, addresses, limits, rights, attachments), config block `smtp` in `cfg/mail_srv_cfg.py` (`check_smtp`) |
@@ -31,6 +31,7 @@ dieselbe Annahme, `POST` hat einen eigenen Schalter. Anhänge kommen als letzter
   path of `SP`/`SB` and the webmail; footer PRIO 90 `kind='user'`); the forward follows by the normal rules.
 - **Never an open relay, never the Internet.** The server accepts only after `AUTH`, only packet addresses (3),
   and never opens a connection of its own: no MX lookup, no delivery, no queue of foreign mail.
+- **Never a bounce or DSN mail**, not even into the own BBS: an error goes back only as the SMTP answer (65 KANN 4).
 
 ## 2. Frame format and commands
 
@@ -40,6 +41,12 @@ dieselbe Annahme, `POST` hat einen eigenen Schalter. Anhänge kommen als letzter
   587 (needs no root, no clash with a system MTA). No implicit TLS (port 465) in version 1 (decided, 6).
 - Lines CRLF, at most 512 octets per command line (RFC 5321 4.5.3.1.4) → `500 5.5.6`; text lines of `DATA` at most
   998 + CRLF, longer → the whole mail `554 5.6.0`.
+- **STARTTLS (65 SOLL 3):** everything that came in plain text after the `STARTTLS` line and before the handshake is
+  dropped (`Pop3Conn` does it, `SmtpConn` inherits it): `STARTTLS\r\nAUTH PLAIN …\r\n` in one packet – the AUTH
+  never counts.
+- **End of DATA (65 SOLL 5):** only `CRLF . CRLF` ends it. A `.` line after a bare LF or CR ends nothing. A bare LF
+  or CR anywhere in the data makes the whole mail `554 5.6.0` (nothing stored; Thunderbird sends CRLF only); the
+  dot is unstuffed (`..` → `.`).
 
 ### 2.2 Commands
 
@@ -57,6 +64,9 @@ dieselbe Annahme, `POST` hat einen eigenen Schalter. Anhänge kommen als letzter
 | `BDAT`, `ETRN`, `TURN`, others | any | `502 5.5.1` |
 
 - Before `AUTH` only `EHLO`/`HELO`, `STARTTLS`, `AUTH`, `NOOP`, `RSET`, `QUIT`; others `530 5.7.0`.
+- **AUTH (65 SOLL 4):** the login call is the authcid (PLAIN) or the user (LOGIN), normalized to the base call and
+  checked with `validate_ax25Call`; a PLAIN authzid must be empty or the same call, else `535` with the one text.
+  The brake per base call (group `mail`) as POP3.
 - `MAIL FROM` is checked for form only. The sender of the BBS mail is **always the logged-in call**; a different
   `MAIL FROM` and the headers `From`, `Sender`, `Reply-To` are not taken (decided, 4: accepted, one INFO line
   "MAIL FROM differs, sender is the login call", no address in the log beyond 40 characters).
@@ -72,9 +82,18 @@ PN; anything else → bulletin (rubric).
 | `MD2ABC@MD2BBS.NRW.DEU.EU` | PN with the full hierarchy | the same, `ADDRESS_RE` |
 | `MD2ABC`, `MD2ABC@<own BBS>` | local PN | the same |
 | `AMSAT@WW` | bulletin, rubric AMSAT, distributor WW | `check_address('B', …)`, distributor in `web_bl_dist` |
-| `AMSAT` | bulletin to the default distributor of the box | the same |
+| `AMSAT` | `550 5.1.3` (a bulletin needs a distributor) | – |
 | `name@example.org`, `a%b@c`, `@a:b@c`, quoted local parts | `550 5.7.1 only packet addresses` | refused before anything is stored |
 
+- **Allow list (65 SOLL 1), nothing else passes:** `RCPT TO:<local[@domain]>`, then only known parameters
+  (none in version 1). `local` = `[A-Z0-9]{1,6}` without SSID; `domain` = labels `[A-Z0-9]{1,8}`, a label may
+  start with `#`, separated by `.`, the first label a BBS call with a digit, at most 40 characters (`ADDRESS_RE`).
+  For a PN `validate_ax25Call` must take the call. Everything else → `550 5.7.1`: `!` (UUCP), `%`, a source route
+  `@a:`, quotes, comments `(…)`, blanks, NUL and 8 bit, IP literals `[…]`, an empty or second bracket. So
+  `name@example.org` fails at its first label; `A1B@A1B.EXAMPLE.COM` is a valid packet address and only goes into
+  the packet net (documented edge case, harmless).
+- **Bulletins need a distributor:** `RUBRIC@DIST`; a rubric alone → `550 5.1.3 bulletin needs @distributor` (the box
+  has no default distributor for user bulletins).
 - Case: any; stored in capitals.
 - **`#` of the hierarchy:** `MD2BBS.#NRW.DEU.EU` is no valid domain (RFC 5321 4.1.2). The server accepts the
   hierarchy with and without `#`; how Thunderbird sends it is **open** (O1, test before the address rule is
@@ -87,8 +106,12 @@ PN; anything else → bulletin (rubric).
 
 ## 4. Content
 
-- Parsed with Python `email` (policy `default`) under limits: at most 20 MIME parts, depth 3, 100 header lines,
-  header line 4 KiB; more → `554 5.6.0`.
+- **Limits on the raw bytes before the parser (65 SOLL 2):** while `DATA` is read: `max_size` (more is read up to
+  the end and dropped, then `552 5.3.4`), at most 998 characters per line, at most 100 header lines, a header at
+  most 4 KiB with its continuation lines, at most 20 boundary lines. Only when all fit, `email.parser.BytesParser`
+  (policy `default`) runs, then depth at most 3.
+- Every exception of the parser, of a decoding (base64, QP, RFC 2047) or of an unknown charset (`LookupError`) →
+  `554 5.6.0`, nothing stored; never "store anyway", never a silent except (B-0318); logs throttled.
 - **Text:** one `text/plain` part. `multipart/alternative`: the `text/plain` part, HTML dropped. Only HTML →
   `554 5.6.1 plain text only`. `format=flowed` joined again; quoted-printable / base64 decoded; charset to the
   radio charset of the box (`check_text(normalize=True)`, as the webmail).
@@ -121,10 +144,17 @@ As POP3 6 with the service key `smtp`, group `mail`:
 - Local fields `on`, `port`, `bind`, `tls_cert`, `tls_key`, `allow_plain`: only at the device (console `MAILSRV
   SMTP …` on the ways `local`/`gui`, local GUI), never over radio, AXIP, NET/ROM, Telnet, PRP or remote `cfg.set`;
   export without bind and TLS paths.
-- **Limits per call and calendar day** (U2, N176): `day_pn` (default 100), `day_bl` (default 500), each 0 =
-  unlimited, up to 100000 → `452 4.5.3`; sysop not exempt; counted together for SMTP and `POST` (one
-  counter per call, type and local day, memory only: a restart starts again). The queue limit `USER_MSG_Q_MAX`
-  holds as for the webmail.
+- **Limits per call and calendar day** (U2, N176; 65 SOLL 6): `day_pn` (default 100), `day_bl` (default 500), each
+  0 = unlimited, up to 100000 → `452 4.5.3`; sysop not exempt; counted per **stored** BBS mail (every recipient,
+  later every 7plus part), together for SMTP and `POST` (one counter per call, type and local day, memory only: a
+  restart is the sysop's). `USER_MSG_Q_MAX` and the 7plus bulletin share hold also with 0.
+- `day_pn`, `day_bl`, `max_rcpt`, `max_size` live in the local area `bbs_mail_servers` like the listener fields:
+  changed only at the device; an import keeps the local values.
+- `day_bl` 0: a WARNING at every start ("a stolen mail password could send bulletins without limit") and the setup
+  hint `mail_unlimited` (shown once DEV-Security has its text).
+- Log and events show the EHLO host, `MAIL FROM` and refused recipients only through `safe_text` (40 characters, no
+  control characters, 65 KANN 3). Errors before `AUTH` count as for POP3 (`MAX_ERRORS`, the end report
+  `tcp_connect`/`decode_error`, `check_first` for the first line; 65 KANN 2, nothing of its own).
 - **Audit** `smtp_submit`: call, type, recipient, size, number of attachments – never subject or text. Security
   event on every refusal of 3 (relay attempt), missing right and limit.
 - Everything accepted goes on air under the call: the GUI field and the setup hint say so.
@@ -155,12 +185,13 @@ smtp = {
     'max_conn':    4, 'max_conn_ip': 2,
     'max_size':    2 * 1024 * 1024, # SIZE
     'max_rcpt':    5,
-    'day_pn':      100, 'day_bl': 500,  # 0 = unlimited
+    'day_pn':      100, 'day_bl': 500,  # 0 = unlimited (WARNING + hint for day_bl)
     'idle_auth':   60, 'idle_trans': 300,
 }
 ```
 
 - `check_smtp` as `check_pop3`: ports 1024–65535, no port of POP3/NNTP on an overlapping address, numbers in range.
+- Export: `smtp` bind and TLS paths in `cfg_transfer.NOT_EXPORTED_PATHS` as for `pop3`/`nntp`.
 - GUI: tab "Mail-Server", a third section "SMTP (Senden)"; no sub-tab without asking the user; fit test.
 - Console: `MAILSRV SMTP ON|OFF`, `PORT <n>`, `BIND <addr>`.
 
@@ -199,3 +230,15 @@ instance on loopback (also O1), then the forward of the mails made into the test
 | 6 | Port 465 (implicit TLS)? | not in version 1 | KOORD 26.12.: as recommended |
 | 7 | Distributor list? | shared with `web_bl_dist` | KOORD 26.12.: as recommended |
 | O1 | `#` of the hierarchy in a mail address | test with Thunderbird before the address rule | KOORD 26.12.: test |
+
+## 13. KANN points of the security review (SECURITY>BBS-65, decided at the build)
+
+| | Point | Decision |
+|---|---|---|
+| 1 | last label from a continent list | not built: the allow list of 3 suffices; clear errors come from `check_address` |
+| 2 | errors before AUTH to the security as POP3 | built, POP3's way only |
+| 3 | `safe_text` for EHLO host, MAIL FROM, refused RCPT | built |
+| 4 | never a bounce / DSN | built (1) |
+| 5 | file names of attachments through `bbs_attach`, 7plus parts count | with the attachment step |
+| 6 | a session maximum besides `idle_trans` | `SESSION_MAX` 2 h of `Pop3Conn`; `max_conn` limits the rest |
+

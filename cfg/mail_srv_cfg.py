@@ -1,6 +1,7 @@
 """
 Settings of the BBS mail servers (KOORDINATION>BBS-126, spec doc/protokolle/bbs_pop3.md section 9). Tk-free.
-Config key 'bbs_mail_servers', one dict per server ('pop3'; 'nntp' since R58, bbs_nntp.md 9; 'smtp' later).
+Config key 'bbs_mail_servers', one dict per server ('pop3'; 'nntp' since R58, bbs_nntp.md 9; 'smtp' since R70,
+bbs_smtp.md 9).
 Local only: the key is in cfg/schema LOCAL_ONLY_SECTIONS (PRP SET_CONFIG and the web never write it) and on, bind, port, tls_*,
 allow_plain are LOCAL_FIELDS (an import keeps the local values, spec 6.15, N51).
 
@@ -13,7 +14,7 @@ import ipaddress
 import logging
 
 CFG_KEY = 'bbs_mail_servers'
-SERVERS = ('pop3', 'nntp')
+SERVERS = ('pop3', 'nntp', 'smtp')
 
 PORT_RANGE = (0, 65535)             # 0 = not set: the server does not start
 TEXT_MAX = 64
@@ -41,6 +42,17 @@ NNTP_NUMBERS = {
     'render_budget': (32 * 1024 * 1024, 4 * 1024 * 1024, 256 * 1024 * 1024),
     'idle_auth':     (180, 180, 600),
     'idle_trans':    (600, 180, 1800),
+}
+# SMTP (spec bbs_smtp.md 6, 9): the day limits 0 = unlimited (user N176), idle as RFC 5321 4.5.3.2 allows
+SMTP_NUMBERS = {
+    'max_conn':    (4, 1, 32),
+    'max_conn_ip': (2, 1, 16),
+    'max_size':    (2 * 1024 * 1024, 64 * 1024, 16 * 1024 * 1024),
+    'max_rcpt':    (5, 1, 50),
+    'day_pn':      (100, 0, 100000),
+    'day_bl':      (500, 0, 100000),
+    'idle_auth':   (60, 10, 600),
+    'idle_trans':  (300, 60, 1800),
 }
 PREFIX_MAX = 16
 RUBRIC_MAX = 8
@@ -79,8 +91,22 @@ def getNew_nntp_cfg() -> dict:
     return cfg
 
 
+def getNew_smtp_cfg() -> dict:
+    """ off, loopback only, no port yet, no TLS, plain AUTH only from local addresses (bbs_smtp.md 9) """
+    cfg = {
+        'on':          False,
+        'bind':        '127.0.0.1',
+        'port':        0,
+        'tls_cert':    '',
+        'tls_key':     '',
+        'allow_plain': False,
+    }
+    cfg.update({key: value[0] for key, value in SMTP_NUMBERS.items()})
+    return cfg
+
+
 def getNew_mail_srv_cfg() -> dict:
-    return {'pop3': getNew_pop3_cfg(), 'nntp': getNew_nntp_cfg()}
+    return {'pop3': getNew_pop3_cfg(), 'nntp': getNew_nntp_cfg(), 'smtp': getNew_smtp_cfg()}
 
 
 def prefix_ok(value) -> bool:
@@ -166,7 +192,15 @@ def hide_list(hide) -> list:
 def normalize_mail_srv_cfg(raw) -> dict:
     """ config value -> a new, valid dict with exactly the known servers and keys """
     raw = raw if isinstance(raw, dict) else {}
-    return {'pop3': normalize_pop3_cfg(raw.get('pop3')), 'nntp': normalize_nntp_cfg(raw.get('nntp'))}
+    return {'pop3': normalize_pop3_cfg(raw.get('pop3')), 'nntp': normalize_nntp_cfg(raw.get('nntp')),
+            'smtp': normalize_smtp_cfg(raw.get('smtp'))}
+
+
+def normalize_smtp_cfg(raw) -> dict:
+    raw = raw if isinstance(raw, dict) else {}
+    result = getNew_smtp_cfg()
+    _listener(raw, result, SMTP_NUMBERS)
+    return result
 
 
 def bind_ok(value) -> bool:
@@ -215,7 +249,21 @@ def check_pop3(form: dict, other: dict = None) -> list:
     errors = _check_listener(form, getNew_pop3_cfg(), POP3_NUMBERS)
     if 'dele_mode' in form and form['dele_mode'] not in DELE_MODES:
         errors.append(['dele_mode', 'mailsrv_err_dele'])
-    if other and port_clash(form, other):
+    if _clash(form, other):
+        errors.append(['port', 'mailsrv_err_port_used'])
+    return errors
+
+
+def _clash(form: dict, other) -> bool:
+    """ other: the settings of one other server (dict) or of all others (list) """
+    others = other if isinstance(other, (list, tuple)) else [other]
+    return any(o and port_clash(form, o) for o in others)
+
+
+def check_smtp(form: dict, other=None) -> list:
+    """ the SMTP form -> [[field, text key]]; other: the settings of the other servers """
+    errors = _check_listener(form, getNew_smtp_cfg(), SMTP_NUMBERS)
+    if _clash(form, other):
         errors.append(['port', 'mailsrv_err_port_used'])
     return errors
 
@@ -230,7 +278,7 @@ def check_nntp(form: dict, other: dict = None) -> list:
     hide = form.get('hide_rubrics', [])
     if not isinstance(hide, (list, tuple)) or len(hide) > HIDE_MAX or not all(rubric_ok(h) for h in hide):
         errors.append(['hide_rubrics', 'mailsrv_err_rubrics'])
-    if other and port_clash(form, other):
+    if _clash(form, other):
         errors.append(['port', 'mailsrv_err_port_used'])
     return errors
 
@@ -244,4 +292,4 @@ def port_clash(one: dict, other: dict) -> bool:
     return a == b or a in ('0.0.0.0', '::') or b in ('0.0.0.0', '::')
 
 
-CHECKS = {'pop3': check_pop3, 'nntp': check_nntp}
+CHECKS = {'pop3': check_pop3, 'nntp': check_nntp, 'smtp': check_smtp}
