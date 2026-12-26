@@ -341,8 +341,9 @@ class TestSites(unittest.TestCase):
     def test_event_hops_only_checked(self):
         """ Security KANN 1 (SECURITY>CORE-65): the event carries only hops the store would take, in its form """
         hops = live.learn_livepath(None, 1, 0, 'MD1NOD', [('md2nba', 'dest', 1, 'ALIASLONG'), ('MD3\x07X', 'digi', True, ''),
-                                                          ('MD4XXX', 'bogus', True, ''), 'MD5XXX', ('MD6XXX', 'digi', True, '')])
-        self.assertEqual(hops, [['MD2NBA', 'dest', False, 'ALIASL'], ['MD6XXX', 'digi', True, '']])
+                                                          ('MD4XXX', 'bogus', True, ''), 'MD5XXX', ('MD6XXX', 'digi', True, 'A\x07B'), ('MD7XXX', 'netrom', True, 'nod7')])
+        self.assertEqual(hops, [['MD2NBA', 'dest', False, ''], ['MD6XXX', 'digi', True, ''],
+                                ['MD7XXX', 'netrom', True, 'NOD7']])
 
     def test_onward_kind(self):
         peers = [SimpleNamespace(call='MD2NBA')]

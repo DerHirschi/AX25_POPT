@@ -32,7 +32,7 @@ def _hop(value):
     name = norm_name(call)
     if not name or kind not in LIVE_KINDS:
         return None
-    return name, kind, proven is True, str(alias or '')[:6]
+    return name, kind, proven is True, norm_name(alias)[:6]     # Security KANN 1: the alias through the name check too
 
 
 class LiveEdges:
