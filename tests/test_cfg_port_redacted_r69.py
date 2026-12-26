@@ -60,6 +60,9 @@ class TestKeepRedacted(unittest.TestCase):
         stored = {'l': [{'port_id': 3, 'name': 'AXIP', 'pw': 'p3'}]}    # the first ID_KEYS field counts: name
         self.assertEqual(cfg_port._keep_redacted({'l': [{'port_id': 9, 'name': 'AXIP', 'pw': R}]}, stored),
                          {'l': [{'port_id': 9, 'name': 'AXIP', 'pw': 'p3'}]})
+        with self.assertRaises(cfg_port.RedactedLeft):                  # the same identity twice in the new list
+            cfg_port._keep_redacted({'l': [{'call': 'MD2AAA', 'pw': R}, {'call': 'MD2AAA', 'pw': R}]},
+                                    {'l': [{'call': 'MD2AAA', 'pw': 'p'}]})
         with self.assertRaises(cfg_port.RedactedLeft):                  # a mark as the identity is none
             cfg_port._keep_redacted({'l': [{'call': R, 'pw': R}]}, {'l': [{'call': 'MD2AAA', 'pw': 'p'}]})
         self.assertEqual(cfg_port._keep_redacted({'l': [{'pw': 'plain'}]}, {'l': [{'pw': 'old'}]}),

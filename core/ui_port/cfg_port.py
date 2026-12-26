@@ -85,7 +85,10 @@ def _keep_redacted(new, current, path=''):
         return {k: _keep_redacted(v, cur.get(k, _NONE), f'{path}.{k}' if path else str(k)) for k, v in new.items()}
     if isinstance(new, (list, tuple)):
         stored = current if isinstance(current, (list, tuple)) else None
-        out = [_keep_redacted(v, _list_item(v, i, stored, len(new)), f'{path}[{i}]') for i, v in enumerate(new)]
+        idents = [_identity(v) for v in new]
+        twice = {ident for ident in idents if ident is not None and idents.count(ident) > 1}
+        out = [_keep_redacted(v, _NONE if idents[i] in twice else _list_item(v, i, stored, len(new)), f'{path}[{i}]')
+               for i, v in enumerate(new)]     # an identity twice in the new list: its marks have no place
         return out if isinstance(new, list) else tuple(out)
     return new
 
