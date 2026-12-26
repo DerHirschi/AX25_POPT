@@ -103,10 +103,17 @@ class TestJumps(unittest.TestCase):
         self.assertIsNone(jump.show_in_route_audit(root, 'MD2BBS'))
 
     def test_audit_with_show_area(self):
+        """ PRIO 101 c: the forward network frame first; a window without it (False) -> 'BBS routes' """
         audit = mock.MagicMock()
+        audit.show_area.return_value = False
         root = mock.MagicMock(toplevel_manager=FakeManager(audit=audit))
         jump.show_in_route_audit(root, 'MD2BBS')
-        audit.show_area.assert_called_once_with('bbs_routes', search='MD2BBS')
+        self.assertEqual(audit.show_area.call_args_list, [mock.call('net_fwd', search='MD2BBS'),
+                                                          mock.call('bbs_routes', search='MD2BBS')])
+        audit.show_area.reset_mock()
+        audit.show_area.return_value = True
+        jump.show_in_route_audit(root, 'MD2BBS')
+        audit.show_area.assert_called_once_with('net_fwd', search='MD2BBS')
 
     def test_audit_without_show_area_selects_the_area(self):
         audit = mock.MagicMock(spec=['model'])
