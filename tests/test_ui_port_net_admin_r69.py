@@ -334,6 +334,10 @@ class TestCore73(Base):
                          {'call': 'MD2BBS', 'key': '***'})
         self.assertEqual(c._audit_args('bbs.fwdneg_start', {'call': 'MD2BBS', 'code': '4711'})['code'], '***')
         self.assertEqual(c._audit_args('gui.own_password_set', {'old_password': 'x'}), {})
+        command('test_na.secret', role='admin', local_only=True, result=True, secret_result=True,
+                args={'call': str, 'note': str})(lambda core, call, note: None)
+        self.assertEqual(c._audit_args('test_na.secret', {'call': 'MD2BBS', 'note': 'MDsecret'}),
+                         {'call': '***', 'note': '***'})
 
     def test_notice_decided_before_the_job_runs(self):
         """ CORE-73 SOLL 4: a job that ran at once leaves the stored state changed - the notice comes anyway """

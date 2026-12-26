@@ -328,8 +328,14 @@ AUDIT_REDACT = {
 
 
 def _audit_args(name, args):
+    """ what the net audit keeps of a command's arguments: none (ARGS_NOT_AUDITED); every value '***' for a
+    secret_result command (its arguments are as near to the secret as its answer: the names stay); else
+    leaks.redact plus AUDIT_REDACT """
     if name in ARGS_NOT_AUDITED:
         return {}
+    cmd = COMMANDS.get(name)
+    if cmd is not None and getattr(cmd, 'secret_result', False):
+        return {k: leaks.REDACTED for k in args} if isinstance(args, dict) else leaks.REDACTED
     out = leaks.redact(args)
     hide = AUDIT_REDACT.get(name)
     if hide and isinstance(out, dict):
