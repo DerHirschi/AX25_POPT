@@ -292,6 +292,18 @@ class TestWindow(unittest.TestCase):
             win._show_in_audit()
         show.assert_not_called()
 
+    def test_right_click_through_the_popup_helper(self):
+        """ R66 (test_gui_popup): the menu opens through guiCL_popup.popup_menu, not tk_popup + grab_release """
+        win = self.build()
+        self.addCleanup(win.destroy)
+        win._update_routes()
+        event = mock.Mock(x_root=11, y_root=22)
+        with mock.patch('gui.bbs_gui.guiBBS_fwd_q.popup_menu') as popup:
+            win._partner_menu_at(event)
+            win._bbs_sel_var.set('')
+            win._partner_menu_at(event)                 # no partner chosen: no menu
+        popup.assert_called_once_with(win._partner_menu, 11, 22)
+
     def test_reset_and_start_on_the_partner_chosen(self):
         self.state = state(2, ports=(1, 2))
         win = self.build()

@@ -11,6 +11,7 @@ from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab, format_number, conv_time_DE_str, conv_timestamp_delta
 from gui.bbs_gui.bbs_fwd_jump import show_in_route_audit
 from gui.bbs_gui.guiBBS_fwd_start import StartWatch, partner_rows, pick_calls, result_text
+from gui.gui_classes.guiCL_popup import popup_menu
 from gui.guiMain import ui_access
 
 # R46 (PRIO 28): the connection history table keeps the newest rows only - it grew for as long as the window
@@ -716,10 +717,7 @@ class BBS_fwd_Q(tk.Toplevel):
     def _partner_menu_at(self, event):
         if not self._bbs_sel_var.get():
             return
-        try:
-            self._partner_menu.tk_popup(event.x_root, event.y_root)
-        finally:
-            self._partner_menu.grab_release()
+        popup_menu(self._partner_menu, event.x_root, event.y_root)     # the shared helper (X11 keeps its grab)
 
     def _show_in_audit(self):
         """ BBS -> audit (sketch 5): the route audit on its area 'BBS routes', filtered to the partner shown """
