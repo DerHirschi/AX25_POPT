@@ -92,11 +92,16 @@ def board_rows(lines, now=None) -> list:
     return out
 
 
+def _ascii_num(word: str) -> bool:
+    """ only 0-9: str.isdigit() also takes Unicode digits like '\u00b2', int() then raises (Security N128 SOLL 1) """
+    return bool(word) and word.isascii() and word.isdigit()
+
+
 def board_filter(lines, words, groups=frozenset(), wanted=None) -> tuple:
     """ ABLN arguments -> (selected lines newest first, count, error) """
     count, group, ann, call = LIST_DEFAULT, None, False, None
     rest = [w.upper() for w in words]
-    if rest and rest[0].isdigit():
+    if rest and _ascii_num(rest[0]):
         count = int(rest.pop(0))
         if not 1 <= count <= LIST_MAX:
             return [], 0, f'ABLN <n>: 1..{LIST_MAX}'
@@ -113,7 +118,7 @@ def board_filter(lines, words, groups=frozenset(), wanted=None) -> tuple:
     for pack in lines:
         bln = str(pack.get('bln_id') or '').upper()
         if group is not None:
-            if bln[4:] != group or not bln[3:4].isdigit():
+            if bln[4:] != group or not _ascii_num(bln[3:4]):
                 continue
         elif ann:
             if pack.get('format') != 'announcement':
@@ -229,7 +234,7 @@ class CliCmdAprsBln(CliModulBase):
             bid, group = parse_id(words[0])
             text_words, hours = words[1:], None
             last = text_words[-1].upper()
-            if len(text_words) > 1 and last.startswith('/H') and last[2:].isdigit():
+            if len(text_words) > 1 and last.startswith('/H') and _ascii_num(last[2:]):
                 hours, text_words = int(last[2:]), text_words[:-1]
             status, line = service.user_start(
                 self._to_call_str, bid, group, ' '.join(text_words), self._proven(),

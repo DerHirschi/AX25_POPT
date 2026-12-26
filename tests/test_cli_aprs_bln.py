@@ -78,6 +78,8 @@ class TestAbln(unittest.TestCase):
         self.assertEqual([r.split()[1] for r in run(c, 'cmd_abln', 'MD2ABC').split('\r') if r], ['MD2ABC-1'])
         self.assertEqual(len([r for r in run(c, 'cmd_abln', '1').split('\r') if r]), 1)
         self.assertIn('1..100', run(c, 'cmd_abln', '101'))
+        # Security N128 SOLL 1: Unicode digits are no count (no ValueError), they are a call filter
+        self.assertIn('no bulletins', run(c, 'cmd_abln', '\u00b2'))
 
     def test_unproven_reads_but_not_my(self):
         c, _ = make(unproven=True, board=self.BOARD)
@@ -113,6 +115,9 @@ class TestAbtx(unittest.TestCase):
         self.assertIn('stop the line first', run(c, 'cmd_abtx', 'DEL', '3'))
         self.assertIn('refused', run(c, 'cmd_abtx', 'BLN10', 'x'))
         self.assertIn('Syntax', run(c, 'cmd_abtx', '3'))
+        run(c, 'cmd_abtx', '3', 'Hello', '/H\u00b2')            # no ValueError: '/H²' stays text
+        self.assertEqual(aprs.bln.calls[-1][4], 'Hello /H\u00b2')
+        self.assertIsNone(aprs.bln.calls[-1][8])
 
     def test_ports_ok_is_user_may_send(self):
         c, aprs = make()

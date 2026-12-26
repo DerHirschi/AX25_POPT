@@ -110,7 +110,10 @@ def sweep(state: dict, now: float) -> list:
         if line.get('active') and now >= line['started'] + line['duration_min'] * 60:
             line['active'], line['stopped_at'] = False, now
             events.append(('expired', line))
-        if not line.get('active') and now - float(line.get('stopped_at') or now) >= USER_DELETE_AFTER_S:
+        if not line.get('active'):
+            # an inactive line without stopped_at ages from its start, else it would stay for ever (Security SOLL 2)
+            line['stopped_at'] = float(line.get('stopped_at') or line.get('started') or now)
+        if not line.get('active') and now - line['stopped_at'] >= USER_DELETE_AFTER_S:
             events.append(('removed', line))
             continue
         keep.append(line)

@@ -117,6 +117,16 @@ class TestStopDelete(unittest.TestCase):
         u.sweep(st, T0 + 240 * 60 + u.USER_DELETE_AFTER_S)
         self.assertEqual(st['lines'], [])
 
+    def test_inactive_without_stopped_at_ages_from_start(self):
+        """ Security N128 SOLL 2: such a line (old or edited file) is removed 24 h after its start """
+        st = u.new_state()
+        start(st)
+        st['lines'][0].update(active=False, stopped_at=None)
+        u.sweep(st, T0 + u.USER_DELETE_AFTER_S - 1)
+        self.assertEqual(len(st['lines']), 1)
+        self.assertEqual([e[0] for e in u.sweep(st, T0 + u.USER_DELETE_AFTER_S)], ['removed'])
+        self.assertEqual(st['lines'], [])
+
     def test_announcement_hours(self):
         st = u.new_state()
         _status, line = start(st, token=('A', ''), hours=3)
