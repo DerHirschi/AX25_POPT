@@ -186,11 +186,14 @@ class SyncModel:
         at = time.strftime('%H:%M', time.localtime(next_full)) if next_full else ''
         error = str(link.get('error') or '')
         peer_full = link.get('peer_full') or 0
-        if error == 'nak:rate' and isinstance(peer_full, int) and peer_full > time.time():   # the partner said when
-            parts.append(self._tr('sync_win_peer_full').format(time.strftime('%H:%M', time.localtime(peer_full))))
-            return ' · '.join(parts)
-        if error:
+        peer_at = ''
+        if isinstance(peer_full, int) and peer_full > time.time():
+            # the partner said when (NAK rate w=): its brake holds also after a delta went through (U2)
+            peer_at = time.strftime('%H:%M', time.localtime(peer_full))
+        if error and not (error == 'nak:rate' and peer_at):
             parts.append(self.error_text(error))
+        if peer_at:
+            parts.append(self._tr('sync_win_peer_full').format(peer_at))
         if next_full:
             parts.append(self._tr('sync_win_next_full').format(at))
         return ' · '.join(parts)
