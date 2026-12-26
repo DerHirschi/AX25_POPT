@@ -114,6 +114,18 @@ class TestMailAccessTab(_TkCase):
                          [('bbs.mailsrv_set_access', {'call': 'MD1XYZ', 'on': True}),
                           ('bbs.mailsrv_set_pw', {'call': 'MD1XYZ', 'password': ''})])
 
+    def test_password_forgotten_on_close(self):
+        """ SECURITY>BBS-67 KANN 2 """
+        page = self.access_page()
+        pw1, pw2 = page._pw1, page._pw2
+        pw1.set('geheim-beispiel')
+        pw2.set('geheim-beispiel')
+        page._forget_pw()
+        self.assertEqual((pw1.get(), pw2.get()), ('', ''))
+        pw1.set('geheim-beispiel')
+        page.destroy()
+        self.assertEqual(pw1.get(), '')
+
     def test_in_the_window(self):
         from gui.bbs_gui.bbs_settings.guiBBS_Settings_Main import BBSSettingsMain
         names = list(BBSSettingsMain.TITLE_KEY)

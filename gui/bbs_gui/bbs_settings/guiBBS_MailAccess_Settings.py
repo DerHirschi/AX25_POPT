@@ -30,7 +30,18 @@ class BBSMailAccessSettings(ttk.Frame):
         self.save_note = ''
         self._rows = []
         self._build()
+        # SECURITY>BBS-67 KANN 2: a typed password does not stay in the Tk variables after the window closed
+        self.bind('<Destroy>', self._forget_pw, add='+')
         self.reload()
+
+    def _forget_pw(self, event=None):
+        if event is not None and event.widget is not self:
+            return
+        for var in (self._pw1, self._pw2):
+            try:
+                var.set('')
+            except tk.TclError:
+                pass
 
     # ------------------------------------------------------------------ layout
     def _build(self):
