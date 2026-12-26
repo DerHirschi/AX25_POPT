@@ -72,9 +72,8 @@ def ft_disconnected(conn):
                 _mark_unstarted(job)
                 job.param_wait = 0
                 job.abort = True
-                if job.class_protocol is not None:
-                    job.class_protocol.close_file()
-                job.ft_end()
+                job.ft_end()        # closes the file itself, each end step guarded (Testwache R67: an unguarded
+                #                     close_file here kept ft_end and so the UDB gate of the peer from running)
         except Exception as ex:
             logger.warning(f"FT: cleanup after disconnect failed: {ex!r}")
     conn.ft_obj = None

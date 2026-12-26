@@ -19,6 +19,7 @@ from ax25.ax25_ft.ax25FileTransfer import FileTransport
 from ax25.ax25_ft.ft_rx_guard import PART_EXT
 from ax25.ax25_ft.ft_transport import REASON_LINK_UNSTARTED, ft_link_end
 from cfg.constant import FT_MODES
+from cfg.log_helpers import Throttle
 from tests.ft_loopback import FtLoopback, ft_env, tree_files, worker_busy
 
 PROTOS = ('Bin', 'AutoBin', 'Yapp', 'YappC', 'DIDADIT')
@@ -34,6 +35,11 @@ def _link(ft_obj, queue=()):
 
 class TestLinkEndsMidTransfer(unittest.TestCase):
     def setUp(self):
+        # ft_end logs a failing step throttled per step: a fresh throttle, so an earlier test (or the order of the
+        # tests) cannot swallow the line this test waits for (Testwache R67: flaky by order)
+        throttle = mock.patch('cfg.log_helpers._THROTTLE', Throttle())
+        throttle.start()
+        self.addCleanup(throttle.stop)
         self.tmp = tempfile.mkdtemp(prefix='ft_link_end_')
         self.src = os.path.join(self.tmp, 'src.bin')
         with open(self.src, 'wb') as f:
