@@ -168,7 +168,7 @@ class TestWindowView(unittest.TestCase):
                'remote_version': client.remote_version()}
         return SimpleNamespace(_prp=StationProxy(None, row), _client=client, _view=None, _empty_title=_Lbl(),
                                _empty_text=_Lbl(),
-                               _empty=mock.Mock(), _nb=mock.Mock())
+                               _empty=mock.Mock(), _nb=mock.Mock(), after_idle=mock.Mock(), focus_tab=mock.Mock())
 
     def test_old_station_shows_why_no_tabs(self):
         win = self._win(_captured_identity())

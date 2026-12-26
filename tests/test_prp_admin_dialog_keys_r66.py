@@ -42,7 +42,7 @@ def _alive(w):
 
 def _plain(s):
     """ a small dialog with an entry, a text, OK and cancel buttons and the R66 keys """
-    dlg = tk.Toplevel(s.root)
+    dlg = tk.Toplevel(s.win)                 # as the window's dialogs: below the admin window
     seen = []
     ent = ttk.Entry(dlg)
     ent.pack()
