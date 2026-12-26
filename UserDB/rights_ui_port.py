@@ -7,8 +7,10 @@ the global rights are config areas (right_level_tab, glb_rights): the window wri
                                                 a delete: who is affected)
     query   rights.report(levels, glb_rights)   who gets rights through 'all' (core.rights.legacy.all_report) for
                                                 the levels and global rights as the window shows them
-    command rights.level_rename(old, new)       every entry with level old gets new; the User-DB is saved soon
-    command rights.level_clear(level)           a deleted level: its entries get 'not set'; saved soon
+    command rights.level_rename(old, new)       every entry with level old gets new; the User-DB is saved soon;
+                                                audited (level_renamed: old, new, changed calls, by)
+    command rights.level_clear(level)           a deleted level: its entries get 'not set'; saved soon;
+                                                audited (level_cleared: level, changed calls, by)
     command rights.block_list_set(calls)        the rights block list (glb_rights['block_list'], A23) as a whole:
                                                 checked, never an own call, saved before the answer, audited
                                                 with added/removed (R62b, KOORDINATION>RECHTE-43)
@@ -52,6 +54,32 @@ def _save_soon(udb):
     save_soon(udb)
 
 
+def _actor() -> str:
+    """ R68 (KOORDINATION, CORE-61 pattern): who runs the command, for the audit only - 'CALL (role)', 'local',
+    'console'; 'system' outside a UI or CLI command, and where the core has no actor module yet. Never read for
+    rights. """
+    try:
+        from core.ui_port.actor import current
+    except ImportError:
+        return 'system'
+    try:
+        return current() or 'system'
+    except Exception:       # noqa: BLE001 - only the audit text; never stops the command
+        return 'system'
+
+
+def _audit_level(core, action: str, changed, **detail):
+    """ one entry per rename/clear; never raises (the User-DB is changed already). changed: the calls whose
+    entry changed, cut to AUDIT_CALLS_MAX, with their number """
+    calls = [str(c) for c in (changed if isinstance(changed, (list, tuple)) else [])]
+    try:
+        _get_security(core).audit('rights', action, by=_actor(), n_calls=len(calls),
+                                  calls=calls[:AUDIT_CALLS_MAX], **detail)
+    except Exception as ex:     # noqa: BLE001 - the change is made; the loss of its audit goes to the log
+        log_throttled(logger, logging.WARNING, ('rights_' + action, 'audit', type(ex).__name__),
+                      f'Rights levels: {action} done, security audit failed ({type(ex).__name__})')
+
+
 @query('rights.level_calls', role='admin', args={'level': str}, local_only=True)
 def _level_calls(core, level):
     """ the calls (sorted) whose User-DB entry has this rights level """
@@ -75,16 +103,19 @@ def _level_rename(core, old, new):
     """ every User-DB entry with level old gets level new; the User-DB is saved soon """
     old, new = _level(old, 'old'), _level(new, 'new')
     udb = _udb(core)
-    udb.rename_right_level(old_level_name=old, new_level_name=new)
+    changed = udb.rename_right_level(old_level_name=old, new_level_name=new)
     _save_soon(udb)
+    _audit_level(core, 'level_renamed', changed, old=old, new=new)
 
 
 @command('rights.level_clear', role='admin', slow=True, local_only=True, key='level', args={'level': str})
 def _level_clear(core, level):
     """ a deleted level: the entries that had it get 'not set' (base call or default level); saved soon """
+    level = _level(level)
     udb = _udb(core)
-    udb.clear_right_level(_level(level))
+    changed = udb.clear_right_level(level)
     _save_soon(udb)
+    _audit_level(core, 'level_cleared', changed, level=level)
 
 
 # == R62b (KOORDINATION>RECHTE-43, SECURITY conditions 1-5): the rights block list over the facade ==============
