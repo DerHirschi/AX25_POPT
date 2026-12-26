@@ -11,6 +11,7 @@ changed only that file - the core never got it, and nothing said so.
     area.read(done)              # cfg.get over query_async, never waits; done(ok) in a later Tk round
     area.value, area.version     # the core's value (plain config, from_wire) and its version; None before
     area.save(new, done)         # cfg.set with base_version = the version read; then read again; done(ok, error)
+                                 # (also after StaleVersion: read again, then done(False, 'StaleVersion: ...'))
 
 Rules:
   * Nothing is read from or written to a local config. Without an answer of the core (no client, refused, gone)
@@ -30,6 +31,7 @@ from gui.guiMain import ui_access
 
 NO_CORE = ui_access.NO_CONNECTION       # 'no connection to the core'
 BAD_ANSWER = 'unexpected answer of cfg.get'
+STALE = 'StaleVersion'                  # cfg.set refused: the area changed since it was read
 
 
 class CoreCfgArea:
@@ -76,9 +78,13 @@ class CoreCfgArea:
 
         def answer(ok, error):
             if not ok:
+                text = str(error or NO_CORE)
                 log_throttled(logger, logging.WARNING, ('core_cfg_area_save', self.area),
-                              f"GUI: config area {self.area!r} not saved: {error or NO_CORE}")
-                done(False, str(error or NO_CORE))
+                              f"GUI: config area {self.area!r} not saved: {text}")
+                if text.startswith(STALE):      # R67 (Testwache): the core's value and version read again first
+                    self.read(lambda _ok: done(False, text))
+                else:
+                    done(False, text)
                 return
             self.read(lambda _ok: done(True, ''))
 
@@ -87,6 +93,14 @@ class CoreCfgArea:
         if not job:
             done(False, NO_CORE)
         return job
+
+
+def stale_text(tr, error) -> str:
+    """ what a dialog says after StaleVersion (its tr; the core's text without one or a tr without the key) """
+    try:
+        return str(tr('cfg_area_stale')) if callable(tr) else str(error)
+    except (KeyError, IndexError):     # a table of its own (tests, tools) without cfg/string_tab_config
+        return str(error)
 
 
 def _alive(widget) -> bool:
@@ -107,9 +121,13 @@ class AreaDialog:
     """
     area = None
     save_result = None                  # (ok, error) of the last save, once the core answered
+    _area_tr = None
+    _area_note = None                   # the line that says why the save was refused (made when needed)
 
-    def _area_start(self, owner, area: str, save_button):
+    def _area_start(self, owner, area: str, save_button, tr=None):
+        """ tr: the dialog's text function, for the line after a refused save """
         self.area = CoreCfgArea(owner, area)
+        self._area_tr = tr
         self._area_button = save_button
         save_button.state(['disabled'])
         self.area.read(self._area_read)
@@ -123,10 +141,29 @@ class AreaDialog:
     def _area_fill(self, value):
         raise NotImplementedError
 
+    def _area_say(self, text: str):
+        """ a line at the foot of the dialog (not modal) """
+        import tkinter as tk
+        from tkinter import ttk
+        if not isinstance(self, tk.Misc):
+            return
+        try:
+            if self._area_note is None:
+                self._area_note = ttk.Label(self, wraplength=400, justify=tk.LEFT, foreground='#b03030')
+                self._area_note.pack(side=tk.BOTTOM, fill=tk.X, padx=10, pady=(0, 8))
+            self._area_note.configure(text=text)
+        except tk.TclError:
+            pass                        # closed meanwhile
+
     def _area_save(self, value, after=None) -> int:
         def done(ok, error):
             self.save_result = (ok, error)
             if not ok:
+                if str(error or '').startswith(STALE) and _alive(self):
+                    # R67 (Testwache): changed elsewhere meanwhile - CoreCfgArea read the core's values and version
+                    # again: into the fields, Save on again, and the user is told (before: every Save stale)
+                    self._area_say(stale_text(self._area_tr, error))
+                    self._area_read(self.area.ready)
                 return
             if callable(after):
                 after()

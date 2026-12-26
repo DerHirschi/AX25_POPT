@@ -47,7 +47,7 @@ class RetentionDialog(AreaDialog, tk.Toplevel):
         save.pack(side=tk.LEFT, padx=(0, 6))
         ttk.Button(buttons, text=tr('cancel'), command=self.destroy).pack(side=tk.LEFT)
         self.bind('<Escape>', lambda _e: self.destroy())
-        self._area_start(owner if owner is not None else master, CFG_KEY, save)
+        self._area_start(owner if owner is not None else master, CFG_KEY, save, tr)
 
     def _area_fill(self, value):
         cfg = load_cfg(value)

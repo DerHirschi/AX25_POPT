@@ -78,6 +78,22 @@ class TestSave(AreaCase):
         self.assertIn('StaleVersion', done[0][1])
         self.assertEqual(self.core_cfg.get_CFG_by_key(AREA), {'minute_keep_days': 5, 'hour_keep_days': 50})
 
+    def test_after_stale_read_again_and_next_save_taken(self):
+        """ R67 (Testwache): before done(False, 'StaleVersion ...') the area is read again - the core's value and
+            version; the next save against it is taken (before: the old version, every save stale) """
+        area, done = self.read(), []
+        other = {'minute_keep_days': 5, 'hour_keep_days': 50}
+        self.core_cfg.set_CFG_by_key(AREA, other)
+        area.save({'minute_keep_days': 3, 'hour_keep_days': 60}, lambda *a: done.append(a))
+        self.drain(lambda: done)
+        self.assertIn('StaleVersion', done[0][1])
+        self.assertEqual((area.value, area.version), (other, self.core_cfg.versions.get(AREA)))
+        done.clear()
+        area.save({'minute_keep_days': 4, 'hour_keep_days': 60}, lambda *a: done.append(a))
+        self.drain(lambda: done)
+        self.assertEqual(done, [(True, '')])
+        self.assertEqual(self.core_cfg.get_CFG_by_key(AREA), {'minute_keep_days': 4, 'hour_keep_days': 60})
+
     def test_save_before_the_answer_is_refused(self):
         area, done = CoreCfgArea(self.win, AREA), []
         area.read()

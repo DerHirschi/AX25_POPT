@@ -83,6 +83,25 @@ class TestDialog(unittest.TestCase):
         self.assertEqual(self.world.gui_cfg.get_CFG_MH(), self.file_mh)
         dlg.destroy()
 
+    def test_stale_reads_again_and_says_so(self):
+        """ R67 (Testwache): after StaleVersion the core's values and version are read again, a line says so,
+            Save is on again and the next Save is taken (before: every Save stayed stale, nothing said) """
+        dlg = self.open()
+        self.world.core_cfg.set_CFG_MH(dict(self.core_mh, parm_mh_max_routes=77))
+        dlg.save()
+        self.assertTrue(self.world.drain(lambda: dlg.save_result is not None, tk_root=self.root))
+        self.assertIn('StaleVersion', dlg.save_result[1])
+        self.assertTrue(self.world.drain(lambda: dlg.vars['parm_mh_max_routes'].get() == '77' and
+                                         dlg._area_button.instate(['!disabled']), tk_root=self.root))
+        self.assertEqual(dlg._area_note.cget('text'), 'cfg_area_stale')
+        dlg.vars['parm_mh_max_entries'].set('700')
+        dlg.save_result = None
+        dlg.save()
+        self.assertTrue(self.world.drain(lambda: not dlg.winfo_exists(), tk_root=self.root))
+        self.assertEqual(dlg.save_result, (True, ''))
+        self.assertEqual(self.world.core_cfg.get_CFG_MH()['parm_mh_max_entries'], 700)
+        self.assertEqual(self.world.core_cfg.get_CFG_MH()['parm_mh_max_routes'], 77)    # the other writer's stays
+
     def test_defaults(self):
         dlg = self.open()
         dlg.defaults()

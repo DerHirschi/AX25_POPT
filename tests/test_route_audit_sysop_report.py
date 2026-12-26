@@ -575,6 +575,13 @@ class TestDialog(TmpStore):
         self.assertIn('StaleVersion', dlg.auto_result[1])
         self.assertTrue(world.drain(lambda: dlg.auto_btn.instate(['!disabled']), tk_root=self.root))
         self.assertFalse(dlg.auto_var.get())                                    # the core's value again
+        self.assertIn('StaleVersion', dlg.status.cget('text'))      # said (this tr: the stat table only)
+        dlg.auto_var.set(True)                                      # R67 (Testwache): the next Save is taken
+        dlg.auto_result = None
+        dlg.save_auto()
+        self.assertTrue(world.drain(lambda: dlg.auto_result is not None, tk_root=self.root))
+        self.assertEqual(dlg.auto_result, (True, ''))
+        self.assertTrue(world.core_cfg.get_CFG_by_key('route_audit_cfg')['report_auto'])
         self.assertEqual(world.core_cfg.get_CFG_by_key('route_audit_cfg')['hidden'], {'s2': [9e9, 'x']})
 
 

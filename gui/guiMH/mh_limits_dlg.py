@@ -52,7 +52,7 @@ class MHLimitsDialog(AreaDialog, tk.Toplevel):
         save = ttk.Button(buttons, text=tr('save'), command=self.save)
         save.pack(side=tk.RIGHT, padx=(0, 6))
         self.bind('<Escape>', lambda _e: self.destroy())
-        self._area_start(owner if owner is not None else master, CFG_KEY, save)
+        self._area_start(owner if owner is not None else master, CFG_KEY, save, tr)
 
     def _area_fill(self, value):
         for key, val in current(value).items():

@@ -12,7 +12,7 @@ from datetime import datetime
 from tkinter import messagebox, ttk
 
 from cfg.route_audit_cfg import CFG_KEY, REPORT_LIMITS, normalize_route_audit_cfg
-from gui.guiMain.core_cfg_area import CoreCfgArea, _alive
+from gui.guiMain.core_cfg_area import STALE, CoreCfgArea, _alive, stale_text
 from gui.guiMain.ui_access import core_call_then, core_query
 
 POLL_MS = 400               # the suggestions are still being computed: ask again after this
@@ -191,8 +191,12 @@ class ReportDialog(tk.Toplevel):
             if not _alive(self):
                 return
             if not ok:
+                if str(error or '').startswith(STALE):  # CoreCfgArea read the core's values again: shown, said
+                    self.status.configure(text=stale_text(self._tr, error)[:200])
+                    self._auto_read(self.area.ready)
+                    return
                 self.status.configure(text=str(error or '?')[:200])
-                self.area.read(self._auto_read)     # stale: the core's current values
+                self.area.read(self._auto_read)     # the core's current values
                 return
             self._auto_read(True)
         return self.area.save(cur, done)
