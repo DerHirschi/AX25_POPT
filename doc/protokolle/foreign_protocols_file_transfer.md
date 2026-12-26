@@ -9,8 +9,8 @@
 | Layer | AX.25 L7 (I frames, PID 0xF0) on an existing connection |
 | Tests | `tests/test_ft_bin.py`, `tests/test_ft_rx_header.py`, `tests/test_ft_streaming.py`, `tests/test_ft_yapp.py`, `tests/test_ft_yapp_ri.py`, `tests/test_ft_didadit.py`; WinSTOP: `tests/test_ft_winstop.py` (`feature/ft-winstop` 06062234) |
 
-This is the file transfer part of the collection file for foreign protocols (category C,
-`doc/protokolle/fremde_protokolle.md`). PoPT-own additions (share area `FS`, YAPP RI server, success line,
+This is the file transfer part of the foreign protocols (category C; the list of all protocols and their specs is
+`doc/protokolle/INDEX.md`). PoPT-own additions (share area `FS`, YAPP RI server, success line,
 delayed answer, resume rule) are in `file_transfer_popt.md`; the flag `D` is in `cli_station_ident_login.md`.
 
 > **No real interop captures yet.** All three protocols are built from their specifications (DIDADIT: gaps

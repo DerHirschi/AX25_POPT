@@ -56,7 +56,7 @@ Not on the wire: the ask bar, the transfer history, the resume store and the upl
 Format and meaning of the station identification `{<sw_id>-<VER>-<flags>}` and its flag `D` ("this station
 accepts DIDADIT") are specified in `cli_station_ident_login.md`. For file transfer: "Automatic" in the send
 dialogue and `FS GET` choose DIDADIT when the peer's identification carries `D`, otherwise AutoBIN
-(`gui/ft/ft_view.py` `auto_protocol()`, `cli/cli_commands/cli_cmd_share.py` `_get()`). `D` is set while
+(`core/ui_port/ft_port.py` `auto_protocol()`, `cli/cli_commands/cli_cmd_share.py` `_get()`). `D` is set while
 `ft_cfg.rx_enabled` is on (default on); it promises nothing about the acceptance rule (section 3.2).
 
 ### 2.2 Share area `FS` (text dialogue)
@@ -89,7 +89,7 @@ command   = cmd-name [SP argument]
 | `NEW`, `N` | `[days]` | new files, 1–365 days, default 7, at most 30 hits |
 | `PUT`, `UPLOAD` | `[name]` | upload; only with `share_upload_enabled` **and** SYS login; allows exactly one incoming file, which must start within 120 s; name optional (otherwise the sender's name) |
 | `BPUT`, `WPRG` / `YPUT`, `WYAPP` / `DPUT` | | upload with AutoBIN / YAPP / DIDADIT; same conditions as `PUT` |
-| `UPL` | `[call]` | own uploads; file sysop (SYS login + right `file_sysop`): all uploads, or those of `<call>` |
+| `UPL`, `UPLOADS` | `[call]` | own uploads; file sysop (SYS login + right `file_sysop`): all uploads, or those of `<call>` |
 | `RELEASE`, `REL` | `<call> <file>` | file sysop only; moves the upload into the **current** directory of the area |
 | `UDEL` | `<file>` | delete an own upload (SYS login needed) |
 | `UDEL` | `<call> <file>` | delete an upload of `<call>`; file sysop only |
