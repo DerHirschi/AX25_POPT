@@ -27,6 +27,9 @@ NET_NAMES = frozenset((
     'channel',                                              # query, viewer
     'onewire.available', 'onewire.sensors',                 # queries, operator (SECURITY>CONFIG-36)
 ))
+NET_ROLES = {'alarm.reset': 'operator', 'chan.bell_ack': 'operator', 'chan.set_rnr': 'operator',
+             'channels': 'viewer', 'ports': 'viewer', 'channel': 'viewer',
+             'onewire.available': 'operator', 'onewire.sensors': 'operator'}
 
 
 def _load_registry():
@@ -121,6 +124,12 @@ class TestRealRegistry(unittest.TestCase):
     def test_net_names_frozen(self):
         net = {n for n, c in COMMANDS.items() if not c.local_only} | {n for n, q in QUERIES.items() if not q.local_only}
         self.assertEqual(net, set(NET_NAMES), 'a name open to the network needs DEV-Security (SECURITY>CORE-40)')
+
+    def test_net_roles_frozen(self):
+        """ SECURITY>CORE-44 KANN 1: lowering the role of a net name opens it as much as a new name """
+        roles = {n: c.role for n, c in COMMANDS.items() if not c.local_only}
+        roles.update({n: q.role for n, q in QUERIES.items() if not q.local_only})
+        self.assertEqual(roles, NET_ROLES)
 
     def test_net_names_outside_local_areas(self):
         for name in NET_NAMES:

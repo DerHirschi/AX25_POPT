@@ -1,0 +1,261 @@
+"""
+S3.1 (doc/protokolle/fern_gui.md §2, §4-§7): the listener 'gui' of the remote GUI on the web stack.
+
+It is the tested WebListener (limits, Slowloris, TLS, Host list, security service allow/admit/allow_tx) with its own
+dispatch and no web page:
+
+  * seven ways under /gui/v1/ (login, ticket, events/attach, events, query, call, logout), carried to
+    core/ui_port/net/api.GuiApi; body and answer in the wire form of core/ui_port/wire.py;
+  * no browser: a request with an Origin header is refused (403), so there is no cookie and no CSRF token;
+    content type application/json only (415); a POST needs Content-Length (411), chunked is refused (411), a body
+    over 256 KiB is refused before it is read (413); a Host header not on the list 403;
+  * never behind a proxy: a request with X-Forwarded-For or a similar header is refused (400) - the address of
+    the TCP connection is the one for audit, ban and binding (Security MUSS 2 to S3.0);
+  * the token is bound to the TCP connection (ConnState.key); a closed control connection ends its token;
+  * connections without a login: at most max_unauth at the same time, login_deadline_s to log in or attach;
+  * off by default, 127.0.0.1; another address only with TLS, the key file not readable by others; "remote off"
+    (remote_lock) answers 503 and ends every login; security switched off: no service.
+
+Tk-free, standard library only (Python >= 3.8).
+"""
+import logging
+import socket
+import ssl
+import threading
+import time
+from urllib.parse import parse_qsl
+
+from cfg.log_helpers import log_throttled, mask_host
+from cfg.logger_config import logger
+from cfg.web_cfg import GUI_AREA
+from core.ui_port import wire
+from core.ui_port.net.errors import Refused, TooLarge, Unavailable, WireError
+from web.app import App, Response
+from web.security_hook import WebSecurity
+from web.server import AreaHTTPServer, WebListener, key_open_to_others
+from web.session import SessionStore
+from web.web_cfg import clean_area_cfg, is_loopback, start_problem, uses_tls
+
+PREFIX = '/gui/v1/'
+WIRE_TYPE = 'application/json; charset=utf-8'
+POST_WAYS = ('login', 'ticket', 'events/attach', 'query', 'call', 'logout')
+GET_WAYS = ('events',)
+
+
+def wire_response(status: int, data, keep: bool = True) -> Response:
+    try:
+        body = wire.dumps(data).encode('utf-8')
+    except (TypeError, ValueError):
+        status, body = 500, wire.dumps({'error': 'RuntimeError', 'msg': 'answer is no wire data'}).encode('utf-8')
+    resp = Response(status, body, WIRE_TYPE)
+    resp.keep = keep
+    return resp
+
+
+def error_wire(ex, keep: bool = True) -> Response:
+    resp = wire_response(ex.status, {'error': type(ex).__name__, 'msg': str(ex)}, keep=keep)
+    return resp
+
+
+_STATUS_CLASS = {400: WireError, 403: Refused, 411: WireError, 413: TooLarge, 415: WireError, 503: Unavailable}
+
+
+class GuiHTTPServer(AreaHTTPServer):
+    """ the web stack's server with the limit and the deadline of connections without a login """
+
+    def _verify(self, request, client_address) -> bool:
+        if not super()._verify(request, client_address):
+            return False
+        listener = self.listener
+        with self._conn_lock:
+            unbound = [st for st in self._conns.values() if not listener.api.store.bound(st.key)]
+        if len(unbound) > listener.cfg['max_unauth']:       # the new one is counted already
+            with self._conn_lock:
+                state = self._conns.pop(request, None)
+                if state is not None:
+                    left = self._per_ip.get(state.peer_ip, 1) - 1
+                    if left > 0:
+                        self._per_ip[state.peer_ip] = left
+                    else:
+                        self._per_ip.pop(state.peer_ip, None)
+            log_throttled(logger, logging.WARNING, ('gui_unauth_full',),
+                          f'GUI listener: too many connections without a login - '
+                          f'{mask_host(str(client_address[0]))} refused')
+            return False
+        return True
+
+    def reap(self, now: float):
+        super().reap(now)
+        listener = self.listener
+        deadline = listener.cfg['login_deadline_s']
+        late = []
+        with self._conn_lock:
+            for state in self._conns.values():
+                if not state.timed_out and state.accepted and now - state.accepted > deadline \
+                        and state.phase not in ('work', 'send') and not listener.api.store.bound(state.key):
+                    state.timed_out = True
+                    late.append(state)
+        for state in late:
+            try:
+                state.sock.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass            # already closed by the client: nothing to end
+
+
+class GuiListener(WebListener):
+    def __init__(self, area_cfg: dict, core=None, api=None, security: WebSecurity = None):
+        cfg = clean_area_cfg(GUI_AREA, area_cfg)
+        self.core = core
+        self._api = api
+        super().__init__(GUI_AREA, cfg, app=App(GUI_AREA), security=security or WebSecurity(GUI_AREA),
+                         static_root='/nonexistent')
+        self.refuse_proxy_headers = True
+        self.host_status = 403
+        self.chunked_status = 411
+        self.secure = uses_tls(self.cfg)
+        self.security_headers = ['X-Content-Type-Options: nosniff', 'Referrer-Policy: no-referrer',
+                                 'Cross-Origin-Resource-Policy: same-origin']
+        if self.secure:
+            self.security_headers.append('Strict-Transport-Security: max-age=31536000')
+        self.sessions = SessionStore(60, 60)     # unused: no cookies on this listener
+        self.tick_hooks.append(self._tick)
+        self._remote_off = False
+
+    @property
+    def api(self):
+        if self._api is None:
+            from core.ui_port.net.api import GuiApi
+            self._api = GuiApi(self.core, idle_s=self.cfg['idle_s'], max_s=self.cfg['max_s'],
+                               max_gui=self.cfg['max_gui'])
+        return self._api
+
+    # ------------------------------------------------------------------ life cycle
+    def start(self) -> str:
+        """ '' if the listener runs, else the reason (logged) """
+        cfg = self.cfg
+        problem = start_problem(GUI_AREA, cfg, False, self.security.active, True)
+        if not problem and not is_loopback(cfg['host']) and not uses_tls(cfg):
+            problem = 'gui listener outside loopback needs TLS'
+        if not problem and uses_tls(cfg):
+            try:
+                if key_open_to_others(cfg['tls_key']):
+                    problem = 'TLS key file is readable for group/others (chmod 600)'
+                else:
+                    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+                    ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+                    ctx.load_cert_chain(cfg['tls_cert'], cfg['tls_key'])
+                    self.ssl_ctx = ctx
+            except (ssl.SSLError, OSError, ValueError) as ex:
+                problem = f'TLS: {ex.__class__.__name__}'
+        if not problem:
+            try:
+                self.api                                    # built before the first connection
+                self.server = GuiHTTPServer(self)
+            except OSError as ex:
+                problem = f'bind: {ex.strerror or ex}'
+        if problem:
+            logger.error(f'GUI listener: not started: {problem}')
+            return problem
+        host, port = self.address
+        self._allowed_hosts = self._make_allowed_hosts(port)
+        self.security.register((host, port))
+        self.security_on = True
+        self._security_checked = time.monotonic()
+        self._running.set()
+        for name, target in (('web_gui', self._serve), ('web_gui_reaper', self._reaper)):
+            th = threading.Thread(target=target, name=name, daemon=True)
+            th.start()
+            self._threads.append(th)
+        logger.info(f'GUI listener: listening on port {port}{" (TLS)" if self.ssl_ctx else ""}')
+        return ''
+
+    def stop(self):
+        if self._api is not None:
+            self._api.close('listener_stop')
+        super().stop()
+
+    def _tick(self):
+        """ about once a second: lifetimes and account checks; "remote off" ends every login """
+        api = self._api
+        if api is None:
+            return
+        try:
+            locked = api._lock_state()[0]
+        except Exception:       # noqa: BLE001 - not readable counts as locked (fail closed)
+            locked = True
+        if locked and not self._remote_off:
+            logger.warning('GUI listener: remote control off - every remote GUI logged out')
+        self._remote_off = locked
+        if locked:
+            api.store.clear('remote_off')
+        api.tick()
+
+    def conn_closed(self, state):
+        api = self._api
+        if api is not None:
+            api.conn_closed(state.key)
+
+    def refusal(self, status: int) -> Response:
+        cls = _STATUS_CLASS.get(status)
+        if cls is None:
+            return wire_response(status, {'error': 'Refused', 'msg': f'refused ({status})'}, keep=False)
+        return wire_response(status, {'error': cls.__name__, 'msg': f'refused ({status})'}, keep=False)
+
+    def _api_health(self, req):     # no /api/health on this listener (no route)
+        return error_wire(Refused('unknown way'))
+
+    # ------------------------------------------------------------------ requests
+    def dispatch(self, req) -> Response:
+        if not req.path.startswith(PREFIX):
+            return error_wire(Refused('unknown way'), keep=False)
+        way = req.path[len(PREFIX):]
+        if req.method == 'POST' and way in POST_WAYS:
+            pass
+        elif req.method == 'GET' and way in GET_WAYS:
+            pass
+        elif way in POST_WAYS or way in GET_WAYS:
+            resp = error_wire(Refused('method'), keep=False)
+            resp.status = 405
+            return resp
+        else:
+            return error_wire(Refused('unknown way'), keep=False)
+        if req.headers.get('Origin') is not None or req.headers.get('Sec-Fetch-Site') is not None:
+            resp = error_wire(Refused('no browser'), keep=False)
+            resp.reason = 'origin'
+            return resp
+        if self._remote_off:
+            return error_wire(Unavailable('remote control is off'), keep=False)
+        body = {}
+        if req.method == 'POST':
+            ctype = (req.headers.get('Content-Type') or '').split(';')[0].strip().lower()
+            if ctype != 'application/json':
+                resp = wire_response(415, {'error': 'WireError', 'msg': 'content type application/json only'},
+                                     keep=False)
+                return resp
+            try:
+                body = wire.loads(req.body) if req.body else {}
+            except ValueError:
+                return error_wire(WireError('body is no wire data'), keep=False)
+        query = dict(parse_qsl(req.query or '', keep_blank_values=False)) if way == 'events' else {}
+        conn = req.conn
+        key = conn.key if conn is not None else None
+        peer = conn.peer_ip if conn is not None else req.ip
+        api = self.api
+        if way == 'login':
+            status, answer = api.login(body, key, peer)
+        else:
+            token = self._bearer(req.headers)
+
+            def still_open():
+                return self._running.is_set() and conn is not None and not conn.timed_out
+            status, answer = api.request(way, token, body, key, peer, query=query, still_bound=still_open)
+        return wire_response(status, answer)
+
+    @staticmethod
+    def _bearer(headers) -> str:
+        value = headers.get('Authorization') or ''
+        scheme, _, token = value.partition(' ')
+        return token.strip() if scheme.lower() == 'bearer' else ''
+
+    def access_log(self, ip: str, method: str, path: str, status: int, size: int):
+        logger.debug(f'GUI listener: {mask_host(ip)} {method[:8]} {path[:40]} {status} {size}')

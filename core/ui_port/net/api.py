@@ -1,0 +1,360 @@
+"""
+S3.1 (fern_gui.md §3-§7): the seven ways of gui/1 without any socket. The listener (web/gui_listener.py) hands
+over the parsed body, the token from the Authorization header, its connection key and the peer address; it gets
+back (status, dict) and sends that in the wire form.
+
+    api = GuiApi(core)
+    status, answer = api.login(body, conn_key, ip)
+    status, answer = api.request('query', token, body, conn_key, ip)
+
+Login (§4.1, SECURITY>CORE-41/42):
+  1. protocol version (no common one: ProtocolMismatch, no token, nothing counted);
+  2. Security: login_wait('gui', call) and login_wait_ip('gui', ip) - over 0 or raising: refused (the password is
+     still checked with the same cost, the answer is the same);
+  3. check_gui_login(call, password) in the calling (HTTP) thread, never in the core round;
+  4. report login_fail / login_ok with the call; audit 'gui' with a why from a fixed list, made after the check
+     from cheap lookups (unknown, no_role, off, bad_pw, waiting) - the answer is always the same AuthFailed;
+  5. a NetSession (origin 'net', role from the user DB), its event stream, token and ticket.
+Every check that raises refuses (MUSS 4). The password is never kept, never logged.
+"""
+import hashlib
+import logging
+import re
+import threading
+
+from cfg.log_helpers import log_throttled, mask_host, safe_text
+from cfg.logger_config import logger
+from core.ui_port import commands, queries
+from core.ui_port.client import NetSession
+from core.ui_port.commands import CommandRefused
+from core.ui_port.jobs import JobFailed
+from core.ui_port.net import MAX_GUI, PROTO, PROTOS
+from core.ui_port.net.errors import (LOGIN_FAILED, AuthFailed, GuiError, ProtocolMismatch, Refused,
+                                     Unavailable, WireError)
+from core.ui_port.net.stream import Collector, EventStream
+from core.ui_port.net.tokens import TokenStore
+from core.ui_port.queries import QueryRefused, QueryTimeout
+
+CALL_RE = re.compile(r'^[A-Z0-9]{1,6}(-[0-9]{1,2})?$')
+MAX_PASSWORD = 256
+MAX_NAME = 64
+WHY = ('unknown', 'bad_pw', 'no_role', 'off', 'waiting')     # audit of login_fail (SECURITY>CORE-41 KANN 1)
+WAYS = ('ticket', 'events/attach', 'events', 'query', 'call', 'logout')
+
+
+def _own_version() -> str:
+    try:
+        from cfg.constant import VER
+        return str(VER)
+    except Exception:       # noqa: BLE001 - without a version no popt_version warning, nothing else
+        return ''
+
+
+def _get_security():
+    from core.security import get_security
+    return get_security()
+
+
+def account_state(call: str):
+    """ (why it cannot log in or '', fingerprint) from the user DB without a password check; the fingerprint
+    changes with gui_role, gui_pw_hash and the block state (a change ends the login, §4.2) """
+    from UserDB import rights_manager as rm
+    db = rm._default_db()
+    base = rm._base_call_of(call)
+    entry = db.get_entry(base, add_new=False) if call else None
+    if not entry:
+        return 'unknown', None
+    if rm.blocked_reason(call, db):
+        return 'off', ('off',)
+    role = getattr(entry, 'gui_role', '') or ''
+    pw = getattr(entry, 'gui_pw_hash', None)
+    if role not in rm.GUI_ROLES or not pw:
+        return 'no_role', ('no_role',)
+    return '', (role, hashlib.sha256(repr(pw).encode('utf-8', 'replace')).hexdigest())
+
+
+def _remote_lock():
+    from core.security import remote_lock
+    return remote_lock
+
+
+def _status_of(ex) -> int:
+    if isinstance(ex, GuiError):
+        return ex.status
+    if isinstance(ex, QueryTimeout):
+        return 504
+    text = str(ex)
+    if 'too many' in text or 'not queued' in text:
+        return 429
+    if 'needs role' in text or 'only from the local' in text or 'unknown command' in text \
+            or 'unknown query' in text or 'unknown client' in text:
+        return 403
+    return 400
+
+
+def error_answer(ex) -> tuple:
+    """ (status, {'error', 'msg'}) of a refusal; the text of an unexpected error never travels """
+    if isinstance(ex, (GuiError, CommandRefused, QueryTimeout, JobFailed)):
+        return _status_of(ex), {'error': type(ex).__name__, 'msg': safe_text(str(ex), 200)}
+    return 500, {'error': 'RuntimeError', 'msg': 'internal error'}
+
+
+class GuiApi:
+    def __init__(self, core, get_security=None, login_fn=None, account_fn=None, lock=None, max_gui: int = MAX_GUI,
+                 idle_s=None, max_s=None, clock=None, collector=None):
+        self.core = core
+        self._get_security = get_security or _get_security
+        self._login_fn = login_fn
+        self._account_fn = account_fn or account_state
+        self._lock_mod = lock
+        kw = {}
+        if idle_s is not None:
+            kw['idle_s'] = idle_s
+        if max_s is not None:
+            kw['max_s'] = max_s
+        if clock is not None:
+            kw['clock'] = clock
+        self.store = TokenStore(max_gui=max_gui, validate=self._validate, on_end=self._on_end,
+                                on_misuse=self._on_misuse, **kw)
+        self.collector = collector or Collector()
+        self._clock = clock
+        self.popt_ver = _own_version()
+        self._closing = False
+        self._lock = threading.Lock()
+
+    # ------------------------------------------------------------------ helpers
+    def _sec(self):
+        return self._get_security()
+
+    def _report(self, ip, kind, **detail):
+        try:
+            self._sec().report('gui', ip, kind, **detail)
+        except Exception as ex:     # noqa: BLE001 - the request is answered anyway
+            log_throttled(logger, logging.ERROR, ('gui_report', kind, ex.__class__.__name__),
+                          f'GUI listener: security report {kind} failed ({ex.__class__.__name__})')
+
+    def _audit(self, action, call='', ip='', **detail):
+        try:
+            self._sec().audit('gui', action, call=call, ip=ip, **detail)
+        except Exception as ex:     # noqa: BLE001
+            log_throttled(logger, logging.ERROR, ('gui_audit', action, ex.__class__.__name__),
+                          f'GUI listener: audit {action} failed ({ex.__class__.__name__})')
+
+    def _lock_state(self):
+        mod = self._lock_mod or _remote_lock()
+        return mod.is_remote_locked(), mod.lock_generation()
+
+    def _check_login(self, call, password) -> str:
+        fn = self._login_fn
+        if fn is None:
+            from UserDB.rights_manager import check_gui_login as fn
+        role = fn(call, password)
+        return role if role in ('admin', 'operator', 'viewer') else ''
+
+    @staticmethod
+    def _dummy(password):
+        try:
+            from ax25.ax25_ports.telnet.telnet_auth import dummy_verify
+            dummy_verify(password)
+        except Exception:       # noqa: BLE001 - only the time
+            pass
+
+    # ------------------------------------------------------------------ token life
+    def _validate(self, login) -> str:
+        locked, gen = self._lock_state()
+        if locked:
+            return 'remote_off'
+        if gen != login.lock_gen:
+            return 'remote_off'
+        why, fingerprint = self._account_fn(login.call)
+        if why or fingerprint != login.fingerprint:
+            return 'account_changed'
+        return ''
+
+    def _on_end(self, login, why):
+        stream, login.stream = login.stream, None
+        if stream is not None:
+            stream.close()
+        try:
+            login.session.close()
+        except Exception as ex:     # noqa: BLE001
+            log_throttled(logger, logging.ERROR, ('gui_session_close', ex.__class__.__name__),
+                          f'GUI listener: session close failed ({ex.__class__.__name__})')
+        self._audit('session_end' if why != 'logout' else 'logout', call=login.call, ip=login.ip,
+                    role=login.role, why=str(why))
+        logger.info(f'GUI listener: {login.client_id} ({login.role}) ended: {why}')
+
+    def _on_misuse(self, kind, login, ip):
+        self._report(ip, kind)
+        self._audit(kind, call=getattr(login, 'call', '') if login is not None else '', ip=ip)
+        log_throttled(logger, logging.WARNING, ('gui_misuse', kind, ip),
+                      f'GUI listener: {kind} from {mask_host(ip)}')
+
+    # ------------------------------------------------------------------ login
+    def login(self, body, conn_key, ip: str) -> tuple:
+        try:
+            return 200, self._login(body, conn_key, ip)
+        except Exception as ex:     # noqa: BLE001 - every error refuses (MUSS 4)
+            if not isinstance(ex, GuiError):
+                log_throttled(logger, logging.ERROR, ('gui_login', ex.__class__.__name__),
+                              f'GUI listener: login failed ({ex.__class__.__name__}) - refused', exc_info=True)
+                ex = AuthFailed(LOGIN_FAILED)
+            return error_answer(ex)
+
+    def _login(self, body, conn_key, ip) -> dict:
+        if self._closing:
+            raise Unavailable('closing')
+        if not isinstance(body, dict):
+            raise WireError('a JSON object is needed')
+        proto = body.get('proto')
+        if not isinstance(proto, list) or not any(p in PROTOS for p in proto if isinstance(p, str)):
+            raise ProtocolMismatch(f'this core speaks {", ".join(PROTOS)}')
+        chosen = next(p for p in proto if isinstance(p, str) and p in PROTOS)
+        if self.store.bound(conn_key):
+            raise Refused('this connection already belongs to a login')
+        locked, gen = self._lock_state()
+        if locked:
+            raise Unavailable('remote control is off')
+        raw_call, password = body.get('call'), body.get('password')
+        call = raw_call.strip().upper() if isinstance(raw_call, str) else ''
+        if not isinstance(password, str) or len(password) > MAX_PASSWORD:
+            password = ''
+        well_formed = bool(CALL_RE.match(call))
+        brake_call = call if well_formed else safe_text(call, 12)
+        sec = self._sec()
+        try:
+            waiting = sec.login_wait('gui', brake_call) > 0 or sec.login_wait_ip('gui', ip) > 0
+        except Exception as ex:     # noqa: BLE001 - a brake that raises refuses (MUSS 4)
+            log_throttled(logger, logging.ERROR, ('gui_login_wait', ex.__class__.__name__),
+                          f'GUI listener: login brake not readable ({ex.__class__.__name__}) - refused')
+            waiting = True
+        if waiting:
+            self._dummy(password)
+            self._audit('login_fail', call=brake_call, ip=ip, why='waiting')
+            raise AuthFailed(LOGIN_FAILED)
+        role = ''
+        if well_formed and password:
+            try:
+                role = self._check_login(call, password)
+            except Exception as ex:     # noqa: BLE001 - refused
+                log_throttled(logger, logging.ERROR, ('gui_login_check', ex.__class__.__name__),
+                              f'GUI listener: password check failed ({ex.__class__.__name__}) - refused')
+                role = ''
+        else:
+            self._dummy(password)
+        fingerprint = None
+        why = ''
+        try:
+            why, fingerprint = self._account_fn(call) if well_formed else ('unknown', None)
+        except Exception as ex:     # noqa: BLE001 - no fingerprint: no login (SOLL 3)
+            log_throttled(logger, logging.ERROR, ('gui_account', ex.__class__.__name__),
+                          f'GUI listener: account state not readable ({ex.__class__.__name__}) - refused')
+            why, role = 'unknown', ''
+        if not role or why:
+            self._report(ip, 'login_fail', call=brake_call)
+            self._audit('login_fail', call=brake_call, ip=ip, why=why if why in WHY else 'bad_pw')
+            raise AuthFailed(LOGIN_FAILED)
+        if not self.store.free():
+            self._audit('login_fail', call=call, ip=ip, why='full')
+            raise Refused('too many remote GUIs logged in')
+        session = NetSession(self.core, role)
+        try:
+            stream = EventStream(self.core, session.client_id, role, self.collector, clock=self._clock)
+        except Exception:
+            session.close()
+            raise
+        try:
+            login, token, ticket = self.store.new(call, role, session, conn_key, ip, fingerprint, gen)
+        except Exception:
+            stream.close()
+            session.close()
+            raise
+        login.stream = stream
+        self._report(ip, 'login_ok', call=call)
+        self._audit('login_ok', call=call, ip=ip, role=role)
+        logger.info(f'GUI listener: {session.client_id} logged in ({role}) from {mask_host(ip)}')
+        warn = []
+        their = body.get('popt_ver')
+        if isinstance(their, str) and self.popt_ver and their != self.popt_ver:
+            warn.append('popt_version')
+        return {'token': token, 'role': role, 'client_id': session.client_id, 'proto': chosen,
+                'popt_ver': self.popt_ver, 'warn': warn, 'idle_s': int(self.store.idle_s),
+                'max_s': int(self.store.max_s), 'ticket': ticket}
+
+    # ------------------------------------------------------------------ the other ways
+    def request(self, way: str, token, body, conn_key, ip: str, query: dict = None, still_bound=None) -> tuple:
+        try:
+            return 200, self._request(way, token, body or {}, conn_key, ip, query or {}, still_bound)
+        except Exception as ex:     # noqa: BLE001 - every error refuses (MUSS 4)
+            if not isinstance(ex, (GuiError, CommandRefused, QueryTimeout, JobFailed)):
+                log_throttled(logger, logging.ERROR, ('gui_request', way, ex.__class__.__name__),
+                              f'GUI listener: {way} failed ({ex.__class__.__name__}) - refused', exc_info=True)
+            return error_answer(ex)
+
+    def _request(self, way, token, body, conn_key, ip, query, still_bound) -> dict:
+        if self._closing:
+            raise Unavailable('closing')
+        if way not in WAYS:
+            raise Refused('unknown way')
+        if not isinstance(body, dict):
+            raise WireError('a JSON object is needed')
+        if way == 'events/attach':
+            login = self.store.attach(token, body.get('ticket'), conn_key, ip)
+            return {'ok': True, 'seq': login.stream.seq if login.stream is not None else 0}
+        login = self.store.check(token, conn_key, ip, event=way == 'events')
+        if way == 'events':
+            return self._events(login, query, conn_key, still_bound)
+        if way == 'ticket':
+            return {'ticket': self.store.new_ticket(login)}
+        if way == 'logout':
+            self.store.end(login, 'logout')
+            return {'ok': True}
+        name, args = body.get('name'), body.get('args', {})
+        if not isinstance(name, str) or not name or len(name) > MAX_NAME:
+            raise (QueryRefused if way == 'query' else CommandRefused)('a name is needed')
+        if args is None:
+            args = {}
+        if not isinstance(args, dict):
+            raise (QueryRefused if way == 'query' else CommandRefused)(f'{name}: arguments must be a dict')
+        session = login.session
+        if way == 'query':
+            value = queries.run_query(self.core, 'net', session.role, name, args, client=session.client_id)
+            q = queries.QUERIES.get(name)
+            if q is not None and q.kind == 'snapshot':
+                snaps = getattr(self.core, 'ui_snapshots', None)
+                version = int(snaps.get(name)[0]) if snaps is not None else 0
+                return {'ok': True, 'value': value, 'version': version}
+            if q is not None and q.slow:
+                return {'ok': True, 'job_id': value}
+            return {'ok': True, 'value': value}
+        job_id = commands.dispatch(self.core, 'net', session.role, name, args, client=session.client_id)
+        return {'ok': True, 'job_id': job_id}
+
+    def _events(self, login, query, conn_key, still_bound) -> dict:
+        try:
+            seq = int(query.get('seq', 0))
+            wait = float(query.get('wait', 25))
+        except (TypeError, ValueError):
+            raise WireError('seq and wait must be numbers') from None
+        if seq < 0:
+            raise WireError('seq must not be negative')
+        stream = login.stream
+        if stream is None:
+            raise AuthFailed('not logged in')
+
+        def bound():
+            return login.event_conn == conn_key and not login.ended and (still_bound is None or still_bound())
+        return stream.wait(seq, wait, still_bound=bound)
+
+    # ------------------------------------------------------------------ life
+    def tick(self):
+        """ about once a second (reaper): ends what is no longer good; "remote off" ends every login """
+        self.store.sweep()
+
+    def conn_closed(self, conn_key):
+        self.store.conn_closed(conn_key)
+
+    def close(self, why: str = 'listener_stop'):
+        self._closing = True
+        self.store.clear(why)
+        self.collector.stop()

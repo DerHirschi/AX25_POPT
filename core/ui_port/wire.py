@@ -112,7 +112,8 @@ def _error_classes() -> dict:
     from core.ui_port.commands import CommandRefused
     from core.ui_port.jobs import JobFailed
     from core.ui_port.queries import QueryRefused, QueryTimeout
-    return {c.__name__: c for c in (CommandRefused, QueryRefused, QueryTimeout, JobFailed)}
+    from core.ui_port.net.errors import ERROR_CLASSES          # S3.1 transport (fern_gui.md §7)
+    return {c.__name__: c for c in (CommandRefused, QueryRefused, QueryTimeout, JobFailed) + ERROR_CLASSES}
 
 
 def error_to_wire(ex: BaseException) -> dict:

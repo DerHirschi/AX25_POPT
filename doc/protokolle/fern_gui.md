@@ -2,11 +2,12 @@
 
 | | |
 |---|---|
-| Status | **draft S3.0** (R66), not built. Transport, login and token come with S3.1 |
+| Status | **S3.1 built** (R66): listener, login, token, ticket, events on the core side; the client (`NetClient`) comes with S3.2 |
 | Version | protocol `gui/1` |
 | Owner | DEV-Core (core side, wire form, events), DEV-GUI (client side, `NetClient`), DEV-Security (MUSS) |
 | Code today | `core/ui_port/` (facade: `queries`, `commands`, `events`, `roles`, `clients`, `client.NetSession`, `wire`, `streams`) |
-| Code later | S3.1 `gui` listener on the web stack (DEV-Core / DEV-Web), S3.2 `NetClient` (DEV-GUI) |
+| Code S3.1 | `core/ui_port/net/` (`tokens`, `stream`, `api`, `errors`), `web/gui_listener.py`, config `web.gui` (`cfg/web_cfg.py`), started by `web/service.py`; Security service `gui` |
+| Code later | S3.2 `NetClient` (DEV-GUI); a settings page for `web.gui` |
 | Tests | DEV-Testwache writes them from §13 before the merge of S3.1 |
 | Sources | `DEV-Plan-Headless/berichte/SKIZZE_FERN_GUI.md` (§4, §9.1 Security MUSS, §9.2 Core), `DEV-GUI/berichte/SKIZZE_S3_FERN_GUI_NETZ.md`, user decisions N152, N165 |
 
@@ -77,6 +78,12 @@ their own ways (§12).
 - **No reverse proxy** (Security MUSS 2 to S3.0): binding the token to the connection and pinning the certificate
   do not work behind a proxy. `gui/1` never reads `X-Forwarded-For` (nor similar headers): audit, ban and binding
   always use the address of the TCP connection. The way from outside is TLS directly or an SSH tunnel.
+
+- **Config** (section `web`, key `gui`, local only like the whole section): `enabled` (False), `host`
+  (127.0.0.1), `port` (10083), `tls_cert`/`tls_key`, `allowed_hosts`, `max_gui` (3), `max_unauth` (2),
+  `login_deadline_s` (10), `idle_s` (900), `max_s` (43200), `max_conn` 8, `max_conn_ip` 8, `max_body` 256 KiB,
+  `keepalive` 960 s (a control connection may idle as long as its token). `allow_plain` and `behind_proxy` are
+  always False for `gui`. Transport refusals of the web stack answer here in the wire form too.
 
 Example values in this file: server 192.0.2.10 port 10093, calls MD1xxx.
 

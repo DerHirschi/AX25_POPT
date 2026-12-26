@@ -19,7 +19,7 @@ REASONS = {
 
 
 class Request:
-    __slots__ = ('method', 'path', 'query', 'headers', 'body', 'ip', 'session', 'area', 'cookie')
+    __slots__ = ('method', 'path', 'query', 'headers', 'body', 'ip', 'session', 'area', 'cookie', 'conn')
 
     def __init__(self, method: str, path: str, query: str, headers, body: bytes, ip: str, area: str):
         self.method = method
@@ -31,6 +31,7 @@ class Request:
         self.area = area
         self.session = None
         self.cookie = ''
+        self.conn = None        # the ConnState of the TCP connection (gui listener: token binding, S3.1)
 
     def json(self):
         """ Body as JSON object; None if it is none. """
@@ -42,7 +43,7 @@ class Request:
 
 
 class Response:
-    __slots__ = ('status', 'body', 'ctype', 'headers', 'cache', 'reason')
+    __slots__ = ('status', 'body', 'ctype', 'headers', 'cache', 'reason', 'keep')
 
     def __init__(self, status: int = 200, body: bytes = b'', ctype: str = JSON_TYPE, headers=None,
                  cache: str = 'no-store', reason: str = ''):
@@ -52,6 +53,7 @@ class Response:
         self.headers = list(headers or ())
         self.cache = cache
         self.reason = reason        # for the security report of a refused request (http_bad), not sent
+        self.keep = False           # True: keep-alive also after a 4xx answer (gui listener: the token's connection)
 
 
 def json_response(data, status: int = 200, headers=None) -> Response:

@@ -1,6 +1,12 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- Fern-GUI (Stufe S3.1, Kern-Seite): eigener Listener „gui“ für eine GUI, die den Kern über das Netz bedient.
+  Ab Werk aus, nur 127.0.0.1; jede andere Adresse nur mit TLS (Schlüsseldatei nur für den Besitzer lesbar).
+  Anmeldung mit Rufzeichen und eigenem GUI-Passwort, Rolle aus der User-DB; das Token gilt nur auf seiner
+  Verbindung, „Remote zu“ beendet jede Sitzung. Die GUI-Seite (S3.2) und eine Einstellungsseite folgen.
+- Fern-GUI: Ein Befehl ohne eigene Rolle gilt jetzt als admin, und was nicht ausdrücklich fürs Netz freigegeben
+  ist, bleibt lokal (vorher galt das nur für einige Bereiche). Für die lokale GUI ändert sich nichts.
 - Weiter-Connect: Tippt man auf einem Knoten einen Kurzbefehl wie „m“ (zur Box des Knotens), übernimmt PoPT das
   „*** Connected to …“ des Knotens jetzt auch ohne „C <Ziel>“, höchstens 30 s danach. Das gilt nur, wenn der Sysop
   den Knoten in der User-DB als Typ NODE eingetragen hat. Das Rufzeichen gilt dann als unbestätigt: keine

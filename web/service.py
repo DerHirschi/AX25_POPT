@@ -17,6 +17,10 @@ Per area (cfg['bbs'], cfg['sys']):
 The BBS area gets the BBS API (api_bbs.py): accounts from the user DB, mailbox through the read
 facade on the PoPT database (DEV-DB queries; missing queries -> mailbox routes answer 503).
 
+The remote GUI listener 'gui' (S3.1, web/gui_listener.py, doc/protokolle/fern_gui.md) is started here as well,
+from cfg['gui']: off by default, 127.0.0.1, another address only with TLS. It has no web page and no API of the
+web areas; its ways go to core/ui_port/net (the core's facade, origin 'net').
+
 Thread model: the listeners run their own threads (server.py). start/stop/apply are called from
 the core or the GUI; a lock keeps them apart.
 """
@@ -28,6 +32,7 @@ from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 
 AREAS = ('bbs', 'sys')
+GUI_AREA = 'gui'                # S3.1 remote GUI listener (started after the web areas)
 SYS_AVAILABLE = True            # System-Web stage A (read only); False would grey the GUI switch out
 SYS_NOT_BUILT = 'System-Web comes with W4 (after C2)'
 SYS_STAGE = 'A'                 # System-Web stage: 'A' read only, this computer only; 'B' after DEV-Security
@@ -108,6 +113,9 @@ class WebService:
     def _new_listener(self, area: str, area_cfg: dict):
         if self._listener_factory is not None:
             return self._listener_factory(area, area_cfg)
+        if area == GUI_AREA:
+            from web.gui_listener import GuiListener
+            return GuiListener(area_cfg, core=self.popt_core)
         from web.server import WebListener
         return WebListener(area, area_cfg)
 
@@ -139,6 +147,8 @@ class WebService:
             if getattr(listener, 'cfg', {}).get('aprs_map') is True:     # PRIO 66, default off
                 self._install_map(listener, api)
             self._install_mail(listener, api)
+        elif area == GUI_AREA:
+            return                      # no web API: the ways are the listener's own (core/ui_port/net)
         elif area == 'sys':
             from web.api_sys import install_sys_api
             from web.sys_facade import SysFacade
@@ -208,12 +218,14 @@ class WebService:
         """ Starts every enabled area that is not running. -> area -> '' (running) | 'off' | reason """
         with self._lock:
             self._cfg = self._get_cfg() or {}
-            for area in AREAS:
+            for area in AREAS + (GUI_AREA,):
                 if area not in self.listeners:
                     self._start_area(area)
             return dict(self.problems)
 
     def _start_area(self, area: str):
+        if area == GUI_AREA and not _area_cfg(self._cfg, area):
+            return                      # S3.1: not configured - nothing to say (no line, no problem entry)
         area_cfg = _area_cfg(self._cfg, area)
         if area_cfg.get('enabled') is not True:
             self.problems[area] = 'off'
@@ -302,12 +314,12 @@ class WebService:
         with self._lock:
             new = self._get_cfg() or {}
             self._audit_switches(self._cfg, new, who)
-            for area in AREAS:
+            for area in AREAS + (GUI_AREA,):
                 if _area_cfg(new, area) != _area_cfg(self._cfg, area):
                     self._stop_area(area)
                     self.problems.pop(area, None)
             self._cfg = new
-            for area in AREAS:
+            for area in AREAS + (GUI_AREA,):
                 if area not in self.listeners:
                     self._start_area(area)
             return dict(self.problems)
@@ -315,7 +327,7 @@ class WebService:
     def _audit_switches(self, old: dict, new: dict, who: str = ''):
         """ C5 (SECURITY>WEB-16): switching an area on/off and allow_plain (web_plain) goes into the security
         audit, as DEV-Converse does. The switch holds anyway; a failing audit is one throttled ERROR line. """
-        for area in AREAS:
+        for area in AREAS + (GUI_AREA,):
             before, after = _area_cfg(old, area), _area_cfg(new, area)
             for key, name in AUDIT_SWITCHES:
                 was, now = before.get(key) is True, after.get(key) is True
