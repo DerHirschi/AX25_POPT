@@ -187,6 +187,41 @@ dropped. Answer `{"ok": true}`.
 - **Rule for the GUI (§10):** in the Tk thread only snapshots and asynchronous calls; a synchronous job query from
   the Tk thread is a fault (ratchet S3.4b).
 
+### 5.1a Asynchronous queries: `query_async` (S3.4c)
+
+```
+ticket = client.query_async(name, args, done, owner=None)   # int > 0, or 0: refused at once (no done)
+client.cancel(ticket); client.cancel_owner(owner)           # no done after that
+client.poll()                                               # the GUI's fetch tick (Tk thread): due done calls
+```
+
+- `done(ok, error, value)` runs only inside `poll()` (the thread that calls it, the Tk thread), never in a network
+  or core thread. Every ticket gets exactly one `done` unless it was cancelled before. Refusal, timeout,
+  `JobFailed` and transport errors all come as `done(False, short text, None)`, never as an exception. Refusals
+  that are known without a round trip (unknown name, arguments by the registry, limit full) give ticket 0 and no
+  `done`.
+- Order **per name**, head of the queue: a newer answer of a name is held until the older tickets of that name are
+  done (or ended by their deadline), so an older answer never overwrites a newer one. Different names do not wait
+  for each other.
+- `owner` is a key (str or int), never a window object: the client holds no window.
+- **Wire:** no new way and no new message kind. `POST /gui/v1/query` takes an optional `"async": true`; the answer
+  comes at once: `{"ok": true, "job_id": n}` or a refusal as for a query (`QueryRefused` 403/400/429). The result
+  comes as `job_done(name, ok, error, id, tag, result)`, the event of the `slow` queries, to the asking login only
+  (`tag` = its `client_id`). A snapshot is answered by the client itself (it has the snapshot) in the next `poll`.
+  `cancel` is on the client side only (nothing on the wire; a query has no side effect, the job runs to its end).
+- **Connection lost, `resync` or logout:** every open ticket ends with `done(False, 'no connection to the core')`;
+  a `job_done` after that finds no ticket and is dropped.
+- **Limits:** open asynchronous queries per client `MAX_OPEN_ASYNC`: net 8, local 32 (opening many windows at
+  once); beyond that ticket 0 (net: 429), logged throttled with the name of the query (`ui_async_full`, once per
+  minute and name). The rate `RATE_PER_S` counts them like queries. A result is at most `RESULT_MAX_BYTES`
+  (192 KiB) in the wire form, else `done(False, 'result too large', None)`. Client-side deadlines (then
+  `done(False, 'timeout', None)`, a later answer is dropped): job `JOB_WAIT_S` + 10 s over the net, `JOB_WAIT_S`
+  locally; `slow` 60 s.
+- **Rights:** the same check as `query` (origin, role of the login, `local_only` fail-closed, argument types);
+  async is another way back, no new right. A `local_only` name is refused over the net also with `"async": true`.
+- **LocalClient:** never waits; snapshot read at the call, job and `slow` queued (`notify=False`, the answer kept
+  in the client's list), all delivered in `poll`. The test stand counts `query_async` as "does not wait".
+
 ### 5.2 `POST /gui/v1/call`
 
 ```
@@ -386,6 +421,12 @@ Events:
    client reads the snapshots again.
 8. `versions` in each bundle; `snapshot_changed` not for `local_only` snapshots and not above the role.
 9. Start order (§6.5): a command after step 3 never loses its `job_done`.
+9a. `query_async` (§5.1a), against `LocalClient` and `NetClient`: one `done` per ticket, only inside `poll()`,
+    never an exception; ticket 0 for an unknown name, wrong arguments or a full limit; `cancel`/`cancel_owner`
+    before and after the answer arrived: no `done`; two queries of one name in their order, another name not held
+    up; connection loss and `resync` end every open ticket with the fixed text, a late `job_done` is dropped; the
+    9th open ticket over the net → 0/429; a too large result → `ok false`; rights ratchet over all names with
+    `async` (viewer, operator, admin; `local_only` over the net → 403); `query_async` does not wait (test stand).
 
 Login and token:
 10. Wrong password, unknown call, no GUI role, account off → the same answer and run time order; `login_fail` at
