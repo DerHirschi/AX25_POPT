@@ -127,7 +127,7 @@ class TestRegistered(unittest.TestCase):
         core.get_security = lambda: None
         tasker_round(core)
         op = LocalClient(core, role='operator')
-        net = NetSession(core, role='admin')
+        net = NetSession(core, role='operator')
         self.addCleanup(op.close)
         self.addCleanup(net.close)
         for name, args in (('security.window', {'parts': ['status']}), ('security.cfg', {}),

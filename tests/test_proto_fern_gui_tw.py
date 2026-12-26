@@ -55,13 +55,12 @@ def _load_areas():
         _mod(name)
 
 
-# ============================================================================ 1. wire form (§7, wire.py)
-@unittest.skipUnless(wire is not None, 'core/ui_port/wire.py not here')
-
 # a viewer's own account only, no write to the station (S4, RECHTE>CORE-9 D, SECURITY>CORE-70): the own password
 # with the old one; checked in tests/test_ui_port_net_admin_r69.py TestOwnPassword
 VIEWER_OWN = {'gui.own_password_set': 'the login changes its own password with the old one'}
 
+# ============================================================================ 1. wire form (§7, wire.py)
+@unittest.skipUnless(wire is not None, 'core/ui_port/wire.py not here')
 class T01WireForm(unittest.TestCase):
     def test_int_keys_and_nesting_round_trip(self):
         value = {1: 'a', 2: {3: [1, 2, {'x': {4: None}}]}, 'k': [True, 1.5, -7]}

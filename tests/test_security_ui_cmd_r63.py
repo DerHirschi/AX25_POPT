@@ -73,7 +73,7 @@ class TestRegistered(unittest.TestCase):
 class TestRefused(Case):
     def test_operator_and_net_refused_nothing_changes(self):
         from core.ui_port import LocalClient
-        for client in (LocalClient(self.w.core, role='operator'), NetSession(self.w.core, 'admin')):
+        for client in (LocalClient(self.w.core, role='operator'), NetSession(self.w.core, 'operator')):
             with self.subTest(type(client).__name__):
                 with self.assertRaises(CommandRefused):
                     client.call('security.ban', target='203.0.113.7')
