@@ -6,10 +6,12 @@ import json
 import os
 import stat
 import unittest
+from contextlib import ExitStack
+from unittest import mock
 
 from cfg_tmpdir import TmpDataDirMixin
 import UserDB.UserDBmain, userdb_boot  # noqa: F401  the USER_DB singleton loads here, not in a test's temp dir
-from UserDB.sync import keys, merge, session, uds1
+from UserDB.sync import keys, merge, session, state, uds1
 
 KEY = 'a1b2c3d4' * 8           # 64 hex, made up for the test
 
@@ -102,8 +104,8 @@ class TestHub(Base):
         cur = self.a.state.cursor('MD2BBB')
         self.assertGreater(cur, 0)
         self.assertEqual(self.a.hub.fetch('MD2BBB'), '')                 # delta: nothing new
-        (rev,) = self.a.hub.reviews()
-        self.assertEqual(rev['n'], 0)
+        self.assertEqual(self.a.hub.reviews(), [])                       # an empty fetch closes itself (B1)
+        self.assertEqual(self.a.state.cursor('MD2BBB'), cur)
         self.assertEqual(self.a.hub.apply(rev['id'])[1], 0)
         self.assertEqual(self.a.state.cursor('MD2BBB'), cur)
 
@@ -169,7 +171,8 @@ class TestHub(Base):
         self.a.hub.fetch('MD2BBB', full=True)
         self.assertEqual(self.a.hub.link_state('MD2BBB')['state'], 'receiving')
         self.a.hub.link_down('MD2BBB')
-        self.assertEqual(self.a.hub.link_state('MD2BBB'), {'state': 'idle', 'link': False, 'error': 'link'})
+        self.assertEqual(self.a.hub.link_state('MD2BBB'), {'state': 'idle', 'link': False, 'error': 'link',
+                                                          'next_full': 0})
         self.assertEqual(self.a.hub.reviews(), [])
 
     def test_timeout(self):
@@ -181,7 +184,8 @@ class TestHub(Base):
         self.clock.t += 2
         self.a.hub.tick()
         self.assertEqual(self.a.hub.link_state('MD2BBB')['state'], 'idle')
-        self.assertEqual(self.a.hub.fetch('MD2BBB'), session.E_RATE)     # cursor 0 = full: once an hour
+        # Nachtest 123 B1: a full fetch that timed out does not count for the brake (was E_RATE)
+        self.assertEqual(self.a.hub.fetch('MD2BBB'), '')
 
     def test_range_refused(self):
         self.put(self.b, 'MD5ABC', name='Erika')
@@ -202,7 +206,9 @@ class TestHub(Base):
         self.assertEqual(self.a.hub.fetch('MD2BBB', full=True), session.E_BUSY)
         self.a.hub.link_down('MD2BBB')
         wire(self.a, self.b)
-        self.assertEqual(self.a.hub.fetch('MD2BBB', full=True), session.E_RATE)
+        self.clock.t += 1                                                   # a new REQ, not a replay at B
+        self.assertEqual(self.a.hub.fetch('MD2BBB', full=True), '')         # broken by link down: not counted (B1)
+        self.assertEqual(self.a.hub.link_state('MD2BBB')['error'], 'nak:rate')     # B served the first: its brake
         self.assertEqual(self.a.hub.fetch('MD9ZZZ'), session.E_NOT_PARTNER)
 
     def test_refused_part_ends_the_fetch_with_nak_size(self):
@@ -217,11 +223,12 @@ class TestHub(Base):
         self.assertEqual(self.a.hub.reviews(), [])
 
     def test_reviews_per_partner_bounded(self):
+        self.put(self.b, 'MD5ABC', name='Erika')
         wire(self.a, self.b)
         for _ in range(4):
             self.clock.t += 1                                   # not the same message again (replay)
             self.b.hub.offer('MD1AAA')
-            self.b.hub.delivered_since.clear()
+            self.b.hub.state.reset('MD1AAA')                  # offer everything again
         self.assertEqual(len(self.a.hub.reviews()), session.REVIEWS_PER_PARTNER)
 
     def test_payload_fuzz_never_raises(self):
@@ -242,8 +249,8 @@ class TestHub(Base):
             self.put(self.b, f'MD{i % 9 + 1}Y{i:02d}', name=f'N{i}')
         orig = merge.export_delta
 
-        def small(db, since, limit=uds1.MAX_RECORDS):
-            return orig(db, since, 10)
+        def small(db, since, limit=uds1.MAX_RECORDS, skip_origin=''):
+            return orig(db, since, 10, skip_origin=skip_origin)
         merge.export_delta = small
         try:
             wire(self.a, self.b)
@@ -415,7 +422,485 @@ class TestSecurity27(Base):
         self.assertEqual(a.apply(rev['id'], [0])[0], '')
         self.assertGreater(a.cursor('MD2BBB'), 0)
         self.assertEqual(b.offer('MD1AAA'), '')
+        self.assertEqual(a.previews(), [])                  # only values a has already: closes itself (B1)
+        self.put(b, 'MD5ABD', name='Neu')
+        self.clock.t += 60
+        self.assertEqual(b.offer('MD1AAA'), '')
         self.assertEqual(len(a.previews()), 1)
+
+class TestSyncFiles356(Base):
+    """ SECURITY>KOORDINATION-356: wrong form of the key file is broken (fail closed), file modes, cursor write
+        errors cost no applied data and no audit line; the cursor file kept aside when broken """
+
+    def keyfile(self, text):
+        p = self.a.partners
+        p.set_key('MD2BBB', KEY)
+        with open(p.path, 'w', encoding='utf-8') as f:
+            f.write(text)
+        return p.path
+
+    def test_wrong_form_is_broken_fail_closed(self):
+        import json
+        good = {'cap': 'W', 'enabled': True, 'key_expected': True, 'key': KEY}
+        cases = {'list': [], 'null': None, 'partners list': {'v': 1, 'partners': []},
+                 'bad call': {'partners': {'KEIN CALL': good}},
+                 'missing field': {'partners': {'MD2BBB': {'cap': 'W', 'enabled': True, 'key': KEY}}},
+                 'enabled text': {'partners': {'MD2BBB': dict(good, enabled='yes')}},
+                 'key number': {'partners': {'MD2BBB': dict(good, key=5)}},
+                 'bad cap': {'partners': {'MD2BBB': dict(good, cap='M')}},
+                 'too many': {'partners': {f'MD{i % 9 + 1}{chr(65 + i // 26 % 26)}{chr(65 + i % 26)}X': good
+                                           for i in range(keys.PARTNERS_MAX + 1)}}}
+        for why, raw in cases.items():
+            with self.subTest(why):
+                path = self.keyfile(json.dumps(raw))
+                for name in os.listdir(os.path.dirname(path)):
+                    if '.broken-' in name:
+                        os.remove(os.path.join(os.path.dirname(path), name))
+                with self.assertLogs('PoPT', 'WARNING'):
+                    again = keys.SyncPartners(path)
+                self.assertTrue(again.load_failed)
+                self.assertFalse(os.path.exists(path))                       # aside, nothing made anew
+                aside = [n for n in os.listdir(os.path.dirname(path)) if '.broken-' in n]
+                self.assertEqual(len(aside), 1)
+                with open(os.path.join(os.path.dirname(path), aside[0]), encoding='utf-8') as f:
+                    self.assertEqual(json.load(f), raw)                     # kept as it was
+                again.set_partner('MD2BBB')
+                self.assertFalse(again.accepts('MD2BBB'))                     # no unsigned exchange
+        sound = self.keyfile(json.dumps({'v': 1, 'partners': {'MD2BBB': good}}))      # Gegenprobe
+        ok = keys.SyncPartners(sound)
+        self.assertFalse(ok.load_failed)
+        self.assertTrue(ok.get('MD2BBB')['key_set'])
+
+    def test_files_written_by_r64_r65_load_clean(self):
+        """ SECURITY>USERDB-35 KANN: what keys.SyncPartners wrote since R64 (and the literal form of the spec)
+            loads with the strict check """
+        p = self.a.partners
+        p.set_partner('MD3CCC', cap='C', enabled=False)
+        p.set_key('MD2BBB', KEY)
+        p.set_partner('MD4DDD')
+        p.set_key('MD4DDD', KEY)
+        p.clear_key('MD4DDD')
+        again = keys.SyncPartners(p.path)
+        self.assertFalse(again.load_failed)
+        self.assertEqual(again.list(), p.list())
+        literal = ('{"partners": {"MD2BBB": {"cap": "W", "enabled": true, "key": "%s", "key_expected": true}, '
+                   '"MD3CCC": {"cap": "C", "enabled": false, "key": "", "key_expected": false}}, "v": 1}' % KEY)
+        with open(p.path, 'w', encoding='utf-8') as f:
+            f.write(literal)
+        lit = keys.SyncPartners(p.path)
+        self.assertFalse(lit.load_failed)
+        self.assertEqual([x['call'] for x in lit.list()], ['MD2BBB', 'MD3CCC'])
+
+    @unittest.skipUnless(os.name == 'posix', 'file modes')
+    def test_key_file_mode_set_on_load(self):
+        path = self.a.partners.path
+        self.a.partners.set_key('MD2BBB', KEY)
+        os.chmod(path, 0o644)
+        with self.assertLogs('PoPT', 'WARNING') as log:
+            keys.SyncPartners(path)
+        self.assertEqual(os.stat(path).st_mode & 0o777, 0o600)
+        self.assertNotIn(KEY, repr(log.output))
+        with open(path, 'w', encoding='utf-8') as f:
+            f.write('[]')
+        os.chmod(path, 0o644)
+        with self.assertLogs('PoPT', 'WARNING'):
+            keys.SyncPartners(path)
+        (aside,) = [n for n in os.listdir(os.path.dirname(path)) if '.broken-' in n]
+        self.assertEqual(os.stat(os.path.join(os.path.dirname(path), aside)).st_mode & 0o777, 0o600)
+        from unittest import mock
+        self.a.partners.set_partner('MD2BBB')
+        os.chmod(path, 0o644)
+        with mock.patch('UserDB.sync.keys.os.chmod', side_effect=OSError('ro')):
+            with self.assertLogs('PoPT', 'WARNING') as log:
+                keys.SyncPartners(path)
+        self.assertIn('check it by hand', ' '.join(log.output))
+
+    def test_cursor_write_error_keeps_audit_and_data(self):
+        from unittest import mock
+        self.put(self.b, 'MD5ABC', name='Erika')
+        wire(self.a, self.b)
+        self.a.fetch('MD2BBB', full=True)
+        (rev,) = self.a.previews()
+        with mock.patch('UserDB.sync.state.write_file_atomic', side_effect=OSError('full')), \
+                self.assertLogs('PoPT', 'ERROR'):
+            err, changed = self.a.hub.apply(rev['id'])
+        self.assertEqual((err, changed), (session.E_CURSOR_UNSAVED, 1))
+        self.assertEqual(self.name(self.a, 'MD5ABC'), 'Erika')
+        self.assertEqual([k.get('n') for a, k in self.a.audit if a == ('userdb', 'sync_apply')], [1])
+        self.put(self.a, 'MD6XYZ', name='Neu')
+        self.clock.t += 60
+        with mock.patch('UserDB.sync.state.write_file_atomic', side_effect=OSError('full')), \
+                self.assertLogs('PoPT', 'ERROR'):
+            self.assertEqual(self.a.hub.offer('MD2BBB'), session.E_OFFER_UNSAVED)   # sent: a warning (R65 hunt H2)
+        self.assertTrue([1 for a, _k in self.a.audit if a == ('userdb', 'sync_offer')])
+
+    def test_broken_cursor_file_kept_aside(self):
+        path = self.a.state.path
+        with open(path, 'w', encoding='utf-8') as f:
+            f.write('[1, 2]')
+        with self.assertLogs('PoPT', 'WARNING'):
+            st = state.SyncState(path)
+        self.assertEqual(st.cursor('MD2BBB'), 0)
+        aside = [n for n in os.listdir(os.path.dirname(path)) if os.path.basename(path) + '.broken-' in n]
+        self.assertEqual(len(aside), 1)
+
+
+class TestNachtest123(Base):
+    """ TESTBBS>KOORDINATION-123 (TEST02/03, 25.12.): N1 the reason of a NAK arrives, B1 failed full fetches do not
+        count for the brake and the window learns when the next one goes, B2 an old error goes after a success """
+    KEY2 = 'beef' * 16
+
+    def keys_both(self):
+        self.a.partners.set_key('MD2BBB', KEY)
+        self.b.partners.set_key('MD1AAA', KEY)
+
+    def err(self, st=None, call='MD2BBB'):
+        return (st or self.a).hub.link_state(call)['error']
+
+    def test_n1_rate_nak_signed_arrives(self):
+        self.keys_both()
+        wire(self.a, self.b)
+        self.assertEqual(self.a.fetch('MD2BBB', full=True), '')
+        self.a.hub._links['MD2BBB'].last_full = -1e18       # our own brake aside: B's brake answers
+        self.clock.t += 60
+        self.assertEqual(self.a.fetch('MD2BBB', full=True), '')
+        self.assertEqual(self.err(), 'nak:rate')             # was 'signature' (NAK unsigned), reason 'size'
+        naks = [k for a, k in self.a.audit if a == ('userdb', 'sync_nak')]
+        self.assertEqual((naks[-1]['why'], naks[-1]['signed']), ('rate', True))
+
+    def test_n1_not_partner_nak_unsigned_arrives(self):
+        self.a.partners.set_key('MD2BBB', KEY)
+        self.b.partners.remove('MD1AAA')                      # B does not know A: it has no key to sign with
+        wire(self.a, self.b)
+        self.a.fetch('MD2BBB')
+        self.assertEqual(self.err(), 'nak:not-partner:unsigned')
+        self.assertEqual(self.a.hub.link_state('MD2BBB')['state'], session.IDLE)
+        for _ in range(9):                                      # 10 unsigned NAKs: one audit line (USERDB-37)
+            self.clock.t += 1
+            self.a.fetch('MD2BBB')
+        self.assertEqual(len([k for a, k in self.a.audit if a == ('userdb', 'sync_nak') and not k['signed']]), 1)
+
+    def test_n1_unsigned_only_a_known_nak_no_oracle(self):
+        self.a.partners.set_key('MD2BBB', KEY)
+        wire(self.a, self.b)
+        nak = uds1.encode('NAK', 'MD2BBB', int(self.clock()), {'why': 'not-partner'})
+        self.a.hub.on_payload('MD2BBB', nak, True)
+        self.assertEqual(self.err(), 'signature')                # no fetch running: not taken (USERDB-37)
+        for why in ('whatever', 'signature', 'rate', 'size', 'replay'):
+            with self.subTest(why=why):
+                data = uds1.encode('NAK', 'MD2BBB', int(self.clock()), {'why': why})
+                self.a.hub.on_payload('MD2BBB', data, True)
+                self.assertEqual(self.err(), 'signature')        # refused as before
+        unsigned_data = uds1.encode('DATA', 'MD2BBB', int(self.clock()), {'r': '1'}, [])
+        self.a.hub.on_payload('MD2BBB', unsigned_data, True)
+        self.assertEqual(self.err(), 'signature')               # never data without a signature
+        self.b.partners.set_key('MD1AAA', self.KEY2)             # wrong key at B: silent, no NAK (5.3)
+        self.b.out.clear()
+        self.a.fetch('MD2BBB', full=True)
+        self.assertFalse([d for d in self.b.out if d.startswith(b'UDS1 NAK')])
+
+    def test_b1_failed_full_fetch_does_not_count(self):
+        self.b.partners.remove('MD1AAA')
+        wire(self.a, self.b)
+        self.assertEqual(self.a.fetch('MD2BBB', full=True), '')     # NAK not-partner
+        self.assertEqual(self.a.fetch('MD2BBB', full=True), '')     # not braked
+        wire(self.a, self.b, drop=lambda src, i, d: True)
+        self.assertEqual(self.a.fetch('MD2BBB', full=True), '')
+        self.clock.t += session.TIMEOUT_S + 1
+        self.assertEqual(self.err(), 'timeout')
+        self.assertEqual(self.a.fetch('MD2BBB', full=True), '')     # a timeout does not count either
+
+    def test_b1_next_full_after_success_b2_error_gone(self):
+        self.b.partners.remove('MD1AAA')
+        wire(self.a, self.b)
+        self.a.fetch('MD2BBB')
+        self.assertEqual(self.err(), 'nak:not-partner')                # no key at A: a plain NAK, not 'unsigned'
+        self.b.partners.set_partner('MD1AAA')
+        self.put(self.b, 'MD5ABC', name='Erika')
+        self.assertEqual(self.a.fetch('MD2BBB', full=True), '')
+        self.assertEqual(self.err(), '')                          # B2: gone after a fetch that went through
+        state = self.a.hub.link_state('MD2BBB')
+        self.assertEqual(state['next_full'], int(self.clock() + session.FULL_EVERY_S))
+        self.assertEqual(self.a.fetch('MD2BBB', full=True), session.E_RATE)
+        self.clock.t += session.FULL_EVERY_S + 1
+        self.assertEqual(self.a.hub.link_state('MD2BBB')['next_full'], 0)
+
+    def test_b1_served_full_not_delivered_does_not_count(self):
+        wire(self.a, self.b, drop=lambda src, i, d: src is self.b)
+        self.b.hub.set_link('MD1AAA', lambda d: False, 'MD2BBB')    # B cannot send
+        self.a.fetch('MD2BBB', full=True)
+        self.assertEqual(self.b.hub._links['MD1AAA'].last_served_full, -1e18)
+
+
+class TestHunt65(Base):
+    """ R65 hunt (KOORDINATION 26.12.): the full brake after a restart (F2), an offer mark not saved (H2) """
+
+    def test_f2_full_brake_outlives_a_restart(self):
+        self.put(self.b, 'MD5ABC', name='Erika')
+        wire(self.a, self.b)
+        self.a.fetch('MD2BBB', full=True)
+        (rev,) = self.a.previews()
+        self.a.apply(rev['id'])
+        self.clock.t += 60
+        a2 = Station(self.tmp_data_dir if hasattr(self, 'tmp_data_dir') else os.getcwd(), 'a', 'MD1AAA', self.clock,
+                     db=self.a.db)                         # restart: a new hub on the same files
+        wire(a2, self.b)
+        self.assertEqual(a2.hub.link_state('MD2BBB')['next_full'], int(self.clock()) - 60 + session.FULL_EVERY_S)
+        self.b.out.clear()
+        self.assertEqual(a2.fetch('MD2BBB', full=True), session.E_RATE)
+        self.assertEqual(self.b.out, [])                    # no REQ went out, no NAK rate came back
+        self.assertEqual(a2.fetch('MD2BBB'), '')            # a delta still goes
+
+    def test_f2_removed_partner_brake_gone_after_restart(self):
+        self.put(self.b, 'MD5ABC', name='Erika')
+        wire(self.a, self.b)
+        self.a.fetch('MD2BBB', full=True)
+        (rev,) = self.a.previews()
+        self.a.apply(rev['id'])
+        self.a.hub.forget_partner('MD2BBB')                 # what partner_remove does in the hub
+        a2 = Station(self.tmp_data_dir if hasattr(self, 'tmp_data_dir') else os.getcwd(), 'a', 'MD1AAA', self.clock,
+                     db=self.a.db)
+        wire(a2, self.b)
+        self.assertEqual(a2.hub.link_state('MD2BBB')['next_full'], 0)
+
+    def test_h2_offer_mark_unsaved_is_said(self):
+        self.put(self.a, 'MD6XYZ', name='Otto')
+        wire(self.a, self.b)
+        with mock.patch('UserDB.sync.state.write_file_atomic', side_effect=OSError(28, 'full')), \
+                self.assertLogs('PoPT', 'ERROR'):
+            self.assertEqual(self.a.offer('MD2BBB'), session.E_OFFER_UNSAVED)
+        self.assertEqual(len(self.b.previews()), 1)         # it went out
+        self.assertEqual(state.SyncState(self.a.state.path).offered('MD2BBB'), 0)   # not on disk: sent again
+
+
+class TestInterop(Base):
+    """ Findings of the interop run on TEST02/03 (TESTBBS>USERDB-3, KOORDINATION 25.12.) """
+
+    def audits(self, st, action):
+        return [k for a, k in st.audit if a == ('userdb', f'sync_{action}')]
+
+    def test_f3_own_entry_never_from_a_partner(self):
+        """ MUSS: the own station's entries (own base call, any SSID) are left out of the preview, audited """
+        self.a.db.update('MD1AAA', {'name': 'Anton'}, 'U', ts=int(self.clock()) - 100, create=True)
+        for call, name in (('MD1AAA', 'Fremd'), ('MD1AAA-7', 'Node'), ('MD5ABC', 'Erika')):
+            self.put(self.b, call, name=name, qth='Von B')
+        wire(self.a, self.b)
+        self.assertEqual(self.a.fetch('MD2BBB', full=True), '')
+        (rev,) = self.a.previews()
+        self.assertEqual({it.call for it in self.a.preview_items(rev['id'])}, {'MD5ABC'})
+        self.assertEqual([k['n'] for k in self.audits(self.a, 'own_dropped')], [2])     # personal: base entry
+        self.a.apply(rev['id'])
+        self.assertEqual(self.name(self.a, 'MD1AAA'), 'Anton')
+        # apply() refuses it too, also for items built by hand (defence in depth)
+        forged = merge.Item('MD1AAA-7', 'name', 'X', int(self.clock()), 'W', 'MD2BBB', 1, '', '', merge.NEW, True)
+        self.assertEqual(merge.apply(self.a.db, [forged], own_calls=['MD1AAA']), 0)
+
+    def test_b2_same_value_is_no_action(self):
+        self.a.db.update('MD5ABC', {'name': 'Erika'}, 'I', ts=int(self.clock()) - 100, create=True)
+        msg = uds1.Message('DATA', 'MD2BBB', int(self.clock()), {'r': '1'},
+                           [uds1.Record('MD5ABC', (uds1.Field('name', 'Erika', int(self.clock()), 'W', 0, ''),))])
+        (item,) = merge.preview(self.a.db, msg, own_calls=['MD1AAA'])
+        self.assertEqual(item.action, merge.SAME)             # a better source alone is no change
+
+    def test_b1_empty_fetch_closes_and_moves_cursor(self):
+        self.put(self.b, 'MD5ABC', name='Erika')
+        wire(self.a, self.b)
+        self.a.fetch('MD2BBB', full=True)
+        (rev,) = self.a.previews()
+        self.a.apply(rev['id'])
+        cur = self.a.cursor('MD2BBB')
+        self.put(self.a, 'MD6XYZ', name='Von A')              # b takes a value of a: its rev goes up, but the
+        self.a.offer('MD2BBB')                                # only change is a's own (no echo back, B3)
+        self.b.apply(self.b.previews()[0]['id'])
+        self.clock.t += 60
+        self.a.fetch('MD2BBB')
+        self.assertEqual(self.a.previews(), [])
+        self.assertGreater(self.a.cursor('MD2BBB'), cur)
+
+    def test_b3_offer_delta_per_partner_kept_no_echo(self):
+        self.put(self.b, 'MD5ABC', name='Erika')
+        wire(self.a, self.b)
+        self.a.fetch('MD2BBB', full=True)
+        self.a.apply(self.a.previews()[0]['id'])              # a has b's data now (origin MD2BBB)
+        self.put(self.a, 'MD6XYZ', name='Neu')
+        self.a.out.clear()
+        self.assertEqual(self.a.offer('MD2BBB'), '')
+        sent = [uds1.decode(d) for d in self.a.out if d.startswith(b'UDS1 DATA')]
+        self.assertEqual({r.call for m in sent for r in m.records}, {'MD6XYZ'})     # no echo of MD5ABC
+        (rev,) = self.b.previews()
+        self.b.hub.discard(rev['id'])
+        # a new hub (restart) over the same cursor file: nothing new to offer
+        from UserDB.sync import state
+        self.a.hub.state = state.SyncState(self.a.state.path)
+        self.clock.t += 60
+        self.a.out.clear()
+        self.a.offer('MD2BBB')
+        sent = [uds1.decode(d) for d in self.a.out if d.startswith(b'UDS1 DATA')]
+        self.assertEqual([r for m in sent for r in m.records], [])
+        self.assertEqual(self.b.previews(), [])
+
+    def test_e1_wrong_key_silent_but_shown_on_both_sides(self):
+        """ E2: no NAK on the line (no oracle); b shows it (link error, audit), a gets 'timeout' after 120 s """
+        self.a.partners.set_key('MD2BBB', KEY)
+        self.b.partners.set_key('MD1AAA', 'f' * 64)
+        wire(self.a, self.b)
+        self.b.out.clear()
+        self.a.fetch('MD2BBB')
+        self.assertFalse([d for d in self.b.out if d.startswith(b'UDS1 NAK')])
+        self.assertEqual(self.b.hub.link_state('MD1AAA')['error'], 'signature')
+        self.assertEqual([k['why'] for k in self.rejects(self.b)], ['signature'])
+        self.clock.t += session.TIMEOUT_S + 1
+        self.assertEqual(self.a.hub.link_state('MD2BBB')['error'], 'timeout')
+        from gui.UserDB.userdb_sync_model import SyncModel
+        from fnc.str_fnc import get_strTab
+        model = SyncModel(None, 'MD2BBB', lambda k: get_strTab(k, 0))
+        model.link = {'partner': 'MD2BBB', 'enabled': True, 'error': 'timeout'}
+        self.assertIn(get_strTab('sync_win_err_timeout', 0), model.header())
+        model.link['error'] = 'signature'
+        self.assertIn(get_strTab('sync_win_err_signature', 0), model.header())
+
+    def rejects(self, st):
+        return [k for a, k in st.audit if a == ('userdb', 'sync_reject')]
+
+    # -- SECURITY>USERDB-32 MUSS 1: every own call (central list), fail closed
+    def own_source(self, calls=('MD1AAA', 'MD1BBS', 'TSTNOD-3'), errors=(), stations=('MD1AAA',), boom=None):
+        """ hub._own_calls with a security guard of these own calls (BBS call, node alias: no station) """
+        from contextlib import ExitStack
+        from types import SimpleNamespace
+        from unittest import mock
+        guard = SimpleNamespace(own_calls_now=lambda: list(calls), _area_errors=list(errors))
+        if boom is not None:
+            guard.own_calls_now = mock.Mock(side_effect=boom)
+        stack = ExitStack()
+        stack.enter_context(mock.patch('core.security.get_security', return_value=SimpleNamespace(own_calls=guard)))
+        stack.enter_context(mock.patch('cfg.popt_config.POPT_CFG.get_stat_CFG_keys', return_value=list(stations)))
+        stack.enter_context(mock.patch('core.routing.config.get_own_calls', return_value=[]))
+        self.addCleanup(stack.close)
+        from UserDB.sync import hub as hub_mod
+        return hub_mod._own_calls
+
+    def test_own_calls_central_list_first_station_first(self):
+        from UserDB.sync import hub as hub_mod
+        self.own_source()
+        self.assertEqual(hub_mod._own_calls(), ['MD1AAA', 'MD1BBS', 'TSTNOD-3'])
+
+    def test_own_calls_fail_closed(self):
+        """ an area that could not be read, no own call at all, a failing source: OwnCallsUnknown, never [] """
+        for kw in ({'errors': ['bbs']}, {'calls': (), 'stations': ()}, {'boom': RuntimeError('x')}):
+            with self.subTest(**{k: str(v) for k, v in kw.items()}):
+                src = self.own_source(**kw)
+                with self.assertRaises(session.OwnCallsUnknown):
+                    src()
+                self.doCleanups()               # the patches of this case go before the next one
+        from types import SimpleNamespace
+        from unittest import mock
+        from core.security.own_calls import NullOwnCalls
+        from UserDB.sync import hub as hub_mod
+        with mock.patch('core.security.get_security', return_value=SimpleNamespace(own_calls=NullOwnCalls())):
+            with self.assertRaises(session.OwnCallsUnknown):      # null security API: no guard, fail closed
+                hub_mod._own_calls()
+
+    def test_bbs_call_and_node_alias_left_out_foreign_taken(self):
+        self.a.hub._own_calls = self.own_source()
+        for call in ('MD1BBS', 'TSTNOD', 'MD5ABC'):
+            self.put(self.b, call, name='Von B')
+        wire(self.a, self.b)
+        self.a.fetch('MD2BBB', full=True)
+        (rev,) = self.a.previews()
+        self.assertEqual({it.call for it in self.a.preview_items(rev['id'])}, {'MD5ABC'})
+        self.assertEqual(self.a.apply(rev['id'])[0], '')
+        self.assertEqual(self.name(self.a, 'MD5ABC'), 'Von B')          # Gegenprobe: a foreign call is taken
+
+    def test_node_alias_and_local_entries_left_out(self):
+        """ Nachtest 123 N2 (Security 002f9af77): the node alias and the local entries (call and alias) of the
+            routing config are own calls too - a partner's record on them never reaches the preview """
+        from types import SimpleNamespace
+        from unittest import mock
+        from core.security.own_calls import OwnCallGuard, popt_providers
+        cfg = SimpleNamespace(get_stat_CFG_keys=lambda: ['MD1AAA'], get_BBS_cfg=lambda: {}, get_pipe_CFG=lambda: {},
+                              get_routing_cfg=lambda: {'node_call': 'MD1AAA', 'alias': 'TSTND',
+                                                       'local': [{'call': 'MD1APP-5', 'alias': 'TSTAP'}]})
+        guard = OwnCallGuard(self.clock)
+        for area, fnc in popt_providers(cfg).items():
+            guard.register(area, fnc)
+        if not {'TSTND', 'TSTAP'} <= set(guard.own_calls_now()):
+            self.skipTest('the central list without the node alias (before 002f9af77)')
+        stack = ExitStack()
+        stack.enter_context(mock.patch('core.security.get_security', return_value=SimpleNamespace(own_calls=guard)))
+        stack.enter_context(mock.patch('cfg.popt_config.POPT_CFG.get_stat_CFG_keys', return_value=['MD1AAA']))
+        stack.enter_context(mock.patch('core.routing.config.get_own_calls', return_value=[]))
+        self.addCleanup(stack.close)
+        from UserDB.sync import hub as hub_mod
+        self.a.hub._own_calls = hub_mod._own_calls
+        for call in ('TSTND', 'TSTAP', 'MD1APP', 'MD5ABC'):
+            self.put(self.b, call, name='Von B')
+        wire(self.a, self.b)
+        self.a.fetch('MD2BBB', full=True)
+        (rev,) = self.a.previews()
+        self.assertEqual({it.call for it in self.a.preview_items(rev['id'])}, {'MD5ABC'})   # foreign one stays
+
+    def test_own_calls_unknown_no_preview_no_apply(self):
+        self.put(self.b, 'MD5ABC', name='Erika')
+        wire(self.a, self.b)
+        self.a.fetch('MD2BBB', full=True)
+        (rev,) = self.a.previews()
+        good = self.a.hub._own_calls
+        self.a.hub._own_calls = self.own_source(errors=['node'])
+        with self.assertLogs('PoPT', 'ERROR'):
+            self.assertEqual(self.a.apply(rev['id']), (session.E_OWN_UNKNOWN, 0))
+        self.assertIsNone(self.name(self.a, 'MD5ABC'))
+        self.assertEqual(len(self.a.previews()), 1)                     # kept: applied once they are known
+        self.a.hub.discard(rev['id'])
+        self.clock.t += 3600
+        with self.assertLogs('PoPT', 'ERROR'):
+            self.a.fetch('MD2BBB', full=True)
+        self.assertEqual(self.a.previews(), [])
+        self.assertEqual(self.a.hub.link_state('MD2BBB')['error'], 'own_unknown')
+        self.assertTrue(self.audits(self.a, 'own_unknown'))
+        self.a.hub._own_calls = good
+        self.clock.t += 3600
+        self.a.fetch('MD2BBB', full=True)
+        self.assertEqual(len(self.a.previews()), 1)
+
+    def test_own_dropped_notice_once_per_partner_and_day(self):
+        from types import SimpleNamespace
+        from unittest import mock
+        sec = SimpleNamespace(notice=mock.Mock(return_value=1))
+        self.put(self.b, 'MD1AAA', name='Fremd')
+        self.put(self.b, 'MD5ABC', name='Erika')
+        wire(self.a, self.b)
+        with mock.patch('core.security.get_security', return_value=sec):
+            self.a.fetch('MD2BBB', full=True)
+            self.clock.t += 3600
+            self.a.fetch('MD2BBB', full=True)
+        keys = {c.kwargs['key'] for c in sec.notice.call_args_list}
+        self.assertEqual(len(keys), 1)                                  # same partner, same day: one notice
+        self.assertEqual(sec.notice.call_args.kwargs['args'], {'call': 'MD2BBB', 'n': 1})
+
+    def test_offer_full_from_the_start(self):
+        self.put(self.a, 'MD6XYZ', name='Neu')
+        wire(self.a, self.b)
+        self.a.offer('MD2BBB')
+        self.b.hub.discard(self.b.previews()[0]['id'])
+        self.clock.t += 60
+        self.a.out.clear()
+        self.a.offer('MD2BBB')
+        self.assertEqual([r for d in self.a.out if d.startswith(b'UDS1 DATA') for r in uds1.decode(d).records], [])
+        self.clock.t += 60
+        self.a.out.clear()
+        self.assertEqual(self.a.hub.offer('MD2BBB', full=True), '')
+        self.assertEqual({r.call for d in self.a.out if d.startswith(b'UDS1 DATA') for r in uds1.decode(d).records},
+                         {'MD6XYZ'})
+
+    def test_opt29_info_line_once_per_link(self):
+        with self.assertLogs('PoPT', 'INFO') as cm:
+            for _ in range(3):
+                self.a.hub.set_link('MD2BBB', lambda d: True, 'MD1AAA')
+            self.a.hub.link_down('MD2BBB')
+            self.a.hub.set_link('MD2BBB', lambda d: True, 'MD1AAA')
+        lines = [r for r in cm.output if 'OPT 29 user DB sync with MD2BBB: on' in r]
+        self.assertEqual(len(lines), 2)                         # once per link, again after it went down
+
 
 class _nothing:
     def __enter__(self):

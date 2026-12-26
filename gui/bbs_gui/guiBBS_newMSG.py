@@ -312,14 +312,14 @@ class BBS_newMSG(tk.Toplevel):
         """ the menu head names the signature at the end of the text (none if it is not one of the list) """
         from gui.msgcenter import signature_model as sm
         from gui.msgcenter.center_win import signature_cfg
-        name = sm.name_in_body(signature_cfg(), self._body())
+        name = sm.name_in_body(signature_cfg(self._root_win), self._body())
         self._sig_var.set(name)
         self._menubar.entryconfigure(self._sig_index, label=self._sig_label(name))
 
     def _fill_sig_menu(self):
         from gui.msgcenter import signature_model as sm
         from gui.msgcenter.center_win import signature_cfg
-        cfg = signature_cfg()
+        cfg = signature_cfg(self._root_win)
         self._sig_var.set(sm.name_in_body(cfg, self._body()))
         menu = self._sig_menu
         menu.delete(0, tk.END)
@@ -338,7 +338,7 @@ class BBS_newMSG(tk.Toplevel):
         from gui.msgcenter.center_win import signature_cfg
         if not self._text:
             return
-        body = sm.switch(self._body(), signature_cfg(), name)
+        body = sm.switch(self._body(), signature_cfg(self._root_win), name)
         self._text.delete('1.0', tk.END)
         self._text.insert('1.0', body)
         self._show_sig_name()

@@ -19,8 +19,8 @@ from tkinter import ttk
 
 import automation.dx_mode_view as view
 from cfg.logger_config import logger
-from cfg.popt_config import POPT_CFG
 from gui.gui_classes.guiCL_tooltip import Tooltip
+from gui.guiMain.ui_access import mirror_of
 from gui.guiToplevelBase import PoPTToplevel
 
 REFRESH_MS = 1000
@@ -84,7 +84,7 @@ class DxModeWin(PoPTToplevel):
         ports = ttk.LabelFrame(frm, text=self._getTabStr('dx_ports'), padding=4)
         ports.pack(fill=tk.X, pady=(8, 4))
         state = self._dx_state()
-        cfg = self._dx_cfg()
+        cfg = self._dx_cfg(self._cfg())
         chosen = set((state or {}).get('ports') or [])
         cfg_ports = set()
         try:
@@ -93,7 +93,7 @@ class DxModeWin(PoPTToplevel):
             logger.debug(f"DX mode window: cfg ports: {ex!r}")
         port_ids = self._port_ids()
         col = 0
-        for port_id, name, radio in view.radio_ports(port_ids, lambda p: POPT_CFG.get_port_CFG_fm_id(port_id=p)):
+        for port_id, name, radio in view.radio_ports(port_ids, lambda p: self._cfg().get_port_CFG_fm_id(port_id=p)):
             var = tk.BooleanVar(value=radio and (port_id in chosen or port_id in cfg_ports))
             text = f"{port_id} {name}".strip()
             if not radio:
@@ -164,10 +164,14 @@ class DxModeWin(PoPTToplevel):
             return None
         return state if isinstance(state, dict) and state.get('available') else None
 
+    def _cfg(self):
+        """ the config mirror of the main window (R65 S2: reading over the mirror, not POPT_CFG) """
+        return mirror_of(self._root_win)
+
     @staticmethod
-    def _dx_cfg() -> dict:
+    def _dx_cfg(mirror) -> dict:
         try:
-            cfg = POPT_CFG.get_dx_mode_cfg()
+            cfg = mirror.get_dx_mode_cfg()
         except Exception as ex:
             logger.debug(f"DX mode window: cfg: {ex!r}")
             return {}

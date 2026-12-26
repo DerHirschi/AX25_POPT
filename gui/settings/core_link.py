@@ -132,7 +132,9 @@ def call_result(win, name: str, done, /, **args) -> tuple:
     try:
         job = int(client.call(name, **args) or 0)
     except CommandRefused as ex:
-        logger.warning(f"Settings: {name} refused: {ex}")
+        # R65 (GUI-2): throttled - a closed client refuses every tick (notify.popup_take each second, no end)
+        log_throttled(logger, logging.WARNING, ('settings_refused', name, str(ex)),
+                      f"Settings: {name} refused: {ex}")
         return 0, str(ex)
     if not job:
         return 0, NO_CORE

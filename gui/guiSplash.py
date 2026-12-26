@@ -77,11 +77,13 @@ def add_logo(parent, win):
     return image
 
 
-def exit_max_s() -> float:
-    """ How long the exit window may stay: the disconnect time limit (Settings > General) + EXIT_EXTRA_S. """
+def exit_max_s(owner=None) -> float:
+    """ How long the exit window may stay: the disconnect time limit (Settings > General) + EXIT_EXTRA_S.
+        owner: the main window, its config mirror (R65 S2; without: the local mirror) """
     try:
         from gui.settings.general_model import shutdown_timeout
-        return float(shutdown_timeout(POPT_CFG.get_CFG_by_key('shutdown_cfg'))) + EXIT_EXTRA_S
+        from gui.guiMain.ui_access import mirror_of
+        return float(shutdown_timeout(mirror_of(owner).get_CFG_by_key('shutdown_cfg'))) + EXIT_EXTRA_S
     except Exception:
         return 10.0 + EXIT_EXTRA_S
 
@@ -256,8 +258,9 @@ class StartSplash:
 class SplashController:
     """One per main window: listener on the shutdown coordinator, exit window, reinit windows."""
 
-    def __init__(self, main_win, coordinator=None):
+    def __init__(self, main_win, coordinator=None, owner=None):
         self._main_win = main_win
+        self._owner = owner         # the main window (PoPT_GUI_Main): its config mirror (R65 S2)
         self._coordinator = coordinator
         self.exit_state = None
         self._exit_win = None
@@ -295,7 +298,7 @@ class SplashController:
         self._reinit_wins.clear()
         try:
             self._exit_win = SplashWin(self._main_win, _tr('splash_exit_title'), self.exit_state, plain=True,
-                                       max_s=exit_max_s())
+                                       max_s=exit_max_s(self._owner))
         except tk.TclError as ex:
             logger.debug(f"Splash: exit window failed: {ex!r}")
 

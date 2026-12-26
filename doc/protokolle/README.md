@@ -20,6 +20,7 @@ owners: `INDEX.md`.
 | `tnc2_emulator.md` | TNC2 / TF host-mode emulator: deviations |
 | `mcast_server.md` | AXIP multicast server (MCast) |
 | `aprs_tracer.md` | APRS tracer (experimental identifier APZPOP) |
+| `aprs_bulletins.md` | APRS bulletins and announcements: sending (sysop, users over the CLI), receive board, `ABLN`/`ABTX` (N128) |
 | `file_transfer_popt.md` | PoPT additions around file transfer (FS share area, YAPP RI, `BIN-TX OK`) |
 | `foreign_protocols_file_transfer.md` | compatibility notes: AutoBIN, YAPP, DIDADIT |
 | `comp.md` | online text compression: SP `//COMP` and TOP `#HUF#` (codec, switching, connection, monitor) |
@@ -43,6 +44,7 @@ owners: `INDEX.md`.
 | `bbs_forward.md` | BBS: SID `[PoPTBOX-…]`, forwarding (FBB/W0RLI) and PoPT additions |
 | `bbs_fwdneg.md` | BBS forward negotiation FWDNEG between two PoPT BBS (draft, not built yet) |
 | `bbs_mail_fusszeile.md` | BBS mail footer: human and machine line at the end of mails made at this station (spec, not built yet) |
+| `bbs_mail_import.md` | BBS mail import file: format, store before remove, format errors, sysop PN |
 | `mqtt.md` | MQTT – experimental, not active (planned framework) |
 | `INDEX.md` | index of all protocols with gaps and owners |
 

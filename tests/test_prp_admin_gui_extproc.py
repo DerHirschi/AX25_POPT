@@ -3,6 +3,7 @@ PRP-Admin-Fenster, Tab "Programme" (P-11): echtes Fenster gegen zwei echte PRP-G
 die gesteuerte Station hat DEV-Direwolfs FakeExtManager. Liste laden, Knöpfe je Zustand, Aktion nur nach
 Rückfrage (Rufzeichen), Fehlertexte, ältere Station. Braucht DISPLAY (xvfb-run).
 """
+import time
 from unittest import mock
 
 from core.ext_process import remote as ext_remote
@@ -102,8 +103,12 @@ def test_unknown_reason_shown(setup):
         mgr._states.clear()                  # gone on the station since the last list
         with mock.patch.object(tab_extproc, 'confirm_by_call', return_value=True):
             tab._run_action('extproc_restart', 'prpa_ext_restart', 'prpa_ext_restart_txt')
-        s.pump(40)
-        assert tr('prpa_ext_r_unknown') in s.win._status.cget('text')
+        # until the answer is shown, not a fixed number of rounds (S3.3: 200 ms latency per round)
+        want = tr('prpa_ext_r_unknown')
+        deadline = time.monotonic() + 10.0
+        while want not in s.win._status.cget('text') and time.monotonic() < deadline:
+            s.pump(1)
+        assert want in s.win._status.cget('text')
     finally:
         patch.stop()
 

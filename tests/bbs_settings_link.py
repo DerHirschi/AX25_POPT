@@ -16,6 +16,8 @@ from types import SimpleNamespace
 import bbs.bbs_ui_port_settings  # noqa: F401  (registers bbs.* of the settings window)
 import UserDB.userdb_ui_port  # noqa: F401  (userdb.axip, userdb.bbs_pw_set)
 import ax25.ax25_util.mh_ui_port  # noqa: F401  (mh.axip)
+import bbs.bbs_ui_port_msg  # noqa: F401  (bbs.footer_info, R65 L7)
+import core.ui_port.cfg_port  # noqa: F401  (cfg.get / cfg.set of the mail footer area, R65 L7)
 from core.ui_port import COMMANDS, QUERIES
 from core.ui_port.jobs import JobFailed
 from gui.bbs_gui.bbs_settings.bbs_link import BbsLink, Request

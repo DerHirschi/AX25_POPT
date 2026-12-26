@@ -33,11 +33,6 @@ class CoreBoot:
         # the handler's usual name: the S2 ratchet counts every use below (a fixed cap, tests/test_gui_core_boot)
         self._popt_handler = popt_handler
 
-    @property
-    def core(self):
-        """ the handler itself: only for get_PH_mainGUI (windows not moved yet, RoutingWindow until DEV-NetRom) """
-        return self._popt_handler
-
     # ------------------------------------------------------------------ start
     def make_client(self):
         """ the window's UiClient (raises ImportError / AttributeError / TypeError / ValueError without a UI port) """

@@ -7,6 +7,8 @@ any code page, max. WIDTH columns.
 """
 import time
 
+from core.security.traffic import split_key
+
 WIDTH = 78
 
 KIND_LABEL = {
@@ -149,7 +151,7 @@ def show_overview(snap: dict, now=None) -> str:
 
 
 def _services_rows(snap: dict) -> list:
-    totals = (snap.get('traffic') or {}).get('services', {})
+    totals = {split_key(k): v for k, v in ((snap.get('traffic') or {}).get('services') or {}).items()}
     rows, seen = [], set()
     for svc in snap.get('services', []):
         key = (svc.get('service'), svc.get('port_id', -1))

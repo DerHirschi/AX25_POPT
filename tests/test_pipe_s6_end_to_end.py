@@ -122,6 +122,36 @@ class TestUiFilePipe(_Base):
         self.assertEqual(port.eps, [])
 
 
+class TestUiFilePipeCtextFirst(_Base):
+    """ R65 full run: the file data reached the air before the connect text once. The loop got the channel before
+    c_text was queued and could read the file first. Forced here: adding the channel waits until the loop read
+    the file - c_text must be in the queue before that. """
+    def test_c_text_before_the_file_data(self):
+        tmp = tempfile.mkdtemp(prefix='pipe_s6c_')
+        self.addCleanup(shutil.rmtree, tmp, True)
+        tx = os.path.join(tmp, 'tx.txt')
+        with open(tx, 'wb') as f:
+            f.write(b'B' * 40)
+        real_add = pmod.PipeLoop.add_channel
+
+        def add_and_let_the_loop_read(loop, ch):
+            real_add(loop, ch)
+            _wait(lambda: len(ch.to_ax25) >= 40, timeout=3.0)     # the loop read the file now
+            return ch
+        cfg = getNew_pipe_cfg()
+        cfg.update(pipe_parm_own_call='MD1ABC', pipe_parm_address_str='MD2XYZ', pipe_parm_port=1,
+                   pipe_parm_Proto=False, pipe_parm_permanent=True, pipe_parm_pipe_tx=tx,
+                   pipe_parm_pipe_rx=os.path.join(tmp, 'rx.txt'), pipe_parm_PacLen=100, pipe_parm_MaxFrame=2,
+                   pipe_parm_MaxPacDelay=0, pipe_parm_pipe_loop_timer=1, pipe_parm_c_text='hi\r')
+        with mock.patch.object(pmod.PipeLoop, 'add_channel', add_and_let_the_loop_read):
+            self.assertEqual(self.mgr.save(cfg)[1], [])
+        port = self.ports[1]
+        ep = port.eps[0]
+        self.assertTrue(_wait(lambda: sum(len(kw['text']) for kw in port.sent) >= 43, step=lambda: ep.tick(port)))
+        self.assertEqual(b''.join(kw['text'] for kw in port.sent), b'hi\r' + b'B' * 40)
+        self.mgr.close_all()
+
+
 class TestConnTcpPipe(_Base):
     def test_program_and_station_talk(self):
         s = socket.socket()

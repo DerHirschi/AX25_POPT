@@ -10,26 +10,18 @@
         model.set_types('IS')           # frame type choice: 'all', 'IS', 'U' or a list like ['I', 'REJ']
         model.shown()                   # all kept frames that pass the choice (redraw after a change)
 
-        poller = SnapshotPoller(popt_handler, 'MD1XYZ', snapshot_fn=fn)   # fn(handler, call=...) -> dict
-        poller.poll()                   # 1-s tick: starts the helper thread only if the last one is done
-        poller.latest                   # last snapshot (dict) or None; read by the Tk thread without a lock
-        side_text(poller.latest)        # text of the side panel
+        side_text(snapshot)             # text of the side panel (snapshot: answer of station.snapshot or None)
 
-        save_station_dump(popt_handler, 'MD1XYZ', done=callback, snapshot_fn=fn)   # path or error to callback
-
-    GUI-194 (R62): the window reads the facade (station.snapshot, station.dump); these helpers take the snapshot
-    function from their caller and import nothing of the core for it (without one: an error, counted / shown).
+    GUI-194 (R62): the window reads the facade (station.snapshot, station.dump). R65 S2: the helper threads
+    SnapshotPoller and save_station_dump, which took a core handler, are gone (the dump file is written by the
+    core, core/ui_port/station_port).
 
     The ring keeps at most RING_MAX frames of the station. A kept frame is a shallow copy without the port
     configuration (only port number and name stay, as port_conf {'parm_PortNr', 'parm_PortName'}), so four
     windows stay small. Pause stops take_new() only; the ring and the frames waiting for the display go on
     (the waiting ones are capped by RING_MAX too).
 """
-import json
-import os
 import re
-import threading
-import time
 from collections import deque
 
 from gui.guiMain.mon_filter_model import MonitorFilter, CTL_TYPES
@@ -167,81 +159,3 @@ def side_text(snap) -> str:
         return '…'
     blocks = side_blocks(snap)
     return '\n\n'.join(blocks) if blocks else '-'
-
-
-# -------------------------------------------------------------------- helper threads
-NO_SOURCE = 'no snapshot function given (the window reads station.snapshot)'
-
-
-class SnapshotPoller:
-    """ snapshot_all(call=...) in a helper thread; at most one thread at a time (DEV-GUI a). The Tk thread
-    calls poll() and reads .latest (a plain attribute set by the helper: no lock, no waiting). """
-    def __init__(self, popt_handler, call: str, snapshot_fn=None):
-        self._popt_handler = popt_handler
-        self.call = clean_call(call)
-        self._snapshot_fn = snapshot_fn
-        self._busy = False
-        self.latest = None
-        self.errors = 0
-
-    @property
-    def busy(self) -> bool:
-        return self._busy
-
-    def poll(self) -> bool:
-        """ True if a snapshot was started """
-        if self._busy:
-            return False
-        self._busy = True
-        try:
-            threading.Thread(target=self._run, name='PoPT-StationMon', daemon=True).start()
-        except RuntimeError:        # no new thread at shutdown: try again on the next tick
-            self._busy = False
-            return False
-        return True
-
-    def _run(self):
-        try:
-            fn = self._snapshot_fn
-            if fn is None:
-                raise LookupError(NO_SOURCE)
-            self.latest = fn(self._popt_handler, call=self.call)
-        except Exception:           # the side panel keeps the last snapshot; snapshot_all itself never raises
-            self.errors += 1
-        finally:
-            self._busy = False
-
-
-def dump_file_name(call: str, now: float = None, directory: str = '') -> str:
-    """ data/logs/popt_dump_<CALL>_<yymmdd-HHMMSS>.json """
-    if not directory:
-        from cfg.constant import CFG_logging_path
-        directory = CFG_logging_path
-    stamp = time.strftime('%y%m%d-%H%M%S', time.localtime(time.time() if now is None else now))
-    return os.path.join(directory, f'popt_dump_{clean_call(call) or "ALL"}_{stamp}.json')
-
-
-def save_station_dump(popt_handler, call: str, done=None, directory: str = '', snapshot_fn=None):
-    """ 'Save dump' (DEV-GUI c): snapshot and file (0600, atomic) in a helper thread, then done(path, error)
-    with error '' on success. done runs in the helper thread: the window hands it to the Tk thread. """
-    def run():
-        path, error = '', ''
-        try:
-            fn = snapshot_fn
-            if fn is None:
-                raise LookupError(NO_SOURCE)
-            path = dump_file_name(call, directory=directory)
-            from core.console_files import write_private
-            write_private(path, json.dumps(fn(popt_handler, call=clean_call(call)), indent=1, sort_keys=True,
-                                           ensure_ascii=False))
-        except Exception as ex:     # shown in the window, not logged (DEV-GUI c)
-            error = f'{type(ex).__name__}: {ex}'
-        if done is not None:
-            try:
-                done(path, error)
-            except Exception:       # a broken callback must not kill the helper thread loudly
-                pass
-
-    th = threading.Thread(target=run, name='PoPT-StationDump', daemon=True)
-    th.start()
-    return th

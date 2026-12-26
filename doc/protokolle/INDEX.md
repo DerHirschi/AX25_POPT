@@ -92,7 +92,7 @@ Converse TCP, station identification and `//` commands, MCast, games.
 | – | Events / notifications (notify hub, PR mail, popup, Telegram) | `core/notify/` | `notify.md`, `foreign_protocols_telegram.md` | written (content DEV-Plan-Headless); code findings reported to the owner | DEV-Plan-Headless, DEV-Scheduler |
 | – | Pipe (AX.25 ↔ file / TCP / serial) | `ax25/ax25_util/ax25UI_Pipe.py`, `core/pipe_manager.py` | `pipe.md` | written from today's code (content DEV-Core); code findings reported to the owner | DEV-Core, DEV-AX25 |
 | – | APRS tracer (identifier APZPOP) | `ax25aprs/aprs_tracer.py` | `aprs_tracer.md` | – | DEV-APRS |
-| – | APRS bulletins/announcements, sending (N162 (3)) | `ax25aprs/aprs_sms.py` (receive only today) | `aprs_bulletin_tx.md` | spec decided (N163), not built; factory off | DEV-APRS |
+| – | APRS bulletins/announcements: sending (sysop and users), receive board, CLI `ABLN`/`ABTX` (N128) | `ax25aprs/aprs_sms.py`, `ax25aprs/aprs_msg_store.py` (receive only today) | `aprs_bulletins.md` (replaces `aprs_bulletin_tx.md`) | spec, not built; factory off; never APRS-IS; F1–F4 decided | DEV-APRS, DEV-CLI |
 | – | File transfer additions (FS share, YAPP RI, `BIN-TX OK`) | `cli/cli_commands/cli_cmd_share.py`, `ax25/ax25_ft/` | `file_transfer_popt.md` | ZIP packing on send | DEV-FileTransfer |
 | – | NET/ROM / INP additions (L3RTT ident, fast measurement) | `ax25/ax25_netrom/`, `core/routing/` | `netrom_popt_deviations.md` | see NET/ROM above | DEV-NetRom |
 | – | Telnet login and virtual L2 station | `ax25/ax25_ports/telnet/` | `telnet_login.md` | – | DEV-Telnet |
@@ -101,6 +101,7 @@ Converse TCP, station identification and `//` commands, MCast, games.
 | – | BBS forward negotiation FWDNEG (PRIO 58e) | – (**planned**, not built yet) | `bbs_fwdneg.md` | draft (BBS>DOKU-10), spec before code; open: draft place in the GUI, `PATH` in the offer; tests by DEV-Testwache missing | DEV-BBS |
 | – | BBS mail footer ("generated with PoPT", machine line `PoPT: v=1`; PRIO 90) | – (**planned**, not built yet) | `bbs_mail_fusszeile.md` | spec before code (2026-12-25), user decisions E1–E9 given; security reading DEV-Security; tests by DEV-Testwache (9.2) | DEV-BBS |
 | – | BBS POP3 server (personal mail, RFC 1939; N158) | `bbs/mail_server/` (R57) | `bbs_pop3.md` | built R57 (2.127.75): review DEV-Security (SECURITY-278), independent tests DEV-Testwache; mail password only over Telnet+TLS, local or sysop (N159/N160) | DEV-BBS |
+| – | BBS mail import file (`import.poxt`: SP/SB line, subject, text, /EX) | `bbs/bbs_mail_import.py` | `bbs_mail_import.md` | built (L28 R42), format and error cases fixed R65 (BBS hunt); BID kept: planned R66; independent tests DEV-Testwache | DEV-BBS |
 | – | BBS NNTP server (bulletins, RFC 3977; N158) | `bbs/mail_server/` (R58) | `bbs_nntp.md` | V1 built R58, read only (N164), one group per rubric, no anonymous reading, no NEWNEWS; spec review DEV-Security (SECURITY-280/281), independent tests DEV-Testwache (TESTWACHE-77); posting later as an own step | DEV-BBS |
 
 ## 3. Procedure

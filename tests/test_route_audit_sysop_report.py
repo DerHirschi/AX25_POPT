@@ -342,7 +342,10 @@ class TestFacade(unittest.TestCase):
         self.assertIsNotNone({r['box']: r for r in self.preview()}['MD5BBE']['last'])
 
     def test_refused(self):
-        self.assertFalse(self.cmd(boxes=['MD9ZZZ'])['ok'])                # no report for that box
+        # the statistics hub computes the suggestions in its own thread: wait until they are there, else every
+        # command here is refused as 'not ready' (volllauf R65 27bc0d6ca under load, Testwache)
+        self.preview()
+        self.assertIn('no report', self.cmd(boxes=['MD9ZZZ'])['error'])  # no report for that box
         self.core.bbs.ok = False
         self.assertIn('not sent', self.cmd(boxes=['MD5BBE'])['error'])
         with self.assertRaises(Exception):

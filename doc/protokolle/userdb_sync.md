@@ -68,8 +68,13 @@ per part the shortest of raw and the compression methods; one signature per part
 - Unknown parameters are ignored.
 - `NAK` carries `why=` with one fixed word: `version`, `header`, `signature`, `size`, `inflate`, `dictionary`,
   `count`, `records`, `part`, `body`, `not-partner`, `range`, `stale` (base-ts out of the window, 5.3a),
-  `replay` (the same message again, 5.3a). `header` stays for a broken header only. A NAK never carries text
-  from the refused message.
+  `replay` (the same message again, 5.3a), `rate` (a full sync asked again within the hour, 5.1; before R65 the
+  deliverer said `size` here). `header` stays for a broken header only. A NAK never carries text from the refused
+  message. A NAK is signed with the partner's key when the sender has one (Nachtest R65 N1: an unsigned NAK was
+  dropped as `signature`). A receiver that has a key takes an **unsigned** NAK only with `why=not-partner` or `header` and
+  only while its own fetch runs, and only a NAK without any `s=` (a NAK with a wrong signature stays `signature`) (the sender may not know us and so have no key; SECURITY>USERDB-37): it ends that
+  fetch and sets the link error, shown as "(unsigned)", nothing else (as a timeout would); at most one audit line
+  per partner a minute. Every other unsigned message is still dropped as `signature`. A wrong signature still gets no NAK (no oracle).
 
 ### 2.2 Body: one line per record
 
@@ -189,6 +194,12 @@ A sends `UDS1 DATA …` unasked.
 - B applies nothing by itself; the data go into its preview ("offer from MD1AAA").
 - B accepts offers only from registered partners; otherwise it answers `NAK … why=not-partner`.
 - An offer never moves B's cursor.
+- A offers only what changed since its last complete offer to this partner (`offered`, per partner in
+  `data/UserDB_sync.json`, kept over a restart; "offer all" in the window starts from the beginning once, e.g. after
+  the partner set up its user DB anew), and never the fields whose origin is this partner: it has them
+  already. The DATA answer to a partner's `REQ` leaves those out too (no echo; interop TEST02/03, 2026-12-25).
+- A preview that is empty or holds only values the receiver has already (all `same`) is not kept: a fetch then
+  moves the cursor at once. The window always shows the partner's newest preview.
 - "Both" means fetch and offer one after the other.
 
 ### 3.2a Partners and keys (S3, decisions E1–E5 of the coordination, 2026-12-25)
@@ -205,6 +216,24 @@ A sends `UDS1 DATA …` unasked.
   (`udbsync.key_clear`). A partner that expects a key but has none (broken file) is refused, and the window
   says so (E2). A partner that never had a key syncs with the PRP login alone.
 - **Never in the background:** no timer, no automatic fetch or offer; every sync is started by the sysop.
+- **Window** (PRIO 92, `gui/UserDB/guiUserDBsync.py`, from the QSO window's right-click menu "sync user DB"): one
+  partner; its state over `udbsync.link(call)` (partner `''` for an invalid or unknown call, link error at most
+  20 characters without control characters, never a key) and its previews over `udbsync.reviews(partner)`. The
+  table shows 15 rows a page (no scroll bar); rows that change nothing (`same`, `lose`, `tomb`, `check`,
+  `invalid`, `limit`) are greyed and cannot be chosen. The link state is asked again every second only while a
+  fetch runs, at most 130 s. A station that is no partner yet gets the question of E4 ("register as partner").
+  Apply, discard and replacing a key ask first.
+- **Partner list** (L1–L5, same window, opened without a call from the menu Tools → "User DB sync: partners"):
+  every partner over `udbsync.partners()` with on/off, rank cap, key state, link, state, last applied fetch
+  (`last_fetch`), last complete offer (`last_offer`, both unix seconds in `data/UserDB_sync.json`, 0 = never) and
+  the number of open previews (`reviews`), 12 rows a page. The key state is told by its text: *set*, *missing*
+  (a key is expected but not there: the partner is refused) and *none* (unsigned). "Open" goes to the partner
+  view (its previews can be applied or dropped there without a connection), "◀ Partner list" back: a navigation,
+  no tab bar. On/off and the rank cap over `partner_set`, "clear key", "remove" and "register" ask first, default
+  No, and say that PoPT then also takes unsigned data of that partner (USERDB-34 SOLL 2). A new partner is checked
+  by the facade with the core's validator; an own call (any SSID) is refused (`uds_err_own`, also when the own
+  calls are not known). Removing a partner drops its open previews; `apply` refuses (and drops) a fetch/offer
+  preview whose partner is no longer registered (USERDB-34 SOLL 1).
 
 ### 3.3 Case (b), file
 
@@ -245,7 +274,9 @@ If the connection breaks, nothing is applied; the next REQ starts at the old cur
   with the PRP frame of OPT 29 counted (head 7 B plus one byte for each 0x8D and 0x8F, `uds1.prp_wire_len` =
   DEV-PRP's `prp_wire_len`; KOORDINATION 2026-12-25). There is no fixed limit for escapes;
 - per record each field code counts once, a second one is skipped; a line with more than 32 TAB parts is broken;
-- per partner at most one full sync per hour;
+- per partner at most one full sync per hour; a full fetch that fails (NAK, timeout, link down, send error) does
+  not count, nor a full answer that could not be sent; the window shows when the next full fetch goes
+  (`udbsync.link` `next_full`). A fetch or an offer that went through clears the old link error;
 - case (b): one fetch per call and day, at most 2 at the same time, file at most 64 KB compressed (otherwise delta
   only);
 - new entries at most 500 per sync, only valid AX.25 calls, without rights or access.
@@ -255,6 +286,13 @@ If the connection breaks, nothing is applied; the next REQ starts at the old cur
 `M` sysop here · `U` the station itself · `W` WP · `C` directory or file from case (b) · `F` From: · `R` R: line ·
 `B` WP bulletin · `A` APRS · `K` C text · `I` import
 
+0. **The own station is never changed by a partner** (KOORDINATION MUSS, 2026-12-25): records of the own base
+   calls, with any SSID, are left out before the preview is built and counted in one audit line
+   (`userdb sync_own_dropped`, partner and number of fields) and a security notice once per partner and day.
+   `apply()` refuses them as well. The own calls are the central list of the security system (stations, BBS,
+   node with its aliases, pipes, converse and every registered area) plus the station configs and the port
+   station calls. **Fail closed** (SECURITY>USERDB-32): if an area could not be read or no own call is known, there
+   is no preview and no apply (`uds_own_unknown`, audit `userdb sync_own_unknown`); an open preview stays.
 1. `M` is never replaced by foreign data.
 2. `U` is only replaced by a newer `U`.
 3. Otherwise the higher rank wins, then the newer time, then the smaller origin call (deterministic: both sides
@@ -268,6 +306,7 @@ If the connection breaks, nothing is applied; the next REQ starts at the old cur
    preview before it is applied.
 4. Foreign sources are lowered to the partner's **rank cap** (default `W`; file `C`; a file without known origin
    `I`). A foreign `M` never becomes a local `M`.
+4a. An incoming value equal to the one here is no action (`same`), also from a better source (interop B2).
 5. An empty value clears only a value of the same origin. A clearing whose origin is the own station is never
    applied from outside (fix f63a0aa0): only we clear our own values.
 5a. **Clearing travels (tombstone, decision DEV-Plan-Protokoll 2026-12-22):** when a field is cleared here (sysop
@@ -291,7 +330,7 @@ If the connection breaks, nothing is applied; the next REQ starts at the old cur
 | Case | Behaviour |
 |---|---|
 | unknown version (`UDS2…`) | drop the whole message, `NAK … why=version`, log WARNING |
-| header broken, signature wrong | drop, audit `userdb sync_reject` (`header`, `signature`) – at most one line per partner and reason a minute, with the count; a wrong signature gets **no** NAK (no oracle) |
+| header broken, signature wrong | drop, audit `userdb sync_reject` (`header`, `signature`) – at most one line per partner and reason a minute, with the count; a wrong signature gets **no** NAK (no oracle); the receiver shows it as link error in the window (`signature`), the fetching side ends after 120 s with "no answer – check the key or the partner entry on the other side" |
 | body does not decompress or is too large | drop, nothing applied (`inflate`, `dictionary`, `size`) |
 | too many records, `n=` does not match, body on REQ/SUM/NAK | drop (`records`, `count`, `body`) |
 | single line broken (call format, invalid value) | skip only this line or field, count it; the rest applies |
@@ -324,7 +363,14 @@ If the connection breaks, nothing is applied; the next REQ starts at the old cur
     atomically: `{"v":1,"partners":{"<CALL>":{"cap":"W","enabled":true,"key":"<hex>","key_expected":true}}}`.
     A change is written to a copy first and taken over only when the file is written. A file that does not load
     is moved aside as `UserDB_sync_keys.json.broken-<ts>` (the old keys stay for the sysop); until a key is set
-    again, partners registered after it expect one ("an error never means allowed").
+    again, partners registered after it expect one ("an error never means allowed"). "Does not load" also means
+    valid JSON of a wrong form: no object, `partners` no object, a bad call, a missing field or one of a wrong type,
+    more than 200 partners - nothing of such a file is taken, nothing is made anew without the sysop, the window
+    shows the note. On load (POSIX) the file and its `.broken` copy are set to mode 0600, with a warning if they
+    were open to others or the mode cannot be set (SECURITY>KOORDINATION-356). A broken `UserDB_sync.json`
+    (cursors) is kept aside as `.broken-<ts>` too; cursors then start at 0. If the cursor file cannot be written
+    after an apply or an offer, the data stays applied or sent and the audit line is written; the window says
+    "applied, the sync position not saved" (`uds_cursor_unsaved`).
 - If the receiver has a key for the partner, the signature is mandatory: missing or wrong → drop (`signature`).
   Without a key (PRP, the session is already logged in) it is optional. Files from case (b) are unsigned and
   therefore get rank cap `C`.

@@ -78,10 +78,42 @@ class PartBox(ttk.Frame):
                 widget = ttk.Entry(self._form, textvariable=var, width=36 if field.get('typ') == 'text' else 24)
             widget.grid(row=row, column=1, sticky=tk.W, padx=(8, 0), pady=1)
 
+    def first_field(self):
+        """ the first input of the form, the type box without fields """
+        fields = sorted(self._form.grid_slaves(column=1), key=lambda w: int(w.grid_info()['row']))
+        return fields[0] if fields else self.type_box
+
     def get(self):
         """ -> (part dict, [(key, problem)]) """
         texts = {key: var.get() for key, var in self._vars.items()}
         return rv.part_from_form(self._type.get(), self._fields, texts)
+
+
+def dialog_keys(dialog, first, ok):
+    """ R65 GUI-2 (bug hunt 155): keyboard of a rule dialog. The first field takes the focus when the dialog opens,
+    Enter is OK, Esc is Cancel. Enter on a button presses that button, in a multi-line field it stays a new line. """
+    def on_return(event):
+        widget = event.widget
+        if isinstance(widget, tk.Text):
+            return None                 # a new line in the field
+        if isinstance(widget, (ttk.Button, tk.Button)):
+            widget.invoke()
+            return 'break'
+        ok()
+        return 'break'
+    dialog.bind('<Return>', on_return)
+    dialog.bind('<KP_Enter>', on_return)
+    dialog.bind('<Escape>', lambda _e: dialog.destroy())
+    if first is not None:
+        dialog.after_idle(lambda: _focus(first))
+
+
+def _focus(widget):
+    try:
+        if widget.winfo_exists():
+            widget.focus_set()
+    except tk.TclError:
+        pass                            # closed before it was idle
 
 
 class _PartDialog(tk.Toplevel):
@@ -104,7 +136,7 @@ class _PartDialog(tk.Toplevel):
         foot.pack(fill=tk.X, pady=(10, 0))
         ttk.Button(foot, text=tr('OK'), command=self._ok).pack(side=tk.RIGHT)
         ttk.Button(foot, text=tr('cancel'), command=self.destroy).pack(side=tk.RIGHT, padx=(0, 6))
-        self.bind('<Escape>', lambda _e: self.destroy())
+        dialog_keys(self, self.box.first_field(), lambda: self._ok())
 
     def ask(self):
         return _ask(self)
@@ -141,7 +173,8 @@ class RuleDialog(tk.Toplevel):
             id_entry.configure(state='disabled')       # the id is the key of the rule (audit, history)
         ttk.Label(top, text=tr('rl_name')).grid(row=0, column=2, sticky=tk.W)
         self._name_var = tk.StringVar(self, value=str(self._rule.get('name') or ''))
-        ttk.Entry(top, textvariable=self._name_var, width=30).grid(row=0, column=3, sticky=tk.W, padx=(8, 0))
+        name_entry = ttk.Entry(top, textvariable=self._name_var, width=30)
+        name_entry.grid(row=0, column=3, sticky=tk.W, padx=(8, 0))
 
         parts = ttk.Frame(body)
         parts.pack(fill=tk.X, pady=(8, 0))
@@ -195,7 +228,7 @@ class RuleDialog(tk.Toplevel):
         ttk.Button(foot, text=tr('cancel'), command=self.destroy).pack(side=tk.RIGHT, padx=(0, 6))
         ttk.Button(foot, text=tr('rl_btn_check'), command=self.check).pack(side=tk.LEFT)
         self.protocol('WM_DELETE_WINDOW', self.destroy)
-        self.bind('<Escape>', lambda _e: self.destroy())
+        dialog_keys(self, name_entry if self._rule.get('id') else id_entry, lambda: self._ok())
 
     # ------------------------------------------------------------ actions list
     def _fill_actions(self):

@@ -45,6 +45,16 @@ class TestLocalMeasure(unittest.TestCase):
         self.assertEqual(self.peer.rttstart, 0)
         self.assertEqual(self.peer.rtt_time, MESSTIME)
 
+    def test_one_disconnect_per_test_link(self):
+        """ live log: the next tick took the test link for a leftover and asked again; the 2nd conn_disco is
+        the hard one (state 1 at once, the DISC never went out), the station kept the link until the next SABM """
+        self._measure('up')
+        for _ in range(3):
+            self.e.lplus.tick()
+        self.assertEqual(self._requests('disconnect_conn'), ['CONN'])
+        self.e.lplus.event(self.peer, 'CONN', 'down')       # the L2 end of the test link
+        self.assertIsNone(self.peer.meas_conn)
+
     def test_busy_counts_as_reachable(self):
         self._measure('busy')
         self.assertIsNotNone(self.e.db.iscall('EXT1', HOST_MASK)[1])

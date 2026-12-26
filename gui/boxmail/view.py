@@ -97,7 +97,8 @@ class BoxMailView(ttk.Frame):
                         lambda v: self._is_stored(v.get('#iid'))),), self._tr)
 
         flt = ttk.Frame(self)
-        flt.grid(row=2, column=0, columnspan=2, sticky='we', pady=(4, 0))
+        flt.grid(row=2, column=0, columnspan=2, sticky='w', pady=(2, 0))
+        self._flt = flt
         self._only_local = tk.BooleanVar(self, value=False)
         self._only_new = tk.BooleanVar(self, value=False)
         ttk.Checkbutton(flt, text=self._tr('bxm_only_local'), variable=self._only_local,
@@ -106,7 +107,7 @@ class BoxMailView(ttk.Frame):
                         command=self._refresh).pack(side=tk.LEFT, padx=(8, 0))
 
         btns = ttk.Frame(self)
-        btns.grid(row=3, column=0, columnspan=2, sticky='we', pady=(4, 0))
+        btns.grid(row=3, column=0, columnspan=2, sticky='we', pady=(2, 0))
         self._btn_read = ttk.Button(btns, text=self._tr('bxm_read'), command=self._read)
         self._btn_open = ttk.Button(btns, text=self._tr('bxm_open'), command=self._open_selected)
         self._btn_del = ttk.Button(btns, text=self._tr('bxm_delete'), command=self._delete)
@@ -118,13 +119,32 @@ class BoxMailView(ttk.Frame):
         Tooltip(self._btn_del, lambda: self._tr('bxm_delete_tip'))
 
         self._state = ttk.Label(self, wraplength=WRAP, justify='left')
-        self._state.grid(row=4, column=0, columnspan=2, sticky='we', pady=(4, 0))
+        self._state.grid(row=4, column=0, columnspan=2, sticky='we', pady=(2, 0))
 
-        # KOORDINATION>GUI-107 / DOKU>GUI-6: the switch gui_parm_boxmail_on (schema 'Keep the box mail list')
+        # KOORDINATION>GUI-107 / DOKU>GUI-6: the switch gui_parm_boxmail_on (schema 'Keep the box mail list');
+        # R65 (fit of the upper side frame at 1280x720): right in the filter row when it has room, else its own line
         self._on = tk.BooleanVar(self, value=hook.is_enabled())
         self._on_box = ttk.Checkbutton(self, text=self._tr('bxm_switch'), variable=self._on, command=self._on_switch)
-        self._on_box.grid(row=5, column=0, columnspan=2, sticky='w', pady=(4, 0))
+        self.switch_inline = None
+        self._place_switch(False)
+        self.bind('<Configure>', self._on_resize, add='+')
         Tooltip(self._on_box, lambda: self._tr('bxm_switch_tip'))
+
+    def _place_switch(self, inline: bool):
+        """ the box switch right in the filter row (inline) or on a line of its own below the state """
+        if inline == self.switch_inline:
+            return
+        self.switch_inline = inline
+        if inline:
+            self._on_box.grid(row=2, column=0, columnspan=2, sticky='e', pady=(2, 0))
+        else:
+            self._on_box.grid(row=5, column=0, columnspan=2, sticky='w', pady=(4, 0))
+
+    def _on_resize(self, _event=None):
+        """ inline only when the filter checks and the switch fit side by side; one switch per crossing """
+        width = self.winfo_width()
+        if width > 1:
+            self._place_switch(self._flt.winfo_reqwidth() + 12 + self._on_box.winfo_reqwidth() <= width)
 
     def _on_switch(self):
         hook.set_enabled(self._on.get(), owner=self._gui_root)

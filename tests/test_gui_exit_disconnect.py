@@ -32,7 +32,7 @@ class TestExitOverCoreBoot(unittest.TestCase):
     def test_order_and_no_disconnect_by_the_window(self):
         gui, core, order = closing_gui()
         with mock.patch.object(CoreBoot, 'close_core', autospec=True,
-                               side_effect=lambda boot: boot.core.close_popt()) as close_core:
+                               side_effect=lambda boot: boot._popt_handler.close_popt()) as close_core:
             gui._destroy_win()
         self.assertEqual(order, ['ports', 'splash', 'sound', ('save', False), 'close_popt'])
         close_core.assert_called_once()

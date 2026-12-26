@@ -81,6 +81,11 @@ class LocalMeasure:
         if status in ('up', 'busy'):
             if status == 'up':
                 self.e.links.request('disconnect_conn', conn)
+                if peer.meas_conn is conn:
+                    # asked once: the L2 sends DISC (N2 tries) and ends the link itself. Kept here, the next tick
+                    # took it for a leftover and asked again - the 2nd conn_disco is the hard one (state 1 at
+                    # once, no DISC on the air), the station kept the link open until the next test SABM
+                    peer.meas_conn = None
             if peer.rttstart:
                 rtt = max(1, self.e.tic10() - peer.rttstart + 1)
                 self.e.db.update_peer_quality(peer, rtt, DONT_CHANGE_QUAL)

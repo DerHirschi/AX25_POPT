@@ -1256,6 +1256,8 @@ class BBS:
             # N2: the beacon goes out with N=0 rather than not at all, but say why
             log_throttled(BBS_LOG, logging.WARNING, 'mb_values', self._logTag + f'MAIL beacon values: {ex!r}')
             rows = []
+        # KOORDINATION 322: a held mail (flag, column 9) is not counted - else $N/$L would tell that one was held
+        rows = [row for row in rows if not (len(row) > 9 and str(row[9] or '').upper() == 'H')]
         count, newest = len(rows), 0
         for row in rows:                    # $L (E8): number of the newest message, first column MSGID
             try:
@@ -1923,24 +1925,37 @@ class BBS:
         self._add_tasker_q('_mail_import', prio=False)
 
     def _mail_import_task(self):
+        """ the mail import file (doc/protokolle/bbs_mail_import.md): each mail stored, then queued; the file goes
+            only when all are stored. A format error, a refused store or a mail not queued: a PN to the sysop """
         log_tag   = self._logTag + 'Mail Import Task> '
-        new_mails, bad_file = take_mail_import()
-        if bad_file:
-            # L28: the file is kept, nothing of it imported; the sysop has to fix and put it back
-            self.send_sysop_msg('IMPORT ERROR', "*** Mail import: format error, nothing imported ***\r"
-                                                f"File kept: {bad_file}\r"
-                                                "Every mail needs SP/SB line, subject, text and /EX.\r")
-        for mail in new_mails:
-            mail['sender_bbs'] = self._pms_cfg.get('user', '') + f".{self._pms_cfg.get('regio', '')}"
 
+        def store(mail):
+            mail['sender_bbs'] = self._pms_cfg.get('user', '') + f".{self._pms_cfg.get('regio', '')}"
             BBS_LOG.info(log_tag + f"Import Mail: {format_number(mail.get('message_size', 0))} Bytes")
             BBS_LOG.info(log_tag + f"  From: {mail.get('sender', '')}")
             BBS_LOG.info(log_tag + f"  To  : {mail.get('receiver', '')} @ {mail.get('recipient_bbs', '')}")
             BBS_LOG.info(log_tag + f"  Subj: {mail.get('subject', '')[:20]}..")
             BBS_LOG.info(log_tag + f"  Typ : {mail.get('message_type', '')}")
             BBS_LOG.info(log_tag + f"  BID : {mail.get('bid', '')}")
-            mid = self.new_own_msg(mail, 'user')     # PRIO 90: a block of another PoPT in the file is replaced
-            self.add_local_msg_to_fwd_by_id(mid=mid)
+            return self.new_own_msg(mail, 'user')     # PRIO 90: a block of another PoPT in the file is replaced
+
+        taken = take_mail_import(store)
+        if taken.bad_file:
+            # L28: the file is kept, nothing of it imported; the sysop has to fix and put it back
+            self.send_sysop_msg('IMPORT ERROR', "*** Mail import: format error, nothing imported ***\r"
+                                                f"Error: {taken.error}\r"
+                                                f"File kept: {taken.bad_file}\r"
+                                                "Every mail needs SP/SB line, subject, text and /EX.\r")
+        # BBS hunt R65: a mail the DB refused (mid 0) is never queued; it stays in the '.failed' file
+        not_queued = [mail['mid'] for mail in taken.mails if not self.add_local_msg_to_fwd_by_id(mid=mail['mid'])]
+        if taken.failed_file or not_queued:
+            text = "*** Mail import: not every mail went out ***\r"
+            if taken.failed_file:
+                text += (f"{taken.failed} mail(s) not stored, kept: {taken.failed_file}\r"
+                         f"{len(taken.mails)} other mail(s) stored; put the file back to import the rest.\r")
+            if not_queued:
+                text += f"Stored, but not queued (in the drafts): MID {', '.join(str(mid) for mid in not_queued)}\r"
+            self.send_sysop_msg('IMPORT ERROR', text)
 
     ###################################
     # Add Msg to system

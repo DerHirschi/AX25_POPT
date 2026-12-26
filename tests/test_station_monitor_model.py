@@ -2,12 +2,6 @@
     PRIO 65 D4a: Tk-free station monitor model (gui/station_monitor/model.py).
 """
 import json
-import os
-import shutil
-import stat
-import tempfile
-import threading
-import time
 import unittest
 
 from gui.station_monitor import model as M
@@ -115,64 +109,13 @@ class TestSidePanel(unittest.TestCase):
         self.assertIn('up ?', text)
 
 
-class TestPoller(unittest.TestCase):
-    def test_one_thread_at_a_time(self):
-        gate = threading.Event()
-        calls = []
+class TestNoCoreHandler(unittest.TestCase):
+    """ R65 S2 rest B1: SnapshotPoller and save_station_dump took a core handler; the window reads station.snapshot
+        and the core writes the dump (station.dump), so the helpers are gone """
 
-        def slow(handler, call=''):
-            calls.append(call)
-            gate.wait(5)
-            return {'conns': [], 'call': call}
-
-        poller = M.SnapshotPoller(object(), 'md1xyz', snapshot_fn=slow)
-        t0 = time.monotonic()
-        self.assertTrue(poller.poll())
-        self.assertLess(time.monotonic() - t0, 1.0)     # the Tk tick does not wait
-        self.assertFalse(poller.poll())                 # still busy: no second thread (DEV-GUI a)
-        gate.set()
-        for _ in range(100):
-            if not poller.busy:
-                break
-            time.sleep(0.02)
-        self.assertEqual(calls, ['MD1XYZ'])
-        self.assertEqual(poller.latest['call'], 'MD1XYZ')
-        self.assertTrue(poller.poll())
-
-    def test_error_keeps_last(self):
-        poller = M.SnapshotPoller(object(), 'MD1XYZ', snapshot_fn=lambda h, call='': 1 / 0)
-        poller.latest = {'old': 1}
-        poller._run()
-        self.assertEqual((poller.latest, poller.errors, poller.busy), ({'old': 1}, 1, False))
-
-
-class TestSaveDump(unittest.TestCase):
-    def setUp(self):
-        self.dir = tempfile.mkdtemp()
-
-    def tearDown(self):
-        shutil.rmtree(self.dir, ignore_errors=True)
-
-    def test_file_name(self):
-        name = M.dump_file_name('md1x*z-2', now=0, directory=self.dir)
-        self.assertTrue(os.path.basename(name).startswith('popt_dump_MD1XZ-2_'))
-        self.assertTrue(name.endswith('.json'))
-
-    def test_save_and_error(self):
-        got = []
-        th = M.save_station_dump(object(), 'MD1XYZ', done=lambda p, e: got.append((p, e)), directory=self.dir,
-                                 snapshot_fn=lambda h, call='': {'call': call, 'conns': []})
-        th.join(5)
-        path, error = got[0]
-        self.assertEqual(error, '')
-        with open(path, encoding='utf-8') as f:
-            self.assertEqual(json.load(f)['call'], 'MD1XYZ')
-        self.assertEqual(stat.S_IMODE(os.stat(path).st_mode), 0o600)
-        got.clear()
-        th = M.save_station_dump(object(), 'MD1XYZ', done=lambda p, e: got.append((p, e)), directory=self.dir,
-                                 snapshot_fn=lambda h, call='': 1 / 0)
-        th.join(5)
-        self.assertIn('ZeroDivisionError', got[0][1])
+    def test_gone(self):
+        for name in ('SnapshotPoller', 'save_station_dump', 'dump_file_name', 'NO_SOURCE'):
+            self.assertFalse(hasattr(M, name), name)
 
 
 if __name__ == '__main__':

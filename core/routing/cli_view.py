@@ -462,6 +462,13 @@ def l4para_text(peer) -> str:
 
 
 # ---- LINKS ------------------------------------------------------------------------
+def _learned_alias(db, peer) -> str:
+    """ a link without its own alias: the one the neighbour reports for itself (NODES header, L3RTT, INP RIF),
+    as TNN shows it (e.g. AutoRoute links); a configured alias always wins. Lock held. """
+    node = db.nodes.get(peer.call)
+    return (node.alias or '') if node is not None else ''
+
+
 def show_links(engine, sysop: bool) -> str:
     db = engine.db
     with read_lock(db, 'cli', CLI_WAIT):
@@ -474,7 +481,7 @@ def show_links(engine, sysop: bool) -> str:
             out.put(f'{TYPE_CODES.get(peer.soll_typ, "?"):<2.2s}  ')
             out.spa(6)
             out.put(f'{max(0, peer.port_id):2d}  ')
-            alias = peer.alias or ''
+            alias = peer.alias or _learned_alias(db, peer)
             if peer.hidden and not alias.startswith('#'):
                 alias = '#' + (alias or peer.call.split('-')[0])[:5]      # like the node alias
             out.put(putide(alias) + ':' + putid(peer.call))

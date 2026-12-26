@@ -334,6 +334,22 @@ class TestView(_Base):
         self._tick()
         self.tk.update()
         self.assertEqual(guiCL_fit.overflow(self.tk), [], guiCL_fit.overflow(self.tk))
+        self.assertFalse(self.view.switch_inline)           # narrow: the switch on a line of its own
+
+    def test_switch_inline_when_wide(self):
+        """ R65: wide (upper side frame at 1280x720, ~900 x 178 px) the switch sits in the filter row: one line
+            less, every widget still shown, nothing cut; narrow again it goes back below (counter check) """
+        self.tk.deiconify()
+        self.tk.geometry('900x178')
+        self.tk.update()
+        self.assertTrue(self.view.switch_inline)
+        self.assertEqual(self.view._on_box.grid_info()['row'], 2)
+        self.assertTrue(self.view._on_box.winfo_ismapped())
+        self.assertEqual(guiCL_fit.overflow(self.tk), [], guiCL_fit.overflow(self.tk))
+        self.tk.geometry('300x420')
+        self.tk.update()
+        self.assertFalse(self.view.switch_inline)
+        self.assertEqual(self.view._on_box.grid_info()['row'], 5)
 
 
 if __name__ == '__main__':

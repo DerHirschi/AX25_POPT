@@ -9,6 +9,8 @@ gui/bbs_gui/guiBBS_newMSG.py).
                                     answer is job_done.result like msg_save's (KOORDINATION>BBS-115, R55)
     bbs.footer_preview  query     PRIO 90: the mail footer a sent mail of this type gets (the window's grey
                                     preview, never part of its text): {text ('' when off), on}
+    bbs.footer_info     query     R65 L7: what the settings build the preview of a changed form from - {ver, f,
+                                    cs}: the station's version, built features, charset digit of that encoding
 
 The window builds the fields as before (addresses, line breaks, CC); the core encodes the text, writes the DB
 (slow: the worker thread) and queues. A mid given is saved again only if it is an own draft (flag E) of the
@@ -110,6 +112,15 @@ def _footer_preview(core, typ, encoding):
     return {'text': block.replace(CR, '\n') if on else '', 'on': on}
 
 
+@query('bbs.footer_info', role='operator', local_only=True, args={'encoding': (str, 'UTF-8')})
+def _footer_info(core, encoding):
+    """ {ver, f, cs}: the parts of the block that are not config (spec 2.2) - also when the footer is off, so
+        the settings show what would be added """
+    from bbs import bbs_footer_out
+    return {'ver': bbs_footer_out.VER, 'f': bbs_footer_out.features(),
+            'cs': bbs_footer_out.cs_digit(b'', str(encoding or '')[:20])}
+
+
 def _own_draft(bbs, mid: int) -> bool:
     old = bbs.get_sv_msg_fm_BID(mid) or {}
     return old.get('mid') == mid and str(old.get('flag') or '') == 'E'
@@ -173,6 +184,11 @@ def _msg_save(core, msg, mid, send, home_bbs):
     else:
         queued = bbs.add_local_msg_to_fwd_by_id(mid, home_bbs.split('.')[0])
     if not queued:
+        if struc['msg'] is not plain:
+            # BBS hunt R65: the mail stays a draft - as typed, without the footer (the window shows it as preview,
+            # never in the text; a later send adds it again). A refused write leaves the stored text: the next
+            # send replaces its block, the compose window strips it (compose_msg)
+            bbs.update_msg(dict(struc, mid=mid, msg=plain), flags=('E',))
         return {'mid': mid, 'sent': False, 'error': 'not queued'}
     core.ui_events.publish('bbs_msg_saved', mid=mid, sent=True)
     return {'mid': mid, 'sent': True, 'error': ''}

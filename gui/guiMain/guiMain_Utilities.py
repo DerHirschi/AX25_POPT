@@ -125,6 +125,7 @@ class GuiUtilities:
         self.menubar = menubar              # G6: the view mode hides/shows it
         actions = self._menu_actions()
         view_mode = getattr(self._root_cl, 'view_mode', None)
+        admin_idx = {}
         for head, items in mb.MENUBAR:
             menu = tk.Menu(menubar, tearoff=False)
             for item in items:
@@ -148,6 +149,10 @@ class GuiUtilities:
                     if action == mb.RESTART:
                         index = menu.index('end')
                         menu.configure(postcommand=lambda m=menu, i=index: self._restart_entry_state(m, i))
+                    elif action in mb.ADMIN_ONLY:
+                        admin_idx.setdefault(menu, []).append(menu.index('end'))
+            if menu in admin_idx:
+                self._chain_postcommand(menu, lambda m=menu, ix=tuple(admin_idx[menu]): self._admin_entry_state(m, ix))
             menubar.add_cascade(label=mb.label(head, self._getTabStr), menu=menu, underline=0)
 
     # ------------------------------------------------------------------ R43 (CORE>GUI-19): restart PoPT
@@ -162,6 +167,39 @@ class GuiUtilities:
             menu.entryconfigure(index, state='normal' if self._core_can_restart() else 'disabled')
         except tk.TclError:
             pass                        # menu gone (window closing)
+
+    @staticmethod
+    def _chain_postcommand(menu, fnc):
+        """ add fnc to the menu's postcommand (a Python callable already there runs first) """
+        old = getattr(menu, '_popt_post', None)
+
+        def both():
+            if old is not None:
+                old()
+            fnc()
+        menu._popt_post = both
+        menu.configure(postcommand=both)
+
+    def _is_admin(self) -> bool:
+        """ R65: the local GUI's UI client has the role admin (sysop) """
+        client = getattr(self._root_cl, 'ui_client', None)
+        return getattr(client, 'role', '') == 'admin'
+
+    def _admin_entry_state(self, menu, indexes):
+        """ R65: admin-only entries greyed for another role, checked when the menu opens """
+        state = 'normal' if self._is_admin() else 'disabled'
+        for index in indexes:
+            try:
+                menu.entryconfigure(index, state=state)
+            except tk.TclError:
+                pass                    # menu gone (window closing)
+
+    def _open_uds_partners(self):
+        """ R65 (DEV-UserDB): the UserDB sync window on its partner list; nothing without the role admin """
+        if not self._is_admin():
+            return None
+        from gui.UserDB.guiUserDBsync import open_sync_window
+        return open_sync_window(self._root_cl)
 
     def _restart_popt(self):
         """ ask (default No), then the core ends PoPT normally and starts it again; the window closes on the
@@ -191,6 +229,7 @@ class GuiUtilities:
             'port_block_reject_all': lambda: self._root_cl.set_incoming_mode(MENU_MODES['port_block_reject_all']),
             'quit':                  self._root_cl.quit_popt,
             mb.RESTART:              self._restart_popt,                        # R43 CORE>GUI-19
+            'uds_partners':          self._open_uds_partners,                   # R65 DEV-UserDB, admin only
             'copy':                  self._copy_select,
             'paste':                 self._clipboard_past,
             'paste_from_file':       self._insert_fm_file,

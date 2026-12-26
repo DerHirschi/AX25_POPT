@@ -24,19 +24,23 @@ class Keep(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.file = os.path.join(tmp.name, 'import.poxt')
 
+    def take(self, store=lambda mail: 1):
+        taken = imp.take_mail_import(store, self.file)
+        return taken.mails, taken.bad_file
+
     def write(self, data):
         with open(self.file, 'wb') as f:
             f.write(data)
 
     def test_good_file_imported_and_removed(self):
         self.write(GOOD)
-        mails, bad = imp.take_mail_import(self.file)
+        mails, bad = self.take()
         self.assertEqual(([m['receiver'] for m in mails], bad), (['MD6USR'], ''))
         self.assertEqual(os.listdir(os.path.dirname(self.file)), [])
 
     def test_open_mail_keeps_the_whole_file(self):
         self.write(OPEN)
-        mails, bad = imp.take_mail_import(self.file)
+        mails, bad = self.take()
         self.assertEqual(mails, [])
         self.assertTrue(bad.startswith(self.file + '.bad-'))
         with open(bad, 'rb') as f:
@@ -45,23 +49,23 @@ class Keep(unittest.TestCase):
 
     def test_short_file_kept(self):
         self.write(b'SP MD6USR < MD5USR\r')
-        mails, bad = imp.take_mail_import(self.file)
+        mails, bad = self.take()
         self.assertEqual(mails, [])
         self.assertEqual(len(glob.glob(self.file + '.bad-*')), 1)
 
     def test_empty_or_missing_file(self):
-        self.assertEqual(imp.take_mail_import(self.file), ([], ''))
+        self.assertEqual(self.take(), ([], ''))
         self.write(b'')
-        self.assertEqual(imp.take_mail_import(self.file), ([], ''))
+        self.assertEqual(self.take(), ([], ''))
         self.assertTrue(os.path.exists(self.file))
 
     def test_work_file_from_a_crash_is_taken_first(self):
         with open(self.file + '.work', 'wb') as f:
             f.write(GOOD)
         self.write(GOOD.replace(b'MD6USR', b'MD7USR'))
-        mails, _bad = imp.take_mail_import(self.file)
+        mails, _bad = self.take()
         self.assertEqual([m['receiver'] for m in mails], ['MD6USR'])
-        mails, _bad = imp.take_mail_import(self.file)
+        mails, _bad = self.take()
         self.assertEqual([m['receiver'] for m in mails], ['MD7USR'])
 
     def test_sysop_told_about_a_bad_file(self):
@@ -69,7 +73,7 @@ class Keep(unittest.TestCase):
         box = bbs_main.BBS.__new__(bbs_main.BBS)
         box._logTag = 't: '
         box.send_sysop_msg = mock.Mock()
-        with mock.patch.object(bbs_main, 'take_mail_import', return_value=([], '/x/import.poxt.bad-1')):
+        with mock.patch.object(bbs_main, 'take_mail_import', return_value=imp.Taken([], '/x/import.poxt.bad-1', 'line 1: x', '', 0)):
             box._mail_import_task()
         self.assertEqual(box.send_sysop_msg.call_args[0][0], 'IMPORT ERROR')
         self.assertIn('import.poxt.bad-1', box.send_sysop_msg.call_args[0][1])
@@ -89,7 +93,7 @@ class NoRepeat(Keep):
         self.write(GOOD)
         real_replace = os.replace
         with mock.patch.object(imp.os, 'remove', side_effect=PermissionError('ro')):
-            mails, bad = imp.take_mail_import(self.file)
+            mails, bad = self.take()
         self.assertEqual((len(mails), bad), (1, ''))
         self.assertFalse(os.path.exists(self.file + '.work'))
         self.assertEqual(len(glob.glob(self.file + '.done-*')), 1)
@@ -105,9 +109,9 @@ class NoRepeat(Keep):
             return real_replace(src, dst)
         with mock.patch.object(imp.os, 'remove', side_effect=PermissionError('ro')), \
                 mock.patch.object(imp.os, 'replace', side_effect=replace):
-            first = imp.take_mail_import(self.file)
-            second = imp.take_mail_import(self.file)
-            third = imp.take_mail_import(self.file)
+            first = self.take()
+            second = self.take()
+            third = self.take()
         self.assertEqual(len(first[0]), 1)
         self.assertEqual((second, third), (([], ''), ([], '')))
         self.assertTrue(os.path.exists(self.file + '.work'))
@@ -121,8 +125,8 @@ class NoRepeat(Keep):
                 raise PermissionError('ro')
             return real_replace(src, dst)
         with mock.patch.object(imp.os, 'replace', side_effect=replace):
-            first = imp.take_mail_import(self.file)
-            second = imp.take_mail_import(self.file)
+            first = self.take()
+            second = self.take()
         self.assertEqual(first, ([], self.file + '.work'))
         self.assertEqual(second, ([], ''))
 
@@ -135,10 +139,10 @@ class NoRepeat(Keep):
                 raise PermissionError('ro')
             return real_replace(src, dst)
         with mock.patch.object(imp.os, 'replace', side_effect=replace):
-            imp.take_mail_import(self.file)
+            self.take()
         with open(self.file + '.work', 'wb') as f:          # the sysop fixed it in place
             f.write(GOOD)
-        mails, bad = imp.take_mail_import(self.file)
+        mails, bad = self.take()
         self.assertEqual((len(mails), bad), (1, ''))
 
 if __name__ == '__main__':

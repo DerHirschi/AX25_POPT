@@ -1,5 +1,5 @@
 """
-PRIO 35c: targets of the TNC terminal window (gui/tnc_term/targets.py).
+PRIO 35c: targets of the TNC terminal window (core/tnc_term_targets.py since R62b/R65).
 * find_targets picks the running TNC2-EMU ports (EmuTarget), other kinds can be added (fake kinds here);
 * TermModel only talks to the target: connect/refuse/send/take/closed/state, an exclusive target needs a
   confirmation (confirm_text), the window asks before it connects (Tk, skipped without a display);
@@ -14,7 +14,7 @@ from unittest.mock import patch
 
 from ax25.ax25_ports.tnc_emu.config import PORT_TYPE
 from fnc.str_fnc import get_strTab
-from gui.tnc_term.targets import LocalTargets, EmuTarget, TARGET_KINDS, TermTarget, find_targets
+from core.tnc_term_targets import LocalTargets, EmuTarget, TARGET_KINDS, TermTarget, find_targets
 from gui.tnc_term.term_model import TermModel
 
 TERM_KEYS = ('t2e_term_title', 't2e_term_open', 't2e_term_port', 't2e_term_connect', 't2e_term_disconnect',

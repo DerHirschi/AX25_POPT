@@ -19,7 +19,7 @@ from ax25.ax25_ports.ax25Port_KISS import KISSSerial
 from core import port_manager as pm_mod
 from cfg.popt_config import POPT_CFG
 from core.port_manager import PortManager
-from gui.tnc_term.targets import LocalTargets, SerialTncTarget, TARGET_KINDS, find_targets
+from core.tnc_term_targets import LocalTargets, SerialTncTarget, TARGET_KINDS, find_targets
 from gui.tnc_term.term_model import TermModel
 from tests.test_tnc_probe_45a import FakeTf
 

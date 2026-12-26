@@ -202,12 +202,45 @@ class BBSSettingsMain(tk.Toplevel):
         # the 'NOCALL' placeholder and the runtime flags (l4_hint_sent) are handled by apply_cfg (merge_runtime)
         box = []
 
-        def answer(res):
-            saved = self._applied(res)
+        def finish(saved):
             box.append(saved)
             done(saved)
+
+        def answer(res):
+            if self._applied(res):
+                self._save_own(finish)
+            else:
+                finish(False)
         when_done(self, self._bbs_link.request('bbs.cfg_apply', cfg=copy.deepcopy(self._pms_cfg)), answer)
         return box[0] if box else None
+
+    def _save_own(self, done):
+        """ BBS-hunt R65: after a successful bbs.cfg_apply the tabs with a config area of their own (save_own,
+            the mail footer of General) write it - never before, so a refused apply writes nothing of them.
+            done(True) when all answered ok (at once if none has anything to write); a failure: its text in the
+            message line, done(False) - OK keeps the window open """
+        tabs = [(name, tab) for name, tab in self._tab_list.items() if callable(getattr(tab, 'save_own', None))]
+        left, failed = [len(tabs)], []
+
+        def one(name, ok, text=''):
+            if not ok:
+                failed.append(f"{self._tab_title(name).strip()}: {text or '-'}")
+            left[0] -= 1
+            if left[0]:
+                return
+            if failed:
+                try:
+                    show_state(self._msg_label, 'down', '\n'.join(STATE_SYMBOL['down'] + ' ' + t for t in failed))
+                except tk.TclError:
+                    pass            # the window is gone: the monitor line below still says it
+                for text_ in failed:
+                    self._root_win.sysMsg_to_monitor(text_)
+            done(not failed)
+        if not tabs:
+            done(True)
+            return
+        for name, tab in tabs:
+            tab.save_own(lambda ok, text='', n=name: one(n, ok, text))
 
     def _applied(self, res) -> bool:
         """ the answer of bbs.cfg_apply: ('ok', {ok, errors, note}) or ('err', reason) """

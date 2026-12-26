@@ -10,7 +10,10 @@ short lock (dict update, no I/O). The security worker rolls the counters once a 
       for the GUI chart (like core/routing/traffic.py)
     * per IP the totals since start (top talkers), limited to MAX_IPS (least recently seen dropped)
 
-Keys: service = 'axip', 'tnc_emu', ...; port_id = PoPT port number (-1 if none).
+Keys: service = 'axip', 'tnc_emu', ...; port_id = PoPT port number (-1 if none). Inside the monitor the key is
+the tuple (service, port_id); snapshot() gives it as the string 'service|port_id' (key_str), because a snapshot
+goes through core/ui_port/plain.plain(), which takes str and int keys only (live finding R65: a tuple key emptied
+the traffic tab). split_key() reads both forms.
 """
 import threading
 import time
@@ -20,6 +23,28 @@ MINUTES = 60            # minute buckets kept
 MAX_IPS = 4000          # guard: IPs with totals
 MAX_SECOND_IPS = 4000   # guard: IPs counted within one second
 FLOOD_SECONDS = 60      # longest window kept for the packet rate
+KEY_SEP = '|'
+
+
+def key_str(service, port_id) -> str:
+    """ the snapshot key of a service/port: 'axip|3', 'web_bbs|-1' (service names have no '|') """
+    return f'{service}{KEY_SEP}{int(port_id)}'
+
+
+def split_key(key) -> tuple:
+    """ (service, port_id) of a snapshot key: 'service|port' or, from older callers, a tuple/list """
+    if isinstance(key, (tuple, list)):
+        parts = (tuple(key) + ('', -1))[:2]
+        service, port = parts
+    else:
+        service, _sep, port = str(key).rpartition(KEY_SEP)
+        if not _sep:
+            service, port = str(key), -1
+    try:
+        port = int(port)
+    except (TypeError, ValueError):
+        port = -1
+    return str(service), port
 
 
 class _Totals:
@@ -166,9 +191,9 @@ class TrafficMonitor:
     # ------------------------------------------------------------------ snapshot
     def snapshot(self, top: int = 50) -> dict:
         with self._lock:
-            current = {key: list(val) for key, val in self._minute.items()}
-            minutes = [(ts, {key: list(val) for key, val in data.items()}) for ts, data in self._minutes]
-            services = {key: list(val) for key, val in self._services.items()}
+            current = {key_str(*key): list(val) for key, val in self._minute.items()}
+            minutes = [(ts, {key_str(*key): list(val) for key, val in data.items()}) for ts, data in self._minutes]
+            services = {key_str(*key): list(val) for key, val in self._services.items()}
             ips = sorted(self._ips.items(), key=lambda item: item[1].rx_b + item[1].tx_b, reverse=True)[:top]
             top_ips = [ent.as_dict(ip) for ip, ent in ips]
             ip_count = len(self._ips)

@@ -8,6 +8,11 @@ from ax25.ax25_netrom import codec
 PROTOCOLS = ('all', 'nodes', 'inp', 'l3rtt', 'l4', 'ip', 'flexnet')
 
 
+def _rif_alias(rip: dict) -> str:
+    alias = str(rip.get('alias') or '')
+    return f'{alias}:' if alias else ''
+
+
 def classify(direction: str, frame: bytes) -> str:
     if frame[:1] == b'F':
         return 'flexnet'
@@ -37,7 +42,8 @@ def describe(direction: str, frame: bytes) -> str:
             return f"NODES {dec['node_id']} ({dec['entry_count']}) {items}"
         if frame[:1] == b'\xff':
             rips = codec.decode_RIF(frame)
-            items = ' '.join(f"{r['rif_data'].get('call')}/h{r['rif_data'].get('hop_count')}"
+            # ALIAS:CALL/hN/tN like the NODES line; the alias only when the entry carries one (INP option 0)
+            items = ' '.join(f"{_rif_alias(r['rif_data'])}{r['rif_data'].get('call')}/h{r['rif_data'].get('hop_count')}"
                              f"/t{r['rif_data'].get('transport_time')}" for r in rips[:12])
             return f"INP RIF ({len(rips)}) {items}"
         dec = codec.decode_l3(frame)

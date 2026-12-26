@@ -17,7 +17,8 @@ NEW_ACTIONS = {'show_monitor', 'font_bigger', 'font_smaller',    # new in menu '
                'route_audit',                                      # menu 'Network': route audit (PRIO 73)
                'planner',                                          # menu 'Network': planner (PRIO 69 S4)
                'restart',                                          # menu 'Connections': restart PoPT (R43)
-               'bbs_signatures'}                                   # menu 'PMS/BBS': signatures (PRIO 86 M5)
+               'bbs_signatures',                                   # menu 'PMS/BBS': signatures (PRIO 86 M5)
+               'uds_partners'}                                     # menu 'Tools': UserDB sync partners (R65, admin)
 LANGS = range(11)
 
 

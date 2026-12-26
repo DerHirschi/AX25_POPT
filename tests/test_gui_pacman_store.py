@@ -392,8 +392,26 @@ class TestMainWindowSaves(unittest.TestCase):
             gset.assert_not_called()
 
     def test_save_all_data_calls_it(self):
+        """ behaviour, not source text (R65: save_all_data saves its parts in a loop, each on its own): the
+        Pacman paths are saved, also when another part raises """
         from gui.guiMain import guiMain as gm
-        self.assertIn('self._save_pacman()', inspect.getsource(gm.PoPT_GUI_Main.save_all_data))
+        for bad in ('', '_save_GUIvars', '_save_pw_pos', 'save_Channel_Vars', 'sysmsg'):
+            calls = []
+
+            def part(name):
+                def f(*_a, **_k):
+                    calls.append(name)
+                    if name == bad:
+                        raise RuntimeError('x')
+                return f
+            win = SimpleNamespace(monFrame=SimpleNamespace(sysMsg_to_monitor_task=part('sysmsg')),
+                                  _save_pacman=part('_save_pacman'), _save_GUIvars=part('_save_GUIvars'),
+                                  _save_pw_pos=part('_save_pw_pos'),
+                                  guiChannels=SimpleNamespace(save_Channel_Vars=part('save_Channel_Vars')))
+            with mock.patch.object(gm, 'core_call') as call, mock.patch.object(gm.logger, 'exception'):
+                gm.PoPT_GUI_Main.save_all_data(win, save_cfg=False)
+            self.assertIn('_save_pacman', calls, bad or 'nothing raises')
+            call.assert_not_called()                    # save_cfg=False: no cfg.save
 
 
 if __name__ == '__main__':

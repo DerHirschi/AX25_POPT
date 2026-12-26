@@ -961,6 +961,14 @@ class SideTabbedFrame:
         group = group_of(page)
         return self._sub_nbs.get(group, self._tabControl) if group else self._tabControl
 
+    def mark_fit_known(self, pages, reason: str):
+        """ R65 F3: these pages or groups of this side frame may be taller than the frame (guiCL_fit 'known') """
+        from gui.gui_classes.guiCL_fit import mark_known_height
+        for page in pages:
+            widget = self._sub_nbs.get(page) or self._pages.get(page)
+            if widget is not None:
+                mark_known_height(widget, reason)
+
     def _add_page(self, notebook, page: str, frame, text: str = None):
         if text is not None:
             self._plot_text = text      # Pacman: its own name, no short text

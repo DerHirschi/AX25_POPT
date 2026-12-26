@@ -36,6 +36,9 @@ The User-DB window (Fern-S2 order 7; all local_only, the window asks the sysop b
 
 The queries above the window part only read and never make an entry. Tk-free.
 """
+import logging
+
+from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 from core.ui_port.commands import command
 from core.ui_port.jobs import JobFailed
@@ -201,7 +204,21 @@ def _entry(core, call):
     out['sys_profile'] = udb.get_sys_profile(ent.call_str) if hasattr(udb, 'get_sys_profile') else ''
     out['sys_pw_set'] = bool(getattr(ent, 'sys_pw', ''))
     out['bbs_pw_set'] = bool(getattr(ent, 'bbs_pw', ''))
+    out['mail_hint'] = _mail_hint(ent)
     return out
+
+
+def _mail_hint(ent) -> dict:
+    """ L8: the mail footer hint checked again (UserDB.userdb_mail_hint.mail_hint_of: {} or {sw, f, cs, a, ts}),
+        read only; never written over userdb.entry_set (no SET_FIELDS) """
+    try:
+        from UserDB.userdb_mail_hint import mail_hint_of
+        hint = mail_hint_of(ent)
+    except Exception as ex:                 # noqa: BLE001 - a hint is never worth a failed entry
+        log_throttled(logger, logging.WARNING, ('udb_mail_hint', type(ex).__name__),
+                      f"User-DB: mail hint not readable ({type(ex).__name__})")
+        return {}
+    return {k: hint[k] for k in ('sw', 'f', 'cs', 'a', 'ts')} if hint else {}
 
 
 @query('userdb.sysop_stations', role='operator', args={'call': str}, local_only=True)

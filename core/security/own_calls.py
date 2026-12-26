@@ -561,8 +561,16 @@ def popt_providers(popt_cfg) -> dict:
         return [call] if call and call != 'NOCALL' else []
 
     def node():
-        call = (popt_cfg.get_routing_cfg() or {}).get('node_call', '')
-        return [call] if call else []
+        """ the node call, the node alias and the local entries (own PoPT stations as local links: call and
+            alias) - all are this station (TESTBBS>KOORDINATION-123: the node alias went to a UDS1 partner as
+            'new'). The links are neighbours, never ours. An alias that is no AX.25 call (e.g. '_') is left out
+            by refresh() like any other value. """
+        routing = popt_cfg.get_routing_cfg() or {}
+        out = [routing.get('node_call', ''), routing.get('alias', '')]
+        for ent in routing.get('local', None) or ():
+            if isinstance(ent, dict):
+                out += [ent.get('call', ''), ent.get('alias', '')]
+        return [str(c) for c in out if isinstance(c, str) and c.strip()]
 
     def pipes():
         return [ent.get('pipe_parm_own_call', '') for ent in (popt_cfg.get_pipe_CFG() or {}).values()

@@ -8,6 +8,7 @@ Only numbers and calls; the HMAC keys come later (S3, with DEV-Security) and the
 import json
 import os
 import threading
+import time
 
 from cfg.cfg_fnc import write_file_atomic
 from cfg.constant import CFG_data_path
@@ -30,16 +31,29 @@ class SyncState:
         except FileNotFoundError:
             return {}
         except (OSError, ValueError) as e:
-            logger.warning(f"User-DB sync: {self.path} not readable ({type(e).__name__}), cursors start at 0")
-            return {}
+            return self._broken(type(e).__name__)
         out = {}
         partners = raw.get('partners') if isinstance(raw, dict) else None
+        if not isinstance(partners, dict):
+            return self._broken('form')
         for call, item in (partners.items() if isinstance(partners, dict) else ()):
             if not uds1.valid_call(call) or not isinstance(item, dict):
                 continue
             out[call] = {k: v for k, v in item.items()
-                         if k in ('cursor', 'last_full') and isinstance(v, int) and not isinstance(v, bool) and v >= 0}
+                         if k in ('cursor', 'last_full', 'offered', 'last_fetch', 'last_offer') and isinstance(v, int) and not isinstance(v, bool) and v >= 0}
         return out
+
+    def _broken(self, why: str) -> dict:
+        """ KANN 2 (SECURITY>KOORDINATION-356): a broken cursor file is kept as .broken-<time> for the search of
+            the fault, not written over; cursors start at 0 (a full fetch into a preview, harmless) """
+        aside = f'{self.path}.broken-{int(time.time())}'
+        try:
+            os.replace(self.path, aside)
+        except OSError:
+            aside = ''
+        logger.warning(f"User-DB sync: {os.path.basename(self.path)} broken ({why}), cursors start at 0"
+                       + (f"; kept as {os.path.basename(aside)}" if aside else ''))
+        return {}
 
     def _save(self):
         data = json.dumps({'v': 1, 'partners': self._partners}, sort_keys=True, indent=1).encode('utf-8')
@@ -58,6 +72,8 @@ class SyncState:
         with self._lock:
             item = self._partners.setdefault(partner, {})
             item['cursor'] = max(item.get('cursor', 0), rev_to)
+            if now:
+                item['last_fetch'] = int(now)                # partner list (L1): last applied fetch
             if full and now:
                 item['last_full'] = int(now)
             self._save()
@@ -72,6 +88,47 @@ class SyncState:
         if not self.set_cursor(partner, to, full, now):
             raise uds1.UDSError('range')
         return to
+
+    def offered(self, partner: str) -> int:
+        """ our rev up to which the partner has our changes (last offer that went out completely) """
+        with self._lock:
+            return self._partners.get(str(partner).upper(), {}).get('offered', 0)
+
+    def set_offered(self, partner: str, rev_to: int, now: int = 0) -> bool:
+        partner = str(partner).upper()
+        if not uds1.valid_call(partner) or not isinstance(rev_to, int) or isinstance(rev_to, bool) or rev_to < 0:
+            return False
+        with self._lock:
+            item = self._partners.setdefault(partner, {})
+            item['offered'] = max(item.get('offered', 0), rev_to)
+            if now:
+                item['last_offer'] = int(now)                # partner list (L1): last complete offer
+            self._save()
+        return True
+
+    def last_full(self, partner: str) -> int:
+        """ when the last full fetch of the partner was applied, unix seconds, 0 = never (the rate brake after a
+            restart) """
+        with self._lock:
+            return self._partners.get(str(partner).upper(), {}).get('last_full', 0)
+
+    def forget_full(self, partner: str):
+        """ the partner starts anew (removed by the sysop): no full brake kept; a write error is logged """
+        with self._lock:
+            item = self._partners.get(str(partner).upper())
+            if not item or 'last_full' not in item:
+                return
+            del item['last_full']
+            try:
+                self._save()
+            except OSError as ex:
+                logger.error(f"User-DB sync: state not saved ({type(ex).__name__})")
+
+    def times(self, partner: str) -> dict:
+        """ {last_fetch, last_offer}: unix seconds, 0 = never (partner list, L1) """
+        with self._lock:
+            item = self._partners.get(str(partner).upper(), {})
+            return {'last_fetch': item.get('last_fetch', 0), 'last_offer': item.get('last_offer', 0)}
 
     def reset(self, partner: str):
         with self._lock:

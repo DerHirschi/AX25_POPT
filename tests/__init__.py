@@ -5,3 +5,8 @@ the log files or handlers calls cfg.logger_config.setup_logging() itself - a run
 from cfg.logger_config import setup_logging
 
 setup_logging('test')
+
+import os as _os
+if _os.environ.get('POPT_FUNK_LATENCY_MS'):         # S3.3 latency probe, test tool only (tests/latency_probe.py)
+    from tests import latency_probe as _latency_probe
+    _latency_probe.install()

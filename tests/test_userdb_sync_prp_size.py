@@ -54,7 +54,8 @@ class OversizePart(TmpDataDirMixin, unittest.TestCase):
         frames = [f for c, f in self.link.wire if c == 'MD2BBB']
         self.assertEqual(len(frames), 1)                        # only the NAK went out
         self.assertLessEqual(len(frames[0]), PRP_USERDB_SYNC_WIRE_MAX)
-        self.assertEqual(self.ha.link_state('MD2BBB'), {'state': session.IDLE, 'link': True, 'error': 'nak:size'})
+        self.assertEqual(self.ha.link_state('MD2BBB'), {'state': session.IDLE, 'link': True, 'error': 'nak:size',
+                                                        'next_full': 0})
         self.assertEqual(self.hb.link_state('MD1AAA')['error'], 'send')
         self.assertEqual(self.ha.reviews(), [])
 
@@ -64,7 +65,7 @@ class OversizePart(TmpDataDirMixin, unittest.TestCase):
         for _c, frame in self.link.wire:
             self.assertLessEqual(len(frame), PRP_USERDB_SYNC_WIRE_MAX)
         (rev,) = self.ha.reviews()
-        self.assertEqual(rev['n'], 800)
+        self.assertEqual(rev['n'], 798)              # 400 entries x 2 - MD1AAA, a's own entry (never from a partner)
         self.assertEqual(self.ha.link_state('MD2BBB')['error'], '')
         self.assertEqual(prp_wire_len(b'\x8d'), uds1.prp_wire_len(b'\x8d'))
 

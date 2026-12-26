@@ -204,9 +204,10 @@ class TestDxModeWindow(unittest.TestCase):
         self.addCleanup(p.stop)
         cfgs = {1: {'parm_PortName': 'VHF', 'radio': True}, 2: {'parm_PortName': 'UHF', 'radio': True},
                 3: {'parm_PortName': 'AXIP'}}
-        p2 = mock.patch('gui.automation.guiDxMode.POPT_CFG',
-                        SimpleNamespace(get_port_CFG_fm_id=lambda port_id: cfgs[port_id],
-                                        get_dx_mode_cfg=lambda: self.dx.cfg(), get_guiCFG_language=lambda: 0))
+        # R65 S2: the window reads the config over the main window's mirror (ui_access.mirror_of)
+        mirror = SimpleNamespace(get_port_CFG_fm_id=lambda port_id: cfgs[port_id],
+                                 get_dx_mode_cfg=lambda: self.dx.cfg())
+        p2 = mock.patch('gui.automation.guiDxMode.mirror_of', lambda owner: mirror)
         p2.start()
         self.addCleanup(p2.stop)
         from gui.automation.guiDxMode import DxModeWin

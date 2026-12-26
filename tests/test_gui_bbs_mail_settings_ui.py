@@ -121,6 +121,8 @@ class TestNntpSection(_TkCase):
         page._nvars['on'].set(True)
         with mock.patch('gui.bbs_gui.bbs_settings.guiBBS_Mail_Settings.when_done') as done:
             page.save_config()
+            self.assertEqual(page._link.request.call_args_list, [])     # BBS-hunt R65: only after the apply
+            page.save_own(lambda ok, text='': None)
         self.assertEqual(page.errors, [])
         self.assertEqual([list(c.kwargs['cfg']) for c in page._link.request.call_args_list], [['nntp']])
         self.assertEqual(done.call_count, 1)

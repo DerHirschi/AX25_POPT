@@ -1,6 +1,10 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- Weiter-Connect: Tippt man auf einem Knoten einen Kurzbefehl wie „m“ (zur Box des Knotens), übernimmt PoPT das
+  „*** Connected to …“ des Knotens jetzt auch ohne „C <Ziel>“, höchstens 30 s danach. Das gilt nur, wenn der Sysop
+  den Knoten in der User-DB als Typ NODE eingetragen hat. Das Rufzeichen gilt dann als unbestätigt: keine
+  SYS-Anmeldung, CLI-Rechte wie für einen Fremden, im Logbuch mit „(unbestätigt)“.
 - BBS, User-DB: Mit UDB GET [SINCE JJMMTT] holt eine Station die öffentlichen Einträge der User-DB einer PoPT-BBS
   als Datei <BBS>_udb_<JJMMTT>.uds (per DIDADIT, wenn die Gegenstation es kann, sonst AutoBIN), einmal am Tag.
   Ab Werk aus: Schalter „UDB GET erlauben“ in den BBS-Einstellungen (Allgemein), dazu das neue Recht udb_get (ab

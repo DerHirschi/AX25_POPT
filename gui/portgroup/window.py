@@ -15,6 +15,7 @@ from tkinter import ttk, messagebox
 from cfg.cfg_mirror import CfgMirror
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
+from gui.guiMain.ui_access import mirror_of
 from gui.guiToplevelBase import PoPTToplevel
 from gui.portgroup import model as m
 from gui.portgroup.tab_settings import SettingsTab
@@ -65,7 +66,8 @@ class PortGroupWin(PoPTToplevel):
         self._mirror = CfgMirror(client=self._ui) if self._ui is not None else None
         self._jobs = {}             # job id -> (step, check items, then) of a save until its job_done
         self._state_failed = False  # portgroup.state refused / failed: logged once until it answers again
-        self.form = m.GroupForm(POPT_CFG.get_portGroup_CFG(), POPT_CFG.get_port_CFGs())
+        read = self._mirror if self._mirror is not None else mirror_of(root_win)     # R65 S2: never POPT_CFG
+        self.form = m.GroupForm(read.get_portGroup_CFG(), read.get_port_CFGs())
         self.gid = None
         self._next = 0.0
         tr = self.tr

@@ -102,6 +102,8 @@ def state_row(conn) -> dict:
         'sysop_priv': bool(getattr(cli, 'sysop_priv', False)),
         'link_holder': bool(getattr(conn, 'link_holder_on', False)),
         'comp': _comp(conn),
+        # Security SOLL 2 (SECURITY>CORE-32): the remote call is a node's word only (alias, reconnect, short command)
+        'call_unproven': getattr(conn, 'call_unproven', False) is True,
     }
 
 

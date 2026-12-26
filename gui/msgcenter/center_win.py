@@ -6,7 +6,7 @@ It replaces the old MSG center with its two levels of tabs (F1, F6).
 Data: over the core facade DEV-BBS' slow queries (port_model.PortRead, R55 KOORDINATION>GUI-174), asked from the
 Tk thread, the answer comes with job_done.result; a failed read shows its reason in the window. Without that module
 (no client) the window stays empty with the hint 'no answer from the core' (R62b: no import of the BBS here); the
-old helper thread path of a HoldRunner stays as the seam FALLBACK_READ / FALLBACK_WRITE of the tests.
+old helper thread path of a HoldRunner stays as the seam FALLBACK of the tests (R65 B2).
 Writing (delete, hold, star, archive ...) comes with the write
 facade of DEV-BBS; until it is there those buttons stay grey and say so in their tooltip.
 Composing stays in the compose window BBS_newMSG: reply, forward, drafts and templates open it filled in, with
@@ -27,7 +27,7 @@ from gui.bbs_gui.bbs_MSGcenter_gui.msg_charset import decode_body
 from gui.gui_classes.guiCL_popup import popup_menu
 from gui.gui_classes.guiCL_row_menu import RowMenu, mouse_buttons
 from gui.gui_classes.guiCL_tooltip import CellTip, Tooltip
-from gui.guiMain.ui_access import core_call, core_call_then, has_query
+from gui.guiMain.ui_access import core_call, core_call_then, has_query, mirror_of
 from gui.guiToplevelBase import PoPTToplevel
 from gui.msgcenter import compose_model as cm
 from gui.msgcenter import data_model as dm
@@ -122,29 +122,30 @@ def row_values(row: dict, no_time: str = '') -> tuple:
             fmt_time(row) or no_time, fmt_size(row.get('size')))
 
 
-def quote_cfg() -> dict:
-    """ pms_quote of DEV-Config (N150 F4): {on, max_lines, cut_old}, normalised (defaults on, 20, True) """
-    return pcc.normalize_pms_quote_cfg(POPT_CFG.get_CFG_by_key(pcc.QUOTE_KEY))
+def quote_cfg(owner=None) -> dict:
+    """ pms_quote of DEV-Config (N150 F4): {on, max_lines, cut_old}, normalised (defaults on, 20, True); over the
+        config mirror of owner's main window (R65 S2; without owner: the local mirror) """
+    return pcc.normalize_pms_quote_cfg(mirror_of(owner).get_CFG_by_key(pcc.QUOTE_KEY))
 
 
-def signature_cfg() -> dict:
-    """ pms_signatures of DEV-Config: {sigs: [{name, text}], default: {CALL: {PN: name, BL: name}}} """
-    return pcc.normalize_pms_signatures_cfg(POPT_CFG.get_CFG_by_key(pcc.SIG_KEY))
+def signature_cfg(owner=None) -> dict:
+    """ pms_signatures of DEV-Config: {sigs: [{name, text}], default: {CALL: {PN: name, BL: name}}}; as quote_cfg """
+    return pcc.normalize_pms_signatures_cfg(mirror_of(owner).get_CFG_by_key(pcc.SIG_KEY))
 
 
-def compose_msg(action: str, mail: dict, own_call: str = '', folder: str = '') -> dict:
+def compose_msg(action: str, mail: dict, own_call: str = '', folder: str = '', owner=None) -> dict:
     """ the dict BBS_newMSG opens as a draft (flag E): to, subject and the body ready - reply with the trimmed
         quote, forward with the head, drafts and templates as they are; the signature below '-- '. Tk-free. """
     mail = dict(mail or {})
     mail['subject'] = dm.row_of(mail)['subject']           # bytes of the DB -> text
     typ = str(mail.get('typ') or 'P').upper()[:1] or 'P'
     body = decode_body(mail.get('msg', b''), mail.get('enc', 'Auto')).replace('\r\n', '\n').replace('\r', '\n')
-    sig = pcc.default_signature(signature_cfg(), own_call or str(mail.get('to_call') or ''),
+    sig = pcc.default_signature(signature_cfg(owner), own_call or str(mail.get('to_call') or ''),
                                 'BL' if typ == 'B' else 'PN')
     base = {'flag': 'E', 'typ': typ, 'from_call': own_call, 'to_call': '', 'to_bbs': '', 'subject': '',
             'enc': mail.get('enc', 'Auto')}
     if action == fm.A_REPLY:
-        quote = quote_cfg()
+        quote = quote_cfg(owner)
         msg = {'from': mail.get('from_call', ''), 'body': body}
         to_call, to_bbs = (mail.get('to_call', ''), mail.get('to_bbs', '')) if typ == 'B' else \
             (mail.get('from_call', ''), mail.get('from_bbs', ''))
@@ -158,7 +159,7 @@ def compose_msg(action: str, mail: dict, own_call: str = '', folder: str = '') -
                     msg=cm.insert_signature('\n' + cm.forward_body(head), sig) if sig else '\n' + cm.forward_body(head))
     elif action in (fm.A_EDIT, fm.A_FROM_TEMPLATE):
         base.update(to_call=mail.get('to_call', '') or '', to_bbs=mail.get('to_bbs', '') or '',
-                    subject=mail.get('subject', '') or '', msg=body)
+                    subject=mail.get('subject', '') or '', msg=cm.without_footer(body))     # BBS hunt R65
         if action == fm.A_EDIT and mail.get('mid'):
             if fm.folder_of(folder) == 'templates':
                 # editing a template: 'save as template' overwrites it; 'save draft' makes a new draft and
@@ -198,9 +199,9 @@ class NoClient(Exception):
 
 
 class NoClientRead:
-    """ FALLBACK_READ without a client (R62b BBS-146): every read fails with NoClient, the window says so """
+    """ the read facade without a client (R62b BBS-146): every read fails with NoClient, the window says so """
 
-    def __init__(self, _get_bbs=None):
+    def __init__(self):
         pass
 
     def __getattr__(self, name):
@@ -213,10 +214,10 @@ class NoClientRead:
 
 
 class MessageCenter(PoPTToplevel):
-    FALLBACK_READ = NoClientRead        # without bbs.msg_list (no client); tests set the old read facade here
-    FALLBACK_WRITE = None               # ... and its write facade (None: the write buttons stay grey)
-    FALLBACK_BBS = None                 # ... and f(root_win) -> getter of the BBS object they read (R63 c: the window
-                                        # itself holds no core handler any more; None: no BBS)
+    # without bbs.msg_list (no client): f(root_win) -> (read facade, write facade or None). None: NoClientRead and
+    # no writer (the window says 'no connection', the write buttons stay grey). Only tests set the old facades of
+    # DEV-BBS here; the window itself never reaches the BBS object (R65 S2 rest B2)
+    FALLBACK = None
 
     def __init__(self, root_win, folder: str = 'pms_in'):
         super().__init__(root_win, size=WIN_SIZE, offset=(20, 20), manager_attr='MSG_Center_win')
@@ -228,8 +229,6 @@ class MessageCenter(PoPTToplevel):
         self.style_name = getattr(root_win, 'style_name', '')
         self.text_size = text_size_cfg(getattr(root_win, 'text_size', DEF_TEXTSIZE))
         self.toplevel_manager = root_win.toplevel_manager
-        find_bbs = type(self).FALLBACK_BBS
-        self._bbs_getter = find_bbs(root_win) if callable(find_bbs) else None
         core_call(root_win, 'alarm.reset', name='pms_mail')     # S2: the mail alarm goes off (no client: nothing)
         # S2 (order 8): DEV-BBS' names over the facade; without the module the old facades on the BBS object
         self._port = has_query('bbs.msg_list')
@@ -237,9 +236,8 @@ class MessageCenter(PoPTToplevel):
             self._facade = pm.PortRead(root_win, self)
             self._write_facade = pm.PortWriter(root_win, self.after)
         else:
-            self._facade = self.FALLBACK_READ(self._get_bbs)
-            write_cls = self.FALLBACK_WRITE
-            self._write_facade = write_cls(self._get_bbs) if write_cls is not None else None
+            make = type(self).FALLBACK
+            self._facade, self._write_facade = make(root_win) if callable(make) else (NoClientRead(), None)
         self._runner = HoldRunner(name='MsgCenterGui')
         self._poll_id = self._refresh_id = None
         self._read_timer = None             # GUI-163: the pending 'mark read' of the selected mail
@@ -277,10 +275,6 @@ class MessageCenter(PoPTToplevel):
         """ main window: the forward alarm was reset (as the old center had it) """
         if not self._closing:
             self._refresh_tree()
-
-    def _get_bbs(self):
-        getter = self._bbs_getter
-        return getter() if callable(getter) else None
 
     def _writer(self):
         """ the write facade of DEV-BBS, None until it is there """
@@ -907,17 +901,7 @@ class MessageCenter(PoPTToplevel):
             # the way of the button 'read/unread' (write facade set_new); the counts follow in _marked_read
             self._run_write([('set_new', (row['bid'], False))],
                             on_done=lambda res, err: self._marked_read(row, res, err))
-        else:
-            self._submit(self._mark_read, row, on_done=lambda res, err: self._marked_read(row, res, err))
-
-    def _mark_read(self, row: dict):
-        """ helper thread, without the write facade: a read mail is no longer new (as the old center did) """
-        bbs = self._get_bbs()
-        setter = getattr(bbs, 'set_in_msg_notNew', None)
-        if callable(setter) and row.get('bid'):
-            setter(row['bid'])
-            return True, ''
-        return False, ''
+        # without a write facade (no client) the mail keeps its dot: the window never sets it on the BBS itself
 
     def _marked_read(self, row: dict, result, error):
         """ Tk thread: the dot of the row goes, the counts of the tree and the status line follow """
@@ -1073,10 +1057,9 @@ class MessageCenter(PoPTToplevel):
     def _own_call(self) -> str:
         if self._port:
             return self._facade.own_call()      # bbs.compose_cfg (user), asked again every few seconds
-        bbs = self._get_bbs()
         try:
-            return str((bbs.get_pms_cfg() or {}).get('user', '')) if bbs is not None else ''
-        except AttributeError:
+            return str(self._facade.own_call() or '')       # the old facade of a test; NoClientRead: no client
+        except (NoClient, AttributeError, TypeError):
             return ''
 
     def _compose(self, action: str):
@@ -1087,7 +1070,7 @@ class MessageCenter(PoPTToplevel):
                 pass                        # closed meanwhile: nothing to bring up
             return
         from gui.bbs_gui.guiBBS_newMSG import BBS_newMSG
-        msg = compose_msg(action, self._mail or {}, self._own_call(), self._item)
+        msg = compose_msg(action, self._mail or {}, self._own_call(), self._item, owner=self._root_win)
         BBS_newMSG(self, msg)
 
     def _write(self, action: str):
@@ -1144,7 +1127,7 @@ class MessageCenter(PoPTToplevel):
             self._compose(fm.A_NEW)                 # brings the open one up
             return
         from gui.bbs_gui.guiBBS_newMSG import BBS_newMSG
-        msg = compose_msg(fm.A_NEW, {}, self._own_call())
+        msg = compose_msg(fm.A_NEW, {}, self._own_call(), owner=self._root_win)
         call, _sep, route = str(address or '').partition('@')
         msg.update(to_call=call, to_bbs=route)
         BBS_newMSG(self, msg)

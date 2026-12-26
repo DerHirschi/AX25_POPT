@@ -105,8 +105,10 @@ class TestOwnPaths(unittest.TestCase):
 
     def test_import_file_block_replaced(self):
         old = mf.add_footer('Imported', cfg=DEFAULTS, ver='2.126.1', cs=4, feats='7N', kind='user', typ='P')
+        from bbs import bbs_mail_import as imp
+        mail = {'message_type': 'P', 'msg': old.encode('ascii')}
         with mock.patch('bbs.bbs_main.take_mail_import',
-                        return_value=([{'message_type': 'P', 'msg': old.encode('ascii')}], None)):
+                        side_effect=lambda store: imp.Taken([dict(mail, mid=store(mail))], '', '', '', 0)):
             self.bbs._mail_import_task()
         [body] = self.stored()
         hint = one_block(self, body, b'Imported', auto=False)
@@ -209,6 +211,28 @@ class TestMessageCenter(unittest.TestCase):
         [(_new, struc)] = [c for c in bbs.calls if c[0] == 'new']
         self.assertEqual(struc['msg'], 'Grüße\r73'.encode('cp437'))
 
+    def test_not_queued_draft_back_without_block(self):
+        """ BBS hunt R65: send, the queue refuses ('not queued') - the draft is written again as typed, without
+            the block; queued: nothing written back """
+        bbs = self.world.bbs
+        bbs.queued = False
+        self.world.save(msg=MSG, send=True)
+        new, queue, update = bbs.calls
+        self.assertEqual(new[0], 'new')
+        one_block(self, new[1]['msg'], 'Grüße\r73'.encode('cp437'), auto=False)
+        self.assertEqual(queue, ('queue', 41, ''))
+        self.assertEqual(update[0], 'update')
+        self.assertEqual((update[1]['mid'], update[1]['msg'], update[1]['flags']),
+                         (41, 'Grüße\r73'.encode('cp437'), ('E',)))
+        bbs.calls.clear()
+        self.world.save(msg=MSG, mid=7, send=True)                       # an own draft sent again
+        self.assertEqual([c[0] for c in bbs.calls], ['update', 'queue', 'update'])
+        self.assertEqual(bbs.calls[-1][1]['msg'], 'Grüße\r73'.encode('cp437'))
+        bbs.calls.clear()
+        bbs.queued = True
+        self.world.save(msg=MSG, send=True)
+        self.assertEqual([c[0] for c in bbs.calls], ['new', 'queue'])
+
     def test_preview_bad_typ_refused(self):
         from core.ui_port.queries import QueryRefused
         with self.assertRaises(QueryRefused):
@@ -222,6 +246,10 @@ class TestMessageCenter(unittest.TestCase):
         self.assertIn(' cs=4', got['text'])
         with footer_cfg(bl=False):
             self.assertEqual(thaw(self.world.client.query('bbs.footer_preview', typ='B')), {'text': '', 'on': False})
+            # R65 L7: version, features and charset digit also when off - the settings build their preview from them
+            info = thaw(self.world.client.query('bbs.footer_info', encoding='CP437'))
+        from bbs import bbs_footer_out
+        self.assertEqual(info, {'ver': bbs_footer_out.VER, 'f': bbs_footer_out.features(), 'cs': 0})
 
 
 class TestReceiver(unittest.TestCase):

@@ -114,10 +114,10 @@ class TestWindow(unittest.TestCase):
                                    get_ui_client=lambda: self.ui)
         cfgs = {1: {'parm_PortName': 'VHF'}, 2: {'parm_PortName': 'UHF'}}
         for p in (mock.patch('automation.dx_mode_view._is_radio', return_value=True),
-                  mock.patch('gui.automation.guiDxMode.POPT_CFG',
-                             SimpleNamespace(get_port_CFG_fm_id=lambda port_id: cfgs[port_id],
-                                             get_dx_mode_cfg=lambda: dx.cfg() if dx is not None else {},
-                                             get_guiCFG_language=lambda: 0))):
+                  mock.patch('gui.automation.guiDxMode.mirror_of',      # R65 S2: over the mirror
+                             lambda owner: SimpleNamespace(get_port_CFG_fm_id=lambda port_id: cfgs[port_id],
+                                                           get_dx_mode_cfg=lambda: dx.cfg() if dx is not None
+                                                           else {}))):
             p.start()
             self.addCleanup(p.stop)
         from gui.automation.guiDxMode import DxModeWin

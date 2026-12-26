@@ -42,9 +42,7 @@ class TestAutoMore(tw._Base):
         patch = mock.patch('bbs.bbs_center_facade.BbsCenterRead', PagedFacade)
         patch.start()
         self.addCleanup(patch.stop)
-        patch = mock.patch.object(tw.cw.MessageCenter, 'FALLBACK_READ', PagedFacade)      # R62b: the old path's seam
-        patch.start()
-        self.addCleanup(patch.stop)
+        self.read_cls = PagedFacade         # R62b / R65 B2: the old path's seam of tw._Base
         self.addCleanup(lambda: PagedFacade.gate and PagedFacade.gate.set())
 
     def more_calls(self):

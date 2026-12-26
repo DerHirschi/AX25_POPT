@@ -44,10 +44,25 @@ class RerouteDialog(tk.Toplevel):
         btns.grid(row=4, column=0, columnspan=2, sticky='e', pady=(10, 0))
         self._do_btn = ttk.Button(btns, text=tr('mc_rr_do'), command=self.do_reroute)
         self._do_btn.pack(side=tk.LEFT, padx=(0, 6))
-        ttk.Button(btns, text=tr('close'), command=self.destroy).pack(side=tk.LEFT)
+        self._close_btn = ttk.Button(btns, text=tr('close'), command=self.destroy)
+        self._close_btn.pack(side=tk.LEFT)
         if not self.choices:
             self._do_btn.state(['disabled'])
         self.bind('<Escape>', lambda _e: self.destroy())
+        # R65 (GUI-2, bug hunt 162): the keyboard stays in the dialog - focus on the partner choice (the close
+        # button without choices), Enter = 'reroute' when a partner can be chosen, Enter on a button presses it
+        self.bind('<Return>', self._on_return)
+        self.bind('<KP_Enter>', self._on_return)
+        first = self._box if self.choices else self._close_btn
+        self.after_idle(lambda: first.focus_set() if first.winfo_exists() else None)
+
+    def _on_return(self, event):
+        widget = event.widget
+        if isinstance(widget, (ttk.Button, tk.Button)):
+            widget.invoke()
+        elif self.choices and 'disabled' not in self._do_btn.state():
+            self.do_reroute()
+        return 'break'
 
     def chosen(self) -> str:
         i = self._box.current()

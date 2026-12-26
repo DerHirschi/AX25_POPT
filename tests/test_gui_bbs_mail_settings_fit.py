@@ -81,6 +81,8 @@ class TestMailTabForm(PageFitTest):
         self.assertTrue(page.has_changes())
         asked.clear()
         page.save_config()
+        self.assertEqual(asked, [])                 # BBS-hunt R65: sent only after the window's apply
+        page.save_own(lambda ok, text='': None)
         self.assertEqual(asked[0][0], 'bbs.mailsrv_apply')
         self.assertEqual(asked[0][1]['cfg']['pop3']['port'], 10095)
         self.assertEqual(asked[0][1]['cfg']['pop3']['max_size'], 2 * 1024 * 1024)
