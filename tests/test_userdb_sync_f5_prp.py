@@ -64,6 +64,8 @@ class TestF5(Base):
         self.assertEqual(self.ha.apply(rev['id'])[0], '')
         first_to = self.states['MD1AAA'].cursor('MD2BBB')
         self.assertGreater(first_to, 0)
+        self.assertEqual(self.states['MD1AAA'].last_full('MD2BBB'), 0)     # a part is no full fetch (USERDB-39)
+        self.assertEqual(self.ha._links['MD2BBB'].collected_to, 0)
         seen_keys = {(it.call, it.key) for it in kept}
         for _ in range(10):                                     # go on: delta from the kept answer
             self.b.out.clear()

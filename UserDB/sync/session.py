@@ -206,8 +206,9 @@ class SyncHub:
             # cursor goes to the last complete one - only the half answer is lost, the next fetch goes on from
             # there as a delta (no full brake at the partner)
             self._audit('kept', link.partner, why=why, answers=len(kept), to=link.collected_to)
-            self._make_review(link.partner, 'fetch', kept, link.collected_to, link.full)
-        link.state, link.collected, link.follow_ups = IDLE, [], 0
+            # full=False: only a part came, the window must not say "full fetch" (SECURITY>USERDB-39 KANN 1)
+            self._make_review(link.partner, 'fetch', kept, link.collected_to, False)
+        link.state, link.collected, link.follow_ups, link.collected_to = IDLE, [], 0, 0
         link.collector.reset()
         if why:
             link.last_error = why
