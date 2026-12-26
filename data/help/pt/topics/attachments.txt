@@ -16,3 +16,8 @@ copia um ficheiro para onde quiser, "Mostrar pasta" abre a pasta. Sem "Abrir":
 ficheiros recebidos vêm de outras estações e podem ser programas. O PoPT nunca
 os executa; verifique-os antes de os abrir. Pela rede (GUI remota) os anexos
 não funcionam: os ficheiros estão no computador PoPT.
+@sysop
+Sysop: definições da BBS, separador "Ficheiros (7PLUS)". "Permitir boletins
+com ficheiros" vem desligado; com ele o tamanho (KB) e as partes por envio e
+os envios por remetente e dia. "Descompactar ficheiros ZIP" (desligado)
+descompacta os ZIP recebidos numa pasta própria, com limites.

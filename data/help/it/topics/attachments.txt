@@ -16,3 +16,8 @@ dove vuoi, "Mostra cartella" apre la cartella. Nessun "Apri": i file ricevuti
 vengono da altre stazioni e possono essere programmi. PoPT non li avvia mai;
 controllali tu prima di aprirli. Attraverso la rete (GUI remota) gli allegati
 non funzionano: i file sono sul computer PoPT.
+@sysop
+Sysop: impostazioni BBS, scheda "File (7PLUS)". "Consenti bollettini con
+file" è spento di fabbrica; con esso la dimensione (KB) e le parti per invio
+e gli invii per mittente e giorno. "Estrai i file ZIP" (spento di fabbrica)
+estrae i file ZIP ricevuti in una cartella propria, con limiti.

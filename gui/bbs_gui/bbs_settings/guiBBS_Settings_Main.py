@@ -34,6 +34,7 @@ from gui.bbs_gui.bbs_settings.guiBBS_Reject_Settings import BBSRejectSettings
 from gui.bbs_gui.bbs_settings.guiBBS_Routing_Settings import BBSRoutingSettings
 from gui.bbs_gui.bbs_settings.guiBBS_fwdPort_Settings import BBS_FWD_PortSettings
 from gui.bbs_gui.bbs_settings.guiBBS_Mail_Settings import BBSMailSrvSettings
+from gui.bbs_gui.bbs_settings.guiBBS_Attach_Settings import BBSAttachSettings
 
 
 
@@ -86,6 +87,7 @@ class BBSSettingsMain(tk.Toplevel):
             'mail_beacon_settings': BBSMailBeaconSettings,
             'passive_fwd_settings': BBSPassiveFwdSettings,
             'mail_srv_settings' : BBSMailSrvSettings,       # BBS-126: POP3 (own apply: bbs.mailsrv_apply)
+            'attach_settings'   : BBSAttachSettings,        # R69 BBS-168: 7PLUS files (bulletins, unpack ZIP)
         }
         ###############################################################
         main_f = ttk.Frame(self)
@@ -125,7 +127,8 @@ class BBSSettingsMain(tk.Toplevel):
         self.bind('<Escape>', lambda _e: self._abort_btn())
         self.bind('<Return>', self._on_return)
 
-    TITLE_KEY = {'fwd_settings': 'bbs_tab_partner', 'mail_srv_settings': 'mailsrv_tab'}
+    TITLE_KEY = {'fwd_settings': 'bbs_tab_partner', 'mail_srv_settings': 'mailsrv_tab',
+                 'attach_settings': 'bbs_tab_attach'}
 
     def _tab_title(self, name: str) -> str:
         return self._getTabStr(self.TITLE_KEY.get(name, name))

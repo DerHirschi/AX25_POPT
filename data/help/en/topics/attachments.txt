@@ -16,3 +16,8 @@ missing parts and expiry. "Save as ..." copies a file to a place you choose,
 from other stations and can be programs. PoPT never starts them; check them
 yourself before you open them. Over a network (remote GUI) attachments do not
 work: the files are on the PoPT computer.
+@sysop
+Sysop: BBS settings, tab "Files (7PLUS)". "Allow bulletins with files" is off
+from the factory; with it the size (KB) and parts per sending and the sendings
+per sender and day. "Unpack ZIP files" (off from the factory) unpacks received
+ZIP files into a folder of their own, with limits on size and entries.

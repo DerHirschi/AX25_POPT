@@ -17,3 +17,8 @@ een plek naar keuze, "Map tonen" opent de map. Geen "Openen": ontvangen
 bestanden komen van vreemde stations en kunnen programma's zijn. PoPT start ze
 nooit; controleer ze zelf voor u ze opent. Via het netwerk (GUI op afstand)
 werken bijlagen niet: de bestanden staan op de PoPT-computer.
+@sysop
+Sysop: BBS-instellingen, tabblad "Bestanden (7PLUS)". "Bulletins met
+bestanden toestaan" staat af fabriek uit; daarbij grootte (KB) en delen per
+zending en zendingen per afzender en dag. "ZIP-bestanden uitpakken" (af
+fabriek uit) pakt ontvangen ZIP-bestanden uit in een eigen map, met grenzen.

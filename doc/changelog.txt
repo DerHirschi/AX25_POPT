@@ -1,6 +1,9 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- BBS: Bulletins mit Dateien (7PLUS) sind ab Werk aus. Neuer Reiter „Dateien (7PLUS)“ in den
+  BBS-Einstellungen: Bulletins mit Dateien erlauben, Größe und Teile je Sendung, Sendungen je Absender und Tag,
+  empfangene ZIP-Dateien entpacken (ab Werk aus). Dateien als PN gehen wie bisher.
 - Beenden-Abfrage: Beim Schließen von PoPT fragt eine Ja/Nein-Abfrage, ob das Programm wirklich beendet
   werden soll. Ab Werk an; abschaltbar in den Einstellungen. Beim Beenden per Signal oder aus der Ferne wird
   nicht gefragt.

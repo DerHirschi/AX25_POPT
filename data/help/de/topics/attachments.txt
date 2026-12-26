@@ -17,3 +17,8 @@ Ablauf. "Speichern unter ..." kopiert eine Datei an einen Ort Ihrer Wahl,
 kommen von fremden Stationen und können Programme sein. PoPT startet sie nie;
 prüfen Sie sie vor dem Öffnen selbst. Über das Netz (Fern-GUI) gehen Anhänge
 nicht: die Dateien liegen auf dem PoPT-Rechner.
+@sysop
+Sysop: BBS-Einstellungen, Reiter "Dateien (7PLUS)". "Bulletins mit Dateien
+erlauben" ist ab Werk aus; dazu Größe (KB) und Teile je Sendung und Sendungen
+je Absender und Tag. "ZIP-Dateien entpacken" (ab Werk aus) packt empfangene
+ZIP-Dateien in einen eigenen Ordner aus, mit Grenzen für Größe und Einträge.

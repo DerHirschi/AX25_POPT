@@ -15,3 +15,8 @@ chcete, "Zobrazit složku" otevře složku. Žádné "Otevřít": přijaté soub
 pocházejí od cizích stanic a mohou to být programy. PoPT je nikdy nespouští;
 před otevřením je zkontrolujte sami. Přes síť (vzdálené GUI) přílohy nefungují:
 soubory leží na počítači PoPT.
+@sysop
+Sysop: nastavení BBS, karta "Soubory (7PLUS)". "Povolit bulletiny se soubory"
+je z výroby vypnuto; k tomu velikost (KB) a části na zásilku a zásilky na
+odesílatele a den. "Rozbalit soubory ZIP" (z výroby vypnuto) rozbalí přijaté
+soubory ZIP do vlastní složky, s limity velikosti a položek.

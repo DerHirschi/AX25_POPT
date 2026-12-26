@@ -17,3 +17,8 @@ abre la carpeta. Sin "Abrir": los archivos recibidos vienen de otras estaciones
 y pueden ser programas. PoPT nunca los ejecuta; revíselos usted antes de
 abrirlos. Por la red (GUI remota) los adjuntos no funcionan: los archivos están
 en el ordenador PoPT.
+@sysop
+Sysop: ajustes de la BBS, pestaña "Archivos (7PLUS)". "Permitir boletines con
+archivos" viene apagado; con él el tamaño (KB) y las partes por envío y los
+envíos por remitente y día. "Descomprimir archivos ZIP" (apagado de fábrica)
+descomprime los ZIP recibidos en una carpeta propia, con límites.

@@ -18,3 +18,8 @@ ouvre le dossier. Pas de "Ouvrir" : les fichiers reçus viennent d'autres
 stations et peuvent être des programmes. PoPT ne les lance jamais ;
 vérifiez-les vous-même avant de les ouvrir. Par le réseau (GUI à distance) les
 pièces jointes ne marchent pas : les fichiers sont sur l'ordinateur PoPT.
+@sysop
+Sysop : réglages BBS, onglet "Fichiers (7PLUS)". "Autoriser les bulletins avec
+fichiers" est désactivé par défaut ; avec lui la taille (Ko) et les parties
+par envoi et les envois par expéditeur et par jour. "Décompresser les fichiers
+ZIP" (désactivé) extrait les ZIP reçus dans un dossier à part, avec limites.
