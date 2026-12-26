@@ -600,7 +600,10 @@ class MHWin(PoPTToplevel):
         # PRIO 46 rest (R42): rows with a DAMA mark open the DAMA window on their port
         dama_diag = mh_menu_entry(self._root_win)
         if not dama_diag_shown():
-            dama_diag = ('sep',)            # N131 M2: module 'node' hidden, no 'DAMA diagnosis …'
+            dama_diag = ('sep',)            # N131 M2: module 'node' hidden, no 'DAMA diagnosis …' (seps fold)
+        else:
+            # the MH window is only hidden on close: hidden later, the entry is greyed (GUI-2 NIT 1)
+            dama_diag = dama_diag[:4] + (lambda values, has=dama_diag[4]: dama_diag_shown() and has(values),)
         self._row_menus = [
             RowMenu(self._tree, (
                 ('copy', 'rm_copy_call', 'mh_call'), ('copy', 'rm_copy_loc', 'mh_loc'),
