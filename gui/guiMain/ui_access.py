@@ -86,9 +86,11 @@ def call_async_try(owner, client, name: str, args: dict, done) -> int:
     """ R68 (fern_gui.md 5.2b): the command over the client's call_async - the ticket comes from the client, the Tk
     thread waits for no job id (over a network a round trip). done(ok, error, result) follows once in the
     collector's poll (None: fire and forget). 0: no call_async, or refused at once (a command of the same name and
-    key still waiting, the limit) - the caller then goes the old way """
+    key still waiting, the limit), or no collector that polls the client (a stand-in without poll_client: the done
+    of a ticket would never come) - the caller then goes the old way """
     fnc = getattr(client, 'call_async', None)
-    if not callable(fnc):
+    col = _collector_of(owner)
+    if not callable(fnc) or col is None or not hasattr(col, 'poll_client'):
         return 0
     try:
         ticket = int(transport(fnc, name, name, dict(args), done, owner=owner_key(owner)) or 0)
@@ -97,8 +99,7 @@ def call_async_try(owner, client, name: str, args: dict, done) -> int:
     except Exception as ex:     # noqa: BLE001 - CommandRefused (no connection) or a client refusing the owner
         log_throttled(logger, logging.WARNING, ('ui_call_async', name), f'GUI: call_async {name!r}: {ex}')
         return 0
-    col = _collector_of(owner)
-    if ticket and col is not None and hasattr(col, 'poll_client'):
+    if ticket:
         col.poll_client = client        # the collector's drain delivers the done calls (client.poll)
     return ticket
 

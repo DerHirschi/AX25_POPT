@@ -71,6 +71,16 @@ class TestCallAsync(Base):
         self.col.drain()
         self.assertEqual(self.got, [(True, '', {'queued': True})])
 
+    def test_collector_without_poll_old_way(self):
+        """ R68 red full run (PRP admin download): a stand-in collector that never polls the client - a ticket's
+        done would never come, so the command goes the old way over job_done """
+        col = SimpleNamespace(job_waiters={}, result_waiters={}, results_of=lambda _client: True)
+        gui = SimpleNamespace(ui_client=self.client, ui_collector=col)
+        job = ui_access.core_call_result(gui, 'sound.speak', self.done, text='hi', wait=False)
+        self.assertEqual(self.client.async_calls, [])
+        self.assertEqual(self.client.called, ['sound.speak'])
+        self.assertIn(job, col.result_waiters)
+
     def test_failure_reaches_done(self):
         ticket = ui_access.core_call_result(self.gui, 'cfg.import', self.done)
         self.client.book.answer(ticket - BASE, False, 'RESULT_UNKNOWN', None)
