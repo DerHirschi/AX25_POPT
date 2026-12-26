@@ -11,9 +11,9 @@ Pro PRP admin potřebuje volající stanice na cílové stanici:
   značka volající stanice, záložka "Vzdálená práva", rámec "Hesla", pole
   "PRP" (odděleně od hesla SYS, uloženo jen jako hash; bez GUI:
   PoPT.py --set-password <call> --for prp).
-Na své straně se PoPT přihlašuje heslem PRP v záznamu cílové stanice,
-jinak jejím "Sys-Heslo". Tato náhrada je zastaralá (varování v logu)
-a brzy zmizí: nastavte tam heslo PRP.
+Na své straně se PoPT přihlašuje heslem PRP v záznamu cílové stanice.
+Její "Sys-Heslo" už pro to neplatí: bez hesla PRP žádné přihlášení
+(upozornění v logu, --for prp).
 PRP přes UI (bez spojení): Nastavení › PRP, záložka "PRP přes UI".
 Ve výchozím stavu vypnuto. Klíč pro každou dvojici stanic se zadá ručně
 stejně na obou stanicích a nikdy se neposílá. Hlavička a obsah zůstávají

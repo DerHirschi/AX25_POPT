@@ -1,6 +1,10 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- PRP-Login als Client: Das „Sys-Passwort“ der Gegenstation gilt nicht mehr als PRP-Passwort (in der Vorversion
+  nur noch mit Warnung). Ohne PRP-Passwort im Eintrag der Gegenstation gibt es keinen PRP-Login und kein
+  Auto-Login, dafür einen Hinweis im Log. --for prp nötig: --set-password <call> --for prp oder Reiter
+  „Remote Rechte“, Rahmen „Passwörter“, Feld „PRP“.
 - PRP- und SYS-Passwort sind jetzt getrennt (N169). Das PRP-Passwort steht nur noch als Hash in der User-DB
   (Feld prp_pw_sha256), das SYS-Passwort bleibt im Klartext (Baycom und MD5 brauchen es). Beim ersten Start nach
   dem Update übernimmt PoPT das bisherige gemeinsame Passwort einmal als PRP-Hash; das SYS-Passwort bleibt, beide

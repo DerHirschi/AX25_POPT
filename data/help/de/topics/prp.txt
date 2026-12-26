@@ -12,8 +12,8 @@ Für PRP-Admin braucht die Gegenstation bei der Zielstation:
   „Passwörter“, Feld „PRP“ (getrennt vom SYS-Passwort, nur als Hash
   gespeichert; ohne GUI: PoPT.py --set-password <call> --for prp).
 Auf der eigenen Seite nimmt PoPT für die Anmeldung das PRP-Passwort im
-Eintrag der Zielstation, sonst deren „Sys-Passwort“. Dieser Ersatz ist
-veraltet (Warnung im Log) und entfällt bald: PRP-Passwort dort setzen.
+Eintrag der Zielstation. Das „Sys-Passwort“ zählt dafür nicht mehr: Ohne
+PRP-Passwort keine Anmeldung (Hinweis im Log, --for prp).
 PRP über UI (ohne Verbindung): Einstellungen › PRP, Reiter „PRP über UI“.
 Ab Werk aus. Der Schlüssel je Stationspaar wird an beiden Stationen von Hand
 gleich eingetragen und nie gesendet. Kopf und Inhalt bleiben für alle

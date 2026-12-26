@@ -549,15 +549,7 @@ class PRPremote:
         # N169: without a typed password the stored PRP secret (H only) - the auth handler answers with it
         use_secret = not password and stored_prp_hash(self._rights, self._to_call_str) is not None
         if not password and not use_secret:
-            password = self._rights.get_sys_password(self._to_call_str)
-            if password:
-                # SECURITY>PRP-62 SOLL 2 (KOORDINATION>PRP-68, R67): the SYS password of the peer (sys_pw) as the
-                # PRP secret is still taken, with this warning; R68 drops it (the peer could guess sys_pw offline)
-                log_throttled(logger, logging.WARNING, ('prp_login_sys_pw', self._to_call_str),
-                              f"PRP Auth: PRP login to {self._to_call_str} with the SYS password - please set a PRP "
-                              f"password (--set-password {self._to_call_str} --for prp)")
-        if not password and not use_secret:
-            logger.warning(f"PRP Auth: Kein Login-Passwort fuer {self._to_call_str}")
+            self._no_prp_secret()
             return False
         if self._call_unproven():
             # SECURITY>PRP-61 KANN 2: auto_login never gets here on such a link, so this is the user's own
@@ -610,12 +602,25 @@ class PRPremote:
             return False
         if PRP_OPT_LOGIN_RESP in self._state_manager.pending_states:
             return False
-        if not (stored_prp_hash(self._rights, self._to_call_str) or
-                self._rights.get_sys_password(self._to_call_str)):
-            logger.warning(f"PRP Auth: Auto-Login ohne Passwort fuer {self._to_call_str}")
+        if stored_prp_hash(self._rights, self._to_call_str) is None:
+            self._no_prp_secret()
             return False
         self.cmd_login_request()
         return True
+
+    def _no_prp_secret(self):
+        """ no PRP secret for the peer: no login (R68, SECURITY>PRP-62 SOLL 2). The SYS password of the peer
+        (sys_pw) is no PRP secret any more - its H in a login response could be guessed offline by the other end.
+        One throttled line per call, with the way to set it; never a password. """
+        call = self._to_call_str
+        try:
+            has_sys = bool(self._rights.get_sys_password(call))
+        except Exception:           # only for the wording of the hint; the login stays off either way
+            has_sys = False
+        reason = 'only a SYS password, no longer used for PRP' if has_sys else 'none stored'
+        log_throttled(logger, logging.WARNING, ('prp_no_secret', call),
+                      f"PRP Auth: no PRP password for {call} ({reason}), no PRP login - set it: "
+                      f"--set-password {call} --for prp")
 
     # ===================================================================
     # == OPT-ID 25 - Logout Stuff

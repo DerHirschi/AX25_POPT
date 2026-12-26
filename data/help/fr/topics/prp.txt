@@ -14,9 +14,8 @@ Pour PRP admin, la station appelante a besoin, sur la station cible :
   de passe SYS, stocké seulement comme hash ; sans GUI :
   PoPT.py --set-password <call> --for prp).
 De son côté, PoPT se connecte avec le mot de passe PRP de la fiche de la
-station cible, sinon avec son "Mot de passe Sys". Ce remplacement est
-obsolète (avertissement dans le log) et disparaîtra bientôt : y définir
-le mot de passe PRP.
+station cible. Son "Mot de passe Sys" ne compte plus pour cela : sans mot
+de passe PRP, pas de connexion (avertissement dans le log, --for prp).
 PRP par UI (sans connexion) : Paramètres › PRP, onglet "PRP par UI".
 Désactivé par défaut. La clé de chaque paire de stations est saisie à la
 main, identique sur les deux stations, et n'est jamais envoyée. L'en-tête
