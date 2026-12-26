@@ -7,6 +7,7 @@ import os
 import stat
 import unittest
 from contextlib import ExitStack
+from unittest import mock
 
 from cfg_tmpdir import TmpDataDirMixin
 import UserDB.UserDBmain, userdb_boot  # noqa: F401  the USER_DB singleton loads here, not in a test's temp dir
@@ -530,7 +531,7 @@ class TestSyncFiles356(Base):
         self.clock.t += 60
         with mock.patch('UserDB.sync.state.write_file_atomic', side_effect=OSError('full')), \
                 self.assertLogs('PoPT', 'ERROR'):
-            self.assertEqual(self.a.hub.offer('MD2BBB'), '')                    # sent: no failure
+            self.assertEqual(self.a.hub.offer('MD2BBB'), session.E_OFFER_UNSAVED)   # sent: a warning (R65 hunt H2)
         self.assertTrue([1 for a, _k in self.a.audit if a == ('userdb', 'sync_offer')])
 
     def test_broken_cursor_file_kept_aside(self):
@@ -629,6 +630,35 @@ class TestNachtest123(Base):
         self.b.hub.set_link('MD1AAA', lambda d: False, 'MD2BBB')    # B cannot send
         self.a.fetch('MD2BBB', full=True)
         self.assertEqual(self.b.hub._links['MD1AAA'].last_served_full, -1e18)
+
+
+class TestHunt65(Base):
+    """ R65 hunt (KOORDINATION 26.12.): the full brake after a restart (F2), an offer mark not saved (H2) """
+
+    def test_f2_full_brake_outlives_a_restart(self):
+        self.put(self.b, 'MD5ABC', name='Erika')
+        wire(self.a, self.b)
+        self.a.fetch('MD2BBB', full=True)
+        (rev,) = self.a.previews()
+        self.a.apply(rev['id'])
+        self.clock.t += 60
+        a2 = Station(self.tmp_data_dir if hasattr(self, 'tmp_data_dir') else os.getcwd(), 'a', 'MD1AAA', self.clock,
+                     db=self.a.db)                         # restart: a new hub on the same files
+        wire(a2, self.b)
+        self.assertEqual(a2.hub.link_state('MD2BBB')['next_full'], int(self.clock()) - 60 + session.FULL_EVERY_S)
+        self.b.out.clear()
+        self.assertEqual(a2.fetch('MD2BBB', full=True), session.E_RATE)
+        self.assertEqual(self.b.out, [])                    # no REQ went out, no NAK rate came back
+        self.assertEqual(a2.fetch('MD2BBB'), '')            # a delta still goes
+
+    def test_h2_offer_mark_unsaved_is_said(self):
+        self.put(self.a, 'MD6XYZ', name='Otto')
+        wire(self.a, self.b)
+        with mock.patch('UserDB.sync.state.write_file_atomic', side_effect=OSError(28, 'full')), \
+                self.assertLogs('PoPT', 'ERROR'):
+            self.assertEqual(self.a.offer('MD2BBB'), session.E_OFFER_UNSAVED)
+        self.assertEqual(len(self.b.previews()), 1)         # it went out
+        self.assertEqual(state.SyncState(self.a.state.path).offered('MD2BBB'), 0)   # not on disk: sent again
 
 
 class TestInterop(Base):

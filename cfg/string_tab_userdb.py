@@ -2386,4 +2386,17 @@ STR_TABLE_USERDB = {
         'FWDNEG',
         'FWDNEG',
     ),
+    'uds_offer_unsaved': (
+        'Angebot gesendet, aber sein Stand konnte nicht gespeichert werden (Platte voll oder schreibgeschützt?) – das nächste Angebot sendet die Daten noch einmal.',
+        'Offer sent, but its position could not be saved (disk full or read-only?) – the next offer sends the data again.',
+        'Aanbod verzonden, maar de stand kon niet worden opgeslagen (schijf vol of alleen-lezen?) – het volgende aanbod verzendt de gegevens opnieuw.',
+        'Offre envoyée, mais sa position n’a pas pu être enregistrée (disque plein ou en lecture seule ?) – la prochaine offre renverra les données.',
+        'Nabídka odeslána, ale její stav nelze uložit (plný disk nebo jen ke čtení?) – další nabídka pošle data znovu.',
+        'Oferta wysłana, ale jej stanu nie udało się zapisać (pełny dysk lub tylko do odczytu?) – następna oferta wyśle dane ponownie.',
+        'Oferta enviada, mas a posição não pôde ser guardada (disco cheio ou só de leitura?) – a próxima oferta envia os dados de novo.',
+        'Offerta inviata, ma la posizione non è stata salvata (disco pieno o sola lettura?) – la prossima offerta invierà di nuovo i dati.',
+        'Предложение отправлено, но его состояние не удалось сохранить (диск полон или только для чтения?) – следующее предложение отправит данные снова.',
+        'Пропозицію надіслано, але її стан не вдалося зберегти (диск повний або лише для читання?) – наступна пропозиція надішле дані знову.',
+        'Oferta enviada, pero su posición no se pudo guardar (¿disco lleno o solo lectura?) – la próxima oferta enviará los datos de nuevo.',
+    ),
 }

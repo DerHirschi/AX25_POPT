@@ -234,6 +234,26 @@ class TestFacade(Base):
         self.assertEqual(self.admin.query('udbsync.status'), {'keys_load_failed': False})
         self.assertEqual(self.admin.query('udbsync.review', id=99)['gone'], True)
 
+    def test_remove_and_key_clear_save_error_key(self):
+        """ R65 hunt F1: a partner file that cannot be written - the error key, not the raw exception; nothing
+            changed """
+        self.run_cmd('udbsync.partner_set', call='MD2BBB')
+        self.run_cmd('udbsync.key_set', call='MD2BBB', key=KEY)
+        for name in ('udbsync.partner_remove', 'udbsync.key_clear'):
+            with self.subTest(name=name), \
+                    mock.patch('UserDB.sync.keys.write_file_atomic', side_effect=OSError('full')), \
+                    self.assertLogs('PoPT', 'ERROR'):
+                self.assertEqual(self.run_cmd(name, call='MD2BBB')['error'], 'uds_err_save')
+        (row,) = self.admin.query('udbsync.partners')
+        self.assertEqual((row['call'], row['key_set']), ('MD2BBB', True))
+
+    def test_offer_unsaved_is_a_warning(self):
+        """ R65 hunt H2: sent, its mark not saved - ok with a warning """
+        self.run_cmd('udbsync.partner_set', call='MD2BBB')
+        with mock.patch('UserDB.sync.session.SyncHub.offer', return_value='uds_offer_unsaved'):
+            done = self.run_cmd('udbsync.offer', call='MD2BBB')
+        self.assertEqual((done['ok'], done.get('result')), (True, {'warning': 'uds_offer_unsaved'}))
+
     def test_save_error_key(self):
         self.run_cmd('udbsync.partner_set', call='MD2BBB')
         with mock.patch('UserDB.sync.keys.write_file_atomic', side_effect=OSError('full')), \

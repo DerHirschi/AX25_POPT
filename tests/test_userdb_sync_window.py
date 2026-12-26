@@ -138,6 +138,20 @@ class TestModel(unittest.TestCase):
         port.answer(result=frozen({'changed': 1, 'warning': ''}))
         self.assertEqual((m.message, m.message_ok), (tr('sync_win_applied').format(1), True))
 
+    def test_offer_sent_but_unsaved_shown(self):
+        """ R65 hunt H2: the offer went out, its mark not saved - a warning, not 'failed' """
+        port = FakePort()
+        m = SyncModel(port, 'MD2BBB', tr)
+        m.refresh()
+        m.offer()
+        port.answer(result=frozen({'warning': 'uds_offer_unsaved'}))
+        self.assertIn(tr('sync_win_offer_sent'), m.message)
+        self.assertIn(tr('uds_offer_unsaved'), m.message)
+        self.assertFalse(m.message_ok)
+        m.offer()
+        port.answer(result=frozen({}))
+        self.assertEqual((m.message, m.message_ok), (tr('sync_win_offer_sent'), True))
+
     def test_next_full_and_timeout_in_status(self):
         """ Nachtest 123: the brake says when the next full fetch goes; a fetch that ends with an error does not
             stay on a green 'request sent' """

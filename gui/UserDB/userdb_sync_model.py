@@ -263,8 +263,14 @@ class SyncModel:
             self._poll_until = 0.0
 
     def offer(self, full: bool = False):
-        self._send('udbsync.offer', lambda _r: self._say(self._tr('sync_win_offer_sent')), call=self.call,
-                   full=bool(full))
+        def done(r):
+            text = self._tr('sync_win_offer_sent')
+            warning = str(r.get('warning') or '') if hasattr(r, 'get') else ''   # a frozen Mapping or None
+            if warning.startswith('uds_'):                  # sent, its mark not saved (R65 hunt H2)
+                self._say(f"{text} {self._tr(warning)}", ok=False)
+            else:
+                self._say(text)
+        self._send('udbsync.offer', done, call=self.call, full=bool(full))
 
     def apply(self):
         if not self.review_id:

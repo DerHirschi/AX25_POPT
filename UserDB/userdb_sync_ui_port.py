@@ -148,7 +148,7 @@ def _partner_remove(core, call):
     """ removes the partner, its key and its cursor """
     call = _call(call)
     hub = _hub(core)
-    if not hub.partners.remove(call):
+    if not _keys_op(hub.partners.remove, call):
         raise JobFailed('uds_not_partner')
     hub.state.reset(call)
     dropped = hub.forget_partner(call)               # previews (USERDB-34 SOLL 1) and link state (rate brake) go
@@ -175,7 +175,7 @@ def _key_set(core, call, key):
 def _key_clear(core, call):
     """ removes the key on purpose (no signature expected any more) """
     call = _call(call)
-    if not _hub(core).partners.clear_key(call):
+    if not _keys_op(_hub(core).partners.clear_key, call):
         raise JobFailed('uds_not_partner')
     _audit('key_clear', call)
 
@@ -188,13 +188,17 @@ def _fetch(core, call, full):
         raise JobFailed(error)
 
 
-@command('udbsync.offer', role='admin', local_only=True, args={'call': str, 'full': (bool, False)})
+@command('udbsync.offer', role='admin', local_only=True, result=True, args={'call': str, 'full': (bool, False)})
 def _offer(core, call, full):
     """ offers our changes since the last offer to the partner (it reviews them there); full: everything again
-        (the partner set up its user DB anew) """
+        (the partner set up its user DB anew). {} or {warning} """
+    from UserDB.sync.session import E_OFFER_UNSAVED
     error = _hub(core).offer(_call(call), full=bool(full))
+    if error == E_OFFER_UNSAVED:                            # sent: no failure, the window says it
+        return {'warning': E_OFFER_UNSAVED}
     if error:
         raise JobFailed(error)
+    return {}
 
 
 @query('udbsync.status', role='admin', local_only=True)

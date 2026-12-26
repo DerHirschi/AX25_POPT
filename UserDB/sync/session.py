@@ -53,6 +53,7 @@ E_NO_REVIEW = 'uds_no_review'
 E_SEND = 'uds_send'
 E_OWN_UNKNOWN = 'uds_own_unknown'
 E_CURSOR_UNSAVED = 'uds_cursor_unsaved'     # applied, but the cursor file not written: no failure
+E_OFFER_UNSAVED = 'uds_offer_unsaved'       # offer sent, but its mark not written: the next one sends it again
 
 
 class OwnCallsUnknown(Exception):
@@ -119,7 +120,13 @@ class SyncHub:
             logger.warning(f"User-DB sync: audit failed {type(ex).__name__}")
 
     def _link(self, partner: str) -> _Link:
-        return self._links.setdefault(partner, _Link())
+        link = self._links.get(partner)
+        if link is None:
+            link = self._links[partner] = _Link()
+            last = self.state.last_full(partner)        # the brake outlives a restart (R65 hunt F2)
+            if last:
+                link.last_full = link.prev_full = float(last)
+        return link
 
     @staticmethod
     def _norm(partner) -> str:
@@ -420,7 +427,8 @@ class SyncHub:
                     return E_SEND
             link.last_error = ''                     # sent: an old error is gone (B2)
             self._audit('offer', partner, n=len(records), parts=len(parts))
-            self._keep_cursor(lambda: self.state.set_offered(partner, rev_to, now=int(self._clock())))
+            if not self._keep_cursor(lambda: self.state.set_offered(partner, rev_to, now=int(self._clock()))):
+                return E_OFFER_UNSAVED                  # sent: a warning, no failure (R65 hunt H2)
             return ''
 
     def _offer_part(self, partner: str, link: _Link, msg: uds1.Message):

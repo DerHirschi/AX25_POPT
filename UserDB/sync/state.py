@@ -106,6 +106,12 @@ class SyncState:
             self._save()
         return True
 
+    def last_full(self, partner: str) -> int:
+        """ when the last full fetch of the partner was applied, unix seconds, 0 = never (the rate brake after a
+            restart) """
+        with self._lock:
+            return self._partners.get(str(partner).upper(), {}).get('last_full', 0)
+
     def times(self, partner: str) -> dict:
         """ {last_fetch, last_offer}: unix seconds, 0 = never (partner list, L1) """
         with self._lock:
