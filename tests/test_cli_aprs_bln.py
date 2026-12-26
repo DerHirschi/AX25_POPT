@@ -113,7 +113,7 @@ class TestAbtx(unittest.TestCase):
         self.assertEqual(aprs.bln.calls[-1][2:4], ('2', 'CLUB'))
         self.assertIn('stopped', run(c, 'cmd_abtx', 'STOP', '3'))
         self.assertIn('stop the line first', run(c, 'cmd_abtx', 'DEL', '3'))
-        self.assertIn('refused', run(c, 'cmd_abtx', 'BLN10', 'x'))
+        self.assertIn('needs a letter', run(c, 'cmd_abtx', 'BLN10', 'x'))   # A9: the reason, not only 'refused'
         self.assertIn('Syntax', run(c, 'cmd_abtx', '3'))
         run(c, 'cmd_abtx', '3', 'Hello', '/H\u00b2')            # no ValueError: '/H²' stays text
         self.assertEqual(aprs.bln.calls[-1][4], 'Hello /H\u00b2')
@@ -201,6 +201,36 @@ class TestHelpPerRole(unittest.TestCase):
                     self.assertEqual(H.shelp_names(c) & ours, exp)
                     for cmd in ours - exp:                  # counter-check: HELP <cmd> gives no page
                         self.assertNotIn('ABTX [', H.ask(c, 'cmd_help', cmd))
+
+
+class TestWrongIdA9(unittest.TestCase):
+    """ SPEC_CODE_ABGLEICH_R66 A9 (spec 6.2): a wrong id gives its reason, nothing reaches the core """
+    def test_each_parse_id_error_has_its_reason(self):
+        c, aprs = make()
+        for word, want in (('BLN10', 'a group needs a letter'), ('!', 'invalid id'), ('AB', 'a group only after a digit id'),
+                           ('210', 'a group needs a letter'), ('{', 'invalid id')):
+            with self.subTest(word=word):
+                out = run(c, 'cmd_abtx', word, 'x')
+                self.assertIn(want, out)
+                self.assertNotIn('refused', out)
+                self.assertTrue(all(len(r) <= 79 for r in out.split('\r')))
+        for word in ('STOP', 'DEL'):
+            self.assertIn('invalid id', run(c, 'cmd_abtx', word, '!'))
+        self.assertEqual(aprs.bln.calls, [])
+
+    def test_every_reason_of_the_rules_is_mapped(self):
+        """ counter-check: every fixed BlnError text of parse_id and aprs_bln_users has a CLI reason """
+        import ast
+        import inspect
+        from ax25aprs import aprs_bln_tx, aprs_bln_users
+        texts = {n.args[0].value for n in ast.walk(ast.parse(inspect.getsource(aprs_bln_tx.parse_id)))
+                 if isinstance(n, ast.Call) and getattr(n.func, 'id', '') == 'BlnError'}
+        texts |= {v for k, v in vars(aprs_bln_users).items() if k.startswith('R_') and k != 'R_TEXT'}
+        self.assertTrue(texts)
+        for text in sorted(texts):
+            with self.subTest(text=text):
+                self.assertNotEqual(mod._reason(text), 'refused')
+        self.assertEqual(mod._reason('something new'), 'refused')     # unknown: no internal text leaks
 
 
 class TestWrapA3(unittest.TestCase):

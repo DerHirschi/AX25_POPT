@@ -39,6 +39,10 @@ _REASONS = {
     'limit station': 'limit reached: the station has 6 active user lines',
     'no line': 'no such line of yours',
     'active': 'stop the line first',
+    # parse_id (A9): a wrong id names the rule, not only 'refused'
+    'invalid id': 'invalid id: 0-9 or A-Z, a group only after a digit (2CLUB)',
+    'group only after a digit id': 'a group only after a digit id (2CLUB)',
+    'group needs a letter': 'a group needs a letter (2CLUB)',
 }
 
 
