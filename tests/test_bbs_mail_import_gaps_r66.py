@@ -96,6 +96,10 @@ class TestWholeFileKept(Base):
         self.assertEqual(topic, 'IMPORT ERROR')
         self.assertIn('WHOLE file is kept', text)
         self.assertIn('1 mail(s) of it are stored already', text)
+        # BBS-149 (spec M1): put back while PoPT runs they are left out; by hand only after a restart
+        self.assertIn('Put back while PoPT runs, they are left out by themselves', text)
+        self.assertIn('after a restart of PoPT remove them by hand', text)
+        self.assertNotIn('remove them before you put it back', text)
         self.assertIn("Stored: MID 41 MD6USR 'Erste'", text)
         self.assertNotIn('put the file back to import the rest', text)
         kept = [n for n in os.listdir(self.dir) if '.failed-' in n]

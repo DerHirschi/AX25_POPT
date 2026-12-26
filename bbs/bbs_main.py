@@ -1980,9 +1980,11 @@ class BBS:
             if taken.failed_file and taken.whole:
                 # R66 B12 (spec 4.3): the '.failed' could not be written, the whole file is kept - the stored mails
                 # are in it too; put back, they are left out (BID, or as stored from this file while PoPT runs)
+                # BBS-149 (spec M1): put back while PoPT runs, the stored ones are left out by themselves; only after
+                # a restart they have to be removed by hand
                 text += (f"{taken.failed} mail(s) not stored; the WHOLE file is kept: {taken.failed_file}\r"
-                         f"{len(taken.mails)} mail(s) of it are stored already, remove them before you put it "
-                         f"back:\r")
+                         f"{len(taken.mails)} mail(s) of it are stored already. Put back while PoPT runs, "
+                         f"they are left out by themselves; after a restart of PoPT remove them by hand first:\r")
                 text += ''.join(f"Stored: MID {mail['mid']} {mail.get('receiver', '')} "
                                 f"'{str(mail.get('subject', ''))[:30]}'\r" for mail in taken.mails)
                 text += ''.join(f"Refused: {why}\r" for why in refused)
