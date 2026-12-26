@@ -67,6 +67,38 @@ class TestLinkEndWithAFailingStep(unittest.TestCase):
     def test_protocol_log_fails(self):
         self.check('FT log', (aft, 'trace_end'))
 
+    def test_all_steps_fail_at_once(self):
+        """ close_file, FT log, statistics and history fail together: link end, gate freed once, done """
+        err = OSError(28, 'No space left on device')
+        for side in ('rx', 'tx'):
+            with self.subTest(side=side), ft_env(self.rx_dir):
+                lb = self.running()
+                ft = (lb.rx if side == 'rx' else lb.tx).ft_obj
+                gate = mock.Mock()
+                ft.end_hook = gate
+                conn = mock.Mock()
+                conn.ft_obj, conn.ft_queue = ft, []
+                proto = ft.class_protocol
+                with mock.patch.object(ft_history, 'record', side_effect=err), \
+                        mock.patch.object(aft, 'trace_end', side_effect=err), \
+                        mock.patch.object(type(proto), 'close_file', side_effect=err):
+                    AX25Conn.end_connection(conn)
+                self.assertTrue(conn.link_disco.called)
+                self.assertIsNone(conn.ft_obj)
+                self.assertEqual(gate.call_count, 1)
+                self.assertTrue(ft.done, 'a second end would run all again')
+
+    def test_gate_hook_itself_fails(self):
+        """ the release hook raises: the link still ends """
+        with ft_env(self.rx_dir):
+            lb = self.running()
+            ft = lb.rx.ft_obj
+            ft.end_hook = mock.Mock(side_effect=RuntimeError('udb'))
+            conn = mock.Mock()
+            conn.ft_obj, conn.ft_queue = ft, []
+            AX25Conn.end_connection(conn)
+        self.assertTrue(conn.link_disco.called)
+
     def test_baseline_gate_freed(self):
         """ counter-check of the probe: without a failing step the gate is freed once """
         with ft_env(self.rx_dir):
