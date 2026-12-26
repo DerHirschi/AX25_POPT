@@ -194,9 +194,10 @@ class T04T20NetChecks(unittest.TestCase):
                     queries.run_query(self.core, 'net', 'admin', name, {}, client=cid)
 
     def test_t04_local_only_never_over_the_net(self):
-        """ §8: local_only commands and queries are refused for 'net' even for admin (also over loopback: the
-            origin is fixed 'net'); every name with a LOCAL_ONLY_PREFIXES prefix is local_only """
-        cid = self.client('admin')
+        """ §8: local_only commands and queries are refused for 'net' below admin (also over loopback: the
+            origin is fixed 'net'); every name with a LOCAL_ONLY_PREFIXES prefix is local_only. A network admin:
+            S4 core_only (core/ui_port/net_admin.py, tests/test_ui_port_net_admin_r69.py) """
+        cid = self.client('operator')
         prefixes = tuple(getattr(commands, 'LOCAL_ONLY_PREFIXES', ()))
         self.assertTrue(prefixes)
         seen = 0
@@ -207,8 +208,8 @@ class T04T20NetChecks(unittest.TestCase):
                 seen += 1
                 with self.subTest(command=name):
                     with self.assertRaises(commands.CommandRefused) as cm:
-                        commands.check('net', 'admin', name, {})
-                    self.assertIn('local', str(cm.exception))
+                        commands.check('net', 'operator', name, {})
+                    self.assertRegex(str(cm.exception), 'local|needs role')
         for name, q in sorted(queries.QUERIES.items()):
             if name.startswith(prefixes):
                 self.assertTrue(q.local_only, f'{name}: prefix but not local_only (query)')
@@ -216,8 +217,8 @@ class T04T20NetChecks(unittest.TestCase):
                 seen += 1
                 with self.subTest(query=name):
                     with self.assertRaises(queries.QueryRefused) as cm:
-                        queries.run_query(self.core, 'net', 'admin', name, {}, client=cid)
-                    self.assertIn('local', str(cm.exception))        # refused for local_only, not for anything else
+                        queries.run_query(self.core, 'net', 'operator', name, {}, client=cid)
+                    self.assertRegex(str(cm.exception), 'local|needs role')     # local_only or its role
         self.assertGreater(seen, 0)
 
     def test_t04_role_too_low_for_queries(self):

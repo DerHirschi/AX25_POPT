@@ -225,13 +225,13 @@ class TestRegistration(unittest.TestCase):
         for args in ({'on': False}, {'on': True}):
             with self.assertRaises(CommandRefused):
                 NetSession(core, 'operator').call('security.remote_lock_set', **args)
-        with self.assertRaises(CommandRefused):     # S4 core_only: off only at the core (on from afar: net_admin)
-            NetSession(core, 'admin').call('security.remote_lock_set', on=False)
             with self.assertRaises(CommandRefused):
                 LocalClient(core, role='operator').call('security.remote_lock_set', **args)
+        with self.assertRaises(CommandRefused):     # S4 core_only: off only at the core (on from afar: net_admin)
+            NetSession(core, 'admin').call('security.remote_lock_set', on=False)
         for mode in ('allow', 'reject'):
-            with self.assertRaises(CommandRefused):
-                NetSession(core, 'admin').call('security.incoming_set', mode=mode)
+            with self.assertRaises(CommandRefused):     # a network admin: net_admin.py (S4 core_only)
+                NetSession(core, 'operator').call('security.incoming_set', mode=mode)
             with self.assertRaises(CommandRefused):
                 LocalClient(core, role='operator').call('security.incoming_set', mode=mode)
         with self.assertRaises(QueryRefused):

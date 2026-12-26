@@ -32,6 +32,7 @@ LOCAL_TEXT = 'only from the local user interface'
 
 # whole names that never run for a network client, whatever the role (SKIZZE §4)
 CORE_ONLY = frozenset({
+    'notify.popup_take',                # takes the popups of the core's window (full addresses): theirs alone
 })
 
 # shell, computer, files and programs of the core's computer (SKIZZE §2.2 gui.remote_system, N173 F2)
