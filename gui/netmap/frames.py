@@ -42,15 +42,16 @@ def _fmt_time(ts) -> str:
 
 class _NetFrame(ttk.Frame):
     """ asking, ticking and the status line of the three frames """
-    QUERY = ''
-    VERSION = 'net.version'
+    WATCH_VERSION = True            # net.version: asked again when the core's sources changed
 
     def __init__(self, master, root_win):
         super().__init__(master)
         self._root_win = root_win          # ui_access finds the main window (client, collector) over this
         self._ticket = 0
         self._asked_at = 0.0
-        self._version = None
+        self._version = None               # the last net.version seen (a fingerprint, compared as a whole)
+        self._version_ticket = 0
+        self._stale = False                # a new version came: a new picture as soon as MIN_ASK_S allows
         self._after = None
         self._alive = True
         self.answer = None                 # the last answer (kept over a refusal)
@@ -74,27 +75,26 @@ class _NetFrame(ttk.Frame):
         if not self._alive:
             return
         try:
-            if self.VERSION and self.winfo_viewable():
-                version = ui_access.snapshot_version(self, self.VERSION)
-                if version and version != self._version:
-                    self.ask()
+            if self._stale:
+                self.ask()
+            if self.WATCH_VERSION and not self._version_ticket and self.winfo_viewable():
+                self._version_ticket = ui_access.core_query_async(self, 'net.version', self._version_done)
             self._after = self.after(TICK_MS, self._tick)
         except tk.TclError:
             pass                            # the window is going
 
     def ask(self, force: bool = False):
-        if self._ticket or not self.QUERY:
+        if self._ticket:
             return
         now = time.monotonic()
         if not force and now - self._asked_at < MIN_ASK_S:
             return
         self._asked_at = now
-        version = ui_access.snapshot_version(self, self.VERSION) if self.VERSION else None
-        self._ticket = ui_access.core_query_async(self, self.QUERY, self._done, **self.query_args())
+        self._ticket = self.send(self._done, self.query_args())
+        self._stale = False
         if not self._ticket:
             self.set_status(self.s('nm_no_core'))
             return
-        self._version = version
         if self.answer is None:
             self.set_status(self.s('nm_waiting'))
 
@@ -110,6 +110,24 @@ class _NetFrame(ttk.Frame):
             self.answered(value)
         except tk.TclError:
             pass                            # the window is going
+
+    def _version_done(self, ok, _error='', value=None):
+        """ net.version, a fingerprint of the core's sources, asked without waiting in each tick (R70: no
+            snapshot_version outside ui_access, test_gui_snap_versions_s34a): a new one asks for a new picture;
+            the first only remembers it (the picture was asked when the frame was shown) """
+        self._version_ticket = 0
+        if not self._alive or not ok or value is None:
+            return
+        if self._version is None:
+            self._version = value
+        elif value != self._version:
+            self._version = value
+            self._stale = True
+            self.ask()
+
+    def send(self, done, args: dict) -> int:
+        """ the frame's slow query over core_query_async (the name in the call: test_gui_slow_query_async) """
+        raise NotImplementedError
 
     def answered(self, value):
         raise NotImplementedError
@@ -128,9 +146,10 @@ class _NetFrame(ttk.Frame):
             except tk.TclError:
                 pass
             self._after = None
-        if self._ticket:
-            ui_access.core_query_cancel(self, self._ticket)
-            self._ticket = 0
+        for ticket in (self._ticket, self._version_ticket):
+            if ticket:
+                ui_access.core_query_cancel(self, ticket)
+        self._ticket = self._version_ticket = 0
         ui_access.core_queries_forget(self)
         super().destroy()
 
@@ -156,7 +175,9 @@ GRAPH_ARGS = {'since_h': SINCE_H, 'port_id': -1, 'layers': ['ax25', 'onward', 'l
 
 
 class LagebildFrame(_NetFrame):
-    QUERY = 'net.graph'
+    def send(self, done, args: dict) -> int:
+        return ui_access.core_query_async(self, 'net.graph', done, **args)
+
     VIEWS = ('all', 'ax25', 'netrom', 'live')
     MODES = ('schema', 'map', 'list')
     COMPACT_MODES = ('schema', 'list')       # the MH window has its own map below the tabs
@@ -346,7 +367,9 @@ class NetromFrame(_NetFrame):
     """ N177.2, spec 6: the NET/ROM network - which nodes lie toward a target or area (positions of net.graph),
     and the core's chain of hand connects to one of them (net.nr_route). Nothing is sent: 'copy' puts the chain
     on the clipboard; the NRR check (routing.trace, spec 6.6) only on its button """
-    QUERY = 'net.graph'
+    def send(self, done, args: dict) -> int:
+        return ui_access.core_query_async(self, 'net.graph', done, **args)
+
 
     def __init__(self, master, root_win):
         super().__init__(master, root_win)
@@ -514,8 +537,10 @@ class NetromFrame(_NetFrame):
 
 class FwdFrame(_NetFrame):
     """ the BBS forward network (bbs.fwd_net, BBS sketch 4): schema of the boxes and edges, the partner list """
-    QUERY = 'bbs.fwd_net'
-    VERSION = ''                    # no version snapshot: asked when shown, on reload and on new days
+    WATCH_VERSION = False           # no version snapshot: asked when shown, on reload and on new days
+
+    def send(self, done, args: dict) -> int:
+        return ui_access.core_query_async(self, 'bbs.fwd_net', done, **args)
 
     def __init__(self, master, root_win):
         super().__init__(master, root_win)

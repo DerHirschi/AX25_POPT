@@ -10,7 +10,6 @@ from cfg.logger_config import logger
 NET_LAGEBILD, NET_NETROM, NET_FWD = 'net_lagebild', 'net_netrom', 'net_fwd'
 NET_AREAS = ((NET_LAGEBILD, 'nm_nav_lagebild', 'LagebildFrame'), (NET_NETROM, 'nm_nav_netrom', 'NetromFrame'),
              (NET_FWD, 'nm_nav_fwd', 'FwdFrame'))
-QUERY_OF = {NET_LAGEBILD: 'net.graph', NET_NETROM: 'net.graph', NET_FWD: 'bbs.fwd_net'}
 AUDIT_WIN_KEY = 'route_audit'
 
 
@@ -22,8 +21,11 @@ def frame_class(area: str):
 
 def available(area: str) -> bool:
     from gui.guiMain.ui_access import has_query
-    query = QUERY_OF.get(area)
-    return bool(query) and has_query(query)
+    if area in (NET_LAGEBILD, NET_NETROM):
+        return has_query('net.graph')
+    if area == NET_FWD:
+        return has_query('bbs.fwd_net')
+    return False
 
 
 def open_in_route_audit(root_win, area: str, call: str = ''):

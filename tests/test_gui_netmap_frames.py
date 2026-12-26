@@ -191,15 +191,34 @@ class TestLagebild(Base):
         with assert_no_logs(self, 'PoPT', 'WARNING'):
             done(True, '', frozen(GRAPH))           # late answer: nothing happens
 
+    def graphs(self):
+        return self.client.names().count('net.graph')
+
     def test_new_version_asks_again_but_not_too_often(self):
+        # R70: net.version is asked without waiting in the tick (no snapshot_version outside ui_access)
         from gui.netmap import frames
         self.loaded()
-        self.client.version = 2
-        self.f.ask()                                 # within MIN_ASK_S: not yet
-        self.assertEqual(self.client.names(), ['net.graph'])
+        self.f.winfo_viewable = lambda: 1                    # the test root is withdrawn
+        self.f._tick()
+        self.client.answer('net.version', {'n_mh': 3})       # the first: only remembered
+        self.assertEqual(self.graphs(), 1)
+        self.f._tick()
+        self.client.answer('net.version', {'n_mh': 3})       # the same: nothing
+        self.assertEqual(self.graphs(), 1)
+        self.f._tick()
+        self.client.answer('net.version', {'n_mh': 4})       # new, but within MIN_ASK_S: not yet
+        self.assertEqual(self.graphs(), 1)
         self.f._asked_at -= frames.MIN_ASK_S + 1
-        self.f.ask()
-        self.assertEqual(self.client.names(), ['net.graph', 'net.graph'])
+        self.f._tick()                                       # the change is not lost: asked in the next tick
+        self.assertEqual(self.graphs(), 2)
+        self.assertEqual(self.client.waits, [])
+
+    def test_counter_check_version_asked_once_at_a_time(self):
+        self.loaded()
+        self.f.winfo_viewable = lambda: 1
+        self.f._tick()
+        self.f._tick()                                       # no answer yet: not asked again
+        self.assertEqual(self.client.names().count('net.version'), 1)
 
 
 class TestCounterChecks(Base):
