@@ -2,14 +2,16 @@
 PRIO 101 Netz-Lagebild (SKIZZE_PRIO101.md, N177): the three frames of the building block - each fits into its own
 window, the MH tab Netplan and the route audit (one navigation entry each).
 
-    LagebildFrame(master, root_win, compact=False)   net.graph + livepath.edges, views all/AX.25/NET/ROM/live,
-                                                     Schema / Liste (Karte: own commit), route search net.route
-    NetromFrame(master, root_win)                    NET/ROM only: nodes toward a target or area, connect chain
-                                                     by hand (text, nothing is sent)
+    LagebildFrame(master, root_win, compact=False)   net.graph, views all/AX.25/NET/ROM/live (the live edge list
+                                                     as layer live), Schema / Liste (Karte: own commit), route
+                                                     search net.route; NET/ROM only for comparison, off by default
+    NetromFrame(master, root_win)                    NET/ROM: nodes toward a target or area, the core's chain of
+                                                     hand connects net.nr_route, NRR check on a click only
     FwdFrame(master, root_win)                       BBS forward network bbs.fwd_net
 
-Data only over query_async (no wait in the Tk thread): a frame asks when shown and again when net.version (or
-livepath.edges) has a new version, at most every MIN_ASK_S; an answer comes as done() in a later collector round.
+Data only over query_async (no wait in the Tk thread): a frame asks when shown and again when net.version has a
+new version, at most every MIN_ASK_S (the FWD frame: when shown, on reload and on new days); an answer comes as
+done() in a later collector round.
 A refusal or no core: the status line says so, the last picture stays. Each frame is the owner of its queries
 (ui_access.core_queries_forget on destroy). Tk thread only.
 """
@@ -71,7 +73,7 @@ class _NetFrame(ttk.Frame):
         if not self._alive:
             return
         try:
-            if self.winfo_viewable():
+            if self.VERSION and self.winfo_viewable():
                 version = ui_access.snapshot_version(self, self.VERSION)
                 if version and version != self._version:
                     self.ask()
@@ -86,7 +88,7 @@ class _NetFrame(ttk.Frame):
         if not force and now - self._asked_at < MIN_ASK_S:
             return
         self._asked_at = now
-        version = ui_access.snapshot_version(self, self.VERSION)
+        version = ui_access.snapshot_version(self, self.VERSION) if self.VERSION else None
         self._ticket = ui_access.core_query_async(self, self.QUERY, self._done, **self.query_args())
         if not self._ticket:
             self.set_status(self.s('nm_no_core'))
@@ -148,6 +150,10 @@ def _fill(tree, rows):
         tree.insert('', tk.END, iid=str(i), values=row)
 
 
+GRAPH_ARGS = {'since_h': SINCE_H, 'port_id': -1, 'layers': ['ax25', 'onward', 'live', 'netrom']}
+# the same arguments in both frames: the core keeps one built graph per argument set (spec 7, GRAPH_CACHE_MAX)
+
+
 class LagebildFrame(_NetFrame):
     QUERY = 'net.graph'
     VIEWS = ('all', 'ax25', 'netrom', 'live')
@@ -158,8 +164,6 @@ class LagebildFrame(_NetFrame):
         s = self.s
         self._compact = compact
         self.graph = model.Graph()
-        self.live = []                       # Edge of livepath.edges
-        self._live_version = None
         self._route = None                   # RouteResult of the last search
         self._route_ticket = 0
         self.view = None
@@ -175,11 +179,11 @@ class LagebildFrame(_NetFrame):
             ttk.Radiobutton(bar, text=s('nm_mode_' + name), value=name, variable=self.mode_var, style='Toolbutton',
                             command=self._mode).pack(side=tk.LEFT)
         self.uncertain_var = tk.BooleanVar(self, value=True)
-        self.bbs_var = tk.BooleanVar(self, value=False)
+        self.netrom_var = tk.BooleanVar(self, value=False)      # spec 1.4: NET/ROM off by default, for comparison
         if not compact:
             ttk.Checkbutton(bar, text=s('nm_uncertain'), variable=self.uncertain_var,
                             command=self.redraw).pack(side=tk.LEFT, padx=(8, 0))
-            ttk.Checkbutton(bar, text=s('nm_layer_bbs'), variable=self.bbs_var,
+            ttk.Checkbutton(bar, text=s('nm_layer_netrom'), variable=self.netrom_var,
                             command=self.redraw).pack(side=tk.LEFT, padx=(4, 0))
         ttk.Button(bar, text=s('nm_reload'), command=lambda: self.ask(force=True)).pack(side=tk.RIGHT)
         find = ttk.Frame(self)
@@ -206,64 +210,36 @@ class LagebildFrame(_NetFrame):
         self._mode()
 
     def _legend_text(self) -> str:
-        return '  '.join(self.s(key) for _what, key in styles.LEGEND)
+        """ two lines - the layers, then the certainties (one line was too wide at 1280 px in RU/UA, +10 % fonts) """
+        layers = '  '.join(self.s(key) for what, key in styles.LEGEND if what in styles.LAYERS and what != 'bbs')
+        certs = '  '.join(self.s(key) for what, key in styles.LEGEND if what not in styles.LAYERS)
+        return layers + '\n' + certs
 
     # ---------------------------------------------------------------- data
     def query_args(self) -> dict:
-        return {'since_h': SINCE_H, 'port_id': -1}
+        return dict(GRAPH_ARGS)
 
     def answered(self, value):
         self.graph = model.parse_graph(value)
         self.redraw()
 
-    def _tick(self):
-        if self._alive and self.view_var.get() == 'live':
-            self._ask_live()
-        super()._tick()
-
-    def _ask_live(self):
-        version = ui_access.snapshot_version(self, 'livepath.edges')
-        if version and version == self._live_version:
-            return
-
-        def done(ok, _error, value):
-            if ok and self._alive:
-                self.live = model.parse_live_edges(value)
-                self._live_version = version
-                if self.view_var.get() == 'live':
-                    self.redraw()
-        ui_access.core_query_async(self, 'livepath.edges', done)
-
     def flt(self) -> model.ViewFilter:
-        layers = set(styles.DEFAULT_LAYERS) | {'netrom_route'} if self.view_var.get() == 'netrom' \
-            else set(styles.DEFAULT_LAYERS)
-        if self.bbs_var.get():
-            layers.add('bbs')
+        layers = set(styles.DEFAULT_LAYERS)
+        if self.netrom_var.get():
+            layers |= set(model.NETROM_KINDS)
         return model.ViewFilter(view=self.view_var.get(), layers=frozenset(layers),
                                 show_uncertain=self.uncertain_var.get(),
                                 max_nodes=60 if self._compact else model.MAX_NODES)
 
-    def current_graph(self) -> model.Graph:
-        if self.view_var.get() != 'live':
-            return self.graph
-        g = model.Graph(stations=dict(self.graph.stations), edges=list(self.live))
-        for e in self.live:
-            for call in (e.a, e.b):
-                g.stations.setdefault(call, model.Station(call))
-        return g
-
     def redraw(self):
-        if self.view_var.get() == 'live':
-            self._ask_live()
-        graph = self.current_graph()
-        self.view = model.build_view(graph, self.flt())
+        self.view = model.build_view(self.graph, self.flt())
         self.schema.show(self.view, marked=self._marked())
         _fill(self.list, [(call, st.alias, st.typ, '-' if self.view.rings.get(call) is None
                            else self.view.rings[call], _fmt_time(st.last),
                            ('≈' if st.approx else '✓') if st.has_pos else '-')
                           for call, st in self.view.stations.items()])
         text = self.s('nm_status').format(n=len(self.view.stations), e=len(self.view.edges),
-                                          t=_fmt_time(graph.built or self.graph.built))
+                                          t=_fmt_time(self.graph.built))
         if self.view.cut:
             text += ' · ' + self.s('nm_cut').format(n=self.view.cut)
         if self.graph.truncated:
@@ -275,7 +251,7 @@ class LagebildFrame(_NetFrame):
             return set()
         return {(h.a, h.b) for h in self._route.paths[0].hops}
 
-    # ---------------------------------------------------------------- route search
+    # ---------------------------------------------------------------- route search (net.route, spec 5)
     def find_route(self):
         dest = model.norm_call(self.dest_var.get())
         if not dest or self._route_ticket:
@@ -289,7 +265,7 @@ class LagebildFrame(_NetFrame):
                 self.route_lbl.configure(text=self.s('nm_refused').format(error=error or '-'))
                 return
             self.show_route(model.parse_route(value, dest))
-        self._route_ticket = ui_access.core_query_async(self, 'net.route', done, dest=dest, mode='best',
+        self._route_ticket = ui_access.core_query_async(self, 'net.route', done, dest=dest, mode='all',
                                                         since_h=SINCE_H, max_hops=12)
         self.route_lbl.configure(text=self.s('nm_waiting') if self._route_ticket else self.s('nm_no_core'))
 
@@ -297,8 +273,9 @@ class LagebildFrame(_NetFrame):
         self._route = result
         if not result.paths:
             text = self.s('nm_no_route').format(dest=result.dest)
-            if result.nearest:
-                text += ' · ' + self.s('nm_nearest').format(call=result.nearest)
+            if result.nearest_reason:
+                text += ' · ' + self.s('nm_reason_' + result.nearest_reason) \
+                    if 'nm_reason_' + result.nearest_reason in REASONS else ''
         else:
             path = result.paths[0]
             text = self.s('nm_path').format(n=len(path.hops), u=path.uncertain) + ':  ' + model.connect_hint(path)
@@ -322,16 +299,36 @@ class LagebildFrame(_NetFrame):
             self.dest_var.set(self.list.item(sel[0], 'values')[0])
 
 
+# reasons of a search without result (spec 5.3, 6.4) and of a chain link (spec 6.2) that have a text
+REASONS = frozenset('nm_reason_' + r for r in ('no_route', 'not_in_table', 'limit', 'no_start', 'no_dest',
+                                                'nr_link_up', 'nodes_heard', 'nr_reported', 'nrr_way', 'live_seen',
+                                                'live_text'))
+
+
+def _args_text(args: dict) -> str:
+    """ the arguments of a link reason as plain 'name value' pairs (times as clock time) """
+    out = []
+    for key in sorted(args):
+        value = args[key]
+        if key == 'last':
+            value = _fmt_time(value)
+        out.append(f'{key} {value}')
+    return ', '.join(out)
+
+
 class NetromFrame(_NetFrame):
-    """ N177.2: the NET/ROM network only - which nodes lie toward a target or area, and the chain of node connects
-    to get there by hand. Nothing is sent: 'copy' puts the chain on the clipboard """
+    """ N177.2, spec 6: the NET/ROM network - which nodes lie toward a target or area (positions of net.graph),
+    and the core's chain of hand connects to one of them (net.nr_route). Nothing is sent: 'copy' puts the chain
+    on the clipboard; the NRR check (routing.trace, spec 6.6) only on its button """
     QUERY = 'net.graph'
 
     def __init__(self, master, root_win):
         super().__init__(master, root_win)
         s = self.s
         self.graph = model.Graph()
-        self.chain = []
+        self.result = None                  # NrResult of the last chain search
+        self.chain = None                   # NrChain shown
+        self._nr_ticket = 0
         bar = ttk.Frame(self)
         bar.pack(fill=tk.X, padx=2, pady=2)
         ttk.Label(bar, text=s('nm_nr_target')).pack(side=tk.LEFT)
@@ -352,64 +349,122 @@ class NetromFrame(_NetFrame):
         self.nodes.bind('<<TreeviewSelect>>', self._node_selected)
         pane.add(left, weight=1)
         right = ttk.LabelFrame(pane, text=s('nm_nr_chain'))
-        self.links = _tree(right, [('cmd', s('nm_nr_cmd'), 110), ('quality', s('nm_c_quality'), 60, tk.E),
-                                   ('cert', s('nm_c_cert'), 90), ('last', s('nm_c_last'), 100)])
+        top = ttk.Frame(right)
+        top.pack(fill=tk.X)
+        self.chain_var = tk.StringVar(self)
+        self.chain_box = ttk.Combobox(top, textvariable=self.chain_var, state='readonly', width=22)
+        self.chain_box.pack(side=tk.LEFT)
+        self.chain_box.bind('<<ComboboxSelected>>', lambda _e: self.show_chain(self.chain_box.current()))
+        self.nrr_btn = ttk.Button(top, text=s('nm_nr_nrr'), command=self.nrr_check, state='disabled')
+        self.nrr_btn.pack(side=tk.RIGHT)
+        self.links = _tree(right, [('cmd', s('nm_nr_cmd'), 100), ('alias', s('nm_c_alias'), 60),
+                                   ('cert', s('nm_c_cert'), 80), ('reason', s('nm_c_reason'), 200)])
         self.links.pack(fill=tk.BOTH, expand=True)
         row = ttk.Frame(right)
         row.pack(fill=tk.X)
         ttk.Button(row, text=s('nm_nr_copy'), command=self.copy).pack(side=tk.LEFT)
         self.chain_lbl = ttk.Label(row, text='', anchor=tk.W)
         self.chain_lbl.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=4)
-        pane.add(right, weight=1)
+        pane.add(right, weight=2)
 
     def query_args(self) -> dict:
-        return {'since_h': SINCE_H, 'port_id': -1, 'layers': ['netrom_link', 'netrom_route']}
+        return dict(GRAPH_ARGS)
 
     def answered(self, value):
         self.graph = model.parse_graph(value)
         nodes = model.netrom_nodes(self.graph)
         self.set_status(self.s('nm_nr_status').format(n=len(nodes), t=_fmt_time(self.graph.built)))
-        if self.target_var.get().strip():
-            self.find()
-
-    def own(self) -> str:
-        calls = self.graph.own_calls()
-        return calls[0] if calls else ''
 
     def find(self):
+        """ an area (locator) gives the nearest known nodes, the first is searched; a call or alias is searched
+        as it is (the core resolves an alias, spec 6.3) """
         text = self.target_var.get().strip()
         if not text:
             return
-        hops = model.hops_from(self.graph.own_calls(), [e for e in self.graph.edges if e.layer == 'netrom_link'])
+        hops = model.hops_from(self.graph.own_calls(),
+                               [e for e in self.graph.edges if e.layer in model.NETROM_KINDS])
         call = model.norm_call(text)
-        if call in model.netrom_nodes(self.graph):
-            rows = [(call, 0.0)]
-        else:
-            rows = model.nearest_nodes(self.graph, model.area_point(text, self.graph))
-        _fill(self.nodes, [(c, self.graph.stations[c].alias, km, hops.get(c, '-')) for c, km in rows])
-        if rows:
-            self.nodes.selection_set('0')
-            self.show_chain(rows[0][0])
-        else:
-            self.show_chain('')
+        point = None if call in self.graph.stations else model.area_point(text, self.graph)
+        rows = model.nearest_nodes(self.graph, point) if point is not None else []
+        if not rows:
+            rows = [(call, '-')]
+        _fill(self.nodes, [(c, getattr(self.graph.stations.get(c), 'alias', ''), km, hops.get(c, '-'))
+                           for c, km in rows])
+        self.nodes.selection_set('0')
+        self.search(rows[0][0])
 
     def _node_selected(self, _event=None):
         sel = self.nodes.selection()
         if sel:
-            self.show_chain(self.nodes.item(sel[0], 'values')[0])
+            dest = self.nodes.item(sel[0], 'values')[0]
+            if not self.result or dest not in (self.result.dest, self.result.resolved):
+                self.search(dest)
 
-    def show_chain(self, dest: str):
-        self.chain = model.netrom_chain(self.graph, self.own(), dest) if dest else []
-        cmds = model.chain_commands(self.chain)
-        _fill(self.links, [(cmd, '-' if e.quality is None else e.quality, self.s('nm_cert_' + e.cert),
-                            _fmt_time(e.last)) for cmd, e in zip(cmds, self.chain)])
-        if dest and not self.chain:
-            self.chain_lbl.configure(text=self.s('nm_nr_no_chain').format(dest=dest))
-        else:
-            self.chain_lbl.configure(text=' → '.join(cmds))
+    def search(self, dest: str):
+        if self._nr_ticket:
+            return
+
+        def done(ok, error, value):
+            self._nr_ticket = 0
+            if not self._alive:
+                return
+            if not ok:
+                self.chain_lbl.configure(text=self.s('nm_refused').format(error=error or '-'))
+                return
+            self.show_result(model.parse_nr_route(value, dest))
+        self._nr_ticket = ui_access.core_query_async(self, 'net.nr_route', done, dest=dest, mode='all',
+                                                     since_h=SINCE_H, max_links=8)
+        self.chain_lbl.configure(text=self.s('nm_waiting') if self._nr_ticket else self.s('nm_no_core'))
+
+    def show_result(self, result: model.NrResult):
+        self.result = result
+        self.chain_box.configure(values=[self.s('nm_nr_chain_n').format(i=i + 1, mode=c.mode or '-',
+                                                                           n=len(c.links))
+                                         for i, c in enumerate(result.chains)])
+        self.nrr_btn.configure(state='normal' if result.nrr_possible and result.nrr_node else 'disabled')
+        if result.ambiguous:
+            _fill(self.nodes, [(c, getattr(self.graph.stations.get(c), 'alias', ''), '-', '-')
+                               for c in result.ambiguous])
+            self.chain_var.set('')
+            _fill(self.links, [])
+            self.chain = None
+            self.chain_lbl.configure(text=self.s('nm_nr_ambiguous').format(dest=result.dest,
+                                                                          calls=', '.join(result.ambiguous)))
+            return
+        if not result.chains:
+            self.chain_var.set('')
+            _fill(self.links, [])
+            self.chain = None
+            text = self.s('nm_nr_no_chain').format(dest=result.resolved or result.dest)
+            key = 'nm_reason_' + result.nearest_reason
+            if key in REASONS:
+                text += ' · ' + self.s(key)
+            if result.nearest:
+                text += ' · ' + self.s('nm_nearest').format(call=result.nearest)
+            self.chain_lbl.configure(text=text)
+            return
+        self.chain_box.current(0)
+        self.show_chain(0)
+
+    def show_chain(self, index: int):
+        if self.result is None or not 0 <= index < len(self.result.chains):
+            return
+        self.chain = self.result.chains[index]
+        rows = []
+        for link in self.chain.links:
+            key = 'nm_reason_' + link.reason
+            reason = self.s(key) if key in REASONS else link.reason
+            if link.args:
+                reason += ' (' + _args_text(link.args) + ')'
+            rows.append((link.connect, link.alias, self.s('nm_cert_' + link.cert), reason))
+        _fill(self.links, rows)
+        text = ' → '.join(self.chain.steps)
+        if self.chain.uncertain:
+            text += '  ' + self.s('nm_nr_has_uncertain')
+        self.chain_lbl.configure(text=text)
 
     def chain_text(self) -> str:
-        return '\n'.join(model.chain_commands(self.chain))
+        return '\n'.join(self.chain.steps) if self.chain is not None else ''
 
     def copy(self):
         text = self.chain_text()
@@ -417,11 +472,24 @@ class NetromFrame(_NetFrame):
             self.clipboard_clear()
             self.clipboard_append(text)
 
+    def nrr_check(self):
+        """ spec 6.6: on this click only - the existing command routing.trace sends the NRR frames """
+        if self.result is None or not self.result.nrr_possible or not self.result.nrr_node:
+            return
+        node = self.result.nrr_node
+
+        def done(ok, error, _value):
+            if self._alive:
+                self.set_status(self.s('nm_nr_nrr_sent').format(dest=node) if ok
+                                else self.s('nm_refused').format(error=error or '-'))
+        if not ui_access.core_call_result(self, 'routing.trace', done, dest=node):
+            self.set_status(self.s('nm_no_core'))
+
 
 class FwdFrame(_NetFrame):
     """ the BBS forward network (bbs.fwd_net, BBS sketch 4): schema of the boxes and edges, the partner list """
     QUERY = 'bbs.fwd_net'
-    VERSION = 'bbs.fwd_version'
+    VERSION = ''                    # no version snapshot: asked when shown, on reload and on new days
 
     def __init__(self, master, root_win):
         super().__init__(master, root_win)

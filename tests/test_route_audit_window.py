@@ -83,7 +83,9 @@ class TestRouteAuditWindow(unittest.TestCase):
         return [tuple(str(v) for v in tree.item(i, 'values')) for i in tree.get_children()]
 
     def test_overview_tiles(self):
-        self.assertEqual(self.win._nav.get_children(''), ('overview', 'ax25_routes', 'suggestions'))
+        # PRIO 101 N177.4: the three network frames of gui/netmap follow the audit's own entries
+        self.assertEqual(self.win._nav.get_children(''), ('overview', 'ax25_routes', 'suggestions',
+                                                          'net_lagebild', 'net_netrom', 'net_fwd'))
         self.assertTrue(self.pump(lambda: self.win._pending == 0 and self.win._tiles.tiles))
         self.assertEqual(self.win._tiles.tiles[('ax25_routes', 'routes')], '4')
         self.assertTrue(self.pump(lambda: ('suggestions', 'suggestions') in self.win._tiles.tiles))

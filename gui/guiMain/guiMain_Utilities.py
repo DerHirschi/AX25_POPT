@@ -40,6 +40,15 @@ class GuiUtilities:
         self._guiChannels = gui_root_cl.guiChannels
         self._toplevelMng = gui_root_cl.toplevel_manager
 
+    def _open_fwd_routes(self):
+        """ BBS > FWD-Routen: the frame FWD-Routen in the route audit (PRIO 101 N177.4); the old window FwdGraph
+            only while the core has no bbs.fwd_net yet """
+        from gui.netmap.open import NET_FWD, available, open_in_route_audit
+        if available(NET_FWD):
+            open_in_route_audit(self._root_cl, NET_FWD)
+        else:
+            self._toplevelMng.open_window('fwdPath')
+
     def _open_port_wizard(self):
         """ Settings > Port assistant (DEV-Wizard W2); imported late, the menu must not break without it. """
         try:
@@ -316,7 +325,7 @@ class GuiUtilities:
             'bbs_signatures':        lambda: win('pms_signatures'),             # PRIO 86 M5 (GUI-170)
             'bbs_files':             lambda: win('pms_files'),                  # PRIO 88 stage 5 (GUI-201)
             'bbs_fwd_queue':         lambda: win('pms_fwq_q'),
-            'bbs_fwd_routes':        lambda: win('fwdPath'),
+            'bbs_fwd_routes':        self._open_fwd_routes,                     # PRIO 101 N177.4
             'bbs_auto_fwd':          self._do_pms_autoFWD,
             'bbs_settings':          lambda: sett('pms_all_sett'),
             'settings':              lambda: sett('all_sett'),

@@ -1,27 +1,23 @@
 """
-PRIO 101 Netz-Lagebild (SKIZZE_PRIO101.md, N177): the facade answers as the frames draw them. Tk-free, read only,
-nothing here asks the core (the frames ask over query_async and hand the answer in).
+PRIO 101 Netz-Lagebild (doc/protokolle/NETZ_LAGEBILD.md, SKIZZE_PRIO101.md, N177): the facade answers as the frames
+draw them. Tk-free, read only, nothing here asks the core (the frames ask over query_async and hand the answer in).
 
-    graph = parse_graph(answer)            net.graph: {version, built, truncated, stations: [[call, alias, typ, lat,
-                                           lon, pos_src, last, flags]], edges: [[a, b, layer, cert, last, n, port,
-                                           quality, rtt_ms, dir]]}  (DEV-Core/berichte/SKIZZE_PRIO101_CORE.md 4)
-    edges = parse_live_edges(snapshot)     livepath.edges: [[a, b, port, kind, first, last, n, proven]] (Core 2.4a)
-    view = build_view(graph, ViewFilter(view='all', layers=..., port=-1, center='', depth=0), now)
+    graph = parse_graph(answer)            net.graph (spec 7): stations [[call, alias, typ, lat, lon, pos_src, last,
+                                           flags]], edges [[a, b, layer, cert, last, n, port, quality, rtt_ms, dir,
+                                           kind]]; layer netrom -> its kind netrom_link / netrom_route, layer live ->
+                                           the layer of its kind (Edge.live set)
+    view = build_view(graph, ViewFilter(view='all', layers=..., port=-1, center='', depth=0))
                                            what the schema draws: filtered, own surroundings first, at most
                                            max_nodes, ring = hops from the own station(s)
-    result = parse_route(answer)           net.route: {dest_known, paths: [{cost, hops: [[a, b, layer, cert, cost]],
-                                           connect_hint}], nearest}
-    NET/ROM frame (N177.2):
-    point = area_point('JO62', graph)      a target point from a locator (2, 4, 6 chars) or a known call
-    nodes = nearest_nodes(graph, point)    NET/ROM nodes nearest to it, with distance
-    chain = netrom_chain(graph, own, dest) the node connects by hand from here to there (BFS over netrom_link,
-                                           proven before reported, better quality first)
-    chain_commands(chain)                  ['C MD3NOD', 'C MD5NOD', ...] - text only, never sent here
+    result = parse_route(answer)           net.route (spec 5.3): AX.25 ways with their connect text, nearest
+    nr = parse_nr_route(answer)            net.nr_route (spec 6.4): chains of hand connects, ambiguous, nearest,
+                                           nrr_hint - the GUI only shows them, nothing is sent
+    NET/ROM frame (N177.2): point = area_point('JO62', graph); nodes = nearest_nodes(graph, point)
+    fwd = parse_fwd_net(answer)            bbs.fwd_net (bbs_forward.md 3.20)
 
 Every reader takes plain and frozen answers (Mapping / tuple) and skips rows it cannot read; nothing raises.
 Python >= 3.8, standard library only (fnc.loc_fnc for locators).
 """
-import heapq
 import math
 from collections import deque
 from collections.abc import Mapping
@@ -36,13 +32,12 @@ VIEWS = {
     'all': frozenset(LAYERS),
     'ax25': frozenset(('ax25',)),
     'netrom': frozenset(('netrom_link', 'netrom_route')),
-    'live': frozenset(LAYERS),          # the edges come from livepath.edges
+    'live': frozenset(LAYERS),          # only the edges of the live edge list (Edge.live)
 }
-# livepath.edges kind (Core D3) -> (layer, certainty when proven, when not)
-LIVE_KINDS = {'digi': ('ax25', 'proven', 'reported'), 'node_ax25': ('ax25', 'reported', 'uncertain'),
-              'netrom': ('netrom_link', 'reported', 'uncertain'), 'uncertain': ('onward', 'uncertain', 'uncertain')}
+# kind of a live edge (spec 4.1) -> the layer it is drawn in
+LIVE_LAYER = {'digi': 'ax25', 'dest': 'ax25', 'node_ax25': 'ax25', 'netrom': 'netrom_link', 'uncertain': 'onward'}
+NETROM_KINDS = ('netrom_link', 'netrom_route')
 EARTH_KM = 6371.0
-UNKNOWN_QUALITY = 0      # NET/ROM quality 0..255 (Core 4, higher = better) of a link without one: last
 
 
 def _s(value) -> str:
@@ -88,7 +83,7 @@ class Station:
 
     @property
     def unproven(self) -> bool:
-        return 'unproven' in self.flags
+        return 'unproven' in self.flags or '?' in self.flags       # spec 3.3: call_unproven gets '?'
 
     @property
     def has_pos(self) -> bool:
@@ -112,10 +107,12 @@ class Edge:
     quality: int = None
     rtt_ms: int = None
     dir: str = 'both'
+    kind: str = ''
+    live: bool = False              # from the live edge list (layer live of net.graph)
 
     @property
     def key(self) -> tuple:
-        return (min(self.a, self.b), max(self.a, self.b), self.layer)
+        return (min(self.a, self.b), max(self.a, self.b), self.layer, self.live)
 
 
 @dataclass
@@ -139,7 +136,8 @@ def parse_station(row):
         return None
     flags = row[7]
     if isinstance(flags, str):
-        flags = tuple(f for f in flags.replace(',', ' ').split() if f)
+        flags = tuple(f for f in flags.replace(',', ' ').split() if f) if ' ' in flags or ',' in flags \
+            else ((flags,) if flags else ())
     elif isinstance(flags, (list, tuple, set, frozenset)):
         flags = tuple(str(f) for f in flags)
     else:
@@ -154,8 +152,13 @@ def parse_station(row):
 def parse_edge(row):
     if not isinstance(row, (list, tuple)) or len(row) < 3:
         return None
-    row = list(row) + [None] * (10 - len(row))
-    a, b, layer = norm_call(row[0]), norm_call(row[1]), str(row[2] or '')
+    row = list(row) + [None] * (11 - len(row))
+    a, b, layer, kind = norm_call(row[0]), norm_call(row[1]), str(row[2] or ''), str(row[10] or '')
+    live = layer == 'live'
+    if layer == 'netrom':
+        layer = kind if kind in NETROM_KINDS else 'netrom_link'
+    elif live:
+        layer = LIVE_LAYER.get(kind, 'onward')
     if not a or not b or a == b or layer not in LAYERS:
         return None
     cert = str(row[3] or 'uncertain')
@@ -165,14 +168,17 @@ def parse_edge(row):
     rtt = _i(row[8], None) if row[8] is not None else None
     direction = str(row[9] or 'both')
     return Edge(a, b, layer, cert, _f(row[4]), max(1, _i(row[5], 1)), _i(row[6], -1), quality, rtt,
-                direction if direction in ('ab', 'ba', 'both') else 'both')
+                direction if direction in ('ab', 'ba', 'both') else 'both', kind, live)
 
 
 def parse_graph(answer) -> Graph:
     """ net.graph -> Graph; unknown rows are skipped, a call of an edge without its station row gets one """
-    graph = Graph(version=_i(answer.get('version')) if isinstance(answer, Mapping) else 0,
-                  built=_f(answer.get('built')) if isinstance(answer, Mapping) else None,
-                  truncated=_i(answer.get('truncated')) if isinstance(answer, Mapping) else 0)
+    ok = isinstance(answer, Mapping)
+    cut = answer.get('truncated') if ok else 0
+    if isinstance(cut, Mapping):                    # spec 7: {stations, edges}
+        cut = _i(cut.get('stations')) + _i(cut.get('edges'))
+    graph = Graph(version=_i(answer.get('version')) if ok else 0, built=_f(answer.get('built')) if ok else None,
+                  truncated=_i(cut))
     for row in _rows(answer, 'stations'):
         st = parse_station(row)
         if st is not None:
@@ -194,21 +200,6 @@ def parse_graph(answer) -> Graph:
         for call in (edge.a, edge.b):
             graph.stations.setdefault(call, Station(call))
     return graph
-
-
-def parse_live_edges(snapshot) -> list:
-    """ livepath.edges (Core 2.4a: a, b, port, kind, first, last, n, proven) as Edge """
-    rows = snapshot.get('edges') if isinstance(snapshot, Mapping) else snapshot
-    out = []
-    for row in rows if isinstance(rows, (list, tuple)) else ():
-        if not isinstance(row, (list, tuple)) or len(row) < 4:
-            continue
-        row = list(row) + [None] * (8 - len(row))
-        a, b = norm_call(row[0]), norm_call(row[1])
-        layer, yes, no = LIVE_KINDS.get(str(row[3] or ''), LIVE_KINDS['uncertain'])
-        if a and b and a != b:
-            out.append(Edge(a, b, layer, yes if row[7] else no, _f(row[5]), max(1, _i(row[6], 1)), _i(row[2], -1)))
-    return out
 
 
 # ---------------------------------------------------------------- the view
@@ -255,7 +246,12 @@ def hops_from(starts, edges) -> dict:
 
 
 def _edge_shown(edge, flt) -> bool:
-    if edge.layer not in VIEWS.get(flt.view, VIEWS['all']) or edge.layer not in flt.layers:
+    if flt.view == 'live' and not edge.live:
+        return False
+    if flt.view == 'netrom':
+        if edge.layer not in NETROM_KINDS:
+            return False
+    elif edge.layer not in VIEWS.get(flt.view, VIEWS['all']) or edge.layer not in flt.layers:
         return False
     if edge.cert == 'uncertain' and not flt.show_uncertain:
         return False
@@ -266,7 +262,18 @@ def build_view(graph: Graph, flt: ViewFilter = None, now: float = None) -> View:
     """ the stations and edges to draw: filtered by view, layers, port and certainty; around center with depth;
     the own surroundings first, then the newest, at most max_nodes """
     flt = flt or ViewFilter()
-    edges = [e for e in graph.edges if _edge_shown(e, flt)]
+    edges = []
+    drawn = {}
+    for e in graph.edges:               # a live edge and a source edge of the same hop: drawn once, the stronger
+        if not _edge_shown(e, flt):
+            continue
+        pair = e.key[:3]
+        old = drawn.get(pair)
+        if old is None:
+            drawn[pair] = len(edges)
+            edges.append(e)
+        elif CERT_RANK[e.cert] < CERT_RANK[edges[old].cert]:
+            edges[old] = e
     own = [c for c in graph.own_calls()]
     center = norm_call(flt.center)
     if center and center in graph.stations and flt.depth > 0:
@@ -302,16 +309,18 @@ def build_view(graph: Graph, flt: ViewFilter = None, now: float = None) -> View:
 class Hop:
     a: str
     b: str
-    layer: str
     cert: str
     cost: float = None
+    reason: str = ''
 
 
 @dataclass
 class Path:
     cost: float = None
     hops: list = field(default_factory=list)
-    connect_hint: str = ''
+    connect: str = ''
+    mode: str = ''
+    port: int = -1
 
     @property
     def uncertain(self) -> int:
@@ -329,39 +338,120 @@ class RouteResult:
     dest_known: bool = False
     paths: list = field(default_factory=list)
     nearest: str = ''
+    nearest_reason: str = ''
+    truncated: bool = False
+
+
+def _cert(value) -> str:
+    value = str(value or 'uncertain')
+    return value if value in CERT_RANK else 'uncertain'
+
+
+def _nearest(raw):
+    if isinstance(raw, Mapping):
+        return norm_call(raw.get('call')), str(raw.get('reason') or '')
+    return norm_call(raw), ''
 
 
 def parse_route(answer, dest: str = '') -> RouteResult:
+    """ net.route (spec 5.3): paths [{mode, cost, hops: [[a, b, cert, cost, reason]], connect, port}] """
     out = RouteResult(dest=norm_call(dest))
     if not isinstance(answer, Mapping):
         return out
+    out.dest = norm_call(answer.get('dest')) or out.dest
     out.dest_known = bool(answer.get('dest_known'))
-    out.nearest = norm_call(answer.get('nearest'))
+    out.nearest, out.nearest_reason = _nearest(answer.get('nearest'))
+    out.truncated = bool(answer.get('truncated'))
     for raw in _rows(answer, 'paths'):
         if not isinstance(raw, Mapping):
             continue
         hops = []
         for row in _rows(raw, 'hops'):
-            if isinstance(row, (list, tuple)) and len(row) >= 3:
+            if isinstance(row, (list, tuple)) and len(row) >= 2:
                 row = list(row) + [None] * (5 - len(row))
-                cert = str(row[3] or 'uncertain')
-                hops.append(Hop(norm_call(row[0]), norm_call(row[1]), str(row[2]),
-                                cert if cert in CERT_RANK else 'uncertain', _f(row[4])))
+                hops.append(Hop(norm_call(row[0]), norm_call(row[1]), _cert(row[2]), _f(row[3]), str(row[4] or '')))
         if hops:
-            out.paths.append(Path(_f(raw.get('cost')), hops, str(raw.get('connect_hint') or '')))
+            out.paths.append(Path(_f(raw.get('cost')), hops, str(raw.get('connect') or ''), str(raw.get('mode') or ''),
+                                  _i(raw.get('port'), -1)))
     return out
 
 
 def connect_hint(path: Path) -> str:
-    """ the connect proposal of a path when the core gave none: AX.25 digis 'C DEST via D1 D2', NET/ROM or
-    onward hops as node connects one by one """
-    if path.connect_hint or not path.hops:
-        return path.connect_hint
-    calls = path.calls
-    if all(h.layer == 'ax25' for h in path.hops):
-        digis = calls[1:-1]
-        return f'C {calls[-1]}' + (' via ' + ' '.join(digis) if digis else '')
-    return ' → '.join(f'C {c}' for c in calls[1:])
+    """ the core's connect text; without one (more than 8 digis: spec 5.3 too_many_digis) the way as calls """
+    if path.connect or not path.hops:
+        return path.connect
+    return ' > '.join(path.calls)
+
+
+# ---------------------------------------------------------------- NET/ROM route search (spec 6.4)
+@dataclass
+class NrLink:
+    frm: str
+    to: str
+    alias: str = ''
+    cert: str = 'uncertain'
+    reason: str = ''
+    args: dict = field(default_factory=dict)
+    connect: str = ''
+    port: int = -1
+
+
+@dataclass
+class NrChain:
+    cost: float = None
+    mode: str = ''
+    links: list = field(default_factory=list)
+    uncertain: bool = False
+
+    @property
+    def steps(self) -> list:
+        return [link.connect for link in self.links]
+
+
+@dataclass
+class NrResult:
+    dest: str = ''
+    resolved: str = ''
+    dest_kind: str = 'unknown'
+    ambiguous: list = field(default_factory=list)
+    chains: list = field(default_factory=list)
+    nearest: str = ''
+    nearest_reason: str = ''
+    nrr_node: str = ''
+    nrr_possible: bool = False
+    truncated: bool = False
+
+
+def parse_nr_route(answer, dest: str = '') -> NrResult:
+    out = NrResult(dest=_s(dest))
+    if not isinstance(answer, Mapping):
+        return out
+    out.dest = _s(answer.get('dest')) or out.dest
+    out.resolved = norm_call(answer.get('dest_resolved'))
+    out.dest_kind = str(answer.get('dest_kind') or 'unknown')
+    out.ambiguous = [norm_call(c) for c in _rows(answer, 'ambiguous') if norm_call(c)]
+    out.nearest, out.nearest_reason = _nearest(answer.get('nearest'))
+    hint = answer.get('nrr_hint')
+    if isinstance(hint, Mapping):
+        out.nrr_node, out.nrr_possible = norm_call(hint.get('node')), bool(hint.get('possible'))
+    out.truncated = bool(answer.get('truncated'))
+    for raw in _rows(answer, 'chains'):
+        if not isinstance(raw, Mapping):
+            continue
+        links = []
+        for link in _rows(raw, 'links'):
+            if not isinstance(link, Mapping) or not norm_call(link.get('to')):
+                continue
+            args = link.get('args')
+            links.append(NrLink(norm_call(link.get('from')), norm_call(link.get('to')), str(link.get('alias') or ''),
+                                _cert(link.get('cert')), str(link.get('reason') or ''),
+                                dict(args) if isinstance(args, Mapping) else {},
+                                str(link.get('connect') or '') or 'C ' + norm_call(link.get('to')),
+                                _i(link.get('port'), -1)))
+        if links:
+            out.chains.append(NrChain(_f(raw.get('cost')), str(raw.get('mode') or ''), links,
+                                      bool(raw.get('uncertain')) or any(lk.cert == 'uncertain' for lk in links)))
+    return out
 
 
 # ---------------------------------------------------------------- NET/ROM frame (N177.2)
@@ -409,44 +499,6 @@ def nearest_nodes(graph: Graph, point, count: int = 8) -> list:
     return sorted(out, key=lambda x: (x[1], x[0]))[:max(0, count)]
 
 
-def netrom_chain(graph: Graph, own: str, dest: str) -> list:
-    """ [Edge] of the node connects from own to dest over netrom_link edges: fewest hops, among them proven before
-    reported, then the better NET/ROM quality (0..255, summed as 255 - q); [] without a way. Uncertain links are
-    not taken """
-    own, dest = norm_call(own), norm_call(dest)
-    links = [e for e in graph.edges if e.layer == 'netrom_link' and e.cert != 'uncertain']
-    adj = {}
-    for e in links:
-        adj.setdefault(e.a, []).append((e.b, e))
-        adj.setdefault(e.b, []).append((e.a, e))
-    best = {own: (0, 0, 0)}
-    via = {}
-    heap = [((0, 0, 0), own)]
-    while heap:
-        cost, call = heapq.heappop(heap)
-        if cost > best.get(call, cost):
-            continue                # an older, worse entry
-        for nxt, e in sorted(adj.get(call, ()), key=lambda x: x[0]):
-            cand = (cost[0] + 1, cost[1] + CERT_RANK[e.cert],
-                    cost[2] + 255 - (e.quality if e.quality is not None else UNKNOWN_QUALITY))
-            if nxt not in best or cand < best[nxt]:
-                best[nxt], via[nxt] = cand, (call, e)
-                heapq.heappush(heap, (cand, nxt))
-    if dest not in via:
-        return []
-    chain, call = [], dest
-    while call != own:
-        prev, e = via[call]
-        chain.append(Edge(prev, call, e.layer, e.cert, e.last, e.n, e.port, e.quality, e.rtt_ms))
-        call = prev
-    return chain[::-1]
-
-
-def chain_commands(chain: list) -> list:
-    """ the connects to type by hand, one per node - text only """
-    return [f'C {e.b}' for e in chain]
-
-
 # ---------------------------------------------------------------- FWD frame (bbs.fwd_net, BBS sketch 4)
 @dataclass
 class FwdNet:
@@ -492,7 +544,8 @@ def parse_fwd_net(answer) -> FwdNet:
         old = seen.get(edge.key)
         if old is not None:
             old.n += edge.n
-            old.dir = 'both'
+            if old.a != edge.a:             # the other way round: both ways
+                old.dir = 'both'
             continue
         seen[edge.key] = edge
         g.edges.append(edge)

@@ -31,7 +31,7 @@ UNCERTAIN_COLOUR = '#8c8c8c'
 # reported: the same line, lighter - mixed half with this
 LIGHTER = 0.45
 
-DEFAULT_LAYERS = frozenset(('ax25', 'netrom_link', 'onward'))   # netrom_route (logical) and bbs off by default
+DEFAULT_LAYERS = frozenset(('ax25', 'onward'))     # NET/ROM off by default, only for comparison (spec 1.4); bbs: FWD frame
 
 
 def _lighter(colour: str) -> str:

@@ -1,57 +1,53 @@
-"""PRIO 101: frozen example answers of the facade after DEV-Core/berichte/SKIZZE_PRIO101_CORE.md 4 (net.graph,
-net.route) and 2.4a (livepath.edges) - the GUI builds against them before the core has them (N177). Calls
-MD<n>xxx, positions in fields JO/JN; frozen as the facade delivers snapshots (MappingProxyType, tuple)."""
+"""PRIO 101: example answers of the facade for the gui/netmap tests.
+
+* fixture(name): the frozen answers of DEV-Core (tests/fixtures/netgraph/*.json, feature/core-r70-netgraph
+  7fbd0a935, copied unchanged; spec doc/protokolle/NETZ_LAGEBILD.md) - net.graph default / with NET/ROM,
+  net.route found / not found, net.nr_route chain / ambiguous / not found;
+* GRAPH: a bigger net.graph in the same format (spec 7, 11 fields per edge) for the view, ring and area cases;
+* FWD_NET: bbs.fwd_net after bbs_forward.md 3.20.
+Calls MD<n>xxx, positions in fields JO/JN; frozen as the facade delivers snapshots (MappingProxyType, tuple)."""
+import json
+import os
+
 from core.ui_port.plain import freeze
 
 NOW = 1798300000.0
+FIXTURES = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'fixtures', 'netgraph')
+
+
+def fixture(name: str):
+    with open(os.path.join(FIXTURES, name + '.json'), encoding='utf-8') as f:
+        return freeze(json.load(f)['answer'])
+
 
 GRAPH = {
-    'version': 7, 'built': NOW, 'truncated': 0,
+    'version': 7, 'built': NOW, 'truncated': {'stations': 0, 'edges': 2},
     'stations': [
-        ['MD1OWN', 'OWN', 'own', 51.5, 7.5, 'userdb', NOW, []],
-        ['MD2DIG', '', 'digi', 51.6, 7.2, 'mh_loc', NOW - 60, []],
-        ['MD3NOD', 'NODE3', 'node', 51.9, 8.1, 'userdb', NOW - 300, []],
-        ['MD4NOD', 'NODE4', 'node', 52.4, 9.7, 'aprs', NOW - 7200, []],
-        ['MD5NOD', 'NODE5', 'node', 48.1, 11.6, 'userdb', NOW - 90000, []],
-        ['MD6USR', '', 'user', None, None, '', NOW - 30, []],
-        ['MD7XYZ', '', 'unknown', None, None, '', NOW - 10, ['unproven']],
-        ['MD8BBS', '', 'bbs', 50.1, 8.7, 'userdb', NOW - 600, []],
+        ['MD1OWN', 'OWN', 'own', 51.5, 7.5, 'userdb', NOW, ''],
+        ['MD2DIG', '', 'digi', 51.6, 7.2, 'locator', NOW - 60, ''],
+        ['MD3NOD', 'NODE3', 'node', 51.9, 8.1, 'userdb', NOW - 300, ''],
+        ['MD4NOD', 'NODE4', 'node', 52.4, 9.7, 'aprs', NOW - 7200, ''],
+        ['MD5NOD', 'NODE5', 'node', 48.1, 11.6, 'userdb', NOW - 90000, ''],
+        ['MD6USR', '', 'user', None, None, '', NOW - 30, ''],
+        ['MD7XYZ', '', 'unknown', None, None, '', NOW - 10, '?'],
     ],
     'edges': [
-        ['MD1OWN', 'MD2DIG', 'ax25', 'proven', NOW - 60, 40, 1, None, None, 'both'],
-        ['MD2DIG', 'MD6USR', 'ax25', 'reported', NOW - 30, 3, 1, None, None, 'ab'],
-        ['MD1OWN', 'MD3NOD', 'netrom_link', 'proven', NOW - 300, 120, 2, 200, 80, 'both'],
-        ['MD3NOD', 'MD4NOD', 'netrom_link', 'reported', NOW - 7200, 10, -1, 180, None, 'both'],
-        ['MD1OWN', 'MD4NOD', 'netrom_link', 'reported', NOW - 7200, 2, 2, 90, None, 'both'],
-        ['MD4NOD', 'MD5NOD', 'netrom_link', 'reported', NOW - 90000, 5, -1, 150, None, 'both'],
-        ['MD3NOD', 'MD5NOD', 'netrom_route', 'reported', NOW - 300, 1, 2, 120, None, 'both'],
-        ['MD3NOD', 'MD7XYZ', 'onward', 'uncertain', NOW - 10, 1, 2, None, None, 'ab'],
-        ['MD1OWN', 'MD8BBS', 'bbs', 'reported', NOW - 600, 12, -1, None, None, 'both'],
-        ['MD1OWN', 'MD2DIG', 'ax25', 'reported', NOW - 30, 2, 1, None, None, 'both'],    # twice: merged
-        ['MD1OWN', 'MD1OWN', 'ax25', 'proven', NOW, 1, 1, None, None, 'both'],           # loop: skipped
-        ['MD1OWN', 'MD9ODD', 'wormhole', 'proven', NOW, 1, 1, None, None, 'both'],       # unknown layer: skipped
+        ['MD1OWN', 'MD2DIG', 'ax25', 'proven', NOW - 60, 40, 1, None, None, 'both', ''],
+        ['MD2DIG', 'MD6USR', 'ax25', 'reported', NOW - 30, 3, 1, None, None, 'ab', ''],
+        ['MD1OWN', 'MD3NOD', 'netrom', 'proven', NOW - 300, 120, 2, 200, 80, 'both', 'netrom_link'],
+        ['MD3NOD', 'MD4NOD', 'netrom', 'reported', NOW - 7200, 10, -1, 180, None, 'both', 'netrom_link'],
+        ['MD1OWN', 'MD4NOD', 'netrom', 'reported', NOW - 7200, 2, 2, 90, None, 'both', 'netrom_link'],
+        ['MD4NOD', 'MD5NOD', 'netrom', 'reported', NOW - 90000, 5, -1, 150, None, 'both', 'netrom_link'],
+        ['MD3NOD', 'MD5NOD', 'netrom', 'reported', NOW - 300, 1, 2, 120, None, 'both', 'netrom_route'],
+        ['MD3NOD', 'MD7XYZ', 'onward', 'uncertain', NOW - 10, 1, 2, None, None, 'ab', ''],
+        ['MD1OWN', 'MD3NOD', 'live', 'reported', NOW - 20, 4, 2, None, None, 'ab', 'node_ax25'],
+        ['MD1OWN', 'MD2DIG', 'live', 'proven', NOW - 20, 2, 1, None, None, 'ab', 'digi'],
+        ['MD1OWN', 'MD2DIG', 'ax25', 'reported', NOW - 30, 2, 1, None, None, 'both', ''],    # twice: merged
+        ['MD1OWN', 'MD1OWN', 'ax25', 'proven', NOW, 1, 1, None, None, 'both', ''],           # loop: skipped
+        ['MD1OWN', 'MD9ODD', 'wormhole', 'proven', NOW, 1, 1, None, None, 'both', ''],       # unknown layer
         'not a row',
     ],
 }
-
-ROUTE = {
-    'dest_known': True, 'nearest': '',
-    'paths': [
-        {'cost': 190.0, 'hops': [['MD1OWN', 'MD3NOD', 'netrom_link', 'proven', 80.0],
-                                 ['MD3NOD', 'MD7XYZ', 'onward', 'uncertain', 110.0]], 'connect_hint': ''},
-        {'cost': 300.0, 'hops': [['MD1OWN', 'MD2DIG', 'ax25', 'proven', 100.0],
-                                 ['MD2DIG', 'MD6USR', 'ax25', 'reported', 200.0]],
-         'connect_hint': 'C MD6USR via MD2DIG'},
-        {'cost': 1.0, 'hops': []},                                                          # no hops: skipped
-    ],
-}
-
-LIVE_EDGES = {'edges': [
-    ['MD1OWN', 'MD2DIG', 1, 'digi', NOW - 100, NOW - 60, 4, True],
-    ['MD2DIG', 'MD3NOD', 1, 'node_ax25', NOW - 90, NOW - 50, 1, False],
-    ['MD3NOD', 'MD5NOD', 2, 'netrom', NOW - 80, NOW - 40, 2, True],
-    ['MD5NOD', 'MD7XYZ', 2, 'uncertain', NOW - 70, NOW - 30, 1, False],
-]}
 
 FWD_NET = {      # bbs.fwd_net after DEV-BBS/berichte/SKIZZE_PRIO101_BBS.md 4 (no user calls, no BIDs)
     'own': 'MD1BBS', 'days': 30, 'more': False,

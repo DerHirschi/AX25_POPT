@@ -34,6 +34,7 @@ from gui.route_audit.model import (NEIGHBOUR_EXPORT, OVERVIEW, PERIODS, ROUTES_T
                                    RouteAuditModel, export_neighbour_rows, export_rows, hops_states, neighbour_view,
                                    path_text, route_hops, stab_cell, stab_tip)
 from gui.routing.common import SortableTree, palette
+from gui.netmap.open import NET_AREAS, frame_class
 
 POLL_MS = 100
 EXPORT = object()                   # inbox marker: result of a CSV export (not a hub generation)
@@ -100,6 +101,8 @@ class RouteAuditWindow(PoPTToplevel):
         self._kpis_area = None              # area the tiles in _kpis belong to (kept over a refresh)
         self._detail_for = ''               # route id the detail shows
         self._sug_rows = []                 # [(Suggestion, hidden)] as listed
+        self._net_frames = {}               # PRIO 101 N177.4: area id -> frame of gui/netmap, built when first chosen
+        self._net_area = ''                 # the network frame shown ('' = the audit body)
         self.model = RouteAuditModel(self._hub) if self._hub is not None else None
         self._build()
         if self.model is None:
@@ -144,8 +147,12 @@ class RouteAuditWindow(PoPTToplevel):
         self._nav.bind('<<TreeviewSelect>>', self._nav_selected)
         self._nav.tag_configure('off', foreground=palette(self).get('off') or 'grey')
         pane.add(nav_frame, weight=1)
-        body = ttk.Frame(pane)
-        pane.add(body, weight=6)
+        outer = ttk.Frame(pane)
+        pane.add(outer, weight=6)
+        # PRIO 101 N177.4: the network frames (Lagebild, NET/ROM-Netz, FWD-Routen) take the place of the audit body
+        self._net_box = ttk.Frame(outer)
+        body = self._audit_box = ttk.Frame(outer)
+        body.pack(fill=tk.BOTH, expand=True)
 
         self._tiles = KpiTiles(body, s)
         self._tiles.pack(fill=tk.X)
@@ -238,6 +245,9 @@ class RouteAuditWindow(PoPTToplevel):
             if not area['available']:
                 self._reasons[area['id']] = area['reason']
         self._area_titles = {a['id']: s(a['title_key']) for a in self.model.nav()}
+        for area, key, _cls in NET_AREAS:
+            self._nav.insert('', tk.END, iid=area, text=s(key))
+            self._area_titles[area] = s(key)
         self._nav.selection_set(OVERVIEW)
 
     # ================================================================ events of the controls
@@ -259,6 +269,15 @@ class RouteAuditWindow(PoPTToplevel):
         """ R66 (for DEV-BBS 'show in the route audit', PRIO 87 R4): opens an area of the audit, the search text
             visible in the search field and filtered over its trace (model.set_filter, like typing it).
             False: no model or the area is not there / not available (nothing changes then). """
+        if any(area == a for a, _k, _c in NET_AREAS):
+            try:
+                if self._nav.exists(area):
+                    self._nav.selection_set(area)
+                    self._nav.see(area)
+                self._show_net(area)
+            except tk.TclError:
+                return False                            # the window is going
+            return True
         if self.model is None or not self.model.select(area):
             return False
         try:
@@ -273,6 +292,10 @@ class RouteAuditWindow(PoPTToplevel):
 
     def _nav_selected(self, _event=None):
         sel = self._nav.selection()
+        if sel and any(sel[0] == a for a, _k, _c in NET_AREAS):
+            self._show_net(sel[0])
+            return
+        self._show_net('')
         if not sel or self.model is None:
             return
         if sel[0] in self._reasons:
@@ -280,6 +303,25 @@ class RouteAuditWindow(PoPTToplevel):
                                    self._getTabStr(self._reasons[sel[0]] or 'stat_not_available'))
             return
         self.model.select(sel[0])
+
+    def _show_net(self, area: str):
+        """ PRIO 101: one network frame instead of the audit body ('' = back to the audit body) """
+        if area == self._net_area:
+            return
+        self._net_area = area
+        for frame in self._net_frames.values():
+            frame.pack_forget()
+        if not area:
+            self._net_box.pack_forget()
+            self._audit_box.pack(fill=tk.BOTH, expand=True)
+            return
+        frame = self._net_frames.get(area)
+        if frame is None:
+            frame = self._net_frames[area] = frame_class(area)(self._net_box, self._root_win)
+        self._audit_box.pack_forget()
+        self._net_box.pack(fill=tk.BOTH, expand=True)
+        frame.pack(fill=tk.BOTH, expand=True)
+        frame.start()
 
     def _route_selected(self, _event=None):
         sel = self._table.tree.selection()

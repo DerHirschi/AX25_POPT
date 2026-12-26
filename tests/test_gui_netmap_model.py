@@ -1,11 +1,67 @@
-"""PRIO 101 Netz-Lagebild (SKIZZE_PRIO101.md, N177), Tk-free building block gui/netmap: the facade answers net.graph,
-net.route and livepath.edges (frozen example answers after the core sketch, tests/netmap_examples.py) as the
-frames draw them - filters per view, own surroundings first, rings, certainty marks, route paths with connect
-hints, and the NET/ROM frame's node proposals and connect chain (by hand, text only)."""
+"""PRIO 101 Netz-Lagebild (NETZ_LAGEBILD.md, N177), Tk-free building block gui/netmap: the facade answers - DEV-Core's
+frozen fixtures (net.graph, net.route, net.nr_route) and tests/netmap_examples.py - as the frames draw them:
+layers netrom / live mapped by their kind, filters per view, NET/ROM off by default, own surroundings first, rings,
+certainty marks, AX.25 ways with the core's connect text, chains of hand connects, nodes toward an area, the BBS
+forward network. Every reader takes broken answers without raising."""
 import unittest
 
 from gui.netmap import model, styles
-from netmap_examples import FWD_NET, GRAPH, LIVE_EDGES, ROUTE, frozen
+from netmap_examples import FWD_NET, GRAPH, fixture, frozen
+
+
+class TestCoreFixtures(unittest.TestCase):
+    def test_graph_default(self):
+        g = model.parse_graph(fixture('net_graph_default'))
+        self.assertEqual(g.own_calls(), ['MD1NOD'])
+        self.assertFalse(any(e.layer in model.NETROM_KINDS for e in g.edges))
+        self.assertTrue([e for e in g.edges if e.live])
+        self.assertTrue(all(e.layer in styles.LAYERS for e in g.edges))
+
+    def test_graph_with_netrom(self):
+        g = model.parse_graph(fixture('net_graph_with_netrom'))
+        kinds = {(e.a, e.b): e.layer for e in g.edges if not e.live}
+        self.assertEqual(kinds[('MD1NOD', 'MD2NBA')], 'netrom_link')
+        self.assertEqual(kinds[('MD2NBA', 'MD4DST')], 'netrom_route')
+        live = [e for e in g.edges if e.live]
+        self.assertEqual([(e.layer, e.kind) for e in live], [('ax25', 'dest')])
+        self.assertTrue(g.stations['MD8USR'].unproven)              # flag '?' (spec 3.3)
+        self.assertTrue(g.stations['MD9DIG'].approx)                # pos_src locator
+        self.assertEqual(g.truncated, 0)
+        default = model.build_view(g)                              # NET/ROM off by default (spec 1.4)
+        self.assertFalse(any(e.layer in model.NETROM_KINDS for e in default.edges))
+        nr = model.build_view(g, model.ViewFilter(view='netrom'))
+        self.assertEqual({e.layer for e in nr.edges}, {'netrom_link', 'netrom_route'})
+
+    def test_route_found(self):
+        r = model.parse_route(fixture('net_route_ax25'))
+        self.assertEqual((r.dest, r.dest_known, len(r.paths)), ('MD7USR', True, 1))
+        p = r.paths[0]
+        self.assertEqual((p.connect, p.mode, p.port, p.calls), ('C MD7USR via MD9DIG', 'short', 1,
+                                                                ['MD1NOD', 'MD9DIG', 'MD7USR']))
+        self.assertEqual([h.cert for h in p.hops], ['proven', 'reported'])
+        self.assertEqual(model.connect_hint(p), 'C MD7USR via MD9DIG')
+
+    def test_route_not_found(self):
+        r = model.parse_route(fixture('net_route_not_found'))
+        self.assertEqual((r.paths, r.nearest, r.nearest_reason), ([], 'MD1NOD', 'no_route'))
+
+    def test_nr_chain(self):
+        r = model.parse_nr_route(fixture('net_nr_route_chain'))
+        self.assertEqual((r.resolved, r.dest_kind, r.nrr_node, r.nrr_possible),
+                         ('MD7USR', 'station', 'MD7USR', False))
+        chain = r.chains[0]
+        self.assertEqual(chain.steps, ['C MD2NBA', 'C MD4DST', 'C MD7USR'])
+        self.assertEqual([lk.cert for lk in chain.links], ['proven', 'reported', 'proven'])
+        self.assertEqual(chain.links[0].reason, 'nr_link_up')
+        self.assertEqual(chain.links[0].args, {'port': 2, 'quality': 20})
+        self.assertEqual(chain.links[1].alias, 'DST4')
+        self.assertFalse(chain.uncertain)
+
+    def test_nr_ambiguous_and_not_found(self):
+        amb = model.parse_nr_route(fixture('net_nr_route_ambiguous'))
+        self.assertEqual((amb.ambiguous, amb.chains, amb.dest), (['MD5DST', 'MD6DST'], [], 'DST'))
+        nf = model.parse_nr_route(fixture('net_nr_route_not_found'))
+        self.assertEqual((nf.chains, nf.nearest, nf.nearest_reason), ([], '', 'not_in_table'))
 
 
 class TestParseGraph(unittest.TestCase):
@@ -14,66 +70,67 @@ class TestParseGraph(unittest.TestCase):
 
     def test_stations_and_edges(self):
         self.assertEqual(self.g.version, 7)
-        self.assertEqual(self.g.own_calls(), ['MD1OWN'])
-        self.assertEqual(len(self.g.edges), 9)              # double merged, loop and unknown layer skipped
+        self.assertEqual(self.g.truncated, 2)                       # {stations, edges} summed
+        self.assertEqual(len(self.g.edges), 10)                     # double merged, loop and unknown layer skipped
         self.assertNotIn('MD9ODD', self.g.stations)
         self.assertTrue(self.g.stations['MD7XYZ'].unproven)
-        self.assertTrue(self.g.stations['MD2DIG'].approx)
         self.assertFalse(self.g.stations['MD6USR'].has_pos)
 
     def test_double_edge_strongest_certainty_n_added(self):
-        e = [e for e in self.g.edges if e.key == ('MD1OWN', 'MD2DIG', 'ax25')]
+        e = [e for e in self.g.edges if e.key == ('MD1OWN', 'MD2DIG', 'ax25', False)]
         self.assertEqual(len(e), 1)
         self.assertEqual((e[0].cert, e[0].n), ('proven', 42))
 
+    def test_live_edge_drawn_once_with_its_source_edge(self):
+        v = model.build_view(self.g)
+        pairs = [(e.a, e.b) for e in v.edges if e.layer == 'ax25']
+        self.assertEqual(pairs.count(('MD1OWN', 'MD2DIG')), 1)
+
     def test_bad_answers_read_as_empty(self):
-        for bad in (None, 'x', {}, {'stations': 'x', 'edges': 5}, {'stations': [[None]], 'edges': [['A']]}):
+        for bad in (None, 'x', {}, {'stations': 'x', 'edges': 5}, {'stations': [[None]], 'edges': [['A']]},
+                    {'truncated': 'x'}):
             g = model.parse_graph(bad)
             self.assertEqual((g.stations, g.edges), ({}, []))
 
     def test_call_normalized_and_bad_position_dropped(self):
         g = model.parse_graph({'stations': [['md1abc-0', '', 'node', 95, 7, 'userdb', None, None]], 'edges': []})
-        st = g.stations['MD1ABC']
-        self.assertFalse(st.has_pos)
-
-    def test_live_edges(self):
-        edges = model.parse_live_edges(frozen(LIVE_EDGES))
-        got = [(e.a, e.b, e.layer, e.cert) for e in edges]
-        self.assertEqual(got, [('MD1OWN', 'MD2DIG', 'ax25', 'proven'), ('MD2DIG', 'MD3NOD', 'ax25', 'uncertain'),
-                               ('MD3NOD', 'MD5NOD', 'netrom_link', 'reported'),
-                               ('MD5NOD', 'MD7XYZ', 'onward', 'uncertain')])
+        self.assertFalse(g.stations['MD1ABC'].has_pos)
 
 
 class TestView(unittest.TestCase):
     def setUp(self):
         self.g = model.parse_graph(frozen(GRAPH))
+        self.with_nr = frozenset(styles.DEFAULT_LAYERS | set(model.NETROM_KINDS))
 
     def test_default_layers(self):
         v = model.build_view(self.g)
-        layers = {e.layer for e in v.edges}
-        self.assertEqual(layers, {'ax25', 'netrom_link', 'onward'})      # netrom_route and bbs off by default
+        self.assertEqual({e.layer for e in v.edges}, {'ax25', 'onward'})
         self.assertEqual(v.rings['MD1OWN'], 0)
-        self.assertEqual(v.rings['MD4NOD'], 1)
-        self.assertEqual(v.rings['MD5NOD'], 2)
+        self.assertEqual(v.rings['MD3NOD'], 1)                      # over the live node_ax25 edge
+        self.assertNotIn('MD5NOD', v.stations)                      # only over NET/ROM
         self.assertEqual(v.without_pos, 2)
+
+    def test_netrom_for_comparison(self):
+        v = model.build_view(self.g, model.ViewFilter(layers=self.with_nr))
+        self.assertEqual(v.rings['MD5NOD'], 2)
 
     def test_views(self):
         ax = model.build_view(self.g, model.ViewFilter(view='ax25'))
         self.assertEqual({e.layer for e in ax.edges}, {'ax25'})
-        nr = model.build_view(self.g, model.ViewFilter(view='netrom', layers=frozenset(styles.LAYERS)))
-        self.assertEqual({e.layer for e in nr.edges}, {'netrom_link', 'netrom_route'})
+        live = model.build_view(self.g, model.ViewFilter(view='live'))
+        self.assertTrue(live.edges and all(e.live for e in live.edges))
 
     def test_uncertain_hidden_on_request(self):
         v = model.build_view(self.g, model.ViewFilter(show_uncertain=False))
         self.assertNotIn('MD7XYZ', v.stations)
 
     def test_port_filter_keeps_edges_without_port(self):
-        v = model.build_view(self.g, model.ViewFilter(port=1))
+        v = model.build_view(self.g, model.ViewFilter(port=1, layers=self.with_nr))
         self.assertEqual(sorted((e.a, e.b) for e in v.edges), [('MD1OWN', 'MD2DIG'), ('MD2DIG', 'MD6USR'),
                                                               ('MD3NOD', 'MD4NOD'), ('MD4NOD', 'MD5NOD')])
 
     def test_center_and_depth(self):
-        v = model.build_view(self.g, model.ViewFilter(center='MD4NOD', depth=1))
+        v = model.build_view(self.g, model.ViewFilter(center='MD4NOD', depth=1, layers=self.with_nr))
         self.assertIn('MD5NOD', v.stations)
         self.assertNotIn('MD2DIG', v.stations)
         self.assertEqual(v.center, 'MD4NOD')
@@ -81,7 +138,7 @@ class TestView(unittest.TestCase):
     def test_cut_own_surroundings_first(self):
         v = model.build_view(self.g, model.ViewFilter(max_nodes=3))
         self.assertEqual(list(v.stations), ['MD1OWN', 'MD2DIG', 'MD3NOD'])  # ring 0, then ring 1 newest first
-        self.assertEqual(v.cut, 4)
+        self.assertEqual(v.cut, 2)
         self.assertTrue(all(e.a in v.stations and e.b in v.stations for e in v.edges))
 
 
@@ -106,61 +163,30 @@ class TestStyles(unittest.TestCase):
         self.assertEqual([styles.label_shade(a) for a in (10, 7200, 90000, None)], ['full', 'normal', 'grey', 'grey'])
 
 
-class TestRoute(unittest.TestCase):
-    def test_paths(self):
-        r = model.parse_route(frozen(ROUTE), 'md7xyz')
-        self.assertTrue(r.dest_known)
-        self.assertEqual(len(r.paths), 2)
-        first = r.paths[0]
-        self.assertEqual((first.uncertain, first.calls), (1, ['MD1OWN', 'MD3NOD', 'MD7XYZ']))
-        self.assertEqual(model.connect_hint(first), 'C MD3NOD → C MD7XYZ')
-        self.assertEqual(model.connect_hint(r.paths[1]), 'C MD6USR via MD2DIG')     # the core's own hint
+class TestRouteFallbacks(unittest.TestCase):
+    def test_no_connect_text_gives_the_calls(self):
+        path = model.Path(hops=[model.Hop('MD1OWN', 'MD2DIG', 'proven'), model.Hop('MD2DIG', 'MD6USR', 'proven')])
+        self.assertEqual(model.connect_hint(path), 'MD1OWN > MD2DIG > MD6USR')
 
-    def test_ax25_hint_built(self):
-        path = model.Path(hops=[model.Hop('MD1OWN', 'MD2DIG', 'ax25', 'proven'),
-                                model.Hop('MD2DIG', 'MD6USR', 'ax25', 'proven')])
-        self.assertEqual(model.connect_hint(path), 'C MD6USR via MD2DIG')
-
-    def test_bad_answer(self):
+    def test_bad_answers(self):
         r = model.parse_route(None, 'MD1X')
         self.assertEqual((r.dest, r.dest_known, r.paths), ('MD1X', False, []))
+        self.assertEqual(model.parse_route({'paths': [{'hops': []}, 'x'], 'nearest': 'md2a'}).nearest, 'MD2A')
+        nr = model.parse_nr_route({'chains': [{'links': [{'to': ''}, 'x', {'to': 'md2nba', 'cert': 'odd'}]}]})
+        self.assertEqual([(lk.to, lk.cert, lk.connect) for lk in nr.chains[0].links],
+                         [('MD2NBA', 'uncertain', 'C MD2NBA')])
+        self.assertTrue(nr.chains[0].uncertain)
+        self.assertEqual(model.parse_nr_route('x', 'NBA').dest, 'NBA')
 
 
-class TestNetromFrame(unittest.TestCase):
+class TestArea(unittest.TestCase):
     def setUp(self):
         self.g = model.parse_graph(frozen(GRAPH))
-
-    def test_chain_by_hand(self):
-        chain = model.netrom_chain(self.g, 'MD1OWN', 'MD5NOD')
-        # two hops either way: over MD4NOD directly (quality 90) or MD3NOD->MD4NOD is longer; MD1OWN-MD4NOD wins
-        self.assertEqual([(e.a, e.b) for e in chain], [('MD1OWN', 'MD4NOD'), ('MD4NOD', 'MD5NOD')])
-        self.assertEqual(model.chain_commands(chain), ['C MD4NOD', 'C MD5NOD'])
-
-    def test_proven_before_reported_at_equal_hops(self):
-        g = model.parse_graph({'stations': [['MD1OWN', '', 'own']], 'edges': [
-            ['MD1OWN', 'MD2A', 'netrom_link', 'reported', None, 1, -1, 250],
-            ['MD1OWN', 'MD2B', 'netrom_link', 'proven', None, 1, -1, 50],
-            ['MD2A', 'MD9Z', 'netrom_link', 'proven', None, 1, -1, 250],
-            ['MD2B', 'MD9Z', 'netrom_link', 'proven', None, 1, -1, 50]]})
-        self.assertEqual(model.chain_commands(model.netrom_chain(g, 'MD1OWN', 'MD9Z')), ['C MD2B', 'C MD9Z'])
-
-    def test_better_quality_at_equal_certainty(self):
-        g = model.parse_graph({'stations': [['MD1OWN', '', 'own']], 'edges': [
-            ['MD1OWN', 'MD2A', 'netrom_link', 'proven', None, 1, -1, 250],
-            ['MD1OWN', 'MD2B', 'netrom_link', 'proven', None, 1, -1, 50],
-            ['MD2A', 'MD9Z', 'netrom_link', 'proven', None, 1, -1, 250],
-            ['MD2B', 'MD9Z', 'netrom_link', 'proven', None, 1, -1, 50]]})
-        self.assertEqual(model.chain_commands(model.netrom_chain(g, 'MD1OWN', 'MD9Z')), ['C MD2A', 'C MD9Z'])
-
-    def test_uncertain_and_logical_not_taken(self):
-        self.assertEqual(model.netrom_chain(self.g, 'MD1OWN', 'MD7XYZ'), [])      # onward/uncertain only
-        self.assertEqual(model.netrom_chain(self.g, 'MD1OWN', 'MD6USR'), [])      # ax25 only
 
     def test_nearest_nodes_to_an_area(self):
         point = model.area_point('JN58', self.g)              # Bavaria
         nodes = model.nearest_nodes(self.g, point, 2)
-        self.assertEqual(nodes[0][0], 'MD5NOD')
-        self.assertEqual(len(nodes), 2)
+        self.assertEqual([n[0] for n in nodes], ['MD5NOD', 'MD3NOD'])     # MD3NOD ~430 km, MD4NOD ~440 km
         self.assertIsNotNone(model.area_point('JN', self.g))
         self.assertEqual(model.area_point('MD3NOD', self.g), (51.9, 8.1))     # a known call
         self.assertIsNone(model.area_point('nonsense!', self.g))
@@ -177,10 +203,11 @@ class TestFwdNet(unittest.TestCase):
         g = net.graph
         self.assertEqual(g.own_calls(), ['MD1BBS'])
         self.assertEqual(sorted(g.stations), ['MD1BBS', 'MD2BBS', 'MD3BBS', 'MD4BBS'])
-        pairs = {e.key: e for e in g.edges}
+        pairs = {e.key[:3]: e for e in g.edges}
         both = pairs[('MD1BBS', 'MD2BBS', 'bbs')]
         self.assertEqual((both.n, both.dir, both.cert), (200, 'both', 'proven'))     # both ways merged
-        self.assertEqual(pairs[('MD2BBS', 'MD3BBS', 'bbs')].cert, 'reported')
+        one = pairs[('MD2BBS', 'MD3BBS', 'bbs')]
+        self.assertEqual((one.cert, one.dir, one.a), ('reported', 'ab', 'MD2BBS'))
         self.assertEqual(len(g.edges), 3)
         self.assertEqual(g.stations['MD3BBS'].flags, ('passive',))
         self.assertEqual(net.partners['MD2BBS']['bps'], 1200)
@@ -196,7 +223,8 @@ class TestFwdNet(unittest.TestCase):
 class TestLayout(unittest.TestCase):
     def test_own_in_the_middle_rings_outward(self):
         from gui.netmap.layout import ring_layout
-        view = model.build_view(model.parse_graph(frozen(GRAPH)))
+        layers = frozenset(styles.DEFAULT_LAYERS | set(model.NETROM_KINDS))
+        view = model.build_view(model.parse_graph(frozen(GRAPH)), model.ViewFilter(layers=layers))
         pos = ring_layout(view, 400, 300)
         self.assertEqual(set(pos), set(view.stations))
         self.assertEqual(pos['MD1OWN'], (200.0, 150.0))

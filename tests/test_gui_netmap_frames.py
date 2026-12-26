@@ -1,16 +1,18 @@
 import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
-"""PRIO 101 Netz-Lagebild (SKIZZE_PRIO101.md, N177): the Tk frames of gui/netmap against the frozen example answers
-(tests/netmap_examples.py) - asked only over query_async (no query, no wait in the Tk thread), never twice while
-one is on the way, a refusal keeps the last picture, route search marks the way, the NET/ROM frame proposes nodes
-toward an area and the connect chain by hand (clipboard only, nothing sent), the FWD frame lists the boxes, a
-closed frame takes no answer. Counter checks: without query_async the status says so and nothing is drawn."""
+"""PRIO 101 Netz-Lagebild (NETZ_LAGEBILD.md, N177): the Tk frames of gui/netmap against DEV-Core's frozen fixtures
+and tests/netmap_examples.py - asked only over query_async (no query, no wait in the Tk thread), never twice while
+one is on the way, a refusal keeps the last picture, route search shows the core's connect text and marks the way,
+the NET/ROM frame proposes nodes toward an area and shows the core's chain of hand connects (clipboard only,
+nothing sent; NRR only on its button and only when possible), the FWD frame lists the boxes, a closed frame takes
+no answer. Counter checks: without query_async the status says so and nothing is drawn."""
 import tkinter as tk
 import unittest
 from types import SimpleNamespace
+from unittest import mock
 
 from core.ui_port.client import UiClient
 from log_assert import assert_no_logs
-from netmap_examples import FWD_NET, GRAPH, LIVE_EDGES, ROUTE, frozen
+from netmap_examples import FWD_NET, GRAPH, fixture, frozen
 
 
 def _tk_root():
@@ -42,6 +44,10 @@ class _Client(UiClient):
 
     def snapshot_version(self, name):
         return self.version
+
+    def call_async(self, name, args=None, done=None, owner=None):
+        self.asked.append((name, dict(args or {}), done))
+        return len(self.asked)
 
     def cancel(self, ticket):
         self.cancelled.append(ticket)
@@ -86,77 +92,83 @@ class TestLagebild(Base):
         from gui.netmap.frames import LagebildFrame
         self.f = self.frame(LagebildFrame)
 
+    def loaded(self, answer=None):
+        self.f.start()
+        self.client.answer('net.graph', answer if answer is not None else frozen(GRAPH))
+        self.root.update()
+
     def test_asked_async_once_drawn(self):
         with assert_no_logs(self, 'PoPT', 'WARNING'):
             self.f.start()
             self.f.ask(force=True)                  # one on its way: not again
             self.assertEqual(self.client.names(), ['net.graph'])
-            self.assertEqual(self.client.asked[0][1]['since_h'], 24)
+            self.assertEqual(self.client.asked[0][1], {'since_h': 24, 'port_id': -1,
+                                                       'layers': ['ax25', 'onward', 'live', 'netrom']})
             self.assertIn('Asking', self.f.status.cget('text'))
             self.client.answer('net.graph', frozen(GRAPH))
-            self.root.update_idletasks()
             self.root.update()
         self.assertEqual(self.client.waits, [])
-        self.assertEqual(len(self.f.view.stations), 7)
-        self.assertIn('7 stations', self.f.status.cget('text'))
+        self.assertEqual(len(self.f.view.stations), 5)          # NET/ROM off: MD4NOD, MD5NOD not reached
+        self.assertIn('5 stations', self.f.status.cget('text'))
+        self.assertIn('core cut 2', self.f.status.cget('text'))
         self.assertTrue(self.f.schema.canvas.find_withtag('st:MD1OWN'))
         self.assertTrue(self.f.schema.canvas.find_withtag('edge'))
 
+    def test_core_fixture(self):
+        self.loaded(fixture('net_graph_with_netrom'))
+        self.assertNotIn('MD4DST', self.f.view.stations)        # only over NET/ROM, off by default
+        self.f.netrom_var.set(True)
+        self.f.redraw()
+        self.assertIn('MD4DST', self.f.view.stations)
+
     def test_list_mode(self):
-        self.f.start()
-        self.client.answer('net.graph', frozen(GRAPH))
+        self.loaded()
         self.f.mode_var.set('list')
         self.f._mode()
-        self.assertEqual(len(self.f.list.get_children('')), 7)
-        self.assertTrue(self.f.list.winfo_ismapped() or self.f.list.winfo_manager() == 'pack')
+        self.assertEqual(len(self.f.list.get_children('')), 5)
+        self.assertEqual(self.f.list.winfo_manager(), 'pack')
         self.assertEqual(self.f.schema.winfo_manager(), '')
         self.f.list.selection_set('0')
         self.f._list_selected()
         self.assertEqual(self.f.dest_var.get(), 'MD1OWN')
 
     def test_refusal_keeps_the_picture(self):
-        self.f.start()
-        self.client.answer('net.graph', frozen(GRAPH))
+        self.loaded()
         self.f.ask(force=True)
         self.client.answer('net.graph', None, ok=False)
-        self.assertEqual(len(self.f.view.stations), 7)
+        self.assertEqual(len(self.f.view.stations), 5)
         self.assertIn('timeout', self.f.status.cget('text'))
 
-    def test_route_search_marks_the_way(self):
-        self.f.start()
-        self.client.answer('net.graph', frozen(GRAPH))
-        self.f.dest_var.set('md7xyz')
+    def test_route_search_shows_the_connect_text(self):
+        self.loaded(fixture('net_graph_default'))
+        self.f.dest_var.set('md7usr')
         self.f.find_route()
         self.f.find_route()                          # on its way: not again
         self.assertEqual(self.client.names(), ['net.graph', 'net.route'])
-        self.assertEqual(self.client.asked[1][1]['dest'], 'MD7XYZ')
-        self.client.answer('net.route', frozen(ROUTE))
-        self.assertIn('C MD3NOD → C MD7XYZ', self.f.route_lbl.cget('text'))
-        self.assertIn('(+1)', self.f.route_lbl.cget('text'))
-        self.assertEqual(self.f._marked(), {('MD1OWN', 'MD3NOD'), ('MD3NOD', 'MD7XYZ')})
+        self.assertEqual(self.client.asked[1][1], {'dest': 'MD7USR', 'mode': 'all', 'since_h': 24, 'max_hops': 12})
+        self.client.answer('net.route', fixture('net_route_ax25'))
+        self.assertIn('C MD7USR via MD9DIG', self.f.route_lbl.cget('text'))
+        self.assertEqual(self.f._marked(), {('MD1NOD', 'MD9DIG'), ('MD9DIG', 'MD7USR')})
         self.root.update()
         self.assertTrue(self.f.schema.canvas.find_withtag('edge_marked'))
 
-    def test_no_route_names_the_nearest(self):
-        self.f.dest_var.set('MD9ZZZ')
+    def test_no_route_says_why(self):
+        self.f.dest_var.set('MD4DST')
         self.f.find_route()
-        self.client.answer('net.route', {'dest_known': False, 'paths': [], 'nearest': 'MD5NOD'})
-        self.assertIn('MD9ZZZ', self.f.route_lbl.cget('text'))
-        self.assertIn('MD5NOD', self.f.route_lbl.cget('text'))
+        self.client.answer('net.route', fixture('net_route_not_found'))
+        text = self.f.route_lbl.cget('text')
+        self.assertIn('MD4DST', text)
+        self.assertIn('no way within the limits', text)
 
-    def test_live_view_asks_the_live_edges(self):
-        self.f.start()
-        self.client.answer('net.graph', frozen(GRAPH))
+    def test_live_view_shows_the_live_edges(self):
+        self.loaded()
         self.f.view_var.set('live')
         self.f.redraw()
-        self.assertIn('livepath.edges', self.client.names())
-        self.client.answer('livepath.edges', frozen(LIVE_EDGES))
-        self.assertEqual(len(self.f.view.edges), 4)
-        self.assertEqual({e.layer for e in self.f.view.edges}, {'ax25', 'netrom_link', 'onward'})
+        self.assertTrue(self.f.view.edges and all(e.live for e in self.f.view.edges))
+        self.assertEqual(self.client.names(), ['net.graph'])     # no second query: live is a layer of net.graph
 
     def test_views_filter(self):
-        self.f.start()
-        self.client.answer('net.graph', frozen(GRAPH))
+        self.loaded()
         self.f.view_var.set('ax25')
         self.f.redraw()
         self.assertEqual({e.layer for e in self.f.view.edges}, {'ax25'})
@@ -165,9 +177,7 @@ class TestLagebild(Base):
         self.assertEqual({e.layer for e in self.f.view.edges}, {'netrom_link', 'netrom_route'})
 
     def test_click_selects_a_station(self):
-        self.f.start()
-        self.client.answer('net.graph', frozen(GRAPH))
-        self.root.update()
+        self.loaded()
         x, y = self.f.schema.positions['MD3NOD']
         self.assertEqual(self.f.schema.call_at(x, y), 'MD3NOD')
         self.f.schema._click(SimpleNamespace(x=x, y=y))
@@ -183,8 +193,7 @@ class TestLagebild(Base):
 
     def test_new_version_asks_again_but_not_too_often(self):
         from gui.netmap import frames
-        self.f.start()
-        self.client.answer('net.graph', frozen(GRAPH))
+        self.loaded()
         self.client.version = 2
         self.f.ask()                                 # within MIN_ASK_S: not yet
         self.assertEqual(self.client.names(), ['net.graph'])
@@ -218,35 +227,59 @@ class TestNetrom(Base):
         from gui.netmap.frames import NetromFrame
         self.f = self.frame(NetromFrame)
         self.f.start()
-        self.assertEqual(self.client.asked[0][1]['layers'], ['netrom_link', 'netrom_route'])
         self.client.answer('net.graph', frozen(GRAPH))
 
-    def test_nodes_toward_an_area_and_the_chain(self):
+    def search(self, target, answer):
+        self.f.target_var.set(target)
+        self.f.find()
+        name, args, _done = self.client.asked[-1]
+        self.assertEqual(name, 'net.nr_route')
+        self.client.answer('net.nr_route', answer)
+        return args
+
+    def cmds(self):
+        return [self.f.links.item(i, 'values')[0] for i in self.f.links.get_children('')]
+
+    def test_area_nodes_then_the_core_chain(self):
         self.assertIn('3 NET/ROM nodes', self.f.status.cget('text'))
-        self.f.target_var.set('JN58')
-        self.f.find()
-        first = self.f.nodes.item('0', 'values')
-        self.assertEqual(first[0], 'MD5NOD')
-        self.assertEqual(model_cmds(self.f), ['C MD4NOD', 'C MD5NOD'])
-        self.assertEqual(self.f.chain_lbl.cget('text'), 'C MD4NOD → C MD5NOD')
+        args = self.search('JN58', fixture('net_nr_route_chain'))
+        self.assertEqual(self.f.nodes.item('0', 'values')[0], 'MD5NOD')     # nearest to the area, searched first
+        self.assertEqual(args, {'dest': 'MD5NOD', 'mode': 'all', 'since_h': 24, 'max_links': 8})
+        self.assertEqual(self.cmds(), ['C MD2NBA', 'C MD4DST', 'C MD7USR'])
+        self.assertEqual(self.f.chain_lbl.cget('text'), 'C MD2NBA → C MD4DST → C MD7USR')
+        reason = self.f.links.item('0', 'values')[3]
+        self.assertIn('own NET/ROM link up', reason)
+        self.assertIn('quality 20', reason)
         self.f.copy()
-        self.assertEqual(self.root.clipboard_get(), 'C MD4NOD\nC MD5NOD')
-        self.assertEqual(self.client.names(), ['net.graph'])       # nothing sent, nothing else asked
+        self.assertEqual(self.root.clipboard_get(), 'C MD2NBA\nC MD4DST\nC MD7USR')
+        self.assertEqual(str(self.f.nrr_btn.cget('state')), 'disabled')    # nrr_hint possible false
 
-    def test_known_node_and_none(self):
-        self.f.target_var.set('md3nod')
-        self.f.find()
-        self.assertEqual(model_cmds(self.f), ['C MD3NOD'])
-        self.f.show_chain('MD7XYZ')                  # only an uncertain onward edge: no chain
-        self.assertIn('MD7XYZ', self.f.chain_lbl.cget('text'))
-        self.assertEqual(self.f.links.get_children(''), ())
-        self.f.target_var.set('?!')
-        self.f.find()
-        self.assertEqual(self.f.nodes.get_children(''), ())
+    def test_alias_searched_as_typed(self):
+        args = self.search('dst', fixture('net_nr_route_ambiguous'))
+        self.assertEqual(args['dest'], 'DST')
+        self.assertEqual([self.f.nodes.item(i, 'values')[0] for i in self.f.nodes.get_children('')],
+                         ['MD5DST', 'MD6DST'])
+        self.assertIn('ambiguous', self.f.chain_lbl.cget('text'))
+        self.assertEqual(self.cmds(), [])
+        self.assertEqual(self.f.chain_text(), '')
 
+    def test_not_found_says_why(self):
+        self.search('MD8USR', fixture('net_nr_route_not_found'))
+        self.assertIn('not in the table', self.f.chain_lbl.cget('text'))
+        self.assertEqual(self.cmds(), [])
 
-def model_cmds(f):
-    return [f.links.item(i, 'values')[0] for i in f.links.get_children('')]
+    def test_nrr_only_on_its_button(self):
+        answer = dict(fixture('net_nr_route_chain'))
+        answer['nrr_hint'] = {'node': 'MD4DST', 'possible': True}
+        self.search('MD7USR', answer)
+        self.assertNotIn('routing.trace', self.client.names())             # a search sends nothing
+        self.assertEqual(str(self.f.nrr_btn.cget('state')), 'normal')
+        with mock.patch('gui.guiMain.ui_access.core_call_result', return_value=5) as call:
+            self.f.nrr_check()
+        self.assertEqual(call.call_args[0][1], 'routing.trace')
+        self.assertEqual(call.call_args[1], {'dest': 'MD4DST'})
+        call.call_args[0][2](True, '', [5, ''])
+        self.assertIn('NRR sent to MD4DST', self.f.status.cget('text'))
 
 
 class TestFwd(Base):
