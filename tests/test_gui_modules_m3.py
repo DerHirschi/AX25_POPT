@@ -101,7 +101,7 @@ class TestFirstStartStep(unittest.TestCase):
     def test_texts_in_11_languages(self):
         from cfg.string_tab_modules import STR_TABLE_MODULES
         keys = ['wz_fs_modules_title', 'wz_fs_modules_help', 'wz_fs_modules', 'mod_win_title', 'mod_win_help',
-                'mod_win_profile', 'mod_win_single', 'mod_win_run', 'mod_win_sett_open', 'mod_win_save',
+                'mod_win_profile', 'mod_win_single', 'mod_win_run', 'mod_win_save',
                 'mod_win_cancel'] + ['wz_ch_mod_' + p for p in gm.PROFILE_ORDER]
         for key in keys:
             self.assertEqual(len(STR_TABLE_MODULES[key]), 11, key)
@@ -119,9 +119,9 @@ class TestWindow(unittest.TestCase):
         self.root.withdraw()
         self.applied = []
 
-    def make(self, cfg=None, lang=0, settings_open=False):
+    def make(self, cfg=None, lang=0):
         from gui.wizard.modules_app import ModulesWindow
-        win = ModulesWindow(self.root, lang, cfg, self.applied.append, settings_open=settings_open)
+        win = ModulesWindow(self.root, lang, cfg, self.applied.append)
         self.addCleanup(win.close)
         self.root.update_idletasks()
         return win
@@ -144,11 +144,8 @@ class TestWindow(unittest.TestCase):
         win.close()
         self.assertEqual(self.applied, [])
 
-    def test_notes(self):
-        win = self.make(settings_open=True)
-        self.assertTrue(win.note_run.winfo_manager())
-        self.assertTrue(win.note_sett.winfo_manager())
-        self.assertFalse(self.make().note_sett.winfo_manager())
+    def test_note(self):
+        self.assertTrue(self.make().note_run.winfo_manager())
 
     def test_window_does_not_scroll(self):
         """ user rule: no scrolling at 1280x720 and 1536x810, also with 10 % larger fonts, every language """
@@ -158,7 +155,7 @@ class TestWindow(unittest.TestCase):
             if factor != 1.0:
                 scale_fonts(self.root, factor)
             for lang in range(11):
-                win = self.make(lang=lang, settings_open=True)
+                win = self.make(lang=lang)
                 self.assertEqual(scroll_report(win.win), [])
                 for _w, height in ((1280, 720), (1536, 810)):
                     win.win.geometry(f'{WIN_W}x{min(WIN_H, height - 60)}')
@@ -194,7 +191,6 @@ class TestOpeners(unittest.TestCase):
             modules_app._OPEN.clear()
         store.assert_called_once_with(gui, {'profile': 'term', 'on': []})
         gui.apply_modules.assert_called_once_with()
-        self.assertFalse(window.call_args[1]['settings_open'])
 
 
 if __name__ == '__main__':

@@ -1119,6 +1119,14 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         except tk.TclError as ex:
             logger.warning(f"GUI-Main: modules: menu bar: {ex}")
         self.apply_module_views()
+        # N131 M3 (GUI-2 NIT 186): an open settings window follows at once
+        sett = getattr(getattr(self, 'toplevel_manager', None), 'settings_win', None)
+        fnc = getattr(sett, 'apply_modules', None)
+        if callable(fnc):
+            try:
+                fnc()
+            except tk.TclError as ex:
+                logger.warning(f"GUI-Main: modules: settings window: {ex}")
 
     def apply_module_views(self):
         """ N131 M1: side pages and alarm icons of hidden modules (also at start; 'all' hides nothing). The alarm

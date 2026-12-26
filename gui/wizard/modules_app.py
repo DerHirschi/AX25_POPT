@@ -1,7 +1,7 @@
 """
 N131 M3 (DEV-Plan-Wizard/berichte/SKIZZE_GUI_MODULE.md 2 and 4): the window 'Modules …'. Four profiles as a start,
 below them one tick per module with picture, name and one line. A tick away from the profile makes it 'Custom
-selection'. 'Apply' only stores gui_cfg_modules (GUI config) and rebuilds the GUI without a restart: hiding never
+selection'. 'Apply' only stores gui_cfg_modules (GUI config) and rebuilds the GUI without a restart (an open settings window too): hiding never
 switches anything in the core on or off, what runs keeps running (the window says so).
 Small fixed window without scrolling (1280x720, 1536x810, also with 10 % larger fonts).
 """
@@ -48,10 +48,9 @@ class ModulesModel:
 
 
 class ModulesWindow:
-    """ master: Tk parent; cfg: the stored value; on_apply(value) stores it; settings_open: an open settings window
-    gets the change only when opened again (a note says so) """
+    """ master: Tk parent; cfg: the stored value; on_apply(value) stores it """
 
-    def __init__(self, master, lang: int, cfg, on_apply, settings_open: bool = False, on_close=None):
+    def __init__(self, master, lang: int, cfg, on_apply, on_close=None):
         self._lang = lang
         self._on_apply = on_apply
         self._on_close = on_close
@@ -64,7 +63,7 @@ class ModulesWindow:
         self.profile_var = tk.StringVar(master=self.win, value=self.model.profile)
         self.tick_vars = {}
         self.profile_tiles = {}
-        self._build(settings_open)
+        self._build()
         self._show()
         try:
             sw, sh = self.win.winfo_screenwidth(), self.win.winfo_screenheight()
@@ -98,7 +97,7 @@ class ModulesWindow:
         return canvas
 
     # ------------------------------------------------------------ layout
-    def _build(self, settings_open):
+    def _build(self):
         outer = ttk.Frame(self.win, padding=(16, 6))
         outer.pack(fill='both', expand=True)
         buttons = ttk.Frame(outer)
@@ -110,10 +109,6 @@ class ModulesWindow:
         notes.pack(side='bottom', fill='x', pady=(4, 0))
         self.note_run = ttk.Label(notes, text=self._t('mod_win_run'), wraplength=WIN_W - 60, justify='left')
         self.note_run.pack(anchor='w')
-        self.note_sett = ttk.Label(notes, text=self._t('mod_win_sett_open'), foreground=self._muted(),
-                                   wraplength=WIN_W - 60, justify='left')
-        if settings_open:
-            self.note_sett.pack(anchor='w')
         ttk.Label(outer, text=self._t('mod_win_title'), font=('TkDefaultFont', 14, 'bold')).pack(anchor='w')
         ttk.Label(outer, text=self._t('mod_win_help'), wraplength=WIN_W - 60, justify='left').pack(anchor='w')
         # profiles: four tiles
@@ -207,14 +202,6 @@ class ModulesWindow:
 PROFILE_ICON = {'term': 'port', 'term_mail': 'mail', 'sysop': 'network', 'all': 'preview'}
 
 
-def _settings_open(main_gui) -> bool:
-    win = getattr(getattr(main_gui, 'toplevel_manager', None), 'settings_win', None)
-    try:
-        return bool(win is not None and win.winfo_exists())
-    except (tk.TclError, AttributeError):
-        return False
-
-
 def open_modules_window(main_gui):
     """ Settings › Modules … (menu, setup center). One window at a time. """
     win = _OPEN.get('win')
@@ -235,7 +222,7 @@ def open_modules_window(main_gui):
 
     try:
         win = ModulesWindow(main_gui.main_win, POPT_CFG.get_guiCFG_language(), modules_cfg(), on_apply,
-                            settings_open=_settings_open(main_gui), on_close=lambda: _OPEN.pop('win', None))
+                            on_close=lambda: _OPEN.pop('win', None))
     except Exception as ex:
         logger.error(f'Modules: window failed: {ex!r}', exc_info=True)
         return None

@@ -357,6 +357,14 @@ class PageStack(ttk.Frame):
             return self._specs[name][2]
         return dict(text=self._specs[name][2])
 
+    def remove(self, name: str):
+        """ N131 M3: the page goes from the navigation (its GUI module was hidden); call fill() after """
+        if name not in self._order:
+            return
+        self.forget(name)
+        self._order.remove(name)
+        self._specs.pop(name, None)
+
     def forget(self, tab_id):
         """ drop the built page (it is built again on the next show) """
         name = self.name_of(tab_id)

@@ -120,7 +120,8 @@ class SettingsMain(tk.Toplevel):
             })
 
         # N131 M2: no pages of hidden GUI modules (gui/gui_modules.OWNER['page']); show_tab() then says False
-        self._win_tab = shown_pages(self._win_tab)
+        self._all_pages = dict(self._win_tab)
+        self._win_tab = shown_pages(self._all_pages)
         ###############################################################
 
         ###########################################
@@ -164,6 +165,40 @@ class SettingsMain(tk.Toplevel):
         self._add_pages()
         if ind is not None:
             self._tabControl.select(ind)
+
+    def apply_modules(self) -> bool:
+        """ N131 M3 (GUI-2 NIT 186): the GUI modules changed while the window is open - the pages follow at once.
+        A page that goes loses its unsaved input; was it the one shown, the module hint says why. -> changed? """
+        new = shown_pages(self._all_pages)
+        if list(new) == list(self._win_tab):
+            return False
+        try:
+            current = self._tabControl.select()
+        except tk.TclError:
+            current = ''
+        for name in [n for n in self._win_tab if n not in new]:
+            page = self._tab_list.pop(name, None)
+            if page is not None and hasattr(page, 'destroy_win'):
+                page.destroy_win()
+            self._tabControl.remove(name)
+        for name, frame in new.items():
+            if name not in self._win_tab:
+                self._tabControl.add_page(name, frame, self, get_strTab(str_key=name, lang_index=self._lang))
+        self._win_tab = new
+        self._tabControl.fill()
+        if current and current not in new:
+            self._tabControl.select(self._tabControl.names()[0])
+            self._page_gone_hint(current)
+        return True
+
+    def _page_gone_hint(self, page: str):
+        from gui import gui_modules
+        from gui.guiMain.module_hint import ModuleHint
+        try:
+            ModuleHint(self, gui_modules.module_of('page', page), owner=self._root_win,
+                       on_show=getattr(self._root_win, 'apply_modules', None))
+        except tk.TclError as ex:
+            logger.warning(f'Settings: module hint: {ex}')
 
     def _add_pages(self):
         for strTab_name, frame in self._win_tab.items():
