@@ -11,7 +11,6 @@ A6 (4.2): after an off switch (master switch, beacon switch, remote lock, user s
 no frame in the first 120 s, then spread. Calls MD<n>xxx only.
 """
 import copy
-import os
 import threading
 import unittest
 from types import SimpleNamespace
@@ -20,9 +19,6 @@ from unittest.mock import patch
 from ax25aprs import aprs_bln_core as core
 
 H = 3600
-# A6 for user lines is not delivered yet (DEV-Rechte): run with POPT_FUNK_TW_A6=1 (red today, green after the fix)
-A6_USER = bool(os.environ.get('POPT_FUNK_TW_A6'))
-A6_WHY = 'A6 user lines not built yet (SPEC_CODE_ABGLEICH_R66); POPT_FUNK_TW_A6=1 runs it'
 
 
 def line(bid='3', text='Net tonight', duration_min=240, interval_min=30, ports=(1,), active=True):
@@ -218,13 +214,11 @@ class A6AfterOff(Base):
                 t_on = self.off_on(off, on)
                 self.assertGreaterEqual(self.first_after(t_on), 120)
 
-    @unittest.skipUnless(A6_USER, A6_WHY)
     def test_remote_lock_end_user_lines_hold_120s(self):
         self.user_line()
         t_on = self.off_on(lambda: setattr(self, 'locked', True), lambda: setattr(self, 'locked', False))
         self.assertGreaterEqual(self.first_after(t_on, user=True), 120)
 
-    @unittest.skipUnless(A6_USER, A6_WHY)
     def test_user_switch_on_again_user_lines_hold_120s(self):
         self.user_line()
         t_on = self.off_on(lambda: self.cfg.aprs.__setitem__('aprs_bln_user_tx', False),
