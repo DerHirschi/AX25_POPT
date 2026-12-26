@@ -83,9 +83,24 @@ class TestSendOnPort0(unittest.TestCase):
 
     def test_no_port_not_sent_with_a_warning(self):
         for n, kw in enumerate(({}, {'port_id': ''}, {'port_id': None}, {'port_id': 'x'})):
-            with self.subTest(kw=kw), self.assertLogs('PoPT', logging.WARNING):     # throttled per call
+            self.store.stations.append(f'MD{n}OWN')      # own calls: throttled per call
+            with self.subTest(kw=kw), self.assertLogs('PoPT', logging.WARNING):
                 self.assertFalse(self.main.send_APRS_as_UI(self.pack(**{'from': f'MD{n}OWN'}, **kw)))
         self.assertEqual(self.port.sent, [])
+
+    def test_foreign_senders_share_one_warning(self):
+        """ Security 432 KANN 1: digi/IGate packets of many other stations without a radio port - one key, one
+        line a minute, not one per sender """
+        from cfg.log_helpers import _THROTTLE
+        _THROTTLE.reset(('aprs_tx_no_port', '*'))
+        self.addCleanup(_THROTTLE.reset, ('aprs_tx_no_port', '*'))
+        before = len(_THROTTLE._last) if hasattr(_THROTTLE, '_last') else None
+        with self.assertLogs('PoPT', logging.WARNING) as logs:
+            for n in range(50):
+                self.assertFalse(self.main.send_APRS_as_UI(self.pack(**{'from': f'MD5F{n:02d}'}, port_id='')))
+        self.assertEqual(len([m for m in logs.output if 'no radio port' in m]), 1)
+        if before is not None:
+            self.assertLessEqual(len(_THROTTLE._last) - before, 1)
 
     def test_message_answer_on_port_0(self):
         """ F1 in the message path: an answer to a message received on port 0 (int) is not refused """
@@ -166,6 +181,46 @@ class TestTaskerPorts(unittest.TestCase):
     def test_gone_port_still_no_ports(self):
         self.assertEqual(self.start(['5']), 'no_ports')
         self.assertEqual(self.made, [])
+
+
+class TestBeaconPositionInfo(unittest.TestCase):
+    """ Security 432 KANN 2: where the beacon says it is - pure helper and the window's line """
+
+    def test_coordinate_first(self):
+        from ax25aprs.aprs_beacon_pos import beacon_position_info
+        self.assertEqual(beacon_position_info({'ais_lat': 51.5, 'ais_lon': 7.5, 'ais_loc': 'JO31'}, 'JO40'),
+                         (51.5, 7.5, ''))
+
+    def test_aprs_locator_then_own(self):
+        from ax25aprs.aprs_beacon_pos import beacon_position_info
+        lat, lon, loc = beacon_position_info({'ais_lat': 0.0, 'ais_lon': 0.0, 'ais_loc': 'jo31mm'}, 'JO40')
+        self.assertEqual(loc, 'JO31MM')
+        self.assertAlmostEqual(lat, 51.52, places=1)
+        lat, lon, loc = beacon_position_info({'ais_lat': 0.0, 'ais_lon': 0.0, 'ais_loc': 'xx'}, 'JO40')
+        self.assertEqual(loc, 'JO40')
+        self.assertEqual(beacon_position_info({'ais_lat': 0.0, 'ais_lon': 0.0, 'ais_loc': ''}, ''), (None, None, ''))
+
+    def test_same_as_the_beacon_task(self):
+        from ax25aprs.aprs_beacon_pos import beacon_position_info
+        from schedule.tasks.APRSbeaconTask import beacon_position
+        for ais, own in (({'ais_lat': 1.0, 'ais_lon': 2.0}, ''), ({'ais_loc': 'JO31MM'}, ''), ({}, 'JO40AA'), ({}, '')):
+            with self.subTest(ais=ais, own=own), mock.patch.object(POPT_CFG, 'get_guiCFG_locator', return_value=own):
+                self.assertEqual(beacon_position(ais), beacon_position_info(ais, own)[:2])
+
+    def test_accuracy(self):
+        from ax25aprs.aprs_beacon_pos import locator_accuracy_km
+        self.assertTrue(80 < locator_accuracy_km('JO31', 51.5) < 95)       # half diagonal of 1 x 2 degrees
+        self.assertTrue(2 < locator_accuracy_km('JO31MM', 51.5) < 4)
+        self.assertEqual(locator_accuracy_km('J', 0), 0.0)
+
+    def test_window_text(self):
+        from gui.aprs.guiAPRS_Settings.guiAPRS_Settings_Beacon import beacon_position_text
+        self.assertIn('51.5000', beacon_position_text({'ais_lat': 51.5, 'ais_lon': 7.5}, '', 1))
+        text = beacon_position_text({'ais_loc': ''}, 'JO31MM', 1)
+        self.assertIn('JO31MM', text)
+        self.assertIn('km', text)
+        self.assertIn('not sent', beacon_position_text({}, '', 1))
+        self.assertIn('nicht gesendet', beacon_position_text({}, '', 0))
 
 
 class TestSettingsBeaconTab(unittest.TestCase):
@@ -252,6 +307,15 @@ class TestSettingsBeaconTab(unittest.TestCase):
         text = tab._tab_vars['MD9OWN']['first_label'].cget('text')
         self.assertIn('10', text)
         self.assertNotEqual(first_beacon_text({'repeat_min': 0}, 0), first_beacon_text({'repeat_min': 5}, 0))
+
+    def test_position_line(self):
+        """ Security 432 KANN 2: the tab says what position goes out (here: none set -> not sent) """
+        from gui.aprs.guiAPRS_Settings.guiAPRS_Settings_Beacon import beacon_position_text
+        win, tab = self.window()
+        text = tab._tab_vars['MD9OWN']['pos_label'].cget('text')
+        ais = self.store['aprs_ais']
+        self.assertTrue(text)
+        self.assertEqual(text, beacon_position_text(ais, '', POPT_CFG.get_guiCFG_language()))
 
 
 class TestSeveralPorts(unittest.TestCase):

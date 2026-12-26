@@ -711,7 +711,12 @@ class APRSmain(object):
         if port_id is None:
             port_id = port_id_of(pack.get('port_id'))
         if port_id is None or port_id == APRS_INET_PORT_ID:
-            log_throttled(logger, logging.WARNING, ('aprs_tx_no_port', str(pack.get('from', ''))[:12]),
+            # Security 432 KANN 1: a call of its own key only for an own call; digi/IGate packets of other
+            # stations share one key (one line a minute, however many senders)
+            frm = str(pack.get('from', '') or '').upper()
+            own = set(self._inventory_own_calls()) | {str(c).upper() for c in POPT_CFG.get_stat_CFG_keys()}
+            key = frm[:12] if frm in own else '*'
+            log_throttled(logger, logging.WARNING, ('aprs_tx_no_port', key),
                           f"APRS: no radio port for the packet of {pack.get('from', '')!r} "
                           f"(port {pack.get('tx_port', pack.get('port_id'))!r}), not sent")
             return False

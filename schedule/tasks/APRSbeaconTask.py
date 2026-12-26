@@ -2,34 +2,20 @@ import logging
 
 from cfg.constant import CLI_TYP_SYSOP
 from cfg.log_helpers import log_throttled
+from ax25aprs.aprs_beacon_pos import beacon_position_info
 from ax25aprs.aprs_checks import beacon_text_one_line
 from ax25aprs.aprs_constant import APRS_SW_ID, APRS_POS_BEACON_COMMENT_MAX
 from cfg.popt_config import POPT_CFG
 from cli.StringVARS import replace_StringVARS
 from cfg.logger_config import logger
-from fnc.loc_fnc import decimal_degrees_to_aprs, locator_to_coordinates
+from fnc.loc_fnc import decimal_degrees_to_aprs
 
 
 def beacon_position(ais_cfg: dict):
     """ (lat, lon) of the own beacon: ais_lat/ais_lon; at 0/0 (not set) the middle of the locator (APRS locator,
     else the own locator of the station settings, R69 L5, as the APRS wizard does). (None, None): no position """
-    try:
-        lat, lon = float(ais_cfg.get('ais_lat', 0.0) or 0.0), float(ais_cfg.get('ais_lon', 0.0) or 0.0)
-    except (TypeError, ValueError):
-        lat, lon = 0.0, 0.0
-    if lat or lon:
-        return lat, lon
-    for loc in (ais_cfg.get('ais_loc', ''), POPT_CFG.get_guiCFG_locator()):
-        loc = str(loc or '').strip()
-        if not loc:
-            continue
-        try:
-            lat, lon = locator_to_coordinates(loc)
-        except Exception:       # noqa: BLE001 - not a locator: try the next one
-            continue
-        if lat or lon:
-            return float(lat), float(lon)
-    return None, None
+    lat, lon, _loc = beacon_position_info(ais_cfg, POPT_CFG.get_guiCFG_locator())
+    return lat, lon
 
 
 class APRSbeaconTask:

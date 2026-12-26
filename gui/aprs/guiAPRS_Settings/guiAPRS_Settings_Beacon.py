@@ -2,6 +2,7 @@ import tkinter as tk
 from tkinter import ttk
 from tkinter.messagebox import askyesno
 
+from ax25aprs.aprs_beacon_pos import beacon_position_info, locator_accuracy_km
 from ax25aprs.aprs_checks import beacon_text_one_line
 from ax25aprs.aprs_constant import APRS_INET_PORT_ID, APRS_POS_BEACON_COMMENT_MAX
 from ax25aprs.aprs_port_id import beacon_ports, port_id_of
@@ -44,6 +45,25 @@ def first_beacon_text(sched_cfg, lang) -> str:
     if rep <= 0:
         return get_strTab('aprs_be_no_interval', lang)
     return get_strTab('aprs_be_first_in', lang).format(rep, rep)
+
+
+def _km_text(km: float) -> str:
+    if km >= 10:
+        return f"{round(km)} km"
+    if km >= 1:
+        return f"{km:.1f} km"
+    return f"{max(1, round(km * 1000))} m"
+
+
+def beacon_position_text(ais_cfg, own_locator, lang) -> str:
+    """ Security 432 KANN 2: what position the beacon sends - the coordinate, the middle of a locator (and how
+    far off it may be) or none (not sent); same rule as schedule.tasks.APRSbeaconTask.beacon_position """
+    lat, lon, loc = beacon_position_info(ais_cfg if isinstance(ais_cfg, dict) else {}, own_locator)
+    if lat is None:
+        return get_strTab('aprs_be_pos_none', lang)
+    if not loc:
+        return get_strTab('aprs_be_pos_coord', lang).format(f"{lat:.4f}", f"{lon:.4f}")
+    return get_strTab('aprs_be_pos_loc', lang).format(loc, _km_text(locator_accuracy_km(loc, lat)))
 
 
 class APRSbeaconSettings(ttk.Frame):
@@ -227,6 +247,8 @@ class APRSbeaconSettings(ttk.Frame):
         first_label = ttk.Label(frame_1, text=first_beacon_text(cfg.get('be_scheduler_cfg'),
                                                                 POPT_CFG.get_guiCFG_language()))
         first_label.pack(side='top', anchor='w', padx=35)
+        pos_label = ttk.Label(frame_1, text=self._position_text())
+        pos_label.pack(side='top', anchor='w', padx=35)
 
         ret = {
             'be_text_var'           : be_text_var,
@@ -237,6 +259,7 @@ class APRSbeaconSettings(ttk.Frame):
             'port_vars'             : port_vars,
             'icon_label'            : icon_label,
             'first_label'           : first_label,
+            'pos_label'             : pos_label,
             'gone_label'            : gone_label,
         }
         self._tab_vars[cfg.get('be_from', 'NOCALL')] = ret
@@ -344,6 +367,15 @@ class APRSbeaconSettings(ttk.Frame):
     def _select_scheCfg(self, cfg_k: str):
         cfg = self._beacon_cfg.get(cfg_k, _new_beacon_cfg())
         self.schedule_config = dict(cfg.get('be_scheduler_cfg', _default_schedule()))
+
+    def _position_text(self) -> str:
+        mirror = aprs_ui.cfg(self)
+        try:
+            ais_cfg, own_loc = mirror.get_CFG_aprs_ais() or {}, mirror.get_guiCFG_locator() or ''
+        except Exception as ex:      # noqa: BLE001 - a hint only: the window opens without it
+            logger.warning(f"APRS beacon settings: position hint: {ex!r}")
+            ais_cfg, own_loc = {}, ''
+        return beacon_position_text(ais_cfg, own_loc, POPT_CFG.get_guiCFG_language())
 
     def _save_scheCfg(self, cfg_k: str):
         cfg = self._beacon_cfg.get(cfg_k, _new_beacon_cfg())
