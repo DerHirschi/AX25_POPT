@@ -27,19 +27,25 @@ class TestConfig(unittest.TestCase):
     def test_out_of_range_and_garbage_default_never_raise(self):
         for bad in (None, [], 'x', {'mode': 'loud'}, {'new_dest_max': 9}, {'new_dest_max': 5001},
                     {'new_dest_max': True}, {'new_dest_max': float('inf')}, {'jump_factor': '8'},
-                    {'unknown': 1}, {'hyst_pct': 20}):
+                    {'unknown': 1}, {'hyst_pct': 101}, {'echo_hold_s': 301}, {'trusted': 'MD2NBA'}):
             with self.subTest(bad=bad):
                 cfg = normalize_stability_cfg(bad)
                 self.assertEqual(cfg, normalize_stability_cfg({}) if not isinstance(bad, dict) or
                                  set(bad) - {'unknown'} else cfg)
                 self.assertNotIn('unknown', cfg)
-                self.assertNotIn('hyst_pct', cfg)           # stage C keys come with their stage
+                self.assertEqual((cfg['hyst_pct'], cfg['echo_hold_s'], cfg['trusted']), (20, 60, []))
                 self.assertIn(cfg['mode'], ('off', 'observe', 'active'))
                 self.assertTrue(10 <= cfg['new_dest_max'] <= 5000)
 
     def test_boundaries_taken(self):
         cfg = normalize_stability_cfg({'mode': 'off', 'new_dest_max': 10, 'jump_factor': 100, 'min_hop_tt': 50})
-        self.assertEqual(cfg, dict(mode='off', new_dest_max=10, jump_factor=100, min_hop_tt=50))
+        self.assertEqual({k: cfg[k] for k in ('mode', 'new_dest_max', 'jump_factor', 'min_hop_tt')},
+                         dict(mode='off', new_dest_max=10, jump_factor=100, min_hop_tt=50))
+        cfg = normalize_stability_cfg({'hyst_pct': 0, 'echo_hold_s': 300, 'demote_factor': 16, 'release_quiet': 1,
+                                       'trusted': ['md2nba', 'MD2NBA', 7, '']})
+        self.assertEqual((cfg['hyst_pct'], cfg['echo_hold_s'], cfg['demote_factor'], cfg['release_quiet']),
+                         (0, 300, 16, 1))
+        self.assertEqual(cfg['trusted'], ['MD2NBA'])
 
 
 class TestHourRecord(unittest.TestCase):
@@ -61,7 +67,8 @@ class TestHourRecord(unittest.TestCase):
         now[0] += 3600                                  # next hour
         s.rx_rip(peer, 'MD4DST', 2, 1, 30)
         rec = s.record_for(5)
-        self.assertEqual(rec['nbr'], {'MD2NBA|3': dict(tnn64=0, p3=1, p4=0, p5=0, out_refused=0, flood=0)})
+        self.assertEqual(rec['nbr'], {'MD2NBA|3': dict(tnn64=0, p3=1, p4=0, p5=0, out_refused=0, flood=0,
+                                                         hold_unreach=0, hold_s=0)})
         self.assertEqual(s.record_for(4), {})
         self.assertEqual(s.record_for(6)['nbr']['MD2NBA|3']['p3'], 1)
 

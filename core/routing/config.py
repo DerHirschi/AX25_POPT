@@ -94,12 +94,18 @@ def normalize_flap_damp_cfg(damp) -> dict:
 # mode: off (neither stage A nor B) / observe (A counts, B checks; default) / active (A, B and later C/D).
 # (default, low, high). The keys of stages C/D come with their stage (spec section 6).
 STABILITY_MODES = ('off', 'observe', 'active')
-STABILITY_LIMITS = dict(new_dest_max=(200, 10, 5000), min_hop_tt=(2, 1, 50), jump_factor=(8, 2, 100))
+STABILITY_LIMITS = dict(new_dest_max=(200, 10, 5000), min_hop_tt=(2, 1, 50), jump_factor=(8, 2, 100),
+                        # stage C (§6) and D (§7), only with mode 'active'
+                        hyst_pct=(20, 0, 100), hyst_min=(10, 0, 1000), echo_hold_s=(60, 0, 300),
+                        report_min_s=(60, 0, 3600), demote_factor=(2, 1, 16), demote_hits=(20, 1, 10000),
+                        release_quiet=(60, 1, 1440))
+STABILITY_TRUSTED_MAX = 100
 
 
 def getNew_stability_cfg() -> dict:
     cfg = {key: value[0] for key, value in STABILITY_LIMITS.items()}
     cfg['mode'] = 'observe'
+    cfg['trusted'] = []
     return cfg
 
 
@@ -113,6 +119,13 @@ def normalize_stability_cfg(stab) -> dict:
         value = stab.get(key, default)
         value = value if type(value) is int else default      # no bool, float or text: default
         result[key] = value if low <= value <= high else default
+    trusted = stab.get('trusted', [])
+    if isinstance(trusted, (list, tuple)):
+        calls = []
+        for call in trusted:
+            if isinstance(call, str) and 0 < len(call.strip()) <= 9 and call.strip().upper() not in calls:
+                calls.append(call.strip().upper())
+        result['trusted'] = calls[:STABILITY_TRUSTED_MAX]
     return result
 
 

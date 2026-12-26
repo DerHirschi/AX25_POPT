@@ -21,11 +21,13 @@ import time
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 from core.routing.config import getNew_stability_cfg, normalize_stability_cfg
-from core.routing.constants import HORIZON
+from core.routing.constants import HORIZON, LOCAL, LOCAL_M
 
 INT31 = 2147483647              # P1: a number outside 0..2^31-1 is the trace of a negative 32-bit value
 UNKNOWN_HOPS = (10, 11)         # P4: the usual 'unknown' hop counts (finding LB5) never count
-COUNT_KEYS = ('tnn64', 'p3', 'p4', 'p5', 'out_refused', 'flood')
+COUNT_KEYS = ('tnn64', 'p3', 'p4', 'p5', 'out_refused', 'flood', 'hold_unreach', 'hold_s')
+SUSPECT_KEYS = ('tnn64', 'p3', 'p4', 'p5')     # stage D: the counts that demote a neighbour (§7.1)
+STATE_MAX = 20000               # stage C/D: destinations / (neighbour, destination) pairs with state
 NBR_MAX = 2000                  # neighbours with counters kept (more: the oldest hour is dropped first)
 ERR_KEYS_MAX = 5000             # (neighbour, destination, rule) keys of the ERROR line per hour
 FLIPS_TOP = 50                  # hour record: destinations with the most changes of the best way
@@ -78,7 +80,7 @@ class Stability:
 
     def __init__(self, clock=None):
         self._clock = clock or (lambda: time.time())       # looked up at each call (tests patch time.time)
-        self._lock = threading.Lock()
+        self._lock = threading.RLock()
         self.cfg = getNew_stability_cfg()
         self._counts = {}           # (call, port_id) -> {key: n} of the current hour
         self._hour = None           # clock hour of _counts
@@ -87,14 +89,31 @@ class Stability:
         self._err_full_hour = None  # clock hour in which the note 'further refusals not logged' was written
         self._flips = {}            # destination -> changes of the best way in the current hour
         self.last_hour = {}         # the record of the last finished hour (history.py takes it)
+        self._cd_clear()
+
+    def _cd_clear(self):
+        """ stage C/D state (memory only, §6/§7) """
+        self._cur = {}              # (destination, options) -> call of the best neighbour chosen last (6.1)
+        self._hold = {}             # destination -> echo hold-down after the loss of its best way (6.2)
+        self._impr = {}             # (call, port_id, destination) -> time of the last improvement taken (6.3)
+        self._demoted = {}          # (call, port_id) -> last time its suspect counts reached demote_hits (7.1)
 
     # ---- settings ----------------------------------------------------------------------------------------------
     def configure(self, cfg):
-        self.cfg = normalize_stability_cfg(cfg)
+        old = self.cfg.get('mode')
+        new = normalize_stability_cfg(cfg)
+        with self._lock:
+            self.cfg = new
+            if new['mode'] != old:
+                self._cd_clear()    # 'active' starts fresh; observe keeps only the counters of 6.2
 
     @property
     def on(self) -> bool:
         return self.cfg['mode'] != 'off'
+
+    @property
+    def active(self) -> bool:
+        return self.cfg['mode'] == 'active'
 
     # ---- counters (stage A) ------------------------------------------------------------------------------------
     @staticmethod
@@ -123,6 +142,8 @@ class Stability:
                         return
                     row = self._counts[k] = {}
                 row[key] = row.get(key, 0) + n
+                if key in SUSPECT_KEYS and self.active:
+                    self._check_demote(peer, k, sum(row.get(x, 0) for x in SUSPECT_KEYS))
         except Exception as ex:     # principle 4: a count is lost, never a frame
             log_throttled(logger, logging.WARNING, ('stab_count', key), f'Routing stability: count {key} lost: {ex!r}')
 
@@ -289,6 +310,185 @@ class Stability:
                 logger.warning(f"Routing stability: entry {str(dest)[:12]!r} not sent to {to_peer.call} ({proto}): "
                                f"rule {rule}, foreign data{tail}")
         return False
+
+
+    # ==== stage C: damping the choice (§6) ======================================================================
+    def choose(self, db, call: str, options: int, cands: list, excluded: bool):
+        """ the choice of find_best: cands = [(quality, peer, entry)] of the usable ways (factors applied), in peer
+        order. Returns (quality, peer). Fails open: the plain choice (lowest value, first wins) """
+        plain = _lowest(cands)
+        if not self.on:
+            return plain
+        try:
+            with self._lock:
+                return self._choose(db, call, options, cands, excluded, plain)
+        except Exception as ex:     # principle 4: never an exception into the routing, plain choice
+            log_throttled(logger, logging.WARNING, ('stab_choose',), f'Routing stability: choice not damped: {ex!r}')
+            return plain
+
+    def _choose(self, db, call, options, cands, excluded, plain):
+        now = self._clock()
+        cfg = self.cfg
+        active = cfg['mode'] == 'active'
+        key = (call, options)
+        hold = self._hold.get(call)
+        if hold is not None and now - hold['t'] >= cfg['echo_hold_s']:
+            self._close_hold(call, hold, now)
+            hold = None
+            for k in [k for k in self._cur if k[0] == call]:
+                self._cur.pop(k, None)      # after the hold-down: 6.1 from scratch
+        cur = self._cur.get(key)
+        if hold is None and cur is not None and not excluded and cfg['echo_hold_s'] \
+                and all(c[1].call != cur for c in cands):
+            lost = next((p for p in db.peers if p.call == cur), None)
+            if lost is not None and not db.getquality(getattr(lost.routes.get(call), 'quality', 0), lost):
+                hold = self._start_hold(db, lost, call, now)        # the link of the best way went down
+        if hold is not None:
+            allowed = [c for c in cands if self._allowed(hold, c)]
+            if allowed and hold['since'] is not None:
+                self._add(hold['lost'], 'hold_s', int(now - hold['since']))
+                hold['since'] = None                                # a way would be allowed again
+            if active:
+                cands = allowed
+        best = _lowest(cands) if active else plain
+        if active and cur is not None and best[1] is not None and best[1].call != cur:
+            q_cur = next((c[0] for c in cands if c[1].call == cur), 0)
+            q_new = best[0]
+            if q_cur and not (q_new * 100 <= q_cur * (100 - cfg['hyst_pct']) and q_cur - q_new >= cfg['hyst_min']):
+                best = (q_cur, next(c[1] for c in cands if c[1].call == cur))       # 6.1: the current way stays
+        if not excluded:
+            if best[1] is not None:
+                if key in self._cur or len(self._cur) < STATE_MAX:
+                    self._cur[key] = best[1].call
+            elif hold is None:
+                self._cur.pop(key, None)
+        return best
+
+    def route_lost(self, db, peer, call: str):
+        """ the way to call over peer became unusable (routing_db._set_route): if it was the best one, 6.2 starts """
+        if not self.on or not self.cfg['echo_hold_s']:
+            return
+        try:
+            with self._lock:
+                keys = [k for k, c in self._cur.items() if k[0] == call and c == peer.call]
+                if not keys:
+                    return
+                for k in keys:
+                    self._cur.pop(k, None)
+                if call not in self._hold:
+                    self._start_hold(db, peer, call, self._clock())
+        except Exception as ex:     # principle 4: no hold-down, the choice as before
+            log_throttled(logger, logging.WARNING, ('stab_hold',), f'Routing stability: hold-down lost: {ex!r}')
+
+    def _start_hold(self, db, lost, call: str, now: float):
+        if any(p.call == call for p in db.peers):
+            return None             # CORE-128: a destination that is a direct neighbour is never held down
+        if call not in self._hold and len(self._hold) >= STATE_MAX:
+            return None
+        before, down = {}, set()
+        for p in db.peers:
+            if not p.quality:
+                down.add(p.call)
+            if p is lost:
+                continue
+            entry = p.routes.get(call)
+            q = db.getquality(entry.quality, p) if entry is not None else 0
+            if q and q < HORIZON:
+                before[p.call] = q
+        hold = self._hold[call] = dict(t=now, lost=lost, before=before, down=down, since=None)
+        if not before:
+            hold['since'] = now     # unreachable from the start of the hold-down (counted in observe too)
+            self._add(lost, 'hold_unreach')
+        return hold
+
+    @staticmethod
+    def _allowed(hold, cand) -> bool:
+        q, peer, entry = cand
+        ref = hold['before'].get(peer.call)
+        if ref is not None:
+            return q >= ref         # usable before the loss and not better since (lower = better)
+        # CORE-128: a link that came up during the hold-down, reporting the destination directly (hops 1; the
+        # table keeps the hops from us, INP: reported + 1 -> 2)
+        return (peer.call in hold['down'] and peer is not hold['lost'] and bool(peer.quality)
+                and 1 <= int(getattr(entry, 'lt', 0) or 0) <= 2)
+
+    def _close_hold(self, call, hold, now):
+        self._hold.pop(call, None)
+        if hold['since'] is not None:
+            end = min(now, hold['t'] + self.cfg['echo_hold_s'])
+            self._add(hold['lost'], 'hold_s', max(0, int(end - hold['since'])))
+
+    def take_route(self, peer, call: str, old: int, new: int) -> bool:
+        """ 6.3: False = an improvement within report_min_s, not stored. Fails open """
+        if not self.active or not self.cfg['report_min_s']:
+            return True
+        try:
+            if not old or not new or old >= HORIZON or new >= old:
+                return True         # first report, after unreachable, worsening, loss: at once
+            with self._lock:
+                now = self._clock()
+                k = self._key(peer) + (call,)
+                last = self._impr.get(k)
+                if last is not None and now - last < self.cfg['report_min_s']:
+                    return False
+                if k in self._impr or len(self._impr) < STATE_MAX:
+                    self._impr[k] = now
+            return True
+        except Exception as ex:     # principle 4: the report is stored
+            log_throttled(logger, logging.WARNING, ('stab_smooth',), f'Routing stability: smoothing lost: {ex!r}')
+            return True
+
+    # ==== stage D: neighbour factor (§7) ========================================================================
+    def _check_demote(self, peer, k, hits: int):
+        """ under _lock """
+        cfg = self.cfg
+        if hits < cfg['demote_hits'] or cfg['demote_factor'] <= 1 or k[0] in cfg['trusted']:
+            return
+        if getattr(peer, 'internal', False) or LOCAL in (getattr(peer, 'typ', None), getattr(peer, 'soll_typ', None)) \
+                or LOCAL_M in (getattr(peer, 'typ', None), getattr(peer, 'soll_typ', None)):
+            return
+        if k not in self._demoted:
+            if len(self._demoted) >= NBR_MAX:
+                return
+            logger.warning(f'Routing stability: neighbour {k[0]} (port {k[1]}) demoted: {hits} suspect reports '
+                           f'this hour, its ways count {cfg["demote_factor"]} times worse')
+        self._demoted[k] = self._clock()
+
+    def factor(self, peer) -> int:
+        """ 7.1: the factor of ways over peer in the choice (1 = none) """
+        if not self.active or not self._demoted:
+            return 1
+        try:
+            return self.cfg['demote_factor'] if self._key(peer) in self._demoted else 1
+        except Exception:           # noqa: BLE001  stability: counting never acts, send checks fail closed
+            return 1
+
+    def minute(self):
+        """ once a minute (engine): releases (7.2), ends of hold-downs and old smoothing marks """
+        try:
+            with self._lock:
+                now = self._clock()
+                quiet = self.cfg['release_quiet'] * 60
+                for k, t in list(self._demoted.items()):
+                    if now - t >= quiet:
+                        del self._demoted[k]
+                        logger.info(f'Routing stability: neighbour {k[0]} (port {k[1]}) released after '
+                                    f'{self.cfg["release_quiet"]} quiet minutes')
+                for call, hold in list(self._hold.items()):
+                    if now - hold['t'] >= self.cfg['echo_hold_s']:
+                        self._close_hold(call, hold, now)
+                old = now - self.cfg['report_min_s']
+                self._impr = {k: t for k, t in self._impr.items() if t > old}
+        except Exception as ex:     # principle 4: the next minute tries again
+            log_throttled(logger, logging.WARNING, ('stab_minute',), f'Routing stability: minute task: {ex!r}')
+
+
+def _lowest(cands):
+    best_q, best_p = 0, None
+    for q, peer, _entry in cands:
+        if not best_q or q < best_q:
+            best_q, best_p = q, peer
+    return best_q, best_p
 
 
 def of_engine(engine) -> Stability:

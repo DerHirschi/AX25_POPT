@@ -311,6 +311,8 @@ class RoutingDB:
         self.lock_hook = None               # callable(entry): history writes locks_YYYY-MM.jsonl
         # NETROM-110 (R49): flap damping of wobbly links (core/routing/flap_damp.py, set by the engine); None = off
         self.flap_damp = None
+        # PRIO 96 (ROUTING_STABILITAET.md §6/§7): routing stability of the engine; None = choice as before
+        self.stability = None
 
     # ---- change log ----------------------------------------------------
 
@@ -468,7 +470,13 @@ class RoutingDB:
             self._set_route(peer, call, reported)
 
     def update_route(self, peer: Peer, call: str, quality: int):
-        self._set_route(peer, call, self._filter_block(peer, call, quality))
+        quality = self._filter_block(peer, call, quality)
+        stab = self.stability
+        if stab is not None and quality != LEARN:
+            entry = peer.routes.get(call)
+            if entry is not None and not stab.take_route(peer, call, int(entry.quality or 0), int(quality)):
+                return      # PRIO 96 6.3: a further improvement within report_min_s
+        self._set_route(peer, call, quality)
 
     def _set_route(self, peer: Peer, call: str, quality: int):
         entry = peer.route(call)
@@ -477,9 +485,12 @@ class RoutingDB:
             quality = 0
         if bool(entry.quality) != bool(quality):
             self.log_change('route+' if quality else 'route-', f'{call} via {peer.call}')
+        lost = bool(entry.quality) and not quality
         entry.quality = quality
         entry.timeout = 0 if peer.secured else ROUTE_TIMEOUT
         entry.updated = time.time()
+        if lost and self.stability is not None:
+            self.stability.route_lost(self, peer, call)        # PRIO 96 6.2: echo hold-down
 
     @staticmethod
     def update_lt(peer: Peer, call: str, lt: int):
@@ -508,10 +519,11 @@ class RoutingDB:
                   notthis: Peer | None = None, port_ok=None) -> tuple[int, Peer | None]:
         """do_find_best_qual(): lowest transport time over usable peers.
         port_ok(port_id) -> bool (PoPT): only links on allowed ports (Telnet uplink: link_ports)."""
-        best_q, best_p = 0, None
         damp = self.flap_damp if self.flap_damp is not None and self.flap_damp.damped else None
+        stab = self.stability if self.stability is not None and self.stability.on else None
+        cands = []
         usable = 0
-        damped_seen = False
+        factored = False
         for peer in self.peers:
             if peer is notthis or not (peer.options & options):
                 continue
@@ -523,35 +535,27 @@ class RoutingDB:
             quality = self.getquality(entry.quality, peer)
             if not quality:
                 continue
+            factor = 1
             if self.is_alternative(entry, peer):    # not at HORIZON, not only fast-learned (R49-FLAP-1)
                 usable += 1
-                if damp is not None and damp.factor(peer) > 1:
-                    damped_seen = True
-            if not best_q or quality < best_q:
-                best_q, best_p = quality, peer
-        if damped_seen and usable > 1:
-            # NETROM-110: a wobbly link counts `factor` times worse, only if another usable way exists (only way:
-            # unchanged, like the probation); below HORIZON, a damped way never becomes 'unreachable', and a way at
-            # HORIZON never becomes reachable by it (Testwache R49-FLAP-1)
-            best_q, best_p = self._find_best_damped(call, options, notthis, port_ok, damp)
-        return best_q, best_p
-
-    def _find_best_damped(self, call: str, options: int, notthis, port_ok, damp) -> tuple[int, Peer | None]:
+                if damp is not None:
+                    factor = damp.factor(peer)
+                if stab is not None:
+                    factor *= stab.factor(peer)     # PRIO 96 7.1: demoted neighbour
+                factored = factored or factor > 1
+            cands.append([quality, peer, entry, factor])
+        if factored and usable > 1:
+            # NETROM-110 / PRIO 96 7.1: a wobbly link or a demoted neighbour counts `factor` times worse, only if
+            # another usable way exists (only way: unchanged, like the probation); below HORIZON, a damped way never
+            # becomes 'unreachable', and a way at HORIZON never becomes reachable by it (Testwache R49-FLAP-1)
+            for c in cands:
+                if c[3] > 1 and c[0] < HORIZON:
+                    c[0] = min(HORIZON - 1, c[0] * c[3])
+        ways = [(c[0], c[1], c[2]) for c in cands]
+        if stab is not None:
+            return stab.choose(self, call, options, ways, notthis is not None or port_ok is not None)
         best_q, best_p = 0, None
-        for peer in self.peers:
-            if peer is notthis or not (peer.options & options):
-                continue
-            if port_ok is not None and not port_ok(peer.port_id):
-                continue
-            entry = peer.routes.get(call)
-            if entry is None:
-                continue
-            quality = self.getquality(entry.quality, peer)
-            if not quality:
-                continue
-            factor = damp.factor(peer)
-            if factor > 1 and quality < HORIZON:
-                quality = min(HORIZON - 1, quality * factor)
+        for quality, peer, _entry in ways:
             if not best_q or quality < best_q:
                 best_q, best_p = quality, peer
         return best_q, best_p

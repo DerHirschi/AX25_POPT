@@ -168,6 +168,7 @@ class RoutingEngine:
         self.db.flap_damp = self.flap_damp
         self.stability = Stability()        # PRIO 96 stages A/B (ROUTING_STABILITAET.md), mode observe by default
         self.best.on_change = self.stability.best_changed
+        self.db.stability = self.stability  # stage C/D in the choice (find_best) and the route table
         self.link_fault = LinkFault()     # PRIO 64 A1: disturbed L2 links count as quality 0 (params link_fault)
         self._dx_factor_query = None      # DX mode (core/dx_mode, DEV-Core): port_id -> NODES interval factor
         self._guard_errors = set()       # (step, error) already logged by _guarded()
@@ -1028,6 +1029,7 @@ class RoutingEngine:
                 self.l3.broadcast_bake()
                 self.l3.obs_tick()
             self.db.minute_tick(self.params['l3_max_lt'])
+            self._guarded('stability', self.stability.minute)      # PRIO 96 7.2 releases, 6.2 hold ends
             self._guarded('best', self.best.update, self.db, self._best_peer, self.db.log_change)
             self.db.drop_unreachable_nodes()         # lost nodes: _on_nodes_lost
             self.ip.minute_tick()
