@@ -200,6 +200,12 @@ def hop_is_node(conn) -> bool:
     return item is not None and item[1] == 'M' and item[4] == udb_meta.value_crc(typ)
 
 
+
+def _takes_digi(link_conn) -> bool:
+    """ the linked connection sits on a real AX.25 port that can join a digi (not an L4 session's _DummyPort) """
+    return callable(getattr(getattr(link_conn, 'own_port', None), 'accept_digi_conn', None))
+
+
 class AX25Conn:
     app_bind = None     # app binding (TNC2 emulator); class default for subclasses without __init__
     comp = None         # ConnComp (online compression); class default for subclasses without __init__
@@ -3805,7 +3811,9 @@ class AX25Conn:
                 if not self.accept_digi_connection():
                     logger.debug(f"Conn {self.uid}: accept_digi_connection: caller's side not joined yet")
                 return
-            if POPT_CFG.get_digi_is_enabled(self.digi_call):
+            # only a real AX.25 link can take a digi; an L4/local link (NET/ROM downlink, _DummyPort) gets
+            # '*** Connected to' (live 26.12.: AttributeError accept_digi_conn on every RX, downlink never up)
+            if _takes_digi(self.LINK_Connection) and POPT_CFG.get_digi_is_enabled(self.digi_call):
                 logger.debug(f"Conn {self.uid}: accept_digi_connection")
                 if self.accept_digi_connection():
                     logger.debug(f"Conn {self.uid}: accept_digi_connection True")
@@ -3826,6 +3834,9 @@ class AX25Conn:
         digi_uid = str(self.LINK_Connection.uid)
         digi_uid = reverse_uid(digi_uid)
         link_conn_port = self.LINK_Connection.own_port
+        if not _takes_digi(self.LINK_Connection):     # fail-closed: no AX.25 port behind the link (L4 session)
+            logger.debug(f'DIGI Conn accept: link of {self.uid} has no AX.25 port')
+            return False
         request = getattr(link_conn_port, 'request_conn_task', None)
         if request is None or link_conn_port is self.own_port:
             return bool(link_conn_port.accept_digi_conn(digi_uid))
