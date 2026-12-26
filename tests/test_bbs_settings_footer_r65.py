@@ -153,6 +153,43 @@ class TestDialog(unittest.TestCase):
         self.assertIn('StaleVersion', dlg._note.cget('text'))
         self.assertEqual(dlg.group.form_now()['extra'], '73 de MD2BBS')
 
+    def test_core_gone_says_why(self):
+        """ GUI-2>KOORDINATION-162 Fund 2: core not connected - OK said 'Mail footer not saved: -'; now the reason
+            (no connection to the core), the dialog stays open, nothing is sent. Counter: with the core it saves """
+        from gui.bbs_gui.bbs_settings.bbs_link import BbsLink, NO_CORE
+        link, self.link = self.link, BbsLink(object())          # a main window without a UiClient: the real link
+        dlg = self.dialog()
+        dlg.group._extra.set('73 de MD2BBS')
+        dlg.ok()
+        self.spin()
+        self.assertTrue(dlg.winfo_exists())
+        self.assertIn(NO_CORE, dlg._note.cget('text'))
+        self.assertNotIn(': -', dlg._note.cget('text'))
+        self.assertEqual(self.cfg.get_CFG_by_key('pms_footer'), ON)
+        dlg.destroy()
+        self.link = link
+        dlg = self.dialog()
+        dlg.group._extra.set('73 de MD2BBS')
+        dlg.ok()
+        self.spin()
+        self.assertFalse(dlg.winfo_exists())
+
+    def test_save_without_reason_says_no_core(self):
+        """ a cfg.set answer without a text is said as 'no connection to the core', never '-' """
+        from gui.bbs_gui.bbs_settings.bbs_link import NO_CORE, Request
+        dlg = self.dialog()
+        dlg.group._extra.set('73 de MD2BBS')
+
+        def no_text(name, **args):
+            req = Request()
+            req._slot = ('err', '')
+            return req
+        with mock.patch.object(self.link, 'request', side_effect=no_text):
+            dlg.ok()
+            self.spin()
+        self.assertTrue(dlg.winfo_exists())
+        self.assertIn(NO_CORE, dlg._note.cget('text'))
+
     def test_full_version_switch(self):
         """ SECURITY>BBS-61 KANN 1: the switch with its help line; the preview changes at once; saved at OK """
         from fnc.str_fnc import get_strTab

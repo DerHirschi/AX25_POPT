@@ -18,7 +18,7 @@ from tkinter import ttk
 from cfg.logger_config import logger
 from gui import fonts
 from gui.bbs_gui.bbs_settings import footer_model as fm
-from gui.bbs_gui.bbs_settings.bbs_link import when_done
+from gui.bbs_gui.bbs_settings.bbs_link import NO_CORE, when_done
 from gui.bbs_gui.bbs_settings.bbs_settings_save import error_line
 from gui.gui_classes.guiCL_tooltip import attach_texts
 
@@ -34,6 +34,9 @@ def _alive(widget) -> bool:
         return False
 
 
+BAD_ANSWER = 'invalid answer of the core'
+
+
 class FooterArea:
     """ the area pms_footer as the window read it; read(widget, done) / save(widget, form, done(ok, error)) """
 
@@ -41,6 +44,7 @@ class FooterArea:
         self._link = link
         self.cfg = None                     # None: not read (yet) - nothing can be saved
         self.version = None
+        self.error = NO_CORE                # why cfg is None (GUI-2 Fund 2: OK said '-'); '' once read
 
     def form(self) -> dict:
         return fm.form_from_cfg(self.cfg)
@@ -49,9 +53,10 @@ class FooterArea:
         def answer(res):
             kind, value = res
             if kind == 'ok' and isinstance(value, dict) and isinstance(value.get('version'), int):
-                self.cfg, self.version = dict(value.get('value') or {}), value['version']
+                self.cfg, self.version, self.error = dict(value.get('value') or {}), value['version'], ''
             else:
-                logger.warning(f"BBS settings: mail footer config not readable: {value if kind != 'ok' else '-'}")
+                self.error = str(value or NO_CORE) if kind != 'ok' else BAD_ANSWER
+                logger.warning(f"BBS settings: mail footer config not readable: {self.error}")
             done(self.cfg is not None)
         when_done(widget, self._link.query_then('cfg.get', area=fm.KEY), answer)
 
@@ -62,7 +67,7 @@ class FooterArea:
         def answer(res):
             if res[0] != 'ok':
                 logger.warning(f"BBS settings: mail footer not saved: {res[1]}")
-                done(False, str(res[1] or '-'))
+                done(False, str(res[1] or NO_CORE))
                 return
             self.read(widget, lambda _ok: done(True, ''))
         when_done(widget, self._link.request('cfg.set', area=fm.KEY, value=new, base_version=self.version), answer)
@@ -175,7 +180,7 @@ class FooterDialog(tk.Toplevel):
             return
         form = self.group.form_now()
         if self._area.cfg is None:
-            self._say(self._get('bbs_footer_not_saved').format('-'))
+            self._say(self._get('bbs_footer_not_saved').format(self._area.error or NO_CORE))
             return
         new = fm.collect(self._area.cfg, form)[0]
         if new == fm.collect(self._area.cfg, self._area.form())[0]:
