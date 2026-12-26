@@ -238,6 +238,15 @@ class TestPage(TmpDataDirMixin, unittest.TestCase):
         self.assertIn(self.tab._get('rgui_run_unknown'), self.tab._run.cget('text'))
 
 
+class TestModule(unittest.TestCase):
+    """ N131 M2: the page belongs to the module web (the web service runs the listener) and hides with it """
+    def test_page_of_module_web(self):
+        from gui import gui_modules as gm
+        self.assertEqual(gm.OWNER['page']['remote_gui_settings'], 'web')
+        self.assertIn('remote_gui_settings', gm.off_keys('page', gm.make_cfg(gm.PROFILES['term'])))
+        self.assertNotIn('remote_gui_settings', gm.off_keys('page', gm.make_cfg(gm.PROFILES['sysop'])))
+
+
 def core_reports_gui() -> bool:
     """ web.service status() names the area gui (KOORDINATION: finding to DEV-Core, R67) """
     from web.service import WebService
