@@ -361,7 +361,7 @@ class SyncHub:
             since = 0 if full else int(self.state.cursor(partner))
             now = self._clock()
             if since == 0:
-                if now - link.last_full < FULL_EVERY_S:
+                if 0 <= now - link.last_full < FULL_EVERY_S:  # a brake in the future (clock set back): none
                     return E_RATE
                 link.prev_full, link.last_full = link.last_full, now
             link.full, link.first_since, link.follow_ups, link.collected = since == 0, since, 0, []

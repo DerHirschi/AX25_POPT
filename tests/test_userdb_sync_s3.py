@@ -663,6 +663,16 @@ class TestHunt65(Base):
         wire(a2, self.b)
         self.assertEqual(a2.hub.link_state('MD2BBB')['next_full'], 0)
 
+    def test_f2_brake_in_the_future_is_none(self):
+        """ SECURITY>USERDB-38 KANN 1: the clock set back (NTP jump, a Pi without RTC) - a stored full brake one day
+            ahead holds nothing back """
+        self.a.state.set_cursor('MD2BBB', 1, full=True, now=int(self.clock()) + 86400)
+        a2 = Station(self.tmp_data_dir if hasattr(self, 'tmp_data_dir') else os.getcwd(), 'a', 'MD1AAA', self.clock,
+                     db=self.a.db)
+        wire(a2, self.b)
+        self.assertEqual(a2.hub.link_state('MD2BBB')['next_full'], 0)
+        self.assertEqual(a2.fetch('MD2BBB', full=True), '')
+
     def test_h2_offer_mark_unsaved_is_said(self):
         self.put(self.a, 'MD6XYZ', name='Otto')
         wire(self.a, self.b)
