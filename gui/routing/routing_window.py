@@ -58,7 +58,9 @@ class RoutingWindow:
         self._getTabStr = lambda str_k: get_strTab(str_k, POPT_CFG.get_guiCFG_language())
         self._gui_root = gui_root
         self._ports_cache = None        # PRIO 98: QueryCache of routing.ports (port_choices), made on first read
-        self._present = bool((core_query(self, 'routing.health') or {}).get('present'))
+        self._present = None            # PRIO 98 (R68): routing.health over query_async, see _ask_health
+        self._health_ticket = 0
+        self._ask_health()
         self.runner = AdminRunner()
         main_win = gui_root.main_win
         self._window = tk.Toplevel(main_win)
@@ -117,7 +119,7 @@ class RoutingWindow:
         self._add_area('config', s('rt_area_config'), [('config', None, ConfigTab)])
         self.monitor = self._tabs[('diag', 'monitor')]
         gui_root.toplevel_manager.routingTab_win = self
-        if not self._present:
+        if self._present is False:
             self.set_status(s('rt_no_engine'), 'down')
 
     def _add_area(self, area: str, title: str, tabs: list):
@@ -148,10 +150,14 @@ class RoutingWindow:
     DEBUG_STATUS_EMPTY = dict({k: v[0] for k, v in DEBUG_LIMITS.items()}, **DEBUG_SWITCHES, file='', categories=[],
                               env=[], frame_calls=[], last_bundle='')
 
-    def debug_status(self) -> dict:
-        """ state of the routing debug log (query routing.debug_status); defaults without an answer """
-        st = core_query(self, 'routing.debug_status')
-        return dict(self.DEBUG_STATUS_EMPTY, **st) if isinstance(st, dict) else dict(self.DEBUG_STATUS_EMPTY)
+    def debug_status(self, fresh: bool = False) -> dict:
+        """ state of the routing debug log (query routing.debug_status); defaults without an answer.
+        PRIO 98 (R68): kept per window like routing.ports (the debug tab read it 3 times while it was built and
+        at every switch); fresh: after an own change (routing.debug_set) the next read waits for the new state """
+        if fresh:
+            self._ports().drop('routing.debug_status')
+        st = self._ports().get('routing.debug_status', None)
+        return dict(self.DEBUG_STATUS_EMPTY, **st) if isinstance(st, Mapping) else dict(self.DEBUG_STATUS_EMPTY)
 
     def history(self, days: int, done):
         """ statistics history of the last days (slow query routing.history, read part by part);
@@ -177,8 +183,29 @@ class RoutingWindow:
         ask(0)
 
     def has_routing(self) -> bool:
-        """ this PoPT has a routing engine (query routing.health at the start) """
+        """ this PoPT has a routing engine (query routing.health at the start); asked at once (waits) only if
+        its answer is not yet there """
+        if getattr(self, '_present', None) is None:
+            core_query_cancel(self, getattr(self, '_health_ticket', 0))
+            self._health_ticket = 0
+            self._present = bool((core_query(self, 'routing.health') or {}).get('present'))
         return self._present
+
+    def _ask_health(self):
+        """ PRIO 98 (200 ms bar, R68): routing.health waited once per opening of the window (5 times in the
+        smoke) - now over query_async; the window and its tasker wait for the answer without blocking, a
+        has_routing() before it asks the old way. Without query_async: at once as before """
+        self._health_ticket = core_query_async(self, 'routing.health', self._health_done)
+        if not self._health_ticket:
+            self.has_routing()
+
+    def _health_done(self, ok, _error, value):
+        self._health_ticket = 0
+        if getattr(self, '_quit', False) or self._present is not None:
+            return
+        self._present = bool(ok and isinstance(value, Mapping) and value.get('present'))
+        if not self._present:
+            self.set_status(self._getTabStr('rt_no_engine'), 'down')
 
     def set_status(self, text: str, tag: str = ''):
         stamp = time.strftime('%H:%M:%S')
@@ -236,7 +263,7 @@ class RoutingWindow:
             tab = self.visible_tab()
             if hasattr(tab, 'tasker'):
                 ret = tab.tasker() or ret           # e.g. MapView tile loading
-            if not self._present:
+            if not self._present:                   # None: routing.health not yet answered
                 return ret
             if now >= self._next_trace and not self._frames_ticket:
                 self._next_trace = now + TRACE_INTERVAL
@@ -415,8 +442,8 @@ class RoutingWindow:
 
     def own_station_calls(self) -> list:
         """ calls of the own stations (query routing.stations) """
-        calls = core_query(self, 'routing.stations')
-        return sorted(str(c) for c in calls) if isinstance(calls, list) else []
+        calls = self._ports().get('routing.stations', None)  # PRIO 98 (R68): kept per window like routing.ports
+        return sorted(str(c) for c in calls) if isinstance(calls, (list, tuple)) else []     # frozen too
 
     def check_route(self, call: str):
         """One NRR over the best way (TNN 'NODES <call>'), then the route trace of this

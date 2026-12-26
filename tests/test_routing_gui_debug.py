@@ -25,7 +25,7 @@ class FakeWindow:
     def has_routing(self):
         return self._admin is not None
 
-    def debug_status(self):
+    def debug_status(self, fresh=False):
         from core.routing.debug_log import LOG
         return LOG.status()
 
