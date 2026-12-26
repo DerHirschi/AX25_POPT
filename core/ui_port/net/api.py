@@ -16,6 +16,16 @@ Login (§4.1, SECURITY>CORE-41/42):
      from cheap lookups (unknown, no_role, off, bad_pw, waiting) - the answer is always the same AuthFailed;
   5. a NetSession (origin 'net', role from the user DB), its event stream, token and ticket.
 Every check that raises refuses (MUSS 4). The password is never kept, never logged.
+
+S4 secret_read (fern_gui.md 4.5, 5.1, 5.2; core: core/ui_port/secret_gate.py, DEV-Core):
+  * 'reveal': true on query / call (a bool, else WireError) asks the core for the unredacted answer; the core's
+    gate refuses below admin, without a fresh step-up while gui.step_up is on (error StepUpRequired), and over
+    the brake. A granted synchronous answer (job query, snapshot) carries 'secret': true here; job_done carries
+    it from the core (slow, async, call).
+  * 'step_up' {password}: the admin of the login enters the password again. Checked like a login
+    (check_gui_login for the login's call, same role), braked and counted like one (login_wait, login_fail); ok
+    calls ClientRecord.mark_step_up (valid clients.STEP_UP_S). Audit step_up / step_up_fail.
+  * the login's peer address goes to ClientRecord.peer: the core's secret_read audit line names it (SKIZZE §3).
 """
 import hashlib
 import logging
@@ -39,7 +49,8 @@ CALL_RE = re.compile(r'^[A-Z0-9]{1,6}(-[0-9]{1,2})?$')
 MAX_PASSWORD = 256
 MAX_NAME = 64
 WHY = ('unknown', 'bad_pw', 'no_role', 'off', 'waiting')     # audit of login_fail (SECURITY>CORE-41 KANN 1)
-WAYS = ('ticket', 'events/attach', 'events', 'query', 'call', 'logout')
+WAYS = ('ticket', 'events/attach', 'events', 'query', 'call', 'logout', 'step_up')
+STEP_UP_ERROR = 'StepUpRequired'    # error class of a reveal that needs the password again (O9; secret_gate)
 
 
 def _own_version() -> str:
@@ -78,25 +89,51 @@ def _remote_lock():
     return remote_lock
 
 
+try:
+    from core.ui_port.secret_gate import LIMIT_TEXT as _SECRET_LIMIT     # S4 brake: 429 like the other limits
+except ImportError:                     # noqa - without the gate no brake text
+    _SECRET_LIMIT = '\x00no gate'
+
+
 def _status_of(ex) -> int:
     if isinstance(ex, GuiError):
         return ex.status
     if isinstance(ex, QueryTimeout):
         return 504
     text = str(ex)
-    if 'too many' in text or 'not queued' in text:
+    if 'too many' in text or 'not queued' in text or _SECRET_LIMIT in text:
         return 429
+    if commands.SECRET_REFUSED in text:     # 421 / S4: a secret only with reveal - a question of rights
+        return 403
     if 'needs role' in text or 'only from the local' in text or 'unknown command' in text \
             or 'unknown query' in text or 'unknown client' in text:
         return 403
     return 400
 
 
+def _step_up_needed(ex) -> bool:
+    try:
+        from core.ui_port.secret_gate import STEP_UP_REQUIRED
+    except ImportError:                 # noqa - without the gate there is no step-up
+        return False
+    return isinstance(ex, CommandRefused) and str(ex).startswith(STEP_UP_REQUIRED)
+
+
 def error_answer(ex) -> tuple:
-    """ (status, {'error', 'msg'}) of a refusal; the text of an unexpected error never travels """
+    """ (status, {'error', 'msg'}) of a refusal; the text of an unexpected error never travels. A reveal that needs
+    a step-up is its own class (O9): 403 StepUpRequired - the client asks for the password and calls step_up """
+    if _step_up_needed(ex):
+        return 403, {'error': STEP_UP_ERROR, 'msg': safe_text(str(ex), 200)}
     if isinstance(ex, (GuiError, CommandRefused, QueryTimeout, JobFailed)):
         return _status_of(ex), {'error': type(ex).__name__, 'msg': safe_text(str(ex), 200)}
     return 500, {'error': 'RuntimeError', 'msg': 'internal error'}
+
+
+def _secret(answer: dict, reveal: bool) -> dict:
+    """ S4: a granted reveal answered without an error is unredacted - the client never caches or logs it """
+    if reveal:
+        answer['secret'] = True
+    return answer
 
 
 class GuiApi:
@@ -276,6 +313,14 @@ class GuiApi:
             raise Refused('too many remote GUIs logged in')
         session = NetSession(self.core, role, account=call)
         try:
+            from core.ui_port.clients import registry
+            rec = registry(self.core).get(session.client_id)
+            if rec is not None:
+                rec.peer = str(ip or '')        # S4: for the core's secret_read audit line (SKIZZE §3)
+        except Exception as ex:     # noqa: BLE001 - only an audit detail; the login goes on
+            log_throttled(logger, logging.WARNING, ('gui_peer', ex.__class__.__name__),
+                          f'GUI listener: peer address not handed to the core ({ex.__class__.__name__})')
+        try:
             stream = EventStream(self.core, session.client_id, role, self.collector, clock=self._clock)
         except Exception:
             session.close()
@@ -329,6 +374,8 @@ class GuiApi:
         if way == 'logout':
             self.store.end(login, 'logout')
             return {'ok': True}
+        if way == 'step_up':
+            return self._step_up(login, body, ip)
         name, args = body.get('name'), body.get('args', {})
         if not isinstance(name, str) or not name or len(name) > MAX_NAME:
             raise (QueryRefused if way == 'query' else CommandRefused)('a name is needed')
@@ -336,28 +383,77 @@ class GuiApi:
             args = {}
         if not isinstance(args, dict):
             raise (QueryRefused if way == 'query' else CommandRefused)(f'{name}: arguments must be a dict')
+        reveal = body.get('reveal', False)
+        if not isinstance(reveal, bool):
+            raise WireError("'reveal' must be true or false")
         session = login.session
         if way == 'query' and body.get('async', False) is not False:
             if body.get('async') is not True:
                 raise QueryRefused("'async' must be true or false")
-            kind, value = queries.submit_query(self.core, 'net', session.role, name, args, client=session.client_id)
+            kind, value = queries.submit_query(self.core, 'net', session.role, name, args, client=session.client_id,
+                                               reveal=reveal)
             if kind == 'value':
                 snaps = getattr(self.core, 'ui_snapshots', None)
                 version = int(snaps.get(name)[0]) if snaps is not None else 0
-                return {'ok': True, 'value': value, 'version': version}
-            return {'ok': True, 'job_id': value}
+                return _secret({'ok': True, 'value': value, 'version': version}, reveal)
+            return {'ok': True, 'job_id': value}        # job_done carries secret (core)
         if way == 'query':
-            value = queries.run_query(self.core, 'net', session.role, name, args, client=session.client_id)
+            value = queries.run_query(self.core, 'net', session.role, name, args, client=session.client_id,
+                                      reveal=reveal)
             q = queries.QUERIES.get(name)
             if q is not None and q.kind == 'snapshot':
                 snaps = getattr(self.core, 'ui_snapshots', None)
                 version = int(snaps.get(name)[0]) if snaps is not None else 0
-                return {'ok': True, 'value': value, 'version': version}
+                return _secret({'ok': True, 'value': value, 'version': version}, reveal)
             if q is not None and q.slow:
                 return {'ok': True, 'job_id': value}
-            return {'ok': True, 'value': value}
-        job_id = commands.dispatch(self.core, 'net', session.role, name, args, client=session.client_id)
+            return _secret({'ok': True, 'value': value}, reveal)
+        job_id = commands.dispatch(self.core, 'net', session.role, name, args, client=session.client_id,
+                                   reveal=reveal)
         return {'ok': True, 'job_id': job_id}
+
+    # ------------------------------------------------------------------ S4 step-up
+    def _step_up(self, login, body, ip) -> dict:
+        """ the password of the login's account again (fern_gui.md 4.5): braked and counted as a login, never
+        kept or logged; ok: ClientRecord.mark_step_up() """
+        call, role = login.call, login.role
+        if role != 'admin':
+            raise Refused('step_up: only for an admin login')
+        password = body.get('password')
+        if not isinstance(password, str) or not password or len(password) > MAX_PASSWORD:
+            password = ''
+        sec = self._sec()
+        try:
+            waiting = sec.login_wait('gui', call) > 0 or sec.login_wait_ip('gui', ip) > 0
+        except Exception as ex:     # noqa: BLE001 - a brake that raises refuses (MUSS 4)
+            log_throttled(logger, logging.ERROR, ('gui_step_up_wait', ex.__class__.__name__),
+                          f'GUI listener: login brake not readable ({ex.__class__.__name__}) - step-up refused')
+            waiting = True
+        ok = False
+        if waiting:
+            self._dummy(password)
+        elif password:
+            try:
+                ok = self._check_login(call, password) == role
+            except Exception as ex:     # noqa: BLE001 - refused
+                log_throttled(logger, logging.ERROR, ('gui_step_up_check', ex.__class__.__name__),
+                              f'GUI listener: password check failed ({ex.__class__.__name__}) - step-up refused')
+        else:
+            self._dummy(password)
+        rec = None
+        if ok:
+            from core.ui_port.clients import registry
+            rec = registry(self.core).get(login.session.client_id)
+        if rec is None or not ok:
+            if not waiting:
+                self._report(ip, 'login_fail', call=call)       # counts into the login brake (3/h)
+            self._audit('step_up_fail', call=call, ip=ip, role=role, why='waiting' if waiting else 'bad_pw')
+            raise Refused('step-up failed')     # 403, not 401: the login itself stays
+        rec.mark_step_up()
+        self._audit('step_up', call=call, ip=ip, role=role, login=login.client_id)
+        logger.info(f'GUI listener: {login.client_id} step-up ok')
+        from core.ui_port.clients import STEP_UP_S
+        return {'ok': True, 'valid_s': int(STEP_UP_S)}
 
     def _events(self, login, query, conn_key, still_bound) -> dict:
         try:

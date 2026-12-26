@@ -59,6 +59,9 @@ Off by default, 127.0.0.1; another address only with TLS (allow_plain and behind
     keepalive       a control connection may idle as long as its token (the token ends with its connection)
     max_conn, max_conn_ip  narrower than the browser areas (1..32, 1..16; Security KANN to the R68 gap list):
                     a stored higher value is set to the limit when loaded (one INFO line per value)
+    step_up         S4 secret_read (fern_gui.md 4.5, N173 F4): a remote admin enters the password again before a
+                    reveal (valid 10 minutes per login); default off. Read by core/ui_port/secret_gate.py, a read
+                    error counts as on. Only at the core's computer (web.* stays local)
 
 Unknown keys are kept; invalid values fall back to the default.
 """
@@ -82,7 +85,8 @@ _AREA_DEFAULTS = {
     # cookie session store of bbs/sys); the gui listener replaces that store by an unused one (no cookies). A
     # remote GUI login ends after idle_s without a request (and after max_s in any case) - idle_s alone counts.
     'gui': dict(enabled=False, host=LOOPBACK_HOST, port=10083, idle_minutes=15, max_gui=3, max_unauth=2, login_deadline_s=10.0,
-                idle_s=900, max_s=12 * 3600, max_conn=8, max_conn_ip=8, max_body=256 * 1024, keepalive=960.0),
+                idle_s=900, max_s=12 * 3600, max_conn=8, max_conn_ip=8, max_body=256 * 1024, keepalive=960.0,
+                step_up=False),
 }
 GUI_FORCED = dict(allow_plain=False, behind_proxy=False)     # never for the gui listener (Security MUSS 2 to S3.0)
 GUI_RANGES = {

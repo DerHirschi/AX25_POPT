@@ -16,7 +16,8 @@
 
 Der Kern läuft rund um die Uhr auf einem Server, die GUI bedient ihn über das Netz. Gesprochen wird HTTPS auf einem
 eigenen Listener `gui` (Weg B: der geprüfte Web-Stapel), ab Werk aus, nur 127.0.0.1; jede andere Adresse nur mit TLS.
-Vier Wege: `login`, `query`, `call` und `events` (Long-Poll, Bündel alle 250 ms, Folgenummer je Abo). Die Nutzdaten
+Vier Wege: `login`, `query`, `call` und `events` (Long-Poll, Bündel alle 250 ms, Folgenummer je Abo); dazu
+`ticket`, `logout` und `step_up` (R69, §4.5). Die Nutzdaten
 sind die JSON-Drahtform aus `core/ui_port/wire.py`; Fehler kommen als `{"error": <Klasse>, "msg": <Text>}`.
 
 - Anmeldung mit Rufzeichen und GUI-Passwort (`check_gui_login`); Rolle admin, operator oder viewer aus der UserDB.
@@ -35,6 +36,9 @@ sind die JSON-Drahtform aus `core/ui_port/wire.py`; Fehler kommen als `{"error":
   wählt (`reveal`). Dann prüft der Kern Step-up (Schalter `gui.step_up`, ab Werk aus) und die Bremse (30 je Konto und
   Stunde) und schreibt das Audit `secret_read` mit den Feldnamen, nie den Werten. Hashes und Schlüssel bleiben `***`.
   Die Antwort trägt `secret: true`; der Client cacht und loggt sie nie.
+- Am Draht (R69): Feld `"reveal": true` bei `query` und `call` (§5.1, §5.2). Fehlt der Step-up, kommt der
+  Fehler `StepUpRequired` (403). Den Step-up macht der Weg `step_up` mit dem GUI-Passwort (§4.5): nur admin, mit
+  Login-Bremse, gilt 10 Minuten je Anmeldung.
 - Ohne Warten (R68): `snapshot_versions(names)` liest die Versionen mehrerer Momentaufnahmen auf einmal (§5.1b),
   `call_async` sendet Befehle wie `query_async` mit Ticket und `done` im `poll()` (§5.2b). Keine neue Drahtform,
   keine neuen Rechte.
@@ -225,6 +229,27 @@ Example values in this file: server 192.0.2.10 port 10093, calls MD1xxx.
 Ends the token, the event subscription and the `NetSession`; open jobs run to their end, their `job_done` is
 dropped. Answer `{"ok": true}`.
 
+### 4.5 `POST /gui/v1/step_up` (S4, R69, SKIZZE_FERN_ADMIN_TRANSPORT §5)
+
+```
+-> {"password": "..."}                 (Authorization: Bearer <token>, on the control connection)
+<- {"ok": true, "valid_s": 600}
+```
+
+- The admin of the login enters the GUI password again, after the core answered a reveal with `StepUpRequired`
+  (§7, O9) while `web.gui.step_up` is on (default off, N173 F4; set only at the core's computer).
+- Only an admin login (else `Refused`). Checked like a login: `check_gui_login` for the login's call; the role
+  must be the login's. Braked like one: `login_wait` for call and address; a refusal or a raising brake
+  refuses without checking the password. A wrong password reports `login_fail` (counts into the login brake).
+- Ok: `ClientRecord.mark_step_up()` - it holds `clients.STEP_UP_S` (600 s) for this login, a new login has none.
+  Audit `step_up` (call, address, login); a failure `step_up_fail` with why `bad_pw` or `waiting`.
+- A failure answers 403 `Refused` (`step-up failed`), never 401: the login itself stays. The password is never
+  kept, never logged, never in an audit line.
+- The client asks the user each time, never keeps the password, and then sends the refused request again, as a new
+  request (O9).
+- The listener hands the peer address of each login to the core (`ClientRecord.peer`): the core's `secret_read`
+  audit line names it (SKIZZE §3).
+
 ## 5. Queries and commands
 
 ### 5.1 `POST /gui/v1/query`
@@ -243,6 +268,20 @@ dropped. Answer `{"ok": true}`.
 - A job query: the request waits at most `JOB_WAIT_S` (0.5 s) in the core, then `QueryTimeout`. A query marked
   `slow` answers `{"ok": true, "job_id": n}` at once; its result comes as `job_done` with `result` to this client
   only (CORE-94, at most `RESULT_MAX_BYTES` 192 KiB, at most 2 unread results).
+- **Secrets** (R69, §8): the answer is redacted (`leaks.redact_result`, values under secret and address keys
+  `'***'`); an entry marked `secret_result` is refused (403). With `"reveal": true` (a bool, else `WireError`;
+  also with `"async": true`) the client asks for the unredacted answer, after the user chose "show":
+
+  ```
+  -> {"name": "userdb.access", "args": {"call": "MD2ABC"}, "reveal": true}
+  <- {"ok": true, "value": {...}, "secret": true}
+  ```
+
+  The core's gate decides before anything runs (§8 `secret_read`): below admin 403 `QueryRefused`, without a fresh
+  step-up while `web.gui.step_up` is on 403 `StepUpRequired` (§4.5), over 30 reveals of the account in an hour
+  429 `QueryRefused`. A granted synchronous answer (job query, snapshot) carries `"secret": true` in the envelope;
+  a slow or async one carries it in `job_done`. Hashes and key material stay `'***'` also then. The client keeps
+  a `secret` answer in no cache (`ui_query_cache`), writes it into no log or file and shows it masked.
 - **Rule for the GUI (§10):** in the Tk thread only snapshots and asynchronous calls; a synchronous job query from
   the Tk thread is a fault (ratchet S3.4b).
 
@@ -326,6 +365,9 @@ client.snapshot_versions(['channels', 'ports', 'core_state'])   # -> {'channels'
 - As `UiClient.call(name, **args)`: `commands.dispatch(core, 'net', role, name, args, client=client_id)`. The
   answer only says that the command was queued; its end comes as `job_done(id, ok, error[, result])` over the
   events, to the sender's subscription only (M3).
+- `"reveal": true` as in §5.1 (a bool, else `WireError`): only for a command with a result; its `job_done` then
+  carries `secret: true`. A `secret_result` command (`udbsync.key_new`, `bbs.fwdneg_code`, `converse.console`)
+  runs from the net only with a granted reveal - never run and the result dropped.
 - Refused before it is queued (`CommandRefused`, 403 or 400, §7): unknown name, role too low, `local_only`,
   arguments, `choices`, rate, a full job queue (`jobs.NET_JOBS_MAX` 24 per queue, so two accounts at 2 + 8 each leave room for a third; the local sysop keeps room).
 - Job names carry the source (`net3:chan.set_rnr:3`), so one GUI does not block another; a second command with the
@@ -515,6 +557,7 @@ class back (`wire.error_from_wire`), an unknown class becomes `RuntimeError`.
 |---|---:|---|
 | `QueryRefused` | 403 / 400 | query unknown, role, local_only, arguments, too many open (429) |
 | `CommandRefused` | 403 / 400 | command unknown, role, local_only, arguments, choices, rate or job queue full (429) |
+| `StepUpRequired` | 403 | a reveal needs the password again (`web.gui.step_up` on, no step-up within 10 min): the client asks the user, calls `step_up` (§4.5) and sends the request again as a new one (O9) |
 | `QueryTimeout` | 504 | a job query got no answer within `JOB_WAIT_S`; it is dropped, not run later |
 | `JobFailed` | 200 in `job_done` (`ok: false`) | the job ran and failed; over the net a general text (`NET_ERROR`), details only in the station's log |
 | `AuthFailed` | 401 | login wrong (always the same answer), token unknown, expired, of another connection |
@@ -639,10 +682,10 @@ class back (`wire.error_from_wire`), an unknown class becomes `RuntimeError`.
 - **O8** (DEV-GUI) after `snapshot_changed` the GUI reads the snapshot again; over the net in the background (fetch
   on the event, never in the Tk thread) or the value of small snapshots comes in the bundle itself. GUI side in
   S3.4b. Never values of large snapshots in the bundle, so the size limits hold (Security).
-- **O9** step-up (SKIZZE_FERN_ADMIN_TRANSPORT §5, F4/F5, SECURITY>CORE-63): once a command can ask for the
-  password again, that comes as an error class of its own (e.g. `StepUpRequired`) in `done(False, ...)`; the client
-  asks the user and sends the command again only then, as a new command - never on its own, never with a kept
-  password; `RESULT_UNKNOWN` (§5.2a) is not touched by it. A sentence in §5.2b when step-up is in the spec.
+- **O9** step-up (SKIZZE_FERN_ADMIN_TRANSPORT §5, F4/F5, SECURITY>CORE-63): **wire part done (R69)** - the class
+  `StepUpRequired` (403, §7) and the way `step_up` (§4.5). Open (DEV-GUI): in the client it comes as its own class
+  in `done(False, ...)`; the client asks the user and sends the request again only then, as a new one - never on
+  its own, never with a kept password; `RESULT_UNKNOWN` (§5.2a) is not touched by it. A sentence in §5.2b.
 - **O6** which commands a GUI sends more than once a second (GUI sketch §5 point 2), so the job-name rule does not
   refuse them over the net. Measured in S3.3: `notify.popup_take` (259 times in the smoke test, refused once
   locally), `sound.speak` (queued by the GUI since R65), `chan.bell_ack`; DEV-GUI queues `notify.popup_take` like
