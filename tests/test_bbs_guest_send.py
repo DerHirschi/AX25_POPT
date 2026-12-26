@@ -3,6 +3,7 @@
     default (pms_cfg 'guest_sp_sysop'): SP to the sysop of this BBS, local only, subject '[unverified] ...'. """
 import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
 import unittest
+from unittest import mock
 from unittest.mock import MagicMock
 
 from bbs import bbs_submit as submit
@@ -130,6 +131,45 @@ class TestUsersUnchanged(unittest.TestCase):
                     (msg,), _kw = bbs.submit_prepared.call_args
                     self.assertFalse(msg['subject'].startswith('[unverified]'))
                     self.assertNotIn('guest_unverified', msg)
+
+
+class TestCallFromANodeLine(unittest.TestCase):
+    """ R66 BBS hunt (live ways over a node): a call a node's line gave (conn.call_unproven: alias, 'reconnected
+        to', RECHTE-96 any line; over a local link the origin's state) is only claimed in the BOX too, as in
+        cliMain.call_unproven: no mail under it, no PN of it - until a BBS password login proves it. """
+
+    def box(self, passed=False):
+        c, bbs, sent = _box(guest=False, passed=passed)
+        c._connection.call_unproven = True
+        return c, bbs, sent
+
+    def test_refused_and_no_pn(self):
+        for handler, words in (('_cmd_box_sp', 'MD4ABC'), ('_cmd_box_sb', 'ALL@EU'), ('_cmd_box_sr', '7')):
+            with self.subTest(cmd=handler):
+                c, bbs, _ = self.box()
+                with self.assertLogs('BBS', level='INFO'):
+                    self.assertIn(REFUSED, _cmd(c, handler, words))
+                _write(c)
+                bbs.submit_prepared.assert_not_called()
+        c, bbs, _ = self.box()
+        self.assertEqual(c._pn_call(), c.NO_PN_CALL)
+        self.assertEqual(c._pn_count(bbs), 0)
+        bbs.get_new_pn_count_by_call.assert_not_called()
+
+    def test_password_login_proves_it(self):
+        c, bbs, _ = self.box(passed=True)
+        self.assertNotIn(REFUSED, _cmd(c, '_cmd_box_sp', 'MD4ABC'))
+        self.assertEqual(c._pn_call(), 'MD2GST')
+
+    def test_proven_connection_unchanged(self):
+        c, bbs, _ = _box(guest=False)
+        c._connection.call_unproven = False
+        self.assertNotIn(REFUSED, _cmd(c, '_cmd_box_sp', 'MD4ABC'))
+
+    def test_check_error_is_unproven(self):
+        c, bbs, _ = _box(guest=False)
+        c.conn_call_unproven = mock.Mock(side_effect=RuntimeError('x'))
+        self.assertTrue(c._call_unproven())
 
 
 class TestTypedBBSWins(unittest.TestCase):
