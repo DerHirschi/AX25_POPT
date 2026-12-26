@@ -108,6 +108,10 @@ def build(rp, to, items):
     b.flush()
 
 
+def warnings_for(cm, to):
+    return [r for r in cm.records if r.levelno == logging.WARNING and to in r.getMessage()]
+
+
 def errors(cm):
     return [r for r in cm.records if r.levelno >= logging.ERROR]
 
@@ -144,7 +148,9 @@ class OutputCheck(unittest.TestCase, _Logs):
                 dests = sent_dests(self.rp, to)
                 # exactly the good ones: the encoder must not send a cut or masked call (MD8DSTX, -16 -> MD8DST)
                 self.assertEqual(sorted(dests), ['MD4DST', 'MD5DST'], 'the bad entry (or a mangled copy) went out')
-        self.assertEqual(len(errors(cm)), 1, [r.getMessage() for r in errors(cm)])
+        # 4.1 (CORE-56 b): foreign data -> one WARNING per (receiving neighbour, rule) and hour, never ERROR
+        self.assertEqual(errors(cm), [], [r.getMessage() for r in errors(cm)])
+        self.assertEqual(len(warnings_for(cm, to)), 1, [r.getMessage() for r in warnings_for(cm, to)])
         self.assertEqual(A.count(self.rp.e, self.rp.peer(to), 'out_refused'), rounds,
                          'out_refused counts every refused entry')
 
@@ -199,7 +205,7 @@ class OutputCheck(unittest.TestCase, _Logs):
     def test_destination_is_the_receiving_neighbour(self):
         self.check('MD6NBC', node(self.rp, 'MD6NBC'))
 
-    def test_error_line_once_per_hour_again_next_hour(self):
+    def test_warning_line_once_per_hour_again_next_hour(self):
         bad = node(self.rp, 'MD8DST-16')
         t0 = (int(time.time()) // 3600 + 1) * 3600 + 5
         for hour in (0, 1):
@@ -207,7 +213,31 @@ class OutputCheck(unittest.TestCase, _Logs):
                 self.start()
                 for _ in range(3):
                     build(self.rp, 'MD6NBC', [(bad, self.via, 300, 3)])
-            self.assertEqual(len(errors(cm)), 1, f'hour {hour}: one ERROR line')
+            self.assertEqual(errors(cm), [], f'hour {hour}: no ERROR for foreign data')
+            w = warnings_for(cm, 'MD6NBC')
+            self.assertEqual(len(w), 1, f'hour {hour}: one WARNING line {[r.getMessage() for r in w]}')
+            if hour == 1:
+                self.assertIn('2 more', w[0].getMessage(), 'the next line carries the count of the hour before')
+
+    def test_10000_refusals_three_neighbours_few_lines_no_error(self):
+        """ 4.1: 10000 refused entries of foreign data from 3 neighbours: at most 18 lines in the hour, no ERROR """
+        bads = [node(self.rp, 'MD8DSTX'), node(self.rp, 'MD8DST-16'), node(self.rp, 'MD9DST', 'AB:CD')]
+        to_n = {to: node(self.rp, to) for to in ('MD6NBC', 'MD3NBB')}
+        t0 = (int(time.time()) // 3600 + 1) * 3600 + 5
+        n = 0
+        with mock.patch('time.time', lambda: t0), self.capture() as cm:
+            self.start()
+            while n < 10000:
+                for to in ('MD6NBC', 'MD3NBB', 'MD2NBA'):
+                    via = self.rp.peer('MD6NBC' if to == 'MD2NBA' else 'MD2NBA')
+                    items = [(b, via, 300, 3) for b in bads] + ([(to_n[to], via, 300, 3)] if to in to_n else [])
+                    build(self.rp, to, items)
+                    n += len(items)
+        self.assertEqual(errors(cm), [])
+        lines = [r for r in cm.records if r.levelno >= logging.WARNING]
+        self.assertLessEqual(len(lines), 18, [r.getMessage() for r in lines[:25]])
+        total = sum(A.count(self.rp.e, self.rp.peer(c), 'out_refused') for c in ('MD6NBC', 'MD3NBB', 'MD2NBA'))
+        self.assertGreaterEqual(total, 10000, 'every refusal is counted')
 
     def test_frame_left_empty_is_not_sent(self):
         for to in ('MD6NBC', 'MD3NBB'):
@@ -246,6 +276,22 @@ class OutputCheck(unittest.TestCase, _Logs):
         except Exception as ex:                  # noqa: BLE001
             self.fail(f'{type(ex).__name__} out of the broadcast')
         self.assertNotIn('MD4DST', sent_dests(self.rp, 'MD6NBC'), 'sent unchecked although the check broke')
+
+    def test_check_failed_is_one_error_per_hour(self):
+        s = importlib.import_module('core.routing.stability')
+        names = [n for n in dir(s) if 'check' in n.lower() or 'out_ok' in n.lower()]
+        if not names:
+            self.skipTest('hook: a check function in core.routing.stability')
+        for n in names:
+            if callable(getattr(s, n)):
+                p = mock.patch.object(s, n, mock.Mock(side_effect=RuntimeError('check broken')))
+                p.start()
+                self.addCleanup(p.stop)
+        with self.capture() as cm:
+            self.start()
+            for _ in range(5):
+                build(self.rp, 'MD6NBC', [(self.good[0], self.via, 300, 3)])
+        self.assertEqual(len(errors(cm)), 1, 'check failed: one ERROR per (neighbour, exception type) and hour')
 
     def test_inform_peer_end_to_end_bad_alias_from_table(self):
         """ the same rule over the full path: inform_peer with a table that holds a bad alias """
