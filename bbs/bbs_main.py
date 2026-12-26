@@ -111,21 +111,11 @@ class BBS:
             BBS_LOG.info("FWD is disabled. BBS is in PMS Mode")
         self._own_bbs_address = f"{self._pms_cfg.get('user', '')}.{self._pms_cfg.get('regio', '')}"
         ##########################
-        # BBS ID Flag ID(Header)
-        if self._pms_cfg.get('bin_mode', True):
-            features_flag = ["B", "F", "M", "H"]
-        else:
-            features_flag = ["F", "M", "H"]
+        # BBS ID Flag ID(Header). R66 B20 (bbs_forward.md 2.2): 'B' only when bin_mode is on globally AND for the
+        # partner - that SID is built per partner (bbs_fwd_w0rli.sid_features); this one (greeting of a non-partner,
+        # FWDNEG before the login) knows no partner, so never 'B' (it had 'B' with the global switch alone)
         self.features_flag = ["F", "M", "H"]
-        self.bbs_id_flag    = generate_sid(features=features_flag)
-        # AB1FHMRX$
-        # self.bbs_id_flag    = generate_sid(features=("A", "B", "1", "F", "M", "H", "R", "X"))
-        # self.bbs_id_flag    = generate_sid(features=("B", "1", "F", "M", "H", "R", "X"))
-        # self.my_stat_id     = get_station_id_obj(str(self.bbs_id_flag))
-        try:
-            self.bbs_id_flag   = self.bbs_id_flag.encode('ASCII')
-        except UnicodeEncodeError:
-            raise bbsInitError('UnicodeEncodeError')
+        self._reinit_stationID_pmsFlag()
 
         BBS_LOG.info(self._logTag + f"Flag: {self.bbs_id_flag}")
         #######################################
@@ -250,11 +240,9 @@ class BBS:
         return False
 
     def _reinit_stationID_pmsFlag(self):
-        if self._pms_cfg.get('bin_mode', True):
-            features_flag = ("B", "F", "M", "H")
-        else:
-            features_flag = ("F", "M", "H")
-        self.bbs_id_flag = generate_sid(features=features_flag)
+        """ the SID without a partner (greeting of a non-partner, FWDNEG before the login), bytes; R66 B20: no 'B'
+            (see __init__) """
+        self.bbs_id_flag = generate_sid(features=self.features_flag)
 
         try:
             self.bbs_id_flag = self.bbs_id_flag.encode('ASCII')
