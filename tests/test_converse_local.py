@@ -24,6 +24,8 @@ def make_conn(ch_index, call):
     conn.is_link = False
     conn.bbs_connection = False
     conn.cli_type = 'NODE'
+    conn.call_unproven = False
+    conn.cli.call_unproven.return_value = False     # a proven caller (fail-closed check, SECURITY>CORE-53)
     conn.user_db_ent = SimpleNamespace(Encoding='UTF-8', software_str='', CText='', Language=1,
                                        cli_sidestop=0, sys_pw='', sys_pw_parm=[], TYP='', Name='x',
                                        bbs_newUser=False)

@@ -609,8 +609,15 @@ class LocalConverse:
     def _call_unproven(self, connection) -> bool:
         """ KOORDINATION>CORE-113 (Security-382): the call is a node's word only (a 'connected/reconnected to'
         line, a local link of a claimed call): never a host partner in the name of another station. Logged
-        once per link. call_unproven is a property (bool) on AX25Conn and LocalLinkSession """
-        if getattr(connection, 'call_unproven', False) is not True:
+        once per link. Asked like BOX, PRP and CLI: core.routing.local_link.call_unproven (flag and CLI guest) """
+        try:
+            from core.routing.local_link import call_unproven
+            unproven = call_unproven(connection) is not False     # shared helper, fail-closed (SECURITY>CORE-53)
+        except Exception as ex:     # noqa: BLE001 - unclear means unproven
+            log_throttled(logger, logging.WARNING, ('converse-unproven', type(ex).__name__),
+                          f"Converse: call proof not readable ({type(ex).__name__}), taken as unproven")
+            unproven = True
+        if not unproven:
             return False
         call = str(getattr(connection, 'to_call_str', '') or '')
         self._log_once('unproven', f'{call} {id(connection)}', logging.WARNING,

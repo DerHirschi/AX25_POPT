@@ -33,6 +33,27 @@ class TestUnprovenPartnerCall(unittest.TestCase):
         self.assertTrue(self.st.lc.is_host_partner(conn))
         self.assertTrue(self.st.lc.accept_host_link(conn))
 
+    def test_raising_proof_is_a_user(self):
+        """ SECURITY>CORE-53: fail closed - a property that raises or a CLI answer that is no bool """
+        class Raising(FakeConn):
+            @property
+            def call_unproven(self):
+                raise RuntimeError('boom')
+        conn = Raising(self.wire, 'MD1NOD')
+        with self.assertLogs(level='WARNING'):
+            self.assertFalse(self.st.lc.accept_host_link(conn))
+        conn = FakeConn(self.wire, 'MD1NOD')
+        conn.call_unproven = None
+        conn.cli = type('Cli', (), {'call_unproven': lambda self: 'yes'})()
+        with self.assertLogs(level='WARNING'):
+            self.assertFalse(self.st.lc.is_host_partner(conn))
+
+    def test_cli_says_guest(self):
+        conn = FakeConn(self.wire, 'MD1NOD')
+        conn.cli = type('Cli', (), {'call_unproven': lambda self: True})()
+        with self.assertLogs(level='WARNING'):
+            self.assertFalse(self.st.lc.accept_host_link(conn))
+
 
 if __name__ == '__main__':
     unittest.main()
