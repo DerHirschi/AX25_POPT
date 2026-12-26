@@ -112,6 +112,19 @@ class TestDiscoAllConns(unittest.TestCase):
             self.assertEqual([f.ctl_byte.flag for f in sim.a.tx_buf_ctl], ['DISC'])
             self.assertEqual(sleeps, [0.5] * 10)            # nobody removed the connection
 
+    def test_running_loop_gets_it_as_a_request(self):
+        """ R66 hunt: from the reinit thread with the port loop running, the hard disconnect goes to the loop
+        (request_disco hard), conn_disco is never called beside it """
+        conn = mock.Mock()
+        asked = []
+        port = SimpleNamespace(port_id=0, connections={'a': conn}, _loop_is_running=True,
+                               _port_thread=lambda: object(),
+                               request_disco=lambda c, hard=False: (asked.append((c, hard)), port.connections.clear()))
+        with mock.patch.object(ax25Port.time, 'sleep'):
+            AX25Port.disco_all_conns(port)
+        self.assertEqual(asked, [(conn, True)])
+        conn.conn_disco.assert_not_called()
+
     def test_no_wait_without_connections(self):
         port = SimpleNamespace(port_id=0, connections={})
         with mock.patch.object(ax25Port.time, 'sleep') as sleep:
