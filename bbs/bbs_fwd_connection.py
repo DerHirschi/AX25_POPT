@@ -1713,6 +1713,14 @@ class BBSConnection:
         except Exception:
             logger.exception(logTag + f"BID {bid}: user DB update failed, the mail is stored anyway")
         #########################
+        # R66 hunt (c): known by now (another session, the passive forward, a BID in other case): not stored twice.
+        # The proposal check ('+') may be minutes old when the mail is complete.
+        if self._bbs.is_bid_in_db(bid) == FWD_RESP_N_OK:
+            BBS_LOG.warning(logTag + f"BID {bid}: known meanwhile, the copy of {self._dest_bbs_call} is not stored")
+            self._bbs.set_bbs_statistic(self._dest_bbs_call, 'mail_rx_rej', 1)
+            del self._rx_msg_header[bid]
+            return
+        #########################
         # SQL
         res = self._db.bbs_insert_msg_fm_fwd(dict(self._rx_msg_header[bid]))
         if res:

@@ -585,7 +585,9 @@ class PassiveForward:
         hold = bool(entry.hold or not crc16)
         try:
             # the regular forward may have been faster, or receives it right now
-            if bbs.is_bid_in_db(bid) != FWD_RESP_OK or bid in (bbs.get_incoming_fwd_bids() or []):
+            receiving = (bbs.is_incoming_fwd_bid(bid) if hasattr(bbs, 'is_incoming_fwd_bid')
+                         else bid in (bbs.get_incoming_fwd_bids() or []))     # R66: upper case, as the BID table
+            if bbs.is_bid_in_db(bid) != FWD_RESP_OK or receiving:
                 _STATS.drop(DROP_HAVE, bid)
                 return
             headers = {bid: prop}

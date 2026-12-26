@@ -3295,19 +3295,31 @@ class BBS:
 
     ####################################
     # Incoming FWD Headers
+    # R66 hunt (c): the BIDs being received are compared in upper case, as the BID table (db_bbs_bid._bid_text):
+    # two partners offering '123_MD2BBS' and '123_md2bbs' at the same time both got '+', the mail was stored twice
+    @staticmethod
+    def _incoming_key(bid) -> str:
+        return str(bid or '').strip().upper()
+
     def get_incoming_fwd_bids(self):
+        """ the BIDs being received now, upper case """
         return self._incoming_fwd_bids
 
+    def is_incoming_fwd_bid(self, bid) -> bool:
+        return self._incoming_key(bid) in self._incoming_fwd_bids
+
     def insert_incoming_fwd_bid(self, bid: str):
-        if bid in self._incoming_fwd_bids:
+        key = self._incoming_key(bid)
+        if not key or key in self._incoming_fwd_bids:
             return False
-        self._incoming_fwd_bids.append(bid)
+        self._incoming_fwd_bids.append(key)
         return True
 
     def delete_incoming_fwd_bid(self, bid: str):
-        if bid not in self._incoming_fwd_bids:
+        key = self._incoming_key(bid)
+        if key not in self._incoming_fwd_bids:
             return False
-        self._incoming_fwd_bids.remove(bid)
+        self._incoming_fwd_bids.remove(key)
         return True
 
     ########################################################################
