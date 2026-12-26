@@ -7,12 +7,14 @@ bbs.partner_states) asked once and kept, instead of once per read - the statisti
                                             # ask_async(name, args, done) -> ticket, 0: not sent (S3.4c query_async)
     cache.get('stats.providers', [])        # the kept value; the first read of a name (and args) asks at once
     cache.invalidate('stats.providers')     # the event says it changed (stats_ready, bbs_changed): asked again now
+    cache.invalidate('stats.describe', now=False, provider='p1')   # only this entry; asked on its next read
     cache.close()                           # the window closes: nothing kept, a late answer is dropped
 
 Rules:
   * Invalid in the first place by the event: invalidate() marks the entry and sends its query with ask_async at
     once, so the answer is there before the next read in most cases; MAX_AGE_S is only the fall-back for a change
-    without an event (or a lost one).
+    without an event (or a lost one). now=False: marked only, sent on the next read (without waiting) - for an
+    event that comes often and names more than it changes (stats_ready after every stats.cached refresh).
   * An invalid entry still shows its last value while its new answer is on the way (it never waits for it); the
     answer replaces it, an answer of a query sent before a later invalidate() is dropped (the newer one follows).
   * Without query_async (ask_async None, or it gives 0 - refused, not sent) the next read asks at once as before.
@@ -74,19 +76,23 @@ class QueryCache:
         return (name, args_key(args)) in self._entries
 
     # ------------------------------------------------------------ the event
-    def invalidate(self, name: str = None) -> int:
-        """ the entries of name (all with None) are invalid now; each is asked again at once (query_async) - or,
-        without it, on its next read. Returns how many were invalidated """
+    def invalidate(self, name: str = None, now: bool = True, **match) -> int:
+        """ the entries of name (all with None) whose args contain match are invalid now; each is asked again at
+        once (query_async; now=False: on its next read) - or, without it, on its next read. Returns how many """
         n = 0
-        now = self._clock()
+        stamp = self._clock()
         for key, entry in list(self._entries.items()):
             if name is not None and entry.name != name:
+                continue
+            if any(entry.args.get(k) != v for k, v in match.items()):
                 continue
             entry.valid = False
             entry.gen += 1          # an answer on its way is older than this change: dropped
             entry.ticket = 0
             n += 1
-            if not self._refresh(key, entry, now):
+            if not now and self._ask_async is not None:
+                continue            # get() sends it, without waiting
+            if not self._refresh(key, entry, stamp):
                 self._entries.pop(key, None)    # no async way: the next read asks at once
         return n
 

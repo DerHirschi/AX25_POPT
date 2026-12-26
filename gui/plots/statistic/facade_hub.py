@@ -188,11 +188,14 @@ class FacadeHub:
         return done
 
     def on_ready(self, kind: str, provider: str):
-        """ event stats_ready: the next poll asks at once; the kept providers and descriptions are renewed now """
+        """ event stats_ready: the next poll asks at once; the kept provider list and this provider's description
+        are invalid at once and renewed on their next read without waiting (the event comes after every refresh of
+        stats.cached: renewing every description each time cost 84 jobs in the smoke test) """
         if any(k[0] == kind and k[1] == (provider or '') for k in self._open):
             self._next = 0.0
-        for name in self.KEPT:
-            self._kept.invalidate(name)
+        self._kept.invalidate('stats.providers', now=False)
+        if provider:
+            self._kept.invalidate('stats.describe', now=False, provider=str(provider))
 
     def close(self):
         """ the window closes: nothing kept, a late answer is dropped """

@@ -79,6 +79,17 @@ class TestQueryCache(unittest.TestCase):
         self.assertEqual(self.cache.get('n'), 'v2')     # invalid at once: the next read asks
         self.assertEqual(len(self.be.sync), 2)
 
+    def test_lazy_event_sends_on_the_next_read(self):
+        self.cache.get('n', provider='a')
+        self.cache.get('n', provider='b')
+        self.assertEqual(self.cache.invalidate('n', now=False, provider='a'), 1)
+        self.assertEqual(self.be.sent, [])
+        self.cache.get('n', provider='b')
+        self.assertEqual(self.be.sent, [])              # b still valid
+        self.assertEqual(self.cache.get('n', provider='a'), 'v1')
+        self.assertEqual(len(self.be.sent), 1)
+        self.assertEqual(len(self.be.sync), 2)          # never waited for the renewal
+
     def test_event_of_another_name_keeps_the_entry(self):
         self.cache.get('n')
         self.cache.invalidate('other')
@@ -262,10 +273,22 @@ class TestFacadeHubKept(unittest.TestCase):
         self.hub.providers()
         self.client.values['stats.providers'] = [{'id': 'p2', 'available': True}]
         self.hub.on_ready('series', 'p1')
-        self.assertEqual(len(self.client.queries), 1)   # no waiting query for the event
+        self.assertEqual(self.client.tickets, 0)        # marked only: the event comes after every refresh
+        self.assertEqual(self.hub.providers(), [{'id': 'p1', 'available': True}])     # read: sent, not waited for
+        self.assertEqual(self.client.tickets, 1)
         TkUiCollector._poll_async(self.col)
         self.assertEqual(self.hub.providers(), [{'id': 'p2', 'available': True}])
-        self.assertEqual(len(self.client.queries), 1)
+        self.assertEqual(len(self.client.queries), 1)   # no waiting query for the event
+
+    def test_stats_ready_touches_only_its_providers_description(self):
+        self.hub.describe('p1')
+        self.hub.describe('p2')
+        self.hub.on_ready('series', 'p1')
+        self.hub.describe('p2')
+        self.assertEqual(self.client.tickets, 0)        # p2 still valid
+        self.hub.describe('p1')
+        self.assertEqual(self.client.tickets, 1)
+        self.assertEqual(self.client.due[0][2], self.client.values['stats.describe'])
 
     def test_without_owner_kept_but_asked_again_on_the_event(self):
         from gui.plots.statistic.facade_hub import FacadeHub
