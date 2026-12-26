@@ -69,7 +69,13 @@ class APRSserverSettings(ttk.Frame):
         if error:
             self._status.configure(text=self._getTabStr(f'aprs_srv_err_{error}').format(arg))
             return
-        state = aprs_ui.query(self, 'aprs.srv_status') or {'running': False, 'problem': ''}
+        aprs_ui.ask(self, 'aprs.srv_status', self._show_srv_status)
+
+    def _show_srv_status(self, state):
+        """ the answer of aprs.srv_status (R68: without waiting) """
+        if not self.winfo_exists():
+            return
+        state = state if isinstance(state, dict) else {'running': False, 'problem': ''}
         if state.get('running'):
             text = self._getTabStr('aprs_srv_status_run').format(clients=state.get('clients', 0))
         elif state.get('problem') and state.get('problem') != 'off':

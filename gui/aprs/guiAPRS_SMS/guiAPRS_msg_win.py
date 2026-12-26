@@ -84,7 +84,7 @@ class APRSMessageWindow(tk.Toplevel):
         self.new_msg_win = None
         self._own_calls = list(aprs_ui.cfg(self).get_stat_CFG_keys())
         self._conv_key = None           # (own, peer) shown in the thread
-        self._read_until = CoreReadMarks(self)     # the core's, shared with the side tab 'APRS'
+        self._read_until = CoreReadMarks(self, on_new=self.update_aprs_msg)   # the core's, shared with 'APRS'
         self._bubbles = []
         self._sel_bubble = None
         self._shown_thread = None       # R47 A1: (conversation, rendered bubbles) now in the text widget
@@ -367,12 +367,20 @@ class APRSMessageWindow(tk.Toplevel):
     # ------------------------------------------------------------------ data
     def _pool(self):
         """ query aprs.msg_pool (no answer - core gone, closing: empty) """
-        pool = aprs_ui.unpacked(aprs_ui.query(self, 'aprs.msg_pool')) or {}
+        pool = aprs_ui.unpacked(aprs_ui.kept(self, 'aprs.msg_pool', None, self.update_aprs_msg)) or {}  # R68
         return {'message': list(pool.get('message') or []), 'bulletin': list(pool.get('bulletin') or [])}
 
     def _spool(self) -> dict:
         """ query aprs.spooler: the outbox {msg_no: packet} (no answer: empty) """
-        return aprs_ui.unpacked(aprs_ui.query(self, 'aprs.spooler')) or {}
+        return aprs_ui.unpacked(aprs_ui.kept(self, 'aprs.spooler', None, self._spool_came)) or {}     # R68
+
+    def _spool_came(self):
+        """ R68: a new outbox from the core (asked without waiting) """
+        try:
+            if self.winfo_exists():
+                self.update_spooler_tree()
+        except tk.TclError:
+            pass                        # the window closed meanwhile
 
     def _spooled(self):
         return set(self._spool().keys())

@@ -8,6 +8,13 @@ from fnc.ax25_fnc import get_list_fm_viaStr
 from fnc.str_fnc import get_strTab
 
 
+
+def int_or_zero(value) -> int:
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return 0
+
 class APRStracerSettings(ttk.Frame):
     def __init__(self, tabctl, root_win):
         ttk.Frame.__init__(self, tabctl)
@@ -48,10 +55,7 @@ class APRStracerSettings(ttk.Frame):
         # == Call
         call_f = ttk.Frame(l_frame)
         call_f.pack(padx=5, pady=5, anchor='w')
-        try:
-            options = list(aprs_ui.query(self, 'port_calls', port_id=int(ais_cfg.get('be_tracer_port', 0))) or [])
-        except (TypeError, ValueError):
-            options = []
+        options = self._station_options(int_or_zero(ais_cfg.get('be_tracer_port', 0)))
 
         ttk.Label(call_f, text='Station ').pack(side='left', padx=5)
         self._be_stat_opt = ttk.Combobox(call_f,
@@ -102,6 +106,16 @@ class APRStracerSettings(ttk.Frame):
                         variable=self._be_active_var,
                         command=self._chk_active
                         ).pack(side='left', )
+
+    def _station_options(self, port_id: int) -> list:
+        """ query port_calls (R68: the last answer at once, the list follows when it changed) """
+        return list(aprs_ui.kept(self, 'port_calls', None, lambda: self._new_station_options(port_id),
+                                 port_id=port_id) or [])
+
+    def _new_station_options(self, port_id):
+        opt = getattr(self, '_be_stat_opt', None)
+        if opt is not None and opt.winfo_exists():
+            opt.configure(values=self._station_options(port_id))
 
     def _chk_active(self, event=None):
         """ the switch acts at once (as before): the tracer settings over cfg.set, then aprs.tracer_active - only

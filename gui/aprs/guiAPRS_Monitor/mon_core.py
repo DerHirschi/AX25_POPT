@@ -5,6 +5,7 @@ gives a view, and all calls on that view (stations, then the reports of each sta
 answer like the core objects they replace (AprsMonStats, TelemetryStore), so the tabs keep their code. The station symbols come from the packets and node entries the window gets anyway (no query
 per packet). Tk-free.
 """
+import copy
 from gui.aprs import aprs_ui
 
 SYMBOLS_MAX = 20000         # stations whose symbol the monitor keeps
@@ -55,14 +56,19 @@ class MonCore:
 
     def __init__(self, win):
         self._win = win
+        self.on_telemetry = None    # R68: called when new telemetry came (asked without waiting)
 
     def stats(self):
         answer = aprs_ui.query(self._win, 'aprs.mon_stats')
         return StatsView(answer) if isinstance(answer, dict) else None
 
     def telemetry(self):
-        answer = aprs_ui.query(self._win, 'aprs.telemetry')
-        return TelemView(answer) if isinstance(answer, dict) else None
+        answer = aprs_ui.kept(self._win, 'aprs.telemetry', None, self._telemetry_came)
+        return TelemView(copy.deepcopy(answer)) if isinstance(answer, dict) else None
+
+    def _telemetry_came(self):
+        if self.on_telemetry is not None:
+            self.on_telemetry()
 
 
 class Symbols:

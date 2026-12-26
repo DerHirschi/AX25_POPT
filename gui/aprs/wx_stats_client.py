@@ -4,7 +4,8 @@ DEV-Statistik (core/statistics/stats_ui_port.py) instead of hub.cached() with a 
 
     stats.cached(kind, provider, args, max_age) -> {'value': the last result (plain) or None, 'pending': bool}
 
-The answer comes at once (the old value, if any, is shown at once as before). While a refresh runs (pending) the
+The answer comes without waiting (R68: over query_async, at once the old way); the old value, if any, is shown
+first. While a refresh runs (pending) the
 window asks again once a second, at most MISS_WAIT_S; the event stats_ready(kind, provider) - routed to
 stats_ready() - ends the waiting at once with one more question. The plain answers become the dataclasses of
 core/statistics/types again (Table, SeriesSet), so the view model keeps its code.
@@ -60,20 +61,35 @@ class StatsClient:
         self._poll_id = None
 
     def _query(self, kind, args, max_age):
+        """ stats.cached the old way (waits) - without query_async """
         return aprs_ui.query(self._widget, 'stats.cached', kind=kind, provider=PROVIDER, args=args,
                              max_age=float(max_age))
 
+    def _ask(self, kind, args, max_age, show):
+        """ stats.cached; show(answer) - later without waiting (R68, query_async), else at once over _query """
+        def done(ok, _error='', value=None):
+            show(value if ok else None)
+        if aprs_ui.query_async(self._widget, 'stats.cached', done, kind=kind, provider=PROVIDER, args=args,
+                               max_age=float(max_age)):
+            return
+        show(self._query(kind, args, max_age))
+
     def request(self, kind, on_result, max_age=DEFAULT_MAX_AGE, **args):
         args = plain_args(kind, args)
-        answer = self._query(kind, args, max_age)
+        self._ask(kind, args, max_age, lambda answer: self._first(kind, args, on_result, answer))
+
+    def _first(self, kind, args, on_result, answer):
         if not isinstance(answer, dict):
             return                          # no statistics / no answer: nothing to show (as without hub)
-        if answer.get('value') is not None:
-            on_result(typed(kind, answer['value']))
-        if answer.get('pending'):
-            self._token += 1
-            self._waiting[self._token] = [kind, args, on_result, time.monotonic() + MISS_WAIT_S]
-            self._schedule()
+        try:
+            if answer.get('value') is not None:
+                on_result(typed(kind, answer['value']))
+            if answer.get('pending'):
+                self._token += 1
+                self._waiting[self._token] = [kind, args, on_result, time.monotonic() + MISS_WAIT_S, False]
+                self._schedule()
+        except tk.TclError:
+            self.stop()                     # the window closed before the answer came
 
     @property
     def pending(self) -> int:
@@ -84,12 +100,19 @@ class StatsClient:
             self._poll_id = self._widget.after(POLL_MS, self._poll)
 
     def _ask_again(self, token):
-        """ one waiting request: its new value once the refresh is done """
+        """ one waiting request: its new value once the refresh is done (one question on the way at a time) """
+        entry = self._waiting.get(token)
+        if entry is None or entry[4]:
+            return
+        entry[4] = True
+        self._ask(entry[0], entry[1], DEFAULT_MAX_AGE, lambda answer: self._again(token, answer))
+
+    def _again(self, token, answer):
         entry = self._waiting.get(token)
         if entry is None:
-            return
-        kind, args, on_result, deadline = entry
-        answer = self._query(kind, args, DEFAULT_MAX_AGE)
+            return                          # stopped meanwhile
+        entry[4] = False
+        kind, _args, on_result, deadline = entry[:4]
         if isinstance(answer, dict) and answer.get('pending') and time.monotonic() < deadline:
             return                          # still running: the old value is shown already
         self._waiting.pop(token, None)
@@ -97,7 +120,7 @@ class StatsClient:
             try:
                 on_result(typed(kind, answer['value']))
             except tk.TclError:
-                raise
+                self.stop()                 # window closed meanwhile
             except Exception as ex:   # noqa: BLE001 - one bad result must not end the waiting of the others
                 logger.error(f'APRS-WX: showing a statistics result failed: {ex}', exc_info=True)
 

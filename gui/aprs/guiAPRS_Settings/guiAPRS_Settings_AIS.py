@@ -27,7 +27,12 @@ def _is_int(text) -> bool:
 
 class APRSaisSettings(ttk.Frame):
     def _update_inv_hint(self):
-        ok = aprs_ui.query(self, 'aprs.filter_limited', text=str(self._ais_filter_var.get()))
+        aprs_ui.ask(self, 'aprs.filter_limited', self._show_inv_hint, text=str(self._ais_filter_var.get()))
+
+    def _show_inv_hint(self, ok):
+        """ the answer of aprs.filter_limited (R68: without waiting) """
+        if not self.winfo_exists():
+            return
         if ok is None:          # no core, or a catalogue without the APRS-IS limits: say nothing
             self._inv_hint.configure(text='')
             return

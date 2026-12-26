@@ -196,6 +196,7 @@ class AISmonitor(tk.Toplevel):
                                       get_decisions=self._get_decisions,
                                       on_filter_call=lambda call: self._filter_bar.filter_call(call),
                                       get_telemetry=self._mon_core.telemetry)
+        self._mon_core.on_telemetry = self._telemetry_came
         mon_tab_f = ttk.Frame(tab2)
         map_tab_f = ttk.Frame(tab2)
         sms_tab_f = APRSChatFrame(tab2, self)
@@ -493,6 +494,14 @@ class AISmonitor(tk.Toplevel):
             shown.append(el)
         self._mon_text.reset()          # texts still under way belong to the old filter
         self._mon_text.add(shown)
+
+    def _telemetry_came(self):
+        """ R68: new telemetry (asked without waiting): the packet shown in detail gets its converted values """
+        try:
+            if not self._quit and self._detail.winfo_exists() and self._detail.pack_data:
+                self._detail.show(self._detail.pack_data)
+        except tk.TclError:
+            pass                        # the window closed meanwhile
 
     def _ask_mon_text(self, packs, done):
         return aprs_ui.query_then(self, 'aprs.mon_text', done, packs=aprs_ui.packed(packs), loc=self._ais_loc())

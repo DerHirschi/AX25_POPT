@@ -15,20 +15,26 @@ from gui.aprs import aprs_ui
 
 
 class CoreReadMarks:
-    def __init__(self, win, clock=time.time):
+    def __init__(self, win, clock=time.time, on_new=None):
         self._win = win
+        self._on_new = on_new       # R68: the marks came from the core (asked without waiting)
         self._clock = clock
         self._local = {}            # marks set here: they count also before the core has them
         self._marks = ReadMarks(since=clock())
 
     def refresh(self):
-        value = aprs_ui.query(self._win, 'aprs.read_marks')
+        value = aprs_ui.kept(self._win, 'aprs.read_marks', None, self._came)
         if isinstance(value, dict):
             marks = ReadMarks.from_plain(value)
             for key, ts in self._local.items():
                 marks.mark(key, ts)
             self._marks = marks
         return self
+
+    def _came(self):
+        self.refresh()
+        if self._on_new is not None:
+            self._on_new()
 
     def until(self, key) -> float:
         return self._marks.until(key)
