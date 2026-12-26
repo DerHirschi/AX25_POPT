@@ -351,7 +351,10 @@ def _run_slow(core, origin, rec, q, args) -> int:
 
     def job():
         try:
-            return _sized(q.name, _answer(origin, name, lambda: q.call(core, rec.id, args)))
+            value = _sized(q.name, _answer(origin, name, lambda: q.call(core, rec.id, args)))
+            if origin != 'local':
+                _still_allowed(core, rec, q)    # SECURITY>CORE-49: the rights at the result, not only at the start
+            return value
         finally:
             rec.query_done()
     job.on_drop = rec.query_done        # dropped at shutdown, never run: free the open count (Security-261 S2)

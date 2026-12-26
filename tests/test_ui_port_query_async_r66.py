@@ -444,6 +444,72 @@ class TestServerLimits(unittest.TestCase):
         self.assertEqual(seen_b, [])
 
 
+    # SECURITY>CORE-49 SOLL: role lowered / account off while the job runs - for async and for slow (no async)
+    def _while_running(self, change, way):
+        from core.ui_port.clients import registry
+        from core.ui_port.queries import run_query
+        GATE.clear()
+        self.addCleanup(GATE.set)
+        net = NetSession(self.core, 'operator', account='MD2ABC')
+        self.addCleanup(net.close)
+        got = []
+        sub = net.subscribe(lambda k, f: got.append(f), kinds={'job_done'})
+        q = QUERIES[SLOW]
+        old_role, q.role = q.role, 'operator'
+        self.addCleanup(setattr, q, 'role', old_role)
+        if way == 'async':
+            submit_query(self.core, 'net', 'operator', SLOW, None, client=net.client_id)
+        else:
+            run_query(self.core, 'net', 'operator', SLOW, None, client=net.client_id)
+        rec = registry(self.core).get(net.client_id)
+        change(rec)
+        GATE.set()
+        end = time.monotonic() + 5
+        while not got and time.monotonic() < end:
+            sub.drain()
+            time.sleep(0.01)
+        self.assertEqual(len(got), 1, way)
+        self.assertFalse(got[0]['ok'])
+        self.assertIsNone(got[0].get('result'))
+
+    def test_role_lowered_while_running(self):
+        for way in ('async', 'slow'):
+            with self.subTest(way=way):
+                self._while_running(lambda rec: setattr(rec, 'role', 'viewer'), way)
+
+    def test_account_off_while_running(self):
+        """ the account goes off: the server ends the login (its record goes) - no result """
+        from core.ui_port.clients import registry
+        for way in ('async', 'slow'):
+            with self.subTest(way=way):
+                self._while_running(lambda rec: registry(self.core).drop(rec.id), way)
+
+    def test_masked_fields_as_for_query(self):
+        """ SOLL 2: an async result is built by the same query function with the same client - the same fields
+        are masked by role as for query """
+        from core.ui_port.clients import registry
+        from core.ui_port.roles import rank
+
+        def masked(core, client):
+            row = {'call': 'MD2ABC', 'note': 'n'}
+            if rank(registry(core).get(client).role) >= rank('operator'):
+                row['pw_hint'] = 'secret'
+            return row
+        query('test.async_masked', role='viewer', local_only=False, with_client=True)(masked)
+        self.addCleanup(QUERIES.pop, 'test.async_masked', None)
+        for role, has in (('viewer', False), ('operator', True)):
+            net = NetSession(self.core, role, account=f'MD2{role[:3].upper()}')
+            self.addCleanup(net.close)
+            got = []
+            sub = net.subscribe(lambda k, f: got.append(f), kinds={'job_done'})
+            submit_query(self.core, 'net', role, 'test.async_masked', None, client=net.client_id)
+            self.core.ui_jobs.run_fast()
+            sub.drain()
+            with self.subTest(role=role):
+                self.assertEqual('pw_hint' in got[0]['result'], has)
+                self.assertEqual(set(got[0]['result']) - {'pw_hint'}, {'call', 'note'})
+
+
 def submit_or_slow(client):
     """ one more waiting place of the client: a slow query held by the gate """
     from core.ui_port.queries import run_query
