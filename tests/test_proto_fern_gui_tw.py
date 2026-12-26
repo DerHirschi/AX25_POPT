@@ -10,6 +10,8 @@ Example values: 192.0.2.10 port 10093, calls MD1xxx.
 """
 import importlib
 import math
+import socket
+import time
 import unittest
 from types import SimpleNamespace
 
@@ -337,11 +339,94 @@ class T10T13Login(unittest.TestCase):
         self.fail('S3.1: no common proto -> ProtocolMismatch (409), no token; other popt_ver -> token and warn')
 
 
+# ============================================================================ 14: proxy headers (Security-369)
+try:
+    from test_gui_listener_loopback_r66 import Env as _ListenerEnv
+except Exception:          # the gui listener (R66) is not in this tree
+    _ListenerEnv = None
+PROXY = ('X-Forwarded-For', 'Forwarded', 'X-Real-IP', 'X-Forwarded-Host', 'X-Forwarded-Proto', 'Via')
+FAKE_IP = '198.51.100.7'
+
+
+@unittest.skipUnless(_ListenerEnv is not None, 'gui listener (web/gui_listener.py, R66) not here')
+class T14Proxy(_ListenerEnv or unittest.TestCase):
+    """ §2 (Security-369): a request with a proxy header (any of the six, any value, also empty) is refused before
+        the body is read: 400 WireError, the connection closed, Security report http_bad / proxy_header, no audit,
+        no login; the header's address is used for nothing """
+
+    def refused(self, path, headers, body=None, token=None, raw=None):
+        c = self.conn()
+        status, b, r = self.send(c, 'POST', path, body, token=token, headers=headers, raw=raw)
+        self.assertEqual(status, 400, (headers, b))
+        self.assertEqual(b.get('error') if isinstance(b, dict) else b, 'WireError', headers)
+        self.assertEqual((r.getheader('Connection') or '').lower(), 'close', 'the connection is closed')
+        return c
+
+    def test_every_header_any_value_on_login(self):
+        values = (FAKE_IP, '', ' ', 'for=198.51.100.7', '127.0.0.1')
+        for name in PROXY:
+            for spelling in (name, name.lower(), name.upper()):
+                for value in values:
+                    with self.subTest(header=spelling, value=value):
+                        self.refused('/gui/v1/login', {spelling: value},
+                                     {'call': 'MD1GUI', 'password': 'x', 'proto': ['gui/1'], 'popt_ver': '',
+                                      'client': 'tw'})
+        self.assertEqual(self.acc.checked, [], 'a login on such a request never runs')
+        self.assertFalse(self.sec.reports('login_fail'))
+
+    def test_reported_http_bad_proxy_header_no_audit(self):
+        before = len(self.sec.calls)
+        self.refused('/gui/v1/login', {'X-Forwarded-For': FAKE_IP}, {})
+        new = self.sec.calls[before:]
+        bad = [c for c in new if c[0] == 'report' and c[3] == 'http_bad']
+        self.assertEqual(len(bad), 1, new)
+        self.assertEqual(bad[0][2], '127.0.0.1', 'reported with the TCP address')
+        self.assertIn('proxy_header', repr(bad[0][4]))
+        self.assertFalse([c for c in new if c[0] == 'audit'], 'no audit entry')
+        self.assertNotIn(FAKE_IP, repr(self.sec.calls), 'the header address is used for nothing')
+
+    def test_refused_before_the_body_is_read(self):
+        """ Content-Length announced, body never sent: the answer comes at once, not after the body timeout """
+        s = socket.create_connection(('127.0.0.1', self.port), timeout=5)
+        self.addCleanup(s.close)
+        s.sendall(('POST /gui/v1/login HTTP/1.1\r\nHost: 127.0.0.1:%d\r\nContent-Type: application/json; '
+                   'charset=utf-8\r\nContent-Length: 200000\r\nVia: 1.1 proxy\r\n\r\n' % self.port).encode())
+        t0 = time.monotonic()
+        head = s.recv(4096)
+        self.assertLess(time.monotonic() - t0, 1.5, 'waited for the body')
+        self.assertTrue(head.startswith(b'HTTP/1.1 400'), head[:40])
+
+    def test_with_a_valid_token_also_refused_and_nothing_runs(self):
+        ctl = self.conn()
+        a = self.ok_login(ctl)
+        c = self.conn()
+        status, b, _ = self.send(c, 'POST', '/gui/v1/call', {'name': 'zzgui.mark', 'args': {'n': 5}}, a['token'],
+                                 headers={'Forwarded': 'for=198.51.100.7'})
+        self.assertEqual((status, b.get('error')), (400, 'WireError'))
+        time.sleep(0.2)
+        self.assertEqual(self.ran, [])
+        self.assertFalse([x for x in self.sec.calls if x[0] == 'audit' and 'zzgui' in repr(x)])
+
+    def test_without_header_same_request_goes(self):
+        """ counter-case: the same login without a proxy header is checked """
+        self.login(self.conn(), 'MD1GUI', 'x')
+        self.assertEqual(self.acc.checked, ['MD1GUI'])
+
+    def test_header_name_contains_but_differs_not_refused(self):
+        """ only the six names: X-Forwarded-Fork or Via-Me are other headers """
+        for name in ('X-Forwarded-Fork', 'Via-Me', 'X-Real-IPs'):
+            with self.subTest(name=name):
+                status, _, _ = self.send(self.conn(), 'POST', '/gui/v1/login',
+                                         {'call': 'MD1GUI', 'password': 'x', 'proto': ['gui/1'], 'popt_ver': '',
+                                          'client': 'tw'}, headers={name: 'x'})
+                self.assertEqual(status, 401)
+
+
 @unittest.skipUnless(NET, NO_NET)
 class T14T18Transport(unittest.TestCase):
-    def test_t14_origin_host_content_type_forwarded_for(self):
-        self.fail('S3.1: Origin -> 403; Host not on the list on 127.0.0.1 -> 403; other content type -> 415; '
-                  'X-Forwarded-For changes neither audit, ban nor binding')
+    def test_t14_origin_host_content_type(self):
+        self.fail('S3.1: Origin -> 403; Host not on the list on 127.0.0.1 -> 403; other content type -> 415 '
+                  '(proxy headers: T14Proxy below)')
 
     def test_t15_no_tls_off_loopback_and_key_file_mode(self):
         self.fail('S3.1: 192.0.2.10 without TLS -> listener does not start; key file readable by others -> no start')
