@@ -152,7 +152,9 @@ RULE_DEFS = {
         'services': ('web_bbs', 'web_sys', 'gui'),
         'count': 30, 'window': 60, 'mode': 'warn',
         'per_service': {'web_sys': {'count': 10, 'window': 60},    # user N47 (F1): warn, lower limit
-                        'gui': {'count': 10, 'window': 60}},       # remote GUI (S3.1): like web_sys
+                        # remote GUI (S3.1): bans (KOORDINATION>SECURITY R66 to -373) - a real client never sends
+                        # proxy heads or slow requests; loopback is protected, the ban time is the rule's
+                        'gui': {'count': 10, 'window': 60, 'mode': 'ban'}},
     },
     'gui_misuse': {                          # remote GUI (fern_gui 4.2/4.3): a token or ticket used where it does not
         'events': ('token_reuse', 'ticket_bad'),     # belong - a stolen token or a confused client; warn only
