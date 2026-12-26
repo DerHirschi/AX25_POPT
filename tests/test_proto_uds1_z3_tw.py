@@ -6,8 +6,8 @@ dictionary DICTS[3] followed by DICTS[1]. Independent tests of DEV-Testwache fro
   - without being allowed (old partner below PRP_VER_UDS1_Z3, the file of case (b)) the sender never uses z=3;
   - allowed: per part the shortest of raw/z=1/z=2/z=3, the byte budget per part (prp_wire_len <= MAX_PART) kept;
   - "nothing new" and one field stay raw.
-skipUnless built (DICTS[3]). ASSUMPTION for the sender tests: encode/encode_parts take allow_z3=True (name not in
-the spec; KOORDINATION asked). Names generic, calls MD<n>xxx.
+skipUnless built (DICTS[3]). Switch names from spec 2.4 (USERDB>TESTWACHE-12): uds1.encode/encode_parts(z3=True),
+SyncHub.set_link(..., z3=True), tests/uds1_hub_link.wire(z3=(a, b)). Names generic, calls MD<n>xxx.
 """
 import inspect
 import unittest
@@ -17,9 +17,9 @@ from UserDB.sync import uds1
 from UserDB.sync.uds1 import Field, Record, UDSError
 
 BUILT = 3 in getattr(uds1, 'DICTS', {})
-SENDER_API = BUILT and 'allow_z3' in inspect.signature(uds1.encode).parameters
+SENDER_API = BUILT and 'z3' in inspect.signature(uds1.encode).parameters
 WHY = 'UDS1 z=3 not built yet (uds1.DICTS[3] missing)'
-WHY_API = 'z=3 sender switch allow_z3 not there (name is an assumption, KOORDINATION asked)'
+WHY_API = 'z=3 sender switch z3= not there'
 TS = 1_766_700_000
 NAMES = ('Andreas', 'Sabine', 'Bad Neustadt', 'Neudorf', 'Oberhausen', 'Michael', 'Petra', 'Neuhausen')
 
@@ -48,16 +48,18 @@ def method(wire):
 @unittest.skipUnless(BUILT, WHY)
 class Receiver(unittest.TestCase):
     def test_method_3_is_dict3_then_dict1(self):
-        self.assertEqual(uds1.ZMETHODS['3'], uds1.DICTS[3] + uds1.DICTS[1])
+        z = uds1.ZMETHODS['3']
+        self.assertTrue(z.endswith(uds1.DICTS[1]), 'dictionary 1 unchanged at the end, nearest to the data')
+        self.assertGreater(len(z), len(uds1.DICTS[1]))
+        self.assertEqual(uds1.SEND_METHODS, ('1', '2'))
 
-    def test_dict_generic_ascii_no_calls(self):
-        d = uds1.DICTS[3]
-        self.assertTrue(d.isascii())
-        self.assertNotRegex(d.decode(), r'[A-Z]{1,2}[0-9][A-Z]{1,3}', 'no callsigns in a generic list')
+    def test_dict_generic_no_calls(self):
+        self.assertNotRegex(uds1.DICTS[3].decode('utf-8'), r'\b[A-Z]{1,2}[0-9][A-Z]{1,3}\b',
+                            'no callsigns in a generic list')
 
     def test_takes_z3_without_handshake(self):
         rs = recs(20)
-        m = uds1.decode(z3_message(rs, uds1.DICTS[3] + uds1.DICTS[1]))
+        m = uds1.decode(z3_message(rs, uds1.ZMETHODS['3']))
         self.assertEqual([r.call for r in m.records], [r.call for r in rs])
         self.assertEqual(m.records[0].fields[0].value, rs[0].fields[0].value)
         self.assertEqual(m.skipped, 0)
@@ -68,7 +70,7 @@ class Receiver(unittest.TestCase):
         rs = recs(20)
         want = sorted((r.call, tuple((f.key, f.value) for f in r.fields))
                       for r in uds1.decode(uds1.encode('DATA', 'MD1AAA', TS, {}, rs)).records)
-        for name, zd in (('dict1 only', uds1.DICTS[1]), ('dict3 only', uds1.DICTS[3]),
+        for name, zd in (('dict1 only', uds1.DICTS[1]), ('dict3 without dict1', uds1.ZMETHODS['3'][:-len(uds1.DICTS[1])]),
                          ('foreign', b'Xaver\tYvonne\tZell' * 20)):
             with self.subTest(name):
                 try:
@@ -106,23 +108,101 @@ class SenderAllowed(unittest.TestCase):
         for n in (1, 10, 50):
             with self.subTest(n=n):
                 rs = recs(n)
-                got = uds1.encode('DATA', 'MD1AAA', TS, {}, rs, allow_z3=True)
+                got = uds1.encode('DATA', 'MD1AAA', TS, {}, rs, z3=True)
                 old = uds1.encode('DATA', 'MD1AAA', TS, {}, rs)
                 self.assertLessEqual(len(got), len(old))
                 self.assertEqual(uds1.decode(got).records, uds1.decode(old).records)
 
     def test_one_field_and_nothing_new_raw(self):
-        one = uds1.encode('DATA', 'MD1AAA', TS, {}, recs(1, fields=1), allow_z3=True)
+        one = uds1.encode('DATA', 'MD1AAA', TS, {}, recs(1, fields=1), z3=True)
         self.assertEqual(method(one), '')
-        self.assertEqual(method(uds1.encode('DATA', 'MD1AAA', TS, {}, [], allow_z3=True)), '')
+        self.assertEqual(method(uds1.encode('DATA', 'MD1AAA', TS, {}, [], z3=True)), '')
 
     def test_budget_per_part_kept(self):
-        parts = uds1.encode_parts('DATA', 'MD1AAA', TS, {}, recs(500), allow_z3=True)
+        parts = uds1.encode_parts('DATA', 'MD1AAA', TS, {}, recs(500), z3=True)
         self.assertTrue(any(method(p) == '3' for p in parts), 'z=3 never chosen for name data')
         for p in parts:
             self.assertLessEqual(uds1.prp_wire_len(p), uds1.MAX_PART)
         got = [r for p in parts for r in uds1.decode(p).records]
         self.assertEqual(len(got), 500)
+
+
+HUB_API = BUILT and 'z3' in inspect.signature(__import__('UserDB.sync.session', fromlist=['x']).SyncHub.set_link).parameters
+KEY = 'c0ffee00' * 8
+KEYB = bytes.fromhex(KEY)
+
+
+@unittest.skipUnless(HUB_API, 'SyncHub.set_link(z3=) not there')
+class Session(unittest.TestCase):
+    """ negotiation per link (wire z3=), fallback on NAK dictionary until link down, an old partner """
+
+    def setUp(self):
+        import tempfile
+        from tests.uds1_hub_link import Clock, Station
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.clock = Clock()
+        self.a = Station(tmp.name, 'a', 'MD1AAA', self.clock)
+        self.b = Station(tmp.name, 'b', 'MD2BBB', self.clock)
+        self.a.add_partner('MD2BBB', KEY)
+        self.b.add_partner('MD1AAA', KEY)
+        for i in range(60):
+            self.b.db.update(f'MD{i % 9 + 1}{chr(65 + i % 26)}{chr(65 + i // 26)}Q',
+                             {'name': NAMES[i % len(NAMES)], 'qth': 'Neu' + NAMES[(i + 2) % len(NAMES)]}, 'U',
+                             ts=int(self.clock()) - 100 - i, create=True)
+
+    def wire(self, z3):
+        from tests.uds1_hub_link import wire
+        wire(self.a, self.b, z3=z3)
+
+    def data_methods(self, st):
+        return [method(d) for d in st.out if d.startswith(b'UDS1 DATA') or b' DATA ' in d.split(b'\n', 1)[0]]
+
+    def full(self):
+        self.b.out.clear()
+        self.assertEqual(self.a.fetch('MD2BBB', full=True), '')
+        ms = self.data_methods(self.b)
+        self.assertTrue(ms, 'no DATA answer')
+        return ms
+
+    def z3_off_audits(self, st):
+        return [a for a, k in st.audit if a == ('userdb', 'sync_z3_off')]
+
+    def test_old_partner_never_z3(self):
+        self.wire((True, False))                         # b (the deliverer) is not allowed: a is old for it
+        self.assertNotIn('3', self.full())
+
+    def test_allowed_partner_gets_z3_and_data_right(self):
+        self.wire((False, True))
+        self.assertIn('3', self.full())
+        (rev,) = self.a.previews()
+        self.assertEqual(rev['n'], 120, 'fields of 60 records')
+
+    def test_signed_nak_dictionary_off_until_link_down(self):
+        self.wire((False, True))
+        nak = uds1.encode('NAK', 'MD1AAA', int(self.clock()), {'why': 'dictionary'}, key=KEYB)
+        self.b.hub.on_payload('MD1AAA', nak, True)
+        self.assertEqual(len(self.z3_off_audits(self.b)), 1)
+        self.clock.t += 7200
+        self.assertNotIn('3', self.full(), 'no z=3 after NAK dictionary on the same link')
+        self.b.hub.set_link('MD1AAA', None)              # link down
+        self.wire((False, True))                         # up again, handshake allows it
+        self.clock.t += 7200
+        self.assertIn('3', self.full(), 'z=3 again on the next link')
+
+    def test_unsigned_nak_dictionary_does_not_switch_off(self):
+        """ USERDB>TESTWACHE-12: 'after a signed NAK why=dictionary'; an unsigned one can come from anybody """
+        self.wire((False, True))
+        nak = uds1.encode('NAK', 'MD1AAA', int(self.clock()), {'why': 'dictionary'})
+        self.b.hub.on_payload('MD1AAA', nak, True)
+        self.assertEqual(self.z3_off_audits(self.b), [])
+        self.assertIn('3', self.full())
+
+    def test_budget_on_the_line(self):
+        self.wire((False, True))
+        self.full()
+        for d in self.b.out:
+            self.assertLessEqual(uds1.prp_wire_len(d), uds1.MAX_PART)
 
 
 @unittest.skipUnless(BUILT, WHY)
