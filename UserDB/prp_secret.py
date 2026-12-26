@@ -36,15 +36,25 @@ def entry_secret(entry):
     return secret_bytes(getattr(entry, PRP_SECRET_FIELD, None)) if entry is not None else None
 
 
-def migrate(db) -> list:
+def legacy_keys(raw) -> set:
+    """ the keys of a loaded UserDB file whose entry comes from before N169: the key prp_pw_sha256 is missing
+    altogether (every save since N169 writes it, null too). A non-dict entry (old pickle object) counts too. """
+    if not isinstance(raw, dict):
+        return set()
+    return {k for k, v in raw.items() if v is not None and not (isinstance(v, dict) and PRP_SECRET_FIELD in v)}
+
+
+def migrate(db, only=None) -> list:
     """ once at load: every entry with a SYS/PRP password from before N169 and no PRP secret gets
     H(auth_password); auth_password keeps its value (the SYS password from now on). -> migrated keys, sorted.
-    An entry that has a PRP secret (also an unreadable one) is not touched again. """
+    only: the keys from before N169 (legacy_keys of the file) - an entry saved since N169 is never touched, so a
+    removed PRP password stays removed and a SYS password set later never becomes a PRP secret (KOORDINATION>
+    RECHTE-49). An entry that has a PRP secret (also an unreadable one) is not touched again. """
     done = []
     if not isinstance(db, dict):
         return done
     for key, entry in list(db.items()):
-        if entry is None:
+        if entry is None or (only is not None and key not in only):
             continue
         password = getattr(entry, SYS_PW_FIELD, None)
         if not password or not isinstance(password, str):

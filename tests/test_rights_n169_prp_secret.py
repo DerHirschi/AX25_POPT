@@ -131,16 +131,16 @@ class TestMigrationM1M2(Base):
         udb.db = {'MD2XYZ': _entry(auth_password=PW)}
         udb.save_data = mock.Mock()
         with self.assertLogs('PoPT', level='INFO') as cm:
-            udb._migrate_prp_secrets()
+            udb._migrate_prp_secrets({'MD2XYZ'})
         udb.save_data.assert_called_once_with()
         self.assertTrue(any('MD2XYZ' in line for line in cm.output))
         self.assertFalse(any(PW in line or H(PW).hex() in line for line in cm.output))
         udb.save_data.reset_mock()
-        udb._migrate_prp_secrets()                                              # second load: nothing to do
+        udb._migrate_prp_secrets({'MD2XYZ'})                                    # second load: nothing to do
         udb.save_data.assert_not_called()
         udb._save_blocked = True                                                # unreadable file: never written
         udb.db = {'MD3ABC': _entry(auth_password=PW)}
-        udb._migrate_prp_secrets()
+        udb._migrate_prp_secrets({'MD3ABC'})
         self.assertIsNone(udb.db['MD3ABC'].prp_pw_sha256)
 
     def test_the_field_is_saved_and_loaded(self):
@@ -148,6 +148,85 @@ class TestMigrationM1M2(Base):
         from UserDB.UserDBmain import Client
         self.assertTrue(hasattr(Client, 'prp_pw_sha256'))
         self.assertIsNone(Client.prp_pw_sha256)
+
+
+class TestMigrationOnceOnReloadM1(unittest.TestCase):
+    """ KOORDINATION>RECHTE-49 MUSS (UserDB): only an entry from before N169 is migrated - the loaded JSON has no
+    prp_pw_sha256 key at all. A null saved since N169 means no PRP password and stays so over restarts. """
+
+    def setUp(self):
+        from cfg_tmpdir import TmpDataDirMixin
+        self._mix = TmpDataDirMixin()
+        self._mix.setUp()
+        self.addCleanup(self._mix.tearDown)
+        self.sec = mock.Mock()
+        p = mock.patch('core.security.get_security', return_value=self.sec)
+        p.start()
+        self.addCleanup(p.stop)
+        p = mock.patch('UserDB.rights_manager._audit_password')
+        p.start()
+        self.addCleanup(p.stop)
+
+    @staticmethod
+    def _write(data):
+        with open('data/UserDB.json', 'w') as f:
+            json.dump(data, f)
+
+    @staticmethod
+    def _disk():
+        with open('data/UserDB.json') as f:
+            return json.load(f)
+
+    @staticmethod
+    def _load():
+        from UserDB.UserDBmain import UserDB
+        return UserDB()
+
+    def _migrations(self):
+        return [c for c in self.sec.audit.call_args_list if c.args[:2] == ('rights', 'prp_pw_migrated')]
+
+    def test_old_file_migrated_exactly_once(self):
+        self._write({'MD2XYZ': {'call_str': 'MD2XYZ', 'Call': 'MD2XYZ', 'auth_password': PW}})
+        with self.assertLogs('PoPT', level='INFO') as cm:
+            udb = self._load()
+        self.assertEqual(udb.db['MD2XYZ'].prp_pw_sha256, H(PW).hex())
+        self.assertEqual(self._disk()['MD2XYZ']['prp_pw_sha256'], H(PW).hex())        # saved at once
+        self.assertEqual(len(self._migrations()), 1)
+        self.assertTrue(any('N169 migrated' in line for line in cm.output))
+        self.sec.audit.reset_mock()
+        with self.assertLogs('PoPT', level='INFO') as cm:
+            self._load()                                                                # second start
+        self.assertEqual(self._migrations(), [])
+        self.assertFalse(any('N169' in line for line in cm.output), cm.output)
+
+    def test_removed_prp_password_stays_removed(self):
+        self._write({'MD2XYZ': {'call_str': 'MD2XYZ', 'Call': 'MD2XYZ', 'auth_password': PW}})
+        udb = self._load()
+        _manager(udb).clear_prp_password('MD2XYZ')
+        udb.save_data()
+        self.assertIn('prp_pw_sha256', self._disk()['MD2XYZ'])                         # null, but the key is there
+        self.sec.audit.reset_mock()
+        udb = self._load()
+        self.assertIsNone(udb.db['MD2XYZ'].prp_pw_sha256)                             # not H(SYS) again
+        self.assertEqual(udb.db['MD2XYZ'].auth_password, PW)
+        self.assertIsNone(_manager(udb).get_prp_secret('MD2XYZ'))
+        self.assertEqual(self._migrations(), [])
+
+    def test_sys_set_alone_never_becomes_prp(self):
+        self._write({'MD2XYZ': {'call_str': 'MD2XYZ', 'Call': 'MD2XYZ', 'auth_password': None,
+                                'prp_pw_sha256': None}})
+        udb = self._load()
+        self.assertEqual(_manager(udb).set_sys_login_password('MD2XYZ', PW), '')
+        udb.save_data()
+        udb = self._load()
+        self.assertEqual(udb.db['MD2XYZ'].auth_password, PW)
+        self.assertIsNone(udb.db['MD2XYZ'].prp_pw_sha256)
+        self.assertEqual(self._migrations(), [])
+
+    def test_legacy_keys(self):
+        self.assertEqual(prp_secret.legacy_keys({'A': {'auth_password': 'x'}, 'B': {'prp_pw_sha256': None},
+                                                 'C': None, 'D': object()}), {'A', 'D'})
+        self.assertEqual(prp_secret.legacy_keys(None), set())
 
 
 class TestApartM3M4(Base):

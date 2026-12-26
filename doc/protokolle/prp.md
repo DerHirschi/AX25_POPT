@@ -346,8 +346,10 @@ Before N169 one field, `auth_password` (clear text), was the PRP login password 
   never H.
 - **SYS off without a SYS password**: an empty `auth_password` means no SYS login, also when a PRP secret is
   set (fail closed). The station's sysop sets the SYS password again.
-- **Migration** (once, when the UserDB is loaded): an entry with `auth_password` and without `prp_pw_sha256` gets
-  `prp_pw_sha256` = H(`auth_password`); `auth_password` stays and keeps its value (it is the SYS password from
+- **Migration** (once, when the UserDB is loaded): an entry from before N169 - its stored JSON has no
+  `prp_pw_sha256` key at all (every save since N169 writes it, also as null) - with `auth_password` gets
+  `prp_pw_sha256` = H(`auth_password`); a null saved since N169 means "no PRP password" and is never filled
+  from the SYS password, so a removed PRP password stays removed and a SYS password set alone stays SYS only; `auth_password` stays and keeps its value (it is the SYS password from
   now on). After the update both logins work with the same password as before; nobody has to act. An entry that
   already has `prp_pw_sha256` is not touched again. A log line names the migrated calls (an audit line per call
   where the audit engine already runs); never a password or hash.

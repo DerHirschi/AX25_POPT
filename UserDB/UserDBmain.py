@@ -481,21 +481,26 @@ class UserDB:
             self._repair_never_connected()
         self._migrate_meta(from_v1)
         self._apply_rights_task()
-        self._migrate_prp_secrets()
+        from UserDB.prp_secret import legacy_keys
+        self._migrate_prp_secrets(legacy_keys(db_load))
         logger.info("User-DB: Init complete")
 
-    def _migrate_prp_secrets(self):
+    def _migrate_prp_secrets(self, legacy=None):
         """ N169 (doc/protokolle/prp.md 3.2a, DEV-Rechte): once - the PRP secret of an entry from before N169 is
-        H(auth_password); auth_password stays as the SYS password. Saved at once, so a later SYS change never
+        H(auth_password); auth_password stays as the SYS password. legacy: the keys whose loaded entry has no
+        prp_pw_sha256 key at all (from before N169); only those - an entry saved since N169 keeps its null
+        (removed PRP password, or SYS set alone) over every restart (KOORDINATION>RECHTE-49). Saved at once, so a later SYS change never
         moves the PRP secret. Log lines with the calls and an audit line per call if the engine runs already;
         never a password or hash. No copy with clear text. """
+        if not legacy:
+            return
         if self._save_blocked:
             # SECURITY>RECHTE-32 KANN 1: no PRP login this session (fail closed) - say why
             logger.warning("User-DB: N169 migration skipped: user DB not saved (blocked), no PRP login until it is")
             return
         from UserDB.prp_secret import migrate
         with self._lock:
-            done = migrate(self.db)
+            done = migrate(self.db, only=legacy)
         if not done:
             return
         logger.info(f"User-DB: N169 PRP secret stored as hash for {len(done)} entr"
