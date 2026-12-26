@@ -840,8 +840,20 @@ class BBS:
         except Exception as ex:
             BBS_LOG.debug(self._logTag + f'status counts: {ex!r}')
             return
-        self._st().set_counts(new=new, hold=max(0, hold))
+        self._st().set_counts(new=new, hold=max(0, hold), reject_today=self._reject_today())
         self._held_counts_task()
+
+    def _reject_today(self, now: float = None):
+        """ R70 PRIO 58 rest L5: proposals this box refused, R/E, since local midnight ('mail_rx_rej' of all partners in
+            the hourly ring, memory: since the start when that was later); None without the ring """
+        hourly = self.__dict__.get('fwd_hourly')
+        if hourly is None:
+            return None
+        now = time.time() if now is None else now
+        day = time.localtime(now)
+        midnight = time.mktime((day.tm_year, day.tm_mon, day.tm_mday, 0, 0, 0, 0, 0, -1))
+        return sum(n for _h, counts in hourly.hours(midnight) for name, n in counts.items()
+                   if name.startswith('mail_rx_rej:'))
 
     def _held_counts_task(self):
         """ R41: counts of held mails for held_summary() (BBS worker, DB). Before DEV-DB's bbs_hold_counts the

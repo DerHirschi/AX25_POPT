@@ -168,7 +168,7 @@ Not a forward line, but the read-only view of the forward state. Agreed with DEV
 
 ```
 command  = "FWDINFO" SP "STATUS" [ SP ( "ALL" / call ) ]    ; "ST" or any start of STATUS from 2 characters
-head     = "BBS" SP h-address "  FWD " ( "on" / "off" ) [ " (paused)" ] [ "  new " n ] [ "  hold " n ] "  Q " n
+head     = "BBS" SP h-address "  FWD " ( "on" / "off" ) [ " (paused)" ] [ "  new " n ] [ "  hold " n ] [ "  rej " n ] "  Q " n
                                                                                      ; time on the right
 columns  = "Partner  Port State          Q PN/BL  Last          Next      Err"
 speed    = "  Speed " ( n " B/s (median of " m ")" / "-" ) ", aborts " a "/" r     ; only for FWDINFO STATUS <call>
@@ -187,7 +187,9 @@ speed    = "  Speed " ( n " B/s (median of " m ")" / "-" ) ", aborts " a "/" r  
 - Progress: in the state column, the number of mails already sent or offered in the running session. Only for a
   running session, never `0`. Example: `MD2BBS   P1   >> send 3      2/5    running       -         0`.
 - Sysop and users:
-  - Only the sysop sees the number of held mails, the error reasons and the last 5 events.
+  - Only the sysop sees the number of held mails, the offers refused today (`rej`, R70: proposals this box
+    refused, answers `R`/`E` (`mail_rx_rej`, not the `-` of a known BID) since local midnight, from the hourly ring in memory, so since the start when that was later; also
+    `reject_today` of `bbs.state`), the error reasons and the last 5 events.
   - A user sees states and numbers without reasons.
 - ASCII only, lines are cut at 79 characters. With many partners the last line is `+<n> more`.
 - Unknown callsign: `<CALL>: no forward partner`. Without a BBS: `BBS: not available`.

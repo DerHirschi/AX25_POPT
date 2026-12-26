@@ -60,7 +60,7 @@ class BBSStatus:
         self._last = {}             # partner -> (ts, ok, reason)
         self._last_error = {}       # partner -> (ts, reason)
         self._blocked = set()
-        self._counts = {'new': None, 'hold': None}
+        self._counts = {'new': None, 'hold': None, 'reject_today': None}
         self._runs = {}             # partner -> deque of ok (bool), last SPEED_SESSIONS sessions
         self._rates = {}            # partner -> deque of bytes/s of the clean sessions with enough data
         self._fail_since = {}       # partner -> first error after its last clean session (58d: down time)
@@ -213,9 +213,11 @@ class BBSStatus:
         with self._lock:
             return partner in self._blocked
 
-    def set_counts(self, new=None, hold=None):
+    def set_counts(self, new=None, hold=None, reject_today=None):
+        """ reject_today (R70 PRIO 58 rest L5): proposals this box refused (R/E, mail_rx_rej) since local midnight (memory: since the
+            start when that was later) """
         with self._lock:
-            self._counts = {'new': new, 'hold': hold}
+            self._counts = {'new': new, 'hold': hold, 'reject_today': reject_today}
 
     # ---- read -----------------------------------------------------------------------------------------------
     def snapshot(self, bbs, now=None) -> dict:
@@ -300,6 +302,7 @@ class BBSStatus:
             'active': len(sessions),
             'new': counts.get('new'),
             'hold': counts.get('hold'),             # sysop only
+            'reject_today': counts.get('reject_today'),     # sysop only (R70)
             'queue': q_total,
             'partners': partners[:PARTNERS_MAX],
             'more': max(0, len(partners) - PARTNERS_MAX),
@@ -326,6 +329,8 @@ def format_cli(snap: dict, sysop: bool = False, partner: str = '') -> str:
         head += f"  new {snap['new']}"
     if sysop and snap.get('hold') is not None:
         head += f"  hold {snap['hold']}"
+    if sysop and snap.get('reject_today') is not None:
+        head += f"  rej {snap['reject_today']}"
     head += f"  Q {snap.get('queue', 0)}"
     clock = fmt.fmt_clock(snap.get('ts'))
     lines = [fmt.clip(head.ljust(fmt.LINE_WIDTH - len(clock)) + clock)]

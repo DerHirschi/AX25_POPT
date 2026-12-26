@@ -46,6 +46,9 @@ def build_lines(snap, tr) -> list:
     if snap.get('hold') is not None:
         counts.append(([(f"⏸ {tr('bbs_st_hold').format(snap['hold'])}", 'wait' if snap['hold'] else 'muted')],
                        ('hold', '')))
+    if snap.get('reject_today') is not None:                    # R70: offers refused today
+        counts.append(([(f"✕ {tr('bbs_st_reject').format(snap['reject_today'])}",
+                         'wait' if snap['reject_today'] else 'muted')], None))
     counts.append(([(tr('bbs_st_queue').format(snap.get('queue', 0)), 'muted')], None))
     # one line: the click target is the first count (new), the hold count gets its own line when it is set
     lines.append(([seg for segs, _t in counts for seg in segs + [('   ', '')]], counts[0][1]))
