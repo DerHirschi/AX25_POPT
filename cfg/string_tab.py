@@ -887,6 +887,18 @@ STR_TABLE = {
         'Прервано',
         'Скасовано'),
 
+    'pacman_relayout': (          # PRIO 101 a, review F8: the Pacman tab's 'Refresh' (a new layout)
+        'Neu anordnen',
+        'Rearrange',
+        'Herschikken',
+        'Réorganiser',
+        'Přeuspořádat',
+        'Rozmieść ponownie',
+        'Reorganizar',
+        'Riordina',
+        'Переставить',
+        'Переставити'),
+
     'delete': (
         'Löschen',
         'Delete',

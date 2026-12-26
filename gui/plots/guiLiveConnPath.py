@@ -41,6 +41,9 @@ class LiveConnPath(ttk.Frame):
         self._edges_ver    = None       # its snapshot version
         self._edges_ticket = 0
         self._pos          = None       # {node: position} drawn
+        # the buttons packed first at the bottom: a low side frame cuts the plot, not them (fit test)
+        btn_frame = ttk.Frame(self)
+        btn_frame.pack(side='bottom')
         # plot frame
         g_frame = ttk.Frame(self)
         g_frame.pack(fill='both', expand=True)
@@ -51,11 +54,10 @@ class LiveConnPath(ttk.Frame):
         self._fig.subplots_adjust(top=1.00, bottom=0.00, left=0.00, right=1.00, hspace=0.00)
         self._canvas = FIGc(self._fig, master=g_frame)
         self._canvas.get_tk_widget().pack(expand=True, fill='both')
-        # buttons
-        btn_frame = ttk.Frame(self)
-        btn_frame.pack()
-        ttk.Button(btn_frame, text='Refresh', command=self._refresh_btn).pack(side="left", padx=20)
-        ttk.Button(btn_frame, text=get_strTab('delete', self._lang), command=self._reset_btn).pack(side="left", padx=20)
+        # buttons (review F8: 'Refresh' was English in every language)
+        ttk.Button(btn_frame, text=get_strTab('pacman_relayout', self._lang),
+                   command=self._refresh_btn).pack(side="left", padx=8)
+        ttk.Button(btn_frame, text=get_strTab('delete', self._lang), command=self._reset_btn).pack(side="left", padx=8)
 
         self._g = nx.Graph()
         self._plot1.axis('off')

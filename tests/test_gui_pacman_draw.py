@@ -140,6 +140,18 @@ class TestView(_Tab):
             self.tab._update_graph(2)
         draw.assert_called_once()
 
+    def test_button_text_per_language(self):
+        """ F8: 'Refresh' was English in every language """
+        from fnc.str_fnc import get_strTab
+        lang = POPT_CFG.get_guiCFG_language()
+        self.addCleanup(POPT_CFG.set_guiCFG_language, lang)
+        POPT_CFG.set_guiCFG_language(0)
+        tab = self.lcp.LiveConnPath(self.gui, self.root)
+        texts = [b.cget('text') for f in tab.winfo_children() for b in f.winfo_children() if isinstance(b, ttk.Button)]
+        self.assertEqual(texts, ['Neu anordnen', 'Löschen'])
+        for n in range(11):
+            self.assertNotIn(get_strTab('pacman_relayout', n, warning=False), ('', 'pacman_relayout', 'Refresh'))
+
 
 class TestNothingLearntOrSent(_Tab):
     def test_events_send_nothing(self):
@@ -206,6 +218,24 @@ class TestEdgesAsync(_Tab):
             self.tab._update_graph(1)
         self.tab._redraw()
         self.assertEqual(set(self.tab._g), {OWN, 'MD9DIG'})
+
+
+class TestFit(_Tab):
+    # the side frame as narrow as its tracer tab lets it be (2 x minsize 150) and as low as side_pane_guard keeps it
+    SIZES = ((300, 110), (360, 220))
+
+    def test_buttons_fit_the_side_frame_in_every_language(self):
+        """ no scroll: the button row fits a narrow, low side frame in every GUI language """
+        from gui.gui_classes import guiCL_fit as F
+        lang = POPT_CFG.get_guiCFG_language()
+        self.addCleanup(POPT_CFG.set_guiCFG_language, lang)
+        for n in range(11):
+            POPT_CFG.set_guiCFG_language(n)
+            top = tk.Toplevel(self.root)
+            self.lcp.LiveConnPath(self.gui, top)
+            rows = F.fit_report(top, sizes=self.SIZES)
+            self.assertEqual(rows, [], f'language {n}')
+            top.destroy()
 
 
 if __name__ == '__main__':
