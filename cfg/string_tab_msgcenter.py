@@ -255,6 +255,9 @@ _MC = {
     # E7 address book (DEV-UserDB data, UserDB/addressbook.py)
     'mc_ab_title': ('Adressbuch', 'Address book', 'Adresboek', "Carnet d'adresses", 'Adresář', 'Książka adresowa',
                     'Livro de endereços', 'Rubrica', 'Адресная книга', 'Адресна книга', 'Libreta de direcciones'),
+    # R70 fit (vps, center 1040x500): the button of the search row, shorter than the window title in FR/PL/PT/RU/UA/ES
+    'mc_ab_btn': ('Adressbuch', 'Address book', 'Adresboek', 'Adresses', 'Adresář', 'Adresy', 'Endereços', 'Rubrica',
+                  'Адреса', 'Адреси', 'Direcciones'),
     'mc_ab_add_sender': ('Absender ins Adressbuch', 'Sender to address book', 'Afzender naar adresboek',
                          "Expéditeur dans le carnet", 'Odesílatele do adresáře', 'Nadawca do książki adresowej',
                          'Remetente no livro de endereços', 'Mittente in rubrica', 'Отправителя в адресную книгу',

@@ -330,7 +330,10 @@ class MessageCenter(PoPTToplevel):
         quick.bind('<<ComboboxSelected>>', lambda _e: self._show_rows())
         self._more = ttk.Button(find, text=self._getTabStr('mc_more'), command=self._load_more)
         self._more.pack(side=tk.LEFT, padx=(8, 0))
-        ttk.Button(find, text=self._getTabStr('mc_ab_title'), command=self.open_address_book).pack(side=tk.RIGHT)
+        # R70 fit (vps 1040x500, FR/PT/ES): a short button text, the full name in its tip
+        book = ttk.Button(find, text=self._getTabStr('mc_ab_btn'), command=self.open_address_book)
+        book.pack(side=tk.RIGHT)
+        self._tips.append(Tooltip(book, self._getTabStr('mc_ab_title')))
         # PRIO 88 stage 5 (GUI-201): the received 7plus files in their own window
         files = ttk.Button(find, text=self._getTabStr('mc_files_open_btn'), command=self.open_received_files)
         files.pack(side=tk.RIGHT, padx=(0, 6))
