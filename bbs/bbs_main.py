@@ -1360,12 +1360,15 @@ class BBS:
                      if now - grp[0] >= self.MB_RX_GROUP_S or now - grp[2] >= self.MB_RX_GROUP_MAX_S]
             for key, _sender, _data in ready:
                 del groups[key]
-        for (port_id, base), sender, data in ready:
+        for (port_id, _base), sender, data in ready:
             try:
                 self._on_mail_beacon(port_id, sender, data.decode('latin-1'), now)
             except Exception as ex:
                 # S1: a faked beacon must not write a traceback every 30 s
-                log_throttled(logger, logging.ERROR, ('mb_rx', base), self._logTag + f'MAIL beacon of {sender}: {ex!r}')
+                # the key is (port, reason), never the heard call: changing senders must not fill the shared
+                # throttle table (KOORDINATION, like SECURITY KANN 1 at Core); the call only in the text
+                log_throttled(logger, logging.ERROR, ('mb_rx', port_id, type(ex).__name__),
+                              self._logTag + f'MAIL beacon of {safe_text(sender, 12)}: {safe_text(repr(ex), 120)}')
         trigger = getattr(self, '_mb_trigger', None)
         if trigger is None:
             return
