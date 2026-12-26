@@ -142,6 +142,19 @@ class TestAuditWho(unittest.TestCase):
             stab.configure({'mode': 'active'})                  # the same value, from another way
         self.assertEqual([c.kwargs['by'] for c in sec.audit.call_args_list], ['system'])
 
+    def test_writer_counts_for_its_one_entry_only(self):
+        """ KOORDINATION: A sets successfully, 1 s later a change as system: the audit says system """
+        now = [1000.0]
+        sec = mock.Mock()
+        with mock.patch('core.security.get_security', return_value=sec), mock.patch('time.time', lambda: now[0]):
+            stab = st.Stability()
+            stab.configure({})
+            stab.change_by('MDA (admin)', {'mode': 'active'})
+            stab.configure({'mode': 'active'})                  # A's save applied
+            now[0] += 1
+            stab.configure({'mode': 'off'})                     # internal change, nobody noted
+        self.assertEqual([c.kwargs['by'] for c in sec.audit.call_args_list], ['MDA (admin)', 'system'])
+
     def test_noted_writer_expires(self):
         stab = st.Stability()
         stab.configure({})
