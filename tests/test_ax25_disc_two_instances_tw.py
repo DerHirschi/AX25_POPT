@@ -4,8 +4,8 @@ CORE>KOORDINATION-288 (DEV-Testwache): the end of an AX.25 link between two real
 I frames: exactly one DISC A>B goes out and B is DISCONNECTED quickly. And the L+ case (1c1cfeb94): after the L+
 test connect B is disconnected within seconds, not only at the next test SABM.
 
-A (MD1TWA, UDP 10093) and B (MD2TWB, UDP 10094) run as subprocesses of the source tree, each with its own data
-folder. A reaches B over a small relay in the test (UDP 10095) that records every frame both ways (the capture). Loopback only, about 1-2 min. Without a DISC B still ends, by A's DM to its poll after T1
+A (MD1TWA) and B (MD2TWB), each on a free UDP port, run as subprocesses of the source tree, each with its own data
+folder. A reaches B over a small relay in the test (a free UDP port) that records every frame both ways (the capture). Loopback only, about 1-2 min. Without a DISC B still ends, by A's DM to its poll after T1
 (~11 s): only a quick end of B shows that the DISC came (B_MAX_S).
 """
 import json
@@ -23,7 +23,24 @@ import unittest
 SRC = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 AGENT = os.path.join(SRC, 'tests', 'two_instance_agent.py')
 A, B = 'MD1TWA', 'MD2TWB'
-UDP_A, UDP_B, RELAY = 10093, 10094, 10095
+
+
+def _free_udp_ports(n: int) -> list:
+    """ n distinct free UDP ports on loopback (bind 0), so parallel runs on one host never clash (KOORDINATION>
+    TESTWACHE-83: fixed ports gave 'Address already in use' with two runs on one host) """
+    socks = []
+    try:
+        for _ in range(n):
+            s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            s.bind(('127.0.0.1', 0))
+            socks.append(s)
+        return [s.getsockname()[1] for s in socks]
+    finally:
+        for s in socks:
+            s.close()
+
+
+UDP_A, UDP_B, RELAY = _free_udp_ports(3)
 B_MAX_S = 8.0
 CTL = {0x2F: 'SABM', 0x6F: 'SABME', 0x43: 'DISC', 0x63: 'UA', 0x0F: 'DM'}
 
