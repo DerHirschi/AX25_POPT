@@ -26,6 +26,8 @@ from gui.guiToplevelBase import PoPTToplevel
 from gui.dama.model import mh_dama_label, own_dama
 from gui.guiMH.mh_facade import FacadeMH
 from gui.dama.window import mh_menu_entry
+from gui import gui_modules
+from gui.guiMain import module_hint
 from gui.gui_classes.guiCL_tooltip import HeadingTip
 
 
@@ -50,6 +52,11 @@ def _cfg(win):
     """ S2: the config mirror of the main window (the MH window's root) """
     return mirror_of(getattr(win, '_root_win', None))
 
+
+
+def dama_diag_shown() -> bool:
+    """ N131 M2: the row menu entry 'DAMA diagnosis …' only with the GUI module 'node' shown """
+    return gui_modules.is_on('window', 'dama_diag', module_hint.modules_cfg())
 
 class MHWin(PoPTToplevel):
     def __init__(self, root_win):
@@ -592,6 +599,8 @@ class MHWin(PoPTToplevel):
         stmon = lambda column: station_monitor_entry(self._root_win, column)    # PRIO 65 D4
         # PRIO 46 rest (R42): rows with a DAMA mark open the DAMA window on their port
         dama_diag = mh_menu_entry(self._root_win)
+        if not dama_diag_shown():
+            dama_diag = ('sep',)            # N131 M2: module 'node' hidden, no 'DAMA diagnosis …'
         self._row_menus = [
             RowMenu(self._tree, (
                 ('copy', 'rm_copy_call', 'mh_call'), ('copy', 'rm_copy_loc', 'mh_loc'),
