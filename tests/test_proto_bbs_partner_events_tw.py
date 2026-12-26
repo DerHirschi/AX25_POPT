@@ -163,8 +163,8 @@ class ThrottleRemoved(Base):
         self.assertEqual(len(times), 1, 'two events for MD2BBB within 0.2 s: %r' % (times,))
 
 
-class Question(Base):
-    @unittest.skip('question to KOORDINATION: is a new error reason (last_err, state stays error) a real change?')
+class ErrorReason(Base):
+    # KOORDINATION 26.12.: a new error reason with the state still error is a real change
     def test_new_error_reason_same_state(self):
         self.states['MD1AAA'] = st(state='error', last_err='link down')
         self.round()

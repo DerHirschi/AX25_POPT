@@ -22,6 +22,7 @@ SW  = (BBS is already receiving MSG fm other BBS) Try again on next connect. Sti
 S=  = Send (BBS is already receiving MSG fm other BBS) Try again on next connect.
 """
 import logging
+import re
 import threading
 import time
 from datetime import datetime
@@ -4898,19 +4899,31 @@ class BBS:
         return ret
 
     PARTNER_EVENT_S = 1.0       # KOORDINATION>BBS-150: at most one bbs_changed(partners) per partner and second
+    PARTNER_ERR_CHARS = 80      # the error reason in the signature: cut, numbers and blanks normalized
+    PARTNER_STAMP_KEEP_S = 60.0     # throttle stamp of a removed partner: kept this long (gone and back, 1 s)
+    _ERR_NUM = re.compile(r'\d+')
+    _ERR_BLANK = re.compile(r'\s+')
 
-    @staticmethod
-    def _partner_sig(st: dict) -> tuple:
+    @classmethod
+    def _err_sig(cls, text) -> str:
+        """ KOORDINATION 26.12.: a new error reason is a real change (the GUI shows it), but numbers and times in
+            the text (seconds, counters, epochs) must not trigger every round: each digit run is '#' """
+        text = cls._ERR_BLANK.sub(' ', cls._ERR_NUM.sub('#', str(text or ''))).strip()
+        return text[:cls.PARTNER_ERR_CHARS]
+
+    @classmethod
+    def _partner_sig(cls, st: dict) -> tuple:
         """ what makes a real change of a partner for the GUI: state, mode, which windows are closed, waiting for a
-            window - not the times and counters, which move at every round """
+            window, the error reason (normalized) - not the times and counters, which move at every round """
         win = st.get('window') or {}
         return (st.get('state'), st.get('mode'), tuple(sorted(str(k) for k, v in win.items() if v is not None)),
-                st.get('window_wait') is not None)
+                st.get('window_wait') is not None, cls._err_sig(st.get('last_err')))
 
     def _partner_events_task(self):
         """ KOORDINATION>BBS-150: the forward loop changes bbs.partner_states without an event, so the GUI had to
             poll. In the 2 s cron: bbs_changed(what='partners') when a partner really changed (or came or went),
-            at most once per partner and PARTNER_EVENT_S. The first round only takes the baseline. """
+            at most once per partner and PARTNER_EVENT_S. The first round only takes the baseline. The stamp of a
+            removed partner stays (gone and back within a second: one event), dropped after PARTNER_STAMP_KEEP_S. """
         events = getattr(self._port_handler, 'ui_events', None)
         if events is None:
             return
@@ -4928,7 +4941,8 @@ class BBS:
                 last[call] = sigs[call]
             else:
                 last.pop(call, None)
-                sent.pop(call, None)
+        for call in [c for c, ts in sent.items() if c not in last and now - ts >= self.PARTNER_STAMP_KEEP_S]:
+            sent.pop(call, None)
         if due:
             events.publish('bbs_changed', what='partners')
 

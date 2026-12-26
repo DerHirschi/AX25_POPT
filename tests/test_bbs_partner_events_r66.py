@@ -10,8 +10,8 @@ from unittest import mock
 from bbs.bbs_main import BBS
 
 
-def st(state='waiting', mode='', next_try=None, queued_pn=0, window=None, window_wait=None):
-    return dict(state=state, mode=mode, next_try=next_try, last_ok=None, last_err='', queued_pn=queued_pn,
+def st(state='waiting', mode='', next_try=None, queued_pn=0, window=None, window_wait=None, last_err=''):
+    return dict(state=state, mode=mode, next_try=next_try, last_ok=None, last_err=last_err, queued_pn=queued_pn,
                 queued_bl=0, window=window or {'conn_window': None}, window_wait=window_wait)
 
 
@@ -69,6 +69,41 @@ class TestPartnerEvents(Env):
         self.assertEqual(self.tick(0.3), 0)
         self.states['MD3BBS'] = st('error')
         self.assertEqual(self.tick(0.1), 1)                            # another partner: its own second
+
+    def test_error_reason(self):
+        # KOORDINATION 26.12.: a new reason is a change; numbers and times in it are not
+        self.tick()
+        self.states['MD2BBS'] = st('error', last_err='no answer after 30 s, try 2')
+        self.assertEqual(self.tick(), 1)
+        self.states['MD2BBS'] = st('error', last_err='no answer after 45 s,  try 3')
+        self.assertEqual(self.tick(), 0)
+        self.states['MD2BBS'] = st('error', last_err='password wrong')
+        self.assertEqual(self.tick(), 1)
+        long = 'password wrong at the partner, ' * 4
+        self.states['MD2BBS'] = st('error', last_err=long)
+        self.assertEqual(self.tick(), 1)
+        self.states['MD2BBS'] = st('error', last_err=long + 'x' * 500)
+        self.assertEqual(self.tick(), 0)                               # cut: a long tail is no change
+
+    def test_gone_and_back_within_a_second(self):
+        self.tick()
+        del self.states['MD3BBS']
+        self.assertEqual(self.tick(), 1)
+        self.states['MD3BBS'] = st()
+        self.assertEqual(self.tick(0.3), 0)                            # the stamp stays: later
+        self.assertEqual(self.tick(0.8), 1)                            # back: told after the second, not lost
+
+    def test_stamps_of_removed_partners_cleaned(self):
+        self.tick()
+        for i in range(5, 9):
+            self.states[f'MD{i}BBS'] = st()
+        self.tick()
+        for i in range(5, 9):
+            del self.states[f'MD{i}BBS']
+        self.tick()
+        self.assertEqual(len(self.box._partner_event_ts), 4)
+        self.tick(BBS.PARTNER_STAMP_KEEP_S)
+        self.assertEqual(self.box._partner_event_ts, {})
 
     def test_several_partners_one_event(self):
         self.tick()
