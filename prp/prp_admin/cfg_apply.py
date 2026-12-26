@@ -33,7 +33,7 @@ RUNTIME_SUBKEYS = {
     'aprs_ais':      ('be_tracer_traced_packets', 'be_tracer_alarm_hist', 'aprs_msg_pool', 'aprs_msg_ack_c'),
     'gui_main_parm': ('gui_parm_connect_history',),
     'mh_cfg':        ('dx_alarm_hist', 'dx_alarm_perma_hist', 'last_alive'),
-    'bbs_main':      ('pn_route_change_noted',),   # bbs_forward.md 3.16 (R68): what the BBS told, its own state
+    'bbs_main':      ('pn_route_change_noted', 'pn_route_change_day'),   # bbs_forward.md 3.16 (R68): what the BBS told, its own state
 }
 
 # Live because the program reads them on every use (P2 table)

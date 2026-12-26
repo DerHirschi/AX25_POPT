@@ -93,7 +93,7 @@ RUNTIME_SUBKEYS = {
     # suggestions the sysop hid (PRIO 73 R6, STATISTIK>CONFIG-12)
     'route_audit_cfg': ('hidden',),
     # PN route pairs the sysop was told about once (bbs_forward.md 3.16, R68, KOORDINATION; DEV-BBS for DEV-Config)
-    'bbs_main':      ('pn_route_change_noted',),
+    'bbs_main':      ('pn_route_change_noted', 'pn_route_change_day'),
 }
 
 # Config keys a remote admin writes through cfg_schema.check_remote_set (allowlist, draft

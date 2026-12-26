@@ -3753,11 +3753,14 @@ class BBS:
 
     ROUTE_NOTED_KEY = 'pn_route_change_noted'   # spec 3.16: pairs 'P>X' told once (BBS config, over a restart)
     ROUTE_NOTED_MAX = 50
+    ROUTE_DAY_KEY = 'pn_route_change_day'       # [date, count] of the notes told today (BBS config, over a restart)
+    ROUTE_DAY_MAX = 5                           # SECURITY>BBS-63: at most 5 notes per calendar day
 
     def _route_changed(self, msg: dict, picked: str, way: str, h_first, trace):
         """ spec 3.16 'not silently rerouted': pass 1 picked `picked` (direct / call / BBS rule) and an earlier
             partner P had a matching H rule - up to R67 the mail went to P. One WARNING and one sysop PN per pair
-            (P, picked), noted in the BBS config (at most ROUTE_NOTED_MAX, the oldest dropped). Never for a
+            (P, picked), noted in the BBS config (at most ROUTE_NOTED_MAX, the oldest dropped); at most ROUTE_DAY_MAX notes per
+            calendar day (ROUTE_DAY_KEY, a pair over the cap is not noted: told on a later day). Never for a
             route_why query (trace) or the extra lookups of the 58d balance. """
         if trace is not None or not h_first or not getattr(self, '_route_changes_on', True):
             return
@@ -3769,15 +3772,25 @@ class BBS:
             noted = [str(x) for x in (pms.get(self.ROUTE_NOTED_KEY) or []) if isinstance(x, str)]
             if pair in noted:
                 return
+            today = time.strftime('%Y-%m-%d', time.localtime(time.time()))
+            day = pms.get(self.ROUTE_DAY_KEY)
+            if not (isinstance(day, (list, tuple)) and len(day) == 2 and day[0] == today and isinstance(day[1], int)):
+                day = [today, 0]
+            if day[1] >= self.ROUTE_DAY_MAX:
+                # over the cap: not noted, so told on a later day; one throttled line with the day's count
+                held = getattr(self, '_route_held', None)
+                held = held if held and held[0] == today else [today, set()]
+                held[1].add(pair)
+                self._route_held = held
+                log_throttled(BBS_LOG, logging.WARNING, 'bbs_route_changed_cap', self._logTag +
+                              f'3.16: {len(held[1])} more PN route change(s) today not told (at most '
+                              f'{self.ROUTE_DAY_MAX} per day); route_why shows the way')
+                return
+            day = [today, day[1] + 1]
+            pms[self.ROUTE_DAY_KEY] = day
             noted = (noted + [pair])[-self.ROUTE_NOTED_MAX:]
             pms[self.ROUTE_NOTED_KEY] = noted
-            try:
-                cfg = dict(POPT_CFG.get_BBS_cfg() or {})
-                cfg[self.ROUTE_NOTED_KEY] = list(noted)
-                POPT_CFG.set_BBS_cfg(cfg)
-                POPT_CFG.request_save()
-            except Exception as ex:     # noqa: BLE001  told anyway; only the memory over a restart is lost
-                log_throttled(BBS_LOG, logging.WARNING, 'bbs_route_noted_save', self._logTag + f'3.16 note: {ex!r}')
+            self._save_route_notes(noted, day)
         # bid and target come from the foreign mail (SECURITY>BBS-63 KANN 1)
         bid = safe_text(str(msg.get('bid_mid', '') or msg.get('bid', '') or msg.get('mid', '')), 12)
         target = safe_text(str(msg.get('recipient_bbs_call', '') or ''), 40)
@@ -3785,6 +3798,17 @@ class BBS:
                                        f"to keep {hub}: BBS rule {target} at {hub}")
         self.send_sysop_msg(spn('bbs_spn_t_route_changed'),
                             spn('bbs_spn_route_changed', bid, picked, way, hub, el, target))
+
+    def _save_route_notes(self, noted: list, day: list):
+        """ the noted pairs and the day count into the BBS config, saved (caller holds _APPLY_LOCK) """
+        try:
+            cfg = dict(POPT_CFG.get_BBS_cfg() or {})
+            cfg[self.ROUTE_NOTED_KEY] = list(noted)
+            cfg[self.ROUTE_DAY_KEY] = list(day)
+            POPT_CFG.set_BBS_cfg(cfg)
+            POPT_CFG.request_save()
+        except Exception as ex:     # noqa: BLE001  told anyway; only the memory over a restart is lost
+            log_throttled(BBS_LOG, logging.WARNING, 'bbs_route_noted_save', self._logTag + f'3.16 note: {ex!r}')
 
     def _pn_lookup(self, msg: dict, skip=(), trace=None):
         """ trace (route_why, BBS-86): a list getting (partner, reason, arg) of every partner looked at; the log
