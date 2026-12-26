@@ -29,6 +29,7 @@ from collections.abc import Mapping
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 from gui.guiMain import ui_access
+from gui.guiMain.ui_access import snapshot_version   # S3.4a: the version from the event stream
 
 HELP_TOPIC = 'attachments'  # data/help/<lang>/topics/attachments.txt: both windows (send and receive)
 FILES = 'bbs.attach_files'
@@ -186,7 +187,7 @@ class AttachModel:
 
     def versions(self) -> tuple:
         """ (files, pending) version: the window redraws only when one changed """
-        return (ui_access.snapshot_version(self._owner, FILES), ui_access.snapshot_version(self._owner, PENDING))
+        return snapshot_version(self._owner, FILES), snapshot_version(self._owner, PENDING)
 
     def files(self) -> list:
         return file_rows(ui_access.snapshot(self._owner, FILES))
