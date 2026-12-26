@@ -1,6 +1,7 @@
 import cli  # noqa: F401  (import order: avoids circular imports)
 """
-A configuration import keeps the remote GUI listener web.gui wholly local (SECURITY>KOORDINATION-405 S2, R67).
+A configuration import keeps the remote GUI listener web.gui wholly local (SECURITY>KOORDINATION-405 S2, R67), and
+brings no key it does not know (SECURITY>KOORDINATION-408, R68).
 
 Found by DEV-Security: IMPORT_LOCAL_PATHS['web'] (cfg/cfg_transfer.py) named for web.gui only the bind, port and TLS
 keys, so a foreign file could raise its limits - idle_s, max_s, keepalive, max_gui, max_unauth, max_conn,
@@ -23,13 +24,16 @@ RAISED = dict(idle_s=7200, max_s=3 * 24 * 3600, keepalive=7200.0, max_gui=8, max
               max_conn_ip=60, login_deadline_s=59.0, max_body=200 * 1024)
 
 
-class TestWebGuiLimitsLocal(TmpDataDirMixin, unittest.TestCase):
+class _Base(TmpDataDirMixin, unittest.TestCase):
     def setUp(self):
         super().setUp()
         self.cfg = Main_CFG()
         web = self.cfg.get_web_cfg()
         web[GUI_AREA] = normalize_web_area_cfg(GUI_AREA, {})
         self.cfg.set_web_cfg(web)
+
+
+class TestWebGuiLimitsLocal(_Base):
 
     def doc(self, area=GUI_AREA):
         doc = T.build_export(self.cfg, sections=['web'], strip_addresses=False)
@@ -72,6 +76,52 @@ class TestWebGuiLimitsLocal(TmpDataDirMixin, unittest.TestCase):
         T.apply_import(self.cfg, self.doc('bbs'), backup=False)
         bbs = self.cfg.get_web_cfg()['bbs']
         self.assertEqual((bbs['max_conn'], bbs['max_conn_ip']), (RAISED['max_conn'], RAISED['max_conn_ip']))
+
+
+
+class TestWebGuiUnknownKeys(_Base):
+    """ SECURITY>KOORDINATION-408 (R68 KANN): a key web.gui does not know comes not in with a foreign file; a local
+    one stays. Counter-checks: --local takes it, a browser area keeps it as before. """
+
+    def set_local_gui(self, **values):
+        web = self.cfg.get_web_cfg()
+        web[GUI_AREA].update(values)
+        self.cfg.set_web_cfg(web)
+
+    def unknown_doc(self, area=GUI_AREA, **values):
+        doc = T.build_export(self.cfg, sections=['web'], strip_addresses=False)
+        doc['sections']['web']['web'].setdefault(area, {}).update(values)
+        return doc
+
+    def test_unknown_key_dropped(self):
+        doc = self.unknown_doc(future_limit=9999, max_streams=50)
+        self.assertIn('web.gui.future_limit', T.preview_import(self.cfg, doc)['web']['kept_local'])
+        T.apply_import(self.cfg, self.unknown_doc(future_limit=9999, max_streams=50), backup=False)
+        gui = self.cfg.get_web_cfg()[GUI_AREA]
+        self.assertNotIn('future_limit', gui)
+        self.assertNotIn('max_streams', gui)
+
+    def test_local_unknown_key_stays(self):
+        self.set_local_gui(future_limit=3)
+        T.apply_import(self.cfg, self.unknown_doc(future_limit=9999), backup=False)
+        self.assertEqual(self.cfg.get_web_cfg()[GUI_AREA]['future_limit'], 3)
+        T.apply_import(self.cfg, T.build_export(self.cfg, sections=['web'], strip_addresses=False), backup=False)
+        self.assertEqual(self.cfg.get_web_cfg()[GUI_AREA]['future_limit'], 3)      # file without it: stays
+
+    def test_local_import_takes_unknown(self):     # counter-check
+        T.apply_import(self.cfg, self.unknown_doc(future_limit=9999), backup=False, local=True)
+        self.assertEqual(self.cfg.get_web_cfg()[GUI_AREA]['future_limit'], 9999)
+
+    def test_browser_area_keeps_unknown(self):     # counter-check: only web.gui
+        T.apply_import(self.cfg, self.unknown_doc('bbs', future_limit=9999), backup=False)
+        self.assertEqual(self.cfg.get_web_cfg()['bbs']['future_limit'], 9999)
+
+    def test_bad_values_never_raise(self):
+        from cfg import cfg_transfer
+        for old, new in ((None, {'gui': {'x': 1}}), ({'gui': 'x'}, {'gui': {'x': 1}}), ({}, {'gui': None}), ({}, [])):
+            kept = []
+            cfg_transfer._web_gui_unknown_dropped(old, new, kept)
+            self.assertNotIn('x', (new.get('gui') or {}) if isinstance(new, dict) else {})
 
 
 if __name__ == '__main__':
