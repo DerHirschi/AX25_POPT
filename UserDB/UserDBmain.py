@@ -49,7 +49,8 @@ CFG_user_db_json_bak = CFG_user_db_json + '.bak'
 #   revoked   base calls whose PRP password was removed: never migrated back from the SYS password
 #   own       base call -> {'h': its own PRP secret (hex H), 's': H(SYS) when it was set}: restored while the SYS
 #             password is unchanged. H is as secret as the PRP password (N169) - the same protection as UserDB.json.
-# Never a clear-text password.
+# Never a clear-text password. A future backup or export of the user DB treats it like UserDB.json: never over
+# the net, never into a clear-text export (SECURITY>RECHTE-39 KANN).
 CFG_prp_keep_json = CFG_user_db_json + '.prp_keep'
 KEEP_MAX = 10000            # calls per list (a user DB of this size is far beyond any station)
 # B-0481: the user DB holds the PRP password (plain text until O15) - its file and every copy only for the owner,
