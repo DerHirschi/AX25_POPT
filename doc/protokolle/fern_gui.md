@@ -2,13 +2,13 @@
 
 | | |
 |---|---|
-| Status | **S3.1 built** (R66): listener, login, token, ticket, events on the core side; settings page and core command `web.apply` (R67); the client (`NetClient`) comes with S3.2 |
+| Status | **S3.1 built** (R66): listener, login, token, ticket, events on the core side; settings page, core command `web.apply` and query `web.status` (R67); the client (`NetClient`) comes with S3.2 |
 | Version | protocol `gui/1` |
 | Owner | DEV-Core (core side, wire form, events), DEV-GUI (client side, `NetClient`), DEV-Security (MUSS) |
 | Code today | `core/ui_port/` (facade: `queries`, `commands`, `events`, `roles`, `clients`, `client.NetSession`, `wire`, `streams`) |
 | Code S3.1 | `core/ui_port/net/` (`tokens`, `stream`, `api`, `errors`), `web/gui_listener.py`, config `web.gui` (`cfg/web_cfg.py`), started by `web/service.py`; Security service `gui` |
-| Code R67 | settings page `gui/settings/guiRemoteGuiSettings.py` (logic Tk-free in `gui/settings/remote_gui_model.py`, written and applied over `gui/settings/web_apply.py`), core command `web.apply` (`core/ui_port/settings_port.py`) |
-| Code later | S3.2 `NetClient` (DEV-GUI); the run state of the area `gui` from the core (`web.status`, R68) |
+| Code R67 | settings page `gui/settings/guiRemoteGuiSettings.py` (logic Tk-free in `gui/settings/remote_gui_model.py`, written and applied over `gui/settings/web_apply.py`), core command `web.apply` and query `web.status` (`core/ui_port/settings_port.py`); `status()` of `web/service.py` with the area `gui` |
+| Code later | S3.2 `NetClient` (DEV-GUI) |
 | Tests | DEV-Testwache writes them from §13 before the merge of S3.1 |
 | Sources | `DEV-Plan-Headless/berichte/SKIZZE_FERN_GUI.md` (§4, §9.1 Security MUSS, §9.2 Core), `DEV-GUI/berichte/SKIZZE_S3_FERN_GUI_NETZ.md`, user decisions N152, N165 |
 
@@ -29,8 +29,9 @@ sind die JSON-Drahtform aus `core/ui_port/wire.py`; Fehler kommen als `{"error":
 - Bedienbar bis 200 ms Laufzeit (N165): im Tk-Thread nur Momentaufnahmen und asynchrone Aufrufe.
 - GUI-Einstellungen und Kartenkacheln liegen auf dem GUI-Rechner (N165).
 - Eingestellt wird der Listener am PoPT-Rechner: Einstellungen › Dienste › „Fern-GUI“ (R67). Die Seite schreibt den
-  Abschnitt `web` über den Kern und startet die Web-Bereiche mit dem Kern-Befehl `web.apply` neu. Ob der Listener
-  läuft, zeigt sie erst, wenn der Kern den Bereich `gui` meldet (`web.status`, R68); bis dahin „Zustand unbekannt“.
+  Abschnitt `web` über den Kern und startet die Web-Bereiche mit dem Kern-Befehl `web.apply` neu. Ist er
+  eingeschaltet, zeigt sie, ob er läuft (mit Adresse) oder warum nicht; der Kern meldet den Bereich `gui` in
+  `status()` und über `web.status` (R67).
 
 Structure (INDEX.md fixed structure): 1 purpose §1; 2 format §2 (transport) and §4–§6 (messages); 3 procedures
 §4–§6; 4 states §4.2 (token), §6.2 (sequence numbers), §6.5 (start); 5 errors and limits §2, §7; 6 security §8,
@@ -108,9 +109,13 @@ their own ways (§12).
   GUI-29 a). Only after the core took the section `web` over, it sends `web.apply` (admin, `local_only`, slow job;
   restarts the changed web areas without a PoPT restart; `JobFailed` when the web service is not running or could not
   apply). A refused `cfg.set` sends no `web.apply`. The web page and this page share one `web.apply` per save.
-- **Run state:** today the page reads `status()` of the web service in its own process; while that has no entry
-  `gui`, a switched-on access shows "state unknown" (start and stop are in the log). The core query `web.status`
-  (R68, not built) is to give the state also to a GUI without the web service in its process.
+- **Run state** (R67): `status()` of the web service has an entry `gui` once the area is in the configuration or its
+  listener runs (`running`, `address`, `sessions` = logged-in remote GUIs, `problem`, `tls`, `loopback`, `proxy`);
+  `area_problems` sees it too. The page reads `status()` in its own process and shows "running on <address>" or the
+  problem; "state unknown" is left only for a switched-on access while no web service runs in this process. The
+  query `web.status` (admin, `local_only`, answer `status()` or None without the web service) gives the same to a
+  local client; the whole area `web.` stays local (`LOCAL_ONLY_PREFIXES`, KOORDINATION>CORE-117), never over the
+  remote GUI's own listener.
 
 Example values in this file: server 192.0.2.10 port 10093, calls MD1xxx.
 
