@@ -14,8 +14,9 @@ independent spec tests of DEV-Testwache after the test list in §8.
   mode observe     choice and table exactly as with mode off; C/D keep no state in observe
   principle 2      a loss of the best way switches at once to an allowed way
 
-Seams: tests/l3_replay.Replay (real engine, real INP receive) and db.find_best (the choice). INP values are
-the reported transport times (no link time added). The clock is time.time (Stability looks it up per call).
+Seams: tests/l3_replay.Replay (real engine, real INP receive) and db.find_best (the choice). find_best compares
+the reported transport time plus the neighbour's link time (getquality, spec 6.1 "as find_best compares them"):
+every neighbour gets the link time LINK = 10, the reports below are the compared values minus LINK. The clock is time.time (Stability looks it up per call).
 Hooks with no fixed name (minute tick of 7.2, hour record) go through the adapter A of the stage A/B tests.
 skipUnless the C/D build (stability.py knows echo_hold_s); POPT_FUNK_TW_STAB_CD=1 forces it (counter-check).
 Calls made up: MD1NOD own node, MD2NBA/MD3NBB/MD6NBC neighbours, MD4DST.. destinations.
@@ -46,6 +47,7 @@ RUN = _built() or os.environ.get('POPT_FUNK_TW_STAB_CD') == '1'
 WHY = 'PRIO 96 stage C/D not built (stability.py without echo_hold_s)'
 OFF_C = dict(hyst_pct=0, hyst_min=0, echo_hold_s=0, report_min_s=0, demote_factor=1)
 T0 = (int(time.time()) // 3600 + 2) * 3600 + 30
+LINK = 10                       # peer.quality of every neighbour: the link time find_best adds (DEV-Core)
 
 
 class Clock:
@@ -66,6 +68,8 @@ class Base(unittest.TestCase):
     def setUp(self):
         self.clock = Clock(self)
         self.rp = engine(*self.PEERS)
+        for call, _typ in self.PEERS:
+            self.rp.peer(call).quality = LINK
 
     def cfg(self, **kw):
         A.configure(self.rp.e, **dict(dict(OFF_C, mode='active'), **kw))
@@ -89,40 +93,41 @@ class Hysteresis(Base):
         self.cfg(hyst_pct=20, hyst_min=10)
 
     def start_at(self, cur):
-        self.rep('MD2NBA', 'MD4DST', cur)
+        """ cur, challenger: compared values (report + LINK) """
+        self.rep('MD2NBA', 'MD4DST', cur - LINK)
         self.assertEqual(self.best(), 'MD2NBA')
 
     def test_300_to_240_switches(self):
         self.start_at(300)
-        self.rep('MD6NBC', 'MD4DST', 240)
+        self.rep('MD6NBC', 'MD4DST', 240 - LINK)
         self.assertEqual(self.best(), 'MD6NBC', '20 % and 60 better')
 
     def test_300_to_241_stays(self):
         self.start_at(300)
-        self.rep('MD6NBC', 'MD4DST', 241)
+        self.rep('MD6NBC', 'MD4DST', 241 - LINK)
         self.assertEqual(self.best(), 'MD2NBA', 'less than 20 % better')
         self.assertEqual(self.best(), 'MD2NBA', 'and stays on the next call')
 
     def test_40_to_31_stays_hyst_min(self):
         self.start_at(40)
-        self.rep('MD6NBC', 'MD4DST', 31)
+        self.rep('MD6NBC', 'MD4DST', 31 - LINK)
         self.assertEqual(self.best(), 'MD2NBA', 'more than 20 % but 9 < hyst_min 10')
 
     def test_40_to_30_switches(self):
         self.start_at(40)
-        self.rep('MD6NBC', 'MD4DST', 30)
+        self.rep('MD6NBC', 'MD4DST', 30 - LINK)
         self.assertEqual(self.best(), 'MD6NBC', '25 % and exactly hyst_min 10')
 
     def test_loss_of_current_switches_at_once(self):
         self.start_at(300)
-        self.rep('MD6NBC', 'MD4DST', 290)
+        self.rep('MD6NBC', 'MD4DST', 290 - LINK)
         self.assertEqual(self.best(), 'MD2NBA')
         self.lose('MD2NBA')
         self.assertEqual(self.best(), 'MD6NBC', 'principle 2: a loss acts at once')
 
     def test_link_down_of_current_switches_at_once(self):
         self.start_at(300)
-        self.rep('MD6NBC', 'MD4DST', 290)
+        self.rep('MD6NBC', 'MD4DST', 290 - LINK)
         self.best()
         nba = self.rp.peer('MD2NBA')
         nba.quality = 0                        # link lost (getquality 0)
@@ -208,7 +213,7 @@ class EchoHold(Base):
         self.assertEqual(self.best(), 'MD2NBA')
         self.lose('MD2NBA')
         self.clock += 5
-        p.link_state, p.quality = 'up', 100
+        p.link_state, p.quality = 'up', LINK
         self.rep(peer, 'MD4DST', 200, hops=hops)
         return self.best()
 
@@ -325,9 +330,9 @@ class Demotion(Base):
         w = [r for r in cm.records if r.levelno == logging.WARNING and 'MD6NBC' in r.getMessage()
              and 'demot' in r.getMessage().lower()]
         self.assertEqual(len(w), 1, 'one WARNING when demoted')
-        self.assertEqual(self.best(), 'MD2NBA', '300 x 2 = 600 > 500')
+        self.assertEqual(self.best(), 'MD2NBA', '(300 + LINK) x 2 > 500 + LINK')
         q, p = self.rp.e.db.find_best('MD5DST')
-        self.assertEqual((p.call, q), ('MD6NBC', 300), 'the only way stays unchanged')
+        self.assertEqual((p.call, q), ('MD6NBC', 300 + LINK), 'the only way stays unchanged (no factor)')
 
     def test_below_threshold_not_demoted(self):
         p3_hits(self.rp, 'MD6NBC', 19)
