@@ -51,6 +51,16 @@ def _base(call) -> str:
     return str(call or '').upper().split('-', 1)[0]
 
 
+def _sendable(key: str, value):
+    """ the value as a partner takes it (udb_meta.check_value, as preview does): cut to the field limit, None if
+        it is refused there (a too long address or link, NEVER_CUT). '' stays '' (tombstone). Old entries may hold
+        longer values than the limits of today - sent as they are one record could pass the 2048 B of a frame on
+        the line, and every fetch would end with NAK size at the same place (KOORDINATION 26.12., F6) """
+    if value == '':
+        return ''
+    return udb_meta.check_value(key, value)
+
+
 def export_delta(db, since: int, limit: int = uds1.MAX_RECORDS, skip_origin: str = '') \
         -> Tuple[List[uds1.Record], bool, int]:
     """ Records of all entries changed after since (local origin '' stays '': the codec writes the sender).
@@ -60,10 +70,10 @@ def export_delta(db, since: int, limit: int = uds1.MAX_RECORDS, skip_origin: str
     skip = _base(skip_origin)
     records = []
     for call, _rev, fields in rows:
-        out = tuple(uds1.Field(key, value, ts, src, hops, origin)
+        out = tuple(uds1.Field(key, _sendable(key, value), ts, src, hops, origin)
                     for key, (value, ts, src, origin, hops) in sorted(fields.items())
                     if key in uds1.KEYS and not (key == 'typ' and value in LOCAL_TYPS)
-                    and not (skip and origin and _base(origin) == skip))
+                    and not (skip and origin and _base(origin) == skip) and _sendable(key, value) is not None)
         if out:
             records.append(uds1.Record(call, out))
     return records, more, rev_to
