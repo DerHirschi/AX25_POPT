@@ -30,8 +30,10 @@ sind die JSON-Drahtform aus `core/ui_port/wire.py`; Fehler kommen als `{"error":
 - GUI-Einstellungen und Kartenkacheln liegen auf dem GUI-Rechner (N165).
 - Eingestellt wird der Listener am PoPT-Rechner: Einstellungen › Dienste › „Fern-GUI“ (R67). Die Seite schreibt den
   Abschnitt `web` über den Kern und startet die Web-Bereiche mit dem Kern-Befehl `web.apply` neu. Ist er
-  eingeschaltet, zeigt sie, ob er läuft (mit Adresse) oder warum nicht; der Kern meldet den Bereich `gui` in
-  `status()` und über `web.status` (R67).
+  eingeschaltet, zeigt sie, ob er läuft (mit Adresse) oder warum nicht; sie fragt dazu beim Kern `web.status` ab
+  (R67), ohne im Tk-Thread zu warten.
+- `idle_minutes` hat beim Listener `gui` keine Wirkung. Eine Anmeldung endet nach `idle_s` ohne Anfrage, spätestens
+  nach `max_s`.
 
 Structure (INDEX.md fixed structure): 1 purpose §1; 2 format §2 (transport) and §4–§6 (messages); 3 procedures
 §4–§6; 4 states §4.2 (token), §6.2 (sequence numbers), §6.5 (start); 5 errors and limits §2, §7; 6 security §8,
@@ -94,7 +96,9 @@ their own ways (§12).
   (127.0.0.1), `port` (10083), `tls_cert`/`tls_key`, `allowed_hosts`, `max_gui` (3), `max_unauth` (2),
   `login_deadline_s` (10), `idle_s` (900), `max_s` (43200), `max_conn` 8, `max_conn_ip` 8, `max_body` 256 KiB,
   `keepalive` 960 s (a control connection may idle as long as its token). `allow_plain` and `behind_proxy` are
-  always False for `gui`. Transport refusals of the web stack answer here in the wire form too.
+  always False for `gui`. `idle_minutes` (in the defaults of every web area) has no effect for `gui`: only the cookie
+  session store of `bbs`/`sys` reads it; a remote GUI login ends after `idle_s` without a request, after `max_s` in
+  any case (`cfg/web_cfg.py`, cb28ccf45). Transport refusals of the web stack answer here in the wire form too.
 
 - **Settings page** (R67, DEV-GUI): Settings › Settings …, group "Services" (`settings_nav` group `services`), page
   "Remote GUI" (`remote_gui_settings`, DE "Fern-GUI", NL "Externe GUI"); GUI module `web` (N131 M2), local only like
@@ -111,11 +115,13 @@ their own ways (§12).
   apply). A refused `cfg.set` sends no `web.apply`. The web page and this page share one `web.apply` per save.
 - **Run state** (R67): `status()` of the web service has an entry `gui` once the area is in the configuration or its
   listener runs (`running`, `address`, `sessions` = logged-in remote GUIs, `problem`, `tls`, `loopback`, `proxy`);
-  `area_problems` sees it too. The page reads `status()` in its own process and shows "running on <address>" or the
-  problem; "state unknown" is left only for a switched-on access while no web service runs in this process. The
-  query `web.status` (admin, `local_only`, answer `status()` or None without the web service) gives the same to a
-  local client; the whole area `web.` stays local (`LOCAL_ONLY_PREFIXES`, KOORDINATION>CORE-117), never over the
-  remote GUI's own listener.
+  `area_problems` sees it too. The query `web.status` (admin, `local_only`, answer `status()` or None without the
+  web service) gives it to a local client; the whole area `web.` stays local (`LOCAL_ONLY_PREFIXES`,
+  KOORDINATION>CORE-117), never over the remote GUI's own listener. The page (and the web page) ask the core's
+  `web.status` over `query_async` (`query_then` as fall-back; no wait in the Tk thread, PRIO 98,
+  `gui/settings/web_apply.read_status`) and show "running on <address>" or the problem. Only a window without a
+  client to the core reads `status()` of its own process. "State unknown" is left for a switched-on access when the
+  core has no web service or refuses the query (role, origin).
 
 Example values in this file: server 192.0.2.10 port 10093, calls MD1xxx.
 
