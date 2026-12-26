@@ -436,7 +436,7 @@ UDS1 DATA MD2BBB tqhdog r=40 s=…            (nothing new: 42 bytes with signat
 UDS1 NAK MD2BBB tqhdog why=not-partner      (refusal)
 ```
 
-**Byte budgets** (S3, KOORDINATION>USERDB-82; REQ plus answer, signed, without the PRP frame; constants in
+**Byte budgets** (R66, KOORDINATION 188: "nothing new" grows with the digits of cursor and rev - 91 B at rev 10^4, 95 B at 10^6, 101 B at 2^31 - 1; the budget is the fixed part plus the digits; S3, KOORDINATION>USERDB-82; REQ plus answer, signed, without the PRP frame; constants in
 `tests/uds1_budget.py`, checked by `tests/test_userdb_sync_budget.py` with invented values of realistic size:
 first names, town names, 2–3 letter suffixes, times over 30 days). Seconds at about 50 bytes/s effective on
 1200 Bd. "On the line": with the PRP frame of OPT 29 – 7 bytes plus one for each escaped byte
@@ -444,7 +444,7 @@ first names, town names, 2–3 letter suffixes, times over 30 days). Seconds at 
 
 | Case | Budget | Measured S3 | On the line: budget / measured | Time | S1 format |
 |---|---|---|---|---|---|
-| nothing new | ≤ 90 B (aim 80) | 83 B | ≤ 100 B / 97 B | about 2 s | 111 B |
+| nothing new | ≤ 81 B + digits of `c=` and `r=` (≤ 90 B up to rev 9 999; aim 80) | 83 B (rev < 10) | ≤ 95 B + digits / 97 B | about 2 s | 111 B |
 | 1 field of 1 entry | ≤ 115 B | 106 B | ≤ 130 B / 120 B | about 2.4 s | 135 B |
 | 100 entries × 2 fields, one part | ≤ 1200 B (aim < 1160) | 1157 B | ≤ 1250 B / 1183 B | about 24 s | 1365 B |
 | 500 entries × 2 fields | ≤ 5000 B (aim < 4974) | 4979 B in 3 parts | ≤ 5300 B / 5044 B | about 100 s | 5942 B |
