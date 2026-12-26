@@ -222,6 +222,65 @@ class RequestTest(_Base):
         self.assertNotIn('req_holes', srv.counters())
 
 
+class SecurityLimitsTest(_Base):
+    """ Security-Lesung SECURITY>FILETRANSFER-21: SOLL 1 (calls), SOLL 2 (hole queue), SOLL 3 (out_add source) """
+
+    def fid(self, srv):
+        self.run_for(srv, 30)
+        return self.file_frames()[0]['file_id']
+
+    def test_fake_calls_do_not_grow_memory(self):
+        self.put('a.txt', b'a' * 3000)
+        srv = self.server()
+        fid = self.fid(srv)
+        for n in range(pb_tx.CALLS_MAX + 500):
+            srv.feed('MD%dX%s' % (n % 10, chr(65 + n // 260 % 26) + chr(65 + n // 10 % 26)), MYCALL, 0xBB,
+                     ref.encode_request(fid, 100, [(0, 1)]), port='0')
+        self.assertLessEqual(len(srv.srv.req_times), pb_tx.CALLS_MAX)
+        self.clock.advance(pb_tx.HOUR_S + 1)
+        self.run_for(srv, pb_tx.SCAN_EVERY_S + 1)
+        self.assertEqual(srv.srv.req_times, {}, 'silent calls go after an hour')
+
+    def test_hole_queue_bounded(self):
+        self.put('a.txt', b'a' * 60000)
+        srv = self.server()
+        fid = self.fid(srv)
+        srv.srv.ports['0'].next_burst = self.clock() + 10 ** 6       # no burst: the queue only fills
+        for n in range(40):
+            holes = [(1000 * n + 30 * k, 10) for k in range(32)]
+            srv.feed('MD%dABC' % (n % 10) + '-%d' % (n // 10), MYCALL, 0xBB, ref.encode_request(fid, 100, holes),
+                     port='0')
+        self.assertEqual(len(srv.srv.ports['0'].holes), pb_tx.HOLES_MAX)
+        self.assertGreater(srv.counters()['req_holes_dropped'], 0)
+
+    def test_out_add_never_from_the_data_folder(self):
+        from cfg.constant import CFG_data_path
+        os.makedirs(CFG_data_path, exist_ok=True)
+        inside = os.path.join(CFG_data_path, 'popt_pbtx_probe.bin')
+        with open(inside, 'wb') as fh:
+            fh.write(b'user db')
+        self.addCleanup(os.remove, inside)
+        outside = os.path.join(self.data, 'probe.bin')                 # a temp folder, not PoPT's data/
+        with open(outside, 'wb') as fh:
+            fh.write(b'ok')
+        sneaky = os.path.join(os.path.dirname(os.path.abspath(CFG_data_path.rstrip('/'))), 'x', '..',
+                              CFG_data_path, 'popt_pbtx_probe.bin')
+        for path in (inside, os.path.abspath(inside), sneaky):
+            with self.assertRaises(ValueError) as cm:
+                pb_tx.out_add(path, 4096, root=os.path.join(self.data, 'ft_pacsat'))
+            self.assertEqual(str(cm.exception), 'pb_out_data_dir')
+        link = os.path.join(self.data, 'link.bin')
+        try:
+            os.symlink(os.path.abspath(inside), link)
+        except (OSError, NotImplementedError):
+            link = None
+        if link:
+            with self.assertRaises(ValueError) as cm:
+                pb_tx.out_add(link, 4096, root=os.path.join(self.data, 'ft_pacsat'))
+            self.assertEqual(str(cm.exception), 'pb_out_data_dir', 'resolved: a link into data/ as well')
+        self.assertTrue(pb_tx.out_add(outside, 4096, root=os.path.join(self.data, 'ft_pacsat')))
+
+
 class RoundTripTest(_Base):
     """ our server's frames into our receiver: the file arrives byte for byte, also with a PFH over several pieces
         and directory frames in the stream """
@@ -312,7 +371,8 @@ class WiringTest(unittest.TestCase):
         sec = mock.Mock()
         with mock.patch('core.security.get_security', return_value=sec):
             pb_link.security_report('MD3ABC', '0', 'pacsat_req')
-        sec.report.assert_called_once_with('pacsat', '', 'flood', port_id=0, call='MD3ABC', detail='pacsat_req')
+        sec.report.assert_called_once_with('pacsat', '', 'flood', port_id=0, call='MD3ABC', detail='pacsat_req',
+                                           call_unproven=True)
 
     def test_ft_cfg_keys(self):
         from cfg.ft_cfg import getNew_ft_cfg, normalize_ft_cfg

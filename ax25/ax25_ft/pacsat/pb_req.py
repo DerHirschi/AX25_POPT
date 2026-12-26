@@ -26,6 +26,7 @@ PAIR_LEN_MAX = 0xFFFF               # the length field of a pair has 16 bits
 PACLEN_DEFAULT = 128
 
 IDLE, WAITING = 'idle', 'waiting'
+SERVERS_MAX = 256                   # heard sources remembered (UI calls are not proven: bounded, oldest out)
 
 REQ_DEFAULTS = dict(
     pb_req_enabled=False, pb_req_ports=[], pb_req_idle_s=120, pb_req_delay_min=10, pb_req_delay_max=60,
@@ -109,7 +110,10 @@ class RequestPlanner:
     # ------------------------------------------------------------ events of the receiver
     def heard(self, port_id, source: str, now: float):
         """ any PACSAT frame of a source (the server is still on the air) """
-        self.server_seen[(str(port_id), str(source or '').upper())] = now
+        where = (str(port_id), str(source or '').upper())
+        if where not in self.server_seen and len(self.server_seen) >= SERVERS_MAX:
+            del self.server_seen[min(self.server_seen, key=self.server_seen.get)]
+        self.server_seen[where] = now
 
     def on_piece(self, key: str):
         """ the server sent a piece of this key again: a waiting request is not needed [PB-24 b] """

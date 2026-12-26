@@ -31,7 +31,9 @@ def security_report(call: str, port_id, detail: str):
         port = int(port_id)
     except (TypeError, ValueError):
         port = -1
-    get_security().report('pacsat', '', 'flood', port_id=port, call=str(call), detail=str(detail))
+    # the source call of a UI frame is not proven: a hint for the sysop, never a reason for a call ban (Security)
+    get_security().report('pacsat', '', 'flood', port_id=port, call=str(call), detail=str(detail),
+                          call_unproven=True)
 
 
 class PortLink:

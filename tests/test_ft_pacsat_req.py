@@ -172,6 +172,13 @@ class PairsTest(unittest.TestCase):
         self.assertEqual(pb_req.merge_holes([(0, 40), (45, 90)], 32), [(0, 40), (45, 90)])
         self.assertEqual(pb_req.merge_holes([(0, 2), (5, 90)], 32), [(0, 90)])
 
+    def test_heard_sources_bounded(self):
+        planner = pb_req.RequestPlanner(None, None, None, None, None, lambda name: None)
+        for n in range(pb_req.SERVERS_MAX + 100):
+            planner.heard('0', 'MD1A%03d' % n, float(n))
+        self.assertEqual(len(planner.server_seen), pb_req.SERVERS_MAX)
+        self.assertNotIn(('0', 'MD1A000'), planner.server_seen, 'the longest silent goes first')
+
     def test_destination_lookup(self):
         cfg = {'pb_req_dest': {'MD2ABC': 'MD7ABC-11', 'MD2ABC-3': 'MD8ABC-11'}}
         self.assertEqual(pb_req.RequestPlanner.destination(cfg, 'md2abc-3'), 'MD8ABC-11')

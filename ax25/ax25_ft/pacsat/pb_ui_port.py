@@ -1,7 +1,10 @@
 """
 S2 facade of PACSAT (core/ui_port/REGISTRIEREN.md; doc/protokolle/PACSAT_BROADCAST.md 4.1, stage 4).
 
-Everything is local only (no network release, DEV-Security). The receiver and the server live in the PACSAT worker
+Registered local_only, no network release of its own. Since R69 (core_only, core/ui_port/net_admin.py) local_only
+admin names are open to a remote admin unless net_admin lists them; DEV-Core puts pacsat.out_add and
+pacsat.delete_received into REMOTE_SYSTEM (files of the core machine, SECURITY>FILETRANSFER-21 MUSS 1), the others
+stay open to a remote admin. viewer and operator from the network get none. The receiver and the server live in the PACSAT worker
 (pb_rx.receiver / pb_rx.server); this module never creates them: before the worker ran, the snapshot shows the
 switches and the out folder only and the commands that need them fail with 'pb_not_running'.
 

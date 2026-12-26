@@ -46,6 +46,9 @@ FILE_LIMIT = pb_frame.OFFSET_LIMIT - 1
 QST = 'QST-1'
 STATE_FILE = 'tx_state.json'
 ROTATION_MAX_BYTES = 64 * MIB       # the rotation is held in memory: all files together at most this much
+CALLS_MAX = 1024                    # requesting calls remembered (UI calls are not proven: bounded, oldest out)
+HOLES_MAX = 256                     # queued hole ranges per port; more are dropped (counted req_holes_dropped)
+RECENT_MAX = 512                    # served hole ranges remembered per file for pb_tx_hole_gap_s
 
 TX_DEFAULTS = dict(
     pb_tx_enabled=False, pb_tx_ports=[], pb_tx_max_size=2 * MIB, pb_tx_pfh_every=32, pb_quiet_s=5,
@@ -348,7 +351,21 @@ class PacsatServer:
                 self.count('req_holes')
                 self._queue_holes(cfg, ps, req.file_id, req.holes, now)
 
+    def _forget_calls(self, now: float, room: int = 0):
+        """ request counters of calls silent for an hour go; above CALLS_MAX the longest silent go first (a UI
+            source call is not proven: a stream of fake calls must not grow memory, Security SOLL 1) """
+        for call in [c for c, times in self.req_times.items() if not times or times[-1] <= now - HOUR_S]:
+            del self.req_times[call]
+        for call in [c for c, t in self.reported.items() if now - t >= HOUR_S]:
+            del self.reported[call]
+        while self.req_times and len(self.req_times) > CALLS_MAX - room:
+            del self.req_times[min(self.req_times, key=lambda c: self.req_times[c][-1])]
+        while len(self.reported) > CALLS_MAX:
+            del self.reported[min(self.reported, key=self.reported.get)]
+
     def _call_allowed(self, cfg: dict, call: str, port: str, now: float) -> bool:
+        if call not in self.req_times and len(self.req_times) >= CALLS_MAX:
+            self._forget_calls(now, room=1)
         times = self.req_times.setdefault(call, collections.deque())
         while times and times[0] <= now - HOUR_S:
             times.popleft()
@@ -359,7 +376,7 @@ class PacsatServer:
                 self.reported[call] = now
                 if self._report is not None:
                     try:
-                        self._report(call, port, 'pacsat_req')
+                        self._report(call, port, 'pacsat_req')     # a hint only: the call is not proven
                     except Exception as ex:
                         log_throttled(logger, logging.WARNING, ('pacsat_tx_report',),
                                       f'PACSAT server: flood report failed: {ex!r}')
@@ -385,10 +402,14 @@ class PacsatServer:
                         nxt.append((b, hi))
                 parts = nxt
             for lo, hi in parts:
-                if lo < hi:
-                    ps.holes.append((file_id, lo, hi))
-                    recent.append((lo, hi, now))
-        self.served[file_id] = recent
+                if lo >= hi:
+                    continue
+                if len(ps.holes) >= HOLES_MAX:
+                    self.count('req_holes_dropped')     # the queue is bounded (Security SOLL 2)
+                    continue
+                ps.holes.append((file_id, lo, hi))
+                recent.append((lo, hi, now))
+        self.served[file_id] = recent[-RECENT_MAX:]
 
     # ------------------------------------------------------------ the clock
     def housekeeping(self, now: float = None):
@@ -400,6 +421,7 @@ class PacsatServer:
             if now >= self._next_scan:
                 self._next_scan = now + SCAN_EVERY_S
                 self.scan(cfg, now)
+                self._forget_calls(now)
             if not self.files or not in_hours(cfg.get('pb_tx_hours'), now):
                 return
             for port in [str(p) for p in cfg.get('pb_tx_ports') or ()]:
@@ -528,6 +550,8 @@ def out_add(src: str, max_size: int, root: str = None) -> str:
     """ copies a regular file (no link) of at most max_size bytes into the out folder, under a sanitised name that
         does not exist yet; returns that name. ValueError with a reason key otherwise """
     from ax25.ax25_ft.ft_rx_guard import sanitize_filename
+    if _inside_data(src):
+        raise ValueError('pb_out_data_dir')     # PoPT's own data (user DB, config, keys) never goes on the air
     try:
         if stat.S_ISLNK(os.lstat(src).st_mode):
             raise ValueError('pb_out_link')
@@ -553,6 +577,23 @@ def out_add(src: str, max_size: int, root: str = None) -> str:
             fh.write(data)
         return candidate
     raise ValueError('pb_out_name')
+
+
+def _inside(path: str, base: str) -> bool:
+    try:
+        return os.path.commonpath([path, base]) == base
+    except ValueError:
+        return False                            # another drive (Windows): not inside
+
+
+def _inside_data(path: str) -> bool:
+    """ the path, as given or resolved (links), lies in PoPT's data folder (Security SOLL 3: user DB, config and
+        keys never go on the air; as cfg.export the other way round). Unresolvable counts as inside (fail-closed) """
+    try:
+        return _inside(os.path.realpath(path), os.path.realpath(CFG_data_path)) \
+            or _inside(os.path.abspath(path), os.path.abspath(CFG_data_path))
+    except OSError:
+        return True
 
 
 def out_remove(name: str, root: str = None) -> bool:

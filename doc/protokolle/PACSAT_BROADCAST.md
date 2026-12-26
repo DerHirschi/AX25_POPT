@@ -430,13 +430,14 @@ Server file: `queued` → `rotating` → `removed` (file deleted, changed or dis
 
 ### 4.1 Stage 4 (GUI, CLI) – content, not layout
 
-Local only (S2 facade `core/ui_port`, `local_only=True`), nothing over the network in this version:
+S2 facade `core/ui_port`, registered `local_only=True`, no network release and no CLI command in this version
+(since R69 a remote admin reaches `local_only` admin names unless `net_admin` lists them, see below):
 * queries/snapshots: received files (quarantine, per source call), keys in progress with their state and holes, heard
   servers with their directory (from the PFHs of the file frames and the 0xBD frames), the server's rotation with
   air time used, counters;
 * commands (admin): delete a received file, forget a key, add a file to / remove it from the out folder (copy, never
   a link), request holes of one key now (still under the limits of 3.5.3 and the channel rules of 3.5.4).
-Built in `ax25/ax25_ft/pacsat/pb_ui_port.py` (all `local_only`): snapshot `pacsat.state` (operator; switches, keys,
+Built in `ax25/ax25_ft/pacsat/pb_ui_port.py`: snapshot `pacsat.state` (operator; switches, keys,
 received, servers with the directory heard in 0xBD frames – memory only, at most 32 servers × 64 files –, out folder,
 rotation, air time per port, counters); commands (admin) `pacsat.forget(entry_id)`, `pacsat.delete_received(call,
 name)`, `pacsat.request_now(entry_id)` (no idle wait or random delay; gap, hourly limit and channel rules stay),
@@ -482,7 +483,12 @@ sparse and count with their logical size against the budget.
 6.4 **Spoofing.** The source of a broadcast is the AX.25 source address and cannot be proven. The list shows it as
 "heard from", never as "trusted". The checksums and SHA-256 detect broken pieces, not a malicious server.
 
-6.5 **Load.** Requests are rate-limited on both sides (3.5, 3.6); a flood of requests is a security event; a flood of
+6.5 **Load.** Memory never grows with fake calls (a UI source call is not proven): the server remembers at most 1024
+requesting calls (silent for an hour: forgotten, else the longest silent first), queues at most 256 hole ranges per
+port (more: dropped, `req_holes_dropped`) and 512 served ranges per file; the request planner remembers at most 256
+heard sources. The flood report carries `call_unproven=True`: a hint for the sysop, never a reason for a call ban.
+`pacsat.out_add` refuses any source inside PoPT's data folder, as given or resolved (`pb_out_data_dir`: user DB,
+config and keys never go on the air). Requests are rate-limited on both sides (3.5, 3.6); a flood of requests is a security event; a flood of
 fake pieces is bounded by the provisional budget and the hole limit.
 
 6.6 **Radio rules.** No encryption, no hidden content: compression only with published methods (paper, appendix
@@ -599,6 +605,6 @@ gap applies), `req_suppressed`, `req_cancel_piece`, `req_hour_limit`. Stage 3, i
 `pb_tx_hole_gap_s` 10–3600, `pb_tx_req_per_call_h` 1–120, `pb_tx_path` at most 2 calls. Counters of stage 3:
 `tx_frames`, `tx_dir`, `tx_airtime`, `tx_no_baud`, `tx_refused`, `tx_not_regular`, `tx_too_large`, `dir_too_big`,
 `req_holes`, `req_start`, `req_stop_ignored`, `req_unknown`, `req_flood`, `req_bad`, `req_outside_window`, `dir_req`.
-The flood report goes to `get_security().report('pacsat', '', 'flood', port_id, call=…, detail='pacsat_req')`.
+The flood report goes to `get_security().report('pacsat', '', 'flood', port_id, call=…, detail='pacsat_req', call_unproven=True)`.
 Requests and the server need their switch **and** the port in their own
 port list; a port without a known baud rate (`parm_baud`) never broadcasts.
