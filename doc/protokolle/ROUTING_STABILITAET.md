@@ -124,7 +124,10 @@ An entry is sent only when **all** of these hold:
 When an entry fails:
 - That entry is **not sent**. The rest of the frame goes out. A frame left empty is not sent at all.
 - The counter `out_refused` of the receiving neighbour is incremented.
-- Logging is **one ERROR line per (neighbour, destination, rule) and clock hour**, naming the rule and the destination. A failed check is a bug in PoPT, not in the network.
+- Logging (KOORDINATION, CORE-56 (b)): most refusals come from foreign data passed on (a call, alias or value learned from a neighbour's NODES, INP3 or FlexNet report, or a destination that is the receiving neighbour). They give **one WARNING per (receiving neighbour, rule) and clock hour**, with the first refused destination as an example. When the hour closes, or with the next line of that pair, the count of further refusals of the same pair in that hour is added (`... and N more`). No line per destination.
+- **ERROR** only for `check failed` (an exception inside the check): that is a bug in PoPT. One ERROR per (receiving neighbour, exception type) and clock hour.
+- The set of pairs already logged is bounded; when it is full, one note per hour says that further refusals are only counted (`out_refused`).
+- Test: 10000 refused entries of foreign data from a few neighbours give a handful of WARNING lines and no ERROR.
 - An exception inside the check counts as a failure of that entry (principle 4).
 
 ### 4.2 Table flood per neighbour (P8)
