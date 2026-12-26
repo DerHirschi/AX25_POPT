@@ -223,6 +223,20 @@ class TestMigrationOnceOnReloadM1(unittest.TestCase):
         self.assertIsNone(udb.db['MD2XYZ'].prp_pw_sha256)
         self.assertEqual(self._migrations(), [])
 
+    def test_backup_from_before_n169_says_so(self):
+        """ SECURITY>RECHTE-33 KANN: the main file is broken, the backup is from before N169 - it is migrated,
+        and an INFO line says that a PRP password removed since then may be back """
+        from UserDB.UserDBmain import CFG_user_db_json_bak
+        with open(CFG_user_db_json_bak, 'w') as f:
+            json.dump({'MD2XYZ': {'call_str': 'MD2XYZ', 'Call': 'MD2XYZ', 'auth_password': PW}}, f)
+        with open('data/UserDB.json', 'w') as f:
+            f.write('{kaputt')
+        with self.assertLogs('PoPT', level='INFO') as cm:
+            udb = self._load()
+        self.assertEqual(udb.db['MD2XYZ'].prp_pw_sha256, H(PW).hex())
+        self.assertTrue(any('migration from the backup' in line for line in cm.output), cm.output)
+        self.assertFalse(any(PW in line for line in cm.output))
+
     def test_legacy_keys(self):
         self.assertEqual(prp_secret.legacy_keys({'A': {'auth_password': 'x'}, 'B': {'prp_pw_sha256': None},
                                                  'C': None, 'D': object()}), {'A', 'D'})

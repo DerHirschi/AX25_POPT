@@ -506,6 +506,10 @@ class UserDB:
         logger.info(f"User-DB: N169 PRP secret stored as hash for {len(done)} entr"
                        f"{'y' if len(done) == 1 else 'ies'}, the SYS password stays")
         logger.info(f"User-DB: N169 migrated: {', '.join(done[:50])}{' ...' if len(done) > 50 else ''}")
+        if getattr(self, '_from_backup', False):
+            # SECURITY>RECHTE-33 KANN: a backup from before N169 - a PRP password removed since then is back
+            logger.info("User-DB: N169 migration from the backup file: a PRP password removed after that backup "
+                        "is set again (as the SYS password) - please check in the rights tab")
         self.save_data()
         try:
             from core.security import get_security
@@ -603,6 +607,7 @@ class UserDB:
         logger.info(f"User-DB: loading UserDB fm {CFG_user_db_json}")
         secure_userdb_files()
         remove_stale_temp_files()
+        self._from_backup = False       # N169 (SECURITY>RECHTE-33 KANN): the migration says so for a backup
         try:
             with open(CFG_user_db_json, 'rb') as inp:
                 raw = inp.read()
@@ -620,6 +625,7 @@ class UserDB:
             if backup:
                 logger.warning(f"User-DB: {CFG_user_db_json} is empty. "
                                f"Loaded the backup {CFG_user_db_json_bak} of the last good start instead.")
+                self._from_backup = True
                 return backup
             logger.info(f"User-DB: {CFG_user_db_json} is empty, starting with an empty User-DB")
             return {}
@@ -637,6 +643,7 @@ class UserDB:
         if backup is not None:
             logger.warning(f"User-DB: {CFG_user_db_json} is broken (copy: {kept or 'none'}). "
                            f"Loaded the backup {CFG_user_db_json_bak} of the last good start instead.")
+            self._from_backup = True
             return backup
         logger.error(f"User-DB: {CFG_user_db_json} is broken (copy: {kept or 'none'}) and no usable backup "
                      f"exists. Starting with an empty User-DB.")
