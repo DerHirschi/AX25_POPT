@@ -43,14 +43,14 @@ A new block of the routing config, normalized like `routing.flap_damp` (unknown 
 | `jump_factor` | 8 | 2…100 | A | a report that is this many times better than the last one over the same neighbour is a jump (§3.4) |
 | `hyst_pct` | 20 | 0…100 | C | a challenger must be this many percent better than the current best way (§6.1) |
 | `hyst_min` | 10 | 0…1000 | C | ... and at least this much better, in units of 10 ms (§6.1) |
-| `holddown_s` | 60 | 0…3600 | C | echo hold-down after the loss of the best way, in s; 0 = off (§6.2) |
+| `echo_hold_s` | 60 | 0…300 | C | echo hold-down after the loss of the best way, in s; 0 = off (§6.2) |
 | `report_min_s` | 60 | 0…3600 | C | an improvement over the same neighbour and destination is taken at most this often, in s; 0 = off (§6.3) |
 | `demote_factor` | 2 | 1…16 | D | ways over a demoted neighbour count this many times worse; 1 = off (§7.1) |
 | `demote_hits` | 20 | 1…10000 | D | suspect counts (tnn64 + p3 + p4 + p5) of one neighbour in one clock hour that demote it (§7.1) |
 | `release_quiet` | 60 | 1…1440 | D | minutes below `demote_hits` before a demoted neighbour is released (§7.2) |
 | `trusted` | `[]` | up to 100 calls | D | neighbours that are never demoted (§7.1) |
 
-Stages C and D act only with `mode` `active`. With `observe` their state is not even kept, so switching to `active` starts them fresh.
+Stages C and D act only with `mode` `active`. With `observe` they keep no state, except what the counters of §6.2 need (loss time per destination); switching to `active` starts them fresh.
 
 - `routing.flap_damp` stays as it is (own block, default off). This document does not change it.
 - The settings take effect at the next routing apply. No PoPT restart is needed.
@@ -63,7 +63,8 @@ All counters live in memory per neighbour, keyed by (neighbour call with SSID, p
 
 ```
 "stability": {
-  "nbr": {"MD2NBA|0": {"tnn64": 0, "p3": 0, "p4": 0, "p5": 0, "out_refused": 0, "flood": 0}},
+  "nbr": {"MD2NBA|0": {"tnn64": 0, "p3": 0, "p4": 0, "p5": 0, "out_refused": 0, "flood": 0,
+                       "hold_unreach": 0, "hold_s": 0}},
   "flips": {"MD4DST": 3, "...rest": 17},
   "mode": "observe"
 }
@@ -168,12 +169,16 @@ PoPT remembers the current best neighbour of each destination (the neighbour `fi
 
 ### 6.2 Echo hold-down (P11)
 
-When the best way to a destination is lost (it was usable and becomes unusable), a hold-down of `holddown_s` starts for that destination.
+When the best way to a destination is lost (it was usable and becomes unusable), a hold-down of `echo_hold_s` starts for that destination.
 
 - During the hold-down, only ways that were already usable **before** the loss and have not improved since then may be chosen. A way that is new, or reachable again, or better than before the loss, is ignored for the choice.
 - If no such way exists, the destination is unreachable for the rest of the hold-down. This is wanted: the "new" way is most often our own route echoed back (count to infinity).
-- The ways themselves are stored as reported; only the choice ignores them. After `holddown_s` the choice is normal again (with §6.1 from scratch).
-- `holddown_s` 0 switches the rule off.
+- **Exceptions** (KOORDINATION>CORE-128):
+  - A destination that is itself a direct neighbour (our own link, L/L+, internal link) is never held down.
+  - A way over a neighbour whose link came up only during the hold-down may be chosen at once, if that neighbour reports the destination directly (hops 1) and it is not the neighbour over which the way was lost.
+- The ways themselves are stored as reported; only the choice ignores them. After `echo_hold_s` the choice is normal again (with §6.1 from scratch).
+- `echo_hold_s` 0 switches the rule off.
+- **Counted in `observe` too** (stage A): for each clock hour and neighbour over which the way was lost, how often the hold-down would have made a destination unreachable (`hold_unreach`) and for how many seconds in total (`hold_s`). In `observe` nothing is held; only these two counters run, in the hour record (§3.1) beside the others. They are the numbers for the decision on `active` by default.
 
 ### 6.3 Smoothing of improvements (M1b)
 
@@ -210,7 +215,9 @@ The route check (`route_check.py`) keeps its own states (suspect, dead, probatio
 ## 8. Tests for stages C and D (for DEV-Testwache)
 
 - **6.1:** cur 300, challenger 240 (20 % and 60): switch; 241: no switch; cur 40, challenger 31 (more than 20 % but 9 < `hyst_min`): no switch; current way lost: switch at once to any usable way.
-- **6.2:** best lost, a way learned new within `holddown_s`: not chosen, destination unreachable; a way usable before the loss and unchanged: chosen at once; after `holddown_s`: the new way is chosen. `holddown_s` 0: no hold-down.
+- **6.2:** best lost, a way learned new within `echo_hold_s`: not chosen, destination unreachable; a way usable before the loss and unchanged: chosen at once; after `echo_hold_s`: the new way is chosen. `echo_hold_s` 0: no hold-down; 301: default 60.
+- **6.2 exceptions:** the destination is a direct neighbour (L, L+, internal, own link): never held down. A neighbour whose link comes up during the hold-down and reports the destination with hops 1: chosen at once; the same neighbour as the lost way, or hops 2: held down.
+- **6.2 in `observe`:** nothing is held (choice as without stage C), but `hold_unreach` and `hold_s` count per hour and neighbour of the lost way: one count per destination that would have been unreachable, the seconds until a way would have been allowed again (at most `echo_hold_s`).
 - **6.3:** improvements 800 → 600 → 400 within `report_min_s`: 600 is stored, 400 is not; a worsening and a loss in between are stored at once; after `report_min_s` the next improvement is stored.
 - **7.1/7.2:** `demote_hits` reached: ways over that neighbour count `demote_factor` times worse, only where another way exists; a trusted neighbour is not demoted; after `release_quiet` minutes without reaching the threshold: released; one WARNING and one INFO.
 - **mode:** with `observe`, choice and table are exactly as without stage C/D (compare as in §5).
