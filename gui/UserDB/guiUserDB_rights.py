@@ -8,9 +8,11 @@ from cfg.popt_config import POPT_CFG
 from cfg.string_tab_rights import STR_TABLE_RIGHTS
 from cli.cli_const import CLI_DEF_CMD_ALL, CLI_FUNCTION_RIGHTS
 from core.rights_notes import no_login_warn_rights, entry_notes
+from core.ui_port.leaks import REDACTED
 from UserDB.rights_values import CUSTOM_CLI_RIGHTS, PRP_ADMIN_LEVEL, rights_to_store
 from fnc.str_fnc import get_strTab
 from gui.UserDB.guiUserDB_mail import MailAccessFrame
+from gui.UserDB.rights_pw_reveal import SysPwReveal
 from gui.UserDB.guiUserDB_sysweb import SysWebAccessFrame
 from gui.UserDB.guiUserDB_telnet import TelnetAccessFrame
 from gui.gui_classes.guiCL_cmd_rights import confirm_no_login
@@ -240,6 +242,17 @@ class GUI_PRP_Rights(ttk.Frame):
     def _toggle_pw(self):
         show = "" if self._show_pw_var.get() else "*"
         self.pw_entry.config(show=show)
+        reveal = self._pw_reveal()        # Fern-GUI S4: over the network the value comes as '***' - ask with reveal
+        if reveal is not None:
+            reveal.show() if self._show_pw_var.get() else reveal.hide()
+
+    def _pw_reveal(self):
+        """ the S4 reveal of the SYS password (rights_pw_reveal), made on first use; None without a User-DB access """
+        got = getattr(self, '_sys_pw_reveal', None)
+        udb = getattr(getattr(self, '_user_db_gui', None), 'user_db', None)
+        if got is None and udb is not None and hasattr(udb, 'reveal_access'):
+            got = self._sys_pw_reveal = SysPwReveal(self, udb, self._user_db_gui, self._getTabStr)
+        return got
 
     def _apply_level(self, event=None):
         """Wendet vordefiniertes Level auf Checkboxes an"""
@@ -353,6 +366,8 @@ class GUI_PRP_Rights(ttk.Frame):
                 self._shown_inherited = level
 
         # SYS password - U7 A7: the one that counts (base call first, like get_auth_password at the SYS login)
+        if getattr(self, '_sys_pw_reveal', None) is not None:
+            self._sys_pw_reveal.reset()             # S4: a revealed password of the former entry goes
         self._loaded_pw = str(self._access.get('auth_password') or '')
         self._pw_var.set(self._loaded_pw)
         self._load_prp_state(bool(self._access.get('prp_set')))
@@ -387,6 +402,8 @@ class GUI_PRP_Rights(ttk.Frame):
         call = self._current_entry.call_str
         pw = self._pw_var.get()
         new_prp = self._prp_new_var.get()
+        if pw == REDACTED:                 # S4: the network mark is no password - unchanged, never sent
+            pw = getattr(self, '_loaded_pw', '')
         pw, prp_remove = GUI_PRP_Rights._check_other_password(self, pw, new_prp)
         self._prp_remove = prp_remove
         if pw != getattr(self, '_loaded_pw', ''):
