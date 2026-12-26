@@ -570,7 +570,9 @@ Bulletins with files (R69). A bulletin is copied to every box of its area, so it
 * a day limit per sender (base call, local day): `attach_bl_day_max` sendings (default 3, 0..50; 0 = no bulletin
   files). Over: `bbs_7p_bl_day`, nothing stored. Counted is a sending that queued at least one part (also
   `bbs_7p_partial`); a refused request does not count. The counter is kept in
-  `data/bbs/bl_7plus_day.json` (at most 500 senders, the oldest days go first), so it holds over a restart;
+  `data/bbs/bl_7plus_day.json` (at most 500 senders, the oldest days go first), so it holds over a restart; a
+  damaged file (no JSON, not a dict) is put aside as `<file>.bad` with a WARNING (throttled) and the count starts
+  empty - never overwritten silently (SECURITY>KOORDINATION-441 KANN 1; the same for the PN counter);
 * the role: the facade command needs operator (3.11), as for a PN.
 
 PN with files per sender and day (R71, KOORDINATION>BBS-170, SECURITY KANN 1 of the SMTP files): `attach_pn_day_kb`

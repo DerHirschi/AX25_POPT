@@ -59,6 +59,23 @@ class Counter(Base):
             self.assertEqual(list(json.load(f)), ['MD1ABC'])
         self.assertEqual(attach.bl_day_count(bbs).used('MD1ABC'), 0)                      # an own file
 
+    def test_damaged_file_put_aside_with_a_warning(self):
+        """ SECURITY>KOORDINATION-441 KANN 1: never overwritten silently """
+        from cfg.logger_config import BBS_LOG
+        for name, raw in ((attach.PN_DAY_FILE, '{kaputt'), (attach.BL_DAY_FILE, '[1, 2]')):
+            path = os.path.join(self.tmp, name)
+            with open(path, 'w', encoding='utf-8') as f:
+                f.write(raw)
+            count = attach.BlDayCount(self.tmp, name)
+            with self.assertLogs(BBS_LOG, level='WARNING') as logs:
+                self.assertEqual(count.used('MD1ABC'), 0)
+            self.assertIn('.bad', logs.output[0])
+            with open(path + '.bad', encoding='utf-8') as f:
+                self.assertEqual(f.read(), raw)                         # kept as it was
+            self.assertFalse(os.path.exists(path))
+            count.add('MD1ABC', n=5)
+            self.assertEqual(attach.BlDayCount(self.tmp, name).used('MD1ABC'), 5)
+
     def test_check(self):
         bbs = fake_bbs({'attach_pn_day_kb': 4})
         attach.pn_check(bbs, bbs.get_pms_cfg(), 'MD1ABC', 4 * KB)

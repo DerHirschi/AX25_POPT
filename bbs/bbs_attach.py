@@ -100,16 +100,33 @@ class BlDayCount:
         return time.strftime('%Y-%m-%d', time.localtime(time.time() if now is None else now))
 
     def _load(self) -> dict:
+        """ the stored counts; a damaged file (no JSON, not a dict) is put aside as <file>.bad with a WARNING,
+            never overwritten silently (SECURITY>KOORDINATION-441 KANN 1); then the count starts empty """
         import json
         try:
             with open(self._file, 'r', encoding='utf-8') as f:
                 data = json.load(f)
-            return {str(k)[:12]: str(v)[:24] for k, v in data.items()} if isinstance(data, dict) else {}
+            if not isinstance(data, dict):
+                raise ValueError(f'not a dict but {type(data).__name__}')
+            return {str(k)[:12]: str(v)[:24] for k, v in data.items()}
         except FileNotFoundError:
             return {}
         except (OSError, ValueError) as ex:
-            BBS_LOG.warning(f'BBS 7plus> {self._file} not readable, starting empty: {ex!r}')
+            self._put_aside(ex)
             return {}
+
+    def _put_aside(self, ex):
+        import logging
+        from cfg.log_helpers import log_throttled
+        bad = self._file + '.bad'
+        try:
+            os.replace(self._file, bad)
+            kept = f'kept as {bad}'
+        except OSError as ex2:
+            kept = f'could not be put aside ({type(ex2).__name__})'
+        log_throttled(BBS_LOG, logging.WARNING, ('7plus_day_bad', self._file),
+                      f'BBS 7plus> day count {self._file} damaged ({type(ex).__name__}), {kept}; '
+                      f'the count of today starts empty')
 
     def _count(self, sender: str, day: str) -> int:
         c_day, _sep, c_n = str(self._days.get(sender, '')).partition('=')
