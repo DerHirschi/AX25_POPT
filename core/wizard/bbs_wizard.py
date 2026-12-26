@@ -167,7 +167,7 @@ def build(bbs_cfg: dict = None, port_cfgs: dict = None, stations: dict = None, s
         return plan(state, bbs_cfg, port_cfgs, boxes)
 
     def _notes(state):
-        return notes(state, bbs_cfg, settings_open)
+        return notes(state, bbs_cfg, settings_open, stations, port_cfgs)
 
     wizard = Wizard(WIZARD_ID, 'wz_bb_title', steps, _plan, apply, icon='mail', needs_core=True, notes=_notes)
     wizard.bbs_cfg = bbs_cfg
@@ -217,7 +217,23 @@ def plan(state: dict, bbs_cfg: dict = None, port_cfgs: dict = None, boxes=()) ->
     return out
 
 
-def notes(state: dict, bbs_cfg: dict = None, settings_open=None) -> list:
+def node_on_ports(state: dict, stations: dict = None, port_cfgs: dict = None) -> list:
+    """ R66 gap list 2: node stations that listen on a port the mailbox gets (both answer there, each on its own
+    call); the mailbox call itself as a node is the setup check's hint (wz_ck_box_is_node) """
+    chosen = set(_ports(state))
+    box = chosen_call(state)
+    out = []
+    for call, cfg in sorted((stations or {}).items()):
+        call = checks.clean_call(call)
+        if str((cfg or {}).get('stat_parm_cli', '')).upper() != 'NODE' or call == box:
+            continue
+        if chosen & set(station_ports(port_cfgs or {}, call)):
+            out.append(call)
+    return out
+
+
+def notes(state: dict, bbs_cfg: dict = None, settings_open=None, stations: dict = None,
+          port_cfgs: dict = None) -> list:
     bbs_cfg = bbs_cfg or {}
     ret = [Note('wz_note_bb_radio', icon='info', radio=True)]
     if state.get('kind') == KIND_FWD:
@@ -226,6 +242,12 @@ def notes(state: dict, bbs_cfg: dict = None, settings_open=None) -> list:
         elif guards_auto_conn(state, bbs_cfg):
             ret.append(Note('wz_note_bb_auto_conn', (', '.join(calling_partners(bbs_cfg)),), icon='warn', radio=True))
     ret.append(Note('wz_note_bb_login', icon='info'))
+    nodes = node_on_ports(state, stations, port_cfgs)
+    if nodes:
+        ret.append(Note('wz_note_bb_node_ports', (', '.join(nodes), chosen_call(state)), icon='info'))
+    # R66 gap list 3/4: references only (mail server: POP3/NNTP in the BBS settings; signatures in PMS/BBS)
+    ret.append(Note('wz_note_bb_mailsrv', icon='info'))
+    ret.append(Note('wz_note_bb_signatures', icon='info'))
     if callable(settings_open) and settings_open():
         ret.append(Note('wz_note_rn_settings_open', icon='warn'))
     return ret
