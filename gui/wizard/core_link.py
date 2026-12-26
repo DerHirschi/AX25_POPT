@@ -3,8 +3,18 @@ Fern-GUI S2: the way of the wizard windows to the core - only the UI client of t
 (get_ui_client, core/ui_port). The save of a wizard runs in the core (core/wizard/wizard_ui_port.py, wizard.apply);
 link(wizard, wizard_id, main_gui, lang) sets that up for a window's run. Tk-free.
 """
+import logging
+
+from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 from core.wizard.remote import remote_apply
+
+_STATE = {'no_core': False}         # the last build_args: the core did not answer (setup center says so)
+
+
+def core_missing() -> bool:
+    """ did the last wizard find no core (no config from it)? """
+    return bool(_STATE['no_core'])
 
 
 def ui_client(main_gui):
@@ -30,8 +40,12 @@ def build_args(client, wizard_id: str):
     answer (the window then does not open) """
     got = ask(client, 'wizard.build_args', None, wizard=wizard_id)
     if not isinstance(got, dict):
-        logger.error(f'Wizard {wizard_id}: no config from the core, the wizard does not open')
+        # GUI-2 NIT (R67): a closed core is no program error; once a minute, the setup center shows it
+        _STATE['no_core'] = True
+        log_throttled(logger, logging.WARNING, ('wizard_no_core',),
+                      f'Wizard {wizard_id}: no config from the core, the wizard does not open')
         return None
+    _STATE['no_core'] = False
     return got
 
 
