@@ -185,32 +185,42 @@ class TestResetIsReportedA5(unittest.TestCase):
             self.assertIn('aprs_bln_tx', normalize_cfg({'aprs_bln_tx': [dict(good, **bad)]})[1], bad)
 
 
-class TestShimsNotUsedA7(unittest.TestCase):
-    def test_no_module_outside_tests_imports_the_shims(self):
-        """ SPEC_CODE_ABGLEICH_R66 A7: BulletinScheduler, set_cfg and bln_user_* are spec-test shims only """
+class TestShimsInTestsPoint2(unittest.TestCase):
+    """ KOORDINATION>RECHTE-45 point 2 (before: SPEC_CODE_ABGLEICH_R66 A7): the spec-test shims live in
+    tests/aprs_bln_spec_shims.py; the program has none of them and never imports that module """
+    SHIMS = ('BulletinScheduler', 'set_cfg', 'log_bln_user', 'bln_user_start', 'bln_user_stop', 'bln_user_delete',
+             'bln_user_list', '_shim_service', 'normalize', 'build_frame')
+
+    def test_not_in_the_program_module(self):
+        for name in self.SHIMS:
+            with self.subTest(name=name):
+                self.assertFalse(hasattr(tx, name))
+
+    def test_no_program_module_imports_the_shims(self):
         import os
-        import re
         root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-        names = r'BulletinScheduler|set_cfg|bln_user_(start|stop|delete|list)|_shim_service'
-        pat = re.compile(r'aprs_bln_tx\.(' + names + r')\b|from\s+ax25aprs(\.aprs_bln_tx|\s+import\s+aprs_bln_tx)')
         bad = []
         for top, dirs, files in os.walk(root):
             dirs[:] = [d for d in dirs if d not in ('tests', 'data', '.git', '__pycache__', 'venv', '.venv')]
             for name in files:
-                path = os.path.join(top, name)
-                if not name.endswith('.py') or path.endswith(os.path.join('ax25aprs', 'aprs_bln_tx.py')):
+                if not name.endswith('.py'):
                     continue
+                path = os.path.join(top, name)
                 with open(path, encoding='utf-8', errors='replace') as f:
-                    for no, text in enumerate(f, 1):
-                        if pat.search(text) and re.search(names, text):
-                            bad.append(f'{os.path.relpath(path, root)}:{no}')
+                    if 'aprs_bln_spec_shims' in f.read():
+                        bad.append(os.path.relpath(path, root))
         self.assertEqual(bad, [])
 
     def test_the_shim_runs_bln_service(self):
-        """ counter-check: the shim sends through BlnService (one rule set) """
-        from ax25aprs import aprs_bln_core, aprs_bln_tx
-        sched = aprs_bln_tx.BulletinScheduler({'aprs_bln_tx_active': True, 'ais_call': 'MD1XYZ'}, None, lambda: 0.0)
+        """ counter-check: the shims are there for the spec tests and send through BlnService (one rule set) """
+        import aprs_bln_spec_shims as shims
+        from ax25aprs import aprs_bln_core
+        for name in self.SHIMS + ('addressee', 'check_text'):
+            with self.subTest(name=name):
+                self.assertTrue(callable(getattr(shims, name)))
+        sched = shims.BulletinScheduler({'aprs_bln_tx_active': True, 'ais_call': 'MD1XYZ'}, None, lambda: 0.0)
         self.assertIsInstance(sched._svc, aprs_bln_core.BlnService)
+        self.assertIs(shims.check_text, tx.check_text)
 
 
 class TestRulesInSchemaPoint3(unittest.TestCase):

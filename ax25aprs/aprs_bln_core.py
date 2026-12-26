@@ -64,7 +64,7 @@ def _log_event(why: str, line: dict, conn_typ: str = '', port=''):
 class BlnService:
     def __init__(self, station, clock=time.time, mono=time.monotonic, cfg_obj=None, locked=None, runtime=None,
                  path_of=None):
-        """ cfg_obj, locked, runtime (get, put), path_of: only for the spec-test shims in aprs_bln_tx; the station
+        """ cfg_obj, locked, runtime (get, put), path_of: only for the spec-test shims in tests/; the station
         passes none of them (POPT_CFG, the remote lock, aprs_runtime, msg_default_path) """
         self._station = station
         self._cfg_obj, self._locked_fn, self._runtime, self._path_of = cfg_obj, locked, runtime, path_of
