@@ -39,7 +39,9 @@ class PnWait(unittest.TestCase):
     def test_waits_at_most(self):
         self.q['b1_wait'] = {'P2': self.t0}
         self.assertEqual(self.tasks(self.t0 + BBS.B1_WAIT_S + 1), ['MD2BBS'])
-        self.assertEqual(self.q['b1_wait'], {})
+        # R68 J1: the expired entry stays (a queue build must not start the wait again); it goes when the mail
+        # is queued or leaves the queue (_b1_wait_prune)
+        self.assertEqual(self.q['b1_wait'], {'P2': self.t0})
 
     def test_without_pn_prio_waits_too(self):
         """ TESTBBS>BBS-53: with pn_prio off the mail missed the call too (send limit after the first block) """

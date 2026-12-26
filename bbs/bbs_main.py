@@ -2635,6 +2635,7 @@ class BBS:
                 new_fwd_id_s.append(fwd_id)
 
         self._note_gone_partners(gone_partners, log_tag)
+        self._b1_wait_prune(db_fwd_q)
         seen = self.__dict__.get('_fwd_q_seen')
         if seen:            # PRIO 87: only the entries still active in the DB keep their first sight
             active = {task[0] for task in db_fwd_q}
@@ -2753,11 +2754,24 @@ class BBS:
         if not wait:
             return False
         now = time.time()
-        for bid in [b for b, since in wait.items() if now - since > self.B1_WAIT_S]:
-            del wait[bid]
-        if wait:
-            BBS_LOG.debug(self._logTag + f"{bbs_call}: call waits for the B1 encoding of {', '.join(wait)}")
-        return bool(wait)
+        # R68 J1: an entry over its time stays (expired) until the mail is queued or leaves the queue
+        # (_b1_wait_prune) - deleted here, the next queue build put it back with a new time and the call waited
+        # B1_WAIT_S again and again
+        waiting = [b for b, since in wait.items() if now - since <= self.B1_WAIT_S]
+        if waiting:
+            BBS_LOG.debug(self._logTag + f"{bbs_call}: call waits for the B1 encoding of {', '.join(waiting)}")
+        return bool(waiting)
+
+    def _b1_wait_prune(self, db_fwd_q):
+        """ R68 J1: the waits of mails no longer in the forward queue of their partner go (queue build) """
+        active = {}
+        for task in db_fwd_q:
+            active.setdefault(task[9], set()).add(task[1])
+        for call, q_vars in self._fwd_BBS_q.items():
+            wait = q_vars.get('b1_wait') if isinstance(q_vars, dict) else None
+            if wait:
+                for bid in [b for b in wait if b not in active.get(call, ())]:
+                    del wait[bid]
 
     def _process_bbs_next_fwd_q(self, bbs_call: str):
         log_tag         = self._logTag + f'Process BBS-FWD-Next-Q({bbs_call})> '

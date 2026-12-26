@@ -11,6 +11,14 @@ Budget (Umstiegstest MD2BBS, R67): the short mails of one queue build together c
 201 waiting mails of 3 kB after an update took 6 to 30 s in the core tasker (about 50 ms each here, a Pi is
 several times slower). begin_round() starts a queue build; short mails are encoded at once only until
 SYNC_BUDGET_S is spent in that build, the rest goes to the worker like a long mail.
+
+Kept results (R68 J1): a result the worker made is kept until a queue build took it - never pushed out by newer
+ones. Before, only CACHE_MAX (32) results were kept: with hundreds of short mails over the budget the worker made
+more than 32 before the next build, the older ones went and were encoded again (2000 mails: 7649 encodings) and
+the call to the partner waited for them again and again. Not yet taken results are bounded in bytes: over
+PENDING_MAX_BYTES the worker pauses until a build took some (get() starts it again); a result not taken for
+PENDING_MAX_S (its mail left the queue) may go. Taken results stay as a small cache (CACHE_MAX, CACHE_MAX_BYTES)
+for the other partners of a bulletin.
 """
 import hashlib
 import threading
@@ -24,6 +32,8 @@ SYNC_MAX = 8 * 1024             # bytes encoded at once in the caller (well unde
 CACHE_MAX = 32                  # finished mails kept (a 5 block of 5 partners fits)
 CACHE_MAX_BYTES = 2 * 1024 * 1024
 SYNC_BUDGET_S = 0.3             # seconds of encoding at once per queue build (begin_round)
+PENDING_MAX_BYTES = 32 * 1024 * 1024    # results made but not yet taken by a queue build (RAM bound)
+PENDING_MAX_S = 3600            # a result not taken this long may go (its mail is no longer queued)
 
 
 def _key(bid: str, title: str, content: bytes) -> tuple:
@@ -37,14 +47,18 @@ class BinEncoder:
         self._encode = encode or (lambda content, title: encode_fa_header(mail_content=content, title=title))
         self._lock = threading.Lock()
         self._done = OrderedDict()          # key -> bytes
+        self._untaken = {}                  # key -> time made: results no queue build took yet (J1)
         self._todo = OrderedDict()          # key -> (title, content)
         self._failed = set()
         self._worker = None
         self._spent = 0.0                   # encoding at once in the current round (caller thread only)
 
     def begin_round(self):
-        """ a new queue build: the budget for encoding at once starts again """
+        """ a new queue build: the budget for encoding at once starts again; the results the last build took
+            beyond the small cache go (J1) """
         self._spent = 0.0
+        with self._lock:
+            self._prune()
 
     def get(self, bid: str, title: str, content: bytes):
         """ the encoded mail, or None while the worker is still busy with it """
@@ -52,7 +66,7 @@ class BinEncoder:
         if len(content) <= SYNC_MAX:
             key = _key(bid, title, content)
             with self._lock:
-                done = self._done.get(key)
+                done = self._take(key)
             if done is not None:
                 return done
             if self._spent < SYNC_BUDGET_S:
@@ -63,9 +77,9 @@ class BinEncoder:
                     self._spent += time.monotonic() - start
         key = key or _key(bid, title, content)
         with self._lock:
-            if key in self._done:
-                self._done.move_to_end(key)
-                return self._done[key]
+            done = self._take(key)
+            if done is not None:
+                return done
             if key in self._failed:
                 self._failed.discard(key)   # once more, in the caller: an error shows up there as before
                 fail = True
@@ -80,6 +94,20 @@ class BinEncoder:
             return bytes(self._encode(content, title))
         return None
 
+    def _take(self, key):
+        """ (lock held) the result of key, None if there is none; a taken result becomes a cache entry, a paused
+            worker goes on when there is room again """
+        done = self._done.get(key)
+        if done is None:
+            return None
+        self._done.move_to_end(key)
+        if self._untaken.pop(key, None) is not None and self._todo and self._worker is None:
+            self._start()
+        return done
+
+    def _untaken_bytes(self) -> int:
+        return sum(len(self._done.get(k, b'')) for k in self._untaken)
+
     def busy(self) -> bool:
         with self._lock:
             return bool(self._todo)
@@ -93,8 +121,8 @@ class BinEncoder:
     def _run(self):
         while True:
             with self._lock:
-                if not self._todo:
-                    self._worker = None
+                if not self._todo or self._untaken_bytes() >= PENDING_MAX_BYTES:
+                    self._worker = None     # nothing to do, or paused until a queue build took results
                     return
                 key, (title, content) = next(iter(self._todo.items()))
             try:
@@ -108,6 +136,7 @@ class BinEncoder:
                     self._failed.add(key)
                 else:
                     self._done[key] = out
+                    self._untaken[key] = time.monotonic()
                     self._prune()
             if self._on_ready is not None:
                 try:
@@ -116,6 +145,15 @@ class BinEncoder:
                     BBS_LOG.error(f'B1 encode: ready callback failed: {ex!r}')
 
     def _prune(self):
-        while len(self._done) > CACHE_MAX or (
-                len(self._done) > 1 and sum(len(v) for v in self._done.values()) > CACHE_MAX_BYTES):
-            self._done.popitem(last=False)
+        """ (lock held) taken results beyond CACHE_MAX / CACHE_MAX_BYTES go, oldest first; results not taken yet
+            stay (J1) unless older than PENDING_MAX_S """
+        now = time.monotonic()
+        for key in [k for k, made in self._untaken.items() if now - made > PENDING_MAX_S]:
+            del self._untaken[key]
+        taken = [k for k in self._done if k not in self._untaken]
+        size, left = sum(len(self._done[k]) for k in taken), len(taken)
+        for key in taken:
+            if left <= CACHE_MAX and (size <= CACHE_MAX_BYTES or left <= 1):
+                break
+            size -= len(self._done.pop(key))
+            left -= 1
