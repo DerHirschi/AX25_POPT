@@ -435,6 +435,9 @@ class ToplevelManager:
             self.security_win.show(tab)
 
     def open_RoutingTab_win(self, area: str = '', key: str = '', select: str = '', sort: str = ''):
+        # N131 M4: 'node' hidden - the module hint, as for the windows of open_window (menu key 'routing')
+        if not hasattr(self.routingTab_win, 'lift') and self.module_hidden('routing', 'menu'):
+            return
         if not hasattr(self.routingTab_win, 'lift'):
             RoutingWindow(self._gui_root)       # over the facade only (NETROM-121)
         else:
