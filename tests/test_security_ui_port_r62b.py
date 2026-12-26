@@ -235,7 +235,7 @@ class TestRegistration(unittest.TestCase):
             with self.assertRaises(CommandRefused):
                 LocalClient(core, role='operator').call('security.incoming_set', mode=mode)
         with self.assertRaises(QueryRefused):
-            NetSession(core, 'admin').query('security.icon')
+            NetSession(core, 'operator').query('security.icon')       # a network admin: net_admin.py (S4)
         with self.assertRaises(CommandRefused):           # strict types of the framework: 1 is no bool
             LocalClient(core, role='admin').call('security.remote_lock_set', on=1)
 

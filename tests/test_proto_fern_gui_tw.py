@@ -57,6 +57,11 @@ def _load_areas():
 
 # ============================================================================ 1. wire form (§7, wire.py)
 @unittest.skipUnless(wire is not None, 'core/ui_port/wire.py not here')
+
+# a viewer's own account only, no write to the station (S4, RECHTE>CORE-9 D, SECURITY>CORE-70): the own password
+# with the old one; checked in tests/test_ui_port_net_admin_r69.py TestOwnPassword
+VIEWER_OWN = {'gui.own_password_set': 'the login changes its own password with the old one'}
+
 class T01WireForm(unittest.TestCase):
     def test_int_keys_and_nesting_round_trip(self):
         value = {1: 'a', 2: {3: [1, 2, {'x': {4: None}}]}, 'k': [True, 1.5, -7]}
@@ -168,16 +173,21 @@ class T04T20NetChecks(unittest.TestCase):
         """ §5.2 viewer never writes: every registered command refused for a viewer over the net """
         cid = self.client('viewer')
         for name in sorted(commands.COMMANDS):
+            if name in VIEWER_OWN:
+                continue
             with self.subTest(name=name):
                 with self.assertRaises(commands.CommandRefused):
                     commands.dispatch(self.core, 'net', 'viewer', name, {}, client=cid)
                 cmd = commands.COMMANDS[name]
                 if not cmd.local_only:
                     self.assertNotEqual(cmd.role, 'viewer', f'{name}: a command a viewer may run over the net')
+        self.assertEqual(set(VIEWER_OWN) - set(commands.COMMANDS), set())
 
     def test_t20_role_check_comes_before_the_arguments(self):
         """ the refusal for a viewer names the role, not the arguments (nothing about the command is told) """
         for name in sorted(commands.COMMANDS):
+            if name in VIEWER_OWN:
+                continue
             with self.subTest(name=name):
                 try:
                     commands.check('net', 'viewer', name, {'bogus': object()})
