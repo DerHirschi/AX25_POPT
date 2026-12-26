@@ -53,6 +53,7 @@ PORT_MIN, PORT_MAX = 1, 65535   # = cfg.web_cfg.RANGES['port'] (test)
 
 AUDIT_NOT_WRITTEN = 'note: audit line not written (see log)'
 NO_SYS_LOGIN = "note: no System-Web login yet - set one with --set-password CALL --for web --role admin"
+GUI_NEEDS_TLS = "note: with this host the remote GUI needs --web-tls CERT,KEY to be switched on"
 NO_GUI_LOGIN = ("note: no remote GUI login yet - a login takes the role of its call: --set-password CALL --for web "
                 "--role admin")
 SYS_NOT_LOCAL = ("note: System-Web stage A runs on this computer only (127.0.0.1); with host {host} it will not "
@@ -278,6 +279,7 @@ def run_web(cfg, which: str, switch: str, port=None, out=print, login_exists=sys
             out(f'{ex}, nothing changed')
             return EXIT_ERROR
     new_web = None
+    later_note = ''
     if host is not None or tls_paths is not None or which == GUI_AREA:
         # gui: always this way (set_web_listener knows sys and bbs only) and always checked when on
         new_web = _new_area(cfg, which, enabled, port, host, tls_paths)
@@ -290,6 +292,11 @@ def run_web(cfg, which: str, switch: str, port=None, out=print, login_exists=sys
             if new_web[which].get('behind_proxy'):
                 out("note: behind_proxy is on: the start also needs an entry in security trusted_proxies "
                     "(not checked here)")
+        elif which == GUI_AREA:
+            # off: stored as given; the next 'on', the page and the start check it again (SECURITY>GUI-2-18 KANN 2)
+            from web.web_cfg import start_problem
+            if start_problem(which, dict(new_web[which], enabled=True), proxy_support=True):
+                later_note = GUI_NEEDS_TLS
     if which == GUI_AREA and not enabled and GUI_AREA not in cfg.get_web_cfg() and port is None \
             and host is None and tls_paths is None:
         out(f"{NAMES[which]} off: not set up - nothing changed")
@@ -322,6 +329,8 @@ def run_web(cfg, which: str, switch: str, port=None, out=print, login_exists=sys
             out(note)
         for note in tls_folder_notes(tls_paths):
             out(note)
+    if later_note:
+        out(later_note)
     if enabled:
         if in_use(host, port_now):
             out(f'note: port {port_now} is in use by another program')

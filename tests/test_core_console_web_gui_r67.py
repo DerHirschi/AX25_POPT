@@ -137,6 +137,20 @@ class TestGuiArea(unittest.TestCase):
         gui = self.gui(cfg)
         self.assertEqual((gui['enabled'], gui['allow_plain'], gui['behind_proxy']), (False, False, False))
 
+    def test_off_with_host_outside_notes_tls(self):
+        """ SECURITY>GUI-2-18 KANN 2: off with a host outside loopback is stored, with a note; counter check:
+        off on loopback gives no note """
+        cfg = FakeCfg()
+        self.assertEqual(self.run_web(cfg, 'gui', 'off', host='0.0.0.0'), 0, self.out)
+        self.assertEqual(self.gui(cfg)['host'], '0.0.0.0')
+        self.assertIn(cw.GUI_NEEDS_TLS, self.out)
+        self.out.clear()
+        self.assertEqual(self.run_web(cfg, 'gui', 'off', host='127.0.0.1'), 0, self.out)
+        self.assertNotIn(cw.GUI_NEEDS_TLS, self.out)
+        self.out.clear()
+        self.assertEqual(self.run_web(cfg, 'gui', 'off', host='0.0.0.0', tls=f'{self.cert},{self.key}'), 0)
+        self.assertNotIn(cw.GUI_NEEDS_TLS, self.out)
+
     def test_tls_off_back_to_local(self):
         cfg = FakeCfg(gui={'enabled': True, 'host': '0.0.0.0', 'port': 10094, 'tls_cert': self.cert,
                            'tls_key': self.key})
