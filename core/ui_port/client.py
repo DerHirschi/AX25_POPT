@@ -123,10 +123,6 @@ class LocalClient(_CoreSideClient):
 
     def __init__(self, core, role: str = 'admin'):
         super().__init__(core, role)
-
-
-    def __init__(self, core, role: str = 'admin'):
-        super().__init__(core, role)
         self._tickets = AsyncTickets(MAX_OPEN_ASYNC[self.origin])
 
     def query_async(self, name: str, args=None, done=None, owner=None) -> int:
