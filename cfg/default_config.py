@@ -570,6 +570,8 @@ def getNew_maniGUI_parm():
         # gui_cfg_pacman_fix = True = Disabling "Pacman-Autoupdate"-Function. Fix for "segmentation fault"/"Speicherzugriffsfehler" on Raspberry
         # gui_cfg_pacman_fix          = True,
         gui_cfg_sound               = False,
+        # GUI modules shown (N131, gui/gui_modules.py): 'all' = everything, as before
+        gui_cfg_modules             = {'profile': 'all', 'on': []},
         gui_cfg_sprech              = False,
         gui_cfg_sprech_engine       = 'local',     # 'local' (system voice) | 'gtts' (Google, online); PRIO 26 U3
         gui_cfg_beacon              = True,

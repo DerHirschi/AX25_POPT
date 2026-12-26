@@ -1806,3 +1806,7 @@ def _build() -> dict:
 
 
 STR_TABLE_WIZARD = _build()
+
+# GUI modules (N131): all 11 languages, kept in their own file
+from cfg.string_tab_modules import STR_TABLE_MODULES  # noqa: E402
+STR_TABLE_WIZARD.update(STR_TABLE_MODULES)
