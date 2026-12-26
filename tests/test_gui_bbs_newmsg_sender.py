@@ -82,12 +82,14 @@ class TestWindow(unittest.TestCase):
         self.cfg.gui[pc.LAST_FROM_KEY] = 'MD9OLD'
         self.assertEqual(self.open({})._from_call_var.get(), 'MD1HST')
 
-    def test_reply_keeps_the_original_to_call(self):
+    def test_reply_never_from_the_box(self):
+        # GUI-210 (b): an answer to a PN for the box call is no longer sent from the box; an own station yes
         self.cfg.gui[pc.LAST_FROM_KEY] = 'MD1HST'
-        win = self.open({'flag': 'IN', 'typ': 'P', 'from_call': 'MD2ABC', 'from_bbs': 'MD2BOX.#HH.DEU.EU',
-                         'to_call': 'MD1BBS', 'to_bbs': 'MD1BBS', 'subject': 'Frage', 'msg': b'Hallo',
-                         'time': '25.12.26 10:00'})
-        self.assertEqual(win._from_call_var.get(), 'MD1BBS')
+        msg = {'flag': 'IN', 'typ': 'P', 'from_call': 'MD2ABC', 'from_bbs': 'MD2BOX.#HH.DEU.EU',
+               'to_call': 'MD1BBS', 'to_bbs': 'MD1BBS', 'subject': 'Frage', 'msg': b'Hallo', 'time': '25.12.26 10:00'}
+        self.assertEqual(self.open(msg)._from_call_var.get(), 'MD1HST')
+        self.cfg.gui[pc.LAST_FROM_KEY] = 'MD1BBS'
+        self.assertEqual(self.open(dict(msg, to_call='MD1HST'))._from_call_var.get(), 'MD1HST')
 
 
 if __name__ == '__main__':

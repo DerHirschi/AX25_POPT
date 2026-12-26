@@ -141,6 +141,11 @@ class BBS_newMSG(tk.Toplevel):
         self._attach_busy  = False      # bbs.attach_send waits for its job_done
         self._text_sent    = False      # the text mail went: 'Send' sends only what is left (attachment, CC)
         self._tips         = []
+        # GUI-210 (c): the signature is not in the text; None = the default of sender and type, '' = none
+        self._sig_name     = None
+        self._footer_text  = ''         # the mail footer FooterPreview shows (grey, after the signature)
+        self._sender_opts  = []         # the own stations of the 'From' menu
+        self._sender_boxes = set()      # their base calls that are BBS / box calls of this station
         self.text_size     = int(POPT_CFG.load_guiPARM_main().get('guiMsgC_parm_text_size', self._root_win.text_size))
         self._getTabStr    = lambda str_k: get_strTab(str_k, POPT_CFG.get_guiCFG_language())
         ###################################
@@ -225,12 +230,18 @@ class BBS_newMSG(tk.Toplevel):
 
         if self._reply_msg:
             self._init_data_f_reply()
+        self._take_signature_out()
+        if not self._body().strip():
+            self._text.mark_set(tk.INSERT, '1.0')       # GUI-210 (c): the cursor at the top of the empty text
+            self._text.focus_set()
         # PRIO 90 E6: the mail footer the core adds at sending, grey below the text (never in it)
         self._footer = FooterPreview(lambda name, done, **args: ui_access.core_query_then(self._owner, name, done,
                                                                                            **args),
                                      self._show_footer)
         for var in (self._msg_typ_var, self._var_encoding):
             var.trace_add('write', lambda *_a: self._update_footer())
+        for var in (self._msg_typ_var, self._from_call_var):
+            var.trace_add('write', lambda *_a: self._sig_changed())    # the default follows sender and type
         self._text.bind('<<Modified>>', self._on_text_modified)
         self.after_idle(self._update_footer)
         self.bind('<Key>',           self._update_msg_size)
@@ -246,6 +257,7 @@ class BBS_newMSG(tk.Toplevel):
         #####################
         self._init_RClick_menu()
         self._show_sig_name()                   # PRIO 86 M5: the signature the draft came with
+        self._show_preview()                    # GUI-210 (c): the signature grey also without a mail footer
 
     def _init_RClick_menu(self):
         if self._text:
@@ -315,19 +327,53 @@ class BBS_newMSG(tk.Toplevel):
     def _body(self) -> str:
         return self._text.get('1.0', 'end-1c') if self._text else ''
 
-    def _show_sig_name(self):
-        """ the menu head names the signature at the end of the text (none if it is not one of the list) """
-        from gui.msgcenter import signature_model as sm
+    def _sig_cfg(self):
         from gui.msgcenter.center_win import signature_cfg
-        name = sm.name_in_body(signature_cfg(self._root_win), self._body())
+        return signature_cfg(self._root_win)
+
+    def _sig_now(self, cfg=None) -> str:
+        """ the name of the signature the mail goes with: the chosen one, else the default of sender and type """
+        from gui.msgcenter import signature_model as sm
+        if self._sig_name is not None:
+            return self._sig_name
+        typ = 'BL' if self._msg_typ_var.get() == 'B' else 'PN'
+        return sm.used_name(self._sig_cfg() if cfg is None else cfg, self._from_call_var.get(), typ)
+
+    def _sig_text(self) -> str:
+        from gui.msgcenter import signature_model as sm
+        cfg = self._sig_cfg()
+        name = self._sig_now(cfg)
+        return sm.text_of(cfg, name).strip('\n') if name else ''
+
+    def _take_signature_out(self):
+        """ GUI-210 (c): a text opened with one of the signatures at its end (a draft of before, a template) gives
+        it up - it is the chosen signature now and shown grey, never twice """
+        from gui.msgcenter import compose_model as cm
+        from gui.msgcenter import signature_model as sm
+        if not self._text:
+            return
+        body = self._body()
+        name = sm.name_in_body(self._sig_cfg(), body)
+        if not name:
+            return
+        self._sig_name = name
+        self._text.delete('1.0', tk.END)
+        self._text.insert('1.0', cm.insert_signature(body, ''))
+
+    def _sig_changed(self):
+        self._show_sig_name()
+        self._show_preview()
+
+    def _show_sig_name(self):
+        """ the menu head names the signature the mail goes with """
+        name = self._sig_now()
         self._sig_var.set(name)
         self._menubar.entryconfigure(self._sig_index, label=self._sig_label(name))
 
     def _fill_sig_menu(self):
         from gui.msgcenter import signature_model as sm
-        from gui.msgcenter.center_win import signature_cfg
-        cfg = signature_cfg(self._root_win)
-        self._sig_var.set(sm.name_in_body(cfg, self._body()))
+        cfg = self._sig_cfg()
+        self._sig_var.set(self._sig_now(cfg))
         menu = self._sig_menu
         menu.delete(0, tk.END)
         for name, shown in [('', self._getTabStr('mc_sig_none'))] + [(n, n) for n in sm.names(cfg)]:
@@ -340,16 +386,19 @@ class BBS_newMSG(tk.Toplevel):
                              command=lambda: manager.open_window('pms_signatures'))
 
     def choose_signature(self, name: str):
-        """ this signature instead of the one at the end of the text ('' = none) """
-        from gui.msgcenter import signature_model as sm
-        from gui.msgcenter.center_win import signature_cfg
-        if not self._text:
-            return
-        body = sm.switch(self._body(), signature_cfg(self._root_win), name)
-        self._text.delete('1.0', tk.END)
-        self._text.insert('1.0', body)
-        self._show_sig_name()
-        self._update_msg_size()
+        """ this signature for the mail ('' = none): only the grey preview changes, never the text (GUI-210 (c)) """
+        self._sig_name = str(name or '')
+        self._sig_changed()
+
+    def _with_signature(self, text: str) -> str:
+        """ the text as it is sent: the signature below '-- ' after it (before the core's mail footer); none for a
+        7PLUS text (the core sends it without its footer, too) """
+        from gui.msgcenter.compose_model import SIG_SEPARATOR
+        from gui.msgcenter.footer_preview import has_7plus
+        sig = self._sig_text()
+        if not sig or has_7plus(text):
+            return text
+        return text.rstrip('\n') + '\n\n' + SIG_SEPARATOR + '\n' + sig + '\n'
 
     def _init_upper_btn_frame(self, root_frame):
         self._send_btn = ttk.Button(root_frame,
@@ -393,6 +442,7 @@ class BBS_newMSG(tk.Toplevel):
         ttk.Label(from_frame, text=f"{self._getTabStr('from')}: ").pack(side=tk.LEFT, expand=False)
 
         opt, chosen = self._sender_choice()
+        self._sender_opts = list(opt)
         if opt:
             self._from_call_var.set(chosen)
             opt = [chosen] + opt
@@ -637,9 +687,7 @@ class BBS_newMSG(tk.Toplevel):
             to_bbs = self._reply_msg['from_bbs']
             if to_bbs:
                 to_add = to_add + '@' + to_bbs
-            user_call = self._pms_cfg.get('user', '')
-            if self._reply_msg['to_call'] == user_call:
-                self._from_call_var.set(self._reply_msg['to_call'])
+            self._preset_sender(self._reply_msg['to_call'])
 
         rep_msg = decode_body(self._reply_msg.get('msg', b''), self._reply_msg.get('enc', ENC_AUTO))
         # subject = 'RE: ' + self._reply_msg['subject']
@@ -657,9 +705,7 @@ class BBS_newMSG(tk.Toplevel):
         to_bbs = self._reply_msg['to_bbs']
         if to_bbs:
             to_add = to_add + '@' + to_bbs
-        user_call = self._pms_cfg.get('user', '')
-        if self._reply_msg['from_call'] == user_call:
-            self._from_call_var.set(self._reply_msg['from_call'])
+        self._preset_sender(self._reply_msg.get('from_call', ''))
         rep_msg = decode_body(self._reply_msg.get('msg', b''), self._reply_msg.get('enc', ENC_AUTO))
         rep_msg = rep_msg.replace('\r', '\n')
         self._msg_typ_var.set(self._reply_msg['typ'])
@@ -687,6 +733,7 @@ class BBS_newMSG(tk.Toplevel):
         if not self._dest_call_check():
             self._save_draft(lambda ok, error, mid: None)       # kept as draft as before; the check said why
             return
+        self._save_msg(with_signature=True)                     # GUI-210 (c): the signature goes with the mail
         self._save_draft(self._on_sent, send=True)
 
     def _on_sent(self, ok, error, mid):
@@ -800,13 +847,29 @@ class BBS_newMSG(tk.Toplevel):
         # self.lift()
 
     def _sender_choice(self) -> tuple:
-        """ R63: (sender calls in menu order, the one chosen) - the remembered sender if it is still an own station,
-            else the first station that is not a BBS call of this station (cfg/pms_compose_cfg.sender_choice) """
+        """ (sender calls in menu order, the one chosen). GUI-210 (b): an own station with a signature of its own
+            (pms_signatures default entry of the call) that is no BBS call first; else the remembered sender if it
+            is still an own station (R63); else the first station that is not a BBS call of this station
+            (cfg/pms_compose_cfg.sender_choice, BBS and box calls at the back) """
+        from gui.msgcenter import signature_model as sm
         mirror = ui_access.mirror_of(self._owner)
         calls = list((mirror.get_stat_CFGs_by_typ(CLI_TYP_SYSOP) or {}).keys())
         boxes = [self._pms_cfg.get('user', '')] + list((mirror.get_stat_CFGs_by_typ(CLI_TYP_BOX) or {}).keys())
+        self._sender_boxes = {compose_cfg.base_call(c) for c in boxes if compose_cfg.base_call(c)}
         last = mirror.get_guiPARM_main_param_by_key(compose_cfg.LAST_FROM_KEY) or ''
-        return compose_cfg.sender_choice(calls, boxes, last)
+        ordered, chosen = compose_cfg.sender_choice(calls, boxes, last)
+        signed = sm.signed_calls(self._sig_cfg(), [c for c in ordered if not self._is_box(c)])
+        return ordered, (signed[0] if signed else chosen)
+
+    def _is_box(self, call: str) -> bool:
+        return compose_cfg.base_call(call) in self._sender_boxes
+
+    def _preset_sender(self, call: str):
+        """ the sender a mail names (draft, template, answered PN) - only an own station that is no BBS call; the
+            window's own choice stays else (GUI-210 (b): the center gave the BBS call of this station) """
+        call = str(call or '').strip().upper()
+        if call and call in self._sender_opts and not self._is_box(call):
+            self._from_call_var.set(call)
 
     def _remember_sender(self, sender: str):
         """ R63: the sender of a sent mail is chosen next time (gui_main_parm, the GUI's own area) """
@@ -818,9 +881,10 @@ class BBS_newMSG(tk.Toplevel):
         parm[compose_cfg.LAST_FROM_KEY] = sender
         ui_access.gui_cfg_set(self._owner, 'gui_main_parm', parm)
 
-    def _save_msg(self):
+    def _save_msg(self, with_signature=False):
         """ the fields of the message into self._msg_data (bbs.msg_save's msg); False with a log line if one is
-            missing. Saving is bbs.msg_save's (_save_draft) """
+            missing. Saving is bbs.msg_save's (_save_draft). with_signature: the text as it is sent (GUI-210 (c));
+            a draft or template is saved without it """
         sender = self._from_call_var.get().upper()
         if not sender:
             logger.error("PMS-newMSG: sender")
@@ -862,6 +926,8 @@ class BBS_newMSG(tk.Toplevel):
                     recv_bbs = tmp_bbs
 
         msg_text    = str(self._text.get('1.0', tk.END)[:-1])
+        if with_signature:
+            msg_text = self._with_signature(msg_text)
         msg_text    = zeilenumbruch_lines(msg_text)
         self._msg_data = {
             'sender':        sender,
@@ -944,10 +1010,20 @@ class BBS_newMSG(tk.Toplevel):
         self._footer.body_changed(self._body())
 
     def _show_footer(self, text: str):
-        """ FooterPreview's show: the block in grey, or nothing """
+        """ FooterPreview's show: the footer block (or nothing) """
+        self._footer_text = text or ''
+        self._show_preview()
+
+    def _show_preview(self):
+        """ grey below the text: the signature below '-- ', then the mail footer - what the mail gets when it is
+            sent (GUI-210 (c)); nothing without both """
+        from gui.msgcenter.compose_model import SIG_SEPARATOR
+        from gui.msgcenter.footer_preview import has_7plus
         lbl = self._footer_lbl
         if lbl is None:
             return
+        sig = '' if has_7plus(self._body()) else self._sig_text()     # a 7PLUS text goes without (_with_signature)
+        text = '\n'.join(part for part in ((SIG_SEPARATOR + '\n' + sig) if sig else '', self._footer_text) if part)
         try:
             lbl.configure(text=text)
             if text and not lbl.winfo_ismapped():

@@ -135,14 +135,16 @@ def signature_cfg(owner=None) -> dict:
 
 def compose_msg(action: str, mail: dict, own_call: str = '', folder: str = '', owner=None) -> dict:
     """ the dict BBS_newMSG opens as a draft (flag E): to, subject and the body ready - reply with the trimmed
-        quote, forward with the head, drafts and templates as they are; the signature below '-- '. Tk-free. """
+        quote, forward with the head, drafts and templates as they are. Tk-free.
+        KOORDINATION>GUI-210: no signature in the body (the window shows it grey and adds it when sending) and
+        no BBS call as sender - from_call is only the call the mail itself names (the addressee of a PN that is
+        answered, the sender of a draft or template); the window takes it if it is an own station and no BBS call,
+        else its own choice. own_call and owner stay for the callers (the quote config is the owner's). """
     mail = dict(mail or {})
     mail['subject'] = dm.row_of(mail)['subject']           # bytes of the DB -> text
     typ = str(mail.get('typ') or 'P').upper()[:1] or 'P'
     body = decode_body(mail.get('msg', b''), mail.get('enc', 'Auto')).replace('\r\n', '\n').replace('\r', '\n')
-    sig = pcc.default_signature(signature_cfg(owner), own_call or str(mail.get('to_call') or ''),
-                                'BL' if typ == 'B' else 'PN')
-    base = {'flag': 'E', 'typ': typ, 'from_call': own_call, 'to_call': '', 'to_bbs': '', 'subject': '',
+    base = {'flag': 'E', 'typ': typ, 'from_call': '', 'to_call': '', 'to_bbs': '', 'subject': '',
             'enc': mail.get('enc', 'Auto')}
     if action == fm.A_REPLY:
         quote = quote_cfg(owner)
@@ -150,16 +152,17 @@ def compose_msg(action: str, mail: dict, own_call: str = '', folder: str = '', o
         to_call, to_bbs = (mail.get('to_call', ''), mail.get('to_bbs', '')) if typ == 'B' else \
             (mail.get('from_call', ''), mail.get('from_bbs', ''))
         base.update(to_call=to_call or '', to_bbs=to_bbs or '', subject=cm.reply_subject(mail.get('subject', '')),
-                    msg=cm.reply_body(msg, sig, quote=quote['on'], max_lines=quote['max_lines'],
-                                      cut_old=quote['cut_old']))
+                    msg=cm.reply_body(msg, '', quote=quote['on'], max_lines=quote['max_lines'],
+                                      cut_old=quote['cut_old']),
+                    from_call='' if typ == 'B' else str(mail.get('to_call') or ''))
     elif action == fm.A_FORWARD:
         head = {'from': dm.row_of(mail)['from'], 'to': dm.row_of(mail)['to'], 'time': mail.get('time', ''),
                 'subject': mail.get('subject', ''), 'body': body}
-        base.update(typ='P', subject=cm.forward_subject(mail.get('subject', '')),
-                    msg=cm.insert_signature('\n' + cm.forward_body(head), sig) if sig else '\n' + cm.forward_body(head))
+        base.update(typ='P', subject=cm.forward_subject(mail.get('subject', '')), msg='\n' + cm.forward_body(head))
     elif action in (fm.A_EDIT, fm.A_FROM_TEMPLATE):
         base.update(to_call=mail.get('to_call', '') or '', to_bbs=mail.get('to_bbs', '') or '',
-                    subject=mail.get('subject', '') or '', msg=cm.without_footer(body))     # BBS hunt R65
+                    subject=mail.get('subject', '') or '', msg=cm.without_footer(body),     # BBS hunt R65
+                    from_call=str(mail.get('from_call') or ''))
         if action == fm.A_EDIT and mail.get('mid'):
             if fm.folder_of(folder) == 'templates':
                 # editing a template: 'save as template' overwrites it; 'save draft' makes a new draft and
@@ -168,7 +171,7 @@ def compose_msg(action: str, mail: dict, own_call: str = '', folder: str = '', o
             else:
                 base['mid'] = mail['mid']       # the draft itself is saved again, not a copy
     else:
-        base['msg'] = cm.insert_signature('\n', sig) if sig else ''
+        base['msg'] = ''
     return base
 
 

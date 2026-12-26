@@ -275,13 +275,16 @@ class TestDialog(unittest.TestCase):
                          [win._getTabStr('mc_sig_none'), 'Funk', 'Kurz'])
         menu.invoke(menu.index(win._getTabStr('mc_sig_open')))
         parent.toplevel_manager.open_window.assert_called_once_with('pms_signatures')
+        # GUI-210 (c): the signature the draft came with left the text; the choice changes only the grey preview
+        self.assertEqual(win._text.get('1.0', 'end-1c'), 'Hallo\n')
         menu.invoke(1)                                                        # 'Funk'
         menu.invoke(1)
-        body = win._text.get('1.0', 'end-1c')
-        self.assertEqual(body, 'Hallo\n\n-- \n73 de MD1HST\nOP Hans\n')
+        self.assertEqual(win._text.get('1.0', 'end-1c'), 'Hallo\n')
+        self.assertTrue(win._footer_lbl.cget('text').startswith('-- \n73 de MD1HST\nOP Hans'))
         self.assertEqual(label(), win._getTabStr('mc_sig_menu').format('Funk') + ' ▾')
         win.choose_signature('')
         self.assertEqual(win._text.get('1.0', 'end-1c'), 'Hallo\n')
+        self.assertNotIn('73', win._footer_lbl.cget('text'))
         self.assertEqual(label(), win._getTabStr('mc_sig_menu').format(win._getTabStr('mc_sig_none')) + ' ▾')
 
 
