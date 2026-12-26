@@ -26,6 +26,10 @@ Fehlerantwort des Nodes sofort ab und wartet je Schritt höchstens `t_o_script` 
 Gegenstelle sind LinFBB 7.0.15 (Text-Forward, W0RLI, Ablehnung, MAIL-Bake) und der passive Forward zwischen
 LinFBB und OpenBCM; die neue BID-Form und vieles andere nur per Unit-Test.
 
+Wegwahl für PNs (3.16, Entwurf für R68): Zuerst zählen der direkte Partner und Call- bzw. BBS-Regeln, erst danach
+H-Regeln. Eine Station, deren Post sich dadurch ändert, bekommt beim ersten Mal je Paar eine WARNING und eine
+Sysop-PN; den alten Weg behält man mit einer BBS-Regel beim Hub. Ein Schalter ist nicht vorgesehen.
+
 ## 1. Purpose
 
 - **Peers:** PoPTBOX ↔ another mailbox (FBB, OpenBCM, XRouter/BPQ, another PoPTBOX). Users of the box are not
@@ -801,6 +805,63 @@ Tests (DEV-Testwache, from this text): block found and cut (one blank line after
 line first, bad line first); limits (51 lines, a line of 256, a non-ASCII line) leave the text alone; sender BBS
 unchanged; header form; our R: line on top in the built forward header; a partner on the path left out; empty text
 after the cut refused; drafts keep it; the other ways unchanged.
+
+### 3.16 Order of the PN route choice: the direct partner before H rules (KOORDINATION, R68, spec first)
+
+Status: **draft, not built.** Tests by DEV-Testwache from this text, then the build (DEV-BBS).
+
+**Today (up to R67)** `_pn_lookup` walks the partner list once, in list order, and takes the first hit. Per partner,
+after its blocks: direct (the partner is the recipient BBS), call rule, BBS rule, H rule. A partner earlier in the
+list with an H rule that matches the address (e.g. `DEU`) therefore wins over the direct partner later in the list:
+`SP MD3USR @ MD3BBS.#TST.DEU.EU` goes over the hub, although MD3BBS is a partner of its own. After the list:
+AutoPath (if on), else NO ROUTE. Since R67 an address without hierarchy (`@ MD3BBS`) is looked up the same way
+(H rules cannot match it).
+
+**Why change it.** A rule that names the target (the partner itself, its BBS call, the receiver's call) says more
+than a rule for a whole region. A sysop who adds a partner expects its mail to go to it. In FBB the neighbour's own
+call is a destination of its block too (`A <call>` plus `B` lines) and H routes are the region fall-back. **The order
+FBB uses between B and H lines of different blocks is not yet documented here** (WISSEN_FBB 9 names the lines,
+not their rank): DEV-TestBBS case D1 below settles it before the build. If FBB takes the first block in file order
+whatever the line type, this section still holds for PoPT (the reason above), but 8. says that PoPT differs.
+
+**New order (R68).** Global blocks first, as today. Then:
+
+1. **Named pass**, partner list in list order, first hit wins: per partner its blocks (PN off, on the path, call /
+   BBS / H block), then direct, call rule, BBS rule (`alt_route` as today: call and BBS rules do not count for an
+   alternative-route partner, direct does). H rules are **not** looked at in this pass.
+2. **Region pass**, list order, first hit: the H rules, as today (blocks again per partner).
+3. AutoPath, then NO ROUTE, as today.
+
+So an explicit call or BBS rule of an earlier partner still wins over a later direct partner (unchanged); only the
+H rule moves behind them. BL routing does not change.
+
+**Not silently rerouted.** A station whose H rule lies before the direct partner on purpose (e.g. the direct link is a
+slow radio path, the hub is reached over AXIP) would see its PNs move. Therefore:
+
+- **No switch.** The way to keep the old route is already there and is the explicit one: a BBS rule `MD3BBS` at the
+  hub, placed before the direct partner (pass 1, list order). A switch for the old order would keep two route
+  logics alive and is not needed.
+- **First time, per pair:** when pass 1 picks partner X (direct, call or BBS rule) and an earlier partner P had a
+  matching H rule (so up to R67 the mail went to P), the box logs one WARNING
+  `PN <bid> to X now (direct|rule), up to R67 over P (H <el>); to keep P: BBS rule <recipient BBS call> at P`
+  and sends the sysop one PN (`bbs_spn_t_route_changed`, station language, 3.15 rules for subjects). Remembered per
+  pair (P, X) across restarts (BBS config `pn_route_change_noted`, at most 50 pairs, the oldest dropped), so the
+  sysop hears it once, not per mail.
+- **Changelog** (user part): "PNs to a forward partner go to it directly now, also when an earlier partner has a
+  matching H rule; see the log / sysop PN on the first such mail."
+- route_why (3.8): an earlier partner whose H rule matched but lost gets the new trace reason `h_after_named`
+  (text key `bbs_rw_h_after_named`); the picked one keeps `direct` / `rule_call` / `rule_bbs`.
+
+**Tests (DEV-Testwache, from this text):** hub with H `DEU` before the direct partner → direct, WARNING once and one
+PN for the pair, not again for the next mail or after a reload of the noted pairs; BBS rule `MD3BBS` at the hub before
+the direct partner → hub (no WARNING); call rule of an earlier partner → that partner; direct partner on the path or
+PN off → pass 2 picks the hub; no direct partner → H rule as today; address without hierarchy → pass 1 only (R67
+behaviour); alt_route partner: direct counts, its call / BBS rules not; BL unchanged; route_why reasons; the 50-pair
+limit.
+
+**DEV-TestBBS case D1 (TEST02/03, capture):** FBB with two blocks, the first `A MD2HUB` with `H DEU`, the second
+`A MD3BBS` with `B MD3BBS`; `SP MD3USR @ MD3BBS.#TST.DEU.EU` at FBB: which block does it go to (`FL`)? The same with
+the blocks swapped, and with `A MD3BBS` without a `B` line. Result into 8.1 and this section.
 
 ## 4. States
 
