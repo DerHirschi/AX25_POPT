@@ -51,6 +51,14 @@ class TestSetupCheck(unittest.TestCase):
         self.assertNotIn('wz_ck_uds_none', keys(self.base(uds_partners=None)))       # no admin / no answer
         self.assertNotIn('wz_ck_uds_none', keys(self.base(uds_partners=[{'call': 'MD2XYZ'}])))
 
+    def test_pacsat_reference(self):
+        hit = [f for f in self.base(ft_cfg={'rx_enabled': True, 'pb_rx_enabled': False})
+               if f.text_key == 'wz_ck_pacsat_off']
+        self.assertEqual([(f.level, f.fix) for f in hit], [('info', setup_check.FIX_FILES)])
+        # counter-checks: no file transfer used, or PACSAT on already, or unknown -> nothing
+        for ft in ({'rx_enabled': False}, {'rx_enabled': True, 'pb_rx_enabled': True}, None):
+            self.assertNotIn('wz_ck_pacsat_off', keys(self.base(ft_cfg=ft)), ft)
+
     def test_popt_cfg_passes_bbs_and_uds(self):
         cfg = mock.Mock()
         cfg.get_stat_CFGs.return_value = {'MD1ABC-7': NODE}
@@ -58,9 +66,11 @@ class TestSetupCheck(unittest.TestCase):
         cfg.get_Beacon_tasks.return_value = []
         cfg.get_guiCFG_locator.return_value = 'JO40'
         cfg.get_BBS_cfg.return_value = {'user': 'MD1ABC-7'}
+        cfg.get_ft_cfg.return_value = {'rx_enabled': True}
         out = keys(setup_check.check_popt_cfg(cfg, beacon_switch=True, uds_partners=[]))
         self.assertIn('wz_ck_box_is_node', out)
         self.assertIn('wz_ck_uds_none', out)
+        self.assertIn('wz_ck_pacsat_off', out)
 
 
 class TestBbsNotes(unittest.TestCase):
@@ -130,23 +140,30 @@ class TestOpeners(unittest.TestCase):
         gui = self.manager_gui([other, aprs])
         self.assertTrue(aprs_app.open_aprs_bulletins(gui))
         gui.toplevel_manager.open_settings_window.assert_called_once_with('aprs_sett')
-        aprs.show_tab.assert_called_once_with('aprs_msg_settings')
+        aprs.show_tab.assert_called_once_with('aprs_bln_tx_settings')
+
+    def test_bln_page_exists(self):
+        """ the page key is one of the APRS settings window (guards a rename) """
+        import ast
+        from gui.wizard import aprs_app
+        src = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                                'gui/aprs/guiAPRS_Settings/guiAPRS_Settings_Main.py'), encoding='utf-8').read()
+        keys = {n.value for n in ast.walk(ast.parse(src)) if isinstance(n, ast.Constant) and isinstance(n.value, str)}
+        self.assertIn(aprs_app.APRS_BLN_TAB, keys)
 
     def test_counter_check_no_window(self):
         from gui.wizard import aprs_app
         self.assertFalse(aprs_app.open_aprs_bulletins(self.manager_gui([])))
 
-    def test_files_tile_pacsat(self):
-        """ R66 gap 7: the tile opens Settings on the file transfer page; switches nothing """
+    def test_files_fix_pacsat(self):
+        """ R66 gap 7: the fix opens Settings on the file transfer page; switches nothing """
         from gui.wizard import center_app
         win = mock.Mock()
         win.show_tab.return_value = True
         gui = self.manager_gui([win])
-        self.assertTrue(center_app._open_assistant(gui, 'files'))
+        self.assertTrue(center_app._open_assistant(gui, setup_check.FIX_FILES))
         gui.toplevel_manager.open_settings_window.assert_called_once_with('all_sett')
         win.show_tab.assert_called_once_with('ft_settings')
-        self.assertIn('files', [a[0] for a in center_app.ASSISTANTS])
-        self.assertNotIn('files', [a[0] for a in center_app.shown_assistants({'profile': 'term'})])
 
     def test_setup_center_fixes(self):
         from gui.wizard import center_app

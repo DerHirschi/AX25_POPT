@@ -31,12 +31,12 @@ def _aprs_settings_open_fnc(main_gui):
 
 
 APRS_SETTINGS_WIN = 'aprs_sett'
-APRS_BLN_TAB = 'aprs_msg_settings'      # received bulletins (RECHTE>PLAN-WIZARD-3: sending N128 has no tab yet)
+APRS_BLN_TAB = 'aprs_bln_tx_settings'   # N128 'Bulletins (send)' (629e63299); received ones: 'aprs_msg_settings'
 
 
 def open_aprs_bulletins(main_gui):
-    """ R66 gap list 1: the APRS settings on the messages page (receiving bulletins); opens only, switches nothing
-    on. The page for sending own bulletins (N128) is DEV-GUI's; then this points there. """
+    """ R66 gap list 1: the APRS settings on the page 'Bulletins (send)' (N128); opens only, switches nothing on
+    (its own master switch is off from the factory) """
     from gui.wizard.core_link import open_settings_page
     return open_settings_page(main_gui, APRS_SETTINGS_WIN, APRS_BLN_TAB)
 

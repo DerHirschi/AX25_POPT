@@ -38,7 +38,6 @@ ASSISTANTS = (
     ('bbs', 'wz_bb_title', 'wz_sc_bbs_help', 'mail'),
     ('access', 'wz_ac_title', 'wz_sc_access_help', 'kernel'),
     ('tnn', 'wz_tn_title', 'wz_sc_tnn_help', 'network'),
-    ('files', 'wz_sc_files_title', 'wz_sc_files_help', 'file'),     # R66 gap 7: a reference, no assistant
 )
 
 _OPEN = {}
@@ -76,7 +75,7 @@ def _open_assistant(main_gui, name):
         manager = getattr(main_gui, 'toplevel_manager', None)
         if manager is not None:
             return manager.open_settings_window('all_sett')
-    if name == 'files':
+    if name == setup_check.FIX_FILES:
         # R66 gap 7: Settings › File transfer › File area, row 'Collect PACSAT files' (fead42cb6); opens only
         from gui.wizard.core_link import open_settings_page
         return open_settings_page(main_gui, 'all_sett', 'ft_settings')

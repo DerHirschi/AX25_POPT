@@ -26,6 +26,7 @@ FIX_BEACON = 'beacon'       # beacon wizard (W3)
 FIX_SETTINGS = 'settings'   # settings window (stations / ports / beacons)
 FIX_BBS = 'bbs_settings'    # BBS settings window (R66 gap list 2)
 FIX_UDS = 'uds'             # User DB sync window, partner list (R66 gap list 5)
+FIX_FILES = 'files'         # settings, page file transfer (R66 gap list 7: PACSAT)
 
 MIN_BEACON_MINUTES = 10
 LOCAL_BINDS = checks.LOCAL_HOST_NAMES
@@ -154,12 +155,12 @@ def _check_beacons(beacons: list, ports: dict, calls: set, beacon_switch: bool) 
 
 def check_setup(stations: dict = None, ports: dict = None, beacons: list = None, locator: str = '',
                 beacon_switch: bool = True, aprs_ais: dict = None, aprs_igate: dict = None, bbs_cfg: dict = None,
-                uds_partners=None) -> list:
+                uds_partners=None, ft_cfg: dict = None) -> list:
     """
     stations: {call: station cfg} (POPT_CFG.get_stat_CFGs()); ports: {port_id: cfg}; beacons: beacon tasks;
     locator: own locator; beacon_switch: gui_cfg_beacon; aprs_ais / aprs_igate: APRS configs (or None);
     bbs_cfg: the mailbox config (or None); uds_partners: the User DB sync partners (list) or None = not known
-    (no admin, no answer): then nothing is said about them.
+    (no admin, no answer): then nothing is said about them; ft_cfg: the file transfer config (or None).
     Returns [Finding], errors first.
     """
     stations = dict(stations or {})
@@ -205,6 +206,10 @@ def check_setup(stations: dict = None, ports: dict = None, beacons: list = None,
         out.append(Finding(LEVEL_WARN, 'wz_ck_box_is_node', (box, box), FIX_BBS, 'bbs'))
     if isinstance(uds_partners, (list, tuple)) and not uds_partners:
         out.append(Finding(LEVEL_INFO, 'wz_ck_uds_none', (), FIX_UDS, 'userdb'))
+    ft = ft_cfg or {}
+    if ft.get('rx_enabled') and not ft.get('pb_rx_enabled'):
+        # R66 gap 7: who receives files learns where PACSAT collecting is switched on (a reference, never on)
+        out.append(Finding(LEVEL_INFO, 'wz_ck_pacsat_off', (), FIX_FILES, 'ft'))
     order = {lvl: i for i, lvl in enumerate(LEVELS)}
     return sorted(out, key=lambda f: order.get(f.level, len(LEVELS)))
 
@@ -224,5 +229,9 @@ def check_popt_cfg(cfg=None, beacon_switch=None, uds_partners=None) -> list:
         bbs_cfg = cfg.get_BBS_cfg()
     except Exception:       # a config object without the mailbox
         bbs_cfg = {}
+    try:
+        ft_cfg = cfg.get_ft_cfg()
+    except Exception:       # a config object without file transfer
+        ft_cfg = {}
     return check_setup(cfg.get_stat_CFGs(), cfg.get_port_CFGs(), cfg.get_Beacon_tasks(), cfg.get_guiCFG_locator(),
-                       beacon_switch, aprs_ais, aprs_igate, bbs_cfg, uds_partners)
+                       beacon_switch, aprs_ais, aprs_igate, bbs_cfg, uds_partners, ft_cfg)

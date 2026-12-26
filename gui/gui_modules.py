@@ -100,7 +100,7 @@ OWNER = {
     },
     'wizard': {
         'port': 'term', 'beacon': 'term', 'aprs': 'aprs', 'node': 'node', 'netrom': 'node', 'tnn': 'node',
-        'converse': 'converse', 'bbs': 'bbs', 'access': 'tools', 'modules': 'term', 'files': 'ft',
+        'converse': 'converse', 'bbs': 'bbs', 'access': 'tools', 'modules': 'term',
     },
     'alarm': {                  # icon ids of gui/guiMain/frames/guiMain_AlarmFrame.STATUS_FRM_CFG
         'diesel': 'term', 'conn_block': 'term', 'beacon': 'term', 'bell': 'term', 'dx_alarm': 'term',

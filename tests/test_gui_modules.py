@@ -169,7 +169,7 @@ class TestSetupCenterTiles(unittest.TestCase):
         self.assertIs(ca.shown_assistants(None), ca.ASSISTANTS)
         self.assertIs(ca.shown_assistants({'profile': 'all'}), ca.ASSISTANTS)
         self.assertEqual([a[0] for a in ca.shown_assistants({'profile': 'term'})], ['port', 'beacon'])
-        self.assertEqual([a[0] for a in ca.shown_assistants({'profile': 'term_mail'})], ['port', 'beacon', 'bbs', 'files'])
+        self.assertEqual([a[0] for a in ca.shown_assistants({'profile': 'term_mail'})], ['port', 'beacon', 'bbs'])
 
 
 if __name__ == '__main__':
