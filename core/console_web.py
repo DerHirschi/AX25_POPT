@@ -7,12 +7,20 @@ headless).
     python3 PoPT.py --web bbs off
     python3 PoPT.py --web bbs on --web-host 0.0.0.0 --web-tls /etc/popt/cert.pem,/etc/popt/key.pem
     python3 PoPT.py --web bbs on --web-tls off     # TLS files removed from the settings (not from the disk)
+    python3 PoPT.py --web gui on                  # remote GUI listener (S3.1), this computer only
+    python3 PoPT.py --web gui on --web-host 0.0.0.0 --web-tls /etc/popt/cert.pem,/etc/popt/key.pem
 
 --web-host / --web-tls (V3, PLAN-HEADLESS, agreed with DEV-Web WEB>PLAN-HEADLESS-2): bind address and TLS files
 of the area. Stored through POPT_CFG.set_web_cfg only after web_cfg.start_problem() says the listener could start
 (otherwise rc 2, nothing changed); allow_plain, behind_proxy and allowed_hosts stay as they are (GUI only).
 System-Web stage A (web.service.SYS_STAGE_A) runs on this computer only: --web-host only a loopback address,
 --web-tls not at all.
+Remote GUI listener 'gui' (gap audit R67, the page Settings > Remote GUI has no headless way otherwise): the same
+rule as the page and the listener start - web.web_cfg.start_problem on the area as cfg.web_cfg normalizes it
+(GUI_FORCED: never allow_plain, never behind_proxy): another address than this computer only with certificate
+and key (SECURITY>GUI-29 c). Checked on every 'on', also without --web-host/--web-tls (a stored host outside
+loopback without TLS is refused, not switched on). The role of a login is that of its call (--set-password
+--for web --role ...), there is no role setting of the listener. A missing area stays missing for 'off'.
 
 Interface of the console options (CORE>WEB-7): runs instead of PoPT under the instance lock, local only (this
 module is imported by PoPT.py alone), stored only through POPT_CFG.set_web_listener (DEV-Config 3b9b4a4b), which
@@ -35,15 +43,18 @@ from core.console_files import check_writable, FileWatch
 EXIT_OK    = 0
 EXIT_ERROR = 2
 
-AREAS    = ('sys', 'bbs')         # = cfg.web_cfg.AREAS (test)
+AREAS    = ('sys', 'bbs', 'gui')  # = cfg.web_cfg.ALL_AREAS (test)
+GUI_AREA = 'gui'                  # = cfg.web_cfg.GUI_AREA (test)
 SWITCHES = ('on', 'off')
-SERVICE  = {'sys': 'web_sys', 'bbs': 'web_bbs'}
-NAMES    = {'sys': 'System-Web', 'bbs': 'BBS-Web'}
+SERVICE  = {'sys': 'web_sys', 'bbs': 'web_bbs', 'gui': 'gui'}      # gui: the service name of core.security
+NAMES    = {'sys': 'System-Web', 'bbs': 'BBS-Web', 'gui': 'Remote GUI'}
 SAVE_WAIT_S = 10
 PORT_MIN, PORT_MAX = 1, 65535   # = cfg.web_cfg.RANGES['port'] (test)
 
 AUDIT_NOT_WRITTEN = 'note: audit line not written (see log)'
 NO_SYS_LOGIN = "note: no System-Web login yet - set one with --set-password CALL --for web --role admin"
+NO_GUI_LOGIN = ("note: no remote GUI login yet - a login takes the role of its call: --set-password CALL --for web "
+                "--role admin")
 SYS_NOT_LOCAL = ("note: System-Web stage A runs on this computer only (127.0.0.1); with host {host} it will not "
                  "start")
 
@@ -208,7 +219,12 @@ def tls_folder_notes(paths, name: str = os.name) -> list:
 def _new_area(cfg, which, enabled, port, host, tls):
     """ the web section with the change of the area applied (nothing stored) """
     web = cfg.get_web_cfg()
-    area = dict(web[which])
+    if which == GUI_AREA:
+        # S3.1: the area may be missing (off with the defaults); normalize_web_area_cfg forces GUI_FORCED
+        from cfg.web_cfg import normalize_web_area_cfg
+        area = normalize_web_area_cfg(GUI_AREA, web.get(GUI_AREA) or {})
+    else:
+        area = dict(web[which])
     area['enabled'] = enabled
     if port is not None:
         area['port'] = port
@@ -226,7 +242,7 @@ def _new_area(cfg, which, enabled, port, host, tls):
 
 def run_web(cfg, which: str, switch: str, port=None, out=print, login_exists=sys_login_exists,
             in_use=port_in_use, host=None, tls=None) -> int:
-    """ --web sys|bbs on|off [--web-port N] [--web-host HOST] [--web-tls CERT,KEY|off]:
+    """ --web sys|bbs|gui on|off [--web-port N] [--web-host HOST] [--web-tls CERT,KEY|off]:
         0 ok, 2 error (nothing changed) """
     if which not in AREAS:
         out(f"--web: unknown area '{which}' ({'/'.join(AREAS)})")
@@ -262,7 +278,8 @@ def run_web(cfg, which: str, switch: str, port=None, out=print, login_exists=sys
             out(f'{ex}, nothing changed')
             return EXIT_ERROR
     new_web = None
-    if host is not None or tls_paths is not None:
+    if host is not None or tls_paths is not None or which == GUI_AREA:
+        # gui: always this way (set_web_listener knows sys and bbs only) and always checked when on
         new_web = _new_area(cfg, which, enabled, port, host, tls_paths)
         if enabled:
             from web.web_cfg import start_problem
@@ -273,6 +290,10 @@ def run_web(cfg, which: str, switch: str, port=None, out=print, login_exists=sys
             if new_web[which].get('behind_proxy'):
                 out("note: behind_proxy is on: the start also needs an entry in security trusted_proxies "
                     "(not checked here)")
+    if which == GUI_AREA and not enabled and GUI_AREA not in cfg.get_web_cfg() and port is None \
+            and host is None and tls_paths is None:
+        out(f"{NAMES[which]} off: not set up - nothing changed")
+        return EXIT_OK
     error = check_writable()
     if error:
         out(f'--web: {error}')
@@ -309,4 +330,6 @@ def run_web(cfg, which: str, switch: str, port=None, out=print, login_exists=sys
                 out(SYS_NOT_LOCAL.format(host=host))
             if not login_exists():
                 out(NO_SYS_LOGIN)
+        if which == GUI_AREA and not login_exists():
+            out(NO_GUI_LOGIN)
     return EXIT_OK

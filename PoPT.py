@@ -112,12 +112,13 @@ def parse_args(argv=None, nogui_default=None):
                        help="lock remote control for all connections (SYS/PRP login, sysop rights) [--dry-run]")
     tools.add_argument('--bbs-partner', metavar='CALL,PORT[,HOST,UDP_PORT]', default=None,
                        help="add or change a BBS forward partner (AXIP: host and UDP port)")
-    tools.add_argument('--web', nargs=2, metavar=('sys|bbs', 'on|off'), default=None,
-                       help="switch the System-Web or the BBS-Web on or off (with the next start; local only)")
+    tools.add_argument('--web', nargs=2, metavar=('sys|bbs|gui', 'on|off'), default=None,
+                       help="switch the System-Web, the BBS-Web or the remote GUI listener on or off (with the "
+                            "next start; local only)")
     tools.add_argument('--web-port', type=int, metavar='N', default=None, help="--web: listener port (1-65535)")
     tools.add_argument('--web-host', metavar='HOST', default=None,
-                       help="--web: bind address, e.g. 0.0.0.0 (System-Web: loopback only); "
-                            "stored only if the listener could start")
+                       help="--web: bind address, e.g. 0.0.0.0 (System-Web: loopback only; remote GUI: other than "
+                            "loopback only with --web-tls); stored only if the listener could start")
     tools.add_argument('--web-tls', metavar='CERT,KEY|off', default=None,
                        help="--web: TLS certificate and key (PEM files), or off (not for the System-Web)")
     tools.add_argument('--node', metavar='on|off', choices=('on', 'off'), default=None,
@@ -372,7 +373,7 @@ def run_console_tools(args):
         return run_web(POPT_CFG, args.web[0], args.web[1], port=args.web_port, host=args.web_host,
                        tls=args.web_tls)
     if args.web_port is not None or args.web_host is not None or args.web_tls is not None:
-        print("--web-port/--web-host/--web-tls only go with --web sys|bbs on|off")
+        print("--web-port/--web-host/--web-tls only go with --web sys|bbs|gui on|off")
         return 2
     if args.node:
         # K1 (Pi node audit): local only, the module checks like the GUI and audits
