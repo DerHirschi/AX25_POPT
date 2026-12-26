@@ -167,6 +167,28 @@ class TestStepUpDialog(_Base):
         dlg.send()                                                    # may try again
         self.assertEqual(len(self.client.step_ups), 2)
 
+    def test_at_most_max_tries(self):
+        from gui.gui_classes.step_up_dialog import MAX_TRIES
+        dlg = self.dialog()
+        for _i in range(MAX_TRIES):
+            dlg._pw.insert(0, PASSWORD)
+            dlg.send()
+            self.client.step_ups[-1][1](False, 'Refused: step-up failed', None)
+        self.assertTrue(dlg._send.instate(['disabled']))
+        dlg._pw.state(['!disabled'])
+        dlg._pw.insert(0, PASSWORD)
+        dlg.send()                                                    # no further try reaches the core
+        self.assertEqual(len(self.client.step_ups), MAX_TRIES)
+
+    def test_no_answer_is_no_try(self):
+        dlg = self.dialog()
+        for _i in range(3):
+            dlg._pw.insert(0, PASSWORD)
+            dlg.send()
+            self.client.step_ups[-1][1](False, 'no connection to the core', None)
+        self.assertEqual(dlg._state.cget('text'), 'secret_failed')
+        self.assertTrue(dlg._send.instate(['!disabled']))
+
     def test_empty_password_not_sent(self):
         dlg = self.dialog()
         dlg.send()

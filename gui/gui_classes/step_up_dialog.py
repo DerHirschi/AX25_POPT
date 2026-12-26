@@ -12,6 +12,9 @@ from gui.guiMain import ui_access
 from gui.gui_classes.secret_view import error_kind
 
 WRAP = 360
+# a wrong password counts in the login brake of the core (3 an hour, then Security locks the address; WEB>GUI-8):
+# the dialog takes at most this many refused tries, then only Cancel is left
+MAX_TRIES = 2
 
 
 class StepUpDialog(tk.Toplevel):
@@ -21,6 +24,7 @@ class StepUpDialog(tk.Toplevel):
         super().__init__(parent)
         self._owner, self._then, self._tr = owner, then, tr
         self._ticket = 0
+        self._failed = 0
         self.title(tr('secret_step_up_title'))
         self.resizable(False, False)
         try:
@@ -47,8 +51,8 @@ class StepUpDialog(tk.Toplevel):
         self._pw.focus_set()
 
     def send(self):
-        if self._ticket:
-            return                      # one on its way
+        if self._ticket or self._failed >= MAX_TRIES:
+            return                      # one on its way, or no try left
         password = self._pw.get()
         self._pw.delete(0, tk.END)      # out of the widget before it leaves
         if not password:
@@ -72,9 +76,13 @@ class StepUpDialog(tk.Toplevel):
             if callable(self._then):
                 self._then()
             return
+        refused = error_kind(error) == 'refused'
+        self._failed += 1 if refused else 0
+        self._state.configure(text=self._tr('secret_step_up_failed' if refused else 'secret_failed'))
+        if self._failed >= MAX_TRIES:
+            self._pw.state(['disabled'])
+            return                      # the send button stays off: only Cancel
         self._send.state(['!disabled'])
-        self._state.configure(text=self._tr('secret_step_up_failed' if error_kind(error) == 'refused'
-                                            else 'secret_failed'))
         self._pw.focus_set()
 
 

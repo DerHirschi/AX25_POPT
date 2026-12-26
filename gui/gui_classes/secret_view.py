@@ -21,7 +21,7 @@ STEP_UP = 'StepUpRequired'  # error class of a reveal that needs the password ag
 def error_kind(error) -> str:
     """ 'step_up' | 'refused' | 'failed' of a refused reveal (the error text of done(ok, error, value)) """
     text = str(error or '')
-    if text.startswith(STEP_UP) or f'{STEP_UP}:' in text:
+    if text.startswith(STEP_UP):            # the class first, as error_to_wire gives it (WEB>GUI-8)
         return 'step_up'
     if 'Refused' in text or 'refused' in text:
         return 'refused'

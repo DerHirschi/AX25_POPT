@@ -57,6 +57,7 @@ class TestHold(unittest.TestCase):
         self.assertEqual(sv.error_kind('QueryRefused: more than 30 reveals'), 'refused')
         self.assertEqual(sv.error_kind('no connection'), 'failed')
         self.assertEqual(sv.error_kind(None), 'failed')
+        self.assertEqual(sv.error_kind('QueryRefused: x: StepUpRequired: quoted'), 'refused')   # the class first
 
 
 class _Logs(logging.Handler):
