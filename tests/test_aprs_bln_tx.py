@@ -213,6 +213,27 @@ class TestShimsNotUsedA7(unittest.TestCase):
         self.assertIsInstance(sched._svc, aprs_bln_core.BlnService)
 
 
+class TestModuleImportsStdlibOnly(unittest.TestCase):
+    def test_module_level_imports_are_stdlib(self):
+        """ KOORDINATION 26.12.: ratchet for the IMPORT_PURE_NAMES entry of test_ui_port_arch_s2 (N128 7.4): at
+        module level aprs_bln_tx imports only the standard library; a core import belongs into a function """
+        import ast
+        import os
+        import sys
+        path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'ax25aprs', 'aprs_bln_tx.py')
+        with open(path, encoding='utf-8') as f:
+            tree = ast.parse(f.read())
+        stdlib = getattr(sys, 'stdlib_module_names', None) or {'copy', 'random', 're', 'logging'}
+        found = []
+        for node in tree.body:                          # module level only, functions may import lazily
+            if isinstance(node, ast.Import):
+                found += [a.name.split('.')[0] for a in node.names]
+            elif isinstance(node, ast.ImportFrom):
+                found.append('.' if node.level else node.module.split('.')[0])
+        self.assertTrue(found)
+        self.assertEqual([m for m in found if m not in stdlib], [], found)
+
+
 if __name__ == '__main__':
     unittest.main()
 
