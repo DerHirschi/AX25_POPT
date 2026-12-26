@@ -174,6 +174,34 @@ class TestDownload(unittest.TestCase):
         self.assertEqual(self.got, [(False, 'no connection to the core')])
         self.assertFalse(os.path.exists(self.target + '.part'))
 
+    def test_existing_part_neither_overwritten_nor_removed(self):
+        """ SEC-418: a file of the .part name (left over, or planted) stays as it is; the download fails """
+        with open(self.target + '.part', 'wb') as fh:
+            fh.write(b'other')
+        book = Book(b'x' * 100)
+        self.dl(book, 100)
+        book.run()
+        self.assertEqual(len(self.got), 1)
+        self.assertFalse(self.got[0][0])
+        self.assertIn('exists', self.got[0][1])
+        with open(self.target + '.part', 'rb') as fh:
+            self.assertEqual(fh.read(), b'other')
+        self.assertFalse(os.path.exists(self.target))
+
+    @unittest.skipUnless(hasattr(os, 'symlink') and os.name == 'posix', 'symlinks')
+    def test_link_as_part_not_followed(self):
+        victim = os.path.join(self.dir, 'victim')
+        with open(victim, 'wb') as fh:
+            fh.write(b'keep')
+        os.symlink(victim, self.target + '.part')
+        book = Book(b'x' * 100)
+        self.dl(book, 100)
+        book.run()
+        self.assertFalse(self.got[0][0])
+        with open(victim, 'rb') as fh:
+            self.assertEqual(fh.read(), b'keep')
+        self.assertTrue(os.path.islink(self.target + '.part'))
+
     def test_cancel_no_done_part_removed(self):
         book = Book(b'z' * (am.GET_MAX * 2))
         dl = self.dl(book)

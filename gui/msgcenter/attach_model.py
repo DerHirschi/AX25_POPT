@@ -221,6 +221,7 @@ class Download:
         self._gen = 0
         self.finished = False
         self.error = ''
+        self._made = False          # the .part is ours (O_EXCL): only then is it removed
 
     @property
     def offset(self) -> int:
@@ -230,8 +231,12 @@ class Download:
         if self._size is not None and self._size > FILE_MAX:
             return self._end(False, 'too big')
         try:
-            self._fd = os.open(self._part, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, 'O_BINARY', 0),
+            # SEC-418: O_EXCL - an existing file or link of that name is neither followed nor overwritten
+            self._fd = os.open(self._part, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, 'O_BINARY', 0),
                                0o600)
+            self._made = True
+        except FileExistsError:
+            return self._end(False, f'{os.path.basename(self._part)} exists')
         except OSError as ex:
             return self._end(False, f'{type(ex).__name__}: {ex.strerror or ex}')
         self._next()
@@ -313,6 +318,9 @@ class Download:
             self._remove_part()
 
     def _remove_part(self):
+        if not self._made:
+            return              # not made by us (refused by O_EXCL, never opened): left as it is
+        self._made = False
         try:
             os.remove(self._part)
         except FileNotFoundError:
