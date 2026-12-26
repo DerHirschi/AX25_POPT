@@ -964,8 +964,13 @@ Speed (always measured, `bbs/bbs_status.py`):
   abort rate counts the last `SPEED_SESSIONS` sessions;
 * **down** is a partner that has had errors only, no clean session, for at least `fwd_balance_fail_h` hours
   (BBS setting, 1 to 168, default 6) since the first error after its last clean session;
-* the values are shown by `bbs.state` and `FWDINFO STATUS <call>` (2.7). They live in memory: after a restart
-  every partner is unmeasured and none is down.
+* the values are shown by `bbs.state` and `FWDINFO STATUS <call>` (2.7);
+* **over a restart (R70):** the values, the session results, the start of the down time and the last clean session
+  of each partner are kept in `data/bbs/fwd_speed.json` (`bbs/bbs_speed_store.py`). The BBS cron writes it
+  atomically when something changed, at most every `SAVE_S` seconds, and once at the stop; never the Tk thread.
+  It is read once at the start. At most `PARTNERS_MAX` partners (the ones touched last), the file at most
+  `FILE_MAX` bytes; a partner not touched for `KEEP_DAYS` days goes when read. A missing, damaged or too big file,
+  or one of another form, means: start empty with one log line. Before R70 the values lived in memory only.
 
 PN distribution (off by default: the switch `fwd_balance_pn` per partner):
 
@@ -1024,6 +1029,10 @@ Constants (checked by `tests/test_bbs_spec_58cd_r70.py` against the code):
 | `bbs_main.BBS.BALANCE_MOVE_MAX` | 20 |
 | `bbs_main.BBS.BL_GROUP_CHECK_S` | 86400 |
 | `bbs_main.BBS.BL_GROUP_REWARN_S` | 604800 |
+| `bbs_speed_store.SAVE_S` | 300 |
+| `bbs_speed_store.PARTNERS_MAX` | 200 |
+| `bbs_speed_store.FILE_MAX` | 262144 |
+| `bbs_speed_store.KEEP_DAYS` | 30 |
 | `bbs_bl_group.NAME_MAX` | 16 |
 | `bbs_bl_group.WINDOW_DAYS` | 30 |
 

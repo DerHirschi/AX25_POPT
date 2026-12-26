@@ -165,8 +165,11 @@ class BBS:
         self._import_last           = {}   # R66: the last mail import that did something (import_state)
         # PRIO 57: passive forward (listens only, off by default; hooked by main_cron)
         self._passive_fwd           = PassiveForward(self)
-        # PRIO 58b: status overview (side frame tab, FWDINFO STATUS), memory only
+        # PRIO 58b: status overview (side frame tab, FWDINFO STATUS), memory only; R70: the speeds and down times
+        # of the partners over a restart (bbs_speed_store, spec 3.18)
         self._status                = BBSStatus()
+        self._speed_store_on        = True
+        self._speed_load()
         # KOORDINATION>BBS-52: forward figures per clock hour, 48 h, memory only (core/statistics/bbs_provider)
         self.fwd_hourly             = HourlyCounters()
         # PRIO 87 route audit: start of this BBS and first sight of each forward entry (fwd_id -> epoch), memory
@@ -447,6 +450,35 @@ class BBS:
             inbox.stop()
         self._step('fwd_check_backlog', self._finish_fwd_check_backlog)
         self._save_bbs_statistic()
+        self._step('speed_store', self._speed_store_flush, True)
+
+    # R70 PRIO 58 rest L2: speeds and down times over a restart (spec 3.18). Only a BBS built by __init__ reads
+    # and writes the file (tests building one without it never touch the data folder)
+    def _speed_load(self):
+        from bbs import bbs_speed_store
+        from cfg.constant import CFG_bbs_data_path
+        taken = self._st().import_speeds(bbs_speed_store.load(CFG_bbs_data_path))
+        self._speed_saved = time.time()
+        if taken:
+            BBS_LOG.info(self._logTag + f'Forward speeds of {taken} partners taken from the last run')
+
+    def _speed_store_flush(self, force: bool = False) -> bool:
+        """ the BBS cron (60 s task) and close(): write the speeds when they changed, at most every SAVE_S """
+        if not self.__dict__.get('_speed_store_on'):
+            return False
+        from bbs import bbs_speed_store
+        from cfg.constant import CFG_bbs_data_path
+        now = time.time()
+        if not force and now - self.__dict__.get('_speed_saved', 0) < bbs_speed_store.SAVE_S:
+            return False
+        data = self._st().export_speeds(only_changed=True)
+        if data is None:
+            return False
+        self._speed_saved = now
+        if bbs_speed_store.save(CFG_bbs_data_path, data):
+            return True
+        self._st().mark_speeds_changed()          # not written: again at the next turn
+        return False
 
     #################################################
     def tasker(self):
@@ -764,6 +796,7 @@ class BBS:
             self._step('pn_balance', self._pn_balance_schedule)
             self._step('bl_group_warn', self._bl_group_warn_schedule)
             self._step('sysop_gate', self._sysop_gate_flush)
+            self._step('speed_store', self._speed_store_flush)
 
     # B13 (Lücken-Audit R42): the 58d group warning reached no one. Checked once a day in the worker; a warning
     # is sent to the sysop as a PN, the same one again only after BL_GROUP_REWARN_S (memory only).
