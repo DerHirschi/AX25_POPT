@@ -38,6 +38,12 @@ _RANGES_FALLBACK = {
     'pb_req_max_per_hour': (1, 30),
     'pb_req_min_gap_s': (60, 3600),
     'pb_quiet_s': (1, 120),
+    'pb_tx_max_size_kb': (1, 16 * 1024 - 1),
+    'pb_tx_max_files': (1, 64),
+    'pb_tx_pfh_every': (4, 256),
+    'pb_tx_airtime_pct': (1, 50),
+    'pb_tx_hole_gap_s': (10, 3600),
+    'pb_tx_req_per_call_h': (1, 120),
 }
 # PACSAT list limits (getattr: an ft_cfg.py without PACSAT keys has no entries for them anyway)
 _PB_MAX_PORT = getattr(ft_cfg, 'PB_MAX_PORT', 9)
@@ -307,6 +313,52 @@ _ALL = [
       ('Gesendet wird erst, wenn auf dem Kanal so lange kein fremdes Frame zu hören war.',
        'Nothing is sent until no foreign frame was heard on the channel for this long.'),
       'int', range=_RANGES['pb_quiet_s'], unit='s', owner=_OWNER),
+    # == PACSAT server (stage 3, spec 3.6): sends, so off and only on the listed ports
+    P('ft_cfg.pb_tx_enabled', 'ft.pacsat', ('PACSAT: Dateien rundsenden', 'PACSAT: broadcast files'),
+      ('Die Dateien aus data/ft_pacsat/out/ immer wieder als PACSAT-Rundsendung senden (UI an QST-1, PID 0xBB), '
+       'nur auf den eigenen Ports, nach Ruhezeit, in kurzen Bursts und mit Luftzeit-Deckel. Ohne Baudrate am '
+       'Port wird nicht gesendet. Nur Inhalte zum Amateurfunk, nichts verschlüsseln.',
+       'Broadcast the files of data/ft_pacsat/out/ again and again as PACSAT broadcast (UI to QST-1, PID 0xBB), '
+       'only on its own ports, after a quiet time, in short bursts and with an air-time cap. A port without a '
+       'baud rate sends nothing. Amateur radio content only, nothing encrypted.'),
+      'bool', owner=_OWNER),
+    P('ft_cfg.pb_tx_ports', 'ft.pacsat', ('PACSAT: Ports zum Rundsenden', 'PACSAT: ports to broadcast on'),
+      ('Nur auf diesen Ports wird rundgesendet. Leer = auf keinem.', 'Broadcast on these ports only. Empty = none.'),
+      'list', item_type='port_id', range=(0, _PB_MAX_PORT), max_len=_PB_MAX_PORTS, owner=_OWNER),
+    P('ft_cfg.pb_tx_max_size_kb', 'ft.pacsat', ('PACSAT: größte Sendedatei', 'PACSAT: largest file to send'),
+      ('Größere Dateien im Ausgangsordner werden nicht gesendet.', 'Larger files in the out folder are not sent.'),
+      'int', range=_RANGES['pb_tx_max_size_kb'], unit='KiB', owner=_OWNER),
+    P('ft_cfg.pb_tx_max_files', 'ft.pacsat', ('PACSAT: Dateien im Umlauf', 'PACSAT: files in the rotation'),
+      ('Höchstens so viele Dateien werden abwechselnd gesendet, die ältesten zuerst.',
+       'At most this many files are sent in turn, the oldest first.'),
+      'int', range=_RANGES['pb_tx_max_files'], owner=_OWNER),
+    P('ft_cfg.pb_tx_pfh_every', 'ft.pacsat', ('PACSAT: Dateikopf wiederholen', 'PACSAT: repeat the file header'),
+      ('Der Dateikopf wird nach so vielen Stücken erneut gesendet.', 'The file header is sent again after this '
+       'many pieces.'),
+      'int', range=_RANGES['pb_tx_pfh_every'], owner=_OWNER),
+    P('ft_cfg.pb_tx_airtime_pct', 'ft.pacsat', ('PACSAT: Luftzeit höchstens', 'PACSAT: air time at most'),
+      ('Anteil der Luftzeit je Port in jeden 10 Minuten.', 'Share of the air time per port in any 10 minutes.'),
+      'int', range=_RANGES['pb_tx_airtime_pct'], unit='%', owner=_OWNER),
+    P('ft_cfg.pb_tx_hole_gap_s', 'ft.pacsat', ('PACSAT: Lücken-Abstand', 'PACSAT: hole gap'),
+      ('Ein angefordertes Byte wird höchstens einmal in dieser Zeit gesendet.',
+       'A requested byte is sent at most once in this time.'),
+      'int', range=_RANGES['pb_tx_hole_gap_s'], unit='s', owner=_OWNER),
+    P('ft_cfg.pb_tx_req_per_call_h', 'ft.pacsat', ('PACSAT: Anfragen je Rufzeichen', 'PACSAT: requests per call'),
+      ('Höchstens so viele Anfragen eines Rufzeichens je Stunde werden bedient; mehr meldet das Sicherheitssystem.',
+       'At most this many requests of one call per hour are served; more are reported to the security system.'),
+      'int', range=_RANGES['pb_tx_req_per_call_h'], owner=_OWNER),
+    P('ft_cfg.pb_tx_path', 'ft.pacsat', ('PACSAT: Digi-Pfad', 'PACSAT: digipeater path'),
+      ('Höchstens zwei Digipeater, mit Leerzeichen getrennt. Leer = ohne (schont die Digis).',
+       'At most two digipeaters, separated by spaces. Empty = none (spares the digipeaters).'),
+      'str', max_len=32, owner=_OWNER),
+    P('ft_cfg.pb_tx_dir', 'ft.pacsat', ('PACSAT: Verzeichnis-Frames', 'PACSAT: directory frames'),
+      ('Vor jedem Umlauf einer Datei einen Verzeichnis-Frame (PID 0xBD) senden, wie TNN.',
+       'Send a directory frame (PID 0xBD) before each rotation of a file, as TNN does.'),
+      'bool', owner=_OWNER),
+    P('ft_cfg.pb_tx_hours', 'ft.pacsat', ('PACSAT: Sendezeit', 'PACSAT: send window'),
+      ('Nur in diesen Stunden (Ortszeit) senden, z. B. 22-06. Leer = immer.',
+       'Send only in these hours (local time), e.g. 22-06. Empty = always.'),
+      'str', max_len=5, owner=_OWNER),
 ]
 
 # only the keys this ft_cfg.py has (older or newer file transfer code in the same tree)

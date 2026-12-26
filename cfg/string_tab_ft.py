@@ -206,6 +206,14 @@ _DE_EN = {
                             'Port numbers, separated by commas. Only there anything is sent.'),
     'ft_err_pb_req_noport': ('{}: ohne Port wird nichts nachgefordert, bitte Ports eintragen',
                              '{}: no port means no requests, please enter ports'),
+    'ft_f_pb_tx_enabled': ('PACSAT: Dateien rundsenden', 'PACSAT: broadcast files'),
+    'ft_f_pb_tx_ports': ('Ports', 'Ports'),
+    'ft_tip_pb_tx_ports': ('Port-Nummern, durch Komma getrennt. Nur dort wird gesendet; der Port braucht eine '
+                           'Baudrate.',
+                           'Port numbers, separated by commas. Only there anything is sent; the port needs a baud '
+                           'rate.'),
+    'ft_err_pb_tx_noport': ('{}: ohne Port wird nichts rundgesendet, bitte Ports eintragen',
+                            '{}: no port means no broadcast, please enter ports'),
     'ft_err_port': ('{}: ungültiger Port {}', '{}: invalid port {}'),
     'ft_err_pb_noport': ('{}: ohne Port kein Empfang, bitte Ports eintragen',
                          '{}: no port means no reception, please enter ports'),

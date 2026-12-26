@@ -4,9 +4,10 @@ PACSAT: the link of the request planner (stage 2) and the server (stage 3) to th
 Read-only on the ports except send(), and fail-closed everywhere: when anything is unknown or raises, the answer
 is "do not send" (channel busy, connected traffic waiting, frame refused).
 
-send() needs a port that can put a raw PID (0xBB/0xBD) into a UI frame: ax25Port.send_UI_frame falls back to PID F0
-(text) for a PID it does not know. A port class that sends raw PIDs sets UI_RAW_PID = True (DEV-AX25, board
-request B-0558 follow-up); without it nothing is sent and the planner counts the request as refused.
+send() needs a port that puts a raw PID (0xBB/0xBD) into a UI frame. Older ax25Port.send_UI_frame sent every PID
+outside pac_types as F0 (text); DEV-AX25 changed that together with connected_waiting() (B-0566, 1c6af9d3d). So a
+port that has connected_waiting() sends raw PIDs; one without it (or a port class that says so with
+UI_RAW_PID = True) gets nothing, and the planner/server counts the frame as refused.
 """
 import logging
 import random
@@ -16,6 +17,21 @@ from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 
 PACLEN_FALLBACK = 128
+
+
+def raw_pid_ok(port) -> bool:
+    """ the port sends a PID outside pac_types as given (B-0566) """
+    return bool(getattr(port, 'UI_RAW_PID', False)) or callable(getattr(port, 'connected_waiting', None))
+
+
+def security_report(call: str, port_id, detail: str):
+    """ a request flood of one call to the security system: kind 'flood' (spec 3.6.12), service 'pacsat' """
+    from core.security import get_security
+    try:
+        port = int(port_id)
+    except (TypeError, ValueError):
+        port = -1
+    get_security().report('pacsat', '', 'flood', port_id=port, call=str(call), detail=str(detail))
 
 
 class PortLink:
@@ -96,7 +112,7 @@ class PortLink:
     def send(self, dest: str, pid: int, info: bytes, port_id, digis=()) -> bool:
         try:
             port = self._port(port_id)
-            if port is None or not getattr(port, 'UI_RAW_PID', False):
+            if port is None or not raw_pid_ok(port):
                 log_throttled(logger, logging.WARNING, ('pacsat_tx_pid', str(port_id)),
                               f'PACSAT: port {port_id} cannot send PID 0x{pid:02X} yet, nothing sent')
                 return False

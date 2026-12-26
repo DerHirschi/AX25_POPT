@@ -160,6 +160,15 @@ Neu:
   Ruhe auf dem Kanal und nie, solange verbundene Frames warten; nie Start oder Stopp einer Rundsendung.
   Ab Werk aus; Einstellungen > Dateiübertragung > Freigabe: „PACSAT: Lücken nachfordern“ mit eigenen Ports
   (ft_cfg: pb_req_enabled, pb_req_ports, pb_req_max_per_hour, pb_req_min_gap_s, pb_req_dest, pb_quiet_s).
+- Dateiübertragung, PACSAT-Rundsendung (Stufe 3, eigener Server): PoPT sendet auf Wunsch die Dateien aus
+  data/ft_pacsat/out/ immer wieder als PACSAT-Rundsendung (UI an QST-1, PID 0xBB, mit Dateikopf samt SHA-256),
+  so dass TNN-Nutzer, PACSAT-Programme und andere PoPT sie sammeln können; auf Wunsch mit Verzeichnis-Frames wie
+  TNN. Gesendet wird nur auf den eigenen Ports, nach 5 s Ruhe, in Bursts bis MaxFrame mit Pause dazwischen, höchstens
+  20 % Luftzeit je 10 Minuten (ohne Baudrate am Port gar nicht) und, wenn eingestellt, nur in einem Zeitfenster.
+  Verbundener Verkehr geht immer vor. Lückenanforderungen werden zuerst bedient (je Rufzeichen höchstens 12 je
+  Stunde, mehr meldet das Sicherheitssystem); ein Stopp von einem Hörer wird ignoriert. Nur normale Dateien, keine
+  Links; eine geänderte Datei bekommt eine neue Datei-Nummer. Ab Werk aus; Einstellungen > Dateiübertragung >
+  Freigabe: „PACSAT: Dateien rundsenden“ mit eigenen Ports (ft_cfg: pb_tx_*).
 - AX.25: Setzt die Gegenstation eine bestehende Verbindung mit SABM zurück, schickt PoPT nach dem UA erst nur einen
   Rahmen mit Poll statt des ganzen Fensters (auf 1200 Bd vorher bis zu 13 s am Stück). Nach der ersten Quittung gilt
   wieder das normale Fenster (als DAMA-Slave ohne Poll). Kommen SABM-Bündel (SABM weniger als 30 s auseinander, ein

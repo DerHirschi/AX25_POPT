@@ -5,7 +5,7 @@
 | Status | stage 1 implemented (receiver); stages 2–4 in work (2026-12-26, user decision N181); O1–O6 answered by a TNN capture (section 9), Testwache findings PB-SPEC-1..5 worked in; KOORDINATION>FILETRANSFER-38/41/42 |
 | Version | no version field of its own; the wire format is PACSAT Broadcast Protocol version 0 (flags VV = 0). Document 2026-12-24, base `integration/2026-12-24-r53` (678a6f509) |
 | Owner | DEV-FileTransfer (PID table: DEV-AX25, security review: DEV-Security, tests: DEV-Testwache) |
-| Code | `ax25/ax25_ft/pacsat/` stage 1: `pb_frame.py` codec, `pfh.py` file header, `pb_store.py` piece store, `pb_rx.py` receiver; stage 2: `pb_req.py` request planner, `pb_link.py` link to the ports (fail-closed; sends only through a port with `UI_RAW_PID`, DEV-AX25); planned: `pb_tx.py` server. Hooks (B-0558, DEV-AX25 files): `ax25Port._rx_UI_handler` (PID 0xBB/0xBD), `ax25monitor` (`pb_monitor`); the monitor line also for the remote GUI monitor (`core/ui_port/dualport.py` `mon_pacsat`, field `pb` of the compact frame) and the CLI monitor (`cli/cliMonitorManager.py`, `pacsat_fn` = `pb_rx.monitor_text`). PID names in `PIDByte` left out: they would change the legacy codec equivalence tests of DEV-AX25 |
+| Code | `ax25/ax25_ft/pacsat/` stage 1: `pb_frame.py` codec, `pfh.py` file header, `pb_store.py` piece store, `pb_rx.py` receiver; stage 2: `pb_req.py` request planner, `pb_link.py` link to the ports (fail-closed; sends only through a port with `UI_RAW_PID`, DEV-AX25); stage 3: `pb_tx.py` server (files of `data/ft_pacsat/out/`, state `tx_state.json`), run by the same worker thread as the receiver; `pb_rx.start_service(handler)` starts that worker for a server on a channel where no PACSAT frame was heard yet (call from the core). Hooks (B-0558, DEV-AX25 files): `ax25Port._rx_UI_handler` (PID 0xBB/0xBD), `ax25monitor` (`pb_monitor`); the monitor line also for the remote GUI monitor (`core/ui_port/dualport.py` `mon_pacsat`, field `pb` of the compact frame) and the CLI monitor (`cli/cliMonitorManager.py`, `pacsat_fn` = `pb_rx.monitor_text`). PID names in `PIDByte` left out: they would change the legacy codec equivalence tests of DEV-AX25 |
 | Layer | AX.25 UI frames, PID 0xBB (file frames, requests) and 0xBD (directory frames), destination QST-1 for broadcasts |
 | Tests | `tests/test_ft_pacsat.py` (developer tests, 2.7 vectors, TNN capture replay), `tests/test_ft_pacsat_sec.py` (Security review: hunt tests and their fixes); independent protocol tests by DEV-Testwache from this document (section 10, `tests/test_proto_pacsat_*.py`, bound by `tests/pacsat_spec_adapter.py`) |
 | Sources | Price/Ward: *PACSAT Broadcast Protocol*, ARRL/TAPR CNC 1990 (`AGENTS/spezifikationen/volltext/PacSatBroadcast_CNC1990.txt`, scan of the TAPR PDF for the bit diagrams); Ward/Price: *Pacsat File Header Definition*, CNC 1990 (TAPR, `files.tapr.org/meetings/CNC_1990/`); Price/Ward: *PACSAT Data Specification Standards*, CNC 1990 (TAPR); TNN 1.79 handbook, Anhang E (operation only); PB ground program user manual rev. 0.03 (1992, public archive) for operating hints. No foreign source code was read. |
@@ -561,7 +561,8 @@ Contract names for the adapter (`tests/pacsat_spec_adapter.py` BINDINGS), stage 
 `crc16`, `decode_broadcast`, `encode_broadcast`, `classify`, `decode_request`, `encode_request` in `pb_frame`;
 `pfh_fields` in `pfh` (contract `parse_pfh`: None or a dict, `header_sum_ok` a flag, name/ext raw bytes);
 `config_defaults`, `make_receiver` in `pb_rx`. Stage 2: `requests` = `pb_req.RequestPlanner` (the gate; the request
-tests use `make_receiver` with `pb_req_*` keys, the receiver drives the planner). In the contract the quiet time of a
+tests use `make_receiver` with `pb_req_*` keys, the receiver drives the planner). Stage 3: `make_server` =
+`pb_tx.make_server`. In the contract the quiet time of a
 port is measured from the frames fed (any PID, not of our own call).
 
 ## 11. Configuration (all off)
@@ -582,7 +583,12 @@ Stage 1: `pb_rx_enabled` (off), `pb_monitor` (off), `pb_rx_ports` ([]), `pb_rx_a
 `pb_quiet_s` (5, 1–120), `pb_req_dest` ([] – ft_cfg stores entries `SERVER=DEST`, the receiver gets a dict); internal
 (tests only): `pb_req_idle_s` (120), `pb_req_delay_min`/`max` (10/60), `pb_req_min_hole` (32),
 `pb_req_server_seen_min` (10). Counters of stage 2: `req_sent`, `req_refused` (the port did not take the frame; the
-gap applies), `req_suppressed`, `req_cancel_piece`, `req_hour_limit`. Planned, stage 3: `pb_tx_enabled` (off), `pb_tx_ports` ([]), `pb_tx_max_size` (2 MiB), `pb_tx_pfh_every` (32),
+gap applies), `req_suppressed`, `req_cancel_piece`, `req_hour_limit`. Stage 3, in ft_cfg (sizes in KiB: `pb_tx_max_size_kb` → `pb_tx_max_size`): `pb_tx_enabled` (off), `pb_tx_ports` ([]), `pb_tx_max_size` (2 MiB), `pb_tx_pfh_every` (32),
 `pb_quiet_s` (5), `pb_tx_airtime_pct` (20), `pb_tx_hole_gap_s` (60), `pb_tx_req_per_call_h` (12), `pb_tx_path` (''), `pb_tx_dir` (off),
-`pb_tx_hours` (''), `pb_tx_max_files` (16). Requests and the server need their switch **and** the port in their own
+`pb_tx_hours` (''), `pb_tx_max_files` (16, 1–64); ranges: `pb_tx_pfh_every` 4–256, `pb_tx_airtime_pct` 1–50,
+`pb_tx_hole_gap_s` 10–3600, `pb_tx_req_per_call_h` 1–120, `pb_tx_path` at most 2 calls. Counters of stage 3:
+`tx_frames`, `tx_dir`, `tx_airtime`, `tx_no_baud`, `tx_refused`, `tx_not_regular`, `tx_too_large`, `dir_too_big`,
+`req_holes`, `req_start`, `req_stop_ignored`, `req_unknown`, `req_flood`, `req_bad`, `req_outside_window`, `dir_req`.
+The flood report goes to `get_security().report('pacsat', '', 'flood', port_id, call=…, detail='pacsat_req')`.
+Requests and the server need their switch **and** the port in their own
 port list; a port without a known baud rate (`parm_baud`) never broadcasts.

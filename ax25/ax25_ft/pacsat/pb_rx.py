@@ -26,6 +26,7 @@ import time
 from ax25.ax25_ft.pacsat import pb_frame, pfh as pfh_mod
 from ax25.ax25_ft.pacsat.pb_req import REQ_DEFAULTS, RequestPlanner
 from ax25.ax25_ft.pacsat.pb_store import MAX_INTERVALS, PartStore, key_name
+from ax25.ax25_ft.pacsat.pb_tx import TX_DEFAULTS
 from cfg.constant import CFG_data_path
 from cfg.ft_cfg import base_call
 from cfg.log_helpers import log_throttled
@@ -64,19 +65,19 @@ RX_DEFAULTS = dict(
     pfh_max=pfh_mod.PFH_MAX, pb_max_intervals=MAX_INTERVALS,
 )
 RX_DEFAULTS.update(REQ_DEFAULTS)    # stage 2 (3.5), off
-# stage 3 (not used yet; listed so the section is complete, spec section 11)
-PLANNED_DEFAULTS = dict(
-    pb_tx_enabled=False, pb_tx_ports=[], pb_tx_max_size=2 * MIB, pb_tx_pfh_every=32,
-    pb_tx_airtime_pct=20, pb_tx_hole_gap_s=60, pb_tx_req_per_call_h=12, pb_tx_path='', pb_tx_dir=False,
-    pb_tx_hours='', pb_tx_max_files=16,
-)
+# stage 3, the server (pb_tx): its keys complete the section (spec section 11)
+PLANNED_DEFAULTS = {key: value for key, value in TX_DEFAULTS.items() if key not in RX_DEFAULTS}
 REQ_CFG_KEYS = ('pb_req_enabled', 'pb_req_ports', 'pb_req_max_per_hour', 'pb_req_min_gap_s', 'pb_quiet_s')
 
 
 def config_defaults() -> dict:
     """ the effective configuration from the shipped ft_cfg, plus the planned stage 2/3 keys """
     from cfg.ft_cfg import getNew_ft_cfg
-    return dict(PLANNED_DEFAULTS, **effective_cfg(getNew_ft_cfg()))
+    from ax25.ax25_ft.pacsat import pb_tx
+    out = dict(PLANNED_DEFAULTS)
+    out.update(pb_tx.effective_cfg(getNew_ft_cfg()))
+    out.update(effective_cfg(getNew_ft_cfg()))
+    return out
 
 
 def effective_cfg(ft_cfg: dict) -> dict:
@@ -644,6 +645,23 @@ def receiver() -> PacsatReceiver:
         return _RX
 
 
+_SRV = None
+
+
+def server():
+    """ the PACSAT server of this process (stage 3; it sends only with pb_tx_enabled), built in the worker """
+    global _SRV
+    with _RX_LOCK:
+        if _SRV is None:
+            from ax25.ax25_ft.pacsat.pb_link import PortLink, security_report
+            from ax25.ax25_ft.pacsat.pb_tx import PacsatServer
+            from ax25.ax25_ports.telnet.own_calls import own_station_calls
+            handler = _HANDLER()
+            _SRV = PacsatServer(link=PortLink(handler) if handler is not None else None,
+                                own_calls=own_station_calls, report=security_report)
+        return _SRV
+
+
 def _no_handler():
     return None
 
@@ -669,8 +687,9 @@ class RxWorker:
     files, JSON states and received files happen in this one worker thread, never in a port's receive thread.
     """
 
-    def __init__(self, rx_fn=receiver, start: bool = True, maxsize: int = QUEUE_MAX):
+    def __init__(self, rx_fn=receiver, start: bool = True, maxsize: int = QUEUE_MAX, srv_fn=None):
         self._rx_fn = rx_fn
+        self._srv_fn = srv_fn           # the server of stage 3 (rx_worker: pb_tx server), None in tests
         self.queue = queue.Queue(maxsize=maxsize)
         self.dropped = 0
         self._thread = None
@@ -699,17 +718,26 @@ class RxWorker:
             rx = self._rx_fn()
             if item is None:
                 rx.housekeeping()
-                return False
-            rx.on_frame(*item)
+            else:
+                rx.on_frame(*item)
         except Exception as ex:
             log_throttled(logger, logging.ERROR, ('pacsat_rx',), f'PACSAT: receive error: {ex!r}', exc_info=True)
+        if self._srv_fn is not None:
+            try:
+                srv = self._srv_fn()
+                if item is not None:
+                    srv.on_frame(*item)
+                srv.housekeeping()          # also while frames come: bursts must not wait for a silent channel
+            except Exception as ex:
+                log_throttled(logger, logging.ERROR, ('pacsat_tx',), f'PACSAT: server error: {ex!r}', exc_info=True)
         return item is not None
 
     @staticmethod
     def _tick_s() -> float:
         try:
             from ax25.ax25_ft.ft_rx_guard import load_ft_cfg
-            return REQ_TICK_S if load_ft_cfg().get('pb_req_enabled') else IDLE_TICK_S
+            cfg = load_ft_cfg()
+            return REQ_TICK_S if cfg.get('pb_req_enabled') or cfg.get('pb_tx_enabled') else IDLE_TICK_S
         except Exception:  # noqa: BLE001 - config not readable: the slow tick (housekeeping only)
             return IDLE_TICK_S
 
@@ -725,8 +753,25 @@ def rx_worker() -> RxWorker:
     global _WORKER
     with _RX_LOCK:
         if _WORKER is None:
-            _WORKER = RxWorker()
+            _WORKER = RxWorker(srv_fn=server)
         return _WORKER
+
+
+def start_service(popt_handler) -> bool:
+    """ for the core (once at the start and then now and again, e.g. from its tasker): starts the worker when any
+        PACSAT switch is on, so a server also broadcasts on a channel where no PACSAT frame was heard yet.
+        Cheap and idempotent; never raises. True if the worker runs. """
+    try:
+        from ax25.ax25_ft.ft_rx_guard import load_ft_cfg
+        cfg = load_ft_cfg()
+        if not (cfg.get('pb_rx_enabled') or cfg.get('pb_tx_enabled')):
+            return _WORKER is not None
+        _remember_handler(popt_handler)
+        rx_worker()
+        return True
+    except Exception as ex:
+        log_throttled(logger, logging.ERROR, ('pacsat_start',), f'PACSAT: start failed: {ex!r}', exc_info=True)
+        return False
 
 
 def frame_pid(conf: dict) -> int:
@@ -744,7 +789,8 @@ def ui_rx(popt_handler, port_id, conf: dict) -> bool:
         if pid not in pb_frame.PIDS:
             return False
         from ax25.ax25_ft.ft_rx_guard import load_ft_cfg
-        if not load_ft_cfg().get('pb_rx_enabled'):
+        cfg = load_ft_cfg()
+        if not cfg.get('pb_rx_enabled') and not cfg.get('pb_tx_enabled'):
             return False
         _remember_handler(popt_handler)
         rx_worker().offer((port_id, str(conf.get('from_call_str', '')), str(conf.get('to_call_str', '')), pid,

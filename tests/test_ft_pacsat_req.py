@@ -61,6 +61,12 @@ class PortLinkTest(unittest.TestCase):
         self.assertTrue(self.link(port).send('MD2ABC', 0xBB, b'\x12', '0'))
         self.assertEqual(port.sent, [dict(own_call='MD1XYZ', add_str='MD2ABC', text=b'\x12', pid=0xBB)])
 
+    def test_raw_pid_by_connected_waiting(self):
+        port = _Port(raw=False)
+        port.connected_waiting = lambda: False      # B-0566: both came in one commit of DEV-AX25
+        self.assertTrue(self.link(port).send('MD2ABC', 0xBB, b'\x12', '0'))
+        self.assertEqual(len(port.sent), 1)
+
     def test_no_raw_pid_nothing_sent(self):
         port = _Port(raw=False)
         self.assertFalse(self.link(port).send('MD2ABC', 0xBB, b'\x12', '0'))
