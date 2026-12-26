@@ -21,10 +21,12 @@ it is done); poll() asks the open requests again without waiting, every POLL_S u
 every EVENT_FALLBACK_S (the event asks at once). Without an owner (or a client without query_async) as before.
 """
 import time
+from collections.abc import Mapping
 from types import SimpleNamespace
 
 from cfg.logger_config import logger
 from core.statistics.types import (Condition, Entity, Event, Kpi, Query, Series, SeriesSet, Snapshot, Table)
+from core.ui_port.plain import thaw
 from gui.guiMain.ui_query_cache import QueryCache
 
 POLL_S = 0.1            # open requests asked again at most this often (a cache read in the core)
@@ -260,6 +262,7 @@ class FacadeHub:
         if entry is None:
             return                      # closed meanwhile
         gave_up = self._clock() - entry[4] > PENDING_MAX_S
+        answer = thaw(answer) if isinstance(answer, Mapping) else answer    # frozen answer like a dict (GUI-2>GUI-48)
         pending = ok and isinstance(answer, dict) and bool(answer.get('pending')) and not gave_up
         value = from_plain(entry[0], answer.get('value')) if ok and isinstance(answer, dict) else None
         if pending:

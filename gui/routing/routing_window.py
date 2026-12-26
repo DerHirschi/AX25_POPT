@@ -21,10 +21,12 @@ when all of them have ended (all_dead()). No own GC.
 """
 import time
 import tkinter as tk
+from collections.abc import Mapping
 from tkinter import ttk, messagebox
 
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
+from core.ui_port.plain import thaw
 from fnc.str_fnc import get_strTab
 from gui.guiToplevelBase import set_popt_icon
 from core.routing.debug_const import DEBUG_LIMITS, DEBUG_SWITCHES
@@ -286,8 +288,9 @@ class RoutingWindow:
     def _frames_done(self, ok, _error, value):
         """ Tk thread: new frames to the monitor; more waiting in the core: asked again at the next tick """
         self._frames_ticket = 0
-        if self._quit or not ok or not isinstance(value, dict):
+        if self._quit or not ok or not isinstance(value, Mapping):
             return
+        value = thaw(value)             # a frozen answer (MappingProxyType) counts like a dict (GUI-2>GUI-48)
         try:
             self.monitor.feed(self._as_frames(value), decode=self.visible_tab() is self.monitor)
         except tk.TclError:
@@ -299,8 +302,9 @@ class RoutingWindow:
 
     @staticmethod
     def _as_snapshot(snap):
-        if not isinstance(snap, dict):
+        if not isinstance(snap, Mapping):
             return None
+        snap = thaw(snap)               # own copy: a frozen snapshot is read, never written (GUI-2>GUI-48)
         snap['parts'] = frozenset(snap.get('parts') or ())
         return snap
 

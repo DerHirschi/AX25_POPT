@@ -7,6 +7,7 @@ import unittest
 from unittest import mock
 
 from gui.guiMain import ui_access
+from core.ui_port.plain import freeze
 from gui.plots.statistic import facade_hub as fh
 
 KIND = 'route_detail'           # plain in from_plain: the value as the core sends it
@@ -126,6 +127,13 @@ class TestCachedAsync(unittest.TestCase):
         self.assertEqual(self.client.cancelled, [1])
         self.client.answer(0, {'n': 4})
         self.assertEqual(self.got, [])
+
+    def test_frozen_answer_like_a_dict(self):
+        """ GUI-2>GUI-48: a frozen answer (MappingProxyType) gives its value, not None """
+        self.ask(days=3)
+        self.client.sent[0][2](True, '', freeze({'value': {'n': 5}, 'pending': False}))
+        self.assertEqual(self.got, [{'n': 5}])
+        self.assertFalse(self.hub.has_open())
 
     def test_big_view_waits_here_not_in_the_tk_thread(self):
         """ more requests than the client's open places (smoke: 'too many open queries', then 12 waits): at most

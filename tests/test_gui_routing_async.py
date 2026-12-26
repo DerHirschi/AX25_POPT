@@ -6,6 +6,7 @@ import unittest
 from types import SimpleNamespace
 from unittest import mock
 
+from core.ui_port.plain import freeze
 from gui.routing import routing_window as rw
 
 
@@ -107,6 +108,17 @@ class TestRoutingAsync(unittest.TestCase):
         self.win.tasker()
         self.answer('routing.snapshot', None, ok=False)
         self.assertEqual(self.win._snap_ticket, 0)
+
+    def test_frozen_answers_like_dicts(self):
+        """ GUI-2>GUI-48: a frozen answer (MappingProxyType, tuples) is shown, never written into """
+        self.win.tasker()
+        frozen = freeze(dict(SNAP))
+        self.answer('routing.snapshot', frozen)
+        self.assertEqual(len(self.tab.shown), 1)
+        self.assertEqual(self.tab.shown[0]['parts'], frozenset({'status', 'nodes'}))
+        self.assertEqual(list(frozen['parts']), ['status', 'nodes'])       # the answer itself untouched
+        self.answer('routing.frames', freeze({'entries': [FRAME], 'seq': 8, 'more': False}))
+        self.assertEqual(self.win.monitor.fed, [([(8, 1.0, 'RX', 'MD2ABC', 1, b'\x00')], False)])
 
     def test_close_cancels_and_drops_late_answers(self):
         self.win.tasker()
