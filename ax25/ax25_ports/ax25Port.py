@@ -1874,7 +1874,7 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
         """ Primary: L2 processing of the frames other members received """
         queue = self._group_rx_queue
         while queue:
-            self.rx_handler(queue.popleft())
+            self._rx_guarded(self.rx_handler, queue.popleft(), 'group')     # CORE-114 as the RX path
 
     ###################################################
     # TX Stuff
