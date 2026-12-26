@@ -358,10 +358,16 @@ Before N169 one field, `auth_password` (clear text), was the PRP login password 
   against `auth_password`. SYS goes on unchanged; PRP goes on with the same password as long as the two were never
   changed apart, otherwise the old PRP takes the SYS password. A known state: no gap, no open login. The older
   version drops `prp_pw_sha256` when it saves the UserDB (it keeps only the fields it knows), so updating again
-  migrates such an entry once more from `auth_password` - except a base call whose PRP password was removed since
-  N169 (R68, SECURITY>KOORDINATION-405): the file `UserDB.json.prp_revoked` next to the UserDB (owner only, calls
-  only, never a password or hash; an older PoPT does not touch it) keeps those calls, the migration leaves them
-  without a PRP password and a WARNING names them. Setting a PRP password again takes the call off the list.
+  migrates such an entry once more from `auth_password`. The file `UserDB.json.prp_keep` next to the UserDB (R68;
+  owner only like the UserDB; an older PoPT does not touch it; never a clear-text password) changes that for two
+  cases:
+  - `revoked`: base calls whose PRP password was removed since N169 (SECURITY>KOORDINATION-405). The migration
+    leaves them without a PRP password and a WARNING names them. Setting a PRP password again takes the call off.
+  - `own`: base calls with an own PRP password (not the SYS one), with its H and H(SYS) of that time (DEV-PRP F1).
+    If the SYS password is still the same, the migration restores the own PRP secret (WARNING, saved at once). If
+    the older version changed the password, the new one wins: PRP takes the SYS password again, with a WARNING
+    to set an own one with `--for prp`. H is as secret as the PRP password: the same protection as the UserDB.
+  At load the file follows the entries (an own PRP password set by an R68 build before this file is picked up).
 - **Removing one of the two** (R68, S6): after the migration PRP and SYS are the same password in two fields;
   removing one leaves the other. The console (`--clear`) says "the other password is still set" and, when both
   were the same password, names the command that removes the other one too; the rights tab says so and, for the

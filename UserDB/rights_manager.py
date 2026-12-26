@@ -987,12 +987,14 @@ class PRPRightsManager:
         self.set_auth_password(call_str, password)
         if self._clear_ssid_field(call_str, 'auth_password'):
             _save_change(self._user_db, revoke=True)
+        self._keep_sync(call_str)
         _audit_password('sys_pw_set', call_str, by)
         return ''
 
     def clear_sys_login_password(self, call_str: str, by: str = 'local'):
         """ N169: the SYS password off on the base call and every SSID entry of it (no SYS login); PRP stays """
         if self._clear_field(call_str, 'auth_password'):
+            self._keep_sync(self._base_call(call_str))
             logger.info(f"PoPT Rights: SYS password of {call_str} removed")
             _audit_password('sys_pw_removed', self._base_call(call_str), by)
 
@@ -1019,7 +1021,7 @@ class PRPRightsManager:
         replaced = self._clear_ssid_field(call_str, PRP_SECRET_FIELD) or replaced
         # a replaced secret revokes the old one: at once (SECURITY>USERDB-21); a first one: background
         _save_change(self._user_db, revoke=replaced)
-        self._note_revoked(call_str, False)
+        self._keep_sync(call_str)
         logger.info(f"PoPT Rights: PRP password of {call_str} set")
         _audit_password('prp_pw_set', call_str, by)
         return ''
@@ -1042,6 +1044,16 @@ class PRPRightsManager:
                 note(base, revoked)
             except Exception as ex:     # noqa: BLE001 - the password change itself is saved
                 logger.warning(f"PoPT Rights: list of removed PRP passwords not updated ({type(ex).__name__})")
+
+    def _keep_sync(self, base: str):
+        """ R68 (DEV-PRP F1): an own PRP password (not the SYS one) is kept apart with H(SYS) of now, so a downgrade
+        and upgrade gives it back instead of migrating the SYS password over it """
+        sync = getattr(self._user_db, 'prp_keep_sync', None)
+        if callable(sync):
+            try:
+                sync([base])
+            except Exception as ex:     # noqa: BLE001 - the password change itself is saved
+                logger.warning(f"PoPT Rights: kept PRP password not updated ({type(ex).__name__})")
 
     def prp_same_as_sys(self, call_str: str) -> bool:
         """ R68 (SECURITY>KOORDINATION-405 S6): the PRP password of the base call is its SYS password (left so by

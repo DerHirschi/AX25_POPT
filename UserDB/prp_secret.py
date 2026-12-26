@@ -66,13 +66,59 @@ def legacy_keys(raw) -> set:
     return {k for k, v in raw.items() if v is not None and not (isinstance(v, dict) and PRP_SECRET_FIELD in v)}
 
 
+def sys_hex_of(entry) -> str:
+    """ hex of H(SYS password) of entry, '' without one """
+    password = getattr(entry, SYS_PW_FIELD, None) if entry is not None else None
+    return prp_hash_hex(password) if password and isinstance(password, str) else ''
+
+
+def keep_record(entry):
+    """ R68 (DEV-PRP F1): what UserDB.json.prp_keep holds for a base entry with an own PRP password - {'h': its
+    PRP secret, 's': H(SYS) at that time} - or None when it has none or it is the SYS password (a migration gives
+    the same again) """
+    secret = getattr(entry, PRP_SECRET_FIELD, None) if entry is not None else None
+    if secret_bytes(secret) is None:
+        return None
+    secret = secret.strip().lower()
+    sys_hex = sys_hex_of(entry)
+    if sys_hex and hmac.compare_digest(secret, sys_hex):
+        return None
+    return {'h': secret, 's': sys_hex}
+
+
+def restore_own(db, only, own) -> tuple:
+    """ R68 (DEV-PRP F1): before migrate - a base entry from only (no prp_pw_sha256 in its file: an older PoPT
+    dropped it) that had an own PRP password (own[key] = keep_record) gets it back if its SYS password is still
+    the one of that time; else the older version changed the password, the migration takes the new one (stale).
+    -> (restored keys, stale keys), sorted """
+    restored, stale = [], []
+    if not isinstance(db, dict) or not isinstance(own, dict):
+        return restored, stale
+    for key in sorted(str(k) for k in (only or ())):
+        entry = db.get(key)
+        rec = own.get(key)
+        if entry is None or not isinstance(rec, dict) or base_of(key) != key:
+            continue
+        if getattr(entry, PRP_SECRET_FIELD, None):
+            continue
+        h, s = rec.get('h'), rec.get('s')
+        if secret_bytes(h) is None or not isinstance(s, str):
+            continue
+        if hmac.compare_digest(sys_hex_of(entry), s):
+            setattr(entry, PRP_SECRET_FIELD, h.strip().lower())
+            restored.append(key)
+        else:
+            stale.append(key)
+    return restored, stale
+
+
 def migrate(db, only=None, revoked=()) -> list:
     """ once at load: every entry with a SYS/PRP password from before N169 and no PRP secret gets
     H(auth_password); auth_password keeps its value (the SYS password from now on). -> migrated keys, sorted.
     only: the keys from before N169 (legacy_keys of the file) - an entry saved since N169 is never touched, so a
     removed PRP password stays removed and a SYS password set later never becomes a PRP secret (KOORDINATION>
     RECHTE-49). An entry that has a PRP secret (also an unreadable one) is not touched again.
-    revoked: base calls whose PRP password was removed after N169 (UserDB.json.prp_revoked): an older PoPT in
+    revoked: base calls whose PRP password was removed after N169 (UserDB.json.prp_keep): an older PoPT in
     between drops prp_pw_sha256 on its save, the entry looks legacy again - it is never migrated again (R68,
     SECURITY>KOORDINATION-405 KANN) """
     done = []

@@ -6,7 +6,9 @@ same password in two fields; removing one leaves the other.
     or offer the removal of both
   * secret_bytes takes H of the empty password as no PRP password
   * a PRP password removed since N169 never comes back by a downgrade and upgrade (an older PoPT drops
-    prp_pw_sha256 on its save, the entry looks legacy again): UserDB.json.prp_revoked keeps the base calls
+    prp_pw_sha256 on its save, the entry looks legacy again): UserDB.json.prp_keep keeps the base calls
+  * an own PRP password set since N169 comes back after a downgrade and upgrade while the SYS password is unchanged
+    (DEV-PRP F1); a SYS password changed by the older version wins, with a WARNING
 
 Example values only: calls MD<n>xxx, invented passwords.
 """
@@ -115,10 +117,10 @@ class TestDowngradeUpgrade(_RealDb):
         self.assertEqual(udb.db['MD2XYZ'].prp_pw_sha256, _hex(PW))                 # N169 migration
         _manager(udb).clear_prp_password('MD2XYZ')
         udb.save_data()
-        from UserDB.UserDBmain import CFG_prp_revoked_json, load_prp_revoked
-        self.assertEqual(load_prp_revoked(), {'MD2XYZ'})
-        self.assertEqual(os.stat(CFG_prp_revoked_json).st_mode & 0o777, 0o600)
-        with open(CFG_prp_revoked_json) as f:
+        from UserDB.UserDBmain import CFG_prp_keep_json, load_prp_keep
+        self.assertEqual(load_prp_keep()[0], {'MD2XYZ'})
+        self.assertEqual(os.stat(CFG_prp_keep_json).st_mode & 0o777, 0o600)
+        with open(CFG_prp_keep_json) as f:
             self.assertNotIn(PW, f.read())
         self._downgrade()
         self.sec.audit.reset_mock()
@@ -136,14 +138,13 @@ class TestDowngradeUpgrade(_RealDb):
         rights = _manager(udb)
         rights.clear_prp_password('MD2XYZ')
         self.assertEqual(rights.set_prp_password('MD2XYZ', OTHER), '')
-        from UserDB.UserDBmain import CFG_prp_revoked_json, load_prp_revoked
-        self.assertEqual(load_prp_revoked(), set())
-        self.assertFalse(os.path.exists(CFG_prp_revoked_json))
+        from UserDB.UserDBmain import CFG_prp_keep_json, load_prp_keep
+        self.assertEqual(load_prp_keep()[0], set())
         udb.save_data()
         self._downgrade()
         udb = self._load()
-        # the documented way back: an older PoPT checks PRP against the SYS password, so does the migration again
-        self.assertEqual(udb.db['MD2XYZ'].prp_pw_sha256, _hex(PW))
+        # DEV-PRP F1: the own PRP password comes back (SYS unchanged), not H(SYS)
+        self.assertEqual(udb.db['MD2XYZ'].prp_pw_sha256, _hex(OTHER))
 
     def test_other_calls_still_migrated(self):
         self._write({'MD2XYZ': {'call_str': 'MD2XYZ', 'Call': 'MD2XYZ', 'auth_password': PW},
@@ -157,11 +158,11 @@ class TestDowngradeUpgrade(_RealDb):
         self.assertEqual(udb.db['MD3ABC'].prp_pw_sha256, _hex(OTHER))
 
     def test_broken_list_warns(self):
-        from UserDB.UserDBmain import CFG_prp_revoked_json, load_prp_revoked
-        with open(CFG_prp_revoked_json, 'w') as f:
+        from UserDB.UserDBmain import CFG_prp_keep_json, load_prp_keep
+        with open(CFG_prp_keep_json, 'w') as f:
             f.write('{broken')
         with self.assertLogs('PoPT', level='WARNING') as cm:
-            self.assertEqual(load_prp_revoked(), set())
+            self.assertEqual(load_prp_keep(), (set(), {}))
         self.assertTrue(any('not readable' in line for line in cm.output))
 
     def test_access_says_same(self):
@@ -172,6 +173,95 @@ class TestDowngradeUpgrade(_RealDb):
         self.assertTrue(rights.prp_same_as_sys('MD2XYZ-7'))                        # the base call's
         self.assertEqual(rights.set_prp_password('MD2XYZ', OTHER), '')
         self.assertFalse(rights.prp_same_as_sys('MD2XYZ'))
+
+
+class TestOwnPrpOverDowngradeF1(_RealDb):
+    """ DEV-PRP F1 (PRP_MISCHBETRIEB_R67 §3): an own PRP password set in R67 survives an older PoPT in between """
+
+    def _own(self):
+        self._write({'MD2XYZ': {'call_str': 'MD2XYZ', 'Call': 'MD2XYZ', 'auth_password': PW}})
+        udb = self._load()
+        self.assertEqual(_manager(udb).set_prp_password('MD2XYZ', OTHER), '')
+        udb.save_data()
+        return udb
+
+    def test_restored_with_sys_unchanged(self):
+        self._own()
+        from UserDB.UserDBmain import CFG_prp_keep_json, load_prp_keep
+        self.assertEqual(load_prp_keep()[1], {'MD2XYZ': {'h': _hex(OTHER), 's': _hex(PW)}})
+        self.assertEqual(os.stat(CFG_prp_keep_json).st_mode & 0o777, 0o600)
+        with open(CFG_prp_keep_json) as f:
+            text = f.read()
+        self.assertNotIn(PW, text)
+        self.assertNotIn(OTHER, text)
+        self._downgrade()
+        self.sec.audit.reset_mock()
+        with self.assertLogs('PoPT', level='WARNING') as cm:
+            udb = self._load()
+        self.assertEqual(udb.db['MD2XYZ'].prp_pw_sha256, _hex(OTHER))
+        self.assertEqual(udb.db['MD2XYZ'].auth_password, PW)
+        self.assertEqual(self._disk()['MD2XYZ']['prp_pw_sha256'], _hex(OTHER))      # saved at once
+        self.assertEqual(self._migrations(), [])
+        self.assertTrue(any('own PRP password' in line and 'restored' in line for line in cm.output), cm.output)
+
+    def test_sys_changed_in_old_version_wins(self):
+        self._own()
+        self._downgrade()
+        data = self._disk()
+        data['MD2XYZ']['auth_password'] = 'Neu-im-Alten-3'          # the older PoPT changed the one password
+        self._write(data)
+        with self.assertLogs('PoPT', level='WARNING') as cm:
+            udb = self._load()
+        self.assertEqual(udb.db['MD2XYZ'].prp_pw_sha256, _hex('Neu-im-Alten-3'))
+        self.assertTrue(any('was changed by an older PoPT' in line for line in cm.output), cm.output)
+        from UserDB.UserDBmain import load_prp_keep
+        self.assertEqual(load_prp_keep()[1], {})                     # now the same password: nothing kept
+
+    def test_sys_change_in_r67_follows(self):
+        udb = self._own()
+        self.assertEqual(_manager(udb).set_sys_login_password('MD2XYZ', 'Neues-SYS-4'), '')
+        udb.save_data()
+        from UserDB.UserDBmain import load_prp_keep
+        self.assertEqual(load_prp_keep()[1]['MD2XYZ']['s'], _hex('Neues-SYS-4'))
+        self._downgrade()
+        udb = self._load()
+        self.assertEqual(udb.db['MD2XYZ'].prp_pw_sha256, _hex(OTHER))
+
+    def test_sys_removed_in_r67_still_restored(self):
+        udb = self._own()
+        _manager(udb).clear_sys_login_password('MD2XYZ')
+        udb.save_data()
+        self._downgrade()
+        udb = self._load()
+        self.assertEqual(udb.db['MD2XYZ'].prp_pw_sha256, _hex(OTHER))
+        self.assertFalse(udb.db['MD2XYZ'].auth_password)
+
+    def test_own_set_before_this_file_is_picked_up_at_load(self):
+        """ an entry with an own PRP password saved by a build without prp_keep: the next start keeps it """
+        self._write({'MD2XYZ': {'call_str': 'MD2XYZ', 'Call': 'MD2XYZ', 'auth_password': PW,
+                                'prp_pw_sha256': _hex(OTHER)}})
+        self._load()
+        from UserDB.UserDBmain import load_prp_keep
+        self.assertIn('MD2XYZ', load_prp_keep()[1])
+        self._downgrade()
+        udb = self._load()
+        self.assertEqual(udb.db['MD2XYZ'].prp_pw_sha256, _hex(OTHER))
+
+    def test_same_password_not_kept(self):
+        self._write({'MD2XYZ': {'call_str': 'MD2XYZ', 'Call': 'MD2XYZ', 'auth_password': PW}})
+        self._load()
+        from UserDB.UserDBmain import CFG_prp_keep_json
+        self.assertFalse(os.path.exists(CFG_prp_keep_json))
+
+    def test_removed_after_own_stays_removed(self):
+        udb = self._own()
+        _manager(udb).clear_prp_password('MD2XYZ')
+        udb.save_data()
+        from UserDB.UserDBmain import load_prp_keep
+        self.assertEqual(load_prp_keep(), ({'MD2XYZ'}, {}))
+        self._downgrade()
+        udb = self._load()
+        self.assertIsNone(getattr(udb.db['MD2XYZ'], 'prp_pw_sha256', None))
 
 
 class TestConsoleNote(_RealDb):
