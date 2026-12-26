@@ -145,5 +145,87 @@ class Receive(unittest.TestCase):
         self.assertEqual(len(self.box.pending()), 1)
 
 
+
+def one_part(n, name=None):
+    """ a small file of one part (each its own name and content) """
+    return sevenplus.encode(bytes((n * 31 + i) % 256 for i in range(600)), name or f'f{n}.bin')[0]
+
+
+class Share(unittest.TestCase):
+    """ SECURITY>KOORDINATION-417 (R69): bulletin files from the whole network have a share of their own - spool,
+        folder, files a day, repairs - so a flood of them never stops the PN files to this station """
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.root = os.path.join(self.tmp, 'files')
+        self.box = rx.SevenPlusInbox(self.root, lambda: ['MD1ABC'], unzip_on=lambda: False,
+                                     clock=lambda: 1_800_000_000.0, worker=False)
+        p = mock.patch.object(rx, 'BBS_LOG')
+        p.start()
+        self.addCleanup(p.stop)
+
+    def bulletin(self, n):
+        self.box.offer(dict(message_type='B', sender=f'MD{n % 9}X{n:02d}', receiver='HAMNET', bid_mid=f'{n}_B',
+                            msg=one_part(n)))
+
+    def pn(self, n):
+        self.box.offer(dict(message_type='P', sender='MD2XYZ', receiver='MD1ABC', bid_mid=f'{n}_P',
+                            msg=one_part(n, f'pn{n}.bin')))
+
+    def names(self):
+        return sorted(e['name'] for e in self.box.files())
+
+    def test_flood_of_bulletin_files_leaves_room_for_pn(self):
+        with mock.patch.object(rx, 'INDEX_MAX', 4), mock.patch.object(rx, 'BL_INDEX_MAX', 2, create=True):
+            for n in range(4):                          # senders change: the limits per sender do not help
+                self.bulletin(n)
+            self.box.process()
+            self.pn(50)
+            self.box.process()
+        self.assertEqual(self.names(), ['f0.bin', 'f1.bin', 'pn50.bin'])
+
+    def test_bytes_share_of_the_folder(self):
+        with mock.patch.object(rx, 'BL_MAX_STORED', 1000, create=True):
+            self.bulletin(1)
+            self.bulletin(2)
+            self.pn(51)
+            self.box.process()
+        self.assertEqual(self.names(), ['f1.bin', 'pn51.bin'])
+
+    def test_a_file_the_sysop_removed_frees_the_share(self):
+        with mock.patch.object(rx, 'BL_INDEX_MAX', 1, create=True):
+            self.bulletin(1)
+            self.box.process()
+            os.remove(os.path.join(self.root, 'f1.bin'))
+            self.bulletin(2)
+            self.box.process()
+        self.assertIn('f2.bin', self.names())
+
+    def test_files_a_day_share(self):
+        with mock.patch.object(rx, 'FILES_PER_DAY', 4), mock.patch.object(rx, 'BL_FILES_PER_DAY', 2, create=True):
+            for n in range(4):
+                self.bulletin(n)
+            self.pn(52)
+            self.box.process()
+        self.assertEqual(self.names(), ['f0.bin', 'f1.bin', 'pn52.bin'])
+
+    def test_spool_of_their_own_and_its_share(self):
+        two = sevenplus.encode(bytes(range(256)) * 60, 'big.bin')        # 2 parts: waits in the spool
+        self.box.offer(dict(message_type='B', sender='MD3XYZ', receiver='HAMNET', bid_mid='1_B', msg=two[0]))
+        self.box.process()
+        self.assertTrue(os.path.isdir(os.path.join(self.root, rx.SPOOL_BL_DIR, 'MD3XYZ')))
+        self.assertFalse(os.path.isdir(os.path.join(self.root, rx.SPOOL_DIR, 'MD3XYZ')))
+        with mock.patch.object(rx, 'BL_MAX_SPOOL', 1, create=True):
+            self.box.offer(dict(message_type='B', sender='MD4XYZ', receiver='HAMNET', bid_mid='2_B', msg=two[0]))
+            self.box.offer(dict(message_type='P', sender='MD4XYZ', receiver='MD1ABC', bid_mid='3_P', msg=two[0]))
+            self.box.process()
+        got = sorted((p['sender'], p['receiver']) for p in self.box.pending())
+        self.assertEqual(got, [('MD3XYZ', 'HAMNET'), ('MD4XYZ', 'MD1ABC')])
+
+    def test_repairs_of_bulletins_from_their_own_global_budget(self):
+        self.assertIsNot(self.box._budget('MD3XYZ', True)._shared, self.box._budget('MD3XYZ')._shared)
+
+
 if __name__ == '__main__':
     unittest.main()

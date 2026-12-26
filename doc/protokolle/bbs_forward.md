@@ -611,6 +611,20 @@ dot files, unpacked entries included): at most 500 files and 64 MiB; at most 100
 and 20 per sender. The index `.files.json` keeps the last 500 entries: name, bytes, sender, receiver, BIDs,
 time, repaired lines, unpacked names, unzip result; with the file limit it never forgets a stored file.
 
+Bulletin files (R69, SECURITY>KOORDINATION-417): they come from the whole network, from senders that cannot be
+trusted, so they have a share of their own. A flood of them never stops the PN files to this station:
+
+* their parts wait in a spool of their own, `data/bbs/files/.spool_bl/<SENDER>/<key>/`, at most 16 MiB
+  (`BL_MAX_SPOOL`, half of the 32 MiB that hold for both spools together). The limits per sender (8 open files,
+  4 MiB) hold in each spool;
+* stored bulletin files take at most half of the folder: 250 files and 32 MiB (`BL_INDEX_MAX`, `BL_MAX_STORED`),
+  counted from the disk for the index entries marked `bl` (unpacked entries count; a file the sysop removed no
+  longer counts). Unpacking a bulletin ZIP fits the room left in this share;
+* at most 50 bulletin files a day (`BL_FILES_PER_DAY`, half of the 100 for all files);
+* repairs of bulletin parts take a token of a global budget of their own, not of the one of the PN.
+
+PN files keep every limit for all files together, so they can still use the whole folder.
+
 Trust: the sender is the From of the mail. Whoever writes a mail chooses it, so it is not trusted. The protection
 comes from the global limits (spool, disk, files a day, the global repair budget); the limits per sender only
 keep one honest sender from taking all of it.
