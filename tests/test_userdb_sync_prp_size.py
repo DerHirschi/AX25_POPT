@@ -41,8 +41,8 @@ class OversizePart(TmpDataDirMixin, unittest.TestCase):
         self.link.task()
 
     def fetch(self, max_part):
-        defaults = uds1.encode_parts.__defaults__              # (key, max_part)
-        with mock.patch.object(uds1.encode_parts, '__defaults__', (defaults[0], max_part)):
+        defaults = uds1.encode_parts.__defaults__              # (key, max_part, z3)
+        with mock.patch.object(uds1.encode_parts, '__defaults__', (defaults[0], max_part) + defaults[2:]):
             self.assertEqual(self.ha.fetch('MD2BBB', full=True), '')
             self.link.pump()
 

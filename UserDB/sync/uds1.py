@@ -56,10 +56,19 @@ DICTS = {
         b'\tLJO\tLJN\tLJP\tLIO\tLIN\tQ\tN\tZ\tW\thttps://\thttp://www.'
         b'.DEU.EU\t.AUT.EU\t.CHE.EU\t.NLD.EU\t.BEL.EU\t.EU\tH@\t.#\tTNODE\tTBBS\tTSYSOP\t@'),
 }
+# Dictionary 3 (R67, spec 2.4): generic first names and parts of place names (own lists, never taken from a user
+# database), then dictionary 1 unchanged - its pieces stay nearest to the data. Never change it.
+DICTS[3] = (b'Bad Sankt Neu Alt Ober Unter Gross Klein dorf heim hausen berg burg feld stadt kirchen bach au '
+            b'ingen hagen rode furt\tNAndreas\tNAnna\tNBernd\tNChristian\tNClaudia\tNDaniel\tNDieter\tNFrank'
+            b'\tNGabi\tNHans\tNHeinz\tNHelmut\tNJan\tNJens\tNJ\xc3\xb6rg\tNJ\xc3\xbcrgen\tNKarin\tNKlaus\tNLars'
+            b'\tNManfred\tNMarco\tNMarkus\tNMartin\tNMatthias\tNMichael\tNMonika\tNNorbert\tNOlaf\tNPeter'
+            b'\tNPetra\tNRainer\tNRalf\tNReinhard\tNRolf\tNSabine\tNSebastian\tNStefan\tNThomas\tNTorsten'
+            b'\tNUwe\tNWerner\tNWolfgang\tNG\xc3\xbcnter\tNGerhard\tNHorst\tNHolger\tNDirk\tNKurt' + DICTS[1])
 
 # z=<method> of a compressed body (S3): raw deflate with the preset dictionary 1, or without one. Fixed and
 # versioned like DICTS: a new method gets a new id; an unknown id refuses the message ('dictionary').
-ZMETHODS = {'1': DICTS[1], '2': b''}
+ZMETHODS = {'1': DICTS[1], '2': b'', '3': DICTS[3]}
+SEND_METHODS = ('1', '2')           # z=3 only towards a partner that knows it (z3=True, spec 2.4)
 
 _CALL_RE = re.compile(r'^[A-Z0-9]{2,6}(-([0-9]|1[0-5]))?$')
 _PARAM_RE = re.compile(r'^([a-z]{1,8})=([\x21-\x7e]{0,300})$')
@@ -187,7 +196,7 @@ def _header(kind: str, sender: str, base_ts: int, params: Dict[str, str]) -> str
 
 
 def encode(kind: str, sender: str, base_ts: int, params: Optional[Dict[str, str]] = None, records=(),
-           key: Optional[bytes] = None, compress: bool = True) -> bytes:
+           key: Optional[bytes] = None, compress: bool = True, z3: bool = False) -> bytes:
     """ One message (one part). params without s/z/k/n (set here). key: HMAC key of the partner, None = unsigned. """
     params = dict(params or {})
     body = b''
@@ -198,7 +207,8 @@ def encode(kind: str, sender: str, base_ts: int, params: Optional[Dict[str, str]
         body = ''.join(line + '\n' for line in lines).encode('utf-8')
         if compress and body:
             best, method = body, ''                 # the shortest of raw and each method, ' z=<m>' counted
-            for zid, zdict in ZMETHODS.items():
+            for zid in SEND_METHODS + (('3',) if z3 else ()):
+                zdict = ZMETHODS[zid]
                 comp = (zlib.compressobj(9, zlib.DEFLATED, -15, 9, zlib.Z_DEFAULT_STRATEGY, zdict) if zdict
                         else zlib.compressobj(9, zlib.DEFLATED, -15, 9))
                 packed = comp.compress(body) + comp.flush()
@@ -224,7 +234,7 @@ def prp_wire_len(payload: bytes) -> int:
 
 
 def encode_parts(kind: str, sender: str, base_ts: int, params: Dict[str, str], records,
-                 key: Optional[bytes] = None, max_part: int = MAX_PART) -> List[bytes]:
+                 key: Optional[bytes] = None, max_part: int = MAX_PART, z3: bool = False) -> List[bytes]:
     """ DATA in parts with p=<i>/<total>, each at most max_part bytes ON THE LINE: prp_wire_len, PRP frame
         and escapes counted (KOORDINATION 25.12.). A single record that does not fit alone still goes in a
         part of its own. """
@@ -237,7 +247,8 @@ def encode_parts(kind: str, sender: str, base_ts: int, params: Dict[str, str], r
         low, high = 1, len(records) - start
         while low < high:
             mid = (low + high + 1) // 2
-            wire = encode(kind, sender, base_ts, dict(params, p='9999/9999'), records[start:start + mid], key)
+            wire = encode(kind, sender, base_ts, dict(params, p='9999/9999'), records[start:start + mid], key,
+                          z3=z3)
             if prp_wire_len(wire) <= max_part:
                 low = mid
             else:
@@ -248,8 +259,8 @@ def encode_parts(kind: str, sender: str, base_ts: int, params: Dict[str, str], r
         done.append([])
     total = len(done)
     if total == 1:                                  # p= only when there are parts (S3: no p=1/1)
-        return [encode(kind, sender, base_ts, dict(params), done[0], key)]
-    return [encode(kind, sender, base_ts, dict(params, p=f'{i}/{total}'), group, key)
+        return [encode(kind, sender, base_ts, dict(params), done[0], key, z3=z3)]
+    return [encode(kind, sender, base_ts, dict(params, p=f'{i}/{total}'), group, key, z3=z3)
             for i, group in enumerate(done, 1)]
 
 

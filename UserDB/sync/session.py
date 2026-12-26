@@ -92,6 +92,7 @@ class _Link:
         self.prev_full = -1e18          # last_full before a full fetch started: back when it fails (Nachtest B1)
         self.last_served_full = -1e18
         self.peer_full = 0.0            # the partner said with NAK rate w= when its next full answer goes (R66 H1)
+        self.z3 = False                 # the partner knows z=3 (PRP handshake, spec 2.4); off after NAK dictionary
         self.last_error = ''
 
 
@@ -216,20 +217,22 @@ class SyncHub:
             link.last_error = why
 
     # ------------------------------------------------------------------ transport side
-    def set_link(self, partner, send: Optional[Callable[[bytes], bool]], own_call: str = ''):
+    def set_link(self, partner, send: Optional[Callable[[bytes], bool]], own_call: str = '', z3: bool = False):
         partner = self._norm(partner)
         if not partner:
             return
         with self._lock:
             link = self._link(partner)
             if send is None:
-                link.send, link.own_call = None, ''
+                link.send, link.own_call, link.z3 = None, '', False
                 self._abort(link, 'link')
                 link.offer_collector.reset()
                 return
             own = self._norm(own_call)
             was_up = link.send is not None
             link.send, link.own_call = send, own
+            if not was_up:
+                link.z3 = bool(z3)                   # per link: a NAK dictionary turns it off until link down
         if not was_up:
             logger.info(f"OPT 29 user DB sync with {partner}: on")       # once per link (interop TEST02/03)
 
@@ -302,6 +305,9 @@ class SyncHub:
         why = ''.join(ch for ch in msg.params.get('why', '')[:16] if ch.isalnum() or ch == '-')
         if link.state != IDLE:
             self._abort(link, 'nak')
+        if why == 'dictionary' and link.z3:
+            link.z3 = False                          # it does not know z=3 after all (spec 2.4 fallback)
+            self._audit('z3_off', partner)
         link.last_error = 'nak:' + why + ('' if signed else ':unsigned')
         wait = msg.param_int('w', 0) if signed and why == 'rate' else 0
         if 0 < wait <= SERVE_FULL_EVERY_S:              # the partner says when (R66 H1): no full REQ before
@@ -360,7 +366,7 @@ class SyncHub:
         if more:
             params['m'] = '1'
         parts = uds1.encode_parts('DATA', link.own_call, int(now), params, records,
-                                  key=self.partners.key_bytes(partner))
+                                  key=self.partners.key_bytes(partner), z3=link.z3)
         for part in parts:
             if not self._send(partner, link, part):
                 link.last_error = 'send'
@@ -449,7 +455,7 @@ class SyncHub:
             if more:
                 params['m'] = '1'
             parts = uds1.encode_parts('DATA', link.own_call, int(self._clock()), params, records,
-                                      key=self.partners.key_bytes(partner))
+                                      key=self.partners.key_bytes(partner), z3=link.z3)
             for part in parts:
                 if not self._send(partner, link, part):
                     return E_SEND

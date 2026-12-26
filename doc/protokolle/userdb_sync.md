@@ -130,7 +130,7 @@ Unknown codes are ignored.
 - Dictionary 1 is fixed in `UserDB/sync/uds1.py` (`DICTS[1]`): frequent field starts and station types, country
   and address parts (such as `TBBS`, `.DEU.EU`, `H@`, `.#`). It is never changed; new content gets a new id.
   An unknown id refuses the message (`dictionary`).
-- `z=3` (R67, draft; KOORDINATION>USERDB-82): raw deflate with the preset dictionary 3 = frequent first names
+- `z=3` (R67; KOORDINATION>USERDB-82): raw deflate with the preset dictionary 3 = frequent first names
   and parts of place names (generic lists of our own, never taken from a user database; for example
   `Andreas`, `Sabine`, `Bad `, `Neu`, `dorf`, `hausen`), followed by dictionary 1 unchanged (its pieces stay
   nearest to the data). Fixed in `UserDB/sync/uds1.py` (`DICTS[3]`) and never changed, like dictionary 1.
@@ -145,10 +145,7 @@ Unknown codes are ignored.
   - The receiver takes `z=3` from this version on whatever the handshake said (decoding costs nothing).
   - Selection stays as above: per part the shortest of raw, `z=1`, `z=2` and (when allowed) `z=3`, ` z=<m>`
     counted. "Nothing new" and one field stay raw (no change there).
-  - Measured beforehand (generic test data that does not come from the dictionary lists, 500 records x 2
-    fields, signature and frame not counted): 1 field ±0 (raw wins), 10 fields -6 %, 50 fields -5 %, a full
-    answer in parts of 60-140 records -3.5 to -5 %. The measurement with the final dictionary goes into
-    the appendix "Measurement" (Anhang Messung), before and after.
+  - Gain and cost: appendix A (measurement).
 - Inside a PRP frame there is no second compression (`compress=False`).
 - The receiver decompresses with a size limit (5.1).
 
@@ -494,3 +491,23 @@ be about 4.3 KB) are accepted. 4979 B instead of 4974 B since the parts are cut 
 - `prp.md` (PRP frame, OPT values, login)
 - `foreign_protocols_file_transfer.md` (DIDADIT, AutoBIN)
 - `DEV-UserDB/berichte/BERICHT_USERDB_ANALYSE.md` §5–§6 and `SKIZZE_USERDB_SYNC.md` (planning, not in the repository)
+
+## Appendix A. Measurement z=3 (Anhang Messung, R67)
+
+Built code (`UserDB/sync/uds1.py`, `DICTS[3]`), one DATA answer signed, bytes on the line (`prp_wire_len`:
+header, signature, PRP frame and escapes). Test data generic and on purpose not from the dictionary lists
+(names partly in it, places composed of other parts, calls `MD<n>xxx`), 2 fields per record, newest first.
+Encoder time = `encode_parts` for the whole answer, mean of 3, on pi1 (Raspberry Pi, aarch64) and on the
+development PC (x86_64).
+
+| Records x 2 fields | before (raw, z=1, z=2) | after (with z=3) | change | pi1 encode before / after | PC before / after |
+|---|---|---|---|---|---|
+| 1 | 90 B | 90 B | ±0 (raw wins) | <1 ms / <1 ms | <1 ms / <1 ms |
+| 10 | 335 B | 309 B | -7.8 % | 2 ms / 3 ms | 2 ms / 2 ms |
+| 50 | 1048 B | 997 B | -4.9 % | 12 ms / 13 ms | 7 ms / 9 ms |
+| 500 (5 parts) | 9245 B | 8890 B | -3.8 % | 178 ms / 196 ms | 131 ms / 136 ms |
+
+"Nothing new" carries no body: unchanged (no new header parameter). Decoding is not slower. The encoder tries
+one method more per part: about +10 % time on the Pi for a full answer, well below the seconds the answer
+takes on the air (8890 B at 1200 Bd = about 3 min).
+
