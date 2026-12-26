@@ -100,6 +100,8 @@ class TkUiCollector:
         self.result_sub, self._result_client = None, None
         # S3.4a: the snapshot versions from the client's events (ui_access.snapshot asks the core only on a change)
         self.snap_versions = SnapVersions()
+        # S3.4b: messages wait for the notify popup (event notify_waiting) - guiNotifyPopup.tasker asks only then
+        self.notify_waiting = True          # at the start: ask once
         self.sub = events.subscribe(self.handle, name=name)
 
     # ------------------------------------------------------------ Tk thread
@@ -267,6 +269,10 @@ class TkUiCollector:
         """ S3.4a: the versions come over the client's own subscription (snap_versions), not this one """
         return None
 
+    def _ev_notify_waiting(self, f: dict):
+        """ S3.4b: the core has messages for the popup window; the next GUI tasker round takes them """
+        self.notify_waiting = True
+
     def _ev_cfg_changed(self, f: dict):
         """ S2: the Tk window still reads POPT_CFG directly; the config mirror (DEV-Config) takes this over """
         return None
@@ -324,6 +330,7 @@ class TkUiCollector:
         """ events were lost: read again what the core can tell """
         self.resyncs += 1
         self.streams_lost = True
+        self.notify_waiting = True          # a lost notify_waiting: ask once
         self.mon_pending = True
         log_throttled(logger, logging.WARNING, 'tk_ui_resync',
                       f"UI events: {f.get('dropped', 0)} lost, the window reads the state again")

@@ -20,6 +20,7 @@ _lock     = threading.Lock()
 _queue    = deque(maxlen=QUEUE_MAX)
 _gui_app  = False
 _dropped  = 0
+_events   = None            # S3.4b: the core's UI event bus - 'notify_waiting' tells the GUI to take the messages
 
 
 def set_gui_app(on: bool):
@@ -32,12 +33,22 @@ def gui_app() -> bool:
     return _gui_app
 
 
+def set_events(events):
+    """ the core's UI event bus (core/notify/__init__.create_notify); None: no event, the GUI asks by itself """
+    global _events
+    _events = events
+
+
 def put(text: str, now=None):
     global _dropped
     with _lock:
         if len(_queue) == QUEUE_MAX:
             _dropped += 1
         _queue.append((time.time() if now is None else now, str(text or '')))
+        waiting = len(_queue)
+    events = _events
+    if events is not None:
+        events.publish('notify_waiting', n=waiting)         # any thread, never blocks (coalesced per kind)
 
 
 def take() -> list:
@@ -59,10 +70,12 @@ def dropped() -> int:
 def reset():
     """ tests """
     global _dropped, _gui_app
+    global _events
     with _lock:
         _queue.clear()
         _dropped = 0
     _gui_app = False
+    _events = None
 
 
 class PopupTarget(NotifyTarget):
