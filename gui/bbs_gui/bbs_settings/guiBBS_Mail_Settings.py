@@ -142,11 +142,11 @@ class BBSMailSrvSettings(ttk.Frame):
                 ttk.Label(line, text=t('mailsrv_' + key)).pack(side=tk.LEFT, padx=(8 if n else 0, 2))
                 entry = ttk.Entry(line, textvariable=v[key], width=width)
                 self._tip(entry, tip).pack(side=tk.LEFT, fill=tk.X, expand=n == 1 or key == 'tls_cert')
-                if key == 'group_prefix':       # R68: afu / AFU, the example is the value (no text per language)
-                    ttk.Label(line, text=t('mailsrv_group_case')).pack(side=tk.LEFT, padx=(8, 2))
+                if key == 'group_prefix':       # R68: afu / AFU right after the prefix: the value is its own label,
+                    # the tip explains it (no label: at +10 % fonts the row was 25 px too wide, R68 full run)
                     self._case_box = ttk.Combobox(line, textvariable=self._case_var, values=CASE_TEXTS, width=4,
                                                   state='readonly')
-                    self._tip(self._case_box, 'nntp_group_case').pack(side=tk.LEFT)
+                    self._tip(self._case_box, 'nntp_group_case').pack(side=tk.LEFT, padx=(2, 0))
         left.columnconfigure(2, weight=1)
         for n, key in enumerate(NNTP_NUM_FIELDS):
             v[key] = tk.StringVar(self)

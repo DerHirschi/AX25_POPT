@@ -860,7 +860,6 @@ _DE_EN = {
     'mailsrv_nntp_plain': ('Klartext-Login von außen (unsicher)', 'plain login from outside (unsafe)'),
     'mailsrv_group_prefix': ('Präfix:', 'Prefix:'),
     'mailsrv_hide_rubrics': ('Rubriken ausblenden:', 'Hide rubrics:'),
-    'mailsrv_group_case': ('Rubrik:', 'Rubric:'),
     'mailsrv_tip_nntp_group_case': ('Schreibweise der Rubrik im Gruppennamen: afu = bbs.afu (ab Werk), AFU = '
                                     'bbs.AFU. Der Server findet beide Schreibweisen. Nach dem Umschalten lesen '
                                     'alte Abos weiter, Thunderbird zeigt die neuen Namen aber als weitere Gruppen: '
