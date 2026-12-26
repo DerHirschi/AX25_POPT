@@ -17,7 +17,8 @@ def _remote(own_ok, remote_ok):
     r.__dict__.update(_state_manager=states, _to_call_str='MD2BBB', no_auto_login_once=False,
                       _connection=SimpleNamespace(call_unproven=False),
                       _prp_auth=SimpleNamespace(is_authenticated=lambda call: own_ok, login_valid=lambda: own_ok),
-                      _rights=SimpleNamespace(get_prp_auto_login=lambda c: True, get_auth_password=lambda c: 'x', get_prp_secret=secret_of(lambda c: 'x'),
+                      _rights=SimpleNamespace(get_prp_auto_login=lambda c: True, get_auth_password=lambda c: 'x',
+                                              get_prp_secret=secret_of(lambda c: 'x'),
                                               get_sys_password=lambda c: None),
                       cmd_login_request=lambda password='': sent.append(1) or True)
     return r, sent

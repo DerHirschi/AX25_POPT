@@ -71,7 +71,8 @@ def test_module_exception_does_not_block_following_requests():
 def _pair_manual_login():
     eng = T._Engine()
     entry = lambda c, add_new=True: mock.MagicMock(Encoding='UTF-8', Language=0, blocked=False,  # noqa: E731
-                                                   auth_password='geheim', prp_pw_sha256=PRP_GEHEIM_SHA256, prp_auto_login=False)
+                                                   auth_password='geheim',
+                                                       prp_pw_sha256=PRP_GEHEIM_SHA256, prp_auto_login=False)
     conn_manager = SimpleNamespace(l4_sessions={})
     user_db = SimpleNamespace(get_entry=entry)
 

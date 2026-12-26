@@ -517,8 +517,8 @@ def rights_overview(user_db=None, global_rights=None, levels=None) -> dict:
             log_throttled(logger, logging.WARNING, ('rights_overview', type(ex).__name__),
                           f"PoPT Rights: overview skips an entry ({type(ex).__name__})")
             continue
-        if row['rights'] or row['blocked'] or row['prp_pw'] or row['sys_pw'] or row["tn_mode"] != 'off' or row["tn_pw"] \
-                or row['gui_role'] or row['gui_pw']:
+        if row['rights'] or row['blocked'] or row['prp_pw'] or row['sys_pw'] or row["tn_mode"] != 'off' \
+                or row["tn_pw"] or row['gui_role'] or row['gui_pw']:
             calls.append(row)
     return {'default_level': str(glb.get('default_level', 'basic') or 'basic'),
             'remote_locked': bool(remote_control_locked()),

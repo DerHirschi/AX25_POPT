@@ -143,7 +143,8 @@ class TestLoginUnchanged(unittest.TestCase):
         p = SimpleNamespace(
             is_handshake=True, _to_call_str='MD2PRP', cmd_login_request=mock.Mock(), _call_unproven=lambda: False,
             _prp_auth=SimpleNamespace(is_authenticated=lambda call: False),
-            _rights=SimpleNamespace(get_prp_auto_login=lambda call: True, get_auth_password=lambda call: 'x', get_prp_secret=secret_of(lambda call: 'x'),
+            _rights=SimpleNamespace(get_prp_auto_login=lambda call: True, get_auth_password=lambda call: 'x',
+                                    get_prp_secret=secret_of(lambda call: 'x'),
                                     get_sys_password=lambda call: ''),
             _state_manager=SimpleNamespace(pending_states={}, get_remote=lambda key: None if key == 'login_ok' else _captured_identity()))
         self.assertTrue(PRPremote.auto_login(p))

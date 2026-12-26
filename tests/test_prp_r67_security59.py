@@ -21,7 +21,8 @@ def _remote(get_remote):
     sent = []
     r.__dict__.update(_state_manager=SimpleNamespace(get_remote=get_remote, pending_states={}),
                       _to_call_str='MD2BBB', no_auto_login_once=False, _uid='MD2BBB-t',
-                      _rights=SimpleNamespace(get_prp_auto_login=lambda c: True, get_auth_password=lambda c: 'x', get_prp_secret=secret_of(lambda c: 'x'),
+                      _rights=SimpleNamespace(get_prp_auto_login=lambda c: True, get_auth_password=lambda c: 'x',
+                                              get_prp_secret=secret_of(lambda c: 'x'),
                                               get_sys_password=lambda c: None),
                       _call_unproven=lambda: False,
                       cmd_login_request=lambda password='': sent.append(1) or True)

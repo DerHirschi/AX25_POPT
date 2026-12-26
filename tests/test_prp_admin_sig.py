@@ -169,7 +169,8 @@ def test_login_fixes_requirement_for_capable_station_only():
             self.prp_state_manager = SimpleNamespace(set_own=lambda k, v: None, set_remote=lambda k, v: None,
                                                      add_pending=lambda *a: None, del_pending=lambda *a: None,
                                                      get_remote=lambda k: identy if k == 'stat_identy' else None)
-            self.prp_rights = SimpleNamespace(get_auth_password=lambda c: 'geheim', get_prp_secret=secret_of(lambda c: 'geheim'))
+            self.prp_rights = SimpleNamespace(get_auth_password=lambda c: 'geheim',
+                                              get_prp_secret=secret_of(lambda c: 'geheim'))
             self.tx = []
 
         def prp_tx(self, opt_id, tx_flag, data, prio=False):
@@ -216,7 +217,8 @@ def test_login_sets_and_logout_clears_keys():
             self.prp_state_manager = SimpleNamespace(set_own=lambda k, v: None, set_remote=lambda k, v: None,
                                                      add_pending=lambda *a: None, del_pending=lambda *a: None,
                                                      drop_unallowed=lambda: self.dropped.append(1) or {})
-            self.prp_rights = SimpleNamespace(get_auth_password=lambda c: 'geheim', get_prp_secret=secret_of(lambda c: 'geheim'))
+            self.prp_rights = SimpleNamespace(get_auth_password=lambda c: 'geheim',
+                                              get_prp_secret=secret_of(lambda c: 'geheim'))
             self.tx = []
 
         def prp_tx(self, opt_id, tx_flag, data, prio=False):

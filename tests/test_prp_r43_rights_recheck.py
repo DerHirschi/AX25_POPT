@@ -65,7 +65,8 @@ class _Root:
                                                  set_remote=lambda k, v: None, add_pending=lambda *a: None,
                                                  drop_unallowed=self._drop)
         self.password = 'k3x9qwz7'
-        self.prp_rights = SimpleNamespace(get_auth_password=lambda c: self.password, get_prp_secret=secret_of(lambda c: self.password),
+        self.prp_rights = SimpleNamespace(get_auth_password=lambda c: self.password,
+                                          get_prp_secret=secret_of(lambda c: self.password),
                                           is_remote_access_allowed=lambda c: True)
         self.tx = []
 

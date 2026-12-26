@@ -18,7 +18,8 @@ def _remote(conn):
     manual, auto = [], []
     r.__dict__.update(_state_manager=SimpleNamespace(get_remote=lambda k: None, pending_states={}),
                       _to_call_str='MD2BBB', no_auto_login_once=False, _connection=conn,
-                      _rights=SimpleNamespace(get_prp_auto_login=lambda c: True, get_auth_password=lambda c: 'x', get_prp_secret=secret_of(lambda c: 'x'),
+                      _rights=SimpleNamespace(get_prp_auto_login=lambda c: True, get_auth_password=lambda c: 'x',
+                                              get_prp_secret=secret_of(lambda c: 'x'),
                                               get_sys_password=lambda c: None),
                       _prp_auth=SimpleNamespace(request_login=lambda password: manual.append(password) or True))
     return r, manual
