@@ -190,6 +190,15 @@ def normalize_line(line, strict: bool = False) -> dict:
     return out
 
 
+def _reset(line: dict, clean: dict) -> bool:
+    """ True if normalize_line set a value back (interval, lifetime) or left a port out; I-NET does not count """
+    if any(k in line and line[k] != clean[k] for k in ('interval_min', 'duration_min')):
+        return True
+    raw = line.get('ports', [])
+    raw = [p for p in raw if str(p) not in INET_PORT_IDS] if isinstance(raw, (list, tuple)) else raw
+    return _port_list(raw) != clean['ports'] and not (raw == [] and clean['ports'] == [])
+
+
 def normalize_cfg(cfg) -> tuple:
     """ 7.1 -> (clean dict of the six keys, [keys that were bad and got their factory value]).
     Sysop lines: a bad line is dropped (key 'aprs_bln_tx' named once); 'inet' of an old line is dropped
@@ -219,6 +228,8 @@ def normalize_cfg(cfg) -> tuple:
             continue
         seen.add((clean['id'], clean['group']))
         lines.append(clean)
+        if _reset(line, clean):
+            broken = True               # A5: a value of the line got its factory value or a port fell out
     if not isinstance(raw, (list, tuple)) or broken:
         bad.append('aprs_bln_tx')
     active = [ln for ln in lines if ln['active']]

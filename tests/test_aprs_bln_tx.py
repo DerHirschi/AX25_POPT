@@ -174,6 +174,17 @@ class TestPortsOneByOneA4(unittest.TestCase):
         self.assertEqual(normalize_line(dict(line, ports='1'))['ports'], [])    # no list: none
 
 
+class TestResetIsReportedA5(unittest.TestCase):
+    def test_reset_values_name_the_key(self):
+        """ SPEC_CODE_ABGLEICH_R66 A5 (spec 7.1): a value set back in a line puts 'aprs_bln_tx' into bad (logged) """
+        from ax25aprs.aprs_bln_tx import normalize_cfg
+        good = {'id': '3', 'text': 'hello', 'ports': [1], 'interval_min': 60, 'duration_min': 240}
+        self.assertNotIn('aprs_bln_tx', normalize_cfg({'aprs_bln_tx': [good]})[1])              # counter-check
+        self.assertNotIn('aprs_bln_tx', normalize_cfg({'aprs_bln_tx': [dict(good, ports=[1, 'I-NET'])]})[1])
+        for bad in ({'interval_min': 0}, {'duration_min': 'x'}, {'ports': [1, 'x']}):
+            self.assertIn('aprs_bln_tx', normalize_cfg({'aprs_bln_tx': [dict(good, **bad)]})[1], bad)
+
+
 if __name__ == '__main__':
     unittest.main()
 
