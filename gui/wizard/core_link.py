@@ -39,3 +39,9 @@ def link(wizard, wizard_id: str, client, lang: int) -> dict:
     """ the save of the run goes through the core: returns the run's ctx """
     wizard.apply = remote_apply(wizard_id)
     return {'client': client, 'lang': lang}
+
+
+def open_route_audit(main_gui):
+    """ R66 gap list 6: the route audit window (reads only, sends nothing) """
+    manager = getattr(main_gui, 'toplevel_manager', None)
+    return manager.open_window('route_audit') if manager is not None else None

@@ -13,7 +13,7 @@ from cfg.popt_config import POPT_CFG
 import core.wizard.tnn_wizard as tnn_wizard
 from core.wizard.model import WizardRun
 from gui.wizard.beacon_app import _settings_open_fnc
-from gui.wizard.core_link import build_args, link, ui_client
+from gui.wizard.core_link import build_args, link, open_route_audit, ui_client
 from gui.wizard.tk_wizard import WizardWindow
 
 _OPEN = {}
@@ -46,7 +46,8 @@ def open_tnn_wizard(main_gui):
         _OPEN.pop('win', None)
 
     try:
-        win = WizardWindow(run, master=main_gui.main_win, lang_key='', lang=lang, on_close=on_close)
+        win = WizardWindow(run, master=main_gui.main_win, lang_key='', lang=lang, on_close=on_close,
+                           followups=[('wz_next_route_audit', lambda: open_route_audit(main_gui))])
     except Exception as ex:
         logger.error(f'TNN wizard: window failed: {ex!r}', exc_info=True)
         return None
