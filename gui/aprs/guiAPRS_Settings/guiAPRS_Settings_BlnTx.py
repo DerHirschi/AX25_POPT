@@ -282,30 +282,34 @@ class APRSblnTxSettings(ttk.Frame):
     # ------------------------------------------------------------------ user lines (core)
     def refresh_users(self):
         rows = []
+        live = False
         if self.core_ok():
             answer = aprs_ui.query(self, 'aprs.bln_tx_list')
-            if isinstance(answer, (list, tuple)):
+            # a closed client is still a client: no list from the core (None, refusal) counts as no core (GUI-2-10)
+            live = isinstance(answer, (list, tuple))
+            if live:
                 rows = [r for r in answer if isinstance(r, Mapping) and r.get('kind') == 'user']
+        self._core_live = live
         self.user_rows = rows
         self.user_tree.delete(*self.user_tree.get_children())
         for nr, row in enumerate(rows[:USER_ROWS]):
             self.user_tree.insert('', 'end', iid=str(nr), values=(
                 safe_text(row.get('call', ''), 10), safe_text(str(row.get('id', '')) + str(row.get('group', '')), 6),
                 safe_text(row.get('text', ''), TEXT_MAX), _left(row.get('left_s'))))
-        if not self.core_ok():
+        if not live:
             self.more_var.set(self._s('bt_no_core'))
         else:
             self.more_var.set(self._s('bt_more').format(len(rows) - USER_ROWS) if len(rows) > USER_ROWS else '')
         more = self.more_var.get()
         self._low.configure(text=self._s('bt_users') + (f' - {more}' if more else ''))
-        state = ['!disabled'] if self.core_ok() and rows else ['disabled']
+        state = ['!disabled'] if live and rows else ['disabled']
         for btn in (self._stop_btn, self._del_btn):
             btn.state(state)
 
     def user_action(self, what: str) -> int:
         """ 'stop' / 'delete' of the selected user line over the core; the list again when it ran """
         sel = self.user_tree.selection()
-        if not sel or not self.core_ok():
+        if not sel or not getattr(self, '_core_live', False) or not self.core_ok():
             return 0
         row = self.user_rows[int(sel[0])]
         done = lambda ok, error: self.refresh_users() if ok else self._warn('bt_err_core', safe_text(error, 60))

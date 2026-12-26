@@ -172,6 +172,18 @@ class TestUserLines(_Page):
         self.assertEqual(page.user_action('stop'), 0)
         self.assertEqual(self.call_then.call_count, 0)
 
+    def test_closed_core_shows_no_core(self):
+        """ GUI-2>RECHTE-10: a closed client is not None; no list from the core counts as no core """
+        self.core.return_value = True
+        self.query.return_value = None
+        page = self.page()
+        self.assertEqual(page.more_var.get(), page._s('bt_no_core'))
+        self.assertIn('disabled', page._stop_btn.state())
+        self.assertEqual(page.user_action('stop'), 0)
+        self.query.return_value = []                    # counter-check: a live core with no lines
+        page.refresh_users()
+        self.assertEqual(page.more_var.get(), '')
+
     def test_frozen_answer_safe_text_and_actions(self):
         self.core.return_value = True
         self.query.return_value = self.ROWS             # frozen like a snapshot: tuple of MappingProxyType
