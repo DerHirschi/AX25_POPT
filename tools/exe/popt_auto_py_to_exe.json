@@ -587,6 +587,10 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "cfg.string_tab_modules"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "cfg.string_tab_mon"
     },
     {
