@@ -124,6 +124,7 @@ class MHWin(PoPTToplevel):
         self._mh = FacadeMH(get_ui() if callable(get_ui) else None,  # Fern-S2 order 8: the MH list over mh.*
                             owner=root_win)                          # PRIO 98 (R68): renewed without waiting
         self._mh.on_refused = lambda: self._get_vars()               # alarm settings refused: stored values back
+        self._mh.on_hist = self._on_hist                             # R69 (V2): history entries came (no waiting)
         # R69 (leak check): destroyed by Tk (end of the program, a failed build) the facade lets go of its
         # subscription and the renewals on the way; hiding (destroy_win) keeps them for the next opening
         self.bind('<Destroy>', lambda e: self._mh.close() if e.widget is self else None, add='+')
@@ -846,6 +847,11 @@ class MHWin(PoPTToplevel):
             col = list(self._conn_his_tab['columns']).index(flag)
             rows = sorted(rows, key=lambda row: conn_his_sort_key(flag, row[0][col]), reverse=reverse)
         self._conn_his_rows.show(rows, first_page=first_page)
+
+    def _on_hist(self):
+        if not hasattr(self, '_conn_his_rows') or self._withdrawn or self._quit:
+            return                  # hidden (lift shows the history), closing, or not built yet
+        self._update_conn_his()
 
     def _show_hist_hint(self):
         text = store_hint(self.get_mh(), self._getTabStr)

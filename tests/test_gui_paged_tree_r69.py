@@ -183,6 +183,7 @@ class TestMhWindowPages(world.MhWindowWorld, unittest.TestCase):
         self.assertEqual(tab.set(tab.get_children()[0], 'dauer'), '00:01:00')
         self.add_hist(1)                                          # a new connect: the sort holds
         win._update_conn_his()
+        self.settle()                                             # R69 V2: it comes over query_async
         self.assertEqual(tab.set(tab.get_children()[0], 'dauer'), '00:01:00')
         with self.no_core():
             self.to_end(win, tab)

@@ -91,8 +91,15 @@ class MhWindowWorld(TmpDataDirMixin):
         win._refresh_mh()
         win._update_dx_his(force_update=True)
         win._update_conn_his()
-        self.rw.ui_collector.drain()
+        self.settle()
         self.root.update()
+
+    def settle(self):
+        """ the core's queued queries (query_async) run, their answers reach the window - until nothing is left """
+        for _ in range(100):
+            ran = self.core.ui_jobs.run_fast()
+            if not self.rw.ui_collector.drain() and not ran:
+                break
 
     def window(self):
         from gui.guiMH.guiMH import MHWin
