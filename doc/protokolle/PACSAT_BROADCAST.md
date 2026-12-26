@@ -438,9 +438,12 @@ Local only (S2 facade `core/ui_port`, `local_only=True`), nothing over the netwo
   a link), request holes of one key now (still under the limits of 3.5.3 and the channel rules of 3.5.4).
 Built in `ax25/ax25_ft/pacsat/pb_ui_port.py` (all `local_only`): snapshot `pacsat.state` (operator; switches, keys,
 received, servers with the directory heard in 0xBD frames – memory only, at most 32 servers × 64 files –, out folder,
-rotation, air time per port, counters); commands (admin) `pacsat.forget(key)`, `pacsat.delete_received(call, name)`,
-`pacsat.request_now(key)` (no idle wait or random delay; gap, hourly limit and channel rules stay),
-`pacsat.out_add(path)` (copy, `O_EXCL`, never a link, size ≤ `pb_tx_max_size`), `pacsat.out_remove(name)`.
+rotation, air time per port, counters); commands (admin) `pacsat.forget(entry_id)`, `pacsat.delete_received(call,
+name)`, `pacsat.request_now(entry_id)` (no idle wait or random delay; gap, hourly limit and channel rules stay),
+`pacsat.out_remove(name)`. Since R69 `local_only` admin commands are open to a remote admin unless
+`core/ui_port/net_admin.py` lists them (DEV-Core): `pacsat.out_add(path)` (copy, `O_EXCL`, never a link, size ≤
+`pb_tx_max_size`; `pb_tx.out_add`) is registered only together with its `REMOTE_SYSTEM` entry, proposed for
+`pacsat.delete_received` as well (files on the core machine).
 Failure texts are keys: `pb_not_running`, `pb_no_key`, `pb_no_file`, `pb_req_off`, `pb_req_gap`, `pb_req_port_off`,
 `pb_req_no_holes`, `pb_req_no_link`, `pb_out_link`, `pb_out_missing`, `pb_out_not_regular`, `pb_out_too_large`.
 The window layout (tab or own window) is decided by the user before it is built.

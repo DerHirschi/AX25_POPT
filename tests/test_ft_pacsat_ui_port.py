@@ -22,7 +22,7 @@ CFG = {'pb_rx_enabled': True, 'pb_rx_ports': [0], 'pb_req_enabled': True, 'pb_re
 class TestPacsatUiPortContract(AreaContract, unittest.TestCase):
     MODULE = 'ax25.ax25_ft.pacsat.pb_ui_port'
     AREA = 'pacsat'
-    SAMPLE_ARGS = {'key': 'p0_MD2ABC_00000007', 'call': 'MD2ABC', 'name': 'x.txt', 'path': 'x.txt'}
+    SAMPLE_ARGS = {'entry_id': 'p0_MD2ABC_00000007', 'call': 'MD2ABC', 'name': 'x.txt'}
 
     def setUp(self):
         tmp = tempfile.TemporaryDirectory(prefix='popt_pbui_c_')
@@ -99,11 +99,11 @@ class TestPacsatUiPort(unittest.TestCase):
         return QUERIES['pacsat.state'].fnc(None)
 
     def test_all_local_only_and_roles(self):
-        for name in ('pacsat.forget', 'pacsat.delete_received', 'pacsat.request_now', 'pacsat.out_add',
-                     'pacsat.out_remove'):
+        for name in ('pacsat.forget', 'pacsat.delete_received', 'pacsat.request_now', 'pacsat.out_remove'):
             self.assertTrue(COMMANDS[name].local_only, name)
             self.assertEqual(COMMANDS[name].role, 'admin', name)
         self.assertTrue(QUERIES['pacsat.state'].local_only)
+        self.assertNotIn('pacsat.out_add', COMMANDS, 'waits for its REMOTE_SYSTEM entry (DEV-Core)')
 
     def test_state_keys_received_and_servers(self):
         self.feed()
@@ -123,7 +123,7 @@ class TestPacsatUiPort(unittest.TestCase):
         self.assertEqual((st['keys'], st['rotation']), ([], []))
         with mock.patch.object(pb_rx, '_RX', None):
             with self.assertRaises(JobFailed):
-                self.call('pacsat.forget', key='p0_MD2ABC_00000007')
+                self.call('pacsat.forget', entry_id='p0_MD2ABC_00000007')
 
     def test_heard_directory(self):
         data = ref.build_file(b'k' * 500, [(0x26, b'keps.txt')], file_number=9)
@@ -137,10 +137,10 @@ class TestPacsatUiPort(unittest.TestCase):
     def test_forget(self):
         self.feed()
         key = self.state()['keys'][0]['key']
-        self.call('pacsat.forget', key=key)
+        self.call('pacsat.forget', entry_id=key)
         self.assertEqual(self.state()['keys'], [])
         with self.assertRaises(JobFailed) as cm:
-            self.call('pacsat.forget', key=key)
+            self.call('pacsat.forget', entry_id=key)
         self.assertEqual(str(cm.exception), 'pb_no_key')
 
     def test_delete_received_only_from_the_index(self):
@@ -159,25 +159,25 @@ class TestPacsatUiPort(unittest.TestCase):
     def test_request_now_and_its_limits(self):
         self.feed()
         key = self.state()['keys'][0]['key']
-        self.call('pacsat.request_now', key=key)
+        self.call('pacsat.request_now', entry_id=key)
         self.now[0] += 1
         self.rx.housekeeping()
         self.assertEqual(len(self.link.sent), 1, 'no idle wait, no random delay')
         with self.assertRaises(JobFailed) as cm:
-            self.call('pacsat.request_now', key=key)
+            self.call('pacsat.request_now', entry_id=key)
         self.assertEqual(str(cm.exception), 'pb_req_gap')
         self.cfg['pb_req_enabled'] = False
         self.rx._cfg_fn = lambda: pb_rx.effective_cfg(self.cfg)
         with self.assertRaises(JobFailed) as cm:
-            self.call('pacsat.request_now', key=key)
+            self.call('pacsat.request_now', entry_id=key)
         self.assertEqual(str(cm.exception), 'pb_req_off')
 
     def test_out_add_remove(self):
         src = os.path.join(self.root, 'my file.txt')
         with open(src, 'wb') as fh:
             fh.write(b'hello')
-        name = self.call('pacsat.out_add', path=src)
-        self.assertEqual(self.call('pacsat.out_add', path=src), os.path.splitext(name)[0] + '_1.txt')
+        name = pb_tx.out_add(src, 4096)
+        self.assertEqual(pb_tx.out_add(src, 4096), os.path.splitext(name)[0] + '_1.txt')
         self.assertEqual({r['name'] for r in self.state()['out']}, {name, os.path.splitext(name)[0] + '_1.txt'})
         self.call('pacsat.out_remove', name=name)
         for bad in ('../my file.txt', '.', 'missing.txt'):
@@ -186,8 +186,8 @@ class TestPacsatUiPort(unittest.TestCase):
         big = os.path.join(self.root, 'big.bin')
         with open(big, 'wb') as fh:
             fh.write(b'b' * 5000)
-        with self.assertRaises(JobFailed) as cm:
-            self.call('pacsat.out_add', path=big)
+        with self.assertRaises(ValueError) as cm:
+            pb_tx.out_add(big, 4096)
         self.assertEqual(str(cm.exception), 'pb_out_too_large')
 
     def test_out_add_refuses_links(self):
@@ -199,8 +199,8 @@ class TestPacsatUiPort(unittest.TestCase):
             os.symlink(target, link)
         except (OSError, NotImplementedError):
             self.skipTest('no symlinks')
-        with self.assertRaises(JobFailed) as cm:
-            self.call('pacsat.out_add', path=link)
+        with self.assertRaises(ValueError) as cm:
+            pb_tx.out_add(link, 4096)
         self.assertEqual(str(cm.exception), 'pb_out_link')
 
     def test_rotation_and_air_in_state(self):

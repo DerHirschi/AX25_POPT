@@ -7,10 +7,11 @@ switches and the out folder only and the commands that need them fail with 'pb_n
 
   pacsat.state            snapshot (operator): switches, keys in work, received files, heard servers, the server's
                           rotation and air time per port, counters
-  pacsat.forget           (admin) a key in work or a refused key is dropped
+  pacsat.forget           (admin, entry_id = the key) a key in work or a refused key is dropped
   pacsat.delete_received  (admin) a received file by call and name from the index (never a free path)
   pacsat.request_now      (admin) a hole request for a key now, still under the limits and the channel rules
-  pacsat.out_add          (admin) copies a file into data/ft_pacsat/out/ (no link, size <= pb_tx_max_size)
+  (pacsat.out_add, a copy of a local path into the out folder, waits for its REMOTE_SYSTEM entry in
+   core/ui_port/net_admin.py by DEV-Core: a remote admin must not pick files of the core machine; pb_tx.out_add)
   pacsat.out_remove       (admin) deletes a file of the out folder by its name
 """
 from core.ui_port.commands import command
@@ -19,7 +20,6 @@ from core.ui_port.queries import snapshot
 
 KEY_MAX = 64
 NAME_MAX = 255
-PATH_MAX = 4096
 
 
 def _cfg() -> dict:
@@ -71,10 +71,10 @@ def _state(core):
     return out
 
 
-@command('pacsat.forget', role='admin', local_only=True, key='key', args={'key': str})
-def _forget(core, key):
+@command('pacsat.forget', role='admin', local_only=True, key='entry_id', args={'entry_id': str})
+def _forget(core, entry_id):
     """ PACSAT: drops a key in work or a refused key (its part file goes; a later frame starts it again) """
-    key = _text(key, KEY_MAX, 'key')
+    key = _text(entry_id, KEY_MAX, 'entry_id')
     rx = _rx()
     if rx is None:
         raise JobFailed('pb_not_running')
@@ -95,28 +95,16 @@ def _delete_received(core, call, name):
         raise JobFailed('pb_no_file')
 
 
-@command('pacsat.request_now', role='admin', local_only=True, key='key', args={'key': str})
-def _request_now(core, key):
+@command('pacsat.request_now', role='admin', local_only=True, key='entry_id', args={'entry_id': str})
+def _request_now(core, entry_id):
     """ PACSAT: asks the server for the holes of a key now; the gap, the hourly limit and the channel rules stay """
-    key = _text(key, KEY_MAX, 'key')
+    key = _text(entry_id, KEY_MAX, 'entry_id')
     rx = _rx()
     if rx is None:
         raise JobFailed('pb_not_running')
     reason = rx.request_now(key)
     if reason:
         raise JobFailed(reason)
-
-
-@command('pacsat.out_add', role='admin', local_only=True, slow=True, key='', result=True, args={'path': str})
-def _out_add(core, path):
-    """ PACSAT: copies a file into the out folder of the own server (never a link); answers the name it got """
-    from ax25.ax25_ft.pacsat import pb_tx
-    from ax25.ax25_ft.pacsat.pb_tx import effective_cfg
-    path = _text(path, PATH_MAX, 'path')
-    try:
-        return pb_tx.out_add(path, effective_cfg(_cfg())['pb_tx_max_size'])
-    except (ValueError, OSError) as ex:
-        raise JobFailed(str(ex) if isinstance(ex, ValueError) else 'pb_out_error')
 
 
 @command('pacsat.out_remove', role='admin', local_only=True, slow=True, key='name', args={'name': str})
