@@ -9,7 +9,7 @@ from tkinter import ttk, messagebox
 from cfg.bundled import bundled
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
-from gui.settings.cfg_write import cfg_tx, mirror_of
+from gui.settings.cfg_write import cfg_tx, mirror_of, unknown_of
 from fnc.str_fnc import get_strTab, lob_gen
 from gui.settings.cfg_transfer.tab import ConfigTransferTab
 from gui.settings.gui1WireSettings import OneWireSettings
@@ -268,16 +268,18 @@ class SettingsMain(tk.Toplevel):
 
     def _after_saved(self, failed: list, reinit_tr: bool, set_tag: bool):
         """ the core took the transaction over (or refused parts of it: failed) """
-        if failed:
-            names = ', '.join(sorted({str(what) for what, _error in failed}))
-            self._root_win.sysMsg_to_monitor(get_strTab('cfg_settings_not_saved', self._lang).format(names))
+        unknown = unknown_of(failed)        # PRIO 98 (fern_gui.md 5.2a): no answer - not "failed", read again
+        refused = sorted({str(what) for what, _error in failed if what not in unknown})
+        for key, names in (('cfg_settings_not_saved', refused), ('cfg_result_unknown', unknown)):
+            if names:
+                self._root_win.sysMsg_to_monitor(get_strTab(key, self._lang).format(', '.join(names)))
         alive = True
         exists = getattr(self, 'winfo_exists', None)
         try:
             alive = bool(exists()) if callable(exists) else True
         except Exception:               # TclError: closed with OK meanwhile
             alive = False
-        if reinit_tr:   # New Station | Station deleted
+        if reinit_tr or unknown:   # New Station | Station deleted | PRIO 98: the mirror forgot unknown areas
             if alive:
                 self._reinit_tabs()
             self._root_win.tabbed_sideFrame.update_mon_port_id()

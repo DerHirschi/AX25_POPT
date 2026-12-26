@@ -104,6 +104,24 @@ _DE_EN = {
 
 # NL, FR, CZ, PL, PT, IT, RU, UA, ESP
 _TR_CONFIG = {
+    'cfg_result_unknown': ('Instellingen: geen antwoord voor "{}" - resultaat onbekend. De huidige stand wordt '
+                           'opnieuw geladen, controleer hem.',
+                           'Paramètres : pas de réponse pour « {} » - résultat inconnu. L’état actuel est '
+                           'rechargé, veuillez le vérifier.',
+                           'Nastavení: pro „{}“ nepřišla odpověď - výsledek neznámý. Aktuální stav se načte '
+                           'znovu, zkontrolujte jej.',
+                           'Ustawienia: brak odpowiedzi dla „{}” - wynik nieznany. Bieżący stan zostanie '
+                           'wczytany ponownie, sprawdź go.',
+                           'Definições: sem resposta para "{}" - resultado desconhecido. O estado atual é '
+                           'recarregado, verifique-o.',
+                           'Impostazioni: nessuna risposta per "{}" - risultato sconosciuto. Lo stato attuale '
+                           'viene ricaricato, controllalo.',
+                           'Настройки: нет ответа для «{}» - результат неизвестен. Текущее состояние '
+                           'загружается заново, проверьте его.',
+                           'Налаштування: немає відповіді для «{}» - результат невідомий. Поточний стан '
+                           'завантажується знову, перевірте його.',
+                           'Ajustes: sin respuesta para "{}" - resultado desconocido. El estado actual se '
+                           'vuelve a cargar, compruébelo.'),
     'cfg_export_title': ('Configuratie exporteren', 'Exporter la configuration', 'Exportovat konfiguraci',
                          'Eksportuj konfigurację', 'Exportar configuração', 'Esporta configurazione',
                          'Экспорт конфигурации', 'Експорт конфігурації', 'Exportar configuración'),
@@ -445,6 +463,11 @@ _DE_EN_GENERAL = {
                        'Feldern - bitte prüfen und erneut speichern.',
                        'Not saved: changed elsewhere meanwhile. The current values are in the fields now - '
                        'please check them and save again.'),
+    # PRIO 98 (fern_gui.md 5.2a): a command whose end got lost on the net, or no answer in time
+    'cfg_result_unknown': ('Einstellungen: Für „{}“ kam keine Antwort – Ergebnis unbekannt. Der Stand wird neu '
+                           'geladen, bitte prüfen.',
+                           'Settings: no answer for "{}" - result unknown. The current state is loaded again, '
+                           'please check it.'),
 }
 
 _TR_GENERAL = {

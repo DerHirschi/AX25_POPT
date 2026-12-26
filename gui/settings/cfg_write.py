@@ -24,6 +24,7 @@ import weakref
 
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
+from core.ui_port.call_book import RESULT_UNKNOWN, is_unknown      # Tk-free, no core objects
 
 # attributes a window or tab uses for the window above it (settings window, main window ...)
 UP_ATTRS = ('cfg_mirror', '_settings_win', '_root_win', 'root_win', '_main_win', 'main_win', '_main_cl',
@@ -32,6 +33,17 @@ UP_ATTRS = ('cfg_mirror', '_settings_win', '_root_win', 'root_win', '_main_win',
 _LOCAL = weakref.WeakKeyDictionary()     # config -> CfgMirror without client (no main window)
 _CORE_MAINS = weakref.WeakSet()          # main windows with a UiClient (register_main): PoPT, not a test
 NOT_SAVED = 'not saved: settings window without a way to the core'
+# PRIO 98 (fern_gui.md 5.2a): the core's text of a command whose end got lost on the net; no job_done in WAIT_S
+# counts the same - the core may still have taken it. Not "failed": the window says so and reads the state again
+
+
+def unknown_of(failed) -> list:
+    """ the areas / commands of failed (CfgJobWatch) whose result is unknown, in order, each once """
+    out = []
+    for what, error in failed or ():
+        if str(error or '').startswith(RESULT_UNKNOWN) and what not in out:
+            out.append(what)
+    return out
 
 
 def register_main(main):
@@ -319,7 +331,9 @@ class CfgJobWatch:
         if kind != 'job_done':
             return
         what = self._pending.pop(fields.get('id'), None)
-        if what is not None and not fields.get('ok', True):
+        if what is not None and is_unknown(fields):
+            self.failed.append((what, RESULT_UNKNOWN))
+        elif what is not None and not fields.get('ok', True):
             self.failed.append((what, str(fields.get('error', ''))))
 
     def _poll(self):
@@ -338,9 +352,20 @@ class CfgJobWatch:
         if self._pending:
             log_throttled(logger, logging.WARNING, 'cfg_write_timeout',
                           f"Settings: no answer of the core for {sorted(set(self._pending.values()))}")
-            self.failed.extend((what, 'timeout') for what in self._pending.values())
+            self.failed.extend((what, RESULT_UNKNOWN) for what in self._pending.values())     # PRIO 98: not failed
             self._pending.clear()
+        self._drop_unknown()
         self._finish()
+
+    def _drop_unknown(self):
+        """ PRIO 98: the mirror forgets the areas of unknown result - the next read asks the core """
+        mirror = getattr(self._tx, '_mirror', None)
+        drop = getattr(mirror, 'drop', None)
+        if not callable(drop):
+            return
+        for what in unknown_of(self.failed):
+            for area in str(what).split('+'):       # cfg.set_many: 'stat_cfgs+web'
+                drop(area)
 
     def _finish(self):
         if self._sub is not None:
