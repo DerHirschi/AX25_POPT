@@ -23,7 +23,7 @@ BIDs haben eine feste Form: Zähler in Basis 36 (erstes Zeichen ein Buchstabe) p
 übernimmt nur lückenlos gehörte Mails für die eigene Box; er sendet nie. `FWDINFO STATUS` zeigt den
 Forward-Zustand je Partner. Aus den R:-Zeilen schlägt PoPT dem Sysop Partner vor (3.17, nur Text, kein
 Connect). Mit Schalter je Partner (ab Werk aus) geht eine PN an den schnellsten Partner, der nicht ausgefallen
-ist (3.18). Bulletin-Gruppen gibt es nur, wenn der Sysop sie bestätigt (3.19). Ein Connect-Skript (auch über den eigenen Node) bricht bei einer
+ist (3.18). Bulletin-Gruppen gibt es nur, wenn der Sysop sie bestätigt (3.19). Die Netzsicht des Routen-Audits liest das Forward-Netz über `bbs.fwd_net` (3.20). Ein Connect-Skript (auch über den eigenen Node) bricht bei einer
 Fehlerantwort des Nodes sofort ab und wartet je Schritt höchstens `t_o_script` Minuten (ab Werk 5). Die MAIL-Bake schreibt Datum und Uhrzeit in UTC. Getestet gegen eine echte
 Gegenstelle sind LinFBB 7.0.15 (Text-Forward, W0RLI, Ablehnung, MAIL-Bake) und der passive Forward zwischen
 LinFBB und OpenBCM; die neue BID-Form und vieles andere nur per Unit-Test.
@@ -1007,7 +1007,37 @@ Without a group every matching partner gets a bulletin (flooding like FBB). That
   7 days at the earliest). Without edge data nothing is said.
 * The route explanation (3.8) names `bl_group`.
 
-Constants (checked by `tests/test_bbs_spec_58cd_r70.py` against the code):
+### 3.20 Forward network in the facade (PRIO 101 c)
+
+The network view of the route audit (owner of the view DEV-GUI-2) reads the network data of 3.17 through the
+query `bbs.fwd_net` (`bbs/bbs_ui_port_paths.py`; data `bbs_main.get_fwd_net`, summing up `bbs/bbs_fwd_net.py`).
+Role operator, local only, slow (DB); a release for the net is DEV-Security's call.
+
+```
+args  days     int 1..DAYS_MAX (90), default DAYS_DEFAULT (30); else refused (ValueError)
+      partner  '' = all, else one BBS call (letters/digits, at most 9): only its edges, the origins via it and
+               their boxes
+->    {own, days, more,
+       nodes:    [{call, address, region, first, last, partner, reachable, passive}]   at most NODES_MAX
+       edges:    [{src, dst, n, n_bl, med_s, last_day}]                                at most EDGES_MAX
+       origins:  [{origin, via, n, med_hops}]                                          at most ORIGINS_MAX
+       partners: {call: {bps, runs, aborts, down, fail_since, last_good, balance_pn, bl_group}}}
+```
+
+* The days are the last `days` UTC days including today; the day in memory is flushed first.
+* `edges` and `origins` summed over the days, most mails first; `med_s` / `med_hops` the median of the day
+  values weighted by their mails. `nodes`: own partners first, then the last seen first; `first`/`last` epoch
+  (the tables keep UTC), `region` as `region_of`, `partner` = one of the own forward partners, `reachable` as in
+  3.17 (`netrom`, `mh`, `beacon`, '' ; asked only for the boxes sent), `passive` = only heard (src `passive`).
+* `partners`: every own forward partner – speed, sessions and aborts of 3.18, `down` after
+  `fwd_balance_fail_h`, `fail_since`/`last_good` epoch or None, the switch `fwd_balance_pn`, the active bulletin
+  group or ''.
+* `more` is true when anything was left out: by the maxima, or by the byte budget `RESULT_BUDGET` of the JSON
+  form (below the 192 KiB of a facade result): first the weakest edges, then origins, then the oldest boxes.
+* Only BBS calls, H addresses and numbers: no BID, subject, text or user call (the tables hold none).
+* Without the 58c tables (old DB layer): only `partners`, empty lists. BBS off: the job fails (`BBS is off`).
+
+Constants of 3.17–3.20 (checked by `tests/test_bbs_spec_58cd_r70.py` against the code):
 
 | constant | value |
 |---|---|
@@ -1039,6 +1069,12 @@ Constants (checked by `tests/test_bbs_spec_58cd_r70.py` against the code):
 | `bbs_speed_store.KEEP_DAYS` | 30 |
 | `bbs_bl_group.NAME_MAX` | 16 |
 | `bbs_bl_group.WINDOW_DAYS` | 30 |
+| `bbs_fwd_net.DAYS_DEFAULT` | 30 |
+| `bbs_fwd_net.DAYS_MAX` | 90 |
+| `bbs_fwd_net.NODES_MAX` | 400 |
+| `bbs_fwd_net.EDGES_MAX` | 1200 |
+| `bbs_fwd_net.ORIGINS_MAX` | 600 |
+| `bbs_fwd_net.RESULT_BUDGET` | 180224 |
 
 ## 4. States
 

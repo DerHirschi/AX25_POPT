@@ -11,8 +11,13 @@ S2 facade of the BBS (core/ui_port/REGISTRIEREN.md), KOORDINATION>BBS-116: the f
     last is the epoch of lastUpdate (local time, as the DB writes it), None if unreadable; every other field is text
     (hops int). The places of the nodes come from userdb.locations (DEV-UserDB).
 
+    query bbs.fwd_net     (operator, slow: database)  PRIO 101 (c), spec bbs_forward.md 3.20
+        args days (1..90, default 30), partner ('' = all, else one BBS call)
+        {own, days, more, nodes, edges, origins, partners} of the 58c network data (bbs/bbs_fwd_net.py)
+
 Read only, local only. Tk-free.
 """
+from bbs import bbs_fwd_net
 from bbs.bbs_ui_port_center import epoch_of
 from core.ui_port.jobs import JobFailed
 from core.ui_port.queries import query
@@ -68,3 +73,23 @@ def _fwd_paths(core):
     nodes = [_row(row, 9) for row in (db.fwd_node_get() or ())]
     more = len(paths) > PATHS_MAX or len(nodes) > NODES_MAX
     return {'own': own, 'paths': paths[:PATHS_MAX], 'nodes': nodes[:NODES_MAX], 'more': more}
+
+
+@query('bbs.fwd_net', role='operator', local_only=True, slow=True,
+       args={'days': (int, bbs_fwd_net.DAYS_DEFAULT), 'partner': (str, '')})
+def _fwd_net(core, days=bbs_fwd_net.DAYS_DEFAULT, partner=''):
+    """ the forward network of the box over 'days' (PRIO 101 c): {own, days, more, nodes, edges, origins,
+        partners}; days 1..90, partner '' or one BBS call (letters, digits, at most 9) """
+    if isinstance(days, bool) or not isinstance(days, int) or not 1 <= days <= bbs_fwd_net.DAYS_MAX:
+        raise ValueError(f'days: a number 1..{bbs_fwd_net.DAYS_MAX}')
+    if not isinstance(partner, str) or len(partner) > bbs_fwd_net.CALL_MAX or \
+            (partner and not (partner.isascii() and partner.isalnum())):
+        raise ValueError(f'partner: a BBS call, at most {bbs_fwd_net.CALL_MAX} letters or digits')
+    get_bbs = getattr(core, 'get_bbs', None)
+    bbs = get_bbs() if callable(get_bbs) else None
+    if bbs is None:
+        raise JobFailed(OFF)
+    get = getattr(bbs, 'get_fwd_net', None)
+    if not callable(get):
+        raise JobFailed(NO_DB)
+    return get(days, partner.upper())

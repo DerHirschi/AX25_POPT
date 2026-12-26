@@ -710,6 +710,35 @@ class BBS:
         return net_data.suggest(rows, list(self._fwd_cfg or {}), str(self._pms_cfg.get('user', '') or ''),
                                 reachable=self._net_reachable, nodes=nodes, statistics=stats, hints=hints, now=now)
 
+    def get_fwd_net(self, days: int = 30, partner: str = '', now: float = None) -> dict:
+        """ PRIO 101 (c): the forward network of the 58c data over 'days' for the facade bbs.fwd_net (spec 3.20).
+            Read only: flushes the day in memory first, as the suggestions do. Runs DB queries: off the Tk thread.
+            Without the 58c tables: the partners only, no nodes, edges or origins. """
+        from bbs import bbs_fwd_net
+        now = time.time() if now is None else now
+        db = self._net_db()
+        nodes = edges = origins = ()
+        if db is not None:
+            with self._net_lock:
+                self._net.flush(db, now)
+            since = net_data.utc_day(now - (int(days) - 1) * 86400)
+            nodes = db.bbs_net_nodes() or ()
+            edges = db.bbs_net_edges_since(since) or ()
+            origins = db.bbs_net_origins_since(since) or ()
+        status, hours = self._st(), self._balance_hours()
+        groups = {call: name for name, calls in bl_group.groups(self._fwd_cfg, self._pms_cfg).items()
+                  for call in calls}
+        partners = {}
+        for call, cfg in (self._fwd_cfg or {}).items():
+            speed = status.speed(call)
+            partners[call] = {'bps': speed['bps'], 'runs': speed['runs'], 'aborts': speed['aborts'],
+                              'down': status.is_down(call, hours, now), 'fail_since': status.fail_since(call),
+                              'last_good': status.last_good(call),
+                              'balance_pn': bool((cfg or {}).get('fwd_balance_pn', False)),
+                              'bl_group': groups.get(call, '')}
+        return bbs_fwd_net.build(str(self._pms_cfg.get('user', '') or ''), days, nodes, edges, origins, partners,
+                                 reachable=self._net_reachable, partner=partner)
+
     def get_bl_group_warnings(self, now: float = None) -> list:
         """ PRIO 58d: [(group, member), ...] - members of a confirmed bulletin group that in the last 30 days
             never got a bulletin from another member (58c network data). Runs DB queries: off the Tk thread. """
