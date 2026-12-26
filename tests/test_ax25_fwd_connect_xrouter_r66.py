@@ -56,5 +56,42 @@ class TestXRouterTwoHops(_Base):
         self.assertEqual(self.remote(), ('MD4NOD', 'MD4ALI'))
 
 
+
+class TestXRouterBack(_Base):
+    """ after the second hop is up: the node reports the way back - the channel goes back to the stored hop """
+    def two_hops(self):
+        TestXRouterTwoHops.first_hop(self)
+        self.send(b'c md5saw\r')
+        self.rx(b'MD4NOD:MD4ALI} Connected to MD5SAW\r')
+        self.assertEqual(self.remote(), ('MD5SAW', ''))
+
+    def test_xrouter_reconnected(self):
+        self.two_hops()
+        self.rx(b'MD4NOD:MD4ALI} Reconnected to MD4NOD\r')
+        self.assertEqual(self.remote(), ('MD4NOD', 'MD4ALI'))
+
+    def test_tnn_reconnected_with_alias(self):
+        self.two_hops()
+        self.rx(b'*** Reconnected to MD4ALI:MD4NOD\r')
+        self.assertEqual(self.remote(), ('MD4NOD', 'MD4ALI'))
+
+    def test_link_lost_then_reconnected(self):
+        self.two_hops()
+        self.rx(b'MD4NOD:MD4ALI} Link to MD5SAW lost\r')
+        self.assertEqual(self.remote(), ('MD5SAW', ''))         # no call named to go back to: wait for the node
+        self.rx(b'MD4NOD:MD4ALI} Reconnected to MD4NOD\r')
+        self.assertEqual(self.remote(), ('MD4NOD', 'MD4ALI'))
+
+    def test_reconnected_to_a_call_never_on_the_stack(self):
+        self.two_hops()
+        self.rx(b'MD4NOD:MD4ALI} Reconnected to MD6OTH\r')
+        self.assertEqual(self.remote(), ('MD5SAW', ''))
+
+    def test_back_to_the_start(self):
+        self.two_hops()
+        self.rx(b'*** Reconnected to MD6NOD\r')                  # the first node of the link (start call)
+        self.assertEqual(self.remote()[0], 'MD6NOD')
+
+
 if __name__ == '__main__':
     unittest.main()
