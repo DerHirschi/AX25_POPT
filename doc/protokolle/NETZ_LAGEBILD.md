@@ -150,7 +150,7 @@ Layers `ax25` and `live` with kind `digi` only: real AX.25 hops. Onward connects
 {dest, dest_known, paths: [{mode, cost, hops: [[a, b, cert, cost, reason]], connect}], nearest, truncated}
 ```
 - `connect`: `C MD7USR via MD9DIG` on the port of the first hop (`port_id`); at most 8 digis (AX.25), longer ways are left out with the reason `too_many_digis`.
-- Not found: `paths` empty, `nearest` = the reached station closest to the destination (fewest missing hops by the inventory, else by name), with `reason`.
+- Not found: `paths` empty, `nearest` = `{call, reason}` with `reason` in `no_route`, `limit` (search room full), `no_start`, `no_dest`. Stage 1 names the start; a "closest reached station" needs a distance the graph does not have (a later stage with positions).
 
 ## 6. NET/ROM route search `net.nr_route`
 
@@ -194,7 +194,9 @@ A neighbour link that is not `up`, a route with quality 0 (or at HORIZON) and a 
 - `hint`: one line per chain, e.g. `C MD2NBA, then C MD4DST, then C MD7USR` (string table of the GUI; the core gives keys and arguments, not language).
 - Every link with `cert` = `uncertain` is marked in the chain; a chain with such a link never comes first in `best` when a chain without one exists within 1.5 × its cost.
 - `nrr_hint`: the destination node for an NRR check (§6.6) and whether one is possible (a NET/ROM node in `RoutingDB.nodes`).
-- Not found: `chains` empty, `nearest` = the node closest to the destination that was reached (fewest links missing), with `reason` (`no_route`, `not_in_table`, `limit`).
+- Not found: `chains` empty, `nearest` = `{call, links, reason}` with `reason` in `no_route` (known, no chain within the limits), `not_in_table` (unknown), `limit` (search room full).
+- A destination is resolved as a known call first (an alias often looks like a call), then as an alias: one node with it gives its call, several give `ambiguous`.
+- Per pair of nodes the strongest link counts: an NRR way (`proven`) over the same pair beats the reported route.
 
 ### 6.5 What it does not do
 
