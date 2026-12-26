@@ -579,9 +579,10 @@ class back (`wire.error_from_wire`), an unknown class becomes `RuntimeError`.
     refused. `udbsync.key_new` (SECURITY>CORE-67): its new key is shown this one time, only to the asking client
     (`job_done` goes to the sender alone), never stored; each one raises a notice `secret_read_key_new` (warn) at
     the core's computer (`secret_gate.NOTICE_ENTRIES`); the stored key stays unreadable (`udbsync.link`: `key_set`
-    only). The audit line carries the login's peer address (`ClientRecord.peer`, set by the listener). Without reveal nothing
-    changed. Local clients: no gate, no audit. Reachable only where the entry is open to the net: `cfg.*`,
-    `userdb.access` and the other marked ones stay `local_only` until the stage `core_only` (SKIZZE §4, next order).
+    only). The audit line carries the login's peer address (`ClientRecord.peer`, set by the listener).
+    Without reveal nothing changed. Local clients: no gate, no audit. Reachable only where the entry is open to the
+    net: `cfg.*`, `userdb.access` and the other marked ones stay `local_only` until the stage `core_only` (SKIZZE
+    §4, next order).
 - `viewer` reads (also QSO texts, user question 5) but never sends over radio and never writes.
 
 ## 9. Security summary (verbindlich: SKIZZE_FERN_GUI §9.1)
