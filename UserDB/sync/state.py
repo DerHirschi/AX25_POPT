@@ -112,6 +112,18 @@ class SyncState:
         with self._lock:
             return self._partners.get(str(partner).upper(), {}).get('last_full', 0)
 
+    def forget_full(self, partner: str):
+        """ the partner starts anew (removed by the sysop): no full brake kept; a write error is logged """
+        with self._lock:
+            item = self._partners.get(str(partner).upper())
+            if not item or 'last_full' not in item:
+                return
+            del item['last_full']
+            try:
+                self._save()
+            except OSError as ex:
+                logger.error(f"User-DB sync: state not saved ({type(ex).__name__})")
+
     def times(self, partner: str) -> dict:
         """ {last_fetch, last_offer}: unix seconds, 0 = never (partner list, L1) """
         with self._lock:

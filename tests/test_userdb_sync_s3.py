@@ -651,6 +651,18 @@ class TestHunt65(Base):
         self.assertEqual(self.b.out, [])                    # no REQ went out, no NAK rate came back
         self.assertEqual(a2.fetch('MD2BBB'), '')            # a delta still goes
 
+    def test_f2_removed_partner_brake_gone_after_restart(self):
+        self.put(self.b, 'MD5ABC', name='Erika')
+        wire(self.a, self.b)
+        self.a.fetch('MD2BBB', full=True)
+        (rev,) = self.a.previews()
+        self.a.apply(rev['id'])
+        self.a.hub.forget_partner('MD2BBB')                 # what partner_remove does in the hub
+        a2 = Station(self.tmp_data_dir if hasattr(self, 'tmp_data_dir') else os.getcwd(), 'a', 'MD1AAA', self.clock,
+                     db=self.a.db)
+        wire(a2, self.b)
+        self.assertEqual(a2.hub.link_state('MD2BBB')['next_full'], 0)
+
     def test_h2_offer_mark_unsaved_is_said(self):
         self.put(self.a, 'MD6XYZ', name='Otto')
         wire(self.a, self.b)

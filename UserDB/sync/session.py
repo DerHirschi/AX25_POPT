@@ -574,8 +574,9 @@ class SyncHub:
             return 0
         with self._lock:
             old = self._links.pop(partner, None)
+            self.state.forget_full(partner)             # the brake kept for a restart goes too (F2)
             if old is not None and old.send is not None:
-                fresh = self._link(partner)
+                fresh = self._links[partner] = _Link()
                 fresh.send, fresh.own_call = old.send, old.own_call
             for key in [k for k in self._reject_seen if k[0] == partner]:
                 del self._reject_seen[key]
