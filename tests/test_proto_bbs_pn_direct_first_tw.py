@@ -15,6 +15,7 @@ import cli  # noqa: F401  (import order)
 import inspect
 import logging
 import os
+import time
 import unittest
 from unittest import mock
 
@@ -27,6 +28,21 @@ RUN = BUILT or os.environ.get('POPT_FUNK_TW_DIRECT') == '1'
 WHY = 'BBS 3.16 direct first not built (route_why h_after_named)'
 ADDR = 'MD3BBS.#TST.DEU.EU'
 NOTED = 'pn_route_change_noted'
+
+
+_CFG_PATCH = None
+
+
+def setUpModule():
+    """ _route_changed writes the noted pairs to POPT_CFG and asks for a save: never the runner's real config """
+    global _CFG_PATCH
+    from bbs import bbs_main
+    _CFG_PATCH = mock.patch.object(bbs_main, 'POPT_CFG', mock.MagicMock(get_BBS_cfg=mock.Mock(return_value={})))
+    _CFG_PATCH.start()
+
+
+def tearDownModule():
+    _CFG_PATCH.stop()
 
 
 def msg(recipient_bbs=ADDR, receiver='MD3USR', bid='A1_MD5BBS', mid=7):
@@ -49,8 +65,10 @@ def noted(b) -> list:
 
 
 def restart(fwd_cfg, old):
-    """ a new box after a restart: the BBS config holds the pairs the old box noted """
-    return box(fwd_cfg, pms={NOTED: noted(old), 'pn_auto_path': 0})
+    """ a new box after a restart: the BBS config holds what the old box kept of 3.16 (the noted pairs and, with
+    the day cap, its day counter: every key pn_route_change*) """
+    kept = {k: v for k, v in old._pms_cfg.items() if str(k).startswith('pn_route_change')}
+    return box(fwd_cfg, pms=dict(kept, pn_auto_path=0))
 
 
 def warnings_of(cm):
@@ -138,20 +156,124 @@ class DirectBeforeH(unittest.TestCase):
         self.assertEqual(lookup(box(cfg, pms={'pn_auto_path': 0})), 'MD2HUB', 'alt_route rules do not count')
 
     def test_limit_50_pairs_oldest_dropped(self):
+        """ 50 pairs kept, the oldest dropped; with the day cap (5 per calendar day) spread over days """
         cfg = {'MD2HUB': part(pn_fwd_h_out=['DEU'])}
         dests = [f'MD{d}B{i:02d}'[:6] for d in (3, 4) for i in range(26)][:51]
         for c in dests:
             cfg[c] = part()
         b = box(cfg, pms={'pn_auto_path': 0})
+        day = Day(self)
+        sent = 0
         for i, c in enumerate(dests):
+            if DAY_CAP and i and i % DAY_CAP == 0:
+                day.next()
             lookup(b, msg(f'{c}.#TST.DEU.EU', bid=f'L{i}_MD5BBS', mid=i))
+        sent = b.send_sysop_msg.call_count
+        self.assertEqual(sent, 51)
         self.assertEqual(len(noted(b)), 50)
-        self.assertEqual(b.send_sysop_msg.call_count, 51)
+        day.next()
         b.send_sysop_msg.reset_mock()
         lookup(b, msg(f'{dests[-1]}.#TST.DEU.EU', bid='LX_MD5BBS'))
         b.send_sysop_msg.assert_not_called()                       # the newest pair is kept
         lookup(b, msg(f'{dests[0]}.#TST.DEU.EU', bid='LY_MD5BBS'))
         self.assertEqual(b.send_sysop_msg.call_count, 1, 'the oldest pair was dropped: it warns again')
+
+
+# ===================================================================== day cap (Security SOLL, KOORDINATION)
+DAY_CAP = 5
+DAY_BUILT = 'day' in inspect.getsource(__import__('bbs.bbs_main', fromlist=['BBS']).BBS._route_changed) \
+    if hasattr(__import__('bbs.bbs_main', fromlist=['BBS']).BBS, '_route_changed') else False
+RUN_DAY = DAY_BUILT or os.environ.get('POPT_FUNK_TW_DIRECT') == '1'
+WHY_DAY = '3.16 day cap (5 WARNING + sysop PN per calendar day) not built'
+
+
+class Day:
+    """ the clock: time.time at noon of a calendar day; next() is the next day """
+    def __init__(self, case):
+        import datetime
+        d = datetime.date.today() + datetime.timedelta(days=3)
+        self.t = time.mktime(d.timetuple()) + 12 * 3600
+        p = mock.patch('time.time', lambda: self.t)
+        p.start()
+        case.addCleanup(p.stop)
+
+    def next(self, days=1):
+        self.t += days * 86400
+
+
+def attack_cfg(n=60):
+    cfg = {'MD2HUB': part(pn_fwd_h_out=['DEU'])}
+    dests = [f'MD{3 + i // 26}C{chr(65 + i % 26)}{i % 10}'[:6] for i in range(n)]
+    for c in dests:
+        cfg[c] = part()
+    return cfg, dests
+
+
+@unittest.skipUnless(RUN_DAY, WHY_DAY)
+class DayCap(unittest.TestCase):
+    def mails(self, b, dests, rounds=3, tag='A'):
+        for r in range(rounds):
+            for i, c in enumerate(dests):
+                lookup(b, msg(f'{c}.#TST.DEU.EU', bid=f'{tag}{r}{i}_MD5BBS', mid=i))
+
+    def changed_warnings(self, cm):
+        return [r for r in cm.records if r.levelno == logging.WARNING and 'up to R67' in r.getMessage()]
+
+    def test_attacker_rotating_pairs_at_most_5_per_day(self):
+        cfg, dests = attack_cfg(60)
+        day = Day(self)
+        b = box(cfg, pms={'pn_auto_path': 0})
+        with self.assertLogs('BBS', level='DEBUG') as cm:
+            self.mails(b, dests)
+        self.assertEqual(b.send_sysop_msg.call_count, DAY_CAP, 'at most 5 sysop PNs per calendar day')
+        self.assertEqual(len(self.changed_warnings(cm)), DAY_CAP, 'at most 5 change WARNINGs per day')
+        count_lines = [r for r in cm.records if 'up to R67' not in r.getMessage()
+                       and any(w in r.getMessage().lower() for w in ('per day', 'today', 'day'))]
+        self.assertGreaterEqual(len(count_lines), 1, 'a throttled line with the day count')
+        self.assertLessEqual(len(count_lines), 3, 'throttled: not one per mail')
+        self.assertEqual(len(noted(b)), DAY_CAP, 'a pair over the cap is not noted')
+        for d in range(2, 5):
+            day.next()
+            b.send_sysop_msg.reset_mock()
+            self.mails(b, dests, rounds=2, tag=f'D{d}')
+            self.assertEqual(b.send_sysop_msg.call_count, DAY_CAP, f'day {d}: the next 5')
+            self.assertEqual(len(noted(b)), DAY_CAP * d)
+
+    def test_pair_over_cap_told_on_a_later_day(self):
+        cfg, dests = attack_cfg(6)
+        day = Day(self)
+        b = box(cfg, pms={'pn_auto_path': 0})
+        self.mails(b, dests, rounds=1)
+        self.assertEqual(b.send_sysop_msg.call_count, DAY_CAP)
+        late = f'MD2HUB>{dests[5]}'
+        self.assertNotIn(late, noted(b))
+        day.next()
+        b.send_sysop_msg.reset_mock()
+        lookup(b, msg(f'{dests[5]}.#TST.DEU.EU', bid='LATE_MD5BBS'))
+        self.assertEqual(b.send_sysop_msg.call_count, 1, 'the sixth pair is told the next day')
+        self.assertIn(late, noted(b))
+
+    def test_day_counter_survives_a_restart(self):
+        cfg, dests = attack_cfg(12)
+        day = Day(self)
+        b = box(cfg, pms={'pn_auto_path': 0})
+        self.mails(b, dests[:3], rounds=1)
+        self.assertEqual(b.send_sysop_msg.call_count, 3)
+        b2 = restart(cfg, b)
+        self.mails(b2, dests[3:], rounds=2, tag='R')
+        self.assertEqual(b2.send_sysop_msg.call_count, DAY_CAP - 3, 'after a restart only the rest of the day')
+        day.next()
+        b3 = restart(cfg, b2)
+        self.mails(b3, dests, rounds=1, tag='N')
+        self.assertEqual(b3.send_sysop_msg.call_count, DAY_CAP, 'the next day, also after a restart: the next 5')
+
+    def test_route_still_direct_over_the_cap(self):
+        """ the cap limits only the notes, never the route """
+        cfg, dests = attack_cfg(10)
+        Day(self)
+        b = box(cfg, pms={'pn_auto_path': 0})
+        for i, c in enumerate(dests):
+            self.assertEqual(lookup(b, msg(f'{c}.#TST.DEU.EU', bid=f'W{i}_MD5BBS')), c)
 
 
 @unittest.skipUnless(RUN, WHY)
