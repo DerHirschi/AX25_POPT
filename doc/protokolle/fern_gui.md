@@ -394,6 +394,9 @@ client.poll()                                                   # done(ok, error
   the client's limit full) give ticket 0 and no `done`, logged throttled (`ui_call_async_refused`, registered names
   only).
 - **`done=None`:** fire and forget - the ticket counts against the limit and ends as any other, no callback.
+  Only for commands whose failure the user need not see (`alarm.reset`, `chan.bell_ack`, `notify.popup_take`);
+  never for writing config, rights or security commands (`cfg.set`, `userdb.*`, `security.*` ...): the user would
+  see neither `JobFailed` nor `RESULT_UNKNOWN` and take a value not written for saved (SECURITY KANN).
 - **The job-name rule holds as for `call` (§5.2):** a second command with the same job name (the same command and
   key, e.g. `notify.popup_take` twice) while the first still waits is refused: ticket 0, no `done`. That is the
   core's rule against flooding one job queue, not a limit of `call_async`; the GUI queues such frequent commands
