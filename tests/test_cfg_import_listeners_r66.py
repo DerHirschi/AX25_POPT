@@ -13,6 +13,8 @@ port of the APRS server.
   and a --local import warns 'Listener opens to the network'
 - ratchet 1: every key named *bind*/*listen*/tls_cert/tls_key in the factory config (with its host/port siblings)
   stays local in an import
+- own APRS bulletins (N128): the send switches never on, the user lists and ports local, sysop lines of a file
+  arrive stopped unless the same line is active here; --local warns
 - ratchet 2: every file with a socket bind() is known here; a new listener needs its keys in the protection lists
 """
 import copy
@@ -249,6 +251,72 @@ class TestPortWarnings(_Base):
                      {'parm_PortTyp': 'AXIP', 'parm_PortParm': ('x',)}, {'parm_tnc2emu': 'tcp'}):
             T.local_warnings({'port_cfgs': {3: 'x'}}, {'port_cfgs': {3: conf, 4: None}})
         T.local_warnings({}, {'port_cfgs': ['x']})
+
+
+def _bln_line(bid='3', text='Net tonight 20:00', active=True):
+    return {'id': bid, 'group': '', 'text': text, 'ports': [0], 'interval_min': 30, 'duration_min': 240,
+            'active': active}
+
+
+class TestBulletins(_Base):
+    """ own APRS bulletins (N128, SECURITY>RECHTE-27 MUSS 1) """
+
+    def set_local(self, **values):
+        ais = self.cfg.get_CFG_aprs_ais()
+        ais.update(values)
+        self.cfg.set_CFG_aprs_ais(ais)
+
+    def doc(self, **values):
+        doc = T.build_export(self.cfg, sections=['aprs'], strip_addresses=False)
+        doc['sections']['aprs']['aprs_ais'].update(values)
+        return doc
+
+    def test_switches_never_on_lists_local(self):
+        self.set_local(aprs_bln_user_block=['MD2BAD'], aprs_bln_user_allow=['MD2OK'], aprs_bln_user_ports=[0])
+        T.apply_import(self.cfg, self.doc(aprs_bln_tx_active=True, aprs_bln_user_tx=True, aprs_bln_user_block=[],
+                                          aprs_bln_user_allow=[], aprs_bln_user_ports=[0, 1, 2]), backup=False)
+        ais = self.cfg.get_CFG_aprs_ais()
+        self.assertEqual((ais['aprs_bln_tx_active'], ais['aprs_bln_user_tx']), (False, False))
+        self.assertEqual((ais['aprs_bln_user_block'], ais['aprs_bln_user_allow'], ais['aprs_bln_user_ports']),
+                         (['MD2BAD'], ['MD2OK'], [0]))
+
+    def test_switch_off_taken(self):            # counter-check
+        self.set_local(aprs_bln_tx_active=True, aprs_bln_user_tx=True)
+        T.apply_import(self.cfg, self.doc(aprs_bln_tx_active=False, aprs_bln_user_tx=False), backup=False)
+        ais = self.cfg.get_CFG_aprs_ais()
+        self.assertEqual((ais['aprs_bln_tx_active'], ais['aprs_bln_user_tx']), (False, False))
+
+    def test_sysop_lines_arrive_stopped(self):
+        self.set_local(aprs_bln_tx_active=True, aprs_bln_tx=[_bln_line('1', 'Same line')])
+        doc = self.doc(aprs_bln_tx=[_bln_line('1', 'Same line'), _bln_line('2', 'New line'),
+                                    _bln_line('3', 'Off line', active=False)])
+        kept = T.preview_import(self.cfg, doc)['aprs']['kept_local']
+        self.assertIn('aprs_ais.aprs_bln_tx.active', kept)
+        T.apply_import(self.cfg, doc, backup=False)
+        lines = {ln['id']: ln for ln in self.cfg.get_CFG_aprs_ais()['aprs_bln_tx']}
+        self.assertEqual({k: v['active'] for k, v in lines.items()}, {'1': True, '2': False, '3': False})
+        self.assertEqual(lines['2']['text'], 'New line')            # the line itself is taken
+        self.assertIs(self.cfg.get_CFG_aprs_ais()['aprs_bln_tx_active'], True)
+
+    def test_changed_text_counts_as_new(self):
+        self.set_local(aprs_bln_tx=[_bln_line('1', 'Old text')])
+        T.apply_import(self.cfg, self.doc(aprs_bln_tx=[_bln_line('1', 'Other text')]), backup=False)
+        self.assertIs(self.cfg.get_CFG_aprs_ais()['aprs_bln_tx'][0]['active'], False)
+
+    def test_local_takes_and_warns(self):
+        doc = self.doc(aprs_bln_tx_active=True, aprs_bln_tx=[_bln_line('2', 'New line')])
+        warnings = T.local_warnings({'aprs_ais': self.cfg.get_CFG_aprs_ais()},
+                                    {'aprs_ais': doc['sections']['aprs']['aprs_ais']})
+        self.assertIn('Bulletin goes on air: aprs_ais.aprs_bln_tx BLN2', warnings)
+        self.assertIn('Switched on: aprs_ais.aprs_bln_tx_active', warnings)
+        T.apply_import(self.cfg, doc, backup=False, local=True)
+        ais = self.cfg.get_CFG_aprs_ais()
+        self.assertEqual((ais['aprs_bln_tx_active'], ais['aprs_bln_tx'][0]['active']), (True, True))
+
+    def test_bad_lines_never_raise(self):
+        T._bln_lines_stopped({'aprs_bln_tx': 'x'}, {'aprs_bln_tx': [None, 'x', {'active': True}]}, [])
+        T._bln_lines_stopped(None, {'aprs_bln_tx': None}, [])
+        T.local_warnings({'aprs_ais': 'x'}, {'aprs_ais': {'aprs_bln_tx': [None, {'active': True, 'id': None}]}})
 
 
 class TestRatchet(_Base):
