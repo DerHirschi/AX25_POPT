@@ -69,9 +69,17 @@ class MonitorTab(ttk.Frame):
         self.table._values.clear()
         self._detail.clear()
 
+    @property
+    def seq(self) -> int:
+        """ sequence number of the last frame taken (routing.frames since=) """
+        return self._seq
+
     def collect(self, fetch, decode: bool):
         """Called by the window every 0.5 s (Tk thread): fetch(since) -> new frames (stream routing.frames)."""
-        trace = fetch(self._seq)
+        self.feed(fetch(self._seq), decode)
+
+    def feed(self, trace, decode: bool):
+        """ new frames [(seq, ts, dir, call, port, frame)] (Tk thread; PRIO 98: the answer of a query_async) """
         if trace:
             self._seq = trace[-1][0]
             for seq, ts, direction, call, port, frame in trace:
