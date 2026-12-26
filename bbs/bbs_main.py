@@ -3763,22 +3763,24 @@ class BBS:
             return
         hub, el = h_first
         pair = f'{hub}>{picked}'
-        pms = self._pms_cfg
-        noted = [str(x) for x in (pms.get(self.ROUTE_NOTED_KEY) or []) if isinstance(x, str)]
-        if pair in noted:
-            return
-        noted = (noted + [pair])[-self.ROUTE_NOTED_MAX:]
-        pms[self.ROUTE_NOTED_KEY] = noted
-        try:
-            with self._APPLY_LOCK:
+        # read, check and write under one lock: two forward threads never tell the same new pair twice (SECURITY>BBS-63)
+        with self._APPLY_LOCK:
+            pms = self._pms_cfg
+            noted = [str(x) for x in (pms.get(self.ROUTE_NOTED_KEY) or []) if isinstance(x, str)]
+            if pair in noted:
+                return
+            noted = (noted + [pair])[-self.ROUTE_NOTED_MAX:]
+            pms[self.ROUTE_NOTED_KEY] = noted
+            try:
                 cfg = dict(POPT_CFG.get_BBS_cfg() or {})
                 cfg[self.ROUTE_NOTED_KEY] = list(noted)
                 POPT_CFG.set_BBS_cfg(cfg)
                 POPT_CFG.request_save()
-        except Exception as ex:     # noqa: BLE001  the note is told anyway; only the memory over a restart is lost
-            log_throttled(BBS_LOG, logging.WARNING, 'bbs_route_noted_save', self._logTag + f'3.16 note: {ex!r}')
-        bid = str(msg.get('bid_mid', '') or msg.get('bid', '') or msg.get('mid', ''))
-        target = str(msg.get('recipient_bbs_call', '') or '')
+            except Exception as ex:     # noqa: BLE001  told anyway; only the memory over a restart is lost
+                log_throttled(BBS_LOG, logging.WARNING, 'bbs_route_noted_save', self._logTag + f'3.16 note: {ex!r}')
+        # bid and target come from the foreign mail (SECURITY>BBS-63 KANN 1)
+        bid = safe_text(str(msg.get('bid_mid', '') or msg.get('bid', '') or msg.get('mid', '')), 12)
+        target = safe_text(str(msg.get('recipient_bbs_call', '') or ''), 40)
         BBS_LOG.warning(self._logTag + f"PN {bid} to {picked} now ({way}), up to R67 over {hub} (H {el}); "
                                        f"to keep {hub}: BBS rule {target} at {hub}")
         self.send_sysop_msg(spn('bbs_spn_t_route_changed'),
