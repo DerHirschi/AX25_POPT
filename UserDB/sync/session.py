@@ -39,6 +39,7 @@ FULL_EVERY_S = 3600.0           # a full sync (since=0) per partner at most once
 SERVE_FULL_EVERY_S = 3600.0     # the same as deliverer
 NAK_UNSIGNED_WHYS = ('not-partner', 'header')   # taken unsigned during a running fetch only (N1, SECURITY>USERDB-37)
 REJECT_AUDIT_S = 60.0           # sync_reject audit lines per (partner, why)
+DICT_NAK_S = 600                # NAK dictionary at most once a link and 10 min (SECURITY>USERDB-40 B1)
 REJECT_KEYS_MAX = 1000
 SEEN_MAX = 4096                 # replay guard: REQ / offers remembered (session-wide)
 FRESH_S = 86400                 # REQ and offers: |base-ts - now| at most this (replay, SECURITY>USERDB-27 KANN 1)
@@ -92,6 +93,7 @@ class _Link:
         self.prev_full = -1e18          # last_full before a full fetch started: back when it fails (Nachtest B1)
         self.last_served_full = -1e18
         self.peer_full = 0.0            # the partner said with NAK rate w= when its next full answer goes (R66 H1)
+        self.dict_nak = None            # when this link last sent NAK dictionary (at most one a DICT_NAK_S, B1)
         self.z3 = False                 # the partner knows z=3 (PRP handshake, spec 2.4); off after NAK dictionary
         self.last_error = ''
 
@@ -178,6 +180,12 @@ class SyncHub:
                     self._reject_seen.pop(key, None)
         else:
             self._reject_seen[(partner, why)] = (last, count)
+        if nak and why == 'dictionary':
+            # a forged z=3 frame gives a real signed NAK as well: one a DICT_NAK_S per link, no amplification
+            # (SECURITY>USERDB-40 B1)
+            if link.dict_nak is not None and 0 <= now - link.dict_nak < DICT_NAK_S:
+                return
+            link.dict_nak = now
         if nak:
             self._nak(partner, link, why)
 
@@ -305,9 +313,10 @@ class SyncHub:
         why = ''.join(ch for ch in msg.params.get('why', '')[:16] if ch.isalnum() or ch == '-')
         if link.state != IDLE:
             self._abort(link, 'nak')
-        if why == 'dictionary' and link.z3:
-            link.z3 = False                          # it does not know z=3 after all (spec 2.4 fallback)
+        if why == 'dictionary' and link.z3 and signed:
+            link.z3 = False                          # this link only, until link down (spec 2.4, B2)
             self._audit('z3_off', partner)
+            logger.warning(f"User-DB sync: z=3 off for {partner}: dictionary mismatch or forged frame")
         link.last_error = 'nak:' + why + ('' if signed else ':unsigned')
         wait = msg.param_int('w', 0) if signed and why == 'rate' else 0
         if 0 < wait <= SERVE_FULL_EVERY_S:              # the partner says when (R66 H1): no full REQ before

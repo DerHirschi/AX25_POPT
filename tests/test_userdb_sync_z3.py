@@ -2,6 +2,7 @@
 partner that knows it (PRP handshake), received always; a NAK dictionary turns it off until the link goes down.
 Invented calls and values.
 """
+import hashlib
 import os
 import unittest
 from contextlib import contextmanager
@@ -14,6 +15,8 @@ from UserDB.sync import uds1
 from uds1_hub_link import Clock, Station, wire  # noqa: E402
 
 T = 1798000000
+KEY = bytes(range(32))
+HEXKEY = KEY.hex()
 NAMES = ('Andreas', 'Sabine', 'Wolfgang', 'Petra', 'Stefan', 'Karin', 'Thomas', 'Monika')
 TOWNS = ('Neuhausen', 'Oberdorf', 'Bad Steinfeld', 'Lindenberg', 'Kirchheim', 'Waldkirchen')
 
@@ -41,35 +44,65 @@ class Codec(unittest.TestCase):
                 self.assertEqual(len(uds1.decode(msg).records), n)        # an old partner reads all of it
 
     def test_z3_smaller_and_read_back(self):
-        plain = uds1.encode('DATA', 'MD2BBB', T, {'r': '9'}, records(50))
-        z3 = uds1.encode('DATA', 'MD2BBB', T, {'r': '9'}, records(50), z3=True)
+        plain = uds1.encode('DATA', 'MD2BBB', T, {'r': '9'}, records(50), key=KEY)
+        z3 = uds1.encode('DATA', 'MD2BBB', T, {'r': '9'}, records(50), key=KEY, z3=True)
         self.assertIn(b' z=3', z3.split(b'\n', 1)[0])
         self.assertLess(len(z3), len(plain))
-        self.assertEqual(uds1.decode(z3).records, uds1.decode(plain).records)
+        self.assertEqual(uds1.decode(z3, KEY).records, uds1.decode(plain, KEY).records)
+
+    def test_z3_signed_only(self):
+        """ V1: without a key the encoder never takes z=3; an unsigned z=3 is refused """
+        self.assertNotIn(b' z=3', uds1.encode('DATA', 'MD2BBB', T, {'r': '9'}, records(50), z3=True)[:80])
+        z3 = uds1.encode('DATA', 'MD2BBB', T, {'r': '9'}, records(50), key=KEY, z3=True)
+        head, body = z3.split(b'\n', 1)
+        unsigned = head[:head.rfind(b' s=')] + b'\n' + body
+        for data, key in ((unsigned, None), (z3, None), (unsigned, KEY)):
+            with self.assertRaises(uds1.UDSError) as cm:
+                uds1.decode(data, key)
+            self.assertEqual(cm.exception.reason, 'signature')
+
+    def test_other_dictionary_refused_before_inflate(self):
+        """ V2': the hash of dictionary 3 is in the HMAC - another dictionary 3 fails the signature, nothing is
+            inflated """
+        z3 = uds1.encode('DATA', 'MD2BBB', T, {'r': '9'}, records(50), key=KEY, z3=True)
+        with mock.patch.object(uds1, 'Z3_SIGN_EXTRA', bytes(32)), \
+                mock.patch.object(uds1, '_inflate', side_effect=AssertionError('inflated')), \
+                self.assertRaises(uds1.UDSError) as cm:
+            uds1.decode(z3, KEY)
+        self.assertEqual(cm.exception.reason, 'dictionary')
+
+    def test_z1_signature_does_not_pass_as_z3(self):
+        """ SECURITY>USERDB-40: a z=1 message with z=3 written into its head is refused """
+        z1 = uds1.encode('DATA', 'MD2BBB', T, {'r': '9'}, records(50), key=KEY)
+        self.assertIn(b' z=1 ', z1.split(b'\n', 1)[0])
+        with self.assertRaises(uds1.UDSError) as cm:
+            uds1.decode(z1.replace(b' z=1 ', b' z=3 ', 1), KEY)
+        self.assertEqual(cm.exception.reason, 'dictionary')
 
     def test_one_field_stays_raw(self):
         rec = [uds1.Record('MD5ABC', (uds1.Field('qth', 'Neuhausen', T, 'U'),))]
-        self.assertEqual(uds1.encode('DATA', 'MD2BBB', T, {'r': '9'}, rec, z3=True),
-                         uds1.encode('DATA', 'MD2BBB', T, {'r': '9'}, rec))
+        self.assertEqual(uds1.encode('DATA', 'MD2BBB', T, {'r': '9'}, rec, key=KEY, z3=True),
+                         uds1.encode('DATA', 'MD2BBB', T, {'r': '9'}, rec, key=KEY))
 
     def test_old_decoder_refuses_z3_with_dictionary(self):
-        z3 = uds1.encode('DATA', 'MD2BBB', T, {'r': '9'}, records(50), z3=True)
+        z3 = uds1.encode('DATA', 'MD2BBB', T, {'r': '9'}, records(50), key=KEY, z3=True)
         with old_decoder(), self.assertRaises(uds1.UDSError) as cm:
-            uds1.decode(z3)
+            uds1.decode(z3, KEY)
         self.assertEqual(cm.exception.reason, 'dictionary')
 
     def test_parts_keep_the_limit(self):
-        for p in uds1.encode_parts('DATA', 'MD2BBB', T, {'r': '999'}, records(500), key=bytes(32), z3=True):
+        for p in uds1.encode_parts('DATA', 'MD2BBB', T, {'r': '999'}, records(500), key=KEY, z3=True):
             self.assertLessEqual(uds1.prp_wire_len(p), uds1.MAX_PART)
 
     def test_dictionary_3_fixed(self):
         """ never change it (a new content needs a new id): its hash is pinned here """
-        import hashlib
         self.assertEqual(hashlib.sha256(uds1.DICTS[3]).hexdigest()[:16], DICT3_SHA)
         self.assertTrue(uds1.DICTS[3].endswith(uds1.DICTS[1]))
+        self.assertEqual(hashlib.sha256(uds1.DICTS[1]).hexdigest()[:16], DICT1_SHA)     # V4: dictionary 1 too
 
 
 DICT3_SHA = 'a2cdf74cbaae08d1'
+DICT1_SHA = 'ecc3f5b8be365a60'
 
 
 class Hub(TmpDataDirMixin, unittest.TestCase):
@@ -81,6 +114,8 @@ class Hub(TmpDataDirMixin, unittest.TestCase):
         self.b = Station(tmp, 'b', 'MD2BBB', self.clock)
         self.a.partners.set_partner('MD2BBB')
         self.b.partners.set_partner('MD1AAA')
+        self.a.partners.set_key('MD2BBB', HEXKEY)       # z=3 signed only (V1)
+        self.b.partners.set_key('MD1AAA', HEXKEY)
         for i, rec in enumerate(records(40)):
             self.b.db.update(rec.call, {'name': rec.fields[0].value, 'qth': rec.fields[1].value}, 'U',
                              ts=int(self.clock()) - 100 - i, create=True)
@@ -121,6 +156,44 @@ class Hub(TmpDataDirMixin, unittest.TestCase):
         self.assertTrue(heads)
         self.assertFalse(any(b' z=3' in h for h in heads))
         self.assertEqual(len(self.a.previews()), 1)
+
+    def test_no_key_no_z3(self):
+        self.a.partners.clear_key('MD2BBB')
+        self.b.partners.clear_key('MD1AAA')
+        wire(self.a, self.b, z3=(True, True))
+        self.a.fetch('MD2BBB')
+        self.assertTrue(self.data_heads(self.b))
+        self.assertFalse(any(b' z=3' in h for h in self.data_heads(self.b)))
+
+    def test_forged_z3_frames_one_nak_per_window(self):
+        """ B1: garbage z=3 frames give a signed NAK dictionary once a link and DICT_NAK_S, no more """
+        from UserDB.sync import session
+        wire(self.a, self.b, z3=(True, True))
+        junk = uds1.encode('DATA', 'MD2BBB', int(self.clock()), {'r': '9'}, records(20), key=KEY, z3=True)
+        head, body = junk.split(b'\n', 1)
+        forged = head[:head.rfind(b' s=') + 3] + b'AAAAAAAAAAA\n' + body
+        def naks():
+            return [m for m in self.a.out if m.startswith(b'UDS1 NAK') and b'why=dictionary' in m]
+        for _ in range(5):
+            self.clock.t += 10
+            self.a.hub.on_payload('MD2BBB', forged, True)
+        self.assertEqual(len(naks()), 1)
+        self.assertTrue(uds1.decode(naks()[0], KEY).signed)
+        self.clock.t += session.DICT_NAK_S
+        self.a.hub.on_payload('MD2BBB', forged, True)
+        self.assertEqual(len(naks()), 2)
+
+    def test_z3_off_warns_once(self):
+        real = self.a.hub.on_payload
+
+        def old_a(*args, **kw):
+            with old_decoder():
+                return real(*args, **kw)
+        self.a.hub.on_payload = old_a
+        wire(self.a, self.b, z3=(False, True))
+        with self.assertLogs('PoPT', level='WARNING') as cm:
+            self.a.fetch('MD2BBB')
+        self.assertEqual(sum('z=3 off for MD1AAA' in line for line in cm.output), 1)
 
     def test_link_down_resets(self):
         wire(self.a, self.b, z3=(True, True))

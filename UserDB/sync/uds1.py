@@ -69,6 +69,13 @@ DICTS[3] = (b'Bad Sankt Neu Alt Ober Unter Gross Klein dorf heim hausen berg bur
 # versioned like DICTS: a new method gets a new id; an unknown id refuses the message ('dictionary').
 ZMETHODS = {'1': DICTS[1], '2': b'', '3': DICTS[3]}
 SEND_METHODS = ('1', '2')           # z=3 only towards a partner that knows it (z3=True, spec 2.4)
+# z=3 is signed only, and its HMAC takes the hash of dictionary 3 as well (not on the line): a receiver with
+# another dictionary 3 refuses the message before it inflates anything (SECURITY>USERDB-40 V2')
+Z3_SIGN_EXTRA = hashlib.sha256(DICTS[3]).digest()
+
+
+def _signed_part(header: bytes, body: bytes, params: Dict[str, str]) -> bytes:
+    return header + b'\n' + (Z3_SIGN_EXTRA if params.get('z') == '3' else b'') + body
 
 _CALL_RE = re.compile(r'^[A-Z0-9]{2,6}(-([0-9]|1[0-5]))?$')
 _PARAM_RE = re.compile(r'^([a-z]{1,8})=([\x21-\x7e]{0,300})$')
@@ -207,7 +214,7 @@ def encode(kind: str, sender: str, base_ts: int, params: Optional[Dict[str, str]
         body = ''.join(line + '\n' for line in lines).encode('utf-8')
         if compress and body:
             best, method = body, ''                 # the shortest of raw and each method, ' z=<m>' counted
-            for zid in SEND_METHODS + (('3',) if z3 else ()):
+            for zid in SEND_METHODS + (('3',) if z3 and key else ()):      # z=3 signed only (V1)
                 zdict = ZMETHODS[zid]
                 comp = (zlib.compressobj(9, zlib.DEFLATED, -15, 9, zlib.Z_DEFAULT_STRATEGY, zdict) if zdict
                         else zlib.compressobj(9, zlib.DEFLATED, -15, 9))
@@ -222,7 +229,7 @@ def encode(kind: str, sender: str, base_ts: int, params: Optional[Dict[str, str]
     params.pop('n', None)
     header = _header(kind, sender, base_ts, params)
     if key:
-        header += ' s=' + sign(key, header.encode('ascii') + b'\n' + body)
+        header += ' s=' + sign(key, _signed_part(header.encode('ascii'), body, params))
     return header.encode('ascii') + b'\n' + body
 
 
@@ -377,9 +384,12 @@ def decode(data: bytes, key: Optional[bytes] = None, need_signature: bool = Fals
     if len(data) > (FILE_MAX_WIRE if is_file else MAX_DATA_WIRE):
         raise UDSError('size')                          # SECURITY>USERDB-3 MUSS-1c
     signed = False
-    if key or need_signature:
-        if not key or not sig or not hmac.compare_digest(sig, sign(key, signed_header + b'\n' + body)):
-            raise UDSError('signature')
+    z3 = params.get('z') == '3'
+    if key or need_signature or z3:
+        if not key or not sig or not hmac.compare_digest(sig, sign(key, _signed_part(signed_header, body, params))):
+            # z=3 with a key and a signature that does not fit: another dictionary 3 or a forged frame, told
+            # apart by nobody - 'dictionary' (NAK, the sender falls back to z=1/z=2; SECURITY>USERDB-40 V3)
+            raise UDSError('dictionary' if z3 and key and sig else 'signature')
         signed = True
     if kind not in RECORD_KINDS:
         if body:

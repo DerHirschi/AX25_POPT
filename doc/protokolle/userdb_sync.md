@@ -139,9 +139,21 @@ Unknown codes are ignored.
     `PRP_VER_USERDB_SYNC`, 7). Below that version, and always in the file of case (b) (`UDB GET`, no handshake),
     the sender chooses only among raw, `z=1` and `z=2`, as before. No new header parameter: an announcement in
     the REQ would cost every "nothing new" bytes.
-  - Fallback: a partner that still answers a `z=3` message with `NAK why=dictionary` (wrong version in the
-    handshake) gets no `z=3` until the link goes down; audit `userdb sync_z3_off`. The message is not resent
-    on its own; the next fetch or offer goes with `z=1`/`z=2`.
+  - Signed only (SECURITY>USERDB-40 V1): without a key for the partner the sender never takes `z=3`; an
+    unsigned `z=3` message is refused (`signature`).
+  - Wrong dictionary (V2', Testwache R67): raw deflate does not check a dictionary, a wrong one inflates to
+    wrong values without an error. So the HMAC of a `z=3` message takes the SHA-256 of dictionary 3 as well,
+    not on the line: `s = HMAC(key, header + LF + SHA256(DICTS[3]) + compressed body)`. A receiver with
+    another dictionary 3 refuses the message before it inflates anything. `z=3` in the signed header keeps
+    it apart from `z=1`/`z=2` (a `z=1` message with `z=3` written in is refused). `z=1`/`z=2` stay as they
+    are (interop R65/R66); the content of dictionaries 1 and 3 is pinned by tests.
+  - A `z=3` message with a key and a signature that does not fit is refused with `dictionary` (a wrong
+    dictionary and a forged frame cannot be told apart) and answered with a signed `NAK why=dictionary`, at
+    most once a link and `DICT_NAK_S` = 600 s (B1: forged frames give no amplification).
+  - Fallback: a signed `NAK why=dictionary` (an older partner that does not know `z=3`, or the case above)
+    turns `z=3` off for this link until it goes down, never stored (B2); audit `userdb sync_z3_off` and once a
+    WARNING `z=3 off for <call>: dictionary mismatch or forged frame` (no body data). The message is not resent
+    on its own; the next fetch or offer goes with `z=1`/`z=2`. An unsigned NAK turns nothing off.
   - The switch (code names, fixed): `SyncHub.set_link(partner, send, own_call, z3=True)` allows `z=3` towards
     this partner (per link; the PRP transport passes `z3=True` only when the handshake allows it, else it leaves
     the keyword out); `uds1.encode(..., z3=True)` and `uds1.encode_parts(..., z3=True)` let the encoder choose

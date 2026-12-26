@@ -44,6 +44,8 @@ class OverPRP(T.Base):
         self.assertEqual(self.ha.apply(rev['id'])[0], '')
 
     def test_both_new_z3_on_the_line(self):
+        self.ha.partners.set_key('MD2BBB', 'a1b2c3d4' * 8)       # z=3 signed only (SECURITY>USERDB-40 V1)
+        self.hb.partners.set_key('MD1AAA', 'a1b2c3d4' * 8)
         self.fill()
         with mock.patch.object(P, 'PRP_VER_UDS1_Z3', NEW):
             self.a.identy.version = self.b.identy.version = NEW
@@ -52,7 +54,9 @@ class OverPRP(T.Base):
         self.assertTrue(any(b' z=3' in h for h in self.data_heads()), self.data_heads())
 
     def test_peer_with_the_sync_version_only_gets_no_z3(self):
-        """ PRP>USERDB-13: exactly PRP_VER_USERDB_SYNC -> z3 False """
+        """ PRP>USERDB-13: exactly PRP_VER_USERDB_SYNC -> z3 False (with keys: only the version decides) """
+        self.ha.partners.set_key('MD2BBB', 'a1b2c3d4' * 8)
+        self.hb.partners.set_key('MD1AAA', 'a1b2c3d4' * 8)
         self.fill()
         with mock.patch.object(P, 'PRP_VER_UDS1_Z3', NEW):
             self.b.identy.version = PRP_VER_USERDB_SYNC        # what b sees of a (prp_uds1_link: the peer's)
@@ -63,6 +67,8 @@ class OverPRP(T.Base):
         self.assertFalse(any(b' z=3' in h for h in self.data_heads()))
 
     def test_check_raises_link_stays_without_z3(self):
+        self.ha.partners.set_key('MD2BBB', 'a1b2c3d4' * 8)
+        self.hb.partners.set_key('MD1AAA', 'a1b2c3d4' * 8)
         self.fill()
         with mock.patch.object(P, 'remote_supports_uds1_z3', side_effect=RuntimeError('x')):
             self.login_a_at_b()
