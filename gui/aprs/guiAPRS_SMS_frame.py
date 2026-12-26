@@ -137,7 +137,7 @@ class APRSChatFrame(ttk.Frame):
         self.rowconfigure(0, weight=1)
 
         # CALL LIST
-        self.call_list = tk.Listbox(self, width=18)
+        self.call_list = tk.Listbox(self, width=15)      # R66: a call with SSID is 9 characters; room for the bar
         self.call_list.grid(row=0, column=0, sticky="ns")
         self.call_list.bind("<<ListboxSelect>>", self._on_call)
 
@@ -166,9 +166,12 @@ class APRSChatFrame(ttk.Frame):
         # window and never went away (R38 user bug)
         guiCL_wheel.register(self.canvas, lambda step: (self.canvas.yview_scroll(step, "units"), True)[1])
 
-        # INPUT FRAME
+        # INPUT FRAME - R66 (GUI-2 fit check): two rows. In one row sender, port, path, ACK, entry and Send asked
+        # 200-280 px more than the monitor's right half has at 1280x720 (69-150 px at 1536x810): sender, port
+        # and path on top (the path takes what is left), the text with ACK and Send below
         bottom = ttk.Frame(right)
         bottom.grid(row=1, column=0, sticky="ew")
+        bottom.columnconfigure(2, weight=1)       # the path on top, the entry below
 
         # MyCall
         self.mycall_var = tk.StringVar(value=self._get_my_call())
@@ -176,29 +179,32 @@ class APRSChatFrame(ttk.Frame):
             bottom,
             textvariable=self.mycall_var,
             values=aprs_ui.cfg(self).get_stat_CFG_keys(),
-            width=10
-        ).pack(side="left")
+            width=8
+        ).grid(row=0, column=0, sticky="w")
 
         # Port
         ports = aprs_ui.radio_port_ids(self)        # snapshot 'ports'
         self.port_var = tk.StringVar(value=str(ports[0] if ports else 0))
-        ttk.Combobox(bottom, textvariable=self.port_var, values=ports, width=5).pack(side="left")
+        ttk.Combobox(bottom, textvariable=self.port_var, values=ports, width=3).grid(row=0, column=1, sticky="w",
+                                                                                     padx=(3, 0))
 
         # Path
         self.path_var = tk.StringVar(value=TX_PATH_PRESETS[0])
-        self.path_combo = ttk.Combobox(bottom, textvariable=self.path_var, width=18)
-        self.path_combo.pack(side="left", padx=5)
+        self.path_combo = ttk.Combobox(bottom, textvariable=self.path_var, width=6)     # grows with the room
+        self.path_combo.grid(row=0, column=2, columnspan=3, sticky="ew", padx=(3, 0))
 
         # ACK
         self.ack_var = tk.BooleanVar(value=True)
-        ttk.Checkbutton(bottom, text="ACK", variable=self.ack_var).pack(side="left")
+        ttk.Checkbutton(bottom, text="ACK", variable=self.ack_var).grid(row=1, column=3, sticky="w", padx=(3, 0),
+                                                                   pady=(2, 0))
 
         # Entry
-        self.entry = ttk.Entry(bottom)
-        self.entry.pack(side="left", fill="x", expand=True)
+        self.entry = ttk.Entry(bottom, width=1)     # width 1: it asks for nothing, the grid gives it the room
+        self.entry.grid(row=1, column=0, columnspan=3, sticky="ew", pady=(2, 0))
         self.entry.bind("<Return>", self._send)
 
-        ttk.Button(bottom, text="Send", command=self._send).pack(side="left")
+        ttk.Button(bottom, text="Send", command=self._send).grid(row=1, column=4, sticky="e", padx=(3, 0),
+                                                                  pady=(2, 0))
 
     # =====================================================
     def _get_my_call(self):
