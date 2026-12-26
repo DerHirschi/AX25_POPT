@@ -24,9 +24,10 @@ from gui.settings.settings_base import SettingsTab
 ENTRY_WIDTH = {'host': 22, 'path': 26, 'list': 26, 'int': 8}
 WRAP = 470                      # px: room for 10 % wider fonts at 1280x720 (as the web page)
 FIELD_PADY = 1
-LIMIT_KEYS = ('max_gui', 'max_unauth', 'idle_s', 'max_s')
+LIMIT_KEYS = ('max_gui', 'max_unauth', 'max_conn', 'max_conn_ip', 'idle_s', 'max_s')
 TIP_KEYS = {'host': 'rgui_tip_host', 'allowed_hosts': 'rgui_tip_hosts', 'tls_cert': 'rgui_tip_tls',
-            'tls_key': 'rgui_tip_tls', 'idle_s': 'rgui_tip_idle', 'max_s': 'rgui_tip_max_s'}
+            'tls_key': 'rgui_tip_tls', 'idle_s': 'rgui_tip_idle', 'max_s': 'rgui_tip_max_s',
+            'max_conn': 'rgui_tip_max_conn', 'max_conn_ip': 'rgui_tip_max_conn_ip'}
 
 
 class RemoteGuiSettings(SettingsTab):

@@ -377,6 +377,21 @@ _DE_EN = {
     'rgui_err_number': (
         'Fern-GUI, {}: bitte eine Zahl.',
         'Remote GUI, {}: a number, please.'),
+    'rgui_f_max_conn': (
+        'Verbindungen',
+        'Connections'),
+    'rgui_f_max_conn_ip': (
+        'Je Adresse',
+        'Per address'),
+    'rgui_tip_max_conn': (
+        'Höchstens so viele Verbindungen gleichzeitig, mit und ohne Anmeldung.',
+        'At most this many connections at the same time, logged in or not.'),
+    'rgui_tip_max_conn_ip': (
+        'Höchstens so viele Verbindungen von einer IP-Adresse.',
+        'At most this many connections from one IP address.'),
+    'rgui_err_conn_ip': (
+        'Fern-GUI: „Je Adresse“ darf nicht größer sein als „Verbindungen“.',
+        'Remote GUI: "Per address" may not be larger than "Connections".'),
     'rgui_err_range': (
         'Fern-GUI, {}: {} bis {}.',
         'Remote GUI, {}: {} to {}.'),
@@ -2475,6 +2490,56 @@ _TR_MON = {
         'Столько без запроса: вход завершается.',
         'Стільки без запиту: вхід завершується.',
         'Tanto tiempo sin petición: el login termina.'),
+    'rgui_f_max_conn': (
+        'Verbindingen',
+        'Connexions',
+        'Spojení',
+        'Połączenia',
+        'Ligações',
+        'Connessioni',
+        'Соединения',
+        'Зʼєднання',
+        'Conexiones'),
+    'rgui_f_max_conn_ip': (
+        'Per adres',
+        'Par adresse',
+        'Na adresu',
+        'Na adres',
+        'Por endereço',
+        'Per indirizzo',
+        'На адрес',
+        'На адресу',
+        'Por dirección'),
+    'rgui_tip_max_conn': (
+        'Hoogstens zoveel verbindingen tegelijk, met of zonder login.',
+        'Au plus autant de connexions simultanées, connectées ou non.',
+        'Nejvýše tolik spojení současně, s přihlášením i bez.',
+        'Najwyżej tyle połączeń naraz, z logowaniem lub bez.',
+        'No máximo tantas ligações em simultâneo, com ou sem login.',
+        'Al massimo tante connessioni contemporanee, con o senza login.',
+        'Не больше стольких соединений одновременно, с входом и без.',
+        'Не більше стількох зʼєднань одночасно, із входом і без.',
+        'Como máximo tantas conexiones a la vez, con o sin login.'),
+    'rgui_tip_max_conn_ip': (
+        'Hoogstens zoveel verbindingen van één IP-adres.',
+        'Au plus autant de connexions depuis une adresse IP.',
+        'Nejvýše tolik spojení z jedné IP adresy.',
+        'Najwyżej tyle połączeń z jednego adresu IP.',
+        'No máximo tantas ligações de um endereço IP.',
+        'Al massimo tante connessioni da un indirizzo IP.',
+        'Не больше стольких соединений с одного IP-адреса.',
+        'Не більше стількох зʼєднань з однієї IP-адреси.',
+        'Como máximo tantas conexiones desde una dirección IP.'),
+    'rgui_err_conn_ip': (
+        'Fern-GUI: "Per adres" mag niet groter zijn dan "Verbindingen".',
+        'GUI à distance : « Par adresse » ne peut pas dépasser « Connexions ».',
+        'Vzdálené GUI: „Na adresu“ nesmí být větší než „Spojení“.',
+        'Zdalne GUI: „Na adres” nie może być większe niż „Połączenia”.',
+        'GUI remota: "Por endereço" não pode ser maior que "Ligações".',
+        'GUI remota: "Per indirizzo" non può superare "Connessioni".',
+        'Удалённый GUI: «На адрес» не может быть больше «Соединения».',
+        'Віддалений GUI: «На адресу» не може бути більшим за «Зʼєднання».',
+        'GUI remota: "Por dirección" no puede ser mayor que "Conexiones".'),
     'rgui_tip_max_s': (
         'Uiterlijk dan eindigt elke login.',
         'Chaque connexion se termine au plus tard alors.',
