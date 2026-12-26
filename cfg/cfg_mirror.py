@@ -146,6 +146,7 @@ READER_AREAS = {
     'load_guiCH_VARS':          'gui_channel_vars',
     'get_pacman_data':          'gui_pacman',
     'get_netplan_data':         'netplan',
+    'get_net_live_edges':       'net_live_edges',   # runtime area of the core (NETZ_LAGEBILD 4.4); cfg.* stays local
     'get_Beacon_tasks':         'beacon_tasks',
     'get_dualPort_CFG':         'dualPort_cfg',
     'get_portGroup_CFG':        'portGroup_cfg',
