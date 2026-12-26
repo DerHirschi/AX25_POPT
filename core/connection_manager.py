@@ -1,4 +1,5 @@
 import threading
+import time
 from datetime import datetime
 
 from UserDB.UserDBmain import USER_DB
@@ -21,6 +22,12 @@ def conn_incoming(conn):
         value = getattr(conn, 'is_incoming_connection', None)
         value = value() if callable(value) else value
     return value if isinstance(value, bool) else None
+
+
+# R68 B1 (TestBBS, channel twin at a simultaneous connect): an incoming AX25Conn takes its channel in its own
+# constructor (S1 handle_rx -> _rx_SABM -> insert_new_connection), before the port puts it into port.connections.
+# Until a scan sees it there, the channel stays taken for at most this long
+CH_PENDING_S = 10.0
 
 
 def _next_free_ch(used, start: int) -> int:
@@ -94,6 +101,7 @@ class ConnectionManager:
     # Reentrant: insert reads get_all_connections while holding it. Class attribute: test objects
     # built with __new__ have it too. Never call into ports, connections or the GUI while holding it.
     _ch_lock = threading.RLock()
+    _ch_pending = None      # {id(conn): (conn, monotonic deadline)}: channel given, not yet seen in a scan (B1)
 
     def __init__(self, popt_handler):
         logger.info("Connection-Manager: Init")
@@ -124,6 +132,9 @@ class ConnectionManager:
             else:
                 fixed = True
                 new_conn.ch_index = int(_next_free_ch(all_conn, ind))
+                if self._ch_pending is None:
+                    self._ch_pending = {}
+                self._ch_pending[id(new_conn)] = (new_conn, time.monotonic() + CH_PENDING_S)
         if known and fixed:
             logger.warning("Connection-Manager: Channel Index != Real Index !!!")
         if fixed:
@@ -181,6 +192,7 @@ class ConnectionManager:
         self.update_conn_history(connection, disco=False)
 
     def end_connection(self, conn):
+        self.forget_pending(conn)
         call_str = str(conn.to_call_str)
         ch_id = int(conn.ch_index)
         msg = f'*** Disconnected fm {call_str}'
@@ -418,6 +430,7 @@ class ConnectionManager:
         for uid, conn in list(self.l4_sessions.items()):
             if conn and (conn.ch_index or with_null):
                 found.append((f'L4 {uid}', conn))
+        found += self._pending_seen(found)
         ret = {}
         twins = []
         for name, conn in found:
@@ -429,6 +442,29 @@ class ConnectionManager:
             else:
                 ret[ch] = conn
         return ret, twins
+
+    def forget_pending(self, conn):
+        """ the connection ended (maybe before any scan saw it in its port): its channel is free (B1) """
+        with self._ch_lock:
+            if self._ch_pending:
+                self._ch_pending.pop(id(conn), None)
+
+    def _pending_seen(self, found) -> list:
+        """ under _ch_lock: the connections that got a channel and are not yet in a port or the L4 sessions
+            (B1: an incoming link inside its constructor) - their channel counts as taken. Seen ones and old
+            ones (CH_PENDING_S: a constructor that failed) are forgotten """
+        pending = self._ch_pending
+        if not pending:
+            return []
+        seen = {id(conn) for _name, conn in found}
+        now = time.monotonic()
+        out = []
+        for key, (conn, deadline) in list(pending.items()):
+            if key in seen or now > deadline or not conn.ch_index or conn.__dict__.get('_cleaned_up'):
+                del pending[key]
+            else:
+                out.append((f'{getattr(conn, "uid", "?")} (new)', conn))
+        return out
 
     def get_all_connections(self, with_null=False):
         """
