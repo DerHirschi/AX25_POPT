@@ -317,6 +317,15 @@ class GuiApi:
         if not isinstance(args, dict):
             raise (QueryRefused if way == 'query' else CommandRefused)(f'{name}: arguments must be a dict')
         session = login.session
+        if way == 'query' and body.get('async', False) is not False:
+            if body.get('async') is not True:
+                raise QueryRefused("'async' must be true or false")
+            kind, value = queries.submit_query(self.core, 'net', session.role, name, args, client=session.client_id)
+            if kind == 'value':
+                snaps = getattr(self.core, 'ui_snapshots', None)
+                version = int(snaps.get(name)[0]) if snaps is not None else 0
+                return {'ok': True, 'value': value, 'version': version}
+            return {'ok': True, 'job_id': value}
         if way == 'query':
             value = queries.run_query(self.core, 'net', session.role, name, args, client=session.client_id)
             q = queries.QUERIES.get(name)

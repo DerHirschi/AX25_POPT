@@ -1,0 +1,361 @@
+"""
+S3.4c query_async (fern_gui.md §5.1a): LocalClient and the network way ('async': true), the ticket book.
+One done per ticket, only inside poll(), never an exception; ticket 0 when refused at once; cancel/cancel_owner;
+order per name; limits; the same checks as query. Fake core as in test_ui_port_s2_facade.
+"""
+import threading
+import time
+import unittest
+
+from core.ui_port import QUERIES, LocalClient
+from core.ui_port import async_tickets
+from core.ui_port.async_tickets import AsyncTickets
+from core.ui_port.client import NetSession
+from core.ui_port.clients import MAX_OPEN_ASYNC
+from core.ui_port.jobs import JobFailed
+from core.ui_port.queries import RESULT_MAX_BYTES, QueryRefused, query, submit_query
+from log_assert import assert_no_logs
+from test_ui_port_s2_facade import fake_core
+
+FAST, SLOW, LOCAL = 'test.async_fast', 'test.async_slow', 'test.async_local'
+GATE = threading.Event()
+
+
+def _fast(core, mode='ok', n=0):
+    if mode == 'fail':
+        raise JobFailed('no such entry')
+    if mode == 'broken':
+        raise KeyError('/srv/secret/path')
+    if mode == 'big':
+        return 'x' * (RESULT_MAX_BYTES + 10)
+    return {'n': n}
+
+
+def _slow(core, n=0):
+    GATE.wait(5)
+    return {'slow': n}
+
+
+def setUpModule():
+    query(FAST, role='viewer', local_only=False, args={'mode': (str, 'ok'), 'n': (int, 0)})(_fast)
+    query(SLOW, role='viewer', local_only=False, slow=True, args={'n': (int, 0)})(_slow)
+    query(LOCAL, role='viewer', local_only=True)(lambda core: 1)
+
+
+def tearDownModule():
+    for n in (FAST, SLOW, LOCAL):
+        QUERIES.pop(n, None)
+
+
+class Rec:
+    def __init__(self):
+        self.got, self.threads = [], []
+
+    def __call__(self, ok, error, value):
+        self.got.append((ok, error, value))
+        self.threads.append(threading.current_thread())
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        GATE.set()
+        self.core = fake_core()
+        self.addCleanup(self.core.ui_jobs.stop, 2.0)
+        self.client = LocalClient(self.core)
+        self.addCleanup(self.client.close)
+
+    def run_core(self, until, timeout=5.0):
+        """ the core tasker's fast jobs (another thread than the caller's poll in real life: here the same) """
+        end = time.monotonic() + timeout
+        while time.monotonic() < end:
+            self.core.ui_jobs.run_fast()
+            self.client.poll()
+            if until():
+                return
+            time.sleep(0.005)
+        self.fail('no answer')
+
+
+class TestLocal(Base):
+    def test_snapshot_in_the_next_poll(self):
+        rec = Rec()
+        t = self.client.query_async('channels', None, rec)
+        self.assertGreater(t, 0)
+        self.assertEqual(rec.got, [])                       # never at once in the call
+        self.client.poll()
+        self.assertEqual(len(rec.got), 1)
+        self.assertTrue(rec.got[0][0])
+        self.client.poll()
+        self.assertEqual(len(rec.got), 1)                   # exactly once
+
+    def test_job_does_not_wait_and_answers_in_poll(self):
+        rec = Rec()
+        t0 = time.monotonic()
+        t = self.client.query_async(FAST, {'n': 3}, rec)
+        self.assertLess(time.monotonic() - t0, 0.05)        # the test stand: does not wait
+        self.assertGreater(t, 0)
+        self.core.ui_jobs.run_fast()
+        self.assertEqual(rec.got, [])                       # not in the core's thread
+        self.client.poll()
+        self.assertEqual(rec.got, [(True, '', {'n': 3})])
+        self.assertEqual(rec.threads, [threading.current_thread()])
+
+    def test_slow_job(self):
+        rec = Rec()
+        self.assertGreater(self.client.query_async(SLOW, {'n': 2}, rec), 0)
+        self.run_core(lambda: rec.got)
+        self.assertEqual(rec.got, [(True, '', {'slow': 2})])
+
+    def test_failures_come_as_done_false(self):
+        recs = [Rec() for _ in range(3)]
+        for rec, mode in zip(recs, ('fail', 'broken', 'big')):
+            self.assertGreater(self.client.query_async(FAST, {'mode': mode}, rec), 0)
+        self.run_core(lambda: all(r.got for r in recs))
+        self.assertEqual(recs[0].got, [(False, 'no such entry', None)])
+        self.assertFalse(recs[1].got[0][0])
+        self.assertIn('KeyError', recs[1].got[0][1])        # local: the text for the sysop
+        self.assertFalse(recs[2].got[0][0])
+        self.assertIn('too large', recs[2].got[0][1])
+
+    def test_refused_at_once_is_0_without_done(self):
+        rec = Rec()
+        with self.assertLogs(level='WARNING'):
+            self.assertEqual(self.client.query_async('no.such.query', None, rec), 0)
+        with self.assertLogs(level='WARNING'):
+            self.assertEqual(self.client.query_async(FAST, {'n': 'x'}, rec), 0)
+        self.client.poll()
+        self.assertEqual(rec.got, [])
+        self.assertEqual(len(self.client._tickets), 0)
+
+    def test_done_must_be_callable_owner_a_key(self):
+        with self.assertRaises(TypeError):
+            self.client.query_async(FAST, None, None)
+        with self.assertRaises(TypeError):
+            self.client.query_async(FAST, None, Rec(), owner=object())
+
+    def test_cancel_before_and_after_the_answer(self):
+        a, b = Rec(), Rec()
+        ta = self.client.query_async(FAST, None, a)
+        self.client.cancel(ta)
+        tb = self.client.query_async(FAST, None, b)
+        self.core.ui_jobs.run_fast()
+        self.client.cancel(tb)                              # answer already there, not yet delivered
+        self.client.poll()
+        self.assertEqual((a.got, b.got), ([], []))
+
+    def test_cancel_owner(self):
+        mine, other = Rec(), Rec()
+        self.client.query_async(FAST, None, mine, owner='win1')
+        self.client.query_async(FAST, None, mine, owner='win1')
+        self.client.query_async(FAST, None, other, owner=7)
+        self.client.cancel_owner('win1')
+        self.run_core(lambda: other.got)
+        self.assertEqual(mine.got, [])
+
+    def test_limit_32_and_logged_with_name(self):
+        GATE.clear()
+        rec = Rec()
+        for _ in range(MAX_OPEN_ASYNC['local']):
+            self.assertGreater(self.client.query_async(SLOW, None, rec), 0)
+        with self.assertLogs(level='WARNING') as cm:
+            self.assertEqual(self.client.query_async(SLOW, None, rec), 0)
+        self.assertIn(SLOW, '\n'.join(cm.output))
+        GATE.set()
+        self.run_core(lambda: len(rec.got) == MAX_OPEN_ASYNC['local'], timeout=10)
+        self.assertTrue(all(ok for ok, _, _ in rec.got))
+
+    def test_open_count_free_after_the_end(self):
+        rec = Rec()
+        for _ in range(3):
+            self.client.query_async(FAST, {'mode': 'fail'}, rec)
+        self.run_core(lambda: len(rec.got) == 3)
+        rec_core = self.core.ui_jobs and __import__('core.ui_port.clients', fromlist=['registry']).registry(
+            self.core).get(self.client.client_id)
+        self.assertEqual(rec_core.open_async, 0)
+
+    def test_order_per_name(self):
+        rec = Rec()
+        order = []
+        for n in range(5):
+            self.client.query_async(FAST, {'n': n}, lambda ok, e, v: order.append(v['n']))
+        self.run_core(lambda: len(order) == 5)
+        self.assertEqual(order, [0, 1, 2, 3, 4])
+
+    def test_done_raising_is_logged_not_raised(self):
+        def bad(ok, error, value):
+            raise RuntimeError('window gone')
+        rec = Rec()
+        self.client.query_async(FAST, None, bad)
+        self.client.query_async(FAST, None, rec)
+        self.core.ui_jobs.run_fast()
+        with self.assertLogs(level='ERROR'):
+            self.client.poll()
+        self.assertEqual(len(rec.got), 1)
+
+    def test_clean_run_no_logs(self):
+        rec = Rec()
+        with assert_no_logs(self, level='WARNING'):
+            self.client.query_async(FAST, None, rec)
+            self.client.query_async('channels', None, rec)
+            self.run_core(lambda: len(rec.got) == 2)
+
+
+class TestBook(unittest.TestCase):
+    def setUp(self):
+        self.now = [100.0]
+        self.book = AsyncTickets(4, clock=lambda: self.now[0])
+
+    def test_head_of_queue_per_name(self):
+        got = []
+        t1 = self.book.new('a', lambda *x: got.append(('a1',) + x), deadline_s=1)
+        t2 = self.book.new('a', lambda *x: got.append(('a2',) + x), deadline_s=1)
+        t3 = self.book.new('b', lambda *x: got.append(('b1',) + x), deadline_s=1)
+        self.book.answer(t2, True, '', 2)
+        self.book.answer(t3, True, '', 3)
+        self.book.poll()
+        self.assertEqual([g[0] for g in got], ['b1'])        # a2 waits for a1, b does not wait
+        self.book.answer(t1, True, '', 1)
+        self.book.poll()
+        self.assertEqual([g[0] for g in got], ['b1', 'a1', 'a2'])
+
+    def test_deadline(self):
+        got = []
+        t = self.book.new('a', lambda *x: got.append(x), deadline_s=1)
+        self.book.poll()
+        self.now[0] += 1.5
+        self.book.poll()
+        self.assertEqual(got, [(False, async_tickets.TIMEOUT_TEXT, None)])
+        self.book.answer(t, True, '', 1)                    # late
+        self.book.poll()
+        self.assertEqual(len(got), 1)
+
+    def test_fail_all_and_late_job_done(self):
+        got = []
+        t = self.book.new('a', lambda *x: got.append(x))
+        self.book.bind_job(t, 55)
+        self.book.fail_all()
+        self.assertFalse(self.book.answer_job(55, True, '', 1))
+        self.book.poll()
+        self.assertEqual(got, [(False, async_tickets.NO_CONNECTION, None)])
+
+    def test_answer_job(self):
+        got = []
+        t = self.book.new('a', lambda *x: got.append(x))
+        self.book.bind_job(t, 9)
+        self.assertTrue(self.book.answer_job(9, False, 'x', 'ignored'))
+        self.book.poll()
+        self.assertEqual(got, [(False, 'x', None)])
+
+    def test_full(self):
+        for _ in range(4):
+            self.assertGreater(self.book.new('a', print), 0)
+        self.assertEqual(self.book.new('a', print), 0)
+
+
+class TestNetCore(Base):
+    """ the core side over the net: the same checks, job_done with result to this client only, limit 8 """
+    def setUp(self):
+        super().setUp()
+        self.net = NetSession(self.core, 'viewer')
+        self.addCleanup(self.net.close)
+        self.events = []
+        self.sub = self.net.subscribe(lambda k, f: self.events.append(f), kinds={'job_done'})
+
+    def submit(self, name, args=None, client=None, role='viewer'):
+        return submit_query(self.core, 'net', role, name, args, client=client or self.net.client_id)
+
+    def test_job_done_with_result(self):
+        kind, job_id = self.submit(FAST, {'n': 4})
+        self.assertEqual(kind, 'job')
+        self.core.ui_jobs.run_fast()
+        self.sub.drain()
+        self.assertEqual([(f['id'], f['ok'], f.get('result')) for f in self.events], [(job_id, True, {'n': 4})])
+
+    def test_other_client_sees_nothing(self):
+        other = NetSession(self.core, 'viewer')
+        self.addCleanup(other.close)
+        seen = []
+        sub = other.subscribe(lambda k, f: seen.append(f), kinds={'job_done'})
+        self.submit(FAST)
+        self.core.ui_jobs.run_fast()
+        sub.drain()
+        self.assertEqual(seen, [])
+
+    def test_net_error_text_general(self):
+        with self.assertLogs(level='ERROR'):
+            self.submit(FAST, {'mode': 'broken'})
+            self.core.ui_jobs.run_fast()
+        self.sub.drain()
+        self.assertFalse(self.events[0]['ok'])
+        self.assertNotIn('secret', self.events[0]['error'])
+
+    def test_local_only_and_role_refused(self):
+        with self.assertRaises(QueryRefused):
+            self.submit(LOCAL)
+        q = QUERIES[FAST]
+        old, q.role = q.role, 'admin'
+        try:
+            with self.assertRaises(QueryRefused):
+                self.submit(FAST)
+        finally:
+            q.role = old
+
+    def test_limit_8(self):
+        GATE.clear()
+        for _ in range(MAX_OPEN_ASYNC['net']):
+            self.submit(SLOW)
+        with self.assertLogs(level='WARNING') as cm, self.assertRaises(QueryRefused) as ex:
+            self.submit(SLOW)
+        self.assertIn('too many open', str(ex.exception))
+        self.assertIn(SLOW, '\n'.join(cm.output))
+        GATE.set()
+
+    def test_snapshot_value_at_once(self):
+        kind, value = self.submit('channels')
+        self.assertEqual(kind, 'value')
+
+
+
+from test_gui_net_api_r66 import C2, C3, Env  # noqa: E402  (the wire: GuiApi with a fake core and a tasker)
+
+
+class TestWire(Env):
+    """ POST /gui/v1/query with 'async': true - job_id at once, job_done with result to this login only """
+    def setUp(self):
+        super().setUp()
+        self.a = self.ok_login()
+        self.t = self.a['token']
+        self.req('events/attach', self.t, {'ticket': self.a['ticket']}, conn=C3)
+
+    def test_job_id_then_job_done_with_result(self):
+        status, b = self.req('query', self.t, {'name': FAST, 'args': {'n': 7}, 'async': True})
+        self.assertEqual(status, 200, b)
+        self.assertEqual(set(b), {'ok', 'job_id'})
+        got = self.req('events', self.t, query={'seq': '0', 'wait': '5'}, conn=C3)[1]
+        done = [e['f'] for e in got['events'] if e['kind'] == 'job_done']
+        self.assertEqual([(f['id'], f['ok'], f.get('result')) for f in done], [(b['job_id'], True, {'n': 7})])
+
+    def test_snapshot_async_answers_at_once(self):
+        status, b = self.req('query', self.t, {'name': 'channels', 'async': True})
+        self.assertEqual((status, set(b)), (200, {'ok', 'value', 'version'}))
+
+    def test_refusals_as_for_query(self):
+        for body, want in (({'name': 'channel_states', 'async': True}, 403),       # local_only, fail-closed
+                           ({'name': 'no.such', 'async': True}, None),
+                           ({'name': FAST, 'args': {'n': 'x'}, 'async': True}, None),
+                           ({'name': FAST, 'async': 1}, None)):                   # only true or false
+            with self.subTest(body=body):
+                status, b = self.req('query', self.t, body)
+                self.assertEqual(b['error'], 'QueryRefused')
+                if want:
+                    self.assertEqual(status, want)
+                else:
+                    self.assertIn(status, (400, 403))
+
+    def test_async_false_is_the_plain_query(self):
+        status, b = self.req('query', self.t, {'name': FAST, 'args': {'n': 1}, 'async': False})
+        self.assertEqual((status, b), (200, {'ok': True, 'value': {'n': 1}}))
+
+
+if __name__ == '__main__':
+    unittest.main()

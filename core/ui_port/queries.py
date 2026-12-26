@@ -43,6 +43,7 @@ from core.ui_port.jobs import JobFailed
 from core.ui_port.plain import freeze, plain
 
 JOB_WAIT_S = 0.5            # a local caller waits at most this long for a job query
+SLOW_DEADLINE_S = 60.0         # query_async (S3.4c): a slow query's answer on the client side at the latest
 REFRESH_S = 1.0             # snapshots without a dirty mark are built again after this long (counters, states)
 RESULT_MAX_BYTES = 192 * 1024   # a slow query's result in the wire form (one wire message is at most 256 KiB)
 _slow_numbers = itertools.count(1)
@@ -189,11 +190,9 @@ class Snapshots:
             self._events.unsubscribe(sub)
 
 
-def run_query(core, origin: str, role: str, name: str, args=None, client: str = ''):
-    """ the query's answer (plain data, a snapshot frozen). Refused before anything runs (QueryRefused): an unknown
-    client (M2), name, role, local_only from 'net', arguments, too many open or too many queries of this client (M3).
-    QueryTimeout after JOB_WAIT_S: the job is then dropped, not run later. An error of the query reaches a local
-    caller as it is; a network caller gets JobFailed with a general text, the details go to the local log (S1) """
+def _check(core, origin, role, name, args, client):
+    """ the checks of every query before anything runs (QueryRefused): client (M2), name, role, local_only from
+    'net' (fail-closed), arguments. query and query_async share them (S3.4c) """
     try:
         rec = check_client(core, origin, role, client)
     except CommandRefused as ex:
@@ -209,6 +208,79 @@ def run_query(core, origin: str, role: str, name: str, args=None, client: str = 
         args = q.check_args(args, origin)
     except CommandRefused as ex:
         raise QueryRefused(str(ex)) from None
+    return rec, q, args
+
+
+_async_numbers = itertools.count(1)
+
+
+def submit_query(core, origin: str, role: str, name: str, args=None, client: str = '', deliver=None):
+    """ S3.4c query_async, core side: the same checks as run_query (QueryRefused before anything runs), then the
+    query is queued and never waited for. A snapshot: ('value', frozen value) at once. Else ('job', job id):
+    deliver(ok, error, value) is called once from the job's thread (LocalClient), or - deliver None (the network)
+    - the answer goes out as job_done with result to this client only (tag = client id). At most
+    clients.MAX_OPEN_ASYNC open per client, a result at most RESULT_MAX_BYTES; over the net only general error
+    texts (S1) """
+    rec, q, args = _check(core, origin, role, name, args, client)
+    if q.kind == 'snapshot':
+        refused = rec.take_rate()
+        if refused:
+            raise QueryRefused(f'{name}: {refused}')
+        snaps = getattr(core, 'ui_snapshots', None)
+        if snaps is None:
+            raise QueryRefused(f'{name}: the core keeps no snapshots')
+        return 'value', snaps.get(name)[1]
+    jobs = getattr(core, 'ui_jobs', None)
+    if jobs is None:
+        raise QueryRefused(f'{name}: the core takes no queries (no job runner)')
+    refused = rec.take_async()
+    if refused:
+        log_throttled(logger, logging.WARNING, ('ui_async_full', rec.origin, name),
+                      f"UI queries: '{name}' of {rec.id} refused: {refused}")
+        raise QueryRefused(f'{name}: {refused}')
+    label = f'{rec.id}:?{name}:a{next(_async_numbers)}'
+    ended = []
+
+    def end(ok, error, value):
+        if ended:
+            return
+        ended.append(True)
+        rec.async_done()
+        if deliver is not None:
+            try:
+                deliver(ok, error, value)
+            except Exception as ex:     # the client's own fault: never into the job runner
+                logger.error(f"UI queries: delivery of '{label}' failed: {ex!r}", exc_info=True)
+
+    def job():
+        if deliver is None:
+            try:
+                return _sized(name, _answer(origin, label, lambda: q.call(core, rec.id, args)))
+            finally:
+                end(True, '', None)
+        try:
+            value = _sized(name, _answer(origin, label, lambda: q.call(core, rec.id, args)))
+        except JobFailed as ex:
+            end(False, str(ex), None)
+        except Exception as ex:         # local: the text as for a failed job (for the sysop)
+            end(False, f'{type(ex).__name__}: {ex}', None)
+        else:
+            end(True, '', value)
+    job.on_drop = lambda: end(False, 'not run (shutdown)', None)
+    job_id = jobs.submit(label, job, slow=bool(q.slow), tag=rec.id, lane=origin, notify=deliver is None,
+                         with_result=deliver is None)
+    if not job_id:
+        rec.async_done()
+        raise QueryRefused(f'{name}: not queued (queue full or shutdown)')
+    return 'job', job_id
+
+
+def run_query(core, origin: str, role: str, name: str, args=None, client: str = ''):
+    """ the query's answer (plain data, a snapshot frozen). Refused before anything runs (QueryRefused): an unknown
+    client (M2), name, role, local_only from 'net', arguments, too many open or too many queries of this client (M3).
+    QueryTimeout after JOB_WAIT_S: the job is then dropped, not run later. An error of the query reaches a local
+    caller as it is; a network caller gets JobFailed with a general text, the details go to the local log (S1) """
+    rec, q, args = _check(core, origin, role, name, args, client)
     if q.kind == 'snapshot':
         refused = rec.take_rate()
         if refused:

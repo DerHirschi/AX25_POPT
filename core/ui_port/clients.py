@@ -26,6 +26,7 @@ from core.ui_port.roles import ROLES
 
 ORIGINS = ('local', 'net')
 MAX_OPEN_QUERIES = 2
+MAX_OPEN_ASYNC = {'local': 32, 'net': 8}    # query_async (S3.4c): open per client, beside MAX_OPEN_QUERIES
 RATE_PER_S = 20.0               # 'net'
 RATE_BURST = 40.0
 LOCAL_RATE_PER_S = 200.0        # 'local' (SECURITY>KOORDINATION-252: a high rate rather than none)
@@ -34,11 +35,12 @@ _RATES = {'local': (LOCAL_RATE_PER_S, LOCAL_RATE_BURST), 'net': (RATE_PER_S, RAT
 
 
 class ClientRecord:
-    __slots__ = ('id', 'origin', 'role', 'open_queries', '_tokens', '_stamp', '_lock', '_rate', '_burst')
+    __slots__ = ('id', 'origin', 'role', 'open_queries', 'open_async', '_tokens', '_stamp', '_lock', '_rate', '_burst')
 
     def __init__(self, client_id: str, origin: str, role: str):
         self.id, self.origin, self.role = client_id, origin, role
         self.open_queries = 0
+        self.open_async = 0
         self._rate, self._burst = _RATES[origin]
         self._tokens = self._burst
         self._stamp = time.monotonic()
@@ -59,6 +61,23 @@ class ClientRecord:
             self._tokens -= 1.0
             self.open_queries += 1
             return ''
+
+    def take_async(self, now: float = None) -> str:
+        """ '' when one more asynchronous query may start (counted as open until async_done), else the reason """
+        now = time.monotonic() if now is None else now
+        with self._lock:
+            self._refill(now)
+            if self.open_async >= MAX_OPEN_ASYNC[self.origin]:
+                return 'too many open queries'
+            if self._tokens < 1.0:
+                return 'too many queries'
+            self._tokens -= 1.0
+            self.open_async += 1
+            return ''
+
+    def async_done(self):
+        with self._lock:
+            self.open_async = max(0, self.open_async - 1)
 
     def take_rate(self, now: float = None) -> str:
         """ a snapshot query: only the rate """

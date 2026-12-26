@@ -7,6 +7,9 @@ S2 (Fern-GUI, §3.1): UiClient - the only object a user interface knows of the c
     row = client.query('channel', ch_id=3)                  # short job: waits at most 0.5 s
     job_id = client.call('chan.set_rnr', ch_id=3, on=True)  # command: queued, result as job_done (tag=client_id)
     sub = client.subscribe(handler, kinds={'channel_changed', 'job_done'})
+    t = client.query_async('channel', {'ch_id': 3}, done, owner='win7')   # S3.4c: never waits; 0 = refused
+    client.poll()                                           # the GUI's tick: done(ok, error, value) in this thread
+    client.cancel(t); client.cancel_owner('win7')           # no done after that
     client.close()                                          # subscriptions and the id go away
 
 name is positional only: a command or query may have an argument called 'name' (alarm.reset).
@@ -20,8 +23,13 @@ its login. The network code never builds a LocalClient (architecture test).
 
 Tk-free, standard library only (Python >= 3.8).
 """
+import logging
+
+from cfg.log_helpers import log_throttled
+from cfg.logger_config import logger
 from core.ui_port import commands, queries
-from core.ui_port.clients import registry
+from core.ui_port.async_tickets import AsyncTickets
+from core.ui_port.clients import MAX_OPEN_ASYNC, registry
 from core.ui_port.roles import ROLES
 
 
@@ -39,6 +47,18 @@ class UiClient:
         raise NotImplementedError
 
     def subscribe(self, handler, kinds=None, name: str = None):
+        raise NotImplementedError
+
+    def query_async(self, name: str, args=None, done=None, owner=None) -> int:
+        raise NotImplementedError
+
+    def cancel(self, ticket: int):
+        raise NotImplementedError
+
+    def cancel_owner(self, owner):
+        raise NotImplementedError
+
+    def poll(self) -> int:
         raise NotImplementedError
 
     def unsubscribe(self, sub):
@@ -103,6 +123,51 @@ class LocalClient(_CoreSideClient):
 
     def __init__(self, core, role: str = 'admin'):
         super().__init__(core, role)
+
+
+    def __init__(self, core, role: str = 'admin'):
+        super().__init__(core, role)
+        self._tickets = AsyncTickets(MAX_OPEN_ASYNC[self.origin])
+
+    def query_async(self, name: str, args=None, done=None, owner=None) -> int:
+        """ S3.4c (fern_gui.md §5.1a): a ticket (> 0); done(ok, error, value) comes exactly once in a later
+        poll() - a snapshot in the next one, a job when it ended (deadline JOB_WAIT_S, slow SLOW_DEADLINE_S).
+        0 when refused at once (unknown name, arguments, limit): no done then. Never waits, never raises for the
+        query (only for a done or owner that is no callable or key) """
+        q = queries.QUERIES.get(name)
+        slow = q is not None and bool(q.slow)
+        ticket = self._tickets.new(name, done, owner,
+                                   queries.SLOW_DEADLINE_S if slow else queries.JOB_WAIT_S)
+        if not ticket:
+            log_throttled(logger, logging.WARNING, ('ui_async_full', self.client_id, name),
+                          f"UI queries: '{name}' of {self.client_id} refused: too many open queries")
+            return 0
+        tickets = self._tickets
+        try:
+            way, value = queries.submit_query(
+                self._core, self.origin, self.role, name, dict(args or {}), client=self.client_id,
+                deliver=lambda ok, error, val: tickets.answer(ticket, ok, error, val))
+        except queries.QueryRefused as ex:
+            tickets.drop(ticket)
+            log_throttled(logger, logging.WARNING, ('ui_async_refused', self.client_id, name),
+                          f"UI queries: query_async refused: {ex}")
+            return 0
+        if way == 'value':
+            tickets.answer(ticket, True, '', value)
+        return ticket
+
+    def cancel(self, ticket: int):
+        self._tickets.cancel(ticket)
+
+    def cancel_owner(self, owner):
+        self._tickets.cancel_owner(owner)
+
+    def poll(self) -> int:
+        return self._tickets.poll()
+
+    def close(self):
+        self._tickets.clear()
+        super().close()
 
 
 class NetSession(_CoreSideClient):
