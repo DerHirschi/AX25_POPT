@@ -174,6 +174,8 @@ class DamaDiagWin(PoPTToplevel):
         get = getattr(root_win, 'get_ui_client', None)
         self._ui = get() if callable(get) else None
         self._failed = set()        # queries that failed: logged once until they answer again
+        self._owner = root_win
+        self._rounds = {}           # name -> RoundQuery (PRIO 98): read every TICK, one wait per open
         self._next = 0.0
         self.ports = []             # model.diag_ports() of the last refresh
         self.port_id = None
@@ -235,7 +237,9 @@ class DamaDiagWin(PoPTToplevel):
         if self._ui is None:
             return default
         try:
-            value = self._ui.query(name)
+            value = self._round(name).get()
+            if self._rounds[name].error:
+                raise RuntimeError(self._rounds[name].error)
         except Exception as ex:     # noqa: BLE001 - refused (role), not there yet, core gone: shown as empty
             if name not in self._failed:
                 self._failed.add(name)
@@ -243,6 +247,15 @@ class DamaDiagWin(PoPTToplevel):
             return default
         self._failed.discard(name)
         return value
+
+    def _round(self, name):
+        """ PRIO 98 (200 ms bar, R67): the first read waits, later rounds show the last answer and ask again over
+        query_async (gui/guiMain/ui_round.py); without query_async every read waits as before """
+        rq = self._rounds.get(name)
+        if rq is None:
+            from gui.guiMain.ui_round import RoundQuery
+            rq = self._rounds[name] = RoundQuery(self._owner, name, ask=lambda: self._ui.query(name))
+        return rq
 
     def _snapshots(self) -> list:
         """ [(port_id, name, slave, master)] as dama_diag.port_snapshots, from dama.ports """
@@ -330,6 +343,11 @@ class DamaDiagWin(PoPTToplevel):
         self.ports = m.diag_ports(self._snapshots(), self._mh_masters())
         self._fill_list()
         self._show_tab()
+
+    def destroy_win(self):
+        for rq in self._rounds.values():
+            rq.close()              # no answer of a round after the close
+        super().destroy_win()
 
     def tasker(self) -> bool:
         now = time.time()
