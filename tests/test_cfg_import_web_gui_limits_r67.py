@@ -14,14 +14,16 @@ import unittest
 
 from cfg import cfg_transfer as T
 from cfg.popt_config import Main_CFG
-from cfg.web_cfg import GUI_AREA, getNew_web_area_cfg, normalize_web_area_cfg
+from cfg import web_cfg
+from cfg.web_cfg import GUI_AREA, GUI_RANGES, getNew_web_area_cfg, normalize_web_area_cfg
 from cfg_tmpdir import TmpDataDirMixin
 
 LIMITS = ('idle_s', 'max_s', 'keepalive', 'max_gui', 'max_unauth', 'max_conn', 'max_conn_ip', 'login_deadline_s',
           'max_body')
-# raised, but inside the ranges of cfg/web_cfg.py, so the normalizer keeps them and only the import rule decides
-RAISED = dict(idle_s=7200, max_s=3 * 24 * 3600, keepalive=7200.0, max_gui=8, max_unauth=8, max_conn=200,
-              max_conn_ip=60, login_deadline_s=59.0, max_body=200 * 1024)
+# raised, but inside the ranges of cfg/web_cfg.py (GUI_RANGES: max_conn 1..32, max_conn_ip 1..16 since R68), so the
+# normalizer keeps them and only the import rule decides
+RAISED = dict(idle_s=7200, max_s=3 * 24 * 3600, keepalive=7200.0, max_gui=8, max_unauth=8, max_conn=30,
+              max_conn_ip=15, login_deadline_s=59.0, max_body=200 * 1024)
 
 
 class _Base(TmpDataDirMixin, unittest.TestCase):
@@ -71,6 +73,25 @@ class TestWebGuiLimitsLocal(_Base):
         T.apply_import(self.cfg, self.doc(), backup=False, local=True)
         gui = self.cfg.get_web_cfg()[GUI_AREA]
         self.assertEqual({k: gui[k] for k in LIMITS}, RAISED)
+
+    def test_raised_values_inside_the_gui_ranges(self):
+        for key, (lo, hi) in GUI_RANGES.items():
+            if key in RAISED:
+                self.assertTrue(lo <= RAISED[key] <= hi, (key, RAISED[key], (lo, hi)))
+
+    def test_local_import_above_the_range_is_capped_and_said(self):    # --local: the limit, one INFO line
+        web_cfg._clamp_said.clear()
+        self.addCleanup(web_cfg._clamp_said.clear)
+        doc = self.doc()
+        doc['sections']['web']['web'][GUI_AREA].update(max_conn=200, max_conn_ip=60)
+        with self.assertLogs('PoPT', 'INFO') as logs:
+            T.apply_import(self.cfg, doc, backup=False, local=True)
+            gui = self.cfg.get_web_cfg()[GUI_AREA]
+        self.assertEqual((gui['max_conn'], gui['max_conn_ip']),
+                         (GUI_RANGES['max_conn'][1], GUI_RANGES['max_conn_ip'][1]))
+        said = [r.getMessage() for r in logs.records if 'above the limit' in r.getMessage()]
+        self.assertEqual(len([m for m in said if 'max_conn 200' in m]), 1)
+        self.assertEqual(len([m for m in said if 'max_conn_ip 60' in m]), 1)
 
     def test_browser_area_takes_its_limits(self):  # counter-check: only web.gui is wholly local
         T.apply_import(self.cfg, self.doc('bbs'), backup=False)
