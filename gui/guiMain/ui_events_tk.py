@@ -27,6 +27,10 @@ from cfg.logger_config import logger
 from gui.guiMain.slow_takt import SlowTakt
 from gui.guiMain.ui_snap_versions import SnapVersions
 
+_NO_GETTER = object()
+NO_CONNECTION = 'no connection to the core'     # = core.ui_port.async_tickets.NO_CONNECTION (test): one text for
+                                                # windows, from query_async (CORE-120) and from the waiters here
+
 DRAIN_BUDGET_S = 0.02       # one round of the Tk tasker: at most this long in the handlers
 DRAIN_MAX = 200
 
@@ -115,11 +119,15 @@ class TkUiCollector:
         self.notify_waiting = True          # at the start: ask once
         # S3.4c: the client whose query_async tickets the drain delivers (ui_access.core_query_async sets it)
         self.poll_client = None
+        # R67 (GUI-2 hunt): the client the open waiters belong to; another one (or none) ends them with one
+        # done(False, NO_CONNECTION) each - a window waiting for its answer asks again instead of freezing
+        now = self._client_now()
+        self._seen_client = None if now is _NO_GETTER else now
         self.sub = events.subscribe(self.handle, name=name)
 
     # ------------------------------------------------------------ Tk thread
     def drain(self) -> int:
-        n = 0
+        n = self._check_client()
         if self.slow_takt is not None:
             self.slow_takt.pump()
         n += self._poll_async()
@@ -131,6 +139,45 @@ class TkUiCollector:
         if sub is None or not sub.has_work():
             return n
         return n + sub.drain(DRAIN_BUDGET_S, DRAIN_MAX)
+
+    def _check_client(self) -> int:
+        """ Tk thread: the window's client changed (closed and made anew, or gone): everything still waiting for
+        an answer of the old one ends now (lost_client). The number of waiters ended """
+        client = self._client_now()
+        if client is _NO_GETTER:
+            return 0                    # a stand-in without ui_client: the client is not known here
+        old, self._seen_client = self._seen_client, client
+        if old is None or old is client:
+            return 0
+        return self.lost_client()
+
+    def _client_now(self):
+        """ the main window's UiClient now (its attribute ui_client, as ui_access.client_of finds it: only a real
+        UiClient), None without; _NO_GETTER if the main window has no attribute ui_client at all (stand-ins) """
+        if 'ui_client' not in getattr(self._gui, '__dict__', {}):
+            return _NO_GETTER
+        from gui.guiMain.ui_access import client_of
+        return client_of(self._gui)
+
+    def lost_client(self, text: str = NO_CONNECTION) -> int:
+        """ Tk thread: every open slow query (beat and result waiters) and every command waiter ends with exactly
+        one done(False, text[, None]); the old result subscription goes. A late job_done finds no waiter """
+        n = len(self.job_waiters) + len(self.result_waiters)
+        if self.slow_takt is not None:
+            n += self.slow_takt.waiting
+            self.slow_takt.fail_all(text)
+        results = list(self.result_waiters.items())
+        self.result_waiters.clear()
+        jobs = list(self.job_waiters.items())
+        self.job_waiters.clear()
+        for _job, done in results:
+            _done_on_window(done, 'no connection (slow query)', False, text, None)
+        for _job, done in jobs:
+            _done_on_window(done, 'no connection', False, text)
+        self._drop_results()
+        if n:
+            logger.info(f'UI events: client changed, {n} open answers ended ({text})')
+        return n
 
     def _poll_async(self) -> int:
         """ S3.4c: the due done calls of query_async (client.poll; each done runs here, in the Tk thread) """
@@ -150,6 +197,8 @@ class TkUiCollector:
         jobs only); made once per client, again for a new one. False if the client offers none """
         if self.result_sub is not None and self._result_client is client:
             return True
+        if self._result_client is not None and self._result_client is not client:
+            self.lost_client()          # R67: the old client's waiters end with done(False), not silently
         self._drop_results()
         subscribe = getattr(client, 'subscribe', None)
         if not callable(subscribe):
@@ -161,6 +210,7 @@ class TkUiCollector:
             self.result_sub = None
             return False
         self._result_client = client
+        self._seen_client = client          # the waiters belong to this one from now on (not ended by drain)
         if self.slow_takt is not None:
             self.slow_takt.size_for(str(getattr(client, 'origin', '') or ''))
         return True
