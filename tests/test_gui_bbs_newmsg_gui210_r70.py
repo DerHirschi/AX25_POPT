@@ -199,6 +199,18 @@ class TestClose(_Win):
         center.on_bbsTab_select.assert_not_called()
         self.assertIsNone(self.parent.toplevel_manager.newPMS_MSG_win)
 
+    def test_address_book_mail_to_after_the_center_went(self):
+        from gui.msgcenter.center_win import MessageCenter
+        center = SimpleNamespace(_closing=True, winfo_exists=lambda: 0, newPMS_MSG_win=None,
+                                 _root_win=self.parent, _own_call=mock.Mock(return_value='MD1BBS'))
+        with mock.patch('gui.bbs_gui.guiBBS_newMSG.BBS_newMSG') as compose, \
+                mock.patch('gui.msgcenter.center_win.signature_cfg', return_value=SIGS):
+            MessageCenter.mail_to(center, 'MD2ABC@MD2BBS')
+        parent, msg = compose.call_args[0]
+        self.assertIs(parent, self.parent)                              # the main window, not the closed center
+        self.assertEqual((msg['to_call'], msg['to_bbs']), ('MD2ABC', 'MD2BBS'))
+        center._own_call.assert_not_called()
+
     def test_center_refresh_skipped_while_closing(self):
         from gui.msgcenter.center_win import MessageCenter
         center = SimpleNamespace(_closing=True, winfo_exists=lambda: 1, _refresh_tree=mock.Mock(),

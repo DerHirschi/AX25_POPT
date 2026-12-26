@@ -1142,10 +1142,12 @@ class MessageCenter(PoPTToplevel):
             self._compose(fm.A_NEW)                 # brings the open one up
             return
         from gui.bbs_gui.guiBBS_newMSG import BBS_newMSG
-        msg = compose_msg(fm.A_NEW, {}, self._own_call(), owner=self._root_win)
+        alive = not self._closing and self.winfo_exists()
+        msg = compose_msg(fm.A_NEW, {}, self._own_call() if alive else '', owner=self._root_win)
         call, _sep, route = str(address or '').partition('@')
         msg.update(to_call=call, to_bbs=route)
-        BBS_newMSG(self, msg)
+        # GUI-210 (a): the address book outlives the center - then the main window is the compose window's parent
+        BBS_newMSG(self if alive else self._root_win, msg)
 
     # ------------------------------------------------------------------ close
     def _on_destroy(self, event=None):
