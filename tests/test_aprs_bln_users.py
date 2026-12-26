@@ -2,6 +2,7 @@ import cli  # noqa: F401
 """N128 user bulletin lines (ax25aprs/aprs_bln_users.py, DEV-Rechte): who may send (6.3) and the limits (6.4),
 each with a counter-check."""
 import unittest
+from unittest import mock
 
 from ax25aprs import aprs_bln_users as u
 from ax25aprs.aprs_bln_tx import BlnError
@@ -187,6 +188,19 @@ class TestStateBounded(unittest.TestCase):
         u.sweep(st, T0 + 60)
         self.assertRaises(BlnError, start, st, token=('9', ''), now=T0 + 61)    # the day limit still holds
 
+
+    def test_day_counters_full_refuses_a_new_call(self):
+        """ S8 KANN (SECURITY>KOORDINATION-413): full counters refuse a new call, they never push one out """
+        st = u.new_state()
+        with mock.patch.object(u, 'COUNTERS_MAX', 3):
+            for call in ('MD1AAA', 'MD2AAA', 'MD3AAA'):
+                start(st, call=call)
+                u.stop(st, call, '3', '', T0)
+            self.assertRaises(BlnError, start, st, call='MD4AAA', now=T0 + 1)
+            self.assertEqual(sorted(st['counters']), ['MD1AAA', 'MD2AAA', 'MD3AAA'])
+            start(st, call='MD1AAA', now=T0 + 2)                          # a known call may go on
+            u.sweep(st, T0 + DAY)                                          # next day: room again
+            start(st, call='MD4AAA', now=T0 + DAY + 1)
 
 if __name__ == '__main__':
     unittest.main()

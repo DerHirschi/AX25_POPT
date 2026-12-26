@@ -20,6 +20,7 @@ USER_STARTS_PER_DAY = 4
 USER_CHANGES_MAX = 3
 STATION_USER_ACTIVE_MAX = 6
 USER_DELETE_AFTER_S = 24 * 3600
+COUNTERS_MAX = 500          # S8 KANN: calls with a start today; full -> a new call is refused (fail-closed)
 STOPPED_MAX = 50            # S8: stopped user lines kept at most (all users); the oldest go first
 
 # reasons (short, no text of the user, no config): the CLI turns them into its answers
@@ -167,6 +168,8 @@ def start(state: dict, call, bid: str, group: str, text, ports, via: str, now: f
         raise BlnError(R_LIMIT_STATION)
     if _count_start(state, base, now) >= USER_STARTS_PER_DAY:
         raise BlnError(R_LIMIT_DAY)
+    if base not in state.setdefault('counters', {}) and len(state['counters']) >= COUNTERS_MAX:
+        raise BlnError(R_LIMIT_STATION)     # never push out a counter: that would reset its call's day limit
     if line is not None:                    # a stopped line with that id: a new start replaces it
         state['lines'].remove(line)
     line = {'call': base, 'id': bid, 'group': group, 'text': clean, 'ports': list(ports),
