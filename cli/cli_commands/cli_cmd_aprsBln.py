@@ -129,14 +129,13 @@ def board_filter(lines, words, groups=frozenset(), wanted=None) -> tuple:
         if group is not None:
             if bln[4:] != group or not _ascii_num(bln[3:4]):
                 continue
-        elif ann:
-            if pack.get('format') != 'announcement':
+        else:
+            if ann and pack.get('format') != 'announcement':
                 continue
-        elif call is not None:
-            if str(pack.get('from', '')).upper().split('-')[0] != call:
+            if call is not None and str(pack.get('from', '')).upper().split('-')[0] != call:
                 continue
-        elif wanted is not None and not wanted(pack, groups):
-            continue
+            if wanted is not None and not wanted(pack, groups):     # spec 6.1: only G shows any group (A11)
+                continue
         picked.append(pack)
     picked.sort(key=lambda p: _epoch(p.get('last_rx') or p.get('rx_time')), reverse=True)
     return picked[:count], count, ''

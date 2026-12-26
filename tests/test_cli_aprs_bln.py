@@ -208,6 +208,35 @@ class TestHelpPerRole(unittest.TestCase):
                         self.assertNotIn('ABTX [', H.ask(c, 'cmd_help', cmd))
 
 
+class TestWantedGroupsA11(unittest.TestCase):
+    """ SPEC_CODE_ABGLEICH_R66 A11 (spec 6.1): ABLN, ABLN A and ABLN <call> show the wanted lines only; ABLN G
+    shows its group in any case """
+    BOARD = [board_line('MD3DEF', 'BLN2CLUB', 'Club meeting', 600),
+             board_line('MD3DEF', 'BLN4WX', 'Storm warning', 500),
+             board_line('MD3DEF', 'BLN5', 'General line', 400),
+             board_line('MD3DEF', 'BLNA', 'Fieldday', 300, 'announcement')]
+
+    def _ids(self, out):
+        return sorted(r.split()[2] for r in out.split('\r') if r.strip() and not r.startswith('  '))
+
+    def _run(self, *words, groups=frozenset({'WX'})):
+        c, _ = make(board=self.BOARD)
+        with patch('ax25aprs.aprs_msg_store.bln_groups', return_value=groups):
+            return self._ids(run(c, 'cmd_abln', *words))
+
+    def test_call_and_announcements_keep_the_wanted_groups(self):
+        self.assertEqual(self._run('MD3DEF'), ['BLN4WX', 'BLN5', 'BLNA'])
+        self.assertEqual(self._run(), ['BLN4WX', 'BLN5', 'BLNA'])
+        self.assertEqual(self._run('A'), ['BLNA'])
+        self.assertEqual(self._run('2', 'MD3DEF'), ['BLN5', 'BLNA'])        # count before the call
+
+    def test_g_shows_its_group_in_any_case(self):
+        self.assertEqual(self._run('G', 'CLUB'), ['BLN2CLUB'])
+
+    def test_counter_check_no_groups_means_all(self):
+        self.assertEqual(self._run('MD3DEF', groups=frozenset()), ['BLN2CLUB', 'BLN4WX', 'BLN5', 'BLNA'])
+
+
 class TestFirstFrameA10(unittest.TestCase):
     """ SPEC_CODE_ABGLEICH_R66 A10 (spec 6.2, 10.1): the answer names the time of the first frame """
     def test_answer_has_the_time_of_the_first_frame(self):
