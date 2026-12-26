@@ -1045,14 +1045,33 @@ class BBS_newMSG(tk.Toplevel):
         return got if isinstance(got, str) else text
 
     def _close(self):
-        self._save_watch.close()
-        self._attach_plan.drop()
-        if getattr(self, '_footer', None) is not None:
-            self._footer.close()
-        if hasattr(self._root_win, 'on_bbsTab_select'):
-            self._root_win.on_bbsTab_select()
-        if hasattr(self._root_win, 'toplevel_manager'):
-            self._root_win.toplevel_manager.newPMS_MSG_win = None
-        else:
-            self._root_win.newPMS_MSG_win = None
-        self.destroy()
+        """ GUI-210 (a): the window always goes - before, a message center closed meanwhile raised in
+        on_bbsTab_select and the window stayed open; the center is told only while it is there """
+        try:
+            self._save_watch.close()
+            self._attach_plan.drop()
+            if getattr(self, '_footer', None) is not None:
+                self._footer.close()
+            parent = self._root_win
+            if hasattr(parent, 'on_bbsTab_select') and _alive(parent):
+                try:
+                    parent.on_bbsTab_select()
+                except tk.TclError as ex:       # gone between the check and the call
+                    logger.warning(f"PMS-newMSG: message center not refreshed: {ex}")
+            if hasattr(parent, 'toplevel_manager'):
+                parent.toplevel_manager.newPMS_MSG_win = None
+            else:
+                parent.newPMS_MSG_win = None
+        finally:
+            self.destroy()
+
+
+def _alive(win) -> bool:
+    """ a parent window that still exists (one without winfo_exists, e.g. the main window object: yes) """
+    exists = getattr(win, 'winfo_exists', None)
+    if not callable(exists):
+        return True
+    try:
+        return bool(exists())
+    except tk.TclError:
+        return False

@@ -267,7 +267,10 @@ class MessageCenter(PoPTToplevel):
         return getattr(self.toplevel_manager, 'newPMS_MSG_win', None)
 
     def on_bbsTab_select(self, event=None):
-        """ the compose window was closed: a new draft or sent mail shows in the counts and the list """
+        """ the compose window was closed: a new draft or sent mail shows in the counts and the list - not when the
+        center is closed itself (GUI-210 (a): its tree is gone, the compose window must still close) """
+        if self._closing or not self.winfo_exists():
+            return
         self._refresh_tree()
         self._load_list()
 
