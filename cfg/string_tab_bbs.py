@@ -1069,6 +1069,8 @@ _DE_EN = {
     'bbs_fwdw_conns': ('Verbindungen', 'Connections'),
     'bbs_fwdw_audit': ('Im Routen-Audit zeigen', 'Show in route audit'),
     'bbs_fwdw_no_partner': ('Kein Partner an diesem Port.', 'No partner on this port.'),
+    'bbs_fwd_start_no_core': ('Keine Verbindung zum Kern, kein Forward gestartet.',
+                              'No connection to the core, no forward started.'),
 }
 
 _TR_BBS = {
@@ -4430,6 +4432,15 @@ _TR_BBS = {
                             'Nenhum parceiro nesta porta.', 'Nessun partner su questa porta.',
                             'На этом порту нет партнёра.', 'На цьому порту немає партнера.',
                             'Ningún socio en este puerto.'),
+    'bbs_fwd_start_no_core': ('Geen verbinding met de kern, geen forward gestart.',
+                              'Pas de connexion au noyau, aucun forward lancé.',
+                              'Žádné spojení s jádrem, forward nespuštěn.',
+                              'Brak połączenia z rdzeniem, forward nie uruchomiony.',
+                              'Sem ligação ao núcleo, nenhum forward iniciado.',
+                              'Nessuna connessione al nucleo, nessun forward avviato.',
+                              'Нет соединения с ядром, forward не запущен.',
+                              "Немає з'єднання з ядром, forward не запущено.",
+                              'Sin conexión con el núcleo, ningún forward iniciado.'),
 }
 
 
