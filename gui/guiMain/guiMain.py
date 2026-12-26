@@ -139,7 +139,7 @@ class PoPT_GUI_Main(GuiAlarmMixin):
                 self.main_win.iconphoto(False, icon)
             except Exception as ex:
                 logger.warning(self._logTag + f"Couldn't load popt.png: {ex}")
-        self.main_win.protocol("WM_DELETE_WINDOW", self._destroy_win)
+        self.main_win.protocol("WM_DELETE_WINDOW", self.quit_popt)    # R68: asks first (quit_ask)
         ######################################
         ######################################
         # S2 (GUI-177 B6): the live core only in core_boot - start, tasker drive, UI event bus, end
@@ -429,6 +429,11 @@ class PoPT_GUI_Main(GuiAlarmMixin):
                                    POPT_CFG.get_guiCFG_language())
 
     def quit_popt(self):
+        """ the window's X, the menu Quit and its shortcuts: asks first (R68, gui/guiMain/quit_ask.py); the stop
+        signal (check_stop_request) closes without asking """
+        from gui.guiMain.quit_ask import confirm_quit
+        if not confirm_quit(self):
+            return
         self._destroy_win()
 
     def check_stop_request(self) -> bool:

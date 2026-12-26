@@ -248,6 +248,10 @@ class GeneralSettings(SettingsTab):
                     textvariable=self._var('shutdown_timeout', form['shutdown_timeout'])).grid(
             row=0, column=1, sticky='w', pady=2)
         self._hint(frame, 1, 'cfg_gen_shutdown_hint')
+        if not self._remote:            # R68 (user): a question of this GUI, not of a remote core's config
+            ttk.Checkbutton(frame, text=self._get('cfg_gen_ask_quit'),
+                            variable=self._var('ask_quit', form['ask_quit'], tk.BooleanVar)).grid(
+                row=2, column=0, columnspan=2, sticky='w', pady=(2, 0))
 
     def _build_logs(self, parent, form):
         frame = self._group(parent, 0, 'cfg_gen_logs')

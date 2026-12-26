@@ -428,6 +428,14 @@ def snapshot(owner, name: str):
     return value
 
 
+def held_snapshot(owner, name: str):
+    """ the snapshot as the window read it last (snapshot()), without asking the core - None if it was never read
+    (R68: the quit question counts the connections from it, no wait in the Tk thread) """
+    client = client_of(owner)
+    hit = client.__dict__.get('_gui_snapshots', {}).get(name) if client is not None else None
+    return hit[1] if hit is not None else None
+
+
 def busy_channels(owner) -> frozenset:
     """ the channel ids with a connection (snapshot 'channels': for reads in every round and the free-channel
     search; it follows a new connection within one core round) """
