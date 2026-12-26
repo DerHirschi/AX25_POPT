@@ -101,6 +101,7 @@ Converse TCP, station identification and `//` commands, MCast, games.
 | – | BBS forward negotiation FWDNEG (PRIO 58e) | – (**planned**, not built yet) | `bbs_fwdneg.md` | draft (BBS>DOKU-10), spec before code; open: draft place in the GUI, `PATH` in the offer; tests by DEV-Testwache missing | DEV-BBS |
 | – | BBS mail footer ("generated with PoPT", machine line `PoPT: v=1`; PRIO 90) | – (**planned**, not built yet) | `bbs_mail_fusszeile.md` | spec before code (2026-12-25), user decisions E1–E9 given; security reading DEV-Security; tests by DEV-Testwache (9.2) | DEV-BBS |
 | – | BBS POP3 server (personal mail, RFC 1939; N158) | `bbs/mail_server/` (R57) | `bbs_pop3.md` | built R57 (2.127.75): review DEV-Security (SECURITY-278), independent tests DEV-Testwache; mail password only over Telnet+TLS, local or sysop (N159/N160) | DEV-BBS |
+| – | BBS mail import file (`import.poxt`: SP/SB line, subject, text, /EX) | `bbs/bbs_mail_import.py` | `bbs_mail_import.md` | built (L28 R42), format and error cases fixed R65 (BBS hunt); BID kept: planned R66; independent tests DEV-Testwache | DEV-BBS |
 | – | BBS NNTP server (bulletins, RFC 3977; N158) | `bbs/mail_server/` (R58) | `bbs_nntp.md` | V1 built R58, read only (N164), one group per rubric, no anonymous reading, no NEWNEWS; spec review DEV-Security (SECURITY-280/281), independent tests DEV-Testwache (TESTWACHE-77); posting later as an own step | DEV-BBS |
 
 ## 3. Procedure

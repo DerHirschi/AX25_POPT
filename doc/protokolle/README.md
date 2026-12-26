@@ -43,6 +43,7 @@ owners: `INDEX.md`.
 | `bbs_forward.md` | BBS: SID `[PoPTBOX-…]`, forwarding (FBB/W0RLI) and PoPT additions |
 | `bbs_fwdneg.md` | BBS forward negotiation FWDNEG between two PoPT BBS (draft, not built yet) |
 | `bbs_mail_fusszeile.md` | BBS mail footer: human and machine line at the end of mails made at this station (spec, not built yet) |
+| `bbs_mail_import.md` | BBS mail import file: format, store before remove, format errors, sysop PN |
 | `mqtt.md` | MQTT – experimental, not active (planned framework) |
 | `INDEX.md` | index of all protocols with gaps and owners |
 
