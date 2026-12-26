@@ -13,6 +13,7 @@ page 'Bulletins (send)' checks the sysop lines with these rules also without a c
     info_field(bid, group, text)                    3.1/3.2: the APRS info field
 """
 import re
+from collections.abc import Mapping
 
 TEXT_MAX = 67
 GROUP_MAX = 5
@@ -151,7 +152,7 @@ def normalize_line(line, strict: bool = False) -> dict:
     """ one sysop line of 'aprs_bln_tx' -> clean dict, or None (bad id or text). 'inet' is dropped (N128).
     Not strict (the stored config, 7.1): a bad interval or lifetime gets its factory value, I-NET and bad ports are
     left out. strict (aprs.bln_tx_set): any of them refuses the line. """
-    if not isinstance(line, dict):
+    if not isinstance(line, Mapping):         # also a frozen config (MappingProxyType)
         return None
     try:
         bid, group = parse_id(str(line.get('id', '')) + str(line.get('group', '') or ''))
@@ -197,7 +198,7 @@ def normalize_cfg(cfg) -> tuple:
     """ 7.1 -> (clean dict of the six keys, [keys that were bad and got their factory value]).
     Sysop lines: a bad line is dropped (key 'aprs_bln_tx' named once); 'inet' of an old line is dropped
     without counting as bad (11.1, the caller logs it once). Duplicate ids: the first one stays. """
-    cfg = cfg if isinstance(cfg, dict) else {}
+    cfg = cfg if isinstance(cfg, Mapping) else {}       # also a frozen config (MappingProxyType)
     out, bad = {}, []
     for key in ('aprs_bln_tx_active', 'aprs_bln_user_tx'):
         value = cfg.get(key, CFG_DEFAULTS[key])
@@ -236,8 +237,8 @@ def normalize_cfg(cfg) -> tuple:
 
 
 def has_old_inet(cfg) -> bool:
-    raw = cfg.get('aprs_bln_tx', []) if isinstance(cfg, dict) else []
-    return any(isinstance(ln, dict) and 'inet' in ln for ln in (raw if isinstance(raw, (list, tuple)) else []))
+    raw = cfg.get('aprs_bln_tx', []) if isinstance(cfg, Mapping) else []
+    return any(isinstance(ln, Mapping) and 'inet' in ln for ln in (raw if isinstance(raw, (list, tuple)) else []))
 
 
 def tx_path(port_path, station_call: str = '') -> list:

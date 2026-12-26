@@ -223,6 +223,25 @@ class TestShimsInTestsPoint2(unittest.TestCase):
         self.assertIs(shims.check_text, tx.check_text)
 
 
+class TestFrozenConfigMapping(unittest.TestCase):
+    """ KOORDINATION NIT (R67): a frozen config (MappingProxyType) is read like a dict, not silently replaced by
+    the factory values """
+
+    def test_mapping_proxy(self):
+        from types import MappingProxyType
+        from cfg.schema.aprs_bln import has_old_inet
+        line = {'id': '1', 'group': 'A', 'text': 'Hallo', 'inet': True}
+        raw = {'aprs_bln_tx_active': True, 'aprs_bln_user_tx': True, 'aprs_bln_user_ports': [1],
+               'aprs_bln_tx': [MappingProxyType(dict(line))]}
+        self.assertEqual(tx.normalize_cfg(MappingProxyType(raw)), tx.normalize_cfg(raw))
+        clean, bad = tx.normalize_cfg(MappingProxyType(raw))
+        self.assertTrue(clean['aprs_bln_tx_active'])
+        self.assertEqual(len(clean['aprs_bln_tx']), 1)
+        self.assertEqual(tx.normalize_line(MappingProxyType(dict(line))), tx.normalize_line(line))
+        self.assertIsNotNone(tx.normalize_line(MappingProxyType(dict(line))))
+        self.assertTrue(has_old_inet(MappingProxyType(raw)))
+
+
 class TestRulesInSchemaPoint3(unittest.TestCase):
     """ KOORDINATION>RECHTE-45 point 3: the pure rules live in cfg/schema/aprs_bln.py (standard library only at
     module level); aprs_bln_tx and the settings page take them from there, so test_ui_port_arch_s2 needs no
