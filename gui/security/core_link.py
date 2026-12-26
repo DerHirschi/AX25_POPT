@@ -9,6 +9,11 @@ a failed or a lost answer is ok=False with the reason - never an empty 'all well
     link.query_then('security.window', done, parts=['status'], known=None)     # slow query
     link.do('security.ban', done, target='192.0.2.7', ...)               # command with result
     link.poll()                                                          # in the window's thread
+
+R68 (DEV-GUI/berichte/WARTESTELLEN_R67.md #14): a slow query goes over the client's query_async and a command over
+its call_async (fern_gui.md 5.1a/5.2b) when the client has them - the ticket comes from the client, the window's
+thread waits for no job id (over a network a round trip each). Their done still comes in poll() with the thawed
+result or the reason; refused at once or a client without them: the old way over job_done.
 """
 import logging
 import time
@@ -29,6 +34,8 @@ class SecurityLink:
         self._waits = {}            # job id -> (done, name, since)
         self._ready = []            # (done, ok, error, result) to call in the next poll (never inside ask/do)
         self._sub = None
+        self._async = {}            # R68: ticket -> (name, done, since) of a query_async / call_async still open
+        self._owner = f'SecurityLink:{id(self)}'
         if client is not None:
             try:
                 self._sub = client.subscribe(self._on_event, kinds={'job_done'})
@@ -41,7 +48,7 @@ class SecurityLink:
         return self._client is not None and self._sub is not None
 
     def pending(self, name: str) -> bool:
-        return any(rec[1] == name for rec in self._waits.values())
+        return any(rec[1] == name for rec in self._waits.values()) or any(r[0] == name for r in self._async.values())
 
     def query_then(self, name: str, done, once: bool = False, **args) -> bool:
         """ a query, asynchronous (KOORDINATION>TESTWACHE-56: a slow query answers with job_done, never at once);
@@ -57,6 +64,11 @@ class SecurityLink:
 
     def poll(self):
         """ the window's thread: deliver the answers that came, end the lost ones """
+        if self._async and self._client is not None:
+            try:
+                self._client.poll()     # R68: the done of query_async / call_async tickets (they queue in _ready)
+            except Exception as ex:     # noqa: BLE001 - a closed client: its tickets end with it
+                log_throttled(logger, logging.WARNING, ('sec_link_poll',), f'Security window: answers: {ex!r}')
         drain = getattr(self._sub, 'drain', None)
         if callable(drain):
             try:
@@ -67,6 +79,11 @@ class SecurityLink:
         for job, (done, name, since) in list(self._waits.items()):
             if now - since > ANSWER_WAIT_S:
                 del self._waits[job]
+                self._ready.append((done, False, f'{name}: {NO_ANSWER}', None))
+        for ticket, (name, done, since) in list(self._async.items()):
+            if now - since > ANSWER_WAIT_S:     # R68: the same bound for a ticket - cancelled, no late done
+                del self._async[ticket]
+                self._cancel(ticket)
                 self._ready.append((done, False, f'{name}: {NO_ANSWER}', None))
         ready, self._ready = self._ready, []
         for done, ok, error, result in ready:
@@ -83,6 +100,12 @@ class SecurityLink:
             except Exception:       # noqa: closing only
                 pass
         self._sub = None
+        if self._async and self._client is not None:
+            try:
+                self._client.cancel_owner(self._owner)      # R68: no done after close
+            except Exception:       # noqa: closing only
+                pass
+        self._async.clear()
         self._waits.clear()
         self._ready.clear()
 
@@ -94,6 +117,8 @@ class SecurityLink:
         from core.ui_port.commands import CommandRefused
         from core.ui_port.jobs import JobFailed
         from core.ui_port.queries import QUERIES, QueryTimeout
+        if (how == 'call' or getattr(QUERIES.get(name), 'slow', False)) and self._send_async(name, done, how, args):
+            return True
         try:
             answer = getattr(self._client, how)(name, **args)
         except (CommandRefused, QueryTimeout, JobFailed, RuntimeError, OSError, EOFError) as ex:    # S3.4b point 6
@@ -113,6 +138,41 @@ class SecurityLink:
             self._ready.append((old_done, False, f'{old_name}: {NO_ANSWER}', None))
         self._waits[job] = (done, name, self._clock())
         return True
+
+    def _send_async(self, name: str, done, how: str, args: dict) -> bool:
+        """ R68: over query_async / call_async; False when the client has none or refused at once (old way) """
+        fnc = getattr(self._client, 'query_async' if how == 'query' else 'call_async', None)
+        if not callable(fnc):
+            return False
+        holder = []
+
+        def came(ok, error='', value=None):
+            if self._async.pop(holder[0] if holder else 0, None) is None:
+                return              # given up already (ANSWER_WAIT_S) or the link closed: no second done
+            if ok:
+                self._ready.append((done, True, '', _thaw(value)))
+            else:
+                self._ready.append((done, False, str(error or f'{name}: failed'), None))
+        try:
+            ticket = int(fnc(name, dict(args), came, owner=self._owner) or 0)
+        except NotImplementedError:
+            return False            # the UiClient base: this client has none
+        except Exception as ex:     # noqa: BLE001 - refused (no connection, owner): the old way says why
+            log_throttled(logger, logging.WARNING, ('sec_link_async', name), f'Security window: {name}: {ex}')
+            return False
+        if not ticket:
+            return False
+        holder.append(ticket)
+        self._async[ticket] = (name, done, self._clock())
+        return True
+
+    def _cancel(self, ticket: int):
+        cancel = getattr(self._client, 'cancel', None)
+        if callable(cancel):
+            try:
+                cancel(ticket)
+            except Exception:       # noqa: a closed client: its tickets ended with it
+                pass
 
     def _on_event(self, _kind, fields):
         rec = self._waits.pop(fields.get('id'), None)
