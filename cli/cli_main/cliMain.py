@@ -1421,7 +1421,7 @@ class DefaultCLI(object):
             return f"\r {self._getTabStr_CLI('cmd_c_noCall')}\r"
 
         dest_call = str(self._parameter[0]).upper()
-        if not call_ok(dest_call):
+        if not call_ok(dest_call) or dest_call in VIA_WORDS:      # 'C VIA ...': no destination (R66 hunt)
             return f"\r {self._getTabStr_CLI('cmd_c_badCall')}\r"
 
         port_id = -1
@@ -1446,7 +1446,8 @@ class DefaultCLI(object):
             if words and words[0] in VIA_WORDS:
                 words = words[1:]
             # a word that is no call is never dropped: that would connect straight instead of over the digi
-            bad = next((word for word in words if not call_ok(word)), None)
+            # one VIA only (WEITER_CONNECT.md 2): a second one is no digi call, it is refused like a bad digi
+            bad = next((word for word in words if not call_ok(word) or word in VIA_WORDS), None)
             if bad is not None:
                 return f"\r *** {self._getTabStr_CLI('cli_c_bad_digi').format(bad[:12])}\r"
             vias = words
