@@ -123,3 +123,41 @@ def redact_result(value):
     if isinstance(value, (list, tuple)):
         return [redact_result(v) for v in value]
     return value
+
+
+# Never readable, also not for a remote admin with secret_read (SKIZZE_FERN_ADMIN_TRANSPORT §4, N173): hashes and key
+# material - the local GUI does not show them either; the PRP hash is itself the access (N169). Set, renew, remove:
+# allowed by their own commands. Only a key the redact masks counts (SECRET_KEY / ADDR_KEY first).
+NEVER_READ = re.compile(r'(?i)(hash\w*|sha\d*\w*|salt|host_?mask|priv\w*_?key|pair_?key|sync_?key)($|[_\-.])')
+
+
+def _masked_key(k, v) -> bool:
+    return isinstance(k, str) and bool(SECRET_KEY.search(k) or ADDR_KEY.search(k)) and not (v is None
+                                                                                          or isinstance(v, bool))
+
+
+def reveal(value, path: str = ''):
+    """ secret_read (S4): (answer, paths) for a remote admin who asked to see the secrets. The answer is plain like
+    the local one, but a value under a NEVER_READ key stays REDACTED; paths: the places redact_result would have
+    masked and that go out now ('db_cfg.password', 'ports.3.axip_add') - for the audit, never a value """
+    paths = []
+    out = _reveal(value, path, paths)
+    return out, paths
+
+
+def _reveal(value, path, paths):
+    if isinstance(value, dict) or hasattr(value, 'items'):
+        out = {}
+        for k, v in value.items():
+            sub = f'{path}.{k}' if path else str(k)
+            if _masked_key(k, v):
+                if NEVER_READ.search(k):
+                    out[k] = REDACTED
+                    continue
+                paths.append(sub)
+            out[k] = _reveal(v, sub, paths)
+        return out
+    if isinstance(value, (list, tuple)):
+        return [_reveal(v, f'{path}.{i}' if path else str(i), paths) for i, v in enumerate(value)]
+    return value
+

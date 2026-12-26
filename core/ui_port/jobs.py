@@ -186,7 +186,10 @@ class JobRunner:
             _log_failure(name, ex)
         if self._events is not None and notify:
             # error: 'Type: text' of the exception - for the sysop, it may name paths (W4)
-            if with_result:
+            if with_result and getattr(fnc, 'secret', False):     # S4 secret_read: a revealed answer
+                self._events.publish('job_done', name=name, ok=ok, error=error, id=job_id, tag=tag, result=result,
+                                     secret=True)
+            elif with_result:
                 self._events.publish('job_done', name=name, ok=ok, error=error, id=job_id, tag=tag, result=result)
             else:
                 self._events.publish('job_done', name=name, ok=ok, error=error, id=job_id, tag=tag)

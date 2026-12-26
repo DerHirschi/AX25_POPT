@@ -31,8 +31,10 @@ sind die JSON-Drahtform aus `core/ui_port/wire.py`; Fehler kommen als `{"error":
   werden zu `***`; ja/nein und leer bleiben stehen.
 - Ist die Antwort selbst das Geheimnis, trägt der Name `secret_result` und wird vom Netz abgelehnt, bevor er läuft:
   `udbsync.key_new`, `bbs.fwdneg_code`, `converse.console`, `userdb.access`, `cfg.get`.
-- Das ist ein Übergang bis `secret_read` (§8, offener Schritt S4), keine Dauerregel: Danach sieht ein Fern-admin,
-  was die lokale GUI sieht, mit Schalter, Warnung und Audit (N172/N173).
+- `secret_read` (S4, §8): Ein Fern-admin sieht, was die lokale GUI zeigt, aber nur, wenn der Nutzer „anzeigen“
+  wählt (`reveal`). Dann prüft der Kern Step-up (Schalter `gui.step_up`, ab Werk aus) und die Bremse (30 je Konto und
+  Stunde) und schreibt das Audit `secret_read` mit den Feldnamen, nie den Werten. Hashes und Schlüssel bleiben `***`.
+  Die Antwort trägt `secret: true`; der Client cacht und loggt sie nie.
 - Ohne Warten (R68): `snapshot_versions(names)` liest die Versionen mehrerer Momentaufnahmen auf einmal (§5.1b),
   `call_async` sendet Befehle wie `query_async` mit Ticket und `done` im `poll()` (§5.2b). Keine neue Drahtform,
   keine neuen Rechte.
@@ -556,11 +558,27 @@ class back (`wire.error_from_wire`), an unknown class becomes `RuntimeError`.
     (only at the same length); a mark without such a place refuses the whole write (`RedactedLeft`).
     Limit: a client that reorders a list with secrets at the same length moves the values by position - a remote
     editor of such lists sends real values or does not move the entry.
-  - **Open step S4 (N172/N173, not a lasting rule):** the redact of addresses for admin and the refusal of
-    `secret_result` are the fail-closed transition until `secret_read` exists (SKIZZE_FERN_ADMIN_TRANSPORT §3–§5:
-    audit `secret_read` with area and field, never the value; at most 30 per login and hour; step-up per
-    `gui.step_up`; answer marked `secret: true`, never cached or logged by the client). Then a remote admin sees
-    what the local GUI sees - secrets and addresses - with switch, warning and audit.
+  - **`secret_read`** (S4, R69, SKIZZE_FERN_ADMIN_TRANSPORT §3–§5, N172/N173; `core/ui_port/secret_gate.py`): the
+    redact above is the default, not a wall. A remote admin reads what the local GUI shows - secrets and addresses
+    - only when the client asks for it: the user chose "show" (`NetSession.query_reveal` / `call_reveal`, the core
+    side of `reveal: true`; the protocol field is DEV-Web's). Then, in this order, **before anything runs**:
+    - role below admin: refused;
+    - `gui.step_up` on (default off; a read error counts as on) and no step-up of this login within 10 min
+      (`ClientRecord.step_up_at`, set by the listener): refused `StepUpRequired: ...` (O9);
+    - more than 30 reveals of one **account** in the last hour (all its logins together, so a new login does not
+      reset it): refused, and once an hour a notice `secret_read_limit` (warn) at the core's computer.
+    Granted: the answer goes out like the local one, but values under hashes and key material
+    (`leaks.NEVER_READ`: `*_hash`, `*sha256*`, salt, host mask, private/pair/sync keys) stay `'***'` - not even the
+    local GUI shows those. One audit line per answer: service `gui`, action `secret_read`, `call`, `by`, `login`
+    (client id, never the token), `entry`, `target` (`area=db_cfg`, `call=...`), `fields` (the paths that went out
+    unmasked, relative to the answer, e.g. `password,ports.3.axip_add`; `*` when the answer is the secret itself) -
+    never a value. A slow query, an async query and a command with result send `job_done` with `secret: true`
+    (`events.KINDS` job_done `[secret]`); the client keeps such an answer in no cache and writes it into no log or
+    file, and shows it masked until the user chooses "show" (DEV-GUI).
+    A `secret_result` entry runs from the net only with a granted reveal (`udbsync.key_new`: the one time its new
+    key is shown, so it is not lost); a reveal on a command without result is refused. Without reveal nothing
+    changed. Local clients: no gate, no audit. Reachable only where the entry is open to the net: `cfg.*`,
+    `userdb.access` and the other marked ones stay `local_only` until the stage `core_only` (SKIZZE §4, next order).
 - `viewer` reads (also QSO texts, user question 5) but never sends over radio and never writes.
 
 ## 9. Security summary (verbindlich: SKIZZE_FERN_GUI §9.1)

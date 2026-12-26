@@ -63,11 +63,12 @@ class _Slots:
 
 
 class ClientRecord:
-    __slots__ = ('id', 'origin', 'role', 'account', '_slots', '_lock', '_rate', '_burst')
+    __slots__ = ('id', 'origin', 'role', 'account', '_slots', '_lock', '_rate', '_burst', 'step_up_at')
 
     def __init__(self, client_id: str, origin: str, role: str, account: str = '', slots=None):
         self.id, self.origin, self.role = client_id, origin, role
         self.account = account
+        self.step_up_at = None          # S4: monotonic time of the login's last step-up (set by the listener, DEV-Web)
         self._slots = slots if slots is not None else _Slots()
         self._rate, self._burst = _RATES[origin]
         with _SLOTS_LOCK:

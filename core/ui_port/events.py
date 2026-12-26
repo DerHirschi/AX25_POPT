@@ -46,7 +46,8 @@ KINDS = {
     'port_block_hit':  ('port_id',),
     'job_done':        ('name', 'ok', 'error', 'id', 'tag'),    # error: for the sysop, not for end users (W4);
                                                                 # the Tk window shows none on purpose; [result]
-                                                                # of a slow query: only to client tag (CORE-94)
+                                                                # of a slow query: only to client tag (CORE-94);
+                                                                # [secret] True: a revealed answer (S4 secret_read)
     'resync':          ('dropped',),                        # only from the bus itself, after an overflow
     'prp':             ('kind', 'uid'),                     # kind 'init'|'remote_mon'|'response', [data] (U3, U6)
     # APRS (U7). Known exception to plain data: the packs carry rx_time as datetime (the Tk monitor needs it);

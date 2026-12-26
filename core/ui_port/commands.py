@@ -240,7 +240,7 @@ def check_client(core, origin: str, role: str, client):
     return rec
 
 
-def check(origin: str, role: str, name: str, args=None) -> tuple:
+def check(origin: str, role: str, name: str, args=None, reveal: bool = False) -> tuple:
     """ (Command, checked args) or CommandRefused - nothing runs """
     if origin not in ORIGINS:
         raise CommandRefused(f'unknown origin {origin!r}')
@@ -251,17 +251,29 @@ def check(origin: str, role: str, name: str, args=None) -> tuple:
         raise CommandRefused(f"{name}: needs role '{cmd.role}'")
     if cmd.local_only and origin != 'local':
         raise CommandRefused(f'{name}: only from the local user interface')
-    refuse_secret(cmd, origin)
+    if reveal and origin != 'local' and not cmd.result:
+        raise CommandRefused(f'{name}: reveal - the command returns nothing')
+    refuse_secret(cmd, origin, gate=True if reveal else None)    # the gate itself: dispatch (_reveal_gate)
     return cmd, cmd.check_args(args, origin)
 
 
-SECRET_REFUSED = 'its result is a secret: only from the local user interface'
+def _reveal_gate(rec, origin, role, cmd, args, reveal):
+    """ S4: the gate of a reveal (None: none asked or local); its refusal as CommandRefused """
+    from core.ui_port import secret_gate
+    try:
+        return secret_gate.open_gate(rec, origin, role, cmd, args, reveal=reveal)
+    except secret_gate.Refused as ex:
+        raise CommandRefused(str(ex)) from None
 
 
-def refuse_secret(entry, origin: str):
-    """ 421: a command or query with secret_result never runs for a network client (fail-closed until
-    secret_read exists); a missing mark counts as no secret, the redact still applies """
-    if origin != 'local' and getattr(entry, 'secret_result', False):
+SECRET_REFUSED = 'its result is a secret: only with reveal (secret_read) or from the local user interface'
+
+
+def refuse_secret(entry, origin: str, gate=None):
+    """ 421: a command or query with secret_result never runs for a network client without a granted reveal
+    (gate, S4 secret_read: admin, step-up, brake, audit - core/ui_port/secret_gate.py); a missing mark counts as
+    no secret, the redact still applies """
+    if origin != 'local' and getattr(entry, 'secret_result', False) and gate is None:
         raise CommandRefused(f'{entry.name}: {SECRET_REFUSED}')
 
 
@@ -313,13 +325,15 @@ def _net_guard(name, fnc):
     return run
 
 
-def _with_result(name: str, fnc, net: bool = False):
+def _with_result(name: str, fnc, net: bool = False, gate=None):
     """ the command's return value as plain data that fits into one wire message (JobFailed else); for a network
-    client redacted (421: leaks.redact_result) """
+    client redacted (421: leaks.redact_result), with a granted reveal (S4) gate.out """
     def run():
         from core.ui_port.queries import _sized
         value = plain(fnc())
-        return _sized(name, leaks.redact_result(value) if net else value)
+        if net:
+            value = gate.out(value) if gate is not None else leaks.redact_result(value)
+        return _sized(name, value)
     return run
 
 
@@ -375,12 +389,16 @@ def _with_end(fnc, on_end, with_result: bool):
     return run
 
 
-def dispatch(core, origin: str, role: str, name: str, args=None, client: str = '', on_end=None) -> int:
+def dispatch(core, origin: str, role: str, name: str, args=None, client: str = '', on_end=None,
+             reveal: bool = False) -> int:
     """ queues the command on the core's JobRunner; job id (> 0). CommandRefused when it was not queued.
-    on_end(ok, error, result): only for a client of this process (LocalClient.call_async), from the job thread """
+    on_end(ok, error, result): only for a client of this process (LocalClient.call_async), from the job thread.
+    reveal (S4 secret_read, net admin, a command with result): the result unredacted but for leaks.NEVER_READ,
+    audited, job_done with secret=True; refused by the gate (StepUpRequired, brake) before it is queued """
     try:
         rec = check_client(core, origin, role, client)
-        cmd, args = check(origin, role, name, args)
+        cmd, args = check(origin, role, name, args, reveal=reveal)
+        gate = _reveal_gate(rec, origin, role, cmd, args, reveal)
     except CommandRefused as ex:
         if origin == 'net':
             _audit_net(client, role, name, None, refused=str(ex))
@@ -401,9 +419,10 @@ def dispatch(core, origin: str, role: str, name: str, args=None, client: str = '
     fnc = _as_actor(fnc, who_of(origin, role, getattr(rec, 'account', '') or ''))   # PRIO 96 9.4: who, audit
     fnc = _as_origin(fnc, origin)
     if cmd.result:
-        fnc = _with_result(cmd.name, fnc, net=origin != 'local')
+        fnc = _with_result(cmd.name, fnc, net=origin != 'local', gate=gate)
     if on_end is not None:
         fnc = _with_end(fnc, on_end, cmd.result)
+    fnc.secret = gate is not None       # S4: job_done carries secret=True (never cached or logged by the client)
     job_id = jobs.submit(job_name, fnc, slow=cmd.slow, tag=rec.id, lane=origin, with_result=cmd.result)
     if not job_id:
         raise CommandRefused(f'{name}: not queued (the same command still waits, queue full or shutdown)')

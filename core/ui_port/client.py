@@ -236,3 +236,13 @@ class NetSession(_CoreSideClient):
     def __init__(self, core, role: str, account: str = ''):
         """ account: the login's call - the open limits count per account (SECURITY>CORE-48 MUSS 1) """
         super().__init__(core, role, account)
+
+    # S4 secret_read (core/ui_port/secret_gate.py): the user chose "show" - the answer unredacted (leaks.NEVER_READ
+    # stays '***'), audited, at most secret_gate.READS_PER_HOUR an hour; StepUpRequired while gui.step_up is on and
+    # no step-up holds. Without these every answer stays redacted (421)
+    def query_reveal(self, name: str, /, **args):
+        return queries.run_query(self._core, self.origin, self.role, name, args, client=self.client_id, reveal=True)
+
+    def call_reveal(self, name: str, /, **args) -> int:
+        return commands.dispatch(self._core, self.origin, self.role, name, args, client=self.client_id,
+                                 reveal=True)
