@@ -116,7 +116,11 @@ class LinksTab(ttk.Frame):
             alias = (('#' if peer['hidden'] and not peer['alias'].startswith('#') else '') + peer['alias'])
             typ = peer['soll_typ'] if peer['soll_typ'] == peer['typ'] else f"{peer['soll_typ']}/{peer['typ']}"
             full = self._addr.get(f"{peer['call']}|{peer['port_id']}", {})
-            info = full.get('last_error', peer['last_error']) or full.get('info', peer['info'])
+            last_error = full.get('last_error', peer['last_error'])
+            info = last_error or full.get('info', peer['info'])
+            if not last_error and peer.get('inp_hint'):
+                # R69 B3 (KOORDINATION>GUI-208): the neighbour speaks INP on a link that is no type I
+                info = f"{s('rt_inp_hint')}  {info}".strip()
             share = share_model.state_line(peer, s)
             if peer['soll_typ'] == 'F' and not peer['last_error']:
                 ssid_low = peer['call'].partition('-')[2] or '0'
