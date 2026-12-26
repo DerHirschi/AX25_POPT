@@ -244,6 +244,14 @@ _DE_EN = {
         'Kein gültiges Rufzeichen gewählt.',
         'No valid call selected.',
     ),
+    'gui_err_old': (
+        'Das bisherige Passwort stimmt nicht.',
+        'The current password is wrong.',
+    ),
+    'gui_err_same': (
+        'Das neue Passwort ist dasselbe wie das bisherige.',
+        'The new password is the same as the current one.',
+    ),
     # ------------------------------------------------------------ rights tab pages (KOORDINATION>RECHTE-20)
     'rights_page_cmds': (
         'Befehle',
@@ -993,6 +1001,28 @@ _TR_RIGHTS = {
         'Не выбран действительный позывной.',
         'Не вибрано дійсний позивний.',
         'Ningún indicativo válido elegido.',
+    ),
+    'gui_err_old': (
+        'Het huidige wachtwoord klopt niet.',
+        'Le mot de passe actuel est incorrect.',
+        'Stávající heslo nesouhlasí.',
+        'Obecne hasło jest nieprawidłowe.',
+        'A senha atual está errada.',
+        'La password attuale è sbagliata.',
+        'Текущий пароль неверен.',
+        'Поточний пароль неправильний.',
+        'La contraseña actual es incorrecta.',
+    ),
+    'gui_err_same': (
+        'Het nieuwe wachtwoord is hetzelfde als het huidige.',
+        'Le nouveau mot de passe est identique à l’actuel.',
+        'Nové heslo je stejné jako stávající.',
+        'Nowe hasło jest takie samo jak obecne.',
+        'A nova senha é igual à atual.',
+        'La nuova password è uguale a quella attuale.',
+        'Новый пароль совпадает с текущим.',
+        'Новий пароль такий самий, як поточний.',
+        'La nueva contraseña es igual a la actual.',
     ),
     # ------------------------------------------------------------ rights tab pages (KOORDINATION>RECHTE-20)
     'rights_page_cmds': (

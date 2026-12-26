@@ -294,6 +294,266 @@ def clear_gui_password(call_str: str, user_db=None) -> str:
     return ''
 
 
+# ---------------------------------------------------------------- R68 remote admin (DEV-Core net_admin ARG_RULES)
+# Pure checks for core/ui_port/net_admin.py (RECHTE>CORE-9): they read the user DB and the config, never change
+# them. The caller runs them on the checked arguments before the command; an error there means core_only.
+
+def _db_items(user_db):
+    db = getattr(user_db, 'db', None)
+    return list(db.items()) if isinstance(db, dict) else []
+
+
+def _admin_of(entry, base: str, block_list, blocked=None, pw=None, role=None) -> bool:
+    """ gui_role_of == 'admin' for the base entry, with the given values in place of the stored ones """
+    if entry is None and role is None:
+        return False
+    role = str(getattr(entry, 'gui_role', '') or '') if role is None else role
+    pw = bool(getattr(entry, 'gui_pw_hash', None)) if pw is None else pw
+    blocked = bool(getattr(entry, 'blocked', False)) if blocked is None else blocked
+    return role == 'admin' and pw and not blocked and base not in block_list
+
+
+def _block_list_of(global_rights) -> frozenset:
+    return frozenset(str(c).upper() for c in (global_rights.get('block_list') or []))
+
+
+def gui_admins(user_db=None, global_rights=None) -> frozenset:
+    """ base calls whose account is admin in effect (gui_role_of == 'admin': role, own password, not blocked) """
+    if user_db is None:
+        user_db = _default_db()
+    if global_rights is None:
+        global_rights = _cfg().global_rights
+    return frozenset(str(key) for key, _entry in _db_items(user_db)
+                     if '-' not in str(key) and gui_role_of(str(key), user_db, global_rights) == 'admin')
+
+
+def gui_admins_after(cmd: str, args: dict, user_db=None, global_rights=None) -> frozenset:
+    """ gui_admins as they would be after cmd with args (A(1) last admin, A(2) own account): userdb.sysweb_access_set,
+    userdb.sysweb_password_clear, userdb.entry_set (fields.blocked), userdb.entry_delete, rights.block_list_set.
+    Any other command: as now. Raises on bad arguments (the caller: core_only). """
+    if user_db is None:
+        user_db = _default_db()
+    if global_rights is None:
+        global_rights = _cfg().global_rights
+    now = gui_admins(user_db, global_rights)
+    args = args if isinstance(args, dict) else {}
+    block_list = _block_list_of(global_rights)
+    if cmd == 'rights.block_list_set':
+        new_list = [str(c).upper().strip() for c in args['calls']]
+        return gui_admins(user_db, dict(global_rights, block_list=new_list))     # taken off the list: back
+    if cmd == 'userdb.entry_delete':
+        gone = {str(c).upper().strip() for c in args['calls']}
+        return frozenset(b for b in now if b not in gone)
+    if cmd not in ('userdb.sysweb_access_set', 'userdb.sysweb_password_clear', 'userdb.entry_set'):
+        return now
+    call = str(args['call']).upper().strip()
+    base = _base_call_of(call)
+    entry = user_db.get_entry(base, add_new=False) if base else None
+    after = set(now)
+    if cmd == 'userdb.entry_set':
+        fields = args.get('fields')
+        if not isinstance(fields, dict) or 'blocked' not in fields:
+            return now
+        target = user_db.get_entry(call, add_new=False)
+        if target is None or target is not entry:
+            return now                  # an SSID entry of its own: not the account
+        admin = _admin_of(entry, base, block_list, blocked=bool(fields['blocked']))
+    elif cmd == 'userdb.sysweb_password_clear':
+        admin = False
+    else:
+        role = str(args.get('role') or '')
+        password = str(args.get('password') or '')
+        if not role:
+            admin = False
+        elif role not in GUI_ROLES:
+            return now                  # refused by set_gui_access: nothing changes
+        else:
+            has_pw = bool(password) or bool(getattr(entry, 'gui_pw_hash', None))
+            admin = _admin_of(entry, base, block_list, pw=has_pw, role=role,
+                              blocked=bool(getattr(entry, 'blocked', False)) if entry is not None else False)
+    (after.add if admin else after.discard)(base)
+    return frozenset(after)
+
+
+OWN_ACCOUNT_CMDS = ('userdb.sysweb_access_set', 'userdb.sysweb_password_clear', 'userdb.entry_set',
+                    'userdb.entry_delete', 'rights.block_list_set')
+
+
+def own_account_hit(cmd: str, args: dict, own_base: str, user_db=None) -> bool:
+    """ SECURITY>RECHTE-40 MUSS 1: True if cmd touches the logged-in account's own base entry or access - any role or
+    password of it (sysweb_access_set, sysweb_password_clear), blocking it (entry_set fields.blocked), deleting it,
+    its call on the block list. Remote: core_only whatever the admin set does; the own password only through
+    change_own_gui_password (D). Raises on bad arguments (the caller: core_only). """
+    own = _base_call_of(str(own_base or ''))
+    if not own:
+        raise ValueError('no own account')
+    args = args if isinstance(args, dict) else {}
+    if cmd in ('userdb.sysweb_access_set', 'userdb.sysweb_password_clear'):
+        return _base_call_of(str(args['call'])) == own
+    if cmd == 'userdb.entry_set':
+        fields = args['fields']
+        if not isinstance(fields, dict) or 'blocked' not in fields:
+            return False
+        if user_db is None:
+            user_db = _default_db()
+        call = str(args['call']).upper().strip()
+        target = user_db.get_entry(call, add_new=False)
+        return target is not None and target is user_db.get_entry(own, add_new=False)
+    if cmd == 'userdb.entry_delete':
+        return own in {str(c).upper().strip() for c in args['calls']}
+    if cmd == 'rights.block_list_set':
+        return any(_base_call_of(str(c).upper().strip()) == own for c in args['calls'])
+    return False
+
+
+def f5_action(cmd: str, args: dict, own_base: str, user_db=None, global_rights=None) -> str:
+    """ SECURITY>RECHTE-40 SOLL 2 (F5, step-up always): 'admin_grant' - another account becomes admin;
+    'admin_pw' - a password for another account that is admin now; '' otherwise. Only
+    userdb.sysweb_access_set (the one command for role and GUI password). Raises on bad arguments. """
+    if cmd != 'userdb.sysweb_access_set':
+        return ''
+    if user_db is None:
+        user_db = _default_db()
+    own = _base_call_of(str(own_base or ''))
+    base = _base_call_of(str(args['call']))
+    if not base or base == own:
+        return ''                       # the own account: own_account_hit (core_only)
+    role, password = str(args.get('role') or ''), str(args.get('password') or '')
+    entry = user_db.get_entry(base, add_new=False)
+    stored_role = str(getattr(entry, 'gui_role', '') or '') if entry is not None else ''
+    if role == 'admin' and stored_role != 'admin':
+        return 'admin_grant'
+    if password and (stored_role == 'admin' or role == 'admin'):
+        return 'admin_pw'
+    return ''
+
+
+def _effective(user_db, call: str, rights):
+    """ what a station gets with rights (None: inherited) - level name or custom dict """
+    if rights is None or rights == '' or rights == {}:
+        level, custom = inherited_rights(user_db, call)
+        return custom if custom is not None else level
+    return rights
+
+
+def rights_opening(cmd: str, args: dict, user_db=None, global_rights=None, levels=None) -> str:
+    """ C (gui.step_up): '' if cmd with args opens nothing, else a short reason. Openings: telnet access to
+    'call' or from 'off' to 'password' ('telnet_open'), blocked False on a blocked entry ('unblock'), a shorter
+    rights block list ('block_list_shorter'), more rights for a station ('rights_more') or for every station
+    without own rights ('default_level', 'level_more'), deleting a blocked entry or one with fewer rights than it
+    would inherit ('delete_opens'), remote access on / login no longer needed ('remote_access'). cfg.set is
+    cmd 'cfg.set' with args {'area', 'value'} per area. Raises on bad arguments (the caller: core_only). """
+    if user_db is None:
+        user_db = _default_db()
+    if global_rights is None:
+        global_rights = _cfg().global_rights
+    if levels is None:
+        levels = _cfg().right_level_tab
+    args = args if isinstance(args, dict) else {}
+    if cmd == 'userdb.telnet_access_set':
+        from ax25.ax25_ports.telnet.telnet_auth import access_state
+        mode = str(args['mode'])
+        entry = user_db.get_entry(_base_call_of(str(args['call'])), add_new=False)
+        old = access_state(entry)['mode'] if entry is not None else 'off'
+        return 'telnet_open' if _TN_MODE_RANK.get(mode, 0) > _TN_MODE_RANK.get(old, 0) else ''
+    if cmd == 'rights.block_list_set':
+        new = {str(c).upper().strip() for c in args['calls']}
+        return 'block_list_shorter' if _block_list_of(global_rights) - new else ''
+    if cmd == 'userdb.entry_set':
+        call = str(args['call']).upper().strip()
+        fields = args['fields']
+        entry = user_db.get_entry(call, add_new=False)
+        if entry is None:
+            return ''
+        if 'blocked' in fields and not fields['blocked'] and bool(getattr(entry, 'blocked', False)):
+            return 'unblock'
+        if 'rights' in fields:
+            key = str(getattr(entry, 'call_str', '') or call)
+            old = _effective(user_db, key, _explicit_rights(entry))
+            if rights_opened(old, _effective(user_db, key, fields['rights']), levels):
+                return 'rights_more'
+        return ''
+    if cmd == 'userdb.entry_delete':
+        stored = dict(_db_items(user_db))
+        for call in args['calls']:
+            key = str(call).upper().strip()
+            entry = stored.get(key)
+            if entry is None:
+                continue
+            if bool(getattr(entry, 'blocked', False)):
+                return 'delete_opens'
+            own = _explicit_rights(entry)
+            if own is not None:
+                del_db = _WithoutEntry(user_db, key)
+                if rights_opened(own, _effective(del_db, key, None), levels):
+                    return 'delete_opens'
+        return ''
+    if cmd == 'cfg.set':
+        area, value = args['area'], args['value']
+        if area == 'glb_rights':
+            if not isinstance(value, dict):
+                raise ValueError('glb_rights: no dict')
+            # cfg.set puts the whole area: a missing key is what loading makes of it (SECURITY>RECHTE-40 KANN 1)
+            old_level = str(global_rights.get('default_level', 'basic') or 'basic')
+            new_level = str(value.get('default_level', 'basic') or 'basic')
+            if rights_opened(old_level, new_level, levels):
+                return 'default_level'
+            if _block_list_of(global_rights) - _block_list_of(value):
+                return 'block_list_shorter'
+            if value.get('remote_access_allowed', True) and not global_rights.get('remote_access_allowed', True):
+                return 'remote_access'
+            if not value.get('login_required_for_extended', True) \
+                    and global_rights.get('login_required_for_extended', True):
+                return 'remote_access'
+            return ''
+        if area == 'right_level_tab':
+            if not isinstance(value, dict):
+                raise ValueError('right_level_tab: no dict')
+            if not isinstance(levels, dict):
+                return ''
+            fallback = next((n for n in ('minimal', 'guest') if isinstance(value.get(n), dict)), None)
+            for name in levels:
+                if isinstance(value.get(name), dict):
+                    # a station with this level gets more (a new level gives nothing until a station has it)
+                    new_sets = _grant_sets(name, value)
+                elif fallback is not None:
+                    # removed: its stations get 'minimal', then 'guest' (_level_rights) (SECURITY>RECHTE-40 KANN 2)
+                    new_sets = _grant_sets(fallback, value)
+                else:
+                    continue                    # removed without a fallback: no rights at all
+                if _opened(_grant_sets(name, levels), new_sets):
+                    return 'level_more'
+            return ''
+    return ''
+
+
+class _WithoutEntry:
+    """ the user DB as it would be without one entry (rights_opening of a delete) """
+
+    def __init__(self, user_db, key):
+        self._udb, self._key = user_db, key
+
+    def get_entry(self, call_str, add_new=False, **_kw):
+        if str(call_str).upper() == self._key:
+            return None
+        return self._udb.get_entry(call_str, add_new=False)
+
+
+def change_own_gui_password(call_str: str, old: str, new: str, user_db=None, by: str = 'local') -> str:
+    """ R68 D (RECHTE>CORE-9): the own account changes its GUI password with the old one instead of a step-up.
+    call_str is the logged-in account (never from the command's arguments). The role stays. '' = ok, else an
+    error key: 'gui_err_old' (old password wrong or no role in effect), set_gui_access's keys for the new one.
+    The caller puts it behind the login brake. """
+    if user_db is None:
+        user_db = _default_db()
+    role = check_gui_login(call_str, str(old or ''), user_db)
+    if not role:
+        return 'gui_err_old'
+    if str(new or '') == str(old or ''):
+        return 'gui_err_same'
+    return set_gui_access(call_str, role, str(new or ''), user_db=user_db, by=by)
+
+
 def _audit_gui_access(action: str, call_str: str, by: str = 'local', **detail):
     """ one audit line (never the password); an audit error never stops the change """
     try:
@@ -414,8 +674,13 @@ def rights_opened(old, new, levels: dict) -> list:
     """ L-R2/L-R4 (SECURITY>RECHTE-12): what new rights (level name or custom dict) give that the old ones did not
     - sorted items, '<item> (without login)' for a right that was only given with login before. 'all' after the
     login covers every item but the PRP admin (N54). [] = no opening (the same or less). """
-    old_wo, old_w, old_admin = _grant_sets(old, levels)
-    new_wo, new_w, new_admin = _grant_sets(new, levels)
+    return _opened(_grant_sets(old, levels), _grant_sets(new, levels))
+
+
+def _opened(old_sets, new_sets) -> list:
+    """ rights_opened on two _grant_sets results """
+    old_wo, old_w, old_admin = old_sets
+    new_wo, new_w, new_admin = new_sets
     opened = []
     for item in sorted(new_w - {'prp_admin'}):
         if item not in old_w and 'all' not in old_w:
