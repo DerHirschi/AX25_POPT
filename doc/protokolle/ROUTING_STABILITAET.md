@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Specification for the test watch (DEV-Testwache). Released by KOORDINATION>CORE-118 (26.12.) in stages. **Stage A (observe) and stage B (hard checks) are specified in full here and come in R68.** Stages C, D and E are only outlined in §6 and get their full text before they are built. Stages A and B built in R68 (`core/routing/stability.py`): counters, hour record, output check (NODES, INP, FlexNet), flood per neighbour, settings. Not yet: the audit columns of §3.5 (they need GUI texts, with stage E). |
+| Status | Specification for the test watch (DEV-Testwache). Released by KOORDINATION>CORE-118 (26.12.) in stages. **Stage A (observe) and stage B (hard checks) are specified in full here and come in R68.** Stages C (§6) and D (§7) are specified in full since R68 (to be built after the review of this text); stage E is outlined in §9. Stages A and B built in R68 (`core/routing/stability.py`): counters, hour record, output check (NODES, INP, FlexNet), flood per neighbour, settings. Not yet: the audit columns of §3.5 (they need GUI texts, with stage E). |
 | Version | No version on the wire: PoPT changes only its own choice of the best way and what it reports. Every frame stays a standard NET/ROM NODES, INP3 RIF, L3RTT or FlexNet frame. Code base `integration/2026-12-26-r66`. |
 | Owner | DEV-Core (specification and core; DEV-NetRom is inactive), DEV-Config part (schema `routing.stability`), DEV-Security (review of §4), DEV-GUI and DEV-Rechte (stage E) |
 | Code | `core/routing/stability.py` (counters, `out_check`, `Stability.out_ok` / `allow_new`, `rx_report`, settings); hooks in `ax25/ax25_netrom/netrom_l3.py` (receiving NODES/INP3, `inform_peer` before encoding), `ax25/ax25_netrom/codec.py` (L3RTT numbers), `ax25/ax25_flexnet/flexnet_l3.py`, `core/routing/routing_db.py` (`add_route`), `core/routing/history.py` (hour record), `core/routing/config.py` (`routing.stability`) |
@@ -41,7 +41,16 @@ A new block of the routing config, normalized like `routing.flap_damp` (unknown 
 | `new_dest_max` | 200 | 10…5000 | B | new destinations taken from one neighbour per clock hour (§4.2) |
 | `min_hop_tt` | 2 | 1…50 | A | lowest plausible INP3 transport time per hop, in units of 10 ms (§3.3) |
 | `jump_factor` | 8 | 2…100 | A | a report that is this many times better than the last one over the same neighbour is a jump (§3.4) |
-| `hyst_pct`, `hyst_min`, `holddown_s`, `report_min_s`, `demote_factor`, `release_quiet`, `quarantine`, `trusted` | see §6 | see §6 | C/D | not in the config yet: they come with their stage (an unknown key is dropped) |
+| `hyst_pct` | 20 | 0…100 | C | a challenger must be this many percent better than the current best way (§6.1) |
+| `hyst_min` | 10 | 0…1000 | C | ... and at least this much better, in units of 10 ms (§6.1) |
+| `holddown_s` | 60 | 0…3600 | C | echo hold-down after the loss of the best way, in s; 0 = off (§6.2) |
+| `report_min_s` | 60 | 0…3600 | C | an improvement over the same neighbour and destination is taken at most this often, in s; 0 = off (§6.3) |
+| `demote_factor` | 2 | 1…16 | D | ways over a demoted neighbour count this many times worse; 1 = off (§7.1) |
+| `demote_hits` | 20 | 1…10000 | D | suspect counts (tnn64 + p3 + p4 + p5) of one neighbour in one clock hour that demote it (§7.1) |
+| `release_quiet` | 60 | 1…1440 | D | minutes below `demote_hits` before a demoted neighbour is released (§7.2) |
+| `trusted` | `[]` | up to 100 calls | D | neighbours that are never demoted (§7.1) |
+
+Stages C and D act only with `mode` `active`. With `observe` their state is not even kept, so switching to `active` starts them fresh.
 
 - `routing.flap_damp` stays as it is (own block, default off). This document does not change it.
 - The settings take effect at the next routing apply. No PoPT restart is needed.
@@ -144,12 +153,71 @@ A **new destination** is a destination that has no way over this neighbour in `r
 
 **Replay** (`tests/l3_replay.py`, with a clock fed per frame, to be added): the corpus of the coordination runs through stage A and B without an exception. The counts are reported as the baseline for stage C.
 
-## 6. Later stages (outline only, full text before they are built)
+## 6. Stage C: damping the choice (mode `active`)
 
-| Stage | Content | Default (planned) |
-|---|---|---|
-| C | Hysteresis of the choice (`hyst_pct` 20 %, `hyst_min` 10 = 100 ms), echo hold-down (`holddown_s` 60), smoothing per neighbour and destination (`report_min_s` 60). The return after "unreachable" counts as a flap for the existing flap damping. | User decision after the stage A numbers |
-| D | Factor per neighbour in `getquality()` (`demote_factor` 2), fed by the counters of stage A and by the route check; back only after `release_quiet` (60 min); `trusted` neighbours never; quarantine only by hand (`quarantine` off). | stage 1 (display) and 2 on, quarantine off |
-| E | `stability` in the routing snapshot; graph filter "suspect only" (DEV-GUI); read-only CLI `STAB` for sysops of neighbour nodes (rights with DEV-Rechte). | – |
+All three rules change only which way PoPT chooses (and therefore what it reports). They never hold back a loss: when the current best way becomes unusable - quality 0 or ≥ HORIZON, link down, lock, link fault, flap damping that makes it unusable - the next usable way is taken at once (principle 2). The state lives in memory per destination; it is dropped when the destination is dropped and when `mode` leaves `active`.
+
+### 6.1 Hysteresis (M1)
+
+PoPT remembers the current best neighbour of each destination (the neighbour `find_best` returned last time, per option mask).
+
+- While that way is usable, another way replaces it only when it is **both** at least `hyst_pct` percent better **and** at least `hyst_min` better: `new * 100 <= cur * (100 - hyst_pct)` and `cur - new >= hyst_min`. Both values as `find_best` compares them (with link quality, penalty and flap factor).
+- Otherwise the current way stays the best one, even if another way is slightly better.
+- If there is no current way (first choice, after a loss, after a restart), the best value wins as today.
+- `notthis`, `port_ok` and the option mask are applied first; a remembered way that they exclude counts as not usable for that call.
+
+### 6.2 Echo hold-down (P11)
+
+When the best way to a destination is lost (it was usable and becomes unusable), a hold-down of `holddown_s` starts for that destination.
+
+- During the hold-down, only ways that were already usable **before** the loss and have not improved since then may be chosen. A way that is new, or reachable again, or better than before the loss, is ignored for the choice.
+- If no such way exists, the destination is unreachable for the rest of the hold-down. This is wanted: the "new" way is most often our own route echoed back (count to infinity).
+- The ways themselves are stored as reported; only the choice ignores them. After `holddown_s` the choice is normal again (with §6.1 from scratch).
+- `holddown_s` 0 switches the rule off.
+
+### 6.3 Smoothing of improvements (M1b)
+
+Per (neighbour, destination): an **improvement** of an existing usable way is taken at most once per `report_min_s`. A further improvement within that time is not stored; the next report after the time is taken.
+
+- A worsening and a loss are always taken at once.
+- The first report of a way, and the first one after it was unreachable, are always taken.
+- `report_min_s` 0 switches the rule off.
+
+### 6.4 Return after "unreachable" counts as a flap
+
+The existing flap damping (`routing.flap_damp`, own switch, default off) counts a way of a neighbour that comes back within its window after an unreachable report like a link flap. Nothing changes while `flap_damp.on` is off.
+
+## 7. Stage D: neighbour factor (mode `active`)
+
+### 7.1 Demotion (M5 stage 2)
+
+- A neighbour is **demoted** when its suspect counts in one clock hour (`tnn64 + p3 + p4 + p5` of stage A) reach `demote_hits`.
+- While demoted, every way over it counts `demote_factor` times worse in the choice (`getquality`), at most HORIZON - 1. A way over it never becomes unreachable by the factor, and an unreachable way never becomes reachable.
+- Like the flap damping, the factor applies only to a destination that has another usable way. A way that is the only one stays unchanged.
+- Our own reports carry the chosen value, so a way over a demoted neighbour is reported with the factor (M6.2).
+- Neighbours in `trusted`, local links (L/L+) and internal links are never demoted.
+- One WARNING when a neighbour is demoted and one INFO when it is released: neighbour, port, counts.
+- `demote_factor` 1 switches the rule off.
+
+### 7.2 Release
+
+A demoted neighbour is released when for `release_quiet` minutes no clock hour reached `demote_hits` (checked once a minute). The release is the only way back; a new demotion starts the time again.
+
+### 7.3 Not in this stage
+
+The route check (`route_check.py`) keeps its own states (suspect, dead, probation); feeding them into the factor and the quarantine by hand (stage 3) come later with their own text.
+
+## 8. Tests for stages C and D (for DEV-Testwache)
+
+- **6.1:** cur 300, challenger 240 (20 % and 60): switch; 241: no switch; cur 40, challenger 31 (more than 20 % but 9 < `hyst_min`): no switch; current way lost: switch at once to any usable way.
+- **6.2:** best lost, a way learned new within `holddown_s`: not chosen, destination unreachable; a way usable before the loss and unchanged: chosen at once; after `holddown_s`: the new way is chosen. `holddown_s` 0: no hold-down.
+- **6.3:** improvements 800 → 600 → 400 within `report_min_s`: 600 is stored, 400 is not; a worsening and a loss in between are stored at once; after `report_min_s` the next improvement is stored.
+- **7.1/7.2:** `demote_hits` reached: ways over that neighbour count `demote_factor` times worse, only where another way exists; a trusted neighbour is not demoted; after `release_quiet` minutes without reaching the threshold: released; one WARNING and one INFO.
+- **mode:** with `observe`, choice and table are exactly as without stage C/D (compare as in §5).
+- **Principle 2** for all of them: a loss of the best way switches over at once whenever another usable way is allowed.
+
+## 9. Stage E (outline, full text before it is built)
+
+`stability` in the routing snapshot; graph filter "suspect only" (DEV-GUI); audit columns of §3.5; read-only CLI `STAB` for sysops of neighbour nodes (rights with DEV-Rechte).
 
 Dropped by the coordination (CORE-118): M2 (hold time for new ways) and M6.3 ("slowly better").
