@@ -23,12 +23,15 @@ NO_CONNECTION = 'no connection to the core'
 
 def transport(fnc, name: str, /, *args, **kwargs):
     """ fnc(*args, **kwargs) of a client; a transport error becomes the client's refusal CommandRefused(no
-    connection), which every caller of a client already handles (None / 0, logged throttled) """
+    connection), which every caller of a client already handles (None / 0, logged throttled). A local client has
+    no connection to lose: its OSError (a file of a query handler) keeps its own text (GUI-2 NIT 1) """
     try:
         return fnc(*args, **kwargs)
     except TRANSPORT_ERRORS as ex:
         from core.ui_port.commands import CommandRefused
-        raise CommandRefused(f'{name}: {NO_CONNECTION} ({type(ex).__name__}: {ex})') from None
+        local = getattr(getattr(fnc, '__self__', None), 'origin', '') == 'local'
+        why = 'error in the core' if local else NO_CONNECTION
+        raise CommandRefused(f'{name}: {why} ({type(ex).__name__}: {ex})') from None
 
 
 def client_of(owner):
@@ -217,6 +220,17 @@ def core_query_async(owner, name: str, done, /, **args) -> int:
     return ticket
 
 
+def core_query_cancel(owner, ticket: int):
+    """ Tk thread: a query_async ticket that is no longer wanted - no done after that, its place is free (S3.4c) """
+    cancel = getattr(client_of(owner), 'cancel', None)
+    if not ticket or not callable(cancel):
+        return
+    try:
+        transport(cancel, 'cancel', int(ticket))
+    except Exception as ex:     # noqa: BLE001 - the client is gone: its tickets with it
+        log_throttled(logger, logging.WARNING, 'ui_query_async_cancel', f'GUI: cancel: {ex}')
+
+
 def core_queries_forget(owner):
     """ Tk thread: owner (a window) closes - its slow queries still waiting leave the beat, an answer on its way is
     dropped (no done on a destroyed widget). Windows that are widgets are dropped by the beat anyway when it sees
@@ -238,8 +252,8 @@ def core_query(owner, name: str, /, **args):
     A slow query (its answer would be only the job id) is not sent: None and an ERROR - core_query_then is its
     way (KOORDINATION>TESTWACHE-56) """
     client = client_of(owner)
-    if client is None:
-        return None
+    if client is None or name in local_only_refused(client):
+        return None                     # S3.4b: refused as local only before - not asked again in this session
     from core.ui_port.queries import QUERIES
     if getattr(QUERIES.get(name), 'slow', False):
         log_throttled(logger, logging.ERROR, ('ui_access_slow_sync', name),
@@ -251,6 +265,8 @@ def core_query(owner, name: str, /, **args):
     try:
         return transport(client.query, name, name, **args)
     except (CommandRefused, QueryTimeout, JobFailed) as ex:
+        if isinstance(ex, CommandRefused) and LOCAL_ONLY in str(ex):
+            local_only_refused(client).add(name)
         log_throttled(logger, logging.WARNING, ('ui_access_query', name), f"GUI: query {name!r} failed: {ex}")
         return None
 
@@ -321,12 +337,21 @@ def _version(owner, client, name: str) -> int:
     return versions.version(client, name, get_version)
 
 
+LOCAL_ONLY = 'only from the local user interface'    # the core's refusal of a local_only name (queries/commands)
+
+
+def local_only_refused(client) -> set:
+    """ S3.4b (GUI-2 SOLL): the names this client was refused as local only - a remote GUI asks them once per
+    session, not in every tasker round (a new client: a new set) """
+    return client.__dict__.setdefault('_gui_local_only', set())
+
+
 def snapshot(owner, name: str):
     """ a snapshot query, read again only when its version changed (snapshot_version costs no rate token:
     the window reads channels in every tasker round; S3.4a: the version comes with the events); None without
-    client or answer """
+    client or answer, or when the core refused it as local only before (S3.4b) """
     client = client_of(owner)
-    if client is None:
+    if client is None or name in local_only_refused(client):
         return None
     version = _version(owner, client, name)
     cache = client.__dict__.setdefault('_gui_snapshots', {})

@@ -59,6 +59,7 @@ class BbsLink:
         self._owner = owner
         self._kept = QueryCache(lambda name, default, **args: self._ask_now(name, **args),
                                 lambda name, args, done: ui_access.core_query_async(self._owner, name, done, **args),
+                                lambda ticket: ui_access.core_query_cancel(self._owner, ticket),
                                 max_age_s=self.PARTNER_MAX_AGE_S)
 
     def on_bbs_changed(self, what: str = ''):
@@ -67,8 +68,8 @@ class BbsLink:
             self._kept.invalidate(name)
 
     def close(self):
-        """ the settings window closes: nothing kept, a late answer is dropped (the owner is the main window: its
-        other queries stay) """
+        """ the settings window closes: nothing kept, its renewals on the way cancelled (the owner is the main
+        window: its other queries stay) """
         self._kept.close()
 
     # ---------------------------------------------------------------- the two ways to the core (tests replace them)

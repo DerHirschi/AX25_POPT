@@ -131,7 +131,8 @@ class FacadeHub:
         self._next = 0.0
         self._failed = set()
         self._owner = owner
-        self._kept = QueryCache(self._ask, self._ask_async if owner is not None else None, clock=clock)
+        self._kept = QueryCache(self._ask, self._ask_async if owner is not None else None,
+                                self._cancel if owner is not None else None, clock=clock)
 
     # ------------------------------------------------------------ as the hub
     def providers(self) -> list:
@@ -201,6 +202,10 @@ class FacadeHub:
         """ the window closes: nothing kept, a late answer is dropped """
         self._kept.close()
         self._open.clear()
+
+    def _cancel(self, ticket: int):
+        from gui.guiMain import ui_access
+        ui_access.core_query_cancel(self._owner, ticket)
 
     def _ask_async(self, name, args, done) -> int:
         from gui.guiMain import ui_access

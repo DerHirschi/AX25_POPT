@@ -148,6 +148,50 @@ class TestQueryCache(unittest.TestCase):
         self.be.deliver(value='late')
         self.assertFalse(self.cache.has('n'))
 
+    def test_invalidate_cancels_the_ticket_on_its_way(self):
+        """ CORE>GUI-37 KANN a: an event shower does not hold places of the 32 until JOB_WAIT_S """
+        cancelled = []
+        cache = QueryCache(self.be.ask, self.be.ask_async, cancelled.append, clock=self.clock)
+        cache.get('n')
+        cache.invalidate('n')
+        cache.invalidate('n')
+        cache.invalidate('n')
+        self.assertEqual(cancelled, [1, 2])             # each older renewal cancelled, the newest is on its way
+        self.be.deliver()
+        cache.invalidate('n', now=False)
+        self.assertEqual(cancelled, [1, 2])             # an answered ticket is not cancelled
+
+    def test_close_cancels_its_tickets(self):
+        """ CORE>GUI-37 KANN b: the owner is the main window - close cancels only the cache's own tickets """
+        cancelled = []
+        cache = QueryCache(self.be.ask, self.be.ask_async, cancelled.append, clock=self.clock)
+        cache.get('n', provider='a')
+        cache.get('n', provider='b')
+        cache.invalidate('n')
+        cache.close()
+        self.assertEqual(sorted(cancelled), [1, 2])
+
+    def test_late_done_of_a_closed_round_is_dropped(self):
+        """ GUI-2 NIT 2: close(), then the same name again - a late done of the old round is not taken """
+        cache = QueryCache(self.be.ask, self.be.ask_async, clock=self.clock)
+        cache.get('n')
+        cache.invalidate('n')                           # ticket 1 on its way
+        cache.close()
+        self.be.values['n'] = 'v2'
+        self.assertEqual(cache.get('n'), 'v2')          # a new round: asked at once
+        self.be.deliver(0, value='old round')
+        self.assertEqual(cache.get('n'), 'v2')
+
+    def test_cancel_raising_is_logged(self):
+        def boom(ticket):
+            raise RuntimeError('client closed')
+        cache = QueryCache(self.be.ask, self.be.ask_async, boom, clock=self.clock)
+        cache.get('n')
+        cache.invalidate('n')
+        with mock.patch('gui.guiMain.ui_query_cache.log_throttled') as log:
+            cache.close()
+        log.assert_called_once()
+
     def test_async_raising_falls_back(self):
         def boom(name, args, done):
             raise RuntimeError('client closed')
@@ -185,6 +229,10 @@ class AsyncClient:
 
     def cancel_owner(self, owner):
         self.cancelled.append(owner)
+
+    def cancel(self, ticket):
+        self.cancelled.append(ticket)
+        self.due = [d for i, d in enumerate(self.due) if i + 1 != ticket]
 
 
 class Root:
@@ -360,6 +408,80 @@ class TestBbsLinkKept(unittest.TestCase):
         self.assertEqual(link.partner_states(), {})
         link.on_bbs_changed('status')
         self.assertEqual(link.partner_states(), {})
+
+
+class TestLocalOnlyOncePerSession(unittest.TestCase):
+    """ GUI-2 SOLL to S3.4b: a remote GUI does not ask a local_only name (routing.health_state and its fall-back
+    routing.health of the router icon) in every tasker round - refused once, not asked again by this client """
+    def setUp(self):
+        from core.ui_port.queries import QueryRefused
+        self.asked = []
+
+        class NetClient:
+            origin = 'net'
+
+            def query(inner, name, /, **args):
+                self.asked.append(name)
+                raise QueryRefused(f'{name}: {ui_access.LOCAL_ONLY}')
+
+            def snapshot_version(inner, name):
+                return 0
+        self.client = NetClient()
+        self.root = Root(self.client, None)
+        patcher = mock.patch.object(ui_access, 'client_of', lambda owner: getattr(owner, 'ui_client', None))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_router_icon_asks_once(self):
+        from gui.guiMain.frames.guiMain_AlarmFrame import AlarmIconFrame
+        frame = SimpleNamespace(_main_gui=self.root, _router_health=('off',))
+        with mock.patch.object(ui_access, 'log_throttled'):
+            for _ in range(10):
+                health = AlarmIconFrame._router_read(frame)
+        self.assertEqual(health['level'], 'off')
+        self.assertEqual(sorted(set(self.asked)), ['routing.health', 'routing.health_state'])
+        self.assertEqual(len(self.asked), 2)            # one refused round trip each, then none
+
+    def test_other_refusals_are_asked_again(self):
+        from core.ui_port.queries import QueryRefused
+
+        def busy(name, /, **args):
+            self.asked.append(name)
+            raise QueryRefused(f'{name}: too many open queries')
+        self.client.query = busy
+        with mock.patch.object(ui_access, 'log_throttled'):
+            ui_access.core_query(self.root, 'channel')
+            ui_access.core_query(self.root, 'channel')
+        self.assertEqual(self.asked, ['channel', 'channel'])
+
+    def test_a_new_client_asks_again(self):
+        with mock.patch.object(ui_access, 'log_throttled'):
+            ui_access.core_query(self.root, 'routing.health')
+            self.root.ui_client = type(self.client)()
+            ui_access.core_query(self.root, 'routing.health')
+        self.assertEqual(self.asked, ['routing.health', 'routing.health'])
+
+
+class TestTransportText(unittest.TestCase):
+    """ GUI-2 NIT 1: an OSError of a local client is no lost connection - its text says so """
+    def _refusal(self, origin):
+        from core.ui_port.commands import CommandRefused
+
+        class Client:
+            def query(inner, name):
+                raise OSError('disk full')
+        Client.origin = origin
+        with self.assertRaises(CommandRefused) as cm:
+            ui_access.transport(Client().query, 'x.y', 'x.y')
+        return str(cm.exception)
+
+    def test_net_client_no_connection(self):
+        self.assertIn(ui_access.NO_CONNECTION, self._refusal('net'))
+
+    def test_local_client_keeps_its_text(self):
+        text = self._refusal('local')
+        self.assertNotIn(ui_access.NO_CONNECTION, text)
+        self.assertIn('disk full', text)
 
 
 class TestEventsReachTheWindows(unittest.TestCase):
