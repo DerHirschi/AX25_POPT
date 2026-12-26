@@ -118,6 +118,11 @@ def wait_readable(sock, timeout: float = RX_POLL_S) -> bool:
     return bool(select.select([sock], [], [], timeout)[0])
 
 
+
+# N174 R1: keys of the port config a monitor frame carries as 'port_conf' (readers: gui/guiMain/mon_format.py,
+# gui/station_monitor/model.py, bbs/bbs_passive_fwd.py listen_port)
+MON_PORT_KEYS = ('parm_PortNr', 'parm_PortName', 'parm_PortTyp', 'parm_axip_Multicast')
+
 class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
     supports_reconnect = False      # X3b: the driver can reopen its device after a loss (_device_reopen)
 
@@ -2805,7 +2810,10 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
         axframe_conf = ax25frame.get_frame_conf()
         axframe_conf['tx']        = bool(tx)
         axframe_conf['port']      = int(self.port_id)
-        axframe_conf['port_conf'] = dict(self._port_cfg)
+        # N174 R1: only the keys the monitor readers use (GUI/station monitor name + number, passive BBS forward
+        # type + multicast) - a copy of the whole port config cost ~1.6 kB per frame in every monitor buffer
+        port_cfg = self._port_cfg
+        axframe_conf['port_conf'] = {key: port_cfg[key] for key in MON_PORT_KEYS if key in port_cfg}
         self._popt_handler.update_monitor(ax25frame_conf=axframe_conf)
 
     def _mh_input(self, ax25frame_conf, tx: bool, copy=False):

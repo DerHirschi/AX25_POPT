@@ -2004,6 +2004,11 @@ class AX25Conn:
         return rest_data_for_cli
 
     # == PRP - Remote Monitor I/O- PoPT Remote Protocol (PRP)
+    def wants_remote_monitor(self) -> bool:
+        """ N174 R2: True while the PRP remote monitor of this connection is on """
+        wants = getattr(self._prp_remote, 'wants_remote_monitor', None)
+        return bool(wants()) if wants is not None else False
+
     def remote_monitor_update_tx(self, ax25frame_conf: dict):
         """
         Called fm port_handler.update_monitor()

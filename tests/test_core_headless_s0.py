@@ -127,8 +127,13 @@ class TestMonitorBufferWithoutGui(unittest.TestCase):
         self._feed(core, 20)
         self.assertEqual(core._monitor_buffer.length, 0)
         self.assertEqual(core._monitor_buffer.get_dropped(), 0)
-        # remote (PRP) monitor and CLI monitor still get the frames
+        # the CLI monitor still gets the frames; the remote (PRP) monitor only while a connection reads it (N174 R2)
+        self.assertEqual(core._remote_monitor_buffer_tx.length, 0)
+        core._remote_mon_wanted = True
+        self._feed(core, 20)
         self.assertEqual(core._remote_monitor_buffer_tx.length, 5)
+        core._cliMon_manager.add_mon_to_buffer.reset_mock()
+        self._feed(core, 20)
         self.assertEqual(core._cliMon_manager.add_mon_to_buffer.call_count, 20)
 
     def test_gui_app_keeps_buffer(self):

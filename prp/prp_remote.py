@@ -484,10 +484,13 @@ class PRPremote:
     # ===================================================================
     # ====== Remote Monitor Stream - OPT 0 - 19
     # ===================================================================
+    def wants_remote_monitor(self) -> bool:
+        """ N174 R2: the core fills its remote monitor buffer only while one connection says True here """
+        return bool(self._state_manager.get_own('cli_rem_mon') or self._state_manager.get_own('gui_rem_mon'))
+
     def remote_monitor_update(self, ax25frame_conf: dict):
         """ Called fm port_handler > connection.update_monitor() """
-        if (not self._state_manager.get_own('cli_rem_mon') and
-            not self._state_manager.get_own('gui_rem_mon')):
+        if not self.wants_remote_monitor():
             return
 
         self._remote_monitor.update(ax25frame_conf)

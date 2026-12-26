@@ -128,6 +128,7 @@ def db_fallback_text(lang_index=1) -> str:
 class PoPTCore(object):
     _mon_listeners = ()     # fnc(ax25frame_conf): app monitors (TNC2-EMU, DEV-TNC); replaced, never changed in place
     _mon_listeners_lock = threading.Lock()      # add/remove only; update_monitor reads the tuple without lock
+    _remote_mon_wanted = False   # N174 R2: a connection reads the remote monitor (update_remote_monitor_task)
     _autosave_thread = None     # thread 'Autosave' of the last background autosave (KOORDINATION>CORE-25)
     _start_block = False        # R44: started with --start-blocked without GUI and not released yet
     _start_wall = float('inf')  # time.time() of this start (release requests written before it are refused)
@@ -918,8 +919,10 @@ class PoPTCore(object):
         # GUI Monitor: without GUI nobody reads it (it would only fill up and report drops every minute)
         elif self._gui_app or self._gui is not None:
             self._monitor_buffer.buffer_write(dict(ax25frame_conf))
-        # PRP Monitor
-        self._remote_monitor_buffer_tx.buffer_write(dict(ax25frame_conf))
+        # PRP Monitor - N174 R2: only while a connection reads it (set by update_remote_monitor_task, 1 s);
+        # before, every frame filled the buffer without any reader (1000 frames, 5-7 MB under load)
+        if self._remote_mon_wanted:
+            self._remote_monitor_buffer_tx.buffer_write(dict(ax25frame_conf))
         # CLI Monitor
         self._cliMon_manager.add_mon_to_buffer(dict(ax25frame_conf))
         # App monitors (TNC2-EMU): must not block, errors stay here
@@ -1051,12 +1054,33 @@ class PoPTCore(object):
     # Remote Monitor Stuff
     def update_remote_monitor_task(self):
         """ Remote Monitor over ax25 | 1 Sec Task"""
+        conns = list(self.get_all_connections().values())
+        self._remote_mon_wanted = self._remote_mon_readers(conns)
+        if not self._remote_mon_wanted:
+            self._remote_monitor_buffer_tx.buffer_clear()   # the last reader left: drop what it did not take
+            return
         data = self._remote_monitor_buffer_tx.buffer_read_n(30)  # 22 Pi4
         if not data:
             return
-        for conn_id, conn in self.get_all_connections().items():
+        for conn in conns:
             for ax25frame_conf in data:
                 conn.remote_monitor_update_tx(ax25frame_conf)
+
+    @staticmethod
+    def _remote_mon_readers(conns) -> bool:
+        """ N174 R2: True if one connection has the remote monitor on (PRP cli_rem_mon/gui_rem_mon). A connection
+        without wants_remote_monitor() counts as a reader, so an unknown kind keeps the old behaviour. """
+        for conn in conns:
+            wants = getattr(conn, 'wants_remote_monitor', None)
+            if wants is None:
+                return True
+            try:
+                if wants():
+                    return True
+            except Exception as ex:     # a broken connection must not stop the monitor of the others
+                logger.debug(f"Remote monitor: wants_remote_monitor failed: {ex!r}")
+                return True
+        return False
 
     def handle_remote_monitor_rx(self, ax25pack: dict, remote_uid: str):
         """ Called fm prp._remote_mon_rx_process """
