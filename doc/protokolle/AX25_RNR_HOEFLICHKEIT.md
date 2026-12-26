@@ -2,12 +2,12 @@
 
 | | |
 |---|---|
-| Status | for R43, specification DEV-Plan-Protokoll (KOORDINATION>PLAN-PROTOKOLL-11, user request 2026-12-22); sections 3.1, 3.2 and 3.4 confirmed by DEV-Koordination 2026-12-22. Not built yet: DEV-AX25 builds the core after the onward-connect fix (AX25-34), DEV-PRP, DEV-Plan-Automation/DEV-GUI and DEV-FileTransfer follow (section 9) |
+| Status | for R43, specification DEV-Plan-Protokoll (KOORDINATION>PLAN-PROTOKOLL-11, user request 2026-12-22); sections 3.1, 3.2 and 3.4 confirmed by DEV-Koordination 2026-12-22. Built in R43 (core: busy reasons and courtesy, DEV-AX25; file transfer reason `ft`), reworked in R52 (decisions KOORDINATION 1/2); port fields in the GUI since R53. Built, not connected: the per-link switch `set_courtesy()` (no GUI/CLI switch yet, section 9) and the counters `courtesy_stats()` (no display yet, section 7). Not now: DX mode and PRP admin fetch (RNR-K1, section 9) |
 | Version | no version on the wire: only standard AX.25 S frames (RR, RNR). Document 2026-12-22, code base `integration/2026-12-22-r42` 7267b406 |
 | Owner | DEV-Plan-Protokoll (specification), DEV-AX25 (core) |
-| Code (planned) | `ax25/ax25_l3/ax25Connection.py` (busy reasons, courtesy timer), `ax25/ax25_l3/ax25_L3_StateTab.py` (states 8, 10, 11, 13, 14, 16), `ax25/ax25_ports/ax25Port.py` (foreign-traffic hook), port and connection settings. Today's RNR users: `ax25Connection.request_rnr` / `set_RNR` / `unset_RNR`, called by `ax25Digi.py` (managed digi), `ax25_util/pipe_endpoint.py` (pipe back-pressure), `ax25_ft/ax25FileTransfer.py` (file transfer) and `gui/guiMain/frames/guiMain_TabbedSideFrame.py` (RNR button) |
+| Code | `ax25/ax25_l3/rnr_courtesy.py` (courtesy timer, settings `courtesy_cfg`, `COURTESY_INT`/`COURTESY_BOOL`); `ax25/ax25_l3/ax25Connection.py` (`AX25Conn.request_rnr`, `busy_reasons`, `set_busy`, `set_RNR`/`unset_RNR`, `set_courtesy`, `courtesy_active`, `courtesy_stats`, `_courtesy_end`, `_courtesy_t3_stretch`), `ax25/ax25_l3/ax25_L3_StateTab.py` (states 8, 10, 11, 13, 14, 16), `ax25/ax25_ports/ax25Port.py` (foreign-traffic hook); port defaults `cfg/default_config.py` (`parm_rnr_courtesy*`), port fields `gui/settings/port_settings/protocol_model.py` (`EXPERT_RNR`). RNR users: `ax25Digi.py` (`request_rnr(on, 'digi')`, `set_busy('digi', on)`), `ax25_util/pipe_endpoint.py` (`request_rnr(on)`, pipe back-pressure), `ax25_ft/ax25FileTransfer.py` (`set_busy` reason `ft`) and the RNR button `gui/guiMain/frames/guiMain_TabbedSideFrame.py` through the core command `chan.set_rnr` (`core/ui_port/commands.py`, then `set_RNR`/`unset_RNR`) |
 | Layer | AX.25 L2, connected mode (information transfer), on shared radio channels |
-| Tests (planned) | unit tests DEV-AX25 (section 10); radio model DEV-Testwache with the §6.2 method of TX_BESTAETIGUNG (36 seeds, paired) |
+| Tests | `tests/test_ax25_rnr_courtesy_r43.py`, `tests/test_ax25_rnr_r52.py`, `tests/test_proto_r52_rnr_cfg.py`, `tests/test_proto_r52_rnr_links.py`, `tests/test_proto_r52_rnr_poll.py`, `tests/test_proto_r52_rnr_reasons.py`, `tests/test_proto_r52_rnr_reset.py`, `tests/test_proto_r52_rnr_t3.py`, `tests/test_proto_r52_rnr_timing.py`, `tests/test_ft_rnr_reason.py`, `tests/test_cfg_port_rnr_courtesy.py`; radio model `tests/test_proto_funk_rnr_courtesy.py` (DEV-Testwache, §6.2 method of TX_BESTAETIGUNG: 36 seeds, paired) |
 
 Example values: MD1ABC (own station), MD2XYZ (peer of the link), MD3OTH and MD4OTH (other stations on the channel),
 MD5DIG (digipeater).
@@ -26,10 +26,10 @@ damit die Gegenstation nicht auflegt. Danach schickt PoPT RR, und die Gegenstati
     Als Option (ab Werk aus) dürfen sie mitzählen.
 - **Eigenes Senden bleibt unberührt:** Die Höflichkeit hält nur die Gegenstation an, nie uns selbst. T1, N2
   und die TX-Bestätigung laufen weiter wie bisher.
-- **T3:** Während der Höflichkeit fragt PoPT nicht selbst nach (T3 wird auf den T3 der Gegenstation bzw. die
-  Höflichkeitsdauer hochgesetzt); danach gilt wieder der eigene Wert.
-- **RNR hat heute mehrere Nutzer** (Dateitransfer, Pipe, Digi, GUI-Knopf). Künftig sammelt die Verbindung alle
-  Gründe; RNR gilt, solange mindestens ein Grund besteht. Die Höflichkeit ist nur ein Grund unter mehreren.
+- **T3:** Während der Höflichkeit fragt PoPT nicht selbst nach (T3 wird auf die Höflichkeitsdauer hochgesetzt;
+  den T3 der Gegenstation nutzt PoPT seit R52 nicht); danach gilt wieder der eigene Wert.
+- **RNR hat heute mehrere Nutzer** (Dateitransfer, Pipe, Digi, GUI-Knopf). Die Verbindung sammelt alle
+  Gründe (gebaut R43); RNR gilt, solange mindestens ein Grund besteht. Die Höflichkeit ist nur ein Grund unter mehreren.
 - **Aus** unter DAMA, auf AXIP/TCP-Ports, im Vollduplex und ab Werk auf NET/ROM-Interlinks.
 - **Gegenstellen:** Nach AX.25 2.0 und 2.2 bricht keine Station eine Verbindung ab, weil die Gegenstation lange
   RNR meldet; jede Antwort RNR mit F setzt den Wiederholungszähler zurück. Für TNN, TheNet, BPQ und alte
@@ -320,6 +320,8 @@ The L2 states 8, 10, 11, 13, 14, 16 (own busy) are entered and left as today, by
   section 5.3 on a link that has the courtesy on. That is no worse than a third station simply keeping the
   channel busy. No setting can be changed from the air.
 - Remote setting (PRP admin, section 9) uses the existing rights of PRP admin; no new right.
+- Config import: `parm_rnr_courtesy` of every port is on the block list of `cfg/cfg_transfer.py` (`port_cfgs`): a
+  foreign export never switches the courtesy on; it is switched on only locally.
 - Nothing is encrypted; RNR and RR are plain AX.25 frames.
 
 ## 7. Settings, log, counters
@@ -329,7 +331,8 @@ The L2 states 8, 10, 11, 13, 14, 16 (own busy) are entered and left as today, by
 - Log, per link: INFO when the courtesy starts for the first time on a link and when the upper limit is
   reached (once per busy period); DEBUG for every start and end.
 - Counters per link: time in courtesy RNR (s), number of starts, number of upper-limit ends. Shown in the link
-  status of the GUI and the node CLI, and in the port statistics as a sum.
+  status of the GUI and the node CLI, and in the port statistics as a sum. Built, not connected: `courtesy_stats()`
+  (`holding`, `time_s`, `starts`, `max_ends`) exists, but no caller shows it yet (no display).
 
 ## 8. Versions and backward compatibility, FBB, TNN, BPQ
 
@@ -343,13 +346,13 @@ The L2 states 8, 10, 11, 13, 14, 16 (own busy) are entered and left as today, by
 
 | User | How | Owner |
 |---|---|---|
-| per link | setting `rnr_courtesy` of the link (GUI switch per channel, node CLI) | DEV-AX25 (core), DEV-GUI |
+| per link | setting `rnr_courtesy` of the link (GUI switch per channel, node CLI). Built in the core (`set_courtesy(on, **overrides)`), not connected: no GUI/CLI switch calls it yet | DEV-AX25 (core), DEV-GUI |
 | DX mode | **not now (RNR-K1, 5.6):** the courtesy costs more air time than it saves; DX mode does not switch it on until a measurement shows a gain. Planned: DX mode on → `rnr_courtesy` on for the links on its port; off → back to the link's own setting | DEV-Plan-Automation, DEV-GUI |
 | PRP admin, large fetches (logs, files, data) | **not now (RNR-K1, 5.6)**, as DX mode. Planned: option of the fetch, the serving station switches the courtesy on for the link of that fetch while it lasts | DEV-PRP |
 | file transfer | moves its own RNR (receive buffer full) to the reason `ft` of section 3.1; the courtesy is a second, independent reason. FT does not need the courtesy timer | DEV-FileTransfer |
 | pipe, app binder | `request_rnr(on)` (reason `app`) | DEV-Core / DEV-AX25 |
 | managed digi | `request_rnr(on, 'digi')` | DEV-AX25 |
-| GUI RNR button | `set_RNR()` / `unset_RNR()` (reason `user`, port job from the GUI thread) | DEV-GUI |
+| GUI RNR button | core command `chan.set_rnr` (`core/ui_port/commands.py`), which calls `set_RNR()` / `unset_RNR()` (reason `user`) | DEV-GUI |
 
 API (core, DEV-AX25): `request_rnr(on, reason)`, `set_busy(reason, on)` (port thread), `busy_reasons()`, `set_courtesy(on)` per link, and the
 counters of section 7. Other modules use only these.

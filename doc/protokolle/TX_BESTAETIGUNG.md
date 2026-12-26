@@ -5,7 +5,7 @@
 | Status | **Stage 1 accepted with conditions (R41, DEV-Plan-Protokoll)**; conditions SOLL 1–3 worked in. Stage 1 (source `ptt`): matcher, port part and state machine rules in R42 (factory `ptt` for new KISS ports). Stage 2 (source `queue_calc`): described only |
 | Version | 2026-12-22, in integration/2026-12-22-r42 (section 4a from 73cd7a0a); first code `feature/direwolf` (base R40 `2ec75c45`) |
 | Owner | DEV-Direwolf (source, matching), DEV-AX25 (state machine), DEV-TNC (port driver) |
-| Code | Port: `ax25/ax25_ports/tx_confirm_port.py` (DEV-TNC); `core/ext_process/tx_confirm.py` (`TxConfirm`, `key_from_bytes()`, `parse_line()`, `attach()`, `has_tx_lines()`), `core/ext_process/direwolf.py` (instance switch `tx_confirm` → start arguments `-d o -q d`) |
+| Code | Port: `ax25/ax25_ports/tx_confirm_port.py` (DEV-TNC); `core/ext_process/tx_confirm.py` (`TxConfirm`, `key_from_bytes()`, `parse_line()`, `attach()`, `has_tx_lines()`), `core/ext_process/direwolf_gen.py` (instance switch `tx_confirm` → start arguments `-d o -q d` in `build_argv`, `DW_TX_CONFIRM_ARGS`, `DW_TX_CONFIRM_NEW`, `new_instance_cfg`; `core/ext_process/direwolf.py` imports them again) |
 | Layer | between the port driver and the AX.25 L2 state machine (T1, RTT); input: log lines of a Dire Wolf that PoPT starts itself |
 | Tests | `tests/test_tx_confirm.py` (matching, time limit, switching off; lines as Dire Wolf 1.6/1.7 writes them), `tests/test_tx_confirm_direwolf.py` (real Dire Wolf on a simulated radio channel, ws/ws2/pi1), `tests/test_tx_confirm_port.py` (port part, `is_frame_pending`) |
 | Measurement | `DEV-Direwolf/berichte/R41_TX_BESTAETIGUNG_SKIZZE.md` |
@@ -230,7 +230,8 @@ fallback applies (section 5).
   additionally shows the PTT and `[kL]` lines and no decoded APRS text (§5b). The port checks with
   `has_tx_lines(argv)` whether the instance writes the lines. A `-d o` in the extra arguments also counts;
   PoPT then puts `-q d` before the extra arguments.
-  - From R42 it is on for a NEWLY created instance (`new_instance_cfg`, `DW_TX_CONFIRM_NEW`).
+  - From R42 it is on for a NEWLY created instance (`new_instance_cfg`, `DW_TX_CONFIRM_NEW`, both in
+    `core/ext_process/direwolf_gen.py`; `direwolf.py` imports them again).
   - A stored instance keeps its value. If the key is missing (instance from before R41), off applies
     (`EXT_PROCESS_KEYS`).
   - Saving via the port settings does not change it. The form carries the stored value along, and if it is
@@ -278,6 +279,7 @@ fallback applies (section 5).
 ## 9. References
 - Measurement report: `DEV-Direwolf/berichte/R41_TX_BESTAETIGUNG_SKIZZE.md`
 - Sketch of the source `queue`: `DEV-Direwolf/berichte/R42_TX_BESTAETIGUNG_NOCH_BEIM_TNC_SKIZZE.md` §4
-- Code: `ax25/ax25_ports/tx_confirm_port.py`, `core/ext_process/tx_confirm.py`, `core/ext_process/direwolf.py`
+- Code: `ax25/ax25_ports/tx_confirm_port.py`, `core/ext_process/tx_confirm.py`, `core/ext_process/direwolf_gen.py`,
+  `core/ext_process/direwolf.py`
 - Tests: `tests/test_tx_confirm.py`, `tests/test_tx_confirm_direwolf.py`, `tests/test_tx_confirm_port.py` (port part,
   including `is_frame_pending`; DEV-TNC)

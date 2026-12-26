@@ -7,7 +7,7 @@
 | Owner | DEV-AX25 |
 | Code | `ax25/ax25_l3/ax25_L3_StateTab.py` (`DefaultStat._link_reset`); `ax25/ax25_l3/ax25Connection.py` (`AX25Conn.link_reset_by_peer`, `peer_reset_loop`, `_dama_slave_now`, `k_max`, `_send_I`, `_del_unACK_buf`; constants `PEER_RESET_BUNDLE_S`, `PEER_RESET_BUNDLE_MAX_S`, `PEER_RESET_BUNDLES_MAX`) |
 | Layer | AX.25 L2, connected mode (states 5-16) |
-| Tests | `tests/test_ax25_peer_reset_r53.py` |
+| Tests | `tests/test_ax25_peer_reset_r53.py`, `tests/test_ax25_sabm_repeat_decide_r53.py`, `tests/test_proto_r53_sabm_repeat.py`, `tests/test_proto_r53_sabm_repeat_bundle.py`, `tests/test_proto_r53_sabm_repeat_decide.py`, `tests/test_proto_r53_sabm_repeat_final.py` |
 
 Example values: MD1ABC (own station), MD5XXX (peer).
 
@@ -172,5 +172,7 @@ S frames, nothing to decide, no time limit, busy, NET/ROM event, a waiting UA). 
 state, the 60 s chain limit, modulo 128). DEV-Testwache:
 `tests/test_proto_r53_sabm_repeat.py` (real reset of the peer within 3 s, two PoPT stations and a scripted
 peer) and `tests/test_proto_r53_sabm_repeat_bundle.py` (bundles, boundaries, the SABM chain).
+`tests/test_proto_r53_sabm_repeat_final.py` (DEV-Testwache final check of 2a: UA only for a SABM within 3 s,
+the next frame of the peer decides, N(R) 0 in a window over 0 is a reset, no time limit).
 The other `test_proto_r52_*`/`test_proto_r53_*` modules reset the link right after the connect: their helpers
 (`make_link`, `up`) let the clock run 3.05 s past the connect SABM first (`settle`), the rule stays on.
