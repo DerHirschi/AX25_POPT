@@ -237,7 +237,8 @@ dropped. Answer `{"ok": true}`.
 ```
 
 - The admin of the login enters the GUI password again, after the core answered a reveal with `StepUpRequired`
-  (§7, O9) while `web.gui.step_up` is on (default off, N173 F4; set only at the core's computer).
+  (§7, O9) while `web.gui.step_up` is on (default off, N173 F4; set only at the core's computer: Settings ›
+  Services › "Remote GUI", or `PoPT.py --web gui on|off --web-step-up on|off`, audited).
 - Only an admin login (else `Refused`). Checked like a login: `check_gui_login` for the login's call; the role
   must be the login's. Braked like one: `login_wait` for call and address; a refusal or a raising brake
   refuses without checking the password. A wrong password reports `login_fail` (counts into the login brake).

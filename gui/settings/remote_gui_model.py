@@ -35,6 +35,9 @@ FIELDS = (
     ('max_conn_ip', 'int', 'rgui_f_max_conn_ip'),      # ... and of one client IP
     ('idle_s', 'int', 'rgui_f_idle_s'),
     ('max_s', 'int', 'rgui_f_max_s'),
+    # S4 secret_read (R69, KOORDINATION): the password again before a remote admin sees secrets; off by default,
+    # only here at the core's computer (the section web is local only)
+    ('step_up', 'bool', 'rgui_f_step_up'),
 )
 KEYS = tuple(f[0] for f in FIELDS)
 NEVER = ('allow_plain', 'behind_proxy')     # GUI_FORCED: not on this page

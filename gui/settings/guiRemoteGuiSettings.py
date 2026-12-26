@@ -28,6 +28,8 @@ LIMIT_KEYS = ('max_gui', 'max_unauth', 'max_conn', 'max_conn_ip', 'idle_s', 'max
 TIP_KEYS = {'host': 'rgui_tip_host', 'allowed_hosts': 'rgui_tip_hosts', 'tls_cert': 'rgui_tip_tls',
             'tls_key': 'rgui_tip_tls', 'idle_s': 'rgui_tip_idle', 'max_s': 'rgui_tip_max_s',
             'max_conn': 'rgui_tip_max_conn', 'max_conn_ip': 'rgui_tip_max_conn_ip'}
+# a short line under a switch (KOORDINATION R69: step_up says what it does - password again, 10 min per login)
+HINT_KEYS = {'step_up': 'rgui_hint_step_up'}
 
 
 class RemoteGuiSettings(SettingsTab):
@@ -91,6 +93,11 @@ class RemoteGuiSettings(SettingsTab):
             var = tk.BooleanVar(self, value=value)
             widget = ttk.Checkbutton(frame, text=label, variable=var, command=self._update_hints)
             widget.grid(row=row, column=0, columnspan=3, sticky='w', pady=FIELD_PADY)
+            hint = HINT_KEYS.get(key)
+            if hint:
+                row += 1
+                ttk.Label(frame, wraplength=WRAP, justify='left', text=self._get(hint)).grid(
+                    row=row, column=0, columnspan=3, sticky='w', padx=(20, 0))
         else:
             ttk.Label(frame, text=label + ':').grid(row=row, column=0, sticky='w', pady=FIELD_PADY)
             var = tk.StringVar(self, value=value)
