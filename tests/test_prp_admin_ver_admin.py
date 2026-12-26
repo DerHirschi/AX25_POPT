@@ -19,6 +19,7 @@ from prp.prp_admin.prpAdmin_client import JOB_DONE, JOB_ERROR, REMOTE_TOO_OLD
 from prp.prp_const import PRP_VER_ADMIN
 from prp.prp_remote import PRPremote
 from tests.test_prp_admin_client import _pair
+from prp_secret_fake import secret_of     # N169: PRP doubles need get_prp_secret
 
 HANDSHAKE_2_127_11 = bytes.fromhex('7b506f50542d322e3132372e31312d307d00010100020100030100040200000502000006010007023c'
                                    '00080100')
@@ -142,7 +143,7 @@ class TestLoginUnchanged(unittest.TestCase):
         p = SimpleNamespace(
             is_handshake=True, _to_call_str='MD2PRP', cmd_login_request=mock.Mock(), _call_unproven=lambda: False,
             _prp_auth=SimpleNamespace(is_authenticated=lambda call: False),
-            _rights=SimpleNamespace(get_prp_auto_login=lambda call: True, get_auth_password=lambda call: 'x',
+            _rights=SimpleNamespace(get_prp_auto_login=lambda call: True, get_auth_password=lambda call: 'x', get_prp_secret=secret_of(lambda call: 'x'),
                                     get_sys_password=lambda call: ''),
             _state_manager=SimpleNamespace(pending_states={}, get_remote=lambda key: None if key == 'login_ok' else _captured_identity()))
         self.assertTrue(PRPremote.auto_login(p))

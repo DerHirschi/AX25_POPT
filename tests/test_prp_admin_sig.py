@@ -169,7 +169,7 @@ def test_login_fixes_requirement_for_capable_station_only():
             self.prp_state_manager = SimpleNamespace(set_own=lambda k, v: None, set_remote=lambda k, v: None,
                                                      add_pending=lambda *a: None, del_pending=lambda *a: None,
                                                      get_remote=lambda k: identy if k == 'stat_identy' else None)
-            self.prp_rights = SimpleNamespace(get_auth_password=lambda c: 'geheim')
+            self.prp_rights = SimpleNamespace(get_auth_password=lambda c: 'geheim', get_prp_secret=secret_of(lambda c: 'geheim'))
             self.tx = []
 
         def prp_tx(self, opt_id, tx_flag, data, prio=False):
@@ -216,7 +216,7 @@ def test_login_sets_and_logout_clears_keys():
             self.prp_state_manager = SimpleNamespace(set_own=lambda k, v: None, set_remote=lambda k, v: None,
                                                      add_pending=lambda *a: None, del_pending=lambda *a: None,
                                                      drop_unallowed=lambda: self.dropped.append(1) or {})
-            self.prp_rights = SimpleNamespace(get_auth_password=lambda c: 'geheim')
+            self.prp_rights = SimpleNamespace(get_auth_password=lambda c: 'geheim', get_prp_secret=secret_of(lambda c: 'geheim'))
             self.tx = []
 
         def prp_tx(self, opt_id, tx_flag, data, prio=False):
@@ -261,7 +261,7 @@ def test_login_without_server_password_is_rejected_not_crashing():
         def __init__(self, pw):
             self.prp_state_manager = SimpleNamespace(set_own=lambda k, v: None, set_remote=lambda k, v: None,
                                                      add_pending=lambda *a: None, del_pending=lambda *a: None)
-            self.prp_rights = SimpleNamespace(get_auth_password=lambda c: pw)
+            self.prp_rights = SimpleNamespace(get_auth_password=lambda c: pw, get_prp_secret=secret_of(lambda c: pw))
             self.tx = []
 
         def prp_tx(self, opt_id, tx_flag, data, prio=False):
@@ -338,5 +338,6 @@ def test_appendix_version_at_login_fixes_the_requirement():
 
 # unittest: run the test functions above (tests/fn_testcase.py)
 from tests.fn_testcase import function_test_case  # noqa: E402
+from prp_secret_fake import secret_of     # N169: PRP doubles need get_prp_secret
 
 TestCase = function_test_case(globals())

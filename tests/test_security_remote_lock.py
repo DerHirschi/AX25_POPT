@@ -20,6 +20,7 @@ from core.security import remote_lock as rl
 from prp import prp_auth_handler as prp_auth
 from prp.prp_admin import prpAdmin_handler as prp_admin
 from web import api_sys
+from prp_secret_fake import secret_of     # N169: PRP doubles need get_prp_secret
 
 PW = 'k3x9qwz7'
 
@@ -231,7 +232,8 @@ class TestPrp(unittest.TestCase):
         a._state_manager = SimpleNamespace(get_own=own.get, set_own=own.__setitem__, drop_unallowed=lambda: {})
         a._prp_root = SimpleNamespace(is_handshake=True, uid='U1', prp_tx=lambda *a, **k: None,
                                       prp_rights=SimpleNamespace(is_blocked=lambda c: False,
-                                                                 get_auth_password=lambda c: PW))
+                                                                 get_auth_password=lambda c: PW,
+                                                                 get_prp_secret=secret_of(lambda c: PW)))
         a._fails = SimpleNamespace(wait=lambda c: 0)
         a._nonces = SimpleNamespace(done=lambda n: None)
         a._srv_nonce = None

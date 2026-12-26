@@ -490,6 +490,8 @@ class UserDB:
         moves the PRP secret. Log lines with the calls and an audit line per call if the engine runs already;
         never a password or hash. No copy with clear text. """
         if self._save_blocked:
+            # SECURITY>RECHTE-32 KANN 1: no PRP login this session (fail closed) - say why
+            logger.warning("User-DB: N169 migration skipped: user DB not saved (blocked), no PRP login until it is")
             return
         from UserDB.prp_secret import migrate
         with self._lock:

@@ -14,6 +14,7 @@ import cli  # noqa: F401  # Must be imported before UserDB/cfg to avoid circular
 from prp import prp_auth_handler
 from prp.prp_auth_handler import FAIL_FREE, WAIT_BASE, WAIT_MAX, PRPAuthHandler
 from prp.prp_const import PRP_ACK, PRP_NACK, PRP_OPT_LOGIN_REQ, PRP_OPT_LOGIN_RESP
+from prp_secret_fake import secret_of     # N169: PRP doubles need get_prp_secret
 
 PW = 'geheim'
 
@@ -31,7 +32,7 @@ class Root:
         self.own = {}
         self.prp_state_manager = SimpleNamespace(set_own=self.own.__setitem__, set_remote=lambda k, v: None,
                                                  add_pending=lambda *a: None)
-        self.prp_rights = SimpleNamespace(get_auth_password=lambda c: PW,
+        self.prp_rights = SimpleNamespace(get_auth_password=lambda c: PW, get_prp_secret=secret_of(lambda c: PW),
                                           is_remote_access_allowed=lambda c: not blocked)
         self.tx = []
 

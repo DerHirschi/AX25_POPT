@@ -12,6 +12,7 @@ from core.security.api import SecurityAPI
 from core.security.config import getNew_security_cfg
 from core.security.engine import SecurityEngine
 from prp.prp_auth_handler import PRPAuthHandler
+from prp_secret_fake import secret_of     # N169: PRP doubles need get_prp_secret
 
 IP = '198.51.100.9'
 
@@ -145,7 +146,7 @@ class TestPrpLogin(LoginEnv):
         def __init__(self, pw):
             self.prp_state_manager = SimpleNamespace(set_own=lambda k, v: None, set_remote=lambda k, v: None,
                                                      add_pending=lambda *a: None)
-            self.prp_rights = SimpleNamespace(get_auth_password=lambda c: pw)
+            self.prp_rights = SimpleNamespace(get_auth_password=lambda c: pw, get_prp_secret=secret_of(lambda c: pw))
             self.connection = axip_conn()
             self.tx = []
 

@@ -63,23 +63,26 @@ NONCE_RATE_S   = 60.0      # ... within this time
 
 def stored_prp_hash(rights, call):
     """ N169 (doc/protokolle/prp.md 3.2a): H = SHA256(PRP password) of call as stored (32 bytes), or None.
-    The rights manager keeps only H (get_prp_secret). A rights object without that getter (an older one, a test
-    double) still gives the clear text of get_auth_password, hashed here. """
+    Only get_prp_secret of the rights object counts; without it there is no PRP secret (fail closed, never the
+    SYS field). Anything but 32 bytes or an error means no secret either. The log lines are throttled
+    (_server_password is read at every login check) and never carry a value. """
     getter = getattr(rights, 'get_prp_secret', None)
-    if callable(getter):
-        # with the getter the SYS field never counts for PRP: anything but 32 bytes is no secret (fail closed)
-        try:
-            value = getter(call)
-        except Exception as ex:
-            logger.warning(f"PRP Auth: stored PRP secret not readable ({type(ex).__name__})")
-            return None
-        if isinstance(value, (bytes, bytearray)) and len(value) == 32:
-            return bytes(value)
-        if value not in (None, b''):
-            logger.warning("PRP Auth: stored PRP secret has a wrong form, no PRP login")
+    if not callable(getter):
+        log_throttled(logger, logging.ERROR, ('prp_secret_getter', type(rights).__name__),
+                      f"PRP Auth: rights object without get_prp_secret ({type(rights).__name__}), no PRP login")
         return None
-    password = rights.get_auth_password(call) if rights is not None else None
-    return hashlib.sha256(str(password).encode()).digest() if password else None
+    try:
+        value = getter(call)
+    except Exception as ex:
+        log_throttled(logger, logging.WARNING, ('prp_secret_read', type(ex).__name__),
+                      f"PRP Auth: stored PRP secret not readable ({type(ex).__name__}), no PRP login")
+        return None
+    if isinstance(value, (bytes, bytearray)) and len(value) == 32:
+        return bytes(value)
+    if value not in (None, b''):
+        log_throttled(logger, logging.WARNING, ('prp_secret_form', type(value).__name__),
+                      "PRP Auth: stored PRP secret has a wrong form, no PRP login")
+    return None
 
 
 def _base_call(call) -> str:

@@ -10,6 +10,7 @@ from types import SimpleNamespace
 
 from prp.prp_remote import PRPremote
 from tests.log_assert import assert_no_logs
+from prp_secret_fake import secret_of     # N169: PRP doubles need get_prp_secret
 
 
 def _remote(conn):
@@ -17,7 +18,7 @@ def _remote(conn):
     manual, auto = [], []
     r.__dict__.update(_state_manager=SimpleNamespace(get_remote=lambda k: None, pending_states={}),
                       _to_call_str='MD2BBB', no_auto_login_once=False, _connection=conn,
-                      _rights=SimpleNamespace(get_prp_auto_login=lambda c: True, get_auth_password=lambda c: 'x',
+                      _rights=SimpleNamespace(get_prp_auto_login=lambda c: True, get_auth_password=lambda c: 'x', get_prp_secret=secret_of(lambda c: 'x'),
                                               get_sys_password=lambda c: None),
                       _prp_auth=SimpleNamespace(request_login=lambda password: manual.append(password) or True))
     return r, manual
@@ -33,14 +34,14 @@ class ManualLoginUnprovenTest(unittest.TestCase):
         r, manual = _remote(SimpleNamespace(call_unproven=True))
         with self.assertLogs('PoPT', level='WARNING') as cm:
             self.assertTrue(r.cmd_login_request())
-        self.assertEqual(manual, ['x'])
+        self.assertEqual(manual, [None])                 # N169: the stored PRP secret (H), no clear text
         self.assertIn('only claimed', ''.join(cm.output))
 
     def test_counter_check_proven_link_no_warning(self):
         r, manual = _remote(SimpleNamespace(call_unproven=False))
         with assert_no_logs(self, 'PoPT', level='WARNING'):
             self.assertTrue(r.cmd_login_request())
-        self.assertEqual(manual, ['x'])
+        self.assertEqual(manual, [None])                 # N169: the stored PRP secret (H), no clear text
 
     def test_no_connection_no_auto_login(self):
         r, manual = _remote(None)
@@ -51,7 +52,7 @@ class ManualLoginUnprovenTest(unittest.TestCase):
     def test_counter_check_connection_proven_auto_login(self):
         r, manual = _remote(SimpleNamespace(call_unproven=False))
         self.assertTrue(r.auto_login())
-        self.assertEqual(manual, ['x'])
+        self.assertEqual(manual, [None])                 # N169: the stored PRP secret (H), no clear text
 
 
 if __name__ == '__main__':

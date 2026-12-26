@@ -6,7 +6,8 @@ Neu:
   dem Update übernimmt PoPT das bisherige gemeinsame Passwort einmal als PRP-Hash; das SYS-Passwort bleibt, beide
   Logins gehen also weiter. Im Reiter „Remote Rechte“ stehen im Rahmen „Passwörter“ das Feld SYS und daneben PRP
   (gesetzt / nicht gesetzt, neues Passwort, Entfernen). Ohne GUI: --set-password <call> --for sys
-  bzw. --for prp, dazu --clear. Ist nur das PRP-Passwort gesetzt, ist der SYS-Login aus.
+  bzw. --for prp, dazu --clear. Ist nur das PRP-Passwort gesetzt, ist der SYS-Login aus. Nach dem Update gilt für
+  beide noch dasselbe Passwort (SYS weiter im Klartext); wer sie trennen will, setzt eines davon neu.
 - PACSAT-Empfang einschalten: Einstellungen > Dateiübertragung > Freigabe hat eine Zeile „PACSAT-Dateien
   sammeln“ mit dem Feld „Ports“ (Port-Nummern, durch Komma getrennt; kein Port = kein Empfang). Ab Werk aus.
   Die Grenzen (Größe, Speicher, Rufzeichen) bleiben in der Konfiguration.

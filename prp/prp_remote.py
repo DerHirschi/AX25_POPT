@@ -546,12 +546,11 @@ class PRPremote:
         if not self.is_handshake:
             logger.warning("PRP Auth: Login-Request ohne Handshake")
             return False
-        if not password and stored_prp_hash(self._rights, self._to_call_str):
-            # N169: the stored PRP secret (H only) - the auth handler answers with it
-            return bool(self._prp_auth.request_login(None))
-        if not password:
+        # N169: without a typed password the stored PRP secret (H only) - the auth handler answers with it
+        use_secret = not password and stored_prp_hash(self._rights, self._to_call_str) is not None
+        if not password and not use_secret:
             password = self._rights.get_sys_password(self._to_call_str)
-        if not password:
+        if not password and not use_secret:
             logger.warning(f"PRP Auth: Kein Login-Passwort fuer {self._to_call_str}")
             return False
         if self._call_unproven():
@@ -559,7 +558,7 @@ class PRPremote:
             # login - it stays possible, but the user should know whom the login response goes to
             logger.warning(f"PRP Auth: login to {self._to_call_str} by hand, its call is only claimed on this "
                            f"link, not proven - UID: {getattr(self, 'uid', '-')}")
-        return bool(self._prp_auth.request_login(password))
+        return bool(self._prp_auth.request_login(None if use_secret else password))
 
     def _call_unproven(self) -> bool:
         """ the peer's call is only claimed on this link (core.routing.local_link.call_unproven, fail closed) """

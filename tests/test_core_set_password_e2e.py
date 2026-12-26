@@ -43,6 +43,7 @@ from UserDB.rights_manager import PRPRightsManager
 from prp import prp_auth_handler
 from prp.prp_auth_handler import PRPAuthHandler
 from prp.prp_const import PRP_OPT_LOGIN_REQ, PRP_OPT_LOGIN_RESP
+from prp_secret_fake import secret_of     # N169: PRP doubles need get_prp_secret
 
 prp_auth_handler.report_conn = lambda *a, **k: None       # no security engine in this process
 RIGHTS = PRPRightsManager(SimpleNamespace(userDB=USER_DB))
@@ -71,7 +72,7 @@ class Root:
 def login(password):
     # server = the headless station MD2XYZ (password from its UserDB); client = the remote admin
     srv_root = Root('S', 'MD2XYZ', RIGHTS)
-    cli_root = Root('C', 'MD2XYZ', SimpleNamespace(get_auth_password=lambda call: None))
+    cli_root = Root('C', 'MD2XYZ', SimpleNamespace(get_auth_password=lambda call: None, get_prp_secret=secret_of(lambda call: None)))
     server, client = PRPAuthHandler(srv_root), PRPAuthHandler(cli_root)
     srv_root.peer, cli_root.peer = client, server
     client.request_login(password)

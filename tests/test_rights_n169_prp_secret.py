@@ -200,6 +200,20 @@ class TestApartM3M4(Base):
             self.assertEqual(sa._login_end_reason(), 'PRP password changed or removed')
 
 
+class TestOnlySysFieldNoLogin(Base):
+    """ SECURITY>RECHTE-32 SOLL 1: a rights object that has only the SYS field (no get_prp_secret) gives no PRP
+    login with that password, as server and as client """
+
+    def test_server_without_getter_refuses(self):
+        rights = SimpleNamespace(get_auth_password=lambda c: PW, is_blocked=lambda c: False)
+        self.assertNotEqual(_login(rights, client_pw=PW), True)
+
+    def test_client_without_getter_does_not_answer(self):
+        client = SimpleNamespace(get_auth_password=lambda c: PW, is_blocked=lambda c: False)
+        a = PRPAuthHandler(Root(client))
+        self.assertFalse(a.request_login(None))
+
+
 class TestWayBackM5(Base):
     def test_m5_old_reader_sees_auth_password(self):
         """ an older PoPT: only auth_password, for PRP and SYS - SYS goes on, PRP with the SYS password """
@@ -207,7 +221,9 @@ class TestWayBackM5(Base):
         prp_secret.migrate(db)
         rights = _manager(_DB(db))
         rights.set_prp_password('MD2XYZ', PRP_NEW)
-        old = SimpleNamespace(get_auth_password=lambda call: db['MD2XYZ'].auth_password)   # no get_prp_secret
+        # the old version checks PRP against auth_password: modelled as a secret taken from that field
+        old_pw = lambda call: db['MD2XYZ'].auth_password       # noqa: E731
+        old = SimpleNamespace(get_auth_password=old_pw, get_prp_secret=secret_of(old_pw), is_blocked=lambda c: False)
         self.assertEqual(old.get_auth_password('MD2XYZ'), PW)                   # SYS of the old version
         self.assertTrue(_login(old, PW))                                        # old PRP: the SYS password
         self.assertFalse(_login(old, PRP_NEW))
@@ -254,6 +270,10 @@ class TestSsidM7(Base):
         self.assertEqual(rights.get_auth_password('MD2XYZ-7'), SYS_NEW)
 
 
+from prp_secret_fake import secret_of     # noqa: E402  an old reader in M5
+from cfg.log_helpers import _THROTTLE     # noqa: E402  the throttled lines of stored_prp_hash
+
+
 class TestHashHelper(unittest.TestCase):
     def test_secret_bytes_only_takes_64_hex(self):
         self.assertEqual(prp_secret.secret_bytes(H(PW).hex().upper()), H(PW))
@@ -265,8 +285,10 @@ class TestHashHelper(unittest.TestCase):
         self.assertEqual(stored_prp_hash(SimpleNamespace(get_prp_secret=lambda c: H(PW)), 'X'), H(PW))
         self.assertIsNone(stored_prp_hash(SimpleNamespace(get_prp_secret=lambda c: None,
                                                           get_auth_password=lambda c: PW), 'X'))   # no fallback
-        self.assertEqual(stored_prp_hash(SimpleNamespace(get_auth_password=lambda c: PW), 'X'), H(PW))
+        # SECURITY>RECHTE-32 SOLL 1: without get_prp_secret no PRP secret - never H of the SYS field
+        self.assertIsNone(stored_prp_hash(SimpleNamespace(get_auth_password=lambda c: PW), 'X'))
         self.assertIsNone(stored_prp_hash(SimpleNamespace(get_auth_password=lambda c: None), 'X'))
+        self.assertIsNone(stored_prp_hash(None, 'X'))
         self.assertEqual(PRP_NACK, b'F')
 
     def test_wrong_secret_never_falls_back_to_sys(self):
@@ -278,6 +300,7 @@ class TestHashHelper(unittest.TestCase):
             with self.subTest(value=value):
                 rights = SimpleNamespace(get_prp_secret=value if callable(value) else (lambda c, v=value: v),
                                          get_auth_password=lambda c: PW)
+                _THROTTLE.reset()
                 with self.assertLogs(level='WARNING') as cm:
                     self.assertIsNone(stored_prp_hash(rights, 'X'))
                 self.assertNotIn(PW, ' '.join(cm.output))
