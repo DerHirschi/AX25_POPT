@@ -171,7 +171,8 @@ def core_query_try(owner, name: str, done, /, **args) -> tuple:
     query goes through its beat (slow_takt, GUI-192): the client's limit of open slow queries (shared by all windows
     of the process) makes it wait, not refuse - job is then a ticket of the beat, done comes later, with the reason
     if the core kept refusing. Without the beat (stand-ins) a reason ending in QUERY_BUSY is that limit: the caller
-    may ask again soon, that refusal is not logged """
+    may ask again soon, that refusal is not logged. R68: a client with query_async takes a slow query there first
+    (job is then its ticket); the beat only when that refuses at once """
     client, col = client_of(owner), _collector_of(owner)
     if client is None or col is None or not hasattr(col, 'result_waiters'):
         log_throttled(logger, logging.WARNING, ('ui_access_no_client', name),
@@ -179,6 +180,13 @@ def core_query_try(owner, name: str, done, /, **args) -> tuple:
         return 0, 'no connection to the core'
     from core.ui_port.queries import QUERIES
     slow = bool(getattr(QUERIES.get(name), 'slow', False))
+    if slow and callable(getattr(client, 'query_async', None)):
+        # R68 (WARTESTELLEN_R67 #10): over query_async the ticket is issued by the client - over a network the job id
+        # of the old way was a round trip in the Tk thread. done comes exactly once (5.1a), a lost connection as
+        # done(False, ...). 0 (the client's MAX_OPEN_ASYNC full, refused at once): the old way over the beat
+        ticket = core_query_async(owner, name, done, **args)
+        if ticket:
+            return ticket, ''
     if slow and not col.results_of(client):
         return 0, 'no result subscription'
     takt = getattr(col, 'slow_takt', None) if slow else None
