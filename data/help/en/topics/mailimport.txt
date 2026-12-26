@@ -1,0 +1,17 @@
+# PoPT CLI help (mailimport, en) - lines <= 79, see data/help/README.txt
+@short Mail import: mails from a file into the box
+@see FWDINFO, SP, SB
+@sysop
+Every minute the box reads data/bbs/import/import.poxt (mails as SP/SB
+line, subject, text, /EX) and stores every mail as an own mail of the
+station. A format error: nothing is imported, the file is kept as
+.bad-<time>. A mail that is not stored: only it is kept as .failed-<time>,
+in the same format, and can be put back as it is. In both cases the sysop
+gets a PM with the reason.
+R: lines at the very start of the text go into the forward header below
+the own R: line (at most 50); a partner named there does not get the mail.
+If the own box is among them or no text is left after them, the mail goes
+to .failed.
+Rights: the folder is for the PoPT user only (0700), .failed and .bad are
+readable by it only (0600). A program that puts mails there must run as
+this user. Details: doc/protokolle/bbs_mail_import.md.

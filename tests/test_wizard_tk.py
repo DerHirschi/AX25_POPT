@@ -61,6 +61,8 @@ class TestWizardWindow(unittest.TestCase):
         self.assertTrue(any('kein gültiges Rufzeichen' in t for t in self._texts()))
         self.win._vars['call'].set('MD1ABC')
         self.win._next()
+        self.assertEqual(self.run.current_step().id, 'modules')       # N131 M3: the view, default 'all'
+        self.win._next()
         self.assertEqual(self.run.current_step().id, 'way')
         self.win._choice_set('way', 'axip', rerender=True)
         self.assertTrue(any('● Über das Internet' in t for t in self._texts()))

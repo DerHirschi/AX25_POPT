@@ -110,7 +110,8 @@ class TestCoreQueryThen(unittest.TestCase):
         self.assertEqual((len(self.client.subs), len(other.subs)), (0, 1))
         self.publish(job, tag='local2', result=3)
         self.col.drain()
-        self.assertEqual(self.got, [(True, '', 3)])
+        # R67 (dca8f1cdf): the two open queries of the old client end once with 'no connection', not silently
+        self.assertEqual(self.got, [(False, 'no connection to the core', None)] * 2 + [(True, '', 3)])
         self.col.close()
         self.assertEqual(other.subs, [])
 

@@ -32,6 +32,11 @@ DEFAULT_MODEM_HOST = '127.0.0.1'
 DEFAULT_MODEM_PORT = '8001'      # KISS TCP port of Direwolf (KISSPORT)
 DEFAULT_AXIP_PORT = '10093'
 DEFAULT_NAMES = {WAY_SERIAL: 'TNC', WAY_MODEM: 'Modem', WAY_AXIP: 'AXIP'}
+# N131 M3: the GUI view (gui/gui_modules.PROFILE_ORDER, kept equal by tests/test_gui_modules_m3; the core does not
+# import the GUI). Stored only in the GUI config (gui_main_parm 'gui_cfg_modules'), nothing in the core changes.
+MODULE_PROFILES = (('term', 'port'), ('term_mail', 'mail'), ('sysop', 'network'), ('all', 'preview'))
+MODULES_DEFAULT = 'all'            # no choice made: everything, as before (sketch 5)
+MODULES_CFG_KEY = 'gui_cfg_modules'
 
 
 def serial_devices() -> list:
@@ -63,7 +68,8 @@ def _port_check(state):
     return []
 
 
-def build_steps(themes=(), cur_theme='', cur_lang=1, cur_locator='', cur_qth='') -> list:
+def build_steps(themes=(), cur_theme='', cur_lang=1, cur_locator='', cur_qth='', has_ports=False) -> list:
+    """ has_ports: a config with ports already (setup run again): no view step (sketch 5) """
     lang_default = cur_lang if cur_lang in LANG_IND.values() else LANG_IND['EN']
     return [
         Step('welcome', 'wz_fs_welcome_title', help_key='wz_fs_welcome_help', image='logo', icon='language',
@@ -81,6 +87,12 @@ def build_steps(themes=(), cur_theme='', cur_lang=1, cur_locator='', cur_qth='')
                        check=checks.check_locator, default=cur_locator or '', width=10),
                  Field('qth', KIND_TEXT, 'wz_qth', default=cur_qth or '', width=20,
                        check=lambda v, s: checks.check_name(v, s, max_len=40)),
+             ]),
+        Step('modules', 'wz_fs_modules_title', help_key='wz_fs_modules_help', icon='preview',
+             visible=lambda _s, skip=bool(has_ports): not skip,
+             fields=[
+                 Field('modules', KIND_CHOICE, 'wz_fs_modules', gui_only=True, default=MODULES_DEFAULT, choices=[
+                     Choice(pid, 'prof_' + pid, f'prof_{pid}_help', icon=icon) for pid, icon in MODULE_PROFILES]),
              ]),
         Step('way', 'wz_fs_way_title', help_key='wz_fs_way_help', icon='network',
              fields=[
@@ -199,6 +211,9 @@ def plan(state: dict) -> list:
             value = checks.clean_locator(value)
         if str(value or '').strip():
             changes.append(Change('station', text_key, new=value))
+    pid = modules_profile(state)
+    if pid:
+        changes.append(Change('general', 'wz_ch_mod_' + pid))
     port = port_values(state)
     if port is None:
         changes.append(Change('port', 'wz_ch_no_port'))
@@ -206,6 +221,26 @@ def plan(state: dict) -> list:
         typ, parm, name, _baud = port
         changes.append(Change('port', 'wz_ch_port', new=name, args=(typ, f'{parm[0]}:{parm[1]}')))
     return changes
+
+
+def has_ports() -> bool:
+    """ a config with ports already (setup run again): the first start skips the view step (N131 M3) """
+    from cfg.popt_config import POPT_CFG
+    try:
+        return bool(POPT_CFG.get_port_CFGs())
+    except Exception:
+        return False
+
+
+def modules_profile(state: dict) -> str:
+    """ the view chosen ('' if the step was not shown or the value is unknown) """
+    pid = state.get('modules')
+    return pid if pid in dict(MODULE_PROFILES) else ''
+
+
+def modules_value(pid: str) -> dict:
+    """ the gui_cfg_modules value of a profile (equal to gui_modules.make_cfg(PROFILES[pid])) """
+    return {'profile': pid, 'on': []}
 
 
 def _backup_if_config() -> str:
@@ -273,8 +308,17 @@ def apply(state: dict, ctx=None) -> list:
         # set before save_setup (it writes the main config); taken back if the station is not saved
         old_theme = cfg.get_guiCFG_style_name() if hasattr(cfg, 'get_guiCFG_style_name') else None
         cfg.set_guiCFG_style_name(str(theme))
+    pid = modules_profile(state)
+    old_gui = None
+    if pid and hasattr(cfg, 'load_guiPARM_main') and hasattr(cfg, 'save_guiPARM_main'):
+        # N131 M3: the GUI view, before save_setup like the theme (it writes the main config); taken back if the
+        # station is not saved
+        old_gui = dict(cfg.load_guiPARM_main() or {})
+        cfg.save_guiPARM_main(dict(old_gui, **{MODULES_CFG_KEY: modules_value(pid)}))
     ok = save_setup(call, name=state.get('name', ''), locator=checks.clean_locator(state.get('locator', '')),
                     qth=state.get('qth', ''), lang=state.get('lang'))
+    if not ok and old_gui is not None:
+        cfg.save_guiPARM_main(old_gui)
     if not ok and old_theme is not None:
         cfg.set_guiCFG_style_name(old_theme)
     results.insert(0, ApplyResult(bool(ok), 'wz_res_station' if ok else 'wz_res_station_fail', (call,)))
@@ -298,9 +342,9 @@ def apply(state: dict, ctx=None) -> list:
     return results
 
 
-def build(themes=(), cur_theme='', cur_lang=None, cur_locator='', cur_qth='') -> Wizard:
+def build(themes=(), cur_theme='', cur_lang=None, cur_locator='', cur_qth='', has_ports=False) -> Wizard:
     """ The wizard description; current values come from the caller (no config read in here). """
     return Wizard(WIZARD_ID, 'wz_fs_title',
                   build_steps(themes, cur_theme, cur_lang if cur_lang is not None else LANG_IND['EN'],
-                              cur_locator, cur_qth),
+                              cur_locator, cur_qth, has_ports),
                   plan, apply, icon='station', notes=notes)

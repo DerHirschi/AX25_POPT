@@ -130,6 +130,51 @@ Unknown codes are ignored.
 - Dictionary 1 is fixed in `UserDB/sync/uds1.py` (`DICTS[1]`): frequent field starts and station types, country
   and address parts (such as `TBBS`, `.DEU.EU`, `H@`, `.#`). It is never changed; new content gets a new id.
   An unknown id refuses the message (`dictionary`).
+- `z=3` (R67; KOORDINATION>USERDB-82): raw deflate with the preset dictionary 3 = frequent first names
+  and parts of place names (generic lists of our own, never taken from a user database; for example
+  `Andreas`, `Sabine`, `Bad `, `Neu`, `dorf`, `hausen`), followed by dictionary 1 unchanged (its pieces stay
+  nearest to the data). Fixed in `UserDB/sync/uds1.py` (`DICTS[3]`) and never changed, like dictionary 1.
+  - Negotiation without bytes on the line: a sender uses `z=3` only towards a partner whose PRP handshake shows
+    at least `PRP_VER_UDS1_Z3` (`prp/prp_const.py`, value set by the coordination with the merge, as with
+    `PRP_VER_USERDB_SYNC`, 7). Below that version, and always in the file of case (b) (`UDB GET`, no handshake),
+    the sender chooses only among raw, `z=1` and `z=2`, as before. No new header parameter: an announcement in
+    the REQ would cost every "nothing new" bytes.
+  - Signed only (SECURITY>USERDB-40 V1): without a key for the partner the sender never takes `z=3`; an
+    unsigned `z=3` message is refused (`signature`).
+  - Wrong dictionary (V2', Testwache R67): raw deflate does not check a dictionary, a wrong one inflates to
+    wrong values without an error. So the HMAC of a `z=3` message takes the SHA-256 of dictionary 3 as well,
+    not on the line: `s = HMAC(key, header + LF + SHA256(DICTS[3]) + compressed body)`. A receiver with
+    another dictionary 3 refuses the message before it inflates anything. `z=3` in the signed header keeps
+    it apart from `z=1`/`z=2` (a `z=1` message with `z=3` written in is refused). `z=1`/`z=2` stay as they
+    are (interop R65/R66); the content of dictionaries 1 and 3 is pinned by tests.
+  - A `z=3` message with a key and a signature that does not fit is refused with `dictionary` (a wrong
+    dictionary and a forged frame cannot be told apart) and answered with a signed `NAK why=dictionary`, at
+    most once per link instance and `DICT_NAK_S` = 600 s, counted on the monotonic clock (B1: forged frames
+    give no amplification). The throttle starts anew when the link goes down (as `z=3` itself: a new link
+    negotiates `z=3` anew and must be able to say no again; TESTWACHE>KOORDINATION-193); with each such NAK a WARNING `z=3 refused from <call>: dictionary or key mismatch` (a wrong
+    key of the partner looks the same here, whereas `z=1`/`z=2` say `signature`; SECURITY>USERDB-41).
+  - Fallback: a signed `NAK why=dictionary` (a partner whose dictionary 3 differs, or the case above)
+    turns `z=3` off for this link until it goes down, never stored (B2); audit `userdb sync_z3_off` and once a
+    WARNING `z=3 off for <call>: dictionary or key mismatch, or forged frame` (no body data). The message is not resent
+    on its own; the next fetch or offer goes with `z=1`/`z=2`. An unsigned NAK turns nothing off.
+  - Brake (R67 hunt Z1, two real PoPT): if that NAK comes within `TIMEOUT_S` of a full answer we sent with
+    `z=3`, that answer does not count for the deliverer's brake (`SERVE_FULL_EVERY_S`): the partner's retry goes
+    at once with `z=1`/`z=2`, not an hour later (`NAK why=rate w=…`). At most once an hour per partner, whatever
+    the link does, so a partner with the key cannot get a full answer at every new link.
+  - An older PoPT (up to R66, without `z=3`) cannot take part in this: it checks the signature first, and the
+    HMAC of a `z=3` message covers dictionary 3 as well, so it refuses the message as `signature`, sends no NAK
+    and its fetch ends by timeout. The version gate `PRP_VER_UDS1_Z3` is therefore the only protection of older
+    partners and must never be lower than the first version that knows `z=3`.
+  - The switch (code names, fixed): `SyncHub.set_link(partner, send, own_call, z3=True)` allows `z=3` towards
+    this partner (per link; the PRP transport passes `z3=True` only when the handshake allows it, else it leaves
+    the keyword out); `uds1.encode(..., z3=True)` and `uds1.encode_parts(..., z3=True)` let the encoder choose
+    `z=3`. Default `False` everywhere; `uds1.SEND_METHODS` = `('1', '2')` are the methods without the switch.
+  - The receiver takes `z=3` from this version on whatever the handshake said (decoding costs nothing).
+  - Selection stays as above: per part the shortest of raw, `z=1`, `z=2` and (when allowed) `z=3`, ` z=<m>`
+    counted: the shortest form wins, for any size (a single field goes as `z=3` as soon as that saves one
+    byte). "Nothing new" has no body, so nothing changes there. Example from the measurement (appendix A): one
+    field of 90 B on the line came out raw, because no method was shorter.
+  - Gain and cost: appendix A (measurement).
 - Inside a PRP frame there is no second compression (`compress=False`).
 - The receiver decompresses with a size limit (5.1).
 
@@ -414,6 +459,10 @@ applied leaves the cursor where it was, and the next fetch is a full one again (
 - S3 changed the header of `UDS1` (base-ts base 36, `s=` base64url, `r=<to>`, `c=`, `z=<method>`, no `p=1/1` and
   `n=`). Nothing of S1 was ever sent over the air (there was no transport), so the word stays `UDS1`; an S1
   header (decimal base-ts, hex signature) is refused as broken (`header`).
+- `z=3` (2.4) only from `PRP_VER_UDS1_Z3` on: an older partner never gets it and is answered with `z=1`/`z=2`
+  as before. An unexpected `z=3` (gate set too low) would not come back as `NAK why=dictionary`: `z=3` goes out
+  signed only, and an older PoPT refuses it as `signature` without a NAK (measured with R66, R67 hunt), so the
+  fallback of 2.4 does not reach it; the gate alone protects it.
 - Data model: an older PoPT loads a user database with source and time without error and keeps all values; when
   saving it only loses source and time. The new version records them again at the next start. Before the first
   migration a one-time backup `UserDB.json.v1.bak` is written.
@@ -472,3 +521,23 @@ be about 4.3 KB) are accepted. 4979 B instead of 4974 B since the parts are cut 
 - `prp.md` (PRP frame, OPT values, login)
 - `foreign_protocols_file_transfer.md` (DIDADIT, AutoBIN)
 - `DEV-UserDB/berichte/BERICHT_USERDB_ANALYSE.md` §5–§6 and `SKIZZE_USERDB_SYNC.md` (planning, not in the repository)
+
+## Appendix A. Measurement z=3 (Anhang Messung, R67)
+
+Built code (`UserDB/sync/uds1.py`, `DICTS[3]`), one DATA answer signed, bytes on the line (`prp_wire_len`:
+header, signature, PRP frame and escapes). Test data generic and on purpose not from the dictionary lists
+(names partly in it, places composed of other parts, calls `MD<n>xxx`), 2 fields per record, newest first.
+Encoder time = `encode_parts` for the whole answer, mean of 3, on pi1 (Raspberry Pi, aarch64) and on the
+development PC (x86_64).
+
+| Records x 2 fields | before (raw, z=1, z=2) | after (with z=3) | change | pi1 encode before / after | PC before / after |
+|---|---|---|---|---|---|
+| 1 | 90 B | 90 B | ±0 (here raw was shortest) | <1 ms / <1 ms | <1 ms / <1 ms |
+| 10 | 335 B | 309 B | -7.8 % | 2 ms / 3 ms | 2 ms / 2 ms |
+| 50 | 1048 B | 997 B | -4.9 % | 12 ms / 13 ms | 7 ms / 9 ms |
+| 500 (5 parts) | 9245 B | 8890 B | -3.8 % | 178 ms / 196 ms | 131 ms / 136 ms |
+
+"Nothing new" carries no body: unchanged (no new header parameter). Decoding is not slower. The encoder tries
+one method more per part: about +10 % time on the Pi for a full answer, well below the seconds the answer
+takes on the air (8890 B at 1200 Bd = about 3 min).
+

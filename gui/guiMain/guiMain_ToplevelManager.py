@@ -286,6 +286,8 @@ class ToplevelManager:
         if not win_key:
             return None
         settings_win = SETTINGS_WINDOWS.get(win_key)
+        if callable(settings_win) and win_key not in self._settings_wins and self.module_hidden(win_key, 'settings'):
+            return None             # N131 M2: hidden module (setup center, keys): the hint instead
         if not callable(settings_win):
             return None
         self._prune_settings_wins()
@@ -309,14 +311,14 @@ class ToplevelManager:
             return win
         return None
 
-    def module_hidden(self, win_key: str) -> bool:
+    def module_hidden(self, win_key: str, kind: str = 'window') -> bool:
         """ N131 M1: a window of a hidden GUI module: the hint 'Show module' instead (gui/guiMain/module_hint.py);
-        windows open already stay open """
+        windows open already stay open. kind 'settings': a SETTINGS_WINDOWS key (M2, GUI-2 NIT 2) """
         from gui import gui_modules
         from gui.guiMain.module_hint import ModuleHint, modules_cfg
-        if gui_modules.is_on('window', win_key, modules_cfg()):
+        if gui_modules.is_on(kind, win_key, modules_cfg()):
             return False
-        module = gui_modules.module_of('window', win_key)
+        module = gui_modules.module_of(kind, win_key)
         hints = self.__dict__.setdefault('_module_hints', {})
         hint = hints.get(module)
         try:
@@ -433,6 +435,9 @@ class ToplevelManager:
             self.security_win.show(tab)
 
     def open_RoutingTab_win(self, area: str = '', key: str = '', select: str = '', sort: str = ''):
+        # N131 M4: 'node' hidden - the module hint, as for the windows of open_window (menu key 'routing')
+        if not hasattr(self.routingTab_win, 'lift') and self.module_hidden('routing', 'menu'):
+            return
         if not hasattr(self.routingTab_win, 'lift'):
             RoutingWindow(self._gui_root)       # over the facade only (NETROM-121)
         else:

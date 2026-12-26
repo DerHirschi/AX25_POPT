@@ -76,9 +76,10 @@ class Station:
         return [k for a, k in self.audit if a == ('userdb', 'sync_reject')]
 
 
-def wire(a: Station, b: Station, drop=None, mangle=None, sysop_ok: bool = True):
+def wire(a: Station, b: Station, drop=None, mangle=None, sysop_ok: bool = True, z3=(False, False)):
     """ a <-> b: what one sends goes to the other at once unless drop(src, i, data); mangle(src, i, data) may
-        change it on the way. Every message sent stays in src.out. """
+        change it on the way. Every message sent stays in src.out. z3: (a may send z=3, b may send z=3), as the
+        PRP handshake would say (R67, spec 2.4). """
     def sender(src, dst):
         def send(data):
             i = len(src.out)
@@ -90,5 +91,5 @@ def wire(a: Station, b: Station, drop=None, mangle=None, sysop_ok: bool = True):
             dst.hub.on_payload(src.call, data, sysop_ok)
             return True
         return send
-    a.hub.set_link(b.call, sender(a, b), a.call)
-    b.hub.set_link(a.call, sender(b, a), b.call)
+    a.hub.set_link(b.call, sender(a, b), a.call, z3=z3[0])
+    b.hub.set_link(a.call, sender(b, a), b.call, z3=z3[1])

@@ -1,6 +1,17 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- PRP- und SYS-Passwort sind jetzt getrennt (N169). Das PRP-Passwort steht nur noch als Hash in der User-DB
+  (Feld prp_pw_sha256), das SYS-Passwort bleibt im Klartext (Baycom und MD5 brauchen es). Beim ersten Start nach
+  dem Update übernimmt PoPT das bisherige gemeinsame Passwort einmal als PRP-Hash; das SYS-Passwort bleibt, beide
+  Logins gehen also weiter. Im Reiter „Remote Rechte“ stehen im Rahmen „Passwörter“ das Feld SYS und daneben PRP
+  (gesetzt / nicht gesetzt, neues Passwort, Entfernen). Ohne GUI: --set-password <call> --for sys
+  bzw. --for prp, dazu --clear. Ist nur das PRP-Passwort gesetzt, ist der SYS-Login aus. Nach dem Update gilt für
+  beide noch dasselbe Passwort (SYS weiter im Klartext); wer sie trennen will, setzt eines davon neu.
+- PRP-Login als Client: Hat der Eintrag der Gegenstation kein PRP-Passwort, nimmt PoPT wie bisher deren
+  „Sys-Passwort“, schreibt dabei aber eine Warnung ins Log („PRP login to <call> with the SYS password“).
+  Dieser Ersatz entfällt in einer der nächsten Versionen; bitte für solche Stationen ein PRP-Passwort setzen
+  (--set-password <call> --for prp oder Reiter „Remote Rechte“, Rahmen „Passwörter“).
 - PACSAT-Empfang einschalten: Einstellungen > Dateiübertragung > Freigabe hat eine Zeile „PACSAT-Dateien
   sammeln“ mit dem Feld „Ports“ (Port-Nummern, durch Komma getrennt; kein Port = kein Empfang). Ab Werk aus.
   Die Grenzen (Größe, Speicher, Rufzeichen) bleiben in der Konfiguration.
@@ -3009,6 +3020,13 @@ Neu:
   L3RTT-Laufzeit (Mittel, Maximum, Messungen).
 
 Fixes:
+- Dateiübertragung: Bricht die Verbindung mitten in einer Übertragung ab (DISC, DM, Timeout), endet sie jetzt
+  bei allen Verfahren sauber als „Abbruch“. Bisher fehlte sie bei #BIN#, AutoBin, YAPP und YAPP-C im Verlauf, in
+  der Statistik und im FT-Protokoll, und ein abgebrochener UDB-Abruf sperrte die Gegenstation bis zu 30 Minuten.
+  Eine angefangene Empfangsdatei bleibt wie bisher als „.popt-part“ für die Wiederaufnahme liegen.
+  Wartende Aufträge, die noch nicht gestartet waren, stehen im Verlauf mit dem Grund „Link beendet vor Start“.
+  Scheitert beim Ende ein Schritt (etwa der Verlaufseintrag bei voller Platte), laufen die übrigen weiter, und die
+  UDB-Abrufsperre der Gegenstation wird trotzdem freigegeben.
 - Telnet: Bei `printf … | nc` gegen einen ausgelasteten Knoten fehlte die Antwort auf die gepipten Befehle: Die
   Sitzung endete 1 s nach dem Verbindungstext. Jetzt wartet sie, bis der Knoten die Eingabe bestätigt hat, und
   zählt erst ab dann die Ruhezeit (längstens weiter 10 s nach dem EOF).

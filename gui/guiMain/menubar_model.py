@@ -113,6 +113,7 @@ MENUBAR = (
     ('settings', (
         ('mb_settings_all', 'settings'),
         ('wz_sc_menu', 'setup_center'),
+        ('mod_menu', 'modules'),                    # N131 M3: window 'Modules …' (DEV-Plan-Wizard)
         ('wz_pw_menu', 'wizard_port'),
         ('wz_bw_menu', 'wizard_beacon'),
         ('wz_aw_menu', 'wizard_aprs'),

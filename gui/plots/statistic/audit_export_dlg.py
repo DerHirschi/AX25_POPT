@@ -3,18 +3,21 @@ Settings of the running audit export into a file (B9, Lücken-Audit R42: 'stat_a
 switched on anywhere). core/statistics/audit_export writes the event list and the log ring to
 data/logs/audit_export.log; this dialog edits POPT_CFG 'stat_audit_export' (local only, never imported) and
 restarts the export through the hub. Small dialog, no scrolling.
+R67: read from and written to the core (gui/guiMain/core_cfg_area: cfg.get / cfg.set), never a local config -
+with a remote GUI that was the file of the GUI's computer; the restart follows only when the core took it.
 """
 import os
 import tkinter as tk
 from tkinter import ttk
 
 from cfg.stat_audit_export_cfg import CFG_KEY, LIMITS, SEVERITIES, getNew_stat_audit_export_cfg
+from gui.guiMain.core_cfg_area import AreaDialog
 
 
-def load_cfg(popt_cfg) -> dict:
-    """ stored settings over the factory values (old configs without the key or with missing keys) """
+def load_cfg(stored) -> dict:
+    """ stored settings (the core's value) over the factory values (old configs without the key or with missing
+    keys) """
     cfg = getNew_stat_audit_export_cfg()
-    stored = popt_cfg.get_CFG_by_key(CFG_KEY)
     if isinstance(stored, dict):
         cfg.update({k: v for k, v in stored.items() if k in cfg})
     return cfg
@@ -36,16 +39,16 @@ def clean_cfg(values: dict) -> dict:
     return cfg
 
 
-class AuditExportDialog(tk.Toplevel):
-    def __init__(self, master, tr, popt_cfg, hub, path: str = ''):
+class AuditExportDialog(AreaDialog, tk.Toplevel):
+    def __init__(self, master, tr, hub, path: str = '', owner=None):
+        """ owner: the window that reaches the main window's client (default master) """
         super().__init__(master)
         self._tr = tr
-        self._popt_cfg = popt_cfg
         self._hub = hub
         self.title(tr('stat_aexp_title'))
         self.transient(master)
         self.resizable(False, False)
-        cfg = load_cfg(popt_cfg)
+        cfg = load_cfg(None)
         frame = ttk.Frame(self, padding=10)
         frame.pack(fill=tk.BOTH, expand=True)
         self.enabled = tk.BooleanVar(self, value=bool(cfg['enabled']))
@@ -75,9 +78,20 @@ class AuditExportDialog(tk.Toplevel):
             row=6, column=0, columnspan=2, sticky=tk.W, pady=(2, 8))
         buttons = ttk.Frame(frame)
         buttons.grid(row=7, column=0, columnspan=2, sticky=tk.E)
-        ttk.Button(buttons, text=tr('save'), command=self.save).pack(side=tk.LEFT, padx=(0, 6))
+        save = ttk.Button(buttons, text=tr('save'), command=self.save)
+        save.pack(side=tk.LEFT, padx=(0, 6))
         ttk.Button(buttons, text=tr('cancel'), command=self.destroy).pack(side=tk.LEFT)
         self.bind('<Escape>', lambda _e: self.destroy())
+        self._area_start(owner if owner is not None else master, CFG_KEY, save, tr)
+
+    def _area_fill(self, value):
+        cfg = load_cfg(value)
+        self.enabled.set(bool(cfg['enabled']))
+        self.log.set(bool(cfg['log']))
+        for key, var in self.nums.items():
+            var.set(str(cfg[key]))
+        for sev, var in self.sev.items():
+            var.set(sev in cfg['severities'])
 
     def values(self) -> dict:
         out = {'enabled': self.enabled.get(), 'log': self.log.get(),
@@ -86,10 +100,13 @@ class AuditExportDialog(tk.Toplevel):
         return out
 
     def save(self) -> dict:
+        """ the settings as sent to the core (cfg.set); when the core took them the export restarts and the
+        dialog closes """
         cfg = clean_cfg(self.values())
-        self._popt_cfg.set_CFG_by_key(CFG_KEY, cfg)
+        self._area_save(cfg, after=self._restart)
+        return cfg
+
+    def _restart(self):
         restart = getattr(self._hub, 'restart_audit_export', None)
         if callable(restart):
             restart()
-        self.destroy()
-        return cfg

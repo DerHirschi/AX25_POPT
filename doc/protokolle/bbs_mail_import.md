@@ -22,10 +22,13 @@ eingereiht. Die Datei verschwindet erst, wenn **alle** Mails gespeichert sind:
   Lässt sich `.failed` nicht schreiben, bleibt die ganze Datei dort; die PN sagt das und nennt die schon
   gespeicherten Mails. Solange PoPT läuft, werden diese beim Zurücklegen ausgelassen; nach einem Neustart
   entfernt der Sysop sie vorher von Hand.
+- Rechte: Der Ordner wird auf 0700 gesetzt, `.failed` und `.bad` auf 0600, egal welche umask. Ein Programm unter
+  einem anderen Benutzer kann dann nicht mehr hineinschreiben. Unter Windows ändert sich nichts.
 - Eine gespeicherte Mail lässt sich nicht einreihen: sie liegt bei den Entwürfen, die PN nennt ihre MID.
 - Eine `$BID` im Kopf bleibt erhalten, wenn sie gültig und hier unbekannt ist (danach gilt sie als bekannt).
   Eine bekannte oder ungültige BID: diese Mail kommt nach `.failed`, mit Grund in der PN.
-- Eine R:-Zeile ganz am Textanfang bestimmt die Absender-Box (die unterste); sie bleibt im Text.
+- Eine R:-Zeile ganz am Textanfang bestimmt die Absender-Box (die unterste). Seit BBS-151 kommen diese Zeilen in den
+  Forward-Kopf unter unsere R:-Zeile (wie FBB); steht die eigene Box darin, geht die Mail nach `.failed`.
 
 ## 1. File and run
 
@@ -36,6 +39,10 @@ eingereiht. Die Datei verschwindet erst, wenn **alle** Mails gespeichert sind:
   `import.poxt`, which the next round takes. A `.work` that is left (crash) is taken before a new file.
 - A `.work` that can be neither removed nor renamed (read-only directory) is marked and not taken again until it
   changes (no import twice, one log line).
+- Rights (R67 hunt): the folder is set to owner only (0700) once per run, `.failed-<time>` and `.bad-<time>` are
+  0600 (they may hold PN texts), whatever the umask; as the logs and exports. A program of another user can no
+  longer write into the folder: run it as the PoPT user. On Windows nothing changes. The raw texts of received
+  mails that could not be stored (`data/bbs/rx_error/`) are kept the same way.
 
 ## 2. Format
 
@@ -145,10 +152,10 @@ Sender BBS and `R:` lines (decision (A) of KOORDINATION, 2026-12-26):
 - R: lines at the very start of the text (the first text line, no blank line before; `bbs_net_data.parse_r_line`)
   name the sender BBS: the address of the lowest of them (the box the mail came from), if it is a valid address
   (2.). Else, and without such a line, the sender BBS is this box.
-- The R: lines stay in the text, unchanged. They are **not** moved into the forward header: the forward puts our
+- Until BBS-151 the R: lines stayed in the text, unchanged, not moved into the forward header: the forward put our
   R: line, a blank line and the From:/To:/X-Info block before the text, so the partners see only this box as
   path and the old R: lines as text (`From:` shows the sender BBS).
-- Moving them into the header (as FBB does) is an idea (KANN, KOORDINATION idea list), not built.
+- Since BBS-151 they are moved into the forward header (as FBB does): `bbs_forward.md` 3.15.
 
 ## 6. Not in the format
 

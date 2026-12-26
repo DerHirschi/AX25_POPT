@@ -39,6 +39,10 @@ _REASONS = {
     'limit station': 'limit reached: the station has 6 active user lines',
     'no line': 'no such line of yours',
     'active': 'stop the line first',
+    # parse_id (A9): a wrong id names the rule, not only 'refused'
+    'invalid id': 'invalid id: 0-9 or A-Z, a group only after a digit (2CLUB)',
+    'group only after a digit id': 'a group only after a digit id (2CLUB)',
+    'group needs a letter': 'a group needs a letter (2CLUB)',
 }
 
 
@@ -125,14 +129,13 @@ def board_filter(lines, words, groups=frozenset(), wanted=None) -> tuple:
         if group is not None:
             if bln[4:] != group or not _ascii_num(bln[3:4]):
                 continue
-        elif ann:
-            if pack.get('format') != 'announcement':
+        else:
+            if ann and pack.get('format') != 'announcement':
                 continue
-        elif call is not None:
-            if str(pack.get('from', '')).upper().split('-')[0] != call:
+            if call is not None and str(pack.get('from', '')).upper().split('-')[0] != call:
                 continue
-        elif wanted is not None and not wanted(pack, groups):
-            continue
+            if wanted is not None and not wanted(pack, groups):     # spec 6.1: only G shows any group (A11)
+                continue
         picked.append(pack)
     picked.sort(key=lambda p: _epoch(p.get('last_rx') or p.get('rx_time')), reverse=True)
     return picked[:count], count, ''
@@ -250,4 +253,13 @@ class CliCmdAprsBln(CliModulBase):
         until = time.strftime('%H:%M', time.localtime(line['started'] + line['duration_min'] * 60))
         verb = 'changed' if status == 'changed' else 'started'
         return self._out([f" BLN{line['id']}{line['group']} {verb}, from {line['call']} on port {ports},",
-                          f" every {line['interval_min']} min until {until}"])
+                          f" first frame at {self._first_frame(service)}, every {line['interval_min']} min"
+                          f" until {until}"])
+
+    @staticmethod
+    def _first_frame(service) -> str:
+        """ HH:MM of the first frame (spec 6.2, 10.1; A10); '--:--' if the core cannot tell """
+        try:
+            return time.strftime('%H:%M', time.localtime(float(service.first_frame_at())))
+        except Exception:       # noqa: BLE001 - an older core or no clock: the answer stays, without the time
+            return '--:--'

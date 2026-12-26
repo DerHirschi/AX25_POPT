@@ -21,6 +21,8 @@ import atexit as _atexit
 import os as _os
 import shutil as _shutil
 import tempfile as _tempfile
+import threading as _threading
+import time as _time
 
 from ax25.ax25_ft.ax25FileTransfer import FileTransport, ft_discard_rx, ft_rx_header_lookup
 from ax25.ax25_ft import ft_history as _ft_history
@@ -29,6 +31,15 @@ from ax25.ax25_ft import ft_history as _ft_history
 _HIST_DIR = _tempfile.mkdtemp(prefix='ft_hist_')
 _ft_history.use_file(_os.path.join(_HIST_DIR, 'ft_history.json'))
 _atexit.register(_shutil.rmtree, _HIST_DIR, True)
+
+
+WORKER_WAIT_S = 120.0
+WORKER_THREADS = ('FT-DIDADIT-prep', 'ft-didadit-check', 'FT-TX-load', 'FT-TX-zip')
+
+
+def worker_busy() -> bool:
+    """ an FT worker thread (ax25FileTransfer) is running """
+    return any(t.name in WORKER_THREADS and t.is_alive() for t in _threading.enumerate())
 
 
 class FakeFtConn:
@@ -170,11 +181,18 @@ class FtLoopback:
         b = self._move(self.rx, self.tx)
         return a or b
 
-    def run(self, max_steps=5000):
+    def run(self, max_steps=5000, max_wait_s=WORKER_WAIT_S):
+        """ True when both sides are idle. A step without progress while an FT worker thread runs (DIDADIT MD5 /
+            packing / file check, TX load) waits for the thread instead of counting: under full load the steps
+            ran out before the worker was done (flake R66: 'lb.run() False : DIDADIT'). max_wait_s bounds that
+            waiting in wall time, so a real hang still fails. """
         idle = 0
-        for _ in range(max_steps):
+        steps = 0
+        deadline = _time.monotonic() + max_wait_s
+        while steps < max_steps:
             if self.step():
                 idle = 0
+                steps += 1
                 continue
             if self.tx.ft_obj is None and self.rx.ft_obj is None \
                     and not self.tx.ft_queue and not self.rx.ft_queue:
@@ -183,6 +201,10 @@ class FtLoopback:
                     return True
             else:
                 idle = 0
+                if worker_busy() and _time.monotonic() < deadline:
+                    _time.sleep(0.002)      # the protocol waits for its worker: not a step of the link
+                    continue
+            steps += 1
         return False
 
 

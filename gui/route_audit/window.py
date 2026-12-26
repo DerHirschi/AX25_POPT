@@ -599,30 +599,21 @@ class RouteAuditWindow(PoPTToplevel):
 
     def _thresholds(self):
         """ L4: thresholds of the rules (route_audit_cfg); saved values apply to the running engine at once """
-        from cfg.popt_config import POPT_CFG
         from gui.route_audit.thresholds_dlg import ThresholdsDialog
         dlg = getattr(self, '_th_dlg', None)
         if dlg is not None and dlg.winfo_exists():
             dlg.lift()
             return dlg
 
-        def saved(cfg):
-            """ the dialog wrote route_audit_cfg; routing.audit_set checks, stores and hands it to the engine """
-            def applied(ok, error, _result):
-                if not ok:
-                    logger.warning(f'Route audit: thresholds not applied: {error}')
-                if self.model is not None:
-                    self.model.suggestions_changed()
-            from cfg.route_audit_cfg import LIMITS
-            values = {k: v for k, v in dict(cfg).items() if k in LIMITS}
-            if not core_call_result(self, 'routing.audit_set', applied, values=values):
-                applied(False, 'no connection to the core', None)
-        self._th_dlg = ThresholdsDialog(self, self._getTabStr, POPT_CFG, on_saved=saved)
+        def saved(_stored):
+            """ R67: the core took the thresholds (routing.audit_set, sent by the dialog): new suggestions """
+            if self.model is not None:
+                self.model.suggestions_changed()
+        self._th_dlg = ThresholdsDialog(self, self._getTabStr, on_saved=saved)
         return self._th_dlg
 
     def _report(self):
         """ PRIO 89: report of the open BBS suggestions to the sysops of the boxes involved (preview, confirm) """
-        from cfg.popt_config import POPT_CFG
         from gui.route_audit.report_dlg import ReportDialog
         dlg = getattr(self, '_report_dlg', None)
         if dlg is not None and dlg.winfo_exists():
@@ -630,7 +621,7 @@ class RouteAuditWindow(PoPTToplevel):
             return dlg
         sug, hidden = self._chosen_suggestion()
         chosen = sug.id if sug is not None and not hidden and sug.kind == 'bbs' else ''
-        self._report_dlg = ReportDialog(self, self._getTabStr, chosen, popt_cfg=POPT_CFG)
+        self._report_dlg = ReportDialog(self, self._getTabStr, chosen)     # R67: settings from the core
         return self._report_dlg
 
     def _hide_suggestion(self):

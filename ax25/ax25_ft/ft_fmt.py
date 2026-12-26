@@ -88,6 +88,7 @@ REASON_KEYS = {
     'gzip data damaged': 'ft_rsn_compress',
     'unpacked size differs from size': 'ft_rsn_compress',
     'internal error': 'ft_rsn_internal',
+    'link ended before start': 'ft_rsn_link_unstarted',     # ft_transport.REASON_LINK_UNSTARTED
 }
 REASON_PREFIX_KEYS = {
     'cannot read the partial file': 'ft_rsn_store',

@@ -60,7 +60,7 @@ class _Manager:
         return None
 
     @staticmethod
-    def module_hidden(_win_key):
+    def module_hidden(_win_key, _kind='window'):
         return False        # N131 M1: every GUI module shown ('all'), as in the real manager by default
 
 

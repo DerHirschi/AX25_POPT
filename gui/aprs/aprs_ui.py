@@ -30,8 +30,9 @@ def main_gui(win, depth: int = 6):
         if obj is None:
             break
         last = obj
-        if ui_access.client_of(obj) is not None:
-            return obj
+        main = ui_access.main_of(obj)
+        if main is not None:
+            return main             # the holder of the client itself, not the window in between (R67)
         nxt = None
         for name in _PARENTS:
             cand = getattr(obj, name, None)

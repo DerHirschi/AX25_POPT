@@ -1,0 +1,173 @@
+"""
+Settings page "Remote GUI" (Lücken-Audit vor RC, KOORDINATION; plan PLAN_S3_FERN_GUI_LISTENER_SEITE.md of DEV-GUI):
+Tk-free model of the listener 'gui' of the remote GUI (S3.1, web/gui_listener.py, section web, area gui of
+cfg/web_cfg.py).
+
+- The area may be missing in the stored section (normalize_web_cfg keeps it only once set): missing is shown as
+  off with the defaults (normalize_web_area_cfg('gui', {})), and a save that changes nothing does not add it.
+- Written only with set_web_cfg (the whole section web, local only: WEB>PRP-1, LOCAL_ONLY_SECTIONS); there is no
+  allow_plain here (GUI_FORCED: always off for this listener).
+- Another address than this computer only with TLS certificate and key: an error before saving (SECURITY>GUI-29 c,
+  as the System-Web N51); the start check of the core stays the real one (web/web_cfg.start_problem).
+- The role is no setting of the listener: every login has the role of its call (gui_role and the own password
+  in the user DB, the System-Web entry) - the page names the way there and opens the user DB.
+- Certificate and key are paths, never their content.
+Tk-free (standard library and core.ui_port.plain), Python >= 3.8.
+"""
+from collections.abc import Mapping
+
+from core.ui_port.plain import thaw
+
+from cfg.web_cfg import GUI_AREA, GUI_RANGES, LOOPBACK_HOST, MAX_ALLOWED_HOSTS, RANGES, normalize_web_area_cfg
+from gui.settings.web_model import is_loopback, parse_hosts, valid_host
+
+# (key, type, string key of the label) in the order of the page; ranges from cfg/web_cfg.py
+FIELDS = (
+    ('enabled', 'bool', 'rgui_f_enabled'),
+    ('host', 'host', 'rgui_f_host'),
+    ('port', 'int', 'rgui_f_port'),
+    ('tls_cert', 'path', 'rgui_f_tls_cert'),
+    ('tls_key', 'path', 'rgui_f_tls_key'),
+    ('allowed_hosts', 'list', 'rgui_f_hosts'),
+    ('max_gui', 'int', 'rgui_f_max_gui'),
+    ('max_unauth', 'int', 'rgui_f_max_unauth'),
+    ('idle_s', 'int', 'rgui_f_idle_s'),
+    ('max_s', 'int', 'rgui_f_max_s'),
+)
+KEYS = tuple(f[0] for f in FIELDS)
+NEVER = ('allow_plain', 'behind_proxy')     # GUI_FORCED: not on this page
+
+
+def field_range(key: str):
+    return GUI_RANGES.get(key) or RANGES.get(key)
+
+
+def area_of(web_cfg) -> dict:
+    """ the gui area as the listener would read it; missing: off with the defaults """
+    raw = web_cfg.get(GUI_AREA) if isinstance(web_cfg, Mapping) else None
+    return normalize_web_area_cfg(GUI_AREA, thaw(raw) if isinstance(raw, Mapping) else {})
+
+
+def form_from_cfg(web_cfg) -> dict:
+    """ {key: str or bool} for the widgets """
+    area = area_of(web_cfg)
+    form = {}
+    for key, typ, _label in FIELDS:
+        value = area.get(key)
+        if typ == 'bool':
+            form[key] = bool(value)
+        elif typ == 'list':
+            form[key] = ', '.join(value or [])
+        else:
+            form[key] = '' if value is None else str(value)
+    return form
+
+
+def _parse(key, typ, value, errors):
+    if typ == 'bool':
+        return bool(value)
+    text = str(value).strip()
+    if typ == 'int':
+        try:
+            number = int(text)
+        except ValueError:
+            errors.append((key, 'rgui_err_number', ()))
+            return None
+        lo, hi = field_range(key)
+        if not lo <= number <= hi:
+            errors.append((key, 'rgui_err_range', (lo, hi)))
+            return None
+        return number
+    if typ == 'host':
+        text = text or LOOPBACK_HOST
+        if not valid_host(text):
+            errors.append((key, 'rgui_err_host', ()))
+            return None
+        return text
+    if typ == 'list':
+        hosts, bad = parse_hosts(text)
+        if bad:
+            errors.append((key, 'rgui_err_hosts', (', '.join(bad),)))
+            return None
+        if len(hosts) > MAX_ALLOWED_HOSTS:
+            errors.append((key, 'rgui_err_hosts_many', (MAX_ALLOWED_HOSTS,)))
+            return None
+        return hosts
+    return text                         # path
+
+
+def needs_tls(form: dict) -> bool:
+    """ switched on for another address than this computer without certificate and key (SECURITY>GUI-29 c) """
+    if not form.get('enabled'):
+        return False
+    host = str(form.get('host', '')).strip() or LOOPBACK_HOST
+    tls = bool(str(form.get('tls_cert', '')).strip()) and bool(str(form.get('tls_key', '')).strip())
+    return not is_loopback(host) and not tls
+
+
+def collect(web_cfg, form: dict):
+    """ (new section web, errors). Only the gui area changes; a missing area stays missing while the form is the
+    defaults. errors: (key, string key, args) """
+    old = thaw(web_cfg) if isinstance(web_cfg, Mapping) else {}     # a copy; a frozen view too (GUI-2>GUI-46)
+    area = area_of(old)
+    errors = []
+    for key, typ, _label in FIELDS:
+        if key not in form:
+            continue
+        value = _parse(key, typ, form[key], errors)
+        if value is not None:
+            area[key] = value
+    if bool(area.get('tls_cert')) != bool(area.get('tls_key')):
+        errors.append(('tls_key', 'rgui_err_tls_pair', ()))
+    elif needs_tls(form):
+        errors.append(('host', 'rgui_err_needs_tls', ()))
+    area = normalize_web_area_cfg(GUI_AREA, area)
+    if GUI_AREA not in old and area == area_of({}):
+        return old, errors              # untouched: the section stays as it was (no gui key added)
+    old[GUI_AREA] = area
+    return old, errors
+
+
+def has_changes(web_cfg, form: dict) -> bool:
+    new, errors = collect(web_cfg, form)
+    return bool(errors) or area_of(new) != area_of(web_cfg) or ((GUI_AREA in new) != (GUI_AREA in (web_cfg or {})))
+
+
+def switched_on(web_cfg, new_cfg) -> bool:
+    """ the save switches the listener on (or moves it while on): asked first """
+    old, new = area_of(web_cfg), area_of(new_cfg)
+    if not new.get('enabled'):
+        return False
+    return not old.get('enabled') or (old.get('host'), old.get('port')) != (new.get('host'), new.get('port'))
+
+
+def address(form_or_area: dict) -> str:
+    host = str(form_or_area.get('host', '')).strip() or LOOPBACK_HOST
+    port = form_or_area.get('port', '')
+    return f'[{host}]:{port}' if ':' in host else f'{host}:{port}'
+
+
+def start_hint(form: dict):
+    """ (tag, string key) of the form as entered, or None when off """
+    if not form.get('enabled'):
+        return None
+    if needs_tls(form):
+        return 'down', 'rgui_hint_needs_tls'
+    host = str(form.get('host', '')).strip() or LOOPBACK_HOST
+    return ('up', 'rgui_hint_local') if is_loopback(host) else ('up', 'rgui_hint_tls')
+
+
+def run_state(status, enabled: bool):
+    """ what the core really does: (tag, string key, argument) or None. status: web.service status() (or None
+    without the web service); its 'gui' entry - unknown while the service does not report the area """
+    if not isinstance(status, Mapping) or not isinstance(status.get(GUI_AREA), Mapping):
+        return ('wait', 'rgui_run_unknown', '') if enabled else None
+    entry = status[GUI_AREA]
+    if entry.get('running'):
+        addr = entry.get('address') or ('', '')
+        return 'up', 'rgui_run_on', address({'host': str(addr[0]), 'port': addr[1]})
+    problem = entry.get('problem')
+    if problem in (None, '', 'off'):
+        return None
+    return 'down', 'rgui_run_problem', str(problem)
+

@@ -19,11 +19,12 @@ The User-DB window (Fern-S2 order 7; all local_only, the window asks the sysop b
     query userdb.entry(call)                  plain copy of an entry as the window shows it (admin; no password,
                                               only sys_pw_set / bbs_pw_set)
     query userdb.sysop_stations(call)         {typ: [calls]} of a sysop
-    query userdb.access(call)                 rights tab: inherited rights, SYS/PRP password (shown to the sysop
-                                              as before), telnet and System-Web state (with remote_locked) (admin)
+    query userdb.access(call)                 rights tab: inherited rights, SYS password (shown to the sysop as
+                                              before), prp_set (N169: the PRP one is a hash, never shown), telnet
+                                              and System-Web state (with remote_locked) (admin)
     command userdb.entry_set(call, fields)    the changed fields of SET_FIELDS (admin)
     command userdb.entry_new(call) / entry_delete(calls) / copy_from_sysop(call, sysop) / save(distances)
-    command userdb.prp_password_set, telnet_access_set, telnet_password_clear, sysweb_access_set,
+    command userdb.prp_password_set, sys_password_set, telnet_access_set, telnet_password_clear, sysweb_access_set,
             sysweb_password_clear             (admin; the error key of the rights manager in job_done.error)
     query userdb.sys_profiles()               the system profile ids for the window's choice (admin, slow)
     query userdb.own_position()               {lat, lon} of the own station (APRS config) - only these two
@@ -456,7 +457,8 @@ def _rights_manager(core):
 @query('userdb.access', role='admin', args={'call': str}, local_only=True)
 def _access(core, call):
     """ what the rights tab shows for call: inherited (level, custom or None, from_base: the base call has own
-        rights), auth_password (the SYS/PRP login password, shown to the sysop as before), telnet state,
+        rights), auth_password (the SYS login password, shown to the sysop as before), prp_set (N169: a PRP
+        password is stored - only as a hash, never sent), telnet state,
         System-Web state (with remote_locked), mail state {access, pw_set, pw_date} (never a hash) """
     from UserDB.mail_access import mail_state
     from UserDB.rights_manager import inherited_rights, get_gui_access
@@ -470,6 +472,7 @@ def _access(core, call):
     return dict(inherited=dict(level=level, custom=_plain_value(custom), from_base=bool(getattr(base_entry, 'rights',
                                                                                              None))),
                 auth_password=str(rights.get_auth_password(call) or ''),
+                prp_set=bool(rights.has_prp_password(call)),
                 telnet=_plain_value(telnet), sysweb=_sysweb_state(get_gui_access(call, udb)),
                 mail=mail_state(udb, call))
 
@@ -494,12 +497,26 @@ def _sysweb_state(state):
 
 @command('userdb.prp_password_set', role='admin', local_only=True, args={'call': str, 'password': str})
 def _prp_password_set(core, call, password):
-    """ the SYS/PRP login password of call (base call; rules of set_prp_password); '' removes it """
+    """ the PRP login password of call (base call; rules of set_prp_password; N169: stored as a hash only);
+        '' removes it """
     rights = _rights_manager(core)
     if not password:
         rights.clear_prp_password(_call(call), by='gui')
         return
     error = rights.set_prp_password(_call(call), password, by='gui')
+    if error:
+        raise JobFailed(error)
+
+
+@command('userdb.sys_password_set', role='admin', local_only=True, args={'call': str, 'password': str})
+def _sys_password_set(core, call, password):
+    """ N169: the SYS login password of call (base call, clear text for Baycom/MD5; same rules as PRP);
+        '' removes it. Never touches the PRP password. """
+    rights = _rights_manager(core)
+    if not password:
+        rights.clear_sys_login_password(_call(call), by='gui')
+        return
+    error = rights.set_sys_login_password(_call(call), password, by='gui')
     if error:
         raise JobFailed(error)
 

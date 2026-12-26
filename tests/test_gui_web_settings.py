@@ -14,6 +14,11 @@ from gui.settings import web_model as wm
 DE, EN = 0, 1
 
 
+def read_source(rel: str) -> str:
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', rel), encoding='utf-8') as file:
+        return file.read()
+
+
 class TestFields(unittest.TestCase):
     def test_every_schema_field_of_both_areas(self):
         for area in AREAS:
@@ -477,47 +482,30 @@ class TestTab(TmpDataDirMixin, unittest.TestCase):
             self.tab._vars['sys']['host'].set('0.0.0.0')              # typing keeps the note
             self.assertIn('W4', self.tab._start_labels['sys'].cget('text'))
 
-    def pump(self, until, timeout=3.0):
-        import time
-        end = time.monotonic() + timeout
-        while not until() and time.monotonic() < end:
-            self.root.update()
-            time.sleep(0.02)
-
-    def test_save_applies_in_worker_and_shows_state(self):
-        import threading
+    def test_save_sends_web_apply_to_the_core(self):
+        """ SECURITY>GUI-32: the apply is the core command web.apply with the save (no web.service import, no
+        worker here); without a core in the tests the transaction says it was not taken over """
         self.tab._vars['bbs']['enabled'].set(True)
-        release, threads = threading.Event(), []
+        with patch('web.service.apply_web') as apply, self.assertLogs('PoPT', level='WARNING') as logs:
+            self.assertTrue(self.tab.save_config())
+        apply.assert_not_called()
+        self.assertIn('web.apply', '\n'.join(logs.output))   # the command went to the transaction
+        self.assertNotIn('apply_web', read_source('gui/settings/guiWebSettings.py'))
 
-        def slow_apply():
-            threads.append(threading.current_thread())
-            release.wait(2)
-            return {'bbs': {'running': True, 'address': ['127.0.0.1', 10093]}, 'sys': {'running': False, 'problem': 'off'}}
-        with patch('web.service.apply_web', side_effect=slow_apply):
-            self.assertTrue(self.tab.save_config())                   # returns while apply still runs
-            self.assertNotIn('10093', self.tab._run_labels['bbs'].cget('text'))
-            release.set()
-            self.pump(lambda: '10093' in self.tab._run_labels['bbs'].cget('text'))
-        self.assertIsNot(threads[0], threading.main_thread())
+    def test_state_after_the_answer(self):
+        status = {'bbs': {'running': True, 'address': ['127.0.0.1', 10093]}, 'sys': {'running': False,
+                                                                                    'problem': 'off'}}
+        self.tab._vars['bbs']['enabled'].set(True)
+        came = patch('gui.settings.web_apply.read_status', side_effect=lambda _win, shown: shown(status))
+        with came, self.assertLogs('PoPT', 'WARNING'):
+            self.assertTrue(self.tab.save_config())
         self.assertIn('127.0.0.1:10093', self.tab._run_labels['bbs'].cget('text'))
         self.assertEqual(self.tab._run_labels['sys'].cget('text'), '')
 
-    def test_older_apply_result_dropped(self):
-        results = iter([{'bbs': {'running': True, 'address': ['127.0.0.1', 10093]}},
-                        {'bbs': {'running': False, 'problem': 'bind: in use'}}])
-        self.tab._vars['bbs']['enabled'].set(True)
-        with patch('web.service.apply_web', side_effect=lambda: next(results)):
-            self.tab.save_config()
-            self.tab._vars['bbs']['max_conn'].set('20')
-            self.tab.save_config()
-            self.pump(lambda: 'bind' in self.tab._run_labels['bbs'].cget('text'))
-            self.root.update()
-        self.assertIn('bind: in use', self.tab._run_labels['bbs'].cget('text'))
-
     def test_save_without_running_web_says_so(self):
         self.tab._vars['bbs']['enabled'].set(True)
-        self.assertTrue(self.tab.save_config())                     # no web service in the tests
-        self.pump(lambda: self.tab._run_labels['bbs'].cget('text'))
+        with self.assertLogs('PoPT', 'WARNING'):
+            self.assertTrue(self.tab.save_config())                 # no web service in the tests
         self.assertTrue(self.tab._run_labels['bbs'].cget('text'))
 
     def test_plain_in_network_warns_on_save_once(self):

@@ -21,6 +21,7 @@ from prp.prp_auth_handler import PRPAuthHandler
 from prp.prp_const import PRP_OPT_LOGIN_REQ, PRP_OPT_LOGOUT
 from prp.prp_state_manager import PRPStateManager, RIGHTS_RECHECK_S
 from tests.test_prp_phase1 import _admin, _last_response
+from prp_secret_fake import secret_of     # N169: PRP doubles need get_prp_secret
 
 CALL = 'MD2RCK'
 
@@ -65,6 +66,7 @@ class _Root:
                                                  drop_unallowed=self._drop)
         self.password = 'k3x9qwz7'
         self.prp_rights = SimpleNamespace(get_auth_password=lambda c: self.password,
+                                          get_prp_secret=secret_of(lambda c: self.password),
                                           is_remote_access_allowed=lambda c: True)
         self.tx = []
 

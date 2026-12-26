@@ -22,9 +22,11 @@ class TestHelpTopics(unittest.TestCase):
                     self.assertIn('@short ', text)
 
     def test_sys_says_where_the_password_is_set(self):
-        # H3
-        self.assertIn('Zugangspasswort (für PRP-Login)', _read('data', 'help', 'de', 'sys.txt'))
-        self.assertIn('Access password (for PRP login)', _read('data', 'help', 'en', 'sys.txt'))
+        # H3 / N169: the SYS field of the rights tab and --for sys (the PRP password is apart)
+        self.assertIn('Rahmen „Passwörter“, Feld „SYS“', _read('data', 'help', 'de', 'sys.txt'))
+        self.assertIn('frame "Passwords", field "SYS"', _read('data', 'help', 'en', 'sys.txt'))
+        for lang in ('de', 'en'):
+            self.assertIn('--for sys', _read('data', 'help', lang, 'sys.txt'))
 
     def test_sp_promises_no_guest_switch(self):
         # H4 / A18: guest_sp_sysop has no setter

@@ -53,7 +53,8 @@ class _FirstStartWindow:
         wizard = first_start.build(themes=available_themes(cur_theme), cur_theme=cur_theme,
                                    cur_lang=POPT_CFG.get_guiCFG_language(),
                                    cur_locator=POPT_CFG.get_guiCFG_locator() or '',
-                                   cur_qth=POPT_CFG.get_guiCFG_qth() or '')
+                                   cur_qth=POPT_CFG.get_guiCFG_qth() or '',
+                                   has_ports=first_start.has_ports())
         self.run = WizardRun(wizard)
         self.window = None
         WizardWindow(self.run, master=None, lang_key='lang', lang=POPT_CFG.get_guiCFG_language(),

@@ -84,7 +84,7 @@ _CLIENT_MUTABLE_DEFAULTS = ('NODE', 'BBS', 'Other', 'routes', 'sys_pw_parm')
 # Never copied to other entries by update_var_fm_dbentry (U16): secrets, rights, access.
 # Meant for the later sync/export too (report §6.1) - not yet used there.
 LOCAL_ONLY_FIELDS = frozenset((
-    'rights', 'blocked', 'auth_password', 'sys_pw', 'sys_pw_parm', 'sys_pw_autologin', 'sys_pw_type',
+    'rights', 'blocked', 'auth_password', 'prp_pw_sha256', 'sys_pw', 'sys_pw_parm', 'sys_pw_autologin', 'sys_pw_type',
     'sys_pw_legacy_popt',
     'bbs_pw', 'bbs_pw_type',
     'telnet_access', 'telnet_pw_hash', 'telnet_pw_set',
@@ -236,7 +236,8 @@ class Client(object):
     meta                                = {}                # {key: [ts, src, origin, hops, crc]}
     rev                                 = 0
     rights: dict or str or None         = None              # Rechte Level / Custom Rechte
-    auth_password: str or None          = None              # PW für Auth auf PoPT
+    auth_password: str or None          = None              # SYS password (clear text; N169: SYS only)
+    prp_pw_sha256: str or None          = None              # N169: PRP secret, hex SHA256(pw) (UserDB/prp_secret)
     blocked                             = False             # Allow remote Access
     prp_handshake_always: bool or None  = None              # None = globale PRP-Option
     prp_cli_esc_always: bool or None    = None              # None = globale PRP-Option
@@ -396,6 +397,7 @@ class UserDB:
             'rev',
             'rights',
             'auth_password',
+            'prp_pw_sha256',            # PRP login hash (DEV-Rechte N169): as secret as the password
             'blocked',
             'telnet_access',
             'telnet_pw_hash',
@@ -479,7 +481,42 @@ class UserDB:
             self._repair_never_connected()
         self._migrate_meta(from_v1)
         self._apply_rights_task()
+        from UserDB.prp_secret import legacy_keys
+        self._migrate_prp_secrets(legacy_keys(db_load))
         logger.info("User-DB: Init complete")
+
+    def _migrate_prp_secrets(self, legacy=None):
+        """ N169 (doc/protokolle/prp.md 3.2a, DEV-Rechte): once - the PRP secret of an entry from before N169 is
+        H(auth_password); auth_password stays as the SYS password. legacy: the keys whose loaded entry has no
+        prp_pw_sha256 key at all (from before N169); only those - an entry saved since N169 keeps its null
+        (removed PRP password, or SYS set alone) over every restart (KOORDINATION>RECHTE-49). Saved at once, so a later SYS change never
+        moves the PRP secret. Log lines with the calls and an audit line per call if the engine runs already;
+        never a password or hash. No copy with clear text. """
+        if not legacy:
+            return
+        if self._save_blocked:
+            # SECURITY>RECHTE-32 KANN 1: no PRP login this session (fail closed) - say why
+            logger.warning("User-DB: N169 migration skipped: user DB not saved (blocked), no PRP login until it is")
+            return
+        from UserDB.prp_secret import migrate
+        with self._lock:
+            done = migrate(self.db, only=legacy)
+        if not done:
+            return
+        logger.info(f"User-DB: N169 PRP secret stored as hash for {len(done)} entr"
+                       f"{'y' if len(done) == 1 else 'ies'}, the SYS password stays")
+        logger.info(f"User-DB: N169 migrated: {', '.join(done[:50])}{' ...' if len(done) > 50 else ''}")
+        if getattr(self, '_from_backup', False):
+            # SECURITY>RECHTE-33 KANN: a backup from before N169 - a PRP password removed since then is back
+            logger.info("User-DB: N169 migration from the backup file: a PRP password removed after that backup "
+                        "is set again (as the SYS password) - please check in the rights tab")
+        self.save_data()
+        try:
+            from core.security import get_security
+            for key in done:
+                get_security().audit('rights', 'prp_pw_migrated', call=key, by='upgrade')
+        except Exception as ex:     # noqa: BLE001 - no audit engine yet (start): the log line above stays
+            logger.info(f"User-DB: N169 audit lines not written ({type(ex).__name__})")
 
     def _repair_never_connected(self):
         """ Upgrade from a v1 file (2.127.11 and older): their save wrote 'now' into last_conn of every entry
@@ -570,6 +607,7 @@ class UserDB:
         logger.info(f"User-DB: loading UserDB fm {CFG_user_db_json}")
         secure_userdb_files()
         remove_stale_temp_files()
+        self._from_backup = False       # N169 (SECURITY>RECHTE-33 KANN): the migration says so for a backup
         try:
             with open(CFG_user_db_json, 'rb') as inp:
                 raw = inp.read()
@@ -587,6 +625,7 @@ class UserDB:
             if backup:
                 logger.warning(f"User-DB: {CFG_user_db_json} is empty. "
                                f"Loaded the backup {CFG_user_db_json_bak} of the last good start instead.")
+                self._from_backup = True
                 return backup
             logger.info(f"User-DB: {CFG_user_db_json} is empty, starting with an empty User-DB")
             return {}
@@ -604,6 +643,7 @@ class UserDB:
         if backup is not None:
             logger.warning(f"User-DB: {CFG_user_db_json} is broken (copy: {kept or 'none'}). "
                            f"Loaded the backup {CFG_user_db_json_bak} of the last good start instead.")
+            self._from_backup = True
             return backup
         logger.error(f"User-DB: {CFG_user_db_json} is broken (copy: {kept or 'none'}) and no usable backup "
                      f"exists. Starting with an empty User-DB.")

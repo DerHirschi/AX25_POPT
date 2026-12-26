@@ -39,8 +39,8 @@ class Request:
 
 
 def _collector(owner):
-    for obj in (owner, getattr(owner, '_gui_root', None), getattr(owner, '_root_class', None),
-                getattr(owner, '_root_cl', None), getattr(owner, '_gui', None), getattr(owner, '_root_win', None)):
+    from gui.guiMain.ui_access import owner_roots
+    for obj in owner_roots(owner):          # the one list of ui_access (R67)
         col = getattr(obj, 'ui_collector', None) if obj is not None else None
         if col is not None:
             return col

@@ -45,8 +45,9 @@ class TestSetPrpPassword(unittest.TestCase):
     def test_stores_for_base_call(self):
         rights, db = _manager()
         self.assertEqual(rights.set_prp_password('MD2ABC-7', 'geheim123'), '')
-        self.assertEqual(db.entries['MD2ABC'].auth_password, 'geheim123')
-        self.assertEqual(rights.get_auth_password('MD2ABC'), 'geheim123')
+        # N169: only the hash H in prp_pw_sha256; the SYS field is not touched
+        self.assertEqual(db.entries['MD2ABC'].prp_pw_sha256, __import__('hashlib').sha256(b'geheim123').hexdigest())
+        self.assertFalse(getattr(db.entries['MD2ABC'], 'auth_password', None))
         self.assertEqual(db.saved, 1)
 
     def test_rule_violation_stores_nothing(self):

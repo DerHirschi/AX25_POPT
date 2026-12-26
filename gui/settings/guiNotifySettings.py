@@ -435,6 +435,7 @@ class NotifySettings(SettingsTab):
                 return
         except tk.TclError:
             return
+        core_link.renew(self, 'notify.status')     # the hub's new state comes with one of the next polls
         self._show_states(self._status())
         self._polls -= 1
         if self._polls > 0:

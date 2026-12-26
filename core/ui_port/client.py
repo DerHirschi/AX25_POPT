@@ -28,7 +28,7 @@ import logging
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 from core.ui_port import commands, queries
-from core.ui_port.async_tickets import AsyncTickets
+from core.ui_port.async_tickets import NO_CONNECTION, AsyncTickets
 from core.ui_port.clients import MAX_OPEN_ASYNC, registry
 from core.ui_port.roles import ROLES
 
@@ -165,7 +165,15 @@ class LocalClient(_CoreSideClient):
         return self._tickets.poll()
 
     def close(self):
-        self._tickets.clear()
+        """ KOORDINATION>CORE-120 (fern_gui.md 5.1a): every open ticket gets its done(False, NO_CONNECTION) exactly
+        once, here in the closing thread (the Tk thread for the GUI), like a lost connection; then the book is
+        empty and a late answer of the core is dropped. Before, the tickets were cleared without done: a window
+        waiting for its answer never asked again (routing window frozen, a statistics request on its way forever) """
+        self._tickets.fail_all(NO_CONNECTION)
+        try:
+            self._tickets.poll()        # done calls; an exception of one is logged by poll, never raised
+        finally:
+            self._tickets.clear()
         super().close()
 
 

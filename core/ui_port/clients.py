@@ -43,24 +43,35 @@ _SLOTS_LOCK = threading.Lock()     # open counts may be shared by records of one
 
 
 class _Slots:
-    """ open counts of one client, or of one account (all its 'net' logins) """
-    __slots__ = ('queries', 'async_', 'records')
+    """ open counts and the rate of one client, or of one account (all its 'net' logins share both, so a new login
+    does not get a fresh burst: SECURITY>CORE-49 KANN 1, KOORDINATION>CORE-115 3) """
+    __slots__ = ('queries', 'async_', 'records', 'tokens', 'stamp')
 
     def __init__(self):
         self.queries = self.async_ = 0
         self.records = 0                # live records using it (registry lock)
+        self.tokens = None              # set by the first record from its origin's burst (under _SLOTS_LOCK)
+        self.stamp = time.monotonic()
+
+    def rate_full(self, rate: float, burst: float, now: float = None) -> bool:
+        """ the rate is back at its burst (an idle account may be forgotten then) """
+        if self.tokens is None:
+            return True
+        now = time.monotonic() if now is None else now
+        return self.tokens + (now - self.stamp) * rate >= burst
 
 
 class ClientRecord:
-    __slots__ = ('id', 'origin', 'role', 'account', '_slots', '_tokens', '_stamp', '_lock', '_rate', '_burst')
+    __slots__ = ('id', 'origin', 'role', 'account', '_slots', '_lock', '_rate', '_burst')
 
     def __init__(self, client_id: str, origin: str, role: str, account: str = '', slots=None):
         self.id, self.origin, self.role = client_id, origin, role
         self.account = account
         self._slots = slots if slots is not None else _Slots()
         self._rate, self._burst = _RATES[origin]
-        self._tokens = self._burst
-        self._stamp = time.monotonic()
+        with _SLOTS_LOCK:
+            if self._slots.tokens is None:
+                self._slots.tokens, self._slots.stamp = self._burst, time.monotonic()
         self._lock = threading.Lock()
 
     def __repr__(self):
@@ -78,32 +89,28 @@ class ClientRecord:
         """ '' when one more job query may start (counted as open), else the reason """
         now = time.monotonic() if now is None else now
         with self._lock:
-            self._refill(now)
-            if self._slots.queries >= MAX_OPEN_QUERIES_BY_ORIGIN[self.origin]:
-                return 'too many open queries'
-            if self._tokens < 1.0:
-                return 'too many queries'
             with _SLOTS_LOCK:
+                self._refill(now)
                 if self._slots.queries >= MAX_OPEN_QUERIES_BY_ORIGIN[self.origin]:
                     return 'too many open queries'
+                if self._slots.tokens < 1.0:
+                    return 'too many queries'
                 self._slots.queries += 1
-            self._tokens -= 1.0
+                self._slots.tokens -= 1.0
             return ''
 
     def take_async(self, now: float = None) -> str:
         """ '' when one more asynchronous query may start (counted as open until async_done), else the reason """
         now = time.monotonic() if now is None else now
         with self._lock:
-            self._refill(now)
-            if self._slots.async_ >= MAX_OPEN_ASYNC[self.origin]:
-                return 'too many open queries'
-            if self._tokens < 1.0:
-                return 'too many queries'
             with _SLOTS_LOCK:
+                self._refill(now)
                 if self._slots.async_ >= MAX_OPEN_ASYNC[self.origin]:
                     return 'too many open queries'
+                if self._slots.tokens < 1.0:
+                    return 'too many queries'
                 self._slots.async_ += 1
-            self._tokens -= 1.0
+                self._slots.tokens -= 1.0
             return ''
 
     def async_done(self):
@@ -114,16 +121,18 @@ class ClientRecord:
         """ a snapshot query: only the rate """
         now = time.monotonic() if now is None else now
         with self._lock:
-            self._refill(now)
-            if self._tokens < 1.0:
-                return 'too many queries'
-            self._tokens -= 1.0
+            with _SLOTS_LOCK:
+                self._refill(now)
+                if self._slots.tokens < 1.0:
+                    return 'too many queries'
+                self._slots.tokens -= 1.0
             return ''
 
     def _refill(self, now: float):
-        """ under _lock """
-        self._tokens = min(self._burst, self._tokens + (now - self._stamp) * self._rate)
-        self._stamp = now
+        """ under _SLOTS_LOCK: the shared rate of the account (or of this client) """
+        sl = self._slots
+        sl.tokens = min(self._burst, sl.tokens + max(0.0, now - sl.stamp) * self._rate)
+        sl.stamp = max(sl.stamp, now)
 
     def query_done(self):
         with _SLOTS_LOCK:
@@ -161,8 +170,9 @@ class ClientRegistry:
     def _forget_idle(self):
         """ under _lock: account counters without a login and without an open job """
         with _SLOTS_LOCK:
+            rate, burst = _RATES['net']
             for acc in [a for a, sl in self._accounts.items() if not sl.records and not sl.queries
-                        and not sl.async_]:
+                        and not sl.async_ and sl.rate_full(rate, burst)]:
                 del self._accounts[acc]
 
     def get(self, client_id):

@@ -346,16 +346,18 @@ class WebService:
         """ For the GUI and the sysop: per area running, address, sessions, problem; for the system schema
         (GUI>WEB-3 W1) also tls (encrypted listener), loopback (reachable from this computer only) and
         proxy (behind_proxy: TLS ends at the reverse proxy, GUI>WEB-4) - all False while the area does not
-        run. """
+        run. The remote GUI listener 'gui' (S3.1) only once it is in the configuration or runs
+        (KOORDINATION>CORE-116); its sessions are its logged-in remote GUIs. """
         with self._lock:
             ret = {}
-            for area in AREAS:
+            areas = AREAS + ((GUI_AREA,) if GUI_AREA in self.listeners or _area_cfg(self._cfg, GUI_AREA) else ())
+            for area in areas:
                 listener = self.listeners.get(area)
                 address = list(listener.address) if listener is not None and listener.address else None
                 ret[area] = {
                     'running': listener is not None,
                     'address': address,
-                    'sessions': len(listener.sessions) if listener is not None else 0,
+                    'sessions': _sessions(area, listener),
                     'problem': self.problems.get(area, 'off'),
                     'tls': listener is not None and getattr(listener, 'ssl_ctx', None) is not None,
                     'loopback': address is not None and _is_loopback(address[0]),
@@ -465,6 +467,20 @@ def apply_web(who: str = 'GUI'):
     except Exception as ex:
         logger.error(f'Web: apply failed: {ex}', exc_info=True)
         return None
+
+
+def _sessions(area: str, listener) -> int:
+    """ open sessions of a running listener; the gui listener counts its remote GUI logins (its cookie store is
+    unused), 0 when unreadable """
+    if listener is None:
+        return 0
+    try:
+        if area == GUI_AREA:
+            store = getattr(getattr(listener, '_api', None), 'store', None)
+            return len(store) if store is not None else 0
+        return len(listener.sessions)
+    except Exception:       # noqa: BLE001 - a count for the status line only
+        return 0
 
 
 def area_problems(service=None) -> dict:

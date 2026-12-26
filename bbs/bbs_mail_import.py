@@ -1,11 +1,13 @@
 import hashlib
 import logging
 import os
+import re
 import time
 from collections import OrderedDict, namedtuple
 
 from bbs import bbs_submit as submit
 from bbs.bbs_constant import GET_MSG_STRUC
+from bbs.bbs_private_files import open_new, private_dir, private_file
 from fnc.str_fnc import find_eol
 from cfg.constant import CFG_bbs_import_path, CFG_bbs_import_file
 from cfg.log_helpers import log_throttled
@@ -77,6 +79,7 @@ def take_mail_import(store, import_file: str = '') -> Taken:
         '.failed-<time>', in the import format. See doc/protokolle/bbs_mail_import.md """
     import_file = import_file or CFG_bbs_import_path + CFG_bbs_import_file
     work_file = import_file + '.work'
+    private_dir(os.path.dirname(import_file) or '.')    # R67 hunt: 0o700, the kept files may hold private mail
     if work_file in _STUCK:
         if _STUCK[work_file] is not None and _STUCK[work_file] == _stat_key(work_file):
             log_throttled(BBS_LOG, logging.WARNING, ('mail_import', 'stuck'),
@@ -144,6 +147,7 @@ def _keep_bad(import_file, work_file, error) -> Taken:
     except OSError as e:
         _mark_stuck(work_file, f"format error, can't rename the bad import file {work_file}: {e!r}")
         return Taken([], work_file, error, '', 0)
+    private_file(bad_file)
     BBS_LOG.error(LOG_TAG + f"format error ({error}), nothing imported, kept: {bad_file}")
     return Taken([], bad_file, error, '', 0)
 
@@ -154,7 +158,7 @@ def _keep_failed(import_file, work_file, failed: list, n_stored: int) -> tuple:
         -> (file kept, whole) """
     failed_file = import_file + time.strftime('.failed-%Y%m%d-%H%M%S')
     try:
-        with open(failed_file, 'xb') as out:
+        with open_new(failed_file) as out:          # 0o600: PN texts (R67 hunt)
             out.write(b''.join(failed))
     except OSError as e:
         BBS_LOG.error(LOG_TAG + f"can't write {failed_file}: {e!r}, the whole file is kept")
@@ -163,6 +167,7 @@ def _keep_failed(import_file, work_file, failed: list, n_stored: int) -> tuple:
         except OSError as e2:
             _mark_stuck(work_file, f"{len(failed)} mail(s) not stored, can't keep them: {e2!r}")
             return work_file, True
+        private_file(failed_file)
         return failed_file, True
     BBS_LOG.error(LOG_TAG + f"{len(failed)} mail(s) not stored ({n_stored} stored), kept: {failed_file}")
     _remove(work_file, import_file)
@@ -212,6 +217,65 @@ def origin_bbs(text: bytes) -> str:
             break
         origin = hop[1]
     return origin if origin and not _bad_bbs(origin) else ''
+
+
+# KOORDINATION>BBS-151 (1), doc/protokolle/bbs_forward.md 3.15: the R: block at the start of the text goes into
+# the forward header. A block beyond a limit stays in the text as before.
+R_LINES_MAX = 50
+R_LINE_CHARS = 255
+_LINE_RE = re.compile(rb'([^\r\n]*)(\r\n|\r|\n|$)')
+
+
+def r_block(text: bytes):
+    """ -> (moved, rest, found): found = the R: lines at the very start of `text` (one after the other, as
+        origin_bbs reads them); moved = found within R_LINES_MAX / R_LINE_CHARS / ASCII, else []; rest = the text
+        after them and after ONE blank line right after them, byte for byte (the whole text if nothing moves). """
+    from bbs.bbs_net_data import parse_r_line
+    text = bytes(text or b'')
+    lines, pos = [], 0
+    for m in _LINE_RE.finditer(text):
+        if m.start() >= len(text) or parse_r_line(m.group(1)) is None:
+            break
+        lines.append(m.group(1))
+        pos = m.end()
+        if not m.group(2):
+            break
+    if not lines:
+        return [], text, []
+    ok = (len(lines) <= R_LINES_MAX
+          and all(len(line) <= R_LINE_CHARS and line.isascii() for line in lines))
+    if not ok:
+        return [], text, lines
+    blank = _LINE_RE.match(text, pos)
+    if blank and blank.group(2) and not blank.group(1).strip():
+        pos = blank.end()           # R67 hunt: a line of blanks only counts as the blank line
+    return [_r_norm(line) for line in lines], text[pos:], lines
+
+
+def _r_norm(line: bytes) -> bytes:
+    """ R67 hunt: a moved R: line as a partner reads it in the header - 'R:' in column 1 (parse_r_line takes
+        ' R:' and 'r:' too, the path list and FBB do not), blanks and tabs at the ends cut, tabs as blanks """
+    line = bytes(line).replace(b'\t', b' ').strip()
+    return b'R:' + line[2:] if line[:2] == b'r:' else line
+
+
+def r_header(subject: str, lines: list, from_addr: str, to_addr: str) -> bytes:
+    """ the header of an imported mail with an R: block, in the form of a received mail's header (3.15 step 3) """
+    crlf = b'\r\n'
+    return (str(subject).encode('UTF-8', 'ignore') + crlf + b''.join(line + crlf for line in lines) + crlf
+            + f'From: {from_addr}'.encode('ASCII', 'ignore') + crlf
+            + f'To: {to_addr}'.encode('ASCII', 'ignore') + crlf)
+
+
+def header_r_lines(header) -> list:
+    """ the R: lines of a stored header (bytes) as text, top first: the path of an imported mail with a moved R:
+        block (3.15, path check), for build_msg_header, which takes the path from 'path' only """
+    from bbs.bbs_net_data import parse_r_line
+    out = []
+    for line in bytes(header or b'').replace(b'\r\n', b'\r').replace(b'\n', b'\r').split(b'\r'):
+        if parse_r_line(line) is not None:
+            out.append(line.decode('ASCII', 'ignore'))
+    return out
 
 
 def _parse(import_data: bytes):

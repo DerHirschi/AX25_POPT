@@ -225,6 +225,7 @@ _DE_EN = {
     'ft_rsn_not_ready': ('nicht bereit', 'not ready'),
     'ft_rsn_cancelled': ('abgebrochen', 'cancelled'),
     'ft_rsn_timeout': ('keine Antwort', 'no answer'),
+    'ft_rsn_link_unstarted': ('Link beendet vor Start', 'link ended before start'),
     'ft_rsn_protocol': ('Protokollfehler', 'protocol error'),
     'ft_rsn_resume': ('Fortsetzen nicht möglich', 'resume failed'),
     'ft_rsn_checksum': ('Prüfsumme falsch', 'checksum error'),

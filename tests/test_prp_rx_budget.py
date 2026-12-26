@@ -47,6 +47,7 @@ def _login(p):
     own 'login_ok' alone no longer counts """
     from core.security.remote_lock import lock_generation
     auth = p.prp_auth
+    p.prp_rights.get_prp_secret = lambda call: b'\x01' * 32       # N169: a stored PRP secret (H)
     auth._login_gen = lock_generation()
     auth._login_pw_fp = auth._pw_fingerprint(auth._server_password)
     p.prp_state_manager.set_own('login_ok', True)

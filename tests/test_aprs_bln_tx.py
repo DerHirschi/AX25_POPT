@@ -185,54 +185,107 @@ class TestResetIsReportedA5(unittest.TestCase):
             self.assertIn('aprs_bln_tx', normalize_cfg({'aprs_bln_tx': [dict(good, **bad)]})[1], bad)
 
 
-class TestShimsNotUsedA7(unittest.TestCase):
-    def test_no_module_outside_tests_imports_the_shims(self):
-        """ SPEC_CODE_ABGLEICH_R66 A7: BulletinScheduler, set_cfg and bln_user_* are spec-test shims only """
+class TestShimsInTestsPoint2(unittest.TestCase):
+    """ KOORDINATION>RECHTE-45 point 2 (before: SPEC_CODE_ABGLEICH_R66 A7): the spec-test shims live in
+    tests/aprs_bln_spec_shims.py; the program has none of them and never imports that module """
+    SHIMS = ('BulletinScheduler', 'set_cfg', 'log_bln_user', 'bln_user_start', 'bln_user_stop', 'bln_user_delete',
+             'bln_user_list', '_shim_service', 'normalize', 'build_frame')
+
+    def test_not_in_the_program_module(self):
+        for name in self.SHIMS:
+            with self.subTest(name=name):
+                self.assertFalse(hasattr(tx, name))
+
+    def test_no_program_module_imports_the_shims(self):
         import os
-        import re
         root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-        names = r'BulletinScheduler|set_cfg|bln_user_(start|stop|delete|list)|_shim_service'
-        pat = re.compile(r'aprs_bln_tx\.(' + names + r')\b|from\s+ax25aprs(\.aprs_bln_tx|\s+import\s+aprs_bln_tx)')
         bad = []
         for top, dirs, files in os.walk(root):
             dirs[:] = [d for d in dirs if d not in ('tests', 'data', '.git', '__pycache__', 'venv', '.venv')]
             for name in files:
-                path = os.path.join(top, name)
-                if not name.endswith('.py') or path.endswith(os.path.join('ax25aprs', 'aprs_bln_tx.py')):
+                if not name.endswith('.py'):
                     continue
+                path = os.path.join(top, name)
                 with open(path, encoding='utf-8', errors='replace') as f:
-                    for no, text in enumerate(f, 1):
-                        if pat.search(text) and re.search(names, text):
-                            bad.append(f'{os.path.relpath(path, root)}:{no}')
+                    if 'aprs_bln_spec_shims' in f.read():
+                        bad.append(os.path.relpath(path, root))
         self.assertEqual(bad, [])
 
     def test_the_shim_runs_bln_service(self):
-        """ counter-check: the shim sends through BlnService (one rule set) """
-        from ax25aprs import aprs_bln_core, aprs_bln_tx
-        sched = aprs_bln_tx.BulletinScheduler({'aprs_bln_tx_active': True, 'ais_call': 'MD1XYZ'}, None, lambda: 0.0)
+        """ counter-check: the shims are there for the spec tests and send through BlnService (one rule set) """
+        import aprs_bln_spec_shims as shims
+        from ax25aprs import aprs_bln_core
+        for name in self.SHIMS + ('addressee', 'check_text'):
+            with self.subTest(name=name):
+                self.assertTrue(callable(getattr(shims, name)))
+        sched = shims.BulletinScheduler({'aprs_bln_tx_active': True, 'ais_call': 'MD1XYZ'}, None, lambda: 0.0)
         self.assertIsInstance(sched._svc, aprs_bln_core.BlnService)
+        self.assertIs(shims.check_text, tx.check_text)
 
 
-class TestModuleImportsStdlibOnly(unittest.TestCase):
-    def test_module_level_imports_are_stdlib(self):
-        """ KOORDINATION 26.12.: ratchet for the IMPORT_PURE_NAMES entry of test_ui_port_arch_s2 (N128 7.4): at
-        module level aprs_bln_tx imports only the standard library; a core import belongs into a function """
+class TestFrozenConfigMapping(unittest.TestCase):
+    """ KOORDINATION NIT (R67): a frozen config (MappingProxyType) is read like a dict, not silently replaced by
+    the factory values """
+
+    def test_mapping_proxy(self):
+        from types import MappingProxyType
+        from cfg.schema.aprs_bln import has_old_inet
+        line = {'id': '1', 'group': 'A', 'text': 'Hallo', 'inet': True}
+        raw = {'aprs_bln_tx_active': True, 'aprs_bln_user_tx': True, 'aprs_bln_user_ports': [1],
+               'aprs_bln_tx': [MappingProxyType(dict(line))]}
+        self.assertEqual(tx.normalize_cfg(MappingProxyType(raw)), tx.normalize_cfg(raw))
+        clean, bad = tx.normalize_cfg(MappingProxyType(raw))
+        self.assertTrue(clean['aprs_bln_tx_active'])
+        self.assertEqual(len(clean['aprs_bln_tx']), 1)
+        self.assertEqual(tx.normalize_line(MappingProxyType(dict(line))), tx.normalize_line(line))
+        self.assertIsNotNone(tx.normalize_line(MappingProxyType(dict(line))))
+        self.assertTrue(has_old_inet(MappingProxyType(raw)))
+
+
+class TestRulesInSchemaPoint3(unittest.TestCase):
+    """ KOORDINATION>RECHTE-45 point 3: the pure rules live in cfg/schema/aprs_bln.py (standard library only at
+    module level); aprs_bln_tx and the settings page take them from there, so test_ui_port_arch_s2 needs no
+    IMPORT_PURE_NAMES entry for aprs_bln_tx any more """
+    ROOT = __import__('os').path.dirname(__import__('os').path.dirname(__import__('os').path.abspath(__file__)))
+
+    def _module_imports(self, *rel):
         import ast
         import os
-        import sys
-        path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'ax25aprs', 'aprs_bln_tx.py')
-        with open(path, encoding='utf-8') as f:
+        with open(os.path.join(self.ROOT, *rel), encoding='utf-8') as f:
             tree = ast.parse(f.read())
-        stdlib = getattr(sys, 'stdlib_module_names', None) or {'copy', 'random', 're', 'logging'}
         found = []
         for node in tree.body:                          # module level only, functions may import lazily
             if isinstance(node, ast.Import):
-                found += [a.name.split('.')[0] for a in node.names]
+                found += [a.name for a in node.names]
             elif isinstance(node, ast.ImportFrom):
-                found.append('.' if node.level else node.module.split('.')[0])
-        self.assertTrue(found)
-        self.assertEqual([m for m in found if m not in stdlib], [], found)
+                found.append('.' if node.level else node.module)
+        return found
 
+    def test_schema_module_imports_only_stdlib(self):
+        import sys
+        stdlib = getattr(sys, 'stdlib_module_names', None) or {'copy', 'random', 're', 'logging', 'collections'}
+        found = self._module_imports('cfg', 'schema', 'aprs_bln.py')
+        self.assertTrue(found)
+        self.assertEqual([m for m in found if m.split('.')[0] not in stdlib], [], found)
+
+    def test_one_rule_set(self):
+        from cfg.schema import aprs_bln as rules
+        from ax25aprs import aprs_bln_users
+        for name in ('BlnError', 'parse_id', 'check_text', 'normalize_line', 'normalize_cfg', 'CFG_DEFAULTS',
+                     'TEXT_MAX', 'SYSOP_ACTIVE_MAX', 'tx_path', 'info_field'):
+            with self.subTest(name=name):
+                self.assertIs(getattr(tx, name), getattr(rules, name))
+        self.assertIs(aprs_bln_users.BlnError, rules.BlnError)
+
+    def test_the_page_takes_the_rules_from_the_schema(self):
+        found = self._module_imports('gui', 'aprs', 'guiAPRS_Settings', 'guiAPRS_Settings_BlnTx.py')
+        self.assertIn('cfg.schema.aprs_bln', found)
+        self.assertEqual([m for m in found if m.startswith('ax25aprs')], [])     # counter-check: no core module
+
+    def test_no_area_of_the_settings_tree(self):
+        from cfg import cfg_schema
+        self.assertIn('aprs_bln', cfg_schema.HELPER_MODULES)
+        self.assertNotIn('aprs_bln', cfg_schema._area_names())
 
 if __name__ == '__main__':
     unittest.main()
@@ -240,12 +293,14 @@ if __name__ == '__main__':
 
 class TestPure(unittest.TestCase):
     def test_pure_modules_load_no_core(self):
-        """ aprs_bln_tx and aprs_bln_users: standard library only (and each other), no cfg, no core, no Tk """
+        """ aprs_bln_tx and aprs_bln_users: standard library only (and each other) plus the rules in
+        cfg.schema.aprs_bln (point 3) - no other cfg module, no core, no Tk """
         import subprocess
         import sys
         code = ("import sys; import ax25aprs.aprs_bln_users; "
                 "bad = sorted(m for m in sys.modules if m.split('.')[0] in "
-                "('cfg', 'core', 'tkinter', 'gui', 'ax25', 'cli', 'UserDB', 'fnc')); print(bad)")
+                "('cfg', 'core', 'tkinter', 'gui', 'ax25', 'cli', 'UserDB', 'fnc') "
+                "and m not in ('cfg', 'cfg.schema', 'cfg.schema.aprs_bln')); print(bad)")
         out = subprocess.run([sys.executable, '-c', code], capture_output=True, text=True, timeout=60,
                              cwd=__import__('os').path.dirname(__import__('os').path.dirname(__file__)))
         self.assertEqual(out.stdout.strip(), '[]', out.stderr[-500:])

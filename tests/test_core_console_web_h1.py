@@ -76,8 +76,9 @@ class TestUnits(unittest.TestCase):
         return cw.run_web(cfg, *args, out=self.out.append, login_exists=lambda: login, in_use=lambda h, p: busy, **kw)
 
     def test_areas_match_cfg(self):
-        from cfg.web_cfg import AREAS
-        self.assertEqual(sorted(cw.AREAS), sorted(AREAS))
+        from cfg.web_cfg import ALL_AREAS, GUI_AREA
+        self.assertEqual(sorted(cw.AREAS), sorted(ALL_AREAS))         # R67: the remote GUI listener 'gui' too
+        self.assertEqual(cw.GUI_AREA, GUI_AREA)
 
     def test_on_off_through_setter_and_audited(self):
         cfg = FakeCfg()

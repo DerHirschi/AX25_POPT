@@ -36,7 +36,8 @@ Ohne Bildschirm, PoPT gestoppt (jeder Aufruf erledigt ein Werkzeug und endet):
 ```
 python3 PoPT.py --setup --call MD1NOD --cli NODE --name ... --locator ... --qth ... --lang de \
                 --add-port AXIP,0.0.0.0,10094                     # Port 0
-python3 PoPT.py --set-password MD1NOD --for prp --password-stdin    # gilt auch für den SYS-Login
+python3 PoPT.py --set-password MD1NOD --for prp --password-stdin    # PRP-Login (nur als Hash)
+python3 PoPT.py --set-password MD1NOD --for sys --password-stdin    # SYS-Login (getrennt, N169)
 python3 PoPT.py --add-port KISSTCP,127.0.0.1,10093                  # Port 1: Funk über Dire Wolf
 ```
 Mit GUI: Menüleiste › Einstellungen › Einrichtung & Assistenten … (Port-Assistent u. a.). Als Dienst:

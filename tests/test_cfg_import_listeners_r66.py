@@ -37,7 +37,12 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # and the reason is written here.
 BIND_SITES = {
     'web/server.py': 'web.<area>.enabled never on, host/port/tls_*/behind_proxy/allowed_hosts local',
-    'web/gui_listener.py': 'web.gui (S3.1): the same as every web area (ALL_AREAS)',
+    'web/gui_listener.py': 'web.gui (S3.1): the same as every web area (ALL_AREAS); its settings page writes only '
+                           'with set_web_cfg, has no allow_plain and refuses a network address without TLS '
+                           '(tests/test_gui_remote_gui_settings.py: TestPage.test_switch_on_yes_writes_only_with_'
+                           'set_web_cfg, TestModel.test_no_allow_plain_on_the_page, TestModel.test_network_'
+                           'address_needs_tls_before_saving, TestPage.test_network_without_tls_is_an_error_on_the_'
+                           'page, SECURITY>GUI-29)',
     'cli/converse_tcp.py': 'converse.tcp_listen/host_enabled never on, tcp_bind/tcp_listen_port local',
     'ax25aprs/aprs_server.py': 'aprs_srv on/bind/port/allow local (LOCAL_FIELDS)',
     'bbs/mail_server/pop3_server.py': 'bbs_mail_servers on/bind/port/tls_* local (LOCAL_FIELDS, POP3 and NNTP)',

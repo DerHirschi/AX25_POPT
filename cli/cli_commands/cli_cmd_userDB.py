@@ -262,7 +262,7 @@ class CliCmdUserDB(CliModulBase):
                    f"{self._getTabStr_CLI('cli_name_set')}: {self._user_db_ent.Name}" \
                    "\r"
 
-        logger.error("User-DB Error. cmd_set_name NO ENTRY FOUND !")
+        logger.debug("User-DB: cmd_set_name without an entry (a call the DB does not take)")
         return "\r # USER-DB Error !\r"
 
     # ============================================
@@ -326,7 +326,7 @@ class CliCmdUserDB(CliModulBase):
                    f"{self._getTabStr_CLI('cli_qth_set')}: {self._user_db_ent.QTH}" \
                    "\r"
 
-        logger.error("User-DB Error. cli_qth_set NO ENTRY FOUND !")
+        logger.debug("User-DB: cli_qth_set without an entry (a call the DB does not take)")
         return "\r # USER-DB Error !\r"
 
     # ============================================
@@ -358,7 +358,7 @@ class CliCmdUserDB(CliModulBase):
                    f"{self._getTabStr_CLI('cli_loc_set')}: {self._user_db_ent.LOC}" \
                    "\r"
 
-        logger.error("User-DB Error. cmd_set_loc NO ENTRY FOUND !")
+        logger.debug("User-DB: cmd_set_loc without an entry (a call the DB does not take)")
         return "\r # USER-DB Error !\r"
 
     # ============================================
@@ -382,7 +382,7 @@ class CliCmdUserDB(CliModulBase):
                    f"{self._getTabStr_CLI('cli_zip_set')}: {self._user_db_ent.ZIP}" \
                    "\r"
 
-        logger.error("User-DB Error. cmd_set_zip NO ENTRY FOUND !")
+        logger.debug("User-DB: cmd_set_zip without an entry (a call the DB does not take)")
         return "\r # USER-DB Error !\r"
 
     # ============================================
@@ -406,7 +406,7 @@ class CliCmdUserDB(CliModulBase):
                    f"{self._getTabStr_CLI('cli_prmail_set')}: {self._user_db_ent.PRmail}" \
                    "\r"
 
-        logger.error("User-DB Error. cmd_set_pr_mail NO ENTRY FOUND !")
+        logger.debug("User-DB: cmd_set_pr_mail without an entry (a call the DB does not take)")
         return "\r # USER-DB Error !\r"
 
     # ============================================
@@ -429,7 +429,7 @@ class CliCmdUserDB(CliModulBase):
                    f"{self._getTabStr_CLI('cli_email_set')}: {self._user_db_ent.Email}" \
                    "\r"
 
-        logger.error("User-DB Error. cmd_set_e_mail NO ENTRY FOUND !")
+        logger.debug("User-DB: cmd_set_e_mail without an entry (a call the DB does not take)")
         return "\r # USER-DB Error !\r"
 
     # ============================================
@@ -453,6 +453,6 @@ class CliCmdUserDB(CliModulBase):
                    f"{self._getTabStr_CLI('cli_http_set')}: {self._user_db_ent.HTTP}" \
                    "\r"
 
-        logger.error("User-DB Error. cmd_set_http NO ENTRY FOUND !")
+        logger.debug("User-DB: cmd_set_http without an entry (a call the DB does not take)")
         return "\r # USER-DB Error !\r"
 

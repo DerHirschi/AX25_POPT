@@ -146,6 +146,22 @@ class SlowTakt:
             if entry.owner is owner:
                 entry.owner, entry.done = None, None
 
+    def fail_all(self, text: str):
+        """ the client is gone (KOORDINATION, R67 GUI-2 hunt; the same rule as core LocalClient.close, CORE-120):
+        every query waiting or on its way ends with exactly one done(False, text, None), in the order each owner
+        asked, only to owners that still exist; then the beat is empty and a late job_done finds no waiter """
+        entries = list(self._wait) + list(self._out.values())
+        for job in list(self._out):
+            self._waiters.pop(job, None)
+        self._wait.clear()
+        self._out.clear()
+        for entry in entries:
+            if entry.answer is None:
+                entry.answer = (False, str(text), None)
+        for owner in {id(e.owner): e.owner for e in entries if e.owner is not None}.values():
+            self._deliver(owner)
+        self._order.clear()
+
     def clear(self):
         """ the collector closes: nothing waits any more, no done comes """
         for job in list(self._out):

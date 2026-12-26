@@ -255,6 +255,7 @@ class TestCommands(_Step1):
     def test_login_without_password_fails_with_reason(self):
         self.handshake()
         self.a.prp._rights.get_auth_password = lambda call: ''
+        self.a.prp._rights.get_prp_secret = lambda call: None       # N169: no stored PRP secret
         self.a.prp._rights.get_sys_password = lambda call: ''
         done = self.run_cmd('prp.login')
         self.assertFalse(done['ok'])

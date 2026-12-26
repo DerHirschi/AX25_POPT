@@ -48,9 +48,13 @@ class _TabCase(unittest.TestCase):
             p.start()
             self.addCleanup(p.stop)
         self.error_box = mod.messagebox.showerror
-        # Fern-S2 order 7: the tab saves through the facade (userdb.prp_password_set) on the core's User-DB
+        # Fern-S2 order 7: the tab saves through the facade (N169: userdb.sys_password_set for this field) on the
+        # core's User-DB; the PRP field stays empty here
         from userdb_facade_bench import facade_for
         tab = SimpleNamespace(_current_entry=self.ssid, _pw_var=mock.Mock(), _getTabStr=lambda key: key + ' {}',
+                              _prp_new_var=mock.Mock(get=lambda: ''), _prp_remove=False,
+                              _pw_refused=lambda what, call, error: self.mod.GUI_PRP_Rights._pw_refused(
+                                  self.tab, what, call, error),
                               _user_db_gui=SimpleNamespace(user_db=facade_for(self.db)), winfo_exists=lambda: True)
         self.tab = tab
 
@@ -65,7 +69,7 @@ class _TabCase(unittest.TestCase):
 
 
 class RightsTabPasswordTest(_TabCase):
-    """ A7: load and save of the password through set_prp_password """
+    """ A7 / N169: load and save of the SYS password through set_sys_login_password """
 
     def test_shows_the_password_that_counts(self):
         self.tab._loaded_pw = self._rights().get_auth_password(self.ssid.call_str) or ''
@@ -91,7 +95,7 @@ class RightsTabPasswordTest(_TabCase):
 
     def test_unchanged_writes_nothing(self):
         self.tab._loaded_pw = 'Altes-Passwort-1'
-        with mock.patch('UserDB.rights_manager.PRPRightsManager.set_prp_password') as setter:
+        with mock.patch('UserDB.rights_manager.PRPRightsManager.set_sys_login_password') as setter:
             self._save('Altes-Passwort-1')
         setter.assert_not_called()
         self.db.save_data.assert_not_called()
@@ -128,14 +132,15 @@ class SsidPasswordTest(_TabCase):
         self.assertEqual(self.base.auth_password, 'Neues-Passwort-6')
         self.assertIsNone(self.ssid.auth_password)
         self.assertIsNone(other.auth_password)
-        self._rights().clear_prp_password('MD1ABC')
+        self._rights().clear_sys_login_password('MD1ABC')
         for call in ('MD1ABC', 'MD1ABC-7', 'MD1ABC-9'):
             self.assertIsNone(self._rights().get_auth_password(call), call)    # nothing comes back
 
-    def test_has_prp_password_sees_the_ssid(self):
-        self.assertTrue(self._rights().has_prp_password('MD1ABC'))
-        self._rights().clear_prp_password('MD1ABC-7')
-        self.assertFalse(self._rights().has_prp_password('MD1ABC'))
+    def test_has_sys_password_sees_the_ssid(self):
+        self.assertTrue(self._rights().has_sys_login_password('MD1ABC'))
+        self.assertFalse(self._rights().has_prp_password('MD1ABC'))     # N169: the SYS field is no PRP secret
+        self._rights().clear_sys_login_password('MD1ABC-7')
+        self.assertFalse(self._rights().has_sys_login_password('MD1ABC'))
 
 
 class PasswordAuditTest(_TabCase):
@@ -155,8 +160,8 @@ class PasswordAuditTest(_TabCase):
         self.tab._loaded_pw = 'Altes-Passwort-1'
         self._save('Neues-Passwort-2')
         self._save('')
-        self.assertEqual(self._calls(), [(('rights', 'prp_pw_set'), {'call': 'MD1ABC', 'by': 'gui'}),
-                                         (('rights', 'prp_pw_removed'), {'call': 'MD1ABC', 'by': 'gui'})])
+        self.assertEqual(self._calls(), [(('rights', 'sys_pw_set'), {'call': 'MD1ABC', 'by': 'gui'}),
+                                         (('rights', 'sys_pw_removed'), {'call': 'MD1ABC', 'by': 'gui'})])
 
     def test_refused_is_not_audited(self):
         self.tab._loaded_pw = 'Altes-Passwort-1'
@@ -198,7 +203,8 @@ class LabelAndHelpTest(unittest.TestCase):
         with contextlib.redirect_stdout(out), self.assertRaises(SystemExit), \
                 mock.patch.dict(os.environ, {'COLUMNS': '1000'}):
             PoPT.parse_args(['--help'])
-        self.assertIn('PRP-Admin and SYS login (default; one password until N50)', ' '.join(out.getvalue().split()))
+        self.assertIn('PRP-Admin login (default; stored as a hash), SYS login of the CLI',
+                      ' '.join(out.getvalue().split()))
 
     def test_a5_console_says_it(self):
         import core.console_access as ca
@@ -206,7 +212,7 @@ class LabelAndHelpTest(unittest.TestCase):
         with mock.patch.object(ca, 'read_password', return_value='Langes-Passwort-3'), \
                 mock.patch.object(ca, 'set_password', return_value=''):
             self.assertEqual(ca.run_set_password('MD2XYZ', 'prp', out=lines.append), ca.EXIT_OK)
-            self.assertTrue(any('SYS login' in line for line in lines), lines)
+            self.assertTrue(any('--for sys' in line for line in lines), lines)     # N169: SYS is apart
             lines.clear()
             self.assertEqual(ca.run_set_password('MD2XYZ', 'telnet', out=lines.append), ca.EXIT_OK)
             self.assertFalse(any('SYS login' in line for line in lines), lines)

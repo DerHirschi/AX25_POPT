@@ -168,7 +168,7 @@ class L4StartHint(unittest.TestCase):
         self.assertEqual(self.bbs._l4_hint_check(), ['MD2BBS'])
         msg = self.bbs.send_sysop_msg.call_args[1]['msg']
         self.assertIn('fwd_in_l4', msg)
-        self.assertIn('Forward auch über NET/ROM-L4 annehmen', msg)
+        self.assertIn('Accept the forward over NET/ROM L4 too', msg)          # the label in the station language
         self.assertTrue(self.stored[-1]['fwd_bbs_cfg']['MD2BBS']['l4_hint_sent'])
         self.assertTrue(self.bbs._fwd_cfg['MD2BBS']['l4_hint_sent'])
         self.assertEqual(self.saves, [1])                               # written now, not at exit

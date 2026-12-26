@@ -9,6 +9,7 @@ from types import SimpleNamespace
 
 from prp.prp_remote import PRPremote
 from tests.log_assert import assert_no_logs
+from prp_secret_fake import secret_of     # N169: PRP doubles need get_prp_secret
 
 
 def _remote(conn):
@@ -17,6 +18,7 @@ def _remote(conn):
     r.__dict__.update(_state_manager=SimpleNamespace(get_remote=lambda k: None, pending_states={}),
                       _to_call_str='MD2BBB', no_auto_login_once=False, _connection=conn, uid='MD1AAA:MD2BBB',
                       _rights=SimpleNamespace(get_prp_auto_login=lambda c: True, get_auth_password=lambda c: 'x',
+                                              get_prp_secret=secret_of(lambda c: 'x'),
                                               get_sys_password=lambda c: None),
                       cmd_login_request=lambda password='': sent.append(1) or True)
     return r, sent
@@ -45,12 +47,29 @@ class AutoLoginUnprovenTest(unittest.TestCase):
         self.assertEqual(sent, [])
 
     def test_unproven_call_manual_login_stays(self):
+        """ the main path (N169): a real rights manager with prp_pw_sha256 and no SYS field; the login by hand
+        warns about the unproven call and goes out with the stored H; without the secret nothing goes out """
+        import hashlib
+        from UserDB.rights_manager import PRPRightsManager
+        from prp.prp_auth_handler import stored_prp_hash
+        secret = hashlib.sha256(b'Langes-PRP-Passwort').hexdigest()
+        entry = SimpleNamespace(call_str='MD2BBB', auth_password=None, prp_pw_sha256=secret)
+        udb = SimpleNamespace(get_entry=lambda call, add_new=True: entry if call == 'MD2BBB' else None)
+        rights = PRPRightsManager(SimpleNamespace(userDB=udb))
+        rights.get_sys_password = lambda c: None
         r, _sent = _remote(SimpleNamespace(call_unproven=True))
+        r._rights = rights
+        self.assertEqual(stored_prp_hash(rights, 'MD2BBB'), bytes.fromhex(secret))
         manual = []
         del r.cmd_login_request                       # the real one, as the login button calls it
         r._prp_auth = SimpleNamespace(request_login=lambda password: manual.append(password) or True)
-        self.assertTrue(r.cmd_login_request())
-        self.assertEqual(manual, ['x'])
+        with self.assertLogs(level='WARNING') as cm:
+            self.assertTrue(r.cmd_login_request())
+        self.assertIn('not proven', ''.join(cm.output))
+        self.assertEqual(manual, [None])              # the handler answers with the stored H, no clear text
+        entry.prp_pw_sha256 = None                    # no PRP secret, no SYS field, no sys_pw: no login
+        self.assertFalse(r.cmd_login_request())
+        self.assertEqual(manual, [None])
 
     def test_unknown_proof_counts_as_unproven(self):
         r, sent = _remote(_Broken())

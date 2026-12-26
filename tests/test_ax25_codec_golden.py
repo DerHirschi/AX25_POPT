@@ -10,7 +10,7 @@ import logging
 import unittest
 
 import cli  # noqa: import order (circular imports in PoPT)
-from ax25.ax25Error import AX25DecodingERROR
+from ax25.ax25Error import AX25DecodingERROR, AX25EncodingERROR
 from ax25.ax25_l2.ax25dec_enc import AX25Frame, Call, CByte
 from fnc.ax25_fnc import call_tuple_fm_call_str
 
@@ -185,10 +185,16 @@ class TestEncodeNorm(unittest.TestCase):
 class TestCallsignCharacterization(unittest.TestCase):
     """ Today's behaviour, deviations from AX.25 2.2 included. """
 
-    def test_r1_validate_checks_neither_length_nor_ssid(self):
+    def test_r1_validate_checks_length_and_ssid(self):
+        """ R1 fixed in R67 (CORE-114): 1-6 characters when sending (0-6 received), SSID 0-15 """
         call = Call()
         call.call, call.ssid = 'ABCDEFGHIJ', 99
-        self.assertTrue(call.validate())                         # R1: norm says invalid
+        self.assertFalse(call.validate())
+        call.call, call.ssid = 'MD1ABC', 16
+        self.assertFalse(call.validate())
+        call.call, call.ssid = '', 0
+        self.assertTrue(call.validate())                         # received: empty stays (R2)
+        self.assertFalse(call.validate(sending=True))
 
     def test_r2_empty_call_is_accepted(self):
         conf = decode(DEST + addr('', 0, last=True) + b'\x3f')
@@ -217,17 +223,19 @@ class TestCallsignCharacterization(unittest.TestCase):
             call.call = text
             self.assertEqual(call.validate(), ok, text)
 
-    def test_r6_encoder_neither_cuts_nor_checks(self):
+    def test_r6_encoder_refuses_a_seven_character_call(self):
+        """ R6 fixed in R67 (CORE-114): before, the address was shifted (17 byte frame) """
         frame = AX25Frame(dict(from_call_str='MD2XYZ', to_call_str='MD1ABCD'))
         frame.ctl_byte.SABMcByte()
-        frame.encode_ax25frame()
-        self.assertEqual(len(frame.data_bytes), 8 + 7 + 1)      # R6: 7 char call -> address shifted
+        with self.assertRaises(AX25EncodingERROR):
+            frame.encode_ax25frame()
 
-    def test_r6_ssid_above_15(self):
+    def test_r6_encoder_refuses_ssid_above_15(self):
+        """ R6 fixed in R67: before, bit 4 of SSID 20 was lost (and 99 set the C/H bit) """
         frame = AX25Frame(dict(from_call_str='MD2XYZ-20', to_call_str='MD1ABC'))
         frame.ctl_byte.SABMcByte()
-        frame.encode_ax25frame()
-        self.assertEqual(decode(bytes(frame.data_bytes))['from_call_ssid'], 20 & 0x0F)   # R6: bit 4 lost
+        with self.assertRaises(AX25EncodingERROR):
+            frame.encode_ax25frame()
 
     def test_r7_hyphen_without_number_stays_in_call(self):
         self.assertEqual(call_tuple_fm_call_str('MD1AA-X'), ('MD1AA-X', 0))     # R7

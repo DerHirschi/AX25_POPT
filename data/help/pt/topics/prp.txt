@@ -9,10 +9,12 @@ Para PRP admin, a estação que chama precisa na estação de destino:
 - "Acesso remoto geralmente permitido" ligado lá, nível de direitos admin,
 - uma senha (pelo menos 8 caracteres): base de dados de utilizadores da
   estação de destino, indicativo base da estação que chama, separador
-  "Direitos Remotos", campo "Senha de acesso (para login PRP)" (a mesma
-  que para SYS).
-Do seu lado, o PoPT faz login com o mesmo campo na entrada da estação de
-destino, senão com a sua "Palavra passe do sistema".
+  "Direitos Remotos", quadro "Senhas", campo "PRP" (separada da senha
+  SYS, guardada só como hash; sem GUI:
+  PoPT.py --set-password <call> --for prp).
+Do seu lado, o PoPT faz login com a senha PRP na entrada da estação de
+destino, senão com a sua "Palavra passe do sistema". Este recurso está
+obsoleto (aviso no log) e desaparece em breve: defina lá a senha PRP.
 PRP por UI (sem ligação): Configurações › PRP, separador "PRP por UI".
 Desligado por omissão. A chave de cada par de estações é introduzida à mão,
 igual nas duas estações, e nunca é enviada. Cabeçalho e conteúdo ficam

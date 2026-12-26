@@ -12,6 +12,7 @@ Tk-free (Python >= 3.8).
 """
 from core.ui_port.commands import command
 from core.ui_port.jobs import JobFailed
+from core.ui_port.queries import query
 
 
 def _cfg():
@@ -40,6 +41,15 @@ def _web_apply(core):
     from web.service import apply_web
     if apply_web('ui') is None:
         raise JobFailed('the web service is not running or could not apply the settings (see the log)')
+
+
+@query('web.status', role='admin', local_only=True)
+def _web_status(core):
+    """ GUI>CORE-18: the state of the web areas (web/service.WebService.status(): bbs, sys and, once configured, gui
+    with running, address, sessions, problem, tls, loopback, proxy); None when the web service does not run """
+    from web.service import get_web_service
+    service = get_web_service()
+    return service.status() if service is not None else None
 
 
 @command('dx.set_cfg', role='admin', local_only=True, args={'changes': dict})

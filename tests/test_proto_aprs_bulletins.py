@@ -33,7 +33,7 @@ def _mod(name):
 
 
 store = _mod('ax25aprs.aprs_msg_store')
-tx = _mod('ax25aprs.aprs_bln_tx')
+tx = _mod('aprs_bln_spec_shims')
 cli_bln = _mod('cli.cli_commands.cli_cmd_aprsBln')
 NOT_BUILT = 'ax25aprs/aprs_bln_tx.py not built yet (N128, DEV-Rechte)'
 NO_CLI = 'cli/cli_commands/cli_cmd_aprsBln.py (ABLN/ABTX) not built yet'

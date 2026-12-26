@@ -282,7 +282,7 @@ class RxM3M6(Rx):
                 patch('bbs.bbs_main.log_throttled') as lt, patch('bbs.bbs_main.logger') as lg:
             self.rx(frame())
         lt.assert_called_once()
-        self.assertEqual(lt.call_args[0][2], ('mb_rx', 'MD2BBS'))
+        self.assertEqual(lt.call_args[0][2], ('mb_rx', 1, 'ValueError'))      # port and reason, no call (R67)
         lg.error.assert_not_called()
 
     def test_n2_beacon_values_db_error_logged(self):

@@ -46,8 +46,9 @@ class OffsetLimit(unittest.TestCase):
             c = self.session()
             self.assertEqual(['1_MD1BBS-MD7BOX', '2_MD1BBS-MD7BOX'], c._send_next_time)
         self.bbs.ack_next_fwd_q.reset_mock()
-        with self.assertLogs('BBS', 'ERROR'):
+        with self.assertLogs('BBS', 'WARNING') as cm:     # R67 log levels B4: the partner's doing, a WARNING
             c = self.session()
+        self.assertTrue(any('resume at an offset' in r.getMessage() and r.levelname == 'WARNING' for r in cm.records))
         self.assertEqual(['2_MD1BBS-MD7BOX'], c._send_next_time)        # the other one waits as before
         self.assertEqual([call('1_MD1BBS-MD7BOX', 'EO'), call('2_MD1BBS-MD7BOX', 'SW')],
                          self.bbs.ack_next_fwd_q.call_args_list)

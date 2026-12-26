@@ -67,12 +67,26 @@ class TestCompleteness(unittest.TestCase):
         self.assertEqual(stale, [], f'{kind}: modules for parts that are gone')
 
     def test_menu(self):
-        self.check('menu', menu_actions(), extra_ok=('modules',))      # 'Module …' comes with M3
+        self.check('menu', menu_actions())
 
     def test_windows(self):
         win, sett = window_keys()
         self.check('window', win)
         self.check('settings', sett)
+
+    def test_settings_pages(self):
+        from gui.settings import settings_nav
+        self.check('page', {key for _group, pages in settings_nav.GROUPS for key in pages})
+
+    def test_settings_pages_term(self):
+        """ profile 'term' keeps the pages a terminal needs; the add-on pages go """
+        cfg = gm.make_cfg(gm.PROFILES['term'])
+        off = gm.off_keys('page', cfg)
+        for key in ('general_settings', 'stat_settings', 'port', 'beacon_settings', 'F-Text', 'cfg_transfer_tab'):
+            self.assertNotIn(key, off)
+        for key in ('prp_settings', 'Digipeater', 'web_settings', 'ft_settings', 'GPIO'):
+            self.assertIn(key, off)
+        self.assertEqual(gm.off_keys('page', gm.make_cfg(gm.PROFILES['all'])), frozenset())
 
     def test_side_pages(self):
         from gui.guiMain.frames import side_pages

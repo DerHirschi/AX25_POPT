@@ -56,6 +56,7 @@ class StringTableTest(unittest.TestCase):
         for rel in ('gui/settings/cfg_transfer/tab.py', 'gui/settings/cfg_transfer/model.py',
                     'gui/settings/guiGeneralSettings.py', 'gui/settings/general_model.py',
                     'gui/settings/guiSettingsMain.py', 'gui/settings/guiFTextSettings.py',
+                    'gui/settings/cfg_write.py',     # R67: not saved, no way to the core
                     'gui/settings/ftext_model.py', 'gui/settings/guiRxEchoSettings.py',
                     'gui/settings/rx_echo_model.py', 'gui/settings/guiDigiSettings.py',
                     'gui/settings/digi_model.py', 'gui/settings/gui1WireSettings.py',
@@ -65,10 +66,13 @@ class StringTableTest(unittest.TestCase):
                     'cfg/schema/lookup.py',   # the check rules of the schema (R60 plan 2)
                     'cfg/cfg_fnc.py', 'cfg/cfg_writer.py', 'cfg/popt_config.py',   # notices L3/L4
                     'cfg/logger_config.py',    # monitor note of the log archive at an update (U-4)
-                    'cfg/cfg_migrate.py'):     # notice auto_conn off (U-5)
+                    'cfg/cfg_migrate.py',      # notice auto_conn off (U-5)
+                    'gui/guiMain/core_cfg_area.py'):   # StaleVersion note of the area dialogs (R67)
             with open(os.path.join(ROOT, rel), encoding='utf-8') as f:
                 used |= set(re.findall(r"'(cfg_[a-z0-9_]+)'", f.read()))
         used -= {'cfg_schema', 'cfg_steps_done'}     # config keys in cfg_migrate, no texts
+        # cfg_write: a module name and log keys, no texts
+        used -= {'cfg_mirror', 'cfg_write_no_bus', 'cfg_write_no_core_way', 'cfg_write_timeout'}
         used -= {'cfg_sec_', 'cfg_gen_log_', 'cfg_gen_log_retention_days', 'cfg_gen_log_max_mb', 'cfg_gen_log_files'}
         used |= {model.section_label_key(name) for name in T.SECTIONS}
         from cfg.logger_config import LOG_LIMITS

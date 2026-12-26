@@ -41,7 +41,7 @@ SECRET_KEY = re.compile(r'(^|_)(pass|passwd|password|secret|token|api_?key)($|_)
 MASK = '***'
 
 
-HELPER_MODULES = frozenset(('lookup',))    # modules of cfg/schema that describe no area (R60)
+HELPER_MODULES = frozenset(('lookup', 'aprs_bln'))    # modules of cfg/schema that describe no area (R60; N128 rules)
 
 
 def _area_names() -> tuple:

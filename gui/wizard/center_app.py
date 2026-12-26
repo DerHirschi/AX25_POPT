@@ -17,8 +17,10 @@ from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 import core.wizard.setup_check as setup_check
 from fnc.str_fnc import get_strTab
+from gui.wizard.fonts import heading
 from gui.wizard.icons import ACCENT, draw_icon
 from gui import gui_modules
+from gui.wizard import core_link
 
 WIN_W, WIN_H = 980, 660
 TILE_PIC = 36
@@ -44,6 +46,18 @@ _OPEN = {}
 
 
 def _open_assistant(main_gui, name):
+    """ opens the assistant or settings page of a tile or fix; the tile of a hidden GUI module (the window was
+    built before a module change) gives the module hint (GUI-2 SOLL, R67) """
+    from gui.guiMain.module_hint import modules_cfg
+    if not gui_modules.is_on('wizard', name, modules_cfg()):
+        from gui.guiMain.module_hint import ModuleHint
+        ModuleHint(getattr(main_gui, 'main_win', None), gui_modules.module_of('wizard', name),
+                   on_show=getattr(main_gui, 'apply_modules', None), owner=main_gui)
+        return None
+    return _open_assistant_shown(main_gui, name)
+
+
+def _open_assistant_shown(main_gui, name):
     if name == setup_check.FIX_PORT:
         from gui.wizard.port_app import open_port_wizard
         return open_port_wizard(main_gui)
@@ -71,6 +85,9 @@ def _open_assistant(main_gui, name):
     if name == 'tnn':
         from gui.wizard.tnn_app import open_tnn_wizard
         return open_tnn_wizard(main_gui)
+    if name == 'modules':
+        from gui.wizard.modules_app import open_modules_window
+        return open_modules_window(main_gui)
     if name == setup_check.FIX_SETTINGS:
         manager = getattr(main_gui, 'toplevel_manager', None)
         if manager is not None:
@@ -108,13 +125,21 @@ def shown_assistants(modules_cfg) -> tuple:
 
 class SetupCenter:
 
-    def __init__(self, master, lang=0, check=None, opener=None, on_close=None):
+    def __init__(self, master, lang=0, check=None, opener=None, on_close=None, modules=None, core_missing=None,
+                 core_reset=None):
         """
         check():          [Finding] (default: setup_check.check_popt_cfg)
         opener(name):     opens an assistant / the settings ('port', 'beacon', 'settings')
         on_close():       called once when the window closes
+        modules():        the gui_cfg_modules value (default: the GUI config); the tiles follow it on refresh
+        core_missing():   True when the core did not answer (an assistant could not open): said in the window
+        core_reset():     called before each opener call (only an assistant that asks the core sets it again)
         """
         self._lang = lang
+        self._modules = modules or (lambda: POPT_CFG.get_guiPARM_main_param_by_key('gui_cfg_modules'))
+        self._core_missing = core_missing or (lambda: False)
+        self._core_reset = core_reset or (lambda: None)
+        self._tiles_on = None
         self._check = check or setup_check.check_popt_cfg
         self._opener = opener
         self._on_close = on_close
@@ -125,6 +150,7 @@ class SetupCenter:
             self.win.title(self._t('wz_sc_title'))
             self._center()
             self.win.protocol('WM_DELETE_WINDOW', self.close)
+            self.win.bind('<Destroy>', self._destroyed, add='+')
             self.win.bind('<Escape>', lambda e: self.close())
             self.win.bind('<FocusIn>', self._focus_in)
             try:
@@ -192,20 +218,26 @@ class SetupCenter:
         buttons = ttk.Frame(outer)
         buttons.pack(side='bottom', fill='x', padx=12, pady=10)
         ttk.Button(buttons, text=self._t('wz_btn_close'), command=self.close).pack(side='right')
+        # GUI-2 NIT (R67): an assistant that cannot open because the core does not answer says so here
+        self.no_core = ttk.Label(buttons, text='', foreground='#d9534f')
+        self.no_core.pack(side='right', padx=12)
+        # N131 M3: 'Modules …' as a button (a tenth tile does not fit the window, R66 gap 7)
+        self.btn_modules = ttk.Button(buttons, text=self._t('mod_menu'), command=lambda: self.open('modules'))
+        self.btn_modules.pack(side='left')
         ttk.Separator(outer, orient='horizontal').pack(side='bottom', fill='x')
         head = ttk.Frame(outer)
         head.pack(fill='x', padx=18, pady=(10, 4))
         self._icon(head, 'preview', 48).pack(side='left', padx=(0, 14))
         box = ttk.Frame(head)
         box.pack(side='left', fill='x', expand=True)
-        ttk.Label(box, text=self._t('wz_sc_title'), font=('TkDefaultFont', 14, 'bold')).pack(anchor='w')
+        ttk.Label(box, text=self._t('wz_sc_title'), font=heading(self.win, 14)).pack(anchor='w')
         ttk.Label(box, text=self._t('wz_sc_help'), wraplength=WIN_W - 140, justify='left').pack(anchor='w')
         # check (packed from the bottom before the tiles: it always keeps its room)
         check = ttk.Frame(outer)
         check.pack(side='bottom', fill='x', padx=18)
         line = ttk.Frame(check)
         line.pack(fill='x', pady=(8, 2))
-        ttk.Label(line, text=self._t('wz_sc_check'), font=('TkDefaultFont', 11, 'bold')).pack(side='left')
+        ttk.Label(line, text=self._t('wz_sc_check'), font=heading(self.win, 11)).pack(side='left')
         self.summary = ttk.Label(line, text='')
         self.summary.pack(side='left', padx=12)
         ttk.Button(line, text=self._t('wz_sc_again'), command=self.refresh).pack(side='right')
@@ -228,12 +260,24 @@ class SetupCenter:
         self.detail = ttk.Label(detail, text='', wraplength=WIN_W - 260, justify='left')
         self.detail.pack(side='left', fill='x', expand=True, anchor='w')
         # assistants: tiles, three in a row, in a plain frame (the window does not scroll)
-        ttk.Label(outer, text=self._t('wz_sc_assistants'), font=('TkDefaultFont', 11, 'bold')).pack(
+        ttk.Label(outer, text=self._t('wz_sc_assistants'), font=heading(self.win, 11)).pack(
             anchor='w', padx=18, pady=(6, 2))
-        tiles = ttk.Frame(outer)
-        tiles.pack(fill='both', expand=True, padx=18)
+        self._tiles_frame = ttk.Frame(outer)
+        self._tiles_frame.pack(fill='both', expand=True, padx=18)
         self.tiles = {}
-        shown = shown_assistants(POPT_CFG.get_guiPARM_main_param_by_key('gui_cfg_modules'))
+        self._build_tiles()
+
+    def _build_tiles(self):
+        """ the tiles of the GUI modules shown; built again on refresh when they changed (GUI-2 SOLL, R67) """
+        tiles = self._tiles_frame
+        for child in tiles.winfo_children():
+            child.destroy()
+        for col in range(TILE_COLS):
+            tiles.columnconfigure(col, weight=0, uniform='')
+        self.tiles = {}
+        cfg = self._modules()
+        self._tiles_on = gui_modules.modules_on(cfg)
+        shown = shown_assistants(cfg)
         cols = max(1, min(len(shown), TILE_COLS))
         for i, (name, title_key, help_key, icon) in enumerate(shown):
             col = i % cols
@@ -243,7 +287,7 @@ class SetupCenter:
             tiles.columnconfigure(col, weight=1, uniform='tiles')
             pic = self._icon(tile, icon, TILE_PIC)
             pic.grid(row=0, column=0, rowspan=2, padx=(0, 8), sticky='n')
-            title = ttk.Label(tile, text=self._t(title_key), font=('TkDefaultFont', 10, 'bold'))
+            title = ttk.Label(tile, text=self._t(title_key), font=heading(self.win, 10))
             title.grid(row=0, column=1, sticky='w')
             hint = ttk.Label(tile, text=self._t(help_key), foreground=self._muted(),
                              wraplength=(WIN_W - 60) // cols - TILE_PIC - 34, justify='left')
@@ -256,6 +300,11 @@ class SetupCenter:
     def refresh(self):
         if self._closed:
             return
+        try:
+            if gui_modules.modules_on(self._modules()) != self._tiles_on:
+                self._build_tiles()
+        except tk.TclError as ex:
+            logger.warning(f'Setup center: tiles: {ex}')
         old = self.selected()                   # before the findings are read again
         try:
             self.findings = list(self._check() or [])
@@ -311,15 +360,31 @@ class SetupCenter:
     def open(self, name):
         if self._opener is None:
             return None
+        self._core_reset()
         try:
-            return self._opener(name)
+            out = self._opener(name)
         except Exception as ex:
             logger.error(f'Setup center: open {name}: {ex!r}', exc_info=True)
             return None
+        self._show_core_state(out is None and self._core_missing())
+        return out
+
+    def _show_core_state(self, missing: bool):
+        try:
+            self.no_core.configure(text=self._t('wz_sc_no_core') if missing else '')
+        except tk.TclError:
+            pass
 
     def _focus_in(self, event):
         if event.widget is self.win:
             self.refresh()
+
+    def _destroyed(self, event):
+        """ PRIO 98 (DEV-GUI d70e31db4 pattern): the Toplevel destroyed another way (a helper destroying raw
+        Toplevels, the main window going) - close() as well, else _OPEN kept a dead window and the next open
+        ended in a TclError """
+        if event.widget is self.win and not self._closed:
+            self.close()
 
     def close(self):
         if self._closed:
@@ -354,7 +419,8 @@ def open_setup_center(main_gui):
                           check=lambda: setup_check.check_popt_cfg(beacon_switch=beacon_switch(),
                                                                     uds_partners=uds_partners(main_gui)),
                           opener=lambda name: _open_assistant(main_gui, name),
-                          on_close=lambda: _OPEN.pop('win', None))
+                          on_close=lambda: _OPEN.pop('win', None),
+                          core_missing=core_link.core_missing, core_reset=core_link.reset_core_state)
     except Exception as ex:
         logger.error(f'Setup center: window failed: {ex!r}', exc_info=True)
         return None

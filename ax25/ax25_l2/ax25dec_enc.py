@@ -158,8 +158,14 @@ class Call:
         elif self.call:
             self.call_str = get_call_str(self.call, self.ssid)
         else:
-            logger.error(f'AX.25 encoding: no call set (call={self.call!r}, call_str={self.call_str!r})')
-            raise AX25EncodingERROR()
+            # CORE-114: no ERROR here - a heard foreign frame (empty sender, digi) gets here with every frame; the
+            # catcher logs throttled (foreign) or as an error (own frame)
+            logger.debug(f'AX.25 encoding: no call set (call={self.call!r}, call_str={self.call_str!r})')
+            raise AX25EncodingERROR(reason='no call set')
+        if not isinstance(self.call, str) or not self.validate(sending=True):
+            # before the bytes are built: a bad SSID (-1, '5', None) raised ValueError/TypeError below (CORE-114)
+            logger.debug(f'AX.25 encoding: call not sendable (call={self.call!r}, ssid={self.ssid!r})')
+            raise AX25EncodingERROR(reason='call not sendable')
         out = ''
         # Address
         ascii_str = "{:<6}".format(self.call.upper())
@@ -176,26 +182,20 @@ class Call:
         out += format_hex2bin(ssid_in)
         self.hex_str = out.encode()
 
-    def validate(self):
-        """
-        :return: bool
-        """
-        if 2 > len(self.call) > 6:    # Calls like CQ or ID
-            # print(f'Call validator: Call length - {self.call}')
-            logger.debug(f'Call validator: call length - {self.call}')
+    def validate(self, sending: bool = False) -> bool:
+        """ Call 1-6 characters when sending (0-6 when receiving: an empty or a short address of a foreign station
+        stays in the monitor), SSID a whole number 0-15, upper case letters and digits only.
+        CORE-114: before, the chained compares '2 > len > 6' and '0 > ssid > 15' were never true - a 7 character
+        call went out as a shifted 17 byte frame, SSID 16 or 99 overflowed into the R/C bits. """
+        low = 1 if sending else 0
+        if not low <= len(self.call) <= 6:
+            logger.debug(f'Call validator: call length - {self.call!r}')
             return False
-        """
-        if not self.call.isascii():
-            logger.error('Call validator: Call.isascii()')
-            return False
-        """
-        if 0 > self.ssid > 15:
-            # print(f'Call validator: SSID - {self.ssid}')
-            logger.debug(f'Call validator: SSID - {self.ssid}')
+        if isinstance(self.ssid, bool) or not isinstance(self.ssid, int) or not 0 <= self.ssid <= 15:
+            logger.debug(f'Call validator: SSID - {self.ssid!r}')
             return False
         for c in self.call:
             if not any((c.isupper(), c.isdigit())):
-                # print(f'Call validator: CAll-Format - {self.call} -')
                 logger.debug(f'Call validator: call format - {self.call!r}')
                 return False
         return True
@@ -1035,11 +1035,11 @@ class AX25Frame:
         try:
             self.to_call.enc_call()
         except AX25EncodingERROR:
-            raise AX25EncodingERROR()
+            raise
         try:
             self.from_call.enc_call()
         except AX25EncodingERROR:
-            raise AX25EncodingERROR()
+            raise
 
         self.data_bytes += self.to_call.hex_str
         self.data_bytes += self.from_call.hex_str
@@ -1052,7 +1052,7 @@ class AX25Frame:
             try:
                 station.enc_call()
             except AX25EncodingERROR:
-                raise AX25EncodingERROR()
+                raise
             self.data_bytes += station.hex_str
         self._digi_set_h_bits()
         # C Byte
@@ -1085,10 +1085,10 @@ class AX25Frame:
                 payload = self.frmr_raw
             self.data_len = len(payload)
             self.data_bytes += payload
-        if not self._validate():
-            logger.error(f'AX.25 encoding: frame invalid: {self._validate_err} '
+        if not self._validate(sending=True):
+            logger.debug(f'AX.25 encoding: frame invalid: {self._validate_err} '
                          f'({self.from_call.call_str}>{self.to_call.call_str})')
-            raise AX25EncodingERROR
+            raise AX25EncodingERROR(self, reason='frame invalid')
         # Build address UID
         self._build_uid(dec=False)
         # NET/ROM content of own frames for the monitor (TX was shown as <BIN> before)
@@ -1097,9 +1097,9 @@ class AX25Frame:
         # Replace Kiss Flags with Kiss ESC ( C0 > DB DC )
         # self.hexstr = arschloch_kiss_frame(self.hexstr)
 
-    def _validate(self):
+    def _validate(self, sending: bool = False):
         """
-        :return: bool
+        :return: bool (sending: the calls by the rules for our own frames, Call.validate)
         """
         # the reason is kept in self._validate_err; decode/encode log or raise it once
         self._validate_err = ''
@@ -1107,14 +1107,14 @@ class AX25Frame:
             # before: '256 < len < 15', never true (TNC finding A2): any length went out and came in
             self._validate_err = f'length {len(self.data_bytes)}'
             return False
-        if not self.from_call.validate():
+        if not self.from_call.validate(sending):
             self._validate_err = 'from call'
             return False
-        if not self.to_call.validate():
+        if not self.to_call.validate(sending):
             self._validate_err = 'to call'
             return False
         for ca in self.via_calls:
-            if not ca.validate():
+            if not ca.validate(sending):
                 self._validate_err = 'via call'
                 return False
         if not self.ctl_byte.validate_c():

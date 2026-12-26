@@ -34,7 +34,7 @@ class TestFacadeSource(unittest.TestCase):
     def setUp(self):
         self.state = _core_state()
         self.ui = FakeUiClient(queries={'schema.state': lambda: dict(self.state)})
-        self.source = src.FacadeSource(self.ui, cfg=None)
+        self.source = src.FacadeSource(self.ui)
 
     def test_same_picture_as_the_core_collect(self):
         inp = self.source()

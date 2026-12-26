@@ -138,8 +138,10 @@ class TestFacade(unittest.TestCase):
         self.assertEqual(set(wizard_ui_port.BUILD_ARGS), windows)
 
     def test_window_does_not_open_without_config(self):
+        from cfg import log_helpers
         from gui.wizard import core_link
-        with self.assertLogs('PoPT', 'ERROR'):
+        # R67 (GUI-2 reading): a closed core is a throttled WARNING, no ERROR (tests/test_wizard_center_r67)
+        with self.assertLogs('PoPT', 'WARNING'), mock.patch.object(log_helpers, '_THROTTLE', log_helpers.Throttle()):
             self.assertIsNone(core_link.build_args(None, 'port'))
 
     def test_access_info_from_the_core(self):

@@ -71,14 +71,15 @@ class Root:
 def login(password):
     # server = the headless station MD2XYZ (password from its UserDB); client = the remote admin
     srv_root = Root('S', 'MD2XYZ', RIGHTS)
-    cli_root = Root('C', 'MD2XYZ', SimpleNamespace(get_auth_password=lambda call: None))
+    cli_root = Root('C', 'MD2XYZ', SimpleNamespace(get_auth_password=lambda call: None,
+                                                   get_prp_secret=lambda call: None))     # N169: no own secret
     server, client = PRPAuthHandler(srv_root), PRPAuthHandler(cli_root)
     srv_root.peer, cli_root.peer = client, server
     client.request_login(password)
     return bool(srv_root.own.get('login_ok')), bool(cli_root.remote.get('login_ok'))
 
 
-stored = RIGHTS.get_auth_password('MD2XYZ-7')
+stored = RIGHTS.get_prp_secret('MD2XYZ-7')        # N169: the PRP secret (H), not the SYS field
 result = {'stored': bool(stored), 'good': login(sys.argv[1]), 'bad': login(sys.argv[1] + 'x')}
 print('RESULT=' + json.dumps(result))
 '''

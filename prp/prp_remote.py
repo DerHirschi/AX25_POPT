@@ -7,7 +7,7 @@ import logging
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 from .prp_admin.prpAdmin_handler import PRPAdminHandler
-from .prp_auth_handler import PRPAuthHandler
+from .prp_auth_handler import PRPAuthHandler, stored_prp_hash
 from .prp_cli_stream_handler import PRPCLIStreamHandler
 from .prp_const import PRP_OPT_21, PRP_OPT_LOGIN_RESP, PRP_OPT_LOGOUT, PRP_OPT_STATE_UPDATE, \
     PRP_OPT_ESC_CLI, PRP_RM_RESP_LOGOUT, PRP_RM_RESP_LOGIN, PRP_TX_META_OPT_IDS, PRP_FLAG
@@ -295,9 +295,22 @@ class PRPremote:
                 if isinstance(own, dict) and own.get(key) is True:
                     own[key] = False
 
+    def _auth_task(self):
+        """ our own login request ends after its time limit (prp_auth_handler.LOGIN_WAIT_S) """
+        auth = getattr(self, '_prp_auth', None)
+        task = getattr(auth, 'task', None)
+        if not callable(task):
+            return
+        try:
+            task()
+        except Exception as ex:     # never stop the PRP tasker; the login then ends with the next ACK/NACK
+            log_throttled(logger, logging.WARNING, ('prp_auth_task', self._uid),
+                          f"PRP [{self._uid}]: login time limit check failed: {ex!r}")
+
     def _tasker(self):
         self._handshake.tasker()
         self._recheck_rights()
+        self._auth_task()
         self._remote_monitor.task()
         self._log_stream.task()
         self._userdb_sync.task()
@@ -533,21 +546,34 @@ class PRPremote:
         if not self.is_handshake:
             logger.warning("PRP Auth: Login-Request ohne Handshake")
             return False
-        if not password:
-            # Server prueft auth_password (PRP-Login), nicht sys_pw.
-            password = self._rights.get_auth_password(self._to_call_str)
-        if not password:
+        # N169: without a typed password the stored PRP secret (H only) - the auth handler answers with it
+        use_secret = not password and stored_prp_hash(self._rights, self._to_call_str) is not None
+        if not password and not use_secret:
             password = self._rights.get_sys_password(self._to_call_str)
-        if not password:
+            if password:
+                # SECURITY>PRP-62 SOLL 2 (KOORDINATION>PRP-68, R67): the SYS password of the peer (sys_pw) as the
+                # PRP secret is still taken, with this warning; R68 drops it (the peer could guess sys_pw offline)
+                log_throttled(logger, logging.WARNING, ('prp_login_sys_pw', self._to_call_str),
+                              f"PRP Auth: PRP login to {self._to_call_str} with the SYS password - please set a PRP "
+                              f"password (--set-password {self._to_call_str} --for prp)")
+        if not password and not use_secret:
             logger.warning(f"PRP Auth: Kein Login-Passwort fuer {self._to_call_str}")
             return False
-        return bool(self._prp_auth.request_login(password))
+        if self._call_unproven():
+            # SECURITY>PRP-61 KANN 2: auto_login never gets here on such a link, so this is the user's own
+            # login - it stays possible, but the user should know whom the login response goes to
+            logger.warning(f"PRP Auth: login to {self._to_call_str} by hand, its call is only claimed on this "
+                           f"link, not proven - UID: {getattr(self, 'uid', '-')}")
+        return bool(self._prp_auth.request_login(None if use_secret else password))
 
     def _call_unproven(self) -> bool:
         """ the peer's call is only claimed on this link (core.routing.local_link.call_unproven, fail closed) """
         try:
             from core.routing.local_link import call_unproven
-            return call_unproven(getattr(self, '_connection', None)) is not False
+            conn = getattr(self, '_connection', None)
+            if conn is None:        # SECURITY>PRP-60 KANN 1: no connection, nothing proven
+                return True
+            return call_unproven(conn) is not False
         except Exception as ex:     # fail closed (B-0318): unknown = unproven
             log_throttled(logger, logging.ERROR, ('prp_call_unproven', type(ex).__name__),
                           f"PRP Auth: call proof unknown, no auto login: {ex!r}")
@@ -564,7 +590,13 @@ class PRPremote:
             return False
         # R66 bug hunt: our login there (remote login_ok), not the peer's login here (own login_ok): a peer
         # that logged in here first must not keep us from logging in there
-        if self._state_manager.get_remote('login_ok'):
+        try:
+            logged_in = self._state_manager.get_remote('login_ok')
+        except Exception as ex:     # fail closed (SECURITY>PRP-59 KANN): unknown state = no auto login, quietly
+            log_throttled(logger, logging.ERROR, ('prp_auto_login_state', getattr(self, '_uid', '-')),
+                          f"PRP Auth: login state unreadable, no auto login: {ex!r}")
+            return False
+        if logged_in:
             return False
         if not self._rights.get_prp_auto_login(self._to_call_str):
             return False
@@ -578,7 +610,7 @@ class PRPremote:
             return False
         if PRP_OPT_LOGIN_RESP in self._state_manager.pending_states:
             return False
-        if not (self._rights.get_auth_password(self._to_call_str) or
+        if not (stored_prp_hash(self._rights, self._to_call_str) or
                 self._rights.get_sys_password(self._to_call_str)):
             logger.warning(f"PRP Auth: Auto-Login ohne Passwort fuer {self._to_call_str}")
             return False

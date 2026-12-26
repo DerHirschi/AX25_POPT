@@ -30,6 +30,7 @@ from gui.settings.guiRxEchoSettings import RxEchoSettings
 from gui.settings.guiMonColorSettings import MonColorSettings
 from gui.settings.guiStationSettings import StationSettingsWin
 from gui.settings.guiWebSettings import WebSettings
+from gui.settings.guiRemoteGuiSettings import RemoteGuiSettings
 from gui.settings.guiNotifySettings import NotifySettings
 from gui.settings.guiPrinterSettings import PrinterSettings
 from gui.settings.guiFTSettings import FTSettings
@@ -41,6 +42,18 @@ from gui.settings import settings_nav
 # the page shown last, kept over a restart (KOORDINATION 22.12.; window state, DEV-Config)
 PAGE_KEY = 'gui_parm_settings_page'
 
+
+
+def shown_pages(pages: dict) -> dict:
+    """ N131 M2: the pages of the GUI modules shown, in their order (fail open: no table, every page) """
+    try:
+        from gui import gui_modules
+        from gui.guiMain.module_hint import modules_cfg
+        off = gui_modules.off_keys('page', modules_cfg())
+    except Exception as ex:          # a broken config never loses a page
+        logger.warning(f'Settings: module filter: {ex!r}')
+        return dict(pages)
+    return {key: page for key, page in pages.items() if key not in off}
 
 class SettingsMain(tk.Toplevel):
 
@@ -87,6 +100,7 @@ class SettingsMain(tk.Toplevel):
             'converse_settings' : ConverseSettings,    # DEV-Converse, host links (PRIO 9)
             'cfg_monc_tab'      : MonColorSettings,     # DEV-GUI G6b
             'web_settings'      : WebSettings,          # DEV-GUI, PRIO 21 (B-0155), local only
+            'remote_gui_settings': RemoteGuiSettings,   # DEV-GUI, remote GUI listener (S3.1), local only
             'notify_settings'   : NotifySettings,       # DEV-Plan-Headless E5 (B-0304), local only
             'ft_settings'       : FTSettings,           # DEV-FileTransfer S6, local only
             'printer_settings'  : PrinterSettings,      # DEV-TNC R40 (dot matrix printer), local only
@@ -105,6 +119,9 @@ class SettingsMain(tk.Toplevel):
                 'GPIO'          : GPIOSettings
             })
 
+        # N131 M2: no pages of hidden GUI modules (gui/gui_modules.OWNER['page']); show_tab() then says False
+        self._all_pages = dict(self._win_tab)
+        self._win_tab = shown_pages(self._all_pages)
         ###############################################################
 
         ###########################################
@@ -148,6 +165,61 @@ class SettingsMain(tk.Toplevel):
         self._add_pages()
         if ind is not None:
             self._tabControl.select(ind)
+
+    def apply_modules(self) -> bool:
+        """ N131 M3 (GUI-2 NIT 186): the GUI modules changed while the window is open - the pages follow at once.
+        A page that goes with unsaved input stays until Save, OK or Cancel (GUI-2 SOLL, KOORDINATION>PLAN-WIZARD-31),
+        the monitor says so once; an unchanged page that goes and was the one shown gets the module hint. -> changed? """
+        shown = shown_pages(self._all_pages)
+        kept = set(self.__dict__.setdefault('_kept_pages', set()))
+        for name in [n for n in self._win_tab if n not in shown]:
+            if self._page_changed(name):
+                if name not in kept:
+                    self._root_win.sysMsg_to_monitor(get_strTab('mod_page_kept', self._lang).format(
+                        get_strTab(name, self._lang).strip()))
+                kept.add(name)
+            else:
+                kept.discard(name)
+        kept &= set(self._all_pages) - set(shown)
+        self._kept_pages = kept
+        new = {n: f for n, f in self._all_pages.items() if n in shown or n in kept}
+        if list(new) == list(self._win_tab):
+            return False
+        try:
+            current = self._tabControl.select()
+        except tk.TclError:
+            current = ''
+        for name in [n for n in self._win_tab if n not in new]:
+            page = self._tab_list.pop(name, None)
+            if page is not None and hasattr(page, 'destroy_win'):
+                page.destroy_win()
+            self._tabControl.remove(name)
+        for name, frame in new.items():
+            if name not in self._win_tab:
+                self._tabControl.add_page(name, frame, self, get_strTab(str_key=name, lang_index=self._lang))
+        self._win_tab = new
+        self._tabControl.fill()
+        if current and current not in new:
+            self._tabControl.select(self._tabControl.names()[0])
+            self._page_gone_hint(current)
+        return True
+
+    def _page_changed(self, name: str) -> bool:
+        check = getattr(self._tab_list.get(name), 'has_changes', None)
+        try:
+            return bool(callable(check) and check())
+        except Exception as ex:                 # cannot tell: keep it, losing input is worse
+            logger.warning(f'Settings: has_changes of {name}: {ex!r}')
+            return True
+
+    def _page_gone_hint(self, page: str):
+        from gui import gui_modules
+        from gui.guiMain.module_hint import ModuleHint
+        try:
+            ModuleHint(self, gui_modules.module_of('page', page), owner=self._root_win,
+                       on_show=getattr(self._root_win, 'apply_modules', None))
+        except tk.TclError as ex:
+            logger.warning(f'Settings: module hint: {ex}')
 
     def _add_pages(self):
         for strTab_name, frame in self._win_tab.items():
@@ -273,6 +345,8 @@ class SettingsMain(tk.Toplevel):
             self._show_error_tab(error_tab)
             return False
         self._root_win.sysMsg_to_monitor(lob_gen(self._lang))
+        if getattr(self, '_kept_pages', None):
+            self.apply_modules()                # saved: pages of hidden modules kept for their input may go now
         return True
 
     def _abort_btn(self):

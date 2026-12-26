@@ -258,11 +258,14 @@ class TestFrames(unittest.TestCase):
             self.assertEqual(_xid_intended(_decode(legacy, raw), dec_b), dec_b, raw.hex())
 
     def test_via_calls_fm_str(self):
-        for text in ('', 'MD1ABC', 'md1abc md2def-3', 'MD1ABC  MD2DEF\r\n', 'MD1ABCDEFG', 'MD1-X'):
+        conv = (lambda r: r if r is False else [(c.call_str, bytes(c.hex_str)) for c in r])
+        for text in ('', 'MD1ABC', 'md1abc md2def-3', 'MD1ABC  MD2DEF\r\n'):
             a = legacy.via_calls_fm_str(text)
             b = live.via_calls_fm_str(text)
-            conv = (lambda r: r if r is False else [(c.call_str, bytes(c.hex_str)) for c in r])
             self.assertEqual(conv(a), conv(b), text)
+        # R67 (CORE-114): a call the port cannot send is refused now; the legacy code gave broken address octets
+        for text in ('MD1ABCDEFG', 'MD1-X', 'MD1ABC MD2DEF-16'):
+            self.assertIs(live.via_calls_fm_str(text), False, text)
 
 
 if __name__ == '__main__':

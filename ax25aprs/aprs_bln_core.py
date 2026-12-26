@@ -20,7 +20,7 @@ from cfg.log_helpers import log_throttled, safe_text
 from cfg.logger_config import logger
 from ax25aprs import aprs_bln_users as users
 from ax25aprs.aprs_bln_tx import (BlnError, BlnScheduler, INET_PORT_IDS, SYSOP_ACTIVE_MAX, has_old_inet, info_field,
-                                  normalize_cfg, normalize_line, parse_id, tx_path)
+                                  START_HOLD_S, normalize_cfg, normalize_line, parse_id, tx_path)
 
 STATE_KEY = 'aprs_bln_tx_state'
 APRS_SW_ID = 'APZPOP'
@@ -64,7 +64,7 @@ def _log_event(why: str, line: dict, conn_typ: str = '', port=''):
 class BlnService:
     def __init__(self, station, clock=time.time, mono=time.monotonic, cfg_obj=None, locked=None, runtime=None,
                  path_of=None):
-        """ cfg_obj, locked, runtime (get, put), path_of: only for the spec-test shims in aprs_bln_tx; the station
+        """ cfg_obj, locked, runtime (get, put), path_of: only for the spec-test shims in tests/; the station
         passes none of them (POPT_CFG, the remote lock, aprs_runtime, msg_default_path) """
         self._station = station
         self._cfg_obj, self._locked_fn, self._runtime, self._path_of = cfg_obj, locked, runtime, path_of
@@ -221,9 +221,11 @@ class BlnService:
         self._load()
         now, mono = self._clock(), self._mono()
         cfg = self.cfg()
-        changed = bool(users.sweep(self._state, now))
+        events = users.sweep(self._state, now)
         stopped = users.drop_port(self._state, cfg['aprs_bln_user_ports'], now)
-        changed = changed or bool(stopped)
+        for why, line in events + [('stop no port', line) for line in stopped]:
+            _log_event(why, line)           # 8 (A13): expiry, removal after 24 h and a stop by the port list
+        changed = bool(events) or bool(stopped)
         running = cfg['aprs_bln_tx_active'] and self._beacon_on()
         user_ok = running and cfg['aprs_bln_user_tx'] and not self._locked()
         lines = self._lines(cfg, now, user_ok)
@@ -336,6 +338,15 @@ class BlnService:
             _log_event(status, line, conn_typ)
             return status, dict(line)
 
+    def first_frame_at(self) -> float:
+        """ epoch of the first frame of a line started now (6.2, A10); user lines that come back after the remote
+        lock or user TX off are spread again after the start hold (A6) """
+        with self._lock:
+            now, mono = self._clock(), self._mono()
+            if self._running and self._user_ok is False:
+                return now + START_HOLD_S
+            return self._sched.first_at(now, mono) if self._running else now + START_HOLD_S
+
     def user_stop(self, call, bid, group, proven: bool, conn_typ=''):
         try:
             return self._user_stop(call, bid, group, proven, conn_typ)
@@ -370,6 +381,21 @@ class BlnService:
             self._store()
             _log_event('delete', line, conn_typ)
             return dict(line)
+
+    def is_user_line(self, call, bln_id) -> bool:
+        """ 5 (A12): source call + bulletin id ('BLN3', 'BLN2CLUB') is a user line of this station, active or stopped.
+        Only the base call counts: a user line goes out under it, never with an SSID. """
+        call = str(call or '').strip().upper()
+        if not call or call != users.base_call(call):
+            return False
+        text = str(bln_id or '').strip().upper()
+        text = text[3:] if text.startswith('BLN') else text
+        try:
+            with self._lock:
+                self._load()
+                return users.find(self._state, call, text[:1], text[1:].strip()) is not None
+        except Exception:           # noqa: BLE001 - unknown: not own (the frame is taken as a foreign one)
+            return False
 
     def user_list(self, call) -> list:
         with self._lock:

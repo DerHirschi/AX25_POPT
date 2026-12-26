@@ -4,7 +4,7 @@
     - switches of 7.1: master switch 'aprs_bln_tx_active' (asks before it is switched on: it sends on air),
       user lines 'aprs_bln_user_tx', the RF ports for users, allow and block list (base calls)
     - the sysop lines 'aprs_bln_tx': id, group, text (counter up to 67), ports, interval, lifetime, active;
-      every line is checked like aprs.bln_tx_set (aprs_bln_tx.normalize_line strict): a refused line is not taken
+      every line is checked like aprs.bln_tx_set (cfg.schema.aprs_bln.normalize_line strict): a refused line is not taken
     - the user lines of the core (aprs.bln_tx_list) with "Stop" and "Delete" (aprs.bln_tx_stop / _delete)
 
     No scroll bar, no sub-tab (KOORDINATION 26.12.): 10 sysop lines at most, the user list shows 4 rows and
@@ -16,7 +16,7 @@ import tkinter as tk
 from collections.abc import Mapping
 from tkinter import messagebox, ttk
 
-from ax25aprs.aprs_bln_tx import (BlnError, CFG_DEFAULTS, SYSOP_ACTIVE_MAX, TEXT_MAX, _call_list, normalize_line,
+from cfg.schema.aprs_bln import (BlnError, CFG_DEFAULTS, SYSOP_ACTIVE_MAX, TEXT_MAX, _call_list, normalize_line,
                                   parse_id, sysop_limits)
 from cfg.log_helpers import safe_text
 from cfg.logger_config import logger

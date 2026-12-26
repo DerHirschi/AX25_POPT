@@ -609,12 +609,18 @@ class TestCollector(unittest.TestCase):
         collector = Collector()
         self.addCleanup(collector.stop)
         hits = []
-        bad = SimpleNamespace(collect=lambda: 1 / 0, client_id='bad')
+        tried = []
+        bad = SimpleNamespace(collect=lambda: tried.append(1) or 1 / 0, client_id='bad')
         good = SimpleNamespace(collect=lambda: hits.append(1), client_id='good')
         collector.add(bad)
         collector.add(good)
-        time.sleep(0.15)
-        self.assertTrue(hits)
+        # wait for the thread's rounds, not a fixed time (R67 flake under load, Testwache): the good stream must
+        # be collected again after the broken one failed in a later round too
+        deadline = time.monotonic() + 10
+        while (len(tried) < 2 or len(hits) < 2) and time.monotonic() < deadline:
+            time.sleep(0.01)
+        self.assertGreaterEqual(len(tried), 2, 'the broken stream is tried in every round')
+        self.assertGreaterEqual(len(hits), 2, 'the good one is collected in every round, after the broken one')
 
     def test_stream_needs_a_registered_client(self):
         core = fake_core()

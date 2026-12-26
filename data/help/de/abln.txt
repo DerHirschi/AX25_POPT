@@ -6,3 +6,5 @@ Das Bulletin-Brett dieser Station, neueste zuerst, 20 Zeilen (n: 1-100).
 G <gruppe>: nur Gruppen-Bulletins dieser Gruppe. A: nur Ankündigungen.
 <call>: nur Zeilen dieses Rufs (jede SSID). MY: deine eigenen Zeilen
 (geprüftes Rufzeichen). Lesen ändert keine Gelesen-Marke der Station.
+Gezeigt werden nur die Gruppen, die diese Station will; G <gruppe> zeigt
+diese Gruppe in jedem Fall.

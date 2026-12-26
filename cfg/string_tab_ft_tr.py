@@ -1792,6 +1792,17 @@ _TR_FT = {
         'замало місця',
         'espacio insuficiente',
     ),
+    'ft_rsn_link_unstarted': (
+        'verbinding beëindigd vóór de start',
+        'liaison terminée avant le début',
+        'spojení ukončeno před začátkem',
+        'połączenie zakończone przed startem',
+        'ligação terminada antes do início',
+        "collegamento terminato prima dell'avvio",
+        'связь завершена до начала',
+        'звʼязок завершено до початку',
+        'enlace terminado antes del inicio',
+    ),
     'ft_rsn_store': (
         'kan bestand niet opslaan',
         "impossible d'enregistrer le fichier",

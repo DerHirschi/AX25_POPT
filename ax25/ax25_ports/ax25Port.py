@@ -790,7 +790,10 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
                 if not frame.digi_check_and_encode(call=new_vias[index], h_bit_enc=True):
                     continue
             except AX25EncodingERROR as ex:
-                logger.warning(self._logTag + f"UI gateway: encoding failed: {ex}")
+                # a heard foreign frame: throttled per port and cause (CORE-114, no line per frame)
+                reason = getattr(ex, 'reason', '') or 'encoding'      # fixed text only, never the payload
+                log_throttled(logger, logging.WARNING, ('ui_gw_enc', self.port_id, reason),
+                              self._logTag + f"UI gateway: not passed on: {reason}")
                 return True
             target.add_frame_to_digiBuff(frame)     # repeated for others: digi traffic of port n
             sent += 1
@@ -1791,7 +1794,7 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
             self._mh_input(ax25frame_conf, tx=False)
             if hasattr(self._mcast_server, 'mcast_update_member_ip'):
                 self._mcast_server.mcast_update_member_ip(ax25frame=ax25frame)
-            self.rx_handler(ax25frame)
+            self._rx_guarded(self.rx_handler, ax25frame, 'rx')
             if hasattr(self._mcast_server, 'mcast_rx'):
                 self._mcast_server.mcast_rx(ax25frame=ax25frame)
         if getattr(ax25frame, 'group_rx', RX_NEW) == RX_NEW:
@@ -1799,7 +1802,20 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
             own_calls = get_security().own_calls    # O1: own call from a foreign path? (DEV-Security)
             if own_calls.on:
                 own_calls.rx(ax25frame, self.port_id, self.port_typ)
-            self._rx_echo(ax25_frame=ax25frame)
+            self._rx_guarded(lambda f: self._rx_echo(ax25_frame=f), ax25frame, 'echo')
+
+    def _rx_guarded(self, handler, ax25frame, where: str):
+        """ CORE-114 MUSS: a heard frame that cannot be encoded again (digi, RX echo, gateway: a call we never
+        send, e.g. an empty sender) is dropped there - one throttled WARNING per port, place and cause with a
+        count; never a port loop error. Before, a stream of such frames could close the port (LOOP_ERROR_MAX). """
+        try:
+            handler(ax25frame)
+        except AX25EncodingERROR as ex:
+            self.rx_enc_drops = getattr(self, 'rx_enc_drops', 0) + 1
+            reason = getattr(ex, 'reason', '') or 'encoding'
+            log_throttled(logger, logging.WARNING, ('rx_enc_drop', self.port_id, where, reason),
+                          f"{log_ctx(self.port_id, self.portname)} heard frame {where} not passed on, "
+                          f"{reason} ({self.rx_enc_drops} dropped so far)")
 
     def _axip_rx_seen(self, ax25frame):
         """ PRIO 44: AXIP port notes sender call and UDP source address (axip_watch); other ports: nothing """
@@ -1858,7 +1874,7 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
         """ Primary: L2 processing of the frames other members received """
         queue = self._group_rx_queue
         while queue:
-            self.rx_handler(queue.popleft())
+            self._rx_guarded(self.rx_handler, queue.popleft(), 'group')     # CORE-114 as the RX path
 
     ###################################################
     # TX Stuff
@@ -2506,7 +2522,35 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
         for conn_uid in list(self.connections.keys()):
             if conn == self.connections[conn_uid]:
                 del self.connections[conn_uid]
+                self._courtesy_keep(conn)
                 return
+
+    # RNR courtesy counters per port (AX25_RNR_HOEFLICHKEIT 7): the sum of the links that left plus the live ones
+    def _courtesy_keep(self, conn):
+        stats = _courtesy_of(conn)
+        if not stats:
+            return
+        totals = self.__dict__.setdefault('_courtesy_ended', dict(time_s=0.0, starts=0, max_ends=0, links=0))
+        totals['time_s'] = round(totals['time_s'] + float(stats.get('time_s', 0.0)), 1)
+        totals['starts'] += int(stats.get('starts', 0))
+        totals['max_ends'] += int(stats.get('max_ends', 0))
+        totals['links'] += 1
+
+    def courtesy_totals(self) -> dict:
+        """ since the port started: time_s in courtesy RNR, starts, max_ends (upper limit), links (that ever held a
+            peer), holding (links holding now) """
+        ended = dict(self.__dict__.get('_courtesy_ended') or dict(time_s=0.0, starts=0, max_ends=0, links=0))
+        out = dict(ended, holding=0)
+        for conn in list(self.connections.values()):
+            stats = _courtesy_of(conn)
+            if not stats:
+                continue
+            out['time_s'] = round(out['time_s'] + float(stats.get('time_s', 0.0)), 1)
+            out['starts'] += int(stats.get('starts', 0))
+            out['max_ends'] += int(stats.get('max_ends', 0))
+            out['links'] += 1
+            out['holding'] += 1 if stats.get('holding') else 0
+        return out
 
     def request_disco(self, conn, hard=False):
         """ Disconnect conn from another thread (shutdown/reinit step, PRIO 34): done in the port loop.
@@ -2679,7 +2723,12 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
             frame.to_call.call_str = dest_call
             try:
                 frame.encode_ax25frame(digi=digi)
-            except AX25EncodingERROR:
+            except AX25EncodingERROR as ex:
+                # our own UI frame (beacon, CLI, script): an error of ours, not of the channel (CORE-114)
+                # key: port and fixed reason (a typed destination must not grow the throttle, Security KANN 1)
+                reason = getattr(ex, 'reason', '') or 'encoding'
+                log_throttled(logger, logging.ERROR, ('ui_tx_enc', self.port_id, reason),
+                              f"Port {self.port_id}: UI frame {own_call}>{dest_call} not sent: {reason}")
                 return False
             except (UnicodeEncodeError, ValueError) as e:
                 # a call with non ASCII characters or a broken SSID (Security SOLL to validate_ax25Call): no frame,
@@ -3084,3 +3133,14 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
 
     def get_block_incoming_conn(self):
         return self._block_incoming_conn
+
+
+def _courtesy_of(conn) -> dict:
+    """ the courtesy counters of a link that ever started the courtesy, {} otherwise (no timer, nothing counted) """
+    if conn is None or getattr(conn, '__dict__', {}).get('_courtesy') is None:
+        return {}
+    try:
+        stats = conn.courtesy_stats()
+    except Exception:       # noqa: BLE001 - counters for a display only
+        return {}
+    return stats if isinstance(stats, dict) and (stats.get('starts') or stats.get('holding')) else {}

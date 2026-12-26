@@ -70,10 +70,10 @@ class TestSteps(unittest.TestCase):
 
     def test_visible_steps_per_way(self):
         expect = {
-            'serial': ['welcome', 'station', 'way', 'port_serial'],
-            'modem': ['welcome', 'station', 'way', 'port_modem'],
-            'axip': ['welcome', 'station', 'way', 'port_axip'],
-            'later': ['welcome', 'station', 'way'],
+            'serial': ['welcome', 'station', 'modules', 'way', 'port_serial'],     # N131 M3: view step
+            'modem': ['welcome', 'station', 'modules', 'way', 'port_modem'],
+            'axip': ['welcome', 'station', 'modules', 'way', 'port_axip'],
+            'later': ['welcome', 'station', 'modules', 'way'],
         }
         for way, steps in expect.items():
             run = WizardRun(first_start.build(), state={'way': way})
@@ -96,7 +96,7 @@ class TestSteps(unittest.TestCase):
 
     def test_serial_needs_device(self):
         run = WizardRun(first_start.build(), state={'call': 'MD1ABC', 'way': 'serial'})
-        run.next(); run.next(); run.next()
+        run.next(); run.next(); run.next(); run.next()          # N131 M3: + the view step
         self.assertEqual(run.current_step().id, 'port_serial')
         self.assertFalse(run.next())
         self.assertIn('serial_dev', run.errors)
@@ -106,7 +106,7 @@ class TestSteps(unittest.TestCase):
 
     def test_port_name_required(self):
         run = WizardRun(first_start.build(), state={'call': 'MD1ABC', 'way': 'axip', 'port_name_a': ' '})
-        run.next(); run.next(); run.next()
+        run.next(); run.next(); run.next(); run.next()          # N131 M3: + the view step
         self.assertFalse(run.next())
         self.assertIn('port_name_a', run.errors)
 
@@ -148,7 +148,8 @@ class TestApply(unittest.TestCase):
     def test_plan(self):
         run = _walk(dict(self.STATE))
         keys = [c.text_key for c in run.plan()]
-        self.assertEqual(keys, ['wz_ch_lang', 'wz_ch_call', 'wz_ch_name', 'wz_ch_locator', 'wz_ch_qth', 'wz_ch_port'])
+        self.assertEqual(keys, ['wz_ch_lang', 'wz_ch_call', 'wz_ch_name', 'wz_ch_locator', 'wz_ch_qth', 'wz_ch_mod_all',
+                                'wz_ch_port'])           # N131 M3: the view (default 'all')
         self.assertEqual(run.sends_fields(), [])
         later = _walk(dict(self.STATE, way='later'))
         self.assertIn('wz_ch_no_port', [c.text_key for c in later.plan()])

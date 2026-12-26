@@ -6139,17 +6139,17 @@ STR_TABLE = {
     ),
 
 
-    'password_for_prp_login': (     # U7 A6: the SYS login of the CLI checks this one too (one field until N50)
-        'Zugangspasswort (SYS- und PRP-Login)',
-        'Access password (SYS and PRP login)',
-        'Toegangswachtwoord (SYS- en PRP-login)',
-        'Mot de passe d’accès (connexion SYS et PRP)',
-        'Přístupové heslo (přihlášení SYS a PRP)',
-        'Hasło dostępu (logowanie SYS i PRP)',
-        'Senha de acesso (login SYS e PRP)',
-        'Password di accesso (login SYS e PRP)',
-        'Пароль доступа (вход SYS и PRP)',
-        'Пароль доступу (вхід SYS і PRP)',
+    'password_for_prp_login': (     # N169: SYS (clear text, CLI login) and PRP (hash only) apart, one frame
+        'Passwörter (SYS: CLI-Login, PRP: nur als Hash)',
+        'Passwords (SYS: CLI login, PRP: hash only)',
+        'Wachtwoorden (SYS: CLI-login, PRP: alleen als hash)',
+        'Mots de passe (SYS : connexion CLI, PRP : hash seulement)',
+        'Hesla (SYS: přihlášení CLI, PRP: jen hash)',
+        'Hasła (SYS: logowanie CLI, PRP: tylko hash)',
+        'Senhas (SYS: login CLI, PRP: só hash)',
+        'Password (SYS: login CLI, PRP: solo hash)',
+        'Пароли (SYS: вход CLI, PRP: только хеш)',
+        'Паролі (SYS: вхід CLI, PRP: лише хеш)',
     ),
 
     'prp_settings': (

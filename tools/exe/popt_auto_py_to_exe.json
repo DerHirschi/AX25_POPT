@@ -403,6 +403,10 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "cfg.schema.aprs_bln"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "cfg.schema.aprs_srv"
     },
     {
@@ -552,6 +556,10 @@
     {
       "optionDest": "hiddenimports",
       "value": "cfg.string_tab_bbs"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.string_tab_bbs_spn"
     },
     {
       "optionDest": "hiddenimports",

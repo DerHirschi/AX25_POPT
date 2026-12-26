@@ -4,7 +4,6 @@ import hashlib
 import io
 import os
 import re
-import tempfile
 import threading
 import time
 from cfg.logger_config import logger
@@ -23,7 +22,8 @@ from ax25.ax25_ft.ft_bin import parse_bin_header, is_plain_bin, build_bin_header
 from ax25.ax25_ft.ft_rx_guard import RxFile, decide_rx, headless_decision, is_guest, load_ft_cfg, peer_calls, \
     REASON_DENIED, REASON_BATCH, REASON_SIZE, REASON_STORE, sanitize_filename, decode_peer_name
 from ax25.ax25_ft.ft_resume import ResumableRxFile
-from ax25.ax25_ft import share_upload, ft_ask, ft_history, ft_zip, ft_resume
+from ax25.ax25_ft import share_upload, ft_ask, ft_history, ft_zip, ft_resume, ft_rx_guard
+from ax25.ax25_ft.ft_rx_guard import PART_EXT
 from ax25.ax25_ft.ft_log import trace_frame, trace_end
 from ax25.ax25_l3.fwd_connect import fwd_state
 try:        # statistics window, provider 'filetransfer' (DEV-Statistik, core/statistics/ft_stats.py; R22c ticket)
@@ -756,23 +756,43 @@ class FileTransport(object):
         logger.info(f"{self.log_prefix()} YAPP: {self.param_filename!r} not sent, batch ended with ET")
 
     def ft_end(self):
+        """
+        End of the transfer. Every step is guarded on its own (Testwache R67, link end): one that fails (disk full
+        for the history or the FT log, a file that cannot be closed) is logged and the others still run. The UDB
+        fetch gate of the peer (_udb_end) is freed in any case, also when computing the result fails; before, a
+        failing step kept it held until its 30 min net, also on the second try of ft_disconnected.
+        """
         # self.debug_find_missing_data()
-        self._yapp_cont_unused()
+        step = self._end_step
+        step('YAPP continuation', self._yapp_cont_unused)
         if self.class_protocol is not None:
-            self.class_protocol.close_file()     # RX: an unfinished file stays '.part'
-        self._release_rnr()
-        share_upload.done_grant(getattr(self, 'upload_grant', None))
-        ft_ask.close(getattr(self, 'ask_req', None))    # the transfer ended while the question was open
+            step('close file', self.class_protocol.close_file)     # RX: an unfinished file stays '.part'
+        step('RNR', self._release_rnr)
+        step('upload grant', share_upload.done_grant, getattr(self, 'upload_grant', None))
+        step('question', ft_ask.close, getattr(self, 'ask_req', None))     # the question was still open
         self.ask_req = None
-        if not self.done:
-            result = self._trace_result()
-            trace_end(self, result)
+        if self.done:
+            return
+        result = 'ERROR'
+        try:
+            result = step('result', self._trace_result) or 'ERROR'
+            step('FT log', trace_end, self, result)
             if FT_STATS is not None and self.history:      # not the RI placeholder (no transfer of its own)
-                FT_STATS.count_end(self, result)
+                step('statistics', FT_STATS.count_end, self, result)
             if self.history:
-                ft_history.record(self)
+                step('history', ft_history.record, self)
+        finally:
+            self.done = True
             self._udb_end(result)
-        self.done = True
+
+    def _end_step(self, what: str, fn, *args):
+        """ one step of ft_end: an exception is logged (throttled per step) and costs no other step """
+        try:
+            return fn(*args)
+        except Exception as ex:
+            log_throttled(logger, logging.ERROR, f'ft_end:{what}',
+                          f"{self.log_prefix()} end of the transfer: {what} failed: {ex!r}")
+            return None
 
     def _udb_end(self, result: str):
         """ UDB GET (S3f, ft_udb): the sender's gate is freed, a received user DB file goes into a preview """
@@ -793,7 +813,7 @@ class FileTransport(object):
             res = 'ERROR'
         else:
             res = 'DONE'
-        reason = getattr(mode, 'reject_reason', '')
+        reason = getattr(mode, 'reject_reason', '') or getattr(self, 'end_reason', '')
         return f"{res} ({reason})" if reason else res
 
     def _serve_ri(self):
@@ -2188,6 +2208,7 @@ class YappCMODE(YappMODE):
 
 
 _CHUNK = 64 * 1024
+_UNPACK_EXT = '.unpack'                # DIDADIT: side file <part stem>.unpack.popt-part while unpacking
 CHECK_WAIT_S = 0.05     # DIDADIT RX: wait this long for the check in the port thread, then go on (CHECK state)
 CHECK_STOP_S = 0.2      # abort while checking: wait this long for the worker, then it cleans up itself
 
@@ -2546,47 +2567,74 @@ class DidaditMODE(DefaultMODE):
 
     def _unpack_part(self, rx_file, size: int, comp: str):
         """
-        (problem, md5 hex): unpacks the received stream (ft_compress type comp) into a temporary file (never more
-        than size bytes: no zip bomb), then writes it back into the partial file. Pieces of _CHUNK bytes.
+        (problem, md5 hex): unpacks the received stream (ft_compress type comp) into a side file next to the partial
+        file (never more than size bytes: no zip bomb), then os.replace puts it in place of the partial file. Any
+        failure (disk full, damaged data, stop) leaves the packed fragment as it was and removes the side file
+        (KOORDINATION>FILETRANSFER-49; before, truncate(0) and writing back lost the fragment). Pieces of _CHUNK.
         """
-        if not rx_file.space_ok(2 * size):      # temporary file + unpacked file; other transfers reserved
+        if not rx_file.space_ok(size):          # the side file; other transfers reserved
             return 'not enough space to unpack', ''
         unpack = ft_compress.unpacker(comp, size)
         if unpack is None:
             return f'compression {comp} not supported', ''
-        md5 = hashlib.md5()
-        total = 0
-        with self._open_part(rx_file) as src, \
-                tempfile.TemporaryFile(dir=os.path.dirname(rx_file.part_path)) as tmp:
-            try:
-                for chunk in iter(lambda: src.read(_CHUNK), b''):
-                    self._check_point()
-                    for out in unpack.pieces(chunk):    # one piece at a time (DEV-Cleanup r42 SOLL-1)
+        part = rx_file.part_path
+        stem = part[:-len(PART_EXT)] if part.endswith(PART_EXT) else part
+        side = stem + _UNPACK_EXT + PART_EXT    # a '.popt-part': cleanup_parts removes one a crash left behind
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, 'O_BINARY', 0) | getattr(os, 'O_NOFOLLOW', 0)
+        try:
+            os.unlink(side)                     # left by an earlier crash: ours (same key)
+        except FileNotFoundError:
+            pass                                # the usual case: no side file left
+        fd = os.open(side, flags, 0o600)
+        with ft_rx_guard._active_lock:
+            ft_rx_guard._active_parts.add(side)     # cleanup_parts must not take it meanwhile
+        placed = False
+        try:
+            md5 = hashlib.md5()
+            total = 0
+            with self._open_part(rx_file) as src, os.fdopen(fd, 'wb') as out_fh:
+                try:
+                    for chunk in iter(lambda: src.read(_CHUNK), b''):
                         self._check_point()
-                        total += len(out)
-                        if total > size:
-                            return 'unpacked size differs from SIZE', ''
-                        md5.update(out)
-                        tmp.write(out)
-                out = unpack.end()
-            except ft_compress.CompressError as e:
-                logger.warning(f"{self.ft_root.log_prefix()} DIDADIT: {comp} data damaged: {e}")
-                return f'{comp} data damaged', ''
-            total += len(out)
-            if total != size:
-                return 'unpacked size differs from SIZE', ''
-            md5.update(out)
-            tmp.write(out)
-            tmp.seek(0)
-            fh = rx_file._fh
-            fh.seek(0)
-            fh.truncate(0)
-            for chunk in iter(lambda: tmp.read(_CHUNK), b''):
-                self._check_point()
-                fh.write(chunk)
-            fh.flush()
+                        for out in unpack.pieces(chunk):    # one piece at a time (DEV-Cleanup r42 SOLL-1)
+                            self._check_point()
+                            total += len(out)
+                            if total > size:
+                                return 'unpacked size differs from SIZE', ''
+                            md5.update(out)
+                            out_fh.write(out)
+                    out = unpack.end()
+                except ft_compress.CompressError as e:
+                    logger.warning(f"{self.ft_root.log_prefix()} DIDADIT: {comp} data damaged: {e}")
+                    return f'{comp} data damaged', ''
+                total += len(out)
+                if total != size:
+                    return 'unpacked size differs from SIZE', ''
+                md5.update(out)
+                out_fh.write(out)
+                out_fh.flush()
+                os.fsync(out_fh.fileno())       # on disk before it replaces the fragment
+            self._check_point()
+            old, rx_file._fh = rx_file._fh, None
+            old.close()                         # Windows: no replace over an open file
+            os.replace(side, part)
+            placed = True
+            fd = os.open(part, os.O_RDWR | getattr(os, 'O_BINARY', 0) | getattr(os, 'O_NOFOLLOW', 0))
+            fh = os.fdopen(fd, 'r+b')
+            fh.seek(0, os.SEEK_END)
+            rx_file._fh = fh
             rx_file.received = total
-        return '', md5.hexdigest()
+            return '', md5.hexdigest()
+        finally:
+            with ft_rx_guard._active_lock:
+                ft_rx_guard._active_parts.discard(side)
+            if not placed:
+                try:
+                    os.unlink(side)
+                except FileNotFoundError:
+                    pass                        # never created or already gone: nothing to remove
+                except OSError as e:
+                    logger.warning(f"{self.ft_root.log_prefix()} DIDADIT: side file {side!r} stays: {e}")
 
     def rx_close(self, contiguous: int):
         self._stop_check()

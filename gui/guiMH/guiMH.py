@@ -26,6 +26,8 @@ from gui.guiToplevelBase import PoPTToplevel
 from gui.dama.model import mh_dama_label, own_dama
 from gui.guiMH.mh_facade import FacadeMH
 from gui.dama.window import mh_menu_entry
+from gui import gui_modules
+from gui.guiMain import module_hint
 from gui.gui_classes.guiCL_tooltip import HeadingTip
 
 
@@ -50,6 +52,11 @@ def _cfg(win):
     """ S2: the config mirror of the main window (the MH window's root) """
     return mirror_of(getattr(win, '_root_win', None))
 
+
+
+def dama_diag_shown() -> bool:
+    """ N131 M2: the row menu entry 'DAMA diagnosis …' only with the GUI module 'node' shown """
+    return gui_modules.is_on('window', 'dama_diag', module_hint.modules_cfg())
 
 class MHWin(PoPTToplevel):
     def __init__(self, root_win):
@@ -592,6 +599,11 @@ class MHWin(PoPTToplevel):
         stmon = lambda column: station_monitor_entry(self._root_win, column)    # PRIO 65 D4
         # PRIO 46 rest (R42): rows with a DAMA mark open the DAMA window on their port
         dama_diag = mh_menu_entry(self._root_win)
+        if not dama_diag_shown():
+            dama_diag = ('sep',)            # N131 M2: module 'node' hidden, no 'DAMA diagnosis …' (seps fold)
+        else:
+            # the MH window is only hidden on close: hidden later, the entry is greyed (GUI-2 NIT 1)
+            dama_diag = dama_diag[:4] + (lambda values, has=dama_diag[4]: dama_diag_shown() and has(values),)
         self._row_menus = [
             RowMenu(self._tree, (
                 ('copy', 'rm_copy_call', 'mh_call'), ('copy', 'rm_copy_loc', 'mh_loc'),
@@ -720,7 +732,7 @@ class MHWin(PoPTToplevel):
         if dlg is not None and dlg.winfo_exists():
             dlg.lift()
             return dlg
-        self._mh_lim_dlg = MHLimitsDialog(self, self._getTabStr, POPT_CFG)
+        self._mh_lim_dlg = MHLimitsDialog(self, self._getTabStr)       # R67: the core's mh_cfg (cfg.get / cfg.set)
         return self._mh_lim_dlg
 
     def _apply_alarm_cfg(self, cfg: dict) -> bool:

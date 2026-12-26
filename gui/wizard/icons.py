@@ -356,11 +356,54 @@ def _emu(c, x, y, s, fg, ac):
                   fill=ac, width=w)
 
 
+def _stat(c, x, y, s, fg, ac):
+    w = _w(s)
+    # three bars on a base line (statistics)
+    c.create_line(x + s * 0.12, y + s * 0.88, x + s * 0.88, y + s * 0.88, fill=fg, width=w)
+    for x0, top in ((0.20, 0.58), (0.42, 0.30), (0.64, 0.46)):
+        c.create_rectangle(x + s * x0, y + s * top, x + s * (x0 + 0.16), y + s * 0.88, outline=fg, width=w,
+                           fill=ac if top == 0.30 else '')
+
+
+def _tools(c, x, y, s, fg, ac):
+    w = _w(s)
+    # a wrench: ring head and a handle at an angle
+    r = s * 0.17
+    cx, cy = x + s * 0.32, y + s * 0.32
+    c.create_arc(cx - r, cy - r, cx + r, cy + r, start=80, extent=290, style='arc', outline=fg, width=w + 1)
+    c.create_line(cx + r * 0.7, cy + r * 0.7, x + s * 0.84, y + s * 0.84, fill=fg, width=w * 2.4,
+                  capstyle='round')
+    c.create_oval(x + s * 0.76, y + s * 0.76, x + s * 0.88, y + s * 0.88, fill=ac, outline=ac)
+
+
+def _security(c, x, y, s, fg, ac):
+    w = _w(s)
+    # a shield with a tick
+    c.create_polygon(x + s * 0.50, y + s * 0.08, x + s * 0.84, y + s * 0.22, x + s * 0.80, y + s * 0.56,
+                     x + s * 0.50, y + s * 0.92, x + s * 0.20, y + s * 0.56, x + s * 0.16, y + s * 0.22,
+                     outline=fg, fill='', width=w)
+    c.create_line(x + s * 0.34, y + s * 0.50, x + s * 0.46, y + s * 0.62, x + s * 0.68, y + s * 0.36,
+                  fill=ac, width=w * 1.6)
+
+
+def _mesh(c, x, y, s, fg, ac):
+    w = _w(s)
+    # four nodes, each linked to the others (mesh network)
+    pts = ((0.20, 0.30), (0.80, 0.22), (0.30, 0.80), (0.78, 0.74))
+    for i, (x1, y1) in enumerate(pts):
+        for x2, y2 in pts[i + 1:]:
+            c.create_line(x + s * x1, y + s * y1, x + s * x2, y + s * y2, fill=fg, width=w)
+    r = s * 0.08
+    for px, py in pts:
+        c.create_oval(x + s * px - r, y + s * py - r, x + s * px + r, y + s * py + r, fill=ac, outline=fg)
+
+
 _DRAW = dict(station=_station, tnc=_tnc, modem=_modem, internet=_internet, later=_later, language=_language,
              network=_network, preview=_preview, done=_done, fail=_fail, info=_info, warn=_warn,
              telnet=_telnet, kernel=_kernel, port=_port, beacon=_beacon, text=_text, clock=_clock,
              aprs=_aprs, house=_house, car=_car, digi=_digi, igate=_igate, converse=_converse,
-             mail=_mail, forward=_forward, emu=_emu, file=_file)
+             mail=_mail, forward=_forward, emu=_emu, file=_file,
+             stat=_stat, tools=_tools, security=_security, mesh=_mesh)
 NAMES = tuple(_DRAW)
 
 

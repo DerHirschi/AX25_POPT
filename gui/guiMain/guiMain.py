@@ -147,6 +147,8 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         # Fern-GUI S2 (Auftrag 3): queries and commands only over the UiClient, config through the mirror - first,
         # the window's build already sends commands (RX echo)
         self.ui_client, self.cfg_mirror = self._make_ui_client()
+        from gui.settings.cfg_write import register_main
+        register_main(self)     # R67: a settings window without a way to it no longer writes core areas locally
         self._getTabStr    = lambda str_k: get_strTab(str_k, POPT_CFG.get_guiCFG_language())
         self._get_colorMap = lambda : COLOR_MAP.get(self.style_name, ('#000000',  '#d9d9d9'))
         ######################################
@@ -1119,6 +1121,14 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         except tk.TclError as ex:
             logger.warning(f"GUI-Main: modules: menu bar: {ex}")
         self.apply_module_views()
+        # N131 M3 (GUI-2 NIT 186): an open settings window follows at once
+        sett = getattr(getattr(self, 'toplevel_manager', None), 'settings_win', None)
+        fnc = getattr(sett, 'apply_modules', None)
+        if callable(fnc):
+            try:
+                fnc()
+            except tk.TclError as ex:
+                logger.warning(f"GUI-Main: modules: settings window: {ex}")
 
     def apply_module_views(self):
         """ N131 M1: side pages and alarm icons of hidden modules (also at start; 'all' hides nothing). The alarm

@@ -171,7 +171,13 @@ def prefer_head_value(head_value: str, proposal_value: str) -> str:
 
 
 def _bad_header(text: str, header):
-    log_throttled(logger, logging.ERROR, ('bbs_fnc', 'fwd_header'), f"{text}: {str(header)[:80]!r}")
+    # R67 log levels (B1): a broken FB/FA line comes from the partner - a WARNING, throttled per cause
+    log_throttled(logger, logging.WARNING, ('bbs_fnc', 'fwd_header', text), f"{text}: {str(header)[:80]!r}")
+
+
+def _bad_bin(text: str):
+    # R67 log levels (B5): damaged binary data of the partner (or the radio) - a WARNING, throttled per cause
+    log_throttled(BBS_LOG, logging.WARNING, ('bbs_fnc', 'bin_mail', text.split(':')[0]), 'decode_bin_mail()> ' + text)
 
 
 def parse_forward_header(header):
@@ -628,14 +634,14 @@ def decode_bin_mail(data: b''):
         # Header dekodieren
         result = decode_fa_header(data)
     except ValueError as e:
-        BBS_LOG.error(logTag + f"Fehler beim Dekodieren: {e}")
+        _bad_bin(f"FA header not decoded: {e}")
         return {}
     except Exception as e:
         BBS_LOG.error(logTag + f"Unbekannter Fehler: {e}")
         return {}
 
     if not result.get('compressed_data', b''):
-        BBS_LOG.error(logTag + f"Keine Daten(compressed_data): {result}")
+        _bad_bin(f"no compressed data: {str(result)[:80]}")
         return {}
     lzhuf = LZHUF_Comp()
     compressed             = result.get('compressed_data', b'')
@@ -643,10 +649,10 @@ def decode_bin_mail(data: b''):
         decompressed       = lzhuf.decode(compressed, max_out=MAX_OUT_MAIL, max_s=MAX_S_MAIL)
     except LzhufError as e:
         # the length head of the partner is only a claim (TESTWACHE LZHUF bomb): refuse the mail
-        BBS_LOG.error(logTag + f"LZHUF refused: {e}")
+        _bad_bin(f"LZHUF refused: {e}")
         return {}
     except (IndexError, ValueError) as e:
-        BBS_LOG.error(logTag + f"LZHUF data damaged: {e!r}")
+        _bad_bin(f"LZHUF data damaged: {e!r}")
         return {}
     result['decompressed'] = decompressed
 

@@ -520,7 +520,7 @@ class TestMainWindowCommands(Base):
     def test_all_local_only(self):
         from core.ui_port import actions
         names = [n for n, c in COMMANDS.items() if c.fnc.__module__ == actions.__name__]
-        self.assertEqual(len(names), 15)
+        self.assertEqual(len(names), 16)        # R67: chan.set_courtesy
         for name in names:
             self.assertTrue(COMMANDS[name].local_only, name)
         self.assertEqual((COMMANDS['core.quit'].role, COMMANDS['core.restart'].role), ('admin', 'admin'))

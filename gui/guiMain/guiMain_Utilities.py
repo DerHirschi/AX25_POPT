@@ -15,6 +15,17 @@ from gui.guiMain.frames import text_font
 from gui.guiMain.ui_access import core_call, core_query, mirror_of, snapshot
 
 
+
+def module_menu_entries(utils) -> list:
+    """ linkholder, send file and Priv of the input and QSO menus: only with their GUI module shown (N131 M2, the
+    menu bar's action ids: tools / ft); asked when the menu opens. A plain function, not a method, so the menu
+    builders always run it (also on a stand-in GuiUtilities); module_shown fails open. """
+    t, mng = utils._getTabStr, utils._toplevelMng
+    entries = (('linkholder', t('linkholder'), lambda: mng.open_settings_window('l_holder')),
+               ('send_file', t('send_file'), lambda: mng.open_window('ft_send')),
+               ('priv', 'Priv', lambda: utils._root_cl.do_priv()))
+    return [('action', label, fnc) for action, label, fnc in entries if utils.module_shown('menu', action)]
+
 class GuiUtilities:
     def __init__(self, gui_root_cl):
         self._root_cl       = gui_root_cl
@@ -117,6 +128,14 @@ class GuiUtilities:
         except Exception as ex:
             logger.error(f'Setup center: {ex!r}', exc_info=True)
 
+    def _open_modules(self):
+        """ Settings > Modules … (N131 M3): which GUI modules are shown """
+        try:
+            from gui.wizard.modules_app import open_modules_window
+            open_modules_window(self._root_cl)
+        except Exception as ex:
+            logger.error(f'Modules window: {ex!r}', exc_info=True)
+
     # ===================================
     # Main Menu Bar
     @staticmethod
@@ -126,7 +145,12 @@ class GuiUtilities:
         return modules_cfg()
 
     def module_shown(self, kind: str, key: str) -> bool:
-        return gui_modules.is_on(kind, key, self.modules_cfg())
+        """ N131: is this GUI part shown? Fail open: without a readable config everything is ('all') """
+        try:
+            return bool(gui_modules.is_on(kind, key, self.modules_cfg()))
+        except Exception as ex:
+            logger.debug(f'GUI modules: {kind} {key}: {ex!r}')
+            return True
 
     def init_menubar(self):
         """ PRIO 11: the menu bar from gui/guiMain/menubar_model.MENUBAR; N131 M1: only the entries of the modules
@@ -296,6 +320,7 @@ class GuiUtilities:
             'bbs_settings':          lambda: sett('pms_all_sett'),
             'settings':              lambda: sett('all_sett'),
             'setup_center':          self._open_setup_center,
+            'modules':               self._open_modules,
             'wizard_port':           self._open_port_wizard,
             'wizard_beacon':         self._open_beacon_wizard,
             'wizard_aprs':           self._open_aprs_wizard,
@@ -339,9 +364,7 @@ class GuiUtilities:
                 ('sep',),
                 ('cascade', 'F-Text', ftext),
                 ('sep',),
-                ('action', t('linkholder'), lambda: mng.open_settings_window('l_holder')),
-                ('action', t('send_file'), lambda: mng.open_window('ft_send')),
-                ('action', 'Priv', lambda: self._root_cl.do_priv()),
+                ] + module_menu_entries(self) + [
                 ('sep',),
                 ('action', t('user_db'), lambda: mng.open_user_db_win()),
                 ('sep',),
@@ -355,9 +378,7 @@ class GuiUtilities:
                 ('action', t('save_qso_to_file'), self._save_to_file),
                 ('action', t('qexp_menu'), lambda: mng.open_window('qso_export')),           # G8b
                 ('sep',),
-                ('action', t('linkholder'), lambda: mng.open_settings_window('l_holder')),
-                ('action', t('send_file'), lambda: mng.open_window('ft_send')),
-                ('action', 'Priv', lambda: self._root_cl.do_priv()),
+                ] + module_menu_entries(self) + [
                 ('sep',),
                 ('action', t('user_db'), lambda: mng.open_user_db_win()),
                 ('sep',)] + self._qso_comp_entries() + [

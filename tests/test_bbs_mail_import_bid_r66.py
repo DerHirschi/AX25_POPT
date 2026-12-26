@@ -83,7 +83,7 @@ class TestOriginBbs(unittest.TestCase):
                       b'R:261220/1000Z @:MD2BBS.#H?H #:7\rx\r', b''):
             self.assertEqual(imp.origin_bbs(other), '', other)                # not at the start or bad: own box
 
-    def test_task_sets_it_and_keeps_the_line(self):
+    def test_task_sets_it_and_moves_the_line(self):
         box = bbs_main.BBS.__new__(bbs_main.BBS)
         box._logTag = 't: '
         box._pms_cfg = {'user': 'MD1BBS', 'regio': '#TEST.DEU.EU'}
@@ -100,7 +100,9 @@ class TestOriginBbs(unittest.TestCase):
                 box._mail_import_task()
         first, second = [c[0][0] for c in box.new_own_msg.call_args_list]
         self.assertEqual(first['sender_bbs'], 'MD2BBS.#HH.DEU.EU')
-        self.assertTrue(first['msg'].startswith(r_line + b'\r'))
+        # BBS-151 (bbs_forward.md 3.15): the R: line went into the header, the text starts after it
+        self.assertTrue(first['msg'].startswith(b'Text'))
+        self.assertIn(r_line, first['header'])
         self.assertEqual(second['sender_bbs'], 'MD1BBS.#TEST.DEU.EU')
 
 if __name__ == '__main__':

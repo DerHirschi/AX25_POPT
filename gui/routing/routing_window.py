@@ -21,14 +21,17 @@ when all of them have ended (all_dead()). No own GC.
 """
 import time
 import tkinter as tk
+from collections.abc import Mapping
 from tkinter import ttk, messagebox
 
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
+from core.ui_port.plain import thaw
 from fnc.str_fnc import get_strTab
 from gui.guiToplevelBase import set_popt_icon
 from core.routing.debug_const import DEBUG_LIMITS, DEBUG_SWITCHES
-from gui.guiMain.ui_access import core_call_result, core_query, core_query_then
+from gui.guiMain.ui_access import (core_call_result, core_queries_forget, core_query, core_query_async,
+                                   core_query_cancel, core_query_then)
 from gui.routing.admin_runner import AdminRunner
 from gui.routing.tab_circuits import CircuitsTab
 from gui.routing.tab_config import ConfigTab
@@ -54,6 +57,7 @@ class RoutingWindow:
         """_core: no longer used (the window talks to the core over the facade only, NETROM-121)"""
         self._getTabStr = lambda str_k: get_strTab(str_k, POPT_CFG.get_guiCFG_language())
         self._gui_root = gui_root
+        self._ports_cache = None        # PRIO 98: QueryCache of routing.ports (port_choices), made on first read
         self._present = bool((core_query(self, 'routing.health') or {}).get('present'))
         self.runner = AdminRunner()
         main_win = gui_root.main_win
@@ -65,12 +69,19 @@ class RoutingWindow:
         self._window.geometry(f'{width}x{height}+{main_win.winfo_x()}+{main_win.winfo_y()}')
         self._window.minsize(900, 480)
         self._window.protocol('WM_DELETE_WINDOW', self.close)
+        # PRIO 98 (DEV-GUI): the Toplevel destroyed by another way (a helper that destroys raw Toplevels, the main
+        # window going): close() as well - else toplevel_manager kept a dead window and the next open lifted it
+        self._window.bind('<Destroy>', self._destroyed, add='+')
         set_popt_icon(self._window)     # PRIO 28: cached 64 px logo, was popt.png (2.4 MB) decoded at every open
         self.is_destroyed = False
         self._quit = False
         self._next_data = 0.0
         self._next_trace = 0.0
         self._tab_snap_time = {}            # tab -> time of the snapshot it shows
+        # PRIO 98 (200 ms bar): routing.snapshot and routing.frames without waiting in the Tk thread - one
+        # query_async each at a time; 0: none open (a client without query_async asks the old way)
+        self._snap_ticket = 0
+        self._frames_ticket = 0
         self._pending_select = {}           # tab -> item to select once its rows exist
         self.snap = None
         # status line (bottom): result of the last action
@@ -227,35 +238,88 @@ class RoutingWindow:
                 ret = tab.tasker() or ret           # e.g. MapView tile loading
             if not self._present:
                 return ret
-            if now >= self._next_trace:
+            if now >= self._next_trace and not self._frames_ticket:
                 self._next_trace = now + TRACE_INTERVAL
-                self.monitor.collect(self.fetch_frames, decode=tab is self.monitor)
-            if now >= self._next_data:
+                if not self._ask_frames():
+                    self.monitor.collect(self.fetch_frames, decode=tab is self.monitor)
+            if now >= self._next_data and not self._snap_ticket:
                 self._next_data = now + DATA_INTERVAL
                 parts = {'status'} | set(getattr(tab, 'parts', ()))
-                snap = self.fetch_snapshot(parts)
-                if snap is not None and parts <= snap['parts'] and hasattr(tab, 'update_snapshot') \
-                        and (snap['time'] != self._tab_snap_time.get(tab) or getattr(tab, 'dirty', False)):
-                    self._tab_snap_time[tab] = snap['time']
-                    self.snap = snap
-                    tab.dirty = False
-                    tab.update_snapshot(snap)
-                    if tab in self._pending_select:
-                        tab.select_item(self._pending_select.pop(tab))
-                    ret = True
+                if not self._ask_snapshot(parts):
+                    ret = self._show_snapshot(tab, self.fetch_snapshot(parts)) or ret
         except tk.TclError:
             return False
         except Exception as ex:
             logger.exception(f'Routing window: {ex}')
         return ret
 
-    def fetch_snapshot(self, parts):
-        """ routing.snapshot of these parts (plain copy); parts back as frozenset, None until published """
-        snap = core_query(self, 'routing.snapshot', parts=sorted(parts))
-        if not isinstance(snap, dict):
+    def _show_snapshot(self, tab, snap) -> bool:
+        """ a snapshot to the visible tab if it holds the tab's parts and is new (or the tab is dirty) """
+        parts = {'status'} | set(getattr(tab, 'parts', ()))
+        if snap is None or not parts <= snap['parts'] or not hasattr(tab, 'update_snapshot') \
+                or (snap['time'] == self._tab_snap_time.get(tab) and not getattr(tab, 'dirty', False)):
+            return False
+        self._tab_snap_time[tab] = snap['time']
+        self.snap = snap
+        tab.dirty = False
+        tab.update_snapshot(snap)
+        if tab in self._pending_select:
+            tab.select_item(self._pending_select.pop(tab))
+        return True
+
+    def _ask_snapshot(self, parts) -> bool:
+        """ routing.snapshot over query_async; False: not possible, the caller asks the old way """
+        self._snap_ticket = core_query_async(self, 'routing.snapshot', self._snapshot_done, parts=sorted(parts))
+        return bool(self._snap_ticket)
+
+    def _snapshot_done(self, ok, _error, value):
+        """ Tk thread (collector round): the answer to _ask_snapshot - shown on the tab visible now """
+        self._snap_ticket = 0
+        if self._quit or not ok:
+            return
+        try:
+            self._show_snapshot(self.visible_tab(), self._as_snapshot(value))
+        except tk.TclError:
+            pass
+        except Exception as ex:
+            logger.exception(f'Routing window: {ex}')
+
+    def _ask_frames(self) -> bool:
+        """ routing.frames since the monitor's last frame over query_async; False: the caller asks the old way """
+        self._frames_ticket = core_query_async(self, 'routing.frames', self._frames_done, since=self.monitor.seq)
+        return bool(self._frames_ticket)
+
+    def _frames_done(self, ok, _error, value):
+        """ Tk thread: new frames to the monitor; more waiting in the core: asked again at the next tick """
+        self._frames_ticket = 0
+        if self._quit or not ok or not isinstance(value, Mapping):
+            return
+        value = thaw(value)             # a frozen answer (MappingProxyType) counts like a dict (GUI-2>GUI-48)
+        try:
+            self.monitor.feed(self._as_frames(value), decode=self.visible_tab() is self.monitor)
+        except tk.TclError:
+            pass
+        except Exception as ex:
+            logger.exception(f'Routing window: {ex}')
+        if value.get('more'):
+            self._next_trace = 0.0
+
+    @staticmethod
+    def _as_snapshot(snap):
+        if not isinstance(snap, Mapping):
             return None
+        snap = thaw(snap)               # own copy: a frozen snapshot is read, never written (GUI-2>GUI-48)
         snap['parts'] = frozenset(snap.get('parts') or ())
         return snap
+
+    @staticmethod
+    def _as_frames(got: dict) -> list:
+        return [(e['seq'], e['time'], e['dir'], e['call'], e['port'], bytes.fromhex(e['raw']))
+                for e in got.get('entries', [])]
+
+    def fetch_snapshot(self, parts):
+        """ routing.snapshot of these parts (plain copy); parts back as frozenset, None until published """
+        return self._as_snapshot(core_query(self, 'routing.snapshot', parts=sorted(parts)))
 
     def fetch_frames(self, since: int) -> list:
         """ new frames of the routing monitor (stream routing.frames): [(seq, ts, dir, call, port, frame)] """
@@ -264,8 +328,7 @@ class RoutingWindow:
             got = core_query(self, 'routing.frames', since=since)
             if not isinstance(got, dict):
                 break
-            for e in got.get('entries', []):
-                out.append((e['seq'], e['time'], e['dir'], e['call'], e['port'], bytes.fromhex(e['raw'])))
+            out.extend(self._as_frames(got))
             since = got.get('seq', since)
             if not got.get('more'):
                 break
@@ -278,8 +341,22 @@ class RoutingWindow:
 
     def port_choices(self) -> dict:
         """ {port_id: (name, type)} of the ports that can carry routing (query routing.ports) """
-        rows = core_query(self, 'routing.ports')
-        return {int(k): tuple(v) for k, v in rows.items()} if isinstance(rows, dict) else {}
+        rows = self._ports().get('routing.ports', None)
+        return {int(k): tuple(v) for k, v in rows.items()} if isinstance(rows, Mapping) else {}   # frozen too
+
+    def _ports(self):
+        """ PRIO 98 (200 ms bar, R67): the tabs and link dialogs read routing.ports again and again (21 waits in
+        the smoke), the ports change seldom - kept per window (QueryCache): the first read waits, later reads
+        get the kept answer and renew it over query_async after MAX_AGE_S """
+        if getattr(self, '_ports_cache', None) is None:      # also a window built without __init__ (tests)
+            from gui.guiMain.ui_query_cache import QueryCache
+
+            def ask(name, default, **args):
+                value = core_query(self, name, **args)
+                return default if value is None else value
+            self._ports_cache = QueryCache(ask, lambda name, args, done: core_query_async(self, name, done, **args),
+                                           lambda ticket: core_query_cancel(self, ticket))
+        return self._ports_cache
 
     # ---- actions ----------------------------------------------------------------------------
     def command(self, name: str, done_text: str = '', on_done=None, **args) -> int:
@@ -389,6 +466,10 @@ class RoutingWindow:
         if self._quit:
             return
         self._quit = True
+        core_queries_forget(self)           # open query_async tickets: no answer after this
+        if getattr(self, '_ports_cache', None) is not None:
+            self._ports_cache.close()
+        self._snap_ticket = self._frames_ticket = 0
         try:
             self._window.withdraw()
         except tk.TclError:
@@ -401,6 +482,10 @@ class RoutingWindow:
             self._gui_root.toplevel_manager.routingTab_win = None
         # the Toplevel is destroyed in tasker() once all threads have ended
         self._gui_root.add_win_gc(self)
+
+    def _destroyed(self, event):
+        if event.widget is self._window and not self._quit:
+            self.close()
 
     def destroy(self):
         self.close()

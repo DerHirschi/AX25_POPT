@@ -5,4 +5,5 @@
 The bulletin board of this station, newest first, 20 lines (n: 1-100).
 G <group>: only group bulletins of that group. A: only announcements.
 <call>: only lines of that call (any SSID). MY: your own lines (proven call).
-Reading changes no read mark of the station.
+Reading changes no read mark of the station. Only the groups this station
+wants are shown; G <group> shows that group in any case.

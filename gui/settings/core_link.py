@@ -3,6 +3,8 @@ Fern-GUI S2 (R56): how a settings tab reads the running core - queries and comma
 window's client (gui/guiMain/ui_access.py), never the core handler itself.
 
     core_link.query(win, 'converse.state')          a copy of plain data, None without client or answer
+    core_link.renew(win, 'notify.status')           a KEPT answer is asked again now (query_async, no wait)
+    core_link.fresh(win, 'mcast.state')             a KEPT answer is forgotten: the next read asks and waits
     core_link.snapshot(win, 'ports')                a snapshot, read again only when its version changed
     core_link.call(win, 'beacon.reinit')            a command; the job id, 0 if not sent
     core_link.call_then(win, 'port.delete', done, port_id=3)    done(ok, error) when the core answered
@@ -12,6 +14,7 @@ win is the settings window or a tab's window (anything with get_root_gui(), or t
 that need the new config of a save go with the save instead: tx.call(...) in the cfg_tx block (cfg_write.py).
 Tk-free.
 """
+import copy
 import logging
 
 from cfg.log_helpers import log_throttled
@@ -20,6 +23,12 @@ from gui.guiMain import ui_access
 
 NO_CORE = 'no connection to the core'
 WAITERS_MAX = 64            # the same bound as ui_access.JOB_WAITERS_MAX
+# PRIO 98 (200 ms bar): state queries the settings pages read in every refresh round and at every open - kept per
+# main window (gui/guiMain/ui_query_cache.QueryCache): the first read waits, later ones get the kept answer and
+# renew it over query_async after MAX_AGE_S (smoke at 200 ms: notify.status, mcast.state waited 25/21 times, ~5 s
+# each). converse.state is no KEPT one: its page shows it every 2 s and asks it over query_async (query_async())
+KEPT = ('notify.status', 'mcast.state')
+_KEPT_ATTR = '_core_link_kept'      # on the main window: (client, QueryCache) - a new client starts empty
 
 
 # attributes a page or window uses for the window above it (port window -> settings window -> main window ...)
@@ -56,8 +65,9 @@ def owner_of(win):
             if id(obj) in seen:
                 continue
             seen.add(id(obj))
-            if ui_access.client_of(obj) is not None:
-                return obj
+            main = ui_access.main_of(obj)
+            if main is not None:
+                return main         # the holder of the client itself (R67): one main window, its collector
             nxt += _ups(obj)
         level = nxt
     return win
@@ -71,7 +81,66 @@ def connected(win) -> bool:
 
 def query(win, name: str, /, **args):
     owner = owner_of(win)
-    return ui_access.core_query(owner, name, **args) if owner is not None else None
+    if owner is None:
+        return None
+    cache = _kept(owner) if name in KEPT else None
+    if cache is None:
+        return ui_access.core_query(owner, name, **args)
+    return copy.deepcopy(cache.get(name, None, **args))     # the reader may change its copy
+
+
+def query_async(win, name: str, done, /, **args) -> int:
+    """ the query without waiting: done(ok, error, value) in a later collector round (Tk thread); the ticket, 0 when
+    not sent (no client, no query_async, refused) - then ask with query() """
+    owner = owner_of(win)
+    if owner is None or ui_access.client_of(owner) is None:
+        return 0
+    return int(ui_access.core_query_async(owner, name, done, **args) or 0)
+
+
+def renew(win, name: str, /, **match) -> int:
+    """ a KEPT answer is asked again now without waiting (the next reads see the new one once it came) """
+    owner = owner_of(win)
+    cache = _kept(owner, create=False) if owner is not None else None
+    return cache.invalidate(name, **match) if cache is not None else 0
+
+
+def fresh(win, name: str, /, **match) -> int:
+    """ a KEPT answer forgotten: the next read asks and waits (after a change the reader must see at once) """
+    owner = owner_of(win)
+    cache = _kept(owner, create=False) if owner is not None else None
+    return cache.drop(name, **match) if cache is not None else 0
+
+
+def _kept(owner, create: bool = True):
+    """ the QueryCache of the main window owner for its client; None without a client """
+    client = ui_access.client_of(owner)
+    if client is None:
+        return None
+    got = getattr(owner, _KEPT_ATTR, None)
+    if got is not None and got[0] is client:
+        return got[1]
+    if got is not None:
+        got[1].close()              # another client: nothing of the old one is shown
+    if not create:
+        return None
+    from gui.guiMain.ui_query_cache import QueryCache
+
+    def ask(name, default, **args):
+        value = ui_access.core_query(owner, name, **args)
+        return default if value is None else value
+
+    def ask_async(name, args, done):
+        return ui_access.core_query_async(owner, name, done, **args)
+
+    def cancel(ticket):
+        ui_access.core_query_cancel(owner, ticket)
+    cache = QueryCache(ask, ask_async, cancel)
+    try:
+        setattr(owner, _KEPT_ATTR, (client, cache))
+    except AttributeError:          # an owner that takes no attributes (slots): asked each time as before
+        return None
+    return cache
 
 
 def snapshot(win, name: str):

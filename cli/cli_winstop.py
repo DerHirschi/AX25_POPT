@@ -52,6 +52,11 @@ def _loc_for(ident, loc: str) -> str:
     return loc[:LOC_LEN]
 
 
+# node software that takes a bare 'N <name>' as the name of the calling station (B-0564: empty until confirmed by
+# its handbook or a capture; PoPTNode reads N as NODES)
+NODE_NAME_SW = ()
+
+
 def name_lines(ident, name: str, qth: str, loc: str, cfg: dict) -> str:
     """ What to send when a SYSOP/NODE ID says '?' (our name unknown). '' = nothing.
         NODE: 'N <name>' as before. SYSOP: '//N <name>' as before, plus //QTH and //LOC
@@ -59,7 +64,12 @@ def name_lines(ident, name: str, qth: str, loc: str, cfg: dict) -> str:
     typ = getattr(ident, 'typ', '')
     name, qth, loc = (str(v or '').strip() for v in (name, qth, loc))
     if typ == 'NODE':
-        return f'\rN {name}\r' if name else ''
+        # B-0564 (KOORDINATION>CORE-127): a bare 'N <name>' only to node software known to read it as its name.
+        # A node CLI without prefix reads 'N' as NODES (PoPT's own: 'No entry for', two nodes then flooded each
+        # other); none is confirmed yet, so nothing goes out
+        if getattr(ident, 'software', '') in NODE_NAME_SW:
+            return f'\rN {name}\r' if name else ''
+        return ''
     if typ != 'SYSOP':
         return ''
     lines = []

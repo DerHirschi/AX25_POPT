@@ -1,8 +1,10 @@
 """
 Headless end to end (KOORDINATION, R42): a new station set up and run only with console tools, no GUI.
 
-    --setup --cli NODE --add-port KISSTCP  ->  --extproc  ->  --web sys on  ->  --set-password --for web
-    ->  --set-level  ->  start with --nogui  ->  System-Web answers  ->  SIGTERM  ->  rc 0, nothing left over
+    --setup --cli NODE --add-port KISSTCP  ->  --extproc  ->  --web sys on  ->  --web gui on  ->  --set-password
+    --for web  ->  --set-level  ->  start with --nogui  ->  System-Web answers, the remote GUI listener takes TCP
+    ->  SIGTERM  ->  rc 0, nothing left over
+(--web gui: gap audit R67, the remote GUI listener had no headless way; another host without TLS is refused.)
 
 Variant: --extproc with --dw-autostart: PoPT starts the (fake) Dire Wolf and stops it again on SIGTERM.
 
@@ -69,6 +71,7 @@ class TestHeadlessEndToEnd(unittest.TestCase):
         _install(self.tmp)
         self.kiss = _free_port()
         self.web = _free_port(self.kiss + 1)
+        self.gui = _free_port(self.web + 1)
         self.pidfile = os.path.join(self.tmp, 'dw.pid')
         self.exe = os.path.join(self.tmp, 'direwolf-fake')
         with open(self.exe, 'w') as f:
@@ -91,6 +94,12 @@ class TestHeadlessEndToEnd(unittest.TestCase):
         argv = ['--extproc', '0', '--dw-exe', self.exe, '--yes'] + (['--dw-autostart'] if autostart else [])
         self.assertIn("Dire Wolf 'dw-port0' added for port 0", self.tool(*argv))
         self.assertIn('System-Web on', self.tool('--web', 'sys', 'on', '--web-port', str(self.web)))
+        res = subprocess.run([sys.executable, '-c', MAIN, '--web', 'gui', 'on', '--web-host', '0.0.0.0'],
+                             cwd=self.tmp, env=self.env, stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                             timeout=120)
+        self.assertEqual(res.returncode, 2, res.stdout + res.stderr)                # outside loopback, no TLS
+        self.assertIn(f'Remote GUI on: 127.0.0.1:{self.gui}',
+                      self.tool('--web', 'gui', 'on', '--web-port', str(self.gui)))
         self.assertIn('web password for MD1ABC set',
                       self.tool('--set-password', 'MD1ABC', '--for', 'web', '--role', 'admin', '--password-stdin',
                                 stdin='E2e-Test-Passwort-1\n'))
@@ -121,6 +130,13 @@ class TestHeadlessEndToEnd(unittest.TestCase):
         except (urllib.error.URLError, OSError):
             return False
 
+    def gui_listens(self) -> bool:
+        try:
+            with socket.create_connection(('127.0.0.1', self.gui), timeout=3):
+                return True
+        except OSError:
+            return False
+
     def check_log(self, text):
         self.assertNotIn('Traceback', text)
         self.assertNotIn('CRITICAL', text)
@@ -131,7 +147,7 @@ class TestHeadlessEndToEnd(unittest.TestCase):
 
     def test_manual_dire_wolf(self):
         self.setup_station()
-        rc, text, stop_s = self.run_popt(self.web_answers)
+        rc, text, stop_s = self.run_popt(lambda: self.web_answers() and self.gui_listens())
         self.assertEqual(rc, 0, text[-3000:])
         self.assertLess(stop_s, 30)
         self.assertFalse(os.path.exists(self.pidfile))           # without autostart nothing started it

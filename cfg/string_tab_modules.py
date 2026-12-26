@@ -160,6 +160,81 @@ _M = {
     'mod_show': ('Modul einblenden', 'Show module', 'Module tonen', 'Afficher le module', 'Zobrazit modul',
                  'Pokaż moduł', 'Mostrar módulo', 'Mostra modulo', 'Показать модуль', 'Показати модуль',
                  'Mostrar módulo'),
+    # ---- M3: window 'Modules …' and the first start step
+    'mod_win_title': ('Module', 'Modules', 'Modules', 'Modules', 'Moduly', 'Moduły', 'Módulos', 'Moduli',
+                      'Модули', 'Модулі', 'Módulos'),
+    'mod_win_help': ('Was soll PoPT zeigen? Ein Profil ist der Start, die Haken darunter passen es an.',
+                     'What should PoPT show? A profile is the start, the ticks below adjust it.',
+                     'Wat moet PoPT tonen? Een profiel is het begin, de vinkjes eronder passen het aan.',
+                     'Que doit afficher PoPT ? Un profil sert de départ, les cases en dessous l’ajustent.',
+                     'Co má PoPT zobrazit? Profil je začátek, zaškrtnutí níže ho upraví.',
+                     'Co ma pokazywać PoPT? Profil to start, znaczniki poniżej go dopasowują.',
+                     'O que o PoPT deve mostrar? Um perfil é o início, as marcas abaixo ajustam-no.',
+                     'Cosa deve mostrare PoPT? Un profilo è l’inizio, le spunte sotto lo adattano.',
+                     'Что показывать PoPT? Профиль — начало, галочки ниже его уточняют.',
+                     'Що показувати PoPT? Профіль — початок, позначки нижче його уточнюють.',
+                     '¿Qué debe mostrar PoPT? Un perfil es el inicio, las casillas de abajo lo ajustan.'),
+    'mod_win_profile': ('Profil', 'Profile', 'Profiel', 'Profil', 'Profil', 'Profil', 'Perfil', 'Profilo',
+                        'Профиль', 'Профіль', 'Perfil'),
+    'mod_win_single': ('Einzeln', 'One by one', 'Afzonderlijk', 'Un par un', 'Jednotlivě', 'Pojedynczo',
+                       'Um a um', 'Uno per uno', 'По отдельности', 'Окремо', 'Uno a uno'),
+    'mod_win_run': ('Ausblenden ändert nichts am Betrieb: Was läuft (Mailbox, Baken, APRS), läuft weiter. '
+                    'Abschalten nur in den Einstellungen des Moduls.',
+                    'Hiding changes nothing in operation: what runs (mailbox, beacons, APRS) keeps running. '
+                    'Switch off only in the module’s settings.',
+                    'Verbergen verandert niets aan de werking: wat loopt (mailbox, bakens, APRS), loopt door. '
+                    'Uitzetten alleen in de instellingen van de module.',
+                    'Masquer ne change rien au fonctionnement : ce qui tourne (BBS, balises, APRS) continue. '
+                    'Désactiver uniquement dans les réglages du module.',
+                    'Skrytí nemění provoz: co běží (schránka, majáky, APRS), běží dál. '
+                    'Vypnout jen v nastavení modulu.',
+                    'Ukrycie nic nie zmienia w pracy: co działa (skrzynka, beacony, APRS), działa dalej. '
+                    'Wyłączanie tylko w ustawieniach modułu.',
+                    'Ocultar não muda o funcionamento: o que corre (caixa, balizas, APRS) continua. '
+                    'Desligar só nas definições do módulo.',
+                    'Nascondere non cambia il funzionamento: ciò che gira (BBS, beacon, APRS) continua. '
+                    'Spegnere solo nelle impostazioni del modulo.',
+                    'Скрытие не меняет работу: что работает (почта, маяки, APRS), работает дальше. '
+                    'Выключать только в настройках модуля.',
+                    'Приховування не змінює роботу: що працює (пошта, маяки, APRS), працює далі. '
+                    'Вимикати лише в налаштуваннях модуля.',
+                    'Ocultar no cambia el funcionamiento: lo que corre (buzón, balizas, APRS) sigue. '
+                    'Apagar solo en los ajustes del módulo.'),
+    'mod_page_kept': ('Einstellungen: Seite „{}“ hat ungespeicherte Eingaben und bleibt bis Speichern, OK oder Abbrechen.',
+                      'Settings: page "{}" has unsaved input and stays until Save, OK or Cancel.',
+                      'Instellingen: pagina "{}" heeft niet-opgeslagen invoer en blijft tot Opslaan, OK of Annuleren.',
+                      'Paramètres : la page « {} » a des saisies non enregistrées et reste jusqu\'à Enregistrer, OK ou Annuler.',
+                      'Nastavení: stránka „{}“ má neuložené údaje a zůstane do Uložit, OK nebo Zrušit.',
+                      'Ustawienia: strona „{}” ma niezapisane dane i zostaje do Zapisz, OK lub Anuluj.',
+                      'Definições: a página "{}" tem dados não guardados e fica até Guardar, OK ou Cancelar.',
+                      'Impostazioni: la pagina "{}" ha dati non salvati e resta fino a Salva, OK o Annulla.',
+                      'Настройки: на странице «{}» есть несохранённые данные, она останется до Сохранить, OK или Отмены.',
+                      'Налаштування: сторінка «{}» має незбережені дані й лишається до Зберегти, OK або Скасувати.',
+                      'Ajustes: la página "{}" tiene datos sin guardar y queda hasta Guardar, OK o Cancelar.'),
+    'mod_win_save': ('Übernehmen', 'Apply', 'Toepassen', 'Appliquer', 'Použít', 'Zastosuj', 'Aplicar',
+                     'Applica', 'Применить', 'Застосувати', 'Aplicar'),
+    'mod_win_cancel': ('Abbrechen', 'Cancel', 'Annuleren', 'Annuler', 'Zrušit', 'Anuluj', 'Cancelar',
+                       'Annulla', 'Отмена', 'Скасувати', 'Cancelar'),
+    'wz_fs_modules_title': ('Was brauchst du?', 'What do you need?', 'Wat heb je nodig?',
+                            'De quoi as-tu besoin ?', 'Co potřebuješ?', 'Czego potrzebujesz?',
+                            'Do que precisas?', 'Cosa ti serve?', 'Что тебе нужно?', 'Що тобі потрібно?',
+                            '¿Qué necesitas?'),
+    'wz_fs_modules_help': ('PoPT zeigt nur, was du brauchst. Jederzeit änderbar unter Einstellungen › Module …',
+                           'PoPT shows only what you need. Change it any time under Settings › Modules …',
+                           'PoPT toont alleen wat je nodig hebt. Altijd te wijzigen via Instellingen › Modules …',
+                           'PoPT n’affiche que l’utile. Modifiable à tout moment : Réglages › Modules …',
+                           'PoPT ukáže jen to, co potřebuješ. Kdykoli změníš v Nastavení › Moduly …',
+                           'PoPT pokaże tylko to, czego potrzebujesz. Zmiana zawsze: Ustawienia › Moduły …',
+                           'O PoPT mostra só o que precisas. Muda quando quiseres: Definições › Módulos …',
+                           'PoPT mostra solo ciò che serve. Modificabile sempre: Impostazioni › Moduli …',
+                           'PoPT покажет только нужное. Изменить можно всегда: Настройки › Модули …',
+                           'PoPT покаже лише потрібне. Змінити можна завжди: Налаштування › Модулі …',
+                           'PoPT muestra solo lo que necesitas. Cámbialo cuando quieras: Ajustes › Módulos …'),
+    'wz_fs_modules': ('Ansicht', 'View', 'Weergave', 'Affichage', 'Zobrazení', 'Widok', 'Vista', 'Vista',
+                      'Вид', 'Вигляд', 'Vista'),
 }
+# preview line of the first start wizard ('View: Terminal'), one per profile, from the texts above
+_M.update({f'wz_ch_mod_{pid}': tuple(f'{view}: {name}' for view, name in zip(_M['wz_fs_modules'], _M['prof_' + pid]))
+           for pid in ('term', 'term_mail', 'sysop', 'all')})
 
 STR_TABLE_MODULES = _M

@@ -10,10 +10,13 @@ Para PRP admin, la estación que llama necesita en la estación destino:
   derechos admin,
 - una contraseña (al menos 8 caracteres): base de datos de usuarios de la
   estación destino, indicativo base de la estación que llama, pestaña
-  "Derechos remotos", campo "Contraseña de acceso (para logeo PRP)" (la
-  misma que para SYS).
-Por su parte, PoPT inicia sesión con el mismo campo en la entrada de la
-estación destino; si no, con su "Sys-Password".
+  "Derechos remotos", marco "Contraseñas", campo "PRP" (aparte de la
+  contraseña SYS, guardada solo como hash; sin GUI:
+  PoPT.py --set-password <call> --for prp).
+Por su parte, PoPT inicia sesión con la contraseña PRP de la entrada de la
+estación destino; si no, con su "Sys-Password". Este sustituto está
+obsoleto (aviso en el log) y desaparecerá pronto: ponga allí la
+contraseña PRP.
 PRP por UI (sin conexión): Ajustes › PRP, pestaña "PRP por UI".
 Desactivado por defecto. La clave de cada par de estaciones se introduce a
 mano, igual en ambas estaciones, y nunca se envía. La cabecera y el

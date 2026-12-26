@@ -4,11 +4,17 @@ Expert group in the route audit window (suggestions area, button 'Thresholds …
 third: BBS, PRIO 87), no scrolling (fit rules). Values are clamped like
 cfg/route_audit_cfg.normalize_route_audit_cfg; the stored hidden
 suggestions stay. Saving applies them to the running engine at once.
+R67: the core's values (cfg.get 'route_audit_cfg', gui/guiMain/core_cfg_area), saved only with the command
+routing.audit_set (it checks, stores and hands them to the engine) - never a local config: with a remote GUI that
+was the file of the GUI's computer. The dialog closes when the core took them.
 """
 import tkinter as tk
 from tkinter import ttk
 
+from cfg.logger_config import logger
 from cfg.route_audit_cfg import CFG_KEY, DEFAULTS, LIMITS, normalize_route_audit_cfg
+from gui.guiMain.core_cfg_area import NO_CORE, AreaDialog, _alive
+from gui.guiMain.ui_access import core_call_result
 
 # (group text key, [threshold keys]); text of a threshold: 'ra_th_<key>'
 COLUMNS = (
@@ -23,22 +29,25 @@ COLUMNS = (
 KEYS = tuple(key for column in COLUMNS for _group, keys in column for key in keys)
 
 
-def load_cfg(popt_cfg) -> dict:
+def load_cfg(stored) -> dict:
+    """ the stored section (the core's value) clamped over the factory values """
     try:
-        return normalize_route_audit_cfg(popt_cfg.get_CFG_by_key(CFG_KEY))
+        return normalize_route_audit_cfg(stored)
     except Exception:       # a config without the section: factory values
         return normalize_route_audit_cfg(None)
 
 
-class ThresholdsDialog(tk.Toplevel):
-    def __init__(self, master, tr, popt_cfg, on_saved=None):
+class ThresholdsDialog(AreaDialog, tk.Toplevel):
+    def __init__(self, master, tr, on_saved=None, owner=None):
+        """ on_saved(stored thresholds) after the core took them; owner: the window that reaches the main
+        window's client (default master) """
         super().__init__(master)
-        self._popt_cfg = popt_cfg
+        self._owner = owner if owner is not None else master
         self._on_saved = on_saved
         self.title(tr('ra_th_title'))
         self.transient(master)
         self.resizable(False, False)
-        cfg = load_cfg(popt_cfg)
+        cfg = load_cfg(None)
         frame = ttk.Frame(self, padding=10)
         frame.pack(fill=tk.BOTH, expand=True)
         ttk.Label(frame, text=tr('ra_th_hint'), foreground='grey', wraplength=620, justify=tk.LEFT).grid(
@@ -62,25 +71,45 @@ class ThresholdsDialog(tk.Toplevel):
         buttons.grid(row=2, column=0, columnspan=len(COLUMNS), sticky=tk.EW, pady=(4, 0))
         ttk.Button(buttons, text=tr('ra_th_defaults'), command=self.defaults).pack(side=tk.LEFT)
         ttk.Button(buttons, text=tr('cancel'), command=self.destroy).pack(side=tk.RIGHT)
-        ttk.Button(buttons, text=tr('save'), command=self.save).pack(side=tk.RIGHT, padx=(0, 6))
+        save = ttk.Button(buttons, text=tr('save'), command=self.save)
+        save.pack(side=tk.RIGHT, padx=(0, 6))
         self.bind('<Escape>', lambda _e: self.destroy())
+        self._area_start(self._owner, CFG_KEY, save)
+
+    def _area_fill(self, value):
+        cfg = load_cfg(value)
+        for key, var in self.vars.items():
+            var.set(str(cfg[key]))
 
     def defaults(self):
         for key, var in self.vars.items():
             var.set(str(DEFAULTS[key]))
 
     def save(self) -> dict:
-        stored = self._popt_cfg.get_CFG_by_key(CFG_KEY)
+        """ the thresholds as sent to the core (routing.audit_set); the dialog closes when the core took them.
+        Before the core's values are there nothing is sent (the fields hold factory values then). """
+        stored = self.area.value
         raw = dict(stored) if isinstance(stored, dict) else {}
-        old = load_cfg(self._popt_cfg)
+        old = load_cfg(stored)
         for key, var in self.vars.items():
             try:
                 raw[key] = int(str(var.get()).strip())
             except ValueError:
                 raw[key] = old[key]                 # not a number: the stored value stays
-        cfg = normalize_route_audit_cfg(raw)        # clamped; the hidden suggestions stay
-        self._popt_cfg.set_CFG_by_key(CFG_KEY, cfg)
-        if self._on_saved is not None:
-            self._on_saved(cfg)
-        self.destroy()
+        cfg = normalize_route_audit_cfg(raw)        # clamped; the hidden suggestions stay (the core keeps them)
+
+        def applied(ok, error, result):
+            self.save_result = (bool(ok), '' if ok else str(error or NO_CORE))
+            if not ok:
+                logger.warning(f'Route audit: thresholds not applied: {error or NO_CORE}')
+                return
+            if self._on_saved is not None:
+                self._on_saved(dict(result) if isinstance(result, dict) else cfg)
+            if _alive(self):
+                self.destroy()
+        values = {k: v for k, v in cfg.items() if k in LIMITS}
+        if not self.area.ready:
+            applied(False, self.area.error or NO_CORE, None)
+        elif not core_call_result(self._owner, 'routing.audit_set', applied, values=values):
+            applied(False, NO_CORE, None)
         return cfg

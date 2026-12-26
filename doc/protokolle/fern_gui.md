@@ -2,12 +2,13 @@
 
 | | |
 |---|---|
-| Status | **S3.1 built** (R66): listener, login, token, ticket, events on the core side; the client (`NetClient`) comes with S3.2 |
+| Status | **S3.1 built** (R66): listener, login, token, ticket, events on the core side; settings page, core command `web.apply` and query `web.status` (R67); the client (`NetClient`) comes with S3.2 |
 | Version | protocol `gui/1` |
 | Owner | DEV-Core (core side, wire form, events), DEV-GUI (client side, `NetClient`), DEV-Security (MUSS) |
 | Code today | `core/ui_port/` (facade: `queries`, `commands`, `events`, `roles`, `clients`, `client.NetSession`, `wire`, `streams`) |
 | Code S3.1 | `core/ui_port/net/` (`tokens`, `stream`, `api`, `errors`), `web/gui_listener.py`, config `web.gui` (`cfg/web_cfg.py`), started by `web/service.py`; Security service `gui` |
-| Code later | S3.2 `NetClient` (DEV-GUI); a settings page for `web.gui` |
+| Code R67 | settings page `gui/settings/guiRemoteGuiSettings.py` (logic Tk-free in `gui/settings/remote_gui_model.py`, written and applied over `gui/settings/web_apply.py`), core command `web.apply` and query `web.status` (`core/ui_port/settings_port.py`); `status()` of `web/service.py` with the area `gui` |
+| Code later | S3.2 `NetClient` (DEV-GUI) |
 | Tests | DEV-Testwache writes them from §13 before the merge of S3.1 |
 | Sources | `DEV-Plan-Headless/berichte/SKIZZE_FERN_GUI.md` (§4, §9.1 Security MUSS, §9.2 Core), `DEV-GUI/berichte/SKIZZE_S3_FERN_GUI_NETZ.md`, user decisions N152, N165 |
 
@@ -27,6 +28,13 @@ sind die JSON-Drahtform aus `core/ui_port/wire.py`; Fehler kommen als `{"error":
 - Versionen der Momentaufnahmen kommen mit dem Ereignisstrom; die GUI fragt sie nicht je Takt ab.
 - Bedienbar bis 200 ms Laufzeit (N165): im Tk-Thread nur Momentaufnahmen und asynchrone Aufrufe.
 - GUI-Einstellungen und Kartenkacheln liegen auf dem GUI-Rechner (N165).
+- Eingestellt wird der Listener am PoPT-Rechner: Einstellungen › Dienste › „Fern-GUI“ (R67). Die Seite schreibt den
+  Abschnitt `web` über den Kern und startet die Web-Bereiche mit dem Kern-Befehl `web.apply` neu. Ist er
+  eingeschaltet, zeigt sie, ob er läuft (mit Adresse) oder warum nicht; sie fragt dazu beim Kern `web.status` ab
+  (R67), ohne im Tk-Thread zu warten.
+- `idle_minutes` hat beim Listener `gui` keine Wirkung. Eine Anmeldung endet nach `idle_s` ohne Anfrage, spätestens
+  nach `max_s`. Nur in der Konfigurationsdatei, nicht auf der Seite: `login_deadline_s` (Standardwert 10 s),
+  `max_body` (256 KiB), `keepalive` (960 s) und `idle_minutes` (15, ohne Wirkung, `idle_s` gilt).
 
 Structure (INDEX.md fixed structure): 1 purpose §1; 2 format §2 (transport) and §4–§6 (messages); 3 procedures
 §4–§6; 4 states §4.2 (token), §6.2 (sequence numbers), §6.5 (start); 5 errors and limits §2, §7; 6 security §8,
@@ -71,7 +79,8 @@ their own ways (§12).
     1000 items, depth 8, 64 KiB);
   - at most 3 logged-in GUIs (setting, Q8); unauthenticated connections have their own small limit (proposal: 2) and 10 s
     to log in, then they are closed;
-  - per client `clients.RATE_PER_S` 20 queries and commands per second (burst 40) and `MAX_OPEN_QUERIES` 2 waiting
+  - per client (over the net per account, shared by its logins: a new login gets no fresh burst; R67)
+    `clients.RATE_PER_S` 20 queries and commands per second (burst 40) and `MAX_OPEN_QUERIES` 2 waiting
     job queries (`clients.py`); more is refused (429);
   - a slow reader never blocks the core: bounded queue per subscription (`events.QUEUE_MAX` 2000), then drop and
     `resync` (§6.4).
@@ -88,7 +97,35 @@ their own ways (§12).
   (127.0.0.1), `port` (10083), `tls_cert`/`tls_key`, `allowed_hosts`, `max_gui` (3), `max_unauth` (2),
   `login_deadline_s` (10), `idle_s` (900), `max_s` (43200), `max_conn` 8, `max_conn_ip` 8, `max_body` 256 KiB,
   `keepalive` 960 s (a control connection may idle as long as its token). `allow_plain` and `behind_proxy` are
-  always False for `gui`. Transport refusals of the web stack answer here in the wire form too.
+  always False for `gui`. `idle_minutes` (in the defaults of every web area) has no effect for `gui`: only the cookie
+  session store of `bbs`/`sys` reads it; a remote GUI login ends after `idle_s` without a request, after `max_s` in
+  any case (`cfg/web_cfg.py`, cb28ccf45). Four keys are in the configuration file only, not on the settings page
+  (DEV-GUI gap audit R67): `login_deadline_s` (default 10 s, range 1-60: time a new connection has to log in or to
+  attach as event connection), `max_body` (default 256 KiB, range 1 KiB-256 KiB), `keepalive` (default 960 s, range
+  1 s-24 h) and `idle_minutes` (default 15, no effect, `idle_s` counts). Transport refusals of the web stack answer here in the wire form too.
+
+- **Settings page** (R67, DEV-GUI): Settings › Settings …, group "Services" (`settings_nav` group `services`), page
+  "Remote GUI" (`remote_gui_settings`, DE "Fern-GUI", NL "Externe GUI"); GUI module `web` (N131 M2), local only like
+  the section. It shows `enabled`, `host`, `port`, `tls_cert`/`tls_key` (paths, never their content),
+  `allowed_hosts`, `max_gui`, `max_unauth`, `idle_s` and `max_s`; never `allow_plain` or `behind_proxy`
+  (SECURITY>GUI-29 b). A missing key `gui` is shown as off with the defaults; nothing is written while nothing
+  changed. An address outside this computer without both TLS files is an error before saving (GUI-29 c). Switching on
+  asks first, naming the address. `allowed_hosts` names the host names the station is reached by; it does not decide
+  who connects: on the network anyone can connect, login and throttle protect it (SECURITY>GUI-31). Role and own
+  password stay in the UserDB (button to the user DB, §4.1).
+- **Core ways of the page:** it writes only with `set_web_cfg` in one config transaction (`cfg.set` / `cfg.set_many`,
+  GUI-29 a). Only after the core took the section `web` over, it sends `web.apply` (admin, `local_only`, slow job;
+  restarts the changed web areas without a PoPT restart; `JobFailed` when the web service is not running or could not
+  apply). A refused `cfg.set` sends no `web.apply`. The web page and this page share one `web.apply` per save.
+- **Run state** (R67): `status()` of the web service has an entry `gui` once the area is in the configuration or its
+  listener runs (`running`, `address`, `sessions` = logged-in remote GUIs, `problem`, `tls`, `loopback`, `proxy`);
+  `area_problems` sees it too. The query `web.status` (admin, `local_only`, answer `status()` or None without the
+  web service) gives it to a local client; the whole area `web.` stays local (`LOCAL_ONLY_PREFIXES`,
+  KOORDINATION>CORE-117), never over the remote GUI's own listener. The page (and the web page) ask the core's
+  `web.status` over `query_async` (`query_then` as fall-back; no wait in the Tk thread, PRIO 98,
+  `gui/settings/web_apply.read_status`) and show "running on <address>" or the problem. Only a window without a
+  client to the core reads `status()` of its own process. "State unknown" is left for a switched-on access when the
+  core has no web service or refuses the query (role, origin).
 
 Example values in this file: server 192.0.2.10 port 10093, calls MD1xxx.
 
@@ -211,6 +248,7 @@ client.poll()                                               # the GUI's fetch ti
   `cancel` is on the client side only (nothing on the wire; a query has no side effect, the job runs to its end).
 - **Connection lost, `resync` or logout:** every open ticket ends with `done(False, 'no connection to the core')`;
   a `job_done` after that finds no ticket and is dropped.
+- **The client closes (`LocalClient.close()`, R67 CORE-120):** the same - every open ticket gets `done(False, 'no connection to the core')` once, inside `close()` in the closing thread; after that the book is empty and a late answer is dropped.
 - **Limits:** open asynchronous queries per client `MAX_OPEN_ASYNC`: net 8, local 32 (opening many windows at
   once); beyond that ticket 0 (net: 429), logged throttled with the name of the query (`ui_async_full`, once per
   minute and name). The rate `RATE_PER_S` counts them like queries. A result is at most `RESULT_MAX_BYTES`
@@ -223,8 +261,9 @@ client.poll()                                               # the GUI's fetch ti
   - The limits are counted by the server from the origin it issued (`clients.MAX_OPEN_QUERIES_BY_ORIGIN` local 4,
     net 2 for waiting queries; `MAX_OPEN_ASYNC` local 32, net 8), over the net **per account**: all logins of one
     call share them, and a job stays counted until it ended in the core, also after logout and a new login.
-  - A synchronous query that gave up (`QueryTimeout`) frees its place at once; the core drops the job when it
-    reaches it (CORE-109).
+  - A synchronous query that gave up (`QueryTimeout`) frees its place at once, and its waiting job leaves the
+    queue at once (`JobRunner.discard`, CORE-109/CORE-112): it counts nowhere any more. The rate is shared per
+    account as well.
   - `job_done` of an asynchronous job goes to the event stream of the login that started it: the server keeps
     its `client_id` (issued by the core, never sent by the client) as the address; a second login, also of the same
     account, never sees it.
@@ -247,7 +286,7 @@ client.poll()                                               # the GUI's fetch ti
   answer only says that the command was queued; its end comes as `job_done(id, ok, error[, result])` over the
   events, to the sender's subscription only (M3).
 - Refused before it is queued (`CommandRefused`, 403 or 400, §7): unknown name, role too low, `local_only`,
-  arguments, `choices`, rate, a full job queue (`jobs.NET_JOBS_MAX` 20 per queue; the local sysop keeps room).
+  arguments, `choices`, rate, a full job queue (`jobs.NET_JOBS_MAX` 24 per queue, so two accounts at 2 + 8 each leave room for a third; the local sysop keeps room).
 - Job names carry the source (`net3:chan.set_rnr:3`), so one GUI does not block another; a second command with the
   same job name while the first waits is refused (the GUI queues frequent commands itself, e.g. `sound_access`).
 - **viewer never writes** (Security SOLL 5): in the core, not in the GUI. Every command has its own role in the

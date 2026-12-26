@@ -32,6 +32,11 @@ class FakeService:
     def user_stop(self, *args):
         self.calls.append(('stop',) + args)
 
+    first_at = 1_900_000_000.0
+
+    def first_frame_at(self):
+        return self.first_at
+
     def user_delete(self, *args):
         self.calls.append(('delete',) + args)
         raise BlnError('active')
@@ -113,7 +118,7 @@ class TestAbtx(unittest.TestCase):
         self.assertEqual(aprs.bln.calls[-1][2:4], ('2', 'CLUB'))
         self.assertIn('stopped', run(c, 'cmd_abtx', 'STOP', '3'))
         self.assertIn('stop the line first', run(c, 'cmd_abtx', 'DEL', '3'))
-        self.assertIn('refused', run(c, 'cmd_abtx', 'BLN10', 'x'))
+        self.assertIn('needs a letter', run(c, 'cmd_abtx', 'BLN10', 'x'))   # A9: the reason, not only 'refused'
         self.assertIn('Syntax', run(c, 'cmd_abtx', '3'))
         run(c, 'cmd_abtx', '3', 'Hello', '/H\u00b2')            # no ValueError: '/H²' stays text
         self.assertEqual(aprs.bln.calls[-1][4], 'Hello /H\u00b2')
@@ -201,6 +206,83 @@ class TestHelpPerRole(unittest.TestCase):
                     self.assertEqual(H.shelp_names(c) & ours, exp)
                     for cmd in ours - exp:                  # counter-check: HELP <cmd> gives no page
                         self.assertNotIn('ABTX [', H.ask(c, 'cmd_help', cmd))
+
+
+class TestWantedGroupsA11(unittest.TestCase):
+    """ SPEC_CODE_ABGLEICH_R66 A11 (spec 6.1): ABLN, ABLN A and ABLN <call> show the wanted lines only; ABLN G
+    shows its group in any case """
+    BOARD = [board_line('MD3DEF', 'BLN2CLUB', 'Club meeting', 600),
+             board_line('MD3DEF', 'BLN4WX', 'Storm warning', 500),
+             board_line('MD3DEF', 'BLN5', 'General line', 400),
+             board_line('MD3DEF', 'BLNA', 'Fieldday', 300, 'announcement')]
+
+    def _ids(self, out):
+        return sorted(r.split()[2] for r in out.split('\r') if r.strip() and not r.startswith('  '))
+
+    def _run(self, *words, groups=frozenset({'WX'})):
+        c, _ = make(board=self.BOARD)
+        with patch('ax25aprs.aprs_msg_store.bln_groups', return_value=groups):
+            return self._ids(run(c, 'cmd_abln', *words))
+
+    def test_call_and_announcements_keep_the_wanted_groups(self):
+        self.assertEqual(self._run('MD3DEF'), ['BLN4WX', 'BLN5', 'BLNA'])
+        self.assertEqual(self._run(), ['BLN4WX', 'BLN5', 'BLNA'])
+        self.assertEqual(self._run('A'), ['BLNA'])
+        self.assertEqual(self._run('2', 'MD3DEF'), ['BLN5', 'BLNA'])        # count before the call
+
+    def test_g_shows_its_group_in_any_case(self):
+        self.assertEqual(self._run('G', 'CLUB'), ['BLN2CLUB'])
+
+    def test_counter_check_no_groups_means_all(self):
+        self.assertEqual(self._run('MD3DEF', groups=frozenset()), ['BLN2CLUB', 'BLN4WX', 'BLN5', 'BLNA'])
+
+
+class TestFirstFrameA10(unittest.TestCase):
+    """ SPEC_CODE_ABGLEICH_R66 A10 (spec 6.2, 10.1): the answer names the time of the first frame """
+    def test_answer_has_the_time_of_the_first_frame(self):
+        c, aprs = make()
+        out = run(c, 'cmd_abtx', '3', 'Looking', 'for', 'a', 'yagi')
+        want = time.strftime('%H:%M', time.localtime(aprs.bln.first_at))
+        self.assertIn(f'first frame at {want}, every 30 min until', out)
+        self.assertEqual(len([r for r in out.split('\r') if r]), 2)
+        self.assertTrue(all(len(r) <= 79 for r in out.split('\r')))
+
+    def test_core_without_the_time_keeps_the_answer(self):
+        c, aprs = make()
+        aprs.bln.first_frame_at = lambda: (_ for _ in ()).throw(AttributeError('old core'))
+        out = run(c, 'cmd_abtx', '3', 'x')
+        self.assertIn('BLN3 started', out)
+        self.assertIn('first frame at --:--', out)
+
+
+class TestWrongIdA9(unittest.TestCase):
+    """ SPEC_CODE_ABGLEICH_R66 A9 (spec 6.2): a wrong id gives its reason, nothing reaches the core """
+    def test_each_parse_id_error_has_its_reason(self):
+        c, aprs = make()
+        for word, want in (('BLN10', 'a group needs a letter'), ('!', 'invalid id'), ('AB', 'a group only after a digit id'),
+                           ('210', 'a group needs a letter'), ('{', 'invalid id')):
+            with self.subTest(word=word):
+                out = run(c, 'cmd_abtx', word, 'x')
+                self.assertIn(want, out)
+                self.assertNotIn('refused', out)
+                self.assertTrue(all(len(r) <= 79 for r in out.split('\r')))
+        for word in ('STOP', 'DEL'):
+            self.assertIn('invalid id', run(c, 'cmd_abtx', word, '!'))
+        self.assertEqual(aprs.bln.calls, [])
+
+    def test_every_reason_of_the_rules_is_mapped(self):
+        """ counter-check: every fixed BlnError text of parse_id and aprs_bln_users has a CLI reason """
+        import ast
+        import inspect
+        from ax25aprs import aprs_bln_tx, aprs_bln_users
+        texts = {n.args[0].value for n in ast.walk(ast.parse(inspect.getsource(aprs_bln_tx.parse_id)))
+                 if isinstance(n, ast.Call) and getattr(n.func, 'id', '') == 'BlnError'}
+        texts |= {v for k, v in vars(aprs_bln_users).items() if k.startswith('R_') and k != 'R_TEXT'}
+        self.assertTrue(texts)
+        for text in sorted(texts):
+            with self.subTest(text=text):
+                self.assertNotEqual(mod._reason(text), 'refused')
+        self.assertEqual(mod._reason('something new'), 'refused')     # unknown: no internal text leaks
 
 
 class TestWrapA3(unittest.TestCase):

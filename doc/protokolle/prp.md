@@ -21,6 +21,10 @@ Gegenstation in der UserDB und für PRP-Admin die Stufe „admin“ und ein Pass
 PoPT↔PoPT; FBB, TNN und BPQ sind nicht betroffen. Der gesicherte Transport PRP-L3 (Anhang) ist ein Entwurf und im
 Betrieb aus.
 
+Neu (N169, 3.2a): PRP- und SYS-Passwort sind getrennt. Das PRP-Geheimnis liegt nur noch als SHA256-Wert in der
+UserDB (`prp_pw_sha256`), das SYS-Passwort bleibt im Klartext in `auth_password`. Die einmalige Migration ändert
+für bestehende Stationen nichts am Login; eine ältere Version liest weiter `auth_password`.
+
 Neu (PRIO 76, Anhang B): **PRP über UI** – kurze, signierte Anfrage/Antwort zwischen zwei Stationen ohne
 Verbindung, je ein UI-Frame (OPT 40). Kopf und Daten sind für alle lesbar, ein HMAC-Tag belegt nur die Herkunft.
 Der Schlüssel je Stationspaar wird an beiden Stationen von Hand eingetragen und nie gesendet. Gesendet wird nur
@@ -314,11 +318,53 @@ MD1ABC <- MD2XYZ   OPT 24 RESP "O" | "F"
   refuses with a clear message ("connect directly"), without `login_fail` and without waiting time, and sends the
   security notice `prp_reflect_own` (info). This pairing is no channel binding: a full man in the middle could
   pass a login through, as with any login A→B.
-- Password: `auth_password` of the base call in the UserDB, falling back to the SSID entry
-  (`UserDB/rights_manager.py` `get_auth_password`). Both sides need it in clear text.
+- Password: since N169 (section 3.2a) the PRP secret `prp_pw_sha256` of the base call in the UserDB, falling
+  back to the SSID entry (`UserDB/rights_manager.py`). It holds H = SHA256(password); server check, client
+  answer and signature key need only H. Before N169: `auth_password` in clear text, also the SYS password.
 - After success both sides derive the signature key (section 2.3).
 - Logout: `OPT 25 CMD` empty → the server switches `login_ok` off, drops the key and answers `OPT 25 RESP`
   empty. The server also ends the login after 3 consecutive wrong admin signatures (`revoke_admin_login`).
+
+### 3.2a Stored secrets: PRP and SYS apart (N169)
+
+Before N169 one field, `auth_password` (clear text), was the PRP login password and the SYS password of the CLI
+(Baycom or MD5 challenge). N169 separates them (decision of the user, KOORDINATION 26.12., RECHTE-108):
+
+| Field (UserDB entry) | Holds | Used by |
+|---|---|---|
+| `prp_pw_sha256` | hex of H = SHA256(password UTF-8), 64 characters | PRP login as server and as client (auto login), signature key |
+| `auth_password` | the SYS password in clear text (Baycom asks single characters, MD5 needs it) | SYS login of the CLI only |
+
+- **No salt, no iterations**: the PRP login only knows H (section 2.3). H is equal to a password for PRP: whoever
+  reads the UserDB can log in by PRP, but learns neither the password itself nor the SYS access. Protect the
+  data directory as before. A salted login needs a login v2 (section 6).
+- **Setting**: a PRP password is stored as H only, never in clear text; the settings show only "set" / "not set".
+  The SYS password is set on its own (rights page, console `--for sys`). Changing one never changes the other.
+  The same base/SSID rule (R17) holds for both fields. Where: rights tab of the UserDB (frame "Passwords": SYS field,
+  PRP with set / not set, new, remove), console `--set-password CALL --for prp|sys` (and `--clear`), access
+  wizard (PRP), facade `userdb.prp_password_set` / `userdb.sys_password_set`; `userdb.access` sends `prp_set`,
+  never H.
+- **SYS off without a SYS password**: an empty `auth_password` means no SYS login, also when a PRP secret is
+  set (fail closed). The station's sysop sets the SYS password again.
+- **Migration** (once, when the UserDB is loaded): an entry from before N169 - its stored JSON has no
+  `prp_pw_sha256` key at all (every save since N169 writes it, also as null) - with `auth_password` gets
+  `prp_pw_sha256` = H(`auth_password`); a null saved since N169 means "no PRP password" and is never filled
+  from the SYS password, so a removed PRP password stays removed and a SYS password set alone stays SYS only; `auth_password` stays and keeps its value (it is the SYS password from
+  now on). After the update both logins work with the same password as before; nobody has to act. An entry that
+  already has `prp_pw_sha256` is not touched again. A log line names the migrated calls (an audit line per call
+  where the audit engine already runs); never a password or hash.
+  No backup copy with clear text is made.
+- **Way back** (an older PoPT reads the UserDB): the older version ignores `prp_pw_sha256` and checks PRP and SYS
+  against `auth_password`. SYS goes on unchanged; PRP goes on with the same password as long as the two were never
+  changed apart, otherwise the old PRP takes the SYS password. A known state: no gap, no open login. Updating
+  again finds `prp_pw_sha256` as it was.
+- **Ended sessions**: changing or removing the PRP secret ends an open PRP login as before (fingerprint over H);
+  changing the SYS password ends an open SYS session (R43 C4).
+- **Spec tests (DEV-Testwache)**: M1 migration of a clear-text entry (H right, `auth_password` kept, both logins
+  still work, the log names the call, never the secret); M2 run twice changes nothing; M3 PRP set alone (SYS empty):
+  PRP works, SYS refused; M4 set SYS alone: PRP unchanged; M5 way back: an old-format reader (only
+  `auth_password`) still logs in to SYS; M6 no clear-text PRP password anywhere after setting it (UserDB file,
+  log, export); M7 SSID fallback for both fields.
 
 ### 3.3 Normal operation
 
@@ -654,8 +700,8 @@ text fails at the escape rule or the CRC at the latest; the bytes then appear as
   `prp_reflect_own` (info) when an own login came back over a foreign way (section 3.2).
 - **Subscriptions**: monitor data go only to a peer that subscribed them (state 2), and the services that need
   the login end with the logout (section 3.3, R34).
-- **Stored password**: both stations store the PRP login password in clear text in their user database; it is
-  also used as SYS password. Protect the data directory.
+- **Stored password**: since N169 both stations store the PRP secret only as H = SHA256(password) and the SYS
+  password apart in clear text (section 3.2a). H is equal to a password for PRP: protect the data directory.
 - **Defaults**: automatic handshake off (`handshake_always` = False); without a handshake no PRP frames are sent.
 
 ## 7. Versions

@@ -280,6 +280,12 @@ class TabTest(TmpDataDirMixin, unittest.TestCase):
         self.root.update()
         return tab
 
+    def test_open_reads_the_state_once(self):
+        """ PRIO 98: the state read for the build is shown, not asked again (each read waits in the Tk thread) """
+        tab = self._tab()
+        self.assertEqual([q for q in self.client.queries if q[0] == 'converse.state'], [('converse.state', {})])
+        tab.destroy_win()
+
     def test_reads_and_reloads_over_the_facade(self):
         """ R56: state from converse.state, reload with converse.reload - no core handler in the tab """
         self.conv.rows = [{'name': 'md2nod', 'state': 'up', 'locked': False}]

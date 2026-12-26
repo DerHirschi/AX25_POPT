@@ -20,7 +20,7 @@ from UserDB.UserDBmain import USER_DB
 from core.security.remote_lock import lock_state
 def one(call):
     e = USER_DB.db.get(call)
-    return dict(prp=bool(getattr(e, 'auth_password', None)) if e else False,
+    return dict(prp=bool(getattr(e, 'prp_pw_sha256', None)) if e else False,      # N169: the PRP secret
                 tn_hash=bool(getattr(e, 'telnet_pw_hash', None)) if e else False,
                 tn_access=getattr(e, 'telnet_access', '') if e else '',
                 blocked=bool(getattr(e, 'blocked', False)) if e else False)

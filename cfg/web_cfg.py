@@ -73,6 +73,9 @@ _AREA_DEFAULTS = {
                 converse=False, aprs_map=False, map_max_age_min=120,
                 map_tiles='off', send=False, send_bulletins=False),
     'sys': dict(enabled=False, host=LOOPBACK_HOST, port=10082, idle_minutes=15, sys_actions=False),
+    # gui: idle_minutes has no effect here. Only the web server base class reads it at start (web/server.py, the
+    # cookie session store of bbs/sys); the gui listener replaces that store by an unused one (no cookies). A
+    # remote GUI login ends after idle_s without a request (and after max_s in any case) - idle_s alone counts.
     'gui': dict(enabled=False, host=LOOPBACK_HOST, port=10083, idle_minutes=15, max_gui=3, max_unauth=2, login_deadline_s=10.0,
                 idle_s=900, max_s=12 * 3600, max_conn=8, max_conn_ip=8, max_body=256 * 1024, keepalive=960.0),
 }

@@ -30,6 +30,9 @@ PRP_TIME_MODULES = ('prp.prp_protocol_handler', 'prp.prp_auth_handler', 'prp.prp
                     'prp.prp_l3.prp_tx_scheduler', 'prp.prp_admin.prpAdmin_client', 'prp.prp_admin.port_guard')
 
 
+PRP_GEHEIM_SHA256 = __import__('hashlib').sha256(b'geheim').hexdigest()     # N169 (prp_pw_sha256)
+
+
 class _Cli:
     """ the CLI of a session: records what reaches it """
 
@@ -61,7 +64,7 @@ class _Cli:
 def _popt(engine_box, sessions):
     # PRP: the peer is known with the level admin, its password and PRP auto login (as test_prp_netrom_l4)
     user = mock.MagicMock(Encoding='UTF-8', Language=0, blocked=False, sys_pw_autologin=False, rights='admin',
-                          auth_password='geheim', prp_auto_login=True)
+                          auth_password='geheim', prp_pw_sha256=PRP_GEHEIM_SHA256, prp_auto_login=True)
     popt = mock.MagicMock()
     popt.connection_manager = SimpleNamespace(
         l4_sessions=sessions, insert_new_connection_PH=lambda **kw: None, accept_new_connection=lambda s: None,

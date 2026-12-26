@@ -1910,3 +1910,13 @@ _R66.update({
                         'Передача файлов', 'Передача файлів', 'Transferencia'),
 })
 STR_TABLE_WIZARD.update(_R66)
+
+# R67 (GUI-2 reading of N131): the setup center says when an assistant found no core
+STR_TABLE_WIZARD.update({
+    'wz_sc_no_core': ('Kern nicht verbunden: Assistent nicht geöffnet', 'Core not connected: assistant not opened',
+                      'Kern niet verbonden: assistent niet geopend', 'Noyau non connecté : assistant non ouvert',
+                      'Jádro nepřipojeno: průvodce neotevřen', 'Rdzeń niepołączony: kreator nie otwarty',
+                      'Núcleo não ligado: assistente não aberto', 'Nucleo non connesso: procedura non aperta',
+                      'Ядро не подключено: мастер не открыт', 'Ядро не підключено: майстер не відкрито',
+                      'Núcleo no conectado: asistente no abierto'),
+})

@@ -187,7 +187,7 @@ class RevokeSavesAtOnceTest(TmpDataDirMixin, unittest.TestCase):
         self.assertEqual(2, self.soon.call_count)
         r.set_auth_password('MD1ABC', 'zweites-pw-2')           # replaces the old one: at once
         self.assertEqual('zweites-pw-2', self.disk()['auth_password'])
-        r.clear_prp_password('MD1ABC')
+        r.clear_sys_login_password('MD1ABC')                    # N169: the SYS field (PRP: prp_pw_sha256)
         self.assertIsNone(self.disk()['auth_password'])
 
 

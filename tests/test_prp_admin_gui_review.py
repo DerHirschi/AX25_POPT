@@ -16,6 +16,7 @@ def test_login_no_password(setup):
     s = setup
     _hs(s)
     s.a.prp._rights.get_auth_password = lambda c: ''
+    s.a.prp._rights.get_prp_secret = lambda c: None         # N169: no stored PRP secret
     s.a.prp._rights.get_sys_password = lambda c: ''
     s.win._auth_action()
     s.pump(30)
@@ -29,6 +30,7 @@ def test_login_nack_feedback(setup):
     s = setup
     _hs(s)
     s.a.prp._rights.get_auth_password = lambda c: 'falsch'
+    s.a.prp._rights.get_prp_secret = lambda c: __import__('hashlib').sha256(b'falsch').digest()     # N169: H
     s.win._auth_action()
     s.pump(40)
     end = time.time() + 3.0                 # R56: the window gives the snapshot LOGIN_GRACE_S to show login_ok
@@ -686,11 +688,15 @@ def test_files_download_written_by_the_core(setup):
             files._selected = ('blob.bin', len(blob), 0)
             files._folder = ''
             files._start()
-            for _ in range(80):
+            # the core writes on its job thread (prp.file_save, slow): bounded by time, not by pump rounds, so a
+            # loaded host does not end the wait before the worker had its turn (R67 flake, Testwache)
+            deadline, rounds = time.monotonic() + 60, 0
+            while files._dl is not None and time.monotonic() < deadline:
                 s.pump(5)
-                if files._dl is None:
-                    break
-        assert files._dl is None, files._state.cget('text')
+                rounds += 1
+                if rounds > 80:
+                    time.sleep(0.02)     # beyond the old 80 rounds: give the job thread the CPU
+        assert files._dl is None, f"{files._state.cget('text')} (after {rounds} rounds)"
         with open(target, 'rb') as fh:
             assert fh.read() == blob, files._state.cget('text')
         assert stat.S_IMODE(os.stat(target).st_mode) == 0o600

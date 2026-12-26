@@ -12,10 +12,12 @@ core access, gui/settings/core_link.py). Active partners with the master switch 
 on save.
 """
 import tkinter as tk
+from collections.abc import Mapping
 from tkinter import ttk, messagebox
 
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG  # noqa: F401  (the local mirror reads this module's POPT_CFG)
+from core.ui_port.plain import thaw
 from gui.settings import core_link
 from gui.settings.cfg_write import cfg_tx
 from gui.gui_classes.guiCL_info import info_icon
@@ -53,6 +55,7 @@ class ConverseSettings(SettingsTab):
         self._links = form['links']
         self._edit_name = None
         self._after_id = None
+        self._closed = False
         self._conds = []            # LocalConverse.conditions() (warning line)
         port_cfgs = self.cfg_view().get_port_CFGs() or {}
         self._port_ids = radio_cfg_ids(port_cfgs)
@@ -87,7 +90,8 @@ class ConverseSettings(SettingsTab):
         error_label.grid(row=2, column=0, sticky='we', pady=(4, 0))
         self.set_error_label(error_label)
         self._fill_list()
-        self._refresh()
+        self._show_round(read=False)    # PRIO 98: the state read for the build (one wait per open), not again
+        self._plan()
 
     def _state(self) -> dict:
         """ the core's converse.state, read once per refresh round; {} without a running converse or core """
@@ -388,8 +392,9 @@ class ConverseSettings(SettingsTab):
         state = self._state().get('tcp_server')
         return state if isinstance(state, dict) else {}         # CONVERSE>GUI-2-2: only a dict is a state
 
-    def _show_status(self):
-        self._conv_state = None                     # the state line is read fresh (every refresh round)
+    def _show_status(self, read: bool = True):
+        if read:
+            self._conv_state = None                 # the state line is read fresh (every refresh round)
         state = self._state()
         look, key, args = model.summary(state.get('host') or None)     # {}: no host status (old converse)
         show_state(self._status, look, self._get(key).format(*args))
@@ -419,13 +424,36 @@ class ConverseSettings(SettingsTab):
         self._show_master_warning()
 
     def _refresh(self):
-        """ State column every 2 s (the converse changes it, not the form) """
-        self._show_status()                         # reads converse.state once for this round
+        """ the state read now (converse.state, waits), shown; the next round in 2 s """
+        self._show_round()
+        self._plan()
+
+    def _plan(self):
+        self._after_id = self.after(_REFRESH_MS, self._tick)
+
+    def _tick(self):
+        """ State column every 2 s (the converse changes it, not the form). PRIO 98: asked over query_async - no
+        wait in the Tk thread, the round is shown when the answer came; without query_async read at once """
+        self._after_id = None
+        if not core_link.query_async(self._settings_win, 'converse.state', self._tick_answer):
+            self._refresh()
+
+    def _tick_answer(self, ok, _error, value):
+        try:
+            if self._closed or not self.winfo_exists():
+                return
+        except tk.TclError:
+            return                      # the settings window closed meanwhile
+        self._conv_state = thaw(value) if ok and isinstance(value, Mapping) else {}
+        self._show_round(read=False)
+        self._plan()
+
+    def _show_round(self, read: bool = True):
+        self._show_status(read)                     # reads converse.state once for this round (read=False: came)
         rows = self._rows()
         for link in self._links:
             if self._tree.exists(link['name']):
                 self._tree.set(link['name'], 'state', self._state_text(link, rows.get(link['name'])))
-        self._after_id = self.after(_REFRESH_MS, self._refresh)
 
     # ------------------------------------------------------------------ editor
     def _mode_of(self, text: str) -> str:
@@ -591,6 +619,7 @@ class ConverseSettings(SettingsTab):
                                         parent=self))
 
     def destroy_win(self):
+        self._closed = True                 # an answer of converse.state on its way plans no round any more
         if self._after_id is not None:
             try:
                 self.after_cancel(self._after_id)

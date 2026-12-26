@@ -18,8 +18,8 @@ from fnc.str_fnc import get_strTab
 GROUPS = (
     ('station', ('general_settings', 'prp_settings', 'stat_settings')),
     ('radio', ('port', 'beacon_settings', 'Digipeater', 'MCast', 'RX-Echo', 'dx_mode_settings')),
-    ('services', ('F-Text', 'converse_settings', 'web_settings', 'notify_settings', 'ft_settings',
-                  'printer_settings', 'net_inventory_settings')),
+    ('services', ('F-Text', 'converse_settings', 'web_settings', 'remote_gui_settings', 'notify_settings',
+                  'ft_settings', 'printer_settings', 'net_inventory_settings')),
     ('display', ('cfg_monc_tab',)),
     ('system', ('cfg_transfer_tab', 'db_settings', '1-Wire', 'GPIO')),
 )
@@ -107,7 +107,8 @@ def fit_nav(nav, rows):
         font = tkfont.nametofont('TkDefaultFont')
     line = max(font.metrics('linespace'), tkfont.nametofont(GROUP_FONT).metrics('linespace'))
     style = ttk.Style(nav)
-    style.configure('SettingsNav.Treeview', rowheight=line + 6)       # wider fonts: rows grow
+    # wider fonts: rows grow; 5 px (was 6) since the remote GUI page: 24 rows fit 1280x720 at +10 % fonts
+    style.configure('SettingsNav.Treeview', rowheight=line + 5)
     _item_layout(style)
     width = nav_width(rows, font)
     nav.column('#0', width=width, minwidth=width, stretch=False)
@@ -355,6 +356,14 @@ class PageStack(ttk.Frame):
         if option == 'text':
             return self._specs[name][2]
         return dict(text=self._specs[name][2])
+
+    def remove(self, name: str):
+        """ N131 M3: the page goes from the navigation (its GUI module was hidden); call fill() after """
+        if name not in self._order:
+            return
+        self.forget(name)
+        self._order.remove(name)
+        self._specs.pop(name, None)
 
     def forget(self, tab_id):
         """ drop the built page (it is built again on the next show) """

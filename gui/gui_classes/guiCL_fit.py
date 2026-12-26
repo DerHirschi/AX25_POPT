@@ -23,6 +23,17 @@ TOLERANCE = 4               # px: borders and rounding
 KNOWN_ATTR = '_popt_fit_known_h'
 
 
+def settle(top):
+    """ the new size applied: geometry and the window events it brings (Configure, Map) - never the after() timers.
+    top.update() ran every due after() of the program nested inside the report: in the GUI smoke at 200 ms other
+    steps ran there and closed windows under it (KOORDINATION, PRIO 98) """
+    import _tkinter
+    top.update_idletasks()
+    while top.tk.dooneevent(_tkinter.WINDOW_EVENTS | _tkinter.DONT_WAIT):
+        pass
+    top.update_idletasks()
+
+
 def mark_known_height(widget, reason: str):
     """ the height of widget (and what is inside) may exceed the window: an accepted decision named by reason """
     setattr(widget, KNOWN_ATTR, reason)
@@ -229,7 +240,7 @@ def fit_report(top, sizes=SIZES) -> list:
     try:
         for width, height in sizes:
             top.geometry(f'{width}x{height}')
-            top.update()
+            settle(top)
             if not top.winfo_viewable():
                 # an unmapped window measures nothing - an empty list would read as 'fits' (DEV-Multicast 22.12.:
                 # a transient of a withdrawn test root stays unmapped); report it as a row instead
@@ -307,7 +318,7 @@ def tree_report(top, sizes=SIZES) -> list:
     try:
         for width, height in sizes:
             top.geometry(f'{width}x{height}')
-            top.update()
+            settle(top)
             for path in each_tab(top):
                 top.update_idletasks()
                 for where, total, tree_w in tree_cuts(top):
@@ -362,7 +373,7 @@ def scroll_report(top, sizes=SIZES) -> list:
     try:
         for width, height in sizes:
             top.geometry(f'{width}x{height}')
-            top.update()
+            settle(top)
             for path in each_tab(top):
                 top.update_idletasks()
                 for where, cw, ch, vw, vh in form_scrolls(top):

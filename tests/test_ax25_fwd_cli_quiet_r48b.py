@@ -72,9 +72,11 @@ class TestForwardOverTheOwnNode(vn.Base):
         uplink.cli = NoneCLI(uplink)
         uplink.cli_type = CLI_TYP_NO_CLI
         sent = _Sent(self, uplink)
-        self.answer(uplink, NODE_ID_ASKS_NAME)
+        # B-0564: a node ID gets no bare 'N <name>' any more (PoPTNode reads it as NODES); a SYSOP ID gets '//N'
+        self.answer(uplink, b'{PoPT-2.127.64-0DC?}\r')
         self.run_core()
-        self.assertEqual(sent.data, [b'\rN VN A Box\r'])
+        self.assertEqual(len(sent.data), 1)
+        self.assertTrue(sent.data[0].startswith(b'\r//N VN A Box\r'), sent.data)
 
 
 def _cli(**conn):

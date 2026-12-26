@@ -42,6 +42,7 @@ from cfg.station_text_cfg import STAT_KEY as STATION_TEXT_KEY, normalize_station
 from cfg.station_text_cfg import valid_variant as valid_text_variant, TEXT_KINDS as VARIANT_TEXT_KINDS
 from cfg.schema import LOCAL_FIELDS, RUNTIME_SECTIONS, RUNTIME_SUBKEYS, is_local_field
 from cfg.web_cfg import ALL_AREAS as WEB_AREAS     # bbs, sys and the remote GUI listener gui (S3.1)
+from cfg.web_cfg import GUI_AREA as WEB_GUI_AREA, getNew_web_area_cfg
 from fnc.file_fnc import get_str_fm_file, save_str_to_file
 
 FORMAT_NAME = 'popt-config'
@@ -575,8 +576,13 @@ IMPORT_LOCAL_PATHS = {
     # (port too: firewall and port forwarding are local, SECURITY>CONFIG-20)
     # every area of cfg/web_cfg.py, the remote GUI listener 'gui' included (SECURITY>KOORDINATION-373, R66: before
     # only bbs/sys - a file could open web.gui on 0.0.0.0 with the TLS files of this computer)
-    'web': tuple((area, key) for area in WEB_AREAS
-                 for key in ('host', 'port', 'tls_cert', 'tls_key', 'behind_proxy', 'allowed_hosts')),
+    # the remote GUI listener web.gui wholly (SECURITY>KOORDINATION-405 S2, R67): its limits (idle_s, max_s,
+    # keepalive, max_gui, max_unauth, max_conn, max_conn_ip, login_deadline_s, max_body ...) guard this host - a
+    # file must not raise them. Every key of its factory area, so a new key is covered at once; only 'enabled'
+    # stays out: a file may switch the listener off, never on (IMPORT_NEVER_SWITCHED_ON)
+    'web': tuple((area, key) for area in WEB_AREAS if area != WEB_GUI_AREA
+                 for key in ('host', 'port', 'tls_cert', 'tls_key', 'behind_proxy', 'allowed_hosts'))
+           + tuple((WEB_GUI_AREA, key) for key in sorted(getNew_web_area_cfg(WEB_GUI_AREA)) if key != 'enabled'),
 }
 # Config key -> (path to the rules dict, modes from weak to strong, normalizer): an import that makes a mode
 # weaker than the local one is taken, but reported for a local check. Compared are the effective modes

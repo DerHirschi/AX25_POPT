@@ -18,13 +18,12 @@ the process list). Never from the command line or the environment.
 
 Storage goes through the existing UserDB functions (UserDB/rights_manager.py), the
 same ones the GUI uses: Telnet as PBKDF2 hash (telnet_auth.py), PRP through
-rights_manager.set_prp_password() once DEV-PRP adds it (N43 f, hashed), until then
-set_auth_password() (plain text in the UserDB, like the GUI today).
+rights_manager.set_prp_password() (N169: only H = SHA256(password), prp_pw_sha256), SYS through
+rights_manager.set_sys_login_password() (clear text, auth_password; Baycom and MD5 need it).
 
-Today the PRP password is also the SYS password of the CLI (one field, auth_password).
-N50 separates them (DEV-PRP with N43 f): SYS then goes through
-rights_manager.set_sys_login_password(). Until it exists, 'sys' is not offered on the command line
-(A5: it always failed but stood in --help); set_password() still refuses it with a hint.
+N169 (doc/protokolle/prp.md 3.2a) separated PRP and SYS: '--for sys' sets the SYS password, '--for prp' the
+PRP one; changing one never changes the other. A rights manager without the SYS setter (before N169) refuses
+'sys' with a hint.
 
 Runs instead of the start and exits; stop PoPT first (a running PoPT writes its own
 UserDB back). No Tk dependency, stdlib only (Python >= 3.8).
@@ -47,7 +46,7 @@ TARGET_SYS    = 'sys'
 TARGET_TELNET = 'telnet'
 TARGET_WEB    = 'web'
 TARGETS       = (TARGET_PRP, TARGET_SYS, TARGET_TELNET, TARGET_WEB)
-CLI_TARGETS   = (TARGET_PRP, TARGET_TELNET, TARGET_WEB)     # --for: 'sys' only once N50 exists (A5)
+CLI_TARGETS   = (TARGET_PRP, TARGET_SYS, TARGET_TELNET, TARGET_WEB)     # --for (N169: 'sys' apart from 'prp')
 SYSWEB_ROLES  = ('admin', 'operator', 'viewer')             # = UserDB/rights_manager.GUI_ROLES (test)
 
 # error keys of rights_manager.set_gui_access -> console text (English, like the other console messages)
@@ -57,7 +56,7 @@ SYSWEB_ERRORS = {
     'gui_pw_short':   'System-Web password needs at least 10 characters',
     'gui_pw_call':    'the password must not contain the call',
 }
-SYS_SETTER    = 'set_sys_login_password'    # DEV-PRP N50: (call_str, password) -> '' or error text
+SYS_SETTER    = 'set_sys_login_password'    # N169 (N50): (call_str, password) -> '' or error text
 
 PRP_MIN_LEN   = 8           # the PRP login can be attacked offline over the air: long passwords
 PW_MAX_LEN    = 128
@@ -136,7 +135,7 @@ def set_password(call: str, target: str, password: str, user_db=None, role=None,
     if target == TARGET_SYS:
         setter = getattr(rights, SYS_SETTER, None)
         if setter is None:
-            return 'PRP and SYS password are still one field (N50 not there yet): use --for prp'
+            return 'PRP and SYS password are still one field here (before N169): use --for prp'
     elif target == TARGET_PRP:
         setter = getattr(rights, 'set_prp_password', None)
     else:
@@ -381,8 +380,8 @@ def run_set_password(call: str, target: str, from_stdin=False, out=print, role=N
         return EXIT_ERROR
     out(f"{target} password for {_clean_call(call).split('-')[0]} set")
     if target == TARGET_PRP:
-        # U7 A5: there is no --for sys - SYS checks this very field (auth_password) until N50 separates them
-        out("Note: this is also the SYS login password of the CLI (one password until N50)")
+        # N169: PRP only, stored as a hash; the SYS password is apart
+        out("Note: PRP only - the SYS login password of the CLI is set with --for sys")
     for note in notes:
         out(f"Warning: {note}")
     logger.info(f"Console-Access: {target} password for {_clean_call(call).split('-')[0]} set (console)")

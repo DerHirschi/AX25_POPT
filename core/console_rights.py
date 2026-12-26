@@ -29,13 +29,13 @@ import sys
 
 from cfg.constant import CFG_user_db_json
 from cfg.logger_config import logger
-from core.console_access import (EXIT_ERROR, EXIT_OK, TARGET_PRP, TARGET_TELNET, _audit, _clean_call,
+from core.console_access import (EXIT_ERROR, EXIT_OK, TARGET_PRP, TARGET_SYS, TARGET_TELNET, _audit, _clean_call,
                                  _rights_manager, _save_now)
 from core.console_files import FileWatch, check_writable
 from fnc.ax25_fnc import validate_ax25Call
 
 ON_OFF = {'on': True, 'off': False}
-CLEAR_TARGETS = (TARGET_PRP, TARGET_TELNET)
+CLEAR_TARGETS = (TARGET_PRP, TARGET_SYS, TARGET_TELNET)       # N169: sys apart from prp
 NOT_CONFIRMED = 'not confirmed, nothing changed'
 
 
@@ -95,7 +95,7 @@ def _stored_entry(user_db, call: str):
 # ---------------------------------------------------------------- --clear for prp / telnet
 
 def clear_password(call: str, target: str, user_db=None, notes=None) -> str:
-    """ Removes the PRP or Telnet password of the base call (Telnet: mode 'password' -> 'off').
+    """ Removes the PRP, SYS (N169) or Telnet password of the base call (Telnet: mode 'password' -> 'off').
         '' = ok, else an error text """
     target = str(target or '').lower()
     if target not in CLEAR_TARGETS:
@@ -114,6 +114,13 @@ def clear_password(call: str, target: str, user_db=None, notes=None) -> str:
         if not error:
             _audit('prp_pw_removed', base, notes, service='rights')
         return error
+    if target == TARGET_SYS:
+        if not rights.has_sys_login_password(base):
+            return f'{base} has no SYS password'
+        error = _write(user_db, lambda: rights.clear_sys_login_password(base, by='console') or '')
+        if not error:
+            _audit('sys_pw_removed', base, notes, service='rights')
+        return error
     state = rights.get_telnet_state(base)
     if entry is None or not state.get('pw_set'):
         return f'{base} has no Telnet password'
@@ -124,10 +131,10 @@ def clear_password(call: str, target: str, user_db=None, notes=None) -> str:
 
 
 def run_clear_password(call: str, target: str, yes=False, out=print, stdin=None, ask=input) -> int:
-    """ --set-password CALL --for prp|telnet --clear: only with --yes or a 'y' at the terminal (like --for web) """
+    """ --set-password CALL --for prp|sys|telnet --clear: only with --yes or a 'y' at the terminal (like --for web) """
     target = str(target or '').lower()
     base = _clean_call(call).split('-')[0]
-    what = 'PRP' if target == TARGET_PRP else 'Telnet'
+    what = {TARGET_PRP: 'PRP', TARGET_SYS: 'SYS'}.get(target, 'Telnet')
     if not yes:
         stream = stdin or sys.stdin
         if not (hasattr(stream, 'isatty') and stream.isatty()):

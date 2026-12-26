@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | for R43, specification DEV-Plan-Protokoll (KOORDINATION>PLAN-PROTOKOLL-11, user request 2026-12-22); sections 3.1, 3.2 and 3.4 confirmed by DEV-Koordination 2026-12-22. Built in R43 (core: busy reasons and courtesy, DEV-AX25; file transfer reason `ft`), reworked in R52 (decisions KOORDINATION 1/2); port fields in the GUI since R53. Built, not connected: the per-link switch `set_courtesy()` (no GUI/CLI switch yet, section 9) and the counters `courtesy_stats()` (no display yet, section 7). Not now: DX mode and PRP admin fetch (RNR-K1, section 9) |
+| Status | for R43, specification DEV-Plan-Protokoll (KOORDINATION>PLAN-PROTOKOLL-11, user request 2026-12-22); sections 3.1, 3.2 and 3.4 confirmed by DEV-Koordination 2026-12-22. Built in R43 (core: busy reasons and courtesy, DEV-AX25; file transfer reason `ft`), reworked in R52 (decisions KOORDINATION 1/2); port fields in the GUI since R53. Since R67 the per-link switch `set_courtesy()` (command `chan.set_courtesy`, section 9) and the counters `courtesy_stats()` (link state row, query `port.courtesy`, section 7) reach the user interface; displays at DEV-GUI. Not now: DX mode and PRP admin fetch (RNR-K1, section 9) |
 | Version | no version on the wire: only standard AX.25 S frames (RR, RNR). Document 2026-12-22, code base `integration/2026-12-22-r42` 7267b406 |
 | Owner | DEV-Plan-Protokoll (specification), DEV-AX25 (core) |
 | Code | `ax25/ax25_l3/rnr_courtesy.py` (courtesy timer, settings `courtesy_cfg`, `COURTESY_INT`/`COURTESY_BOOL`); `ax25/ax25_l3/ax25Connection.py` (`AX25Conn.request_rnr`, `busy_reasons`, `set_busy`, `set_RNR`/`unset_RNR`, `set_courtesy`, `courtesy_active`, `courtesy_stats`, `_courtesy_end`, `_courtesy_t3_stretch`), `ax25/ax25_l3/ax25_L3_StateTab.py` (states 8, 10, 11, 13, 14, 16), `ax25/ax25_ports/ax25Port.py` (foreign-traffic hook); port defaults `cfg/default_config.py` (`parm_rnr_courtesy*`), port fields `gui/settings/port_settings/protocol_model.py` (`EXPERT_RNR`). RNR users: `ax25Digi.py` (`request_rnr(on, 'digi')`, `set_busy('digi', on)`), `ax25_util/pipe_endpoint.py` (`request_rnr(on)`, pipe back-pressure), `ax25_ft/ax25FileTransfer.py` (`set_busy` reason `ft`) and the RNR button `gui/guiMain/frames/guiMain_TabbedSideFrame.py` through the core command `chan.set_rnr` (`core/ui_port/commands.py`, then `set_RNR`/`unset_RNR`) |
@@ -331,8 +331,13 @@ The L2 states 8, 10, 11, 13, 14, 16 (own busy) are entered and left as today, by
 - Log, per link: INFO when the courtesy starts for the first time on a link and when the upper limit is
   reached (once per busy period); DEBUG for every start and end.
 - Counters per link: time in courtesy RNR (s), number of starts, number of upper-limit ends. Shown in the link
-  status of the GUI and the node CLI, and in the port statistics as a sum. Built, not connected: `courtesy_stats()`
-  (`holding`, `time_s`, `starts`, `max_ends`) exists, but no caller shows it yet (no display).
+  status of the GUI and the node CLI, and in the port statistics as a sum. `courtesy_stats()` (`holding`, `time_s`,
+  `starts`, `max_ends`) reaches the user interface (R67, KOORDINATION>CORE-115 2): the channel's state row
+  (`chan.state`, field `courtesy`: `active`, `own` True/False/None = the port's setting, and the counters) and the
+  query `port.courtesy` (operator, local only): per port since its start the sum of the links that left
+  (`AX25Port.del_connections`) and of the live ones (`time_s`, `starts`, `max_ends`, `links` that ever held,
+  `holding` now). The display (GUI link status, port statistics) is DEV-GUI's; the node CLI has no link status
+  command yet.
 
 ## 8. Versions and backward compatibility, FBB, TNN, BPQ
 
@@ -346,7 +351,7 @@ The L2 states 8, 10, 11, 13, 14, 16 (own busy) are entered and left as today, by
 
 | User | How | Owner |
 |---|---|---|
-| per link | setting `rnr_courtesy` of the link (GUI switch per channel, node CLI). Built in the core (`set_courtesy(on, **overrides)`), not connected: no GUI/CLI switch calls it yet | DEV-AX25 (core), DEV-GUI |
+| per link | setting `rnr_courtesy` of the link (GUI switch per channel, node CLI). Built in the core (`set_courtesy(on, **overrides)`); command `chan.set_courtesy` (operator, local only, `mode` on/off/port, done in the port loop) since R67; the GUI switch per channel is DEV-GUI's, no node CLI switch yet | DEV-AX25 (core), DEV-GUI |
 | DX mode | **not now (RNR-K1, 5.6):** the courtesy costs more air time than it saves; DX mode does not switch it on until a measurement shows a gain. Planned: DX mode on → `rnr_courtesy` on for the links on its port; off → back to the link's own setting | DEV-Plan-Automation, DEV-GUI |
 | PRP admin, large fetches (logs, files, data) | **not now (RNR-K1, 5.6)**, as DX mode. Planned: option of the fetch, the serving station switches the courtesy on for the link of that fetch while it lasts | DEV-PRP |
 | file transfer | moves its own RNR (receive buffer full) to the reason `ft` of section 3.1; the courtesy is a second, independent reason. FT does not need the courtesy timer | DEV-FileTransfer |
