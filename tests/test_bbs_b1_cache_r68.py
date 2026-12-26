@@ -51,8 +51,26 @@ class Encoder(unittest.TestCase):
         self.enc._run()                                 # the worker makes all of them before the next build
         self.assertEqual(self.build(), N)
         self.assertEqual(len(self.calls), N)
-        self.assertEqual(self.build(), min(N, be.CACHE_MAX))   # taken ones: only the small cache stays
-        self.assertLessEqual(len(self.enc._done), be.CACHE_MAX)
+        self.assertEqual(self.build(), N)                # asked in the last build: kept
+        self.assertEqual(len(self.calls), N)
+        self.enc.begin_round()                          # a build that asks for none: they all go
+        self.enc.begin_round()
+        self.assertEqual(len(self.enc._done), 0)
+
+    def test_results_of_mails_gone_do_not_stall_the_worker(self):
+        """ Testwache R68: the byte bound full of results nobody asks for any more """
+        with patch.object(be, 'PENDING_MAX_BYTES', 30 * 1024):
+            gone, still = self.mails[:200], self.mails[200:210]
+            self.enc.begin_round()
+            for m in gone + still:
+                self.enc.get(*m)
+            self.enc._run()                             # paused: the bound is full
+            self.enc.begin_round()                      # the build that asked for gone + still
+            for m in still:                             # the next build: the gone ones left the queue
+                self.enc.get(*m)
+            self.enc.begin_round()                      # results nobody asked for go, the worker goes on
+            self.enc._run()
+            self.assertEqual(sum(self.enc.get(*m) is not None for m in still), len(still))
 
     def test_untaken_bounded_in_bytes_worker_pauses_and_goes_on(self):
         with patch.object(be, 'PENDING_MAX_BYTES', 30 * 1024):
@@ -70,15 +88,13 @@ class Encoder(unittest.TestCase):
     def test_a_result_never_taken_may_go(self):
         self.enc.get(*self.mails[0])
         self.enc._run()
+        key = be._key(*self.mails[0])
         self.clock.t += be.PENDING_MAX_S + 1
-        for m in self.mails[1:be.CACHE_MAX + 3]:
-            self.enc.get(*m)
-        self.enc._run()
-        for m in self.mails[1:be.CACHE_MAX + 3]:
-            self.enc.get(*m)                            # taken: the cache is full of taken ones
         self.enc._prune()
-        self.assertNotIn(be._key(*self.mails[0]), self.enc._done)
-
+        self.assertNotIn(key, self.enc._untaken)        # no longer held against the byte bound
+        self.enc.begin_round()
+        self.enc.begin_round()                          # a build that did not ask for it
+        self.assertNotIn(key, self.enc._done)
 
 class Box(QueueBuild):
     """ the queue build of bbs_main with many short mails, and the call's wait for them """

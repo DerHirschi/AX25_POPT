@@ -17,8 +17,11 @@ ones. Before, only CACHE_MAX (32) results were kept: with hundreds of short mail
 more than 32 before the next build, the older ones went and were encoded again (2000 mails: 7649 encodings) and
 the call to the partner waited for them again and again. Not yet taken results are bounded in bytes: over
 PENDING_MAX_BYTES the worker pauses until a build took some (get() starts it again); a result not taken for
-PENDING_MAX_S (its mail left the queue) may go. Taken results stay as a small cache (CACHE_MAX, CACHE_MAX_BYTES)
-for the other partners of a bulletin.
+PENDING_MAX_S may go. Per queue build only the keys asked for are kept (KOORDINATION, Testwache R68): at
+begin_round every result and job nobody asked for in the last build goes (its mail is queued or left the queue).
+Before, results of mails gone could fill PENDING_MAX_BYTES and the worker paused for an hour while mails still
+queued waited. Within a build a taken result stays for the other partners of a bulletin; taken results not asked
+in this build are a small cache (CACHE_MAX, CACHE_MAX_BYTES).
 """
 import hashlib
 import threading
@@ -48,6 +51,8 @@ class BinEncoder:
         self._lock = threading.Lock()
         self._done = OrderedDict()          # key -> bytes
         self._untaken = {}                  # key -> time made: results no queue build took yet (J1)
+        self._asked = set()                 # keys asked for since the last begin_round
+        self._asked_last = set()            # ... and in the build before (kept while this build runs)
         self._todo = OrderedDict()          # key -> (title, content)
         self._failed = set()
         self._worker = None
@@ -58,13 +63,21 @@ class BinEncoder:
             beyond the small cache go (J1) """
         self._spent = 0.0
         with self._lock:
-            self._prune()
+            for key in [k for k in self._done if k not in self._asked]:
+                del self._done[key]         # not asked in the last build: its mail is queued or left the queue
+                self._untaken.pop(key, None)
+            for key in [k for k in self._todo if k not in self._asked]:
+                del self._todo[key]         # nobody waits for this job any more
+            self._asked_last, self._asked = self._asked, set()     # all that is left was asked: nothing to prune
+            if self._todo and self._worker is None:
+                self._start()               # a worker paused by the bound goes on
 
     def get(self, bid: str, title: str, content: bytes):
         """ the encoded mail, or None while the worker is still busy with it """
-        key = None
+        key = _key(bid, title, content)
+        with self._lock:
+            self._asked.add(key)
         if len(content) <= SYNC_MAX:
-            key = _key(bid, title, content)
             with self._lock:
                 done = self._take(key)
             if done is not None:
@@ -75,7 +88,6 @@ class BinEncoder:
                     return bytes(self._encode(content, title))
                 finally:
                     self._spent += time.monotonic() - start
-        key = key or _key(bid, title, content)
         with self._lock:
             done = self._take(key)
             if done is not None:
@@ -145,12 +157,14 @@ class BinEncoder:
                     BBS_LOG.error(f'B1 encode: ready callback failed: {ex!r}')
 
     def _prune(self):
-        """ (lock held) taken results beyond CACHE_MAX / CACHE_MAX_BYTES go, oldest first; results not taken yet
-            stay (J1) unless older than PENDING_MAX_S """
+        """ (lock held) taken results beyond CACHE_MAX / CACHE_MAX_BYTES go, oldest first - but none asked for in
+            this build or the one before (this build may still ask again, also for another partner of a bulletin); results not taken yet stay (J1) unless older
+            than PENDING_MAX_S """
         now = time.monotonic()
         for key in [k for k, made in self._untaken.items() if now - made > PENDING_MAX_S]:
             del self._untaken[key]
-        taken = [k for k in self._done if k not in self._untaken]
+        taken = [k for k in self._done
+                 if k not in self._untaken and k not in self._asked and k not in self._asked_last]
         size, left = sum(len(self._done[k]) for k in taken), len(taken)
         for key in taken:
             if left <= CACHE_MAX and (size <= CACHE_MAX_BYTES or left <= 1):
