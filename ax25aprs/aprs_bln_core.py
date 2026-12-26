@@ -380,6 +380,21 @@ class BlnService:
             _log_event('delete', line, conn_typ)
             return dict(line)
 
+    def is_user_line(self, call, bln_id) -> bool:
+        """ 5 (A12): source call + bulletin id ('BLN3', 'BLN2CLUB') is a user line of this station, active or stopped.
+        Only the base call counts: a user line goes out under it, never with an SSID. """
+        call = str(call or '').strip().upper()
+        if not call or call != users.base_call(call):
+            return False
+        text = str(bln_id or '').strip().upper()
+        text = text[3:] if text.startswith('BLN') else text
+        try:
+            with self._lock:
+                self._load()
+                return users.find(self._state, call, text[:1], text[1:].strip()) is not None
+        except Exception:           # noqa: BLE001 - unknown: not own (the frame is taken as a foreign one)
+            return False
+
     def user_list(self, call) -> list:
         with self._lock:
             self._load()

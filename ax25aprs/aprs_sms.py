@@ -8,7 +8,7 @@ from datetime import datetime
 from ax25aprs.aprs_dec import parse_aprs_fm_aprsframe, is_cq_call
 from ax25aprs.aprs_constant import APRS_SW_ID, is_special_addressee
 from ax25aprs.aprs_msg_store import BULLETIN_FORMATS, MSG_FINAL_STATES, bulletin_id, can_resend, clean_tx_path, \
-    INET_PORT_IDS, bln_alarm_params, bln_groups, bulletin_wanted, log_bulletin, \
+    INET_PORT_IDS, bln_alarm_params, bln_groups, bulletin_key, bulletin_wanted, log_bulletin, \
     msg_default_path, prune, reply_ack_field, reply_ack_on, retry_interval, retry_params, split_msg_no, store_limits, upsert_bulletin
 from ax25aprs.aprs_runtime import aprs_store, get_runtime, put_if_changed
 from cfg.logger_config import logger
@@ -135,10 +135,28 @@ class APRSsms:
         for line in gone:
             log_bulletin('expired', line)
 
-    def _bulletin_rx(self, pack: dict) -> str:
-        """ E5: one line per sender + bulletin id; -> 'new' | 'changed' | 'same' """
+    def _own_user_line(self, pack: dict) -> bool:
+        """ 5 (A12): a user line of this station heard from the air counts as own (never unread, no alarm) """
+        service = getattr(self._aprs_main, 'bln', None)
+        check = getattr(service, 'is_user_line', None)
+        if not callable(check):
+            return False
+        try:
+            return bool(check(pack.get('from', ''), pack.get('bln_id', '')))
+        except Exception:       # noqa: BLE001 - unknown: a foreign line
+            return False
+
+    def _bulletin_rx(self, pack: dict, keep_text: bool = False) -> str:
+        """ E5: one line per sender + bulletin id; -> 'new' | 'changed' | 'same' | 'stale'.
+        keep_text (5, A12): an own line heard from the air; another text than the stored one is a late echo of an
+        older text - the board keeps the text the station sent last ('stale', nothing changes) """
         with self._pool_lock:
             old = self.aprs_msg_pool['bulletin']
+            if keep_text:
+                key = bulletin_key(pack)
+                if any(bulletin_key(b) == key and b.get('message_text', '') != pack.get('message_text', '')
+                       for b in old):
+                    return 'stale'
             new, status = upsert_bulletin(old, pack)
             if status != 'same':
                 self.aprs_msg_pool['bulletin'] = new
@@ -308,9 +326,10 @@ class APRSsms:
             else:
                 # E1: bulletin, announcement (BLNA-Z), group bulletin (BLNnGROUP)
                 aprs_pack['bln_id'] = bulletin_id(aprs_pack)
-                own = str(aprs_pack.get('from', '')).upper() in POPT_CFG.get_stat_CFG_keys()
+                own = (str(aprs_pack.get('from', '')).upper() in POPT_CFG.get_stat_CFG_keys()
+                       or self._own_user_line(aprs_pack))
                 aprs_pack['unread'] = not own and bulletin_wanted(aprs_pack, bln_groups())   # E6/E7
-                if self._bulletin_rx(aprs_pack) != 'same':
+                if self._bulletin_rx(aprs_pack, keep_text=own) not in ('same', 'stale'):
                     self._bulletin_alarm(aprs_pack)
                     self._aprs_msg_sys_new_bn(aprs_pack)
         elif 'response' in aprs_pack:

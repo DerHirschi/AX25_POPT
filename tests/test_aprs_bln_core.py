@@ -284,6 +284,26 @@ class TestUserHoldA6(Base):
                         lambda: self.cfg.aprs.update(aprs_bln_user_tx=True))
 
 
+class TestIsUserLineA12(Base):
+    """ SPEC_CODE_ABGLEICH_R66 A12 (spec 5): the receive side asks whether a source + id is a user line here """
+    def test_user_lines_active_and_stopped(self):
+        self.svc.user_start('MD2ABC-7', '3', '', 'Looking for a yagi', True, lambda p: True, 'MD1XYZ-1')
+        self.svc.user_start('MD2ABC-7', '2', 'CLUB', 'Meeting', True, lambda p: True, 'MD1XYZ-1')
+        self.assertTrue(self.svc.is_user_line('MD2ABC', 'BLN3'))
+        self.assertTrue(self.svc.is_user_line('md2abc', 'BLN2CLUB'))
+        self.svc.user_stop('MD2ABC-7', '3', '', True)
+        self.assertTrue(self.svc.is_user_line('MD2ABC', 'BLN3'))           # stopped: its echo is still own
+
+    def test_counter_checks(self):
+        self.svc.user_start('MD2ABC-7', '3', '', 'Looking for a yagi', True, lambda p: True, 'MD1XYZ-1')
+        self.assertFalse(self.svc.is_user_line('MD2ABC-7', 'BLN3'))        # never with an SSID
+        self.assertFalse(self.svc.is_user_line('MD2ABC', 'BLN4'))
+        self.assertFalse(self.svc.is_user_line('MD2ABC', 'BLN3WX'))
+        self.assertFalse(self.svc.is_user_line('MD3DEF', 'BLN3'))
+        self.assertFalse(self.svc.is_user_line('', 'BLN3'))
+        self.assertFalse(self.svc.is_user_line(None, None))
+
+
 class TestFirstFrameA10(Base):
     """ SPEC_CODE_ABGLEICH_R66 A10 (spec 6.2, 10.1): the core tells when the first frame of a line started now goes;
     the frame never goes before that time and not much later (start jitter, one tick) """
