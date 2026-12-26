@@ -6,7 +6,7 @@
 | Owner | DEV-BBS |
 | Code | `bbs/bbs_mail_import.py` (file, parser; no Tk, no DB), `BBS._mail_import_task` in `bbs/bbs_main.py` (store, queue, sysop PN) |
 | Layer | a local file the sysop (or a program of the sysop) writes; never from the network |
-| Tests | `tests/test_bbs_mail_import_keep.py`, `tests/test_bbs_mail_import_r65.py`, `tests/test_bbs_mail_import_bid_r66.py`; independent tests by DEV-Testwache against this document |
+| Tests | `tests/test_bbs_mail_import_keep.py`, `tests/test_bbs_mail_import_r65.py`, `tests/test_bbs_mail_import_bid_r66.py`, `tests/test_bbs_mail_import_gaps_r66.py` (B12, B13); independent tests by DEV-Testwache against this document |
 
 Placeholders: calls `MD1BBS`, `MD5USR`, `MD6USR`.
 
@@ -19,6 +19,9 @@ eingereiht. Die Datei verschwindet erst, wenn **alle** Mails gespeichert sind:
   PN mit Zeile und Grund.
 - Eine Mail lässt sich nicht speichern: die anderen sind drin, die abgelehnten bleiben als `.failed-<Zeit>`
   (nur sie, im selben Format), PN an den Sysop. Die Datei kann so wie sie ist zurückgelegt werden.
+  Lässt sich `.failed` nicht schreiben, bleibt die ganze Datei dort; die PN sagt das und nennt die schon
+  gespeicherten Mails. Solange PoPT läuft, werden diese beim Zurücklegen ausgelassen; nach einem Neustart
+  entfernt der Sysop sie vorher von Hand.
 - Eine gespeicherte Mail lässt sich nicht einreihen: sie liegt bei den Entwürfen, die PN nennt ihre MID.
 - Eine `$BID` im Kopf bleibt erhalten, wenn sie gültig und hier unbekannt ist (danach gilt sie als bekannt).
   Eine bekannte oder ungültige BID: diese Mail kommt nach `.failed`, mit Grund in der PN.
@@ -85,10 +88,10 @@ Any of these is a format error of the whole file:
 | Case | Reason in the PN (`Error:`) |
 |---|---|
 | no mail in the file (only blanks) | `no mail in the file` |
-| fewer than 4 lines | `N line(s), a mail needs 4` |
+| fewer than 4 lines (a line end at the very end counts as one more, empty line) | `N line(s), a mail needs 4`; with a line end at the end the file usually fails one step later (`line 1: mail without text`) |
 | a line outside a mail that is not blank and not `SP`/`SB` | `line N: text outside a mail (a mail starts with SP or SB)` |
 | head without ` < ` | `line N: no ' < ' (sender)` |
-| `SB` without ` @ ` | `line N: SB without ' @ ' (distribution)` |
+| `SB` without `@ <distribution>` (blanks around `@` optional, 2.) | `line N: SB without ' @ ' (distribution)` |
 | bad recipient / recipient BBS / sender / sender BBS | `line N: invalid recipient` (… `recipient BBS`, `sender`, `sender BBS`) |
 | `/EX` right after the subject | `line N: mail without text` (N: its head line) |
 | the file ends inside a mail | `line N: mail without '/EX'` (N: its head line) |
@@ -115,7 +118,7 @@ Without a format error, each mail in order:
    After a restart, remove the stored mails by hand as the PN lists them.
 4. Each stored mail is queued for forward (`add_local_msg_to_fwd_by_id`). A mail with MID 0 is never queued. A
    stored mail that cannot be queued stays in the outbox as draft.
-5. A refused store or a mail not queued: one PN to the sysop, topic `IMPORT ERROR`, with the number of refused
+5. A refused store, a mail not queued or a mail left out as stored already: one PN to the sysop, topic `IMPORT ERROR`, with the number of refused
    mails, the `.failed` file, the number stored, and the MIDs not queued; for a whole file: that it is whole and
    the stored mails; mails left out as stored already: how many.
 

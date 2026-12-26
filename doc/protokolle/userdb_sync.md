@@ -7,7 +7,7 @@
 | Owner | DEV-UserDB (format, rank rule); DEV-PRP (PRP transport, OPT 29); DEV-CLI and DEV-FileTransfer (`UDB GET`) |
 | Code | built: `UserDB/userdb_meta.py`, `UserDB/UserDBmain.py` (source and time per field, rank rule, `update()`, `rev`, `changed_since()`, `export_changes()`, `peek_field()`). Built in S1 (1529bae7 + 1a60857f + 2b38c13f, reviewed by DEV-Security, merged in R39): `UserDB/sync/uds1.py` (codec, signature, limits, parts), `UserDB/sync/merge.py` (delta, preview, apply), `UserDB/sync/state.py` (cursor per partner in `data/UserDB_sync.json`). Test interface for the hub: `userdb_sync_testschnittstelle.md` (`tests/uds1_hub_link.py`). Built in S3: `UserDB/sync/keys.py` (partners and HMAC keys, `data/UserDB_sync_keys.json`), `UserDB/sync/session.py` (sync machine `SyncHub`, transport neutral), `UserDB/sync/hub.py`, `UserDB/sync/udb_file.py` (UDB GET file), `UserDB/userdb_sync_ui_port.py` (facade `udbsync.*`). Built in S3e/S3f: `prp/prp_userdb_sync.py` (OPT 29 transport, `prp_wire_len`; `prp/prp_const.py` `PRP_OPT_USERDB_SYNC` = 29, `PRP_VER_USERDB_SYNC` = 2.127.82), `cli/cli_commands/cli_cmd_userDB.py` (`UDB GET` / `UDB PRIVAT`, function right `udb_get`), `ax25/ax25_ft/ft_udb.py` (the transfer of the file) |
 | Layer | (a) inside PRP frames (OPT 29) on an existing connection; (b) a file sent with DIDADIT or AutoBIN on an existing connection. No own PID, no own port |
-| Tests | built: `tests/test_userdb_model_v2.py` (data model); at 1529bae7: `tests/test_userdb_sync_uds1.py` (codec), `tests/test_userdb_sync_merge.py` (delta, preview, apply, cursor); protocol tests by DEV-Testwache (`feature/proto-tests` ca8b8c15): `tests/test_proto_userdb_sync.py` (21 tests: 2.2 lines, time, hops; header and signature; 5.1 limits incl. 4 KB, 64 KB over all parts, TAB flood, duplicate codes; parts; merge and rank rule, SYSOP never; fuzz); `tests/test_proto_uds1_prp_s3.py` (PRP transport, budgets), `tests/test_proto_uds1_interop_r65_tw.py`, `tests/test_proto_uds1_nak_rate_tw.py`. S3 tests of DEV-UserDB/DEV-PRP: `tests/test_userdb_sync_s3.py`, `tests/test_userdb_sync_tombstone.py`, `tests/test_userdb_sync_ui_port.py`, `tests/test_userdb_sync_window.py`, `tests/test_userdb_sync_budget.py`, `tests/test_userdb_sync_prp_size.py`, `tests/test_userdb_sync_key_dialog_keys.py`, `tests/test_prp_userdb_sync.py` (test interface `tests/prp_uds1_link.py`), `tests/test_ft_udb_get.py` (case b), `tests/test_gui_uds_partners_menu.py`. Not covered yet: 64 parts as a limit of its own |
+| Tests | built: `tests/test_userdb_model_v2.py` (data model); at 1529bae7: `tests/test_userdb_sync_uds1.py` (codec), `tests/test_userdb_sync_merge.py` (delta, preview, apply, cursor); protocol tests by DEV-Testwache (`feature/proto-tests` ca8b8c15): `tests/test_proto_userdb_sync.py` (21 tests: 2.2 lines, time, hops; header and signature; 5.1 limits incl. 4 KB, 64 KB over all parts, TAB flood, duplicate codes; parts; merge and rank rule, SYSOP never; fuzz); `tests/test_proto_uds1_prp_s3.py` (PRP transport, budgets), `tests/test_proto_uds1_interop_r65_tw.py`, `tests/test_proto_uds1_nak_rate_tw.py`. S3 tests of DEV-UserDB/DEV-PRP: `tests/test_userdb_sync_s3.py`, `tests/test_userdb_sync_tombstone.py`, `tests/test_userdb_sync_ui_port.py`, `tests/test_userdb_sync_window.py`, `tests/test_userdb_sync_budget.py`, `tests/test_userdb_sync_prp_size.py`, `tests/test_userdb_sync_key_dialog_keys.py`, `tests/test_prp_userdb_sync.py` (test interface `tests/prp_uds1_link.py`), `tests/test_ft_udb_get.py` (case b), `tests/test_gui_uds_partners_menu.py`; R66 H1/F5: `tests/test_proto_uds1_h1_tw.py`, `tests/test_proto_uds1_f5_tw.py`, `tests/test_userdb_sync_f5_prp.py`. Not covered yet: exactly 65 parts (only `p=1/9999` is tested) |
 
 ## Kurzfassung (Deutsch)
 
@@ -263,8 +263,9 @@ If the connection breaks (or a fetch ends with timeout, NAK, a broken part or ra
 automatically and the half answer is lost. **F5 (R66, KOORDINATION 26.12.):** the answers of the fetch that were
 complete before (`m=1` follow-ups, each range-checked and signed, gapless since → r1 → r2) stay as a fetch
 preview with the cursor up to the `r=` of the last complete one (moved only when the sysop applies it, as
-always); audit `sync_kept`. The next REQ goes on from there as a delta, so a first full sync that broke off in
-answer 2 does not meet the partner's full brake (NAK `rate`). Without a complete answer the cursor stays as it was.
+always); audit `sync_kept`. Once the sysop applied it, the next REQ goes on from there as a delta, so a first full
+sync that broke off in answer 2 does not meet the partner's full brake (NAK `rate`); a kept preview that is not
+applied leaves the cursor where it was, and the next fetch is a full one again (subject to that brake). Without a complete answer the cursor stays as it was.
 
 ## 5. Errors, edge cases, limits
 
@@ -285,10 +286,11 @@ answer 2 does not meet the partner's full brake (NAK `rate`). Without a complete
   (`served_full`), so it outlives a restart; a full answer that was sent but lost on the radio path counts there,
   the fetcher waits up to 1 h. The deliverer's signed `NAK why=rate` carries `w=<seconds>` until the next full
   answer goes (1-3600; R66); the fetcher sends no full REQ before then (`udbsync.link` `peer_full`; its own `next_full` stays as it is) and the window shows
-  "other side: full fetch from HH:MM". A `w` outside 1-3600 or in an unsigned NAK is ignored; the window shows when the next full fetch goes
+  "other side: full fetch from HH:MM". A `w` outside 1-3600 is ignored, and so is one in an unsigned NAK from a partner with a key (a partner
+  without a key sends everything unsigned, its `w` counts like its data); the window shows when the next full fetch goes
   (`udbsync.link` `next_full`). A fetch or an offer that went through clears the old link error;
-- case (b): one fetch per call and day, at most 2 at the same time, file at most 64 KB compressed (otherwise delta
-  only); a stuck `UDB GET` that never ends frees its slot after `RUN_MAX_S` = 1800 s (`UserDB/sync/udb_file.py`);
+- case (b): one fetch per call and day, at most 2 at the same time, file at most 64 KB compressed (otherwise cut to the
+  newest records, `m=1`, section 7); a stuck `UDB GET` that never ends frees its slot after `RUN_MAX_S` = 1800 s (`UserDB/sync/udb_file.py`);
 - new entries at most 500 per sync, only valid AX.25 calls, without rights or access.
 
 ### 5.2 Rank rule per field (source, highest first)
@@ -345,7 +347,7 @@ answer 2 does not meet the partner's full brake (NAK `rate`). Without a complete
 | too many records, `n=` does not match, body on REQ/SUM/NAK | drop (`records`, `count`, `body`) |
 | single line broken (call format, invalid value) | skip only this line or field, count it; the rest applies |
 | part missing, out of order, other sender or other `r=` | abort (`part`), the half answer is lost; complete answers before it stay as a preview up to their `r=` (F5), else the cursor is unchanged |
-| `r=<to>` out of `c` … `c + 100 000` of our REQ (3.1) | abort (`range`), nothing applied, cursor unchanged |
+| `r=<to>` out of `c` … `c + 100 000` of our REQ (3.1) | abort (`range`), nothing applied; complete answers before it stay as a preview up to their `r=` (F5), else the cursor is unchanged |
 | REQ or offer with a base-ts more than ±86 400 s from our clock (5.3a) | drop, `NAK … why=stale` |
 | the same REQ or offer again within the window (5.3a) | drop, `NAK … why=replay` |
 | file in case (b): header call ≠ call of the connection | refuse |

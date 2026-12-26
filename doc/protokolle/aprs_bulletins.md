@@ -6,10 +6,10 @@
 | Version | – (standard APRS, no PoPT-own format on the wire) |
 | Owner | DEV-APRS (core, scheduler, store), DEV-CLI (commands `ABLN`, `ABTX`), DEV-Config (keys), DEV-GUI (settings page, board) |
 | Code (today, receive side) | `ax25aprs/aprs_sms.py` (`_bulletin_rx`, `_bulletin_alarm`, `bulletins_mark_read`), `ax25aprs/aprs_msg_store.py` (`BULLETIN_FORMATS`, `bulletin_id`, `bulletin_parts`, `bln_groups`, `bulletin_wanted`, `upsert_bulletin`, `prune`, `log_bulletin`, `clean_tx_path`, `msg_default_path`), `ax25aprs/aprs_station.py` (`send_it`, `send_APRS_as_UI`), `cli/cli_commands/cli_cmd_aprsChat.py` (`ACHAT`, `AMSGS`, `ACLEAR`) |
-| Code (planned) | `ax25aprs/aprs_bln_tx.py` (frame builder, line check, scheduler; no Tk, no DB), `cli/cli_commands/cli_cmd_aprsBln.py` (`ABLN`, `ABTX`) |
+| Code (built, R66) | `ax25aprs/aprs_bln_tx.py` (frame builder, line check, scheduler; no Tk, no DB), `ax25aprs/aprs_bln_users.py` (user rules 6.3, 6.4), `ax25aprs/aprs_bln_core.py` (`BlnService`: sending, board, core functions), `ax25aprs/aprs_ui_port.py` (`aprs.bln_tx_*`), `cli/cli_commands/cli_cmd_aprsBln.py` (`ABLN`, `ABTX`). Not built yet: the GUI page 7.4 (DEV-Rechte) |
 | Layer | AX.25 UI frames, PID 0xF0, APRS message format, on own RF ports only. Never APRS-IS |
 | Reference | APRS Protocol Reference 1.0.1, chapter 14 (messages, bulletins and announcements); `foreign_protocols_aprs.md` |
-| Tests | planned: `tests/test_proto_aprs_bulletins.py` (DEV-Testwache, section 10.2), `tests/test_aprs_bln_tx*.py`, `tests/test_cli_aprs_bln*.py` |
+| Tests | `tests/test_proto_aprs_bulletins.py` (DEV-Testwache, section 10.2), `tests/test_aprs_bln_tx.py`, `tests/test_aprs_bln_users.py`, `tests/test_aprs_bln_core.py`, `tests/test_cli_aprs_bln.py`, `tests/test_aprs_achat_bulletin_r65.py` (12.1, 12.2) |
 
 Placeholders: calls `MD1XYZ` (station), `MD2ABC`, `MD3DEF` (users); ports from 10093 where a network port is meant.
 
@@ -159,8 +159,8 @@ MD2ABC>APZPOP,MD1XYZ-1*,WIDE1-1::BLN3     :Looking for a 70cm yagi, QRV 2m
   - A line whose lifetime ended while PoPT was down is not sent; it is inactive.
 - **The global beacon switch** (`gui_cfg_beacon`) stops all bulletin sending (sysop and user lines) like beacons;
   the remote lock (`core/security/remote_lock`) also stops the user lines (decision Q1, KOORDINATION 26.12.).
-  There is no other "APRS send lock". Lines keep their due times; after switching on again the spreading of
-  "after the start" applies.
+  There is no other "APRS send lock". After switching on again the due times are set anew: the spreading of
+  "after the start" applies (120 s, then over 10 minutes).
 
 ### 4.3 Change
 
@@ -218,7 +218,7 @@ ABLN MY                 own lines of the caller (needs a proven call, 6.3)
 ```
 
 - Abbreviation: the registry decides the minimum length (proposal: 4 for `ABLN` and `ABTX`).
-- One row per line: `HH:MM` of the last reception (or `dd.mm.` if older than today), sender, id, group, text.
+- One row per line: `HH:MM` of the last reception (or `dd.mm` if older than today), sender, id, group, text.
   At most 79 characters per row; a longer text goes on the next row, indented.
 - Shown are the wanted lines (`bulletin_wanted` with the station's groups); `ABLN G <group>` shows that group in
   any case.
@@ -289,7 +289,7 @@ Reading (`ABLN`) needs none of this, but `ABLN MY` needs 3.
 | `aprs_bln_user_allow` | `[]` | empty = every user that passes 6.3; else only these base calls |
 | `aprs_bln_user_block` | `[]` | base calls that may never send |
 
-- `normalize` checks every key: types, ids, groups, texts (3.2), limits (4.1), ports (RF only, existing).
+- `normalize` checks every key: types, ids, groups, texts (3.2), limits (4.1), ports (RF only; whether a port exists is checked before each send, not here).
   A bad value gets its factory value and one throttled log line without the text.
   In a stored sysop line an interval or lifetime outside 4.1 gets its factory value, `I-NET` and bad ports are left
   out of its port list; a bad id or text drops the line. `aprs.bln_tx_set` is strict instead: any such value refuses
@@ -309,8 +309,9 @@ Reading (`ABLN`) needs none of this, but `ABLN MY` needs 3.
 - Query `aprs.bln_tx_list` (sysop and user lines, with state and time left).
 - Commands `aprs.bln_tx_set` (whole sysop list, checked in the core), `aprs.bln_tx_start`, `aprs.bln_tx_stop`,
   `aprs.bln_tx_delete` (one line, sysop or user line). Role `operator`, `local_only`.
-- The CLI goes through one core function per action (`bln_user_start(call, id, group, text, ports, hours, conn)`,
-  `bln_user_stop`, `bln_user_delete`, `bln_user_list`); the core does all checks of 6.3 and 6.4 again.
+- The CLI goes through one core function per action (`BlnService.user_start(call, bid, group, text, proven, ports_ok,
+  via, hours, conn_typ)`, `user_stop`, `user_delete`, `user_list` in `aprs_bln_core.py`); the core does all checks
+  of 6.3 and 6.4 again. `proven` is the result of `call_unproven()` at the CLI, the only fact the core cannot see.
 
 ### 7.4 GUI
 
@@ -428,7 +429,7 @@ N128 (2026-12-26) is the newer user release; KOORDINATION confirmed that it over
 
 ## 12. Findings in the code of today (for the owners)
 
-### 12.1 `ACHAT` sends bulletins (MUSS, DEV-CLI / DEV-APRS)
+### 12.1 `ACHAT` sends bulletins (MUSS, DEV-CLI / DEV-APRS) - done in R65 (`is_special_addressee`)
 
 - `ACHAT BLN1` (also `BLNA`, `BLN2WX`) passes `validate_ax25Call`, and `BLN1` is no CQ address, so
   `send_pn_msg(with_ack=True)` sends a bulletin **with a message number**, puts it in the retry spooler and repeats
@@ -436,7 +437,7 @@ N128 (2026-12-26) is the newer user release; KOORDINATION confirmed that it over
 - Fix: `ACHAT` refuses every addressee that starts with `BLN`. Bulletins go only through `ABTX` and its limits.
   Test B20.
 
-### 12.2 `ACHAT` path loses the H-bit of the station call (KANN, DEV-APRS)
+### 12.2 `ACHAT` path loses the H-bit of the station call (KANN, DEV-APRS) - done in R65 (`marked_via`)
 
 - `ACHAT` builds `[<station>*] + path`; `send_pn_msg` runs `clean_tx_path`, which removes every `*`. The frame goes
   out as `MD2ABC>APZPOP,MD1XYZ-1,WIDE…`, with the station call as a hop still to do.
