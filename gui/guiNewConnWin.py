@@ -10,6 +10,7 @@ from fnc.str_fnc import get_strTab
 from gui.guiMain.ui_access import mirror_of
 from gui.guiToplevelBase import PoPTToplevel
 from ax25.ax25_l2.ax25_path import duplicate_digi      # R41 3a (DEV-AX25)
+from gui.gui_classes.ui_subscribe import subscribe_or_none
 
 CONN_HISTORY_MAX = 100      # cleanup 13g (user decision 2026-12-18): oldest entries drop out
 JOB_POLL_MS = 100           # Fern-GUI S2: how often the dialog looks for the job_done of its connect
@@ -57,8 +58,7 @@ class NewConnWin(PoPTToplevel):
         self._main          = root_gui
         # Fern-GUI S2: the core only through the facade (queries, commands, job_done), never the live handler
         self._ui            = root_gui.get_ui_client()      # None: the core has no UI port (nothing connects)
-        self._ui_sub        = (self._ui.subscribe(self._on_ui_event, kinds={'job_done'}, name='new_conn_win')
-                               if self._ui is not None else None)
+        self._ui_sub        = subscribe_or_none(self._ui, self._on_ui_event, {'job_done'}, 'new_conn_win')  # R66
         self._pending       = None      # (job id, address string, history entry, ch_id) of the running connect
         self._conn_hist     = self._main.connect_history
         self.attributes("-topmost", True)

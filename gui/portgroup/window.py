@@ -22,6 +22,7 @@ from gui.portgroup.tab_settings import SettingsTab
 from gui.portgroup.tab_stations import StationsTab
 from gui.portgroup.tab_status import StatusTab
 from gui.routing.common import palette, theme_background, theme_foreground
+from gui.gui_classes.ui_subscribe import subscribe_or_none
 
 TICK = 2.0
 
@@ -61,8 +62,7 @@ class PortGroupWin(PoPTToplevel):
         self.protocol("WM_DELETE_WINDOW", self.close)
         get = getattr(root_win, 'get_ui_client', None)
         self._ui = get() if callable(get) else None
-        self._sub = (self._ui.subscribe(self._on_ui_event, kinds={'job_done'}, name='port_group_win')
-                     if self._ui is not None else None)
+        self._sub = subscribe_or_none(self._ui, self._on_ui_event, {'job_done'}, 'port_group_win')   # R66: closed core
         self._mirror = CfgMirror(client=self._ui) if self._ui is not None else None
         self._jobs = {}             # job id -> (step, check items, then) of a save until its job_done
         self._state_failed = False  # portgroup.state refused / failed: logged once until it answers again

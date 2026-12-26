@@ -17,6 +17,7 @@ from gui.gui_classes.guiCL_cmd_rights import CmdRights, confirm_no_login
 from gui import rights_block_list as rbl
 from UserDB.rights_values import level_edit_error
 from core.rights.legacy import level_notes, no_login_warn_rights
+from gui.gui_classes.ui_subscribe import subscribe_or_none
 
 
 # Groups of the list: the help areas of the CLI commands (CliCmd.area); PRP functions, function rights, converse
@@ -102,7 +103,7 @@ class FacadeWriter:
         self._on_ok = {}            # job id -> on_ok(result) of a command
         self._overlay = {}          # area -> {key: value} a command changed, until the mirror has it (R62b)
         self._holds = {}            # job id -> area a running command writes in the core: puts of it wait (R63)
-        self._sub = client.subscribe(self._on_event, kinds={'job_done'})
+        self._sub = subscribe_or_none(client, self._on_event, {'job_done'}, 'right_level_editor')   # R66: closed core
 
     def known(self, area: str, value):
         self._known[area] = copy.deepcopy(value)
