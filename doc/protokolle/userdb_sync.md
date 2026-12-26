@@ -179,7 +179,7 @@ Built in S3e (`prp/prp_userdb_sync.py`; PRP side in `prp.md` 2.2, 2.3 and 3.7a).
 - Budgets on the wire with frames: nothing new ≤ 100 bytes (measured 69), one field ≤ 130 (92), 100 entries with
   2 fields ≤ 1250 (1098).
 - The link to the hub exists only between PoPT stations from `PRP_VER_USERDB_SYNC` with a PRP login in either
-  direction; logout or disconnect calls `link_down` (nothing applied). Linking sends nothing; a sync only runs
+  direction; logout or disconnect calls `link_down` (nothing applied; complete answers stay as a preview, F5). Linking sends nothing; a sync only runs
   when the sysop starts it.
 - `sysop_ok` given to the hub: a REQ needs the peer's PRP login **here** and the PRP right `userdb_sync` (level
   admin; refused while remote control is locked). Our own login at the peer never counts alone: with it only
@@ -259,7 +259,12 @@ User's PoPT:     recognises "UDS1 FILE" → preview → apply with rank cap C
 | `review` | data wait in the preview (at most 2 open per partner and 20 in all, older ones are dropped); answers with `m=1` are fetched on at once (at most 20 follow-ups, 5000 records) and collected into **one** preview |
 | `applied` | applied, cursor set → `idle` |
 
-If the connection breaks, nothing is applied; the next REQ starts at the old cursor.
+If the connection breaks (or a fetch ends with timeout, NAK, a broken part or range), nothing is applied
+automatically and the half answer is lost. **F5 (R66, KOORDINATION 26.12.):** the answers of the fetch that were
+complete before (`m=1` follow-ups, each range-checked and signed, gapless since → r1 → r2) stay as a fetch
+preview with the cursor up to the `r=` of the last complete one (moved only when the sysop applies it, as
+always); audit `sync_kept`. The next REQ goes on from there as a delta, so a first full sync that broke off in
+answer 2 does not meet the partner's full brake (NAK `rate`). Without a complete answer the cursor stays as it was.
 
 ## 5. Errors, edge cases, limits
 
@@ -339,7 +344,7 @@ If the connection breaks, nothing is applied; the next REQ starts at the old cur
 | body does not decompress or is too large | drop, nothing applied (`inflate`, `dictionary`, `size`) |
 | too many records, `n=` does not match, body on REQ/SUM/NAK | drop (`records`, `count`, `body`) |
 | single line broken (call format, invalid value) | skip only this line or field, count it; the rest applies |
-| part missing, out of order, other sender or other `r=` | abort (`part`), cursor unchanged; the next REQ fetches everything from the old cursor |
+| part missing, out of order, other sender or other `r=` | abort (`part`), the half answer is lost; complete answers before it stay as a preview up to their `r=` (F5), else the cursor is unchanged |
 | `r=<to>` out of `c` … `c + 100 000` of our REQ (3.1) | abort (`range`), nothing applied, cursor unchanged |
 | REQ or offer with a base-ts more than ±86 400 s from our clock (5.3a) | drop, `NAK … why=stale` |
 | the same REQ or offer again within the window (5.3a) | drop, `NAK … why=replay` |

@@ -84,6 +84,8 @@ class _Link:
         self.collector = uds1.PartCollector()
         self.offer_collector = uds1.PartCollector()
         self.collected: List[uds1.Message] = []
+        self.collected_to = 0           # the r= of the last complete answer in collected (F5)
+        self.partner = ''
         self.follow_ups = 0
         self.last_part = 0.0
         self.last_full = -1e18
@@ -124,6 +126,7 @@ class SyncHub:
         link = self._links.get(partner)
         if link is None:
             link = self._links[partner] = _Link()
+            link.partner = partner
             last = self.state.last_full(partner)        # the brake outlives a restart (R65 hunt F2)
             if last:
                 link.last_full = link.prev_full = float(last)
@@ -195,8 +198,15 @@ class SyncHub:
         return False
 
     def _abort(self, link: _Link, why: str = ''):
-        if why and link.state != IDLE and link.full:
+        kept = link.collected if why and link.state != IDLE and link.partner else []
+        if why and link.state != IDLE and link.full and not kept:
             link.last_full = link.prev_full          # a failed full fetch does not count for the brake (B1)
+        if kept:
+            # F5 (KOORDINATION 26.12.): the complete answers of a fetch that broke off stay as a preview, the
+            # cursor goes to the last complete one - only the half answer is lost, the next fetch goes on from
+            # there as a delta (no full brake at the partner)
+            self._audit('kept', link.partner, why=why, answers=len(kept), to=link.collected_to)
+            self._make_review(link.partner, 'fetch', kept, link.collected_to, link.full)
         link.state, link.collected, link.follow_ups = IDLE, [], 0
         link.collector.reset()
         if why:
@@ -403,6 +413,7 @@ class SyncHub:
             self._reject(partner, link, ex.reason, nak=False)
             return
         link.collected.append(whole)
+        link.collected_to = to
         n = sum(len(m.records) for m in link.collected)
         if whole.params.get('m') == '1' and to > link.since and n < REVIEW_RECORDS_MAX \
                 and link.follow_ups < FOLLOW_UPS_MAX:
