@@ -636,7 +636,8 @@ def _keep_local_paths(key, old, new, paths, kept, new_entry_quiet=False):
 
 def _web_gui_unknown_dropped(old, new, kept):
     """ web.gui keys the factory area does not know (SECURITY>KOORDINATION-408): a foreign file brings none - a
-    local one stays as it is, like every known key (IMPORT_LOCAL_PATHS). kept gets each key the file changes. """
+    local one stays as it is, also when the file lacks it, like every known key (IMPORT_LOCAL_PATHS). kept gets
+    each key the file changes. """
     area = new.get(WEB_GUI_AREA) if isinstance(new, dict) else None
     if not isinstance(area, dict):
         return
@@ -650,6 +651,8 @@ def _web_gui_unknown_dropped(old, new, kept):
             area.pop(key)
         else:
             area[key] = copy.deepcopy(before)
+    for key in [k for k in old_area if k not in known and k not in area]:
+        area[key] = copy.deepcopy(old_area[key])        # only here, the file lacks it: put back (SECURITY>PLAN-WIZARD-4)
 
 
 def _weaker_modes(key, old, new, rules_path, order, normalizer, weaker):

@@ -108,6 +108,23 @@ class TestWebGuiUnknownKeys(_Base):
         T.apply_import(self.cfg, T.build_export(self.cfg, sections=['web'], strip_addresses=False), backup=False)
         self.assertEqual(self.cfg.get_web_cfg()[GUI_AREA]['future_limit'], 3)      # file without it: stays
 
+    def test_local_unknown_key_put_back_when_the_file_lacks_it(self):   # SECURITY>PLAN-WIZARD-4
+        self.set_local_gui(future_limit=3)
+        for mode in (T.MODE_REPLACE, T.MODE_MERGE):
+            with self.subTest(mode=mode):
+                doc = T.build_export(self.cfg, sections=['web'], strip_addresses=False)
+                doc['sections']['web']['web'][GUI_AREA].pop('future_limit')
+                self.assertNotIn('future_limit', doc['sections']['web']['web'][GUI_AREA])
+                T.apply_import(self.cfg, doc, modes={'web': mode}, backup=False)
+                self.assertEqual(self.cfg.get_web_cfg()[GUI_AREA]['future_limit'], 3)
+
+    def test_local_import_lacking_it_drops_it(self):       # counter-check: --local takes the file as it is
+        self.set_local_gui(future_limit=3)
+        doc = T.build_export(self.cfg, sections=['web'], strip_addresses=False)
+        doc['sections']['web']['web'][GUI_AREA].pop('future_limit')
+        T.apply_import(self.cfg, doc, modes={'web': T.MODE_REPLACE}, backup=False, local=True)
+        self.assertNotIn('future_limit', self.cfg.get_web_cfg()[GUI_AREA])
+
     def test_local_import_takes_unknown(self):     # counter-check
         T.apply_import(self.cfg, self.unknown_doc(future_limit=9999), backup=False, local=True)
         self.assertEqual(self.cfg.get_web_cfg()[GUI_AREA]['future_limit'], 9999)
