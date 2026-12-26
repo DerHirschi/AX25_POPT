@@ -97,6 +97,7 @@ class SideTabbedFrame:
         self._sub_nbs = {}                  # group -> inner notebook
         self._pages = {}
         self._hidden = []
+        self._module_off = set()            # N131: pages of hidden GUI modules (not stored, not in the menu)
         nb = self._tabControl
         settings = self._add_group(nb, 'settings')
         tab1_kanal      = self._add_page(settings, 'kanal', ttk.Frame(settings))
@@ -993,7 +994,7 @@ class SideTabbedFrame:
 
     def select_page(self, page: str) -> bool:
         frame = getattr(self, '_pages', {}).get(page)
-        if frame is None or page in self._hidden:
+        if frame is None or page in self._off():
             return False
         try:
             inner = self._notebook_of(page)
@@ -1013,10 +1014,51 @@ class SideTabbedFrame:
         for page in hidden_pages(raw):
             self.show_page(page, False)
 
+    def _off(self) -> set:
+        """ pages not shown: hidden by the user (right click) or by a hidden GUI module """
+        return set(self._hidden) | self._mod_off()
+
+    def _mod_off(self) -> set:
+        return getattr(self, '_module_off', set())
+
+    def set_module_pages_off(self, pages):
+        """ N131 M1 (gui/gui_modules.off_keys('side', ...)): the pages of hidden GUI modules. Kept apart from the
+        user's own choice (gui_cfg_rtab_hidden): not stored, not in the right click menu; a module shown again
+        brings its pages back, those the user hid stay away. Empty (factory value 'all'): nothing changes. """
+        new = (set(pages or ()) & set(self._pages)) - set(FIXED)
+        if new == self._mod_off():
+            return
+        page_now = self._page_now()
+        before = self._off()
+        self._module_off = new
+        after = self._off()
+        try:
+            for page, frame in self._pages.items():
+                if (page in before) == (page in after):
+                    continue
+                group = group_of(page)
+                notebook = self._notebook_of(page)
+                if page in after:
+                    notebook.hide(frame)
+                else:
+                    if group:
+                        self._tabControl.add(notebook)
+                    notebook.add(frame)
+            for group, inner in self._sub_nbs.items():
+                if all(p in after for p in self._pages if group_of(p) == group):
+                    self._tabControl.hide(inner)
+        except TclError:
+            pass
+        if page_now in after:
+            self.select_page(FIXED[0])
+
     def show_page(self, page: str, on: bool):
         """ show / hide one tab; 'kanal' always stays; hiding the page shown goes to 'kanal' """
         frame = self._pages.get(page)
         if frame is None or page in FIXED or on == (page not in self._hidden):
+            return
+        if page in self._mod_off():             # N131: only the user's choice changes, the module keeps it hidden
+            (self._hidden.remove if on else self._hidden.append)(page)
             return
         notebook = self._notebook_of(page)
         group = group_of(page)
@@ -1030,7 +1072,7 @@ class SideTabbedFrame:
                 was = self._page_now() == page
                 notebook.hide(frame)
                 self._hidden.append(page)
-                if group and all(p in self._hidden for p in self._pages if group_of(p) == group):
+                if group and all(p in self._off() for p in self._pages if group_of(p) == group):
                     self._tabControl.hide(notebook)     # a group without a shown page
                 if was:
                     self.select_page(FIXED[0])
@@ -1042,7 +1084,7 @@ class SideTabbedFrame:
         menu = tk.Menu(self._tabControl, tearoff=False)
         last_group = None
         for page in PAGES:
-            if page not in self._pages:
+            if page not in self._pages or page in self._mod_off():
                 continue
             if group_of(page) != last_group and menu.index('end') is not None:
                 menu.add_separator()
@@ -1084,4 +1126,4 @@ class SideTabbedFrame:
         """ a saved value: a page code, or the flat index of before R41 (side_pages.page_of) """
         page = page_of(tab_id)
         if page is not None:
-            self.select_page(shown_page(page, self._hidden))
+            self.select_page(shown_page(page, self._off()))
