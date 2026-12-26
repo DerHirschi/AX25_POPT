@@ -168,8 +168,15 @@ def normalize_line(line, strict: bool = False) -> dict:
     interval = line.get('interval_min', interval_l[0])
     duration = line.get('duration_min', duration_l[0])
     raw_ports = line.get('ports', [])
-    ports = _port_list([p for p in raw_ports if str(p) not in INET_PORT_IDS]
-                       if isinstance(raw_ports, (list, tuple)) else raw_ports)
+    if strict or not isinstance(raw_ports, (list, tuple)):
+        ports = _port_list([p for p in raw_ports if str(p) not in INET_PORT_IDS]
+                           if isinstance(raw_ports, (list, tuple)) else raw_ports)
+    else:       # A4: a bad port drops out alone, the good ones stay
+        ports = []
+        for port in raw_ports:
+            for good in _port_list([port]) or []:
+                if good not in ports:
+                    ports.append(good)
     if strict and (not _in(interval, interval_l) or not _in(duration, duration_l) or ports is None
                    or (isinstance(raw_ports, (list, tuple)) and len(ports) != len(raw_ports))):
         return None

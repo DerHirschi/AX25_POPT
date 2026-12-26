@@ -164,6 +164,16 @@ class TestStart(unittest.TestCase):
         self.assertEqual(len(s.tick(_lines(('a', [1], 1800, 1e9)), 5, 5)), 1)
 
 
+class TestPortsOneByOneA4(unittest.TestCase):
+    def test_bad_port_drops_alone(self):
+        """ SPEC_CODE_ABGLEICH_R66 A4 (spec 7.1): not strict, only the bad port is left out """
+        from ax25aprs.aprs_bln_tx import normalize_line
+        line = {'id': '3', 'text': 'hello', 'ports': [1, 'x', -2, True, 'I-NET', 2, 1]}
+        self.assertEqual(normalize_line(line)['ports'], [1, 2])
+        self.assertIsNone(normalize_line(line, strict=True))                    # counter-check: strict refuses
+        self.assertEqual(normalize_line(dict(line, ports='1'))['ports'], [])    # no list: none
+
+
 if __name__ == '__main__':
     unittest.main()
 
