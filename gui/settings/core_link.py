@@ -193,7 +193,9 @@ def call_result(win, name: str, done, /, **args) -> tuple:
     """ a command with a result (command(result=True), e.g. cfg.import, port.apply_cfg): done(ok, error, result) in
     the Tk thread when its job_done arrives - the result reaches only a subscription of the calling client, the main
     window's collector keeps one (TkUiCollector.results_of / result_waiters, like ui_access.core_query_then).
-    (job id, '') or (0, reason): no client / collector or refused at once (done is not called then). """
+    (job id, '') or (0, reason): no client / collector or refused at once (done is not called then).
+    core_only (KOORDINATION>GUI-215): refused with StepUpRequired - the step-up dialog, (STEP_UP_PENDING, ''): sent
+    again once the password is accepted, else done(False, refusal, None); also when the 403 comes as the answer """
     owner = owner_of(win)
     client = ui_access.client_of(owner) if owner is not None else None
     col = _collector_of(owner) if owner is not None else None
@@ -201,13 +203,21 @@ def call_result(win, name: str, done, /, **args) -> tuple:
         log_throttled(logger, logging.WARNING, ('settings_no_client', name),
                       f"Settings: {name} not sent, no connection to the core (UiClient)")
         return 0, NO_CORE
-    ticket = ui_access.call_async_try(owner, client, name, args, done)    # R68 (5.2b): no wait for the job id
+    def retry():
+        call_result(win, name, done, **args)
+
+    def cancel():
+        done(False, f'{ui_access.STEP_UP}: {name}: no password given', None)
+    guarded = ui_access.guard_step_up(owner, done, retry)
+    ticket = ui_access.call_async_try(owner, client, name, args, guarded, retry, cancel)  # R68 (5.2b): no wait
     if ticket:
         return ticket, ''
     from core.ui_port.commands import CommandRefused
     try:
         job = int(ui_access.transport(client.call, name, name, **args) or 0)     # S3.4b point 6
     except CommandRefused as ex:
+        if ui_access.needs_step_up(ex) and ui_access.ask_step_up(win, retry, cancel):     # over the settings window
+            return ui_access.STEP_UP_PENDING, ''
         # R65 (GUI-2): throttled - a closed client refuses every tick (notify.popup_take each second, no end)
         log_throttled(logger, logging.WARNING, ('settings_refused', name, str(ex)),
                       f"Settings: {name} refused: {ex}")
@@ -217,5 +227,5 @@ def call_result(win, name: str, done, /, **args) -> tuple:
     waiters = col.result_waiters
     while len(waiters) >= WAITERS_MAX:
         waiters.pop(next(iter(waiters)))        # the oldest: its job_done got lost
-    waiters[job] = done
+    waiters[job] = guarded
     return job, ''

@@ -4,6 +4,11 @@ StepUpRequired while gui.step_up is on - the admin enters the GUI password again
 ui_access.core_step_up (DEV-Web's client.step_up_async), is cleared from the entry before that and kept nowhere,
 never logged. Accepted (valid 10 minutes): the dialog closes and then() sends the refused request again as a new
 one (O9). Refused: the dialog says so and stays; the login itself stays.
+
+core_only (KOORDINATION>GUI-215): commands too (passwords, accounts, rights openings, security lists, cfg.set of an
+endpoint or a secret) are refused with StepUpRequired. ui_access catches that for every command and query path and
+calls ask(owner, retry, cancel): one dialog for all requests refused meanwhile; accepted - each is sent again,
+closed without - each gets its refusal (cancel), so a done is still called exactly once.
 """
 import tkinter as tk
 from tkinter import ttk, messagebox
@@ -20,9 +25,12 @@ MAX_TRIES = 2
 class StepUpDialog(tk.Toplevel):
     """ parent: the window of the refused reveal; owner: its owner for ui_access; then(): ask again """
 
-    def __init__(self, parent, owner, then, tr):
+    def __init__(self, parent, owner, then, tr, cancel=None):
         super().__init__(parent)
-        self._owner, self._then, self._tr = owner, then, tr
+        self._owner, self._tr = owner, tr
+        self._waiting = []              # [(then, cancel)]: the requests refused meanwhile, in order
+        self.add(then, cancel)
+        self._accepted = False
         self._ticket = 0
         self._failed = 0
         self.title(tr('secret_step_up_title'))
@@ -48,7 +56,28 @@ class StepUpDialog(tk.Toplevel):
         ttk.Button(buttons, text=tr('secret_cancel'), command=self.destroy).pack(side=tk.RIGHT, padx=(0, 6))
         self.bind('<Return>', lambda _e: self.send())
         self.bind('<Escape>', lambda _e: self.destroy())
+        self.bind('<Destroy>', self._gone, add='+')
         self._pw.focus_set()
+
+    def add(self, then, cancel=None):
+        """ one more refused request: sent again once accepted, cancel() when the dialog closes without """
+        self._waiting.append((then, cancel))
+
+    def _gone(self, event=None):
+        if event is not None and event.widget is not self:
+            return
+        global _OPEN
+        if _OPEN is self:
+            _OPEN = None
+        waiting, self._waiting = self._waiting, []
+        for then, cancel in waiting:
+            fnc = then if self._accepted else cancel
+            if callable(fnc):
+                try:
+                    fnc()
+                except Exception as ex:     # noqa: BLE001 - one request must not stop the others
+                    from cfg.logger_config import logger
+                    logger.error(f'Step-up: a request after the dialog failed: {type(ex).__name__}', exc_info=True)
 
     def send(self):
         if self._ticket or self._failed >= MAX_TRIES:
@@ -72,9 +101,8 @@ class StepUpDialog(tk.Toplevel):
         except tk.TclError:
             return
         if ok:
-            self.destroy()
-            if callable(self._then):
-                self._then()
+            self._accepted = True
+            self.destroy()              # _gone sends every waiting request again
             return
         refused = error_kind(error) == 'refused'
         self._failed += 1 if refused else 0
@@ -89,10 +117,53 @@ class StepUpDialog(tk.Toplevel):
 def reveal_refused(parent, owner, kind: str, retry, tr):
     """ what a window does with a refused reveal (MaskedValue.on_refused): the step-up dialog, or the reason """
     if kind == 'step_up':
-        return StepUpDialog(parent, owner, retry, tr)
+        ask(owner, retry, parent=parent)         # one dialog for every request refused meanwhile
+        return _OPEN
     messagebox.showwarning(title=tr('secret_show'), message=tr('secret_refused' if kind == 'refused'
                                                                 else 'secret_failed'), parent=parent)
     return None
 
 
-__all__ = ['StepUpDialog', 'reveal_refused']
+_OPEN = None                            # the one step-up dialog open now (several refusals: one dialog)
+
+
+def _tk_parent(owner):
+    """ a widget to show the dialog on: the owner itself, else its main window (the object holding the client, or
+        its main_win: guiMain is no widget itself); None without Tk """
+    main = ui_access.main_of(owner)
+    for obj in (owner, main, getattr(main, 'main_win', None)):
+        if isinstance(obj, tk.Misc):
+            try:
+                if obj.winfo_exists():
+                    return obj
+            except tk.TclError:
+                continue
+    return None
+
+
+def _tr(key: str) -> str:
+    from cfg.popt_config import POPT_CFG     # the GUI's own language (a GUI area)
+    from fnc.str_fnc import get_strTab
+    return get_strTab(key, POPT_CFG.get_guiCFG_language())
+
+
+def ask(owner, retry, cancel=None, parent=None) -> bool:
+    """ ui_access's step-up handler: the dialog (or the one open) for a refused request; False without a window to
+        show it on (the caller reports the refusal as before) """
+    global _OPEN
+    if _OPEN is not None:
+        try:
+            if _OPEN.winfo_exists():
+                _OPEN.add(retry, cancel)
+                return True
+        except tk.TclError:
+            pass                        # it went meanwhile: a new one
+        _OPEN = None
+    parent = parent if isinstance(parent, tk.Misc) else _tk_parent(owner)
+    if parent is None:
+        return False
+    _OPEN = StepUpDialog(parent, owner, retry, _tr, cancel)
+    return True
+
+
+__all__ = ['StepUpDialog', 'reveal_refused', 'ask']
