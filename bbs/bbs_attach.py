@@ -154,6 +154,39 @@ def bl_check(pms_cfg, parts: list, data_len: int):
         raise AttachError(BL_TOO_BIG)
 
 
+# R69 (KOORDINATION>BBS-160): the send window's estimate, so the 7PLUS formula stays here
+ZIP_ENTRY_BYTES = 76 + 2 * NAME_MAX     # local + central header of one ZIP entry, names at most NAME_MAX
+ZIP_END_BYTES = 22
+LINE_TEXT = 70                          # characters of one code line in a mail (69 and the line end)
+PART_TEXT = 140                         # header and footer line of a part
+FILE_TEXT = 70                          # the rest of a file's text (checked against sevenplus.encode)
+BPS_1200 = 100                          # bytes of mail text a second at 1200 Bd (AX.25 frames, waits, acks)
+PLAN_SIZES_MAX = MAX_FILES
+
+
+def estimate(sizes: list, use_zip: bool = True, typ: str = 'P', pms_cfg=None) -> dict:
+    """ the send window's estimate for files of these sizes (bytes), before reading them: {parts, too_big,
+        minutes_1200, bytes (coded data)}. An upper bound: a ZIP is taken as stored (deflate only makes it
+        smaller), so pack() may need fewer parts. too_big: over MAX_FILE / 255 parts, a bulletin (typ 'B') over
+        its limits (attach_bl_max_kb, attach_bl_max_parts). use_zip: a single file never gets bigger by it,
+        several files are one ZIP anyway - kept for the call of the window. Raises ValueError on bad sizes """
+    if not isinstance(sizes, (list, tuple)) or not 0 < len(sizes) <= PLAN_SIZES_MAX or \
+            not all(isinstance(n, int) and not isinstance(n, bool) and n >= 0 for n in sizes):
+        raise ValueError(f'sizes: 1..{PLAN_SIZES_MAX} sizes in bytes')
+    data = sum(sizes)
+    if len(sizes) > 1:                  # several files: always one ZIP
+        data += len(sizes) * ZIP_ENTRY_BYTES + ZIP_END_BYTES
+    lines = -(-data // sevenplus.LINE_BYTES)
+    parts = max(1, -(-lines // PART_LINES))
+    text = lines * LINE_TEXT + parts * PART_TEXT + FILE_TEXT
+    too_big = data == 0 or data > min(MAX_FILE, sevenplus.MAX_FILE_SIZE) or parts > 255 or \
+        sum(sizes) > MAX_INPUT
+    if str(typ).upper() == 'B':
+        too_big = too_big or data > bl_limit(pms_cfg, 'attach_bl_max_kb') * 1024 or \
+            parts > bl_limit(pms_cfg, 'attach_bl_max_parts')
+    return {'parts': parts, 'too_big': bool(too_big), 'minutes_1200': -(-text // (BPS_1200 * 60)), 'bytes': data}
+
+
 class AttachError(ValueError):
     """ args[0]: a result key """
 

@@ -539,12 +539,19 @@ class SevenPlusInbox:
             return [dict(e) for e in self._load_index()]
 
     def pending(self) -> list:
-        """ the files being collected: sender, name83, size, total, parts found, first time """
+        """ the files being collected: sender, name83, size, total, parts found, first time; missing (the part
+            numbers not found yet) and expires (epoch: first + KEEP_DAYS, then expire() drops it) """
         out = []
         for _sender, sender_path in self._spool_groups():
             for digest in sorted(os.listdir(sender_path)) if os.path.isdir(sender_path) else ():
                 meta = _read_json(os.path.join(sender_path, digest, 'meta.json'), None)
                 if meta:
-                    out.append({k: meta.get(k) for k in ('sender', 'receiver', 'name83', 'size', 'total', 'parts',
-                                                         'first')})
+                    row = {k: meta.get(k) for k in ('sender', 'receiver', 'name83', 'size', 'total', 'parts', 'first')}
+                    try:
+                        row['missing'] = sorted(set(range(1, int(meta.get('total') or 0) + 1))
+                                                - set(meta.get('parts') or ()))
+                        row['expires'] = float(meta.get('first') or 0) + KEEP_DAYS * 86400
+                    except (TypeError, ValueError):     # a damaged meta file: shown without them
+                        row['missing'], row['expires'] = [], None
+                    out.append(row)
         return out

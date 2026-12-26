@@ -2,7 +2,8 @@
 S2 facade of the BBS (core/ui_port/REGISTRIEREN.md), PRIO 88 stage 4: the 7PLUS attachments for the message center.
 
     bbs.attach_files    snapshot  the received files (index of data/bbs/files/)
-    bbs.attach_pending  snapshot  files being collected (spool)
+    bbs.attach_pending  snapshot  files being collected (spool), with missing (part numbers) and expires (epoch)
+    bbs.attach_plan     query     the send window's estimate for file sizes: parts, too_big, minutes_1200 (R69)
     bbs.attach_get      query     a piece of a file of the index, base64 (never a free path)
     bbs.attach_folder   query     the folder of the received files (a path on the PoPT computer)
     bbs.attach_send     command   files of the PoPT computer as 7PLUS PN or bulletin (BbsCenterWrite.send_7plus)
@@ -80,8 +81,8 @@ def _attach_files(core):
 
 @snapshot('bbs.attach_pending', role='operator', dirty_on=('bbs_attach_changed',), local_only=True, refresh_s=30)
 def _attach_pending(core):
-    """ files being collected: sender, receiver, name83, size, total, parts (found), first (epoch). [] when the
-        BBS is off """
+    """ files being collected: sender, receiver, name83, size, total, parts (found), first (epoch), missing (part
+        numbers not found yet), expires (epoch: then the parts go). [] when the BBS is off """
     inbox = _inbox(core)
     return [] if inbox is None else [_plain_row(e) for e in inbox.pending()]
 
@@ -132,6 +133,21 @@ def _attach_folder(core):
     if inbox is None:
         raise JobFailed(OFF)
     return inbox.root
+
+
+@query('bbs.attach_plan', role='operator', local_only=True,
+       args={'sizes': list, 'zip': (bool, True), 'typ': (str, 'P')})
+def _attach_plan(core, sizes, zip, typ):
+    """ the send window's estimate before sending (R69, KOORDINATION>BBS-160): sizes the bytes of the chosen
+        files -> {parts, too_big, minutes_1200, bytes}; an upper bound (bbs_attach.estimate), the 7PLUS formula
+        stays in the core. typ 'B': the bulletin limits of the sysop. Works with the BBS off (default limits) """
+    from bbs import bbs_attach
+    if str(typ).upper() not in ('P', 'B'):
+        raise ValueError("typ: 'P' or 'B'")
+    bbs = _bbs(core)
+    get_cfg = getattr(bbs, 'get_pms_cfg', None)
+    pms_cfg = (get_cfg() or {}) if callable(get_cfg) else {}
+    return bbs_attach.estimate(sizes, use_zip=zip, typ=str(typ).upper(), pms_cfg=pms_cfg)
 
 
 @command('bbs.attach_send', role='operator', slow=True, local_only=True, key='to_call',

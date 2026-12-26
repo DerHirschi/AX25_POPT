@@ -23,7 +23,8 @@ from test_ui_port_s2_facade import fake_core, tasker_round
 from ui_port_area_check import AreaContract
 
 DATA = bytes((i * 7 + 3) % 256 for i in range(70000))           # more than two pieces of 32 KiB
-NAMES = ('bbs.attach_files', 'bbs.attach_pending', 'bbs.attach_get', 'bbs.attach_folder', 'bbs.attach_send')
+NAMES = ('bbs.attach_files', 'bbs.attach_pending', 'bbs.attach_get', 'bbs.attach_folder', 'bbs.attach_send',
+         'bbs.attach_plan')
 ADMIN_NAMES = ('bbs.state', 'bbs.action', 'bbs.fwd_partners', 'bbs.fwd_start', 'bbs.fwd_q_state', 'bbs.fwd_queue',
                'bbs.fwd_queue_load', 'bbs.fwd_q_delete', 'bbs.timeout_reset', 'bbs.port_block_reset',
                'bbs.statistic_reset')
@@ -105,7 +106,8 @@ class TestBbsUiPortContract(AreaContract, unittest.TestCase):
     MODULE = 'bbs.bbs_ui_port'
     AREA = 'bbs'
     # CORE>BBS-17/18: a received name with any extension passes the leak scan (only under file / files)
-    SAMPLE_ARGS = {'name': 'logbook.adi', 'from_call': 'MD1ABC', 'to_call': 'MD2XYZ', 'paths': ['/nowhere/x.txt'],
+    SAMPLE_ARGS = {'sizes': [1200], 'name': 'logbook.adi', 'from_call': 'MD1ABC', 'to_call': 'MD2XYZ',
+                   'paths': ['/nowhere/x.txt'],
                    'action': 'block', 'call': 'MD2BBS'}
 
     def make_core(self):

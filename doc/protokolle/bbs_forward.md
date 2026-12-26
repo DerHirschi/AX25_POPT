@@ -651,7 +651,8 @@ them need the role operator (sender calls are QSO content) and are local only. A
 | Name | Kind | Arguments | Answer / effect |
 |---|---|---|---|
 | `bbs.attach_files` | snapshot | - | the index of 3.10, newest last; time in epoch seconds; the name as `file`, the unpacked names as `files` |
-| `bbs.attach_pending` | snapshot | - | files being collected: sender, receiver, name83, size, total, parts, first |
+| `bbs.attach_pending` | snapshot | - | files being collected: sender, receiver, name83, size, total, parts, first, missing (part numbers not found yet), expires (epoch: first + 14 days, then the parts go) |
+| `bbs.attach_plan` | query | sizes (bytes of the chosen files), zip (true), typ ('P') | R69: the send window's estimate `{parts, too_big, minutes_1200, bytes}`, see below |
 | `bbs.attach_get` | query | name, offset (0), length (32768) | `{file, size, offset, data (base64), eof}` |
 | `bbs.attach_folder` | query | - | the folder of the received files |
 | `bbs.attach_send` | command, slow | from_call, to_call, paths, to_bbs, zip (true), prefix, home_bbs, typ ('P') | 3.9: typ `P` (PN) or `B` (bulletin: to_call the topic, to_bbs the distributor); else refused |
@@ -663,6 +664,13 @@ them need the role operator (sender calls are QSO content) and are local only. A
 * `bbs.attach_get`: only names of the index (a stored name or one of its unpacked names). The path must stay below
   the folder after resolving links, and it is opened without following a link. Length 1..32768, offset >= 0;
   anything else is refused.
+* `bbs.attach_plan` (R69, KOORDINATION>BBS-160): 1..32 sizes (int >= 0), so the 7PLUS formula stays in the core
+  (`bbs_attach.estimate`). Data: the sum of the sizes, for several files plus 76 + 2 * 40 bytes a ZIP entry and
+  22 (always one ZIP). Code lines `ceil(data / 62)`, parts `ceil(lines / 138)` (at least 1), mail text
+  `lines * 70 + parts * 140 + 70` bytes (as `sevenplus.encode`), `minutes_1200` that text at 100 bytes a
+  second. An upper bound: a ZIP is taken as stored, deflate only makes it smaller. `too_big`: no data, over 512 KiB
+  or 255 parts, the sum over 8 MiB; for typ `B` also over `attach_bl_max_kb` / `attach_bl_max_parts`. Bad sizes or
+  typ: refused (ValueError). Works with the BBS off (default limits).
 * `bbs.attach_send`: 1..32 paths of at most 4096 characters. Sends of different receivers do not wait for each
   other (job key `to_call`). A failure ends the job with the `bbs_7p_*` key as error text. `bbs_7p_partial` adds
   the MIDs of the parts that went: `bbs_7p_partial: 5 6`.
@@ -688,7 +696,7 @@ the DB is written in the core's worker.
 
 | Name | Kind | Arguments | Answer / effect |
 |---|---|---|---|
-| `bbs.compose_cfg` | query | - | `{user, regio, home_bbs}`: the own BBS call, the region, the home BBS choice |
+| `bbs.compose_cfg` | query | - | `{user, regio, home_bbs, attach_on, attach_types}`: the own BBS call, the region, the home BBS choice; R69: attach_on (files can be sent: the BBS is on), attach_types `['P']`, `['P', 'B']` when the sysop allows bulletin files (`attach_bl_day_max` > 0), `[]` when the BBS is off |
 | `bbs.msg_save` | command | msg, mid (0), send (false), home_bbs ('') | saves; with send also queues for the forward |
 | `bbs.template_save` | command | row, mid (0) | `BbsCenterWrite.save_template` (flag VL) |
 
