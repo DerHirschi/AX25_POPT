@@ -357,5 +357,98 @@ class TestWire(Env):
         self.assertEqual((status, b), (200, {'ok': True, 'value': {'n': 1}}))
 
 
+class TestServerLimits(unittest.TestCase):
+    """ KOORDINATION>CORE-109, SECURITY>CORE-48 MUSS 1-3 on the server side """
+    def setUp(self):
+        GATE.set()
+        self.core = fake_core()
+        self.addCleanup(self.core.ui_jobs.stop, 2.0)
+
+    def test_sync_limit_by_origin_local_4_net_2(self):
+        from unittest import mock
+        from core.ui_port import queries
+        from core.ui_port.queries import QueryTimeout
+        GATE.clear()
+        self.addCleanup(GATE.set)
+        for cls, n in ((LocalClient, 4), (NetSession, 2)):
+            client = cls(self.core, 'viewer')
+            self.addCleanup(client.close)
+            with self.subTest(cls=cls.__name__):
+                for _ in range(n):              # slow: held open until the gate opens
+                    self.assertTrue(submit_or_slow(client))
+                with self.assertRaises(QueryRefused) as ex:
+                    submit_or_slow(client)
+                self.assertIn('too many open', str(ex.exception))
+
+    def test_timeout_frees_the_place_at_once(self):
+        from unittest import mock
+        from core.ui_port import queries
+        from core.ui_port.clients import registry
+        from core.ui_port.queries import QueryTimeout
+        net = NetSession(self.core, 'viewer')
+        self.addCleanup(net.close)
+        rec = registry(self.core).get(net.client_id)
+        with mock.patch.object(queries, 'JOB_WAIT_S', 0.01):       # the tasker does not run: every one times out
+            for _ in range(5):
+                with self.assertRaises(QueryTimeout):
+                    net.query(FAST)
+                self.assertEqual(rec.open_queries, 0)
+        self.core.ui_jobs.run_fast()                                 # the core reaches them: dropped, not counted
+        self.assertEqual(rec.open_queries, 0)
+
+    def test_net_limit_per_account_over_logouts(self):
+        from core.ui_port.clients import registry
+        GATE.clear()
+        self.addCleanup(GATE.set)
+        a = NetSession(self.core, 'viewer', account='md2abc')
+        for _ in range(MAX_OPEN_ASYNC['net']):
+            submit_query(self.core, 'net', 'viewer', SLOW, None, client=a.client_id)
+        a.close()                                                    # logout: the jobs still run
+        b = NetSession(self.core, 'viewer', account='MD2ABC')        # new login of the same account
+        self.addCleanup(b.close)
+        with self.assertLogs(level='WARNING'), self.assertRaises(QueryRefused):
+            submit_query(self.core, 'net', 'viewer', SLOW, None, client=b.client_id)
+        other = NetSession(self.core, 'viewer', account='MD3XYZ')    # another account is not held up
+        self.addCleanup(other.close)
+        submit_query(self.core, 'net', 'viewer', FAST, None, client=other.client_id)
+        GATE.set()
+        end = time.monotonic() + 5
+        while registry(self.core).get(b.client_id).open_async and time.monotonic() < end:
+            time.sleep(0.01)
+        self.assertEqual(registry(self.core).get(b.client_id).open_async, 0)
+
+    def test_no_result_after_logout(self):
+        """ MUSS 3: the login ended while the job ran - no result goes out """
+        net = NetSession(self.core, 'viewer', account='MD2ABC')
+        got = []
+        sub = net.subscribe(lambda k, f: got.append(f), kinds={'job_done'})
+        submit_query(self.core, 'net', 'viewer', FAST, {'n': 1}, client=net.client_id)
+        from core.ui_port.clients import registry
+        registry(self.core).drop(net.client_id)                      # logout before the core ran it
+        self.core.ui_jobs.run_fast()
+        sub.drain()
+        self.assertTrue(all(f.get('result') is None and not f['ok'] for f in got))
+        net.close()
+
+    def test_job_done_never_to_another_login(self):
+        """ MUSS 2: the tag is the server's client id; another login (also of the same account) never sees it """
+        a = NetSession(self.core, 'viewer', account='MD2ABC')
+        b = NetSession(self.core, 'viewer', account='MD2ABC')
+        self.addCleanup(a.close)
+        self.addCleanup(b.close)
+        seen_b = []
+        sub_b = b.subscribe(lambda k, f: seen_b.append(f), kinds={'job_done'})
+        submit_query(self.core, 'net', 'viewer', FAST, None, client=a.client_id)
+        self.core.ui_jobs.run_fast()
+        sub_b.drain()
+        self.assertEqual(seen_b, [])
+
+
+def submit_or_slow(client):
+    """ one more waiting place of the client: a slow query held by the gate """
+    from core.ui_port.queries import run_query
+    return run_query(client._core, client.origin, client.role, SLOW, None, client=client.client_id)
+
+
 if __name__ == '__main__':
     unittest.main()

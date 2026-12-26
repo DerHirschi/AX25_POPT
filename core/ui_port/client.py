@@ -71,12 +71,12 @@ class UiClient:
 class _CoreSideClient(UiClient):
     """ a client served in this process: the id comes from the core's registry (M2) """
 
-    def __init__(self, core, role: str):
+    def __init__(self, core, role: str, account: str = ''):
         if role not in ROLES:
             raise ValueError(f'unknown role {role!r}')
         self._core = core
         self.role = role
-        self.client_id = registry(core).register(self.origin, role).id
+        self.client_id = registry(core).register(self.origin, role, account=account).id
         self._subs = []
 
     def query(self, name: str, /, **args):
@@ -175,5 +175,6 @@ class NetSession(_CoreSideClient):
     its login - never 'local', never more than the login gave (M4) """
     origin = 'net'
 
-    def __init__(self, core, role: str):
-        super().__init__(core, role)
+    def __init__(self, core, role: str, account: str = ''):
+        """ account: the login's call - the open limits count per account (SECURITY>CORE-48 MUSS 1) """
+        super().__init__(core, role, account)

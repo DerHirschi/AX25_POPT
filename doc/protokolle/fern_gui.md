@@ -219,6 +219,20 @@ client.poll()                                               # the GUI's fetch ti
   locally; `slow` 60 s.
 - **Rights:** the same check as `query` (origin, role of the login, `local_only` fail-closed, argument types);
   async is another way back, no new right. A `local_only` name is refused over the net also with `"async": true`.
+- **What the server enforces (SECURITY>CORE-48), whatever the client does:**
+  - The limits are counted by the server from the origin it issued (`clients.MAX_OPEN_QUERIES_BY_ORIGIN` local 4,
+    net 2 for waiting queries; `MAX_OPEN_ASYNC` local 32, net 8), over the net **per account**: all logins of one
+    call share them, and a job stays counted until it ended in the core, also after logout and a new login.
+  - A synchronous query that gave up (`QueryTimeout`) frees its place at once; the core drops the job when it
+    reaches it (CORE-109).
+  - `job_done` of an asynchronous job goes to the event stream of the login that started it: the server keeps
+    its `client_id` (issued by the core, never sent by the client) as the address; a second login, also of the same
+    account, never sees it.
+  - At the delivery the server checks again: the login must still be there (logout, account off, role change end
+    it) and its role must still cover the name; else `job_done` comes `ok: false` without a result.
+  - The size (`RESULT_MAX_BYTES`) is checked on the server before the result goes into the stream; the result is
+    built by the same query function as `query`, so the same masking by role applies.
+  - `ui_async_full` logs only a registered name, throttled per account and name.
 - **LocalClient:** never waits; snapshot read at the call, job and `slow` queued (`notify=False`, the answer kept
   in the client's list), all delivered in `poll`. The test stand counts `query_async` as "does not wait".
 

@@ -25,8 +25,13 @@ import time
 from core.ui_port.roles import ROLES
 
 ORIGINS = ('local', 'net')
-MAX_OPEN_QUERIES = 2
-MAX_OPEN_ASYNC = {'local': 32, 'net': 8}    # query_async (S3.4c): open per client, beside MAX_OPEN_QUERIES
+# open waiting job queries (query/slow) and asynchronous ones (query_async, S3.4c), by the origin the registry
+# issued (never an argument of the caller); 'net' counts per account: a new login of the same call shares them, a
+# job stays counted until it ended in the core, also after a logout (SECURITY>CORE-48 MUSS 1, KOORDINATION>CORE-109)
+MAX_OPEN_QUERIES_BY_ORIGIN = {'local': 4, 'net': 2}
+MAX_OPEN_QUERIES = MAX_OPEN_QUERIES_BY_ORIGIN['net']    # the smallest (old name; GUI helpers size by it)
+MAX_OPEN_ASYNC = {'local': 32, 'net': 8}
+ACCOUNTS_MAX = 256              # idle account counters beyond this are forgotten
 RATE_PER_S = 20.0               # 'net'
 RATE_BURST = 40.0
 LOCAL_RATE_PER_S = 200.0        # 'local' (SECURITY>KOORDINATION-252: a high rate rather than none)
@@ -34,13 +39,25 @@ LOCAL_RATE_BURST = 400.0
 _RATES = {'local': (LOCAL_RATE_PER_S, LOCAL_RATE_BURST), 'net': (RATE_PER_S, RATE_BURST)}
 
 
-class ClientRecord:
-    __slots__ = ('id', 'origin', 'role', 'open_queries', 'open_async', '_tokens', '_stamp', '_lock', '_rate', '_burst')
+_SLOTS_LOCK = threading.Lock()     # open counts may be shared by records of one account
 
-    def __init__(self, client_id: str, origin: str, role: str):
+
+class _Slots:
+    """ open counts of one client, or of one account (all its 'net' logins) """
+    __slots__ = ('queries', 'async_', 'records')
+
+    def __init__(self):
+        self.queries = self.async_ = 0
+        self.records = 0                # live records using it (registry lock)
+
+
+class ClientRecord:
+    __slots__ = ('id', 'origin', 'role', 'account', '_slots', '_tokens', '_stamp', '_lock', '_rate', '_burst')
+
+    def __init__(self, client_id: str, origin: str, role: str, account: str = '', slots=None):
         self.id, self.origin, self.role = client_id, origin, role
-        self.open_queries = 0
-        self.open_async = 0
+        self.account = account
+        self._slots = slots if slots is not None else _Slots()
         self._rate, self._burst = _RATES[origin]
         self._tokens = self._burst
         self._stamp = time.monotonic()
@@ -49,17 +66,28 @@ class ClientRecord:
     def __repr__(self):
         return f'ClientRecord({self.id!r}, {self.origin!r}, {self.role!r})'
 
+    @property
+    def open_queries(self) -> int:
+        return self._slots.queries
+
+    @property
+    def open_async(self) -> int:
+        return self._slots.async_
+
     def take_query(self, now: float = None) -> str:
         """ '' when one more job query may start (counted as open), else the reason """
         now = time.monotonic() if now is None else now
         with self._lock:
             self._refill(now)
-            if self.open_queries >= MAX_OPEN_QUERIES:
+            if self._slots.queries >= MAX_OPEN_QUERIES_BY_ORIGIN[self.origin]:
                 return 'too many open queries'
             if self._tokens < 1.0:
                 return 'too many queries'
+            with _SLOTS_LOCK:
+                if self._slots.queries >= MAX_OPEN_QUERIES_BY_ORIGIN[self.origin]:
+                    return 'too many open queries'
+                self._slots.queries += 1
             self._tokens -= 1.0
-            self.open_queries += 1
             return ''
 
     def take_async(self, now: float = None) -> str:
@@ -67,17 +95,20 @@ class ClientRecord:
         now = time.monotonic() if now is None else now
         with self._lock:
             self._refill(now)
-            if self.open_async >= MAX_OPEN_ASYNC[self.origin]:
+            if self._slots.async_ >= MAX_OPEN_ASYNC[self.origin]:
                 return 'too many open queries'
             if self._tokens < 1.0:
                 return 'too many queries'
+            with _SLOTS_LOCK:
+                if self._slots.async_ >= MAX_OPEN_ASYNC[self.origin]:
+                    return 'too many open queries'
+                self._slots.async_ += 1
             self._tokens -= 1.0
-            self.open_async += 1
             return ''
 
     def async_done(self):
-        with self._lock:
-            self.open_async = max(0, self.open_async - 1)
+        with _SLOTS_LOCK:
+            self._slots.async_ = max(0, self._slots.async_ - 1)
 
     def take_rate(self, now: float = None) -> str:
         """ a snapshot query: only the rate """
@@ -95,8 +126,8 @@ class ClientRecord:
         self._stamp = now
 
     def query_done(self):
-        with self._lock:
-            self.open_queries = max(0, self.open_queries - 1)
+        with _SLOTS_LOCK:
+            self._slots.queries = max(0, self._slots.queries - 1)
 
 
 class ClientRegistry:
@@ -105,23 +136,46 @@ class ClientRegistry:
         self._lock = threading.Lock()
         self._clients = {}
         self._numbers = itertools.count(1)
+        self._accounts = {}             # account -> _Slots ('net': shared by its logins)
 
-    def register(self, origin: str, role: str) -> ClientRecord:
+    def register(self, origin: str, role: str, account: str = '') -> ClientRecord:
+        """ account: the login's call ('net', set by the server from the login, never by the client) """
         if origin not in ORIGINS:
             raise ValueError(f'unknown origin {origin!r}')
         if role not in ROLES:
             raise ValueError(f'unknown role {role!r}')
+        account = str(account or '').upper() if origin == 'net' else ''
         with self._lock:
-            rec = ClientRecord(f'{origin}{next(self._numbers)}', origin, role)
+            slots = None
+            if account:
+                slots = self._accounts.get(account)
+                if slots is None:
+                    if len(self._accounts) >= ACCOUNTS_MAX:
+                        self._forget_idle()
+                    slots = self._accounts[account] = _Slots()
+                slots.records += 1
+            rec = ClientRecord(f'{origin}{next(self._numbers)}', origin, role, account, slots)
             self._clients[rec.id] = rec
         return rec
+
+    def _forget_idle(self):
+        """ under _lock: account counters without a login and without an open job """
+        with _SLOTS_LOCK:
+            for acc in [a for a, sl in self._accounts.items() if not sl.records and not sl.queries
+                        and not sl.async_]:
+                del self._accounts[acc]
 
     def get(self, client_id):
         return self._clients.get(client_id) if isinstance(client_id, str) else None
 
     def drop(self, client_id):
+        """ the record goes; an account's open counts stay until its jobs ended (MUSS 1) """
         with self._lock:
-            self._clients.pop(client_id, None)
+            rec = self._clients.pop(client_id, None)
+            if rec is not None and rec.account:
+                sl = self._accounts.get(rec.account)
+                if sl is not None:
+                    sl.records = max(0, sl.records - 1)
 
     def __len__(self):
         return len(self._clients)

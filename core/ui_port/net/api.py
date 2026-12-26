@@ -257,7 +257,7 @@ class GuiApi:
         if not self.store.free():
             self._audit('login_fail', call=call, ip=ip, why='full')
             raise Refused('too many remote GUIs logged in')
-        session = NetSession(self.core, role)
+        session = NetSession(self.core, role, account=call)
         try:
             stream = EventStream(self.core, session.client_id, role, self.collector, clock=self._clock)
         except Exception:

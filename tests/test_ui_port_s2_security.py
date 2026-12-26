@@ -116,9 +116,11 @@ class TestM3Limits(Base):
             for _ in range(MAX_OPEN_QUERIES):
                 with self.assertRaises(queries.QueryTimeout):       # the tasker does not run
                     net.query('channel', ch_id=3)
-            with self.assertRaises(QueryRefused) as cm:
+            # KOORDINATION>CORE-109: a query that gave up frees its place at once, the next one times out as well
+            # (the limit itself: test_ui_port_query_async_r66.TestServerLimits)
+            self.assertEqual(registry(self.core).get(net.client_id).open_queries, 0)
+            with self.assertRaises(queries.QueryTimeout):
                 net.query('channel', ch_id=3)
-            self.assertIn('too many open', str(cm.exception))
             self.core.ui_jobs.run_fast()                            # the expired jobs are dropped, not run
             self.assertEqual(ran, [])
             self.assertEqual(registry(self.core).get(net.client_id).open_queries, 0)

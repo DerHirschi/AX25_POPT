@@ -235,8 +235,9 @@ def submit_query(core, origin: str, role: str, name: str, args=None, client: str
         raise QueryRefused(f'{name}: the core takes no queries (no job runner)')
     refused = rec.take_async()
     if refused:
-        log_throttled(logger, logging.WARNING, ('ui_async_full', rec.origin, name),
-                      f"UI queries: '{name}' of {rec.id} refused: {refused}")
+        # SOLL 3: only a name of the registry (q.name), keyed per account and name - both bounded
+        log_throttled(logger, logging.WARNING, ('ui_async_full', rec.origin, rec.account, q.name),
+                      f"UI queries: '{q.name}' of {rec.id} refused: {refused}")
         raise QueryRefused(f'{name}: {refused}')
     label = f'{rec.id}:?{name}:a{next(_async_numbers)}'
     ended = []
@@ -255,7 +256,9 @@ def submit_query(core, origin: str, role: str, name: str, args=None, client: str
     def job():
         if deliver is None:
             try:
-                return _sized(name, _answer(origin, label, lambda: q.call(core, rec.id, args)))
+                value = _sized(name, _answer(origin, label, lambda: q.call(core, rec.id, args)))
+                _still_allowed(core, rec, q)
+                return value
             finally:
                 end(True, '', None)
         try:
@@ -299,7 +302,16 @@ def run_query(core, origin: str, role: str, name: str, args=None, client: str = 
     refused = rec.take_query()
     if refused:
         raise QueryRefused(f'{name}: {refused}')
-    done, box = threading.Event(), {'expired': False}
+    done, box, lock = threading.Event(), {'expired': False, 'freed': False}, threading.Lock()
+
+    def free():
+        """ the open place goes back once: at the timeout at once, else when the job ended (CORE-109: a query
+        that gave up held its place until the core reached the job) """
+        with lock:
+            if box['freed']:
+                return
+            box['freed'] = True
+        rec.query_done()
 
     def job():
         try:
@@ -309,14 +321,16 @@ def run_query(core, origin: str, role: str, name: str, args=None, client: str = 
         except Exception as ex:         # handed to the caller, not logged as a failed job
             box['error'] = ex
         finally:
-            rec.query_done()
+            free()
             done.set()
+    job.on_drop = free
     job_id = jobs.submit(f'{rec.id}:?{name}:{id(done)}', job, notify=False, lane=origin)
     if not job_id:
-        rec.query_done()
+        free()
         raise QueryRefused(f'{name}: not queued (queue full or shutdown)')
     if not done.wait(JOB_WAIT_S):
         box['expired'] = True
+        free()
         raise QueryTimeout(f'{name}: no answer from the core within {JOB_WAIT_S} s')
     if 'error' in box:
         raise box['error']
@@ -346,6 +360,15 @@ def _run_slow(core, origin, rec, q, args) -> int:
         rec.query_done()
         raise QueryRefused(f'{q.name}: not queued (queue full or shutdown)')
     return job_id
+
+
+def _still_allowed(core, rec, q):
+    """ SECURITY>CORE-48 MUSS 3: at the delivery the login must still be there (logout, account off, role change
+    end its record) and its role must still cover the name - else no result goes out """
+    from core.ui_port.clients import registry
+    cur = registry(core).get(rec.id)
+    if cur is not rec or role_rank(cur.role) < role_rank(q.role) or (q.local_only and rec.origin != 'local'):
+        raise JobFailed('no longer allowed')
 
 
 def _sized(name, value):
