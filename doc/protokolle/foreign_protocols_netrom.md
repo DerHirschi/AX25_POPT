@@ -30,7 +30,7 @@ zusätzliche Messungen. Einzelheiten stehen in `netrom_popt_deviations.md`.
 | | |
 |---|---|
 | Source | NET/ROM protocol (1987) as spoken by TheNetNode-CB 1.79cb53 |
-| Code | `netrom_l3.py` (`NetRomL3`: `rx_l3`, forwarding, `send_l4`, broadcasts), `codec.py` (header, NODES), `routing_db.py` (`find_best`, destinations and neighbours) |
+| Code | `netrom_l3.py` (`NetRomL3`: entry `rx_frame`, also `rx_l3rtt_frame`, `rx_ui_broadcast`, `rx_broadcast`, `rx_inp_broadcast`; forwarding, `send_l4`, broadcasts), `codec.py` (header, NODES), `routing_db.py` (`find_best`, destinations and neighbours) |
 | Keys | `routing.enabled` (off), `routing.node_call` / `alias` (empty), `routing.links` (empty), `params.lifetime` 30, `params.min_quality` 40, `params.broadcast` 30, `params.max_nodes` 500 |
 | Tested against | TNN 1.79cb53 (test network, AXIP) |
 
