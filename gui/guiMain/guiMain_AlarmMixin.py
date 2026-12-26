@@ -20,6 +20,10 @@ from gui.guiMain.ui_access import channel_row, core_call, snapshot
 DX_SOUND_MIN_GAP = 60     # s; DX alarm sound at most this often (a series of alarms rings once)
 # s after an own tracer switch in which aprs.state (built every 2 s) may still show the value before it
 TRACER_HOLD_S = 3.0
+# s an aprs.state read is reused (R68, WARTESTELLEN_R67 #7): the tracer switches read it up to six times in one go
+# (_set_CFG at start, before the collector and before the core's first build - version 0, nothing cached: each read a
+# round trip); the core builds it every 2 s anyway
+APRS_STATE_REUSE_S = 1.0
 
 
 class GuiAlarmMixin:
@@ -29,12 +33,19 @@ class GuiAlarmMixin:
     _aprs_mail_on = False
 
     _tracer_sent_ts = 0.0   # monotonic time of the last own aprs.tracer_active
+    _aprs_read = (0.0, None)    # (monotonic time, state) of the last aprs.state read (APRS_STATE_REUSE_S)
     dx_alarm_on = False     # the DX alarm is on (alarm events; the side MH marks its stations, GUI-177)
 
     def _aprs_state(self):
         """ snapshot aprs.state of DEV-APRS, {} without APRS or answer """
+        now = time.monotonic()
+        at, kept = self._aprs_read
+        if kept is not None and 0.0 <= now - at < APRS_STATE_REUSE_S:
+            return kept
         state = snapshot(self, 'aprs.state')       # a frozen mapping (mappingproxy)
-        return state if isinstance(state, Mapping) and state.get('available') else {}
+        state = state if isinstance(state, Mapping) and state.get('available') else {}
+        self._aprs_read = (now, state)
+        return state
 
     def set_tracer(self, state=None):
         """ beacon tracer on / off as the switch says (command aprs.tracer_active); without APRS it goes off """
