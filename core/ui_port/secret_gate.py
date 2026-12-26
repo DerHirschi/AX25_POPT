@@ -34,6 +34,8 @@ READS_PER_HOUR = 30         # SKIZZE §5: an account that reads every password s
 WINDOW_S = 3600.0
 ACCOUNTS_MAX = 256          # accounts whose reveal times are kept (idle ones are forgotten first)
 TARGET_ARGS = ('area', 'call', 'name', 'port_id', 'ch_id')     # named in the audit line (no values of secrets)
+# STEP_UP_REQUIRED, LIMIT_TEXT and commands.SECRET_REFUSED: the listener maps them to HTTP 403 / 429 (DEV-Web,
+# core/ui_port/net/api.py) - change them only together with it
 STEP_UP_REQUIRED = 'StepUpRequired'
 # entries whose granted reveal also raises a notice (warn) at the core's computer, every time (SECURITY>CORE-67:
 # a new udbsync key made from the net replaces the partner's - the sysop at the core shall see it)

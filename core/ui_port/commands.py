@@ -266,6 +266,7 @@ def _reveal_gate(rec, origin, role, cmd, args, reveal):
         raise CommandRefused(str(ex)) from None
 
 
+# the listener maps it to HTTP 403 (DEV-Web, net/api.py): change only together with it
 SECRET_REFUSED = 'its result is a secret: only with reveal (secret_read) or from the local user interface'
 
 
