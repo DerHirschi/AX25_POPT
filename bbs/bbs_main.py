@@ -66,6 +66,7 @@ from cfg.logger_config import logger, BBS_LOG
 from bbs.bbs_bin_encode import BinEncoder
 from core.statistics.hourly import HourlyCounters
 from cli.StringVARS import replace_StringVARS
+from bbs.bbs_sysop_text import label, spn
 from fnc.str_fnc import format_number, find_eol, get_strTab
 
 
@@ -787,7 +788,7 @@ class BBS:
             warned[key] = now
             lines.append(get_strTab('bbs_bl_group_warn_edge', lang).format(group, member))
         if lines:
-            self.send_sysop_msg('BL GROUP', '\r'.join(lines) + '\r')
+            self.send_sysop_msg(spn('bbs_spn_t_bl_group'), '\r'.join(lines) + '\r')
         return lines
 
     def _pn_balance_schedule(self):
@@ -1009,15 +1010,12 @@ class BBS:
             drafts.append(dict(draft, time=time.time()))
             shared['drafts'] = drafts[-self.FWDNEG_DRAFTS_MAX:]
         BBS_LOG.info(self._logTag + f"FWDNEG: draft for {draft['call']} ready (side {draft.get('side', '?')})")
-        yes_no = {True: 'yes', False: 'no'}
-        text = (f"Forward negotiation with {draft['call']} finished.\r"
-                f"Nothing is stored yet: open the partner settings and confirm the draft.\r\r"
-                f"H address: {draft.get('haddr') or '-'}\r"
-                f"PN: {yes_no[bool(draft.get('pn'))]}   BL: {yes_no[bool(draft.get('bl'))]}   "
-                f"BIN: {','.join(draft.get('bin') or ()) or '-'}\r"
-                f"Window (UTC): {draft.get('window') or 'always'}\r")
+        yes_no = {True: spn('bbs_spn_yes'), False: spn('bbs_spn_no')}
+        text = spn('bbs_spn_fwdneg', draft['call'], draft.get('haddr') or '-', yes_no[bool(draft.get('pn'))],
+                   yes_no[bool(draft.get('bl'))], ','.join(draft.get('bin') or ()) or '-',
+                   draft.get('window') or spn('bbs_spn_always'))
         try:
-            self.send_sysop_msg('FWDNEG', text)
+            self.send_sysop_msg(spn('bbs_spn_t_fwdneg'), text)
         except Exception as ex:
             BBS_LOG.error(self._logTag + f'FWDNEG: sysop PN failed: {ex!r}')
         return True
@@ -1122,22 +1120,19 @@ class BBS:
             noted.add(key)
         dest = str((fwd_cfg or {}).get('dest_call', '') or base)
         if reason == 'way L4 not allowed':
-            fix = (f"Forward settings, partner {base}: tick 'Forward auch über NET/ROM-L4 annehmen' / "
-                   f"'Accept the forward over NET/ROM L4 too' (fwd_in_l4).")
+            fix = spn('bbs_spn_fix_l4', base, label('bbs_fwd_in_l4'))
         elif reason.startswith('call '):
-            fix = f"Forward settings, partner {base}: the call is set to {dest}, it came as {call}."
+            fix = spn('bbs_spn_fix_call', base, dest, call)
         elif reason.startswith('port ') or reason.startswith('AXIP'):
-            fix = f"Forward settings, partner {base}: check port and AXIP address ({reason})."
+            fix = spn('bbs_spn_fix_port', base, reason)
         elif reason.startswith('SID '):
             # TESTBBS-112 O3: entry and way are right, the partner's side sent text before its SID
-            fix = (f"Partner {base}: the entry is right, its SID came out of turn ({reason}). Mostly a line of the "
-                   f"partner's side before its SID (connect script, name, text of a node); check its script.")
+            fix = spn('bbs_spn_fix_sid', base, reason)
         else:
-            fix = f"Forward settings, partner {base}: {reason}."
-        msg = (f"{call} tried to forward, refused ({reason}).\r{fix}\r"
-               f"The partner got '*** ...' and was disconnected.\r")
+            fix = spn('bbs_spn_fix_other', base, reason)
+        msg = spn('bbs_spn_refused', call, reason, fix)
         BBS_LOG.warning(self._logTag + f'Forward of {call} refused ({reason})')
-        self.send_sysop_msg(topic=f'FORWARD REFUSED {base}', msg=msg)
+        self.send_sysop_msg(topic=spn('bbs_spn_t_fwd_refused', base), msg=msg)
         return True
 
     #############################################
@@ -1511,12 +1506,10 @@ class BBS:
                 continue
             if warns:
                 self.send_sysop_msg(
-                    topic=f'FORWARD LOOP? {base}',
-                    msg=(f"Forward partner {base} points at this PoPT itself:\r"
-                         + ''.join(f"- {get_strTab(key, 1).format(value)}\r" for _f, key, value in warns)
-                         + "Node and box run in one PoPT now. Enter the partner as described in the help "
-                           "'Forward partner when node and box run in one PoPT' (BBS settings, partner).\r"
-                           "Nothing was changed. This note comes again only if the entry changes.\r"))
+                    topic=spn('bbs_spn_t_fwd_loop', base),
+                    msg=(spn('bbs_spn_loop_head', base)
+                         + ''.join(f"- {label(key).format(value)}\r" for _f, key, value in warns)
+                         + spn('bbs_spn_loop_tail')))
             cfg[self.SELF_LOOP_FIELD] = mark
             live = (getattr(self, '_fwd_cfg', None) or {}).get(base)
             if isinstance(live, dict):
@@ -1565,13 +1558,8 @@ class BBS:
             if not node:
                 continue
             self.send_sysop_msg(
-                topic=f'FORWARD OVER L4? {base}',
-                msg=(f"Forward partner {dest} is reachable over NET/ROM ({node}).\r"
-                     f"Incoming forward over NET/ROM L4 is OFF for it (since the rights update), such a "
-                     f"forward is refused.\r"
-                     f"If {base} forwards to us over NET/ROM: Forward settings, partner {base}: tick "
-                     f"'Forward auch über NET/ROM-L4 annehmen' / 'Accept the forward over NET/ROM L4 too' "
-                     f"(fwd_in_l4).\rThis note comes only once.\r"))
+                topic=spn('bbs_spn_t_fwd_l4', base),
+                msg=spn('bbs_spn_l4_hint', dest, node, base, label('bbs_fwd_in_l4')))
             BBS_LOG.warning(self._logTag + f'Partner {base} reachable over NET/ROM, fwd_in_l4 off: sysop noted')
             cfg[self.L4_HINT_FIELD] = True
             own = (getattr(self, '_fwd_cfg', None) or {}).get(base)
@@ -1969,35 +1957,29 @@ class BBS:
     def _mail_import_report(self, taken, refused, not_queued):
         if taken.bad_file:
             # L28: the file is kept, nothing of it imported; the sysop has to fix and put it back
-            self.send_sysop_msg('IMPORT ERROR', "*** Mail import: format error, nothing imported ***\r"
-                                                f"Error: {taken.error}\r"
-                                                f"File kept: {taken.bad_file}\r"
-                                                "Every mail needs SP/SB line, subject, text and /EX.\r")
+            self.send_sysop_msg(spn('bbs_spn_t_import'), spn('bbs_spn_imp_bad', taken.error, taken.bad_file))
         # BBS hunt R65: a mail the DB refused (mid 0) is never queued; it stays in the '.failed' file
         not_queued.extend(mail['mid'] for mail in taken.mails
                           if not self.add_local_msg_to_fwd_by_id(mid=mail['mid'], bid=mail.get('bid', '')))
         if taken.failed_file or not_queued or taken.skipped:
-            text = "*** Mail import: not every mail went out ***\r"
+            text = spn('bbs_spn_imp_head')
             if taken.failed_file and taken.whole:
                 # R66 B12 (spec 4.3): the '.failed' could not be written, the whole file is kept - the stored mails
                 # are in it too; put back, they are left out (BID, or as stored from this file while PoPT runs)
                 # BBS-149 (spec M1): put back while PoPT runs, the stored ones are left out by themselves; only after
                 # a restart they have to be removed by hand
-                text += (f"{taken.failed} mail(s) not stored; the WHOLE file is kept: {taken.failed_file}\r"
-                         f"{len(taken.mails)} mail(s) of it are stored already. Put back while PoPT runs, "
-                         f"they are left out by themselves; after a restart of PoPT remove them by hand first:\r")
-                text += ''.join(f"Stored: MID {mail['mid']} {mail.get('receiver', '')} "
-                                f"'{str(mail.get('subject', ''))[:30]}'\r" for mail in taken.mails)
-                text += ''.join(f"Refused: {why}\r" for why in refused)
+                text += spn('bbs_spn_imp_whole', taken.failed, taken.failed_file, len(taken.mails))
+                text += ''.join(spn('bbs_spn_imp_stored', mail['mid'], mail.get('receiver', ''),
+                                    str(mail.get('subject', ''))[:30]) for mail in taken.mails)
+                text += ''.join(spn('bbs_spn_imp_refused', why) for why in refused)
             elif taken.failed_file:
-                text += (f"{taken.failed} mail(s) not stored, kept: {taken.failed_file}\r"
-                         f"{len(taken.mails)} other mail(s) stored; put the file back to import the rest.\r")
-                text += ''.join(f"Refused: {why}\r" for why in refused)
+                text += spn('bbs_spn_imp_failed', taken.failed, taken.failed_file, len(taken.mails))
+                text += ''.join(spn('bbs_spn_imp_refused', why) for why in refused)
             if taken.skipped:
-                text += f"{taken.skipped} mail(s) left out: stored already from a file kept whole.\r"
+                text += spn('bbs_spn_imp_skipped', taken.skipped)
             if not_queued:
-                text += f"Stored, but not queued (in the drafts): MID {', '.join(str(mid) for mid in not_queued)}\r"
-            self.send_sysop_msg('IMPORT ERROR', text)
+                text += spn('bbs_spn_imp_not_queued', ', '.join(str(mid) for mid in not_queued))
+            self.send_sysop_msg(spn('bbs_spn_t_import'), text)
 
     ###################################
     # Add Msg to system
@@ -2051,7 +2033,7 @@ class BBS:
                 # BBS_LOG.error(log_tag + "Error no BBS to FWD: add_msg_to_fwd_by_id PN")
                 if fwd_bbs_call is not None:
                     BBS_LOG.info(log_tag + f"Msg: {mid}: No BBS to FWD - PN")
-                    self.send_sysop_msg('NO ROUTE', log_tag + f"Msg: {mid}: No BBS to FWD - PN")
+                    self.send_sysop_msg(spn('bbs_spn_t_no_route'), spn('bbs_spn_no_route_short', mid, 'PN'))
                 return False
             BBS_LOG.info(log_tag + f"Msg: {mid}  PN FWD to {fwd_bbs_call}")
             new_msg['fwd_bbs_call'] = fwd_bbs_call
@@ -2067,7 +2049,7 @@ class BBS:
             if not fwd_bbs_list:
                 # BBS_LOG.error(log_tag + "Error no BBS to FWD: add_msg_to_fwd_by_id BL")
                 BBS_LOG.error(log_tag + f"Msg: {mid}: No BBS to FWD - BL")
-                self.send_sysop_msg('NO ROUTE', log_tag + f"Msg: {mid}: No BBS to FWD - BL")
+                self.send_sysop_msg(spn('bbs_spn_t_no_route'), spn('bbs_spn_no_route_short', mid, 'BL'))
                 return False
             BBS_LOG.info(log_tag + f"Msg: {mid}  BL FWD to {fwd_bbs_list}")
             self._db.bbs_insert_msg_fm_fwd(msg_struc=new_msg)
@@ -2127,7 +2109,7 @@ class BBS:
             if not fwd_bbs_call:
                 if fwd_bbs_call is not None:
                     BBS_LOG.info(log_tag + f"Msg: {mid}: No BBS to FWD - PN")
-                    self.send_sysop_msg('NO ROUTE', log_tag + f"Msg: {mid}: No BBS to FWD - PN")
+                    self.send_sysop_msg(spn('bbs_spn_t_no_route'), spn('bbs_spn_no_route_short', mid, 'PN'))
                 return None
             BBS_LOG.info(log_tag + f"Msg: {mid}  PN FWD to {fwd_bbs_call}")
             new_msg['fwd_bbs_call'] = fwd_bbs_call
@@ -2141,7 +2123,7 @@ class BBS:
             fwd_bbs_list: list = self._get_fwd_bbs_bl(msg=new_msg)
             if not fwd_bbs_list:
                 BBS_LOG.error(log_tag + f"Msg: {mid}: No BBS to FWD - BL")
-                self.send_sysop_msg('NO ROUTE', log_tag + f"Msg: {mid}: No BBS to FWD - BL")
+                self.send_sysop_msg(spn('bbs_spn_t_no_route'), spn('bbs_spn_no_route_short', mid, 'BL'))
                 return None
             BBS_LOG.info(log_tag + f"Msg: {mid}  BL FWD to {fwd_bbs_list}")
             self._db.bbs_insert_msg_fm_fwd(msg_struc=new_msg)
@@ -2273,18 +2255,15 @@ class BBS:
                 if not fwd_bbs_call:
                     if fwd_bbs_call is not None:
                         BBS_LOG.error(log_tag + f"Msg: {msg_id} - {bid}: No BBS to FWD - PN")
-                        self.send_sysop_msg('NO ROUTE', "*** No BBS to FWD ***\r"
-                                                        f"Msg    : {msg_id}\r"
-                                                        f"Typ    : P\r"
-                                                        f"BID    : {bid}\r"
-                                                        f"To     : {msg.get('receiver', '')}@{msg.get('recipient_bbs', '')}\r"
-                                                        f"Subject: {msg.get('subject', '')}\r")
+                        self.send_sysop_msg(spn('bbs_spn_t_no_route'), spn(
+                            'bbs_spn_no_route', msg_id, 'P', bid,
+                            f"{msg.get('receiver', '')}@{msg.get('recipient_bbs', '')}", msg.get('subject', '')))
                     continue
                 mid = self._db.bbs_insert_incoming_msg_to_fwd(msg)
                 if not mid:
                     # CLEANUP>BBS-12 SOLL: without an out row the PN would never be forwarded, say so
                     BBS_LOG.error(log_tag + f"Msg: {msg_id} - {bid}: PN not taken into the out table")
-                    self.send_sysop_msg('FWD ERROR', f"*** PN not queued for forward ***\rMsg: {msg_id}\rBID: {bid}\r")
+                    self.send_sysop_msg(spn('bbs_spn_t_fwd_error'), spn('bbs_spn_pn_not_queued', msg_id, bid))
                     continue
                 msg['fwd_bbs_call'] = fwd_bbs_call
                 msg['mid'] = mid
@@ -2324,11 +2303,8 @@ class BBS:
     def _fwd_q_insert_failed(self, msg_id, bid: str, typ: str, calls: list):
         """ L8 (Lücken-Audit R42 T2): a mail that did not get into the FWD-Q is never forwarded: tell the sysop,
             like the parallel case 'PN not queued for forward' (CLEANUP>BBS-12) """
-        self.send_sysop_msg('FWD ERROR', "*** Mail not queued for forward ***\r"
-                                         f"Msg    : {msg_id}\r"
-                                         f"Typ    : {typ}\r"
-                                         f"BID    : {bid}\r"
-                                         f"To BBS : {', '.join(str(c) for c in calls)}\r")
+        self.send_sysop_msg(spn('bbs_spn_t_fwd_error'),
+                            spn('bbs_spn_not_queued', msg_id, typ, bid, ', '.join(str(c) for c in calls)))
 
     ################
     def del_bbs_fwdQ(self, bbs_call: str):
@@ -2368,10 +2344,7 @@ class BBS:
             noted.add(call)
             BBS_LOG.warning(log_tag + f"{count} mails wait for {call}, which is no forward partner any more")
             try:
-                self.send_sysop_msg(topic=f'MAILS FOR REMOVED PARTNER {call}',
-                                    msg=f"{count} mails in the forward queue wait for {call}, which is no forward "
-                                        f"partner any more.\rDelete them or route them to another partner "
-                                        f"(forward queue), or enter {call} again.\r")
+                self.send_sysop_msg(topic=spn('bbs_spn_t_removed', call), msg=spn('bbs_spn_removed', count, call))
             except Exception as ex:         # the note must never stop the queue build
                 BBS_LOG.warning(log_tag + f"sysop PN for {call}: {ex!r}")
         for call in [c for c in noted if c not in gone]:
@@ -4026,11 +3999,8 @@ class BBS:
         if not ret:
             log.info(log_tag + f"Msg: {mid} - No BBS to FWD found: {topic}@{distributor}")
         if no_route_msg and trace is None:
-            self.send_sysop_msg('NO ROUTE', "*** No BBS to FWD ***\r"
-                                            f"Msg    : {mid}\r"
-                                            f"Typ    : B\r"
-                                            f"To     : {topic}@{distributor}\r"
-                                            f"Subject: {subj}\r")
+            self.send_sysop_msg(spn('bbs_spn_t_no_route'),
+                                spn('bbs_spn_no_route_bl', mid, f"{topic}@{distributor}", subj))
         return ret
 
     ########################################################################

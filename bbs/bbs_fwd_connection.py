@@ -9,6 +9,7 @@ from bbs.bbs_constant import FWD_RESP_REJ, FWD_RESP_LATER, FWD_RESP_OK, FWD_RESP
 from bbs.bbs_hold import rule_reason
 from bbs.bbs_charset import subject_from_bytes
 from bbs.bbs_rx_error_store import save_rx_error
+from bbs.bbs_sysop_text import spn
 from bbs.bbs_fnc import parse_forward_header, parse_fwd_paths, parse_path_line, decode_bin_mail, generate_sid, \
     split_fwd_message, prefer_head_value, fs_answer, parse_fs_line
 from bbs import bbs_fwd_pw
@@ -973,10 +974,8 @@ class BBSConnection:
         BBS_LOG.error(self._logTag + f"{bid}: {self._dest_bbs_call} asked {count}x to resume at an offset, "
                                      f"resume not negotiated: given up (EO)")
         self._bbs.ack_next_fwd_q(fwd_id, 'EO')
-        self._bbs.send_sysop_msg(topic='ERROR MAIL',
-                                 msg=f'MSG: {bid}\rFWD-ID: {fwd_id}\r{self._dest_bbs_call} asked {count} times to '
-                                     f'resume this mail at an offset (resume is not negotiated). '
-                                     f'Not offered again (EO); send it again by hand if needed.')
+        self._bbs.send_sysop_msg(topic=spn('bbs_spn_t_error_mail'),
+                                 msg=spn('bbs_spn_offset', bid, fwd_id, self._dest_bbs_call, count))
         return True
 
     def _wait_f_accept_msg(self):
@@ -1036,14 +1035,17 @@ class BBSConnection:
                 self._send_next_time.append(fwd_id)
                 self._bbs.ack_next_fwd_q(fwd_id, 'SW')
             elif flag == FWD_HLD:
-                self._bbs.send_sysop_msg(topic='HELD MAIL', msg=f'MSG: {bids[i]}\rFWD-ID: {fwd_id}\rHeld by {self._dest_bbs_call}')
+                self._bbs.send_sysop_msg(topic=spn('bbs_spn_t_held'),
+                                         msg=spn('bbs_spn_held', bids[i], fwd_id, self._dest_bbs_call))
                 self._tx_out_msg_by_bid(bids[i])
             elif flag == FWD_REJ:
-                self._bbs.send_sysop_msg(topic='REJECTED MAIL', msg=f'MSG: {bids[i]}\rFWD-ID: {fwd_id}\rRejected by {self._dest_bbs_call}')
+                self._bbs.send_sysop_msg(topic=spn('bbs_spn_t_rejected'),
+                                         msg=spn('bbs_spn_rejected', bids[i], fwd_id, self._dest_bbs_call))
                 # self._db.bbs_act_outMsg_by_FWD_ID(fwd_id, 'R')
                 self._bbs.ack_next_fwd_q(fwd_id, 'R')
             elif flag == FWD_ERR:
-                self._bbs.send_sysop_msg(topic='ERROR MAIL', msg=f'MSG: {bids[i]}\rFWD-ID: {fwd_id}\rError by {self._dest_bbs_call}')
+                self._bbs.send_sysop_msg(topic=spn('bbs_spn_t_error_mail'),
+                                         msg=spn('bbs_spn_error_by', bids[i], fwd_id, self._dest_bbs_call))
                 # self._db.bbs_act_outMsg_by_FWD_ID(fwd_id, 'EE')
                 self._bbs.ack_next_fwd_q(fwd_id, 'EE')
             else:
@@ -1284,8 +1286,8 @@ class BBSConnection:
             tx_msg = self._bbs.bbs_get_msg2fwd_by_BID(self._dest_bbs_call, bid)
             if tx_msg:
                 if code == FWD_RESP_HLD:
-                    self._bbs.send_sysop_msg(topic='HELD MAIL',
-                                             msg=f'MSG: {bid}\rFWD-ID: {fwd_id}\rHeld by {self._dest_bbs_call}')
+                    self._bbs.send_sysop_msg(topic=spn('bbs_spn_t_held'),
+                                             msg=spn('bbs_spn_held', bid, fwd_id, self._dest_bbs_call))
                 self._connection_tx(tx_msg)
                 # Acked only with the next prompt. Link lost before it: the next session offers the mail
                 # again, the partner answers NO and it is acked 'S-' (delivered, only the statistic differs).
@@ -1301,12 +1303,12 @@ class BBSConnection:
         if code == FWD_RESP_LATER:
             self._w_later(fwd_id)
         elif code == FWD_RESP_REJ:
-            self._bbs.send_sysop_msg(topic='REJECTED MAIL',
-                                     msg=f'MSG: {bid}\rFWD-ID: {fwd_id}\rRejected by {self._dest_bbs_call}')
+            self._bbs.send_sysop_msg(topic=spn('bbs_spn_t_rejected'),
+                                     msg=spn('bbs_spn_rejected', bid, fwd_id, self._dest_bbs_call))
             self._bbs.ack_next_fwd_q(fwd_id, 'R')
         elif code == FWD_RESP_ERR:
-            self._bbs.send_sysop_msg(topic='ERROR MAIL',
-                                     msg=f'MSG: {bid}\rFWD-ID: {fwd_id}\rError by {self._dest_bbs_call}')
+            self._bbs.send_sysop_msg(topic=spn('bbs_spn_t_error_mail'),
+                                     msg=spn('bbs_spn_error_by', bid, fwd_id, self._dest_bbs_call))
             self._bbs.ack_next_fwd_q(fwd_id, 'EE')
         else:
             self._bbs.ack_next_fwd_q(fwd_id, 'S-')
@@ -1655,10 +1657,8 @@ class BBSConnection:
                                      f"raw text kept: {file or 'NOT SAVED'}")
         try:
             self._bbs.send_sysop_msg(
-                topic='RX MAIL ERROR',
-                msg=(f"Mail from {self._dest_bbs_call} could not be stored.\r"
-                     f"BID: {bid}\rReason: {reason}\r"
-                     f"Raw text: {file or 'NOT SAVED, see BBS log'}\r"))
+                topic=spn('bbs_spn_t_rx_error'),
+                msg=spn('bbs_spn_rx_error', self._dest_bbs_call, bid, reason, file or spn('bbs_spn_not_saved')))
         except Exception as ex:
             logger.error(self._logTag + f"MSG-Parser> sysop msg failed: {ex!r}")
 

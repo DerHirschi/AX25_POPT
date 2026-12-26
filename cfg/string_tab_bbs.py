@@ -4592,9 +4592,12 @@ _TR_BBS = {
 
 
 def _build() -> dict:
+    from cfg.string_tab_bbs_spn import SPN     # KOORDINATION>BBS-151 (2): the sysop PNs, complete rows
     table = {}
     for key, (de, en) in _DE_EN.items():
         table[key] = (de, en) + tuple(_TR_BBS.get(key, (en,) * 9))
+    for key, row in SPN.items():
+        table[key] = tuple(row)
     return table
 
 

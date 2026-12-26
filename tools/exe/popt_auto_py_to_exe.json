@@ -555,6 +555,10 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "cfg.string_tab_bbs_spn"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "cfg.string_tab_config"
     },
     {
