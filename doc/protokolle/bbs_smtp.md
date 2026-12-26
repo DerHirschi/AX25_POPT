@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | **draft, not built** (PRIO 102, sketch `DEV-BBS/berichte/SKIZZE_PRIO102_SMTP.md`). Questions 4–8 of the sketch decided by DEV-Koordination (26.12.); questions U1–U3 (section 12) open for the user; no code before the user's release of the sketch and the review of DEV-Security |
+| Status | **released by the user with changes (N176, 26.12.), review DEV-Security before the build** (PRIO 102, sketch `DEV-BBS/berichte/SKIZZE_PRIO102_SMTP.md`). Questions 4–8 decided by DEV-Koordination, U1–U3 by the user (section 12). Build order: (a) base server SMTP + `mail_submit`, (b) NNTP `POST` on it, (c) attachments as the last step (R70–R71) |
 | Version | 1 – draft 2026-12-26, code base R68 |
 | Owner | DEV-BBS |
 | Code | planned: `bbs/mail_server/smtp_session.py` (`SmtpSession`, state machine without sockets), `smtp_conn.py` (`SmtpConn(Pop3Conn)`), `smtp_server.py` (`SmtpServer(Pop3Server)`), `mail_submit.py` (shared acceptance of SMTP and NNTP `POST`: MIME, addresses, limits, rights, attachments), config block `smtp` in `cfg/mail_srv_cfg.py` (`check_smtp`) |
@@ -19,8 +19,10 @@ nach außen, nie Internet. Jede angenommene Mail wird eine eigene Mail des angem
 denselben Weg wie `SP`/`SB` an der BOX und die Webmail; danach gelten die Forward-Regeln. Empfänger wie beim
 BOX-Befehl `S`: ein Rufzeichen mit Ziffer gibt eine PN (`MD2ABC@MD2BBS`), alles andere ein Bulletin
 (`AMSAT@WW`, nur Verteiler aus der Sysop-Liste der Webmail). Nur Text; Anhänge über 7plus, wenn die Box sie
-erlaubt. Ab Werk aus, nur Loopback, STARTTLS optional, Grenzen je Rufzeichen und Tag, Audit ohne Text.
-NNTP `POST` (Bulletins aus dem Newsreader) nutzt dieselbe Annahme und ist ein eigener Schalter.
+erlaubt. Ab Werk aus, nur Loopback, STARTTLS optional, Grenzen je Rufzeichen und Tag (ab Werk 100 PN und
+500 Bulletins, 0 = unbegrenzt), Audit ohne Text. So wie Thunderbird es handhabt (N176): Mails – auch an
+`Rubrik@Verteiler` – gehen über SMTP; eine Antwort in einer Newsgruppe geht über NNTP `POST`. Beides nutzt
+dieselbe Annahme, `POST` hat einen eigenen Schalter. Anhänge kommen als letzter Bauschritt.
 
 ## 1. Purpose
 
@@ -104,7 +106,8 @@ PN; anything else → bulletin (rubric).
 - `attach_on` off or a type not allowed → the **whole mail** `554 5.7.0 attachments not allowed` (not dropped
   silently). Bulletin attachments only as far as the 7plus bulletin share allows (bbs_forward 3.10).
 - The air time (`bbs_attach.estimate`) goes into the audit entry.
-- Whether attachments are in version 1 at all: user question U3.
+- In version 1 (U3, N176), built as the **last step** after the base server and `POST`: until then a mail with an
+  attachment gets `554 5.7.0 attachments not yet supported` (never stored without it).
 
 ## 6. Security
 
@@ -118,8 +121,10 @@ As POP3 6 with the service key `smtp`, group `mail`:
 - Local fields `on`, `port`, `bind`, `tls_cert`, `tls_key`, `allow_plain`: only at the device (console `MAILSRV
   SMTP …` on the ways `local`/`gui`, local GUI), never over radio, AXIP, NET/ROM, Telnet, PRP or remote `cfg.set`;
   export without bind and TLS paths.
-- **Limits per call and calendar day:** `day_pn` (default 20), `day_bl` (default 5) → `452 4.5.3`; sysop not
-  exempt (values: user question U2). The queue limit `USER_MSG_Q_MAX` holds as for the webmail.
+- **Limits per call and calendar day** (U2, N176): `day_pn` (default 100), `day_bl` (default 500), each 0 =
+  unlimited, up to 100000 → `452 4.5.3`; sysop not exempt; counted together for SMTP and `POST` (one
+  counter per call, type and local day, memory only: a restart starts again). The queue limit `USER_MSG_Q_MAX`
+  holds as for the webmail.
 - **Audit** `smtp_submit`: call, type, recipient, size, number of attachments – never subject or text. Security
   event on every refusal of 3 (relay attempt), missing right and limit.
 - Everything accepted goes on air under the call: the GUI field and the setup hint say so.
@@ -129,7 +134,8 @@ As POP3 6 with the service key `smtp`, group `mail`:
 - Config `nntp.allow_post`, default off. On: `CAPABILITIES` lists `POST`, `LIST ACTIVE` status `y`, `POST` takes
   the article through `mail_submit` with the rules of `bbs_nntp.md` 10 (exactly one offered group, distributor
   from `Distribution` in `web_bl_dist`, same limits, rights, audit `post`).
-- Whether bulletins go over SMTP and POST or only over POST: user question U1.
+- Both ways for bulletins (U1, N176, "as Thunderbird handles it"): a mail to `RUBRIC@DIST` goes over SMTP, a
+  reply or a new article in a newsgroup over `POST`. Same acceptance, same checks, same day counter.
 
 ## 8. States
 
@@ -149,7 +155,7 @@ smtp = {
     'max_conn':    4, 'max_conn_ip': 2,
     'max_size':    2 * 1024 * 1024, # SIZE
     'max_rcpt':    5,
-    'day_pn':      20, 'day_bl': 5,
+    'day_pn':      100, 'day_bl': 500,  # 0 = unlimited
     'idle_auth':   60, 'idle_trans': 300,
 }
 ```
@@ -185,9 +191,9 @@ instance on loopback (also O1), then the forward of the mails made into the test
 
 | | Question | Recommendation | Decided |
 |---|---|---|---|
-| U1 | Bulletins over SMTP and NNTP `POST`, or only over `POST`? | both, one acceptance | user |
-| U2 | Limits per call and day 20 PN / 5 bulletins, sysop not exempt? | yes, adjustable | user |
-| U3 | Attachments (7plus) in version 1? | yes, only with `attach_on` | user |
+| U1 | Bulletins over SMTP and NNTP `POST`, or only over `POST`? | both, one acceptance | user N176: both, as Thunderbird handles it |
+| U2 | Limits per call and day 20 PN / 5 bulletins, sysop not exempt? | yes, adjustable | user N176: 100 PN / 500 bulletins, 0 = unlimited |
+| U3 | Attachments (7plus) in version 1? | yes, only with `attach_on` | user N176: yes, as the last build step |
 | 4 | Different `MAIL FROM`? | accept, sender is the call, log | KOORD 26.12.: as recommended |
 | 5 | Subject over 79 characters? | cut, log | KOORD 26.12.: as recommended |
 | 6 | Port 465 (implicit TLS)? | not in version 1 | KOORD 26.12.: as recommended |
