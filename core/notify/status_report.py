@@ -288,9 +288,8 @@ def collect_heard(core, start: float, end: float):
 
 def heard_since(core) -> str:
     """ the first whole day of the MH day masks ('YYYY-MM-DD'), '' if unknown: why 'heard' has no data """
-    mh = getattr(core, 'get_MH', None)
-    if callable(mh) and not hasattr(mh, 'heard_days_since'):
-        mh = mh()
+    get_mh = getattr(core, 'get_mh', None)         # the method of PoPTCore (tests/test_core_get_mh_usage.py)
+    mh = get_mh() if callable(get_mh) else None
     since = getattr(mh, 'heard_days_since', None)
     if type(since) is not int or since <= 0:
         return ''

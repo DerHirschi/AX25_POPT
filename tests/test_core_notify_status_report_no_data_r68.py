@@ -54,7 +54,7 @@ class Stats:
 
 def core(rows_by_port, since=None):
     mh = SimpleNamespace(heard_days_since=since)
-    return SimpleNamespace(get_statistics=lambda: Stats(rows_by_port), get_MH=mh)
+    return SimpleNamespace(get_statistics=lambda: Stats(rows_by_port), get_mh=lambda: mh)
 
 
 def data(**over):
@@ -144,8 +144,20 @@ class TestHeard(Base):
     def test_heard_since_unknown(self):
         for mh in (SimpleNamespace(), SimpleNamespace(heard_days_since=None), SimpleNamespace(heard_days_since='x')):
             with self.subTest(mh=mh):
-                self.assertEqual(sr.heard_since(SimpleNamespace(get_MH=mh)), '')
+                self.assertEqual(sr.heard_since(SimpleNamespace(get_mh=lambda mh=mh: mh)), '')
         self.assertEqual(sr.heard_since(SimpleNamespace()), '')
+        self.assertEqual(sr.heard_since(SimpleNamespace(get_mh=lambda: None)), '')
+
+    def test_heard_since_over_get_mh(self):
+        """ R68 (test_core_get_mh_usage): the MH comes from get_mh(), never from the get_MH property """
+        class Core:
+            @property
+            def get_MH(self):
+                raise AssertionError('get_MH read')
+
+            def get_mh(self):
+                return SimpleNamespace(heard_days_since=date(2026, 12, 21).toordinal())
+        self.assertEqual(sr.heard_since(Core()), '2026-12-22')
 
     def test_heard_number_unchanged(self):
         _s, text = sr.render(data(conn=(3, 4), heard=12), 'DE', block=False)
