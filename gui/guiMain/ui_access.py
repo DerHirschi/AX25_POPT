@@ -281,6 +281,72 @@ def core_query_cancel(owner, ticket: int):
         log_throttled(logger, logging.WARNING, 'ui_query_async_cancel', f'GUI: cancel: {ex}')
 
 
+# ------------------------------------------------------------------ S4 secret_read (fern_gui.md 4.5, 5.1, 5.2, 8)
+# Over the network the core answers secrets and addresses as '***'. The user chose "show": the question again with
+# reveal (DEV-Web's client: query_async / call_async with reveal=True, GUI>WEB-10). Such an answer is the secret
+# itself: it goes to done only - never into snapshot() / QueryCache, never into a log line (only names and error
+# classes are logged). StepUpRequired comes as done(False, 'StepUpRequired: ...', None): the window asks for the
+# password (gui/gui_classes/step_up_dialog.py, core_step_up) and asks again (O9). Locally nothing is masked: these
+# helpers ask without reveal there.
+def remote(owner) -> bool:
+    """ the window's client is not the local one: secrets come masked ('***') """
+    client = client_of(owner)
+    return client is not None and getattr(client, 'origin', 'local') != 'local'
+
+
+def _reveal_async(owner, attr: str, name: str, done, args: dict) -> int:
+    client = client_of(owner)
+    fnc = getattr(client, attr, None)
+    if not callable(fnc):
+        return 0
+    if not remote(owner):
+        if attr == 'query_async':
+            return core_query_async(owner, name, done, **args)     # local: the values are plain anyway
+        return call_async_try(owner, client, name, args, done)
+    try:
+        ticket = int(transport(fnc, name, name, dict(args), done, owner=owner_key(owner), reveal=True) or 0)
+    except TypeError:           # a client without reveal (before DEV-Web's S4 client): nothing to show
+        log_throttled(logger, logging.WARNING, ('ui_reveal_unsupported', attr),
+                      f'GUI: {attr} {name!r}: this client cannot reveal')
+        return 0
+    except Exception as ex:     # noqa: BLE001 - refused at once or no connection: the class only, never a value
+        log_throttled(logger, logging.WARNING, ('ui_reveal', name), f'GUI: reveal {name!r}: {type(ex).__name__}')
+        return 0
+    col = _collector_of(owner)
+    if ticket and col is not None and hasattr(col, 'poll_client'):
+        col.poll_client = client
+    return ticket
+
+
+def core_query_reveal(owner, name: str, done, /, **args) -> int:
+    """ Tk thread: the query again with reveal (no cache, no log of the value); done(ok, error, value) later. The
+        ticket, 0 if nothing was sent (done not called then) """
+    return _reveal_async(owner, 'query_async', name, done, args)
+
+
+def core_call_reveal(owner, name: str, done, /, **args) -> int:
+    """ Tk thread: a command with result again with reveal (fern_gui.md 5.2); done(ok, error, result) later """
+    return _reveal_async(owner, 'call_async', name, done, args)
+
+
+def core_step_up(owner, password: str, done) -> int:
+    """ Tk thread: the GUI password again (fern_gui.md 4.5) - sent at once, kept nowhere, never logged;
+        done(ok, error, valid_s) later. 0 if the client cannot (done not called then) """
+    client = client_of(owner)
+    fnc = getattr(client, 'step_up_async', None)
+    if not callable(fnc) or not remote(owner):
+        return 0
+    try:
+        ticket = int(fnc(password, done) or 0)
+    except Exception as ex:     # noqa: BLE001 - the class only: the text of a transport error is not shown
+        log_throttled(logger, logging.WARNING, 'ui_step_up', f'GUI: step-up not sent: {type(ex).__name__}')
+        return 0
+    col = _collector_of(owner)
+    if ticket and col is not None and hasattr(col, 'poll_client'):
+        col.poll_client = client
+    return ticket
+
+
 def core_queries_forget(owner):
     """ Tk thread: owner (a window) closes - its slow queries still waiting leave the beat, an answer on its way is
     dropped (no done on a destroyed widget). Windows that are widgets are dropped by the beat anyway when it sees

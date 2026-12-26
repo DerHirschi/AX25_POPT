@@ -58,6 +58,17 @@ _SECRET = {
                       'Não mostrado: sem resposta da estação.', 'Non mostrato: nessuna risposta dalla stazione.',
                       'Не показано: нет ответа станции.', 'Не показано: станція не відповіла.',
                       'No mostrado: sin respuesta de la estación.'),
+    'secret_step_up_pw': ('GUI-Passwort', 'GUI password', 'GUI-wachtwoord', 'Mot de passe GUI', 'Heslo GUI',
+                          'Hasło GUI', 'Palavra-passe da GUI', 'Password della GUI', 'Пароль GUI', 'Пароль GUI',
+                          'Contraseña de la GUI'),
+    'secret_step_up_send': ('Bestätigen', 'Confirm', 'Bevestigen', 'Confirmer', 'Potvrdit', 'Potwierdź',
+                            'Confirmar', 'Conferma', 'Подтвердить', 'Підтвердити', 'Confirmar'),
+    'secret_cancel': ('Abbrechen', 'Cancel', 'Annuleren', 'Annuler', 'Zrušit', 'Anuluj', 'Cancelar', 'Annulla',
+                      'Отмена', 'Скасувати', 'Cancelar'),
+    'secret_step_up_failed': ('Passwort nicht angenommen.', 'Password not accepted.', 'Wachtwoord niet aanvaard.',
+                              'Mot de passe refusé.', 'Heslo nebylo přijato.', 'Hasło nie zostało przyjęte.',
+                              'Palavra-passe não aceite.', 'Password non accettata.', 'Пароль не принят.',
+                              'Пароль не прийнято.', 'Contraseña no aceptada.'),
 }
 
 STR_TABLE_SECRET = dict(_SECRET)
