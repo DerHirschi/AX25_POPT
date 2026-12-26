@@ -1,7 +1,9 @@
 import logging
 import os
 import time
+from collections import namedtuple
 
+from bbs import bbs_submit as submit
 from bbs.bbs_constant import GET_MSG_STRUC
 from fnc.str_fnc import find_eol
 from cfg.constant import CFG_bbs_import_path, CFG_bbs_import_file
@@ -11,9 +13,11 @@ from cfg.logger_config import BBS_LOG
 LOG_TAG = "Mail import> "
 
 
-def get_mail_import():
-    """ the mails of the import file (list); see take_mail_import """
-    return take_mail_import()[0]
+Taken = namedtuple('Taken', 'mails bad_file error failed_file failed')
+Taken.__doc__ = """ take_mail_import: mails stored (each with its 'mid'); bad_file: the whole file kept for a
+    format error (error: its reason), nothing stored; failed_file: the mails the store refused (failed: how many),
+    the stored ones are not in it - the sysop can put it back as it is """
+NOTHING = Taken([], '', '', '', 0)
 
 
 # '.work' files that could be neither removed nor renamed (read-only dir): path -> (size, mtime). Without this
@@ -34,132 +38,165 @@ def _mark_stuck(work_file, why):
     BBS_LOG.error(LOG_TAG + f"{why}; {work_file} is skipped until it changes, please move it away by hand")
 
 
-def take_mail_import(import_file: str = ''):
-    """ L28 (Lücken-Audit R42 T2): the import file was emptied before it was parsed; a file with a format error
-        was lost. Now it is renamed to '.work' first (atomic: a writer starts a new file), parsed, and only
-        removed when every mail in it was complete. Else it is kept as '.bad-<time>' and nothing of it imported.
-        Returns (mails, bad_file or '') """
+def take_mail_import(store, import_file: str = '') -> Taken:
+    """ L28 (Lücken-Audit R42 T2): the file is renamed to '.work' first (atomic: a writer starts a new file), then
+        parsed. A format error keeps it whole as '.bad-<time>' and stores nothing. Else store(mail) -> mid (0: not
+        stored) is called for each mail; the file is only removed when every mail was stored (BBS hunt R65: it
+        was removed before, a refused store lost the mail). The mails the store refused are kept as
+        '.failed-<time>', in the import format. See doc/protokolle/bbs_mail_import.md """
     import_file = import_file or CFG_bbs_import_path + CFG_bbs_import_file
     work_file = import_file + '.work'
     if work_file in _STUCK:
         if _STUCK[work_file] is not None and _STUCK[work_file] == _stat_key(work_file):
             log_throttled(BBS_LOG, logging.WARNING, ('mail_import', 'stuck'),
                           LOG_TAG + f"{work_file} already handled but not removable, import paused")
-            return [], ''
+            return NOTHING
         del _STUCK[work_file]                   # changed or gone: handle it again
     try:
         if not os.path.exists(work_file):       # a '.work' left by a crash is taken first
             if not os.path.getsize(import_file):
-                return [], ''
+                return NOTHING
             os.replace(import_file, work_file)
         with open(work_file, 'rb') as inp:
             import_data = inp.read()
     except FileNotFoundError:
-        return [], ''
+        return NOTHING
     except OSError as e:
         log_throttled(BBS_LOG, logging.ERROR, ('mail_import', type(e).__name__),
                       LOG_TAG + f"import file not readable: {e!r}")
-        return [], ''
-    mails, complete = _parse(import_data)
-    if mails and complete:
+        return NOTHING
+    mails, error = _parse(import_data)
+    if error:
+        return _keep_bad(import_file, work_file, error)
+    stored, failed = [], []
+    for mail in mails:
+        raw = mail.pop('_raw')
         try:
-            os.remove(work_file)
-        except OSError as e:
-            try:
-                os.replace(work_file, import_file + time.strftime('.done-%Y%m%d-%H%M%S'))
-            except OSError:
-                _mark_stuck(work_file, f"can't remove {work_file}: {e!r}, the mails are imported anyway")
-        return mails, ''
+            mid = store(mail)
+        except Exception as e:      # noqa: BLE001  the next mails and the file must not be lost for it
+            BBS_LOG.error(LOG_TAG + f"mail to {mail.get('receiver', '')} not stored: {e!r}")
+            mid = 0
+        if mid:
+            mail['mid'] = mid
+            stored.append(mail)
+        else:
+            failed.append(raw)
+    if failed:
+        return Taken(stored, '', '', _keep_failed(import_file, work_file, failed, len(stored)), len(failed))
+    _remove(work_file, import_file)
+    return Taken(stored, '', '', '', 0)
+
+
+def _remove(work_file, import_file):
+    try:
+        os.remove(work_file)
+    except OSError as e:
+        try:
+            os.replace(work_file, import_file + time.strftime('.done-%Y%m%d-%H%M%S'))
+        except OSError:
+            _mark_stuck(work_file, f"can't remove {work_file}: {e!r}, the mails are imported anyway")
+
+
+def _keep_bad(import_file, work_file, error) -> Taken:
     bad_file = import_file + time.strftime('.bad-%Y%m%d-%H%M%S')
     try:
         os.replace(work_file, bad_file)
     except OSError as e:
         _mark_stuck(work_file, f"format error, can't rename the bad import file {work_file}: {e!r}")
-        return [], work_file
-    BBS_LOG.error(LOG_TAG + f"format error ({len(mails)} complete mail(s)), nothing imported, kept: {bad_file}")
-    return [], bad_file
+        return Taken([], work_file, error, '', 0)
+    BBS_LOG.error(LOG_TAG + f"format error ({error}), nothing imported, kept: {bad_file}")
+    return Taken([], bad_file, error, '', 0)
+
+
+def _keep_failed(import_file, work_file, failed: list, n_stored: int) -> str:
+    """ the refused mails into '.failed-<time>' (the stored ones not: put back, nothing comes twice); can it not
+        be written, the whole file is kept under that name (the stored mails would come twice: the PN says so) """
+    failed_file = import_file + time.strftime('.failed-%Y%m%d-%H%M%S')
+    try:
+        with open(failed_file, 'xb') as out:
+            out.write(b''.join(failed))
+    except OSError as e:
+        BBS_LOG.error(LOG_TAG + f"can't write {failed_file}: {e!r}, the whole file is kept")
+        try:
+            os.replace(work_file, failed_file)
+        except OSError as e2:
+            _mark_stuck(work_file, f"{len(failed)} mail(s) not stored, can't keep them: {e2!r}")
+            return work_file
+        return failed_file
+    BBS_LOG.error(LOG_TAG + f"{len(failed)} mail(s) not stored ({n_stored} stored), kept: {failed_file}")
+    _remove(work_file, import_file)
+    return failed_file
+
+
+def _bad_call(call: str) -> bool:
+    return not submit.is_call(call)
+
+
+def _bad_bbs(addr: str) -> bool:
+    return bool(addr) and (not submit.ADDRESS_RE.fullmatch(addr) or not submit.is_call(addr.split('.')[0]))
+
+
+def _head(line: str):
+    """ 'SP|SB to [@ bbs] < from[@bbs] [$BID]' (any case, spaces around the parts) -> (msg, '') | (None, reason) """
+    typ = 'B' if line[:2].upper() == 'SB' else 'P'
+    rest = line[3:]
+    if ' < ' not in rest:
+        return None, "no ' < ' (sender)"
+    to_add, from_add = rest.split(' < ', 1)
+    to_call, _, to_bbs = to_add.partition('@')
+    from_add, _, bid = from_add.partition('$')
+    from_call, _, from_bbs = from_add.partition('@')
+    to_call, to_bbs, from_call, from_bbs = (part.strip().upper() for part in (to_call, to_bbs, from_call, from_bbs))
+    if typ == 'B' and not to_bbs:
+        return None, "SB without ' @ ' (distribution)"
+    for what, bad in (('recipient', _bad_call(to_call)), ('recipient BBS', _bad_bbs(to_bbs)),
+                      ('sender', _bad_call(from_call)), ('sender BBS', _bad_bbs(from_bbs))):
+        if bad:
+            return None, f'invalid {what}'
+    msg = GET_MSG_STRUC()
+    msg.update(sender=from_call, sender_bbs=from_bbs, receiver=to_call, recipient_bbs=to_bbs, message_type=typ,
+               bid=bid.strip(), x_info="*** PoPT-Box Mail Import ***")
+    return msg, ''
 
 
 def _parse(import_data: bytes):
-    """ (mails, complete): complete is False when a mail has no /EX or the file has too few lines """
+    """ -> (mails, error ''): every mail 'SP/SB' line, subject line, text, '/EX' line (doc/protokolle/
+        bbs_mail_import.md). Each mail keeps its lines in '_raw'. Any error (a line outside a mail other than
+        blank, a bad SP/SB line, an empty text, a mail without '/EX'): ([], 'line N: reason') """
     if not import_data.strip():
-        return [], False
+        return [], 'no mail in the file'
     eol = find_eol(import_data)
     data_lines = import_data.split(eol)
     if len(data_lines) < 4:
-        BBS_LOG.error(LOG_TAG + f"len(lines) < 4:  {len(data_lines)}")
-        return [], False
-
+        return [], f'{len(data_lines)} line(s), a mail needs 4'
     imported_msgs = []
-    msg   = {}
-    for line in data_lines:
+    msg = {}
+    head_no = 0
+    has_subject = False
+    for no, line in enumerate(data_lines, 1):
         dec_line = line.decode('UTF-8', 'ignore')
         if not msg:
-            if dec_line.startswith('SP ') or dec_line.startswith('SB '):
-                # SB ALL @ EU < LA6CU $12345ABCD
-                if not ' < ' in dec_line:
-                    continue
-                if dec_line.startswith('SB '):
-                    msg_typ = 'B'
-                    if not ' @ ' in dec_line:
-                        continue
-                else:
-                    msg_typ = 'P'
-                tmp_line         = dec_line[3:]
-                to_add, from_add = tmp_line.split(' < ')
-                to_address_list  = to_add.split(' @ ')
-                if len(to_address_list) == 2:
-                    to_call, to_bbs = to_address_list
-                else:
-                    to_call, to_bbs = to_address_list[0], ''
-
-                if ' $' in from_add:
-                    from_call, bid = from_add.split(' $')
-                else:
-                    from_call, bid = from_add, ''
-
-                if '@' in from_call:
-                    from_call, from_bbs = from_call.split('@')
-                    from_call = from_call.replace(' ', '')
-                    from_bbs  = from_bbs.replace(' ', '')
-                else:
-                    from_call, from_bbs = from_call, ''
-
-                if any((
-                    not to_call,
-                    not from_call
-                )):
-                    continue
-
-                msg = GET_MSG_STRUC()
-
-                msg['sender']       = str(from_call).upper()
-                msg['sender_bbs']   = str(from_bbs).upper()
-                msg['receiver']     = str(to_call).upper()
-                msg['recipient_bbs']= str(to_bbs).upper()
-                msg['message_type'] = str(msg_typ)
-                msg['bid']          = str(bid)
-                msg['x_info']       = "*** PoPT-Box Mail Import ***"
-            else:
+            if not dec_line.strip():
                 continue
-        elif not msg.get('subject', ''):
-            if not dec_line:
-                dec_line = ' '
-            msg['subject'] = dec_line
-
+            if dec_line[:3].upper() not in ('SP ', 'SB '):
+                return [], f'line {no}: text outside a mail (a mail starts with SP or SB)'
+            msg, why = _head(dec_line.strip())
+            if not msg:
+                return [], f'line {no}: {why}'
+            msg['_raw'] = line + eol
+            head_no, has_subject = no, False
+            continue
+        msg['_raw'] += line + eol
+        if not has_subject:
+            msg['subject'], has_subject = dec_line or ' ', True
+        elif line.strip().upper() == b'/EX':
+            if not msg.get('msg'):
+                return [], f'line {head_no}: mail without text'
+            msg['message_size'] = len(msg['msg'])
+            imported_msgs.append(msg)
+            msg = {}
         else:
-            if not msg.get('msg', b''):
-                if line in (b'/EX', b'/ex'):
-                    msg = {}
-                    continue
-                msg['msg'] = line + eol
-            else:
-                if line in (b'/EX', b'/ex'):
-                    # End
-                    msg['message_size'] = len(msg['msg'])
-                    imported_msgs.append(dict(msg))
-                    msg = {}
-                    continue
-                msg['msg'] += line + eol
-
-    return imported_msgs, not msg
+            msg['msg'] += line + eol
+    if msg:
+        return [], f"line {head_no}: mail without '/EX'"
+    return imported_msgs, ''

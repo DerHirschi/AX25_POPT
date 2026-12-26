@@ -105,8 +105,10 @@ class TestOwnPaths(unittest.TestCase):
 
     def test_import_file_block_replaced(self):
         old = mf.add_footer('Imported', cfg=DEFAULTS, ver='2.126.1', cs=4, feats='7N', kind='user', typ='P')
+        from bbs import bbs_mail_import as imp
+        mail = {'message_type': 'P', 'msg': old.encode('ascii')}
         with mock.patch('bbs.bbs_main.take_mail_import',
-                        return_value=([{'message_type': 'P', 'msg': old.encode('ascii')}], None)):
+                        side_effect=lambda store: imp.Taken([dict(mail, mid=store(mail))], '', '', '', 0)):
             self.bbs._mail_import_task()
         [body] = self.stored()
         hint = one_block(self, body, b'Imported', auto=False)
