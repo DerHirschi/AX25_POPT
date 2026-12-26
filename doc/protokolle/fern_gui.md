@@ -2,12 +2,13 @@
 
 | | |
 |---|---|
-| Status | **S3.1 built** (R66): listener, login, token, ticket, events on the core side; the client (`NetClient`) comes with S3.2 |
+| Status | **S3.1 built** (R66): listener, login, token, ticket, events on the core side; settings page and core command `web.apply` (R67); the client (`NetClient`) comes with S3.2 |
 | Version | protocol `gui/1` |
 | Owner | DEV-Core (core side, wire form, events), DEV-GUI (client side, `NetClient`), DEV-Security (MUSS) |
 | Code today | `core/ui_port/` (facade: `queries`, `commands`, `events`, `roles`, `clients`, `client.NetSession`, `wire`, `streams`) |
 | Code S3.1 | `core/ui_port/net/` (`tokens`, `stream`, `api`, `errors`), `web/gui_listener.py`, config `web.gui` (`cfg/web_cfg.py`), started by `web/service.py`; Security service `gui` |
-| Code later | S3.2 `NetClient` (DEV-GUI); a settings page for `web.gui` |
+| Code R67 | settings page `gui/settings/guiRemoteGuiSettings.py` (logic Tk-free in `gui/settings/remote_gui_model.py`, written and applied over `gui/settings/web_apply.py`), core command `web.apply` (`core/ui_port/settings_port.py`) |
+| Code later | S3.2 `NetClient` (DEV-GUI); the run state of the area `gui` from the core (`web.status`, R68) |
 | Tests | DEV-Testwache writes them from §13 before the merge of S3.1 |
 | Sources | `DEV-Plan-Headless/berichte/SKIZZE_FERN_GUI.md` (§4, §9.1 Security MUSS, §9.2 Core), `DEV-GUI/berichte/SKIZZE_S3_FERN_GUI_NETZ.md`, user decisions N152, N165 |
 
@@ -27,6 +28,9 @@ sind die JSON-Drahtform aus `core/ui_port/wire.py`; Fehler kommen als `{"error":
 - Versionen der Momentaufnahmen kommen mit dem Ereignisstrom; die GUI fragt sie nicht je Takt ab.
 - Bedienbar bis 200 ms Laufzeit (N165): im Tk-Thread nur Momentaufnahmen und asynchrone Aufrufe.
 - GUI-Einstellungen und Kartenkacheln liegen auf dem GUI-Rechner (N165).
+- Eingestellt wird der Listener am PoPT-Rechner: Einstellungen › Dienste › „Fern-GUI“ (R67). Die Seite schreibt den
+  Abschnitt `web` über den Kern und startet die Web-Bereiche mit dem Kern-Befehl `web.apply` neu. Ob der Listener
+  läuft, zeigt sie erst, wenn der Kern den Bereich `gui` meldet (`web.status`, R68); bis dahin „Zustand unbekannt“.
 
 Structure (INDEX.md fixed structure): 1 purpose §1; 2 format §2 (transport) and §4–§6 (messages); 3 procedures
 §4–§6; 4 states §4.2 (token), §6.2 (sequence numbers), §6.5 (start); 5 errors and limits §2, §7; 6 security §8,
@@ -89,6 +93,23 @@ their own ways (§12).
   `login_deadline_s` (10), `idle_s` (900), `max_s` (43200), `max_conn` 8, `max_conn_ip` 8, `max_body` 256 KiB,
   `keepalive` 960 s (a control connection may idle as long as its token). `allow_plain` and `behind_proxy` are
   always False for `gui`. Transport refusals of the web stack answer here in the wire form too.
+
+- **Settings page** (R67, DEV-GUI): Settings › Settings …, group "Services" (`settings_nav` group `services`), page
+  "Remote GUI" (`remote_gui_settings`, DE "Fern-GUI", NL "Externe GUI"); GUI module `web` (N131 M2), local only like
+  the section. It shows `enabled`, `host`, `port`, `tls_cert`/`tls_key` (paths, never their content),
+  `allowed_hosts`, `max_gui`, `max_unauth`, `idle_s` and `max_s`; never `allow_plain` or `behind_proxy`
+  (SECURITY>GUI-29 b). A missing key `gui` is shown as off with the defaults; nothing is written while nothing
+  changed. An address outside this computer without both TLS files is an error before saving (GUI-29 c). Switching on
+  asks first, naming the address. `allowed_hosts` names the host names the station is reached by; it does not decide
+  who connects: on the network anyone can connect, login and throttle protect it (SECURITY>GUI-31). Role and own
+  password stay in the UserDB (button to the user DB, §4.1).
+- **Core ways of the page:** it writes only with `set_web_cfg` in one config transaction (`cfg.set` / `cfg.set_many`,
+  GUI-29 a). Only after the core took the section `web` over, it sends `web.apply` (admin, `local_only`, slow job;
+  restarts the changed web areas without a PoPT restart; `JobFailed` when the web service is not running or could not
+  apply). A refused `cfg.set` sends no `web.apply`. The web page and this page share one `web.apply` per save.
+- **Run state:** today the page reads `status()` of the web service in its own process; while that has no entry
+  `gui`, a switched-on access shows "state unknown" (start and stop are in the log). The core query `web.status`
+  (R68, not built) is to give the state also to a GUI without the web service in its process.
 
 Example values in this file: server 192.0.2.10 port 10093, calls MD1xxx.
 
