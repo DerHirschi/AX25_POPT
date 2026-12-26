@@ -17,7 +17,7 @@ from ax25.ax25_l3.ax25Connection import AX25Conn
 from ax25.ax25_ft import ft_history
 from ax25.ax25_ft.ax25FileTransfer import FileTransport
 from ax25.ax25_ft.ft_rx_guard import PART_EXT
-from ax25.ax25_ft.ft_transport import ft_link_end
+from ax25.ax25_ft.ft_transport import REASON_LINK_UNSTARTED, ft_link_end
 from cfg.constant import FT_MODES
 from tests.ft_loopback import FtLoopback, ft_env, tree_files, worker_busy
 
@@ -102,6 +102,45 @@ class TestLinkEndsMidTransfer(unittest.TestCase):
         run_hook.assert_called_once_with()
         queue_hook.assert_called_once_with()
         self.assertTrue(queued.done)
+
+    def test_queued_job_has_its_own_reason(self):
+        """ Koordination R67: a job the link took along unstarted is no plain ABORT in the history """
+        with ft_env(self.rx_dir):
+            lb = self._running('AutoBin')
+            running = lb.tx.ft_obj
+            queued = FileTransport(filename=self.src, protocol='AutoBin', connection=lb.tx, tx_wait=0,
+                                   direction='TX')
+            AX25Conn.end_connection(_link(running, [queued]))
+            entries = list(ft_history._all())
+        by_start = {bool(e['start']): (e['result'], e['reason']) for e in entries}
+        self.assertEqual(by_start[True], ('ABORT', ''))                         # was running: plain abort
+        self.assertEqual(by_start[False], ('ABORT', REASON_LINK_UNSTARTED))     # never started
+        self.assertEqual(queued._trace_result(), f'ABORT ({REASON_LINK_UNSTARTED})')
+
+    def test_reason_text_in_every_language(self):
+        from ax25.ax25_ft.ft_fmt import reason_text
+        from cfg.string_tab_ft import STR_TABLE_FT
+        texts = STR_TABLE_FT['ft_rsn_link_unstarted']
+        self.assertEqual(len(texts), len(STR_TABLE_FT['ft_rsn_store']))     # DE, EN and the 9 translations
+        self.assertEqual(texts[1], REASON_LINK_UNSTARTED)
+        self.assertEqual(len(set(texts[2:])), 9)                             # real texts, not the English fallback
+        for lang, text in enumerate(texts):
+            self.assertEqual(reason_text(REASON_LINK_UNSTARTED, lambda k, i=lang: STR_TABLE_FT[k][i]), text)
+
+    def test_ft_end_that_raises_still_ends_the_link(self):
+        """ Koordination R67: ft_end throws -> the link is taken down all the same """
+        with ft_env(self.rx_dir):
+            lb = self._running('Bin')
+            ft = lb.rx.ft_obj
+            conn = _link(ft)
+            conn.vr = conn.vs = 3
+            with mock.patch.object(FileTransport, 'ft_end', side_effect=RuntimeError('boom')), \
+                    self.assertLogs(level='WARNING'):
+                AX25Conn.end_connection(conn)
+        conn.link_disco.assert_called_once_with(reconnect=True)
+        conn.set_T1.assert_called_once_with()
+        self.assertEqual((conn.vr, conn.vs), (0, 0))
+        self.assertIsNone(conn.ft_obj)
 
     def test_ended_transfer_is_not_ended_twice(self):
         ft = mock.Mock(done=True)

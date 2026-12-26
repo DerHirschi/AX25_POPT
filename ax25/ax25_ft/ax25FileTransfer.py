@@ -793,7 +793,7 @@ class FileTransport(object):
             res = 'ERROR'
         else:
             res = 'DONE'
-        reason = getattr(mode, 'reject_reason', '')
+        reason = getattr(mode, 'reject_reason', '') or getattr(self, 'end_reason', '')
         return f"{res} ({reason})" if reason else res
 
     def _serve_ri(self):

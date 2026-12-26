@@ -119,7 +119,7 @@ def result_of(ft) -> tuple:
     if reason:
         return 'REFUSED', reason
     if ft.abort or getattr(mode, 'abort', False):
-        return 'ABORT', ''
+        return 'ABORT', getattr(ft, 'end_reason', '') or ''
     if ft.e or getattr(mode, 'e', False):
         return 'ERROR', ''
     return 'DONE', ''

@@ -3024,6 +3024,7 @@ Fixes:
   bei allen Verfahren sauber als „Abbruch“. Bisher fehlte sie bei #BIN#, AutoBin, YAPP und YAPP-C im Verlauf, in
   der Statistik und im FT-Protokoll, und ein abgebrochener UDB-Abruf sperrte die Gegenstation bis zu 30 Minuten.
   Eine angefangene Empfangsdatei bleibt wie bisher als „.popt-part“ für die Wiederaufnahme liegen.
+  Wartende Aufträge, die noch nicht gestartet waren, stehen im Verlauf mit dem Grund „Link beendet vor Start“.
 - Telnet: Bei `printf … | nc` gegen einen ausgelasteten Knoten fehlte die Antwort auf die gepipten Befehle: Die
   Sitzung endete 1 s nach dem Verbindungstext. Jetzt wartet sie, bis der Knoten die Eingabe bestätigt hat, und
   zählt erst ab dann die Ruhezeit (längstens weiter 10 s nach dem EOF).
