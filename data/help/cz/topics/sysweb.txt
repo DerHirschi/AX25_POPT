@@ -7,7 +7,8 @@ Ve výchozím stavu je vypnutý a běží jen na počítači stanice
 Přístup se nastavuje jen u programu: databáze uživatelů, základní značka
 sysopa, záložka "Vzdálená práva", rámeček "Systémový web (přístup sysopa)":
 role admin, operator nebo viewer, potom "Nastavit heslo …" (10 až 128
-znaků, bez značky, samostatné heslo). Bez GUI (PoPT zastavený):
+znaků, pro admin nejméně 12, bez značky, samostatné heslo). Bez GUI (PoPT
+zastavený):
 PoPT.py --set-password <call> --for web --role admin (--clear odstraní roli
 i heslo). Nikdy přes rádio, Telnet ani web.
 Přihlášení značkou a tímto heslem. Nové heslo nebo nová role ukončí běžící

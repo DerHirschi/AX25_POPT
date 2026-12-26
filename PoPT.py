@@ -75,7 +75,8 @@ def parse_args(argv=None, nogui_default=None):
                        help="--set-password: PRP-Admin login (default; stored as a hash), SYS login of the CLI, "
                             "Telnet port login or System-Web login (with --role)")
     tools.add_argument('--role', dest='pw_role', choices=('admin', 'operator', 'viewer'), default=None,
-                       help="--set-password --for web: System-Web role of CALL (default: the role it has)")
+                       help="--set-password --for web: System-Web role of CALL (default: the role it has); "
+                            "password 10 to 128 characters, for admin at least 12")
     tools.add_argument('--clear', dest='pw_clear', action='store_true',
                        help="--set-password CALL --for web|prp|sys|telnet --clear: remove the password (web: and the "
                             "role; telnet: access off); asks")

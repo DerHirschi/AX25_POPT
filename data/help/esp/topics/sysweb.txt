@@ -8,8 +8,8 @@ http://127.0.0.1:10082/).
 Acceso solo en el programa: base de datos de usuarios, indicativo base del
 sysop, pestaña "Derechos remotos", marco "Web del sistema (acceso sysop)":
 rol admin, operator o viewer, luego "Establecer contraseña …" (de 10 a 128
-caracteres, sin el indicativo, una contraseña propia). Sin GUI (PoPT
-detenido):
+caracteres, para admin al menos 12, sin el indicativo, una contraseña
+propia). Sin GUI (PoPT detenido):
 PoPT.py --set-password <call> --for web --role admin (--clear quita rol y
 contraseña). Nunca por radio, Telnet ni web.
 Se inicia sesión con el indicativo y esta contraseña. Una contraseña nueva
