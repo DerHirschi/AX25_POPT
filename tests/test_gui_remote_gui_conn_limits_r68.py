@@ -1,6 +1,6 @@
 import cli  # noqa: F401  (import order: avoids circular imports)
 """Settings page "Remote GUI", R68 (KOORDINATION, gap list before R68): fields for web.gui.max_conn and
-max_conn_ip in the box Limits. Ranges from cfg/web_cfg.RANGES, 'per address' not above 'connections', written only
+max_conn_ip in the box Limits. Ranges from cfg/web_cfg.GUI_RANGES (1..32, 1..16, narrower than a browser area), 'per address' not above 'connections', written only
 with set_web_cfg (the web way, never POPT_CFG directly); the page fits at 1280x720 and 1536x810 in every language,
 also with 10 % wider fonts."""
 import tkinter as tk
@@ -9,7 +9,7 @@ from tkinter import ttk
 from unittest.mock import patch
 
 from cfg.popt_config import Main_CFG
-from cfg.web_cfg import GUI_AREA, RANGES, getNew_web_cfg
+from cfg.web_cfg import GUI_AREA, GUI_RANGES, getNew_web_cfg
 from cfg_tmpdir import TmpDataDirMixin
 from gui.settings import remote_gui_model as rm
 from settings_fit_base import PageFitTest, all_langs
@@ -22,8 +22,9 @@ class TestModel(unittest.TestCase):
 
     def test_defaults_shown(self):
         self.assertEqual((self.form['max_conn'], self.form['max_conn_ip']), ('8', '8'))
-        self.assertEqual(rm.field_range('max_conn'), RANGES['max_conn'])
-        self.assertEqual(rm.field_range('max_conn_ip'), RANGES['max_conn_ip'])
+        self.assertEqual(rm.field_range('max_conn'), GUI_RANGES['max_conn'])
+        self.assertEqual(rm.field_range('max_conn_ip'), GUI_RANGES['max_conn_ip'])
+        self.assertEqual((GUI_RANGES['max_conn'], GUI_RANGES['max_conn_ip']), ((1, 32), (1, 16)))
 
     def test_new_values_go_into_the_gui_area_only(self):
         form = dict(self.form, max_conn='20', max_conn_ip='4')
@@ -34,18 +35,18 @@ class TestModel(unittest.TestCase):
                          {k: v for k, v in self.cfg.items() if k != GUI_AREA})
 
     def test_out_of_range_and_not_a_number(self):
-        lo, hi = RANGES['max_conn']
+        lo, hi = GUI_RANGES['max_conn']
         _new, errors = rm.collect(self.cfg, dict(self.form, max_conn=str(hi + 1), max_conn_ip='x'))
         self.assertIn(('max_conn', 'rgui_err_range', (lo, hi)), errors)
         self.assertIn(('max_conn_ip', 'rgui_err_number', ()), errors)
 
     def test_zero_locks_nobody_out(self):
         """ GUI>PLAN-WIZARD-12 NIT: 0 would refuse every connection (web/server.py len(conns) >= max_conn) """
-        lo, hi = RANGES['max_conn']
+        lo, hi = GUI_RANGES['max_conn']
         self.assertEqual(lo, 1)
         _new, errors = rm.collect(self.cfg, dict(self.form, max_conn='0', max_conn_ip='0'))
         self.assertIn(('max_conn', 'rgui_err_range', (1, hi)), errors)
-        self.assertIn(('max_conn_ip', 'rgui_err_range', RANGES['max_conn_ip']), errors)
+        self.assertIn(('max_conn_ip', 'rgui_err_range', GUI_RANGES['max_conn_ip']), errors)
 
     def test_per_address_not_above_connections(self):
         _new, errors = rm.collect(self.cfg, dict(self.form, max_conn='4', max_conn_ip='5'))
@@ -64,6 +65,42 @@ class TestModel(unittest.TestCase):
                     'rgui_err_conn_ip'):
             texts = [get_strTab(key, lang, warning=False) for lang in range(11)]
             self.assertTrue(all(t and t != key for t in texts), key)
+
+
+class TestLoadClamp(unittest.TestCase):
+    """ Security KANN (R68): a stored value above the narrower limit becomes the limit, with one INFO line """
+
+    def setUp(self):
+        from cfg import web_cfg
+        self.web_cfg = web_cfg
+        web_cfg._clamp_said.clear()
+        self.addCleanup(web_cfg._clamp_said.clear)
+
+    def test_higher_value_set_to_the_limit_once_said(self):
+        raw = {'enabled': False, 'max_conn': 100, 'max_conn_ip': 40}
+        with self.assertLogs('PoPT', 'INFO') as logs:
+            area = self.web_cfg.normalize_web_area_cfg(GUI_AREA, raw)
+            again = self.web_cfg.normalize_web_area_cfg(GUI_AREA, raw)     # read again: not said again
+        self.assertEqual((area['max_conn'], area['max_conn_ip']), (32, 16))
+        self.assertEqual(again, area)
+        self.assertEqual(len(logs.records), 2)
+        self.assertTrue(all(r.levelname == 'INFO' for r in logs.records))
+        self.assertIn('max_conn 100', logs.output[0])
+
+    def test_in_range_and_invalid_as_before(self):                 # counter-checks
+        from unittest import mock
+        with mock.patch.object(self.web_cfg.logger, 'info') as info:
+            area = self.web_cfg.normalize_web_area_cfg(GUI_AREA, {'max_conn': 20, 'max_conn_ip': 0})
+            self.assertEqual((area['max_conn'], area['max_conn_ip']), (20, 8))     # 0: the default, no clamp
+            area = self.web_cfg.normalize_web_area_cfg(GUI_AREA, {'max_conn': True, 'max_conn_ip': 'x'})
+            self.assertEqual((area['max_conn'], area['max_conn_ip']), (8, 8))
+        info.assert_not_called()
+
+    def test_browser_areas_keep_their_wide_range(self):
+        from cfg.web_cfg import RANGES
+        area = self.web_cfg.normalize_web_area_cfg('bbs', {'max_conn': 100, 'max_conn_ip': 40})
+        self.assertEqual((area['max_conn'], area['max_conn_ip']), (100, 40))
+        self.assertEqual(RANGES['max_conn'], (1, 256))
 
 
 class TestPage(TmpDataDirMixin, unittest.TestCase):

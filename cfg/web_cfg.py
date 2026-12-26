@@ -57,10 +57,15 @@ Off by default, 127.0.0.1; another address only with TLS (allow_plain and behind
     login_deadline_s seconds a new connection has to log in or to attach as event connection
     idle_s, max_s   lifetime of a token without a request / in any case
     keepalive       a control connection may idle as long as its token (the token ends with its connection)
+    max_conn, max_conn_ip  narrower than the browser areas (1..32, 1..16; Security KANN to the R68 gap list):
+                    a stored higher value is set to the limit when loaded (one INFO line per value)
 
 Unknown keys are kept; invalid values fall back to the default.
 """
 import copy
+import logging
+
+logger = logging.getLogger('PoPT')
 
 AREAS = ('bbs', 'sys')
 GUI_AREA = 'gui'                    # S3.1: the remote GUI listener (no browser area, see above)
@@ -88,7 +93,11 @@ GUI_RANGES = {
     'max_s': (600, 7 * 24 * 3600),
     'keepalive': (1.0, 24 * 3600.0),
     'max_body': (1024, 256 * 1024),
+    'max_conn': (1, 32),                # R68 (Security KANN): fewer than a browser area (1..256)
+    'max_conn_ip': (1, 16),             # ... (1..64)
 }
+GUI_CLAMPED = ('max_conn', 'max_conn_ip')   # a stored value above the limit becomes the limit, not the default
+_clamp_said = set()                 # (key, value) already logged: the config is normalized on every read
 
 _COMMON_DEFAULTS = dict(
     tls_cert='',
@@ -155,6 +164,14 @@ def _num(value, default, lo, hi):
     return type(default)(value)
 
 
+def _clamped(key: str, value: int) -> int:
+    hi = GUI_RANGES[key][1]
+    if (key, value) not in _clamp_said:
+        _clamp_said.add((key, value))
+        logger.info(f'Web: remote GUI {key} {value} is above the limit, {hi} is used')
+    return hi
+
+
 def normalize_web_area_cfg(area: str, raw) -> dict:
     """ Defaults merged with raw; invalid values replaced by the default, unknown keys kept. """
     ret = getNew_web_area_cfg(area)
@@ -165,7 +182,10 @@ def normalize_web_area_cfg(area: str, raw) -> dict:
             ret[key] = copy.deepcopy(value)
             continue
         default = ret[key]
-        if area == GUI_AREA and key in GUI_RANGES:
+        if area == GUI_AREA and key in GUI_CLAMPED and isinstance(value, int) and not isinstance(value, bool) \
+                and value > GUI_RANGES[key][1]:
+            ret[key] = _clamped(key, value)
+        elif area == GUI_AREA and key in GUI_RANGES:
             ret[key] = _num(value, default, *GUI_RANGES[key])
         elif key in RANGES:
             ret[key] = _num(value, default, *RANGES[key])
