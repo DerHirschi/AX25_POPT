@@ -304,9 +304,23 @@ class ToplevelManager:
             self._settings_wins.pop(win_key, None)
             self._settings_wins[win_key] = win
 
+    def module_hidden(self, win_key: str) -> bool:
+        """ N131 M1: a window of a hidden GUI module: the hint 'Show module' instead (gui/guiMain/module_hint.py);
+        windows open already stay open """
+        from gui import gui_modules
+        from gui.guiMain.module_hint import ModuleHint, modules_cfg
+        if gui_modules.is_on('window', win_key, modules_cfg()):
+            return False
+        try:
+            ModuleHint(getattr(self._gui_root, 'main_win', None), gui_modules.module_of('window', win_key),
+                       on_show=getattr(self._gui_root, 'apply_modules', None), owner=self._gui_root)
+        except tk.TclError as ex:
+            logger.warning(f'Module hint for {win_key!r}: {ex}')
+        return True
+
     def open_window(self, win_key: str):
         # self._open_window('new_conn')
-        if not win_key:
+        if not win_key or self.module_hidden(win_key):
             return
         win_list = {
             'new_conn': (self.new_conn_win, NewConnWin),

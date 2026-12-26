@@ -155,6 +155,31 @@ def available(action_id: str) -> bool:
         return False
 
 
+def shown_menubar(shown, menu=MENUBAR):
+    """ N131 M1 (gui/gui_modules.py): the menu bar with only the entries shown(action) allows. A menu where nothing
+    was taken out stays as it is (the factory value 'all' gives MENUBAR itself); in the others the separators left
+    at the start, the end or twice are dropped, and a menu without a command left goes away """
+    out = []
+    for entry in menu:
+        head, items = entry
+        kept = tuple(it for it in items if it in (SEP, CHECK_VIEW) or shown(it[1]))
+        if len(kept) == len(items):
+            out.append(entry)
+            continue
+        tidy = []
+        for it in kept:
+            if it is SEP and (not tidy or tidy[-1] is SEP):
+                continue
+            tidy.append(it)
+        while tidy and tidy[-1] is SEP:
+            tidy.pop()
+        if any(it not in (SEP, CHECK_VIEW) for it in tidy):
+            out.append((head, tuple(tidy)))
+    if len(out) == len(menu) and all(a is b for a, b in zip(out, menu)):
+        return menu
+    return tuple(out)
+
+
 # Menu entries of the old menu bar (before PRIO 11) and where they are now; 'Block List' opened the same
 # security window as 'Security' (now its tab Calls) and 'Dual-Port' the old port group window (PG-4).
 MERGED = {

@@ -340,6 +340,7 @@ class PoPT_GUI_Main(GuiAlarmMixin):
                                   notify=lambda: self.sysMsg_to_monitor(self._getTabStr('menubar_hidden_hint')))
         self._guiUtils = GuiUtilities(self)
         self._guiUtils.init_menubar()       # MenuBär
+        self.apply_module_views()           # N131: side pages / alarm icons of hidden GUI modules
         self._guiUtils.init_r_click_men()   # R-Click Menu
         self._guiUtils.set_binds()          # Global Key-Bindings
         self._guiUtils.set_keybinds()       # Key-Bindings
@@ -1109,6 +1110,28 @@ class PoPT_GUI_Main(GuiAlarmMixin):
             if limit is not None:
                 out[name] = limit
         return out
+
+    def apply_modules(self):
+        """ N131 M1: the GUI modules shown changed (gui_cfg_modules): menu bar anew, without a restart; the side bars
+        and alarm icons follow where they offer it. Windows open already stay open; the core is not touched. """
+        try:
+            self._guiUtils.init_menubar()
+        except tk.TclError as ex:
+            logger.warning(f"GUI-Main: modules: menu bar: {ex}")
+        self.apply_module_views()
+
+    def apply_module_views(self):
+        """ N131 M1: side pages and alarm icons of hidden modules (also at start; 'all' hides nothing) """
+        from gui import gui_modules
+        cfg = self._guiUtils.modules_cfg()
+        for side in (getattr(self, 'tabbed_sideFrame', None), getattr(self, 'tabbed_sideFrame2', None)):
+            fnc = getattr(side, 'set_module_pages_off', None)
+            if callable(fnc):
+                fnc(gui_modules.off_keys('side', cfg))
+        alarms = getattr(self, 'Alarm_Frame', None)
+        fnc = getattr(alarms, 'show_module_icons', None)
+        if callable(fnc):
+            fnc(gui_modules.off_keys('alarm', cfg))
 
     def apply_status_bars(self):
         """ GUI-79: show/hide the channel status bars (quick settings 'Global'), at once, for all channels.
