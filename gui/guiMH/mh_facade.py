@@ -350,7 +350,9 @@ class FacadeMH:
 
     # ------------------------------------------------------------ events (Tk thread)
     def drain(self):
-        if self._sub is not None and self._cfg_jobs:
+        # R69 (leak check): always - the subscription gets job_done of every job of the GUI's client (other
+        # windows, too); read only while an alarm setting was on the way, they piled up to the queue's limit
+        if self._sub is not None:
             self._sub.drain()
 
     def _on_event(self, kind, fields):

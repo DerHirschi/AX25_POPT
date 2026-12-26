@@ -103,6 +103,9 @@ class MHWin(PoPTToplevel):
         self._mh = FacadeMH(get_ui() if callable(get_ui) else None,  # Fern-S2 order 8: the MH list over mh.*
                             owner=root_win)                          # PRIO 98 (R68): renewed without waiting
         self._mh.on_refused = lambda: self._get_vars()               # alarm settings refused: stored values back
+        # R69 (leak check): destroyed by Tk (end of the program, a failed build) the facade lets go of its
+        # subscription and the renewals on the way; hiding (destroy_win) keeps them for the next opening
+        self.bind('<Destroy>', lambda e: self._mh.close() if e.widget is self else None, add='+')
         self._old_alarm_his_len      = None  # (count, newest key) of the shown DX history
         self._old_mh_data            = {}
         self._rev_ent                = True    # next head click: reverse (default view is 'last' ascending)
@@ -695,9 +698,9 @@ class MHWin(PoPTToplevel):
                 self._mh.close()            # PRIO 98 (R68): its renewals on the way
                 tk.Toplevel.destroy(self)
             return True
+        self._mh.drain()                    # job_done of mh.set_alarm_cfg (refused: fields back); also hidden (R69)
         if self._withdrawn:
             return False
-        self._mh.drain()                    # job_done of mh.set_alarm_cfg (refused: fields back)
         ret = False
         if hasattr(self._map_widget, 'tasker'):
             ret = self._map_widget.tasker()
