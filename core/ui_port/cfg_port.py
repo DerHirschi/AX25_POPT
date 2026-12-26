@@ -24,7 +24,8 @@ CONFIG-104 SOLL, RECHTE>KOORDINATION-81). Other ways (file import over cfg_trans
 
 From the net (N172, before cfg.* opens there; KOORDINATION>CORE-135): a remote cfg.get gives '***' (leaks.REDACTED)
 for secrets and addresses. cfg.set / cfg.set_many with origin net take that mark as "unchanged": the core's value at
-the same place (dict by key, list by position at the same length). A mark that has no place: refused
+the same place (dict by key; in a list a dict by its identity - ID_KEYS -, anything else by position at the same
+length; SECURITY>CORE-68). A mark that has no place: refused
 (RedactedLeft), nothing written. Local clients are unchanged.
 
 cfg.get and cfg.set need the role admin for now: an area may hold passwords (web listeners, links). A finer split
@@ -65,11 +66,16 @@ class RedactedLeft(ValueError):
     """ a redact mark from the net that has no value of the core at its place: refused, never written """
 
 
+ID_KEYS = ('call', 'name', 'id', 'port_id', 'peer', 'key')    # the identity of a dict in a list (SECURITY>CORE-68)
+
+
 def _keep_redacted(new, current, path=''):
     """ KOORDINATION>CORE-135: a value from the net may carry the mark REDACTED where cfg.get gave the client
         '***' (a secret, an address). The mark means: unchanged - the core's value at the same place. A dict by
-        key, a list by position and only at the same length (a list of another length: the mark cannot be
-        placed - RedactedLeft, nothing is written). A mark without a value of the core: RedactedLeft """
+        key. In a list (SECURITY>CORE-68 SOLL 1): a dict element by its identity (_list_item: the first of ID_KEYS
+        it has, the same in the stored element) - the client may reorder, delete and append; other elements by
+        position and only at the same length (a reorder there only swaps values within one list, it gives
+        nothing away). A mark without a value of the core at its place: RedactedLeft, nothing is written """
     if isinstance(new, str) and new == REDACTED:
         if current is _NONE:
             raise RedactedLeft(f"'{REDACTED}' at {path or 'the area'} has no stored value: send the real value")
@@ -78,10 +84,36 @@ def _keep_redacted(new, current, path=''):
         cur = current if isinstance(current, dict) else {}
         return {k: _keep_redacted(v, cur.get(k, _NONE), f'{path}.{k}' if path else str(k)) for k, v in new.items()}
     if isinstance(new, (list, tuple)):
-        cur = current if isinstance(current, (list, tuple)) and len(current) == len(new) else None
-        out = [_keep_redacted(v, cur[i] if cur is not None else _NONE, f'{path}[{i}]') for i, v in enumerate(new)]
+        stored = current if isinstance(current, (list, tuple)) else None
+        out = [_keep_redacted(v, _list_item(v, i, stored, len(new)), f'{path}[{i}]') for i, v in enumerate(new)]
         return out if isinstance(new, list) else tuple(out)
     return new
+
+
+def _identity(item):
+    """ (key, value) of the first ID_KEYS field of a dict with a plain value, None without one """
+    if not isinstance(item, dict):
+        return None
+    for key in ID_KEYS:
+        value = item.get(key)
+        if isinstance(value, (str, int)) and not isinstance(value, bool) and value != '' and value != REDACTED:
+            return key, value
+    return None
+
+
+def _list_item(new_item, i, stored, new_len):
+    """ the stored counterpart of a list element: a dict by its identity (exactly one stored dict with the same
+    value of the same ID_KEYS field; none, several or no identity: _NONE - a mark in it is refused); anything
+    else by position at the same length """
+    if stored is None:
+        return _NONE
+    if isinstance(new_item, dict):
+        ident = _identity(new_item)
+        if ident is None:
+            return _NONE
+        found = [old for old in stored if _identity(old) == ident]
+        return found[0] if len(found) == 1 else _NONE
+    return stored[i] if len(stored) == new_len else _NONE
 
 
 _NONE = object()

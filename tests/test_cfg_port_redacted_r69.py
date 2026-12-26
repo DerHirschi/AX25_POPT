@@ -3,8 +3,8 @@ import cli  # noqa: F401  (import order)
 KOORDINATION>CORE-135 (S4, before cfg.* opens to the net, N172): a remote cfg.get gives '***' (leaks.REDACTED,
 DEV-Web) for secrets and addresses; a client that writes the area back must not set '***' as the password.
 cfg.set / cfg.set_many with origin net take the mark as "unchanged" - the core's value at the same place (dict by
-key, list by position at the same length). A mark without a place: refused (RedactedLeft), nothing written. Local
-clients unchanged. commands.dispatch gives the job its origin (commands.current_origin). Inventions only.
+key; in a list a dict by identity (ID_KEYS, SECURITY>CORE-68), else by position at the same length). A mark
+without a place: refused (RedactedLeft), nothing written. Local clients unchanged. commands.dispatch gives the job its origin (commands.current_origin). Inventions only.
 """
 import unittest
 from unittest import mock
@@ -24,16 +24,46 @@ def net(fnc):
 
 class TestKeepRedacted(unittest.TestCase):
     def test_dict_list_and_left(self):
-        cur = {'pw': 'geheim', 'host': '192.0.2.7', 'list': [{'pw': 'a'}, {'pw': 'b'}], 'n': 1}
-        new = {'pw': R, 'host': R, 'list': [{'pw': R}, {'pw': 'neu'}], 'n': 2}
+        cur = {'pw': 'geheim', 'host': '192.0.2.7', 'ips': ['10.0.0.1'], 'n': 1,
+               'list': [{'call': 'MD2AAA', 'pw': 'a'}, {'call': 'MD3BBB', 'pw': 'b'}]}
+        new = {'pw': R, 'host': R, 'list': [{'call': 'MD2AAA', 'pw': R}, {'call': 'MD3BBB', 'pw': 'neu'}],
+               'ips': [R], 'n': 2}
         self.assertEqual(cfg_port._keep_redacted(new, cur),
-                         {'pw': 'geheim', 'host': '192.0.2.7', 'list': [{'pw': 'a'}, {'pw': 'neu'}], 'n': 2})
+                         {'pw': 'geheim', 'host': '192.0.2.7', 'list': [{'call': 'MD2AAA', 'pw': 'a'},
+                                                                        {'call': 'MD3BBB', 'pw': 'neu'}],
+                          'ips': ['10.0.0.1'], 'n': 2})
         self.assertEqual(cfg_port._keep_redacted({'sub': R}, {'sub': {'x': 1}}), {'sub': {'x': 1}})   # a subtree
         for new, cur in (({'pw': R}, {}), ({'list': [{'pw': R}]}, {'list': [{'pw': 'a'}, {'pw': 'b'}]}),
-                         (R, cfg_port._NONE)):
+                         ({'ips': [R]}, {'ips': ['10.0.0.1', '10.0.0.2']}), (R, cfg_port._NONE)):
             with self.subTest(new=new):
                 with self.assertRaises(cfg_port.RedactedLeft):
                     cfg_port._keep_redacted(new, cur)
+
+    def test_list_of_dicts_by_identity(self):
+        """ SECURITY>CORE-68 SOLL 1: a reorder, or a delete plus an append at the same length, never moves a stored
+        secret to another entry """
+        cur = {'links': [{'call': 'MD2AAA', 'pw': 'pa'}, {'call': 'MD3BBB', 'pw': 'pb'}]}
+        swapped = {'links': [{'call': 'MD3BBB', 'pw': R}, {'call': 'MD2AAA', 'pw': R}]}
+        self.assertEqual(cfg_port._keep_redacted(swapped, cur),
+                         {'links': [{'call': 'MD3BBB', 'pw': 'pb'}, {'call': 'MD2AAA', 'pw': 'pa'}]})
+        replaced = {'links': [{'call': 'MD2AAA', 'pw': R}, {'call': 'MD4NEW', 'pw': R}]}     # B deleted, new appended
+        with self.assertRaises(cfg_port.RedactedLeft):
+            cfg_port._keep_redacted(replaced, cur)
+        appended = {'links': [{'call': 'MD3BBB', 'pw': R}, {'call': 'MD2AAA', 'pw': R}, {'call': 'MD4NEW', 'pw': 'p4'}]}
+        self.assertEqual(cfg_port._keep_redacted(appended, cur)['links'][:2],
+                         [{'call': 'MD3BBB', 'pw': 'pb'}, {'call': 'MD2AAA', 'pw': 'pa'}])   # another length too
+
+    def test_identity_rules(self):
+        twice = {'l': [{'name': 'x', 'pw': 'a'}, {'name': 'x', 'pw': 'b'}]}
+        with self.assertRaises(cfg_port.RedactedLeft):                  # ambiguous: refused
+            cfg_port._keep_redacted({'l': [{'name': 'x', 'pw': R}]}, twice)
+        stored = {'l': [{'port_id': 3, 'name': 'AXIP', 'pw': 'p3'}]}    # the first ID_KEYS field counts: name
+        self.assertEqual(cfg_port._keep_redacted({'l': [{'port_id': 9, 'name': 'AXIP', 'pw': R}]}, stored),
+                         {'l': [{'port_id': 9, 'name': 'AXIP', 'pw': 'p3'}]})
+        with self.assertRaises(cfg_port.RedactedLeft):                  # a mark as the identity is none
+            cfg_port._keep_redacted({'l': [{'call': R, 'pw': R}]}, {'l': [{'call': 'MD2AAA', 'pw': 'p'}]})
+        self.assertEqual(cfg_port._keep_redacted({'l': [{'pw': 'plain'}]}, {'l': [{'pw': 'old'}]}),
+                         {'l': [{'pw': 'plain'}]})                       # no mark: no identity needed
 
     def test_the_mark_is_the_one_of_leaks(self):
         from core.ui_port import leaks
