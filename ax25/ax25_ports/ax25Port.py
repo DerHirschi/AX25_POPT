@@ -2506,7 +2506,35 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
         for conn_uid in list(self.connections.keys()):
             if conn == self.connections[conn_uid]:
                 del self.connections[conn_uid]
+                self._courtesy_keep(conn)
                 return
+
+    # RNR courtesy counters per port (AX25_RNR_HOEFLICHKEIT 7): the sum of the links that left plus the live ones
+    def _courtesy_keep(self, conn):
+        stats = _courtesy_of(conn)
+        if not stats:
+            return
+        totals = self.__dict__.setdefault('_courtesy_ended', dict(time_s=0.0, starts=0, max_ends=0, links=0))
+        totals['time_s'] = round(totals['time_s'] + float(stats.get('time_s', 0.0)), 1)
+        totals['starts'] += int(stats.get('starts', 0))
+        totals['max_ends'] += int(stats.get('max_ends', 0))
+        totals['links'] += 1
+
+    def courtesy_totals(self) -> dict:
+        """ since the port started: time_s in courtesy RNR, starts, max_ends (upper limit), links (that ever held a
+            peer), holding (links holding now) """
+        ended = dict(self.__dict__.get('_courtesy_ended') or dict(time_s=0.0, starts=0, max_ends=0, links=0))
+        out = dict(ended, holding=0)
+        for conn in list(self.connections.values()):
+            stats = _courtesy_of(conn)
+            if not stats:
+                continue
+            out['time_s'] = round(out['time_s'] + float(stats.get('time_s', 0.0)), 1)
+            out['starts'] += int(stats.get('starts', 0))
+            out['max_ends'] += int(stats.get('max_ends', 0))
+            out['links'] += 1
+            out['holding'] += 1 if stats.get('holding') else 0
+        return out
 
     def request_disco(self, conn, hard=False):
         """ Disconnect conn from another thread (shutdown/reinit step, PRIO 34): done in the port loop.
@@ -3084,3 +3112,14 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
 
     def get_block_incoming_conn(self):
         return self._block_incoming_conn
+
+
+def _courtesy_of(conn) -> dict:
+    """ the courtesy counters of a link that ever started the courtesy, {} otherwise (no timer, nothing counted) """
+    if conn is None or getattr(conn, '__dict__', {}).get('_courtesy') is None:
+        return {}
+    try:
+        stats = conn.courtesy_stats()
+    except Exception:       # noqa: BLE001 - counters for a display only
+        return {}
+    return stats if isinstance(stats, dict) and (stats.get('starts') or stats.get('holding')) else {}

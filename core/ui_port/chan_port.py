@@ -63,6 +63,23 @@ def _comp(conn):
     return None
 
 
+def _courtesy_row(conn) -> dict:
+    """ {active, own (True/False/None = the port's), holding, time_s, starts, max_ends}; {} for a link without the
+    courtesy (stand-ins, other link types) """
+    active = getattr(conn, 'courtesy_active', None)
+    stats = getattr(conn, 'courtesy_stats', None)
+    if not callable(active) or not callable(stats):
+        return {}
+    try:
+        got = stats()
+        own = getattr(conn, '__dict__', {}).get('_courtesy_link_on')
+        return {'active': bool(active()), 'own': own if isinstance(own, bool) else None,
+                'holding': bool(got.get('holding')), 'time_s': _float(got.get('time_s', 0.0)),
+                'starts': _int(got.get('starts', 0)), 'max_ends': _int(got.get('max_ends', 0))}
+    except Exception:       # noqa: BLE001 - a display row only
+        return {}
+
+
 def state_row(conn) -> dict:
     port_cfg = getattr(conn, 'get_port_cfg', None) or {}
     rtt = getattr(conn, 'RTT_Timer', None)
@@ -94,6 +111,8 @@ def state_row(conn) -> dict:
         'tx_buff': _int(getattr(conn, 'get_tx_buff_len', 0)),
         'tx_bytes': _int(getattr(conn, 'tx_byte_count', 0)), 'rx_bytes': _int(getattr(conn, 'rx_byte_count', 0)),
         'rnr': bool(getattr(conn, 'is_RNR', False)),
+        # AX25_RNR_HOEFLICHKEIT 7 and 9 (KOORDINATION>CORE-115 2): courtesy of the link - may act, own switch, counters
+        'courtesy': _courtesy_row(conn),
         'link': bool(getattr(conn, 'is_link', False)),
         'pipe': getattr(conn, 'pipe', None) is not None,
         'ft_dir': str(getattr(ft, 'dir', '') or '') if ft is not None else '',

@@ -18,6 +18,7 @@ The sound stays in the window (point 5): no sound command here. Tk-free (Python 
 """
 from core.ui_port.commands import _live_conn, command
 from core.ui_port.jobs import JobFailed
+from core.ui_port.queries import query
 
 UI_CHUNK = 256          # bytes per UI frame (as the window sent them)
 MAX_TEXT = 64 * 1024    # characters per chan.send / ui.send
@@ -110,6 +111,40 @@ def _chan_set_maxframe(core, ch_id, max_frame):
     if not 1 <= max_frame <= top:
         raise ValueError(f'max_frame 1-{top}')
     conn.parm_MaxFrame = max_frame
+
+
+COURTESY_MODES = ('on', 'off', 'port')
+
+
+@command('chan.set_courtesy', role='operator', local_only=True, args={'ch_id': int, 'mode': str})
+def _chan_set_courtesy(core, ch_id, mode):
+    """ RNR courtesy of a channel's link (AX25_RNR_HOEFLICHKEIT 9): on, off, or port (the port's setting again) """
+    if mode not in COURTESY_MODES:
+        raise ValueError(f"mode {'/'.join(COURTESY_MODES)}")
+    conn = _live_conn(core, ch_id)
+    on = {'on': True, 'off': False}.get(mode)
+    job = getattr(conn, '_port_job', None)
+    if callable(job):
+        job(conn.set_courtesy, (on,), key='courtesy')       # its RR (switched off) goes out in the port loop
+    else:
+        conn.set_courtesy(on)
+
+
+@query('port.courtesy', role='operator', local_only=True, args={})
+def _port_courtesy(core):
+    """ RNR courtesy per port since its start (AX25_RNR_HOEFLICHKEIT 7, port statistics):
+        {'<port_id>': {time_s, starts, max_ends, links, holding}} (keys as text, as on the wire); ports without the
+        counters are left out """
+    out = {}
+    get_ports = getattr(core, 'get_all_ports', None)
+    for port_id, port in dict((get_ports() if callable(get_ports) else None) or {}).items():
+        totals = getattr(port, 'courtesy_totals', None)
+        got = totals() if callable(totals) else None
+        if not isinstance(got, dict):
+            continue
+        out[str(port_id)] = {k: (round(float(got.get(k) or 0.0), 1) if k == 'time_s' else int(got.get(k) or 0))
+                             for k in ('time_s', 'starts', 'max_ends', 'links', 'holding')}
+    return out
 
 
 LINK_HOLDER_TEXT_MAX = 512     # characters of the link holder text (GUI>KOORDINATION-309 2)
