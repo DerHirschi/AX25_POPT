@@ -42,6 +42,18 @@ from gui.settings import settings_nav
 PAGE_KEY = 'gui_parm_settings_page'
 
 
+
+def shown_pages(pages: dict) -> dict:
+    """ N131 M2: the pages of the GUI modules shown, in their order (fail open: no table, every page) """
+    try:
+        from gui import gui_modules
+        from gui.guiMain.module_hint import modules_cfg
+        off = gui_modules.off_keys('page', modules_cfg())
+    except Exception as ex:          # a broken config never loses a page
+        logger.warning(f'Settings: module filter: {ex!r}')
+        return dict(pages)
+    return {key: page for key, page in pages.items() if key not in off}
+
 class SettingsMain(tk.Toplevel):
 
     def __init__(self, root_win):
@@ -105,6 +117,8 @@ class SettingsMain(tk.Toplevel):
                 'GPIO'          : GPIOSettings
             })
 
+        # N131 M2: no pages of hidden GUI modules (gui/gui_modules.OWNER['page']); show_tab() then says False
+        self._win_tab = shown_pages(self._win_tab)
         ###############################################################
 
         ###########################################

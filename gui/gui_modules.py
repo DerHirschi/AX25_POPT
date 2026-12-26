@@ -11,9 +11,12 @@ Config (GUI config only, gui_main_parm): gui_cfg_modules = {'profile': 'all', 'o
 OWNER maps every GUI part to its module, by kind:
   menu      menubar_model action id                 window    ToplevelManager.open_window key
   settings  ToplevelManager.SETTINGS_WINDOWS key    side      side_pages page key
+  page      page of the settings window (settings_nav.GROUPS)
   wizard    center_app.ASSISTANTS id                alarm     icon of the alarm bar (AlarmFrame)
   global    switch of the side bar's Global tab
-tests/test_gui_modules.py checks that every part of MENUBAR, PAGES, open_window, SETTINGS_WINDOWS and ASSISTANTS
+Row menus (input, QSO: linkholder, send file, Priv; MH: DAMA diagnosis) use the menu and window keys.
+tests/test_gui_modules.py checks that every part of MENUBAR, PAGES, open_window, SETTINGS_WINDOWS, the settings
+pages and ASSISTANTS
 (and every alarm icon) has exactly one module: a new part without one makes it red.
 """
 
@@ -92,6 +95,14 @@ OWNER = {
         'keybinds': 'term', 'about': 'term', 'all_sett': 'term',
         'aprs_sett': 'aprs', 'pms_all_sett': 'bbs', 'ft_manager': 'ft',
         'priv_win': 'tools', 'pipe_sett': 'tools', 'l_holder': 'tools',
+    },
+    'page': {                   # sketch 1.5; the port pages all stay (a port is basic equipment)
+        'general_settings': 'term', 'stat_settings': 'term', 'port': 'term', 'beacon_settings': 'term',
+        'F-Text': 'term', 'cfg_monc_tab': 'term', 'notify_settings': 'term', 'cfg_transfer_tab': 'term',
+        'db_settings': 'term', 'net_inventory_settings': 'term',
+        'prp_settings': 'prp', 'Digipeater': 'node', 'MCast': 'node', 'RX-Echo': 'node',
+        'dx_mode_settings': 'auto', 'converse_settings': 'converse', 'web_settings': 'web', 'ft_settings': 'ft',
+        'printer_settings': 'tools', '1-Wire': 'tools', 'GPIO': 'tools',
     },
     'side': {
         'kanal': 'term', 'global': 'term', 'connects': 'term', 'mh': 'term', 'monitor': 'term',
