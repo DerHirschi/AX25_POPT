@@ -29,6 +29,7 @@ from prp.prp_const import (
 # (Binding the role into the hash input changes the login format: comes with the v2 login, N43 f.)
 NONCE_TTL_S  = 600
 NONCE_MAX    = 1024
+LOGIN_WAIT_S = 60.0       # Client: our login request without ACK/NACK ends after this (SECURITY>PRP-61 KANN 1)
 
 
 # R19 (KOORDINATION>PRP-28): the registry must not be emptied by a flood of LOGIN requests (over 1024 our
@@ -263,6 +264,7 @@ class PRPAuthHandler:
         self._nonces, self._fails = _instance_state(prp_root)
         self._password_hash = None         # Client-seitig: hash(password)
         self._pending_key   = None         # Client: Signaturschlüssel bis zur Login-Bestätigung
+        self._login_since   = None         # Client: monotonic time of our login request (LOGIN_WAIT_S)
         self.login_refusal  = ''           # Client: REFLECT_OWN when our own server's challenge came by a foreign way
         # Signierte Admin-Anfragen (Phase 6): Schlüssel aus dem Login, gilt bis Logout/Disco
         self.admin_sig      = AdminSigner()
@@ -348,7 +350,11 @@ class PRPAuthHandler:
             logger.warning(f"PRP Auth: no password stored for {self._call}, login not possible")
             return False
         # Password-Handling (später aus GUI/DB)
+        # a new request starts clean: the first challenge after it gets the one answer (SECURITY>PRP-61 KANN 1)
+        self._cli_nonce = None
+        self._pending_key = None
         self._password_hash = hashlib.sha256(str(pwd).encode()).digest()
+        self._login_since = time.monotonic()
         self.login_refusal = ''
 
         # Pending für erfolgreichen Login
@@ -364,7 +370,21 @@ class PRPAuthHandler:
         self._password_hash = None
         self._cli_nonce = None
         self._pending_key = None
+        self._login_since = None
         self._state_manager.del_pending(PRP_OPT_LOGIN_RESP)
+
+    def task(self, now: float = None):
+        """ Client (PRP tasker): a login of ours without ACK/NACK after LOGIN_WAIT_S ends, so the password hash
+        does not stay without a time limit and the next (auto) login is not blocked (SECURITY>PRP-61 KANN 1) """
+        since = getattr(self, '_login_since', None)     # getattr: instances built without __init__
+        if since is None:
+            return
+        now = time.monotonic() if now is None else now
+        if now - since < LOGIN_WAIT_S:
+            return
+        logger.warning(f"PRP Auth: no answer to our login within {LOGIN_WAIT_S:.0f} s, login dropped "
+                       f"({self._prp_root.uid})")
+        self._drop_own_login()
 
     def initiate_logout(self):
         """Client: Startet Logout"""
@@ -464,6 +484,13 @@ class PRPAuthHandler:
         """Client: Empfängt Nonce"""
         if len(nonce) != 16:
             logger.warning(f"PRP Auth: invalid nonce length ({self._prp_root.uid})")
+            return
+        if self._password_hash is not None and self._pending_key is not None:
+            # SECURITY>PRP-61 KANN 1: one answer per login request; every further challenge would give the
+            # other end one more response to a nonce it picked
+            log_throttled(logger, logging.WARNING, ('prp_auth_second_challenge', self._prp_root.uid),
+                          f"PRP Auth: further challenge for the same login request dropped, answered once "
+                          f"({self._prp_root.uid})")
             return
 
         if self._nonces.is_ours(nonce):

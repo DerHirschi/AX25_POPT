@@ -295,9 +295,22 @@ class PRPremote:
                 if isinstance(own, dict) and own.get(key) is True:
                     own[key] = False
 
+    def _auth_task(self):
+        """ our own login request ends after its time limit (prp_auth_handler.LOGIN_WAIT_S) """
+        auth = getattr(self, '_prp_auth', None)
+        task = getattr(auth, 'task', None)
+        if not callable(task):
+            return
+        try:
+            task()
+        except Exception as ex:     # never stop the PRP tasker; the login then ends with the next ACK/NACK
+            log_throttled(logger, logging.WARNING, ('prp_auth_task', self._uid),
+                          f"PRP [{self._uid}]: login time limit check failed: {ex!r}")
+
     def _tasker(self):
         self._handshake.tasker()
         self._recheck_rights()
+        self._auth_task()
         self._remote_monitor.task()
         self._log_stream.task()
         self._userdb_sync.task()
