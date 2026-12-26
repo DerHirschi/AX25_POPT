@@ -109,7 +109,7 @@ class TestFlexOutput(unittest.TestCase):
 
     def test_bad_destinations_not_cut_and_sent(self):
         self.flex.token = 2                             # TOKEN_ICH: we report
-        with self.assertLogs(level='ERROR'):
+        with self.assertLogs(level='WARNING'):
             self.rp.e.flex.tx_routes(self.flex)
         text = ''.join(self.sent)
         self.assertIn('MD4DST', text)
@@ -134,16 +134,17 @@ class TestFailOpenCounting(unittest.TestCase):
 
 
 class TestSecurityCore56(unittest.TestCase):
-    def test_full_error_set_gives_one_note_not_a_flood(self):
+    def test_full_table_gives_one_note_not_a_flood(self):
         s = st.Stability(clock=lambda: 3600.0 * 9 + 5)
-        peer = Peer(dict(call='MD2NBA', port_id=0))
-        with mock.patch.object(st, 'ERR_KEYS_MAX', 3), self.assertLogs(level='ERROR') as cm:
+        peers = [Peer(dict(call=f'MD2NB{c}', port_id=0)) for c in 'ABCDE']
+        with mock.patch.object(st, 'ERR_KEYS_MAX', 3), self.assertLogs(level='WARNING') as cm:
             for i in range(50):
-                s.out_ok(peer, 'inp', f'MD4D{i:02d}-16', '', 300, 2)
+                s.out_ok(peers[i % 5], 'inp', f'MD4D{i:02d}-16', '', 300, 2)
         lines = [r.getMessage() for r in cm.records]
-        self.assertEqual(len(lines), 4, lines)              # 3 entries + 1 note
-        self.assertIn('further refusals not logged', lines[-1])
-        self.assertEqual(s.count('MD2NBA', 0, 'out_refused'), 50)
+        self.assertEqual(len(lines), 4, lines)              # 3 pairs + 1 note
+        self.assertIn('further refusals only counted', lines[-1])
+        self.assertFalse([r for r in cm.records if r.levelno >= 40])
+        self.assertEqual(sum(s.count(p.call, 0, 'out_refused') for p in peers), 50)
 
     def test_broken_flood_check_takes_and_warns(self):
         s = st.Stability()

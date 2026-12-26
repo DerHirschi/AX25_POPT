@@ -83,7 +83,7 @@ class Stability:
         self._counts = {}           # (call, port_id) -> {key: n} of the current hour
         self._hour = None           # clock hour of _counts
         self._flood = {}            # (call, port_id) -> [hour, new destinations taken, warned]
-        self._err = set()           # (hour, neighbour, destination, rule) with its ERROR line written
+        self._err = {}              # (neighbour, rule) -> [clock hour of its last line, refusals since]
         self._err_full_hour = None  # clock hour in which the note 'further refusals not logged' was written
         self._flips = {}            # destination -> changes of the best way in the current hour
         self.last_hour = {}         # the record of the last finished hour (history.py takes it)
@@ -108,7 +108,8 @@ class Stability:
             if self._hour is not None:
                 self.last_hour = self._record()
             self._hour, self._counts, self._flips = hour, {}, {}
-            self._err = {k for k in self._err if k[0] >= hour}
+            # pairs with refusals not yet reported stay for their next line ("N more"); the rest is dropped
+            self._err = {k: v for k, v in self._err.items() if v[1]}
         return hour
 
     def _add(self, peer, key: str, n: int = 1):
@@ -254,28 +255,39 @@ class Stability:
         if not rule:
             return True
         self._add(to_peer, 'out_refused')
+        bug = rule.startswith('check failed')
         first = full_note = False      # Security KANN (CORE-57): bound even when _roll() raises
+        more = 0
         try:
             with self._lock:
                 hour = self._roll()
-                key = (hour, str(to_peer.call), str(dest)[:12], rule)
-                first = key not in self._err
-                if first:
-                    if len(self._err) < ERR_KEYS_MAX:
-                        self._err.add(key)
-                    else:
-                        # Security SOLL (CORE-56): the set is full - no line per entry; one note per hour instead
-                        first = False
-                        full_note = self._err_full_hour != hour
-                        self._err_full_hour = hour
+                # 4.1 (CORE-56 b): one line per (receiving neighbour, rule) and hour; the next line of the pair
+                # carries the count of further refusals since its last line
+                key = (str(to_peer.call), rule)
+                entry = self._err.get(key)
+                if entry is not None and entry[0] == hour:
+                    entry[1] += 1
+                elif entry is not None or len(self._err) < ERR_KEYS_MAX:
+                    first = True
+                    more = entry[1] if entry is not None else 0
+                    self._err[key] = [hour, 0]
+                elif self._err_full_hour != hour:
+                    # Security SOLL (CORE-56): the table is full - one note per hour, refusals only counted
+                    full_note = True
+                    self._err_full_hour = hour
         except Exception:           # noqa: BLE001  stability: counting never acts, send checks fail closed
             first = True
         if full_note:
-            logger.error(f"Routing stability: more than {ERR_KEYS_MAX} refused entries this hour, further refusals "
-                         f"not logged this hour (still counted as out_refused)")
+            logger.warning(f"Routing stability: more than {ERR_KEYS_MAX} kinds of refused entries this hour, "
+                           f"further refusals only counted (out_refused)")
         if first:
-            logger.error(f"Routing stability: entry {str(dest)[:12]!r} not sent to {to_peer.call} ({proto}): "
-                         f"rule {rule} - a bug of ours, not of the network")
+            tail = f' (and {more} more before)' if more else ''
+            if bug:
+                logger.error(f"Routing stability: entry {str(dest)[:12]!r} not sent to {to_peer.call} ({proto}): "
+                             f"{rule} - a bug of ours, not of the network{tail}")
+            else:
+                logger.warning(f"Routing stability: entry {str(dest)[:12]!r} not sent to {to_peer.call} ({proto}): "
+                               f"rule {rule}, foreign data{tail}")
         return False
 
 
