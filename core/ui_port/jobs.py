@@ -19,7 +19,7 @@ import threading
 import time
 from collections import deque
 
-from cfg.log_helpers import log_throttled
+from cfg.log_helpers import Throttle, log_throttled
 from cfg.logger_config import logger
 
 JOBS_MAX = 50               # waiting jobs per queue
@@ -27,6 +27,25 @@ NET_JOBS_MAX = 20           # waiting jobs of network clients per queue (S2 secu
 LANES = ('local', 'net')
 FAST_BUDGET_S = 0.05        # run_fast(): at most this long per round
 SLOW_IDLE_S = 30.0          # the worker thread ends after this long without work (started again on demand)
+FAIL_REPEAT_S = 600.0       # a job that fails the same way again: one line (no traceback) per 10 min with a count
+FAIL_KEYS_MAX = 500
+
+_fail_seen = set()          # (job name, exception class) with a full traceback written already
+_fail_throttle = Throttle(FAIL_REPEAT_S)
+
+
+def _log_failure(name: str, ex: Exception):
+    """ live log: a UI query that always fails (every 0.5 s) wrote a full traceback each time. The first one per
+    (name, exception class) in full, later ones throttled with a count and without the traceback. """
+    key = (name, type(ex).__name__)
+    if key not in _fail_seen:
+        if len(_fail_seen) < FAIL_KEYS_MAX:
+            _fail_seen.add(key)
+        _fail_throttle.allow(('ui_job',) + key)     # starts the interval: the next line comes after it
+        logger.error(f"UI jobs: '{name}' failed: {ex!r}", exc_info=True)
+        return
+    log_throttled(logger, logging.ERROR, ('ui_job',) + key, f"UI jobs: '{name}' failed again: {ex!r}",
+                  throttle=_fail_throttle)
 
 
 class JobFailed(Exception):
@@ -142,8 +161,7 @@ class JobRunner:
             logger.info(f"UI jobs: '{name}' refused: {error}")
         except Exception as ex:
             ok, error, result = False, f"{type(ex).__name__}: {ex}", None
-            log_throttled(logger, logging.ERROR, ('ui_job', name), f"UI jobs: '{name}' failed: {ex!r}",
-                          exc_info=True)
+            _log_failure(name, ex)
         if self._events is not None and notify:
             # error: 'Type: text' of the exception - for the sysop, it may name paths (W4)
             if with_result:
