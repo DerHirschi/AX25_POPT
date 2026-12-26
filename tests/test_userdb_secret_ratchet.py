@@ -128,10 +128,15 @@ class Ratchet(TmpDataDirMixin, unittest.TestCase):
         self.assertEqual(carrying, ['userdb.access'])     # the sysop's own rights tab, local only
 
     def test_fields_are_local_only_and_not_public(self):
-        from UserDB.UserDBmain import LOCAL_ONLY_FIELDS
+        """ a secret field of the client entry is local only (never copied, U16) and not public; prp_pw_sha256
+            joins LOCAL_ONLY_FIELDS with its Client attribute (DEV-Rechte N169: LOCAL_ONLY_FIELDS holds Client
+            fields only, test_userdb_store) - this test then holds it there """
+        from UserDB.UserDBmain import LOCAL_ONLY_FIELDS, Client
         for field in SECRET_FIELDS:
-            self.assertIn(field, LOCAL_ONLY_FIELDS)
             self.assertIn(field, self.db.not_public_vars)
+            if hasattr(Client, field):
+                self.assertIn(field, LOCAL_ONLY_FIELDS)
+        self.assertIn('auth_password', LOCAL_ONLY_FIELDS)
 
     def test_dump_and_profile_do_not_read_the_user_db(self):
         for rel in ('core/diag/station_dump.py', 'gui/guiMain/tasker_profile.py'):
