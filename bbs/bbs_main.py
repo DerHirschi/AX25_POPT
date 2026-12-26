@@ -43,7 +43,8 @@ from bbs.bbs_fnc import generate_sid, spilt_regio, build_msg_header, get_pathlis
     join_fwd_header_text, guard_text_eom, split_fwd_message, crlf_lines
 from bbs.bbs_fwd_connection import BBSConnection
 from bbs.bbs_shutdown import BBSFwdShutdownStep, FWD_STOP_DEADLINE, FWD_STOP_GRACE
-from bbs.bbs_mail_import import take_mail_import, origin_bbs, import_state
+from bbs.bbs_mail_import import take_mail_import, origin_bbs, import_state, r_block, r_header, R_LINES_MAX, \
+    R_LINE_CHARS, header_r_lines
 from bbs import bbs_mail_beacon as mail_beacon
 from bbs.bbs_passive_fwd import PassiveForward, heard_calls
 from bbs import bbs_submit as submit
@@ -1921,9 +1922,11 @@ class BBS:
                 refused.append(f"{mail.get('receiver', '')} '{mail.get('subject', '')[:30]}': BID {bid} known")
                 return 0
             mail['bid'] = bid
-            # Fund 4 (A): an R: line at the start of the text names the sender BBS; it stays in the text
+            # Fund 4 (A): an R: line at the start of the text names the sender BBS
             mail['sender_bbs'] = (origin_bbs(mail.get('msg', b''))
                                   or self._pms_cfg.get('user', '') + f".{self._pms_cfg.get('regio', '')}")
+            if not self._import_r_block(mail, refused, log_tag):
+                return 0
             BBS_LOG.info(log_tag + f"Import Mail: {format_number(mail.get('message_size', 0))} Bytes")
             BBS_LOG.info(log_tag + f"  From: {mail.get('sender', '')}")
             BBS_LOG.info(log_tag + f"  To  : {mail.get('receiver', '')} @ {mail.get('recipient_bbs', '')}")
@@ -1941,6 +1944,35 @@ class BBS:
             self._mail_import_report(taken, refused, not_queued)
         finally:
             self._note_import(taken, not_queued)
+
+    def _import_r_block(self, mail: dict, refused: list, log_tag: str) -> bool:
+        """ KOORDINATION>BBS-151 (1), bbs_forward.md 3.15: the R: block at the start of the text goes into the header
+            (the form of a received mail's header), cut from the text with one blank line after it. False (refused,
+            the reason in `refused`): the own box is in the block (a loop) or nothing is left of the text. """
+        from bbs.bbs_net_data import parse_r_line
+        moved, rest, found = r_block(mail.get('msg', b''))
+        what = f"{mail.get('receiver', '')} '{str(mail.get('subject', ''))[:30]}'"
+        own = str(self._pms_cfg.get('user', '') or '').upper().split('-')[0]
+        if own and any((parse_r_line(line) or ('',))[0] == own for line in found):
+            BBS_LOG.warning(log_tag + f"{what}: own BBS {own} in the R: lines (a loop), refused")
+            refused.append(f"{what}: own BBS in the R: lines")
+            return False
+        if found and not moved:
+            BBS_LOG.info(log_tag + f"{what}: {len(found)} R: line(s) beyond the limits "
+                                   f"({R_LINES_MAX} lines, {R_LINE_CHARS} characters, ASCII), left in the text")
+            return True
+        if not moved:
+            return True
+        if not rest.strip():
+            BBS_LOG.warning(log_tag + f"{what}: no text after the R: lines, refused")
+            refused.append(f"{what}: no text after the R: lines")
+            return False
+        mail['msg'] = rest
+        mail['message_size'] = len(rest)
+        mail['header'] = r_header(mail.get('subject', ''), moved, f"{mail.get('sender', '')}@{mail['sender_bbs']}",
+                                  f"{mail.get('receiver', '')}@{mail.get('recipient_bbs', '')}")
+        BBS_LOG.info(log_tag + f"{what}: {len(moved)} R: line(s) moved into the header")
+        return True
 
     def _note_import(self, taken, not_queued):
         """ R66 (gap audit): the last import that did something, for the settings tab (bbs.import_state) """
@@ -1990,6 +2022,9 @@ class BBS:
         if not msg_fm_db:
             BBS_LOG.error(log_tag + 'No msg_fm_db')
             return False
+        if msg_fm_db.get('header') and not msg_fm_db.get('path'):
+            # BBS-151 (3.15): an imported mail with a moved R: block - its lines are the path (path check)
+            msg_fm_db['path'] = header_r_lines(msg_fm_db['header'])
         new_msg = build_msg_header(msg_fm_db, self._own_bbs_address, (lambda _mid, fixed=bid: fixed) if bid else self._new_own_bid)
 
         bid     = new_msg.get('bid_mid', '')

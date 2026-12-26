@@ -1,6 +1,7 @@
 import hashlib
 import logging
 import os
+import re
 import time
 from collections import OrderedDict, namedtuple
 
@@ -212,6 +213,58 @@ def origin_bbs(text: bytes) -> str:
             break
         origin = hop[1]
     return origin if origin and not _bad_bbs(origin) else ''
+
+
+# KOORDINATION>BBS-151 (1), doc/protokolle/bbs_forward.md 3.15: the R: block at the start of the text goes into
+# the forward header. A block beyond a limit stays in the text as before.
+R_LINES_MAX = 50
+R_LINE_CHARS = 255
+_LINE_RE = re.compile(rb'([^\r\n]*)(\r\n|\r|\n|$)')
+
+
+def r_block(text: bytes):
+    """ -> (moved, rest, found): found = the R: lines at the very start of `text` (one after the other, as
+        origin_bbs reads them); moved = found within R_LINES_MAX / R_LINE_CHARS / ASCII, else []; rest = the text
+        after them and after ONE blank line right after them, byte for byte (the whole text if nothing moves). """
+    from bbs.bbs_net_data import parse_r_line
+    text = bytes(text or b'')
+    lines, pos = [], 0
+    for m in _LINE_RE.finditer(text):
+        if m.start() >= len(text) or parse_r_line(m.group(1)) is None:
+            break
+        lines.append(m.group(1))
+        pos = m.end()
+        if not m.group(2):
+            break
+    if not lines:
+        return [], text, []
+    ok = (len(lines) <= R_LINES_MAX
+          and all(len(line) <= R_LINE_CHARS and line.isascii() for line in lines))
+    if not ok:
+        return [], text, lines
+    blank = _LINE_RE.match(text, pos)
+    if blank and blank.group(2) and not blank.group(1):
+        pos = blank.end()
+    return lines, text[pos:], lines
+
+
+def r_header(subject: str, lines: list, from_addr: str, to_addr: str) -> bytes:
+    """ the header of an imported mail with an R: block, in the form of a received mail's header (3.15 step 3) """
+    crlf = b'\r\n'
+    return (str(subject).encode('UTF-8', 'ignore') + crlf + b''.join(line + crlf for line in lines) + crlf
+            + f'From: {from_addr}'.encode('ASCII', 'ignore') + crlf
+            + f'To: {to_addr}'.encode('ASCII', 'ignore') + crlf)
+
+
+def header_r_lines(header) -> list:
+    """ the R: lines of a stored header (bytes) as text, top first: the path of an imported mail with a moved R:
+        block (3.15, path check), for build_msg_header, which takes the path from 'path' only """
+    from bbs.bbs_net_data import parse_r_line
+    out = []
+    for line in bytes(header or b'').replace(b'\r\n', b'\r').replace(b'\n', b'\r').split(b'\r'):
+        if parse_r_line(line) is not None:
+            out.append(line.decode('ASCII', 'ignore'))
+    return out
 
 
 def _parse(import_data: bytes):

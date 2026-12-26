@@ -459,10 +459,11 @@ class SQL_Database(DBBase, ConnHistDBMixin, GuestbookDBMixin, BbsBidDBMixin, Bbs
                  "size, "
                  "subject, "
                  "msg, "
+                 "header, "
                  "time, "
                  "utctime, "
                  "type) "
-                 f"VALUES ({', '.join(['%s'] * 12)});")
+                 f"VALUES ({', '.join(['%s'] * 13)});")
         query_data = (
             msg_struc.get('sender', ''),
             msg_struc.get('sender_bbs', ''),
@@ -473,6 +474,7 @@ class SQL_Database(DBBase, ConnHistDBMixin, GuestbookDBMixin, BbsBidDBMixin, Bbs
             msg_struc.get('message_size', 0),
             msg_struc.get('subject', ''),
             msg_struc.get('msg', b''),
+            msg_struc.get('header') or None,    # BBS-151: the R: lines of an imported mail (bbs_forward.md 3.15)
             datetime.now().strftime(SQL_TIME_FORMAT),
             datetime.now(timezone.utc).strftime(SQL_TIME_FORMAT),
             msg_struc.get('message_type', ''),

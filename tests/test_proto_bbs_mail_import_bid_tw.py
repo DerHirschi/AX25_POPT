@@ -183,12 +183,14 @@ class OriginTest(Base):
         self.assertEqual(kind, 'user')
         return m
 
-    def test_lowest_r_line_is_sender_bbs_text_unchanged(self):
+    def test_lowest_r_line_is_sender_bbs_lines_moved(self):
         text = (b'R:261226/0100Z @:MD3BBS.#B.DEU.EU #:2 [B] $:X',
                 b'R:261225/2300Z @:MD2BBS.#HH.DEU.EU #:1 [A]', b'Hallo')
         m = self.sender_bbs(text)
         self.assertEqual(m['sender_bbs'], 'MD2BBS.#HH.DEU.EU')
-        self.assertEqual(m['msg'], b''.join(t + b'\r' for t in text), 'R: lines stay unchanged in the text')
+        # BBS-151 (KOORDINATION>BBS-152, bbs_forward.md 3.15): the R: lines go into the header, the rest stays
+        self.assertEqual(m['msg'], b'Hallo\r', 'R: lines moved out of the text')
+        self.assertIn(text[0] + b'\r\n' + text[1], bytes(m['header']))
 
     def test_no_r_line_own_box(self):
         self.assertEqual(self.sender_bbs((b'Hallo',))['sender_bbs'], self.OWN)

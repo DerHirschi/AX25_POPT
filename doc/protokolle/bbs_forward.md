@@ -732,8 +732,11 @@ Per partner, in `fwd_bbs_cfg[CALL]` (`bbs/bbs_fwd_window.py`, KOORDINATION>BBS-4
 
 ### 3.15 R: lines of an imported mail into the forward header (KOORDINATION>BBS-151, PRIO 98)
 
-Status: **spec, not built** (2026-12-26, for KOORDINATION; tests: DEV-Testwache). Replaces the "stay in the text"
-rule of `bbs_mail_import.md` 5. once built.
+Status: **built** (spec released by KOORDINATION>BBS-152, 2026-12-26; spec tests of DEV-Testwache
+`tests/test_proto_bbs_import_rlines_tw.py`, own tests `tests/test_bbs_import_rlines_r67.py`). Replaces the "stay in
+the text" rule of `bbs_mail_import.md` 5. Code: `bbs_mail_import.r_block`, `r_header`, `header_r_lines`,
+`R_LINES_MAX`, `R_LINE_CHARS`; `bbs_main._import_r_block`, `add_local_msg_to_fwd_by_id`; `db_main.bbs_insert_new_msg`
+(writes `header`).
 
 Today an imported mail keeps the `R:` lines at the start of its text. The forward puts our `R:` line, a blank line
 and `From:`/`To:` before it, so a partner sees only this box as path and the old `R:` lines as text. FBB moves
@@ -776,10 +779,11 @@ To: <receiver>@<BBS>
 Consequences:
 
 - **Path check:** the moved lines are the path of the mail. A partner whose call is in one of them does not get
-  the mail ("already on the R: path", 3.8 step 4), the same as for a received mail.
-- **Own box in the block:** the mail was here already (a loop). Question to KOORDINATION: (a) refuse it into
-  `.failed` with the reason "own BBS in the R: lines" (proposal), or (b) move the lines anyway and let the path
-  check work.
+  the mail ("already on the R: path", 3.8 step 4), the same as for a received mail. The out table has no path
+  column: when the mail is queued, the R: lines of its stored header are its path (`header_r_lines`).
+- **Own box in the block:** the mail was here already (a loop). Decision of KOORDINATION (BBS-152): the mail goes
+  into `.failed`, the reason "own BBS in the R: lines" is in the refused text of the PN, plus a BBS log line. This
+  holds for every line of the block, also for a block beyond the limits (it is a loop all the same).
 - **Times:** the lines are taken as they are; their dates are not checked and not changed. The message center
   shows the time of the out row (local), as for every own mail.
 - **Drafts:** a mail stored but not queued (`bbs_mail_import.md` 4.) keeps the header; sent again from the drafts
