@@ -26,6 +26,22 @@ VIEW_NEXT_Q, VIEW_FWD_Q, VIEW_CONN = 'next_q', 'fwd_q', 'conns'
 STAT_PARTNER, STAT_HIST = 'partner', 'history'
 
 
+START_WIDTH, START_HEIGHT = 1430, 420
+SCREEN_MARGIN = 40                  # px kept free beside the window at its start
+
+
+def start_geometry(screen_w, main_x, main_y) -> tuple:
+    """ (width, x, y) at the start: at most START_WIDTH, never wider than the screen less SCREEN_MARGIN, moved
+        left so it stays on the screen (at the main window's place where that fits) """
+    try:
+        screen_w = int(screen_w)
+    except (TypeError, ValueError):
+        screen_w = 0
+    width = min(START_WIDTH, screen_w - SCREEN_MARGIN) if screen_w > SCREEN_MARGIN else START_WIDTH
+    x = max(0, min(int(main_x or 0), screen_w - width)) if screen_w else int(main_x or 0)
+    return width, x, max(0, int(main_y or 0))
+
+
 def _base(call) -> str:
     """ MD2BBS-3 -> MD2BBS (the partner list knows the calls without SSID) """
     return str(call or '').split('-')[0].upper()
@@ -63,10 +79,10 @@ class BBS_fwd_Q(tk.Toplevel):
         self.title(self._getTabStr('fwd_list'))
         self.style = self._root_win.style
         # self.geometry("1250x700")
-        self.geometry(f"1430x"
-                      f"420+"
-                      f"{self._root_win.main_win.winfo_x()}+"
-                      f"{self._root_win.main_win.winfo_y()}")
+        # R66 (GUI-2>BBS-12): 1430 px wide stuck out 150 px on a 1280 screen; the content fits at 1280
+        width, x, y = start_geometry(self.winfo_screenwidth(), self._root_win.main_win.winfo_x(),
+                                     self._root_win.main_win.winfo_y())
+        self.geometry(f"{width}x{START_HEIGHT}+{x}+{y}")
         self.protocol("WM_DELETE_WINDOW", self._close)
         try:
             self.iconbitmap(bundled('favicon.ico'))

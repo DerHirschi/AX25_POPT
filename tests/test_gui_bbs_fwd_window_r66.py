@@ -50,6 +50,17 @@ class TestTexts(unittest.TestCase):
                 self.assertTrue(text and text != key, (key, lang))
 
 
+class TestStartSize(unittest.TestCase):
+    """ GUI-2>BBS-12: the window started 1430 px wide, 150 px past a 1280 screen """
+
+    def test_never_wider_than_the_screen(self):
+        from gui.bbs_gui.guiBBS_fwd_q import start_geometry
+        self.assertEqual(start_geometry(1280, 0, 0), (1240, 0, 0))
+        self.assertEqual(start_geometry(1920, 100, 50), (1430, 100, 50))
+        self.assertEqual(start_geometry(1536, 600, 10), (1430, 106, 10))     # moved left to stay on the screen
+        self.assertEqual(start_geometry(None, 5, -3), (1430, 5, 0))          # no screen size: as before
+
+
 class FakeManager:
     def __init__(self, win=None, audit=None):
         self.opened = []
@@ -150,6 +161,14 @@ class TestWindow(unittest.TestCase):
         for child in widget.winfo_children():
             yield child
             yield from TestWindow.walk(child)
+
+    def test_starts_inside_a_1280_screen(self):
+        from gui.bbs_gui.guiBBS_fwd_q import BBS_fwd_Q
+        with mock.patch.object(BBS_fwd_Q, 'winfo_screenwidth', return_value=1280):
+            win = BBS_fwd_Q(self.root_win)
+        self.addCleanup(win.destroy)
+        win.update_idletasks()
+        self.assertTrue(win.geometry().startswith('1240x420'), win.geometry())
 
     def test_three_tabs_no_sub_tabs(self):
         win = self.build()
