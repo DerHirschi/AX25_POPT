@@ -83,6 +83,16 @@ class TestModel(unittest.TestCase):
         self.assertEqual(new[GUI_AREA]['host'], '192.0.2.10')
         self.assertEqual(rm.start_hint(self.form), ('up', 'rgui_hint_tls'))
 
+    def test_network_hint_says_anyone_can_connect(self):
+        """ SECURITY>GUI-31 KANN: allowed_hosts only lists host names - on the network anyone can connect, login and
+        throttle protect it; the tooltip of allowed_hosts says it does not decide who connects """
+        from fnc.str_fnc import get_strTab
+        self.form.update(enabled=True, host='192.0.2.10', tls_cert='/x/cert.pem', tls_key='/x/key.pem')
+        _tag, key = rm.start_hint(self.form)
+        self.assertIn('Bremse', get_strTab(key, 0))
+        self.assertIn('throttle', get_strTab(key, 1))
+        self.assertIn('who may connect', get_strTab('rgui_tip_hosts', 1))
+
     def test_off_with_a_network_address_is_no_error(self):
         self.form.update(enabled=False, host='192.0.2.10')
         _new, errors = rm.collect(self.cfg, self.form)

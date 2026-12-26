@@ -337,8 +337,10 @@ _DE_EN = {
         '127.0.0.1: nur dieser Rechner. Jede andere Adresse braucht TLS-Zertifikat und -Schlüssel.',
         '127.0.0.1: this computer only. Any other address needs a TLS certificate and key.'),
     'rgui_tip_hosts': (
-        'Mit Komma getrennt; leer: nur die Adresse oben.',
-        'Separated by commas; empty: only the address above.'),
+        'Host-Namen, unter denen die Station erreichbar ist (zusätzlich zur Adresse oben), mit Komma '
+        'getrennt. Sie legen nicht fest, wer sich verbinden darf.',
+        'Host names the station is reached by (in addition to the address above), separated by commas. '
+        'They do not decide who may connect.'),
     'rgui_tip_tls': (
         'Pfad zur Datei (PEM). Die Schlüsseldatei darf für andere nicht lesbar sein.',
         'Path to the file (PEM). The key file must not be readable by others.'),
@@ -358,8 +360,8 @@ _DE_EN = {
         'Nur dieser Rechner.',
         'This computer only.'),
     'rgui_hint_tls': (
-        'Im Netz, mit TLS.',
-        'On the network, with TLS.'),
+        'Im Netz, mit TLS. Jeder dort kann sich verbinden: es schützen Anmeldung und Bremse.',
+        'On the network, with TLS. Anyone there can connect: login and throttle protect it.'),
     'rgui_hint_needs_tls': (
         'Diese Adresse braucht TLS-Zertifikat und -Schlüssel, sonst startet der Zugang nicht.',
         'This address needs a TLS certificate and key, else the access does not start.'),
@@ -2438,15 +2440,21 @@ _TR_MON = {
         '127.0.0.1: лише цей комп’ютер. Інша адреса потребує сертифіката й ключа TLS.',
         '127.0.0.1: solo este ordenador. Otra dirección necesita certificado y clave TLS.'),
     'rgui_tip_hosts': (
-        'Gescheiden door komma’s; leeg: alleen het adres hierboven.',
-        'Séparés par des virgules ; vide : seulement l’adresse ci-dessus.',
-        'Oddělená čárkou; prázdné: jen adresa výše.',
-        'Oddzielone przecinkami; puste: tylko adres powyżej.',
-        'Separados por vírgulas; vazio: só o endereço acima.',
-        'Separati da virgole; vuoto: solo l’indirizzo sopra.',
-        'Через запятую; пусто: только адрес выше.',
-        'Через кому; порожньо: лише адреса вище.',
-        'Separados por comas; vacío: solo la dirección de arriba.'),
+        'Hostnamen waarmee het station bereikt wordt (naast het adres hierboven), gescheiden door '
+        'komma’s. Ze bepalen niet wie mag verbinden.',
+        'Noms d’hôte de la station (en plus de l’adresse ci-dessus), séparés par des virgules. Ils ne '
+        'décident pas qui peut se connecter.',
+        'Jména hostitele stanice (navíc k adrese výše), oddělená čárkou. Neurčují, kdo se smí připojit.',
+        'Nazwy hosta stacji (oprócz adresu powyżej), oddzielone przecinkami. Nie decydują, kto może się '
+        'połączyć.',
+        'Nomes de host da estação (além do endereço acima), separados por vírgulas. Não decidem quem se '
+        'pode ligar.',
+        'Nomi host della stazione (oltre all’indirizzo sopra), separati da virgole. Non decidono chi '
+        'può collegarsi.',
+        'Имена хоста станции (кроме адреса выше), через запятую. Они не решают, кто может подключиться.',
+        'Імена хоста станції (крім адреси вище), через кому. Вони не вирішують, хто може під’єднатися.',
+        'Nombres de host de la estación (además de la dirección de arriba), separados por comas. No '
+        'deciden quién puede conectarse.'),
     'rgui_tip_tls': (
         'Pad naar het bestand (PEM). Het sleutelbestand mag niet leesbaar zijn voor anderen.',
         'Chemin du fichier (PEM). Le fichier de clé ne doit pas être lisible par les autres.',
@@ -2508,15 +2516,15 @@ _TR_MON = {
         'Лише цей комп’ютер.',
         'Solo este ordenador.'),
     'rgui_hint_tls': (
-        'In het netwerk, met TLS.',
-        'Sur le réseau, avec TLS.',
-        'V síti, s TLS.',
-        'W sieci, z TLS.',
-        'Na rede, com TLS.',
-        'In rete, con TLS.',
-        'В сети, с TLS.',
-        'У мережі, з TLS.',
-        'En la red, con TLS.'),
+        'In het netwerk, met TLS. Iedereen daar kan verbinden: login en rem beschermen.',
+        'Sur le réseau, avec TLS. Tout le monde peut s’y connecter : connexion et frein protègent.',
+        'V síti, s TLS. Připojit se může kdokoli: chrání přihlášení a brzda.',
+        'W sieci, z TLS. Każdy tam może się połączyć: chronią logowanie i hamulec.',
+        'Na rede, com TLS. Qualquer um pode ligar-se: protegem o login e o travão.',
+        'In rete, con TLS. Chiunque può collegarsi: proteggono login e freno.',
+        'В сети, с TLS. Подключиться может любой: защищают вход и тормоз.',
+        'У мережі, з TLS. Під’єднатися може будь-хто: захищають вхід і гальмо.',
+        'En la red, con TLS. Cualquiera puede conectarse: protegen el login y el freno.'),
     'rgui_hint_needs_tls': (
         'Dit adres heeft TLS-certificaat en -sleutel nodig, anders start de toegang niet.',
         'Cette adresse exige certificat et clé TLS, sinon l’accès ne démarre pas.',
