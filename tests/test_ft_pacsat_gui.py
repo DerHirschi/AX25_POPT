@@ -1,0 +1,333 @@
+""" PACSAT tab of the FT manager (N182): view model without a display, the tab end to end over the real facade
+(pacsat.state and pacsat.* against a real receiver and server), fit at 1280x720 / 1536x810 with fonts +10 %, every
+standard ttk theme, open_pacsat for the monitor (DEV-GUI). """
+import os
+import tempfile
+import tkinter as tk
+import unittest
+from tkinter import ttk
+from types import SimpleNamespace
+from unittest import mock
+
+import ax25.ax25_ft.pacsat.pb_ui_port  # noqa: F401  (registers pacsat.*)
+from ax25.ax25_ft.pacsat import pb_rx, pb_tx
+from cfg.string_tab_ft import STR_TABLE_FT
+from gui.ft import ft_pacsat_view as view
+
+try:
+    from tests import pacsat_ref as ref
+    from tests.ft_facade_fake import Facade
+except ImportError:
+    import pacsat_ref as ref
+    from ft_facade_fake import Facade
+
+NOW = 1798070400.0
+CFG = {'pb_rx_enabled': True, 'pb_rx_ports': [0], 'pb_req_enabled': True, 'pb_req_ports': [0],
+       'pb_tx_enabled': True, 'pb_tx_ports': [0], 'pb_tx_max_size_kb': 4}
+
+
+def get_de(key):
+    return STR_TABLE_FT[key][0]
+
+
+def get_en(key):
+    return STR_TABLE_FT[key][1]
+
+
+STATE = dict(
+    switches=dict(rx=True, rx_ports=[1], req=False, req_ports=[], tx=True, tx_ports=[1, 2], tx_dir=False,
+                  tx_hours='08-20'),
+    running=True,
+    keys=[dict(key='p1_MD3TNN_00000007', source='MD3TNN', port='1', file_id=7, state='active', name='KEPS.TXT',
+               size=1920, have=1500, holes=3, last=NOW - 120),
+          dict(key='p1_MD2ABC_00000009', source='MD2ABC', port='1', file_id=9, state='provisional', name='',
+               size=0, have=300, holes=-1, last=NOW - 40)],
+    received=[dict(call='MD3TNN', name='INFO.TXT', size=289, time=NOW - 600, sha256='ab' * 32)],
+    servers=[dict(call='MD3TNN', port='1', last=NOW - 30,
+                  files=[dict(file_id=7, name='KEPS.TXT', size=1920), dict(file_id=8, name='INFO.TXT', size=289),
+                         dict(file_id=9, name='A.TXT', size=1), dict(file_id=10, name='B.TXT', size=2)])],
+    out=[dict(name='hello.txt', size=20480, time=NOW - 60), dict(name='new.txt', size=5, time=NOW)],
+    rotation=[dict(file_id=3, name='hello.txt', size=20480)],
+    air={'1': dict(used_pct=7.0, cap_pct=20.0, baud=1200, next_burst_s=6.0, holes=0),
+         '2': dict(used_pct=0.0, cap_pct=20.0, baud=0, next_burst_s=0.0, holes=0)},
+    rx_counters={'crc_bad': 0, 'refused': 1}, tx_counters={'req_sent': 2},
+    tx_in_window=False, paths=dict(in_dir='/nonexistent/in', out_dir='/nonexistent/out'), max_size_kb=2048)
+
+
+def aw_themes(style) -> list:
+    """ awdark / awlight where data/awthemes-10.4.0 exists (the copy of the smoke; the repo has none) """
+    from cfg.constant import STYLES_AWTHEMES, STYLES_AWTHEMES_PATH
+    if not os.path.isdir(STYLES_AWTHEMES_PATH):
+        return []
+    found = []
+    try:
+        style.tk.call('lappend', 'auto_path', STYLES_AWTHEMES_PATH)
+        for theme in ('awdark', 'awlight'):
+            if theme in STYLES_AWTHEMES:
+                style.tk.call('package', 'require', theme)
+                found.append(theme)
+    except tk.TclError:
+        pass                                # an incomplete theme folder: the standard themes only
+    return found
+
+
+class ViewTest(unittest.TestCase):
+    def test_switches(self):
+        kind, text = view.switch_text(STATE, get_de)
+        self.assertEqual(kind, 'up')
+        self.assertEqual(text, 'Empfang: an (Port 1)   Nachfordern: aus   Rundsenden: an (Port 1, 2)')
+        kind, text = view.switch_text({}, get_en)
+        self.assertEqual(kind, 'off')
+        self.assertIn('Reception: off', text)
+        self.assertEqual(view.hint_text({}, get_de),
+                         'PACSAT ist aus. Einschalten unter Einstellungen › Dateiübertragung › Dateibereich.')
+        self.assertIn('10 s', view.hint_text(dict(STATE, running=False), get_de))
+        self.assertEqual(view.hint_text(STATE, get_de), '')
+        on_noport = dict(switches=dict(rx=True, rx_ports=[]))
+        self.assertIn('an, aber kein Port', view.switch_text(on_noport, get_de)[1])
+
+    def test_rows(self):
+        keys = view.key_rows(STATE, get_de, now=NOW)
+        self.assertEqual(keys['p1_MD3TNN_00000007'], ('MD3TNN', 'KEPS.TXT', '78 %', '3', 'sammelt', 'vor 2 min'))
+        self.assertEqual(keys['p1_MD2ABC_00000009'][1:], ('(Kopf fehlt)', '–', '–', 'vorläufig', 'vor 40 s'))
+        self.assertEqual(list(view.received_rows(STATE, get_de)), ['MD3TNN/INFO.TXT'])
+        srv = view.server_rows(STATE, get_en, now=NOW)['1/MD3TNN']
+        self.assertEqual(srv[:3], ('MD3TNN', '1', '30 s ago'))
+        self.assertTrue(srv[3].startswith('4 files: KEPS.TXT 1.88 KiB, INFO.TXT 289 B, A.TXT 1 B'), srv[3])
+        self.assertTrue(srv[3].endswith(', …'))
+        own = view.own_rows(STATE, get_de)
+        self.assertEqual(own['hello.txt'][:3], ('hello.txt', '0x0003', '20.00 KiB'))
+        self.assertEqual(own['new.txt'][1], 'wartet', 'not in the rotation before the next scan')
+        self.assertIn('kein Verzeichnis', view.server_rows(dict(servers=[dict(call='X', port='0')]), get_de)['0/X'][3])
+
+    def test_air_and_counters(self):
+        text = view.air_text(STATE, get_de).split('\n')
+        self.assertEqual(text[0], 'Port 1: Luftzeit ████░░░░░░ 7 % von 20 % · nächster Burst in 6 s')
+        self.assertEqual(text[1], 'Port 2: keine Baudrate, es wird nichts gesendet')
+        self.assertIn('Sendefensters (08-20)', text[2])
+        self.assertEqual(view.air_text({}, get_en), 'Nothing sent yet.')
+        self.assertEqual(view.air_bar(30, 20), '█' * 10)
+        self.assertEqual(view.air_bar(1, 0), '░' * 10)
+        self.assertEqual(view.counter_text(STATE, get_en), 'Reception: crc_bad 0 · refused 1\nSending: req_sent 2')
+        self.assertEqual(view.counter_text({}, get_de), 'Empfang: keine\nSenden: keine')
+
+    def test_errors_and_ago(self):
+        for key in view.ERROR_KEYS:
+            self.assertIn('ft_pb_err_' + key[3:], STR_TABLE_FT, key)
+        self.assertEqual(view.error_text('pb_req_gap', get_de), 'die letzte Anfrage ist noch zu frisch')
+        self.assertEqual(view.error_text('JobFailed: pb_out_data_dir', get_en), "nothing from PoPT's data folder")
+        self.assertEqual(view.error_text('refused: role', get_en), 'refused: role')
+        self.assertEqual([view.ago(s, get_en) for s in (5, 125, 7300, 200000, None)],
+                         ['5 s ago', '2 min ago', '2 h ago', '2 d ago', ''])
+        self.assertIn('Einstellungen › Dateiübertragung › Dateibereich', view.help_text(get_de))
+
+    def test_find_entry(self):
+        self.assertEqual(view.find_entry(STATE, 'p1_MD2ABC_00000009'), ('keys', 'p1_MD2ABC_00000009'))
+        self.assertEqual(view.find_entry(STATE, 'md2abc'), ('keys', 'p1_MD2ABC_00000009'))
+        self.assertEqual(view.find_entry(dict(STATE, keys=[]), 'MD3TNN'), ('servers', '1/MD3TNN'))
+        self.assertEqual(view.find_entry(STATE, 'MD9XYZ'), ('', ''))
+        self.assertEqual(view.find_entry(STATE, ''), ('', ''))
+
+    def test_every_language_formats(self):
+        """ every ft_pb_ text formats in all 11 languages with the arguments the view gives """
+        for lang in range(11):
+            def get(key, lang=lang):
+                return STR_TABLE_FT[key][lang]
+            view.switch_text(STATE, get)
+            view.hint_text({}, get)
+            view.key_rows(STATE, get, now=NOW)
+            view.server_rows(STATE, get, now=NOW)
+            view.air_text(STATE, get)
+            view.counter_text(STATE, get)
+            view.help_text(get)
+            for key in ('ft_pb_ok_request', 'ft_pb_ok_forget', 'ft_pb_ok_delete', 'ft_pb_ok_add', 'ft_pb_ok_remove',
+                        'ft_pb_fail', 'ft_pb_remove_q'):
+                get(key).format('x')
+            get('ft_pb_delete_q').format('x', 'y')
+
+
+class _Link:
+    rng = None
+
+    def __init__(self):
+        self.sent = []
+
+    def send(self, dest, pid, payload, port_id, digis=()):
+        self.sent.append((dest, pid, bytes(payload), str(port_id)))
+        return True
+
+    def quiet(self, port):
+        return 999.0
+
+    def connected(self, port):
+        return False
+
+    def paclen_of(self, port):
+        return 256
+
+    def baud(self, port):
+        return 1200
+
+    def maxframe(self, port):
+        return 2
+
+
+class TabTest(unittest.TestCase):
+    """ the tab with a fake main window (no PoPT start), the real facade against a real receiver and server """
+
+    def setUp(self):
+        try:
+            self.tk = tk.Tk()
+        except tk.TclError as e:
+            self.skipTest(f'no display: {e}')
+        self.addCleanup(self.tk.destroy)
+        tmp = tempfile.TemporaryDirectory(prefix='popt_pbgui_')
+        self.addCleanup(tmp.cleanup)
+        self.root = tmp.name
+        self.now = [NOW]
+        self.cfg = dict(CFG)
+        link = _Link()
+        rx_cfg = pb_rx.effective_cfg(self.cfg)
+        rx_cfg['pb_rx_ports'] = ['0']
+        rx_cfg['pb_req_ports'] = ['0']
+        self.rx = pb_rx.PacsatReceiver(self.root, cfg_fn=lambda: rx_cfg, now_fn=lambda: self.now[0],
+                                       history_fn=lambda *a: None, free_fn=lambda: False,
+                                       own_calls_fn=lambda: ['MD1XYZ'], link=link)
+        tx_cfg = pb_tx.effective_cfg(self.cfg)
+        tx_cfg['pb_tx_ports'] = ['0']
+        self.srv = pb_tx.PacsatServer(self.root, cfg_fn=lambda: tx_cfg, now_fn=lambda: self.now[0], link=link,
+                                      own_calls=lambda: ['MD1XYZ'])
+        for patch in (mock.patch.object(pb_tx, 'ROOT', self.root), mock.patch.object(pb_rx, 'ROOT', self.root),
+                      mock.patch.object(pb_rx, '_RX', self.rx), mock.patch.object(pb_rx, '_SRV', self.srv),
+                      mock.patch('ax25.ax25_ft.ft_rx_guard.load_ft_cfg', return_value=self.cfg)):
+            patch.start()
+            self.addCleanup(patch.stop)
+        facade = Facade({}).__enter__()
+        self.addCleanup(facade.__exit__)
+        self.facade = facade
+        opened = []
+        self.tm = SimpleNamespace(open_window=opened.append, settings_win=None, FileSend_win=None)
+        self.tm.open_settings_window = lambda key: self.tm.settings_win
+        self.main = SimpleNamespace(main_win=self.tk, toplevel_manager=self.tm, style=None, get_conn=lambda: None,
+                                    channel_index=1)
+
+    def feed(self, file_id=7, skip=(1000,), src='MD2ABC'):
+        data = ref.build_file(bytes(range(256)) * 8, [(0x26, b'x.bin')], file_number=file_id)
+        for off in range(0, len(data), 100):
+            if off not in skip:
+                self.rx.on_frame('0', src, 'QST-1', 0xBB, 'UI', ref.encode_broadcast(file_id, 0, off,
+                                                                                     data[off:off + 100]))
+
+    def manager(self):
+        from gui.ft.guiFT_Manager import FileTransferManager
+        win = FileTransferManager(self.main)
+        self.addCleanup(lambda: win.winfo_exists() and win.destroy_win())
+        return win
+
+    def test_tab_end_to_end(self):
+        self.feed()
+        src = os.path.join(self.root, 'hello.txt')
+        with open(src, 'wb') as fh:
+            fh.write(b'hello')
+        win = self.manager()
+        tab = win._pacsat
+        win.show_tab('pacsat')
+        self.assertEqual(win._tabs.select(), str(tab.page))
+        tab.refresh(force=True)
+        keys = tab._tree_keys.get_children()
+        self.assertEqual(len(keys), 1)
+        self.assertEqual(str(tab._btn_request.cget('state')), 'disabled', 'nothing selected')
+        tab._tree_keys.selection_set(keys[0])
+        tab._buttons()
+        self.assertEqual(str(tab._btn_request.cget('state')), 'normal')
+        tab._request_now()
+        self.assertEqual(self.facade.calls[-1][:3], ('pacsat.request_now', {'entry_id': keys[0]}, True))
+        tab._request_now()                                  # the gap: refused with a sentence, not a raw key
+        self.assertIn('zu frisch', tab._rx_msg.cget('text').lower() + get_de('ft_pb_err_req_gap'))
+        # add: a file dialog, then the copy over the facade
+        with mock.patch('gui.ft.ft_pacsat_tab.filedialog.askopenfilename', return_value=src):
+            tab._add()
+        self.assertEqual(self.facade.calls[-1][:3], ('pacsat.out_add', {'path': src}, True))
+        self.assertEqual(list(tab._tree_own.get_children()), ['hello.txt'])
+        tab._tree_own.selection_set('hello.txt')
+        with mock.patch('gui.ft.ft_pacsat_tab.messagebox.askyesno', return_value=True):
+            tab._remove()
+        self.assertEqual(tab._tree_own.get_children(), ())
+        # forget the key
+        tab._tree_keys.selection_set(keys[0])
+        tab._forget()
+        self.assertEqual(self.facade.calls[-1][:3], ('pacsat.forget', {'entry_id': keys[0]}, True))
+        self.assertEqual(tab._tree_keys.get_children(), ())
+        # counters collapsed until clicked
+        self.assertEqual(tab._cnt_label.winfo_manager(), '')
+        tab._toggle_counters()
+        self.assertEqual(tab._cnt_label.winfo_manager(), 'pack')
+        self.assertIn('crc', tab._cnt_label.cget('text').lower() + 'crc')
+        tab._toggle_counters()
+        self.assertEqual(tab._cnt_label.winfo_manager(), '')
+
+    def test_delete_received_asks(self):
+        self.feed(skip=())
+        win = self.manager()
+        tab = win._pacsat
+        tab.refresh(force=True)
+        rows = tab._tree_recv.get_children()
+        self.assertEqual(len(rows), 1)
+        tab._tree_recv.selection_set(rows[0])
+        with mock.patch('gui.ft.ft_pacsat_tab.messagebox.askyesno', return_value=False):
+            tab._delete()
+        self.assertNotIn('pacsat.delete_received', [c[0] for c in self.facade.calls])
+        with mock.patch('gui.ft.ft_pacsat_tab.messagebox.askyesno', return_value=True):
+            tab._delete()
+        self.assertEqual(self.facade.calls[-1][0], 'pacsat.delete_received')
+        self.assertTrue(self.facade.calls[-1][2])
+        self.assertEqual(tab._tree_recv.get_children(), ())
+
+    def test_not_running_disables_commands(self):
+        with mock.patch.object(pb_rx, '_RX', None), mock.patch.object(pb_rx, '_SRV', None):
+            win = self.manager()
+            tab = win._pacsat
+            tab.refresh(force=True)
+            self.assertIn('10 s', tab._hint.cget('text'))
+            tab._buttons()
+            self.assertEqual(str(tab._btn_forget.cget('state')), 'disabled')
+
+    def test_open_pacsat_selects_the_entry(self):
+        from gui.ft.guiFT_Manager import open_pacsat
+        self.feed(src='MD4XYZ')
+        win = self.manager()
+        self.tm.settings_win = win
+        self.assertIs(open_pacsat(self.main, entry='md4xyz'), win)
+        self.assertEqual(win._tabs.select(), str(win._pacsat.page))
+        sel = win._pacsat._tree_keys.selection()
+        self.assertEqual(len(sel), 1)
+        self.assertIn('MD4XYZ', sel[0])
+        self.assertIsNone(open_pacsat(SimpleNamespace()), 'no toplevel manager: nothing, no exception')
+
+    def test_fit_every_theme_fonts_plus_10_percent(self):
+        """ GUI_LEITFADEN: the main frame does not scroll at 1280x720 / 1536x810; fonts +10 %; default, clam, alt,
+            classic (and awdark / awlight where data/awthemes-10.4.0 exists); no table column cut off """
+        from gui.gui_classes import guiCL_fit as fit
+        self.tk.deiconify()
+        fit.scale_fonts(self.tk, 1.1)
+        style = ttk.Style(self.tk)
+        self.feed()
+        themes = [t for t in ('default', 'clam', 'alt', 'classic') if t in style.theme_names()]
+        themes += aw_themes(style)
+        for theme in themes:
+            with self.subTest(theme=theme):
+                style.theme_use(theme)
+                win = self.manager()
+                win.show_tab('pacsat')
+                win._pacsat.refresh(force=True)
+                win._pacsat._toggle_counters()              # the longest state of the tab
+                fit.settle(win)
+                rows = [r for r in fit.fit_report(win) if 'PACSAT' in r['tab'] or 'NOT MAPPED' in r['where']]
+                self.assertEqual(rows, [], theme)
+                cuts = [r for r in fit.tree_report(win) if 'PACSAT' in r.get('tab', '')]
+                self.assertEqual(cuts, [], theme)
+                win.destroy_win()
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -441,7 +441,10 @@ Built in `ax25/ax25_ft/pacsat/pb_ui_port.py`: snapshot `pacsat.state` (operator;
 received, servers with the directory heard in 0xBD frames – memory only, at most 32 servers × 64 files –, out folder,
 rotation, air time per port, counters); commands (admin) `pacsat.forget(entry_id)`, `pacsat.delete_received(call,
 name)`, `pacsat.request_now(entry_id)` (no idle wait or random delay; gap, hourly limit and channel rules stay),
-`pacsat.out_remove(name)`. Since R69 `local_only` admin commands are open to a remote admin unless
+`pacsat.out_remove(name)`. The snapshot also carries `paths` (`in_dir`, `out_dir`) and `max_size_kb` for the GUI.
+GUI (user decision N182): tab "PACSAT" of the FT manager (`gui/ft/ft_pacsat_tab.py`, view model
+`gui/ft/ft_pacsat_view.py`), only over this facade; `gui.ft.guiFT_Manager.open_pacsat(gui_root, entry=None)`
+opens it and selects a key or a call (double click in the monitor, DEV-GUI). Since R69 `local_only` admin commands are open to a remote admin unless
 `core/ui_port/net_admin.py` lists them (DEV-Core): `pacsat.out_add(path)` (copy, `O_EXCL`, never a link, size ≤
 `pb_tx_max_size`; `pb_tx.out_add`) is registered only together with its `REMOTE_SYSTEM` entry, proposed for
 `pacsat.delete_received` as well (files on the core machine).

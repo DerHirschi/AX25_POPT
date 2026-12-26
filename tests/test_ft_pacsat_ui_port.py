@@ -121,6 +121,10 @@ class TestPacsatUiPort(unittest.TestCase):
             st = self.state()
         self.assertFalse(st['running'])
         self.assertEqual((st['keys'], st['rotation']), ([], []))
+        # the folders for 'open folder' of the GUI tab (N182) and the size limit of 'add file'
+        self.assertEqual(st['paths']['out_dir'], os.path.abspath(os.path.join(self.root, 'out')))
+        self.assertTrue(st['paths']['in_dir'].endswith(os.path.join('ft_pacsat', 'in')))
+        self.assertEqual(st['max_size_kb'], 4)
         with mock.patch.object(pb_rx, '_RX', None):
             with self.assertRaises(JobFailed):
                 self.call('pacsat.forget', entry_id='p0_MD2ABC_00000007')

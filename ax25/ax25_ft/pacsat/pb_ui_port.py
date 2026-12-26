@@ -9,7 +9,7 @@ stay open to a remote admin. viewer and operator from the network get none. The 
 switches and the out folder only and the commands that need them fail with 'pb_not_running'.
 
   pacsat.state            snapshot (operator): switches, keys in work, received files, heard servers, the server's
-                          rotation and air time per port, counters
+                          rotation and air time per port, counters, the two folders and pb_tx_max_size_kb
   pacsat.forget           (admin, entry_id = the key) a key in work or a refused key is dropped
   pacsat.delete_received  (admin) a received file by call and name from the index (never a free path)
   pacsat.request_now      (admin) a hole request for a key now, still under the limits and the channel rules
@@ -44,6 +44,13 @@ def _ports(value) -> list:
     return [int(p) for p in value or () if isinstance(p, int) and not isinstance(p, bool)]
 
 
+def _paths() -> dict:
+    """ the quarantine and the out folder of this PoPT ('open folder' of a local GUI; the snapshot is local_only) """
+    import os
+    from ax25.ax25_ft.pacsat import pb_rx, pb_tx
+    return dict(in_dir=os.path.abspath(os.path.join(pb_rx.ROOT, 'in')), out_dir=os.path.abspath(pb_tx.out_dir()))
+
+
 def _text(value, size: int, what: str) -> str:
     if not isinstance(value, str) or not value or len(value) > size or '\x00' in value:
         raise ValueError(f'{what}: 1..{size} characters')
@@ -60,7 +67,8 @@ def _state(core):
                              tx=bool(cfg.get('pb_tx_enabled')), tx_ports=_ports(cfg.get('pb_tx_ports')),
                              tx_dir=bool(cfg.get('pb_tx_dir')), tx_hours=str(cfg.get('pb_tx_hours') or '')),
                running=_rx() is not None, keys=[], received=[], servers=[], rx_counters={},
-               out=pb_tx.out_files(), rotation=[], air={}, tx_counters={}, tx_in_window=True)
+               out=pb_tx.out_files(), rotation=[], air={}, tx_counters={}, tx_in_window=True,
+               paths=_paths(), max_size_kb=int(cfg.get('pb_tx_max_size_kb') or 0))
     rx = _rx()
     if rx is not None:
         snap = rx.snapshot()
