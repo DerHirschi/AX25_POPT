@@ -47,19 +47,18 @@ def open_route_audit(main_gui):
     return manager.open_window('route_audit') if manager is not None else None
 
 
-def open_settings_page(main_gui, win_key: str, tab: str) -> bool:
-    """ a settings window on one page (as the FT manager and the web icon do): open_settings_window returns no
-    window, so the page is shown in the open settings windows that have it. -> True if one showed it """
+def open_settings_page(main_gui, win_key: str, tab: str):
+    """ a settings window on one page -> the window that shows it, else None. open_settings_window returns the
+    window since R66 (633c12d3f); older managers returned None: then the open settings windows are asked """
     manager = getattr(main_gui, 'toplevel_manager', None)
     if manager is None:
-        return False
-    manager.open_settings_window(win_key)
-    shown = False
+        return None
+    win = manager.open_settings_window(win_key)
     try:
-        for win in manager.get_settings_windows():
-            show = getattr(win, 'show_tab', None)
+        for cand in ([win] if win is not None else []) + list(manager.get_settings_windows() or []):
+            show = getattr(cand, 'show_tab', None)
             if callable(show) and show(tab):
-                shown = True
+                return cand
     except Exception as ex:            # a window closing right now (TclError): the page is not shown
         logger.debug(f'Wizard: settings page {tab!r}: {ex!r}')
-    return shown
+    return None

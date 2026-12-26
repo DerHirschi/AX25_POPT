@@ -138,7 +138,7 @@ class TestOpeners(unittest.TestCase):
         other = mock.Mock()
         other.show_tab.return_value = False
         gui = self.manager_gui([other, aprs])
-        self.assertTrue(aprs_app.open_aprs_bulletins(gui))
+        self.assertIs(aprs_app.open_aprs_bulletins(gui), aprs)
         gui.toplevel_manager.open_settings_window.assert_called_once_with('aprs_sett')
         aprs.show_tab.assert_called_once_with('aprs_bln_tx_settings')
 
@@ -153,7 +153,7 @@ class TestOpeners(unittest.TestCase):
 
     def test_counter_check_no_window(self):
         from gui.wizard import aprs_app
-        self.assertFalse(aprs_app.open_aprs_bulletins(self.manager_gui([])))
+        self.assertIsNone(aprs_app.open_aprs_bulletins(self.manager_gui([])))
 
     def test_files_fix_pacsat(self):
         """ R66 gap 7: the fix opens Settings on the file transfer page; switches nothing """
@@ -161,7 +161,7 @@ class TestOpeners(unittest.TestCase):
         win = mock.Mock()
         win.show_tab.return_value = True
         gui = self.manager_gui([win])
-        self.assertTrue(center_app._open_assistant(gui, setup_check.FIX_FILES))
+        self.assertIs(center_app._open_assistant(gui, setup_check.FIX_FILES), win)
         gui.toplevel_manager.open_settings_window.assert_called_once_with('all_sett')
         win.show_tab.assert_called_once_with('ft_settings')
 
