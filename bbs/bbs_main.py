@@ -42,7 +42,7 @@ from bbs.bbs_fnc import generate_sid, spilt_regio, build_msg_header, get_pathlis
     join_fwd_header_text, guard_text_eom, split_fwd_message, crlf_lines
 from bbs.bbs_fwd_connection import BBSConnection
 from bbs.bbs_shutdown import BBSFwdShutdownStep, FWD_STOP_DEADLINE, FWD_STOP_GRACE
-from bbs.bbs_mail_import import take_mail_import
+from bbs.bbs_mail_import import take_mail_import, origin_bbs
 from bbs import bbs_mail_beacon as mail_beacon
 from bbs.bbs_passive_fwd import PassiveForward, heard_calls
 from bbs import bbs_submit as submit
@@ -1942,7 +1942,9 @@ class BBS:
                 refused.append(f"{mail.get('receiver', '')} '{mail.get('subject', '')[:30]}': BID {bid} known")
                 return 0
             mail['bid'] = bid
-            mail['sender_bbs'] = self._pms_cfg.get('user', '') + f".{self._pms_cfg.get('regio', '')}"
+            # Fund 4 (A): an R: line at the start of the text names the sender BBS; it stays in the text
+            mail['sender_bbs'] = (origin_bbs(mail.get('msg', b''))
+                                  or self._pms_cfg.get('user', '') + f".{self._pms_cfg.get('regio', '')}")
             BBS_LOG.info(log_tag + f"Import Mail: {format_number(mail.get('message_size', 0))} Bytes")
             BBS_LOG.info(log_tag + f"  From: {mail.get('sender', '')}")
             BBS_LOG.info(log_tag + f"  To  : {mail.get('receiver', '')} @ {mail.get('recipient_bbs', '')}")

@@ -72,5 +72,36 @@ class TestImportBid(unittest.TestCase):
         self.assertNotIn(b'\rNeu\r', body)
 
 
+class TestOriginBbs(unittest.TestCase):
+    """ Fund 4 (A): R: lines at the start of the text give the sender BBS (the lowest one); they stay in the text """
+
+    def test_lowest_r_line_at_the_start(self):
+        text = (b'R:261220/1010Z @:MD3BBS.#NI.DEU.EU #:12 $:A01MD3BBS\r'
+                b'R:261220/1000Z @:MD2BBS.#HH.DEU.EU #:7 $:A01MD2BBS\rHallo\r')
+        self.assertEqual(imp.origin_bbs(text), 'MD2BBS.#HH.DEU.EU')
+        for other in (b'\r' + text, b'Hallo\r' + text, b'R:261220/1000Z ohne Adresse\rx\r',
+                      b'R:261220/1000Z @:MD2BBS.#H?H #:7\rx\r', b''):
+            self.assertEqual(imp.origin_bbs(other), '', other)                # not at the start or bad: own box
+
+    def test_task_sets_it_and_keeps_the_line(self):
+        box = bbs_main.BBS.__new__(bbs_main.BBS)
+        box._logTag = 't: '
+        box._pms_cfg = {'user': 'MD1BBS', 'regio': '#TEST.DEU.EU'}
+        box.send_sysop_msg = mock.Mock()
+        box.add_local_msg_to_fwd_by_id = mock.Mock(return_value=True)
+        box.new_own_msg = mock.Mock(return_value=41)
+        r_line = b'R:261220/1000Z @:MD2BBS.#HH.DEU.EU #:7 $:A01MD2BBS'
+        with tempfile.TemporaryDirectory() as tmp:
+            name = os.path.join(tmp, 'import.poxt')
+            with open(name, 'wb') as f:
+                f.write(mail(b'SP MD6USR < MD5USR', b'Weiter').replace(b'Text', r_line + b'\rText')
+                        + mail(b'SP MD7USR < MD5USR', b'Eigen'))
+            with mock.patch.object(bbs_main, 'take_mail_import', lambda store: imp.take_mail_import(store, name)):
+                box._mail_import_task()
+        first, second = [c[0][0] for c in box.new_own_msg.call_args_list]
+        self.assertEqual(first['sender_bbs'], 'MD2BBS.#HH.DEU.EU')
+        self.assertTrue(first['msg'].startswith(r_line + b'\r'))
+        self.assertEqual(second['sender_bbs'], 'MD1BBS.#TEST.DEU.EU')
+
 if __name__ == '__main__':
     unittest.main()

@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | **built** (old format, L28 R42); format and error cases fixed in the R65 BBS hunt (KOORDINATION, 2026-12-26); the BID (5.) in R66, decision (a) of KOORDINATION; sender BBS from an R: line open |
+| Status | **built** (old format, L28 R42); format and error cases fixed in the R65 BBS hunt (KOORDINATION, 2026-12-26); the BID (5.) in R66, decision (a) of KOORDINATION; sender BBS from an R: line (A) R66 |
 | Owner | DEV-BBS |
 | Code | `bbs/bbs_mail_import.py` (file, parser; no Tk, no DB), `BBS._mail_import_task` in `bbs/bbs_main.py` (store, queue, sysop PN) |
 | Layer | a local file the sysop (or a program of the sysop) writes; never from the network |
@@ -22,6 +22,7 @@ eingereiht. Die Datei verschwindet erst, wenn **alle** Mails gespeichert sind:
 - Eine gespeicherte Mail lässt sich nicht einreihen: sie liegt bei den Entwürfen, die PN nennt ihre MID.
 - Eine `$BID` im Kopf bleibt erhalten, wenn sie gültig und hier unbekannt ist (danach gilt sie als bekannt).
   Eine bekannte oder ungültige BID: diese Mail kommt nach `.failed`, mit Grund in der PN.
+- Eine R:-Zeile ganz am Textanfang bestimmt die Absender-Box (die unterste); sie bleibt im Text.
 
 ## 1. File and run
 
@@ -69,7 +70,8 @@ Each mail is:
 Blank lines (only blanks) between mails are allowed. Nothing else may stand outside a mail.
 
 The box then sets, for every imported mail:
-- sender BBS: this box (`<user>.<regio>` of the BBS config); a `@<from_bbs>` of the head is checked but not used;
+- sender BBS: from an R: line at the start of the text (5.), else this box (`<user>.<regio>` of the BBS config);
+  a `@<from_bbs>` of the head is checked but not used;
 - the mail footer (`bbs_mail_fusszeile.md`, kind `user`); a footer block of another PoPT already in the text is
   replaced;
 - the BID of the head when valid and unknown, else a new own BID (5.);
@@ -130,9 +132,15 @@ Decision (a) of KOORDINATION (2026-12-26), built in R66:
 - Without `$<bid>`: a new own BID, as before.
 - A mail stored but not queued (4.) keeps its BID noted; sent again from the drafts it gets a new own BID.
 
-Sender BBS and `R:` lines: open (question to KOORDINATION 2026-12-26). The forward puts our R: line, a blank
-line and the From:/To:/X-Info block before the text, so an R: line at the start of the imported text is not
-next to ours. Until decided the sender BBS stays this box and an R: line is plain text.
+Sender BBS and `R:` lines (decision (A) of KOORDINATION, 2026-12-26):
+
+- R: lines at the very start of the text (the first text line, no blank line before; `bbs_net_data.parse_r_line`)
+  name the sender BBS: the address of the lowest of them (the box the mail came from), if it is a valid address
+  (2.). Else, and without such a line, the sender BBS is this box.
+- The R: lines stay in the text, unchanged. They are **not** moved into the forward header: the forward puts our
+  R: line, a blank line and the From:/To:/X-Info block before the text, so the partners see only this box as
+  path and the old R: lines as text (`From:` shows the sender BBS).
+- Moving them into the header (as FBB does) is an idea (KANN, KOORDINATION idea list), not built.
 
 ## 6. Not in the format
 

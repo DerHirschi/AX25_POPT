@@ -159,6 +159,20 @@ def _head(line: str):
     return msg, ''
 
 
+def origin_bbs(text: bytes) -> str:
+    """ R66 Fund 4 (A): the R: lines at the very start of the text (no blank line before them) -> the address of
+        the lowest one (the box the mail came from), upper case; '' without such a line or with a bad address.
+        The lines stay in the text (doc/protokolle/bbs_mail_import.md 5.) """
+    from bbs.bbs_net_data import parse_r_line
+    origin = ''
+    for line in bytes(text or b'').replace(b'\r\n', b'\r').replace(b'\n', b'\r').split(b'\r'):
+        hop = parse_r_line(line)
+        if hop is None:
+            break
+        origin = hop[1]
+    return origin if origin and not _bad_bbs(origin) else ''
+
+
 def _parse(import_data: bytes):
     """ -> (mails, error ''): every mail 'SP/SB' line, subject line, text, '/EX' line (doc/protokolle/
         bbs_mail_import.md). Each mail keeps its lines in '_raw'. Any error (a line outside a mail other than
