@@ -11,7 +11,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 from core.ui_port.client import UiClient
-from core.ui_port.clients import MAX_OPEN_QUERIES
+from core.ui_port.clients import MAX_OPEN_QUERIES, MAX_OPEN_QUERIES_BY_ORIGIN
 from core.ui_port.commands import CommandRefused
 from core.ui_port.events import RESULTS_WAITING_MAX, UiEvents
 from core.ui_port.streams import pack
@@ -36,7 +36,7 @@ class BoundClient(UiClient):
         self.busy_always = False
 
     def query(self, name, /, **args):
-        if self.busy_always or len(self.open) >= MAX_OPEN_QUERIES:
+        if self.busy_always or len(self.open) >= MAX_OPEN_QUERIES_BY_ORIGIN[self.origin]:
             self.refusals += 1
             raise CommandRefused(f'{name}: too many open queries')
         self.jobs += 1
@@ -123,11 +123,11 @@ class TestFiveFromTwoWindows(TaktCase):
 
     def test_width_follows_both_core_bounds(self):
         from gui.guiMain.slow_takt import KEEP_FOR_TK
-        self.assertEqual(self.col.slow_takt.width,
-                         max(1, min(MAX_OPEN_QUERIES - KEEP_FOR_TK, RESULTS_WAITING_MAX)))
         w = Window(self.gui)
         for n in range(5):
             self.ask(w, [], n=n)
+        self.assertEqual(self.col.slow_takt.width,      # the client is local: its origin's bound (S3.4c)
+                         max(1, min(MAX_OPEN_QUERIES_BY_ORIGIN['local'] - KEEP_FOR_TK, RESULTS_WAITING_MAX)))
         self.assertEqual(len(self.client.open), self.col.slow_takt.width)
 
     def test_a_full_beat_leaves_room_for_the_tk_thread(self):
@@ -135,14 +135,29 @@ class TestFiveFromTwoWindows(TaktCase):
         w = Window(self.gui)
         for n in range(5):
             self.ask(w, [], n=n)
-        self.assertGreaterEqual(MAX_OPEN_QUERIES - len(self.client.open), 1)
+        self.assertGreaterEqual(MAX_OPEN_QUERIES_BY_ORIGIN['local'] - len(self.client.open), 1)
+
+    def test_width_per_origin(self):
+        """ S3.4c bounds (local 4, net 2): a net client's beat sends one, a local one up to the result bound """
+        from gui.guiMain.slow_takt import KEEP_FOR_TK, SlowTakt, width
+        for origin, open_max in MAX_OPEN_QUERIES_BY_ORIGIN.items():
+            self.assertEqual(width(origin), max(1, min(open_max - KEEP_FOR_TK, RESULTS_WAITING_MAX)))
+            self.assertLess(width(origin), open_max)                    # one place stays for the Tk thread
+        self.assertEqual(width('net'), 1)
+        self.assertEqual(width('unknown'), width('net'))                # unknown: the smallest bound
+        takt = SlowTakt({})
+        self.assertEqual(takt.width, width('net'))                      # before the client is known
+        takt.size_for('local')
+        self.assertEqual(takt.width, width('local'))
 
     def test_without_the_beat_the_third_is_refused(self):
-        """ the finding of GUI-191: the old way gives the third query of the process nothing """
+        """ the finding of GUI-191: the old way gives the query beyond the core's bound nothing (the third before
+            S3.4c, now the fifth of a local client) """
         self.col.slow_takt = None
         got = []
-        results = [self.ask(Window(self.gui), got, n=n) for n in range(3)]
-        self.assertEqual(results[2], (0, 'test.slow_a: too many open queries'))
+        bound = MAX_OPEN_QUERIES_BY_ORIGIN['local']
+        results = [self.ask(Window(self.gui), got, n=n) for n in range(bound + 1)]
+        self.assertEqual(results[bound], (0, 'test.slow_a: too many open queries'))
 
 
 class TestRetries(TaktCase):

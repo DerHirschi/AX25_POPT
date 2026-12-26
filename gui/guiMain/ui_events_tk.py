@@ -134,6 +134,8 @@ class TkUiCollector:
             self.result_sub = None
             return False
         self._result_client = client
+        if self.slow_takt is not None:
+            self.slow_takt.size_for(str(getattr(client, 'origin', '') or ''))
         return True
 
     def _drop_results(self):
