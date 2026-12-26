@@ -280,7 +280,7 @@ answer 2 does not meet the partner's full brake (NAK `rate`). Without a complete
   DEV-PRP's `prp_wire_len`; KOORDINATION 2026-12-25). There is no fixed limit for escapes;
 - per record each field code counts once, a second one is skipped; a line with more than 32 TAB parts is broken;
 - per partner at most one full sync per hour (the deliverer refuses a second full answer within
-  `SERVE_FULL_EVERY_S` = 3600 s, `UserDB/sync/session.py`, NAK `rate`); a full fetch that fails (NAK, timeout, link down, send error) does
+  `SERVE_FULL_EVERY_S` = 3600 s, `UserDB/sync/session.py`, NAK `rate`); a full fetch that fails (NAK, timeout, link down, send error; also when complete answers of it stay as a preview, F5) does
   not count, nor a full answer that could not be sent. The deliverer keeps its brake in its state file
   (`served_full`), so it outlives a restart; a full answer that was sent but lost on the radio path counts there,
   the fetcher waits up to 1 h. The deliverer's signed `NAK why=rate` carries `w=<seconds>` until the next full

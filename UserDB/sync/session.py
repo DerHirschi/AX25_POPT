@@ -199,8 +199,10 @@ class SyncHub:
 
     def _abort(self, link: _Link, why: str = ''):
         kept = link.collected if why and link.state != IDLE and link.partner else []
-        if why and link.state != IDLE and link.full and not kept:
-            link.last_full = link.prev_full          # a failed full fetch does not count for the brake (B1)
+        if why and link.state != IDLE and link.full:
+            # a failed full fetch does not count for the brake (B1) - also when complete answers stay as a
+            # preview: that part is no full fetch (F5, SECURITY>USERDB-39 KANN 1, Testwache R66)
+            link.last_full = link.prev_full
         if kept:
             # F5 (KOORDINATION 26.12.): the complete answers of a fetch that broke off stay as a preview, the
             # cursor goes to the last complete one - only the half answer is lost, the next fetch goes on from
