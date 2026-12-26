@@ -819,10 +819,12 @@ AutoPath (if on), else NO ROUTE. Since R67 an address without hierarchy (`@ MD3B
 
 **Why change it.** A rule that names the target (the partner itself, its BBS call, the receiver's call) says more
 than a rule for a whole region. A sysop who adds a partner expects its mail to go to it. In FBB the neighbour's own
-call is a destination of its block too (`A <call>` plus `B` lines) and H routes are the region fall-back. **The order
-FBB uses between B and H lines of different blocks is not yet documented here** (WISSEN_FBB 9 names the lines,
-not their rank): DEV-TestBBS case D1 below settles it before the build. If FBB takes the first block in file order
-whatever the line type, this section still holds for PoPT (the reason above), but 8. says that PoPT differs.
+call is a destination of its block too (`A <call>` plus `B` lines) and H routes are the region fall-back.
+
+**Compared with FBB (DEV-TestBBS case D1, both block orders):** FBB has no rank between its blocks. A PN waits
+at every partner whose block matches (`B` or `H` line) and goes out exactly once, to the first of them that gets
+a session; then it leaves the other queues. PoPT picks one partner by a fixed rank instead (below), not "who comes
+first". Both give one copy only, so a PoPT box and FBB partners never send a PN twice.
 
 **New order (R68).** Global blocks first, as today. Then:
 
@@ -859,9 +861,9 @@ PN off → pass 2 picks the hub; no direct partner → H rule as today; address 
 behaviour); alt_route partner: direct counts, its call / BBS rules not; BL unchanged; route_why reasons; the 50-pair
 limit.
 
-**DEV-TestBBS case D1 (TEST02/03, capture):** FBB with two blocks, the first `A MD2HUB` with `H DEU`, the second
-`A MD3BBS` with `B MD3BBS`; `SP MD3USR @ MD3BBS.#TST.DEU.EU` at FBB: which block does it go to (`FL`)? The same with
-the blocks swapped, and with `A MD3BBS` without a `B` line. Result into 8.1 and this section.
+**DEV-TestBBS case D1 (done, R68):** FBB with a hub block (`H DEU`) and a block of the target itself (`B MD3BBS`),
+in both orders, `SP MD3USR @ MD3BBS.#TST.DEU.EU`: the PN waits at both and goes out once, to the first session
+(see the comparison above).
 
 ## 4. States
 
