@@ -192,13 +192,45 @@ def core_query_try(owner, name: str, done, /, **args) -> tuple:
     return job, ''
 
 
+def owner_key(owner) -> str:
+    """ the key of an owner for query_async (S3.4c: a str or int, never the window itself) """
+    return f'{type(owner).__name__}:{id(owner)}'
+
+
+def core_query_async(owner, name: str, done, /, **args) -> int:
+    """ Tk thread, S3.4c (fern_gui.md 5.1a): the query without waiting - done(ok, error, value) follows exactly
+    once in a later round of the collector (TkUiCollector.drain polls the client); a refusal, a timeout or a lost
+    connection come as done(False, text, None). The ticket; 0 if refused at once, without a client or a client
+    without query_async (done is not called then: the caller asks the old way) """
+    client = client_of(owner)
+    fnc = getattr(client, 'query_async', None)
+    if not callable(fnc):
+        return 0
+    try:
+        ticket = int(transport(fnc, name, name, dict(args), done, owner=owner_key(owner)) or 0)
+    except Exception as ex:     # noqa: BLE001 - CommandRefused (no connection) or a client refusing the owner
+        log_throttled(logger, logging.WARNING, ('ui_query_async', name), f'GUI: query_async {name!r}: {ex}')
+        return 0
+    col = _collector_of(owner)
+    if ticket and col is not None and hasattr(col, 'poll_client'):
+        col.poll_client = client        # the collector's drain delivers the done calls (client.poll)
+    return ticket
+
+
 def core_queries_forget(owner):
     """ Tk thread: owner (a window) closes - its slow queries still waiting leave the beat, an answer on its way is
     dropped (no done on a destroyed widget). Windows that are widgets are dropped by the beat anyway when it sees
-    them gone; this is for an owner that is not a widget, or to free the queue at once """
+    them gone; this is for an owner that is not a widget, or to free the queue at once. Its query_async tickets
+    are cancelled too (S3.4c: no done after that) """
     takt = getattr(_collector_of(owner), 'slow_takt', None)
     if takt is not None:
         takt.forget(owner)
+    cancel = getattr(client_of(owner), 'cancel_owner', None)
+    if callable(cancel):
+        try:
+            transport(cancel, 'cancel_owner', owner_key(owner))
+        except Exception as ex:     # noqa: BLE001 - the client is gone: its tickets with it
+            log_throttled(logger, logging.WARNING, 'ui_query_async_cancel', f'GUI: cancel_owner: {ex}')
 
 
 def core_query(owner, name: str, /, **args):

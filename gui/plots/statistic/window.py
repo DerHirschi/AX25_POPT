@@ -50,7 +50,7 @@ def get_facade_hub(root_win):
     from gui.plots.statistic.facade_hub import FacadeHub
     getter = getattr(root_win, 'get_ui_client', None)
     ui = getter() if callable(getter) else None
-    return FacadeHub(ui) if ui is not None else None
+    return FacadeHub(ui, owner=root_win) if ui is not None else None
 
 
 class ScrollArea(ttk.Frame):
@@ -885,6 +885,13 @@ class StatWindow(PoPTToplevel):
             self._apply_entities(ids)
 
     # ================================================================ close
+    def stats_ready(self, kind: str, provider: str = ''):
+        """ event stats_ready (TkUiCollector routes it to every open window with this method): the hub asks its open
+        requests again and renews the kept providers and descriptions (S3.4b point 3) """
+        on_ready = getattr(self._hub, 'on_ready', None)
+        if callable(on_ready):
+            on_ready(kind, provider)
+
     def destroy_win(self):
         for after_id in self._after_ids:
             try:
@@ -901,6 +908,9 @@ class StatWindow(PoPTToplevel):
         self._gen += 1                      # late hub results are dropped
         self._pending = 0
         self._reload_t = 0.0
+        close = getattr(self._hub, 'close', None)
+        if callable(close):
+            close()                         # S3.4b point 3: nothing kept, a late answer is dropped
         for var, trace_id in self._traces:
             try:
                 var.trace_remove('write', trace_id)

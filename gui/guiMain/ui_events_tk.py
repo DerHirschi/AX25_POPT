@@ -52,6 +52,7 @@ WINDOW_METHODS = tuple(sorted({m for pair in ALARM_METHODS.values() for m in pai
 
 
 STATS_READY_METHOD = 'stats_ready'     # a window with stats_ready(kind, provider) asks stats.cached again
+BBS_CHANGED_METHOD = 'bbs_changed'     # S3.4b point 4: a window with bbs_changed(what) renews what it keeps
 
 
 def open_toplevels(root) -> list:
@@ -102,6 +103,8 @@ class TkUiCollector:
         self.snap_versions = SnapVersions()
         # S3.4b: messages wait for the notify popup (event notify_waiting) - guiNotifyPopup.tasker asks only then
         self.notify_waiting = True          # at the start: ask once
+        # S3.4c: the client whose query_async tickets the drain delivers (ui_access.core_query_async sets it)
+        self.poll_client = None
         self.sub = events.subscribe(self.handle, name=name)
 
     # ------------------------------------------------------------ Tk thread
@@ -109,6 +112,7 @@ class TkUiCollector:
         n = 0
         if self.slow_takt is not None:
             self.slow_takt.pump()
+        n += self._poll_async()
         rsub = self.result_sub
         if rsub is not None and rsub.has_work():
             n += rsub.drain(DRAIN_BUDGET_S, DRAIN_MAX)
@@ -117,6 +121,19 @@ class TkUiCollector:
         if sub is None or not sub.has_work():
             return n
         return n + sub.drain(DRAIN_BUDGET_S, DRAIN_MAX)
+
+    def _poll_async(self) -> int:
+        """ S3.4c: the due done calls of query_async (client.poll; each done runs here, in the Tk thread) """
+        client = self.poll_client
+        poll = getattr(client, 'poll', None) if client is not None else None
+        if not callable(poll):
+            return 0
+        try:
+            return int(poll() or 0)
+        except (RuntimeError, OSError, EOFError) as ex:     # client closed / connection gone: its tickets end there
+            log_throttled(logger, logging.WARNING, 'ui_events_tk_async', f'UI events: query_async poll ({ex})')
+            self.poll_client = None
+            return 0
 
     def results_of(self, client) -> bool:
         """ Tk thread: the subscription of this client for the results of its slow queries (job_done only, its own
@@ -295,8 +312,9 @@ class TkUiCollector:
         return None
 
     def _ev_bbs_changed(self, f: dict):
-        """ S2 (DEV-BBS): BBS snapshots are dirty; windows read bbs.* themselves """
-        return None
+        """ S2 (DEV-BBS): BBS snapshots are dirty; windows read bbs.* themselves. S3.4b point 4: an open window with
+        bbs_changed(what) hears it (the BBS settings renew the kept bbs.partner_states) """
+        self._to_windows(BBS_CHANGED_METHOD, str(f.get('what') or ''))
 
     def _ev_bbs_msg_saved(self, f: dict):
         """ S2 (DEV-BBS): answer to bbs.msg_save/msg_send for the window that sent it """
@@ -318,13 +336,17 @@ class TkUiCollector:
     def _ev_stats_ready(self, f: dict):
         """ S2 (DEV-Statistik): a stats.cached refresh is done - every open window with stats_ready(kind, provider)
         hears it and asks again (first the WX window of DEV-APRS, KOORDINATION>GUI-171); the others ignore it """
+        self._to_windows(STATS_READY_METHOD, str(f.get('kind') or ''), str(f.get('provider') or ''))
+
+    def _to_windows(self, method: str, *args):
+        """ every open window with the method hears the event """
         root = getattr(self._gui, 'main_win', None)
         for win in open_toplevels(root) if root is not None else ():
-            fnc = getattr(win, STATS_READY_METHOD, None)
+            fnc = getattr(win, method, None)
             if not callable(fnc):
                 continue
             try:
-                fnc(str(f.get('kind') or ''), str(f.get('provider') or ''))
+                fnc(*args)
             except tk.TclError:
                 pass                        # closed while the event was on its way: nothing to show
 

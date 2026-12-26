@@ -1,0 +1,130 @@
+"""
+Fern-GUI S3.4b points 3/4: a window's short queries whose answer changes seldom (stats.providers, stats.describe,
+bbs.partner_states) asked once and kept, instead of once per read - the statistics model read stats.providers
+32 times while its window opened (smoke test, R65).
+
+    cache = QueryCache(ask, ask_async)      # ask(name, default, **args) -> value at once (the old way, waits)
+                                            # ask_async(name, args, done) -> ticket, 0: not sent (S3.4c query_async)
+    cache.get('stats.providers', [])        # the kept value; the first read of a name (and args) asks at once
+    cache.invalidate('stats.providers')     # the event says it changed (stats_ready, bbs_changed): asked again now
+    cache.close()                           # the window closes: nothing kept, a late answer is dropped
+
+Rules:
+  * Invalid in the first place by the event: invalidate() marks the entry and sends its query with ask_async at
+    once, so the answer is there before the next read in most cases; MAX_AGE_S is only the fall-back for a change
+    without an event (or a lost one).
+  * An invalid entry still shows its last value while its new answer is on the way (it never waits for it); the
+    answer replaces it, an answer of a query sent before a later invalidate() is dropped (the newer one follows).
+  * Without query_async (ask_async None, or it gives 0 - refused, not sent) the next read asks at once as before.
+  * A failed answer keeps the last value; the next try follows after MAX_AGE_S (no hammering of a refusing core).
+  * A refresh without its answer after REFRESH_MAX_S (a lost done) is sent again on the next read.
+Tk thread only (done of query_async runs in the client's poll, the collector's drain); standard library only,
+Python >= 3.8.
+"""
+import logging
+import time
+
+from cfg.log_helpers import log_throttled
+from cfg.logger_config import logger
+
+MAX_AGE_S = 5.0         # fall-back: a value without an event this old is asked again on the next read
+REFRESH_MAX_S = 15.0    # a refresh still without its answer: sent again (its done got lost)
+
+
+def args_key(args: dict) -> str:
+    return repr(sorted((str(k), repr(v)) for k, v in (args or {}).items()))
+
+
+class _Entry:
+    __slots__ = ('name', 'args', 'value', 'stamp', 'valid', 'ticket', 'sent', 'gen')
+
+    def __init__(self, name, args, value, stamp):
+        self.name, self.args, self.value, self.stamp = name, dict(args), value, stamp
+        self.valid, self.ticket, self.sent, self.gen = True, 0, 0.0, 0
+
+
+class QueryCache:
+    def __init__(self, ask, ask_async=None, clock=time.monotonic, max_age_s: float = MAX_AGE_S):
+        self._ask, self._ask_async, self._clock = ask, ask_async, clock
+        self._max_age = float(max_age_s)
+        self._entries = {}          # (name, args_key) -> _Entry
+        self.asked = 0              # synchronous asks (waiting), for tests and the measurement
+        self.refreshed = 0          # asynchronous refreshes sent
+
+    # ------------------------------------------------------------ reading
+    def get(self, name: str, default=None, **args):
+        key = (name, args_key(args))
+        entry = self._entries.get(key)
+        now = self._clock()
+        if entry is None:
+            value = self._ask_now(name, default, args)
+            self._entries[key] = _Entry(name, args, value, now)
+            return value
+        if entry.valid and now - entry.stamp < self._max_age:
+            return entry.value
+        if entry.ticket and now - entry.sent < REFRESH_MAX_S:
+            return entry.value      # its new answer is on the way
+        entry.ticket = 0
+        if self._refresh(key, entry, now):
+            return entry.value
+        entry.value, entry.stamp, entry.valid = self._ask_now(name, default, args), now, True
+        return entry.value
+
+    def has(self, name: str, **args) -> bool:
+        return (name, args_key(args)) in self._entries
+
+    # ------------------------------------------------------------ the event
+    def invalidate(self, name: str = None) -> int:
+        """ the entries of name (all with None) are invalid now; each is asked again at once (query_async) - or,
+        without it, on its next read. Returns how many were invalidated """
+        n = 0
+        now = self._clock()
+        for key, entry in list(self._entries.items()):
+            if name is not None and entry.name != name:
+                continue
+            entry.valid = False
+            entry.gen += 1          # an answer on its way is older than this change: dropped
+            entry.ticket = 0
+            n += 1
+            if not self._refresh(key, entry, now):
+                self._entries.pop(key, None)    # no async way: the next read asks at once
+        return n
+
+    def close(self):
+        self._entries.clear()       # a late done finds no entry
+
+    # ------------------------------------------------------------ inside
+    def _ask_now(self, name, default, args):
+        self.asked += 1
+        return self._ask(name, default, **args)
+
+    def _refresh(self, key, entry, now) -> bool:
+        if self._ask_async is None:
+            return False
+        gen = entry.gen
+
+        def done(ok, error='', value=None):
+            self._done(key, gen, ok, error, value)
+        try:
+            ticket = int(self._ask_async(entry.name, dict(entry.args), done) or 0)
+        except Exception as ex:     # noqa: BLE001 - any refusal of the client: the old way (ask at once)
+            log_throttled(logger, logging.WARNING, ('ui_query_cache_async', entry.name),
+                          f"UI query cache: {entry.name} not sent asynchronously ({ex})")
+            ticket = 0
+        if not ticket:
+            return False
+        entry.ticket, entry.sent = ticket, now
+        self.refreshed += 1
+        return True
+
+    def _done(self, key, gen, ok, error, value):
+        entry = self._entries.get(key)
+        if entry is None or entry.gen != gen:
+            return                  # closed, or invalidated again after it was sent: the newer answer follows
+        entry.ticket = 0
+        entry.stamp, entry.valid = self._clock(), True     # failed: the next try after MAX_AGE_S
+        if ok:
+            entry.value = value
+            return
+        log_throttled(logger, logging.WARNING, ('ui_query_cache_failed', entry.name),
+                      f"UI query cache: {entry.name}: {error} - the last answer stays")

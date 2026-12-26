@@ -406,7 +406,12 @@ class BBSSettingsMain(tk.Toplevel):
             userdb.bbs_pw_set); None if the core does not answer (nothing is checked then) """
         return self._bbs_link.pw_check()
 
+    def bbs_changed(self, what: str = ''):
+        """ event bbs_changed (TkUiCollector routes it here): the kept partner states are renewed (S3.4b point 4) """
+        self._bbs_link.on_bbs_changed(what)
+
     def destroy_win(self):
+        self._bbs_link.close()
         if hasattr(self.add_win, 'destroy'):
             self.add_win.destroy()
         for strTab_name, tab in self._tab_list.items():

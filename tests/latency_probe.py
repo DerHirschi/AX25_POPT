@@ -36,7 +36,8 @@ ENV = 'POPT_FUNK_LATENCY_MS'
 # S3.4b point 6: with POPT_FUNK_LATENCY_RAISE=1 every call from gui/ in the Tk thread raises ConnectionError after it
 # was counted, as a network client whose connection is gone - the smoke test then shows every way that breaks
 ENV_RAISE = 'POPT_FUNK_LATENCY_RAISE'
-METHODS = ('query', 'snapshot_version', 'call')
+METHODS = ('query', 'snapshot_version', 'call', 'query_async')
+NO_WAIT = ('query_async',)  # S3.4c: counted, never delayed (it returns at once; its done follows in poll)
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _GUI = os.path.join(_ROOT, 'gui') + os.sep
 
@@ -109,7 +110,7 @@ def _wrap(cls, method):
                 name = str(args[0]) if args else str(kwargs.get('name', ''))
                 key = (method, _kind(method, name), name, found[0], found[1], _current_test())
                 start = time.monotonic()
-                if _state['delay']:
+                if _state['delay'] and method not in NO_WAIT:
                     time.sleep(_state['delay'])
                 with _lock:
                     rec = _sites.setdefault(key, [0, 0.0])

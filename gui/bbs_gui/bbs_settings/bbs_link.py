@@ -7,6 +7,8 @@ KOORDINATION>BBS-116: how the BBS settings window and its dialogs reach the BBS 
     req.poll()                                   # None while it runs, ('ok', result) or ('err', text)
     link.send('bbs.fwdneg_drop', call='MD2BBS')  # without waiting; a failure is logged
     link.partner_states()                        # {call: {...}}, {} without an answer (memory, short query)
+                                                 # S3.4b point 4: kept until bbs_changed (or MAX_AGE_S), renewed
+                                                 # over query_async (gui/guiMain/ui_query_cache)
     link.has_bbs_pw('MD2BBS')                    # True / False, None without an answer
     link.axip_lookup()                           # {'userdb': .get_AXIP(call), 'mh': .get_mh_db_by_port(port_id)}
 
@@ -16,6 +18,7 @@ from types import SimpleNamespace
 
 from cfg.logger_config import logger
 from gui.guiMain import ui_access
+from gui.guiMain.ui_query_cache import QueryCache
 
 NO_CORE = 'no connection to the core'
 BBS_OFF = 'BBS is off'          # = bbs_ui_port_settings.OFF: the reason of a request while the BBS is off
@@ -45,9 +48,28 @@ def _collector(owner):
 
 
 class BbsLink:
+    KEPT = ('bbs.partner_states',)      # S3.4b point 4: read on every refresh of two tabs (REFRESH_MS 2 s each)
+    # live state (connecting, waiting for its window ...) that the forward loop changes without bbs_changed: kept
+    # shorter than the tabs' refresh, so each refresh renews it over query_async without waiting and shows it one
+    # refresh later at most; both tabs share one query. bbs_changed renews it at once
+    PARTNER_MAX_AGE_S = 1.5
+
     def __init__(self, owner):
         """ owner: the main window (or what ui_access finds its UiClient through) """
         self._owner = owner
+        self._kept = QueryCache(lambda name, default, **args: self._ask_now(name, **args),
+                                lambda name, args, done: ui_access.core_query_async(self._owner, name, done, **args),
+                                max_age_s=self.PARTNER_MAX_AGE_S)
+
+    def on_bbs_changed(self, what: str = ''):
+        """ event bbs_changed: the kept answers are renewed now """
+        for name in self.KEPT:
+            self._kept.invalidate(name)
+
+    def close(self):
+        """ the settings window closes: nothing kept, a late answer is dropped (the owner is the main window: its
+        other queries stay) """
+        self._kept.close()
 
     # ---------------------------------------------------------------- the two ways to the core (tests replace them)
     def _ask_now(self, name: str, **args):
@@ -118,7 +140,7 @@ class BbsLink:
         self._ask(name, req, **args)
 
     def partner_states(self) -> dict:
-        got = self._ask_now('bbs.partner_states')
+        got = self._kept.get('bbs.partner_states')
         return got if isinstance(got, dict) else {}
 
     def has_bbs_pw(self, call: str):

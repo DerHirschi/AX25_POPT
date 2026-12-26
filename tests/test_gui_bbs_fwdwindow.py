@@ -113,6 +113,7 @@ class TestWindows(unittest.TestCase):
         opens = time.mktime(time.localtime()[:3] + (23, 0, 0, 0, 0, -1))
         self.states['MD2BBS'] = {'state': 'idle', 'window_wait': time.time() - 60,
                                  'window': {'conn_window': None, 'pn_window': None, 'bl_window': opens}}
+        self.tab._link.on_bbs_changed('status')        # S3.4b point 4: kept until the event (or its age)
         self.tab.refresh_window_state()
         self.assertIn('23:00', self.tab._win_state.cget('text'))
 
@@ -122,6 +123,7 @@ class TestWindows(unittest.TestCase):
         self.tab._call = 'MD2BBS'
         self.states['MD2BBS'] = {'state': 'idle', 'window_wait': time.time() - 25 * 3600,
                                  'window': {'conn_window': None, 'pn_window': None, 'bl_window': None}}
+        self.tab._link.on_bbs_changed('status')        # S3.4b point 4: kept until the event (or its age)
         self.tab.refresh_window_state()
         want = get_strTab('bbs_window_old', self.tab._lang, warning=False).format('MD2BBS')
         self.assertIn(want, self.tab._win_state.cget('text'))
