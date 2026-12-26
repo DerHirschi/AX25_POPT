@@ -30,6 +30,23 @@ def _aprs_settings_open_fnc(main_gui):
     return is_open
 
 
+APRS_SETTINGS_WIN = 'aprs_sett'
+APRS_BLN_TAB = 'aprs_msg_settings'      # received bulletins (RECHTE>PLAN-WIZARD-3: sending N128 has no tab yet)
+
+
+def open_aprs_bulletins(main_gui):
+    """ R66 gap list 1: the APRS settings on the messages page (receiving bulletins); opens only, switches nothing
+    on. The page for sending own bulletins (N128) is DEV-GUI's; then this points there. """
+    manager = getattr(main_gui, 'toplevel_manager', None)
+    if manager is None:
+        return None
+    win = manager.open_settings_window(APRS_SETTINGS_WIN)
+    show = getattr(win, 'show_tab', None)
+    if callable(show):
+        show(APRS_BLN_TAB)
+    return win
+
+
 def open_aprs_wizard(main_gui):
     """ main_gui: gui.guiMain.guiMain.PoPT_GUI_Main (main_win, get_ui_client). """
     win = _OPEN.get('win')
@@ -56,7 +73,8 @@ def open_aprs_wizard(main_gui):
         _OPEN.pop('win', None)
 
     try:
-        win = WizardWindow(run, master=main_gui.main_win, lang_key='', lang=lang, on_close=on_close)
+        win = WizardWindow(run, master=main_gui.main_win, lang_key='', lang=lang, on_close=on_close,
+                           followups=[('wz_next_aprs_bln', lambda: open_aprs_bulletins(main_gui))])
     except Exception as ex:
         logger.error(f'APRS wizard: window failed: {ex!r}', exc_info=True)
         return None
