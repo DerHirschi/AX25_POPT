@@ -1,0 +1,259 @@
+import cli  # noqa: F401  (import order: avoids circular imports)
+"""Settings page "Remote GUI" (Lücken-Audit vor RC): the listener 'gui' of S3.1 - model remote_gui_model and page
+guiRemoteGuiSettings. SECURITY>GUI-29: (a) written only with set_web_cfg, (b) no allow_plain on the page, (c) an
+address outside this computer without TLS files is an error before saving; a missing area is off with the
+defaults; certificate and key are paths, never their content."""
+import ast
+import os
+import tkinter as tk
+import unittest
+from tkinter import ttk
+from unittest.mock import patch
+
+from cfg.popt_config import Main_CFG
+from cfg.web_cfg import GUI_AREA, getNew_web_cfg
+from cfg_tmpdir import TmpDataDirMixin
+from gui.settings import remote_gui_model as rm
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+PAGE = os.path.join(HERE, '..', 'gui', 'settings', 'guiRemoteGuiSettings.py')
+MODEL = os.path.join(HERE, '..', 'gui', 'settings', 'remote_gui_model.py')
+
+
+def read(path) -> str:
+    with open(path, encoding='utf-8') as file:
+        return file.read()
+
+
+class TestModel(unittest.TestCase):
+    def setUp(self):
+        self.cfg = getNew_web_cfg()                     # as stored before anyone set the gui area: no key 'gui'
+        self.assertNotIn(GUI_AREA, self.cfg)
+        self.form = rm.form_from_cfg(self.cfg)
+
+    def keys(self, errors):
+        return sorted((key, msg) for key, msg, _args in errors)
+
+    def test_missing_area_is_off_with_the_defaults(self):
+        self.assertIs(self.form['enabled'], False)
+        self.assertEqual((self.form['host'], self.form['port']), ('127.0.0.1', '10083'))
+        self.assertEqual(self.form['tls_key'], '')
+
+    def test_untouched_save_adds_nothing(self):
+        new, errors = rm.collect(self.cfg, self.form)
+        self.assertEqual(errors, [])
+        self.assertEqual(new, self.cfg)
+        self.assertNotIn(GUI_AREA, new)
+        self.assertFalse(rm.has_changes(self.cfg, self.form))
+
+    def test_switch_on_locally(self):
+        self.form.update(enabled=True, port='10093')
+        new, errors = rm.collect(self.cfg, self.form)
+        self.assertEqual(errors, [])
+        self.assertEqual((new[GUI_AREA]['enabled'], new[GUI_AREA]['host'], new[GUI_AREA]['port']),
+                         (True, '127.0.0.1', 10093))
+        self.assertEqual(new['bbs'], self.cfg['bbs'])   # only the gui area changes
+        self.assertTrue(rm.has_changes(self.cfg, self.form))
+        self.assertTrue(rm.switched_on(self.cfg, new))
+        self.assertEqual(rm.start_hint(self.form), ('up', 'rgui_hint_local'))
+
+    def test_network_address_needs_tls_before_saving(self):
+        """ SECURITY>GUI-29 (c): another address without certificate and key is an error, not a failed start """
+        self.form.update(enabled=True, host='192.0.2.10')
+        _new, errors = rm.collect(self.cfg, self.form)
+        self.assertEqual(self.keys(errors), [('host', 'rgui_err_needs_tls')])
+        self.assertEqual(rm.start_hint(self.form), ('down', 'rgui_hint_needs_tls'))
+        self.form.update(tls_cert='/x/cert.pem', tls_key='/x/key.pem')
+        new, errors = rm.collect(self.cfg, self.form)
+        self.assertEqual(errors, [])
+        self.assertEqual(new[GUI_AREA]['host'], '192.0.2.10')
+        self.assertEqual(rm.start_hint(self.form), ('up', 'rgui_hint_tls'))
+
+    def test_off_with_a_network_address_is_no_error(self):
+        self.form.update(enabled=False, host='192.0.2.10')
+        _new, errors = rm.collect(self.cfg, self.form)
+        self.assertEqual(errors, [])
+
+    def test_tls_files_only_together(self):
+        self.form.update(tls_cert='/x/cert.pem')
+        _new, errors = rm.collect(self.cfg, self.form)
+        self.assertEqual(self.keys(errors), [('tls_key', 'rgui_err_tls_pair')])
+
+    def test_bad_values_keep_the_old_ones(self):
+        self.form.update(port='70000', max_gui='x', host='bad host', allowed_hosts='ok.example.test, b@d',
+                         idle_s='5')
+        new, errors = rm.collect(self.cfg, self.form)
+        self.assertEqual(self.keys(errors), [('allowed_hosts', 'rgui_err_hosts'), ('host', 'rgui_err_host'),
+                                             ('idle_s', 'rgui_err_range'), ('max_gui', 'rgui_err_number'),
+                                             ('port', 'rgui_err_range')])
+        self.assertNotIn(GUI_AREA, new)                 # nothing taken: still the defaults, nothing added
+
+    def test_allowed_hosts_one_line_with_commas(self):
+        self.form.update(allowed_hosts='Gui.Example.test, other.example.test:10094')
+        new, errors = rm.collect(self.cfg, self.form)
+        self.assertEqual(errors, [])
+        self.assertEqual(new[GUI_AREA]['allowed_hosts'], ['gui.example.test', 'other.example.test:10094'])
+        self.assertEqual(rm.form_from_cfg(new)['allowed_hosts'], 'gui.example.test, other.example.test:10094')
+
+    def test_no_allow_plain_on_the_page(self):
+        """ SECURITY>GUI-29 (b): the forced keys are no field, a form that carries them changes nothing """
+        self.assertFalse(set(rm.KEYS) & set(rm.NEVER))
+        self.form.update(enabled=True, allow_plain=True, behind_proxy=True)
+        new, _errors = rm.collect(self.cfg, self.form)
+        self.assertIs(new[GUI_AREA]['allow_plain'], False)
+        self.assertIs(new[GUI_AREA]['behind_proxy'], False)
+        # the page has no such field; the model names it only in NEVER
+        for path, allowed in ((PAGE, 0), (MODEL, 1)):
+            found = [n for n in ast.walk(ast.parse(read(path)))
+                     if isinstance(n, ast.Constant) and n.value == 'allow_plain']
+            self.assertEqual(len(found), allowed, path)
+
+    def test_stored_area_is_kept_and_unknown_keys_too(self):
+        self.cfg[GUI_AREA] = {'enabled': True, 'port': 10095, 'newer_key': 7}
+        self.cfg['future'] = {'x': 1}
+        form = rm.form_from_cfg(self.cfg)
+        self.assertEqual(form['port'], '10095')
+        new, errors = rm.collect(self.cfg, form)
+        self.assertEqual(errors, [])
+        self.assertEqual(new['future'], {'x': 1})
+        self.assertEqual(new[GUI_AREA]['newer_key'], 7)
+        self.assertFalse(rm.has_changes(self.cfg, form))
+
+    def test_switched_on_asks_also_for_a_move(self):
+        on = dict(self.cfg, gui=dict(rm.area_of({}), enabled=True))
+        moved = dict(self.cfg, gui=dict(rm.area_of({}), enabled=True, port=10096))
+        off = dict(self.cfg, gui=dict(rm.area_of({}), enabled=False))
+        self.assertTrue(rm.switched_on(self.cfg, on))
+        self.assertFalse(rm.switched_on(on, on))
+        self.assertTrue(rm.switched_on(on, moved))
+        self.assertFalse(rm.switched_on(on, off))
+
+    def test_run_state(self):
+        self.assertEqual(rm.run_state(None, True), ('wait', 'rgui_run_unknown', ''))
+        self.assertIsNone(rm.run_state(None, False))
+        self.assertEqual(rm.run_state({'bbs': {}}, True), ('wait', 'rgui_run_unknown', ''))   # not reported yet
+        self.assertEqual(rm.run_state({'gui': {'running': True, 'address': ['127.0.0.1', 10093]}}, True),
+                         ('up', 'rgui_run_on', '127.0.0.1:10093'))
+        self.assertEqual(rm.run_state({'gui': {'running': False, 'problem': 'needs TLS'}}, True),
+                         ('down', 'rgui_run_problem', 'needs TLS'))
+        self.assertIsNone(rm.run_state({'gui': {'running': False, 'problem': 'off'}}, False))
+
+    def test_every_text_in_every_language(self):
+        from fnc.str_fnc import get_strTab
+        keys = {label for _k, _t, label in rm.FIELDS}
+        src = read(PAGE) + read(MODEL)
+        keys |= {n.value for n in ast.walk(ast.parse(src)) if isinstance(n, ast.Constant)
+                 and isinstance(n.value, str) and n.value.startswith('rgui_')}
+        keys.add('remote_gui_settings')
+        self.assertGreater(len(keys), 20)
+        for key in keys:
+            texts = [get_strTab(key, lang, warning=False) for lang in range(11)]
+            self.assertTrue(all(t and t != key for t in texts), key)
+
+
+class TestPage(TmpDataDirMixin, unittest.TestCase):
+    def setUp(self):
+        super().setUp()
+        try:
+            self.root = tk.Tk()
+        except tk.TclError:
+            self.skipTest('Tk not available')
+        self.root.withdraw()
+        self.cfg = Main_CFG()
+        self._patches = [patch('gui.settings.guiRemoteGuiSettings.POPT_CFG', self.cfg),
+                         patch('gui.settings.settings_base.POPT_CFG', self.cfg),
+                         patch('web.service.get_web_service', return_value=None)]
+        for p in self._patches:
+            p.start()
+        from gui.settings.guiRemoteGuiSettings import RemoteGuiSettings
+        notebook = ttk.Notebook(self.root)
+        self.tab = RemoteGuiSettings(notebook)
+
+    def tearDown(self):
+        for p in reversed(self._patches):
+            p.stop()
+        self.root.destroy()
+        super().tearDown()
+
+    def test_shows_the_defaults_and_saves_nothing_untouched(self):
+        self.assertEqual(self.tab._vars['host'].get(), '127.0.0.1')
+        self.assertFalse(self.tab._vars['enabled'].get())
+        self.assertFalse(self.tab.has_changes())
+        self.assertFalse(self.tab.save_config())
+        self.assertNotIn(GUI_AREA, self.cfg.get_web_cfg())
+
+    def test_switch_on_asks_and_no_saves_nothing(self):
+        self.tab._vars['enabled'].set(True)
+        with patch('gui.settings.guiRemoteGuiSettings.messagebox.askyesno', return_value=False) as ask:
+            self.assertFalse(self.tab.save_config())
+        ask.assert_called_once()
+        self.assertIn('127.0.0.1:10083', ask.call_args[0][1])
+        self.assertNotIn(GUI_AREA, self.cfg.get_web_cfg())
+
+    def test_switch_on_yes_writes_only_with_set_web_cfg(self):
+        """ SECURITY>GUI-29 (a) """
+        self.tab._vars['enabled'].set(True)
+        writes = []
+        real = Main_CFG.set_web_cfg
+
+        def spy(cfg_self, value):
+            writes.append(value)
+            return real(cfg_self, value)
+        with patch('gui.settings.guiRemoteGuiSettings.messagebox.askyesno', return_value=True), \
+                patch.object(Main_CFG, 'set_web_cfg', spy), patch('web.service.apply_web', return_value=None):
+            self.assertTrue(self.tab.save_config())
+        self.assertEqual(len(writes), 1)
+        self.assertTrue(self.cfg.get_web_cfg()[GUI_AREA]['enabled'])
+        self.assertFalse(self.tab.has_changes())
+
+    def test_network_without_tls_is_an_error_on_the_page(self):
+        self.tab._vars['enabled'].set(True)
+        self.tab._vars['host'].set('192.0.2.10')
+        with patch('gui.settings.guiRemoteGuiSettings.messagebox.askyesno') as ask:
+            self.assertFalse(self.tab.save_config())
+        ask.assert_not_called()
+        self.assertIn(self.tab._get('rgui_f_host'), self.tab._err.cget('text'))
+        self.assertIn('✕', self.tab._start.cget('text'))
+        self.assertNotIn(GUI_AREA, self.cfg.get_web_cfg())
+
+    def test_tls_fields_are_paths_never_content(self):
+        key = os.path.join(HERE, 'no-such-dir', 'test-key.pem')
+        with patch('gui.settings.guiRemoteGuiSettings.filedialog.askopenfilename', return_value=key):
+            self.tab._browse('tls_key')
+        self.assertEqual(self.tab._vars['tls_key'].get(), key)
+        self.assertNotIn('open(', read(PAGE))           # the page never reads a file
+
+    def test_user_db_button_opens_the_user_db(self):
+        from types import SimpleNamespace
+        opened = []
+        self.tab._settings_win = SimpleNamespace(_root_win=SimpleNamespace(open_user_db_win=lambda: opened.append(1)))
+        self.tab._userdb_btn.invoke()
+        self.assertEqual(opened, [1])
+
+    def test_state_line_follows_the_core(self):
+        self.tab._form['enabled'] = True
+        self.tab._show_run_state({'gui': {'running': True, 'address': ['127.0.0.1', 10093]}})
+        self.assertIn('127.0.0.1:10093', self.tab._run.cget('text'))
+        self.tab._show_run_state(None)
+        self.assertIn(self.tab._get('rgui_run_unknown'), self.tab._run.cget('text'))
+
+
+def core_reports_gui() -> bool:
+    """ web.service status() names the area gui (KOORDINATION: finding to DEV-Core, R67) """
+    from web.service import WebService
+    return GUI_AREA in WebService().status()
+
+
+@unittest.skipUnless(core_reports_gui(), 'web.service status() does not report the area gui yet (DEV-Core, R67)')
+class TestRealCoreState(unittest.TestCase):
+    """ once the core reports the listener: the page reads its real entry - no "state unknown" any more """
+    def test_off_listener_is_no_unknown_state(self):
+        from web.service import WebService
+        status = WebService().status()
+        self.assertFalse(status[GUI_AREA]['running'])
+        self.assertNotEqual(rm.run_state(status, True), ('wait', 'rgui_run_unknown', ''))
+        self.assertIsNone(rm.run_state(status, False))
+
+
+if __name__ == '__main__':
+    unittest.main()

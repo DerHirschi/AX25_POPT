@@ -30,6 +30,7 @@ from gui.settings.guiRxEchoSettings import RxEchoSettings
 from gui.settings.guiMonColorSettings import MonColorSettings
 from gui.settings.guiStationSettings import StationSettingsWin
 from gui.settings.guiWebSettings import WebSettings
+from gui.settings.guiRemoteGuiSettings import RemoteGuiSettings
 from gui.settings.guiNotifySettings import NotifySettings
 from gui.settings.guiPrinterSettings import PrinterSettings
 from gui.settings.guiFTSettings import FTSettings
@@ -99,6 +100,7 @@ class SettingsMain(tk.Toplevel):
             'converse_settings' : ConverseSettings,    # DEV-Converse, host links (PRIO 9)
             'cfg_monc_tab'      : MonColorSettings,     # DEV-GUI G6b
             'web_settings'      : WebSettings,          # DEV-GUI, PRIO 21 (B-0155), local only
+            'remote_gui_settings': RemoteGuiSettings,   # DEV-GUI, remote GUI listener (S3.1), local only
             'notify_settings'   : NotifySettings,       # DEV-Plan-Headless E5 (B-0304), local only
             'ft_settings'       : FTSettings,           # DEV-FileTransfer S6, local only
             'printer_settings'  : PrinterSettings,      # DEV-TNC R40 (dot matrix printer), local only
