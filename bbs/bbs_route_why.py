@@ -32,11 +32,13 @@ CALL_BLOCK, BBS_BLOCK, H_BLOCK = 'call_block', 'bbs_block', 'h_block'
 TOPIC_BLOCK, DIST_BLOCK, GLOBAL_BLOCK = 'topic_block', 'dist_block', 'global_block'
 NO_RULE, NO_AUTO_PATH, AUTO_OFF = 'no_rule', 'no_auto_path', 'auto_off'
 AFTER_PICK, NOT_BALANCED, BL_GROUP = 'after_pick', 'not_balanced', 'bl_group'
+H_AFTER_NAMED = 'h_after_named'      # spec 3.16: its H rule matched, but a named partner (pass 1) won
 
 RULE_REASONS = (RULE_CALL, RULE_BBS, RULE_H, RULE_DIST, RULE_TOPIC, RULE_ALL)
 TRACE_REASONS = (DIRECT,) + RULE_REASONS + (AUTO_PATH, BALANCE, MANUAL, SKIPPED, PN_OFF, BL_OFF, ON_PATH, CALL_BLOCK,
                                             BBS_BLOCK, H_BLOCK, TOPIC_BLOCK, DIST_BLOCK, GLOBAL_BLOCK, NO_RULE,
-                                            NO_AUTO_PATH, AUTO_OFF, AFTER_PICK, NOT_BALANCED, BL_GROUP)
+                                            NO_AUTO_PATH, AUTO_OFF, AFTER_PICK, NOT_BALANCED, BL_GROUP,
+                                            H_AFTER_NAMED)
 
 # ---- reroute answers (string keys, as FWD_START_*)
 REROUTE_OK = 'bbs_reroute_ok'

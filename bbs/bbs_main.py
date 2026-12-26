@@ -3495,13 +3495,17 @@ class BBS:
                 or not (self._fwd_cfg.get(first) or {}).get('fwd_balance_pn', False):
             return first
         cands, seen = [first], set(skip) | {first}
-        while len(cands) < self.BALANCE_MAX:
-            nxt = self._pn_lookup(msg, seen, None if trace is None else [])
-            if not nxt:
-                break
-            seen.add(nxt)
-            if (self._fwd_cfg.get(nxt) or {}).get('fwd_balance_pn', False):
-                cands.append(nxt)
+        self._route_changes_on = False      # 3.16: only the first lookup is the mail's route
+        try:
+            while len(cands) < self.BALANCE_MAX:
+                nxt = self._pn_lookup(msg, seen, None if trace is None else [])
+                if not nxt:
+                    break
+                seen.add(nxt)
+                if (self._fwd_cfg.get(nxt) or {}).get('fwd_balance_pn', False):
+                    cands.append(nxt)
+        finally:
+            self._route_changes_on = True
         best = self._pick_balanced(cands, quiet=trace is not None)
         if trace is not None:
             rw.balance(trace, best, cands)
@@ -3747,6 +3751,39 @@ class BBS:
             BBS_LOG.info(self._logTag + f"PN balance: {best} of {cands}")
         return best
 
+    ROUTE_NOTED_KEY = 'pn_route_change_noted'   # spec 3.16: pairs 'P>X' told once (BBS config, over a restart)
+    ROUTE_NOTED_MAX = 50
+
+    def _route_changed(self, msg: dict, picked: str, way: str, h_first, trace):
+        """ spec 3.16 'not silently rerouted': pass 1 picked `picked` (direct / call / BBS rule) and an earlier
+            partner P had a matching H rule - up to R67 the mail went to P. One WARNING and one sysop PN per pair
+            (P, picked), noted in the BBS config (at most ROUTE_NOTED_MAX, the oldest dropped). Never for a
+            route_why query (trace) or the extra lookups of the 58d balance. """
+        if trace is not None or not h_first or not getattr(self, '_route_changes_on', True):
+            return
+        hub, el = h_first
+        pair = f'{hub}>{picked}'
+        pms = self._pms_cfg
+        noted = [str(x) for x in (pms.get(self.ROUTE_NOTED_KEY) or []) if isinstance(x, str)]
+        if pair in noted:
+            return
+        noted = (noted + [pair])[-self.ROUTE_NOTED_MAX:]
+        pms[self.ROUTE_NOTED_KEY] = noted
+        try:
+            with self._APPLY_LOCK:
+                cfg = dict(POPT_CFG.get_BBS_cfg() or {})
+                cfg[self.ROUTE_NOTED_KEY] = list(noted)
+                POPT_CFG.set_BBS_cfg(cfg)
+                POPT_CFG.request_save()
+        except Exception as ex:     # noqa: BLE001  the note is told anyway; only the memory over a restart is lost
+            log_throttled(BBS_LOG, logging.WARNING, 'bbs_route_noted_save', self._logTag + f'3.16 note: {ex!r}')
+        bid = str(msg.get('bid_mid', '') or msg.get('bid', '') or msg.get('mid', ''))
+        target = str(msg.get('recipient_bbs_call', '') or '')
+        BBS_LOG.warning(self._logTag + f"PN {bid} to {picked} now ({way}), up to R67 over {hub} (H {el}); "
+                                       f"to keep {hub}: BBS rule {target} at {hub}")
+        self.send_sysop_msg(spn('bbs_spn_t_route_changed'),
+                            spn('bbs_spn_route_changed', bid, picked, way, hub, el, target))
+
     def _pn_lookup(self, msg: dict, skip=(), trace=None):
         """ trace (route_why, BBS-86): a list getting (partner, reason, arg) of every partner looked at; the log
             lines go to DEBUG then. Same order and rules as the real lookup, so the explanation cannot drift. """
@@ -3784,7 +3821,10 @@ class BBS:
             else:
                 log.warning(log_tag + text)
 
-        # FWD Config Lookup
+        # FWD Config Lookup (spec 3.16, R68): pass 1 'named' (per partner its blocks, then direct, call rule, BBS
+        # rule), pass 2 'region' (the H rules), both in list order, first hit; then AutoPath
+        h_first = None          # (partner, element): the first partner whose H rule matched in pass 1
+        h_cands = []            # partners left for pass 2: (partner, h_route, alt_route)
         for fwd_bbs, fwd_cfg in self._fwd_cfg.items():
             fwd_cfg: dict
             if fwd_bbs in skip:
@@ -3806,7 +3846,6 @@ class BBS:
                 continue
             # PL Loop Check
             if fwd_bbs in path_list:
-                # TODO set Hold
                 log.info(log_tag + f"Msg: {mid} - No FWD to {fwd_bbs}: the mail came over it (on its path).")
                 on_path.append(fwd_bbs)
                 note.out(fwd_bbs, rw.ON_PATH)
@@ -3831,34 +3870,40 @@ class BBS:
             if fwd_bbs == recv_bbs_call:
                 log.info(log_tag + f"Msg: {mid} - Direct FWD to {fwd_bbs}.")
                 note.pick(fwd_bbs, rw.DIRECT, fwd_bbs)
+                self._route_changed(msg, fwd_bbs, 'direct', h_first, trace)
                 return fwd_bbs
-
             # Call Check
-            if all((
-                recv_call in call_fwd,
-                not alt_route
-            )):
+            if recv_call in call_fwd and not alt_route:
                 log.info(log_tag + f"Msg: {mid} - Rule - Call FWD to {fwd_bbs}.")
                 note.pick(fwd_bbs, rw.RULE_CALL, recv_call)
+                self._route_changed(msg, fwd_bbs, 'call rule', h_first, trace)
                 return fwd_bbs
             # BBS Check
-            if all((
-                    recv_bbs_call in bbs_fwd,
-                    not alt_route
-            )):
+            if recv_bbs_call in bbs_fwd and not alt_route:
                 log.info(log_tag + f"Msg: {mid} - Rule - BBS FWD to {fwd_bbs}.")
                 note.pick(fwd_bbs, rw.RULE_BBS, recv_bbs_call)
+                self._route_changed(msg, fwd_bbs, 'BBS rule', h_first, trace)
                 return fwd_bbs
+            # H rule: only in pass 2; up to R67 it was taken here (3.16 'not silently rerouted')
+            el = None if alt_route else next((e for e in recv_bbs_regio if e in h_route or '#' + e in h_route), None)
+            if el is not None:
+                if h_first is None:
+                    h_first = (fwd_bbs, el)
+                note.out(fwd_bbs, rw.H_AFTER_NAMED, el)     # pass 2 overwrites it if nothing named matched
+            else:
+                note.out(fwd_bbs, rw.NO_RULE)
+            h_cands.append((fwd_bbs, el))
 
-            # Regio Check H-Route
-            for el in recv_bbs_regio:
-                if any((el in h_route , '#' + el in h_route)) \
-                        and not alt_route:
-                    log.info(log_tag + f"Msg: {mid} - Rule - H FWD to {fwd_bbs}.")
-                    note.pick(fwd_bbs, rw.RULE_H, el)
-                    return fwd_bbs
-
-            note.out(fwd_bbs, rw.NO_RULE)
+        # pass 2: the H rules (the blocks were checked in pass 1)
+        for fwd_bbs, el in h_cands:
+            if el is not None:
+                log.info(log_tag + f"Msg: {mid} - Rule - H FWD to {fwd_bbs}.")
+                note.pick(fwd_bbs, rw.RULE_H, el)
+                if trace is not None:       # route_why as before: the partners after the hit were not looked at
+                    order = list(self._fwd_cfg)
+                    for later in order[order.index(fwd_bbs) + 1:]:
+                        note.out(later, rw.AFTER_PICK)
+                return fwd_bbs
 
         ###################
         # Auto Path Lookup

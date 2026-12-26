@@ -808,7 +808,8 @@ after the cut refused; drafts keep it; the other ways unchanged.
 
 ### 3.16 Order of the PN route choice: the direct partner before H rules (KOORDINATION, R68, spec first)
 
-Status: **draft, not built.** Tests by DEV-Testwache from this text, then the build (DEV-BBS).
+Status: **built for R68** (`bbs_main._pn_lookup`, `_route_changed`; route_why reason `h_after_named`). Tests:
+`tests/test_proto_bbs_pn_direct_first_tw.py` (DEV-Testwache, from this text).
 
 **Today (up to R67)** `_pn_lookup` walks the partner list once, in list order, and takes the first hit. Per partner,
 after its blocks: direct (the partner is the recipient BBS), call rule, BBS rule, H rule. A partner earlier in the

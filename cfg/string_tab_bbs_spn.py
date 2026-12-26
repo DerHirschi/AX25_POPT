@@ -30,6 +30,9 @@ SPN = {
     'bbs_spn_t_no_route': (
         'KEIN WEG', 'NO ROUTE', 'GEEN ROUTE', 'PAS DE ROUTE', 'ZÁDNÁ CESTA', 'BRAK TRASY', 'SEM ROTA',
         'NESSUN PERCORSO', 'NO ROUTE', 'NO ROUTE', 'SIN RUTA'),
+    'bbs_spn_t_route_changed': (     # spec 3.16 (R68): a PN goes direct now, once per pair
+        'WEG GEÄNDERT', 'ROUTE CHANGED', 'ROUTE GEWIJZIGD', 'ROUTE MODIFIÉE', 'CESTA ZMENENA', 'TRASA ZMIENIONA',
+        'ROTA ALTERADA', 'PERCORSO CAMBIATO', 'ROUTE CHANGED', 'ROUTE CHANGED', 'RUTA CAMBIADA'),
     'bbs_spn_t_fwd_error': (
         'FORWARD-FEHLER', 'FWD ERROR', 'FORWARDFOUT', 'ERREUR DE FORWARD', 'CHYBA FORWARDU', 'BLAD FORWARDU',
         'ERRO DE FORWARD', 'ERRORE DI FORWARD', 'FWD ERROR', 'FWD ERROR', 'ERROR DE FORWARD'),
@@ -375,6 +378,29 @@ SPN = {
         'Mensagem {0}: nenhuma BBS para o forward - {1}', 'Messaggio {0}: nessuna BBS per il forward - {1}',
         'Письмо {0}: нет BBS для forward - {1}', 'Лист {0}: немає BBS для forward - {1}',
         'Mensaje {0}: ninguna BBS para el forward - {1}'),
+    'bbs_spn_route_changed': (       # {0} BID, {1} new partner, {2} way, {3} old partner, {4} H element, {5} BBS
+        'PN {0} geht jetzt an {1} ({2}), bis R67 über {3} (H-Regel {4}).\r'
+        'So bleibt es bei {3}: BBS-Regel {5} bei {3}, vor {1}.\rDiese Meldung kommt je Paar nur einmal.\r',
+        'PN {0} goes to {1} now ({2}), up to R67 over {3} (H rule {4}).\r'
+        'To keep {3}: BBS rule {5} at {3}, before {1}.\rThis note comes once per pair.\r',
+        'PN {0} gaat nu naar {1} ({2}), tot R67 via {3} (H-regel {4}).\r'
+        'Om {3} te houden: BBS-regel {5} bij {3}, vóór {1}.\rDeze melding komt één keer per paar.\r',
+        "Le PN {0} va maintenant à {1} ({2}), jusqu'à R67 via {3} (règle H {4}).\r"
+        "Pour garder {3} : règle BBS {5} chez {3}, avant {1}.\rCe message n'arrive qu'une fois par paire.\r",
+        'PN {0} jde nyní na {1} ({2}), do R67 přes {3} (pravidlo H {4}).\r'
+        'Pro zachování {3}: pravidlo BBS {5} u {3}, před {1}.\rTato zpráva přijde jen jednou pro každý pár.\r',
+        'PN {0} idzie teraz do {1} ({2}), do R67 przez {3} (reguła H {4}).\r'
+        'Aby zostać przy {3}: reguła BBS {5} u {3}, przed {1}.\rTa wiadomość przychodzi raz na parę.\r',
+        'O PN {0} vai agora para {1} ({2}), até R67 via {3} (regra H {4}).\r'
+        'Para manter {3}: regra BBS {5} em {3}, antes de {1}.\rEsta nota chega uma vez por par.\r',
+        'Il PN {0} va ora a {1} ({2}), fino a R67 tramite {3} (regola H {4}).\r'
+        'Per tenere {3}: regola BBS {5} presso {3}, prima di {1}.\rQuesta nota arriva una volta per coppia.\r',
+        'PN {0} теперь идёт к {1} ({2}), до R67 через {3} (правило H {4}).\r'
+        'Чтобы оставить {3}: правило BBS {5} у {3}, перед {1}.\rЭто сообщение приходит один раз на пару.\r',
+        'PN {0} тепер іде до {1} ({2}), до R67 через {3} (правило H {4}).\r'
+        'Щоб залишити {3}: правило BBS {5} у {3}, перед {1}.\rЦе повідомлення приходить один раз на пару.\r',
+        'El PN {0} va ahora a {1} ({2}), hasta R67 vía {3} (regla H {4}).\r'
+        'Para mantener {3}: regla BBS {5} en {3}, antes de {1}.\rEste aviso llega una vez por par.\r'),
     'bbs_spn_no_route': (
         '*** Keine BBS für den Forward ***\rMail   : {0}\rTyp    : {1}\rBID    : {2}\rAn     : {3}\rBetreff: {4}\r',
         '*** No BBS to FWD ***\rMsg    : {0}\rTyp    : {1}\rBID    : {2}\rTo     : {3}\rSubject: {4}\r',
