@@ -3733,8 +3733,10 @@ class BBS:
         recv_bbs_regio  = spilt_regio(recv_bbs)
         log.info(log_tag + f"Msg: {mid} - {recv_call}@{recv_bbs}")
         if not recv_bbs_regio:
-            log.error(log_tag + f"Msg: {mid} - Regio-Error: {recv_bbs} - {recv_bbs_regio} - Maybe Bulletin as PN ?")
-            return ''
+            # TESTBBS>KOORDINATION-124: '@ MD3BBS' without hierarchy (a user's input, not an error): a partner of
+            # that call, the call / BBS rules and AutoPath still find the way (as FBB); only H rules cannot match
+            log.info(log_tag + f"Msg: {mid} - {recv_bbs}: no hierarchy, only a direct partner, the call / BBS "
+                               f"rules or AutoPath can route it")
         rej_bbs, rej_call = self._global_block_list('block_bbs'), self._global_block_list('block_call')
         if recv_bbs_call in rej_bbs:
             log.warning(log_tag + f"Msg: {mid} - Global Rule - BBS-Rejected/Blocked: {recv_bbs_call} global")
