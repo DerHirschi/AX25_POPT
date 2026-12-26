@@ -38,6 +38,7 @@ from gui.settings.port_settings.common import is_dark
 from gui import fonts
 
 MSG_MAX_CHARS = 67
+MARK_READ_WAIT_S = 10.0     # aprs.bulletins_mark_read without job_done by then: send it again (R66)
 LAYOUT_KEY = 'aprs_msgwin_layout'
 SASH_RANGE = (0.08, 0.92)
 # (light, dark): selected bubble, meta line (GUI>APRS-16 item 2)
@@ -386,8 +387,21 @@ class APRSMessageWindow(tk.Toplevel):
             self._refresh_job = self.after_idle(self._refresh)
 
     def _mark_bulletins_read(self):
-        """ E6: the open window shows the board - its lines are read, the re-sound stops """
-        aprs_ui.call(self, 'aprs.bulletins_mark_read')
+        """ E6: the open window shows the board - its lines are read, the re-sound stops. R66 (GUI-2 bug hunt):
+        one at a time - opened and closed quickly, a second window sent it while the first still waited and the
+        core refused it ('not queued'). The mark lives on the main GUI (the windows come and go); a lost answer
+        frees it after MARK_READ_WAIT_S """
+        gui = aprs_ui.main_gui(self)
+        holder = gui.__dict__ if hasattr(gui, '__dict__') else {}
+        since = holder.get('_aprs_bln_mark_read_since')
+        now = time.monotonic()
+        if since is not None and now - since < MARK_READ_WAIT_S:
+            return
+        holder['_aprs_bln_mark_read_since'] = now
+        job = aprs_ui.call_then(self, 'aprs.bulletins_mark_read',
+                                lambda _ok, _err: holder.pop('_aprs_bln_mark_read_since', None))
+        if not job:
+            holder.pop('_aprs_bln_mark_read_since', None)
 
     def _refresh(self):
         self._refresh_job = None
