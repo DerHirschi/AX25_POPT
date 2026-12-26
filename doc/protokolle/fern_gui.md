@@ -24,6 +24,9 @@ sind die JSON-Drahtform aus `core/ui_port/wire.py`; Fehler kommen als `{"error":
   mit einem Einmal-Ticket. Nie in einer URL, nie im Log, nie auf der Platte der GUI.
 - Über das Netz gilt nie „lokal“, auch nicht über Loopback oder einen SSH-Tunnel. Was nur lokal ist, steht in einer
   Tabelle im Kern; Unbekanntes wird abgelehnt. Wirft eine Prüfung, wird abgelehnt.
+- Reißt die Verbindung ab, bevor ein gesendeter Befehl sein Ende gemeldet hat, liefert der Client ein drittes
+  Ergebnis „Verbindung weg – Ergebnis unbekannt“ (§5.2a): weder Erfolg noch Fehler. Der Aufrufer lädt neu; der
+  Client wiederholt den Befehl nie von selbst.
 - Die Protokollversion muss passen; eine andere PoPT-Version ergibt nur eine Warnung (N165).
 - Versionen der Momentaufnahmen kommen mit dem Ereignisstrom; die GUI fragt sie nicht je Takt ab.
 - Bedienbar bis 200 ms Laufzeit (N165): im Tk-Thread nur Momentaufnahmen und asynchrone Aufrufe.
@@ -294,6 +297,53 @@ client.poll()                                               # the GUI's fetch ti
 - **Audit** (SOLL): every writing command with account, role, command, target and source IP. A command that sends
   over radio names the account in the log (call responsibility). **viewer never sends.**
 
+### 5.2a Connection lost before the answer: result unknown (PRIO 98, R68)
+
+A writing command (every `call`: `cfg.set`, `routing.audit_set`, `chan.set_courtesy` ...) that was sent over the
+net and whose end the client did not learn has a **third outcome: "connection lost - result unknown"**. It is
+neither success nor error: the command may have run, run in part or not at all.
+
+```
+job = client.call('cfg.set', area='routing', value=..., base_version=7)
+#  > 0  the core queued it (job_id); its end comes as job_done
+#  < 0  sent, but no answer came: a local id, its job_done (unknown) follows in the client's next delivery
+#    0  refused (an error answer, §7, or nothing was sent): no job_done
+```
+
+- **When unknown** (the client decides it; the server sends nothing new):
+  - the `POST /gui/v1/call` was sent (also in part) and no complete answer came: connection closed or reset,
+    read timeout, a short or broken body (not wire data);
+  - the answer `{"ok": true, "job_id": n}` came, then the event connection ended, a `resync` came or the login
+    ended (logout, `AuthFailed`, the client closes) before its `job_done`: the `job_done` may have been in the
+    lost part of the stream.
+- **Not unknown:** an error answer of §7 (`CommandRefused`, `AuthFailed`, `Unavailable`, `WireError`, `TooLarge`,
+  `Refused`, `ProtocolMismatch`) means the command was not queued: `call` gives 0 as before. A connection that
+  could not be opened (nothing sent) is the same: 0. A `job_done` with `ok: false` is `JobFailed` as before.
+- **Form:** the client delivers one `job_done` per such command to its own subscriptions, as if it came from the
+  core: `{"id": <job_id or local id>, "name": <command>, "ok": false, "error": "connection lost - result unknown",
+  "unknown": true}`. `ok` stays false, so code that reads only `ok` never shows a success; the third state is the
+  field `unknown` (`call_book.is_unknown(fields)`). The text is the constant `call_book.RESULT_UNKNOWN`, never a
+  server text, never a path or a token.
+- **Exactly once:** every command the client sent gets exactly one end: its real `job_done`, or the unknown one.
+  A real `job_done` that arrives after the unknown one (the same login after a `resync`) is dropped, logged at
+  debug only.
+- **The caller reloads:** after an unknown result the caller reads the affected state again (snapshot, `cfg.get`,
+  the list of the window) before it shows a value or lets the user change it again; a config write that comes back
+  `StaleVersion` then is the normal case. The GUI shows the third state itself (DEV-GUI, on this field).
+- **Never repeated by the client:** the client never sends an unknown command again by itself (it could run twice:
+  a second radio transmission, a second link). Only the user decides that, after the reload.
+- **Limits:** at most `call_book.MAX_OPEN` (64) open commands per client; beyond that the oldest ends as unknown at
+  once (its `job_done` would no longer find a waiter, `ui_access.JOB_WAITERS_MAX` 64). No deadline of its own
+  while the connection stands: a command can wait in the job queue.
+- **Rights and audit:** unchanged. The server audits every command it queued (§5.2), also when its answer got lost
+  on the way back; nothing of this travels on the wire.
+- **LocalClient:** unchanged. It has no transport; its `close()` ends the GUI's waiters as before
+  (`ui_events_tk.lost_client`).
+- **Build:** the book `core/ui_port/call_book.py` (`PendingCalls`, Tk-free, any thread) is the client side the
+  NetClient (S4, DEV-GUI) uses: `sending(name)` before the POST, `accepted` / `refused` / `no_answer` with its
+  answer, `done(job_id)` for each `job_done` of the stream, `lost()` on connection loss, `resync`, logout and
+  `close()`.
+
 ## 6. Events
 
 ### 6.1 `GET /gui/v1/events?seq=N&wait=S`
@@ -474,6 +524,11 @@ Events:
    client reads the snapshots again.
 8. `versions` in each bundle; `snapshot_changed` not for `local_only` snapshots and not above the role.
 9. Start order (§6.5): a command after step 3 never loses its `job_done`.
+9b. Result unknown (§5.2a), against `NetClient` (and the book `call_book.PendingCalls` alone): a call without
+    an answer gives a local id < 0 and one `job_done` with `unknown: true`; an accepted call and then connection
+    loss, `resync`, logout or `close()`: one unknown `job_done` per open command, none for finished ones; an error
+    answer gives 0 and no `job_done`; a late real `job_done` is dropped; nothing is sent again; `LocalClient`
+    unchanged (no `unknown` ever). Counter-check: without the book the waiter gets no end or a plain error.
 9a. `query_async` (§5.1a), against `LocalClient` and `NetClient`: one `done` per ticket, only inside `poll()`,
     never an exception; ticket 0 for an unknown name, wrong arguments or a full limit; `cancel`/`cancel_owner`
     before and after the answer arrived: no `done`; two queries of one name in their order, another name not held
