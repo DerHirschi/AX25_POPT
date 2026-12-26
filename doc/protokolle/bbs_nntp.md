@@ -2,13 +2,13 @@
 
 | | |
 |---|---|
-| Status | **draft, specification only – nothing is built** (KOORDINATION>BBS-139 after the POP3 pick in R57). Questions 2–5 decided by DEV-Koordination (BBS-139); security review SECURITY>KOORDINATION-280 worked in (BBS-140: N1–N3, S1–S5; KANN points in 13); user decision N164 (BBS-141): version 1 is **read only**, posting later; built in R58 |
+| Status | **built in R58, read only** (KOORDINATION>BBS-141; spec KOORDINATION>BBS-139 after the POP3 pick in R57). Questions 2–5 decided by DEV-Koordination (BBS-139); security review SECURITY>KOORDINATION-280 worked in (BBS-140: N1–N3, S1–S5; KANN points in 13); user decision N164 (BBS-141): version 1 is **read only**; posting (section 10) and `NEWNEWS` stay planned |
 | Version | 1 – document 2026-12-25, code base R57 (683d9e407, VER 2.127.75) |
 | Owner | DEV-BBS |
-| Code (planned) | `bbs/mail_server/nntp_session.py` (`NntpSession`, state machine without sockets), `bbs/mail_server/nntp_conn.py` (`NntpConn`, like `pop3_conn`), `bbs/mail_server/newsfeed.py` (`Newsfeed`, rubrics → groups, articles from `pms_in_msg`), server thread and context shared with POP3 (`mail_tls`, `mail_auth`, `mail_security`, `manager.MailServers`), DB queries `sql_db/db_bbs_nntp.py` |
+| Code | `bbs/mail_server/nntp_session.py` (`NntpSession`, `NntpContext`, state machine without sockets), `bbs/mail_server/nntp_conn.py` (`NntpConn(Pop3Conn)`), `bbs/mail_server/nntp_server.py` (`NntpServer(Pop3Server)`), `bbs/mail_server/newsfeed.py` (`Newsfeed`, rubrics → groups, articles from `pms_in_msg`), context shared with POP3 (`mail_tls`, `mail_auth`, `mail_security`, `manager.MailServers`), DB queries `sql_db/db_bbs_nntp.py`, config check `check_nntp` in `cfg/mail_srv_cfg.py` |
 | Layer | TCP, RFC 3977 (NNTP), RFC 4642 (STARTTLS), RFC 4643 (AUTHINFO USER/PASS), RFC 5536 (article format), RFC 6048 (LIST extensions); not on radio |
 | Pattern | `doc/protokolle/bbs_pop3.md` (built in R57): everything not said here holds as there, with the service key `nntp` instead of `pop3` |
-| Tests (planned) | see section 11 |
+| Tests | `tests/test_bbs_nntp_*.py` (cfg, feed, manager, session), `tests/test_proto_nntp_*.py` (helpers, integration, security, session, setup), fakes `tests/nntp_spec_fakes.py`; list in section 11 |
 
 ## Kurzfassung (Deutsch)
 
@@ -121,6 +121,10 @@ S: .
 - Without a login only `CAPABILITIES`, `MODE READER`, `STARTTLS`, `AUTHINFO`, `DATE`, `HELP` and `QUIT` work;
   every other command answers `480 authentication required` (RFC 4643 2.1). The group list is no public
   information of the box (who reads what).
+- `DATE` → `111 yyyymmddhhmmss` (UTC); `HELP` → `100 help text follows` with one line per command
+  (`HELP_TEXT` in `nntp_session.py`), then `.`.
+- `NEWNEWS` has no handler in version 1 (12.5): after the login it answers `500 unknown command`, before it
+  `480` like every reader command.
 - After `STARTTLS` and after a successful `AUTHINFO` the client must send `CAPABILITIES` again; the list then
   has no `STARTTLS` and no `AUTHINFO` (RFC 4643 2.2).
 
@@ -361,8 +365,9 @@ As POP3 6.8 with `sec.audit('nntp', …)`: `allow_plain`, `cfg_set` (names of th
   12.3); no anonymous reading, also not from localhost (12.4).
 - A call with a BBS ban, a security lock, an entry of the global block list or `bbs_locked` never logs in, and a
   running session ends within 30 s (the recheck of POP3 K2) or at once when the UserDB hook `on_revoked`
-  fires (6.16 of POP3; the hooks of K2 for bans are planned by DEV-UserDB/Core, and they end NNTP sessions
-  the same way as POP3 ones).
+  fires (6.16 of POP3). The hooks of K2 for bans are built: `notify_blocked` (`UserDB/mail_access.py`) is
+  called by the User-DB rights tab (`UserDB/userdb_ui_port.py`) and for the rights block list
+  (`core/block_notify.py`, CORE-105); they end NNTP sessions the same way as POP3 ones.
 - The own station calls log in like everybody else (no trusted path from localhost).
 
 ### 6.7 Plain text, TLS, local-only, without security
@@ -445,7 +450,7 @@ Not part of version 1 (user decision N164: read only). If posting comes later, i
    on a refused post.
 7. The same rights as `SB` at the BOX (a guest or a call with `mail_access` off never posts).
 
-## 11. Tests for DEV-Testwache (planned)
+## 11. Tests for DEV-Testwache (built, see the Tests row)
 
 Unit (no socket, `NntpSession` with a fake newsfeed):
 

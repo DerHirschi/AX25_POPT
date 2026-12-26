@@ -5,9 +5,9 @@
 | Status | draft, content DEV-BBS (BBS>DOKU-2), text DEV-Doku; reviewed by DEV-BBS (BBS>DOKU-3); content additions DEV-BBS (BBS>DOKU-8); reviewed by DEV-BBS (BBS>DOKU-9) |
 | Version | no version field; the SID carries the PoPT version (VER) – document 2026-12-22, code base feature/bbs-rework b6f523fe (R39 merged) |
 | Owner | DEV-BBS |
-| Code | `bbs/bbs_fnc.py` (`generate_sid`, `fs_answer`, `parse_fs_line`, `build_fwd_proposal`, `encode_fa_header`, `decode_fa_header`, `decode_bin_mail`, `guard_text_eom`), `bbs/bbs_main.py` (`features_flag`, `get_bbs_next_fwd_header_fm_next_q`, `_build_new_fwd_Q_task`, `note_refused_fwd`, `_mail_beacon_task`, `on_ui_frame`, `_on_mail_beacon`), `bbs/bbs_fwd_connection.py` (`BBSConnection`, `_check_feature_flags`, `_is_b1_mode`, `_parse_msg`, `_EOM_RE`, `_check_conn_timeout`), `bbs/bbs_fwd_w0rli.py` (`choose_mode`, `sid_features`), `bbs/bbs_fwd_partner.py` (`why_not_partner`, `_same_host`), `bbs/bbs_fwd_pw.py` (`sf_pw_cfg`, `split_sid_line`, `parse_challenge`, `make_answer`), `bbs/bbs_mail_beacon.py` (`render`), `bbs/bbs_bid.py` (`OwnBids`, `make_fmt`), `bbs/bbs_passive_fwd.py`, `bbs/bbs_status.py` (`format_cli`), `bbs/bbs_main.py` (`get_status_snapshot`), `bbs/bbs_submit.py` (`check_address`, `check_text`), `cli/cli_frontends/cliBOX.py` (`_s0`, `_s9`, `_is_fwd_partner`, `_input_has_bbs_sid`, `_refuse_fwd`, `_fwd_pw_challenge`, `_fwdinfo_status`), `cli/cliStationIdent.py` (`get_station_id_obj`), `cfg/constant.py` (`BBS_SW_ID`, `BBS_FEATURE_FLAGS`, `BBS_REVERS_FWD_CMD`) |
+| Code | `bbs/bbs_fnc.py` (`generate_sid`, `fs_answer`, `parse_fs_line`, `build_fwd_proposal`, `encode_fa_header`, `decode_fa_header`, `decode_bin_mail`, `guard_text_eom`), `bbs/bbs_main.py` (`features_flag`, `get_bbs_next_fwd_header_fm_next_q`, `_build_new_fwd_Q_task`, `note_refused_fwd`, `_mail_beacon_task`, `on_ui_frame`, `_on_mail_beacon`), `bbs/bbs_fwd_connection.py` (`BBSConnection`, `_check_feature_flags`, `_is_b1_mode`, `_parse_msg`, `_EOM_RE`, `_check_conn_timeout`), `bbs/bbs_fwd_w0rli.py` (`choose_mode`, `sid_features`), `bbs/bbs_fwd_partner.py` (`why_not_partner`, `_same_host`), `bbs/bbs_fwd_pw.py` (`sf_pw_cfg`, `split_sid_line`, `parse_challenge`, `make_answer`), `bbs/bbs_mail_beacon.py` (`render`), `bbs/bbs_bid.py` (`OwnBids`, `make_fmt`), `bbs/bbs_passive_fwd.py`, `bbs/bbs_status.py` (`format_cli`), `bbs/bbs_main.py` (`get_status_snapshot`), `bbs/bbs_submit.py` (`check_address`, `check_text`), `cli/cli_frontends/cliBOX.py` (`_s0`, `_s9`, `_is_fwd_partner`, `_input_has_bbs_sid`, `_refuse_fwd`, `_fwd_pw_challenge`, `_fwdinfo_status`), `cli/cliStationIdent.py` (`get_station_id_obj`), `cfg/constant.py` (`BBS_SW_ID`, `BBS_FEATURE_FLAGS`, `BBS_REVERS_FWD_CMD`), `bbs/bbs_fwd_backoff.py` (`FwdBackoff`, connect back-off, 5), `bbs/bbs_fwd_window.py` (time windows per partner, 3.14) |
 | Layer | AX.25 L7, text and binary data in I frames (PID 0xF0); also over AXIP, Telnet and NET/ROM L4. MAIL beacon: UI frames (PID 0xF0) |
-| Tests | `tests/test_bbs_fwd_partner.py`, `tests/test_bbs_fwd_refused.py`, `tests/test_bbs_fwd_w0rli.py`, `tests/test_bbs_fwd_w0rli_flow.py`, `tests/test_bbs_fwd_pw.py`, `tests/test_bbs_fwd_pw_flow.py`, `tests/test_bbs_text_eom_guard.py`, `tests/test_bbs_parse_msg.py`, `tests/test_bbs_dead_conn_timeout.py`, `tests/test_bbs_l4_guard.py`, `tests/test_bbs_mail_beacon.py`, `tests/test_bbs_rx_error_keep.py`, `tests/test_bbs_bid.py`, `tests/test_db_bbs_bid.py`, `tests/test_bbs_passive_fwd.py`, `tests/test_bbs_passive_fwd_port.py`, `tests/test_bbs_status.py`, `tests/test_cli_status_fmt.py`, `tests/test_bbs_submit.py` |
+| Tests | `tests/test_bbs_fwd_partner.py`, `tests/test_bbs_fwd_refused.py`, `tests/test_bbs_fwd_w0rli.py`, `tests/test_bbs_fwd_w0rli_flow.py`, `tests/test_bbs_fwd_pw.py`, `tests/test_bbs_fwd_pw_flow.py`, `tests/test_bbs_text_eom_guard.py`, `tests/test_bbs_parse_msg.py`, `tests/test_bbs_dead_conn_timeout.py`, `tests/test_bbs_l4_guard.py`, `tests/test_bbs_mail_beacon.py`, `tests/test_bbs_rx_error_keep.py`, `tests/test_bbs_bid.py`, `tests/test_db_bbs_bid.py`, `tests/test_bbs_passive_fwd.py`, `tests/test_bbs_passive_fwd_port.py`, `tests/test_bbs_status.py`, `tests/test_cli_status_fmt.py`, `tests/test_bbs_submit.py`, `tests/test_bbs_fwd_backoff_r63.py`, `tests/test_bbs_fwd_window.py`, `tests/test_gui_bbs_fwdwindow.py` |
 
 ## Kurzfassung (Deutsch)
 
@@ -160,11 +160,19 @@ Not a forward line, but the read-only view of the forward state. Agreed with DEV
 
 ```
 command  = "FWDINFO" SP "STATUS" [ SP ( "ALL" / call ) ]    ; "ST" or any start of STATUS from 2 characters
-head     = "BBS" SP h-address "  FWD " ( "on" / "off" ) [ "  new " n ] [ "  hold " n ] "  Q " n   ; time on the right
+head     = "BBS" SP h-address "  FWD " ( "on" / "off" ) [ " (paused)" ] [ "  new " n ] [ "  hold " n ] "  Q " n
+                                                                                     ; time on the right
 columns  = "Partner  Port State          Q PN/BL  Last          Next      Err"
+speed    = "  Speed " ( n " B/s (median of " m ")" / "-" ) ", aborts " a "/" r     ; only for FWDINFO STATUS <call>
 ```
 
 - `FWDINFO` alone works as before.
+- ` (paused)` after `FWD off`: the sysop paused the forward with the quick switch "FWD active" (`fwd_paused`,
+  `BBS.set_fwd_enabled`); `FWD` is then `off` even with `enable_fwd` on.
+- `FWDINFO STATUS <call>` adds one line under the partner row: the median speed in bytes/s over the measured
+  sessions (`m` of them), and the aborts `a` of the last `r` runs (at most 20 sessions, `SPEED_SESSIONS`;
+  `bbs_status.speed_text`, 58d). Without a measurement the speed is `-`. Example:
+  `  Speed 312 B/s (median of 14), aborts 2/20`.
 - One line per partner: callsign; port `P<n>`; state with an ASCII symbol (idle, wait, off, conn, nego, send,
   recv, done, error, blocked), with the progress if there is one; queue PN/BL; last run (time with `ok`/`fail`,
   or `running`); next attempt; error count.
@@ -700,6 +708,26 @@ stay as they are (own calls, fail closed, N5). Everything is local only.
 * The own PMS call is `bbs.compose_cfg`'s `user`, send now is `bbs.fwd_start`, a draft is `bbs.msg_save`, a
   template is `bbs.template_save`, and the attachments are `bbs.attach_*`.
 
+### 3.14 Time windows per partner (Block A)
+
+Per partner, in `fwd_bbs_cfg[CALL]` (`bbs/bbs_fwd_window.py`, KOORDINATION>BBS-44):
+
+| Key | Outside the window |
+|---|---|
+| `conn_window` | no outgoing connect to the partner for any reason (queue, beacon, schedule) |
+| `pn_window` | personal mail is not offered and not taken into the next queue |
+| `bl_window` | bulletins: the same |
+
+- Format: `{'window_from': 'HH:MM', 'window_to': 'HH:MM', 'window_days': [0..6]}` (0 = Monday), as the
+  scheduler. Empty `window_from` / `window_to` = always (default). `from > to` runs over midnight; `from == to`
+  = the whole listed days. Local time. A bad window counts as always (the settings refuse it:
+  `bbs_err_window`, `bbs_err_window_days`).
+- Mails outside a window stay in the queue (no flag). A partner that calls us is always served; only the types
+  outside their window are not offered.
+- The schedule of the partner gets its call window (`with_conn_window`), so a scheduled run outside it is
+  skipped. A start by the sysop with `force` ignores the window.
+- Mails waiting for a window more than 24 h (`OLD_WARN_H`): one warning in the BBS log.
+
 ## 4. States
 
 Coarse view of a forward session (`bbs/bbs_fwd_connection.py`, `BBSConnection`). The internal state numbers are
@@ -729,6 +757,8 @@ not part of this specification; they change.
 | no answer to our `FF` | state 11, clear case only: TX buffer empty, every frame acknowledged (L2 unACK, L4 circuit), no frame (also RR/poll) and no data from the partner since | `FQ`, disconnect, no error count, INFO log; any partner frame in the wait: only the dead-connection timeout | `FQ_WAIT_S`, 60 s |
 | next attempt | after an end or abort | new connection to the partner | `fwd_bbs_cfg.<call>.t_o_next_conn`, 5 min |
 | connect script step without answer | no `connected to` and no failure answer (3.7) | disconnect, `connect_fail` | `fwd_bbs_cfg.<call>.t_o_script`, 5 min |
+| connect script failed again (back-off, R63) | `AutoConnTask._script_failed`, failures in a row per partner (`FwdBackoff`) | the next try waits longer (below); one log line per try, WARNING, ERROR from the 3rd failure in a row | `BASE_S` 600 s, `MAX_S` 3600 s, `ERROR_AFTER` 3 |
+| outside the call window | `bbs_fwd_window.conn_open` (3.14) | no outgoing connect, mails stay queued | `fwd_bbs_cfg.<call>.conn_window` |
 | node failure answer in a script step | `AutoConnTask.is_script_fail` (3.7) | disconnect at once, `connect_fail` | – |
 | over the own node, partner port | `fwd_node_port` (3.7) | on: `C <call> <port>`, no NET/ROM L4; off: the node routes | off |
 | error of the peer | line starting with `***` | abort, disconnect | – |
@@ -746,6 +776,11 @@ not part of this specification; they change.
 | passive: heard session silent | `bbs_passive_fwd` | session dropped | 10 min |
 
 - Timers: `bbs/bbs_fwd_connection.py` (`_check_conn_timeout`).
+- **Connect back-off** (`bbs/bbs_fwd_backoff.py`, `FwdBackoff`, one module-wide book `BACKOFF`; R63): after the
+  1st failed connect script of a partner the next try is the normal plan slot; after the 2nd it waits 10 min,
+  then 20, 40, and at most 60 min (`BASE_S * 2 ** (k - 2)` up to `MAX_S`). The scheduler skips the partner until
+  then (`popt_sched_tasker`, `BACKOFF.may_start`). A try that reaches the forward resets it (`BACKOFF.ok`). The
+  log line says the failure count and the wait. At most 256 partners are kept (`KEYS_MAX`).
 - Mails after an abort or a refusal:
   - A mail counts as done only after the partner accepted it (`+` and sent completely). `-` means the partner
     already has it.

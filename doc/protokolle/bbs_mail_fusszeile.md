@@ -2,12 +2,12 @@
 
 | | |
 |---|---|
-| Status | **spec before code (not built yet).** User decisions E1–E9 given 2026-12-25 (E4, E5, E7, E8 "for now", keep them easy to change); decisions E10–E13 of KOORDINATION (R64, 2026-12-25). Security reading: DEV-Security (pre-verdict SECURITY>KOORDINATION-317 is worked in) |
+| Status | **built in R64** (PRIO 90: build, strip, parse, config, hint store; every path of 3.1, reader 3.4, quote; SECURITY>KOORDINATION-329 worked in); R65: footer group in the BBS settings, a forwarded mail drops the old block. User decisions E1–E9 given 2026-12-25 (E4, E5, E7, E8 "for now", keep them easy to change); decisions E10–E13 of KOORDINATION (R64, 2026-12-25). Security reading: DEV-Security (pre-verdict SECURITY>KOORDINATION-317 is worked in) |
 | Version | footer format version 1 (`v=1`) – document 2026-12-25, code base R63 (`integration/2026-12-25-r63`, VER 2.127.80); R64 addendum on `feature/bbs-r64-footer` (df74d4198) |
 | Owner | DEV-BBS (mail paths, reader), DEV-GUI (quote, preview in the message center), DEV-Config (key `pms_footer`), DEV-UserDB (hint field) |
-| Code | planned: `bbs/bbs_mail_footer.py` (build, strip, parse; no Tk, no DB, no network), `cfg/pms_footer_cfg.py` (config), `UserDB/userdb_mail_hint.py` (hint store, `mail_hint_of`); test interface in `bbs_mail_fusszeile_testschnittstelle.md` (9.3); calls in `bbs/bbs_main.py`, `bbs/bbs_center_write.py`, `bbs/bbs_ui_port_msg.py`, `gui/msgcenter/compose_model.py` |
+| Code | `bbs/bbs_mail_footer.py` (`add_footer`, `strip_footer`, `parse_footer`, `check_extra`, `build_block`, `wanted`, `has_7plus_code`; no Tk, no DB, no network), `bbs/bbs_footer_out.py` (`with_footer`, `features`, `cs_digit`, `config`: the station side of `add_footer`), `cfg/pms_footer_cfg.py` (config), `UserDB/userdb_mail_hint.py` (`store_mail_hint`, `mail_hint_of`); sender `BBS.new_own_msg` and reader `BBS.note_rx_footer` in `bbs/bbs_main.py`, message center send in `bbs/bbs_ui_port_msg.py` (`_msg_save`), quote in `gui/msgcenter/compose_model.py`; test interface in `bbs_mail_fusszeile_testschnittstelle.md` (9.3) |
 | Layer | text at the end of the body of a BBS mail (PN or bulletin), as stored and forwarded. No own frame, no own PID |
-| Tests | planned: `tests/test_proto_bbs_mail_footer.py` (DEV-Testwache, section 9.2), `tests/test_bbs_mail_footer*.py`, `tests/test_cfg_pms_footer.py` |
+| Tests | `tests/test_proto_bbs_mail_footer.py` (DEV-Testwache, section 9.2), `tests/test_proto_bbs_mail_footer_r64.py`, `tests/test_bbs_mail_footer_r64.py`, `tests/test_bbs_mail_footer_paths_r64.py`, `tests/test_bbs_mail_footer_cli_r64.py`, `tests/test_cfg_pms_footer_key.py`; settings and GUI: `tests/test_bbs_settings_footer_r65.py`, `tests/test_bbs_settings_footer_save_r65.py`, `tests/test_gui_bbs_footer_dialog_fit.py`, `tests/test_gui_footer_preview_r64.py`, `tests/test_gui_msgcenter_forward_footer_r65.py`; hint view `tests/test_userdb_mail_hint_view.py` |
 
 Placeholders: calls `MD1BBS`, `MD2BBS`, `MD3ABC`; addresses only RFC 5737, ports from 10093.
 
@@ -127,21 +127,29 @@ Reader rules:
 ### 3.1 Which mails get the footer (sender)
 
 One function builds and adds the block: `bbs_mail_footer.add_footer(body, kind, typ)`. `kind` is `user` or `auto`;
-`typ` is `P` or `B`. It is called at the places where a mail is made at this station, after the text check and
-before the store.
+`typ` is `P` or `B`. The station calls it only through `bbs_footer_out.with_footer` (config, version, charset digit
+`cs`, features `f`), after the text check and before the store.
 
-| Path (R63) | Place | `kind` |
+There is **one entry** for the BBS paths: `BBS.new_own_msg(msg_struc, kind, enc)` (`bbs/bbs_main.py`) →
+`bbs_footer_out.with_footer` → `add_footer`, then `new_msg`. Every row below goes through it, except the
+message center send, which calls `with_footer` itself (it may update an own draft instead of a new row).
+
+| Path (R64) | Place | `kind` |
 |---|---|---|
-| message center (GUI), send | `bbs_center_write` (send / `new_msg`), `bbs_ui_port_msg` | `user` |
-| box CLI `SP`, `SB`, `SR` | `cliBOX` → `BBS.submit_prepared` | `user` |
-| webmail | `web/api_mail` → `BBS.submit_user_msg` | `user` |
-| mail import file | `BBS._mail_import_task` | `user` |
-| route audit report to SYSOP | `core/route_audit/sysop_report` → `submit_user_msg(origin='route_audit')` | `auto` |
-| sysop notes | `BBS.send_sysop_msg` (and its copy `_sysop_copy`) | `auto` |
-| system PN to a user | `BBS.send_user_pn`, `BBS._deliver_local_pn` | `auto` |
-| local system bulletins | `BBS._deliver_local_bulletin` | `auto` |
-| scheduled mails | `BBS.send_scheduled_mail` | `auto` |
+| message center (GUI), send | `bbs_ui_port_msg._msg_save` (`send`) → `with_footer`, then `new_msg` or `update_msg` of the draft | `user` |
+| box CLI `SP`, `SB`, `SR` | `cliBOX` → `BBS.submit_prepared` → `new_own_msg` | `user` |
+| webmail | `web/api_mail` → `BBS.submit_user_msg` → `submit_prepared` → `new_own_msg` | `user` |
+| mail import file | `BBS._mail_import_task` → `new_own_msg` | `user` |
+| route audit report to SYSOP | `core/route_audit/sysop_report` → `submit_user_msg(origin='route_audit')` (an origin makes it `auto`) | `auto` |
+| sysop notes | `BBS.send_sysop_msg` (and its copy `_sysop_copy`) → `new_own_msg` | `auto` |
+| system PN to a user | `BBS.send_user_pn`, `BBS._deliver_local_pn` → `new_own_msg` | `auto` |
+| local system bulletins | `BBS._deliver_local_bulletin` → `new_own_msg` | `auto` |
+| scheduled mails | `BBS.send_scheduled_mail` → `new_own_msg` | `auto` |
 
+- `bbs_center_write` stores only drafts and templates (`new_msg` / `update_msg`, no footer, 3.2) and the 7PLUS parts
+  (`send_7plus` → `bbs_attach.queue` → `new_msg`, no footer, 3.2). It is no row of this table.
+- A footer that the store refuses: the mail is stored again without it, one log line (`new_own_msg`, the same
+  fallback in `_msg_save`; 5.1).
 - **A future mail input:** R63 has no mail input over the network (POP3 and NNTP are read only). If one comes
   (SMTP, NNTP POST), it follows the webmail row: `user`, through `submit_user_msg`.
 - **Not in `BBS.new_msg`.** The function `new_msg` also stores copies of received mails (`_cc_msg`, `_redir_msg`).
@@ -168,6 +176,8 @@ before the store.
     (`7plus.md` 3; the same markers as 6.4).
   - The check runs on the text without the block. Such a mail is stored and sent as it is, without a block and
     without a log line; it is not refused.
+  - Built so: `add_footer` strips an old block, then `has_7plus_code` → body unchanged. Because every path of 3.1
+    goes through `with_footer` → `add_footer`, no path adds a block to such a mail (commit 21d0ab63d, R64).
   - Reason: a 7PLUS reader takes the text after `stop_7+.` as its own; a block there may break the decoding or be
     taken for a part.
 - A mail of a switched-off type (6.1: `bl`, `auto`).
