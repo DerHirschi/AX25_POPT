@@ -226,6 +226,35 @@ class Hub(TmpDataDirMixin, unittest.TestCase):
         self.a.fetch('MD2BBB', full=True)
         self.assertEqual(len(self._rate_naks()), 1)
 
+    def _nak_after(self, wall, mono):
+        """ B serves a full z=3 answer, then the wall clock moves by wall and the monotonic one by mono before
+            A's signed NAK dictionary; returns how many NAK rate the retry got """
+        from UserDB.sync import session
+        tick = [1000.0]
+        self.b.hub._mono = lambda: tick[0]
+        wire(self.a, self.b, z3=(True, True), drop=lambda src, i, d: src is self.b)
+        self.a.fetch('MD2BBB')
+        self.clock.t += wall
+        tick[0] += mono
+        nak = uds1.encode('NAK', 'MD1AAA', int(self.clock()), {'why': 'dictionary'}, [], key=KEY)
+        self.b.hub.on_payload('MD1AAA', nak, True)
+        self.assertFalse(self.b.hub._links['MD1AAA'].z3)
+        self.a.hub._links['MD2BBB'].last_full = -1e18
+        self.a.hub._links['MD2BBB'].state = session.IDLE
+        self.a.fetch('MD2BBB', full=True)
+        return len(self._rate_naks())
+
+    def test_window_on_the_monotonic_clock_wall_jump(self):
+        """ SECURITY KANN (Z1): the TIMEOUT_S window runs on the monotonic clock - a wall clock jump forward right
+            after the answer does not close it """
+        from UserDB.sync import session
+        self.assertEqual(self._nak_after(wall=session.TIMEOUT_S + 200, mono=5), 0)
+
+    def test_window_on_the_monotonic_clock_no_wall_move(self):
+        """ the other way round: the monotonic time past TIMEOUT_S closes it, whatever the wall clock says """
+        from UserDB.sync import session
+        self.assertEqual(self._nak_after(wall=5, mono=session.TIMEOUT_S + 1), 1)
+
     def test_no_key_no_z3(self):
         self.a.partners.clear_key('MD2BBB')
         self.b.partners.clear_key('MD1AAA')
