@@ -8,10 +8,12 @@ idzie w eter (challenge response).
 Do PRP admin stacja wywołująca potrzebuje na stacji docelowej:
 - włączone tam "Dostęp zdalny ogólnie dozwolony", poziom praw admin,
 - hasło (co najmniej 8 znaków): baza użytkowników stacji docelowej, znak
-  bazowy stacji wywołującej, zakładka "Prawa zdalne", pole
-  "Hasło dostępu (do logowania PRP)" (to samo co dla SYS).
-Po swojej stronie PoPT loguje się tym samym polem we wpisie stacji
-docelowej, w przeciwnym razie swoim "Hasło Sys".
+  bazowy stacji wywołującej, zakładka "Prawa zdalne", ramka "Hasła", pole
+  "PRP" (osobno od hasła SYS, zapisane tylko jako hash; bez GUI:
+  PoPT.py --set-password <call> --for prp).
+Po swojej stronie PoPT loguje się hasłem PRP we wpisie stacji docelowej,
+w przeciwnym razie jej "Hasło Sys". Ten zamiennik jest przestarzały
+(ostrzeżenie w logu) i wkrótce zniknie: ustaw tam hasło PRP.
 PRP przez UI (bez połączenia): Ustawienia › PRP, zakładka "PRP przez UI".
 Domyślnie wyłączone. Klucz dla każdej pary stacji wpisuje się ręcznie tak
 samo na obu stacjach i nigdy się go nie wysyła. Nagłówek i treść pozostają

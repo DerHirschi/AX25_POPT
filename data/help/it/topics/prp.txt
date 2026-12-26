@@ -11,10 +11,13 @@ destinazione di:
   admin,
 - una password (almeno 8 caratteri): database utenti della stazione di
   destinazione, nominativo base della stazione chiamante, scheda
-  "Diritti Remoti", campo "Password di accesso (per login PRP)" (la
-  stessa di SYS).
-Dalla sua parte PoPT fa il login con lo stesso campo nella voce della
-stazione di destinazione, altrimenti con la sua "Password Sys".
+  "Diritti Remoti", riquadro "Password", campo "PRP" (separata dalla
+  password SYS, salvata solo come hash; senza GUI:
+  PoPT.py --set-password <call> --for prp).
+Dalla sua parte PoPT fa il login con la password PRP nella voce della
+stazione di destinazione, altrimenti con la sua "Password Sys". Questo
+ripiego è deprecato (avviso nel log) e sparirà presto: impostare lì la
+password PRP.
 PRP via UI (senza connessione): Impostazioni › PRP, scheda "PRP via UI".
 Spento di default. La chiave per ogni coppia di stazioni si inserisce a
 mano allo stesso modo su entrambe le stazioni e non viene mai inviata.
