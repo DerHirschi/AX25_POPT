@@ -166,6 +166,21 @@ class TestCallAsyncLocal(unittest.TestCase):
         self.assertTrue(self.drive(lambda: len(r.got) == 5))
         self.assertEqual(RAN, [0, 1, 2, 3, 4])
 
+    def test_done_none_fire_and_forget(self):
+        t = self.c.call_async(CMD_OK, {'n': 3})
+        self.assertTrue(t)
+        self.assertTrue(self.drive(lambda: RAN))
+        self.c.poll()
+        self.assertEqual(RAN, [3])
+
+    def test_same_job_name_while_waiting_refused_as_call(self):
+        """ the job-name rule of call (5.2): the same command and key while the first waits: ticket 0 """
+        r = Rec()
+        self.assertTrue(self.c.call_async(CMD_OK, {'n': 1}, r))
+        self.assertEqual(self.c.call_async(CMD_OK, {'n': 1}, r), 0)
+        self.assertTrue(self.drive(lambda: r.got))
+        self.assertTrue(self.c.call_async(CMD_OK, {'n': 1}, r))        # after its end: again
+
     def test_cancel_never_withdraws(self):
         r = Rec()
         t = self.c.call_async(CMD_OK, {'n': 9}, r)

@@ -393,8 +393,13 @@ client.poll()                                                   # done(ok, error
 - Refusals known without a round trip (unknown name, arguments, `choices`, role or `local_only` by the registry,
   the client's limit full) give ticket 0 and no `done`, logged throttled (`ui_call_async_refused`, registered names
   only).
+- **`done=None`:** fire and forget - the ticket counts against the limit and ends as any other, no callback.
+- **The job-name rule holds as for `call` (§5.2):** a second command with the same job name (the same command and
+  key, e.g. `notify.popup_take` twice) while the first still waits is refused: ticket 0, no `done`. That is the
+  core's rule against flooding one job queue, not a limit of `call_async`; the GUI queues such frequent commands
+  itself (O6) and sends the next after the `done` of the one before.
 - **Order:** the client sends the `call_async` of one client in the order they were made (one sender, FIFO), so two
-  `cfg.set` arrive in their order; the core runs them in its job queues as for `call`. `done` comes per ticket when
+  `cfg.set` of different areas arrive in their order; the core runs them in its job queues as for `call`. `done` comes per ticket when
   its end is known (no hold-back by name: a command has its effect in the core, not in the window).
 - **cancel** ends only the waiting for the answer (no `done`); it never withdraws the command, which may already
   run. A late end is dropped.

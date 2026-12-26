@@ -34,6 +34,10 @@ from core.ui_port.clients import MAX_OPEN_ASYNC, MAX_OPEN_CALLS, registry
 from core.ui_port.roles import ROLES
 
 
+def _no_done(ok, error, result):
+    return None
+
+
 CALL_TICKET_BASE = 1 << 40     # call_async tickets (5.2b) count from here: cancel() tells them from query tickets
 
 
@@ -176,6 +180,8 @@ class LocalClient(_CoreSideClient):
         done(ok, error, result) exactly once in a later poll() when the command ended. 0 when refused at once
         (unknown name, arguments, role, limit, the same command still waiting): no done then. Never waits """
         shown = name if name in commands.COMMANDS else '(unregistered)'
+        if done is None:
+            done = _no_done                 # fire and forget: the ticket still counts and ends (5.2b)
         # a key of its own per ticket: no hold-back by name, no deadline while the core runs (5.2b)
         no = self._calls.new(f'call#{next(self._call_keys)}', done, owner, float('inf'))
         if not no:
