@@ -294,7 +294,11 @@ class DefaultCLI(object):
         self._session_lang          = None
         self._session_sidestop      = None
         # ==== Set Default CLI Language
-        if self._user_db_ent.Language == -1:
+        if self._user_db_ent is None:
+            # no user DB entry (a call the DB does not take, e.g. one character - CORE-114 passes it on):
+            # the default language for this session (TESTBBS>KOORDINATION-133 F1: the managed digi failed here)
+            self._session_lang = int(POPT_CFG.get_guiCFG_language())
+        elif self._user_db_ent.Language == -1:
             if self.call_unproven():
                 self._session_lang = int(POPT_CFG.get_guiCFG_language())
             else:
@@ -585,6 +589,9 @@ class DefaultCLI(object):
         if self.call_unproven():
             self._session_lang = int(lang_id)       # U3: not into the entry of the claimed call
             return
+        if self._user_db_ent is None:
+            self._session_lang = int(lang_id)       # no entry: this session only
+            return
         self._user_db_ent.Language    = int(lang_id)
 
     ################
@@ -598,6 +605,9 @@ class DefaultCLI(object):
     def set_cli_sidestop(self, lines: int):
         if self.call_unproven():
             self._session_sidestop = int(lines)     # U3: not into the entry of the claimed call
+            return
+        if self._user_db_ent is None:
+            self._session_sidestop = int(lines)     # no entry: this session only
             return
         self._user_db_ent.cli_sidestop = int(lines)
 

@@ -250,9 +250,9 @@ class BoxCLI(DefaultCLI):
         # U3 / MUSS-1 (DEV-Security): a Telnet guest without login only claims its call; the
         # registration would write name, QTH, locator and home BBS (mail routing!) into its entry.
         # No registration for it, and bbs_newUser stays for the real user.
-        if self._user_db_ent.bbs_newUser and self._pn_call() == self.NO_PN_CALL:
+        if getattr(self._user_db_ent, 'bbs_newUser', False) and self._pn_call() == self.NO_PN_CALL:
             ret += GUEST_NO_USERDB_TEXT
-        elif self._user_db_ent.bbs_newUser:
+        elif getattr(self._user_db_ent, 'bbs_newUser', False):
             ret += self._getTabStr_CLI('bbs_new_user_reg0')
             for lang, k in LANG_IND.items():
                 if self.cli_lang == k:
@@ -294,7 +294,7 @@ class BoxCLI(DefaultCLI):
             ret += self._getTabStr_CLI('box_new_mail_ctext').format(new_mail)
         ret += self._hold_login_hint(bbs)
 
-        if not self._user_db_ent.PRmail:
+        if not getattr(self._user_db_ent, 'PRmail', ''):
             ret += self._getTabStr_CLI('box_no_hbbs_address')
         ret += '\r'
         self.send_output(ret + self.get_ts_prompt(), env_vars=True)
@@ -956,7 +956,7 @@ class BoxCLI(DefaultCLI):
                 inp = self._raw_input.replace(eol, b'')
                 if not inp:
                     ret = self._getTabStr_CLI('bbs_new_user_reg1')
-                    if self._user_db_ent.Name:
+                    if getattr(self._user_db_ent, 'Name', ''):
                         ret += f" {self._user_db_ent.Name} ?\r"
                         ret += self._getTabStr_CLI('bbs_new_user_reg_confirm')
                     self.send_output(ret, env_vars=False)
@@ -991,7 +991,7 @@ class BoxCLI(DefaultCLI):
                 self.set_cli_lang(lang_opt)
 
             ret = self._getTabStr_CLI('bbs_new_user_reg1')
-            if self._user_db_ent.Name:
+            if getattr(self._user_db_ent, 'Name', ''):
                 ret += f" {self._user_db_ent.Name} ?\r"
                 ret += self._getTabStr_CLI('bbs_new_user_reg_confirm')
             self.send_output(ret, env_vars=False)
@@ -999,7 +999,7 @@ class BoxCLI(DefaultCLI):
             self._s9_state   = 1
         elif self._s9_state == 1:
             # Name
-            if self._raw_input == eol and self._user_db_ent.Name:
+            if self._raw_input == eol and getattr(self._user_db_ent, 'Name', ''):
                 pass
             elif self._raw_input.endswith(eol):
                 name = self._raw_input.replace(eol, b'').decode(self._encoding[0], 'ignore')
