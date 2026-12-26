@@ -66,6 +66,35 @@ class TestStore(unittest.TestCase):
         self.assertEqual(get_pathlist_fm_header(got[0]['path']), ['MD4BBS', 'MD2BBS', 'MD1BBS'])
 
 
+class TestR67HuntEdges(unittest.TestCase):
+    """ R67 hunt: the edges of the R: block """
+
+    def test_moved_lines_normalized_and_in_the_path(self):
+        for raw in (b' ' + L2.encode(), L2.encode() + b'  ', L2.encode().replace(b' ', b'\t'),
+                    b'r' + L2.encode()[1:], b'\t r' + L2.encode()[1:] + b' '):
+            with self.subTest(raw=raw):
+                moved, rest, found = imp.r_block(raw + b'\r\rHallo\r')
+                self.assertEqual(moved, [L2.encode()])
+                self.assertEqual(rest, b'Hallo\r')
+                hdr = imp.r_header('Betreff', moved, 'MD5USR@MD1BBS.#HH.DEU.EU', 'MD6USR@MD7BBS.#HH.DEU.EU')
+                self.assertEqual(get_pathlist_fm_header(imp.header_r_lines(hdr)), ['MD2BBS'])
+
+    def test_line_of_blanks_is_the_blank_line(self):
+        self.assertEqual(imp.r_block(L2.encode() + b'\r \t \rHallo\r')[1], b'Hallo\r')
+        self.assertEqual(imp.r_block(L2.encode() + b'\r \r\rHallo\r')[1], b'\rHallo\r')    # only one
+
+    def test_cr_lf_and_mixed_ends(self):
+        for eol in (b'\r', b'\n', b'\r\n'):
+            text = L2.encode() + eol + L1.encode() + eol + eol + b'Hallo' + eol
+            self.assertEqual(imp.r_block(text)[:2], ([L2.encode(), L1.encode()], b'Hallo' + eol))
+
+    def test_blank_line_inside_the_block_ends_it(self):
+        # spec 3.15: a blank line ends the block; the line below stays in the text (as origin_bbs reads it)
+        moved, rest, _found = imp.r_block(L2.encode() + b'\r\r' + L1.encode() + b'\rHallo\r')
+        self.assertEqual(moved, [L2.encode()])
+        self.assertTrue(rest.startswith(L1.encode()))
+
+
 class TestHelpers(unittest.TestCase):
     def test_header_r_lines(self):
         self.assertEqual(imp.header_r_lines(header()), [L2, L1])

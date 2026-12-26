@@ -243,9 +243,16 @@ def r_block(text: bytes):
     if not ok:
         return [], text, lines
     blank = _LINE_RE.match(text, pos)
-    if blank and blank.group(2) and not blank.group(1):
-        pos = blank.end()
-    return lines, text[pos:], lines
+    if blank and blank.group(2) and not blank.group(1).strip():
+        pos = blank.end()           # R67 hunt: a line of blanks only counts as the blank line
+    return [_r_norm(line) for line in lines], text[pos:], lines
+
+
+def _r_norm(line: bytes) -> bytes:
+    """ R67 hunt: a moved R: line as a partner reads it in the header - 'R:' in column 1 (parse_r_line takes
+        ' R:' and 'r:' too, the path list and FBB do not), blanks and tabs at the ends cut, tabs as blanks """
+    line = bytes(line).replace(b'\t', b' ').strip()
+    return b'R:' + line[2:] if line[:2] == b'r:' else line
 
 
 def r_header(subject: str, lines: list, from_addr: str, to_addr: str) -> bytes:

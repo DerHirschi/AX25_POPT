@@ -747,6 +747,9 @@ Which lines (the "R: block"):
 - The text lines from the first text line on that `bbs_net_data.parse_r_line` reads (a call and an address after
   `@`), one after the other. The first line that is not such a line ends the block; a blank line too (the same
   rule as `bbs_mail_import.origin_bbs` today). Lines are compared after CR LF / LF -> CR.
+- A moved line is written as a partner reads it: blanks and tabs at its ends cut, tabs inside as blanks, `r:` as
+  `R:` (R67 hunt: the path list and FBB take `R:` in column 1 only). A line of blanks right after the block counts
+  as the one blank line that is cut.
 - A text that starts with a blank line or with anything else has no R: block: nothing changes.
 - At most `R_LINES_MAX` = 50 lines, each at most 255 characters, ASCII only. A block beyond one of these limits is
   **not** moved; the mail goes out as today (lines in the text), one line in the BBS log.
