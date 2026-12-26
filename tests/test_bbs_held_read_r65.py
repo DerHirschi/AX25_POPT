@@ -95,5 +95,16 @@ class OtherPaths(Base):
         self.assertTrue({'PH2_MD2X', 'BH4_MD2X'} <= bids, bids)
 
 
+class Beacon(Base):
+    def test_mail_beacon_counts_without_held(self):
+        """ KOORDINATION 322: $N and $L of the MAIL beacon leave held mails out; counter: released, they count """
+        box = self.c._port_handler.get_bbs()
+        box._pms_cfg, box._logTag = {'user': 'MD1BBS', 'regio': '#TEST.DEU.EU'}, 't: '
+        values = box._mail_beacon_values()
+        self.assertEqual((values['N'], values['L']), (2, self.ids['BIN3_MD2X']))
+        self.db._commit_query_bin("UPDATE pms_in_msg SET flag='IN' WHERE flag='H';", ())
+        values = box._mail_beacon_values()
+        self.assertEqual((values['N'], values['L']), (4, self.ids['BH4_MD2X']))
+
 if __name__ == '__main__':
     unittest.main()

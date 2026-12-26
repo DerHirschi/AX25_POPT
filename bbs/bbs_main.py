@@ -1256,6 +1256,8 @@ class BBS:
             # N2: the beacon goes out with N=0 rather than not at all, but say why
             log_throttled(BBS_LOG, logging.WARNING, 'mb_values', self._logTag + f'MAIL beacon values: {ex!r}')
             rows = []
+        # KOORDINATION 322: a held mail (flag, column 9) is not counted - else $N/$L would tell that one was held
+        rows = [row for row in rows if not (len(row) > 9 and str(row[9] or '').upper() == 'H')]
         count, newest = len(rows), 0
         for row in rows:                    # $L (E8): number of the newest message, first column MSGID
             try:
