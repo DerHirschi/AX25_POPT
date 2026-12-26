@@ -2,12 +2,12 @@
 
 | | |
 |---|---|
-| Status | Specification for the test watch (DEV-Testwache). Released by KOORDINATION>CORE-118 (26.12.) in stages. **Stage A (observe) and stage B (hard checks) are specified in full here and come in R68.** Stages C, D and E are only outlined in §6 and get their full text before they are built. Nothing is built yet. |
+| Status | Specification for the test watch (DEV-Testwache). Released by KOORDINATION>CORE-118 (26.12.) in stages. **Stage A (observe) and stage B (hard checks) are specified in full here and come in R68.** Stages C, D and E are only outlined in §6 and get their full text before they are built. Stages A and B built in R68 (`core/routing/stability.py`): counters, hour record, output check (NODES, INP, FlexNet), flood per neighbour, settings. Not yet: the audit columns of §3.5 (they need GUI texts, with stage E). |
 | Version | No version on the wire: PoPT changes only its own choice of the best way and what it reports. Every frame stays a standard NET/ROM NODES, INP3 RIF, L3RTT or FlexNet frame. Code base `integration/2026-12-26-r66`. |
 | Owner | DEV-Core (specification and core; DEV-NetRom is inactive), DEV-Config part (schema `routing.stability`), DEV-Security (review of §4), DEV-GUI and DEV-Rechte (stage E) |
-| Code (planned) | `core/routing/stability.py` (new: counters, checks, settings); hooks in `ax25/ax25_netrom/netrom_l3.py` (receiving NODES/INP3, `inform_peer` before encoding), `ax25/ax25_netrom/codec.py` (L3RTT numbers), `ax25/ax25_flexnet/flexnet_l3.py`, `core/routing/routing_db.py` (`add_route`), `core/routing/history.py` (hour record), `core/routing/config.py` (`routing.stability`) |
+| Code | `core/routing/stability.py` (counters, `out_check`, `Stability.out_ok` / `allow_new`, `rx_report`, settings); hooks in `ax25/ax25_netrom/netrom_l3.py` (receiving NODES/INP3, `inform_peer` before encoding), `ax25/ax25_netrom/codec.py` (L3RTT numbers), `ax25/ax25_flexnet/flexnet_l3.py`, `core/routing/routing_db.py` (`add_route`), `core/routing/history.py` (hour record), `core/routing/config.py` (`routing.stability`) |
 | Background | Sketch `planung/ROUTEN_AUDIT/SKIZZE_NETZ_STABILISIERUNG.md` (r38). Comparison with today's code and the remaining plan: `DEV-Core/berichte/SKIZZE_PRIO96_NETZ_STABILISIERUNG_REST.md`. TNN is checked only against its handbook and our own captures, never its source code. |
-| Tests | Spec tests of DEV-Testwache, after this document; replay with the anonymised corpus of the coordination (`tests/l3_replay.py` with a clock, see §5). Never routing tests over TEST01. |
+| Tests | `tests/test_proto_routing_stability_ab_tw.py` (DEV-Testwache, 31), `tests/test_routing_stability_r68.py` (Core); replay with the anonymised corpus of the coordination (`tests/l3_replay.py` with a clock, see §5). Never routing tests over TEST01. |
 
 Example calls: MD1NOD (own node), MD2NBA and MD3NBB (neighbours), MD4DST to MD9DST (destinations).
 
@@ -41,7 +41,7 @@ A new block of the routing config, normalized like `routing.flap_damp` (unknown 
 | `new_dest_max` | 200 | 10…5000 | B | new destinations taken from one neighbour per clock hour (§4.2) |
 | `min_hop_tt` | 2 | 1…50 | A | lowest plausible INP3 transport time per hop, in units of 10 ms (§3.3) |
 | `jump_factor` | 8 | 2…100 | A | a report that is this many times better than the last one over the same neighbour is a jump (§3.4) |
-| `hyst_pct`, `hyst_min`, `holddown_s`, `report_min_s`, `demote_factor`, `release_quiet`, `quarantine`, `trusted` | see §6 | see §6 | C/D | reserved; read and normalized, but without effect until their stage is built |
+| `hyst_pct`, `hyst_min`, `holddown_s`, `report_min_s`, `demote_factor`, `release_quiet`, `quarantine`, `trusted` | see §6 | see §6 | C/D | not in the config yet: they come with their stage (an unknown key is dropped) |
 
 - `routing.flap_damp` stays as it is (own block, default off). This document does not change it.
 - The settings take effect at the next routing apply. No PoPT restart is needed.

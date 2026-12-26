@@ -30,6 +30,8 @@ _TYPES = {
     'beacon.status_ports': ('list', dict(item_type='port_id')),
     'beacon.metric_ports': ('list', dict(item_type='port_id')),
     'axip_share.allow': ('list', dict(item_type='str', max_len=47)),     # 'ip:port', '[ipv6]:port' (NETROM-107)
+    'stability.mode': ('choice', dict(choices=(('off', ('aus', 'off')), ('observe', ('beobachten', 'observe')),
+                                               ('active', ('aktiv', 'active'))))),      # PRIO 96
 }
 # keys of param_doc that are no single value (tables, per port, pairs): DEV-Config's table type
 NOT_IN_SCHEMA = ('check.blocked', 'route_quality')

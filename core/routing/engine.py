@@ -55,6 +55,7 @@ from core.routing.history import BestTracker, RoutingHistory
 from core.routing.link_fault import LinkFault
 from core.routing.axip_share import AxipShare, HINT_EN as AXIP_HINT
 from core.routing.flap_damp import FlapDamp
+from core.routing.stability import Stability
 from core.routing.locks import LockSeen, build as build_locks
 from core.routing.inventory_feed import InventoryFeed
 from core.routing.debug_log import LOG as DEBUG_LOG, get as get_debug_log
@@ -165,6 +166,8 @@ class RoutingEngine:
         self.axip_share.resolve = self._share_resolve
         self.flap_damp = FlapDamp(self)     # NETROM-110: flap damping of wobbly links (off by default)
         self.db.flap_damp = self.flap_damp
+        self.stability = Stability()        # PRIO 96 stages A/B (ROUTING_STABILITAET.md), mode observe by default
+        self.best.on_change = self.stability.best_changed
         self.link_fault = LinkFault()     # PRIO 64 A1: disturbed L2 links count as quality 0 (params link_fault)
         self._dx_factor_query = None      # DX mode (core/dx_mode, DEV-Core): port_id -> NODES interval factor
         self._guard_errors = set()       # (step, error) already logged by _guarded()
@@ -302,6 +305,7 @@ class RoutingEngine:
             self.auto.configure(routing.get('auto', {}))
             self.axip_share.configure(routing.get('axip_share', {}))
             self.flap_damp.configure(routing.get('flap_damp', {}))
+            self.stability.configure(routing.get('stability', {}))
             peers = self.links.build_peers(routing) if self.enabled else []
             if self.enabled:
                 peers = self.auto.merge(peers)
@@ -1093,7 +1097,14 @@ class RoutingEngine:
         """Worker: hour record for data/routing (counters, check states, traffic of the hour)."""
         self.history.close_hour(time.time(), len(self.db.nodes), sum(1 for p in self.db.peers if p.is_up),
                                 self.check.counts(), self.traffic.take_hour(), partial=partial,
-                                via=self.best_link_call)
+                                via=self.best_link_call, stability=self._stability_hour())
+
+    def _stability_hour(self) -> dict:
+        """ PRIO 96: the stage A record of the hour that closes (never raises: counting never acts) """
+        try:
+            return self.stability.record_for(int(self.history.hour.start // 3600))
+        except Exception:       # noqa: BLE001  stability: counting never acts, send checks fail closed
+            return {}
 
     def best_link_call(self, node: str) -> str:
         """Worker (db.lock held): call of the link of the best route to node, '' = none."""
