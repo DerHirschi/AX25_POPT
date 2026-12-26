@@ -147,9 +147,11 @@ Built in R71 on the R69 state of `bbs_attach` (branch `feature/bbs-r71-smtp-atta
   mail per part (`new_msg`: no footer, no text check - coded data), given to the forward by the BBS task within
   2 s after the text mails (`add_local_msg_to_fwd_by_id`, as `attach.queue`: no CC copy of a part). A mail of
   files only has no text mail. A queue of more than `USER_7P_Q_MAX` (2000) waiting parts refuses the parts
-  (nothing stored of them, the recipient counts as failed). The parts of one recipient that could not all be
-  stored count that recipient as failed (`250 n of m` / `554 5.0.0`); a bulletin sending that stored parts counts
-  in the files per day (also partial).
+  (nothing stored of them, the recipient counts as failed; the places are taken before storing, BBS-68 KANN 2).
+  All parts or none (BBS-68 KANN 3): a part that is not stored takes the stored ones of that recipient back
+  (flag `DL`, never in the forward) - never half a 7PLUS set on the air; the recipient counts as failed
+  (`250 n of m` / `554 5.0.0`), its text mail stays. A bulletin sending that stored its parts counts in the files
+  per day.
 - **Audit** `smtp_submit` gets `files`, `parts` (per recipient) and `air_min` (`bbs_attach.estimate`, minutes at
   1200 Bd) - never names or contents.
 - The day limits of SMTP (`day_pn`, `day_bl`) count the mail per recipient as before, with or without files.

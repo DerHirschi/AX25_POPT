@@ -479,7 +479,7 @@ class Submitter:
         from bbs import bbs_attach as attach
         res = bbs.submit_user_7plus(call, entry.typ, entry.to, entry.at, att.parts, src=self.src)
         if entry.typ == 'B' and res.get('mids'):
-            attach.bl_day_count(bbs).add(call)      # a sending that put parts on the air counts (also partial)
+            attach.bl_day_count(bbs).add(call)      # a sending that put its parts on the air counts
         if not res.get('ok'):
             logger.warning(f"{self.src}: 7plus parts of {call} to {entry.text}: {len(res.get('mids') or ())} of "
                            f"{len(att.parts)} stored ({res.get('text_key', '')})")

@@ -148,6 +148,7 @@ class BBS:
         # webmail N1: mids stored by submit_user_msg from another thread, given to the forward by main_cron
         self._user_msg_q            = []
         self._user_7p_q             = []      # PRIO 102 c: 7PLUS parts of a mail program's mail (after its text)
+        self._user_7p_held          = 0       # places taken by a submit_user_7plus still storing (BBS-68 KANN 2)
         # B3 'L' like FBB: highest MID each call has listed with L. In memory only (a persistent table is
         # asked of DEV-DB): after a restart the first L lists everything once, which is harmless.
         self._last_l                = {}
@@ -1850,26 +1851,48 @@ class BBS:
             allowed = [str(x).upper() for x in ((self._pms_cfg or {}).get('web_bl_dist') or [])]
             if str(addr['recipient_bbs'] or '').upper() not in allowed:
                 return dict(ok=False, mids=[], text_key='bbs_err_web_bl_dist')
-        with self._user_msg_lock:
-            if len(self._user_7p_q) + len(parts) > self.USER_7P_Q_MAX:
+        n = len(parts)
+        with self._user_msg_lock:       # the places are taken here (SECURITY>BBS-68 KANN 2), given back after
+            if len(self._user_7p_q) + self._user_7p_held + n > self.USER_7P_Q_MAX:
                 BBS_LOG.error(self._logTag + f'7plus parts of {sender}: queue full, nothing stored')
                 return dict(ok=False, mids=[], text_key='bbs_err_store')
+            self._user_7p_held += n
+        mids = []
+        try:
+            mids = self._store_7plus_parts(sender, typ, addr, parts)
+        finally:
+            with self._user_msg_lock:
+                self._user_7p_held -= n
+                self._user_7p_q.extend(mids)
+        if not mids:
+            return dict(ok=False, mids=[], text_key='bbs_err_store')
+        BBS_LOG.info(getattr(self, '_logTag', '') + f"{safe_text(str(src or 'Web'), 20)} 7plus: {n} parts "
+                                                     f"from {str(sender).upper()} ({typ})")
+        return dict(ok=True, mids=mids, text_key='')
+
+    def _store_7plus_parts(self, sender: str, typ: str, addr: dict, parts: list) -> list:
+        """ all parts or none (SECURITY>BBS-68 KANN 3): a part not stored takes the stored ones back (flag DL,
+            never in the forward), so never half a 7PLUS set goes on the air -> the mids or [] """
         mids = []
         for title, body in parts:
             msg = GET_MSG_STRUC()
             msg.update(dict(message_type=typ, sender=str(sender).upper(), sender_bbs=str(self._own_bbs_address),
                             receiver=addr['receiver'], recipient_bbs=addr['recipient_bbs'], subject=title,
                             msg=bytes(body)))
-            mid = self.new_msg(msg)
+            mid = None
+            try:
+                mid = self.new_msg(msg)
+            finally:
+                if not mid:
+                    BBS_LOG.error(self._logTag + f'7plus part of {sender}: not stored ({len(mids)} of '
+                                                 f'{len(parts)}), the stored parts are taken back')
+                    for done in mids:
+                        self.del_sv_by_MID(done)
+                    mids = []
             if not mid:
-                BBS_LOG.error(self._logTag + f'7plus part of {sender}: not stored ({len(mids)} of {len(parts)})')
                 break
             mids.append(mid)
-        with self._user_msg_lock:
-            self._user_7p_q.extend(mids)
-        BBS_LOG.info(getattr(self, '_logTag', '') + f"{safe_text(str(src or 'Web'), 20)} 7plus: {len(mids)} parts "
-                                                     f"from {str(sender).upper()} ({typ})")
-        return dict(ok=len(mids) == len(parts) and bool(mids), mids=mids, text_key='' if mids else 'bbs_err_store')
+        return mids
 
     def _user_lang(self, call: str) -> str:
         try:

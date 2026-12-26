@@ -188,11 +188,12 @@ class Box(Base):
         bbs._pms_cfg = {'web_bl_dist': ['WW']}
         bbs._own_bbs_address = 'MD1BOX.#BLN.DEU.EU'
         bbs._user_msg_lock = threading.Lock()
-        bbs._user_msg_q, bbs._user_7p_q = [], []
+        bbs._user_msg_q, bbs._user_7p_q, bbs._user_7p_held = [], [], 0
         bbs.check_address = lambda typ, to, at='': {'ok': to != 'MD9BAD', 'receiver': to, 'recipient_bbs': at,
                                                     'text_key': 'bbs_err_addr'}
         stored = []
         bbs.new_msg = lambda struc: stored.append(struc) or len(stored)
+        bbs.del_sv_by_MID = mock.Mock(return_value=True)
         bbs.add_local_msg_to_fwd_by_id = mock.Mock(return_value=True)
         bbs.add_cli_msg_to_fwd_by_id = mock.Mock(return_value=True)
         return bbs, stored
@@ -220,6 +221,37 @@ class Box(Base):
         self.assertFalse(bbs.submit_user_7plus('kein call', 'P', 'MD2ABC', '', [('a', b'x')])['ok'])
         self.assertEqual(stored, [])
         self.assertTrue(bbs.submit_user_7plus(CALL, 'B', 'AMSAT', 'WW', [('a', b'x')])['ok'])
+
+    def test_half_a_set_is_taken_back(self):
+        """ SECURITY>BBS-68 KANN 3: the third part fails -> the two stored are deleted, none to the forward """
+        for fail in (lambda: None, lambda: (_ for _ in ()).throw(OSError('db'))):
+            bbs, stored = self.bbs()
+            real = bbs.new_msg
+            bbs.new_msg = lambda struc, real=real, fail=fail: fail() if len(stored) == 2 else real(struc)
+            try:
+                res = bbs.submit_user_7plus(CALL, 'P', 'MD2ABC', '', [('a', b'1'), ('b', b'2'), ('c', b'3')])
+            except OSError:
+                res = None
+            if res is not None:
+                self.assertEqual(res, {'ok': False, 'mids': [], 'text_key': 'bbs_err_store'})
+            self.assertEqual([c.args[0] for c in bbs.del_sv_by_MID.call_args_list], [1, 2])
+            self.assertEqual((bbs._user_7p_q, bbs._user_7p_held), ([], 0))
+
+    def test_places_taken_before_storing(self):
+        """ SECURITY>BBS-68 KANN 2: a second sender while the first one stores sees its places as taken """
+        bbs, stored = self.bbs()
+        bbs.USER_7P_Q_MAX = 3
+        seen = []
+        real = bbs.new_msg
+
+        def slow(struc):
+            if not seen:
+                seen.append(bbs.submit_user_7plus('MD3XYZ', 'P', 'MD2ABC', '', [('x', b'1'), ('y', b'2')]))
+            return real(struc)
+        bbs.new_msg = slow
+        self.assertTrue(bbs.submit_user_7plus(CALL, 'P', 'MD2ABC', '', [('a', b'1'), ('b', b'2')])['ok'])
+        self.assertFalse(seen[0]['ok'])
+        self.assertEqual((len(bbs._user_7p_q), bbs._user_7p_held), (2, 0))
 
     def test_queue_full_stores_nothing(self):
         bbs, stored = self.bbs()
