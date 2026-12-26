@@ -763,6 +763,7 @@ class BBS:
             self._step('status_counts', self._status_counts_task)
             self._step('pn_balance', self._pn_balance_schedule)
             self._step('bl_group_warn', self._bl_group_warn_schedule)
+            self._step('sysop_gate', self._sysop_gate_flush)
 
     # B13 (Lücken-Audit R42): the 58d group warning reached no one. Checked once a day in the worker; a warning
     # is sent to the sysop as a PN, the same one again only after BL_GROUP_REWARN_S (memory only).
@@ -885,6 +886,50 @@ class BBS:
         BBS_LOG.info(log_tag + f"Msg: {msg}")
         self._sysop_copy(top, msg)
         self._port_handler.api.set_pmsMailAlarm()
+
+    # S7 (SECURITY>KOORDINATION-405, R68): notes a forward partner causes, gated per partner and cause
+    _GATE_CAUSES = {'no_route': 'bbs_spn_gate_c_no_route', 'rx_error': 'bbs_spn_gate_c_rx_error'}
+
+    def _sysop_gate(self):
+        gate = self.__dict__.get('_sysop_gate_obj')
+        if gate is None:
+            from bbs.bbs_sysop_gate import SysopGate
+            gate = self._sysop_gate_obj = SysopGate()
+        return gate
+
+    def gated_sysop_msg(self, partner: str, cause: str, topic: str, msg: str) -> bool:
+        """ send_sysop_msg at most once per WINDOW_S for (partner, cause); the cases between are counted and
+            told later (_sysop_gate_flush) or with the next PN. True if the PN went out now. """
+        send, before = self._sysop_gate().offer(partner, cause)
+        if not send:
+            BBS_LOG.info(self._logTag + f"sysop PN '{cause}' of {safe_text(partner, 12)} only counted (gate)")
+            return False
+        if before:
+            msg = str(msg) + spn('bbs_spn_gate_more', before)
+        self.send_sysop_msg(topic, msg)
+        return True
+
+    def _sysop_gate_flush(self):
+        """ 60 s task: one summary PN per (partner, cause) whose hour is over and that has counted cases """
+        gate = self.__dict__.get('_sysop_gate_obj')
+        if gate is None:
+            return
+        for partner, cause, count, since in gate.due():
+            when = time.strftime('%H:%M', time.localtime(since)) if since else '?'
+            what = spn(self._GATE_CAUSES[cause]) if cause in self._GATE_CAUSES else safe_text(cause, 20)
+            self.send_sysop_msg(spn('bbs_spn_t_gate_sum', partner), spn('bbs_spn_gate_sum', count, partner, what, when))
+
+    @staticmethod
+    def _rx_partner(path_col, fallback: str = '') -> str:
+        """ the BBS that handed this mail to us: the newest R: line of the stored path, else fallback """
+        try:
+            for line in net_data.path_lines_from_column(path_col):
+                hop = net_data.parse_r_line(line)
+                if hop:
+                    return hop[0]
+        except Exception:           # noqa: BLE001  a broken path only loses the partner name of the note
+            pass
+        return str(fallback or '?').split('.')[0].upper() or '?'
 
     # PRIO 54 (KOORDINATION R52): the same PN also to a sysop elsewhere ('sysop_msg_to' = CALL@BBS, '' = off)
     SYSOP_COPY_PER_H = 30           # copies per hour at most: a storm of notes must not flood the forward
@@ -2317,9 +2362,11 @@ class BBS:
                     if fwd_bbs_call is not None:
                         # R67 log levels (A2): mostly a typing error of the address; the lookup logged why
                         BBS_LOG.warning(log_tag + f"Msg: {msg_id} - {bid}: No BBS to FWD - PN")
-                        self.send_sysop_msg(spn('bbs_spn_t_no_route'), spn(
-                            'bbs_spn_no_route', msg_id, 'P', bid,
-                            f"{msg.get('receiver', '')}@{msg.get('recipient_bbs', '')}", msg.get('subject', '')))
+                        # S7: gated per delivering partner (a partner could flood the sysop)
+                        self.gated_sysop_msg(
+                            self._rx_partner(raw_msg[10], sender_bbs_call), 'no_route', spn('bbs_spn_t_no_route'),
+                            spn('bbs_spn_no_route', msg_id, 'P', bid,
+                                f"{msg.get('receiver', '')}@{msg.get('recipient_bbs', '')}", msg.get('subject', '')))
                     continue
                 mid = self._db.bbs_insert_incoming_msg_to_fwd(msg)
                 if not mid:

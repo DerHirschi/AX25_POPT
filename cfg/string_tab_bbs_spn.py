@@ -529,4 +529,50 @@ SPN = {
         'NON ENREGISTRÉ, voir le journal BBS', 'NEULOŽENO, viz log BBS', 'NIE ZAPISANO, zob. log BBS',
         'NÃO GUARDADO, ver registo BBS', 'NON SALVATO, vedi log BBS', 'НЕ СОХРАНЕНО, см. журнал BBS',
         'НЕ ЗБЕРЕЖЕНО, див. журнал BBS', 'NO GUARDADO, ver registro BBS'),
+    # S7 (SECURITY>KOORDINATION-405, R68): sysop PNs of a partner gated per partner and cause (bbs_sysop_gate)
+    'bbs_spn_t_gate_sum': (
+        'SAMMELMELDUNG {0}', 'SUMMARY {0}', 'SAMENVATTING {0}', 'RÉSUMÉ {0}', 'SOUHRN {0}', 'PODSUMOWANIE {0}',
+        'RESUMO {0}', 'RIEPILOGO {0}', 'SUMMARY {0}', 'SUMMARY {0}', 'RESUMEN {0}'),
+    'bbs_spn_gate_sum': (
+        '{0} weitere Fälle "{2}" von {1} seit {3}, nur gezählt (je Partner und Ursache höchstens eine PN je '
+        'Stunde). Einzelheiten im BBS-Log.\r',
+        '{0} more cases "{2}" from {1} since {3}, only counted (one PN per partner and cause and hour at most). '
+        'Details in the BBS log.\r',
+        '{0} gevallen meer "{2}" van {1} sinds {3}, alleen geteld (per partner en oorzaak hoogstens één PN per '
+        'uur). Details in het BBS-log.\r',
+        '{0} cas de plus « {2} » de {1} depuis {3}, seulement comptés (au plus un PN par partenaire, cause et '
+        'heure). Détails dans le journal BBS.\r',
+        'Dalších {0} případů "{2}" od {1} od {3}, jen započteno (nejvýše jedna PN za hodinu na partnera a '
+        'příčinu). Podrobnosti v logu BBS.\r',
+        'Kolejne {0} przypadków "{2}" od {1} od {3}, tylko policzone (najwyżej jedna PN na godzinę na partnera '
+        'i przyczynę). Szczegóły w logu BBS.\r',
+        'Mais {0} casos "{2}" de {1} desde {3}, apenas contados (no máximo uma PN por parceiro, causa e hora). '
+        'Detalhes no registo BBS.\r',
+        'Altri {0} casi "{2}" da {1} dalle {3}, solo contati (al massimo una PN per partner, causa e ora). '
+        'Dettagli nel log BBS.\r',
+        'Ещё {0} случаев "{2}" от {1} с {3}, только подсчитаны (не более одного PN в час на партнёра и '
+        'причину). Подробности в журнале BBS.\r',
+        'Ще {0} випадків "{2}" від {1} з {3}, лише пораховано (не більше одного PN на годину на партнера й '
+        'причину). Подробиці в журналі BBS.\r',
+        '{0} casos más "{2}" de {1} desde {3}, solo contados (como mucho un PN por socio, causa y hora). '
+        'Detalles en el registro BBS.\r'),
+    'bbs_spn_gate_more': (
+        '\r({0} Fälle davor nur gezählt, Einzelheiten im BBS-Log)\r',
+        '\r({0} cases before only counted, details in the BBS log)\r',
+        '\r({0} gevallen hiervoor alleen geteld, details in het BBS-log)\r',
+        '\r({0} cas précédents seulement comptés, détails dans le journal BBS)\r',
+        '\r({0} předchozích případů jen započteno, podrobnosti v logu BBS)\r',
+        '\r({0} wcześniejszych przypadków tylko policzono, szczegóły w logu BBS)\r',
+        '\r({0} casos anteriores apenas contados, detalhes no registo BBS)\r',
+        '\r({0} casi precedenti solo contati, dettagli nel log BBS)\r',
+        '\r({0} предыдущих случаев только подсчитаны, подробности в журнале BBS)\r',
+        '\r({0} попередніх випадків лише пораховано, подробиці в журналі BBS)\r',
+        '\r({0} casos anteriores solo contados, detalles en el registro BBS)\r'),
+    'bbs_spn_gate_c_no_route': (
+        'PN ohne Weg', 'PN without a way', 'PN zonder route', 'PN sans route', 'PN bez cesty', 'PN bez trasy',
+        'PN sem rota', 'PN senza percorso', 'PN без маршрута', 'PN без маршруту', 'PN sin ruta'),
+    'bbs_spn_gate_c_rx_error': (
+        'Mail nicht gespeichert', 'mail not stored', 'mail niet opgeslagen', 'mail non enregistré',
+        'zpráva neuložena', 'wiadomość niezapisana', 'mail não guardado', 'mail non salvato', 'письмо не сохранено',
+        'лист не збережено', 'mail no guardado'),
 }

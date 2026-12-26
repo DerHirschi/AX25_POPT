@@ -68,8 +68,9 @@ class TestKeepRxError(unittest.TestCase):
             data = f.read()
         self.assertIn(b'X-PoPT-RX-Error: parser error: ValueError', data)
         self.assertTrue(data.endswith(b'\r\rText\r'))
-        c._bbs.send_sysop_msg.assert_called_once()
-        self.assertIn('12_MD7BOX', c._bbs.send_sysop_msg.call_args[1]['msg'])
+        c._bbs.gated_sysop_msg.assert_called_once()       # S7 (R68): through the gate per partner and cause
+        partner, cause, _topic, text = c._bbs.gated_sysop_msg.call_args[0]
+        self.assertEqual((partner, cause, '12_MD7BOX' in text), ('MD7BOX', 'rx_error', True))
 
     def test_binary_title_is_kept(self):
         c = _conn()
