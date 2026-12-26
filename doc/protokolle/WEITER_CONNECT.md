@@ -117,6 +117,23 @@ commands.
 - A connect script step that connects without `C` (a bare node alias) sets the expectation through
   `expect_onward_connect(target)`.
 
+### 2.4 BPQ32 forms of the node command C (R69, user decision 26.12.)
+
+What a user types at the PoPT node (`cliMain._bpq_connect_form`, before the node's own ways: local station,
+NET/ROM L4). This is the user's input to our node, not the detection of 2.3.
+
+| Input | Taken as |
+|---|---|
+| `C <call> [digis] [port] S` | the same without `S`: the last word exactly `S` is the BPQ stay flag. PoPT always brings the user back to the node when the target disconnects (`*** Reconnected to <node>`), so the flag changes nothing |
+| `C <port> <call> [digis] [S]` | `C <call> [digis] <port>`: a first word of 1–2 digits is the port when that port exists |
+| `C <n> <call> ...`, port `n` not there | a single digit: the answer "invalid port", nothing is connected; a word that is a call (CB `12`): the destination as before |
+| `C <n> <call> [digis] <port>` | a port at the end already: the PoPT form, the first word is the destination (a CB call of digits) |
+
+- Only exactly `S` (any case) is the flag, and only as the last of at least two words: `S1`, `SS` stay digis or
+  calls; `C S` has the destination `S` (refused, no call). One flag and one port word at most: `C <call> S S`
+  refuses the second `S` as a digi.
+- Tests: `tests/test_cli_connect_bpq_r69.py`.
+
 ## 3. Procedures
 
 ### 3.1 Expectation

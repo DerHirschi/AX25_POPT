@@ -16,10 +16,14 @@ A line typed while the link is set up cancels it and runs as a command
 (TI, MH, another C; B logs out); an empty line only cancels.
 If you connect onward through this node, the onward link has no CLI of
 this host, not even under an own callsign (sysop, box).
+BPQ style: the port number before the call (C 1 MD1ABC) and an S at the
+end (stay) work too. S changes nothing: when the target disconnects you are
+always back at the node.
 Examples:
   C MD1ABC
   C MD1ABC 1
   C MD1ABC MD2DIG 1
+  C 1 MD1ABC S
   C -12
 @sub VIA
 Digipeaters in the order of the path, separated by spaces or commas; the

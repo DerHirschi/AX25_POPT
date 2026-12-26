@@ -16,10 +16,14 @@ Eine Zeile während des Aufbaus bricht ihn ab und läuft als Befehl
 (TI, MH, neues C; B meldet ab); eine Leerzeile bricht nur ab.
 Wer über diesen Node weiter connectet, hat auf der Weiterverbindung keine
 CLI dieses Hosts, auch nicht unter einem eigenen Rufzeichen (Sysop, Box).
+BPQ-Schreibweise: Port-Nummer vor dem Rufzeichen (C 1 MD1ABC) und ein S am
+Ende (Stay) gehen auch. S ändert nichts: Trennt das Ziel, bist du immer
+wieder im Node.
 Beispiele:
   C MD1ABC
   C MD1ABC 1
   C MD1ABC MD2DIG 1
+  C 1 MD1ABC S
   C -12
 @sub VIA
 Digipeater in der Reihenfolge des Weges, durch Leerzeichen oder Kommas

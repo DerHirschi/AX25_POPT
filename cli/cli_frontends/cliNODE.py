@@ -55,7 +55,11 @@ class NodeCLI(DefaultCLI):
     def _cmd_connect(self, exclusive=False):
         """TNN ccpcon(): 'C <node|alias>' to a NET/ROM node opens an L4 circuit;
         an own PoPT station is linked inside the host (user decision N18);
-        everything else is the normal PoPT (AX.25) connect."""
+        everything else is the normal PoPT (AX.25) connect. BPQ forms ('C 1 <call> S') first, so that every
+        way sees the PoPT form (cliMain._bpq_connect_form)"""
+        bad_port = self._bpq_connect_form()
+        if bad_port:
+            return bad_port
         if not exclusive:
             ret = self._connect_local()
             if ret is not None:
