@@ -5,8 +5,11 @@ import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
     show_area() opens them too (BBS > FWD-Routen);
   * BBS > FWD-Routen opens the route audit on FWD-Routen once the core has bbs.fwd_net, before that the old
     FwdGraph window;
-  (the MH tab Netplan follows once DEV-GUI has handed gui/guiMH/guiMH.py over, KOORDINATION>GUI-2-77).
-The route audit stand-ins of test_route_audit_take_r7 (hub over the facade). Invented calls only."""
+  * the MH tab Netplan is the Lagebild frame now (compact): it asks net.graph only once its tab is shown, the
+    hidden tabs ask nothing; the window built and torn down as before (KOORDINATION>GUI-2-80, on 255f72c8c).
+The route audit stand-ins of test_route_audit_take_r7 (hub over the facade); the real MH window of
+test_gui_mh_leak_r69. Invented calls only."""
+import os
 import tkinter as tk
 import unittest
 from types import SimpleNamespace
@@ -15,6 +18,7 @@ from unittest import mock
 from gui.netmap import open as nm_open
 from gui.netmap.frames import FwdFrame, LagebildFrame, NetromFrame
 import tests.test_route_audit_take_r7 as _take
+import test_gui_mh_leak_r69 as _mhw
 
 
 class RouteAuditNetTest(_take.TakeTest):
@@ -57,6 +61,83 @@ class RouteAuditNetTest(_take.TakeTest):
         self.assertTrue(self.win.show_area('overview'))
         self.assertEqual(self.win._net_frames, {})                              # no frame built for nothing
         self.assertFalse(self.win.show_area('no_such_area'))
+
+
+
+@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+class MhTabTest(_mhw.MhWindowWorld, unittest.TestCase):
+    STATIONS = 5
+    HISTORY = 3
+
+    def setUp(self):
+        super().setUp()
+        self.asked = []
+        from gui.guiMain import ui_access
+        real = ui_access.core_query_async
+
+        def ask(owner, name, done, **args):
+            if name.startswith('net.'):
+                self.asked.append((name, args))
+                return 0                          # the core of this world has no net.* (refused: nm_no_core)
+            return real(owner, name, done, **args)
+        patcher = mock.patch('gui.netmap.frames.ui_access.core_query_async', ask)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def tick(self, win):
+        win._tab_task_timer = 0
+        return win._tab_tasker()
+
+    def test_lagebild_instead_of_netplan(self):
+        win = self.window()
+        self.root.update()
+        tabs = [win._tabclt.tab(t, 'text') for t in win._tabclt.tabs()]
+        self.assertEqual(len(tabs), 5)
+        self.assertEqual(tabs[4], win._np_frame.s('nm_nav_lagebild'))
+        self.assertNotIn('Netplan', tabs)
+        self.assertIsInstance(win._np_frame, LagebildFrame)
+        self.assertTrue(win._np_frame._compact)
+        self.assertIs(win._np_frame._root_win, self.rw)        # ui_access reaches the client over the main window
+
+    def test_asks_only_when_its_tab_is_shown(self):
+        win = self.window()
+        self.root.update()
+        for _ in range(3):
+            self.tick(win)                                      # MH tab: the Lagebild asks nothing
+        self.assertEqual(self.asked, [])
+        win._tabclt.select(4)
+        self.root.update()
+        self.assertTrue(self.tick(win))
+        self.assertEqual([n for n, _a in self.asked], ['net.graph'])
+        self.assertEqual(self.asked[0][1]['layers'], ['ax25', 'onward', 'live', 'netrom'])
+        self.assertEqual(win._np_frame.status.cget('text'), win._np_frame.s('nm_no_core'))
+        self.tick(win)                                          # started once: no second ask per tick
+        self.assertEqual(len(self.asked), 1)
+
+    def test_answer_drawn_in_the_tab(self):
+        from netmap_examples import GRAPH, frozen
+        win = self.window()
+        win._tabclt.select(4)
+        self.root.update()
+        win._np_frame._done(True, '', frozen(GRAPH))
+        self.root.update()
+        self.assertTrue(win._np_frame.view.stations)
+        self.assertTrue(win._np_frame.schema.canvas.find_withtag('station'))
+
+    def test_window_closes_and_goes(self):
+        win = self.window()
+        win._tabclt.select(4)
+        self.root.update()
+        self.tick(win)
+        win.destroy_win()                                       # hidden: the frame stays, asks nothing more
+        self.root.update()
+        self.assertTrue(win._withdrawn)
+        self.assertFalse(win.tasker())
+        frame = win._np_frame
+        _mhw.fit_close(win)
+        self.root.update()
+        self.assertFalse(frame._alive)                          # destroyed with the window: no after left
+        self.assertIsNone(frame._after)
 
 
 class OpenTest(unittest.TestCase):
