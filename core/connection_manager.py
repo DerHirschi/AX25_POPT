@@ -148,7 +148,10 @@ class ConnectionManager:
         call_str    = str(connection.to_call_str)
         ch_id       = int(connection.ch_index)
         path        = list(connection.via_calls)
-        if connection.is_incoming_connection:
+        # R68: is_incoming_connection is a METHOD of AX25Conn and the L4 session - without () it was always true
+        # and an outgoing connection said 'Connected fm' (logbook, QSO window); a plain bool still counts
+        incoming = getattr(connection, 'is_incoming_connection', False)
+        if (incoming() if callable(incoming) else incoming) is True:
             msg = f'*** Connected fm {call_str}'
         else:
             msg = f'*** Connected to {call_str}'
