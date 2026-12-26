@@ -173,7 +173,13 @@ The POP3 login (POP3 3.2) holds point by point, with these codes:
 - Name: `<prefix>.<rubric in lower case>`, prefix from the config (default `bbs`, letters/digits only, 1–16
   chars): rubric `AMSAT` → `bbs.amsat`. A rubric is `[A-Z0-9]{1,8}` in the box (the web pattern), so the name
   is always a valid RFC 3977 group name; a stored rubric outside this pattern is not offered (counted in the
-  server state, logged once).
+  server state, logged once with the rubrics, at most 5, as `repr()` and cut to 12 characters, R68).
+- **Short name (R68, live case):** `GROUP` and `LISTGROUP` also take the rubric alone, without a dot and in any
+  case (`GROUP AFU`, `GROUP afu`): readers subscribed by hand with the rubric names of the box. The answer names
+  the group as listed: `211 3 1 3 bbs.afu` (RFC 3977 6.1.1: the response gives the name of the selected group).
+  A name with a dot is only the full name. The lists (`LIST ACTIVE`, `LIST NEWSGROUPS`, `NEWGROUPS`) and the
+  headers (`Newsgroups:`, `Xref:`) always give the full name, so a new subscription gets it. The server never
+  gives the short form itself; a reader has it only from its user.
 - The distributor (`to_bbs`) is not part of the name: a reader sees `bbs.amsat` once, not once per
   `WW`/`EU`/`DL` (decided, 12.2).
 - Rubrics in the config list `hide_rubrics` (default empty) are never offered, e.g. a local sysop rubric. Local
@@ -374,7 +380,9 @@ As POP3 6.8 with `sec.audit('nntp', …)`: `allow_plain`, `cfg_set` (names of th
 
 As POP3 6.11, 6.12 and 6.15, for the `nntp` block of the config:
 - TLS only after `STARTTLS`; a key file of another owner or readable by others switches it off (`tls_problem`);
-- plain `AUTHINFO` only from local addresses unless `allow_plain`, then a WARNING per start and the hint;
+- plain `AUTHINFO` only from local addresses unless `allow_plain`, then a WARNING per start and the hint. On a
+  loopback bind (`127.0.0.1`, `::1`) only this computer reaches the server and its logins are allowed anyway:
+  then one INFO line instead, without "from every address" (R68, POP3 and NNTP);
 - `on`, `port`, `bind`, `tls_cert`, `tls_key`, `allow_plain` are local fields (refused in PRP `SET_CONFIG`,
   remote `cfg.set`, imports without `--local`); the export must leave `nntp` bind and the TLS paths out as it
   does for `pop3` (`cfg_transfer.NOT_EXPORTED_PATHS`, CONFIG F1: three more entries, DEV-Config);

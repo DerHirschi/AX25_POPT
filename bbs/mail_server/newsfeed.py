@@ -157,27 +157,39 @@ class Newsfeed:
                 self._groups = None
                 raise MaildropOff('groups')
             hide = set(self.cfg.get('hide_rubrics') or ())
-            out, skipped = [], 0
+            out, bad = [], []
             for rubric, count, low, high, first in rows:
                 if rubric in hide:
                     continue
                 if not rubric_ok(rubric):
-                    skipped += 1
+                    bad.append(rubric)
                     continue
                 out.append(Group(group_name(self.prefix, rubric), rubric, int(count), int(low), int(high), first))
+            skipped = len(bad)
             if skipped and skipped != self.skipped:
-                logger.info(f'NNTP: {skipped} rubric(s) without a valid group name not offered')
+                # R68: which ones - shown with repr() and cut (a stored rubric may hold any byte), at most 5
+                names = ', '.join(repr(str(r)[:RUBRIC_MAX + 4]) for r in bad[:5]) + (' ...' if skipped > 5 else '')
+                logger.info(f'NNTP: {skipped} rubric(s) without a valid group name not offered: {names} (a group '
+                            f'name needs {RUBRIC_MAX} letters or digits at most, upper case in the box)')
             self.skipped = skipped
             self._groups = sorted(out, key=lambda g: g.name)
             self._read_at = now
             return list(self._groups)
 
     def group(self, name: str):
-        """ the Group of a name, None if it is not offered """
+        """ the Group of a name, None if it is not offered. R68 (live case, KOORDINATION>BBS-162): a name without a
+            dot is taken as the rubric itself (GROUP AFU -> bbs.afu): readers subscribed by hand with the rubric
+            names of the box. Only GROUP / LISTGROUP select by name; the answer names the group as listed (spec 3.3).
+            The lists (LIST, NEWGROUPS) never show the short form. """
         name = str(name or '').lower()
-        for grp in self.groups():
+        groups = self.groups()
+        for grp in groups:
             if grp.name == name:
                 return grp
+        if name and '.' not in name:
+            for grp in groups:
+                if grp.rubric.lower() == name:
+                    return grp
         return None
 
     def description(self, grp: Group) -> str:
