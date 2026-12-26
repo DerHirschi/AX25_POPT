@@ -17,6 +17,11 @@ Neu:
   „*** Connected to …“ des Knotens jetzt auch ohne „C <Ziel>“, höchstens 30 s danach. Das gilt nur, wenn der Sysop
   den Knoten in der User-DB als Typ NODE eingetragen hat. Das Rufzeichen gilt dann als unbestätigt: keine
   SYS-Anmeldung, CLI-Rechte wie für einen Fremden, im Logbuch mit „(unbestätigt)“.
+- Weiter-Connect, Rechte: Ein Rufzeichen aus der Antwort eines Knotens („*** Connected to …“) gilt jetzt immer als
+  unbestätigt, auch wenn man es genau (ohne Alias) getippt hat. Bestätigt ist nur der Knoten selbst. Die
+  Gegenstelle bekommt die Werksstufe einer unbekannten Station, keine Sysop-Rechte und keine SYS-Anmeldung, und
+  im Logbuch steht „(unbestätigt)“. Das bleibt so bis zum Ende der Verbindung, auch nach dem Rückweg zum ersten
+  Knoten. Kurzbefehle wie „m“ an einem genau getippten Knoten gehen weiter.
 - BBS, User-DB: Mit UDB GET [SINCE JJMMTT] holt eine Station die öffentlichen Einträge der User-DB einer PoPT-BBS
   als Datei <BBS>_udb_<JJMMTT>.uds (per DIDADIT, wenn die Gegenstation es kann, sonst AutoBIN), einmal am Tag.
   Ab Werk aus: Schalter „UDB GET erlauben“ in den BBS-Einstellungen (Allgemein), dazu das neue Recht udb_get (ab

@@ -169,10 +169,15 @@ When an answer is taken (3.1 step 2 or 3.3):
    SYS login by hand when the right station answers.
 5a. Flags of the link for the CLI (built 3ec17461/a312ae41, CLI af0a7eac): `call_by_line` after every change by
    a line (3.1 or 3.3); `call_by_alias` when the target was typed as an alias; `call_by_reconnect` after 3.3;
-   `call_unproven` = `call_by_alias` or `call_by_reconnect`. With `call_by_line` the CLI never logs in by itself;
-   with `call_unproven` the call gets no rights above its stored level and the CLI writes nothing into the user DB
-   for it (TYP, private data). A new genuine link starts with all flags off.
-6. Logbook line, spoken call, live path in the GUI, channel status.
+   `call_unproven` = `call_by_alias` or `call_by_reconnect` or `call_by_line` (R66, KOORDINATION 26.12., RECHTE-96:
+   also an exact typed call without alias; only the node is proven, who is behind it is its word). With
+   `call_by_line` the CLI never logs in by itself; with `call_unproven` the call gets the factory level of an
+   unknown station, no right above it, no `sysop_right`, and the CLI writes nothing into the user DB for it (TYP,
+   private data). `call_by_alias` stays the state of the hop (3.3 stack, 3.6 `hop_is_node`): an exact typed node
+   still counts as a node we proved for 3.6. `call_by_line` holds for the whole link: also after a
+   `reconnected to` back to the start hop the call stays unproven (fail safe, CORE>RECHTE-5; that line can be
+   foreign text too). A new genuine link starts with all flags off.
+6. Logbook line (always with `(unbestätigt)`, CORE>RECHTE-5), spoken call, live path in the GUI, channel status.
 
 ### 3.5 Which lines are looked at
 

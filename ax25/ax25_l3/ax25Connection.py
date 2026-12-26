@@ -3863,8 +3863,13 @@ class AX25Conn:
     @property
     def call_unproven(self) -> bool:
         """ the remote call is a node's word only (fwd_connect): taken from the answer to a typed alias, or from a
-            'reconnected to' line. CLI rights, user DB type and SYS auto login treat it as unproven (DEV-CLI) """
-        return getattr(self, 'call_by_alias', False) is True or getattr(self, 'call_by_reconnect', False) is True
+            'reconnected to' line, or any call taken from a node's line (call_by_line). CLI rights, user DB type and SYS
+            auto login treat it as unproven (DEV-CLI) """
+        # KOORDINATION 26.12. (RECHTE-96): any call a node's line gave (call_by_line), also an exact typed one - only
+        # the node is proven, who is behind it is its word. call_by_alias stays the hop state (hop_is_node, fwd.hops).
+        # call_by_line holds for the whole connection, also after a 'reconnected to' back to the start hop (fail safe)
+        return (getattr(self, 'call_by_alias', False) is True or getattr(self, 'call_by_reconnect', False) is True
+                or getattr(self, 'call_by_line', False) is True)
 
     def _fwd_rx_gap(self):
         """ link data that did not pass _set_dest_call_fm_data_inp (file transfer, PRP, BBS forward): the line in
@@ -3962,7 +3967,7 @@ class AX25Conn:
             #self._set_packet_param()
             self._reinit_cli()
             # Security SOLL 2 (SECURITY>CORE-32): an unproven call is marked in the logbook
-            book_line = f"{safe_text(tmp_line, 120)} (unbestätigt)" if unproven or reconnect else tmp_line
+            book_line = f"{safe_text(tmp_line, 120)} (unbestätigt)"     # call_by_line: always (CORE>RECHTE-5)
             LOG_BOOK.info(fmt_logbook(int(self.ch_index), self.my_call_str, book_line, self.uid, int(self.port_id)))
             gui = self._popt_handler.get_gui()
             if hasattr(gui, 'add_LivePath_plot') and hasattr(gui, 'on_channel_status_change'):
