@@ -639,6 +639,10 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "cfg.string_tab_secret"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "cfg.string_tab_security"
     },
     {
