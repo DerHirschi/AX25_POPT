@@ -255,7 +255,9 @@ Only display and rights; nothing of stages A-D changes. Layout rule of the proje
 | status line, `Stab` column, audit columns, graph filter | see | see | see |
 | `routing.stability.*` (mode, echo_hold_s, all other keys, trusted) | see | see | see and change |
 
-- Changing stays where it is: the routing settings (`cfg.*`, local only, admin), like `flap_damp`. No remote change; a remote GUI only reads.
+- Changing stays where it is: the routing settings (`cfg.*`, local only, admin), like `flap_damp`.
+- **No remote way changes `routing.stability`:** not the PRP remote admin, not the remote GUI, not the system web. They only read (9.1), the same as for `flap_damp` (DEV-Rechte, R68).
+- **Audit:** every change of `routing.stability` writes one audit entry: who (local user/role), key, old value, new value. The values are settings, no secrets; for `trusted` the entry names the calls added and removed.
 - A read-only CLI command `STAB` (sysops of neighbour nodes) is **not** part of this stage; it needs its own text with DEV-Rechte.
 
 ### 9.5 Tests (for DEV-Testwache)
@@ -264,5 +266,7 @@ Only display and rights; nothing of stages A-D changes. Layout rule of the proje
 - GUI: status line and column against a frozen snapshot (mapping, not a live dict); 1280×720 without scroll bar; filter off by default.
 - Audit: sums over two hours with records and one before R68 (`–`).
 - Rights: viewer and operator cannot write `routing.stability.*` (refused, nothing changed); admin can, locally only.
+- One test per remote way: PRP remote admin, remote GUI and system web each try to write `routing.stability.mode` and `routing.stability.trusted`: refused, nothing changed, nothing in the audit as a change.
+- Audit: a local admin change of `mode` and of `trusted` gives one entry each, with who, old and new (for `trusted`: added and removed calls).
 
 Dropped by the coordination (CORE-118): M2 (hold time for new ways) and M6.3 ("slowly better").
