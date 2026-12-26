@@ -163,8 +163,10 @@ def compose_msg(action: str, mail: dict, own_call: str = '', folder: str = '', o
         base.update(to_call=mail.get('to_call', '') or '', to_bbs=mail.get('to_bbs', '') or '',
                     subject=mail.get('subject', '') or '', msg=cm.without_footer(body),     # BBS hunt R65
                     from_call=str(mail.get('from_call') or ''))
+        is_template = fm.folder_of(folder) == 'templates'
+        base['sig_of'] = cm.sig_memo_key('T' if is_template else 'D', mail.get('mid'))   # GUI-210: the chosen sig
         if action == fm.A_EDIT and mail.get('mid'):
-            if fm.folder_of(folder) == 'templates':
+            if is_template:
                 # editing a template: 'save as template' overwrites it; 'save draft' makes a new draft and
                 # never turns the template into a draft
                 base['template_mid'] = mail['mid']

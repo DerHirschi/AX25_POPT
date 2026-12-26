@@ -105,7 +105,7 @@ class TestSaveWatch(unittest.TestCase):
         var = lambda v: NS(get=lambda: v)
         w = NS(_save_watch=self.watch, _from_call_var=var('MD1USR'), _to_call_var=var('MD2ABC'),
                _msg_typ_var=var('P'), _subject_var=var('s'), _text=NS(get=lambda *a: 't\n'), _reply_msg={},
-               winfo_exists=lambda: True, _getTabStr=lambda k: k)
+               winfo_exists=lambda: True, _getTabStr=lambda k: k, _remember_signature=lambda *_a, **_k: None)
         with mock.patch('bbs.bbs_center_write.BbsCenterWrite', return_value=writer), \
                 mock.patch.object(nm.messagebox, 'showinfo') as info:
             W._btn_save_template(w)
@@ -264,6 +264,7 @@ class TestDraftReused(unittest.TestCase):
                _home_bbs_var=var('AUTO'), _text=NS(get=lambda a, b: 'Hallo\n'), _reply_msg={}, _draft_mid=0,
                _pms_cfg={'regio': 'EU', 'user': 'MD1BBS'}, _save_watch=nm.SaveWatch(tk, owner_of(self, world)))
         w._opened_draft_mid = lambda: W._opened_draft_mid(w)
+        w._remember_signature = lambda *_a, **_k: None          # GUI-210: the chosen signature of the draft
         world.bbs.get_sv_msg_fm_BID = lambda mid: {'mid': mid, 'flag': 'E'}
         for _ in range(2):
             self.assertTrue(W._save_msg(w))

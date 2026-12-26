@@ -32,6 +32,11 @@ class _SigCfg(_snd._Cfg):
         super().__init__(stations, gui)
         self.sigs = sigs
 
+    def set_CFG_by_key(self, area, value):
+        assert area == 'gui_main_parm', area
+        from gui.msgcenter.compose_model import SIG_MEMO_KEY
+        self.gui.update({k: value[k] for k in (pc.LAST_FROM_KEY, SIG_MEMO_KEY) if k in value})
+
     def get_CFG_by_key(self, key):
         if key == pc.SIG_KEY:
             return self.sigs
@@ -82,6 +87,22 @@ class TestSender(_Win):
         win = self.open({'flag': 'E', 'typ': 'P', 'from_call': 'MD3ABC', 'to_call': 'MD2ABC', 'to_bbs': '',
                          'subject': 's', 'msg': ''})
         self.assertEqual(win._from_call_var.get(), 'MD3ABC')                # a draft of an own station keeps it
+
+
+class TestBoxStation(_Win):
+    """ the live setup: the box has a station call of its own (MD1BOX, a USER and a BOX station, first in the
+        config) beside the BBS call MD1BBS of bbs.compose_cfg """
+    STATIONS = (('MD1BOX', 'USER'), ('MD1HST', 'USER'), ('MD1BOX', 'BOX'))
+
+    def test_factory_sender_is_the_own_call(self):
+        from gui.msgcenter import center_win as cw
+        from gui.msgcenter import folder_model as fm
+        self.cfg.sigs = {'sigs': [], 'default': {}}
+        with mock.patch.object(cw, 'signature_cfg', return_value=self.cfg.sigs):
+            msg = cw.compose_msg(fm.A_NEW, {}, 'MD1BBS')
+        win = self.open(msg)
+        self.assertEqual(win._from_call_var.get(), 'MD1HST')
+        self.assertEqual(win._sender_opts, ['MD1HST', 'MD1BOX'])                  # the box at the back
 
 
 class TestSignature(_Win):
@@ -152,6 +173,66 @@ class TestSignature(_Win):
                 self.assertEqual(win._from_call_var.get(), 'MD3ABC', action)
                 self.assertTrue(win._footer_lbl.cget('text').startswith('-- \n73 de MD1HST'), action)
                 win.destroy()
+
+
+class TestMemo(_Win):
+    def test_draft_keeps_the_chosen_signature_sent_once(self):
+        from gui.msgcenter import center_win as cw
+        from gui.msgcenter import compose_model as cm
+        from gui.msgcenter import folder_model as fm
+        win = self.open({'flag': 'E', 'typ': 'P', 'from_call': 'MD1HST', 'to_call': 'MD2ABC',
+                         'to_bbs': 'MD2BBS.#BY.DEU.EU', 'subject': 'Runde', 'msg': 'Hallo\n'})
+        self.assertEqual(win._sig_now(), 'Kurz')                      # the '*' default
+        win.choose_signature('Funk')
+        with mock.patch('gui.bbs_gui.guiBBS_newMSG.messagebox') as box:
+            win._btn_save_msg()
+            self.pump(win, lambda: box.showinfo.called)
+        mid = win._draft_mid
+        self.assertEqual(self.cfg.gui[cm.SIG_MEMO_KEY], {f'D{mid}': 'Funk'})
+        draft = [c[1] for c in self.bbs.calls if c[0] == 'new'][-1]
+        self.assertNotIn('73', text_of(draft))
+        win.destroy()
+        mail = {'mid': mid, 'typ': 'P', 'to_call': 'MD2ABC', 'to_bbs': 'MD2BBS.#BY.DEU.EU', 'subject': b'Runde',
+                'msg': b'Hallo\r', 'from_call': 'MD1HST'}
+        with mock.patch.object(cw, 'signature_cfg', return_value=SIGS):
+            msg = cw.compose_msg(fm.A_EDIT, mail, 'MD1BBS', 'drafts')
+        win = self.open(dict(msg, flag='E'))
+        self.assertEqual(win._sig_now(), 'Funk')                      # remembered, not the default
+        closed = []
+        win._close = lambda: closed.append(1)
+        with mock.patch('gui.bbs_gui.guiBBS_newMSG.messagebox'):
+            win._btn_send_msg()
+            self.pump(win, lambda: closed)
+        sent = text_of([c[1] for c in self.bbs.calls if c[0] in ('new', 'update')][-1])
+        self.assertEqual(sent.count('73 de MD1HST'), 1, sent)          # exactly once
+        self.assertEqual(sent.count('-- \r'), 1, sent)
+        self.assertNotIn(f'D{mid}', self.cfg.gui[cm.SIG_MEMO_KEY])     # sent: the entry goes
+
+    def test_template_keeps_it_too(self):
+        from gui.msgcenter import compose_model as cm
+        writer = mock.Mock()
+        writer.save_template.return_value = (True, 9)
+        win = self.open({'flag': 'E', 'typ': 'P', 'from_call': 'MD1HST', 'to_call': 'MD2ABC', 'to_bbs': '',
+                         'subject': 'Vorlage', 'msg': 'Text'})
+        win.choose_signature('')
+        with mock.patch('bbs.bbs_center_write.BbsCenterWrite', return_value=writer), \
+                mock.patch('gui.bbs_gui.guiBBS_newMSG.messagebox') as box:
+            win._btn_save_template()
+            self.pump(win, lambda: box.showinfo.called)
+        self.assertEqual(self.cfg.gui[cm.SIG_MEMO_KEY], {'T9': ''})
+        win.destroy()
+        win = self.open({'flag': 'E', 'typ': 'P', 'from_call': 'MD1HST', 'to_call': 'MD2ABC', 'to_bbs': '',
+                         'subject': 'Vorlage', 'msg': 'Text', 'sig_of': 'T9'})
+        self.assertEqual(win._sig_now(), '')                          # 'none' was chosen and is kept
+
+    def test_memo_bounded(self):
+        from gui.msgcenter import compose_model as cm
+        memo = {}
+        for i in range(1, cm.SIG_MEMO_MAX + 6):
+            memo = cm.sig_memo_set(memo, cm.sig_memo_key('D', i), 'Funk')
+        self.assertEqual(len(memo), cm.SIG_MEMO_MAX)
+        self.assertNotIn('D1', memo)
+        self.assertEqual((cm.sig_memo_key('D', 0), cm.sig_memo_key('D', True), cm.sig_memo_key('X', 3)), ('', '', ''))
 
 
 class TestFit(_Win):

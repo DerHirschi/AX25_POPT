@@ -131,6 +131,28 @@ def insert_signature(body: str, signature_text: str) -> str:
     return '\n'.join(lines + ['', SIG_SEPARATOR] + text.split('\n')) + '\n'
 
 
+# GUI-210 (c): drafts and templates are saved without the signature; the one chosen for them is kept in the GUI's
+# own area (gui_main_parm, never sent to the core): {'D<mid>' draft / 'T<mid>' template: name, '' = none}
+SIG_MEMO_KEY = 'guiMsgC_parm_sig_memo'
+SIG_MEMO_MAX = 200
+
+
+def sig_memo_key(kind: str, mid) -> str:
+    """ 'D41' / 'T9'; '' without a real mid """
+    if isinstance(mid, bool) or not isinstance(mid, int) or mid <= 0 or kind not in ('D', 'T'):
+        return ''
+    return f'{kind}{mid}'
+
+
+def sig_memo_set(memo, key: str, name) -> dict:
+    """ a copy of memo with key -> name (None: dropped); the newest SIG_MEMO_MAX entries stay """
+    out = {str(k): str(v) for k, v in dict(memo or {}).items() if isinstance(k, str) and isinstance(v, str)}
+    out.pop(key, None)
+    if key and name is not None:
+        out[key] = str(name)
+    return dict(list(out.items())[-SIG_MEMO_MAX:])
+
+
 def template_row(from_call: str, to_field: str, typ: str, subject: str, text: str, mid=None) -> dict:
     """ the row of DEV-BBS' save_template / save_draft from the compose window's fields; the To field may carry
         '@BBS' ('MD2ABC@MD2BBS.#HH.DEU.EU', spaces around the @ allowed) """

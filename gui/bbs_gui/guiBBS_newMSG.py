@@ -231,6 +231,7 @@ class BBS_newMSG(tk.Toplevel):
         if self._reply_msg:
             self._init_data_f_reply()
         self._take_signature_out()
+        self._recall_signature()
         if not self._body().strip():
             self._text.mark_set(tk.INSERT, '1.0')       # GUI-210 (c): the cursor at the top of the empty text
             self._text.focus_set()
@@ -359,6 +360,30 @@ class BBS_newMSG(tk.Toplevel):
         self._sig_name = name
         self._text.delete('1.0', tk.END)
         self._text.insert('1.0', cm.insert_signature(body, ''))
+
+    def _recall_signature(self):
+        """ GUI-210 (c): the signature chosen when this draft / template was saved (saved without it) """
+        from gui.msgcenter import compose_model as cm
+        key = str(self._reply_msg.get('sig_of') or '')
+        memo = ui_access.mirror_of(self._owner).get_guiPARM_main_param_by_key(cm.SIG_MEMO_KEY) or {}
+        if key and isinstance(memo, dict) and isinstance(memo.get(key), str):
+            self._sig_name = memo[key]
+
+    def _remember_signature(self, kind: str, mid, drop: str = ''):
+        """ the signature chosen for this saved draft / template ('D' / 'T' and its mid); drop: an entry that goes
+            (the draft that was sent). Only a choice of the menu is kept - else the default of sender and type """
+        from gui.msgcenter import compose_model as cm
+        key = cm.sig_memo_key(kind, mid)
+        mirror = ui_access.mirror_of(self._owner)
+        parm = dict(mirror.load_guiPARM_main() or {})
+        old = parm.get(cm.SIG_MEMO_KEY) if isinstance(parm.get(cm.SIG_MEMO_KEY), dict) else {}
+        memo = cm.sig_memo_set(old, key, self._sig_name) if key else dict(old)
+        if drop:
+            memo = cm.sig_memo_set(memo, drop, None)
+        if memo == old:
+            return
+        parm[cm.SIG_MEMO_KEY] = memo
+        ui_access.gui_cfg_set(self._owner, 'gui_main_parm', parm)
 
     def _sig_changed(self):
         self._show_sig_name()
@@ -781,11 +806,17 @@ class BBS_newMSG(tk.Toplevel):
 
     def _save_draft(self, on_done, send=False):
         """ bbs.msg_save of self._msg_data: this window's draft again (or the draft it was opened with) """
+        saved_as = self._draft_mid or self._opened_draft_mid()
+
         def done(ok, error, mid):
             if mid:
                 self._draft_mid = mid       # the next click updates this draft, no new one (Cleanup hunt r42)
+            if ok and send and saved_as:    # sent: the entry of the draft it came from goes
+                self._remember_signature('D', 0, drop=f'D{saved_as}')
+            elif ok and mid and not send:
+                self._remember_signature('D', mid)
             on_done(ok, error, mid)
-        mid = self._draft_mid or self._opened_draft_mid()
+        mid = saved_as
         return self._save_watch.msg_save(done, msg=dict(self._msg_data), mid=mid, send=send,
                                          home_bbs=self._home_bbs_var.get() if send else '')
 
@@ -830,6 +861,7 @@ class BBS_newMSG(tk.Toplevel):
                 return
             if ok:
                 self._template_mid = got
+                self._remember_signature('T', got)
                 messagebox.showinfo(title=self._getTabStr('mc_f_templates'),
                                     message=self._getTabStr('mc_template_saved'), parent=self)
             else:
