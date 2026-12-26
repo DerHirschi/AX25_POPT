@@ -1,6 +1,6 @@
 """R69 S4 sys.serial_ports (KOORDINATION>CORE-138): the serial devices of the core's computer for a remote GUI's
-settings pages - admin, local; from the net only with gui.remote_system (net_admin REMOTE_SYSTEM).
-Counter check: without the name in REMOTE_SYSTEM test_net_admin_needs_the_switch fails."""
+settings pages - admin, local; open to a network admin without gui.remote_system (net_admin SAFE_REMOTE,
+KOORDINATION 26.12.: device names only), never to an operator."""
 import sys
 import threading
 import types
@@ -38,7 +38,8 @@ class TestSerialPorts(unittest.TestCase):
     def test_registration(self):
         q = QUERIES['sys.serial_ports']
         self.assertEqual((q.role, q.local_only), ('admin', True))
-        self.assertIn('sys.serial_ports', net_admin.REMOTE_SYSTEM)
+        self.assertIn('sys.serial_ports', net_admin.SAFE_REMOTE)
+        self.assertNotIn('sys.serial_ports', net_admin.REMOTE_SYSTEM | net_admin.CORE_ONLY)
 
     def test_names_sorted_unique(self):
         with mock.patch.dict(sys.modules, _fake_serial(['/dev/ttyUSB1', '/dev/ttyACM0', '/dev/ttyUSB1'])):
@@ -57,13 +58,10 @@ class TestSerialPorts(unittest.TestCase):
         with self.assertRaises(QueryRefused):
             LocalClient(self.core, role='operator').query('sys.serial_ports')
 
-    def test_net_admin_needs_the_switch(self):
+    def test_net_admin_without_the_switch(self):
         net = NetSession(self.core, 'admin')
         with mock.patch.object(sys_port, 'serial_device_names', lambda: ['/dev/ttyS0']):
             with mock.patch.object(net_admin, 'remote_system_on', lambda: False):
-                with self.assertRaisesRegex(QueryRefused, 'remote system'):
-                    net.query('sys.serial_ports')
-            with mock.patch.object(net_admin, 'remote_system_on', lambda: True):
                 self.assertEqual(net.query('sys.serial_ports'), ['/dev/ttyS0'])
         with self.assertRaises(QueryRefused):
             NetSession(self.core, 'operator').query('sys.serial_ports')

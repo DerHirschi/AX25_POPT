@@ -2,9 +2,10 @@
 S4 (KOORDINATION>CORE-138, DEV-GUI INVENTUR_EINSTELLUNGEN_FERN_R70 point 2): what the core's computer has, for the
 settings pages of a remote GUI (which can not look at the core's computer itself).
 
-    sys.serial_ports   query, admin, local only; from the net only with gui.remote_system (net_admin
-                       REMOTE_SYSTEM): the serial device names of the core's computer, sorted (pyserial
-                       serial.tools.list_ports; [] without pyserial, without devices or when listing fails)
+    sys.serial_ports   query, admin, local only - for a network admin open (net_admin SAFE_REMOTE: device names
+                       only, port.* sets a serial port up from afar anyway; KOORDINATION 26.12.): the serial
+                       device names of the core's computer, sorted (pyserial serial.tools.list_ports; [] without
+                       pyserial, without devices or when listing fails)
 
 Tk-free (Python >= 3.8).
 """

@@ -636,9 +636,10 @@ class back (`wire.error_from_wire`), an unknown class becomes `RuntimeError`.
     - `CORE_ONLY`: never from the net;
     - `REMOTE_SYSTEM` (pipe tool, external programs, files of the core's computer: `ft.*`, `cfg.import`/`export` with
       a path, `prp.file_save`, `prp.logs_fetch`, `routing.debug_bundle`, `station.dump`, `ext.dw_conf`,
-      `bbs.import_state`, `pacsat.delete_received`, `pacsat.out_add`,
-      `sys.serial_ports` - the serial device names of the core's computer for the settings
-      pages, sorted, `[]` without pyserial): only while the local switch `gui.remote_system` is on (default off; a read error = off);
+      `bbs.import_state`, `pacsat.delete_received`, `pacsat.out_add`): only while the local switch `gui.remote_system`
+      is on (default off; a read error = off). `sys.serial_ports` (the serial device names of the core's computer for
+      the settings pages, sorted, `[]` without pyserial) is open to a network admin without the switch (`SAFE_REMOTE`:
+      names only, no access);
     - `ARG_RULES` on the checked arguments: `security.remote_lock_set` on=True from afar, off only at the core;
       `prp.admin_request` sub_op RUN_COMMAND/REBOOT/SHUTDOWN/FILE_* only with `gui.remote_system`; `cfg.set`/
       `set_many` of `web` only narrower for the `gui` listener (a switch off, `step_up` on, a limit down - anything
