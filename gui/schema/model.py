@@ -27,7 +27,7 @@ inputs = {
   'mcast': mcast_snapshot() dict (DEV-Multicast),
   'aprs': {'igate': 'off'|'connecting'|'up', 'rf_to_is': bool, 'is_to_rf': bool,   # I-Gate directions
            'beacon': 'ok'|'off', 'digi': bool, 'rx_per_min': n},                    # (proposed to DEV-APRS)
-  'bbs': {'active', 'queued', 'held', 'last_error'},
+  'bbs': {'active', 'queued', 'held', 'last_error', 'rx_bytes', 'tx_bytes'},   # bytes: SY6, optional (DEV-BBS)
   'web': {'areas': {area: web.service status() entry: running, address, sessions, problem, tls, loopback,
                     proxy}, 'sys_available': bool},                                   # DEV-Web (SW1)
   'mail': bbs.mailsrv_state {'pop3'|'nntp': {running, problem, bind, port, clients, logged_in, tls}}, optional
@@ -235,7 +235,7 @@ def build_view(inputs: dict, prev: Optional[SchemaView] = None, tr: Callable[[st
     _local(view.nodes['local'], inputs.get('local'), tr)
     _digi(view.nodes['digi'], inputs.get('digi'), tr)
     _rx_echo(view.nodes['rx_echo'], inputs.get('rx_echo'), tr)
-    _bbs(view.nodes['bbs'], inputs.get('bbs'), tr)
+    _bbs(view.nodes['bbs'], inputs.get('bbs'), tr, view, prev)
     _aprs(view.nodes['aprs'], inputs.get('aprs'), tr)
     _converse(view.nodes['converse'], inputs.get('converse'), ts, tr)
 
@@ -454,10 +454,20 @@ def rx_echo_edges(d: Optional[dict], nodes: Dict[str, SchemaNode]) -> List[Schem
     return edges
 
 
-def _bbs(node: SchemaNode, b: Optional[dict], tr):
+def _bbs(node: SchemaNode, b: Optional[dict], tr, view: Optional['SchemaView'] = None, prev=None):
     if _nodata(node, b, tr):
         return
     node.lines = [f"{tr('sy_fwd_active')} {b.get('active', 0)}  {tr('sy_queue')} {b.get('queued', 0)}"]
+    # PRIO 4 SY6: forward throughput from fwd_state rx_bytes / tx_bytes (all forward links since the start, DEV-BBS
+    # f2cf73441) as for the port boxes; an older core without them: no line, nothing guessed
+    rx, tx = b.get('rx_bytes'), b.get('tx_bytes')
+    if view is not None and isinstance(rx, int) and isinstance(tx, int):
+        view.counters[node.id] = (rx, tx)
+        rrx, rtx = _rate(prev, node.id, rx, tx, view.ts)
+        if rrx is not None:
+            view.rates[node.id] = (rrx, rtx)
+        dec = decimal_sep(tr)
+        node.lines += [f'▲ {fmt_rate(rtx, dec)}', f'▼ {fmt_rate(rrx, dec)}']
     if b.get('last_error'):
         node.state = WARN
         node.lines.append(str(b.get('last_error')))      # whole: the box cuts it, its tooltip shows it (R48)
