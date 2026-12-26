@@ -10,6 +10,7 @@ Normalizing: unknown keys are dropped, a value of the wrong type gives the defau
 edited popt_cfg.popt never makes a listening server run into an exception.
 """
 import ipaddress
+import logging
 
 CFG_KEY = 'bbs_mail_servers'
 SERVERS = ('pop3', 'nntp')
@@ -136,8 +137,30 @@ def normalize_nntp_cfg(raw) -> dict:
         result['group_case'] = raw['group_case']
     hide = raw.get('hide_rubrics')
     if isinstance(hide, (list, tuple)):
-        result['hide_rubrics'] = sorted({h for h in hide if rubric_ok(h)})[:HIDE_MAX]
+        result['hide_rubrics'] = hide_list(hide)
     return result
+
+
+def hide_list(hide) -> list:
+    """ hide_rubrics from the file, an import or cfg.set: in capitals (the GUI writes capitals, a hand edit may
+        not), never dropped silently - a dropped entry would show the rubric it should hide (R68 Testwache B).
+        What is no rubric even then is logged (repr, cut, at most 5; throttled: this runs at every read). """
+    good, bad = set(), []
+    for entry in hide:
+        name = entry.strip().upper() if isinstance(entry, str) else entry
+        if rubric_ok(name):
+            good.add(name)
+        else:
+            bad.append(entry)
+    out = sorted(good)
+    if bad or len(out) > HIDE_MAX:
+        from cfg.log_helpers import log_throttled
+        from cfg.logger_config import logger
+        shown = ', '.join(repr(b)[:20] for b in bad[:5])
+        log_throttled(logger, logging.WARNING, ('mailsrv_hide', len(bad), len(out)),
+                      f'NNTP: hide_rubrics: {len(bad)} entr(y/ies) not usable ({shown or "-"}), '
+                      f'{max(0, len(out) - HIDE_MAX)} over the limit {HIDE_MAX}; check the setting')
+    return out[:HIDE_MAX]
 
 
 def normalize_mail_srv_cfg(raw) -> dict:

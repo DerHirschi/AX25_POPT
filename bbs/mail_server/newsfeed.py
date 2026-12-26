@@ -162,7 +162,7 @@ class Newsfeed:
             if rows is None:
                 self._groups = None
                 raise MaildropOff('groups')
-            hide = set(self.cfg.get('hide_rubrics') or ())
+            hide = self._hidden()
             out, bad = [], []
             for rubric, count, low, high, first in rows:
                 if rubric in hide:
@@ -252,7 +252,11 @@ class Newsfeed:
         return int(row[O_MSGID]), self.over_fields(row)
 
     def _offered(self, rubric) -> bool:
-        return rubric_ok(rubric) and rubric not in set(self.cfg.get('hide_rubrics') or ())
+        return rubric_ok(rubric) and rubric not in self._hidden()
+
+    def _hidden(self) -> set:
+        """ hide_rubrics in capitals, whatever reached the live config (R68 Testwache B) """
+        return {str(h).strip().upper() for h in (self.cfg.get('hide_rubrics') or ())}
 
     def over_fields(self, row) -> dict:
         when = mail_date(row[O_TIME], row[O_RX_TIME])
