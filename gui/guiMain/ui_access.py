@@ -34,11 +34,22 @@ def transport(fnc, name: str, /, *args, **kwargs):
         raise CommandRefused(f'{name}: {why} ({type(ex).__name__}: {ex})') from None
 
 
+# the attributes under which a window, frame or helper keeps the main window (PoPT_GUI_Main). One list for client,
+# collector, waiters and mirror (R67, GUI-2): before, each lookup had its own and only the collector knew
+# '_root_win' (gui.guiToplevelBase.PoPTToplevel) - a PoPTToplevel passing itself as owner found the collector but
+# no client, its queries were refused with 'no connection to the core' (converse window, converse.win_state)
+ROOT_ATTRS = ('_gui_root', '_root_class', '_root_cl', '_gui', '_root_win')
+
+
+def owner_roots(owner) -> tuple:
+    """ the owner itself, then the main window under each of ROOT_ATTRS (None where it has none) """
+    return (owner,) + tuple(getattr(owner, a, None) for a in ROOT_ATTRS)
+
+
 def client_of(owner):
     """ the UiClient of the main window (owner itself or its root), None without """
     from core.ui_port.client import UiClient
-    for obj in (owner, getattr(owner, '_gui_root', None), getattr(owner, '_root_class', None),
-                getattr(owner, '_root_cl', None), getattr(owner, '_gui', None)):
+    for obj in owner_roots(owner):
         client = getattr(obj, 'ui_client', None) if obj is not None else None
         if isinstance(client, UiClient):
             return client
@@ -48,8 +59,7 @@ def client_of(owner):
 def mirror_of(owner):
     """ the CfgMirror of the main window; a local one for GUI areas if the owner has none """
     from cfg.cfg_mirror import CfgMirror
-    for obj in (owner, getattr(owner, '_gui_root', None), getattr(owner, '_root_class', None),
-                getattr(owner, '_root_cl', None)):
+    for obj in owner_roots(owner):
         mirror = getattr(obj, 'cfg_mirror', None) if obj is not None else None
         if isinstance(mirror, CfgMirror):
             return mirror
@@ -90,8 +100,7 @@ def core_call_then(owner, name: str, done, /, **args) -> int:
     core round); the job id, 0 if refused at once (done is not called then) """
     job = core_call(owner, name, **args)
     waiters = None
-    for obj in (owner, getattr(owner, '_gui_root', None), getattr(owner, '_root_class', None),
-                getattr(owner, '_root_cl', None), getattr(owner, '_gui', None)):
+    for obj in owner_roots(owner):
         waiters = getattr(getattr(obj, 'ui_collector', None), 'job_waiters', None) if obj is not None else None
         if isinstance(waiters, dict):
             break
@@ -131,8 +140,7 @@ def results_ready(owner) -> bool:
 
 
 def _collector_of(owner):
-    for obj in (owner, getattr(owner, '_gui_root', None), getattr(owner, '_root_class', None),
-                getattr(owner, '_root_cl', None), getattr(owner, '_gui', None), getattr(owner, '_root_win', None)):
+    for obj in owner_roots(owner):
         col = getattr(obj, 'ui_collector', None) if obj is not None else None
         if col is not None:
             return col
