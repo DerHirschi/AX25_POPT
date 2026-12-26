@@ -311,8 +311,17 @@ class ToplevelManager:
         from gui.guiMain.module_hint import ModuleHint, modules_cfg
         if gui_modules.is_on('window', win_key, modules_cfg()):
             return False
+        module = gui_modules.module_of('window', win_key)
+        hints = self.__dict__.setdefault('_module_hints', {})
+        hint = hints.get(module)
         try:
-            ModuleHint(getattr(self._gui_root, 'main_win', None), gui_modules.module_of('window', win_key),
+            if hint is not None and hint.winfo_exists():
+                hint.lift()                     # one hint per module (GUI-2 NIT 1)
+                return True
+        except tk.TclError:
+            pass
+        try:
+            hints[module] = ModuleHint(getattr(self._gui_root, 'main_win', None), module,
                        on_show=getattr(self._gui_root, 'apply_modules', None), owner=self._gui_root)
         except tk.TclError as ex:
             logger.warning(f'Module hint for {win_key!r}: {ex}')

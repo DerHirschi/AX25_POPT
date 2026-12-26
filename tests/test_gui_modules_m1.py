@@ -142,6 +142,17 @@ class TestOpenWindow(_TkBase):
         win.assert_not_called()
         self.assertEqual(hint.call_args[0][1], 'auto')
 
+    def test_one_hint_per_module(self):
+        """ GUI-2 NIT 1: asked twice, the open hint comes to the front """
+        self.cfg = TERM
+        tm = self.manager()
+        with mock.patch.object(module_hint, 'ModuleHint') as hint:
+            hint.return_value.winfo_exists.return_value = True
+            tm.open_window('planner')
+            tm.open_window('dx_mode')                       # same module 'auto'
+        hint.assert_called_once()
+        hint.return_value.lift.assert_called_once()
+
     def test_counter_check_all_opens(self):
         tm = self.manager()
         with mock.patch('gui.guiMain.guiMain_ToplevelManager.PlannerWin') as win, \
