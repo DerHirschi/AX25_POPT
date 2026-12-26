@@ -232,6 +232,14 @@ _DE_EN = {
         'Das Passwort ist zu kurz (mindestens 10 Zeichen).',
         'The password is too short (at least 10 characters).',
     ),
+    'gui_pw_short_admin': (
+        'Das Passwort ist zu kurz: für die Rolle admin mindestens 12 Zeichen.',
+        'The password is too short: at least 12 characters for the role admin.',
+    ),
+    'sec_ntc_gui_pw_short': (
+        'Admin-Konto {call}: Das Passwort ist kürzer als {n} Zeichen. Es gilt weiter, bitte ändern.',
+        'Admin account {call}: the password is shorter than {n} characters. It still applies, please change it.',
+    ),
     'gui_pw_call': (
         'Das Passwort darf das Rufzeichen nicht enthalten.',
         'The password must not contain the call.',
@@ -957,6 +965,28 @@ _TR_RIGHTS = {
         'Удалить доступ сисопа к системному вебу для {}?\n\nРоль и пароль удаляются, текущие сеансы завершатся.',
         'Видалити доступ сисопа до системного вебу для {}?\n\nРоль і пароль видаляються, поточні сеанси завершаться.',
         '¿Quitar el acceso sysop al web del sistema para {}?\n\nRol y contraseña se borran, las sesiones abiertas terminan.',
+    ),
+    'gui_pw_short_admin': (
+        'Het wachtwoord is te kort: voor de rol admin minstens 12 tekens.',
+        'Le mot de passe est trop court : au moins 12 caractères pour le rôle admin.',
+        'Heslo je příliš krátké: pro roli admin aspoň 12 znaků.',
+        'Hasło jest za krótkie: dla roli admin min. 12 znaków.',
+        'A senha é demasiado curta: pelo menos 12 caracteres para o papel admin.',
+        'La password è troppo corta: almeno 12 caratteri per il ruolo admin.',
+        'Пароль слишком короткий: для роли admin не менее 12 символов.',
+        'Пароль закороткий: для ролі admin щонайменше 12 символів.',
+        'La contraseña es demasiado corta: al menos 12 caracteres para el rol admin.',
+    ),
+    'sec_ntc_gui_pw_short': (
+        'Admin-account {call}: het wachtwoord is korter dan {n} tekens. Het blijft gelden, wijzig het a.u.b.',
+        'Compte admin {call} : le mot de passe a moins de {n} caractères. Il reste valable, veuillez le changer.',
+        'Účet admin {call}: heslo je kratší než {n} znaků. Dál platí, změňte ho prosím.',
+        'Konto admin {call}: hasło ma mniej niż {n} znaków. Nadal obowiązuje, zmień je.',
+        'Conta admin {call}: a senha tem menos de {n} caracteres. Continua válida, altere-a.',
+        'Account admin {call}: la password è più corta di {n} caratteri. Resta valida, cambiala.',
+        'Учётная запись admin {call}: пароль короче {n} символов. Он действует, смените его.',
+        'Обліковий запис admin {call}: пароль коротший за {n} символів. Він діє, змініть його.',
+        'Cuenta admin {call}: la contraseña tiene menos de {n} caracteres. Sigue válida, cámbiela.',
     ),
     'gui_pw_short': (
         'Het wachtwoord is te kort (minstens 10 tekens).',

@@ -317,5 +317,58 @@ class TestChangeOwnPassword(_Base):
                          'gui_err_old')
 
 
+
+class TestAdminMinLength(_Base):
+    """ KOORDINATION (SECURITY>KOORDINATION-433): 12 characters for a new or changed admin password; a shorter one
+    stored before stays valid, the admin login gets a notice (once per call and day) """
+
+    def setUp(self):
+        super().setUp()
+        self.sec = mock.Mock()
+        p = mock.patch('core.security.get_security', return_value=self.sec)
+        p.start()
+        self.addCleanup(p.stop)
+        self.db = _FakeDB({'MD1AAA': _client('MD1AAA')})
+
+    def notices(self):
+        return [c for c in self.sec.notice.call_args_list if c.args[:2] == ('rights', 'gui_pw_short')]
+
+    def test_admin_needs_12(self):
+        self.assertEqual(rm.set_gui_access('MD1AAA', 'admin', 'elf-Zeichen', user_db=self.db), 'gui_pw_short_admin')
+        self.assertFalse(self.db.db['MD1AAA'].gui_pw_hash)
+        self.assertEqual(rm.set_gui_access('MD1AAA', 'operator', 'elf-Zeichen', user_db=self.db), '')
+        self.assertEqual(rm.set_gui_access('MD1AAA', 'admin', 'zwoelf-Zeich', user_db=self.db), '')
+
+    def test_own_change_to_short_refused(self):
+        self.assertEqual(rm.set_gui_access('MD1AAA', 'admin', PW, user_db=self.db), '')
+        self.assertEqual(rm.change_own_gui_password('MD1AAA', PW, 'elf-Zeichen', user_db=self.db),
+                         'gui_pw_short_admin')
+        self.assertEqual(rm.check_gui_login('MD1AAA', PW, self.db), 'admin')
+
+    def test_stored_short_stays_valid_with_notice(self):
+        self.assertEqual(rm.set_gui_access('MD1AAA', 'operator', 'elf-Zeichen', user_db=self.db), '')
+        self.assertEqual(rm.set_gui_access('MD1AAA', 'admin', None, user_db=self.db), '')     # role only
+        self.assertEqual(rm.check_gui_login('MD1AAA', 'elf-Zeichen', self.db), 'admin')
+        notes = self.notices()
+        self.assertEqual(len(notes), 1)
+        self.assertEqual(notes[0].kwargs['args'], {'call': 'MD1AAA', 'n': 12})
+        self.assertIn('MD1AAA', notes[0].kwargs['key'])
+        self.assertNotIn('elf-Zeichen', repr(notes[0]))
+
+    def test_no_notice_long_or_not_admin_or_failed(self):
+        self.assertEqual(rm.set_gui_access('MD1AAA', 'admin', PW, user_db=self.db), '')
+        self.assertEqual(rm.check_gui_login('MD1AAA', PW, self.db), 'admin')
+        self.assertEqual(rm.check_gui_login('MD1AAA', 'elf-Zeichen', self.db), '')
+        self.assertEqual(self.notices(), [])
+        self.assertFalse(rm.note_short_admin_password('MD1AAA', 'operator', 'kurz'))
+
+    def test_texts(self):
+        from cfg.string_tab_rights import STR_TABLE_RIGHTS
+        self.assertEqual(len(STR_TABLE_RIGHTS['gui_pw_short_admin']), 11)
+        self.assertTrue(all('{call}' in t and '{n}' in t for t in STR_TABLE_RIGHTS['sec_ntc_gui_pw_short']))
+        from core.console_access import SYSWEB_ERRORS
+        self.assertIn('gui_pw_short_admin', SYSWEB_ERRORS)
+
+
 if __name__ == '__main__':
     unittest.main()

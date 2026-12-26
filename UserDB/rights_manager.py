@@ -192,6 +192,7 @@ def is_blocked(call_str: str, user_db=None, global_rights=None) -> bool:
 # (web_state, web_pw_hash) never gives one of them.
 GUI_ROLES = ('admin', 'operator', 'viewer')
 GUI_PW_MIN_LEN = 10
+GUI_ADMIN_PW_MIN_LEN = 12     # KOORDINATION (SECURITY>KOORDINATION-433): a new or changed admin password
 GUI_PW_ITERATIONS = 200000
 
 
@@ -222,7 +223,31 @@ def check_gui_login(call_str: str, password: str, user_db=None, global_rights=No
         dummy_verify(password)
         return ''
     entry = user_db.get_entry(_base_call_of(call_str), add_new=False)
-    return role if verify_password(password, getattr(entry, 'gui_pw_hash', None)) else ''
+    if not verify_password(password, getattr(entry, 'gui_pw_hash', None)):
+        return ''
+    note_short_admin_password(call_str, role, password)
+    return role
+
+
+def note_short_admin_password(call_str: str, role: str, password: str) -> bool:
+    """ KOORDINATION: an admin logged in with a password shorter than GUI_ADMIN_PW_MIN_LEN (set before the rule) -
+    it stays valid; a security notice asks to change it, once per call and day. Call it after a successful login
+    only (System-Web login too). Never the password. True if a notice was sent. Never raises. """
+    if role != 'admin' or len(str(password or '')) >= GUI_ADMIN_PW_MIN_LEN:
+        return False
+    base = _base_call_of(call_str)
+    try:
+        import time
+        from core.security import get_security
+        day = time.strftime('%Y%m%d', time.gmtime())
+        get_security().notice('rights', 'gui_pw_short', text_key='sec_ntc_gui_pw_short',
+                              args={'call': base, 'n': GUI_ADMIN_PW_MIN_LEN}, severity='info',
+                              ref=f'call:{base}', key=f'rights|gui_pw_short|{base}|{day}')
+        return True
+    except Exception as ex:     # noqa: BLE001 - only a hint, the login stands
+        log_throttled(logger, logging.WARNING, ('gui_pw_short_notice', type(ex).__name__),
+                      f"PoPT Rights: notice 'admin password short' failed ({type(ex).__name__})")
+        return False
 
 
 def set_gui_access(call_str: str, role: str, password: str = None, user_db=None, by: str = 'local') -> str:
@@ -245,6 +270,8 @@ def set_gui_access(call_str: str, role: str, password: str = None, user_db=None,
             error = check_password_rules(password)
             if error == 'tn_pw_short' or (not error and len(password) < GUI_PW_MIN_LEN):
                 error = 'gui_pw_short'          # the telnet text names the telnet minimum
+            elif not error and role == 'admin' and len(password) < GUI_ADMIN_PW_MIN_LEN:
+                error = 'gui_pw_short_admin'    # set or changed now; a shorter one stored before stays valid
             if not error and _base_call_of(call_str) and _base_call_of(call_str) in password.upper():
                 error = 'gui_pw_call'           # like web.auth.check_web_password (SECURITY>RECHTE-9)
             if error:
