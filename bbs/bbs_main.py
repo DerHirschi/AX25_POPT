@@ -67,7 +67,7 @@ from cfg.logger_config import logger, BBS_LOG
 from bbs.bbs_bin_encode import BinEncoder
 from core.statistics.hourly import HourlyCounters
 from cli.StringVARS import replace_StringVARS
-from bbs.bbs_sysop_text import label, spn
+from bbs.bbs_sysop_text import label, spn, wrap_lines
 from fnc.str_fnc import format_number, find_eol, get_strTab
 
 
@@ -863,7 +863,7 @@ class BBS:
     def send_sysop_msg(self, topic: str , msg: str):
         log_tag = self._logTag + 'Send SYSOP MSG> '
         top     = f"*** {topic} ***"
-        msg     = msg.encode('UTF-8', 'ignore')
+        msg     = wrap_lines(msg).encode('UTF-8', 'ignore')     # lines of 79 at most (GUI-2>KOORDINATION-186)
         msg     = msg.replace(LF, CR)
         out_msg = GET_MSG_STRUC()
         out_msg.update(dict(

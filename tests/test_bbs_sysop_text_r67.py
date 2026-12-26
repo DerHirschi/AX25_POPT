@@ -56,6 +56,50 @@ class TestTable(unittest.TestCase):
         self.assertEqual(set(SPN) - used, set(), 'keys nobody uses')
 
 
+class TestR67Hunt(unittest.TestCase):
+    """ GUI-2>KOORDINATION-186 """
+
+    def test_every_subject_latin1(self):
+        # SOLL: the forward sends the subject as Latin-1 (subject_to_bytes): no '???' in any language
+        from bbs.bbs_charset import subject_to_bytes
+        for key, row in SPN.items():
+            if key.startswith('bbs_spn_t_'):
+                for i, text in enumerate(row):
+                    with self.subTest(key=key, lang=i):
+                        text.encode('latin-1')
+                        self.assertNotIn(b'?', subject_to_bytes(f'*** {text} ***').replace(b'? ', b'').rstrip(b'?'))
+
+    def test_lines_wrapped_at_79(self):
+        long = 'Wort ' * 40
+        out = bbs_sysop_text.wrap_lines('kurz\r' + long + '\n' + 'x' * 100 + '\r\nEnde')
+        self.assertTrue(all(len(line) <= 79 for line in out.split('\r')), out)
+        self.assertEqual(out.split('\r')[0], 'kurz')
+        self.assertEqual(out.split('\r')[-1], 'Ende')
+        self.assertEqual(''.join(out.split()), ''.join(('kurz' + long + 'x' * 100 + 'Ende').split()))   # nothing lost
+
+    def test_send_sysop_msg_wraps(self):
+        b = BBS.__new__(BBS)
+        b._logTag = 'T '
+        b._pms_cfg = {'user': 'MD4BBS', 'sysop': 'MD5SYS'}
+        b._own_bbs_address = 'MD4BBS.#HH.DEU.EU'
+        got = []
+        b.new_own_msg = lambda m, *a, **k: got.append(dict(m)) or 9
+        b.add_local_msg_to_fwd_by_id = mock.Mock()
+        b._sysop_copy = mock.Mock()
+        b._port_handler = mock.Mock()
+        b.send_sysop_msg('T', 'a ' * 60)
+        self.assertTrue(all(len(line) <= 79 for line in got[0]['msg'].split(b'\r')))
+
+    def test_language_out_of_range_english(self):
+        for bad in (-1, 11, 99):
+            with self.subTest(bad=bad):
+                with mock.patch('cfg.popt_config.POPT_CFG.get_guiCFG_language', return_value=bad):
+                    self.assertEqual(bbs_sysop_text.station_lang(), EN)
+                    self.assertEqual(spn('bbs_spn_t_held'), 'HELD MAIL')
+        with mock.patch('cfg.popt_config.POPT_CFG.get_guiCFG_language', return_value=10):
+            self.assertEqual(bbs_sysop_text.station_lang(), 10)
+
+
 class TestSpn(unittest.TestCase):
     def test_station_language(self):
         with lang(DE):

@@ -4,7 +4,9 @@ Merged into STR_TABLE by cfg/string_tab_bbs.py. Taken in the language of the sta
 bbs/bbs_sysop_text.py. English is the text the box sent before (unchanged where the tests read it).
 Order like STR_TABLE: DE, EN, NL, FR, CZ, PL, PT, IT, RU, UA, ESP. Fields are numbered ({0}, {1}, ...): every
 language has the same fields (tests/test_bbs_sysop_text_r67.py). NL..ESP AI translated.
-Subjects stay short and in capitals; technical words (BID, FWD-ID, MID, PN, BL, BIN, NET/ROM, L4) are kept.
+Subjects stay short and in capitals, and Latin-1 in every language (the forward sends the subject as Latin-1,
+bbs_charset.subject_to_bytes): CZ/PL without the letters Latin-1 lacks, RU/UA English (GUI-2>KOORDINATION-186);
+the text stays UTF-8. Technical words (BID, FWD-ID, MID, PN, BL, BIN, NET/ROM, L4) are kept.
 """
 
 SPN = {
@@ -13,48 +15,48 @@ SPN = {
     'bbs_spn_t_fwd_refused': (
         'FORWARD ABGELEHNT {0}', 'FORWARD REFUSED {0}', 'FORWARD GEWEIGERD {0}', 'FORWARD REFUSÉ {0}',
         'FORWARD ODMÍTNUT {0}', 'FORWARD ODRZUCONY {0}', 'FORWARD RECUSADO {0}', 'FORWARD RIFIUTATO {0}',
-        'FORWARD ОТКЛОНЁН {0}', 'FORWARD ВІДХИЛЕНО {0}', 'FORWARD RECHAZADO {0}'),
+        'FORWARD REFUSED {0}', 'FORWARD REFUSED {0}', 'FORWARD RECHAZADO {0}'),
     'bbs_spn_t_fwd_loop': (
         'FORWARD-SCHLEIFE? {0}', 'FORWARD LOOP? {0}', 'FORWARD-LUS? {0}', 'BOUCLE DE FORWARD ? {0}',
-        'SMYČKA FORWARDU? {0}', 'PĘTLA FORWARDU? {0}', 'LAÇO DE FORWARD? {0}', 'CICLO DI FORWARD? {0}',
-        'ПЕТЛЯ FORWARD? {0}', 'ПЕТЛЯ FORWARD? {0}', '¿BUCLE DE FORWARD? {0}'),
+        'SMYCKA FORWARDU? {0}', 'PETLA FORWARDU? {0}', 'LAÇO DE FORWARD? {0}', 'CICLO DI FORWARD? {0}',
+        'FORWARD LOOP? {0}', 'FORWARD LOOP? {0}', '¿BUCLE DE FORWARD? {0}'),
     'bbs_spn_t_fwd_l4': (
         'FORWARD ÜBER L4? {0}', 'FORWARD OVER L4? {0}', 'FORWARD VIA L4? {0}', 'FORWARD PAR L4 ? {0}',
-        'FORWARD PŘES L4? {0}', 'FORWARD PRZEZ L4? {0}', 'FORWARD POR L4? {0}', 'FORWARD VIA L4? {0}',
-        'FORWARD ЧЕРЕЗ L4? {0}', 'FORWARD ЧЕРЕЗ L4? {0}', '¿FORWARD POR L4? {0}'),
+        'FORWARD PRES L4? {0}', 'FORWARD PRZEZ L4? {0}', 'FORWARD POR L4? {0}', 'FORWARD VIA L4? {0}',
+        'FORWARD OVER L4? {0}', 'FORWARD OVER L4? {0}', '¿FORWARD POR L4? {0}'),
     'bbs_spn_t_import': (
-        'IMPORT-FEHLER', 'IMPORT ERROR', 'IMPORTFOUT', "ERREUR D'IMPORT", 'CHYBA IMPORTU', 'BŁĄD IMPORTU',
-        'ERRO DE IMPORTAÇÃO', 'ERRORE DI IMPORTAZIONE', 'ОШИБКА ИМПОРТА', 'ПОМИЛКА ІМПОРТУ', 'ERROR DE IMPORTACIÓN'),
+        'IMPORT-FEHLER', 'IMPORT ERROR', 'IMPORTFOUT', "ERREUR D'IMPORT", 'CHYBA IMPORTU', 'BLAD IMPORTU',
+        'ERRO DE IMPORTAÇÃO', 'ERRORE DI IMPORTAZIONE', 'IMPORT ERROR', 'IMPORT ERROR', 'ERROR DE IMPORTACIÓN'),
     'bbs_spn_t_no_route': (
-        'KEIN WEG', 'NO ROUTE', 'GEEN ROUTE', 'PAS DE ROUTE', 'ŽÁDNÁ CESTA', 'BRAK TRASY', 'SEM ROTA',
-        'NESSUN PERCORSO', 'НЕТ МАРШРУТА', 'НЕМАЄ МАРШРУТУ', 'SIN RUTA'),
+        'KEIN WEG', 'NO ROUTE', 'GEEN ROUTE', 'PAS DE ROUTE', 'ZÁDNÁ CESTA', 'BRAK TRASY', 'SEM ROTA',
+        'NESSUN PERCORSO', 'NO ROUTE', 'NO ROUTE', 'SIN RUTA'),
     'bbs_spn_t_fwd_error': (
-        'FORWARD-FEHLER', 'FWD ERROR', 'FORWARDFOUT', 'ERREUR DE FORWARD', 'CHYBA FORWARDU', 'BŁĄD FORWARDU',
-        'ERRO DE FORWARD', 'ERRORE DI FORWARD', 'ОШИБКА FORWARD', 'ПОМИЛКА FORWARD', 'ERROR DE FORWARD'),
+        'FORWARD-FEHLER', 'FWD ERROR', 'FORWARDFOUT', 'ERREUR DE FORWARD', 'CHYBA FORWARDU', 'BLAD FORWARDU',
+        'ERRO DE FORWARD', 'ERRORE DI FORWARD', 'FWD ERROR', 'FWD ERROR', 'ERROR DE FORWARD'),
     'bbs_spn_t_removed': (
         'MAILS FÜR ENTFERNTEN PARTNER {0}', 'MAILS FOR REMOVED PARTNER {0}', 'MAILS VOOR VERWIJDERDE PARTNER {0}',
         'MAILS POUR UN PARTENAIRE SUPPRIMÉ {0}', 'ZPRÁVY PRO ODEBRANÉHO PARTNERA {0}',
-        'WIADOMOŚCI DLA USUNIĘTEGO PARTNERA {0}', 'MAILS PARA PARCEIRO REMOVIDO {0}',
-        'MAIL PER PARTNER RIMOSSO {0}', 'ПИСЬМА ДЛЯ УДАЛЁННОГО ПАРТНЁРА {0}', 'ЛИСТИ ДЛЯ ВИДАЛЕНОГО ПАРТНЕРА {0}',
+        'WIADOMOSCI DLA USUNIETEGO PARTNERA {0}', 'MAILS PARA PARCEIRO REMOVIDO {0}',
+        'MAIL PER PARTNER RIMOSSO {0}', 'MAILS FOR REMOVED PARTNER {0}', 'MAILS FOR REMOVED PARTNER {0}',
         'MAILS PARA SOCIO ELIMINADO {0}'),
     'bbs_spn_t_error_mail': (
-        'MAIL-FEHLER', 'ERROR MAIL', 'MAILFOUT', 'ERREUR DE MAIL', 'CHYBA ZPRÁVY', 'BŁĄD WIADOMOŚCI',
-        'ERRO DE MAIL', 'ERRORE MAIL', 'ОШИБКА ПИСЬМА', 'ПОМИЛКА ЛИСТА', 'ERROR DE MAIL'),
+        'MAIL-FEHLER', 'ERROR MAIL', 'MAILFOUT', 'ERREUR DE MAIL', 'CHYBA ZPRÁVY', 'BLAD WIADOMOSCI',
+        'ERRO DE MAIL', 'ERRORE MAIL', 'ERROR MAIL', 'ERROR MAIL', 'ERROR DE MAIL'),
     'bbs_spn_t_held': (
-        'MAIL ZURÜCKGEHALTEN', 'HELD MAIL', 'MAIL VASTGEHOUDEN', 'MAIL RETENU', 'ZPRÁVA ZADRŽENA',
-        'WIADOMOŚĆ WSTRZYMANA', 'MAIL RETIDO', 'MAIL TRATTENUTO', 'ПИСЬМО ЗАДЕРЖАНО', 'ЛИСТ ЗАТРИМАНО',
+        'MAIL ZURÜCKGEHALTEN', 'HELD MAIL', 'MAIL VASTGEHOUDEN', 'MAIL RETENU', 'ZPRÁVA ZADRZENA',
+        'WIADOMOSC WSTRZYMANA', 'MAIL RETIDO', 'MAIL TRATTENUTO', 'HELD MAIL', 'HELD MAIL',
         'MAIL RETENIDO'),
     'bbs_spn_t_rejected': (
         'MAIL ABGELEHNT', 'REJECTED MAIL', 'MAIL GEWEIGERD', 'MAIL REFUSÉ', 'ZPRÁVA ODMÍTNUTA',
-        'WIADOMOŚĆ ODRZUCONA', 'MAIL RECUSADO', 'MAIL RIFIUTATO', 'ПИСЬМО ОТКЛОНЕНО', 'ЛИСТ ВІДХИЛЕНО',
+        'WIADOMOSC ODRZUCONA', 'MAIL RECUSADO', 'MAIL RIFIUTATO', 'REJECTED MAIL', 'REJECTED MAIL',
         'MAIL RECHAZADO'),
     'bbs_spn_t_rx_error': (
-        'EMPFANGSFEHLER MAIL', 'RX MAIL ERROR', 'ONTVANGSTFOUT MAIL', 'ERREUR DE RÉCEPTION', 'CHYBA PŘÍJMU ZPRÁVY',
-        'BŁĄD ODBIORU WIADOMOŚCI', 'ERRO DE RECEÇÃO', 'ERRORE DI RICEZIONE', 'ОШИБКА ПРИЁМА ПИСЬМА',
-        'ПОМИЛКА ПРИЙОМУ ЛИСТА', 'ERROR DE RECEPCIÓN'),
+        'EMPFANGSFEHLER MAIL', 'RX MAIL ERROR', 'ONTVANGSTFOUT MAIL', 'ERREUR DE RÉCEPTION', 'CHYBA PRÍJMU ZPRÁVY',
+        'BLAD ODBIORU WIADOMOSCI', 'ERRO DE RECEÇÃO', 'ERRORE DI RICEZIONE', 'RX MAIL ERROR',
+        'RX MAIL ERROR', 'ERROR DE RECEPCIÓN'),
     'bbs_spn_t_bl_group': (
         'BL-GRUPPE', 'BL GROUP', 'BL-GROEP', 'GROUPE BL', 'SKUPINA BL', 'GRUPA BL', 'GRUPO BL', 'GRUPPO BL',
-        'ГРУППА BL', 'ГРУПА BL', 'GRUPO BL'),
+        'BL GROUP', 'BL GROUP', 'GRUPO BL'),
 
     # ------------------------------------------------------------------ small words
     'bbs_spn_yes': ('ja', 'yes', 'ja', 'oui', 'ano', 'tak', 'sim', 'sì', 'да', 'так', 'sí'),
