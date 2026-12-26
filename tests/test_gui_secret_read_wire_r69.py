@@ -194,6 +194,17 @@ class TestStepUp(Wire):
         self.assertEqual((status, a['error']), (429, 'QueryRefused'))
         self.assertEqual(self.q(Q)[0], 200)        # without reveal the login goes on
 
+    def test_record_gone_no_login_fail(self):
+        """ SECURITY>WEB-46 KANN 1: the right password while the record is gone counts into no brake """
+        from core.ui_port.clients import ClientRegistry
+        with mock.patch.object(ClientRegistry, 'get', return_value=None):
+            status, a = self.req('step_up', self.adm['token'], {'password': ADM_PW})
+        self.assertEqual((status, a['error']), (403, 'Refused'))
+        self.assertEqual(self.sec.reports('login_fail'), [])
+        self.assertEqual(self.sec.audits('step_up_fail')[0][5]['why'], 'no_record')
+        status, a = self.req('step_up', self.adm['token'], {'password': 'wrong-MD4'})     # counter check
+        self.assertEqual(len(self.sec.reports('login_fail')), 1)
+
     def test_password_never_logged_or_audited(self):
         self.req('step_up', self.adm['token'], {'password': 'wrong-MD4-zz'})
         self.req('step_up', self.adm['token'], {'password': ADM_PW})

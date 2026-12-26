@@ -440,15 +440,16 @@ class GuiApi:
                               f'GUI listener: password check failed ({ex.__class__.__name__}) - step-up refused')
         else:
             self._dummy(password)
-        rec = None
-        if ok:
-            from core.ui_port.clients import registry
-            rec = registry(self.core).get(login.session.client_id)
-        if rec is None or not ok:
+        if not ok:
             if not waiting:
                 self._report(ip, 'login_fail', call=call)       # counts into the login brake (3/h)
             self._audit('step_up_fail', call=call, ip=ip, role=role, why='waiting' if waiting else 'bad_pw')
             raise Refused('step-up failed')     # 403, not 401: the login itself stays
+        from core.ui_port.clients import registry
+        rec = registry(self.core).get(login.session.client_id)
+        if rec is None:     # the login ended meanwhile (logout race): the right password counts into no brake
+            self._audit('step_up_fail', call=call, ip=ip, role=role, why='no_record')    # SECURITY>WEB-46 KANN 1
+            raise Refused('step-up failed')
         rec.mark_step_up()
         self._audit('step_up', call=call, ip=ip, role=role, login=login.client_id)
         logger.info(f'GUI listener: {login.client_id} step-up ok')
