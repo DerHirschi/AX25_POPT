@@ -554,10 +554,11 @@ class back (`wire.error_from_wire`), an unknown class becomes `RuntimeError`.
     (SYS password in clear), `cfg.get` (the area's passwords).
   - DEV-Core (KOORDINATION>CORE-135): `cfg.set`/`cfg.set_many` from `net` take a value equal to `leaks.REDACTED`
     as unchanged, also nested - a client never writes the mark back as a password. Required before `cfg.*` opens
-    to the network. The core puts its own value in the place of each mark: in dicts by key, in lists by position
-    (only at the same length); a mark without such a place refuses the whole write (`RedactedLeft`).
-    Limit: a client that reorders a list with secrets at the same length moves the values by position - a remote
-    editor of such lists sends real values or does not move the entry.
+    to the network. The core puts its own value in the place of each mark: in dicts by key; in a list a dict by its
+    identity (the first of `cfg_port.ID_KEYS` - call, name, id, port_id, peer, key - with the same value in exactly
+    one stored element, SECURITY>CORE-68), so a client may reorder, delete and append; other list elements by
+    position at the same length (a swap there stays within one list). A mark without such a place refuses the whole
+    write (`RedactedLeft`): a new entry, an entry without identity, two stored ones with the same.
   - **`secret_read`** (S4, R69, SKIZZE_FERN_ADMIN_TRANSPORT §3–§5, N172/N173; `core/ui_port/secret_gate.py`): the
     redact above is the default, not a wall. A remote admin reads what the local GUI shows - secrets and addresses
     - only when the client asks for it: the user chose "show" (`NetSession.query_reveal` / `call_reveal`, the core
