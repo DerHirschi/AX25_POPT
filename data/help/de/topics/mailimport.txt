@@ -1,0 +1,17 @@
+# PoPT CLI-Hilfe (mailimport, de) - Zeilen <= 79, siehe data/help/README.txt
+@short Mail-Import: Mails aus einer Datei in die Box
+@see FWDINFO, SP, SB
+@sysop
+Die Box liest jede Minute data/bbs/import/import.poxt (Mails als SP/SB-
+Zeile, Betreff, Text, /EX) und speichert jede Mail als eigene Mail der
+Station. Ein Formatfehler: nichts wird importiert, die Datei bleibt als
+.bad-<Zeit>. Eine Mail, die nicht gespeichert wird: nur sie bleibt als
+.failed-<Zeit>, im selben Format, und kann so zurückgelegt werden. In
+beiden Fällen bekommt der Sysop eine PN mit dem Grund.
+R:-Zeilen ganz am Textanfang kommen in den Forward-Kopf unter die eigene
+R:-Zeile (höchstens 50), ein Partner darin bekommt die Mail nicht. Steht
+die eigene Box darin oder bleibt nach ihnen kein Text, kommt die Mail nach
+.failed.
+Rechte: Der Ordner ist nur für den PoPT-Benutzer (0700), .failed und .bad
+nur für ihn lesbar (0600). Ein Programm, das Mails hineinlegt, muss unter
+diesem Benutzer laufen. Einzelheiten: doc/protokolle/bbs_mail_import.md.
