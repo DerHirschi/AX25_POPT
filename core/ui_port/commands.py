@@ -328,6 +328,8 @@ def _with_end(fnc, on_end, with_result: bool):
             raise
         end(True, '', result if with_result else None)
         return result
+    # K2 (R68 review): dropped unrun at shutdown (JobRunner.stop) - its waiter gets its end now, as a query's does
+    run.on_drop = lambda: end(False, 'not run (shutdown)', None)
     return run
 
 
