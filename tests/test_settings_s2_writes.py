@@ -29,6 +29,7 @@ WINDOWS = (
     'gui/settings/guiMonColorSettings.py',
     'gui/settings/guiGPIO_PinSetup.py',
     'gui/settings/guiWebSettings.py',
+    'gui/settings/guiRemoteGuiSettings.py',
     'gui/settings/guiDxModeSettings.py',
     'gui/settings/guiBeaconSettings.py',
     'gui/settings/guiConverseSettings.py',

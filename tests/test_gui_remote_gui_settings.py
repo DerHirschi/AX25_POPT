@@ -4,6 +4,7 @@ guiRemoteGuiSettings. SECURITY>GUI-29: (a) written only with set_web_cfg, (b) no
 address outside this computer without TLS files is an error before saving; a missing area is off with the
 defaults; certificate and key are paths, never their content."""
 import ast
+import contextlib
 import os
 import tkinter as tk
 import unittest
@@ -18,6 +19,19 @@ from gui.settings import remote_gui_model as rm
 HERE = os.path.dirname(os.path.abspath(__file__))
 PAGE = os.path.join(HERE, '..', 'gui', 'settings', 'guiRemoteGuiSettings.py')
 MODEL = os.path.join(HERE, '..', 'gui', 'settings', 'remote_gui_model.py')
+
+
+@contextlib.contextmanager
+def sent_commands():
+    """ the commands the settings transactions send to the core (names) """
+    from cfg.cfg_mirror import CfgTransaction
+    real, sent = CfgTransaction.call, []
+
+    def call(tx, name, /, **args):
+        sent.append(name)
+        return real(tx, name, **args)
+    with patch.object(CfgTransaction, 'call', call):
+        yield sent
 
 
 def read(path) -> str:
@@ -200,9 +214,12 @@ class TestPage(TmpDataDirMixin, unittest.TestCase):
             writes.append(value)
             return real(cfg_self, value)
         with patch('gui.settings.guiRemoteGuiSettings.messagebox.askyesno', return_value=True), \
-                patch.object(Main_CFG, 'set_web_cfg', spy), patch('web.service.apply_web', return_value=None):
+                patch.object(Main_CFG, 'set_web_cfg', spy), sent_commands() as sent, \
+                patch('web.service.apply_web') as apply, self.assertLogs('PoPT', 'WARNING'):
             self.assertTrue(self.tab.save_config())
         self.assertEqual(len(writes), 1)
+        self.assertEqual(sent, ['web.apply'])           # SECURITY>GUI-32: the core command, not web.service here
+        apply.assert_not_called()
         self.assertTrue(self.cfg.get_web_cfg()[GUI_AREA]['enabled'])
         self.assertFalse(self.tab.has_changes())
 
@@ -222,6 +239,7 @@ class TestPage(TmpDataDirMixin, unittest.TestCase):
             self.tab._browse('tls_key')
         self.assertEqual(self.tab._vars['tls_key'].get(), key)
         self.assertNotIn('open(', read(PAGE))           # the page never reads a file
+        self.assertNotIn('apply_web', read(PAGE))       # SECURITY>GUI-32
 
     def test_user_db_button_opens_the_user_db(self):
         from types import SimpleNamespace
@@ -231,7 +249,7 @@ class TestPage(TmpDataDirMixin, unittest.TestCase):
         self.assertEqual(opened, [1])
 
     def test_state_line_follows_the_core(self):
-        self.tab._form['enabled'] = True
+        self.tab._vars['enabled'].set(True)
         self.tab._show_run_state({'gui': {'running': True, 'address': ['127.0.0.1', 10093]}})
         self.assertIn('127.0.0.1:10093', self.tab._run.cget('text'))
         self.tab._show_run_state(None)
@@ -279,7 +297,6 @@ class TestBothPagesInOneSave(TmpDataDirMixin, unittest.TestCase):
                          patch('gui.settings.guiWebSettings.POPT_CFG', self.cfg),
                          patch('gui.settings.settings_base.POPT_CFG', self.cfg),
                          patch('web.service.get_web_service', return_value=None),
-                         patch('web.service.apply_web', return_value=None),
                          patch('web.sysop_accounts.overview', return_value={'accounts': [], 'open': [],
                                                                            'running': False})]
         for p in self._patches:
@@ -299,9 +316,11 @@ class TestBothPagesInOneSave(TmpDataDirMixin, unittest.TestCase):
         remote, web = RemoteGuiSettings(notebook), WebSettings(notebook)
         remote._vars['port'].set('10097')
         web._vars['bbs']['port'].set('10098')
-        with cfg_tx(remote):
-            self.assertTrue(remote.save_config())
-            self.assertTrue(web.save_config())
+        with sent_commands() as sent, self.assertLogs('PoPT', 'WARNING'):
+            with cfg_tx(remote):
+                self.assertTrue(remote.save_config())
+                self.assertTrue(web.save_config())
+        self.assertEqual(sent, ['web.apply'])           # once for both pages
         stored = self.cfg.get_web_cfg()
         self.assertEqual((stored[GUI_AREA]['port'], stored['bbs']['port']), (10097, 10098))
 

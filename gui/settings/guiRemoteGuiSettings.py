@@ -6,16 +6,16 @@ names, limits, where the role is set, and what the core really does. One page, n
 Logic in gui/settings/remote_gui_model.py (Tk-free). Local only: written with set_web_cfg (section web), never
 over the network; no allow_plain (always off for this listener). The notice when the listener opens to the network
 comes from the core at its start (DEV-Core); the page asks before saving a switch-on and shows the state.
+The listener restarts by the core command web.apply sent with the save (gui/settings/web_apply.py).
 """
-import threading
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
-from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG  # noqa: F401  (the local mirror reads this module's POPT_CFG)
 from gui.gui_classes.guiCL_bind import trace_owned
 from gui.routing.common import Tooltip
 from gui.settings import remote_gui_model as rm
+from gui.settings import web_apply
 from gui.settings.cfg_write import cfg_tx
 from gui.settings.port_settings.common import show_state
 from gui.settings.settings_base import SettingsTab
@@ -23,7 +23,6 @@ from gui.settings.settings_base import SettingsTab
 ENTRY_WIDTH = {'host': 22, 'path': 30, 'list': 30, 'int': 8}
 WRAP = 470                      # px: room for 10 % wider fonts at 1280x720 (as the web page)
 FIELD_PADY = 1
-APPLY_POLL_MS = 100
 LIMIT_KEYS = ('max_gui', 'max_unauth', 'idle_s', 'max_s')
 TIP_KEYS = {'host': 'rgui_tip_host', 'allowed_hosts': 'rgui_tip_hosts', 'tls_cert': 'rgui_tip_tls',
             'tls_key': 'rgui_tip_tls', 'idle_s': 'rgui_tip_idle', 'max_s': 'rgui_tip_max_s'}
@@ -76,7 +75,7 @@ class RemoteGuiSettings(SettingsTab):
         self._userdb_btn.pack(side='top', anchor='w', pady=(4, 2))
 
         self._update_hints()
-        self._show_run_state(self._status())
+        self._show_run_state(web_apply.read_status())
 
     # ------------------------------------------------------------------ build
     def _build_field(self, frame, key, typ, label_key, row) -> int:
@@ -140,63 +139,21 @@ class RemoteGuiSettings(SettingsTab):
             fnc()
 
     # ------------------------------------------------------------------ state of the core
-    @staticmethod
-    def _status():
-        try:
-            from web.service import get_web_service
-        except ImportError:
-            return None
-        service = get_web_service()
-        if service is None:
-            return None
-        try:
-            return service.status()
-        except Exception as ex:     # noqa: BLE001 - a state line only
-            logger.warning(f'Remote GUI page: web status not read ({ex})')
-            return None
-
     def _show_run_state(self, status):
-        state = rm.run_state(status, bool(self._form.get('enabled')))
+        state = rm.run_state(status, bool(self._vars['enabled'].get()))     # as entered: the save may still run
         if state is None:
             self._run.configure(text='')
             return
         tag, key, arg = state
         show_state(self._run, tag, self._get(key).format(arg) if arg else self._get(key))
 
-    def _start_apply(self):
-        """ after the core stored the section: the web service starts or stops the listener (as the web page) """
+    def _applied(self, _failed):
+        """ the core answered the save (web.apply ran in its worker, SECURITY>GUI-32; a failure is logged there) """
         try:
-            from web.service import apply_web
-        except ImportError:
-            return
-        self._apply_gen += 1
-        box = {'gen': self._apply_gen}
-        worker = threading.Thread(target=self._apply_worker, args=(apply_web, box), name='RemoteGuiApply',
-                                  daemon=True)
-        worker.start()
-        try:
-            self.after(APPLY_POLL_MS, self._apply_poll, box, worker)
-        except tk.TclError:             # closed with OK meanwhile: the service applies anyway
+            if self.winfo_exists():
+                self._show_run_state(web_apply.read_status())
+        except tk.TclError:             # closed with OK meanwhile: the core applied anyway
             pass
-
-    @staticmethod
-    def _apply_worker(apply_web, box: dict):
-        try:
-            box['status'] = apply_web()
-        except Exception:               # noqa: BLE001 - apply_web never raises; the guard is for a stub
-            box['status'] = None
-
-    def _apply_poll(self, box: dict, worker):
-        try:
-            if not self.winfo_exists():
-                return
-            if worker.is_alive():
-                self.after(APPLY_POLL_MS, self._apply_poll, box, worker)
-                return
-        except tk.TclError:
-            return
-        if box['gen'] == self._apply_gen:
-            self._show_run_state(box.get('status'))
 
     # ------------------------------------------------------------------ SettingsTab
     def has_changes(self) -> bool:
@@ -224,7 +181,8 @@ class RemoteGuiSettings(SettingsTab):
             if self.errors or new == old or not self._confirmed(old, new):
                 return False
             tx.set_web_cfg(new)
-            tx.on_done(lambda _failed: self._start_apply())
+            web_apply.queue_apply(tx)       # the core restarts the listener (after the cfg.set)
+            tx.on_done(self._applied)
         self._cfg = new
         self._form = rm.form_from_cfg(new)
         return True

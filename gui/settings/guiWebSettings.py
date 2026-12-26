@@ -17,6 +17,7 @@ from cfg.web_cfg import AREAS
 from gui.gui_classes.guiCL_bind import trace_owned
 from gui.gui_classes.guiCL_info import info_icon
 from gui.routing.common import Tooltip
+from gui.settings import web_apply
 from gui.settings import web_model as wm
 from gui.settings.port_settings.common import show_state
 from gui.settings.settings_base import SettingsTab
@@ -26,7 +27,7 @@ WRAP = 480                       # px: room for 10 % wider fonts at 1280x720 (us
 # BBS web: what the web page offers, on an inner tab of its own, so the connection fits at 1280x720 with 10 %
 # wider fonts and the plain text warning shown (user 22.12., settings without scroll bars)
 FUNC_KEYS = ('reg_radio', 'reg_approve', 'aprs_map', 'converse', 'send', 'send_bulletins', 'map_tiles')
-APPLY_POLL_MS = 100              # check of the apply worker (WEB-8)
+APPLY_POLL_MS = 100              # check of the account worker (WEB-8)
 SYS_NOTE_WRAP = 370              # px: System-Web note in the limits column (2/5 of the page at 1280x720)
 FIELD_PADY = 1                   # px above/below a field row (GUI-2>WEB-2: the other ttk themes need the height)
 ACC_ROWS = 9                     # accounts list: rows shown (the list scrolls, the page does not)
@@ -46,7 +47,6 @@ class WebSettings(SettingsTab):
         self._map_shown = None          # mode the map label shows (checked again only when it changes)
         self._start_labels = {}
         self._run_labels = {}
-        self._apply_gen = 0             # newest save; an older apply result is not shown
         self._widgets = {area: {} for area in AREAS}
         self._tooltips = []
         self._inner_tabs = {}           # area -> inner notebook (BBS web: connection, functions, accounts)
@@ -75,7 +75,7 @@ class WebSettings(SettingsTab):
             self._update_hints(area)
         self._sys_unavailable()
         self._sys_stage_a()
-        self._show_run_state(self._web_status())
+        self._show_run_state(web_apply.read_status())
 
     # ------------------------------------------------------------------ build
     def _build_area(self, parent, area):
@@ -567,20 +567,6 @@ class WebSettings(SettingsTab):
                     widget.state(['disabled'])
                     self._tooltips.append(Tooltip(widget, self._get('web_sys_stage_a')))
 
-    @staticmethod
-    def _web_status():
-        try:
-            from web.service import get_web_service
-        except ImportError:
-            return None
-        service = get_web_service()
-        if service is None:
-            return None
-        try:
-            return service.status()
-        except Exception:
-            return None
-
     def _show_run_state(self, status):
         form = self._form_now()
         for area, label in self._run_labels.items():
@@ -590,28 +576,13 @@ class WebSettings(SettingsTab):
             else:
                 show_state(label, state[0], self._get(state[1]).format(state[2]))
 
-    def _apply_web(self, old: dict, new: dict):
-        """ After saving: the web server takes the settings at once; warn about plain text in the network. """
-        self._start_apply()
-        self._warn_plain(old, new)
-
-    def _start_apply(self):
-        """ the web server takes the stored settings (worker thread); the tab shows the result if still open """
+    def _applied(self, _failed):
+        """ the core answered the save (web.apply ran in its worker, SECURITY>GUI-32; a failure is logged there):
+        the state the web service reports now """
         try:
-            from web.service import apply_web
-        except ImportError:
-            apply_web = None
-        try:
-            if apply_web is None:
-                self._show_run_state(None)
-                return
-            # stopping a listener can take up to ~2 s: never in the Tk thread (KOORDINATION>WEB-8)
-            self._apply_gen += 1
-            box = {'gen': self._apply_gen}
-            worker = threading.Thread(target=self._apply_worker, args=(apply_web, box), name='WebApply', daemon=True)
-            worker.start()
-            self.after(APPLY_POLL_MS, self._apply_poll, box, worker)
-        except tk.TclError:             # window closed with OK meanwhile: the web server applies anyway
+            if self.winfo_exists():
+                self._show_run_state(web_apply.read_status())
+        except tk.TclError:             # window closed with OK meanwhile: the core applied anyway
             pass
 
     def _warn_plain(self, old: dict, new: dict):
@@ -623,27 +594,6 @@ class WebSettings(SettingsTab):
                                        self._get('web_plain_saved').format(areas), parent=self)
             except tk.TclError:
                 pass
-
-    @staticmethod
-    def _apply_worker(apply_web, box: dict):
-        """ Worker thread: only web.service, no Tk. apply_web never raises; the guard is for a stub. """
-        try:
-            box['status'] = apply_web()
-        except Exception:
-            box['status'] = None
-
-    def _apply_poll(self, box: dict, worker):
-        """ Tk thread: shows the result once the worker is done; an older save's result is dropped. """
-        try:
-            if not self.winfo_exists():
-                return
-            if worker.is_alive():
-                self.after(APPLY_POLL_MS, self._apply_poll, box, worker)
-                return
-        except tk.TclError:             # window closed meanwhile: the web server applied anyway
-            return
-        if box['gen'] == self._apply_gen:
-            self._show_run_state(box.get('status'))
 
     # ------------------------------------------------------------------ SettingsTab
     def has_changes(self) -> bool:
@@ -658,7 +608,8 @@ class WebSettings(SettingsTab):
             if self.errors or new == old:
                 return False
             tx.set_web_cfg(new)
-            tx.on_done(lambda _failed: self._start_apply())     # the web server reads the stored config
+            web_apply.queue_apply(tx)       # the core restarts the changed areas (after the cfg.set)
+            tx.on_done(self._applied)
         self._cfg = new
         self._form = wm.form_from_cfg(new)
         self._warn_plain(old, new)
