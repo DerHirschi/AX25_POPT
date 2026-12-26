@@ -463,10 +463,12 @@ def _conn_row(ch_id, conn) -> dict:
 
 
 def _incoming(conn):
-    fnc = getattr(conn, 'is_incoming_connection', None)
-    if not callable(fnc):
-        return None
-    value = fnc()
+    """ True incoming, False outgoing, None unknown: the property is_incoming_conn, not the method
+    is_incoming_connection() (AX25Conn: l3_state_id == 1, R68); the rule of core/connection_manager.conn_incoming """
+    value = getattr(conn, 'is_incoming_conn', None)
+    if value is None:
+        value = getattr(conn, 'is_incoming_connection', None)
+        value = value() if callable(value) else value
     return value if isinstance(value, bool) else None
 
 
@@ -549,6 +551,5 @@ def _channel(core, ch_id):
     row = _conn_row(ch_id, conn)
     row.update({'pac_len': int(getattr(conn, 'parm_PacLen', 0) or 0),
                 'max_frame': int(getattr(conn, 'parm_MaxFrame', 0) or 0)})
-    is_in = getattr(conn, 'is_incoming_connection', None)
-    row['incoming'] = bool(is_in()) if callable(is_in) else None
+    row['incoming'] = _incoming(conn)
     return row
