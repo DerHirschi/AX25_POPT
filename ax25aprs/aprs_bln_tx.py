@@ -321,6 +321,13 @@ class BlnScheduler:
     def due_of(self, key, port):
         return self._due.get((key, port))
 
+    def first_at(self, now: float, mono: float) -> float:
+        """ epoch from which a new or changed line may send its first frame (6.2, A10): at once, or after the start
+        hold that runs or that the first tick starts; spacing and the hourly cap can add a little """
+        if self._hold_until is None:
+            return now + START_HOLD_S
+        return now + max(0.0, self._hold_until - mono)
+
     def _free(self, port, mono) -> bool:
         last = self._last.get(port)
         if last is not None and not mono - last >= SPACING_S:     # also when a fake clock goes back

@@ -32,6 +32,11 @@ class FakeService:
     def user_stop(self, *args):
         self.calls.append(('stop',) + args)
 
+    first_at = 1_900_000_000.0
+
+    def first_frame_at(self):
+        return self.first_at
+
     def user_delete(self, *args):
         self.calls.append(('delete',) + args)
         raise BlnError('active')
@@ -201,6 +206,24 @@ class TestHelpPerRole(unittest.TestCase):
                     self.assertEqual(H.shelp_names(c) & ours, exp)
                     for cmd in ours - exp:                  # counter-check: HELP <cmd> gives no page
                         self.assertNotIn('ABTX [', H.ask(c, 'cmd_help', cmd))
+
+
+class TestFirstFrameA10(unittest.TestCase):
+    """ SPEC_CODE_ABGLEICH_R66 A10 (spec 6.2, 10.1): the answer names the time of the first frame """
+    def test_answer_has_the_time_of_the_first_frame(self):
+        c, aprs = make()
+        out = run(c, 'cmd_abtx', '3', 'Looking', 'for', 'a', 'yagi')
+        want = time.strftime('%H:%M', time.localtime(aprs.bln.first_at))
+        self.assertIn(f'first frame at {want}, every 30 min until', out)
+        self.assertEqual(len([r for r in out.split('\r') if r]), 2)
+        self.assertTrue(all(len(r) <= 79 for r in out.split('\r')))
+
+    def test_core_without_the_time_keeps_the_answer(self):
+        c, aprs = make()
+        aprs.bln.first_frame_at = lambda: (_ for _ in ()).throw(AttributeError('old core'))
+        out = run(c, 'cmd_abtx', '3', 'x')
+        self.assertIn('BLN3 started', out)
+        self.assertIn('first frame at --:--', out)
 
 
 class TestWrongIdA9(unittest.TestCase):

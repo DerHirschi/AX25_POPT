@@ -20,7 +20,7 @@ from cfg.log_helpers import log_throttled, safe_text
 from cfg.logger_config import logger
 from ax25aprs import aprs_bln_users as users
 from ax25aprs.aprs_bln_tx import (BlnError, BlnScheduler, INET_PORT_IDS, SYSOP_ACTIVE_MAX, has_old_inet, info_field,
-                                  normalize_cfg, normalize_line, parse_id, tx_path)
+                                  START_HOLD_S, normalize_cfg, normalize_line, parse_id, tx_path)
 
 STATE_KEY = 'aprs_bln_tx_state'
 APRS_SW_ID = 'APZPOP'
@@ -335,6 +335,15 @@ class BlnService:
             self._store()
             _log_event(status, line, conn_typ)
             return status, dict(line)
+
+    def first_frame_at(self) -> float:
+        """ epoch of the first frame of a line started now (6.2, A10); user lines that come back after the remote
+        lock or user TX off are spread again after the start hold (A6) """
+        with self._lock:
+            now, mono = self._clock(), self._mono()
+            if self._running and self._user_ok is False:
+                return now + START_HOLD_S
+            return self._sched.first_at(now, mono) if self._running else now + START_HOLD_S
 
     def user_stop(self, call, bid, group, proven: bool, conn_typ=''):
         try:

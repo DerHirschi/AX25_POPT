@@ -284,6 +284,58 @@ class TestUserHoldA6(Base):
                         lambda: self.cfg.aprs.update(aprs_bln_user_tx=True))
 
 
+class TestFirstFrameA10(Base):
+    """ SPEC_CODE_ABGLEICH_R66 A10 (spec 6.2, 10.1): the core tells when the first frame of a line started now goes;
+    the frame never goes before that time and not much later (start jitter, one tick) """
+    def setUp(self):
+        super().setUp()
+        self.cfg.aprs['aprs_bln_tx'] = []
+
+    def _start_and_first(self, bid='3'):
+        first = self.svc.first_frame_at()
+        self.svc.user_start('MD2ABC-7', bid, '', 'Looking for a yagi', True, lambda p: True, 'MD1XYZ-1')
+        while not self.station.sent and self.clock.t < first + 900:
+            self.svc.task()
+            self.clock.t += 1
+        self.assertTrue(self.station.sent)
+        return first, self.clock.t - 1
+
+    def test_before_the_first_tick_after_the_start_hold(self):
+        self.assertEqual(self.svc.first_frame_at(), self.clock.t + core.START_HOLD_S)
+        first, sent = self._start_and_first()
+        self.assertGreaterEqual(sent, first)
+        self.assertLessEqual(sent, first + core.START_HOLD_S // 4 + 1)       # START_JITTER_S 30 + one tick
+
+    def test_while_the_hold_runs_its_rest(self):
+        self.run_for(60)
+        self.assertEqual(self.svc.first_frame_at(), self.clock.t + core.START_HOLD_S - 60)
+        first, sent = self._start_and_first()
+        self.assertGreaterEqual(sent, first)
+        self.assertLessEqual(sent, first + 1)
+
+    def test_running_at_once(self):
+        self.run_for(200)
+        self.assertEqual(self.svc.first_frame_at(), self.clock.t)
+        first, sent = self._start_and_first()
+        self.assertLessEqual(sent, first + 1)
+
+    def test_after_the_remote_lock_the_spread_hold(self):
+        self.run_for(200)
+        self.locked = True
+        self.run_for(10)
+        self.locked = False                     # no tick yet: the next one spreads user lines again (A6)
+        self.assertEqual(self.svc.first_frame_at(), self.clock.t + core.START_HOLD_S)
+        first, sent = self._start_and_first()
+        self.assertGreaterEqual(sent, first)
+
+    def test_counter_check_scheduler_alone(self):
+        sched = core.BlnScheduler()
+        self.assertEqual(sched.first_at(100.0, 5.0), 100.0 + core.START_HOLD_S)
+        sched.restart({}, 100.0, 5.0)
+        self.assertEqual(sched.first_at(150.0, 55.0), 150.0 + core.START_HOLD_S - 50)
+        self.assertEqual(sched.first_at(900.0, 805.0), 900.0)
+
+
 if __name__ == '__main__':
     unittest.main()
 

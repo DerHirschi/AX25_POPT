@@ -254,4 +254,13 @@ class CliCmdAprsBln(CliModulBase):
         until = time.strftime('%H:%M', time.localtime(line['started'] + line['duration_min'] * 60))
         verb = 'changed' if status == 'changed' else 'started'
         return self._out([f" BLN{line['id']}{line['group']} {verb}, from {line['call']} on port {ports},",
-                          f" every {line['interval_min']} min until {until}"])
+                          f" first frame at {self._first_frame(service)}, every {line['interval_min']} min"
+                          f" until {until}"])
+
+    @staticmethod
+    def _first_frame(service) -> str:
+        """ HH:MM of the first frame (spec 6.2, 10.1; A10); '--:--' if the core cannot tell """
+        try:
+            return time.strftime('%H:%M', time.localtime(float(service.first_frame_at())))
+        except Exception:       # noqa: BLE001 - an older core or no clock: the answer stays, without the time
+            return '--:--'
