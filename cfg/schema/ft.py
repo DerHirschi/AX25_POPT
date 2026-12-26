@@ -35,6 +35,9 @@ _RANGES_FALLBACK = {
     'pb_rx_max_active': (1, 256),
     'pb_store_budget_mb': (1, 4096),
     'pb_part_keep_days': (1, 365),
+    'pb_req_max_per_hour': (1, 30),
+    'pb_req_min_gap_s': (60, 3600),
+    'pb_quiet_s': (1, 120),
 }
 # PACSAT list limits (getattr: an ft_cfg.py without PACSAT keys has no entries for them anyway)
 _PB_MAX_PORT = getattr(ft_cfg, 'PB_MAX_PORT', 9)
@@ -274,6 +277,36 @@ _ALL = [
       ('Eine Datei ohne neues Stück seit so vielen Tagen wird verworfen.',
        'A file without a new piece for this many days is dropped.'),
       'int', range=_RANGES['pb_part_keep_days'], unit='d', owner=_OWNER),
+    # == PACSAT hole requests (stage 2, spec 3.5): sends, so off and only on the listed ports
+    P('ft_cfg.pb_req_enabled', 'ft.pacsat', ('PACSAT: Lücken nachfordern', 'PACSAT: request missing pieces'),
+      ('Fehlende Stücke einer gesammelten Datei beim Sender nachfordern: ein UI-Frame, nur auf den eigenen Ports, '
+       'nach Ruhezeit, gedrosselt; wer eine passende Anforderung einer anderen Station hört, fordert nicht selbst. '
+       'Braucht „PACSAT-Dateien sammeln“.',
+       'Ask the sender for the missing pieces of a collected file: one UI frame, only on its own ports, after a '
+       'quiet time, rate-limited; a station that hears a matching request of another station does not ask itself. '
+       'Needs "Collect PACSAT files".'),
+      'bool', owner=_OWNER),
+    P('ft_cfg.pb_req_ports', 'ft.pacsat', ('PACSAT: Ports für Anforderungen', 'PACSAT: ports for requests'),
+      ('Nur auf diesen Ports wird nachgefordert. Leer = auf keinem.', 'Requests on these ports only. Empty = none.'),
+      'list', item_type='port_id', range=(0, _PB_MAX_PORT), max_len=_PB_MAX_PORTS, owner=_OWNER),
+    P('ft_cfg.pb_req_max_per_hour', 'ft.pacsat', ('PACSAT: Anforderungen je Stunde', 'PACSAT: requests per hour'),
+      ('Höchstens so viele Anforderungen je Port in jeder Stunde (gleitend).',
+       'At most this many requests per port in any hour (sliding).'),
+      'int', range=_RANGES['pb_req_max_per_hour'], owner=_OWNER),
+    P('ft_cfg.pb_req_min_gap_s', 'ft.pacsat', ('PACSAT: Abstand je Datei', 'PACSAT: gap per file'),
+      ('Zwischen zwei Anforderungen für dieselbe Datei mindestens so lange.',
+       'At least this long between two requests for the same file.'),
+      'int', range=_RANGES['pb_req_min_gap_s'], unit='s', owner=_OWNER),
+    P('ft_cfg.pb_req_dest', 'ft.pacsat', ('PACSAT: Anforderungsziel', 'PACSAT: request destination'),
+      ('Einträge SENDER=ZIEL: Anforderungen an diesen Sender gehen an ZIEL (z. B. ein eigenes Rundsende-Rufzeichen). '
+       'Leer = an das sendende Rufzeichen.',
+       'Entries SENDER=DEST: requests for this sender go to DEST (e.g. a broadcast call of its own). '
+       'Empty = to the sending call.'),
+      'list', item_type='str', max_len=getattr(ft_cfg, 'PB_MAX_DEST', 32), owner=_OWNER),
+    P('ft_cfg.pb_quiet_s', 'ft.pacsat', ('PACSAT: Ruhezeit vor dem Senden', 'PACSAT: quiet time before sending'),
+      ('Gesendet wird erst, wenn auf dem Kanal so lange kein fremdes Frame zu hören war.',
+       'Nothing is sent until no foreign frame was heard on the channel for this long.'),
+      'int', range=_RANGES['pb_quiet_s'], unit='s', owner=_OWNER),
 ]
 
 # only the keys this ft_cfg.py has (older or newer file transfer code in the same tree)

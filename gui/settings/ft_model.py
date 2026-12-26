@@ -28,7 +28,8 @@ LOG_KEY = 'ft_log'          # switch in log_cfg (DEV-Logs), shown in this tab
 CONFIG_ONLY = frozenset(('didadit_compress_types',
                          'pb_monitor', 'pb_rx_allow_calls', 'pb_rx_deny_calls',
                          'pb_rx_max_size_kb', 'pb_rx_deny_types', 'pb_rx_max_active', 'pb_store_budget_mb',
-                         'pb_part_keep_days'))
+                         'pb_part_keep_days',
+                         'pb_req_max_per_hour', 'pb_req_min_gap_s', 'pb_req_dest', 'pb_quiet_s'))
 COMP_FAMILIES = ('sp', 'top')    # online compression of a connection (ax25/ax25_comp, doc/protokolle/comp.md)
 
 # type: bool | int | calls | path | choice | ports; extra: unit string key (int), the choices (choice) or the
@@ -78,8 +79,10 @@ GROUPS = {
         ('share_upload_call_kb', 'int', 'ft_unit_kib'),
         ('share_upload_total_kb', 'int', 'ft_unit_kib'),
         ('pb_rx_enabled', 'ports', 'pb_rx_ports'),
+        ('pb_req_enabled', 'ports', 'pb_req_ports'),
     ),
 }
+NOPORT_ERR = {'pb_req_enabled': 'ft_err_pb_req_noport'}     # a 'ports' switch on without a port
 CHOICE_TEXT = {'rx_policy': 'ft_pol_', 'rx_policy_headless': 'ft_pol_', 'bin_tx_ok_line': 'ft_okl_',
                'comp_family': 'ft_cfam_'}
 
@@ -172,7 +175,7 @@ def collect(form: dict, ft_cfg: dict, log_cfg: dict, lang: int = 0, start: dict 
                 errors.append((extra, 'ft_err_port', (get_strTab(label_key(extra), lang), bad)))
                 continue
             if value and not ports:         # on without a port receives nothing: say so instead of a dead switch
-                errors.append((extra, 'ft_err_pb_noport', (label,)))
+                errors.append((extra, NOPORT_ERR.get(key, 'ft_err_pb_noport'), (label,)))
                 continue
             new[key], new[extra] = bool(value), ports
             continue

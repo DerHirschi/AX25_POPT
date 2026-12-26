@@ -152,6 +152,14 @@ Neu:
   gültigen Dateikopf liegt nichts auf der Platte und die Zahl unbekannter Dateien ist begrenzt; der Empfang
   läuft in einem eigenen Thread, nicht im Empfangsthread des Ports.
   Ab Werk aus (ft_cfg: pb_rx_enabled, pb_rx_ports, pb_monitor). Spec: doc/protokolle/PACSAT_BROADCAST.md.
+- Dateiübertragung, PACSAT-Rundsendung (Stufe 2, Lücken nachfordern): Fehlen einer gesammelten Datei Stücke und
+  kommt eine Weile nichts Neues, fragt PoPT auf Wunsch beim Sender mit einem einzelnen Anforderungs-Frame nach
+  (PACSAT-kompatibel, an das sendende Rufzeichen, ohne Digi-Pfad). Vorher wartet PoPT eine zufällige Zeit; hört es
+  in der Zeit eine passende Anforderung einer anderen Station oder sendet der Server die Datei ohnehin weiter, fragt
+  es nicht selbst. Grenzen: höchstens 6 Anforderungen je Port und Stunde, 5 Minuten Abstand je Datei, nur nach 5 s
+  Ruhe auf dem Kanal und nie, solange verbundene Frames warten; nie Start oder Stopp einer Rundsendung.
+  Ab Werk aus; Einstellungen > Dateiübertragung > Freigabe: „PACSAT: Lücken nachfordern“ mit eigenen Ports
+  (ft_cfg: pb_req_enabled, pb_req_ports, pb_req_max_per_hour, pb_req_min_gap_s, pb_req_dest, pb_quiet_s).
 - AX.25: Setzt die Gegenstation eine bestehende Verbindung mit SABM zurück, schickt PoPT nach dem UA erst nur einen
   Rahmen mit Poll statt des ganzen Fensters (auf 1200 Bd vorher bis zu 13 s am Stück). Nach der ersten Quittung gilt
   wieder das normale Fenster (als DAMA-Slave ohne Poll). Kommen SABM-Bündel (SABM weniger als 30 s auseinander, ein
