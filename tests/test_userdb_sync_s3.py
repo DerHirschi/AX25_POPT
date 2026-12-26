@@ -739,6 +739,30 @@ class TestH1DelivererBrake(Base):
         self.assertEqual(self.a.hub.link_state('MD2BBB')['peer_full'], int(self.clock()) + 600)
 
 
+class TestClockJumpF7(Base):
+    """ F7 (KOORDINATION 26.12.): the clock set back while a fetch waits - the fetch still times out after
+        TIMEOUT_S of real waiting, not only once the clock has caught up (a day later) """
+
+    def test_fetch_waiting_times_out_after_clock_set_back(self):
+        wire(self.a, self.b, drop=lambda src, i, d: src is self.b)      # no answer comes
+        self.assertEqual(self.a.fetch('MD2BBB'), '')
+        self.clock.t -= 86400                                           # NTP jump / a Pi without RTC
+        self.a.hub.tick()
+        self.assertEqual(self.a.hub.link_state('MD2BBB')['state'], session.IDLE)
+        self.assertEqual(self.a.hub.link_state('MD2BBB')['error'], 'timeout')
+        self.assertEqual(self.a.fetch('MD2BBB'), '')                    # not busy for a day
+
+    def test_clock_forward_jump_times_out_as_before(self):
+        wire(self.a, self.b, drop=lambda src, i, d: src is self.b)
+        self.a.fetch('MD2BBB')
+        self.clock.t += 10
+        self.a.hub.tick()
+        self.assertNotEqual(self.a.hub.link_state('MD2BBB')['state'], session.IDLE)   # still waiting
+        self.clock.t += session.TIMEOUT_S
+        self.a.hub.tick()
+        self.assertEqual(self.a.hub.link_state('MD2BBB')['state'], session.IDLE)
+
+
 class TestInterop(Base):
     """ Findings of the interop run on TEST02/03 (TESTBBS>USERDB-3, KOORDINATION 25.12.) """
 

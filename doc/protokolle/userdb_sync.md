@@ -254,7 +254,7 @@ User's PoPT:     recognises "UDS1 FILE" → preview → apply with rank cap C
 | State | Meaning |
 |---|---|
 | `idle` | no sync running |
-| `requested` | REQ sent, waiting for DATA (timeout 120 s without a part → abort, cursor unchanged) |
+| `requested` | REQ sent, waiting for DATA (timeout 120 s without a part → abort, cursor unchanged; a clock set back ends the wait as well, R66 F7) |
 | `receiving` | parts arrive and are collected (at most 64 parts, 64 KB decompressed in total) |
 | `review` | data wait in the preview (at most 2 open per partner and 20 in all, older ones are dropped); answers with `m=1` are fetched on at once (at most 20 follow-ups, 5000 records) and collected into **one** preview |
 | `applied` | applied, cursor set → `idle` |

@@ -246,7 +246,9 @@ class SyncHub:
         now = self._clock()
         with self._lock:
             for partner, link in self._links.items():
-                if link.state != IDLE and now - link.last_part > TIMEOUT_S:
+                # the clock set back (NTP jump, a Pi without RTC) ends a waiting fetch as well - else it would
+                # wait until the clock has caught up, a day maybe (F7, KOORDINATION 26.12.)
+                if link.state != IDLE and not 0 <= now - link.last_part <= TIMEOUT_S:
                     self._abort(link, 'timeout')
                     self._audit('timeout', partner)
 
