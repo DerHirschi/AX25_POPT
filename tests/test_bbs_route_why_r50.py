@@ -134,7 +134,7 @@ class TestRouteWhyBl(unittest.TestCase):
         self.assertEqual(by_partner(res), {'MD3DST': rw.NO_RULE, 'MD4TOP': rw.NO_RULE})
         with mock.patch.object(bbs_main, 'BBS_LOG'):
             b._get_fwd_bbs_bl(rw.lookup_msg(out_row(typ='B', to='TEST', to_bbs='WW')))
-        b.send_sysop_msg.assert_called_once()                  # the real lookup still tells the sysop
+        b.send_sysop_msg.assert_not_called()   # S1 (R67): the lookup never tells; _bl_no_route does, once a day
 
     def test_distributor_rule_per_partner(self):
         cfg = {'MD3DST': part(bl_dist_out=['EU']), 'MD4TOP': part(bl_top_out=['ALL']), 'MD2OFF': part(bl_fwd=False)}

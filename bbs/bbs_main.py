@@ -3972,18 +3972,18 @@ class BBS:
 
     # BL #######################################################
     def _get_fwd_bbs_bl(self, msg: dict, trace=None):
-        """ trace (route_why, BBS-86): see _pn_lookup; no NO ROUTE PN to the sysop then """
+        """ trace (route_why, BBS-86): see _pn_lookup. No sysop PN here (SECURITY>KOORDINATION-405 S1): an own
+            bulletin without partner is told by _bl_no_route (once per distributor and day), an incoming one
+            only logged - before, this sent a second, unthrottled PN for every own SB. """
         log = BBS_LOG if trace is None else rw.QUIET
         note = rw.Note(trace, self._fwd_cfg)
         log_tag             = self._logTag + 'Forward Lookup BL> '
         mid                 = msg.get('mid', 0)
-        subj                = msg.get('subject', '')
         topic               = msg.get('receiver', '')
         distributor         = msg.get('recipient_bbs', '')
         # F10/B0.9: the GUI writes block_bbs/block_call (default_config), reject_* is only read as legacy
         rej_dist            = self._global_block_list('block_bbs',  'reject_bbs')
         rej_topic           = self._global_block_list('block_call', 'reject_call')
-        no_route_msg        = True
         log.info(log_tag + f"Msg: {mid} - {topic}@{distributor}")
 
         # Global Reject Checks
@@ -4015,26 +4015,22 @@ class BBS:
             # BL FWD is not allowed to this BBS
             if not cfg_bl_allowed:
                 log.info(log_tag + f"Msg: {mid} - Bulletin Forward not enabled for {fwd_bbs}.")
-                no_route_msg = False
                 note.out(fwd_bbs, rw.BL_OFF)
                 continue
             # BL Loop Check
             if fwd_bbs in path_list:
                 log.info(log_tag + f"Msg: {mid} - No FWD to {fwd_bbs}. BBS already on Path.")
-                no_route_msg = False
                 note.out(fwd_bbs, rw.ON_PATH)
                 continue
             # Topic Block
             if topic in cfg_topic_block:
                 log.info(log_tag + f"Msg: {mid} - Rule - Topic-Rejected/Blocked: {topic} for {fwd_bbs}.")
-                no_route_msg = False
                 note.out(fwd_bbs, rw.TOPIC_BLOCK, topic)
                 continue
             # Distributor Block
             if distributor in cfg_dist_block:
                 log.info(
                     log_tag + f"Msg: {mid} - Rule - Distributor-Rejected/Blocked: {distributor} for {fwd_bbs}.")
-                no_route_msg = False
                 note.out(fwd_bbs, rw.DIST_BLOCK, distributor)
                 continue
 
@@ -4055,16 +4051,11 @@ class BBS:
             if fwd_bbs not in ret:
                 note.out(fwd_bbs, rw.NO_RULE)
 
-        if ret:
-            no_route_msg = False
         before = list(ret)
         ret = self._bl_group_apply(ret, path_list, log_tag + f"Msg: {mid} - ", quiet=trace is not None)
         note.groups(before, ret)
         if not ret:
             log.info(log_tag + f"Msg: {mid} - No BBS to FWD found: {topic}@{distributor}")
-        if no_route_msg and trace is None:
-            self.send_sysop_msg(spn('bbs_spn_t_no_route'),
-                                spn('bbs_spn_no_route_bl', mid, f"{topic}@{distributor}", subj))
         return ret
 
     ########################################################################

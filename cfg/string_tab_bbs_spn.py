@@ -392,18 +392,6 @@ SPN = {
         '*** Немає BBS для forward ***\rЛист   : {0}\rТип    : {1}\rBID    : {2}\rКому   : {3}\rТема   : {4}\r',
         '*** Ninguna BBS para el forward ***\rMensaje: {0}\rTipo   : {1}\rBID    : {2}\rPara   : {3}\r'
         'Asunto : {4}\r'),
-    'bbs_spn_no_route_bl': (
-        '*** Keine BBS für den Forward ***\rMail   : {0}\rTyp    : B\rAn     : {1}\rBetreff: {2}\r',
-        '*** No BBS to FWD ***\rMsg    : {0}\rTyp    : B\rTo     : {1}\rSubject: {2}\r',
-        '*** Geen BBS voor de forward ***\rBericht  : {0}\rType     : B\rAan      : {1}\rOnderwerp: {2}\r',
-        '*** Aucune BBS pour le forward ***\rMessage : {0}\rType    : B\rÀ       : {1}\rSujet   : {2}\r',
-        '*** Žádná BBS pro forward ***\rZpráva : {0}\rTyp    : B\rKomu   : {1}\rPředmět: {2}\r',
-        '*** Brak BBS do forwardu ***\rWiad.  : {0}\rTyp    : B\rDo     : {1}\rTemat  : {2}\r',
-        '*** Nenhuma BBS para o forward ***\rMensagem: {0}\rTipo    : B\rPara    : {1}\rAssunto : {2}\r',
-        '*** Nessuna BBS per il forward ***\rMessaggio: {0}\rTipo     : B\rA        : {1}\rOggetto  : {2}\r',
-        '*** Нет BBS для forward ***\rПисьмо : {0}\rТип    : B\rКому   : {1}\rТема   : {2}\r',
-        '*** Немає BBS для forward ***\rЛист   : {0}\rТип    : B\rКому   : {1}\rТема   : {2}\r',
-        '*** Ninguna BBS para el forward ***\rMensaje: {0}\rTipo   : B\rPara   : {1}\rAsunto : {2}\r'),
     'bbs_spn_pn_not_queued': (
         '*** PN nicht für den Forward eingereiht ***\rMail: {0}\rBID: {1}\r',
         '*** PN not queued for forward ***\rMsg: {0}\rBID: {1}\r',
