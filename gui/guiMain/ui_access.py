@@ -356,8 +356,21 @@ def _version(owner, client, name: str) -> int:
     from gui.guiMain.ui_snap_versions import SnapVersions
     versions = getattr(_collector_of(owner), 'snap_versions', None)
     if not isinstance(versions, SnapVersions):
+        # R68 (#6): the main window's build reads snapshots before its collector exists - its early versions
+        versions = getattr(main_of(owner), 'snap_versions_early', None)
+    if not isinstance(versions, SnapVersions):
         return get_version(name)        # no collector (or a test's stand-in): asked of the client as before
-    return versions.version(client, name, get_version)
+    get_many = getattr(client, 'snapshot_versions', None)
+
+    def get_versions(names):
+        # R68 (WARTESTELLEN_R67 #6): every name in one round trip; {} on a lost connection (as get_version's 0)
+        try:
+            return get_many(list(names))
+        except TRANSPORT_ERRORS as ex:
+            log_throttled(logger, logging.WARNING, ('ui_access_transport', 'snapshot_versions'),
+                          f"GUI: snapshot versions: {NO_CONNECTION} ({type(ex).__name__})")
+            return {}
+    return versions.version(client, name, get_version, get_versions if callable(get_many) else None)
 
 
 LOCAL_ONLY = 'only from the local user interface'    # the core's refusal of a local_only name (queries/commands)

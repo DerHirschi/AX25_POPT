@@ -147,6 +147,10 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         # Fern-GUI S2 (Auftrag 3): queries and commands only over the UiClient, config through the mirror - first,
         # the window's build already sends commands (RX echo)
         self.ui_client, self.cfg_mirror = self._make_ui_client()
+        # R68 (WARTESTELLEN_R67 #6): the frames read snapshots while they are built, before the collector below -
+        # their versions in one round trip too; handed over (detached) once the collector has its own
+        from gui.guiMain.ui_snap_versions import SnapVersions
+        self.snap_versions_early = SnapVersions()
         from gui.settings.cfg_write import register_main
         register_main(self)     # R67: a settings window without a way to it no longer writes core areas locally
         self._getTabStr    = lambda str_k: get_strTab(str_k, POPT_CFG.get_guiCFG_language())
@@ -388,6 +392,8 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         # S1 U8 (R51): the window collects the core's UI events itself, in the Tk thread (subscribed before
         # set_gui, so nothing published in between is lost); the core keeps this subscription (save_all, close)
         self.ui_collector = self._make_ui_collector()
+        early, self.snap_versions_early = self.snap_versions_early, None
+        early.detach()                  # R68 (#6): the collector's versions from here on (one subscription)
         self.ui_event_sub = self.ui_collector.sub if self.ui_collector is not None else None
         # S2 (order 3): QSO and monitor as streams of the UI client, read on the collector's qso_new / mon_new
         from gui.guiMain.ui_streams_tk import StreamReader
