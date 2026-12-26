@@ -4,8 +4,7 @@ prp_pw_sha256 = hex SHA256(password UTF-8), PRP only; auth_password = SYS passwo
 Spec tests M1-M7 of DEV-Testwache from the spec text, plus the points of KOORDINATION: migration once (also at the
 second load), way back with the old field name, SYS empty + PRP set = SYS off, no clear text and no hash in logs
 or audit lines.
-ADAPTER: the function names come from DEV-Rechte with the build; only the block A below changes then. Until the
-build (and while a name is missing) every test is skipped. Passwords made up, calls MD<n>xxx.
+Names from DEV-Rechte (RECHTE>TESTWACHE-3, 7cd3fa16f) in block A; the migration through the real load step. Passwords made up, calls MD<n>xxx.
 """
 import hashlib
 import logging
@@ -27,18 +26,28 @@ def _pick(obj, *names):
     return next((getattr(obj, n) for n in names if callable(getattr(obj, n, None))), None)
 
 
+def _migrate(db):
+    """ the real load step UserDB._migrate_prp_secrets (with its log and audit lines) on a UserDB without __init__ """
+    import threading
+    from UserDB.UserDBmain import UserDB
+    u = UserDB.__new__(UserDB)
+    u.db, u._lock, u._save_blocked = db.db, threading.RLock(), False
+    u.save_data = lambda *a, **k: None
+    u._migrate_prp_secrets()
+
+
 class A:
-    get_prp = staticmethod(lambda rm, call: _pick(rm, 'get_prp_pw_sha256', 'get_prp_hash', 'get_prp_secret')(call))
-    get_sys = staticmethod(lambda rm, call: _pick(rm, 'get_sys_login_password', 'get_auth_password')(call))
+    """ names from DEV-Rechte (RECHTE>TESTWACHE-3, 7cd3fa16f) """
+    get_prp = staticmethod(lambda rm, call: (lambda v: v.hex() if v else v)(rm.get_prp_secret(call)))
+    get_sys = staticmethod(lambda rm, call: rm.get_sys_login_password(call))
     set_prp = staticmethod(lambda rm, call, pw: rm.set_prp_password(call, pw))
-    set_sys = staticmethod(lambda rm, call, pw: _pick(rm, 'set_sys_login_password', 'set_sys_password')(call, pw))
-    migrate = staticmethod(lambda db: _pick(rmod, 'migrate_prp_pw_sha256', 'migrate_n169', 'migrate_prp_hash')(db))
+    set_sys = staticmethod(lambda rm, call, pw: rm.set_sys_login_password(call, pw))
+    migrate = staticmethod(_migrate)
 
 
-BUILT = (_pick(PRPRightsManager, 'get_prp_pw_sha256', 'get_prp_hash', 'get_prp_secret') is not None
-         and _pick(PRPRightsManager, 'set_sys_login_password', 'set_sys_password') is not None
-         and _pick(rmod, 'migrate_prp_pw_sha256', 'migrate_n169', 'migrate_prp_hash') is not None)
-WHY = 'N169 not built yet (or the adapter names not yet from DEV-Rechte)'
+BUILT = all(callable(getattr(PRPRightsManager, n, None))
+            for n in ('get_prp_secret', 'get_sys_login_password', 'set_sys_login_password'))
+WHY = 'N169 not built (get_prp_secret / set_sys_login_password missing)'
 
 
 class _DB:
@@ -169,10 +178,7 @@ class M6NoClearText(Base):
 
     def test_m6_export_has_no_secret(self):
         from UserDB import UserDBmain
-        fields = getattr(UserDBmain, 'SECRET_FIELDS', None) or getattr(UserDBmain, 'SECRETS', None)
-        if fields is None:
-            self.skipTest('export: the secret list name of UserDBmain not known yet')
-        self.assertIn('prp_pw_sha256', fields)
+        self.assertIn('prp_pw_sha256', UserDBmain.LOCAL_ONLY_FIELDS, 'the PRP secret never leaves the station')
 
 
 class M7Ssid(Base):
