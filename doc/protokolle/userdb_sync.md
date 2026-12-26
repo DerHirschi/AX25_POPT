@@ -142,6 +142,10 @@ Unknown codes are ignored.
   - Fallback: a partner that still answers a `z=3` message with `NAK why=dictionary` (wrong version in the
     handshake) gets no `z=3` until the link goes down; audit `userdb sync_z3_off`. The message is not resent
     on its own; the next fetch or offer goes with `z=1`/`z=2`.
+  - The switch (code names, fixed): `SyncHub.set_link(partner, send, own_call, z3=True)` allows `z=3` towards
+    this partner (per link; the PRP transport passes `z3=True` only when the handshake allows it, else it leaves
+    the keyword out); `uds1.encode(..., z3=True)` and `uds1.encode_parts(..., z3=True)` let the encoder choose
+    `z=3`. Default `False` everywhere; `uds1.SEND_METHODS` = `('1', '2')` are the methods without the switch.
   - The receiver takes `z=3` from this version on whatever the handshake said (decoding costs nothing).
   - Selection stays as above: per part the shortest of raw, `z=1`, `z=2` and (when allowed) `z=3`, ` z=<m>`
     counted. "Nothing new" and one field stay raw (no change there).
