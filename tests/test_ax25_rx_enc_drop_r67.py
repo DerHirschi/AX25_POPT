@@ -87,5 +87,36 @@ class TestStream(unittest.TestCase):
         self.assertEqual(reasons, {'no call set'})
 
 
+class TestSecurityKann(unittest.TestCase):
+    """ KOORDINATION>CORE-126 (Security KANN): the throttle key holds no typed call, the drop lines no payload """
+    def setUp(self):
+        fresh_throttle(self)
+
+    def test_own_ui_frame_key_is_port_and_reason(self):
+        p = port()
+        p.port_typ = 'KISS'
+        p._mh = SimpleNamespace(get_AXIP_fm_DB_MH=lambda call_str: ('', 0))
+        with self.assertLogs(level='ERROR') as cm:
+            for i in range(50):
+                self.assertFalse(p.send_UI_frame('MD1AAA', f'MD2BBBB{i}', b'x'))     # 7+ characters: not sendable
+        self.assertEqual(len(cm.records), 1)
+        keys = [k for k in log_helpers._THROTTLE._last if k[0] == 'ui_tx_enc']
+        self.assertEqual(len(keys), 1, keys)
+        self.assertNotIn('MD2BBBB', repr(keys))
+
+    def test_digi_drop_line_without_payload(self):
+        f = heard(b'')
+        f.payload = b'SECRETPAYLOAD'
+        with self.assertLogs(level='WARNING') as cm:
+            digi([])._UI_digi(f)
+        self.assertNotIn('SECRETPAYLOAD', ' '.join(r.getMessage() for r in cm.records))
+
+    def test_gateway_line_uses_the_reason_only(self):
+        import inspect
+        src = inspect.getsource(AX25Port)
+        i = src.index('UI gateway: not passed on')
+        self.assertIn('{reason}', src[i:i + 60])
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -791,8 +791,9 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
                     continue
             except AX25EncodingERROR as ex:
                 # a heard foreign frame: throttled per port and cause (CORE-114, no line per frame)
-                log_throttled(logger, logging.WARNING, ('ui_gw_enc', self.port_id, getattr(ex, 'reason', '')),
-                              self._logTag + f"UI gateway: not passed on: {ex}")
+                reason = getattr(ex, 'reason', '') or 'encoding'      # fixed text only, never the payload
+                log_throttled(logger, logging.WARNING, ('ui_gw_enc', self.port_id, reason),
+                              self._logTag + f"UI gateway: not passed on: {reason}")
                 return True
             target.add_frame_to_digiBuff(frame)     # repeated for others: digi traffic of port n
             sent += 1
@@ -2724,8 +2725,10 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
                 frame.encode_ax25frame(digi=digi)
             except AX25EncodingERROR as ex:
                 # our own UI frame (beacon, CLI, script): an error of ours, not of the channel (CORE-114)
-                log_throttled(logger, logging.ERROR, ('ui_tx_enc', self.port_id, own_call, dest_call),
-                              f"Port {self.port_id}: UI frame {own_call}>{dest_call} not sent: {ex}")
+                # key: port and fixed reason (a typed destination must not grow the throttle, Security KANN 1)
+                reason = getattr(ex, 'reason', '') or 'encoding'
+                log_throttled(logger, logging.ERROR, ('ui_tx_enc', self.port_id, reason),
+                              f"Port {self.port_id}: UI frame {own_call}>{dest_call} not sent: {reason}")
                 return False
             except (UnicodeEncodeError, ValueError) as e:
                 # a call with non ASCII characters or a broken SSID (Security SOLL to validate_ax25Call): no frame,

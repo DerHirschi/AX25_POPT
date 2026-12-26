@@ -388,7 +388,7 @@ class AX25DigiConnection:
             # CORE-114 MUSS: a heard frame with a call we never send (empty sender): not repeated, one throttled
             # line - before the error went up into the port loop, a stream of them could close the port
             log_throttled(logger, logging.WARNING, ('digi_enc_drop', str(self._digi_call)),
-                          f"{self._tag}UI: not digipeated, address not sendable: {ex.reason or ex}")
+                          f"{self._tag}UI: not digipeated, address not sendable: {ex.reason or 'encoding'}")
             return
         if not in_path:
             # foreign stations can cause it with every frame (DEV-Logs F2)
