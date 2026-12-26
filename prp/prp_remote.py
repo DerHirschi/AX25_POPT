@@ -554,13 +554,21 @@ class PRPremote:
         if not password:
             logger.warning(f"PRP Auth: Kein Login-Passwort fuer {self._to_call_str}")
             return False
+        if self._call_unproven():
+            # SECURITY>PRP-61 KANN 2: auto_login never gets here on such a link, so this is the user's own
+            # login - it stays possible, but the user should know whom the login response goes to
+            logger.warning(f"PRP Auth: login to {self._to_call_str} by hand, its call is only claimed on this "
+                           f"link, not proven - UID: {getattr(self, 'uid', '-')}")
         return bool(self._prp_auth.request_login(password))
 
     def _call_unproven(self) -> bool:
         """ the peer's call is only claimed on this link (core.routing.local_link.call_unproven, fail closed) """
         try:
             from core.routing.local_link import call_unproven
-            return call_unproven(getattr(self, '_connection', None)) is not False
+            conn = getattr(self, '_connection', None)
+            if conn is None:        # SECURITY>PRP-60 KANN 1: no connection, nothing proven
+                return True
+            return call_unproven(conn) is not False
         except Exception as ex:     # fail closed (B-0318): unknown = unproven
             log_throttled(logger, logging.ERROR, ('prp_call_unproven', type(ex).__name__),
                           f"PRP Auth: call proof unknown, no auto login: {ex!r}")

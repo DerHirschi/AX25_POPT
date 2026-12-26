@@ -196,6 +196,7 @@ def test_auto_login_only_when_enabled_and_password_available():
     prp._rights.get_sys_password.return_value = None
     prp._state_manager = SimpleNamespace(pending_states={}, get_remote=lambda key: None)
     prp._to_call_str = 'DL1ABC'
+    prp._connection = SimpleNamespace(call_unproven=False)     # no connection counts as unproven (PRP-60)
     prp.cmd_login_request = Mock()
 
     assert prp.auto_login() is True

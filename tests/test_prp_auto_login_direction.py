@@ -14,6 +14,7 @@ def _remote(own_ok, remote_ok):
     sent = []
     states = SimpleNamespace(get_remote=lambda k: remote_ok if k == 'login_ok' else None, pending_states={})
     r.__dict__.update(_state_manager=states, _to_call_str='MD2BBB', no_auto_login_once=False,
+                      _connection=SimpleNamespace(call_unproven=False),
                       _prp_auth=SimpleNamespace(is_authenticated=lambda call: own_ok, login_valid=lambda: own_ok),
                       _rights=SimpleNamespace(get_prp_auto_login=lambda c: True, get_auth_password=lambda c: 'x',
                                               get_sys_password=lambda c: None),

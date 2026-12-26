@@ -57,7 +57,7 @@ class _Hub:
     def __init__(self):
         self.senders, self.payloads = {}, []
 
-    def set_link(self, partner, send, own_call=''):
+    def set_link(self, partner, send, own_call='', z3=False):
         self.senders[partner] = send
 
     def link_down(self, partner):
