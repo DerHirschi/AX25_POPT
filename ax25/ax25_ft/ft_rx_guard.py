@@ -169,7 +169,8 @@ def peer_calls(connection):
     '*** connected to <call>' line in the data stream (node/digi connects, ax25Connection).
     Incoming connection: trusted = L2 call. Outgoing: the L2 call only if the text names the
     same station, else '' (unknown: we cannot tell who is behind a node). The deny list is
-    checked against all calls. A telnet guest (is_guest) is never trusted: its call is only claimed.
+    checked against all calls. A telnet guest (is_guest) is never trusted: its call is only claimed, and neither is
+    a call taken from a node's line (conn.call_unproven: '*** reconnected to', alias).
     """
     if connection is None:
         return '', ()
@@ -180,6 +181,14 @@ def peer_calls(connection):
     l2 = str(l2)
     calls = tuple(c for c in (l2, text) if c)
     if is_guest(connection):
+        return '', calls
+    try:
+        # ax25Connection.call_unproven (property): the call came from a node's '*** reconnected to' line or an
+        # alias, text of the other side - like a claimed call, never trusted (an L2 node call would pass below)
+        unproven = getattr(connection, 'call_unproven', False) is True
+    except Exception:  # noqa: a broken property counts as unproven (fail closed, B-0318)
+        unproven = True
+    if unproven:
         return '', calls
     if getattr(connection, 'is_incoming_conn', False):
         return l2, calls

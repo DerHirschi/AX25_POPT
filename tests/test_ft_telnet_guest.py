@@ -1,3 +1,4 @@
+import cli  # noqa: F401  (import order: avoids circular imports)
 """
 G2 (DEV-Telnet, R39): a telnet guest only claims its call. File reception never trusts it: not 'known', not in
 rx_allow_calls, the accept question shows 'telnet guest - call unconfirmed' and cannot remember the call.
@@ -53,6 +54,43 @@ class TestPeerCalls(unittest.TestCase):
         self.assertFalse(decide_rx(cfg, trusted, 100, calls)[0])
         cfg['rx_deny_calls'] = [CLAIMED]
         self.assertFalse(decide_rx(cfg, trusted, 100, calls)[0])
+
+
+class TestCallFromANodeLine(unittest.TestCase):
+    """ RC hunt: a call taken from a node's '*** reconnected to' line or an alias (conn.call_unproven) is text
+    of the other side - never trusted, also when it names the L2 node itself (outgoing: l2 == text) """
+
+    def test_reconnect_to_the_node_is_not_trusted(self):
+        node = 'MD9NOD'
+        c = conn(to_call_str=node, to_call_str_add=node, is_incoming_conn=False, call_unproven=True)
+        trusted, calls = peer_calls(c)
+        self.assertEqual(trusted, '')
+        self.assertIn(node, calls)
+        cfg = {'rx_enabled': True, 'rx_policy': 'known', 'rx_policy_headless': 'known', 'rx_allow_calls': [node]}
+        self.assertFalse(decide_rx(cfg, trusted, 100, calls)[0])        # no auto accept, no resume key
+
+    def test_real_property_of_the_connection(self):
+        from ax25.ax25_l3.ax25Connection import AX25Conn
+
+        class Conn:
+            call_unproven = AX25Conn.__dict__['call_unproven']
+        c = Conn()
+        c.to_call_str = c.to_call_str_add = 'MD9NOD'
+        c.is_incoming_conn = False
+        c.call_by_alias, c.call_by_reconnect = False, True
+        self.assertEqual(peer_calls(c)[0], '')
+        c.call_by_reconnect = False
+        self.assertEqual(peer_calls(c)[0], 'MD9NOD')                    # our own connect stays trusted
+
+    def test_a_broken_property_counts_as_unproven(self):
+        class Conn:
+            to_call_str = to_call_str_add = CLAIMED
+            is_incoming_conn = True
+
+            @property
+            def call_unproven(self):
+                raise RuntimeError('x')
+        self.assertEqual(peer_calls(Conn())[0], '')
 
 
 class _Base(unittest.TestCase):
