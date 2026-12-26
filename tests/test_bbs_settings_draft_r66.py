@@ -201,5 +201,22 @@ class TestWindowDraft(unittest.TestCase):
         self.assertIn(win._getTabStr('bbs_draft_form_errors'), win._msg_label.cget('text'))
 
 
+    def test_routing_editor_errors_stay(self):
+        """ Security-364 KANN: the routing tab refuses like the partner tab when the shown partner has errors;
+            counter: the same draft for the shown partner itself is taken """
+        self._open('pms_all_sett')
+        win = self.manager.settings_win
+        tab = win._tab_list['routing_settings']
+        tab._select('MD2BBS')
+        text = tab._texts['pn_fwd_bbs_out']
+        text.insert('end', 'MD!!X')                                         # an input error in the shown partner
+        res, _same = self.open(ROUTE)
+        self.assertEqual(res, (False, 'bbs_draft_form_errors'))
+        self.assertEqual(tab._call, 'MD2BBS')
+        self.assertIn('MD!!X', text.get('1.0', 'end-1c'))                   # the input stays
+        self.assertIn(win._getTabStr('bbs_draft_form_errors'), win._msg_label.cget('text'))
+        res, _same = self.open(with_args(ROUTE, partner='MD2BBS'))
+        self.assertEqual(res[0], True)
+
 if __name__ == '__main__':
     unittest.main()
