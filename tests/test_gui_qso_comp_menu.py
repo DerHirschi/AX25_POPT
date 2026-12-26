@@ -155,7 +155,6 @@ class TestQsoMenuHook(unittest.TestCase):
         utils._getTabStr = tr
         utils._root_cl = SimpleNamespace(channel_index=0)
         utils._menubar_check_entries = lambda: []
-        utils._module_menu_entries = lambda: []          # N131 M2: linkholder/file/Priv by module
         utils._qso_comp_entries = lambda: GuiUtilities._qso_comp_entries(utils)
         labels = [e[1] for e in GuiUtilities._qso_menu_entries(utils) if e[0] != 'sep']
         i = labels.index(tr('qcomp_no_conn'))

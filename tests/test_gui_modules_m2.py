@@ -71,11 +71,11 @@ class TestSettingsWindows(unittest.TestCase):
 
 class TestRowMenus(unittest.TestCase):
     def utils(self, cfg):
-        from gui.guiMain.guiMain_Utilities import GuiUtilities
+        from gui.guiMain.guiMain_Utilities import GuiUtilities, module_menu_entries
         ut = types.SimpleNamespace(_getTabStr=lambda key: key, _toplevelMng=mock.Mock(), _root_cl=mock.Mock(),
                                    modules_cfg=lambda: cfg)
         ut.module_shown = lambda kind, key: GuiUtilities.module_shown(ut, kind, key)
-        return GuiUtilities._module_menu_entries(ut)
+        return module_menu_entries(ut)
 
     def test_term_hides_linkholder_file_priv(self):
         self.assertEqual(self.utils(TERM), [])
@@ -85,6 +85,12 @@ class TestRowMenus(unittest.TestCase):
 
     def test_all_keeps_them(self):
         self.assertEqual([e[1] for e in self.utils(ALL)], ['linkholder', 'send_file', 'Priv'])
+
+    def test_module_shown_fails_open(self):
+        from gui.guiMain.guiMain_Utilities import GuiUtilities
+        broken = types.SimpleNamespace(modules_cfg=mock.Mock(side_effect=RuntimeError('no config')))
+        self.assertTrue(GuiUtilities.module_shown(broken, 'menu', 'priv'))
+        self.assertTrue(GuiUtilities.module_shown(types.SimpleNamespace(modules_cfg=lambda: None), 'menu', 'priv'))
 
     def test_mh_dama_entry(self):
         from gui.guiMH import guiMH

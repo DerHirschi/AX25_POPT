@@ -15,6 +15,17 @@ from gui.guiMain.frames import text_font
 from gui.guiMain.ui_access import core_call, core_query, mirror_of, snapshot
 
 
+
+def module_menu_entries(utils) -> list:
+    """ linkholder, send file and Priv of the input and QSO menus: only with their GUI module shown (N131 M2, the
+    menu bar's action ids: tools / ft); asked when the menu opens. A plain function, not a method, so the menu
+    builders always run it (also on a stand-in GuiUtilities); module_shown fails open. """
+    t, mng = utils._getTabStr, utils._toplevelMng
+    entries = (('linkholder', t('linkholder'), lambda: mng.open_settings_window('l_holder')),
+               ('send_file', t('send_file'), lambda: mng.open_window('ft_send')),
+               ('priv', 'Priv', lambda: utils._root_cl.do_priv()))
+    return [('action', label, fnc) for action, label, fnc in entries if utils.module_shown('menu', action)]
+
 class GuiUtilities:
     def __init__(self, gui_root_cl):
         self._root_cl       = gui_root_cl
@@ -126,7 +137,12 @@ class GuiUtilities:
         return modules_cfg()
 
     def module_shown(self, kind: str, key: str) -> bool:
-        return gui_modules.is_on(kind, key, self.modules_cfg())
+        """ N131: is this GUI part shown? Fail open: without a readable config everything is ('all') """
+        try:
+            return bool(gui_modules.is_on(kind, key, self.modules_cfg()))
+        except Exception as ex:
+            logger.debug(f'GUI modules: {kind} {key}: {ex!r}')
+            return True
 
     def init_menubar(self):
         """ PRIO 11: the menu bar from gui/guiMain/menubar_model.MENUBAR; N131 M1: only the entries of the modules
@@ -339,7 +355,7 @@ class GuiUtilities:
                 ('sep',),
                 ('cascade', 'F-Text', ftext),
                 ('sep',),
-                ] + self._module_menu_entries() + [
+                ] + module_menu_entries(self) + [
                 ('sep',),
                 ('action', t('user_db'), lambda: mng.open_user_db_win()),
                 ('sep',),
@@ -353,21 +369,12 @@ class GuiUtilities:
                 ('action', t('save_qso_to_file'), self._save_to_file),
                 ('action', t('qexp_menu'), lambda: mng.open_window('qso_export')),           # G8b
                 ('sep',),
-                ] + self._module_menu_entries() + [
+                ] + module_menu_entries(self) + [
                 ('sep',),
                 ('action', t('user_db'), lambda: mng.open_user_db_win()),
                 ('sep',)] + self._qso_comp_entries() + [
                 ('sep',),
                 ('action', t('clean_just_qso_win'), self._clear_qsoWin)] + self._menubar_check_entries()
-
-    def _module_menu_entries(self) -> list:
-        """ linkholder, send file and Priv of the input and QSO menus: only with their GUI module shown (N131 M2,
-        the menu bar's action ids: tools / ft); asked when the menu opens """
-        t, mng = self._getTabStr, self._toplevelMng
-        entries = (('linkholder', t('linkholder'), lambda: mng.open_settings_window('l_holder')),
-                   ('send_file', t('send_file'), lambda: mng.open_window('ft_send')),
-                   ('priv', 'Priv', lambda: self._root_cl.do_priv()))
-        return [('action', label, fnc) for action, label, fnc in entries if self.module_shown('menu', action)]
 
     def _qso_comp_entries(self) -> list:
         """R64 PRIO 92: compression of the channel's connection and User-DB sync (gui/guiMain/qso_comp_menu.py)"""
