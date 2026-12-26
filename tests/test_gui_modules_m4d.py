@@ -69,24 +69,94 @@ class TestWindow(unittest.TestCase):
 
 
 class TestRunningOf(unittest.TestCase):
-    def test_reads_bar_and_plan(self):
-        from gui.wizard import modules_app
+    def bar(self):
         bar = mock.Mock(spec=['get_icon_state', 'get_icon_alarm_state'])
         bar.get_icon_state.side_effect = lambda n: {'new_mail': True, 'web': True}.get(n, False)
         bar.get_icon_alarm_state.side_effect = lambda n: n == 'new_mail'
+        return bar
+
+    def test_reads_bar_and_plan_asks_nothing(self):
+        from gui.wizard import modules_app
+        bar = self.bar()
         gui = types.SimpleNamespace(Alarm_Frame=types.SimpleNamespace(_status_frame=bar))
-        plan = {'entries': [{'kind': 'BEACON', 'enabled': True}]}
-        with mock.patch('gui.guiMain.ui_access.core_query', return_value=plan) as query:
-            out = modules_app.running_of(gui)
-        query.assert_called_once_with(gui, 'sched.plan')
+        with mock.patch('gui.guiMain.ui_access.core_query', side_effect=AssertionError('waits')), \
+                mock.patch('gui.guiMain.ui_access.core_query_async', side_effect=AssertionError('asks')):
+            out = modules_app.running_of(gui, [{'kind': 'BEACON', 'enabled': True}])
         self.assertEqual(out, {'bbs': [('act_new_mail', ())], 'auto': [('act_plan_tx', (1,))],
                                'web': [('act_web', ())]})
         self.assertEqual({c[0] for c in bar.mock_calls}, {'get_icon_state', 'get_icon_alarm_state'})
+        self.assertNotIn('auto', modules_app.running_of(gui, None))      # planner unknown: no line
 
-    def test_no_bar_no_core(self):
+    def test_no_bar_no_plan(self):
         from gui.wizard import modules_app
-        with mock.patch('gui.guiMain.ui_access.core_query', return_value=None):
-            self.assertEqual(modules_app.running_of(types.SimpleNamespace()), {})
+        self.assertEqual(modules_app.running_of(types.SimpleNamespace()), {})
+
+    def test_bar_plan_as_start_value(self):
+        from gui.wizard import modules_app
+        gui = types.SimpleNamespace(Alarm_Frame=types.SimpleNamespace(_act_plan=[{'kind': 'MAIL', 'enabled': True}]))
+        self.assertEqual(modules_app.bar_plan(gui), [{'kind': 'MAIL', 'enabled': True}])
+        self.assertIsNone(modules_app.bar_plan(types.SimpleNamespace(Alarm_Frame=types.SimpleNamespace(_act_plan=None))))
+
+
+class TestOpenWithoutWaiting(unittest.TestCase):
+    """ GUI>PLAN-WIZARD-13: sched.plan with query_async - never a wait in the Tk thread; the answer fills the
+    planner line later, a closed window ignores it """
+
+    def setUp(self):
+        import tkinter as tk
+        try:
+            self.root = tk.Tk()
+        except tk.TclError:
+            self.skipTest('Tk not available')
+        self.addCleanup(_destroy, self.root)
+        self.root.withdraw()
+        from gui.wizard import modules_app
+        self.app = modules_app
+        modules_app._OPEN.clear()
+        self.addCleanup(modules_app._OPEN.clear)
+        self.asked = []
+
+        def ask(owner, name, done, /, **args):
+            self.asked.append((name, done))
+            return len(self.asked)
+        for target, kw in (('core_query_async', {'side_effect': ask}),
+                           ('core_query', {'side_effect': AssertionError('waits in the Tk thread')})):
+            patcher = mock.patch('gui.guiMain.ui_access.' + target, **kw)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        patcher = mock.patch.object(self.app.POPT_CFG, 'get_guiCFG_language', return_value=0)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        patcher = mock.patch('gui.guiMain.module_hint.modules_cfg', return_value=gm.make_cfg(gm.PROFILES['term']))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.gui = types.SimpleNamespace(main_win=self.root)
+
+    def test_answer_fills_the_planner_line(self):
+        win = self.app.open_modules_window(self.gui)
+        self.addCleanup(win.close)
+        self.assertEqual([name for name, _d in self.asked], ['sched.plan'])
+        self.assertNotIn('läuft weiter', win.help_labels['auto'].cget('text'))
+        self.asked[0][1](True, '', {'entries': [{'kind': 'BEACON', 'enabled': True}] * 3})
+        self.assertIn('3', win.help_labels['auto'].cget('text'))
+        self.assertIn('läuft weiter', win.help_labels['auto'].cget('text'))
+
+    def test_refused_answer_keeps_the_window(self):
+        win = self.app.open_modules_window(self.gui)
+        self.addCleanup(win.close)
+        self.asked[0][1](False, 'refused', None)
+        self.assertNotIn('läuft weiter', win.help_labels['auto'].cget('text'))
+
+    def test_answer_after_close_is_ignored(self):
+        win = self.app.open_modules_window(self.gui)
+        win.close()
+        self.asked[0][1](True, '', {'entries': [{'kind': 'BEACON', 'enabled': True}]})     # no TclError
+
+    def test_bar_entries_shown_at_once(self):
+        self.gui.Alarm_Frame = types.SimpleNamespace(_act_plan=[{'kind': 'FWD', 'enabled': True}] * 2)
+        win = self.app.open_modules_window(self.gui)
+        self.addCleanup(win.close)
+        self.assertIn('2', win.help_labels['auto'].cget('text'))
 
 
 if __name__ == '__main__':
