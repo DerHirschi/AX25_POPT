@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Specification for the test watch (DEV-Testwache). Released by KOORDINATION>CORE-118 (26.12.) in stages. **Stage A (observe) and stage B (hard checks) are specified in full here and come in R68.** Stages C (§6) and D (§7) are specified in full since R68 (to be built after the review of this text); stage E is outlined in §9. Stages A and B built in R68 (`core/routing/stability.py`): counters, hour record, output check (NODES, INP, FlexNet), flood per neighbour, settings. Not yet: the audit columns of §3.5 (they need GUI texts, with stage E). |
+| Status | Specification for the test watch (DEV-Testwache). Released by KOORDINATION>CORE-118 (26.12.) in stages. **Stage A (observe) and stage B (hard checks) are specified in full here and come in R68.** Stages C (§6) and D (§7) are built in R68; stage E (display and rights) is specified in §9, not built yet. Stages A and B built in R68 (`core/routing/stability.py`): counters, hour record, output check (NODES, INP, FlexNet), flood per neighbour, settings. Not yet: the audit columns of §3.5 (they need GUI texts, with stage E). |
 | Version | No version on the wire: PoPT changes only its own choice of the best way and what it reports. Every frame stays a standard NET/ROM NODES, INP3 RIF, L3RTT or FlexNet frame. Code base `integration/2026-12-26-r66`. |
 | Owner | DEV-Core (specification and core; DEV-NetRom is inactive), DEV-Config part (schema `routing.stability`), DEV-Security (review of §4), DEV-GUI and DEV-Rechte (stage E) |
 | Code | `core/routing/stability.py` (counters, `out_check`, `Stability.out_ok` / `allow_new`, `rx_report`, settings); hooks in `ax25/ax25_netrom/netrom_l3.py` (receiving NODES/INP3, `inform_peer` before encoding), `ax25/ax25_netrom/codec.py` (L3RTT numbers), `ax25/ax25_flexnet/flexnet_l3.py`, `core/routing/routing_db.py` (`add_route`), `core/routing/history.py` (hour record), `core/routing/config.py` (`routing.stability`) |
@@ -227,8 +227,42 @@ The route check (`route_check.py`) keeps its own states (suspect, dead, probatio
 - **mode:** with `observe`, choice and table are exactly as without stage C/D (compare as in §5).
 - **Principle 2** for all of them: a loss of the best way switches over at once whenever another usable way is allowed.
 
-## 9. Stage E (outline, full text before it is built)
+## 9. Stage E: display and rights (text for DEV-GUI and DEV-Rechte, not built yet)
 
-`stability` in the routing snapshot; graph filter "suspect only" (DEV-GUI); audit columns of §3.5; read-only CLI `STAB` for sysops of neighbour nodes (rights with DEV-Rechte).
+Only display and rights; nothing of stages A-D changes. Layout rule of the project: no sub-tabs, no scrolling of the window at 1280×720 (long lists scroll inside their table only).
+
+### 9.1 Data (DEV-Core)
+
+- The routing snapshot gets a key `stability`: `{"mode", "nbr": {"CALL|port": {tnn64, p3, p4, p5, out_refused, flood, hold_unreach, hold_s, demoted}}, "held": n, "demoted": n}` for the running clock hour. `demoted` per neighbour is `true`/`false`; `held` is the number of destinations in an echo hold-down right now (in `observe`: that would be). Only neighbours with a count or a demotion are listed, at most `NBR_MAX`.
+- Read through the existing local query of the routing snapshot (UI port, read-only). No new remote command.
+
+### 9.2 Routing window (DEV-GUI)
+
+- **One status line** above the neighbour table, no new tab: `Stability: <mode> · demoted <n> · held <n> · refused this hour <n>`. Clicking it opens nothing; the values are a summary of 9.1.
+- **Neighbour table:** one more column `Stab` with a short text per neighbour: empty when all counts are 0; else the sum of the suspect counts (`tnn64+p3+p4+p5`), with the suffix `↓` while demoted. The tooltip lists the single counters, `out_refused`, `flood`, `hold_unreach` and `hold_s` of the hour.
+- **Graph filter** "suspect only": a checkbox in the existing filter row; shows only ways over neighbours with a suspect count or a demotion. Off by default.
+- Texts in all languages of the GUI (DEV-GUI, translated like the rest).
+
+### 9.3 Route audit (§3.5)
+
+- The table `suspect_neighbours` of the route audit (`route_stat_provider.py`) gets the columns `tnn64`, `p3`, `p4`, `p5`, `out_refused`, `flood`, `hold_unreach` and `hold_s`, summed over the chosen period from the hour records (`record['stability']`), and `demoted_h` (hours with a demotion). Hours before R68 have no record: shown as `–`, not as 0.
+- The table keeps its width rule: the new columns are narrow numbers; the window must still fit 1280×720 without scrolling.
+
+### 9.4 Rights (DEV-Rechte)
+
+| What | viewer | operator | admin |
+|---|---|---|---|
+| status line, `Stab` column, audit columns, graph filter | see | see | see |
+| `routing.stability.*` (mode, echo_hold_s, all other keys, trusted) | see | see | see and change |
+
+- Changing stays where it is: the routing settings (`cfg.*`, local only, admin), like `flap_damp`. No remote change; a remote GUI only reads.
+- A read-only CLI command `STAB` (sysops of neighbour nodes) is **not** part of this stage; it needs its own text with DEV-Rechte.
+
+### 9.5 Tests (for DEV-Testwache)
+
+- Snapshot: the `stability` key has the fields of 9.1 and follows the counters; with `mode` `off` it is `{}`.
+- GUI: status line and column against a frozen snapshot (mapping, not a live dict); 1280×720 without scroll bar; filter off by default.
+- Audit: sums over two hours with records and one before R68 (`–`).
+- Rights: viewer and operator cannot write `routing.stability.*` (refused, nothing changed); admin can, locally only.
 
 Dropped by the coordination (CORE-118): M2 (hold time for new ways) and M6.3 ("slowly better").
