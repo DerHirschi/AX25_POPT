@@ -1027,6 +1027,10 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "core.netgraph.netgraph_ui_port"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "core.notify.notify_ui_port"
     },
     {
