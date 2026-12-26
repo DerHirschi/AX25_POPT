@@ -12,6 +12,7 @@ system (gui/ft/ft_view.open_folder) with the folder the core answered - a fixed 
 itself has no switch: a file put there is taken.
 """
 import time
+from collections.abc import Mapping
 import tkinter as tk
 from tkinter import ttk
 
@@ -44,7 +45,7 @@ def _count(last, key) -> int:
 def state_text(get, last) -> str:
     """ the first line of the tooltip: the last import ({} -> none since the start); get(key) -> text. Mails not
         taken (not stored, left out, not queued) as one number, each in state_detail """
-    if not isinstance(last, dict) or not last.get('time'):
+    if not isinstance(last, Mapping) or not last.get('time'):
         return get('bbs_import_none')
     if last.get('bad'):
         return get('bbs_import_last_bad').format(_when(last))
@@ -63,14 +64,14 @@ MARK_COLOUR = '#d00000'
 
 def had_error(last) -> bool:
     """ the last import had an error: format error, a mail not stored, or stored but not queued """
-    if not isinstance(last, dict) or not last.get('time'):
+    if not isinstance(last, Mapping) or not last.get('time'):
         return False
     return bool(last.get('bad')) or any(_count(last, key) for key in ERROR_KEYS)
 
 
 def state_detail(get, last) -> str:
     """ the tooltip of the line: the last import, each number of it, and what the folder is for """
-    if not isinstance(last, dict) or not last.get('time') or last.get('bad'):
+    if not isinstance(last, Mapping) or not last.get('time') or last.get('bad'):
         return '\n'.join([state_text(get, last), get('bbs_tip_import')])
     parts = [get(f'bbs_import_{key}').format(_count(last, key)) for key in DETAIL_KEYS if _count(last, key)]
     return '\n'.join([state_text(get, last)] + parts + [get('bbs_tip_import')])
@@ -113,7 +114,7 @@ class ImportLine(ttk.Frame):
         except tk.TclError:
             return
         kind, value = res
-        if kind != 'ok' or not isinstance(value, dict) or not str(value.get('folder') or ''):
+        if kind != 'ok' or not isinstance(value, Mapping) or not str(value.get('folder') or ''):
             # remote GUI or no core: the path stays as text, nothing to open here
             self._folder = ''
             self._btn.state(['disabled'])

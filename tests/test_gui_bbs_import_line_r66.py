@@ -169,6 +169,14 @@ class TestLine(unittest.TestCase):
         self.assertEqual(line._mark.cget('text'), '')
         self.assertIn('67', line._tips[2].text)
 
+    def test_frozen_answer(self):
+        # GUI-2>BBS-15 NIT: a frozen answer (MappingProxyType, as a snapshot would give) is no 'no core'
+        from types import MappingProxyType as Frozen
+        line = self.line((True, '', Frozen({'folder': '/x', 'last': Frozen(dict(LAST_LONG, failed=0))})))
+        self.assertFalse(line._btn.instate(['disabled']))
+        self.assertEqual(line._mark.cget('text'), '!')
+        self.assertIn('123', line._tips[2].text)
+
     def test_path_is_not_editable(self):
         line = self.line((True, '', {'folder': '/x', 'last': {}}))
         kinds = {w.winfo_class() for w in line.winfo_children()}
