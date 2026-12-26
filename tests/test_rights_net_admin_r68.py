@@ -289,6 +289,32 @@ class TestOpeningKann(_Base):
                                            levels=levels), '')                       # 'extended' -> less
 
 
+class TestOnlyTwoCommandsWriteTheAccount(unittest.TestCase):
+    """ SECURITY (fb6bf73d9 note): own_account_hit / f5_action hold only while no other command writes gui_role or
+    gui_pw_hash - the generic entry_set must never take them (the set_gui_access callers: test_rights_sysweb_access) """
+
+    def test_entry_set_fields(self):
+        from UserDB.userdb_fields import SET_FIELDS
+        for name in ('gui_role', 'gui_pw_hash', 'gui_pw_set'):
+            self.assertNotIn(name, SET_FIELDS)
+
+    def test_no_direct_write_outside_rights_manager(self):
+        import os
+        import re
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        pattern = re.compile(r'\.gui_(role|pw_hash)\s*=[^=]|setattr\([^)]*[\'"]gui_(role|pw_hash)[\'"]')
+        found = set()
+        for top in ('cli', 'web', 'prp', 'ax25', 'core', 'UserDB', 'gui', 'fnc', 'cfg'):
+            for folder, _dirs, files in os.walk(os.path.join(root, top)):
+                for name in files:
+                    if name.endswith('.py'):
+                        path = os.path.join(folder, name)
+                        with open(path, encoding='utf-8') as file:
+                            if pattern.search(file.read()):
+                                found.add(os.path.relpath(path, root))
+        self.assertEqual(found, {os.path.join('UserDB', 'rights_manager.py')})
+
+
 class TestChangeOwnPassword(_Base):
     def setUp(self):
         super().setUp()
