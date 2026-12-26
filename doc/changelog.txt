@@ -1,6 +1,9 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- PACSAT-Empfang einschalten: Einstellungen > Dateiübertragung > Freigabe hat eine Zeile „PACSAT-Dateien
+  sammeln“ mit dem Feld „Ports“ (Port-Nummern, durch Komma getrennt; kein Port = kein Empfang). Ab Werk aus.
+  Die Grenzen (Größe, Speicher, Rufzeichen) bleiben in der Konfiguration.
 - Lizenzhinweis: Neue Datei THIRD_PARTY.md nennt die Fremdquellen und ihre Lizenzen. Die Module für NET/ROM, L4,
   FlexNet und den Routing-Kern sind aus TheNetNode-CB übernommen und verändert (Lizenz ALAS, NORD><LINK); jede
   betroffene Datei verweist in ihrer ersten Zeile darauf. Die Lizenz von PoPT (MIT) ändert sich nicht.

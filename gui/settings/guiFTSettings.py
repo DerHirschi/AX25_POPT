@@ -10,6 +10,7 @@ from tkinter import filedialog, ttk
 
 from cfg.ft_cfg import FT_CFG_LOCK, RANGES
 from cfg.popt_config import POPT_CFG  # noqa: F401  (the local mirror reads this module's POPT_CFG)
+from gui.gui_classes.guiCL_tooltip import Tooltip
 from gui.settings.cfg_write import cfg_tx
 from gui.settings import ft_model as fm
 from gui.settings.port_settings.common import show_state
@@ -59,6 +60,19 @@ class FTSettings(SettingsTab):
             ttk.Checkbutton(frame, text=label, variable=var, command=self._update_hint).grid(
                 row=row, column=0, columnspan=3, sticky='w', pady=ROW_PAD)
             self._vars[key] = var
+            return row + 1
+        if typ == 'ports':                    # one row: the switch, then its port ids (PACSAT, RC gap audit)
+            var = tk.BooleanVar(self, value=value)
+            ttk.Checkbutton(frame, text=label, variable=var).grid(row=row, column=0, sticky='w', pady=ROW_PAD)
+            self._vars[key] = var
+            cell = ttk.Frame(frame)
+            cell.grid(row=row, column=1, columnspan=2, sticky='w', pady=ROW_PAD, padx=(6, 0))
+            ttk.Label(cell, text=self._get(fm.label_key(extra)) + ':').pack(side='left')
+            ports = tk.StringVar(self, value=self._form[extra])
+            entry = ttk.Entry(cell, textvariable=ports, width=8)
+            entry.pack(side='left', padx=(4, 0))
+            Tooltip(entry, self._get('ft_tip_pb_rx_ports'))
+            self._vars[extra] = ports
             return row + 1
         ttk.Label(frame, text=label + ':').grid(row=row, column=0, sticky='w', pady=ROW_PAD)
         cell = ttk.Frame(frame)
