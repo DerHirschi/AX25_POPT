@@ -12,6 +12,7 @@ from gui.bbs_gui.bbs_MSGcenter_gui.msg_charset import ENC_AUTO, decode_body, out
 from fnc.gui_fnc import get_typed, detect_pressed
 from gui.guiMain import ui_access
 from gui.msgcenter.footer_preview import FooterPreview
+from gui.bbs_gui import attach_compose as ac
 from fnc.os_fnc import is_linux
 from fnc.str_fnc import format_number, zeilenumbruch, zeilenumbruch_lines, get_strTab
 from gui.guiMsgBoxes import open_file_dialog, save_file_dialog, WarningMsg
@@ -134,6 +135,12 @@ class BBS_newMSG(tk.Toplevel):
         self._pms_cfg      = dict(ui_access.core_query(self._owner, 'bbs.compose_cfg') or {})
         self._save_watch   = SaveWatch(self, self._owner)
         self._draft_mid    = 0
+        # PRIO 88 stage 5 (GUI-200/202): files as 7PLUS mails after the text mail (bbs.attach_send)
+        self._attach       = ac.AttachChoice()
+        self._attach_plan  = ac.PlanAsk(self._ask)
+        self._attach_busy  = False      # bbs.attach_send waits for its job_done
+        self._text_sent    = False      # the text mail went: 'Send' sends only what is left (attachment, CC)
+        self._tips         = []
         self.text_size     = int(POPT_CFG.load_guiPARM_main().get('guiMsgC_parm_text_size', self._root_win.text_size))
         self._getTabStr    = lambda str_k: get_strTab(str_k, POPT_CFG.get_guiCFG_language())
         ###################################
@@ -345,10 +352,10 @@ class BBS_newMSG(tk.Toplevel):
         self._update_msg_size()
 
     def _init_upper_btn_frame(self, root_frame):
-        ttk.Button(root_frame,
-                  text=self._getTabStr('send'),
-                  command=self._btn_send_msg
-                  ).pack(side=tk.LEFT, expand=False)
+        self._send_btn = ttk.Button(root_frame,
+                                    text=self._getTabStr('send'),
+                                    command=self._btn_send_msg)
+        self._send_btn.pack(side=tk.LEFT, expand=False)
         ttk.Button(root_frame,
                   text=self._getTabStr('save_draft'),
                   command=self._btn_save_msg
@@ -358,6 +365,12 @@ class BBS_newMSG(tk.Toplevel):
                    text=self._getTabStr('mc_save_template'),
                    command=self._btn_save_template
                    ).pack(side=tk.LEFT, expand=False)
+        self._attach_btn = ttk.Button(root_frame, text=self._getTabStr('mc_att_btn'), command=self._btn_attach)
+        self._attach_btn.pack(side=tk.LEFT, expand=False, padx=10)
+        off = ac.button_off(self._pms_cfg, self._is_local())
+        if off:
+            self._attach_btn.state(['disabled'])
+        self._add_tip(self._attach_btn, self._getTabStr(off) if off else '')
         ttk.Button(root_frame,
                   text=self._getTabStr('discard'),
                   command=self._btn_delete_all
@@ -370,6 +383,7 @@ class BBS_newMSG(tk.Toplevel):
         from_frame.pack(side=tk.TOP, expand=True, anchor='w', padx=10, pady=10)
         to_frame.pack(side=tk.TOP,   expand=True, anchor='w', padx=10, pady=5, fill=tk.X)
         subj_frame.pack(side=tk.TOP, expand=True, anchor='w', padx=10, pady=5)
+        self._init_attach_line(root_frame, after=subj_frame)
 
         ttk.Label(from_frame, text=f"{self._getTabStr('from')}: ").pack(side=tk.LEFT, expand=False)
 
@@ -426,6 +440,111 @@ class BBS_newMSG(tk.Toplevel):
         ttk.Entry(subj_frame,
                  textvariable=self._subject_var,
                  width=91).pack(side=tk.LEFT, expand=False)
+
+    # ====================================== attachments (PRIO 88 stage 5, GUI-200/202)
+    def _init_attach_line(self, root_frame, after):
+        """ the line below the subject: hidden without a file (the text keeps its room, no window scroll) """
+        self._attach_frame = ttk.Frame(root_frame)
+        self._attach_after = after
+        self._attach_zip   = tk.BooleanVar(self, True)
+        ttk.Label(self._attach_frame, text=self._getTabStr('mc_att_label')).pack(side=tk.LEFT, expand=False)
+        self._attach_lbl = ttk.Label(self._attach_frame, text='', anchor='w', justify='left', width=1)
+        # wraps at its own width: a long reason never widens the window, it takes a second line from the text
+        self._attach_lbl.bind('<Configure>', lambda e: self._attach_lbl.configure(wraplength=max(80, e.width - 4)))
+        self._attach_lbl.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(8, 8))
+        self._attach_tip = self._add_tip(self._attach_lbl, '')
+        ttk.Button(self._attach_frame, text=self._getTabStr('mc_att_remove'), command=self._btn_attach_remove
+                   ).pack(side=tk.RIGHT, expand=False)
+        ttk.Checkbutton(self._attach_frame, text=self._getTabStr('mc_att_zip'), variable=self._attach_zip,
+                        command=self._attach_changed).pack(side=tk.RIGHT, expand=False, padx=(0, 8))
+        self._msg_typ_var.trace_add('write', lambda *_a: self._attach_changed())
+
+    def _add_tip(self, widget, text):
+        from gui.gui_classes.guiCL_tooltip import Tooltip
+        tip = {'text': text}
+        self._tips.append(Tooltip(widget, lambda: tip['text']))
+        return tip
+
+    def _is_local(self) -> bool:
+        client = ui_access.client_of(self._owner)
+        return client is not None and getattr(client, 'origin', 'local') == 'local'
+
+    def _ask(self, query, done, /, **args):
+        from gui.msgcenter.attach_model import _ask
+        return _ask(self._owner, query, done, **args)
+
+    def _btn_attach(self, event=None):
+        from tkinter import filedialog
+        if self._attach_busy or ac.button_off(self._pms_cfg, self._is_local()):
+            return
+        paths = filedialog.askopenfilenames(parent=self, title=self._getTabStr('mc_att_title'))
+        if not paths:
+            return
+        refused = self._attach.add(paths)
+        if refused:
+            messagebox.showwarning(title=self._getTabStr('mc_att_title'), message=self._getTabStr(refused),
+                                   parent=self)
+        self._attach_changed()
+
+    def _btn_attach_remove(self, event=None):
+        if self._attach_busy:
+            return
+        self._attach.clear()
+        self._attach_changed()
+
+    def _attach_changed(self):
+        """ the choice, the type or ZIP changed: ask the plan again """
+        if not self._attach:
+            self._attach_plan.drop()
+        else:
+            self._attach_plan.ask(ac.plan_args(self._attach, self._msg_typ_var.get(), self._attach_zip.get()),
+                                  self._attach_show)
+        self._attach_show()
+
+    def _attach_show(self):
+        if not self.winfo_exists():
+            return
+        state, text, tip = ac.line(self._attach, self._attach_plan.plan, self._msg_typ_var.get(),
+                                   ac.types_of(self._pms_cfg), self._attach_zip.get(), self._getTabStr)
+        if state == ac.EMPTY:
+            self._attach_frame.pack_forget()
+        elif not self._attach_frame.winfo_ismapped():
+            self._attach_frame.pack(side=tk.TOP, fill=tk.X, expand=False, padx=10, pady=(0, 4),
+                                    after=self._attach_after)
+        color = {ac.BAD: 'red', ac.OFF: 'grey'}.get(state, '')
+        self._attach_lbl.configure(text=text, foreground=color)
+        self._attach_tip['text'] = tip
+        # GUI-200: a choice that cannot go keeps 'Send' off (the text alone: remove the files)
+        self._send_btn.state(['disabled' if state in (ac.BAD, ac.OFF) or self._attach_busy else '!disabled'])
+
+    def _send_attach(self):
+        """ bbs.attach_send for the text mail just sent; the window stays open when it is refused """
+        args = ac.send_args(self._msg_data, self._attach, self._attach_zip.get(), self._home_bbs_var.get())
+        self._attach_busy = True
+        self._attach_show()
+        if not ui_access.core_call_then(self._owner, ac.SEND, self._on_attach_sent, **args):
+            self._on_attach_sent(False, ac.FAILED)
+
+    def _on_attach_sent(self, ok, error=''):
+        if not self.winfo_exists():
+            return
+        self._attach_busy = False
+        if ok:
+            self._attach.clear()
+            self._attach_changed()
+            self._after_text()
+            return
+        key, detail = ac.result_key(error)
+        if key == ac.PARTIAL:
+            self._attach.clear()            # parts went: sending all again would double them
+            message = self._getTabStr('mc_att_partial').format(detail or '-')
+        else:
+            reason = self._getTabStr(key)
+            if key == ac.FAILED and detail:
+                reason = f'{reason} ({detail})'     # no bbs_7p_* key: what the core said (no path in it)
+            message = self._getTabStr('mc_att_text_sent').format(reason)
+        self._attach_changed()
+        messagebox.showwarning(title=self._getTabStr('mc_att_title'), message=message, parent=self)
 
     def _init_txt_frame(self, root_frame):
         frame = ttk.Frame(root_frame)
@@ -549,7 +668,13 @@ class BBS_newMSG(tk.Toplevel):
         """ Cleanup hunt r42 (CLEANUP>BBS-12): a failed save or send is shown and the window stays open; the
         draft is reused on the next click (no new draft per click); a failed CC is shown. Fern-GUI S2 order 6:
         saved and queued by one bbs.msg_save job, the answer comes later (SaveWatch) """
-        if self._save_watch.busy:
+        if self._save_watch.busy or self._attach_busy:
+            return
+        if self._text_sent:                 # the text went before: only the attachment / CC are left
+            if self._attach:
+                self._send_attach()
+            else:
+                self._after_text()
             return
         if not self._save_msg():
             self._show_not_saved()
@@ -570,6 +695,14 @@ class BBS_newMSG(tk.Toplevel):
                 self._show_not_saved(error)
             return
         self._remember_sender(self._msg_data.get('sender', ''))
+        self._text_sent = True
+        if self._attach:
+            self._send_attach()             # GUI-205 (2): the files after the text mail, the subject as prefix
+            return
+        self._after_text()
+
+    def _after_text(self):
+        """ the text mail (and its files) went: the CC copy, then the window closes """
         if not self._msg_data.get('cc_add', ''):
             self._close()
             return
@@ -908,6 +1041,7 @@ class BBS_newMSG(tk.Toplevel):
 
     def _close(self):
         self._save_watch.close()
+        self._attach_plan.drop()
         if getattr(self, '_footer', None) is not None:
             self._footer.close()
         if hasattr(self._root_win, 'on_bbsTab_select'):

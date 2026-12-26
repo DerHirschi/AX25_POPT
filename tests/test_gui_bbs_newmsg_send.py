@@ -185,6 +185,11 @@ def win(save=True, dest=True, busy=False, cc_add='', cc_msg=None):
            _cc_msg=lambda: cc_msg, _home_bbs_var=NS(get=lambda: 'AUTO'), _on_sent=None,
            _msg_data={'cc_add': cc_add}, _getTabStr=lambda k: k)
     w._on_cc_sent = lambda ok, error, mid: W._on_cc_sent(w, ok, error, mid)
+    # PRIO 88 stage 5 (GUI-200): no files chosen - the text mail as before
+    from gui.bbs_gui.attach_compose import AttachChoice
+    w._attach, w._attach_busy, w._text_sent = AttachChoice(), False, False
+    w._after_text = lambda: W._after_text(w)
+    w._send_attach = lambda: log.append('attach')
     return w, log
 
 
