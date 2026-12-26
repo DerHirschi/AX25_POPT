@@ -238,6 +238,7 @@ client.poll()                                               # the GUI's fetch ti
   `cancel` is on the client side only (nothing on the wire; a query has no side effect, the job runs to its end).
 - **Connection lost, `resync` or logout:** every open ticket ends with `done(False, 'no connection to the core')`;
   a `job_done` after that finds no ticket and is dropped.
+- **The client closes (`LocalClient.close()`, R67 CORE-120):** the same - every open ticket gets `done(False, 'no connection to the core')` once, inside `close()` in the closing thread; after that the book is empty and a late answer is dropped.
 - **Limits:** open asynchronous queries per client `MAX_OPEN_ASYNC`: net 8, local 32 (opening many windows at
   once); beyond that ticket 0 (net: 429), logged throttled with the name of the query (`ui_async_full`, once per
   minute and name). The rate `RATE_PER_S` counts them like queries. A result is at most `RESULT_MAX_BYTES`
