@@ -7,6 +7,7 @@ are 'service|port' (traffic.key_str), the readers (gui model, SEC TRAFFIC, stati
 """
 import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
 import importlib
+import logging
 import pkgutil
 import shutil
 import tempfile
@@ -20,7 +21,7 @@ from core.security import cli_view
 from core.security.traffic import TrafficMonitor, key_str, split_key
 from core.ui_port import areas
 from core.ui_port.plain import plain
-from core.ui_port.queries import SNAPSHOTS
+from core.ui_port.queries import QUERIES, SNAPSHOTS
 from gui.security import model
 from gui.security.security_window import TAB_PARTS
 from tests import test_security_gui as base
@@ -120,6 +121,14 @@ class TestSecurityWindowTraffic(unittest.TestCase):
                 self.assertTrue(res['active'])
                 self.assertEqual(plain(res), res)
 
+    def test_counter_check_window_with_tuple_keys(self):
+        # the live failure: tuple keys in the traffic part make security.window fail (_fit -> plain -> TypeError)
+        with mock.patch.object(traffic_mod, 'key_str', lambda service, port_id: (service, port_id)):
+            self.eng.publish_snapshot()
+            ok, err, _res = self.w.ask('security.window', parts=list(TAB_PARTS['traffic']), known=None)
+        self.assertFalse(ok)
+        self.assertIn('key tuple', str(err))
+
     def test_sec_traffic_cli(self):
         text = cli_view.show_traffic(self.sec.snapshot())
         self.assertIn('axip', text)
@@ -149,6 +158,8 @@ class TestSnapshotsPlainRatchet(unittest.TestCase):
         _load_registry()
         core = fake_core()
         ran, skipped, bad = [], [], []
+        logging.disable(logging.CRITICAL)           # snapshots of the bare test core log their missing parts
+        self.addCleanup(logging.disable, logging.NOTSET)
         for name, snap in sorted(SNAPSHOTS.items()):
             try:
                 value = snap.fnc(core)
@@ -165,6 +176,29 @@ class TestSnapshotsPlainRatchet(unittest.TestCase):
                     skipped.append(name)    # a mock value of the test core, no real data
         self.assertEqual(bad, [])
         self.assertGreaterEqual(len(ran), 2, f'ran {ran}, skipped {skipped}')
+
+    def test_queries_without_args_plain(self):
+        # the same for every query that takes no arguments (the facade's _answer runs plain() on it)
+        _load_registry()
+        core = fake_core()
+        ran, bad = [], []
+        logging.disable(logging.CRITICAL)           # queries of the bare test core log their missing parts
+        self.addCleanup(logging.disable, logging.NOTSET)
+        for name, q in sorted(QUERIES.items()):
+            if q.kind == 'snapshot' or q.args:
+                continue
+            try:
+                value = q.fnc(core)
+            except Exception:           # noqa: BLE001  needs the real core
+                continue
+            try:
+                plain(value)
+                ran.append(name)
+            except TypeError as ex:
+                if 'key' in str(ex):
+                    bad.append(f'{name}: {ex}')
+        self.assertEqual(bad, [])
+        self.assertGreaterEqual(len(ran), 1, ran)
 
 
 if __name__ == '__main__':
