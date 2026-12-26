@@ -1,0 +1,8 @@
+# PoPT CLI help (abln, en) - lines <= 79 chars, see data/help/README.txt
+@short Read APRS bulletins
+@syntax ABLN [n] [G <group> | A | <call> | MY]
+@see ABTX, AMSGS
+The bulletin board of this station, newest first, 20 lines (n: 1-100).
+G <group>: only group bulletins of that group. A: only announcements.
+<call>: only lines of that call (any SSID). MY: your own lines (proven call).
+Reading changes no read mark of the station.

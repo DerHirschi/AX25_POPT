@@ -1,0 +1,11 @@
+# PoPT CLI-Hilfe (abtx, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt
+@short Eigene APRS-Bulletins senden, ändern, stoppen
+@syntax ABTX [<id>[<gruppe>] <text> [/H<stunden>] | STOP <id> | DEL <id>]
+@see ABLN, ACHAT
+Sendet ein Bulletin unter deinem eigenen Ruf über diese Station, wenn der
+Sysop es erlaubt. <id>: 0-9 (Bulletin) oder A-Z (Ankündigung); eine Gruppe
+aus 1-5 Buchstaben oder Ziffern nur nach einer Ziffer. Text: höchstens 67
+Zeichen, ohne { | ~. Dieselbe id mit neuem Text ändert die Zeile.
+Alle 30 min für 4 h (Ankündigungen alle 60 min für 24 h, /H1-/H24 kürzt).
+Grenzen: 2 aktive Zeilen, 4 neue am Tag, 3 Änderungen je Zeile.
+ABTX allein zeigt deine Zeilen. Braucht ein geprüftes Rufzeichen.
