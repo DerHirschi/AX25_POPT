@@ -730,6 +730,71 @@ Per partner, in `fwd_bbs_cfg[CALL]` (`bbs/bbs_fwd_window.py`, KOORDINATION>BBS-4
   skipped. A start by the sysop with `force` ignores the window.
 - Mails waiting for a window more than 24 h (`OLD_WARN_H`): one warning in the BBS log.
 
+### 3.15 R: lines of an imported mail into the forward header (KOORDINATION>BBS-151, PRIO 98)
+
+Status: **spec, not built** (2026-12-26, for KOORDINATION; tests: DEV-Testwache). Replaces the "stay in the text"
+rule of `bbs_mail_import.md` 5. once built.
+
+Today an imported mail keeps the `R:` lines at the start of its text. The forward puts our `R:` line, a blank line
+and `From:`/`To:` before it, so a partner sees only this box as path and the old `R:` lines as text. FBB moves
+them into the header. PoPT will do the same for the mail import.
+
+Which lines (the "R: block"):
+
+- The text lines from the first text line on that `bbs_net_data.parse_r_line` reads (a call and an address after
+  `@`), one after the other. The first line that is not such a line ends the block; a blank line too (the same
+  rule as `bbs_mail_import.origin_bbs` today). Lines are compared after CR LF / LF -> CR.
+- A text that starts with a blank line or with anything else has no R: block: nothing changes.
+- At most `R_LINES_MAX` = 50 lines, each at most 255 characters, ASCII only. A block beyond one of these limits is
+  **not** moved; the mail goes out as today (lines in the text), one line in the BBS log.
+
+What happens at the import (store step, `bbs_main._mail_import_task`):
+
+1. The sender BBS comes from the lowest line of the block, as today (`origin_bbs`).
+2. The block is cut out of the text, together with **one** blank line right after it, if there is one. The rest of
+   the text stays byte for byte. `message_size` is the size of the rest.
+3. The block is stored in the `header` column of `pms_out_msg`, in the form of a received mail's header:
+   `<subject> CR LF <R: lines, CR LF each> CR LF From: <sender>@<sender BBS> CR LF To: <receiver>@<BBS> CR LF`.
+   No new DB column.
+4. A text that is empty after the cut is refused, as an empty text is today (into `.failed`, reason in the PN).
+
+At the forward (`bbs_fnc.build_msg_header`, the branch for a stored header): our `R:` line goes right below the
+subject line, above the moved lines, as for a received mail. The partner gets:
+
+```
+<subject>
+R:<now> @:<this box> #:<MID> $:<BID>      <- ours, on top
+R:<line 1 of the block>                   <- the moved lines, in their order
+...
+<blank line>
+From: <sender>@<sender BBS>
+To: <receiver>@<BBS>
+<blank line>
+<rest of the text>
+```
+
+Consequences:
+
+- **Path check:** the moved lines are the path of the mail. A partner whose call is in one of them does not get
+  the mail ("already on the R: path", 3.8 step 4), the same as for a received mail.
+- **Own box in the block:** the mail was here already (a loop). Question to KOORDINATION: (a) refuse it into
+  `.failed` with the reason "own BBS in the R: lines" (proposal), or (b) move the lines anyway and let the path
+  check work.
+- **Times:** the lines are taken as they are; their dates are not checked and not changed. The message center
+  shows the time of the out row (local), as for every own mail.
+- **Drafts:** a mail stored but not queued (`bbs_mail_import.md` 4.) keeps the header; sent again from the drafts
+  it goes out with it.
+- **Local mail:** a mail for this box itself is stored with the header, as a received one; the reader shows the
+  text without the R: lines (`display_body`).
+- **Other ways of entering mail** (SP/SB in the box, compose window, web) do not change: R: lines typed there
+  stay in the text (only the import comes from another box).
+- No change to FA (binary): the header goes into the compressed data the same way.
+
+Tests (DEV-Testwache, from this text): block found and cut (one blank line after it, not two); no block (blank
+line first, bad line first); limits (51 lines, a line of 256, a non-ASCII line) leave the text alone; sender BBS
+unchanged; header form; our R: line on top in the built forward header; a partner on the path left out; empty text
+after the cut refused; drafts keep it; the other ways unchanged.
+
 ## 4. States
 
 Coarse view of a forward session (`bbs/bbs_fwd_connection.py`, `BBSConnection`). The internal state numbers are

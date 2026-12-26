@@ -148,7 +148,7 @@ Sender BBS and `R:` lines (decision (A) of KOORDINATION, 2026-12-26):
 - The R: lines stay in the text, unchanged. They are **not** moved into the forward header: the forward puts our
   R: line, a blank line and the From:/To:/X-Info block before the text, so the partners see only this box as
   path and the old R: lines as text (`From:` shows the sender BBS).
-- Moving them into the header (as FBB does) is an idea (KANN, KOORDINATION idea list), not built.
+- Moving them into the header (as FBB does): spec in `bbs_forward.md` 3.15 (KOORDINATION>BBS-151), not built yet.
 
 ## 6. Not in the format
 
