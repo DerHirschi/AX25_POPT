@@ -63,10 +63,14 @@ class TestNetAdmin(unittest.TestCase):
         from core.ui_port import net_admin
         import ax25.ax25_ft.pacsat.pb_ui_port  # noqa: F401  (registers pacsat.*)
         from core.ui_port.commands import COMMANDS
-        self.assertIn('pacsat.delete_received', net_admin.REMOTE_SYSTEM)
-        entry = COMMANDS['pacsat.delete_received']
-        with mock.patch.object(net_admin, 'remote_system_on', lambda: False):
-            self.assertIn('remote system', net_admin.refusal(entry, 'net', 'admin', {'call': 'MD1ABC', 'name': 'x'}))
+        for name, args in (('pacsat.delete_received', {'call': 'MD1ABC', 'name': 'x'}),
+                           ('pacsat.out_add', {'path': '/tmp/x'})):
+            with self.subTest(name=name):
+                self.assertIn(name, net_admin.REMOTE_SYSTEM)
+                with mock.patch.object(net_admin, 'remote_system_on', lambda: False):
+                    self.assertIn('remote system', net_admin.refusal(COMMANDS[name], 'net', 'admin', args))
+                with mock.patch.object(net_admin, 'remote_system_on', lambda: True):
+                    self.assertEqual(net_admin.refusal(COMMANDS[name], 'net', 'admin', args, probe=True), '')
         for name in ('pacsat.forget', 'pacsat.request_now', 'pacsat.out_remove'):
             with self.subTest(name=name):
                 self.assertNotIn(name, net_admin.REMOTE_SYSTEM | net_admin.CORE_ONLY)

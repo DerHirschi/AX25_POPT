@@ -49,6 +49,7 @@ REMOTE_SYSTEM = frozenset({
     'prp.logs_fetch',                   # writes the fetched logs into a folder of the core's computer
     'bbs.import_state',                 # the absolute mail import folder of the core's computer
     'pacsat.delete_received',           # deletes received files on the core's computer (KOORDINATION, B-0567)
+    'pacsat.out_add',                   # copies any file of the core's computer into the out folder (B-0567)
 })
 
 # local_only entries the guard test would flag (argument path/file/cmd..., or dump/run/file... in the name) that
