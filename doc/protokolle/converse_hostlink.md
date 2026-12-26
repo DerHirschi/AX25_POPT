@@ -5,9 +5,9 @@
 | Status | stable over AX.25 (tested live against ping-pong conversd 3.14t); TNN end to end not yet tested; TCP transport (appendix A) merged in R39 (integration/2026-12-21-r39, f9087a03) – draft, reviewed by DEV-Converse (CONVERSE>DOKU-3/-4), appendix A and additions DEV-Converse (CONVERSE>DOKU-5), text DEV-Doku |
 | Version | REV `PoPT-cv2`, FEATURES `Admpun` – document 2026-12-22 (feature/converse up to 4e27dfec; appendix A: S1 935ff1e3, S2 cd2fa030 + 09cfcfe5 + 2eb9da39) |
 | Owner | DEV-Converse |
-| Code | `converse/hostproto.py` (frame, arguments, REV/FEATURES), `converse/hostcmds.py` (handshake, host commands, PING, loops, `HOST_LIMITS`), `converse/hostlink.py` (link and remote user state), `converse/permlinks.py` (partners, dial plan, route check), `cli/LocalConverse.py` (AX.25/NET/ROM transport, settings, states), `cli/cli_frontends/cliConvLink.py` (lines over AX.25), `cli/converse_l4.py` (link over NET/ROM L4), `cli/converse_tcp.py` (TCP transport, appendix A), `converse/tnb_conv.py` (TNB import) |
+| Code | `converse/hostproto.py` (frame, arguments, REV/FEATURES), `converse/hostcmds.py` (handshake, host commands, PING, loops; re-exports `HOST_LIMITS` of `cfg/converse_const.py`), `converse/guard.py` (protection: rates, bans, filters, drop record; PRIO 56 S3), `converse/hostlink.py` (link and remote user state), `converse/permlinks.py` (partners, dial plan, route check), `cli/LocalConverse.py` (AX.25/NET/ROM transport, settings, states), `cli/cli_frontends/cliConvLink.py` (lines over AX.25), `cli/converse_l4.py` (link over NET/ROM L4), `cli/converse_tcp.py` (TCP transport, appendix A), `converse/tnb_conv.py` (TNB import) |
 | Layer | AX.25 L7 (I frames, PID 0xF0) via the node command `convers`, or a NET/ROM L4 connection to the partner node, or TCP (appendix A); text, line by line |
-| Tests | `tests/test_converse_hosts.py`, `tests/test_converse_links.py`, `tests/test_routing_l4_converse.py`, `tests/test_converse_settings.py`, `tests/test_cli_conv*.py` (CONV C/H/R/S, DEV-CLI), `tests/test_converse_tnb_import.py`, `tests/test_cfg_converse.py`; TCP: `tests/test_converse_tcp.py` (127.0.0.1 only) |
+| Tests | `tests/test_converse_hosts.py`, `tests/test_converse_links.py`, `tests/test_routing_l4_converse.py`, `tests/test_converse_settings.py`, `tests/test_cli_conv*.py` (CONV C/H/R/S, DEV-CLI), `tests/test_converse_tnb_import.py`, `tests/test_cfg_converse.py`, `tests/test_converse_guard.py` (guard), `tests/test_converse_hardening.py`, `tests/test_proto_converse_host.py` (host protocol); TCP: `tests/test_converse_tcp.py` (127.0.0.1 only) |
 
 ## Kurzfassung (Deutsch)
 
@@ -72,6 +72,20 @@ MD1NOD -> MD2NOD   own inventory
   the partner node; then the same procedure from `convers` on. Without the NET/ROM service: state "NET/ROM not
   available", no call.
 - A second connection of the same partner replaces the old one (`link reorg`).
+- HOST again on an established incoming link (`_h_host_again`): the partner restarted and its new SABM reset our
+  old session. The old state of the partner ends (its users leave, its destinations go) and the handshake runs
+  again on the same connection (our HOST answer and the dump). A HOST within `HOST_AGAIN_MIN` = 30 s after the
+  handshake is a duplicate and ignored; a HOST without a name changes nothing.
+- Protection (`converse/guard.py`, PRIO 56 S3): every host line in and out passes `Guard.check` before the
+  engine handles it or it goes out (`hostcmds._guard_ok`). Dropped lines are counted, the link stays:
+  - rates per origin host, per user and per channel for `cmsg`, `umsg`, `invi`, `away`, `topi` (defaults 150, 40,
+    100 lines per 10 s; `guard_defaults`, ranges `GUARD_RANGES` in `cfg/converse_cfg.py`, 0 = off);
+  - sysop bans (stored in converse cfg `guard`, at most 500): `host` (lines with that origin dropped, its
+    destination not passed on), `call` (muted in the network, no login here), `channel` (cut off from the host
+    network); each with reason and end time;
+  - filters (at most 100): `word`, `regex` (risky patterns refused, searches 1024 characters), `len`, `ctrl`; per
+    direction `from_net` / `to_net` / `both` / `all`; action `drop` or `count`;
+  - drop record: ring of 500 entries with time, link, origin, user, command and reason, never the text.
 - End: disconnect; the other side signs off the users behind the link and sets the destinations behind it to
   rtt 0.
 
@@ -112,7 +126,7 @@ Config `POPT_CFG['converse']`, limits in `host_limits`.
 
 | Case | Value | Key / constant |
 |---|---|---|
-| wait for the `convers` acknowledgement or for HOST | 60 s (10..600) | `host_limits.host_timeout` (`hostcmds.HOST_LIMITS`) |
+| wait for the `convers` acknowledgement or for HOST | 60 s (10..600) | `host_limits.host_timeout` (`HOST_LIMITS` in `cfg/converse_const.py`, re-exported by `hostcmds`) |
 | first retry after losing a link that was up | 9 s | `WAIT_FIRST` |
 | further retries | 150 s, then doubled, at most 3 h | `WAIT_MAX` (`PermLinks.due`) |
 | lock after a loop (`loop detect`) | 1 h | `WAIT_LOCKED` |
@@ -122,6 +136,11 @@ Config `POPT_CFG['converse']`, limits in `host_limits`.
 | lines per link | 200 per 10 s, more dropped | `link_rate_lines`, `link_rate_window` |
 | output queue per link | 128 KiB, more: link disconnected | `link_queue` |
 | limits | 10 links, 500 remote users, 200 destinations | `links_max`, `remote_users_max`, `dests_max` |
+| share of one link | with other links up, one link fills at most 3/4 of `remote_users_max` and `dests_max` | `LINK_SHARE` |
+| state dump to a new neighbour | 1 MiB, more cut (counted); sent in pieces of `link_queue` / 4 while the transport has room | `dump_max`, `DUMP_PARTS` |
+| channels of one remote user | 64, more joins dropped (counted) | `chan_per_remote` |
+| channel memberships of the remote users of one link | 8000, more dropped | `remote_members_link` |
+| retry after a stale host session of the partner (first try only) | 5 s instead of the doubled wait | `STALE_RETRY` (`permlinks.retry_soon`) |
 
 Disconnect reasons (in `/links`, CONV C, log): `timeout`, `loop detect`, `wrong host: <name>`,
 `host in use: <name>`, `link reorg`, `me<>peer broken`, `link killed`, `NET/ROM not available`, `no route`.
@@ -246,15 +265,16 @@ Per partner as in section 4 (`idle` → `connecting` → `up`, plus `off`, `held
 - **Radio border:** lines of a TCP link do not go to radio links (AX.25, NET/ROM) nor to users on radio ports
   (radio = every port except TELNET, TNC2-EMU and INTERN). Covered: text, `/msg`, join/quit, topic, away and the
   link end. Per partner "may go to radio" (off by default) lifts this, for backbone nodes with licensed users;
-  without it the tab asks once and then names the partner in its warning line. Known gap until the filter stage:
-  displayed state (topic on entering, `/who`).
+  without it the tab asks once and then names the partner in its warning line. Known gap: displayed state (topic
+  on entering, `/who`).
+- Filters per direction to and from internet links, rates and bans: built in `converse/guard.py` (section 3).
 
 ### A.7 Versions
 
 - The host protocol and REV are unchanged; S1/S2 add a transport only.
 - New config keys: `tcp_listen`, `tcp_bind`, `tcp_listen_port`, per partner `addr`, `tcp_port`, `fallback`,
   `to_radio`. Missing in older configs, then the defaults apply (off).
-- Planned stages: filters (also for the displayed state), permanent channels, topic protection, MOTD, user clients
+- Built: filters, rates and bans (`converse/guard.py`, PRIO 56 S3). Planned stages: filters for the displayed state, permanent channels, topic protection, MOTD, user clients
   with password, Telegram.
 
 ### A.8 Compatibility

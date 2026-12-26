@@ -5,9 +5,9 @@
 | Status | **experimental – NOT ACTIVE: MQTT is not loaded in PoPT; this document describes the planned v1 framework; the security rules are a precondition for any later integration.** Draft, reviewed by DEV-Plan-Headless (PLAN-HEADLESS>DOKU-4); content DEV-Plan-Headless (PLAN-HEADLESS>DOKU-3) and DEV-Security (SECURITY>DOKU-6), text DEV-Doku |
 | Version | 1 (planned, field `"v": 1` in the status JSON) – document 2026-12-21 (base ai-dev 441212b4, 2.127.42) |
 | Owner | DEV-Plan-Headless |
-| Code | `mqtt_client/` (v1 client class, name fixed when it is built); today only the v0 prototype `mqtt_client/popt_mqtt_client.py`, `mqtt_client/mqtt_devices.py` – not integrated; rights path `mqtt` in `core/rights/identity.py` (planned) |
+| Code | `mqtt_client/` (v1 client class, name fixed when it is built); today only the v0 prototype `mqtt_client/popt_mqtt_client.py`, `mqtt_client/mqtt_devices.py` – not integrated; rights path `mqtt` exists in `core/rights/identity.py` (`PATHS`). Automation side built: trigger type `mqtt` with `topic` (`automation/rules.py` `EVENT_TRIGGERS`, `automation/rule_api.py`), action `mqtt_publish` in `LOCAL_ACTIONS` (no publisher yet), plan brake caller `mqtt:<name>` (`schedule/plan_brake.py`) |
 | Layer | MQTT 3.1.1 over TCP (IP network only, never over radio), TLS allowed |
-| Tests | none yet (to be written with v1) |
+| Tests | client: none yet (to be written with v1); automation side: `tests/test_automation_mqtt_radio_local.py` (radio actions of an MQTT rule only with `mqtt_radio_ok`, switched on only locally) |
 
 ## Kurzfassung (Deutsch)
 
@@ -137,8 +137,12 @@ PoPT -> Broker   PUBLISH <p>/availability "offline"; DISCONNECT     ; orderly en
 - Checks for an incoming command: retain flag, size (before parsing), name in allow list, schema, and for class
   "switch" time window, sequence number and signature (section 5).
 
-Hand-over to the automation: `engine.fire('mqtt', name, auth='plain'|'sig', by='mqtt:<name>')`. Rules cannot be
-created or changed over MQTT. Radio actions triggered over MQTT are subject to the remote lower limit of 60 s.
+Hand-over to the automation: `engine.fire('mqtt', name, auth='plain'|'sig', by='mqtt:<name>')`. The existing
+`fire(kind, key)` (`automation/rules.py`) takes no `auth` or `by`: v1 must extend it. Built already: a rule with
+trigger `mqtt` matches on its `topic`; it may send on air only with `mqtt_radio_ok`, which only the local rule
+editor switches on; the plan brake knows the caller `mqtt:<name>` (`schedule/plan_brake.py`). The action
+`mqtt_publish` is accepted in a rule (`LOCAL_ACTIONS`), but nothing publishes it yet (built, not connected). Rules
+cannot be created or changed over MQTT. Radio actions triggered over MQTT are subject to the remote lower limit of 60 s.
 
 ## 4. States
 
