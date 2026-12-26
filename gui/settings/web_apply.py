@@ -14,6 +14,12 @@ AREA = 'web'                    # config area of set_web_cfg (cfg.set answers pe
 _WAITERS = '_web_apply_waiters'
 
 
+def _names_web(what) -> bool:
+    """ a failed job of the save names the area web: alone ('web') or in one cfg.set_many ('web+stat_cfgs',
+    cfg/cfg_mirror.CfgTransaction._send; refused, error or timeout - all keyed the same way) """
+    return AREA in str(what).split('+')
+
+
 def apply_after_save(tx, owner, shown):
     """ in a save transaction that wrote the section web: once the core answered, web.apply - only if the area
     web was taken over; then shown(applied: bool) of every page of this transaction """
@@ -29,7 +35,7 @@ def apply_after_save(tx, owner, shown):
             fn(applied)
 
     def saved(failed):
-        if any(what == AREA for what, _error in failed or ()):
+        if any(_names_web(what) for what, _error in failed or ()):
             show_all(False)             # not stored: nothing to restart (the settings window says what failed)
             return
         from gui.settings.cfg_write import cfg_tx

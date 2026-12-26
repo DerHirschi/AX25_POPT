@@ -330,6 +330,15 @@ class TestApplyAfterSave(unittest.TestCase):
         self.assertEqual(self.after.sent, [])
         self.assertEqual(self.shown, [False])
 
+    def test_refused_set_many_with_web_restarts_nothing(self):
+        """ SECURITY KANN: several areas in one save go as one cfg.set_many, its failure names them all """
+        for what in ('stat_cfgs+web', 'web+stat_cfgs+digi', 'web'):
+            save, shown = _Tx(), []
+            self.wa.apply_after_save(save, None, shown.append)
+            self.answer(save, [(what, 'timeout')])
+            self.assertEqual(shown, [False], what)
+        self.assertEqual(self.after.sent, [])
+
     def test_stored_section_applies_once_for_both_pages(self):
         self.wa.apply_after_save(self.save, None, self.shown.append)
         self.wa.apply_after_save(self.save, None, self.shown.append)
