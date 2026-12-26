@@ -17,6 +17,24 @@ from fnc.str_fnc import get_timedelta_CLIstr, get_timedelta_str_fm_sec
 MH_PATTERN = re.compile(r'^[A-Z0-9-]{1,10}\*?$')
 
 
+def compact_rows(rows, right=(), gap=1, names=None) -> list:
+    """ Lines of a list on the air (bytes on radio, user 2026-12-26): each column as wide as its widest value in
+    this output, `right` columns right-aligned, `gap` blanks between columns, no blank at the end of a line.
+    names: a header line first ('-' filled, each name over its column; the columns are at least that wide). """
+    rows = [[str(cell) for cell in row] for row in rows]
+    count = max([len(row) for row in rows] + [len(names or ())])
+    widths = [max([len(row[i]) for row in rows if i < len(row)] + ([len(names[i])] if names and i < len(names) else [])
+                  + [0]) for i in range(count)]
+    out = []
+    if names:
+        head = [n.rjust(widths[i], '-') if i in right else n.ljust(widths[i], '-') for i, n in enumerate(names)]
+        out.append('-' + ('-' * gap).join(head))
+    for row in rows:
+        cells = [cell.rjust(widths[i]) if i in right else cell.ljust(widths[i]) for i, cell in enumerate(row)]
+        out.append(' ' + (' ' * gap).join(cells).rstrip(' ') if names else (' ' * gap).join(cells).rstrip(' '))
+    return out
+
+
 def mh_filter_args(words):
     """ raw CLI words (bytes/str) -> (numbers, pattern, long) or None for an invalid word.
         numbers: the digit words in their order (old rule); pattern: '' or the call filter; long: '+' given """
@@ -113,8 +131,7 @@ class CliCmdMyHeard(CliModulBase):
         sort_list = self._mh.get_sort_mh_entry('last', False)
         if not sort_list:
             return f'\r # {self._getTabStr_CLI("cli_no_data")}\r'
-        out = ''
-        c = 0
+        cells = []
         max_c = 0
 
         for call in list(sort_list.keys()):
@@ -122,19 +139,19 @@ class CliCmdMyHeard(CliModulBase):
                 max_c += 1
                 if max_c > max_ent:
                     break
-                time_delta_str = get_timedelta_CLIstr(sort_list[call].last_seen)
                 call_str = sort_list[call].own_call
                 if sort_list[call].route:
                     call_str += '*'
-                out += f'{time_delta_str} P:{sort_list[call].port_id:2} {call_str:10}'.ljust(27, " ")
-
-                c += 1
-                if c == 2:  # Breite
-                    c = 0
-                    out += '\r'
-        if not out:
+                cells.append((get_timedelta_CLIstr(sort_list[call].last_seen, r_just=False),
+                              f'P{sort_list[call].port_id}', call_str))
+        if not cells:
             return f'\r # {self._getTabStr_CLI("cli_no_data")}\r'
-        return '\r' + out
+        # two entries per line, columns as wide as this output needs (bytes on radio, user 2026-12-26)
+        lines = compact_rows(cells, right={0, 1})
+        width = max(map(len, lines))
+        pairs = [lines[i].ljust(width) + '   ' + lines[i + 1] if i + 1 < len(lines) else lines[i]
+                 for i in range(0, len(lines), 2)]
+        return '\r' + ''.join(line.rstrip(' ') + '\r' for line in pairs)
 
     # ==============================
     # LMH
@@ -172,20 +189,15 @@ class CliCmdMyHeard(CliModulBase):
         sort_list = self._mh.get_sort_mh_entry('last', False)
         if not sort_list:
             return f'\r # {self._getTabStr_CLI("cli_no_data")}\r'
-        out = ''
+        rows = []
         max_c = 0
-        """
-        tp = 0
-        tb = 0
-        rj = 0
-        """
 
         for call in list(sort_list.keys()):
             if (port_id == -1 or port_id == sort_list[call].port_id) and mh_match(pattern, sort_list[call].own_call):
                 max_c += 1
                 if max_c > max_ent:
                     break
-                time_delta_str = get_timedelta_CLIstr(sort_list[call].last_seen)
+                time_delta_str = get_timedelta_CLIstr(sort_list[call].last_seen, r_just=False)
                 via = sort_list[call].route
                 if via:
                     via = via[-1]
@@ -200,13 +212,13 @@ class CliCmdMyHeard(CliModulBase):
                     dis = fmt_distance(userdb_ent.Distance)
                     typ = userdb_ent.TYP
 
-                out += (f' {time_delta_str:9}{str(sort_list[call].port_id).ljust(5)}{sort_list[call].own_call:10}'
-                        f'{via:10}{loc:9}{dis:10}{typ:7}{sort_list[call].pac_n}')
-
-                out += '\r'
-        if not out:
+                rows.append((time_delta_str, sort_list[call].port_id, sort_list[call].own_call, via, loc, dis, typ,
+                             sort_list[call].pac_n))
+        if not rows:
             return f'\r # {self._getTabStr_CLI("cli_no_data")}\r'
-        return "\r-----Time-Port-Call------via-------LOC------Dist------Type---Packets\r" + out
+        lines = compact_rows(rows, right={0, 7},
+                             names=('Time', 'Port', 'Call', 'via', 'LOC', 'Dist', 'Type', 'Packets'))
+        return '\r' + ''.join(line + '\r' for line in lines)
 
     # ==============================
     # CHIST
@@ -295,9 +307,7 @@ class CliCmdMyHeard(CliModulBase):
         if not ent:
             return f'\r # {self._getTabStr_CLI("cli_no_data")}\r'
         max_c = 0
-        out = '\r'
-        # out += '\r                       < AXIP - Clients >\r\r'
-        out += '-Call------IP:Port---------------------------Last------------\r'
+        rows = []
         for k in ent.keys():
             if ent[k].own_call not in dbl_ent:
                 dbl_ent.append(ent[k].own_call)
@@ -306,12 +316,10 @@ class CliCmdMyHeard(CliModulBase):
                     max_c += 1
                     if max_c > max_ent:
                         break
-                    out += ' {:9} {:33} {:8}\r'.format(
-                        ent[k].own_call,
-                        axip_add[0] + ':' + str(axip_add[1]),
-                        get_timedelta_CLIstr(ent[k].last_seen, r_just=False)
-                    )
-        return out
+                    rows.append((ent[k].own_call, axip_add[0] + ':' + str(axip_add[1]),
+                                 get_timedelta_CLIstr(ent[k].last_seen, r_just=False)))
+        lines = compact_rows(rows, right={2}, names=('Call', 'IP:Port', 'Last'))
+        return '\r' + ''.join(line + '\r' for line in lines)
 
     # ==============================
     # DXLIST
@@ -369,8 +377,7 @@ class CliCmdMyHeard(CliModulBase):
 
         if not alarm_his:
             return f'\r # {self._getTabStr_CLI("cli_no_data")}\r'
-        out = '\r'
-        out += "-----Time-Port---Call------via-------LOC------Dist------Type---Reason---\r"
+        rows = []
         max_c = 0
         key_list = list(alarm_his.keys())
         key_list.sort(reverse=True)
@@ -381,7 +388,7 @@ class CliCmdMyHeard(CliModulBase):
             ent = alarm_his.get(k,{})
 
             td_ent = ent.get('ts', None)
-            time_delta_str = get_timedelta_CLIstr(td_ent) if td_ent is not None else 'n.a.'
+            time_delta_str = get_timedelta_CLIstr(td_ent, r_just=False) if td_ent is not None else 'n.a.'
 
             via     = ent.get('via', '')
             loc     = ent.get('loc', '')
@@ -392,9 +399,10 @@ class CliCmdMyHeard(CliModulBase):
 
             reason  = self._dx_reason(ent)
 
-            out += f' {time_delta_str} {port:6} {call:10}{via:10}{loc:9}{dis:10}{typ:7}{reason}\r'
+            rows.append((time_delta_str, port, call, via, loc, dis, typ, reason))
 
-        return out
+        lines = compact_rows(rows, right={0}, names=('Time', 'Port', 'Call', 'via', 'LOC', 'Dist', 'Type', 'Reason'))
+        return '\r' + ''.join(line + '\r' for line in lines)
 
     # ==============================
     # ATR

@@ -94,7 +94,7 @@ class TestMhFilter(unittest.TestCase):
 
     def test_exact_with_ssid(self):
         out = self.run_cmd('cmd_mh', 'md2aaa')
-        self.assertIn('MD2AAA ', out)
+        self.assertRegex(out, r'MD2AAA(\s|$)')         # R66: no blank at the end of a line any more
         self.assertNotIn('MD2AAA-7', out)
         self.assertIn('MD2AAA-7', self.run_cmd('cmd_mh', 'MD2AAA-7'))
 
@@ -102,7 +102,7 @@ class TestMhFilter(unittest.TestCase):
         out = self.run_cmd('cmd_mh', '1 MD2*')          # port 1 and the filter, any order
         self.assertIn('MD2BBB-1', out)
         self.assertNotIn('MD3CCC', out)
-        self.assertNotIn('MD2AAA ', out)
+        self.assertNotRegex(out, r'MD2AAA(\s|$)')
         self.assertEqual(self.run_cmd('cmd_mh', 'MD2* 1'), out)
         out = self.run_cmd('cmd_mh', '1')                # as before
         self.assertIn('MD3CCC', out)
