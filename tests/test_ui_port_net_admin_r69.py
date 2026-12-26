@@ -466,6 +466,18 @@ class TestNotices(Base):
                          ['remote_admin_grant', 'remote_security_cfg', 'remote_own_unban'])
         self.assertIn('MD5OPR', self.notices()[0].kwargs['text'])
 
+    def test_own_address_forms(self):
+        hit = net_admin.own_address_hit
+        self.assertTrue(hit('2001:db8::7', '2001:0db8:0000:0000:0000:0000:0000:0007'))
+        self.assertTrue(hit('::ffff:198.51.100.7', '198.51.100.7'))
+        self.assertTrue(hit('198.51.100.0/24', '198.51.100.7'))
+        self.assertTrue(hit('[2001:db8::7]', '2001:db8::7'))
+        self.assertFalse(hit('203.0.113.9', '198.51.100.7'))
+        self.assertFalse(hit('203.0.113.0/24', '198.51.100.7'))
+        self.assertFalse(hit('MD6BAD', '198.51.100.7'))
+        self.assertFalse(hit('198.51.100.7', ''))
+        self.assertTrue(hit('198.51.100.0/99', '198.51.100.7'))                 # a broken net: in doubt yes
+
     def test_lost_notice_never_raises(self):
         self.sec.notice.side_effect = RuntimeError('down')
         name = self.cmd('core.restart')

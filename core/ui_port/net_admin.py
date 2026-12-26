@@ -389,6 +389,33 @@ def step_up_need(entry, args=None, rec=None) -> str:
         return 'always'
 
 
+def _ip(text):
+    import ipaddress
+    addr = ipaddress.ip_address(str(text).strip().strip('[]'))
+    mapped = getattr(addr, 'ipv4_mapped', None)
+    return mapped or addr
+
+
+def own_address_hit(target, peer) -> bool:
+    """ CORE-72 KANN: target (an address or a net) covers the login's peer - both normalized (IPv6 short/long,
+    ::ffff:); a target that is no address: its text against the peer's; any error: True (the notice comes) """
+    import ipaddress
+    if not peer:
+        return False
+    try:
+        mine = _ip(peer)
+        text = str(target or '').strip()
+        if '/' in text:
+            net = ipaddress.ip_network(text, strict=False)
+            return net.version == mine.version and mine in net
+        try:
+            return _ip(text) == mine
+        except ValueError:
+            return text.lower() == str(peer).strip().lower()     # a call or a name: no address of this login
+    except Exception:       # noqa: BLE001  in doubt the notice (Security KANN)
+        return True
+
+
 _lock = threading.Lock()
 _remote_system_said = collections.OrderedDict()     # login ids that got their first REMOTE_SYSTEM notice
 SAID_MAX = 1024
@@ -412,9 +439,9 @@ def after_dispatch(entry, args, rec):
             ends = _cfg_endpoints(name, dict(args or {}))
             if ends:                                    # a network endpoint of this computer (CORE-72 (b))
                 kind, target = 'remote_endpoint', safe_text(','.join(ends), 80)
-        if not kind and name == 'security.unban' and str((args or {}).get('target', '')) == str(
-                getattr(rec, 'peer', '') or '\x00'):
-            kind = 'remote_own_unban'                   # the login's own address unbanned
+        if not kind and name == 'security.unban' and own_address_hit((args or {}).get('target'),
+                                                                     getattr(rec, 'peer', '')):
+            kind = 'remote_own_unban'                   # the login's own address (or its net) unbanned
         if kind:
             what = f' ({target})' if target else ''
             get_security().notice('gui', kind, text=f'Remote GUI: {name}{what} by {account} from the network',
