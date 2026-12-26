@@ -165,15 +165,21 @@ class TestSecurityCore56(unittest.TestCase):
 class TestSecurityCore58(unittest.TestCase):
     def test_many_losses_with_a_full_choice_table_are_fast(self):
         import time as _t
+        for mode in ('active', 'observe'):          # route_lost runs in observe too (counters of 6.2)
+            with self.subTest(mode=mode):
+                self._many_losses(mode)
+
+    def _many_losses(self, mode):
+        import time as _t
         s = st.Stability()
-        s.configure(dict(mode='active'))
+        s.configure(dict(mode=mode))
         db = mock.Mock(peers=[])
         peer = Peer(dict(call='MD2NBA', port_id=0))
         s._cur = {f'MD{i % 9}D{i:04d}': {1: 'MD2NBA'} for i in range(20000)}
         t0 = _t.perf_counter()
         for i in range(2000):
             s.route_lost(db, peer, f'MD{i % 9}D{i:04d}')
-        self.assertLess(_t.perf_counter() - t0, 1.0)
+        self.assertLess(_t.perf_counter() - t0, 0.05)    # coordination: < 50 ms (host ~10 ms)
         self.assertEqual(len(s._cur), 18000)
 
 
