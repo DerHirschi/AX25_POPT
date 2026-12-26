@@ -13,5 +13,11 @@ Citace při odpovědi: vložit citaci zap/vyp, vynechat starší citace
 zap/vyp, nejvýše tolik řádků (šířka pásma na rádiu).
 Uložit zapíše obojí najednou. Pokud mezitím někdo nastavení změnil
 jinde, nic se nepřepíše: otevřete okno znovu.
-V okně psaní nabídka "Podpis: <název>" vymění podpis pod "-- "; nikdy
-nevznikne druhý.
+V okně psaní podpis není v textu: zobrazuje se šedě pod textem (pod
+"-- ", před patičkou zprávy) a připojí se až při odeslání, nikdy dvakrát.
+Text 7PLUS jde bez podpisu.
+Nabídka "Podpis: <název>" ho vybere pro tuto zprávu, "(žádný)" ho
+vynechá. Koncepty a šablony se ukládají bez podpisu, volba pro ně zůstane.
+Starší koncept s podpisem v textu ho odevzdá.
+Odesílatel je vlastní značka, ne značka schránky: nejprve ta s vlastním
+podpisem, jinak naposledy použitý odesílatel.

@@ -14,5 +14,11 @@ an/aus, höchstens so viele Zeilen (Bandbreite auf Funk).
 Speichern schreibt beides zusammen. Hat jemand die Einstellungen in der
 Zwischenzeit woanders geändert, wird nichts überschrieben: Fenster neu
 öffnen.
-Im Schreibfenster tauscht das Menü "Signatur: <Name>" die Signatur unter
-"-- " aus; es entsteht nie eine zweite.
+Im Schreibfenster steht die Signatur nicht im Text: Sie wird grau unter
+dem Text gezeigt (unter "-- ", vor der Fußzeile der Mail) und erst beim
+Senden angefügt, nie doppelt. Ein 7PLUS-Text geht ohne Signatur.
+Das Menü "Signatur: <Name>" wählt sie für diese Mail, "(keine)" lässt sie
+weg. Entwürfe und Vorlagen werden ohne Signatur gespeichert, die Wahl dazu
+bleibt erhalten. Ein älterer Entwurf mit Signatur im Text gibt sie ab.
+Absender ist ein eigenes Rufzeichen, nicht das der Box: zuerst eines mit
+eigener Signatur, sonst der zuletzt benutzte Absender.

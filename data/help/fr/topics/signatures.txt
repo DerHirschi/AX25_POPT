@@ -14,5 +14,13 @@ Citation en réponse : insérer la citation oui/non, omettre les anciennes
 citations oui/non, lignes au plus (bande passante radio).
 Enregistrer écrit les deux ensemble. Si quelqu'un a modifié les réglages
 ailleurs entre-temps, rien n'est écrasé : rouvrez la fenêtre.
-Dans la fenêtre de rédaction, le menu "Signature : <nom>" remplace la
-signature sous "-- " ; il n'y en a jamais une deuxième.
+Dans la fenêtre de rédaction, la signature n'est pas dans le texte :
+elle est affichée en gris sous le texte (sous "-- ", avant le pied du
+message) et ajoutée seulement à l'envoi, jamais deux fois. Un texte 7PLUS
+part sans signature.
+Le menu "Signature : <nom>" la choisit pour ce message, "(aucune)" la
+retire. Brouillons et modèles sont enregistrés sans signature, le choix
+fait pour eux est conservé. Un ancien brouillon avec la signature dans son
+texte la rend.
+L'expéditeur est un indicatif propre, pas celui de la boîte : d'abord un
+indicatif avec sa propre signature, sinon le dernier expéditeur utilisé.

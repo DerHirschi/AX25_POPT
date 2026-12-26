@@ -13,5 +13,11 @@ Cytat przy odpowiedzi: wstaw cytat wł/wył, pomiń starsze cytaty wł/wył,
 najwyżej tyle wierszy (pasmo w eterze).
 Zapisz zapisuje oba razem. Jeśli ktoś w międzyczasie zmienił ustawienia
 gdzie indziej, nic nie zostaje nadpisane: otwórz okno ponownie.
-W oknie pisania menu "Podpis: <nazwa>" wymienia podpis pod "-- "; nigdy
-nie powstaje drugi.
+W oknie pisania podpisu nie ma w tekście: jest pokazywany na szaro pod
+tekstem (pod "-- ", przed stopką wiadomości) i dołączany dopiero przy
+wysyłaniu, nigdy dwa razy. Tekst 7PLUS idzie bez podpisu.
+Menu "Podpis: <nazwa>" wybiera go dla tej wiadomości, "(brak)" go pomija.
+Szkice i szablony zapisywane są bez podpisu, wybór dla nich zostaje
+zachowany. Starszy szkic z podpisem w tekście go oddaje.
+Nadawcą jest własny znak, nie znak skrzynki: najpierw ten z własnym
+podpisem, w przeciwnym razie ostatnio użyty nadawca.

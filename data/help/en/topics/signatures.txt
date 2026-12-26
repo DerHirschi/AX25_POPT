@@ -13,5 +13,11 @@ Quote when replying: insert quote on/off, leave out older quotes on/off,
 lines at most (bandwidth on air).
 Save writes both together. If someone changed the settings elsewhere
 meanwhile, nothing is overwritten: open the window again.
-In the compose window the menu "Signature: <name>" swaps the signature
-below "-- "; there is never a second one.
+In the compose window the signature is not in the text: it is shown grey
+below the text (below "-- ", before the mail footer) and added only when
+sending, never twice. A 7PLUS text goes without a signature.
+The menu "Signature: <name>" chooses it for this mail, "(none)" leaves it
+out. Drafts and templates are saved without the signature, the choice for
+them is kept. An older draft with the signature in its text gives it up.
+The sender is an own call, not the one of the box: first one with its own
+signature, else the sender used last.
