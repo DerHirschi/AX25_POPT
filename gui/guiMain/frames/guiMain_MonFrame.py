@@ -1,13 +1,17 @@
 from datetime import datetime
+import logging
 import tkinter as tk
 from tkinter import ttk
 
+from cfg.log_helpers import log_throttled
+from cfg.logger_config import logger
 from cfg.constant import MON_SYS_MSG_CLR_BG, MON_SYS_MSG_CLR_FG, PARAM_MAX_MON_LEN, POPT_BANNER, VER
 from cfg.popt_config import POPT_CFG
 from gui.gui_classes.guiCL_autoscroll import AutoScroll
 from gui.gui_classes.autoscroll_model import count_lines
 from gui.guiMain.mon_color_model import CATEGORIES, tag_name
-from gui.guiMain.mon_format import mon_conf_from, format_batch, port_tag_options, aprs_symbol_key
+from gui.guiMain.mon_format import mon_conf_from, format_batch, port_tag_options, aprs_symbol_key, \
+    PACSAT_TAG, pacsat_call_of
 from gui.guiMain.frames.guiMain_MonFilterHost import FloatFilterHost
 from fnc.str_fnc import get_strTab
 from gui.guiMain.frames import text_font
@@ -24,6 +28,21 @@ def _mon_conf_of(frame) -> dict:
                          hex_out=frame._mon_dec_hex_var.get(),
                          decoding=frame._setting_mon_encoding.get(),
                          own_loc=mirror_of(frame._gui_root).get_guiCFG_locator())
+
+
+def open_pacsat_line(gui_root, call: str):
+    """ N182 point 3 (B-0569): the FT manager on its PACSAT tab, the entry of this source call marked (DEV-FileTransfer
+        gui.ft.guiFT_Manager.open_pacsat). Without that tab (an FT manager before it) nothing, logged """
+    try:
+        from gui.ft.guiFT_Manager import open_pacsat
+    except ImportError:
+        log_throttled(logger, logging.INFO, 'mon_pacsat_open',
+                      'Monitor: PACSAT line - the FT manager has no PACSAT tab')
+        return None
+    win = open_pacsat(gui_root, entry=call)
+    if win is None:
+        log_throttled(logger, logging.INFO, 'mon_pacsat_open', 'Monitor: PACSAT line - the FT manager did not open')
+    return win
 
 
 def insert_aprs_symbols(mon, mon_batch, symbol_at, end_idx):
@@ -134,6 +153,18 @@ class MonitorFrame(ttk.Frame):
             mon_scrollbar.set(first, last)
             self._scroller.on_yview(first, last)
         self.mon_txt.config(yscrollcommand=yscroll)
+        # N182 point 3 (B-0569): a double click on a PACSAT line opens the FT manager on its PACSAT tab
+        self.mon_txt.bind('<Double-Button-1>', self._on_double_click, add='+')
+
+    def _on_double_click(self, event):
+        try:
+            call = pacsat_call_of(self.mon_txt.tag_names(self.mon_txt.index(f'@{event.x},{event.y}')))
+        except tk.TclError:
+            return None
+        if not call:
+            return None             # any other line: the usual word selection
+        open_pacsat_line(self._gui_root, call)
+        return 'break'
 
     def set_tags(self):
         self.mon_txt.configure(state="normal")
@@ -231,7 +262,7 @@ class MonitorFrame(ttk.Frame):
         end_idx = self.mon_txt.index('end-1c')  # Cache Index
         # PRIO 65 D4: text and tags Tk-free (gui/guiMain/mon_format.py), shared with the station monitor
         symbol_at = []
-        full_text, spans = format_batch(mon_batch, _mon_conf_of(self), colors, symbol_at)
+        full_text, spans = format_batch(mon_batch, _mon_conf_of(self), colors, symbol_at, pacsat=True)
         tags_to_add = [(tag, f"{end_idx} + {start}c", f"{end_idx} + {end}c") for tag, start, end in spans]
 
         # Batch-Insert
@@ -242,7 +273,7 @@ class MonitorFrame(ttk.Frame):
             if tag not in mon_txt_tags and new_port_tag(self, tag):
                 mon_txt_tags.add(f"tx{tag[2:]}")
                 mon_txt_tags.add(f"rx{tag[2:]}")
-            if tag in mon_txt_tags:
+            if tag in mon_txt_tags or tag.startswith(PACSAT_TAG):      # PACSAT marks need no colour
                 self.mon_txt.tag_add(tag, start, end)
         insert_aprs_symbols(self, mon_batch, symbol_at, end_idx)
 
