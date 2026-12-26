@@ -458,7 +458,8 @@ def _rights_manager(core):
 def _access(core, call):
     """ what the rights tab shows for call: inherited (level, custom or None, from_base: the base call has own
         rights), auth_password (the SYS login password, shown to the sysop as before), prp_set (N169: a PRP
-        password is stored - only as a hash, never sent), telnet state,
+        password is stored - only as a hash, never sent), prp_same_sys (R68: it is the SYS password, a bool),
+        telnet state,
         System-Web state (with remote_locked), mail state {access, pw_set, pw_date} (never a hash) """
     from UserDB.mail_access import mail_state
     from UserDB.rights_manager import inherited_rights, get_gui_access
@@ -473,6 +474,7 @@ def _access(core, call):
                                                                                              None))),
                 auth_password=str(rights.get_auth_password(call) or ''),
                 prp_set=bool(rights.has_prp_password(call)),
+                prp_same_sys=bool(getattr(rights, 'prp_same_as_sys', lambda _c: False)(call)),     # R68: bool only
                 telnet=_plain_value(telnet), sysweb=_sysweb_state(get_gui_access(call, udb)),
                 mail=mail_state(udb, call))
 

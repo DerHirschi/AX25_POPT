@@ -1019,6 +1019,7 @@ class PRPRightsManager:
         replaced = self._clear_ssid_field(call_str, PRP_SECRET_FIELD) or replaced
         # a replaced secret revokes the old one: at once (SECURITY>USERDB-21); a first one: background
         _save_change(self._user_db, revoke=replaced)
+        self._note_revoked(call_str, False)
         logger.info(f"PoPT Rights: PRP password of {call_str} set")
         _audit_password('prp_pw_set', call_str, by)
         return ''
@@ -1028,8 +1029,26 @@ class PRPRightsManager:
         SECURITY>RECHTE-24). N169: the SYS password stays (clear_sys_login_password). Saved at once. """
         from UserDB.prp_secret import PRP_SECRET_FIELD
         if self._clear_field(call_str, PRP_SECRET_FIELD):
+            self._note_revoked(self._base_call(call_str), True)
             logger.info(f"PoPT Rights: PRP password of {call_str} removed")
             _audit_password('prp_pw_removed', self._base_call(call_str), by)
+
+    def _note_revoked(self, base: str, revoked: bool):
+        """ R68 (SECURITY>KOORDINATION-405 KANN): the user DB keeps the removed PRP passwords apart, so a downgrade
+        and upgrade never migrates one back from the SYS password; a user DB without that list: nothing """
+        note = getattr(self._user_db, 'note_prp_revoked', None)
+        if callable(note):
+            try:
+                note(base, revoked)
+            except Exception as ex:     # noqa: BLE001 - the password change itself is saved
+                logger.warning(f"PoPT Rights: list of removed PRP passwords not updated ({type(ex).__name__})")
+
+    def prp_same_as_sys(self, call_str: str) -> bool:
+        """ R68 (SECURITY>KOORDINATION-405 S6): the PRP password of the base call is its SYS password (left so by
+        the N169 migration, or set alike) - removing one leaves the other; the console and the rights tab say so
+        and offer to remove both. Never a password or hash out of here. """
+        from UserDB.prp_secret import same_as_sys
+        return same_as_sys(self._user_db.get_entry(self._base_call(call_str), add_new=False) or None)
 
     def has_prp_password(self, call_str: str) -> bool:
         """ a PRP secret on the base call or on any of its SSID entries (what clear_prp_password removes) """

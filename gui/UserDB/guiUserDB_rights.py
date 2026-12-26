@@ -36,6 +36,17 @@ def plan_pages(items: list, widths: dict, rows: int, page_width: int, gap: int =
     return pages
 
 
+def other_password_left(sys_clear: bool, prp_clear: bool, sys_left: bool, prp_left: bool, same: bool):
+    """ R68 (SECURITY>KOORDINATION-405 S6), Tk-free: what the rights tab says when one N169 password goes and the
+    other stays. -> None, ('ask', other) when both were the same password (remove both?), ('info', other) else;
+    other: 'PRP' or 'SYS', the one still set """
+    if sys_clear and not prp_clear and prp_left:
+        return ('ask' if same else 'info'), 'PRP'
+    if prp_clear and not sys_clear and sys_left:
+        return ('ask' if same else 'info'), 'SYS'
+    return None
+
+
 class GUI_PRP_Rights(ttk.Frame):
     """
     Tab für PRP-Rechte im UserDB-Notebook.
@@ -345,6 +356,7 @@ class GUI_PRP_Rights(ttk.Frame):
         self._loaded_pw = str(self._access.get('auth_password') or '')
         self._pw_var.set(self._loaded_pw)
         self._load_prp_state(bool(self._access.get('prp_set')))
+        self._prp_same_sys = bool(self._access.get('prp_same_sys'))     # R68: both the same (N169 migration)
 
         # Blocked
         self._blocked_var.set(getattr(self._current_entry, 'blocked', False))
@@ -357,6 +369,7 @@ class GUI_PRP_Rights(ttk.Frame):
         """ N169: the PRP password is a hash - the tab shows only set / not set and an empty field for a new one """
         self._prp_new_var.set('')
         self._prp_remove = False
+        self._prp_loaded_set = bool(is_set)
         self._prp_state_var.set(self._getTabStr('rights_prp_pw_set' if is_set else 'rights_prp_pw_unset'))
 
     def _mark_prp_remove(self):
@@ -373,6 +386,9 @@ class GUI_PRP_Rights(ttk.Frame):
         stored; 'remove' -> removed; else nothing. Refused -> nothing stored, said. """
         call = self._current_entry.call_str
         pw = self._pw_var.get()
+        new_prp = self._prp_new_var.get()
+        pw, prp_remove = GUI_PRP_Rights._check_other_password(self, pw, new_prp)
+        self._prp_remove = prp_remove
         if pw != getattr(self, '_loaded_pw', ''):
             def sys_done(ok, error):     # Fern-S2 order 7: userdb.sys_password_set ran in the core
                 if ok:
@@ -381,7 +397,6 @@ class GUI_PRP_Rights(ttk.Frame):
                     return
                 self._pw_refused('SYS', call, error)
             self._user_db_gui.user_db.call('sys_password_set', sys_done, call=call, password=pw)
-        new_prp = self._prp_new_var.get()
         if new_prp or self._prp_remove:
             def prp_done(ok, error):
                 if ok:
@@ -390,6 +405,31 @@ class GUI_PRP_Rights(ttk.Frame):
                     return
                 self._pw_refused('PRP', call, error)
             self._user_db_gui.user_db.call('prp_password_set', prp_done, call=call, password=new_prp)
+
+    def _check_other_password(self, pw: str, new_prp: str) -> tuple:
+        """ R68 (SECURITY>KOORDINATION-405 S6): removing one of the two N169 passwords leaves the other. Said; when
+        both are the same password (N169 migration), the sysop is asked whether to remove both. -> (pw, prp_remove)
+        as they are saved (a 'yes' empties the SYS field or marks the PRP one for removal) """
+        prp_remove = bool(getattr(self, '_prp_remove', False)) and not new_prp
+        what = other_password_left(sys_clear=not pw and bool(getattr(self, '_loaded_pw', '')),
+                                   prp_clear=prp_remove, sys_left=bool(pw),
+                                   prp_left=bool(getattr(self, '_prp_loaded_set', False)) and not new_prp,
+                                   same=bool(getattr(self, '_prp_same_sys', False)))
+        if what is None:
+            return pw, prp_remove
+        kind, other = what
+        title = self._getTabStr('rights_pw_title')
+        if kind == 'ask':
+            if messagebox.askyesno(title, self._getTabStr('rights_pw_both_ask').format(other), parent=self):
+                if other == 'PRP':
+                    prp_remove = True
+                    self._prp_new_var.set('')
+                else:
+                    pw = ''
+                    self._pw_var.set('')
+        else:
+            messagebox.showinfo(title, self._getTabStr('rights_pw_other_set').format(other), parent=self)
+        return pw, prp_remove
 
     def _pw_refused(self, what: str, call: str, error):
         logger.warning(f"Rights tab: {what} password of {call} not stored: {error}")

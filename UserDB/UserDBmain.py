@@ -43,6 +43,11 @@ HOLD_NEW_TTL = 24 * 3600         # a hold without release falls away after this 
 
 # Copy of UserDB.json as loaded at the last good start (report U1)
 CFG_user_db_json_bak = CFG_user_db_json + '.bak'
+# R68 (SECURITY>KOORDINATION-405 KANN): base calls whose PRP password was removed after N169. Outside the user DB
+# file: an older PoPT drops unknown entry fields on its save, so a mark in the entry would not survive a downgrade.
+# Never a password or hash; owner only like every file of the user DB (the name is secured by its prefix).
+CFG_prp_revoked_json = CFG_user_db_json + '.prp_revoked'
+REVOKED_MAX = 10000         # calls in the file (a user DB of this size is far beyond any station)
 # B-0481: the user DB holds the PRP password (plain text until O15) - its file and every copy only for the owner,
 # whatever the umask; files written before get it at load. Windows keeps its ACLs (chmod only sets read-only).
 SECRET_FILE_MODE = 0o600
@@ -305,6 +310,41 @@ def remove_stale_temp_files(path: str = None, now: float = None) -> int:
     return removed
 
 
+def load_prp_revoked() -> set:
+    """ the base calls of CFG_prp_revoked_json; an empty set without the file. Unreadable or broken: empty, with a
+    WARNING (the migration then works as before this list: a removed PRP password could come back - said) """
+    try:
+        with open(CFG_prp_revoked_json, 'r', encoding='utf-8') as inp:
+            data = json.load(inp)
+    except FileNotFoundError:
+        return set()
+    except (OSError, ValueError) as ex:
+        logger.warning(f"User-DB: {CFG_prp_revoked_json} not readable ({type(ex).__name__}): removed PRP passwords "
+                       f"are not known to the N169 migration")
+        return set()
+    calls = data.get('calls') if isinstance(data, dict) else None
+    if not isinstance(calls, list):
+        logger.warning(f"User-DB: {CFG_prp_revoked_json} has no list of calls, ignored")
+        return set()
+    return {c for c in calls if isinstance(c, str) and validate_ax25Call(c)}
+
+
+def store_prp_revoked(calls) -> bool:
+    """ writes the base calls (sorted, at most REVOKED_MAX); the file goes when the set is empty. False on error """
+    calls = sorted({str(c) for c in calls})[:REVOKED_MAX]
+    try:
+        if not calls:
+            if os.path.exists(CFG_prp_revoked_json):
+                os.remove(CFG_prp_revoked_json)
+            return True
+        text = json.dumps({'v': 1, 'calls': calls})
+        write_file_atomic(CFG_prp_revoked_json, lambda file: file.write(text), binary=False, mode=SECRET_FILE_MODE)
+        return True
+    except Exception as ex:     # noqa: BLE001 - the PRP change itself is saved; this list only guards a downgrade
+        logger.warning(f"User-DB: {CFG_prp_revoked_json} not written ({type(ex).__name__})")
+        return False
+
+
 def save_soon(user_db):
     """ user_db.save_data_soon() of a real UserDB; stand-ins without it (tests, fakes) save at once as before """
     if callable(getattr(type(user_db), 'save_data_soon', None)):
@@ -432,6 +472,7 @@ class UserDB:
         ]
         self.db = {}
         self._save_blocked = False      # True: the user DB file could not be read, never overwrite it
+        self._revoked_lock = threading.Lock()   # R68: CFG_prp_revoked_json (read, change, write)
         db_load = self._load_db_file()
 
         default_client = Client()
@@ -498,9 +539,18 @@ class UserDB:
             # SECURITY>RECHTE-32 KANN 1: no PRP login this session (fail closed) - say why
             logger.warning("User-DB: N169 migration skipped: user DB not saved (blocked), no PRP login until it is")
             return
-        from UserDB.prp_secret import migrate
+        from UserDB.prp_secret import base_of, migrate
+        revoked = load_prp_revoked()
+        kept_off = sorted(k for k in legacy if base_of(k) in revoked and k in self.db)
         with self._lock:
-            done = migrate(self.db, only=legacy)
+            done = migrate(self.db, only=legacy, revoked=revoked)
+        if kept_off:
+            # R68 (SECURITY>KOORDINATION-405 KANN): an older PoPT in between dropped prp_pw_sha256 - the PRP
+            # password removed since N169 stays removed, it never comes back from the SYS password
+            logger.warning(f"User-DB: N169 migration again (an older PoPT in between?): the PRP password of "
+                           f"{len(kept_off)} entr{'y' if len(kept_off) == 1 else 'ies'} was removed before and is not "
+                           f"taken over from the SYS password: {', '.join(kept_off[:50])}"
+                           f"{' ...' if len(kept_off) > 50 else ''}")
         if not done:
             return
         logger.info(f"User-DB: N169 PRP secret stored as hash for {len(done)} entr"
@@ -715,6 +765,21 @@ class UserDB:
             logger.error(f"User-DB: {CFG_user_db} has no usable content")
             return {}
         return data
+
+    def note_prp_revoked(self, base: str, revoked: bool) -> bool:
+        """ R68: base's PRP password removed (revoked=True) or set again (False) - kept in CFG_prp_revoked_json, so
+        a downgrade and upgrade never migrates it back from the SYS password. False if the file was not written """
+        if getattr(self, '_save_blocked', False):
+            return False
+        lock = getattr(self, '_revoked_lock', None)
+        if lock is None:
+            lock = self._revoked_lock = threading.Lock()
+        with lock:
+            calls = load_prp_revoked()
+            if (base in calls) == bool(revoked):
+                return True
+            calls = (calls | {base}) if revoked else (calls - {base})
+            return store_prp_revoked(calls)
 
     @_locked
     def get_entry(self, call_str: str, add_new=True, with_ssid=False):

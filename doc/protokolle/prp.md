@@ -356,8 +356,18 @@ Before N169 one field, `auth_password` (clear text), was the PRP login password 
   No backup copy with clear text is made.
 - **Way back** (an older PoPT reads the UserDB): the older version ignores `prp_pw_sha256` and checks PRP and SYS
   against `auth_password`. SYS goes on unchanged; PRP goes on with the same password as long as the two were never
-  changed apart, otherwise the old PRP takes the SYS password. A known state: no gap, no open login. Updating
-  again finds `prp_pw_sha256` as it was.
+  changed apart, otherwise the old PRP takes the SYS password. A known state: no gap, no open login. The older
+  version drops `prp_pw_sha256` when it saves the UserDB (it keeps only the fields it knows), so updating again
+  migrates such an entry once more from `auth_password` - except a base call whose PRP password was removed since
+  N169 (R68, SECURITY>KOORDINATION-405): the file `UserDB.json.prp_revoked` next to the UserDB (owner only, calls
+  only, never a password or hash; an older PoPT does not touch it) keeps those calls, the migration leaves them
+  without a PRP password and a WARNING names them. Setting a PRP password again takes the call off the list.
+- **Removing one of the two** (R68, S6): after the migration PRP and SYS are the same password in two fields;
+  removing one leaves the other. The console (`--clear`) says "the other password is still set" and, when both
+  were the same password, names the command that removes the other one too; the rights tab says so and, for the
+  same password, asks whether to remove both (`userdb.access` sends `prp_same_sys`, a bool, never H).
+- **H of the empty password** counts as no PRP secret (only a hand edit or a foreign import gets there; setting
+  needs 8 characters).
 - **Ended sessions**: changing or removing the PRP secret ends an open PRP login as before (fingerprint over H);
   changing the SYS password ends an open SYS session (R43 C4).
 - **Spec tests (DEV-Testwache)**: M1 migration of a clear-text entry (H right, `auth_password` kept, both logins
