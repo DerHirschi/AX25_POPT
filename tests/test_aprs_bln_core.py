@@ -183,6 +183,54 @@ class TestSysopSet(Base):
         self.assertEqual(self.cfg.aprs['aprs_bln_tx'], [])
 
 
+class TestSysopLifetimeA1(Base):
+    """ SPEC_CODE_ABGLEICH_R66 A1 (spec 4.2, 4.4, 7.2): the start of a sysop line is in the runtime state, a restart
+    keeps it; past its lifetime the line becomes inactive in the config and is never sent, also after a restart """
+    def restart(self):
+        self.svc = core.BlnService(self.station, clock=self.clock, mono=self.clock)
+
+    def test_restart_keeps_the_start(self):
+        self.run_for(10)
+        started = self.store[core.STATE_KEY]['sysop']['3|']['started']
+        self.clock.t += 3 * 3600
+        self.restart()
+        self.svc.task()
+        self.assertEqual(self.store[core.STATE_KEY]['sysop']['3|']['started'], started)
+        left = [r['left_s'] for r in self.svc.tx_list() if r['kind'] == 'sysop'][0]
+        self.assertLessEqual(left, 3600)                       # counter-check: not a new 240 min
+
+    def test_expired_line_after_restart_never_sent(self):
+        self.run_for(10)
+        self.clock.t += 241 * 60                               # PoPT was off past the lifetime
+        self.restart()
+        self.station.sent.clear()
+        self.run_for(3600)
+        self.assertEqual(self.station.sent, [])
+        self.assertFalse(self.cfg.aprs['aprs_bln_tx'][0]['active'])     # 4.4: inactive, no more against the 10
+        self.assertNotIn('3|', self.store[core.STATE_KEY]['sysop'])
+
+    def test_expiry_while_running(self):
+        self.run_for(240 * 60 + 60, step=30)
+        sent = len(self.station.sent)
+        self.assertGreater(sent, 0)
+        self.assertFalse(self.cfg.aprs['aprs_bln_tx'][0]['active'])
+        self.run_for(3600, step=30)
+        self.assertEqual(len(self.station.sent), sent)
+
+    def test_start_again_counts_from_now(self):
+        self.run_for(240 * 60 + 60, step=30)
+        self.svc.sysop_line_active('3', True)
+        self.assertTrue(self.cfg.aprs['aprs_bln_tx'][0]['active'])
+        self.svc.task()
+        left = [r['left_s'] for r in self.svc.tx_list() if r['kind'] == 'sysop'][0]
+        self.assertGreater(left, 239 * 60)
+
+    def test_old_state_without_sysop_key(self):
+        from ax25aprs import aprs_bln_users as users
+        self.assertEqual(users.clean_state({'lines': [], 'counters': {}})['sysop'], {})
+        self.assertEqual(users.clean_state({'sysop': {'3|': {'started': 'x'}, 'bad': {'started': 1}}})['sysop'], {})
+
+
 if __name__ == '__main__':
     unittest.main()
 

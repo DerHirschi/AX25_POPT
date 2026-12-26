@@ -58,10 +58,10 @@ class BlnService:
         self._lock = threading.RLock()
         self._sched = BlnScheduler()
         self._running = False           # sending allowed at the last tick (an off->on change spreads again)
-        self._sysop_started = {}        # (id, group) -> (started, text) of the active sysop lines
         self._inet_logged = False
         self._state = users.new_state()
         self._loaded = False
+        self._dirty = False             # state changed outside the user functions (sysop start times)
 
     # ---------------------------------------------------------------- config and state
     def cfg(self) -> dict:
@@ -120,23 +120,60 @@ class BlnService:
         return {p for p in ports if str(p) not in INET_PORT_IDS}
 
     # ---------------------------------------------------------------- lines for the scheduler
+    def _expire_sysop(self, line: dict):
+        """ 4.4: a sysop line past its lifetime becomes inactive in the config; its start time goes """
+        key = (line['id'], line['group'])
+
+        def change(lines):
+            for item in lines:
+                if (item['id'], item['group']) == key:
+                    item['active'] = False
+            return lines
+        try:
+            self._write_sysop(change)
+        except Exception as ex:     # noqa: BLE001 - the line is not sent anyway (not in the scheduler list)
+            log_throttled(logger, logging.WARNING, ('bln_expire', type(ex).__name__),
+                          f"APRS-BLN: expired sysop line not switched off: {ex!r}")
+            return
+        self._state.get('sysop', {}).pop(f'{key[0]}|{key[1]}', None)
+        self._sched.forget(('S',) + key)
+        self._dirty = True
+        try:
+            _bln_log.info(f"sysop expired · BLN{safe_text(key[0], 1)}{safe_text(key[1], 5)}")
+        except Exception:           # noqa: BLE001 - a log line never breaks the task
+            pass
+
     def _lines(self, cfg: dict, now: float, user_lines_ok: bool) -> dict:
         lines = {}
         rf = self._rf_ports()
         seen = set()
+        sysop = self._state.setdefault('sysop', {})
+        expired = []
         for line in cfg['aprs_bln_tx']:
             key = ('S', line['id'], line['group'])
             if not line['active']:
                 continue
-            seen.add(key)
-            started, text = self._sysop_started.get(key, (now, line['text']))
-            if text != line['text']:
+            skey = f"{line['id']}|{line['group']}"
+            seen.add(skey)
+            entry = sysop.get(skey)
+            if entry is None:
+                entry = sysop[skey] = {'started': now, 'text': line['text']}
+                self._dirty = True
+            elif entry['text'] != line['text']:
                 self._sched.due_now(key, now)
-            self._sysop_started[key] = (started, line['text'])
+                entry['text'] = line['text']
+                self._dirty = True
+            until = entry['started'] + line['duration_min'] * 60
+            if now >= until:
+                expired.append(line)        # 4.4: past its lifetime -> inactive, never sent (also after a restart)
+                continue
             lines[key] = {'ports': [p for p in line['ports'] if p in rf], 'interval_s': line['interval_min'] * 60,
-                          'until': started + line['duration_min'] * 60, 'line': line}
-        for key in [k for k in self._sysop_started if k not in seen]:
-            del self._sysop_started[key]
+                          'until': until, 'line': line}
+        for skey in [k for k in sysop if k not in seen]:
+            del sysop[skey]
+            self._dirty = True
+        for line in expired:
+            self._expire_sysop(line)
         if user_lines_ok:
             user_ports = set(cfg['aprs_bln_user_ports'])
             for line in users.active_lines(self._state):
@@ -174,7 +211,8 @@ class BlnService:
             sysop_call = str(_cfg().get_CFG_aprs_ais().get('ais_call', '') or '').upper()
             for key, port in self._sched.tick(lines, now, mono):
                 self._send(key, port, lines[key]['line'], sysop_call)
-        if changed:
+        if changed or self._dirty:
+            self._dirty = False
             self._store()
 
     def _send(self, key, port, line: dict, sysop_call: str) -> bool:
@@ -297,7 +335,7 @@ class BlnService:
             rows = []
             for line in self.cfg()['aprs_bln_tx']:
                 key = (line['id'], line['group'])
-                started = self._sysop_started.get(('S',) + key, (None, ''))[0]
+                started = (self._state.get('sysop', {}).get(f'{key[0]}|{key[1]}') or {}).get('started')
                 left = max(0, int(started + line['duration_min'] * 60 - now)) if started and line['active'] else 0
                 rows.append({'kind': 'sysop', 'call': '', 'id': line['id'], 'group': line['group'],
                              'text': line['text'], 'ports': list(line['ports']), 'active': line['active'],
@@ -370,7 +408,9 @@ class BlnService:
         with self._lock:
             self._write_sysop(change)
             key = ('S', bid, group)
-            self._sysop_started.pop(key, None)       # a start counts the lifetime from now
+            self._load()
+            if self._state.get('sysop', {}).pop(f'{bid}|{group}', None) is not None:   # a start counts from now
+                self._store()
             self._sched.forget(key)
 
     def sysop_line_delete(self, token):

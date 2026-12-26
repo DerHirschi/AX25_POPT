@@ -43,7 +43,8 @@ _NO_USER_CALLS = ('NOCALL', 'ID', 'BEACON', 'MAIL')     # plus APRS_CQ_ADDRESSES
 
 
 def new_state() -> dict:
-    return {'lines': [], 'counters': {}}
+    # 'sysop': {'<id>|<group>': {'started': ts, 'text': text}} of the active sysop lines (7.2, A1: survives a restart)
+    return {'lines': [], 'counters': {}, 'sysop': {}}
 
 
 def base_call(call) -> str:
@@ -219,4 +220,11 @@ def clean_state(raw) -> dict:
                 state['counters'][base_call(call)] = {'day': counter['day'], 'starts': int(counter.get('starts', 0))}
             except (TypeError, ValueError):
                 continue
+    sysop = raw.get('sysop', {})
+    for key, item in (sysop.items() if isinstance(sysop, dict) else []):
+        try:
+            if isinstance(key, str) and '|' in key and isinstance(item, dict):
+                state['sysop'][key] = {'started': float(item['started']), 'text': str(item.get('text', ''))}
+        except (KeyError, TypeError, ValueError):
+            continue
     return state
