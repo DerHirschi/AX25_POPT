@@ -573,6 +573,15 @@ Bulletins with files (R69). A bulletin is copied to every box of its area, so it
   `data/bbs/bl_7plus_day.json` (at most 500 senders, the oldest days go first), so it holds over a restart;
 * the role: the facade command needs operator (3.11), as for a PN.
 
+PN with files per sender and day (R71, KOORDINATION>BBS-170, SECURITY KANN 1 of the SMTP files): `attach_pn_day_kb`
+(default 2048, 0..65536; 0 = no limit; a config without the key gets the default from `getNew_BBS_cfg`) is the KB of
+PN files a sender (base call, local day) may send, whatever the way: the message center (`send_7plus`) and the
+SMTP server (`bbs_smtp.md` 5). Counted is the packed file (after the ZIP step) once per PN recipient, when its parts
+went to the forward; checked before anything is stored, over the limit `bbs_7p_pn_day` (SMTP `452 4.5.3 day limit of
+PN files reached`), nothing stored. The own station (the sysop stations, the box call) and the BBS sysop are neither
+limited nor counted. The counter is `data/bbs/pn_7plus_day.json` (bytes, as the bulletin counter). The box prompt
+over the air has no way to attach a file (a user's 7PLUS text is a text mail with the text limits).
+
 Remote GUI (SECURITY>KOORDINATION-253 S2): `paths` reads files of the PoPT computer. Over the network that would be a
 file browser, so a command for this facade is local only; a network client may only send `files=[(name, bytes)]`.
 

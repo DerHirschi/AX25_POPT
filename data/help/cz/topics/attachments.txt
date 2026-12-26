@@ -20,3 +20,6 @@ Sysop: nastavení BBS, karta "Soubory (7PLUS)". "Povolit bulletiny se soubory"
 je z výroby vypnuto; k tomu velikost (KB) a části na zásilku a zásilky na
 odesílatele a den. "Rozbalit soubory ZIP" (z výroby vypnuto) rozbalí přijaté
 soubory ZIP do vlastní složky, s limity velikosti a položek.
+"Soubory PN na odesílatele a den v KB" (z výroby 2048, 0 = bez limitu)
+počítá soubory všech PN odesílatele, z poštovního programu i centra
+zpráv; vlastní stanice a sysop se nepočítají.

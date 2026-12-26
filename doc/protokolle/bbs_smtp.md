@@ -155,6 +155,10 @@ Built in R71 on the R69 state of `bbs_attach` (branch `feature/bbs-r71-smtp-atta
 - **Audit** `smtp_submit` gets `files`, `parts` (per recipient) and `air_min` (`bbs_attach.estimate`, minutes at
   1200 Bd) - never names or contents.
 - The day limits of SMTP (`day_pn`, `day_bl`) count the mail per recipient as before, with or without files.
+- **KB of PN files per sender and day** (R71, KOORDINATION>BBS-170; bbs_forward 3.9): the packed file once per PN
+  recipient against `attach_pn_day_kb` (default 2048, 0 = no limit), the same counter as the message center; over
+  it `452 4.5.3 day limit of PN files reached` (event `day_limit`), nothing stored. Counted when the parts of a
+  recipient went to the forward. The own station and the BBS sysop are free.
 
 ## 6. Security
 

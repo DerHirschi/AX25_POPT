@@ -22,7 +22,8 @@ class Default(Base):
         cfg = getNew_BBS_cfg()
         self.assertEqual({k: cfg[k] for k in am.FIELDS},
                          {'attach_bl': False, 'attach_unzip': False, 'attach_bl_max_kb': 64,
-                          'attach_bl_max_parts': 8, 'attach_bl_day_max': 3})
+                          'attach_bl_max_parts': 8, 'attach_bl_day_max': 3,
+                          'attach_pn_day_kb': 2048})                  # R71 BBS-170
         self.assertEqual(chk.check_attach(cfg), [])
         self.assertIs(attach.BL_LIMITS, chk.ATTACH_BL_LIMITS)
         self.assertEqual(chk.ATTACH_BL_LIMITS['attach_bl_max_kb'][2], attach.MAX_FILE // 1024)
@@ -46,11 +47,12 @@ class Model(unittest.TestCase):
         pms = {'user': 'MD1BBS', 'attach_bl': True, 'attach_bl_max_kb': 100}
         form = am.form_from_cfg(pms)
         self.assertEqual(form, {'attach_bl': True, 'attach_unzip': False, 'attach_bl_max_kb': '100',
-                                'attach_bl_max_parts': '8', 'attach_bl_day_max': '3'})
+                                'attach_bl_max_parts': '8', 'attach_bl_day_max': '3',
+                                'attach_pn_day_kb': '2048'})          # R71 BBS-170
         new, errors = am.collect(pms, dict(form, attach_bl_day_max=' 7 ', attach_unzip=True))
         self.assertEqual(errors, [])
         self.assertEqual(new, {'user': 'MD1BBS', 'attach_bl': True, 'attach_unzip': True, 'attach_bl_max_kb': 100,
-                               'attach_bl_max_parts': 8, 'attach_bl_day_max': 7})
+                               'attach_bl_max_parts': 8, 'attach_bl_day_max': 7, 'attach_pn_day_kb': 2048})
         self.assertNotIn('attach_unzip', pms)                         # a copy
 
     def test_wrong_values_are_named_not_cut(self):

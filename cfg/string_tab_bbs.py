@@ -128,6 +128,13 @@ _DE_EN = {
     'bbs_lbl_attach_bl_max_kb': ('Größe je Sendung in KB', 'Size per sending in KB'),
     'bbs_lbl_attach_bl_max_parts': ('Teile je Sendung', 'Parts per sending'),
     'bbs_lbl_attach_bl_day_max': ('Sendungen je Absender und Tag', 'Sendings per sender and day'),
+    # R71 BBS-170: PN files per sender and day
+    'bbs_grp_attach_pn': ('PN mit Dateien', 'PN with files'),
+    'bbs_lbl_attach_pn_day_kb': ('PN-Anhänge je Absender und Tag in KB', 'PN files per sender and day in KB'),
+    'bbs_attach_pn_hint': ('0 = ohne Grenze. Zählt jeden Weg (Mailprogramm, Nachrichten-Center); die eigene '
+                           'Station und der Sysop zählen nicht.',
+                           '0 = no limit. Counts every way (mail program, message center); the own station and '
+                           'the sysop do not count.'),
     'bbs_grp_attach_rx': ('Empfangene Dateien', 'Received files'),
     'bbs_lbl_attach_unzip': ('ZIP-Dateien entpacken', 'Unpack ZIP files'),
     'bbs_attach_unzip_hint': ('Entpackt in einen eigenen Ordner, mit Grenzen für Einträge, Größe und Packrate; '
@@ -827,6 +834,8 @@ _DE_EN = {
                           'too big for a bulletin (limit of size and parts in the BBS settings)'),
     'bbs_7p_bl_day': ('Heute keine weiteren Bulletins mit Dateien von diesem Absender (Tagesgrenze)',
                       'no more bulletins with files from this sender today (day limit)'),
+    'bbs_7p_pn_day': ('Heute keine weiteren PN-Anhänge von diesem Absender (KB-Tagesgrenze)',
+                      'no more PN files from this sender today (KB day limit)'),
     'bbs_lbl_7p_zip': ('Vor dem Versand als ZIP packen', 'Pack as ZIP before sending'),
     'bbs_tip_7p_zip': ('Packt die Datei vor dem 7plus-Kodieren als ZIP, wenn sie dadurch kleiner wird. Mehrere '
                        'Dateien gehen immer in eine ZIP. Schon gepackte Formate (zip, gz, 7z, jpg, png, mp3 …) '
@@ -1210,6 +1219,33 @@ _TR_BBS = {
                                   'Envios por remetente e dia', 'Invii per mittente e giorno',
                                   'Отправок на отправителя в день', 'Відправлень на відправника на день',
                                   'Envíos por remitente y día'),
+    # R71 BBS-170
+    'bbs_grp_attach_pn': ('PN met bestanden', 'PN avec fichiers', 'PN se soubory', 'PN z plikami',
+                          'PN com ficheiros', 'PN con file', 'PN с файлами', 'PN з файлами', 'PN con archivos'),
+    'bbs_lbl_attach_pn_day_kb': ('PN-bestanden per afzender en dag in KB',
+                                 'Fichiers PN par expéditeur et par jour en Ko',
+                                 'Soubory PN na odesílatele a den v KB', 'Pliki PN na nadawcę i dzień w KB',
+                                 'Ficheiros PN por remetente e dia em KB', 'File PN per mittente e giorno in KB',
+                                 'Файлы PN на отправителя в день, КБ', 'Файли PN на відправника на день, КБ',
+                                 'Archivos PN por remitente y día en KB'),
+    'bbs_attach_pn_hint': ('0 = geen grens. Telt elke weg (mailprogramma, berichtencentrum); het eigen station en '
+                           'de sysop tellen niet.',
+                           '0 = sans limite. Compte chaque voie (logiciel de messagerie, centre de messages) ; la '
+                           'station propre et le sysop ne comptent pas.',
+                           '0 = bez limitu. Počítá každou cestu (poštovní program, centrum zpráv); vlastní stanice '
+                           'a sysop se nepočítají.',
+                           '0 = bez limitu. Liczy każdą drogę (program pocztowy, centrum wiadomości); własna stacja '
+                           'i sysop się nie liczą.',
+                           '0 = sem limite. Conta todas as vias (programa de correio, centro de mensagens); a '
+                           'estação própria e o sysop não contam.',
+                           '0 = nessun limite. Conta ogni via (programma di posta, centro messaggi); la stazione '
+                           'propria e il sysop non contano.',
+                           '0 = без предела. Считается каждый путь (почтовая программа, центр сообщений); своя '
+                           'станция и сисоп не считаются.',
+                           '0 = без межі. Рахується кожен шлях (поштова програма, центр повідомлень); власна '
+                           'станція і сисоп не рахуються.',
+                           '0 = sin límite. Cuenta cada vía (programa de correo, centro de mensajes); la estación '
+                           'propia y el sysop no cuentan.'),
     'bbs_grp_attach_rx': ('Ontvangen bestanden', 'Fichiers reçus', 'Přijaté soubory', 'Odebrane pliki',
                           'Ficheiros recebidos', 'File ricevuti', 'Принятые файлы', 'Отримані файли',
                           'Archivos recibidos'),
@@ -4269,6 +4305,15 @@ _TR_BBS = {
                       'сегодня больше никаких бюллетеней с файлами от этого отправителя (дневной предел)',
                       'сьогодні більше жодних бюлетенів із файлами від цього відправника (денна межа)',
                       'hoy no más boletines con archivos de este remitente (límite diario)'),
+    'bbs_7p_pn_day': ('vandaag geen PN-bestanden meer van deze afzender (KB-daggrens)',
+                      "plus de fichiers PN de cet expéditeur aujourd'hui (limite du jour en Ko)",
+                      'dnes už žádné další soubory PN od tohoto odesílatele (denní limit KB)',
+                      'dziś żadnych plików PN od tego nadawcy (dzienny limit KB)',
+                      'hoje não há mais ficheiros PN deste remetente (limite diário em KB)',
+                      'oggi niente più file PN da questo mittente (limite giornaliero in KB)',
+                      'сегодня больше никаких файлов PN от этого отправителя (дневной предел КБ)',
+                      'сьогодні більше жодних файлів PN від цього відправника (денна межа КБ)',
+                      'hoy no más archivos PN de este remitente (límite diario en KB)'),
     'bbs_lbl_7p_zip': ('Vóór verzending als ZIP inpakken', "Compresser en ZIP avant l'envoi",
                        'Před odesláním zabalit do ZIP', 'Spakuj do ZIP przed wysłaniem',
                        'Compactar em ZIP antes de enviar', "Comprimi in ZIP prima dell'invio",

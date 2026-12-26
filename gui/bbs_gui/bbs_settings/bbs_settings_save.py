@@ -36,9 +36,10 @@ LABEL_KEY = {
     # 7PLUS files (R69 BBS-168, tab attach_settings)
     'attach_bl': 'bbs_lbl_attach_bl', 'attach_unzip': 'bbs_lbl_attach_unzip',
     'attach_bl_max_kb': 'bbs_lbl_attach_bl_max_kb', 'attach_bl_max_parts': 'bbs_lbl_attach_bl_max_parts',
-    'attach_bl_day_max': 'bbs_lbl_attach_bl_day_max',
+    'attach_bl_day_max': 'bbs_lbl_attach_bl_day_max', 'attach_pn_day_kb': 'bbs_lbl_attach_pn_day_kb',
 }
-ATTACH_FIELDS = ('attach_bl', 'attach_unzip', 'attach_bl_max_kb', 'attach_bl_max_parts', 'attach_bl_day_max')
+ATTACH_FIELDS = ('attach_bl', 'attach_unzip', 'attach_bl_max_kb', 'attach_bl_max_parts', 'attach_bl_day_max',
+                 'attach_pn_day_kb')
 # BS4 routing tab: per group (title, main switch, rows (row label, forward list, block list), more switches).
 # The tab builds its grid from it; a list field is named 'group · row · column' in error lines.
 ROUTE_LAYOUT = (

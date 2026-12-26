@@ -21,3 +21,6 @@ Sysop: BBS settings, tab "Files (7PLUS)". "Allow bulletins with files" is off
 from the factory; with it the size (KB) and parts per sending and the sendings
 per sender and day. "Unpack ZIP files" (off from the factory) unpacks received
 ZIP files into a folder of their own, with limits on size and entries.
+"PN files per sender and day in KB" (2048 from the factory, 0 = no limit)
+counts the files of all PN of a sender, by mail program and message
+center; the own station and the sysop do not count.

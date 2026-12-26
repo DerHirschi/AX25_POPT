@@ -23,3 +23,7 @@ Sysop : réglages BBS, onglet "Fichiers (7PLUS)". "Autoriser les bulletins avec
 fichiers" est désactivé par défaut ; avec lui la taille (Ko) et les parties
 par envoi et les envois par expéditeur et par jour. "Décompresser les fichiers
 ZIP" (désactivé) extrait les ZIP reçus dans un dossier à part, avec limites.
+"Fichiers PN par expéditeur et par jour en Ko" (2048 par défaut,
+0 = sans limite) compte les fichiers de tous les PN d'un expéditeur, par
+logiciel de messagerie et centre de messages ; la station propre et le
+sysop ne comptent pas.

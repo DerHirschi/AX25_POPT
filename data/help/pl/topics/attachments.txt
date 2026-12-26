@@ -21,3 +21,6 @@ Sysop: ustawienia BBS, karta "Pliki (7PLUS)". "Zezwalaj na biuletyny z
 plikami" jest fabrycznie wyłączone; do tego rozmiar (KB) i części na wysyłkę
 oraz wysyłki na nadawcę i dzień. "Rozpakuj pliki ZIP" (fabrycznie wyłączone)
 rozpakowuje odebrane pliki ZIP do osobnego folderu, z limitami.
+"Pliki PN na nadawcę i dzień w KB" (fabrycznie 2048, 0 = bez limitu)
+liczy pliki wszystkich PN nadawcy, z programu pocztowego i centrum
+wiadomości; własna stacja i sysop się nie liczą.

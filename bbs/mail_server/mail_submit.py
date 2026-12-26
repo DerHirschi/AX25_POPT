@@ -440,6 +440,13 @@ class Submitter:
             n_bl = sum(1 for e in entries if e.typ == 'B')
             if attach.bl_day_count(bbs).used(call) + n_bl > attach.bl_limit(pms_cfg, 'attach_bl_day_max'):
                 raise Refused('452', '4.5.3', 'day limit of bulletin files reached', event='day_limit')
+        n_pn = sum(1 for e in entries if e.typ == 'P')
+        if n_pn:
+            # KB of PN files per sender and day (KOORDINATION>BBS-170): the file once per PN recipient
+            try:
+                attach.pn_check(bbs, pms_cfg, call, len(data) * n_pn)
+            except attach.AttachError:
+                raise Refused('452', '4.5.3', 'day limit of PN files reached', event='day_limit') from None
         minutes = attach.estimate([len(data)], use_zip=False)['minutes_1200']
         return Attach(name, len(data), parts, minutes)
 
@@ -480,6 +487,8 @@ class Submitter:
         res = bbs.submit_user_7plus(call, entry.typ, entry.to, entry.at, att.parts, src=self.src)
         if entry.typ == 'B' and res.get('mids'):
             attach.bl_day_count(bbs).add(call)      # a sending that put its parts on the air counts
+        elif res.get('mids'):
+            attach.pn_add(bbs, call, att.size)
         if not res.get('ok'):
             logger.warning(f"{self.src}: 7plus parts of {call} to {entry.text}: {len(res.get('mids') or ())} of "
                            f"{len(att.parts)} stored ({res.get('text_key', '')})")

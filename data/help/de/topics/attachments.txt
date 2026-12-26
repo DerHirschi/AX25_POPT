@@ -22,3 +22,6 @@ Sysop: BBS-Einstellungen, Reiter "Dateien (7PLUS)". "Bulletins mit Dateien
 erlauben" ist ab Werk aus; dazu Größe (KB) und Teile je Sendung und Sendungen
 je Absender und Tag. "ZIP-Dateien entpacken" (ab Werk aus) packt empfangene
 ZIP-Dateien in einen eigenen Ordner aus, mit Grenzen für Größe und Einträge.
+"PN-Anhänge je Absender und Tag in KB" (ab Werk 2048, 0 = ohne Grenze)
+zählt die Dateien aller PN eines Absenders, über Mailprogramm und
+Nachrichten-Center; eigene Station und Sysop zählen nicht.

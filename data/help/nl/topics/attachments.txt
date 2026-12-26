@@ -22,3 +22,6 @@ Sysop: BBS-instellingen, tabblad "Bestanden (7PLUS)". "Bulletins met
 bestanden toestaan" staat af fabriek uit; daarbij grootte (KB) en delen per
 zending en zendingen per afzender en dag. "ZIP-bestanden uitpakken" (af
 fabriek uit) pakt ontvangen ZIP-bestanden uit in een eigen map, met grenzen.
+"PN-bestanden per afzender en dag in KB" (af fabriek 2048, 0 = geen
+grens) telt de bestanden van alle PN van een afzender, via mailprogramma
+en berichtencentrum; het eigen station en de sysop tellen niet.
