@@ -178,5 +178,25 @@ class TestRights(unittest.TestCase):
                 self.assertEqual('ABLN' in c.command_set, 'ACHAT' in c.command_set)
 
 
+class TestHelpPerRole(unittest.TestCase):
+    """ KOORDINATION 26.12.: HELP, HELP ALL and ? show ABLN/ABTX exactly where the dispatcher runs them:
+    guest ABLN only, user and sysop both (NODE, BOX); MCAST and SYSOP neither """
+    def test_help_and_dispatcher_per_role(self):
+        import test_cli_help_rights_r66 as H
+        want = {'guest': {'ABLN'}, 'user': {'ABLN', 'ABTX'}, 'sysop': {'ABLN', 'ABTX'}}
+        for typ in H.FRONTENDS:
+            for role in H.ROLES:
+                c = H.make(typ, role)
+                exp = want[role] if typ in ('NODE', 'BOX') else set()
+                with self.subTest(cli=typ, role=role):
+                    ours = {'ABLN', 'ABTX'}
+                    self.assertEqual(H.runnable(typ, role) & ours, exp)
+                    self.assertEqual(H.help_short_names(c) & ours, exp)
+                    self.assertEqual(H.help_all_names(c) & ours, exp)
+                    self.assertEqual(H.shelp_names(c) & ours, exp)
+                    for cmd in ours - exp:                  # counter-check: HELP <cmd> gives no page
+                        self.assertNotIn('ABTX [', H.ask(c, 'cmd_help', cmd))
+
+
 if __name__ == '__main__':
     unittest.main()
