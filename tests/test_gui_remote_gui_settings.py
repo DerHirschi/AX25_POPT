@@ -255,5 +255,47 @@ class TestRealCoreState(unittest.TestCase):
         self.assertIsNone(rm.run_state(status, False))
 
 
+class TestBothPagesInOneSave(TmpDataDirMixin, unittest.TestCase):
+    """ the settings window saves all pages in one transaction: the web page and this page write the same section
+    web - both changes stay (each reads the section from the transaction) """
+    def setUp(self):
+        super().setUp()
+        try:
+            self.root = tk.Tk()
+        except tk.TclError:
+            self.skipTest('Tk not available')
+        self.root.withdraw()
+        self.cfg = Main_CFG()
+        self._patches = [patch('gui.settings.guiRemoteGuiSettings.POPT_CFG', self.cfg),
+                         patch('gui.settings.guiWebSettings.POPT_CFG', self.cfg),
+                         patch('gui.settings.settings_base.POPT_CFG', self.cfg),
+                         patch('web.service.get_web_service', return_value=None),
+                         patch('web.service.apply_web', return_value=None),
+                         patch('web.sysop_accounts.overview', return_value={'accounts': [], 'open': [],
+                                                                           'running': False})]
+        for p in self._patches:
+            p.start()
+
+    def tearDown(self):
+        for p in reversed(self._patches):
+            p.stop()
+        self.root.destroy()
+        super().tearDown()
+
+    def test_both_changes_stay(self):
+        from gui.settings.cfg_write import cfg_tx
+        from gui.settings.guiRemoteGuiSettings import RemoteGuiSettings
+        from gui.settings.guiWebSettings import WebSettings
+        notebook = ttk.Notebook(self.root)
+        remote, web = RemoteGuiSettings(notebook), WebSettings(notebook)
+        remote._vars['port'].set('10097')
+        web._vars['bbs']['port'].set('10098')
+        with cfg_tx(remote):
+            self.assertTrue(remote.save_config())
+            self.assertTrue(web.save_config())
+        stored = self.cfg.get_web_cfg()
+        self.assertEqual((stored[GUI_AREA]['port'], stored['bbs']['port']), (10097, 10098))
+
+
 if __name__ == '__main__':
     unittest.main()

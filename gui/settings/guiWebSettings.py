@@ -650,12 +650,13 @@ class WebSettings(SettingsTab):
         return wm.has_changes(self.cfg_view().get_web_cfg(), self._form_now())
 
     def save_config(self) -> bool:
-        old = self.cfg_view().get_web_cfg()
-        new, self.errors = wm.collect(old, self._form_now(), self._lang)
-        self.show_errors()
-        if self.errors or new == old:
-            return False
         with cfg_tx(self) as tx:
+            # the transaction's view: the remote GUI page writes the same section (its area gui) in one save
+            old = tx.get_web_cfg()
+            new, self.errors = wm.collect(old, self._form_now(), self._lang)
+            self.show_errors()
+            if self.errors or new == old:
+                return False
             tx.set_web_cfg(new)
             tx.on_done(lambda _failed: self._start_apply())     # the web server reads the stored config
         self._cfg = new
