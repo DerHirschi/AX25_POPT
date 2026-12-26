@@ -106,7 +106,9 @@ class TestSystemBulletin(unittest.TestCase):
     def test_fwd_path_uses_the_given_bid(self):
         """ add_local_msg_to_fwd_by_id(bid=...) builds the header with that BID instead of a new own one """
         self.box._db = mock.Mock()
-        self.box._db.bbs_get_msg_fm_outTab_by_mid.return_value = ('row',)
+        # the row as the real DB gives it (db_main.bbs_get_msg_fm_outTab_by_mid: a dict); a tuple was no real row
+        self.box._db.bbs_get_msg_fm_outTab_by_mid.return_value = {'mid': 5, 'bid_mid': None, 'header': None,
+                                                                 'subject': 's', 'msg': b't'}
         with mock.patch('bbs.bbs_main.build_msg_header', return_value={}) as hdr:
             self.box.add_local_msg_to_fwd_by_id(5, bid=BID)
         self.assertEqual(hdr.call_args[0][2](5), BID)
