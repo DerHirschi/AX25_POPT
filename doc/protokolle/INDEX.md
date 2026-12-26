@@ -110,6 +110,7 @@ Converse TCP, station identification and `//` commands, MCast, games.
 | – | BBS POP3 server (personal mail, RFC 1939; N158) | `bbs/mail_server/` (R57) | `bbs_pop3.md` | built R57 (2.127.75): review DEV-Security (SECURITY-278), independent tests DEV-Testwache; mail password only over Telnet+TLS, local or sysop (N159/N160) | DEV-BBS |
 | – | BBS mail import file (`import.poxt`: SP/SB line, subject, text, /EX) | `bbs/bbs_mail_import.py` | `bbs_mail_import.md` | built (L28 R42), format and error cases fixed R65 (BBS hunt); BID kept R66; independent tests DEV-Testwache | DEV-BBS |
 | – | BBS NNTP server (bulletins, RFC 3977; N158) | `bbs/mail_server/` (R58) | `bbs_nntp.md` | V1 built R58, read only (N164), one group per rubric, no anonymous reading, no NEWNEWS; spec review DEV-Security (SECURITY-280/281), independent tests DEV-Testwache (TESTWACHE-77); posting later as an own step | DEV-BBS |
+| – | BBS SMTP server (sending PN and bulletins from a mail client, RFC 6409; PRIO 102) | `bbs/mail_server/` planned | `bbs_smtp.md` | draft R68, not built: sketch questions 4–8 decided by DEV-Koordination, U1–U3 open for the user; review DEV-Security before the build | DEV-BBS |
 
 ## 3. Procedure
 
