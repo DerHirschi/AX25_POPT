@@ -29,7 +29,8 @@ from prp.prp_const import (
 # (Binding the role into the hash input changes the login format: comes with the v2 login, N43 f.)
 NONCE_TTL_S  = 600
 NONCE_MAX    = 1024
-LOGIN_WAIT_S = 60.0       # Client: our login request without ACK/NACK ends after this (SECURITY>PRP-61 KANN 1)
+LOGIN_WAIT_S = 300.0      # Client: our login without ACK/NACK ends after this (SECURITY>PRP-61 KANN 1); a hidden
+#                           station on a slow radio link needed 85 s (test_proto_funk_l4), so 60 s was too short
 
 
 # R19 (KOORDINATION>PRP-28): the registry must not be emptied by a flood of LOGIN requests (over 1024 our
