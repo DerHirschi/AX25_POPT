@@ -14,6 +14,8 @@ the host, nothing goes on the air; C! always uses AX.25.
 C -12 is C <call of this node>-12 (TNN, like Flexnet).
 A line typed while the link is set up cancels it and runs as a command
 (TI, MH, another C; B logs out); an empty line only cancels.
+If you connect onward through this node, the onward link has no CLI of
+this host, not even under an own callsign (sysop, box).
 Examples:
   C MD1ABC
   C MD1ABC 1

@@ -63,6 +63,18 @@ Kein ausgehender Connect:
 - Ein Connect-Skript ohne Via und ohne "über den eigenen Node" ist ein
   Fehler; so lässt sich der Eintrag nicht speichern.
 
+Wann gilt eine eingehende Verbindung als Partner:
+- Das Rufzeichen zählt ohne SSID, auf jedem Weg; Digis und Knoten ändern
+  die SSID. Nur wenn mehrere Einträge dasselbe Rufzeichen haben, wählt
+  die genaue SSID einen aus; passt keine, wird abgelehnt.
+- Funkport: nur der eingetragene Port. AXIP: der Port und, falls
+  eingetragen, die AXIP-Adresse. NET/ROM-L4: nur mit "Forward auch über
+  NET/ROM-L4 annehmen". Telnet: nie.
+- Ruft der Partner den Node und gibt dort "C MD1ABC-8" ein, prüft PoPT
+  seine Verbindung am Node nach denselben Regeln (Port, AXIP-Adresse,
+  L4, Telnet nie).
+- Eine Ablehnung steht im BBS-Log mit dem Grund, z. B. dem falschen Port.
+
 In allen Fällen:
 - Nach dem Ändern steht beim Start keine Schleifen-Warnung mehr im Log.
 - Die Box ruft den Partner nach ihrem Zeitplan; mit "Forward jetzt" sofort.
