@@ -231,6 +231,29 @@ class TestSysopLifetimeA1(Base):
         self.assertEqual(users.clean_state({'sysop': {'3|': {'started': 'x'}, 'bad': {'started': 1}}})['sysop'], {})
 
 
+class TestRefusalLogA2(Base):
+    """ SPEC_CODE_ABGLEICH_R66 A2 (spec 8, B19): a refused ABTX / STOP / DEL gives one log line without the text """
+    def test_refusals_logged_without_text(self):
+        with self.assertLogs('APRSBulletins', 'INFO') as cm:
+            with self.assertRaises(BlnError):
+                self.svc.user_start('MD2ABC-7', '3', '', 'secret words', False, lambda p: True, 'MD1XYZ-1')
+            with self.assertRaises(BlnError):
+                self.svc.user_stop('MD2ABC-7', '3', '', True, 'AX25')
+            with self.assertRaises(BlnError):
+                self.svc.user_delete('MD2ABC-7', '3', '', False, 'AX25')
+        text = '\n'.join(cm.output)
+        self.assertEqual([('start' in x, 'stop' in x, 'delete' in x) for x in cm.output],
+                         [(True, False, False), (False, True, False), (False, False, True)])
+        self.assertTrue(all('refused' in x and 'MD2ABC-7' in x for x in cm.output))
+        self.assertNotIn('secret', text)
+
+    def test_success_is_no_refusal(self):
+        """ counter-check: a start that passes logs 'new', not 'refused' """
+        with self.assertLogs('APRSBulletins', 'INFO') as cm:
+            self.svc.user_start('MD2ABC-7', '3', '', 'hello', True, lambda p: True, 'MD1XYZ-1')
+        self.assertFalse(any('refused' in x for x in cm.output))
+
+
 if __name__ == '__main__':
     unittest.main()
 

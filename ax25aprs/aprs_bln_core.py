@@ -40,6 +40,16 @@ def _remote_locked() -> bool:
         return True
 
 
+def _log_refused(action: str, call, bid, group, why, conn_typ: str = ''):
+    """ 8 (A2): a refused ABTX / STOP / DEL: one throttled line without the text """
+    try:
+        log_throttled(_bln_log, logging.INFO, ('bln_refused', action, str(why)[:20], str(call)[:12]),
+                      f"user {action} refused · {safe_text(call, 12)} · BLN{safe_text(bid, 1)}{safe_text(group, 5)} · "
+                      f"{safe_text(conn_typ, 12)} · {safe_text(why, 40)}")
+    except Exception:           # noqa: BLE001 - a log line never breaks the command
+        pass
+
+
 def _log_event(why: str, line: dict, conn_typ: str = '', port=''):
     """ 8: one line of the bulletin log per start/change/stop/delete of a user line """
     try:
@@ -281,6 +291,13 @@ class BlnService:
         return out
 
     def user_start(self, call, bid, group, text, proven: bool, ports_ok, via: str, hours=None, conn_typ=''):
+        try:
+            return self._user_start(call, bid, group, text, proven, ports_ok, via, hours, conn_typ)
+        except BlnError as ex:
+            _log_refused('start', call, bid, group, ex, conn_typ)
+            raise
+
+    def _user_start(self, call, bid, group, text, proven: bool, ports_ok, via: str, hours=None, conn_typ=''):
         """ -> (status, line copy); BlnError(reason) on any refusal """
         with self._lock:
             self._load()
@@ -300,6 +317,13 @@ class BlnService:
             return status, dict(line)
 
     def user_stop(self, call, bid, group, proven: bool, conn_typ=''):
+        try:
+            return self._user_stop(call, bid, group, proven, conn_typ)
+        except BlnError as ex:
+            _log_refused('stop', call, bid, group, ex, conn_typ)
+            raise
+
+    def _user_stop(self, call, bid, group, proven: bool, conn_typ=''):
         if not proven:
             raise BlnError(users.R_UNPROVEN)
         with self._lock:
@@ -311,6 +335,13 @@ class BlnService:
             return dict(line)
 
     def user_delete(self, call, bid, group, proven: bool, conn_typ=''):
+        try:
+            return self._user_delete(call, bid, group, proven, conn_typ)
+        except BlnError as ex:
+            _log_refused('delete', call, bid, group, ex, conn_typ)
+            raise
+
+    def _user_delete(self, call, bid, group, proven: bool, conn_typ=''):
         if not proven:
             raise BlnError(users.R_UNPROVEN)
         with self._lock:
