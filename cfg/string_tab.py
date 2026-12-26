@@ -2727,6 +2727,18 @@ STR_TABLE = {
         'Общие',
         'Загальні'),
 
+    '1-Wire': (
+        '1-Wire',
+        '1-Wire',
+        '1-Wire',
+        '1-Wire',
+        '1-Wire',
+        '1-Wire',
+        '1-Wire',
+        '1-Wire',
+        '1-Wire',
+        '1-Wire'),
+
     'GPIO': (
         'GPIO',
         'GPIO',

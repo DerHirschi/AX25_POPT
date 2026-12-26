@@ -204,6 +204,7 @@ STR_TABLE_SP = {
     'mark_all_read': 'Marcar como leído',
     'stat_settings': 'Estacion',
     'general_settings': 'General',
+    '1-Wire': '1-Wire',
     'GPIO': 'GPIO',
     'gpio_fnc_setting_error_1': 'Sin funcion GPIO',
     'gpio_fnc_setting_error_2': 'Sin funcion GPIO asignada!',
