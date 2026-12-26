@@ -15,6 +15,7 @@ from datetime import datetime
 from cfg.log_helpers import log_throttled, mask_host
 from cfg.logger_config import logger
 from core.security.stats import GROUP_IDS, NOT_COUNTED, group_of
+from core.security.traffic import split_key
 from core.statistics.periods import bucket_of, bucket_seconds, bucket_starts
 from core.statistics.provider import StatProvider
 from core.statistics.types import (ColumnDef, Entity, Event, Kpi, MetricDef, PanelDef, Series, SeriesSet,
@@ -346,7 +347,7 @@ class SecurityStatProvider(StatProvider):
             protos = {(s.get('service'), s.get('port_id')): s.get('proto', '') for s in snap.get('services', [])}
             rows = []
             for key, val in ((snap.get('traffic') or {}).get('services') or {}).items():
-                service, port_id = (tuple(key) + ('', -1))[:2] if isinstance(key, (tuple, list)) else (key, -1)
+                service, port_id = split_key(key)                  # 'service|port' (R65) or a tuple
                 rx_b, tx_b, rx_p, tx_p = (list(val) + [0, 0, 0, 0])[:4]
                 rows.append([_label(service), str(port_id) if port_id is not None and port_id >= 0 else '-',
                              protos.get((service, port_id), ''), rx_b, tx_b, rx_p + tx_p])

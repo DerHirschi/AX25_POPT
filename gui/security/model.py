@@ -20,6 +20,7 @@ from core.security.rules import RULE_DEFS
 from core.security.stats import EVENT_GROUPS, GROUP_IDS, KIND_GROUP, group_of  # noqa: F401 (used by the tabs)
 # R63: the statistics of the tab are built in the core (query security.stats); the names stay here for the tabs
 from core.security.stats import RANGES, hour_buckets, load_stats, top_counts  # noqa: F401,E402
+from core.security.traffic import split_key  # noqa: E402
 from fnc.str_fnc import get_strTab
 
 # Event groups of the watch strip and the statistics (kinds: core/security/stats.py): symbol, stipple
@@ -637,10 +638,11 @@ def bucket_label(ts: float, bucket: int) -> str:
 # ---------------------------------------------------------------------- traffic
 def traffic_rows(snap: dict, s=tr) -> list:
     traffic = (snap or {}).get('traffic') or {}
-    totals = traffic.get('services', {})
-    current = (traffic.get('current_minute') or {}).get('data', {})
+    # keys 'service|port' (plain since R65), tuples from older snapshots: both as (service, port)
+    totals = {split_key(k): v for k, v in (traffic.get('services') or {}).items()}
+    current = {split_key(k): v for k, v in ((traffic.get('current_minute') or {}).get('data') or {}).items()}
     minutes = traffic.get('minutes') or []
-    last = minutes[-1][1] if minutes else {}
+    last = {split_key(k): v for k, v in (minutes[-1][1] if minutes else {}).items()}
     keys = set(totals)
     regs = {(v.get('service'), v.get('port_id', -1)): v for v in (snap or {}).get('services', [])}
     keys |= set(regs)
@@ -670,7 +672,7 @@ def minute_series(snap: dict, key=None) -> list:
     for _ts, values in data:
         rx = tx = 0
         for k, v in values.items():
-            if key is None or tuple(k) == tuple(key):
+            if key is None or split_key(k) == split_key(key):
                 rx += v[0]
                 tx += v[1]
         series.append((rx, tx))
