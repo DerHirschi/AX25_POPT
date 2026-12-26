@@ -41,13 +41,10 @@ class GuiUtilities:
         self._toplevelMng = gui_root_cl.toplevel_manager
 
     def _open_fwd_routes(self):
-        """ BBS > FWD-Routen: the frame FWD-Routen in the route audit (PRIO 101 N177.4); the old window FwdGraph
-            only while the core has no bbs.fwd_net yet """
-        from gui.netmap.open import NET_FWD, available, open_in_route_audit
-        if available(NET_FWD):
-            open_in_route_audit(self._root_cl, NET_FWD)
-        else:
-            self._toplevelMng.open_window('fwdPath')
+        """ BBS > FWD-Routen: the frame FWD-Routen in the route audit (PRIO 101 N177.4); the window FwdGraph is
+            gone. A core without bbs.fwd_net: the frame says so in its status line """
+        from gui.netmap.open import NET_FWD, open_in_route_audit
+        open_in_route_audit(self._root_cl, NET_FWD)
 
     def _open_port_wizard(self):
         """ Settings > Port assistant (DEV-Wizard W2); imported late, the menu must not break without it. """

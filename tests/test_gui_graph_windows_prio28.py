@@ -52,15 +52,6 @@ class TestConnPathPlots(_Tk):
         self.assertEqual(plt.get_fignums(), [])                 # G2
         plot.destroy_plot()
 
-    def test_netplan_plot_no_pyplot(self):
-        from gui.guiMH.gui_EnhancedConnPathsPlot import EnhancedConnPathsPlot
-        frame = ttk.Frame(self.root)
-        plot = EnhancedConnPathsPlot(frame, SimpleNamespace(get_mh=self._mh))
-        plot._update_graph()                                    # G5
-        self.assertIn('HOME', plot._g.nodes)
-        self.assertEqual(plt.get_fignums(), [])                 # G2
-        plot.destroy()
-
 
 class TestGraphsDrawWhenShown(_Tk):
     """ Pi measurement (10 000 user DB / 5 000 MH entries): the path graph drew while the MH window opened
@@ -83,10 +74,6 @@ class TestGraphsDrawWhenShown(_Tk):
         from gui.guiMH.gui_ConnPath_plot import ConnPathsPlot
         self._check(ConnPathsPlot, '_update_Graph')
 
-    def test_netplan_plot(self):
-        from gui.guiMH.gui_EnhancedConnPathsPlot import EnhancedConnPathsPlot
-        self._check(EnhancedConnPathsPlot, '_update_graph')
-
     def test_closed_before_the_first_draw(self):
         from gui.guiMH.gui_ConnPath_plot import ConnPathsPlot
         frame = ttk.Frame(self.root)
@@ -96,12 +83,6 @@ class TestGraphsDrawWhenShown(_Tk):
             plot.destroy()
             self.root.update()
         draw.assert_not_called()
-
-
-class TestBbsFwdPathPlot(unittest.TestCase):
-    def test_close_all_reaches_the_window(self):
-        from gui.plots.guiBBS_fwdPath_Plot import FwdGraph
-        self.assertIs(FwdGraph.destroy_win, FwdGraph._destroy_plot)     # G4
 
 
 class TestPacmanTab(_Tk):

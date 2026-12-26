@@ -3,8 +3,7 @@ import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
   * the route audit has three more navigation entries (Netz-Lagebild, NET/ROM-Netz, FWD-Routen); choosing one shows
     its frame instead of the audit body (built once, asked only then), another entry brings the audit body back;
     show_area() opens them too (BBS > FWD-Routen);
-  * BBS > FWD-Routen opens the route audit on FWD-Routen once the core has bbs.fwd_net, before that the old
-    FwdGraph window;
+  * BBS > FWD-Routen opens the route audit on FWD-Routen, the window FwdGraph is gone (no fallback);
   * the MH tab Netplan is the Lagebild frame now (compact): it asks net.graph only once its tab is shown, the
     hidden tabs ask nothing; the window built and torn down as before (KOORDINATION>GUI-2-80, on 255f72c8c).
 The route audit stand-ins of test_route_audit_take_r7 (hub over the facade); the real MH window of
@@ -159,7 +158,7 @@ class OpenTest(unittest.TestCase):
         self.assertEqual(shown, ['net_fwd'])
         self.assertIsNone(nm_open.open_in_route_audit(SimpleNamespace(), 'net_fwd'))
 
-    def fwd_menu(self, has):
+    def fwd_menu(self, has=True):
         from gui.guiMain.guiMain_Utilities import GuiUtilities
         opened = []
         util = GuiUtilities.__new__(GuiUtilities)
@@ -172,7 +171,16 @@ class OpenTest(unittest.TestCase):
 
     def test_bbs_fwd_routes_menu(self):
         self.assertEqual(self.fwd_menu(True), ['net_fwd'])
-        self.assertEqual(self.fwd_menu(False), ['fwdPath'])                    # until the core has bbs.fwd_net
+        self.assertEqual(self.fwd_menu(False), ['net_fwd'])     # N177.4: FwdGraph is gone, no fallback window
+
+    def test_fwdgraph_gone(self):
+        import importlib.util
+        from gui import gui_modules
+        from gui.guiMain import guiMain_ToplevelManager as tm
+        self.assertIsNone(importlib.util.find_spec('gui.plots.guiBBS_fwdPath_Plot'))
+        self.assertFalse(hasattr(tm, 'FwdGraph'))
+        self.assertNotIn('fwdPath', gui_modules.OWNER['window'])
+        self.assertIn('bbs_fwd_routes', gui_modules.OWNER['menu'])              # counter-check: the menu entry stays
 
 
 if __name__ == '__main__':

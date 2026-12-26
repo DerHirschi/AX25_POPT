@@ -1,8 +1,7 @@
 """
 PRIO 101 (N177.4): where the network frames open from outside -
     NET_AREAS                      the three navigation entries of the route audit (id, title key, frame class name)
-    available(area)                its query is registered in this core (until the core / BBS bring net.graph and
-                                   bbs.fwd_net, the old views stay: MH Netplan plot, FwdGraph window)
+    available(area)                its query is registered in this core
     open_in_route_audit(root, area)  BBS > FWD-Routen and other jumps: the route audit on that frame
 """
 from cfg.logger_config import logger

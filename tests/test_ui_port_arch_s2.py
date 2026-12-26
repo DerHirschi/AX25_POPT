@@ -41,9 +41,8 @@ PoPT. Categories (names looked up in gui/ on r53, 53ef6f5a5):
   whose source proves it holds no live core object (facade_violations: no handler, live getter, live attribute,
   singleton, POPT_CFG / USER_DB, no runtime import in its module) is a facade; so is what it is built into
   (self._mh = FacadeMH(...)), a method returning that (MH window get_mh), and what reaches it over a constructor
-  argument whose every call site in gui/ hands the window itself or that bound method (EnhancedConnPathsPlot(
-  frame, self) -> root_win.get_mh(); StationAlarmFields(..., self.get_mh, ...) -> self._get_mh()). The names a
-  facade asks are checked against the real registry in TestFacadeClasses.
+  argument whose every call site in gui/ hands the window itself or that bound method (StationAlarmFields(...,
+  self.get_mh, ...) -> self._get_mh()). The names a facade asks are checked against the real registry in TestFacadeClasses.
 - 'live_handed': such a live object handed on as a call argument (port_choices(self._win.popt),
   FileTransport(get_conn()), submit(admin.link_set, ...), getattr(get_mh(), 'x')).
 - 'live_singletons': uses of the live module singletons of the core (SINGLETONS: SOUND, READ_MARKS; also under an
