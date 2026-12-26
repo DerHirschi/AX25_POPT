@@ -143,6 +143,25 @@ class TestModel(unittest.TestCase):
         self.assertEqual(new[GUI_AREA]['newer_key'], 7)
         self.assertFalse(rm.has_changes(self.cfg, form))
 
+    def test_frozen_section_keeps_the_other_areas(self):
+        """ GUI-2>GUI-46: a read-only view (core/ui_port/plain.freeze, as a snapshot gives it) is read like a dict -
+        bbs and sys stay, the stored gui area is seen, the result is a plain copy """
+        from core.ui_port.plain import freeze, plain
+        self.cfg[GUI_AREA] = dict(rm.area_of({}), port=10095)
+        frozen = freeze(plain(self.cfg))
+        form = rm.form_from_cfg(frozen)
+        self.assertEqual(form['port'], '10095')
+        form.update(enabled=True)
+        new, errors = rm.collect(frozen, form)
+        self.assertEqual(errors, [])
+        self.assertEqual(new['bbs'], self.cfg['bbs'])
+        self.assertEqual(new['sys'], self.cfg['sys'])
+        self.assertTrue(new[GUI_AREA]['enabled'])
+        self.assertIsInstance(new['bbs'], dict)
+        self.assertTrue(rm.switched_on(frozen, new))
+        self.assertEqual(rm.run_state(freeze({'gui': {'running': True, 'address': ['127.0.0.1', 10093]}}), True),
+                         ('up', 'rgui_run_on', '127.0.0.1:10093'))
+
     def test_switched_on_asks_also_for_a_move(self):
         on = dict(self.cfg, gui=dict(rm.area_of({}), enabled=True))
         moved = dict(self.cfg, gui=dict(rm.area_of({}), enabled=True, port=10096))

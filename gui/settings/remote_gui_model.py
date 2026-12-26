@@ -12,9 +12,11 @@ cfg/web_cfg.py).
 - The role is no setting of the listener: every login has the role of its call (gui_role and the own password
   in the user DB, the System-Web entry) - the page names the way there and opens the user DB.
 - Certificate and key are paths, never their content.
-Standard library only, Python >= 3.8.
+Tk-free (standard library and core.ui_port.plain), Python >= 3.8.
 """
-import copy
+from collections.abc import Mapping
+
+from core.ui_port.plain import thaw
 
 from cfg.web_cfg import GUI_AREA, GUI_RANGES, LOOPBACK_HOST, MAX_ALLOWED_HOSTS, RANGES, normalize_web_area_cfg
 from gui.settings.web_model import is_loopback, parse_hosts, valid_host
@@ -42,8 +44,8 @@ def field_range(key: str):
 
 def area_of(web_cfg) -> dict:
     """ the gui area as the listener would read it; missing: off with the defaults """
-    raw = (web_cfg or {}).get(GUI_AREA) if isinstance(web_cfg, dict) else None
-    return normalize_web_area_cfg(GUI_AREA, raw if isinstance(raw, dict) else {})
+    raw = web_cfg.get(GUI_AREA) if isinstance(web_cfg, Mapping) else None
+    return normalize_web_area_cfg(GUI_AREA, thaw(raw) if isinstance(raw, Mapping) else {})
 
 
 def form_from_cfg(web_cfg) -> dict:
@@ -106,7 +108,7 @@ def needs_tls(form: dict) -> bool:
 def collect(web_cfg, form: dict):
     """ (new section web, errors). Only the gui area changes; a missing area stays missing while the form is the
     defaults. errors: (key, string key, args) """
-    old = copy.deepcopy(web_cfg) if isinstance(web_cfg, dict) else {}
+    old = thaw(web_cfg) if isinstance(web_cfg, Mapping) else {}     # a copy; a frozen view too (GUI-2>GUI-46)
     area = area_of(old)
     errors = []
     for key, typ, _label in FIELDS:
@@ -158,7 +160,7 @@ def start_hint(form: dict):
 def run_state(status, enabled: bool):
     """ what the core really does: (tag, string key, argument) or None. status: web.service status() (or None
     without the web service); its 'gui' entry - unknown while the service does not report the area """
-    if not isinstance(status, dict) or not isinstance(status.get(GUI_AREA), dict):
+    if not isinstance(status, Mapping) or not isinstance(status.get(GUI_AREA), Mapping):
         return ('wait', 'rgui_run_unknown', '') if enabled else None
     entry = status[GUI_AREA]
     if entry.get('running'):
