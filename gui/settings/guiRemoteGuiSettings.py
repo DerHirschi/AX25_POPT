@@ -20,7 +20,8 @@ from gui.settings.cfg_write import cfg_tx
 from gui.settings.port_settings.common import show_state
 from gui.settings.settings_base import SettingsTab
 
-ENTRY_WIDTH = {'host': 22, 'path': 30, 'list': 30, 'int': 8}
+# path/list 26 (was 30): reserve on the vps (classic, +10 %, es/pt) for the two R68 fields (max_conn, max_conn_ip)
+ENTRY_WIDTH = {'host': 22, 'path': 26, 'list': 26, 'int': 8}
 WRAP = 470                      # px: room for 10 % wider fonts at 1280x720 (as the web page)
 FIELD_PADY = 1
 LIMIT_KEYS = ('max_gui', 'max_unauth', 'idle_s', 'max_s')
@@ -50,8 +51,11 @@ class RemoteGuiSettings(SettingsTab):
         intro.pack(side='top', anchor='w', pady=(0, 6))
         cols = ttk.Frame(page)
         cols.pack(side='top', fill='both', expand=True)
-        cols.columnconfigure(0, weight=3, uniform='rgui')
-        cols.columnconfigure(1, weight=2, uniform='rgui')
+        # no uniform group: 3:2 forced the right column to 2/3 of the left (70-90 px empty), the page needed
+        # 1050-1080 px of 1018 on the vps (Testwache, R67). The right column keeps its natural width, the left
+        # one takes the rest
+        cols.columnconfigure(0, weight=1)
+        cols.columnconfigure(1, weight=0)
         conn = ttk.LabelFrame(cols, text=self._get('web_grp_conn'), padding=(10, 3))
         conn.grid(row=0, column=0, sticky='nsew', padx=(0, 6))
         side = ttk.Frame(cols)
