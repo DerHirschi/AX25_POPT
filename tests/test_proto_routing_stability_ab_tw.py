@@ -233,10 +233,11 @@ class OutputCheck(unittest.TestCase, _Logs):
                     items = [(b, via, 300, 3) for b in bads] + ([(to_n[to], via, 300, 3)] if to in to_n else [])
                     build(self.rp, to, items)
                     n += len(items)
+            # still inside the hour (the counters are per clock hour)
+            total = sum(A.count(self.rp.e, self.rp.peer(c), 'out_refused') for c in ('MD6NBC', 'MD3NBB', 'MD2NBA'))
         self.assertEqual(errors(cm), [])
         lines = [r for r in cm.records if r.levelno >= logging.WARNING]
         self.assertLessEqual(len(lines), 18, [r.getMessage() for r in lines[:25]])
-        total = sum(A.count(self.rp.e, self.rp.peer(c), 'out_refused') for c in ('MD6NBC', 'MD3NBB', 'MD2NBA'))
         self.assertGreaterEqual(total, 10000, 'every refusal is counted')
 
     def test_frame_left_empty_is_not_sent(self):
