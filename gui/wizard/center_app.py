@@ -75,7 +75,25 @@ def _open_assistant(main_gui, name):
         manager = getattr(main_gui, 'toplevel_manager', None)
         if manager is not None:
             return manager.open_settings_window('all_sett')
+    if name == setup_check.FIX_BBS:
+        from gui.wizard.bbs_app import open_bbs_settings
+        return open_bbs_settings(main_gui)
+    if name == setup_check.FIX_UDS:
+        from gui.UserDB.guiUserDBsync import open_sync_window
+        return open_sync_window(main_gui)
     return None
+
+
+def uds_partners(main_gui):
+    """ R66 gap list 5: the User DB sync partners for the info finding; None (nothing said) without the role
+    admin or an answer """
+    from gui.guiMain.ui_access import core_query
+    try:
+        out = core_query(main_gui, 'udbsync.partners')
+    except Exception as ex:
+        logger.debug(f'Setup center: udbsync.partners: {ex!r}')
+        return None
+    return out if isinstance(out, list) else None
 
 
 
@@ -329,7 +347,8 @@ def open_setup_center(main_gui):
 
     try:
         win = SetupCenter(main_gui.main_win, lang=POPT_CFG.get_guiCFG_language(),
-                          check=lambda: setup_check.check_popt_cfg(beacon_switch=beacon_switch()),
+                          check=lambda: setup_check.check_popt_cfg(beacon_switch=beacon_switch(),
+                                                                    uds_partners=uds_partners(main_gui)),
                           opener=lambda name: _open_assistant(main_gui, name),
                           on_close=lambda: _OPEN.pop('win', None))
     except Exception as ex:

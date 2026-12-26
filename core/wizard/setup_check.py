@@ -9,7 +9,8 @@ opened, nothing is sent: the display shows the list and offers the fixes.
 Typical findings (plan §1.3): station on no port (W5), port without station, two ports on the same
 device / UDP / TCP port, Telnet without node station or open to the network with guest login, beacon
 with an unknown call or port, beacon too often, beacons switched off globally, no or short locator,
-APRS-IS to RF switched on.
+APRS-IS to RF switched on. R66 gap list: the mailbox call is a node station (hint), User DB sync without partners
+(info, only when the partner list is known).
 """
 from __future__ import annotations
 
@@ -23,6 +24,8 @@ LEVELS = (LEVEL_ERROR, LEVEL_WARN, LEVEL_INFO)
 FIX_PORT = 'port'           # port wizard (W2)
 FIX_BEACON = 'beacon'       # beacon wizard (W3)
 FIX_SETTINGS = 'settings'   # settings window (stations / ports / beacons)
+FIX_BBS = 'bbs_settings'    # BBS settings window (R66 gap list 2)
+FIX_UDS = 'uds'             # User DB sync window, partner list (R66 gap list 5)
 
 MIN_BEACON_MINUTES = 10
 LOCAL_BINDS = checks.LOCAL_HOST_NAMES
@@ -150,10 +153,13 @@ def _check_beacons(beacons: list, ports: dict, calls: set, beacon_switch: bool) 
 
 
 def check_setup(stations: dict = None, ports: dict = None, beacons: list = None, locator: str = '',
-                beacon_switch: bool = True, aprs_ais: dict = None, aprs_igate: dict = None) -> list:
+                beacon_switch: bool = True, aprs_ais: dict = None, aprs_igate: dict = None, bbs_cfg: dict = None,
+                uds_partners=None) -> list:
     """
     stations: {call: station cfg} (POPT_CFG.get_stat_CFGs()); ports: {port_id: cfg}; beacons: beacon tasks;
-    locator: own locator; beacon_switch: gui_cfg_beacon; aprs_ais / aprs_igate: APRS configs (or None).
+    locator: own locator; beacon_switch: gui_cfg_beacon; aprs_ais / aprs_igate: APRS configs (or None);
+    bbs_cfg: the mailbox config (or None); uds_partners: the User DB sync partners (list) or None = not known
+    (no admin, no answer): then nothing is said about them.
     Returns [Finding], errors first.
     """
     stations = dict(stations or {})
@@ -193,11 +199,17 @@ def check_setup(stations: dict = None, ports: dict = None, beacons: list = None,
     ais, igate = aprs_ais or {}, aprs_igate or {}
     if ais.get('ais_active') and igate.get('igate_active') and igate.get('igate_is_to_rf'):
         out.append(Finding(LEVEL_WARN, 'wz_ck_igate_rf', (), '', 'aprs'))
+    box = checks.clean_call((bbs_cfg or {}).get('user', ''))
+    if box and box != 'NOCALL' and box in node_calls:
+        # a hint, not an error (KOORDINATION 90): the mailbox answers on the node's call
+        out.append(Finding(LEVEL_WARN, 'wz_ck_box_is_node', (box, box), FIX_BBS, 'bbs'))
+    if isinstance(uds_partners, (list, tuple)) and not uds_partners:
+        out.append(Finding(LEVEL_INFO, 'wz_ck_uds_none', (), FIX_UDS, 'userdb'))
     order = {lvl: i for i, lvl in enumerate(LEVELS)}
     return sorted(out, key=lambda f: order.get(f.level, len(LEVELS)))
 
 
-def check_popt_cfg(cfg=None, beacon_switch=None) -> list:
+def check_popt_cfg(cfg=None, beacon_switch=None, uds_partners=None) -> list:
     """ check_setup() with the values of POPT_CFG (or a config object with the same getters). """
     if cfg is None:
         from cfg.popt_config import POPT_CFG as cfg
@@ -208,5 +220,9 @@ def check_popt_cfg(cfg=None, beacon_switch=None) -> list:
         aprs_igate = cfg.get_CFG_aprs_igate()
     except Exception:       # older configs without APRS sections
         aprs_ais, aprs_igate = {}, {}
+    try:
+        bbs_cfg = cfg.get_BBS_cfg()
+    except Exception:       # a config object without the mailbox
+        bbs_cfg = {}
     return check_setup(cfg.get_stat_CFGs(), cfg.get_port_CFGs(), cfg.get_Beacon_tasks(), cfg.get_guiCFG_locator(),
-                       beacon_switch, aprs_ais, aprs_igate)
+                       beacon_switch, aprs_ais, aprs_igate, bbs_cfg, uds_partners)
