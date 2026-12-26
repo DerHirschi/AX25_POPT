@@ -162,7 +162,9 @@ Unknown codes are ignored.
     `z=3`. Default `False` everywhere; `uds1.SEND_METHODS` = `('1', '2')` are the methods without the switch.
   - The receiver takes `z=3` from this version on whatever the handshake said (decoding costs nothing).
   - Selection stays as above: per part the shortest of raw, `z=1`, `z=2` and (when allowed) `z=3`, ` z=<m>`
-    counted. "Nothing new" and one field stay raw (no change there).
+    counted: the shortest form wins, for any size (a single field goes as `z=3` as soon as that saves one
+    byte). "Nothing new" has no body, so nothing changes there. Example from the measurement (appendix A): one
+    field of 90 B on the line came out raw, because no method was shorter.
   - Gain and cost: appendix A (measurement).
 - Inside a PRP frame there is no second compression (`compress=False`).
 - The receiver decompresses with a size limit (5.1).
@@ -520,7 +522,7 @@ development PC (x86_64).
 
 | Records x 2 fields | before (raw, z=1, z=2) | after (with z=3) | change | pi1 encode before / after | PC before / after |
 |---|---|---|---|---|---|
-| 1 | 90 B | 90 B | ±0 (raw wins) | <1 ms / <1 ms | <1 ms / <1 ms |
+| 1 | 90 B | 90 B | ±0 (here raw was shortest) | <1 ms / <1 ms | <1 ms / <1 ms |
 | 10 | 335 B | 309 B | -7.8 % | 2 ms / 3 ms | 2 ms / 2 ms |
 | 50 | 1048 B | 997 B | -4.9 % | 12 ms / 13 ms | 7 ms / 9 ms |
 | 500 (5 parts) | 9245 B | 8890 B | -3.8 % | 178 ms / 196 ms | 131 ms / 136 ms |
