@@ -107,8 +107,8 @@ def _module_cfg(owner, module_globals=None):
     if found is None:
         found = getattr(sys.modules.get(type(owner).__module__), 'POPT_CFG', None)
     if found is None:
-        from cfg import popt_config
-        return popt_config.POPT_CFG
+        import cfg.popt_config
+        return cfg.popt_config.POPT_CFG
     return found
 
 
@@ -230,9 +230,9 @@ class _RefusedTx:
         if not callable(say):
             return
         try:
-            from cfg import popt_config
+            import cfg.popt_config
             from fnc.str_fnc import get_strTab
-            say(get_strTab('cfg_settings_no_core', popt_config.POPT_CFG.get_guiCFG_language()).format(names))
+            say(get_strTab('cfg_settings_no_core', cfg.popt_config.POPT_CFG.get_guiCFG_language()).format(names))
         except Exception as ex:         # noqa: BLE001 - the log line above says it already
             logger.error(f"Settings: 'not saved' not shown: {ex!r}")
 
