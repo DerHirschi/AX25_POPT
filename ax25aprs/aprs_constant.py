@@ -2,6 +2,18 @@ APRS_SW_ID                  = f"APZPOP"  # TODO get SW ID
 APRS_TRACER_COMMENT         = "PoPT-Tracer"
 APRS_INET_PORT_ID           = 'I-NET'
 APRS_CQ_ADDRESSES           = ['ALL', 'QST', 'CQ']
+# addressees that are no station (APRS Protocol Reference 1.0.1 ch. 14, aprs_bulletins.md 12.1): bulletins BLN0-9,
+# announcements BLNA-Z, group bulletins BLNn<group>, weather service bulletins NWS-/SKY/CWA/BOM. A user message
+# (ACHAT) never goes to them, and no message to them is sent with a message number (no ack ever comes, the retry
+# spooler would repeat it). Bulletins go out only through the bulletin sender (ABTX and its limits).
+APRS_SPECIAL_ADDRESSEE_PREFIXES = ('BLN', 'NWS', 'SKY', 'CWA', 'BOM')
+
+
+def is_special_addressee(addressee) -> bool:
+    """ True for a bulletin, announcement or weather service addressee (see above) """
+    return str(addressee or '').strip().upper().startswith(APRS_SPECIAL_ADDRESSEE_PREFIXES)
+
+
 APRS_POS_BEACON_COMMENT_MAX = 40
 APRS_IGATE_RATE_LIMIT       = 30 # Max 30 Pakete/Min an IS
 # IS -> RF gating is locked until it is rebuilt to the spec (round A3); the setting

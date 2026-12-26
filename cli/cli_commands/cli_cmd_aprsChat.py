@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from ax25aprs.aprs_constant import APRS_CQ_ADDRESSES
+from ax25aprs.aprs_constant import APRS_CQ_ADDRESSES, APRS_SW_ID, is_special_addressee
 from ax25aprs.aprs_sms import APRSsms
 from cli.cli_help.registry import CliCmd
 from cli.cli_modulBase import CliModulBase
@@ -60,7 +60,8 @@ class CliCmdAprsChat(CliModulBase):
         except ValueError:
             self._aprs_chat_port = 0
 
-        if target not in APRS_CQ_ADDRESSES and not validate_ax25Call(target):
+        # aprs_bulletins.md 12.1 (MUSS): no bulletin, announcement or NWS addressee - bulletins only over ABTX
+        if target not in APRS_CQ_ADDRESSES and (not validate_ax25Call(target) or is_special_addressee(target)):
             return "\r" + self._getTabStr_CLI('aprs_chat_invalid_target') + "\r\r"
         if not _user_may_send(self._connection, self._aprs_chat_port):
             return f"\r # Error: Port {self._aprs_chat_port} not allowed\r\r"
@@ -231,10 +232,14 @@ class CliCmdAprsChat(CliModulBase):
         from_call = self._to_call_str.split('-')[0]
         #my_call   = self._my_call_str.split('-')[0]
         dt_now    = datetime.now()
-        path = [f"{self._my_call_str}*"] + list(self._aprs_chat_path)
+        # aprs_bulletins.md 3.3 / 12.2: the station call stays marked (H-bit) - send_pn_msg adds it after cleaning
+        path = list(self._aprs_chat_path)
         pack = {
             'addresse': self._aprs_chat_target,
             'from':     from_call,
+            # digi=True keeps the H-bit of the marked station call; since N162 a digi frame keeps the destination
+            # of the pack, so it must be ours (APZPOP, aprs_bulletins.md 3.3) - without it nothing went out
+            'to':       APRS_SW_ID,
             'port_id':  str(self._aprs_chat_port),
             'path':     path,
             'tx_time':  dt_now
@@ -243,7 +248,8 @@ class CliCmdAprsChat(CliModulBase):
         success = aprs_ais.aprs_sms.send_pn_msg(pack,
                                                 raw_text,
                                                 with_ack=ack,
-                                                digi=True)
+                                                digi=True,
+                                                marked_via=self._my_call_str)
 
         return "" if success else "\r" + self._getTabStr_CLI('aprs_send_error') + "\r\r"
 
