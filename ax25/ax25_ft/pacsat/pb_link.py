@@ -121,7 +121,14 @@ class PortLink:
             own = self.own_call(port_id)
             if not own:
                 return False
-            add = ' '.join([str(dest)] + [str(d) for d in digis or ()])
+            from fnc.ax25_fnc import validate_ax25Call
+            calls = [str(dest)] + [str(d) for d in digis or ()]
+            if not all(validate_ax25Call(c.upper()) for c in calls):
+                # a destination from a heard frame or pb_req_dest: never a space or a broken call into add_str
+                log_throttled(logger, logging.WARNING, ('pacsat_tx_call', str(port_id)),
+                              f'PACSAT: port {port_id}: invalid call in {calls!r}, nothing sent')
+                return False
+            add = ' '.join(calls)
             return bool(port.send_UI_frame(own_call=own, add_str=add, text=bytes(info), pid=pid))
         except Exception as ex:
             log_throttled(logger, logging.ERROR, ('pacsat_tx', str(port_id)),

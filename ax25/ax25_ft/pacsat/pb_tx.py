@@ -580,6 +580,7 @@ def out_add(src: str, max_size: int, root: str = None) -> str:
 
 
 def _inside(path: str, base: str) -> bool:
+    path, base = os.path.normcase(path), os.path.normcase(base)     # Windows: case-insensitive paths
     try:
         return os.path.commonpath([path, base]) == base
     except ValueError:

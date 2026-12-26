@@ -67,6 +67,15 @@ class PortLinkTest(unittest.TestCase):
         self.assertTrue(self.link(port).send('MD2ABC', 0xBB, b'\x12', '0'))
         self.assertEqual(len(port.sent), 1)
 
+    def test_invalid_call_nothing_sent(self):
+        port = _Port()
+        link = self.link(port)
+        for dest, digis in (('MD2ABC MD3ABC', ()), ('MD2ABC-99', ()), ('', ()), ('MD2ABC', ('Ä1ABC',))):
+            self.assertFalse(link.send(dest, 0xBB, b'\x12', '0', digis), dest)
+        self.assertEqual(port.sent, [])
+        self.assertTrue(link.send('md2abc-11', 0xBB, b'\x12', '0', ('MD7ABC-1',)))
+        self.assertEqual(port.sent[0]['add_str'], 'md2abc-11 MD7ABC-1')
+
     def test_no_raw_pid_nothing_sent(self):
         port = _Port(raw=False)
         self.assertFalse(self.link(port).send('MD2ABC', 0xBB, b'\x12', '0'))
