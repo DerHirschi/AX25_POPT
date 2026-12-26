@@ -45,6 +45,8 @@ class Base(unittest.TestCase):
         return sorted(os.listdir(self.dir))
 
     def bad(self, data, line=None, reason=''):
+        for old in self.files():                     # subtests share the dir; a .bad of the second before stays
+            os.remove(os.path.join(self.dir, old))
         self.write(data)
         taken = self.take()
         self.assertEqual(taken.mails, [])
@@ -160,14 +162,22 @@ class StoreTest(Base):
         bbs._logTag = ''
         bbs._pms_cfg = {'user': 'MD1BBS', 'regio': '#HH.DEU.EU'}
         bbs.send_sysop_msg = mock.Mock()
-        bbs.add_local_msg_to_fwd_by_id = mock.Mock(side_effect=lambda mid: mid != 12)
+        bbs.add_local_msg_to_fwd_by_id = mock.Mock(side_effect=lambda mid, **kw: mid != 12)
+        from bbs import bbs_main
+        bbs.is_bid_in_db = mock.Mock(return_value=bbs_main.FWD_RESP_OK)      # the BID is unknown here
+        bbs.note_rx_bid = mock.Mock()
         mids = iter((11, 0, 12))
         bbs.new_own_msg = mock.Mock(side_effect=lambda m, kind: next(mids))
-        self.write(mail(subject='A') + mail(subject='B') + mail(subject='C'))
+        self.write(mail(head='SP MD6USR @ MD2BBS.#HH.DEU.EU < MD5USR $11TWMD5USR', subject='A')
+                   + mail(subject='B') + mail(subject='C'))
         with mock.patch('bbs.bbs_main.take_mail_import', lambda store: imp.take_mail_import(store, self.file)):
             bbs._mail_import_task()
         self.assertEqual([c.kwargs.get('mid', c.args[0] if c.args else None)
                           for c in bbs.add_local_msg_to_fwd_by_id.call_args_list], [11, 12])
+        # spec §5 (BBS f36ab5daf, Fund 4a): a valid unknown BID goes out with the mail, a mail without one gets ''
+        self.assertEqual([c.kwargs.get('bid') for c in bbs.add_local_msg_to_fwd_by_id.call_args_list],
+                         ['11TWMD5USR', ''])
+        bbs.note_rx_bid.assert_called_once_with('11TWMD5USR', 11)
         self.assertEqual(bbs.new_own_msg.call_args_list[0].args[1], 'user')
         self.assertEqual(bbs.new_own_msg.call_args_list[0].args[0]['sender_bbs'], 'MD1BBS.#HH.DEU.EU')
         (call,) = bbs.send_sysop_msg.call_args_list
