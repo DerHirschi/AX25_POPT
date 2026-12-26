@@ -186,7 +186,17 @@ class WebSecurity:
             # before A2 check_data would call HTTP itself a protocol_probe (ban) - not called;
             # anything that is no HTTP request line is refused by the server with 400
             return True
-        return self._call('check_data', self.service, peer_ip, bytes(data[:256]), expect='http',
+        # only the head: a short request may carry its body (a login with a password) in the first 256 bytes
+        head = bytes(data[:256])
+        ends = [i + len(mark) for mark in (b'\r\n\r\n', b'\n\n') for i in (head.find(mark),) if i >= 0]
+        if ends:
+            head = head[:min(ends)]
+        if self.service == 'gui':
+            # SECURITY>CORE-46: the remote GUI gives the request line only (enough for probe(expect='http'))
+            nl = head.find(b'\n')
+            if nl >= 0:
+                head = head[:nl + 1]
+        return self._call('check_data', self.service, peer_ip, head, expect='http',
                           port_id=self.port_id, fail=False) is True
 
     def client_ip(self, peer_ip: str, xff=None) -> str:

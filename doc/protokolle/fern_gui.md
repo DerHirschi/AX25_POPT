@@ -78,6 +78,11 @@ their own ways (§12).
 - **No reverse proxy** (Security MUSS 2 to S3.0): binding the token to the connection and pinning the certificate
   do not work behind a proxy. `gui/1` never reads `X-Forwarded-For` (nor similar headers): audit, ban and binding
   always use the address of the TCP connection. The way from outside is TLS directly or an SSH tunnel.
+  A request with one of the proxy headers `X-Forwarded-For`, `Forwarded`, `X-Real-IP`, `X-Forwarded-Host`,
+  `X-Forwarded-Proto` or `Via` (any value, also empty; `web/server.PROXY_HEADERS`) is refused before the body is
+  read: 400 `WireError` (§7), the connection is closed. It goes to Security as `report(..., 'http_bad')` with the
+  reason `proxy_header` (counts for the ban rule like every malformed request), no audit entry. A login on that
+  request never runs.
 
 - **Config** (section `web`, key `gui`, local only like the whole section): `enabled` (False), `host`
   (127.0.0.1), `port` (10083), `tls_cert`/`tls_key`, `allowed_hosts`, `max_gui` (3), `max_unauth` (2),
@@ -284,7 +289,7 @@ class back (`wire.error_from_wire`), an unknown class becomes `RuntimeError`.
 | `JobFailed` | 200 in `job_done` (`ok: false`) | the job ran and failed; over the net a general text (`NET_ERROR`), details only in the station's log |
 | `AuthFailed` | 401 | login wrong (always the same answer), token unknown, expired, of another connection |
 | `ProtocolMismatch` | 409 | no common protocol version (§3) |
-| `WireError` | 400 | body not wire data (`wire.loads`: too deep, NaN, broken int keys, not UTF-8) |
+| `WireError` | 400 | body not wire data (`wire.loads`: too deep, NaN, broken int keys, not UTF-8); a proxy header (§2, `http_bad` / `proxy_header`); Content-Length missing or `Transfer-Encoding` (411); content type not JSON (415) |
 | `TooLarge` | 413 | body over 256 KiB |
 | `Refused` | 403 | Origin header, host not on the list |
 | `Unavailable` | 503 | listener closing, "remote off", core shutting down |
@@ -393,7 +398,8 @@ Login and token:
 
 Transport:
 14. Origin header → refused; host not on the list on 127.0.0.1 → refused; other content type → refused;
-    `X-Forwarded-For` changes neither the address in audit and ban nor the binding.
+    `X-Forwarded-For` changes neither the address in audit and ban nor the binding: a request with a proxy header
+    (§2 list) is answered 400 `WireError` and reported `http_bad` (`proxy_header`), the login does not run.
 15. Non-loopback address without TLS → the listener does not start; key file readable by others → does not start.
 16. Unauthenticated connections over the limit, login deadline 10 s, body over the limit, chunked body, no
     `Content-Length`, headers over the limits → closed / refused.

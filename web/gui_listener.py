@@ -67,9 +67,15 @@ class GuiHTTPServer(AreaHTTPServer):
         if not super()._verify(request, client_address):
             return False
         listener = self.listener
+        ip = str(client_address[0])
         with self._conn_lock:
             unbound = [st for st in self._conns.values() if not listener.api.store.bound(st.key)]
-        if len(unbound) > listener.cfg['max_unauth']:       # the new one is counted already
+        # SECURITY>CORE-45 KANN 1: one connection without a login per address (the new one is counted already);
+        # all addresses together max_unauth, plus one free place for an address that logged in within 24 h
+        # (loopback is exempt from the per-address rule: every local client has the same address)
+        same_ip = 0 if is_loopback(ip) else sum(1 for st in unbound if st.peer_ip == ip)
+        limit = listener.cfg['max_unauth'] + (1 if listener.known_ip(ip) else 0)
+        if same_ip > 1 or len(unbound) > limit:
             with self._conn_lock:
                 state = self._conns.pop(request, None)
                 if state is not None:
@@ -96,6 +102,8 @@ class GuiHTTPServer(AreaHTTPServer):
                     state.timed_out = True
                     late.append(state)
         for state in late:
+            # the deadline exceeded: reported like a slow head, the ban rule decides about repeats
+            listener.security.slow_client(state.peer_ip)
             try:
                 state.sock.shutdown(socket.SHUT_RDWR)
             except OSError:
@@ -113,6 +121,7 @@ class GuiListener(WebListener):
         self.host_status = 403
         self.chunked_status = 411
         self.secure = uses_tls(self.cfg)
+        self._known_ips = {}            # address -> time.monotonic() of its last valid login (free place, 24 h)
         self.security_headers = ['X-Content-Type-Options: nosniff', 'Referrer-Policy: no-referrer',
                                  'Cross-Origin-Resource-Policy: same-origin']
         if self.secure:
@@ -205,6 +214,22 @@ class GuiListener(WebListener):
         return error_wire(Refused('unknown way'))
 
     # ------------------------------------------------------------------ requests
+    KNOWN_S = 24 * 3600
+    KNOWN_MAX = 64
+
+    def _note_login(self, ip: str):
+        now = time.monotonic()
+        known = self._known_ips
+        known[ip] = now
+        for old in [k for k, t in known.items() if now - t > self.KNOWN_S]:
+            known.pop(old, None)
+        while len(known) > self.KNOWN_MAX:
+            known.pop(min(known, key=known.get), None)
+
+    def known_ip(self, ip: str) -> bool:
+        t = self._known_ips.get(ip)
+        return t is not None and time.monotonic() - t <= self.KNOWN_S
+
     def dispatch(self, req) -> Response:
         if not req.path.startswith(PREFIX):
             return error_wire(Refused('unknown way'), keep=False)
@@ -243,6 +268,8 @@ class GuiListener(WebListener):
         api = self.api
         if way == 'login':
             status, answer = api.login(body, key, peer)
+            if status == 200:
+                self._note_login(peer)
         else:
             token = self._bearer(req.headers)
 

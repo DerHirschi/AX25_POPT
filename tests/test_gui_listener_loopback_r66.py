@@ -16,6 +16,7 @@ import tempfile
 import threading
 import time
 import unittest
+import unittest.mock
 
 from core.ui_port import commands, wire
 from core.ui_port.clients import registry
@@ -290,11 +291,120 @@ class TestTransport(Env):
         self.send(self.conn(), 'POST', '/gui/v1/events/attach', {'ticket': a['ticket']}, 'bad-token')
         self.send(ctl, 'POST', '/gui/v1/call', {'name': 'core.quit'}, a['token'])            # 403
         self.login(self.conn(), pw='wrong-secret-77')
-        # check_data gets the first bytes of a connection to look for a foreign protocol; the engine keeps at most
-        # 32 bytes of a probe (the request line here) - not part of this scan
-        text = '\n'.join(lines) + repr([c for c in self.sec.calls if c[0] != 'check_data'])
+        text = '\n'.join(lines) + repr(self.sec.calls)      # check_data too: it sees the request line only
         for secret in (a['token'], a['ticket'], PW, 'wrong-secret-77', 'Bearer'):
             self.assertNotIn(secret, text)
+
+
+
+class TestUnauthLimits(Env):
+    """ SECURITY>CORE-45 KANN 1: one connection without a login per address, a free place for an address with a
+    login within 24 h, the login deadline reported as slow_client """
+    extra = dict(max_unauth=1, head_timeout=10.0, login_deadline_s=10.0)
+
+    def raw(self):
+        s = socket.create_connection((LOCAL, self.port), timeout=3)
+        self.addCleanup(s.close)
+        return s
+
+    def refused(self, s):
+        try:
+            return s.recv(10) == b''
+        except socket.timeout:
+            return False
+
+    def test_one_per_address(self):
+        with unittest.mock.patch('web.gui_listener.is_loopback', return_value=False):
+            self.listener.cfg['max_unauth'] = 8
+            first = self.raw()
+            time.sleep(0.2)
+            second = self.raw()
+            second.settimeout(1.5)
+            self.assertTrue(self.refused(second))
+            first.settimeout(0.3)
+            self.assertFalse(self.refused(first))
+
+    def test_free_place_after_a_login(self):
+        first = self.raw()
+        time.sleep(0.2)
+        second = self.raw()
+        second.settimeout(1.5)
+        self.assertTrue(self.refused(second))           # max_unauth 1, the address never logged in
+        self.listener._note_login(LOCAL)
+        third = self.raw()
+        third.settimeout(0.3)
+        self.assertFalse(self.refused(third))           # the free place
+        fourth = self.raw()
+        fourth.settimeout(1.5)
+        self.assertTrue(self.refused(fourth))
+        first.close()
+
+    def test_known_address_forgotten_after_24h(self):
+        self.listener._note_login('192.0.2.7')
+        self.assertTrue(self.listener.known_ip('192.0.2.7'))
+        self.listener._known_ips['192.0.2.7'] -= 24 * 3600 + 1
+        self.assertFalse(self.listener.known_ip('192.0.2.7'))
+        self.assertFalse(self.listener.known_ip('192.0.2.8'))
+
+    def test_login_deadline_reported_as_slow_client(self):
+        self.listener.cfg['login_deadline_s'] = 0.3
+        s = self.raw()
+        s.settimeout(4)
+        self.assertEqual(s.recv(10), b'')
+        for _ in range(40):
+            if self.sec.reports('slow_client'):
+                break
+            time.sleep(0.05)
+        self.assertEqual([c[2] for c in self.sec.reports('slow_client')], [LOCAL])
+
+
+class TestCheckDataHead(Env):
+    """ SECURITY>CORE-45 KANN 2: the first-bytes probe gets the head only, never the body of /login """
+
+    def test_login_body_never_in_check_data(self):
+        s = socket.create_connection((LOCAL, self.port), timeout=3)
+        self.addCleanup(s.close)
+        body = wire.dumps({'call': CALL, 'password': 'pw-probe-91', 'proto': ['gui/1'], 'popt_ver': '',
+                           'client': 't'}).encode()
+        s.sendall(b'POST /gui/v1/login HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\n'
+                  b'Content-Length: ' + str(len(body)).encode() + b'\r\n\r\n' + body)
+        s.recv(4096)
+        probes = [c for c in self.sec.calls if c[0] == 'check_data']
+        self.assertTrue(probes)
+        for c in probes:
+            data = c[1][2]
+            self.assertEqual(data, b'POST /gui/v1/login HTTP/1.1\r\n')
+            self.assertNotIn(b'pw-probe', data)
+
+    def test_broken_login_requests_never_give_the_password(self):
+        """ Security-366: also a broken request (LF only, no Host, a bad length, a header line without colon) """
+        body = b'{"call": "MD1GUI", "password": "pw-probe-92"}'
+        for head in (b'POST /gui/v1/login HTTP/1.1\nContent-Type: application/json\n\n',
+                     b'POST /gui/v1/login HTTP/1.1\r\nContent-Length: 9999\r\n\r\n',
+                     b'POST /gui/v1/login HTTP/1.1\r\nbroken header line\r\n\r\n',
+                     b'POST /gui/v1/login HTTP/1.0\r\n\r\n'):
+            self.sec.calls.clear()
+            s = socket.create_connection((LOCAL, self.port), timeout=3)
+            self.addCleanup(s.close)
+            s.sendall(head + body)
+            try:
+                s.recv(4096)
+            except OSError:
+                pass        # refused and closed: only the probe matters here
+            probes = [c[1][2] for c in self.sec.calls if c[0] == 'check_data']
+            self.assertTrue(probes, head)
+            self.assertNotIn(b'pw-probe', b''.join(probes), head)
+            self.assertNotIn(b'pw-probe', repr(self.sec.calls).encode(), head)
+
+    def test_hook_cuts_at_the_head_end(self):
+        from test_web_server import make_hook
+        for area, first in (('gui', b'POST / HTTP/1.1\n'), ('bbs', b'POST / HTTP/1.1\nHost: x\n\n')):
+            self.sec.calls.clear()
+            hook = make_hook(area, self.sec)
+            hook.check_first(LOCAL, b'POST / HTTP/1.1\nHost: x\n\n{"password": "pw-x"}')
+            hook.check_first(LOCAL, b'SSH-2.0-probe without any head end')
+            data = [c[1][2] for c in self.sec.calls if c[0] == 'check_data']
+            self.assertEqual(data, [first, b'SSH-2.0-probe without any head end'], area)
 
 
 class TestStart(Env):
