@@ -68,6 +68,7 @@ class BlnService:
         self._lock = threading.RLock()
         self._sched = BlnScheduler()
         self._running = False           # sending allowed at the last tick (an off->on change spreads again)
+        self._user_ok = None            # user lines allowed at the last tick (A6: off->on spreads them again)
         self._inet_logged = False
         self._state = users.new_state()
         self._loaded = False
@@ -218,9 +219,12 @@ class BlnService:
             if not self._running:
                 self._sched.restart(lines, now, mono)
                 self._running = True
+            elif user_ok and self._user_ok is False:      # A6: remote lock over or user TX on again
+                self._sched.spread({k: v for k, v in lines.items() if k[0] == 'U'}, now)
             sysop_call = str(_cfg().get_CFG_aprs_ais().get('ais_call', '') or '').upper()
             for key, port in self._sched.tick(lines, now, mono):
                 self._send(key, port, lines[key]['line'], sysop_call)
+        self._user_ok = bool(user_ok)
         if changed or self._dirty:
             self._dirty = False
             self._store()

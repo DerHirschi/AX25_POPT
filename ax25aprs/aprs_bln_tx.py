@@ -291,6 +291,11 @@ class BlnScheduler:
         """ after the start of PoPT or switching on again: hold 120 s, then spread the first frames """
         self._hold_until = mono + START_HOLD_S
         self._due = {}
+        self.spread(lines, now)
+
+    def spread(self, lines: dict, now: float):
+        """ these lines only (A6: user lines after the remote lock or user TX off): first frame not before
+        120 s, then spread as after a start; the due times of all other lines stay """
         per_port = {}
         for key in sorted(lines, key=str):
             for port in lines[key].get('ports', []):

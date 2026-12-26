@@ -254,6 +254,36 @@ class TestRefusalLogA2(Base):
         self.assertFalse(any('refused' in x for x in cm.output))
 
 
+class TestUserHoldA6(Base):
+    """ SPEC_CODE_ABGLEICH_R66 A6 (spec 4.2): after the remote lock ends or user TX is on again, user lines
+    hold 120 s and are spread, not sent at once """
+    def setUp(self):
+        super().setUp()
+        self.cfg.aprs['aprs_bln_tx'] = []
+        self.run_for(200)
+        for bid in ('3', '4'):
+            self.svc.user_start('MD2ABC-7', bid, '', 'Looking for a yagi', True, lambda p: True, 'MD1XYZ-1')
+        self.run_for(100)
+        self.assertEqual(len(self.station.sent), 2)         # before the lock: as now (counter-check base)
+
+    def _after_off(self, off, on):
+        off()
+        self.run_for(3600)
+        self.station.sent.clear()
+        on()
+        self.run_for(115)
+        self.assertEqual(self.station.sent, [])
+        self.run_for(700)
+        self.assertEqual(len(self.station.sent), 2)
+
+    def test_remote_lock_ends(self):
+        self._after_off(lambda: setattr(self, 'locked', True), lambda: setattr(self, 'locked', False))
+
+    def test_user_tx_on_again(self):
+        self._after_off(lambda: self.cfg.aprs.update(aprs_bln_user_tx=False),
+                        lambda: self.cfg.aprs.update(aprs_bln_user_tx=True))
+
+
 if __name__ == '__main__':
     unittest.main()
 
