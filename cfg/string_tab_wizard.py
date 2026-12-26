@@ -1892,4 +1892,20 @@ _R66 = {
                       'Synchronizacja User DB', 'Sincronização User DB', 'Sincronizzazione User DB',
                       'Синхронизация User DB', 'Синхронізація User DB', 'Sincronización User DB'),
 }
+_R66.update({
+    'wz_sc_files_title': ('Dateien und PACSAT', 'Files and PACSAT', 'Bestanden en PACSAT', 'Fichiers et PACSAT',
+                          'Soubory a PACSAT', 'Pliki i PACSAT', 'Ficheiros e PACSAT', 'File e PACSAT',
+                          'Файлы и PACSAT', 'Файли та PACSAT', 'Archivos y PACSAT'),
+    'wz_sc_files_help': ('Einstellungen › Dateiübertragung › Dateibereich: PACSAT-Dateien sammeln',
+                         'Settings › File transfer › File area: collect PACSAT files',
+                         'Instellingen › Bestandsoverdracht › Bestandsgebied: PACSAT-bestanden verzamelen',
+                         'Réglages › Transfert › Zone fichiers : collecter les fichiers PACSAT',
+                         'Nastavení › Přenos souborů › Oblast souborů: sbírat soubory PACSAT',
+                         'Ustawienia › Przesył plików › Obszar plików: zbieraj pliki PACSAT',
+                         'Definições › Transferência › Área de ficheiros: recolher PACSAT',
+                         'Impostazioni › Trasferimento › Area file: raccogli file PACSAT',
+                         'Настройки › Передача файлов › Файлы: собирать PACSAT',
+                         'Налаштування › Передача файлів › Файли: збирати PACSAT',
+                         'Ajustes › Transferencia › Área de archivos: recoger PACSAT'),
+})
 STR_TABLE_WIZARD.update(_R66)

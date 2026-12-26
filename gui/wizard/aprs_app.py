@@ -37,14 +37,8 @@ APRS_BLN_TAB = 'aprs_msg_settings'      # received bulletins (RECHTE>PLAN-WIZARD
 def open_aprs_bulletins(main_gui):
     """ R66 gap list 1: the APRS settings on the messages page (receiving bulletins); opens only, switches nothing
     on. The page for sending own bulletins (N128) is DEV-GUI's; then this points there. """
-    manager = getattr(main_gui, 'toplevel_manager', None)
-    if manager is None:
-        return None
-    win = manager.open_settings_window(APRS_SETTINGS_WIN)
-    show = getattr(win, 'show_tab', None)
-    if callable(show):
-        show(APRS_BLN_TAB)
-    return win
+    from gui.wizard.core_link import open_settings_page
+    return open_settings_page(main_gui, APRS_SETTINGS_WIN, APRS_BLN_TAB)
 
 
 def open_aprs_wizard(main_gui):

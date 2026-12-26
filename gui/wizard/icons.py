@@ -311,6 +311,18 @@ def _mail(c, x, y, s, fg, ac):
     c.create_oval(x + s * 0.64, y + s * 0.10, x + s * 0.94, y + s * 0.40, fill=ac, outline=ac)
 
 
+def _file(c, x, y, s, fg, ac):
+    w = _w(s)
+    # a sheet with a folded corner and two text lines (file transfer, PACSAT)
+    c.create_line(x + s * 0.24, y + s * 0.10, x + s * 0.60, y + s * 0.10, x + s * 0.78, y + s * 0.28,
+                  x + s * 0.78, y + s * 0.90, x + s * 0.24, y + s * 0.90, x + s * 0.24, y + s * 0.10,
+                  fill=fg, width=w)
+    c.create_line(x + s * 0.60, y + s * 0.10, x + s * 0.60, y + s * 0.28, x + s * 0.78, y + s * 0.28,
+                  fill=fg, width=w)
+    for row in (0.50, 0.66):
+        c.create_line(x + s * 0.34, y + s * row, x + s * 0.68, y + s * row, fill=ac, width=w)
+
+
 def _forward(c, x, y, s, fg, ac):
     w = _w(s)
     # two envelopes and an arrow between them (mail forward to other BBS)
@@ -348,7 +360,7 @@ _DRAW = dict(station=_station, tnc=_tnc, modem=_modem, internet=_internet, later
              network=_network, preview=_preview, done=_done, fail=_fail, info=_info, warn=_warn,
              telnet=_telnet, kernel=_kernel, port=_port, beacon=_beacon, text=_text, clock=_clock,
              aprs=_aprs, house=_house, car=_car, digi=_digi, igate=_igate, converse=_converse,
-             mail=_mail, forward=_forward, emu=_emu)
+             mail=_mail, forward=_forward, emu=_emu, file=_file)
 NAMES = tuple(_DRAW)
 
 
