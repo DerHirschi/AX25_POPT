@@ -146,6 +146,26 @@ class ViewTest(unittest.TestCase):
             get('ft_pb_delete_q').format('x', 'y')
 
 
+def squeezed(page) -> list:
+    """ labels and buttons of the tab cut inside their frame: lower than they ask for, or reaching past the bottom or
+        right edge of their master (guiCL_fit sees the window, not a label cut inside a frame) """
+    out = []
+
+    def walk(widget):
+        for child in widget.winfo_children():
+            if not child.winfo_ismapped():
+                continue
+            if child.winfo_class() in ('TLabel', 'TButton'):
+                master = child.master
+                if (child.winfo_height() < child.winfo_reqheight() - 2
+                        or child.winfo_y() + child.winfo_height() > master.winfo_height() + 2
+                        or child.winfo_x() + child.winfo_width() > master.winfo_width() + 2):
+                    out.append(f"{child.cget('text')[:30]!r} {child.winfo_height()}/{child.winfo_reqheight()}")
+            walk(child)
+    walk(page)
+    return out
+
+
 class _Link:
     rng = None
 
@@ -319,12 +339,18 @@ class TabTest(unittest.TestCase):
                 style.theme_use(theme)
                 win = self.manager()
                 win.show_tab('pacsat')
-                win._pacsat.refresh(force=True)
-                win._pacsat._toggle_counters()              # the longest state of the tab
+                win._pacsat.show(STATE)                     # the longest content: air time 3 lines, 2 keys
+                win._pacsat._toggle_counters()              # and the counters open
                 fit.settle(win)
-                rows = [r for r in fit.fit_report(win) if 'PACSAT' in r['tab'] or 'NOT MAPPED' in r['where']]
+                # also the size the manager opens with (1120x640): nothing cut there either
+                sizes = fit.SIZES + ((1120, 640),)
+                rows = [r for r in fit.fit_report(win, sizes) if 'PACSAT' in r['tab'] or 'NOT MAPPED' in r['where']]
                 self.assertEqual(rows, [], theme)
-                cuts = [r for r in fit.tree_report(win) if 'PACSAT' in r.get('tab', '')]
+                for width, height in sizes:
+                    win.geometry(f'{width}x{height}')
+                    fit.settle(win)
+                    self.assertEqual(squeezed(win._pacsat.page), [], (theme, width, height))
+                cuts = [r for r in fit.tree_report(win, sizes) if 'PACSAT' in r.get('tab', '')]
                 self.assertEqual(cuts, [], theme)
                 win.destroy_win()
 

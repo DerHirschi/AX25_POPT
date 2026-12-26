@@ -134,7 +134,7 @@ class PacsatTab:
         box.grid(row=0, column=0, sticky='nsew')
         frame, self._tree_srv = self._tree(
             box, SRV_COLS, ('ft_col_call', 'ft_pb_col_port', 'ft_pb_col_last', 'ft_pb_col_files'), (80, 40, 75, 200),
-            dict(call=['MD0ABC-15'], port=['99'], last=[g('ft_pb_ago_min').format(59)]), rows=3)
+            dict(call=['MD0ABC-15'], port=['99'], last=[g('ft_pb_ago_min').format(59)]), rows=2)
         frame.pack(fill=tk.BOTH, expand=True)
         Tooltip(self._tree_srv, g('ft_pb_tip_servers'))
 
@@ -144,7 +144,7 @@ class PacsatTab:
         box.grid(row=1, column=0, sticky='nsew', pady=(4, 0))
         frame, self._tree_own = self._tree(
             box, OWN_COLS, ('ft_col_file', 'ft_pb_col_id', 'ft_col_size', 'ft_col_time'), (160, 60, 70, 90),
-            dict(id=['0xFFFF', g('ft_pb_id_wait')], size=['999.99 KiB'], time=['00.00. 00:00']), rows=3)
+            dict(id=['0xFFFF', g('ft_pb_id_wait')], size=['999.99 KiB'], time=['00.00. 00:00']), rows=2)
         frame.pack(fill=tk.BOTH, expand=True)
         self._tree_own.bind('<<TreeviewSelect>>', lambda e: self._buttons())
         self._air = ttk.Label(box, justify=tk.LEFT, wraplength=WRAP)
