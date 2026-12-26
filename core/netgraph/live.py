@@ -39,6 +39,8 @@ class LiveEdges:
     def __init__(self, edges_max: int = EDGES_MAX, port_max: int = EDGES_PORT_MAX, next_max: int = EDGE_NEXT_MAX):
         self._lock = threading.Lock()
         self._edges = {}            # (a, b, port, kind) -> [first, last, n, proven]
+        self._n_from = {}           # a -> edges from a; port -> edges on it (KANN 2: _trim only on an overflow)
+        self._n_port = {}
         self._paths = {}            # ch_id -> [{call, kind, proven, since}]
         self.migrated = False
         self.refused = 0            # names / entries that were no call or alias, broken stored entries
@@ -98,6 +100,8 @@ class LiveEdges:
         e = self._edges.get(key)
         if e is None:
             self._edges[key] = [first, last, n, proven]
+            self._n_from[a] = self._n_from.get(a, 0) + 1
+            self._n_port[port] = self._n_port.get(port, 0) + 1
             if trim:
                 self._trim(key)
         else:
@@ -108,16 +112,27 @@ class LiveEdges:
     def _trim(self, new):
         """ the limits after a new edge: per successor list, per port, in all - an unproven edge goes first (the
         oldest last), a proven one only when no unproven one is left in that limit; never the new edge itself
-        unless only it is left """
-        for scope, limit in ((lambda k: k[0] == new[0], self._next_max), (lambda k: k[2] == new[2], self._port_max),
-                             (lambda k: True, self._max)):
+        unless only it is left. Security KANN 2 (SECURITY>CORE-65): the counters say whether a limit is passed, the
+        list is scanned only then """
+        for scope, limit, count in ((lambda k: k[0] == new[0], self._next_max, self._n_from.get(new[0], 0)),
+                                    (lambda k: k[2] == new[2], self._port_max, self._n_port.get(new[2], 0)),
+                                    (lambda k: True, self._max, len(self._edges))):
+            if count <= limit:
+                continue
             keys = [k for k in self._edges if scope(k)]
             over = len(keys) - limit
             if over <= 0:
                 continue
             keys.sort(key=lambda k: (self._edges[k][3], self._edges[k][1], k == new))
             for k in keys[:over]:
-                del self._edges[k]
+                self._del(k)
+
+    def _del(self, key):
+        del self._edges[key]
+        for counts, part in ((self._n_from, key[0]), (self._n_port, key[2])):
+            counts[part] -= 1
+            if not counts[part]:
+                del counts[part]
 
     def _trim_all(self):
         """ the limits after a bulk load: per successor list, per port, in all; the same order as _trim """
@@ -131,7 +146,7 @@ class LiveEdges:
                 if over > 0:
                     keys.sort(key=lambda k: (self._edges[k][3], self._edges[k][1]))
                     for k in keys[:over]:
-                        del self._edges[k]
+                        self._del(k)
 
     # ---- reading ----------------------------------------------------------------------------------------------
     def rows(self, limit: int = None) -> list:
@@ -234,14 +249,15 @@ def _store(core):
 def learn_livepath(core, ch_id: int, port_id: int, my_call: str, hops, reset: bool = False) -> list:
     """ the hops of a livepath event into the core's live edges (if it has the store); returns the hops as lists
     for the event fields my_call / hops (§4.1). Never raises: the event goes out anyway """
-    hops = [list(h) for h in hops or ()]
+    hops = list(hops or ())
     store = _store(core)
     if store is not None:
         try:
             store.learn(ch_id, port_id, my_call, hops, reset=reset)
         except Exception:       # noqa: BLE001  the edge list is the picture only, the connection goes on
             logger.exception('netgraph: livepath not learnt')
-    return hops
+    # Security KANN 1 (SECURITY>CORE-65): only checked hops go into the event, in the form the store keeps
+    return [list(h) for h in (_hop(raw) for raw in hops) if h is not None]
 
 
 def forget_path(core, ch_id: int):

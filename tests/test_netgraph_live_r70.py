@@ -121,6 +121,29 @@ class TestLimits(unittest.TestCase):
         s.learn(1, 6, 'MD9AAA', accept_hops([], 'MD9BBB'), now=NOW, reset=True)
         self.assertEqual(sorted(r[2] for r in s.rows()), [5, 5, 6])
 
+    def test_trim_scans_only_on_overflow(self):
+        """ Security KANN 2 (SECURITY>CORE-65): below every limit the edge list is not scanned; the counters
+        follow deletions, so a limit is hit again exactly when it is passed """
+        class Counted(dict):
+            scans = 0
+
+            def __iter__(self):
+                Counted.scans += 1
+                return super().__iter__()
+
+        s = LiveEdges(edges_max=4, port_max=4, next_max=4)
+        s._edges = Counted()
+        for i in range(4):
+            s.learn(1, 5, 'MD1NOD', accept_hops([], 'MD3%03d' % i), now=NOW + i, reset=True)
+        self.assertEqual(Counted.scans, 0)
+        s.learn(1, 5, 'MD1NOD', accept_hops([], 'MD3004'), now=NOW + 4, reset=True)
+        self.assertGreater(Counted.scans, 0)
+        for i in range(5, 10):
+            s.learn(1, 5, 'MD1NOD', accept_hops([], 'MD3%03d' % i), now=NOW + i, reset=True)
+        self.assertEqual(len(s.rows()), 4)
+        self.assertEqual(s._n_from, {'MD1NOD': 4})
+        self.assertEqual(s._n_port, {5: 4})
+
 
 class TestStorage(unittest.TestCase):
     def test_round_trip(self):
@@ -314,6 +337,12 @@ class TestSites(unittest.TestCase):
         with self.assertLogs('PoPT', level='ERROR'):
             hops = live.learn_livepath(SimpleNamespace(net_live=store), 1, 0, 'MD1NOD', [('MD2NBA', 'dest', True, '')])
         self.assertEqual(hops, [['MD2NBA', 'dest', True, '']])
+
+    def test_event_hops_only_checked(self):
+        """ Security KANN 1 (SECURITY>CORE-65): the event carries only hops the store would take, in its form """
+        hops = live.learn_livepath(None, 1, 0, 'MD1NOD', [('md2nba', 'dest', 1, 'ALIASLONG'), ('MD3\x07X', 'digi', True, ''),
+                                                          ('MD4XXX', 'bogus', True, ''), 'MD5XXX', ('MD6XXX', 'digi', True, '')])
+        self.assertEqual(hops, [['MD2NBA', 'dest', False, 'ALIASL'], ['MD6XXX', 'digi', True, '']])
 
     def test_onward_kind(self):
         peers = [SimpleNamespace(call='MD2NBA')]
