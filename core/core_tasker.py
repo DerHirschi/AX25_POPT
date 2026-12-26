@@ -45,6 +45,7 @@ class PoPTCoreTasker:
         self._task_timer_05sec  = time.monotonic() + 0.5
         self._task_timer_1sec   = time.monotonic() + 1
         self._task_timer_2sec   = time.monotonic() + 2
+        self._task_timer_10sec  = time.monotonic() + 10
         self._task_timer_30sec  = time.monotonic() + 30
         """Autosave"""
         guiCfg = POPT_CFG.load_guiPARM_main()
@@ -135,6 +136,7 @@ class PoPTCoreTasker:
             self._run_timed(self._05sec_task)
             self._run_timed(self._1sec_task)
             self._run_timed(self._2sec_task)
+            self._run_timed(self._10sec_task)
             self._run_timed(self._30sec_task)
             if self._routing_wake:
                 # after the timed tasks: the 0.5 s tick may have queued the routing task in this round
@@ -258,6 +260,23 @@ class PoPTCoreTasker:
             self._task_timer_2sec = time.monotonic() + 2
             return True
         return False
+
+    def _10sec_task(self):
+        """ 10 Sec """
+        if time.monotonic() > self._task_timer_10sec:
+            self._add_task_to_q(self._pacsat_task)
+            self._task_timer_10sec = time.monotonic() + 10
+            return True
+        return False
+
+    def _pacsat_task(self):
+        """ N181 (DEV-FileTransfer, B-0567): starts the PACSAT worker when a PACSAT switch is on, also on a channel
+        where no PACSAT frame was heard yet (an own server). Cheap and idempotent (a config read), never raises. """
+        try:
+            from ax25.ax25_ft.pacsat.pb_rx import start_service
+        except ImportError:
+            return
+        start_service(self._popt_handler)
 
     def _30sec_task(self):
         """ 30 Sec """
