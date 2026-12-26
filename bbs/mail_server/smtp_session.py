@@ -358,8 +358,10 @@ class SmtpSession:
             entry = self.ctx.submitter.rcpt(self.call, rest, self.pending)
         except Refused as ref:
             logger.info(f'SMTP: RCPT {safe_text(rest, LOG_TEXT)} of {self.call} refused ({ref.status})')
-            if ref.relay:
-                self.ctx.sec.report(self.ip, 'protocol_probe', reason='relay', call=self.call)
+            if ref.event:
+                # cmd_denied counts (rule cmd_probe), it does not ban at once: an Internet address from the
+                # address book is a slip, not an attack (SECURITY>BBS-66 SOLL 1)
+                self.ctx.sec.report(self.ip, 'cmd_denied', reason=ref.event, call=self.call)
             return _reply(ref.line)
         self.rcpts.append(entry)
         self.pending[entry.typ] = self.pending.get(entry.typ, 0) + 1
@@ -405,7 +407,8 @@ class SmtpSession:
         except Refused as ref:
             return _reply(ref.line)
         self.ctx.sec.audit('smtp_submit', call=self.call, ip=self.ip, stored=stored, failed=failed,
-                           size=data.size, types=''.join(sorted({e.typ for e in rcpts})))
+                           size=data.size, types=''.join(sorted({e.typ for e in rcpts})),
+                           to=','.join(e.to for e in rcpts[:5]))       # calls / rubrics only (BBS-66 KANN 3)
         if not stored:
             return _reply('554 5.0.0 refused by the box')
         if failed:

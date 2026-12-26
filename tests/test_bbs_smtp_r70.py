@@ -143,6 +143,28 @@ class Raw(unittest.TestCase):
             text.add(line)
         self.assertEqual(text.problem, '')                     # dash lines are no boundaries
 
+    def test_part_heads_limited(self):
+        """ SECURITY>BBS-66 SOLL 2: the head of every MIME part has the limits of the mail head """
+        def mail(part_head):
+            raw = ms.RawLimits(16 * 1024 * 1024)
+            for line in (b'Content-Type: multipart/mixed; boundary="B1"', b'', b'--B1', *part_head, b'', b'x'):
+                raw.add(line)
+            return raw.problem
+        self.assertEqual(mail([b'Content-Type: text/plain']), '')
+        self.assertEqual(mail([b'Content-Type: text/plain;'] + [b' a=' + b'b' * 900] * 1200), 'header_long')
+        self.assertEqual(mail([b'X-H%d: x' % n for n in range(ms.HEADERS_MAX + 1)]), 'headers')
+        many = []
+        for n in range(ms.PARTS_MAX - 1):               # every part head fits, all together are too big
+            many += [b'--B1'] + [b'X-%d: ' % k + b'y' * 900 for k in range(4)] + [b'']
+        self.assertEqual(mail(many), 'header_long')
+
+    def test_boundary_words_in_text_ignored(self):
+        """ KANN 2: 'boundary=' in the text of a plain mail is no boundary """
+        raw = ms.RawLimits(2 * 1024 * 1024)
+        for line in (b'Subject: MIME', b'', *[b'boundary="X%d"' % n for n in range(10)]):
+            raw.add(line)
+        self.assertEqual(raw.problem, '')
+
     def test_size_keeps_counting_but_drops(self):
         raw = ms.RawLimits(64 * 1024)
         for _ in range(100):
@@ -268,7 +290,9 @@ class Session(unittest.TestCase):
         self.assertEqual(say(s, 'RCPT TO:<a%b@MD2BBS>').data[:3], b'550')
         self.assertEqual(code(say(s, 'DATA')), b'554')
         self.assertEqual(bbs.sent, [])
-        self.assertEqual([c[2] for c in ctx.sec.kinds('report')], ['protocol_probe', 'protocol_probe'])
+        # SECURITY>BBS-66 SOLL 1: cmd_denied (counts, rule cmd_probe), never protocol_probe (bans at once)
+        self.assertEqual([(c[2], c[3]['reason']) for c in ctx.sec.kinds('report')],
+                         [('cmd_denied', 'relay'), ('cmd_denied', 'relay')])
 
     def test_rights_and_unknown_dist(self):
         ctx, bbs = world(rights=('SP',))
@@ -276,6 +300,7 @@ class Session(unittest.TestCase):
         say(s, f'MAIL FROM:<{CALL}>')
         self.assertEqual(say(s, 'RCPT TO:<AMSAT@WW>').data, b'550 5.7.1 not allowed for this call\r\n')
         self.assertEqual(code(say(s, 'RCPT TO:<MD9BAD@MD2BBS>')), b'550')
+        self.assertEqual([(c[2], c[3]['reason']) for c in ctx.sec.kinds('report')], [('cmd_denied', 'right')])
         ctx, _b = world(dists=())
         s = logged_in(ctx)
         say(s, f'MAIL FROM:<{CALL}>')
@@ -320,6 +345,9 @@ class Session(unittest.TestCase):
         self.assertEqual(code(send(s, ['MD2ABC@MD2BBS', 'MD3ABC@MD3BBS'], MAIL)), b'250')
         say(s, f'MAIL FROM:<{CALL}>')
         self.assertEqual(say(s, 'RCPT TO:<MD4ABC@MD4BBS>').data, b'452 4.5.3 day limit reached\r\n')
+        self.assertEqual([(c[2], c[3]['reason']) for c in ctx.sec.kinds('report')], [('cmd_denied', 'day_limit')])
+        [audit] = [c for c in ctx.sec.calls if c[0] == 'audit']
+        self.assertEqual(audit[3]['to'], 'MD2ABC,MD3ABC')                               # KANN 3: calls only
         bbs.refuse.add('MD5ABC')
         ctx, bbs = world({'day_pn': 2})
         bbs.refuse.add('MD3ABC')

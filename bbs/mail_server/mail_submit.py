@@ -29,7 +29,8 @@ DOMAIN_MAX = 40                                         # bbs_submit.ADDRESS_MAX
 ADDR_MAX = 64
 LINE_MAX = 998                                          # RFC 5322 2.1.1, without CRLF
 HEADERS_MAX = 100
-HEADER_BYTES_MAX = 4096
+HEADER_BYTES_MAX = 4096                                 # one header line with its folds
+HEADERS_TOTAL_MAX = 64 * 1024                           # all heads together: the mail and every MIME part
 PARTS_MAX = 20
 BOUNDARIES_MAX = 5
 DEPTH_MAX = 3
@@ -45,10 +46,10 @@ Rcpt = namedtuple('Rcpt', 'typ to at text')             # typ 'P'/'B', to and at
 class Refused(Exception):
     """ an SMTP answer of a refusal: code '550', status '5.7.1', text """
 
-    def __init__(self, code: str, status: str, text: str, relay: bool = False):
+    def __init__(self, code: str, status: str, text: str, event: str = ''):
         super().__init__(f'{code} {status} {text}')
         self.code, self.status, self.text = code, status, text
-        self.relay = relay              # no packet address at all: an event for the security system
+        self.event = event              # 'relay' / 'right' / 'day_limit': reported as cmd_denied (SECURITY>BBS-66)
 
     @property
     def line(self) -> str:
@@ -92,12 +93,12 @@ def classify(local: str, domain: str, bl_dists) -> Rcpt:
         if domain:
             first = domain.split('.')[0]
             if first.startswith('#') or not _has_digit(first) or not _is_call(first):
-                raise Refused('550', '5.7.1', 'only packet addresses', relay=True)      # e.g. an Internet domain
+                raise Refused('550', '5.7.1', 'only packet addresses', event='relay')      # e.g. an Internet domain
         return Rcpt('P', local, domain, text)
     if not domain:
         raise Refused('550', '5.1.3', 'a bulletin needs @distributor')
     if '.' in domain or domain.startswith('#'):
-        raise Refused('550', '5.7.1', 'only packet addresses', relay=True)              # RUBRIC@DIST, one label
+        raise Refused('550', '5.7.1', 'only packet addresses', event='relay')              # RUBRIC@DIST, one label
     allowed = {str(d).upper() for d in (bl_dists or ())}
     if domain not in allowed:
         raise Refused('550', '5.7.1', 'distributor not allowed for bulletins')
@@ -117,6 +118,7 @@ class RawLimits:
         self.in_header = True
         self.headers = 0
         self.header_bytes = 0
+        self.head_total = 0
         self.boundaries = set()
         self.delims = 0
 
@@ -135,6 +137,15 @@ class RawLimits:
         if len(line) > LINE_MAX:
             self.bad('long_line')
             return
+        if line.startswith(b'--') and line.rstrip(b' \t')[2:] in self.boundaries:
+            self.delims += 1
+            if self.delims > PARTS_MAX:
+                self.bad('parts')
+                return
+            # a part begins with its own head: the same limits per part (SECURITY>BBS-66 SOLL 2)
+            self.in_header, self.headers, self.header_bytes = True, 0, 0
+            self.lines.append(line)
+            return
         if self.in_header:
             if not line:
                 self.in_header = False
@@ -143,22 +154,19 @@ class RawLimits:
             else:
                 self.headers += 1
                 self.header_bytes = len(line) + 2
+            self.head_total += len(line) + 2
             if self.headers > HEADERS_MAX:
                 self.bad('headers')
                 return
-            if self.header_bytes > HEADER_BYTES_MAX:
+            if self.header_bytes > HEADER_BYTES_MAX or self.head_total > HEADERS_TOTAL_MAX:
                 self.bad('header_long')
                 return
-        for m in _BOUNDARY_RE.finditer(line):
-            self.boundaries.add(m.group(1) or m.group(2))
-            if len(self.boundaries) > BOUNDARIES_MAX:
-                self.bad('parts')
-                return
-        if line.startswith(b'--') and line.rstrip(b' \t')[2:] in self.boundaries:
-            self.delims += 1
-            if self.delims > PARTS_MAX:
-                self.bad('parts')
-                return
+            # a boundary is a parameter of Content-Type: searched in heads only (SECURITY>BBS-66 KANN 2)
+            for m in _BOUNDARY_RE.finditer(line):
+                self.boundaries.add(m.group(1) or m.group(2))
+                if len(self.boundaries) > BOUNDARIES_MAX:
+                    self.bad('parts')
+                    return
         self.lines.append(line)
 
     def data(self) -> bytes:
@@ -323,19 +331,19 @@ class Submitter:
         """ one RCPT TO of the logged-in call; pending: {typ: n} accepted in this mail so far. Raises Refused """
         path = parse_path(arg)
         if path is None or path == ('', ''):
-            raise Refused('550', '5.7.1', 'only packet addresses', relay=True)
+            raise Refused('550', '5.7.1', 'only packet addresses', event='relay')
         bbs = self._bbs()
         cfg = bbs.get_pms_cfg() if callable(getattr(bbs, 'get_pms_cfg', None)) else {}
         entry = classify(path[0], path[1], (cfg or {}).get('web_bl_dist') or ())
         if not self.may(call, entry.typ):
-            raise Refused('550', '5.7.1', 'not allowed for this call')
+            raise Refused('550', '5.7.1', 'not allowed for this call', event='right')
         if entry.typ == 'P':
             addr = bbs.check_address('P', entry.to, entry.at)
             if not addr.get('ok'):
                 raise Refused('550', '5.1.1', 'address refused by the box')
         limit = limit_of(self.cfg, entry.typ)
         if limit and self.counter.used(call, entry.typ) + pending.get(entry.typ, 0) >= limit:
-            raise Refused('452', '4.5.3', 'day limit reached')
+            raise Refused('452', '4.5.3', 'day limit reached', event='day_limit')
         return entry
 
     def store(self, call: str, entries, subject: str, text: str) -> tuple:

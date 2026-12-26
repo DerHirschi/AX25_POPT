@@ -108,7 +108,9 @@ PN; anything else → bulletin (rubric).
 
 - **Limits on the raw bytes before the parser (65 SOLL 2):** while `DATA` is read: `max_size` (more is read up to
   the end and dropped, then `552 5.3.4`), at most 998 characters per line, at most 100 header lines, a header at
-  most 4 KiB with its continuation lines, at most 20 boundary lines. Only when all fit, `email.parser.BytesParser`
+  most 4 KiB with its continuation lines, at most 20 boundary lines. The head limits hold for the mail and for
+  the head of every MIME part (after each boundary line), all heads together at most 64 KiB (SECURITY>BBS-66
+  SOLL 2); boundaries count only in heads, at most 5. Only when all fit, `email.parser.BytesParser`
   (policy `default`) runs, then depth at most 3.
 - Every exception of the parser, of a decoding (base64, QP, RFC 2047) or of an unknown charset (`LookupError`) →
   `554 5.6.0`, nothing stored; never "store anyway", never a silent except (B-0318); logs throttled.
@@ -155,8 +157,10 @@ As POP3 6 with the service key `smtp`, group `mail`:
 - Log and events show the EHLO host, `MAIL FROM` and refused recipients only through `safe_text` (40 characters, no
   control characters, 65 KANN 3). Errors before `AUTH` count as for POP3 (`MAX_ERRORS`, the end report
   `tcp_connect`/`decode_error`, `check_first` for the first line; 65 KANN 2, nothing of its own).
-- **Audit** `smtp_submit`: call, type, recipient, size, number of attachments – never subject or text. Security
-  event on every refusal of 3 (relay attempt), missing right and limit.
+- **Audit** `smtp_submit`: call, type, recipients (at most 5 calls or rubrics), size, number of attachments – never
+  subject or text. Security event `cmd_denied` on every refusal of 3 (reason `relay`), a missing right (`right`)
+  and the day limit (`day_limit`): it counts for the rule `cmd_probe` and never bans at once – an Internet address
+  from the address book is a slip, not an attack (SECURITY>BBS-66 SOLL 1).
 - Everything accepted goes on air under the call: the GUI field and the setup hint say so.
 
 ## 7. NNTP POST (switch)
