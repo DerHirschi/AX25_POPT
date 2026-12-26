@@ -9,6 +9,7 @@ from cfg.constant import CLI_TYP_BOX, CLI_TYP_TASK_FWD
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab, format_number, conv_time_DE_str, conv_timestamp_delta
+from gui.bbs_gui.bbs_fwd_jump import show_in_route_audit
 from gui.bbs_gui.guiBBS_fwd_start import StartWatch, partner_rows, pick_calls, result_text
 from gui.guiMain import ui_access
 
@@ -18,6 +19,16 @@ CONN_HIS_MAX_ROWS = 2000
 FWD_Q_POLL_S = 5            # R46: seconds between two reads of the forward queue (a filter change reads at once)
 CONN_HIST_QUERY = 'mh.conn_hist'    # DEV-Statistik's query (Fern-GUI S2); BOX / FWD are filtered here
 CONN_HIST_PAGES = 10                # pages of mh.conn_hist read in one update
+CONN_PARTNER_KEEP = 500             # newest BOX/FWD connections kept for the partner view of the routes tab
+# PRIO 87 R4: the tabs and the views of the switches
+TAB_QUEUE, TAB_ROUTES, TAB_STAT = 'queue', 'routes', 'statistic'
+VIEW_NEXT_Q, VIEW_FWD_Q, VIEW_CONN = 'next_q', 'fwd_q', 'conns'
+STAT_PARTNER, STAT_HIST = 'partner', 'history'
+
+
+def _base(call) -> str:
+    """ MD2BBS-3 -> MD2BBS (the partner list knows the calls without SSID) """
+    return str(call or '').split('-')[0].upper()
 
 
 def conn_hist_entry(packed) -> dict:
@@ -67,8 +78,8 @@ class BBS_fwd_Q(tk.Toplevel):
         self.lift()
         #########################################
         # Vars
-        self._port_vars             = {}
-        self._bbs_vars              = {}
+        self._partner_ports         = {}    # call -> port id of the partners shown (bbs.fwd_q_state)
+        self._route_vars            = {}    # name -> StringVar of the routes tab (port block, partner counters)
         self._tree_data             = []
         self._stat_tree_data        = []
         self._data                  = []
@@ -76,12 +87,12 @@ class BBS_fwd_Q(tk.Toplevel):
         self._last_sort             = {}    # tree name: column - the FWD list and the statistics sort apart (R46)
         self._selected_bbs          = []
         self._selected_fwdid        = []
-        self._tabctl_i              = self._getTabStr('fwd_list')
         self._old_conn_hist_len     = 0     # sequence number of the next entry (mh.get_conn_hist_seq)
         self._conn_hist_gen         = None  # generation of the MH history (changes at a reset)
         self._rev_conn_his          = False
         self._shown_rows            = {}        # tree name: rows shown (_fill_if_changed)
         self._conn_his_iids         = deque()   # rows of the connection history, oldest first (CONN_HIS_MAX_ROWS)
+        self._conn_entries          = deque(maxlen=CONN_PARTNER_KEEP)  # R4: BOX/FWD entries, unfiltered, oldest first
         ##########################################################################################
         self._fwd_q_filter_var          = tk.StringVar(self, value='')
         self._fwd_q_polled              = -FWD_Q_POLL_S     # monotonic time of the last read
@@ -93,11 +104,12 @@ class BBS_fwd_Q(tk.Toplevel):
         self._update_conn_hist_label = lambda n=None: self._conn_hist_label_var.set(
             f"Total: {len(self._conn_his_tab.get_children())}")
         ##########################################################################################
-        # Tab-ctl
+        # Tab-ctl - PRIO 87 R4 (N166, user 26.12.): three tabs, switches instead of sub tabs (they grew with the
+        # partners and did not fit at 1280): Queue, Routes (port and partner chosen, was one tab per port and BBS),
+        # Statistic (per partner / connection history)
         root_frame   = ttk.Frame(self, borderwidth=10)
         root_frame.pack(side='top', fill='both', expand=True)
-        # R50 (BBS-83): status line under all tabs - why a forward did (not) start; the partner buttons sit on
-        # the FWD-Ports tab, the 'start' button on the list tab, both write here
+        # R50 (BBS-83): status line under all tabs - why a forward did (not) start
         self.fwd_info = ttk.Label(root_frame, text='', anchor='w', justify='left')
         self.fwd_info.pack(side='bottom', fill='x', pady=(4, 0))
         self.fwd_info.bind('<Configure>', lambda e: self.fwd_info.configure(wraplength=max(200, e.width - 4)))
@@ -105,16 +117,14 @@ class BBS_fwd_Q(tk.Toplevel):
         self._tabctl.bind("<<NotebookTabChanged>>", self._on_mainTab_change)
         self._tabctl.pack(side='top', fill='both', expand=True)
 
-        tree_frame = ttk.Frame(self._tabctl)
-        port_frame = ttk.Frame(self._tabctl)
-        stat_frame = ttk.Frame(self._tabctl)
-        cohi_frame = ttk.Frame(self._tabctl)
+        tree_frame  = ttk.Frame(self._tabctl)
+        route_frame = ttk.Frame(self._tabctl)
+        stat_frame  = ttk.Frame(self._tabctl)
+        self._tab_frames = {TAB_QUEUE: tree_frame, TAB_ROUTES: route_frame, TAB_STAT: stat_frame}
         self._tabctl.add(tree_frame, text=self._getTabStr('fwd_list'))
-        self._tabctl.add(port_frame, text="FWD-Ports")
+        self._tabctl.add(route_frame, text=self._getTabStr('bbs_fwdw_routes'))
         self._tabctl.add(stat_frame, text=self._getTabStr('statistic'))
-        self._tabctl.add(cohi_frame, text=self._getTabStr('connection_history'))
-        #tree_frame.pack(side='left', fill='both', expand=True)
-        #port_frame.pack(side='top',  fill='both', expand=True)
+        self._tabctl_i = TAB_QUEUE
 
         ##########################################################################################
         # TREE
@@ -184,213 +194,7 @@ class BBS_fwd_Q(tk.Toplevel):
                        self._fwd_q_filter_var,
                        *opt,
                        command=lambda e: self._update_fwdQ_tree(force_update=True)).pack(side='left')
-        ##########################################################################################
-        # port_frame
-
-        self._port_tabctl = ttk.Notebook(port_frame)
-        self._port_tabctl.bind("<<NotebookTabChanged>>", self._update_bbs_vars)
-
-        self._port_tabctl.pack(side='top', fill='both', expand=True)
-
-        state = self._state()
-        for fwd_port_id in state.get('ports', {}):
-            port_tab_f = ttk.Frame(self._port_tabctl)
-            self._port_tabctl.add(port_tab_f, text=f"FWD-Port {fwd_port_id}")
-            ###############
-            # L/R Frames
-            l_frame = ttk.Frame(port_tab_f, borderwidth=10)
-            r_frame = ttk.Frame(port_tab_f, borderwidth=10)
-
-            l_frame.pack(side='left', expand=False, fill='y', padx=10, pady=10)
-            ttk.Separator(port_tab_f, orient='vertical').pack(side='left', fill='y', expand=False, padx=10)
-            r_frame.pack(side='left', expand=False, fill='y', padx=10, pady=10)
-            ###############
-            # l_frame
-            block_timer_var     = tk.StringVar(self)
-            block_byte_c_var    = tk.StringVar(self)
-            block_fwd_tasks_var = tk.StringVar(self)
-
-            block_timer_f       = ttk.Frame(l_frame)
-            block_byte_c_f      = ttk.Frame(l_frame)
-            block_fwd_tasks_f   = ttk.Frame(l_frame)
-            reset_btn_f         = ttk.Frame(l_frame, borderwidth=10)
-            block_timer_f.pack(    side='top', expand=False, fill='y', anchor='w')
-            block_byte_c_f.pack(   side='top', expand=False, fill='y', anchor='w')
-            block_fwd_tasks_f.pack(side='top', expand=False, fill='y', anchor='w')
-            reset_btn_f.pack(      side='top', expand=False, fill='y', )
-
-            ttk.Label(block_timer_f,     textvariable=block_timer_var).pack(    anchor='w')
-            ttk.Label(block_byte_c_f,    textvariable=block_byte_c_var).pack(   anchor='w')
-            ttk.Label(block_fwd_tasks_f, textvariable=block_fwd_tasks_var).pack(anchor='w')
-
-            ttk.Button(reset_btn_f,
-                      text="Reset Block",
-                      command=lambda: self._do_block_reset(),
-                      ).pack()
-
-            bbs_tabctl = ttk.Notebook(r_frame)
-            bbs_tabctl.bind("<<NotebookTabChanged>>", self._update_bbs_vars)
-            self._port_vars[fwd_port_id] = dict(
-                block_timer_var     = block_timer_var,
-                block_byte_c_var    = block_byte_c_var,
-                block_fwd_tasks_var = block_fwd_tasks_var,
-                bbs_tabctl          = bbs_tabctl
-            )
-            ##########################
-            # r_frame BBS VARS
-            bbs_tabctl.pack(side='top', fill='both', expand=True)
-            for bbs_call, bbs_vars in state.get('partners', {}).items():
-                if bbs_vars.get('port_id', -1) != fwd_port_id:
-                    continue
-                bbs_tab_f = ttk.Frame(bbs_tabctl)
-                bbs_tabctl.add(bbs_tab_f, text=bbs_call)
-
-                bbs_byte_c_var  = tk.StringVar(self)
-                bbs_error_c_var = tk.StringVar(self)
-                bbs_timeout_var = tk.StringVar(self)
-                bbs_q_var       = tk.StringVar(self)
-                bbs_q_done_var  = tk.StringVar(self)
-                bbs_next_q_var  = tk.StringVar(self)
-
-                frame_l  = ttk.Frame(bbs_tab_f, borderwidth=5)
-                frame_m  = ttk.Frame(bbs_tab_f, borderwidth=5)
-                frame_r  = ttk.Frame(bbs_tab_f, borderwidth=5)
-                frame_rr = ttk.Frame(bbs_tab_f, borderwidth=5)
-
-                frame_l.pack(side='left')
-                frame_m.pack(side='left')
-                frame_r.pack(side='left', expand=True, fill='both')
-                ttk.Separator(bbs_tab_f, orient='vertical').pack(side='left', fill='y', expand=False, padx=10)
-                frame_rr.pack(side='left', expand=True, fill='both')
-
-                ###########
-                # frame_l
-                bbs_byte_c_f    = ttk.Frame(frame_l)
-                bbs_error_c_f   = ttk.Frame(frame_l)
-                bbs_timeout_f   = ttk.Frame(frame_l)
-                bbs_q_f         = ttk.Frame(frame_l)
-                bbs_q_done_f    = ttk.Frame(frame_l)
-                bbs_next_q_f    = ttk.Frame(frame_l)
-                fwd_btn_f       = ttk.Frame(frame_l, borderwidth=10)
-
-                bbs_byte_c_f.pack(  side='top', expand=False, fill='y', anchor='w')
-                bbs_error_c_f.pack( side='top', expand=False, fill='y', anchor='w')
-                bbs_timeout_f.pack( side='top', expand=False, fill='y', anchor='w')
-                bbs_q_done_f.pack(  side='top', expand=False, fill='y', anchor='w')
-                bbs_q_f.pack(       side='top', expand=False, fill='y', anchor='w')
-                bbs_next_q_f.pack(  side='top', expand=False, fill='y', anchor='w')
-                fwd_btn_f.pack(     side='top', expand=False, fill='y', )
-
-                ttk.Label(bbs_byte_c_f,  textvariable=bbs_byte_c_var ).pack(anchor='w')
-                ttk.Label(bbs_error_c_f, textvariable=bbs_error_c_var).pack(anchor='w')
-                ttk.Label(bbs_timeout_f, textvariable=bbs_timeout_var).pack(anchor='w')
-                ttk.Label(bbs_q_f,       textvariable=bbs_q_var      ).pack(anchor='w')
-                ttk.Label(bbs_q_done_f,  textvariable=bbs_q_done_var ).pack(anchor='w')
-                ttk.Label(bbs_next_q_f,  textvariable=bbs_next_q_var ).pack(anchor='w')
-
-                ttk.Button(fwd_btn_f,
-                          # text=self._getTabStr('start_fwd'),
-                          text="Reset Timeout",
-                          command=lambda: self._do_timeout_reset(),
-                          ).pack()
-                ttk.Button(fwd_btn_f,
-                           text=self._getTabStr('start_fwd'),
-                           command=self._do_fwd_to
-                           ).pack()
-                ###########
-                # frame_m
-                ttk.Label(frame_m, text='Next-Q').pack(pady=10)
-                next_q_tree = ttk.Treeview(frame_m, columns=('bid',), show='headings', height=5)
-                next_q_tree.heading('bid', text='BID')
-                next_q_tree.column("bid", anchor='w', stretch=tk.YES, width=160)
-                next_q_tree.pack()
-
-                ###########
-                # frame_r
-                ttk.Label(frame_r, text='FWD-Q').pack(pady=5)
-                fwd_q_tree = ttk.Treeview(frame_r, columns=('bid', 'typ', 'msgsize', 'tosend'), show='headings')
-                fwd_q_tree.heading('bid',    text='BID')
-                fwd_q_tree.heading('typ',    text='Typ')
-                fwd_q_tree.heading('msgsize',text='Msg Size(B)')
-                fwd_q_tree.heading('tosend', text='Bytes to send')
-                fwd_q_tree.column("bid",    anchor='w',      stretch=tk.YES, width=160)
-                fwd_q_tree.column("typ",    anchor='center', stretch=tk.NO,  width=60)
-                fwd_q_tree.column("msgsize", anchor='w',     stretch=tk.YES, width=140)
-                fwd_q_tree.column("tosend", anchor='w',      stretch=tk.YES, width=140)
-                fwd_q_tree.pack(expand=True, fill='both')
-
-                ###########
-                # frame_rr
-                mail_pn_rx_var      = tk.StringVar(self)
-                mail_pn_tx_var      = tk.StringVar(self)
-                mail_bl_rx_var      = tk.StringVar(self)
-                mail_bl_tx_var      = tk.StringVar(self)
-                mail_rx_hold_var    = tk.StringVar(self)
-                mail_tx_hold_var    = tk.StringVar(self)
-                mail_rx_rej_var     = tk.StringVar(self)
-                mail_tx_rej_var     = tk.StringVar(self)
-                mail_rx_error_var   = tk.StringVar(self)
-                mail_tx_error_var   = tk.StringVar(self)
-                #
-                mail_bytes_rx_var   = tk.StringVar(self)
-                mail_bytes_tx_var   = tk.StringVar(self)
-                bytes_rx_var        = tk.StringVar(self)
-                bytes_tx_var        = tk.StringVar(self)
-                connect_c_var       = tk.StringVar(self)
-                connect_e_var       = tk.StringVar(self)
-
-                stat_f_l = ttk.Frame(frame_rr)
-                stat_f_r = ttk.Frame(frame_rr)
-                stat_f_l.pack(side='left', fill='both')
-                stat_f_r.pack(side='left', fill='both', padx=30)
-                ttk.Label(stat_f_l, textvariable=mail_pn_rx_var).pack(anchor='w')
-                ttk.Label(stat_f_l, textvariable=mail_pn_tx_var).pack(anchor='w')
-                ttk.Label(stat_f_l, textvariable=mail_bl_rx_var).pack(anchor='w')
-                ttk.Label(stat_f_l, textvariable=mail_bl_tx_var).pack(anchor='w')
-                ttk.Label(stat_f_l, textvariable=mail_rx_hold_var).pack(anchor='w')
-                ttk.Label(stat_f_l, textvariable=mail_tx_hold_var).pack(anchor='w')
-                ttk.Label(stat_f_l, textvariable=mail_rx_rej_var).pack(anchor='w')
-                ttk.Label(stat_f_l, textvariable=mail_tx_rej_var).pack(anchor='w')
-                ttk.Label(stat_f_l, textvariable=mail_rx_error_var).pack(anchor='w')
-                ttk.Label(stat_f_l, textvariable=mail_tx_error_var).pack(anchor='w')
-                #
-                ttk.Label(stat_f_r, textvariable=mail_bytes_rx_var).pack(anchor='w')
-                ttk.Label(stat_f_r, textvariable=mail_bytes_tx_var).pack(anchor='w')
-                ttk.Label(stat_f_r, textvariable=bytes_rx_var).pack(anchor='w')
-                ttk.Label(stat_f_r, textvariable=bytes_tx_var).pack(anchor='w')
-                ttk.Label(stat_f_r, textvariable=connect_c_var).pack(anchor='w')
-                ttk.Label(stat_f_r, textvariable=connect_e_var).pack(anchor='w')
-
-
-                self._bbs_vars[bbs_call] = dict(
-                    bbs_byte_c_var  =bbs_byte_c_var,
-                    bbs_error_c_var =bbs_error_c_var,
-                    bbs_timeout_var =bbs_timeout_var,
-                    bbs_q_var       =bbs_q_var,
-                    bbs_q_done_var  =bbs_q_done_var,
-                    bbs_next_q_var  =bbs_next_q_var,
-                    next_q_tree     =next_q_tree,
-                    fwd_q_tree      =fwd_q_tree,
-                    #
-                    mail_pn_rx_var      =mail_pn_rx_var,
-                    mail_pn_tx_var      =mail_pn_tx_var,
-                    mail_bl_rx_var      =mail_bl_rx_var,
-                    mail_bl_tx_var      =mail_bl_tx_var,
-                    mail_rx_hold_var      =mail_rx_hold_var,
-                    mail_tx_hold_var      =mail_tx_hold_var,
-                    mail_rx_rej_var      =mail_rx_rej_var,
-                    mail_tx_rej_var      =mail_tx_rej_var,
-                    mail_rx_error_var      =mail_rx_error_var,
-                    mail_tx_error_var      =mail_tx_error_var,
-                    #
-                    mail_bytes_rx_var=mail_bytes_rx_var,
-                    mail_bytes_tx_var=mail_bytes_tx_var,
-                    bytes_rx_var=bytes_rx_var,
-                    bytes_tx_var=bytes_tx_var,
-                    connect_c_var=connect_c_var,
-                    connect_e_var=connect_e_var,
-                )
-
+        self._build_routes(route_frame)
         ##########################################################################################
         # Statistic/Counter TREE
         columns = (
@@ -415,10 +219,24 @@ class BBS_fwd_Q(tk.Toplevel):
             'CONNE',
         )
 
-        self._stat_tree = ttk.Treeview(stat_frame, columns=columns, show='headings')
+        stat_bar = ttk.Frame(stat_frame)
+        stat_bar.pack(side='top', fill='x', pady=(4, 4))
+        ttk.Label(stat_bar, text=self._getTabStr('bbs_fwdw_view')).pack(side='left', padx=(0, 4))
+        self._stat_view_names = {STAT_PARTNER: self._getTabStr('bbs_fwdw_per_partner'),
+                                 STAT_HIST: self._getTabStr('connection_history')}
+        self._stat_view_var = tk.StringVar(self, value=self._stat_view_names[STAT_PARTNER])
+        self._stat_view_box = ttk.Combobox(stat_bar, textvariable=self._stat_view_var, state='readonly',
+                                           values=list(self._stat_view_names.values()),
+                                           width=max(len(v) for v in self._stat_view_names.values()) + 2)
+        self._stat_view_box.pack(side='left')
+        self._stat_view_box.bind('<<ComboboxSelected>>', lambda _e: self._show_stat_view())
+        self._stat_views = {STAT_PARTNER: ttk.Frame(stat_frame), STAT_HIST: ttk.Frame(stat_frame)}
+        part_f = self._stat_views[STAT_PARTNER]
+        cohi_frame = self._stat_views[STAT_HIST]
+        self._stat_tree = ttk.Treeview(part_f, columns=columns, show='headings')
         self._stat_tree.pack(side='left', fill='both', expand=True)
         # add a scrollbar
-        stat_scrollbar = ttk.Scrollbar(stat_frame, orient='vertical', command=self._stat_tree.yview)
+        stat_scrollbar = ttk.Scrollbar(part_f, orient='vertical', command=self._stat_tree.yview)
         self._stat_tree.configure(yscrollcommand=stat_scrollbar.set)
         stat_scrollbar.pack(side='left', fill='y', expand=False)
 
@@ -553,8 +371,8 @@ class BBS_fwd_Q(tk.Toplevel):
         # self._conn_his_tab.tag_configure("bell", background=CFG_TR_DX_ALARM_BG_CLR, foreground='black')
         # self._connects_tree.bind('<<TreeviewSelect>>', self._connects_entry_selected)
 
+        self._show_stat_view(STAT_PARTNER)
         ##########################################################################################
-        #self._update_conn_his()
         self._init_menubar()
         self._root_win.toplevel_manager.BBS_fwd_q_list = self
         self.tasker()
@@ -570,10 +388,9 @@ class BBS_fwd_Q(tk.Toplevel):
     ##################################################
     def tasker(self):
         {
-            self._getTabStr('fwd_list')          : self._update_fwdQ_tree,
-            "FWD-Ports"                          : self._update_port_tab,
-            self._getTabStr('statistic')         : self._update_stat_tree,
-            self._getTabStr('connection_history'): self._update_conn_his,
+            TAB_QUEUE : self._update_fwdQ_tree,
+            TAB_ROUTES: self._update_routes,
+            TAB_STAT  : self._update_stat_tab,
         }.get(self._tabctl_i, self._dummy_task)()
 
     def _dummy_task(self):
@@ -638,187 +455,283 @@ class BBS_fwd_Q(tk.Toplevel):
         return ret
 
     ###########################################
-    def _update_port_tab(self):
-        fwd_port_cfgs = ui_access.mirror_of(self._root_win).get_BBS_cfg().get('fwd_port_cfg', {})
-        for port_id, fwd_port_var in self._state().get('ports', {}).items():
-            gui_vars     = self._port_vars.get(port_id, {})
-            fwd_port_cfg = fwd_port_cfgs.get(port_id, {})
-            if not gui_vars:
-                continue
-            try:
-                block_timer     = int(fwd_port_var.get('block_timer', 0))
-                block_byte_c    = int(fwd_port_var.get('block_byte_c', 0))
-                block_fwd_tasks = range(int(fwd_port_var.get('block_tasks', 0)))
-            except (TypeError, ValueError):
-                continue
-            try:
-                block_timer_var     = f"Block Timer: {round(((time.time() - block_timer) / 60), 1)}/{fwd_port_cfg.get('block_time', 3)} Min"
-            except ZeroDivisionError:
-                block_timer_var = f"Block Timer: 0/{fwd_port_cfg.get('block_time', 3)} Min"
-            try:
-                block_byte_c_var    = f"Block Limit: {round((block_byte_c / 1024), 2)}/{fwd_port_cfg.get('send_limit', 1)} kB"
-            except ZeroDivisionError:
-                block_byte_c_var    = f"Block Limit: 0/{fwd_port_cfg.get('send_limit', 1)} kB"
-            block_fwd_tasks_var = f"Block Tasks: {len(block_fwd_tasks)}"
+    # Routes tab (PRIO 87 R4): one port and one partner at a time, chosen in two switches
+    def _build_routes(self, frame):
+        s = self._getTabStr
+        bar = ttk.Frame(frame)
+        bar.pack(side='top', fill='x', pady=(4, 2))
+        ttk.Label(bar, text='Port:').pack(side='left')
+        self._port_sel_var = tk.StringVar(self, value='')
+        self._port_box = ttk.Combobox(bar, textvariable=self._port_sel_var, state='readonly', width=5)
+        self._port_box.pack(side='left', padx=(2, 10))
+        self._port_box.bind('<<ComboboxSelected>>', lambda _e: self._port_chosen())
+        ttk.Label(bar, text='BBS:').pack(side='left')
+        self._bbs_sel_var = tk.StringVar(self, value='')
+        self._bbs_box = ttk.Combobox(bar, textvariable=self._bbs_sel_var, state='readonly', width=10)
+        self._bbs_box.pack(side='left', padx=(2, 10))
+        self._bbs_box.bind('<<ComboboxSelected>>', lambda _e: self._partner_chosen())
+        menu = Menu(self, tearoff=False)
+        menu.add_command(label=s('bbs_fwdw_audit'), command=self._show_in_audit)
+        self._partner_menu = menu
+        for widget in (self._bbs_box, frame):
+            widget.bind('<Button-3>', self._partner_menu_at)
+        ttk.Button(bar, text="Reset Block", command=self._do_block_reset).pack(side='left', padx=2)
+        ttk.Button(bar, text="Reset Timeout", command=self._do_timeout_reset).pack(side='left', padx=2)
+        ttk.Button(bar, text=s('start_fwd'), command=self._do_fwd_to).pack(side='left', padx=2)
+        ttk.Button(bar, text=s('bbs_fwdw_audit'), command=self._show_in_audit).pack(side='left', padx=2)
 
-            gui_vars['block_timer_var'].set(block_timer_var)
-            gui_vars['block_byte_c_var'].set(block_byte_c_var)
-            gui_vars['block_fwd_tasks_var'].set(block_fwd_tasks_var)
-        self._update_port_vars()
-        self._update_bbs_vars()
+        grid = ttk.Frame(frame)
+        grid.pack(side='top', fill='x', pady=(2, 4))
+        columns = (
+            ('block_timer', 'block_limit', 'block_tasks', 'byte_c', 'error_c', 'timeout'),
+            ('q', 'q_done', 'next_q', 'connect_c', 'connect_e', 'bytes_rx'),
+            ('mail_pn_rx', 'mail_pn_tx', 'mail_bl_rx', 'mail_bl_tx', 'mail_bytes_rx', 'bytes_tx'),
+            ('mail_rx_hold', 'mail_tx_hold', 'mail_rx_rej', 'mail_tx_rej', 'mail_rx_error', 'mail_tx_error'),
+        )
+        for col, names in enumerate(columns):
+            grid.columnconfigure(col, weight=1, uniform='route_counters')
+            for row, name in enumerate(names):
+                var = self._route_vars[name] = tk.StringVar(self, value='')
+                ttk.Label(grid, textvariable=var, anchor='w').grid(row=row, column=col, sticky='w', padx=(0, 12))
 
-    def _update_port_vars(self):
-        fwd_port_cfgs = ui_access.mirror_of(self._root_win).get_BBS_cfg().get('fwd_port_cfg', {})
-        for port_id, fwd_port_var in self._state().get('ports', {}).items():
-            gui_vars     = self._port_vars.get(port_id, {})
-            fwd_port_cfg = fwd_port_cfgs.get(port_id, {})
-            if not gui_vars:
-                continue
-            try:
-                block_timer     = int(fwd_port_var.get('block_timer', 0))
-                block_byte_c    = int(fwd_port_var.get('block_byte_c', 0))
-                block_fwd_tasks = range(int(fwd_port_var.get('block_tasks', 0)))
-            except (TypeError, ValueError):
-                continue
-            try:
-                block_timer_var     = f"Block Timer: {round(((time.time() - block_timer) / 60), 1)}/{fwd_port_cfg.get('block_time', 3)} Min"
-            except ZeroDivisionError:
-                block_timer_var = f"Block Timer: 0/{fwd_port_cfg.get('block_time', 3)} Min"
-            try:
-                block_byte_c_var    = f"Block Limit: {round((block_byte_c / 1024), 2)}/{fwd_port_cfg.get('send_limit', 1)} kB"
-            except ZeroDivisionError:
-                block_byte_c_var    = f"Block Limit: 0/{fwd_port_cfg.get('send_limit', 1)} kB"
-            block_fwd_tasks_var = f"Block Tasks: {len(block_fwd_tasks)}"
+        view_bar = ttk.Frame(frame)
+        view_bar.pack(side='top', fill='x', pady=(2, 2))
+        ttk.Label(view_bar, text=s('bbs_fwdw_view')).pack(side='left', padx=(0, 4))
+        self._route_view_names = {VIEW_NEXT_Q: 'Next-Q', VIEW_FWD_Q: 'FWD-Q', VIEW_CONN: s('bbs_fwdw_conns')}
+        self._route_view_var = tk.StringVar(self, value=self._route_view_names[VIEW_NEXT_Q])
+        self._route_view_box = ttk.Combobox(view_bar, textvariable=self._route_view_var, state='readonly',
+                                            values=list(self._route_view_names.values()),
+                                            width=max(len(v) for v in self._route_view_names.values()) + 2)
+        self._route_view_box.pack(side='left')
+        self._route_view_box.bind('<<ComboboxSelected>>', lambda _e: self._show_route_view())
+        self._no_partner_lbl = ttk.Label(view_bar, text='', anchor='w')
+        self._no_partner_lbl.pack(side='left', padx=10)
 
-            gui_vars['block_timer_var'].set(block_timer_var)
-            gui_vars['block_byte_c_var'].set(block_byte_c_var)
-            gui_vars['block_fwd_tasks_var'].set(block_fwd_tasks_var)
+        self._route_views = {}
+        self._route_trees = {}
+        specs = {
+            VIEW_NEXT_Q: (('bid', 'BID', 160, 'w'),),
+            VIEW_FWD_Q: (('bid', 'BID', 160, 'w'), ('typ', 'Typ', 60, 'center'),
+                         ('msgsize', 'Msg Size(B)', 140, 'w'), ('tosend', 'Bytes to send', 140, 'w')),
+            VIEW_CONN: (('time', 'Time', 130, 'w'), ('port', 'Port', 50, 'center'), ('typ', 'Typ', 110, 'w'),
+                        ('dauer', 'Duration', 90, 'center'), ('tx', 'Bytes TX', 80, 'w'),
+                        ('rx', 'Bytes RX', 80, 'w'), ('via', 'VIA', 120, 'w')),
+        }
+        for view, cols in specs.items():
+            box = ttk.Frame(frame)
+            tree = ttk.Treeview(box, columns=tuple(c[0] for c in cols), show='headings', height=5)
+            for name, text, width, anchor in cols:
+                tree.heading(name, text=text)
+                tree.column(name, anchor=anchor, stretch=tk.YES, width=width)
+            bar_y = ttk.Scrollbar(box, orient='vertical', command=tree.yview)
+            tree.configure(yscrollcommand=bar_y.set)
+            bar_y.pack(side='right', fill='y')
+            tree.pack(side='left', fill='both', expand=True)
+            self._route_views[view], self._route_trees[view] = box, tree
+        self._route_view = None
+        self._show_route_view(VIEW_NEXT_Q)
 
-    def _update_bbs_vars(self, event=None):
-        # bbs_fwd_cfg     = ui_access.mirror_of(self._root_win).get_BBS_cfg().get('fwd_bbs_cfg', {})
-        bbs_Qvars = self._state().get('partners', {})
+    def _route_view_id(self) -> str:
+        text = self._route_view_var.get()
+        return next((k for k, v in self._route_view_names.items() if v == text), VIEW_NEXT_Q)
 
-        for bbs_call, gui_vars in self._bbs_vars.items():
-            if bbs_call != self._get_bbs_tab():
-                continue
-            bbs_var = bbs_Qvars.get(bbs_call, {})
-            # bbs_cfg = bbs_fwd_cfg.get(bbs_call, {})
-            if not bbs_var:
-                e_msg = "ERROR"
-                gui_vars['bbs_byte_c_var'].set(e_msg)
-                gui_vars['bbs_error_c_var'].set(e_msg)
-                gui_vars['bbs_timeout_var'].set(e_msg)
-                gui_vars['bbs_q_var'].set(e_msg)
-                gui_vars['bbs_q_done_var'].set(e_msg)
-                gui_vars['bbs_next_q_var'].set(e_msg)
-                #
-                gui_vars['mail_pn_rx_var'].set('')
-                gui_vars['mail_pn_tx_var'].set('')
-                gui_vars['mail_bl_rx_var'].set('')
-                gui_vars['mail_bl_tx_var'].set('')
-                gui_vars['mail_rx_hold_var'].set('')
-                gui_vars['mail_tx_hold_var'].set('')
-                gui_vars['mail_rx_rej_var'].set('')
-                gui_vars['mail_tx_rej_var'].set('')
-                gui_vars['mail_rx_error_var'].set('')
-                gui_vars['mail_tx_error_var'].set('')
+    def _show_route_view(self, view=None):
+        view = view or self._route_view_id()
+        self._route_view_var.set(self._route_view_names[view])
+        if view == self._route_view:
+            return
+        for key, box in self._route_views.items():
+            if key == view:
+                box.pack(side='top', fill='both', expand=True)
+            else:
+                box.pack_forget()
+        self._route_view = view
+        self._update_route_table()
 
-                gui_vars['mail_bytes_rx_var'].set('')
-                gui_vars['mail_bytes_tx_var'].set('')
-                gui_vars['bytes_rx_var'].set('')
-                gui_vars['bytes_tx_var'].set('')
-                gui_vars['connect_c_var'].set('')
-                gui_vars['connect_e_var'].set('')
-                continue
-            bbs_byte_c  = bbs_var.get('byte_c',  0)
-            bbs_error_c = bbs_var.get('error_c', 0)
-            bbs_timeout = bbs_var.get('timeout', 0)
-            bbs_next_q  = list(bbs_var.get('next_q', []))
+    def _port_values(self, state) -> list:
+        return [str(p) for p in sorted(state.get('ports', {}), key=lambda p: (str(type(p)), p))]
 
-            try:
-                bbs_byte_c  = f"Mail sent: {round(float(bbs_byte_c / 1024), 2)} kB"
-            except ZeroDivisionError:
-                bbs_byte_c  = "Mail sent: 0.00 kB"
+    def _partners_of(self, state, port: str) -> list:
+        return sorted(call for call, var in state.get('partners', {}).items()
+                      if str((var or {}).get('port_id', -1)) == port)
 
-            bbs_error_c  = f"Errors: {bbs_error_c}"
-            try:
-                timeout = round(((bbs_timeout - time.time()) / 60), 1)
-            except ZeroDivisionError:
-                timeout = 0
-            if timeout < 0:
-                timeout = 0
+    def _fill_route_choices(self, state):
+        """ the two switches follow the config (a partner added or moved shows at once, nothing grows) """
+        self._partner_ports = {call: str((var or {}).get('port_id', -1))
+                               for call, var in state.get('partners', {}).items()}
+        ports = self._port_values(state)
+        self._port_box.configure(values=ports)
+        if self._port_sel_var.get() not in ports:
+            self._port_sel_var.set(ports[0] if ports else '')
+        calls = self._partners_of(state, self._port_sel_var.get())
+        self._bbs_box.configure(values=calls)
+        if self._bbs_sel_var.get() not in calls:
+            self._bbs_sel_var.set(calls[0] if calls else '')
+        self._no_partner_lbl.configure(text='' if calls else self._getTabStr('bbs_fwdw_no_partner'))
 
-            bbs_timeout  = f"Timeout: {timeout} Min"
-            # the facade gives the entries waiting (flag F / S=) and the count of the others incl. the pruned ones
-            q_tree_data = [tuple(row) for row in bbs_var.get('queue', ())]
-            msg_in_q    = len(q_tree_data)
-            msg_done    = int(bbs_var.get('done', 0) or 0)
-            bbs_q            = f"FWD-Q: {msg_in_q}"
-            bbs_q_done       = f"FWD-Q Done: {msg_done}"
-            bbs_next_q_str   = f"Next-Q: {len(bbs_next_q)}"
-            gui_vars['bbs_byte_c_var'].set(bbs_byte_c)
-            gui_vars['bbs_error_c_var'].set(bbs_error_c)
-            gui_vars['bbs_timeout_var'].set(bbs_timeout)
-            gui_vars['bbs_q_var'].set(bbs_q)
-            gui_vars['bbs_q_done_var'].set(bbs_q_done)
-            gui_vars['bbs_next_q_var'].set(bbs_next_q_str)
+    def _port_chosen(self):
+        self._bbs_sel_var.set('')
+        self._update_routes()
 
-            # Next Q
-            self._fill_if_changed(gui_vars.get('next_q_tree'), bbs_next_q)
-            # FWD-q
-            self._fill_if_changed(gui_vars.get('fwd_q_tree'), q_tree_data)
+    def _partner_chosen(self):
+        self._update_routes()
 
-            # Statistics
-            statistics = bbs_var.get('statistic', {})
-            mail_pn_rx = statistics.get('mail_pn_rx', 'Error')
-            mail_pn_tx = statistics.get('mail_pn_tx', 'Error')
-            mail_bl_rx = statistics.get('mail_bl_rx', 'Error')
-            mail_bl_tx = statistics.get('mail_bl_tx', 'Error')
-            mail_rx_hold = statistics.get('mail_rx_hold', 'Error')
-            mail_tx_hold = statistics.get('mail_tx_hold', 'Error')
-            mail_rx_rej = statistics.get('mail_rx_rej', 'Error')
-            mail_tx_rej = statistics.get('mail_tx_rej', 'Error')
-            mail_rx_error = statistics.get('mail_rx_error', 'Error')
-            mail_tx_error = statistics.get('mail_tx_error', 'Error')
+    def select_partner(self, call: str) -> bool:
+        """ the routes tab on this partner (its port chosen as well); False if it is no partner shown here """
+        state = self._state()
+        self._fill_route_choices(state)
+        port = self._partner_ports.get(str(call or '').upper())
+        if port is None:
+            return False
+        self._port_sel_var.set(port)
+        self._bbs_sel_var.set(str(call).upper())
+        self.select_tab(TAB_ROUTES)
+        self._update_routes()
+        return True
 
-            mail_bytes_rx = statistics.get('mail_bytes_rx', 'Error')
-            mail_bytes_tx = statistics.get('mail_bytes_tx', 'Error')
-            bytes_rx = statistics.get('bytes_rx', 'Error')
-            bytes_tx = statistics.get('bytes_tx', 'Error')
-            connect_c = statistics.get('connect_c', 'Error')
-            connect_e = statistics.get('connect_e', 'Error')
+    def select_tab(self, tab: str) -> bool:
+        frame = self._tab_frames.get(tab)
+        if frame is None:
+            return False
+        self._tabctl.select(frame)
+        self._tabctl_i = tab
+        return True
 
-            gui_vars['mail_pn_rx_var'].set(f"Private RX: {mail_pn_rx}")
-            gui_vars['mail_pn_tx_var'].set(f"Private TX: {mail_pn_tx}")
-            gui_vars['mail_bl_rx_var'].set(f"Bulletin RX: {mail_bl_rx}")
-            gui_vars['mail_bl_tx_var'].set(f"Bulletin TX: {mail_bl_tx}")
-            gui_vars['mail_rx_hold_var'].set(f"Held RX: {mail_rx_hold}")
-            gui_vars['mail_tx_hold_var'].set(f"Held TX: {mail_tx_hold}")
-            gui_vars['mail_rx_rej_var'].set(f"Rejected RX: {mail_rx_rej}")
-            gui_vars['mail_tx_rej_var'].set(f"Rejected TX: {mail_tx_rej}")
-            gui_vars['mail_rx_error_var'].set(f"Error RX: {mail_rx_error}")
-            gui_vars['mail_tx_error_var'].set(f"Error TX: {mail_tx_error}")
+    def _update_routes(self):
+        state = self._state()
+        self._fill_route_choices(state)
+        self._update_port_block(state)
+        self._update_partner_counters(state)
+        self._update_route_table(state)
 
-            try:
-                gui_vars['mail_bytes_rx_var'].set(f"Mails RX: {mail_bytes_rx if type(mail_bytes_rx) != int else round((mail_bytes_rx/ 1024), 1)} kB")
-            except ValueError:
-                gui_vars['mail_bytes_rx_var'].set(f"Mails RX: {mail_bytes_rx}")
-            try:
-                gui_vars['mail_bytes_tx_var'].set(f"Mails TX: {mail_bytes_tx if type(mail_bytes_tx) != int else round((mail_bytes_tx/ 1024), 1)} kB")
-            except ValueError:
-                gui_vars['mail_bytes_tx_var'].set(f"Mails TX: {mail_bytes_tx}")
+    def _update_port_block(self, state):
+        var = self._route_vars
+        port = self._port_sel_var.get()
+        fwd_port_var = next((v for p, v in state.get('ports', {}).items() if str(p) == port), None)
+        if fwd_port_var is None:
+            for name in ('block_timer', 'block_limit', 'block_tasks'):
+                var[name].set('')
+            return
+        fwd_port_cfg = next((v for p, v in ui_access.mirror_of(self._root_win).get_BBS_cfg().get(
+            'fwd_port_cfg', {}).items() if str(p) == port), {}) or {}
+        try:
+            block_timer = int(fwd_port_var.get('block_timer', 0))
+            block_byte_c = int(fwd_port_var.get('block_byte_c', 0))
+            block_tasks = int(fwd_port_var.get('block_tasks', 0))
+        except (TypeError, ValueError):
+            return
+        var['block_timer'].set(f"Block Timer: {round(((time.time() - block_timer) / 60), 1)}/"
+                               f"{fwd_port_cfg.get('block_time', 3)} Min")
+        var['block_limit'].set(f"Block Limit: {round((block_byte_c / 1024), 2)}/{fwd_port_cfg.get('send_limit', 1)} kB")
+        var['block_tasks'].set(f"Block Tasks: {block_tasks}")
 
-            try:
-                gui_vars['bytes_rx_var'].set(f"Total RX: {bytes_rx if type(bytes_rx) != int else round((bytes_rx/ 1024), 1)} kB")
-            except ValueError:
-                gui_vars['bytes_rx_var'].set(f"Total RX: {bytes_rx}")
-            try:
-                gui_vars['bytes_tx_var'].set(f"Total TX: {bytes_tx if type(bytes_tx) != int else round((bytes_tx/ 1024), 1)} kB")
-            except ValueError:
-                gui_vars['bytes_tx_var'].set(f"Total TX: {bytes_tx}")
+    @staticmethod
+    def _kb(value) -> str:
+        return str(round(value / 1024, 1)) if isinstance(value, int) and not isinstance(value, bool) else str(value)
 
-            gui_vars['connect_c_var'].set(f"Connects: {connect_c}")
-            gui_vars['connect_e_var'].set(f"Connect Errors: {connect_e}")
+    def _update_partner_counters(self, state):
+        var = self._route_vars
+        bbs_var = state.get('partners', {}).get(self._bbs_sel_var.get()) or {}
+        names = ('byte_c', 'error_c', 'timeout', 'q', 'q_done', 'next_q', 'connect_c', 'connect_e', 'bytes_rx',
+                 'bytes_tx', 'mail_pn_rx', 'mail_pn_tx', 'mail_bl_rx', 'mail_bl_tx', 'mail_bytes_rx',
+                 'mail_rx_hold', 'mail_tx_hold', 'mail_rx_rej', 'mail_tx_rej', 'mail_rx_error', 'mail_tx_error')
+        if not bbs_var:
+            for name in names:
+                var[name].set('')
+            return
+        try:
+            timeout = max(0.0, round(((bbs_var.get('timeout', 0) - time.time()) / 60), 1))
+        except TypeError:
+            timeout = 0
+        st = bbs_var.get('statistic', {}) or {}
+        texts = {
+            'byte_c': f"Mail sent: {round(float(bbs_var.get('byte_c', 0) or 0) / 1024, 2)} kB",
+            'error_c': f"Errors: {bbs_var.get('error_c', 0)}",
+            'timeout': f"Timeout: {timeout} Min",
+            'q': f"FWD-Q: {len(tuple(bbs_var.get('queue', ())))}",
+            'q_done': f"FWD-Q Done: {int(bbs_var.get('done', 0) or 0)}",
+            'next_q': f"Next-Q: {len(list(bbs_var.get('next_q', [])))}",
+            'connect_c': f"Connects: {st.get('connect_c', 'Error')}",
+            'connect_e': f"Connect Errors: {st.get('connect_e', 'Error')}",
+            'bytes_rx': f"Total RX: {self._kb(st.get('bytes_rx', 'Error'))} kB",
+            'bytes_tx': f"Total TX: {self._kb(st.get('bytes_tx', 'Error'))} kB",
+            'mail_pn_rx': f"Private RX: {st.get('mail_pn_rx', 'Error')}",
+            'mail_pn_tx': f"Private TX: {st.get('mail_pn_tx', 'Error')}",
+            'mail_bl_rx': f"Bulletin RX: {st.get('mail_bl_rx', 'Error')}",
+            'mail_bl_tx': f"Bulletin TX: {st.get('mail_bl_tx', 'Error')}",
+            'mail_bytes_rx': f"Mails RX/TX: {self._kb(st.get('mail_bytes_rx', 'Error'))}/"
+                             f"{self._kb(st.get('mail_bytes_tx', 'Error'))} kB",
+            'mail_rx_hold': f"Held RX: {st.get('mail_rx_hold', 'Error')}",
+            'mail_tx_hold': f"Held TX: {st.get('mail_tx_hold', 'Error')}",
+            'mail_rx_rej': f"Rejected RX: {st.get('mail_rx_rej', 'Error')}",
+            'mail_tx_rej': f"Rejected TX: {st.get('mail_tx_rej', 'Error')}",
+            'mail_rx_error': f"Error RX: {st.get('mail_rx_error', 'Error')}",
+            'mail_tx_error': f"Error TX: {st.get('mail_tx_error', 'Error')}",
+        }
+        for name in names:
+            var[name].set(texts[name])
+
+    def _update_route_table(self, state=None):
+        view = self._route_view
+        tree = self._route_trees.get(view)
+        if tree is None:
+            return
+        call = self._bbs_sel_var.get()
+        if view == VIEW_CONN:
+            self._update_conn_his()
+            rows = [self._partner_conn_row(ent) for ent in reversed(self._conn_entries)
+                    if _base(ent.get('from_call', '')) == call] if call else []
+        else:
+            state = self._state() if state is None else state
+            bbs_var = state.get('partners', {}).get(call) or {}
+            if view == VIEW_NEXT_Q:
+                rows = [(bid,) for bid in bbs_var.get('next_q', [])]
+            else:
+                rows = [tuple(row) for row in bbs_var.get('queue', ())]
+        self._fill_if_changed(tree, rows)
+
+    @staticmethod
+    def _partner_conn_row(ent) -> tuple:
+        duration = conv_timestamp_delta(ent.get('duration')) if ent.get('disco', False) else "--:--:--"
+        return (conv_time_DE_str(ent.get('time')), ent.get('port_id', -1), ent.get('typ', ''), duration,
+                format_number(ent.get('tx_bytes_n', 0)), format_number(ent.get('rx_bytes_n', 0)),
+                '>'.join(ent.get('via', [])))
+
+    def _partner_menu_at(self, event):
+        if not self._bbs_sel_var.get():
+            return
+        try:
+            self._partner_menu.tk_popup(event.x_root, event.y_root)
+        finally:
+            self._partner_menu.grab_release()
+
+    def _show_in_audit(self):
+        """ BBS -> audit (sketch 5): the route audit on its area 'BBS routes', filtered to the partner shown """
+        call = self._bbs_sel_var.get()
+        if call:
+            show_in_route_audit(self._root_win, call)
+
+    ###########################################
+    # Statistic tab: per partner / connection history
+    def _stat_view_id(self) -> str:
+        text = self._stat_view_var.get()
+        return next((k for k, v in self._stat_view_names.items() if v == text), STAT_PARTNER)
+
+    def _show_stat_view(self, view=None):
+        view = view or self._stat_view_id()
+        self._stat_view_var.set(self._stat_view_names[view])
+        for key, box in self._stat_views.items():
+            if key == view:
+                box.pack(side='top', fill='both', expand=True)
+            else:
+                box.pack_forget()
+        self._update_stat_tab()
+
+    def _update_stat_tab(self):
+        if self._stat_view_id() == STAT_HIST:
+            self._update_conn_his()
+        else:
+            self._update_stat_tree()
 
     def _fill_if_changed(self, tree, rows) -> bool:
         """ R46: the Next-Q / FWD-Q lists of a BBS were rebuilt every second - selection and scrolling jumped; now
@@ -942,6 +855,7 @@ class BBS_fwd_Q(tk.Toplevel):
             typ  = ent.get('typ', '')
             if typ not in (CLI_TYP_BOX, CLI_TYP_TASK_FWD):
                 continue
+            self._conn_entries.append(ent)
 
             if port_filter_var and port_filter_var != str(port):
                 continue
@@ -1043,6 +957,7 @@ class BBS_fwd_Q(tk.Toplevel):
         for i in self._conn_his_tab.get_children():
             self._conn_his_tab.delete(i)
         self._conn_his_iids.clear()
+        self._conn_entries.clear()
 
     def _on_filter_select(self):
         self._clear_conn_his()
@@ -1089,7 +1004,7 @@ class BBS_fwd_Q(tk.Toplevel):
 
     def _do_fwd_to(self):
         bbs_call = self._get_bbs_tab()
-        if bbs_call not in self._bbs_vars:
+        if not bbs_call:
             return
         self._start_watch.start([bbs_call], self._show_fwd_result)
 
@@ -1107,42 +1022,18 @@ class BBS_fwd_Q(tk.Toplevel):
         self.fwd_info.configure(text=result_text(results, self._getTabStr).replace('\n', '   ·   '))
 
     def _do_timeout_reset(self):
-        try:
-            ind = self._port_tabctl.tab('current')
-        except tk.TclError:
-            return
-        ind = str(ind['text']).replace('FWD-Port ', '')
-        try:
-            current_port_id = int(ind)
-        except ValueError:
-            return
-
-        gui_port_var = self._port_vars.get(current_port_id, {})
-        if not gui_port_var:
-            return
-        bbs_tabctl = gui_port_var.get('bbs_tabctl', None)
-        if not hasattr(bbs_tabctl, 'tab'):
-            return
-        try:
-            bbs_ind = bbs_tabctl.tab('current')
-        except tk.TclError:
-            return
-        bbs_call = bbs_ind['text']
-        if bbs_call not in self._bbs_vars:
-            return
-        ui_access.core_call(self._root_win, 'bbs.timeout_reset', call=bbs_call)
+        bbs_call = self._get_bbs_tab()
+        if bbs_call:
+            ui_access.core_call(self._root_win, 'bbs.timeout_reset', call=bbs_call)
 
     def _do_block_reset(self):
+        port = self._port_sel_var.get()
         try:
-            ind = self._port_tabctl.tab('current')
-        except tk.TclError:
-            return
-        ind = str(ind['text']).replace('FWD-Port ', '')
-        try:
-            current_port_id = int(ind)
+            port_id = int(port)
         except ValueError:
             return
-        ui_access.core_call(self._root_win, 'bbs.port_block_reset', port_id=current_port_id)
+        ui_access.core_call(self._root_win, 'bbs.port_block_reset', port_id=port_id)
+
     ###############################
     def _reset_fwd_statistic(self):
         if messagebox.askokcancel(title=self._getTabStr('msg_box_delete_data'),
@@ -1153,44 +1044,18 @@ class BBS_fwd_Q(tk.Toplevel):
     ###############################
     #
     def _get_bbs_tab(self):
-        try:
-            ind = self._port_tabctl.tab('current')
-        except tk.TclError:
-            return ''
-        ind = str(ind['text']).replace('FWD-Port ', '')
-        try:
-            current_port_id = int(ind)
-        except ValueError:
-            return ''
-
-        gui_port_var = self._port_vars.get(current_port_id, {})
-        if not gui_port_var:
-            return ''
-        bbs_tabctl = gui_port_var.get('bbs_tabctl', None)
-        if not hasattr(bbs_tabctl, 'tab'):
-            return ''
-        try:
-            bbs_ind = bbs_tabctl.tab('current')
-        except tk.TclError:
-            return ''
-        bbs_call = bbs_ind['text']
-        if bbs_call not in self._bbs_vars:
-            return ''
-        return bbs_call
+        """ the partner chosen in the routes tab ('' if none) """
+        call = self._bbs_sel_var.get()
+        return call if call in self._partner_ports else ''
 
     ###########################################
     #
     def _on_mainTab_change(self, event=None):
         try:
-            ind = self._tabctl.tab('current')
-            self._tabctl_i = str(ind['text'])
+            current = self._tabctl.select()
         except tk.TclError:
             return
-        except Exception as ex:
-            logger.error(ex)
-            return
-
-
+        self._tabctl_i = next((k for k, f in self._tab_frames.items() if str(f) == str(current)), TAB_QUEUE)
 
     def _close(self):
         self._start_watch.close()

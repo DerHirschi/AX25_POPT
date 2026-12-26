@@ -1050,6 +1050,13 @@ _DE_EN = {
         'Draft from the route audit: private mail to {dest} goes via {partner} (known BBS behind it). Check and '
         'save, or Cancel.',
     ),
+    # PRIO 87 R4: forward window (gui/bbs_gui/guiBBS_fwd_q.py), switches instead of sub tabs (N166)
+    'bbs_fwdw_routes': ('Routen', 'Routes'),
+    'bbs_fwdw_view': ('Ansicht:', 'View:'),
+    'bbs_fwdw_per_partner': ('Je Partner', 'Per partner'),
+    'bbs_fwdw_conns': ('Verbindungen', 'Connections'),
+    'bbs_fwdw_audit': ('Im Routen-Audit zeigen', 'Show in route audit'),
+    'bbs_fwdw_no_partner': ('Kein Partner an diesem Port.', 'No partner on this port.'),
 }
 
 _TR_BBS = {
@@ -4362,6 +4369,22 @@ _TR_BBS = {
         'Borrador de la auditoría de rutas: el correo privado para {dest} va por {partner} (BBS conocida detrás). '
         'Revisa y guarda, o Cancelar.',
     ),
+    'bbs_fwdw_routes': ('Routes', 'Routes', 'Trasy', 'Trasy', 'Rotas', 'Rotte', 'Маршруты', 'Маршрути', 'Rutas'),
+    'bbs_fwdw_view': ('Weergave:', 'Vue :', 'Zobrazení:', 'Widok:', 'Vista:', 'Vista:', 'Вид:', 'Вигляд:',
+                      'Vista:'),
+    'bbs_fwdw_per_partner': ('Per partner', 'Par partenaire', 'Podle partnera', 'Wg partnera', 'Por parceiro',
+                             'Per partner', 'По партнёрам', 'За партнерами', 'Por socio'),
+    'bbs_fwdw_conns': ('Verbindingen', 'Connexions', 'Spojení', 'Połączenia', 'Ligações', 'Connessioni',
+                       'Соединения', "З'єднання", 'Conexiones'),
+    'bbs_fwdw_audit': ('Tonen in route-audit', "Afficher dans l'audit des routes", 'Zobrazit v auditu tras',
+                       'Pokaż w audycie tras', 'Mostrar na auditoria de rotas', "Mostra nell'audit rotte",
+                       'Показать в аудите маршрутов', 'Показати в аудиті маршрутів',
+                       'Mostrar en la auditoría de rutas'),
+    'bbs_fwdw_no_partner': ('Geen partner op deze poort.', 'Aucun partenaire sur ce port.',
+                            'Na tomto portu není žádný partner.', 'Brak partnera na tym porcie.',
+                            'Nenhum parceiro nesta porta.', 'Nessun partner su questa porta.',
+                            'На этом порту нет партнёра.', 'На цьому порту немає партнера.',
+                            'Ningún socio en este puerto.'),
 }
 
 

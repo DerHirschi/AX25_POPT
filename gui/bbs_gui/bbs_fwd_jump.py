@@ -1,0 +1,56 @@
+"""
+PRIO 87 R4 (sketch SKIZZE_BBS_ROUTEN_AUDIT 5): the jumps between the route audit and the BBS forward window.
+
+open_bbs_fwd(root_win, tab, partner)  opens (or lifts) the forward window at a tab, the routes tab at a partner
+show_in_route_audit(root_win, call)   opens (or lifts) the route audit at its area 'BBS routes', the partner
+                                      in its search field
+
+Both go through the main window's toplevel_manager (open_window); nothing here reads the core.
+"""
+from cfg.logger_config import logger
+
+FWD_WIN_KEY = 'pms_fwq_q'
+AUDIT_WIN_KEY = 'route_audit'
+AUDIT_AREA = 'bbs_routes'
+
+
+def _manager(root_win):
+    return getattr(root_win, 'toplevel_manager', None)
+
+
+def open_bbs_fwd(root_win, tab: str = '', partner: str = ''):
+    """ the forward window at tab ('queue', 'routes', 'statistic'); a partner opens the routes tab on it.
+        Returns the window (None if it could not open) """
+    manager = _manager(root_win)
+    if manager is None or not hasattr(manager, 'open_window'):
+        return None
+    manager.open_window(FWD_WIN_KEY)
+    win = getattr(manager, 'BBS_fwd_q_list', None)
+    if win is None:
+        return None
+    if partner and hasattr(win, 'select_partner'):
+        if win.select_partner(partner):
+            return win
+    if tab and hasattr(win, 'select_tab'):
+        win.select_tab(tab)
+    return win
+
+
+def show_in_route_audit(root_win, call: str = ''):
+    """ the route audit on 'BBS routes', filtered to call. Uses RouteAuditWindow.show_area(area, search) when the
+        window offers it; else only the area is chosen (model.select, public) and nothing is filtered """
+    manager = _manager(root_win)
+    if manager is None or not hasattr(manager, 'open_window'):
+        return None
+    manager.open_window(AUDIT_WIN_KEY)
+    win = getattr(manager, 'route_audit_win', None)
+    if win is None:
+        return None
+    try:
+        if hasattr(win, 'show_area'):
+            win.show_area(AUDIT_AREA, search=str(call or ''))
+        elif getattr(win, 'model', None) is not None:
+            win.model.select(AUDIT_AREA)
+    except Exception as ex:         # the audit must not take the BBS window down
+        logger.warning(f'Route audit jump: {ex}')
+    return win
