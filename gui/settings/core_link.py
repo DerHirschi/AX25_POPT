@@ -56,8 +56,9 @@ def owner_of(win):
             if id(obj) in seen:
                 continue
             seen.add(id(obj))
-            if ui_access.client_of(obj) is not None:
-                return obj
+            main = ui_access.main_of(obj)
+            if main is not None:
+                return main         # the holder of the client itself (R67): one main window, its collector
             nxt += _ups(obj)
         level = nxt
     return win

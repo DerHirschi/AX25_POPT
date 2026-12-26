@@ -46,14 +46,21 @@ def owner_roots(owner) -> tuple:
     return (owner,) + tuple(getattr(owner, a, None) for a in ROOT_ATTRS)
 
 
-def client_of(owner):
-    """ the UiClient of the main window (owner itself or its root), None without """
+def main_of(owner):
+    """ the object that holds the UiClient itself (the main window): owner or its root under ROOT_ATTRS; None
+    without. A walk up the windows (aprs_ui.main_gui, settings core_link.owner_of) returns this one, not the
+    window in between that only reaches it - that one has no collector, toplevel_manager or mirror of its own """
     from core.ui_port.client import UiClient
     for obj in owner_roots(owner):
-        client = getattr(obj, 'ui_client', None) if obj is not None else None
-        if isinstance(client, UiClient):
-            return client
+        if obj is not None and isinstance(getattr(obj, 'ui_client', None), UiClient):
+            return obj
     return None
+
+
+def client_of(owner):
+    """ the UiClient of the main window (owner itself or its root), None without """
+    main = main_of(owner)
+    return main.ui_client if main is not None else None
 
 
 def mirror_of(owner):

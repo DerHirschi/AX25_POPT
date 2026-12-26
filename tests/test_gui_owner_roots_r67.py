@@ -85,6 +85,22 @@ class TestOneListOfRoots(unittest.TestCase):
             _drain(self.core, self.main.ui_collector, lambda: got)
         self.assertEqual(got, [(True, '')])
 
+    def test_walks_end_at_the_holder_of_the_client(self):
+        """ a tab whose _root_win is a window whose _root_win is the main window (beacon tracer in the MH window):
+        client_of reaches the client from the window in between, the walks return the main window itself - with
+        its collector (job waiters), mirror and toplevel manager """
+        from gui.aprs import aprs_ui
+        mid = SimpleNamespace(_root_win=self.main)
+        tab = SimpleNamespace(_root_win=mid)
+        self.assertIs(ui_access.client_of(mid), self.main.ui_client)
+        self.assertIs(ui_access.main_of(mid), self.main)
+        self.assertIsNone(ui_access.main_of(tab))           # two levels: a walk's work, not client_of's
+        self.assertIs(aprs_ui.main_gui(tab), self.main)
+        self.assertIs(aprs_ui.main_gui(mid), self.main)
+        from gui.settings import core_link
+        self.assertIs(core_link.owner_of(tab), self.main)
+        self.assertIs(core_link.owner_of(mid), self.main)
+
     def test_owner_without_root_still_refused(self):
         """ counter-check: no way to a client stays 'no connection' (nothing silently sent elsewhere) """
         job, why = ui_access.core_query_try(SimpleNamespace(), 'converse.win_state', lambda *a: None)
