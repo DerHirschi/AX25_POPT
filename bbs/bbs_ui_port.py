@@ -266,7 +266,9 @@ def _num(value, default=0):
 def _fwd_q_state(core):
     """ the forward queue window (memory only): ports {port_id: {block_timer (epoch), block_byte_c, block_tasks}},
         partners {call: {port_id, byte_c, error_c, timeout (epoch), queue [[bid, typ, msg_size, bytes_to_send]]
-        (flag F / S=), done, next_q [bid], statistic {counter: n}}}. {} parts when the BBS is off """
+        (flag F / S=), done, next_q [bid], statistic {counter: n}, info {bps, measured, runs, aborts, fail_since,
+        last_good, balance_pn, bl_group} (PRIO 101 c, BBS.fwd_partner_info; {} when unknown)}}. {} parts when
+        the BBS is off """
     bbs = _bbs(core)
     if bbs is None:
         return {'ports': {}, 'partners': {}}
@@ -277,6 +279,7 @@ def _fwd_q_state(core):
                                'block_byte_c': _num(var.get('block_byte_c')),
                                'block_tasks': len(list(var.get('block_fwd_tasks') or []))}
     partners = {}
+    infos = _partner_infos(bbs)
     for call, var in dict(bbs.get_bbsQ_vars() or {}).items():
         var = dict(var or {})
         queue, done = [], 0
@@ -294,8 +297,31 @@ def _fwd_q_state(core):
             'timeout': _num(var.get('bbs_fwd_timeout')), 'queue': queue,
             'done': done + int(_num(var.get('bbs_fwd_done_c'))),
             'next_q': [str(b) for b in list(var.get('bbs_fwd_next_q') or [])],
-            'statistic': {str(k): _num(v) for k, v in dict(var.get('bbs_fwd_statistic') or {}).items()}}
+            'statistic': {str(k): _num(v) for k, v in dict(var.get('bbs_fwd_statistic') or {}).items()},
+            'info': infos.get(str(call), {})}
     return {'ports': ports, 'partners': partners}
+
+
+def _partner_infos(bbs) -> dict:
+    """ BBS.fwd_partner_info as plain values (numbers, None, text, bool); {} when it fails """
+    fnc = getattr(bbs, 'fwd_partner_info', None)
+    try:
+        raw = dict(fnc() or {}) if callable(fnc) else {}
+    except Exception as ex:     # noqa: BLE001 - the window shows the counters without the partner values
+        import logging
+        from cfg.log_helpers import log_throttled
+        from cfg.logger_config import logger
+        log_throttled(logger, logging.WARNING, ('fwd_partner_info', type(ex).__name__),
+                      f'bbs.fwd_q_state: partner values not readable ({type(ex).__name__})')
+        return {}
+    out = {}
+    for call, info in raw.items():
+        info = dict(info or {}) if isinstance(info, dict) else {}
+        num = {k: (_num(info.get(k), None)) for k in ('bps', 'fail_since', 'last_good')}
+        out[str(call)] = dict(num, measured=int(_num(info.get('measured'))), runs=int(_num(info.get('runs'))),
+                              aborts=int(_num(info.get('aborts'))), balance_pn=info.get('balance_pn') is True,
+                              bl_group=str(info.get('bl_group') or '')[:20])
+    return out
 
 
 @snapshot('bbs.fwd_queue', role='admin', local_only=True, refresh_s=3600)

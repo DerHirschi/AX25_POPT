@@ -21,8 +21,12 @@ FWD_Q_POLL_S = 5            # R46: seconds between two reads of the forward queu
 CONN_HIST_QUERY = 'mh.conn_hist'    # DEV-Statistik's query (Fern-GUI S2); BOX / FWD are filtered here
 CONN_HIST_PAGES = 10                # pages of mh.conn_hist read in one update
 CONN_PARTNER_KEEP = 500             # newest BOX/FWD connections kept for the partner view of the routes tab
-# PRIO 87 R4: the tabs and the views of the switches
+# PRIO 87 R4: the tabs and the views of the switches. PRIO 101 c: the tab 'routes' shows the partners (its title
+# 'Partner'; the id stays for the jumps of the route audit), the routes are in the route audit
 TAB_QUEUE, TAB_ROUTES, TAB_STAT = 'queue', 'routes', 'statistic'
+TAB_PARTNER = TAB_ROUTES
+INFO_NAMES = ('speed', 'runs', 'fail_since', 'last_good', 'balance', 'bl_group')
+NO_VALUE = '–'
 VIEW_NEXT_Q, VIEW_FWD_Q, VIEW_CONN = 'next_q', 'fwd_q', 'conns'
 STAT_PARTNER, STAT_HIST = 'partner', 'history'
 
@@ -139,7 +143,7 @@ class BBS_fwd_Q(tk.Toplevel):
         stat_frame  = ttk.Frame(self._tabctl)
         self._tab_frames = {TAB_QUEUE: tree_frame, TAB_ROUTES: route_frame, TAB_STAT: stat_frame}
         self._tabctl.add(tree_frame, text=self._getTabStr('fwd_list'))
-        self._tabctl.add(route_frame, text=self._getTabStr('bbs_fwdw_routes'))
+        self._tabctl.add(route_frame, text=self._getTabStr('bbs_fwdw_partner'))
         self._tabctl.add(stat_frame, text=self._getTabStr('statistic'))
         self._tabctl_i = TAB_QUEUE
 
@@ -510,6 +514,15 @@ class BBS_fwd_Q(tk.Toplevel):
             for row, name in enumerate(names):
                 var = self._route_vars[name] = tk.StringVar(self, value='')
                 ttk.Label(grid, textvariable=var, anchor='w').grid(row=row, column=col, sticky='w', padx=(0, 12))
+        # PRIO 101 c: the values of the partner (BBS.fwd_partner_info) in two rows of their own under the counters,
+        # own columns - a fifth counter column, or the counters' columns, made the tab too wide for 1280 px
+        info = ttk.Frame(frame)
+        info.pack(side='top', fill='x', pady=(0, 4))
+        for col in range(3):
+            info.columnconfigure(col, weight=1, uniform='route_info')
+        for n, name in enumerate(INFO_NAMES):
+            var = self._route_vars[name] = tk.StringVar(self, value='')
+            ttk.Label(info, textvariable=var, anchor='w').grid(row=n // 3, column=n % 3, sticky='w', padx=(0, 12))
 
         view_bar = ttk.Frame(frame)
         view_bar.pack(side='top', fill='x', pady=(2, 2))
@@ -653,7 +666,7 @@ class BBS_fwd_Q(tk.Toplevel):
                  'bytes_tx', 'mail_pn_rx', 'mail_pn_tx', 'mail_bl_rx', 'mail_bl_tx', 'mail_bytes_rx',
                  'mail_rx_hold', 'mail_tx_hold', 'mail_rx_rej', 'mail_tx_rej', 'mail_rx_error', 'mail_tx_error')
         if not bbs_var:
-            for name in names:
+            for name in names + INFO_NAMES:
                 var[name].set('')
             return
         try:
@@ -687,6 +700,34 @@ class BBS_fwd_Q(tk.Toplevel):
         }
         for name in names:
             var[name].set(texts[name])
+        for name, text in self._info_texts(bbs_var.get('info') or {}).items():
+            var[name].set(text)
+
+    def _info_texts(self, info) -> dict:
+        """ the column of the partner values: speed, sessions/aborts, down since, last good session, PN
+            spreading, BL group; '–' where nothing is known """
+        s = self._getTabStr
+        info = info if hasattr(info, 'get') else {}
+        bps = info.get('bps')
+        speed = f'{bps} B/s' if isinstance(bps, (int, float)) and not isinstance(bps, bool) else NO_VALUE
+        return {
+            'speed': s('bbs_fwdw_speed').format(speed),
+            'runs': s('bbs_fwdw_runs').format(int(info.get('runs', 0) or 0), int(info.get('aborts', 0) or 0)),
+            'fail_since': s('bbs_fwdw_fail_since').format(self._when(info.get('fail_since'))),
+            'last_good': s('bbs_fwdw_last_good').format(self._when(info.get('last_good'))),
+            'balance': s('bbs_fwdw_balance').format(s('bbs_fwdw_on') if info.get('balance_pn') is True
+                                                    else s('bbs_fwdw_off')),
+            'bl_group': s('bbs_fwdw_bl_group').format(str(info.get('bl_group') or '') or NO_VALUE),
+        }
+
+    @staticmethod
+    def _when(epoch) -> str:
+        if not isinstance(epoch, (int, float)) or isinstance(epoch, bool) or epoch <= 0:
+            return NO_VALUE
+        try:
+            return datetime.fromtimestamp(epoch).strftime('%d.%m.%y %H:%M')
+        except (OverflowError, OSError, ValueError):
+            return NO_VALUE
 
     def _update_route_table(self, state=None):
         view = self._route_view

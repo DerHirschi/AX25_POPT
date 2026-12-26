@@ -4867,6 +4867,33 @@ class BBS:
             tx_bytes=int(self.__dict__.get('_fwd_bytes', {}).get('bytes_tx', 0)),
         )
 
+    def fwd_partner_info(self) -> dict:
+        """ PRIO 101 c (forward window, tab 'Partner'): {call: {bps, measured, runs, aborts, fail_since,
+            last_good, balance_pn, bl_group}} of the configured partners, from memory and config only (no DB),
+            safe from any thread. bps None: not measured; fail_since / last_good: epoch or None """
+        fwd_cfg = dict(getattr(self, '_fwd_cfg', {}) or {})
+        try:
+            groups = bl_group.groups(fwd_cfg, getattr(self, '_pms_cfg', {}) or {})
+        except Exception as ex:     # noqa: BLE001 - the window shows no group then
+            log_throttled(BBS_LOG, logging.WARNING, 'fwd_partner_info_groups', self._logTag +
+                          f'forward window: BL groups not readable ({type(ex).__name__})')
+            groups = {}
+        group_of = {call: name for name, calls in groups.items() for call in calls}
+        status = getattr(self, '_status', None)
+        ret = {}
+        for call, cfg in fwd_cfg.items():
+            if not cfg:
+                continue
+            speed = status.speed(call) if status is not None else {}
+            ret[str(call)] = dict(
+                bps=speed.get('bps'), measured=int(speed.get('measured', 0) or 0),
+                runs=int(speed.get('runs', 0) or 0), aborts=int(speed.get('aborts', 0) or 0),
+                fail_since=status.fail_since(call) if status is not None else None,
+                last_good=status.last_good(call) if status is not None else None,
+                balance_pn=(cfg or {}).get('fwd_balance_pn', False) is True if isinstance(cfg, dict) else False,
+                bl_group=str(group_of.get(call, '')))
+        return ret
+
     def set_error(self, bbs_call: str):
         self.note_fwd_error(bbs_call, 'session error')
         try:
