@@ -576,9 +576,9 @@ class WebSettings(SettingsTab):
             else:
                 show_state(label, state[0], self._get(state[1]).format(state[2]))
 
-    def _applied(self, _failed):
-        """ the core answered the save (web.apply ran in its worker, SECURITY>GUI-32; a failure is logged there):
-        the state the web service reports now """
+    def _applied(self, _applied: bool):
+        """ the core answered the save and web.apply (SECURITY>GUI-32; a failure is logged there and shown by the
+        settings window): the state the web service reports now """
         try:
             if self.winfo_exists():
                 self._show_run_state(web_apply.read_status())
@@ -608,8 +608,7 @@ class WebSettings(SettingsTab):
             if self.errors or new == old:
                 return False
             tx.set_web_cfg(new)
-            web_apply.queue_apply(tx)       # the core restarts the changed areas (after the cfg.set)
-            tx.on_done(self._applied)
+            web_apply.apply_after_save(tx, self, self._applied)    # once the core stored it
         self._cfg = new
         self._form = wm.form_from_cfg(new)
         self._warn_plain(old, new)

@@ -275,6 +275,59 @@ class TestModule(unittest.TestCase):
         self.assertNotIn('remote_gui_settings', gm.off_keys('page', gm.make_cfg(gm.PROFILES['sysop'])))
 
 
+class _Tx:
+    """ a save transaction: keeps on_done callbacks and commands """
+    def __init__(self):
+        self.done, self.sent = [], []
+
+    def on_done(self, fn):
+        self.done.append(fn)
+
+    def call(self, name, /, **args):
+        self.sent.append(name)
+
+
+class TestApplyAfterSave(unittest.TestCase):
+    """ KOORDINATION (Security KANN): web.apply only after the core took the section web over; once per save """
+    def setUp(self):
+        from gui.settings import web_apply
+        self.wa = web_apply
+        self.save, self.after, self.shown = _Tx(), _Tx(), []
+
+        @contextlib.contextmanager
+        def tx_of(_owner):
+            yield self.after
+        patcher = patch('gui.settings.cfg_write.cfg_tx', tx_of)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def answer(self, tx, failed=()):
+        for fn in list(tx.done):
+            fn(list(failed))
+
+    def test_refused_section_restarts_nothing(self):
+        self.wa.apply_after_save(self.save, None, self.shown.append)
+        self.answer(self.save, [('web', 'version conflict')])
+        self.assertEqual(self.after.sent, [])
+        self.assertEqual(self.shown, [False])
+
+    def test_stored_section_applies_once_for_both_pages(self):
+        self.wa.apply_after_save(self.save, None, self.shown.append)
+        self.wa.apply_after_save(self.save, None, self.shown.append)
+        self.assertEqual(len(self.save.done), 1)
+        self.answer(self.save, [('stat_cfgs', 'refused')])          # another area: the web section was stored
+        self.assertEqual(self.after.sent, ['web.apply'])
+        self.assertEqual(self.shown, [])                            # until web.apply answered
+        self.answer(self.after)
+        self.assertEqual(self.shown, [True, True])
+
+    def test_failed_apply_is_reported(self):
+        self.wa.apply_after_save(self.save, None, self.shown.append)
+        self.answer(self.save)
+        self.answer(self.after, [('web.apply', 'the web service is not running')])
+        self.assertEqual(self.shown, [False])
+
+
 def core_reports_gui() -> bool:
     """ web.service status() names the area gui (KOORDINATION: finding to DEV-Core, R67) """
     from web.service import WebService

@@ -1,21 +1,42 @@
 """
 After a save of the section web (settings pages "Web" and "Remote GUI"): the core restarts the changed web areas.
 SECURITY>GUI-32: no web.service import for the apply in the GUI - the core command web.apply
-(core/ui_port/settings_port.py, slow: its worker, never the Tk thread), sent with the save in the same
-transaction (tx.call: after the cfg.set of the section). Two pages in one save send it once.
+(core/ui_port/settings_port.py, slow: its worker, never the Tk thread).
+KOORDINATION (Security KANN): sent only once the core took the section web over - a refused cfg.set restarts
+nothing (a restart drops the sessions for nothing). Two pages in one save send it once, and both lines show the
+state afterwards.
 
 The state line still reads web.service status() of this process (read only); a remote GUI needs a query of the
 core for it (finding to DEV-Core, with the area gui in status()). Tk-free.
 """
 APPLY = 'web.apply'
+AREA = 'web'                    # config area of set_web_cfg (cfg.set answers per area)
+_WAITERS = '_web_apply_waiters'
 
 
-def queue_apply(tx):
-    """ web.apply in this transaction, once """
-    calls = getattr(tx, 'calls', None)
-    if calls is not None and any(name == APPLY for name, _args in calls):
+def apply_after_save(tx, owner, shown):
+    """ in a save transaction that wrote the section web: once the core answered, web.apply - only if the area
+    web was taken over; then shown(applied: bool) of every page of this transaction """
+    waiters = getattr(tx, _WAITERS, None)
+    if waiters is not None:
+        waiters.append(shown)
         return
-    tx.call(APPLY)
+    waiters = [shown]
+    setattr(tx, _WAITERS, waiters)
+
+    def show_all(applied):
+        for fn in waiters:
+            fn(applied)
+
+    def saved(failed):
+        if any(what == AREA for what, _error in failed or ()):
+            show_all(False)             # not stored: nothing to restart (the settings window says what failed)
+            return
+        from gui.settings.cfg_write import cfg_tx
+        with cfg_tx(owner) as after:
+            after.call(APPLY)
+            after.on_done(lambda failed_apply: show_all(not any(w == APPLY for w, _e in failed_apply or ())))
+    tx.on_done(saved)
 
 
 def read_status():

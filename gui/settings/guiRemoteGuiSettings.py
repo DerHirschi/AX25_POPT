@@ -6,7 +6,7 @@ names, limits, where the role is set, and what the core really does. One page, n
 Logic in gui/settings/remote_gui_model.py (Tk-free). Local only: written with set_web_cfg (section web), never
 over the network; no allow_plain (always off for this listener). The notice when the listener opens to the network
 comes from the core at its start (DEV-Core); the page asks before saving a switch-on and shows the state.
-The listener restarts by the core command web.apply sent with the save (gui/settings/web_apply.py).
+The listener restarts by the core command web.apply after the save (gui/settings/web_apply.py).
 """
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
@@ -147,8 +147,8 @@ class RemoteGuiSettings(SettingsTab):
         tag, key, arg = state
         show_state(self._run, tag, self._get(key).format(arg) if arg else self._get(key))
 
-    def _applied(self, _failed):
-        """ the core answered the save (web.apply ran in its worker, SECURITY>GUI-32; a failure is logged there) """
+    def _applied(self, _applied: bool):
+        """ the core answered the save and web.apply (SECURITY>GUI-32; a failure is logged there) """
         try:
             if self.winfo_exists():
                 self._show_run_state(web_apply.read_status())
@@ -181,8 +181,7 @@ class RemoteGuiSettings(SettingsTab):
             if self.errors or new == old or not self._confirmed(old, new):
                 return False
             tx.set_web_cfg(new)
-            web_apply.queue_apply(tx)       # the core restarts the listener (after the cfg.set)
-            tx.on_done(self._applied)
+            web_apply.apply_after_save(tx, self, self._applied)    # once the core stored it
         self._cfg = new
         self._form = rm.form_from_cfg(new)
         return True
