@@ -201,6 +201,69 @@ class ConnHistMirror:
             self.on_new()
 
 
+HIST_PAGE = 250             # mh.conn_hist_page: entries per page (mh_ui_port.HIST_PAGE_MAX)
+
+
+class ConnHistPager:
+    """ V1 (R70): the connect history older than the memory of the core, from its database over the query
+        mh.conn_hist_page, a page at a time: load(done) asks for the next page (before_id 0 = below memory, then
+        'next') and gives done(entries newest first) in the Tk thread; nothing while a page is on its way or once
+        'more' was False. A refused or failed query ends it (logged by the facade). reset(): from the newest page
+        again, an answer on its way is dropped. ask_async(name, args, done) -> ticket (0: cannot). Tk-free. """
+
+    def __init__(self, ask_async, cancel, limit: int = HIST_PAGE, on_failed=None):
+        self._ask_async, self._cancel, self._limit = ask_async, cancel, int(limit)
+        self._on_failed = on_failed
+        self._next = 0
+        self.more = True
+        self._ticket = 0
+        self._round = 0             # reset() counts on: an older answer is not for this list
+
+    @property
+    def busy(self) -> bool:
+        return bool(self._ticket)
+
+    def load(self, done) -> bool:
+        if self._ticket or not self.more:
+            return False
+        rnd, asking = self._round, object()
+        self._ticket = asking       # an answer given at once (inside ask_async) clears it
+        ticket = self._ask_async('mh.conn_hist_page', {'before_id': self._next, 'limit': self._limit},
+                                 lambda *a: self._answer(rnd, done, *a))
+        if self._ticket is asking:
+            self._ticket = ticket
+            if not ticket:
+                self.more = False   # no async query (no client): nothing older
+        return bool(ticket)
+
+    def _answer(self, rnd, done, ok, error='', value=None):
+        from core.ui_port.streams import unpack
+        if rnd != self._round:
+            return
+        self._ticket = 0
+        if not ok or not isinstance(value, Mapping):
+            self.more = False
+            if callable(self._on_failed):
+                self._on_failed('mh.conn_hist_page', error)
+            return
+        entries = [unpack(e) for e in value.get('entries') or []]
+        nxt = value.get('next')
+        self.more = bool(value.get('more')) and isinstance(nxt, int) and not isinstance(nxt, bool) and nxt > 0
+        if self.more:
+            self._next = nxt
+        done(entries)
+
+    def reset(self):
+        self.close()
+        self._round += 1
+        self._next, self.more = 0, True
+
+    def close(self):
+        if isinstance(self._ticket, int) and self._ticket:
+            self._cancel(self._ticket)
+        self._ticket = 0
+
+
 class FacadeMH:
     """ MHList stand-in for the MH window (Tk thread) """
 
@@ -214,6 +277,7 @@ class FacadeMH:
         self._cfg_jobs = {}         # job id -> the settings before the set
         self._hist_store = {}
         self._hist = self._hist_mirror(owner) if ui is not None and owner is not None else None   # R69 (V2)
+        self._older = self._older_pager(owner) if ui is not None and owner is not None else None  # V1 (R70)
         self.on_refused = None      # callable(): a set of the alarm settings failed (window: show stored values)
         # R66 (GUI-2 bug hunt): a closed client raised RuntimeError here and the MH window did not open
         self._sub = subscribe_or_none(ui, self._on_event, {'job_done'}, 'mh_window')
@@ -246,6 +310,30 @@ class FacadeMH:
                 ok, error, thaw(value) if ok else None), **args)
         return ConnHistMirror(ask_async, lambda ticket: ui_access.core_query_cancel(owner, ticket),
                               on_failed=self._log_failed)
+
+    def _older_pager(self, owner):
+        from core.ui_port.plain import thaw
+        from gui.guiMain import ui_access
+
+        def ask_async(name, args, done):
+            return ui_access.core_query_async(owner, name, lambda ok, error='', value=None: done(
+                ok, error, thaw(value) if ok else None), **args)
+        return ConnHistPager(ask_async, lambda ticket: ui_access.core_query_cancel(owner, ticket),
+                             on_failed=self._log_failed)
+
+    def conn_hist_older(self, done) -> bool:
+        """ V1 (R70): the next older page of the connect history from the database - done(entries newest first)
+            later in the Tk thread; False when nothing is asked (one on its way, none older, no client) """
+        return self._older.load(done) if self._older is not None else False
+
+    def conn_hist_older_more(self) -> bool:
+        """ more can come from the database (or a page is on its way) """
+        return self._older is not None and (self._older.more or self._older.busy)
+
+    def conn_hist_older_reset(self):
+        """ the window's list starts again (filter, reset, new list): older pages from the newest again """
+        if self._older is not None:
+            self._older.reset()
 
     @property
     def on_hist(self):
@@ -477,6 +565,8 @@ class FacadeMH:
             self._rounds.close()        # PRIO 98 (R68): renewals on the way cancelled
         if self._hist is not None:
             self._hist.close()
+        if self._older is not None:
+            self._older.close()
         if self._sub is not None:
             self._ui.unsubscribe(self._sub)
             self._sub = None

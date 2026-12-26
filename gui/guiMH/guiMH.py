@@ -49,6 +49,12 @@ def _dama_own(root_win, mh=None) -> dict:
 
 # R46: map marker offsets kept per call (fixed, so markers do not jump); above this only the shown calls stay
 JITTER_MAX = 2000
+CONN_HIS_OLDER_MAX = 20000     # V1 (R70): older connect history rows of the database the window keeps
+
+
+def _row_key(row) -> tuple:
+    """ a connect history row as shown (values and its icon: connect / disconnect of one second differ) """
+    return tuple(row[0]), str(row[1])
 
 
 def _cfg(win):
@@ -135,6 +141,7 @@ class MHWin(PoPTToplevel):
         self._jitter                 = {}  # call: (dlat, dlon), fixed per call so markers do not jump
         self._rev_conn_his           = False
         self._conn_his_data          = []       # R69: rows of the connect history, newest first (MH_MAX_ROWS)
+        self._conn_his_older         = []       # V1 (R70): older rows from the database, newest first
         self._conn_his_sort          = None     # (column, reverse) of the last click on a heading
         self._tree_data              = []
         self._alarm_tree_data        = []
@@ -434,7 +441,8 @@ class MHWin(PoPTToplevel):
         self._conn_his_tab.pack(side='left', fill='both', expand=True)
 
         scrollbar_y = ttk.Scrollbar(co_tree_f, orient='vertical', command=self._conn_his_tab.yview)
-        self._conn_his_rows = PagedTree(self._conn_his_tab, scroll_set=scrollbar_y.set)  # R69: pages
+        self._conn_his_rows = PagedTree(self._conn_his_tab, scroll_set=scrollbar_y.set,  # R69: pages
+                                        on_end=self._load_older_hist)                   # V1: then the database
         scrollbar_y.pack(side='left', fill='y')
 
         # self._conn_his_tab.tag_configure("bell", background=CFG_TR_DX_ALARM_BG_CLR, foreground='black')
@@ -832,16 +840,45 @@ class MHWin(PoPTToplevel):
         rows.reverse()                                  # newest first
         if rebuild:
             self._conn_his_data = rows
+            self._conn_his_older = []               # V1: older pages again from the newest one
+            reset = getattr(self.get_mh(), 'conn_hist_older_reset', None)
+            if callable(reset):
+                reset()
         elif rows:
             self._conn_his_data = (rows + self._conn_his_data)[:MH_MAX_ROWS]
         if rebuild or rows:
             self._show_conn_his(first_page=rebuild)
-            self._update_conn_hist_label(len(self._conn_his_data))
+            self._update_conn_hist_label(len(self._conn_his_data) + len(self._conn_his_older))
         self._show_hist_hint()
 
+    def _load_older_hist(self):
+        """ V1 (R70): the view reached the end of every row - the next older page from the database
+            (mh.conn_hist_page over query_async: the Tk thread never waits); nothing while one is on its way """
+        if self._withdrawn or self._quit or len(self._conn_his_older) >= CONN_HIS_OLDER_MAX:
+            return
+        load = getattr(self.get_mh(), 'conn_hist_older', None)
+        if callable(load):
+            load(self._on_older_hist)
+
+    def _on_older_hist(self, entries):
+        """ a page of older entries (newest first): those passing the filter and not shown yet go below """
+        if self._quit or not self.winfo_exists():
+            return
+        keep = self._conn_hist_feed.row_filter
+        rows = feed_rows([e for e in entries if keep is None or keep(e)], mh_row, self._conn_typ_icon_tab,
+                         image_key)
+        known = {_row_key(row) for row in self._conn_his_data + self._conn_his_older}
+        rows = [row for row in rows if _row_key(row) not in known][:CONN_HIS_OLDER_MAX - len(self._conn_his_older)]
+        if rows:
+            self._conn_his_older += rows
+            self._show_conn_his()
+            self._update_conn_hist_label(len(self._conn_his_data) + len(self._conn_his_older))
+        else:
+            self.after_idle(self._load_older_hist)  # all filtered out or known: the next page, the view is at the end
+
     def _show_conn_his(self, first_page: bool = False):
-        """ R69: the rows (sorted as last clicked) into the paged table """
-        rows = self._conn_his_data
+        """ R69: the rows (sorted as last clicked) into the paged table; V1: the older ones of the database below """
+        rows = self._conn_his_data + self._conn_his_older
         if self._conn_his_sort is not None:
             flag, reverse = self._conn_his_sort
             col = list(self._conn_his_tab['columns']).index(flag)

@@ -55,6 +55,11 @@ class ConnHistFeed:
         self._filter = row_filter
         self._force = True
 
+    @property
+    def row_filter(self) -> Optional[Callable[[dict], bool]]:
+        """The row filter in use (None = all rows): older rows of the database pass the same one (V1)."""
+        return self._filter
+
     def reset(self):
         """Table was cleared from outside: the next update rebuilds it."""
         self._force = True

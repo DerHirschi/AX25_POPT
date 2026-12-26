@@ -68,9 +68,11 @@ class PagedTree:
     is asked from the core while scrolling, so the Tk thread never waits; the next page goes in at the next idle
     moment. A new row list keeps the pages already loaded, the selection (by ``key`` column) and the scroll
     position. Rows: ``(values, image, tags)``; image may be a function (called when its row goes in). Tk thread only.
+    on_end(): the view reached the end and every row is shown - the window may fetch older rows (V1, R70: the
+    connect history from the database), without waiting; it shows them with show() when they come.
     """
 
-    def __init__(self, tree, page: int = PAGE_ROWS, scroll_set=None, key: Optional[str] = None):
+    def __init__(self, tree, page: int = PAGE_ROWS, scroll_set=None, key: Optional[str] = None, on_end=None):
         self.tree = tree
         self.page = max(1, int(page))
         self._scroll_set = scroll_set   # the scrollbar's set (the tree's yscrollcommand goes through here)
@@ -79,6 +81,7 @@ class PagedTree:
         self._shown = 0                 # rows in the tree
         self._want = self.page          # rows to show: grows by a page at the end
         self._idle = None
+        self._on_end = on_end
         tree.configure(yscrollcommand=self._on_yscroll)
 
     def __len__(self):
@@ -137,16 +140,20 @@ class PagedTree:
     def _on_yscroll(self, first, last):
         if self._scroll_set is not None:
             self._scroll_set(first, last)
-        if float(last) >= AT_END and self.has_more() and self._idle is None:
+        if float(last) >= AT_END and (self.has_more() or self._on_end is not None) and self._idle is None:
             self._idle = self.tree.after_idle(self._at_end)
 
     def _at_end(self):
         self._idle = None
         try:
-            if self.tree.yview()[1] >= AT_END:     # still at the end once the shown rows are drawn
-                self.more()
+            if self.tree.yview()[1] < AT_END:      # still at the end once the shown rows are drawn
+                return
         except tk.TclError:
-            pass                                    # the window is gone meanwhile
+            return                                  # the window is gone meanwhile
+        if self.has_more():
+            self.more()
+        elif self._on_end is not None:
+            self._on_end()
 
 
 def feed_rows(entries: Iterable[dict], row_fn, image_tab: Optional[dict], image_key_fn) -> list:
