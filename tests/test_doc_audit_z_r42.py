@@ -22,12 +22,13 @@ def _read(*parts):
 
 class TestManual(unittest.TestCase):
     def test_headless_tools(self):
-        # Z3/Z4: --for web, the new tools, exit code 3; no --for sys
+        # Z3/Z4: --for web, the new tools, exit code 3; N169 (R67): --for sys is back, SYS and PRP password apart
         for name in MANUALS:
             with self.subTest(name=name):
                 text = _manual(name)
-                self.assertNotIn('prp|sys|telnet', text)
-                for opt in ('--for prp|telnet|web', '--add-station', '--set-level', '--bbs-partner', '--web sys|bbs',
+                self.assertNotIn('--for prp|telnet|web', text)
+                self.assertNotIn('--for sys gibt es nicht', text)
+                for opt in ('--for prp|sys|telnet|web', '--add-station', '--set-level', '--bbs-partner', '--web sys|bbs',
                             '--extproc', '--status-report', '--start-blocked', '--cli SYSOP|NODE|BOX'):
                     self.assertIn(opt, text)
                 self.assertRegex(text, r'3 = ')
