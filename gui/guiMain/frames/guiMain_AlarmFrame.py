@@ -383,6 +383,24 @@ class AlarmIconFrame(tk.Frame):
             self._dx, self._dx_shown = None, ''
             self._dx_frame.pack_forget()
 
+    def show_module_icons(self, off_ids):
+        """ N131 M4 a (gui/gui_modules.OWNER['alarm'], called by guiMain.apply_module_views): the icons of hidden GUI
+        modules leave the bar, the others stay in STATUS_FRM_CFG order. Only the view: states, blinking and alarms
+        go on unchanged (shown again, an icon shows its current state); bell, beacon and DX are 'term' (never
+        hidden), popups and sounds do not depend on it. """
+        tab = self._status_frame.icon_tab
+        off = set(off_ids or ())
+        packs = self.__dict__.setdefault('_icon_packs', {})
+        order = [name for name in STATUS_FRM_CFG['icon_cfg'] if name in tab]
+        for name in order:
+            widget = tab[name].icon
+            if name not in packs and widget.winfo_manager() == 'pack':
+                packs[name] = {k: v for k, v in widget.pack_info().items() if k != 'in'}
+            widget.pack_forget()
+        for name in order:
+            if name not in off and name in packs:
+                tab[name].icon.pack(**packs[name])
+
     def statusbar_tasker(self):
         self._status_frame.tasker()
         self._init_icon_tasker()

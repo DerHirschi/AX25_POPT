@@ -1132,7 +1132,7 @@ class PoPT_GUI_Main(GuiAlarmMixin):
 
     def apply_module_views(self):
         """ N131 M1: side pages and alarm icons of hidden modules (also at start; 'all' hides nothing). The alarm
-        icons follow once AlarmFrame offers show_module_icons (after DEV-GUI S3.4b); until then they all stay. """
+        icons follow through AlarmFrame.show_module_icons (N131 M4 a). """
         from gui import gui_modules
         cfg = self._guiUtils.modules_cfg()
         for side in (getattr(self, 'tabbed_sideFrame', None), getattr(self, 'tabbed_sideFrame2', None)):
