@@ -445,3 +445,64 @@ def netrom_chain(graph: Graph, own: str, dest: str) -> list:
 def chain_commands(chain: list) -> list:
     """ the connects to type by hand, one per node - text only """
     return [f'C {e.b}' for e in chain]
+
+
+# ---------------------------------------------------------------- FWD frame (bbs.fwd_net, BBS sketch 4)
+@dataclass
+class FwdNet:
+    graph: Graph = field(default_factory=Graph)
+    partners: dict = field(default_factory=dict)    # call -> {bps, runs, aborts, down, fail_since, ...}
+    origins: list = field(default_factory=list)     # [(origin, via, n, med_hops)]
+    days: int = 0
+    more: bool = False
+
+
+def parse_fwd_net(answer) -> FwdNet:
+    """ bbs.fwd_net -> FwdNet: the boxes as 'bbs' stations (the own one as own), the forward edges as layer bbs,
+    proven when seen in the own forward (src or dst is the own box), else reported """
+    out = FwdNet()
+    if not isinstance(answer, Mapping):
+        return out
+    own = norm_call(answer.get('own'))
+    out.days, out.more = _i(answer.get('days')), bool(answer.get('more'))
+    g = out.graph
+    if own:
+        g.stations[own] = Station(own, typ=OWN)
+    for node in _rows(answer, 'nodes'):
+        if not isinstance(node, Mapping):
+            continue
+        call = norm_call(node.get('call'))
+        if not call:
+            continue
+        flags = tuple(f for f in ('partner', 'passive') if node.get(f))
+        st = g.stations.get(call) or Station(call, typ='bbs')
+        st.alias = str(node.get('address') or node.get('region') or '')
+        st.last = _f(node.get('last'))
+        st.flags = flags
+        g.stations[call] = st
+    seen = {}
+    for raw in _rows(answer, 'edges'):
+        if not isinstance(raw, Mapping):
+            continue
+        a, b = norm_call(raw.get('src')), norm_call(raw.get('dst'))
+        if not a or not b or a == b:
+            continue
+        edge = Edge(a, b, 'bbs', 'proven' if own in (a, b) else 'reported', _f(raw.get('last_day')),
+                    max(1, _i(raw.get('n'), 1)), dir='ab')
+        old = seen.get(edge.key)
+        if old is not None:
+            old.n += edge.n
+            old.dir = 'both'
+            continue
+        seen[edge.key] = edge
+        g.edges.append(edge)
+        for call in (a, b):
+            g.stations.setdefault(call, Station(call, typ='bbs'))
+    for raw in _rows(answer, 'origins'):
+        if isinstance(raw, Mapping) and raw.get('origin'):
+            out.origins.append((norm_call(raw.get('origin')), norm_call(raw.get('via')), _i(raw.get('n')),
+                                _f(raw.get('med_hops'))))
+    parts = answer.get('partners')
+    if isinstance(parts, Mapping):
+        out.partners = {norm_call(k): dict(v) for k, v in parts.items() if isinstance(v, Mapping)}
+    return out

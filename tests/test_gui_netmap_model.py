@@ -5,7 +5,7 @@ hints, and the NET/ROM frame's node proposals and connect chain (by hand, text o
 import unittest
 
 from gui.netmap import model, styles
-from netmap_examples import GRAPH, LIVE_EDGES, NOW, ROUTE, frozen
+from netmap_examples import FWD_NET, GRAPH, LIVE_EDGES, ROUTE, frozen
 
 
 class TestParseGraph(unittest.TestCase):
@@ -169,6 +169,47 @@ class TestNetromFrame(unittest.TestCase):
     def test_field_of_two_letters(self):
         lat, lon = model.area_point('JO')
         self.assertTrue(50 <= lat <= 60 and 0 <= lon <= 20)
+
+
+class TestFwdNet(unittest.TestCase):
+    def test_boxes_and_edges(self):
+        net = model.parse_fwd_net(frozen(FWD_NET))
+        g = net.graph
+        self.assertEqual(g.own_calls(), ['MD1BBS'])
+        self.assertEqual(sorted(g.stations), ['MD1BBS', 'MD2BBS', 'MD3BBS', 'MD4BBS'])
+        pairs = {e.key: e for e in g.edges}
+        both = pairs[('MD1BBS', 'MD2BBS', 'bbs')]
+        self.assertEqual((both.n, both.dir, both.cert), (200, 'both', 'proven'))     # both ways merged
+        self.assertEqual(pairs[('MD2BBS', 'MD3BBS', 'bbs')].cert, 'reported')
+        self.assertEqual(len(g.edges), 3)
+        self.assertEqual(g.stations['MD3BBS'].flags, ('passive',))
+        self.assertEqual(net.partners['MD2BBS']['bps'], 1200)
+        self.assertEqual(net.origins, [('MD4BBS', 'MD2BBS', 3, 2.0)])
+        view = model.build_view(g, model.ViewFilter(layers=frozenset(('bbs',))))
+        self.assertEqual(view.rings['MD4BBS'], 3)
+
+    def test_bad_answer(self):
+        self.assertEqual(model.parse_fwd_net(None).graph.stations, {})
+        self.assertEqual(model.parse_fwd_net({'own': 'MD1BBS', 'nodes': 'x', 'edges': [None]}).graph.edges, [])
+
+
+class TestLayout(unittest.TestCase):
+    def test_own_in_the_middle_rings_outward(self):
+        from gui.netmap.layout import ring_layout
+        view = model.build_view(model.parse_graph(frozen(GRAPH)))
+        pos = ring_layout(view, 400, 300)
+        self.assertEqual(set(pos), set(view.stations))
+        self.assertEqual(pos['MD1OWN'], (200.0, 150.0))
+
+        def dist(call):
+            x, y = pos[call]
+            return ((x - 200) ** 2 + (y - 150) ** 2) ** 0.5
+        self.assertLess(dist('MD2DIG'), dist('MD6USR'))
+        self.assertLess(dist('MD4NOD'), dist('MD5NOD'))
+        for x, y in pos.values():
+            self.assertTrue(0 <= x <= 400 and 0 <= y <= 300)
+        self.assertEqual(ring_layout(view, 400, 300), pos)          # deterministic
+        self.assertEqual(ring_layout(model.View(), 400, 300), {})
 
 
 if __name__ == '__main__':

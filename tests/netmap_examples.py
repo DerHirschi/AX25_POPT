@@ -53,6 +53,28 @@ LIVE_EDGES = {'edges': [
     ['MD5NOD', 'MD7XYZ', 2, 'uncertain', NOW - 70, NOW - 30, 1, False],
 ]}
 
+FWD_NET = {      # bbs.fwd_net after DEV-BBS/berichte/SKIZZE_PRIO101_BBS.md 4 (no user calls, no BIDs)
+    'own': 'MD1BBS', 'days': 30, 'more': False,
+    'nodes': [
+        {'call': 'MD2BBS', 'address': 'MD2BBS.#NRW.DEU.EU', 'region': '', 'first': NOW - 86400 * 20,
+         'last': NOW - 3600, 'partner': True, 'reachable': 'netrom', 'passive': False},
+        {'call': 'MD3BBS', 'address': 'MD3BBS.#BAY.DEU.EU', 'region': '', 'first': NOW - 86400 * 5,
+         'last': NOW - 7200, 'partner': False, 'reachable': 'mh', 'passive': True},
+        {'call': 'MD4BBS', 'address': '', 'region': 'EU', 'first': None, 'last': None, 'partner': False,
+         'reachable': '', 'passive': False},
+    ],
+    'edges': [
+        {'src': 'MD1BBS', 'dst': 'MD2BBS', 'n': 120, 'n_bl': 40, 'med_s': 30, 'last_day': NOW - 3600},
+        {'src': 'MD2BBS', 'dst': 'MD1BBS', 'n': 80, 'n_bl': 10, 'med_s': 25, 'last_day': NOW - 3600},
+        {'src': 'MD2BBS', 'dst': 'MD3BBS', 'n': 12, 'n_bl': 2, 'med_s': 300, 'last_day': NOW - 7200},
+        {'src': 'MD3BBS', 'dst': 'MD4BBS', 'n': 3, 'n_bl': 0, 'med_s': 900, 'last_day': None},
+        {'src': 'MD3BBS', 'dst': 'MD3BBS', 'n': 1},                               # loop: skipped
+    ],
+    'origins': [{'origin': 'MD4BBS', 'via': 'MD2BBS', 'n': 3, 'med_hops': 2.0}],
+    'partners': {'MD2BBS': {'bps': 1200, 'runs': 40, 'aborts': 1, 'down': False, 'fail_since': None,
+                            'last_good': NOW - 3600, 'balance_pn': True, 'bl_group': 'A'}},
+}
+
 
 def frozen(value):
     return freeze(value)
