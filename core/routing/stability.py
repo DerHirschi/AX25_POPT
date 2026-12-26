@@ -254,12 +254,12 @@ class Stability:
         if not rule:
             return True
         self._add(to_peer, 'out_refused')
+        first = full_note = False      # Security KANN (CORE-57): bound even when _roll() raises
         try:
             with self._lock:
                 hour = self._roll()
                 key = (hour, str(to_peer.call), str(dest)[:12], rule)
                 first = key not in self._err
-                full_note = False
                 if first:
                     if len(self._err) < ERR_KEYS_MAX:
                         self._err.add(key)
