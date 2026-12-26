@@ -498,7 +498,8 @@ class BBS:
                 ('sys_pn', self._sys_pn_task), ('l4_hint', self._l4_hint_task),
                 ('mail_beacon', self._mail_beacon_task), ('mail_beacon_rx', self._mail_beacon_rx_task),
                 ('passive_fwd', self._passive_fwd_task), ('net_data', self._net_task),
-                ('user_msg', self._user_msg_task), ('self_loop', self._self_loop_task))
+                ('user_msg', self._user_msg_task), ('self_loop', self._self_loop_task),
+                ('partner_events', self._partner_events_task))
 
     def main_cron(self):
         """ 2 Sec. called fm PortInit Loop. R48: the steps after TASK_BUDGET_S wait for the next call (in turn,
@@ -4873,6 +4874,41 @@ class BBS:
                              # Block A: {conn_window/pn_window/bl_window: None open or epoch of the next opening}
                              window=fwd_window.state(cfg), window_wait=self.window_wait_since(call))
         return ret
+
+    PARTNER_EVENT_S = 1.0       # KOORDINATION>BBS-150: at most one bbs_changed(partners) per partner and second
+
+    @staticmethod
+    def _partner_sig(st: dict) -> tuple:
+        """ what makes a real change of a partner for the GUI: state, mode, which windows are closed, waiting for a
+            window - not the times and counters, which move at every round """
+        win = st.get('window') or {}
+        return (st.get('state'), st.get('mode'), tuple(sorted(str(k) for k, v in win.items() if v is not None)),
+                st.get('window_wait') is not None)
+
+    def _partner_events_task(self):
+        """ KOORDINATION>BBS-150: the forward loop changes bbs.partner_states without an event, so the GUI had to
+            poll. In the 2 s cron: bbs_changed(what='partners') when a partner really changed (or came or went),
+            at most once per partner and PARTNER_EVENT_S. The first round only takes the baseline. """
+        events = getattr(self._port_handler, 'ui_events', None)
+        if events is None:
+            return
+        sigs = {call: self._partner_sig(st) for call, st in (self.get_partner_states() or {}).items()}
+        last = getattr(self, '_partner_sigs', None)
+        if last is None:
+            self._partner_sigs, self._partner_event_ts = dict(sigs), {}
+            return
+        now, sent = time.monotonic(), self._partner_event_ts
+        due = [call for call in set(sigs) | set(last) if sigs.get(call) != last.get(call)
+               and now - sent.get(call, float('-inf')) >= self.PARTNER_EVENT_S]
+        for call in due:
+            sent[call] = now
+            if call in sigs:
+                last[call] = sigs[call]
+            else:
+                last.pop(call, None)
+                sent.pop(call, None)
+        if due:
+            events.publish('bbs_changed', what='partners')
 
     def set_pms_cfg(self):
         self._pms_cfg_hasChanged = True
