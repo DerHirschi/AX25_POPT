@@ -1,3 +1,4 @@
+# Contains parts adapted from TheNetNode-CB (licence ALAS, NORD><LINK); see THIRD_PARTY.md.
 """
 Routing database: peers (configured links), nodes and the per-peer route
 table. The model follows TheNetNode as it shows itself (foreign_protocols_netrom.md, TNN manual (R)OUTES):

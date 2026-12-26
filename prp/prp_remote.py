@@ -543,6 +543,16 @@ class PRPremote:
             return False
         return bool(self._prp_auth.request_login(password))
 
+    def _call_unproven(self) -> bool:
+        """ the peer's call is only claimed on this link (core.routing.local_link.call_unproven, fail closed) """
+        try:
+            from core.routing.local_link import call_unproven
+            return call_unproven(getattr(self, '_connection', None)) is not False
+        except Exception as ex:     # fail closed (B-0318): unknown = unproven
+            log_throttled(logger, logging.ERROR, ('prp_call_unproven', type(ex).__name__),
+                          f"PRP Auth: call proof unknown, no auto login: {ex!r}")
+            return True
+
     def auto_login(self):
         """Automatischer PRP-Login nach erfolgreichem ausgehendem Handshake."""
         if not self.is_handshake:
@@ -552,9 +562,19 @@ class PRPremote:
             # SECURITY condition 25.12.): the handshake only, a login is the user's own step
             self.no_auto_login_once = False
             return False
-        if self._prp_auth.is_authenticated(self._to_call_str):
+        # R66 bug hunt: our login there (remote login_ok), not the peer's login here (own login_ok): a peer
+        # that logged in here first must not keep us from logging in there
+        if self._state_manager.get_remote('login_ok'):
             return False
         if not self._rights.get_prp_auto_login(self._to_call_str):
+            return False
+        if self._call_unproven():
+            # KOORDINATION-379 (Security SOLL): the call is only claimed (alias, 'reconnected to', guest): our
+            # login response to its password could be guessed offline - no auto login, a manual one stays
+            if not getattr(self, '_unproven_logged', False):
+                self._unproven_logged = True
+                logger.warning(f"PRP Auth: no auto login to {self._to_call_str}, its call is not proven on this "
+                               f"link (manual login possible) - UID: {getattr(self, 'uid', '-')}")
             return False
         if PRP_OPT_LOGIN_RESP in self._state_manager.pending_states:
             return False

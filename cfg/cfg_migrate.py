@@ -21,7 +21,7 @@ added by a later step, keep it idempotent (a very old version may drop the step 
 from cfg.cfg_backup import make_backup
 from cfg.logger_config import logger
 
-CFG_SCHEMA = 5
+CFG_SCHEMA = 6
 SCHEMA_KEY = 'cfg_schema'
 STEPS_KEY = 'cfg_steps_done'    # numbers of the migration steps that ran on this file (U-5)
 # Top keys that older PoPT versions used and that are dropped on load.
@@ -174,6 +174,32 @@ def _step_5_bbs_auto_conn_on(config: dict):
         cfg_notices.add('cfg_note_auto_conn_off')
 
 
+# per_service values of the new service 'gui' (R66), frozen as they were then (core/security/rules.RULE_DEFS): a
+# stored security config has per_service as it was saved, which replaces the defaults
+# (core/security/config.normalize_security_cfg), so a new service would never get its own values
+GUI_RULE_VALUES_6 = {
+    'login_fail': {'count': 3, 'window': 3600, 'mode': 'ban'},
+    'http_abuse': {'count': 10, 'window': 60, 'mode': 'ban'},
+}
+
+
+def _step_6_security_gui_service(config: dict):
+    """ R66 (remote GUI listener S3.1, SECURITY>KOORDINATION-373): the rules got per_service values for the new
+    service 'gui' (login_fail bans 3 per hour, http_abuse bans 10 per 60 s). A stored per_service of an older file
+    replaces the defaults and has no 'gui' - before R66 no sysop could have set or deleted one - so the factory
+    values are added there once. Only missing entries; nothing the sysop set is changed. """
+    sec = config.get('security')
+    rules = sec.get('rules') if isinstance(sec, dict) else None
+    if not isinstance(rules, dict):
+        return
+    for rule_id, values in GUI_RULE_VALUES_6.items():
+        stored = rules.get(rule_id)
+        per = stored.get('per_service') if isinstance(stored, dict) else None
+        if isinstance(per, dict) and 'gui' not in per:
+            per['gui'] = dict(values)
+            logger.info(f'Main CFG: security rule {rule_id}: own values for the new service gui added')
+
+
 # schema reached after the step -> step
 _STEPS = (
     (1, _step_1_legacy_bbs),
@@ -181,6 +207,7 @@ _STEPS = (
     (3, _step_3_keep_igate_is_to_rf),
     (4, _step_4_rights_n54),
     (5, _step_5_bbs_auto_conn_on),
+    (6, _step_6_security_gui_service),
 )
 
 

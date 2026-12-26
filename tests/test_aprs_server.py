@@ -401,9 +401,10 @@ class TestFormAndConfig(unittest.TestCase):
         from cfg.schema import aprs_srv as schema
         self.assertIn('aprs_srv', LOCAL_ONLY_SECTIONS)
         from cfg.schema import LOCAL_FIELDS, is_local_field
-        for key in ('on', 'bind', 'allow', 'public', 'secret'):
-            self.assertTrue(is_local_field(key, LOCAL_FIELDS['aprs_srv']), key)     # an import never opens it
-        self.assertFalse(is_local_field('port', LOCAL_FIELDS['aprs_srv']))
+        # an import never opens or moves it; port too since R66 (SECURITY>KOORDINATION-373, as web CONFIG-20)
+        for key in ('on', 'bind', 'port', 'allow', 'public', 'secret'):
+            self.assertTrue(is_local_field(key, LOCAL_FIELDS['aprs_srv']), key)
+        self.assertFalse(is_local_field('feed_is', LOCAL_FIELDS['aprs_srv']))     # counter-check
         self.assertEqual(POPT_CFG.get_default_CFG_by_key('aprs_srv'), getNew_APRS_srv_cfg())
         self.assertEqual(set(e['path'].split('.', 1)[1] for e in schema.ENTRIES), set(getNew_APRS_srv_cfg()))
         self.assertTrue(all(not e['remote'] for e in schema.ENTRIES))

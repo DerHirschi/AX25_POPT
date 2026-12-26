@@ -2600,8 +2600,15 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
             conn.conn_cleanup()
 
     def disco_all_conns(self):
+        # called from the reinit/close thread: while the port loop runs, the hard disconnect is done there
+        # (request_disco), not here beside it (two threads on one link's state and buffers)
+        in_loop = getattr(self, '_loop_is_running', False) is True and callable(getattr(self, 'request_disco', None)) \
+            and threading.current_thread() is not self._port_thread()
         for uid, conn in dict(self.connections).items():
             conn: AX25Conn
+            if in_loop:
+                self.request_disco(conn, hard=True)
+                continue
             conn.conn_disco()
             conn.conn_disco()   # Force Disco
         n = 0

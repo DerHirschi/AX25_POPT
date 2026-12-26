@@ -1,10 +1,27 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- PACSAT-Empfang einschalten: Einstellungen > Dateiübertragung > Freigabe hat eine Zeile „PACSAT-Dateien
+  sammeln“ mit dem Feld „Ports“ (Port-Nummern, durch Komma getrennt; kein Port = kein Empfang). Ab Werk aus.
+  Die Grenzen (Größe, Speicher, Rufzeichen) bleiben in der Konfiguration.
+- Lizenzhinweis: Neue Datei THIRD_PARTY.md nennt die Fremdquellen und ihre Lizenzen. Die Module für NET/ROM, L4,
+  FlexNet und den Routing-Kern sind aus TheNetNode-CB übernommen und verändert (Lizenz ALAS, NORD><LINK); jede
+  betroffene Datei verweist in ihrer ersten Zeile darauf. Die Lizenz von PoPT (MIT) ändert sich nicht.
+- Fern-GUI (Stufe S3.1, Kern-Seite): eigener Listener „gui“ für eine GUI, die den Kern über das Netz bedient.
+  Ab Werk aus, nur 127.0.0.1; jede andere Adresse nur mit TLS (Schlüsseldatei nur für den Besitzer lesbar).
+  Anmeldung mit Rufzeichen und eigenem GUI-Passwort, Rolle aus der User-DB; das Token gilt nur auf seiner
+  Verbindung, „Remote zu“ beendet jede Sitzung. Die GUI-Seite (S3.2) und eine Einstellungsseite folgen.
+- Fern-GUI: Ein Befehl ohne eigene Rolle gilt jetzt als admin, und was nicht ausdrücklich fürs Netz freigegeben
+  ist, bleibt lokal (vorher galt das nur für einige Bereiche). Für die lokale GUI ändert sich nichts.
 - Weiter-Connect: Tippt man auf einem Knoten einen Kurzbefehl wie „m“ (zur Box des Knotens), übernimmt PoPT das
   „*** Connected to …“ des Knotens jetzt auch ohne „C <Ziel>“, höchstens 30 s danach. Das gilt nur, wenn der Sysop
   den Knoten in der User-DB als Typ NODE eingetragen hat. Das Rufzeichen gilt dann als unbestätigt: keine
   SYS-Anmeldung, CLI-Rechte wie für einen Fremden, im Logbuch mit „(unbestätigt)“.
+- Weiter-Connect, Rechte: Ein Rufzeichen aus der Antwort eines Knotens („*** Connected to …“) gilt jetzt immer als
+  unbestätigt, auch wenn man es genau (ohne Alias) getippt hat. Bestätigt ist nur der Knoten selbst. Die
+  Gegenstelle bekommt die Werksstufe einer unbekannten Station, keine Sysop-Rechte und keine SYS-Anmeldung, und
+  im Logbuch steht „(unbestätigt)“. Das bleibt so bis zum Ende der Verbindung, auch nach dem Rückweg zum ersten
+  Knoten. Kurzbefehle wie „m“ an einem genau getippten Knoten gehen weiter.
 - BBS, User-DB: Mit UDB GET [SINCE JJMMTT] holt eine Station die öffentlichen Einträge der User-DB einer PoPT-BBS
   als Datei <BBS>_udb_<JJMMTT>.uds (per DIDADIT, wenn die Gegenstation es kann, sonst AutoBIN), einmal am Tag.
   Ab Werk aus: Schalter „UDB GET erlauben“ in den BBS-Einstellungen (Allgemein), dazu das neue Recht udb_get (ab

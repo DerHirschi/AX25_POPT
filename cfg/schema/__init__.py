@@ -55,7 +55,8 @@ LOCAL_FIELDS = {
     'beacon_tasks': frozenset(('text_filename',)),                # a 'File' beacon sends the file on air
     'aprs_ais':     frozenset(('ais_host',)),
     # built-in APRS server: an import never switches it on or opens it to other addresses (PRIO 74)
-    'aprs_srv':     frozenset(('on', 'bind', 'allow', 'public', 'secret')),
+    # port too (SECURITY>KOORDINATION-373, R66): it moves the listener like bind
+    'aprs_srv':     frozenset(('on', 'bind', 'port', 'allow', 'public', 'secret')),
     # BBS mail servers: an import never switches one on, opens it or allows plain logins (BBS-126, N51)
     'bbs_mail_servers': frozenset(('on', 'bind', 'port', 'tls_cert', 'tls_key', 'allow_plain')),
     # addresses and which of them are fixed (sysop/SETAXIP): only together, else a fixed local address

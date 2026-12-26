@@ -114,6 +114,7 @@ def create_notify(popt_cfg, popt_core=None, security=None):
     from core.notify import bbs_mail, popup
     is_gui = getattr(popt_core, 'is_gui_app', None)
     popup.set_gui_app(bool(is_gui()) if callable(is_gui) else False)      # without GUI: popups dropped
+    popup.set_events(getattr(popt_core, 'ui_events', None))                 # S3.4b: notify_waiting to the GUI
     get_bbs = getattr(popt_core, 'get_bbs', None)
     bbs_mail.set_bbs_provider(get_bbs if callable(get_bbs) else None)
     if popt_core is not None:                                   # monthly report (PRIO 54), off by default

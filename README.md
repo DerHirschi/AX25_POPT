@@ -235,6 +235,8 @@ checks the download against a fixed checksum.
   https://github.com/hessu/aprs-symbols by Heikki Hannikainen (OH7LZB) and contributors. Licenses differ per
   symbol (e.g. CC BY-SA 2.0 for the OH7LZB originals); see COPYRIGHT.md in that repository.
 - Partial translations are AI-generated (see "Supported languages").
+- Parts of the NET/ROM, L4, FlexNet and routing core modules are adapted from TheNetNode-CB (licence ALAS,
+  NORD><LINK); these and other third-party sources are listed in [THIRD_PARTY.md](THIRD_PARTY.md).
 
 ## Community & Support
 - **Forum:** [Further Information](https://lk0nod.de/forum/forum-264.html)

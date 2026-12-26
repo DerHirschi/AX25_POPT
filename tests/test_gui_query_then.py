@@ -137,7 +137,7 @@ class TestCoreQueryThen(unittest.TestCase):
     def test_waiters_bounded(self):
         """ GUI-192: only the beat's width is out (result_waiters), WAIT_MAX wait, a further one is refused """
         from gui.guiMain import slow_takt
-        width = self.col.slow_takt.width
+        width = slow_takt.width(self.client.origin)     # S3.4b point 7: sized by the client's origin at its first ask
         jobs = [ui_access.core_query_then(self.gui, SLOW, self.done) for _ in range(width + slow_takt.WAIT_MAX + 1)]
         self.assertEqual(sorted(self.col.result_waiters), list(range(1, width + 1)))
         self.assertEqual(self.col.slow_takt.waiting, slow_takt.WAIT_MAX)

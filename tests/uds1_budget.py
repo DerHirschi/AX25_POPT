@@ -19,6 +19,9 @@ FIVE_HUNDRED_AIM = 4974     # decodable alone - robust on loss or abort, about 1
 
 # on the line, PRP frame of OPT 29 with escapes counted (uds1.prp_wire_len), REQ plus answer (KOORDINATION 25.12.)
 WIRE_NOTHING_MAX = 100
+# 'nothing new' at any rev (KOORDINATION 187/188, variant B): the fixed part plus the digits of c= and r=
+NOTHING_BASE = 81
+WIRE_NOTHING_BASE = 95
 WIRE_ONE_FIELD_MAX = 130
 WIRE_HUNDRED_MAX = 1250
 WIRE_FIVE_HUNDRED_MAX = 5300

@@ -75,6 +75,15 @@ automatically. After 5 challenges without success on one connection, SYS is refu
 A wrong answer is accepted without any message, as fake answers are normal. Only a series of more than 20 wrong
 answers from one call, counted across connections, gives one warning line and one report to the security system.
 
+Silent brake (HAERTE R40 MUSS-1, `cli/cli_main/BaycomLoginServer.py`): per base call, across connections, always
+on (also without the security system):
+
+- From the 5th compared wrong answer in a row (`SYS_BRAKE_FREE` 5) the next answers are **not compared** for 30 s
+  (`SYS_BRAKE_BASE_S`), doubling with each further compared miss, at most 1 hour (`SYS_BRAKE_MAX_S` 3600 s).
+- While braked even the right answer does not get in. The station still gets its challenge and sees no difference:
+  no text, no log line, no report. Answers during the brake are not compared, so they do not raise it.
+- Only a successful login resets the count. At most 1000 calls are kept (oldest first out).
+
 ## 3. BBS login of users at the PoPT BBS
 
 Off by default and set per user, always on the entry of the base call (another SSID does not get around it).
@@ -120,10 +129,12 @@ BBS password of the partner in the User DB (as OpenBCM `SETUSER <box> PW`). Line
 
 | Direction | Line |
 |---|---|
-| called box sends its SID and the challenge | BayCom `[PoPT-2.127-BFHM$]  7 23 49 87 34` (each position with a leading blank); MD5 `[PoPT-2.127-BFHM$] [1234567890]` |
+| called box sends its SID and the challenge | BayCom `[PoPTBOX-<VER>-<flags>$]  7 23 49 87 34` (each position with a leading blank); MD5 `[PoPTBOX-<VER>-<flags>$] [1234567890]` |
 | calling box answers with its SID and the answer | BayCom: SID, a blank, then 6 blocks of 5 characters, one of them the answer; MD5: SID, a blank, 32 hex digits |
 | wrong or missing answer | `*** pw failure`, the called box disconnects |
 
+- The SID of PoPT is `[PoPTBOX-<VER>-<flags>$]`: `BBS_SW_ID` (`cfg/constant.py`), the full version `VER` (e.g.
+  `2.127.82`) and the feature flags, built by `bbs_fnc.generate_sid` (`bbs_forward.md` 2.1).
 - Procedure set but no usable password for the partner: the forward fails closed and an error is logged.
 - If the security system fails, an incoming forward with S&F password is refused; the partner tries again later.
 - One check per challenge.

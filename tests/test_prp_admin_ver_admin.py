@@ -140,11 +140,11 @@ class TestLoginUnchanged(unittest.TestCase):
     def test_auto_login_to_2_127_11_unchanged(self):
         """ only admin is closed: the PRP auto login after the handshake still goes to a 2.127.11 """
         p = SimpleNamespace(
-            is_handshake=True, _to_call_str='MD2PRP', cmd_login_request=mock.Mock(),
+            is_handshake=True, _to_call_str='MD2PRP', cmd_login_request=mock.Mock(), _call_unproven=lambda: False,
             _prp_auth=SimpleNamespace(is_authenticated=lambda call: False),
             _rights=SimpleNamespace(get_prp_auto_login=lambda call: True, get_auth_password=lambda call: 'x',
                                     get_sys_password=lambda call: ''),
-            _state_manager=SimpleNamespace(pending_states={}, get_remote=lambda key: _captured_identity()))
+            _state_manager=SimpleNamespace(pending_states={}, get_remote=lambda key: None if key == 'login_ok' else _captured_identity()))
         self.assertTrue(PRPremote.auto_login(p))
         p.cmd_login_request.assert_called_once_with()
 
@@ -168,7 +168,7 @@ class TestWindowView(unittest.TestCase):
                'remote_version': client.remote_version()}
         return SimpleNamespace(_prp=StationProxy(None, row), _client=client, _view=None, _empty_title=_Lbl(),
                                _empty_text=_Lbl(),
-                               _empty=mock.Mock(), _nb=mock.Mock())
+                               _empty=mock.Mock(), _nb=mock.Mock(), after_idle=mock.Mock(), focus_tab=mock.Mock())
 
     def test_old_station_shows_why_no_tabs(self):
         win = self._win(_captured_identity())

@@ -1,3 +1,4 @@
+# Contains parts adapted from TheNetNode-CB (licence ALAS, NORD><LINK); see THIRD_PARTY.md.
 """ Host links of the converse (conversd Ping-Pong as TNN implements it), as mixin of the engine.
 
 Transport-free: a link is opened with a sink (bytes out) and a closer (disconnect request);

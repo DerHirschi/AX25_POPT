@@ -153,6 +153,8 @@ class TestIconFrame(unittest.TestCase):
             self.assertEqual(setter.call_count, 0)
             self.core.get_routing_engine = lambda: NS(enabled=True, want_snapshot=lambda *_p: None,
                                                       latest_snapshot=lambda: None)
+            self.core.ui_snapshots.mark_dirty('routing.health_state')     # S3.4b: a snapshot, built again within
+            self.pump()                                                   # HEALTH_REFRESH_S (here: at once)
             self.frame.service_icons_tasker()
             self.assertEqual([c.args for c in setter.call_args_list], [('router', True)])
 

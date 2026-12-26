@@ -24,6 +24,7 @@ import bbs.bbs_cfg_check as chk             # pure (IMPORT_PURE, R62)
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from gui.gui_classes.guiCL_ask import ask_string
+from gui.bbs_gui.bbs_settings import draft_model as dm
 from gui.bbs_gui.bbs_settings import partner_model as pm
 from gui.bbs_gui.bbs_settings.bbs_link import link_of
 from gui.bbs_gui.bbs_settings.bbs_settings_save import error_line
@@ -750,6 +751,23 @@ class BBSPartnerSettings(SettingsTab):
             return False
         self._accepted[call] = kind
         return True
+
+    def take_draft(self, draft: dict) -> tuple:
+        """ PRIO 87 R7: the route audit's 'pause partner' into the editor (draft_model.pause_form: noConnect on).
+            Nothing is saved; the sysop saves with the window or drops it with Cancel. -> (ok, reason key);
+            changed False when the partner was paused already """
+        call = draft.get('partner', '')
+        if not self._tree.exists(call):
+            return False, dm.UNKNOWN
+        if call != self._call and not self._commit():
+            return False, 'bbs_draft_form_errors'       # the shown partner has input errors: they stay
+        if call != self._call:
+            self.errors = []
+            self._select(call)
+        form, changed = dm.pause_form(self.form_now())
+        self._vars['noConnect'].set(bool(form['noConnect']))
+        self._update_states()
+        return True, '' if changed else 'bbs_draft_already'
 
     # ------------------------------------------------------------------ 58e FWDNEG
     def _fwdneg(self):

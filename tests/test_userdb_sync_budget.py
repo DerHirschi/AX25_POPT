@@ -52,6 +52,18 @@ class Budget(TmpDataDirMixin, unittest.TestCase):
         self.assertLessEqual(self.wire_total, B.WIRE_NOTHING_MAX)
         self.assertEqual(len(parts), 1)
 
+    def test_nothing_new_at_a_large_rev(self):
+        """ KOORDINATION 187/188 (variant B): "nothing new" grows with the digits of the rev - its budget is the fixed
+            part plus the digits of c= and r= (decimal), checked up to the largest rev """
+        for rev in (0, 99, 10 ** 6, uds1.REV_MAX):
+            with self.subTest(rev=rev):
+                req = uds1.encode('REQ', 'MD1AAA', T, {'c': str(rev)}, key=KEY)
+                (ans,) = uds1.encode_parts('DATA', 'MD2BBB', T, {'r': str(rev)}, [], key=KEY)
+                self.assertEqual(uds1.check_range(uds1.decode(ans, KEY), rev), rev)
+                digits = 2 * len(str(rev))
+                self.assertLessEqual(len(req) + len(ans), B.NOTHING_BASE + digits)
+                self.assertLessEqual(uds1.prp_wire_len(req) + uds1.prp_wire_len(ans), B.WIRE_NOTHING_BASE + digits)
+
     def test_one_field(self):
         total, _ = self.wire(lambda db: db.update('MD5ABC', {'qth': 'Neustadt'}, 'U', ts=T - 3600, create=True))
         self.assertLessEqual(total, B.ONE_FIELD_MAX)

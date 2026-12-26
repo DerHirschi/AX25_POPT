@@ -1,0 +1,485 @@
+# Fern-GUI protocol (GUI as remote control of the core), version gui/1
+
+| | |
+|---|---|
+| Status | **S3.1 built** (R66): listener, login, token, ticket, events on the core side; the client (`NetClient`) comes with S3.2 |
+| Version | protocol `gui/1` |
+| Owner | DEV-Core (core side, wire form, events), DEV-GUI (client side, `NetClient`), DEV-Security (MUSS) |
+| Code today | `core/ui_port/` (facade: `queries`, `commands`, `events`, `roles`, `clients`, `client.NetSession`, `wire`, `streams`) |
+| Code S3.1 | `core/ui_port/net/` (`tokens`, `stream`, `api`, `errors`), `web/gui_listener.py`, config `web.gui` (`cfg/web_cfg.py`), started by `web/service.py`; Security service `gui` |
+| Code later | S3.2 `NetClient` (DEV-GUI); a settings page for `web.gui` |
+| Tests | DEV-Testwache writes them from §13 before the merge of S3.1 |
+| Sources | `DEV-Plan-Headless/berichte/SKIZZE_FERN_GUI.md` (§4, §9.1 Security MUSS, §9.2 Core), `DEV-GUI/berichte/SKIZZE_S3_FERN_GUI_NETZ.md`, user decisions N152, N165 |
+
+## Kurzfassung (Deutsch)
+
+Der Kern läuft rund um die Uhr auf einem Server, die GUI bedient ihn über das Netz. Gesprochen wird HTTPS auf einem
+eigenen Listener `gui` (Weg B: der geprüfte Web-Stapel), ab Werk aus, nur 127.0.0.1; jede andere Adresse nur mit TLS.
+Vier Wege: `login`, `query`, `call` und `events` (Long-Poll, Bündel alle 250 ms, Folgenummer je Abo). Die Nutzdaten
+sind die JSON-Drahtform aus `core/ui_port/wire.py`; Fehler kommen als `{"error": <Klasse>, "msg": <Text>}`.
+
+- Anmeldung mit Rufzeichen und GUI-Passwort (`check_gui_login`); Rolle admin, operator oder viewer aus der UserDB.
+- Das Token (256 Bit) gilt nur auf der Verbindung, auf der es ausgegeben wurde; die Ereignis-Verbindung bindet sich
+  mit einem Einmal-Ticket. Nie in einer URL, nie im Log, nie auf der Platte der GUI.
+- Über das Netz gilt nie „lokal“, auch nicht über Loopback oder einen SSH-Tunnel. Was nur lokal ist, steht in einer
+  Tabelle im Kern; Unbekanntes wird abgelehnt. Wirft eine Prüfung, wird abgelehnt.
+- Die Protokollversion muss passen; eine andere PoPT-Version ergibt nur eine Warnung (N165).
+- Versionen der Momentaufnahmen kommen mit dem Ereignisstrom; die GUI fragt sie nicht je Takt ab.
+- Bedienbar bis 200 ms Laufzeit (N165): im Tk-Thread nur Momentaufnahmen und asynchrone Aufrufe.
+- GUI-Einstellungen und Kartenkacheln liegen auf dem GUI-Rechner (N165).
+
+Structure (INDEX.md fixed structure): 1 purpose §1; 2 format §2 (transport) and §4–§6 (messages); 3 procedures
+§4–§6; 4 states §4.2 (token), §6.2 (sequence numbers), §6.5 (start); 5 errors and limits §2, §7; 6 security §8,
+§9; 7 versions §3; 8 FBB/TNN/BPQ: none, the protocol runs between PoPT GUI and PoPT core over IP only; 9 examples
+in §4–§6; 10 references in the header table. §10–§13: run time, GUI side, open points, tests.
+
+---
+
+## 1. Purpose and scope
+
+The core (`PoPT.py --nogui`) runs on a server; a GUI (`PoPT.py --connect HOST[:PORT]`, S4) drives it over IP.
+The GUI already reaches the core only through the facade `core/ui_port` (S2): queries, commands, snapshots, events,
+the config mirror. This protocol carries that facade over the network, unchanged in meaning:
+
+- the same names, arguments, roles and `local_only` rules as for a `LocalClient`;
+- the same answers and errors (contract test, §13: the same test row against `LocalClient` and `NetClient`);
+- no live object ever crosses (plain data only, `core/ui_port/plain.py`).
+
+Not part of this protocol: radio. The interface runs over IP only and is never carried over AX.25; PRP stays the
+remote way over radio. Files (config import/export, FT send file, BBS attachments, debug bundle) come with S4 as
+their own ways (§12).
+
+## 2. Transport
+
+- **Listener `gui`**: its own port and its own Security service `gui`, on the web stack (`web/server.py`), not part
+  of the system web. Off by default. When on, it binds to 127.0.0.1. Any other address only with TLS (TLS ≥ 1.2,
+  the sysop's certificate, key file not readable by others: else it does not start). Without a certificate the way
+  from outside is an SSH tunnel to 127.0.0.1.
+- **"Remote off"** (`remote_lock`) closes the `gui` listener too: new connections get 503, open sessions end.
+- **HTTP/1.1, keep-alive.** A client holds two connections: the control connection (`login`, `query`, `call`) and
+  the event connection (`events`). Each request carries `Authorization: Bearer <token>` (except `login`;
+  `events/attach` carries token and ticket, §4.3).
+- **Host list** (MUSS 3): the `Host` header must be on the listener's list, also on 127.0.0.1 (DNS rebinding).
+  Default list: `127.0.0.1:<port>`, `localhost:<port>`, `[::1]:<port>`, plus the bind address. Else 403.
+- **No browser** (MUSS 3): a request with an `Origin` header is refused (403). That is why there is no cookie and
+  no CSRF token. Content type `application/json; charset=utf-8` only; anything else 415.
+- **Limits**:
+  - request body at most `wire.MAX_TEXT_BYTES` (256 KiB), refused before it is read (413); a body needs
+    `Content-Length` (411 without), `Transfer-Encoding: chunked` is refused (411); header lines and their total
+    size limited as in the web stack; nesting at most
+    `wire.MAX_DEPTH` (32); arguments of a query or command again by the facade (`commands.NET_MAX_*`: text 4096,
+    1000 items, depth 8, 64 KiB);
+  - at most 3 logged-in GUIs (setting, Q8); unauthenticated connections have their own small limit (proposal: 2) and 10 s
+    to log in, then they are closed;
+  - per client `clients.RATE_PER_S` 20 queries and commands per second (burst 40) and `MAX_OPEN_QUERIES` 2 waiting
+    job queries (`clients.py`); more is refused (429);
+  - a slow reader never blocks the core: bounded queue per subscription (`events.QUEUE_MAX` 2000), then drop and
+    `resync` (§6.4).
+- **No reverse proxy** (Security MUSS 2 to S3.0): binding the token to the connection and pinning the certificate
+  do not work behind a proxy. `gui/1` never reads `X-Forwarded-For` (nor similar headers): audit, ban and binding
+  always use the address of the TCP connection. The way from outside is TLS directly or an SSH tunnel.
+  A request with one of the proxy headers `X-Forwarded-For`, `Forwarded`, `X-Real-IP`, `X-Forwarded-Host`,
+  `X-Forwarded-Proto` or `Via` (any value, also empty; `web/server.PROXY_HEADERS`) is refused before the body is
+  read: 400 `WireError` (§7), the connection is closed. It goes to Security as `report(..., 'http_bad')` with the
+  reason `proxy_header` (counts for the ban rule like every malformed request), no audit entry. A login on that
+  request never runs.
+
+- **Config** (section `web`, key `gui`, local only like the whole section): `enabled` (False), `host`
+  (127.0.0.1), `port` (10083), `tls_cert`/`tls_key`, `allowed_hosts`, `max_gui` (3), `max_unauth` (2),
+  `login_deadline_s` (10), `idle_s` (900), `max_s` (43200), `max_conn` 8, `max_conn_ip` 8, `max_body` 256 KiB,
+  `keepalive` 960 s (a control connection may idle as long as its token). `allow_plain` and `behind_proxy` are
+  always False for `gui`. Transport refusals of the web stack answer here in the wire form too.
+
+Example values in this file: server 192.0.2.10 port 10093, calls MD1xxx.
+
+## 3. Protocol version
+
+- The protocol has its own number, `gui/1` (Q13). The core speaks the current version and the one before (from
+  `gui/2` on).
+- `login` sends `proto` (the versions the client speaks, newest first) and `popt_ver` (the PoPT version of the
+  client). The core answers with the version it chose and its own `popt_ver`.
+- **No common protocol version: refused** (`ProtocolMismatch`, 409, no token). **Same protocol, other PoPT version:
+  accepted, with `warn: "popt_version"`**; the GUI shows the warning once (N165). Texts, help, images and sounds come
+  from the GUI's own source tree.
+- A new version is needed for: a changed meaning of a way, a field or an error; a removed field. Not for: a new
+  query, command, event kind or an added optional field (the client ignores unknown fields and kinds).
+
+## 4. Login and token
+
+### 4.1 `POST /gui/v1/login`
+
+```
+-> {"call": "MD1ABC", "password": "<gui password>", "proto": ["gui/1"], "popt_ver": "2.128.0",
+    "client": "PoPT-GUI"}
+<- {"token": "<43 characters base64url>", "role": "operator", "client_id": "net3", "proto": "gui/1",
+    "popt_ver": "2.128.0", "warn": [], "idle_s": 900, "max_s": 43200, "ticket": "<one-time ticket, §4.3>"}
+```
+
+- Checked with `check_gui_login` against the account's own GUI password (`gui_pw_hash`), never the SYS or PRP
+  password; PBKDF2 with the same run time for an unknown call, run in a worker thread, never in the core round
+  (many logins must not slow it). The role comes from the user DB
+  (`gui_role`), never from the request. A call without a GUI role or with the account switched off: refused like a
+  wrong password.
+- A failed login goes to Security as `login_fail`, service `gui`: ban from 3 per hour, a wait per account
+  (`login_waits`), as for web_sys and PRP; no warning before. Over an SSH tunnel every login comes from
+  127.0.0.1, which is on the protected list (N47) and never banned: there the brake is the account alone, at most
+  3 failures per account and hour, then the account waits whatever the address, with a Security notice the first
+  time. The answer to a failed login is always the same
+  (`AuthFailed`, 401), whatever the reason.
+- The core registers the client (`clients.registry(core).register('net', role)`); `client_id` is issued by the
+  core, never chosen by the client (M2). One `NetSession` per login.
+- The password is never written to a log, never kept by the core after the check and never stored by the GUI
+  (the connect dialog asks every time or takes it from the system's password store).
+
+### 4.2 Token (MUSS 2)
+
+- At least 256 bit from `secrets.token_urlsafe(32)`; the core keeps only its hash; compared with
+  `hmac.compare_digest`.
+- Never in a URL, never in a log line (log scan test), never on the disk of either side.
+- **Bound to the TCP connection** on which `login` ran (the control connection), also under TLS; never to a TLS
+  session, which session resumption could hand to a second connection. The same token
+  on another connection is refused (401), and the attempt is logged throttled. The event connection binds itself
+  with a ticket (§4.3).
+- Lifetime: invalid after `idle_s` (900 s) without a request, after `max_s` (12 h) in any case, and at once on
+  `logout`, when the **control** connection closes (a broken event connection does not end it: a new ticket, §4.3), on a password or role change of the account, when the account is switched
+  off, when "remote off" is set and when the core restarts (tokens live in memory only). A client then logs in again
+  (§6.5).
+
+### 4.3 The event connection: `POST /gui/v1/events/attach`
+
+```
+-> {"ticket": "<the ticket of the login answer>"}
+<- {"ok": true, "seq": 0}
+```
+
+- The request carries `Authorization: Bearer <token>` **and** the ticket (Security MUSS 1 to S3.0); both belong to
+  the same login, and the source address is that of the control connection. A ticket without its token, with
+  another token or from another address is refused (`AuthFailed`). The ticket (256 bit) is single use and valid
+  10 s.
+- From then on the connection is the event connection of that login: it takes only `GET /gui/v1/events`. A new
+  ticket comes from `POST /gui/v1/ticket` on the control connection (after an event connection broke).
+- Decided (O1, Security and DEV-GUI): two connections with a ticket, no second password check. One connection only
+  would put every `call` behind the long-poll and miss the 200 ms target.
+
+### 4.4 `POST /gui/v1/logout`
+
+Ends the token, the event subscription and the `NetSession`; open jobs run to their end, their `job_done` is
+dropped. Answer `{"ok": true}`.
+
+## 5. Queries and commands
+
+### 5.1 `POST /gui/v1/query`
+
+```
+-> {"name": "channel_detail", "args": {"ch_id": 3}}
+<- {"ok": true, "value": {...}}
+-> {"name": "channels"}                               (a snapshot)
+<- {"ok": true, "value": [...], "version": 17}
+```
+
+- `name` and `args` exactly as `UiClient.query(name, **args)`. The core runs `queries.run_query(core, 'net',
+  role, name, args, client=client_id)`: unknown name, role too low, `local_only`, wrong arguments, too many open or
+  too many queries are refused before anything runs (`QueryRefused`).
+- A snapshot answers at once with its frozen value and `version` (0 before the first build).
+- A job query: the request waits at most `JOB_WAIT_S` (0.5 s) in the core, then `QueryTimeout`. A query marked
+  `slow` answers `{"ok": true, "job_id": n}` at once; its result comes as `job_done` with `result` to this client
+  only (CORE-94, at most `RESULT_MAX_BYTES` 192 KiB, at most 2 unread results).
+- **Rule for the GUI (§10):** in the Tk thread only snapshots and asynchronous calls; a synchronous job query from
+  the Tk thread is a fault (ratchet S3.4b).
+
+### 5.1a Asynchronous queries: `query_async` (S3.4c)
+
+```
+ticket = client.query_async(name, args, done, owner=None)   # int > 0, or 0: refused at once (no done)
+client.cancel(ticket); client.cancel_owner(owner)           # no done after that
+client.poll()                                               # the GUI's fetch tick (Tk thread): due done calls
+```
+
+- `done(ok, error, value)` runs only inside `poll()` (the thread that calls it, the Tk thread), never in a network
+  or core thread. Every ticket gets exactly one `done` unless it was cancelled before. Refusal, timeout,
+  `JobFailed` and transport errors all come as `done(False, short text, None)`, never as an exception. Refusals
+  that are known without a round trip (unknown name, arguments by the registry, limit full) give ticket 0 and no
+  `done`.
+- Order **per name**, head of the queue: a newer answer of a name is held until the older tickets of that name are
+  done (or ended by their deadline), so an older answer never overwrites a newer one. Different names do not wait
+  for each other.
+- `owner` is a key (str or int), never a window object: the client holds no window.
+- **Wire:** no new way and no new message kind. `POST /gui/v1/query` takes an optional `"async": true`; the answer
+  comes at once: `{"ok": true, "job_id": n}` or a refusal as for a query (`QueryRefused` 403/400/429). The result
+  comes as `job_done(name, ok, error, id, tag, result)`, the event of the `slow` queries, to the asking login only
+  (`tag` = its `client_id`). A snapshot is answered by the client itself (it has the snapshot) in the next `poll`.
+  `cancel` is on the client side only (nothing on the wire; a query has no side effect, the job runs to its end).
+- **Connection lost, `resync` or logout:** every open ticket ends with `done(False, 'no connection to the core')`;
+  a `job_done` after that finds no ticket and is dropped.
+- **Limits:** open asynchronous queries per client `MAX_OPEN_ASYNC`: net 8, local 32 (opening many windows at
+  once); beyond that ticket 0 (net: 429), logged throttled with the name of the query (`ui_async_full`, once per
+  minute and name). The rate `RATE_PER_S` counts them like queries. A result is at most `RESULT_MAX_BYTES`
+  (192 KiB) in the wire form, else `done(False, 'result too large', None)`. Client-side deadlines (then
+  `done(False, 'timeout', None)`, a later answer is dropped): job `JOB_WAIT_S` + 10 s over the net, `JOB_WAIT_S`
+  locally; `slow` 60 s.
+- **Rights:** the same check as `query` (origin, role of the login, `local_only` fail-closed, argument types);
+  async is another way back, no new right. A `local_only` name is refused over the net also with `"async": true`.
+- **What the server enforces (SECURITY>CORE-48), whatever the client does:**
+  - The limits are counted by the server from the origin it issued (`clients.MAX_OPEN_QUERIES_BY_ORIGIN` local 4,
+    net 2 for waiting queries; `MAX_OPEN_ASYNC` local 32, net 8), over the net **per account**: all logins of one
+    call share them, and a job stays counted until it ended in the core, also after logout and a new login.
+  - A synchronous query that gave up (`QueryTimeout`) frees its place at once; the core drops the job when it
+    reaches it (CORE-109).
+  - `job_done` of an asynchronous job goes to the event stream of the login that started it: the server keeps
+    its `client_id` (issued by the core, never sent by the client) as the address; a second login, also of the same
+    account, never sees it.
+  - At the delivery the server checks again: the login must still be there (logout, account off, role change end
+    it) and its role must still cover the name; else `job_done` comes `ok: false` without a result.
+  - The size (`RESULT_MAX_BYTES`) is checked on the server before the result goes into the stream; the result is
+    built by the same query function as `query`, so the same masking by role applies.
+  - `ui_async_full` logs only a registered name, throttled per account and name.
+- **LocalClient:** never waits; snapshot read at the call, job and `slow` queued (`notify=False`, the answer kept
+  in the client's list), all delivered in `poll`. The test stand counts `query_async` as "does not wait".
+
+### 5.2 `POST /gui/v1/call`
+
+```
+-> {"name": "chan.set_rnr", "args": {"ch_id": 3, "on": true}}
+<- {"ok": true, "job_id": 4711}
+```
+
+- As `UiClient.call(name, **args)`: `commands.dispatch(core, 'net', role, name, args, client=client_id)`. The
+  answer only says that the command was queued; its end comes as `job_done(id, ok, error[, result])` over the
+  events, to the sender's subscription only (M3).
+- Refused before it is queued (`CommandRefused`, 403 or 400, §7): unknown name, role too low, `local_only`,
+  arguments, `choices`, rate, a full job queue (`jobs.NET_JOBS_MAX` 20 per queue; the local sysop keeps room).
+- Job names carry the source (`net3:chan.set_rnr:3`), so one GUI does not block another; a second command with the
+  same job name while the first waits is refused (the GUI queues frequent commands itself, e.g. `sound_access`).
+- **viewer never writes** (Security SOLL 5): in the core, not in the GUI. Every command has its own role in the
+  table; a command without one counts as admin (fail-closed).
+- **Audit** (SOLL): every writing command with account, role, command, target and source IP. A command that sends
+  over radio names the account in the log (call responsibility). **viewer never sends.**
+
+## 6. Events
+
+### 6.1 `GET /gui/v1/events?seq=N&wait=S`
+
+```
+<- {"seq": 1043, "events": [{"seq": 1041, "kind": "channel_changed", "f": {"what": "status"}},
+                            {"seq": 1042, "kind": "snapshot_changed", "f": {"name": "channels", "version": 18}},
+                            {"seq": 1043, "kind": "job_done", "f": {"name": "chan.set_rnr", "ok": true,
+                                                                  "error": "", "id": 4711, "tag": "net3"}}],
+    "versions": {"channels": 18, "ports": 5}}
+```
+
+- `seq=N`: the last sequence number the client has (0 at the start). The answer has every event after it, in order.
+  `wait` (1–25 s, default 25): how long the core holds the request when nothing is there.
+- **Bundles every 250 ms**: the core answers at the latest 250 ms after the first new event, with everything that
+  came in that time (Q10). **`job_done` and `resync` end the bundle at once** (GUI SOLL): with 200 ms round trip a
+  button answers its command without the extra 250 ms.
+- `f` are the fields of `events.KINDS[kind]`, plain data in the wire form. A client ignores kinds it does not know.
+- What reaches a client: `roles.KIND_ROLE` (allow-list by role), never `LOCAL_KINDS` over the net, `job_done` only of
+  its own jobs, `snapshot_changed` only for snapshots that are not `local_only` and whose query role the client has
+  (`events.Subscription._may_see_snapshot`, R66).
+
+### 6.2 Sequence numbers and the 30 s tail (Core SOLL S3)
+
+- One counter per subscription, from 1, without gaps, never reset while the token lives.
+- The core keeps the events of the last 30 s (at most `QUEUE_MAX`) after their delivery. A request with an older
+  `seq` gets them again (lost answer, reconnect of the event connection within the token's life).
+- `seq` older than the tail, or larger than the last one given: answer `{"resync": true, "seq": <last>}` without
+  events (§6.4).
+
+### 6.3 Versions in the stream (S3.4a)
+
+- Each new version of a snapshot comes as `snapshot_changed(name, version)`; versions count up without gaps per
+  name.
+- Each bundle also carries `versions`: the current version of every snapshot the client may see. The client's
+  `snapshot_version(name)` reads this table; it never asks per tick (GUI sketch §5 point 3).
+- The version is a hint: on a change the GUI reads the snapshot again and takes what it gets (it may already be
+  newer). Within one bundle the core may combine several `snapshot_changed` of the same name to the newest version
+  (open point O3).
+
+### 6.4 `resync`
+
+- When the subscription's queue overflowed (`resync(dropped)` of the bus) or the requested `seq` is no longer in the
+  tail.
+- The client then reads all snapshots it shows again, the config areas it mirrors (`cfg.get`), and the streams from
+  their own `since` (QSO and monitor have their own sequence numbers, §6.6); then it goes on with the new `seq`.
+
+### 6.5 Order at the start and after a reconnect (GUI sketch §5 point 4)
+
+1. `login` (control connection), 2. `events/attach` (event connection), 3. the first `events?seq=0` (subscription
+   runs), 4. read the snapshots and config areas, 5. only then build the windows and send commands. Commands before
+   step 3 could lose their `job_done` (R65 F2).
+
+After a broken connection: within the token's life a new connection logs in again (§4.2: a token never moves to
+another connection), then steps 2–5; with `seq` of the tail no event is lost, else `resync`.
+
+### 6.6 Streams (QSO, monitor)
+
+- Not over the event queue (Core SOLL S5): the events `qso_new(ch_id, seq)` and `mon_new(seq)` only wake the
+  reader (coalesced per core round); the data come with the queries `qso(ch_id, since)` and `monitor(since)`
+  (`streams.py`: `{seq, entries, dropped, more}`, ring of 2000 per channel / monitor).
+- QSO without loss and in exact order (RX, TX, SYS, PRP); the monitor throttled and filtered at the source (50
+  frames/s per GUI, Q10) with "N dropped".
+- **Today both queries are `local_only`** (streams.py). Decided for the build (O2, Security):
+  - `qso` from role viewer (user question 5). MUSS: own login answers never travel in clear over the net (SYS,
+    BayCom and PRP answers and password lines PoPT or the sysop sends): masked in the stream.
+  - `monitor` from role operator (it shows AXIP, Telnet and TCP traffic that is not public); entries of ports
+    that are not radio only from admin.
+  - Both with the throttle above.
+
+## 7. Errors
+
+Every error answer has the body `{"error": <class>, "msg": <text>}` (`wire.error_to_wire`); the client gets the same
+class back (`wire.error_from_wire`), an unknown class becomes `RuntimeError`.
+
+| Class | HTTP | When |
+|---|---:|---|
+| `QueryRefused` | 403 / 400 | query unknown, role, local_only, arguments, too many open (429) |
+| `CommandRefused` | 403 / 400 | command unknown, role, local_only, arguments, choices, rate or job queue full (429) |
+| `QueryTimeout` | 504 | a job query got no answer within `JOB_WAIT_S`; it is dropped, not run later |
+| `JobFailed` | 200 in `job_done` (`ok: false`) | the job ran and failed; over the net a general text (`NET_ERROR`), details only in the station's log |
+| `AuthFailed` | 401 | login wrong (always the same answer), token unknown, expired, of another connection |
+| `ProtocolMismatch` | 409 | no common protocol version (§3) |
+| `WireError` | 400 | body not wire data (`wire.loads`: too deep, NaN, broken int keys, not UTF-8); a proxy header (§2, `http_bad` / `proxy_header`); Content-Length missing or `Transfer-Encoding` (411); content type not JSON (415) |
+| `TooLarge` | 413 | body over 256 KiB |
+| `Refused` | 403 | Origin header, host not on the list |
+| `Unavailable` | 503 | listener closing, "remote off", core shutting down |
+
+- **Errors mean refused** (MUSS 4): if the role check, the token check, `sections_for`, Security `allow` or any other
+  check raises, the request is refused, logged throttled, never let through. One test per path with a raising stub.
+- Error texts for the net never carry paths, stack traces, passwords or tokens.
+- `AuthFailed`, `ProtocolMismatch`, `WireError`, `TooLarge`, `Refused` and `Unavailable` are new classes of the
+  transport (S3.1, in `wire._error_classes`).
+
+## 8. Roles and `local_only`
+
+- Roles `viewer` < `operator` < `admin` (`roles.ROLES`), from the user DB; the local GUI is always admin and `local`.
+- **Over the net never `local`** (MUSS 1), also not over 127.0.0.1 or an SSH tunnel: `NetSession.origin` is fixed
+  `net`.
+- `local_only` per command and query in **one** table in the core (`commands.py`, `local_only_for`); by area
+  `LOCAL_ONLY_PREFIXES` (`security.`, `rights.`, `cfg.`, `port.`, `system.` …), changed only with DEV-Security.
+  Always local: Security as a whole, `allow_plain`, the `gui` listener's address, TLS and switch, admin of rights and
+  accounts, "remote off"/`remote_lock`. Never at all (N51): shell, reboot, file browser.
+- Events: `KIND_ROLE` allow-list, `LOCAL_KINDS` never over the net, `snapshot_changed` as in §6.1.
+- `viewer` reads (also QSO texts, user question 5) but never sends over radio and never writes.
+
+## 9. Security summary (verbindlich: SKIZZE_FERN_GUI §9.1)
+
+| | Rule | Here |
+|---|---|---|
+| MUSS 1 | local stays local, one table in the core, unknown refused | §8 |
+| MUSS 2 | token 256 bit, short-lived, bound to the connection, `compare_digest`, never logged or in a URL | §4.2, §4.3 |
+| MUSS 3 | host list also on loopback, Origin refused, therefore no CSRF | §2 |
+| MUSS 4 | an error in a check means refused, throttled log, test per path | §7 |
+| SOLL | `login_fail` service `gui`; limits for unauthenticated connections and message size; slow reader → `resync`; audit of writing commands; certificate fingerprint pinned on the GUI side (confirm once, never accept a change silently); no reverse proxy, `X-Forwarded-For` never read (MUSS 2 to S3.0) | §2, §4.1, §5.2, §11 |
+
+## 10. Run time (N165: usable up to 200 ms)
+
+- LAN and WLAN fluid, internet up to 200 ms round trip usable. Measured with the test stand S3.3
+  (`DEV-GUI/berichte/BERICHT_S3_3_LATENZ.md`).
+- The GUI therefore never waits for the network in the Tk thread: snapshots from its own table (filled by queries
+  in the background and kept up by `snapshot_changed`), commands asynchronous (`job_done`), job queries asynchronous
+  (`core_query_then`).
+- Polling per tick is replaced by the stream (§6.3).
+
+## 11. What the GUI side keeps (N165)
+
+- GUI settings (window sizes, fonts, channel view: `gui_main_parm`, `gui_channel_vars`, `gui_pacman`, `netplan`) in
+  a file on the GUI computer, per core address. They never go over `cfg.set` to the core.
+- Map tiles: the GUI loads them itself from the internet into its own folder; the positions come from the core.
+- Sound and speech: the GUI plays them on an event (Q4).
+- Texts, help, images: from the GUI's own source tree.
+- The server's certificate fingerprint per core address (pinned on first connect after the user confirmed it).
+- Never: the password, the token, logs, databases, ports, the user DB, files of the core (paths are named by the
+  core only).
+
+## 12. Open points (for the build, not decided here)
+
+- **O1** decided: ticket (§4.3).
+- **O2** decided for the build (§6.6); open is only the build (masking of login answers, port filter).
+- **O3** combining `snapshot_changed` of one name within a bundle to the newest version (core, events queue:
+  today a coalesce keeps the oldest waiting event). DEV-Core, after S3.4a.
+- **O4** `cfg.*` is `local_only`: the remote config mirror needs `cfg.get` over the net. Conditions (Security):
+  per area a registered redact function and a lowest role, else the area stays `local_only` (fail-closed); secrets
+  (passwords, keys, tokens) never, addresses only to admin; the areas security, `gui` listener, web listener, TLS,
+  `remote_lock` and `allow_plain` never; `cfg.set` over the net nowhere by default, an opening per area only with
+  Security, admin only, with audit. Build: DEV-Config with DEV-Core.
+- **O5** files (S4): own ways for upload and download with limits by size and role.
+- **O7** (DEV-GUI) the snapshots the main window's tick reads are `local_only`: `channel_states`, `core_state`,
+  `dx_state`, `sound.state`, `mh_recent`. Over the net the main window would show none of them. Frame (Security
+  SECURITY>CORE-39): no opening as a whole; per snapshot a net variant with an explicit field allow-list and a
+  role (a field not on the list never travels), addresses only to admin. Expected: `channel_states` from viewer
+  without addresses or hosts of AXIP/Telnet partners, with `call_unproven`; `core_state` from viewer without paths,
+  host or file names and error texts with paths; `mh_recent` from viewer only call, port, time, counters (AXIP
+  addresses only to admin); `dx_state` and `sound.state` from operator. Per name a test against a frozen snapshot
+  of a real core: the net variant has no key off the list.
+- **O8** (DEV-GUI) after `snapshot_changed` the GUI reads the snapshot again; over the net in the background (fetch
+  on the event, never in the Tk thread) or the value of small snapshots comes in the bundle itself. GUI side in
+  S3.4b. Never values of large snapshots in the bundle, so the size limits hold (Security).
+- **O6** which commands a GUI sends more than once a second (GUI sketch §5 point 2), so the job-name rule does not
+  refuse them over the net. Measured in S3.3: `notify.popup_take` (259 times in the smoke test, refused once
+  locally), `sound.speak` (queued by the GUI since R65), `chan.bell_ack`; DEV-GUI queues `notify.popup_take` like
+  `sound.speak`.
+
+## 13. Tests (DEV-Testwache writes them; counter-checks of the security tests by DEV-Security)
+
+Contract (the same row against `LocalClient` and `NetClient` over loopback, the same answers, also for errors):
+1. Wire form: int keys, nesting, NaN refused, 256 KiB limit, every error class round trip (§7).
+2. Query of a snapshot returns `value` and `version`; a job query; a `slow` query: `job_id`, then `job_done` with
+   `result` to the asking client only.
+3. Call: `job_id`, then `job_done` to the sender only; a second GUI does not see it.
+4. Refusals: unknown name, role too low, `local_only` over the net (also over loopback), wrong arguments, `choices`.
+
+Events:
+5. Sequence numbers without gaps; bundle at the latest 250 ms after the first event; `wait` held and answered empty.
+6. Tail: the same `seq` again within 30 s gives the same events; older `seq` or a future `seq` → `resync`.
+7. Overflow of the queue (slow reader) → `resync`, the core goes on (round time measured); after `resync` the
+   client reads the snapshots again.
+8. `versions` in each bundle; `snapshot_changed` not for `local_only` snapshots and not above the role.
+9. Start order (§6.5): a command after step 3 never loses its `job_done`.
+9a. `query_async` (§5.1a), against `LocalClient` and `NetClient`: one `done` per ticket, only inside `poll()`,
+    never an exception; ticket 0 for an unknown name, wrong arguments or a full limit; `cancel`/`cancel_owner`
+    before and after the answer arrived: no `done`; two queries of one name in their order, another name not held
+    up; connection loss and `resync` end every open ticket with the fixed text, a late `job_done` is dropped; the
+    9th open ticket over the net → 0/429; a too large result → `ok false`; rights ratchet over all names with
+    `async` (viewer, operator, admin; `local_only` over the net → 403); `query_async` does not wait (test stand).
+
+Login and token:
+10. Wrong password, unknown call, no GUI role, account off → the same answer and run time order; `login_fail` at
+    Security; ban after 3 per hour; over loopback no ban, the account waits after 3 failures per hour.
+11. Token: on a second connection → refused; after logout, password change, role change, account off, "remote
+    off", core restart, `idle_s`, `max_s` → refused.
+12. Ticket: single use, 10 s, only with its token; without token, with another login's token or from another
+    address → refused; the event connection takes nothing but `events`; a broken event connection ends no token.
+13. Protocol: no common version → `ProtocolMismatch`, no token; other `popt_ver` → token and `warn`.
+
+Transport:
+14. Origin header → refused; host not on the list on 127.0.0.1 → refused; other content type → refused;
+    `X-Forwarded-For` changes neither the address in audit and ban nor the binding: a request with a proxy header
+    (§2 list) is answered 400 `WireError` and reported `http_bad` (`proxy_header`), the login does not run.
+15. Non-loopback address without TLS → the listener does not start; key file readable by others → does not start.
+16. Unauthenticated connections over the limit, login deadline 10 s, body over the limit, chunked body, no
+    `Content-Length`, headers over the limits → closed / refused.
+17. Raising stub per check path (role, token, Security `allow`, host list) → refused, throttled log (MUSS 4).
+18. Log scan: no token, no password, no ticket in any log line of the whole run.
+
+Roles and data:
+20. A viewer calls every registered command → each refused; a command without a role needs admin.
+21. `qso` over the net: own login answers and password lines masked; `monitor` entries of non-radio ports only to
+    admin.
+22. `cfg.get` of an area without a redact entry → refused; a registered area gives no secret, addresses only to
+    admin.
+
+Run time:
+23. The GUI groups and the smoke test with the S3.3 test stand at 200 ms: no wait in the Tk thread above the limit
+    of the S3.3 report.
+
+## 14. Answers
+
+- **DEV-GUI (GUI>CORE-16, 26.12.):** two connections with ticket (O1: one connection would put every call behind the
+  long-poll); `job_done`/`resync` end the bundle at once (§6.1); versions table fits S3.4a (the GUI reads
+  `snapshot_version` from it, O3 not critical); new O7, O8; streams move to asynchronous reads in S3.4b; O6 list.
+- **DEV-Security (SECURITY>CORE-38, 26.12.):** 2 MUSS (attach with token and ticket from the same address; no
+  reverse proxy), 5 SOLL (login brake per account over loopback; only the control connection ends the token;
+  binding to the TCP connection, not the TLS session; chunked and header limits; viewer never writes, in the core),
+  3 KANN (own GUI password, PBKDF2 in a worker, `[::1]` on the host list), decisions O1 (ticket), O2, O4. All in the
+  text above; tests 10, 12, 14, 16 extended, 20–22 new (run time is 23).
+- **DEV-Security (SECURITY>CORE-39, 26.12.):** S3.0 acceptable as it stands; frame for O7 and a limit for O8 in §12.

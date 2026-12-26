@@ -1,3 +1,4 @@
+# Contains parts adapted from TheNetNode-CB (licence ALAS, NORD><LINK); see THIRD_PARTY.md.
 """
 Text output of the routing tables in TheNetNode format (TNN manual (N)ODES, (R)OUTES, (L)INKS,
 (P)ARMS, (MH)EARD; layout checked against own TNN console captures) for the node CLI.

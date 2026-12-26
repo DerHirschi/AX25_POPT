@@ -10,6 +10,7 @@ from gui.guiMsgBoxes import save_file_dialog, open_file_dialog
 from gui.guiMain.incoming_mode import MENU_MODES
 from gui.guiMain.guiMain_ViewMode import ACCEL_FULLSCREEN, ACCEL_MENUBAR
 from gui.guiMain import menubar_model as mb
+from gui import gui_modules
 from gui.guiMain.frames import text_font
 from gui.guiMain.ui_access import core_call, core_query, mirror_of, snapshot
 
@@ -118,15 +119,27 @@ class GuiUtilities:
 
     # ===================================
     # Main Menu Bar
+    @staticmethod
+    def modules_cfg():
+        """ N131: the modules shown (gui_cfg_modules in the GUI config; missing = 'all') """
+        from gui.guiMain.module_hint import modules_cfg
+        return modules_cfg()
+
+    def module_shown(self, kind: str, key: str) -> bool:
+        return gui_modules.is_on(kind, key, self.modules_cfg())
+
     def init_menubar(self):
-        """ PRIO 11: the menu bar from gui/guiMain/menubar_model.MENUBAR """
+        """ PRIO 11: the menu bar from gui/guiMain/menubar_model.MENUBAR; N131 M1: only the entries of the modules
+        shown, built anew when they change (the old bar is destroyed; the view mode gets it through its getter) """
+        old = getattr(self, 'menubar', None)
         menubar = tk.Menu(self._main_win, tearoff=False)
         self._main_win.config(menu=menubar)
         self.menubar = menubar              # G6: the view mode hides/shows it
         actions = self._menu_actions()
         view_mode = getattr(self._root_cl, 'view_mode', None)
         admin_idx = {}
-        for head, items in mb.MENUBAR:
+        cfg = self.modules_cfg()
+        for head, items in mb.shown_menubar(lambda action: gui_modules.is_on('menu', action, cfg)):
             menu = tk.Menu(menubar, tearoff=False)
             for item in items:
                 if item is mb.SEP:
@@ -154,6 +167,14 @@ class GuiUtilities:
             if menu in admin_idx:
                 self._chain_postcommand(menu, lambda m=menu, ix=tuple(admin_idx[menu]): self._admin_entry_state(m, ix))
             menubar.add_cascade(label=mb.label(head, self._getTabStr), menu=menu, underline=0)
+        if old is not None:
+            try:
+                old.destroy()
+            except tk.TclError:
+                pass
+        view_mode = getattr(self._root_cl, 'view_mode', None)
+        if old is not None and view_mode is not None and not view_mode.menubar_var.get():
+            self._main_win.config(menu='')      # the menu bar was off: the new one stays off
 
     # ------------------------------------------------------------------ R43 (CORE>GUI-19): restart PoPT
     def _core_can_restart(self) -> bool:

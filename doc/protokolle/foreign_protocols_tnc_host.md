@@ -5,7 +5,7 @@
 | Status | compatibility notes (foreign protocols) – draft, content DEV-TNC (TNC>DOKU-7/-9), text DEV-Doku |
 | Version | TNC firmwares of the TF family (terminal mode) and TAPR-like firmwares (command, converse, transparent mode), as far as PoPT touches them – document 2026-12-22 (VER 2.127.55, PRIO 45a–45d merged in rounds R36–R38) |
 | Owner | DEV-TNC |
-| Code | `ax25/ax25_ports/tnc_probe.py` (`TncProbe`, `ProbeResult`), `ax25/ax25_ports/ax25Port_KISS.py` (`KISSSerial.init`, `_tnc_probe`), `core/port_manager.py` (`lend_port`, `return_port`), `gui/tnc_term/term_model.py` (`refused_line`), `cfg/constant.py` (`TNC_KISS_CMD`, `TNC_KISS_CMD_END`) |
+| Code | `ax25/ax25_ports/tnc_probe.py` (`TncProbe`, `ProbeResult`), `ax25/ax25_ports/ax25Port_KISS.py` (`KISSSerial.init`, `_tnc_probe`), `core/port_manager.py` (`lend_port`, `return_port`), `gui/tnc_term/term_model.py` (`refused_line`), `core/tnc_term_ui_port.py` (R62b facade `tncterm.*`: the terminal window reaches a lent port only through it; admin, local only; a session without read or send for `LEASE_S` = 10 s is ended and the port goes back to PoPT), `gui/tnc_term/remote.py` (window side of the facade), `cfg/constant.py` (`TNC_KISS_CMD`, `TNC_KISS_CMD_END`) |
 | Layer | below AX.25 L2: serial line between PoPT and a TNC, before KISS is running |
 | Tests | `tests/test_tnc_probe_45a.py`, `tests/test_tnc_auto_kiss_45b.py`, `tests/test_tnc_term_real_45c.py`, `tests/test_kiss_serial_init_r30.py` |
 

@@ -15,6 +15,23 @@ from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 
 _LOCAL_MIRROR = []          # CfgMirror without client: GUI areas only (windows built without the main window)
+# S3.4b point 6 (GUI-2>KOORDINATION-162 find 3): what a client raises when its connection to the core is gone (a
+# network client: ConnectionError, TimeoutError, a closed socket) - handled like "no client", never into a window
+TRANSPORT_ERRORS = (OSError, EOFError)
+NO_CONNECTION = 'no connection to the core'
+
+
+def transport(fnc, name: str, /, *args, **kwargs):
+    """ fnc(*args, **kwargs) of a client; a transport error becomes the client's refusal CommandRefused(no
+    connection), which every caller of a client already handles (None / 0, logged throttled). A local client has
+    no connection to lose: its OSError (a file of a query handler) keeps its own text (GUI-2 NIT 1) """
+    try:
+        return fnc(*args, **kwargs)
+    except TRANSPORT_ERRORS as ex:
+        from core.ui_port.commands import CommandRefused
+        local = getattr(getattr(fnc, '__self__', None), 'origin', '') == 'local'
+        why = 'error in the core' if local else NO_CONNECTION
+        raise CommandRefused(f'{name}: {why} ({type(ex).__name__}: {ex})') from None
 
 
 def client_of(owner):
@@ -52,7 +69,7 @@ def core_call(owner, name: str, /, **args) -> int:
         return 0
     from core.ui_port.commands import CommandRefused
     try:
-        return int(client.call(name, **args) or 0)
+        return int(transport(client.call, name, name, **args) or 0)
     except CommandRefused as ex:
         log_throttled(logger, logging.WARNING, ('ui_access_refused', name), f"GUI: command {name!r} refused: {ex}")
         return 0
@@ -153,7 +170,7 @@ def core_query_try(owner, name: str, done, /, **args) -> tuple:
     if takt is not None:
         # GUI-192: one beat for the slow queries of all windows (gui/guiMain/slow_takt.py) - busy and lost results
         # wait and go out again, done gets the reason at the end
-        job, why = takt.ask(owner, name, lambda: client.query(name, **args), done)
+        job, why = takt.ask(owner, name, lambda: transport(client.query, name, name, **args), done)
         if not job:
             log_throttled(logger, logging.WARNING, ('ui_access_query', name), f"GUI: query {name!r} failed: {why}")
         return job, why
@@ -161,7 +178,7 @@ def core_query_try(owner, name: str, done, /, **args) -> tuple:
     from core.ui_port.jobs import JobFailed
     from core.ui_port.queries import QueryTimeout
     try:
-        answer = client.query(name, **args)
+        answer = transport(client.query, name, name, **args)
     except (CommandRefused, QueryTimeout, JobFailed) as ex:
         if not str(ex).endswith(QUERY_BUSY):
             log_throttled(logger, logging.WARNING, ('ui_access_query', name), f"GUI: query {name!r} failed: {ex}")
@@ -178,13 +195,56 @@ def core_query_try(owner, name: str, done, /, **args) -> tuple:
     return job, ''
 
 
+def owner_key(owner) -> str:
+    """ the key of an owner for query_async (S3.4c: a str or int, never the window itself) """
+    return f'{type(owner).__name__}:{id(owner)}'
+
+
+def core_query_async(owner, name: str, done, /, **args) -> int:
+    """ Tk thread, S3.4c (fern_gui.md 5.1a): the query without waiting - done(ok, error, value) follows exactly
+    once in a later round of the collector (TkUiCollector.drain polls the client); a refusal, a timeout or a lost
+    connection come as done(False, text, None). The ticket; 0 if refused at once, without a client or a client
+    without query_async (done is not called then: the caller asks the old way) """
+    client = client_of(owner)
+    fnc = getattr(client, 'query_async', None)
+    if not callable(fnc):
+        return 0
+    try:
+        ticket = int(transport(fnc, name, name, dict(args), done, owner=owner_key(owner)) or 0)
+    except Exception as ex:     # noqa: BLE001 - CommandRefused (no connection) or a client refusing the owner
+        log_throttled(logger, logging.WARNING, ('ui_query_async', name), f'GUI: query_async {name!r}: {ex}')
+        return 0
+    col = _collector_of(owner)
+    if ticket and col is not None and hasattr(col, 'poll_client'):
+        col.poll_client = client        # the collector's drain delivers the done calls (client.poll)
+    return ticket
+
+
+def core_query_cancel(owner, ticket: int):
+    """ Tk thread: a query_async ticket that is no longer wanted - no done after that, its place is free (S3.4c) """
+    cancel = getattr(client_of(owner), 'cancel', None)
+    if not ticket or not callable(cancel):
+        return
+    try:
+        transport(cancel, 'cancel', int(ticket))
+    except Exception as ex:     # noqa: BLE001 - the client is gone: its tickets with it
+        log_throttled(logger, logging.WARNING, 'ui_query_async_cancel', f'GUI: cancel: {ex}')
+
+
 def core_queries_forget(owner):
     """ Tk thread: owner (a window) closes - its slow queries still waiting leave the beat, an answer on its way is
     dropped (no done on a destroyed widget). Windows that are widgets are dropped by the beat anyway when it sees
-    them gone; this is for an owner that is not a widget, or to free the queue at once """
+    them gone; this is for an owner that is not a widget, or to free the queue at once. Its query_async tickets
+    are cancelled too (S3.4c: no done after that) """
     takt = getattr(_collector_of(owner), 'slow_takt', None)
     if takt is not None:
         takt.forget(owner)
+    cancel = getattr(client_of(owner), 'cancel_owner', None)
+    if callable(cancel):
+        try:
+            transport(cancel, 'cancel_owner', owner_key(owner))
+        except Exception as ex:     # noqa: BLE001 - the client is gone: its tickets with it
+            log_throttled(logger, logging.WARNING, 'ui_query_async_cancel', f'GUI: cancel_owner: {ex}')
 
 
 def core_query(owner, name: str, /, **args):
@@ -192,8 +252,8 @@ def core_query(owner, name: str, /, **args):
     A slow query (its answer would be only the job id) is not sent: None and an ERROR - core_query_then is its
     way (KOORDINATION>TESTWACHE-56) """
     client = client_of(owner)
-    if client is None:
-        return None
+    if client is None or name in local_only_refused(client):
+        return None                     # S3.4b: refused as local only before - not asked again in this session
     from core.ui_port.queries import QUERIES
     if getattr(QUERIES.get(name), 'slow', False):
         log_throttled(logger, logging.ERROR, ('ui_access_slow_sync', name),
@@ -203,8 +263,10 @@ def core_query(owner, name: str, /, **args):
     from core.ui_port.jobs import JobFailed
     from core.ui_port.queries import QueryTimeout
     try:
-        return client.query(name, **args)
+        return transport(client.query, name, name, **args)
     except (CommandRefused, QueryTimeout, JobFailed) as ex:
+        if isinstance(ex, CommandRefused) and LOCAL_ONLY in str(ex):
+            local_only_refused(client).add(name)
         log_throttled(logger, logging.WARNING, ('ui_access_query', name), f"GUI: query {name!r} failed: {ex}")
         return None
 
@@ -248,14 +310,50 @@ def gui_cfg_merge(owner, area: str, values: dict) -> bool:
 
 
 # ------------------------------------------------------------------------------------------------- channels
+def snapshot_version(owner, name: str) -> int:
+    """ the version of a snapshot (0 before its first build, without client or versions). S3.4a: from the event
+    stream (snapshot_changed, ui_snap_versions) when the window has its collector - over a network every
+    snapshot_version is a round trip; else asked of the client as before """
+    client = client_of(owner)
+    return _version(owner, client, name) if client is not None else 0
+
+
+def _version(owner, client, name: str) -> int:
+    get = getattr(client, 'snapshot_version', None)
+    if not callable(get):
+        return 0
+
+    def get_version(snap_name):
+        try:
+            return get(snap_name)
+        except TRANSPORT_ERRORS as ex:  # S3.4b point 6: as no answer - the snapshot query says so (throttled)
+            log_throttled(logger, logging.WARNING, ('ui_access_transport', snap_name),
+                          f"GUI: snapshot {snap_name!r}: {NO_CONNECTION} ({type(ex).__name__})")
+            return 0
+    from gui.guiMain.ui_snap_versions import SnapVersions
+    versions = getattr(_collector_of(owner), 'snap_versions', None)
+    if not isinstance(versions, SnapVersions):
+        return get_version(name)        # no collector (or a test's stand-in): asked of the client as before
+    return versions.version(client, name, get_version)
+
+
+LOCAL_ONLY = 'only from the local user interface'    # the core's refusal of a local_only name (queries/commands)
+
+
+def local_only_refused(client) -> set:
+    """ S3.4b (GUI-2 SOLL): the names this client was refused as local only - a remote GUI asks them once per
+    session, not in every tasker round (a new client: a new set) """
+    return client.__dict__.setdefault('_gui_local_only', set())
+
+
 def snapshot(owner, name: str):
     """ a snapshot query, read again only when its version changed (snapshot_version costs no rate token:
-    the window reads channels in every tasker round); None without client or answer """
+    the window reads channels in every tasker round; S3.4a: the version comes with the events); None without
+    client or answer, or when the core refused it as local only before (S3.4b) """
     client = client_of(owner)
-    if client is None:
+    if client is None or name in local_only_refused(client):
         return None
-    get_version = getattr(client, 'snapshot_version', None)
-    version = get_version(name) if callable(get_version) else 0
+    version = _version(owner, client, name)
     cache = client.__dict__.setdefault('_gui_snapshots', {})
     hit = cache.get(name)
     if hit is not None and version and hit[0] == version:

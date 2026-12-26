@@ -3680,6 +3680,33 @@ for _key, _texts in _ROUTE_AUDIT_BBS.items():
     _DE_EN[_key] = _texts[:2]
     _TR_STAT[_key] = _texts[2:]
 
+# PRIO 87 R7 (DEV-GUI-2): button 'take over' of a suggestion with a BBS draft (gui/route_audit/window.py)
+_ROUTE_AUDIT_TAKE = {
+    'ra_s_take': ('Übernehmen …', 'Take over …', 'Overnemen …', 'Reprendre …', 'Převzít …', 'Przejmij …',
+                  'Assumir …', 'Applica …', 'Применить …', 'Застосувати …', 'Adoptar …'),
+    'ra_s_take_none': ('Für diesen Vorschlag gibt es keinen Entwurf zum Übernehmen',
+                       'this suggestion has no draft to take over',
+                       'voor dit voorstel is er geen concept om over te nemen',
+                       'cette suggestion n’a pas de brouillon à reprendre',
+                       'tento návrh nemá koncept k převzetí',
+                       'ta propozycja nie ma szkicu do przejęcia',
+                       'esta sugestão não tem rascunho para assumir',
+                       'questo suggerimento non ha una bozza da applicare',
+                       'у этого предложения нет черновика для применения',
+                       'ця пропозиція не має чернетки для застосування',
+                       'esta sugerencia no tiene borrador para adoptar'),
+    'ra_s_take_admin': ('Übernehmen nur als Sysop (Rolle admin)', 'take over only as sysop (role admin)',
+                        'overnemen alleen als sysop (rol admin)', 'reprise seulement en sysop (rôle admin)',
+                        'převzít jen jako sysop (role admin)', 'przejęcie tylko jako sysop (rola admin)',
+                        'assumir só como sysop (papel admin)', 'applicare solo come sysop (ruolo admin)',
+                        'применить можно только как сисоп (роль admin)',
+                        'застосувати можна лише як сисоп (роль admin)',
+                        'adoptar solo como sysop (rol admin)'),
+}
+for _key, _texts in _ROUTE_AUDIT_TAKE.items():
+    _DE_EN[_key] = _texts[:2]
+    _TR_STAT[_key] = _texts[2:]
+
 # PRIO 89: reports of the route audit to the sysops of other BBS (core/route_audit/sysop_report.py, the dialog
 # gui/route_audit/report_dlg.py); German and English only - the report goes out in one of them
 _SYSOP_REPORT = {

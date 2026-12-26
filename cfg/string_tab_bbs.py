@@ -994,6 +994,18 @@ _DE_EN = {
         'volle Version (2.127.80 statt 2.127)',
         'full version (2.127.80 instead of 2.127)',
     ),
+    'bbs_lbl_footer_machine': (
+        'Maschinenzeile (für andere PoPT-Stationen)',
+        'machine line (for other PoPT stations)',
+    ),
+    'bbs_lbl_footer_bl': (
+        'auch bei Bulletins',
+        'also on bulletins',
+    ),
+    'bbs_lbl_footer_auto': (
+        'auch bei automatischen Mails der Station',
+        'also on automatic mails of the station',
+    ),
     'bbs_help_footer_full_version': (
         'Volle Version zeigt Empfängern den genauen Stand.',
         'The full version shows receivers the exact state.',
@@ -1006,6 +1018,75 @@ _DE_EN = {
         'Mail-Fußzeile nicht gespeichert: {}',
         'Mail footer not saved: {}',
     ),
+    'bbs_draft_refused': (
+        'Entwurf aus dem Routen-Audit nicht übernommen: {}',
+        'Draft from the route audit not taken: {}',
+    ),
+    'bbs_draft_bad': (
+        'kein Entwurf für die BBS-Einstellungen',
+        'not a draft for the BBS settings',
+    ),
+    'bbs_draft_no_partner': (
+        'kein anderer Partner kennt dieses Ziel',
+        'no other partner knows this destination',
+    ),
+    'bbs_draft_partner_unknown': (
+        'dieser Partner steht nicht in der Forward-Konfig',
+        'this partner is not in the forward config',
+    ),
+    'bbs_draft_bad_dest': (
+        'das Ziel ist kein BBS-Rufzeichen oder der Partner selbst',
+        'the destination is no BBS call or the partner itself',
+    ),
+    'bbs_draft_form_errors': (
+        'erst die Fehler im gezeigten Partner beheben',
+        'first fix the errors of the partner shown',
+    ),
+    'bbs_draft_other_window': (
+        'ein anderes Einstellungsfenster ist offen',
+        'another settings window is open',
+    ),
+    'bbs_draft_already': (
+        'war schon so eingestellt, nichts geändert',
+        'was set like this already, nothing changed',
+    ),
+    'bbs_draft_note_pause': (
+        'Entwurf aus dem Routen-Audit: {partner} wird nicht mehr angerufen (kein Connect), die Mails bleiben in der '
+        'Warteschlange. Prüfen und speichern, oder Abbrechen.',
+        'Draft from the route audit: {partner} is not called any more (no connect), the mails stay in the queue. '
+        'Check and save, or Cancel.',
+    ),
+    'bbs_draft_note_route': (
+        'Entwurf aus dem Routen-Audit: PN an {dest} gehen über {partner} (bekannte BBS dahinter). Prüfen und '
+        'speichern, oder Abbrechen.',
+        'Draft from the route audit: private mail to {dest} goes via {partner} (known BBS behind it). Check and '
+        'save, or Cancel.',
+    ),
+    # PRIO 87 R4: forward window (gui/bbs_gui/guiBBS_fwd_q.py), switches instead of sub tabs (N166)
+    'bbs_fwdw_routes': ('Routen', 'Routes'),
+    'bbs_fwdw_view': ('Ansicht:', 'View:'),
+    'bbs_fwdw_per_partner': ('Je Partner', 'Per partner'),
+    'bbs_fwdw_conns': ('Verbindungen', 'Connections'),
+    'bbs_fwdw_audit': ('Im Routen-Audit zeigen', 'Show in route audit'),
+    'bbs_fwdw_no_partner': ('Kein Partner an diesem Port.', 'No partner on this port.'),
+    'bbs_fwd_start_no_core': ('Keine Verbindung zum Kern, kein Forward gestartet.',
+                              'No connection to the core, no forward started.'),
+    # R66 gap audit: the mail import line of the General tab (gui/bbs_gui/bbs_settings/import_line.py)
+    'bbs_import_lbl': ('Mail-Import', 'Mail import'),
+    'bbs_import_open': ('Ordner öffnen', 'Open folder'),
+    'bbs_import_none': ('Noch kein Import seit dem Start.', 'No import since the start.'),
+    'bbs_import_last': ('Zuletzt {}: {} gespeichert', 'Last {}: {} stored'),
+    'bbs_import_rest': (', {} nicht übernommen', ', {} not taken'),
+    'bbs_import_last_bad': ('Zuletzt {}: Formatfehler, Datei behalten', 'Last {}: format error, file kept'),
+    'bbs_import_failed': ('{} nicht gespeichert (Datei .failed)', '{} not stored (file .failed)'),
+    'bbs_import_skipped': ('{} ausgelassen (schon gespeichert)', '{} left out (stored already)'),
+    'bbs_import_not_queued': ('{} nicht eingereiht (Entwürfe)', '{} not queued (drafts)'),
+    'bbs_import_local_only': ('Ordner und Stand nur in der lokalen GUI mit laufendem Kern.',
+                              'Folder and state only in the local GUI with a running core.'),
+    'bbs_tip_import': ('Eine Datei import.poxt in diesem Ordner wird automatisch importiert (SP/SB, Betreff, '
+                       'Text, /EX). Fehler meldet eine PN an den Sysop.',
+                       'A file import.poxt in this folder is imported by itself (SP/SB, subject, text, /EX). '
+                       'Errors come as a PN to the sysop.'),
 }
 
 _TR_BBS = {
@@ -2514,7 +2595,7 @@ _TR_BBS = {
                                    'Partner se považuje za vypadlého po (h)', 'Partner uznany za niedostępny po (h)',
                                    'Parceiro considerado em falha após (h)', 'Partner considerato fuori uso dopo (h)',
                                    'Партнёр считается отказавшим через (ч)',
-                                   'Партнер вважається таким, що відмовив, через (год)',
+                                   'Партнер недоступний через (год)',     # R66: one line, room for the import line
                                    'Socio se considera caído tras (h)'),
     'bbs_tip_fwd_balance_fail_h': (
         'Uren zonder geslaagde forward-sessie, 1 tot 168, standaard 6. Daarna kiest de verdeling een andere partner.',
@@ -4157,6 +4238,39 @@ _TR_BBS = {
         'повна версія (2.127.80 замість 2.127)',
         'versión completa (2.127.80 en lugar de 2.127)',
     ),
+    'bbs_lbl_footer_machine': (
+        'machineregel (voor andere PoPT-stations)',
+        'ligne machine (pour les autres stations PoPT)',
+        'strojový řádek (pro ostatní stanice PoPT)',
+        'wiersz maszynowy (dla innych stacji PoPT)',
+        'linha de máquina (para outras estações PoPT)',
+        'riga macchina (per altre stazioni PoPT)',
+        'машинная строка (для других станций PoPT)',
+        'машинний рядок (для інших станцій PoPT)',
+        'línea de máquina (para otras estaciones PoPT)',
+    ),
+    'bbs_lbl_footer_bl': (
+        'ook bij bulletins',
+        'aussi pour les bulletins',
+        'také u bulletinů',
+        'także w biuletynach',
+        'também em boletins',
+        'anche nei bollettini',
+        'также в бюллетенях',
+        'також у бюлетенях',
+        'también en boletines',
+    ),
+    'bbs_lbl_footer_auto': (
+        'ook bij automatische mails van het station',
+        'aussi pour les mails automatiques de la station',
+        'také u automatických zpráv stanice',
+        'także w automatycznych wiadomościach stacji',
+        'também em mensagens automáticas da estação',
+        'anche nelle mail automatiche della stazione',
+        'также в автоматических письмах станции',
+        'також в автоматичних листах станції',
+        'también en correos automáticos de la estación',
+    ),
     'bbs_help_footer_full_version': (
         'De volledige versie toont ontvangers de exacte stand.',
         'La version complète montre aux destinataires l’état exact.',
@@ -4189,6 +4303,290 @@ _TR_BBS = {
         'Подпись письма не сохранена: {}',
         'Підпис листа не збережено: {}',
         'Pie de correo no guardado: {}',
+    ),
+    'bbs_draft_refused': (
+        'Concept uit de route-audit niet overgenomen: {}',
+        'Brouillon de l’audit des routes non repris : {}',
+        'Návrh z auditu tras nepřevzat: {}',
+        'Szkic z audytu tras nie przejęty: {}',
+        'Rascunho da auditoria de rotas não aplicado: {}',
+        'Bozza dall’audit delle rotte non applicata: {}',
+        'Черновик из аудита маршрутов не принят: {}',
+        'Чернетку з аудиту маршрутів не прийнято: {}',
+        'Borrador de la auditoría de rutas no aplicado: {}',
+    ),
+    'bbs_draft_bad': (
+        'geen concept voor de BBS-instellingen',
+        'pas un brouillon pour les réglages BBS',
+        'není návrh pro nastavení BBS',
+        'to nie szkic dla ustawień BBS',
+        'não é um rascunho para as definições BBS',
+        'non è una bozza per le impostazioni BBS',
+        'не черновик для настроек BBS',
+        'не чернетка для налаштувань BBS',
+        'no es un borrador para los ajustes BBS',
+    ),
+    'bbs_draft_no_partner': (
+        'geen andere partner kent deze bestemming',
+        'aucun autre partenaire ne connaît cette destination',
+        'žádný jiný partner tento cíl nezná',
+        'żaden inny partner nie zna tego celu',
+        'nenhum outro parceiro conhece este destino',
+        'nessun altro partner conosce questa destinazione',
+        'ни один другой партнёр не знает эту цель',
+        'жоден інший партнер не знає цієї цілі',
+        'ningún otro socio conoce este destino',
+    ),
+    'bbs_draft_partner_unknown': (
+        'deze partner staat niet in de forward-configuratie',
+        'ce partenaire n’est pas dans la config du forward',
+        'tento partner není v konfiguraci forwardu',
+        'tego partnera nie ma w konfiguracji forwardu',
+        'este parceiro não está na configuração de forward',
+        'questo partner non è nella configurazione del forward',
+        'этого партнёра нет в настройках форварда',
+        'цього партнера немає в налаштуваннях форварду',
+        'este socio no está en la configuración del forward',
+    ),
+    'bbs_draft_bad_dest': (
+        'de bestemming is geen BBS-roepnaam of de partner zelf',
+        'la destination n’est pas un indicatif BBS ou est le partenaire lui-même',
+        'cíl není volací znak BBS nebo je to sám partner',
+        'cel nie jest znakiem BBS albo jest samym partnerem',
+        'o destino não é um indicativo BBS ou é o próprio parceiro',
+        'la destinazione non è un nominativo BBS o è il partner stesso',
+        'цель не позывной BBS или сам партнёр',
+        'ціль не позивний BBS або сам партнер',
+        'el destino no es un indicativo BBS o es el propio socio',
+    ),
+    'bbs_draft_form_errors': (
+        'eerst de fouten van de getoonde partner oplossen',
+        'corrigez d’abord les erreurs du partenaire affiché',
+        'nejdřív opravte chyby zobrazeného partnera',
+        'najpierw popraw błędy pokazanego partnera',
+        'primeiro corrija os erros do parceiro mostrado',
+        'prima correggi gli errori del partner mostrato',
+        'сначала исправьте ошибки показанного партнёра',
+        'спершу виправте помилки показаного партнера',
+        'primero corrige los errores del socio mostrado',
+    ),
+    'bbs_draft_other_window': (
+        'een ander instellingenvenster is open',
+        'une autre fenêtre de réglages est ouverte',
+        'je otevřené jiné okno nastavení',
+        'otwarte jest inne okno ustawień',
+        'outra janela de definições está aberta',
+        'è aperta un’altra finestra delle impostazioni',
+        'открыто другое окно настроек',
+        'відкрито інше вікно налаштувань',
+        'hay otra ventana de ajustes abierta',
+    ),
+    'bbs_draft_already': (
+        'stond al zo ingesteld, niets gewijzigd',
+        'était déjà réglé ainsi, rien de changé',
+        'už bylo takto nastaveno, nic se nezměnilo',
+        'już tak ustawione, nic nie zmieniono',
+        'já estava assim, nada mudou',
+        'era già impostato così, nulla è cambiato',
+        'уже было так настроено, ничего не изменено',
+        'вже було так налаштовано, нічого не змінено',
+        'ya estaba así, no se cambió nada',
+    ),
+    'bbs_draft_note_pause': (
+        'Concept uit de route-audit: {partner} wordt niet meer gebeld (geen connect), de mails blijven in de '
+        'wachtrij. Controleren en opslaan, of Annuleren.',
+        'Brouillon de l’audit des routes : {partner} n’est plus appelé (pas de connexion), les mails restent dans '
+        'la file. Vérifiez et enregistrez, ou Annuler.',
+        'Návrh z auditu tras: {partner} se už nevolá (žádné spojení), maily zůstávají ve frontě. Zkontrolujte a '
+        'uložte, nebo Zrušit.',
+        'Szkic z audytu tras: {partner} nie jest już wywoływany (bez połączenia), maile zostają w kolejce. Sprawdź '
+        'i zapisz albo Anuluj.',
+        'Rascunho da auditoria de rotas: {partner} deixa de ser chamado (sem ligação), os mails ficam na fila. '
+        'Verifique e guarde, ou Cancelar.',
+        'Bozza dall’audit delle rotte: {partner} non viene più chiamato (nessuna connessione), le mail restano in '
+        'coda. Controlla e salva, oppure Annulla.',
+        'Черновик из аудита маршрутов: {partner} больше не вызывается (без соединения), письма остаются в очереди. '
+        'Проверьте и сохраните или Отмена.',
+        'Чернетка з аудиту маршрутів: {partner} більше не викликається (без з’єднання), листи лишаються в черзі. '
+        'Перевірте й збережіть або Скасувати.',
+        'Borrador de la auditoría de rutas: {partner} ya no se llama (sin conexión), los correos quedan en la cola. '
+        'Revisa y guarda, o Cancelar.',
+    ),
+    'bbs_draft_note_route': (
+        'Concept uit de route-audit: privémail aan {dest} gaat via {partner} (bekende BBS erachter). Controleren en '
+        'opslaan, of Annuleren.',
+        'Brouillon de l’audit des routes : le courrier privé pour {dest} passe par {partner} (BBS connue derrière). '
+        'Vérifiez et enregistrez, ou Annuler.',
+        'Návrh z auditu tras: soukromá pošta pro {dest} jde přes {partner} (známá BBS za ním). Zkontrolujte a '
+        'uložte, nebo Zrušit.',
+        'Szkic z audytu tras: prywatna poczta do {dest} idzie przez {partner} (znana BBS za nim). Sprawdź i zapisz '
+        'albo Anuluj.',
+        'Rascunho da auditoria de rotas: o correio privado para {dest} vai por {partner} (BBS conhecida atrás). '
+        'Verifique e guarde, ou Cancelar.',
+        'Bozza dall’audit delle rotte: la posta privata per {dest} passa da {partner} (BBS nota dietro). Controlla '
+        'e salva, oppure Annulla.',
+        'Черновик из аудита маршрутов: личная почта для {dest} идёт через {partner} (известная BBS за ним). '
+        'Проверьте и сохраните или Отмена.',
+        'Чернетка з аудиту маршрутів: особиста пошта для {dest} іде через {partner} (відома BBS за ним). Перевірте '
+        'й збережіть або Скасувати.',
+        'Borrador de la auditoría de rutas: el correo privado para {dest} va por {partner} (BBS conocida detrás). '
+        'Revisa y guarda, o Cancelar.',
+    ),
+    'bbs_fwdw_routes': ('Routes', 'Routes', 'Trasy', 'Trasy', 'Rotas', 'Rotte', 'Маршруты', 'Маршрути', 'Rutas'),
+    'bbs_fwdw_view': ('Weergave:', 'Vue :', 'Zobrazení:', 'Widok:', 'Vista:', 'Vista:', 'Вид:', 'Вигляд:',
+                      'Vista:'),
+    'bbs_fwdw_per_partner': ('Per partner', 'Par partenaire', 'Podle partnera', 'Wg partnera', 'Por parceiro',
+                             'Per partner', 'По партнёрам', 'За партнерами', 'Por socio'),
+    'bbs_fwdw_conns': ('Verbindingen', 'Connexions', 'Spojení', 'Połączenia', 'Ligações', 'Connessioni',
+                       'Соединения', "З'єднання", 'Conexiones'),
+    'bbs_fwdw_audit': ('Tonen in route-audit', "Afficher dans l'audit des routes", 'Zobrazit v auditu tras',
+                       'Pokaż w audycie tras', 'Mostrar na auditoria de rotas', "Mostra nell'audit rotte",
+                       'Показать в аудите маршрутов', 'Показати в аудиті маршрутів',
+                       'Mostrar en la auditoría de rutas'),
+    'bbs_fwdw_no_partner': ('Geen partner op deze poort.', 'Aucun partenaire sur ce port.',
+                            'Na tomto portu není žádný partner.', 'Brak partnera na tym porcie.',
+                            'Nenhum parceiro nesta porta.', 'Nessun partner su questa porta.',
+                            'На этом порту нет партнёра.', 'На цьому порту немає партнера.',
+                            'Ningún socio en este puerto.'),
+    'bbs_fwd_start_no_core': ('Geen verbinding met de kern, geen forward gestart.',
+                              'Pas de connexion au noyau, aucun forward lancé.',
+                              'Žádné spojení s jádrem, forward nespuštěn.',
+                              'Brak połączenia z rdzeniem, forward nie uruchomiony.',
+                              'Sem ligação ao núcleo, nenhum forward iniciado.',
+                              'Nessuna connessione al nucleo, nessun forward avviato.',
+                              'Нет соединения с ядром, forward не запущен.',
+                              "Немає з'єднання з ядром, forward не запущено.",
+                              'Sin conexión con el núcleo, ningún forward iniciado.'),
+    # R66 gap audit: the mail import line (AI translated)
+    'bbs_import_lbl': (
+        'Mail-import',
+        'Import de mails',
+        'Import mailů',
+        'Import maili',
+        'Importar mails',
+        'Importazione mail',
+        'Импорт',
+        'Імпорт листів',
+        'Importar correo',
+    ),
+    'bbs_import_open': (
+        'Map openen',
+        'Ouvrir le dossier',
+        'Otevřít složku',
+        'Otwórz folder',
+        'Abrir pasta',
+        'Apri cartella',
+        'Открыть папку',
+        'Відкрити теку',
+        'Abrir carpeta',
+    ),
+    'bbs_import_none': (
+        'Nog geen import sinds de start.',
+        'Aucun import depuis le démarrage.',
+        'Od spuštění žádný import.',
+        'Brak importu od startu.',
+        'Nenhuma importação desde o início.',
+        'Nessuna importazione dall’avvio.',
+        'С запуска импорта не было.',
+        'Від запуску імпорту не було.',
+        'Ninguna importación desde el inicio.',
+    ),
+    'bbs_import_last': (
+        'Laatst {}: {} opgeslagen',
+        'Dernier {} : {} enregistré(s)',
+        'Naposledy {}: {} uloženo',
+        'Ostatnio {}: {} zapisano',
+        'Último {}: {} guardado(s)',
+        'Ultimo {}: {} salvate',
+        'Последний {}: сохранено {}',
+        'Останній {}: збережено {}',
+        'Último {}: {} guardado(s)',
+    ),
+    'bbs_import_rest': (
+        ', {} niet overgenomen',
+        ', {} non repris',
+        ', {} nepřevzato',
+        ', {} nie przejęto',
+        ', {} não aceite(s)',
+        ', {} non accettate',
+        ', не принято {}',
+        ', не прийнято {}',
+        ', {} no aceptado(s)',
+    ),
+    'bbs_import_last_bad': (
+        'Laatst {}: formaatfout, bestand bewaard',
+        'Dernier {} : erreur de format, fichier gardé',
+        'Naposledy {}: chyba formátu, soubor ponechán',
+        'Ostatnio {}: błąd formatu, plik zachowany',
+        'Último {}: erro de formato, ficheiro mantido',
+        'Ultimo {}: errore di formato, file tenuto',
+        'Последний {}: ошибка формата, файл сохранён',
+        'Останній {}: помилка формату, файл збережено',
+        'Último {}: error de formato, archivo guardado',
+    ),
+    'bbs_import_failed': (
+        '{} niet opgeslagen (bestand .failed)',
+        '{} non enregistré(s) (fichier .failed)',
+        '{} neuloženo (soubor .failed)',
+        '{} nie zapisano (plik .failed)',
+        '{} não guardado(s) (ficheiro .failed)',
+        '{} non salvate (file .failed)',
+        'не сохранено {} (файл .failed)',
+        'не збережено {} (файл .failed)',
+        '{} no guardado(s) (archivo .failed)',
+    ),
+    'bbs_import_skipped': (
+        '{} overgeslagen (al opgeslagen)',
+        '{} omis (déjà enregistrés)',
+        '{} vynecháno (už uloženo)',
+        '{} pominięto (już zapisane)',
+        '{} omitido(s) (já guardado)',
+        '{} saltate (già salvate)',
+        'пропущено {} (уже сохранено)',
+        'пропущено {} (вже збережено)',
+        '{} omitido(s) (ya guardado)',
+    ),
+    'bbs_import_not_queued': (
+        '{} niet in de wachtrij (concepten)',
+        '{} pas en file (brouillons)',
+        '{} nezařazeno (koncepty)',
+        '{} nie w kolejce (szkice)',
+        '{} fora da fila (rascunhos)',
+        '{} non in coda (bozze)',
+        'не в очереди {} (черновики)',
+        'не в черзі {} (чернетки)',
+        '{} fuera de la cola (borradores)',
+    ),
+    'bbs_import_local_only': (
+        'Map en stand alleen in de lokale GUI met draaiende kern.',
+        'Dossier et état seulement dans la GUI locale avec le noyau actif.',
+        'Složka a stav jen v místním GUI s běžícím jádrem.',
+        'Folder i stan tylko w lokalnym GUI z działającym rdzeniem.',
+        'Pasta e estado só na GUI local com o núcleo a correr.',
+        'Cartella e stato solo nella GUI locale con il nucleo attivo.',
+        'Папка и состояние только в локальном GUI с работающим ядром.',
+        'Тека і стан лише в локальному GUI з працюючим ядром.',
+        'Carpeta y estado solo en la GUI local con el núcleo activo.',
+    ),
+    'bbs_tip_import': (
+        'Een bestand import.poxt in deze map wordt automatisch geïmporteerd (SP/SB, onderwerp, tekst, /EX). '
+        'Fouten komen als PN naar de sysop.',
+        'Un fichier import.poxt dans ce dossier est importé automatiquement (SP/SB, sujet, texte, /EX). Les '
+        'erreurs arrivent en PN au sysop.',
+        'Soubor import.poxt v této složce se importuje sám (SP/SB, předmět, text, /EX). Chyby přijdou '
+        'sysopovi jako PN.',
+        'Plik import.poxt w tym folderze jest importowany automatycznie (SP/SB, temat, tekst, /EX). Błędy '
+        'trafiają do sysopa jako PN.',
+        'Um ficheiro import.poxt nesta pasta é importado automaticamente (SP/SB, assunto, texto, /EX). Os '
+        'erros chegam ao sysop como PN.',
+        'Un file import.poxt in questa cartella viene importato da solo (SP/SB, oggetto, testo, /EX). Gli '
+        'errori arrivano al sysop come PN.',
+        'Файл import.poxt в этой папке импортируется автоматически (SP/SB, тема, текст, /EX). Ошибки '
+        'приходят сисопу как PN.',
+        'Файл import.poxt у цій теці імпортується автоматично (SP/SB, тема, текст, /EX). Помилки надходять '
+        'сисопу як PN.',
+        'Un archivo import.poxt en esta carpeta se importa solo (SP/SB, asunto, texto, /EX). Los errores '
+        'llegan al sysop como PN.',
     ),
 }
 

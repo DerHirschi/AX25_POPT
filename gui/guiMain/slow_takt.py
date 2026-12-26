@@ -42,11 +42,18 @@ GONE = 'no answer from the core within {:.0f} s'
 TICKET_BASE = 1 << 40       # a ticket of a waiting query: positive, never a job id of the core
 
 
-def width() -> int:
-    """ slow queries on their way at once: what both bounds of the core allow (read, not copied) """
-    from core.ui_port.clients import MAX_OPEN_QUERIES
+KEEP_FOR_TK = 1             # S3.4b point 7: open places the beat leaves to the Tk thread's own (job) queries
+
+
+def width(origin: str = '') -> int:
+    """ slow queries on their way at once: what both bounds of the core allow for a client of this origin (read,
+    not copied), less KEEP_FOR_TK - the job queries of the Tk thread share the open places with them; a full beat
+    refused them at start-up ('channel: too many open queries', live log R65). Unknown origin: the smallest bound """
+    from core.ui_port import clients
     from core.ui_port.events import RESULTS_WAITING_MAX
-    return max(1, min(int(MAX_OPEN_QUERIES), int(RESULTS_WAITING_MAX)))
+    by_origin = getattr(clients, 'MAX_OPEN_QUERIES_BY_ORIGIN', {})
+    open_max = by_origin.get(origin, clients.MAX_OPEN_QUERIES)
+    return max(1, min(int(open_max) - KEEP_FOR_TK, int(RESULTS_WAITING_MAX)))
 
 
 def is_busy(reason: str) -> bool:
@@ -89,7 +96,11 @@ class SlowTakt:
         self._out = {}                      # job id -> entry on its way
         self._order = {}                    # id(owner) -> deque of the owner's entries in the order asked
         self._tickets = itertools.count(TICKET_BASE)
-        self.width = width()
+        self.width = width()                # the smallest bound until the client is known (size_for)
+
+    def size_for(self, origin: str):
+        """ the client of the queries is known (collector.results_of): its origin's bound (S3.4c: local 4, net 2) """
+        self.width = width(origin)
 
     def __repr__(self):
         return f'SlowTakt(waiting={len(self._wait)}, out={len(self._out)}/{self.width})'

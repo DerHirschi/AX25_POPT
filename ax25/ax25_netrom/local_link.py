@@ -47,7 +47,7 @@ class LocalLinkSession(NetRomL4Session):
         """ C5 (rights bug hunt R42): the user's call is unproven on the connection that came in here (alias,
             'reconnected to', Telnet guest); the station CLI then treats it like a claimed one. It goes on with
             every further local link, as this session is the user's connection there. """
-        return self._call_unproven or self.call_by_alias is True
+        return self._call_unproven or self.call_by_alias is True or self._onward_taken is True   # RECHTE-96
 
     # ------------------------------------------------------------------ onward connect (forward over the node)
     def expect_onward_connect(self, target: str):

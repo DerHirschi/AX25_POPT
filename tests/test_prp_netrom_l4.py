@@ -15,6 +15,7 @@ from cli.cliStationIdent import get_station_id_obj
 
 def _cli(_sess):
     c = mock.Mock()
+    c.call_unproven = lambda: False         # the call is proven (a Mock answer counts as unproven: auto login)
     c.get_own_stat_identy = lambda: get_station_id_obj('{PoPT-' + PRP_VER_ADM_SIG + '-4}')
     return c
 class _Engine:

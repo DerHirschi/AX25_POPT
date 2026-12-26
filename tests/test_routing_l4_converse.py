@@ -54,7 +54,7 @@ def setup(get_entry=_user):
 def session(popt, call, real_cli=False):
     patches = [mock.patch.object(NetRomL4Session, '_init_prp', lambda s: l4mod._DummyPRP())]
     if not real_cli:
-        patches.append(mock.patch.object(NetRomL4Session, '_init_cli', lambda s: setattr(s, 'cli', mock.Mock())))
+        patches.append(mock.patch.object(NetRomL4Session, '_init_cli', lambda s: setattr(s, 'cli', mock.Mock(call_unproven=lambda: False))))
     for p in patches:
         p.start()
     try:

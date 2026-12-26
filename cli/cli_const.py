@@ -213,6 +213,8 @@ CLI_DEF_CMD_NODE =['QUIT',
                                 'ACHAT',
                                 'AMSGS',
                                 'ACLEAR',
+                                'ABLN',
+                                'ABTX',
                                 # === Path
                                 'PATH',
                                 # ==== AUTH
@@ -315,6 +317,8 @@ CLI_DEF_CMD_BOX = ['QUIT',
                    'ACHAT',
                    'AMSGS',
                    'ACLEAR',
+                   'ABLN',
+                   'ABTX',
                    # === Path
                    'PATH',
                    # ==== AUTH
@@ -420,6 +424,8 @@ CLI_GUEST_CMDS = [
     'IPROUTE', 'ARP', 'IPADDR', 'IPSTAT', 'KERNELIF',
     # connect (not C!), converse, channels, monitor
     'CONNECT', 'CONV', 'CONVERS', 'L', 'ALIAS', 'BELL', 'CH', 'MONITOR', 'CHLIST', 'CHINFO', 'AMSGS',
+    # APRS bulletins: reading the public board (N128, KOORDINATION Q2); ABTX not
+    'ABLN',
     # mailbox like FBB: read and send (KOORDINATION>RECHTE-6); no K/KM/MR; ALTER (password) only after the
     # L18 fix (first password only with a proven call) - until then the sysop sets it
     'LB', 'LN', 'LM', 'LL', 'L<', 'L>', 'L@', 'R', 'FWDINFO', 'SP', 'SR', 'SB',
@@ -467,4 +473,6 @@ CLI_RIGHTS_MIGRATION = (
     # telnet guest: read only (KOORDINATION>CLI-74; TALK/CQ/BEACON stay blocked by tag), PARAMETER like PARMS
     (17, 'no_login', ['TIME', 'STAT', 'PARAMETER'], ('telnet_guest',)),
     (18, 'no_login', ['PARAMETER'], ('guest',)),
+    (19, 'no_login', ['ABLN', 'ABTX']),             # APRS bulletins (N128, DEV-Rechte): basic and extended
+    (20, 'no_login', ['ABLN'], ('guest',)),         # reading the board only (KOORDINATION Q2)
 )

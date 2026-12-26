@@ -23,19 +23,19 @@ class TestWithClient(unittest.TestCase):
         self.core.ui_tasker_thread = threading.current_thread()      # queries run inline (as in the tasker)
         self.ran = []
         self.owner = {}                                              # token -> client id (as a facade keeps it)
-        command('t.old', role='viewer', args={'n': int})(lambda core, n: self.ran.append(('old', n)))
-        query('t.old_q', role='viewer', args={'n': int})(lambda core, n: ('old', n))
+        command('t.old', role='viewer', local_only=False, args={'n': int})(lambda core, n: self.ran.append(('old', n)))
+        query('t.old_q', role='viewer', local_only=False, args={'n': int})(lambda core, n: ('old', n))
 
         def _open(core, client, token):
             self.owner[token] = client
             self.ran.append(('open', client, token))
-        command('t.open', role='viewer', args={'token': str}, with_client=True)(_open)
+        command('t.open', role='viewer', local_only=False, args={'token': str}, with_client=True)(_open)
 
         def _read(core, client, token):
             if self.owner.get(token) != client:
                 return {'refused': 'not your session'}               # a reason, no exception
             return {'client': client}
-        query('t.read', role='viewer', args={'token': str}, with_client=True)(_read)
+        query('t.read', role='viewer', local_only=False, args={'token': str}, with_client=True)(_read)
 
     def test_old_handlers_unchanged(self):
         client = LocalClient(self.core, role='viewer')

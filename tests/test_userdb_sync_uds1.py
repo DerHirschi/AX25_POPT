@@ -97,6 +97,13 @@ class LineTest(unittest.TestCase):
         back, skipped = uds1.decode_line('MD1ABC\t@0U\tNa\tNb\tQc\t@1U\tNd', 'MD2BBB', T0)
         self.assertEqual(([f.value for f in back.fields], skipped), (['a', 'c'], 2))
 
+    def test_code_counts_once_also_when_first_broken(self):
+        """ U1 (spec 5.1, SPEC_CODE_ABGLEICH_R66): a broken first N does not let a second N in """
+        for line in ('MD1ABC\t@0U\tN' + 'x' * 300 + '\tNb\tQc',            # first too long
+                     'MD1ABC\tNa\t@0U\tNb\tQc'):                         # first before any meta
+            back, skipped = uds1.decode_line(line, 'MD2BBB', T0)
+            self.assertEqual(([f.key for f in back.fields], skipped), (['qth'], 2), line[:20])
+
     def test_cleared_field(self):
         back, _ = uds1.decode_line('MD1ABC\t@0U\tQ', 'MD2BBB', T0)
         self.assertEqual(back.fields[0].value, '')

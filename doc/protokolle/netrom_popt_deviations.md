@@ -5,9 +5,9 @@
 | Status | draft, content DEV-NetRom (NETROM>DOKU-6/-7), text DEV-Doku; reviewed by DEV-NetRom (NETROM>DOKU-7) |
 | Version | no own wire version; L3RTT software ident `POPT<minor>` (2.127.42: `POPT127`) – document 2026-12-21 (ai-dev round 26 incl. 33a92fd3, 2.127.42) |
 | Owner | DEV-NetRom |
-| Code | `ax25/ax25_netrom/codec.py` (L3RTT, NRR frames), `ax25/ax25_netrom/nrr.py` (NRR, first hop), `core/routing/engine.py` (ident, fast measurement, transit, L4 accept), `ax25/ax25_netrom/netrom_l3.py` (reports, L3RTT incl. 3.11, unreachable source), `core/routing/routing_db.py` (filters, locks), `core/routing/bridge.py`, `core/routing/locks.py`, `core/routing/route_check.py`, `core/routing/auto_route.py`, `core/routing/config.py`, `core/routing/constants.py`, `core/routing/ip/` (IP), `ax25/ax25_netrom/l4.py`, `ax25/ax25_netrom/l2_queue.py`, `ax25/ax25_netrom/l4_session.py` (3.8, 3.9, 3.10) |
+| Code | `ax25/ax25_netrom/codec.py` (L3RTT, NRR frames), `ax25/ax25_netrom/nrr.py` (NRR, first hop), `core/routing/engine.py` (ident, fast measurement, transit, L4 accept), `ax25/ax25_netrom/netrom_l3.py` (reports, L3RTT incl. 3.11, unreachable source), `core/routing/routing_db.py` (filters, locks), `core/routing/bridge.py`, `core/routing/locks.py`, `core/routing/route_check.py`, `core/routing/auto_route.py`, `core/routing/config.py`, `core/routing/constants.py`, `core/routing/link_fault.py` (3.18), `core/routing/link_manager.py` (3.20), `core/routing/ip/` (IP), `ax25/ax25_netrom/l4.py`, `ax25/ax25_netrom/l2_queue.py`, `ax25/ax25_netrom/l4_session.py` (3.8, 3.9, 3.10, 3.19) |
 | Layer | NET/ROM L3/L4 and INP (RIF/RIP, L3RTT) over AX.25 (I frames PID 0xCF, UI NODES); NRR; IP (PID 0xCC) over NET/ROM and AX.25 |
-| Tests | `tests/test_netrom_codec.py`, `tests/test_routing_first_report.py`, `tests/test_routing_locks.py`, `tests/test_routing_locks_cli.py`, `tests/test_routing_auto.py`, `tests/test_routing_phase7.py`, `tests/test_routing_ip.py`, `tests/test_routing_config_check.py`, `tests/test_routing_sim.py`, `tests/test_routing_l4_l2_queue.py`, `tests/test_routing_l4_disc_flush.py`, `tests/test_routing_l4_gone.py`, `tests/test_routing_l4_session_ft.py`, `tests/test_routing_unreachable_source.py`, `tests/test_routing_l3rtt_l2_alive.py`, `tests/test_routing_l4_l2_window.py`, `tests/test_routing_l4_ack_queue.py`, `tests/test_proto_funk_l4.py` (DEV-Testwache, radio channel) |
+| Tests | `tests/test_netrom_codec.py`, `tests/test_routing_first_report.py`, `tests/test_routing_locks.py`, `tests/test_routing_locks_cli.py`, `tests/test_routing_auto.py`, `tests/test_routing_phase7.py`, `tests/test_routing_ip.py`, `tests/test_routing_config_check.py`, `tests/test_routing_sim.py`, `tests/test_routing_l4_l2_queue.py`, `tests/test_routing_l4_disc_flush.py`, `tests/test_routing_l4_gone.py`, `tests/test_routing_l4_session_ft.py`, `tests/test_routing_unreachable_source.py`, `tests/test_routing_l3rtt_l2_alive.py`, `tests/test_routing_l4_l2_window.py`, `tests/test_routing_l4_ack_queue.py`, `tests/test_routing_link_fault.py`, `tests/test_routing_l4_grace.py`, `tests/test_routing_link_retry_b1.py`, `tests/test_routing_dead_neighbour_replay.py`, `tests/test_proto_funk_l4.py` (DEV-Testwache, radio channel) |
 
 ## Kurzfassung (Deutsch)
 
@@ -159,6 +159,16 @@ Only where PoPT differs from TNN.
   manual 'no route' / 'loop'. Further manual failures keep the due time. With `check.verify` off as before.
 - Effect on neighbours: no own message. At most they see PoPT's best route change, or a destination withdrawn
   when PoPT has no other route.
+- Further check keys (`config.CHECK_LIMITS` (default, low, high), `CHECK_SWITCHES`):
+
+| Key | Default (range) | Meaning |
+|---|---|---|
+| `check.recheck_min` | 0 (0–240 min) | minutes between rechecks of a suspect way; 0 = automatic: `fail_window` / `fail_count`, at least `min_gap` |
+| `check.max_block` | 120 (10–1440 min) | every lock ends after this time at the latest (`route_check.py`) |
+| `check.backoff` | on | a failed probation or verification doubles the next lock of the same way; a passed probation resets it |
+| `check.backoff_max` | 1440 (10–10080 min) | longest lock when locks double |
+| `check.probation_step` | 10 (1–240 min) | minutes per step of the probation; the factor halves per step |
+| `check.alternatives` | on | on suspicion the other ways to the destination are checked too (more NRR, inside budget and `min_gap`) |
 
 ### 3.4 Filters for reports and transit (visible only as missing entries)
 
@@ -241,6 +251,8 @@ Visible:
   `beacon.status_interval`. METRIC after every L3RTT measurement on the ports of `beacon.metric_ports` (default
   none). PoPT differences: "Buffers" in STATUS counts the L4 circuits (no buffer pool); "SUM" in METRIC is the
   byte count of the L3 frames over the link (TNN: info bytes of the L2 link).
+- `params.test_ssid` (15, range 0–15): SSID of the L+ test connect. Every `MESSTIME` (180 s) PoPT sets up a
+  short connection with the node call and this SSID to every L+ station; the answer time becomes the quality.
 - Internal, no effect outside: L4 sessions run in the core thread, not under the routing lock (`engine.py`
   `dispatch_sessions`); `params.cir_hang` (90 s) is only used for monitoring.
 
@@ -596,6 +608,53 @@ Before a network release (S4) these points must be settled: the snapshot parts `
 into strings, so the window's lookups by an int port id would miss. Either the facade sends these maps as lists of
 pairs or the remote client turns the keys back. `routing.frames` sends the frames as hex (sensitive traffic of the
 node: operator role, local only).
+
+### 3.18 Link disturbed (PRIO 64 A1, R39; visible to neighbours)
+
+Not in TNN. A neighbour whose L2 link does not get frames through counts as quality 0 before L3RTT (180 s) or the
+L2 retries end the link (`core/routing/link_fault.py`, `LinkFault`, 6c8e2307f).
+
+- Switch `params.link_fault` (0 = off, the default; range 0–1).
+- Signals (read in the routing worker): the port device is down (`device_up()` false); the L2 connection has
+  `n2` ≥ `FAULT_N2` (3 T1 expiries in a row); the oldest unacknowledged I frame has not moved for
+  `FAULT_UNACK_S` (60 s).
+- Effect: quality 0 in `getquality()`. `find_best` takes another way, and the next reports (CHANGES, INP) carry
+  the disturbed neighbour with quality 0: **visible to neighbours**. No own message, the link is not ended; L2
+  retries and L3RTT go on.
+- Good again only after `FAULT_CLEAR_S` (60 s) without any signal (at most one on/off per minute). Change log
+  lines `<call> port <n> disturbed: <reason>` / `no longer disturbed`.
+- Tests: `tests/test_routing_link_fault.py`.
+
+### 3.19 L4 retry grace on a route change (PRIO 64 A2, R39; nothing new on the wire)
+
+Not in TNN. `ax25/ax25_netrom/l4.py` `_retry_grace` (b7bfebe01), checked once per second for a connected
+circuit with open frames:
+
+- When the best neighbour to the circuit's node is no longer the one its open frames first went to (old way
+  failed or a better one came up), and at least one frame was already repeated: the retry counters of all open
+  frames go to 0, they are sent again on the new way at the next second, and the running RTT measurement is
+  dropped. Change log line `route <old>><new>, retries reset`.
+- At most once per `L4_GRACE_GAP` (60 s) per circuit, so a flapping route cannot keep a dead circuit alive.
+- TNN ends such a circuit after L4-Retrans tries. A neighbour sees only the repeated frames on the new way.
+- Tests: `tests/test_routing_l4_grace.py`.
+
+### 3.20 Dead neighbour: reconnect pauses (B1, R39)
+
+A routing link we call that is down is called less often (`core/routing/link_manager.py` `retry_pause`,
+`longest_pause`, `heard`; dddaab32a). Parameters (`core/routing/constants.py` `DEFAULT_PARAMS`; new configs and
+unset values only, saved values stay; config revision 1 changed the old defaults, `PARAMS_REV_CHANGES`):
+
+| Key | Default (range) | Meaning |
+|---|---|---|
+| `params.link_sabm` | 3 (0–20) | SABM per connect try; 0 = N2 of the port (before R42: 5) |
+| `params.link_tries_fast` | 6 (1–50) | failed tries in a row with the short pause: 30 s doubling up to 600 s (`RECONNECT_MIN`, `RECONNECT_MAX`) |
+| `params.link_pause_max` | 0 (0 or 120–7200 s) | after that the pause keeps doubling up to this; 0 = by the port type: IP ports `LINK_PAUSE_IP` 300 s, radio and others `LINK_PAUSE_RADIO` 900 s (before R42: 1800) |
+
+- The pause is never longer than the longest pause, also in the first tries.
+- A frame heard from the neighbour while its link is down ends the pause; the next try follows at the next
+  second and the count starts again (`heard`).
+- On the wire: fewer SABM to a dead neighbour (TNN calls one about every 2 minutes).
+- Tests: `tests/test_routing_link_retry_b1.py`, `tests/test_routing_dead_neighbour_replay.py`.
 
 ## 4. States
 

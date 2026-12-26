@@ -587,6 +587,10 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "cfg.string_tab_modules"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "cfg.string_tab_mon"
     },
     {
@@ -700,6 +704,10 @@
     {
       "optionDest": "hiddenimports",
       "value": "cli.cli_commands.cli_cmd_alias"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cli.cli_commands.cli_cmd_aprsBln"
     },
     {
       "optionDest": "hiddenimports",
@@ -1424,6 +1432,10 @@
     {
       "optionDest": "hiddenimports",
       "value": "web.conv_hub"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "web.gui_listener"
     },
     {
       "optionDest": "hiddenimports",

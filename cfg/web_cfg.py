@@ -48,11 +48,23 @@ Only 'bbs' (B-0230, DEV-Web W2):
                     'mbtiles' (one MBTiles file the sysop put to data/map_tiles_web.mbtiles, read only; never a
                     request to any host)
 
+Only 'gui' (S3.1, doc/protokolle/fern_gui.md): the listener of the remote GUI, no web page. It is no browser area:
+not in AREAS (the web settings pages, the schema and the remote admin know only bbs and sys) and not in the
+defaults; once the section has a key 'gui' it is normalized here as well.
+Off by default, 127.0.0.1; another address only with TLS (allow_plain and behind_proxy are always False for it).
+    max_gui         logged-in remote GUIs at the same time (1..8)
+    max_unauth      connections without a login at the same time (1..8)
+    login_deadline_s seconds a new connection has to log in or to attach as event connection
+    idle_s, max_s   lifetime of a token without a request / in any case
+    keepalive       a control connection may idle as long as its token (the token ends with its connection)
+
 Unknown keys are kept; invalid values fall back to the default.
 """
 import copy
 
 AREAS = ('bbs', 'sys')
+GUI_AREA = 'gui'                    # S3.1: the remote GUI listener (no browser area, see above)
+ALL_AREAS = AREAS + (GUI_AREA,)
 LOOPBACK_HOST = '127.0.0.1'
 MAX_ALLOWED_HOSTS = 64
 
@@ -61,6 +73,18 @@ _AREA_DEFAULTS = {
                 converse=False, aprs_map=False, map_max_age_min=120,
                 map_tiles='off', send=False, send_bulletins=False),
     'sys': dict(enabled=False, host=LOOPBACK_HOST, port=10082, idle_minutes=15, sys_actions=False),
+    'gui': dict(enabled=False, host=LOOPBACK_HOST, port=10083, idle_minutes=15, max_gui=3, max_unauth=2, login_deadline_s=10.0,
+                idle_s=900, max_s=12 * 3600, max_conn=8, max_conn_ip=8, max_body=256 * 1024, keepalive=960.0),
+}
+GUI_FORCED = dict(allow_plain=False, behind_proxy=False)     # never for the gui listener (Security MUSS 2 to S3.0)
+GUI_RANGES = {
+    'max_gui': (1, 8),
+    'max_unauth': (1, 8),
+    'login_deadline_s': (1.0, 60.0),
+    'idle_s': (60, 24 * 3600),
+    'max_s': (600, 7 * 24 * 3600),
+    'keepalive': (1.0, 24 * 3600.0),
+    'max_body': (1024, 256 * 1024),
 }
 
 _COMMON_DEFAULTS = dict(
@@ -101,7 +125,7 @@ RANGES = {
 
 
 def getNew_web_area_cfg(area: str) -> dict:
-    if area not in AREAS:
+    if area not in ALL_AREAS:
         raise ValueError(f'unknown web area: {area}')
     ret = copy.deepcopy(_COMMON_DEFAULTS)
     ret.update(copy.deepcopy(_AREA_DEFAULTS[area]))
@@ -109,6 +133,7 @@ def getNew_web_area_cfg(area: str) -> dict:
 
 
 def getNew_web_cfg() -> dict:
+    """ the browser areas; 'gui' only once the sysop configured it (normalize_web_cfg keeps and normalizes it) """
     return {area: getNew_web_area_cfg(area) for area in AREAS}
 
 
@@ -137,7 +162,9 @@ def normalize_web_area_cfg(area: str, raw) -> dict:
             ret[key] = copy.deepcopy(value)
             continue
         default = ret[key]
-        if key in RANGES:
+        if area == GUI_AREA and key in GUI_RANGES:
+            ret[key] = _num(value, default, *GUI_RANGES[key])
+        elif key in RANGES:
             ret[key] = _num(value, default, *RANGES[key])
         elif isinstance(default, bool):
             ret[key] = value if isinstance(value, bool) else default
@@ -151,15 +178,19 @@ def normalize_web_area_cfg(area: str, raw) -> dict:
                 ret[key] = hosts[:MAX_ALLOWED_HOSTS]
     if not ret['host']:
         ret['host'] = LOOPBACK_HOST
+    if area == GUI_AREA:
+        ret.update(GUI_FORCED)
     return ret
 
 
 def normalize_web_cfg(raw) -> dict:
     """ Both areas normalized; unknown top-level keys (e.g. of a newer PoPT) kept. """
     raw = raw if isinstance(raw, dict) else {}
-    ret = {key: copy.deepcopy(value) for key, value in raw.items() if key not in AREAS}
+    ret = {key: copy.deepcopy(value) for key, value in raw.items() if key not in ALL_AREAS}
     for area in AREAS:
         ret[area] = normalize_web_area_cfg(area, raw.get(area))
+    if GUI_AREA in raw:                 # S3.1: only when set (off and absent mean the same: not started)
+        ret[GUI_AREA] = normalize_web_area_cfg(GUI_AREA, raw.get(GUI_AREA))
     return ret
 
 

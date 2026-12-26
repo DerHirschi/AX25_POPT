@@ -47,6 +47,11 @@ class _Cli:
         from prp.prp_const import PRP_VER_ADM_SIG
         return get_station_id_obj('{PoPT-' + PRP_VER_ADM_SIG + '-4}')
 
+    @staticmethod
+    def call_unproven():
+        """ the peer's call is proven (KOORDINATION-379: else no PRP auto login) """
+        return False
+
     def __getattr__(self, name):
         if name.startswith('__'):
             raise AttributeError(name)

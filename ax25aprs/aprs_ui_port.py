@@ -656,3 +656,64 @@ def _wx_export(core, call, start, end, resolution='auto', offset=0, limit=WX_EXP
     if offset:
         text = text.split('\r\n', 1)[1] if '\r\n' in text else ''        # the header only once
     return {'csv': text, 'rows': len(buckets), 'total': len(data.buckets)}
+
+
+# ------------------------------------------------------------------ own bulletins (N128, aprs_bulletins.md 7.3)
+def _bln(core):
+    service = getattr(_ais_or_fail(core), 'bln', None)
+    if service is None:
+        raise JobFailed('bulletins not available')
+    return service
+
+
+def _bln_call(fnc, *args):
+    from ax25aprs.aprs_bln_tx import BlnError
+    try:
+        return fnc(*args)
+    except BlnError as ex:
+        raise JobFailed(f'bulletin: {ex}')
+
+
+@query('aprs.bln_tx_list', role='operator', local_only=True)
+def _bln_tx_list(core):
+    """ own bulletins: [{kind 'sysop'|'user', call ('' for sysop lines), id, group, text, ports [int], active,
+    left_s (seconds of lifetime left, 0 when inactive)}]; [] while APRS is not running """
+    service = getattr(_ais(core), 'bln', None)
+    return service.tx_list() if service is not None else []
+
+
+@command('aprs.bln_tx_set', role='operator', args={'lines': list}, local_only=True, key='', result=True)
+def _bln_tx_set(core, lines):
+    """ the whole list of sysop lines [{id, group, text, ports, interval_min, duration_min, active}], checked in
+    the core (3.1, 3.2, 4.1, RF ports only, at most 10 active); a bad line refuses the whole list """
+    return {'lines': _bln_call(_bln(core).sysop_set, lines)}
+
+
+@command('aprs.bln_tx_start', role='operator', args={'id': str}, local_only=True, key='')
+def _bln_tx_start(core, id):        # noqa: A002 - the name of the argument
+    """ switches a sysop line on ('3', '2CLUB', 'A'); its lifetime counts from now """
+    _bln_call(_bln(core).sysop_line_active, id, True)
+
+
+@command('aprs.bln_tx_stop', role='operator', args={'id': str, 'call': (str, '')}, local_only=True, key='')
+def _bln_tx_stop(core, id, call=''):     # noqa: A002
+    """ stops a line: call '' = the sysop line, else the user line of that call """
+    service = _bln(core)
+    if call:
+        from ax25aprs.aprs_bln_tx import parse_id
+        bid, group = _bln_call(parse_id, id)
+        _bln_call(service.sysop_stop, call, bid, group)
+    else:
+        _bln_call(service.sysop_line_active, id, False)
+
+
+@command('aprs.bln_tx_delete', role='operator', args={'id': str, 'call': (str, '')}, local_only=True, key='')
+def _bln_tx_delete(core, id, call=''):   # noqa: A002
+    """ deletes a stopped line: call '' = the sysop line, else the user line of that call """
+    service = _bln(core)
+    if call:
+        from ax25aprs.aprs_bln_tx import parse_id
+        bid, group = _bln_call(parse_id, id)
+        _bln_call(service.sysop_delete, call, bid, group)
+    else:
+        _bln_call(service.sysop_line_delete, id)

@@ -19,9 +19,11 @@ INFO = {'ver': '2.127.80', 'f': '7N', 'cs': 4}
 
 class TestModel(unittest.TestCase):
     def test_form_and_defaults(self):
-        self.assertEqual(fm.form_from_cfg(None), {'on': True, 'full_version': True, 'extra': ''})
+        self.assertEqual(fm.form_from_cfg(None), {'on': True, 'full_version': True, 'machine': True, 'bl': True,
+                                                    'auto': True, 'extra': ''})
         form = fm.form_from_cfg({'on': False, 'extra': '73 de MD2BBS'})
-        self.assertEqual(form, {'on': False, 'full_version': True, 'extra': '73 de MD2BBS'})
+        self.assertEqual(form, {'on': False, 'full_version': True, 'machine': True, 'bl': True, 'auto': True,
+                                'extra': '73 de MD2BBS'})
 
     def test_collect_keeps_the_other_keys(self):
         new, errors = fm.collect(ON, {'on': False, 'extra': '  73 de MD2BBS  '})
@@ -124,14 +126,16 @@ class TestDialog(unittest.TestCase):
         self.spin()
         self.assertEqual(self.cfg.get_CFG_by_key('pms_footer'), dict(ON, extra='73 de MD2BBS'))
         self.assertFalse(dlg.winfo_exists())
-        self.assertEqual(self.done, [{'on': True, 'full_version': True, 'extra': '73 de MD2BBS'}])
+        self.assertEqual(self.done, [{'on': True, 'full_version': True, 'machine': True, 'bl': False, 'auto': True,
+                                       'extra': '73 de MD2BBS'}])
 
     def test_ok_unchanged_sends_nothing(self):
         dlg = self.dialog()
         dlg.ok()
         self.spin()
         self.assertEqual(self.asked_set(), [])
-        self.assertEqual(self.done, [{'on': True, 'full_version': True, 'extra': ''}])
+        self.assertEqual(self.done, [{'on': True, 'full_version': True, 'machine': True, 'bl': False, 'auto': True,
+                                       'extra': ''}])
 
     def test_bad_line_stays_open(self):
         dlg = self.dialog()

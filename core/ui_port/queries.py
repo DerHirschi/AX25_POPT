@@ -43,6 +43,7 @@ from core.ui_port.jobs import JobFailed
 from core.ui_port.plain import freeze, plain
 
 JOB_WAIT_S = 0.5            # a local caller waits at most this long for a job query
+SLOW_DEADLINE_S = 60.0         # query_async (S3.4c): a slow query's answer on the client side at the latest
 REFRESH_S = 1.0             # snapshots without a dirty mark are built again after this long (counters, states)
 RESULT_MAX_BYTES = 192 * 1024   # a slow query's result in the wire form (one wire message is at most 256 KiB)
 _slow_numbers = itertools.count(1)
@@ -86,12 +87,13 @@ def _register(name, fnc, kind, role, args, dirty_on=(), local_only=None, refresh
 
 def snapshot(name: str, role: str = 'viewer', dirty_on=(), local_only=None, refresh_s=None):
     """ fnc(core) -> plain data; built in the core tasker round when marked dirty or after refresh_s (default
-    REFRESH_S); the version goes up only when the value changed. local_only: None = by area (S6) """
+    REFRESH_S); the version goes up only when the value changed. local_only: None = local only, False = also from
+    the network (S6, fail-closed since R66) """
     return lambda fnc: _register(name, fnc, 'snapshot', role, None, dirty_on, local_only, refresh_s)
 
 
 def query(name: str, role: str = 'viewer', args=None, local_only=None, slow=False, with_client: bool = False):
-    """ fnc(core, **args) -> plain data; runs as a short job in the core tasker round. local_only: None = by area.
+    """ fnc(core, **args) -> plain data; runs as a short job in the core tasker round. local_only: None = local only (R66).
     slow=True: in the worker thread, the caller gets the job id and the answer as job_done.result (module text).
     with_client: fnc(core, client=id, **args) with the id of the asking client, from the dispatcher (R62b) """
     return lambda fnc: _register(name, fnc, 'job', role, args, local_only=local_only, slow=slow,
@@ -188,11 +190,9 @@ class Snapshots:
             self._events.unsubscribe(sub)
 
 
-def run_query(core, origin: str, role: str, name: str, args=None, client: str = ''):
-    """ the query's answer (plain data, a snapshot frozen). Refused before anything runs (QueryRefused): an unknown
-    client (M2), name, role, local_only from 'net', arguments, too many open or too many queries of this client (M3).
-    QueryTimeout after JOB_WAIT_S: the job is then dropped, not run later. An error of the query reaches a local
-    caller as it is; a network caller gets JobFailed with a general text, the details go to the local log (S1) """
+def _check(core, origin, role, name, args, client):
+    """ the checks of every query before anything runs (QueryRefused): client (M2), name, role, local_only from
+    'net' (fail-closed), arguments. query and query_async share them (S3.4c) """
     try:
         rec = check_client(core, origin, role, client)
     except CommandRefused as ex:
@@ -208,6 +208,82 @@ def run_query(core, origin: str, role: str, name: str, args=None, client: str = 
         args = q.check_args(args, origin)
     except CommandRefused as ex:
         raise QueryRefused(str(ex)) from None
+    return rec, q, args
+
+
+_async_numbers = itertools.count(1)
+
+
+def submit_query(core, origin: str, role: str, name: str, args=None, client: str = '', deliver=None):
+    """ S3.4c query_async, core side: the same checks as run_query (QueryRefused before anything runs), then the
+    query is queued and never waited for. A snapshot: ('value', frozen value) at once. Else ('job', job id):
+    deliver(ok, error, value) is called once from the job's thread (LocalClient), or - deliver None (the network)
+    - the answer goes out as job_done with result to this client only (tag = client id). At most
+    clients.MAX_OPEN_ASYNC open per client, a result at most RESULT_MAX_BYTES; over the net only general error
+    texts (S1) """
+    rec, q, args = _check(core, origin, role, name, args, client)
+    if q.kind == 'snapshot':
+        refused = rec.take_rate()
+        if refused:
+            raise QueryRefused(f'{name}: {refused}')
+        snaps = getattr(core, 'ui_snapshots', None)
+        if snaps is None:
+            raise QueryRefused(f'{name}: the core keeps no snapshots')
+        return 'value', snaps.get(name)[1]
+    jobs = getattr(core, 'ui_jobs', None)
+    if jobs is None:
+        raise QueryRefused(f'{name}: the core takes no queries (no job runner)')
+    refused = rec.take_async()
+    if refused:
+        # SOLL 3: only a name of the registry (q.name), keyed per account and name - both bounded
+        log_throttled(logger, logging.WARNING, ('ui_async_full', rec.origin, rec.account, q.name),
+                      f"UI queries: '{q.name}' of {rec.id} refused: {refused}")
+        raise QueryRefused(f'{name}: {refused}')
+    label = f'{rec.id}:?{name}:a{next(_async_numbers)}'
+    ended = []
+
+    def end(ok, error, value):
+        if ended:
+            return
+        ended.append(True)
+        rec.async_done()
+        if deliver is not None:
+            try:
+                deliver(ok, error, value)
+            except Exception as ex:     # the client's own fault: never into the job runner
+                logger.error(f"UI queries: delivery of '{label}' failed: {ex!r}", exc_info=True)
+
+    def job():
+        if deliver is None:
+            try:
+                value = _sized(name, _answer(origin, label, lambda: q.call(core, rec.id, args)))
+                _still_allowed(core, rec, q)
+                return value
+            finally:
+                end(True, '', None)
+        try:
+            value = _sized(name, _answer(origin, label, lambda: q.call(core, rec.id, args)))
+        except JobFailed as ex:
+            end(False, str(ex), None)
+        except Exception as ex:         # local: the text as for a failed job (for the sysop)
+            end(False, f'{type(ex).__name__}: {ex}', None)
+        else:
+            end(True, '', value)
+    job.on_drop = lambda: end(False, 'not run (shutdown)', None)
+    job_id = jobs.submit(label, job, slow=bool(q.slow), tag=rec.id, lane=origin, notify=deliver is None,
+                         with_result=deliver is None)
+    if not job_id:
+        rec.async_done()
+        raise QueryRefused(f'{name}: not queued (queue full or shutdown)')
+    return 'job', job_id
+
+
+def run_query(core, origin: str, role: str, name: str, args=None, client: str = ''):
+    """ the query's answer (plain data, a snapshot frozen). Refused before anything runs (QueryRefused): an unknown
+    client (M2), name, role, local_only from 'net', arguments, too many open or too many queries of this client (M3).
+    QueryTimeout after JOB_WAIT_S: the job is then dropped, not run later. An error of the query reaches a local
+    caller as it is; a network caller gets JobFailed with a general text, the details go to the local log (S1) """
+    rec, q, args = _check(core, origin, role, name, args, client)
     if q.kind == 'snapshot':
         refused = rec.take_rate()
         if refused:
@@ -226,7 +302,16 @@ def run_query(core, origin: str, role: str, name: str, args=None, client: str = 
     refused = rec.take_query()
     if refused:
         raise QueryRefused(f'{name}: {refused}')
-    done, box = threading.Event(), {'expired': False}
+    done, box, lock = threading.Event(), {'expired': False, 'freed': False}, threading.Lock()
+
+    def free():
+        """ the open place goes back once: at the timeout at once, else when the job ended (CORE-109: a query
+        that gave up held its place until the core reached the job) """
+        with lock:
+            if box['freed']:
+                return
+            box['freed'] = True
+        rec.query_done()
 
     def job():
         try:
@@ -236,14 +321,20 @@ def run_query(core, origin: str, role: str, name: str, args=None, client: str = 
         except Exception as ex:         # handed to the caller, not logged as a failed job
             box['error'] = ex
         finally:
-            rec.query_done()
+            free()
             done.set()
-    job_id = jobs.submit(f'{rec.id}:?{name}:{id(done)}', job, notify=False, lane=origin)
+    job.on_drop = free
+    label = f'{rec.id}:?{name}:{id(done)}'
+    job_id = jobs.submit(label, job, notify=False, lane=origin)
     if not job_id:
-        rec.query_done()
+        free()
         raise QueryRefused(f'{name}: not queued (queue full or shutdown)')
     if not done.wait(JOB_WAIT_S):
         box['expired'] = True
+        free()
+        # CORE-112: out of the queue too - else one account fills the shared net queue with jobs nobody waits for
+        # and locks the other accounts out (429); a job already running ends by itself and is not counted
+        jobs.discard(label)
         raise QueryTimeout(f'{name}: no answer from the core within {JOB_WAIT_S} s')
     if 'error' in box:
         raise box['error']
@@ -264,7 +355,10 @@ def _run_slow(core, origin, rec, q, args) -> int:
 
     def job():
         try:
-            return _sized(q.name, _answer(origin, name, lambda: q.call(core, rec.id, args)))
+            value = _sized(q.name, _answer(origin, name, lambda: q.call(core, rec.id, args)))
+            if origin != 'local':
+                _still_allowed(core, rec, q)    # SECURITY>CORE-49: the rights at the result, not only at the start
+            return value
         finally:
             rec.query_done()
     job.on_drop = rec.query_done        # dropped at shutdown, never run: free the open count (Security-261 S2)
@@ -273,6 +367,15 @@ def _run_slow(core, origin, rec, q, args) -> int:
         rec.query_done()
         raise QueryRefused(f'{q.name}: not queued (queue full or shutdown)')
     return job_id
+
+
+def _still_allowed(core, rec, q):
+    """ SECURITY>CORE-48 MUSS 3: at the delivery the login must still be there (logout, account off, role change
+    end its record) and its role must still cover the name - else no result goes out """
+    from core.ui_port.clients import registry
+    cur = registry(core).get(rec.id)
+    if cur is not rec or role_rank(cur.role) < role_rank(q.role) or (q.local_only and rec.origin != 'local'):
+        raise JobFailed('no longer allowed')
 
 
 def _sized(name, value):
@@ -346,7 +449,7 @@ def _incoming(conn):
     return value if isinstance(value, bool) else None
 
 
-@snapshot('channels', dirty_on=('channel_changed', 'livepath', 'alarm'))
+@snapshot('channels', local_only=False, dirty_on=('channel_changed', 'livepath', 'alarm'))
 def _channels(core):
     """ {ch_id: row} of the channels with a connection (row: calls, port, link, digi, cli, bell, rnr, start time
         (epoch), channel of the linked connection, pipe, the station's name from the UserDB, port name) """
@@ -354,7 +457,7 @@ def _channels(core):
             if conn is not None}
 
 
-@snapshot('ports', dirty_on=('port_block_hit',))
+@snapshot('ports', local_only=False, dirty_on=('port_block_hit',))
 def _ports(core):
     """ {port_id: row} of the ports (row: name, type, running, virtual: no radio port - Telnet, TNC2 emulation,
         internal; connections: number (a restart disconnects them), multi_ch_master: the master port of a Multi-CH
@@ -416,7 +519,7 @@ def _port_calls(core, port_id) -> list:
         return []
 
 
-@query('channel', args={'ch_id': int})
+@query('channel', local_only=False, args={'ch_id': int})
 def _channel(core, ch_id):
     """ one channel in more detail (PacLen, MaxFrame, incoming); None without a connection """
     conn = core.get_all_connections().get(ch_id)

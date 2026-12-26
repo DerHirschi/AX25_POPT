@@ -610,6 +610,10 @@ class SerialTransport(BaseTransport):
         self.serial = None
         self.clock = clock
         self._next_try = 0.0
+        self._out = bytearray()         # bytes the line has not taken yet (R66 T1, SOLL-7)
+        self._out_stall = 0.0           # clock() since the line took nothing while bytes wait (0: none wait)
+        self.stalled = False            # the client took nothing for TX_STALL_S: what waited was dropped
+        self.tx_dropped = 0             # bytes dropped (buffer full or stalled client)
 
     def occupant(self) -> str:
         """ An open serial line is always 'connected': a client counts only while it sent lately. """
@@ -627,7 +631,11 @@ class SerialTransport(BaseTransport):
         dev.stopbits = stop
         dev.rtscts = self.rtscts
         dev.timeout = SER_POLL
-        dev.write_timeout = 2
+        # Fehlerjagd R66 T1: never block the port thread (SOLL-7, like TCP and PTY): write() takes what the line
+        # takes now, the rest waits in _out. Before, a fixed 2 s timeout took a slow line (1200 baud, full tty
+        # buffer) for lost: closed, the client's session reset, reopened 5 s later
+        # pyserial's loop:// (tests) takes nothing with timeout 0 and never blocks without one
+        dev.write_timeout = None if self.device.startswith('loop://') else 0
         dev.open()
         return dev
 
@@ -641,6 +649,8 @@ class SerialTransport(BaseTransport):
         self._set_client(True, self.device)
 
     def close(self):
+        self._out = bytearray()
+        self._out_stall = 0.0
         if self.serial is not None:
             try:
                 self.serial.close()
@@ -678,6 +688,10 @@ class SerialTransport(BaseTransport):
                     self._set_client(True, self.device)
             time.sleep(timeout)
             return b''
+        if self._out:
+            self._flush()
+            if self.serial is None:
+                return b''
         try:
             waiting = self.serial.in_waiting
             data = self.serial.read(waiting or 1)       # waits at most SER_POLL if nothing is there
@@ -692,15 +706,60 @@ class SerialTransport(BaseTransport):
         return data
 
     def write(self, data: bytes) -> bool:
+        """ Never blocks (SOLL-7): what the line does not take now waits in _out for the next poll(). Above
+        TX_PENDING_MAX the new data is dropped (like a full TNC buffer); the line stays open. """
         if self.serial is None or not data:
             return False
-        try:
-            self.serial.write(bytes(data))
-        except Exception as ex:
-            self._lost(ex)
+        if len(self._out) + len(data) > TX_PENDING_MAX:
+            self._drop(len(data), f'{TX_PENDING_MAX} bytes not taken')
             return False
-        self.tx_bytes += len(data)
-        return True
+        self._out += data
+        self._flush()
+        return self.serial is not None
+
+    def _flush(self):
+        while self._out and self.serial is not None:
+            try:
+                sent = self.serial.write(bytes(self._out))
+            except Exception as ex:
+                if not _is_write_timeout(ex):
+                    self._lost(ex)
+                    return
+                sent = 0                # non-blocking line, nothing taken now
+            sent = int(sent or 0)
+            if sent <= 0:
+                now = self.clock()
+                if not self._out_stall:
+                    self._out_stall = now
+                elif now - self._out_stall > TX_STALL_S:
+                    self._stalls()
+                return
+            del self._out[:sent]
+            self.tx_bytes += sent
+            self._out_stall = 0.0
+            self.stalled = False
+
+    def _drop(self, size: int, why: str):
+        self.tx_dropped += size
+        log_throttled(logger, logging.WARNING, ('t2e_serial_tx_drop', self.port_id),
+                      f'Port {self.port_id}: TNC2-EMU serial {self.device}: client does not read ({why}), '
+                      f'{self.tx_dropped} bytes dropped so far')
+
+    def _stalls(self):
+        """ the client took nothing for TX_STALL_S (handshake held, program hangs): what waits goes, the line
+        stays open - a serial client cannot be closed, it may read again """
+        size = len(self._out)
+        self._out = bytearray()
+        self._out_stall = 0.0
+        self.stalled = True
+        self._drop(size, f'nothing taken for {TX_STALL_S:.0f} s')
+
+
+def _is_write_timeout(ex) -> bool:
+    """ pyserial's SerialTimeoutException (imported only where pyserial is loaded) """
+    import sys
+    timeout_cls = getattr(sys.modules.get('serial'), 'SerialTimeoutException', None)
+    return isinstance(timeout_cls, type) and isinstance(ex, timeout_cls)
 
 
 # ------------------------------------------------------------------------------------- local window

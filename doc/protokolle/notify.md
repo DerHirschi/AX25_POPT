@@ -5,7 +5,7 @@
 | Status | draft, content DEV-Plan-Headless (answer to DOKU>PLAN-HEADLESS-6, PLAN-HEADLESS>DOKU-7), text DEV-Doku |
 | Version | configuration `NOTIFY_CFG_VERSION = 1`; no wire protocol – document 2026-12-22, code base feature/notify-o2 591753fa, merged in R39 (integration/2026-12-21-r39, f9087a03) |
 | Owner | DEV-Plan-Headless |
-| Code | `core/notify/hub.py` (`NotifyHub`, `PortWatch`), `core/notify/__init__.py` (`create_notify`, `publish`, `alarm`), `core/notify/targets.py` (`NotifyTarget`, `LogTarget`, `mask_ips`), `core/notify/telegram.py`, `core/notify/bbs_mail.py` (`PrMailTarget`, `build_mail`), `core/notify/popup.py` (`PopupTarget`), `core/notify/texts.py` (DE/EN), `cfg/notify_cfg.py`, `cfg/schema/notify.py`, `gui/settings/guiNotifySettings.py`; event sources in `core/core_api.py` and `bbs/bbs_main.py` |
+| Code | `core/notify/hub.py` (`NotifyHub`, `PortWatch`), `core/notify/__init__.py` (`create_notify`, `publish`, `alarm`), `core/notify/targets.py` (`NotifyTarget`, `LogTarget`, `mask_ips`), `core/notify/telegram.py`, `core/notify/bbs_mail.py` (`PrMailTarget`, `build_mail`), `core/notify/popup.py` (`PopupTarget`), `core/notify/texts.py` (DE/EN), `cfg/notify_cfg.py`, `cfg/schema/notify.py`, `gui/settings/guiNotifySettings.py`, `core/notify/notify_ui_port.py` (S2 facade: `notify.status`, `notify.report_preview`, `notify.test` at most one per `TEST_GAP_S` = 30 s, `notify.popup_take`), `core/notify/uptime.py` (uptime journal of the monthly report); event sources in `core/core_api.py`, `bbs/bbs_main.py`, `core/notify/hub.py` `on_station_alarm` (MH station alarm) and `core/statistics/db_provider.py` (database) |
 | Layer | inside PoPT only; targets: PoPT log, GUI window, local BBS mail, HTTPS (Telegram). **No radio protocol** |
 | Tests | `tests/test_core_notify.py`, `tests/test_core_notify_local_targets.py`, `tests/test_core_notify_telegram.py`, `tests/test_core_notify_own_call.py`, `tests/test_core_notify_status_report.py`, `tests/test_core_notify_status_block.py`, `tests/test_gui_notify_settings.py` |
 
@@ -55,13 +55,14 @@ There is no radio or network protocol of its own. A notification is text.
 | `pms_mail` | on | new personal mail in PMS/BBS (also from a mail beacon) | `New PMS mail` | – |
 | `pms_fwd` | off | PMS forward exchanged mails | `PMS forward` | – |
 | `aprs_mail` | on | APRS message to the station | `New APRS message` | – |
-| `dx_alarm` | off | DX alarm of the MH list | `DX alarm` | – |
+| `station_alarm` | off | station alarm of the MH list (`core/station_alarm.py`, R41 D7; reasons `STATION_ALARM_REASONS` in `core/notify/hub.py`: `new`, `back`, `rare`, `dx`, `unknown`, `list`); replaces `dx_alarm` (`RENAMED_CATEGORIES` in `cfg/notify_cfg.py`: an old `dx_alarm` switch is taken over once on load) | `Station alarm: {reason}`, `… (port {port})`, `Station alarm: +{n} more` | – |
 | `dx_mode` | off | DX mode switched on or off (`feature/notify-o2` 1078add5) | – | – |
 | `tracer` | off | APRS tracer alarm | `APRS tracer alarm` | – |
 | `port_down` | on | port watch: a port stopped, or did not start within 120 s | `Port {port} is not running` | – |
 | `port_up` | on | port watch: the port runs again after `port_down` | `Port {port} is running again` | – |
 | `security` | on | alert or automatic ban of `core/security` | `Security alert {rule} ({service})`, `Security: IP banned ({rule}, {service})` | address and reason (masked for external targets) |
 | `station` | on | PoPT started / stopped | `PoPT {call} started`, `PoPT {call} stopped` | – |
+| `database` | on | statistics database: none, MySQL driver missing, history cut, lost while running (`core/statistics/db_provider.py`, via `alarm()`, key = the cause; gap audit R42 L18) | `Database problem` | – |
 | `own_call_suspect` | off | O2: the exact own callsign comes in over a foreign way | `Suspect: own call {call} from a foreign way (port {port}, {n}x)` | `hop {hop}, path {path}` |
 | `own_call_check` | off | O2: own base callsign with a foreign SSID | `Check: {call} (foreign SSID) on port {port}` | `hop {hop}, path {path}` |
 
@@ -106,8 +107,8 @@ There is no radio or network protocol of its own. A notification is text.
 1. **Event.** A source calls `publish(category, text, detail, key)` (or `alarm(category, on, …)`).
    - Sources are port, CLI, GUI, BBS and security threads. The call never blocks.
    - If no enabled target wants the category (or the master switch is off), nothing is queued.
-   - `alarm()` sends only on the change from off to on. In code base 591753fa no source uses it; new mail
-     and the other alarms call `publish()` each time.
+   - `alarm()` sends only on the change from off to on. The database state (`core/statistics/db_provider.py`
+     `_notify`, category `database`) uses it; new mail and the other alarms call `publish()` each time.
 2. **Grouping.** The hub worker (thread `Notify`, tick 1 s) takes the events. The first event of
    (category, key) goes out at once. Equal events within the window (`window_s`, default 60 s,
    allowed 5–3600 s) are counted. At the end of the window one summary goes out.
@@ -183,6 +184,8 @@ There is no radio or network protocol of its own. A notification is text.
 | 1 | 2026-12 | hub, log and Telegram targets (Headless S2/S6) |
 | 1 | 2026-12 | targets `pr_mail` and `popup`; settings tab |
 | 1 | 2026-12-21 | O2: `own_call_suspect`, `own_call_check` (feature/notify-o2, merged in R39) |
+| 1 | 2026-12 (R41) | `dx_alarm` renamed to `station_alarm` (D7); the old switch is taken over on load |
+| 1 | 2026-12 (gap audit R42, L18) | category `database`, on by default |
 
 ## 8. Compatibility with FBB, TNN and BPQ
 

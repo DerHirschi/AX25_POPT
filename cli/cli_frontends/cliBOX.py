@@ -421,10 +421,15 @@ class BoxCLI(DefaultCLI):
         return self.NO_PN_CALL if self._call_unproven() else self._to_call
 
     def _call_unproven(self) -> bool:
-        """ A Telnet guest without a passed BBS login only claims its call (is_unproven_guest). Fail closed. """
+        """ A Telnet guest without a passed BBS login only claims its call (is_unproven_guest). Fail closed.
+            R66 hunt: also a call a node's line gave (conn.call_unproven: alias, 'reconnected to', any call taken
+            from a node's line, RECHTE-96; over a local link the origin's state) - as cliMain.call_unproven. Only
+            a passed BBS password login proves it. """
         if self._user_login_passed:
             return False
         try:
+            if self.conn_call_unproven() is not False:
+                return True
             return bool(self.is_unproven_guest())
         except Exception as ex:
             logger.error(self._logTag + f"guest check: {ex!r}")

@@ -112,6 +112,34 @@ def help_list(entries, prefix='', heading='Help', hint=True) -> str:
     return ret + '\r'
 
 
+HELP_WIDTH = 79      # R66: short HELP, no line longer than this (data saving like MH)
+
+
+def help_names(entries, prefix='', heading='Help', hint=True, width=HELP_WIDTH) -> str:
+    """ R66 short HELP: per group only the names, in columns, at most `width` characters a line and no
+        blank at the line end. Same entries and the same rule as help_list (short '' = not listed). """
+    groups = {}
+    for name, area, short in entries:
+        if not short:
+            continue
+        groups.setdefault(area if area in AREAS else 'general', []).append(prefix + name)
+    ret = f'\r=== {heading} ===\r'
+    if groups:
+        col = max(len(n) for names in groups.values() for n in names) + 2
+        per_line = max(1, (width - 1 + 2) // col)
+        for area in AREAS:
+            if area not in groups:
+                continue
+            if len(groups) > 1:
+                ret += f'-- {AREA_TITLES.get(area, area)} --\r'
+            names = sorted(groups[area])
+            for i in range(0, len(names), per_line):
+                ret += (' ' + ''.join(n.ljust(col) for n in names[i:i + per_line])).rstrip() + '\r'
+    if hint:
+        ret += f' {prefix}HELP <cmd> = details, {prefix}HELP ALL = all with text, {prefix}HELP INDEX = topics\r'
+    return ret + '\r'
+
+
 def access_line(access: str) -> str:
     return 'Access: sysop (SYS login)' if access == ACCESS_SYSOP else 'Access: by user level'
 

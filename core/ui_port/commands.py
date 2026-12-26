@@ -9,8 +9,10 @@ S2 (Fern-GUI, M3): the one table of commands a user interface may send to the co
 
 Rules:
   * Every command is in COMMANDS: name, argument check, lowest role (viewer < operator < admin), short or long
-    (slow: the worker thread), local_only (never from the network). local_only defaults by area: security.*,
-    rights.*, cfg.*, port.* and system.* stay local (S6, security review).
+    (slow: the worker thread), local_only (never from the network). Fail-closed defaults (R66, SECURITY>CORE-40):
+    a command without a role is admin, and local_only=None means local only for commands, queries and snapshots
+    alike; only an explicit local_only=False reaches the network, never in the areas of LOCAL_ONLY_PREFIXES
+    (security.*, rights.*, cfg.*, port.*, system.* ...: S6, security review).
   * dispatch() refuses (CommandRefused) before anything runs: a client id the core did not issue with this origin
     and role (M2), an unknown name, a role too low, a local_only command from 'net', every failed argument check,
     and from 'net' arguments that are too large (S3). origin is 'local' only for the LocalClient in the same
@@ -173,10 +175,11 @@ class Command:
 
 
 def local_only_for(name: str, local_only) -> bool:
-    """ S6: None = by area (LOCAL_ONLY_PREFIXES); an explicit False there is refused """
+    """ S6: None = local only (fail-closed, R66 SECURITY>CORE-40); only an explicit False opens a name to the
+    network, and that is refused in the areas of LOCAL_ONLY_PREFIXES """
     restricted = name.startswith(LOCAL_ONLY_PREFIXES)
     if local_only is None:
-        return restricted
+        return True
     if restricted and not local_only:
         raise ValueError(f"{name!r}: commands and queries of this area stay local (S6) - "
                          f"change LOCAL_ONLY_PREFIXES only with DEV-Security")
@@ -194,13 +197,16 @@ def _default_key(args: dict):
     return None
 
 
-def command(name: str, role: str = 'operator', slow: bool = False, local_only=None, args=None, key=None,
+def command(name: str, role: str = None, slow: bool = False, local_only=None, args=None, key=None,
             result: bool = False, with_client: bool = False, choices=None):
-    """ registers fnc(core, **args) as command name. local_only: None = by area (S6). key: the argument that names
+    """ registers fnc(core, **args) as command name. role: None = admin (fail-closed, R66). local_only: None = local
+    only, False = also from the network (S6, R66). key: the argument that names
     the target, part of the job name (None: the first of TARGET_ARGS the command has; '' or False: none).
     result: its return value goes out as job_done.result (plain, sized). with_client: fnc(core, client=id, **args)
     with the id of the calling client (R62b). choices: {arg: allowed values}, any other value is refused before the
     command runs (CommandRefused, R63 sound.cue) """
+    if role is None:
+        role = 'admin'
     role_rank(role)
     local_only = local_only_for(name, local_only)
 
@@ -336,7 +342,7 @@ def _live_conn(core, ch_id: int):
     return conn
 
 
-@command('alarm.reset', role='operator', args={'name': str})
+@command('alarm.reset', role='operator', local_only=False, args={'name': str})
 def _alarm_reset(core, name):
     """ switches an alarm of the status bar off (the window's alarm button) """
     api = core.api
@@ -349,7 +355,7 @@ def _alarm_reset(core, name):
     setter(False)
 
 
-@command('chan.bell_ack', role='operator', args={'ch_id': int})
+@command('chan.bell_ack', role='operator', local_only=False, args={'ch_id': int})
 def _chan_bell_ack(core, ch_id):
     """ the sysop heard the bell of a channel; the bell alarm goes off when no channel rings any more """
     conn = core.get_all_connections().get(ch_id)
@@ -358,7 +364,7 @@ def _chan_bell_ack(core, ch_id):
         core.api.reset_noty_bell_PH()
 
 
-@command('chan.set_rnr', role='operator', args={'ch_id': int, 'on': bool})
+@command('chan.set_rnr', role='operator', local_only=False, args={'ch_id': int, 'on': bool})
 def _chan_set_rnr(core, ch_id, on):
     """ receive not ready on a channel (the side frame's RNR switch) """
     conn = _live_conn(core, ch_id)

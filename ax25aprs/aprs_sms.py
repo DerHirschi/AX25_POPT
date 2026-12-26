@@ -6,7 +6,7 @@ import time
 from datetime import datetime
 
 from ax25aprs.aprs_dec import parse_aprs_fm_aprsframe, is_cq_call
-from ax25aprs.aprs_constant import APRS_SW_ID
+from ax25aprs.aprs_constant import APRS_SW_ID, is_special_addressee
 from ax25aprs.aprs_msg_store import BULLETIN_FORMATS, MSG_FINAL_STATES, bulletin_id, can_resend, clean_tx_path, \
     INET_PORT_IDS, bln_alarm_params, bln_groups, bulletin_wanted, log_bulletin, \
     msg_default_path, prune, reply_ack_field, reply_ack_on, retry_interval, retry_params, split_msg_no, store_limits, upsert_bulletin
@@ -442,8 +442,18 @@ class APRSsms:
             return False
         return False
 
-    def send_pn_msg(self, pack, msg, with_ack=False, digi=False):
+    def send_pn_msg(self, pack, msg, with_ack=False, digi=False, marked_via=''):
+        """ marked_via: a call put in front of the cleaned path with the H-bit set ('MD1XYZ-1*'): the station a
+            user is connected to (aprs_bulletins.md 3.3 / 12.2; clean_tx_path removes every '*') """
+        if with_ack and is_special_addressee(pack.get('addresse', '')):
+            # aprs_bulletins.md 12.1 (MUSS): a bulletin/announcement/NWS addressee never gets a message number
+            logger.warning(f"APRS-SMS: message to {str(pack.get('addresse', ''))[:9]!r} with ack refused "
+                           f"(bulletin or service addressee)")
+            return False
         pack['path'] = clean_tx_path(pack.get('path', []))
+        marked = str(marked_via or '').strip().upper().replace('*', '')
+        if marked:
+            pack['path'] = [f'{marked}*'] + pack['path']
         msg = convert_umlaute_to_ascii(msg)
         msg = zeilenumbruch_lines(msg, max_zeichen=67)
         msg_list = msg.split('\n')

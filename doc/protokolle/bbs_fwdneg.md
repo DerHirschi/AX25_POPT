@@ -23,7 +23,7 @@ entscheidet ohne Sysop-Dialog nach eigenen Einstellungen: annehmen, genau ein Ge
 zwei Zusammenfassungszeilen (`A<B`, `B<A`), B zuerst. Am Ende hat jede Seite nur einen **Entwurf** für ihren
 Partnerdialog; gespeichert wird erst mit dem Klick des jeweiligen Sysops. Ab Werk nimmt B keine Aushandlung an.
 Fremde Boxen (FBB, OpenBCM, BPQ) sehen nur einen unbekannten Befehl; am FBB-Forward ändert sich nichts. Über
-Digipeater wird abgelehnt, über Nodes ist es erlaubt. Noch kein Code (geplant: `bbs/bbs_fwdneg.py`). Der Entwurf erscheint
+Digipeater wird abgelehnt, über Nodes ist es erlaubt. Gebaut in R42 (`bbs/bbs_fwdneg.py`). Der Entwurf erscheint
 im Partner-Reiter als vorbefüllter Dialog (wie 58c); `PATH` steht im Angebot, nur Rufzeichen, mit Schalter (ab Werk an).
 
 ## 1. Purpose
@@ -126,6 +126,9 @@ Every offer line is `NEG <key> <value>`.
 2. A sends `FWDNEG` only if the greeting of B contains the PoPT SID `[PoPTBOX-<version>-<features>$]`
    (`bbs_fnc.generate_sid`, `BBS_SW_ID`). Check: the SID starts with `[PoPTBOX-` and ends with `$]`. Otherwise A
    disconnects without any further command.
+   - A waits at most **90 s** after the connect for the greeting (`GREETING_WAIT_S` in `bbs/bbs_fwdneg_link.py`).
+     No PoPT SID by then: A disconnects without a word (`NegA.no_sid`, reason `foreign`, nothing sent).
+   - A keeps at most the last **4096 bytes** of the greeting for the SID check (`GREETING_MAX`).
    - **B with a BBS login password for A (R44):** if FWDNEG is on at B ("Aushandlung annehmen"), the login greeting
      has two lines: line 1 the SID of the normal greeting alone, line 2 the login challenge unchanged
      (`foreign_protocols_bbs_login.md` 3). Never both on one line: SID plus challenge on one line is the S&F
@@ -189,6 +192,7 @@ States of one negotiation. A and B each run their own copy.
 | DONE | draft stored as draft, sysop PN; A disconnects | draft stored as draft, sysop PN |
 | ABORT | after `NEG NO`, timeout or bad line: disconnect | same |
 
+- CONNECT at A: at most 90 s for the greeting of B (`GREETING_WAIT_S`, 3.1); then disconnect without a word.
 - Timeout: 120 s per step. Then `NEG NO timeout` and disconnect.
 - The whole negotiation takes at most 10 minutes.
 - `NEG END` of a block not received within 120 s: `NEG NO timeout`.
@@ -275,6 +279,17 @@ For every negotiation, also at the login challenge (R44). Days are UTC days. Cod
 ### 6.4 Default and logging
 
 - Off by default: the switch "Aushandlung annehmen" (accept negotiation) at B is off.
+- Config keys (area `bbs_main`, `cfg/default_config.py` `getNew_BBS_cfg`; read in `BBS.fwdneg_env`):
+
+| Key | Default | Meaning |
+|---|---|---|
+| `fwdneg_accept` | `False` | side B accepts a negotiation ("Aushandlung annehmen") |
+| `fwdneg_send_path` | `True` | side A sends `PATH` in the offer, calls only (10.2) |
+| `fwdneg_block` | `[]` | calls sysop B blocked for the negotiation (base call; reason `sysop`, 5.1) |
+
+- Config transfer (`cfg/cfg_transfer.py`): an import never switches `fwdneg_accept` on (it stays off unless it was
+  on locally; `IMPORT_NEVER_SWITCHED_ON`), and never takes `fwdneg_block` from the file (the local list stays;
+  `IMPORT_LOCAL_PATHS`, BBS>CONFIG-11). `fwdneg_send_path` is imported like any other key.
 - The button at A builds a connection only on a click.
 - The switch is a case for the coordination rule PRIO 58.
 - The BBS log gets every step (without answer and code) and the result.
@@ -395,6 +410,7 @@ Foreign box (no `[PoPTBOX-…$]` in the greeting): A sends nothing and disconnec
 
 1. **Decided:** the draft lands in the partner tab (BS3) as a pre-filled dialog, like 58c "Annehmen" (accept).
 2. **Decided:** `PATH` is in the offer, calls only, no IP addresses or host names. A switch turns it off; default
-   on. Without it the offer has no `PATH` line. (Ports are not in version 1, see 2.4.)
+   on. Without it the offer has no `PATH` line. (Ports are not in version 1, see 2.4.) The switch is the config key
+   `fwdneg_send_path` (default `True`, 6.4).
 
 All other points were decided by DEV-BBS on 2026-12-22. The coordination marks both decisions as easy to change.

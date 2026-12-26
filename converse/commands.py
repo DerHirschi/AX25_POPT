@@ -1,3 +1,4 @@
+# Contains parts adapted from TheNetNode-CB (licence ALAS, NORD><LINK); see THIRD_PARTY.md.
 """ User commands of the converse (TNN cvs_cmds.c), as mixin of the engine.
 
 Command recognition like TNN: lower case, the first table entry that starts with the

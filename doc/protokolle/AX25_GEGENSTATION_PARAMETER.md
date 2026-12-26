@@ -2,12 +2,12 @@
 
 | | |
 |---|---|
-| Status | for R43, specification DEV-Plan-Protokoll (KOORDINATION>PLAN-PROTOKOLL-12, user request 2026-12-22). Not built yet: DEV-AX25 (measuring in the core), DEV-UserDB/DEV-DB (storage), DEV-GUI (display, later) |
+| Status | specification DEV-Plan-Protokoll (KOORDINATION>PLAN-PROTOKOLL-12, user request 2026-12-22). Built in R43: measuring in the core (DEV-AX25), table and store (DEV-DB/DEV-UserDB), switch `peer_params` and row limit `peer_params_max`; writer thread R48; GUI display in the User DB window, tab Stations, read only (U7-6). Planned (not built): T1 from repeated SABM (3.1 c), the suggestion with `peer_params_apply` (section 6), the display in the node CLI |
 | Version | nothing on the wire: PoPT only listens. Stored record version 1 (section 2). Document 2026-12-22, code base `integration/2026-12-22-r42` 7267b406 |
 | Owner | DEV-Plan-Protokoll (specification), DEV-AX25 (estimators), DEV-UserDB/DEV-DB (store) |
-| Code (planned) | `ax25/ax25_l3/` new module `peer_params.py` (estimators, no Tk, O(1) per frame), hooks in `ax25Connection.py` (RX and TX of the link), an own table in the PoPT database (DEV-DB creates it, DEV-UserDB reads and shows it). Uses what exists: `ax25_l2/ax25dec_enc.py` (`dama_hint`, modulo-128 bit of the source SSID), `ax25_l2/ax25_xid.py` (`decode_xid_info`), `cli/cliStationIdent.py` (station ID, BBS SID) |
+| Code | `ax25/ax25_l3/peer_params.py` (`LinkMeter` estimators, no Tk, O(1) per frame; outbox `submit`; `PeerParamsWriter`; `enabled`), hooks in `ax25Connection.py` (RX and TX of the link); `sql_db/db_peer_params.py` (table `peer_params`, `PEER_PARAMS_MAX`); `UserDB/peer_params.py` (`PeerParamsStore`, merge, read API), `UserDB/peer_params_model.py` (record semantics, confidence); `gui/UserDB/guiUserDB_peer_params.py` (display); `cfg/db_cfg.py` (keys `peer_params`, `peer_params_max`). Uses what exists: `ax25_l2/ax25dec_enc.py` (`dama_hint`, modulo-128 bit of the source SSID), `ax25_l2/ax25_xid.py` (`decode_xid_info`), `cli/cliStationIdent.py` (station ID, BBS SID) |
 | Layer | AX.25 L2, connected mode; observation only |
-| Tests (planned) | unit tests DEV-AX25 with recorded frame sequences and a virtual clock; radio model DEV-Testwache: estimates against the known parameters of model peers (section 10) |
+| Tests | `tests/test_ax25_peer_params.py`, `tests/test_ax25_peer_params_writer_r48.py`, `tests/test_cfg_peer_params_max.py`, `tests/test_cfg_peer_params_switch.py`, `tests/test_core_db_nightjob_peer_params.py`, `tests/test_db_peer_params.py`, `tests/test_db_peer_params_modulo_r47.py`, `tests/test_userdb_peer_params.py`, `tests/test_userdb_peer_params_runtime.py`, `tests/test_userdb_peer_params_view.py`, `tests/test_gui_userdb_peer_params.py`; radio model DEV-Testwache: estimates against the known parameters of model peers (section 10) |
 
 Example values: MD1ABC (own station), MD2XYZ (peer), MD5DIG (digipeater).
 
@@ -27,8 +27,9 @@ Jeder Wert wird je Rufzeichen (mit SSID) und Port in einer eigenen Tabelle der P
 Daraus folgt ein Vertrauensmaß: unbekannt, schwach, brauchbar oder sicher. Hat die Gegenstation per XID
 Parameter genannt, gelten diese.
 
-Genutzt wird das zuerst für die RNR-Höflichkeit (T3), später für die Anzeige in der Stationsinfo und als
-Vorschlag für eigene Parameter. Eigene Parameter ändern sich nie automatisch ohne eigenen Schalter.
+Gebaut ab R43; angezeigt im Fenster der Benutzer-DB (Reiter Stationen, nur lesen). Die RNR-Höflichkeit nutzt den
+gespeicherten T3 nicht (R52). Noch nicht gebaut: der Vorschlag für eigene Parameter, T1 aus wiederholtem SABM und
+die Anzeige im Knoten-CLI. Eigene Parameter ändern sich nie automatisch ohne eigenen Schalter.
 
 Die Messung ist ungenau: Der Kanal, CSMA, Digipeater und die TXDelay verfälschen jeden Abstand. Die Spec legt
 deshalb fest, welche Beobachtungen zählen und welche verworfen werden.
@@ -36,8 +37,9 @@ deshalb fest, welche Beobachtungen zählen und welche verworfen werden.
 ## 1. Purpose
 
 - Know how a peer behaves without asking it: no test frames, no XID of our own, no extra air time.
-- First use: the RNR courtesy sets our T3 to the peer's T3 while it holds the peer (AX25_RNR_HOEFLICHKEIT.md
-  3.4a).
+- First use (planned): the RNR courtesy sets our T3 to the peer's T3 while it holds the peer
+  (AX25_RNR_HOEFLICHKEIT.md 3.4a). Not used since R52 (decision 1, section 6): the courtesy stretches T3 by its
+  own limits instead.
 - Later: station info in the GUI; a suggestion for our own parameters on that link (only shown, applied only
   with a switch, section 6).
 - Not a goal: exact values. A good order of magnitude with an honest confidence is enough.
@@ -96,8 +98,8 @@ Observable when the peer repeats because it got no answer from us:
 - **b) Repeat after a lost answer.** The peer repeats an I frame (same N(S)) or polls (RR P) while we did not
   answer the first one (we did not receive it: then we cannot measure; or our answer was lost: we sent it,
   so rule "our own sending" drops it). Usable only when we deliberately did not answer: case a.
-- **c) Link setup.** Repeated SABM/SABME of the peer to us without our UA in between (we were not ready or the
-  UA was lost): time between two SABM.
+- **c) Link setup** (planned, not built: `LinkMeter` takes no T1 sample from SABM). Repeated SABM/SABME of the
+  peer to us without our UA in between (we were not ready or the UA was lost): time between two SABM.
 
 Many stations adapt T1 to the round trip time (TNN, PoPT, BPQ): the samples then follow the link's RTT.
 `t1_adaptive` is set when `hi / lo > 2` over at least 8 samples. Then the median describes the T1 on this
@@ -119,7 +121,8 @@ path at its usual load, not a fixed setting.
 - Many stations restart T3 on every frame they send or receive; others only on received frames. The rule
   "last frame of either side" is the lower bound of the two. Samples from a link where we sent the last frame
   and the peer received it are kept; they are corrected by nothing.
-- PoPT's own courtesy (3.4a of the RNR spec) uses only `med` and only with confidence "usable" or better.
+- PoPT's own courtesy (3.4a of the RNR spec) would use only `med` and only with confidence "usable" or better
+  (not used since R52, section 6).
 
 ### 3.4 N2
 
@@ -202,9 +205,9 @@ Per parameter:
 
 | User | What | Rule |
 |---|---|---|
-| RNR courtesy | peer `t3.med` | only with confidence usable or better (AX25_RNR_HOEFLICHKEIT.md 3.4a) |
-| Station info (GUI, node CLI) | all fields with confidence and "at least" for lower bounds | DEV-GUI, later |
-| Own parameters | a suggestion on the link: e.g. "peer T1 ≈ 4 s, adaptive; peer Paclen ≥ 236" | shown only. Applied only with the switch `peer_params_apply` (default off), only to this link, only within our own ranges (PORT_LIMITS), never N2 below 3, never T3 below our T1 × 2 |
+| RNR courtesy | peer `t3.med` | not used (R52 decision 1: no DB read in the port thread; the courtesy T3 is `max(own T3, rnr_courtesy_max_s + rnr_courtesy_rr_min_s)`, `ax25Connection.py` `_courtesy_t3_stretch`) |
+| Station info (GUI, node CLI) | all fields with confidence and "at least" for lower bounds | GUI built (User DB window, tab Stations, read only, `guiUserDB_peer_params.py`, U7-6); node CLI planned (not built) |
+| Own parameters | a suggestion on the link: e.g. "peer T1 ≈ 4 s, adaptive; peer Paclen ≥ 236" | planned (not built: no suggestion, no switch `peer_params_apply` yet). Shown only. Applied only with the switch `peer_params_apply` (default off), only to this link, only within our own ranges (PORT_LIMITS), never N2 below 3, never T3 below our T1 × 2 |
 
 ## 7. Errors, edge cases, limits
 

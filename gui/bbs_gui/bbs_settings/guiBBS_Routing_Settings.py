@@ -29,6 +29,7 @@ from gui.gui_classes.text_colors import hint_fg, keep_theme, set_enabled
 from tkinter import ttk
 
 from cfg.logger_config import logger
+from gui.bbs_gui.bbs_settings import draft_model as dm
 from gui.bbs_gui.bbs_settings import routing_model as rm
 from gui.bbs_gui.bbs_settings.bbs_link import link_of
 from gui.bbs_gui.bbs_settings.bbs_settings_save import ROUTE_COLS, ROUTE_LAYOUT, error_line
@@ -551,6 +552,21 @@ class BBSRoutingSettings(SettingsTab):
                 widget.focus_set()
             except tk.TclError:
                 pass                    # greyed or gone
+
+    def take_draft(self, draft: dict) -> tuple:
+        """ PRIO 87 R7: the route audit's routing rule 'dest -> partner' into the form of that partner
+            (draft_model.route_form: known BBS behind it, out of its 'not' list, PN forward on). Nothing is
+            saved; the sysop saves with the window or drops it with Cancel. -> (ok, reason key) """
+        call, dest = draft.get('partner', ''), draft.get('dest', '')
+        if not self._tree.exists(call):
+            return False, dm.UNKNOWN
+        if call != self._call:
+            self._select(call)
+        form, changed = dm.route_form(self.form_now(), dest)
+        self._put(form)
+        self._store()
+        self._changed()
+        return True, '' if changed else 'bbs_draft_already'
 
     # ------------------------------------------------------------------ SettingsTab
     def has_changes(self) -> bool:

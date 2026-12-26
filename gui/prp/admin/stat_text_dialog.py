@@ -9,6 +9,7 @@ from tkinter import ttk, messagebox
 
 from prp.prp_admin.prp_admin_modules.stat_text_const import (STAT_TEXT_MAX_CHARS, STAT_TEXT_SUFFIX,
                                                                  clean_stat_text)
+from .common import dialog_keys
 from .theme import tr
 
 FIELD_KEYS = {
@@ -63,6 +64,12 @@ class StatTextDialog(tk.Toplevel):
         ttk.Button(foot, text=tr('prpa_st_close'), command=self.destroy).grid(row=0, column=1, padx=(8, 0))
         self._box.current(0)
         self._load()
+        # R66: focus on the field choice; Enter = send (only when enabled, send asks again), in the text a new line
+        dialog_keys(self, self._box, self._enter_send)
+
+    def _enter_send(self):
+        if str(self._send_btn.cget('state')) != 'disabled':
+            self.send()
 
     # ------------------------------------------------------------------
     @property

@@ -31,6 +31,7 @@ from gui.guiToplevelBase import PoPTToplevel
 from cfg.logger_config import logger
 from gui.station_monitor.model import StationMonitorModel, side_text, clean_call
 from gui import fonts
+from gui.gui_classes.ui_subscribe import subscribe_or_none
 
 MAX_LINES = 6000                # text lines kept in the window (the ring keeps RING_MAX frames)
 TYPE_KEYS = (('all', 'sm_types_all'), ('IS', 'sm_types_is'), ('U', 'sm_types_u'))
@@ -46,8 +47,8 @@ class StationMonitorWin(PoPTToplevel):
         self.minsize(560, 260)
         get = getattr(root_win, 'get_ui_client', None)
         self._ui = get() if callable(get) else None
-        self._sub = (self._ui.subscribe(self._on_ui_event, kinds={'job_done', 'station_dump_done'},
-                                        name='station_monitor') if self._ui is not None else None)
+        self._sub = subscribe_or_none(self._ui, self._on_ui_event, {'job_done', 'station_dump_done'},
+                                      'station_monitor')                # R66: a closed core never takes it down
         self.model = model if model is not None else StationMonitorModel(self.call)
         self.poller = poller if poller is not None else FacadePoller(self._ui, self.call)
         self._dump_job = None

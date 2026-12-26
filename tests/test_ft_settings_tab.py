@@ -16,7 +16,7 @@ class TestModel(unittest.TestCase):
 
     def test_every_key_has_a_field_and_text(self):
         from cfg.string_tab_ft import STR_TABLE_FT
-        keys = {k for k, _t, _e in fm.fields()}
+        keys = fm.shown_keys()
         self.assertEqual(keys - {fm.LOG_KEY}, set(self.cfg) - fm.CONFIG_ONLY)
         self.assertTrue(set(k for k, t, _e in fm.fields() if t == 'int') <= set(RANGES))
         for key in keys:
@@ -58,6 +58,61 @@ class TestModel(unittest.TestCase):
         self.assertEqual(fm.collect(self.form, self.cfg, {})[2], [])
 
 
+class TestPacsatSwitch(unittest.TestCase):
+    """ RC gap audit: the PACSAT receiver can be switched on in the tab (one row: switch plus ports) """
+    def setUp(self):
+        self.cfg = getNew_ft_cfg()
+        self.form = fm.form_from_cfg(self.cfg, {})
+        self.start = dict(self.form)
+
+    def test_off_from_the_factory(self):
+        self.assertEqual((self.form['pb_rx_enabled'], self.form['pb_rx_ports']), (False, ''))
+
+    def test_switch_to_config_to_reception(self):
+        from ax25.ax25_ft.pacsat import pb_rx
+        self.form.update(pb_rx_enabled=True, pb_rx_ports='3, 1 3')
+        new, _log, errors = fm.collect(self.form, self.cfg, {}, start=self.start)
+        self.assertEqual(errors, [])
+        self.assertEqual((new['pb_rx_enabled'], new['pb_rx_ports']), (True, [3, 1]))
+        eff = pb_rx.effective_cfg(new)
+        self.assertEqual((eff['pb_rx_enabled'], eff['pb_rx_ports']), (True, [3, 1]))
+        conf = {'pid': 0xBB, 'from_call_str': 'MD1ABC', 'to_call_str': 'QST-1', 'payload': b'x'}
+        worker = mock.MagicMock()
+        with mock.patch.object(pb_rx, 'frame_pid', return_value=0xBB), \
+                mock.patch('ax25.ax25_ft.ft_rx_guard.load_ft_cfg', return_value=new), \
+                mock.patch.object(pb_rx, 'rx_worker', return_value=worker):
+            pb_rx.ui_rx(None, 3, conf)
+            self.assertEqual(worker.offer.call_count, 1)
+            worker.offer.reset_mock()
+            with mock.patch('ax25.ax25_ft.ft_rx_guard.load_ft_cfg', return_value=self.cfg):
+                pb_rx.ui_rx(None, 3, conf)              # factory config: nothing collected
+            worker.offer.assert_not_called()
+
+    def test_on_without_port_is_refused(self):
+        self.form['pb_rx_enabled'] = True
+        new, _log, errors = fm.collect(self.form, self.cfg, {}, start=self.start)
+        self.assertEqual([(f, k) for f, k, _a in errors], [('pb_rx_ports', 'ft_err_pb_noport')])
+        self.assertFalse(new['pb_rx_enabled'])
+
+    def test_bad_port(self):
+        for bad in ('x', '-1', '10', '1,99'):
+            self.form.update(pb_rx_enabled=True, pb_rx_ports=bad)
+            errors = fm.collect(self.form, self.cfg, {}, start=self.start)[2]
+            self.assertEqual([k for _f, k, _a in errors], ['ft_err_port'], bad)
+
+    def test_ports_alone_count_as_a_change_and_off_keeps_them(self):
+        self.form['pb_rx_ports'] = '2'
+        new = fm.collect(self.form, self.cfg, {}, start=self.start)[0]
+        self.assertEqual((new['pb_rx_enabled'], new['pb_rx_ports']), (False, [2]))
+        self.assertTrue(fm.has_changes(self.form, self.cfg, {}, self.start))
+
+    def test_texts_in_every_language(self):
+        from cfg.string_tab_ft import STR_TABLE_FT
+        for key in ('ft_f_pb_rx_enabled', 'ft_f_pb_rx_ports', 'ft_tip_pb_rx_ports', 'ft_err_port',
+                    'ft_err_pb_noport'):
+            self.assertEqual(len(STR_TABLE_FT[key]), 11, key)
+
+
 class TestTab(unittest.TestCase):
     def setUp(self):
         try:
@@ -96,6 +151,11 @@ class TestTab(unittest.TestCase):
             self.assertFalse(tab.save_config())
             self.assertIn('1', tab._error_label.cget('text'))
             self.assertEqual(stored['ft']['history_days'], 30)
+            tab._vars['history_days'].set('30')
+            tab._vars['pb_rx_enabled'].set(True)                        # PACSAT: switch plus ports
+            tab._vars['pb_rx_ports'].set('1')
+            self.assertTrue(tab.save_config())
+            self.assertEqual((stored['ft']['pb_rx_enabled'], stored['ft']['pb_rx_ports']), (True, [1]))
             tab.destroy_win()
 
 

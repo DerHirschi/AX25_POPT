@@ -1,3 +1,4 @@
+# Contains parts adapted from TheNetNode-CB (licence ALAS, NORD><LINK); see THIRD_PARTY.md.
 """
 Routing commands of the PoPT node CLI (NODE CLI only), TheNetNode syntax
 (TNN manual: (N)ODES, (R)OUTES, (L)INKS, (P)ARMS, (L3)MHEARD, (MH)EARD; TNN SYSHELP):

@@ -15,6 +15,7 @@ with Tk the core tasker runs in the GUI thread, so a long job there would freeze
 Tk-free, standard library only (Python >= 3.8).
 """
 import logging
+import re
 import threading
 import time
 from collections import deque
@@ -34,10 +35,15 @@ _fail_seen = set()          # (job name, exception class) with a full traceback 
 _fail_throttle = Throttle(FAIL_REPEAT_S)
 
 
+_RUN_NO = re.compile(r':a?\d+$')
+
+
 def _log_failure(name: str, ex: Exception):
     """ live log: a UI query that always fails (every 0.5 s) wrote a full traceback each time. The first one per
     (name, exception class) in full, later ones throttled with a count and without the traceback. """
-    key = (name, type(ex).__name__)
+    # the key without the job's running number ('local1:?security.window:110', ':a7'): else every job of a query
+    # that fails each 0.5 s is a new key and writes its full traceback (live log 26.12., 183 lines in 1 h 30 min)
+    key = (_RUN_NO.sub('', str(name)), type(ex).__name__)
     if key not in _fail_seen:
         if len(_fail_seen) < FAIL_KEYS_MAX:
             _fail_seen.add(key)
@@ -102,6 +108,21 @@ class JobRunner:
         if slow:
             self._wakes['net' if net else 'local'].set()
         return job_id
+
+    def discard(self, name: str) -> bool:
+        """ a waiting job taken out before it ran (its caller gave up: a query past JOB_WAIT_S). True if it was
+        still waiting; it then counts nowhere any more, also not in the shared net queue (KOORDINATION>CORE-112) """
+        name = str(name)
+        with self._lock:
+            if name not in self._names:
+                return False
+            for q in (self._fast_net, self._fast, self._slow_net, self._slow):
+                for job in q:
+                    if job[0] == name:
+                        q.remove(job)
+                        self._names.discard(name)
+                        return True
+        return False
 
     def waiting(self) -> int:
         return len(self._fast) + len(self._slow) + len(self._fast_net) + len(self._slow_net)

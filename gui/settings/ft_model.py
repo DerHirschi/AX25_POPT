@@ -16,20 +16,23 @@ SettingsTab.show_errors(); the field label is translated here already.
 import os
 import unicodedata
 
-from cfg.ft_cfg import BIN_TX_OK_LINE, MAX_CALLS, RANGES, RX_POLICIES, RX_POLICIES_HEADLESS, base_call
+from cfg.ft_cfg import BIN_TX_OK_LINE, MAX_CALLS, PB_MAX_PORT, PB_MAX_PORTS, RANGES, RX_POLICIES, RX_POLICIES_HEADLESS
+from cfg.ft_cfg import base_call
 from cfg.ft_cfg import normalize_ft_cfg
 from fnc.str_fnc import get_strTab
 
 LOG_KEY = 'ft_log'          # switch in log_cfg (DEV-Logs), shown in this tab
 # ft_cfg keys without a field (config only): compression types beyond gzip are not yet checked against WinSTOP
-# (ax25/ax25_ft/ft_compress.py); PACSAT broadcast (stage 1: config and schema only, the fields come with the tab)
+# (ax25/ax25_ft/ft_compress.py); PACSAT broadcast: only the switch and its ports are in the tab (one row, RC gap
+# audit), the limits stay in the config
 CONFIG_ONLY = frozenset(('didadit_compress_types',
-                         'pb_rx_enabled', 'pb_monitor', 'pb_rx_ports', 'pb_rx_allow_calls', 'pb_rx_deny_calls',
+                         'pb_monitor', 'pb_rx_allow_calls', 'pb_rx_deny_calls',
                          'pb_rx_max_size_kb', 'pb_rx_deny_types', 'pb_rx_max_active', 'pb_store_budget_mb',
                          'pb_part_keep_days'))
 COMP_FAMILIES = ('sp', 'top')    # online compression of a connection (ax25/ax25_comp, doc/protokolle/comp.md)
 
-# type: bool | int | calls | path | choice; extra: unit string key (int) or the choices (choice)
+# type: bool | int | calls | path | choice | ports; extra: unit string key (int), the choices (choice) or the
+# ft_cfg key of the port list shown in the same row (ports: a switch plus its port ids)
 GROUPS = {
     'ft_grp_rx': (
         ('rx_enabled', 'bool', None),
@@ -74,6 +77,7 @@ GROUPS = {
         ('share_upload_max_file_kb', 'int', 'ft_unit_kib'),
         ('share_upload_call_kb', 'int', 'ft_unit_kib'),
         ('share_upload_total_kb', 'int', 'ft_unit_kib'),
+        ('pb_rx_enabled', 'ports', 'pb_rx_ports'),
     ),
 }
 CHOICE_TEXT = {'rx_policy': 'ft_pol_', 'rx_policy_headless': 'ft_pol_', 'bin_tx_ok_line': 'ft_okl_',
@@ -83,6 +87,30 @@ CHOICE_TEXT = {'rx_policy': 'ft_pol_', 'rx_policy_headless': 'ft_pol_', 'bin_tx_
 def fields():
     for group in GROUPS.values():
         yield from group
+
+
+def shown_keys() -> set:
+    """ every ft_cfg key the tab shows (a 'ports' field shows two) """
+    keys = set()
+    for key, typ, extra in fields():
+        keys.add(key)
+        if typ == 'ports':
+            keys.add(extra)
+    return keys
+
+
+def parse_ports(text: str):
+    """ '1, 3' -> ([1, 3], None); a bad entry -> (None, the entry) """
+    ports = []
+    for raw in str(text or '').replace(';', ',').replace(' ', ',').split(','):
+        raw = raw.strip()
+        if not raw:
+            continue
+        if not raw.isdigit() or not 0 <= int(raw) <= PB_MAX_PORT:
+            return None, raw[:6]
+        if int(raw) not in ports:
+            ports.append(int(raw))
+    return ports[:PB_MAX_PORTS], None
 
 
 def label_key(key: str) -> str:
@@ -96,11 +124,14 @@ def choice_text(key: str, value: str, lang: int) -> str:
 def form_from_cfg(ft_cfg: dict, log_cfg: dict) -> dict:
     cfg = normalize_ft_cfg(ft_cfg or {})
     form = {}
-    for key, typ, _extra in fields():
+    for key, typ, extra in fields():
         if key == LOG_KEY:
             form[key] = bool((log_cfg or {}).get(LOG_KEY, False))
         elif typ == 'bool':
             form[key] = bool(cfg[key])
+        elif typ == 'ports':
+            form[key] = bool(cfg[key])
+            form[extra] = ', '.join(str(p) for p in cfg[extra])
         elif typ == 'calls':
             form[key] = ', '.join(cfg[key])
         else:
@@ -132,6 +163,19 @@ def collect(form: dict, ft_cfg: dict, log_cfg: dict, lang: int = 0, start: dict 
     for key, typ, extra in fields():
         label = get_strTab(label_key(key), lang)
         value = form.get(key)
+        if typ == 'ports':
+            if start is not None and key in start and value == start[key] \
+                    and form.get(extra) == start.get(extra):
+                continue
+            ports, bad = parse_ports(form.get(extra))
+            if bad is not None:
+                errors.append((extra, 'ft_err_port', (get_strTab(label_key(extra), lang), bad)))
+                continue
+            if value and not ports:         # on without a port receives nothing: say so instead of a dead switch
+                errors.append((extra, 'ft_err_pb_noport', (label,)))
+                continue
+            new[key], new[extra] = bool(value), ports
+            continue
         if start is not None and key in start and value == start[key]:
             continue                        # not touched in the tab: keep the current value
         if key == LOG_KEY:

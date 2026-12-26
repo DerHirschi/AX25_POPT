@@ -23,8 +23,9 @@ from tkinter import ttk
 from cfg.bundled import bundled
 from cfg.constant import SERVICE_CH_START
 from core.ui_port.plain import thaw
-from gui.guiMain.ui_access import client_of, core_query, snapshot
+from gui.guiMain.ui_access import core_query, snapshot, snapshot_version
 from prp.prp_const import PRP_VER_ADMIN, PRP_RM_RESP_LOGIN, PRP_RM_RESP_LOGOUT
+from .common import first_field
 from .client_proxy import ClientProxy
 from .station_proxy import StationProxy
 from .theme import tr, Fonts, setup_styles, theme_bg, STATION_SYMBOL
@@ -164,6 +165,10 @@ class PRPAdminWindow(tk.Toplevel):
             self._nb.add(tab, text=tr(key))
         for i in range(len(self._tabs)):
             self.bind(f'<Control-Key-{i + 1}>', lambda e, n=i: self._nb.select(n))
+        # R66 (KOORDINATION, keyboard sweep): the active tab's input takes the focus on opening and on every tab
+        # change; Esc deliberately does not close the admin window (it would end the whole admin session)
+        self._nb.bind('<<NotebookTabChanged>>', lambda _e: self.after_idle(self.focus_tab))
+        self.after_idle(self.focus_tab)
 
         self._status = ttk.Label(work, style='PRPQuiet.TLabel')
         self._status.grid(row=3, column=0, sticky='w', pady=(6, 0))
@@ -180,6 +185,36 @@ class PRPAdminWindow(tk.Toplevel):
     # ======================================================================
     # Stationen
     # ======================================================================
+    @staticmethod
+    def _dialog_open(widget) -> bool:
+        """ a dialog of this window (a Toplevel below it, also one not mapped yet: its focus waits for the map)
+        is open: it keeps the keyboard """
+        for child in widget.winfo_children():
+            if isinstance(child, tk.Toplevel) and child.wm_state() != 'withdrawn':
+                return True
+            if PRPAdminWindow._dialog_open(child):
+                return True
+        return False
+
+    def focus_tab(self):
+        """ the console's input, else the first field of the active tab, else the tab bar """
+        try:
+            if not self.winfo_exists():
+                return
+            tab = self._nb.nametowidget(self._nb.select())
+            owner = self.focus_get()
+        except (tk.TclError, KeyError):
+            return                      # closed, or no tab selected yet
+        if (owner is not None and owner.winfo_toplevel() is not self) or self._dialog_open(self):
+            return                      # a dialog (or another window) has the focus: never take it away
+        focus = getattr(tab, 'focus_input', None)
+        if callable(focus):
+            focus()
+            return
+        field = first_field(tab)
+        # no field (yet): the tab bar, so the focus never stays in a tab that is hidden now
+        (field if field is not None else self._nb).focus_set()
+
     def _current_channel_uid(self):
         """ the PRP uid of the channel open in the main window (query prp.chan), None without """
         ch_id = int(getattr(self._gui_root, 'channel_index', 0) or 0)
@@ -295,6 +330,7 @@ class PRPAdminWindow(tk.Toplevel):
         if view == 'tabs':
             self._empty.grid_remove()
             self._nb.grid()
+            self.after_idle(self.focus_tab)     # R66: the tabs appear (handshake): focus as on opening
             return
         self._nb.grid_remove()
         if view == 'empty':
@@ -521,9 +557,7 @@ class PRPAdminWindow(tk.Toplevel):
             self._login_sent = 0.0
 
     def _snap_version(self) -> int:
-        client = client_of(self._gui_root)
-        get = getattr(client, 'snapshot_version', None)
-        return int(get('prp.station_states') or 0) if callable(get) else 0
+        return int(snapshot_version(self._gui_root, 'prp.station_states') or 0)
 
     def _check_login(self):
         """ after a login answer: login_ok in the snapshot - fine; still not there after LOGIN_GRACE_S - refused

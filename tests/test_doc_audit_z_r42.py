@@ -51,7 +51,8 @@ class TestManual(unittest.TestCase):
                 self.assertIn(accounts, text)
                 self.assertIn(inventory, text)
                 self.assertIn('DXMODE AUTO', text)
-                self.assertRegex(text, r'(Stufe|Stage|Fase) A: ')
+                # R66 manual block 4: System-Web stage B (actions) is described now, stage A is the default
+                self.assertRegex(text, r'(Stufe|Stage|Fase) B, ')
 
 
 class TestMigrationAndHelp(unittest.TestCase):

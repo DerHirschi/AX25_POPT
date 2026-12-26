@@ -138,6 +138,37 @@ class TestModel(unittest.TestCase):
         port.answer(result=frozen({'changed': 1, 'warning': ''}))
         self.assertEqual((m.message, m.message_ok), (tr('sync_win_applied').format(1), True))
 
+    def test_peer_full_time_shown(self):
+        """ R66 H1: NAK rate with the partner's time - "other side: full fetch from HH:MM" """
+        import time as _t
+        port = FakePort()
+        port.link.update(error='nak:rate', peer_full=int(_t.time()) + 900)
+        m = SyncModel(port, 'MD2BBB', tr)
+        m.refresh()
+        at = _t.strftime('%H:%M', _t.localtime(port.link['peer_full']))
+        self.assertIn(tr('sync_win_peer_full').format(at), m.header())
+        self.assertNotIn(tr('sync_win_err_rate'), m.header())
+        port.link.update(peer_full=0)
+        m.refresh()
+        self.assertIn(tr('sync_win_err_rate'), m.header())
+
+    def test_peer_full_time_stays_after_delta(self):
+        """ U2 (SPEC_CODE_ABGLEICH_R66): a delta went through, the partner's brake still holds - still shown """
+        import time as _t
+        port = FakePort()
+        port.link.update(error='', peer_full=int(_t.time()) + 900)
+        m = SyncModel(port, 'MD2BBB', tr)
+        m.refresh()
+        at = _t.strftime('%H:%M', _t.localtime(port.link['peer_full']))
+        self.assertIn(tr('sync_win_peer_full').format(at), m.header())
+        port.link.update(error='timeout')                   # another error: both shown
+        m.refresh()
+        self.assertIn(tr('sync_win_peer_full').format(at), m.header())
+        self.assertIn(m.error_text('timeout'), m.header())
+        port.link.update(error='', peer_full=0)
+        m.refresh()
+        self.assertNotIn(tr('sync_win_peer_full').split('{')[0].strip(), m.header())
+
     def test_offer_sent_but_unsaved_shown(self):
         """ R65 hunt H2: the offer went out, its mark not saved - a warning, not 'failed' """
         port = FakePort()

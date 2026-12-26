@@ -106,5 +106,41 @@ class Beacon(Base):
         values = box._mail_beacon_values()
         self.assertEqual((values['N'], values['L']), (4, self.ids['BH4_MD2X']))
 
+class SameBytes(Base):
+    """ R66 (Security-62 KANN): the answer on a held number is byte for byte the answer once that mail is really
+        gone - the same number, nothing replaced; KM, MR and the new-PN count answer as without held mails """
+
+    def raw(self, name, *args):
+        got = self.cmd(name, *args)
+        return got if isinstance(got, bytes) else str(got).encode('utf-8', 'surrogateescape')
+
+    def drop_held(self):
+        self.db._commit_query_bin("DELETE FROM pms_in_msg WHERE flag = 'H';", ())
+
+    def test_read_reply_kill_held_same_bytes_as_gone(self):
+        calls = [(name, self.ids[bid]) for name in ('r', 'sr', 'k') for bid in ('PH2_MD2X', 'BH4_MD2X')]
+        held = [self.raw(name, mid) for name, mid in calls]
+        self.drop_held()
+        gone = [self.raw(name, mid) for name, mid in calls]
+        for (name, mid), a, b in zip(calls, held, gone):
+            with self.subTest(name=name, mid=mid):
+                self.assertEqual(a, b)
+
+    def test_km_mr_count_same_bytes_as_without_held(self):
+        box = self.c._port_handler.get_bbs()
+        own = "UPDATE pms_in_msg SET new = %s, flag = 'IN' WHERE BID = 'PIN1_MD2X';"
+
+        def answers():
+            self.db._commit_query_bin(own, (1,))
+            count = box.get_new_pn_count_by_call(USER)
+            mr = self.raw('mr')
+            self.db._commit_query_bin(own, (0,))
+            km = self.raw('km')
+            return count, mr, km
+        with_held = answers()
+        self.drop_held()
+        self.assertEqual(with_held, answers())
+
+
 if __name__ == '__main__':
     unittest.main()

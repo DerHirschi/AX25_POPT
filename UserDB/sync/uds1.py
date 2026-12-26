@@ -338,10 +338,13 @@ def decode_line(line: str, sender: str, base_ts: int, chain: Optional[list] = No
         key = CODES.get(code)
         if key is None:
             continue                                    # unknown or reserved code: ignored
-        if meta is None or code in seen or len(value) > MAX_VALUE or value != clean_value(value):
-            skipped += 1                                # a field code counts once per record
-            continue
+        if code in seen:
+            skipped += 1                                # a field code counts once per record (spec 5.1) -
+            continue                                    # also when its first one was broken (U1)
         seen.add(code)
+        if meta is None or len(value) > MAX_VALUE or value != clean_value(value):
+            skipped += 1
+            continue
         if code == 'H' and value.startswith('@'):
             value = call + value
         fields.append(Field(key, value, meta[0], meta[1], meta[2], meta[3]))

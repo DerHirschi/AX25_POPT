@@ -5,9 +5,9 @@
 | Status | stable (behaviour); compatibility with TNN/BPQ not tested – draft, content DEV-Multicast (MULTICAST>DOKU-3), text DEV-Doku; reviewed by DEV-Multicast (MULTICAST>DOKU-4); content additions DEV-Multicast (MULTICAST>DOKU-5) |
 | Version | protocol version 1 (no version field on the wire) – document 2026-12-22 (`feature/multicast` @ `c3a000d9`, contains integration/2026-12-21-r39 `0cd9141b`); wire format and forwarding unchanged since cf0fd103 (VER 2.127.42) |
 | Owner | DEV-Multicast |
-| Code | `ax25/ax25_ports/ax25Multicast.py` (server class `ax25Multicast`, `MCastChannel`), `ax25/ax25_ports/mcast/dupfilter.py`, `mcast/hosts.py`, `mcast/limits.py`, `cli/cli_frontends/cliMCAST.py` (`MCastCLI`, text commands), `ax25/ax25_ports/ax25Port.py` `_process_rx_buf` (RX hook), `ax25/ax25_ports/ax25Port_AXIP.py` `_tx_device` / `tx_multicast` (TX), `init` (registers the port with the server), `ax25/ax25_ports/axip_watch.py` (peer watch); `ax25Multicast.cfg_lock`, `prp/prp_admin/cfg_apply.py` `section_lock` (remote SET); `ax25Port._call_allowed` with `core/security` `call_allowed` (allowlist on SABM); `bbs/bbs_passive_fwd.py` `listen_port` (`MCAST_PORT_TYP`, `MCAST_PORT_FLAG`); `cliMain._ctext_suppressed` (C text rule) |
+| Code | `ax25/ax25_ports/ax25Multicast.py` (server class `ax25Multicast`, `MCastChannel`), `ax25/ax25_ports/mcast/dupfilter.py`, `mcast/hosts.py`, `mcast/limits.py`, `mcast/stat_provider.py` (statistics provider `mcast`, read only, hosts masked), `cli/cli_frontends/cliMCAST.py` (`MCastCLI`, text commands), `ax25/ax25_ports/ax25Port.py` `_process_rx_buf` (RX hook), `ax25/ax25_ports/ax25Port_AXIP.py` `_tx_device` / `tx_multicast` (TX), `init` (registers the port with the server), `ax25/ax25_ports/axip_watch.py` (peer watch); `ax25Multicast.cfg_lock`, `prp/prp_admin/cfg_apply.py` `section_lock` (remote SET); `ax25Port._call_allowed` with `core/security` `call_allowed` (allowlist on SABM); `bbs/bbs_passive_fwd.py` `listen_port` (`MCAST_PORT_TYP`, `MCAST_PORT_FLAG`); `cliMain._ctext_suppressed` (C text rule) |
 | Layer | AXIP (AX.25 in UDP, CRC-16 behind the frame); any AX.25 frame type and PID. Text commands: AX.25 L7, I frames (PID 0xF0) to the server call |
-| Tests | `tests/test_mcast_server.py`, `tests/test_mcast_udp.py`, `tests/test_mcast_cli_gui.py`, `tests/test_mcast_snapshot.py`, `tests/test_cfg_mcast_defaults.py`, `tests/test_statistics_mcast_window.py`, `tests/test_mcast_ctext_u2.py`, `tests/test_mcast_cfg_lock.py`, `tests/test_prp_admin_cfg_apply.py`, `tests/test_prp_admin_mcast_live.py`, `tests/test_bbs_passive_fwd.py`, `tests/test_bbs_passive_fwd_port.py`, `tests/test_ax25_axip_watch_p44.py`, `tests/test_gui_schema_detail_mcast.py`, fake `tests/mcast_fake.py` |
+| Tests | `tests/test_mcast_server.py`, `tests/test_mcast_udp.py`, `tests/test_mcast_cli_gui.py`, `tests/test_mcast_snapshot.py`, `tests/test_cfg_mcast_defaults.py`, `tests/test_statistics_mcast_window.py`, `tests/test_mcast_ctext_u2.py`, `tests/test_mcast_cfg_lock.py`, `tests/test_prp_admin_cfg_apply.py`, `tests/test_prp_admin_mcast_live.py`, `tests/test_bbs_passive_fwd.py`, `tests/test_bbs_passive_fwd_port.py`, `tests/test_ax25_axip_watch_p44.py`, `tests/test_gui_schema_detail_mcast.py`, `tests/test_mcast_member_rate.py`, `tests/test_mcast_ui_port.py`, `tests/test_mcast_dup_window_settings.py`, `tests/test_mcast_soak.py`, `tests/test_mcast_udp_stress.py`, `tests/test_cfg_import_mcast_live.py`, `tests/test_cfg_import_mcast_members.py`, fake `tests/mcast_fake.py` |
 
 ## Kurzfassung (Deutsch)
 
@@ -343,6 +343,8 @@ Messages:
 - **WARNING** with call and masked address: once per peer, finding and hour; at most 20 per port and hour.
 - **INFO without address** when the finding ends.
 - The server keeps forwarding as before. The watch removes no member.
+- With the port switch `parm_axip_watch_block` (off by default, R46) finding C can block sending to that address
+  for a while; see `foreign_protocols_axip_agwpe.md`, AXIP block.
 
 **ICMP errors:**
 - A forged ICMP no longer reopens the socket and cannot keep the port down.

@@ -1,0 +1,8 @@
+# PoPT CLI-Hilfe (abln, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt
+@short APRS-Bulletins lesen
+@syntax ABLN [n] [G <gruppe> | A | <call> | MY]
+@see ABTX, AMSGS
+Das Bulletin-Brett dieser Station, neueste zuerst, 20 Zeilen (n: 1-100).
+G <gruppe>: nur Gruppen-Bulletins dieser Gruppe. A: nur Ankündigungen.
+<call>: nur Zeilen dieses Rufs (jede SSID). MY: deine eigenen Zeilen
+(geprüftes Rufzeichen). Lesen ändert keine Gelesen-Marke der Station.

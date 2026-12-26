@@ -33,11 +33,15 @@ import threading
 import time
 
 ENV = 'POPT_FUNK_LATENCY_MS'
-METHODS = ('query', 'snapshot_version', 'call')
+# S3.4b point 6: with POPT_FUNK_LATENCY_RAISE=1 every call from gui/ in the Tk thread raises ConnectionError after it
+# was counted, as a network client whose connection is gone - the smoke test then shows every way that breaks
+ENV_RAISE = 'POPT_FUNK_LATENCY_RAISE'
+METHODS = ('query', 'snapshot_version', 'call', 'query_async')
+NO_WAIT = ('query_async',)  # S3.4c: counted, never delayed (it returns at once; its done follows in poll)
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _GUI = os.path.join(_ROOT, 'gui') + os.sep
 
-_state = {'delay': 0.0, 'installed': False}
+_state = {'delay': 0.0, 'installed': False, 'raise': False}
 _sites = {}             # (method, kind, name, site, via, test) -> [count, total_s]
 _lock = threading.Lock()
 _patched = set()
@@ -106,12 +110,14 @@ def _wrap(cls, method):
                 name = str(args[0]) if args else str(kwargs.get('name', ''))
                 key = (method, _kind(method, name), name, found[0], found[1], _current_test())
                 start = time.monotonic()
-                if _state['delay']:
+                if _state['delay'] and method not in NO_WAIT:
                     time.sleep(_state['delay'])
                 with _lock:
                     rec = _sites.setdefault(key, [0, 0.0])
                     rec[0] += 1
                     rec[1] += time.monotonic() - start
+                if _state['raise']:
+                    raise ConnectionError('latency probe: the connection to the core is gone')
         _inside.depth = 1
         try:
             return orig(self, *args, **kwargs)
@@ -144,6 +150,7 @@ def install(delay=None):
     if delay is None:
         delay = float(os.environ.get(ENV, '0') or 0)
     _state['delay'] = max(0.0, float(delay)) / 1000.0
+    _state['raise'] = os.environ.get(ENV_RAISE, '') not in ('', '0')
     from core.ui_port.client import UiClient
     _patch_tree(UiClient)
     old = UiClient.__dict__.get('__init_subclass__')
@@ -162,6 +169,23 @@ def install(delay=None):
         pass
     _state['installed'] = True
     atexit.register(report)
+    _report_on_term()
+
+
+def _report_on_term():
+    """ a run cut off by 'timeout' (SIGTERM, the smoke test at 200/500 ms) reports too, then ends as it would """
+    import signal
+    if threading.current_thread() is not threading.main_thread():
+        return
+    old = signal.getsignal(signal.SIGTERM)
+
+    def on_term(signum, frame):
+        report()
+        if callable(old):
+            old(signum, frame)
+        else:
+            os._exit(128 + signum)
+    signal.signal(signal.SIGTERM, on_term)
 
 
 def sites() -> dict:
@@ -170,6 +194,9 @@ def sites() -> dict:
 
 
 def report(out=None):
+    if _state.get('reported'):
+        return                          # once: SIGTERM, then atexit
+    _state['reported'] = True
     out = out or sys.stdout
     got = sites()
     calls = sum(c for c, _t in got.values())
@@ -177,6 +204,10 @@ def report(out=None):
     for (method, kind, name, site, via, test), (count, total) in sorted(got.items(), key=lambda kv: -kv[1][1]):
         out.write(f'LATENCY {count} {total * 1000:.0f} {method} {kind} {name or "-"} {site} {via} {test}\n')
     out.flush()
+
+
+def raising() -> bool:
+    return bool(_state['raise'])
 
 
 def active() -> bool:

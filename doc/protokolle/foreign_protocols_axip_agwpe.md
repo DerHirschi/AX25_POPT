@@ -5,9 +5,9 @@
 | Status | compatibility notes (foreign protocols) – draft, content DEV-AX25 (AX25>DOKU-4); AGWPE additions G1, G5, G6 content DEV-TNC (TNC>DOKU-7/-9); text DEV-Doku |
 | Version | AX.25 over IP/UDP (RFC 1226 family, AXUDP), AGWPE TCP/IP interface – document 2026-12-21 (round 26, VER 2.127.43); AGWPE additions 2026-12-22 (VER 2.127.55) |
 | Owner | DEV-AX25 |
-| Code | `ax25/ax25_ports/ax25Port_AXIP.py` (`AXIP.init`, `AXIP._rx`, `AXIP._tx_device`, `AXIP.tx_multicast`), `ax25/__init__.py` (`crc_x25`), `ax25/ax25_ports/ax25Port.py` (`axip_add`), `ax25/ax25_l2/ax25AGWPE.py` (`AGWPEHandler`, `AGWPEDeframer`), `ax25/ax25_ports/ax25Port_AGWPE_TCP.py` (`AGWPE_TCP`) |
+| Code | `ax25/ax25_ports/ax25Port_AXIP.py` (`AXIP.init`, `AXIP._rx`, `AXIP._tx_device`, `AXIP.tx_multicast`, `AXIP._axip_resolve`, `AXIP._axip_bind_check`, `AXIP._axip_sock_error`), `ax25/ax25_ports/axip_watch.py` (reachability watch, block), `ax25/ax25_ports/axip_dupe.py` and `axip_dupe_const.py` (I-frame duplicate filter), `ax25/ax25_ports/mcast/hosts.py` (`HostCache`), `ax25/__init__.py` (`crc_x25`), `ax25/ax25_ports/ax25Port.py` (`axip_add`), `ax25/ax25_l2/ax25AGWPE.py` (`AGWPEHandler`, `AGWPEDeframer`), `ax25/ax25_ports/ax25Port_AGWPE_TCP.py` (`AGWPE_TCP`) |
 | Layer | below AX.25 L2: UDP datagrams (AXIP) or a TCP byte stream (AGWPE) between PoPT and a peer or modem |
-| Tests | `tests/test_security_axip.py`, `tests/test_ax25_axip_close_log.py`, `tests/test_device_ports_g0.py` (with `tests/device_fakes.py`), `tests/test_agwpe_g4.py`, `tests/test_port_settings_agw_g6.py` |
+| Tests | `tests/test_security_axip.py`, `tests/test_ax25_axip_close_log.py`, `tests/test_device_ports_g0.py` (with `tests/device_fakes.py`), `tests/test_agwpe_g4.py`, `tests/test_port_settings_agw_g6.py`, `tests/test_ax25_axip_i_dupe.py`, `tests/test_ax25_axip_watch_p44.py`, `tests/test_ax25_axip_block_r46.py`, `tests/test_ax25_axip_block_switch_r47.py`, `tests/test_ax25_axip_reopen_h1.py`, `tests/test_ax25_axip_replay.py`, `tests/test_gap_l9_agw_port_r42.py` |
 
 ## Kurzfassung (Deutsch)
 
@@ -40,8 +40,8 @@ gar nicht.
 | X1 | Transport | No AXIP over raw IP (protocol 93), only UDP. Peers must speak AXUDP. |
 | X2 | IP version | IPv4 only. |
 | X3 | Size | Datagrams of 800 bytes or more count as truncated and are dropped. AX.25 with a usual PacLen stays well below. |
-| X4 | Bind address | Without an own address configured, PoPT binds to the IP its own host name resolves to, not to all addresses (0.0.0.0). With several network cards, enter the address explicitly. |
-| X5 | Name resolution | The destination host name is resolved for every frame sent (no own cache; the operating system may cache). |
+| X4 | Bind address | Without an own address configured, PoPT binds to the IP its own host name resolves to, not to all addresses (0.0.0.0). With several network cards, enter the address explicitly. The empty address is resolved again on every open (H1). Every `AXIP_BIND_CHECK_S` (30 s) the port checks that a bound IP address is still one of this host (test bind; not for 0.0.0.0 or a host name); gone -> device loss, the port opens again with backoff. Path errors (ICMP, network gone) never reopen; only when for `AXIP_ERR_REOPEN_S` (60 s) nothing but unknown socket errors came does the socket count as broken and is opened again (`_axip_sock_error`). |
+| X5 | Name resolution | Destination host names are cached (H1, `HostCache`: 300 s, failed lookups 60 s; IP literals as they are). The lookup never runs in the port thread: an unknown name starts a background lookup (at most `AXIP_DNS_PENDING_MAX`, 8, per port at a time) and frames to it are dropped until it is known; L2 repeats them. |
 | X6 | TXD | `parm_TXD` only feeds the T1 calculation here. Keep it high for AXIP. |
 | X8 | Reachability (PRIO 44) | `axip_watch.py` warns per peer address (throttled, address masked) when ICMP reports its UDP port closed (A), its source port keeps changing (B) or it is reachable only shortly after its own transmission (C). Missing frames alone trigger nothing. |
 | X9 | Block (R46) | Only with `parm_axip_watch_block` (off by default) and only on finding C: see AXIP block below. Not part of AXUDP; the other side sees fewer unanswered frames. |
@@ -54,7 +54,7 @@ gar nicht.
 | `parm_PortParm` | `('', 0)` | own IP and UDP port, e.g. `('192.0.2.10', 10093)` |
 | `parm_axip_Multicast` | off | PoPT MCast server on this port |
 | `parm_Multicast_anti_spam` | 2 s | duplicate filter (0 = off) |
-| `parm_axip_fail` | 30 | range 0–1000 |
+| `parm_axip_fail` | – | removed in R43 (gap audit, KOORDINATION>AX25-60): no code ever read it; reachability is `parm_axip_watch` |
 | `parm_full_duplex` | off | pseudo full duplex (also used for XID) |
 | `parm_axip_i_dupe_s` | 0 (off) | I-frame duplicate filter window, 0–60 s (0 = off); useful 10 s. Off by default until AX-DUPE1/2 are settled (KOORDINATION>AX25-54) |
 | `parm_axip_watch` | on | reachability watch (PRIO 44): warnings and log |

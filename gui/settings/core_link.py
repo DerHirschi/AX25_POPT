@@ -130,7 +130,7 @@ def call_result(win, name: str, done, /, **args) -> tuple:
         return 0, NO_CORE
     from core.ui_port.commands import CommandRefused
     try:
-        job = int(client.call(name, **args) or 0)
+        job = int(ui_access.transport(client.call, name, name, **args) or 0)     # S3.4b point 6
     except CommandRefused as ex:
         # R65 (GUI-2): throttled - a closed client refuses every tick (notify.popup_take each second, no end)
         log_throttled(logger, logging.WARNING, ('settings_refused', name, str(ex)),

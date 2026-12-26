@@ -5,9 +5,9 @@
 | Status | compatibility notes (foreign protocols) – draft; content DEV-Plan-Protokoll (PLAN-PROTOKOLL>DOKU-5), text DEV-Doku |
 | Version | 6PACK as in the 6PACK protocol description; compared with the Linux 6pack driver (version 6.6 per its code comment) – document 2026-12-21 (ai-dev round 26) |
 | Owner | DEV-Plan-Protokoll |
-| Code | `ax25/ax25_l2/ax25_6pack.py` (`sixpack_pack` and unpacking, `SixPackLink`: state, checksum, channel access, ring synchronisation); `ax25/ax25_ports/ax25Port_6PACK.py` (`SixPackSerial`: serial port) |
+| Code | `ax25/ax25_l2/ax25_6pack.py` (`sixpack_pack` and unpacking, `SixPackLink`: state, checksum, channel access, ring synchronisation); `ax25/ax25_ports/ax25Port_6PACK.py` (`SixPackSerial(DeviceReopenMixin, AX25Port)`: serial port, device restart); `ax25/ax25_ports/device_reopen.py` (`DeviceReopenMixin`) |
 | Layer | below AX.25 L2: serial line between PoPT and a TNC with 6PACK firmware |
-| Tests | `tests/test_ax25_6pack.py`; 6PACK cases in `tests/test_ax25_dama_master.py` |
+| Tests | `tests/test_ax25_6pack.py`, `tests/test_ax25_6pack_reconnect.py`, `tests/test_ax25_6pack_pty.py`, `tests/test_gui_port_settings_6pack_u7.py`, `tests/test_core_console_port_6pack.py`; 6PACK cases in `tests/test_ax25_dama_master.py` |
 
 ## Kurzfassung (Deutsch)
 
@@ -38,6 +38,10 @@ nach der Protokollbeschreibung und nimmt beim Empfang auch die Form des Linux-Tr
   stops answering: every 3 s in synchronous operation, every 5 s while not synchronised.
 - **Protection.** Frames larger than about 3300 bytes are discarded. At most 64 frames wait per channel; with
   endless DCD the oldest one is dropped.
+- **Device restart** (X3b, U7-1). A lost line (pulled USB adapter, read or write error) is a device loss
+  (`AX25DeviceERROR`): the port thread closes the handle without writing to the dead line and opens the device
+  again with backoff (`parm_dev_reconnect`, default on; off: the port closes). After the open the ring is set up
+  again (LEDs, ring address command), and the receive buffer starts empty.
 - **DAMA master.** The real end of transmission is passed to the poll scheduler (see
   `foreign_protocols_ax25.md`, section 4).
 
@@ -61,6 +65,7 @@ The 6PACK port uses the KISS keys of the port:
 | `parm_kiss_Slot` | 40 | slot time in units of 10 ms |
 | `parm_kiss_F_Duplex` | 0 | full duplex off/on |
 | `parm_kiss_channel` | 0 | channel of the TNC |
+| `parm_dev_reconnect` | on | reopen the device with backoff after a loss (all device ports) |
 
 ## 5. Compatibility
 

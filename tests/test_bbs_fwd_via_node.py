@@ -109,7 +109,7 @@ class TestOnwardDetect(Base):
         self.link_partner(self.uplink)
         self.answer(self.uplink, b'*** connected to MD6BOX\r')
         self.assertEqual(self.uplink.to_call_str, PARTNER)
-        self.assertFalse(self.uplink.call_unproven)
+        self.assertTrue(self.uplink.call_unproven)      # a node's line: always unproven (KOORDINATION 26.12., RECHTE-96)
 
     def test_node_prefix_format(self):
         self.uplink.send_data(b'c md6box\r')

@@ -280,11 +280,14 @@ class ToplevelManager:
         self.open_settings_window('ft_manager')
 
     def open_settings_window(self, win_key: str):
+        """ the settings window of win_key, opened or lifted; -> that window (an exclusive one already open:
+        that one), None if it did not open. R66 (GUI-2 bug hunt): returned None always, so the wizards' buttons
+        (aprs_app.open_aprs_bulletins: show_tab) never reached their page """
         if not win_key:
-            return
+            return None
         settings_win = SETTINGS_WINDOWS.get(win_key)
         if not callable(settings_win):
-            return
+            return None
         self._prune_settings_wins()
         open_win = self._settings_wins.get(win_key)
         if open_win is None and win_key in SETTINGS_EXCLUSIVE:
@@ -294,7 +297,7 @@ class ToplevelManager:
                     break
         if open_win is not None:
             open_win.lift()
-            return
+            return open_win
         self._settings_opening = win_key
         try:
             win = settings_win(self._gui_root)
@@ -303,10 +306,35 @@ class ToplevelManager:
         if _win_alive(win):
             self._settings_wins.pop(win_key, None)
             self._settings_wins[win_key] = win
+            return win
+        return None
+
+    def module_hidden(self, win_key: str) -> bool:
+        """ N131 M1: a window of a hidden GUI module: the hint 'Show module' instead (gui/guiMain/module_hint.py);
+        windows open already stay open """
+        from gui import gui_modules
+        from gui.guiMain.module_hint import ModuleHint, modules_cfg
+        if gui_modules.is_on('window', win_key, modules_cfg()):
+            return False
+        module = gui_modules.module_of('window', win_key)
+        hints = self.__dict__.setdefault('_module_hints', {})
+        hint = hints.get(module)
+        try:
+            if hint is not None and hint.winfo_exists():
+                hint.lift()                     # one hint per module (GUI-2 NIT 1)
+                return True
+        except tk.TclError:
+            pass
+        try:
+            hints[module] = ModuleHint(getattr(self._gui_root, 'main_win', None), module,
+                       on_show=getattr(self._gui_root, 'apply_modules', None), owner=self._gui_root)
+        except tk.TclError as ex:
+            logger.warning(f'Module hint for {win_key!r}: {ex}')
+        return True
 
     def open_window(self, win_key: str):
         # self._open_window('new_conn')
-        if not win_key:
+        if not win_key or self.module_hidden(win_key):
             return
         win_list = {
             'new_conn': (self.new_conn_win, NewConnWin),

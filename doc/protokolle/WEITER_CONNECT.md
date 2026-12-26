@@ -7,7 +7,7 @@
 | Owner | DEV-Plan-Protokoll (specification), DEV-AX25 (code) |
 | Code | `ax25/ax25_l3/fwd_connect.py` (parsing, expectation, hop stack), `ax25/ax25_l3/ax25Connection.py` `_set_dest_call_fm_data_inp`, `expect_onward_connect`, `_reinit_cli`; `schedule/tasks/AutoConnTask.py` (connect scripts) |
 | Layer | text in the data stream of an AX.25 link that PoPT built (outgoing), answers of TNN, TheNet, NET/ROM, BPQ, Xnet, FlexNet |
-| Tests | `tests/test_ax25_fwd_connect_r42.py`, `tests/test_ax25_conn_requested_call.py`, `tests/test_ax25_node_connect_line_r34.py`, `tests/test_security_connected_to.py`, `tests/test_bbs_autoconn_onward.py` |
+| Tests | `tests/test_ax25_fwd_connect_r42.py`, `tests/test_ax25_conn_requested_call.py`, `tests/test_ax25_node_connect_line_r34.py`, `tests/test_security_connected_to.py`, `tests/test_bbs_autoconn_onward.py`, `tests/test_ax25_fwd_connect_security_r43.py`, `tests/test_bbs_fwd_node_onward_r48.py`, `tests/test_ax25_onward_nocli_r49.py`, `tests/test_proto_r52_fwd_connect_port.py`, `tests/test_ax25_fwd_typed_r65.py`, `tests/test_ax25_fwd_typed_pipe_r65.py`, `tests/test_ax25_fwd_typed_reconnect_tw.py` |
 
 Sources: the TheNetNode 1.79 manual (`AGENTS/spezifikationen/tnn179_handbuch/TNN179mh05.txt`, commands CONNECT and
 QUIT) and own captures (only their anonymised result). No foreign source code. Example calls: MD1ABC (own
@@ -123,8 +123,10 @@ commands.
 1. Our connect command (2.3) sets the expectation: target = the typed destination, valid for
    `FWD_CONNECT_WINDOW_S` = 180 s. A later connect command replaces it. Exception: a call set by a connect script
    through `expect_onward_connect` is not replaced by a later command with an alias only (the script knows the
-   call, the alias would widen the match). Lines our own CLI sends (`send_data(from_cli=True)`, e.g. an ECHO)
-   never set an expectation.
+   call, the alias would widen the match). Lines our own CLI sends (`send_data(from_cli=True)`, e.g. an ECHO;
+   `cli/cli_send.py`) never set an expectation. Data of an app binding (pipe backend, TNC emulator: `app_bind` of
+   the link, `AX25Conn.send_data`) never sets one either; data coming in on such a link goes to the app only and
+   is never looked at for an answer (R65, `tests/test_ax25_fwd_typed_pipe_r65.py`).
 2. Within the window, the first answer of 2.1 (`connected to`) whose call fits the target is taken (3.2).
    The expectation is used up.
 3. An answer of 2.2 within the window ends the expectation; nothing changes.
@@ -167,10 +169,15 @@ When an answer is taken (3.1 step 2 or 3.3):
    SYS login by hand when the right station answers.
 5a. Flags of the link for the CLI (built 3ec17461/a312ae41, CLI af0a7eac): `call_by_line` after every change by
    a line (3.1 or 3.3); `call_by_alias` when the target was typed as an alias; `call_by_reconnect` after 3.3;
-   `call_unproven` = `call_by_alias` or `call_by_reconnect`. With `call_by_line` the CLI never logs in by itself;
-   with `call_unproven` the call gets no rights above its stored level and the CLI writes nothing into the user DB
-   for it (TYP, private data). A new genuine link starts with all flags off.
-6. Logbook line, spoken call, live path in the GUI, channel status.
+   `call_unproven` = `call_by_alias` or `call_by_reconnect` or `call_by_line` (R66, KOORDINATION 26.12., RECHTE-96:
+   also an exact typed call without alias; only the node is proven, who is behind it is its word). With
+   `call_by_line` the CLI never logs in by itself; with `call_unproven` the call gets the factory level of an
+   unknown station, no right above it, no `sysop_right`, and the CLI writes nothing into the user DB for it (TYP,
+   private data). `call_by_alias` stays the state of the hop (3.3 stack, 3.6 `hop_is_node`): an exact typed node
+   still counts as a node we proved for 3.6. `call_by_line` holds for the whole link: also after a
+   `reconnected to` back to the start hop the call stays unproven (fail safe, CORE>RECHTE-5; that line can be
+   foreign text too). A new genuine link starts with all flags off.
+6. Logbook line (always with `(unbestätigt)`, CORE>RECHTE-5), spoken call, live path in the GUI, channel status.
 
 ### 3.5 Which lines are looked at
 
@@ -188,7 +195,8 @@ When an answer is taken (3.1 step 2 or 3.3):
 ### 3.6 Answer after a short command of a node (R65, SECURITY>CORE-32/33)
 
 - Any whole line of ours that is no connect command (2.3), not cut and not empty, opens a window of 30 s
-  (`FWD_TYPED_WINDOW_S`). Output of our CLI (`note_tx_gap`) opens none.
+  (`FWD_TYPED_WINDOW_S`). Output of our CLI and data of an app binding (pipe, TNC emulator; `note_tx_gap`) open
+  none.
 - In it, without an expectation (3.1), a `connected to` answer (2.1) is taken without a destination check, but only
   when the current hop is a node the sysop set: user DB TYP `NODE` with source `M`, unchanged since (meta crc). A hop
   taken from a node's line (alias, short command: `call_by_alias`) never counts; a type learned from a station
@@ -269,8 +277,8 @@ The hop stack lives as long as the link; it starts empty (the start call goes on
    `link table full`, `circuit table full`, `port not in use` (2.2).
 4a. **Acceptance 13e34829 (2026-12-22): points 1–3 done** (7fad68e2, CLI af0a7eac). Open from the acceptance:
    SOLL `reconnected to` without our leave command and back over several hops (3.3) and NIT end answers with a
-   word end (`Node busyness` is no end answer): both done in fb99b070/ac6ad409, accepted 2026-12-22. Still open:
-   KANN the CLI passes `from_cli=True` (3.1 step 1).
+   word end (`Node busyness` is no end answer): both done in fb99b070/ac6ad409, accepted 2026-12-22. The KANN
+   point "the CLI passes `from_cli=True`" (3.1 step 1) is done too (`cli/cli_send.py`, SECURITY>CLI-21).
 4. **KANN, not now:** ending the expectation on our next own line (TNN aborts on input); `C -n` short form;
    one-character aliases. Each would widen or narrow recognition; decide on captures, not now.
 

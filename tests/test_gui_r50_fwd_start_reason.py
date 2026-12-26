@@ -107,7 +107,6 @@ class TestWindows(unittest.TestCase):
         win._do_fwd()
         answer()
         self.assertEqual(win.fwd_info.cget('text'), f"{s_de('bbs_fwd_start_running')}: MD3BBS")
-        win._bbs_vars['MD2BBS'] = {}
         with mock.patch.object(type(win), '_get_bbs_tab', lambda _self: 'MD2BBS'):
             win._do_fwd_to()
         answer()

@@ -1,12 +1,13 @@
 """
 Is a connection really our forward partner? (Rights review L7)
 
-The partner config (fwd_bbs_cfg, key = base call) names the exact call (dest_call, SSID included)
-and the way (port_id, AXIP address). Before, any SSID of the base call over any way (port, Telnet,
-NET/ROM L4, AXIP) got a forward session, skipped the BBS login and could feed in mails.
+The partner config (fwd_bbs_cfg, key = base call) names the call (dest_call) and the way (port_id, AXIP
+address). Before L7, any call over any way (port, Telnet, NET/ROM L4, AXIP) got a forward session, skipped the
+BBS login and could feed in mails.
 
 Rules for an INCOMING connection (our own outgoing forward is not checked here):
-- call with SSID exactly as dest_call (no SSID = SSID 0);
+- base call as dest_call; the SSID does not count (user decision BBS-76: digis and nodes change it). Only if
+  several partners share the base call, the exact SSID picks one; without an exact match it is refused;
 - radio port: the configured port_id;
 - AXIP: the configured port_id and the configured address (an AXIP partner without address is
   refused: any IP could claim the call);

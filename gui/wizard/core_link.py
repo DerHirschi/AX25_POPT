@@ -39,3 +39,26 @@ def link(wizard, wizard_id: str, client, lang: int) -> dict:
     """ the save of the run goes through the core: returns the run's ctx """
     wizard.apply = remote_apply(wizard_id)
     return {'client': client, 'lang': lang}
+
+
+def open_route_audit(main_gui):
+    """ R66 gap list 6: the route audit window (reads only, sends nothing) """
+    manager = getattr(main_gui, 'toplevel_manager', None)
+    return manager.open_window('route_audit') if manager is not None else None
+
+
+def open_settings_page(main_gui, win_key: str, tab: str):
+    """ a settings window on one page -> the window that shows it, else None. open_settings_window returns the
+    window since R66 (633c12d3f); older managers returned None: then the open settings windows are asked """
+    manager = getattr(main_gui, 'toplevel_manager', None)
+    if manager is None:
+        return None
+    win = manager.open_settings_window(win_key)
+    try:
+        for cand in ([win] if win is not None else []) + list(manager.get_settings_windows() or []):
+            show = getattr(cand, 'show_tab', None)
+            if callable(show) and show(tab):
+                return cand
+    except Exception as ex:            # a window closing right now (TclError): the page is not shown
+        logger.debug(f'Wizard: settings page {tab!r}: {ex!r}')
+    return None

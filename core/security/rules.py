@@ -56,7 +56,9 @@ EVENT_KINDS = ('crc_error', 'decode_error', 'oversize', 'flood', 'tcp_connect', 
                'fwd_refused',         # R44 (DEV-BBS): a BBS answered the login challenge with its SID, recorded only
                'axip_block',          # R46 PRIO 44 (DEV-AX25): AXIP port stops unasked TX to a peer reachable only
                                       # after its own transmission; start and end, recorded only, no rule
-               'cmd_binary')          # R47 (NETROM-104): no printable command word reached a CLI, recorded only
+               'cmd_binary',          # R47 (NETROM-104): no printable command word reached a CLI, recorded only
+               'token_reuse',         # R66 S3.1 (fern_gui 4.2): a GUI token on another connection than its own
+               'ticket_bad')          # R66 S3.1 (fern_gui 4.3): events/attach with a bad, used or foreign ticket
 
 # Services known to the GUI/CLI. Others may register (DEV-Telnet: 'telnet', DEV-BBS: 'smtp' ...).
 KNOWN_SERVICES = ('ax25', 'axip', 'mcast', 'tnc_emu', 'pipe', 'telnet', 'sys_login', 'prp', 'cli',
@@ -65,14 +67,26 @@ KNOWN_SERVICES = ('ax25', 'axip', 'mcast', 'tnc_emu', 'pipe', 'telnet', 'sys_log
                   'meshtastic',              # Meshtastic text bridge (DEV-Meshtastic): node ids, no IPs
                   'converse_tcp',            # Converse host links over TCP (DEV-Converse S2), off by default
                   'aprs_srv',                # APRS server for clients (DEV-APRS PRIO 74), off by default, read only
-                  'pop3', 'nntp', 'smtp')    # mail servers of the BBS (DEV-BBS, spec bbs_pop3 6.13); nntp/smtp
+                  'pop3', 'nntp', 'smtp',    # mail servers of the BBS (DEV-BBS, spec bbs_pop3 6.13); nntp/smtp
                                              # prepared keys only, no server yet
+                  'gui')                     # remote GUI listener (fern_gui.md, R66 S3.1), off by default
 # Mail servers (spec bbs_pop3 6.1/6.13): one key per server for lines, rules, events and bans; the login brake per
 # call is shared over MAIL_GROUP (one mail password for all three: separate waits would give three times the tries)
 MAIL_SERVICES = ('pop3', 'nntp', 'smtp')
 MAIL_GROUP = 'mail'
 TCP_SERVICES = ('tnc_emu', 'pipe', 'telnet', 'smtp', 'pop3', 'nntp', 'web_bbs', 'web_sys', 'converse_tcp',
-                'aprs_srv')
+                'aprs_srv', 'gui')
+# Services that never run behind a reverse proxy (fern_gui 2, Security MUSS 2 to S3.0): the token is bound to the TCP
+# connection and the GUI pins the certificate - a proxy breaks both. X-Forwarded-For is never believed for them, a
+# trusted proxy entry is dropped when the config is cleaned.
+NO_PROXY_SERVICES = ('gui',)
+# Login brake per call (login_guard): failures until the first wait, where a service needs fewer than FREE
+# (fern_gui 4.1: at most 3 per account and hour, also over loopback, where the IP is never banned)
+LOGIN_FREE = {'gui': 3}
+# Login brake per call that never gives way: when the table is full of waiting calls, a new call of these services
+# waits too instead of pushing out the oldest (Security SOLL 1 to the S3.1 plan: flooding with made-up calls must
+# not lift the wait of a real account)
+LOGIN_STRICT = ('gui',)
 
 # rule id -> definition. count/window/mode are the defaults (editable in the config).
 RULE_DEFS = {
@@ -115,6 +129,7 @@ RULE_DEFS = {
             'pop3': {'count': 3, 'window': 3600, 'mode': 'ban'},
             'nntp': {'count': 3, 'window': 3600, 'mode': 'ban'},
             'smtp': {'count': 3, 'window': 3600, 'mode': 'ban'},
+            'gui': {'count': 3, 'window': 3600, 'mode': 'ban'},     # remote GUI: admin access like web_sys (S3.1)
         },
     },
     'login_fail_series': {                   # Baycom SYS (user decision 2026-12-19): one event per series
@@ -134,9 +149,17 @@ RULE_DEFS = {
     },
     'http_abuse': {                          # web (A6): malformed requests, wrong Host, CSRF/Origin, slow
         'events': ('http_bad', 'slow_client'),  # head; user N47 (F1): warn, also for web_sys
-        'services': ('web_bbs', 'web_sys'),
+        'services': ('web_bbs', 'web_sys', 'gui'),
         'count': 30, 'window': 60, 'mode': 'warn',
-        'per_service': {'web_sys': {'count': 10, 'window': 60}},   # user N47 (F1): warn, lower limit
+        'per_service': {'web_sys': {'count': 10, 'window': 60},    # user N47 (F1): warn, lower limit
+                        # remote GUI (S3.1): bans (KOORDINATION>SECURITY R66 to -373) - a real client never sends
+                        # proxy heads or slow requests; loopback is protected, the ban time is the rule's
+                        'gui': {'count': 10, 'window': 60, 'mode': 'ban'}},
+    },
+    'gui_misuse': {                          # remote GUI (fern_gui 4.2/4.3): a token or ticket used where it does not
+        'events': ('token_reuse', 'ticket_bad'),     # belong - a stolen token or a confused client; warn only
+        'services': ('gui',),
+        'count': 3, 'window': 600, 'mode': 'warn',
     },
     'mcast_new_member': {                    # decision 6: optional, default off
         'events': ('mcast_new_member',),

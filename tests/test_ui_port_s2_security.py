@@ -116,9 +116,11 @@ class TestM3Limits(Base):
             for _ in range(MAX_OPEN_QUERIES):
                 with self.assertRaises(queries.QueryTimeout):       # the tasker does not run
                     net.query('channel', ch_id=3)
-            with self.assertRaises(QueryRefused) as cm:
+            # KOORDINATION>CORE-109: a query that gave up frees its place at once, the next one times out as well
+            # (the limit itself: test_ui_port_query_async_r66.TestServerLimits)
+            self.assertEqual(registry(self.core).get(net.client_id).open_queries, 0)
+            with self.assertRaises(queries.QueryTimeout):
                 net.query('channel', ch_id=3)
-            self.assertIn('too many open', str(cm.exception))
             self.core.ui_jobs.run_fast()                            # the expired jobs are dropped, not run
             self.assertEqual(ran, [])
             self.assertEqual(registry(self.core).get(net.client_id).open_queries, 0)
@@ -156,7 +158,7 @@ class TestM3Limits(Base):
         net = NetSession(self.core, 'operator')
         loc = LocalClient(self.core)
         with mock.patch.dict(COMMANDS):
-            command('t.mark', role='viewer', args={'who': str})(lambda core, who: order.append(who))
+            command('t.mark', role='viewer', local_only=False, args={'who': str})(lambda core, who: order.append(who))
             net.call('t.mark', who='net')
             loc.call('t.mark', who='local')
             tasker_round(self.core)
@@ -255,7 +257,7 @@ class TestS2ExactTypes(unittest.TestCase):
 class TestS3Sizes(Base):
     def test_net_limits_local_not(self):
         with mock.patch.dict(COMMANDS):
-            command('t.any', role='viewer', args={'v': object})(lambda core, v: None)
+            command('t.any', role='viewer', local_only=False, args={'v': object})(lambda core, v: None)
             net, loc = NetSession(self.core, 'viewer'), LocalClient(self.core)
             deep = 'x'
             for _ in range(commands.NET_MAX_DEPTH + 2):
@@ -319,7 +321,7 @@ class TestS5Audit(Base):
         commands.set_audit_hook(lambda *a: seen.append(a))
         self.addCleanup(commands.set_audit_hook, None)
         with mock.patch.dict(COMMANDS):
-            command('t.login', role='viewer', args={'user': str, 'password': str})(lambda core, **a: None)
+            command('t.login', role='viewer', local_only=False, args={'user': str, 'password': str})(lambda core, **a: None)
             net = NetSession(self.core, 'viewer')
             net.call('t.login', user='MD2ABC', password='geheim')
             LocalClient(self.core).call('t.login', user='MD2ABC', password='geheim')

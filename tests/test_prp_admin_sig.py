@@ -167,7 +167,7 @@ def test_login_fixes_requirement_for_capable_station_only():
 
         def __init__(self, identy):
             self.prp_state_manager = SimpleNamespace(set_own=lambda k, v: None, set_remote=lambda k, v: None,
-                                                     add_pending=lambda *a: None,
+                                                     add_pending=lambda *a: None, del_pending=lambda *a: None,
                                                      get_remote=lambda k: identy if k == 'stat_identy' else None)
             self.prp_rights = SimpleNamespace(get_auth_password=lambda c: 'geheim')
             self.tx = []
@@ -214,7 +214,7 @@ def test_login_sets_and_logout_clears_keys():
             # R34 (97f29c88): the server ends subscriptions after the logout with drop_unallowed()
             self.dropped = []
             self.prp_state_manager = SimpleNamespace(set_own=lambda k, v: None, set_remote=lambda k, v: None,
-                                                     add_pending=lambda *a: None,
+                                                     add_pending=lambda *a: None, del_pending=lambda *a: None,
                                                      drop_unallowed=lambda: self.dropped.append(1) or {})
             self.prp_rights = SimpleNamespace(get_auth_password=lambda c: 'geheim')
             self.tx = []
@@ -260,7 +260,7 @@ def test_login_without_server_password_is_rejected_not_crashing():
 
         def __init__(self, pw):
             self.prp_state_manager = SimpleNamespace(set_own=lambda k, v: None, set_remote=lambda k, v: None,
-                                                     add_pending=lambda *a: None)
+                                                     add_pending=lambda *a: None, del_pending=lambda *a: None)
             self.prp_rights = SimpleNamespace(get_auth_password=lambda c: pw)
             self.tx = []
 

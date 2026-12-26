@@ -25,6 +25,8 @@ import core.statistics.route_findings as rf
 from core.statistics.route_const import ROUTE_COLUMNS
 from core.statistics.types import Kpi, Table
 from gui.guiMain.ui_access import core_call_result, core_call_then
+from gui.bbs_gui.bbs_settings.settings_draft import can_take, open_bbs_settings_draft
+from gui.gui_classes.guiCL_tooltip import Tooltip
 from gui.guiToplevelBase import PoPTToplevel
 from gui.plots.statistic.panels import KpiTiles
 from gui.plots.statistic.window import get_facade_hub
@@ -59,6 +61,12 @@ SUG_COLS = (('risk', 'ra_s_c_risk', 70, tk.W), ('kind', 'ra_s_c_kind', 70, tk.W)
             ('title', 'ra_s_c_title', 470, tk.W), ('since', 'ra_s_c_since', 115, tk.W))
 LOCAL_KPIS = (('dead', 'ra_k_lb_dead'), ('flap', 'ra_k_lb_flap'), ('echo', 'ra_k_lb_echo'),
               ('hops_unknown', 'ra_k_lb_hops'))
+
+
+_TAKE_THROTTLE = Throttle(300)
+# Security-364 KANN: the hint text of a draft only from this list - the key comes with the suggestion over the
+# facade, the window never shows an arbitrary text key of it
+UNDO_HINT_KEYS = frozenset(('ra_s_b_undo',))
 
 
 def _time(ts) -> str:
@@ -119,7 +127,8 @@ class RouteAuditWindow(PoPTToplevel):
         ttk.Entry(bar, textvariable=self._port_var, width=8).pack(side=tk.LEFT)
         ttk.Label(bar, text=s('stat_audit_search')).pack(side=tk.LEFT, padx=(8, 2))
         self._search_var = tk.StringVar(bar)
-        ttk.Entry(bar, textvariable=self._search_var, width=14).pack(side=tk.LEFT)
+        self._search_entry = ttk.Entry(bar, textvariable=self._search_var, width=14)
+        self._search_entry.pack(side=tk.LEFT)
         for var in (self._port_var, self._search_var):      # removed in destroy_win (B-0369)
             self._traces.append((var, var.trace_add('write', lambda *_a: self._filter_changed())))
 
@@ -173,7 +182,8 @@ class RouteAuditWindow(PoPTToplevel):
 
     def _build_suggestions(self, body):
         """ area 'suggestions' (R6): list, reason/benefit/risk of the chosen one, hide; packed instead of the
-        route boxes. Read only: nothing is taken over (R7). """
+        route boxes. 'Take over …' (R7): a suggestion with a BBS draft opens the BBS settings prefilled; saving
+        stays with the sysop (gui/bbs_gui/bbs_settings/settings_draft.py). """
         s = self._getTabStr
         box = self._sug_box = ttk.Frame(body)
         top = ttk.Frame(box)
@@ -200,9 +210,18 @@ class RouteAuditWindow(PoPTToplevel):
         btns.pack(fill=tk.X)
         self._hide_btn = ttk.Button(btns, text=s('ra_s_hide'), command=self._hide_suggestion, state=tk.DISABLED)
         self._hide_btn.pack(side=tk.LEFT)
+        # R7: greyed without a draft, without the role admin or when the BBS side cannot take it (can_take);
+        # the tooltip says why, the undo hint of the draft stands beside it
+        self._take_btn = ttk.Button(btns, text=s('ra_s_take'), command=self._take, state=tk.DISABLED)
+        self._take_btn.pack(side=tk.LEFT, padx=(8, 0))
+        self._take_why = ''
+        Tooltip(self._take_btn, lambda: self._take_why)
+        self._take_btn.bind('<Return>', lambda _e: self._take_btn.invoke())   # keyboard: Tab + Enter (or space)
         self._report_btn = ttk.Button(btns, text=s('ra_rp_button'), command=self._report)
         self._report_btn.pack(side=tk.LEFT, padx=(8, 0))
         ttk.Button(btns, text=s('ra_th_button'), command=self._thresholds).pack(side=tk.RIGHT)   # L4 expert group
+        self._take_hint = ttk.Label(box, text='', anchor=tk.W, justify=tk.LEFT, wraplength=760)
+        self._take_hint.pack(fill=tk.X, pady=(2, 0))
 
     def _fill_nav(self):
         s = self._getTabStr
@@ -231,6 +250,22 @@ class RouteAuditWindow(PoPTToplevel):
     def _filter_changed(self):
         if self.model is not None:
             self.model.set_filter(self._port_var.get().strip(), self._search_var.get().strip())
+
+    def show_area(self, area: str, search: str = '') -> bool:
+        """ R66 (for DEV-BBS 'show in the route audit', PRIO 87 R4): opens an area of the audit, the search text
+            visible in the search field and filtered over its trace (model.set_filter, like typing it).
+            False: no model or the area is not there / not available (nothing changes then). """
+        if self.model is None or not self.model.select(area):
+            return False
+        try:
+            if self._nav.exists(area):
+                self._nav.selection_set(area)
+                self._nav.see(area)
+            self._search_var.set(str(search or ''))     # the trace filters
+            self._search_entry.icursor(tk.END)
+        except tk.TclError:
+            return False                                # the window is going
+        return True
 
     def _nav_selected(self, _event=None):
         sel = self._nav.selection()
@@ -492,12 +527,65 @@ class RouteAuditWindow(PoPTToplevel):
                 if key != 'ra_s_reason' or self._sug_rows:
                     lbl.configure(text='')
             self._hide_btn.configure(state=tk.DISABLED, text=s('ra_s_hide'))
+            self._update_take(None)
             return
         self._sug_info['ra_s_reason'].configure(text=self._sug_text(sug.reason_key, sug.reason_params))
         # the benefit may name the same things as the reason (BBS: the alternative partner, PRIO 87)
         self._sug_info['ra_s_benefit'].configure(text=self._sug_text(sug.benefit_key, sug.reason_params))
         self._sug_info['ra_s_c_risk'].configure(text=s(f'ra_s_risk_{sug.risk}'))
         self._hide_btn.configure(state=tk.NORMAL, text=s('ra_s_unhide') if hidden else s('ra_s_hide'))
+        self._update_take(sug)
+
+    # ---------------------------------------------------------------- take over (R7)
+    def _is_admin(self) -> bool:
+        """ the UI client of the main window has the role admin (sysop), as the Tools menu (R65) """
+        client = getattr(self._root_win, 'ui_client', None)
+        return getattr(client, 'role', '') == 'admin'
+
+    @staticmethod
+    def _apply_of(sug):
+        apply = getattr(sug, 'apply', None) if sug is not None else None
+        return apply if isinstance(apply, dict) and apply.get('owner') == 'bbs' else None
+
+    def take_state(self, sug) -> tuple:
+        """ (ok, reason key) of 'take over' for this suggestion; reason '' or a text key """
+        apply = self._apply_of(sug)
+        if apply is None:
+            return False, 'ra_s_take_none'
+        if not self._is_admin():
+            return False, 'ra_s_take_admin'
+        try:
+            return can_take(self._root_win, apply)
+        except Exception:               # noqa: BLE001  the BBS side failing greys the button, never the window
+            log_throttled(logger, logging.WARNING, 'route_audit_can_take', 'Route audit: can_take failed',
+                          throttle=_TAKE_THROTTLE, exc_info=True)
+            return False, 'bbs_draft_bad'
+
+    def _update_take(self, sug):
+        s = self._getTabStr
+        ok, reason = self.take_state(sug) if sug is not None else (False, '')
+        self._take_btn.configure(state=tk.NORMAL if ok else tk.DISABLED)
+        self._take_why = '' if ok or not reason else s(reason)
+        apply = self._apply_of(sug)
+        hint = apply.get('undo_hint_key') if apply else ''
+        if hint not in UNDO_HINT_KEYS:
+            hint = ''                   # unknown key: no hint rather than a foreign text
+        self._take_hint.configure(text=s(hint) if hint else '')
+
+    def _take(self):
+        """ the BBS settings window with the draft; checked again (role, config may have changed) """
+        s = self._getTabStr
+        sug, _hidden = self._chosen_suggestion()
+        ok, reason = self.take_state(sug)
+        if ok:
+            try:
+                ok, reason = open_bbs_settings_draft(self._root_win, self._apply_of(sug))
+            except Exception:           # noqa: BLE001
+                logger.exception('Route audit: open_bbs_settings_draft failed')
+                ok, reason = False, 'bbs_draft_bad'
+        if reason:
+            self._status.configure(text=s(reason))
+        self._update_take(sug)
 
     def _sug_selected(self, _event=None):
         sel = self._sug_tree.tree.selection()

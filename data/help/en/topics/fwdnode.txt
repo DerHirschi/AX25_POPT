@@ -62,6 +62,18 @@ No outgoing connect:
 - A connect script without via and without "through the own node" is an
   error; the entry cannot be saved like that.
 
+When does an incoming connection count as the partner:
+- The callsign counts without SSID, on every way; digis and nodes change
+  the SSID. Only if several entries have the same callsign, the exact
+  SSID picks one; if none fits, it is refused.
+- Radio port: only the entered port. AXIP: the port and, if entered, the
+  AXIP address. NET/ROM L4: only with "Accept the forward over NET/ROM L4
+  too". Telnet: never.
+- If the partner calls the node and types "C MD1ABC-8" there, PoPT checks
+  its connection at the node by the same rules (port, AXIP address, L4,
+  Telnet never).
+- A refusal is in the BBS log with the reason, e.g. the wrong port.
+
 In all cases:
 - After the change the log shows no loop warning at start.
 - The BBS calls the partner by its schedule; "Forward now" calls at once.

@@ -5,8 +5,9 @@
 | Status | stable (in ai-dev since round 19; INTERN since round 24) – draft, reviewed by DEV-TNC (TNC>DOKU-4/-5), text DEV-Doku |
 | Version | no own wire version; version text `PoPT TNC2-EMU <VER> (TF2.7 compatible)` – document 2026-12-21 (feature/tnc @ 4e632573) |
 | Owner | DEV-TNC |
-| Code | `ax25/ax25_ports/ax25Port_TNC2EMU.py`, `ax25/ax25_ports/tnc_emu/*` (`session.py`, `commands.py`, `hostmode.py`, `monitor.py`, `kissmode.py`, `transport.py`, `core_adapter.py`, `tfparse.py`, `tf_text.py`, `config.py`, `adapter.py`, `channels.py`), `ax25/ax25_ports/ax25Port_Intern.py` |
-| Layer | serial-like byte stream over TCP (127.0.0.1) or a PTY; terminal mode, WA8DED host mode (incl. XHOST), KISS after `ESC @K` |
+| Code | `ax25/ax25_ports/ax25Port_TNC2EMU.py`, `ax25/ax25_ports/tnc_emu/*` (`session.py`, `commands.py`, `hostmode.py`, `monitor.py`, `kissmode.py`, `transport.py`, `core_adapter.py`, `tfparse.py`, `tf_text.py`, `config.py`, `adapter.py`, `channels.py`, `tapr.py` (TAPR command interface), `hosttap.py` (read-only tap of the host mode traffic for the TNC terminal window), `setup.py` (`add_tnc2emu_port`, port set-up without GUI), `host_const.py`, `emu_const.py` (constants without the emulator classes)), `ax25/ax25_ports/ax25Port_Intern.py` |
+| Tests | `tests/test_tnc_emu_*.py` (34 files) |
+| Layer | serial-like byte stream over TCP (127.0.0.1), a PTY or a serial line; terminal mode, WA8DED host mode (incl. XHOST), KISS after `ESC @K`, TAPR command interface |
 | Full specification | `doc/specs/tnc_emu_spec.txt` (German, 673 lines): command set, block format, monitor, test plan. This file adds the English summary and the list of deliberate deviations. |
 
 ## Kurzfassung (Deutsch)
@@ -39,7 +40,7 @@ Paths relative to `ax25/ax25_ports/`; § = section of `tnc_emu_spec.txt`.
 |---|---|---|---|---|
 | A1 | Own power-on message "PoPT TNC2-Emulator (TF 2.7 kompatibel) <VER> – <n> Channel", no TF checksum line; `V` gives "PoPT TNC2-EMU <VER> (TF2.7 compatible)" | there is no firmware to checksum; programs looking for "TF" still find it | 4.3 | `tnc_emu/session.py`, `tnc_emu/commands.py` |
 | A2 | `K` with date/time is acknowledged but sets no clock; time stamps come from system time; only the display format (`K 1`/`K 2`) acts | a program must not change the PoPT computer's clock | 5 (K) | `commands.py` `cmd_K` |
-| A3 | Can start directly in host mode (`start_mode='host'`); TF always wakes in terminal mode | node programs that expect host mode after a PoPT restart need no JHOST1 | 3 | `tnc_emu/config.py`, `session.py` |
+| A3 | Can start directly in host mode (`start_mode='host'`), in KISS (`start_mode='kiss'`; leaving KISS goes to terminal mode) or in the TAPR interface (`start_mode='tapr'`); TF always wakes in terminal mode | node programs that expect host mode after a PoPT restart need no JHOST1 | 3, 14 | `tnc_emu/config.py` `START_MODES`, `session.py` |
 
 ### B. Parameters and L2
 
@@ -82,6 +83,21 @@ Paths relative to `ax25/ax25_ports/`; § = section of `tnc_emu_spec.txt`.
 | E2 | HTTP requests to the TCP port are detected and execute no command | a browser can POST to 127.0.0.1; in terminal mode ESC lines would otherwise be commands | 10 | `transport.py` |
 | E3 | TCP on 127.0.0.1 only by default; other addresses only with an active security whitelist ("tnc_emu"); PTY with mode 0600 | host mode has no login | 10, 11 | `tnc_emu/config.py`, `transport.py` |
 | E4 | Without radio over an INTERN port pair: PoPT stations connect the client calls directly | reach the TF terminal from PoPT without a radio | – | `ax25Port_Intern.py` |
+| E5 | Transport `serial` (`TRANSPORTS` = `tcp`, `pty`, `serial`): pyserial device `ser_dev`, `ser_baud` (default 9600), `ser_format` (default 8N1), `ser_rtscts`; a lost device is reopened every `SER_REOPEN` = 5 s | a program that needs a real serial line | 10 | `tnc_emu/config.py`, `transport.py` |
+
+### F. TAPR command interface (`start_mode='tapr'`, plan T10; no TF counterpart)
+
+For programs and users that expect a TAPR TNC-2. Details: `doc/specs/tnc_emu_spec.txt` §14; code `tnc_emu/tapr.py`.
+
+- Command mode with the prompt `cmd:`; a line with CR is one command. The TAPR commands are translated into the
+  TF commands (channel 0 = unproto, channel 1 = the one stream), so both interfaces share one state.
+- Converse mode (`CONVERS` or `K`; also after CONNECTED): each line goes to the link, without a link as UI to
+  UNPROTO; ^C leads back. Transparent mode (`TRANS` or `T`): bytes go out unchanged; back only after at least
+  `GUARD_S` = 1.0 s silence and then three ^C.
+- One stream only (channel 1); further connects get DM and `*** CONNECT REQUEST fm …`.
+- Answers: unknown command `?EH`, bad value `?bad parameter`, errors of the TF part as `?` + TF text, KISS without
+  a KISS part at the port `?KISS not available`. Monitor lines in the TNC-2 form `SRC>DST,DIGI*:info`.
+- Not built: BEACON/BTEXT, STREAMSW, DWAIT, PACTIME, a settable CMDTIME, XFLOW.
 
 ## 4. Compatibility with FBB, TNN and BPQ
 

@@ -8,7 +8,7 @@ S2 (Fern-GUI), order 3 part 3 (KOORDINATION>CORE-62, GUI>KOORDINATION-294 C1-C6)
     chan.set_t2(ch_id, ms=0, auto=False), chan.set_paclen(ch_id, pac_len), chan.set_maxframe(ch_id, max_frame)
     chan.linkholder(ch_id, on, interval_min=0, text=None)    interval_min 0 / text None: unchanged
     chan.cli_remote(ch_id, on)
-    port.unblock_all(), port.block_all(state=1)       the start and the end of the window (local only by area)
+    port.unblock_all(), port.block_all(state=1)       the start and the end of the window (local only)
     monitor.rx_echo(on)
     core.quit(), core.restart()                       admin: the normal end (as a stop signal), end and new start
     alarm.reset('bell') is in commands.py

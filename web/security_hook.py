@@ -22,7 +22,7 @@ import logging
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 
-SERVICES = {'bbs': 'web_bbs', 'sys': 'web_sys'}
+SERVICES = {'bbs': 'web_bbs', 'sys': 'web_sys', 'gui': 'gui'}     # gui: remote GUI listener (S3.1)
 PORT_ID = -1        # the web listeners are no radio ports
 
 
@@ -159,6 +159,22 @@ class WebSecurity:
     def unregister(self):
         self._call('unregister_service', self.service, port_id=self.port_id)
 
+    def notice(self, kind: str, text: str, args=None, severity: str = 'info') -> int:
+        """ a notice for the sysop in the area of this service (0 when Security is not there) """
+        return self._call('notice', self.service, kind, text=text, args=dict(args or {}), severity=severity,
+                          fail=0) or 0
+
+    def notice_done(self, nid: int, who: str):
+        """ a notice of this service is no longer true (the listener closed): state 'done' """
+        sec = self._sec()
+        admin = getattr(sec, 'admin', None) if sec is not None and nid else None
+        if admin is None or not hasattr(admin, 'notice_state'):
+            return
+        try:
+            admin.notice_state([int(nid)], 'done', who=who)
+        except Exception as ex:     # noqa: BLE001 - only the notice state; the listener is closed anyway
+            _warn(self.service, 'notice_state', ex)
+
     # ------------------------------------------------------------------ checks (fail closed)
     def admit(self, peer_ip: str) -> bool:
         """ Right after accept(); reports tcp_connect / not_whitelisted itself. """
@@ -186,7 +202,17 @@ class WebSecurity:
             # before A2 check_data would call HTTP itself a protocol_probe (ban) - not called;
             # anything that is no HTTP request line is refused by the server with 400
             return True
-        return self._call('check_data', self.service, peer_ip, bytes(data[:256]), expect='http',
+        # only the head: a short request may carry its body (a login with a password) in the first 256 bytes
+        head = bytes(data[:256])
+        ends = [i + len(mark) for mark in (b'\r\n\r\n', b'\n\n') for i in (head.find(mark),) if i >= 0]
+        if ends:
+            head = head[:min(ends)]
+        if self.service == 'gui':
+            # SECURITY>CORE-46: the remote GUI gives the request line only (enough for probe(expect='http'))
+            nl = head.find(b'\n')
+            if nl >= 0:
+                head = head[:nl + 1]
+        return self._call('check_data', self.service, peer_ip, head, expect='http',
                           port_id=self.port_id, fail=False) is True
 
     def client_ip(self, peer_ip: str, xff=None) -> str:

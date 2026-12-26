@@ -10,12 +10,17 @@ stats.cached answers at once {value, pending}. pending: a refresh runs in the hu
 is done from the event stats_ready (DEV-Core, STATISTIK>CORE-20) or, as long as that is not there, by asking again:
 poll() (Tk thread, from the window's poll) asks for the open requests every POLL_S and hands the value to their
 callback once it is no longer pending. Tk-free, Python >= 3.8.
+
+S3.4b point 3: stats.providers and stats.describe are kept (gui/guiMain/ui_query_cache.QueryCache) - the model reads
+them on every view change. The event stats_ready makes them invalid and asks again at once over query_async (S3.4c,
+when the hub has an owner to reach the client's collector through); MAX_AGE_S is only the fall-back.
 """
 import time
 from types import SimpleNamespace
 
 from cfg.logger_config import logger
 from core.statistics.types import (Condition, Entity, Event, Kpi, Query, Series, SeriesSet, Snapshot, Table)
+from gui.guiMain.ui_query_cache import QueryCache
 
 POLL_S = 0.1            # open requests asked again at most this often (a cache read in the core)
 PENDING_MAX_S = 60.0    # a request still pending after this long is given up (callback(None), as a failed refresh)
@@ -116,21 +121,27 @@ def plain_args(kind: str, args: dict) -> dict:
 class FacadeHub:
     """ hub stand-in for the statistics window (Tk thread only) """
 
-    def __init__(self, ui, clock=time.monotonic):
+    KEPT = ('stats.providers', 'stats.describe')     # S3.4b point 3: read often, change seldom
+
+    def __init__(self, ui, clock=time.monotonic, owner=None):
+        """ owner: the main window - with it the kept answers are renewed over query_async (S3.4c) """
         self._ui = ui
         self._clock = clock
         self._open = {}             # (kind, provider, repr(args)) -> [kind, provider, args, callbacks, since]
         self._next = 0.0
         self._failed = set()
+        self._owner = owner
+        self._kept = QueryCache(self._ask, self._ask_async if owner is not None else None,
+                                self._cancel if owner is not None else None, clock=clock)
 
     # ------------------------------------------------------------ as the hub
     def providers(self) -> list:
-        return list(self._ask('stats.providers', []) or [])
+        return list(self._kept.get('stats.providers', []) or [])
 
     def describe(self, provider_id: str):
         if not provider_id:
             return None
-        return self._ask('stats.describe', None, provider=str(provider_id))
+        return self._kept.get('stats.describe', None, provider=str(provider_id))
 
     def cached(self, kind: str, provider_id: str, callback=None, **args):
         """ the last result at once (or None); pending: callback(result) follows from poll() """
@@ -178,9 +189,27 @@ class FacadeHub:
         return done
 
     def on_ready(self, kind: str, provider: str):
-        """ event stats_ready (once DEV-Core has it): the next poll asks at once """
+        """ event stats_ready: the next poll asks at once; the kept provider list and this provider's description
+        are invalid at once and renewed on their next read without waiting (the event comes after every refresh of
+        stats.cached: renewing every description each time cost 84 jobs in the smoke test) """
         if any(k[0] == kind and k[1] == (provider or '') for k in self._open):
             self._next = 0.0
+        self._kept.invalidate('stats.providers', now=False)
+        if provider:
+            self._kept.invalidate('stats.describe', now=False, provider=str(provider))
+
+    def close(self):
+        """ the window closes: nothing kept, a late answer is dropped """
+        self._kept.close()
+        self._open.clear()
+
+    def _cancel(self, ticket: int):
+        from gui.guiMain import ui_access
+        ui_access.core_query_cancel(self._owner, ticket)
+
+    def _ask_async(self, name, args, done) -> int:
+        from gui.guiMain import ui_access
+        return ui_access.core_query_async(self._owner, name, done, **args)
 
     def _ask(self, name, default, **args):
         try:

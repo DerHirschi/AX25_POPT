@@ -22,6 +22,7 @@ SW  = (BBS is already receiving MSG fm other BBS) Try again on next connect. Sti
 S=  = Send (BBS is already receiving MSG fm other BBS) Try again on next connect.
 """
 import logging
+import re
 import threading
 import time
 from datetime import datetime
@@ -37,12 +38,12 @@ from bbs import bbs_empty_at
 from bbs.bbs_hold import BBSHold
 from bbs.bbs_trash import BBSMailTrash
 # from bbs.bbs_email_server import BBSMailServer
-from bbs.bbs_charset import subject_to_bytes
+from bbs.bbs_charset import subject_to_bytes, prop_bid_ok, display_addr
 from bbs.bbs_fnc import generate_sid, spilt_regio, build_msg_header, get_pathlist_fm_header, encode_fa_header, build_fwd_proposal, \
     join_fwd_header_text, guard_text_eom, split_fwd_message, crlf_lines
 from bbs.bbs_fwd_connection import BBSConnection
 from bbs.bbs_shutdown import BBSFwdShutdownStep, FWD_STOP_DEADLINE, FWD_STOP_GRACE
-from bbs.bbs_mail_import import take_mail_import
+from bbs.bbs_mail_import import take_mail_import, origin_bbs, import_state
 from bbs import bbs_mail_beacon as mail_beacon
 from bbs.bbs_passive_fwd import PassiveForward, heard_calls
 from bbs import bbs_submit as submit
@@ -111,21 +112,11 @@ class BBS:
             BBS_LOG.info("FWD is disabled. BBS is in PMS Mode")
         self._own_bbs_address = f"{self._pms_cfg.get('user', '')}.{self._pms_cfg.get('regio', '')}"
         ##########################
-        # BBS ID Flag ID(Header)
-        if self._pms_cfg.get('bin_mode', True):
-            features_flag = ["B", "F", "M", "H"]
-        else:
-            features_flag = ["F", "M", "H"]
+        # BBS ID Flag ID(Header). R66 B20 (bbs_forward.md 2.2): 'B' only when bin_mode is on globally AND for the
+        # partner - that SID is built per partner (bbs_fwd_w0rli.sid_features); this one (greeting of a non-partner,
+        # FWDNEG before the login) knows no partner, so never 'B' (it had 'B' with the global switch alone)
         self.features_flag = ["F", "M", "H"]
-        self.bbs_id_flag    = generate_sid(features=features_flag)
-        # AB1FHMRX$
-        # self.bbs_id_flag    = generate_sid(features=("A", "B", "1", "F", "M", "H", "R", "X"))
-        # self.bbs_id_flag    = generate_sid(features=("B", "1", "F", "M", "H", "R", "X"))
-        # self.my_stat_id     = get_station_id_obj(str(self.bbs_id_flag))
-        try:
-            self.bbs_id_flag   = self.bbs_id_flag.encode('ASCII')
-        except UnicodeEncodeError:
-            raise bbsInitError('UnicodeEncodeError')
+        self._reinit_stationID_pmsFlag()
 
         BBS_LOG.info(self._logTag + f"Flag: {self.bbs_id_flag}")
         #######################################
@@ -169,6 +160,7 @@ class BBS:
         # GUI-35 system schema: last forward error kept in memory, (text, time.time())
         self._last_fwd_error        = None
         self._incoming_fwd_bids     = []   # Incoming FWD BIDs
+        self._import_last           = {}   # R66: the last mail import that did something (import_state)
         # PRIO 57: passive forward (listens only, off by default; hooked by main_cron)
         self._passive_fwd           = PassiveForward(self)
         # PRIO 58b: status overview (side frame tab, FWDINFO STATUS), memory only
@@ -250,11 +242,9 @@ class BBS:
         return False
 
     def _reinit_stationID_pmsFlag(self):
-        if self._pms_cfg.get('bin_mode', True):
-            features_flag = ("B", "F", "M", "H")
-        else:
-            features_flag = ("F", "M", "H")
-        self.bbs_id_flag = generate_sid(features=features_flag)
+        """ the SID without a partner (greeting of a non-partner, FWDNEG before the login), bytes; R66 B20: no 'B'
+            (see __init__) """
+        self.bbs_id_flag = generate_sid(features=self.features_flag)
 
         try:
             self.bbs_id_flag = self.bbs_id_flag.encode('ASCII')
@@ -510,7 +500,8 @@ class BBS:
                 ('sys_pn', self._sys_pn_task), ('l4_hint', self._l4_hint_task),
                 ('mail_beacon', self._mail_beacon_task), ('mail_beacon_rx', self._mail_beacon_rx_task),
                 ('passive_fwd', self._passive_fwd_task), ('net_data', self._net_task),
-                ('user_msg', self._user_msg_task), ('self_loop', self._self_loop_task))
+                ('user_msg', self._user_msg_task), ('self_loop', self._self_loop_task),
+                ('partner_events', self._partner_events_task))
 
     def main_cron(self):
         """ 2 Sec. called fm PortInit Loop. R48: the steps after TASK_BUDGET_S wait for the next call (in turn,
@@ -1928,18 +1919,54 @@ class BBS:
         """ the mail import file (doc/protokolle/bbs_mail_import.md): each mail stored, then queued; the file goes
             only when all are stored. A format error, a refused store or a mail not queued: a PN to the sysop """
         log_tag   = self._logTag + 'Mail Import Task> '
+        refused = []
 
         def store(mail):
-            mail['sender_bbs'] = self._pms_cfg.get('user', '') + f".{self._pms_cfg.get('regio', '')}"
+            # R66 Fund 4 (a): a valid BID this box does not know goes out with the mail (no duplicate in the net);
+            # a known or invalid one: the mail is refused (into '.failed', the reason in the PN)
+            bid = str(mail.get('bid') or '').strip().upper()
+            if bid and not (bid.isascii() and prop_bid_ok(bid)):
+                refused.append(f"{mail.get('receiver', '')} '{mail.get('subject', '')[:30]}': invalid BID "
+                               f"{display_addr(bid)[:20]}")
+                return 0
+            if bid and self.is_bid_in_db(bid) != FWD_RESP_OK:
+                refused.append(f"{mail.get('receiver', '')} '{mail.get('subject', '')[:30]}': BID {bid} known")
+                return 0
+            mail['bid'] = bid
+            # Fund 4 (A): an R: line at the start of the text names the sender BBS; it stays in the text
+            mail['sender_bbs'] = (origin_bbs(mail.get('msg', b''))
+                                  or self._pms_cfg.get('user', '') + f".{self._pms_cfg.get('regio', '')}")
             BBS_LOG.info(log_tag + f"Import Mail: {format_number(mail.get('message_size', 0))} Bytes")
             BBS_LOG.info(log_tag + f"  From: {mail.get('sender', '')}")
             BBS_LOG.info(log_tag + f"  To  : {mail.get('receiver', '')} @ {mail.get('recipient_bbs', '')}")
             BBS_LOG.info(log_tag + f"  Subj: {mail.get('subject', '')[:20]}..")
             BBS_LOG.info(log_tag + f"  Typ : {mail.get('message_type', '')}")
             BBS_LOG.info(log_tag + f"  BID : {mail.get('bid', '')}")
-            return self.new_own_msg(mail, 'user')     # PRIO 90: a block of another PoPT in the file is replaced
+            mid = self.new_own_msg(mail, 'user')     # PRIO 90: a block of another PoPT in the file is replaced
+            if mid and bid:
+                self.note_rx_bid(bid, mid)      # known from now: a second copy (file, partner) is refused
+            return mid
 
         taken = take_mail_import(store)
+        not_queued = []
+        try:
+            self._mail_import_report(taken, refused, not_queued)
+        finally:
+            self._note_import(taken, not_queued)
+
+    def _note_import(self, taken, not_queued):
+        """ R66 (gap audit): the last import that did something, for the settings tab (bbs.import_state) """
+        if not (taken.mails or taken.bad_file or taken.failed_file or taken.skipped):
+            return
+        self._import_last = dict(time=time.time(), stored=len(taken.mails), failed=int(taken.failed or 0),
+                                 skipped=int(taken.skipped or 0), bad=bool(taken.bad_file),
+                                 not_queued=len(not_queued))
+
+    def import_state(self) -> dict:
+        """ R66: the import folder (absolute, on this computer), the file name and the last import ({} none yet) """
+        return import_state(getattr(self, '_import_last', None))
+
+    def _mail_import_report(self, taken, refused, not_queued):
         if taken.bad_file:
             # L28: the file is kept, nothing of it imported; the sysop has to fix and put it back
             self.send_sysop_msg('IMPORT ERROR', "*** Mail import: format error, nothing imported ***\r"
@@ -1947,12 +1974,27 @@ class BBS:
                                                 f"File kept: {taken.bad_file}\r"
                                                 "Every mail needs SP/SB line, subject, text and /EX.\r")
         # BBS hunt R65: a mail the DB refused (mid 0) is never queued; it stays in the '.failed' file
-        not_queued = [mail['mid'] for mail in taken.mails if not self.add_local_msg_to_fwd_by_id(mid=mail['mid'])]
-        if taken.failed_file or not_queued:
+        not_queued.extend(mail['mid'] for mail in taken.mails
+                          if not self.add_local_msg_to_fwd_by_id(mid=mail['mid'], bid=mail.get('bid', '')))
+        if taken.failed_file or not_queued or taken.skipped:
             text = "*** Mail import: not every mail went out ***\r"
-            if taken.failed_file:
+            if taken.failed_file and taken.whole:
+                # R66 B12 (spec 4.3): the '.failed' could not be written, the whole file is kept - the stored mails
+                # are in it too; put back, they are left out (BID, or as stored from this file while PoPT runs)
+                # BBS-149 (spec M1): put back while PoPT runs, the stored ones are left out by themselves; only after
+                # a restart they have to be removed by hand
+                text += (f"{taken.failed} mail(s) not stored; the WHOLE file is kept: {taken.failed_file}\r"
+                         f"{len(taken.mails)} mail(s) of it are stored already. Put back while PoPT runs, "
+                         f"they are left out by themselves; after a restart of PoPT remove them by hand first:\r")
+                text += ''.join(f"Stored: MID {mail['mid']} {mail.get('receiver', '')} "
+                                f"'{str(mail.get('subject', ''))[:30]}'\r" for mail in taken.mails)
+                text += ''.join(f"Refused: {why}\r" for why in refused)
+            elif taken.failed_file:
                 text += (f"{taken.failed} mail(s) not stored, kept: {taken.failed_file}\r"
                          f"{len(taken.mails)} other mail(s) stored; put the file back to import the rest.\r")
+                text += ''.join(f"Refused: {why}\r" for why in refused)
+            if taken.skipped:
+                text += f"{taken.skipped} mail(s) left out: stored already from a file kept whole.\r"
             if not_queued:
                 text += f"Stored, but not queued (in the drafts): MID {', '.join(str(mid) for mid in not_queued)}\r"
             self.send_sysop_msg('IMPORT ERROR', text)
@@ -3175,9 +3217,11 @@ class BBS:
             way = ('over the local link of the node, at the node over AXIP' if conn_way(ax25_conn) == WAY_LOCAL
                    else 'over AXIP')
             if str(cfg.get('sf_pw_type', 'OFF') or 'OFF').upper() == 'OFF':
-                BBS_LOG.warning(self._logTag + f"init_fwd_conn: {getattr(ax25_conn, 'to_call_str', '')} accepted as "
-                                               f"forward partner {way} without address and without password, "
-                                               f"call not checked by address")
+                # KOORDINATION>BBS-148: a WARNING once per partner, way and config while PoPT runs, then debug
+                level = logging.WARNING if self._first_open_note(cfg, way) else logging.DEBUG
+                BBS_LOG.log(level, self._logTag + f"init_fwd_conn: {getattr(ax25_conn, 'to_call_str', '')} accepted "
+                                                  f"as forward partner {way} without address and without password, "
+                                                  f"call not checked by address")
             else:
                 BBS_LOG.info(self._logTag + f"init_fwd_conn: {getattr(ax25_conn, 'to_call_str', '')} {way} "
                                             f"without address, the forward password is checked")
@@ -3188,6 +3232,25 @@ class BBS:
         self._fwd_connections.append(conn)
         self._update_fwd_alarm()
         return conn
+
+    OPEN_NOTES_MAX = 500        # partner/way/config keys kept (a config change makes a new one)
+
+    def _first_open_note(self, cfg: dict, way: str) -> bool:
+        """ True the first time this partner over this way with this config is accepted without address and
+            password (since the start): the sysop sees it once, not at every session (live log) """
+        try:
+            key = (str(cfg.get('dest_call', '')).upper(), way, repr(sorted((str(k), repr(v)) for k, v in cfg.items())))
+        except Exception:       # noqa: BLE001  never stops a session; then it is said every time, as before
+            return True
+        seen = getattr(self, '_open_notes', None)
+        if seen is None:
+            seen = self._open_notes = set()
+        if key in seen:
+            return False
+        if len(seen) >= self.OPEN_NOTES_MAX:
+            seen.clear()
+        seen.add(key)
+        return True
 
     def end_fwd_conn(self, bbs_conn):
         logTag = self._logTag + "End FWD-Conn > "
@@ -3277,19 +3340,31 @@ class BBS:
 
     ####################################
     # Incoming FWD Headers
+    # R66 hunt (c): the BIDs being received are compared in upper case, as the BID table (db_bbs_bid._bid_text):
+    # two partners offering '123_MD2BBS' and '123_md2bbs' at the same time both got '+', the mail was stored twice
+    @staticmethod
+    def _incoming_key(bid) -> str:
+        return str(bid or '').strip().upper()
+
     def get_incoming_fwd_bids(self):
+        """ the BIDs being received now, upper case """
         return self._incoming_fwd_bids
 
+    def is_incoming_fwd_bid(self, bid) -> bool:
+        return self._incoming_key(bid) in self._incoming_fwd_bids
+
     def insert_incoming_fwd_bid(self, bid: str):
-        if bid in self._incoming_fwd_bids:
+        key = self._incoming_key(bid)
+        if not key or key in self._incoming_fwd_bids:
             return False
-        self._incoming_fwd_bids.append(bid)
+        self._incoming_fwd_bids.append(key)
         return True
 
     def delete_incoming_fwd_bid(self, bid: str):
-        if bid not in self._incoming_fwd_bids:
+        key = self._incoming_key(bid)
+        if key not in self._incoming_fwd_bids:
             return False
-        self._incoming_fwd_bids.remove(bid)
+        self._incoming_fwd_bids.remove(key)
         return True
 
     ########################################################################
@@ -4822,6 +4897,54 @@ class BBS:
                              # Block A: {conn_window/pn_window/bl_window: None open or epoch of the next opening}
                              window=fwd_window.state(cfg), window_wait=self.window_wait_since(call))
         return ret
+
+    PARTNER_EVENT_S = 1.0       # KOORDINATION>BBS-150: at most one bbs_changed(partners) per partner and second
+    PARTNER_ERR_CHARS = 80      # the error reason in the signature: cut, numbers and blanks normalized
+    PARTNER_STAMP_KEEP_S = 60.0     # throttle stamp of a removed partner: kept this long (gone and back, 1 s)
+    _ERR_NUM = re.compile(r'\d+')
+    _ERR_BLANK = re.compile(r'\s+')
+
+    @classmethod
+    def _err_sig(cls, text) -> str:
+        """ KOORDINATION 26.12.: a new error reason is a real change (the GUI shows it), but numbers and times in
+            the text (seconds, counters, epochs) must not trigger every round: each digit run is '#' """
+        text = cls._ERR_BLANK.sub(' ', cls._ERR_NUM.sub('#', str(text or ''))).strip()
+        return text[:cls.PARTNER_ERR_CHARS]
+
+    @classmethod
+    def _partner_sig(cls, st: dict) -> tuple:
+        """ what makes a real change of a partner for the GUI: state, mode, which windows are closed, waiting for a
+            window, the error reason (normalized) - not the times and counters, which move at every round """
+        win = st.get('window') or {}
+        return (st.get('state'), st.get('mode'), tuple(sorted(str(k) for k, v in win.items() if v is not None)),
+                st.get('window_wait') is not None, cls._err_sig(st.get('last_err')))
+
+    def _partner_events_task(self):
+        """ KOORDINATION>BBS-150: the forward loop changes bbs.partner_states without an event, so the GUI had to
+            poll. In the 2 s cron: bbs_changed(what='partners') when a partner really changed (or came or went),
+            at most once per partner and PARTNER_EVENT_S. The first round only takes the baseline. The stamp of a
+            removed partner stays (gone and back within a second: one event), dropped after PARTNER_STAMP_KEEP_S. """
+        events = getattr(self._port_handler, 'ui_events', None)
+        if events is None:
+            return
+        sigs = {call: self._partner_sig(st) for call, st in (self.get_partner_states() or {}).items()}
+        last = getattr(self, '_partner_sigs', None)
+        if last is None:
+            self._partner_sigs, self._partner_event_ts = dict(sigs), {}
+            return
+        now, sent = time.monotonic(), self._partner_event_ts
+        due = [call for call in set(sigs) | set(last) if sigs.get(call) != last.get(call)
+               and now - sent.get(call, float('-inf')) >= self.PARTNER_EVENT_S]
+        for call in due:
+            sent[call] = now
+            if call in sigs:
+                last[call] = sigs[call]
+            else:
+                last.pop(call, None)
+        for call in [c for c, ts in sent.items() if c not in last and now - ts >= self.PARTNER_STAMP_KEEP_S]:
+            sent.pop(call, None)
+        if due:
+            events.publish('bbs_changed', what='partners')
 
     def set_pms_cfg(self):
         self._pms_cfg_hasChanged = True

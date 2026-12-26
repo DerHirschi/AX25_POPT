@@ -5,9 +5,9 @@
 | Status | draft, reviewed by DEV-CLI (CLI>DOKU-4/-5) – text DEV-Doku |
 | Version | no version field; follows PoPT version (VER) – document 2026-12-21 |
 | Owner | DEV-CLI |
-| Code | `cli/cli_main/cliMain.py` (`_get_own_identy_str`, input loop), `cli/cliStationIdent.py` (detection), `cfg/constant.py` (`STATION_ID_ENCODING`), `cli/cli_main/BaycomLoginServer.py` (SYS server), `cli/cli_main/login_pw.py`, `cli/cli_main/BaycomLogin.py` (SYS client) |
+| Code | `cli/cli_main/cliMain.py` (`_get_own_identy_str`, input loop), `cli/cliStationIdent.py` (detection), `cfg/constant.py` (`STATION_ID_ENCODING`), `cli/cli_main/BaycomLoginServer.py` (SYS server), `cli/cli_main/login_pw.py` (`BPQ_LOGIN_CMD`, `is_bpq_prompt`, `is_login_ok`), `cli/cli_main/login_profile.py` (BPQ login values from the system profile), `cli/cli_main/BaycomLogin.py` (SYS client), `cli/cli_main/cliMain_StrCmds.py` (text control lines) |
 | Layer | AX.25 L7, text in I frames (PID 0xF0); same over NET/ROM L4 and Telnet |
-| Tests | `tests/test_cli_output_width.py`, BPQ login tests (prepared, skipped) |
+| Tests | `tests/test_cli_output_width.py`, `tests/test_login_pw.py`, `tests/test_login_bpq.py`, `tests/test_cli_ident_comp.py` |
 
 ## Kurzfassung (Deutsch)
 
@@ -16,7 +16,7 @@ Gegenstation, welcher Zeichensatz verwendet wird, ob DIDADIT-Dateien angenommen 
 schon kennt. Die Mailbox sendet stattdessen eine BBS-SID `[PoPTBOX-…]`. Befehle enden mit CR, die
 Benutzer-CLI erwartet `//` vor Befehlen, die Node-CLI nicht, Converse `/`. Ausgaben sind höchstens 79 Zeichen
 breit. Der Sysop-Login `SYS` folgt dem BayCom-Verfahren (5 Zeichenpositionen des Passworts). Als Client
-beantwortet PoPT die Abfrage von OpenBCM, FBB, TNN und (Prompt-Erkennung) BPQ, automatisch aber nur auf eigenen
+beantwortet PoPT die Abfrage von OpenBCM, FBB, TNN und BPQ (Befehl `PASSWORD`), automatisch aber nur auf eigenen
 ausgehenden Verbindungen zum selbst gerufenen Rufzeichen. Nichts davon ist verschlüsselt; auf Funk ist alles
 mitlesbar.
 
@@ -45,7 +45,7 @@ flags   = enc-digit [ "D" ] [ "C" ] [ "?" ]
 
 | Flag | Meaning |
 |---|---|
-| digit | charset PoPT uses towards this station: 0 CP437, 1 ASCII, 3 Latin-1, 4 UTF-8 (default), 5 KOI8-R, 6 KOI8-U |
+| digit | charset PoPT uses towards this station (`cfg/constant.py` `STATION_ID_ENCODING`): 0 CP437, 1 ASCII with umlauts written out (`ASCII_AE`, ä → ae), 2 C64 (for now like `ASCII_AE`), 3 Latin-1, 4 UTF-8 (default), 5 KOI8-R, 6 KOI8-U |
 | `D` | PoPT accepts DIDADIT files (only in `{…}`, never in a BBS SID) |
 | `C` | PoPT takes `//COMP` from this station (its own setting `comp_peer` in the user DB, else the global `comp_allow_peer`; see `comp.md` §7). Only in `{…}` and only from `PoPT`, `PoPTNode` and `PoPT-Conv`, never in a BBS SID and never from `PoPTMCast`. The offer is one-way: the called station sends it, the caller reads it. A `C` in a foreign `{…}` never counts |
 | `?` | PoPT does not know the peer (no name in the user DB) |
@@ -102,6 +102,10 @@ stations in full). If PoPT itself lacks data of the peer, it appends its own `#R
 combinations: `+++ ++- +-- +-+ --+ -++`; others are ignored. The values come from the station and GUI settings.
 The RTT time is the send time; the calculation is correct across midnight.
 
+`#NAM#`, `#QTH#` and `#LOC#` are applied only if the peer has the right of the matching command `NAME`, `QTH`,
+`LOC` (`STR_CMD_RIGHT`, `_str_cmd_allowed`); otherwise the line is silently ignored (no answer, nothing stored).
+An unproven call (Telnet guest without login) never writes its user DB entry (`call_unproven`).
+
 Security: control lines only change the fields name, QTH and locator of the peer in the user DB and only send the
 own name, QTH and locator. The values are not checked and can be forged, like any callsign on air.
 
@@ -130,6 +134,14 @@ MD1ABC -> MD2XYZ   x9Kq<5 chars>p2W            ; the 5 chars in a row within the
 
 - 5 different positions, counted from 1, never pointing to a space; they repeat only for very short passwords.
 - One answer per question. PoPT as server asks BayCom only, not MD5.
+- Only the first 80 characters of an answer count; the answer buffer without line end keeps at most 256
+  (`TEXT_INPUT_MAX`).
+- Unproven call (Telnet guest without login, `call_unproven`): ` # Error: Login not allowed!`, no challenge.
+- Remote lock on: ` # Error: Remote control is locked at this station!`, no challenge, no failure counted.
+- Silent brake (`BaycomLoginServer.py`, R40 MUSS-1, 91b370bd6): from the 5th compared miss of a base call
+  (`SYS_BRAKE_FREE`) its answers are not compared for `SYS_BRAKE_BASE_S` (30 s), doubling per further compared
+  miss up to `SYS_BRAKE_MAX_S` (3600 s). The station still gets its challenge and sees no difference; while braked
+  the right answer does not get in either. Always on, independent of the security system.
 
 ### 3.3 SYS login, PoPT is the client
 
@@ -146,12 +158,15 @@ filler length, switch "auto login".
 |---|---|
 | `CALL> …` | OpenBCM, FBB |
 | `ALIAS:CALL> …`, `CALL:ALIAS> …` | TNN |
-| the same with `}` instead of `>` | BPQ |
+| the same with `}` instead of `>` | BPQ (`is_bpq_prompt`: `ALIAS:CALL} n n n n n`, nothing else) |
 | `Enter password chars> …` (no call) | old PoPT format, manual SYS only |
 
 - Question: 5 numbers (BayCom), `[10 digits]` (MD5), or both in one line (FBB).
 - Answer BayCom: the 5 chars, optionally hidden in filler and with dummy answers (one real among several tries).
 - Answer MD5: MD5(digits + password) as 32 hex digits, exactly one answer, no dummies.
+- BPQ (a4a2da832): login command `PASSWORD` (`BPQ_LOGIN_CMD`); answer `PASSWORD <5 chars>`; success text
+  `ALIAS:CALL} Ok` (`is_login_ok`). Command, answer form and success text can come from the system profile
+  (`login_profile.login_values`, checked; anything else keeps the code default).
 
 ## 4. States
 
@@ -169,8 +184,12 @@ Client side: idle → command sent → question seen (prompt matches) → answer
 | Case | Reaction |
 |---|---|
 | more than 10 lines in one node frame | ` # Max. 10 lines per frame`, rest dropped |
+| `#NAM#`/`#QTH#`/`#LOC#` without the right `NAME`/`QTH`/`LOC` | silently ignored |
 | wrong SYS answer | silent (no text, no warning), back to the previous state |
-| no SYS password set, or 5 failures already | ` # Error: Login not allowed!` at once instead of a question |
+| no SYS password set, 5 failures already, or unproven call | ` # Error: Login not allowed!` at once instead of a question |
+| remote lock on | ` # Error: Remote control is locked at this station!`, no question, no failure counted |
+| 5th and further compared miss of a call | silent brake: answers not compared for 30 s, doubling up to 3600 s (`SYS_BRAKE_*`) |
+| answer longer than 80 characters | only the first 80 count; buffer without line end at most 256 (`TEXT_INPUT_MAX`) |
 | 5 failures on one connection | ` # Error: Login not allowed!` |
 | series of failures per call | logged once and reported to the security system (threshold in the sysop manual only) |
 | prompt with extra text or from another call | client does not answer |
@@ -201,7 +220,7 @@ The identification has no own version field; the PoPT version in it is the refer
 |---|---|---|
 | FBB | compatible | BBS SID in FBB style (mailbox); SYS client answers FBB's combined BayCom/MD5 line |
 | TNN | compatible | prompts `ALIAS:CALL>`/`CALL:ALIAS>`; TNN(-CB) asks in one line `ALIAS:CALL> n n n n n`, no MD5, success and failure without text; node multi-line frames for converse host links |
-| BPQ | partly | prompt with `}` recognised; BPQ answer form `PASSWORD <5 chars>` not built yet |
+| BPQ | compatible | prompt with `}` recognised; login with `PASSWORD`, answer `PASSWORD <5 chars>`, success `Ok` (built, `login_pw.py`; `tests/test_login_bpq.py`) |
 | OpenBCM | compatible | `CALL>` prompt, BayCom and MD5 |
 | XRouter | not supported | 5×5 matrix method |
 | others | not supported | MD2, two-line prompt of some BCM nets (format unknown) |

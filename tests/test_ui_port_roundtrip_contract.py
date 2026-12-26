@@ -611,8 +611,9 @@ class TestErrorsOverTheWire(Base):
                 r = outcome(lambda: rt.query('channel', ch_id=3))
                 self.assertIs(type(r[1]), QueryTimeout)
             r = outcome(lambda: rt.query('channel', ch_id=3))
-        self.assertIs(type(r[1]), QueryRefused)
-        self.assertIn('too many open', str(r[1]))
+        # KOORDINATION>CORE-109: a query that gave up frees its place at once - the next one is no refusal but
+        # times out as well (the limit itself: test_ui_port_query_async_r66.TestServerLimits)
+        self.assertIs(type(r[1]), QueryTimeout)
         self.core.ui_jobs.run_fast()
         self.assertEqual(registry(self.core).get(rt.client_id).open_queries, 0)
 

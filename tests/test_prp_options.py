@@ -194,7 +194,7 @@ def test_auto_login_only_when_enabled_and_password_available():
     prp._rights.get_prp_auto_login.return_value = True
     prp._rights.get_auth_password.return_value = 'secret'
     prp._rights.get_sys_password.return_value = None
-    prp._state_manager = SimpleNamespace(pending_states={})
+    prp._state_manager = SimpleNamespace(pending_states={}, get_remote=lambda key: None)
     prp._to_call_str = 'DL1ABC'
     prp.cmd_login_request = Mock()
 

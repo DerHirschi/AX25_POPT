@@ -10,6 +10,7 @@ from UserDB.rights_manager import PRPRightsManager, fixed_rights_level
 from cfg.popt_config import POPT_CFG
 from classes.CLbuffers import ByteArrayBuffer
 from cli.cli_commands.cli_cmd_aprsChat import CliCmdAprsChat
+from cli.cli_commands.cli_cmd_aprsBln import CliCmdAprsBln
 from cli.cli_commands.cli_cmd_conv import CliCmdConv
 from cli.cli_commands.cli_cmd_cliCfg import CliCmdCliCFG
 from cli.cli_commands.cli_cmd_help import CliCmdHelp
@@ -255,6 +256,7 @@ class DefaultCLI(object):
         ('_beacon_cmds',     CliCmdBeacon,       'CLI_CMDS'),       # BEACON like TNN (PRIO 9 E3)
         ('_dxpipe_cmds',     CliCmdDxPipe,       'CLI_CMDS'),       # DXMODE (X-G1), PIPE (D2), sysop
         ('_rule_cmds',       CliCmdRule,         'CLI_CMDS'),       # RULE FIRE (B2/A19, automation), sysop
+        ('_aprs_bln_cmds',   CliCmdAprsBln,      'CLI_CMDS'),       # ABLN ABTX (APRS bulletins, N128)
     )
 
     def __init__(self, connection):
@@ -1419,7 +1421,7 @@ class DefaultCLI(object):
             return f"\r {self._getTabStr_CLI('cmd_c_noCall')}\r"
 
         dest_call = str(self._parameter[0]).upper()
-        if not call_ok(dest_call):
+        if not call_ok(dest_call) or dest_call in VIA_WORDS:      # 'C VIA ...': no destination (R66 hunt)
             return f"\r {self._getTabStr_CLI('cmd_c_badCall')}\r"
 
         port_id = -1
@@ -1444,7 +1446,8 @@ class DefaultCLI(object):
             if words and words[0] in VIA_WORDS:
                 words = words[1:]
             # a word that is no call is never dropped: that would connect straight instead of over the digi
-            bad = next((word for word in words if not call_ok(word)), None)
+            # one VIA only (WEITER_CONNECT.md 2): a second one is no digi call, it is refused like a bad digi
+            bad = next((word for word in words if not call_ok(word) or word in VIA_WORDS), None)
             if bad is not None:
                 return f"\r *** {self._getTabStr_CLI('cli_c_bad_digi').format(bad[:12])}\r"
             vias = words

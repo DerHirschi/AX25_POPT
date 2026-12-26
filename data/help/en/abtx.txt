@@ -1,0 +1,11 @@
+# PoPT CLI help (abtx, en) - lines <= 79 chars, see data/help/README.txt
+@short Send, change, stop own APRS bulletins
+@syntax ABTX [<id>[<group>] <text> [/H<hours>] | STOP <id> | DEL <id>]
+@see ABLN, ACHAT
+Sends a bulletin under your own call over this station, if the sysop allows
+it. <id>: 0-9 (bulletin) or A-Z (announcement); a group of 1-5 letters or
+digits only after a digit id. Text: at most 67 characters, no { | ~.
+The same id with a new text changes the line. Every 30 min for 4 h
+(announcements every 60 min for 24 h, /H1-/H24 shortens it).
+Limits: 2 active lines, 4 new lines a day, 3 changes of a line.
+ABTX alone lists your lines. Needs a proven call.

@@ -7,11 +7,13 @@ Closing the window with the window manager only minimises it: the messages wait 
 Tk only in the main thread: the GUI tasker calls tasker() every second, which takes the
 messages from the queue of core/notify/popup.py. List logic: gui/notify_popup_model.py.
 """
+import time
 import tkinter as tk
 from tkinter import ttk
 
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab
+from gui.guiMain.ui_access import _collector_of
 from gui.guiToplevelBase import set_popt_icon
 from gui.notify_popup_model import PopupList
 from gui.settings import core_link
@@ -24,7 +26,8 @@ _win = None
 
 
 BUSY_TICKS = 10             # a notify.popup_take without answer is given up after this many ticks
-_busy = {'job': 0, 'ticks': 0}      # the notify.popup_take in flight: one at a time
+WAIT_MAX_S = 30.0           # S3.4b: without the event notify_waiting the tasker still asks after this long
+_busy = {'job': 0, 'ticks': 0, 'asked': None}   # the notify.popup_take in flight: one at a time; when last asked
 
 
 def tasker(master):
@@ -35,10 +38,30 @@ def tasker(master):
         if _busy['ticks'] < BUSY_TICKS:
             return
     _busy['ticks'] = 0
+    col = _collector_of(master)
+    flag = getattr(col, 'notify_waiting', None)
+    if not _due(col, flag):
+        return
     win = getattr(master, 'main_win', None) or master
     job, _reason = core_link.call_result(master, 'notify.popup_take', lambda ok, err, res: _taken(win, ok, res))
+    if not job and flag is True:
+        col.notify_waiting = True           # not sent: the waiting messages are asked for in the next tick
     _busy['job'] = job if job and not _busy.get('done') else 0
     _busy.pop('done', None)
+
+
+def _due(col, flag) -> bool:
+    """ S3.4b: ask the core only when it said messages wait (event notify_waiting, TkUiCollector), at the start
+    and after a resync, and else at most every WAIT_MAX_S; without a collector every tick as before """
+    if not isinstance(flag, bool):
+        return True
+    now = time.monotonic()
+    asked = _busy.get('asked')
+    if not flag and asked is not None and now - asked < WAIT_MAX_S:
+        return False
+    col.notify_waiting = False
+    _busy['asked'] = now
+    return True
 
 
 def _taken(master, ok, result):

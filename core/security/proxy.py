@@ -21,6 +21,7 @@ import time
 
 from cfg.logger_config import logger
 from core.security.bans import hot_ip, norm_ip
+from core.security.rules import NO_PROXY_SERVICES
 
 MAX_XFF_ENTRIES = 32        # longer headers: only the right end is looked at
 LOG_EVERY = 600             # seconds between two warnings about broken headers of one service
@@ -51,8 +52,8 @@ def client_ip(service: str, peer_ip, xff=None, sec=None) -> str:
     """ Address of the client for allow()/count()/report(). xff: header value, or a list of values when
         the header came more than once (they are joined in order). sec: security API (default: running). """
     peer = hot_ip(str(peer_ip or '').strip())
-    if not xff:
-        return peer
+    if not xff or service in NO_PROXY_SERVICES:
+        return peer             # remote GUI: never behind a proxy, the header is never read (fern_gui 2)
     if sec is None:
         from core.security import get_security
         sec = get_security()

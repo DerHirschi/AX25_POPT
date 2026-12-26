@@ -33,7 +33,7 @@ from collections import OrderedDict, deque
 
 from cfg.cfg_backup import make_backup
 from cfg.cfg_fnc import write_file_atomic, is_safe_call_dirname
-from cfg.log_helpers import log_throttled
+from cfg.log_helpers import log_throttled, safe_text
 from cfg.logger_config import logger, normalize_logging_cfg
 from cfg.constant import CFG_data_path, CFG_usertxt_path, MAX_PORTS
 from cfg.default_config import getNew_station_cfg, getNew_port_cfg
@@ -41,6 +41,7 @@ from cfg.rx_echo_cfg import links_from_cfg, cfg_from_links
 from cfg.station_text_cfg import STAT_KEY as STATION_TEXT_KEY, normalize_station_text_cfg
 from cfg.station_text_cfg import valid_variant as valid_text_variant, TEXT_KINDS as VARIANT_TEXT_KINDS
 from cfg.schema import LOCAL_FIELDS, RUNTIME_SECTIONS, RUNTIME_SUBKEYS, is_local_field
+from cfg.web_cfg import ALL_AREAS as WEB_AREAS     # bbs, sys and the remote GUI listener gui (S3.1)
 from fnc.file_fnc import get_str_fm_file, save_str_to_file
 
 FORMAT_NAME = 'popt-config'
@@ -557,17 +558,24 @@ IMPORT_LOCAL_PATHS = {
                  ('fwd_bbs_cfg', '*', 'l4_hint_sent'), ('fwd_bbs_cfg', '*', 'self_loop_hint')),
     # converse protection (bans, filters, regex patterns) and roles (admins, fixed channel operators, N118): this
     # host's own; a foreign file must neither bring nor lift them (SECURITY>CONVERSE-8 SOLL-2, -12 MUSS 2)
-    'converse': (('guard',), ('admins',), ('chanops',), ('admin_needs_sys',)),
+    # its TCP server for host links (PRIO 56 S2): address and port are this computer's, like the web listeners
+    # (SECURITY>KOORDINATION-373, R66: every key with a bind or listen effect is in a protection list)
+    'converse': (('guard',), ('admins',), ('chanops',), ('admin_needs_sys',), ('tcp_bind',), ('tcp_listen_port',)),
     # TNC2-EMU symlink of the pty: a path on this computer, an import must not plant or move it
     # (SECURITY>CONFIG-11 NIT). Only this field: the other port fields move with an import (CONFIG>PRP-10).
     'port_cfgs': (('*', 'parm_tnc2emu', 'pty_link'),),
     # rights block list (A23): the calls this sysop blocked; a foreign file neither empties nor fills it
     # (SECURITY>CONFIG-22 question, decided KOORDINATION>CONFIG-49)
     'glb_rights': (('block_list',),),
+    # own APRS bulletins (N128, SECURITY>RECHTE-27 MUSS 1): who may send user lines and on which ports is this
+    # sysop's decision; a foreign file neither empties the block or allow list nor adds ports
+    'aprs_ais': (('aprs_bln_user_block',), ('aprs_bln_user_allow',), ('aprs_bln_user_ports',)),
     # web listeners (SECURITY>CONFIG-19 SOLL W6): the address a listener binds to, the certificate paths on this
     # computer and the proxy/host trust are this host's own; a foreign file must not move or open them
     # (port too: firewall and port forwarding are local, SECURITY>CONFIG-20)
-    'web': tuple((area, key) for area in ('bbs', 'sys')
+    # every area of cfg/web_cfg.py, the remote GUI listener 'gui' included (SECURITY>KOORDINATION-373, R66: before
+    # only bbs/sys - a file could open web.gui on 0.0.0.0 with the TLS files of this computer)
+    'web': tuple((area, key) for area in WEB_AREAS
                  for key in ('host', 'port', 'tls_cert', 'tls_key', 'behind_proxy', 'allowed_hosts')),
 }
 # Config key -> (path to the rules dict, modes from weak to strong, normalizer): an import that makes a mode
@@ -765,8 +773,15 @@ IMPORT_NEVER_SWITCHED_ON = {
     # webmail (SECURITY>WEB-12 M5): writing mails over the web page is a decision of the local sysop
     # web listeners (SECURITY>CONFIG-19 SOLL W6): a file may switch a web area off, never on
     # System-Web actions (stage B, SECURITY>WEB-30 1): switched on only locally in the GUI
-    'web': (('bbs', 'send'), ('bbs', 'send_bulletins'), ('bbs', 'enabled'), ('sys', 'enabled'),
-            ('sys', 'sys_actions')),
+    # the remote GUI listener (S3.1) like the other areas: a file may switch it off, never on (KOORDINATION-373)
+    'web': (('bbs', 'send'), ('bbs', 'send_bulletins'), ('sys', 'sys_actions'))
+           + tuple((area, 'enabled') for area in WEB_AREAS),
+    # converse (PRIO 56): the host links connect to other hosts by themselves, the TCP server takes connects
+    # from the network - both switched on only locally (SECURITY>KOORDINATION-373)
+    'converse': (('host_enabled',), ('tcp_listen',)),
+    # own APRS bulletins (N128, SECURITY>RECHTE-27 MUSS 1): PoPT then sends by itself, user lines under the
+    # user's call - switched on only locally; the sysop lines of a file arrive stopped (_bln_lines_stopped)
+    'aprs_ais': (('aprs_bln_tx_active',), ('aprs_bln_user_tx',)),
 }
 _SWITCH_OFF_TEXT = ('', 'off')
 
@@ -819,6 +834,26 @@ def _incoming_mode_never_opens(old, new, kept):
 
 
 _LINK_ID = ('name', 'call', 'mode', 'port_id', 'via')
+_BLN_LINE_ID = ('id', 'group', 'text', 'ports')
+
+
+def _bln_lines_stopped(old, new, kept):
+    """ Own APRS bulletins (N128, decision KOORDINATION to SECURITY-375): a sysop line of the file arrives stopped
+    unless the same line (id, group, text, ports) is active here already - with the master switch on locally it
+    would go on air at once. kept gets the path when a line was stopped. """
+    if not isinstance(new, dict) or not isinstance(new.get('aprs_bln_tx'), list):
+        return
+    old = old if isinstance(old, dict) else {}
+    local_on = {tuple(repr(line.get(k)) for k in _BLN_LINE_ID)
+                for line in old.get('aprs_bln_tx') or [] if isinstance(line, dict) and line.get('active') is True}
+    stopped = False
+    for line in new['aprs_bln_tx']:
+        if isinstance(line, dict) and line.get('active') is True \
+                and tuple(repr(line.get(k)) for k in _BLN_LINE_ID) not in local_on:
+            line['active'] = False
+            stopped = True
+    if stopped:
+        kept.append('aprs_ais.aprs_bln_tx.active')
 
 
 def _converse_links_never_switched_on(old, new):
@@ -1129,6 +1164,45 @@ def _local_differences(before, after) -> list:
              _show_value(path, _value_at(after, path))) for path in _local_paths(before, after)]
 
 
+def _binds_open(host) -> bool:
+    """ a bind address of a port that takes connects from the network: '' and 0.0.0.0 mean every interface """
+    text = str(host or '').strip().lower().strip('[]')
+    return text in ('', '0.0.0.0', '::') or not (text == 'localhost' or text == '::1' or text.startswith('127.'))
+
+
+# port types that listen on an IP address (the import of a port is its purpose: they are taken, but warned)
+PORT_LISTEN_TYPES = ('TELNET', 'AXIP', 'TNC-EMU-TCP-SRV')
+
+
+def _port_listener_warnings(old_ports, new_ports) -> list:
+    """ ports of the file that listen on the network and did not so here (SECURITY>KOORDINATION-373): a Telnet
+    or AXIP port on all interfaces or a foreign address, a TNC2 emulator with a TCP server off loopback """
+    out = []
+    old_ports = old_ports if isinstance(old_ports, dict) else {}
+    for port_id, conf in (new_ports or {}).items() if isinstance(new_ports, dict) else ():
+        if not isinstance(conf, dict):
+            continue
+        before = old_ports.get(port_id) if isinstance(old_ports.get(port_id), dict) else {}
+        typ = str(conf.get('parm_PortTyp') or '').upper()
+        parm = conf.get('parm_PortParm')
+        host, port = (tuple(parm) + ('', 0))[:2] if isinstance(parm, (list, tuple)) else ('', 0)
+        if typ in PORT_LISTEN_TYPES and _binds_open(host):
+            old_parm = before.get('parm_PortParm')
+            same = (str(before.get('parm_PortTyp') or '').upper() == typ
+                    and isinstance(old_parm, (list, tuple)) and tuple(old_parm)[:2] == (host, port))
+            if not same:
+                out.append((WARN_LISTENER, 'Listener opens to the network: port {} {} {}:{}'.format(
+                    port_id, typ, host or '*', port)))
+        emu = conf.get('parm_tnc2emu')
+        if isinstance(emu, dict) and str(emu.get('transport') or '').lower() == 'tcp' \
+                and not _is_loopback(emu.get('tcp_bind')):
+            old_emu = before.get('parm_tnc2emu') if isinstance(before.get('parm_tnc2emu'), dict) else {}
+            if (old_emu.get('transport'), old_emu.get('tcp_bind')) != (emu.get('transport'), emu.get('tcp_bind')):
+                out.append((WARN_LISTENER, 'Listener opens to the network: port {} TNC2EMU {}:{}'.format(
+                    port_id, emu.get('tcp_bind'), emu.get('tcp_port'))))
+    return out
+
+
 def _is_loopback(host) -> bool:
     text = str(host or '').strip().lower().strip('[]')
     return text in ('', 'localhost', '::1') or text.startswith('127.')
@@ -1217,11 +1291,26 @@ def local_warning_kinds(old: dict, new: dict) -> list:
     """ [(kind, text)] of local_warnings """
     warnings = []
     web = new.get('web') if isinstance(new.get('web'), dict) else None
-    for area in ('bbs', 'sys'):
+    for area in WEB_AREAS:
         conf = web.get(area) if web and isinstance(web.get(area), dict) else None
         if conf and conf.get('enabled') is True and not _is_loopback(conf.get('host')):
             warnings.append((WARN_LISTENER, 'Listener opens to the network: web {} {}:{}'.format(
                 area, conf.get('host'), conf.get('port'))))
+    conv = new.get('converse') if isinstance(new.get('converse'), dict) else None
+    if conv and conv.get('tcp_listen') is True and not _is_loopback(conv.get('tcp_bind')):
+        warnings.append((WARN_LISTENER, 'Listener opens to the network: converse {}:{}'.format(
+            conv.get('tcp_bind'), conv.get('tcp_listen_port'))))
+    warnings += _port_listener_warnings(old.get('port_cfgs'), new.get('port_cfgs'))
+    ais_old = old.get('aprs_ais') if isinstance(old.get('aprs_ais'), dict) else {}
+    ais = new.get('aprs_ais') if isinstance(new.get('aprs_ais'), dict) else None
+    if ais and isinstance(ais.get('aprs_bln_tx'), list):
+        before = {tuple(repr(ln.get(k)) for k in _BLN_LINE_ID) for ln in ais_old.get('aprs_bln_tx') or []
+                  if isinstance(ln, dict) and ln.get('active') is True}
+        for line in ais['aprs_bln_tx']:
+            if isinstance(line, dict) and line.get('active') is True \
+                    and tuple(repr(line.get(k)) for k in _BLN_LINE_ID) not in before:
+                warnings.append((WARN_PROTECTION, 'Bulletin goes on air: aprs_ais.aprs_bln_tx BLN{}{}'.format(
+                    safe_text(line.get('id'), 1), safe_text(line.get('group'), 5))))
     srv = new.get('aprs_srv') if isinstance(new.get('aprs_srv'), dict) else None
     if srv and srv.get('on') is True and not _is_loopback(srv.get('bind')):
         warnings.append((WARN_LISTENER, 'Listener opens to the network: aprs_srv {}'.format(srv.get('bind'))))
@@ -1500,6 +1589,8 @@ def _build_section(cfg, name, payload, mode, stripped_paths, kept=None, weaker=N
                     _never_switched_on(old.get(key), new[key], path)
     if 'converse' in new and 'converse' in payload:
         _converse_links_never_switched_on(old.get('converse'), new['converse'])
+    if not local and 'aprs_ais' in new and 'aprs_ais' in payload:
+        _bln_lines_stopped(old.get('aprs_ais'), new['aprs_ais'], kept if kept is not None else [])
     if 'routing' in new and 'routing' in payload:
         _routing_import_rules(old.get('routing'), new['routing'])
     if name == 'stations':

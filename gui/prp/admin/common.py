@@ -99,6 +99,59 @@ class TabBase(ttk.Frame):
         return tr('prpa_loaded_age').format(fmt_age(entry['ts'], time.time()), fmt_bytes(entry['wire_bytes']))
 
 
+def dialog_keys(dialog, first, ok, cancel=None):
+    """ R66 (keyboard sweep, like the planner dialogs 4c383301c): the first field takes the focus when the dialog
+    opens, Enter / KP_Enter is OK (on a button: that button; in a multi-line field a new line), Esc is cancel
+    (cancel, else destroy). ok() decides itself whether it may act (a disabled OK stays disabled). """
+    def on_return(event):
+        widget = event.widget
+        if isinstance(widget, tk.Text):
+            return None                 # a new line in the field
+        if isinstance(widget, (ttk.Button, tk.Button)):
+            if str(widget.cget('state')) != 'disabled':
+                widget.invoke()
+            return 'break'
+        ok()
+        return 'break'
+
+    def on_escape(_event):
+        (cancel or dialog.destroy)()
+        return 'break'
+    dialog.bind('<Return>', on_return)
+    dialog.bind('<KP_Enter>', on_return)
+    dialog.bind('<Escape>', on_escape)
+    if first is not None:
+        dialog.after_idle(lambda: _focus(first))
+
+
+_FIELDS = (ttk.Entry, ttk.Combobox, ttk.Spinbox, ttk.Checkbutton, ttk.Radiobutton, tk.Entry, tk.Spinbox,
+           tk.Checkbutton, tk.Radiobutton, tk.Text)
+
+
+def first_field(root):
+    """ the first input field in the widget tree (creation order, depth first) that is shown and not disabled;
+    None if there is none (then the focus stays where Tk puts it) """
+    for child in root.winfo_children():
+        if isinstance(child, _FIELDS):
+            try:
+                if str(child.cget('state')) != 'disabled' and str(child.cget('takefocus')) != '0':
+                    return child
+            except tk.TclError:
+                pass                    # a widget without these options: not a field to start in
+        found = first_field(child)
+        if found is not None:
+            return found
+    return None
+
+
+def _focus(widget):
+    try:
+        if widget.winfo_exists():
+            widget.focus_set()
+    except tk.TclError:
+        pass                            # closed before it was idle
+
+
 class CallConfirmDialog(tk.Toplevel):
     """ Bestätigung durch Eintippen des Ziel-Rufzeichens (mit oder ohne SSID) """
 
@@ -125,8 +178,7 @@ class CallConfirmDialog(tk.Toplevel):
         self._ok.pack(side=tk.RIGHT)
         ttk.Button(btns, text=tr('prpa_cancel'), command=self.destroy).pack(side=tk.RIGHT, padx=(0, 8))
         self._var.trace_add('write', lambda *_: self._check())
-        entry.bind('<Return>', lambda e: self._on_ok())
-        self.bind('<Escape>', lambda e: self.destroy())
+        dialog_keys(self, entry, self._on_ok)        # R66: Enter only acts once the call matches
         entry.focus_set()
         self.update_idletasks()
         top = parent.winfo_toplevel()

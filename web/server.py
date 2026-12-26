@@ -96,9 +96,10 @@ def _accepts_gzip(value) -> bool:
 
 class ConnState:
     """ One TCP connection; the reaper thread closes it when a deadline is over. """
-    __slots__ = ('peer_ip', 'sock', 'deadline', 'timed_out', 'phase', 'accepted', 'idle_since')
+    __slots__ = ('peer_ip', 'sock', 'deadline', 'timed_out', 'phase', 'accepted', 'idle_since', 'key')
 
     def __init__(self, peer_ip: str, sock):
+        self.key = os.urandom(12).hex()     # never reused: binds a gui token to this connection (S3.1)
         self.peer_ip = peer_ip
         self.sock = sock
         self.deadline = 0.0
@@ -230,6 +231,8 @@ class AreaHTTPServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
                     self._per_ip[state.peer_ip] = left
                 else:
                     self._per_ip.pop(state.peer_ip, None)
+        if state is not None:
+            self.listener.conn_closed(state)
         super().shutdown_request(request)
 
     def finish_request(self, request, client_address):
@@ -464,7 +467,7 @@ class WebHandler(http.server.BaseHTTPRequestHandler):
                 self._refuse(400, 'dup_header', rx=rx)
                 return
         if not listener.host_allowed(self.headers.get('Host', '')):
-            self._refuse(400, 'host', rx=rx)
+            self._refuse(listener.host_status, 'host', rx=rx)
             return
         if listener.refuse_proxy_headers and any(self.headers.get(name) is not None for name in PROXY_HEADERS):
             self._refuse(400, 'proxy_header', rx=rx)      # System-Web stage A: this computer only (SECURITY>WEB-15)
@@ -472,7 +475,7 @@ class WebHandler(http.server.BaseHTTPRequestHandler):
 
         body = b''
         if self.headers.get('Transfer-Encoding') is not None:      # also an empty one (R20b W-N2)
-            self._refuse(501, 'chunked', rx=rx)
+            self._refuse(listener.chunked_status, 'chunked', rx=rx)
             return
         length_raw = self.headers.get('Content-Length')
         if length_raw is not None:
@@ -500,6 +503,7 @@ class WebHandler(http.server.BaseHTTPRequestHandler):
         listener.security.count(self.ip, rx=rx + len(body), packets=1)
 
         req = Request(method, url.path, url.query, self.headers, body, self.ip, listener.area)
+        req.conn = st
         try:
             resp = listener.dispatch(req)
         except Exception as ex:
@@ -513,7 +517,8 @@ class WebHandler(http.server.BaseHTTPRequestHandler):
             resp = error_response(500, 'internal')
         if resp.reason:
             listener.security.bad_request(self.ip, resp.reason)
-        self.close_connection = not keep_alive or resp.status >= 400 and resp.status not in (401, 403, 404, 405)
+        self.close_connection = not keep_alive or (resp.status >= 400 and resp.status not in (401, 403, 404, 405)
+                                                   and not resp.keep)
         self._send(resp, head_only=method == 'HEAD')
         listener.access_log(self.ip, method, url.path, resp.status, len(resp.body))
 
@@ -523,7 +528,7 @@ class WebHandler(http.server.BaseHTTPRequestHandler):
             listener.security.count(self.ip, rx=rx, packets=1)
         listener.security.bad_request(self.ip, reason)
         self.close_connection = True
-        self._send(error_response(status))
+        self._send(listener.refusal(status))
 
     # ------------------------------------------------------------------ writing
     def _send(self, resp: Response, head_only: bool = False):
@@ -594,6 +599,8 @@ class WebListener:
         self.account_check = None          # callable(user, session data) -> bool, set by the area API (W-N5)
         self.recheck_every = SESSION_RECHECK  # seconds between two account checks of a session; 0 = every request
         self.refuse_proxy_headers = False   # True (System-Web stage A): a request with a proxy header -> 400
+        self.host_status = 400              # answer to a Host header not on the list (gui listener: 403)
+        self.chunked_status = 501           # answer to Transfer-Encoding (gui listener: 411, fern_gui.md §2)
         self._recheck_now = {}             # user -> monotonic time until every request rechecks (B10)
         self.tick_hooks = []                # callables, about once a second from the reaper (PRIO 42 converse)
         self.stop_hooks = []                # callables, first thing in stop() (end long-polls, leave the converse)
@@ -952,6 +959,13 @@ class WebListener:
         token = self.new_pre_token()
         return json_response({'csrf': token, 'user': ''},
                              headers=[self.cookie_header(token, name=self.pre_cookie_name)])
+
+    def refusal(self, status: int) -> Response:
+        """ the body of a refusal of the transport (the gui listener answers in its own wire form) """
+        return error_response(status)
+
+    def conn_closed(self, state):
+        """ a connection of this listener closed (the gui listener ends the token bound to it) """
 
     # ------------------------------------------------------------------ access log
     def access_log(self, ip: str, method: str, path: str, status: int, size: int):

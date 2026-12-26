@@ -30,6 +30,17 @@ def _aprs_settings_open_fnc(main_gui):
     return is_open
 
 
+APRS_SETTINGS_WIN = 'aprs_sett'
+APRS_BLN_TAB = 'aprs_bln_tx_settings'   # N128 'Bulletins (send)' (629e63299); received ones: 'aprs_msg_settings'
+
+
+def open_aprs_bulletins(main_gui):
+    """ R66 gap list 1: the APRS settings on the page 'Bulletins (send)' (N128); opens only, switches nothing on
+    (its own master switch is off from the factory) """
+    from gui.wizard.core_link import open_settings_page
+    return open_settings_page(main_gui, APRS_SETTINGS_WIN, APRS_BLN_TAB)
+
+
 def open_aprs_wizard(main_gui):
     """ main_gui: gui.guiMain.guiMain.PoPT_GUI_Main (main_win, get_ui_client). """
     win = _OPEN.get('win')
@@ -56,7 +67,8 @@ def open_aprs_wizard(main_gui):
         _OPEN.pop('win', None)
 
     try:
-        win = WizardWindow(run, master=main_gui.main_win, lang_key='', lang=lang, on_close=on_close)
+        win = WizardWindow(run, master=main_gui.main_win, lang_key='', lang=lang, on_close=on_close,
+                           followups=[('wz_next_aprs_bln', lambda: open_aprs_bulletins(main_gui))])
     except Exception as ex:
         logger.error(f'APRS wizard: window failed: {ex!r}', exc_info=True)
         return None

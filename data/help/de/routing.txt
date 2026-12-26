@@ -3,7 +3,7 @@
 @syntax ROUTING [STAT]
 @syntax ROUTING CIRCUITS
 @syntax ROUTING LOG [n]
-@syntax ROUTING CHECK | AUTO | DEBUG | FLAP | LOCKS
+@syntax ROUTING CHECK | AUTO | DEBUG | FLAP | LOCKS | AXIP
 @see LINKS, ROUTES, NODES
 ROUTING zeigt den Zustand des NET/ROM-Routings: Knoten, aktive Links,
 Knotenzahl, L4-Verbindungen und Zähler. CIRCUITS listet die
@@ -25,6 +25,8 @@ ROUTING CHECK ON | OFF                   beide automatischen Auslöser
 ROUTING CHECK CYCLIC|DEMAND|EFFECT|PASSIVE|HISTORY|VERIFY|BACKOFF ON|OFF
 ROUTING CHECK RECHECK <0..240>          Abstand der Nachprüfung in Min.
   (0 = automatisch: Fehlerfenster / Fehlerzahl, mind. Mindestabstand)
+ROUTING CHECK CYCLICGAP <0..86400>     eigener Abstand der zyklischen
+  Prüfung in s (0 = Mindestabstand wie bisher)
 ROUTING BLOCK <ziel> <nachbar>           dorthin nicht über ihn routen
 ROUTING UNBLOCK <ziel> <nachbar>
 @sub AUTO
@@ -56,14 +58,31 @@ ROUTING FLAP [1..24] zeigt die Knoten, die in den letzten Stunden
 (Standard 1) verschwunden und binnen 10 Minuten wieder aufgetaucht sind
 ("Flattern"), mit Anzahl und dem Link, über den sie erreicht werden.
 Die Zahlen stehen auch je Stunde in data/routing/hours_*.jsonl.
+ROUTING FLAP DAMP zeigt die gedämpften Links (Faktor, Flaps, seit wann,
+nächster Schritt). Flap-Dämpfung (ab Werk aus): ein Link, der in 30 Min.
+3-mal wegfällt und wiederkommt, zählt 4-mal schlechter, je weiterem Flap
+doppelt, höchstens 16-mal; der Faktor sinkt mit der Zeit wieder.
+@sysop
+ROUTING FLAP DAMP ON|OFF         Flap-Dämpfung ein- oder ausschalten
 @sub LOCKS
 ROUTING LOCKS [call] zeigt alle Sperren des Routings: Export- und
 Transit-Sperren der Links, gesperrte Wege und Wege in Bewährung, je mit
 Herkunft (link_cfg, auto, manual, check, probation) und Zeit ("start":
 schon beim Start von PoPT vorhanden). Kurzzeichen je Link und Ziel:
 E< bekommt nicht alle Nodes, E> eigene Nodes werden zurückgehalten,
-T Transit-Sperre, Rn gesperrte Wege, Pn Wege in Bewährung.
+T Transit-Sperre, Rn gesperrte Wege, Pn Wege in Bewährung,
+Fxn Link mit Flap-Dämpfung (Faktor n).
 E> und T setzen auch die Link-Schalter "Nur den Nachbarn selbst melden"
 und "Durchgang nur für den Nachbarn selbst". E> hält nur zurück, was
 über diesen Link gelernt wurde; was PoPT an ihn meldet, sperrt nur E<.
 Mit <call> nur die Sperren, die diesen Link oder dieses Ziel betreffen.
+@sub AXIP
+Laufen hinter einer AXIP-Adresse (IP:UDP-Port) zwei Knotenprogramme,
+warnt PoPT und sperrt automatische Links dorthin mit Nachprüfungen;
+feste Links werden nur gewarnt. Siehe Routing-Fenster, Reiter Links und
+Konfiguration > AXIP-Adresse.
+@sysop
+ROUTING UNLOCK <call>|<ip:port> [port]   gesperrten Link freigeben
+ROUTING SHARE                     Adressen, an denen mehrere Knoten
+                                  erlaubt sind (z. B. Brücken)
+ROUTING SHARE ALLOW|DENY <ip:port>  erlauben oder zurücknehmen

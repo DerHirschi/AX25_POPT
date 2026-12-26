@@ -2,12 +2,12 @@
 
 | | |
 |---|---|
-| Status | draft, content DEV-Core (CORE>DOKU-1, CORE>DOKU-4, CORE>DOKU-5), text DEV-Doku. Describes the new pipe tool (P3b, stages S0–S6): **merged in R39 (integration/2026-12-21-r39, f9087a03), `feature/core` 1aa2995f**. In the integration R39 (b76196e6 + 0f1ad176 with the S6 hooks of DEV-AX25) UI and connected pipes both use the new tool; `set_pipe` delegates to `PipeManager.attach_to_conn`. The merged old behaviour (3d20a0b5) is summed up in section 7 |
+| Status | draft, content DEV-Core (CORE>DOKU-1, CORE>DOKU-4, CORE>DOKU-5), text DEV-Doku. Describes the new pipe tool (P3b, stages S0–S6): **merged in R39 (integration/2026-12-21-r39, f9087a03), `feature/core` 1aa2995f**. In the integration R39 (b76196e6 + 0f1ad176 with the S6 hooks of DEV-AX25) UI and connected pipes both use the new tool; `set_pipe` delegates to `PipeManager.attach_to_conn`. In R40 the old `AX25Pipe` (`ax25/ax25_util/ax25UI_Pipe.py`) and its ways in at port and connection were removed (SECURITY Härte R40 MUSS-3). The merged old behaviour (3d20a0b5) is summed up in section 7 |
 | Version | no version on the wire – document 2026-12-22, code `feature/core` cfb2c6b9 (= R39 0f1ad176 + 1aa2995f) |
 | Owner | DEV-Core |
-| Code | `core/pipe/` (`loop.py` `PipeLoop`, `buffers.py` `ByteQueue`, `runtime.py` `make_backend`/`UiPipe`/`ConnPipe`, `backends/{base,file_dev,tcp_server,tcp_client,serial_dev}.py`), `ax25/ax25_util/pipe_endpoint.py` (`ConnPipeEndpoint`, `UiPipeEndpoint`), `core/pipe_manager.py` (`PipeManager`, the only write path: `save`, `remove`, `start`, `stop`, `attach_to_conn`, `detach_from_conn`, `status`), `ax25/ax25_ports/ax25Port.py` (`add_ui_endpoint`, `_rx_ui_endpoints`, `_tx_ui_endpoints`), `ax25/ax25_l3/ax25Connection.py` (`set_pipe`, `set_app_bind`, `del_pipe_fm_conn`), `cfg/default_config.py` (`getNew_pipe_cfg`, `PIPE_TCP_DEFAULT_ADDR`). `ax25/ax25_util/ax25UI_Pipe.py` (`AX25Pipe`) is legacy |
+| Code | `core/pipe/` (`loop.py` `PipeLoop`, `buffers.py` `ByteQueue`, `runtime.py` `make_backend`/`UiPipe`/`ConnPipe`, `backends/{base,file_dev,tcp_server,tcp_client,serial_dev}.py`), `ax25/ax25_util/pipe_endpoint.py` (`ConnPipeEndpoint`, `UiPipeEndpoint`), `core/pipe_manager.py` (`PipeManager`, the only write path: `save`, `remove`, `start`, `stop`, `attach_to_conn`, `detach_from_conn`, `status`), `ax25/ax25_ports/ax25Port.py` (`add_ui_endpoint`, `_rx_ui_endpoints`, `_tx_ui_endpoints`), `ax25/ax25_l3/ax25Connection.py` (`set_pipe`, `set_app_bind`, `del_pipe_fm_conn`), `cfg/default_config.py` (`getNew_pipe_cfg`, `PIPE_TCP_DEFAULT_ADDR`), `core/pipe/lines.py` (`LineEnds`, line mode `text`), `core/pipe/paths.py` (path rule of S9), `core/pipe_model.py` (`validate`, `warnings`, `cfg_key`, `kind_of`), `core/pipe_ui_port.py` (S2 facade `pipe.cfgs` / `pipe.of` / `pipe.remove` / `pipe.detach` / `pipe.save` / `pipe.attach`). The old `ax25/ax25_util/ax25UI_Pipe.py` (`AX25Pipe`) is gone since R40 |
 | Layer | AX.25 L2 on air (UI frames, or I frames of a normal connection); locally a file pair, a TCP socket (IPv4) or a serial device |
-| Tests | in 1aa2995f: `tests/test_ax25_pipe_endpoint.py`, `tests/test_pipe_s0_file.py`, `tests/test_pipe_s1_manager.py`, `tests/test_pipe_s2_file_backend.py`, `tests/test_pipe_s4_loop_tcp.py`, `tests/test_pipe_s5_serial.py`, `tests/test_pipe_s6_end_to_end.py`, `tests/test_pipe_review_s0_s5.py`, `tests/test_pipe_p1_close.py`, `tests/test_pipe_server_default.py`, `tests/test_pipe_serial_optional.py`, `tests/test_cfg_pipe_defaults.py`, `tests/test_security_tcp.py` (service `pipe`). Protocol tests by DEV-Testwache (`feature/proto-tests` 4beb6ca2): `tests/test_proto_pipe.py` against `feature/core` cfb2c6b9, 18 OK and 1 expected failure (close after detach, see section 5; green with `feature/ax25` 71cb5d37; UI send and receive, connected pipe with back-pressure, limits of 3.4, tcp-client of 3.5). File back end, tcp-server, C text and status fields are covered by the DEV-Core tests above. Only PoPT's own tests; no test with foreign end points |
+| Tests | in 1aa2995f: `tests/test_ax25_pipe_endpoint.py`, `tests/test_pipe_s1_manager.py`, `tests/test_pipe_s2_file_backend.py`, `tests/test_pipe_s4_loop_tcp.py`, `tests/test_pipe_s5_serial.py`, `tests/test_pipe_s6_end_to_end.py`, `tests/test_pipe_review_s0_s5.py`, `tests/test_pipe_server_default.py`, `tests/test_cfg_pipe_defaults.py`, `tests/test_security_tcp.py` (service `pipe`); later: `tests/test_pipe_s8_runtime.py`, `tests/test_pipe_s9_security.py`, `tests/test_pipe_paths_s9.py`, `tests/test_ax25_pipe_allowlist_s9.py`, `tests/test_pipe_r40_haerte.py`, `tests/test_pipe_old_class_gone_r40.py` (old `AX25Pipe` gone), `tests/test_pipe_ui_port.py` (S2 facade), `tests/test_ax25_fwd_typed_pipe_r65.py` (pipe data never trigger the onward connect detection). Protocol tests by DEV-Testwache (`feature/proto-tests` 4beb6ca2): `tests/test_proto_pipe.py` (19 tests, all green since `feature/ax25` 71cb5d37, no expected failure any more; close after detach, see section 5; UI send and receive, connected pipe with back-pressure, limits of 3.4, tcp-client of 3.5). File back end, tcp-server, C text and status fields are covered by the DEV-Core tests above. Only PoPT's own tests; no test with foreign end points |
 
 Example values: MD1ABC (own station), MD2XYZ (other station), MD3DIG (digipeater), `127.0.0.1`, port 10093.
 
@@ -89,7 +89,7 @@ From `getNew_pipe_cfg()` (stored under `pipe_cfgs`, key `<port>-<own call>`):
 | `pipe_be_reinit_conn` | `False` | connected pipe: reconnect the back end after a loss instead of ending the link (a real field since S8) |
 | `pipe_parm_line_mode` | `raw` | `raw` or `text`. With `text`, CR and CR LF from air go to the back end as LF, LF and CR LF from the back end go on air as CR; also for the C text of the file pipe (S8) |
 | `pipe_be_queue_kib` | 64 | buffer per direction and pipe in KiB, 4–1024 (S8) |
-| `pipe_parm_rx_max_kib` | 10240 | file back end: largest RX file in KiB, 1–1048576 (S9; schema field from DEV-Config to follow) |
+| `pipe_parm_rx_max_kib` | 10240 | file back end: largest RX file in KiB, 1–1048576 (S9; schema field in `cfg/schema/pipe.py`) |
 
 S8 keys: `feature/core` 3daf75a9; S9: 507560ae. Limits (`cfg/pipe_cfg.LIMITS`): PacLen 0–256 and
 MaxFrame 0–7 (0 = value of the port), `pipe_parm_pid` 0–255, MaxPacDelay 1–3600 s, `pipe_parm_pipe_loop_timer`
@@ -270,7 +270,10 @@ input. Errors were sent on air as ` # Pipe Error: ...` on connected pipes. Full 
 back.
 
 **R39:** b76196e6 and 0f1ad176 (S6 hooks of DEV-AX25): UI and connected pipes use the new tool; `set_pipe`
-delegates to `PipeManager.attach_to_conn`. `AX25Pipe` is only the fallback if there is no pipe manager.
+delegates to `PipeManager.attach_to_conn`. `AX25Pipe` was then only the fallback if there was no pipe manager.
+
+**R40:** the old `AX25Pipe` (`ax25/ax25_util/ax25UI_Pipe.py`, no S9 limits) is removed, also the ways in at port
+(`add_pipe`) and connection; the pipe tool window uses the `PipeManager` (`tests/test_pipe_old_class_gone_r40.py`).
 
 ## 8. Compatibility with FBB, TNN and BPQ
 

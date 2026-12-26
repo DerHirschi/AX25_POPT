@@ -21,6 +21,7 @@ import time
 from collections import OrderedDict
 
 from cfg.logger_config import logger
+from gui.gui_classes.ui_subscribe import subscribe_or_none
 
 LIST_MAX = 1000             # rows per page of mh.list (DEV-Statistik: at most 1000)
 ROWS_MAX = 5000             # rows read in all (map and table; the table shows MH_MAX_ROWS)
@@ -123,7 +124,8 @@ class FacadeMH:
         self._cfg_jobs = {}         # job id -> the settings before the set
         self._hist_store = {}
         self.on_refused = None      # callable(): a set of the alarm settings failed (window: show stored values)
-        self._sub = ui.subscribe(self._on_event, kinds={'job_done'}, name='mh_window') if ui is not None else None
+        # R66 (GUI-2 bug hunt): a closed client raised RuntimeError here and the MH window did not open
+        self._sub = subscribe_or_none(ui, self._on_event, {'job_done'}, 'mh_window')
         self.reload_alarm_cfg()
 
     # ------------------------------------------------------------ reading

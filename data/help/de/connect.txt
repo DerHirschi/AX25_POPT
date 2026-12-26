@@ -14,6 +14,8 @@ im Host verbunden, nichts geht über Funk; C! nimmt immer AX.25.
 C -12 ist C <Call dieses Knotens>-12 (TNN, wie bei Flexnet).
 Eine Zeile während des Aufbaus bricht ihn ab und läuft als Befehl
 (TI, MH, neues C; B meldet ab); eine Leerzeile bricht nur ab.
+Wer über diesen Node weiter connectet, hat auf der Weiterverbindung keine
+CLI dieses Hosts, auch nicht unter einem eigenen Rufzeichen (Sysop, Box).
 Beispiele:
   C MD1ABC
   C MD1ABC 1

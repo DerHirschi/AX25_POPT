@@ -69,6 +69,7 @@ KINDS = {
     'stats_ready':     ('kind', 'provider'),                # S2 (DEV-Statistik): a stats.cached refresh is done
     'station_dump_done': ('call', 'path', 'error'),         # S2: answer to station.dump (local windows only)
     'boxmail_changed': ('own', 'box'),                      # S2 (DEV-BBS, R62b): a box mail list changed
+    'notify_waiting':  ('n',),                              # S3.4b: messages wait for the popup (notify.popup_take)
 }
 
 # kind -> field that makes up the coalesce key (None: one per kind)
@@ -80,6 +81,7 @@ COALESCE = {
     'mon_new': None,
     'bbs_attach_changed': None,
     'bbs_changed': 'what',
+    'notify_waiting': None,
 }
 
 

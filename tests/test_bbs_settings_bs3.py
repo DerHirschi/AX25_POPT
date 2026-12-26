@@ -117,6 +117,7 @@ class TestList(_Base):
             self.tab.refresh_states()
             item.assert_not_called()
             self.states['MD4BBS'] = dict(state='error')
+            self.tab._link.on_bbs_changed('status')    # S3.4b point 4: kept until the event (or its age)
             self.tab.refresh_states()
         self.assertEqual([c.args[0] for c in item.call_args_list], ['MD4BBS'])
         self.assertTrue(self.tab._tree.set('MD4BBS', 'state').startswith('✕'))

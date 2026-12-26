@@ -15,11 +15,13 @@ from tkinter import ttk
 
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab
+from gui.gui_classes.ui_subscribe import subscribe_or_none
 from gui.guiMain import ui_access
 
 ANSWER_WAIT_S = 10.0        # no job_done by then: the partner shows as 'failed'
 FAILED = 'bbs_fwd_start_failed'
 OK = 'bbs_fwd_start_ok'
+NO_CORE = 'bbs_fwd_start_no_core'     # R66 (GUI-2>BBS-12 find 1): no client or it is closed - nothing was sent
 
 
 def partner_calls(bbs) -> list:
@@ -97,12 +99,13 @@ class StartWatch:
     def start(self, calls, on_done) -> bool:
         if self._jobs is not None:
             return False
-        client = ui_access.client_of(self._owner)
-        if client is None:
-            on_done({call: (False, FAILED) for call in calls})
-            return False
+        # R66 (GUI-2>BBS-12 find 1): a closed client raised RuntimeError out of subscribe into the Tk callback
+        if self._sub is None:       # before the calls: no answer lost
+            self._sub = subscribe_or_none(ui_access.client_of(self._owner), self._on_event, {'job_done'},
+                                          'bbs_fwd_start')
         if self._sub is None:
-            self._sub = client.subscribe(self._on_event, kinds={'job_done'})   # before the calls: no answer lost
+            on_done(None)                               # no core: nothing sent (result_text says so)
+            return False
         self._on_done = on_done
         self._jobs = StartJobs(self._owner, calls)
         self.poll()
@@ -130,9 +133,12 @@ class StartWatch:
         self._sub = self._jobs = None
 
 
-def result_text(results: dict, s) -> str:
+def result_text(results, s) -> str:
     """ {call: (ok, key)} -> one line per reason, started ones first: 'forward started: MD2BBS, MD3BBS'.
-        s: key -> text in the GUI language. No partner: the 'no partner BBS' text. """
+        s: key -> text in the GUI language. No partner: the 'no partner BBS' text; None: no connection to the core
+        (nothing was sent) """
+    if results is None:
+        return s(NO_CORE)
     if not results:
         return s('bbs_fwd_now_none')
     groups = {}
@@ -200,12 +206,12 @@ class FwdStartDialog(tk.Toplevel):
     def _start(self):
         if self._jobs is not None:
             return                                      # still waiting for the answers of the last start
-        client = ui_access.client_of(self._owner)
-        if client is None:
-            self._show({})
-            return
+        if self._sub is None:       # before the calls: no answer lost; R66: a closed client raised here
+            self._sub = subscribe_or_none(ui_access.client_of(self._owner), self._on_event, {'job_done'},
+                                          'bbs_fwd_start_dlg')
         if self._sub is None:
-            self._sub = client.subscribe(self._on_event, kinds={'job_done'})   # before the calls: no answer lost
+            self._show(None)
+            return
         self._jobs = StartJobs(self._owner, pick_calls(self._rows, self._all.get(), self.picked_calls()))
         self._wait()
 

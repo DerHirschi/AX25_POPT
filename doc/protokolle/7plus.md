@@ -2,25 +2,26 @@
 
 | | |
 |---|---|
-| Status | foreign-compatible – codec built (encode and decode), **not yet wired into the BBS** (detecting mails, storing files, reporting missing parts: later, DEV-BBS). `.err`/`.cor` files not built. Content DEV-FileTransfer, text DEV-Doku |
+| Status | foreign-compatible – codec built (encode and decode) and **wired into the BBS** (PRIO 88, tests of R53): `bbs/bbs_attach.py` sends a file as 7PLUS part mails, `bbs/bbs_7plus_rx.py` (`SevenPlusInbox`) collects incoming parts, decodes and stores the file (`bbs_forward.md` 3.9, 3.10); message center `send_7plus` in `bbs/bbs_center_write.py`. Still planned: asking for missing parts, `.err`/`.cor` files. Content DEV-FileTransfer, text DEV-Doku |
 | Version | format as written by 7plus 2.25 (header text `(7PLUS v2.2)`) – document 2026-12-22, code `feature/7plus` 4ba285f6, grouping fix 9e28dda8 (base R40 `9bc1ecef`), merged (in R42) |
 | Owner | DEV-FileTransfer |
-| Code | `fnc/sevenplus.py` (`encode()`, `decode_mails()`, `FileResult`, `r16()`, `safe_name()`, `dos_83()`) |
-| Layer | text inside mails (BBS messages); no link-layer part, no own PID or port. PoPT itself does not send or receive 7PLUS on a connection yet |
-| Tests | `tests/test_sevenplus.py` (39 tests, only self-made data): test vectors (section 9), RADIX216, names, encode/decode, repair, broken input, limits |
+| Code | `fnc/sevenplus.py` (`encode()`, `decode_mails()`, `RepairBudget`, `FileResult`, `r16()`, `safe_name()`, `dos_83()`); BBS side `bbs/bbs_attach.py`, `bbs/bbs_7plus_rx.py`, `bbs/bbs_center_write.py` (`send_7plus`) |
+| Layer | text inside mails (BBS messages); no link-layer part, no own PID or port. PoPT sends and receives 7PLUS as ordinary BBS mails (PN), see `bbs_forward.md` 3.9/3.10 |
+| Tests | `tests/test_sevenplus.py` (49 tests, only self-made data): test vectors (section 9), RADIX216, names, encode/decode, repair, broken input, limits; `tests/test_proto_sevenplus.py` (19 tests, mails from the network as hard input); BBS side `tests/test_bbs_attach_7plus_r53.py`, `tests/test_bbs_7plus_rx_r53.py` |
 
 ## Kurzfassung (Deutsch)
 
 7PLUS macht aus einer Binärdatei 7-Bit-Text für Mailboxen; große Dateien werden in Teile zerlegt, jeder Teil
-geht als eigene Mail. PoPT kann kodieren und dekodieren (`fnc/sevenplus.py`), in der BBS ist es noch nicht
-eingebunden. Jede Zeile hat 69 Zeichen aus einem Alphabet von 216 Zeichen; 31 Bytes werden zu 32 Zeichen.
+geht als eigene Mail. PoPT kann kodieren und dekodieren (`fnc/sevenplus.py`); die BBS verschickt Dateien als
+7PLUS-Mails und setzt empfangene Teile zu Dateien zusammen (PRIO 88). Jede Zeile hat 69 Zeichen aus einem Alphabet von 216 Zeichen; 31 Bytes werden zu 32 Zeichen.
 Alle Prüfwerte beruhen auf einer Funktion R (Polynom x¹⁶+x¹²+x⁵+1, ohne Anhängen von 16 Nullbits). Der
 Decoder nimmt Mails in beliebiger Reihenfolge und mit beliebigem Text darum, sortiert Zeilen nach ihrer
 Nummer, ergänzt Teile aus mehreren Kopien, meldet fehlende Teile und Zeilen und repariert Zeilen mit genau
 einem falschen, fehlenden oder überzähligen Zeichen (begrenzt, wegen der CPU). Er schreibt nichts auf die
 Platte und reduziert den Dateinamen auf einen einfachen Namen ohne Pfad. Grundlage sind das 7PLUS-Handbuch
 und eine Reinraum-Beschreibung der Prüfwerte (aus dem Verhalten von 7plus 2.25, ohne fremden Quelltext).
-Offen: `.err`/`.cor`, Test gegen ein echtes 7plus (unsere Kodierung dort dekodieren), andere 7plus-Versionen.
+Reparaturen sind zusätzlich je Absender begrenzt (`RepairBudget`). Offen: Nachfordern fehlender Teile,
+`.err`/`.cor`, Test gegen ein echtes 7plus (unsere Kodierung dort dekodieren), andere 7plus-Versionen.
 
 ## 1. Purpose
 
@@ -32,8 +33,9 @@ PoPT implements the format so that it can
 - decode 7PLUS files found in mails (any order, any text around them, parts from several mails), and
 - encode files for sending through a BBS.
 
-Not the purpose (yet): the BBS side (detecting 7PLUS mails, storing the file, asking for missing parts), and
-the 7PLUS error report (`.err`) and correction file (`.cor`) – see section 5.4.
+The BBS side (sending parts, detecting 7PLUS mails, storing the file) is built in `bbs/bbs_attach.py` and
+`bbs/bbs_7plus_rx.py` (`bbs_forward.md` 3.9, 3.10). Not the purpose (yet): asking for missing parts, and the
+7PLUS error report (`.err`) and correction file (`.cor`) – see section 5.4.
 
 Sources: the 7PLUS manual (`doc-other/specs/7plus.txt`, section "7PLUS-Theorie") for the character set,
 the line types and the limits, and the clean-room description
@@ -153,7 +155,7 @@ terminator.
 
 Default split 138 lines per part = 8556 bytes per part (the manual splits from 8557 bytes).
 
-### 3.2 Decoding – `decode_mails(texts, max_size, max_parts, max_files=256, max_repairs=64) -> [FileResult]`
+### 3.2 Decoding – `decode_mails(texts, max_size, max_parts, max_files=256, max_repairs=64, budget=None) -> [FileResult]`
 
 1. Each text may be `bytes` or `str`. A `str` is taken as latin-1, if that fails as cp437, otherwise it is
    skipped.
@@ -189,6 +191,13 @@ Default split 138 lines per part = 8556 bytes per part (the manual splits from 8
 | `errors`, `warnings` | e.g. inconsistent header; footer missing (warning only) |
 
 The decoder writes nothing to disk.
+
+**Repair budget per sender** (`budget: RepairBudget`, DEV-Security review 7PLUS, MUSS): `max_repairs` bounds one
+call; a repair also needs a token from `budget` when one is given (`_Budget.take`). `RepairBudget(per_window=64,
+window_s=600)` is a token bucket for one source (sender, session) across calls: at most 64 repairs per 600 s,
+refilled evenly, thread-safe. The caller keeps one object per sender; `None` = only `max_repairs`. Without a token
+a damaged line is not repaired and counts as missing. The BBS (`SevenPlusInbox`) passes one budget per sender
+**and** one global budget for all senders (`_TwoBudgets`).
 
 ### 3.3 File names
 
@@ -234,6 +243,7 @@ merge copies, list missing parts and lines, join data only if complete.
 | file size | 1..8 094 720 bytes (255 · 512 · 62); 0 is invalid | encoder, decoder; `max_size` can lower it |
 | files per call | `max_files` = 256 | further files are skipped |
 | repairs per call | `max_repairs` = 64 (about 25 ms per line) | further damaged lines count as missing |
+| repairs per sender | 64 per 600 s (`RepairBudget`, token bucket) | only when `budget` is given; further damaged lines count as missing |
 | long name | 60 characters on the line, 64 after `safe_name()` | |
 
 ### 5.2 Error handling in the decoder
@@ -267,7 +277,7 @@ merge copies, list missing parts and lines, join data only if complete.
   (R over the report lines, each followed by `0A`); test vectors E1, E2, C1 are already in the test
   (section 9.4). The rest follows on request **(open)**.
 - The 2.25 quirk for report lines longer than 79 characters in the report CRC.
-- BBS integration (DEV-BBS).
+- Asking a sender for missing parts (BBS side). Sending and receiving parts is built (`bbs_forward.md` 3.9, 3.10).
 
 ## 6. Security
 

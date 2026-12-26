@@ -25,6 +25,7 @@ import tkinter as tk
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 from gui.guiMain.slow_takt import SlowTakt
+from gui.guiMain.ui_snap_versions import SnapVersions
 
 DRAIN_BUDGET_S = 0.02       # one round of the Tk tasker: at most this long in the handlers
 DRAIN_MAX = 200
@@ -51,6 +52,7 @@ WINDOW_METHODS = tuple(sorted({m for pair in ALARM_METHODS.values() for m in pai
 
 
 STATS_READY_METHOD = 'stats_ready'     # a window with stats_ready(kind, provider) asks stats.cached again
+BBS_CHANGED_METHOD = 'bbs_changed'     # S3.4b point 4: a window with bbs_changed(what) renews what it keeps
 
 
 def open_toplevels(root) -> list:
@@ -78,6 +80,16 @@ def aprs_pack(pack) -> dict:
     return pack
 
 
+def _done_on_window(done, what: str, *args):
+    """ GUI-2-177 Fund 1 (KOORDINATION>GUI-196): a window closed while its command or slow query ran - its done
+    reaches destroyed widgets. That TclError is logged as debug and the other events of this round go on; any
+    other exception stays as before """
+    try:
+        done(*args)
+    except tk.TclError as ex:
+        logger.debug(f'UI events: {what} for a closed window dropped ({ex})')
+
+
 class TkUiCollector:
 
     def __init__(self, gui, events, name: str = 'tk'):
@@ -97,6 +109,12 @@ class TkUiCollector:
         # GUI-192: slow queries go out in one beat, as many at once as the core keeps for a client (slow_takt)
         self.slow_takt = SlowTakt(self.result_waiters)
         self.result_sub, self._result_client = None, None
+        # S3.4a: the snapshot versions from the client's events (ui_access.snapshot asks the core only on a change)
+        self.snap_versions = SnapVersions()
+        # S3.4b: messages wait for the notify popup (event notify_waiting) - guiNotifyPopup.tasker asks only then
+        self.notify_waiting = True          # at the start: ask once
+        # S3.4c: the client whose query_async tickets the drain delivers (ui_access.core_query_async sets it)
+        self.poll_client = None
         self.sub = events.subscribe(self.handle, name=name)
 
     # ------------------------------------------------------------ Tk thread
@@ -104,13 +122,28 @@ class TkUiCollector:
         n = 0
         if self.slow_takt is not None:
             self.slow_takt.pump()
+        n += self._poll_async()
         rsub = self.result_sub
         if rsub is not None and rsub.has_work():
             n += rsub.drain(DRAIN_BUDGET_S, DRAIN_MAX)
+        n += self.snap_versions.drain(DRAIN_BUDGET_S, DRAIN_MAX)
         sub = self.sub
         if sub is None or not sub.has_work():
             return n
         return n + sub.drain(DRAIN_BUDGET_S, DRAIN_MAX)
+
+    def _poll_async(self) -> int:
+        """ S3.4c: the due done calls of query_async (client.poll; each done runs here, in the Tk thread) """
+        client = self.poll_client
+        poll = getattr(client, 'poll', None) if client is not None else None
+        if not callable(poll):
+            return 0
+        try:
+            return int(poll() or 0)
+        except (RuntimeError, OSError, EOFError) as ex:     # client closed / connection gone: its tickets end there
+            log_throttled(logger, logging.WARNING, 'ui_events_tk_async', f'UI events: query_async poll ({ex})')
+            self.poll_client = None
+            return 0
 
     def results_of(self, client) -> bool:
         """ Tk thread: the subscription of this client for the results of its slow queries (job_done only, its own
@@ -123,11 +156,13 @@ class TkUiCollector:
             return False
         try:
             self.result_sub = subscribe(self._result, kinds=('job_done',), name='tk-results')
-        except RuntimeError as ex:          # no event bus / client closed: no result can come
+        except (RuntimeError, OSError, EOFError) as ex:     # no bus / client closed / connection gone: no result
             log_throttled(logger, logging.WARNING, 'ui_events_tk_results', f'UI events: no result subscription ({ex})')
             self.result_sub = None
             return False
         self._result_client = client
+        if self.slow_takt is not None:
+            self.slow_takt.size_for(str(getattr(client, 'origin', '') or ''))
         return True
 
     def _drop_results(self):
@@ -138,7 +173,7 @@ class TkUiCollector:
         if sub is not None and client is not None:
             try:
                 client.unsubscribe(sub)
-            except (RuntimeError, AttributeError):
+            except (RuntimeError, AttributeError, OSError, EOFError):
                 pass                        # closed meanwhile: nothing left to stop
 
     def _result(self, kind: str, fields: dict):
@@ -147,10 +182,12 @@ class TkUiCollector:
             return                          # resync: a lost result stays lost, its waiter is dropped by age
         done = self.result_waiters.pop(fields.get('id'), None)
         if done is not None:
-            done(bool(fields.get('ok')), str(fields.get('error') or ''), fields.get('result'))
+            _done_on_window(done, 'job_done (slow query)', bool(fields.get('ok')), str(fields.get('error') or ''),
+                            fields.get('result'))
 
     def close(self):
         self._drop_results()
+        self.snap_versions.detach()
         sub, self.sub = self.sub, None
         if sub is not None:
             self._events.unsubscribe(sub)
@@ -256,11 +293,15 @@ class TkUiCollector:
         """ the result of a command the window waits for (core_call_then); the others it does not show """
         done = self.job_waiters.pop(f.get('id'), None)
         if done is not None:
-            done(bool(f.get('ok')), str(f.get('error') or ''))
+            _done_on_window(done, 'job_done', bool(f.get('ok')), str(f.get('error') or ''))
 
     def _ev_snapshot_changed(self, f: dict):
-        """ S2: the Tk window still reads the core directly; it uses the snapshots once its windows move (S2 3) """
+        """ S3.4a: the versions come over the client's own subscription (snap_versions), not this one """
         return None
+
+    def _ev_notify_waiting(self, f: dict):
+        """ S3.4b: the core has messages for the popup window; the next GUI tasker round takes them """
+        self.notify_waiting = True
 
     def _ev_cfg_changed(self, f: dict):
         """ S2: the Tk window still reads POPT_CFG directly; the config mirror (DEV-Config) takes this over """
@@ -282,8 +323,9 @@ class TkUiCollector:
         return None
 
     def _ev_bbs_changed(self, f: dict):
-        """ S2 (DEV-BBS): BBS snapshots are dirty; windows read bbs.* themselves """
-        return None
+        """ S2 (DEV-BBS): BBS snapshots are dirty; windows read bbs.* themselves. S3.4b point 4: an open window with
+        bbs_changed(what) hears it (the BBS settings renew the kept bbs.partner_states) """
+        self._to_windows(BBS_CHANGED_METHOD, str(f.get('what') or ''))
 
     def _ev_bbs_msg_saved(self, f: dict):
         """ S2 (DEV-BBS): answer to bbs.msg_save/msg_send for the window that sent it """
@@ -305,13 +347,17 @@ class TkUiCollector:
     def _ev_stats_ready(self, f: dict):
         """ S2 (DEV-Statistik): a stats.cached refresh is done - every open window with stats_ready(kind, provider)
         hears it and asks again (first the WX window of DEV-APRS, KOORDINATION>GUI-171); the others ignore it """
+        self._to_windows(STATS_READY_METHOD, str(f.get('kind') or ''), str(f.get('provider') or ''))
+
+    def _to_windows(self, method: str, *args):
+        """ every open window with the method hears the event """
         root = getattr(self._gui, 'main_win', None)
         for win in open_toplevels(root) if root is not None else ():
-            fnc = getattr(win, STATS_READY_METHOD, None)
+            fnc = getattr(win, method, None)
             if not callable(fnc):
                 continue
             try:
-                fnc(str(f.get('kind') or ''), str(f.get('provider') or ''))
+                fnc(*args)
             except tk.TclError:
                 pass                        # closed while the event was on its way: nothing to show
 
@@ -319,6 +365,7 @@ class TkUiCollector:
         """ events were lost: read again what the core can tell """
         self.resyncs += 1
         self.streams_lost = True
+        self.notify_waiting = True          # a lost notify_waiting: ask once
         self.mon_pending = True
         log_throttled(logger, logging.WARNING, 'tk_ui_resync',
                       f"UI events: {f.get('dropped', 0)} lost, the window reads the state again")

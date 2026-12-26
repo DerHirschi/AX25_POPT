@@ -33,7 +33,7 @@ antwortet. Was andere Programme auf dem Interface senden, zeigt PoPT ab Werk nur
 | # | Topic | PoPT behaviour | Setting / default |
 |---|---|---|---|
 | L1 | Interface call = PoPT station | One WARNING if the interface call (compared without SSID) belongs to a PoPT station: the kernel answers frames to that call too (takes a SABM or sends DM), so the peer gets two answers on air. Remedy: another call for the interface in `axports`/`kissattach`. | – |
-| L2 | Frames of other programs (`PACKET_OUTGOING`, e.g. beacons of `beacon`) | `monitor`: shown in the monitor as sent, nothing else; `ignore`: not shown; `rx`: handled as received, as up to R37. PoPT's own frames never come back to its socket. | `parm_kernel_outgoing` (`monitor`; no GUI field yet) |
+| L2 | Frames of other programs (`PACKET_OUTGOING`, e.g. beacons of `beacon`) | `monitor`: shown in the monitor as sent, nothing else; `ignore`: not shown; `rx`: handled as received, as up to R37. PoPT's own frames never come back to its socket. | `parm_kernel_outgoing` (`monitor`; GUI field in the port window since U4, `gui/settings/port_settings/link_model.py` `KERNEL_FIELD`, schema `cfg/schema/ax25.py`) |
 | L3 | No KISS on PoPT's side | The kernel speaks KISS to the TNC. TNC probe, auto-KISS and serial lines do not exist for this port type. KISS parameter bytes go out unescaped (`foreign_protocols_kiss.md`, K2). | – |
 | L4 | Frame size | Up to 4096 bytes per packet; before G5 frames were cut. | – |
 
@@ -45,7 +45,6 @@ antwortet. Was andere Programme auf dem Interface senden, zeigt PoPT ab Werk nur
 
 ## 4. Open points
 
-- No GUI field for `parm_kernel_outgoing` yet.
 - Measurement against a real kernel interface not recorded.
 
 ## 5. References

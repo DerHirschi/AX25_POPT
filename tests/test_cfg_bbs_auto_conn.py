@@ -44,21 +44,21 @@ class AutoConn(unittest.TestCase):
         # a version that keeps unknown keys lowers only cfg_schema: the step list stays
         cfg = {M.SCHEMA_KEY: 4, 'bbs_main': {'auto_conn': False}}
         M.migrate_main_cfg(cfg, backup=False)
-        self.assertEqual(cfg[M.STEPS_KEY], [1, 2, 3, 4, 5])
+        self.assertEqual(cfg[M.STEPS_KEY], M.all_steps())
         cfg[M.SCHEMA_KEY] = 4
         M.migrate_main_cfg(cfg, backup=False)
         self.assertIs(cfg['bbs_main']['auto_conn'], False)
         self.assertEqual(cfg[M.SCHEMA_KEY], M.CFG_SCHEMA)
 
     def test_step_list_of_a_newer_version_kept(self):
-        cfg = {M.SCHEMA_KEY: 4, M.STEPS_KEY: [1, 2, 3, 4, 5, 6, 'x', True], 'bbs_main': {'auto_conn': False}}
+        cfg = {M.SCHEMA_KEY: 4, M.STEPS_KEY: [1, 2, 3, 4, 5, 6, 7, 'x', True], 'bbs_main': {'auto_conn': False}}
         M.migrate_main_cfg(cfg, backup=False)
-        self.assertEqual(cfg[M.STEPS_KEY], [1, 2, 3, 4, 5, 6])
+        self.assertEqual(cfg[M.STEPS_KEY], [1, 2, 3, 4, 5, 6, 7])
 
     def test_file_without_list_counts_its_schema(self):
         cfg = {M.SCHEMA_KEY: 5, 'bbs_main': {'auto_conn': False}}  # written by a version before the list
         M.migrate_main_cfg(cfg, backup=False)
-        self.assertEqual(cfg[M.STEPS_KEY], [1, 2, 3, 4, 5])
+        self.assertEqual(cfg[M.STEPS_KEY], M.all_steps())
 
     def test_failed_step_not_listed(self):
         cfg = {M.SCHEMA_KEY: 1, 'dualPort_cfg': {0: 'broken'}}

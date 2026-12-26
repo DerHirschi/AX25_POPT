@@ -1,6 +1,8 @@
 {
  "ALL": [
   "?",
+  "ABLN",
+  "ABTX",
   "ACHAT",
   "ACLEAR",
   "ALIAS",
@@ -167,6 +169,8 @@
   "ACHAT",
   "AMSGS",
   "ACLEAR",
+  "ABLN",
+  "ABTX",
   "PATH",
   "SYS",
   "LOGOUT",
@@ -275,6 +279,8 @@
   "ACHAT",
   "AMSGS",
   "ACLEAR",
+  "ABLN",
+  "ABTX",
   "PATH",
   "SYS",
   "LOGOUT",

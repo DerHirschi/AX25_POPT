@@ -370,7 +370,7 @@ def run_orphan(seed):
     return res
 
 
-def run_cli(kw, seed, cmds=(b'\r', b'H\r', b'?\r', b'P\r', b'V\r')):
+def run_cli(kw, seed, cmds=(b'\r', b'HELP ALL\r', b'?\r', b'P\r', b'V\r')):
     """ A types commands at node B over the circuit; B answers with its real NODE CLI (tests/cli_fake.make_cli,
         the output goes into B's L4 session as the CLI would send it). All output reaches A, in order. The first
         line only gets the C text; H is the long one (about 3.4 kB). """

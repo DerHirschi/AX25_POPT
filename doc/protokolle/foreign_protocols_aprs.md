@@ -5,9 +5,9 @@
 | Status | draft, content DEV-APRS (APRS>DOKU-5), text DEV-Doku |
 | Version | APRS as implemented by PoPT, decoding based on the external library `aprslib` (`requirements.txt`: `aprslib~=0.7.2`); TOCALL `APZPOP` – document 2026-12-22 with code base `feature/aprs-gui` at 5cc4eb3e (VER 2.127.55), merged in R39 (integration/2026-12-21-r39, f9087a03) |
 | Owner | DEV-APRS |
-| Code | `ax25aprs/aprs_dec.py`, `ax25aprs/aprs_is_override.py` (decoding), `ax25aprs/aprs_station.py` (`APRSmain`: APRS-IS client, receive path, sending), `ax25aprs/aprs_sms.py`, `ax25aprs/aprs_msg_store.py` (messages, acks), `ax25aprs/aprs_digi.py` (`APRSDigiPeater`), `ax25aprs/aprs_igate.py` (`APRSiGate`), `ax25aprs/aprs_passcode.py`, `ax25aprs/aprs_telemetry.py`, `ax25aprs/aprs_wx.py`, `ax25aprs/aprs_node_tab.py`, `ax25aprs/aprs_constant.py`, `schedule/tasks/APRSbeaconTask.py`, `cfg/default_config.py`; built-in server: `ax25aprs/aprs_server.py`, `ax25aprs/aprs_srv_filter.py`, `ax25aprs/aprs_srv_sec.py`, `cfg/aprs_srv_cfg.py` |
+| Code | `ax25aprs/aprs_dec.py`, `ax25aprs/aprs_is_override.py` (decoding), `ax25aprs/aprs_station.py` (`APRSmain`: APRS-IS client, receive path, sending), `ax25aprs/aprs_sms.py`, `ax25aprs/aprs_msg_store.py` (messages, acks), `ax25aprs/aprs_digi.py` (`APRSDigiPeater`), `ax25aprs/aprs_igate.py` (`APRSiGate`), `ax25aprs/aprs_passcode.py`, `ax25aprs/aprs_telemetry.py`, `ax25aprs/aprs_wx.py`, `ax25aprs/aprs_node_tab.py`, `ax25aprs/aprs_constant.py`, `ax25aprs/aprs_limits_constant.py` (limits and defaults shared by dialogs and core), `ax25aprs/aprs_userdb_feed.py`, `ax25aprs/aprs_inventory.py` (receive-side feeds, 3.6), `ax25aprs/aprs_msg_route.py`, `ax25aprs/aprs_wire.py`, `schedule/tasks/APRSbeaconTask.py`, `cfg/default_config.py`; built-in server: `ax25aprs/aprs_server.py`, `ax25aprs/aprs_srv_filter.py`, `ax25aprs/aprs_srv_sec.py`, `ax25aprs/aprs_srv_config.py` (`check_config`, `cfg_from_form`; error `bad_allow`), `cfg/aprs_srv_cfg.py` |
 | Layer | AX.25 UI frames on radio/AXIP ports; TCP text lines to an APRS-IS server (client); TCP text lines to local APRS programs (built-in server) |
-| Tests | `tests/test_aprs_send_lock.py`, `tests/test_aprs_fallback_parser.py`, `tests/test_aprs_igate_dupes.py`, `tests/test_aprs_digi_path.py`, `tests/test_aprs_digi_dupes.py`, `tests/test_aprs_msg_store.py`, `tests/test_aprs_msg_dupes.py`, `tests/test_aprs_telemetry.py`, `tests/test_aprs_wx_fix.py`, `tests/test_aprs_wx_retention.py`, `tests/test_aprs_passcode.py`, `tests/test_aprs_reinit.py`, `tests/test_aprs_factory_defaults.py`, `tests/test_aprs_state.py`, `tests/test_aprs_is_login_thread.py`, `tests/test_aprs_is_close.py`; server: `tests/test_aprs_server.py`. Fakes and loopback only, see section 8 |
+| Tests | `tests/test_aprs_send_lock.py`, `tests/test_aprs_fallback_parser.py`, `tests/test_aprs_igate_dupes.py`, `tests/test_aprs_digi_path.py`, `tests/test_aprs_digi_dupes.py`, `tests/test_proto_aprs_digi_dupes.py`, `tests/test_aprs_digi_dest.py`, `tests/test_aprs_igate_mon.py`, `tests/test_aprs_userdb_feed.py`, `tests/test_aprs_inventory.py`, `tests/test_aprs_msg_store.py`, `tests/test_aprs_msg_dupes.py`, `tests/test_aprs_telemetry.py`, `tests/test_aprs_wx_fix.py`, `tests/test_aprs_wx_retention.py`, `tests/test_aprs_passcode.py`, `tests/test_aprs_reinit.py`, `tests/test_aprs_factory_defaults.py`, `tests/test_aprs_state.py`, `tests/test_aprs_is_login_thread.py`, `tests/test_aprs_is_close.py`; server: `tests/test_aprs_server.py`. Fakes and loopback only, see section 8 |
 
 ## Kurzfassung (Deutsch)
 
@@ -48,10 +48,13 @@ repeated here.
   handed to the APRS part (known deviation, not changed).
 - An info field that is not valid UTF-8 is dropped and counted as parser error.
 
-**PoPT fallback parser** (`aprs_is_override.parse`, `_try_toparse_body`): a modified copy of the aprslib
-parser. Differences: `<IGATE,` gives format `igate`; `T#` gives format `telemetry` (raw text in `telemetry_raw`);
-unknown types are kept as `unknown` (body in `body`) instead of dropped; without format, a beacon detection by
-destination address (BEACON, CQ, ID, WX …) applies.
+**PoPT fallback parser** (`aprs_is_override.parse`): not a copy of aprslib, but a wrapper around the imported
+aprslib (since 3735bac80). It calls `aprslib.parse()` and adds only formats aprslib rejects (helpers `_split`,
+`_without_type`, `_capabilities`): `T#` gives format `telemetry` (raw text in `telemetry_raw`); `<…IGATE,…` gives
+format `igate`; another `<` (station capabilities) gives `beacon` to a destination aprslib takes for a beacon
+(BEACON, CQ, ID, WX …), else aprslib's error; another `T…` is read like a body without data type identifier. A
+body without data type identifier (first character not in `APRS_TYPE_IDS`) and without a position becomes
+`unknown` (body without its first character in `body`). Every other body keeps aprslib's result or exception.
 
 On radio, the fallback result counts only for the formats in `APRS_FALLBACK_FORMATS` = (`igate`, `telemetry`).
 Such packets get `popt_fallback = True`. They are shown and stored, but never digipeated and never gated
@@ -361,6 +364,26 @@ digi or IGate decision. Client packets are only shown in PoPT (port `SRV`). A me
 only with server password, never acked (`aprs_sms.srv_msg_rx`). The server does not touch beacons, digi or
 IGate.
 
+### 3.6 Receive-side feeds (user DB, network inventory)
+
+Both feeds are called by `APRSmain` for every received packet (RF and APRS-IS), in the APRS RX path, never in
+the Tk thread. Neither sends a packet.
+
+- **User DB positions** (`aprs_userdb_feed.UserDbPositionFeed.offer`, N161, 110f206ad): writes locator,
+  latitude, longitude and distance of a packet with a valid position into the user DB. Only for valid AX.25
+  calls and only into an existing entry (`get_entry(call, add_new=False)`). Objects and items are left out. At
+  most once per `THROTTLE_S` = 600 s per call; at most `CALLS_MAX` = 50000 calls remembered for the throttle.
+  An empty type is set to `APRS-WX` or `APRS-TELEMETRIE` for weather or telemetry packets.
+- **Network inventory** (`aprs_inventory.AprsInventoryFeed`, R41 S4, cdc06b170): collects sightings for the
+  sources `ARF` (radio) and `AIS` (APRS-IS); the inventory pulls them with `take()`. Nothing is collected without
+  a source switched on (`set_sources`). APRS-IS only with a limiting login filter (`is_filter_limited`), at most
+  `AIS_DAY_MAX` = 10000 new calls per UTC day (config `ais_day_max`, never above it) and `AIS_TICK_MAX` = 2500
+  sightings per take (`core/net_inventory/catalog_const.py`). The station alarm hook is called for radio only.
+
+Helpers without traffic of their own: `aprs_msg_route.py` builds the route of a message (sender, digis, IGate,
+APRS-IS, us; `message_route`, `route_graph`) for display; `aprs_wire.py` renames address keys of packets for the
+S2 facade (`to_wire`, `from_wire`).
+
 ## 4. States
 
 | Part | States | Key / code |
@@ -489,7 +512,7 @@ Part of these is fixed on purpose by `tests/test_aprs_send_lock.py` (R1–R5) an
 | No. | Area | Deviation | Status |
 |---|---|---|---|
 | D1 | digi | destination replaced by `APZPOP` (R1). For Mic-E the destination holds the latitude, so such packets got broken | fixed in R58 (N162, user decision 25.12.): destination and info of foreign frames unchanged, `APZPOP` only on own packets; a frame without a valid destination is not repeated |
-| D2 | digi | duplicate key includes the path, not source/destination/info (R2) | code |
+| D2 | digi | duplicate key was the whole raw packet with its path (R2) | fixed (e12976082, fd81fc6c8): key is port, source, destination and info, path ignored (`APRSDigiPeater.dupe_key`, 3.2 rule 5) |
 | D3 | digi | unused explicit digi is skipped, a later WIDE is served (R3) | code |
 | D4 | digi | no hop limit for WIDEn-N; fill-in mode also serves WIDE2+ by default (R4) | code |
 | D5 | digi | own call as unused path entry counts as loop, no digipeat | code |

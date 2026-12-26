@@ -34,7 +34,12 @@ KIND_ROLE = {
     'bbs_msg_saved': 'operator',   # the snapshots behind it carry calls of senders
     'stats_ready': 'operator',          # names a statistic only; stats.cached itself is operator
     'boxmail_changed': 'operator',      # own call and box call; boxmail.* itself is operator
+    'notify_waiting': 'admin',          # S3.4b: a count only; notify.popup_take itself is admin and local only
 }
+# kinds of KIND_ROLE that never go over the network, whatever the role (the command behind them is local only)
+NET_NEVER = frozenset({
+    'notify_waiting',
+})
 # kinds only for a client the registry issued with origin 'local' (the window in this process), any role:
 # its autosave (KOORDINATION>CORE-62 point 3). Never over the network
 LOCAL_KINDS = frozenset({
@@ -62,4 +67,6 @@ def may_receive(role, kind: str, origin: str = 'net') -> bool:
         rank(role)
         return origin == 'local'
     need = KIND_ROLE.get(kind)
-    return need is not None and rank(role) >= rank(need)
+    if need is None or (kind in NET_NEVER and origin != 'local'):
+        return False
+    return rank(role) >= rank(need)

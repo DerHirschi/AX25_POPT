@@ -200,6 +200,12 @@ def hop_is_node(conn) -> bool:
     return item is not None and item[1] == 'M' and item[4] == udb_meta.value_crc(typ)
 
 
+
+def _takes_digi(link_conn) -> bool:
+    """ the linked connection sits on a real AX.25 port that can join a digi (not an L4 session's _DummyPort) """
+    return callable(getattr(getattr(link_conn, 'own_port', None), 'accept_digi_conn', None))
+
+
 class AX25Conn:
     app_bind = None     # app binding (TNC2 emulator); class default for subclasses without __init__
     comp = None         # ConnComp (online compression); class default for subclasses without __init__
@@ -3805,7 +3811,9 @@ class AX25Conn:
                 if not self.accept_digi_connection():
                     logger.debug(f"Conn {self.uid}: accept_digi_connection: caller's side not joined yet")
                 return
-            if POPT_CFG.get_digi_is_enabled(self.digi_call):
+            # only a real AX.25 link can take a digi; an L4/local link (NET/ROM downlink, _DummyPort) gets
+            # '*** Connected to' (live 26.12.: AttributeError accept_digi_conn on every RX, downlink never up)
+            if _takes_digi(self.LINK_Connection) and POPT_CFG.get_digi_is_enabled(self.digi_call):
                 logger.debug(f"Conn {self.uid}: accept_digi_connection")
                 if self.accept_digi_connection():
                     logger.debug(f"Conn {self.uid}: accept_digi_connection True")
@@ -3826,6 +3834,9 @@ class AX25Conn:
         digi_uid = str(self.LINK_Connection.uid)
         digi_uid = reverse_uid(digi_uid)
         link_conn_port = self.LINK_Connection.own_port
+        if not _takes_digi(self.LINK_Connection):     # fail-closed: no AX.25 port behind the link (L4 session)
+            logger.debug(f'DIGI Conn accept: link of {self.uid} has no AX.25 port')
+            return False
         request = getattr(link_conn_port, 'request_conn_task', None)
         if request is None or link_conn_port is self.own_port:
             return bool(link_conn_port.accept_digi_conn(digi_uid))
@@ -3852,8 +3863,13 @@ class AX25Conn:
     @property
     def call_unproven(self) -> bool:
         """ the remote call is a node's word only (fwd_connect): taken from the answer to a typed alias, or from a
-            'reconnected to' line. CLI rights, user DB type and SYS auto login treat it as unproven (DEV-CLI) """
-        return getattr(self, 'call_by_alias', False) is True or getattr(self, 'call_by_reconnect', False) is True
+            'reconnected to' line, or any call taken from a node's line (call_by_line). CLI rights, user DB type and SYS
+            auto login treat it as unproven (DEV-CLI) """
+        # KOORDINATION 26.12. (RECHTE-96): any call a node's line gave (call_by_line), also an exact typed one - only
+        # the node is proven, who is behind it is its word. call_by_alias stays the hop state (hop_is_node, fwd.hops).
+        # call_by_line holds for the whole connection, also after a 'reconnected to' back to the start hop (fail safe)
+        return (getattr(self, 'call_by_alias', False) is True or getattr(self, 'call_by_reconnect', False) is True
+                or getattr(self, 'call_by_line', False) is True)
 
     def _fwd_rx_gap(self):
         """ link data that did not pass _set_dest_call_fm_data_inp (file transfer, PRP, BBS forward): the line in
@@ -3951,7 +3967,7 @@ class AX25Conn:
             #self._set_packet_param()
             self._reinit_cli()
             # Security SOLL 2 (SECURITY>CORE-32): an unproven call is marked in the logbook
-            book_line = f"{safe_text(tmp_line, 120)} (unbestätigt)" if unproven or reconnect else tmp_line
+            book_line = f"{safe_text(tmp_line, 120)} (unbestätigt)"     # call_by_line: always (CORE>RECHTE-5)
             LOG_BOOK.info(fmt_logbook(int(self.ch_index), self.my_call_str, book_line, self.uid, int(self.port_id)))
             gui = self._popt_handler.get_gui()
             if hasattr(gui, 'add_LivePath_plot') and hasattr(gui, 'on_channel_status_change'):

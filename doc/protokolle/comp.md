@@ -6,9 +6,9 @@
 | Version | behaviour of SP 9.75 and TOP 1.70b – document 2026-12-22, code R42 `feature/comp-security` (spec first in 6afc6045, first code aa560b84) |
 | Kind | foreign-compatible (SP, WinGT, LinKT, MCuT; TOP) |
 | Owner | DEV-FileTransfer |
-| Code | `ax25/ax25_comp/huff_comp.py` (codec), `ax25/ax25_comp/comp_link.py` (switching, state, monitor helpers), `ax25/ax25_comp/conn_comp.py` (one connection), hooks in `ax25/ax25_l3/ax25Connection.py` |
+| Code | `ax25/ax25_comp/huff_comp.py` (codec), `ax25/ax25_comp/comp_link.py` (switching, state, monitor helpers), `ax25/ax25_comp/conn_comp.py` (one connection), hooks in `ax25/ax25_l3/ax25Connection.py`, `cli/cli_commands/cli_cmd_comp.py` (CLI command `COMP [ON [SP|TOP]|OFF]`, CLI right `COMP`), `core/ui_port/comp_port.py` (S2: `conn.comp_state` / `conn.comp_set` for the QSO window menu, every switch audited as `comp`), `cfg/ft_cfg.py` / `cfg/schema/ft.py` (`comp_allow_peer`, `comp_family`) |
 | Layer | contents of AX.25 I frames (PID F0) of a connected link; for NET/ROM the L4 data |
-| Tests | `tests/test_huff_comp.py` (all test vectors), `tests/test_comp_link.py`, `tests/test_conn_comp.py`, `tests/test_comp_conn_hooks.py` (real AX.25 layer 2 simulation), `tests/test_comp_fill.py`, `tests/test_comp_ask_wait.py`, `tests/test_comp_security.py` (Security review R42); DEV-Testwache: `tests/test_proto_comp.py` + `tests/comp_ref.py` (`feature/proto-tests` 99c08886) |
+| Tests | `tests/test_huff_comp.py` (all test vectors), `tests/test_comp_link.py`, `tests/test_conn_comp.py`, `tests/test_comp_conn_hooks.py` (real AX.25 layer 2 simulation), `tests/test_comp_fill.py`, `tests/test_comp_ask_wait.py`, `tests/test_comp_security.py` (Security review R42), `tests/test_ax25_comp_security.py`, `tests/test_comp_sid_conn.py`, `tests/test_comp_ui_port.py`, `tests/test_cli_comp.py`, `tests/test_cli_comp_registered.py`, `tests/test_cli_ident_comp.py`, `tests/test_userdb_comp_peer.py`, `tests/test_gui_qso_comp_menu.py`; DEV-Testwache: `tests/test_proto_funk_comp.py` (radio channel simulator), `tests/test_proto_comp.py` + `tests/comp_ref.py` (`feature/proto-tests` 99c08886) |
 | Source | clean-room description `DEV-FileTransfer/berichte/COMP_REINRAUM.md` (2026-12-22) and the SP 9.75 / TOP 1.70b manuals (`AGENTS/spezifikationen/handbuecher_sp_stop_top/`); no foreign source text |
 
 ## Kurzfassung (Deutsch)
@@ -220,6 +220,13 @@ A link reset (SABM on an established link, or our own after N2) leaves the COMP 
 started control line as they are: PoPT, like Linux, sends the unacknowledged frames again after the UA, so the
 byte stream goes on without a gap. A peer that drops them on a reset would bring TOP out of step; how SP, TOP
 and LinKT behave there is **(open)**, section 11.
+
+Switching on request: the CLI command `COMP` typed by the connected station (`COMP` state, `COMP ON [SP|TOP]`,
+`COMP OFF`; only its own connection) and the sysop's QSO window menu (`conn.comp_set`, `core/ui_port/comp_port.py`) use the same `ConnComp.start` / `ConnComp.stop`.
+Without a name the method is `ft_cfg` `comp_family` (default `sp`, values `sp` / `top`); a peer that switches on
+decides it itself. `COMP ON` typed by the peer forces SP also without an offer in the SID; the menu refuses SP
+while the peer has not offered `//COMP`, and refuses switching on while a pipe, a BBS forward or a file transfer
+runs. Switching off always acts.
 
 The frames from `pack()` go out unchanged; the connection does not cut or join them. A repetition (T1, REJ)
 sends the stored frame again and packs nothing anew. Notices (on, off, PACLEN lowered, errors) go to the QSO

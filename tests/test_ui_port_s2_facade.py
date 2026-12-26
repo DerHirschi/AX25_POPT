@@ -128,9 +128,9 @@ class TestCommandTable(unittest.TestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
         self.ran = []
-        command('t.op', role='operator', args={'n': int, 'f': (float, 1.0), 's': (str, '')})(
+        command('t.op', role='operator', local_only=False, args={'n': int, 'f': (float, 1.0), 's': (str, '')})(
             lambda core, **a: self.ran.append(a))
-        command('t.admin', role='admin')(lambda core: self.ran.append('admin'))
+        command('t.admin', role='admin', local_only=False)(lambda core: self.ran.append('admin'))
         command('t.local', role='viewer', local_only=True)(lambda core: self.ran.append('local'))
         command('t.slow', slow=True)(lambda core: self.ran.append(threading.current_thread().name))
         self.core = fake_core()

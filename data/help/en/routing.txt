@@ -3,7 +3,7 @@
 @syntax ROUTING [STAT]
 @syntax ROUTING CIRCUITS
 @syntax ROUTING LOG [n]
-@syntax ROUTING CHECK | AUTO | DEBUG | FLAP | LOCKS
+@syntax ROUTING CHECK | AUTO | DEBUG | FLAP | LOCKS | AXIP
 @see LINKS, ROUTES, NODES
 ROUTING shows the state of the NET/ROM routing: node, links up, nodes,
 circuits and counters. CIRCUITS lists the L4 circuits, LOG [n] the last
@@ -24,6 +24,8 @@ ROUTING CHECK ON | OFF                   both automatic triggers
 ROUTING CHECK CYCLIC|DEMAND|EFFECT|PASSIVE|HISTORY|VERIFY|BACKOFF ON|OFF
 ROUTING CHECK RECHECK <0..240>          minutes between rechecks
   (0 = automatic: fail window / fail count, at least the minimum gap)
+ROUTING CHECK CYCLICGAP <0..86400>     own gap of the cyclic check in s
+  (0 = minimum gap, as before)
 ROUTING BLOCK <destination> <neighbour>  do not route there over it
 ROUTING UNBLOCK <destination> <neighbour>
 @sub AUTO
@@ -55,14 +57,30 @@ ROUTING FLAP [1..24] lists the nodes that disappeared and came back
 within 10 minutes ("flapping") in the last hours (default 1), with the
 count and the link they are reached over. The counts are also stored
 per hour in data/routing/hours_*.jsonl.
+ROUTING FLAP DAMP lists the damped links (factor, flaps, since, next
+step). Flap damping (off by default): a link that drops and comes back
+3 times in 30 min counts 4 times worse, doubled per further flap, at
+most 16 times; the factor goes down again over time.
+@sysop
+ROUTING FLAP DAMP ON|OFF         switch flap damping on or off
 @sub LOCKS
 ROUTING LOCKS [call] lists every routing lock: export and transit locks
 of the links, blocked ways and ways on probation, each with its source
 (link_cfg, auto, manual, check, probation) and time ("start": it already
 existed when PoPT started). Marks per link and destination: E< gets not
 all nodes, E> its nodes are held back, T transit lock, Rn blocked ways,
-Pn ways on probation.
+Pn ways on probation, Fxn link with flap damping (factor n).
 E> and T are also set by the link switches "Report only the neighbour
 itself" and "Transit only for the neighbour itself". E> holds back only
 what was learned over this link; what PoPT reports to it only E< locks.
 With <call> only the locks that concern this link or destination.
+@sub AXIP
+If two node programs run behind one AXIP address (IP:UDP port), PoPT
+warns and locks automatic links there, with rechecks; fixed links are
+only warned. See the routing window, tab Links and Configuration >
+AXIP address.
+@sysop
+ROUTING UNLOCK <call>|<ip:port> [port]   release a locked link
+ROUTING SHARE                     addresses where several nodes are
+                                  allowed (e.g. bridges)
+ROUTING SHARE ALLOW|DENY <ip:port>  allow or take back

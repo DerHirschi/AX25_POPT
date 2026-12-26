@@ -180,7 +180,8 @@ class TestSteps(unittest.TestCase):
         self.assertEqual(keys, ['wz_ch_bb_station_new', 'wz_ch_bb_kind', 'wz_ch_bb_call', 'wz_ch_bb_sysop',
                                 'wz_ch_bb_regio', 'wz_ch_bb_address', 'wz_ch_bb_ports'])
         notes = [n.text_key for n in run.notes()]
-        self.assertEqual(notes, ['wz_note_bb_radio', 'wz_note_bb_no_partner', 'wz_note_bb_login'])
+        self.assertEqual(notes, ['wz_note_bb_radio', 'wz_note_bb_no_partner', 'wz_note_bb_login',
+                                 'wz_note_bb_mailsrv', 'wz_note_bb_signatures'])         # R66 gap list 3, 4
 
     def test_partners_and_auto_conn(self):
         # forward was off (PMS) with auto_conn on and a partner: the wizard switches auto_conn off and says so

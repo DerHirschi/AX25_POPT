@@ -136,13 +136,13 @@ class TestFwdQueueR46(unittest.TestCase):
         win = BBS_fwd_Q(root_win)
         self.addCleanup(win.destroy)
         win.update()
-        self.assertEqual(list(win._port_vars), [1])
-        self.assertEqual(list(win._bbs_vars), ['MD4BBS'])
-        win._update_port_tab()
-        self.assertEqual(win._port_vars[1]['block_fwd_tasks_var'].get(), 'Block Tasks: 2')
-        gui_vars = win._bbs_vars['MD4BBS']
-        self.assertEqual((gui_vars['bbs_q_var'].get(), gui_vars['bbs_q_done_var'].get(),
-                          gui_vars['bbs_error_c_var'].get(), gui_vars['mail_pn_rx_var'].get()),
+        win.select_tab('routes')
+        win._update_routes()                    # R4: the routes tab chooses port and partner in two switches
+        self.assertEqual((win._port_sel_var.get(), win._bbs_sel_var.get()), ('1', 'MD4BBS'))
+        self.assertEqual(win._route_vars['block_tasks'].get(), 'Block Tasks: 2')
+        gui_vars = win._route_vars
+        self.assertEqual((gui_vars['q'].get(), gui_vars['q_done'].get(),
+                          gui_vars['error_c'].get(), gui_vars['mail_pn_rx'].get()),
                          ('FWD-Q: 1', 'FWD-Q Done: 4', 'Errors: 2', 'Private RX: 4'))
         win._do_timeout_reset()
         win._do_block_reset()

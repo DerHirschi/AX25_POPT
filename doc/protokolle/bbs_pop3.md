@@ -2,17 +2,17 @@
 
 | | |
 |---|---|
-| Status | **draft, specification only – nothing is built** (KOORDINATION>BBS-119, user decision N158). Review by DEV-Security and DEV-Koordination; code only after release. Security chapter after KOORDINATION>BBS-120 (user), answers BBS-121, review SECURITY>KOORDINATION-273 / SECURITY>BBS-54 / BBS-55 (OK) and N160 (BBS-123, BBS-125) worked in |
+| Status | **built in R57** (KOORDINATION>BBS-126, BBS-128; user decision N158, KOORDINATION>BBS-119); NNTP reuses the same servers since R58 (`bbs_nntp.md`). Security chapter after KOORDINATION>BBS-120 (user), answers BBS-121, review SECURITY>KOORDINATION-273 / SECURITY>BBS-54 / BBS-55 (OK) and N160 (BBS-123, BBS-125) worked in. Still planned: what section 7 calls "possible later" |
 | Version | 1 – document 2026-12-25, code base `integration/2026-12-24-r56` (2d0dbd467, VER 2.127.74) |
 | Owner | DEV-BBS |
-| Code (planned) | `bbs/mail_server/pop3_server.py` (`Pop3Server`, socket and session), `bbs/mail_server/pop3_session.py` (`Pop3Session`, state machine without sockets), `bbs/mail_server/maildrop.py` (`Maildrop`, PN mailbox → RFC 5322 text), `bbs/mail_server/mail_auth.py` (mail password, shared by POP3/NNTP/SMTP later), facade `bbs/bbs_ui_port_mailsrv.py` |
+| Code | `bbs/mail_server/pop3_server.py` (`Pop3Server`, listener, limits, STLS, sockets), `bbs/mail_server/pop3_conn.py` (`Pop3Conn`, one connection without a socket: lines, timeouts, recheck), `bbs/mail_server/pop3_session.py` (`Pop3Session`, state machine without sockets), `bbs/mail_server/maildrop.py` (`Maildrop`, PN mailbox → RFC 5322 text), `bbs/mail_server/mail_auth.py` (`MailAuth`, mail password, shared by POP3/NNTP), `bbs/mail_server/mail_security.py` (`MailSecurity`, link to the security system), `bbs/mail_server/mail_tls.py` (certificate and key), `bbs/mail_server/mail_net.py` (addresses, 6.11), `bbs/mail_server/manager.py` (`MailServers`, start/stop by the config), `bbs/mail_server/cfg_apply.py` (checks and saves the settings), facade `bbs/bbs_ui_port_mailsrv.py`, config `cfg/mail_srv_cfg.py`, DB `sql_db/db_bbs_pop3.py`, UserDB fields `UserDB/mail_access.py`, console `cli/cli_frontends/cliBOX.py` |
 | Layer | TCP, RFC 1939 (POP3), RFC 2449 (CAPA), RFC 2595 (STLS), RFC 5322/2045–2047 (message format); not on radio |
-| Tests (planned) | see section 10 |
+| Tests | `tests/test_bbs_pop3_*.py` (db, manager, render, server, session), `tests/test_proto_pop3_*.py` (dele, helpers, integration, limits, login, maildrop, rules_r58, security, states), `tests/test_security_mail_r57.py`, `tests/test_userdb_mail_access.py`, `tests/test_userdb_mail_mask.py`, `tests/test_cfg_transfer_mail_srv.py`; fakes `tests/pop3_fakes.py`, `tests/pop3_spec_fakes.py`; list in section 10 |
 
 ## Kurzfassung (Deutsch)
 
 Der POP3-Server lässt einen Mailclient (Thunderbird, mutt, fetchmail …) die **persönlichen Nachrichten (PN)** eines
-Rufzeichens aus der PoPT-BBS abholen. Bulletins gibt es über POP3 nicht, sie kommen später über NNTP. Der Server ist
+Rufzeichens aus der PoPT-BBS abholen. Bulletins gibt es über POP3 nicht, sie kommen seit R58 über NNTP. Der Server ist
 ab Werk aus und lauscht nach dem Einschalten nur auf 127.0.0.1. Jeder Nutzer braucht ein eigenes **Mail-Passwort**.
 Es ist nicht das BayCom/MD5-Passwort der BBS-Anmeldung und wird nur als Hash gespeichert. Der Server ist ein Dienst
 des Security-Systems wie Telnet: IP-Sperren, Allow-Listen, Regeln, Ereignisse, Hinweise im Security-Fenster, Audit
@@ -427,7 +427,13 @@ before every send and after every receive: sec.allow('pop3', ip) and sec.allow_t
     works (`box_mailpw_not_here`: "Mail-Passwort nur über Konsole/GUI oder Telnet mit TLS, oder beim
     Sysop"). The check uses the kind of the connection (radio, AXIP, NET/ROM, Telnet without TLS), not
     anything the user types.
-  - Input twice, no echo, never logged; min. **8** chars, max 64.
+  - Input twice, no echo, never logged; min. **8** chars, max 64 (`MAIL_PW_MIN`, `MAIL_PW_MAX`).
+  - Rules in `UserDB/mail_access.py` `check_mail_pw_rules`; the error keys: `mail_pw_empty` (no password),
+    `mail_pw_short` (< 8), `mail_pw_long` (> 64), `mail_pw_ctrl` (a control character < 32 or 127),
+    `mail_pw_space` (space at the start or end). `bbs/mail_server/mail_auth.py` `RULE_TEXT` maps them to the
+    console texts `box_mailpw_short` / `box_mailpw_long` / `box_mailpw_bad`.
+  - A second UserDB field `mail_pw_set` keeps the date the password was set (shown as "set" with the date, never
+    the hash); removing the password clears both fields.
 - The password goes only through the facade to the core (command `bbs.mailsrv_set_pw`, admin, local_only,
   not logged, result only ok/error).
 - Logs never contain the password, the PASS line, or the hash. A login log line: time, masked host, call,
@@ -503,6 +509,9 @@ before every send and after every receive: sec.allow('pop3', ip) and sec.allow_t
 - `mail_access` off, `mail_pw` changed or removed: saved **synchronously** (revoke, like the rights of PRIO 67)
   and every running session of that call (all mail servers) ends at once with `-ERR [AUTH] access revoked`
   **without** UPDATE (no DELE takes effect). The audit of 6.8 is written.
+- Backstop: a session in TRANSACTION checks access and password again every **30 s** (`RECHECK_EVERY` in
+  `bbs/mail_server/pop3_conn.py`, `MailAuth.still_allowed`), also when no revocation was reported; on a change it
+  ends the same way. NNTP uses the same value (`nntp_conn.py`).
 - Test: a session in TRANSACTION, the sysop switches `mail_access` off → the next command gets the answer and
   the connection closes, the marked DELE did not happen.
 
@@ -517,8 +526,9 @@ before every send and after every receive: sec.allow('pop3', ip) and sec.allow_t
 - Version 1 as above. No version on the wire (CAPA lists what is there).
 - Possible later: implicit TLS port, `AUTH PLAIN` after STLS, `EXPIRE` from the BBS lifetime. Each one is a
   CAPA line, so old clients keep working.
-- New UserDB fields `mail_access` (bool, default False) and `mail_pw` (str, default ''): added by the UserDB
-  migration of DEV-UserDB; an old DB without them means "no mail access" for everybody.
+- New UserDB fields `mail_access` (bool, default False), `mail_pw` (str, default '') and `mail_pw_set` (str, date,
+  default ''): added by the UserDB migration of DEV-UserDB; an old DB without them means "no mail access" for
+  everybody. All three are local fields (`UserDBmain.LOCAL_ONLY_FIELDS`): never in export, sync or WP.
 
 ## 8. Compatibility with FBB, TNN and BPQ
 
@@ -547,12 +557,21 @@ pop3 = {
   through the facade (`bbs.mailsrv_cfg` query, `bbs.mailsrv_apply` command, admin, local_only); a status
   line "läuft auf 127.0.0.1:10094, 1 Sitzung" from `bbs.mailsrv_state`. No scroll bar, fit test. UserDB
   window: "Mail-Zugang" switch and "Mail-Passwort" (6.9).
-- **Console:** sysop commands `MAILSRV` (show state), `MAILSRV POP3 ON|OFF`, `MAILSRV POP3 PORT <n>`,
-  `MAILSRV POP3 BIND <addr>`, `MAILPW <call>`, `MAILACC <call> ON|OFF`; the same checks as the facade.
+- The tab also has a list "Mail access (POP3 and NNTP)": query `bbs.mailsrv_users` (admin, local_only, slow)
+  gives `[{call, access, pw}]` of every user with mail access or a mail password (`pw` only true/false, never
+  the hash; `MailServers.users`); command `bbs.mailsrv_set_access(call, on)` (admin, local_only, slow) switches
+  the access, result `''` or a text key; off ends the running sessions of the call at once (6.16). The password
+  goes through `bbs.mailsrv_set_pw(call, password)` (6.9).
+- **Console** (`cli/cli_frontends/cliBOX.py`, full command names only, no short form): sysop commands `MAILSRV`
+  (show state), `MAILSRV POP3 ON|OFF`, `MAILSRV POP3 PORT <n>`, `MAILSRV POP3 BIND <addr>`,
+  `MAILACC <call> ON|OFF`; the same checks as the facade. `MAILPW [<call>]` is no sysop command: without a call
+  the user sets the own password (self-service, only on a protected way and after a login, 6.9); with another
+  call it needs the sysop right. The input waits at most 120 s (`MAILPW_WAIT_S`) and never reaches the command
+  log (`log_args='none'`).
 - Changes take effect without a restart: the server stops the listener, keeps the running sessions to their
   end, and listens with the new values (port/bind); `on → off` ends all sessions with `-ERR [SYS/TEMP]`.
 
-## 10. Tests for DEV-Testwache (planned)
+## 10. Tests for DEV-Testwache (built, see the Tests row)
 
 Unit (no socket, `Pop3Session` with a fake maildrop):
 
