@@ -158,6 +158,38 @@ class TakeTest(unittest.TestCase):
             self.assertEqual(len(set(texts)), 11, key)          # every language its own text
 
 
+class UndoHintListTest(TakeTest):
+    """ Security-364 KANN: undo_hint_key only from window.UNDO_HINT_KEYS """
+    def test_unknown_hint_key_not_shown(self):
+        for key in ('ra_s_take_admin', 'cfg_bad', '', None, 123):
+            PAUSE_X = dict(PAUSE, undo_hint_key=key)
+            sug = make_sug('B4|bbs|MD4BBS', PAUSE_X)
+            self.win._update_take(sug)
+            self.assertEqual(self.win._take_hint.cget('text'), '', repr(key))
+            self.assertEqual(self.state(), 'normal')       # the button itself is not affected
+
+    def test_known_hint_key_shown(self):
+        from gui.route_audit.window import UNDO_HINT_KEYS
+        self.assertIn('ra_s_b_undo', UNDO_HINT_KEYS)
+        self.win._update_take(make_sug('B4|bbs|MD4BBS', PAUSE))
+        self.assertEqual(self.win._take_hint.cget('text'), self.tr('ra_s_b_undo'))
+
+    def test_rules_use_only_listed_keys(self):
+        """ every undo_hint_key the route audit rules hand out is in the list (else the hint would vanish) """
+        import re
+        import core.route_audit.rules as rl
+        from gui.route_audit.window import UNDO_HINT_KEYS
+        with open(rl.__file__, encoding='utf-8') as f:
+            keys = set(re.findall(r"'undo_hint_key':\s*'([a-z0-9_]+)'", f.read()))
+        self.assertTrue(keys)
+        self.assertLessEqual(keys, UNDO_HINT_KEYS)
+
+    # the parent's tests run in TakeTest already
+    for _n in [n for n in dir(TakeTest) if n.startswith('test_')]:
+        locals()[_n] = None
+    del _n
+
+
 class RealCanTakeTest(TakeTest):
     """ the real settings_draft.can_take (no stand-in): a partner the BBS config does not know greys the button """
     def setUp(self):

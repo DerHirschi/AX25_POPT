@@ -64,6 +64,9 @@ LOCAL_KPIS = (('dead', 'ra_k_lb_dead'), ('flap', 'ra_k_lb_flap'), ('echo', 'ra_k
 
 
 _TAKE_THROTTLE = Throttle(300)
+# Security-364 KANN: the hint text of a draft only from this list - the key comes with the suggestion over the
+# facade, the window never shows an arbitrary text key of it
+UNDO_HINT_KEYS = frozenset(('ra_s_b_undo',))
 
 
 def _time(ts) -> str:
@@ -548,6 +551,8 @@ class RouteAuditWindow(PoPTToplevel):
         self._take_why = '' if ok or not reason else s(reason)
         apply = self._apply_of(sug)
         hint = apply.get('undo_hint_key') if apply else ''
+        if hint not in UNDO_HINT_KEYS:
+            hint = ''                   # unknown key: no hint rather than a foreign text
         self._take_hint.configure(text=s(hint) if hint else '')
 
     def _take(self):
