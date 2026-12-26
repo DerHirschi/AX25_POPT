@@ -3,7 +3,8 @@ reports the way back as 'Returned to Node ALIAS:CALL' (BPQ/TNN) or a bare 'Recon
 others), without '***' or a node prefix; fwd_connect knew only the prefixed forms. Now these lines are reconnects
 under the rules of WEITER_CONNECT.md 3.3: back to the STORED hop below on the stack (also two hops at once), never to
 a call the link never had; an unknown return text changes nothing; the channel's live path event goes out with the
-hop. Calls and aliases made up (MD<n>xxx); the link starts at MD6NOD (test_ax25_fwd_connect_r42.outgoing_conn)."""
+hop. 'Returned to Node' is the BPQ32 stay case: only after a connect with the stay flag ('C 1 MD3DIG S'); without
+it BPQ ends the whole link when the far side leaves (WEITER_CONNECT 3.3). Calls and aliases made up (MD<n>xxx); the link starts at MD6NOD (test_ax25_fwd_connect_r42.outgoing_conn)."""
 import cli  # noqa: F401  (import order: avoids circular imports)
 import unittest
 
@@ -61,8 +62,9 @@ class TestWayBack(_Base):
         return [f['node'] for k, f in self.events.got if k == 'livepath']
 
     def test_there_and_back(self):
-        """ the live report: connected to MD3DIG, 'q', its good-bye, the node's 'Returned to Node' """
-        self.onward(b'MD3DIG')
+        """ the live report: connected to MD3DIG with the BPQ stay flag, 'q', its good-bye, 'Returned to Node' """
+        self.send(b'C 1 MD3DIG S\r')
+        self.assertTrue(self.rx(b'NOD:MD6NOD} Connected to MD3DIG\r'))
         self.assertEqual(self.conn.to_call_str, 'MD3DIG')
         self.send(b'q\r')
         self.assertFalse(self.rx(b'MD3DGI:MD3DIG} Bis bald\r'))
