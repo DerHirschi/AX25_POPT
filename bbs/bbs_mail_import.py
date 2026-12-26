@@ -1,7 +1,8 @@
+import hashlib
 import logging
 import os
 import time
-from collections import namedtuple
+from collections import OrderedDict, namedtuple
 
 from bbs import bbs_submit as submit
 from bbs.bbs_constant import GET_MSG_STRUC
@@ -13,11 +14,31 @@ from cfg.logger_config import BBS_LOG
 LOG_TAG = "Mail import> "
 
 
-Taken = namedtuple('Taken', 'mails bad_file error failed_file failed')
+Taken = namedtuple('Taken', 'mails bad_file error failed_file failed whole skipped', defaults=(False, 0))
 Taken.__doc__ = """ take_mail_import: mails stored (each with its 'mid'); bad_file: the whole file kept for a
     format error (error: its reason), nothing stored; failed_file: the mails the store refused (failed: how many),
-    the stored ones are not in it - the sysop can put it back as it is """
+    the stored ones are not in it - the sysop can put it back as it is; whole: failed_file could not be written,
+    the whole file is kept under its name (the stored mails are in it too); skipped: mails left out because they
+    were stored already from such a whole file (R66 B12) """
 NOTHING = Taken([], '', '', '', 0)
+
+# R66 B12 (spec 4.3): mails stored from a file that was then kept whole (the '.failed' could not be written) -
+# sha256 of their raw lines. Put back, they are left out instead of stored twice (a mail with a BID is refused
+# by its BID anyway). Kept in memory only: after a restart the PN of that import is the warning.
+_STORED_OF_WHOLE = OrderedDict()
+STORED_OF_WHOLE_MAX = 5000
+
+
+def _raw_key(raw: bytes) -> str:
+    return hashlib.sha256(raw).hexdigest()
+
+
+def _note_stored_of_whole(raws):
+    for raw in raws:
+        _STORED_OF_WHOLE[_raw_key(raw)] = True
+        _STORED_OF_WHOLE.move_to_end(_raw_key(raw))
+    while len(_STORED_OF_WHOLE) > STORED_OF_WHOLE_MAX:
+        _STORED_OF_WHOLE.popitem(last=False)
 
 
 # '.work' files that could be neither removed nor renamed (read-only dir): path -> (size, mtime). Without this
@@ -68,9 +89,14 @@ def take_mail_import(store, import_file: str = '') -> Taken:
     mails, error = _parse(import_data)
     if error:
         return _keep_bad(import_file, work_file, error)
-    stored, failed = [], []
+    stored, failed, stored_raw, skipped = [], [], [], 0
     for mail in mails:
         raw = mail.pop('_raw')
+        if _raw_key(raw) in _STORED_OF_WHOLE:
+            skipped += 1
+            BBS_LOG.warning(LOG_TAG + f"mail to {mail.get('receiver', '')} left out: stored already "
+                                      f"from the file kept whole")
+            continue
         try:
             mid = store(mail)
         except Exception as e:      # noqa: BLE001  the next mails and the file must not be lost for it
@@ -79,12 +105,16 @@ def take_mail_import(store, import_file: str = '') -> Taken:
         if mid:
             mail['mid'] = mid
             stored.append(mail)
+            stored_raw.append(raw)
         else:
             failed.append(raw)
     if failed:
-        return Taken(stored, '', '', _keep_failed(import_file, work_file, failed, len(stored)), len(failed))
+        kept, whole = _keep_failed(import_file, work_file, failed, len(stored))
+        if whole:
+            _note_stored_of_whole(stored_raw)
+        return Taken(stored, '', '', kept, len(failed), whole, skipped)
     _remove(work_file, import_file)
-    return Taken(stored, '', '', '', 0)
+    return Taken(stored, '', '', '', 0, False, skipped)
 
 
 def _remove(work_file, import_file):
@@ -108,9 +138,10 @@ def _keep_bad(import_file, work_file, error) -> Taken:
     return Taken([], bad_file, error, '', 0)
 
 
-def _keep_failed(import_file, work_file, failed: list, n_stored: int) -> str:
+def _keep_failed(import_file, work_file, failed: list, n_stored: int) -> tuple:
     """ the refused mails into '.failed-<time>' (the stored ones not: put back, nothing comes twice); can it not
-        be written, the whole file is kept under that name (the stored mails would come twice: the PN says so) """
+        be written, the whole file is kept under that name (the stored mails would come twice: the PN says so).
+        -> (file kept, whole) """
     failed_file = import_file + time.strftime('.failed-%Y%m%d-%H%M%S')
     try:
         with open(failed_file, 'xb') as out:
@@ -121,11 +152,11 @@ def _keep_failed(import_file, work_file, failed: list, n_stored: int) -> str:
             os.replace(work_file, failed_file)
         except OSError as e2:
             _mark_stuck(work_file, f"{len(failed)} mail(s) not stored, can't keep them: {e2!r}")
-            return work_file
-        return failed_file
+            return work_file, True
+        return failed_file, True
     BBS_LOG.error(LOG_TAG + f"{len(failed)} mail(s) not stored ({n_stored} stored), kept: {failed_file}")
     _remove(work_file, import_file)
-    return failed_file
+    return failed_file, False
 
 
 def _bad_call(call: str) -> bool:

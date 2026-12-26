@@ -1966,12 +1966,23 @@ class BBS:
         # BBS hunt R65: a mail the DB refused (mid 0) is never queued; it stays in the '.failed' file
         not_queued = [mail['mid'] for mail in taken.mails
                       if not self.add_local_msg_to_fwd_by_id(mid=mail['mid'], bid=mail.get('bid', ''))]
-        if taken.failed_file or not_queued:
+        if taken.failed_file or not_queued or taken.skipped:
             text = "*** Mail import: not every mail went out ***\r"
-            if taken.failed_file:
+            if taken.failed_file and taken.whole:
+                # R66 B12 (spec 4.3): the '.failed' could not be written, the whole file is kept - the stored mails
+                # are in it too; put back, they are left out (BID, or as stored from this file while PoPT runs)
+                text += (f"{taken.failed} mail(s) not stored; the WHOLE file is kept: {taken.failed_file}\r"
+                         f"{len(taken.mails)} mail(s) of it are stored already, remove them before you put it "
+                         f"back:\r")
+                text += ''.join(f"Stored: MID {mail['mid']} {mail.get('receiver', '')} "
+                                f"'{str(mail.get('subject', ''))[:30]}'\r" for mail in taken.mails)
+                text += ''.join(f"Refused: {why}\r" for why in refused)
+            elif taken.failed_file:
                 text += (f"{taken.failed} mail(s) not stored, kept: {taken.failed_file}\r"
                          f"{len(taken.mails)} other mail(s) stored; put the file back to import the rest.\r")
                 text += ''.join(f"Refused: {why}\r" for why in refused)
+            if taken.skipped:
+                text += f"{taken.skipped} mail(s) left out: stored already from a file kept whole.\r"
             if not_queued:
                 text += f"Stored, but not queued (in the drafts): MID {', '.join(str(mid) for mid in not_queued)}\r"
             self.send_sysop_msg('IMPORT ERROR', text)
