@@ -30,6 +30,8 @@ from gui.guiMain.ui_query_cache import QueryCache
 POLL_S = 0.1            # open requests asked again at most this often (a cache read in the core)
 PENDING_MAX_S = 60.0    # a request still pending after this long is given up (callback(None), as a failed refresh)
 EVENT_FALLBACK_S = 1.0  # PRIO 98: once stats_ready came, open requests are asked again only this often without it
+ASYNC_MAX = 16          # PRIO 98: stats.cached on their way at a time; the rest waits here, not in the Tk thread
+                        # (the client allows MAX_OPEN_ASYNC['local'] = 32 for the whole window, a big view needs more)
 
 
 def _obj(cls, raw):
@@ -191,6 +193,8 @@ class FacadeHub:
         for key, (kind, provider, args, callbacks, since) in list(self._open.items()):
             if key in self._flight:
                 continue                    # its answer is on the way
+            if self._owner is not None and len(self._flight) >= ASYNC_MAX:
+                continue                    # no place: the next round
             if self._owner is not None and self._send(key, kind, provider, args):
                 continue
             answer = self._ask('stats.cached', None, kind=kind, provider=provider, args=args)
@@ -232,6 +236,9 @@ class FacadeHub:
             entry[3].append(callback)
             return key in self._flight or self._send(key, *entry[:3])
         self._open[key] = [kind, key[1], args, [callback], self._clock()]
+        if len(self._flight) >= ASYNC_MAX:
+            self._next = min(self._next, self._clock() + POLL_S)
+            return True                 # queued: poll() sends it when an answer frees a place
         if self._send(key, kind, key[1], args):
             return True
         self._open.pop(key, None)       # the old way: cached() asks and waits
@@ -247,6 +254,8 @@ class FacadeHub:
     def _answered(self, key, ok, answer):
         """ collector round (Tk thread): a value while pending goes to the callbacks once, the final one ends it """
         self._flight.pop(key, None)
+        if len(self._open) > len(self._flight) + 1:
+            self._next = 0.0            # a place is free: the queued ones go at the next poll
         entry = self._open.get(key)
         if entry is None:
             return                      # closed meanwhile

@@ -127,6 +127,24 @@ class TestCachedAsync(unittest.TestCase):
         self.client.answer(0, {'n': 4})
         self.assertEqual(self.got, [])
 
+    def test_big_view_waits_here_not_in_the_tk_thread(self):
+        """ more requests than the client's open places (smoke: 'too many open queries', then 12 waits): at most
+        ASYNC_MAX on their way, the rest is sent by poll() once answers free places """
+        n = fh.ASYNC_MAX + 5
+        for i in range(n):
+            self.assertIsNone(self.ask(port=i))
+        self.assertEqual(len(self.client.sent), fh.ASYNC_MAX)
+        self.assertEqual(self.client.waited, [])
+        for i in range(5):
+            self.client.answer(i, {'n': i})
+        self.hub.poll()
+        self.assertEqual(len(self.client.sent), n)
+        for i in range(5, n):
+            self.client.answer(i, {'n': i})
+        self.assertEqual(len(self.got), n)
+        self.assertEqual(self.client.waited, [])
+        self.assertFalse(self.hub.has_open())
+
     def test_without_query_async_the_old_way(self):
         self.client.async_ok = False
         self.assertEqual(self.ask(), {'n': 1})
