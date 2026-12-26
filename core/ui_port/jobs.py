@@ -109,6 +109,21 @@ class JobRunner:
             self._wakes['net' if net else 'local'].set()
         return job_id
 
+    def discard(self, name: str) -> bool:
+        """ a waiting job taken out before it ran (its caller gave up: a query past JOB_WAIT_S). True if it was
+        still waiting; it then counts nowhere any more, also not in the shared net queue (KOORDINATION>CORE-112) """
+        name = str(name)
+        with self._lock:
+            if name not in self._names:
+                return False
+            for q in (self._fast_net, self._fast, self._slow_net, self._slow):
+                for job in q:
+                    if job[0] == name:
+                        q.remove(job)
+                        self._names.discard(name)
+                        return True
+        return False
+
     def waiting(self) -> int:
         return len(self._fast) + len(self._slow) + len(self._fast_net) + len(self._slow_net)
 

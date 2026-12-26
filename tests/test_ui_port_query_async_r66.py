@@ -395,6 +395,20 @@ class TestServerLimits(unittest.TestCase):
                 self.assertEqual(rec.open_queries, 0)
         self.core.ui_jobs.run_fast()                                 # the core reaches them: dropped, not counted
         self.assertEqual(rec.open_queries, 0)
+        self.assertEqual(self.core.ui_jobs.waiting(), 0)
+
+    def test_timed_out_job_leaves_the_queue(self):
+        """ KOORDINATION>CORE-112: a query that gave up is out of the (shared net) job queue at once """
+        from unittest import mock
+        from core.ui_port import queries
+        from core.ui_port.queries import QueryTimeout
+        net = NetSession(self.core, 'viewer', account='MD2ABC')
+        self.addCleanup(net.close)
+        with mock.patch.object(queries, 'JOB_WAIT_S', 0.01):
+            for _ in range(30):                     # more than NET_JOBS_MAX: never 'queue full'
+                with self.assertRaises(QueryTimeout):
+                    net.query(FAST)
+                self.assertEqual(self.core.ui_jobs.waiting(), 0)
 
     def test_net_limit_per_account_over_logouts(self):
         from core.ui_port.clients import registry

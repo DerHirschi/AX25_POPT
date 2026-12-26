@@ -324,13 +324,17 @@ def run_query(core, origin: str, role: str, name: str, args=None, client: str = 
             free()
             done.set()
     job.on_drop = free
-    job_id = jobs.submit(f'{rec.id}:?{name}:{id(done)}', job, notify=False, lane=origin)
+    label = f'{rec.id}:?{name}:{id(done)}'
+    job_id = jobs.submit(label, job, notify=False, lane=origin)
     if not job_id:
         free()
         raise QueryRefused(f'{name}: not queued (queue full or shutdown)')
     if not done.wait(JOB_WAIT_S):
         box['expired'] = True
         free()
+        # CORE-112: out of the queue too - else one account fills the shared net queue with jobs nobody waits for
+        # and locks the other accounts out (429); a job already running ends by itself and is not counted
+        jobs.discard(label)
         raise QueryTimeout(f'{name}: no answer from the core within {JOB_WAIT_S} s')
     if 'error' in box:
         raise box['error']
