@@ -384,7 +384,9 @@ client.poll()                                                   # done(ok, error
 - `done(ok, error, result)` runs only inside `poll()` (the Tk thread), exactly once per ticket unless cancelled:
   - the command ran: `done(True, '', result)` (`result` only for `command(result=True)`, else None);
   - it failed (`JobFailed`): `done(False, text, None)`, over the net the general `NET_ERROR` text (§7);
-  - refused after sending (an error answer of §7, e.g. rate or a full job queue): `done(False, short text, None)`;
+  - refused after sending (an error answer of §7, e.g. rate or a full job queue): `done(False, short text, None)`,
+    the short text is the error class of §7 with its `msg` through `safe_text`, never a raw server answer
+    (SECURITY>CORE-63);
   - **connection lost, `resync`, logout or `close()` before its end: `done(False, call_book.RESULT_UNKNOWN,
     None)`** - the third result of §5.2a (`call_book.is_unknown(error)`); the caller reloads, the client never sends
     it again.
@@ -569,6 +571,10 @@ class back (`wire.error_from_wire`), an unknown class becomes `RuntimeError`.
 - **O8** (DEV-GUI) after `snapshot_changed` the GUI reads the snapshot again; over the net in the background (fetch
   on the event, never in the Tk thread) or the value of small snapshots comes in the bundle itself. GUI side in
   S3.4b. Never values of large snapshots in the bundle, so the size limits hold (Security).
+- **O9** step-up (SKIZZE_FERN_ADMIN_TRANSPORT §5, F4/F5, SECURITY>CORE-63): once a command can ask for the
+  password again, that comes as an error class of its own (e.g. `StepUpRequired`) in `done(False, ...)`; the client
+  asks the user and sends the command again only then, as a new command - never on its own, never with a kept
+  password; `RESULT_UNKNOWN` (§5.2a) is not touched by it. A sentence in §5.2b when step-up is in the spec.
 - **O6** which commands a GUI sends more than once a second (GUI sketch §5 point 2), so the job-name rule does not
   refuse them over the net. Measured in S3.3: `notify.popup_take` (259 times in the smoke test, refused once
   locally), `sound.speak` (queued by the GUI since R65), `chan.bell_ack`; DEV-GUI queues `notify.popup_take` like
