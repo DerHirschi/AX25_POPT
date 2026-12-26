@@ -150,6 +150,7 @@ class SetupCenter:
             self.win.title(self._t('wz_sc_title'))
             self._center()
             self.win.protocol('WM_DELETE_WINDOW', self.close)
+            self.win.bind('<Destroy>', self._destroyed, add='+')
             self.win.bind('<Escape>', lambda e: self.close())
             self.win.bind('<FocusIn>', self._focus_in)
             try:
@@ -377,6 +378,13 @@ class SetupCenter:
     def _focus_in(self, event):
         if event.widget is self.win:
             self.refresh()
+
+    def _destroyed(self, event):
+        """ PRIO 98 (DEV-GUI d70e31db4 pattern): the Toplevel destroyed another way (a helper destroying raw
+        Toplevels, the main window going) - close() as well, else _OPEN kept a dead window and the next open
+        ended in a TclError """
+        if event.widget is self.win and not self._closed:
+            self.close()
 
     def close(self):
         if self._closed:

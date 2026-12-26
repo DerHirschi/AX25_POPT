@@ -60,6 +60,7 @@ class ModulesWindow:
         self.win = tk.Toplevel(master)
         self.win.title(self._t('mod_win_title'))
         self.win.protocol('WM_DELETE_WINDOW', self.close)
+        self.win.bind('<Destroy>', self._destroyed, add='+')
         self.win.bind('<Escape>', lambda _e: self.close())
         self.profile_var = tk.StringVar(master=self.win, value=self.model.profile)
         self.tick_vars = {}
@@ -187,6 +188,13 @@ class ModulesWindow:
             logger.error(f'Modules: apply failed: {ex!r}', exc_info=True)
             return
         self.close()
+
+    def _destroyed(self, event):
+        """ PRIO 98 (DEV-GUI d70e31db4 pattern): the Toplevel destroyed another way (a helper destroying raw
+        Toplevels, the main window going) - close() as well, else _OPEN kept a dead window and the next open
+        ended in a TclError """
+        if event.widget is self.win and not self._closed:
+            self.close()
 
     def close(self):
         if self._closed:
