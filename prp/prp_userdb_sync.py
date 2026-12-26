@@ -138,6 +138,10 @@ class PRPUserDBSync:
         our own running fetch (hub waits for it), and an unasked DATA only from a
         partner with a key (the signature decides). An unasked offer without a key needs the peer's login here
         (SECURITY>PRP-56 SOLL 1): remote login_ok is the peer's word and proves nobody's identity. Error -> no. """
+        if not self._linked:
+            # a second PRP link to the partner (SECURITY>PRP-59 KANN 3a): our fetch runs on the first link,
+            # so no answer path here, only the peer's login on this link counts (sysop_ok)
+            return False
         hub = self._hub()
         try:
             if hub.link_state(self._linked).get('state') in ('requested', 'receiving'):

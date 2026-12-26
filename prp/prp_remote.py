@@ -564,7 +564,13 @@ class PRPremote:
             return False
         # R66 bug hunt: our login there (remote login_ok), not the peer's login here (own login_ok): a peer
         # that logged in here first must not keep us from logging in there
-        if self._state_manager.get_remote('login_ok'):
+        try:
+            logged_in = self._state_manager.get_remote('login_ok')
+        except Exception as ex:     # fail closed (SECURITY>PRP-59 KANN): unknown state = no auto login, quietly
+            log_throttled(logger, logging.ERROR, ('prp_auto_login_state', getattr(self, '_uid', '-')),
+                          f"PRP Auth: login state unreadable, no auto login: {ex!r}")
+            return False
+        if logged_in:
             return False
         if not self._rights.get_prp_auto_login(self._to_call_str):
             return False
