@@ -77,6 +77,13 @@ def owner_of(win):
     return win
 
 
+def remote(win) -> bool:
+    """ PRIO 98: the window's client is not the local one - files, devices and programs of its settings are those of
+    the core's computer, not of this one """
+    client = ui_access.client_of(owner_of(win))
+    return client is not None and getattr(client, 'origin', 'local') != 'local'
+
+
 def connected(win) -> bool:
     """ a client to the core is there (False: tests and windows without the main window) """
     owner = owner_of(win)

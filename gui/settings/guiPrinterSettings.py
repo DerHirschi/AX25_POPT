@@ -16,6 +16,7 @@ from gui.gui_classes.guiCL_tooltip import Tooltip
 from gui.settings import printer_model as pm
 from gui.settings.port_settings.common import STATE_SYMBOL, show_state
 from gui.settings.settings_base import SettingsTab
+from gui.settings import remote_fields
 
 WRAP = 560
 ERROR_LINES = 3             # errors shown at once below the tabs (the page must not grow, B-0400)
@@ -144,6 +145,8 @@ class PrinterSettings(SettingsTab):
                     widget.grid_remove()
 
     def _browse(self, key):
+        if remote_fields.refuse_picker(self):     # PRIO 98: over the net a path of the core's computer
+            return
         try:
             path = filedialog.asksaveasfilename(parent=self, confirmoverwrite=False)
         except tk.TclError:

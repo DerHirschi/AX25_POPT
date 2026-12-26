@@ -21,6 +21,7 @@ from gui.settings import web_apply
 from gui.settings import web_model as wm
 from gui.settings.port_settings.common import show_state
 from gui.settings.settings_base import SettingsTab
+from gui.settings import remote_fields
 
 ENTRY_WIDTH = {'host': 22, 'path': 28, 'list': 28, 'int': 8, 'float': 8, 'str': 22}
 WRAP = 480                       # px: room for 10 % wider fonts at 1280x720 (user 22.12.)
@@ -234,6 +235,8 @@ class WebSettings(SettingsTab):
             return False
 
     def _browse(self, area, key):
+        if remote_fields.refuse_picker(self):     # PRIO 98: over the net a path of the core's computer
+            return
         try:
             path = filedialog.askopenfilename(parent=self, filetypes=[('PEM', '*.pem *.crt *.key'), ('*', '*')])
         except tk.TclError:
