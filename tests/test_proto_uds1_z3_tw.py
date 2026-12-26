@@ -6,8 +6,8 @@ dictionary DICTS[3] followed by DICTS[1]. Independent tests of DEV-Testwache fro
   - without being allowed (old partner below PRP_VER_UDS1_Z3, the file of case (b)) the sender never uses z=3;
   - allowed: per part the shortest of raw/z=1/z=2/z=3, the byte budget per part (prp_wire_len <= MAX_PART) kept;
   - "nothing new" and one field stay raw.
-skipUnless built (DICTS[3]). Switch names from spec 2.4 (USERDB>TESTWACHE-12): uds1.encode/encode_parts(z3=True),
-SyncHub.set_link(..., z3=True), tests/uds1_hub_link.wire(z3=(a, b)). Names generic, calls MD<n>xxx.
+skipUnless built (DICTS[3]). Switch names from spec 2.4 (USERDB>TESTWACHE-12): uds1.encode/encode_parts(z3=True, key=KEYB0),
+SyncHub.set_link(..., z3=True, key=KEYB0), tests/uds1_hub_link.wire(z3=(a, b)). Names generic, calls MD<n>xxx.
 """
 import inspect
 import unittest
@@ -33,11 +33,21 @@ def recs(n, fields=2):
     return out
 
 
-def z3_message(records, zdict):
+KEYB0 = bytes.fromhex('c0ffee00' * 8)
+
+
+def z3_message(records, zdict, key=KEYB0, sig_dict=None):
+    """ a z=3 DATA message packed with zdict; signed as a sender whose dictionary 3 is sig_dict (spec 2.4 V2':
+        s = HMAC(key, header + LF + SHA256(DICTS[3]) + body)); key None: unsigned """
+    import hashlib
     raw = uds1.encode('DATA', 'MD1AAA', TS, {}, records, compress=False)
     head, body = raw.split(b'\n', 1)
     c = zlib.compressobj(9, zlib.DEFLATED, -15, 9, zlib.Z_DEFAULT_STRATEGY, zdict)
-    return head + b' z=3\n' + c.compress(body) + c.flush()
+    head, body = head + b' z=3', c.compress(body) + c.flush()
+    if key is None:
+        return head + b'\n' + body
+    extra = hashlib.sha256(uds1.DICTS[3] if sig_dict is None else sig_dict).digest()
+    return head + b' s=' + uds1.sign(key, head + b'\n' + extra + body).encode() + b'\n' + body
 
 
 def method(wire):
@@ -59,29 +69,48 @@ class Receiver(unittest.TestCase):
 
     def test_takes_z3_without_handshake(self):
         rs = recs(20)
-        m = uds1.decode(z3_message(rs, uds1.ZMETHODS['3']))
+        m = uds1.decode(z3_message(rs, uds1.ZMETHODS['3']), key=KEYB0)
         self.assertEqual([r.call for r in m.records], [r.call for r in rs])
         self.assertEqual(m.records[0].fields[0].value, rs[0].fields[0].value)
         self.assertEqual(m.skipped, 0)
 
     def test_foreign_or_broken_dictionary_refused(self):
-        """ the spec: a broken or foreign dictionary is refused. Allowed: UDSError, or exactly the sent records
-            (a body that used no dictionary piece). Not allowed: other values taken without an error """
+        """ V2': a sender with another dictionary 3 signs with its hash - refused before inflate: dictionary """
         rs = recs(20)
-        want = sorted((r.call, tuple((f.key, f.value) for f in r.fields))
-                      for r in uds1.decode(uds1.encode('DATA', 'MD1AAA', TS, {}, rs)).records)
-        for name, zd in (('dict1 only', uds1.DICTS[1]), ('dict3 without dict1', uds1.ZMETHODS['3'][:-len(uds1.DICTS[1])]),
-                         ('foreign', b'Xaver\tYvonne\tZell' * 20)):
+        other = b'Xaver\tYvonne\tZell' * 20
+        for name, zd in (('other dict3', other), ('dict1 as dict3', uds1.DICTS[1]),
+                         ('own data, other hash', uds1.ZMETHODS['3'])):
             with self.subTest(name):
-                try:
-                    m = uds1.decode(z3_message(rs, zd))
-                except UDSError:
-                    continue
-                got = sorted((r.call, tuple((f.key, f.value) for f in r.fields)) for r in m.records)
-                self.assertEqual(got, want, f'{name}: wrong values taken without an error ({m.skipped} skipped)')
+                with self.assertRaises(UDSError) as cm:
+                    uds1.decode(z3_message(rs, zd, sig_dict=other if name != 'dict1 as dict3' else uds1.DICTS[1]),
+                                key=KEYB0)
+                self.assertEqual(cm.exception.reason, 'dictionary')
+
+    def test_refused_before_inflate(self):
+        from unittest import mock
+        with mock.patch.object(uds1.zlib, 'decompressobj', side_effect=AssertionError('inflated')):
+            with self.assertRaises(UDSError):
+                uds1.decode(z3_message(recs(5), uds1.ZMETHODS['3'], sig_dict=b'other'), key=KEYB0)
+
+    def test_unsigned_z3_refused(self):
+        for key in (None, KEYB0):
+            with self.subTest(receiver_key=bool(key)):
+                with self.assertRaises(UDSError) as cm:
+                    uds1.decode(z3_message(recs(5), uds1.ZMETHODS['3'], key=None), key=key)
+                self.assertEqual(cm.exception.reason, 'signature')
+
+    def test_z1_with_z3_written_in_refused(self):
+        w = uds1.encode('DATA', 'MD1AAA', TS, {}, recs(20), key=KEYB0)
+        self.assertEqual(method(w), '1')
+        with self.assertRaises(UDSError):
+            uds1.decode(w.replace(b' z=1', b' z=3', 1), key=KEYB0)
+
+    def test_dictionaries_pinned(self):
+        import hashlib
+        self.assertEqual(hashlib.sha256(uds1.DICTS[3]).digest(), uds1.Z3_SIGN_EXTRA)
 
     def test_unknown_method_still_dictionary(self):
-        wire = z3_message(recs(5), uds1.ZMETHODS['3']).replace(b' z=3\n', b' z=4\n')
+        wire = z3_message(recs(5), uds1.ZMETHODS['3'], key=None).replace(b' z=3\n', b' z=4\n')
         with self.assertRaises(UDSError) as cm:
             uds1.decode(wire)
         self.assertEqual(cm.exception.reason, 'dictionary')
@@ -108,23 +137,50 @@ class SenderAllowed(unittest.TestCase):
         for n in (1, 10, 50):
             with self.subTest(n=n):
                 rs = recs(n)
-                got = uds1.encode('DATA', 'MD1AAA', TS, {}, rs, z3=True)
-                old = uds1.encode('DATA', 'MD1AAA', TS, {}, rs)
+                got = uds1.encode('DATA', 'MD1AAA', TS, {}, rs, z3=True, key=KEYB0)
+                old = uds1.encode('DATA', 'MD1AAA', TS, {}, rs, key=KEYB0)
                 self.assertLessEqual(len(got), len(old))
-                self.assertEqual(uds1.decode(got).records, uds1.decode(old).records)
+                self.assertEqual(uds1.decode(got, key=KEYB0).records, uds1.decode(old, key=KEYB0).records)
 
-    def test_one_field_and_nothing_new_raw(self):
-        one = uds1.encode('DATA', 'MD1AAA', TS, {}, recs(1, fields=1), z3=True)
-        self.assertEqual(method(one), '')
-        self.assertEqual(method(uds1.encode('DATA', 'MD1AAA', TS, {}, [], z3=True)), '')
+    def test_shortest_form_wins_also_one_field(self):
+        """ KOORDINATION 26.12.: no rule for one field - the shortest of raw, z=1, z=2, z=3 wins """
+        import hashlib
+        for rs in (recs(1, fields=1), recs(1), recs(3), recs(30)):
+            with self.subTest(n=len(rs)):
+                got = uds1.encode('DATA', 'MD1AAA', TS, {}, rs, z3=True, key=KEYB0)
+                raw = uds1.encode('DATA', 'MD1AAA', TS, {}, rs, compress=False)
+                body = raw.split(b'\n', 1)[1]
+                lens = {'': len(body)}
+                for zid, zd in uds1.ZMETHODS.items():
+                    c = zlib.compressobj(9, zlib.DEFLATED, -15, 9, zlib.Z_DEFAULT_STRATEGY, zd) if zd else \
+                        zlib.compressobj(9, zlib.DEFLATED, -15, 9)
+                    lens[zid] = len(c.compress(body) + c.flush()) + 3 + len(zid)
+                best = min(lens.values())
+                self.assertEqual(lens[method(got)], best, lens)
+
+    def test_nothing_new_raw_and_no_key_no_z3(self):
+        self.assertEqual(method(uds1.encode('DATA', 'MD1AAA', TS, {}, [], z3=True, key=KEYB0)), '')
+        self.assertNotEqual(method(uds1.encode('DATA', 'MD1AAA', TS, {}, recs(50), z3=True)), '3',
+                            'z=3 signed only: no key, no z=3')
 
     def test_budget_per_part_kept(self):
-        parts = uds1.encode_parts('DATA', 'MD1AAA', TS, {}, recs(500), z3=True)
+        parts = uds1.encode_parts('DATA', 'MD1AAA', TS, {}, recs(500), z3=True, key=KEYB0)
         self.assertTrue(any(method(p) == '3' for p in parts), 'z=3 never chosen for name data')
         for p in parts:
             self.assertLessEqual(uds1.prp_wire_len(p), uds1.MAX_PART)
-        got = [r for p in parts for r in uds1.decode(p).records]
+        got = [r for p in parts for r in uds1.decode(p, key=KEYB0).records]
         self.assertEqual(len(got), 500)
+
+
+def z3_bad_from_b(records):
+    """ a z=3 DATA from MD2BBB signed with the right key but another dictionary 3 (or a forged frame) """
+    import hashlib
+    raw = uds1.encode('DATA', 'MD2BBB', TS, {}, records, compress=False)
+    head, body = raw.split(b'\n', 1)
+    c = zlib.compressobj(9, zlib.DEFLATED, -15, 9, zlib.Z_DEFAULT_STRATEGY, uds1.ZMETHODS['3'])
+    head, body = head + b' z=3', c.compress(body) + c.flush()
+    sig = uds1.sign(KEYB0, head + b'\n' + hashlib.sha256(b'another').digest() + body)
+    return head + b' s=' + sig.encode() + b'\n' + body
 
 
 HUB_API = BUILT and 'z3' in inspect.signature(__import__('UserDB.sync.session', fromlist=['x']).SyncHub.set_link).parameters
@@ -197,6 +253,43 @@ class Session(unittest.TestCase):
         self.b.hub.on_payload('MD1AAA', nak, True)
         self.assertEqual(self.z3_off_audits(self.b), [])
         self.assertIn('3', self.full())
+
+    def test_bad_z3_frames_one_nak_a_link_and_10_min(self):
+        from unittest import mock
+        self.wire((False, True))
+        mono = [5000.0]
+        p = mock.patch.object(self.a.hub, '_mono', lambda: mono[0])
+        p.start()
+        self.addCleanup(p.stop)
+        bad = z3_bad_from_b(recs(5))
+
+        def naks():
+            out = []
+            for d in self.a.out:
+                try:
+                    m = uds1.decode(d, key=KEYB)
+                except UDSError:
+                    continue
+                if m.kind == 'NAK' and m.params.get('why') == 'dictionary':
+                    out.append(m)
+            return out
+        with self.assertLogs(level='WARNING') as cm:
+            for _ in range(5):
+                self.a.hub.on_payload('MD2BBB', bad, True)
+        self.assertEqual(len(naks()), 1, 'at most one NAK dictionary a link and 600 s')
+        self.assertEqual(len([x for x in cm.output if 'z=3 refused' in x]), 1)
+        mono[0] += 601
+        self.a.hub.on_payload('MD2BBB', bad, True)
+        self.assertEqual(len(naks()), 2)
+
+    def test_z3_off_one_warning_no_body(self):
+        self.wire((False, True))
+        nak = uds1.encode('NAK', 'MD1AAA', int(self.clock()), {'why': 'dictionary'}, key=KEYB)
+        with self.assertLogs(level='WARNING') as cm:
+            self.b.hub.on_payload('MD1AAA', nak, True)
+            self.b.hub.on_payload('MD1AAA', uds1.encode('NAK', 'MD1AAA', int(self.clock()) + 1,
+                                                       {'why': 'dictionary'}, key=KEYB), True)
+        self.assertEqual(len([x for x in cm.output if 'z=3 off' in x]), 1, cm.output)
 
     def test_budget_on_the_line(self):
         self.wire((False, True))
