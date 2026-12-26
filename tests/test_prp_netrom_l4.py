@@ -13,6 +13,9 @@ from prp.prp_const import PRP_VER_ADM_SIG
 from cli.cliStationIdent import get_station_id_obj
 
 
+PRP_GEHEIM_SHA256 = __import__('hashlib').sha256(b'geheim').hexdigest()     # N169 (prp_pw_sha256)
+
+
 def _cli(_sess):
     c = mock.Mock()
     c.call_unproven = lambda: False         # the call is proven (a Mock answer counts as unproven: auto login)
@@ -36,7 +39,7 @@ def _pair():
     eng = _Engine()
     # N54: PRP admin only for the level 'admin' (no automatic grant with the PRP login any more)
     entry = lambda c, add_new=True: mock.MagicMock(Encoding='UTF-8', Language=0, blocked=False, rights='admin',
-                                                                   auth_password='geheim', prp_auto_login=True)  # noqa: E731
+                                                                   auth_password='geheim', prp_pw_sha256=PRP_GEHEIM_SHA256, prp_auto_login=True)  # noqa: E731
     conn_manager = SimpleNamespace(l4_sessions={})
     user_db = SimpleNamespace(get_entry=entry)
 

@@ -192,7 +192,7 @@ def test_auto_login_only_when_enabled_and_password_available():
     prp._prp_auth.is_authenticated.return_value = False
     prp._rights = Mock()
     prp._rights.get_prp_auto_login.return_value = True
-    prp._rights.get_auth_password.return_value = 'secret'
+    prp._rights.get_prp_secret.return_value = b'\x01' * 32     # N169: the stored PRP secret (H)
     prp._rights.get_sys_password.return_value = None
     prp._state_manager = SimpleNamespace(pending_states={}, get_remote=lambda key: None)
     prp._to_call_str = 'DL1ABC'
@@ -206,7 +206,7 @@ def test_auto_login_only_when_enabled_and_password_available():
     assert prp.auto_login() is False
 
     prp._rights.get_prp_auto_login.return_value = True
-    prp._rights.get_auth_password.return_value = None
+    prp._rights.get_prp_secret.return_value = None
     assert prp.auto_login() is False
 
 

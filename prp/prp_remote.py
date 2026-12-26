@@ -7,7 +7,7 @@ import logging
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 from .prp_admin.prpAdmin_handler import PRPAdminHandler
-from .prp_auth_handler import PRPAuthHandler
+from .prp_auth_handler import PRPAuthHandler, stored_prp_hash
 from .prp_cli_stream_handler import PRPCLIStreamHandler
 from .prp_const import PRP_OPT_21, PRP_OPT_LOGIN_RESP, PRP_OPT_LOGOUT, PRP_OPT_STATE_UPDATE, \
     PRP_OPT_ESC_CLI, PRP_RM_RESP_LOGOUT, PRP_RM_RESP_LOGIN, PRP_TX_META_OPT_IDS, PRP_FLAG
@@ -546,9 +546,9 @@ class PRPremote:
         if not self.is_handshake:
             logger.warning("PRP Auth: Login-Request ohne Handshake")
             return False
-        if not password:
-            # Server prueft auth_password (PRP-Login), nicht sys_pw.
-            password = self._rights.get_auth_password(self._to_call_str)
+        if not password and stored_prp_hash(self._rights, self._to_call_str):
+            # N169: the stored PRP secret (H only) - the auth handler answers with it
+            return bool(self._prp_auth.request_login(None))
         if not password:
             password = self._rights.get_sys_password(self._to_call_str)
         if not password:
@@ -605,7 +605,7 @@ class PRPremote:
             return False
         if PRP_OPT_LOGIN_RESP in self._state_manager.pending_states:
             return False
-        if not (self._rights.get_auth_password(self._to_call_str) or
+        if not (stored_prp_hash(self._rights, self._to_call_str) or
                 self._rights.get_sys_password(self._to_call_str)):
             logger.warning(f"PRP Auth: Auto-Login ohne Passwort fuer {self._to_call_str}")
             return False

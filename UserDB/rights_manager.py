@@ -505,7 +505,8 @@ def rights_overview(user_db=None, global_rights=None, levels=None) -> dict:
                    'custom_all': isinstance(rights, dict) and 'all' in _as_list(rights.get('no_login'))
                    + _as_list(rights.get('with_login')),
                    'blocked': bool(getattr(entry, 'blocked', False)),
-                   'prp_pw': bool(getattr(entry, 'auth_password', None)),
+                   'prp_pw': bool(getattr(entry, 'prp_pw_sha256', None)),       # N169: the PRP secret
+                   'sys_pw': bool(getattr(entry, 'auth_password', None)),
                    # row keys of the System-Web rights view (web/sys_facade.py, sys.js), no string-tab keys: in
                    # double quotes, test_telnet_gui reads every 'tn_...' in single quotes here as a text key
                    "tn_mode": str(tn.get('mode') or 'off'), "tn_pw": bool(tn.get('pw_set')),
@@ -516,7 +517,7 @@ def rights_overview(user_db=None, global_rights=None, levels=None) -> dict:
             log_throttled(logger, logging.WARNING, ('rights_overview', type(ex).__name__),
                           f"PoPT Rights: overview skips an entry ({type(ex).__name__})")
             continue
-        if row['rights'] or row['blocked'] or row['prp_pw'] or row["tn_mode"] != 'off' or row["tn_pw"] \
+        if row['rights'] or row['blocked'] or row['prp_pw'] or row['sys_pw'] or row["tn_mode"] != 'off' or row["tn_pw"] \
                 or row['gui_role'] or row['gui_pw']:
             calls.append(row)
     return {'default_level': str(glb.get('default_level', 'basic') or 'basic'),
@@ -934,8 +935,10 @@ class PRPRightsManager:
         return right in allowed or 'all' in allowed
 
     # == Passwort-Management
+    # N169 (doc/protokolle/prp.md 3.2a): the SYS password (auth_password, clear text) and the PRP secret
+    # (prp_pw_sha256, H = SHA256(password) only) are apart; changing one never changes the other.
     def get_auth_password(self, call_str: str):
-        """Holt das gespeicherte Passwort aus User-DB (gekapselt)"""
+        """ the SYS password of call_str (clear text; SYS login of the CLI only since N169) or None """
         # U8 / F6: the login password belongs to the base call; an older one on the SSID entry still works
         base, entry = self._rights_entries(call_str)
         for src in (base, entry):
@@ -944,71 +947,132 @@ class PRPRightsManager:
                 return value
         return None
 
+    def get_sys_login_password(self, call_str: str):
+        """ N169: the SYS password (the same as get_auth_password, the clearer name) """
+        return self.get_auth_password(call_str)
+
+    def get_prp_secret(self, call_str: str):
+        """ N169: H = SHA256(PRP password) of call_str, 32 bytes, base call first, else the SSID entry; None if
+        none or unreadable (fail closed). The PRP login needs only H, never the password. """
+        from UserDB.prp_secret import entry_secret
+        base, entry = self._rights_entries(call_str)
+        for src in (base, entry):
+            value = entry_secret(src)
+            if value:
+                return value
+        return None
+
     def set_auth_password(self, call_str: str, password: str):
-        """Speichert das Passwort in User-DB (gekapselt)"""
+        """ the SYS password in clear text on the base call, without checks (old interface; prefer
+        set_sys_login_password) """
         # R17: stored on the base call, where get_auth_password looks first (like set_telnet_access)
         entry = self._user_db.get_entry(self._base_call(call_str), add_new=True)
         if entry:
             replaced = bool(getattr(entry, 'auth_password', None))
-            setattr(entry, 'auth_password', password)  # Neues Feld
+            setattr(entry, 'auth_password', password)
             # a replaced password revokes the old one: at once (SECURITY>USERDB-21); a first one: background
             _save_change(self._user_db, revoke=replaced)
-            logger.info(f"PoPT Rights: Passwort für {call_str} gesetzt")
+            logger.info(f"PoPT Rights: SYS password of {call_str} set")
 
-    def set_prp_password(self, call_str: str, password: str, by: str = 'local') -> str:
-        """ PRP login password for GUI and console tools: '' = stored, else an error text.
-        Checks the rules (prp/prp_password.py, min. 8 characters). N43 f will store it hashed here.
-        U7 (SECURITY>RECHTE-24): an older password on an SSID entry of the call is removed - it would come back
-        once the base call's is removed (get_auth_password falls back to it). One audit line, never the password. """
+    def set_sys_login_password(self, call_str: str, password: str, by: str = 'local') -> str:
+        """ N169 / N50 (console_access.SYS_SETTER): the SYS password, '' = stored, else an error text. Same rules as
+        the PRP password (prp/prp_password.py); an older one on an SSID entry goes (U7). The PRP secret stays. """
         from prp.prp_password import check_prp_password
         error = check_prp_password(password)
         if error:
             return error
-        call_str = str(call_str).split('-')[0]
+        call_str = self._base_call(call_str)
         if not self._user_db.get_entry(call_str, add_new=True):
             return f"no user DB entry for '{call_str}'"
         self.set_auth_password(call_str, password)
-        if self._clear_ssid_passwords(call_str):
+        if self._clear_ssid_field(call_str, 'auth_password'):
             _save_change(self._user_db, revoke=True)
+        _audit_password('sys_pw_set', call_str, by)
+        return ''
+
+    def clear_sys_login_password(self, call_str: str, by: str = 'local'):
+        """ N169: the SYS password off on the base call and every SSID entry of it (no SYS login); PRP stays """
+        if self._clear_field(call_str, 'auth_password'):
+            logger.info(f"PoPT Rights: SYS password of {call_str} removed")
+            _audit_password('sys_pw_removed', self._base_call(call_str), by)
+
+    def has_sys_login_password(self, call_str: str) -> bool:
+        return self._has_field(call_str, 'auth_password')
+
+    def set_prp_password(self, call_str: str, password: str, by: str = 'local') -> str:
+        """ PRP login password for GUI and console tools: '' = stored, else an error text.
+        Checks the rules (prp/prp_password.py, min. 8 characters). N169: stored only as H = SHA256(password) in
+        prp_pw_sha256 of the base call, never in clear text; the SYS password stays as it is.
+        U7 (SECURITY>RECHTE-24): an older secret on an SSID entry of the call is removed - it would come back
+        once the base call's is removed (get_prp_secret falls back to it). One audit line, never the password. """
+        from prp.prp_password import check_prp_password
+        from UserDB.prp_secret import PRP_SECRET_FIELD, prp_hash_hex
+        error = check_prp_password(password)
+        if error:
+            return error
+        call_str = self._base_call(call_str)
+        entry = self._user_db.get_entry(call_str, add_new=True)
+        if not entry:
+            return f"no user DB entry for '{call_str}'"
+        replaced = bool(getattr(entry, PRP_SECRET_FIELD, None))
+        setattr(entry, PRP_SECRET_FIELD, prp_hash_hex(password))
+        replaced = self._clear_ssid_field(call_str, PRP_SECRET_FIELD) or replaced
+        # a replaced secret revokes the old one: at once (SECURITY>USERDB-21); a first one: background
+        _save_change(self._user_db, revoke=replaced)
+        logger.info(f"PoPT Rights: PRP password of {call_str} set")
         _audit_password('prp_pw_set', call_str, by)
         return ''
 
     def clear_prp_password(self, call_str: str, by: str = 'local'):
-        """ Removes the PRP (= SYS) login password of call_str: on the base call AND on every SSID entry of it
-        (U7, SECURITY>RECHTE-24: before only the base call's, an older one on an SSID entry kept the login
-        open). Saved at once. """
-        base = str(call_str).split('-')[0]
-        entry = self._user_db.get_entry(base, add_new=False)
-        removed = bool(entry and getattr(entry, 'auth_password', None))
-        if removed:
-            setattr(entry, 'auth_password', None)
-        removed = self._clear_ssid_passwords(base) or removed
-        if removed:
-            _save_change(self._user_db, revoke=True)
+        """ Removes the PRP secret of call_str: on the base call AND on every SSID entry of it (U7,
+        SECURITY>RECHTE-24). N169: the SYS password stays (clear_sys_login_password). Saved at once. """
+        from UserDB.prp_secret import PRP_SECRET_FIELD
+        if self._clear_field(call_str, PRP_SECRET_FIELD):
             logger.info(f"PoPT Rights: PRP password of {call_str} removed")
-            _audit_password('prp_pw_removed', base, by)
+            _audit_password('prp_pw_removed', self._base_call(call_str), by)
 
     def has_prp_password(self, call_str: str) -> bool:
-        """ a PRP (= SYS) password on the base call or on any of its SSID entries (what clear_prp_password removes) """
-        base = str(call_str).split('-')[0]
-        entry = self._user_db.get_entry(base, add_new=False)
-        if entry and getattr(entry, 'auth_password', None):
-            return True
-        stored = getattr(self._user_db, 'db', None)
-        return isinstance(stored, dict) and any(str(key).startswith(base + '-') and getattr(e, 'auth_password', None)
-                                                for key, e in list(stored.items()))
+        """ a PRP secret on the base call or on any of its SSID entries (what clear_prp_password removes) """
+        from UserDB.prp_secret import PRP_SECRET_FIELD
+        return self._has_field(call_str, PRP_SECRET_FIELD)
 
-    def _clear_ssid_passwords(self, base: str) -> bool:
-        """ auth_password off on every entry <base>-<ssid>; True if one had one """
+    def _ssid_entries(self, base: str) -> list:
         stored = getattr(self._user_db, 'db', None)
         if not isinstance(stored, dict):
-            return False
+            return []
+        return [entry for key, entry in list(stored.items()) if str(key).startswith(base + '-')]
+
+    def _has_field(self, call_str: str, field: str) -> bool:
+        base = self._base_call(call_str)
+        entry = self._user_db.get_entry(base, add_new=False)
+        if entry and getattr(entry, field, None):
+            return True
+        return any(getattr(e, field, None) for e in self._ssid_entries(base))
+
+    def _clear_ssid_field(self, base: str, field: str) -> bool:
+        """ field off on every entry <base>-<ssid>; True if one had it """
         removed = False
-        for key, entry in list(stored.items()):
-            if str(key).startswith(base + '-') and getattr(entry, 'auth_password', None):
-                setattr(entry, 'auth_password', None)
+        for entry in self._ssid_entries(base):
+            if getattr(entry, field, None):
+                setattr(entry, field, None)
                 removed = True
         return removed
+
+    def _clear_field(self, call_str: str, field: str) -> bool:
+        """ field off on the base call and every SSID entry; saved at once; True if one had it """
+        base = self._base_call(call_str)
+        entry = self._user_db.get_entry(base, add_new=False)
+        removed = bool(entry and getattr(entry, field, None))
+        if removed:
+            setattr(entry, field, None)
+        removed = self._clear_ssid_field(base, field) or removed
+        if removed:
+            _save_change(self._user_db, revoke=True)
+        return removed
+
+    def _clear_ssid_passwords(self, base: str) -> bool:
+        """ the SYS password off on every entry <base>-<ssid> (old name) """
+        return self._clear_ssid_field(base, 'auth_password')
 
     # == Telnet port access (passwords only as hash, see ax25/ax25_ports/telnet/telnet_auth.py)
     def get_telnet_state(self, call_str: str) -> dict:

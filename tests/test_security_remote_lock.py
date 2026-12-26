@@ -238,7 +238,7 @@ class TestPrp(unittest.TestCase):
         a.admin_sig = prp_auth.AdminSigner()
         a._fp_salt = b'0' * 16
         a._login_gen = 1
-        a._login_pw_fp = a._pw_fingerprint(PW)
+        a._login_pw_fp = a._pw_fingerprint(a._server_password)       # N169: the fingerprint is over H
         return a
 
     @staticmethod

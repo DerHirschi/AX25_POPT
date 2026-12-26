@@ -135,14 +135,14 @@ class TestUnits(unittest.TestCase):
         setter.assert_called_once_with('MD2XYZ', '', user_db=self.db)
         self.assertEqual([a[0][1] for a in self.audit], ['gui_role_set', 'gui_pw_removed'])
 
-    def test_help_without_sys(self):
+    def test_help_names_sys(self):
         from PoPT import parse_args
         out = io.StringIO()
         with mock.patch('sys.stdout', out), self.assertRaises(SystemExit):
             parse_args(['--help'])
         text = out.getvalue()
-        self.assertIn('{prp,telnet,web}', text)
-        self.assertNotIn('sys,', text)
+        # N169: 'sys' is back, apart from 'prp'
+        self.assertIn('{prp,sys,telnet,web}', text)
 
 
 class TestBbsPartnerOption(unittest.TestCase):

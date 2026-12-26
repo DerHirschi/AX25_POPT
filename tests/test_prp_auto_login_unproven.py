@@ -50,7 +50,7 @@ class AutoLoginUnprovenTest(unittest.TestCase):
         del r.cmd_login_request                       # the real one, as the login button calls it
         r._prp_auth = SimpleNamespace(request_login=lambda password: manual.append(password) or True)
         self.assertTrue(r.cmd_login_request())
-        self.assertEqual(manual, ['x'])
+        self.assertEqual(manual, [None])                 # N169: the stored PRP secret (H), no clear text
 
     def test_unknown_proof_counts_as_unproven(self):
         r, sent = _remote(_Broken())

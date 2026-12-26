@@ -35,13 +35,13 @@ TN_KEEP = 'keep'
 # ------------------------------------------------------------ O15 swap point (DEV-PRP)
 def store_prp_password(rights, call: str, password: str) -> str:
     """ Stores the PRP login password of call (base call). '' = ok, else an error text (English).
-    O15: replace with the hashed store of DEV-PRP. """
+    N169: set_prp_password stores only the hash (prp_pw_sha256). """
     return rights.set_prp_password(call, password)
 
 
 def prp_stored_hashed() -> bool:
-    """ False until DEV-PRP O15 stores the PRP password hashed (then the plain text note goes). """
-    return False
+    """ N169: the PRP password is stored as a hash only (prp_pw_sha256), so the plain text note is gone. """
+    return True
 # ------------------------------------------------------------
 
 
@@ -70,7 +70,7 @@ def access_info(user_db, call: str) -> dict:
     entry = user_db.get_entry(call, add_new=False) if (user_db is not None and call) else None
     tn = access_state(entry)
     rights = _explicit_rights(entry)
-    return dict(prp_set=bool(getattr(entry, 'auth_password', None)) if entry is not None else False,
+    return dict(prp_set=bool(getattr(entry, 'prp_pw_sha256', None)) if entry is not None else False,   # N169
                 tn_mode=tn['mode'], tn_pw_set=tn['pw_set'],
                 level='custom' if isinstance(rights, dict) else (rights or ''))
 

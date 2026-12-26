@@ -31,6 +31,7 @@ OLD_FIELDS = (
     'mail_hint',                            # PRIO 90 mail footer hint (local only)
     'udb_private',                          # PRIO 91 UDS1 UDB PRIVAT (local only)
     'meta', 'rev',                          # A3 S0 model v2
+    'prp_pw_sha256',                        # N169 PRP secret apart from the SYS password (local only)
 )
 
 

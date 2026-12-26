@@ -61,6 +61,27 @@ NONCE_RATE     = 10        # challenges per base call ...
 NONCE_RATE_S   = 60.0      # ... within this time
 
 
+def stored_prp_hash(rights, call):
+    """ N169 (doc/protokolle/prp.md 3.2a): H = SHA256(PRP password) of call as stored (32 bytes), or None.
+    The rights manager keeps only H (get_prp_secret). A rights object without that getter (an older one, a test
+    double) still gives the clear text of get_auth_password, hashed here. """
+    getter = getattr(rights, 'get_prp_secret', None)
+    if callable(getter):
+        # with the getter the SYS field never counts for PRP: anything but 32 bytes is no secret (fail closed)
+        try:
+            value = getter(call)
+        except Exception as ex:
+            logger.warning(f"PRP Auth: stored PRP secret not readable ({type(ex).__name__})")
+            return None
+        if isinstance(value, (bytes, bytearray)) and len(value) == 32:
+            return bytes(value)
+        if value not in (None, b''):
+            logger.warning("PRP Auth: stored PRP secret has a wrong form, no PRP login")
+        return None
+    password = rights.get_auth_password(call) if rights is not None else None
+    return hashlib.sha256(str(password).encode()).digest() if password else None
+
+
 def _base_call(call) -> str:
     return str(call or '').strip().upper().split('-')[0][:10]
 
@@ -276,7 +297,8 @@ class PRPAuthHandler:
 
     @property
     def _server_password(self):
-        return self._prp_root.prp_rights.get_auth_password(self._call)
+        """ N169: the stored PRP secret H = SHA256(password) of the peer (bytes) or None; never the password """
+        return stored_prp_hash(self._prp_root.prp_rights, self._call)
 
     def is_authenticated(self, call_str: str):
         if call_str != self._call:
@@ -326,7 +348,8 @@ class PRPAuthHandler:
         """ HMAC with a per-link random salt: comparable, never the password, worthless off this link """
         if not password:
             return None
-        return hmac.new(self._fp_salt, str(password).encode(), hashlib.sha256).digest()
+        return hmac.new(self._fp_salt, password if isinstance(password, bytes) else str(password).encode(),
+                        hashlib.sha256).digest()
 
     def _end_login(self, reason: str):
         """ Server: the login ends as with a logout (key, session data, subscriptions); the other station is
@@ -345,7 +368,7 @@ class PRPAuthHandler:
     # ===================================================================
     def request_login(self, password: str = None):
         """Client: Fordert Login an"""
-        pwd = password or self._server_password
+        pwd = hashlib.sha256(str(password).encode()).digest() if password else self._server_password    # N169: H
         if not pwd:
             # Ohne Passwort kein Login (vorher: AttributeError im GUI-Thread)
             logger.warning(f"PRP Auth: no password stored for {self._call}, login not possible")
@@ -354,7 +377,7 @@ class PRPAuthHandler:
         # a new request starts clean: the first challenge after it gets the one answer (SECURITY>PRP-61 KANN 1)
         self._cli_nonce = None
         self._pending_key = None
-        self._password_hash = hashlib.sha256(str(pwd).encode()).digest()
+        self._password_hash = pwd               # N169: already H (hashed above or the stored PRP secret)
         self._login_since = time.monotonic()
         self.login_refusal = ''
 
@@ -600,7 +623,7 @@ class PRPAuthHandler:
             self._state_manager.set_own('login_ok', False)
             self._send_login_ack(False)
             return
-        pw_hash  = hashlib.sha256(str(server_pw).encode()).digest()
+        pw_hash  = server_pw                                # N169: stored as H already
         expected = hashlib.sha256(pw_hash + nonce).digest()
         if hmac.compare_digest(bytes(response), expected):
             logger.info(f"PRP Auth: Login erfolgreich – UID: {self._prp_root.uid}")

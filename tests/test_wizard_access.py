@@ -70,11 +70,13 @@ class TestSteps(unittest.TestCase):
                 self.assertFalse(run.next())
                 self.assertEqual(list(run.errors.values())[0][0], key)
 
-    def test_plain_text_note_until_o15(self):
+    def test_plain_text_note_gone_with_n169(self):
+        """ N169: the PRP password is stored as a hash, so the plain text note is not shown any more """
+        self.assertTrue(access_wizard.prp_stored_hashed())
         run = _walk({'prp': 'new', 'prp_pw': PRP_PW, 'prp_pw2': PRP_PW})
-        self.assertIn('wz_note_ac_prp_plain', [n.text_key for n in run.notes()])
-        with mock.patch.object(access_wizard, 'prp_stored_hashed', return_value=True):
-            self.assertNotIn('wz_note_ac_prp_plain', [n.text_key for n in run.notes()])
+        self.assertNotIn('wz_note_ac_prp_plain', [n.text_key for n in run.notes()])
+        with mock.patch.object(access_wizard, 'prp_stored_hashed', return_value=False):
+            self.assertIn('wz_note_ac_prp_plain', [n.text_key for n in run.notes()])
 
     def test_password_never_in_preview(self):
         run = _walk({'prp': 'new', 'prp_pw': PRP_PW, 'prp_pw2': PRP_PW,
@@ -127,7 +129,7 @@ class TestSysopLevel(unittest.TestCase):
         run = _walk({'call': 'md1abc-8', 'prp': 'new', 'prp_pw': PRP_PW, 'prp_pw2': PRP_PW}, user_db=db)
         run.ctx = {'user_db': db}
         self.assertTrue(run.finish(), [(r.text_key, r.args) for r in run.results])
-        self.assertEqual([r.text_key for r in run.results], ['wz_res_ac_prp', 'wz_res_ac_lv'])
+        self.assertEqual([r.text_key for r in run.results], ['wz_res_ac_prp_hashed', 'wz_res_ac_lv'])
         self.assertEqual(db.db['MD1ABC'].rights, 'admin')            # base call
         self.assertFalse(getattr(db.db.get('MD1ABC-8'), 'rights', None))
         for call in ('MD1ABC', 'MD1ABC-8'):
@@ -138,7 +140,7 @@ class TestSysopLevel(unittest.TestCase):
         run = _walk({'prp': 'new', 'prp_pw': PRP_PW, 'prp_pw2': PRP_PW, 'level': 'keep'}, user_db=db)
         run.ctx = {'user_db': db}
         self.assertTrue(run.finish())
-        self.assertEqual([r.text_key for r in run.results], ['wz_res_ac_prp'])
+        self.assertEqual([r.text_key for r in run.results], ['wz_res_ac_prp_hashed'])
         self.assertEqual(_rights(db, 'MD1ABC'), (False, False))
 
     def test_already_admin_is_kept(self):
@@ -203,7 +205,7 @@ class TestSysopLevel(unittest.TestCase):
         self.assertIn('wz_note_ac_lv_nopw', [n.text_key for n in _walk(user_db=db).notes()])
         run = _walk({'prp': 'new', 'prp_pw': PRP_PW, 'prp_pw2': PRP_PW}, user_db=db)
         self.assertNotIn('wz_note_ac_lv_nopw', [n.text_key for n in run.notes()])
-        db.get_entry('MD1ABC').auth_password = PRP_PW
+        db.get_entry('MD1ABC').prp_pw_sha256 = '0' * 64       # N169: a stored PRP secret
         self.assertNotIn('wz_note_ac_lv_nopw', [n.text_key for n in _walk(user_db=db).notes()])
 
 
@@ -217,9 +219,11 @@ class TestApply(unittest.TestCase):
         run.ctx = {'user_db': db}
         self.assertTrue(run.finish(), [(r.text_key, r.args) for r in run.results])
         self.assertEqual([r.text_key for r in run.results],
-                         ['wz_res_ac_prp', 'wz_res_ac_lv', 'wz_res_ac_tn_password'])
+                         ['wz_res_ac_prp_hashed', 'wz_res_ac_lv', 'wz_res_ac_tn_password'])
         entry = db.db['MD1ABC']                             # base call, never the SSID entry
-        self.assertEqual(entry.auth_password, PRP_PW)       # plain text until O15 (decision Q10)
+        # N169: only the hash of the PRP password, the SYS field stays as it was
+        self.assertEqual(entry.prp_pw_sha256, __import__('hashlib').sha256(PRP_PW.encode()).hexdigest())
+        self.assertNotIn(PRP_PW, str(vars(entry)))
         self.assertEqual(access_state(entry)['mode'], 'password')
         self.assertTrue(verify_password(TN_PW, entry.telnet_pw_hash))
         self.assertNotIn(TN_PW, str(vars(entry)))

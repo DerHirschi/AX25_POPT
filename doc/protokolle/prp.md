@@ -340,13 +340,17 @@ Before N169 one field, `auth_password` (clear text), was the PRP login password 
   data directory as before. A salted login needs a login v2 (section 6).
 - **Setting**: a PRP password is stored as H only, never in clear text; the settings show only "set" / "not set".
   The SYS password is set on its own (rights page, console `--for sys`). Changing one never changes the other.
-  The same base/SSID rule (R17) holds for both fields.
+  The same base/SSID rule (R17) holds for both fields. Where: rights tab of the UserDB (frame "Passwords": SYS field,
+  PRP with set / not set, new, remove), console `--set-password CALL --for prp|sys` (and `--clear`), access
+  wizard (PRP), facade `userdb.prp_password_set` / `userdb.sys_password_set`; `userdb.access` sends `prp_set`,
+  never H.
 - **SYS off without a SYS password**: an empty `auth_password` means no SYS login, also when a PRP secret is
   set (fail closed). The station's sysop sets the SYS password again.
 - **Migration** (once, when the UserDB is loaded): an entry with `auth_password` and without `prp_pw_sha256` gets
   `prp_pw_sha256` = H(`auth_password`); `auth_password` stays and keeps its value (it is the SYS password from
   now on). After the update both logins work with the same password as before; nobody has to act. An entry that
-  already has `prp_pw_sha256` is not touched again. One audit line per migrated call, never a password or hash.
+  already has `prp_pw_sha256` is not touched again. A log line names the migrated calls (an audit line per call
+  where the audit engine already runs); never a password or hash.
   No backup copy with clear text is made.
 - **Way back** (an older PoPT reads the UserDB): the older version ignores `prp_pw_sha256` and checks PRP and SYS
   against `auth_password`. SYS goes on unchanged; PRP goes on with the same password as long as the two were never
@@ -355,7 +359,7 @@ Before N169 one field, `auth_password` (clear text), was the PRP login password 
 - **Ended sessions**: changing or removing the PRP secret ends an open PRP login as before (fingerprint over H);
   changing the SYS password ends an open SYS session (R43 C4).
 - **Spec tests (DEV-Testwache)**: M1 migration of a clear-text entry (H right, `auth_password` kept, both logins
-  still work, one audit line without the secret); M2 run twice changes nothing; M3 PRP set alone (SYS empty):
+  still work, the log names the call, never the secret); M2 run twice changes nothing; M3 PRP set alone (SYS empty):
   PRP works, SYS refused; M4 set SYS alone: PRP unchanged; M5 way back: an old-format reader (only
   `auth_password`) still logs in to SYS; M6 no clear-text PRP password anywhere after setting it (UserDB file,
   log, export); M7 SSID fallback for both fields.

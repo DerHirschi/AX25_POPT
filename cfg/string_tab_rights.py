@@ -10,6 +10,10 @@ A key missing in _TR_RIGHTS falls back to the English text.
 _DE_EN = {
     # ------------------------------------------------------------ U7 A7 SYS/PRP password in the rights tab
     'rights_pw_title': ('SYS-/PRP-Passwort', 'SYS/PRP password'),
+    # ------------------------------------------------------------ N169 PRP password apart, stored as a hash only
+    'rights_prp_pw_set': ('gesetzt', 'set'),
+    'rights_prp_pw_unset': ('nicht gesetzt', 'not set'),
+    'rights_prp_pw_remove': ('Entfernen', 'Remove'),
     'rights_pw_refused': ('Das Passwort wurde nicht gespeichert: {}. Das bisherige gilt weiter.',
                           'The password was not stored: {}. The previous one still applies.'),
     # ------------------------------------------------------------ Fern-S2: rights level editor over the facade
@@ -253,6 +257,12 @@ _DE_EN = {
 
 # NL, FR, CZ, PL, PT, IT, RU, UA, ESP
 _TR_RIGHTS = {
+    'rights_prp_pw_set': ('ingesteld', 'défini', 'nastaveno', 'ustawione', 'definida', 'impostata', 'задан',
+                          'задано', 'definida'),
+    'rights_prp_pw_unset': ('niet ingesteld', 'non défini', 'nenastaveno', 'nieustawione', 'não definida',
+                            'non impostata', 'не задан', 'не задано', 'no definida'),
+    'rights_prp_pw_remove': ('Verwijderen', 'Supprimer', 'Odstranit', 'Usuń', 'Remover', 'Rimuovi', 'Удалить',
+                             'Видалити', 'Eliminar'),
     'rights_pw_title': ('SYS-/PRP-wachtwoord', 'Mot de passe SYS/PRP', 'Heslo SYS/PRP', 'Hasło SYS/PRP',
                         'Senha SYS/PRP', 'Password SYS/PRP', 'Пароль SYS/PRP', 'Пароль SYS/PRP', 'Contraseña SYS/PRP'),
     'rights_pw_refused': (

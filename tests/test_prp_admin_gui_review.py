@@ -16,6 +16,7 @@ def test_login_no_password(setup):
     s = setup
     _hs(s)
     s.a.prp._rights.get_auth_password = lambda c: ''
+    s.a.prp._rights.get_prp_secret = lambda c: None         # N169: no stored PRP secret
     s.a.prp._rights.get_sys_password = lambda c: ''
     s.win._auth_action()
     s.pump(30)
@@ -29,6 +30,7 @@ def test_login_nack_feedback(setup):
     s = setup
     _hs(s)
     s.a.prp._rights.get_auth_password = lambda c: 'falsch'
+    s.a.prp._rights.get_prp_secret = lambda c: __import__('hashlib').sha256(b'falsch').digest()     # N169: H
     s.win._auth_action()
     s.pump(40)
     end = time.time() + 3.0                 # R56: the window gives the snapshot LOGIN_GRACE_S to show login_ok

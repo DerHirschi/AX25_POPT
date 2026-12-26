@@ -90,7 +90,9 @@ class OverviewTest(unittest.TestCase):
         row = data['calls'][0]
         self.assertEqual((row['rights'], row['custom_no_login'], row['custom_with_login'], row['custom_all']),
                          ('custom', 1, 1, True))
-        self.assertEqual((row['prp_pw'], row['gui_role'], row['gui_pw'], row['tn_pw']), (True, 'admin', True, True))
+        # N169: the fixture has only a SYS password (auth_password), no PRP secret
+        self.assertEqual((row['prp_pw'], row['sys_pw'], row['gui_role'], row['gui_pw'], row['tn_pw']),
+                         (False, True, 'admin', True, True))
         self.assertTrue(data['calls'][1]['blocked'])
         names = {lv['name']: lv for lv in data['levels']}
         self.assertTrue(names['admin']['all'])

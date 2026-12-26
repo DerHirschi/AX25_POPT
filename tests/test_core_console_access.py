@@ -44,7 +44,7 @@ print('PORTS', json.dumps({str(k): [v.get('parm_PortNr'), v.get('parm_PortTyp'),
                            for k, v in ports.items()}))
 e = USER_DB.get_entry('MD2XYZ', add_new=False)
 print('USER', json.dumps(dict(
-    prp=bool(getattr(e, 'auth_password', None)) if e else False,
+    prp=bool(getattr(e, 'prp_pw_sha256', None)) if e else False,
     tn_hash=bool(getattr(e, 'telnet_pw_hash', None)) if e else False,
     tn_access=getattr(e, 'telnet_access', '') if e else '')))
 '''
@@ -287,9 +287,9 @@ class TestUnits(unittest.TestCase):
         self.assertTrue(has_console_tool(args))
         args = parse_args(['--set-password', 'MD2XYZ', '--for', 'telnet'])
         self.assertEqual((args.set_password, args.pw_for), ('MD2XYZ', 'telnet'))
-        # A5: 'sys' always failed (N50 not there) but stood in --help; it is offered again with N50
-        with self.assertRaises(SystemExit), mock.patch('sys.stderr', io.StringIO()):
-            parse_args(['--set-password', 'MD2XYZ', '--for', 'sys'])
+        # A5 / N169: 'sys' is offered again now that the SYS password is apart from the PRP one
+        args = parse_args(['--set-password', 'MD2XYZ', '--for', 'sys'])
+        self.assertEqual(args.pw_for, 'sys')
 
 
 if __name__ == '__main__':

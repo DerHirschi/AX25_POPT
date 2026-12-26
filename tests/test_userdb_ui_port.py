@@ -288,9 +288,19 @@ class TestUserDbWindow(TmpDataDirMixin, unittest.TestCase):
         self.assertTrue(self.run_job(self.admin, 'userdb.prp_password_set', call='MD1ABC-7',
                                      password='Lang-genug-42')['ok'])
         got = self.admin.query('userdb.access', call='MD1ABC-7')
-        self.assertEqual(got['auth_password'], 'Lang-genug-42')            # shown to the sysop as before
+        # N169: the PRP password is a hash - only 'set' goes to the window, never the password or the hash
+        self.assertEqual((got['prp_set'], got['auth_password']), (True, ''))
+        self.assertNotIn('Lang-genug-42', repr(got))
         self.assertEqual(got['inherited']['from_base'], False)
         self.assertTrue(self.run_job(self.admin, 'userdb.prp_password_set', call='MD1ABC', password='')['ok'])
+        self.assertFalse(self.admin.query('userdb.access', call='MD1ABC')['prp_set'])
+        # N169: the SYS password apart, shown to the sysop as before; it leaves the PRP one alone
+        self.assertFalse(self.run_job(self.admin, 'userdb.sys_password_set', call='MD1ABC-7', password='kurz')['ok'])
+        self.assertTrue(self.run_job(self.admin, 'userdb.sys_password_set', call='MD1ABC-7',
+                                     password='Sys-genug-43')['ok'])
+        got = self.admin.query('userdb.access', call='MD1ABC')
+        self.assertEqual((got['auth_password'], got['prp_set']), ('Sys-genug-43', False))
+        self.assertTrue(self.run_job(self.admin, 'userdb.sys_password_set', call='MD1ABC', password='')['ok'])
         self.assertEqual(self.admin.query('userdb.access', call='MD1ABC')['auth_password'], '')
         self.assertTrue(self.run_job(self.admin, 'userdb.telnet_access_set', call='MD1ABC', mode='call')['ok'])
         self.assertEqual(self.admin.query('userdb.access', call='MD1ABC')['telnet']['mode'], 'call')

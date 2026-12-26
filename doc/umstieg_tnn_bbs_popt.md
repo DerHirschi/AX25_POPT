@@ -71,7 +71,8 @@ Passwörter (Sysop, PRP, Telnet) werden **nicht** übertragen, sondern auf dem n
    ```
    python3 PoPT.py --setup --call MD1NOD --cli NODE --name ... --locator ... --qth ... --lang de \
                    --add-port AXIP,0.0.0.0,10094                     # wird Port 0
-   python3 PoPT.py --set-password MD1NOD --for prp --password-stdin    # gilt auch für den SYS-Login
+   python3 PoPT.py --set-password MD1NOD --for prp --password-stdin    # PRP-Login (nur als Hash)
+   python3 PoPT.py --set-password MD1NOD --for sys --password-stdin    # SYS-Login (getrennt, N169)
    ```
 3. Grundaufbau der neuen Instanz: **eine** Instanz mit mehreren eigenen Stationen:
    - MD1NOD als Node (Routing), angelegt mit `--setup … --cli NODE`,

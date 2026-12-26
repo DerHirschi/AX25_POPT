@@ -72,8 +72,11 @@ class GUI_PRP_Rights(ttk.Frame):
     def _create_widgets(self):
         self._level_var   = tk.StringVar()
         self._blocked_var = tk.BooleanVar()
-        self._pw_var      = tk.StringVar()
+        self._pw_var      = tk.StringVar()      # N169: the SYS password (clear text)
         self._show_pw_var = tk.BooleanVar()
+        self._prp_new_var = tk.StringVar()      # N169: a new PRP password (stored as a hash, never shown)
+        self._prp_state_var = tk.StringVar()
+        self._prp_remove = False
 
         main_frame = ttk.LabelFrame(self, text=self._getTabStr('remote_rights'))
         main_frame.pack(fill="both", expand=True, padx=10, pady=10)
@@ -122,12 +125,20 @@ class GUI_PRP_Rights(ttk.Frame):
         pw_frame = ttk.LabelFrame(access_f, text=self._getTabStr('password_for_prp_login'))
         pw_frame.pack(fill="x", pady=(3, 0), padx=5)
 
-        ttk.Label(pw_frame, text="Passwort:").grid(row=0, column=0, sticky="w", padx=10, pady=2)
-        self.pw_entry = ttk.Entry(pw_frame, textvariable=self._pw_var, show="*", width=18)
-        self.pw_entry.grid(row=0, column=1, padx=10, pady=2)
-
+        # N169: SYS (clear text) and PRP (hash only) side by side in one frame - a second frame made the access
+        # page too high for the user DB window (fit rule, 460 px)
+        ttk.Label(pw_frame, text='SYS:').grid(row=0, column=0, sticky="w", padx=(10, 4), pady=2)
+        self.pw_entry = ttk.Entry(pw_frame, textvariable=self._pw_var, show="*", width=14)
+        self.pw_entry.grid(row=0, column=1, padx=4, pady=2)
         ttk.Checkbutton(pw_frame, text=self._getTabStr('show'), variable=self._show_pw_var,
-                        command=self._toggle_pw).grid(row=0, column=2, padx=10)
+                        command=self._toggle_pw).grid(row=0, column=2, padx=(4, 12))
+        # PRP: only "set / not set", an empty field for a new one, remove
+        ttk.Label(pw_frame, text='PRP:').grid(row=0, column=3, sticky="w", padx=(12, 4))
+        ttk.Label(pw_frame, textvariable=self._prp_state_var).grid(row=0, column=4, sticky="w", padx=4)
+        self.prp_entry = ttk.Entry(pw_frame, textvariable=self._prp_new_var, show="*", width=14)
+        self.prp_entry.grid(row=0, column=5, padx=4, pady=2)
+        ttk.Button(pw_frame, text=self._getTabStr('rights_prp_pw_remove'),
+                   command=self._mark_prp_remove).grid(row=0, column=6, padx=(4, 10))
 
         # === System-Web sysop role and password (KOORDINATION>RECHTE-18, DEV-Rechte) ===
         self._sysweb_frame = SysWebAccessFrame(access_f, self._user_db_gui)
@@ -295,6 +306,7 @@ class GUI_PRP_Rights(ttk.Frame):
                 var[0].set(False)
             self._pw_var.set("")
             self._loaded_pw = ""
+            self._load_prp_state(False)
             self._blocked_var.set(False)
             self._telnet_frame.load(None)
             self._sysweb_frame.load(None)
@@ -329,9 +341,10 @@ class GUI_PRP_Rights(ttk.Frame):
                 self._apply_level()
                 self._shown_inherited = level
 
-        # Passwort - U7 A7: the one that counts (base call first, like get_auth_password at the SYS/PRP login)
+        # SYS password - U7 A7: the one that counts (base call first, like get_auth_password at the SYS login)
         self._loaded_pw = str(self._access.get('auth_password') or '')
         self._pw_var.set(self._loaded_pw)
+        self._load_prp_state(bool(self._access.get('prp_set')))
 
         # Blocked
         self._blocked_var.set(getattr(self._current_entry, 'blocked', False))
@@ -340,28 +353,49 @@ class GUI_PRP_Rights(ttk.Frame):
         self._mail_frame.load(self._current_entry, self._access.get('mail'))
         self._set_notes_state(prp_rights)
 
-    def _save_password(self):
-        """ U7 A7: the SYS/PRP password (one field, auth_password) through set_prp_password like the console and
-        the access wizard: the rules (min. 8 characters, no space at the ends), the base call (where the login
-        looks first) and the revocation of the old password. Before it was written with setattr into the shown
-        entry: on an SSID the old password of the base call kept counting, a short one went through, and every
-        save wrote it again. Unchanged -> nothing; emptied -> removed; refused -> nothing stored, said. """
-        pw = self._pw_var.get()
-        old = getattr(self, '_loaded_pw', '')
-        if pw == old:
-            return
-        call = self._current_entry.call_str
+    def _load_prp_state(self, is_set: bool):
+        """ N169: the PRP password is a hash - the tab shows only set / not set and an empty field for a new one """
+        self._prp_new_var.set('')
+        self._prp_remove = False
+        self._prp_state_var.set(self._getTabStr('rights_prp_pw_set' if is_set else 'rights_prp_pw_unset'))
 
-        def done(ok, error):            # Fern-S2 order 7: userdb.prp_password_set ran in the core
-            if ok:
-                if getattr(self._current_entry, 'call_str', None) == call:
-                    self._loaded_pw = pw
-                return
-            logger.warning(f"Rights tab: SYS/PRP password of {call} not stored: {error}")
-            if self.winfo_exists():
-                messagebox.showerror(self._getTabStr('rights_pw_title'),
-                                     self._getTabStr('rights_pw_refused').format(error), parent=self)
-        self._user_db_gui.user_db.call('prp_password_set', done, call=call, password=pw)
+    def _mark_prp_remove(self):
+        """ N169: remove the PRP password with the next save (the field is emptied) """
+        self._prp_new_var.set('')
+        self._prp_remove = True
+        self._prp_state_var.set(self._getTabStr('rights_prp_pw_unset'))
+
+    def _save_password(self):
+        """ U7 A7 / N169: the SYS password (clear text, auth_password) through set_sys_login_password and the PRP
+        password (hash only) through set_prp_password, each on its own - like the console and the access wizard:
+        the rules (min. 8 characters, no space at the ends), the base call (where the login looks first) and the
+        revocation of the old password. SYS: unchanged -> nothing; emptied -> removed. PRP: a new one typed ->
+        stored; 'remove' -> removed; else nothing. Refused -> nothing stored, said. """
+        call = self._current_entry.call_str
+        pw = self._pw_var.get()
+        if pw != getattr(self, '_loaded_pw', ''):
+            def sys_done(ok, error):     # Fern-S2 order 7: userdb.sys_password_set ran in the core
+                if ok:
+                    if getattr(self._current_entry, 'call_str', None) == call:
+                        self._loaded_pw = pw
+                    return
+                self._pw_refused('SYS', call, error)
+            self._user_db_gui.user_db.call('sys_password_set', sys_done, call=call, password=pw)
+        new_prp = self._prp_new_var.get()
+        if new_prp or self._prp_remove:
+            def prp_done(ok, error):
+                if ok:
+                    if getattr(self._current_entry, 'call_str', None) == call:
+                        self._load_prp_state(bool(new_prp))
+                    return
+                self._pw_refused('PRP', call, error)
+            self._user_db_gui.user_db.call('prp_password_set', prp_done, call=call, password=new_prp)
+
+    def _pw_refused(self, what: str, call: str, error):
+        logger.warning(f"Rights tab: {what} password of {call} not stored: {error}")
+        if self.winfo_exists():
+            messagebox.showerror(self._getTabStr('rights_pw_title'),
+                                 self._getTabStr('rights_pw_refused').format(error), parent=self)
 
     def _collect_custom(self) -> dict:
         return {

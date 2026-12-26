@@ -78,7 +78,7 @@ def login(password):
     return bool(srv_root.own.get('login_ok')), bool(cli_root.remote.get('login_ok'))
 
 
-stored = RIGHTS.get_auth_password('MD2XYZ-7')
+stored = RIGHTS.get_prp_secret('MD2XYZ-7')        # N169: the PRP secret (H), not the SYS field
 result = {'stored': bool(stored), 'good': login(sys.argv[1]), 'bad': login(sys.argv[1] + 'x')}
 print('RESULT=' + json.dumps(result))
 '''
