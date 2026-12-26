@@ -140,7 +140,7 @@ class TestLoginUnchanged(unittest.TestCase):
     def test_auto_login_to_2_127_11_unchanged(self):
         """ only admin is closed: the PRP auto login after the handshake still goes to a 2.127.11 """
         p = SimpleNamespace(
-            is_handshake=True, _to_call_str='MD2PRP', cmd_login_request=mock.Mock(),
+            is_handshake=True, _to_call_str='MD2PRP', cmd_login_request=mock.Mock(), _call_unproven=lambda: False,
             _prp_auth=SimpleNamespace(is_authenticated=lambda call: False),
             _rights=SimpleNamespace(get_prp_auto_login=lambda call: True, get_auth_password=lambda call: 'x',
                                     get_sys_password=lambda call: ''),
