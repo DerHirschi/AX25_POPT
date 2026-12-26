@@ -23,8 +23,8 @@ import weakref
 
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
-from prp.prp_const import PRP_OPT_USERDB_SYNC, PRP_VER_USERDB_SYNC, PRP_VER_UDS1_Z3, PRP_FNC_USERDB_SYNC, PRP_USERDB_SYNC_MAX, \
-    PRP_USERDB_SYNC_WIRE_MAX, PRP_FRAME_OVERHEAD, PRP_FEND, PRP_FESC
+from prp.prp_const import PRP_OPT_USERDB_SYNC, PRP_VER_USERDB_SYNC, PRP_VER_UDS1_Z3, PRP_FNC_USERDB_SYNC, \
+    PRP_USERDB_SYNC_MAX, PRP_USERDB_SYNC_WIRE_MAX, PRP_FRAME_OVERHEAD, PRP_FEND, PRP_FESC
 
 HUB_TICK_S = 5.0        # hub timeouts (120 s) checked this often while a link is up
 
