@@ -245,14 +245,6 @@ IMPORT_ALLOWED = IMPORT_ALLOWED_LEGACY | IMPORT_PURE
 # only some names: only the names listed here are free, and only as 'from <module> import <name>'; any other name
 # (a driver class, a submodule) and 'import <package>' count
 IMPORT_PURE_NAMES = {
-    # N128 7.4 (KOORDINATION 26.12., RECHTE): the settings page 'Bulletins (send)' writes the sysop lines into the
-    # config itself and checks them like aprs.bln_tx_set strict, also without a core. These names are pure rules
-    # and constants; aprs_bln_tx loads only the standard library at module level (ratchet:
-    # test_aprs_bln_tx.TestModuleImportsStdlibOnly). The spec-test shims (BulletinScheduler, bln_user_*) stay counted
-    'ax25aprs.aprs_bln_tx': frozenset((
-        'BlnError', 'CFG_DEFAULTS', 'SYSOP_ACTIVE_MAX', 'TEXT_MAX', '_call_list', 'normalize_line', 'parse_id',
-        'sysop_limits',
-    )),
     'ax25.ax25_ports': frozenset((
         'PORT_TYPES',       # the port type names, no driver loads (R59 lazy package; AX25DeviceTAB loads all drivers)
     )),

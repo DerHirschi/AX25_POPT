@@ -213,26 +213,50 @@ class TestShimsNotUsedA7(unittest.TestCase):
         self.assertIsInstance(sched._svc, aprs_bln_core.BlnService)
 
 
-class TestModuleImportsStdlibOnly(unittest.TestCase):
-    def test_module_level_imports_are_stdlib(self):
-        """ KOORDINATION 26.12.: ratchet for the IMPORT_PURE_NAMES entry of test_ui_port_arch_s2 (N128 7.4): at
-        module level aprs_bln_tx imports only the standard library; a core import belongs into a function """
+class TestRulesInSchemaPoint3(unittest.TestCase):
+    """ KOORDINATION>RECHTE-45 point 3: the pure rules live in cfg/schema/aprs_bln.py (standard library only at
+    module level); aprs_bln_tx and the settings page take them from there, so test_ui_port_arch_s2 needs no
+    IMPORT_PURE_NAMES entry for aprs_bln_tx any more """
+    ROOT = __import__('os').path.dirname(__import__('os').path.dirname(__import__('os').path.abspath(__file__)))
+
+    def _module_imports(self, *rel):
         import ast
         import os
-        import sys
-        path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'ax25aprs', 'aprs_bln_tx.py')
-        with open(path, encoding='utf-8') as f:
+        with open(os.path.join(self.ROOT, *rel), encoding='utf-8') as f:
             tree = ast.parse(f.read())
-        stdlib = getattr(sys, 'stdlib_module_names', None) or {'copy', 'random', 're', 'logging'}
         found = []
         for node in tree.body:                          # module level only, functions may import lazily
             if isinstance(node, ast.Import):
-                found += [a.name.split('.')[0] for a in node.names]
+                found += [a.name for a in node.names]
             elif isinstance(node, ast.ImportFrom):
-                found.append('.' if node.level else node.module.split('.')[0])
-        self.assertTrue(found)
-        self.assertEqual([m for m in found if m not in stdlib], [], found)
+                found.append('.' if node.level else node.module)
+        return found
 
+    def test_schema_module_imports_only_stdlib(self):
+        import sys
+        stdlib = getattr(sys, 'stdlib_module_names', None) or {'copy', 'random', 're', 'logging'}
+        found = self._module_imports('cfg', 'schema', 'aprs_bln.py')
+        self.assertTrue(found)
+        self.assertEqual([m for m in found if m.split('.')[0] not in stdlib], [], found)
+
+    def test_one_rule_set(self):
+        from cfg.schema import aprs_bln as rules
+        from ax25aprs import aprs_bln_users
+        for name in ('BlnError', 'parse_id', 'check_text', 'normalize_line', 'normalize_cfg', 'CFG_DEFAULTS',
+                     'TEXT_MAX', 'SYSOP_ACTIVE_MAX', 'tx_path', 'info_field'):
+            with self.subTest(name=name):
+                self.assertIs(getattr(tx, name), getattr(rules, name))
+        self.assertIs(aprs_bln_users.BlnError, rules.BlnError)
+
+    def test_the_page_takes_the_rules_from_the_schema(self):
+        found = self._module_imports('gui', 'aprs', 'guiAPRS_Settings', 'guiAPRS_Settings_BlnTx.py')
+        self.assertIn('cfg.schema.aprs_bln', found)
+        self.assertEqual([m for m in found if m.startswith('ax25aprs')], [])     # counter-check: no core module
+
+    def test_no_area_of_the_settings_tree(self):
+        from cfg import cfg_schema
+        self.assertIn('aprs_bln', cfg_schema.HELPER_MODULES)
+        self.assertNotIn('aprs_bln', cfg_schema._area_names())
 
 if __name__ == '__main__':
     unittest.main()
@@ -240,12 +264,14 @@ if __name__ == '__main__':
 
 class TestPure(unittest.TestCase):
     def test_pure_modules_load_no_core(self):
-        """ aprs_bln_tx and aprs_bln_users: standard library only (and each other), no cfg, no core, no Tk """
+        """ aprs_bln_tx and aprs_bln_users: standard library only (and each other) plus the rules in
+        cfg.schema.aprs_bln (point 3) - no other cfg module, no core, no Tk """
         import subprocess
         import sys
         code = ("import sys; import ax25aprs.aprs_bln_users; "
                 "bad = sorted(m for m in sys.modules if m.split('.')[0] in "
-                "('cfg', 'core', 'tkinter', 'gui', 'ax25', 'cli', 'UserDB', 'fnc')); print(bad)")
+                "('cfg', 'core', 'tkinter', 'gui', 'ax25', 'cli', 'UserDB', 'fnc') "
+                "and m not in ('cfg', 'cfg.schema', 'cfg.schema.aprs_bln')); print(bad)")
         out = subprocess.run([sys.executable, '-c', code], capture_output=True, text=True, timeout=60,
                              cwd=__import__('os').path.dirname(__import__('os').path.dirname(__file__)))
         self.assertEqual(out.stdout.strip(), '[]', out.stderr[-500:])
