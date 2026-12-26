@@ -63,6 +63,41 @@ class TestSchemaSecurityCfg(unittest.TestCase):
             source(sec_snap=SNAP)
         self.assertTrue(self.world.drain(lambda: source._sec_cfg == FILE_SEC))
 
+    def test_lost_answer_asked_again(self):
+        """ SECURITY>GUI-2-19: an answer that never comes does not stop the asking for good """
+        source = src.facade_source(self.root_win)
+        with mock.patch('gui.guiMain.ui_access.core_query_then', return_value=5) as ask:
+            source(sec_snap=SNAP)                       # job 5: its answer is lost
+            self.assertTrue(source._sec_busy)
+            later = src.time.monotonic() + src.SEC_CFG_RENEW_S
+            with mock.patch.object(src.time, 'monotonic', return_value=later):
+                source(sec_snap=SNAP)
+            self.assertEqual(ask.call_count, 1)         # still waiting
+            with mock.patch.object(src.time, 'monotonic', return_value=later + src.SEC_CFG_RENEW_S):
+                source(sec_snap=SNAP)
+            self.assertEqual(ask.call_count, 2)         # given up after 2 * SEC_CFG_RENEW_S, asked again
+
+    def test_no_connection_answer_frees_the_ask(self):
+        """ the collector ends a lost query with done(False, 'no connection to the core') (dca8f1cdf): busy ends,
+        the config so far stays, the next round after SEC_CFG_RENEW_S asks again """
+        from gui.guiMain.ui_access import NO_CONNECTION
+        answers = []
+        with mock.patch('gui.guiMain.ui_access.core_query_then',
+                        side_effect=lambda _o, _n, done: answers.append(done) or 7) as ask:
+            source = src.facade_source(self.root_win)
+            source(sec_snap=SNAP)
+            answers[0](True, '', {'cfg': dict(CORE_SEC)})
+            later = src.time.monotonic() + src.SEC_CFG_RENEW_S
+            with mock.patch.object(src.time, 'monotonic', return_value=later):
+                source(sec_snap=SNAP)
+            self.assertTrue(source._sec_busy)
+            answers[1](False, NO_CONNECTION, None)
+            self.assertFalse(source._sec_busy)
+            self.assertEqual(source._sec_cfg, CORE_SEC)                     # the last known config stays
+            with mock.patch.object(src.time, 'monotonic', return_value=later + src.SEC_CFG_RENEW_S):
+                source(sec_snap=SNAP)
+        self.assertEqual(ask.call_count, 3)
+
     def test_without_a_client_no_config_never_the_file(self):
         source = src.FacadeSource(self.ui, SimpleNamespace())
         with assert_no_logs(self, 'PoPT', level='ERROR'):

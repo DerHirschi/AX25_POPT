@@ -127,6 +127,8 @@ class FacadeSource:
     def _core_sec_cfg(self):
         """ the core's security config as last answered (None before); asks again without waiting """
         now = time.monotonic()
+        if self._sec_busy and now - self._sec_asked >= 2 * SEC_CFG_RENEW_S:
+            self._sec_busy = False      # no answer ever came (client closed, job dropped): ask again (SECURITY-19)
         if self._owner is not None and not self._sec_busy and (not self._sec_asked or
                                                                now - self._sec_asked >= SEC_CFG_RENEW_S):
             from gui.guiMain.ui_access import core_query_then      # security.cfg is a slow query
