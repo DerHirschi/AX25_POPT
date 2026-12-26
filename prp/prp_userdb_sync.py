@@ -19,6 +19,7 @@ itself still checks the partner list, the key and the ranges. An error in any ch
 """
 import logging
 import time
+import weakref
 
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
@@ -59,6 +60,13 @@ def is_request(payload: bytes) -> bool:
 def _default_hub():
     from UserDB.sync.hub import get_hub     # late: the UserDB package is not needed for PRP without sync
     return get_hub()
+
+
+# R66 bug hunt: the hub keeps one sender per partner call. With two PRP links to the same partner (two ports,
+# AXIP and RF) the second one overwrote the first one's sender, and closing either tore the other one down.
+# Now the first link owns the partner in its hub until it goes down; a second link only hands frames to the hub.
+# (id(hub), partner) -> PRPUserDBSync; weak: a link that is gone owns nothing
+_OWNERS = weakref.WeakValueDictionary()
 
 
 class PRPUserDBSync:
@@ -178,12 +186,22 @@ class PRPUserDBSync:
         if hub is None or not partner:
             self._linked = ''
             return
+        key = (id(hub), partner)
+        owner = _OWNERS.get(key)
+        if owner is not None and owner is not self:
+            self._linked = ''
+            if up:
+                log_throttled(logger, logging.INFO, ('prp_uds_second', self._uid()),
+                              f"PRP [{self._uid()}]: user DB sync with {partner} stays on its first PRP link")
+            return                      # down: the other link still owns the partner, leave its sender alone
         try:
             if up:
                 hub.set_link(partner, self.send, self._own_call())
                 self._linked = partner
+                _OWNERS[key] = self
             else:
                 self._linked = ''
+                _OWNERS.pop(key, None)
                 hub.link_down(partner)
         except Exception as ex:     # the hub never raises by contract; if it does, the link stays down here
             self._linked = ''
@@ -231,13 +249,19 @@ class PRPUserDBSync:
             return
         if not self._linked:
             self._set_link(True)
-        if not self._linked:
-            return
         hub = self._hub()
         if hub is None:
             return
+        partner = self._linked
+        if not partner:
+            # a second PRP link to a partner whose first link owns it: the frame still goes to the hub (the
+            # answer leaves on the first link), with this link's own login check
+            partner = self._partner()
+            owner = _OWNERS.get((id(hub), partner)) if partner else None
+            if owner is None or owner is self:
+                return
         try:
-            hub.on_payload(self._linked, payload, self.sysop_ok(payload))
+            hub.on_payload(partner, payload, self.sysop_ok(payload))
         except Exception as ex:     # the hub never raises by contract
             log_throttled(logger, logging.WARNING, ('prp_uds_rx', self._uid()),
                           f"PRP [{self._uid()}]: user DB sync frame not handled: {ex!r}")
