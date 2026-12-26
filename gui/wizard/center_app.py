@@ -17,6 +17,7 @@ from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 import core.wizard.setup_check as setup_check
 from fnc.str_fnc import get_strTab
+from gui.wizard.fonts import heading
 from gui.wizard.icons import ACCENT, draw_icon
 from gui import gui_modules
 from gui.wizard import core_link
@@ -124,17 +125,20 @@ def shown_assistants(modules_cfg) -> tuple:
 
 class SetupCenter:
 
-    def __init__(self, master, lang=0, check=None, opener=None, on_close=None, modules=None, core_missing=None):
+    def __init__(self, master, lang=0, check=None, opener=None, on_close=None, modules=None, core_missing=None,
+                 core_reset=None):
         """
         check():          [Finding] (default: setup_check.check_popt_cfg)
         opener(name):     opens an assistant / the settings ('port', 'beacon', 'settings')
         on_close():       called once when the window closes
         modules():        the gui_cfg_modules value (default: the GUI config); the tiles follow it on refresh
         core_missing():   True when the core did not answer (an assistant could not open): said in the window
+        core_reset():     called before each opener call (only an assistant that asks the core sets it again)
         """
         self._lang = lang
         self._modules = modules or (lambda: POPT_CFG.get_guiPARM_main_param_by_key('gui_cfg_modules'))
         self._core_missing = core_missing or (lambda: False)
+        self._core_reset = core_reset or (lambda: None)
         self._tiles_on = None
         self._check = check or setup_check.check_popt_cfg
         self._opener = opener
@@ -225,14 +229,14 @@ class SetupCenter:
         self._icon(head, 'preview', 48).pack(side='left', padx=(0, 14))
         box = ttk.Frame(head)
         box.pack(side='left', fill='x', expand=True)
-        ttk.Label(box, text=self._t('wz_sc_title'), font=('TkDefaultFont', 14, 'bold')).pack(anchor='w')
+        ttk.Label(box, text=self._t('wz_sc_title'), font=heading(self.win, 14)).pack(anchor='w')
         ttk.Label(box, text=self._t('wz_sc_help'), wraplength=WIN_W - 140, justify='left').pack(anchor='w')
         # check (packed from the bottom before the tiles: it always keeps its room)
         check = ttk.Frame(outer)
         check.pack(side='bottom', fill='x', padx=18)
         line = ttk.Frame(check)
         line.pack(fill='x', pady=(8, 2))
-        ttk.Label(line, text=self._t('wz_sc_check'), font=('TkDefaultFont', 11, 'bold')).pack(side='left')
+        ttk.Label(line, text=self._t('wz_sc_check'), font=heading(self.win, 11)).pack(side='left')
         self.summary = ttk.Label(line, text='')
         self.summary.pack(side='left', padx=12)
         ttk.Button(line, text=self._t('wz_sc_again'), command=self.refresh).pack(side='right')
@@ -255,7 +259,7 @@ class SetupCenter:
         self.detail = ttk.Label(detail, text='', wraplength=WIN_W - 260, justify='left')
         self.detail.pack(side='left', fill='x', expand=True, anchor='w')
         # assistants: tiles, three in a row, in a plain frame (the window does not scroll)
-        ttk.Label(outer, text=self._t('wz_sc_assistants'), font=('TkDefaultFont', 11, 'bold')).pack(
+        ttk.Label(outer, text=self._t('wz_sc_assistants'), font=heading(self.win, 11)).pack(
             anchor='w', padx=18, pady=(6, 2))
         self._tiles_frame = ttk.Frame(outer)
         self._tiles_frame.pack(fill='both', expand=True, padx=18)
@@ -282,7 +286,7 @@ class SetupCenter:
             tiles.columnconfigure(col, weight=1, uniform='tiles')
             pic = self._icon(tile, icon, TILE_PIC)
             pic.grid(row=0, column=0, rowspan=2, padx=(0, 8), sticky='n')
-            title = ttk.Label(tile, text=self._t(title_key), font=('TkDefaultFont', 10, 'bold'))
+            title = ttk.Label(tile, text=self._t(title_key), font=heading(self.win, 10))
             title.grid(row=0, column=1, sticky='w')
             hint = ttk.Label(tile, text=self._t(help_key), foreground=self._muted(),
                              wraplength=(WIN_W - 60) // cols - TILE_PIC - 34, justify='left')
@@ -355,6 +359,7 @@ class SetupCenter:
     def open(self, name):
         if self._opener is None:
             return None
+        self._core_reset()
         try:
             out = self._opener(name)
         except Exception as ex:
@@ -407,7 +412,7 @@ def open_setup_center(main_gui):
                                                                     uds_partners=uds_partners(main_gui)),
                           opener=lambda name: _open_assistant(main_gui, name),
                           on_close=lambda: _OPEN.pop('win', None),
-                          core_missing=core_link.core_missing)
+                          core_missing=core_link.core_missing, core_reset=core_link.reset_core_state)
     except Exception as ex:
         logger.error(f'Setup center: window failed: {ex!r}', exc_info=True)
         return None

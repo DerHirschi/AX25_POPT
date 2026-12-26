@@ -12,6 +12,7 @@ from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab
 from gui import gui_modules as gm
+from gui.wizard.fonts import heading
 from gui.wizard.icons import ACCENT, draw_icon
 
 WIN_W, WIN_H = 1140, 640
@@ -109,12 +110,12 @@ class ModulesWindow:
         notes.pack(side='bottom', fill='x', pady=(4, 0))
         self.note_run = ttk.Label(notes, text=self._t('mod_win_run'), wraplength=WIN_W - 60, justify='left')
         self.note_run.pack(anchor='w')
-        ttk.Label(outer, text=self._t('mod_win_title'), font=('TkDefaultFont', 14, 'bold')).pack(anchor='w')
+        ttk.Label(outer, text=self._t('mod_win_title'), font=heading(self.win, 14)).pack(anchor='w')
         ttk.Label(outer, text=self._t('mod_win_help'), wraplength=WIN_W - 60, justify='left').pack(anchor='w')
         # profiles: four tiles
         head = ttk.Frame(outer)
         head.pack(fill='x', pady=(4, 1))
-        ttk.Label(head, text=self._t('mod_win_profile'), font=('TkDefaultFont', 11, 'bold')).pack(side='left')
+        ttk.Label(head, text=self._t('mod_win_profile'), font=heading(self.win, 11)).pack(side='left')
         self.custom_label = ttk.Label(head, text=self._t('prof_custom'), foreground=ACCENT)
         self.custom_label.pack(side='left', padx=12)
         tiles = ttk.Frame(outer)
@@ -136,7 +137,7 @@ class ModulesWindow:
                 widget.bind('<Button-1>', lambda e, p=pid: self.select_profile(p))
             self.profile_tiles[pid] = tile
         # one tick per module
-        ttk.Label(outer, text=self._t('mod_win_single'), font=('TkDefaultFont', 11, 'bold')).pack(
+        ttk.Label(outer, text=self._t('mod_win_single'), font=heading(self.win, 11)).pack(
             anchor='w', pady=(4, 1))
         grid = ttk.Frame(outer)
         grid.pack(fill='both', expand=True)

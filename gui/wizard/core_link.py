@@ -12,6 +12,12 @@ from core.wizard.remote import remote_apply
 _STATE = {'no_core': False}         # the last build_args: the core did not answer (setup center says so)
 
 
+def reset_core_state():
+    """ before a tile or fix opens something: only a wizard that asks the core sets the state again (GUI-2 NIT,
+    R67: a module hint or a fix without a wizard must not show 'core not connected') """
+    _STATE['no_core'] = False
+
+
 def core_missing() -> bool:
     """ did the last wizard find no core (no config from it)? """
     return bool(_STATE['no_core'])

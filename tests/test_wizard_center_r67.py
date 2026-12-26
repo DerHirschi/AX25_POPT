@@ -32,8 +32,10 @@ class TestTilesFollowModules(unittest.TestCase):
         self.cfg = ALL
         self.missing = False
         from gui.wizard.center_app import SetupCenter
+        self.resets = []
         self.win = SetupCenter(self.root, lang=0, check=lambda: [], opener=lambda name: None,
-                               modules=lambda: self.cfg, core_missing=lambda: self.missing)
+                               modules=lambda: self.cfg, core_missing=lambda: self.missing,
+                               core_reset=lambda: self.resets.append(1))
         self.addCleanup(self.win.close)
 
     def test_refresh_rebuilds_after_a_change(self):
@@ -58,6 +60,20 @@ class TestTilesFollowModules(unittest.TestCase):
         self.missing = False
         self.win.open('port')
         self.assertEqual(self.win.no_core.cget('text'), '')
+        self.assertEqual(len(self.resets), 2)                   # reset before every opener call (GUI-2 NIT 1)
+
+    def test_heading_fonts_grow_with_the_default_font(self):
+        """ GUI-2 NIT 2: no fixed heading sizes, the +10 % fit test measures them too """
+        import tkinter.font as tkfont
+        from gui.wizard.fonts import heading
+        base = tkfont.Font(root=self.root, name='TkDefaultFont', exists=True)
+        old = int(base.cget('size'))
+        self.addCleanup(base.configure, size=old)
+        small = heading(self.win.win, 14)
+        base.configure(size=(abs(old) or 10) * 2 * (1 if old >= 0 else -1))
+        big = heading(self.win.win, 14)
+        self.assertGreater(abs(int(big.cget('size'))), abs(int(small.cget('size'))))
+        self.assertIs(heading(self.win.win, 14), big)            # one font per size and window
 
 
 class TestHiddenTileHint(unittest.TestCase):
@@ -81,6 +97,12 @@ class TestHiddenTileHint(unittest.TestCase):
 
 
 class TestNoCore(unittest.TestCase):
+    def test_reset(self):
+        from gui.wizard import core_link
+        core_link._STATE['no_core'] = True
+        core_link.reset_core_state()
+        self.assertFalse(core_link.core_missing())
+
     def test_warning_throttled_and_state(self):
         from cfg import log_helpers
         from gui.wizard import core_link
