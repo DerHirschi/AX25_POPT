@@ -24,6 +24,7 @@ from fnc.str_fnc import get_strTab
 from gui.guiMain import ui_access
 from gui.netmap import model, styles
 from gui.netmap.canvas import NetCanvas
+from gui.netmap.map_view import NetMap
 
 TICK_MS = 2000              # look for a new version
 MIN_ASK_S = 15.0            # net.graph is slow (JobRunner): not more often than this
@@ -157,7 +158,9 @@ GRAPH_ARGS = {'since_h': SINCE_H, 'port_id': -1, 'layers': ['ax25', 'onward', 'l
 class LagebildFrame(_NetFrame):
     QUERY = 'net.graph'
     VIEWS = ('all', 'ax25', 'netrom', 'live')
-    MODES = ('schema', 'list')
+    MODES = ('schema', 'map', 'list')
+    COMPACT_MODES = ('schema', 'list')       # the MH window has its own map below the tabs
+    POS_SRC = ('userdb', 'aprs', 'locator', 'inventory')    # spec 3: the order of the origins
 
     def __init__(self, master, root_win, compact: bool = False):
         super().__init__(master, root_win)
@@ -175,7 +178,7 @@ class LagebildFrame(_NetFrame):
                             command=self.redraw).pack(side=tk.LEFT)
         ttk.Separator(bar, orient=tk.VERTICAL).pack(side=tk.LEFT, fill=tk.Y, padx=4)
         self.mode_var = tk.StringVar(self, value='schema')
-        for name in self.MODES:
+        for name in (self.COMPACT_MODES if compact else self.MODES):
             ttk.Radiobutton(bar, text=s('nm_mode_' + name), value=name, variable=self.mode_var, style='Toolbutton',
                             command=self._mode).pack(side=tk.LEFT)
         self.uncertain_var = tk.BooleanVar(self, value=True)
@@ -207,6 +210,7 @@ class LagebildFrame(_NetFrame):
                                       ('typ', s('nm_c_typ'), 70), ('ring', s('nm_c_hops'), 50, tk.E),
                                       ('last', s('nm_c_last'), 100), ('pos', s('nm_c_pos'), 70)])
         self.list.bind('<<TreeviewSelect>>', self._list_selected)
+        self.netmap = None                   # built on the first choice of "Karte" (no tile before)
         self._mode()
 
     def _legend_text(self) -> str:
@@ -234,6 +238,8 @@ class LagebildFrame(_NetFrame):
     def redraw(self):
         self.view = model.build_view(self.graph, self.flt())
         self.schema.show(self.view, marked=self._marked())
+        if self.netmap is not None and self.mode_var.get() == 'map':
+            self.netmap.show(self.view, marked=self._marked())
         _fill(self.list, [(call, st.alias, st.typ, '-' if self.view.rings.get(call) is None
                            else self.view.rings[call], _fmt_time(st.last),
                            ('≈' if st.approx else '✓') if st.has_pos else '-')
@@ -244,6 +250,8 @@ class LagebildFrame(_NetFrame):
             text += ' · ' + self.s('nm_cut').format(n=self.view.cut)
         if self.graph.truncated:
             text += ' · ' + self.s('nm_truncated').format(n=self.graph.truncated)
+        if self.netmap is not None and self.mode_var.get() == 'map' and self.netmap.missing:
+            text += ' · ' + self.s('nm_map_missing').format(n=self.netmap.missing)
         self.set_status(text)
 
     def _marked(self) -> set:
@@ -286,12 +294,30 @@ class LagebildFrame(_NetFrame):
 
     # ---------------------------------------------------------------- view
     def _mode(self):
-        self.schema.pack_forget()
-        self.list.pack_forget()
-        (self.list if self.mode_var.get() == 'list' else self.schema).pack(fill=tk.BOTH, expand=True)
+        mode = self.mode_var.get()
+        for widget in (self.schema, self.list, self.netmap):
+            if widget is not None:
+                widget.pack_forget()
+        if mode == 'map' and not self._compact:
+            if self.netmap is None:
+                self.netmap = NetMap(self.body, self._root_win, on_select=self._selected)
+            self.netmap.pack(fill=tk.BOTH, expand=True)
+            if self.view is not None:
+                self.redraw()
+        else:
+            (self.list if mode == 'list' else self.schema).pack(fill=tk.BOTH, expand=True)
+
+    def origin_text(self, call) -> str:
+        src = self.netmap.origin(call) if self.netmap is not None else ''
+        if not src:
+            return ''
+        name = self.s('nm_src_' + src) if src in self.POS_SRC else src
+        return self.s('nm_map_origin').format(call=call, src=name)
 
     def _selected(self, call):
         self.dest_var.set(call)
+        if self.netmap is not None and self.mode_var.get() == 'map':
+            self.route_lbl.configure(text=self.origin_text(call))
 
     def _list_selected(self, _event=None):
         sel = self.list.selection()
