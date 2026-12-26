@@ -1143,6 +1143,11 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         fnc = getattr(alarms, 'show_module_icons', None)
         if callable(fnc):
             fnc(gui_modules.off_keys('alarm', cfg))
+        # N131 M4 e: the switches of the side tab Global (both side frames)
+        for side in (getattr(self, 'tabbed_sideFrame', None), getattr(self, 'tabbed_sideFrame2', None)):
+            fnc = getattr(getattr(side, '_global', None), 'set_module_switches_off', None)
+            if callable(fnc):
+                fnc(gui_modules.off_keys('global', cfg))
 
     def apply_status_bars(self):
         """ GUI-79: show/hide the channel status bars (quick settings 'Global'), at once, for all channels.
