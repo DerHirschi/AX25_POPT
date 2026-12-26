@@ -615,7 +615,9 @@ class back (`wire.error_from_wire`), an unknown class becomes `RuntimeError`.
       reset it): refused, and once an hour a notice `secret_read_limit` (warn) at the core's computer.
     Granted: the answer goes out like the local one, but values under hashes and key material
     (`leaks.NEVER_READ`: `*_hash`, `*sha256*`, salt, host mask, private/pair/sync keys) stay `'***'` - not even the
-    local GUI shows those. One audit line per answer: service `gui`, action `secret_read`, `call`, `by`, `login`
+    local GUI shows those. Key material (`leaks.KEY_MATERIAL`, a narrow part of NEVER_READ: salt, private/pair/
+    sync keys, `sha256`, `pw_hash`) is `'***'` in every answer to a network client, with and without reveal, also
+    where no secret key names it (`pair_key`); a bool or None stays ("set"). One audit line per answer: service `gui`, action `secret_read`, `call`, `by`, `login`
     (client id, never the token), `entry`, `target` (`area=db_cfg`, `call=...`), `fields` (the paths that went out
     unmasked, relative to the answer, e.g. `password,ports.3.axip_add`; `*` when the answer is the secret itself) -
     never a value. A slow query, an async query and a command with result send `job_done` with `secret: true`
