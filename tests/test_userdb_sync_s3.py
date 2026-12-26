@@ -172,7 +172,7 @@ class TestHub(Base):
         self.assertEqual(self.a.hub.link_state('MD2BBB')['state'], 'receiving')
         self.a.hub.link_down('MD2BBB')
         self.assertEqual(self.a.hub.link_state('MD2BBB'), {'state': 'idle', 'link': False, 'error': 'link',
-                                                          'next_full': 0})
+                                                          'next_full': 0, 'peer_full': 0})
         self.assertEqual(self.a.hub.reviews(), [])
 
     def test_timeout(self):
@@ -681,6 +681,62 @@ class TestHunt65(Base):
             self.assertEqual(self.a.offer('MD2BBB'), session.E_OFFER_UNSAVED)
         self.assertEqual(len(self.b.previews()), 1)         # it went out
         self.assertEqual(state.SyncState(self.a.state.path).offered('MD2BBB'), 0)   # not on disk: sent again
+
+
+class TestH1DelivererBrake(Base):
+    """ R66 H1: the deliverer's full brake outlives its restart; NAK rate says when (w=seconds) """
+
+    def tmp(self):
+        return self.tmp_data_dir if hasattr(self, 'tmp_data_dir') else os.getcwd()
+
+    def test_lost_answer_brake_outlives_b_restart_and_says_when(self):
+        self.a.partners.set_key('MD2BBB', KEY)
+        self.b.partners.set_key('MD1AAA', KEY)
+        self.put(self.b, 'MD5ABC', name='Erika')
+        wire(self.a, self.b, drop=lambda src, i, d: src is self.b)      # the answer lost on the radio path
+        self.assertEqual(self.a.fetch('MD2BBB', full=True), '')
+        self.clock.t += session.TIMEOUT_S + 1
+        self.a.hub.tick()                                  # a: timeout, its own brake back (B1)
+        self.assertEqual(self.a.hub.link_state('MD2BBB')['next_full'], 0)
+        b2 = Station(self.tmp(), 'b', 'MD2BBB', self.clock, db=self.b.db)  # b restarts
+        b2.partners.set_key('MD1AAA', KEY)
+        wire(self.a, b2)
+        self.assertEqual(self.a.fetch('MD2BBB', full=True), '')
+        self.assertIn(b' why=rate', b2.out[-1])
+        self.assertIn(b' w=', b2.out[-1])
+        st = self.a.hub.link_state('MD2BBB')
+        self.assertEqual(st['error'], 'nak:rate')
+        lost_at = int(self.clock()) - session.TIMEOUT_S - 1
+        self.assertEqual(st['next_full'], 0)                       # our own brake: free (B1)
+        self.assertAlmostEqual(st['peer_full'], lost_at + session.SERVE_FULL_EVERY_S, delta=2)
+        b2.out.clear()
+        self.assertEqual(self.a.fetch('MD2BBB', full=True), session.E_RATE)   # no needless REQ
+        self.assertEqual(b2.out, [])
+
+    def test_served_brake_in_the_future_is_none(self):
+        """ SECURITY>USERDB-38 KANN 1: served_full one day ahead (clock set back) - b serves, no NAK rate """
+        self.put(self.b, 'MD5ABC', name='Erika')
+        self.b.state.set_served_full('MD1AAA', int(self.clock()) + 86400)
+        b2 = Station(self.tmp(), 'b', 'MD2BBB', self.clock, db=self.b.db)
+        wire(self.a, b2)
+        self.assertEqual(self.a.fetch('MD2BBB', full=True), '')
+        self.assertEqual(len(self.a.previews()), 1)
+        self.assertNotIn(b' why=rate', b''.join(b2.out))
+
+    def test_unsigned_or_wild_n_ignored(self):
+        self.a.partners.set_key('MD2BBB', KEY)
+        wire(self.a, self.b)
+        link = self.a.hub._link('MD2BBB')
+        for n in ('0', '3601', '99999999', 'x'):
+            with self.subTest(n=n):
+                msg = uds1.Message('NAK', 'MD2BBB', int(self.clock()), {'why': 'rate', 'w': n}, [])
+                self.a.hub._on_nak('MD2BBB', link, msg, signed=True)
+                self.assertEqual(self.a.hub.link_state('MD2BBB')['peer_full'], 0)
+        msg = uds1.Message('NAK', 'MD2BBB', int(self.clock()), {'why': 'rate', 'w': '600'}, [])
+        self.a.hub._on_nak('MD2BBB', link, msg, signed=False)
+        self.assertEqual(self.a.hub.link_state('MD2BBB')['peer_full'], 0)
+        self.a.hub._on_nak('MD2BBB', link, msg, signed=True)
+        self.assertEqual(self.a.hub.link_state('MD2BBB')['peer_full'], int(self.clock()) + 600)
 
 
 class TestInterop(Base):

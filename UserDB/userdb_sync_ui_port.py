@@ -111,7 +111,7 @@ def _soft_call(value) -> str:
 
 
 NO_LINK = {'partner': '', 'enabled': False, 'cap': '', 'key_set': False, 'key_expected': False, 'link': False,
-           'state': 'idle', 'error': '', 'cursor': 0, 'next_full': 0}
+           'state': 'idle', 'error': '', 'cursor': 0, 'next_full': 0, 'peer_full': 0}
 
 
 @query('udbsync.link', role='admin', local_only=True, args={'call': str})
@@ -126,7 +126,8 @@ def _link(core, call):
     return {'partner': row['call'], 'enabled': bool(row['enabled']), 'cap': str(row['cap']),
             'key_set': bool(row['key_set']), 'key_expected': bool(row['key_expected']), 'link': bool(row['link']),
             'state': str(row['state']), 'error': row['error'], 'cursor': row['cursor'],
-            'next_full': row['next_full']}       # unix time of the next full fetch, 0 = now (Nachtest B1)
+            'next_full': row['next_full'],       # unix time of the next full fetch, 0 = now (Nachtest B1)
+            'peer_full': int(hub.link_state(call).get('peer_full') or 0)}   # the partner's, from NAK rate (R66 H1)
 
 
 @command('udbsync.partner_set', role='admin', local_only=True,

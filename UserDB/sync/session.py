@@ -89,6 +89,7 @@ class _Link:
         self.last_full = -1e18
         self.prev_full = -1e18          # last_full before a full fetch started: back when it fails (Nachtest B1)
         self.last_served_full = -1e18
+        self.peer_full = 0.0            # the partner said with NAK rate w= when its next full answer goes (R66 H1)
         self.last_error = ''
 
 
@@ -126,6 +127,9 @@ class SyncHub:
             last = self.state.last_full(partner)        # the brake outlives a restart (R65 hunt F2)
             if last:
                 link.last_full = link.prev_full = float(last)
+            served = self.state.served_full(partner)    # and the deliverer's one (R66 H1)
+            if served:
+                link.last_served_full = float(served)
         return link
 
     @staticmethod
@@ -143,14 +147,14 @@ class SyncHub:
             logger.warning(f"User-DB sync: send to partner failed ({type(ex).__name__})")
             return False
 
-    def _nak(self, partner: str, link: _Link, why: str):
+    def _nak(self, partner: str, link: _Link, why: str, extra: Optional[Dict[str, str]] = None):
         """ signed with the partner's key if there is one (Nachtest N1: an unsigned NAK was dropped as
             'signature' by a partner that has a key); never for a bad signature (no oracle, 5.3) """
         if link.send is None or not link.own_call:
             return
         try:
             key = self.partners.key_bytes(partner) if self.partners.get(partner) else None
-            data = uds1.encode('NAK', link.own_call, int(self._clock()), {'why': why}, key=key)
+            data = uds1.encode('NAK', link.own_call, int(self._clock()), dict(extra or {}, why=why), key=key)
         except ValueError:
             return
         self._send(partner, link, data)
@@ -284,6 +288,9 @@ class SyncHub:
         if link.state != IDLE:
             self._abort(link, 'nak')
         link.last_error = 'nak:' + why + ('' if signed else ':unsigned')
+        wait = msg.param_int('w', 0) if signed and why == 'rate' else 0
+        if 0 < wait <= SERVE_FULL_EVERY_S:              # the partner says when (R66 H1): no full REQ before
+            link.peer_full = self._clock() + wait
         if signed:
             self._audit('nak', partner, why=why, signed=True)
             return
@@ -325,10 +332,13 @@ class SyncHub:
             return
         now = self._clock()
         if since == 0:
-            if now - link.last_served_full < SERVE_FULL_EVERY_S:
-                self._reject(partner, link, 'rate')         # its own reason (was 'size', Nachtest N1)
+            wait = link.last_served_full + SERVE_FULL_EVERY_S - now
+            if 0 < wait <= SERVE_FULL_EVERY_S:
+                self._reject(partner, link, 'rate', nak=False)    # its own reason (was 'size', Nachtest N1)
+                self._nak(partner, link, 'rate', {'w': str(int(wait) + 1)})   # w: seconds until it goes (R66 H1)
                 return
             prev_served, link.last_served_full = link.last_served_full, now
+            self._keep_cursor(lambda: self.state.set_served_full(partner, int(now)))   # outlives a restart
         records, more, rev_to = merge.export_delta(self.db, since, skip_origin=partner)    # no echo (B3)
         rev_to = max(int(rev_to), since)
         params = {'r': str(rev_to)}
@@ -341,6 +351,7 @@ class SyncHub:
                 link.last_error = 'send'
                 if since == 0:
                     link.last_served_full = prev_served         # not delivered: does not count (B1)
+                    self._keep_cursor(lambda: self.state.set_served_full(partner, max(0, int(prev_served))))
                 self._nak(partner, link, 'size')    # PRP>USERDB-8: the fetcher ends at once, not after TIMEOUT_S
                 return
         self._audit('served', partner, n=len(records), parts=len(parts), since=since)
@@ -361,7 +372,8 @@ class SyncHub:
             since = 0 if full else int(self.state.cursor(partner))
             now = self._clock()
             if since == 0:
-                if 0 <= now - link.last_full < FULL_EVERY_S:  # a brake in the future (clock set back): none
+                # a brake in the future (clock set back, SECURITY>USERDB-38) holds nothing back
+                if 0 <= now - link.last_full < FULL_EVERY_S or now < link.peer_full <= now + SERVE_FULL_EVERY_S:
                     return E_RATE
                 link.prev_full, link.last_full = link.last_full, now
             link.full, link.first_since, link.follow_ups, link.collected = since == 0, since, 0, []
@@ -606,7 +618,8 @@ class SyncHub:
         with self._lock:
             link = self._links.get(partner)
             if link is None:
-                return {'state': IDLE, 'link': False, 'error': '', 'next_full': 0}
+                return {'state': IDLE, 'link': False, 'error': '', 'next_full': 0, 'peer_full': 0}
             wait = link.last_full + FULL_EVERY_S - self._clock()
             return {'state': link.state, 'link': bool(link.send and link.own_call), 'error': link.last_error,
-                    'next_full': int(link.last_full + FULL_EVERY_S) if 0 < wait <= FULL_EVERY_S else 0}
+                    'next_full': int(link.last_full + FULL_EVERY_S) if 0 < wait <= FULL_EVERY_S else 0,
+                    'peer_full': int(link.peer_full) if link.peer_full > self._clock() else 0}

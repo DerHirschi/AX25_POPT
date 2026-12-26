@@ -275,7 +275,7 @@ class TestFacade(Base):
         self.run_cmd('udbsync.key_set', call='MD2BBB', key=KEY)
         got = self.admin.query('udbsync.link', call=' md2bbb ')
         self.assertEqual(set(got), {'partner', 'enabled', 'cap', 'key_set', 'key_expected', 'link', 'state',
-                                    'error', 'cursor', 'next_full'})
+                                    'error', 'cursor', 'next_full', 'peer_full'})
         self.assertEqual((got['partner'], got['cap'], got['key_set'], got['link'], got['state']),
                          ('MD2BBB', 'C', True, False, 'idle'))
         self.assertNotIn(KEY, repr(got))

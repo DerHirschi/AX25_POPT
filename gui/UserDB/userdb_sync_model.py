@@ -181,11 +181,18 @@ class SyncModel:
             parts.append(self._tr('sync_win_key_none'))
         if not link.get('enabled'):
             parts.append(self._tr('sync_win_disabled'))
-        if link.get('error'):
-            parts.append(self.error_text(str(link['error'])))
         next_full = link.get('next_full') or 0
-        if isinstance(next_full, int) and next_full > time.time():
-            parts.append(self._tr('sync_win_next_full').format(time.strftime('%H:%M', time.localtime(next_full))))
+        next_full = next_full if isinstance(next_full, int) and next_full > time.time() else 0
+        at = time.strftime('%H:%M', time.localtime(next_full)) if next_full else ''
+        error = str(link.get('error') or '')
+        peer_full = link.get('peer_full') or 0
+        if error == 'nak:rate' and isinstance(peer_full, int) and peer_full > time.time():   # the partner said when
+            parts.append(self._tr('sync_win_peer_full').format(time.strftime('%H:%M', time.localtime(peer_full))))
+            return ' · '.join(parts)
+        if error:
+            parts.append(self.error_text(error))
+        if next_full:
+            parts.append(self._tr('sync_win_next_full').format(at))
         return ' · '.join(parts)
 
     def error_text(self, code: str) -> str:

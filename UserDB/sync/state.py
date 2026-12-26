@@ -40,7 +40,7 @@ class SyncState:
             if not uds1.valid_call(call) or not isinstance(item, dict):
                 continue
             out[call] = {k: v for k, v in item.items()
-                         if k in ('cursor', 'last_full', 'offered', 'last_fetch', 'last_offer') and isinstance(v, int) and not isinstance(v, bool) and v >= 0}
+                         if k in ('cursor', 'last_full', 'offered', 'last_fetch', 'last_offer', 'served_full') and isinstance(v, int) and not isinstance(v, bool) and v >= 0}
         return out
 
     def _broken(self, why: str) -> dict:
@@ -112,13 +112,31 @@ class SyncState:
         with self._lock:
             return self._partners.get(str(partner).upper(), {}).get('last_full', 0)
 
+    def served_full(self, partner: str) -> int:
+        """ when we last served the partner a full sync, unix seconds, 0 = never (deliverer brake, R66 H1) """
+        with self._lock:
+            return self._partners.get(str(partner).upper(), {}).get('served_full', 0)
+
+    def set_served_full(self, partner: str, now: int):
+        partner = str(partner).upper()
+        if not uds1.valid_call(partner) or not isinstance(now, int) or now < 0:
+            return
+        with self._lock:
+            item = self._partners.setdefault(partner, {})
+            if now:
+                item['served_full'] = now
+            else:
+                item.pop('served_full', None)
+            self._save()
+
     def forget_full(self, partner: str):
         """ the partner starts anew (removed by the sysop): no full brake kept; a write error is logged """
         with self._lock:
             item = self._partners.get(str(partner).upper())
-            if not item or 'last_full' not in item:
+            if not item or not ({'last_full', 'served_full'} & set(item)):
                 return
-            del item['last_full']
+            item.pop('last_full', None)
+            item.pop('served_full', None)
             try:
                 self._save()
             except OSError as ex:

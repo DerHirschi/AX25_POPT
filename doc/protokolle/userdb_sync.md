@@ -276,7 +276,11 @@ If the connection breaks, nothing is applied; the next REQ starts at the old cur
 - per record each field code counts once, a second one is skipped; a line with more than 32 TAB parts is broken;
 - per partner at most one full sync per hour (the deliverer refuses a second full answer within
   `SERVE_FULL_EVERY_S` = 3600 s, `UserDB/sync/session.py`, NAK `rate`); a full fetch that fails (NAK, timeout, link down, send error) does
-  not count, nor a full answer that could not be sent; the window shows when the next full fetch goes
+  not count, nor a full answer that could not be sent. The deliverer keeps its brake in its state file
+  (`served_full`), so it outlives a restart; a full answer that was sent but lost on the radio path counts there,
+  the fetcher waits up to 1 h. The deliverer's signed `NAK why=rate` carries `w=<seconds>` until the next full
+  answer goes (1-3600; R66); the fetcher sends no full REQ before then (`udbsync.link` `peer_full`; its own `next_full` stays as it is) and the window shows
+  "other side: full fetch from HH:MM". A `w` outside 1-3600 or in an unsigned NAK is ignored; the window shows when the next full fetch goes
   (`udbsync.link` `next_full`). A fetch or an offer that went through clears the old link error;
 - case (b): one fetch per call and day, at most 2 at the same time, file at most 64 KB compressed (otherwise delta
   only); a stuck `UDB GET` that never ends frees its slot after `RUN_MAX_S` = 1800 s (`UserDB/sync/udb_file.py`);
