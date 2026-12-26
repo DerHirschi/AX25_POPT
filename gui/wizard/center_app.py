@@ -226,7 +226,7 @@ class SetupCenter:
         self.btn_modules.pack(side='left')
         ttk.Separator(outer, orient='horizontal').pack(side='bottom', fill='x')
         head = ttk.Frame(outer)
-        head.pack(fill='x', padx=18, pady=(10, 4))
+        head.pack(fill='x', padx=18, pady=(6, 2))
         self._icon(head, 'preview', 48).pack(side='left', padx=(0, 14))
         box = ttk.Frame(head)
         box.pack(side='left', fill='x', expand=True)
@@ -236,7 +236,7 @@ class SetupCenter:
         check = ttk.Frame(outer)
         check.pack(side='bottom', fill='x', padx=18)
         line = ttk.Frame(check)
-        line.pack(fill='x', pady=(8, 2))
+        line.pack(fill='x', pady=(4, 2))
         ttk.Label(line, text=self._t('wz_sc_check'), font=heading(self.win, 11)).pack(side='left')
         self.summary = ttk.Label(line, text='')
         self.summary.pack(side='left', padx=12)
@@ -245,23 +245,26 @@ class SetupCenter:
         frame.pack(fill='x', pady=(2, 2))
         self.tree = ttk.Treeview(frame, columns=('text',), show='tree', height=CHECK_ROWS, selectmode='browse')
         self.tree.column('#0', width=34, minwidth=34, stretch=False, anchor='center')
-        self.tree.column('text', width=WIN_W - 100, stretch=True)
+        self.tree.column('text', width=WIN_W - 340, stretch=True)     # room for the fix button beside it
         bar = ttk.Scrollbar(frame, orient='vertical', command=self.tree.yview)
         self.tree.configure(yscrollcommand=bar.set)
         bar.pack(side='right', fill='y')
+        self._bar = bar
         self.tree.pack(side='left', fill='x', expand=True)
+        # the fix of the chosen finding beside the list (R69: in a row of its own below the list the button made the
+        # check taller and cut the tiles at +10 % in the theme classic; in the line above it did not fit in Dutch)
+        self.fix_button = ttk.Button(frame, text='', command=self.fix)
         self.tree.tag_configure('error', foreground='#d9534f')
         self.tree.tag_configure('warn', foreground='#d9a000')
         self.tree.bind('<<TreeviewSelect>>', lambda e: self._show_finding())
         self.tree.bind('<Double-1>', lambda e: self.fix())
         detail = ttk.Frame(check)
-        detail.pack(fill='x', pady=(2, 4))
-        self.fix_button = ttk.Button(detail, text='', command=self.fix)
-        self.detail = ttk.Label(detail, text='', wraplength=WIN_W - 260, justify='left')
+        detail.pack(fill='x', pady=(2, 2))
+        self.detail = ttk.Label(detail, text='', wraplength=WIN_W - 60, justify='left')    # the fix button is above
         self.detail.pack(side='left', fill='x', expand=True, anchor='w')
         # assistants: tiles, three in a row, in a plain frame (the window does not scroll)
         ttk.Label(outer, text=self._t('wz_sc_assistants'), font=heading(self.win, 11)).pack(
-            anchor='w', padx=18, pady=(6, 2))
+            anchor='w', padx=18, pady=(2, 2))
         self._tiles_frame = ttk.Frame(outer)
         self._tiles_frame.pack(fill='both', expand=True, padx=18)
         self.tiles = {}
@@ -283,14 +286,16 @@ class SetupCenter:
             col = i % cols
             tile = ttk.Frame(tiles, relief='groove', borderwidth=2, padding=(6, 2), cursor='hand2')
             tile.grid(row=i // cols, column=col, sticky='nsew', padx=(0, 8 if col < cols - 1 else 0),
-                      pady=(0, 4))
+                      pady=(0, 2))
             tiles.columnconfigure(col, weight=1, uniform='tiles')
             pic = self._icon(tile, icon, TILE_PIC)
             pic.grid(row=0, column=0, rowspan=2, padx=(0, 8), sticky='n')
-            title = ttk.Label(tile, text=self._t(title_key), font=heading(self.win, 10))
+            wrap = (WIN_W - 60) // cols - TILE_PIC - 34
+            # the title wraps too (R69: 'Set up the mailbox (BBS/PMS)' was cut at +10 % on the vps)
+            title = ttk.Label(tile, text=self._t(title_key), font=heading(self.win, 10), wraplength=wrap,
+                              justify='left')
             title.grid(row=0, column=1, sticky='w')
-            hint = ttk.Label(tile, text=self._t(help_key), foreground=self._muted(),
-                             wraplength=(WIN_W - 60) // cols - TILE_PIC - 34, justify='left')
+            hint = ttk.Label(tile, text=self._t(help_key), foreground=self._muted(), wraplength=wrap, justify='left')
             hint.grid(row=1, column=1, sticky='w')
             for widget in (tile, pic, title, hint):
                 widget.bind('<Button-1>', lambda e, n=name: self.open(n))
@@ -346,12 +351,12 @@ class SetupCenter:
         self.detail.configure(text=self._t(finding.text_key, *finding.args))
         if finding.fix:
             self.fix_button.configure(text=self._t('wz_sc_fix_' + finding.fix))
-            self.fix_button.pack(side='right', anchor='n', padx=(8, 0))
+            self.fix_button.pack(side='right', anchor='n', padx=(8, 0), before=self._bar)   # right of the bar
         else:
             self.fix_button.pack_forget()
 
     def fix(self):
-        """ Opens what fixes the chosen finding (button below the list, double click) """
+        """ Opens what fixes the chosen finding (button beside the list, double click) """
         finding = self.selected()
         if finding is None or not finding.fix:
             return None
