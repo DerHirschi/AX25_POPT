@@ -336,6 +336,28 @@ class TestNotices(Base):
             other.call(a)
         self.assertEqual(len(self.notices('remote_system_used')), 2)
 
+    def test_f5_security_cfg_and_own_unban(self):
+        import UserDB.rights_manager as rm
+        f5 = self.cmd('userdb.sysweb_access_set', args={'call': str, 'role': str, 'password': (str, '')})
+        for helper, fnc in (('gui_admins', lambda *a, **k: frozenset({'MD1ADM'})),
+                            ('gui_admins_after', lambda *a, **k: frozenset({'MD1ADM', 'MD5OPR'})),
+                            ('own_account_hit', lambda *a, **k: False), ('f5_action', lambda *a, **k: 'admin_grant'),
+                            ('rights_opening', lambda *a, **k: '')):
+            p = mock.patch.object(rm, helper, fnc, create=True)
+            p.start()
+            self.addCleanup(p.stop)
+        self.rec(self.adm).mark_step_up()
+        self.adm.call(f5, call='MD5OPR', role='admin')
+        cfg = self.cmd('security.cfg_set', args={'edit': dict})
+        self.adm.call(cfg, edit={'enabled': False})
+        unban = self.cmd('security.unban', args={'target': str})
+        self.rec(self.adm).peer = '198.51.100.7'
+        self.adm.call(unban, target='203.0.113.9')
+        self.run_jobs()
+        self.adm.call(unban, target='198.51.100.7')
+        self.run_jobs()
+        self.assertEqual([c.args[1] for c in self.notices()], ['remote_f5', 'remote_security_cfg', 'remote_own_unban'])
+
     def test_lost_notice_never_raises(self):
         self.sec.notice.side_effect = RuntimeError('down')
         name = self.cmd('core.restart')

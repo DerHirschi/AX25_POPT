@@ -97,6 +97,7 @@ STEP_UP_ALWAYS = frozenset()            # F5 (another account admin, another adm
 NOTICE_ALWAYS = {
     'core.quit': 'remote_quit',
     'core.restart': 'remote_restart',
+    'security.cfg_set': 'remote_security_cfg',      # Security off, the protect list ... (one place, all of them)
 }
 
 
@@ -303,6 +304,11 @@ def after_dispatch(entry, args, rec):
         name = entry.name
         account = safe_text(str(getattr(rec, 'account', '') or '?'), 12)
         kind = NOTICE_ALWAYS.get(name)
+        if not kind and step_up_need(entry, args, rec) == 'always':
+            kind = 'remote_f5'                          # another account admin, another admin's password (F5)
+        if not kind and name == 'security.unban' and str((args or {}).get('target', '')) == str(
+                getattr(rec, 'peer', '') or '\x00'):
+            kind = 'remote_own_unban'                   # the login's own address unbanned
         if kind:
             get_security().notice('gui', kind, text=f'Remote GUI: {name} by {account} from the network',
                                   severity='warn')

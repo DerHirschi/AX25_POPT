@@ -650,8 +650,9 @@ class back (`wire.error_from_wire`), an unknown class becomes `RuntimeError`.
   - One's own password: `gui.own_password_set(old, new)` (any role, `net` only) - the login's account, never an
     argument; a wrong old password counts as `login_fail` in the `gui` login brake, a waiting brake refuses without
     a check.
-  - Notices (warn) at the core's computer: `remote_quit`, `remote_restart` each time; `remote_system_used` at the
-    first `REMOTE_SYSTEM` entry of a login.
+  - Notices (warn) at the core's computer: `remote_quit`, `remote_restart`, `remote_security_cfg` (`security.cfg_set`:
+    Security off, protect list ...), `remote_f5` and `remote_own_unban` (the login's own address) each time;
+    `remote_system_used` at the first `REMOTE_SYSTEM` entry of a login.
   - Events: `save_all` also to a network admin, `station_dump_done` only with `gui.remote_system`; every event
     payload to a network client goes through `leaks.redact_result` (events have no reveal: ask with a query).
   - Guard (`tests/test_ui_port_net_admin_r69.py`): every `local_only` entry with a path/file/dir/cmd/program/script
