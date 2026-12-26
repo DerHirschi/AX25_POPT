@@ -26,7 +26,7 @@ class TestRoutingPorts(unittest.TestCase):
         self.win = _win(self.world)
 
     def test_one_wait_then_kept(self):
-        with assert_no_logs(self, 'gui', 'WARNING'):
+        with assert_no_logs(self, 'PoPT', 'WARNING'):
             for _ in range(5):
                 self.assertEqual(self.win.port_choices(), {1: ('AXIP', 'AXIP')})
         self.assertEqual((self.world.waited, self.world.sent), (['routing.ports'], []))

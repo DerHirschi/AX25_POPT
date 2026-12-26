@@ -34,7 +34,7 @@ class TestFtRounds(unittest.TestCase):
         self.win = _win(self.world)
 
     def test_one_wait_per_open_then_rounds(self):
-        with assert_no_logs(self, 'gui', 'WARNING'):
+        with assert_no_logs(self, 'PoPT', 'WARNING'):
             self.win._refresh_active()
             self.assertEqual(self.win._paths_round.get(), {'log_file': '/tmp/x.log'})
             self.rows.append(dict(ROW, key='k2'))
