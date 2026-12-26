@@ -375,7 +375,8 @@ class TestLoginAck(unittest.TestCase):
         states, sent = {}, []
         auth._prp_root = type('R', (), {'uid': f'MD1AAA:MD2BBB:{self.id()}',          # own throttle key per test
                                         'prp_tx': lambda _s, **kw: sent.append(kw)})()
-        auth._state_manager = type('S', (), {'set_remote': lambda _s, k, v: states.__setitem__(k, v)})()
+        auth._state_manager = type('S', (), {'set_remote': lambda _s, k, v: states.__setitem__(k, v),
+                                             'del_pending': lambda _s, _opt: None})()
         auth.admin_sig = type('G', (), {'set_tx_key': lambda _s, k: states.__setitem__('tx_key', k)})()
         auth._nonces = type('N', (), {'is_ours': lambda _s, nonce: False})()          # a foreign challenge
         auth._password_hash = auth._cli_nonce = auth._pending_key = None

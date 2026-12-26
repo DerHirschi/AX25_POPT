@@ -358,8 +358,17 @@ class PRPAuthHandler:
         logger.info(f"PRP Auth: Login-Request gesendet – UID: {self._prp_root.uid}")
         return True
 
+    def _drop_own_login(self):
+        """ Client: a login of ours that is still on its way ends here (logout, answer done): a late ACK for it
+        must not set remote login_ok again, and the pending LOGIN_RESP must not block the next (auto) login """
+        self._password_hash = None
+        self._cli_nonce = None
+        self._pending_key = None
+        self._state_manager.del_pending(PRP_OPT_LOGIN_RESP)
+
     def initiate_logout(self):
         """Client: Startet Logout"""
+        self._drop_own_login()
         self._state_manager.add_pending(PRP_OPT_LOGOUT, {'login_ok': False})
         self._prp_root.prp_tx(opt_id=PRP_OPT_LOGOUT, tx_flag=True, data=b'', prio=True)
         logger.info(f"PRP Auth: Logout gesendet – UID: {self._prp_root.uid}")
@@ -620,9 +629,7 @@ class PRPAuthHandler:
             self.admin_sig.set_tx_key(None)
             self._state_manager.set_remote('login_ok', False)
         # Aufräumen
-        self._password_hash = None
-        self._cli_nonce = None
-        self._pending_key = None
+        self._drop_own_login()
 
     def _confirm_logout(self):
         """Server: Bestätigt Logout"""
@@ -649,6 +656,7 @@ class PRPAuthHandler:
 
     def _finalize_logout(self):
         """Client: Logout abgeschlossen"""
+        self._drop_own_login()
         self._state_manager.set_remote('login_ok', False)
         self.admin_sig.set_tx_key(None)
         logger.info(f"PRP Auth: Logout erfolgreich – UID: {self._prp_root.uid}")

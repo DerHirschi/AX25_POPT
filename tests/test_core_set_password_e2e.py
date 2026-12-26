@@ -57,7 +57,8 @@ class Root:
         self.uid, self.to_call_str, self.port_handler = uid, call, Core()
         self.own, self.remote, self.peer = {}, {}, None
         self.prp_state_manager = SimpleNamespace(set_own=self.own.__setitem__, get_own=self.own.get,
-                                                 set_remote=self.remote.__setitem__, add_pending=lambda *a: None)
+                                                 set_remote=self.remote.__setitem__, add_pending=lambda *a: None,
+                                                 del_pending=lambda *a: None)
         self.prp_rights = rights
 
     def prp_tx(self, opt_id, tx_flag, data, prio=False):
