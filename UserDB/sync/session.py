@@ -103,6 +103,8 @@ class SyncHub:
                  clock: Callable[[], float] = time.time, audit: Optional[Callable] = None):
         self.db, self.partners, self.state = db, partners, state
         self._own_calls, self._clock = own_calls, clock
+        # throttles that must not open on a clock jump: monotonic, unless a test drives the clock
+        self._mono = time.monotonic if clock is time.time else clock
         self._audit_fn = audit
         self._lock = threading.RLock()
         self._links: Dict[str, _Link] = {}
@@ -183,9 +185,11 @@ class SyncHub:
         if nak and why == 'dictionary':
             # a forged z=3 frame gives a real signed NAK as well: one a DICT_NAK_S per link, no amplification
             # (SECURITY>USERDB-40 B1)
-            if link.dict_nak is not None and 0 <= now - link.dict_nak < DICT_NAK_S:
+            mono = self._mono()                     # SECURITY>USERDB-41 KANN 2
+            if link.dict_nak is not None and 0 <= mono - link.dict_nak < DICT_NAK_S:
                 return
-            link.dict_nak = now
+            link.dict_nak = mono
+            logger.warning(f"User-DB sync: z=3 refused from {partner}: dictionary or key mismatch")
         if nak:
             self._nak(partner, link, why)
 
@@ -316,7 +320,7 @@ class SyncHub:
         if why == 'dictionary' and link.z3 and signed:
             link.z3 = False                          # this link only, until link down (spec 2.4, B2)
             self._audit('z3_off', partner)
-            logger.warning(f"User-DB sync: z=3 off for {partner}: dictionary mismatch or forged frame")
+            logger.warning(f"User-DB sync: z=3 off for {partner}: dictionary or key mismatch, or forged frame")
         link.last_error = 'nak:' + why + ('' if signed else ':unsigned')
         wait = msg.param_int('w', 0) if signed and why == 'rate' else 0
         if 0 < wait <= SERVE_FULL_EVERY_S:              # the partner says when (R66 H1): no full REQ before

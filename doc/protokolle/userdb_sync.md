@@ -149,10 +149,12 @@ Unknown codes are ignored.
     are (interop R65/R66); the content of dictionaries 1 and 3 is pinned by tests.
   - A `z=3` message with a key and a signature that does not fit is refused with `dictionary` (a wrong
     dictionary and a forged frame cannot be told apart) and answered with a signed `NAK why=dictionary`, at
-    most once a link and `DICT_NAK_S` = 600 s (B1: forged frames give no amplification).
+    most once a link and `DICT_NAK_S` = 600 s, counted on the monotonic clock (B1: forged frames give no
+    amplification); with each such NAK a WARNING `z=3 refused from <call>: dictionary or key mismatch` (a wrong
+    key of the partner looks the same here, whereas `z=1`/`z=2` say `signature`; SECURITY>USERDB-41).
   - Fallback: a signed `NAK why=dictionary` (an older partner that does not know `z=3`, or the case above)
     turns `z=3` off for this link until it goes down, never stored (B2); audit `userdb sync_z3_off` and once a
-    WARNING `z=3 off for <call>: dictionary mismatch or forged frame` (no body data). The message is not resent
+    WARNING `z=3 off for <call>: dictionary or key mismatch, or forged frame` (no body data). The message is not resent
     on its own; the next fetch or offer goes with `z=1`/`z=2`. An unsigned NAK turns nothing off.
   - The switch (code names, fixed): `SyncHub.set_link(partner, send, own_call, z3=True)` allows `z=3` towards
     this partner (per link; the PRP transport passes `z3=True` only when the handshake allows it, else it leaves

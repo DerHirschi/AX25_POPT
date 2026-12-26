@@ -174,14 +174,24 @@ class Hub(TmpDataDirMixin, unittest.TestCase):
         forged = head[:head.rfind(b' s=') + 3] + b'AAAAAAAAAAA\n' + body
         def naks():
             return [m for m in self.a.out if m.startswith(b'UDS1 NAK') and b'why=dictionary' in m]
-        for _ in range(5):
-            self.clock.t += 10
-            self.a.hub.on_payload('MD2BBB', forged, True)
+        with self.assertLogs('PoPT', level='WARNING') as cm:
+            for _ in range(5):
+                self.clock.t += 10
+                self.a.hub.on_payload('MD2BBB', forged, True)
+        self.assertEqual(sum('z=3 refused from MD2BBB: dictionary or key mismatch' in x for x in cm.output), 1)
         self.assertEqual(len(naks()), 1)
         self.assertTrue(uds1.decode(naks()[0], KEY).signed)
         self.clock.t += session.DICT_NAK_S
         self.a.hub.on_payload('MD2BBB', forged, True)
         self.assertEqual(len(naks()), 2)
+
+    def test_nak_throttle_monotonic(self):
+        """ SECURITY>USERDB-41 KANN 2: with the real clock the NAK throttle runs on time.monotonic """
+        import time
+        from UserDB.sync import session
+        hub = session.SyncHub(self.a.db, self.a.partners, self.a.state)
+        self.assertIs(hub._mono, time.monotonic)
+        self.assertIs(self.a.hub._mono, self.clock)              # a test clock drives both
 
     def test_z3_off_warns_once(self):
         real = self.a.hub.on_payload
@@ -193,7 +203,7 @@ class Hub(TmpDataDirMixin, unittest.TestCase):
         wire(self.a, self.b, z3=(False, True))
         with self.assertLogs('PoPT', level='WARNING') as cm:
             self.a.fetch('MD2BBB')
-        self.assertEqual(sum('z=3 off for MD1AAA' in line for line in cm.output), 1)
+        self.assertEqual(sum('z=3 off for MD1AAA: dictionary or key mismatch' in line for line in cm.output), 1)
 
     def test_link_down_resets(self):
         wire(self.a, self.b, z3=(True, True))
