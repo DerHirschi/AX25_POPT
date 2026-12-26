@@ -129,6 +129,7 @@ class RoutingAdmin:
             before = copy.deepcopy(routing)
             result = fnc(routing)
             self.check_new_errors(before, routing, own_calls=self._own_calls())
+            _note_stability_writer(self.e, routing)
             popt_cfg.set_routing_cfg(routing)
             self._save(popt_cfg)
         self.e.reload_config(wait=self.RELOAD_WAIT)
@@ -165,6 +166,7 @@ class RoutingAdmin:
                 changed = set(diff_configs(stored_n, new))
                 overwritten = [p for p in diff_configs(base, stored_n) if p in changed]
             new['cli_rights'] = stored.get('cli_rights', new.get('cli_rights', 0))
+            _note_stability_writer(self.e, new)
             popt_cfg.set_routing_cfg(new)
             self._save(popt_cfg)
             result = popt_cfg.get_routing_cfg()
@@ -399,6 +401,7 @@ class RoutingAdmin:
             before = copy.deepcopy(routing)
             result = fnc(routing)
             self.check_new_errors(before, routing, own_calls=self._own_calls())
+            _note_stability_writer(self.e, routing)
             popt_cfg.set_routing_cfg(routing)
             self._save(popt_cfg)
             routing = popt_cfg.get_routing_cfg()
@@ -426,6 +429,7 @@ class RoutingAdmin:
             routing['check'] = check
             self.check_new_errors(before, routing, own_calls=self._own_calls())
             routing['check'] = normalize_check_cfg(check)
+            _note_stability_writer(self.e, routing)
             popt_cfg.set_routing_cfg(routing)
             self._save(popt_cfg)
             check = popt_cfg.get_routing_cfg().get('check', {})
@@ -485,6 +489,7 @@ class RoutingAdmin:
             if changed:
                 auto['enabled'] = on
                 routing['auto'] = auto
+                _note_stability_writer(self.e, routing)
                 popt_cfg.set_routing_cfg(routing)
                 self._save(popt_cfg)
         auto_route = getattr(self.e, 'auto', None)
@@ -508,6 +513,7 @@ class RoutingAdmin:
                 if key in debug:
                     debug[key] = value
             routing['debug'] = normalize_debug_cfg(debug)
+            _note_stability_writer(self.e, routing)
             popt_cfg.set_routing_cfg(routing)
             self._save(popt_cfg)
             debug = popt_cfg.get_routing_cfg().get('debug', {})
@@ -646,3 +652,11 @@ def audit_store(values: dict) -> dict:
         except Exception as ex:
             raise AdminError(f'config not saved: {ex}')
     return dict(value)
+
+
+def _note_stability_writer(engine, routing: dict):
+    """ PRIO 96 9.4: who writes routing.stability (UI command user, else CLI/console), for its audit entry """
+    from core.ui_port.actor import current
+    stab = getattr(engine, 'stability', None)
+    if stab is not None and hasattr(stab, 'change_by'):
+        stab.change_by(current() or 'console', (routing or {}).get('stability', {}))

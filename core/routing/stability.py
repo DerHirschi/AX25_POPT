@@ -84,6 +84,7 @@ class Stability:
         self._lock = threading.RLock()
         self.cfg = getNew_stability_cfg()
         self._configured = False    # the first configure (start) is no change (9.4 audit)
+        self._change_by = None      # (who, normalized cfg) announced by the writer (9.4: who in the audit)
         self._counts = {}           # (call, port_id) -> {key: n} of the current hour
         self._hour = None           # clock hour of _counts
         self._flood = {}            # (call, port_id) -> [hour, new destinations taken, warned]
@@ -112,8 +113,19 @@ class Stability:
                 self._cd_clear()    # 'active' starts fresh; observe keeps only the counters of 6.2
             first = not self._configured
             self._configured = True
+            pending, self._change_by = self._change_by, None
         if not first:
-            _audit_changes(prev, new)
+            by = pending[0] if pending is not None and pending[1] == new else 'console'
+            _audit_changes(prev, new, by)
+
+    def change_by(self, who: str, stab_cfg):
+        """ 9.4: the writer of routing.stability (UI command: its user or 'local'); the next configure with this
+        value names it in the audit. Without it the change comes from CLI/console: 'console' """
+        try:
+            with self._lock:
+                self._change_by = (str(who or 'console')[:40], normalize_stability_cfg(stab_cfg))
+        except Exception as ex:     # principle 4: the audit entry then says 'console'
+            log_throttled(logger, logging.WARNING, ('stab_by',), f'Routing stability: writer not noted: {ex!r}')
 
     @property
     def on(self) -> bool:
@@ -512,21 +524,28 @@ class Stability:
             log_throttled(logger, logging.WARNING, ('stab_minute',), f'Routing stability: minute task: {ex!r}')
 
 
-def _audit_changes(prev: dict, new: dict):
-    """ 9.4: one audit entry per changed key of routing.stability (settings, no secrets); never raises """
+def _calls(values) -> set:
+    return {str(c).replace(' ', '').upper() for c in values or () if str(c).strip()}
+
+
+def _audit_changes(prev: dict, new: dict, by: str = 'console'):
+    """ 9.4: one audit entry per changed key of routing.stability (settings, no secrets); never raises.
+    trusted is compared as a set of calls (order, case and blanks are no change) """
     try:
         from core.security import get_security
         sec = get_security()
         for key in sorted(set(prev) | set(new)):
             a, b = prev.get(key), new.get(key)
-            if a == b:
-                continue
             if key == 'trusted':
-                a, b = set(a or ()), set(b or ())
-                sec.audit('routing', 'stability_set', by='local', key=key,
+                a, b = _calls(a), _calls(b)
+                if a == b:
+                    continue
+                sec.audit('routing', 'stability_set', by=by, key=key,
                           added=' '.join(sorted(b - a)), removed=' '.join(sorted(a - b)))
+            elif a != b:
+                sec.audit('routing', 'stability_set', by=by, key=key, old=str(a), new=str(b))
             else:
-                sec.audit('routing', 'stability_set', by='local', key=key, old=str(a), new=str(b))
+                continue
             logger.info(f'Routing stability: setting {key} changed')
     except Exception as ex:     # principle 4: the setting is applied, only its audit entry is lost
         log_throttled(logger, logging.WARNING, ('stab_audit',), f'Routing stability: audit entry lost: {ex!r}')

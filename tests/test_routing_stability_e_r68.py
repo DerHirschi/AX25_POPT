@@ -95,6 +95,42 @@ class TestAuditEntry(unittest.TestCase):
         self.assertTrue(s.active)
 
 
+class TestAuditWho(unittest.TestCase):
+    def run_change(self, note=None, trusted_new=('MD3NBB',)):
+        sec = mock.Mock()
+        with mock.patch('core.security.get_security', return_value=sec):
+            s = st.Stability()
+            s.configure(dict(mode='observe', trusted=['MD2NBA', 'MD3NBB']))
+            new = dict(mode='active', trusted=list(trusted_new))
+            if note:
+                s.change_by(note, new)
+            s.configure(new)
+        return sec.audit.call_args_list
+
+    def test_same_trusted_other_order_and_case_no_entry(self):
+        calls = self.run_change(trusted_new=('md3nbb', 'MD2NBA'))
+        self.assertEqual([c.kwargs['key'] for c in calls], ['mode'])
+
+    def test_who_from_the_ui_command_else_console(self):
+        from core.ui_port.actor import running, who_of, current
+        self.assertEqual(who_of('local', 'admin', 'MD1ABC'), 'MD1ABC (admin)')
+        self.assertEqual(who_of('local', 'admin'), 'local')
+        with running('MD1ABC (admin)'):
+            self.assertEqual(current(), 'MD1ABC (admin)')
+        self.assertEqual(current(), '')
+        self.assertTrue(all(c.kwargs['by'] == 'MD1ABC (admin)' for c in self.run_change('MD1ABC (admin)')))
+        self.assertTrue(all(c.kwargs['by'] == 'console' for c in self.run_change()))
+
+    def test_admin_write_notes_the_ui_user(self):
+        from core.routing.admin import _note_stability_writer
+        from core.ui_port.actor import running
+        eng = mock.Mock()
+        with running('local'):
+            _note_stability_writer(eng, {'stability': {'mode': 'active'}})
+        who, cfg = eng.stability.change_by.call_args.args
+        self.assertEqual((who, cfg), ('local', {'mode': 'active'}))
+
+
 class TestNoRemoteWay(unittest.TestCase):
     """ 9.4/9.5: PRP remote admin, remote GUI and system web never write routing.stability """
     def test_prp_remote_admin(self):

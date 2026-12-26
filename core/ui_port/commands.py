@@ -36,6 +36,7 @@ import threading
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 from core.ui_port import leaks
+from core.ui_port.actor import running, who_of
 from core.ui_port.clients import ORIGINS, registry
 from core.ui_port.jobs import JobFailed
 from core.ui_port.plain import plain
@@ -300,6 +301,13 @@ def _with_result(name: str, fnc):
     return run
 
 
+def _as_actor(fnc, who: str):
+    def run():
+        with running(who):
+            return fnc()
+    return run
+
+
 def dispatch(core, origin: str, role: str, name: str, args=None, client: str = '') -> int:
     """ queues the command on the core's JobRunner; job id (> 0). CommandRefused when it was not queued """
     try:
@@ -322,6 +330,7 @@ def dispatch(core, origin: str, role: str, name: str, args=None, client: str = '
         fnc = _net_guard(job_name, lambda: cmd.call(core, rec.id, args))
     else:
         fnc = lambda: cmd.call(core, rec.id, args)     # noqa: E731
+    fnc = _as_actor(fnc, who_of(origin, role, getattr(rec, 'account', '') or ''))   # PRIO 96 9.4: who, audit
     if cmd.result:
         fnc = _with_result(cmd.name, fnc)
     job_id = jobs.submit(job_name, fnc, slow=cmd.slow, tag=rec.id, lane=origin, with_result=cmd.result)

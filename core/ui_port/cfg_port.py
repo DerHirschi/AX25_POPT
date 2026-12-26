@@ -111,10 +111,23 @@ def _cfg_set(core, area, value, base_version):
     cfg = _cfg()
     try:
         with _lock(cfg):
+            if area == 'routing' and isinstance(value, dict):
+                _note_routing_writer(core, value)
             cfg.set_area(area, _with_core_fields(cfg, area, value), base_version)
     except ValueError as ex:            # StaleVersion is a ValueError too: an expected answer, not an error
         raise JobFailed(f'{type(ex).__name__}: {ex}') from None
     cfg.request_save()
+
+
+def _note_routing_writer(core, routing: dict):
+    """ PRIO 96 9.4: the user of this command for the audit entry of a routing.stability change """
+    try:
+        from core.routing.admin import _note_stability_writer
+        engine = core.get_routing_engine() if hasattr(core, 'get_routing_engine') else None
+        if engine is not None:
+            _note_stability_writer(engine, routing)
+    except Exception as ex:     # noqa: BLE001  the setting is written; its audit entry then says 'console'
+        logger.debug(f'routing writer not noted: {ex!r}')
 
 
 MAX_ITEMS = 32
