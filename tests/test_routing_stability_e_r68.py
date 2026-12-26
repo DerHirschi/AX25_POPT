@@ -204,7 +204,8 @@ class TestNoRemoteWay(unittest.TestCase):
                 if name not in commands.COMMANDS:
                     continue
                 with self.assertRaises(commands.CommandRefused):
-                    commands.check('net', 'admin', name, {'area': 'routing', 'value': {}, 'base_version': 0})
+                    commands.check('net', 'operator', name,     # a network admin: S4 core_only (net_admin)
+                                   {'area': 'routing', 'value': {}, 'base_version': 0})
         for name in [n for n in commands.COMMANDS if n.startswith('routing.') and 'stab' in n]:
             self.assertTrue(commands.COMMANDS[name].local_only, name)
 

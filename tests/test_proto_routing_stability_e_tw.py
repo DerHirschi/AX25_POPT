@@ -247,8 +247,8 @@ class TestRemoteGui(unittest.TestCase):
         self.assertIn('cfg.set', names)
         for name in names:
             with self.subTest(name=name):
-                with self.assertRaises(self.c.CommandRefused):
-                    self.c.check('net', 'admin', name, self.args(name))
+                with self.assertRaises(self.c.CommandRefused):     # a network admin: S4 core_only (net_admin)
+                    self.c.check('net', 'operator', name, self.args(name))
                 self.assertTrue(self.c.COMMANDS[name].local_only)
 
     def test_no_net_command_writes_routing_cfg(self):

@@ -122,12 +122,14 @@ class TestSnapshotVersions(Base):
         sv = queries.snapshot_versions
         self.assertEqual(set(sv(self.core, 'net', 'viewer', names)), {P + 'a'})
         self.assertEqual(set(sv(self.core, 'net', 'operator', names)), {P + 'a', P + 'op'})
-        self.assertEqual(set(sv(self.core, 'net', 'admin', names)), {P + 'a', P + 'op', P + 'adm'})
+        # S4 core_only: a network admin sees local_only too (net_admin.py), viewer and operator never
+        self.assertEqual(set(sv(self.core, 'net', 'admin', names)), {P + 'a', P + 'op', P + 'adm', P + 'loc'})
         self.assertEqual(set(sv(self.core, 'local', 'admin', names)), set(names))
 
     def test_rights_ratchet_over_every_registered_snapshot(self):
         """ never more than reading it: present exactly when the snapshot query would pass the checks """
         import core.ui_port as up  # noqa: F401  (registers the real snapshots)
+        from core.ui_port import net_admin
         names = sorted(SNAPSHOTS)
         diff = []
         for origin, role in (('net', 'viewer'), ('net', 'operator'), ('net', 'admin'), ('local', 'viewer'),
@@ -137,9 +139,10 @@ class TestSnapshotVersions(Base):
                 got = set(queries.snapshot_versions(self.core, origin, role, part))
                 for n in part:
                     q = queries.QUERIES.get(n) or SNAPSHOTS[n]
-                    may = commands.role_rank(role) >= commands.role_rank(q.role) and \
-                        not (q.local_only and origin != 'local') and \
-                        not (origin != 'local' and commands.local_only_for(n, None) and q.local_only)
+                    local = q.local_only and origin != 'local'
+                    if local and role == 'admin':       # S4 core_only: the net_admin table decides
+                        local = bool(net_admin.refusal(q, origin, role, probe=True))
+                    may = commands.role_rank(role) >= commands.role_rank(q.role) and not local
                     if (n in got) != may:
                         diff.append((origin, role, n, n in got))
         self.assertEqual(diff, [])

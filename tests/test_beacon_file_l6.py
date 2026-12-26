@@ -152,7 +152,7 @@ class ChooserTest(_Dir):
                 with self.assertRaises(QueryRefused):
                     LocalClient(core, role='operator').query(name, **args)           # role too low
                 with self.assertRaises(QueryRefused):
-                    NetSession(core, 'admin').query(name, **args)                    # local only
+                    NetSession(core, 'operator').query(name, **args)                 # local only (admin: S4)
 
 
 if __name__ == '__main__':

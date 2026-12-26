@@ -157,7 +157,7 @@ class TestCommand(unittest.TestCase):
         world = FacadeWorld(self, bbs_of(self.w.db), role='viewer')
         with self.assertRaises(CommandRefused):
             world.client.call('bbs.msg_all_read', folder='pms_in')
-        net = NetSession(FacadeWorld(self, bbs_of(self.w.db)).core, 'admin')
+        net = NetSession(FacadeWorld(self, bbs_of(self.w.db)).core, 'operator')     # a network admin: S4
         with self.assertRaises(CommandRefused):
             net.call('bbs.msg_all_read', folder='pms_in')
         self.assertEqual(len(unread(self.w.db)), 9)

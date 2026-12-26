@@ -85,8 +85,8 @@ class Facade(unittest.TestCase):
     def test_operator_local_only(self):
         entry = QUERIES['bbs.attach_plan']
         self.assertEqual((entry.role, entry.local_only), ('operator', True))
-        with self.assertRaises(QueryRefused):
-            NetSession(self.world.core, 'admin').query('bbs.attach_plan', sizes=[1])
+        with self.assertRaises(QueryRefused):       # local only below admin (a network admin: S4 core_only)
+            NetSession(self.world.core, 'operator').query('bbs.attach_plan', sizes=[1])
 
     def test_compose_cfg_attach_types(self):
         got = self.q('bbs.compose_cfg')
