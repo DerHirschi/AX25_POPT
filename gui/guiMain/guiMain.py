@@ -49,7 +49,7 @@ from gui.plots.guiLiveConnPath import LiveConnPath
 from gui.guiMain.frames.ax25_details import DETAILS_ENABLED_KEY
 from gui.xft_emoji_guard import apply as xft_guard
 from gui.guiMain.core_boot import CoreBoot
-from gui.guiMain.ui_access import busy_channels, channel_row, channel_state, core_call, core_call_then, core_query, \
+from gui.guiMain.ui_access import busy_channels, channel_snap, channel_state, core_call, core_call_then, core_query, \
     gui_cfg_set, mirror_of
 
 
@@ -845,9 +845,10 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         return done
 
     def _kanal_switch_sprech_th(self):
-        """ R63 S2: the texts go to the core as sound.speak (sound_access) """
+        """ R63 S2: the texts go to the core as sound.speak (sound_access). R68 (WARTESTELLEN_R67 #14): the row of
+        the snapshot 'channels' (calls), no query per channel switch """
         ch_vars = self.get_ch_var(ch_index=self.channel_index)
-        row = channel_row(self, self.channel_index)
+        row = channel_snap(self, self.channel_index)
         if row is not None:
             if ch_vars.t2speech \
                     and ch_vars.t2speech_buf:
@@ -1201,7 +1202,7 @@ class PoPT_GUI_Main(GuiAlarmMixin):
     #######################################################################
     # DISCO
     def disco_conn(self):
-        if channel_row(self, self.channel_index) is not None:          # no connection: nothing, as before
+        if channel_snap(self, self.channel_index) is not None:          # no connection: nothing, as before
             core_call(self, 'chan.disconnect', ch_id=int(self.channel_index))
 
     def disco_all(self):
@@ -1257,7 +1258,7 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         self._GuiTasker.add_tasker_q(self.conn_btn_update_task)
 
     def conn_btn_update_task(self):
-        if channel_row(self, self.channel_index) is not None:
+        if channel_snap(self, self.channel_index) is not None:
             if self._conn_btn.cget('bg') != "red":
                 self._conn_btn.configure(bg="red", text="Disconnect", command=self.disco_conn)
         elif self._conn_btn.cget('bg') != "green":

@@ -28,7 +28,7 @@ class TestSwitchSpeech(unittest.TestCase):
     def run_switch(self, row, sound=None, **kw):
         sound = (sound or CoreSound()).patch(self)
         fake, ch_vars, row = _fake(row, **kw)
-        with mock.patch.object(gm, 'channel_row', return_value=row):
+        with mock.patch.object(gm, 'channel_snap', return_value=row):     # R68: the snapshot row, no query
             gm.PoPT_GUI_Main._kanal_switch_sprech_th(fake)
         return sound, ch_vars
 
@@ -50,6 +50,17 @@ class TestSwitchSpeech(unittest.TestCase):
         sound, ch_vars = self.run_switch({'ch': 3, 'to_call': 'MD2AAA'}, CoreSound(queued=False),
                                          t2speech=True, buf='hallo')
         self.assertEqual(ch_vars.t2speech_buf, 'hallo')
+
+    def test_switch_asks_no_query(self):
+        """ R68 (WARTESTELLEN_R67 #14): a channel switch, the disconnect and the connect button read the row of the
+        snapshot 'channels' (version kept) - the query 'channel' was a round trip each time """
+        import inspect
+        for fnc in (gm.PoPT_GUI_Main._kanal_switch_sprech_th, gm.PoPT_GUI_Main.disco_conn,
+                    gm.PoPT_GUI_Main.conn_btn_update_task):
+            src = inspect.getsource(fnc)
+            with self.subTest(fnc.__name__):
+                self.assertNotIn('channel_row(', src)
+                self.assertIn('channel_snap(', src)
 
     def test_text_that_came_in_meanwhile_stays(self):
         sound, ch_vars = self.run_switch({'ch': 3, 'to_call': 'MD2AAA'}, CoreSound(answer=False),
