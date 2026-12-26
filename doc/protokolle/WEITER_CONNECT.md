@@ -60,6 +60,7 @@ Case does not matter. Leading spaces are allowed. `[ALIAS:]CALL` is the destinat
 | `ALIAS:CALL} Connected to [ALIAS:]CALL` | TheNet, NET/ROM, BPQ (captures) | `NOD:MD2NOD} Connected to XYZ:MD3NOD` |
 | `ALIAS:CALL> Connected to [ALIAS:]CALL` | TNN 1.79 (manual, CONNECT: "BS:DB0FC> Connected to H:DB0FD") | `NOD:MD2NOD> Connected to MD4USR` |
 | `*** reconnected to [ALIAS:]CALL` and the two node-prefix forms with `Reconnected to` | the same software after QUIT/DISC of the far side | `*** reconnected to NOD:MD2NOD` |
+| `Returned to Node [ALIAS:]CALL`, `Returned to [ALIAS:]CALL`, bare `Reconnected to [ALIAS:]CALL` (no `***`, no node prefix; also with them) | BPQ/TNN, FlexNet and others after the far side left (live report R68) | `Returned to Node NOD:MD2NOD` |
 
 - The node prefix is `ALIAS:CALL` or `CALL` (1–9 characters each, letters, digits, `#`, `_`, `-`), then `}`
   with optional spaces, or `>` **only as `ALIAS:CALL>` followed by at least one space** (built 7fad68e2: a bare
@@ -153,6 +154,9 @@ commands.
   call on the link for good and pushes that wrong call onto the stack at the next `connected to`. A forged line
   can only move the link back to a call it really had, and that call is unproven (3.4 step 5a).
 - A `reconnected to` a call that is no earlier hop is ignored.
+- The forms without prefix (`Returned to Node …`, bare `Reconnected to …`, R68) are **only** reconnects: they never
+  give a new call, only a hop below on the stack, under the same rules. Their destination must be a call with a
+  digit (`Returned to the menu`, a bare alias: no answer). An unknown return text changes nothing.
 
 ### 3.4 What a change does
 
