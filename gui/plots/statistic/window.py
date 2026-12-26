@@ -727,26 +727,24 @@ class StatWindow(PoPTToplevel):
 
     def _retention(self):
         """ retention of the port statistic (S2b, POPT_CFG 'stat_compaction') """
-        from cfg.popt_config import POPT_CFG
         from gui.plots.statistic.retention_dlg import RetentionDialog
         dlg = getattr(self, '_ret_dlg', None)
         if dlg is not None and dlg.winfo_exists():
             dlg.lift()
             return dlg
-        self._ret_dlg = RetentionDialog(self, self._getTabStr, POPT_CFG)
+        self._ret_dlg = RetentionDialog(self, self._getTabStr)     # R67: the core's config (cfg.get / cfg.set)
         return self._ret_dlg
 
     def _audit_file_export(self):
         """ settings of the running audit export (B9); saving restarts the export through the hub """
         from cfg.constant import CFG_logging_path
-        from cfg.popt_config import POPT_CFG
         from core.statistics.audit_export_rules import FILE_NAME
         from gui.plots.statistic.audit_export_dlg import AuditExportDialog
         dlg = getattr(self, '_aexp_dlg', None)
         if dlg is not None and dlg.winfo_exists():
             dlg.lift()
             return dlg
-        self._aexp_dlg = AuditExportDialog(self, self._getTabStr, POPT_CFG, self._hub,
+        self._aexp_dlg = AuditExportDialog(self, self._getTabStr, self._hub,      # R67: the core's config
                                            path=os.path.join(CFG_logging_path, FILE_NAME))
         return self._aexp_dlg
 

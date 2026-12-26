@@ -2,30 +2,34 @@
 Retention of the port statistic (S2b, POPT_CFG 'stat_compaction', DEV-Config e916ff42): minutes older than N days
 become hour rows, hours older than M days day rows, in the night job (core/statistics/compaction). 0 = never.
 Statistics window, menu Data -> Retention … . Small dialog, no scrolling.
+R67: read from and written to the core (gui/guiMain/core_cfg_area: cfg.get / cfg.set), never a local config -
+with a remote GUI that was the file of the GUI's computer.
 """
 import tkinter as tk
 from tkinter import ttk
 
 from core.statistics.retention_rules import CFG_KEY, KEEP_RANGE, compaction_cfg
+from gui.guiMain.core_cfg_area import AreaDialog
 
 FIELDS = (('minute_keep_days', 'stat_ret_minutes'), ('hour_keep_days', 'stat_ret_hours'))
 
 
-def load_cfg(popt_cfg) -> dict:
+def load_cfg(stored) -> dict:
+    """ the stored section (the core's value) over the factory values """
     try:
-        return compaction_cfg(popt_cfg.get_CFG_by_key(CFG_KEY))
+        return compaction_cfg(stored)
     except Exception:       # a config without the section (before DEV-Config e916ff42): factory values
         return compaction_cfg(None)
 
 
-class RetentionDialog(tk.Toplevel):
-    def __init__(self, master, tr, popt_cfg):
+class RetentionDialog(AreaDialog, tk.Toplevel):
+    def __init__(self, master, tr, owner=None):
+        """ owner: the window that reaches the main window's client (default master) """
         super().__init__(master)
-        self._popt_cfg = popt_cfg
         self.title(tr('stat_ret_title'))
         self.transient(master)
         self.resizable(False, False)
-        cfg = load_cfg(popt_cfg)
+        cfg = load_cfg(None)
         frame = ttk.Frame(self, padding=10)
         frame.pack(fill=tk.BOTH, expand=True)
         self.vars = {}
@@ -39,21 +43,28 @@ class RetentionDialog(tk.Toplevel):
             row=len(FIELDS), column=0, columnspan=2, sticky=tk.W, pady=(4, 8))
         buttons = ttk.Frame(frame)
         buttons.grid(row=len(FIELDS) + 1, column=0, columnspan=2, sticky=tk.E)
-        ttk.Button(buttons, text=tr('save'), command=self.save).pack(side=tk.LEFT, padx=(0, 6))
+        save = ttk.Button(buttons, text=tr('save'), command=self.save)
+        save.pack(side=tk.LEFT, padx=(0, 6))
         ttk.Button(buttons, text=tr('cancel'), command=self.destroy).pack(side=tk.LEFT)
         self.bind('<Escape>', lambda _e: self.destroy())
+        self._area_start(owner if owner is not None else master, CFG_KEY, save)
+
+    def _area_fill(self, value):
+        cfg = load_cfg(value)
+        for key, var in self.vars.items():
+            var.set(str(cfg[key]))
 
     def save(self) -> dict:
-        old = load_cfg(self._popt_cfg)
+        """ the section as sent to the core (cfg.set); the dialog closes when the core took it """
+        old = load_cfg(self.area.value)
         raw = {}
         for key, var in self.vars.items():
             try:
                 raw[key] = int(str(var.get()).strip())
             except ValueError:
                 raw[key] = old[key]             # not a number: the stored value stays
-        stored = self._popt_cfg.get_CFG_by_key(CFG_KEY)
+        stored = self.area.value
         cfg = dict(stored) if isinstance(stored, dict) else {}     # unknown keys of a newer version stay
         cfg.update(compaction_cfg(raw))
-        self._popt_cfg.set_CFG_by_key(CFG_KEY, cfg)
-        self.destroy()
+        self._area_save(cfg)
         return cfg

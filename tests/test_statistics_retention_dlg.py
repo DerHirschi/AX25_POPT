@@ -1,39 +1,32 @@
 """S2b: retention of the port statistic in the statistics window (menu Data -> Retention …). Without it the
 section 'stat_compaction' (DEV-Config e916ff42) would be the next gap without a setter. Values 0 or 2..3650 like
-the DEV-Config normalization; old configs without the section show the factory values; unknown keys stay."""
+the DEV-Config normalization; old configs without the section show the factory values; unknown keys stay.
+R67: the dialog shows and saves the core's section (cfg.get / cfg.set), never the GUI computer's file
+(tests/core_cfg_world: two configs, real LocalClient)."""
 import os
 import tkinter as tk
 import unittest
 from types import SimpleNamespace
-from unittest import mock
 
 import cli  # noqa: F401  (import order: avoids circular imports)
 from cfg.constant import LANG_IND
 from core.statistics.hub import StatisticsHub
 from gui.plots.statistic.retention_dlg import load_cfg
+from core_cfg_world import CoreCfgWorld
 from stats_facade_fake import stats_facade
 
 
-class FakeCfg:
-    def __init__(self, stored=None):
-        self.stored = stored
-        self.written = []
-
-    def get_CFG_by_key(self, key):
-        assert key == 'stat_compaction'
-        return self.stored
-
-    def set_CFG_by_key(self, key, data):
-        self.written.append(dict(data))
-        self.stored = data
+KEY = 'stat_compaction'
+CORE = {'minute_keep_days': 7, 'hour_keep_days': 90, 'future_key': 1}
+GUI_FILE = {'minute_keep_days': 30, 'hour_keep_days': 400}
 
 
 class TestLoad(unittest.TestCase):
     def test_old_config_factory_values(self):
-        self.assertEqual(load_cfg(FakeCfg(None)), {'minute_keep_days': 30, 'hour_keep_days': 400})
+        self.assertEqual(load_cfg(None), {'minute_keep_days': 30, 'hour_keep_days': 400})
 
     def test_stored_values(self):
-        self.assertEqual(load_cfg(FakeCfg({'minute_keep_days': 0, 'hour_keep_days': 90}))['minute_keep_days'], 0)
+        self.assertEqual(load_cfg({'minute_keep_days': 0, 'hour_keep_days': 90})['minute_keep_days'], 0)
 
 
 @unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
@@ -44,11 +37,13 @@ class TestDialog(unittest.TestCase):
         except tk.TclError as ex:
             self.skipTest(f'no display: {ex}')
         self.root.withdraw()
+        self.world = CoreCfgWorld(self, {KEY: dict(CORE)}, gui={KEY: dict(GUI_FILE)})
         self.hub = StatisticsHub(None, factories=())
         core = SimpleNamespace(get_statistics=lambda: self.hub)
-        root_win = SimpleNamespace(main_win=self.root, toplevel_manager=SimpleNamespace(),
-                                   get_PH_mainGUI=lambda: core,
-                                   get_ui_client=lambda: stats_facade(core))
+        root_win = self.world.main
+        root_win.main_win, root_win.toplevel_manager = self.root, SimpleNamespace()
+        root_win.get_PH_mainGUI = lambda: core
+        root_win.get_ui_client = lambda: stats_facade(core)
         from gui.plots.statistic.window import StatWindow
         self.win = StatWindow(root_win)
 
@@ -58,28 +53,46 @@ class TestDialog(unittest.TestCase):
             self.hub.stop(timeout=2.0)
             self.root.destroy()
 
-    def test_menu_entry_and_save(self):
+    def open(self):
+        dlg = self.win._retention()
+        self.assertTrue(self.world.drain(lambda: dlg.area.ready, tk_root=self.root))
+        self.root.update()
+        return dlg
+
+    def test_menu_entry_shows_and_saves_the_cores_section(self):
         menubar = self.root.nametowidget(self.win.cget('menu'))
         data_menu = self.root.nametowidget(menubar.entrycget(0, 'menu'))
         labels = [data_menu.entrycget(i, 'label') for i in range(data_menu.index('end') + 1)
                   if data_menu.type(i) == 'command']
         self.assertIn(self.win._getTabStr('stat_ret_menu'), labels)
-        cfg = FakeCfg({'minute_keep_days': 30, 'hour_keep_days': 400, 'future_key': 1})
-        with mock.patch('cfg.popt_config.POPT_CFG', cfg):
-            dlg = self.win._retention()
-            self.assertIs(self.win._retention(), dlg)
-            dlg.vars['minute_keep_days'].set('1')                  # -> 2 (DEV-Config rule)
-            dlg.vars['hour_keep_days'].set('x')                    # not a number: stored value stays
-            saved = dlg.save()
-        self.assertEqual(saved, {'minute_keep_days': 2, 'hour_keep_days': 400, 'future_key': 1})
-        self.assertFalse(dlg.winfo_exists())
+        dlg = self.open()
+        self.assertIs(self.win._retention(), dlg)
+        self.assertEqual(dlg.vars['minute_keep_days'].get(), '7')           # the core's, not the file's 30
+        dlg.vars['minute_keep_days'].set('1')                  # -> 2 (DEV-Config rule)
+        dlg.vars['hour_keep_days'].set('x')                    # not a number: stored value stays
+        saved = dlg.save()
+        self.assertEqual(saved, {'minute_keep_days': 2, 'hour_keep_days': 90, 'future_key': 1})
+        self.assertTrue(self.world.drain(lambda: not dlg.winfo_exists(), tk_root=self.root))
+        self.assertEqual(self.world.core_cfg.get_CFG_by_key(KEY), saved)    # in the core
+        self.assertEqual(self.world.gui_cfg.get_CFG_by_key(KEY), GUI_FILE)  # the GUI computer's file untouched
+        self.assertEqual(dlg.save_result, (True, ''))
 
     def test_zero_means_never(self):
-        cfg = FakeCfg(None)
-        with mock.patch('cfg.popt_config.POPT_CFG', cfg):
-            dlg = self.win._retention()
-            dlg.vars['minute_keep_days'].set('0')
-            self.assertEqual(dlg.save()['minute_keep_days'], 0)
+        dlg = self.open()
+        dlg.vars['minute_keep_days'].set('0')
+        self.assertEqual(dlg.save()['minute_keep_days'], 0)
+        self.assertTrue(self.world.drain(lambda: not dlg.winfo_exists(), tk_root=self.root))
+        self.assertEqual(self.world.core_cfg.get_CFG_by_key(KEY)['minute_keep_days'], 0)
+
+    def test_counter_check_without_the_core_save_stays_off(self):
+        """ no client: nothing read, Save off, the file's values never shown """
+        from gui.plots.statistic.retention_dlg import RetentionDialog
+        dlg = RetentionDialog(self.win, self.win._getTabStr, owner=SimpleNamespace())
+        self.root.update()
+        self.assertFalse(dlg.area.ready)
+        self.assertEqual(dlg.vars['minute_keep_days'].get(), '30')          # factory value, not a file value
+        self.assertTrue(dlg._area_button.instate(['disabled']))
+        dlg.destroy()
 
     def test_dialog_fits_in_every_language(self):
         from gui.gui_classes import guiCL_fit
@@ -87,7 +100,7 @@ class TestDialog(unittest.TestCase):
         from fnc.str_fnc import get_strTab
         rows = []
         for lang in range(len(LANG_IND)):
-            dlg = RetentionDialog(self.win, lambda key, la=lang: get_strTab(key, la), FakeCfg(None))
+            dlg = RetentionDialog(self.win, lambda key, la=lang: get_strTab(key, la))
             self.root.update()
             rows += [(lang, r) for r in guiCL_fit.overflow(dlg)]
             self.assertLess(dlg.winfo_reqwidth(), 1280)
