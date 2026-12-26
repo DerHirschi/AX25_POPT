@@ -26,7 +26,7 @@ import logging
 import threading
 import time
 from collections import deque
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from cfg.log_helpers import Throttle, log_throttled
 from cfg.logger_config import logger
@@ -694,21 +694,44 @@ class MH(MHList):
 
     def load_conn_hist(self, before_id=None, limit: int = CONN_HIST_PAGE) -> tuple:
         """ Older entries for loading more while scrolling (from a worker, not the Tk thread):
-        (entries oldest first, ID for the next call or None when there is nothing older).
-        before_id None: older than the entries loaded at start. """
-        sql_db = self._conn_hist_db
-        if before_id is None:
-            before_id = self._conn_hist_oldest_id
-        if sql_db is None or before_id is None:
-            return [], None
-        try:
-            page = sql_db.conn_hist_page(before_id=before_id, limit=limit)
-        except Exception as ex:
-            logger.error(f"MH: Conn-History query failed: {ex!r}")
-            return [], None
+        (entries oldest first, ID for the next call or None when there is nothing older); conn_hist_older """
+        page = self.conn_hist_older(before_id, limit)
         if not page:
             return [], None
         return [ent for _rid, ent in reversed(page)], page[-1][0]
+
+    def conn_hist_older(self, before_id=None, limit: int = CONN_HIST_PAGE) -> list:
+        """ [(ID, entry), ...] newest first, older than before_id - the database only, [] without it or on an
+        error (logged). Query mh.conn_hist_page (R69).
+        before_id None: older than the oldest entry in memory. R69: memory is cut back to CONN_HIST_LOAD above
+        CONN_HIST_MEM_MAX (add_conn_hist), the entries cut then are newer than _conn_hist_oldest_id (the oldest
+        of the start) - starting there skipped them. Now the start is the time of the oldest entry in memory,
+        that time included (connect and disconnect of one QSO may share it, _conn_key) without the entries
+        memory holds """
+        sql_db = self._conn_hist_db
+        if sql_db is None:
+            return []
+        known = set()
+        until = None
+        if before_id is None:
+            with self._conn_hist_lock:
+                hist, before_id = list(self._conn_hist), self._conn_hist_oldest_id
+            rows = [(row[0], e) for row, e in ((conn_hist_to_row(e), e) for e in hist) if row is not None]
+            if rows:
+                first = min(text for text, _e in rows)
+                known = {_conn_key(e) for text, e in rows if text == first}
+                until, before_id = datetime.fromisoformat(first) + timedelta(microseconds=1), None
+            elif before_id is None:
+                return []
+        try:
+            if until is not None:
+                page = sql_db.conn_hist_page(until=until, limit=limit + len(known))
+            else:
+                page = sql_db.conn_hist_page(before_id=before_id, limit=limit)
+        except Exception as ex:
+            logger.error(f"MH: Conn-History query failed: {ex!r}")
+            return []
+        return [(rid, ent) for rid, ent in page or () if _conn_key(ent) not in known][:limit]
 
     def save_conn_hist(self):
         """ Autosave and shutdown: database first, then popt_cfg.popt: with database the newest
