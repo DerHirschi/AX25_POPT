@@ -111,9 +111,9 @@ def _cfg_set(core, area, value, base_version):
     cfg = _cfg()
     try:
         with _lock(cfg):
-            if area == 'routing' and isinstance(value, dict):
-                _note_routing_writer(core, value)
             cfg.set_area(area, _with_core_fields(cfg, area, value), base_version)
+            if area == 'routing' and isinstance(value, dict):
+                _note_routing_writer(core, value)       # only once written (Security KANN, CORE-60)
     except ValueError as ex:            # StaleVersion is a ValueError too: an expected answer, not an error
         raise JobFailed(f'{type(ex).__name__}: {ex}') from None
     cfg.request_save()
