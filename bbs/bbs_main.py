@@ -161,6 +161,7 @@ class BBS:
         self._fwd_stop              = {}
         # GUI-35 system schema: last forward error kept in memory, (text, time.time())
         self._last_fwd_error        = None
+        self._fwd_bytes             = {'bytes_rx': 0, 'bytes_tx': 0}   # SY6: forward bytes since start, all partners
         self._incoming_fwd_bids     = []   # Incoming FWD BIDs
         self._import_last           = {}   # R66: the last mail import that did something (import_state)
         # PRIO 57: passive forward (listens only, off by default; hooked by main_cron)
@@ -4791,6 +4792,10 @@ class BBS:
             held=None,
             last_error=last[0] if last else None,
             last_error_ts=last[1] if last else None,
+            # SY6 (GUI>BBS-58): bytes of all forward links since the start, only rising (a deleted partner keeps
+            # its share), the GUI makes the rate of them
+            rx_bytes=int(self.__dict__.get('_fwd_bytes', {}).get('bytes_rx', 0)),
+            tx_bytes=int(self.__dict__.get('_fwd_bytes', {}).get('bytes_tx', 0)),
         )
 
     def set_error(self, bbs_call: str):
@@ -5315,6 +5320,9 @@ class BBS:
     ############################################
     # Statistics
     def set_bbs_statistic(self, bbs_call: str, stat_key: str, val: int):
+        totals = self.__dict__.get('_fwd_bytes')
+        if totals is not None and stat_key in totals and isinstance(val, int) and val > 0:
+            totals[stat_key] += val         # SY6: also for a partner without statistic (the bytes went on air)
         bbs_stat = self._fwd_BBS_q.get(bbs_call, {}).get('bbs_fwd_statistic', {})
         if not bbs_stat:
             logger.error(f'BBS-Statistic not found for: {bbs_call}')
