@@ -1,3 +1,4 @@
+# Contains parts adapted from TheNetNode-CB (licence ALAS, NORD><LINK); see THIRD_PARTY.md.
 """
 IPv4 / ICMP / ARP (AX.25) codec for IP over NET/ROM and AX.25 – pure functions, no state.
 

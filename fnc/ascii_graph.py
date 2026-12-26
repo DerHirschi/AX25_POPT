@@ -1,3 +1,4 @@
+# Contains parts adapted from TheNetNode-CB (licence ALAS, NORD><LINK); see THIRD_PARTY.md.
 """
 by Grok3-beta (AI by x.com)
 Ported from:

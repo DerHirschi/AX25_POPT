@@ -1,6 +1,9 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- Lizenzhinweis: Neue Datei THIRD_PARTY.md nennt die Fremdquellen und ihre Lizenzen. Die Module für NET/ROM, L4,
+  FlexNet und den Routing-Kern sind aus TheNetNode-CB übernommen und verändert (Lizenz ALAS, NORD><LINK); jede
+  betroffene Datei verweist in ihrer ersten Zeile darauf. Die Lizenz von PoPT (MIT) ändert sich nicht.
 - Fern-GUI (Stufe S3.1, Kern-Seite): eigener Listener „gui“ für eine GUI, die den Kern über das Netz bedient.
   Ab Werk aus, nur 127.0.0.1; jede andere Adresse nur mit TLS (Schlüsseldatei nur für den Besitzer lesbar).
   Anmeldung mit Rufzeichen und eigenem GUI-Passwort, Rolle aus der User-DB; das Token gilt nur auf seiner

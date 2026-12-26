@@ -1,3 +1,4 @@
+# Contains parts adapted from TheNetNode-CB (licence ALAS, NORD><LINK); see THIRD_PARTY.md.
 """
 NET/ROM transport layer (L4) – circuits, behaviour as TheNetNode-CB shows it on the air
 (foreign_protocols_netrom.md §2, PoPT additions in netrom_popt_deviations.md 3.8–3.12).

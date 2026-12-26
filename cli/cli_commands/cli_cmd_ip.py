@@ -1,3 +1,4 @@
+# Contains parts adapted from TheNetNode-CB (licence ALAS, NORD><LINK); see THIRD_PARTY.md.
 """
 IP commands of the PoPT node CLI in TheNetNode syntax (TNN manual: TCPIP-Kommandos, IP-Router,
 (PI)NG, (S)TAT I; netrom_popt_deviations.md 3.6):

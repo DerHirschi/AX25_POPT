@@ -1,3 +1,4 @@
+# Contains parts adapted from TheNetNode-CB (licence ALAS, NORD><LINK); see THIRD_PARTY.md.
 """
 FlexNet neighbour protocol (PID 0xCE), behaviour as TheNetNode-CB shows it on the air
 (spec foreign_protocols_netrom.md §6, TNN manual (L)INKS / (R)OUTES).

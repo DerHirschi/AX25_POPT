@@ -1,3 +1,4 @@
+# Contains parts adapted from TheNetNode-CB (licence ALAS, NORD><LINK); see THIRD_PARTY.md.
 """
 L+ (LOCAL_M): local station without NET/ROM whose reachability is measured.
 

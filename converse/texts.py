@@ -1,3 +1,4 @@
+# Contains parts adapted from TheNetNode-CB (licence ALAS, NORD><LINK); see THIRD_PARTY.md.
 """ Output formats of the converse, taken from TNN (cvs_cmds.c / cvs_cvsd.c).
 
 Lines end with CR. Formats marked 'approx.' are not yet compared character by character

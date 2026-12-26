@@ -1,3 +1,4 @@
+# Contains parts adapted from TheNetNode-CB (licence ALAS, NORD><LINK); see THIRD_PARTY.md.
 """
 IP router (TNN manual: (IPR)oute, IP-Router 2.; RFC 791/792/1812; netrom_popt_deviations.md 3.6).
 

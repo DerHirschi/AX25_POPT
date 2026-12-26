@@ -1,3 +1,4 @@
+# Contains parts adapted from TheNetNode-CB (licence ALAS, NORD><LINK); see THIRD_PARTY.md.
 """
 NET/ROM network layer (L3) for PoPT, behaviour as TheNetNode-CB shows it on the air:
 

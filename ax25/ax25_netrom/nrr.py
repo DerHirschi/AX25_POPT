@@ -1,3 +1,4 @@
+# Contains parts adapted from TheNetNode-CB (licence ALAS, NORD><LINK); see THIRD_PARTY.md.
 """
 NET/ROM Record Route (NRR) - route tracing like TNN 'NODES <call>' (foreign_protocols_netrom.md §5).
 

@@ -1,3 +1,4 @@
+# Contains parts adapted from TheNetNode-CB (licence ALAS, NORD><LINK); see THIRD_PARTY.md.
 """
 Text views of the IP tables in TheNetNode-CB format (IPR, ARP, IPA, KERNELIF STATUS, 'STAT I';
 layout as TNN shows it on the console).

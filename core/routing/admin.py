@@ -1,3 +1,4 @@
+# Contains parts adapted from TheNetNode-CB (licence ALAS, NORD><LINK); see THIRD_PARTY.md.
 """
 Configuration changes from the node CLI (TNN sysop commands LINKS +/-,
 PARMS, L4PARMS, ROUTES <call> QUAL=/CONSTATUS=) and the PoPT extension
