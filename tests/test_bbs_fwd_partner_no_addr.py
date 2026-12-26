@@ -94,6 +94,33 @@ class TestSessionLog(unittest.TestCase):
         warn = [r.getMessage() for r in recs if r.levelname == 'WARNING']
         self.assertTrue(any('without address and without password, call not checked' in m for m in warn), warn)
 
+    def test_warning_once_per_partner_and_config(self):
+        """ KOORDINATION>BBS-148: the second session of the same partner gives no WARNING, a changed config or a
+            new start (new BBS object) gives it again """
+        from bbs import bbs_main
+        b = object.__new__(bbs_main.BBS)
+        b._logTag = 'T: '
+        b._fwd_cfg = {'MD4BOX': dict(CFG)}
+        b._fwd_connections = []
+        b.is_fwd_stopping = lambda _p=None: False
+        b._update_fwd_alarm = lambda: None
+
+        def warnings():
+            conn = axip()
+            conn.rx_buf_last_data = b''
+            with mock.patch.object(bbs_main, 'BBSConnection', return_value=mock.Mock(e=False)), \
+                    self.assertLogs('BBS', 'DEBUG') as logs:
+                self.assertIsNotNone(b.init_fwd_conn(conn))
+            return [r for r in logs.records if r.levelname == 'WARNING' and 'call not checked' in r.getMessage()]
+
+        self.assertEqual(len(warnings()), 1)
+        self.assertEqual(warnings(), [])                    # was a WARNING at every session
+        b._fwd_cfg = {'MD4BOX': dict(CFG, port_id=3, fwd_in_l4=True)}
+        self.assertEqual(len(warnings()), 1)                # config changed: once again
+        self.assertEqual(warnings(), [])
+        del b._open_notes                                   # a new start
+        self.assertEqual(len(warnings()), 1)
+
     def test_info_with_password(self):
         recs = self._run(dict(CFG, sf_pw_type='MD5'), axip())
         self.assertFalse([r for r in recs if r.levelname == 'WARNING'])

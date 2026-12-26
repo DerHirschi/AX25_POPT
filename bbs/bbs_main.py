@@ -3193,9 +3193,11 @@ class BBS:
             way = ('over the local link of the node, at the node over AXIP' if conn_way(ax25_conn) == WAY_LOCAL
                    else 'over AXIP')
             if str(cfg.get('sf_pw_type', 'OFF') or 'OFF').upper() == 'OFF':
-                BBS_LOG.warning(self._logTag + f"init_fwd_conn: {getattr(ax25_conn, 'to_call_str', '')} accepted as "
-                                               f"forward partner {way} without address and without password, "
-                                               f"call not checked by address")
+                # KOORDINATION>BBS-148: a WARNING once per partner, way and config while PoPT runs, then debug
+                level = logging.WARNING if self._first_open_note(cfg, way) else logging.DEBUG
+                BBS_LOG.log(level, self._logTag + f"init_fwd_conn: {getattr(ax25_conn, 'to_call_str', '')} accepted "
+                                                  f"as forward partner {way} without address and without password, "
+                                                  f"call not checked by address")
             else:
                 BBS_LOG.info(self._logTag + f"init_fwd_conn: {getattr(ax25_conn, 'to_call_str', '')} {way} "
                                             f"without address, the forward password is checked")
@@ -3206,6 +3208,25 @@ class BBS:
         self._fwd_connections.append(conn)
         self._update_fwd_alarm()
         return conn
+
+    OPEN_NOTES_MAX = 500        # partner/way/config keys kept (a config change makes a new one)
+
+    def _first_open_note(self, cfg: dict, way: str) -> bool:
+        """ True the first time this partner over this way with this config is accepted without address and
+            password (since the start): the sysop sees it once, not at every session (live log) """
+        try:
+            key = (str(cfg.get('dest_call', '')).upper(), way, repr(sorted((str(k), repr(v)) for k, v in cfg.items())))
+        except Exception:       # noqa: BLE001  never stops a session; then it is said every time, as before
+            return True
+        seen = getattr(self, '_open_notes', None)
+        if seen is None:
+            seen = self._open_notes = set()
+        if key in seen:
+            return False
+        if len(seen) >= self.OPEN_NOTES_MAX:
+            seen.clear()
+        seen.add(key)
+        return True
 
     def end_fwd_conn(self, bbs_conn):
         logTag = self._logTag + "End FWD-Conn > "
