@@ -26,14 +26,27 @@ def _pick(obj, *names):
     return next((getattr(obj, n) for n in names if callable(getattr(obj, n, None))), None)
 
 
-def _migrate(db):
-    """ the real load step UserDB._migrate_prp_secrets (with its log and audit lines) on a UserDB without __init__ """
+def _raw_as_saved(db):
+    """ the file as the load step reads it: an entry without a PRP secret comes from before N169 (key missing),
+    one with a secret was saved since N169 (key there) """
+    return {k: ({'auth_password': e.auth_password} if not e.prp_pw_sha256
+                else {'auth_password': e.auth_password, 'prp_pw_sha256': e.prp_pw_sha256}) for k, e in db.db.items()}
+
+
+def _migrate(db, raw=None):
+    """ the real load step UserDB._migrate_prp_secrets (with its log and audit lines) on a UserDB without __init__.
+    7e4bd655a (RECHTE-49): only the keys of legacy_keys(file) are migrated; raw = the file as loaded """
+    import inspect
     import threading
     from UserDB.UserDBmain import UserDB
     u = UserDB.__new__(UserDB)
     u.db, u._lock, u._save_blocked = db.db, threading.RLock(), False
     u.save_data = lambda *a, **k: None
-    u._migrate_prp_secrets()
+    if len(inspect.signature(UserDB._migrate_prp_secrets).parameters) > 1:
+        from UserDB.prp_secret import legacy_keys
+        u._migrate_prp_secrets(legacy_keys(_raw_as_saved(db) if raw is None else raw))
+    else:
+        u._migrate_prp_secrets()
 
 
 class A:
@@ -42,7 +55,7 @@ class A:
     get_sys = staticmethod(lambda rm, call: rm.get_sys_login_password(call))
     set_prp = staticmethod(lambda rm, call, pw: rm.set_prp_password(call, pw))
     set_sys = staticmethod(lambda rm, call, pw: rm.set_sys_login_password(call, pw))
-    migrate = staticmethod(_migrate)
+    migrate = staticmethod(lambda db, raw=None: _migrate(db, raw))
 
 
 BUILT = all(callable(getattr(PRPRightsManager, n, None))
@@ -119,6 +132,21 @@ class M1M2Migration(Base):
         self.assertEqual(db.db['MD1ABC'].prp_pw_sha256, H)
         self.assertEqual(db.db['MD2ABC'].prp_pw_sha256, H, 'an entry with prp_pw_sha256 is not touched again')
         self.assertEqual(db.db['MD2ABC'].auth_password, PW2)
+
+    def test_m5_entry_saved_since_n169_never_migrated(self):
+        """ RECHTE-49: a SYS password set after N169 (file key prp_pw_sha256: null) never becomes a PRP secret;
+        a removed PRP password stays removed over a restart; the entry from before N169 is migrated """
+        try:
+            from UserDB.prp_secret import legacy_keys          # noqa: F401
+        except ImportError:
+            self.skipTest('prp_secret.legacy_keys (RECHTE-49) not built')
+        db = _DB({'MD1ABC': _entry(auth_password=PW), 'MD4ABC': _entry(auth_password=PW2)})
+        raw = {'MD1ABC': {'auth_password': PW}, 'MD4ABC': {'auth_password': PW2, 'prp_pw_sha256': None}}
+        A.migrate(db, raw)
+        self.assertEqual(db.db['MD1ABC'].prp_pw_sha256, H, 'from before N169: migrated')
+        self.assertFalse(db.db['MD4ABC'].prp_pw_sha256, 'saved since N169 with null: never migrated')
+        self.assertEqual(db.db['MD4ABC'].auth_password, PW2, 'the SYS password stays')
+        self.assertEqual(len(self.audits), 1)
 
     def test_m1_entry_without_password_untouched(self):
         db = _DB({'MD3ABC': _entry()})
