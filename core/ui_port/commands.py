@@ -323,6 +323,26 @@ def _with_result(name: str, fnc, net: bool = False):
     return run
 
 
+_origin = threading.local()
+
+
+def current_origin() -> str:
+    """ the origin of the command this job thread runs ('local', 'net'; '' outside a command). For what a command
+        does with a value (cfg.set: the redact mark from the net, KOORDINATION>CORE-135), never for rights """
+    return getattr(_origin, 'origin', '') or ''
+
+
+def _as_origin(fnc, origin: str):
+    def run():
+        old = getattr(_origin, 'origin', '')
+        _origin.origin = origin
+        try:
+            return fnc()
+        finally:
+            _origin.origin = old
+    return run
+
+
 def _as_actor(fnc, who: str):
     def run():
         with running(who):
@@ -379,6 +399,7 @@ def dispatch(core, origin: str, role: str, name: str, args=None, client: str = '
     else:
         fnc = lambda: cmd.call(core, rec.id, args)     # noqa: E731
     fnc = _as_actor(fnc, who_of(origin, role, getattr(rec, 'account', '') or ''))   # PRIO 96 9.4: who, audit
+    fnc = _as_origin(fnc, origin)
     if cmd.result:
         fnc = _with_result(cmd.name, fnc, net=origin != 'local')
     if on_end is not None:
