@@ -182,7 +182,7 @@ class TestSuggest(unittest.TestCase):
         self.assertEqual(nd.suggest(rows[:10], ['MD3BBS'], OWN, nodes=nodes, now=NOW), [])   # one partner only
 
     def test_partner_bad(self):
-        stats = {'MD3BBS': dict(mail_pn_rx=5, mail_bl_rx=5, mail_rx_rej=90, connect_c=20, connect_e=1),
+        stats = {'MD3BBS': dict(mail_pn_rx=5, mail_bl_rx=5, mail_rx_no=90, connect_c=20, connect_e=1),
                  'MD7BBS': dict(mail_pn_rx=50, mail_bl_rx=50, mail_rx_rej=10, connect_c=5, connect_e=15),
                  'MD9BBS': dict(mail_rx_rej=500)}                                   # no partner
         out = nd.suggest([], ['MD3BBS', 'MD7BBS'], OWN, statistics=stats, now=NOW)

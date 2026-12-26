@@ -356,8 +356,11 @@ def suggest(origin_rows, partners, own_call: str, reachable=None, nodes: dict = 
         call = call.upper().split('-')[0]
         if call not in partners or _hint_quiet(hints, HINT_PARTNER_BAD, call, now):
             continue
+        # R70: the duplicates are our '-' answers (mail_rx_no, BID known); mail_rx_rej are the R/E refusals. Up to
+        # R69 they were taken as duplicates: a partner offering only known mails was never told
         ok = int(st.get('mail_pn_rx', 0)) + int(st.get('mail_bl_rx', 0))
-        dup = int(st.get('mail_rx_rej', 0))
+        dup = int(st.get('mail_rx_no', 0) or 0)
+        ok += int(st.get('mail_rx_rej', 0) or 0)        # refused offers count as offers, not as duplicates
         conn_ok, conn_err = int(st.get('connect_c', 0)), int(st.get('connect_e', 0))
         reasons = []
         if ok + dup >= BAD_MIN_OFFERS and dup / (ok + dup) >= BAD_DUP_SHARE:

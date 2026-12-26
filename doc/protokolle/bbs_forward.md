@@ -944,10 +944,12 @@ Suggestions, over the last `WINDOW_DAYS` days, strongest first:
 |---|---|---|
 | `direct` | a box that is no partner sent us at least `DIRECT_MIN_N` mails on at least `DIRECT_MIN_DAYS` days, with a median of at least `DIRECT_MIN_HOPS` boxes on the way or a median transit time of at least `DIRECT_SLOW_S` seconds, **and** it is reachable for us | the box |
 | `second` | with two or more partners: a region (from the H address) sent at least `SECOND_MIN_N` mails, all through one partner | the region |
-| `partner_bad` | a partner with at least `BAD_MIN_OFFERS` offers of which at least `BAD_DUP_SHARE` were duplicates (`dup`), or at least `BAD_MIN_CONN` connects of which at least `BAD_CONN_SHARE` failed (`conn`); from the forward statistic | the partner |
+| `partner_bad` | a partner with at least `BAD_MIN_OFFERS` offers (taken, known and refused) of which at least `BAD_DUP_SHARE` were duplicates (`dup`: our `-` answers, `mail_rx_no`; up to R69 the refusals `mail_rx_rej` were counted by mistake), or at least `BAD_MIN_CONN` connects of which at least `BAD_CONN_SHARE` failed (`conn`); from the forward statistic | the partner |
 
 * **Reachable** is a box known without any traffic: a NET/ROM node with quality above 0 (`netrom`), in the MH list
   with any SSID (`mh`), a heard MAIL beacon (`beacon`). Without one of these there is no `direct` suggestion.
+  No source of its own for the passive forward (R70, sketch PRIO 58 rest L4, dropped): it hears only stations
+  whose frames reach us directly, and those are in the MH list already. AXIP partners are not a source yet.
 * **States** per (kind, subject): `accepted` and `declined` keep a suggestion quiet. `declined` ends after
   `DECLINE_DAYS` days; `accepted` stays.
 * **On request:** the button "Suggest partners" in the forward settings, the facade `bbs.suggestions` and
