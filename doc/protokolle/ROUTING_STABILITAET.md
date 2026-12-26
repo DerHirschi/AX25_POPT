@@ -190,6 +190,7 @@ Per (neighbour, destination): an **improvement** of an existing usable way is ta
 - A worsening and a loss are always taken at once.
 - The first report of a way, and the first one after it was unreachable, are always taken.
 - `report_min_s` 0 switches the rule off.
+- A report that is not stored still counts as a report of the way: its timeout and its time of the last report are renewed, only the quality stays the stored one. So a way that a neighbour keeps reporting slightly better never times out, also when `report_min_s` reaches the route timeout (60 min with THENETMOD, `report_min_s` up to 3600 s).
 
 ### 6.4 Return after "unreachable" counts as a flap
 

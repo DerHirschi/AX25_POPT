@@ -475,7 +475,11 @@ class RoutingDB:
         if stab is not None and quality != LEARN:
             entry = peer.routes.get(call)
             if entry is not None and not stab.take_route(peer, call, int(entry.quality or 0), int(quality)):
-                return      # PRIO 96 6.3: a further improvement within report_min_s
+                # PRIO 96 6.3: a further improvement within report_min_s - the quality stays, but the way was
+                # reported again: it stays alive (R68 review K3; report_min_s may reach ROUTE_TIMEOUT)
+                entry.timeout = 0 if peer.secured else ROUTE_TIMEOUT
+                entry.updated = time.time()
+                return
         self._set_route(peer, call, quality)
 
     def _set_route(self, peer: Peer, call: str, quality: int):
