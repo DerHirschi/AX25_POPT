@@ -198,7 +198,8 @@ class PacsatServer:
         st['next'] = (fid + 1) & 0xFFFFFFFF or 1
         return fid
 
-    def _read(self, path: str, limit: int):
+    @staticmethod
+    def _read(path: str, limit: int):
         """ the bytes of a regular file (no link, not larger than limit) or None """
         flags = os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_BINARY', 0)
         try:
@@ -290,6 +291,23 @@ class PacsatServer:
         for ps in self.ports.values():
             ps.order = [fid for fid in ps.order if fid in files] + [fid for fid in files if fid not in ps.order]
             ps.holes = collections.deque(h for h in ps.holes if h[0] in files)
+
+    def snapshot(self, now: float = None) -> dict:
+        """ plain data for the display: the rotation and the air time used per port """
+        now = self._now() if now is None else now
+        with self._lock:
+            cfg = self.cfg()
+            files = [dict(file_id=tx.file_id, name=tx.name, size=len(tx.data) - tx.body_offset)
+                     for tx in sorted(self.files.values(), key=lambda t: t.file_id)]
+            ports = {}
+            for port, ps in self.ports.items():
+                used = sum(n for t, n in ps.air if t > now - WINDOW_S)
+                baud = int(self.link.baud(port) or 0) if self.link is not None else 0
+                ports[port] = dict(used_pct=round(used * 8.0 / baud / WINDOW_S * 100.0, 1) if baud else 0.0,
+                                   cap_pct=float(cfg['pb_tx_airtime_pct']), baud=baud,
+                                   next_burst_s=max(0.0, round(ps.next_burst - now, 1)), holes=len(ps.holes))
+            return dict(files=files, ports=ports, counters=dict(self.counters),
+                        in_window=in_hours(cfg.get('pb_tx_hours'), now))
 
     # ------------------------------------------------------------ heard frames
     def on_frame(self, port_id, from_call: str, to_call: str, pid: int, ctl_flag: str, payload, now: float = None):
@@ -481,6 +499,75 @@ class PacsatServer:
             ps.since_pfh[file_id] = 0 if offset == 0 else ps.since_pfh.get(file_id, 0) + 1
             ps.idx = (ps.idx + 1) % len(ps.order)
         return pb_frame.PID_FILE, pb_frame.build_broadcast(file_id, 0, offset, tx.data[offset:end])
+
+
+# ==================================================================== stage 4: the out folder from the facade
+def out_dir(root: str = None) -> str:
+    return os.path.join(ROOT if root is None else root, 'out')
+
+
+def out_files(root: str = None, limit: int = 200) -> list:
+    """ [{name, size, time}] of the regular files of the out folder (links and others left out) """
+    folder = out_dir(root)
+    rows = []
+    try:
+        names = sorted(os.listdir(folder))
+    except OSError:
+        return rows
+    for name in names[:limit]:
+        try:
+            info = os.lstat(os.path.join(folder, name))
+        except OSError:
+            continue
+        if stat.S_ISREG(info.st_mode) and not name.startswith('.'):
+            rows.append(dict(name=name, size=int(info.st_size), time=float(info.st_mtime)))
+    return rows
+
+
+def out_add(src: str, max_size: int, root: str = None) -> str:
+    """ copies a regular file (no link) of at most max_size bytes into the out folder, under a sanitised name that
+        does not exist yet; returns that name. ValueError with a reason key otherwise """
+    from ax25.ax25_ft.ft_rx_guard import sanitize_filename
+    try:
+        if stat.S_ISLNK(os.lstat(src).st_mode):
+            raise ValueError('pb_out_link')
+    except OSError:
+        raise ValueError('pb_out_missing')
+    data, info = PacsatServer._read(src, int(max_size))
+    if info is None or not stat.S_ISREG(info.st_mode):
+        raise ValueError('pb_out_not_regular')
+    if data is None:
+        raise ValueError('pb_out_too_large')
+    name = sanitize_filename(os.path.basename(src).encode('utf-8', 'replace')) or 'file'
+    folder = out_dir(root)
+    os.makedirs(folder, exist_ok=True)
+    base, ext = os.path.splitext(name)
+    for n in range(1000):
+        candidate = name if n == 0 else f'{base}_{n}{ext}'
+        try:
+            fd = os.open(os.path.join(folder, candidate), os.O_WRONLY | os.O_CREAT | os.O_EXCL
+                         | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_BINARY', 0), 0o644)
+        except FileExistsError:
+            continue
+        with os.fdopen(fd, 'wb') as fh:
+            fh.write(data)
+        return candidate
+    raise ValueError('pb_out_name')
+
+
+def out_remove(name: str, root: str = None) -> bool:
+    """ deletes a regular file of the out folder by its name (no path, no link target) """
+    folder = out_dir(root)
+    if not name or os.path.basename(name) != name or name in ('.', '..'):
+        return False
+    path = os.path.join(folder, name)
+    try:
+        if not stat.S_ISREG(os.lstat(path).st_mode):
+            return False
+        os.remove(path)
+        return True
+    except OSError:
+        return False
 
 
 def effective_cfg(ft_cfg: dict) -> dict:

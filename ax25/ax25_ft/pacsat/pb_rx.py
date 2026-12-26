@@ -36,6 +36,9 @@ ROOT = os.path.join(CFG_data_path, 'ft_pacsat')
 
 MIB = 1024 * 1024
 MAX_SCAN = 5000                     # entries looked at when the quarantine is summed up from the disk
+SNAP_MAX = 200                      # rows of each list in snapshot() (stage 4 display)
+DIR_MAX_SERVERS = 32                # heard directories kept in memory (display only, never on disk, [PB-17])
+DIR_MAX_FILES = 64                  # files per heard directory
 PFH_BAD_MAX = 3                     # invalid headers of one key before it is dropped
 MIN_FREE_RATIO = 0.05               # less free disk: refuse (spec 3.2 rule 7)
 CLEAN_EVERY_S = 60
@@ -116,6 +119,7 @@ class PacsatReceiver:
         self._next_clean = 0.0
         self._next_flush = 0.0
         self._index = None              # sha256 hex -> {path, size, time}
+        self.heard_dir = {}             # (port, source) -> {file_id: (name, size, time)}, display only (stage 4)
         self.planner = None
         if link is not None:
             self.planner = RequestPlanner(link.send, link.quiet, link.connected, link.paclen_of, link.rng,
@@ -242,7 +246,8 @@ class PacsatReceiver:
             if self.planner is not None:
                 self.planner.heard(port_id, from_call_str, now)
             if pid == pb_frame.PID_DIR:
-                self.count('dir')                   # [PB-17]: shown, counted, never stored
+                self.count('dir')                   # [PB-17]: shown, counted, never stored or answered
+                self._note_dir(port_id, from_call_str, payload, now)
                 return
             if not pb_frame.is_qst1_str(to_call_str):
                 self.count('request_heard')         # stage 2 listens to these (NAK suppression, 3.5.2)
@@ -372,7 +377,8 @@ class PacsatReceiver:
             self.store.drop(entry.key)
             return False
         entry.meta.update(state='active', file_size=header.file_size, body_offset=header.body_offset,
-                          file_type=header.file_type, pfh_head=header.raw[:_CREATE_AT + 4].hex())
+                          file_type=header.file_type, pfh_head=header.raw[:_CREATE_AT + 4].hex(),
+                          name=file_name(header, entry.meta['file_id']))
         entry.dirty = True
         end = entry.intervals.end()
         if end > header.file_size:
@@ -532,6 +538,113 @@ class PacsatReceiver:
                 self.count('budget_drop')
                 self.store.drop(oldest.key)
 
+
+    # ================================================================ stage 4: display and control
+    def _note_dir(self, port_id, source: str, payload, now: float):
+        """ a heard directory frame (TNN layout, 2.6): name and size for the list of heard servers, in memory only
+            and only while receiving is on """
+        cfg = self.cfg()
+        if not cfg.get('pb_rx_enabled') or str(port_id) not in [str(p) for p in cfg.get('pb_rx_ports') or ()]:
+            return
+        entry, _reason = pb_frame.parse_dir(payload)
+        if entry is None or entry.offset != 0:
+            return
+        header, _reason = pfh_mod.parse_pfh(entry.data + pfh_mod.END_ITEM, int(cfg['pfh_max']),
+                                            pb_frame.OFFSET_LIMIT)
+        if header is None:
+            return
+        where = (str(port_id), str(source or '').upper())
+        if where not in self.heard_dir and len(self.heard_dir) >= DIR_MAX_SERVERS:
+            oldest = min(self.heard_dir, key=lambda k: max((v[2] for v in self.heard_dir[k].values()), default=0))
+            del self.heard_dir[oldest]
+        files = self.heard_dir.setdefault(where, {})
+        if entry.file_id not in files and len(files) >= DIR_MAX_FILES:
+            del files[min(files, key=lambda k: files[k][2])]
+        files[entry.file_id] = (file_name(header, entry.file_id), int(header.file_size - header.body_offset), now)
+
+    def snapshot(self, limit: int = SNAP_MAX) -> dict:
+        """ plain data for the display: keys in work, received files, heard servers, counters """
+        with self._lock:
+            keys, servers = [], {}
+            for entry in list(self.store.entries.values()):
+                meta = entry.meta
+                where = (str(meta.get('port', '')), str(meta.get('source', '')))
+                servers[where] = max(servers.get(where, 0.0), float(meta.get('last', 0) or 0))
+                if meta.get('state') not in ('provisional', 'active') or len(keys) >= limit:
+                    continue
+                size = int(meta.get('file_size') or 0)
+                keys.append(dict(key=entry.key, source=where[1], port=where[0], file_id=int(meta.get('file_id', 0)),
+                                 state=meta.get('state'), name=str(meta.get('name', '')), size=size,
+                                 have=int(entry.intervals.present()),
+                                 holes=len(entry.intervals.missing(0, size)) if size else -1,
+                                 last=float(meta.get('last', 0) or 0)))
+            if self.planner is not None:
+                for where, last in self.planner.server_seen.items():
+                    servers[where] = max(servers.get(where, 0.0), float(last))
+            for where, files in self.heard_dir.items():
+                servers[where] = max([servers.get(where, 0.0)] + [v[2] for v in files.values()])
+            received = []
+            for sha, row in sorted(self.index().items(), key=lambda kv: -int(kv[1].get('time', 0) or 0))[:limit]:
+                path = str(row.get('path', ''))
+                received.append(dict(call=os.path.basename(os.path.dirname(path)), name=os.path.basename(path),
+                                     size=int(row.get('size', 0) or 0), time=float(row.get('time', 0) or 0),
+                                     sha256=str(sha)))
+            heard = []
+            for (port, call), last in sorted(servers.items(), key=lambda kv: -kv[1])[:limit]:
+                files = self.heard_dir.get((port, call), {})
+                heard.append(dict(call=call, port=port, last=last,
+                                  files=[dict(file_id=fid, name=v[0], size=v[1])
+                                         for fid, v in sorted(files.items())][:DIR_MAX_FILES]))
+            return dict(keys=keys, received=received, servers=heard, counters=dict(self.counters))
+
+    def forget(self, key: str) -> bool:
+        """ a key in work (or refused) is dropped: its part file goes; a later frame starts it again """
+        with self._lock:
+            found = key in self.refused or self.store.get(key) is not None
+            self.refused.pop(key, None)
+            if self.store.get(key) is not None:
+                self.store.drop(key)
+            if self.planner is not None:
+                self.planner.plans.pop(key, None)
+            return found
+
+    def delete_received(self, call: str, name: str) -> bool:
+        """ a received file of the index (never a free path): the file, its .pfh.json and the index entry """
+        with self._lock:
+            index = self.index()
+            root = os.path.realpath(self.in_dir)
+            for sha, row in list(index.items()):
+                path = str(row.get('path', ''))
+                if os.path.basename(path) != name or os.path.basename(os.path.dirname(path)) != call:
+                    continue
+                real = os.path.realpath(path)
+                if os.path.dirname(os.path.dirname(real)) != root:
+                    return False                    # not below data/ft_pacsat/in/<call>/: never touched
+                for victim in (real, real + '.pfh.json'):
+                    try:
+                        os.remove(victim)
+                    except FileNotFoundError:
+                        pass                        # already gone: the index entry goes anyway
+                del index[sha]
+                self._save_index()
+                return True
+            return False
+
+    def request_now(self, key: str) -> str:
+        """ plan a hole request for this key at once (no idle wait, no random delay); the gap, the hourly limit and
+            the channel rules stay. '' = planned, else the reason """
+        with self._lock:
+            cfg = self.cfg()
+            entry = self.store.get(key)
+            if self.planner is None:
+                return 'pb_req_no_link'
+            if not cfg.get('pb_req_enabled') or not cfg.get('pb_rx_enabled'):
+                return 'pb_req_off'
+            if entry is None or entry.meta.get('state') not in ('provisional', 'active'):
+                return 'pb_req_no_key'
+            if str(entry.meta.get('port')) not in {str(p) for p in cfg.get('pb_req_ports') or ()}:
+                return 'pb_req_port_off'
+            return self.planner.request_now(dict(REQ_DEFAULTS, **cfg), entry, self._now())
 
     def state(self, source: str, port_id, file_id: int):
         """ 'provisional' | 'refused' | 'active' | 'complete' | None (unknown or forgotten) """

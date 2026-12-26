@@ -218,6 +218,18 @@ class RequestPlanner:
             return
         self._try_send(cfg, entry, plan, now)
 
+    def request_now(self, cfg: dict, entry, now: float) -> str:
+        """ the sysop asks for this key now (stage 4): due at once; gap and holes still checked here, the hourly
+            limit and the channel rules when it is sent. '' = planned, else the reason """
+        plan = self.plans.setdefault(entry.key, _Plan())
+        if plan.last_sent is not None and now - plan.last_sent < int(cfg['pb_req_min_gap_s']):
+            return 'pb_req_gap'
+        if not self.holes(cfg, entry):
+            return 'pb_req_no_holes'
+        plan.state = WAITING
+        plan.due = now
+        return ''
+
     def _try_send(self, cfg: dict, entry, plan, now: float):
         port = str(entry.meta.get('port'))
         times = self.sent_times.setdefault(port, collections.deque())
