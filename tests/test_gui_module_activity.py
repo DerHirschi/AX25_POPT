@@ -47,10 +47,13 @@ class TestActivity(unittest.TestCase):
 
     def test_texts(self):
         from cfg.string_tab_modules import STR_TABLE_MODULES
-        keys = {k for pair in ma.ICON_ACTIVITY.values() for k in pair if k} | {ma.PLAN_KEY}
+        keys = {k for pair in ma.ICON_ACTIVITY.values() for k in pair if k} | {ma.PLAN_KEY} | \
+            {'act_sign_tip', 'act_list_title', 'act_list_none', 'mod_show'}
         for key in keys:
             self.assertEqual(len(STR_TABLE_MODULES[key]), 11, key)
             self.assertTrue(all(STR_TABLE_MODULES[key]), key)
+        for lang in range(11):
+            self.assertIn('{}', STR_TABLE_MODULES['act_sign_tip'][lang])
 
 
 class TestReadOnly(unittest.TestCase):
