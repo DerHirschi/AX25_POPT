@@ -8,6 +8,7 @@ PRP_VER_ADM_SIG          = '2.127.15'   # Ab dieser PoPT-Version: signierte Admi
 PRP_VER_ADMIN            = '2.127.12'   # Ab dieser Version beantwortet die Gegenstation Admin-Anfragen (2.127.11 und das frühe 2.127.12 schweigen, kein NACK; Spec 61c2a546)
 # PRIO 91 S3e: ab dieser Version OPT 29 (User-DB-Sync UDS1). Platzhalter, den Wert setzt die Koordination
 PRP_VER_USERDB_SYNC      = '2.127.82'
+PRP_VER_UDS1_Z3          = '99.0.0'     # UDS1 z=3 (dictionary 3) towards stations from this version; placeholder no station reaches - the coordination sets the real value with the merge (DEV-PRP, PRP>USERDB-13)
 PRP_VER_STAT_TEXT        = '2.127.60'   # B3 (spec c570aeb8): ab dieser Version nimmt die Gegenstation die fünf Stationstexte per SET_CONFIG an (R42 = 2.127.59, R43 = 2.127.60, KOORDINATION 22.12.)
 ####################################################################################
 PRP_FLAG  = b'\x8D\x81'      # PRP Flag

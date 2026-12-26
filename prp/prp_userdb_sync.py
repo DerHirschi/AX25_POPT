@@ -23,7 +23,7 @@ import weakref
 
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
-from prp.prp_const import PRP_OPT_USERDB_SYNC, PRP_VER_USERDB_SYNC, PRP_FNC_USERDB_SYNC, PRP_USERDB_SYNC_MAX, \
+from prp.prp_const import PRP_OPT_USERDB_SYNC, PRP_VER_USERDB_SYNC, PRP_VER_UDS1_Z3, PRP_FNC_USERDB_SYNC, PRP_USERDB_SYNC_MAX, \
     PRP_USERDB_SYNC_WIRE_MAX, PRP_FRAME_OVERHEAD, PRP_FEND, PRP_FESC
 
 HUB_TICK_S = 5.0        # hub timeouts (120 s) checked this often while a link is up
@@ -39,6 +39,17 @@ def prp_wire_len(payload: bytes) -> int:
 
 def _version_tuple(text: str) -> tuple:
     return tuple(int(part) for part in str(text).split('.'))
+
+
+def remote_supports_uds1_z3(remote_identy) -> bool:
+    """ UDS1 z=3 (dictionary 3, userdb_sync.md 2.4) only towards PoPT from PRP_VER_UDS1_Z3; error, None or other
+        software -> False (the partner gets z=1/z=2, as before) """
+    if remote_identy is None or not str(getattr(remote_identy, 'software', '')).startswith('PoPT'):
+        return False
+    try:
+        return _version_tuple(str(remote_identy.version)) >= _version_tuple(PRP_VER_UDS1_Z3)
+    except (ValueError, AttributeError, TypeError):
+        return False
 
 
 def remote_supports_userdb_sync(remote_identy) -> bool:
@@ -92,6 +103,12 @@ class PRPUserDBSync:
 
     def _states(self):
         return self._prp_root.prp_state_manager
+
+    def peer_z3(self) -> bool:
+        try:
+            return remote_supports_uds1_z3(self._states().get_remote('stat_identy'))
+        except Exception:           # fail closed: z=1/z=2 only, the link itself stays
+            return False
 
     def peer_supported(self) -> bool:
         try:
@@ -200,7 +217,7 @@ class PRPUserDBSync:
             return                      # down: the other link still owns the partner, leave its sender alone
         try:
             if up:
-                hub.set_link(partner, self.send, self._own_call())
+                hub.set_link(partner, self.send, self._own_call(), z3=self.peer_z3())
                 self._linked = partner
                 _OWNERS[key] = self
             else:
