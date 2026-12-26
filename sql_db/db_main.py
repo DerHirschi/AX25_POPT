@@ -1067,14 +1067,15 @@ class SQL_Database(DBBase, ConnHistDBMixin, GuestbookDBMixin, BbsBidDBMixin, Bbs
         self._commit_query(query)
 
     def bbs_set_all_pn_msg_notNew_for_call(self, call: str):
-        query = "UPDATE pms_in_msg SET new=0 WHERE typ='P' and to_call=%s;"
+        # BBS hunt R65: a held mail (H) is not the user's yet - MR leaves it unread (the sysop reads it with RH)
+        query = "UPDATE pms_in_msg SET new=0 WHERE typ='P' and NOT flag='H' and to_call=%s;"
         self._commit_query_bin(query, (call,))
 
     def bbs_get_new_pn_msgCount_for_Call(self, call: str):
         query = ("SELECT MSGID, "
                  "COUNT(*) "
                  "FROM pms_in_msg "
-                 "WHERE NOT flag='DL' and to_call=%s and typ='P' and new=1;")
+                 "WHERE NOT flag='DL' and NOT flag='H' and to_call=%s and typ='P' and new=1;")   # H: no oracle
         res = self._send_query_bin(query, (call,))
         if not res:             # DB off or connection lost: _run returns None (was a TypeError for the caller)
             return 0
@@ -1089,6 +1090,7 @@ class SQL_Database(DBBase, ConnHistDBMixin, GuestbookDBMixin, BbsBidDBMixin, Bbs
         query = ("SELECT * "
                  "FROM pms_in_msg "
                  "WHERE NOT flag='DL' and "
+                 "NOT flag='H' and "            # BBS hunt R65: a held mail reads as 'not found' (sysop: RH)
                  "typ='P' and "
                  "MSGID=%s and "
                  "to_call=%s;")
@@ -1100,6 +1102,7 @@ class SQL_Database(DBBase, ConnHistDBMixin, GuestbookDBMixin, BbsBidDBMixin, Bbs
         query = ("SELECT * "
                  "FROM pms_in_msg "
                  "WHERE NOT flag='DL' and "
+                 "NOT flag='H' and "            # BBS hunt R65: as the lists (LB, L): a held bulletin is not there
                  "typ='B' and "
                  "MSGID=%s;")
         res = self._send_query_bin(query, (msg_id,))
@@ -1485,7 +1488,7 @@ class SQL_Database(DBBase, ConnHistDBMixin, GuestbookDBMixin, BbsBidDBMixin, Bbs
     def bbs_del_old_pn_msg_by_call(self, call: str):
         query = ("SELECT MSGID "
                  "FROM pms_in_msg "
-                 "WHERE NOT flag='DL' and to_call=%s and typ='P' and new=0 ORDER BY MSGID;")
+                 "WHERE NOT flag='DL' and NOT flag='H' and to_call=%s and typ='P' and new=0 ORDER BY MSGID;")
         res = self._send_query_bin(query, (call,))
         if not res:
             return []
@@ -1579,6 +1582,7 @@ class SQL_Database(DBBase, ConnHistDBMixin, GuestbookDBMixin, BbsBidDBMixin, Bbs
                  f"WHERE MSGID in {id_str} "
                  f"and typ='P' "
                  f"and NOT flag='DL' "
+                 f"and NOT flag='H' "           # BBS hunt R65: K never deletes a held mail (past the hold log)
                  "and to_call=%s "
                  " ORDER BY MSGID;")
         ret = self._send_query_bin(query, id_data + (call,))
@@ -1586,6 +1590,7 @@ class SQL_Database(DBBase, ConnHistDBMixin, GuestbookDBMixin, BbsBidDBMixin, Bbs
                  f"WHERE MSGID in {id_str} "
                  f"and typ='P' "
                  f"and NOT flag='DL' "
+                 f"and NOT flag='H' "           # BBS hunt R65: K never deletes a held mail (past the hold log)
                  "and to_call=%s "
                  ";")
         self._commit_query_bin(query, id_data + (call,))
