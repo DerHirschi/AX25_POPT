@@ -19,6 +19,9 @@ Neu:
   was im Kern läuft (Mailbox, Baken, APRS, Planer), läuft unverändert weiter, und „Module …“ nennt es beim
   abgewählten Modul („läuft weiter: …“). Ein Fenster eines ausgeblendeten Moduls öffnet sich nicht, sondern ein
   Hinweis mit „Modul einblenden“. Die Wahl gilt sofort, ohne Neustart; Glocke, Popups und Töne bleiben immer an.
+  Läuft ein ausgeblendetes Modul (neue Post, APRS-Nachricht, Forward, Planer-Bake), zeigt die Alarmleiste rechts
+  ein Zeichen ⧉ mit der Zahl der Module; ein Klick öffnet die Liste („Mailbox: neue Post“) mit „Modul
+  einblenden“ je Modul. Auch die Schalter im Seitenreiter Global (FWD, Tracer, DX-Modus, RX-Echo) folgen der Wahl.
   Ab Werk „Alles“ (wie bisher); gespeichert nur in der GUI-Konfiguration.
 - PACSAT-Empfang einschalten: Einstellungen > Dateiübertragung > Freigabe hat eine Zeile „PACSAT-Dateien
   sammeln“ mit dem Feld „Ports“ (Port-Nummern, durch Komma getrennt; kein Port = kein Empfang). Ab Werk aus.
