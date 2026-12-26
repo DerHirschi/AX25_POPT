@@ -238,15 +238,16 @@ Only display and rights; nothing of stages A-D changes. Layout rule of the proje
 
 ### 9.2 Routing window (DEV-GUI)
 
-- **One status line** above the neighbour table, no new tab: `Stability: <mode> · demoted <n> · held <n> · refused this hour <n>`. Clicking it opens nothing; the values are a summary of 9.1.
+- **One status line** above the neighbour table, no new tab: `Stability: <mode> · demoted <n> · held <n> · refused this hour <n>`. Clicking it opens nothing; the values are a summary of 9.1. To keep the height at 720 px the links table shows 11 rows instead of 12 (DEV-GUI, GUI>KOORDINATION-388).
 - **Neighbour table:** one more column `Stab` with a short text per neighbour: empty when all counts are 0; else the sum of the suspect counts (`tnn64+p3+p4+p5`), with the suffix `↓` while demoted. The tooltip lists the single counters, `out_refused`, `flood`, `hold_unreach` and `hold_s` of the hour.
-- **Graph filter** "suspect only": a checkbox in the existing filter row; shows only ways over neighbours with a suspect count or a demotion. Off by default.
+- **Graph filter** "suspect only": a checkbox with a short text (long text in its tooltip) in the existing switch row; shows only ways over neighbours with a suspect count or a demotion. Off by default. If the all-languages fit test fails, it moves to the second row (view/filter).
+- **Settings** (Lücken-Audit, KOORDINATION): the routing settings of the window get fields for `routing.stability.mode` (choice) and `trusted` (list of calls), shown to all, editable only by a local admin; saved through the routing settings like `flap_damp`, so every change gets its audit entry (9.4). The other keys stay in the parameter list (`param_doc`).
 - Texts in all languages of the GUI (DEV-GUI, translated like the rest).
 
 ### 9.3 Route audit (§3.5)
 
 - The table `suspect_neighbours` of the route audit (`route_stat_provider.py`) gets the columns `tnn64`, `p3`, `p4`, `p5`, `out_refused`, `flood`, `hold_unreach` and `hold_s`, summed over the chosen period from the hour records (`record['stability']`), and `demoted_h` (hours with a demotion). Hours before R68 have no record: shown as `–`, not as 0.
-- The table keeps its width rule: the new columns are narrow numbers; the window must still fit 1280×720 without scrolling.
+- The query (route provider, export, CLI table) has all nine columns. The audit **window** shows four of them, so that it fits 1280×720 (nine would be about 1325 px): `Susp.` (tnn64+p3+p4+p5, the single values in the cell tooltip), `Refused/Flood` (out_refused/flood), `Held n/s` (hold_unreach/hold_s) and `demoted_h` (DEV-GUI, GUI>KOORDINATION-388).
 
 ### 9.4 Rights (DEV-Rechte)
 
@@ -263,7 +264,8 @@ Only display and rights; nothing of stages A-D changes. Layout rule of the proje
 ### 9.5 Tests (for DEV-Testwache)
 
 - Snapshot: the `stability` key has the fields of 9.1 and follows the counters; with `mode` `off` it is `{}`.
-- GUI: status line and column against a frozen snapshot (mapping, not a live dict); 1280×720 without scroll bar; filter off by default.
+- GUI: status line and column against a frozen snapshot (mapping, not a live dict); 1280×720 without scroll bar with the links table at 11 rows; filter off by default and in the all-languages fit test; the audit window with its four columns fits 1280×720.
+- Query: the route provider's neighbour table has all nine columns of 9.3.
 - Audit: sums over two hours with records and one before R68 (`–`).
 - Rights: viewer and operator cannot write `routing.stability.*` (refused, nothing changed); admin can, locally only.
 - One test per remote way: PRP remote admin, remote GUI and system web each try to write `routing.stability.mode` and `routing.stability.trusted`: refused, nothing changed, nothing in the audit as a change.

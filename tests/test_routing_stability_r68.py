@@ -68,7 +68,7 @@ class TestHourRecord(unittest.TestCase):
         s.rx_rip(peer, 'MD4DST', 2, 1, 30)
         rec = s.record_for(5)
         self.assertEqual(rec['nbr'], {'MD2NBA|3': dict(tnn64=0, p3=1, p4=0, p5=0, out_refused=0, flood=0,
-                                                         hold_unreach=0, hold_s=0)})
+                                                         hold_unreach=0, hold_s=0, demoted=0)})
         self.assertEqual(s.record_for(4), {})
         self.assertEqual(s.record_for(6)['nbr']['MD2NBA|3']['p3'], 1)
 

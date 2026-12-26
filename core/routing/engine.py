@@ -63,7 +63,7 @@ from core.routing.debug_log import LOG as DEBUG_LOG, get as get_debug_log
 TRACE_MAX = 2000
 # Parts of the published GUI snapshot (want_snapshot / latest_snapshot)
 SNAP_PARTS = ('status', 'peers', 'nodes', 'circuits', 'l3heard', 'heard', 'changes', 'ip', 'nrr', 'ping',
-              'traffic', 'check', 'auto', 'locks')
+              'traffic', 'check', 'auto', 'locks', 'stability')
 SLOW_EVENT = 0.5          # s: worker event that takes longer is logged (category worker)
 QUEUE_WARN = 500          # worker queue backlog that is logged (at most once a minute)
 STOP_WAIT = 3.0           # s: stop() waits at most this long for db.lock
@@ -1921,6 +1921,8 @@ class RoutingEngine:
             snap['auto'] = self.auto.snapshot()
         if 'locks' in parts:
             snap['locks'] = self._locks()
+        if 'stability' in parts:
+            snap['stability'] = self.stability.snapshot()      # PRIO 96 9.1 (read only)
         snap['parts'] = frozenset(parts)
         snap['time'] = time.time()
         return snap

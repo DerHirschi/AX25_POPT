@@ -83,6 +83,7 @@ class Stability:
         self._clock = clock or (lambda: time.time())       # looked up at each call (tests patch time.time)
         self._lock = threading.RLock()
         self.cfg = getNew_stability_cfg()
+        self._configured = False    # the first configure (start) is no change (9.4 audit)
         self._counts = {}           # (call, port_id) -> {key: n} of the current hour
         self._hour = None           # clock hour of _counts
         self._flood = {}            # (call, port_id) -> [hour, new destinations taken, warned]
@@ -98,15 +99,21 @@ class Stability:
         self._hold = {}             # destination -> echo hold-down after the loss of its best way (6.2)
         self._impr = {}             # (call, port_id, destination) -> time of the last improvement taken (6.3)
         self._demoted = {}          # (call, port_id) -> last time its suspect counts reached demote_hits (7.1)
+        self._dem_h = set()         # (call, port_id) demoted at some time in the current clock hour (9.3)
 
     # ---- settings ----------------------------------------------------------------------------------------------
     def configure(self, cfg):
-        old = self.cfg.get('mode')
+        prev = self.cfg
+        old = prev.get('mode')
         new = normalize_stability_cfg(cfg)
         with self._lock:
             self.cfg = new
             if new['mode'] != old:
                 self._cd_clear()    # 'active' starts fresh; observe keeps only the counters of 6.2
+            first = not self._configured
+            self._configured = True
+        if not first:
+            _audit_changes(prev, new)
 
     @property
     def on(self) -> bool:
@@ -128,6 +135,7 @@ class Stability:
             if self._hour is not None:
                 self.last_hour = self._record()
             self._hour, self._counts, self._flips = hour, {}, {}
+            self._dem_h = set(getattr(self, '_demoted', {}))      # still demoted: this hour counts too
             # pairs with refusals not yet reported stay for their next line ("N more"); the rest is dropped
             self._err = {k: v for k, v in self._err.items() if v[1]}
         return hour
@@ -166,9 +174,23 @@ class Stability:
         rest = sum(n for _c, n in top[FLIPS_TOP:])
         if rest:
             flips['...rest'] = rest
-        nbr = {f'{c}|{p}': {k: int(row.get(k, 0)) for k in COUNT_KEYS}
-               for (c, p), row in self._counts.items() if any(row.values())}
+        keys = {k for k, row in self._counts.items() if any(row.values())} | set(self._dem_h)
+        nbr = {f'{c}|{p}': dict({k: int(self._counts.get((c, p), {}).get(k, 0)) for k in COUNT_KEYS},
+                                demoted=int((c, p) in self._dem_h))
+               for (c, p) in keys}
         return {'nbr': nbr, 'flips': flips, 'mode': self.cfg['mode'], 'hour': self._hour}
+
+    def snapshot(self) -> dict:
+        """ 9.1: the running clock hour for the routing window (read only); {} when off """
+        if not self.on:
+            return {}
+        with self._lock:
+            self._roll()
+            nbr = self._record()['nbr']
+            for key, row in nbr.items():
+                c, _sep, p = key.rpartition('|')
+                row['demoted'] = (c, int(p)) in self._demoted
+            return {'mode': self.cfg['mode'], 'nbr': nbr, 'held': len(self._hold), 'demoted': len(self._demoted)}
 
     def record_for(self, hour: int) -> dict:
         """ the record of that clock hour: the running one, or the one just finished; {} when off or empty """
@@ -456,6 +478,7 @@ class Stability:
         if k not in self._demoted:
             if len(self._demoted) >= NBR_MAX:
                 return
+            self._dem_h.add(k)
             logger.warning(f'Routing stability: neighbour {k[0]} (port {k[1]}) demoted: {hits} suspect reports '
                            f'this hour, its ways count {cfg["demote_factor"]} times worse')
         self._demoted[k] = self._clock()
@@ -487,6 +510,26 @@ class Stability:
                 self._impr = {k: t for k, t in self._impr.items() if t > old}
         except Exception as ex:     # principle 4: the next minute tries again
             log_throttled(logger, logging.WARNING, ('stab_minute',), f'Routing stability: minute task: {ex!r}')
+
+
+def _audit_changes(prev: dict, new: dict):
+    """ 9.4: one audit entry per changed key of routing.stability (settings, no secrets); never raises """
+    try:
+        from core.security import get_security
+        sec = get_security()
+        for key in sorted(set(prev) | set(new)):
+            a, b = prev.get(key), new.get(key)
+            if a == b:
+                continue
+            if key == 'trusted':
+                a, b = set(a or ()), set(b or ())
+                sec.audit('routing', 'stability_set', by='local', key=key,
+                          added=' '.join(sorted(b - a)), removed=' '.join(sorted(a - b)))
+            else:
+                sec.audit('routing', 'stability_set', by='local', key=key, old=str(a), new=str(b))
+            logger.info(f'Routing stability: setting {key} changed')
+    except Exception as ex:     # principle 4: the setting is applied, only its audit entry is lost
+        log_throttled(logger, logging.WARNING, ('stab_audit',), f'Routing stability: audit entry lost: {ex!r}')
 
 
 def _lowest(cands):

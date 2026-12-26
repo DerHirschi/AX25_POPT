@@ -22,8 +22,10 @@ NEIGHBOUR_TABLE = 'suspect_neighbours'
 # one other neighbour (counted per hour, summed over the range: target-hours), hits of the echo hold-down P11
 # (None until S2), last event (epoch s),
 # most flaps within one hour (optional)
+# PRIO 96 9.3: the counters of the routing stability (record['stability'], summed; None = no hour with a record)
+STAB_COLUMNS = ('tnn64', 'p3', 'p4', 'p5', 'out_refused', 'flood', 'hold_unreach', 'hold_s', 'demoted_h')
 NEIGHBOUR_COLUMNS = ('nbr', 'port', 'tries', 'tries_failed', 'ups', 'downs', 'flaps', 'echo', 'pingpong', 'p11',
-                     'last', 'peak_h')
+                     'last', 'peak_h') + STAB_COLUMNS
 
 FINDINGS = ('dead', 'dead_maybe', 'flap', 'echo')
 DEAD_MIN_TRIES = 10         # failed link attempts in the range, and not one up
