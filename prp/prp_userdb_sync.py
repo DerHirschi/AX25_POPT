@@ -217,7 +217,10 @@ class PRPUserDBSync:
             return                      # down: the other link still owns the partner, leave its sender alone
         try:
             if up:
-                hub.set_link(partner, self.send, self._own_call(), z3=self.peer_z3())
+                if self.peer_z3():      # z3= only when on: a hub (or stand-in) without it still links
+                    hub.set_link(partner, self.send, self._own_call(), z3=True)
+                else:
+                    hub.set_link(partner, self.send, self._own_call())
                 self._linked = partner
                 _OWNERS[key] = self
             else:
