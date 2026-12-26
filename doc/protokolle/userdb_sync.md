@@ -130,6 +130,25 @@ Unknown codes are ignored.
 - Dictionary 1 is fixed in `UserDB/sync/uds1.py` (`DICTS[1]`): frequent field starts and station types, country
   and address parts (such as `TBBS`, `.DEU.EU`, `H@`, `.#`). It is never changed; new content gets a new id.
   An unknown id refuses the message (`dictionary`).
+- `z=3` (R67, draft; KOORDINATION>USERDB-82): raw deflate with the preset dictionary 3 = frequent first names
+  and parts of place names (generic lists of our own, never taken from a user database; for example
+  `Andreas`, `Sabine`, `Bad `, `Neu`, `dorf`, `hausen`), followed by dictionary 1 unchanged (its pieces stay
+  nearest to the data). Fixed in `UserDB/sync/uds1.py` (`DICTS[3]`) and never changed, like dictionary 1.
+  - Negotiation without bytes on the line: a sender uses `z=3` only towards a partner whose PRP handshake shows
+    at least `PRP_VER_UDS1_Z3` (`prp/prp_const.py`, value set by the coordination with the merge, as with
+    `PRP_VER_USERDB_SYNC`, 7). Below that version, and always in the file of case (b) (`UDB GET`, no handshake),
+    the sender chooses only among raw, `z=1` and `z=2`, as before. No new header parameter: an announcement in
+    the REQ would cost every "nothing new" bytes.
+  - Fallback: a partner that still answers a `z=3` message with `NAK why=dictionary` (wrong version in the
+    handshake) gets no `z=3` until the link goes down; audit `userdb sync_z3_off`. The message is not resent
+    on its own; the next fetch or offer goes with `z=1`/`z=2`.
+  - The receiver takes `z=3` from this version on whatever the handshake said (decoding costs nothing).
+  - Selection stays as above: per part the shortest of raw, `z=1`, `z=2` and (when allowed) `z=3`, ` z=<m>`
+    counted. "Nothing new" and one field stay raw (no change there).
+  - Measured beforehand (generic test data that does not come from the dictionary lists, 500 records x 2
+    fields, signature and frame not counted): 1 field ±0 (raw wins), 10 fields -6 %, 50 fields -5 %, a full
+    answer in parts of 60-140 records -3.5 to -5 %. The measurement with the final dictionary goes into
+    the appendix "Measurement" (Anhang Messung), before and after.
 - Inside a PRP frame there is no second compression (`compress=False`).
 - The receiver decompresses with a size limit (5.1).
 
@@ -414,6 +433,9 @@ applied leaves the cursor where it was, and the next fetch is a full one again (
 - S3 changed the header of `UDS1` (base-ts base 36, `s=` base64url, `r=<to>`, `c=`, `z=<method>`, no `p=1/1` and
   `n=`). Nothing of S1 was ever sent over the air (there was no transport), so the word stays `UDS1`; an S1
   header (decimal base-ts, hex signature) is refused as broken (`header`).
+- `z=3` (2.4) only from `PRP_VER_UDS1_Z3` on: an older partner never gets it and is answered with `z=1`/`z=2`
+  as before; it answers an unexpected `z=3` with `NAK why=dictionary` (unknown method), after which the sender
+  stops using `z=3` towards it (fallback 2.4).
 - Data model: an older PoPT loads a user database with source and time without error and keeps all values; when
   saving it only loses source and time. The new version records them again at the next start. Before the first
   migration a one-time backup `UserDB.json.v1.bak` is written.
