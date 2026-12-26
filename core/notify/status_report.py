@@ -70,7 +70,7 @@ BANNER_MAX = 40                 # wider calls are written as plain text
 _TXT = {
     'EN': {
         'title': 'PoPT status report', 'month': 'Month', 'station': 'Station', 'version': 'PoPT',
-        'sec_station': 'STATION', 'call': 'Call', 'bbs': 'BBS',
+        'sec_station': 'STATION', 'call': 'Call', 'bbs': 'BBS', 'locator': 'Locator', 'qth': 'QTH',
         'sec_ports': 'RADIO PORTS', 'port': 'Port', 'type': 'Type', 'baud': 'Baud', 'frames': 'Frames',
         'load': 'Load %', 'tx': 'TX %',
         'sec_conn': 'CONNECTS (radio ports)', 'conn_in': 'incoming', 'conn_out': 'outgoing',
@@ -90,7 +90,7 @@ _TXT = {
     },
     'DE': {
         'title': 'PoPT Statusbericht', 'month': 'Monat', 'station': 'Station', 'version': 'PoPT',
-        'sec_station': 'STATION', 'call': 'Rufzeichen', 'bbs': 'BBS',
+        'sec_station': 'STATION', 'call': 'Rufzeichen', 'bbs': 'BBS', 'locator': 'Locator', 'qth': 'Standort',
         'sec_ports': 'FUNKPORTS', 'port': 'Port', 'type': 'Art', 'baud': 'Baud', 'frames': 'Frames',
         'load': 'Last %', 'tx': 'TX %',
         'sec_conn': 'CONNECTS (Funkports)', 'conn_in': 'ein', 'conn_out': 'aus',
@@ -111,7 +111,7 @@ _TXT = {
     },
     'NL': {
         'title': 'PoPT statusrapport', 'month': 'Maand', 'station': 'Station', 'version': 'PoPT',
-        'sec_station': 'STATION', 'call': 'Roepnaam', 'bbs': 'BBS',
+        'sec_station': 'STATION', 'call': 'Roepnaam', 'bbs': 'BBS', 'locator': 'Locator', 'qth': 'Standplaats',
         'sec_ports': 'RADIOPOORTEN', 'port': 'Poort', 'type': 'Soort', 'baud': 'Baud', 'frames': 'Frames',
         'load': 'Last %', 'tx': 'TX %',
         'sec_conn': 'CONNECTS (radiopoorten)', 'conn_in': 'in', 'conn_out': 'uit',
@@ -367,7 +367,21 @@ def collect_station(core):
     bbs = get_bbs() if callable(get_bbs) else None
     if bbs is not None:
         bbs_addr = str(getattr(bbs, '_own_bbs_address', '') or '').strip('.')
-    return {'call': call, 'bbs': bbs_addr, 'version': VER}
+    return {'call': call, 'bbs': bbs_addr, 'version': VER, **_location()}
+
+
+def _location() -> dict:
+    """ locator and QTH of the general settings ('' when not set or not readable: the line is left out) """
+    from cfg.popt_config import POPT_CFG
+    out = {}
+    for key, get in (('locator', 'get_guiCFG_locator'), ('qth', 'get_guiCFG_qth')):
+        try:
+            value = getattr(POPT_CFG, get)()
+        except Exception as ex:     # noqa: BLE001  one setting missing leaves only its line out
+            logger.debug(f'Status report: {key}: {ex!r}')
+            value = ''
+        out[key] = '' if value is None or str(value).strip() in ('', 'None') else str(value).strip()[:40]
+    return out
 
 
 def collect(core, period: tuple, note: str = '', journal=None, now: float = None) -> dict:
@@ -421,6 +435,9 @@ def _render(data: dict, t: dict, top: int) -> list:
     lines.append(f"  {t['call']:<12}{call}")
     if st.get('bbs'):
         lines.append(f"  {t['bbs']:<12}{st['bbs']}")
+    for key in ('locator', 'qth'):      # from the general settings; a missing one is left out
+        if st.get(key):
+            lines.append(f"  {t[key]:<12}{st[key]}")
 
     _section(lines, t['sec_up'])
     up = data.get('uptime')
