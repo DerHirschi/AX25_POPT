@@ -283,7 +283,7 @@ def _net_guard(name, fnc):
     """ S1: a network client learns that it failed, not why (paths, reprs, values stay in the local log) """
     def run():
         try:
-            fnc()
+            return fnc()        # a command with a result (command(result=True)) needs it (K1: was dropped)
         except JobFailed:
             raise
         except Exception as ex:
