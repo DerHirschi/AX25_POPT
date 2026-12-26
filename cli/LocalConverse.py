@@ -11,6 +11,7 @@ type 'convers'. Transport only; the protocol is in converse/hostcmds.py.
 import logging
 import threading
 import time
+import weakref
 
 from cli.cli_send import send_cli
 from cfg.constant import LO_CONV_DEF_CH_NAME, VER, CLI_TYP_NODE, CLI_TYP_CONVERSE, SERVICE_CH_START
@@ -101,6 +102,7 @@ class LocalConverse:
         self._admin_needs_sys = False   # N118: the admin list only with a SYS login (default off)
         self._l4_warned    = set()
         self._logged       = {}     # (topic, key) -> (text, time): repeated log lines throttled
+        self._unproven_logged = weakref.WeakSet()   # links whose unproven call is logged: once per link (CORE-113)
         self._learned      = {}     # partner name -> host name announced, not yet stored
         self._learned_at   = {}     # partner name -> (host name, time) stored (info condition)
         self._down_since   = {}     # partner name -> time since an active partner is not up
@@ -319,6 +321,8 @@ class LocalConverse:
     def remove_participant(self, connection, reason: str = '/quit'):
         """ Safe to call more than once (conn_cleanup runs on every cron tick in L3 state 0) """
         self._langs.pop(connection, None)
+        with self._plock:
+            self._unproven_logged.discard(connection)
         self._engine.logout(connection, reason)
 
     def _help_text(self, arg: str, user) -> str:
@@ -607,22 +611,33 @@ class LocalConverse:
         return ''
 
     def _call_unproven(self, connection) -> bool:
-        """ KOORDINATION>CORE-113 (Security-382): the call is a node's word only (a 'connected/reconnected to'
-        line, a local link of a claimed call): never a host partner in the name of another station. Logged
-        once per link. Asked like BOX, PRP and CLI: core.routing.local_link.call_unproven (flag and CLI guest) """
+        """ KOORDINATION>CORE-113 (Security-382/383): the call is a node's word only (a 'connected/reconnected to'
+        line, a local link of a claimed call): never a host partner in the name of another station.
+        Fail closed (B-0318, as core.routing.local_link.call_unproven, which also asks the CLI - telnet guest):
+        a flag that is set but no bool, or a proof that raises, is unproven; no flag at all is proven (a
+        connection type without it). One log line per link for its whole life, dropped at its end. """
         try:
-            from core.routing.local_link import call_unproven
-            unproven = call_unproven(connection) is not False     # shared helper, fail-closed (SECURITY>CORE-53)
+            flag = getattr(connection, 'call_unproven', False)
+            unproven = flag is not False and flag is not None
+            if not unproven:
+                from core.routing.local_link import call_unproven
+                unproven = call_unproven(connection) is not False
         except Exception as ex:     # noqa: BLE001 - unclear means unproven
             log_throttled(logger, logging.WARNING, ('converse-unproven', type(ex).__name__),
                           f"Converse: call proof not readable ({type(ex).__name__}), taken as unproven")
             unproven = True
         if not unproven:
             return False
-        call = str(getattr(connection, 'to_call_str', '') or '')
-        self._log_once('unproven', f'{call} {id(connection)}', logging.WARNING,
-                       f"Converse: {call} is a host partner, but the call is unproven (a node's line): handled "
-                       f"as a user")
+        with self._plock:
+            try:
+                first = connection not in self._unproven_logged
+                self._unproven_logged.add(connection)
+            except TypeError:       # not weak-referable: log it anyway
+                first = True
+        if first:
+            call = str(getattr(connection, 'to_call_str', '') or '')
+            logger.warning(f"Converse: {call} is a host partner, but the call is unproven (a node's line): "
+                           f"handled as a user")
         return True
 
     def is_host_partner(self, connection) -> bool:
