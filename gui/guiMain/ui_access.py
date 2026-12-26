@@ -77,13 +77,44 @@ def mirror_of(owner):
     return _LOCAL_MIRROR[0]
 
 
+# R68 (WARTESTELLEN_R67 #11, fern_gui.md 5.2b): commands whose failure the user need not see go out over
+# call_async without done (Security: never cfg.set, userdb.* or security.* - those need JobFailed / RESULT_UNKNOWN)
+FIRE_AND_FORGET = frozenset(('alarm.reset', 'chan.bell_ack'))
+
+
+def call_async_try(owner, client, name: str, args: dict, done) -> int:
+    """ R68 (fern_gui.md 5.2b): the command over the client's call_async - the ticket comes from the client, the Tk
+    thread waits for no job id (over a network a round trip). done(ok, error, result) follows once in the
+    collector's poll (None: fire and forget). 0: no call_async, or refused at once (a command of the same name and
+    key still waiting, the limit) - the caller then goes the old way """
+    fnc = getattr(client, 'call_async', None)
+    if not callable(fnc):
+        return 0
+    try:
+        ticket = int(transport(fnc, name, name, dict(args), done, owner=owner_key(owner)) or 0)
+    except NotImplementedError:
+        return 0                # the UiClient base: this client has no call_async - the old way, nothing to log
+    except Exception as ex:     # noqa: BLE001 - CommandRefused (no connection) or a client refusing the owner
+        log_throttled(logger, logging.WARNING, ('ui_call_async', name), f'GUI: call_async {name!r}: {ex}')
+        return 0
+    col = _collector_of(owner)
+    if ticket and col is not None and hasattr(col, 'poll_client'):
+        col.poll_client = client        # the collector's drain delivers the done calls (client.poll)
+    return ticket
+
+
 def core_call(owner, name: str, /, **args) -> int:
-    """ command name(**args) to the core; the job id, 0 if there is no client or the core refused it """
+    """ command name(**args) to the core; the job id, 0 if there is no client or the core refused it. A name of
+    FIRE_AND_FORGET goes over call_async when the client has it (R68): then a ticket of the client """
     client = client_of(owner)
     if client is None:
         log_throttled(logger, logging.WARNING, ('ui_access_no_client', name),
                       f"GUI: command {name!r} not sent, no connection to the core (UiClient)")
         return 0
+    if name in FIRE_AND_FORGET:
+        ticket = call_async_try(owner, client, name, args, None)
+        if ticket:
+            return ticket
     from core.ui_port.commands import CommandRefused
     try:
         return int(transport(client.call, name, name, **args) or 0)
@@ -127,6 +158,9 @@ def core_call_result(owner, name: str, done, /, **args) -> int:
         log_throttled(logger, logging.WARNING, ('ui_access_no_client', name),
                       f"GUI: command {name!r} not sent, no result subscription of the core (UiClient)")
         return 0
+    ticket = call_async_try(owner, client, name, args, done)   # R68: no wait for the job id, done once (5.2b)
+    if ticket:
+        return ticket
     job = core_call(owner, name, **args)
     if job:
         waiters = col.result_waiters

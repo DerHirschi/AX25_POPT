@@ -197,6 +197,9 @@ def call_result(win, name: str, done, /, **args) -> tuple:
         log_throttled(logger, logging.WARNING, ('settings_no_client', name),
                       f"Settings: {name} not sent, no connection to the core (UiClient)")
         return 0, NO_CORE
+    ticket = ui_access.call_async_try(owner, client, name, args, done)    # R68 (5.2b): no wait for the job id
+    if ticket:
+        return ticket, ''
     from core.ui_port.commands import CommandRefused
     try:
         job = int(ui_access.transport(client.call, name, name, **args) or 0)     # S3.4b point 6
