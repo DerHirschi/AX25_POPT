@@ -142,7 +142,7 @@ class TestRender(unittest.TestCase):
         data = sample(ports=None, conn=None, bbs=None, netrom=None, note='', uptime=None, state=None, routes=None,
                       forward=None)
         _subject, text = sr.render(data, 'DE')
-        self.assertEqual(text.count('keine Daten'), 6)
+        self.assertEqual(text.count('keine Daten'), 7)        # R68: the heard line too
         self.assertNotIn('FORWARD', text)
         self.assertNotIn('HINWEIS', text)
         check_text(self, text)
