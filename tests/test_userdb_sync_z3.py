@@ -309,6 +309,41 @@ class Hub(TmpDataDirMixin, unittest.TestCase):
         self.b.hub.link_down('MD1AAA')
         self.assertTrue(self.b.hub._links['MD1AAA'].z3 is False)
 
+    def test_new_link_may_nak_dictionary_again(self):
+        """ TESTWACHE>KOORDINATION-193 steps 1-4: the NAK throttle is per link instance. A receiver that cannot
+            read z=3 says so on the new link too (within DICT_NAK_S), so the sender falls back again instead of
+            sending z=3 that ends in a timeout """
+        from UserDB.sync import session
+        self._old_a()
+
+        def naks():
+            return [m for m in self.a.out if m.startswith(b'UDS1 NAK') and b'why=dictionary' in m]
+        wire(self.a, self.b, z3=(False, True))
+        self.a.fetch('MD2BBB')                                  # 1. NAK dictionary, the sender turns z=3 off
+        self.assertEqual(len(naks()), 1)
+        self.assertFalse(self.b.hub._links['MD1AAA'].z3)
+        self.a.hub.link_down('MD2BBB')                          # 2. the link goes and comes back within 600 s
+        self.b.hub.link_down('MD1AAA')
+        self.clock.t += 60
+        wire(self.a, self.b, z3=(False, True))
+        self.assertTrue(self.b.hub._links['MD1AAA'].z3)
+        self.a.hub._links['MD2BBB'].last_full = -1e18
+        self.a.hub._links['MD2BBB'].state = session.IDLE
+        self.a.fetch('MD2BBB', full=True)                       # 3. z=3 again: the receiver says no again
+        self.assertEqual(len(naks()), 2)
+        self.assertFalse(self.b.hub._links['MD1AAA'].z3)        # 4. the sender is back on z=1/z=2
+
+    def test_forged_frames_one_nak_per_link_instance(self):
+        """ B1 stays: within one link instance garbage z=3 frames get one NAK dictionary in DICT_NAK_S """
+        wire(self.a, self.b, z3=(True, True))
+        junk = uds1.encode('DATA', 'MD2BBB', int(self.clock()), {'r': '9'}, records(20), key=KEY, z3=True)
+        head, body = junk.split(b'\n', 1)
+        forged = head[:head.rfind(b' s=') + 3] + b'AAAAAAAAAAA\n' + body
+        for _ in range(4):
+            self.clock.t += 10
+            self.a.hub.on_payload('MD2BBB', forged, True)
+        self.assertEqual(len([m for m in self.a.out if b'why=dictionary' in m]), 1)
+
 
 if __name__ == '__main__':
     unittest.main()

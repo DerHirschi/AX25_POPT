@@ -149,8 +149,9 @@ Unknown codes are ignored.
     are (interop R65/R66); the content of dictionaries 1 and 3 is pinned by tests.
   - A `z=3` message with a key and a signature that does not fit is refused with `dictionary` (a wrong
     dictionary and a forged frame cannot be told apart) and answered with a signed `NAK why=dictionary`, at
-    most once a link and `DICT_NAK_S` = 600 s, counted on the monotonic clock (B1: forged frames give no
-    amplification); with each such NAK a WARNING `z=3 refused from <call>: dictionary or key mismatch` (a wrong
+    most once per link instance and `DICT_NAK_S` = 600 s, counted on the monotonic clock (B1: forged frames
+    give no amplification). The throttle starts anew when the link goes down (as `z=3` itself: a new link
+    negotiates `z=3` anew and must be able to say no again; TESTWACHE>KOORDINATION-193); with each such NAK a WARNING `z=3 refused from <call>: dictionary or key mismatch` (a wrong
     key of the partner looks the same here, whereas `z=1`/`z=2` say `signature`; SECURITY>USERDB-41).
   - Fallback: a signed `NAK why=dictionary` (a partner whose dictionary 3 differs, or the case above)
     turns `z=3` off for this link until it goes down, never stored (B2); audit `userdb sync_z3_off` and once a

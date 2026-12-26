@@ -93,7 +93,7 @@ class _Link:
         self.prev_full = -1e18          # last_full before a full fetch started: back when it fails (Nachtest B1)
         self.last_served_full = -1e18
         self.peer_full = 0.0            # the partner said with NAK rate w= when its next full answer goes (R66 H1)
-        self.dict_nak = None            # when this link last sent NAK dictionary (at most one a DICT_NAK_S, B1)
+        self.dict_nak = None            # when this link instance last sent NAK dictionary (one a DICT_NAK_S, B1)
         self.z3 = False                 # the partner knows z=3 (PRP handshake, spec 2.4); off after NAK dictionary
         self.z3_full_prev = None        # (last_served_full before, monotonic when) of our last full z=3 answer (Z1)
         self.last_error = ''
@@ -239,6 +239,7 @@ class SyncHub:
             link = self._link(partner)
             if send is None:
                 link.send, link.own_call, link.z3, link.z3_full_prev = None, '', False, None
+                link.dict_nak = None    # a new link negotiates z=3 anew: its NAK throttle starts anew (TW-193)
                 self._abort(link, 'link')
                 link.offer_collector.reset()
                 return
