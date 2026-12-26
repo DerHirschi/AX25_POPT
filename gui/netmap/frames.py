@@ -521,6 +521,7 @@ class FwdFrame(_NetFrame):
         super().__init__(master, root_win)
         s = self.s
         self.net = model.FwdNet()
+        self.marked = ''                # a partner to mark (mark(); kept for answers that come later)
         bar = ttk.Frame(self)
         bar.pack(fill=tk.X, padx=2, pady=2)
         ttk.Label(bar, text=s('nm_fwd_days')).pack(side=tk.LEFT)
@@ -537,6 +538,7 @@ class FwdFrame(_NetFrame):
         self.body = ttk.Frame(self)
         self.body.pack(fill=tk.BOTH, expand=True)
         self.schema = NetCanvas(self.body)
+        self._view = None
         self.list = _tree(self.body, [('call', s('nm_c_call'), 110), ('addr', s('nm_fwd_addr'), 160),
                                       ('n', s('nm_c_n'), 60, tk.E), ('bps', s('nm_c_bps'), 70, tk.E),
                                       ('down', s('nm_c_down'), 100), ('last', s('nm_c_last'), 100)])
@@ -553,8 +555,8 @@ class FwdFrame(_NetFrame):
         self.net = model.parse_fwd_net(value)
         g = self.net.graph
         flt = model.ViewFilter(layers=frozenset(('bbs',)))
-        view = model.build_view(g, flt)
-        self.schema.show(view)
+        view = self._view = model.build_view(g, flt)
+        self.schema.show(view, selected=self.marked)
         per_call = {}
         for e in g.edges:
             for call in (e.a, e.b):
@@ -565,10 +567,28 @@ class FwdFrame(_NetFrame):
             rows.append((call, st.alias, per_call.get(call, 0), p.get('bps') or '-',
                          _fmt_time(p.get('fail_since')) if p.get('down') else '', _fmt_time(st.last)))
         _fill(self.list, rows)
+        self._mark_row()
         text = self.s('nm_fwd_status').format(n=len(view.stations), e=len(view.edges), d=self.net.days)
         if self.net.more:
             text += ' · ' + self.s('nm_fwd_more')
         self.set_status(text)
+
+    def mark(self, call: str):
+        """ mark one box (DEV-BBS 'Routen im Audit zeigen': the partner) - chosen in the list, selected in the schema;
+            an answer still on the way marks it when it comes. '' takes the mark away """
+        self.marked = str(call or '').strip().upper()
+        if self._view is not None:
+            self.schema.show(self._view, selected=self.marked)
+        self._mark_row()
+
+    def _mark_row(self):
+        hit = next((iid for iid in self.list.get_children('')
+                    if self.marked and str(self.list.item(iid, 'values')[0]) == self.marked), None)
+        if hit is None:
+            self.list.selection_remove(*self.list.selection())
+            return
+        self.list.selection_set(hit)
+        self.list.see(hit)
 
     def _mode(self):
         self.schema.pack_forget()

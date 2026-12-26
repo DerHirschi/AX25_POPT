@@ -56,6 +56,12 @@ class RouteAuditNetTest(_take.TakeTest):
         self.assertIsInstance(self.win._net_frames['net_fwd'], FwdFrame)
         self.assertEqual(self.win._nav.selection(), ('net_fwd',))
 
+    def test_show_area_marks_the_partner_in_the_fwd_frame(self):
+        self.assertTrue(self.win.show_area('net_fwd', search='md3bbs'))
+        self.assertEqual(self.win._net_frames['net_fwd'].marked, 'MD3BBS')
+        self.assertTrue(self.win.show_area('net_fwd'))                         # again without: no mark
+        self.assertEqual(self.win._net_frames['net_fwd'].marked, '')
+
     def test_counter_check_audit_areas_unchanged(self):
         self.assertTrue(self.win.show_area('overview'))
         self.assertEqual(self.win._net_frames, {})                              # no frame built for nothing
@@ -151,11 +157,13 @@ class OpenTest(unittest.TestCase):
 
     def test_open_in_route_audit(self):
         shown = []
-        win = SimpleNamespace(show_area=shown.append)
+        win = SimpleNamespace(show_area=lambda area, search='': shown.append((area, search)))
         manager = SimpleNamespace(route_audit_win=None)
         manager.open_window = lambda key: setattr(manager, 'route_audit_win', win) if key == 'route_audit' else None
-        self.assertIs(nm_open.open_in_route_audit(SimpleNamespace(toplevel_manager=manager), 'net_fwd'), win)
-        self.assertEqual(shown, ['net_fwd'])
+        root = SimpleNamespace(toplevel_manager=manager)
+        self.assertIs(nm_open.open_in_route_audit(root, 'net_fwd'), win)
+        self.assertIs(nm_open.open_in_route_audit(root, 'net_fwd', call='MD3BBS'), win)   # DEV-BBS: the partner
+        self.assertEqual(shown, [('net_fwd', ''), ('net_fwd', 'MD3BBS')])
         self.assertIsNone(nm_open.open_in_route_audit(SimpleNamespace(), 'net_fwd'))
 
     def fwd_menu(self, has=True):

@@ -296,6 +296,39 @@ class TestFwd(Base):
         f.days_var.set('7')
         self.assertEqual(f.query_args(), {'days': 7, 'partner': ''})
 
+    def chosen(self, f):
+        return [f.list.item(i, 'values')[0] for i in f.list.selection()]
+
+    def test_mark_before_the_answer_marks_when_it_comes(self):
+        from gui.netmap.frames import FwdFrame
+        f = self.frame(FwdFrame)
+        f.start()
+        f.mark('md3bbs')                                            # DEV-BBS jump: the answer is still on the way
+        self.assertEqual(self.chosen(f), [])
+        self.client.answer('bbs.fwd_net', frozen(FWD_NET))
+        self.assertEqual(self.chosen(f), ['MD3BBS'])
+        self.assertEqual(f.schema.selected, 'MD3BBS')
+        self.assertEqual(self.client.names().count('bbs.fwd_net'), 1)  # marking asks nothing
+
+    def test_mark_after_the_answer_and_taken_away(self):
+        from gui.netmap.frames import FwdFrame
+        f = self.frame(FwdFrame)
+        f.start()
+        self.client.answer('bbs.fwd_net', frozen(FWD_NET))
+        f.mark('MD4BBS')
+        self.assertEqual((self.chosen(f), f.schema.selected), (['MD4BBS'], 'MD4BBS'))
+        f.mark('')
+        self.assertEqual((self.chosen(f), f.schema.selected), ([], ''))
+
+    def test_counter_check_unknown_partner_marks_nothing(self):
+        from gui.netmap.frames import FwdFrame
+        f = self.frame(FwdFrame)
+        f.start()
+        self.client.answer('bbs.fwd_net', frozen(FWD_NET))
+        f.mark('MD4BBS')
+        f.mark('MD9XXX')                                            # not in the network: the old mark goes too
+        self.assertEqual(self.chosen(f), [])
+
 
 if __name__ == '__main__':
     unittest.main()

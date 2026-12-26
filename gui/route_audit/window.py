@@ -268,6 +268,8 @@ class RouteAuditWindow(PoPTToplevel):
     def show_area(self, area: str, search: str = '') -> bool:
         """ R66 (for DEV-BBS 'show in the route audit', PRIO 87 R4): opens an area of the audit, the search text
             visible in the search field and filtered over its trace (model.set_filter, like typing it).
+            A network frame (PRIO 101, NET_AREAS): search is a call it marks (frame.mark, e.g. a BBS partner in
+            net_fwd), '' marks nothing.
             False: no model or the area is not there / not available (nothing changes then). """
         if any(area == a for a, _k, _c in NET_AREAS):
             try:
@@ -275,6 +277,9 @@ class RouteAuditWindow(PoPTToplevel):
                     self._nav.selection_set(area)
                     self._nav.see(area)
                 self._show_net(area)
+                frame = self._net_frames.get(area)
+                if frame is not None and hasattr(frame, 'mark'):
+                    frame.mark(str(search or ''))
             except tk.TclError:
                 return False                            # the window is going
             return True

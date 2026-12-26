@@ -2,7 +2,8 @@
 PRIO 101 (N177.4): where the network frames open from outside -
     NET_AREAS                      the three navigation entries of the route audit (id, title key, frame class name)
     available(area)                its query is registered in this core
-    open_in_route_audit(root, area)  BBS > FWD-Routen and other jumps: the route audit on that frame
+    open_in_route_audit(root, area, call='')  BBS > FWD-Routen and other jumps: the route audit on that frame,
+                                   call marked in it (FwdFrame.mark: a BBS partner)
 """
 from cfg.logger_config import logger
 
@@ -25,8 +26,9 @@ def available(area: str) -> bool:
     return bool(query) and has_query(query)
 
 
-def open_in_route_audit(root_win, area: str):
-    """ the route audit window on one network frame; the window, None if it could not be opened """
+def open_in_route_audit(root_win, area: str, call: str = ''):
+    """ the route audit window on one network frame, call marked there ('' none); the window, None if it could
+        not be opened """
     manager = getattr(root_win, 'toplevel_manager', None)
     if manager is None or not hasattr(manager, 'open_window'):
         return None
@@ -35,7 +37,7 @@ def open_in_route_audit(root_win, area: str):
     if win is None:
         return None
     try:
-        win.show_area(area)
+        win.show_area(area, search=call)
     except Exception as ex:         # noqa: BLE001 - the audit must not take the caller down
         logger.warning(f'Route audit jump {area}: {ex}')
     return win
