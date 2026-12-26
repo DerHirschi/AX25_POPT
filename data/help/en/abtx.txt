@@ -9,3 +9,5 @@ The same id with a new text changes the line. Every 30 min for 4 h
 (announcements every 60 min for 24 h, /H1-/H24 shortens it).
 Limits: 2 active lines, 4 new lines a day, 3 changes of a line.
 ABTX alone lists your lines. Needs a proven call.
+A refused line names the reason (wrong id, text, limit, no port ...).
+The answer to a new line says when its first frame goes out (HH:MM).

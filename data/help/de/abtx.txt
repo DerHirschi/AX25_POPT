@@ -9,3 +9,5 @@ Zeichen, ohne { | ~. Dieselbe id mit neuem Text ändert die Zeile.
 Alle 30 min für 4 h (Ankündigungen alle 60 min für 24 h, /H1-/H24 kürzt).
 Grenzen: 2 aktive Zeilen, 4 neue am Tag, 3 Änderungen je Zeile.
 ABTX allein zeigt deine Zeilen. Braucht ein geprüftes Rufzeichen.
+Eine abgelehnte Zeile nennt den Grund (falsche id, Text, Grenze, kein Port).
+Die Antwort auf eine neue Zeile sagt, wann ihr erster Frame rausgeht (HH:MM).
