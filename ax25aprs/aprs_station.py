@@ -1,3 +1,4 @@
+import hashlib
 import socket
 import threading
 import time
@@ -43,6 +44,8 @@ AIS_LOG_THROTTLE_SEC = 600.0     # same APRS-IS warning/error line at most every
 AIS_EVENT_KINDS = ('ais_up', 'ais_lost', 'ais_login_fail', 'ais_connect_fail', 'ais_watchdog', 'ais_config_error')
 AIS_CFG_NOTICE_SEC = 3600.0     # L20: the same APRS-IS settings problem at most once per hour in the monitor
 
+
+OLD_THREAD_JOIN_S = 2.0       # R69: the watchdog waits this long for the old APRS-IS thread to end
 
 class APRSmain(object):
     def __init__(self, port_handler):
@@ -103,6 +106,8 @@ class APRSmain(object):
         self._ais_closing               = False     # own close(): socket errors that follow are expected
         self._ais_stopped               = False     # final close (PoPT end): no new login
         self._login_running             = False     # the thread ais_rx_task is logging in
+        self._rx_thread                 = None      # the thread ais_rx_task (login + consumer) of the last start
+        self._ais_login_key             = None      # what the connection logged in with (reinit: changed?)
         # SCHEDULER>APRS-6: the task timers run on time.monotonic(); with time.time() a clock set back (Pi
         # without RTC at the NTP step) stopped retention, sync and watchdog for as long as the clock went back
         self._non_prio_task_timer       = time.monotonic()
@@ -202,7 +207,12 @@ class APRSmain(object):
 
         """ (Login to APRS-Server) """
         if self._ais_active:
-            self._watchdog_task(run_now=True)
+            # R69 (live log): saving the APRS settings closed a good connection each time - only a change of
+            # the login data (call, passcode, server, filter) or no connection logs in again
+            if self._connected() and self.loop_is_running and self._ais_key() == self._ais_login_key:
+                logger.debug("APRS-IS: settings saved, login unchanged - the connection stays")
+            else:
+                self._watchdog_task(run_now=True)
         elif self._ais is not None:
             self._ais.close()
 
@@ -215,7 +225,16 @@ class APRSmain(object):
         """ DIGI Reinit (settings take effect without restart) """
         self._digi.reinit()
 
+    @staticmethod
+    def _ais_key():
+        """ what a login depends on, as a hash (the passcode is never kept or logged in clear) """
+        cfg = POPT_CFG.get_CFG_aprs_ais()
+        raw = repr((cfg.get('ais_call', ''), cfg.get('ais_pass', ''), tuple(cfg.get('ais_host', ('', 0)) or ('', 0)),
+                    cfg.get('ais_filter', '')))
+        return hashlib.sha256(raw.encode('utf-8', 'replace')).hexdigest()
+
     def _login(self):
+        self._ais_login_key = self._ais_key()
         ais_cfg    = POPT_CFG.get_CFG_aprs_ais()
         ais_host   = ais_cfg.get('ais_host',   ('cbaprs.dyndns.org', 27234))
         ais_call   = ais_cfg.get('ais_call',   '')
@@ -301,11 +320,24 @@ class APRSmain(object):
             self._close_connection()
             self._watchdog_last = time.monotonic() + 10
             return
+        # R69 (live log): the old thread ais_rx_task must be gone first, else every start fails ('already
+        # running') - close its socket once more and wait a little; still there: next round, said throttled
+        old = self._rx_thread
+        if old is not None and old is not threading.current_thread() and old.is_alive():
+            self._close_connection()
+            old.join(timeout=OLD_THREAD_JOIN_S)
+            if old.is_alive():
+                log_throttled(logger, logging.WARNING, 'ais_old_thread',
+                              "APRS-IS: Watchdog: the old APRS-IS thread has not ended yet, new login later",
+                              throttle=self._ais_log_throttle)
+                self._watchdog_last = time.monotonic() + 10
+                return
         # the login runs in the new thread (ais_rx_task), never here in the core tasker / GUI (reinit)
         logger.info("APRS-IS: Watchdog: Try reconnecting to APRS-Server !")
         self._watchdog_reset()
         if not self._port_handler.init_aprs_ais(aprs_obj=self):
-            logger.error("APRS-IS: Watchdog: Failed to reconnecting to APRS-Server!")
+            log_throttled(logger, logging.ERROR, 'ais_reconnect_fail',
+                          "APRS-IS: Watchdog: Failed to reconnecting to APRS-Server!", throttle=self._ais_log_throttle)
 
     def task(self):
         # self.prio_tasks()
@@ -343,6 +375,7 @@ class APRSmain(object):
 
     def ais_rx_task(self):
         """ Thread loop called fm Porthandler Init: login (if not connected), then the consumer """
+        self._rx_thread = threading.current_thread()
         if not self._ais_active or self._ais_stopped:
             return
         if not self._connected():
