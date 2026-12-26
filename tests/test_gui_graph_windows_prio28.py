@@ -88,25 +88,32 @@ class TestGraphsDrawWhenShown(_Tk):
 class TestPacmanTab(_Tk):
     def _tab(self):
         from gui.plots import guiLiveConnPath as lcp
-        # R57 (KOORDINATION>GUI-183): the paths come from the GUI's own area gui_pacman, not from the MH list
-        stored = {1: ({'HOME': ['MD2AAA'], 'MD2AAA': ['MD3BBB']}, 'MD3BBB', 7)}
+        # PRIO 101 a: the edges are the core's (net.live_edges); here read as a snapshot (no query_async)
+        edges = {'edges': [['MD1AAA', 'MD2AAA', 1, 'digi', 1.0, 2.0, 1, True]]}
         nb = ttk.Notebook(self.root)
         nb.pack()
-        with mock.patch.object(lcp, 'mirror_of', return_value=SimpleNamespace(get_pacman_data=lambda: stored)):
-            tab = lcp.LiveConnPath(SimpleNamespace(channel_index=1), nb)
+        for p in (mock.patch.object(lcp, 'mirror_of', return_value=SimpleNamespace(get_stat_CFG_keys=lambda: [])),
+                  mock.patch.object(lcp, 'core_query_async', return_value=0),
+                  mock.patch.object(lcp, 'snapshot_version', return_value=1),
+                  mock.patch.object(lcp, 'snapshot', return_value=edges),
+                  mock.patch.object(lcp, 'channel_snap', return_value=None)):
+            p.start()
+            self.addCleanup(p.stop)
+        tab = lcp.LiveConnPath(SimpleNamespace(channel_index=1), nb)
         nb.add(tab, text='x')
         return tab
 
     def test_hidden_tab_does_not_draw_and_catches_up(self):
         tab = self._tab()                                       # root withdrawn: not viewable
-        with mock.patch.object(tab, '_update_node_pos') as layout:
+        with mock.patch.object(tab, '_draw') as layout:
             tab.update_plot_f_ch(1)
             tab._redraw()                                       # R58 P2: drawn after REDRAW_MS - here at once
             layout.assert_not_called()                          # G6
             self.assertEqual(tab._pending_ch, 1)
             with mock.patch.object(tab, '_visible', return_value=True):
                 tab._on_map()
-            layout.assert_called_once_with(1)
+            layout.assert_called_once()
+            self.assertEqual(layout.call_args[0][0], 1)
         self.assertIsNone(tab._pending_ch)
 
     def test_visible_tab_draws_idle_without_flush(self):

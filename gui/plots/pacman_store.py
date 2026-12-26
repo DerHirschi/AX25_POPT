@@ -1,138 +1,153 @@
 """
-The live connect paths of the side frame tab (Pacman, gui/plots/guiLiveConnPath.py) per channel, held by the GUI
-(KOORDINATION>GUI-183, R57).
+The side frame tab Pacman (gui/plots/guiLiveConnPath.py) as a view of the core's live edges (PRIO 101 a,
+doc/protokolle/NETZ_LAGEBILD.md §4): the core learns every live path itself (D4) and keeps the current path of
+each channel (D1); the tab only chooses what to draw.
 
-Until R57 the paths lived in the core's MH list (get/set/reset_pacman_ch_data, ax25Statistics) and the core's
-autosave wrote them to the config area gui_pacman. They are the GUI's own state: the window keeps them here, reads
-gui_pacman once at the start (the data the core stored before is taken over that way, nothing gets lost) and
-writes it back with its save_all (to_config, ui_access.gui_cfg_set). DEV-Core no longer writes gui_pacman
-(CORE-104).
+Until R69 the paths were the GUI's own (area gui_pacman, filled from the live path events, sent on to mh.netplan_add);
+the core took them over once (§4.5), the area stays as it is for the way back and is no longer written.
 
-The netplan of the core (mh.netplan, the enhanced path plot of the MH window) was fed by set_pacman_ch_data as a
-side effect; it is fed by netplan_paths() + command mh.netplan_add now (DEV-Statistik, STATISTIK>GUI-31): after a
-live path event that changed the channel the hops of its path table not sent for the port of the event yet (the
-core merges them per node, review P1/P4), at most NETPLAN_NODES_MAX nodes per command and NETPLAN_HOPS_MAX hops
-per node. Changes that wait for the command are merged per node (union of the hop lists, newest last): no edge
-gets lost (beyond NETPLAN_HOPS_MAX hops of one node the oldest ones).
+What a channel shows (view()):
+* the running path of the channel (snapshot channels, field path) in red, from the own call of the connection
+  to its last hop - always, also after "delete";
+* around it the newest edges of the channel's port (net.live_edges), node by node from the path outwards,
+  the edges seen last first, at most MAX_NODES nodes (KOORDINATION 26.12.: 40); without a connection the
+  surroundings of the own calls on all ports;
+* an edge the core has not proven (onward connect read from a node's text, taken over from old data) dashed;
+* "delete" hides the edges seen before it in this tab (the core's list stays; there is no GUI that unlearns).
 
-One channel: (paths, last_hop, seed) - paths {node: [next hop, ...]} as the window draws them, last_hop the node
-the connection is at ('HOME' at the start), seed of the spring layout. Tk-free, Python >= 3.8.
+Per channel the store keeps only the layout seed, the time of "delete" and the last positions (the start of the
+next layout). Tk-free, Python >= 3.8.
 """
 import random
+from collections import namedtuple
+from collections.abc import Mapping
 
-from cfg.logger_config import logger
-
-HOME = 'HOME'
-NETPLAN_HOPS_MAX = 32       # mh.netplan_add takes at most 32 hops per node (ax25/ax25_util/mh_ui_port.py)
-NETPLAN_NODES_MAX = 64      # ... and at most 64 nodes per call
-NETPLAN_NAME_MAX = 16       # ... and names of 1..16 printable ASCII characters without a space (_netplan_name)
+MAX_NODES = 40
 SEED_MAX = 10000
-# Pacman review P5 (R58): the paths of a channel grew without a limit (kept in gui_pacman). Beyond these the oldest
-# nodes / hops go; HOME stays.
-CHANNEL_NODES_MAX = 200
-NODE_HOPS_MAX = 64
+RED, SURE, UNSURE = 'red', 'sure', 'unsure'
+
+View = namedtuple('View', 'nodes edges last_hop total')    # edges: [(a, b, style)]; total: nodes around, shown or not
 
 
 def _seed() -> int:
     return random.randint(1, SEED_MAX)
 
 
-def _paths(value) -> dict:
-    """ {node: [hop, ...]} with str names, within CHANNEL_NODES_MAX / NODE_HOPS_MAX (the newest); anything else of
-    a stored record is dropped """
-    if not isinstance(value, dict):
-        return {}
-    paths = {str(node): [str(h) for h in hops if h][-NODE_HOPS_MAX:] for node, hops in value.items()
-             if node and isinstance(hops, (list, tuple))}
-    if len(paths) > CHANNEL_NODES_MAX:
-        drop = [node for node in paths if node != HOME][:len(paths) - CHANNEL_NODES_MAX]
-        for node in drop:
-            del paths[node]
-    return paths
-
-
 class PacmanStore:
-    def __init__(self, stored=None):
-        self._ch = {}
-        self._seeds = {}            # seed of a channel without paths (drawn, not stored - review P5)
-        self._load(stored)
+    def __init__(self):
+        self._seeds = {}
+        self._cleared = {}
+        self._layout = {}       # ch_id -> (seed, {node: position})
 
-    def _load(self, stored):
-        """ the area gui_pacman as the core's MH list loaded it (_load_path_data): last_hop back to HOME """
-        if not isinstance(stored, dict):
-            return
-        for ch_id, record in stored.items():
-            try:
-                paths, _last_hop, seed = record
-                self._ch[int(ch_id)] = (_paths(paths), HOME, int(seed))
-            except (TypeError, ValueError) as ex:
-                logger.warning(f"Pacman: stored paths of channel {ch_id!r} skipped: {ex!r}")
-
-    def get(self, ch_id: int) -> tuple:
-        """ (paths copy, last_hop, seed); a new channel gets its seed once (the layout must not jump), but no entry
-        until it has paths (review P5: every channel ever drawn was stored) """
+    def seed(self, ch_id: int) -> int:
+        """ the layout seed of a channel, drawn once (the layout must not jump between two drawings) """
         ch_id = int(ch_id)
-        if ch_id not in self._ch:
-            if ch_id not in self._seeds:
-                self._seeds[ch_id] = _seed()
-            return {}, HOME, self._seeds[ch_id]
-        paths, last_hop, seed = self._ch[ch_id]
-        return {k: list(v) for k, v in paths.items()}, last_hop, seed
-
-    def set(self, ch_id: int, paths: dict, last_hop: str, seed: int):
-        self._ch[int(ch_id)] = (_paths(paths), str(last_hop), int(seed))
-
-    def step(self, ch_id: int, node: str) -> bool:
-        """ the connection of the channel went on to node: the edge last_hop -> node is learnt and node is the new
-        last hop. In place, without the copies of get/set (review P6: get + set per digi of every event). False
-        if node is the last hop already (nothing changed). """
-        ch_id, node = int(ch_id), str(node)
-        if ch_id in self._ch:
-            paths, last_hop, seed = self._ch[ch_id]
-        else:
-            paths, last_hop, seed = {}, HOME, self._seeds.pop(ch_id, None) or _seed()
-        if node == last_hop:
-            return False
-        hops = paths.get(last_hop)
-        if hops is None:
-            hops = paths[last_hop] = []
-            if len(paths) > CHANNEL_NODES_MAX:
-                del paths[next(n for n in paths if n != HOME)]      # the oldest other node
-        if node not in hops:
-            hops.append(node)
-            del hops[:-NODE_HOPS_MAX]
-        self._ch[ch_id] = (paths, node, seed)
-        return True
-
-    def reset(self, ch_id: int):
-        """ button 'delete': the channel starts again at HOME with a new layout """
-        self._ch.pop(int(ch_id), None)
-        self._seeds[int(ch_id)] = _seed()
+        if ch_id not in self._seeds:
+            self._seeds[ch_id] = _seed()
+        return self._seeds[ch_id]
 
     def new_seed(self, ch_id: int):
-        paths, last_hop, _seed_old = self.get(ch_id)
-        self.set(ch_id, paths, last_hop, _seed())
+        self._seeds[int(ch_id)] = _seed()
 
-    def to_config(self) -> dict:
-        """ the area gui_pacman: {ch_id: (paths, last_hop, seed)}, as the core wrote it; channels without paths
-        are left out """
-        return {ch_id: ({k: list(v) for k, v in paths.items()}, last_hop, seed)
-                for ch_id, (paths, last_hop, seed) in self._ch.items() if paths}
+    def clear(self, ch_id: int, now: float):
+        """ button 'delete': edges seen until now are not drawn any more for this channel; a new layout """
+        self._cleared[int(ch_id)] = float(now)
+        self.new_seed(ch_id)
+
+    def cleared(self, ch_id: int) -> float:
+        return self._cleared.get(int(ch_id), 0.0)
+
+    def start_positions(self, ch_id: int, nodes) -> dict:
+        """ the last positions of the nodes still there, if the seed is the same (review P9: a new node moved every
+        other one); {} otherwise """
+        seed, pos = self._layout.get(int(ch_id), (None, {}))
+        if seed != self.seed(ch_id):
+            return {}
+        return {node: pos[node] for node in nodes if node in pos}
+
+    def keep_positions(self, ch_id: int, pos: dict):
+        self._layout[int(ch_id)] = (self.seed(ch_id), dict(pos))
 
 
-def netplan_name_ok(value) -> bool:
-    """ the rule of mh.netplan_add for a node or hop name (core: ax25/ax25_util/mh_ui_port._netplan_name; the
-    contract test compares both). Review P3: the GUI sends no name the core would drop. """
-    if not isinstance(value, str):
-        return False
-    name = value.strip()
-    return 0 < len(name) <= NETPLAN_NAME_MAX and name.isprintable() and name.isascii() and ' ' not in name
+def channel_path(row) -> tuple:
+    """ (own call, [hop calls]) of a row of the snapshot channels; ('', []) without connection or path """
+    if not isinstance(row, Mapping):
+        return '', []
+    hops = []
+    for hop in row.get('path') or ():
+        call = str(hop.get('call') or '') if isinstance(hop, Mapping) else ''
+        if call and (not hops or hops[-1] != call):
+            hops.append(call)
+    return str(row.get('my_call') or ''), hops
 
 
-def netplan_paths(node: str, hops) -> dict:
-    """ the paths argument of mh.netplan_add for one changed node: its newest NETPLAN_HOPS_MAX hops with a valid
-    name; {} if the node name is not valid or no hop is (the drawing keeps them, the netplan does not take them) """
-    if not netplan_name_ok(node):
-        return {}
-    good = [h for h in hops if netplan_name_ok(h)][-NETPLAN_HOPS_MAX:]
-    return {node: good} if good else {}
+def _port(row):
+    if not isinstance(row, Mapping):
+        return None
+    try:
+        return int(row.get('port_id'))
+    except (TypeError, ValueError):
+        return None
+
+
+def view(edges, row=None, own_calls=(), since: float = 0.0, max_nodes: int = MAX_NODES) -> View:
+    """ what a channel draws: edges as net.live_edges gives them ([a, b, port, kind, first, last, n, proven]),
+        row the channel's row of the snapshot channels (None: no connection), own_calls the roots without a
+        connection, since the time of 'delete' """
+    my_call, hops = channel_path(row)
+    port = _port(row) if my_call else None
+    red = ([my_call] if my_call else []) + [h for h in hops if h != my_call]
+    red = red[:max_nodes]
+    near = {}                       # node -> {other: (last, sure)}
+    for edge in edges or ():
+        try:
+            a, b, e_port, _kind, _first, last, _n, proven = edge[:8]
+            a, b, last = str(a), str(b), float(last)
+        except (TypeError, ValueError):
+            continue                # not an edge row: skipped
+        if not a or not b or a == b or last < since or (port is not None and e_port != port):
+            continue
+        for x, y in ((a, b), (b, a)):
+            old = near.setdefault(x, {}).get(y)
+            if old is None or last > old[0]:
+                near[x][y] = (last, bool(proven) or bool(old and old[1]))
+            elif proven:
+                near[x][y] = (old[0], True)
+    roots = list(red) or sorted(c for c in own_calls if c in near) or _newest(near)
+    chosen, total = _around(roots, near, max_nodes)
+    shown = set(chosen)
+    steps = {frozenset(p): p for p in zip(red, red[1:]) if p[0] != p[1]}     # in the direction of the path
+    out, done = [], set()
+    for a in chosen:
+        for b, (_last, sure) in near.get(a, {}).items():
+            key = frozenset((a, b))
+            if b in shown and key not in done:
+                done.add(key)
+                out.append(steps[key] + (RED,) if key in steps else (a, b, SURE if sure else UNSURE))
+    # the running path, also where its edges are hidden ('delete') or not learnt
+    out += [pair + (RED,) for key, pair in steps.items() if key not in done]
+    return View(chosen, out, red[-1] if red else '', total)
+
+
+def _newest(near) -> list:
+    best = max(((last, a) for a, others in near.items() for last, _s in others.values()), default=None)
+    return [best[1]] if best else []
+
+
+def _around(roots, near, max_nodes) -> tuple:
+    """ breadth first from the roots, the newest edge first: (the first max_nodes nodes, the number reachable) """
+    chosen, seen, queue = [], set(), []
+    for root in roots:
+        if root not in seen:
+            seen.add(root)
+            queue.append(root)
+    i = 0
+    while i < len(queue):
+        node = queue[i]
+        i += 1
+        for other, _v in sorted(near.get(node, {}).items(), key=lambda kv: (-kv[1][0], kv[0])):
+            if other not in seen:
+                seen.add(other)
+                queue.append(other)
+    chosen = queue[:max_nodes]
+    return chosen, len(queue)
