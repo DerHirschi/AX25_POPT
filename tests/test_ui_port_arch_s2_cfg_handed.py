@@ -16,9 +16,12 @@ import unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 # file -> places (R67, 255c38828); expires with R67 (KOORDINATION): to be emptied by DEV-GUI-2's rebuild
-HANDED_ALLOWED = {
-    'gui/settings/cfg_write.py': 6,
-}
+# R67 end (DEV-GUI-2): empty. The one deliberate way left is not a handing on: gui/settings/cfg_write._local_mirror
+# takes the POPT_CFG of the calling window module for tests and windows without any main window (a test puts its
+# own Main_CFG there); in PoPT (a main window with a UiClient registered) it no longer writes a core area
+# (tests/test_gui_cfg_write_no_core_way_r67.py). The 6 counts there were the old alias 'cfg' (2 of them a
+# parameter of the same name).
+HANDED_ALLOWED = {}
 
 
 def _names(tree) -> set:

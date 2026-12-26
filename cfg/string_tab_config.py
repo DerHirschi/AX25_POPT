@@ -438,6 +438,8 @@ _DE_EN_GENERAL = {
                                'Settings: the section "{}" has invalid input and was not saved.'),
     'cfg_discard_changes': ('Es gibt ungespeicherte Änderungen. Verwerfen und schließen?',
                             'There are unsaved changes. Discard them and close?'),
+    'cfg_settings_no_core': ('Einstellungen: „{}“ nicht gespeichert – dieses Fenster hat keinen Weg zum Kern.',
+                             'Settings: "{}" not saved - this window has no way to the core.'),
 }
 
 _TR_GENERAL = {
@@ -765,6 +767,15 @@ _TR_GENERAL = {
                                'Настройки: в разделе «{}» неверные данные, он не сохранён.',
                                'Налаштування: у розділі «{}» неправильні дані, його не збережено.',
                                'Ajustes: la sección "{}" tiene datos no válidos y no se ha guardado.'),
+    'cfg_settings_no_core': ('Instellingen: "{}" niet opgeslagen - dit venster heeft geen verbinding met de kern.',
+                             'Paramètres : « {} » non enregistré - cette fenêtre n’a pas de lien avec le noyau.',
+                             'Nastavení: „{}“ neuloženo – toto okno nemá spojení s jádrem.',
+                             'Ustawienia: „{}” nie zapisano – to okno nie ma połączenia z rdzeniem.',
+                             'Definições: "{}" não guardado - esta janela não tem ligação ao núcleo.',
+                             'Impostazioni: "{}" non salvato - questa finestra non ha collegamento con il nucleo.',
+                             'Настройки: «{}» не сохранено – у этого окна нет связи с ядром.',
+                             'Налаштування: «{}» не збережено – це вікно не має зв’язку з ядром.',
+                             'Ajustes: "{}" no guardado - esta ventana no tiene conexión con el núcleo.'),
     'cfg_discard_changes': ('Er zijn niet-opgeslagen wijzigingen. Verwerpen en sluiten?',
                             'Il y a des modifications non enregistrées. Les abandonner et fermer ?',
                             'Existují neuložené změny. Zahodit a zavřít?',

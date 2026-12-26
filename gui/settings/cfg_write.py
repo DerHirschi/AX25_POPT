@@ -11,6 +11,11 @@ The window finds the config mirror of the main window (cfg_mirror) through its u
 settings window, main window ...). Without one (tests, a window without the main window) a local mirror without
 client applies the areas here, synchronously, with the same checks as cfg.set - on the POPT_CFG of the window's
 module (tests put their own Main_CFG there).
+R67 (KOORDINATION): in PoPT - a main window with a UiClient registered (register_main) - that local way is
+refused for the core's areas: a window that lost its references would write the GUI computer's file (with a
+remote GUI not the core's config). Nothing of them is written, a throttled WARNING and a line in the main
+window's monitor say so, the areas come back as failed (tx.on_done). The GUI's own areas (GUI_AREAS) are still
+written: they live on the GUI's computer.
 Tk-free except CfgJobWatch, which polls with widget.after().
 """
 import logging
@@ -25,6 +30,22 @@ UP_ATTRS = ('cfg_mirror', '_settings_win', '_root_win', 'root_win', '_main_win',
             '_main_class', '_gui_root', '_root_class', '_root_cl', '_gui', '_gui_main', '_tab', '_main_stt_win',
             '_port_sett_root')
 _LOCAL = weakref.WeakKeyDictionary()     # config -> CfgMirror without client (no main window)
+_CORE_MAINS = weakref.WeakSet()          # main windows with a UiClient (register_main): PoPT, not a test
+NOT_SAVED = 'not saved: settings window without a way to the core'
+
+
+def register_main(main):
+    """ the main window has a UiClient: from now on a window without a way to it writes no core area locally """
+    if getattr(main, 'ui_client', None) is not None:
+        _CORE_MAINS.add(main)
+
+
+def _core_main():
+    """ a registered main window whose UiClient is still there, None without (tests, quit) """
+    for main in list(_CORE_MAINS):
+        if getattr(main, 'ui_client', None) is not None:
+            return main
+    return None
 POLL_MS = 40
 WAIT_S = 15.0
 
@@ -33,6 +54,14 @@ def mirror_of(owner, depth: int = 6, module_globals=None):
     """ the CfgMirror of the main window reachable from owner; a local one (no client) on the POPT_CFG of
     module_globals (the calling window module) or of the owner's module if there is none. A test double there
     (no Main_CFG) is returned itself: cfg_tx then writes into it directly. """
+    found = _chain_mirror(owner, depth)
+    if found is not None:
+        return found
+    return _local_mirror(owner, module_globals)
+
+
+def _chain_mirror(owner, depth: int = 6):
+    """ the CfgMirror reachable over UP_ATTRS, None without """
     from cfg.cfg_mirror import CfgMirror
     seen, level = set(), [owner]
     for _ in range(depth):
@@ -51,6 +80,12 @@ def mirror_of(owner, depth: int = 6, module_globals=None):
                 if up is not None:
                     nxt.append(up)
         level = nxt
+    return None
+
+
+def _local_mirror(owner, module_globals=None):
+    """ the local mirror without client on the module's config (a test double is returned itself) """
+    from cfg.cfg_mirror import CfgMirror
     cfg = _module_cfg(owner, module_globals)
     from cfg.popt_config import Main_CFG
     if not isinstance(cfg, Main_CFG):
@@ -68,12 +103,13 @@ def _module_cfg(owner, module_globals=None):
     """ the POPT_CFG the calling module uses (tests put their own Main_CFG or a double there), else the one of the
     owner's module, else the real one """
     import sys
-    cfg = (module_globals or {}).get('POPT_CFG')
-    if cfg is None:
-        cfg = getattr(sys.modules.get(type(owner).__module__), 'POPT_CFG', None)
-    if cfg is None:
-        from cfg.popt_config import POPT_CFG as cfg
-    return cfg
+    found = (module_globals or {}).get('POPT_CFG')
+    if found is None:
+        found = getattr(sys.modules.get(type(owner).__module__), 'POPT_CFG', None)
+    if found is None:
+        from cfg import popt_config
+        return popt_config.POPT_CFG
+    return found
 
 
 class _DirectTx:
@@ -143,12 +179,105 @@ def _tk_root(owner):
     return root if root is not None else owner
 
 
+class _RefusedTx:
+    """ the transaction of a window without a way to the core, in PoPT (see the module text): built on the
+    local mirror's copy as usual, but commit() writes only the GUI's own areas; the core's areas and the commands
+    come back as failed """
+
+    def __init__(self, mirror, main, owner):
+        from cfg.cfg_mirror import CfgTransaction
+        import copy
+        self._real = CfgTransaction(mirror)
+        self._orig = copy.deepcopy(self._real._work._config)
+        self._main = main
+        self._owner = owner
+        self.refused = []
+
+    def __getattr__(self, name):
+        if name.startswith('__'):
+            raise AttributeError(name)
+        return getattr(self._real, name)
+
+    def __setattr__(self, name, value):
+        if name in ('_real', '_orig', '_main', '_owner', 'refused'):
+            object.__setattr__(self, name, value)
+        else:
+            setattr(self._real, name, value)
+
+    def commit(self) -> dict:
+        from cfg.cfg_mirror import GUI_AREAS
+        real = self._real
+        if real.done:
+            return {}
+        refused = sorted(area for area in real.changed() if area not in GUI_AREAS)
+        for area in refused:
+            real._work._config[area] = self._orig[area]         # nothing of it reaches the file
+        calls, real.calls = list(real.calls), []
+        out = real.commit()                                     # the GUI's own areas only
+        self.refused = refused + [name for name, _args in calls]
+        for what in self.refused:
+            real.applied[what] = (False, NOT_SAVED)
+        if self.refused:
+            names = ', '.join(self.refused)
+            log_throttled(logger, logging.WARNING, ('cfg_write_no_core_way', type(self._owner).__name__),
+                          f"Settings: window {type(self._owner).__name__} without a way to the core, not saved: "
+                          f"{names}")
+            self._tell_user(names)
+        return out
+
+    def _tell_user(self, names: str):
+        say = getattr(self._main, 'sysMsg_to_monitor', None)
+        if not callable(say):
+            return
+        try:
+            from cfg import popt_config
+            from fnc.str_fnc import get_strTab
+            say(get_strTab('cfg_settings_no_core', popt_config.POPT_CFG.get_guiCFG_language()).format(names))
+        except Exception as ex:         # noqa: BLE001 - the log line above says it already
+            logger.error(f"Settings: 'not saved' not shown: {ex!r}")
+
+
+class _RefusedBlock:
+    _open = {}                      # id(owner's local mirror) -> open _RefusedTx (nested blocks share it)
+
+    def __init__(self, mirror, main, owner):
+        self._mirror, self._main, self._owner = mirror, main, owner
+        self.tx = None
+
+    def __enter__(self):
+        tx = self._open.get(id(self._mirror))
+        if tx is None:
+            tx = self._open[id(self._mirror)] = _RefusedTx(self._mirror, self._main, self._owner)
+        tx.depth += 1
+        self.tx = tx
+        return tx
+
+    def __exit__(self, exc_type, exc, tb):
+        tx = self.tx
+        tx.depth -= 1
+        if tx.depth > 0:
+            return False
+        self._open.pop(id(self._mirror), None)
+        if exc_type is None:
+            tx.commit()
+        else:
+            tx.done = True          # discarded
+        return False
+
+
 class _GuiTx:
     def __init__(self, owner, module_globals=None):
         self._owner = owner
-        mirror = mirror_of(owner, module_globals=module_globals)
         from cfg.cfg_mirror import CfgMirror
-        self._block = mirror.transaction() if isinstance(mirror, CfgMirror) else _DirectBlock(mirror)
+        from cfg.popt_config import Main_CFG
+        mirror = _chain_mirror(owner)
+        main = _core_main() if mirror is None else None
+        if mirror is None:
+            mirror = _local_mirror(owner, module_globals)
+        if main is not None and isinstance(mirror, CfgMirror) and isinstance(mirror.cfg, Main_CFG):
+            self._block = _RefusedBlock(mirror, main, owner)        # PoPT: no local write of the core's areas
+        else:
+            self._block = mirror.transaction() if isinstance(mirror, CfgMirror) else _DirectBlock(mirror)
         self._tx = None
 
     def __enter__(self):
