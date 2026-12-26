@@ -3,7 +3,8 @@ CLI commands HELP and ? (help system, DEV-CLI P0; TNN like):
 
     ?                   list of the allowed commands (names)
     ? <cmd>             one line: name, short form, one-liner
-    HELP                allowed commands with one-liner, grouped
+    HELP                allowed command names, grouped, in columns (R66: short, at most 79 characters)
+    HELP ALL            allowed commands with one-liner, grouped (the long list)
     HELP <cmd> [<sub>]  detail page from data/help/<lang>/<key>.txt (sysop part only for sysops)
     HELP INDEX          commands with a help page and topics
     HELP <topic>        data/help/<lang>/topics/<topic>.txt
@@ -82,15 +83,16 @@ class CliCmdHelp(CliModulBase):
     def cmd_help(self):
         words = self._words()
         allowed = list(self._cliMain.get_allowed_cmds())
-        if not words:
+        if not words or (len(words) == 1 and words[0].upper() == 'ALL' and 'ALL' not in allowed):
             entries = []
             for name in self._listed(allowed):
                 if not self._cliMain.command_set[name][2]:
                     continue                # no table text: not listed (as before)
                 meta = self._meta(name)
                 entries.append((name, meta.area if meta else 'general', self._short(name)))
-            return self._out(render.help_list(entries, self._prefix(), self._getTabStr_CLI('help'),
-                                              hint='HELP' in allowed))
+            # R66: HELP = names only (short), HELP ALL = every name with its one-liner (the old list)
+            show = render.help_list if words else render.help_names
+            return self._out(show(entries, self._prefix(), self._getTabStr_CLI('help'), hint='HELP' in allowed))
         arg = words[0].upper()
         if arg == 'INDEX' and len(words) == 1 and 'INDEX' not in allowed:
             names = [n for n in self._listed(allowed) if self._store.has_page(self._key(n), self._lang)]

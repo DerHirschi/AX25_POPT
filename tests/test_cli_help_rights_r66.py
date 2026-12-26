@@ -7,7 +7,7 @@ converse has its own table: converse/commands.py checks (sysop only, user.sysop)
 cli/converse_help.py for /help, with the same two values.
 
 Roles: guest (level 'guest', no login), user (level 'basic', no login), sysop (SYS login, everything).
-Ratchet: per frontend and role the names in HELP and in ? are exactly the commands the dispatcher runs,
+Ratchet: per frontend and role the names in HELP (short), HELP ALL and in ? are exactly the commands the dispatcher runs,
 minus HIDDEN (aliases and commands without a table text, never listed). A new hidden command must be named
 here on purpose.
 """
@@ -47,9 +47,34 @@ def ask(c, method, *words) -> str:
     return _txt(getattr(c._help_cmds, method)())
 
 
+def _strip(n):
+    return n[2:] if n.startswith('//') else n
+
+
+def help_all_names(c) -> set:
+    """ HELP ALL: the long list, one command with its one-liner a line """
+    out = ask(c, 'cmd_help', 'ALL').replace('\r', '\n')
+    return {_strip(n) for n in re.findall(r'(?m)^\s*(\S+) +=', out)}
+
+
+def help_lines(c) -> list:
+    return [line for line in ask(c, 'cmd_help').split('\r') if line]
+
+
+def help_short_names(c) -> set:
+    """ HELP (R66 short form): group lines of names only, between the heading and the hint line """
+    names = set()
+    for line in help_lines(c):
+        if line.startswith('===') or line.startswith('--') or '=' in line:
+            continue
+        names |= {_strip(n) for n in line.split()}
+    return names
+
+
 def help_names(c) -> set:
-    out = ask(c, 'cmd_help').replace('\r', '\n')
-    return {n[2:] if n.startswith('//') else n for n in re.findall(r'(?m)^\s*(\S+) +=', out)}
+    short, full = help_short_names(c), help_all_names(c)
+    assert short == full, (short ^ full)
+    return short
 
 
 def shelp_names(c) -> set:
@@ -72,7 +97,8 @@ class TestHelpEqualsExecution(unittest.TestCase):
                 with self.subTest(cli=typ, role=role):
                     run = runnable(typ, role)
                     c = make(typ, role)
-                    self.assertEqual(help_names(c), run - HIDDEN[typ])
+                    self.assertEqual(help_short_names(c), run - HIDDEN[typ])
+                    self.assertEqual(help_all_names(c), run - HIDDEN[typ])
                     self.assertEqual(shelp_names(c), run - HIDDEN[typ])
 
     def test_hidden_list_is_not_stale(self):
@@ -89,6 +115,26 @@ class TestHelpEqualsExecution(unittest.TestCase):
                 g, u, s = (help_names(make(typ, r)) for r in ROLES)
                 self.assertLess(g, u)
                 self.assertLess(u, s)
+
+
+class TestShortForm(unittest.TestCase):
+    """ R66 B: HELP is names in columns, HELP ALL the long list """
+
+    def test_width_and_no_trailing_blank(self):
+        for typ in FRONTENDS:
+            for role in ROLES:
+                with self.subTest(cli=typ, role=role):
+                    for line in help_lines(make(typ, role)):
+                        self.assertLessEqual(len(line), 79, line)
+                        self.assertEqual(line, line.rstrip(), line)
+
+    def test_hint_and_shorter(self):
+        c = make('NODE', 'user')
+        short, full = ask(c, 'cmd_help'), ask(c, 'cmd_help', 'ALL')
+        self.assertIn('HELP ALL = all with text', short)
+        self.assertNotIn(' = ', short.split('\r')[2])          # first group line: names only
+        self.assertLess(len(help_lines(c)) * 2, len([x for x in full.split('\r') if x]))
+        self.assertEqual(ask(c, 'cmd_help', 'all'), full)       # any case
 
 
 class TestRoles(unittest.TestCase):
