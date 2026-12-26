@@ -614,7 +614,6 @@ class RouteAuditWindow(PoPTToplevel):
 
     def _report(self):
         """ PRIO 89: report of the open BBS suggestions to the sysops of the boxes involved (preview, confirm) """
-        from cfg.popt_config import POPT_CFG
         from gui.route_audit.report_dlg import ReportDialog
         dlg = getattr(self, '_report_dlg', None)
         if dlg is not None and dlg.winfo_exists():
@@ -622,7 +621,7 @@ class RouteAuditWindow(PoPTToplevel):
             return dlg
         sug, hidden = self._chosen_suggestion()
         chosen = sug.id if sug is not None and not hidden and sug.kind == 'bbs' else ''
-        self._report_dlg = ReportDialog(self, self._getTabStr, chosen, popt_cfg=POPT_CFG)
+        self._report_dlg = ReportDialog(self, self._getTabStr, chosen)     # R67: settings from the core
         return self._report_dlg
 
     def _hide_suggestion(self):

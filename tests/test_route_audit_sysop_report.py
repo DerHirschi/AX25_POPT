@@ -20,6 +20,7 @@ from core.ui_port import LocalClient
 from core.ui_port.queries import run_query
 from test_route_audit_bbs import NOW, OWN, run, source, with_partner
 from test_ui_port_s2_facade import Rec, cid, fake_core
+from core_cfg_world import CoreCfgWorld
 from ui_port_area_check import AreaContract
 
 
@@ -469,13 +470,17 @@ class TestDialog(TmpStore):
         self.root.withdraw()
         self.addCleanup(self.root.destroy)
 
-    def dialog(self, chosen='', bbs=None, cfg=None):
-        """ the dialog over the real facade handlers (routeaudit.report_preview / report_send, R58) """
+    CORE_RA = {'report_auto': False, 'report_days': 30, 'window_days': 12, 'hidden': {'s1': [9e9, 'sig']}}
+    FILE_RA = {'report_auto': True, 'report_days': 7}
+
+    def dialog(self, chosen='', bbs=None, owner=None):
+        """ the dialog over the real facade handlers (routeaudit.report_preview / report_send, R58); the automatic
+        report settings over cfg.get / cfg.set of a real LocalClient (R67, tests/core_cfg_world: the core's
+        route_audit_cfg differs from the GUI computer's file) """
         from cfg.string_tab_stat import STR_TABLE_STAT
         from gui.route_audit.report_dlg import ReportDialog
-        popt_cfg = SimpleNamespace(store=dict(cfg or {}))
-        popt_cfg.get_CFG_by_key = lambda key: popt_cfg.store
-        popt_cfg.set_CFG_by_key = lambda key, val: popt_cfg.store.update(val)
+        self.world = CoreCfgWorld(self, {'route_audit_cfg': dict(self.CORE_RA)},
+                                  gui={'route_audit_cfg': dict(self.FILE_RA)})
         core = facade_core(self)
         core.route_audit_report_store = self.store
         core.bbs = bbs if bbs is not None else FakeBBS()
@@ -498,10 +503,10 @@ class TestDialog(TmpStore):
                 return 1
             done(True)
             return 1
-        dlg = ReportDialog(self.root, lambda k: STR_TABLE_STAT[k][1], chosen, popt_cfg=popt_cfg,
-                           preview=preview, send=send)
+        dlg = ReportDialog(self.root, lambda k: STR_TABLE_STAT[k][1], chosen, preview=preview, send=send,
+                           owner=owner if owner is not None else SimpleNamespace(_root_win=self.world.main))
         dlg.update_idletasks()
-        return dlg, popt_cfg
+        return dlg, self.world
 
     def test_preview_scope_and_fit(self):
         dlg, _cfg = self.dialog(chosen='B4|bbs|MD5BBE')
@@ -537,13 +542,40 @@ class TestDialog(TmpStore):
         dlg, _cfg = self.dialog(bbs=SimpleNamespace(get_pms_cfg=lambda: {}))
         self.assertEqual(str(dlg.send_all_btn.cget('state')), 'disabled')
 
-    def test_auto_settings_saved(self):
-        dlg, cfg = self.dialog()
-        self.assertFalse(dlg.auto_var.get())
+    def test_auto_settings_saved_in_the_core(self):
+        dlg, world = self.dialog()
+        self.assertTrue(world.drain(lambda: dlg.area.ready, tk_root=self.root))
+        self.assertEqual((dlg.auto_var.get(), dlg.days_var.get()), (False, 30))      # the core's, not the file's
         dlg.auto_var.set(True)
         dlg.days_var.set(999)
+        self.assertTrue(dlg.save_auto())
+        self.assertTrue(world.drain(lambda: dlg.auto_result is not None, tk_root=self.root))
+        self.assertEqual(dlg.auto_result, (True, ''))
+        stored = world.core_cfg.get_CFG_by_key('route_audit_cfg')
+        self.assertEqual((stored['report_auto'], stored['report_days']), (True, 365))
+        self.assertEqual((stored['window_days'], stored['hidden']), (12, self.CORE_RA['hidden']))    # stay
+        self.assertEqual(world.gui_cfg.get_CFG_by_key('route_audit_cfg'), self.FILE_RA)            # untouched
+        self.assertFalse(dlg.auto_btn.instate(['disabled']))
+
+    def test_auto_counter_checks(self):
+        """ no client: Save off, nothing sent; the core changed the area meanwhile: refused, the core's values
+        are read again - the hidden suggestion the core added is not lost """
+        dlg, world = self.dialog(owner=SimpleNamespace())
+        self.assertTrue(dlg.auto_btn.instate(['disabled']))
+        self.assertEqual(dlg.save_auto(), 0)
+        self.assertEqual(world.gui_cfg.get_CFG_by_key('route_audit_cfg'), self.FILE_RA)
+        dlg.destroy()
+        dlg, world = self.dialog()
+        self.assertTrue(world.drain(lambda: dlg.area.ready, tk_root=self.root))
+        world.core_cfg.set_CFG_by_key('route_audit_cfg', dict(self.CORE_RA, hidden={'s2': [9e9, 'x']}))
+        dlg.auto_var.set(True)
         dlg.save_auto()
-        self.assertEqual((cfg.store['report_auto'], cfg.store['report_days']), (True, 365))
+        self.assertTrue(world.drain(lambda: dlg.auto_result is not None, tk_root=self.root))
+        self.assertFalse(dlg.auto_result[0])
+        self.assertIn('StaleVersion', dlg.auto_result[1])
+        self.assertTrue(world.drain(lambda: dlg.auto_btn.instate(['!disabled']), tk_root=self.root))
+        self.assertFalse(dlg.auto_var.get())                                    # the core's value again
+        self.assertEqual(world.core_cfg.get_CFG_by_key('route_audit_cfg')['hidden'], {'s2': [9e9, 'x']})
 
 
 if __name__ == '__main__':

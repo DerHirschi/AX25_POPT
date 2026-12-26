@@ -3,13 +3,16 @@ Report to the sysops of other BBS (PRIO 89 B, core/route_audit/sysop_report.py).
 of the route audit window (button 'Report to sysop …'): preview per box (recipient, language, text), sending only
 after a confirmation. Both over the facade (R58, NETROM-128 C): query routeaudit.report_preview and command
 routeaudit.report_send, the marked row as only_ids; the core builds and sends the mails in its own job. The automatic report (route_audit_cfg
-report_auto/report_days) is set here too. No scrolling (fit rules): the list and the text have a fixed size.
+report_auto/report_days) is set here too - R67: the core's values (cfg.get 'route_audit_cfg', CoreCfgArea), saved
+with cfg.set against the version read, never a local config (with a remote GUI that was the GUI computer's file).
+No scrolling (fit rules): the list and the text have a fixed size.
 """
 import tkinter as tk
 from datetime import datetime
 from tkinter import messagebox, ttk
 
 from cfg.route_audit_cfg import CFG_KEY, REPORT_LIMITS, normalize_route_audit_cfg
+from gui.guiMain.core_cfg_area import CoreCfgArea, _alive
 from gui.guiMain.ui_access import core_call_then, core_query
 
 POLL_MS = 400               # the suggestions are still being computed: ask again after this
@@ -18,13 +21,15 @@ WIDTH = 79                  # line length of the reports (core/route_audit/sysop
 
 
 class ReportDialog(tk.Toplevel):
-    def __init__(self, master, tr, chosen_id='', popt_cfg=None, preview=None, send=None):
+    def __init__(self, master, tr, chosen_id='', preview=None, send=None, owner=None):
         """ preview(only_ids) -> {value, pending} and send(boxes, only_ids, done(ok, error)): the facade of the
-        master window by default (tests hand in their own) """
+        master window by default (tests hand in their own); owner: the window that reaches the main window's client
+        for the automatic report settings (default master) """
         super().__init__(master)
         self._tr = tr
         self._chosen_id = chosen_id
-        self._popt_cfg = popt_cfg
+        self.area = CoreCfgArea(owner if owner is not None else master, CFG_KEY)
+        self.auto_result = None             # (ok, error) of the last save_auto, once the core answered
         self._ask = preview or (lambda only_ids: core_query(
             master, 'routeaudit.report_preview', **({'only_ids': only_ids} if only_ids else {})))
         self._send = send or (lambda boxes, only_ids, done: core_call_then(
@@ -40,6 +45,7 @@ class ReportDialog(tk.Toplevel):
         self._build()
         self._fill()
         self.protocol('WM_DELETE_WINDOW', self.close)
+        self.area.read(self._auto_read)
 
     # ---------------------------------------------------------------- layout
     def _build(self):
@@ -78,7 +84,9 @@ class ReportDialog(tk.Toplevel):
         ttk.Checkbutton(auto, text=tr('ra_rp_auto'), variable=self.auto_var).pack(side=tk.LEFT)
         ttk.Spinbox(auto, from_=low, to=high, width=5, textvariable=self.days_var).pack(side=tk.LEFT, padx=4)
         ttk.Label(auto, text=tr('ra_rp_days')).pack(side=tk.LEFT)
-        ttk.Button(auto, text=tr('ra_rp_save'), command=self.save_auto).pack(side=tk.LEFT, padx=(8, 0))
+        self.auto_btn = ttk.Button(auto, text=tr('ra_rp_save'), command=self.save_auto)
+        self.auto_btn.pack(side=tk.LEFT, padx=(8, 0))
+        self.auto_btn.state(['disabled'])                   # until the core's values are there
         bottom = ttk.Frame(body)
         bottom.pack(fill=tk.X, pady=(6, 0))
         self.status = ttk.Label(bottom, text='', anchor=tk.W, wraplength=520)
@@ -91,11 +99,19 @@ class ReportDialog(tk.Toplevel):
 
     # ---------------------------------------------------------------- content
     def _cfg(self) -> dict:
+        """ the core's route_audit_cfg (factory values before it was read) """
         try:
-            raw = self._popt_cfg.get_CFG_by_key(CFG_KEY) if self._popt_cfg is not None else None
+            return normalize_route_audit_cfg(self.area.value)
         except Exception:       # noqa: BLE001  config without the section: factory values
-            raw = None
-        return normalize_route_audit_cfg(raw)
+            return normalize_route_audit_cfg(None)
+
+    def _auto_read(self, ok):
+        if not ok or not _alive(self):
+            return
+        cfg = self._cfg()
+        self.auto_var.set(cfg['report_auto'])
+        self.days_var.set(cfg['report_days'])
+        self.auto_btn.state(['!disabled'])
 
     def _only(self):
         return [self._chosen_id] if self.scope_var.get() == 'row' and self._chosen_id else None
@@ -152,19 +168,34 @@ class ReportDialog(tk.Toplevel):
                                     else tk.DISABLED)
 
     # ---------------------------------------------------------------- actions
-    def save_auto(self):
-        if self._popt_cfg is None:
-            return
+    def save_auto(self) -> int:
+        """ report_auto / report_days into the core's route_audit_cfg (cfg.set against the version read: the
+        hidden suggestions and thresholds stay as the core has them; changed meanwhile -> refused, read again).
+        The job id, 0 if nothing was sent (not read yet / no connection) """
+        if not self.area.ready:
+            self.auto_result = (False, self.area.error)
+            return 0
         try:
             days = int(self.days_var.get())
         except (tk.TclError, ValueError):
             days = self._cfg()['report_days']
-        cur = dict(self._popt_cfg.get_CFG_by_key(CFG_KEY) or {})
+        cur = dict(self.area.value) if isinstance(self.area.value, dict) else {}
         cur.update(report_auto=bool(self.auto_var.get()), report_days=days)
         cfg = normalize_route_audit_cfg(cur)
         cur.update(report_auto=cfg['report_auto'], report_days=cfg['report_days'])
-        self._popt_cfg.set_CFG_by_key(CFG_KEY, cur)
         self.days_var.set(cfg['report_days'])
+        self.auto_btn.state(['disabled'])
+
+        def done(ok, error):
+            self.auto_result = (ok, error)
+            if not _alive(self):
+                return
+            if not ok:
+                self.status.configure(text=str(error or '?')[:200])
+                self.area.read(self._auto_read)     # stale: the core's current values
+                return
+            self._auto_read(True)
+        return self.area.save(cur, done)
 
     def send(self, all_: bool, confirm=None):
         """ after a confirmation (confirm(text) -> bool, default a message box) as the command
