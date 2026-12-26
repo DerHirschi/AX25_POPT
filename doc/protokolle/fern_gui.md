@@ -33,7 +33,8 @@ sind die JSON-Drahtform aus `core/ui_port/wire.py`; Fehler kommen als `{"error":
   eingeschaltet, zeigt sie, ob er läuft (mit Adresse) oder warum nicht; sie fragt dazu beim Kern `web.status` ab
   (R67), ohne im Tk-Thread zu warten.
 - `idle_minutes` hat beim Listener `gui` keine Wirkung. Eine Anmeldung endet nach `idle_s` ohne Anfrage, spätestens
-  nach `max_s`.
+  nach `max_s`. Nur in der Konfigurationsdatei, nicht auf der Seite: `login_deadline_s` (Standardwert 10 s),
+  `max_body` (256 KiB), `keepalive` (960 s) und `idle_minutes` (15, ohne Wirkung, `idle_s` gilt).
 
 Structure (INDEX.md fixed structure): 1 purpose §1; 2 format §2 (transport) and §4–§6 (messages); 3 procedures
 §4–§6; 4 states §4.2 (token), §6.2 (sequence numbers), §6.5 (start); 5 errors and limits §2, §7; 6 security §8,
@@ -98,7 +99,10 @@ their own ways (§12).
   `keepalive` 960 s (a control connection may idle as long as its token). `allow_plain` and `behind_proxy` are
   always False for `gui`. `idle_minutes` (in the defaults of every web area) has no effect for `gui`: only the cookie
   session store of `bbs`/`sys` reads it; a remote GUI login ends after `idle_s` without a request, after `max_s` in
-  any case (`cfg/web_cfg.py`, cb28ccf45). Transport refusals of the web stack answer here in the wire form too.
+  any case (`cfg/web_cfg.py`, cb28ccf45). Four keys are in the configuration file only, not on the settings page
+  (DEV-GUI gap audit R67): `login_deadline_s` (default 10 s, range 1-60: time a new connection has to log in or to
+  attach as event connection), `max_body` (default 256 KiB, range 1 KiB-256 KiB), `keepalive` (default 960 s, range
+  1 s-24 h) and `idle_minutes` (default 15, no effect, `idle_s` counts). Transport refusals of the web stack answer here in the wire form too.
 
 - **Settings page** (R67, DEV-GUI): Settings › Settings …, group "Services" (`settings_nav` group `services`), page
   "Remote GUI" (`remote_gui_settings`, DE "Fern-GUI", NL "Externe GUI"); GUI module `web` (N131 M2), local only like
