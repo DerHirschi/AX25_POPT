@@ -222,28 +222,6 @@ class TestCallAsync(Base):
         self.assertEqual((ok, res), (False, None))
         self.assertTrue(err)
 
-    def test_two_of_one_client_in_order(self):
-        r1, r2 = Rec(), Rec()
-        self.c.call_async(P + 'ok', {'n': 1}, done=r1)
-        self.c.call_async(P + 'ok', {'n': 2}, done=r2)
-        self.assertTrue(self.drive(lambda: r1.got and r2.got))
-        self.assertEqual(RUN, [1, 2])
-
-    def test_two_cfg_set_like_same_target_both_arrive_in_order(self):
-        """ 5.2b order: 'so two cfg.set arrive in their order'; the refusals at once are only those of the list
-        (name, arguments, choices, role, local_only, limit) - a second save of the same area while the first
-        still waits is none of them """
-        GATE.clear()
-        r1, r2 = Rec(), Rec()
-        t1 = self.c.call_async(P + 'area', {'area': 'routing', 'n': 1}, done=r1)
-        self.settle(0.1)
-        t2 = self.c.call_async(P + 'area', {'area': 'routing', 'n': 2}, done=r2)
-        GATE.set()
-        self.drive(lambda: r1.got and r2.got)
-        self.assertGreater(t1, 0)
-        self.assertGreater(t2, 0, 'the second save of the same area is refused while the first waits')
-        self.assertEqual(RUN, [('routing', 1), ('routing', 2)])
-
     def test_cancel_before_end_command_still_runs(self):
         GATE.clear()
         r = Rec()
@@ -266,26 +244,50 @@ class TestCallAsync(Base):
         self.settle()
         self.assertEqual((r.got, RUN), ([], [8]))
 
+    def test_two_of_one_client_in_order(self):
+        """ 5.2b order: two cfg.set of different areas arrive in their order """
+        GATE.clear()
+        r1, r2 = Rec(), Rec()
+        t1 = self.c.call_async(P + 'area', {'area': 'routing', 'n': 1}, done=r1)
+        t2 = self.c.call_async(P + 'area', {'area': 'web', 'n': 2}, done=r2)
+        GATE.set()
+        self.assertTrue(self.drive(lambda: r1.got and r2.got))
+        self.assertTrue(t1 > 0 and t2 > 0)
+        self.assertEqual(RUN, [('routing', 1), ('web', 2)])
+
+    def test_job_name_rule_as_call(self):
+        """ 5.2b (0b0ec923d): the same command and key while the first waits -> ticket 0, no done; the first
+        runs and ends once; after its done the same command is taken again """
+        GATE.clear()
+        r1, r2, r3 = Rec(), Rec(), Rec()
+        t1 = self.c.call_async(P + 'gate', {'n': 1}, done=r1)
+        t2 = self.c.call_async(P + 'gate', {'n': 2}, done=r2)
+        self.assertGreater(t1, 0)
+        self.assertEqual(t2, 0)
+        GATE.set()
+        self.assertTrue(self.drive(lambda: r1.got))
+        self.settle()
+        self.assertEqual((len(r1.got), r2.got, RUN), (1, [], [1]))
+        self.assertGreater(self.c.call_async(P + 'gate', {'n': 3}, done=r3), 0, 'taken again after the done')
+        self.assertTrue(self.drive(lambda: r3.got))
+        self.assertEqual(RUN, [1, 3])
+
+    def test_job_name_rule_same_key_only(self):
+        GATE.clear()
+        a = self.c.call_async(P + 'area', {'area': 'routing', 'n': 1}, done=Rec())
+        b = self.c.call_async(P + 'area', {'area': 'routing', 'n': 2}, done=Rec())
+        c = self.c.call_async(P + 'area', {'area': 'web', 'n': 3}, done=Rec())
+        GATE.set()
+        self.assertEqual((a > 0, b, c > 0), (True, 0, True))
+
     def test_done_none_is_fire_and_forget(self):
         """ 5.2b signature call_async(name, args, done=None, owner=None): without done the command runs, nothing
         raises (sound.speak and the like need no answer) """
         t = self.c.call_async(P + 'ok', {'n': 5})
         self.assertGreater(t, 0)
         self.assertTrue(self.drive(lambda: RUN == [5]))
-
-    def test_frequent_command_twice_while_first_waits(self):
-        """ 5.2b: for commands the GUI sends often (notify.popup_take, chan.bell_ack ...) - a second one of the
-        same name while the first waits is no refusal of the list (ticket 0 only for name, arguments, choices,
-        role, local_only, limit) """
-        GATE.clear()
-        r1, r2 = Rec(), Rec()
-        t1 = self.c.call_async(P + 'gate', {'n': 1}, done=r1)
-        t2 = self.c.call_async(P + 'gate', {'n': 2}, done=r2)
-        GATE.set()
-        self.drive(lambda: r1.got and r2.got)
-        self.assertGreater(t1, 0)
-        self.assertGreater(t2, 0, 'second command of the same name refused at once while the first waits')
-        self.assertEqual(RUN, [1, 2])
+        self.settle()
+        self.assertGreater(self.c.call_async(P + 'ok', {'n': 6}), 0, 'the ticket ended: not held open')
 
     def test_cancel_owner(self):
         GATE.clear()
