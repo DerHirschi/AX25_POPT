@@ -1,6 +1,23 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- APRS-Baken: auf jedem und mehreren Ports, Port 0 wie jeder andere; ein fehlender Port wird gemeldet statt
+  „port ?“. Die erste Bake geht etwa eine Minute nach dem Start, mehrere versetzt; eine Bake ohne Position (0/0)
+  wird nie gesendet. Das Bakenfenster zeigt die Position aus dem Locator.
+- APRS-IS: bleibt nach „APRS speichern“ verbunden (Windows); ohne Änderung an Zugangsdaten kein Neuverbinden.
+- Monitor: das APRS-Symbol steht als Zeile SYMBOL im APRS-Block statt vor der Kopfzeile.
+- Einrichtungsprüfung kennt die eigenen APRS-Baken (kein Port, Intervall, Position).
+- Node-Connect versteht die BPQ-Schreibweise „C <port> <call> S“.
+- PR-Mail schreiben: Absender ist das eigene Rufzeichen; die Signatur wird beim Senden unten angehängt (grau
+  angezeigt, Cursor oben), die Wahl je Entwurf/Vorlage bleibt; das Fenster schließt ohne Fehler.
+- PR-Mail mit Dateianhängen (7PLUS) und Fenster „Empfangene Dateien“.
+- MH-Fenster lädt beim Scrollen ältere Verbindungshistorie aus der Datenbank nach.
+- Fern-GUI: Fern-admin darf fast alles wie lokal; Programme, Dateien und Pfade des Kern-Rechners nur mit dem
+  Schalter „Systemzugriff“ (ab Werk aus); einiges bleibt am Kern-Rechner. Geheimnisse über das Netz geschwärzt,
+  bewusst anzeigbar mit Audit, Bremse und wählbarer Zusatzbestätigung (step_up). Eigenes Passwort fern nur mit
+  dem alten. Geheimnisse nie im Klartext im Audit.
+- admin-Passwörter: neu gesetzte oder geänderte brauchen 12 Zeichen; bestehende bleiben gültig (Hinweis beim
+  Login).
 - BBS: Bulletins mit Dateien (7PLUS) sind ab Werk aus. Neuer Reiter „Dateien (7PLUS)“ in den
   BBS-Einstellungen: Bulletins mit Dateien erlauben, Größe und Teile je Sendung, Sendungen je Absender und Tag,
   empfangene ZIP-Dateien entpacken (ab Werk aus). Dateien als PN gehen wie bisher.
