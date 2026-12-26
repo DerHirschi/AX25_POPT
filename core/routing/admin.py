@@ -655,8 +655,9 @@ def audit_store(values: dict) -> dict:
 
 
 def _note_stability_writer(engine, routing: dict):
-    """ PRIO 96 9.4: who writes routing.stability (UI command user, else CLI/console), for its audit entry """
+    """ PRIO 96 9.4: who writes routing.stability (UI command user, 'console' for a CLI command, else 'system':
+    internal or automatic), for its audit entry """
     from core.ui_port.actor import current
     stab = getattr(engine, 'stability', None)
     if stab is not None and hasattr(stab, 'change_by'):
-        stab.change_by(current() or 'console', (routing or {}).get('stability', {}))
+        stab.change_by(current() or 'system', (routing or {}).get('stability', {}))

@@ -126,7 +126,7 @@ def _note_routing_writer(core, routing: dict):
         engine = core.get_routing_engine() if hasattr(core, 'get_routing_engine') else None
         if engine is not None:
             _note_stability_writer(engine, routing)
-    except Exception as ex:     # noqa: BLE001  the setting is written; its audit entry then says 'console'
+    except Exception as ex:     # noqa: BLE001  the setting is written; its audit entry then says 'system'
         logger.debug(f'routing writer not noted: {ex!r}')
 
 

@@ -1,6 +1,7 @@
 import logging
 import threading
 import time
+from core.ui_port.actor import running
 from cli.cli_send import send_cli
 from cli.cli_commands.cli_cmd_tnn import TALK_MAX
 from collections import deque
@@ -1346,8 +1347,9 @@ class DefaultCLI(object):
             if not callable(self._command_set[cmd][1]):
                 return ''
 
-            # == Ausführen!
-            ret = tuple(self._command_set[cmd])[1]()
+            # == Ausführen!  (actor 'console': audit of settings changed by a CLI command, PRIO 96 9.4)
+            with running('console'):
+                ret = tuple(self._command_set[cmd])[1]()
 
             # == Cleanup
             self.new_last_line = b''

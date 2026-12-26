@@ -3,12 +3,13 @@ Who runs the current UI-port command (PRIO 96 9.4, KOORDINATION): set by command
 read by the code that writes settings, for audit entries.
 
     with running('MD1ABC (admin)'):  ...      current() -> 'MD1ABC (admin)'
-    current() -> '' outside a command (CLI, console, the core itself)
+    current() -> '' outside a UI command or CLI command (internal, automatic)
 
 Thread-local: a command runs in one job thread. Never a secret: account (call) and role only.
-'' means: not run through dispatch (CLI, console, or a GUI way that writes the config directly), not
-necessarily the console - the audit then says 'console'. Only for audit texts: never read for rights, roles or
-local_only checks (that would need its own security review, SECURITY>CORE-61).
+A CLI command runs as 'console' (cliMain). '' means neither: internal or automatic, or a GUI way that writes the
+config directly - the audit then says 'system', not 'console' (KOORDINATION, SECURITY>CORE-61).
+Never read for rights: only for audit texts, never for rights, roles or local_only checks (that would need its own
+security review).
 """
 import threading
 from contextlib import contextmanager

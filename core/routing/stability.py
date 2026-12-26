@@ -117,16 +117,16 @@ class Stability:
             pending, self._change_by = self._change_by, None
         if not first:
             fresh = pending is not None and 0 <= time.time() - pending[2] <= CHANGE_BY_S
-            by = pending[0] if fresh and pending[1] == new else 'console'
+            by = pending[0] if fresh and pending[1] == new else 'system'
             _audit_changes(prev, new, by)
 
     def change_by(self, who: str, stab_cfg):
         """ 9.4: the writer of routing.stability (UI command: its user or 'local'); the next configure with this
-        value names it in the audit. Without it the change comes from CLI/console: 'console' """
+        value names it in the audit. Without it: 'system' (internal or automatic) """
         try:
             with self._lock:
-                self._change_by = (str(who or 'console')[:40], normalize_stability_cfg(stab_cfg), time.time())
-        except Exception as ex:     # principle 4: the audit entry then says 'console'
+                self._change_by = (str(who or 'system')[:40], normalize_stability_cfg(stab_cfg), time.time())
+        except Exception as ex:     # principle 4: the audit entry then says 'system'
             log_throttled(logger, logging.WARNING, ('stab_by',), f'Routing stability: writer not noted: {ex!r}')
 
     @property
@@ -530,7 +530,7 @@ def _calls(values) -> set:
     return {str(c).replace(' ', '').upper() for c in values or () if str(c).strip()}
 
 
-def _audit_changes(prev: dict, new: dict, by: str = 'console'):
+def _audit_changes(prev: dict, new: dict, by: str = 'system'):
     """ 9.4: one audit entry per changed key of routing.stability (settings, no secrets); never raises.
     trusted is compared as a set of calls (order, case and blanks are no change) """
     try:

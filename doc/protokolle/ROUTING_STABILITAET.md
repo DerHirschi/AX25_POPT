@@ -259,7 +259,7 @@ Only display and rights; nothing of stages A-D changes. Layout rule of the proje
 - Changing stays where it is: the routing settings (`cfg.*`, local only, admin), like `flap_damp`.
 - **No remote way changes `routing.stability`:** not the PRP remote admin, not the remote GUI, not the system web. They only read (9.1), the same as for `flap_damp` (DEV-Rechte, R68).
 - **Audit:** every change of `routing.stability` writes one audit entry: who, key, old value, new value. The values are settings, no secrets; for `trusted` the entry names the calls added and removed. `trusted` is compared as a set of calls (upper case, no blanks): another order or case is no change and gives no entry.
-- **Who** (Security CORE-59, KOORDINATION): a UI command of a logged-in user (local GUI with role login, `gui_role`): `CALL (role)`; the local GUI without a login: `local`; the routing CLI and the console (no UI command): `console`.
+- **Who** (Security CORE-59, KOORDINATION): a UI command of a logged-in user (local GUI with role login, `gui_role`): `CALL (role)`; the local GUI without a login: `local`; a CLI command (routing CLI, console): `console`; anything else (internal, automatic, a way outside these): `system`.
 - A read-only CLI command `STAB` (sysops of neighbour nodes) is **not** part of this stage; it needs its own text with DEV-Rechte.
 
 ### 9.5 Tests (for DEV-Testwache)

@@ -119,7 +119,8 @@ class TestAuditWho(unittest.TestCase):
             self.assertEqual(current(), 'MD1ABC (admin)')
         self.assertEqual(current(), '')
         self.assertTrue(all(c.kwargs['by'] == 'MD1ABC (admin)' for c in self.run_change('MD1ABC (admin)')))
-        self.assertTrue(all(c.kwargs['by'] == 'console' for c in self.run_change()))
+        self.assertTrue(all(c.kwargs['by'] == 'system' for c in self.run_change()))
+        self.assertTrue(all(c.kwargs['by'] == 'console' for c in self.run_change('console')))
 
     def test_failed_set_by_a_then_another_way_is_not_a(self):
         """ CORE-60: cfg.set by A fails (stale) - the next change from the console is not named A """
@@ -139,7 +140,7 @@ class TestAuditWho(unittest.TestCase):
         sec = mock.Mock()
         with mock.patch('core.security.get_security', return_value=sec):
             stab.configure({'mode': 'active'})                  # the same value, from another way
-        self.assertEqual([c.kwargs['by'] for c in sec.audit.call_args_list], ['console'])
+        self.assertEqual([c.kwargs['by'] for c in sec.audit.call_args_list], ['system'])
 
     def test_noted_writer_expires(self):
         stab = st.Stability()
@@ -149,7 +150,17 @@ class TestAuditWho(unittest.TestCase):
         later = st.time.time() + st.CHANGE_BY_S + 1
         with mock.patch('core.security.get_security', return_value=sec), mock.patch('time.time', lambda: later):
             stab.configure({'mode': 'active'})
-        self.assertEqual(sec.audit.call_args.kwargs['by'], 'console')
+        self.assertEqual(sec.audit.call_args.kwargs['by'], 'system')
+
+    def test_cli_command_runs_as_console(self):
+        from cli.cli_main import cliMain
+        from core.ui_port.actor import current
+        seen = []
+        src = open(cliMain.__file__, encoding='utf-8').read()
+        self.assertIn("with running('console'):", src)
+        with cliMain.running('console'):
+            seen.append(current())
+        self.assertEqual(seen, ['console'])
 
     def test_admin_write_notes_the_ui_user(self):
         from core.routing.admin import _note_stability_writer
