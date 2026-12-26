@@ -32,6 +32,7 @@ class NetFilter:
     ip_only: bool = False           # only destinations with an IP address
     text: str = ''                  # call/alias contains
     alternatives: bool = True       # show alternative ways
+    suspects: frozenset = None      # PRIO 96 9.2 'suspect only': ways over these neighbours only (None = off)
 
 
 @dataclass
@@ -85,6 +86,8 @@ def node_matches(node: dict, flt: NetFilter, peer_types: dict) -> bool:
     if flt.protocol and peer_types.get(node.get('best_peer', '')) != flt.protocol:
         return False
     if flt.ip_only and not node.get('ip'):
+        return False
+    if flt.suspects is not None and not any(r.get('peer') in flt.suspects for r in node.get('routes', []) or ()):
         return False
     if flt.text:
         text = flt.text.upper()
@@ -145,6 +148,8 @@ def build_network(snap: dict, nrr: list | None = None, flt: NetFilter | None = N
                                               if getattr(net.nodes.get(r['peer']), 'kind', '') == 'link'), '')
         for route in node.get('routes', []):
             if route['peer'] not in net.nodes:
+                continue
+            if flt.suspects is not None and route['peer'] not in flt.suspects:
                 continue
             if (call, route['peer']) in checked:
                 net.edges.append(NetEdge(route['peer'], call, 'check', checked[(call, route['peer'])]))

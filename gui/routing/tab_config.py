@@ -12,7 +12,7 @@ import tkinter as tk
 from tkinter import ttk, messagebox
 
 from cfg.popt_config import POPT_CFG
-from gui.guiMain.ui_access import mirror_of
+from gui.guiMain.ui_access import client_of as ui_client_of, mirror_of
 from core.routing.bridge import CLASSES
 from core.routing.config import get_node_stations, get_own_calls, resolve_node_call, normalize_routing_cfg, norm_alias, \
     LOCAL_LINK_TYPES, AUTO_LIMITS, BEACON_LIMITS, get_station_ports, normalize_auto_cfg, getNew_link_cfg, \
@@ -33,6 +33,7 @@ from gui.routing.link_dialog import LinkDialog
 from gui.routing import audit_model as am
 from gui.routing import param_tips as pt
 from gui.routing import share_model as sm
+from gui.routing import stab_model
 
 # (key, string key); TNN PARMS number in the text
 WRAP_PARAM = 300           # px: long parameter names wrap (FR/ES/PT/UK with wider fonts, all-language fit test)
@@ -114,6 +115,7 @@ class ConfigTab(ttk.Frame):
         side.pack(side=tk.RIGHT, fill=tk.Y, padx=4, pady=4)
         btn = ttk.Frame(side)
         btn.pack(side=tk.TOP, fill=tk.X)
+        self._build_stability(side)
         check = ttk.LabelFrame(side, text=s('rt_cfg_check'))
         check.pack(side=tk.TOP, fill=tk.BOTH, expand=True, pady=(6, 0))
         self._check = tk.Text(check, width=26, height=5, wrap=tk.WORD, font='TkFixedFont')
@@ -238,6 +240,35 @@ class ConfigTab(ttk.Frame):
         box.grid(row=1, column=1, sticky='nw', padx=4, pady=4)
         self._param_rows(box, PARAMS_POPT, WRAP_POPT)
         self._build_beacon(frame)
+
+    def _build_stability(self, frame):
+        """ PRIO 96 9.2 (frame: the right column): routing.stability.mode and .trusted - shown to all, changed by a
+        local admin only (9.4), saved with the routing config like the other keys; the other stability keys stay in
+        the parameter list """
+        s = self._getTabStr
+        box = ttk.LabelFrame(frame, text=s('rt_cfg_stab'), padding=4)
+        # in the right column (save buttons, check list): the parameter tab has no free height at 1280x720 (RU/PL,
+        # +10 % fonts: 6-70 px too high below the boxes, 220 px too wide beside them); the check list gives way
+        box.pack(side=tk.TOP, fill=tk.X, pady=(6, 0))
+        box.columnconfigure(1, weight=1)
+        ttk.Label(box, text=s('rt_cfg_stab_mode')).grid(row=0, column=0, sticky='w', padx=2, pady=1)
+        self._stab_modes = list(stab_model.MODES)
+        self._stab_mode = ttk.Combobox(box, state='readonly', width=12,
+                                       values=[s('rt_stab_mode_' + m) for m in self._stab_modes])
+        self._stab_mode.grid(row=0, column=1, sticky='w', padx=4)
+        self._stab_mode.bind('<<ComboboxSelected>>', lambda _e: self._mark())
+        info_icon(box, s('rt_cfg_stab_hint')).grid(row=0, column=2, sticky='e')
+        ttk.Label(box, text=s('rt_cfg_stab_trusted')).grid(row=1, column=0, columnspan=3, sticky='w', padx=2)
+        self._stab_trusted = tk.StringVar(self)
+        trace_owned(self, self._stab_trusted, 'write', lambda *_a: self._mark())
+        self._stab_entry = ttk.Entry(box, textvariable=self._stab_trusted, width=20)
+        self._stab_entry.grid(row=2, column=0, columnspan=3, sticky='we', padx=2, pady=(0, 2))
+        self._stab_edit = stab_model.can_edit(ui_client_of(self._win))
+        if not self._stab_edit:
+            self._stab_mode.state(['disabled'])
+            self._stab_entry.state(['readonly'])
+            for widget in (self._stab_mode, self._stab_entry):
+                Tooltip(widget, s('rt_cfg_stab_ro'))
 
     def _param_rows(self, box, params, wrap=WRAP_PARAM):
         s = self._getTabStr
@@ -632,6 +663,10 @@ class ConfigTab(ttk.Frame):
         self._alias.set(cfg['alias'])
         for key, var in self._params.items():
             var.set(str(cfg['params'].get(key, '')))
+        stab = cfg.get('stability') or {}
+        mode = stab.get('mode') if stab.get('mode') in self._stab_modes else 'observe'
+        self._stab_mode.current(self._stab_modes.index(mode))
+        self._stab_trusted.set(stab_model.trusted_text(cfg))
         for (src, dst), var in self._bridge.items():
             var.set(cfg['bridge'][src][dst])
         beacon = normalize_beacon_cfg(cfg.get('beacon'))
@@ -724,6 +759,10 @@ class ConfigTab(ttk.Frame):
         cfg['alias'] = self._alias.get().strip().upper()
         for key, var in self._params.items():
             cfg['params'][key] = var.get().strip()
+        if self._stab_edit:             # PRIO 96 9.4: a local admin only; else the stored values go back unchanged
+            stab = cfg.setdefault('stability', {})
+            stab['mode'] = self._stab_modes[max(0, self._stab_mode.current())]
+            stab['trusted'] = stab_model.trusted_list(self._stab_trusted.get())
         for (src, dst), var in self._bridge.items():
             cfg['bridge'][src][dst] = bool(var.get())
         beacon = cfg.setdefault('beacon', normalize_beacon_cfg(None))

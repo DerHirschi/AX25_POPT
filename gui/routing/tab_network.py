@@ -24,6 +24,7 @@ from gui.gui_classes.guiCL_tooltip import Tooltip
 from gui.routing.topology import build_network, layout_ring, NetFilter, node_label, view_prune, \
     normalize_view_cfg, VIEW_CFG_KEY, mark_link_locks, LabelPlacer, ring_path, mark_spots
 from gui.routing import locks_model
+from gui.routing import stab_model
 
 LIST_COLUMNS = [('call', 'rt_col_alias_call', 150), ('kind', 'rt_col_kind', 70, tk.CENTER),
                 ('state', 'rt_col_state', 80, tk.CENTER), ('via', 'rt_col_via_link', 90, tk.CENTER),
@@ -36,7 +37,7 @@ TYPES = ('', 'I', 'N+', 'N', 'N-', 'F', 'L', 'L+')
 
 
 class NetworkTab(ttk.Frame):
-    parts = ('peers', 'nodes', 'nrr', 'check', 'locks')
+    parts = ('peers', 'nodes', 'nrr', 'check', 'locks', 'stability')
 
     def __init__(self, master, window):
         super().__init__(master)
@@ -77,6 +78,12 @@ class NetworkTab(ttk.Frame):
             side=tk.LEFT, padx=6)
         self._f_nrr = tk.BooleanVar(self, value=True)
         ttk.Checkbutton(bar, text=s('rt_f_nrr_paths'), variable=self._f_nrr, command=self._mark).pack(side=tk.LEFT)
+        # PRIO 96 9.2: ways over suspect / demoted neighbours only (short text, the meaning in the tooltip)
+        self._f_suspect = tk.BooleanVar(self, value=False)
+        self.suspect_box = ttk.Checkbutton(bar, text=s('rt_f_suspect'), variable=self._f_suspect,
+                                           command=self._mark)
+        self.suspect_box.pack(side=tk.LEFT, padx=(6, 0))
+        Tooltip(self.suspect_box, lambda: self._getTabStr('rt_tip_suspect'))
         for widget in (self._f_link, self._f_reach, self._f_proto):
             widget.bind('<<ComboboxSelected>>', lambda _e: self._mark())
         trace_owned(self, self._f_hops, 'write', lambda *_a: self._mark())
@@ -182,7 +189,9 @@ class NetworkTab(ttk.Frame):
             hops = 0
         return NetFilter(link=self._f_link.get(), reachable=self._reach_values[max(0, self._f_reach.current())],
                          max_hops=hops, protocol=self._f_proto.get(), ip_only=self._f_ip.get(),
-                         text=self._f_text.get().strip(), alternatives=self._f_alt.get())
+                         text=self._f_text.get().strip(), alternatives=self._f_alt.get(),
+                         suspects=stab_model.suspects((getattr(self, '_snap', None) or {}).get('stability'))
+                         if self._f_suspect.get() else None)
 
     def _visible_view(self) -> int:
         try:
