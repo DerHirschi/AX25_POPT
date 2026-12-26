@@ -1,7 +1,8 @@
 # Protocol index – every protocol PoPT speaks
 
 Inventory of all protocols PoPT speaks, with the documentation that exists and what is missing.
-Document 2026-12-22, code base `integration/2026-12-21-r39` (63910a79, VER 2.127.55).
+Document 2026-12-22, code base `integration/2026-12-21-r39` (63910a79, VER 2.127.55); rows checked against the code
+of R65 (`integration/2026-12-25-r65`, VER 2.127.82) in the gap audit of 2026-12-26.
 
 **Kurzfassung (Deutsch):** Liste aller Protokolle, die PoPT spricht: Standard, fremd-kompatibel und
 PoPT-eigen. Je Protokoll stehen Code-Ort, vorhandene Doku, Lücken und der fachlich zuständige Agent.
@@ -43,9 +44,9 @@ features not described); **partial** = parts missing; **planned** = protocol des
 
 | Name | Kind | Code | Existing doc | Gaps | Owner |
 |---|---|---|---|---|---|
-| AX.25 2.0/2.2 (L2 state machine, SABM/SABME, link reset) | standard | `ax25/ax25_l3/ax25_L3_StateTab.py`, `ax25/ax25_l3/ax25Connection.py` | `foreign_protocols_ax25.md` | **stale**: answer to DISC only UA (no own DISC), learning T2, answer before the RX wait time (off/poll/ack) | DEV-AX25 |
-| XID, EAX.25 (modulo 128), SREJ | standard | `ax25/ax25_l3/` (`eax_config.py`), XID in L2 | `foreign_protocols_ax25.md` | check against code (EAX modes off/accept/try/only) | DEV-AX25, DEV-Plan-Protokoll |
-| DAMA (slave and master) | foreign-compatible (TNN) | `ax25/ax25_l3/` DAMA, port settings | `foreign_protocols_ax25.md` | tested peers (TNN DAMA master) to add | DEV-Plan-Protokoll |
+| AX.25 2.0/2.2 (L2 state machine, SABM/SABME, link reset) | standard | `ax25/ax25_l3/ax25_L3_StateTab.py`, `ax25/ax25_l3/ax25Connection.py` | `foreign_protocols_ax25.md` | **stale**: answer to DISC only UA (no own DISC), learning T2; answer before the RX wait time (`parm_rx_wait_bypass`, L12) and `DISCO_FLUSH_S` (L13) added R65 | DEV-AX25 |
+| XID, EAX.25 (modulo 128), SREJ | standard | `ax25/ax25_l3/` (`eax_config.py`), XID in L2 | `foreign_protocols_ax25.md` | key table checked against the R65 code (`parm_eax_xid` off, XID before the SABME) | DEV-AX25, DEV-Plan-Protokoll |
+| DAMA (slave and master) | foreign-compatible (TNN) | `ax25/ax25_ports/dama_slave.py`, `dama_master.py`, port settings | `foreign_protocols_ax25.md` | tested peers (TNN DAMA master) to add | DEV-Plan-Protokoll |
 | KISS, SMACK, KISS-FCS, KISS over TCP | standard | `ax25/ax25_l2/ax25Kiss.py`, `ax25/ax25_ports/ax25Port_KISS.py`, `ax25Port_MultiCH_TNC.py` | `foreign_protocols_kiss.md` | updated (DIREWOLF>DOKU-3, TNC>DOKU-9): start order, init default, serial lines, loop errors | DEV-TNC, DEV-Direwolf |
 | 6PACK | standard | `ax25/ax25_l2/ax25_6pack.py`, `ax25/ax25_ports/ax25Port_6PACK.py` | `foreign_protocols_6pack.md` | tested peers (real 6PACK TNC) | DEV-Plan-Protokoll |
 | TNC detection, host mode on a real TNC (probe, auto-KISS with consent, monitor in host mode) | foreign-compatible (TF / WA8DED) | `ax25/ax25_ports/tnc_probe.py`, `ax25/ax25_ports/tnc_emu/` | `foreign_protocols_tnc_host.md` | written (TNC>DOKU-9); PoPT is not a host-mode client; tested only against emulations, not real hardware | DEV-TNC |
@@ -60,9 +61,9 @@ features not described); **partial** = parts missing; **planned** = protocol des
 | YAPP (1.1 + TPK/FBB extensions) | foreign-compatible | `ax25/ax25_ft/ft_yapp.py` | `foreign_protocols_file_transfer.md` | – | DEV-FileTransfer |
 | AutoBIN (#BIN#) | foreign-compatible | `ax25/ax25_ft/ft_bin.py` | `foreign_protocols_file_transfer.md` | – | DEV-FileTransfer |
 | DIDADIT | foreign-compatible | `ax25/ax25_ft/ft_didadit.py` | `foreign_protocols_file_transfer.md` | – | DEV-FileTransfer |
-| PACSAT broadcast (PID 0xBB/0xBD, PFH) | foreign-compatible + PoPT-own parts | planned `ax25/ax25_ft/pacsat/` | `PACSAT_BROADCAST.md` (draft, stage 0) | not built yet; directory frames 0xBD and E bit open | DEV-FileTransfer |
+| PACSAT broadcast (PID 0xBB/0xBD, PFH) | foreign-compatible + PoPT-own parts | `ax25/ax25_ft/pacsat/` (stage 1, receiver) | `PACSAT_BROADCAST.md` | stage 1 receiver built; stages 2/3 (requests, sending) planned; directory frames 0xBD and E bit open | DEV-FileTransfer |
 | Online compression SP `//COMP`, TOP `#HUF#` | foreign-compatible | `ax25/ax25_comp/`, `cli/cli_commands/cli_cmd_comp.py` | `comp.md` | in R42: connection hooks, CLI command COMP, FT settings, channel marks; SID offer is step 4; no real peer tested yet | DEV-FileTransfer |
-| 7plus (mail text coding of binary files) | foreign-compatible (7plus 2.25 format) | `fnc/sevenplus.py` (in R42) | `7plus.md` | codec only, BBS integration missing (DEV-BBS); `.err`/`.cor` not built; encode → real 7plus not tested | DEV-FileTransfer |
+| 7plus (mail text coding of binary files) | foreign-compatible (7plus 2.25 format) | `fnc/sevenplus.py` (in R42), `bbs/bbs_attach.py`, `bbs/bbs_7plus_rx.py` | `7plus.md` | wired into the BBS (send parts, collect and decode, `RepairBudget`); asking for missing parts and `.err`/`.cor` not built; encode → real 7plus not tested | DEV-FileTransfer |
 | TX confirmation from Dire Wolf (`-d o -q d` PTT lines) | foreign-compatible (Dire Wolf 1.6/1.7 log lines) | `core/ext_process/tx_confirm.py`, `ax25/ax25_ports/tx_confirm_port.py`, `ax25/ax25_l3/ax25Connection.py` | `TX_BESTAETIGUNG.md` | stage 1 `ptt` in R42; stage 2 `queue_calc` described only; Windows/macOS not tried | DEV-Direwolf, DEV-TNC, DEV-AX25 |
 | FBB forward (FA/FB/B1/B2, SID), W0RLI | foreign-compatible | `bbs/bbs_fnc.py`, `bbs/bbs_main.py` | `bbs_forward.md` | updated (BBS>DOKU-8): BID base 36, passive forward, FWDINFO STATUS, tested peers | DEV-BBS |
 | BayCom / MD5 passwords (SYS, BBS user, S&F) | foreign-compatible | `cli/cli_main/login_pw.py`, `bbs/bbs_user_login.py` | `foreign_protocols_bbs_login.md` | foreign system profiles (`cfg/sysprofile/`, BPQ login from the profile) | DEV-BBS, DEV-CLI |
@@ -82,7 +83,7 @@ Converse TCP, station identification and `//` commands, MCast, games.
 | Prio | Name | Code | Existing doc | Gaps | Owner |
 |---|---|---|---|---|---|
 | 1 | PRP (PoPT Remote Protocol), PRP-L3, PRP over UI (OPT 40) | `prp/` | `prp.md` with appendices | updated (PRP>DOKU-5): log download, access port fallback, allowlist, subscriptions; OPT 29 reserved | DEV-PRP |
-| 2 | UserDB sync (A3), data format UDS1 | `UserDB/sync/` (S1 codec, delta, cursor: merged in R39, f9087a03; transport S3 **planned**) | design: `DEV-UserDB/berichte/BERICHT_USERDB_ANALYSE.md` §6, sketch `SKIZZE_USERDB_SYNC.md` | draft `userdb_sync.md` (USERDB>DOKU-1); final with the codec merge, PRP part to agree with DEV-PRP | DEV-UserDB, DEV-PRP |
+| 2 | UserDB sync (A3), data format UDS1 | `UserDB/sync/` (S1 codec, delta, cursor: merged in R39, f9087a03; S3 with PRP transport OPT 29 and `UDB GET`: built R64) | design: `DEV-UserDB/berichte/BERICHT_USERDB_ANALYSE.md` §6, sketch `SKIZZE_USERDB_SYNC.md` | `userdb_sync.md` (USERDB>DOKU-1), checked against R65 | DEV-UserDB, DEV-PRP |
 | 3 | Converse TCP backbone (host link to conversd/TNN over TCP) | `cli/converse_tcp.py` (S1 + S2 merged in R39, f9087a03) | sketch `DEV-Converse/berichte/SKIZZE_CONVERSE_TCP.md` | `converse_hostlink.md` appendix A (CONVERSE>DOKU-5); open: TNN over TCP test | DEV-Converse |
 | 4 | Station identification `{PoPT-…}`, `#NAM#`/`#QTH#`/`#LOC#`, `//` commands, `#RTT#` | `cli/cli_main/cliMain.py`, `cli/cliStationIdent.py`, `cli/cli_main/cliMain_StrCmds.py` | `cli_station_ident_login.md` | **partial**: full list of `//` commands per CLI type (incl. `//cmd` at a game table, text commands TEXT, GAME), byte-level format of the identification per version | DEV-CLI |
 | 5 | MCast (AXIP multicast server) | `ax25/ax25_ports/ax25Multicast.py`, `ax25/ax25_ports/mcast/` | `mcast_server.md` | updated (MULTICAST>DOKU-5); TNN/BPQ still untested | DEV-Multicast |
@@ -99,8 +100,12 @@ Converse TCP, station identification and `//` commands, MCast, games.
 | – | Telnet login and virtual L2 station | `ax25/ax25_ports/telnet/` | `telnet_login.md` | – | DEV-Telnet |
 | – | Mesh envelope (AX.25 over Meshtastic/MeshCore) | `ax25/ax25_ports/mesh/codec.py` | `mesh_envelope.md` | – | DEV-Meshtastic |
 | – | BBS SID `[PoPTBOX-…]` and PoPT forward additions | `bbs/` | `bbs_forward.md` | see FBB forward above | DEV-BBS |
-| – | BBS forward negotiation FWDNEG (PRIO 58e) | – (**planned**, not built yet) | `bbs_fwdneg.md` | draft (BBS>DOKU-10), spec before code; open: draft place in the GUI, `PATH` in the offer; tests by DEV-Testwache missing | DEV-BBS |
-| – | BBS mail footer ("generated with PoPT", machine line `PoPT: v=1`; PRIO 90) | – (**planned**, not built yet) | `bbs_mail_fusszeile.md` | spec before code (2026-12-25), user decisions E1–E9 given; security reading DEV-Security; tests by DEV-Testwache (9.2) | DEV-BBS |
+| – | AX.25 peer reset handling (SABM on a running link, R53) | `ax25/ax25_l3/ax25Connection.py` | `AX25_PEER_RESET.md` | built R53 | DEV-AX25 |
+| – | Peer parameters (passive measurement of the peer's T1/T2/T3 and more) | `ax25/ax25_l3/peer_params.py`, `UserDB/peer_params*.py`, `sql_db/db_peer_params.py` | `AX25_GEGENSTATION_PARAMETER.md` | built R43; `peer_params_apply`, T1 from SABM repeats and node CLI display planned | DEV-AX25, DEV-UserDB |
+| – | RNR courtesy (RNR with reason, T3 stretch) | `ax25/ax25_l3/rnr_courtesy.py`, `ax25Connection.py` | `AX25_RNR_HOEFLICHKEIT.md` | built R43/R52; counters (`courtesy_stats`) and per-link switch (`set_courtesy`) built, not connected | DEV-AX25 |
+| – | Onward connect detection (`*** connected to` after an own connect command) | `ax25/ax25_l3/ax25Connection.py`, `cli/cli_send.py` | `WEITER_CONNECT.md` | built R42, typed NODE R65 | DEV-AX25 |
+| – | BBS forward negotiation FWDNEG (PRIO 58e) | `bbs/bbs_fwdneg.py`, `bbs/bbs_fwdneg_link.py`, side B in `cli/cli_frontends/cliBOX.py` | `bbs_fwdneg.md` | built R42 (security review passed), login challenge R44; keys `fwdneg_accept`, `fwdneg_send_path`, `fwdneg_block` | DEV-BBS |
+| – | BBS mail footer ("generated with PoPT", machine line `PoPT: v=1`; PRIO 90) | `bbs/bbs_mail_footer.py`, `bbs/bbs_footer_out.py`, `cfg/pms_footer_cfg.py`, `UserDB/userdb_mail_hint.py` | `bbs_mail_fusszeile.md` | built R64, settings R65; decisions E1–E13; tests by DEV-Testwache (9.2) | DEV-BBS |
 | – | BBS POP3 server (personal mail, RFC 1939; N158) | `bbs/mail_server/` (R57) | `bbs_pop3.md` | built R57 (2.127.75): review DEV-Security (SECURITY-278), independent tests DEV-Testwache; mail password only over Telnet+TLS, local or sysop (N159/N160) | DEV-BBS |
 | – | BBS mail import file (`import.poxt`: SP/SB line, subject, text, /EX) | `bbs/bbs_mail_import.py` | `bbs_mail_import.md` | built (L28 R42), format and error cases fixed R65 (BBS hunt); BID kept: planned R66; independent tests DEV-Testwache | DEV-BBS |
 | – | BBS NNTP server (bulletins, RFC 3977; N158) | `bbs/mail_server/` (R58) | `bbs_nntp.md` | V1 built R58, read only (N164), one group per rubric, no anonymous reading, no NEWNEWS; spec review DEV-Security (SECURITY-280/281), independent tests DEV-Testwache (TESTWACHE-77); posting later as an own step | DEV-BBS |
