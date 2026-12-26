@@ -366,6 +366,7 @@ _DE_EN_GENERAL = {
                               '0 = off. The configuration is also saved on exit.'),
     'cfg_gen_shutdown': ('Beenden', 'Shutdown'),
     'cfg_gen_shutdown_timeout': ('Verbindungen trennen, max. (s)', 'Disconnect links, max. (s)'),
+    'cfg_gen_ask_quit': ('Beim Beenden nachfragen', 'Ask before quitting'),
     'cfg_gen_shutdown_hint': ('Beim Beenden trennt PoPT alle Verbindungen erst sauber, nach dieser Zeit hart. '
                               '0 = sofort hart. Gilt ohne Neustart.',
                               'At shutdown PoPT first disconnects all links cleanly, after this time hard. '
@@ -523,6 +524,9 @@ _TR_GENERAL = {
                               '0 = desactivado. La configuración también se guarda al salir.'),
     'cfg_gen_shutdown': ('Afsluiten', 'Fermeture', 'Ukončení', 'Zamykanie', 'Sair', 'Chiusura', 'Завершение',
                          'Завершення', 'Cierre'),
+    'cfg_gen_ask_quit': ('Vragen bij afsluiten', 'Demander avant de quitter', 'Ptát se při ukončení',
+                         'Pytaj przy zamykaniu', 'Perguntar ao sair', "Chiedi prima di uscire",
+                         'Спрашивать при выходе', 'Питати під час виходу', 'Preguntar al salir'),
     'cfg_gen_shutdown_timeout': ('Verbindingen verbreken, max. (s)', 'Couper les liaisons, max. (s)',
                                  'Odpojit spojení, max. (s)', 'Rozłącz połączenia, maks. (s)',
                                  'Desligar ligações, máx. (s)', 'Chiudi collegamenti, max. (s)',

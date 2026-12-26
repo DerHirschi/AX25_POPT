@@ -14,9 +14,9 @@ Voor PRP-admin heeft het roepende station bij het doelstation nodig:
   SYS-wachtwoord, alleen als hash opgeslagen; zonder GUI:
   PoPT.py --set-password <call> --for prp).
 Aan de eigen kant logt PoPT in met het PRP-wachtwoord in de vermelding van
-het doelstation, anders met diens "Gebruiker-wachtwoord" (Sys-Password).
-Deze vervanging is verouderd (waarschuwing in het log) en vervalt
-binnenkort: zet daar het PRP-wachtwoord.
+het doelstation. Diens "Gebruiker-wachtwoord" (Sys-Password) telt daarvoor
+niet meer: zonder PRP-wachtwoord geen login (melding in het log,
+--for prp).
 PRP via UI (zonder verbinding): Instellingen › PRP, tabblad "PRP via UI".
 Standaard uit. De sleutel per stationspaar wordt op beide stations met de
 hand gelijk ingevoerd en nooit verzonden. Kop en inhoud blijven voor

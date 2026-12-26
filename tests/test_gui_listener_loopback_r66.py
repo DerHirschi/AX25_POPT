@@ -437,6 +437,49 @@ class TestUnboundSilent(Env):
         self.assertTrue(any('remote lock not readable (RuntimeError)' in t for t in lines), lines)
 
 
+class TestKannR68(Env):
+    """ SECURITY>KOORDINATION-405 KANN: refusals the PoPT GUI never causes are reported as http_bad with a reason;
+    a 401 of a token is not (the real GUI gets it after idle_s or a replaced login); _known_ips under a lock """
+
+    def bad(self):
+        return [c[4].get('reason') for c in self.sec.reports('http_bad')]
+
+    def test_reasons(self):
+        self.send(self.conn(), 'GET', '/other')
+        self.send(self.conn(), 'POST', '/gui/v1/nothing', {})
+        self.send(self.conn(), 'GET', '/gui/v1/login')
+        self.send(self.conn(), 'POST', '/gui/v1/login', raw=b'{}', headers={'Content-Type': 'text/plain'})
+        self.send(self.conn(), 'POST', '/gui/v1/login', raw=b'{not wire')
+        end = time.monotonic() + 2
+        while len(self.bad()) < 5 and time.monotonic() < end:
+            time.sleep(0.02)
+        self.assertEqual(sorted(self.bad()), ['gui_ctype', 'gui_method', 'gui_way', 'gui_way', 'gui_wire'])
+
+    def test_counter_check_token_401_no_reason(self):
+        status = self.send(self.conn(), 'POST', '/gui/v1/query', {'name': 'channels'}, 'no-such-token')[0]
+        self.assertEqual(status, 401)
+        time.sleep(0.2)
+        self.assertEqual(self.bad(), [])
+
+    def test_known_ips_parallel(self):
+        errors = []
+
+        def run(n):
+            try:
+                for i in range(300):
+                    self.listener._note_login(f'192.0.2.{(n * 7 + i) % 200}')
+                    self.listener.known_ip('192.0.2.9')
+            except Exception as ex:     # noqa: BLE001 - collected for the assertion
+                errors.append(ex)
+        threads = [threading.Thread(target=run, args=(n,)) for n in range(8)]
+        for th in threads:
+            th.start()
+        for th in threads:
+            th.join(10)
+        self.assertEqual(errors, [])
+        self.assertLessEqual(len(self.listener._known_ips), self.listener.KNOWN_MAX)
+
+
 class TestCheckDataHead(Env):
     """ SECURITY>CORE-45 KANN 2: the first-bytes probe gets the head only, never the body of /login """
 

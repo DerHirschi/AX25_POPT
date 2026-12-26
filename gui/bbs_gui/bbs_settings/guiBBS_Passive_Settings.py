@@ -38,12 +38,26 @@ class BBSPassiveFwdSettings(ttk.Frame):
         ttk.Checkbutton(frame, variable=self._hold_var, text=self._getTabStr('bbs_pf_hold')).pack(side=tk.TOP,
                                                                                                 anchor=tk.W,
                                                                                                 pady=(6, 0))
-        stats = self.passive_stats()
+        self._stats_label = ttk.Label(frame, text=self._getTabStr('bbs_pf_stats').format('-', '-'))
+        self._stats_label.pack(side=tk.TOP, anchor=tk.W, pady=(10, 0))
+        self.load_stats()
+
+    def load_stats(self):
+        """ Wartestelle #8 (R68): the counters over query_async - the tab is built without waiting a round for
+            them; the old way (wait) only without query_async """
+        def done(ok, _error='', value=None):
+            self.show_stats(value if ok and isinstance(value, dict) else {})
+        from gui.bbs_gui.bbs_settings.bbs_link import async_ok
+        if not (async_ok(self._root_win) and ui_access.core_query_async(self._root_win, 'bbs.passive_stats', done)):
+            self.show_stats(self.passive_stats())
+
+    def show_stats(self, stats: dict):
         taken = sum(v for k, v in stats.items() if k.startswith('rx_'))
         dropped = sum(v for k, v in stats.items() if k.startswith('drop_'))
-        ttk.Label(frame, text=self._getTabStr('bbs_pf_stats').format(taken, dropped)).pack(side=tk.TOP,
-                                                                                          anchor=tk.W,
-                                                                                          pady=(10, 0))
+        try:
+            self._stats_label.configure(text=self._getTabStr('bbs_pf_stats').format(taken, dropped))
+        except tk.TclError:             # the window closed before the answer came
+            pass
 
     def passive_stats(self) -> dict:
         """ counters of the passive forward over the facade (bbs.passive_stats, R62b); {} without an answer """

@@ -63,7 +63,12 @@ class PoPTCoreTasker:
         self._rounds        = 0
         self._slowest       = (0.0, '')
         """"""
-        if not gui_app:
+        if gui_app:
+            # the GUI loop runs the rounds in this thread (Tk main thread, the core is built there). Known before
+            # the first round: a GUI query in the start phase ran into its own 0.5 s timeout (GUI-204, N174 R4),
+            # since ui_task() sets it only from the first round on
+            popt_handler.ui_tasker_thread = threading.current_thread()
+        else:
             self._init_PH_tasker()
 
     # ===================================

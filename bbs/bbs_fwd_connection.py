@@ -1663,9 +1663,10 @@ class BBSConnection:
         BBS_LOG.error(self._logTag + f"MSG-Parser> Mail {bid} not stored ({reason}), "
                                      f"raw text kept: {file or 'NOT SAVED'}")
         try:
-            self._bbs.send_sysop_msg(
-                topic=spn('bbs_spn_t_rx_error'),
-                msg=spn('bbs_spn_rx_error', self._dest_bbs_call, bid, reason, file or spn('bbs_spn_not_saved')))
+            # S7 (SECURITY>KOORDINATION-405): at most one PN per partner and hour, the rest counted
+            self._bbs.gated_sysop_msg(
+                self._dest_bbs_call, 'rx_error', spn('bbs_spn_t_rx_error'),
+                spn('bbs_spn_rx_error', self._dest_bbs_call, bid, reason, file or spn('bbs_spn_not_saved')))
         except Exception as ex:
             logger.error(self._logTag + f"MSG-Parser> sysop msg failed: {ex!r}")
 

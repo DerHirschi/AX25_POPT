@@ -244,9 +244,11 @@ class SettingsMain(tk.Toplevel):
     def get_root_gui(self):
         return self._root_win
 
-    def gpio_state(self) -> dict:
+    def gpio_state(self, fresh: bool = False) -> dict:
         """ R56: the running GPIO part as the core reports it (gpio.state: device, levels, alarm pin errors);
-        {} without a core """
+        {} without a core. Kept per main window (core_link.KEPT, R68); fresh: read now (the GPIO tab's update) """
+        if fresh:
+            core_link.fresh(self, 'gpio.state')
         state = core_link.query(self, 'gpio.state')
         return state if isinstance(state, dict) else {}
 

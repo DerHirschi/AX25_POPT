@@ -14,6 +14,9 @@ callback once it is no longer pending. Tk-free, Python >= 3.8.
 S3.4b point 3: stats.providers and stats.describe are kept (gui/guiMain/ui_query_cache.QueryCache) - the model reads
 them on every view change. The event stats_ready makes them invalid and asks again at once over query_async (S3.4c,
 when the hub has an owner to reach the client's collector through); MAX_AGE_S is only the fall-back.
+R68 (DEV-GUI, PRIO 98 rest): with an owner the kept answers live on the main window (shared_kept), one cache for
+every statistics window of that client - a window opened again reads them at once instead of waiting in the Tk
+thread for each provider (stats.describe was the longest wait left in the 200 ms smoke). A new client starts empty.
 
 PRIO 98 (200 ms bar): with an owner, stats.cached goes over query_async too - cached() answers None at once and the
 callback gets the result in a later collector round (a value while a refresh is pending first, the final one when
@@ -128,6 +131,39 @@ def plain_args(kind: str, args: dict) -> dict:
     return out
 
 
+SHARED_ATTR = '_stats_kept'       # on the main window: (client, QueryCache) of stats.providers / stats.describe
+
+
+def shared_kept(owner, clock=time.monotonic):
+    """ the QueryCache of the main window owner for its client (created on the first call); None without a
+    client. A new client closes the old cache: nothing of it is shown """
+    from gui.guiMain import ui_access
+    client = ui_access.client_of(owner)
+    if client is None:
+        return None
+    got = getattr(owner, SHARED_ATTR, None)
+    if got is not None and got[0] is client:
+        return got[1]
+    if got is not None:
+        got[1].close()
+
+    def ask(name, default, **args):
+        value = ui_access.core_query(owner, name, **args)
+        return default if value is None else value
+
+    def ask_async(name, args, done):
+        return ui_access.core_query_async(owner, name, done, **args)
+
+    def cancel(ticket):
+        ui_access.core_query_cancel(owner, ticket)
+    cache = QueryCache(ask, ask_async, cancel, clock=clock)
+    try:
+        setattr(owner, SHARED_ATTR, (client, cache))
+    except (AttributeError, TypeError):
+        pass                    # an owner without attributes: this hub's own cache only
+    return cache
+
+
 class FacadeHub:
     """ hub stand-in for the statistics window (Tk thread only) """
 
@@ -141,8 +177,11 @@ class FacadeHub:
         self._next = 0.0
         self._failed = set()
         self._owner = owner
-        self._kept = QueryCache(self._ask, self._ask_async if owner is not None else None,
-                                self._cancel if owner is not None else None, clock=clock)
+        shared = shared_kept(owner, clock) if owner is not None else None
+        self._shared = shared is not None
+        self._kept = shared if shared is not None else QueryCache(
+            self._ask, self._ask_async if owner is not None else None, self._cancel if owner is not None else None,
+            clock=clock)
         self._flight = {}           # key of _open -> query_async ticket of stats.cached on its way (PRIO 98)
         self._hit = set()           # keys of _open whose first value went to the callbacks already
         self._events = False        # stats_ready seen: the slow fall-back poll
@@ -222,8 +261,10 @@ class FacadeHub:
             self._kept.invalidate('stats.describe', now=False, provider=str(provider))
 
     def close(self):
-        """ the window closes: nothing kept, a late answer is dropped """
-        self._kept.close()
+        """ the window closes: its own cache closed, a late answer is dropped; the main window's shared cache stays
+        for the next statistics window """
+        if not self._shared:
+            self._kept.close()
         for ticket in self._flight.values():
             self._cancel(ticket)
         self._flight.clear()

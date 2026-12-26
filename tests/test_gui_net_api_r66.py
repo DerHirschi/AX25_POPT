@@ -51,6 +51,10 @@ class FakeSec:
     def audit(self, service, action, call='', ip='', **detail):
         self.calls.append(('audit', service, action, call, ip, detail))
 
+    def notice(self, *args, **kwargs):           # R68: login_replaced
+        self.calls.append(('notice', args, kwargs))
+        return 1
+
     def reports(self, kind):
         return [c for c in self.calls if c[0] == 'report' and c[3] == kind]
 
@@ -277,11 +281,12 @@ class TestLogin(Env):
         self.lock.raise_ = True
         self.assertNotEqual(self.login()[0], 200)
 
-    def test_max_gui(self):
+    def test_max_gui(self):     # two calls (one login per call, R68 S4: the same call twice replaces)
         api = self.make_api(max_gui=2)
+        self.acc.users['MD4GUI'] = ['operator', PW, 'h4', False]
         self.ok_login(api=api, conn=C1)
-        self.ok_login(api=api, conn=C2)
-        status, a = self.login(api=api, conn=C3)
+        self.ok_login(api=api, conn=C2, call=VIEW)
+        status, a = self.login(api=api, conn=C3, call='MD4GUI')
         self.assertEqual((status, a['error']), (403, 'Refused'))
 
     def test_second_login_on_a_bound_connection_refused(self):

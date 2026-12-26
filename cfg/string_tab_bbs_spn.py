@@ -30,6 +30,9 @@ SPN = {
     'bbs_spn_t_no_route': (
         'KEIN WEG', 'NO ROUTE', 'GEEN ROUTE', 'PAS DE ROUTE', 'ZÁDNÁ CESTA', 'BRAK TRASY', 'SEM ROTA',
         'NESSUN PERCORSO', 'NO ROUTE', 'NO ROUTE', 'SIN RUTA'),
+    'bbs_spn_t_route_changed': (     # spec 3.16 (R68): a PN goes direct now, once per pair
+        'WEG GEÄNDERT', 'ROUTE CHANGED', 'ROUTE GEWIJZIGD', 'ROUTE MODIFIÉE', 'CESTA ZMENENA', 'TRASA ZMIENIONA',
+        'ROTA ALTERADA', 'PERCORSO CAMBIATO', 'ROUTE CHANGED', 'ROUTE CHANGED', 'RUTA CAMBIADA'),
     'bbs_spn_t_fwd_error': (
         'FORWARD-FEHLER', 'FWD ERROR', 'FORWARDFOUT', 'ERREUR DE FORWARD', 'CHYBA FORWARDU', 'BLAD FORWARDU',
         'ERRO DE FORWARD', 'ERRORE DI FORWARD', 'FWD ERROR', 'FWD ERROR', 'ERROR DE FORWARD'),
@@ -375,6 +378,29 @@ SPN = {
         'Mensagem {0}: nenhuma BBS para o forward - {1}', 'Messaggio {0}: nessuna BBS per il forward - {1}',
         'Письмо {0}: нет BBS для forward - {1}', 'Лист {0}: немає BBS для forward - {1}',
         'Mensaje {0}: ninguna BBS para el forward - {1}'),
+    'bbs_spn_route_changed': (       # {0} BID, {1} new partner, {2} way, {3} old partner, {4} H element, {5} BBS
+        'PN {0} geht jetzt an {1} ({2}), bis R67 über {3} (H-Regel {4}).\r'
+        'So bleibt es bei {3}: BBS-Regel {5} bei {3}, vor {1}.\rDiese Meldung kommt je Paar nur einmal.\r',
+        'PN {0} goes to {1} now ({2}), up to R67 over {3} (H rule {4}).\r'
+        'To keep {3}: BBS rule {5} at {3}, before {1}.\rThis note comes once per pair.\r',
+        'PN {0} gaat nu naar {1} ({2}), tot R67 via {3} (H-regel {4}).\r'
+        'Om {3} te houden: BBS-regel {5} bij {3}, vóór {1}.\rDeze melding komt één keer per paar.\r',
+        "Le PN {0} va maintenant à {1} ({2}), jusqu'à R67 via {3} (règle H {4}).\r"
+        "Pour garder {3} : règle BBS {5} chez {3}, avant {1}.\rCe message n'arrive qu'une fois par paire.\r",
+        'PN {0} jde nyní na {1} ({2}), do R67 přes {3} (pravidlo H {4}).\r'
+        'Pro zachování {3}: pravidlo BBS {5} u {3}, před {1}.\rTato zpráva přijde jen jednou pro každý pár.\r',
+        'PN {0} idzie teraz do {1} ({2}), do R67 przez {3} (reguła H {4}).\r'
+        'Aby zostać przy {3}: reguła BBS {5} u {3}, przed {1}.\rTa wiadomość przychodzi raz na parę.\r',
+        'O PN {0} vai agora para {1} ({2}), até R67 via {3} (regra H {4}).\r'
+        'Para manter {3}: regra BBS {5} em {3}, antes de {1}.\rEsta nota chega uma vez por par.\r',
+        'Il PN {0} va ora a {1} ({2}), fino a R67 tramite {3} (regola H {4}).\r'
+        'Per tenere {3}: regola BBS {5} presso {3}, prima di {1}.\rQuesta nota arriva una volta per coppia.\r',
+        'PN {0} теперь идёт к {1} ({2}), до R67 через {3} (правило H {4}).\r'
+        'Чтобы оставить {3}: правило BBS {5} у {3}, перед {1}.\rЭто сообщение приходит один раз на пару.\r',
+        'PN {0} тепер іде до {1} ({2}), до R67 через {3} (правило H {4}).\r'
+        'Щоб залишити {3}: правило BBS {5} у {3}, перед {1}.\rЦе повідомлення приходить один раз на пару.\r',
+        'El PN {0} va ahora a {1} ({2}), hasta R67 vía {3} (regla H {4}).\r'
+        'Para mantener {3}: regla BBS {5} en {3}, antes de {1}.\rEste aviso llega una vez por par.\r'),
     'bbs_spn_no_route': (
         '*** Keine BBS für den Forward ***\rMail   : {0}\rTyp    : {1}\rBID    : {2}\rAn     : {3}\rBetreff: {4}\r',
         '*** No BBS to FWD ***\rMsg    : {0}\rTyp    : {1}\rBID    : {2}\rTo     : {3}\rSubject: {4}\r',
@@ -503,4 +529,50 @@ SPN = {
         'NON ENREGISTRÉ, voir le journal BBS', 'NEULOŽENO, viz log BBS', 'NIE ZAPISANO, zob. log BBS',
         'NÃO GUARDADO, ver registo BBS', 'NON SALVATO, vedi log BBS', 'НЕ СОХРАНЕНО, см. журнал BBS',
         'НЕ ЗБЕРЕЖЕНО, див. журнал BBS', 'NO GUARDADO, ver registro BBS'),
+    # S7 (SECURITY>KOORDINATION-405, R68): sysop PNs of a partner gated per partner and cause (bbs_sysop_gate)
+    'bbs_spn_t_gate_sum': (
+        'SAMMELMELDUNG {0}', 'SUMMARY {0}', 'SAMENVATTING {0}', 'RÉSUMÉ {0}', 'SOUHRN {0}', 'PODSUMOWANIE {0}',
+        'RESUMO {0}', 'RIEPILOGO {0}', 'SUMMARY {0}', 'SUMMARY {0}', 'RESUMEN {0}'),
+    'bbs_spn_gate_sum': (
+        '{0} weitere Fälle "{2}" von {1} seit {3}, nur gezählt (je Partner und Ursache höchstens eine PN je '
+        'Stunde). Einzelheiten im BBS-Log.\r',
+        '{0} more cases "{2}" from {1} since {3}, only counted (one PN per partner and cause and hour at most). '
+        'Details in the BBS log.\r',
+        '{0} gevallen meer "{2}" van {1} sinds {3}, alleen geteld (per partner en oorzaak hoogstens één PN per '
+        'uur). Details in het BBS-log.\r',
+        '{0} cas de plus « {2} » de {1} depuis {3}, seulement comptés (au plus un PN par partenaire, cause et '
+        'heure). Détails dans le journal BBS.\r',
+        'Dalších {0} případů "{2}" od {1} od {3}, jen započteno (nejvýše jedna PN za hodinu na partnera a '
+        'příčinu). Podrobnosti v logu BBS.\r',
+        'Kolejne {0} przypadków "{2}" od {1} od {3}, tylko policzone (najwyżej jedna PN na godzinę na partnera '
+        'i przyczynę). Szczegóły w logu BBS.\r',
+        'Mais {0} casos "{2}" de {1} desde {3}, apenas contados (no máximo uma PN por parceiro, causa e hora). '
+        'Detalhes no registo BBS.\r',
+        'Altri {0} casi "{2}" da {1} dalle {3}, solo contati (al massimo una PN per partner, causa e ora). '
+        'Dettagli nel log BBS.\r',
+        'Ещё {0} случаев "{2}" от {1} с {3}, только подсчитаны (не более одного PN в час на партнёра и '
+        'причину). Подробности в журнале BBS.\r',
+        'Ще {0} випадків "{2}" від {1} з {3}, лише пораховано (не більше одного PN на годину на партнера й '
+        'причину). Подробиці в журналі BBS.\r',
+        '{0} casos más "{2}" de {1} desde {3}, solo contados (como mucho un PN por socio, causa y hora). '
+        'Detalles en el registro BBS.\r'),
+    'bbs_spn_gate_more': (
+        '\r({0} Fälle davor nur gezählt, Einzelheiten im BBS-Log)\r',
+        '\r({0} cases before only counted, details in the BBS log)\r',
+        '\r({0} gevallen hiervoor alleen geteld, details in het BBS-log)\r',
+        '\r({0} cas précédents seulement comptés, détails dans le journal BBS)\r',
+        '\r({0} předchozích případů jen započteno, podrobnosti v logu BBS)\r',
+        '\r({0} wcześniejszych przypadków tylko policzono, szczegóły w logu BBS)\r',
+        '\r({0} casos anteriores apenas contados, detalhes no registo BBS)\r',
+        '\r({0} casi precedenti solo contati, dettagli nel log BBS)\r',
+        '\r({0} предыдущих случаев только подсчитаны, подробности в журнале BBS)\r',
+        '\r({0} попередніх випадків лише пораховано, подробиці в журналі BBS)\r',
+        '\r({0} casos anteriores solo contados, detalles en el registro BBS)\r'),
+    'bbs_spn_gate_c_no_route': (
+        'PN ohne Weg', 'PN without a way', 'PN zonder route', 'PN sans route', 'PN bez cesty', 'PN bez trasy',
+        'PN sem rota', 'PN senza percorso', 'PN без маршрута', 'PN без маршруту', 'PN sin ruta'),
+    'bbs_spn_gate_c_rx_error': (
+        'Mail nicht gespeichert', 'mail not stored', 'mail niet opgeslagen', 'mail non enregistré',
+        'zpráva neuložena', 'wiadomość niezapisana', 'mail não guardado', 'mail non salvato', 'письмо не сохранено',
+        'лист не збережено', 'mail no guardado'),
 }

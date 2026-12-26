@@ -73,6 +73,11 @@ ENTRIES = [
        'For QSO, monitor and input. Empty = automatically a Unicode capable monospace font (DejaVu Sans Mono, '
        'Noto Sans Mono, Consolas, Courier: the first one there). Else the name of a font family.'),
       'str', max_len=64, owner=_OWNER),
+    _bool('gui_cfg_ask_quit', 'gui', ('Beim Beenden nachfragen', 'Ask before quitting'),
+          ('Vor dem Beenden von PoPT (Fenster schließen, Menü Beenden, Tastenkürzel) eine Ja/Nein-Abfrage, mit der '
+           'Zahl der aktiven Verbindungen. Ein Stopp-Signal (Dienst, Herunterfahren) fragt nie. Ab Werk an.',
+           'Before PoPT quits (closing the window, menu Quit, shortcut) a yes/no question, with the number of '
+           'active connections. A stop signal (service, shutdown) never asks. Default on.')),
     _bool('gui_parm_ax25_details', 'gui', ('Protokoll-Details in der Statusleiste', 'Protocol details in the status bar'),
           ('Obere Statusleiste mit Pfeil ▸ und aufklappbaren Protokoll-Details. Aus: die Leiste wie bisher. '
            'Ab Werk an.',

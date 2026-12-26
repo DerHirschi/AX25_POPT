@@ -13,8 +13,8 @@ Para PRP admin, a estação que chama precisa na estação de destino:
   SYS, guardada só como hash; sem GUI:
   PoPT.py --set-password <call> --for prp).
 Do seu lado, o PoPT faz login com a senha PRP na entrada da estação de
-destino, senão com a sua "Palavra passe do sistema". Este recurso está
-obsoleto (aviso no log) e desaparece em breve: defina lá a senha PRP.
+destino. A sua "Palavra passe do sistema" já não conta para isso: sem
+senha PRP não há login (aviso no log, --for prp).
 PRP por UI (sem ligação): Configurações › PRP, separador "PRP por UI".
 Desligado por omissão. A chave de cada par de estações é introduzida à mão,
 igual nas duas estações, e nunca é enviada. Cabeçalho e conteúdo ficam

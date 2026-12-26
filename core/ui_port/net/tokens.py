@@ -75,16 +75,24 @@ class TokenStore:
         self._logins = {}                   # token hash -> Login
 
     # ------------------------------------------------------------------ new
-    def free(self) -> bool:
+    def _others(self, call) -> list:
+        """ lock held: the logins of other calls (one login per call, SECURITY>KOORDINATION-405 S4) """
+        return [login for login in self._logins.values() if login.call != call]
+
+    def free(self, call=None) -> bool:
+        """ a place for a new login of call (its own old login does not count: the new one replaces it) """
         with self._lock:
-            return len(self._logins) < self.max_gui
+            return len(self._others(call)) < self.max_gui
 
     def new(self, call, role, session, conn_key, ip, fingerprint=None, lock_gen=0):
-        """ -> (login, token, ticket); Refused when max_gui logins are there """
+        """ -> (login, token, ticket); an old login of the same call ends ('replaced'); Refused when max_gui
+        logins of other calls are there """
         token = secrets.token_urlsafe(32)
         with self._lock:
-            if len(self._logins) >= self.max_gui:
+            if len(self._others(call)) >= self.max_gui:
                 raise Refused('too many remote GUIs logged in')
+            for old in [lg for lg in self._logins.values() if lg.call == call]:
+                self._end(old, 'replaced')
             login = Login(_hash(token), call, role, session, conn_key, ip, fingerprint, lock_gen, self.clock())
             self._logins[login.token_hash] = login
             ticket = self._new_ticket(login)

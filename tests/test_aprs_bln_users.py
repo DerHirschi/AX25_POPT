@@ -2,6 +2,7 @@ import cli  # noqa: F401
 """N128 user bulletin lines (ax25aprs/aprs_bln_users.py, DEV-Rechte): who may send (6.3) and the limits (6.4),
 each with a counter-check."""
 import unittest
+from unittest import mock
 
 from ax25aprs import aprs_bln_users as u
 from ax25aprs.aprs_bln_tx import BlnError
@@ -142,6 +143,64 @@ class TestStopDelete(unittest.TestCase):
         st = u.clean_state({'lines': [{'call': 'MD2ABC'}, 'x'], 'counters': {'MD2ABC': 'x'}})
         self.assertEqual(st, u.new_state())
 
+
+class TestStateBounded(unittest.TestCase):
+    """ S8 (SECURITY>KOORDINATION-405): changing calls (ABTX 1 x, then ABTX STOP 1) must not grow the state """
+
+    def test_stopped_lines_bounded(self):
+        st = u.new_state()
+        for n in range(u.STOPPED_MAX + 30):
+            call = 'MD%dA%s' % (n % 10, chr(65 + n // 10 % 26) + chr(65 + n // 260))
+            start(st, call=call, now=T0 + n)
+            u.stop(st, call, '3', '', T0 + n + 1)
+        u.sweep(st, T0 + 200)
+        self.assertEqual(len(st['lines']), u.STOPPED_MAX)
+        self.assertEqual(min(ln['stopped_at'] for ln in st['lines']), T0 + 30 + 1)      # the oldest went first
+
+    def test_active_lines_not_dropped_by_the_bound(self):
+        st = u.new_state()
+        start(st, call='MD2ACT')
+        for n in range(u.STOPPED_MAX + 5):
+            st['lines'].append({'call': 'MD3S%02d' % n, 'id': '3', 'group': '', 'text': 'x', 'ports': [1],
+                                'via': '', 'started': T0, 'duration_min': 240, 'interval_min': 30,
+                                'active': False, 'stopped_at': T0 + n, 'changes': 0})
+        u.sweep(st, T0 + 100)
+        self.assertEqual(len(u.active_lines(st)), 1)
+        self.assertEqual(len(st['lines']), u.STOPPED_MAX + 1)
+
+    def test_old_day_counters_dropped(self):
+        st = u.new_state()
+        for n in range(20):
+            call = 'MD%dCNT' % (n % 10) if n < 10 else 'MD%dCNX' % (n % 10)
+            start(st, call=call, now=T0 + n)
+            u.stop(st, call, '3', '', T0 + n)
+        self.assertEqual(len(st['counters']), 20)
+        u.sweep(st, T0 + DAY)
+        self.assertEqual(st['counters'], {})
+        start(st, call='MD4NEW', now=T0 + DAY + 1)
+        self.assertEqual(list(st['counters']), ['MD4NEW'])
+
+    def test_today_counter_kept(self):
+        st = u.new_state()
+        for n in range(u.USER_STARTS_PER_DAY):
+            start(st, token=(str(n), ''), now=T0 + n)
+            u.stop(st, 'MD2ABC', str(n), '', T0 + n)
+        u.sweep(st, T0 + 60)
+        self.assertRaises(BlnError, start, st, token=('9', ''), now=T0 + 61)    # the day limit still holds
+
+
+    def test_day_counters_full_refuses_a_new_call(self):
+        """ S8 KANN (SECURITY>KOORDINATION-413): full counters refuse a new call, they never push one out """
+        st = u.new_state()
+        with mock.patch.object(u, 'COUNTERS_MAX', 3):
+            for call in ('MD1AAA', 'MD2AAA', 'MD3AAA'):
+                start(st, call=call)
+                u.stop(st, call, '3', '', T0)
+            self.assertRaises(BlnError, start, st, call='MD4AAA', now=T0 + 1)
+            self.assertEqual(sorted(st['counters']), ['MD1AAA', 'MD2AAA', 'MD3AAA'])
+            start(st, call='MD1AAA', now=T0 + 2)                          # a known call may go on
+            u.sweep(st, T0 + DAY)                                          # next day: room again
+            start(st, call='MD4AAA', now=T0 + DAY + 1)
 
 if __name__ == '__main__':
     unittest.main()

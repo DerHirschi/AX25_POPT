@@ -49,7 +49,7 @@ from gui.plots.guiLiveConnPath import LiveConnPath
 from gui.guiMain.frames.ax25_details import DETAILS_ENABLED_KEY
 from gui.xft_emoji_guard import apply as xft_guard
 from gui.guiMain.core_boot import CoreBoot
-from gui.guiMain.ui_access import busy_channels, channel_row, channel_state, core_call, core_call_then, core_query, \
+from gui.guiMain.ui_access import busy_channels, channel_snap, channel_state, core_call, core_call_then, core_query, \
     gui_cfg_set, mirror_of
 
 
@@ -139,7 +139,7 @@ class PoPT_GUI_Main(GuiAlarmMixin):
                 self.main_win.iconphoto(False, icon)
             except Exception as ex:
                 logger.warning(self._logTag + f"Couldn't load popt.png: {ex}")
-        self.main_win.protocol("WM_DELETE_WINDOW", self._destroy_win)
+        self.main_win.protocol("WM_DELETE_WINDOW", self.quit_popt)    # R68: asks first (quit_ask)
         ######################################
         ######################################
         # S2 (GUI-177 B6): the live core only in core_boot - start, tasker drive, UI event bus, end
@@ -147,6 +147,10 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         # Fern-GUI S2 (Auftrag 3): queries and commands only over the UiClient, config through the mirror - first,
         # the window's build already sends commands (RX echo)
         self.ui_client, self.cfg_mirror = self._make_ui_client()
+        # R68 (WARTESTELLEN_R67 #6): the frames read snapshots while they are built, before the collector below -
+        # their versions in one round trip too; handed over (detached) once the collector has its own
+        from gui.guiMain.ui_snap_versions import SnapVersions
+        self.snap_versions_early = SnapVersions()
         from gui.settings.cfg_write import register_main
         register_main(self)     # R67: a settings window without a way to it no longer writes core areas locally
         self._getTabStr    = lambda str_k: get_strTab(str_k, POPT_CFG.get_guiCFG_language())
@@ -388,6 +392,8 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         # S1 U8 (R51): the window collects the core's UI events itself, in the Tk thread (subscribed before
         # set_gui, so nothing published in between is lost); the core keeps this subscription (save_all, close)
         self.ui_collector = self._make_ui_collector()
+        early, self.snap_versions_early = self.snap_versions_early, None
+        early.detach()                  # R68 (#6): the collector's versions from here on (one subscription)
         self.ui_event_sub = self.ui_collector.sub if self.ui_collector is not None else None
         # S2 (order 3): QSO and monitor as streams of the UI client, read on the collector's qso_new / mon_new
         from gui.guiMain.ui_streams_tk import StreamReader
@@ -423,6 +429,11 @@ class PoPT_GUI_Main(GuiAlarmMixin):
                                    POPT_CFG.get_guiCFG_language())
 
     def quit_popt(self):
+        """ the window's X, the menu Quit and its shortcuts: asks first (R68, gui/guiMain/quit_ask.py); the stop
+        signal (check_stop_request) closes without asking """
+        from gui.guiMain.quit_ask import confirm_quit
+        if not confirm_quit(self):
+            return
         self._destroy_win()
 
     def check_stop_request(self) -> bool:
@@ -839,9 +850,10 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         return done
 
     def _kanal_switch_sprech_th(self):
-        """ R63 S2: the texts go to the core as sound.speak (sound_access) """
+        """ R63 S2: the texts go to the core as sound.speak (sound_access). R68 (WARTESTELLEN_R67 #14): the row of
+        the snapshot 'channels' (calls), no query per channel switch """
         ch_vars = self.get_ch_var(ch_index=self.channel_index)
-        row = channel_row(self, self.channel_index)
+        row = channel_snap(self, self.channel_index)
         if row is not None:
             if ch_vars.t2speech \
                     and ch_vars.t2speech_buf:
@@ -1132,7 +1144,7 @@ class PoPT_GUI_Main(GuiAlarmMixin):
 
     def apply_module_views(self):
         """ N131 M1: side pages and alarm icons of hidden modules (also at start; 'all' hides nothing). The alarm
-        icons follow once AlarmFrame offers show_module_icons (after DEV-GUI S3.4b); until then they all stay. """
+        icons follow through AlarmFrame.show_module_icons (N131 M4 a). """
         from gui import gui_modules
         cfg = self._guiUtils.modules_cfg()
         for side in (getattr(self, 'tabbed_sideFrame', None), getattr(self, 'tabbed_sideFrame2', None)):
@@ -1143,6 +1155,11 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         fnc = getattr(alarms, 'show_module_icons', None)
         if callable(fnc):
             fnc(gui_modules.off_keys('alarm', cfg))
+        # N131 M4 e: the switches of the side tab Global (both side frames)
+        for side in (getattr(self, 'tabbed_sideFrame', None), getattr(self, 'tabbed_sideFrame2', None)):
+            fnc = getattr(getattr(side, '_global', None), 'set_module_switches_off', None)
+            if callable(fnc):
+                fnc(gui_modules.off_keys('global', cfg))
 
     def apply_status_bars(self):
         """ GUI-79: show/hide the channel status bars (quick settings 'Global'), at once, for all channels.
@@ -1190,7 +1207,7 @@ class PoPT_GUI_Main(GuiAlarmMixin):
     #######################################################################
     # DISCO
     def disco_conn(self):
-        if channel_row(self, self.channel_index) is not None:          # no connection: nothing, as before
+        if channel_snap(self, self.channel_index) is not None:          # no connection: nothing, as before
             core_call(self, 'chan.disconnect', ch_id=int(self.channel_index))
 
     def disco_all(self):
@@ -1246,7 +1263,7 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         self._GuiTasker.add_tasker_q(self.conn_btn_update_task)
 
     def conn_btn_update_task(self):
-        if channel_row(self, self.channel_index) is not None:
+        if channel_snap(self, self.channel_index) is not None:
             if self._conn_btn.cget('bg') != "red":
                 self._conn_btn.configure(bg="red", text="Disconnect", command=self.disco_conn)
         elif self._conn_btn.cget('bg') != "green":

@@ -634,6 +634,27 @@ def _keep_local_paths(key, old, new, paths, kept, new_entry_quiet=False):
             new_node[leaf] = copy.deepcopy(before)
 
 
+def _web_gui_unknown_dropped(old, new, kept):
+    """ web.gui keys the factory area does not know (SECURITY>KOORDINATION-408): a foreign file brings none - a
+    local one stays as it is, also when the file lacks it, like every known key (IMPORT_LOCAL_PATHS). kept gets
+    each key the file changes. """
+    area = new.get(WEB_GUI_AREA) if isinstance(new, dict) else None
+    if not isinstance(area, dict):
+        return
+    old_area = old.get(WEB_GUI_AREA) if isinstance(old, dict) and isinstance(old.get(WEB_GUI_AREA), dict) else {}
+    known = getNew_web_area_cfg(WEB_GUI_AREA)
+    for key in [k for k in area if k not in known]:
+        before = old_area.get(key, _MISSING)
+        if not _same_value(area[key], before):
+            kept.append(f'web.{WEB_GUI_AREA}.{key}')
+        if before is _MISSING:
+            area.pop(key)
+        else:
+            area[key] = copy.deepcopy(before)
+    for key in [k for k in old_area if k not in known and k not in area]:
+        area[key] = copy.deepcopy(old_area[key])        # only here, the file lacks it: put back (SECURITY>PLAN-WIZARD-4)
+
+
 def _weaker_modes(key, old, new, rules_path, order, normalizer, weaker):
     """ weaker gets 'key.rules.<id>[.per_service.<service>].mode: local -> file' for each effective mode the
     file makes weaker (SECURITY>CONFIG-4: services of both sides, after the normalizer) """
@@ -1570,6 +1591,8 @@ def _build_section(cfg, name, payload, mode, stripped_paths, kept=None, weaker=N
     for key, paths in (() if local else IMPORT_LOCAL_PATHS.items()):
         if key in new and key in payload:
             _keep_local_paths(key, old.get(key), new[key], paths, kept if kept is not None else [])
+    if not local and 'web' in new and 'web' in payload:
+        _web_gui_unknown_dropped(old.get('web'), new['web'], kept if kept is not None else [])
     for key, (rules_path, order, normalizer) in IMPORT_WEAKER_MODES.items():
         if key in new and key in payload:
             _weaker_modes(key, old.get(key), new[key], rules_path, order, normalizer,

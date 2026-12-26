@@ -32,7 +32,7 @@ class APRSMsgSideView(ttk.Frame):
         super().__init__(parent)
         self._gui_root = gui_root
         self._tr = tr
-        self._marks = CoreReadMarks(self) if marks is None else marks     # the core's (aprs.read_marks)
+        self._marks = CoreReadMarks(self, on_new=self._came) if marks is None else marks     # aprs.read_marks
         self._rows = {}
         self._key = None
         self._new = 0
@@ -77,7 +77,7 @@ class APRSMsgSideView(ttk.Frame):
     # ------------------------------------------------------------------ data
     def _messages(self) -> list:
         # query aprs.msg_pool (Fern-GUI S2 order 5); no APRS core / no answer (early start, closing): empty list
-        pool = aprs_ui.unpacked(aprs_ui.query(self, 'aprs.msg_pool')) or {}
+        pool = aprs_ui.unpacked(aprs_ui.kept(self, 'aprs.msg_pool', None, self._came)) or {}     # R68: no waiting
         return list(pool.get('message') or [])
 
     def _own_calls(self):
@@ -106,6 +106,14 @@ class APRSMsgSideView(ttk.Frame):
     def refresh(self):
         self._key = None
         self.tasker()
+
+    def _came(self):
+        """ R68: messages or read marks came from the core (asked without waiting): redraw on a change """
+        try:
+            if self.winfo_exists():
+                self.tasker()
+        except tk.TclError:
+            pass                        # the window closed meanwhile
 
     def _fill(self, rows):
         sel = self._selected()

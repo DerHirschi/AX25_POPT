@@ -49,6 +49,7 @@ def box(fwd_cfg=None, learned=None, pms=None):
     b._db.bbs_get_fwdPaths_mostCurrent.return_value = []
     b._db.bbs_get_fwdPaths_lowHop.return_value = []
     b.send_sysop_msg = mock.Mock()
+    b._save_route_notes = mock.Mock()   # 3.16 notes stay in _pms_cfg: no write of data/popt_cfg.popt (R68)
     b.get_userDB = mock.Mock(return_value=UDB(learned))
     return b
 

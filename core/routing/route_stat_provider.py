@@ -43,7 +43,15 @@ NEIGHBOUR_DEFS = (('nbr', 'ra_lb_c_nbr', 'text', 'Neighbour'), ('port', 'ra_c_po
                   ('ups', 'ra_lb_c_ups', 'count', 'Ups'), ('downs', 'ra_lb_c_downs', 'count', 'Downs'),
                   ('flaps', 'ra_lb_c_flaps', 'count', 'Flaps'), ('echo', 'ra_lb_c_echo', 'count', 'Echo'),
                   ('pingpong', 'ra_lb_c_pingpong', 'count', 'Ping-pong'), ('p11', 'ra_lb_c_p11', 'count', 'P11'),
-                  ('last', 'ra_c_last', 'time', 'Last'), ('peak_h', 'ra_lb_c_flaps', 'count', 'Flaps/h max'))
+                  ('last', 'ra_c_last', 'time', 'Last'), ('peak_h', 'ra_lb_c_flaps', 'count', 'Flaps/h max'),
+                  # PRIO 96 9.3 (ROUTING_STABILITAET.md): stability counters, '-' (None) for hours without a record
+                  ('tnn64', 'ra_lb_c_tnn64', 'count', 'TNN64'), ('p3', 'ra_lb_c_p3', 'count', 'P3'),
+                  ('p4', 'ra_lb_c_p4', 'count', 'P4'), ('p5', 'ra_lb_c_p5', 'count', 'P5'),
+                  ('out_refused', 'ra_lb_c_out_refused', 'count', 'Refused'),
+                  ('flood', 'ra_lb_c_flood', 'count', 'Flood'),
+                  ('hold_unreach', 'ra_lb_c_hold_unreach', 'count', 'Held'),
+                  ('hold_s', 'ra_lb_c_hold_s', 'count', 'Held s'),
+                  ('demoted_h', 'ra_lb_c_demoted_h', 'count', 'Demoted h'))
 assert tuple(d[0] for d in NEIGHBOUR_DEFS) == NEIGHBOUR_COLUMNS
 
 
@@ -346,6 +354,7 @@ class NetRomRoutesProvider(RouteProvider):
                 if ' port ' in text:
                     port_seen[link] = text.split(' port ', 1)[1].split(' ', 1)[0].rstrip(':')
         pingpong = self.pingpong_counts(events)
+        stab = self._stab_sums(records)
         rows = []
         for call in sorted(set(sums) | set(peers) | set(pingpong)):
             total = sums.get(call) or dict.fromkeys(NEIGHBOUR_KINDS + ('echo',), 0)
@@ -357,8 +366,38 @@ class NetRomRoutesProvider(RouteProvider):
                     port_id = None
             rows.append([call, self._port_name(port_id), total['l_try'], failed.get(call, 0), total['l_up'],
                          total['l_down'], total['l_flap'], total['echo'], pingpong.get(call, 0), None,
-                         last.get(call) or None, peak.get(call, 0)])
+                         last.get(call) or None, peak.get(call, 0)] + stab(call, port_id))
         return rows
+
+    def _stab_sums(self, records):
+        """ PRIO 96 9.3: fn(call, port_id) -> the STAB_COLUMNS values summed over the hours with a stability
+        record; all None ('-') when no hour of the range has one (before R68, mode off) """
+        from core.statistics.route_findings import STAB_COLUMNS
+        rows = [rec.get('stability') for rec in records]
+        rows = [r for r in rows if isinstance(r, dict) and r]
+        live = getattr(self._engine(), 'stability', None)
+        if live is not None and records:
+            try:
+                cur = live.record_for(int(records[-1].get('t', 0) // HOUR))
+                if cur and not isinstance(records[-1].get('stability'), dict):
+                    rows.append(cur)        # the running hour
+            except Exception:  # noqa: BLE001  stability: counting never acts, send checks fail closed
+                pass
+        if not rows:
+            return lambda call, port_id: [None] * len(STAB_COLUMNS)
+        sums = {}
+        for rec in rows:
+            for key, row in (rec.get('nbr') or {}).items():
+                c, _sep, p = str(key).rpartition('|')
+                total = sums.setdefault(c, {})
+                for col in STAB_COLUMNS:
+                    src = 'demoted' if col == 'demoted_h' else col
+                    total[col] = total.get(col, 0) + int((row or {}).get(src, 0) or 0)
+
+        def values(call, port_id):
+            total = sums.get(call, {})
+            return [total.get(col, 0) for col in STAB_COLUMNS]
+        return values
 
     def kpis(self, start, end):
         if self._engine() is None:

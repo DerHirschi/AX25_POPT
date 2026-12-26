@@ -127,6 +127,13 @@ class UptimeJournal:
         return max(0.0, now - prev[1])
 
     # ------------------------------------------------------------ report
+    def since(self) -> str:
+        """ the day the journal begins ('YYYY-MM-DD'), '' without any run: the report says why a month has no data """
+        with self._lock:
+            self._ensure()
+            first = min((r[0] for r in self._runs), default=None)
+        return '' if first is None else datetime.fromtimestamp(first).strftime('%Y-%m-%d')
+
     def uptime(self, start: float, end: float, now: float = None):
         """ {'pct', 'down_s', 'complete', 'since' (day only)} for [start, end) up to now, or None without any data.
             complete is False when the journal began after start (first month with the journal). """

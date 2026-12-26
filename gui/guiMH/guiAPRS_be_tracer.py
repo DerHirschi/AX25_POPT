@@ -240,7 +240,7 @@ class BeaconTracer(ttk.Frame):
     def _format_tree_data(self):
         """ query aprs.tracer_rows (last traced first; an alarm is shown once) """
         self._tree_data = []
-        for row in aprs_ui.query(self, 'aprs.tracer_rows') or []:
+        for row in aprs_ui.kept(self, 'aprs.tracer_rows', None, self._rows_came) or []:   # R68: no waiting
             rx_time = row.get('rx_time') or ''
             if rx_time:
                 rx_time = datetime.fromtimestamp(rx_time).strftime('%d.%m.%y %H:%M:%S')
@@ -254,12 +254,40 @@ class BeaconTracer(ttk.Frame):
                 row.get('distance', 0),
             ), bool(row.get('alarm', False))))
 
-    def _port_calls(self, port_id) -> list:
-        """ the own station calls on a port (query port_calls) """
+    def _rows_came(self):
+        """ R68: new tracer rows from the core (asked without waiting) """
         try:
-            return list(aprs_ui.query(self, 'port_calls', port_id=int(port_id)) or [])
+            if self.winfo_exists():
+                self.refresh()
+        except tk.TclError:
+            pass                        # the window closed meanwhile
+
+    def _port_calls(self, port_id, on_new=True, choose=False) -> list:
+        """ the own station calls on a port (query port_calls; R68: the last answer, no waiting) """
+        try:
+            port_id = int(port_id)
         except (TypeError, ValueError):
             return []
+        redraw = None
+        if on_new:                  # one callback per port and kind (review N3: a new lambda each read piles up)
+            redraw = self.__dict__.setdefault('_redraw_of_port', {}).setdefault(
+                (port_id, choose), lambda: self._new_port_calls(port_id, choose))
+        return list(aprs_ui.kept(self, 'port_calls', None, redraw, port_id=port_id) or [])
+
+    def _new_port_calls(self, port_id, choose=False):
+        """ R68: the calls of the port came (asked without waiting): the station list follows; after a port
+        change (choose) its first call is taken and saved, as when the answer came at once """
+        opt = getattr(self, '_be_stat_opt', None)
+        try:
+            if opt is None or not opt.winfo_exists():
+                return
+            vals = self._port_calls(port_id, on_new=False)
+            opt.configure(values=vals)
+            if choose and vals and str(self._be_port_var.get()) == str(port_id):
+                self._be_stat_var.set(vals[0])
+                self._save_vars()
+        except tk.TclError:
+            pass                        # the window closed meanwhile
 
     def _save_btn(self):
         self._save_vars()
@@ -305,7 +333,7 @@ class BeaconTracer(ttk.Frame):
         except ValueError:
             pass
         else:
-            vals = self._port_calls(port_id)
+            vals = self._port_calls(port_id, choose=True)
             if vals:
                 self._be_stat_var.set(vals[0])
             self._be_stat_opt.configure(values=vals)

@@ -159,17 +159,46 @@ def convert_str_to_datetime(date_str, date_format=SQL_TIME_FORMAT):
         return 0
 
 
+NO_DURATION = "--:--:--"
+# str(timedelta): '2:03:04', '2:03:04.500000', '1 day, 2:03:04', '3 days, 0:00:01'
+_DELTA_STR = re.compile(r'^\s*(?:(\d+)\s+days?,\s*)?(\d+):(\d{1,2}):(\d{1,2}(?:\.\d+)?)\s*$')
+
+
+def _delta_seconds(delta):
+    """ the seconds of a duration, None if it is none or not readable """
+    if isinstance(delta, timedelta):
+        return delta.total_seconds()
+    if isinstance(delta, bool):
+        return None
+    if isinstance(delta, (int, float)):
+        return float(delta)
+    if isinstance(delta, str):
+        match = _DELTA_STR.match(delta)
+        if match:
+            days, hours, minutes, seconds = match.groups()
+            return int(days or 0) * 86400 + int(hours) * 3600 + int(minutes) * 60 + float(seconds)
+        try:
+            return float(delta)
+        except ValueError:
+            return None
+    return None
+
+
 def conv_timestamp_delta(delta):
-    if delta:
-        timestamp = str(delta)
-        timestamp = timestamp.split(':')
-        if len(timestamp) > 3:
-            days, hours, minutes, seconds = timestamp
-            hours += days * 24
-        else:
-            hours, minutes, seconds = timestamp
-        return f"{hours.zfill(2)}:{minutes.zfill(2)}:{str(round(float(seconds))).zfill(2)}"
-    return "--:--:--"
+    """ 'HH:MM:SS' of a duration, the days in the hours ('26:03:04'). delta: a timedelta, seconds (int / float:
+        the MH facade sends the conn history's duration so since 40c11be0f) or a text as str(timedelta) gives it
+        ('2:03:04', '1 day, 2:03:04.5') or seconds as text (old stored entries). NO_DURATION for None, 0 / ''
+        (no duration yet), a negative or unreadable value - it never raises (live 2.127.84: one entry of the
+        history kept the MH window from opening) """
+    try:
+        seconds = _delta_seconds(delta) if delta else None
+    except OverflowError:       # an int (or a day count) beyond float: a damaged entry, no duration (TW R68)
+        seconds = None
+    if seconds is None or seconds < 0 or seconds != seconds or seconds == float('inf'):
+        return NO_DURATION
+    hours, rest = divmod(int(round(seconds)), 3600)
+    minutes, seconds = divmod(rest, 60)
+    return f"{hours:02d}:{minutes:02d}:{seconds:02d}"
 
 
 def get_time_delta(dateti: datetime.now()):

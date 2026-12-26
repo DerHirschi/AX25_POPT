@@ -79,11 +79,11 @@ class TestRenderHeard(unittest.TestCase):
         self.assertIn('  Stationen gehoert keine Daten', lines)
         self.assertFalse(any('gehoert' in ln and ln.rstrip().endswith(' 0') for ln in lines))
 
-    def test_nothing_known_one_no_data_line(self):
+    def test_nothing_known_heard_line_too(self):
+        """ R68 (KOORDINATION, user): the heard line is never left out - before, it was when connects had no data """
         lines = self._lines(conn=None, heard=None)
         idx = lines.index('CONNECTS (Funkports)')
-        self.assertEqual(lines[idx + 2], '  keine Daten')
-        self.assertFalse(any('gehoert' in ln for ln in lines))
+        self.assertEqual(lines[idx + 2:idx + 4], ['  keine Daten', '  Stationen gehoert keine Daten'])
 
     def test_languages(self):
         self.assertIn('  Stations heard          57', self._lines('EN', heard=57))

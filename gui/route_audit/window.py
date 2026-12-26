@@ -26,13 +26,13 @@ from core.statistics.route_const import ROUTE_COLUMNS
 from core.statistics.types import Kpi, Table
 from gui.guiMain.ui_access import core_call_result, core_call_then
 from gui.bbs_gui.bbs_settings.settings_draft import can_take, open_bbs_settings_draft
-from gui.gui_classes.guiCL_tooltip import Tooltip
+from gui.gui_classes.guiCL_tooltip import CellTip, Tooltip
 from gui.guiToplevelBase import PoPTToplevel
 from gui.plots.statistic.panels import KpiTiles
 from gui.plots.statistic.window import get_facade_hub
-from gui.route_audit.model import (OVERVIEW, PERIODS, ROUTES_TAB, SUGGESTIONS, RouteAuditModel,
-                                   export_neighbour_rows, export_rows, hops_states, neighbour_view, path_text,
-                                   route_hops)
+from gui.route_audit.model import (NEIGHBOUR_EXPORT, OVERVIEW, PERIODS, ROUTES_TAB, STAB_VIEW, SUGGESTIONS,
+                                   RouteAuditModel, export_neighbour_rows, export_rows, hops_states, neighbour_view,
+                                   path_text, route_hops, stab_cell, stab_tip)
 from gui.routing.common import SortableTree, palette
 
 POLL_MS = 100
@@ -52,7 +52,11 @@ NBR_COLS = (('nbr', 'ra_lb_c_nbr', 90, tk.W), ('finding', 'ra_lb_c_finding', 150
             ('ups', 'ra_lb_c_ups', 45, tk.E), ('downs', 'ra_lb_c_downs', 45, tk.E),
             ('flaps', 'ra_lb_c_flaps', 50, tk.E), ('echo', 'ra_lb_c_echo', 55, tk.E),
             ('pingpong', 'ra_lb_c_pingpong', 70, tk.E), ('p11', 'ra_lb_c_p11', 45, tk.E),
+            # PRIO 96 9.3: stability, four columns (model.STAB_VIEW), the single values in the cell tooltip
+            ('susp', 'ra_lb_c_susp', 55, tk.E), ('ref_flood', 'ra_lb_c_ref_flood', 75, tk.E),
+            ('held', 'ra_lb_c_held_ns', 70, tk.E), ('demoted_h', 'ra_lb_c_demoted_h', 55, tk.E),
             ('last', 'ra_c_last', 115, tk.W))
+STAB_COLS = frozenset(c for c, _keys in STAB_VIEW)
 FINDING_TAG = {'dead': 'down', 'dead_maybe': 'wait', 'flap': 'wait', 'echo': 'wait'}
 RISK_TAG = {'high': 'down', 'medium': 'wait', 'low': ''}
 # state keys of the BBS route tables (core/statistics/bbs_routes_provider) -> palette tags
@@ -349,6 +353,8 @@ class RouteAuditWindow(PoPTToplevel):
         self._other = SortableTree(self._other_box, cols or [('value', '', 200)], height=14, translate=False)
         self._other.pack(fill=tk.BOTH, expand=True, pady=(4, 0))
         self._other.row_menu([('copy_rows', 'rm_copy_rows')])
+        if table_id == rf.NEIGHBOUR_TABLE:          # PRIO 96 9.3: the single values behind 'Susp.'
+            self._other_tip = CellTip(self._other.tree, self._nbr_tip)
         self._other_id = table_id
 
     # ================================================================ data
@@ -638,6 +644,13 @@ class RouteAuditWindow(PoPTToplevel):
         if not core_call_then(self, name, done, id=sug.id, **args):
             done(False, 'no connection to the core')
 
+    def _nbr_tip(self, iid: str, column: str) -> str:
+        try:
+            row = self._other_rows[int(iid)][0]
+        except (ValueError, IndexError, TypeError):
+            return ''
+        return stab_tip(row, column, self._getTabStr)
+
     def _show_other(self):
         m = self.model
         if m is None or m.tab == ROUTES_TAB or self._other is None:
@@ -657,6 +670,8 @@ class RouteAuditWindow(PoPTToplevel):
                         cells.append(text)
                     elif col == 'last':
                         cells.append(_time(row.get('last')))
+                    elif col in STAB_COLS:
+                        cells.append(stab_cell(row, col))
                     else:
                         value = row.get(col)
                         cells.append('–' if value is None else value)
@@ -753,7 +768,8 @@ class RouteAuditWindow(PoPTToplevel):
                 self._other_rows, self._calls_var.get(), lambda f: s(f'ra_lb_f_{f}')))
             for row in data.rows:
                 row[-1] = stamp(row[-1])
-            name, heads = 'popt_route_neighbours.csv', [k for _c, k, _w, _a in NBR_COLS]
+            keys = {c: k for c, k, _w, _a in NBR_COLS}      # the CSV keeps its columns (NEIGHBOUR_EXPORT)
+            name, heads = 'popt_route_neighbours.csv', [keys[c] for c in NEIGHBOUR_EXPORT]
         elif self.model is not None and (self.model.tab != ROUTES_TAB or self.model.area == SUGGESTIONS):
             return                          # other provider tables, suggestions: no export (calls not masked)
         else:

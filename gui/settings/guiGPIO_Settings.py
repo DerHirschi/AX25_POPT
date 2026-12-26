@@ -111,7 +111,8 @@ class GPIOSettings(SettingsTab):
         return self.read_pin(pin)
 
     def _refresh_state(self):
-        self._state = self._root_win_ref.gpio_state() or self._state      # no answer: the last picture stays
+        # the update button and the pin setup: the levels now (R68: else the kept gpio.state, core_link.KEPT)
+        self._state = self._root_win_ref.gpio_state(fresh=True) or self._state     # no answer: the last stays
 
     def update_gpio_tree_view(self):
         self._refresh_state()

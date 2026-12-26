@@ -55,6 +55,7 @@ from core.routing.history import BestTracker, RoutingHistory
 from core.routing.link_fault import LinkFault
 from core.routing.axip_share import AxipShare, HINT_EN as AXIP_HINT
 from core.routing.flap_damp import FlapDamp
+from core.routing.stability import Stability
 from core.routing.locks import LockSeen, build as build_locks
 from core.routing.inventory_feed import InventoryFeed
 from core.routing.debug_log import LOG as DEBUG_LOG, get as get_debug_log
@@ -62,7 +63,7 @@ from core.routing.debug_log import LOG as DEBUG_LOG, get as get_debug_log
 TRACE_MAX = 2000
 # Parts of the published GUI snapshot (want_snapshot / latest_snapshot)
 SNAP_PARTS = ('status', 'peers', 'nodes', 'circuits', 'l3heard', 'heard', 'changes', 'ip', 'nrr', 'ping',
-              'traffic', 'check', 'auto', 'locks')
+              'traffic', 'check', 'auto', 'locks', 'stability')
 SLOW_EVENT = 0.5          # s: worker event that takes longer is logged (category worker)
 QUEUE_WARN = 500          # worker queue backlog that is logged (at most once a minute)
 STOP_WAIT = 3.0           # s: stop() waits at most this long for db.lock
@@ -165,6 +166,9 @@ class RoutingEngine:
         self.axip_share.resolve = self._share_resolve
         self.flap_damp = FlapDamp(self)     # NETROM-110: flap damping of wobbly links (off by default)
         self.db.flap_damp = self.flap_damp
+        self.stability = Stability()        # PRIO 96 stages A/B (ROUTING_STABILITAET.md), mode observe by default
+        self.best.on_change = self.stability.best_changed
+        self.db.stability = self.stability  # stage C/D in the choice (find_best) and the route table
         self.link_fault = LinkFault()     # PRIO 64 A1: disturbed L2 links count as quality 0 (params link_fault)
         self._dx_factor_query = None      # DX mode (core/dx_mode, DEV-Core): port_id -> NODES interval factor
         self._guard_errors = set()       # (step, error) already logged by _guarded()
@@ -302,6 +306,7 @@ class RoutingEngine:
             self.auto.configure(routing.get('auto', {}))
             self.axip_share.configure(routing.get('axip_share', {}))
             self.flap_damp.configure(routing.get('flap_damp', {}))
+            self.stability.configure(routing.get('stability', {}))
             peers = self.links.build_peers(routing) if self.enabled else []
             if self.enabled:
                 peers = self.auto.merge(peers)
@@ -1024,6 +1029,7 @@ class RoutingEngine:
                 self.l3.broadcast_bake()
                 self.l3.obs_tick()
             self.db.minute_tick(self.params['l3_max_lt'])
+            self._guarded('stability', self.stability.minute)      # PRIO 96 7.2 releases, 6.2 hold ends
             self._guarded('best', self.best.update, self.db, self._best_peer, self.db.log_change)
             self.db.drop_unreachable_nodes()         # lost nodes: _on_nodes_lost
             self.ip.minute_tick()
@@ -1093,7 +1099,14 @@ class RoutingEngine:
         """Worker: hour record for data/routing (counters, check states, traffic of the hour)."""
         self.history.close_hour(time.time(), len(self.db.nodes), sum(1 for p in self.db.peers if p.is_up),
                                 self.check.counts(), self.traffic.take_hour(), partial=partial,
-                                via=self.best_link_call)
+                                via=self.best_link_call, stability=self._stability_hour())
+
+    def _stability_hour(self) -> dict:
+        """ PRIO 96: the stage A record of the hour that closes (never raises: counting never acts) """
+        try:
+            return self.stability.record_for(int(self.history.hour.start // 3600))
+        except Exception:       # noqa: BLE001  stability: counting never acts, send checks fail closed
+            return {}
 
     def best_link_call(self, node: str) -> str:
         """Worker (db.lock held): call of the link of the best route to node, '' = none."""
@@ -1427,6 +1440,7 @@ class RoutingEngine:
         for call in calls:
             self._guarded('node_lost', self.l4.node_lost, call)
             self._guarded('node_removed', self.ip.node_removed, call)
+        self._guarded('stability_forget', self.stability.forget, calls)     # R68 review K4: 6.1 state of gone nodes
 
     def _link_down(self, conn, reason: str = '', cause: str = ''):
         """reason: '' / 'busy' / 'failed' (decides about the routes, as TNN netrom_status); cause: text for the
@@ -1908,6 +1922,8 @@ class RoutingEngine:
             snap['auto'] = self.auto.snapshot()
         if 'locks' in parts:
             snap['locks'] = self._locks()
+        if 'stability' in parts:
+            snap['stability'] = self.stability.snapshot()      # PRIO 96 9.1 (read only)
         snap['parts'] = frozenset(parts)
         snap['time'] = time.time()
         return snap

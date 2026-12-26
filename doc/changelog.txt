@@ -1,6 +1,25 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- Beenden-Abfrage: Beim Schließen von PoPT fragt eine Ja/Nein-Abfrage, ob das Programm wirklich beendet
+  werden soll. Ab Werk an; abschaltbar in den Einstellungen. Beim Beenden per Signal oder aus der Ferne wird
+  nicht gefragt.
+- NNTP: Gruppennamen ab Werk klein (bbs.afu); Einstellung „Groß-/Kleinschreibung“ im Reiter Mail-Server zeigt
+  sie groß (bbs.AFU). „GROUP AFU“ ohne Präfix findet die Gruppe weiterhin. Versteckte Rubriken gelten jetzt auch
+  in Kleinschreibung (aus Datei oder Import).
+- Monatsbericht der BBS: oben Locator und QTH aus den allgemeinen Einstellungen; „Stationen gehört“ erscheint
+  immer, ohne Daten mit „keine Daten (erfasst seit …)“.
+- NET/ROM-Routing: stabilere Routen. Ein neuer Weg wird erst genommen, wenn er mindestens 20 % besser ist
+  (kein Hin und Her), Routen laufen bei leicht schwankenden Meldungen nicht ab, beim Ausfall eines Knotens
+  keine Meldungsflut.
+- Weiter-Connect: „Returned to Node …“ (BPQ mit „C <port> <call> S“) und „Reconnected to …“ setzen den
+  Kanal-Call auf den vorigen Knoten zurück; ein fremder Call wird nie übernommen. Abgehende Verbindungen melden
+  wieder „Connected to“, ankommende „Connected fm“.
+- MH-Liste: öffnet wieder bei jeder Form der Verbindungsdauer; eine fehlerhafte Zeile zeigt --:--:--.
+- PRP-Login als Client: Das „Sys-Passwort“ der Gegenstation gilt nicht mehr als PRP-Passwort (in der Vorversion
+  nur noch mit Warnung). Ohne PRP-Passwort im Eintrag der Gegenstation gibt es keinen PRP-Login und kein
+  Auto-Login, dafür einen Hinweis im Log. --for prp nötig: --set-password <call> --for prp oder Reiter
+  „Remote Rechte“, Rahmen „Passwörter“, Feld „PRP“.
 - PRP- und SYS-Passwort sind jetzt getrennt (N169). Das PRP-Passwort steht nur noch als Hash in der User-DB
   (Feld prp_pw_sha256), das SYS-Passwort bleibt im Klartext (Baycom und MD5 brauchen es). Beim ersten Start nach
   dem Update übernimmt PoPT das bisherige gemeinsame Passwort einmal als PRP-Hash; das SYS-Passwort bleibt, beide
@@ -12,6 +31,17 @@ Neu:
   „Sys-Passwort“, schreibt dabei aber eine Warnung ins Log („PRP login to <call> with the SYS password“).
   Dieser Ersatz entfällt in einer der nächsten Versionen; bitte für solche Stationen ein PRP-Passwort setzen
   (--set-password <call> --for prp oder Reiter „Remote Rechte“, Rahmen „Passwörter“).
+- GUI-Module: Einstellungen > Module … (auch im Setup-Zentrum und beim ersten Start) wählt, welche Teile die
+  Oberfläche zeigt: Profile „Terminal“, „Terminal + Mailbox“, „Node / Sysop“ und „Alles“, darunter ein Haken je
+  Modul (Mailbox, APRS, Node, Converse, Dateien, PRP, Planer, Statistik, Web, Mesh, Werkzeuge, Sicherheit).
+  Ausgeblendet werden nur Menüs, Fenster, Seitenreiter, Einstellungsseiten, Assistenten-Kacheln und Alarmzeichen;
+  was im Kern läuft (Mailbox, Baken, APRS, Planer), läuft unverändert weiter, und „Module …“ nennt es beim
+  abgewählten Modul („läuft weiter: …“). Ein Fenster eines ausgeblendeten Moduls öffnet sich nicht, sondern ein
+  Hinweis mit „Modul einblenden“. Die Wahl gilt sofort, ohne Neustart; Glocke, Popups und Töne bleiben immer an.
+  Läuft ein ausgeblendetes Modul (neue Post, APRS-Nachricht, Forward, Planer-Bake), zeigt die Alarmleiste rechts
+  ein Zeichen ⧉ mit der Zahl der Module; ein Klick öffnet die Liste („Mailbox: neue Post“) mit „Modul
+  einblenden“ je Modul. Auch die Schalter im Seitenreiter Global (FWD, Tracer, DX-Modus, RX-Echo) folgen der Wahl.
+  Ab Werk „Alles“ (wie bisher); gespeichert nur in der GUI-Konfiguration.
 - PACSAT-Empfang einschalten: Einstellungen > Dateiübertragung > Freigabe hat eine Zeile „PACSAT-Dateien
   sammeln“ mit dem Feld „Ports“ (Port-Nummern, durch Komma getrennt; kein Port = kein Empfang). Ab Werk aus.
   Die Grenzen (Größe, Speicher, Rufzeichen) bleiben in der Konfiguration.

@@ -1,12 +1,12 @@
 import cli  # noqa: F401  # Must be imported before UserDB/cfg to avoid circular imports.
 """
-R67, SECURITY>PRP-62 SOLL 2 (KOORDINATION, soft way): the PRP client may still take the peer's SYS password
-(sys_pw) when its entry has no PRP secret, but every use logs a throttled WARNING that says where to set the PRP
-password; R68 drops the fallback. An update must not break the auto login:
+R68, SECURITY>PRP-62 SOLL 2 (KOORDINATION, R67 warned, R68 drops it): the PRP client no longer takes the peer's
+SYS password (sys_pw) as the PRP secret - the other end could guess it offline from the response. Without a PRP
+secret there is no PRP login and no auto login, one throttled WARNING per call says where to set it (--for prp).
+The update keeps the auto login of every station that had one shared password:
   * an old user DB file (one shared password in auth_password, no key prp_pw_sha256 at all) gets H at the
     migration, the auto login answers with the stored H, no warning;
-  * an old entry with sys_pw only gets no H (prp_pw_sha256 is also the peer's secret here), the auto login goes
-    on with sys_pw and the warning;
+  * an old entry with sys_pw only gets no H (prp_pw_sha256 is also the peer's secret here): no login, the hint;
   * counter-checks: an entry saved since N169 (key prp_pw_sha256 there, null) is not migrated (N169 M1 fix); an
     entry with neither secret has no login.
 The file dict is loaded as UserDB.__init__ does it (Client from the dict, prp_secret.legacy_keys of the raw file,
@@ -66,7 +66,7 @@ def _remote(db):
     return r, sent
 
 
-class SysPwFallbackTest(unittest.TestCase):
+class NoSysPwFallbackTest(unittest.TestCase):
     def setUp(self):
         prop = PRPremote.is_handshake
         PRPremote.is_handshake = property(lambda _s: True)
@@ -84,25 +84,31 @@ class SysPwFallbackTest(unittest.TestCase):
             self.assertTrue(r.auto_login())
         self.assertEqual(sent, [None])                      # the stored H, never a clear text
 
-    def test_old_sys_pw_only_entry_logs_in_with_a_warning(self):
+    def test_old_sys_pw_only_entry_no_login_with_the_hint(self):
         db, migrated = _load({PEER: _raw(sys_pw=SYS_PW)})
         self.assertEqual(migrated, [])                      # no H from sys_pw (the peer's secret field)
         r, sent = _remote(_DB(db))
         with self.assertLogs('PoPT', level='WARNING') as cm:
-            self.assertTrue(r.auto_login())
-        self.assertEqual(sent, [SYS_PW])
+            self.assertFalse(r.auto_login())
+        self.assertEqual(sent, [])                          # sys_pw never goes into a login response
         text = '\n'.join(cm.output)
-        self.assertIn('with the SYS password', text)
+        self.assertIn('only a SYS password, no longer used for PRP', text)
         self.assertIn(f'--set-password {PEER} --for prp', text)
         self.assertNotIn(SYS_PW, text)
 
-    def test_the_warning_is_throttled(self):
+    def test_by_hand_no_login_either_and_the_hint_is_throttled(self):
         r, sent = _remote(_DB(_load({PEER: _raw(sys_pw=SYS_PW)})[0]))
         with self.assertLogs('PoPT', level='WARNING'):
-            r.cmd_login_request()
+            self.assertFalse(r.cmd_login_request())
         with assert_no_logs(self, 'PoPT', level='WARNING'):
-            r.cmd_login_request()
-        self.assertEqual(sent, [SYS_PW, SYS_PW])
+            self.assertFalse(r.cmd_login_request())
+        self.assertEqual(sent, [])
+
+    def test_a_typed_password_still_logs_in(self):
+        # the user's own password typed for this login (GUI) is not a stored secret: it stays possible
+        r, sent = _remote(_DB(_load({PEER: _raw(sys_pw=SYS_PW)})[0]))
+        self.assertTrue(r.cmd_login_request('Getippt-PRP-Pw-4'))
+        self.assertEqual(sent, ['Getippt-PRP-Pw-4'])
 
     def test_counter_check_entry_saved_since_n169_is_not_migrated(self):
         # the key is there (null): the PRP password was removed on purpose, auth_password is the SYS password only
@@ -118,7 +124,7 @@ class SysPwFallbackTest(unittest.TestCase):
         with self.assertLogs('PoPT', level='WARNING') as cm:
             self.assertFalse(r.auto_login())
         self.assertEqual(sent, [])
-        self.assertNotIn('with the SYS password', '\n'.join(cm.output))
+        self.assertIn('none stored', '\n'.join(cm.output))
 
 
 if __name__ == '__main__':

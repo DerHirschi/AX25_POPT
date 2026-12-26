@@ -49,14 +49,17 @@ class ModulesModel:
 
 
 class ModulesWindow:
-    """ master: Tk parent; cfg: the stored value; on_apply(value) stores it """
+    """ master: Tk parent; cfg: the stored value; on_apply(value) stores it; running: {module: [(text_key, args)]}
+    what runs in the core (gui/module_activity, M4 d): an unticked module says it keeps running """
 
-    def __init__(self, master, lang: int, cfg, on_apply, on_close=None):
+    def __init__(self, master, lang: int, cfg, on_apply, on_close=None, running=None):
         self._lang = lang
         self._on_apply = on_apply
         self._on_close = on_close
         self._closed = False
         self.model = ModulesModel(cfg)
+        self._running = {m: list(items) for m, items in (running or {}).items() if items}
+        self.help_labels = {}
         self.win = tk.Toplevel(master)
         self.win.title(self._t('mod_win_title'))
         self.win.protocol('WM_DELETE_WINDOW', self.close)
@@ -154,15 +157,46 @@ class ModulesWindow:
             if mandatory:
                 box.state(['disabled'])
             box.grid(row=0, column=1, sticky='w')
-            ttk.Label(cell, text=self._t(text_key + '_help'), foreground=self._muted(),
-                      wraplength=(WIN_W - 60) // MODULE_COLS - MODULE_PIC - 26, justify='left').grid(
-                row=1, column=1, sticky='w')
+            label = ttk.Label(cell, text=self._t(text_key + '_help'), foreground=self._muted(),
+                              wraplength=(WIN_W - 60) // MODULE_COLS - MODULE_PIC - 26, justify='left')
+            label.grid(row=1, column=1, sticky='w')
+            self.help_labels[mid] = label
             self.tick_vars[mid] = var
 
     # ------------------------------------------------------------ actions
+    def set_running(self, running):
+        """ what runs, later (the planner's answer came): the cells follow; a closed window ignores it """
+        if self._closed:
+            return
+        self._running = {m: list(items) for m, items in (running or {}).items() if items}
+        try:
+            if self.win.winfo_exists():
+                self._show()
+        except tk.TclError:
+            pass
+
+    def running_text(self, module: str) -> str:
+        """ 'keeps running: Mailbox: new mail (+1)' for a module with something running, else '' (the first
+        point and how many more: one line fits the cell in every language) """
+        items = self._running.get(module)
+        if not items:
+            return ''
+        key, args = items[0]
+        more = f' (+{len(items) - 1})' if len(items) > 1 else ''
+        return self._t('mod_win_keeps', self._t(key, *args)) + more
+
     def _show(self):
         for mid, var in self.tick_vars.items():
             var.set(mid in self.model.on)
+            label = self.help_labels.get(mid)
+            if label is None:
+                continue
+            running = '' if mid in self.model.on else self.running_text(mid)
+            if running:
+                label.configure(text=running, foreground=ACCENT)
+            else:
+                text_key = dict((m[0], m[1]) for m in gm.MODULES)[mid]
+                label.configure(text=self._t(text_key + '_help'), foreground=self._muted())
         pid = self.model.profile
         self.profile_var.set(pid)
         for p, tile in self.profile_tiles.items():
@@ -211,6 +245,47 @@ class ModulesWindow:
 PROFILE_ICON = {'term': 'port', 'term_mail': 'mail', 'sysop': 'network', 'all': 'preview'}
 
 
+def running_of(main_gui, plan=None) -> dict:
+    """ {module: [(text_key, args)]} of what runs in the core, read from the alarm bar and the planner entries
+    (sched.plan 'entries', None: unknown, no planner line) (M4 d); {} when nothing can be read. Asks nothing of
+    the core and switches nothing. """
+    from gui import module_activity as ma
+    try:
+        bar = getattr(getattr(main_gui, 'Alarm_Frame', None), '_status_frame', None)
+        states = ma.icon_states_of(bar) if bar is not None else {}
+        everything_off = gm.make_cfg(gm.MANDATORY)          # ask for every module, also those shown
+        out = {}
+        for module, key, args in ma.activity(states, plan, everything_off):
+            out.setdefault(module, []).append((key, args))
+        return out
+    except Exception as ex:
+        logger.debug(f'Modules: activity: {ex!r}')
+        return {}
+
+
+def bar_plan(main_gui):
+    """ the planner entries the alarm bar holds already (AlarmIconFrame._act_plan, filled while 'auto' is
+    hidden) as a start value; None when it has none """
+    plan = getattr(getattr(main_gui, 'Alarm_Frame', None), '_act_plan', None)
+    return list(plan) if isinstance(plan, (list, tuple)) else None
+
+
+def ask_plan(main_gui, win) -> int:
+    """ sched.plan without waiting (GUI>PLAN-WIZARD-13, no Tk stop at 200 ms latency): the answer fills the
+    planner line of the open window; 0 (no client, refused): the window keeps what it has """
+    from gui.guiMain.ui_access import core_query_async
+
+    def done(ok, _error, value):
+        entries = value.get('entries') if ok and isinstance(value, dict) else None
+        if entries is not None:
+            win.set_running(running_of(main_gui, entries))
+    try:
+        return core_query_async(main_gui, 'sched.plan', done)
+    except Exception as ex:                 # noqa: BLE001 - the window works without the planner line
+        logger.debug(f'Modules: sched.plan: {ex!r}')
+        return 0
+
+
 def open_modules_window(main_gui):
     """ Settings › Modules … (menu, setup center). One window at a time. """
     win = _OPEN.get('win')
@@ -231,9 +306,11 @@ def open_modules_window(main_gui):
 
     try:
         win = ModulesWindow(main_gui.main_win, POPT_CFG.get_guiCFG_language(), modules_cfg(), on_apply,
+                            running=running_of(main_gui, bar_plan(main_gui)),
                             on_close=lambda: _OPEN.pop('win', None))
     except Exception as ex:
         logger.error(f'Modules: window failed: {ex!r}', exc_info=True)
         return None
     _OPEN['win'] = win
+    ask_plan(main_gui, win)
     return win

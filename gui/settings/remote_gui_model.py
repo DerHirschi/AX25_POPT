@@ -31,6 +31,8 @@ FIELDS = (
     ('allowed_hosts', 'list', 'rgui_f_hosts'),
     ('max_gui', 'int', 'rgui_f_max_gui'),
     ('max_unauth', 'int', 'rgui_f_max_unauth'),
+    ('max_conn', 'int', 'rgui_f_max_conn'),            # R68 (KOORDINATION): connections of the listener
+    ('max_conn_ip', 'int', 'rgui_f_max_conn_ip'),      # ... and of one client IP
     ('idle_s', 'int', 'rgui_f_idle_s'),
     ('max_s', 'int', 'rgui_f_max_s'),
 )
@@ -117,6 +119,8 @@ def collect(web_cfg, form: dict):
         value = _parse(key, typ, form[key], errors)
         if value is not None:
             area[key] = value
+    if int(area.get('max_conn_ip') or 0) > int(area.get('max_conn') or 0):
+        errors.append(('max_conn_ip', 'rgui_err_conn_ip', ()))
     if bool(area.get('tls_cert')) != bool(area.get('tls_key')):
         errors.append(('tls_key', 'rgui_err_tls_pair', ()))
     elif needs_tls(form):

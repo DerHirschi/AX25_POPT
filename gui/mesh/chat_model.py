@@ -21,6 +21,10 @@ from ax25.ax25_ports.mesh.mesh_chat_const import INBOX_MAX, SEND_EMPTY, SEND_FAI
 SHOWN_MAX = 1000                # entries kept for the filter (the window shows at most as many lines)
 SENDS_MAX = 16                  # sends waiting for their job_done
 GAP = 'gap'                     # tag of the entry that marks a gap
+# s a meshchat.ports answer is reused (R68, WARTESTELLEN_R67 #13): the window reads it three times while it opens
+# (port box, state, destinations) and on every key of the text while no port is chosen (size) - over a network a
+# round trip each; bridges and links change seldom, the poll shows a change within this long
+PORTS_REUSE_S = 2.0
 
 
 def _ask(fnc, name, default, **args):
@@ -34,8 +38,10 @@ def _ask(fnc, name, default, **args):
 
 
 class MeshChatModel:
-    def __init__(self, ui):
+    def __init__(self, ui, clock=time.monotonic):
         self._ui = ui
+        self._clock = clock
+        self._ports = (None, [])    # (time read, rows) of the last meshchat.ports (PORTS_REUSE_S)
         self._entries = deque(maxlen=SHOWN_MAX)
         self._new = []
         self._cursor = 0
@@ -109,8 +115,14 @@ class MeshChatModel:
     # ------------------------------------------------------------------ ports
     def ports(self) -> list:
         """ [(port_id, name, connected, bridge_on)] of all mesh ports """
+        now = self._clock()
+        at, kept = self._ports
+        if at is not None and 0.0 <= now - at < PORTS_REUSE_S:
+            return list(kept)
         rows = _ask(self._ui.query, 'meshchat.ports', []) if self._ui is not None else []
-        return [(int(r[0]), str(r[1]), bool(r[2]), bool(r[3])) for r in rows or ()]
+        rows = [(int(r[0]), str(r[1]), bool(r[2]), bool(r[3])) for r in rows or ()]
+        self._ports = (now, rows)
+        return list(rows)
 
     def dest_calls(self, port_id) -> list:
         if self._ui is None or port_id is None:

@@ -30,7 +30,7 @@ class TestPlannerRounds(unittest.TestCase):
         self.win = _win(self.world)
 
     def test_one_wait_per_open_then_rounds(self):
-        with assert_no_logs(self, 'gui', 'WARNING'):
+        with assert_no_logs(self, 'PoPT', 'WARNING'):
             self.assertEqual(self.win.plan()['generation'], 1)
             self.win._gen = 1
             for _ in range(3):

@@ -5,6 +5,7 @@ QueryCache): how often did the Tk thread wait (client.query), how often was it a
 (client.query_async), how often did the core answer.
 
     world = RoundWorld(test, {'ft.rows': lambda core: [...]})
+    world = RoundWorld(test, {'mh.list': (lambda core, offset: [...], {'offset': (int, 0)})})   # with args (R68)
     world.main          # the main window (ui_client LocalClient admin, ui_collector)
     world.waited        # [name] of client.query calls (the Tk thread waited)
     world.sent          # [name] of client.query_async calls
@@ -27,8 +28,9 @@ class RoundWorld(CoreCfgWorld):
         patch.start()
         test.addCleanup(patch.stop)
         for name, fnc in answers.items():
+            fnc, spec = fnc if isinstance(fnc, tuple) else (fnc, {})
             queries.QUERIES.pop(name, None)
-            queries._register(name, self._counted(name, fnc), 'job', 'viewer', {}, local_only=False)
+            queries._register(name, self._counted(name, fnc), 'job', 'viewer', spec, local_only=False)
         client = self.main.ui_client
         query, query_async = client.query, client.query_async
 
@@ -57,9 +59,9 @@ class RoundWorld(CoreCfgWorld):
         self._tasker.join(2.0)
 
     def _counted(self, name, fnc):
-        def handler(core):
+        def handler(core, **args):
             self.answered.append(name)
-            return fnc(core)
+            return fnc(core, **args)
         handler.__doc__ = f'test query {name}'
         return handler
 

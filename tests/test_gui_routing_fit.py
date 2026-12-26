@@ -60,10 +60,11 @@ class TestRoutingFits(unittest.TestCase):
         from gui.routing.tab_config import ConfigTab
         from gui.routing.tab_network import NetworkTab
         from gui.routing.tab_stats import StatsTab
+        from gui.routing.tab_links import LinksTab
         rows = []
         for lang in range(len(LANG_IND)):           # all GUI languages (GUI>GUI-2-8)
             with patch(LANG, return_value=lang):
-                for cls in (NetworkTab, ConfigTab, StatsTab):
+                for cls in (NetworkTab, ConfigTab, StatsTab, LinksTab):
                     for width, height in SIZES:
                         top, _tab = self.build(cls, width, height)
                         for path in guiCL_fit.each_tab(top):

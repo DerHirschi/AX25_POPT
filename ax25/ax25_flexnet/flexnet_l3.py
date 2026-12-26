@@ -24,6 +24,7 @@ All methods run in the routing worker thread.
 from ax25.ax25_netrom.codec import norm_call, split_call, is_valid_call
 from ax25.ax25_netrom.l2_queue import count_l3_enqueue
 from cfg.logger_config import logger
+from core.routing.stability import of_engine, rx_report
 from core.routing.constants import (
     FLEXNET, LOCAL, LOCAL_M, VC_FAR, DG, FLEX_MASK, DEFAULT_LT, MESSTIME, DONT_CHANGE_QUAL,
 )
@@ -50,6 +51,14 @@ QUERY_HOPS = 20                 # '6' frames
 # and show the rest to the user unchanged (checked 2026-12-19).
 GATE_TEXT = '<poptgate> '
 REPLY_HOPS = 40                 # '7' frames
+
+
+def _out_ok(engine, peer, node, value, ssid_range) -> bool:
+    """ PRIO 96 §4.1 output check of one destination entry (fail closed) """
+    try:
+        return of_engine(engine).out_ok(peer, 'flex', node.call, None, value, ssid_range=ssid_range)
+    except Exception:       # noqa: BLE001  stability: counting never acts, send checks fail closed
+        return False
 
 
 def callcompare(call1: str, call2: str) -> int:
@@ -212,6 +221,8 @@ class FlexNetL3:
             if quality > peer.maxtime // 10:
                 continue
             base, ssid = split_call(node.call)
+            if not _out_ok(self.e, peer, node, quality * 10, (ssid, node.ssid_high or ssid)):
+                continue                    # PRIO 96 §4.1: before, a 7 character call was cut to 6 (another node)
             frame += f'{base:<6.6}{chr(ssid + 0x30)}{chr((node.ssid_high or ssid) + 0x30)}{quality} '
             peer.route(node.call).reported_quality = quality * 10
             sent += 1
@@ -314,6 +325,8 @@ class FlexNetL3:
             call = norm_call(f'{base}-{ssid_low}')
             if call == self.myid or self.e.is_own_call(call):
                 continue
+            if not rx_report(self.e, peer, call, quality * 10):
+                continue                    # PRIO 96 P8: beyond new_dest_max new destinations this hour
             node = self.db.add_route(peer, call, quality * 10)
             if node is not None:
                 self.db.update_lt(peer, call, DEFAULT_LT)

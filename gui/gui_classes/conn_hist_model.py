@@ -12,10 +12,13 @@ This module decides what a table has to show:
 
 No Tk here: testable without a display, usable for a remote GUI later (B-0049).
 """
+import logging
 from typing import Callable, List, Optional, Tuple
 
 from cfg.constant import CLI_TYP_TASK_FWD
-from fnc.str_fnc import conv_time_DE_str, conv_timestamp_delta, format_number
+from cfg.log_helpers import log_throttled
+from cfg.logger_config import logger
+from fnc.str_fnc import NO_DURATION, conv_time_DE_str, conv_timestamp_delta, format_number
 
 SIDE_MAX_ROWS = 500         # side bar tables (decision F17: display limit only, data unchanged)
 MH_MAX_ROWS   = 2000        # MH window table
@@ -135,11 +138,37 @@ def mh_filter(port_filter: str, typ_filter: str) -> Optional[Callable[[dict], bo
 def _duration(ent: dict) -> str:
     if ent.get('disco', False):
         return conv_timestamp_delta(ent.get('duration'))
-    return "--:--:--"
+    return NO_DURATION
+
+
+def _plain(value):
+    """ a cell of a row that could not be built: numbers and texts as they are, anything else '' """
+    return value if isinstance(value, (str, int, float)) and not isinstance(value, bool) else ''
+
+
+def _guarded(build, ent, keys: tuple) -> tuple:
+    """ build(ent); a broken entry (live 2.127.84: a duration the window could not read kept the whole MH window
+        from opening) becomes a row of its plain cells with NO_DURATION, logged once - never an exception """
+    try:
+        return build(ent)
+    except Exception as ex:     # noqa: BLE001 - one bad history entry must not stop the table
+        log_throttled(logger, logging.WARNING, 'conn_hist_row',
+                      f"Connect history: an entry not shown as it is ({type(ex).__name__}: {ex})")
+        get = ent.get if hasattr(ent, 'get') else (lambda _k, _d=None: None)
+        return tuple(NO_DURATION if key == 'duration' else _plain(get(key, '')) for key in keys)
+
+
+SIDE_KEYS = ('ch_id', 'from_call', 'own_call', 'port_id', 'distance', 'typ', 'duration', 'time')
+MH_KEYS = ('ch_id', 'from_call', 'own_call', 'port_id', 'distance', 'locator', 'typ', 'via', 'duration',
+           'tx_bytes_n', 'rx_bytes_n', 'tx_pack_n', 'rx_pack_n', 'time')
 
 
 def side_row(ent: dict) -> tuple:
     """Columns of the side bar table: channel, call, own_call, port, dist, typ, dauer, time."""
+    return _guarded(_side_row, ent, SIDE_KEYS)
+
+
+def _side_row(ent: dict) -> tuple:
     return (
         ent.get('ch_id', 0),
         ent.get('from_call', ''),
@@ -154,6 +183,10 @@ def side_row(ent: dict) -> tuple:
 
 def mh_row(ent: dict) -> tuple:
     """Columns of the MH window table (see guiMH columns)."""
+    return _guarded(_mh_row, ent, MH_KEYS)
+
+
+def _mh_row(ent: dict) -> tuple:
     return (
         ent.get('ch_id', 0),
         ent.get('from_call', ''),

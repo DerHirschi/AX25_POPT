@@ -36,6 +36,7 @@ import threading
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 from core.ui_port import leaks
+from core.ui_port.actor import running, who_of
 from core.ui_port.clients import ORIGINS, registry
 from core.ui_port.jobs import JobFailed
 from core.ui_port.plain import plain
@@ -282,7 +283,7 @@ def _net_guard(name, fnc):
     """ S1: a network client learns that it failed, not why (paths, reprs, values stay in the local log) """
     def run():
         try:
-            fnc()
+            return fnc()        # a command with a result (command(result=True)) needs it (K1: was dropped)
         except JobFailed:
             raise
         except Exception as ex:
@@ -300,8 +301,41 @@ def _with_result(name: str, fnc):
     return run
 
 
-def dispatch(core, origin: str, role: str, name: str, args=None, client: str = '') -> int:
-    """ queues the command on the core's JobRunner; job id (> 0). CommandRefused when it was not queued """
+def _as_actor(fnc, who: str):
+    def run():
+        with running(who):
+            return fnc()
+    return run
+
+
+def _with_end(fnc, on_end, with_result: bool):
+    """ call_async (fern_gui.md 5.2b): on_end(ok, error, result) from the job thread when the command ended, with
+    the texts job_done gets; an exception of on_end is logged, never changes the job """
+    def end(ok, error, result):
+        try:
+            on_end(ok, error, result)
+        except Exception as ex:     # noqa: BLE001  the command ran; only its waiter is lost
+            logger.error(f'UI commands: on_end failed: {ex!r}')
+
+    def run():
+        try:
+            result = fnc()
+        except JobFailed as ex:
+            end(False, str(ex), None)
+            raise
+        except Exception as ex:
+            end(False, f'{type(ex).__name__}: {ex}', None)
+            raise
+        end(True, '', result if with_result else None)
+        return result
+    # K2 (R68 review): dropped unrun at shutdown (JobRunner.stop) - its waiter gets its end now, as a query's does
+    run.on_drop = lambda: end(False, 'not run (shutdown)', None)
+    return run
+
+
+def dispatch(core, origin: str, role: str, name: str, args=None, client: str = '', on_end=None) -> int:
+    """ queues the command on the core's JobRunner; job id (> 0). CommandRefused when it was not queued.
+    on_end(ok, error, result): only for a client of this process (LocalClient.call_async), from the job thread """
     try:
         rec = check_client(core, origin, role, client)
         cmd, args = check(origin, role, name, args)
@@ -322,8 +356,11 @@ def dispatch(core, origin: str, role: str, name: str, args=None, client: str = '
         fnc = _net_guard(job_name, lambda: cmd.call(core, rec.id, args))
     else:
         fnc = lambda: cmd.call(core, rec.id, args)     # noqa: E731
+    fnc = _as_actor(fnc, who_of(origin, role, getattr(rec, 'account', '') or ''))   # PRIO 96 9.4: who, audit
     if cmd.result:
         fnc = _with_result(cmd.name, fnc)
+    if on_end is not None:
+        fnc = _with_end(fnc, on_end, cmd.result)
     job_id = jobs.submit(job_name, fnc, slow=cmd.slow, tag=rec.id, lane=origin, with_result=cmd.result)
     if not job_id:
         raise CommandRefused(f'{name}: not queued (the same command still waits, queue full or shutdown)')

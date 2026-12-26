@@ -26,7 +26,7 @@ class TestDamaRounds(unittest.TestCase):
         self.win = _win(self.world)
 
     def test_one_wait_per_open_then_rounds(self):
-        with assert_no_logs(self, 'gui', 'WARNING'):
+        with assert_no_logs(self, 'PoPT', 'WARNING'):
             self.assertEqual(self.win._snapshots(), [(1, 'AXIP', None, None)])
             self.win._mh_masters()
             self.ports.append({'port_id': 2, 'name': 'KISS', 'slave': None, 'master': None})

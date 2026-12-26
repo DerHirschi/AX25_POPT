@@ -15,9 +15,8 @@ destinazione di:
   password SYS, salvata solo come hash; senza GUI:
   PoPT.py --set-password <call> --for prp).
 Dalla sua parte PoPT fa il login con la password PRP nella voce della
-stazione di destinazione, altrimenti con la sua "Password Sys". Questo
-ripiego è deprecato (avviso nel log) e sparirà presto: impostare lì la
-password PRP.
+stazione di destinazione. La sua "Password Sys" non vale più per questo:
+senza password PRP nessun login (avviso nel log, --for prp).
 PRP via UI (senza connessione): Impostazioni › PRP, scheda "PRP via UI".
 Spento di default. La chiave per ogni coppia di stazioni si inserisce a
 mano allo stesso modo su entrambe le stazioni e non viene mai inviata.

@@ -16,6 +16,19 @@ _DE_EN = {
     'rights_prp_pw_remove': ('Entfernen', 'Remove'),
     'rights_pw_refused': ('Das Passwort wurde nicht gespeichert: {}. Das bisherige gilt weiter.',
                           'The password was not stored: {}. The previous one still applies.'),
+    # ------------------------------------------------------------ R68 (SECURITY S6): one of the two N169 passwords left
+    'rights_pw_other_set': ('Das {}-Passwort ist noch gesetzt und gilt weiter.',
+                            'The {} password is still set and still applies.'),
+    'sec_ntc_udb_prp_from_sys': ('PRP-Passwort von {call} aus dem SYS-Passwort neu gesetzt (eine ältere '
+                                 'PoPT-Version hat es verworfen). War ein eigenes PRP-Passwort gesetzt: bitte neu '
+                                 'setzen (Rechte › PRP oder --set-password {call} --for prp).',
+                                 'PRP password of {call} set again from the SYS password (an older PoPT version '
+                                 'dropped it). If an own PRP password was set: please set it again (Rights › PRP '
+                                 'or --set-password {call} --for prp).'),
+    'rights_pw_both_ask': ('Das {}-Passwort ist dasselbe Passwort (aus der N169-Umstellung) und gilt weiter. '
+                           'Beide entfernen?',
+                           'The {} password is the same password (from the N169 change) and still applies. '
+                           'Remove both?'),
     # ------------------------------------------------------------ Fern-S2: rights level editor over the facade
     'rights_level_no_core': ('Keine Verbindung zum PoPT-Kern: Rechte-Änderungen werden nicht gespeichert.',
                              'No connection to the PoPT core: changes of the rights are not stored.'),
@@ -265,6 +278,50 @@ _TR_RIGHTS = {
                              'Видалити', 'Eliminar'),
     'rights_pw_title': ('SYS-/PRP-wachtwoord', 'Mot de passe SYS/PRP', 'Heslo SYS/PRP', 'Hasło SYS/PRP',
                         'Senha SYS/PRP', 'Password SYS/PRP', 'Пароль SYS/PRP', 'Пароль SYS/PRP', 'Contraseña SYS/PRP'),
+    'sec_ntc_udb_prp_from_sys': (
+        'PRP-wachtwoord van {call} opnieuw gezet uit het SYS-wachtwoord (een oudere PoPT-versie heeft het '
+        'weggegooid). Was er een eigen PRP-wachtwoord: stel het opnieuw in (Rechten › PRP of --set-password {call} '
+        '--for prp).',
+        'Mot de passe PRP de {call} redéfini à partir du mot de passe SYS (une ancienne version de PoPT l’a '
+        'supprimé). Si un mot de passe PRP propre était défini : le redéfinir (Droits › PRP ou --set-password '
+        '{call} --for prp).',
+        'Heslo PRP stanice {call} znovu nastaveno ze SYS hesla (starší verze PoPT ho zahodila). Bylo-li nastaveno '
+        'vlastní heslo PRP: nastavte ho znovu (Práva › PRP nebo --set-password {call} --for prp).',
+        'Hasło PRP dla {call} ustawione ponownie z hasła SYS (starsza wersja PoPT je odrzuciła). Jeśli było własne '
+        'hasło PRP: ustaw je ponownie (Prawa › PRP lub --set-password {call} --for prp).',
+        'Senha PRP de {call} redefinida a partir da senha SYS (uma versão mais antiga do PoPT descartou-a). Se havia '
+        'uma senha PRP própria: defina-a de novo (Direitos › PRP ou --set-password {call} --for prp).',
+        'Password PRP di {call} reimpostata dalla password SYS (una versione più vecchia di PoPT l’ha scartata). Se '
+        'era impostata una password PRP propria: reimpostarla (Diritti › PRP o --set-password {call} --for prp).',
+        'Пароль PRP для {call} снова задан из пароля SYS (старая версия PoPT его отбросила). Если был свой пароль '
+        'PRP: задайте его заново (Права › PRP или --set-password {call} --for prp).',
+        'Пароль PRP для {call} знову задано з пароля SYS (старіша версія PoPT його відкинула). Якщо був власний '
+        'пароль PRP: задайте його знову (Права › PRP або --set-password {call} --for prp).',
+        'Contraseña PRP de {call} redefinida desde la contraseña SYS (una versión anterior de PoPT la descartó). Si '
+        'había una contraseña PRP propia: vuelva a definirla (Derechos › PRP o --set-password {call} --for prp).',
+    ),
+    'rights_pw_other_set': (
+        'Het {}-wachtwoord is nog ingesteld en blijft gelden.',
+        'Le mot de passe {} est toujours défini et reste valable.',
+        'Heslo {} je stále nastaveno a dál platí.',
+        'Hasło {} jest nadal ustawione i nadal obowiązuje.',
+        'A senha {} continua definida e válida.',
+        'La password {} è ancora impostata e resta valida.',
+        'Пароль {} всё ещё задан и продолжает действовать.',
+        'Пароль {} досі задано, і він діє далі.',
+        'La contraseña {} sigue definida y vigente.',
+    ),
+    'rights_pw_both_ask': (
+        'Het {}-wachtwoord is hetzelfde wachtwoord (uit de N169-omzetting) en blijft gelden. Beide verwijderen?',
+        'Le mot de passe {} est le même (issu du passage N169) et reste valable. Supprimer les deux ?',
+        'Heslo {} je stejné heslo (z převodu N169) a dál platí. Odstranit obě?',
+        'Hasło {} to to samo hasło (z przejścia N169) i nadal obowiązuje. Usunąć oba?',
+        'A senha {} é a mesma senha (da conversão N169) e continua válida. Remover ambas?',
+        'La password {} è la stessa (dal passaggio N169) e resta valida. Rimuoverle entrambe?',
+        'Пароль {} — тот же пароль (после перехода N169) и продолжает действовать. Удалить оба?',
+        'Пароль {} — той самий пароль (після переходу N169) і діє далі. Видалити обидва?',
+        'La contraseña {} es la misma (del cambio N169) y sigue vigente. ¿Eliminar ambas?',
+    ),
     'rights_pw_refused': (
         'Het wachtwoord is niet opgeslagen: {}. Het vorige blijft gelden.',
         'Le mot de passe n’a pas été enregistré : {}. L’ancien reste valable.',

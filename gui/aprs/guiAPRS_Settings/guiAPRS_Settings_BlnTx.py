@@ -281,10 +281,17 @@ class APRSblnTxSettings(ttk.Frame):
 
     # ------------------------------------------------------------------ user lines (core)
     def refresh_users(self):
+        if self.core_ok():
+            aprs_ui.ask(self, 'aprs.bln_tx_list', self._fill_users)     # R68: without waiting
+        else:
+            self._fill_users(None)
+
+    def _fill_users(self, answer):
+        if not self.winfo_exists():
+            return
         rows = []
         live = False
-        if self.core_ok():
-            answer = aprs_ui.query(self, 'aprs.bln_tx_list')
+        if answer is not None:
             # a closed client is still a client: no list from the core (None, refusal) counts as no core (GUI-2-10)
             live = isinstance(answer, (list, tuple))
             if live:

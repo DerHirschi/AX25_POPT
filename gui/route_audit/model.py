@@ -264,3 +264,31 @@ def export_neighbour_rows(view, with_calls: bool, finding_text=str, mask_host=No
                 cells.append(row.get(col))
         out.append(cells)
     return out
+
+
+# PRIO 96 9.3 (ROUTING_STABILITAET.md): the window shows the nine stability counters in four columns (nine would
+# be ~1325 px at 1280x720); the query, provider export and CLI table keep all nine. None = no hour with a record
+STAB_VIEW = (('susp', ('tnn64', 'p3', 'p4', 'p5')), ('ref_flood', ('out_refused', 'flood')),
+             ('held', ('hold_unreach', 'hold_s')), ('demoted_h', ('demoted_h',)))
+STAB_TIP = {'susp': ('tnn64', 'p3', 'p4', 'p5')}
+STAB_TIP_KEYS = {'tnn64': 'ra_lb_c_tnn64', 'p3': 'ra_lb_c_p3', 'p4': 'ra_lb_c_p4', 'p5': 'ra_lb_c_p5'}
+
+
+def stab_cell(row: dict, col: str) -> str:
+    """ text of a stability column: 'Susp.' the sum, the others 'a/b'; '–' for hours before R68 (None) """
+    keys = dict(STAB_VIEW)[col]
+    values = [row.get(k) for k in keys]
+    if all(v is None for v in values):
+        return '–'
+    values = [int(v or 0) for v in values]
+    if col == 'susp':
+        return str(sum(values))
+    return '/'.join(str(v) for v in values)
+
+
+def stab_tip(row: dict, col: str, tr) -> str:
+    """ the single values behind a 'Susp.' cell ('' for the other columns and without a record) """
+    keys = STAB_TIP.get(col)
+    if not keys or all(row.get(k) is None for k in keys):
+        return ''
+    return '\n'.join(f"{tr(STAB_TIP_KEYS[k])}: {int(row.get(k) or 0)}" for k in keys)

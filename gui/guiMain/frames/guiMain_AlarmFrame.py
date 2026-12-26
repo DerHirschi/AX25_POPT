@@ -20,6 +20,9 @@ from gui.gui_classes.guiCL_status_icons import STATE_ICON_DEF_COLOR_DISABLED, ST
 DX_BG = '#313336'
 DX_FG = '#ffd24d'
 DX_FONT = ('Helvetica', 9, 'bold')
+ACT_FG = '#c8c8c8'                  # N131 M4 c: the sign ⧉ is neutral (no alarm colour): it says, it does not warn
+ACT_FONT = ('Helvetica', 9)
+ACT_PLAN_S = 10.0                   # sched.plan asked this often at most, and only while 'auto' is hidden
 
 STATUS_FRM_CFG = {
             'horizontal': True,
@@ -268,6 +271,7 @@ class AlarmIconFrame(tk.Frame):
         # Status  Frame
         self._status_frame = StatusFrame(new_frame, status_frame_cfg=STATUS_FRM_CFG)
         self._build_dx(new_frame)
+        self._build_activity(new_frame)
         # =============================
         # Bindings
         icon_tab = self._status_frame.icon_tab
@@ -319,6 +323,95 @@ class AlarmIconFrame(tk.Frame):
         self._alar_reset_tasks = ListBuffer()
         # tasker 0,5 Sek
         self._flip05 = False
+
+    # ============================= N131 M4 c: hidden but active (sign ⧉ with its list)
+    def _build_activity(self, parent):
+        """ '⧉ 2' at the right of the bar, packed only while a hidden module is active (gui/module_activity);
+        the click opens the list (gui/guiMain/module_activity_list.py) """
+        self._act_items = []
+        self._act_plan = None           # 'entries' of sched.plan, None: not known (no planner line then)
+        self._act_plan_next = 0.0
+        self._act_plan_ticket = 0
+        self._act_win = None
+        self._act_sign = tk.Label(parent, text='', bg=DX_BG, fg=ACT_FG, font=ACT_FONT, cursor='hand2',
+                                  padx=4, pady=0, bd=0)
+        self._act_sign.bind('<Button-1>', lambda _e: self.open_activity_list())
+        Tooltip(self._act_sign, self._act_tip)
+        self._act_before = self._dx_before        # in the same row as the DX line, at the right
+
+    def _act_tip(self) -> str:
+        from gui import module_activity
+        return self._tr('act_sign_tip').format(len(module_activity.modules_active(self._act_items)))
+
+    def _modules_cfg(self):
+        utils = getattr(getattr(self, '_main_gui', None), '_guiUtils', None)
+        fnc = getattr(utils, 'modules_cfg', None)
+        if callable(fnc):
+            return fnc()
+        from gui.guiMain.module_hint import modules_cfg
+        return modules_cfg()
+
+    def activity_tasker(self):
+        """ every second: what runs for the hidden modules (alarm icons, sched.plan); the sign and an open list
+        follow. Reads only what the bar knows; sched.plan over query_async, never waiting """
+        from gui import gui_modules, module_activity
+        try:
+            cfg = self._modules_cfg()
+        except Exception:               # noqa: BLE001 - an unreadable config shows everything: nothing hidden
+            cfg = None
+        self._ask_plan(cfg is not None and module_activity.PLAN_MODULE not in gui_modules.modules_on(cfg))
+        items = module_activity.activity(module_activity.icon_states_of(self._status_frame), self._act_plan,
+                                         cfg) if cfg is not None else []
+        self.show_activity(items)
+
+    def show_activity(self, items):
+        from gui import module_activity
+        items = list(items or ())
+        if items == self._act_items:
+            return
+        self._act_items = items
+        count = len(module_activity.modules_active(items))
+        if count:
+            self._act_sign.configure(text=f'⧉ {count}')
+            if self._act_sign.winfo_manager() != 'pack':
+                opts = dict(before=self._act_before) if self._act_before is not None else {}
+                self._act_sign.pack(side='right', padx=(6, 2), **opts)
+        else:
+            self._act_sign.pack_forget()
+        if self._act_win is not None:
+            self._act_win.show(items)
+
+    def open_activity_list(self):
+        from gui.guiMain.module_activity_list import ActivityList
+        if self._act_win is not None:
+            try:
+                self._act_win.lift()
+                return
+            except tk.TclError:
+                self._act_win = None
+        self._act_win = ActivityList(self._main_gui, self._act_items, on_close=self._activity_list_closed)
+
+    def _activity_list_closed(self, win):
+        if self._act_win is win:
+            self._act_win = None
+
+    def _ask_plan(self, wanted: bool):
+        """ sched.plan (operator, local only) every ACT_PLAN_S at most while 'auto' is hidden - never
+        sched.history (DEV-Plan-Wizard); no answer: the planner line is left out """
+        if not wanted:
+            self._act_plan = None
+            return
+        now = time.monotonic()
+        if self._act_plan_ticket or now < self._act_plan_next:
+            return
+        self._act_plan_next = now + ACT_PLAN_S
+        from gui.guiMain.ui_access import core_query_async
+        self._act_plan_ticket = core_query_async(getattr(self, '_main_gui', None), 'sched.plan', self._plan_came)
+
+    def _plan_came(self, ok, _error, value):
+        self._act_plan_ticket = 0
+        entries = value.get('entries') if ok and isinstance(value, Mapping) else None
+        self._act_plan = [dict(e) for e in entries if isinstance(e, Mapping)] if entries is not None else None
 
     # ============================= PRIO 53 DX mode (view and window: DEV-Plan-Automation)
     def _build_dx(self, parent):
@@ -383,6 +476,24 @@ class AlarmIconFrame(tk.Frame):
             self._dx, self._dx_shown = None, ''
             self._dx_frame.pack_forget()
 
+    def show_module_icons(self, off_ids):
+        """ N131 M4 a (gui/gui_modules.OWNER['alarm'], called by guiMain.apply_module_views): the icons of hidden GUI
+        modules leave the bar, the others stay in STATUS_FRM_CFG order. Only the view: states, blinking and alarms
+        go on unchanged (shown again, an icon shows its current state); bell, beacon and DX are 'term' (never
+        hidden), popups and sounds do not depend on it. """
+        tab = self._status_frame.icon_tab
+        off = set(off_ids or ())
+        packs = self.__dict__.setdefault('_icon_packs', {})
+        order = [name for name in STATUS_FRM_CFG['icon_cfg'] if name in tab]
+        for name in order:
+            widget = tab[name].icon
+            if name not in packs and widget.winfo_manager() == 'pack':
+                packs[name] = {k: v for k, v in widget.pack_info().items() if k != 'in'}
+            widget.pack_forget()
+        for name in order:
+            if name not in off and name in packs:
+                tab[name].icon.pack(**packs[name])
+
     def statusbar_tasker(self):
         self._status_frame.tasker()
         self._init_icon_tasker()
@@ -392,6 +503,7 @@ class AlarmIconFrame(tk.Frame):
         else:
             self.service_icons_tasker()
             self.dx_tasker()
+            self.activity_tasker()
         self._flip05 = not self._flip05
 
     @staticmethod

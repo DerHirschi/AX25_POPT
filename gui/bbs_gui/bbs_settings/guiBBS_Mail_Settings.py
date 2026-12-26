@@ -12,7 +12,8 @@ try; the password goes only into the command argument 'password' (the facade red
 import tkinter as tk
 from tkinter import ttk
 
-from cfg.mail_srv_cfg import NNTP_NUMBERS, POP3_NUMBERS, check_nntp, check_pop3, getNew_nntp_cfg, getNew_pop3_cfg
+from cfg.mail_srv_cfg import (GROUP_CASES, NNTP_NUMBERS, POP3_NUMBERS, check_nntp, check_pop3, getNew_nntp_cfg,
+                              getNew_pop3_cfg)
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab
 from gui.bbs_gui.bbs_settings.bbs_link import when_done
@@ -23,6 +24,7 @@ NUM_FIELDS = ('max_conn', 'max_conn_ip', 'max_msgs', 'max_size', 'idle_auth', 'i
 NNTP_NUM_FIELDS = ('max_conn', 'max_conn_ip', 'max_conn_call', 'max_over', 'idle_auth', 'idle_trans')
 NNTP_TEXT_FIELDS = ('bind', 'tls_cert', 'tls_key', 'group_prefix')
 KB = 1024
+CASE_TEXTS = ('afu', 'AFU')          # GROUP_CASES lower / upper: the example rubric as shown
 
 
 class BBSMailSrvSettings(ttk.Frame):
@@ -119,6 +121,7 @@ class BBSMailSrvSettings(ttk.Frame):
         v = self._nvars
         v['on'] = tk.BooleanVar(self)
         v['allow_plain'] = tk.BooleanVar(self)
+        self._case_var = tk.StringVar(self, CASE_TEXTS[0])
         for key in NNTP_TEXT_FIELDS + ('port', 'hide_rubrics'):
             v[key] = tk.StringVar(self)
         ttk.Checkbutton(left, text=t('mailsrv_nntp_on'), variable=v['on']).grid(row=0, column=0, sticky=tk.W)
@@ -139,6 +142,11 @@ class BBSMailSrvSettings(ttk.Frame):
                 ttk.Label(line, text=t('mailsrv_' + key)).pack(side=tk.LEFT, padx=(8 if n else 0, 2))
                 entry = ttk.Entry(line, textvariable=v[key], width=width)
                 self._tip(entry, tip).pack(side=tk.LEFT, fill=tk.X, expand=n == 1 or key == 'tls_cert')
+                if key == 'group_prefix':       # R68: afu / AFU right after the prefix: the value is its own label,
+                    # the tip explains it (no label: at +10 % fonts the row was 25 px too wide, R68 full run)
+                    self._case_box = ttk.Combobox(line, textvariable=self._case_var, values=CASE_TEXTS, width=4,
+                                                  state='readonly')
+                    self._tip(self._case_box, 'nntp_group_case').pack(side=tk.LEFT, padx=(2, 0))
         left.columnconfigure(2, weight=1)
         for n, key in enumerate(NNTP_NUM_FIELDS):
             v[key] = tk.StringVar(self)
@@ -225,6 +233,7 @@ class BBSMailSrvSettings(ttk.Frame):
             self._nvars[key].set(str(cfg.get(key, '')))
         self._nvars['port'].set(str(cfg.get('port', 0)))
         self._nvars['hide_rubrics'].set(' '.join(cfg.get('hide_rubrics') or ()))
+        self._case_var.set(CASE_TEXTS[1] if cfg.get('group_case') == 'upper' else CASE_TEXTS[0])
         for key in NNTP_NUM_FIELDS:
             self._nvars[key].set(str(int(cfg.get(key, NNTP_NUMBERS[key][0]))))
         self._plain_note()
@@ -235,6 +244,8 @@ class BBSMailSrvSettings(ttk.Frame):
         out = {key: bool(v[key].get()) for key in ('on', 'allow_plain')}
         for key in NNTP_TEXT_FIELDS:
             out[key] = v[key].get().strip()
+        out['group_case'] = GROUP_CASES[CASE_TEXTS.index(self._case_var.get())] \
+            if self._case_var.get() in CASE_TEXTS else 'lower'
         out['hide_rubrics'] = sorted({w for w in v['hide_rubrics'].get().replace(',', ' ').upper().split()})
         for key in ('port',) + NNTP_NUM_FIELDS:
             text = v[key].get().strip()

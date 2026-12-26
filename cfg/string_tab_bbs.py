@@ -761,6 +761,8 @@ _DE_EN = {
                             'route known, auto path off for this partner'),
     'bbs_rw_auto_off': ('Auto-Path aus', 'auto path off'),
     'bbs_rw_after_pick': ('nicht geprüft, ein früherer Partner passte', 'not checked, an earlier partner matched'),
+    'bbs_rw_h_after_named': ('H-Regel passte, ein benannter Partner ging vor (3.16)',
+                             'H rule matched, a named partner came first (3.16)'),
     'bbs_rw_not_balanced': ('Lastverteilung: ein anderer war schneller', 'balance: another one was faster'),
     'bbs_rw_bl_group': ('Partnergruppe: ein anderes Mitglied bekommt es', 'partner group: another member gets it'),
     'bbs_reroute_ok': ('umgeleitet', 'rerouted'),
@@ -858,6 +860,14 @@ _DE_EN = {
     'mailsrv_nntp_plain': ('Klartext-Login von außen (unsicher)', 'plain login from outside (unsafe)'),
     'mailsrv_group_prefix': ('Präfix:', 'Prefix:'),
     'mailsrv_hide_rubrics': ('Rubriken ausblenden:', 'Hide rubrics:'),
+    'mailsrv_tip_nntp_group_case': ('Schreibweise der Rubrik im Gruppennamen: afu = bbs.afu (ab Werk), AFU = '
+                                    'bbs.AFU. Der Server findet beide Schreibweisen. Nach dem Umschalten lesen '
+                                    'alte Abos weiter, Thunderbird zeigt die neuen Namen aber als weitere Gruppen: '
+                                    'wer wechselt, bestellt die alte Gruppe ab (der Gelesen-Stand bleibt dort).',
+                                    'How the rubric is written in the group name: afu = bbs.afu (default), AFU = '
+                                    'bbs.AFU. The server finds both. After a switch old subscriptions go on '
+                                    'reading, but Thunderbird shows the new names as more groups: who switches '
+                                    'unsubscribes the old group (its read state stays there).'),
     'mailsrv_max_conn_call': ('je Rufzeichen:', 'per call:'),
     'mailsrv_max_over': ('Übersicht:', 'Overview:'),
     'mailsrv_tip_nntp_port': ('TCP-Port von NNTP (1024-65535, nicht der von POP3). 0 = nicht gesetzt.',
@@ -948,6 +958,7 @@ _DE_EN = {
     'mailsrv_err_port_used': ('Port schon vom anderen Mail-Server belegt',
                               'port already used by the other mail server'),
     'mailsrv_err_prefix': ('Präfix: 1-16 Kleinbuchstaben oder Ziffern', 'prefix: 1-16 lower case letters or digits'),
+    'mailsrv_err_case': ('Rubrik: afu oder AFU', 'rubric: afu or AFU'),
     'mailsrv_err_rubrics': ('Rubriken: Großbuchstaben/Ziffern, je 1-8', 'rubrics: capitals/digits, 1-8 each'),
     'mailsrv_err_range': ('außerhalb des erlaubten Bereichs', 'out of the allowed range'),
     'mailsrv_prob_off': ('aus', 'off'),
@@ -3908,6 +3919,15 @@ _TR_BBS = {
     'bbs_rw_auto_off': ('auto-path uit', 'auto-path désactivé', 'auto-path vypnut', 'auto-path wyłączony',
                         'auto-path desligado', 'auto-path disattivato', 'авто-путь выключен', 'авто-шлях вимкнено',
                         'auto-path desactivado'),
+    'bbs_rw_h_after_named': ('H-regel paste, een benoemde partner ging voor (3.16)',
+                             'règle H correspondait, un partenaire nommé passait avant (3.16)',
+                             'pravidlo H odpovídalo, přednost měl jmenovaný partner (3.16)',
+                             'reguła H pasowała, pierwszeństwo miał wskazany partner (3.16)',
+                             'regra H correspondeu, um parceiro nomeado veio antes (3.16)',
+                             'regola H corrispondeva, un partner nominato veniva prima (3.16)',
+                             'правило H подошло, но первым был названный партнёр (3.16)',
+                             'правило H підійшло, але першим був названий партнер (3.16)',
+                             'regla H coincidió, un socio nombrado fue antes (3.16)'),
     'bbs_rw_after_pick': ('niet gecontroleerd, een eerdere partner paste',
                           'non vérifié, un partenaire précédent correspondait',
                           'nekontrolováno, odpovídal dřívější partner', 'nie sprawdzono, pasował wcześniejszy partner',

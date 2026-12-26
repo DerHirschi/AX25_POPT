@@ -15,10 +15,18 @@ get_netplan_data - and asks mh.* instead:
 
 Reads are cached for CACHE_S: the window asks the same list for its table and its map in one refresh. A refused
 or failed query reads as an empty list (logged once). Tk-free, Python >= 3.8.
+
+PRIO 98 (200 ms bar, R68, WARTESTELLEN_R67 #4): the window refreshes every 2 s and waited each time for mh.list,
+mh.axip and dama.ports (13 + 13 + 11 rounds in the smoke). With an owner (the MH window gives its main window)
+these three are kept in a QueryCache: the first read waits, later reads give the last answer and renew it over
+query_async. A failed renewal keeps the last answer and is logged once here (not again by the cache); it is sent
+again after REFRESH_MAX_S - a refused mh.axip (no admin) costs one round per 15 s instead of one per refresh.
+After a reset (invalidate) the next read waits for the new list.
 """
 import datetime
 import time
 from collections import OrderedDict
+from collections.abc import Mapping
 
 from cfg.logger_config import logger
 from gui.gui_classes.ui_subscribe import subscribe_or_none
@@ -27,6 +35,8 @@ LIST_MAX = 1000             # rows per page of mh.list (DEV-Statistik: at most 1
 ROWS_MAX = 5000             # rows read in all (map and table; the table shows MH_MAX_ROWS)
 CACHE_S = 1.0
 ANY_PORT = -1
+ROUND_NAMES = ('mh.list', 'mh.axip', 'dama.ports')     # with an owner: kept and renewed without waiting
+QUIET = ('dama.ports',)     # refused (role) or not there: no marks, nothing logged (PRIO 46)
 # the alarm settings until mh.alarm_cfg answered (no core, refused): the start values of MHList (ax25MHList.py)
 ALARM_DEFAULTS = {'parm_new_call_alarm': False, 'parm_distance_alarm': 50, 'parm_lastseen_alarm': 1,
                   'parm_alarm_ports': [], 'parm_alarm_auto_reset_min': 10, 'parm_distance_direct_only': True,
@@ -115,11 +125,12 @@ class ConnHistSource:
 class FacadeMH:
     """ MHList stand-in for the MH window (Tk thread) """
 
-    def __init__(self, ui, clock=time.monotonic):
+    def __init__(self, ui, clock=time.monotonic, owner=None):
         self._ui = ui
         self._clock = clock
         self._cache = {}            # key -> (time, value)
         self._failed = set()
+        self._rounds = self._round_cache(owner, clock) if ui is not None and owner is not None else None
         self._cfg = dict(ALARM_DEFAULTS)
         self._cfg_jobs = {}         # job id -> the settings before the set
         self._hist_store = {}
@@ -129,18 +140,49 @@ class FacadeMH:
         self.reload_alarm_cfg()
 
     # ------------------------------------------------------------ reading
+    def _round_cache(self, owner, clock):
+        """ PRIO 98 (R68): mh.list, mh.axip and dama.ports per round (see the module text) """
+        from core.ui_port.plain import thaw
+        from gui.guiMain import ui_access
+        from gui.guiMain.ui_query_cache import QueryCache
+
+        def ask_async(name, args, done):
+            def answer(ok, error='', value=None):
+                if ok:
+                    self._failed.discard(name)
+                    done(True, '', thaw(value))     # plain dicts and lists, kept once
+                else:
+                    self._log_failed(name, error)   # no done: the last answer stays, sent again after REFRESH_MAX_S
+            return ui_access.core_query_async(owner, name, answer, **args)
+        return QueryCache(lambda name, default, **args: self._ask_now(name, default, **args), ask_async,
+                          lambda ticket: ui_access.core_query_cancel(owner, ticket), clock=clock, max_age_s=CACHE_S)
+
     def _ask(self, name, default, **args):
+        if self._rounds is not None and name in ROUND_NAMES:
+            return self._rounds.get(name, default, **args)
+        return self._ask_now(name, default, **args)
+
+    def _ask_now(self, name, default, **args):
         if self._ui is None:
             return default
         try:
             value = self._ui.query(name, **args)
         except Exception as ex:     # noqa: BLE001 - refused (role), not there, core gone: empty
-            if name not in self._failed:
-                self._failed.add(name)
-                logger.warning(f"MH window: {name}: {ex}")
+            self._log_failed(name, ex)
             return default
         self._failed.discard(name)
         return value
+
+    def _log_failed(self, name, error):
+        if name not in self._failed:
+            self._failed.add(name)
+            if name not in QUIET:
+                logger.warning(f"MH window: {name}: {error}")
+
+    def dama_ports(self) -> list:
+        """ the rows of dama.ports (PRIO 46 marks), [] refused or without core """
+        rows = self._ask('dama.ports', None)
+        return list(rows) if isinstance(rows, (list, tuple)) else []
 
     def _cached(self, key, fnc):
         now = self._clock()
@@ -153,12 +195,14 @@ class FacadeMH:
 
     def invalidate(self):
         self._cache.clear()
+        if self._rounds is not None:
+            self._rounds.drop()     # after an own reset: the next read waits for the new list
 
     def _pages(self, name, **args) -> list:
         rows, offset = [], 0
         while len(rows) < ROWS_MAX:
             page = self._ask(name, None, offset=offset, limit=LIST_MAX, **args)
-            if not isinstance(page, dict):
+            if not isinstance(page, Mapping):
                 break
             got = list(page.get('rows') or [])
             rows += got
@@ -320,6 +364,8 @@ class FacadeMH:
             self.on_refused()
 
     def close(self):
+        if self._rounds is not None:
+            self._rounds.close()        # PRIO 98 (R68): renewals on the way cancelled
         if self._sub is not None:
             self._ui.unsubscribe(self._sub)
             self._sub = None

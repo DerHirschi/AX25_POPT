@@ -61,6 +61,7 @@ def getNew_routing_cfg() -> dict:
         route_quality={},
         axip_share=getNew_axip_share_cfg(),
         flap_damp=getNew_flap_damp_cfg(),
+        stability=getNew_stability_cfg(),
     )
 
 
@@ -86,6 +87,45 @@ def normalize_flap_damp_cfg(damp) -> dict:
     for key, default in FLAP_DAMP_SWITCHES.items():
         result[key] = bool(damp.get(key, default))
     result['factor_max'] = max(result['factor'], result['factor_max'])
+    return result
+
+
+# ---- routing stability (PRIO 96, doc/protokolle/ROUTING_STABILITAET.md, core/routing/stability.py) ------------
+# mode: off (neither stage A nor B) / observe (A counts, B checks; default) / active (A, B and later C/D).
+# (default, low, high). The keys of stages C/D come with their stage (spec section 6).
+STABILITY_MODES = ('off', 'observe', 'active')
+STABILITY_LIMITS = dict(new_dest_max=(200, 10, 5000), min_hop_tt=(2, 1, 50), jump_factor=(8, 2, 100),
+                        # stage C (§6) and D (§7), only with mode 'active'
+                        hyst_pct=(20, 0, 100), hyst_min=(10, 0, 1000), echo_hold_s=(60, 0, 300),
+                        report_min_s=(60, 0, 3600), demote_factor=(2, 1, 16), demote_hits=(20, 1, 10000),
+                        release_quiet=(60, 1, 1440))
+STABILITY_TRUSTED_MAX = 100
+
+
+def getNew_stability_cfg() -> dict:
+    cfg = {key: value[0] for key, value in STABILITY_LIMITS.items()}
+    cfg['mode'] = 'observe'
+    cfg['trusted'] = []
+    return cfg
+
+
+def normalize_stability_cfg(stab) -> dict:
+    """ unknown keys dropped, out of range -> default, never an exception """
+    stab = stab if isinstance(stab, dict) else {}
+    result = getNew_stability_cfg()
+    mode = stab.get('mode', 'observe')
+    result['mode'] = mode if isinstance(mode, str) and mode in STABILITY_MODES else 'observe'
+    for key, (default, low, high) in STABILITY_LIMITS.items():
+        value = stab.get(key, default)
+        value = value if type(value) is int else default      # no bool, float or text: default
+        result[key] = value if low <= value <= high else default
+    trusted = stab.get('trusted', [])
+    if isinstance(trusted, (list, tuple)):
+        calls = []
+        for call in trusted:
+            if isinstance(call, str) and 0 < len(call.strip()) <= 9 and call.strip().upper() not in calls:
+                calls.append(call.strip().upper())
+        result['trusted'] = calls[:STABILITY_TRUSTED_MAX]
     return result
 
 
@@ -473,6 +513,7 @@ def normalize_routing_cfg(routing) -> dict:
     result['route_quality'] = normalize_route_quality(routing.get('route_quality', {}))
     result['axip_share'] = normalize_axip_share_cfg(routing.get('axip_share', {}))
     result['flap_damp'] = normalize_flap_damp_cfg(routing.get('flap_damp', {}))
+    result['stability'] = normalize_stability_cfg(routing.get('stability', {}))
     return result
 
 

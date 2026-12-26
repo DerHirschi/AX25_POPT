@@ -12,7 +12,9 @@ round trip the call would cost:
                'slow'      returns the job id at once; over the network the id is a round trip unless issued locally
                'unknown'   a name the core does not register (a fake's own)
     snapshot_version       read locally in S2; a round trip unless the versions come with the event stream
+    snapshot_versions      R68: the versions of many names, one round trip
     call                   returns the job id; a round trip unless issued locally
+    call_async             R68: the client's ticket, no round trip (counted, not delayed)
 
 Test tool only, never active in the GUI: install() runs when the environment variable POPT_FUNK_LATENCY_MS is set
 (tests/__init__.py for the test processes, AGENTS/tools/gui_smoke.py for the smoke test). pi_suite.sh hands
@@ -36,10 +38,14 @@ ENV = 'POPT_FUNK_LATENCY_MS'
 # S3.4b point 6: with POPT_FUNK_LATENCY_RAISE=1 every call from gui/ in the Tk thread raises ConnectionError after it
 # was counted, as a network client whose connection is gone - the smoke test then shows every way that breaks
 ENV_RAISE = 'POPT_FUNK_LATENCY_RAISE'
-METHODS = ('query', 'snapshot_version', 'call', 'query_async')
+METHODS = ('query', 'snapshot_version', 'snapshot_versions', 'call', 'query_async')    # versions: R68, one
+#                                                                 round trip for many names (CORE>GUI-41 (B))
 NO_WAIT = ('query_async',)  # S3.4c: counted, never delayed (it returns at once; its done follows in poll)
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _GUI = os.path.join(_ROOT, 'gui') + os.sep
+# R68 (fern_gui.md 5.2b): call_async returns the client's ticket at once - counted, never delayed
+METHODS += ('call_async',)
+NO_WAIT += ('call_async',)
 
 _state = {'delay': 0.0, 'installed': False, 'raise': False}
 _sites = {}             # (method, kind, name, site, via, test) -> [count, total_s]

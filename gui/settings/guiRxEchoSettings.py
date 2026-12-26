@@ -156,6 +156,11 @@ class RxEchoSettings(SettingsTab):
         # take the saved rules once the core stored them
         with cfg_tx(self) as tx:
             tx.set_rx_echo_links(model.merge_links(self.cfg_view().get_rx_echo_links(), self._links, self._port_ids))
-            tx.on_done(lambda failed: None if failed else core_link.call(self._settings_win, 'settings.rx_echo_apply'))
+            tx.on_done(lambda failed: None if failed else self._apply())
         self._start_links = list(self._links)
         return True
+
+    def _apply(self):
+        """ the running ports take the saved rules; the next open reads them fresh (R68: kept, core_link.KEPT) """
+        core_link.call(self._settings_win, 'settings.rx_echo_apply')
+        core_link.fresh(self._settings_win, 'settings.rx_echo')

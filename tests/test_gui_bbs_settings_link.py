@@ -80,7 +80,7 @@ class TestRealLink(unittest.TestCase):
     def test_slow_query_only_through_query_then(self):
         """ KOORDINATION>BBS-124: request() refuses a slow query (the GUI check sees only query_then) """
         self.assertEqual(self.link.request('bbs.mid').poll(), ('err', bl.SLOW_HERE))
-        self.assertEqual(self.link.request('bbs.partner_states').poll()[0], 'ok')        # a short one still
+        self.assertEqual(self.answer(self.link.request('bbs.partner_states'))[0], 'ok')  # a short one still (#8: async)
 
     def test_command_with_result(self):
         self.assertEqual(self.answer(self.link.request('bbs.fwdneg_code', call='MD4BBS')), ('ok', 'K7Q2'))

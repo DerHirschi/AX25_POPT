@@ -14,6 +14,7 @@ from gui.gui_classes.row_menu_model import call_from_shown
 from gui.routing.link_dialog import LinkDialog
 from gui.routing import locks_model
 from gui.routing import share_model
+from gui.routing import stab_model
 from gui.gui_classes.guiCL_tooltip import CellTip
 from gui.gui_classes.guiCL_info import info_icon
 
@@ -24,6 +25,7 @@ COLUMNS = [
     ('auto', 'rt_col_auto', 300),
     ('state', 'rt_col_state', 115, tk.CENTER),
     ('locks', 'rt_col_locks', 80, tk.CENTER),     # PRIO 10: marks of the core (E< E> T Rn Pn)
+    ('stab', 'rt_col_stab', 55, tk.CENTER),       # PRIO 96 9.2: suspect reports of the hour, '↓' demoted
     ('routes', 'Dst/Rou', 70, tk.CENTER),
     ('srtt', 'rt_col_srtt', 150, tk.CENTER),
     ('qual', 'rt_col_quality', 70, tk.CENTER),
@@ -41,7 +43,7 @@ STATE_KEYS = {'up': 'rt_state_up', 'down': 'rt_state_down', 'connecting': 'rt_st
 
 
 class LinksTab(ttk.Frame):
-    parts = ('peers', 'nodes', 'auto', 'locks')
+    parts = ('peers', 'nodes', 'auto', 'locks', 'stability')
 
     def __init__(self, master, window):
         super().__init__(master)
@@ -62,9 +64,12 @@ class LinksTab(ttk.Frame):
         self._count.pack(side=tk.RIGHT, padx=4)
         # the hint behind ⓘ: with 'Release' (NETROM-107) the row was up to 55 px too wide at 1280x720 (vps)
         info_icon(bar, s('rt_hint_measure')).pack(side=tk.LEFT, padx=8)
+        # PRIO 96 9.2: one status line of the routing stability; the table has 11 rows for it (720 px)
+        self._stab_line = ttk.Label(self, text='')
+        self._stab_line.pack(fill=tk.X, padx=6)
         pane = ttk.PanedWindow(self, orient=tk.VERTICAL)
         pane.pack(fill=tk.BOTH, expand=True, padx=4)
-        self.table = SortableTree(pane, COLUMNS, height=12)
+        self.table = SortableTree(pane, COLUMNS, height=11)
         detail = ttk.Frame(pane)
         self._detail = LogText(detail, height=10)
         self._detail.pack(fill=tk.BOTH, expand=True)
@@ -72,7 +77,7 @@ class LinksTab(ttk.Frame):
         pane.add(detail, weight=2)
         # wraps: RU with 10 % wider fonts was 7 px too wide at 1280x720 (ws, R48 fit test)
         ttk.Label(self, text=s('rtl_legend'), wraplength=1180, justify=tk.LEFT).pack(fill=tk.X, padx=6, pady=(0, 4))
-        self.table.heading_tips({'locks': s('rtl_heading_tip')})
+        self.table.heading_tips({'locks': s('rtl_heading_tip'), 'stab': s('rt_stab_head_tip')})
         self.lock_tip = CellTip(self.table.tree, self._lock_tip)
         self.table.tree.bind('<<TreeviewSelect>>', lambda _e: self._show_detail())
         # RM4: only what has a dialog / question (take auto link, quality); disconnect, on/off and measure stay
@@ -131,6 +136,7 @@ class LinksTab(ttk.Frame):
                 peer_auto_text(s, peer) if is_auto_link(peer, snap) else '',
                 f'{STATE_SYMBOL[tag]} {state}',
                 locks_model.link_codes(snap.get('locks'), peer['call']),
+                stab_model.cell(snap.get('stability'), peer['call'], peer['port_id']),
                 f"{dst_count.get(peer['call'], 0)}/{peer['num_routes']}",
                 f"{fmt_ms(peer['my_quality'])}/{fmt_ms(peer['his_quality'])}",
                 fmt_ms(peer['quality']),
@@ -143,11 +149,16 @@ class LinksTab(ttk.Frame):
                 f'{share}  {info}'.strip() if share else info,
             ), (tag,)))
         self.table.set_rows(rows)
+        self._stab_line.configure(text=stab_model.status_line(snap.get('stability'), s))
         self._count.configure(text=s('rt_links_count').format(links=len(rows), nodes=len(snap.get('nodes', []))))
         self._show_detail()
 
     def _lock_tip(self, iid: str, column: str) -> str:
-        """ PRIO 10: tooltip of the locks cell, one line per lock with source and time """
+        """ PRIO 10: tooltip of the locks cell, one line per lock with source and time; PRIO 96 9.2: the single
+        counters of the 'Stab' cell """
+        if column == 'stab' and iid:
+            call, _sep, port_id = iid.partition('|')
+            return '\n'.join(stab_model.tip_lines(self._snap.get('stability'), call, port_id, self._getTabStr))
         if column != 'locks' or not iid:
             return ''
         call = iid.split('|')[0]

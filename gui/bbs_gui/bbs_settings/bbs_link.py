@@ -12,7 +12,9 @@ KOORDINATION>BBS-116: how the BBS settings window and its dialogs reach the BBS 
     link.has_bbs_pw('MD2BBS')                    # True / False, None without an answer
     link.axip_lookup()                           # {'userdb': .get_AXIP(call), 'mh': .get_mh_db_by_port(port_id)}
 
-A slow query or a command answers in its job_done (Tk thread); a short query at once. Tk-free.
+A slow query or a command answers in its job_done (Tk thread). A short query through request / query_then goes over
+query_async (Wartestelle #8, R68: the window no longer waits a round for each of them while it opens), at once
+the old way without it. Tk-free.
 """
 from types import SimpleNamespace
 
@@ -47,6 +49,15 @@ def _collector(owner):
     return None
 
 
+def async_ok(owner) -> bool:
+    """ #8: a query_async answer reaches owner - its collector polls the client (TkUiCollector.drain) """
+    return owner is not None and hasattr(_collector(owner), 'poll_client')
+
+
+_KEPT_ATTR = '_bbs_link_kept'       # on the main window: (client, QueryCache) - shared by the settings windows
+PW_PROBE = 'userdb.bbs_pw_set'      # pw_check: does the core answer at all (calls=[] -> {})
+
+
 class BbsLink:
     KEPT = ('bbs.partner_states',)      # S3.4b point 4: read on every refresh of two tabs (REFRESH_MS 2 s each)
     # live state (connecting, waiting for its window ...) that the forward loop changes without bbs_changed: kept
@@ -57,10 +68,38 @@ class BbsLink:
     def __init__(self, owner):
         """ owner: the main window (or what ui_access finds its UiClient through) """
         self._owner = owner
-        self._kept = QueryCache(lambda name, default, **args: self._ask_now(name, **args),
-                                lambda name, args, done: ui_access.core_query_async(self._owner, name, done, **args),
-                                lambda ticket: ui_access.core_query_cancel(self._owner, ticket),
-                                max_age_s=self.PARTNER_MAX_AGE_S)
+        self._own_kept = None           # without a main window that takes it: this link's own cache
+        self._shared = False
+
+    @property
+    def _kept(self) -> QueryCache:
+        """ Wartestelle #8 (R68, pattern of gui/settings/core_link): the kept answers live on the main window for
+        its client, so a settings window opened again shows them at once (renewed over query_async) instead of
+        waiting a round; a new client starts empty. Without a client / owner: per link as before """
+        client = ui_access.client_of(self._owner) if self._owner is not None else None
+        if client is not None:
+            got = getattr(self._owner, _KEPT_ATTR, None)
+            if got is not None and got[0] is client:
+                self._shared = True
+                return got[1]
+            if got is not None:
+                got[1].close()          # another client: nothing of the old one is shown
+            cache = self._new_cache()
+            try:
+                setattr(self._owner, _KEPT_ATTR, (client, cache))
+                self._shared = True
+                return cache
+            except AttributeError:      # an owner without attributes (slots): per link
+                pass
+        if self._own_kept is None:
+            self._own_kept = self._new_cache()
+        return self._own_kept
+
+    def _new_cache(self) -> QueryCache:
+        return QueryCache(lambda name, default, **args: self._ask_now(name, **args),
+                          lambda name, args, done: ui_access.core_query_async(self._owner, name, done, **args),
+                          lambda ticket: ui_access.core_query_cancel(self._owner, ticket),
+                          max_age_s=self.PARTNER_MAX_AGE_S)
 
     def on_bbs_changed(self, what: str = ''):
         """ event bbs_changed: the kept answers are renewed now """
@@ -68,9 +107,10 @@ class BbsLink:
             self._kept.invalidate(name)
 
     def close(self):
-        """ the settings window closes: nothing kept, its renewals on the way cancelled (the owner is the main
-        window: its other queries stay) """
-        self._kept.close()
+        """ the settings window closes. Its own cache: nothing kept, its renewals on the way cancelled. The main
+        window's: kept for the next window (a late renewal only lands there; MAX_AGE renews a missed bbs_changed) """
+        if self._own_kept is not None:
+            self._own_kept.close()
 
     # ---------------------------------------------------------------- the two ways to the core (tests replace them)
     def _ask_now(self, name: str, **args):
@@ -83,6 +123,8 @@ class BbsLink:
         from core.ui_port.queries import QUERIES
         if name in QUERIES:
             if not getattr(QUERIES[name], 'slow', False):
+                if self._ask_async(name, req, **args):
+                    return              # Wartestelle #8: its done finishes req in a later collector round
                 answer = self._ask_now(name, **args)
                 req.finish(answer is not None, '' if answer is not None else NO_CORE, answer)
                 return
@@ -96,6 +138,16 @@ class BbsLink:
             return
         if not ui_access.core_call_then(self._owner, name, lambda ok, error: req.finish(ok, error), **args):
             req.finish(False, NO_CORE)
+
+    def _ask_async(self, name: str, req: Request, **args) -> bool:
+        """ a short query without waiting (query_async): True if sent, req is finished by its done; False without
+        a client / query_async or without a collector to deliver the done (it polls the client) - then it is asked
+        at once """
+        def done(ok, error='', value=None):
+            req.finish(bool(ok) and value is not None, error or ('' if ok else NO_CORE), value)
+        if not async_ok(self._owner):
+            return False
+        return bool(ui_access.core_query_async(self._owner, name, done, **args))
 
     def _call_result(self, name: str, req: Request, **args):
         """ a command with a result (KOORDINATION>CORE-96): the result comes in its job_done, only to this client -
@@ -155,7 +207,7 @@ class BbsLink:
         """ has_bbs_pw for the partner tab and bbs_cfg_check: call -> bool; None if the core does not answer now (then
             nothing is checked, as before without a user DB). A later missing answer counts as 'present' (no false
             warning) """
-        if not isinstance(self._ask_now('userdb.bbs_pw_set', calls=[]), dict):
+        if not isinstance(self._kept.get(PW_PROBE, None, calls=[]), dict):   # #8: kept, no round on every open
             return None
 
         def check(call: str) -> bool:

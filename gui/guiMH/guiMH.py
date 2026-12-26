@@ -31,14 +31,18 @@ from gui.guiMain import module_hint
 from gui.gui_classes.guiCL_tooltip import HeadingTip
 
 
-def _dama_own(root_win) -> dict:
+def _dama_own(root_win, mh=None) -> dict:
     """ PRIO 46: {port_id: (our active DAMA master, calls of our master cycle)}, built once per MH refresh, from
         the facade query dama.ports (DEV-AX25, Fern-S2 order 8). Never lets the MH list hang on DAMA: refused,
-        missing or odd rows count as off. """
+        missing or odd rows count as off. mh: the window's FacadeMH - PRIO 98 (R68) kept there and renewed
+        without waiting """
     get = getattr(root_win, 'get_ui_client', None)
     try:
-        ui = get() if callable(get) else None
-        rows = ui.query('dama.ports') if ui is not None else []
+        if mh is not None:
+            rows = mh.dama_ports()
+        else:
+            ui = get() if callable(get) else None
+            rows = ui.query('dama.ports') if ui is not None else []
         return own_dama([(int(r['port_id']), str(r.get('name') or ''), r.get('slave'), r.get('master'))
                          for r in rows or []])
     except Exception:      # noqa: BLE001 - refused (role), no core (start/end, tests): no marks
@@ -96,7 +100,8 @@ class MHWin(PoPTToplevel):
         self._own_lat, self._own_lon = ais_cfg.get('ais_lat', 0.0), ais_cfg.get('ais_lon', 0.0)
         self._conn_hist_feed         = ConnHistFeed(MH_MAX_ROWS)   # G3: display limit, reset detection
         get_ui = getattr(root_win, 'get_ui_client', None)
-        self._mh = FacadeMH(get_ui() if callable(get_ui) else None)  # Fern-S2 order 8: the MH list over mh.*
+        self._mh = FacadeMH(get_ui() if callable(get_ui) else None,  # Fern-S2 order 8: the MH list over mh.*
+                            owner=root_win)                          # PRIO 98 (R68): renewed without waiting
         self._mh.on_refused = lambda: self._get_vars()               # alarm settings refused: stored values back
         self._old_alarm_his_len      = None  # (count, newest key) of the shown DX history
         self._old_mh_data            = {}
@@ -687,6 +692,7 @@ class MHWin(PoPTToplevel):
             map_threads = self._map_widget.get_threads()
             if all(not t.is_alive() for t in map_threads):
                 self.is_destroyed = True
+                self._mh.close()            # PRIO 98 (R68): its renewals on the way
                 tk.Toplevel.destroy(self)
             return True
         if self._withdrawn:
@@ -988,7 +994,7 @@ class MHWin(PoPTToplevel):
 
     def _format_tree_ent(self, mh_list: dict):
         self._tree_data = []
-        dama_own = _dama_own(getattr(self, '_root_win', None))     # PRIO 46: our active DAMA master / master cycle per port, once per refresh
+        dama_own = _dama_own(getattr(self, '_root_win', None), getattr(self, '_mh', None))  # PRIO 46: our active DAMA master / master cycle per port, once per refresh
         for k, ent in mh_list.items():
 
             if self._port_filter_var.get() != str(ent.port_id) and self._port_filter_var.get():
@@ -1265,6 +1271,7 @@ class MHWin(PoPTToplevel):
 
     def lift(self):
         self._withdrawn = False
+        self._mh.invalidate()               # PRIO 98 (R68): hidden for long - the reopening waits once, fresh
         self._refresh_mh()                  # PRIO 28: the MH table was the state of the first opening
         self._update_conn_his()
         self._update_dx_his(force_update=True)

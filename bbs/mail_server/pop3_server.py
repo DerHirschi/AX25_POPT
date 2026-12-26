@@ -161,8 +161,12 @@ class Pop3Server:
         self._shut.clear()
         self.sec.register((bind, port))
         if self._cfg.get('allow_plain'):
-            logger.warning(f'{self.NAME}: plain text logins allowed from every address (allow_plain): passwords go '
-                           'unencrypted over the network')
+            if is_local_bind(bind):     # R68: only this computer can reach it, logins from it are allowed anyway
+                logger.info(f'{self.NAME}: allow_plain is on, the server listens on loopback only: plain text '
+                            'logins come from this computer only')
+            else:
+                logger.warning(f'{self.NAME}: plain text logins allowed from every address (allow_plain): '
+                               'passwords go unencrypted over the network')
         self.problem = ''
         self._worker = threading.Thread(target=self._work, name=f'{self.NAME}-Worker', daemon=True)
         self._worker.start()

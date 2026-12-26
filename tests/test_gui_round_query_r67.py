@@ -124,7 +124,7 @@ class TestSchemaRounds(unittest.TestCase):
         self.source = src.FacadeSource(self.world.main.ui_client, self.world.main)
 
     def test_one_wait_per_open_then_rounds(self):
-        with assert_no_logs(self, 'gui', 'WARNING'):
+        with assert_no_logs(self, 'PoPT', 'WARNING'):
             first = self.source()
             self.assertEqual(sorted(self.world.waited), ['aprs.srv_status', 'bbs.mailsrv_state', 'schema.state'])
             self.assertEqual(first['mail'], {'pop3': {'running': True, 'port': 10093}})

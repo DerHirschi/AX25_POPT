@@ -763,6 +763,7 @@ class BBS:
             self._step('status_counts', self._status_counts_task)
             self._step('pn_balance', self._pn_balance_schedule)
             self._step('bl_group_warn', self._bl_group_warn_schedule)
+            self._step('sysop_gate', self._sysop_gate_flush)
 
     # B13 (Lücken-Audit R42): the 58d group warning reached no one. Checked once a day in the worker; a warning
     # is sent to the sysop as a PN, the same one again only after BL_GROUP_REWARN_S (memory only).
@@ -885,6 +886,50 @@ class BBS:
         BBS_LOG.info(log_tag + f"Msg: {msg}")
         self._sysop_copy(top, msg)
         self._port_handler.api.set_pmsMailAlarm()
+
+    # S7 (SECURITY>KOORDINATION-405, R68): notes a forward partner causes, gated per partner and cause
+    _GATE_CAUSES = {'no_route': 'bbs_spn_gate_c_no_route', 'rx_error': 'bbs_spn_gate_c_rx_error'}
+
+    def _sysop_gate(self):
+        gate = self.__dict__.get('_sysop_gate_obj')
+        if gate is None:
+            from bbs.bbs_sysop_gate import SysopGate
+            gate = self._sysop_gate_obj = SysopGate()
+        return gate
+
+    def gated_sysop_msg(self, partner: str, cause: str, topic: str, msg: str) -> bool:
+        """ send_sysop_msg at most once per WINDOW_S for (partner, cause); the cases between are counted and
+            told later (_sysop_gate_flush) or with the next PN. True if the PN went out now. """
+        send, before = self._sysop_gate().offer(partner, cause)
+        if not send:
+            BBS_LOG.info(self._logTag + f"sysop PN '{cause}' of {safe_text(partner, 12)} only counted (gate)")
+            return False
+        if before:
+            msg = str(msg) + spn('bbs_spn_gate_more', before)
+        self.send_sysop_msg(topic, msg)
+        return True
+
+    def _sysop_gate_flush(self):
+        """ 60 s task: one summary PN per (partner, cause) whose hour is over and that has counted cases """
+        gate = self.__dict__.get('_sysop_gate_obj')
+        if gate is None:
+            return
+        for partner, cause, count, since in gate.due():
+            when = time.strftime('%H:%M', time.localtime(since)) if since else '?'
+            what = spn(self._GATE_CAUSES[cause]) if cause in self._GATE_CAUSES else safe_text(cause, 20)
+            self.send_sysop_msg(spn('bbs_spn_t_gate_sum', partner), spn('bbs_spn_gate_sum', count, partner, what, when))
+
+    @staticmethod
+    def _rx_partner(path_col, fallback: str = '') -> str:
+        """ the BBS that handed this mail to us: the newest R: line of the stored path, else fallback """
+        try:
+            for line in net_data.path_lines_from_column(path_col):
+                hop = net_data.parse_r_line(line)
+                if hop:
+                    return hop[0]
+        except Exception:           # noqa: BLE001  a broken path only loses the partner name of the note
+            pass
+        return str(fallback or '?').split('.')[0].upper() or '?'
 
     # PRIO 54 (KOORDINATION R52): the same PN also to a sysop elsewhere ('sysop_msg_to' = CALL@BBS, '' = off)
     SYSOP_COPY_PER_H = 30           # copies per hour at most: a storm of notes must not flood the forward
@@ -2317,9 +2362,11 @@ class BBS:
                     if fwd_bbs_call is not None:
                         # R67 log levels (A2): mostly a typing error of the address; the lookup logged why
                         BBS_LOG.warning(log_tag + f"Msg: {msg_id} - {bid}: No BBS to FWD - PN")
-                        self.send_sysop_msg(spn('bbs_spn_t_no_route'), spn(
-                            'bbs_spn_no_route', msg_id, 'P', bid,
-                            f"{msg.get('receiver', '')}@{msg.get('recipient_bbs', '')}", msg.get('subject', '')))
+                        # S7: gated per delivering partner (a partner could flood the sysop)
+                        self.gated_sysop_msg(
+                            self._rx_partner(raw_msg[10], sender_bbs_call), 'no_route', spn('bbs_spn_t_no_route'),
+                            spn('bbs_spn_no_route', msg_id, 'P', bid,
+                                f"{msg.get('receiver', '')}@{msg.get('recipient_bbs', '')}", msg.get('subject', '')))
                     continue
                 mid = self._db.bbs_insert_incoming_msg_to_fwd(msg)
                 if not mid:
@@ -2386,13 +2433,16 @@ class BBS:
         self._build_new_fwd_Q()
         self._check_new_port_tasks()
 
-    def _bin_encode(self, bid: str, title: str, content: bytes):
+    def _bin_encoder_obj(self) -> BinEncoder:
         enc = self.__dict__.get('_bin_encoder')
         if enc is None:
             enc = self._bin_encoder = BinEncoder(
                 on_ready=self._b1_ready,
                 encode=lambda content, title: encode_fa_header(mail_content=content, title=title))
-        return enc.get(bid, title, content)
+        return enc
+
+    def _bin_encode(self, bid: str, title: str, content: bytes):
+        return self._bin_encoder_obj().get(bid, title, content)
 
     def _note_gone_partners(self, gone: dict, log_tag: str):
         """ mails in the forward queue of a partner that is no longer entered (KOORDINATION r50, TestBBS-112 b).
@@ -2417,6 +2467,7 @@ class BBS:
         Get active Fwd-Msg fm DB and prepare them for BBS-FWD-Q (self._fwd_cfg[bbs_call])
         """
         log_tag = self._logTag + 'Build FWD-Q> '
+        self._bin_encoder_obj().begin_round()     # Umstiegstest MD2BBS: B1 at once only within SYNC_BUDGET_S
         db_fwd_q: list = self._db.pms_get_active_fwd_q()
         bid_list       = [x[1] for x in db_fwd_q]
         out_msg_list   = self._db.bbs_get_outMsg_by_BID(bid_list)
@@ -2584,6 +2635,7 @@ class BBS:
                 new_fwd_id_s.append(fwd_id)
 
         self._note_gone_partners(gone_partners, log_tag)
+        self._b1_wait_prune(db_fwd_q)
         seen = self.__dict__.get('_fwd_q_seen')
         if seen:            # PRIO 87: only the entries still active in the DB keep their first sight
             active = {task[0] for task in db_fwd_q}
@@ -2702,11 +2754,24 @@ class BBS:
         if not wait:
             return False
         now = time.time()
-        for bid in [b for b, since in wait.items() if now - since > self.B1_WAIT_S]:
-            del wait[bid]
-        if wait:
-            BBS_LOG.debug(self._logTag + f"{bbs_call}: call waits for the B1 encoding of {', '.join(wait)}")
-        return bool(wait)
+        # R68 J1: an entry over its time stays (expired) until the mail is queued or leaves the queue
+        # (_b1_wait_prune) - deleted here, the next queue build put it back with a new time and the call waited
+        # B1_WAIT_S again and again
+        waiting = [b for b, since in wait.items() if now - since <= self.B1_WAIT_S]
+        if waiting:
+            BBS_LOG.debug(self._logTag + f"{bbs_call}: call waits for the B1 encoding of {', '.join(waiting)}")
+        return bool(waiting)
+
+    def _b1_wait_prune(self, db_fwd_q):
+        """ R68 J1: the waits of mails no longer in the forward queue of their partner go (queue build) """
+        active = {}
+        for task in db_fwd_q:
+            active.setdefault(task[9], set()).add(task[1])
+        for call, q_vars in self._fwd_BBS_q.items():
+            wait = q_vars.get('b1_wait') if isinstance(q_vars, dict) else None
+            if wait:
+                for bid in [b for b in wait if b not in active.get(call, ())]:
+                    del wait[bid]
 
     def _process_bbs_next_fwd_q(self, bbs_call: str):
         log_tag         = self._logTag + f'Process BBS-FWD-Next-Q({bbs_call})> '
@@ -3495,13 +3560,17 @@ class BBS:
                 or not (self._fwd_cfg.get(first) or {}).get('fwd_balance_pn', False):
             return first
         cands, seen = [first], set(skip) | {first}
-        while len(cands) < self.BALANCE_MAX:
-            nxt = self._pn_lookup(msg, seen, None if trace is None else [])
-            if not nxt:
-                break
-            seen.add(nxt)
-            if (self._fwd_cfg.get(nxt) or {}).get('fwd_balance_pn', False):
-                cands.append(nxt)
+        self._route_changes_on = False      # 3.16: only the first lookup is the mail's route
+        try:
+            while len(cands) < self.BALANCE_MAX:
+                nxt = self._pn_lookup(msg, seen, None if trace is None else [])
+                if not nxt:
+                    break
+                seen.add(nxt)
+                if (self._fwd_cfg.get(nxt) or {}).get('fwd_balance_pn', False):
+                    cands.append(nxt)
+        finally:
+            self._route_changes_on = True
         best = self._pick_balanced(cands, quiet=trace is not None)
         if trace is not None:
             rw.balance(trace, best, cands)
@@ -3747,6 +3816,65 @@ class BBS:
             BBS_LOG.info(self._logTag + f"PN balance: {best} of {cands}")
         return best
 
+    ROUTE_NOTED_KEY = 'pn_route_change_noted'   # spec 3.16: pairs 'P>X' told once (BBS config, over a restart)
+    ROUTE_NOTED_MAX = 50
+    ROUTE_DAY_KEY = 'pn_route_change_day'       # [date, count] of the notes told today (BBS config, over a restart)
+    ROUTE_DAY_MAX = 5                           # SECURITY>BBS-63: at most 5 notes per calendar day
+
+    def _route_changed(self, msg: dict, picked: str, way: str, h_first, trace):
+        """ spec 3.16 'not silently rerouted': pass 1 picked `picked` (direct / call / BBS rule) and an earlier
+            partner P had a matching H rule - up to R67 the mail went to P. One WARNING and one sysop PN per pair
+            (P, picked), noted in the BBS config (at most ROUTE_NOTED_MAX, the oldest dropped); at most ROUTE_DAY_MAX notes per
+            calendar day (ROUTE_DAY_KEY, a pair over the cap is not noted: told on a later day). Never for a
+            route_why query (trace) or the extra lookups of the 58d balance. """
+        if trace is not None or not h_first or not getattr(self, '_route_changes_on', True):
+            return
+        hub, el = h_first
+        pair = f'{hub}>{picked}'
+        # read, check and write under one lock: two forward threads never tell the same new pair twice (SECURITY>BBS-63)
+        with self._APPLY_LOCK:
+            pms = self._pms_cfg
+            noted = [str(x) for x in (pms.get(self.ROUTE_NOTED_KEY) or []) if isinstance(x, str)]
+            if pair in noted:
+                return
+            today = time.strftime('%Y-%m-%d', time.localtime(time.time()))
+            day = pms.get(self.ROUTE_DAY_KEY)
+            if not (isinstance(day, (list, tuple)) and len(day) == 2 and day[0] == today and isinstance(day[1], int)):
+                day = [today, 0]
+            if day[1] >= self.ROUTE_DAY_MAX:
+                # over the cap: not noted, so told on a later day; one throttled line with the day's count
+                held = getattr(self, '_route_held', None)
+                held = held if held and held[0] == today else [today, set()]
+                held[1].add(pair)
+                self._route_held = held
+                log_throttled(BBS_LOG, logging.WARNING, 'bbs_route_changed_cap', self._logTag +
+                              f'3.16: {len(held[1])} more PN route change(s) today not told (at most '
+                              f'{self.ROUTE_DAY_MAX} per day); route_why shows the way')
+                return
+            day = [today, day[1] + 1]
+            pms[self.ROUTE_DAY_KEY] = day
+            noted = (noted + [pair])[-self.ROUTE_NOTED_MAX:]
+            pms[self.ROUTE_NOTED_KEY] = noted
+            self._save_route_notes(noted, day)
+        # bid and target come from the foreign mail (SECURITY>BBS-63 KANN 1)
+        bid = safe_text(str(msg.get('bid_mid', '') or msg.get('bid', '') or msg.get('mid', '')), 12)
+        target = safe_text(str(msg.get('recipient_bbs_call', '') or ''), 40)
+        BBS_LOG.warning(self._logTag + f"PN {bid} to {picked} now ({way}), up to R67 over {hub} (H {el}); "
+                                       f"to keep {hub}: BBS rule {target} at {hub}")
+        self.send_sysop_msg(spn('bbs_spn_t_route_changed'),
+                            spn('bbs_spn_route_changed', bid, picked, way, hub, el, target))
+
+    def _save_route_notes(self, noted: list, day: list):
+        """ the noted pairs and the day count into the BBS config, saved (caller holds _APPLY_LOCK) """
+        try:
+            cfg = dict(POPT_CFG.get_BBS_cfg() or {})
+            cfg[self.ROUTE_NOTED_KEY] = list(noted)
+            cfg[self.ROUTE_DAY_KEY] = list(day)
+            POPT_CFG.set_BBS_cfg(cfg)
+            POPT_CFG.request_save()
+        except Exception as ex:     # noqa: BLE001  told anyway; only the memory over a restart is lost
+            log_throttled(BBS_LOG, logging.WARNING, 'bbs_route_noted_save', self._logTag + f'3.16 note: {ex!r}')
+
     def _pn_lookup(self, msg: dict, skip=(), trace=None):
         """ trace (route_why, BBS-86): a list getting (partner, reason, arg) of every partner looked at; the log
             lines go to DEBUG then. Same order and rules as the real lookup, so the explanation cannot drift. """
@@ -3784,7 +3912,10 @@ class BBS:
             else:
                 log.warning(log_tag + text)
 
-        # FWD Config Lookup
+        # FWD Config Lookup (spec 3.16, R68): pass 1 'named' (per partner its blocks, then direct, call rule, BBS
+        # rule), pass 2 'region' (the H rules), both in list order, first hit; then AutoPath
+        h_first = None          # (partner, element): the first partner whose H rule matched in pass 1
+        h_cands = []            # partners left for pass 2: (partner, h_route, alt_route)
         for fwd_bbs, fwd_cfg in self._fwd_cfg.items():
             fwd_cfg: dict
             if fwd_bbs in skip:
@@ -3806,7 +3937,6 @@ class BBS:
                 continue
             # PL Loop Check
             if fwd_bbs in path_list:
-                # TODO set Hold
                 log.info(log_tag + f"Msg: {mid} - No FWD to {fwd_bbs}: the mail came over it (on its path).")
                 on_path.append(fwd_bbs)
                 note.out(fwd_bbs, rw.ON_PATH)
@@ -3831,34 +3961,40 @@ class BBS:
             if fwd_bbs == recv_bbs_call:
                 log.info(log_tag + f"Msg: {mid} - Direct FWD to {fwd_bbs}.")
                 note.pick(fwd_bbs, rw.DIRECT, fwd_bbs)
+                self._route_changed(msg, fwd_bbs, 'direct', h_first, trace)
                 return fwd_bbs
-
             # Call Check
-            if all((
-                recv_call in call_fwd,
-                not alt_route
-            )):
+            if recv_call in call_fwd and not alt_route:
                 log.info(log_tag + f"Msg: {mid} - Rule - Call FWD to {fwd_bbs}.")
                 note.pick(fwd_bbs, rw.RULE_CALL, recv_call)
+                self._route_changed(msg, fwd_bbs, 'call rule', h_first, trace)
                 return fwd_bbs
             # BBS Check
-            if all((
-                    recv_bbs_call in bbs_fwd,
-                    not alt_route
-            )):
+            if recv_bbs_call in bbs_fwd and not alt_route:
                 log.info(log_tag + f"Msg: {mid} - Rule - BBS FWD to {fwd_bbs}.")
                 note.pick(fwd_bbs, rw.RULE_BBS, recv_bbs_call)
+                self._route_changed(msg, fwd_bbs, 'BBS rule', h_first, trace)
                 return fwd_bbs
+            # H rule: only in pass 2; up to R67 it was taken here (3.16 'not silently rerouted')
+            el = None if alt_route else next((e for e in recv_bbs_regio if e in h_route or '#' + e in h_route), None)
+            if el is not None:
+                if h_first is None:
+                    h_first = (fwd_bbs, el)
+                note.out(fwd_bbs, rw.H_AFTER_NAMED, el)     # pass 2 overwrites it if nothing named matched
+            else:
+                note.out(fwd_bbs, rw.NO_RULE)
+            h_cands.append((fwd_bbs, el))
 
-            # Regio Check H-Route
-            for el in recv_bbs_regio:
-                if any((el in h_route , '#' + el in h_route)) \
-                        and not alt_route:
-                    log.info(log_tag + f"Msg: {mid} - Rule - H FWD to {fwd_bbs}.")
-                    note.pick(fwd_bbs, rw.RULE_H, el)
-                    return fwd_bbs
-
-            note.out(fwd_bbs, rw.NO_RULE)
+        # pass 2: the H rules (the blocks were checked in pass 1)
+        for fwd_bbs, el in h_cands:
+            if el is not None:
+                log.info(log_tag + f"Msg: {mid} - Rule - H FWD to {fwd_bbs}.")
+                note.pick(fwd_bbs, rw.RULE_H, el)
+                if trace is not None:       # route_why as before: the partners after the hit were not looked at
+                    order = list(self._fwd_cfg)
+                    for later in order[order.index(fwd_bbs) + 1:]:
+                        note.out(later, rw.AFTER_PICK)
+                return fwd_bbs
 
         ###################
         # Auto Path Lookup

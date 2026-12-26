@@ -94,6 +94,31 @@ def _stored_entry(user_db, call: str):
 
 # ---------------------------------------------------------------- --clear for prp / telnet
 
+def _same_as_sys(rights, base: str) -> bool:
+    """ R68: PRP and SYS password of base are the same one (the N169 migration leaves them so); False if unknown """
+    check = getattr(rights, 'prp_same_as_sys', None)
+    try:
+        return bool(check(base)) if callable(check) else False
+    except Exception:       # noqa: BLE001 - only the note; the removal goes on
+        return False
+
+
+def _note_other(rights, base: str, other: str, same: bool, notes):
+    """ R68 (SECURITY>KOORDINATION-405 S6): removing one of the two N169 passwords leaves the other - say so; when
+    both were the same password (migrated), name the command that removes the other one too """
+    if notes is None:
+        return
+    has = rights.has_sys_login_password if other == TARGET_SYS else rights.has_prp_password
+    if not has(base):
+        return
+    what = 'SYS' if other == TARGET_SYS else 'PRP'
+    text = f'the {what} password of {base} is still set'
+    if same:
+        text += (f' - it was the same password (N169 migration); remove it too with '
+                 f'--set-password {base} --for {other} --clear')
+    notes.append(text)
+
+
 def clear_password(call: str, target: str, user_db=None, notes=None) -> str:
     """ Removes the PRP, SYS (N169) or Telnet password of the base call (Telnet: mode 'password' -> 'off').
         '' = ok, else an error text """
@@ -110,16 +135,20 @@ def clear_password(call: str, target: str, user_db=None, notes=None) -> str:
     if target == TARGET_PRP:
         if not rights.has_prp_password(base):         # U7: an SSID entry's counts too
             return f'{base} has no PRP password'
+        same = _same_as_sys(rights, base)
         error = _write(user_db, lambda: rights.clear_prp_password(base, by='console') or '')
         if not error:
             _audit('prp_pw_removed', base, notes, service='rights')
+            _note_other(rights, base, TARGET_SYS, same, notes)
         return error
     if target == TARGET_SYS:
         if not rights.has_sys_login_password(base):
             return f'{base} has no SYS password'
+        same = _same_as_sys(rights, base)
         error = _write(user_db, lambda: rights.clear_sys_login_password(base, by='console') or '')
         if not error:
             _audit('sys_pw_removed', base, notes, service='rights')
+            _note_other(rights, base, TARGET_PRP, same, notes)
         return error
     state = rights.get_telnet_state(base)
     if entry is None or not state.get('pw_set'):

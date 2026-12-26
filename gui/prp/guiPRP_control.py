@@ -8,11 +8,13 @@ from fnc.str_fnc import get_strTab
 from gui.gui_classes.guiCL_status_icons import StatusFrame, STATE_ICON_DEF_COLOR_DISABLED
 from gui.gui_classes.guiCL_tooltip import Tooltip
 from core.ui_port.plain import thaw
-from gui.guiMain.ui_access import channel_snap, core_query, has_query, snapshot
+from gui.guiMain.ui_access import channel_snap, core_query, core_query_async, has_query, snapshot
 from gui.prp.admin.station_proxy import ChannelProxy
 from prp.prp_const import PRP_RM_RESP_LOGIN, PRP_RM_RESP_LOGOUT
 
 
+CHAN_STATES = 'prp.chan_states'
+CHAN_STATES_EVERY_S = 0.5    # the rows are asked again this often while the PRP page is shown (local query, no wait)
 STATE_WRAP = 210        # px: beside the lights (~170-190 px) in the ~425 px side frame, room for wider fonts
 BTN_STYLE = 'PRPSide.TButton'
 
@@ -202,7 +204,7 @@ class PRP_ControlFrame(ttk.Frame):
         if self._get_station is not None:
             return self._get_station()
         ch_id = int(getattr(self._main_gui, 'channel_index', 0) or 0)
-        rows = thaw(snapshot(self._main_gui, 'prp.chan_states') or {}) if has_query('prp.chan_states') else {}
+        rows = self._chan_rows(ch_id) if has_query(CHAN_STATES) else {}
         row = rows.get(str(ch_id)) if isinstance(rows, dict) else None
         if not row:
             self._station = None
@@ -213,6 +215,47 @@ class PRP_ControlFrame(ttk.Frame):
         else:
             station.update(row)
         return station
+
+    def _chan_rows(self, ch_id: int) -> dict:
+        """ R68 (DEV-GUI waits #12, KOORDINATION>PRP-70): the rows of prp.chan_states without waiting in the Tk
+        thread - the last answer; a new one over query_async, at most every CHAN_STATES_EVERY_S, at once after a
+        command of this frame or a channel switch; its answer repaints the frame. Refused at once (a client
+        without query_async, the limit of open queries): this read is the snapshot as before, the next one tries
+        query_async again. A failed answer keeps the last rows (the core logs it). """
+        st = self.__dict__.setdefault('_rows_st', dict(rows=None, ticket=0, asked=0.0, dirty=True, ch=None,
+                                                       painted_ch=None))
+        if st['ch'] != ch_id:
+            st['ch'], st['dirty'] = ch_id, True
+        if st['ticket']:
+            return st['rows'] or {}
+        now = time.monotonic()
+        if not (st['dirty'] or st['rows'] is None or now - st['asked'] >= CHAN_STATES_EVERY_S):
+            return st['rows']
+        st['ticket'] = core_query_async(self._main_gui, CHAN_STATES, self._chan_rows_done)
+        if not st['ticket']:
+            st['rows'], st['painted_ch'] = thaw(snapshot(self._main_gui, CHAN_STATES) or {}), ch_id
+            return st['rows']
+        st['asked'], st['dirty'] = now, False
+        return st['rows'] or {}
+
+    def _chan_rows_done(self, ok, _error, value):
+        """ Tk thread (the collector's beat): the answer of _chan_rows; the frame is painted again when the rows
+        changed, the check boxes taken over at the first answer and after a channel switch """
+        st = self.__dict__.get('_rows_st')
+        if st is None:
+            return
+        st['ticket'] = 0
+        if not ok:
+            return
+        rows = thaw(value or {})
+        sync = st['rows'] is None or st['painted_ch'] != st['ch']
+        if rows == st['rows'] and not sync:
+            return
+        st['rows'], st['painted_ch'] = rows, st['ch']
+        try:
+            self.refresh(sync_vars=sync)
+        except tk.TclError:     # the frame went away while the answer was on its way: nothing to paint
+            return
 
     def _get_prp_remote_stat_by_key(self, state_key: str):
         prp = self._get_prp()
@@ -238,6 +281,7 @@ class PRP_ControlFrame(ttk.Frame):
 
     def _mark_cmd_pending(self):
         self._pending_cmd_since = time.monotonic()
+        self.__dict__.get('_rows_st', {})['dirty'] = True      # its effect: asked at the next read
 
     def _cmd_start_rem_mon(self):
         self._cmd_update_rem_states(dict(gui_rem_mon=True))

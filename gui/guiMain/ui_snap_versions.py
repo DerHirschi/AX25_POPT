@@ -9,6 +9,12 @@ snapshot_version is a round trip; the main window's tasker asked one per site an
   * The first read of a name asks the client once (the event of its first version may have come before the
     subscription); after a resync every name is asked once again.
   * Safety net: a version older than MAX_AGE_S is asked again, so a lost event costs at most MAX_AGE_S.
+  * R68 (WARTESTELLEN_R67 #6): a client with snapshot_versions(names) answers every name in one round trip -
+    a stale or new name then asks for all names known here and every snapshot the core registers (at most
+    SNAP_NAMES_MAX) at once, and all of them start their age again. Before each name cost its own round trip, ca.
+    45 in a smoke run at 200 ms (first reads, and every 30 s the snapshots that did not change). A name missing in
+    that answer (role, local only) is asked alone, as before; a client whose snapshot_versions is not there
+    (NotImplementedError) or refuses the list is not asked so again.
   * The version is a hint "changed", the reader always reads the snapshot itself: an event late or merged on its
     way (CORE>GUI-33 point 4) only costs one read too many, never a wrong value.
 
@@ -27,6 +33,15 @@ DRAIN_BUDGET_S = 0.02        # a read drains what is already queued, no more
 DRAIN_MAX = 200
 
 
+def _registered_snapshots() -> tuple:
+    """ the snapshot names of the core (asked along in one round trip) and the core's limit of one call """
+    try:
+        from core.ui_port import queries
+    except ImportError:         # pragma: no cover - the GUI always ships the core package
+        return (), 64
+    return tuple(sorted(getattr(queries, 'SNAPSHOTS', {}))), int(getattr(queries, 'SNAP_NAMES_MAX', 64))
+
+
 class SnapVersions:
 
     def __init__(self, clock=time.monotonic):
@@ -36,6 +51,7 @@ class SnapVersions:
         self._versions = {}             # name -> (version, monotonic time it was learnt)
         self.resyncs = 0
         self.asked = 0                  # snapshot_version calls (tests, the latency probe's counterpart)
+        self._no_many = None            # the client whose snapshot_versions is not there or refused the list
 
     # ------------------------------------------------------------ subscription
     def attach(self, client) -> bool:
@@ -97,9 +113,10 @@ class SnapVersions:
             self._versions[name] = (version, self._clock())
 
     # ------------------------------------------------------------ reader
-    def version(self, client, name: str, ask) -> int:
+    def version(self, client, name: str, ask, ask_many=None) -> int:
         """ the version of snapshot name for this client; ask(name) is the client's snapshot_version, called only
-        for the first read, after a resync, after MAX_AGE_S without event or without subscription """
+        for the first read, after a resync, after MAX_AGE_S without event or without subscription. ask_many(names)
+        -> {name: version} (None: the client has no snapshot_versions) asks all names known here in one go """
         if not self.attach(client):
             self.asked += 1
             return ask(name)
@@ -109,9 +126,39 @@ class SnapVersions:
         old = self._versions.get(name)
         if old is not None and now - old[1] < MAX_AGE_S:
             return old[0]
+        if ask_many is not None and self._no_many is not client and self._ask_all(client, name, ask_many, now):
+            return self._versions[name][0]
         self.asked += 1
-        version = int(ask(name) or 0)
+        return self._learn(name, int(ask(name) or 0), now)
+
+    def _learn(self, name: str, version: int, now: float) -> int:
+        old = self._versions.get(name)
         if old is not None and old[0] > version:
             version = old[0]            # an event newer than the answer: keep the newer one
         self._versions[name] = (version, now)
         return version
+
+    def _ask_all(self, client, name: str, ask_many, now: float) -> bool:
+        """ one round trip for name, every name known here and the core's snapshots; True if the answer had name """
+        registered, limit = _registered_snapshots()
+        others = sorted((set(self._versions) | set(registered)) - {name})
+        names = [name] + others[:max(0, limit - 1)]
+        self.asked += 1
+        try:
+            got = ask_many(names)
+        except (NotImplementedError, ValueError, TypeError):    # not there (UiClient base) / list refused
+            self._no_many = client
+            return False
+        if not isinstance(got, dict):
+            self._no_many = client
+            return False
+        found = False
+        for key in names:
+            try:
+                version = int(got[key] or 0) if key in got else None
+            except (TypeError, ValueError):
+                version = None
+            if version is not None:
+                self._learn(key, version, now)
+                found = found or key == name
+        return found

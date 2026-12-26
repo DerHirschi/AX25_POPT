@@ -22,6 +22,7 @@ row per minute). Without a taker, batches are dropped after BATCH_KEEP (nothing 
 import threading
 import time
 
+from core.routing.constants import rtt2qual
 from core.routing.routing_db import DG
 
 SRC = 'NR'
@@ -71,8 +72,10 @@ def collect(engine, now: float = None) -> tuple:
             continue                    # not reachable now: nothing seen
         sights.append(_sight(node.call, now, best_p.port_id, node.alias, '', 'node', node.first_seen))
         if best_p.call != node.call and not getattr(best_p, 'internal', False):
+            # the inventory keeps NET/ROM quality 0..255 (catalog QUALITY_KINDS); find_best gives the transport
+            # time in 10 ms (up to HORIZON): before, the check dropped it for almost every route (N174/PRIO 101 F1)
             links.append(dict(a=_call(best_p.call), b=_call(node.call), kind='nr_route', ts=now, port=NO_PORT,
-                              quality=int(best_q)))
+                              quality=rtt2qual(int(best_q))))
     for entry in list(getattr(engine, 'heard_nodes', {}).values()):
         last = entry.get('last')
         if not entry.get('call') or not last or now - last > HEARD_MAX_AGE:

@@ -145,7 +145,7 @@ class DebugTab(ttk.Frame):
                            if mb is not None and files is not None else '')
 
     def _load_limits(self):
-        st = self._win.debug_status()
+        st = self._win.debug_status(fresh=True)         # after routing.debug_set: its new state (PRIO 98, R68)
         for key, var in self._lim.items():
             var.set(str(st.get(key, DEBUG_LIMITS[key][0])))
 

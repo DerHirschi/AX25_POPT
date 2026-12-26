@@ -348,11 +348,33 @@ class TestFacadeHubKept(unittest.TestCase):
         hub.providers()
         self.assertEqual(len(self.client.queries), 2)
 
-    def test_close_keeps_nothing(self):
-        self.hub.providers()
-        self.hub.close()
-        self.hub.providers()
+    def test_close_keeps_nothing_without_owner(self):
+        from gui.plots.statistic.facade_hub import FacadeHub
+        hub = FacadeHub(self.client, clock=self.clock)
+        hub.providers()
+        hub.close()
+        hub.providers()
         self.assertEqual(len(self.client.queries), 2)
+
+    def test_next_window_reads_the_shared_answers(self):
+        """ R68: a statistics window opened again (same main window, same client) does not wait again """
+        from gui.plots.statistic.facade_hub import FacadeHub
+        self.hub.providers()
+        self.hub.describe('p1')
+        self.hub.close()
+        hub = FacadeHub(self.client, clock=self.clock, owner=self.root)
+        self.assertEqual(hub.providers(), [{'id': 'p1', 'available': True}])
+        hub.describe('p1')
+        self.assertEqual(self.client.queries, [('stats.providers', {}), ('stats.describe', {'provider': 'p1'})])
+
+    def test_new_client_starts_empty(self):
+        from gui.plots.statistic.facade_hub import FacadeHub
+        self.hub.providers()
+        other = AsyncClient({'stats.providers': [{'id': 'p9', 'available': True}]})
+        self.root.ui_client = other
+        hub = FacadeHub(other, clock=self.clock, owner=self.root)
+        self.assertEqual(hub.providers(), [{'id': 'p9', 'available': True}])
+        self.assertEqual(len(other.queries), 1)
 
 
 class TestBbsLinkKept(unittest.TestCase):

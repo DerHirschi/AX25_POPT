@@ -18,7 +18,7 @@ from __future__ import annotations
 import textwrap
 
 from core.routing.bridge import CLASSES
-from core.routing.config import (AUTO_LIMITS, AXIP_SHARE_LIMITS, CTEXT_HOLD_MAX, FLAP_DAMP_LIMITS, BEACON_LIMITS, CHECK_LIMITS, getNew_link_cfg, getNew_routing_cfg,
+from core.routing.config import (AUTO_LIMITS, AXIP_SHARE_LIMITS, CTEXT_HOLD_MAX, FLAP_DAMP_LIMITS, STABILITY_LIMITS, BEACON_LIMITS, CHECK_LIMITS, getNew_link_cfg, getNew_routing_cfg,
                                  normalize_routing_cfg)
 from core.routing.constants import PARAM_LIMITS
 from core.routing.debug_const import CATEGORIES, DEBUG_LIMITS
@@ -102,6 +102,13 @@ GROUPS = {
                   'nicht; ab Werk aus.',
                   'A link that breaks and comes back again and again in a short time counts worse for a while '
                   'afterwards, so ways over steadier links are chosen. PoPT extension, TNN has none; off by default.'),
+    'stability': ('Netz-Stabilität', 'Network stability',
+                  'Zählt verdächtige Werte je Nachbar (64-Bit-Spur, fast unmögliche Laufzeiten, große Sprünge) und '
+                  'prüft jeden eigenen Eintrag vor dem Senden. Ein Nachbar kann die Zieltabelle nicht fluten. Ein '
+                  'Verlust wirkt immer sofort. PoPT-Erweiterung, TNN kennt das nicht.',
+                  'Counts suspect values per neighbour (64-bit trace, nearly impossible transport times, big jumps) '
+                  'and checks every own entry before it is sent. One neighbour cannot flood the destination table. A '
+                  'loss always acts at once. PoPT extension, TNN has none.'),
     'debug': ('Diagnose', 'Diagnostics',
               'Das Routing-Log data/logs/routing.log und das Debug-Paket für die Fehlersuche. Ändert nichts am Funk.',
               'The routing log data/logs/routing.log and the debug bundle for troubleshooting. No effect on the radio.'),
@@ -845,6 +852,80 @@ DOC = {
         ('Abstand zur dritten und jeder weiteren Prüfung.', 'Interval to the third and every further check.'),
         ('Wie die erste Nachprüfung.', 'Like the first recheck.'), unit='min', gui=_SHARE),
 
+    # ---------------------------------------------------------------- stability (PRIO 96, ROUTING_STABILITAET.md)
+    'stability.mode': Doc(
+        'stability', ('Betriebsart', 'Mode'),
+        ('off, observe (Vorgabe) oder active.', 'off, observe (default) or active.'),
+        ('observe: zählt (Stufe A), prüft die eigenen Einträge vor dem Senden und begrenzt neue Ziele je Nachbar (Stufe B); an der Wegwahl ändert sich nichts. off: nichts davon. active: dazu Hysterese, Echo-Sperre, Glättung (Stufe C) und Abwertung auffälliger Nachbarn (Stufe D).',
+         'observe: counts (stage A), checks our own entries before sending and limits new destinations per neighbour (stage B); the choice of the way is unchanged. off: none of it. active: also hysteresis, echo hold-down, smoothing (stage C) and demotion of suspect neighbours (stage D).'),
+        advice=('observe lassen.', 'Keep observe.'), gui=_CHECK),
+    'stability.new_dest_max': Doc(
+        'stability', ('Neue Ziele je Nachbar und Stunde', 'New destinations per neighbour and hour'),
+        ('Mehr neue Ziele nimmt PoPT von einem Nachbarn in einer Stunde nicht an.',
+         'PoPT takes no more new destinations from one neighbour within an hour.'),
+        ('Updates bekannter Wege und Verlustmeldungen gelten immer. Eine WARNING je Nachbar und Stunde.',
+         'Updates of known ways and loss reports always pass. One WARNING per neighbour and hour.'), gui=_CHECK),
+    'stability.min_hop_tt': Doc(
+        'stability', ('Kleinste Laufzeit je Hop', 'Lowest time per hop'),
+        ('Darunter zählt eine INP-Laufzeit als fast unmöglich (nur Zähler).',
+         'Below this an INP transport time counts as nearly impossible (counter only).'),
+        ('In 10 ms. Hop 10 und 11 (unbekannt) zählen nie.', 'In 10 ms. Hops 10 and 11 (unknown) never count.'),
+        unit='10 ms', gui=_CHECK),
+    'stability.jump_factor': Doc(
+        'stability', ('Sprungfaktor', 'Jump factor'),
+        ('So viel besser als die letzte Meldung über denselben Nachbarn zählt als Sprung (nur Zähler).',
+         'This many times better than the last report over the same neighbour counts as a jump (counter only).'),
+        ('Die erste Meldung und die erste nach "unerreichbar" zählen nie.',
+         'The first report and the first after "unreachable" never count.'), gui=_CHECK),
+    'stability.hyst_pct': Doc(
+        'stability', ('Hysterese in %', 'Hysteresis in %'),
+        ('Ein anderer Weg löst den aktuellen erst ab, wenn er so viel Prozent besser ist (nur active).',
+         'Another way replaces the current one only when it is this many percent better (active only).'),
+        ('Und zugleich um hyst_min besser. Ein Verlust schaltet immer sofort um.',
+         'And at the same time better by hyst_min. A loss always switches at once.'), unit='%', gui=_CHECK),
+    'stability.hyst_min': Doc(
+        'stability', ('Hysterese mindestens', 'Hysteresis at least'),
+        ('Ein anderer Weg muss auch mindestens so viel besser sein (nur active).',
+         'Another way must also be at least this much better (active only).'),
+        ('In 10 ms. 0 = nur die Prozent-Regel.',
+         'In 10 ms. 0 = the percent rule only.'), unit='10 ms', gui=_CHECK),
+    'stability.echo_hold_s': Doc(
+        'stability', ('Echo-Sperre', 'Echo hold-down'),
+        ('Nach dem Verlust des besten Wegs so lange nur Wege, die schon vorher bestanden (gegen Zählen bis unendlich).',
+         'After the loss of the best way only ways that existed before, for this long (against count to infinity).'),
+        ('In s, 0 = aus. Direkte Nachbarn und ein neuer Link, der das Ziel direkt meldet, sind ausgenommen. In observe nur gezählt.',
+         'In s, 0 = off. Direct neighbours and a new link that reports the destination directly are exempt. In observe only counted.'), unit='s', gui=_CHECK),
+    'stability.report_min_s': Doc(
+        'stability', ('Verbesserung höchstens alle', 'Improvement at most every'),
+        ('Eine Verbesserung je Nachbar und Ziel übernimmt PoPT höchstens so oft (nur active).',
+         'PoPT takes an improvement per neighbour and destination at most this often (active only).'),
+        ('In s, 0 = aus. Verschlechterung, Verlust und die erste Meldung gelten sofort.',
+         'In s, 0 = off. A worsening, a loss and the first report are taken at once.'), unit='s', gui=_CHECK),
+    'stability.demote_factor': Doc(
+        'stability', ('Abwertung (Faktor)', 'Demotion (factor)'),
+        ('Wege über einen auffälligen Nachbarn zählen so viel mal schlechter, wo es einen anderen Weg gibt (nur active).',
+         'Ways over a suspect neighbour count this many times worse where another way exists (active only).'),
+        ('1 = aus. Der Nachbar bleibt nutzbar; ein einziger Weg bleibt unverändert.',
+         '1 = off. The neighbour stays usable; an only way stays unchanged.'), gui=_CHECK),
+    'stability.demote_hits': Doc(
+        'stability', ('Abwertung ab Treffern', 'Demotion from hits'),
+        ('So viele Verdachtsmeldungen eines Nachbarn in einer Stunde werten ihn ab.',
+         'This many suspect reports of a neighbour in one hour demote it.'),
+        ('Summe der Zähler tnn64, p3, p4 und p5. trusted, L, L+ und interne Links nie.',
+         'Sum of the counters tnn64, p3, p4 and p5. Never trusted, L, L+ or internal links.'), gui=_CHECK),
+    'stability.release_quiet': Doc(
+        'stability', ('Freigabe nach ruhigen Minuten', 'Release after quiet minutes'),
+        ('Ein abgewerteter Nachbar wird frei, wenn er so lange unter der Schwelle bleibt.',
+         'A demoted neighbour is released when it stays below the threshold this long.'),
+        ('Einmal je Minute geprüft. Eine WARNING bei der Abwertung, eine INFO bei der Freigabe.',
+         'Checked once a minute. One WARNING at the demotion, one INFO at the release.'), unit='min', gui=_CHECK),
+    'stability.trusted': Doc(
+        'stability', ('Vertraute Nachbarn', 'Trusted neighbours'),
+        ('Diese Nachbarn werden nie abgewertet.',
+         'These neighbours are never demoted.'),
+        ('Rufzeichen, höchstens 100.',
+         'Calls, at most 100.'), gui=_CHECK),
+
     # ---------------------------------------------------------------- flap damping (NETROM-110, R49)
     'flap_damp.on': Doc(
         'flap_damp', ('Wackelnde Links dämpfen', 'Damp wobbly links'),
@@ -1550,6 +1631,8 @@ def _limits_table(key: str):
         return AXIP_SHARE_LIMITS[name][1:]
     if section == 'flap_damp' and name in FLAP_DAMP_LIMITS:
         return FLAP_DAMP_LIMITS[name][1:]
+    if section == 'stability' and name in STABILITY_LIMITS:
+        return STABILITY_LIMITS[name][1:]
     if section == 'debug' and name in DEBUG_LIMITS:
         return DEBUG_LIMITS[name][1:]
     if key.startswith('ip.limits.'):

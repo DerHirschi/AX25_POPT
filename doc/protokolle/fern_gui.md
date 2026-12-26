@@ -20,10 +20,18 @@ Vier Wege: `login`, `query`, `call` und `events` (Long-Poll, Bündel alle 250 ms
 sind die JSON-Drahtform aus `core/ui_port/wire.py`; Fehler kommen als `{"error": <Klasse>, "msg": <Text>}`.
 
 - Anmeldung mit Rufzeichen und GUI-Passwort (`check_gui_login`); Rolle admin, operator oder viewer aus der UserDB.
+- Höchstens eine Anmeldung je Rufzeichen (R68, Security S4): eine neue Anmeldung desselben Rufzeichens beendet die
+  alte (`replaced`). Ein Konto belegt so nie mehr als einen der `max_gui`-Plätze.
 - Das Token (256 Bit) gilt nur auf der Verbindung, auf der es ausgegeben wurde; die Ereignis-Verbindung bindet sich
   mit einem Einmal-Ticket. Nie in einer URL, nie im Log, nie auf der Platte der GUI.
 - Über das Netz gilt nie „lokal“, auch nicht über Loopback oder einen SSH-Tunnel. Was nur lokal ist, steht in einer
   Tabelle im Kern; Unbekanntes wird abgelehnt. Wirft eine Prüfung, wird abgelehnt.
+- Ohne Warten (R68): `snapshot_versions(names)` liest die Versionen mehrerer Momentaufnahmen auf einmal (§5.1b),
+  `call_async` sendet Befehle wie `query_async` mit Ticket und `done` im `poll()` (§5.2b). Keine neue Drahtform,
+  keine neuen Rechte.
+- Reißt die Verbindung ab, bevor ein gesendeter Befehl sein Ende gemeldet hat, liefert der Client ein drittes
+  Ergebnis „Verbindung weg – Ergebnis unbekannt“ (§5.2a): weder Erfolg noch Fehler. Der Aufrufer lädt neu; der
+  Client wiederholt den Befehl nie von selbst.
 - Die Protokollversion muss passen; eine andere PoPT-Version ergibt nur eine Warnung (N165).
 - Versionen der Momentaufnahmen kommen mit dem Ereignisstrom; die GUI fragt sie nicht je Takt ab.
 - Bedienbar bis 200 ms Laufzeit (N165): im Tk-Thread nur Momentaufnahmen und asynchrone Aufrufe.
@@ -163,6 +171,11 @@ Example values in this file: server 192.0.2.10 port 10093, calls MD1xxx.
   3 failures per account and hour, then the account waits whatever the address, with a Security notice the first
   time. The answer to a failed login is always the same
   (`AuthFailed`, 401), whatever the reason.
+- At most one login per call (R68, SECURITY>KOORDINATION-405 S4, decided by DEV-Koordination): a successful login
+  of a call that is logged in already ends the old login (`session_end`, why `replaced`; its control connection is
+  then closed like after a logout, without a `slow_client` report). `max_gui` counts the other calls only, so one
+  account, also with a stolen viewer password, never holds more than one place. The old login ends only when the
+  new one is in place (password, role, account and lock checked); a failed login never ends it.
 - The core registers the client (`clients.registry(core).register('net', role)`); `client_id` is issued by the
   core, never chosen by the client (M2). One `NetSession` per login.
 - The password is never written to a log, never kept by the core after the check and never stored by the GUI
@@ -179,7 +192,7 @@ Example values in this file: server 192.0.2.10 port 10093, calls MD1xxx.
   with a ticket (§4.3).
 - Lifetime: invalid after `idle_s` (900 s) without a request, after `max_s` (12 h) in any case, and at once on
   `logout`, when the **control** connection closes (a broken event connection does not end it: a new ticket, §4.3), on a password or role change of the account, when the account is switched
-  off, when "remote off" is set and when the core restarts (tokens live in memory only). A client then logs in again
+  off, when the same call logs in again (`replaced`, §4.1), when "remote off" is set and when the core restarts (tokens live in memory only). A client then logs in again
   (§6.5).
 
 ### 4.3 The event connection: `POST /gui/v1/events/attach`
@@ -275,6 +288,25 @@ client.poll()                                               # the GUI's fetch ti
 - **LocalClient:** never waits; snapshot read at the call, job and `slow` queued (`notify=False`, the answer kept
   in the client's list), all delivered in `poll`. The test stand counts `query_async` as "does not wait".
 
+### 5.1b Versions of several snapshots at once: `snapshot_versions` (R68, GUI waiting points)
+
+```
+client.snapshot_versions(['channels', 'ports', 'core_state'])   # -> {'channels': 18, 'ports': 5, 'core_state': 3}
+```
+
+- One call instead of one `snapshot_version(name)` per name (the GUI's round at login, after `resync` and its
+  safety round every `MAX_AGE_S`). The answer has exactly the names the client may read now; a name that is
+  unknown, not a snapshot, `local_only` for this origin or above the role **is missing** from the dict (no error,
+  no hint which of the reasons). 0 = known, not built yet (as `snapshot_version`).
+- **Rights:** the same check as reading the snapshot with `query` (origin, role, `local_only` fail-closed); a
+  check that raises leaves the name out. Never more than `snapshot_version` gives.
+- **Wire:** none. Over the net the client reads the `versions` table of its last bundle (§6.3), which the server
+  already built by the login's role; nothing is asked per call. Locally the client reads the core's version table.
+- **Limits:** at most `queries.SNAP_NAMES_MAX` (64) names per call; more, or not a list/tuple of str: `ValueError`
+  at once (a programming error of the caller, no partial answer). Never waits, never takes the rate (it is no
+  request).
+
+
 ### 5.2 `POST /gui/v1/call`
 
 ```
@@ -293,6 +325,107 @@ client.poll()                                               # the GUI's fetch ti
   table; a command without one counts as admin (fail-closed).
 - **Audit** (SOLL): every writing command with account, role, command, target and source IP. A command that sends
   over radio names the account in the log (call responsibility). **viewer never sends.**
+
+### 5.2a Connection lost before the answer: result unknown (PRIO 98, R68)
+
+A writing command (every `call`: `cfg.set`, `routing.audit_set`, `chan.set_courtesy` ...) that was sent over the
+net and whose end the client did not learn has a **third outcome: "connection lost - result unknown"**. It is
+neither success nor error: the command may have run, run in part or not at all.
+
+```
+job = client.call('cfg.set', area='routing', value=..., base_version=7)
+#  > 0  the core queued it (job_id); its end comes as job_done
+#  < 0  sent, but no answer came: a local id, its job_done (unknown) follows in the client's next delivery
+#    0  refused (an error answer, §7, or nothing was sent): no job_done
+```
+
+- **When unknown** (the client decides it; the server sends nothing new):
+  - the `POST /gui/v1/call` was sent (also in part) and no complete answer came: connection closed or reset,
+    read timeout, a short or broken body (not wire data);
+  - the answer `{"ok": true, "job_id": n}` came, then the event connection ended, a `resync` came or the login
+    ended (logout, `AuthFailed`, the client closes) before its `job_done`: the `job_done` may have been in the
+    lost part of the stream.
+- **Not unknown:** an error answer of §7 (`CommandRefused`, `AuthFailed`, `Unavailable`, `WireError`, `TooLarge`,
+  `Refused`, `ProtocolMismatch`) means the command was not queued: `call` gives 0 as before. A connection that
+  could not be opened (nothing sent) is the same: 0. A `job_done` with `ok: false` is `JobFailed` as before.
+- **Form:** the client delivers one `job_done` per such command to its own subscriptions, as if it came from the
+  core: `{"id": <job_id or local id>, "name": <command>, "ok": false, "error": "connection lost - result unknown",
+  "unknown": true}`. `ok` stays false, so code that reads only `ok` never shows a success; the third state is the
+  field `unknown` (`call_book.is_unknown(fields)`). The text is the constant `call_book.RESULT_UNKNOWN`, never a
+  server text, never a path or a token.
+- **Exactly once:** every command the client sent gets exactly one end: its real `job_done`, or the unknown one.
+  A real `job_done` that arrives after the unknown one (the same login after a `resync`) is dropped, logged at
+  debug only. Limit: the client remembers an id that ended as unknown for `call_book.ENDED_KEEP_S` (1 h)
+  and at most `call_book.ENDED_MAX` (4096) ids; a real `job_done` later than that would end it a second time
+  (a login lasts at most `MAX_S`, a stream that late is not expected).
+- **The caller reloads:** after an unknown result the caller reads the affected state again (snapshot, `cfg.get`,
+  the list of the window) before it shows a value or lets the user change it again; a config write that comes back
+  `StaleVersion` then is the normal case. The GUI shows the third state itself (DEV-GUI, on this field).
+- **Never repeated by the client:** the client never sends an unknown command again by itself (it could run twice:
+  a second radio transmission, a second link). Only the user decides that, after the reload.
+- **Limits:** at most `call_book.MAX_OPEN` (64) open commands per client (sent, or waiting for `job_done`); beyond
+  that the oldest waiting one ends as unknown at once (its `job_done` would no longer find a waiter,
+  `ui_access.JOB_WAITERS_MAX` 64). Are all 64 still being sent (no answer yet), a further `call` is refused with 0
+  and not sent. No deadline of its own
+  while the connection stands: a command can wait in the job queue.
+- **Rights and audit:** unchanged. The server audits every command it queued (§5.2), also when its answer got lost
+  on the way back; nothing of this travels on the wire.
+- **LocalClient:** unchanged. It has no transport; its `close()` ends the GUI's waiters as before
+  (`ui_events_tk.lost_client`).
+- **Build:** the book `core/ui_port/call_book.py` (`PendingCalls`, Tk-free, any thread) is the client side the
+  NetClient (S4, DEV-GUI) uses: `sending(name)` before the POST, `accepted` / `refused` / `no_answer` with its
+  answer, `done(job_id)` for each `job_done` of the stream, `lost()` on connection loss, `resync`, logout and
+  `close()`.
+
+### 5.2b Commands without waiting: `call_async` (R68, GUI waiting points)
+
+```
+ticket = client.call_async(name, args, done=None, owner=None)   # int > 0, or 0: refused at once (no done)
+client.cancel(ticket); client.cancel_owner(owner)               # the same book as query_async (§5.1a)
+client.poll()                                                   # done(ok, error, result) of due tickets
+```
+
+- For commands the GUI sends often or from the Tk thread (`notify.popup_take`, `alarm.reset`, `chan.bell_ack`,
+  `sound.speak`, `ft.ask_available`, `cfg.set`): `call` waits over the net for the job id (one round trip);
+  `call_async` never waits. The client sends in the background and binds the job id when its answer comes.
+- `done(ok, error, result)` runs only inside `poll()` (the Tk thread), exactly once per ticket unless cancelled:
+  - the command ran: `done(True, '', result)` (`result` only for `command(result=True)`, else None);
+  - it failed (`JobFailed`): `done(False, text, None)`, over the net the general `NET_ERROR` text (§7);
+  - refused after sending (an error answer of §7, e.g. rate or a full job queue): `done(False, short text, None)`,
+    the short text is the error class of §7 with its `msg` through `safe_text`, never a raw server answer
+    (SECURITY>CORE-63);
+  - **connection lost, `resync`, logout or `close()` before its end: `done(False, call_book.RESULT_UNKNOWN,
+    None)`** - the third result of §5.2a (`call_book.is_unknown(error)`); the caller reloads, the client never sends
+    it again.
+- Refusals known without a round trip (unknown name, arguments, `choices`, role or `local_only` by the registry,
+  the client's limit full) give ticket 0 and no `done`, logged throttled (`ui_call_async_refused`, registered names
+  only).
+- **`done=None`:** fire and forget - the ticket counts against the limit and ends as any other, no callback.
+  Only for commands whose failure the user need not see (`alarm.reset`, `chan.bell_ack`, `notify.popup_take`);
+  never for writing config, rights or security commands (`cfg.set`, `userdb.*`, `security.*` ...): the user would
+  see neither `JobFailed` nor `RESULT_UNKNOWN` and take a value not written for saved (SECURITY KANN).
+- **The job-name rule holds as for `call` (§5.2):** a second command with the same job name (the same command and
+  key, e.g. `notify.popup_take` twice) while the first still waits is refused: ticket 0, no `done`. That is the
+  core's rule against flooding one job queue, not a limit of `call_async`; the GUI queues such frequent commands
+  itself (O6) and sends the next after the `done` of the one before.
+- **Order:** the client sends the `call_async` of one client in the order they were made (one sender, FIFO), so two
+  `cfg.set` of different areas arrive in their order; the core runs them in its job queues as for `call`. `done` comes per ticket when
+  its end is known (no hold-back by name: a command has its effect in the core, not in the window).
+- **cancel** ends only the waiting for the answer (no `done`); it never withdraws the command, which may already
+  run. A late end is dropped.
+- **Wire:** none new. The client sends `POST /gui/v1/call` as for `call` and binds the `job_id`; the end comes as
+  `job_done` (§5.2) to the sending login only.
+- **Rights and limits:** the same check as `call` on the server (origin, role of the login, `local_only`
+  fail-closed, arguments, `choices`, the rate and the job queues per account, SECURITY>CORE-48); `call_async` is
+  another way to wait, no new right, no new limit on the server. On the client at most `MAX_OPEN_CALLS` open
+  tickets: net 8 (the job room of one account), local 64; beyond: ticket 0. No deadline of its own while the
+  connection stands (a command can wait in the job queue); locally `close()` ends every open ticket with
+  `done(False, 'no connection to the core', None)` as for query_async.
+- **Audit:** unchanged: the server audits every net command it queued (§5.2), the core's own audit (e.g. `cfg`
+  `area_set`) names the user as for `call`.
+- **LocalClient:** queues at once (`commands.dispatch`), never waits; the end goes into the book from the job
+  thread, `done` in the next `poll()`.
+
 
 ## 6. Events
 
@@ -453,6 +586,10 @@ class back (`wire.error_from_wire`), an unknown class becomes `RuntimeError`.
 - **O8** (DEV-GUI) after `snapshot_changed` the GUI reads the snapshot again; over the net in the background (fetch
   on the event, never in the Tk thread) or the value of small snapshots comes in the bundle itself. GUI side in
   S3.4b. Never values of large snapshots in the bundle, so the size limits hold (Security).
+- **O9** step-up (SKIZZE_FERN_ADMIN_TRANSPORT §5, F4/F5, SECURITY>CORE-63): once a command can ask for the
+  password again, that comes as an error class of its own (e.g. `StepUpRequired`) in `done(False, ...)`; the client
+  asks the user and sends the command again only then, as a new command - never on its own, never with a kept
+  password; `RESULT_UNKNOWN` (§5.2a) is not touched by it. A sentence in §5.2b when step-up is in the spec.
 - **O6** which commands a GUI sends more than once a second (GUI sketch §5 point 2), so the job-name rule does not
   refuse them over the net. Measured in S3.3: `notify.popup_take` (259 times in the smoke test, refused once
   locally), `sound.speak` (queued by the GUI since R65), `chan.bell_ack`; DEV-GUI queues `notify.popup_take` like
@@ -474,6 +611,18 @@ Events:
    client reads the snapshots again.
 8. `versions` in each bundle; `snapshot_changed` not for `local_only` snapshots and not above the role.
 9. Start order (§6.5): a command after step 3 never loses its `job_done`.
+9c. `snapshot_versions` (§5.1b): the same numbers as `snapshot_version` per name; an unknown, `local_only` (over
+    the net) or too high name is missing; 65 names or a str instead of a list: `ValueError`; never waits.
+9d. `call_async` (§5.2b), against `LocalClient` and `NetClient`: ticket 0 and no `done` for an unknown name, wrong
+    arguments, role / `local_only` or a full limit; one `done` per ticket, only inside `poll()`; `result` of a
+    `result=True` command; `JobFailed` as `done(False, text, None)`; two commands of one client in their order;
+    `cancel` before and after the end: no `done`, the command still runs; connection loss / `resync` / `close()`:
+    `done(False, RESULT_UNKNOWN, None)` for every open one (net) or `'no connection to the core'` (local close).
+9b. Result unknown (§5.2a), against `NetClient` (and the book `call_book.PendingCalls` alone): a call without
+    an answer gives a local id < 0 and one `job_done` with `unknown: true`; an accepted call and then connection
+    loss, `resync`, logout or `close()`: one unknown `job_done` per open command, none for finished ones; an error
+    answer gives 0 and no `job_done`; a late real `job_done` is dropped; nothing is sent again; `LocalClient`
+    unchanged (no `unknown` ever). Counter-check: without the book the waiter gets no end or a plain error.
 9a. `query_async` (§5.1a), against `LocalClient` and `NetClient`: one `done` per ticket, only inside `poll()`,
     never an exception; ticket 0 for an unknown name, wrong arguments or a full limit; `cancel`/`cancel_owner`
     before and after the answer arrived: no `done`; two queries of one name in their order, another name not held

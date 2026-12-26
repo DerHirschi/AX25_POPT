@@ -608,6 +608,7 @@ def getNew_maniGUI_parm():
         # Main window (DEV-GUI G6a)
         gui_cfg_fullscreen          = False,
         gui_cfg_menubar             = True,
+        gui_cfg_ask_quit            = True,     # R68 (user): ask yes/no before quitting PoPT
         gui_cfg_rtab_index          = (None, None),
         gui_cfg_txtWin_pos          = (0, 1, 2),
         #####################

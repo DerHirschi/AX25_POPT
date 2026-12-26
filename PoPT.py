@@ -271,7 +271,7 @@ def tool_option_error(args) -> str:
         return f"{opt} only goes with " + ' or '.join(dict(TOOLS)[owner] for owner in owners)
     if getattr(args, 'pw_clear', False) and tool == 'set_password' and getattr(args, 'pw_for', None) is None:
         # CORE>RECHTE-1 MUSS: a removal never depends on the default target (--for prp), name it
-        return '--clear needs --for web|prp|telnet'
+        return '--clear needs --for web|prp|sys|telnet'
     if _dw_options(args) and tool != 'extproc':
         return f"--{_dw_options(args)[0].replace('_', '-')} only goes with --extproc PORT"
     return ''

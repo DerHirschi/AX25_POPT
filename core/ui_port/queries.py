@@ -44,6 +44,7 @@ from core.ui_port.plain import freeze, plain
 
 JOB_WAIT_S = 0.5            # a local caller waits at most this long for a job query
 SLOW_DEADLINE_S = 60.0         # query_async (S3.4c): a slow query's answer on the client side at the latest
+SNAP_NAMES_MAX = 64            # snapshot_versions (fern_gui.md 5.1b): names per call
 REFRESH_S = 1.0             # snapshots without a dirty mark are built again after this long (counters, states)
 RESULT_MAX_BYTES = 192 * 1024   # a slow query's result in the wire form (one wire message is at most 256 KiB)
 _slow_numbers = itertools.count(1)
@@ -209,6 +210,26 @@ def _check(core, origin, role, name, args, client):
     except CommandRefused as ex:
         raise QueryRefused(str(ex)) from None
     return rec, q, args
+
+
+def snapshot_versions(core, origin: str, role: str, names) -> dict:
+    """ fern_gui.md 5.1b: {name: version} of the snapshots this origin and role may read; a name that is unknown,
+    no snapshot, local_only for this origin or above the role is missing (no hint why). ValueError for more than
+    SNAP_NAMES_MAX names or not a list/tuple of str. Never waits; a check that raises leaves the name out """
+    if not isinstance(names, (list, tuple)) or len(names) > SNAP_NAMES_MAX \
+            or not all(type(n) is str for n in names):
+        raise ValueError(f'snapshot_versions: a list of at most {SNAP_NAMES_MAX} names')
+    snaps = getattr(core, 'ui_snapshots', None)
+    out = {}
+    for name in names:
+        try:
+            q = SNAPSHOTS.get(name)
+            if q is None or role_rank(role) < role_rank(q.role) or (q.local_only and origin != 'local'):
+                continue
+            out[name] = int(snaps.get(name)[0]) if snaps is not None else 0
+        except Exception as ex:     # noqa: BLE001  fail-closed: the name is left out
+            logger.debug(f'UI snapshot_versions: {name} left out: {ex!r}')
+    return out
 
 
 _async_numbers = itertools.count(1)
@@ -442,10 +463,12 @@ def _conn_row(ch_id, conn) -> dict:
 
 
 def _incoming(conn):
-    fnc = getattr(conn, 'is_incoming_connection', None)
-    if not callable(fnc):
-        return None
-    value = fnc()
+    """ True incoming, False outgoing, None unknown: the property is_incoming_conn, not the method
+    is_incoming_connection() (AX25Conn: l3_state_id == 1, R68); the rule of core/connection_manager.conn_incoming """
+    value = getattr(conn, 'is_incoming_conn', None)
+    if value is None:
+        value = getattr(conn, 'is_incoming_connection', None)
+        value = value() if callable(value) else value
     return value if isinstance(value, bool) else None
 
 
@@ -528,6 +551,5 @@ def _channel(core, ch_id):
     row = _conn_row(ch_id, conn)
     row.update({'pac_len': int(getattr(conn, 'parm_PacLen', 0) or 0),
                 'max_frame': int(getattr(conn, 'parm_MaxFrame', 0) or 0)})
-    is_in = getattr(conn, 'is_incoming_connection', None)
-    row['incoming'] = bool(is_in()) if callable(is_in) else None
+    row['incoming'] = _incoming(conn)
     return row

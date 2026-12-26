@@ -11,9 +11,9 @@ Do PRP admin stacja wywołująca potrzebuje na stacji docelowej:
   bazowy stacji wywołującej, zakładka "Prawa zdalne", ramka "Hasła", pole
   "PRP" (osobno od hasła SYS, zapisane tylko jako hash; bez GUI:
   PoPT.py --set-password <call> --for prp).
-Po swojej stronie PoPT loguje się hasłem PRP we wpisie stacji docelowej,
-w przeciwnym razie jej "Hasło Sys". Ten zamiennik jest przestarzały
-(ostrzeżenie w logu) i wkrótce zniknie: ustaw tam hasło PRP.
+Po swojej stronie PoPT loguje się hasłem PRP we wpisie stacji docelowej.
+Jej "Hasło Sys" już się do tego nie liczy: bez hasła PRP nie ma
+logowania (ostrzeżenie w logu, --for prp).
 PRP przez UI (bez połączenia): Ustawienia › PRP, zakładka "PRP przez UI".
 Domyślnie wyłączone. Klucz dla każdej pary stacji wpisuje się ręcznie tak
 samo na obu stacjach i nigdy się go nie wysyła. Nagłówek i treść pozostają

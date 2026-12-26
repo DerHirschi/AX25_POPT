@@ -10,6 +10,19 @@ from cfg.log_helpers import fmt_logbook
 from cfg.popt_config import POPT_CFG
 
 
+def conn_incoming(conn):
+    """ the direction of a connection: True incoming, False outgoing, None unknown. R68: the property
+    is_incoming_conn (AX25Conn, NetRomL4Session) is the direction. AX25Conn.is_incoming_connection() is NOT: it is
+    l3_state_id == 1 (a link being set up), False on every established link - taken without () it was always true
+    (every connect 'Connected fm'), with () an incoming one said 'Connected to'. Stand-ins without the property:
+    is_incoming_connection as a method or a plain bool """
+    value = getattr(conn, 'is_incoming_conn', None)
+    if value is None:
+        value = getattr(conn, 'is_incoming_connection', None)
+        value = value() if callable(value) else value
+    return value if isinstance(value, bool) else None
+
+
 def _next_free_ch(used, start: int) -> int:
     """ first channel >= start that is not a key of used """
     ch = int(start)
@@ -148,7 +161,7 @@ class ConnectionManager:
         call_str    = str(connection.to_call_str)
         ch_id       = int(connection.ch_index)
         path        = list(connection.via_calls)
-        if connection.is_incoming_connection:
+        if conn_incoming(connection) is True:
             msg = f'*** Connected fm {call_str}'
         else:
             msg = f'*** Connected to {call_str}'

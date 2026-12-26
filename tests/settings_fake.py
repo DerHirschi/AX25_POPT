@@ -74,11 +74,11 @@ def gpio_settings_win(gpio, errors=None, cfg=None):
     man = SimpleNamespace(gpio_errors=lambda: dict(errors or {}))
     win = settings_owner(get_GPIO=lambda: gpio, get_automation=lambda: man)
 
-    def gpio_state():
+    def gpio_state(fresh=False):
         if cfg is None:
-            return SettingsMain.gpio_state(win)
+            return SettingsMain.gpio_state(win, fresh)
         with patch('cfg.popt_config.POPT_CFG', cfg):
-            return SettingsMain.gpio_state(win)
+            return SettingsMain.gpio_state(win, fresh)
     win.gpio_state = gpio_state
     return win
 

@@ -291,7 +291,8 @@ class Server(ApiEnv):
 
     def test_async_answer_at_once_and_job_done_to_this_login_only(self):
         a = self.ok_login(conn=C1)
-        b = self.ok_login(conn=C3)                       # a second login of the same account
+        # another login (Web S4 f9fed2eb3: one login per call, a second login of the same call replaces the first)
+        b = self.ok_login(call=VIEW, conn=C3)
         self.attach(a, C2)
         st, ans = self.aq(a, FAST, {'n': 5})
         self.assertEqual(st, 200, ans)
@@ -300,7 +301,7 @@ class Server(ApiEnv):
         self.assertIsNotNone(e, 'job_done with the result to the asking login')
         self.assertIn("'n': 5", str(e).replace('"', "'"))
         self.attach(b, 'conn-d')
-        self.assertNotIn(str(ans['job_id']), str(self.events(b, 'conn-d')), 'a second login never sees it')
+        self.assertNotIn(str(ans['job_id']), str(self.events(b, 'conn-d')), 'another login never sees it')
 
     def test_async_must_be_true_or_false(self):
         a = self.ok_login()
@@ -329,12 +330,11 @@ class Server(ApiEnv):
     def test_net_waiting_limit_2_per_account(self):
         self.assertEqual(MAX_OPEN_QUERIES_BY_ORIGIN['net'], 2)
         self._stop_tasker()                              # waiting queries stay open for JOB_WAIT_S
-        a = self.ok_login(conn=C1)
-        b = self.ok_login(conn=C3)
+        a = self.ok_login(conn=C1)      # one login per call (Web S4): the two waiting ones of one login
         res = []
         ths = [threading.Thread(target=lambda tok=t, cn=cn: res.append(
             self.req('query', tok, {'name': FAST, 'args': {}}, conn=cn)[0])) for t, cn in
-            ((a['token'], C1), (b['token'], C3))]
+            ((a['token'], C1), (a['token'], C1))]
         for th in ths:
             th.start()
         time.sleep(0.1)
@@ -342,7 +342,23 @@ class Server(ApiEnv):
         for th in ths:
             th.join(3)
         self.assertEqual(st, 429, ans)
+        v = self.ok_login(call=VIEW, conn='conn-v')     # per account: another one is not held by these two
+        st_v = []
+        tv = threading.Thread(target=lambda: st_v.append(
+            self.req('query', v['token'], {'name': FAST, 'args': {}}, conn='conn-v')[0]))
+        tv.start()
+        for th in ths:
+            th.join(3)
+        tv.join(3)
         self.assertEqual(sorted(res), [504, 504])
+        self.assertNotEqual(st_v, [429], 'another account is held by the waiting ones of this account')
+
+    def test_same_call_new_login_replaces_old(self):
+        """ Web S4: the second login of a call ends the first (401); the new one asks """
+        a = self.ok_login(conn=C1)
+        b = self.ok_login(conn=C3)
+        self.assertEqual(self.aq(a, FAST, {'n': 1})[0], 401)
+        self.assertEqual(self.aq(b, FAST, {'n': 1}, conn=C3)[0], 200)
 
     def test_abandoned_waiting_queries_do_not_fill_the_net_lane_of_other_accounts(self):
         """ review of CORE-109: a query that gave up frees its place at once, but its job stays in the shared net job

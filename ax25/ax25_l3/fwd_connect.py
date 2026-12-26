@@ -4,6 +4,7 @@ Onward connect through a node on a link WE built (KOORDINATION>AX25-34, user fin
 A node reports the next hop of a connect the user typed into the link:
   TNN / Xnet / FlexNet         '*** connected to [ALIAS:]CALL'      '*** reconnected to [ALIAS:]CALL'
   TheNet / NET/ROM / BPQ       'ALIAS:CALL} Connected to [ALIAS:]CALL'   'ALIAS:CALL} Reconnected to ...'
+  BPQ / TNN, FlexNet           -                                    'Returned to Node [ALIAS:]CALL', 'Reconnected to'
 (case does not matter). The link then takes CALL as its remote call (user DB entry, CLI, logbook, sound, live path).
 
 Before R42 every such line at the start of a line was taken, also one in text the node only passed on (its monitor,
@@ -61,6 +62,11 @@ _NO_ALIAS = frozenset(('OK', 'HI', 'NO', 'YES', 'JA', 'NEIN', 'THX', 'TNX', 'BYE
 _NODE = (rb'(?:[A-Za-z0-9#_\-]{1,9}(?::[A-Za-z0-9#_\-]{1,9})?\}'
          rb'|[A-Za-z0-9#_\-]{1,9}:[A-Za-z0-9#_\-]{1,9}>(?=\s))')
 _ANSWER = re.compile(rb'^\s*(?:\*\*\*\s*|' + _NODE + rb'\s*)(?P<again>re)?connected\s+to\s+(?P<dest>\S+)', re.I)
+# the way back (R68, user finding): BPQ/TNN 'Returned to Node [ALIAS:]CALL' and a bare 'Reconnected to [ALIAS:]CALL'
+# (FlexNet and others) come without '***' or node prefix. Only as a reconnect: it is taken only for a hop below on the
+# stack (rule 2), never a new call
+_BACK = re.compile(rb'^\s*(?:\*\*\*\s*|' + _NODE + rb'\s*)?(?:reconnected\s+to|returned\s+to(?:\s+node)?)\s+'
+                   rb'(?P<dest>\S+)', re.I)
 # answers that end the wait without a change (spec 8.3, TNN 1.79 manual; 'avilabile' is the manual's spelling).
 # 'LOOP DETECTED' is only a warning of TNN and ends nothing
 # R50 (BBS-84): also the answers of a PoPT node ('*** Failed to connect to X > Port n' handle_N2_fail, '*** Link Busy:'
@@ -91,6 +97,11 @@ def parse_answer(line: bytes):
     if is_monitor_line(line):
         return None
     m = _ANSWER.match(line)
+    again = m is not None and bool(m.group('again'))
+    bare = m is None
+    if bare:
+        m = _BACK.match(line)
+        again = True
     if m is None:
         return None
     dest = m.group('dest').decode('ASCII', 'ignore').strip('.,;()[]<>')
@@ -98,7 +109,9 @@ def parse_answer(line: bytes):
     call = call.upper()
     if not _CALL.match(call):
         return None
-    return bool(m.group('again')), call, alias
+    if bare and not any(c.isdigit() for c in call):
+        return None         # 'Returned to the menu', 'Returned to Node': a bare form needs a real call (with a digit)
+    return again, call, alias
 
 
 def is_end_answer(line: bytes) -> bool:

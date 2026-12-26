@@ -131,6 +131,7 @@ class RoutingAdmin:
             self.check_new_errors(before, routing, own_calls=self._own_calls())
             popt_cfg.set_routing_cfg(routing)
             self._save(popt_cfg)
+            _note_stability_writer(self.e, routing)      # once saved (CORE-60)
         self.e.reload_config(wait=self.RELOAD_WAIT)
         return result
 
@@ -167,6 +168,7 @@ class RoutingAdmin:
             new['cli_rights'] = stored.get('cli_rights', new.get('cli_rights', 0))
             popt_cfg.set_routing_cfg(new)
             self._save(popt_cfg)
+            _note_stability_writer(self.e, new)      # once saved (CORE-60)
             result = popt_cfg.get_routing_cfg()
         self.e.reload_config(wait=self.RELOAD_WAIT)
         return dict(cfg=result, warnings=problems, overwritten=overwritten)
@@ -401,6 +403,7 @@ class RoutingAdmin:
             self.check_new_errors(before, routing, own_calls=self._own_calls())
             popt_cfg.set_routing_cfg(routing)
             self._save(popt_cfg)
+            _note_stability_writer(self.e, routing)      # once saved (CORE-60)
             routing = popt_cfg.get_routing_cfg()
         engine = self.e
 
@@ -428,6 +431,7 @@ class RoutingAdmin:
             routing['check'] = normalize_check_cfg(check)
             popt_cfg.set_routing_cfg(routing)
             self._save(popt_cfg)
+            _note_stability_writer(self.e, routing)      # once saved (CORE-60)
             check = popt_cfg.get_routing_cfg().get('check', {})
         self.e.run_locked(lambda: self.e.check.configure(check), 'admin check')
         return result
@@ -487,6 +491,7 @@ class RoutingAdmin:
                 routing['auto'] = auto
                 popt_cfg.set_routing_cfg(routing)
                 self._save(popt_cfg)
+                _note_stability_writer(self.e, routing)      # once saved (CORE-60)
         auto_route = getattr(self.e, 'auto', None)
         if isinstance(getattr(auto_route, 'cfg', None), dict):
             auto_route.cfg = dict(auto_route.cfg, enabled=on)     # one reference swap: any thread reads it
@@ -510,6 +515,7 @@ class RoutingAdmin:
             routing['debug'] = normalize_debug_cfg(debug)
             popt_cfg.set_routing_cfg(routing)
             self._save(popt_cfg)
+            _note_stability_writer(self.e, routing)      # once saved (CORE-60)
             debug = popt_cfg.get_routing_cfg().get('debug', {})
         LOG.configure(debug)
         LOG.get_logger('cfg').info(f'debug settings: {LOG.status()}')
@@ -646,3 +652,12 @@ def audit_store(values: dict) -> dict:
         except Exception as ex:
             raise AdminError(f'config not saved: {ex}')
     return dict(value)
+
+
+def _note_stability_writer(engine, routing: dict):
+    """ PRIO 96 9.4: who writes routing.stability (UI command user, 'console' for a CLI command, else 'system':
+    internal or automatic), for its audit entry """
+    from core.ui_port.actor import current
+    stab = getattr(engine, 'stability', None)
+    if stab is not None and hasattr(stab, 'change_by'):
+        stab.change_by(current() or 'system', (routing or {}).get('stability', {}))

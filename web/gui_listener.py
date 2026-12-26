@@ -57,6 +57,11 @@ def error_wire(ex, keep: bool = True) -> Response:
     return resp
 
 
+def _bad(resp: Response, reason: str) -> Response:
+    resp.reason = reason
+    return resp
+
+
 _STATUS_CLASS = {400: WireError, 403: Refused, 411: WireError, 413: TooLarge, 415: WireError, 503: Unavailable}
 
 
@@ -125,6 +130,7 @@ class GuiListener(WebListener):
         self.chunked_status = 411
         self.secure = uses_tls(self.cfg)
         self._known_ips = {}            # address -> time.monotonic() of its last valid login (free place, 24 h)
+        self._known_lock = threading.Lock()     # logins and _verify run in several threads (KANN, R68)
         self.security_headers = ['X-Content-Type-Options: nosniff', 'Referrer-Policy: no-referrer',
                                  'Cross-Origin-Resource-Policy: same-origin']
         if self.secure:
@@ -239,20 +245,24 @@ class GuiListener(WebListener):
 
     def _note_login(self, ip: str):
         now = time.monotonic()
-        known = self._known_ips
-        known[ip] = now
-        for old in [k for k, t in known.items() if now - t > self.KNOWN_S]:
-            known.pop(old, None)
-        while len(known) > self.KNOWN_MAX:
-            known.pop(min(known, key=known.get), None)
+        with self._known_lock:
+            known = self._known_ips
+            known[ip] = now
+            for old in [k for k, t in known.items() if now - t > self.KNOWN_S]:
+                known.pop(old, None)
+            while len(known) > self.KNOWN_MAX:
+                known.pop(min(known, key=known.get), None)
 
     def known_ip(self, ip: str) -> bool:
-        t = self._known_ips.get(ip)
+        with self._known_lock:
+            t = self._known_ips.get(ip)
         return t is not None and time.monotonic() - t <= self.KNOWN_S
 
     def dispatch(self, req) -> Response:
+        # refusals the PoPT GUI never causes carry a reason: http_bad for http_abuse (KANN, R68); a 401 of a
+        # token does not (an idle or replaced login gives it to the real GUI too, S3)
         if not req.path.startswith(PREFIX):
-            return error_wire(Refused('unknown way'), keep=False)
+            return _bad(error_wire(Refused('unknown way'), keep=False), 'gui_way')
         way = req.path[len(PREFIX):]
         if req.method == 'POST' and way in POST_WAYS:
             pass
@@ -261,9 +271,9 @@ class GuiListener(WebListener):
         elif way in POST_WAYS or way in GET_WAYS:
             resp = error_wire(Refused('method'), keep=False)
             resp.status = 405
-            return resp
+            return _bad(resp, 'gui_method')
         else:
-            return error_wire(Refused('unknown way'), keep=False)
+            return _bad(error_wire(Refused('unknown way'), keep=False), 'gui_way')
         if req.headers.get('Origin') is not None or req.headers.get('Sec-Fetch-Site') is not None:
             resp = error_wire(Refused('no browser'), keep=False)
             resp.reason = 'origin'
@@ -276,11 +286,11 @@ class GuiListener(WebListener):
             if ctype != 'application/json':
                 resp = wire_response(415, {'error': 'WireError', 'msg': 'content type application/json only'},
                                      keep=False)
-                return resp
+                return _bad(resp, 'gui_ctype')
             try:
                 body = wire.loads(req.body) if req.body else {}
             except ValueError:
-                return error_wire(WireError('body is no wire data'), keep=False)
+                return _bad(error_wire(WireError('body is no wire data'), keep=False), 'gui_wire')
         query = dict(parse_qsl(req.query or '', keep_blank_values=False)) if way == 'events' else {}
         conn = req.conn
         key = conn.key if conn is not None else None

@@ -163,6 +163,7 @@ class NetInventorySettings(SettingsTab):
             pass
 
     def _show_state(self):
+        core_link.fresh(self, 'netinv.running')     # after the reload: its state now (R68: kept, core_link.KEPT)
         try:
             self._update_state()
         except tk.TclError:             # page closed with the window (OK)

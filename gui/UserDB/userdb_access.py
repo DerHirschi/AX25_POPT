@@ -8,14 +8,65 @@ facade (UserDB/userdb_ui_port.py), never USER_DB or the core handler.
                    next core round; a callback (done) comes in the Tk thread with their job_done.
 
 Tk-free (the window gives itself as owner; gui/guiMain/ui_access finds the UiClient through it).
+
+R68 (DEV-GUI/berichte/WARTESTELLEN_R67.md #9): the answers of KEPT are kept per main window (QueryCache) - the
+User-DB window and its map asked them at every open and tab (own position, map points, call lists, state: ca. 20
+round trips in a smoke run at 200 ms). The first read waits, later ones get the kept answer and renew it over
+query_async after the cache's MAX_AGE_S; a command sent through UserDbAccess renews them once it ran.
 """
 import copy
 
+from gui.guiMain import ui_access
 from gui.guiMain.ui_access import core_call, core_call_then, core_query
 from UserDB.userdb_fields import SYMBOLS_MAX
 
 PW_KEPT = '\x00kept'        # 'a password is stored' - never sent, never shown
 _PW_FIELDS = ('sys_pw', 'bbs_pw')
+KEPT = ('userdb.own_position', 'userdb.state', 'userdb.calls', 'userdb.map_points')
+_KEPT_ATTR = '_userdb_kept'     # on the main window: (client, QueryCache) - a new client starts empty
+
+
+def _kept(owner, create: bool = True):
+    """ the QueryCache of the main window above owner for its client; None without one """
+    main = ui_access.main_of(owner)
+    client = ui_access.client_of(main) if main is not None else None
+    if client is None:
+        return None
+    try:
+        got = vars(main).get(_KEPT_ATTR)    # vars, not getattr: a window's own __getattr__ may raise for it
+    except TypeError:                       # no __dict__ (slots): asked each time as before
+        return None
+    if got is not None and got[0] is client:
+        return got[1]
+    if got is not None:
+        got[1].close()              # another client: nothing of the old one is shown
+    if not create:
+        return None
+    from gui.guiMain.ui_query_cache import QueryCache
+
+    def ask(name, default, **args):
+        value = core_query(main, name, **args)
+        return default if value is None else value
+
+    def ask_async(name, args, done):
+        return ui_access.core_query_async(main, name, done, **args)
+
+    def cancel(ticket):
+        ui_access.core_query_cancel(main, ticket)
+    cache = QueryCache(ask, ask_async, cancel)
+    try:
+        setattr(main, _KEPT_ATTR, (client, cache))
+    except AttributeError:          # a main window that takes no attributes: asked each time as before
+        return None
+    return cache
+
+
+def _query(owner, name: str, /, **args):
+    """ core_query, a KEPT name from the main window's cache (a copy: the reader may change it) """
+    cache = _kept(owner) if name in KEPT else None
+    if cache is None:
+        return core_query(owner, name, **args)
+    return copy.deepcopy(cache.get(name, None, **args))
 
 
 class EntryView:
@@ -60,10 +111,10 @@ class UserDbAccess:
 
     # ---------------------------------------------------------------- reading
     def keys(self) -> list:
-        return list(core_query(self._owner, 'userdb.calls') or [])
+        return list(_query(self._owner, 'userdb.calls') or [])
 
     def get_keys_by_typ(self, typ: str = 'SYSOP') -> list:
-        return list(core_query(self._owner, 'userdb.calls', typ=typ) or [])
+        return list(_query(self._owner, 'userdb.calls', typ=typ) or [])
 
     def get_keys_by_sysop(self, sysop: str) -> dict:
         got = core_query(self._owner, 'userdb.sysop_stations', call=sysop) if sysop else None
@@ -82,7 +133,7 @@ class UserDbAccess:
         return copy.deepcopy(dict(got)) if got else {}
 
     def save_blocked(self) -> bool:
-        got = core_query(self._owner, 'userdb.state') or {}
+        got = _query(self._owner, 'userdb.state') or {}
         return got.get('save_blocked') is True
 
     def overview(self, sort: str, reverse: bool) -> list:
@@ -90,7 +141,7 @@ class UserDbAccess:
 
     def map_points(self, limit: int) -> tuple:
         """ ([[call, lat, lon, typ, symbol]], total with a place) """
-        got = core_query(self._owner, 'userdb.map_points', limit=int(limit)) or {}
+        got = _query(self._owner, 'userdb.map_points', limit=int(limit)) or {}
         return [list(p) for p in got.get('points') or []], int(got.get('total') or 0)
 
     def location(self, call: str) -> list:
@@ -100,12 +151,12 @@ class UserDbAccess:
 
     def own_position(self) -> tuple:
         """ (lat, lon) of the own station; (0.0, 0.0) when not set or not answered """
-        got = core_query(self._owner, 'userdb.own_position') or {}
+        got = _query(self._owner, 'userdb.own_position') or {}
         return float(got.get('lat') or 0.0), float(got.get('lon') or 0.0)
 
     def peer_params_learning(self) -> bool:
         """ peer parameters are learned (db_maint_cfg peer_params; on when not answered, as the default) """
-        got = core_query(self._owner, 'userdb.state') or {}
+        got = _query(self._owner, 'userdb.state') or {}
         return bool(got.get('peer_params_learning', True))
 
     def symbols(self, calls) -> dict:
@@ -126,12 +177,24 @@ class UserDbAccess:
                 done(True, '')
             return 0
         entry.sent(fields)
-        if done is None:
-            return core_call(self._owner, 'userdb.entry_set', call=entry.call_str, fields=fields)
-        return core_call_then(self._owner, 'userdb.entry_set', done, call=entry.call_str, fields=fields)
+        return self._send('userdb.entry_set', done, call=entry.call_str, fields=fields)
 
     def call(self, name: str, done=None, /, **args) -> int:
         """ a userdb.<name> command; done(ok, error) in the Tk thread when it ran """
-        if done is None:
-            return core_call(self._owner, f'userdb.{name}', **args)
-        return core_call_then(self._owner, f'userdb.{name}', done, **args)
+        return self._send(f'userdb.{name}', done, **args)
+
+    def _send(self, name: str, done, /, **args) -> int:
+        """ the command; once it ran the kept answers (KEPT) are asked again without waiting (R68 #9) """
+        owner = self._owner
+
+        def ran(ok, error=''):
+            cache = _kept(owner, create=False)
+            if cache is not None:
+                cache.invalidate()
+            if done is not None:
+                done(ok, error)
+        if _kept(owner, create=False) is None:          # nothing kept: as before
+            if done is None:
+                return core_call(owner, name, **args)
+            return core_call_then(owner, name, done, **args)
+        return core_call_then(owner, name, ran, **args)

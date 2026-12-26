@@ -31,7 +31,7 @@ import contextlib
 import copy
 import logging
 
-from cfg.log_helpers import log_throttled
+from cfg.log_helpers import log_throttled, safe_text
 from cfg.logger_config import logger
 from core.ui_port.commands import command
 from core.ui_port.jobs import JobFailed
@@ -111,10 +111,68 @@ def _cfg_set(core, area, value, base_version):
     cfg = _cfg()
     try:
         with _lock(cfg):
+            before = _area_now(cfg, area)
             cfg.set_area(area, _with_core_fields(cfg, area, value), base_version)
+            after = _area_now(cfg, area)
+            if area == 'routing' and isinstance(value, dict):
+                _note_routing_writer(core, value)       # only once written (Security KANN, CORE-60)
     except ValueError as ex:            # StaleVersion is a ValueError too: an expected answer, not an error
         raise JobFailed(f'{type(ex).__name__}: {ex}') from None
+    _audit_area(area, before, after)    # outside the config lock: the audit has its own
     cfg.request_save()
+
+
+def _note_routing_writer(core, routing: dict):
+    """ PRIO 96 9.4: the user of this command for the audit entry of a routing.stability change """
+    try:
+        from core.routing.admin import _note_stability_writer
+        engine = core.get_routing_engine() if hasattr(core, 'get_routing_engine') else None
+        if engine is not None:
+            _note_stability_writer(engine, routing)
+    except Exception as ex:     # noqa: BLE001  the setting is written; its audit entry then says 'system'
+        logger.debug(f'routing writer not noted: {ex!r}')
+
+
+AUDIT_KEYS_MAX = 20             # changed top-level keys named in one audit line (then '+N')
+
+
+def _area_now(cfg, area):
+    """ the area as the config holds it now (a copy), None if it cannot be read """
+    try:
+        return copy.deepcopy(cfg.get_area(area)[1])
+    except Exception as ex:     # noqa: BLE001  no audit base: the line then names the area without keys
+        logger.debug(f'UI cfg audit: {area} not read: {ex!r}')
+        return None
+
+
+def _changed_keys(before, after) -> list:
+    if not isinstance(before, dict) or not isinstance(after, dict):
+        return [] if before == after else ['*']
+    return sorted((str(k) for k in set(before) | set(after) if before.get(k, _MISSING) != after.get(k, _MISSING)),
+                  key=str)
+
+
+_MISSING = object()
+
+
+def _audit_area(area: str, before, after):
+    """ R68 L2 (KOORDINATION>CORE-131, AUDIT_EINSTELLUNGSSEITEN_RECHTE L2): one audit line per changed area -
+    service cfg, action area_set, the area and its changed top-level keys, by = who ran the command
+    (core/ui_port/actor, 'system' outside a UI or CLI command). Never a value. Never raises. """
+    try:
+        keys = _changed_keys(before, after) if before is not None else ['?']
+        if not keys:
+            return                                      # the same value again: nothing changed
+        from core.security import get_security
+        from core.ui_port.actor import current
+        shown = [safe_text(k, 40) for k in keys[:AUDIT_KEYS_MAX]]     # free keys: no control characters
+        if len(keys) > AUDIT_KEYS_MAX:
+            shown.append(f'+{len(keys) - AUDIT_KEYS_MAX}')
+        get_security().audit('cfg', 'area_set', by=current() or 'system', area=safe_text(area, 40), keys=shown)
+    # a lost line is only logged today; once a remote admin may write over cfg.set (N172) it must refuse that way
+    # or raise a notice (SECURITY>CORE-64 KANN 2)
+    except Exception as ex:     # noqa: BLE001  the area is written; a lost audit line is logged, never raised
+        log_throttled(logger, logging.WARNING, ('cfg_audit', str(area)), f'UI cfg audit: {area}: {ex!r}')
 
 
 MAX_ITEMS = 32
@@ -143,9 +201,13 @@ def _cfg_set_many(core, items):
     if callable(set_areas):             # DEV-Config (CONFIG>CORE-32): checks every area first, then writes
         try:
             with _lock(cfg):
+                before = [(item['area'], _area_now(cfg, item['area'])) for item in items]
                 set_areas([dict(item, value=_with_core_fields(cfg, item['area'], item['value'])) for item in items])
+                changes = [(area, old, _area_now(cfg, area)) for area, old in before]
         except ValueError as ex:        # StaleVersion: 'area1, area2' (every stale one)
             raise JobFailed(f'{type(ex).__name__}: {ex}') from None
+        for change in changes:          # all written: one line per changed area, outside the config lock
+            _audit_area(*change)
         cfg.request_save()
         return
     with cfg._cfg_lock:                 # RLock: set_area takes it again; nobody else writes in between
@@ -159,7 +221,7 @@ def _cfg_set_many(core, items):
                 raise JobFailed(f'{type(ex).__name__}: {ex}') from None
             if version != item['base_version']:
                 stale.append(item['area'])
-            old.append(value)
+            old.append(copy.deepcopy(value))      # the audit compares with it: never the live area
         if stale:
             raise JobFailed(f"StaleVersion: {', '.join(stale)}")
         done = []
@@ -174,6 +236,9 @@ def _cfg_set_many(core, items):
                         logger.error(f'UI cfg.set_many: {area} not set back: {back!r}')
                 raise JobFailed(f'{type(ex).__name__}: {ex}') from None
             done.append((item['area'], new_version, before))
+        changes = [(area, before, _area_now(cfg, area)) for area, _version, before in done]
+    for change in changes:              # all written: one line per changed area, outside the config lock
+        _audit_area(*change)
     cfg.request_save()
 
 

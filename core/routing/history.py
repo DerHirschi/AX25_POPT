@@ -75,6 +75,7 @@ class BestTracker:
 
     def __init__(self, clock=time.time):
         self._clock = clock
+        self.on_change = None       # PRIO 96 stage A: callback(dest) for every change of the best way (flips)
         self._best = {}             # dest -> [neighbour logged, time logged, changes not logged, current]
         self.recent = {}            # dest -> deque((time, old neighbour, new neighbour) of every change; '' = not
                                     #   reachable), worker writes; read only diagnosis (R42 R6 N4/N5), routing
@@ -99,6 +100,11 @@ class BestTracker:
                 if ring is None:
                     ring = self.recent[dest] = deque(maxlen=self.RECENT_MAX)
                 ring.append((now, old or '', peer or ''))
+                if self.on_change is not None:
+                    try:
+                        self.on_change(dest)
+                    except Exception:       # noqa: BLE001  counting never acts (stability, principle 4)
+                        pass
             if entry[3] == entry[0] or now - entry[1] < BEST_MIN_GAP:
                 continue                    # no change against the event, or too soon: later
             more = f' +{entry[2] - 1}' if entry[2] > 1 else ''
@@ -426,8 +432,10 @@ class RoutingHistory:
         return now - self.hour.start >= 3600
 
     def close_hour(self, now: float, nodes: int, links_up: int, check: dict, traffic: dict,
-                   partial: bool = False, via=None):
+                   partial: bool = False, via=None, stability=None):
         record = self.hour.record(now, nodes, links_up, check, traffic, partial=partial, via=via)
+        if stability:
+            record['stability'] = stability         # PRIO 96 stage A (ROUTING_STABILITAET.md 3.1)
         self.recent.append(record)
         if self.enabled:
             self._put('hours', record)

@@ -54,8 +54,8 @@ class TestExtraOptionsAlone(unittest.TestCase):
         (['--import-cfg', 'x.json', '--with-secrets'], '--with-secrets only goes with --export-cfg'),
         (['--add-port', 'AXIP,127.0.0.1,10093', '--port', '0'], '--port only goes with --add-station'),
         # CORE>RECHTE-1: a removal names its target, never the default --for prp
-        (['--set-password', 'MD2XYZ', '--clear'], '--clear needs --for web|prp|telnet'),
-        (['--set-password', 'MD2XYZ', '--clear', '--yes'], '--clear needs --for web|prp|telnet'),
+        (['--set-password', 'MD2XYZ', '--clear'], '--clear needs --for web|prp|sys|telnet'),
+        (['--set-password', 'MD2XYZ', '--clear', '--yes'], '--clear needs --for web|prp|sys|telnet'),
         # R43 L-R2: the lists only with --set-rights
         (['--no-login', 'QUIT'], '--no-login only goes with --set-rights'),
         (['--set-level', 'MD2XYZ', 'basic', '--with-login', 'SEC'], '--with-login only goes with --set-rights'),

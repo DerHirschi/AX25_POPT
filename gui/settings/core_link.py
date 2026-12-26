@@ -27,7 +27,11 @@ WAITERS_MAX = 64            # the same bound as ui_access.JOB_WAITERS_MAX
 # main window (gui/guiMain/ui_query_cache.QueryCache): the first read waits, later ones get the kept answer and
 # renew it over query_async after MAX_AGE_S (smoke at 200 ms: notify.status, mcast.state waited 25/21 times, ~5 s
 # each). converse.state is no KEPT one: its page shows it every 2 s and asks it over query_async (query_async())
-KEPT = ('notify.status', 'mcast.state')
+# R68 (WARTESTELLEN_R67 #3): gpio.state and onewire.available decide at every open of the settings window whether
+# its GPIO and 1-Wire tabs are there (12 waits each in the smoke), netinv.running and settings.rx_echo at every
+# open of their page (12 each) - kept too. After an own change the page reads them fresh (fresh()): the GPIO tab's
+# update button, the net inventory's state after its reload, the RX echo rules after their apply
+KEPT = ('notify.status', 'mcast.state', 'gpio.state', 'onewire.available', 'netinv.running', 'settings.rx_echo')
 _KEPT_ATTR = '_core_link_kept'      # on the main window: (client, QueryCache) - a new client starts empty
 
 
@@ -197,6 +201,9 @@ def call_result(win, name: str, done, /, **args) -> tuple:
         log_throttled(logger, logging.WARNING, ('settings_no_client', name),
                       f"Settings: {name} not sent, no connection to the core (UiClient)")
         return 0, NO_CORE
+    ticket = ui_access.call_async_try(owner, client, name, args, done)    # R68 (5.2b): no wait for the job id
+    if ticket:
+        return ticket, ''
     from core.ui_port.commands import CommandRefused
     try:
         job = int(ui_access.transport(client.call, name, name, **args) or 0)     # S3.4b point 6

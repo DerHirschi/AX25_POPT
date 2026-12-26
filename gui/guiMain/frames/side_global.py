@@ -215,6 +215,7 @@ class GlobalTab:
         self._check(station, self._tr('beacon'), root.setting_bake, side._chk_beacon)
         tracer, auto = self._pair(station, ('Tracer', root.setting_tracer, side._chk_tracer),
                                   ('Auto', root.setting_auto_tracer, side._chk_auto_tracer))
+        self.tracer_box = tracer
         Tooltip(auto, 'Auto-Tracer')
         auto.configure(state='disabled' if root.get_tracer() else 'normal')
         side._autotracer_chk_btn = auto
@@ -229,7 +230,32 @@ class GlobalTab:
                    ('Bell', root.setting_noty_bell, root.set_noty_bell_active))
         self.speech_box = self._speech(sound)
         self._svc(sound, 'sched', 'gtab_glb_sched', 'gtab_glb_sched_tip')
+        # N131 M4 e (gui/gui_modules.OWNER['global']): the rows of switches whose module is hidden
+        self._module_rows = {'fwd_on': self.fwd_box.master, 'dx_mode': self.dx_box.master,
+                             'tracer': tracer.master, 'auto_tracer': tracer.master,
+                             'rx_echo': self.rx_echo_box.master}
+        self._row_order = {}            # group -> its rows in the built order (shown again in place)
+        self._rows_off = set()
         self.sync()
+
+    def set_module_switches_off(self, keys):
+        """ N131 M4 e (gui_modules.off_keys('global', cfg)): the switches of hidden GUI modules leave the tab -
+        only the view: their state stays and works on (FWD, tracer, DX mode, RX echo run in the core). Sound,
+        language, beacon, bell and DX alarm are 'term': always shown """
+        rows = {self._module_rows[k] for k in set(keys or ()) if k in self._module_rows}
+        if rows == self._rows_off:
+            return
+        self._rows_off = rows
+        for row in set(self._module_rows.values()):
+            group = row.master
+            if group not in self._row_order:
+                self._row_order[group] = list(group.pack_slaves())
+        for group, order in self._row_order.items():
+            for row in order:
+                row.pack_forget()
+            for row in order:
+                if row not in rows:
+                    row.pack(anchor='w', fill='x')
 
     # ---------------------------------------------------------------- building
     def _group(self, parent, col, key):

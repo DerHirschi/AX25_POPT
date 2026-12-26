@@ -2,7 +2,12 @@
 Fern-GUI S2 order 5 (SKIZZE_FERN_GUI §6): how the APRS windows reach the core - only over the facade
 (core/ui_port, area module ax25aprs/aprs_ui_port.py) and the config mirror, through gui/guiMain/ui_access.
 
-    query(win, 'aprs.tracer_rows')          a copy of plain data, None without client or answer
+    query(win, 'aprs.tracer_rows')          a copy of plain data, None without client or answer (waits)
+    kept(win, 'aprs.msg_pool', None, redraw) the last answer at once, asked again without waiting; redraw()
+                                            when a new one differs (R68, aprs_kept.py; the old way without
+                                            query_async)
+    ask(win, 'aprs.srv_status', show)       show(value) once: later without waiting, at once the old way
+    query_async(win, name, done)            done(ok, error, value) later; the ticket, 0 if not sent
     call(win, 'aprs.tracer_send')           a command (job id, 0 if refused or no client)
     call_then(win, 'aprs.msg_send', done)   the same, done(ok, error) when the core has run it
     unpacked(query(win, 'aprs.msg_pool'))   times and bytes back from the packed answer
@@ -47,6 +52,64 @@ def main_gui(win, depth: int = 6):
 
 def query(win, name: str, /, **args):
     return ui_access.core_query(main_gui(win), name, **args)
+
+
+_KEPT_ATTR = '_aprs_kept_answers'
+
+
+def _polls(owner) -> bool:
+    """ a collector that polls the client: only then does a query_async ticket get its done (review N1, as R68
+    6f4761cae for call_async) - a stand-in without poll_client goes the old way """
+    return hasattr(ui_access._collector_of(owner), 'poll_client')
+
+
+def _kept_of(owner):
+    """ the KeptAnswers of the main window for its current client """
+    from gui.aprs.aprs_kept import KeptAnswers
+    client = ui_access.client_of(owner)
+    held = getattr(owner, '__dict__', {}).get(_KEPT_ATTR)    # only what was set here (fakes answer any name)
+    if not (isinstance(held, tuple) and len(held) == 2 and isinstance(held[1], KeptAnswers)):
+        held = None
+    if held is not None and held[0] is client:
+        return held[1]
+    if held is not None:
+        held[1].close()
+    kept_answers = KeptAnswers(
+        lambda name, **args: ui_access.core_query(owner, name, **args),
+        (lambda name, args, done: ui_access.core_query_async(owner, name, done, **args))
+        if client is not None and _polls(owner) else None,
+        lambda ticket: ui_access.core_query_cancel(owner, ticket))
+    try:
+        setattr(owner, _KEPT_ATTR, (client, kept_answers))
+    except (AttributeError, TypeError):
+        pass                        # an owner without attributes: a new one each time (always the old way)
+    return kept_answers
+
+
+def kept(win, name: str, default=None, on_new=None, /, **args):
+    """ R68: the last answer of name at once (default before the first), asked again without waiting; on_new()
+    when the new answer differs. The old way (waits) without query_async. Plain data: unpack or copy it """
+    owner = main_gui(win)
+    return _kept_of(owner).get(name, default, on_new, **args)
+
+
+def query_async(win, name: str, done, /, **args) -> int:
+    """ done(ok, error, value) in a later collector round; the ticket, 0 if not sent (then ask with query) """
+    owner = main_gui(win)
+    if ui_access.client_of(owner) is None or not _polls(owner):
+        return 0
+    return int(ui_access.core_query_async(owner, name, done, **args) or 0)
+
+
+def ask(win, name: str, show, /, **args) -> bool:
+    """ show(value) once - value None without an answer: later without waiting over query_async, or at once (and
+    waiting) the old way. True if it was shown at once """
+    def done(ok, _error='', value=None):
+        show(value if ok else None)
+    if query_async(win, name, done, **args):
+        return False
+    show(query(win, name, **args))
+    return True
 
 
 def call(win, name: str, /, **args) -> int:

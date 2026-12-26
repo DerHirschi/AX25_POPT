@@ -124,12 +124,20 @@ class APRSChatFrame(ttk.Frame):
     # =====================================================
     def _messages(self) -> list:
         """ query aprs.msg_pool (no answer: empty) """
-        pool = aprs_ui.unpacked(aprs_ui.query(self, 'aprs.msg_pool')) or {}
+        pool = aprs_ui.unpacked(aprs_ui.kept(self, 'aprs.msg_pool', None, self._came)) or {}    # R68: no waiting
         return list(pool.get('message') or [])
 
     def _spooled(self) -> set:
         """ query aprs.spooler: the msg numbers still in the outbox """
-        return set((aprs_ui.query(self, 'aprs.spooler') or {}).keys())
+        return set((aprs_ui.kept(self, 'aprs.spooler', None, self._came) or {}).keys())
+
+    def _came(self):
+        """ R68: messages or the outbox came from the core (asked without waiting) """
+        try:
+            if self.winfo_exists():
+                self.update_aprs_msg_frame()
+        except tk.TclError:
+            pass                        # the window closed meanwhile
 
     # =====================================================
     def _build_ui(self):

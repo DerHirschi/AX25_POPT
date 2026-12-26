@@ -77,13 +77,45 @@ def mirror_of(owner):
     return _LOCAL_MIRROR[0]
 
 
+# R68 (WARTESTELLEN_R67 #11, fern_gui.md 5.2b): commands whose failure the user need not see go out over
+# call_async without done (Security: never cfg.set, userdb.* or security.* - those need JobFailed / RESULT_UNKNOWN)
+FIRE_AND_FORGET = frozenset(('alarm.reset', 'chan.bell_ack'))
+
+
+def call_async_try(owner, client, name: str, args: dict, done) -> int:
+    """ R68 (fern_gui.md 5.2b): the command over the client's call_async - the ticket comes from the client, the Tk
+    thread waits for no job id (over a network a round trip). done(ok, error, result) follows once in the
+    collector's poll (None: fire and forget). 0: no call_async, or refused at once (a command of the same name and
+    key still waiting, the limit), or no collector that polls the client (a stand-in without poll_client: the done
+    of a ticket would never come) - the caller then goes the old way """
+    fnc = getattr(client, 'call_async', None)
+    col = _collector_of(owner)
+    if not callable(fnc) or col is None or not hasattr(col, 'poll_client'):
+        return 0
+    try:
+        ticket = int(transport(fnc, name, name, dict(args), done, owner=owner_key(owner)) or 0)
+    except NotImplementedError:
+        return 0                # the UiClient base: this client has no call_async - the old way, nothing to log
+    except Exception as ex:     # noqa: BLE001 - CommandRefused (no connection) or a client refusing the owner
+        log_throttled(logger, logging.WARNING, ('ui_call_async', name), f'GUI: call_async {name!r}: {ex}')
+        return 0
+    if ticket:
+        col.poll_client = client        # the collector's drain delivers the done calls (client.poll)
+    return ticket
+
+
 def core_call(owner, name: str, /, **args) -> int:
-    """ command name(**args) to the core; the job id, 0 if there is no client or the core refused it """
+    """ command name(**args) to the core; the job id, 0 if there is no client or the core refused it. A name of
+    FIRE_AND_FORGET goes over call_async when the client has it (R68): then a ticket of the client """
     client = client_of(owner)
     if client is None:
         log_throttled(logger, logging.WARNING, ('ui_access_no_client', name),
                       f"GUI: command {name!r} not sent, no connection to the core (UiClient)")
         return 0
+    if name in FIRE_AND_FORGET:
+        ticket = call_async_try(owner, client, name, args, None)
+        if ticket:
+            return ticket
     from core.ui_port.commands import CommandRefused
     try:
         return int(transport(client.call, name, name, **args) or 0)
@@ -127,6 +159,9 @@ def core_call_result(owner, name: str, done, /, **args) -> int:
         log_throttled(logger, logging.WARNING, ('ui_access_no_client', name),
                       f"GUI: command {name!r} not sent, no result subscription of the core (UiClient)")
         return 0
+    ticket = call_async_try(owner, client, name, args, done)   # R68: no wait for the job id, done once (5.2b)
+    if ticket:
+        return ticket
     job = core_call(owner, name, **args)
     if job:
         waiters = col.result_waiters
@@ -348,8 +383,21 @@ def _version(owner, client, name: str) -> int:
     from gui.guiMain.ui_snap_versions import SnapVersions
     versions = getattr(_collector_of(owner), 'snap_versions', None)
     if not isinstance(versions, SnapVersions):
+        # R68 (#6): the main window's build reads snapshots before its collector exists - its early versions
+        versions = getattr(main_of(owner), 'snap_versions_early', None)
+    if not isinstance(versions, SnapVersions):
         return get_version(name)        # no collector (or a test's stand-in): asked of the client as before
-    return versions.version(client, name, get_version)
+    get_many = getattr(client, 'snapshot_versions', None)
+
+    def get_versions(names):
+        # R68 (WARTESTELLEN_R67 #6): every name in one round trip; {} on a lost connection (as get_version's 0)
+        try:
+            return get_many(list(names))
+        except TRANSPORT_ERRORS as ex:
+            log_throttled(logger, logging.WARNING, ('ui_access_transport', 'snapshot_versions'),
+                          f"GUI: snapshot versions: {NO_CONNECTION} ({type(ex).__name__})")
+            return {}
+    return versions.version(client, name, get_version, get_versions if callable(get_many) else None)
 
 
 LOCAL_ONLY = 'only from the local user interface'    # the core's refusal of a local_only name (queries/commands)
@@ -378,6 +426,14 @@ def snapshot(owner, name: str):
         return hit[1]                   # refused (rate) or no answer: the last one is better than nothing
     cache[name] = (version, value)
     return value
+
+
+def held_snapshot(owner, name: str):
+    """ the snapshot as the window read it last (snapshot()), without asking the core - None if it was never read
+    (R68: the quit question counts the connections from it, no wait in the Tk thread) """
+    client = client_of(owner)
+    hit = client.__dict__.get('_gui_snapshots', {}).get(name) if client is not None else None
+    return hit[1] if hit is not None else None
 
 
 def busy_channels(owner) -> frozenset:

@@ -420,6 +420,13 @@ class NetRomL4Session:
     def _link_holder_reset(self):
         self.link_holder_timer = time.time()
 
+    def wants_remote_monitor(self) -> bool:
+        """ N174 R2: True while the PRP remote monitor of this session is on """
+        if not self._has_prp:
+            return False
+        wants = getattr(self._prp_remote, 'wants_remote_monitor', None)
+        return bool(wants()) if wants is not None else False
+
     def remote_monitor_update_tx(self, ax25frame_conf: dict):
         if not self._has_prp:
             return

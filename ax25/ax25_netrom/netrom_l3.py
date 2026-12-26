@@ -370,6 +370,7 @@ class NetRomL3:
         if not info.startswith(b'L3RTT:'):
             return
         rtt = codec.parse_l3rtt_text(info)
+        _stab_count(self.e, 'rx_l3rtt', peer, rtt)  # PRIO 96 P1: counts only
         peer.stats['rx_rtt'] += 1
         if origin == self.myid:     # our own frame came back
             tic = self.e.tic10()
@@ -474,6 +475,8 @@ class NetRomL3:
             elif peer.typ == TNN:
                 if quality < 2:
                     quality = 0
+            if not _stab_rx(self.e, peer, dest, qual2rtt(quality)):
+                continue                            # PRIO 96 P8: beyond new_dest_max new ones this hour
             node = self.db.add_route(peer, dest, qual2rtt(quality))
             if node is None:
                 continue
@@ -495,6 +498,7 @@ class NetRomL3:
             if dest == 'INVALID' or not codec.is_valid_call(dest):
                 continue
             valid = 'error' not in rip
+            _stab_count(self.e, 'rx_rip', peer, dest, int(rip['hop_count']), int(rip['transport_time']), max_lt)
             hop = int(rip['hop_count'])
             hop = DEFAULT_LT if hop == 0 else hop + 1
             ttime = int(rip['transport_time'])
@@ -517,6 +521,8 @@ class NetRomL3:
             if dest == peer.call:
                 ttime = 1
                 hop = 1
+            if not _stab_rx(self.e, peer, dest, ttime):
+                continue                            # PRIO 96 P8
             node = self.db.add_route(peer, dest, ttime)
             if node is None:
                 continue
@@ -733,6 +739,24 @@ class NetRomL3:
                 peer.obscnt -= 1
 
 
+def _stab(engine):
+    from core.routing.stability import of_engine
+    return of_engine(engine)
+
+
+def _stab_count(engine, name: str, *args):
+    """ a stage A counter; it never acts and never raises (principle 4) """
+    try:
+        getattr(_stab(engine), name)(*args)
+    except Exception:           # noqa: BLE001  stability: counting never acts, send checks fail closed
+        pass
+
+
+def _stab_rx(engine, peer, dest: str, quality: int) -> bool:
+    from core.routing.stability import rx_report
+    return rx_report(engine, peer, dest, quality)
+
+
 class _BroadcastBuilder:
     """Collects entries for one peer and sends full frames (addbro/brosnd)."""
 
@@ -742,11 +766,23 @@ class _BroadcastBuilder:
         self.buf = bytearray()
         self.count = 0
 
+    def _out_ok(self, proto, node, value, hops=0) -> bool:
+        """ PRIO 96 §4.1: the entry just before it is encoded; refused entries are counted and logged there """
+        stab = _stab(self.l3.e)
+        alias = getattr(node, 'alias', None)
+        try:
+            return stab.out_ok(self.peer, proto, getattr(node, 'call', None), alias, value, hops,
+                               self.l3.e.params.get('l3_max_lt', 30))
+        except Exception:           # noqa: BLE001  fail closed: never sent unchecked
+            return False
+
     def add(self, node, via, quality: int, reported: int, lt: int):
         typ = self.peer.typ
         if typ in (NETROM, THENET):
             qual = rtt2qual(quality)
             if qual <= self.l3.e.params['min_quality']:
+                return
+            if not self._out_ok('nodes', node, qual):
                 return
             if not self.buf:
                 self.buf = bytearray(codec.encode_nodes_header(self.l3.e.alias))
@@ -756,6 +792,8 @@ class _BroadcastBuilder:
             neighbour = via.call if (quality and via is not None) else self.l3.myid
             self.buf += codec.encode_nodes_entry(node.call, node.alias, neighbour, qual)
         elif typ == TNN:
+            if not self._out_ok('nodes', node, rtt2qual(quality)):
+                return
             if not self.buf:
                 self.buf = bytearray(codec.encode_broad_header(self.l3.myid))
             elif len(self.buf) + 21 > 256:
@@ -765,6 +803,8 @@ class _BroadcastBuilder:
             self.buf += codec.encode_nodes_entry(node.call, node.alias, neighbour, rtt2qual(quality))
         elif typ == INP:
             ttime = quality if quality else HORIZON
+            if not self._out_ok('inp', node, ttime, lt):
+                return
             with_options = (quality and reported == 0) or reported == DIRTY
             rip = codec.encode_RIP(
                 node.call, max(0, min(255, int(lt))), ttime,

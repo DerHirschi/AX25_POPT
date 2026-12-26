@@ -48,6 +48,7 @@ STAT_BAR_KEYS = tuple(key for key, _limits, _default in STAT_BAR_FIELDS.values()
 # font of the text windows (sketch accepted by the user 22.12.): '' = automatic (gui/guiMain/frames/text_font.py)
 TEXT_FONT_KEY = 'gui_parm_text_font'
 AX25_DETAILS_KEY = 'gui_parm_ax25_details'     # user 22.12.: extended upper status bar (default on)
+ASK_QUIT_KEY = 'gui_cfg_ask_quit'              # R68 (user): ask before quitting PoPT (default on, gui/guiMain/quit_ask)
 # gap audit U7-7: size of the map tile cache (core/map/tile_disk_cache.LIMIT_KEY, cfg/schema/gui.py), 0 = off
 MAP_CACHE_KEY = 'gui_parm_map_tile_cache_mb'
 MAP_CACHE_LIMITS = (0, 100000)      # MB
@@ -142,6 +143,7 @@ def form_from_cfg(gui_cfg: dict, unit_cfg: dict, log_cfg: dict, shutdown_cfg: di
         form[field] = str(default if value is None else value)
     form['text_font'] = str(gui_cfg.get(TEXT_FONT_KEY, '') or '').strip()
     form['ax25_details'] = bool(gui_cfg.get(AX25_DETAILS_KEY, True))
+    form['ask_quit'] = bool(_normalized_gui(gui_cfg, ASK_QUIT_KEY))
     form['map_cache'] = str(_normalized_gui(gui_cfg, MAP_CACHE_KEY))
     for key in LOG_FIELDS:
         form['log_' + key] = str(log_cfg[key])
@@ -204,6 +206,10 @@ def collect(form: dict, gui_cfg: dict = None, unit_cfg: dict = None, log_cfg: di
         gui[AX25_DETAILS_KEY] = bool(form['ax25_details'])
     else:
         gui[AX25_DETAILS_KEY] = _normalized_gui(gui_cfg or {}, AX25_DETAILS_KEY)
+    if 'ask_quit' in form:                  # the remote form has no such field: the stored value stays
+        gui[ASK_QUIT_KEY] = bool(form['ask_quit'])
+    else:
+        gui[ASK_QUIT_KEY] = _normalized_gui(gui_cfg or {}, ASK_QUIT_KEY)
     if 'map_cache' in form:                 # a form without the field keeps the stored value (U7-7)
         gui[MAP_CACHE_KEY] = _int_field(form, 'map_cache', MAP_CACHE_LIMITS[0], MAP_CACHE_LIMITS[1], errors)
     else:
@@ -247,7 +253,7 @@ def changed_parts(result: dict, gui_cfg: dict, unit_cfg: dict, log_cfg: dict, sh
     parts = set()
     gui_cfg = gui_cfg or {}
     if any(result['gui'].get(key) != _normalized_gui(gui_cfg, key)
-           for key in GUI_KEYS + STAT_BAR_KEYS + (TEXT_FONT_KEY, AX25_DETAILS_KEY, MAP_CACHE_KEY)):
+           for key in GUI_KEYS + STAT_BAR_KEYS + (TEXT_FONT_KEY, AX25_DETAILS_KEY, ASK_QUIT_KEY, MAP_CACHE_KEY)):
         parts.add('gui')
     if normalize_unit_cfg(result['unit']) != normalize_unit_cfg(unit_cfg):
         parts.add('unit')
@@ -271,7 +277,7 @@ def _normalized_gui(gui_cfg: dict, key: str):
         return _STAT_BAR_DEFAULTS[key]      # a config without the key shows the default: no change
     if key == TEXT_FONT_KEY:
         return str(value or '').strip()     # missing = automatic
-    if key == AX25_DETAILS_KEY:
+    if key in (AX25_DETAILS_KEY, ASK_QUIT_KEY):
         return True if value is None else bool(value)       # missing = on
     if key == MAP_CACHE_KEY:
         try:
