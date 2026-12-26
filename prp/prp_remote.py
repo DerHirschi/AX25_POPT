@@ -550,6 +550,12 @@ class PRPremote:
         use_secret = not password and stored_prp_hash(self._rights, self._to_call_str) is not None
         if not password and not use_secret:
             password = self._rights.get_sys_password(self._to_call_str)
+            if password:
+                # SECURITY>PRP-62 SOLL 2 (KOORDINATION>PRP-68, R67): the SYS password of the peer (sys_pw) as the
+                # PRP secret is still taken, with this warning; R68 drops it (the peer could guess sys_pw offline)
+                log_throttled(logger, logging.WARNING, ('prp_login_sys_pw', self._to_call_str),
+                              f"PRP Auth: PRP login to {self._to_call_str} with the SYS password - please set a PRP "
+                              f"password (--set-password {self._to_call_str} --for prp)")
         if not password and not use_secret:
             logger.warning(f"PRP Auth: Kein Login-Passwort fuer {self._to_call_str}")
             return False

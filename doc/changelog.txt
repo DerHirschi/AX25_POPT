@@ -8,6 +8,10 @@ Neu:
   (gesetzt / nicht gesetzt, neues Passwort, Entfernen). Ohne GUI: --set-password <call> --for sys
   bzw. --for prp, dazu --clear. Ist nur das PRP-Passwort gesetzt, ist der SYS-Login aus. Nach dem Update gilt für
   beide noch dasselbe Passwort (SYS weiter im Klartext); wer sie trennen will, setzt eines davon neu.
+- PRP-Login als Client: Hat der Eintrag der Gegenstation kein PRP-Passwort, nimmt PoPT wie bisher deren
+  „Sys-Passwort“, schreibt dabei aber eine Warnung ins Log („PRP login to <call> with the SYS password“).
+  Dieser Ersatz entfällt in einer der nächsten Versionen; bitte für solche Stationen ein PRP-Passwort setzen
+  (--set-password <call> --for prp oder Reiter „Remote Rechte“, Rahmen „Passwörter“).
 - PACSAT-Empfang einschalten: Einstellungen > Dateiübertragung > Freigabe hat eine Zeile „PACSAT-Dateien
   sammeln“ mit dem Feld „Ports“ (Port-Nummern, durch Komma getrennt; kein Port = kein Empfang). Ab Werk aus.
   Die Grenzen (Größe, Speicher, Rufzeichen) bleiben in der Konfiguration.

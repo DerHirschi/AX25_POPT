@@ -12,7 +12,8 @@ For PRP admin the calling station needs at the target station:
   "Passwords", field "PRP" (apart from the SYS password, stored as a hash
   only; without GUI: PoPT.py --set-password <call> --for prp).
 On its own side PoPT logs in with the PRP password in the entry of the
-target station, else its "Sys-Password".
+target station, else its "Sys-Password". That fallback is deprecated (a
+warning in the log) and goes soon: set the PRP password there.
 PRP over UI (without a connection): Settings › PRP, tab "PRP over UI".
 Off by default. The key per station pair is entered by hand the same way at
 both stations and never sent. Header and content stay readable for all,
