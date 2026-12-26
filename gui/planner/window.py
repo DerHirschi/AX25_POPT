@@ -13,6 +13,7 @@ from tkinter import messagebox, ttk
 
 from cfg.popt_config import POPT_CFG
 from gui.guiMain.ui_access import core_call_then, core_query, core_query_then, mirror_of
+from gui.guiMain.ui_round import RoundQuery
 from gui.guiToplevelBase import PoPTToplevel
 from gui.planner.rules_remote import RemoteRules
 from gui.planner.rules_tab import RulesTab, dialog_keys
@@ -240,6 +241,9 @@ class PlannerWin(PoPTToplevel):
         self.minsize(760, 440)
         self._gui_root = root_win                                   # ui_access: the main window's UiClient
         self._plan = dict(NO_PLAN)                                  # the last sched.plan answer
+        # PRIO 98 (200 ms bar, R67): sched.plan is read every round - the open waits once, later rounds show the
+        # last answer and ask again over query_async (gui/guiMain/ui_round.py)
+        self._plan_round = self._plan_query()
         self._hist_recs = []                                        # the last sched.history answer
         self._hist_job = 0                                          # its open slow question
         self._hist_again = False                                    # asked again while it was open
@@ -318,8 +322,24 @@ class PlannerWin(PoPTToplevel):
     # ------------------------------------------------------------ data
     def plan(self) -> dict:
         """ the planner's table through the core (sched.plan, R63); NO_PLAN without an answer """
-        got = core_query(self, 'sched.plan')
+        got = self._plan_round.get()
         return got if isinstance(got, dict) else dict(NO_PLAN)
+
+    def _plan_query(self) -> RoundQuery:
+        return RoundQuery(self, 'sched.plan', on_answer=self._plan_answer, ask=lambda: core_query(self, 'sched.plan'))
+
+    def _plan_answer(self, plan):
+        """ PRIO 98: a round's answer came - drawn at once when the plan changed (a command's effect) """
+        try:
+            if isinstance(plan, dict) and plan.get('available') and plan.get('generation') != self._gen \
+                    and self.winfo_exists():
+                self.refresh(plan)
+        except tk.TclError:                 # the window was closed meanwhile
+            pass
+
+    def destroy_win(self):
+        self._plan_round.close()            # no round answer after the close
+        super().destroy_win()
 
     def ask_history(self, limit: int):
         """ sched.history is slow (up to 5000 rows): asked in the background, the table follows its answer """
