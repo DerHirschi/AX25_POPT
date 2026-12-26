@@ -133,5 +133,26 @@ class TestFailOpenCounting(unittest.TestCase):
         self.assertIn('MD4DST', rp.peer('MD2NBA').routes)
 
 
+class TestSecurityCore56(unittest.TestCase):
+    def test_full_error_set_gives_one_note_not_a_flood(self):
+        s = st.Stability(clock=lambda: 3600.0 * 9 + 5)
+        peer = Peer(dict(call='MD2NBA', port_id=0))
+        with mock.patch.object(st, 'ERR_KEYS_MAX', 3), self.assertLogs(level='ERROR') as cm:
+            for i in range(50):
+                s.out_ok(peer, 'inp', f'MD4D{i:02d}-16', '', 300, 2)
+        lines = [r.getMessage() for r in cm.records]
+        self.assertEqual(len(lines), 4, lines)              # 3 entries + 1 note
+        self.assertIn('further refusals not logged', lines[-1])
+        self.assertEqual(s.count('MD2NBA', 0, 'out_refused'), 50)
+
+    def test_broken_flood_check_takes_and_warns(self):
+        s = st.Stability()
+        peer = Peer(dict(call='MD2NBA', port_id=0))
+        with mock.patch.object(st.Stability, '_roll', side_effect=RuntimeError('x')), \
+                mock.patch.object(st, 'log_throttled') as lt:
+            self.assertTrue(s.allow_new(peer, 'MD4DST'))
+        self.assertTrue(lt.called)
+
+
 if __name__ == '__main__':
     unittest.main()

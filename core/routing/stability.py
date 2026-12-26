@@ -84,6 +84,7 @@ class Stability:
         self._hour = None           # clock hour of _counts
         self._flood = {}            # (call, port_id) -> [hour, new destinations taken, warned]
         self._err = set()           # (hour, neighbour, destination, rule) with its ERROR line written
+        self._err_full_hour = None  # clock hour in which the note 'further refusals not logged' was written
         self._flips = {}            # destination -> changes of the best way in the current hour
         self.last_hour = {}         # the record of the last finished hour (history.py takes it)
 
@@ -230,7 +231,9 @@ class Stability:
                     return True
                 warn = not state[2]
                 state[2] = True
-        except Exception:           # noqa: BLE001  counting fails open: the destination is taken as before
+        except Exception as ex:     # counting fails open (principle 4), but never silently (Security KANN, CORE-56)
+            log_throttled(logger, logging.WARNING, ('stab_flood_err',),
+                          f'Routing stability: flood limit not checked, destination taken: {ex!r}')
             return True
         self._add(peer, 'flood')
         if warn:
@@ -256,10 +259,20 @@ class Stability:
                 hour = self._roll()
                 key = (hour, str(to_peer.call), str(dest)[:12], rule)
                 first = key not in self._err
-                if first and len(self._err) < ERR_KEYS_MAX:
-                    self._err.add(key)
+                full_note = False
+                if first:
+                    if len(self._err) < ERR_KEYS_MAX:
+                        self._err.add(key)
+                    else:
+                        # Security SOLL (CORE-56): the set is full - no line per entry; one note per hour instead
+                        first = False
+                        full_note = self._err_full_hour != hour
+                        self._err_full_hour = hour
         except Exception:           # noqa: BLE001  stability: counting never acts, send checks fail closed
             first = True
+        if full_note:
+            logger.error(f"Routing stability: more than {ERR_KEYS_MAX} refused entries this hour, further refusals "
+                         f"not logged this hour (still counted as out_refused)")
         if first:
             logger.error(f"Routing stability: entry {str(dest)[:12]!r} not sent to {to_peer.call} ({proto}): "
                          f"rule {rule} - a bug of ours, not of the network")
