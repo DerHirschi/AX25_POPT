@@ -52,7 +52,8 @@ CLIENT_ARG = 'client'
 # otherwise; a registration with local_only=False there is refused
 LOCAL_ONLY_PREFIXES = ('security.', 'rights.', 'cfg.', 'port.', 'system.',
                        'tncterm.',     # R62b (KOORDINATION>TNC-32 (5)): the TNC terminal lends devices
-                       'meshchat.')    # R63: the mesh chat log holds texts of users, sending goes on air
+                       'meshchat.',    # R63: the mesh chat log holds texts of users, sending goes on air
+                       'web.')         # R67 (KOORDINATION>CORE-117): the web area runs the remote GUI's own listener
 
 # S3: limits for arguments from the network
 NET_MAX_STR = 4096

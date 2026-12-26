@@ -79,5 +79,31 @@ class TestWebStatusQuery(unittest.TestCase):
             self.assertEqual(_web_status(None), {'bbs': {'running': False}})
 
 
+class TestWebAreaLocalOnly(unittest.TestCase):
+    """ KOORDINATION>CORE-117: web.* stays local - the area runs the remote GUI's own listener """
+    def test_prefix(self):
+        from core.ui_port.commands import LOCAL_ONLY_PREFIXES
+        self.assertIn('web.', LOCAL_ONLY_PREFIXES)
+
+    def test_a_later_net_name_is_refused_at_registration(self):
+        from core.ui_port.commands import command, COMMANDS
+        from core.ui_port.queries import query, QUERIES
+        with self.assertRaises(ValueError):
+            command('web.r67_probe_cmd', role='admin', local_only=False, args={})(lambda core: None)
+        with self.assertRaises(ValueError):
+            query('web.r67_probe_query', role='admin', local_only=False)(lambda core: None)
+        self.assertNotIn('web.r67_probe_cmd', COMMANDS)
+        self.assertNotIn('web.r67_probe_query', QUERIES)
+
+    def test_status_refused_from_the_net(self):
+        from core.ui_port.commands import CommandRefused
+        from core.ui_port.queries import run_query
+        from tests.test_ui_port_s2_facade import cid, fake_core
+        core = fake_core({})
+        self.addCleanup(core.ui_jobs.stop, 2.0)
+        with self.assertRaises(CommandRefused):
+            run_query(core, 'net', 'admin', 'web.status', {}, client=cid(core, 'net', 'admin'))
+
+
 if __name__ == '__main__':
     unittest.main()
