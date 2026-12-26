@@ -9,6 +9,7 @@ Real UserCLI on a fake connection; invented calls, places and locators only.
 """
 import codecs
 import unittest
+from unittest import mock
 import unittest.mock
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -91,7 +92,10 @@ class TestNameExchange(unittest.TestCase):
 
     def test_node_and_converse(self):
         ident = get_station_id_obj('{WinSTOPNode-1.05-0?}')
-        self.assertEqual(cli_winstop.name_lines(ident, 'Otto', QTH, LOC, dict(cli_winstop.DEFAULTS)), '\rN Otto\r')
+        # B-0564: a bare 'N <name>' only to node software in NODE_NAME_SW (none confirmed yet)
+        self.assertEqual(cli_winstop.name_lines(ident, 'Otto', QTH, LOC, dict(cli_winstop.DEFAULTS)), '')
+        with mock.patch.object(cli_winstop, 'NODE_NAME_SW', ('WinSTOPNode',)):
+            self.assertEqual(cli_winstop.name_lines(ident, 'Otto', QTH, LOC, dict(cli_winstop.DEFAULTS)), '\rN Otto\r')
         out = run(self.c, self.sent, b'{WinSTOPConv-1.05-0?}')
         self.assertEqual(out, '')
 

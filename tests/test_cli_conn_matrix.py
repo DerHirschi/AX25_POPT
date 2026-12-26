@@ -272,7 +272,7 @@ class TestAfterConnect(unittest.TestCase):
                     self.assertIn('//N Opa', c.send(b'{PoPT-2.127.55-4?}\r'))
                     c = Cell(self, way, role)
                     c.connect()
-                    self.assertIn('\rN Opa', c.send(b'{PoPTNode-2.127.55-4?}\r'))
+                    self.assertNotIn('N Opa', c.send(b'{PoPTNode-2.127.55-4?}\r'))    # B-0564: PoPTNode reads N as NODES
 
     def test_name_not_back_when_known(self):
         c = Cell(self, 'L4', 'neighbour')

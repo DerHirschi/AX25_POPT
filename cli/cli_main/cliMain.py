@@ -2043,6 +2043,13 @@ class DefaultCLI(object):
         # print("CMD-Handler S1")
         # if not self.stat_identifier:
         self._software_identifier()
+        if not self.prefix and self._is_outgoing():
+            # B-0564 (KOORDINATION>CORE-127): on a link we called, a CLI without prefix (NODE, BOX ...) takes the
+            # other side's lines as text, like TNN or a terminal: its prompt, C-text or 'Invalid command' are no
+            # commands here. Before, two NODE CLIs answered each other without end (link full). The station ID is
+            # still read above; our own operator types on the TX side, not through this handler
+            self._last_line = b''
+            return ''
         """
         BBS / evtl. NODE, MCAST
         if any((
