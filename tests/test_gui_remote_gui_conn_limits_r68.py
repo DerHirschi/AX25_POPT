@@ -12,7 +12,7 @@ from cfg.popt_config import Main_CFG
 from cfg.web_cfg import GUI_AREA, GUI_RANGES, getNew_web_cfg
 from cfg_tmpdir import TmpDataDirMixin
 from gui.settings import remote_gui_model as rm
-from settings_fit_base import PageFitTest, all_langs
+from settings_fit_base import THEMES, PageFitTest, all_langs
 
 
 class TestModel(unittest.TestCase):
@@ -164,10 +164,10 @@ class TestFits(PageFitTest):
 
     def run_fit(self, wider):
         with patch('web.service.get_web_service', return_value=None):
-            if wider:
-                self.assertFitsWiderFonts(self.page(), langs=all_langs())
+            if wider:                   # every theme the user can choose (KOORDINATION>GUI-2-2), +10 %
+                self.assertFitsWiderFonts(self.page(), langs=all_langs(), themes=THEMES)
             else:
-                self.assertFits(self.page(), langs=all_langs())
+                self.assertEqual(self.misfits(self.page(), langs=all_langs(), themes=THEMES), [])
 
     def test_fits_every_language(self):
         self.run_fit(False)
