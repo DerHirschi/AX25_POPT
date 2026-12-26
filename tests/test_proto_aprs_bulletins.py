@@ -216,20 +216,23 @@ class B06B10Scheduler(unittest.TestCase):
                                    active=True)]
         return cfg
 
+    def due_together(self, port_b):
+        clock = Clock()
+        sched, sent = Bln.scheduler(sysop_cfg(aprs_bln_tx=[]), clock)
+        run_for(sched, clock, 900)                                      # start hold and spreading are over
+        for bid, port in (('1', RF), ('2', port_b)):
+            sched.add(dict(id=bid, group='', text='t' + bid, ports=[port], interval_min=30, duration_min=240))
+        t0 = clock.t
+        run_for(sched, clock, 120)
+        return [(ts - t0, port) for ts, port, _ in sent]
+
     def test_b6_30s_per_port_not_between_ports(self):
-        clock = Clock()
-        sched, sent = Bln.scheduler(self.two_lines(), clock)
-        run_for(sched, clock, 1200)
-        t = [s[0] for s in sent if s[1] == RF][:2]
-        self.assertEqual(len(t), 2)
-        self.assertGreaterEqual(t[1] - t[0], 30)
-        clock = Clock()
-        sched, sent = Bln.scheduler(self.two_lines((RF,), (RF2,)), clock)
-        run_for(sched, clock, 1200)
-        firsts = {}
-        for ts, port, _ in sent:
-            firsts.setdefault(port, ts)
-        self.assertLess(abs(firsts[RF] - firsts[RF2]), 30, 'no wait between ports')
+        got = self.due_together(RF)
+        self.assertEqual(len(got), 2, got)
+        self.assertGreaterEqual(got[1][0] - got[0][0], 30, 'second frame on the same port 30 s later')
+        got = self.due_together(RF2)
+        self.assertEqual(sorted(p for _, p in got), sorted([RF, RF2]), got)
+        self.assertLess(abs(got[1][0] - got[0][0]), 30, 'no wait between ports')
 
     def test_b7_31st_frame_of_an_hour_waits(self):
         clock = Clock()
