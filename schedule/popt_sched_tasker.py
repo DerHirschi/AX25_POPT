@@ -31,6 +31,9 @@ REASON_NO_PORTS = 'no_ports'      # hunt R42: the beacon's port is gone (deleted
 _KINDS = {TASK_TYP_BEACON: KIND_BEACON, TASK_TYP_APRS_BEACON: KIND_APRS, TASK_TYP_FWD: KIND_FWD, TASK_TYP_MAIL: KIND_MAIL}
 
 
+APRS_FIRST_BEACON_S = 60        # N178/1: the first APRS beacon about a minute after the program start
+APRS_BEACON_STAGGER_S = 15      # N178/1: several APRS beacons go this far apart, not in the same second
+
 class _QueueRule(CalendarRule):
     """ the PoPTSchedule of a queue task as it is (same object, same times); the start function polls it """
     self_polled = True
@@ -93,7 +96,7 @@ class PoPTSchedule_Tasker:
         for prov in self._observe:
             self.planner.register(prov)
         self._init_beacon_tasks()
-        self._init_aprs_beacon_tasks()
+        self._init_aprs_beacon_tasks(at_start=True)
 
     def _observe_sources(self):
         """ S3: jobs with their own time logic, shown in the planner (schedule/plan_observe.py) """
@@ -170,6 +173,10 @@ class PoPTSchedule_Tasker:
     @staticmethod
     def _task_name(conf: dict) -> str:
         conf = conf if isinstance(conf, dict) else {}
+        if conf.get('task_typ') == TASK_TYP_APRS_BEACON:
+            # R69 (live report): an APRS beacon has be_from / be_ports, not own_call / port_id - was 'port ?'
+            ports = beacon_ports(conf.get('be_ports')) or ['-']
+            return f"{TASK_TYP_APRS_BEACON} {conf.get('be_from', '')} port {','.join(str(p) for p in ports)}"
         return (f"{conf.get('task_typ', '?')} {conf.get('own_call', '')}>{conf.get('dest_call', '')} "
                 f"port {conf.get('port_id', '?')}")
 
@@ -211,7 +218,7 @@ class PoPTSchedule_Tasker:
             if seen[eid] > 1:
                 eid = f'{eid}#{seen[eid]}'
             eids[id(task)] = eid
-            ports = conf.get('be_ports') if typ == TASK_TYP_APRS_BEACON else [conf.get('port_id')]
+            ports = beacon_ports(conf.get('be_ports')) if typ == TASK_TYP_APRS_BEACON else [conf.get('port_id')]
             specs.append(dict(
                 eid=eid, kind=_KINDS.get(typ, KIND_BEACON), title=self._task_name(conf),
                 target=str(conf.get('dest_call', '') or conf.get('be_from', '') or ''),
@@ -328,7 +335,7 @@ class PoPTSchedule_Tasker:
                 return 'disabled'
             if conf.get('be_from', 'NOCALL') == 'NOCALL':
                 return 'nocall'
-            if not conf.get('be_ports', []):
+            if not beacon_ports(conf.get('be_ports', [])):
                 return 'no_ports'
         elif typ == TASK_TYP_FWD:
             if self._is_AutoConn_maxConn(conf):
@@ -467,13 +474,26 @@ class PoPTSchedule_Tasker:
     def reinit_aprs_beacon_tasks(self):
         self._replace_tasks_by_typ(TASK_TYP_APRS_BEACON, self._init_aprs_beacon_tasks)
 
-    def _init_aprs_beacon_tasks(self):
+    def _init_aprs_beacon_tasks(self, at_start=False):
+        """ N178/1 (user decision 26.12.): at program start the first APRS beacon goes APRS_FIRST_BEACON_S after
+        the start, then on its interval; after saving (reinit) the plan keeps its interval (the settings window says
+        'first beacon in N min'). Beacons with a plain interval go APRS_BEACON_STAGGER_S apart, never all in the same
+        second (also after a reinit). A date plan keeps its own times. """
         beacons_cfgs: dict = POPT_CFG.get_APRS_beacon_cfg()
-        for from_call, beacon_cfg in beacons_cfgs.items():
+        n = 0
+        for from_call, beacon_cfg in sorted(beacons_cfgs.items()):
             sched_cfg = beacon_cfg.get('be_scheduler_cfg', None)
             beacon_cfg['task_typ'] = TASK_TYP_APRS_BEACON
-            if sched_cfg:
-                self.insert_scheduler_Task(sched_cfg, beacon_cfg)
+            if not sched_cfg:
+                continue
+            self.insert_scheduler_Task(sched_cfg, beacon_cfg)
+            with self._q_lock:
+                sched = self._scheduled_tasks_q[-1][0]
+            first = getattr(sched, '_next_run', 0.0)
+            if at_start:
+                first = time.time() + APRS_FIRST_BEACON_S
+            if sched.first_run_at(first + n * APRS_BEACON_STAGGER_S):
+                n += 1
 
     def _start_aprs_BeaconTask(self, conf, sched_conf=None):
         if not POPT_CFG.get_guiPARM_main_param_by_key('gui_cfg_beacon'):
@@ -500,6 +520,12 @@ class PoPTSchedule_Tasker:
         known = self._known_port_ids()
         if known is not None:
             ports = [p for p in conf.get('be_ports', []) if p == APRS_INET_PORT_ID or p in known]   # I-NET: no port
+            gone = [p for p in conf.get('be_ports', []) if p not in ports]
+            if gone:        # N178/3: a stored port that is gone is said, not left out without a word
+                log_throttled(logger, logging.WARNING, ('aprs_beacon_port_gone', str(conf.get('be_from', ''))[:12]),
+                              f"Sched-Tasker: APRS beacon {conf.get('be_from', '')}: port(s) "
+                              f"{','.join(str(p) for p in gone)} not there (settings), "
+                              + ('sent on ' + ','.join(str(p) for p in ports) if ports else 'not sent'))
             if not ports:
                 return REASON_NO_PORTS
             conf = dict(conf, be_ports=ports)

@@ -108,7 +108,8 @@ def trigger_text(trigger: str, tab) -> str:
 
 
 def ports_text(port_ids) -> str:
-    return ','.join(f'P{p}' for p in port_ids or ())
+    """ P0,P2; the APRS-IS 'port' of an APRS beacon (I-NET) as APRS-IS - it was shown as 'PI-NET' (R69) """
+    return ','.join('APRS-IS' if str(p) == 'I-NET' else f'P{p}' for p in port_ids or ())
 
 
 def state_text(entry: dict, now: float, tab) -> str:

@@ -120,6 +120,9 @@ class APRSbeaconSettings(ttk.Frame):
         port_opt  = radio_cfg_ids(aprs_ui.cfg(self).get_port_CFGs()) + [APRS_INET_PORT_ID]
         # R69 F2: the stored ports are int (wizard, migrated configs); the boxes are keyed by text
         port_cfg  = [str(p) for p in beacon_ports(cfg.get('be_ports', []))]
+        # N178/3: a stored port that is not configured any more stays (shown, OK keeps it) with a hint
+        gone_ports = [p for p in port_cfg if p not in [str(o) for o in port_opt]]
+        port_opt  = list(port_opt) + gone_ports
         port_vars = {}
         for port_id in port_opt:
             if str(port_id) in port_cfg:
@@ -181,7 +184,12 @@ class APRSbeaconSettings(ttk.Frame):
         p_frame = ttk.Frame(ports_f)
         p_frame.pack(fill='x')
         for port_id, var in port_vars.items():
-            ttk.Checkbutton(p_frame, variable=var, text=port_id).pack(side='left', padx=10)
+            ttk.Checkbutton(p_frame, variable=var,
+                            text=f'{port_id} (?)' if port_id in gone_ports else port_id).pack(side='left', padx=10)
+        gone_label = None
+        if gone_ports:
+            gone_label = ttk.Label(ports_f, text=self._getTabStr('aprs_be_port_gone').format(', '.join(gone_ports)))
+            gone_label.pack(anchor='w')
 
         ########-----------#########
         # symbol_btn_f
@@ -229,6 +237,7 @@ class APRSbeaconSettings(ttk.Frame):
             'port_vars'             : port_vars,
             'icon_label'            : icon_label,
             'first_label'           : first_label,
+            'gone_label'            : gone_label,
         }
         self._tab_vars[cfg.get('be_from', 'NOCALL')] = ret
         if cfg.get('be_from', '') not in self._beacon_cfg:

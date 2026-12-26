@@ -493,7 +493,7 @@ class TaskerDxModeGoldenTest(BerlinTZ):
         sent = []
         popt_sched_tasker.APRSbeaconTask.side_effect = lambda ph, conf: (
             sent.append(list(conf['be_ports'])) or mock.Mock())
-        rec.run(700)
+        rec.run(100)                    # N178/1: the first APRS beacon 1 min after the start
         self.assertEqual(sent, [[3]])
         self.assertEqual(a['be_ports'], [1, 3])                  # the scheduler's config is not changed
         dx.ports.update({3})

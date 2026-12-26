@@ -5,7 +5,11 @@ APRS_INET_PORT_ID. Received packets carry their port as text ('0'), configs as i
 saved beacon ports as text, which the scheduler then took for 'no port' (R42 check against the running ports).
 Pure, no Tk.
 """
+import logging
+
 from ax25aprs.aprs_constant import APRS_INET_PORT_ID
+from cfg.log_helpers import log_throttled
+from cfg.logger_config import logger
 
 
 def port_id_of(value):
@@ -49,9 +53,14 @@ def migrate_beacon_ports(cfg) -> bool:
     if not isinstance(beacons, dict):
         return False
     changed = False
-    for beacon in beacons.values():
+    for call, beacon in beacons.items():
         if isinstance(beacon, dict) and 'be_ports' in beacon:
             ports = beacon_ports(beacon.get('be_ports'))
+            lost = [p for p in beacon.get('be_ports') or [] if port_id_of(p) is None]
+            if lost:            # never silently: the beacon has fewer ports now (planner: 'no port' if none)
+                log_throttled(logger, logging.WARNING, ('aprs_beacon_bad_port', str(call)[:12]),
+                              f"APRS beacon {call}: port(s) {lost!r} are no port numbers, left out "
+                              f"(APRS settings: choose the ports again)")
             if ports != beacon.get('be_ports'):
                 beacon['be_ports'] = ports
                 changed = True

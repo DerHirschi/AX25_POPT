@@ -6,8 +6,10 @@ SP-03 another port does not wait.
 SP-04 planner-polled entries (CalendarRule) wait the same way; a run by hand is not held back.
 SP-05 options: the dialog value goes into planner_cfg, clamped; a bad number keeps the old one."""
 import unittest
+from unittest import mock
 
 from schedule import plan_view as M
+from schedule import popt_sched_tasker
 from schedule import planner as P
 from schedule.plan_rules import CalendarRule
 from schedule.popt_sched import getNew_schedule_config as new_cfg
@@ -18,6 +20,11 @@ class TaskerSpreadTest(BerlinTZ):
     def run_plan(self, spread, aprs_ports=(1, 3)):
         conf = FakeCfg([beacon('BEACON', new_cfg(intervall=10))],
                        {'MD3XXX-10': aprs_beacon('MD3XXX-10', new_cfg(intervall=10), be_ports=list(aprs_ports))})
+        # N178/1: the first APRS beacon goes 1 min after the start - here it is due with the beacon (one interval),
+        # as before, since these tests are about the spread of two beacons due at once
+        first = mock.patch.object(popt_sched_tasker, 'APRS_FIRST_BEACON_S', 600)
+        first.start()
+        self.addCleanup(first.stop)
         rec = Recorder(conf, self.ts(2027, 3, 1, 9, 55))
         self.addCleanup(rec.stop)
         pl = rec.tasker.planner
