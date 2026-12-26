@@ -68,6 +68,9 @@ class RoutingWindow:
         self._window.geometry(f'{width}x{height}+{main_win.winfo_x()}+{main_win.winfo_y()}')
         self._window.minsize(900, 480)
         self._window.protocol('WM_DELETE_WINDOW', self.close)
+        # PRIO 98 (DEV-GUI): the Toplevel destroyed by another way (a helper that destroys raw Toplevels, the main
+        # window going): close() as well - else toplevel_manager kept a dead window and the next open lifted it
+        self._window.bind('<Destroy>', self._destroyed, add='+')
         set_popt_icon(self._window)     # PRIO 28: cached 64 px logo, was popt.png (2.4 MB) decoded at every open
         self.is_destroyed = False
         self._quit = False
@@ -462,6 +465,10 @@ class RoutingWindow:
             self._gui_root.toplevel_manager.routingTab_win = None
         # the Toplevel is destroyed in tasker() once all threads have ended
         self._gui_root.add_win_gc(self)
+
+    def _destroyed(self, event):
+        if event.widget is self._window and not self._quit:
+            self.close()
 
     def destroy(self):
         self.close()
