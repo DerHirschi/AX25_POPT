@@ -12,6 +12,14 @@ Neu:
   „Sys-Passwort“, schreibt dabei aber eine Warnung ins Log („PRP login to <call> with the SYS password“).
   Dieser Ersatz entfällt in einer der nächsten Versionen; bitte für solche Stationen ein PRP-Passwort setzen
   (--set-password <call> --for prp oder Reiter „Remote Rechte“, Rahmen „Passwörter“).
+- GUI-Module: Einstellungen > Module … (auch im Setup-Zentrum und beim ersten Start) wählt, welche Teile die
+  Oberfläche zeigt: Profile „Terminal“, „Terminal + Mailbox“, „Node / Sysop“ und „Alles“, darunter ein Haken je
+  Modul (Mailbox, APRS, Node, Converse, Dateien, PRP, Planer, Statistik, Web, Mesh, Werkzeuge, Sicherheit).
+  Ausgeblendet werden nur Menüs, Fenster, Seitenreiter, Einstellungsseiten, Assistenten-Kacheln und Alarmzeichen;
+  was im Kern läuft (Mailbox, Baken, APRS, Planer), läuft unverändert weiter, und „Module …“ nennt es beim
+  abgewählten Modul („läuft weiter: …“). Ein Fenster eines ausgeblendeten Moduls öffnet sich nicht, sondern ein
+  Hinweis mit „Modul einblenden“. Die Wahl gilt sofort, ohne Neustart; Glocke, Popups und Töne bleiben immer an.
+  Ab Werk „Alles“ (wie bisher); gespeichert nur in der GUI-Konfiguration.
 - PACSAT-Empfang einschalten: Einstellungen > Dateiübertragung > Freigabe hat eine Zeile „PACSAT-Dateien
   sammeln“ mit dem Feld „Ports“ (Port-Nummern, durch Komma getrennt; kein Port = kein Empfang). Ab Werk aus.
   Die Grenzen (Größe, Speicher, Rufzeichen) bleiben in der Konfiguration.
