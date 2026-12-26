@@ -187,6 +187,7 @@ class RoutingEngine:
         self.l3heard = L3Heard()  # TNN L3MHEARD
         self.admin = RoutingAdmin(self)     # CLI/GUI configuration changes
         self.ip = IpService(self)           # IP over NET/ROM / AX.25 (TNN IPROUTE)
+        self.db.on_nodes_lost = self._on_nodes_lost
         self._trace_seq = 0
         self._q = queue.Queue()
         # L4 session events (worker -> core thread): the sessions (CLI, GUI, PRP, AX.25 partner) are
@@ -1024,9 +1025,7 @@ class RoutingEngine:
                 self.l3.obs_tick()
             self.db.minute_tick(self.params['l3_max_lt'])
             self._guarded('best', self.best.update, self.db, self._best_peer, self.db.log_change)
-            for call in self.db.drop_unreachable_nodes():
-                self.l4.node_lost(call)
-                self.ip.node_removed(call)
+            self.db.drop_unreachable_nodes()         # lost nodes: _on_nodes_lost
             self.ip.minute_tick()
             self.traffic.minute_tick()
             if self._inventory_wanted is not None and time.monotonic() - self._inventory_wanted < INVENTORY_IDLE:
@@ -1420,6 +1419,14 @@ class RoutingEngine:
         peer.brotim = 0
         if peer.typ in (INP, TNN):
             peer._apply_type(NETROM)
+
+    def _on_nodes_lost(self, calls: list):
+        """db hook: nodes left the table - from the minute service, and also on a link loss (clear_peer), a link
+        reset (reset_peer) and new links (set_peers), where nobody told L4 and IP before (stale IP/ARP routes;
+        l4_node_gone 0 never ended the circuits). Each part on its own: one failing does not stop the other."""
+        for call in calls:
+            self._guarded('node_lost', self.l4.node_lost, call)
+            self._guarded('node_removed', self.ip.node_removed, call)
 
     def _link_down(self, conn, reason: str = '', cause: str = ''):
         """reason: '' / 'busy' / 'failed' (decides about the routes, as TNN netrom_status); cause: text for the

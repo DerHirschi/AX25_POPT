@@ -292,6 +292,9 @@ class RoutingDB:
     def __init__(self, max_nodes: int = 500):
         self.lock = RLock()
         self.max_nodes = int(max_nodes)
+        # engine hook, called with the calls of every node that left the table (link loss, reset, new links,
+        # minute service): L4 circuits and IP routes of the node go too (RoutingEngine._on_nodes_lost)
+        self.on_nodes_lost = None
         self.peers: list[Peer] = []
         self.nodes: dict[str, Node] = {}
         self.changes: list[tuple] = []      # (time, kind, text) – monitor ring buffer
@@ -617,6 +620,8 @@ class RoutingDB:
                     peer.routes.pop(call, None)
                 dropped.append(call)
                 self.log_change('node-', call)
+        if dropped and self.on_nodes_lost is not None:
+            self.on_nodes_lost(dropped)
         return dropped
 
     def minute_tick(self, max_lt: int):

@@ -99,12 +99,14 @@ class TestNodeGone(NodeGoneBase):
         self.assertIn(('CCC', cir.index, cir.my_id), self.a.l4._gone)   # kept for the late DISREQ (3.9)
 
     def test_term_zero_is_off(self):
+        """ 0 = the service is off, node_lost as before (TNN l3tol4): the link loss ends the circuit at once.
+        Before R65 nobody called node_lost for nodes dropped by the link loss itself - the circuit stayed
+        CONNECTED until the L4 tries ran out; this test held that """
         cir, remote, session = self._circuit()
         self.a.params['l4_node_gone'] = 0
         self._link_loss()
-        for at in (1, 100, 1000):
-            self._service(at)
-        self.assertEqual(cir.state, CONNECTED)
+        self.assertNotEqual(cir.state, CONNECTED)
+        self.assertEqual(cir.end_cause, 'node_lost')
         self.assertEqual(cir.node_gone_at, 0.0)
 
     def test_node_lost_by_obsolescence(self):
