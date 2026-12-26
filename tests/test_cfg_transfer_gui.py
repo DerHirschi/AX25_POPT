@@ -66,7 +66,8 @@ class StringTableTest(unittest.TestCase):
                     'cfg/schema/lookup.py',   # the check rules of the schema (R60 plan 2)
                     'cfg/cfg_fnc.py', 'cfg/cfg_writer.py', 'cfg/popt_config.py',   # notices L3/L4
                     'cfg/logger_config.py',    # monitor note of the log archive at an update (U-4)
-                    'cfg/cfg_migrate.py'):     # notice auto_conn off (U-5)
+                    'cfg/cfg_migrate.py',      # notice auto_conn off (U-5)
+                    'gui/guiMain/core_cfg_area.py'):   # StaleVersion note of the area dialogs (R67)
             with open(os.path.join(ROOT, rel), encoding='utf-8') as f:
                 used |= set(re.findall(r"'(cfg_[a-z0-9_]+)'", f.read()))
         used -= {'cfg_schema', 'cfg_steps_done'}     # config keys in cfg_migrate, no texts

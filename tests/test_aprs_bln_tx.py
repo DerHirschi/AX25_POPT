@@ -263,7 +263,7 @@ class TestRulesInSchemaPoint3(unittest.TestCase):
 
     def test_schema_module_imports_only_stdlib(self):
         import sys
-        stdlib = getattr(sys, 'stdlib_module_names', None) or {'copy', 'random', 're', 'logging'}
+        stdlib = getattr(sys, 'stdlib_module_names', None) or {'copy', 'random', 're', 'logging', 'collections'}
         found = self._module_imports('cfg', 'schema', 'aprs_bln.py')
         self.assertTrue(found)
         self.assertEqual([m for m in found if m.split('.')[0] not in stdlib], [], found)
