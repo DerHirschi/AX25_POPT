@@ -20,6 +20,7 @@ USER_STARTS_PER_DAY = 4
 USER_CHANGES_MAX = 3
 STATION_USER_ACTIVE_MAX = 6
 USER_DELETE_AFTER_S = 24 * 3600
+STOPPED_MAX = 50            # S8: stopped user lines kept at most (all users); the oldest go first
 
 # reasons (short, no text of the user, no config): the CLI turns them into its answers
 R_OFF = 'off'
@@ -104,8 +105,9 @@ def active_lines(state: dict, call=None) -> list:
 
 
 def sweep(state: dict, now: float) -> list:
-    """ lines past their lifetime become inactive; inactive lines older than 24 h are removed.
-    -> [(why, line)] for the log ('expired' | 'removed') """
+    """ lines past their lifetime become inactive; inactive lines older than 24 h are removed, and of the rest
+    only the newest STOPPED_MAX stay (S8: changing calls must not grow the state); day counters of other days
+    than today (UTC) are dropped. -> [(why, line)] for the log ('expired' | 'removed') """
     events, keep = [], []
     for line in state.get('lines', []):
         if line.get('active') and now >= line['started'] + line['duration_min'] * 60:
@@ -118,7 +120,16 @@ def sweep(state: dict, now: float) -> list:
             events.append(('removed', line))
             continue
         keep.append(line)
+    stopped = sorted((ln for ln in keep if not ln.get('active')), key=lambda ln: ln['stopped_at'])
+    for line in stopped[:max(0, len(stopped) - STOPPED_MAX)]:
+        keep.remove(line)
+        events.append(('removed', line))
     state['lines'] = keep
+    day = utc_day(now)
+    counters = state.get('counters')
+    if isinstance(counters, dict):
+        for base in [b for b, c in counters.items() if not isinstance(c, dict) or c.get('day') != day]:
+            del counters[base]
     return events
 
 
