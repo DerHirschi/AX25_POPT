@@ -24,7 +24,8 @@ from cfg.log_helpers import Throttle, log_throttled
 from cfg.logger_config import logger
 
 JOBS_MAX = 50               # waiting jobs per queue
-NET_JOBS_MAX = 20           # waiting jobs of network clients per queue (S2 security M3: the local sysop keeps room)
+NET_JOBS_MAX = 24           # waiting jobs of network clients per queue (S2 security M3: the local sysop keeps room);
+                            # an account holds at most 2 + 8, so two cannot fill it (SECURITY>CORE-52)
 LANES = ('local', 'net')
 FAST_BUDGET_S = 0.05        # run_fast(): at most this long per round
 SLOW_IDLE_S = 30.0          # the worker thread ends after this long without work (started again on demand)

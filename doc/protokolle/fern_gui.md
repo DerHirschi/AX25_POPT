@@ -75,7 +75,8 @@ their own ways (§12).
     1000 items, depth 8, 64 KiB);
   - at most 3 logged-in GUIs (setting, Q8); unauthenticated connections have their own small limit (proposal: 2) and 10 s
     to log in, then they are closed;
-  - per client `clients.RATE_PER_S` 20 queries and commands per second (burst 40) and `MAX_OPEN_QUERIES` 2 waiting
+  - per client (over the net per account, shared by its logins: a new login gets no fresh burst; R67)
+    `clients.RATE_PER_S` 20 queries and commands per second (burst 40) and `MAX_OPEN_QUERIES` 2 waiting
     job queries (`clients.py`); more is refused (429);
   - a slow reader never blocks the core: bounded queue per subscription (`events.QUEUE_MAX` 2000), then drop and
     `resync` (§6.4).
@@ -244,8 +245,9 @@ client.poll()                                               # the GUI's fetch ti
   - The limits are counted by the server from the origin it issued (`clients.MAX_OPEN_QUERIES_BY_ORIGIN` local 4,
     net 2 for waiting queries; `MAX_OPEN_ASYNC` local 32, net 8), over the net **per account**: all logins of one
     call share them, and a job stays counted until it ended in the core, also after logout and a new login.
-  - A synchronous query that gave up (`QueryTimeout`) frees its place at once; the core drops the job when it
-    reaches it (CORE-109).
+  - A synchronous query that gave up (`QueryTimeout`) frees its place at once, and its waiting job leaves the
+    queue at once (`JobRunner.discard`, CORE-109/CORE-112): it counts nowhere any more. The rate is shared per
+    account as well.
   - `job_done` of an asynchronous job goes to the event stream of the login that started it: the server keeps
     its `client_id` (issued by the core, never sent by the client) as the address; a second login, also of the same
     account, never sees it.
@@ -268,7 +270,7 @@ client.poll()                                               # the GUI's fetch ti
   answer only says that the command was queued; its end comes as `job_done(id, ok, error[, result])` over the
   events, to the sender's subscription only (M3).
 - Refused before it is queued (`CommandRefused`, 403 or 400, §7): unknown name, role too low, `local_only`,
-  arguments, `choices`, rate, a full job queue (`jobs.NET_JOBS_MAX` 20 per queue; the local sysop keeps room).
+  arguments, `choices`, rate, a full job queue (`jobs.NET_JOBS_MAX` 24 per queue, so two accounts at 2 + 8 each leave room for a third; the local sysop keeps room).
 - Job names carry the source (`net3:chan.set_rnr:3`), so one GUI does not block another; a second command with the
   same job name while the first waits is refused (the GUI queues frequent commands itself, e.g. `sound_access`).
 - **viewer never writes** (Security SOLL 5): in the core, not in the GUI. Every command has its own role in the
