@@ -265,14 +265,17 @@ class PipeManager:
         if new:
             try:
                 loop = self._get_loop()
-                channel = loop.add(make_backend(cfg, port_id=port_id, reconnect=True), limit=queue_limit(cfg),
-                                   name=key, line_mode=line_mode(cfg))
+                channel = Channel(make_backend(cfg, port_id=port_id, reconnect=True), queue_limit(cfg), key,
+                                  line_mode(cfg))
+                # c_text first, then the loop: added before, the loop could read the file into the queue ahead
+                # of it - file data on the air before the connect text (R65 full run)
+                file_c_text(cfg, channel)
+                loop.add_channel(channel)
             except Exception as ex:
                 logger.error(f"Pipe-Manager: UI pipe {key} not built: {ex!r}")
                 self._last_error[key] = f'not built: {ex!r}'[:200]
                 return False
             ui = UiPipe(key, cfg, loop, channel)
-            file_c_text(cfg, channel)
         for pid, port in ports:
             old = ui.endpoints.pop(pid, None)
             if old is not None:
