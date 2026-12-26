@@ -59,6 +59,7 @@ AREA_MODULES = (
     'poptGPIO.gpio_ui_port',            # gpio.* GPIO settings page and pin setup window (DEV-Config, R56)
     'ax25.ax25_ft.ft_ui_port',          # ft.* FT manager and accept bar (DEV-FileTransfer, R58)
     'core.boxmail.boxmail_ui_port',          # DEV-BBS (R62b BBS-146): box mail lists of the core's hub
+    'core.netgraph.netgraph_ui_port',        # DEV-Core (PRIO 101): net.graph/route/nr_route/station, net.version
 )
 
 _loaded = {}

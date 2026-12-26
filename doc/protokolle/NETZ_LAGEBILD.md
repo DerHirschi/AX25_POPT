@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Specification, released by the user over KOORDINATION (26.12.) with changes: the NET/ROM view stays apart from the picture (§3.4), a NET/ROM route search with a chain of hand connects is new (§6). Read by DEV-Security: facade released (SECURITY>KOORDINATION-420, no MUST), three SHOULD taken in (§4.3, §4.4, §8). Built: stage 1 (`core/netgraph` model and both searches). Target R70. |
+| Status | Specification, released by the user over KOORDINATION (26.12.) with changes: the NET/ROM view stays apart from the picture (§3.4), a NET/ROM route search with a chain of hand connects is new (§6). Read by DEV-Security: facade released (SECURITY>KOORDINATION-420, no MUST), three SHOULD taken in (§4.3, §4.4, §8). Built: stage 1 (`core/netgraph` model and both searches) and the facade of stage 3 without the live edges (`core/netgraph/sources.py`, `netgraph_ui_port.py`); stage 2 (D1–D4) open. Target R70. |
 | Version | No wire change. Nothing in this document sends a frame, except the NRR check of §6.6, which is the existing command `routing.trace` and runs only on a click. |
 | Owner | DEV-Core (core/netgraph, live paths, facade `net.*`); DEV-GUI (Pacman as a view, §4.6), DEV-GUI-2 (picture, map, route window), DEV-Security (§8), DEV-Testwache (§10) |
 | Code (planned) | `core/netgraph/` (model, merge, rules, search, limits), `core/netgraph/live_edges.py` (D4), `core/netgraph/netgraph_ui_port.py` (facade); hooks in `core/connection_manager.py` and `ax25/ax25_l3/ax25Connection.py` (typed `livepath`) |
@@ -224,6 +224,8 @@ The button "check way (NRR)" calls the existing command `routing.trace` (role op
 - Arguments are checked like every query (types, ranges); an unknown layer or mode is refused (`QueryRefused`), never ignored.
 - **No waiting in the Tk thread:** `net.graph`, `net.route` and `net.nr_route` are slow queries, called over `query_async`.
 - Cache: a built graph is kept `GRAPH_CACHE_S` (30 s), at most `GRAPH_CACHE_MAX` (4) argument sets, dropped on a new `net.version` and after 5 min without a query. The searches run on the kept graph.
+- Size: `net.graph` measures its wire form; above `RESULT_MAX_BYTES` less 4 KiB the limits shrink by the measured share until it fits (`truncated` counts what is left out), so a big picture never fails the job.
+- Sources in stage 1b (`core/netgraph/sources.py`, allow lists): MH `own_call`, `port_id`, `last_seen`, `route`, `path_stats`; connections `my_call_str`, `via_calls`, `to_call_str`, `port_id`, `call_unproven` (an L4 session gives no AX.25 hop); routing peers call, alias, port, up, quality, digis, internal; routes quality; nodes call and alias (never `ip`); heard NODES; NRR dest, status, hop calls, finished, rtt (never the text). The user DB is read with `add_new=False`. The routing tables are copied under `db.lock` with a 0.5 s timeout, else the NET/ROM part is left out.
 
 ## 8. Security (for the review)
 
