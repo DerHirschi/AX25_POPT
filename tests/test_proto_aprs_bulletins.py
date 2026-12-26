@@ -273,14 +273,18 @@ class B06B10Scheduler(unittest.TestCase):
         run_for(sched, clock, 900)
         self.assertLessEqual(len(sent), 1)
 
-    def test_b10_beacon_switch_and_lock(self):
-        for key in ('gui_cfg_beacon', 'aprs_send_lock'):
-            with self.subTest(key=key):
-                clock = Clock()
-                cfg = sysop_cfg(**({key: False} if key == 'gui_cfg_beacon' else {key: True}))
-                sched, sent = Bln.scheduler(cfg, clock)
-                run_for(sched, clock, 1200)
-                self.assertEqual(sent, [])
+    def test_b10_beacon_switch_stops_all(self):
+        clock = Clock()
+        sched, sent = Bln.scheduler(sysop_cfg(gui_cfg_beacon=False), clock)
+        run_for(sched, clock, 1200)
+        self.assertEqual(sent, [])
+
+    def test_b10_remote_lock_sysop_lines_go_on(self):
+        """ Q1 (KOORDINATION, spec 4.2/6.3): cfg['remote_lock'] stops user lines only; aprs_send_lock does not exist """
+        clock = Clock()
+        sched, sent = Bln.scheduler(sysop_cfg(remote_lock=True), clock)
+        run_for(sched, clock, 1200)
+        self.assertTrue(sent, 'sysop lines go on under the remote lock')
 
 
 # ------------------------------------------------------------------------------------------------- B11 B12
@@ -379,6 +383,12 @@ class B14B17CliCore(unittest.TestCase):
         self.cfg['aprs_bln_user_block'] = []
         self.cfg['aprs_bln_user_allow'] = ['MD4OTH']
         self.assertNotEqual(self.start(), '')
+
+    def test_b10_remote_lock_user_start_locked(self):
+        self.cfg['remote_lock'] = True
+        self.assertEqual(self.start(), 'locked')
+        self.cfg['remote_lock'] = False
+        self.assertEqual(self.start(), '')
 
     def test_b16_limits(self):
         self.assertEqual(self.start(bln_id='1'), '')
