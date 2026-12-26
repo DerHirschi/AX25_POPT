@@ -49,6 +49,13 @@ class Sec(WebSec, ApiSec):
     def reports(self, kind):
         return [c for c in self.calls if c[0] == 'report' and len(c) > 3 and c[3] == kind]
 
+    def notice(self, area, kind, text='', text_key='', args=None, severity='warn', ref='', key=''):
+        self.calls.append(('notice', area, kind, dict(args or {}), severity))
+        return 1
+
+    def notices(self, kind):
+        return [c for c in self.calls if c[0] == 'notice' and c[2] == kind]
+
 
 class Env(unittest.TestCase):
     extra = {}
@@ -501,6 +508,31 @@ class TestTls(Env):
         c = self.conn()
         a = self.ok_login(c)
         self.assertEqual(self.send(c, 'POST', '/gui/v1/query', {'name': 'channels'}, a['token'])[0], 200)
+
+
+
+class TestListenerNotice(Env):
+    """ KOORDINATION>CORE-110: listener_open with bind address, port and TLS at the start, listener_closed at the
+    stop - for the sysop, whichever way the listener went on """
+    def test_open_and_closed(self):
+        opened = self.sec.notices('listener_open')
+        self.assertEqual(len(opened), 1)
+        _, area, _, args, severity = opened[0]
+        self.assertEqual((area, args, severity), ('gui', {'host': LOCAL, 'port': self.port, 'tls': False}, 'info'))
+        self.assertEqual(self.sec.notices('listener_closed'), [])
+        self.listener.stop()
+        closed = self.sec.notices('listener_closed')
+        self.assertEqual([c[3] for c in closed], [args])
+        self.listener.stop()                                        # a second stop: no second notice
+        self.assertEqual(len(self.sec.notices('listener_closed')), 1)
+
+    def test_no_notice_when_not_started(self):
+        before = len(self.sec.notices('listener_open'))
+        listener = self.make_listener({'host': '192.0.2.10'}, start=False)     # outside loopback without TLS
+        self.assertNotEqual(listener.start(), '')
+        listener.stop()
+        self.assertEqual(len(self.sec.notices('listener_open')), before)
+        self.assertEqual(self.sec.notices('listener_closed'), [])
 
 
 if __name__ == '__main__':

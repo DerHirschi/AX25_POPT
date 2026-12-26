@@ -129,6 +129,7 @@ class GuiListener(WebListener):
         self.sessions = SessionStore(60, 60)     # unused: no cookies on this listener
         self.tick_hooks.append(self._tick)
         self._remote_off = False
+        self._open_args = None          # the listener_open notice went out (listener_closed at the stop)
 
     @property
     def api(self):
@@ -176,12 +177,20 @@ class GuiListener(WebListener):
             th.start()
             self._threads.append(th)
         logger.info(f'GUI listener: listening on port {port}{" (TLS)" if self.ssl_ctx else ""}')
+        # KOORDINATION>CORE-110 (Security 376): every way the remote control goes on is seen by the sysop
+        self._open_args = {'host': str(host), 'port': int(port), 'tls': bool(self.ssl_ctx)}
+        self.security.notice('listener_open', f"remote GUI listener open on {host}:{port}, "
+                                              f"TLS {'yes' if self.ssl_ctx else 'no'}", self._open_args)
         return ''
 
     def stop(self):
         if self._api is not None:
             self._api.close('listener_stop')
         super().stop()
+        opened, self._open_args = getattr(self, '_open_args', None), None
+        if opened:
+            self.security.notice('listener_closed', f"remote GUI listener closed ({opened['host']}:"
+                                                    f"{opened['port']})", opened)
 
     def _tick(self):
         """ about once a second: lifetimes and account checks; "remote off" ends every login """

@@ -159,6 +159,11 @@ class WebSecurity:
     def unregister(self):
         self._call('unregister_service', self.service, port_id=self.port_id)
 
+    def notice(self, kind: str, text: str, args=None, severity: str = 'info') -> int:
+        """ a notice for the sysop in the area of this service (0 when Security is not there) """
+        return self._call('notice', self.service, kind, text=text, args=dict(args or {}), severity=severity,
+                          fail=0) or 0
+
     # ------------------------------------------------------------------ checks (fail closed)
     def admit(self, peer_ip: str) -> bool:
         """ Right after accept(); reports tcp_connect / not_whitelisted itself. """
