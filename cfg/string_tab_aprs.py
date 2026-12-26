@@ -370,6 +370,13 @@ _APRS = {
     'aprs_set_err_number': ('Ungültige Zahl im Reiter „{}“. Dieser Reiter wurde nicht gespeichert.',
                             'Invalid number in the tab "{}". This tab was not saved.',
                             'Ongeldig getal in tabblad "{}". Dit tabblad is niet opgeslagen.'),
+    # R69 L1/L2 (live report): when the beacon of the settings tab goes out first
+    'aprs_be_first_in': ('Erste Bake etwa {} min nach dem Speichern, dann alle {} min.',
+                         'First beacon about {} min after saving, then every {} min.',
+                         'Eerste baken ongeveer {} min na het opslaan, daarna elke {} min.'),
+    'aprs_be_no_interval': ('Kein Intervall eingestellt (Zeitplan): diese Bake wird nie gesendet.',
+                            'No interval set (scheduler): this beacon is never sent.',
+                            'Geen interval ingesteld (planner): deze baken wordt nooit verzonden.'),
     'aprs_set_err_pos': ('Breite/Länge „{}“ ist keine gültige Zahl (Dezimalpunkt, kein Komma). Gilt als 0; '
                          'ist ein Locator eingetragen, wird die Position aus ihm genommen.',
                          'Latitude/longitude "{}" is no valid number (decimal point, no comma). Taken as 0; '
@@ -536,6 +543,26 @@ _APRS = {
 # FR, CZ, PL, PT, IT, RU, UA, ESP of the message window (DEV-GUI GUI>APRS-20, 22.12.); keys without
 # an entry here get EN
 _APRS_8 = {
+    'aprs_be_first_in': (
+        'Première balise environ {} min après l’enregistrement, puis toutes les {} min.',
+        'První maják asi {} min po uložení, pak každých {} min.',
+        'Pierwsza latarnia ok. {} min po zapisaniu, potem co {} min.',
+        'Primeiro beacon cerca de {} min após guardar, depois a cada {} min.',
+        'Primo beacon circa {} min dopo il salvataggio, poi ogni {} min.',
+        'Первый маяк примерно через {} мин после сохранения, затем каждые {} мин.',
+        'Перший маяк приблизно через {} хв після збереження, далі кожні {} хв.',
+        'Primera baliza unos {} min después de guardar, luego cada {} min.',
+    ),
+    'aprs_be_no_interval': (
+        'Aucun intervalle (planificateur) : cette balise n’est jamais envoyée.',
+        'Není nastaven interval (plánovač): tento maják se nikdy neodešle.',
+        'Brak interwału (harmonogram): ta latarnia nigdy nie zostanie wysłana.',
+        'Sem intervalo (agendador): este beacon nunca é enviado.',
+        'Nessun intervallo (pianificatore): questo beacon non viene mai inviato.',
+        'Интервал не задан (планировщик): этот маяк никогда не отправляется.',
+        'Інтервал не задано (планувальник): цей маяк ніколи не надсилається.',
+        'Sin intervalo (planificador): esta baliza nunca se envía.',
+    ),
     # gap audit r53 (KOORDINATION>GUI-2-66 point 6): tracks for the web map (settings tab 'Monitor')
     'aprs_set_tracks': ('Traces (carte web)', 'Stopy (webová mapa)', 'Ślady (mapa web)', 'Rastos (mapa web)',
                         'Tracce (mappa web)', 'Треки (веб-карта)', 'Треки (веб-карта)', 'Rastros (mapa web)'),

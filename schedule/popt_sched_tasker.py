@@ -3,6 +3,8 @@ import threading
 import time
 from time import monotonic as _monotonic          # the real one also when tests fake "time"
 
+from ax25aprs.aprs_constant import APRS_INET_PORT_ID
+from ax25aprs.aprs_port_id import beacon_ports
 from cfg.constant import TASK_TYP_FWD, TASK_TYP_BEACON, TASK_TYP_MAIL, TASK_TYP_APRS_BEACON
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
@@ -480,7 +482,9 @@ class PoPTSchedule_Tasker:
             return
         if conf.get('be_from', 'NOCALL') == 'NOCALL':
             return
-        if not conf.get('be_ports', []):
+        # R69 F2: be_ports in one form (int, I-NET): the text ports of the old settings window were 'no_ports'
+        conf = dict(conf, be_ports=beacon_ports(conf.get('be_ports')))
+        if not conf['be_ports']:
             return
         if sched_conf:
             if not sched_conf.is_schedule():
@@ -495,7 +499,7 @@ class PoPTSchedule_Tasker:
             conf = dict(conf, be_ports=ports)
         known = self._known_port_ids()
         if known is not None:
-            ports = [p for p in conf.get('be_ports', []) if p in known]
+            ports = [p for p in conf.get('be_ports', []) if p == APRS_INET_PORT_ID or p in known]   # I-NET: no port
             if not ports:
                 return REASON_NO_PORTS
             conf = dict(conf, be_ports=ports)

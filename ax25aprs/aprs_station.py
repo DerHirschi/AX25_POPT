@@ -26,6 +26,7 @@ from fnc.ax25_fnc import validate_ax25Call
 from fnc.loc_fnc import locator_distance, coordinates_to_locator
 from fnc.str_fnc import get_strTab
 from .aprs_digi import APRSDigiPeater
+from .aprs_port_id import migrate_beacon_ports, port_id_of
 from .aprs_igate import APRSiGate
 from .aprs_inventory import AprsInventoryFeed
 from .aprs_userdb_feed import UserDbPositionFeed
@@ -48,6 +49,7 @@ class APRSmain(object):
         logger.info("APRS-Main: Init")
         """ APRS-Server Stuff """
         self._ais           = None
+        migrate_beacon_ports(POPT_CFG)      # R69 F2: old text ports ('0') of the settings window -> int
         ais_cfg             = POPT_CFG.get_CFG_aprs_ais()
         self.ais_loc        = ais_cfg.get('ais_loc', '')
         self._port_handler  = port_handler
@@ -184,6 +186,7 @@ class APRSmain(object):
 
 
     def reinit(self):
+        migrate_beacon_ports(POPT_CFG)      # R69 F2: before the scheduler reads the beacons again
         self._port_handler.reinit_aprs_beacon_task()
         self._beacons_count_time = 0.0
         self.telemetry.set_limits()
@@ -664,18 +667,20 @@ class APRSmain(object):
     def send_it(self, pack) -> bool:
         """ Returns True if the packet was handed on (APRS-IS connection or port); the caller decides
         what a failed send means for its message (Fehlerjagd r42: the result was dropped before) """
-        if pack['port_id'] == APRS_INET_PORT_ID:
+        if port_id_of(pack.get('port_id')) == APRS_INET_PORT_ID:
             return self._send_APRS_as_AIS(pack)
         return self.send_APRS_as_UI(pack)
 
     def send_APRS_as_UI(self, pack):
         """ Returns True if the port accepted the UI frame """
-        port_id = pack.get('tx_port', '') or pack.get('port_id', '')
-        if not port_id:
-            return False
-        try:
-            port_id = int(port_id)
-        except ValueError:
+        # R69 F1 (live report): port 0 is a port - the falsy test dropped every own packet on port 0 silently
+        port_id = port_id_of(pack.get('tx_port'))
+        if port_id is None:
+            port_id = port_id_of(pack.get('port_id'))
+        if port_id is None or port_id == APRS_INET_PORT_ID:
+            log_throttled(logger, logging.WARNING, ('aprs_tx_no_port', str(pack.get('from', ''))[:12]),
+                          f"APRS: no radio port for the packet of {pack.get('from', '')!r} "
+                          f"(port {pack.get('tx_port', pack.get('port_id'))!r}), not sent")
             return False
         ax_port = self._port_handler.get_all_ports().get(port_id, None)
         if not ax_port:

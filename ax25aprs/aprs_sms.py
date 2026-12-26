@@ -7,6 +7,7 @@ from datetime import datetime
 
 from ax25aprs.aprs_dec import parse_aprs_fm_aprsframe, is_cq_call
 from ax25aprs.aprs_constant import APRS_SW_ID, is_special_addressee
+from ax25aprs.aprs_port_id import has_port
 from ax25aprs.aprs_msg_store import BULLETIN_FORMATS, MSG_FINAL_STATES, bulletin_id, can_resend, clean_tx_path, \
     INET_PORT_IDS, bln_alarm_params, bln_groups, bulletin_key, bulletin_wanted, log_bulletin, \
     msg_default_path, prune, reply_ack_field, reply_ack_on, retry_interval, retry_params, split_msg_no, store_limits, upsert_bulletin
@@ -431,7 +432,7 @@ class APRSsms:
             if from_call == to_call:
                 return False
             port_id = answer_pack.get('port_id', '')
-            if not port_id:
+            if not has_port(port_id):           # R69 F1: port 0 is a port
                 return False
             aprs_str = f"{from_call}>{APRS_SW_ID}"
             new_path = []
@@ -639,7 +640,7 @@ class APRSsms:
                         and str(msg.get('msgNo', '')) == str(msg_no):
                     old = msg
                     break
-            if old is None or not can_resend(old) or not old.get('port_id'):
+            if old is None or not can_resend(old) or not has_port(old.get('port_id')):
                 return False
             old['ack_state'] = 'resent'
             pack = {k: old[k] for k in ('from', 'addresse', 'address', 'port_id', 'via', 'format', 'to')

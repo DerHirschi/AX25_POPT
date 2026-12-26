@@ -88,7 +88,8 @@ class TestBeaconScheduleDefault(unittest.TestCase):
     def test_same_as_planner_default(self):
         from schedule.popt_sched import getNew_schedule_config
         from gui.aprs.guiAPRS_Settings.guiAPRS_Settings_Beacon import _default_schedule
-        self.assertEqual(_default_schedule(), dict(getNew_schedule_config()))
+        # R69 L2: a new beacon of the settings window gets the wizard's interval (30 min), else the planner default
+        self.assertEqual(_default_schedule(), dict(getNew_schedule_config(), repeat_min=30))
 
 
 if __name__ == '__main__':
