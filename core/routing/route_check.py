@@ -14,8 +14,9 @@ check (a single timeout or L4 failure never locks), or fail_count automatic NRR 
 without an ok in between, whatever their spacing (R50-RC-1: rechecks that do not fit into the window). Every NRR result counts, a manual one
 too with the passive signals off ('passive' only switches the L4 signals); a timeout ('no
 answer') is such a normal failure and makes the pair suspect. An NRR answer that came back with
-'no route' or 'loop' is a definite failure of that way: it makes the pair 'dead' at once and
-always counts, also a manual one with the passive signals off. ok_count successes (spaced by
+'no route' is a definite failure of that way (HARD_FAIL): it makes the pair 'dead' at once and
+always counts, also a manual one with the passive signals off. A loop ('not reached', TNN '*<loop>')
+is no definite failure: it counts like a timeout (KOORDINATION 23.12.). ok_count successes (spaced by
 min_gap) or a new announcement after a withdrawal reactivate it; max_block ends every lock.
 
 Gaps (NETROM-113): min_gap spaces the on-demand checks, verifications and probes (after every automatic
@@ -35,13 +36,13 @@ local quality 0 and further reports of that neighbour for that destination are i
 (RoutingDB.route_blocks). Manual blocks (config check.blocked) always act.
 
 Verification (config check.verify, default on, independent of on_demand / cyclic):
-  - a MANUAL NRR answer 'no route' / 'loop' makes the pair only 'suspect'; one automatic NRR
-    over the same neighbour after recheck_gap() decides: ok -> ok, 'no route' / 'loop' -> dead;
+  - a MANUAL NRR answer 'no route' makes the pair only 'suspect'; one automatic NRR
+    over the same neighbour after recheck_gap() decides: ok -> ok, 'no route' -> dead;
   - the same when fail_count is reached by a MANUAL NRR failure (timeout, not reached) or when no automatic
     NRR is among the failures (NETROM-113): no lock on manual checks alone, the automatic NRR decides
     (ok -> ok, a failure -> dead);
   - shortly before a lock ends one NRR goes over the locked neighbour (while it still reports
-    the destination): ok -> released, 'no route' / 'loop' (or two timeouts) -> locked again.
+    the destination): ok -> released, 'no route' (or two failures such as timeouts or loops) -> locked again.
 Probation (with effect): a released way comes back probation_factor times worse (transport
 time, also in exports) and the factor halves every probation_step minutes down to 1 - only if
 another way to the destination exists, else it is released in full at once. A failure during
@@ -292,7 +293,7 @@ class RouteCheck:
 
     def observe(self, dest: str, nbr: str, ok: bool, source: str, detail: str = '', active: bool = False,
                 hard: str = ''):
-        """hard: reason of a definite failure ('no_route' / 'loop' NRR answer) -> 'dead' at once."""
+        """hard: reason of a definite failure (HARD_FAIL: 'no_route' NRR answer) -> 'dead' at once."""
         now = time.time()
         self.e.history.count(f"{source.split('-')[0]}_{'ok' if ok else 'fail'}", nbr)
         state = self._pair(dest, nbr)
@@ -331,7 +332,7 @@ class RouteCheck:
             self._set_dead(state, f'{source}: failed in probation', backoff=True, why='probation_failed')
             return
         if hard and source == 'nrr-manual' and self.cfg.get('verify', True):
-            # a manual 'no route' / 'loop' is only a suspicion: one automatic NRR decides
+            # a manual 'no route' is only a suspicion: one automatic NRR decides
             if state.state == OK:
                 self._set(state, SUSPECT, f"{source}: {hard.replace('_', ' ')}, verification pending")
             self._verify[(dest, nbr)] = now + self.recheck_gap()
@@ -353,7 +354,7 @@ class RouteCheck:
             automatic = any(fail[1] and not getattr(fail, 'manual', False) for fail in state.fails)
             if self.cfg.get('verify', True) and (manual or not automatic):
                 # NETROM-113 (KOORDINATION 24.12.): the deciding failure is manual, or no automatic NRR failed:
-                # no lock on manual checks alone, one automatic NRR decides (like a manual no route / loop)
+                # no lock on manual checks alone, one automatic NRR decides (like a manual no route)
                 if (dest, nbr) not in self._verify:
                     self._verify[(dest, nbr)] = now + self.recheck_gap()
                     self.db.log_change('check', f'{dest} via {nbr}: {len(state.fails)} fails, '
@@ -618,7 +619,7 @@ class RouteCheck:
         return 2 * float(self.cfg.get('timeout', 120)) + 60.0
 
     def _verify_candidate(self, now: float):
-        """(dest, peer, hops, kind): 'verify' = recheck of a manual 'no route' / 'loop',
+        """(dest, peer, hops, kind): 'verify' = recheck of a manual 'no route',
         'probe' = check over a locked neighbour shortly before the lock ends."""
         for key, due in list(self._verify.items()):
             state = self.pairs.get(key)
