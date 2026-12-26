@@ -314,6 +314,7 @@ class GuiUtilities:
             'bbs_new_msg':           lambda: win('pms_new_msg'),
             'bbs_msg_center':        lambda: win('pms_msg_center'),
             'bbs_signatures':        lambda: win('pms_signatures'),             # PRIO 86 M5 (GUI-170)
+            'bbs_files':             lambda: win('pms_files'),                  # PRIO 88 stage 5 (GUI-201)
             'bbs_fwd_queue':         lambda: win('pms_fwq_q'),
             'bbs_fwd_routes':        lambda: win('fwdPath'),
             'bbs_auto_fwd':          self._do_pms_autoFWD,

@@ -1,0 +1,23 @@
+# PoPT help (attachments, pt) - lines <= 79 chars, see data/help/README.txt
+@short Enviar e receber ficheiros como mails 7PLUS
+Envio: na janela "Nova mensagem de PR" o botão "Anexo ...". Até 32 ficheiros do
+computador PoPT; vários vão como um só ficheiro ZIP. A linha sob o assunto
+mostra nomes, tamanho e o número aproximado de partes (um mail por parte, cerca
+de 9,8 kB de texto). "Enviar" envia primeiro o texto, depois as partes; o
+assunto vem antes de cada parte. A cópia CC vai sem ficheiros. Se o anexo for
+recusado, a janela fica aberta e "Enviar" envia só o anexo. Rascunhos e modelos
+não guardam ficheiros. Limites: no máximo 512 KB e 255 partes por envio.
+Boletins com ficheiros só se o sysop os permitir nas definições da BBS (limite
+próprio de tamanho e por dia). A 1200 Bd um ficheiro grande demora horas.
+Receção: menu PMS/BBS "Ficheiros recebidos" ou "Ficheiros ..." no centro de
+mensagens. Em cima os ficheiros completos (num ZIP os nomes extraídos por
+baixo), em baixo os incompletos com partes em falta e prazo. "Guardar como ..."
+copia um ficheiro para onde quiser, "Mostrar pasta" abre a pasta. Sem "Abrir":
+ficheiros recebidos vêm de outras estações e podem ser programas. O PoPT nunca
+os executa; verifique-os antes de os abrir. Pela rede (GUI remota) os anexos
+não funcionam: os ficheiros estão no computador PoPT.
+@sysop
+Sysop: definições da BBS, separador "Ficheiros (7PLUS)". "Permitir boletins
+com ficheiros" vem desligado; com ele o tamanho (KB) e as partes por envio e
+os envios por remetente e dia. "Descompactar ficheiros ZIP" (desligado)
+descompacta os ZIP recebidos numa pasta própria, com limites.

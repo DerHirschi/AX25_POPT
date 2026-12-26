@@ -27,6 +27,12 @@ Rules:
     result=True (KOORDINATION>CORE-96, cfg.import/cfg.export): what it returns goes out as job_done.result, plain
     data of at most queries.RESULT_MAX_BYTES in the wire form (else the job fails) - as the slow queries do; to
     the calling client only, client-less subscriptions get job_done without it (events.py).
+  * Secrets in results (SECURITY>KOORDINATION-421, fern_gui.md 8): for a network client every result goes through
+    leaks.redact_result (values of secret and address keys become '***', a bool or None stays) - for queries too
+    (queries.py). A command whose result IS the secret (a new key, a one-time code, a free console answer)
+    carries secret_result=True: from the network it is refused before it runs (check) - never run and the result
+    dropped, a new key would replace the old one. A transition until secret_read (audit, brake, step-up; fern_gui.md
+    8, S4), not a lasting rule: then a remote admin gets it as the local one, with switch, warning and audit (N172).
 
 Tk-free, standard library only (Python >= 3.8).
 """
@@ -98,12 +104,13 @@ def _check_size(name, value, depth=0):
 
 class Command:
     __slots__ = ('name', 'fnc', 'role', 'slow', 'local_only', 'args', 'doc', 'key', 'result', 'with_client',
-                 'choices')
+                 'choices', 'secret_result')
 
     def __init__(self, name, fnc, role, slow, local_only, args, doc='', key=None, result=False, with_client=False,
-                 choices=None):
+                 choices=None, secret_result=False):
         self.name, self.fnc, self.role, self.slow, self.local_only = name, fnc, role, bool(slow), bool(local_only)
         self.result = bool(result)
+        self.secret_result = bool(secret_result)    # 421: the answer is a secret - never to the network (yet)
         self.args = dict(args or {})        # name -> type | (type, default)
         self.with_client = bool(with_client)
         if self.with_client and CLIENT_ARG in self.args:
@@ -200,13 +207,14 @@ def _default_key(args: dict):
 
 
 def command(name: str, role: str = None, slow: bool = False, local_only=None, args=None, key=None,
-            result: bool = False, with_client: bool = False, choices=None):
+            result: bool = False, with_client: bool = False, choices=None, secret_result: bool = False):
     """ registers fnc(core, **args) as command name. role: None = admin (fail-closed, R66). local_only: None = local
     only, False = also from the network (S6, R66). key: the argument that names
     the target, part of the job name (None: the first of TARGET_ARGS the command has; '' or False: none).
     result: its return value goes out as job_done.result (plain, sized). with_client: fnc(core, client=id, **args)
     with the id of the calling client (R62b). choices: {arg: allowed values}, any other value is refused before the
-    command runs (CommandRefused, R63 sound.cue) """
+    command runs (CommandRefused, R63 sound.cue). secret_result: the result is a secret itself - refused from the
+    network before it runs (421) """
     if role is None:
         role = 'admin'
     role_rank(role)
@@ -216,7 +224,8 @@ def command(name: str, role: str = None, slow: bool = False, local_only=None, ar
         if name in COMMANDS:
             raise ValueError(f'command {name!r} registered twice')
         COMMANDS[name] = Command(name, fnc, role, slow, local_only, args, (fnc.__doc__ or '').strip(), key=key,
-                                 result=result, with_client=with_client, choices=choices)
+                                 result=result, with_client=with_client, choices=choices,
+                                 secret_result=secret_result)
         return fnc
     return deco
 
@@ -231,8 +240,10 @@ def check_client(core, origin: str, role: str, client):
     return rec
 
 
-def check(origin: str, role: str, name: str, args=None) -> tuple:
-    """ (Command, checked args) or CommandRefused - nothing runs """
+def check(origin: str, role: str, name: str, args=None, reveal: bool = False, rec=None) -> tuple:
+    """ (Command, checked args) or CommandRefused - nothing runs. local_only from the net (S4, net_admin.py): shut
+    below admin; for admin open but for the core's table (CORE_ONLY, REMOTE_SYSTEM, ARG_RULES on the checked
+    arguments; rec: the login, for the rules on one's own account) """
     if origin not in ORIGINS:
         raise CommandRefused(f'unknown origin {origin!r}')
     cmd = COMMANDS.get(name)
@@ -240,9 +251,49 @@ def check(origin: str, role: str, name: str, args=None) -> tuple:
         raise CommandRefused(f'unknown command {name!r}')
     if role_rank(role) < role_rank(cmd.role):
         raise CommandRefused(f"{name}: needs role '{cmd.role}'")
-    if cmd.local_only and origin != 'local':
-        raise CommandRefused(f'{name}: only from the local user interface')
-    return cmd, cmd.check_args(args, origin)
+    from core.ui_port import net_admin
+    if cmd.local_only and origin != 'local' and role_rank(role) < role_rank('admin'):
+        raise CommandRefused(f'{name}: {net_admin.LOCAL_TEXT}')
+    if reveal and origin != 'local' and not cmd.result:
+        raise CommandRefused(f'{name}: reveal - the command returns nothing')
+    refuse_secret(cmd, origin, gate=True if reveal else None)    # the gate itself: dispatch (_reveal_gate)
+    checked = cmd.check_args(args, origin)
+    why = net_admin.refusal(cmd, origin, role, checked, rec)
+    if why:
+        raise CommandRefused(f'{name}: {why}')
+    return cmd, checked
+
+
+def _step_up_gate(rec, origin, role, cmd, args):
+    """ S4 (SKIZZE §5): a network admin's command that needs the password again (net_admin.step_up_need) """
+    if origin == 'local':
+        return
+    from core.ui_port import net_admin, secret_gate
+    need = net_admin.step_up_need(cmd, args, rec)
+    if need == 'always' or (need == 'switch' and secret_gate.step_up_on()):
+        if not secret_gate.step_up_ok(rec):
+            raise CommandRefused(f'{secret_gate.STEP_UP_REQUIRED}: {cmd.name}: enter the password again')
+
+
+def _reveal_gate(rec, origin, role, cmd, args, reveal):
+    """ S4: the gate of a reveal (None: none asked or local); its refusal as CommandRefused """
+    from core.ui_port import secret_gate
+    try:
+        return secret_gate.open_gate(rec, origin, role, cmd, args, reveal=reveal)
+    except secret_gate.Refused as ex:
+        raise CommandRefused(str(ex)) from None
+
+
+# the listener maps it to HTTP 403 (DEV-Web, net/api.py): change only together with it
+SECRET_REFUSED = 'its result is a secret: only with reveal (secret_read) or from the local user interface'
+
+
+def refuse_secret(entry, origin: str, gate=None):
+    """ 421: a command or query with secret_result never runs for a network client without a granted reveal
+    (gate, S4 secret_read: admin, step-up, brake, audit - core/ui_port/secret_gate.py); a missing mark counts as
+    no secret, the redact still applies """
+    if origin != 'local' and getattr(entry, 'secret_result', False) and gate is None:
+        raise CommandRefused(f'{entry.name}: {SECRET_REFUSED}')
 
 
 # S5: audit of network commands. audit_hook(client, role, name, args) - args already redacted; the security
@@ -267,6 +318,31 @@ def _short(value, n: int = 40) -> str:
     return text if len(text) <= n else text[:n] + '...'
 
 
+ARGS_NOT_AUDITED = frozenset({'gui.own_password_set'})
+# arguments that carry a secret under a name leaks.SECRET_KEY does not take: '***' in the audit, the rest stays
+# (SECURITY>CORE-73 MUSS 2; guard: tests/test_ui_port_net_admin_r69.py TestAuditGuard)
+AUDIT_REDACT = {
+    'udbsync.key_set': ('key',),        # the partner's sync key
+    'bbs.fwdneg_start': ('code',),      # the forward code (bbs.fwdneg_code is secret_result)
+}
+
+
+def _audit_args(name, args):
+    """ what the net audit keeps of a command's arguments: none (ARGS_NOT_AUDITED); every value '***' for a
+    secret_result command (its arguments are as near to the secret as its answer: the names stay); else
+    leaks.redact plus AUDIT_REDACT """
+    if name in ARGS_NOT_AUDITED:
+        return {}
+    cmd = COMMANDS.get(name)
+    if cmd is not None and getattr(cmd, 'secret_result', False):
+        return {k: leaks.REDACTED for k in args} if isinstance(args, dict) else leaks.REDACTED
+    out = leaks.redact(args)
+    hide = AUDIT_REDACT.get(name)
+    if hide and isinstance(out, dict):
+        out = {k: (leaks.REDACTED if k in hide else v) for k, v in out.items()}
+    return out
+
+
 def _audit_net(client, role, name, args, refused: str = ''):
     if refused:
         # the client may be anything a network client sent: a str key for the throttle (SOLL 3, R53 hunt)
@@ -274,7 +350,8 @@ def _audit_net(client, role, name, args, refused: str = ''):
                       f"UI audit: {_short(client)} ({_short(role, 12)}) {_short(name)} refused: {_short(refused, 120)}")
         return
     try:
-        _audit['hook'](client, role, name, leaks.redact(args))
+        # a name in ARGS_NOT_AUDITED: only its name, never an argument (gui.own_password_set: two passwords)
+        _audit['hook'](client, role, name, _audit_args(name, args))
     except Exception as ex:
         log_throttled(logger, logging.ERROR, 'ui_audit_hook', f"UI audit: hook failed: {ex!r}")
 
@@ -293,11 +370,35 @@ def _net_guard(name, fnc):
     return run
 
 
-def _with_result(name: str, fnc):
-    """ the command's return value as plain data that fits into one wire message (JobFailed else) """
+def _with_result(name: str, fnc, net: bool = False, gate=None):
+    """ the command's return value as plain data that fits into one wire message (JobFailed else); for a network
+    client redacted (421: leaks.redact_result), with a granted reveal (S4) gate.out """
     def run():
         from core.ui_port.queries import _sized
-        return _sized(name, plain(fnc()))
+        value = plain(fnc())
+        if net:
+            value = gate.out(value) if gate is not None else leaks.redact_result(value)
+        return _sized(name, value)
+    return run
+
+
+_origin = threading.local()
+
+
+def current_origin() -> str:
+    """ the origin of the command this job thread runs ('local', 'net'; '' outside a command). For what a command
+        does with a value (cfg.set: the redact mark from the net, KOORDINATION>CORE-135), never for rights """
+    return getattr(_origin, 'origin', '') or ''
+
+
+def _as_origin(fnc, origin: str):
+    def run():
+        old = getattr(_origin, 'origin', '')
+        _origin.origin = origin
+        try:
+            return fnc()
+        finally:
+            _origin.origin = old
     return run
 
 
@@ -333,12 +434,17 @@ def _with_end(fnc, on_end, with_result: bool):
     return run
 
 
-def dispatch(core, origin: str, role: str, name: str, args=None, client: str = '', on_end=None) -> int:
+def dispatch(core, origin: str, role: str, name: str, args=None, client: str = '', on_end=None,
+             reveal: bool = False) -> int:
     """ queues the command on the core's JobRunner; job id (> 0). CommandRefused when it was not queued.
-    on_end(ok, error, result): only for a client of this process (LocalClient.call_async), from the job thread """
+    on_end(ok, error, result): only for a client of this process (LocalClient.call_async), from the job thread.
+    reveal (S4 secret_read, net admin, a command with result): the result unredacted but for leaks.NEVER_READ,
+    audited, job_done with secret=True; refused by the gate (StepUpRequired, brake) before it is queued """
     try:
         rec = check_client(core, origin, role, client)
-        cmd, args = check(origin, role, name, args)
+        cmd, args = check(origin, role, name, args, reveal=reveal, rec=rec)
+        _step_up_gate(rec, origin, role, cmd, args)
+        gate = _reveal_gate(rec, origin, role, cmd, args, reveal)
     except CommandRefused as ex:
         if origin == 'net':
             _audit_net(client, role, name, None, refused=str(ex))
@@ -357,13 +463,22 @@ def dispatch(core, origin: str, role: str, name: str, args=None, client: str = '
     else:
         fnc = lambda: cmd.call(core, rec.id, args)     # noqa: E731
     fnc = _as_actor(fnc, who_of(origin, role, getattr(rec, 'account', '') or ''))   # PRIO 96 9.4: who, audit
+    fnc = _as_origin(fnc, origin)
     if cmd.result:
-        fnc = _with_result(cmd.name, fnc)
+        fnc = _with_result(cmd.name, fnc, net=origin != 'local', gate=gate)
     if on_end is not None:
         fnc = _with_end(fnc, on_end, cmd.result)
+    fnc.secret = gate is not None       # S4: job_done carries secret=True (never cached or logged by the client)
+    plan = False                        # S4: the notice is decided before the job may run (CORE-73 SOLL 4)
+    if origin != 'local' and cmd.local_only:
+        from core.ui_port import net_admin
+        plan = net_admin.plan_notice(cmd, args, rec)
     job_id = jobs.submit(job_name, fnc, slow=cmd.slow, tag=rec.id, lane=origin, with_result=cmd.result)
     if not job_id:
         raise CommandRefused(f'{name}: not queued (the same command still waits, queue full or shutdown)')
+    if plan is not False:
+        from core.ui_port import net_admin
+        net_admin.after_dispatch(cmd, args, rec, plan)     # S4: the notices of a remote admin (SKIZZE §3)
     return job_id
 
 

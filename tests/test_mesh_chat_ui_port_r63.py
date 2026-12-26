@@ -136,7 +136,7 @@ class TestQueries(FacadeCase):
     def test_local_only(self):
         self.assertIn('meshchat.', LOCAL_ONLY_PREFIXES)
         with self.assertRaises(QueryRefused):
-            run_query(self.core, 'net', 'admin', 'meshchat.since', {}, client=cid(self.core, 'net', 'admin'))
+            run_query(self.core, 'net', 'operator', 'meshchat.since', {}, client=cid(self.core, 'net', 'operator'))
 
 
 class TestSend(FacadeCase):

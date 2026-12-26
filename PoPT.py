@@ -75,7 +75,8 @@ def parse_args(argv=None, nogui_default=None):
                        help="--set-password: PRP-Admin login (default; stored as a hash), SYS login of the CLI, "
                             "Telnet port login or System-Web login (with --role)")
     tools.add_argument('--role', dest='pw_role', choices=('admin', 'operator', 'viewer'), default=None,
-                       help="--set-password --for web: System-Web role of CALL (default: the role it has)")
+                       help="--set-password --for web: System-Web role of CALL (default: the role it has); "
+                            "password 10 to 128 characters, for admin at least 12")
     tools.add_argument('--clear', dest='pw_clear', action='store_true',
                        help="--set-password CALL --for web|prp|sys|telnet --clear: remove the password (web: and the "
                             "role; telnet: access off); asks")
@@ -121,6 +122,9 @@ def parse_args(argv=None, nogui_default=None):
                             "loopback only with --web-tls); stored only if the listener could start")
     tools.add_argument('--web-tls', metavar='CERT,KEY|off', default=None,
                        help="--web: TLS certificate and key (PEM files), or off (not for the System-Web)")
+    tools.add_argument('--web-step-up', choices=('on', 'off'), default=None,
+                       help="--web gui: a remote admin enters the password again before secrets are shown "
+                            "(10 minutes per login; default off)")
     tools.add_argument('--node', metavar='on|off', choices=('on', 'off'), default=None,
                        help="switch the NET/ROM node on or off (with the next start; local only)")
     tools.add_argument('--node-call', metavar='CALL', default=None,
@@ -230,7 +234,8 @@ EXTRA_OPTS = (('pw_clear', '--clear', ('set_password',)), ('pw_role', '--role', 
               ('with_secrets', '--with-secrets', ('export_cfg',)),
               ('password_stdin', '--password-stdin', ('set_password', 'notify_telegram')),
               ('web_port', '--web-port', ('web',)), ('web_host', '--web-host', ('web',)),
-              ('web_tls', '--web-tls', ('web',)), ('local', '--local', ('import_cfg',)),
+              ('web_tls', '--web-tls', ('web',)), ('web_step_up', '--web-step-up', ('web',)),
+              ('local', '--local', ('import_cfg',)),
               ('node_call', '--node-call', ('node',)), ('node_alias', '--node-alias', ('node',)),
               ('node_qual', '--node-qual', ('node_link',)), ('converse_via', '--converse-via', ('converse_link',)),
               ('converse_fallback', '--converse-fallback', ('converse_link',)),
@@ -249,8 +254,8 @@ def _level_names() -> str:
 
 def _given(args, dest) -> bool:
     value = getattr(args, dest, None)
-    if dest in ('add_port', 'extproc', 'web_port', 'web_host', 'web_tls', 'node_call', 'node_alias', 'node_qual',
-                'converse_bind', 'converse_port', 'get_cfg'):
+    if dest in ('add_port', 'extproc', 'web_port', 'web_host', 'web_tls', 'web_step_up', 'node_call', 'node_alias',
+                'node_qual', 'converse_bind', 'converse_port', 'get_cfg'):
         return value is not None
     return bool(value)
 
@@ -297,7 +302,7 @@ def _dw_options(args) -> list:
 def has_console_tool(args):
     return bool(args.export_cfg or args.import_cfg or args.set_password or args.add_port is not None
                 or args.bbs_partner or args.add_station or args.web or args.web_port is not None
-                or args.web_host is not None or args.web_tls is not None
+                or args.web_host is not None or args.web_tls is not None or args.web_step_up is not None
                 or args.extproc is not None or _dw_options(args)
                 or args.set_level or args.node or args.node_link or args.telnet_mode or args.block or args.remote_lock
                 or args.dw_list_devices or args.release_ports
@@ -371,9 +376,10 @@ def run_console_tools(args):
     if args.web:
         from core.console_web import run_web
         return run_web(POPT_CFG, args.web[0], args.web[1], port=args.web_port, host=args.web_host,
-                       tls=args.web_tls)
-    if args.web_port is not None or args.web_host is not None or args.web_tls is not None:
-        print("--web-port/--web-host/--web-tls only go with --web sys|bbs|gui on|off")
+                       tls=args.web_tls, step_up=args.web_step_up)
+    if args.web_port is not None or args.web_host is not None or args.web_tls is not None \
+            or args.web_step_up is not None:
+        print("--web-port/--web-host/--web-tls/--web-step-up only go with --web sys|bbs|gui on|off")
         return 2
     if args.node:
         # K1 (Pi node audit): local only, the module checks like the GUI and audits

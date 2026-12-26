@@ -130,15 +130,17 @@ class TestRegistered(unittest.TestCase):
 
 
 class TestComposeCfg(unittest.TestCase):
-    def test_cfg_only_the_three_fields(self):
+    def test_cfg_only_these_fields(self):
         world = World(self)
         self.assertEqual(thaw(world.client.query('bbs.compose_cfg')),
-                         {'user': 'MD1BBS', 'regio': '#HH.DEU.EU', 'home_bbs': ['MD3BBS.#NI.DEU.EU']})
+                         {'user': 'MD1BBS', 'regio': '#HH.DEU.EU', 'home_bbs': ['MD3BBS.#NI.DEU.EU'],
+                          'attach_on': True, 'attach_types': ['P']})             # R69: bulletin files off
 
     def test_off(self):
         world = World(self)
         world.bbs = None
-        self.assertEqual(thaw(world.client.query('bbs.compose_cfg')), {'user': '', 'regio': '', 'home_bbs': []})
+        self.assertEqual(thaw(world.client.query('bbs.compose_cfg')),
+                         {'user': '', 'regio': '', 'home_bbs': [], 'attach_on': False, 'attach_types': []})
 
 
 class TestMsgSave(unittest.TestCase):

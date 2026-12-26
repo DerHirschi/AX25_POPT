@@ -322,9 +322,9 @@ class TestShutdown(FacadeCase):
 class TestAccess(FacadeCase):
     def test_local_only_and_admin(self):
         self.assertIn('tncterm.', LOCAL_ONLY_PREFIXES)
-        net = registry(self.core).register('net', 'admin').id
+        net = registry(self.core).register('net', 'operator').id
         with self.assertRaises(QueryRefused):
-            run_query(self.core, 'net', 'admin', 'tncterm.targets', {}, client=net)
+            run_query(self.core, 'net', 'operator', 'tncterm.targets', {}, client=net)
         with self.assertRaises(QueryRefused):
             LocalClient(self.core, role='operator').query('tncterm.targets')
 

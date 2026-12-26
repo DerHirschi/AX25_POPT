@@ -197,7 +197,7 @@ class TestRoles(unittest.TestCase):
             op.query('ext.instance', name='dw1')
         with self.assertRaises(CommandRefused):
             op.call('ext.release', name='dw1')
-        net = NetSession(core, 'admin')
+        net = NetSession(core, 'operator')
         with self.assertRaises(QueryRefused):
             net.query('ext.instance', name='dw1')
         with self.assertRaises(CommandRefused):

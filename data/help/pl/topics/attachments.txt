@@ -1,0 +1,23 @@
+# PoPT help (attachments, pl) - lines <= 79 chars, see data/help/README.txt
+@short Wysyłanie i odbiór plików jako maile 7PLUS
+Wysyłanie: w oknie "Nowa PR-Mail" przycisk "Załącznik ...". Do 32 plików z
+komputera PoPT; kilka idzie jako jeden plik ZIP. Wiersz pod tematem pokazuje
+nazwy, rozmiar i przybliżoną liczbę części (jeden mail na część, ok. 9,8 kB
+tekstu). "Wyślij" wysyła najpierw tekst, potem części; temat stoi przed każdą
+częścią. Kopia CC idzie bez plików. Gdy załącznik zostanie odrzucony, okno
+zostaje otwarte, a "Wyślij" wysyła już tylko załącznik. Szkice i szablony nie
+zapisują plików. Granice: najwyżej 512 KB i 255 części na wysyłkę. Biuletyny z
+plikami tylko wtedy, gdy sysop pozwoli na nie w ustawieniach BBS (własna
+granica rozmiaru i dzienna). Przy 1200 Bd duży plik trwa godzinami. Odbiór:
+menu PMS/BBS "Odebrane pliki" lub "Pliki ..." w centrum wiadomości. U góry
+pliki kompletne (przy ZIP rozpakowane nazwy pod spodem), na dole niekompletne z
+brakującymi częściami i terminem. "Zapisz jako ..." kopiuje plik w wybrane
+miejsce, "Pokaż folder" otwiera folder. Brak "Otwórz": odebrane pliki pochodzą
+od obcych stacji i mogą być programami. PoPT nigdy ich nie uruchamia; sprawdź
+je sam przed otwarciem. Przez sieć (zdalne GUI) załączniki nie działają: pliki
+leżą na komputerze PoPT.
+@sysop
+Sysop: ustawienia BBS, karta "Pliki (7PLUS)". "Zezwalaj na biuletyny z
+plikami" jest fabrycznie wyłączone; do tego rozmiar (KB) i części na wysyłkę
+oraz wysyłki na nadawcę i dzień. "Rozpakuj pliki ZIP" (fabrycznie wyłączone)
+rozpakowuje odebrane pliki ZIP do osobnego folderu, z limitami.

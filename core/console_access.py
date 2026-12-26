@@ -54,6 +54,7 @@ SYSWEB_ERRORS = {
     'gui_err_role':   'unknown role',
     'gui_err_call':   'call not in the user DB',
     'gui_pw_short':   'System-Web password needs at least 10 characters',
+    'gui_pw_short_admin': 'an admin password needs at least 12 characters',
     'gui_pw_call':    'the password must not contain the call',
 }
 SYS_SETTER    = 'set_sys_login_password'    # N169 (N50): (call_str, password) -> '' or error text

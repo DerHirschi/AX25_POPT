@@ -55,7 +55,7 @@ class TestReinit(unittest.TestCase):
         with self.assertRaises(CommandRefused):
             LocalClient(self.core, role='operator').call('beacon.reinit')
         with self.assertRaises(CommandRefused):
-            NetSession(self.core, 'admin').call('beacon.reinit')
+            NetSession(self.core, 'operator').call('beacon.reinit')
 
 
 if __name__ == '__main__':

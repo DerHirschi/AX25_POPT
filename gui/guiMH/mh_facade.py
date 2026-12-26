@@ -22,8 +22,13 @@ these three are kept in a QueryCache: the first read waits, later reads give the
 query_async. A failed renewal keeps the last answer and is logged once here (not again by the cache); it is sent
 again after REFRESH_MAX_S - a refused mh.axip (no admin) costs one round per 15 s instead of one per refresh.
 After a reset (invalidate) the next read waits for the new list.
+
+R69 (V2): with an owner the connect history is kept here, too (ConnHistMirror): get_conn_hist_seq answers from it
+at once and asks mh.conn_hist for what is new over query_async, page after page (on_hist() then lets the window
+show it). Reading all 4000 entries had held the Tk thread 100-170 ms at each opening, filter change or reset.
 """
 import datetime
+import logging
 import time
 from collections import OrderedDict
 from collections.abc import Mapping
@@ -122,6 +127,145 @@ class ConnHistSource:
         return conn_hist_seq(self._ask, since)[:3]
 
 
+class ConnHistMirror:
+    """ R69 (V2): the connect history on the window side, read from mh.conn_hist without waiting. read(since) answers
+        (gen, next seq, entries from since) at once from what came so far and asks for anything new (one query at a
+        time, the next page as soon as one comes); a new gen (reset) reads again from 0. Keeps the newest keep
+        entries. ask_async(name, args, done) -> ticket, 0 if it cannot (then disabled: the caller reads the old way);
+        done(ok, error, value). on_new() after new entries or a new gen. Tk thread, Tk-free. """
+
+    def __init__(self, ask_async, cancel, keep: int = ROWS_MAX, on_failed=None):
+        self._ask_async, self._cancel, self._keep = ask_async, cancel, max(1, int(keep))
+        self._on_failed = on_failed
+        self.gen = None
+        self.store = None
+        self.disabled = False
+        self.on_new = None
+        self._entries = []
+        self._start = 0             # seq of _entries[0]
+        self._next = 0              # seq to ask from
+        self._ticket = 0
+
+    def read(self, since: int = 0) -> tuple:
+        self._kick()
+        start = max(0, int(since) - self._start)
+        return self.gen, self._start + len(self._entries), self._entries[start:]
+
+    def close(self):
+        if isinstance(self._ticket, int) and self._ticket:
+            self._cancel(self._ticket)
+        self._ticket = 0
+
+    def _kick(self):
+        if self._ticket or self.disabled:
+            return
+        since, asking = self._next, object()
+        self._ticket = asking       # an answer given at once (inside ask_async) clears it
+        ticket = self._ask_async('mh.conn_hist', {'since': since}, lambda *a: self._answer(since, *a))
+        if self._ticket is asking:
+            self._ticket = ticket
+            self.disabled = not ticket
+
+    def _answer(self, since, ok, error='', value=None):
+        from core.ui_port.streams import unpack
+        self._ticket = 0
+        if not ok or not isinstance(value, Mapping):
+            if callable(self._on_failed):
+                self._on_failed('mh.conn_hist', error)
+            return                  # asked again at the next read
+        gen, nxt = value.get('gen'), int(value.get('seq') or 0)
+        entries = [unpack(e) for e in value.get('entries') or []]
+        if gen != self.gen:
+            self.gen, self._entries, self._start, self._next = gen, [], 0, 0
+            if since:               # a reset while reading on: these seq numbers are of the new list - from 0
+                self._changed()
+                self._kick()
+                return
+        first = nxt - len(entries)
+        if not self._entries or first != self._start + len(self._entries):
+            self._entries, self._start = [], first          # the first answer, or entries dropped meanwhile
+        self._entries += entries
+        self._next = nxt
+        cut = len(self._entries) - self._keep
+        if cut > 0:
+            del self._entries[:cut]
+            self._start += cut
+        if value.get('store') is not None:
+            self.store = unpack(value.get('store'))
+        if value.get('more'):
+            self._kick()            # the next page at once
+        if entries or not since:
+            self._changed()
+
+    def _changed(self):
+        if callable(self.on_new):
+            self.on_new()
+
+
+HIST_PAGE = 250             # mh.conn_hist_page: entries per page (mh_ui_port.HIST_PAGE_MAX)
+
+
+class ConnHistPager:
+    """ V1 (R70): the connect history older than the memory of the core, from its database over the query
+        mh.conn_hist_page, a page at a time: load(done) asks for the next page (before_id 0 = below memory, then
+        'next') and gives done(entries newest first) in the Tk thread; nothing while a page is on its way or once
+        'more' was False. A refused or failed query ends it (on_failed(error), logged by the facade). reset(): from
+        the newest page again, an answer on its way is dropped. ask_async(args, done) -> ticket (0: cannot): the
+        facade names the query itself in its ui_access.core_query_async call (a slow query, R69 Testwache). Tk-free """
+
+    def __init__(self, ask_async, cancel, limit: int = HIST_PAGE, on_failed=None):
+        self._ask_async, self._cancel, self._limit = ask_async, cancel, int(limit)
+        self._on_failed = on_failed
+        self._next = 0
+        self.more = True
+        self._ticket = 0
+        self._round = 0             # reset() counts on: an older answer is not for this list
+
+    @property
+    def busy(self) -> bool:
+        return bool(self._ticket)
+
+    def load(self, done) -> bool:
+        if self._ticket or not self.more:
+            return False
+        rnd, asking = self._round, object()
+        self._ticket = asking       # an answer given at once (inside ask_async) clears it
+        ticket = self._ask_async({'before_id': self._next, 'limit': self._limit},
+                                 lambda *a: self._answer(rnd, done, *a))
+        if self._ticket is asking:
+            self._ticket = ticket
+            if not ticket:
+                self.more = False   # no async query (no client): nothing older
+        return bool(ticket)
+
+    def _answer(self, rnd, done, ok, error='', value=None):
+        from core.ui_port.streams import unpack
+        if rnd != self._round:
+            return
+        self._ticket = 0
+        if not ok or not isinstance(value, Mapping):
+            self.more = False
+            if callable(self._on_failed):
+                self._on_failed(error)
+            return
+        entries = [unpack(e) for e in value.get('entries') or []]
+        nxt = value.get('next')
+        self.more = bool(value.get('more')) and isinstance(nxt, int) and not isinstance(nxt, bool) and nxt > 0
+        if self.more:
+            self._next = nxt
+        done(entries)
+
+    def reset(self):
+        self.close()
+        self._round += 1
+        self._next, self.more = 0, True
+
+    def close(self):
+        if isinstance(self._ticket, int) and self._ticket:
+            self._cancel(self._ticket)
+        self._ticket = 0
+
+
 class FacadeMH:
     """ MHList stand-in for the MH window (Tk thread) """
 
@@ -134,6 +278,8 @@ class FacadeMH:
         self._cfg = dict(ALARM_DEFAULTS)
         self._cfg_jobs = {}         # job id -> the settings before the set
         self._hist_store = {}
+        self._hist = self._hist_mirror(owner) if ui is not None and owner is not None else None   # R69 (V2)
+        self._older = self._older_pager(owner) if ui is not None and owner is not None else None  # V1 (R70)
         self.on_refused = None      # callable(): a set of the alarm settings failed (window: show stored values)
         # R66 (GUI-2 bug hunt): a closed client raised RuntimeError here and the MH window did not open
         self._sub = subscribe_or_none(ui, self._on_event, {'job_done'}, 'mh_window')
@@ -156,6 +302,53 @@ class FacadeMH:
             return ui_access.core_query_async(owner, name, answer, **args)
         return QueryCache(lambda name, default, **args: self._ask_now(name, default, **args), ask_async,
                           lambda ticket: ui_access.core_query_cancel(owner, ticket), clock=clock, max_age_s=CACHE_S)
+
+    def _hist_mirror(self, owner):
+        from core.ui_port.plain import thaw
+        from gui.guiMain import ui_access
+
+        def ask_async(name, args, done):
+            return ui_access.core_query_async(owner, name, lambda ok, error='', value=None: done(
+                ok, error, thaw(value) if ok else None), **args)
+        return ConnHistMirror(ask_async, lambda ticket: ui_access.core_query_cancel(owner, ticket),
+                              on_failed=self._log_failed)
+
+    def _older_pager(self, owner):
+        from cfg.log_helpers import log_throttled
+        from core.ui_port.plain import thaw
+        from gui.guiMain import ui_access
+
+        def ask_async(args, done):          # a slow query: only over core_query_async (never synchronously)
+            return ui_access.core_query_async(owner, 'mh.conn_hist_page', lambda ok, error='', value=None: done(
+                ok, error, thaw(value) if ok else None), **args)
+
+        def failed(error):
+            log_throttled(logger, logging.WARNING, ('mh_conn_hist_page',), f"MH window: older connect history: {error}")
+        return ConnHistPager(ask_async, lambda ticket: ui_access.core_query_cancel(owner, ticket), on_failed=failed)
+
+    def conn_hist_older(self, done) -> bool:
+        """ V1 (R70): the next older page of the connect history from the database - done(entries newest first)
+            later in the Tk thread; False when nothing is asked (one on its way, none older, no client) """
+        return self._older.load(done) if self._older is not None else False
+
+    def conn_hist_older_more(self) -> bool:
+        """ more can come from the database (or a page is on its way) """
+        return self._older is not None and (self._older.more or self._older.busy)
+
+    def conn_hist_older_reset(self):
+        """ the window's list starts again (filter, reset, new list): older pages from the newest again """
+        if self._older is not None:
+            self._older.reset()
+
+    @property
+    def on_hist(self):
+        return self._hist.on_new if self._hist is not None else None
+
+    @on_hist.setter
+    def on_hist(self, fnc):
+        """ callable(): new connect history entries came (R69, V2) """
+        if self._hist is not None:
+            self._hist.on_new = fnc
 
     def _ask(self, name, default, **args):
         if self._rounds is not None and name in ROUND_NAMES:
@@ -284,7 +477,14 @@ class FacadeMH:
 
     # ------------------------------------------------------------ connect history (ConnHistFeed.poll)
     def get_conn_hist_seq(self, since: int = 0):
-        """ (gen, next seq, entries) as MHList: reads the stream until 'more' is False """
+        """ (gen, next seq, entries) as MHList: from the mirror at once (R69, V2; what is new comes later), else
+            reads the stream until 'more' is False """
+        if self._hist is not None:
+            answer = self._hist.read(since)
+            if not self._hist.disabled:
+                if self._hist.store is not None:
+                    self._hist_store = self._hist.store
+                return answer
         gen, seq, entries, store = conn_hist_seq(lambda name, **args: self._ask(name, None, **args), since)
         if store is not None:
             self._hist_store = store
@@ -350,7 +550,9 @@ class FacadeMH:
 
     # ------------------------------------------------------------ events (Tk thread)
     def drain(self):
-        if self._sub is not None and self._cfg_jobs:
+        # R69 (leak check): always - the subscription gets job_done of every job of the GUI's client (other
+        # windows, too); read only while an alarm setting was on the way, they piled up to the queue's limit
+        if self._sub is not None:
             self._sub.drain()
 
     def _on_event(self, kind, fields):
@@ -366,6 +568,10 @@ class FacadeMH:
     def close(self):
         if self._rounds is not None:
             self._rounds.close()        # PRIO 98 (R68): renewals on the way cancelled
+        if self._hist is not None:
+            self._hist.close()
+        if self._older is not None:
+            self._older.close()
         if self._sub is not None:
             self._ui.unsubscribe(self._sub)
             self._sub = None

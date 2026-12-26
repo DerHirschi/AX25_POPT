@@ -16,7 +16,8 @@
 
 Der Kern läuft rund um die Uhr auf einem Server, die GUI bedient ihn über das Netz. Gesprochen wird HTTPS auf einem
 eigenen Listener `gui` (Weg B: der geprüfte Web-Stapel), ab Werk aus, nur 127.0.0.1; jede andere Adresse nur mit TLS.
-Vier Wege: `login`, `query`, `call` und `events` (Long-Poll, Bündel alle 250 ms, Folgenummer je Abo). Die Nutzdaten
+Vier Wege: `login`, `query`, `call` und `events` (Long-Poll, Bündel alle 250 ms, Folgenummer je Abo); dazu
+`ticket`, `logout` und `step_up` (R69, §4.5). Die Nutzdaten
 sind die JSON-Drahtform aus `core/ui_port/wire.py`; Fehler kommen als `{"error": <Klasse>, "msg": <Text>}`.
 
 - Anmeldung mit Rufzeichen und GUI-Passwort (`check_gui_login`); Rolle admin, operator oder viewer aus der UserDB.
@@ -26,6 +27,18 @@ sind die JSON-Drahtform aus `core/ui_port/wire.py`; Fehler kommen als `{"error":
   mit einem Einmal-Ticket. Nie in einer URL, nie im Log, nie auf der Platte der GUI.
 - Über das Netz gilt nie „lokal“, auch nicht über Loopback oder einen SSH-Tunnel. Was nur lokal ist, steht in einer
   Tabelle im Kern; Unbekanntes wird abgelehnt. Wirft eine Prüfung, wird abgelehnt.
+- Geheimnisse in Antworten (R69, SECURITY>KOORDINATION-421): Jede Antwort an einen Netz-Client läuft durch
+  `leaks.redact_result`, ob Befehlsergebnis, Query oder Momentaufnahme. Werte unter Geheimnis- und Adressschlüsseln
+  werden zu `***`; ja/nein und leer bleiben stehen.
+- Ist die Antwort selbst das Geheimnis, trägt der Name `secret_result` und wird vom Netz abgelehnt, bevor er läuft:
+  `udbsync.key_new`, `bbs.fwdneg_code`, `converse.console`, `userdb.access`, `cfg.get`.
+- `secret_read` (S4, §8): Ein Fern-admin sieht, was die lokale GUI zeigt, aber nur, wenn der Nutzer „anzeigen“
+  wählt (`reveal`). Dann prüft der Kern Step-up (Schalter `gui.step_up`, ab Werk aus) und die Bremse (30 je Konto und
+  Stunde) und schreibt das Audit `secret_read` mit den Feldnamen, nie den Werten. Hashes und Schlüssel bleiben `***`.
+  Die Antwort trägt `secret: true`; der Client cacht und loggt sie nie.
+- Am Draht (R69): Feld `"reveal": true` bei `query` und `call` (§5.1, §5.2). Fehlt der Step-up, kommt der
+  Fehler `StepUpRequired` (403). Den Step-up macht der Weg `step_up` mit dem GUI-Passwort (§4.5): nur admin, mit
+  Login-Bremse, gilt 10 Minuten je Anmeldung.
 - Ohne Warten (R68): `snapshot_versions(names)` liest die Versionen mehrerer Momentaufnahmen auf einmal (§5.1b),
   `call_async` sendet Befehle wie `query_async` mit Ticket und `done` im `poll()` (§5.2b). Keine neue Drahtform,
   keine neuen Rechte.
@@ -216,6 +229,28 @@ Example values in this file: server 192.0.2.10 port 10093, calls MD1xxx.
 Ends the token, the event subscription and the `NetSession`; open jobs run to their end, their `job_done` is
 dropped. Answer `{"ok": true}`.
 
+### 4.5 `POST /gui/v1/step_up` (S4, R69, SKIZZE_FERN_ADMIN_TRANSPORT §5)
+
+```
+-> {"password": "..."}                 (Authorization: Bearer <token>, on the control connection)
+<- {"ok": true, "valid_s": 600}
+```
+
+- The admin of the login enters the GUI password again, after the core answered a reveal with `StepUpRequired`
+  (§7, O9) while `web.gui.step_up` is on (default off, N173 F4; set only at the core's computer: Settings ›
+  Services › "Remote GUI", or `PoPT.py --web gui on|off --web-step-up on|off`, audited).
+- Only an admin login (else `Refused`). Checked like a login: `check_gui_login` for the login's call; the role
+  must be the login's. Braked like one: `login_wait` for call and address; a refusal or a raising brake
+  refuses without checking the password. A wrong password reports `login_fail` (counts into the login brake).
+- Ok: `ClientRecord.mark_step_up()` - it holds `clients.STEP_UP_S` (600 s) for this login, a new login has none.
+  Audit `step_up` (call, address, login); a failure `step_up_fail` with why `bad_pw` or `waiting`.
+- A failure answers 403 `Refused` (`step-up failed`), never 401: the login itself stays. The password is never
+  kept, never logged, never in an audit line.
+- The client asks the user each time, never keeps the password, and then sends the refused request again, as a new
+  request (O9).
+- The listener hands the peer address of each login to the core (`ClientRecord.peer`): the core's `secret_read`
+  audit line names it (SKIZZE §3).
+
 ## 5. Queries and commands
 
 ### 5.1 `POST /gui/v1/query`
@@ -234,6 +269,20 @@ dropped. Answer `{"ok": true}`.
 - A job query: the request waits at most `JOB_WAIT_S` (0.5 s) in the core, then `QueryTimeout`. A query marked
   `slow` answers `{"ok": true, "job_id": n}` at once; its result comes as `job_done` with `result` to this client
   only (CORE-94, at most `RESULT_MAX_BYTES` 192 KiB, at most 2 unread results).
+- **Secrets** (R69, §8): the answer is redacted (`leaks.redact_result`, values under secret and address keys
+  `'***'`); an entry marked `secret_result` is refused (403). With `"reveal": true` (a bool, else `WireError`;
+  also with `"async": true`) the client asks for the unredacted answer, after the user chose "show":
+
+  ```
+  -> {"name": "userdb.access", "args": {"call": "MD2ABC"}, "reveal": true}
+  <- {"ok": true, "value": {...}, "secret": true}
+  ```
+
+  The core's gate decides before anything runs (§8 `secret_read`): below admin 403 `QueryRefused`, without a fresh
+  step-up while `web.gui.step_up` is on 403 `StepUpRequired` (§4.5), over 30 reveals of the account in an hour
+  429 `QueryRefused`. A granted synchronous answer (job query, snapshot) carries `"secret": true` in the envelope;
+  a slow or async one carries it in `job_done`. Hashes and key material stay `'***'` also then. The client keeps
+  a `secret` answer in no cache (`ui_query_cache`), writes it into no log or file and shows it masked.
 - **Rule for the GUI (§10):** in the Tk thread only snapshots and asynchronous calls; a synchronous job query from
   the Tk thread is a fault (ratchet S3.4b).
 
@@ -317,6 +366,9 @@ client.snapshot_versions(['channels', 'ports', 'core_state'])   # -> {'channels'
 - As `UiClient.call(name, **args)`: `commands.dispatch(core, 'net', role, name, args, client=client_id)`. The
   answer only says that the command was queued; its end comes as `job_done(id, ok, error[, result])` over the
   events, to the sender's subscription only (M3).
+- `"reveal": true` as in §5.1 (a bool, else `WireError`): only for a command with a result; its `job_done` then
+  carries `secret: true`. A `secret_result` command (`udbsync.key_new`, `bbs.fwdneg_code`, `converse.console`)
+  runs from the net only with a granted reveal - never run and the result dropped.
 - Refused before it is queued (`CommandRefused`, 403 or 400, §7): unknown name, role too low, `local_only`,
   arguments, `choices`, rate, a full job queue (`jobs.NET_JOBS_MAX` 24 per queue, so two accounts at 2 + 8 each leave room for a third; the local sysop keeps room).
 - Job names carry the source (`net3:chan.set_rnr:3`), so one GUI does not block another; a second command with the
@@ -506,6 +558,7 @@ class back (`wire.error_from_wire`), an unknown class becomes `RuntimeError`.
 |---|---:|---|
 | `QueryRefused` | 403 / 400 | query unknown, role, local_only, arguments, too many open (429) |
 | `CommandRefused` | 403 / 400 | command unknown, role, local_only, arguments, choices, rate or job queue full (429) |
+| `StepUpRequired` | 403 | a reveal needs the password again (`web.gui.step_up` on, no step-up within 10 min): the client asks the user, calls `step_up` (§4.5) and sends the request again as a new one (O9) |
 | `QueryTimeout` | 504 | a job query got no answer within `JOB_WAIT_S`; it is dropped, not run later |
 | `JobFailed` | 200 in `job_done` (`ok: false`) | the job ran and failed; over the net a general text (`NET_ERROR`), details only in the station's log |
 | `AuthFailed` | 401 | login wrong (always the same answer), token unknown, expired, of another connection |
@@ -529,8 +582,96 @@ class back (`wire.error_from_wire`), an unknown class becomes `RuntimeError`.
 - `local_only` per command and query in **one** table in the core (`commands.py`, `local_only_for`); by area
   `LOCAL_ONLY_PREFIXES` (`security.`, `rights.`, `cfg.`, `port.`, `system.` …), changed only with DEV-Security.
   Always local: Security as a whole, `allow_plain`, the `gui` listener's address, TLS and switch, admin of rights and
-  accounts, "remote off"/`remote_lock`. Never at all (N51): shell, reboot, file browser.
-- Events: `KIND_ROLE` allow-list, `LOCAL_KINDS` never over the net, `snapshot_changed` as in §6.1.
+  accounts, "remote off"/`remote_lock` - for `viewer`/`operator`; a remote admin: `core_only` below (S4).
+- Events: `KIND_ROLE` allow-list, `LOCAL_KINDS` never over the net but for a network admin (`core_only` below),
+  `snapshot_changed` as in §6.1.
+- **Secrets in answers** (R69, SECURITY>KOORDINATION-421 MUSS; `leaks.py`, `commands.py`, `queries.py`):
+  - every answer to a network client, for any role, goes through `leaks.redact_result`: command results
+    (`result=True`, also in `job_done.result`), job, slow and asynchronous queries, snapshots. The value under a
+    secret or address key (`leaks.SECRET_KEY`, `leaks.ADDR_KEY`) becomes `leaks.REDACTED` (`'***'`); a bool or
+    `null` there stays (`pw_set`, `prp_set`, `with_secrets` say whether, never what). Local answers are unchanged;
+    the audit keeps `leaks.redact`.
+  - `secret_result=True` on `@command`/`@query`/`@snapshot`: the answer **is** the secret, without a key the redact
+    would find. For `net` it is refused in the check, **before** the handler runs (slow queries before
+    `jobs.submit`): `udbsync.key_new` would otherwise replace the partner's key and drop the new one. Refused also
+    for admin; `snapshot_versions` leaves such a snapshot out. Marked today: `udbsync.key_new` (the key),
+    `bbs.fwdneg_code` (one-time code), `converse.console` (free host answer, users' addresses), `userdb.access`
+    (SYS password in clear), `cfg.get` (the area's passwords).
+  - DEV-Core (KOORDINATION>CORE-135): `cfg.set`/`cfg.set_many` from `net` take a value equal to `leaks.REDACTED`
+    as unchanged, also nested - a client never writes the mark back as a password. Required before `cfg.*` opens
+    to the network. The core puts its own value in the place of each mark: in dicts by key; in a list a dict by its
+    identity (the first of `cfg_port.ID_KEYS` - call, name, id, port_id, peer, key - with the same value in exactly
+    one stored element, SECURITY>CORE-68), so a client may reorder, delete and append; other list elements by
+    position at the same length (a swap there stays within one list). A mark without such a place refuses the whole
+    write (`RedactedLeft`): a new entry, an entry without identity, two stored ones with the same.
+  - **`secret_read`** (S4, R69, SKIZZE_FERN_ADMIN_TRANSPORT §3–§5, N172/N173; `core/ui_port/secret_gate.py`): the
+    redact above is the default, not a wall. A remote admin reads what the local GUI shows - secrets and addresses
+    - only when the client asks for it: the user chose "show" (`NetSession.query_reveal` / `call_reveal`, the core
+    side of `reveal: true`; the protocol field is DEV-Web's). Then, in this order, **before anything runs**:
+    - role below admin: refused;
+    - `gui.step_up` on (default off; a read error counts as on) and no step-up of this login within 10 min
+      (`ClientRecord.mark_step_up`, called by the listener's step-up): refused `StepUpRequired: ...` (O9);
+    - more than 30 reveals of one **account** in the last hour (all its logins together, so a new login does not
+      reset it): refused, and once an hour a notice `secret_read_limit` (warn) at the core's computer.
+    Granted: the answer goes out like the local one, but values under hashes and key material
+    (`leaks.NEVER_READ`: `*_hash`, `*sha256*`, salt, host mask, private/pair/sync keys) stay `'***'` - not even the
+    local GUI shows those. One audit line per answer: service `gui`, action `secret_read`, `call`, `by`, `login`
+    (client id, never the token), `entry`, `target` (`area=db_cfg`, `call=...`), `fields` (the paths that went out
+    unmasked, relative to the answer, e.g. `password,ports.3.axip_add`; `*` when the answer is the secret itself) -
+    never a value. A slow query, an async query and a command with result send `job_done` with `secret: true`
+    (`events.KINDS` job_done `[secret]`); the client keeps such an answer in no cache and writes it into no log or
+    file, and shows it masked until the user chooses "show" (DEV-GUI).
+    A `secret_result` entry runs from the net only with a granted reveal; a reveal on a command without result is
+    refused. `udbsync.key_new` (SECURITY>CORE-67): its new key is shown this one time, only to the asking client
+    (`job_done` goes to the sender alone), never stored; each one raises a notice `secret_read_key_new` (warn) at
+    the core's computer (`secret_gate.NOTICE_ENTRIES`); the stored key stays unreadable (`udbsync.link`: `key_set`
+    only). The audit line carries the login's peer address (`ClientRecord.peer`, set by the listener).
+    Without reveal nothing changed. Local clients: no gate, no audit.
+- **Remote admin: `core_only`** (S4, R69, SKIZZE_FERN_ADMIN_TRANSPORT §4/§5, SECURITY>CORE-70, RECHTE>CORE-9..11;
+  `core/ui_port/net_admin.py`, one table, changed only with DEV-Security). `local_only` means for `net`:
+  - `viewer`/`operator`: shut, as before (the allow-list is the `local_only=False` names).
+  - `admin`: open (N172 "alles steuern"), the same entries as the local GUI, except
+    - `CORE_ONLY`: never from the net;
+    - `REMOTE_SYSTEM` (pipe tool, external programs, files of the core's computer: `ft.*`, `cfg.import`/`export` with
+      a path, `prp.file_save`, `prp.logs_fetch`, `routing.debug_bundle`, `station.dump`, `ext.dw_conf`,
+      `bbs.import_state`): only while the local switch `gui.remote_system` is on (default off; a read error = off);
+    - `ARG_RULES` on the checked arguments: `security.remote_lock_set` on=True from afar, off only at the core;
+      `prp.admin_request` sub_op RUN_COMMAND/REBOOT/SHUTDOWN/FILE_* only with `gui.remote_system`; `cfg.set`/
+      `set_many` of `web` only narrower for the `gui` listener (a switch off, `step_up` on, a limit down - anything
+      else, host, port, certificate, private nets, `behind_proxy`: core_only); accounts (`userdb.sysweb_access_set`,
+      `sysweb_password_clear`, `entry_set`, `entry_delete`, `rights.block_list_set`): nothing that leaves no admin
+      in effect, nothing on one's own account (`rights_manager.gui_admins_after`, `own_account_hit`, DEV-Rechte).
+    - `cfg.set`/`set_many` (SECURITY>CORE-72): a field of `cfg/schema.LOCAL_FIELDS` the client changes (any depth,
+      order free, a value sent back or `'***'` is no change) in a program, file or device area
+      (`net_admin.FILE_AREAS`: pipe, external programs, printer, file transfer, 1-wire, planner, beacon files) or a
+      TLS certificate/key (web sys/bbs, mail servers): only with `gui.remote_system`. A network endpoint
+      (`NET_AREAS`: APRS server, mail servers, multicast, BBS AXIP, APRS-IS host): allowed, with step-up and a notice
+      `remote_endpoint`. A secret (`leaks.SECRET_KEY`) set anew: step-up.
+    - every error in the decision, a missing helper: core_only (fail-closed); an entry with an argument rule asked
+      without arguments: core_only, but for the probe of a snapshot list (`probe=True`).
+  - Step-up (`StepUpRequired`, the gate of `secret_read`): with `gui.step_up` on for passwords and access of
+    accounts, security writes, the key commands of PRP and udbsync, `core.quit`, every `REMOTE_SYSTEM` entry and an
+    opening of the rights (`rights_manager.rights_opening`: telnet mode up, unblock, a shorter block list, more
+    rights, `glb_rights` remote access); **always** (F5, `rights_manager.f5_action`): another account becomes
+    admin, a password for another admin.
+  - One's own password: `gui.own_password_set(old_password, new_password)` (any role, `net` only) - the login's
+    account, never an argument; a wrong old password counts as `login_fail` in the `gui` login brake, a waiting
+    brake refuses without a check; the audit gets its name only (`commands.ARGS_NOT_AUDITED`). After a change the
+    listener's hook (`clients.set_password_changed_hook`) ends the account's other logins (without it: all of them,
+    by the fingerprint).
+  - Audit (SECURITY>CORE-73): a secret under a name `leaks.SECRET_KEY` misses goes in as `'***'`
+    (`commands.AUDIT_REDACT`: `udbsync.key_set` key, `bbs.fwdneg_start` code); a guard test covers every argument
+    named like key, code, psk, pass, token, hash. The notice of a command is decided before it is queued.
+  - Refusal texts (DEV-Web maps them to 403): `net_admin.LOCAL_TEXT`, `CORE_ONLY_TEXT`, `REMOTE_SYSTEM_TEXT`.
+  - Notices (warn) at the core's computer: `remote_quit`, `remote_restart`, `remote_security_cfg` (`security.cfg_set`:
+    Security off, protect list ...), `remote_admin_grant`/`remote_admin_pw` (F5, with the target call),
+    `remote_endpoint` and `remote_own_unban` (the login's own address) each time;
+    `remote_system_used` at the first `REMOTE_SYSTEM` entry of a login.
+  - Events: `save_all` also to a network admin, `station_dump_done` only with `gui.remote_system`; every event
+    payload to a network client goes through `leaks.redact_result` (events have no reveal: ask with a query).
+  - Guard (`tests/test_ui_port_net_admin_r69.py`): every `local_only` entry with a path/file/dir/cmd/program/script
+    argument or dump/debug/export/import/run/exec/shell/start/file/browse in its name is in `REMOTE_SYSTEM`,
+    `CORE_ONLY`, `ARG_RULES` or `SAFE_REMOTE` (with its reason) - a new one does not open silently.
 - `viewer` reads (also QSO texts, user question 5) but never sends over radio and never writes.
 
 ## 9. Security summary (verbindlich: SKIZZE_FERN_GUI §9.1)
@@ -586,10 +727,10 @@ class back (`wire.error_from_wire`), an unknown class becomes `RuntimeError`.
 - **O8** (DEV-GUI) after `snapshot_changed` the GUI reads the snapshot again; over the net in the background (fetch
   on the event, never in the Tk thread) or the value of small snapshots comes in the bundle itself. GUI side in
   S3.4b. Never values of large snapshots in the bundle, so the size limits hold (Security).
-- **O9** step-up (SKIZZE_FERN_ADMIN_TRANSPORT §5, F4/F5, SECURITY>CORE-63): once a command can ask for the
-  password again, that comes as an error class of its own (e.g. `StepUpRequired`) in `done(False, ...)`; the client
-  asks the user and sends the command again only then, as a new command - never on its own, never with a kept
-  password; `RESULT_UNKNOWN` (§5.2a) is not touched by it. A sentence in §5.2b when step-up is in the spec.
+- **O9** step-up (SKIZZE_FERN_ADMIN_TRANSPORT §5, F4/F5, SECURITY>CORE-63): **wire part done (R69)** - the class
+  `StepUpRequired` (403, §7) and the way `step_up` (§4.5). Open (DEV-GUI): in the client it comes as its own class
+  in `done(False, ...)`; the client asks the user and sends the request again only then, as a new one - never on
+  its own, never with a kept password; `RESULT_UNKNOWN` (§5.2a) is not touched by it. A sentence in §5.2b.
 - **O6** which commands a GUI sends more than once a second (GUI sketch §5 point 2), so the job-name rule does not
   refuse them over the net. Measured in S3.3: `notify.popup_take` (259 times in the smoke test, refused once
   locally), `sound.speak` (queued by the GUI since R65), `chan.bell_ack`; DEV-GUI queues `notify.popup_take` like

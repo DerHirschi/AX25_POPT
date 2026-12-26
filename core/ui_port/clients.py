@@ -22,6 +22,7 @@ import itertools
 import threading
 import time
 
+from cfg.logger_config import logger
 from core.ui_port.roles import ROLES
 
 ORIGINS = ('local', 'net')
@@ -39,6 +40,8 @@ LOCAL_RATE_PER_S = 200.0        # 'local' (SECURITY>KOORDINATION-252: a high rat
 LOCAL_RATE_BURST = 400.0
 _RATES = {'local': (LOCAL_RATE_PER_S, LOCAL_RATE_BURST), 'net': (RATE_PER_S, RATE_BURST)}
 
+
+STEP_UP_S = 600.0               # S4 (SKIZZE_FERN_ADMIN_TRANSPORT §5): a step-up holds 10 minutes per login
 
 _SLOTS_LOCK = threading.Lock()     # open counts may be shared by records of one account
 
@@ -63,11 +66,13 @@ class _Slots:
 
 
 class ClientRecord:
-    __slots__ = ('id', 'origin', 'role', 'account', '_slots', '_lock', '_rate', '_burst')
+    __slots__ = ('id', 'origin', 'role', 'account', '_slots', '_lock', '_rate', '_burst', 'step_up_until', 'peer')
 
     def __init__(self, client_id: str, origin: str, role: str, account: str = '', slots=None):
         self.id, self.origin, self.role = client_id, origin, role
         self.account = account
+        self.step_up_until = None       # S4 secret_read: monotonic end of the login's step-up (mark_step_up)
+        self.peer = ''                  # S4: the login's peer address for audit lines (set by the listener, DEV-Web)
         self._slots = slots if slots is not None else _Slots()
         self._rate, self._burst = _RATES[origin]
         with _SLOTS_LOCK:
@@ -77,6 +82,18 @@ class ClientRecord:
 
     def __repr__(self):
         return f'ClientRecord({self.id!r}, {self.origin!r}, {self.role!r})'
+
+    def mark_step_up(self, now: float = None):
+        """ S4: the login proved its password again (the listener's POST /gui/v1/step_up, DEV-Web); holds STEP_UP_S """
+        self.step_up_until = (time.monotonic() if now is None else now) + STEP_UP_S
+
+    def step_up_ok(self, now: float = None) -> bool:
+        """ a step-up of the last STEP_UP_S holds (core/ui_port/secret_gate.py) """
+        until = self.step_up_until
+        if not isinstance(until, (int, float)) or isinstance(until, bool):
+            return False
+        now = time.monotonic() if now is None else now
+        return now < until <= now + STEP_UP_S
 
     @property
     def open_queries(self) -> int:
@@ -205,3 +222,23 @@ def registry(core) -> ClientRegistry:
                 reg = ClientRegistry()
                 core.ui_clients = reg
     return reg
+
+
+# S4 (KANN 4, DEV-Web): the gui listener ends the other logins of an account whose password changed
+_PW_HOOK = [None]
+
+
+def set_password_changed_hook(fnc):
+    """ fnc(account, client_id) or None; called from the job thread after gui.own_password_set succeeded """
+    _PW_HOOK[0] = fnc
+
+
+def password_changed(account: str, client_id: str):
+    """ never raises: without a hook or when it fails the listener's fingerprint ends every login (fail-closed) """
+    fnc = _PW_HOOK[0]
+    if fnc is None:
+        return
+    try:
+        fnc(account, client_id)
+    except Exception as ex:     # noqa: BLE001  the password is changed; the fingerprint ends the logins anyway
+        logger.warning(f'UI clients: password_changed hook failed: {ex!r}')

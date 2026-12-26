@@ -16,9 +16,11 @@ PoPT's additions on top of aprslib (imported, not copied):
 - APRS_IS: aprslib.IS that uses parse() for the stream and a short connect timeout (CONNECT_TIMEOUT), so a
   login still running at shutdown ends quickly.
 """
+import select
 import socket
 
 import aprslib
+from aprslib.exceptions import ConnectionDrop
 from aprslib import ParseError, UnknownFormat  # noqa: F401  (re-exported for callers)
 from aprslib.parsing import _unicode_packet, parse_header  # noqa: F401  (_unicode_packet: used by aprs_dec)
 
@@ -109,6 +111,34 @@ class APRS_IS(aprslib.IS):
 
     def _open_socket(self):
         self.sock = socket.create_connection(self.server, self.CONNECT_TIMEOUT)
+
+    def _socket_readlines(self, blocking=False):
+        """ aprslib 0.7.2 logs a socket error of recv() and reads on. After our shutdown() (close, watchdog)
+        Windows raises such an error (WSAESHUTDOWN) where Linux returns b'': the consumer looped for ever, its
+        thread ais_rx_task stayed alive and every new login failed ('already running', R69 live log). Here every
+        socket error ends the stream (ConnectionDrop, as aprslib does for b''); only 'nothing to read yet'
+        reads on. Same lines as aprslib otherwise. """
+        try:
+            self.sock.setblocking(0)
+        except (OSError, AttributeError) as ex:      # closed (fd -1) or no socket any more
+            raise ConnectionDrop(f"connection dropped ({ex})")
+        newline = b'\r\n'
+        while True:
+            try:
+                select.select([self.sock], [], [], None if blocking else 0)
+                short_buf = self.sock.recv(4096)
+            except (BlockingIOError, InterruptedError):
+                if not blocking and len(self.buf) == 0:
+                    break
+                continue
+            except (OSError, ValueError, AttributeError) as ex:    # shut down, reset, closed under us
+                raise ConnectionDrop(f"connection dropped ({ex})")
+            if not short_buf:
+                raise ConnectionDrop("connection dropped")
+            self.buf += short_buf
+            while newline in self.buf:
+                line, self.buf = self.buf.split(newline, 1)
+                yield line
 
     def _sendall(self, line):
         """ Fehlerjagd r42: aprslib.sendall() closes the socket on a send error. Under a running consumer

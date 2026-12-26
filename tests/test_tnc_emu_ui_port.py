@@ -59,7 +59,7 @@ class TncEnvTest(unittest.TestCase):
         with self.assertRaises(QueryRefused):
             LocalClient(core, role='operator').query('port.tnc_env')
         with self.assertRaises(QueryRefused):
-            NetSession(core, 'admin').query('port.tnc_env')
+            NetSession(core, 'operator').query('port.tnc_env')
 
 
 class ModelUsesTheFormEnvTest(unittest.TestCase):

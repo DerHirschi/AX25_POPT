@@ -5,6 +5,10 @@ S2 (Fern-GUI, security review S4/S5): no secret crosses the facade.
                                                     IP address or a host name
     redact(value)                                   copy with the values of secret and address keys replaced by
                                                     '***' (audit)
+    redact_result(value)                            the same for what goes out to a network client (results of
+                                                    commands and queries, SECURITY>KOORDINATION-421), but a
+                                                    bool or None under such a key stays: a state, no secret
+                                                    (pw_set, with_secrets)
 
 The rule: no query and no snapshot below the role admin returns a password, token, host mask, AXIP/Telnet address,
 host name or a live link parameter. The test runs every registered query with sample data through find_secrets (window orders
@@ -13,6 +17,10 @@ add their sample data when they add queries).
 Tk-free, standard library only (Python >= 3.8).
 """
 import re
+
+# the mark of a redacted value (audit and network answers). DEV-Core (KOORDINATION>CORE-135): cfg.set from the
+# network takes a value equal to REDACTED as unchanged - never write the mark back as a password
+REDACTED = '***'
 
 # a key that names a secret: pw, passwd, password, pass, secret, token, api_key, apikey, host_mask, priv(ate)_key
 SECRET_KEY = re.compile(r'(?i)(^|[_\-.])(pw|passw\w*|pass|pin|secret\w*|token\w*|api_?key|host_?mask|priv\w*_?key'
@@ -95,8 +103,61 @@ def _scan_str(path, text, file_name=False):
 
 def redact(value):
     if isinstance(value, dict) or hasattr(value, 'items'):
-        return {k: ('***' if isinstance(k, str) and (SECRET_KEY.search(k) or ADDR_KEY.search(k)) else redact(v))
+        return {k: (REDACTED if isinstance(k, str) and (SECRET_KEY.search(k) or ADDR_KEY.search(k)) else redact(v))
                 for k, v in value.items()}
     if isinstance(value, (list, tuple)):
         return [redact(v) for v in value]
     return value
+
+
+def redact_result(value):
+    """ redact() for an answer to a network client: the values of secret and address keys become '***', except
+    a bool or None (pw_set, prp_set, with_secrets say whether, never what). A secret without such a key (a bare
+    code, {'key': ...}) is not found here: such a command or query carries secret_result (commands.py).
+    Until secret_read (fern_gui.md 8, S4): then a remote admin sees what the local user interface sees, with
+    switch, warning and audit (N172/N173) - this redact is the transition, not the lasting rule """
+    if isinstance(value, dict) or hasattr(value, 'items'):
+        return {k: (v if v is None or isinstance(v, bool) else REDACTED)
+                if isinstance(k, str) and (SECRET_KEY.search(k) or ADDR_KEY.search(k)) else redact_result(v)
+                for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [redact_result(v) for v in value]
+    return value
+
+
+# Never readable, also not for a remote admin with secret_read (SKIZZE_FERN_ADMIN_TRANSPORT §4, N173): hashes and key
+# material - the local GUI does not show them either; the PRP hash is itself the access (N169). Set, renew, remove:
+# allowed by their own commands. Only a key the redact masks counts (SECRET_KEY / ADDR_KEY first).
+NEVER_READ = re.compile(r'(?i)(hash\w*|sha\d*\w*|salt|host_?mask|priv\w*_?key|pair_?key|sync_?key)($|[_\-.])')
+
+
+def _masked_key(k, v) -> bool:
+    return isinstance(k, str) and bool(SECRET_KEY.search(k) or ADDR_KEY.search(k)) and not (v is None
+                                                                                          or isinstance(v, bool))
+
+
+def reveal(value, path: str = ''):
+    """ secret_read (S4): (answer, paths) for a remote admin who asked to see the secrets. The answer is plain like
+    the local one, but a value under a NEVER_READ key stays REDACTED; paths: the places redact_result would have
+    masked and that go out now ('db_cfg.password', 'ports.3.axip_add') - for the audit, never a value """
+    paths = []
+    out = _reveal(value, path, paths)
+    return out, paths
+
+
+def _reveal(value, path, paths):
+    if isinstance(value, dict) or hasattr(value, 'items'):
+        out = {}
+        for k, v in value.items():
+            sub = f'{path}.{k}' if path else str(k)
+            if _masked_key(k, v):
+                if NEVER_READ.search(k):
+                    out[k] = REDACTED
+                    continue
+                paths.append(sub)
+            out[k] = _reveal(v, sub, paths)
+        return out
+    if isinstance(value, (list, tuple)):
+        return [_reveal(v, f'{path}.{i}' if path else str(i), paths) for i, v in enumerate(value)]
+    return value
+

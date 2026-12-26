@@ -135,14 +135,16 @@ def signature_cfg(owner=None) -> dict:
 
 def compose_msg(action: str, mail: dict, own_call: str = '', folder: str = '', owner=None) -> dict:
     """ the dict BBS_newMSG opens as a draft (flag E): to, subject and the body ready - reply with the trimmed
-        quote, forward with the head, drafts and templates as they are; the signature below '-- '. Tk-free. """
+        quote, forward with the head, drafts and templates as they are. Tk-free.
+        KOORDINATION>GUI-210: no signature in the body (the window shows it grey and adds it when sending) and
+        no BBS call as sender - from_call is only the call the mail itself names (the addressee of a PN that is
+        answered, the sender of a draft or template); the window takes it if it is an own station and no BBS call,
+        else its own choice. own_call and owner stay for the callers (the quote config is the owner's). """
     mail = dict(mail or {})
     mail['subject'] = dm.row_of(mail)['subject']           # bytes of the DB -> text
     typ = str(mail.get('typ') or 'P').upper()[:1] or 'P'
     body = decode_body(mail.get('msg', b''), mail.get('enc', 'Auto')).replace('\r\n', '\n').replace('\r', '\n')
-    sig = pcc.default_signature(signature_cfg(owner), own_call or str(mail.get('to_call') or ''),
-                                'BL' if typ == 'B' else 'PN')
-    base = {'flag': 'E', 'typ': typ, 'from_call': own_call, 'to_call': '', 'to_bbs': '', 'subject': '',
+    base = {'flag': 'E', 'typ': typ, 'from_call': '', 'to_call': '', 'to_bbs': '', 'subject': '',
             'enc': mail.get('enc', 'Auto')}
     if action == fm.A_REPLY:
         quote = quote_cfg(owner)
@@ -150,25 +152,28 @@ def compose_msg(action: str, mail: dict, own_call: str = '', folder: str = '', o
         to_call, to_bbs = (mail.get('to_call', ''), mail.get('to_bbs', '')) if typ == 'B' else \
             (mail.get('from_call', ''), mail.get('from_bbs', ''))
         base.update(to_call=to_call or '', to_bbs=to_bbs or '', subject=cm.reply_subject(mail.get('subject', '')),
-                    msg=cm.reply_body(msg, sig, quote=quote['on'], max_lines=quote['max_lines'],
-                                      cut_old=quote['cut_old']))
+                    msg=cm.reply_body(msg, '', quote=quote['on'], max_lines=quote['max_lines'],
+                                      cut_old=quote['cut_old']),
+                    from_call='' if typ == 'B' else str(mail.get('to_call') or ''))
     elif action == fm.A_FORWARD:
         head = {'from': dm.row_of(mail)['from'], 'to': dm.row_of(mail)['to'], 'time': mail.get('time', ''),
                 'subject': mail.get('subject', ''), 'body': body}
-        base.update(typ='P', subject=cm.forward_subject(mail.get('subject', '')),
-                    msg=cm.insert_signature('\n' + cm.forward_body(head), sig) if sig else '\n' + cm.forward_body(head))
+        base.update(typ='P', subject=cm.forward_subject(mail.get('subject', '')), msg='\n' + cm.forward_body(head))
     elif action in (fm.A_EDIT, fm.A_FROM_TEMPLATE):
         base.update(to_call=mail.get('to_call', '') or '', to_bbs=mail.get('to_bbs', '') or '',
-                    subject=mail.get('subject', '') or '', msg=cm.without_footer(body))     # BBS hunt R65
+                    subject=mail.get('subject', '') or '', msg=cm.without_footer(body),     # BBS hunt R65
+                    from_call=str(mail.get('from_call') or ''))
+        is_template = fm.folder_of(folder) == 'templates'
+        base['sig_of'] = cm.sig_memo_key('T' if is_template else 'D', mail.get('mid'))   # GUI-210: the chosen sig
         if action == fm.A_EDIT and mail.get('mid'):
-            if fm.folder_of(folder) == 'templates':
+            if is_template:
                 # editing a template: 'save as template' overwrites it; 'save draft' makes a new draft and
                 # never turns the template into a draft
                 base['template_mid'] = mail['mid']
             else:
                 base['mid'] = mail['mid']       # the draft itself is saved again, not a copy
     else:
-        base['msg'] = cm.insert_signature('\n', sig) if sig else ''
+        base['msg'] = ''
     return base
 
 
@@ -267,7 +272,10 @@ class MessageCenter(PoPTToplevel):
         return getattr(self.toplevel_manager, 'newPMS_MSG_win', None)
 
     def on_bbsTab_select(self, event=None):
-        """ the compose window was closed: a new draft or sent mail shows in the counts and the list """
+        """ the compose window was closed: a new draft or sent mail shows in the counts and the list - not when the
+        center is closed itself (GUI-210 (a): its tree is gone, the compose window must still close) """
+        if self._closing or not self.winfo_exists():
+            return
         self._refresh_tree()
         self._load_list()
 
@@ -322,7 +330,14 @@ class MessageCenter(PoPTToplevel):
         quick.bind('<<ComboboxSelected>>', lambda _e: self._show_rows())
         self._more = ttk.Button(find, text=self._getTabStr('mc_more'), command=self._load_more)
         self._more.pack(side=tk.LEFT, padx=(8, 0))
-        ttk.Button(find, text=self._getTabStr('mc_ab_title'), command=self.open_address_book).pack(side=tk.RIGHT)
+        # R70 fit (vps 1040x500, FR/PT/ES): a short button text, the full name in its tip
+        book = ttk.Button(find, text=self._getTabStr('mc_ab_btn'), command=self.open_address_book)
+        book.pack(side=tk.RIGHT)
+        self._tips.append(Tooltip(book, self._getTabStr('mc_ab_title')))
+        # PRIO 88 stage 5 (GUI-201): the received 7plus files in their own window
+        files = ttk.Button(find, text=self._getTabStr('mc_files_open_btn'), command=self.open_received_files)
+        files.pack(side=tk.RIGHT, padx=(0, 6))
+        self._tips.append(Tooltip(files, self._getTabStr('mc_files_title')))
         self._count_label = ttk.Label(find)
         self._count_label.pack(side=tk.RIGHT, padx=(0, 8))
         # GUI-176: the search row has no room for a long reason - the count says 'no data', the tip says why
@@ -1094,6 +1109,11 @@ class MessageCenter(PoPTToplevel):
         self.on_bbsTab_select()
 
     # ------------------------------------------------------------------ address book (E7)
+    def open_received_files(self):
+        manager = getattr(self, 'toplevel_manager', None) or getattr(self._root_win, 'toplevel_manager', None)
+        if manager is not None and hasattr(manager, 'open_window'):
+            manager.open_window('pms_files')
+
     def open_address_book(self):
         win = getattr(self.toplevel_manager, 'addressbook_win', None)
         if win is not None:
@@ -1127,10 +1147,12 @@ class MessageCenter(PoPTToplevel):
             self._compose(fm.A_NEW)                 # brings the open one up
             return
         from gui.bbs_gui.guiBBS_newMSG import BBS_newMSG
-        msg = compose_msg(fm.A_NEW, {}, self._own_call(), owner=self._root_win)
+        alive = not self._closing and self.winfo_exists()
+        msg = compose_msg(fm.A_NEW, {}, self._own_call() if alive else '', owner=self._root_win)
         call, _sep, route = str(address or '').partition('@')
         msg.update(to_call=call, to_bbs=route)
-        BBS_newMSG(self, msg)
+        # GUI-210 (a): the address book outlives the center - then the main window is the compose window's parent
+        BBS_newMSG(self if alive else self._root_win, msg)
 
     # ------------------------------------------------------------------ close
     def _on_destroy(self, event=None):

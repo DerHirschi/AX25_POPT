@@ -1,0 +1,24 @@
+# PoPT help (attachments, esp) - lines <= 79 chars, see data/help/README.txt
+@short Enviar y recibir archivos como correos 7PLUS
+Envío: en la ventana "Nuevo PR-Mail" el botón "Adjunto ...". Hasta 32 archivos
+del ordenador PoPT; varios van como un solo archivo ZIP. La línea bajo el
+asunto muestra nombres, tamaño y el número aproximado de partes (un correo por
+parte, unos 9,8 kB de texto). "Enviar" manda primero el texto, luego las
+partes; el asunto va delante de cada parte. La copia CC va sin archivos. Si se
+rechaza el adjunto, la ventana queda abierta y "Enviar" manda solo el adjunto.
+Borradores y plantillas no guardan archivos. Límites: como mucho 512 KB y 255
+partes por envío. Boletines con archivos solo si el sysop los permite en la
+configuración BBS (límite propio de tamaño y diario). A 1200 Bd un archivo
+grande tarda horas. Recepción: menú PMS/BBS "Archivos recibidos" o "Archivos
+..." en el centro de mensajes. Arriba los archivos completos (en un ZIP los
+nombres extraídos debajo), abajo los incompletos con partes que faltan y
+caducidad. "Guardar como ..." copia un archivo donde quiera, "Mostrar carpeta"
+abre la carpeta. Sin "Abrir": los archivos recibidos vienen de otras estaciones
+y pueden ser programas. PoPT nunca los ejecuta; revíselos usted antes de
+abrirlos. Por la red (GUI remota) los adjuntos no funcionan: los archivos están
+en el ordenador PoPT.
+@sysop
+Sysop: ajustes de la BBS, pestaña "Archivos (7PLUS)". "Permitir boletines con
+archivos" viene apagado; con él el tamaño (KB) y las partes por envío y los
+envíos por remitente y día. "Descomprimir archivos ZIP" (apagado de fábrica)
+descomprime los ZIP recibidos en una carpeta propia, con límites.

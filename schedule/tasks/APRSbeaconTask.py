@@ -1,10 +1,21 @@
+import logging
+
 from cfg.constant import CLI_TYP_SYSOP
+from cfg.log_helpers import log_throttled
+from ax25aprs.aprs_beacon_pos import beacon_position_info
 from ax25aprs.aprs_checks import beacon_text_one_line
 from ax25aprs.aprs_constant import APRS_SW_ID, APRS_POS_BEACON_COMMENT_MAX
 from cfg.popt_config import POPT_CFG
 from cli.StringVARS import replace_StringVARS
 from cfg.logger_config import logger
 from fnc.loc_fnc import decimal_degrees_to_aprs
+
+
+def beacon_position(ais_cfg: dict):
+    """ (lat, lon) of the own beacon: ais_lat/ais_lon; at 0/0 (not set) the middle of the locator (APRS locator,
+    else the own locator of the station settings, R69 L5, as the APRS wizard does). (None, None): no position """
+    lat, lon, _loc = beacon_position_info(ais_cfg, POPT_CFG.get_guiCFG_locator())
+    return lat, lon
 
 
 class APRSbeaconTask:
@@ -96,8 +107,12 @@ class APRSbeaconTask:
             msg_typ = '!'
 
         msg_text         = aprs_beacon_cfg.get('be_text', '')
-        lat              = ais_cfg.get('ais_lat', 0.0)
-        lon              = ais_cfg.get('ais_lon', 0.0)
+        lat, lon         = beacon_position(ais_cfg)
+        if lat is None:
+            # R69 L5: never a beacon at 0 N 0 E (an APRS position nobody set)
+            log_throttled(logger, logging.WARNING, ('aprs_beacon_no_pos', str(from_call)[:12]),
+                          f"APRS beacon {from_call}: no position (APRS settings: locator or lat/lon), not sent")
+            return ''
         if not aprs_beacon_cfg.get('be_symbol', '\\0'):
             return ''
         symbol1, symbol2 = aprs_beacon_cfg.get('be_symbol', '\\0')

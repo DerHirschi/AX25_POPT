@@ -104,7 +104,7 @@ class TestPorts(unittest.TestCase):
         with self.assertRaises(QueryRefused):
             LocalClient(core, role='viewer').query('dama.ports')
         with self.assertRaises(QueryRefused):
-            NetSession(core, 'admin').query('dama.ports')
+            NetSession(core, 'operator').query('dama.ports')
 
 
 if __name__ == '__main__':

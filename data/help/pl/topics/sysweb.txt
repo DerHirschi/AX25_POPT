@@ -7,7 +7,8 @@ Domyślnie jest wyłączony i działa tylko na komputerze stacji
 Dostęp ustawia się tylko przy programie: baza użytkowników, znak bazowy
 sysopa, zakładka "Prawa zdalne", ramka "Web systemowy (dostęp sysopa)":
 rola admin, operator lub viewer, potem "Ustaw hasło …" (od 10 do 128
-znaków, bez znaku, osobne hasło). Bez GUI (PoPT zatrzymany):
+znaków, dla admin co najmniej 12, bez znaku, osobne hasło). Bez GUI (PoPT
+zatrzymany):
 PoPT.py --set-password <call> --for web --role admin (--clear usuwa rolę
 i hasło). Nigdy przez radio, Telnet ani web.
 Logowanie znakiem i tym hasłem. Nowe hasło lub nowa rola kończy trwające

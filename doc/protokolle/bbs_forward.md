@@ -547,7 +547,27 @@ Sending a file:
 5. Subject: `[PREFIX ]NAME.EXT NN/TT 7+`, part numbers with as many digits as the total (at least two),
    at most 80 characters (the title limit of a binary proposal); the name is the plain name of `safe_name`
    (at most 40 characters), the prefix a text of the user (at most 30 characters).
-6. Stage 1 sends PN only; a bulletin gives `bbs_7p_bulletin` and stores nothing.
+6. PN and bulletins (KOORDINATION>BBS-159, R69). Any other type gives `bbs_7p_bulletin` and stores nothing.
+
+Bulletins with files (R69). A bulletin is copied to every box of its area, so it has its own limits:
+
+* the switch `attach_bl` (R69, KOORDINATION>BBS-168, user: off from the factory). Only `True` opens it; a config
+  without the key (older ones) is off. Off: the day limit counts as 0 (`bbs_7p_bl_day`, `compose_cfg`
+  `attach_types` `['P']`). Set up in the BBS settings, tab "Files (7PLUS)" (`guiBBS_Attach_Settings`,
+  `attach_model`), with the limits below; `bbs.cfg_apply` checks them (`bbs_cfg_check.check_attach`: booleans,
+  whole numbers in range - named, never cut silently);
+
+* one bulletin per part, each with its own BID, to `TOPIC @ DISTRIBUTOR`; it goes by the distributor to the BL
+  partners like any own bulletin (`add_local_msg_to_fwd_by_id` without home BBS). No BL partner: part 1 is not
+  queued, flag `DL`, `bbs_7p_no_route` (the NO ROUTE PN of an own bulletin as for any SB);
+* size and parts, set by the sysop in `pms_cfg` (`bbs_attach.BL_LIMITS`; a value that is not a number gives the
+  default, every value is kept in its range): `attach_bl_max_kb` (default 64, 1..512) for the coded data after
+  the ZIP step, `attach_bl_max_parts` (default 8, 1..64). Over: `bbs_7p_bl_too_big`, nothing stored;
+* a day limit per sender (base call, local day): `attach_bl_day_max` sendings (default 3, 0..50; 0 = no bulletin
+  files). Over: `bbs_7p_bl_day`, nothing stored. Counted is a sending that queued at least one part (also
+  `bbs_7p_partial`); a refused request does not count. The counter is kept in
+  `data/bbs/bl_7plus_day.json` (at most 500 senders, the oldest days go first), so it holds over a restart;
+* the role: the facade command needs operator (3.11), as for a PN.
 
 Remote GUI (SECURITY>KOORDINATION-253 S2): `paths` reads files of the PoPT computer. Over the network that would be a
 file browser, so a command for this facade is local only; a network client may only send `files=[(name, bytes)]`.
@@ -557,8 +577,8 @@ flag `DL` and nothing else is stored (`bbs_7p_no_route`). A later part that is n
 sending: `bbs_7p_partial` with the MIDs of the parts that went, one ERROR line in the BBS log. Success:
 `bbs_7p_ok` with the MIDs, one INFO line. Any other error: `bbs_7p_failed`.
 
-Receiving: section 3.10. Not yet: `.err`/`.cor`, bulletins with files, binary mails (stage 3, only after a test
-against a real FBB/OpenBCM).
+Receiving: section 3.10. Not yet: `.err`/`.cor`, binary mails (stage 3, only after a test against a real
+FBB/OpenBCM).
 
 ### 3.10 File attachments: receiving 7PLUS parts (PRIO 88, stage 2)
 
@@ -568,7 +588,9 @@ against a real FBB/OpenBCM).
 Taking a mail (`BBS.note_rx_mail`, called after the mail is stored: forward receive, passive forward, local
 delivery). This runs in the receive thread and only looks; it never raises:
 
-* only a PN (`P`) to an own call (sysop stations, BBS sysop; SSID ignored); not held (flag `H` / `hold`);
+* a PN (`P`) to an own call (sysop stations, BBS sysop; SSID ignored), or a bulletin (`B`, R69): its topic is the
+  receiver (at most 12 characters; an empty topic is not taken). Not held (flag `H` / `hold`). For bulletins
+  every limit below holds as for a PN: per sender and in all;
 * the text has at most 160 KiB and contains ` go_7+.`;
 * the mail goes into a queue of at most 200 entries (full: dropped, one WARNING until it drains) and wakes the
   worker thread `BBS-7plus-RX`. Everything below runs there.
@@ -595,12 +617,26 @@ dot files, unpacked entries included): at most 500 files and 64 MiB; at most 100
 and 20 per sender. The index `.files.json` keeps the last 500 entries: name, bytes, sender, receiver, BIDs,
 time, repaired lines, unpacked names, unzip result; with the file limit it never forgets a stored file.
 
+Bulletin files (R69, SECURITY>KOORDINATION-417): they come from the whole network, from senders that cannot be
+trusted, so they have a share of their own. A flood of them never stops the PN files to this station:
+
+* their parts wait in a spool of their own, `data/bbs/files/.spool_bl/<SENDER>/<key>/`, at most 16 MiB
+  (`BL_MAX_SPOOL`, half of the 32 MiB that hold for both spools together). The limits per sender (8 open files,
+  4 MiB) hold in each spool;
+* stored bulletin files take at most half of the folder: 250 files and 32 MiB (`BL_INDEX_MAX`, `BL_MAX_STORED`),
+  counted from the disk for the index entries marked `bl` (unpacked entries count; a file the sysop removed no
+  longer counts). Unpacking a bulletin ZIP fits the room left in this share;
+* at most 50 bulletin files a day (`BL_FILES_PER_DAY`, half of the 100 for all files);
+* repairs of bulletin parts take a token of a global budget of their own, not of the one of the PN.
+
+PN files keep every limit for all files together, so they can still use the whole folder.
+
 Trust: the sender is the From of the mail. Whoever writes a mail chooses it, so it is not trusted. The protection
 comes from the global limits (spool, disk, files a day, the global repair budget); the limits per sender only
 keep one honest sender from taking all of it.
 
-ZIP: stored as it came. Unpacking only with `pms_cfg['attach_unzip'] is True` (default off; the setting comes
-with the GUI stage). Into the folder `<stem>_zip/` (taken: another unique folder). Refused, and the ZIP stays
+ZIP: stored as it came. Unpacking only with `pms_cfg['attach_unzip'] is True` (default off; set in the tab
+"Files (7PLUS)" of the BBS settings, R69). Into the folder `<stem>_zip/` (taken: another unique folder). Refused, and the ZIP stays
 packed, with the reason in the index and one WARNING:
 
 * not readable; more than 64 entries; an encrypted entry; a link entry;
@@ -621,10 +657,11 @@ them need the role operator (sender calls are QSO content) and are local only. A
 | Name | Kind | Arguments | Answer / effect |
 |---|---|---|---|
 | `bbs.attach_files` | snapshot | - | the index of 3.10, newest last; time in epoch seconds; the name as `file`, the unpacked names as `files` |
-| `bbs.attach_pending` | snapshot | - | files being collected: sender, receiver, name83, size, total, parts, first |
+| `bbs.attach_pending` | snapshot | - | files being collected: sender, receiver, name83, size, total, parts, first, missing (part numbers not found yet), expires (epoch: first + 14 days, then the parts go) |
+| `bbs.attach_plan` | query | sizes (bytes of the chosen files), zip (true), typ ('P') | R69: the send window's estimate `{parts, too_big, minutes_1200, bytes}`, see below |
 | `bbs.attach_get` | query | name, offset (0), length (32768) | `{file, size, offset, data (base64), eof}` |
 | `bbs.attach_folder` | query | - | the folder of the received files |
-| `bbs.attach_send` | command, slow | from_call, to_call, paths, to_bbs, zip (true), prefix, home_bbs | 3.9 as PN |
+| `bbs.attach_send` | command, slow | from_call, to_call, paths, to_bbs, zip (true), prefix, home_bbs, typ ('P') | 3.9: typ `P` (PN) or `B` (bulletin: to_call the topic, to_bbs the distributor); else refused |
 
 * The snapshots are built again on the UI event `bbs_attach_changed` (no fields). The inbox's worker publishes it
   after it took a mail or removed an expired group. Without the event they are built every 30 s.
@@ -633,6 +670,13 @@ them need the role operator (sender calls are QSO content) and are local only. A
 * `bbs.attach_get`: only names of the index (a stored name or one of its unpacked names). The path must stay below
   the folder after resolving links, and it is opened without following a link. Length 1..32768, offset >= 0;
   anything else is refused.
+* `bbs.attach_plan` (R69, KOORDINATION>BBS-160): 1..32 sizes (int >= 0), so the 7PLUS formula stays in the core
+  (`bbs_attach.estimate`). Data: the sum of the sizes, for several files plus 76 + 2 * 40 bytes a ZIP entry and
+  22 (always one ZIP). Code lines `ceil(data / 62)`, parts `ceil(lines / 138)` (at least 1), mail text
+  `lines * 70 + parts * 140 + 70` bytes (as `sevenplus.encode`), `minutes_1200` that text at 100 bytes a
+  second. An upper bound: a ZIP is taken as stored, deflate only makes it smaller. `too_big`: no data, over 512 KiB
+  or 255 parts, the sum over 8 MiB; for typ `B` also over `attach_bl_max_kb` / `attach_bl_max_parts`. Bad sizes or
+  typ: refused (ValueError). Works with the BBS off (default limits).
 * `bbs.attach_send`: 1..32 paths of at most 4096 characters. Sends of different receivers do not wait for each
   other (job key `to_call`). A failure ends the job with the `bbs_7p_*` key as error text. `bbs_7p_partial` adds
   the MIDs of the parts that went: `bbs_7p_partial: 5 6`.
@@ -658,7 +702,7 @@ the DB is written in the core's worker.
 
 | Name | Kind | Arguments | Answer / effect |
 |---|---|---|---|
-| `bbs.compose_cfg` | query | - | `{user, regio, home_bbs}`: the own BBS call, the region, the home BBS choice |
+| `bbs.compose_cfg` | query | - | `{user, regio, home_bbs, attach_on, attach_types}`: the own BBS call, the region, the home BBS choice; R69: attach_on (files can be sent: the BBS is on), attach_types `['P']`, `['P', 'B']` when the sysop allows bulletin files (`attach_bl_day_max` > 0), `[]` when the BBS is off |
 | `bbs.msg_save` | command | msg, mid (0), send (false), home_bbs ('') | saves; with send also queues for the forward |
 | `bbs.template_save` | command | row, mid (0) | `BbsCenterWrite.save_template` (flag VL) |
 

@@ -138,7 +138,7 @@ class TestRegistration(unittest.TestCase):
         with self.assertRaises(QueryRefused):
             LocalClient(core, role='operator').query('telnet.access_log', port_id=3)
         with self.assertRaises(QueryRefused):
-            NetSession(core, 'admin').query('telnet.access_log', port_id=3)
+            NetSession(core, 'operator').query('telnet.access_log', port_id=3)
 
     def test_area_registered(self):
         from core.ui_port.areas import AREA_MODULES

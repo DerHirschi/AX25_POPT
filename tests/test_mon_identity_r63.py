@@ -1,6 +1,7 @@
 """ R63 (KOORDINATION>PRP): monitor_frame_inp, cli_monitor_frame_inp and aprs_dec take the distances and the PACSAT
 line from the caller instead of loading USER_DB / POPT_CFG / the FT config. The output stays byte for byte what
-ece799b1e gave (tests/mon_identity_golden.json, frames and patches in tests/mon_identity_cases.py):
+ece799b1e gave (tests/mon_identity_golden.json, frames and patches in tests/mon_identity_cases.py); since R69 the main
+monitor's APRS block has a SYMBOL line (user wish: the symbol image sits there, mon/aprs_pos/full):
 
     core path   dist_fn=USER_DB.get_distance, pacsat_fn=pacsat_text, own_loc from POPT_CFG
     window path the core puts 'dist' / 'pb' into the monitor entry (streams) and the dual port side; the window

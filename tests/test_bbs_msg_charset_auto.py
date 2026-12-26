@@ -60,7 +60,7 @@ class TestAuto(unittest.TestCase):
             _from_call_var=_Var(), _msg_typ_var=_Var(), _to_call_var=_Var(), _subject_var=_Var(),
             _var_encoding=_Var('CP437'),
             _text=SimpleNamespace(insert=lambda _i, text: inserted.append(text), focus_set=lambda: None),
-            lift=lambda: None)
+            lift=lambda: None, _preset_sender=lambda _call: None)
         BBS_newMSG._data_for_draft_msg(win)
         self.assertEqual(inserted, [TEXT])
         self.assertEqual(win._var_encoding.get(), 'UTF-8')                 # written in UTF-8, not 'Auto'

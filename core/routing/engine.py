@@ -1084,7 +1084,8 @@ class RoutingEngine:
             st = p.stats
             flags = [name for name, on in (('auto', p.auto), ('off', not p.enabled),
                                            ('lockexp', p.lock_export_all), ('locktra', p.lock_transit_all),
-                                           ('int', p.internal)) if on]
+                                           ('int', p.internal),
+                                           ('inp?', getattr(p, 'inp_hint', False))) if on]
             if p.last_error:
                 flags.append(f'"{str(p.last_error)[:60]}"')
             lines.append(f'  {p.call:<10} {p.port_id:>4} {p.type_code:<2}/{p.soll_code:<2} {p.link_state:<10} '

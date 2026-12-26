@@ -102,7 +102,7 @@ class TestWebAreaLocalOnly(unittest.TestCase):
         core = fake_core({})
         self.addCleanup(core.ui_jobs.stop, 2.0)
         with self.assertRaises(CommandRefused):
-            run_query(core, 'net', 'admin', 'web.status', {}, client=cid(core, 'net', 'admin'))
+            run_query(core, 'net', 'operator', 'web.status', {}, client=cid(core, 'net', 'operator'))  # admin: S4
 
 
 if __name__ == '__main__':

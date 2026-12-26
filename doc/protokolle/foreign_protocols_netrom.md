@@ -88,6 +88,13 @@ addresses in RIP (AutoIPR).
 PoPT deviations: the filters of section 1 (seen as missing or withdrawn destinations) and the fast first
 measurement of section 3.
 
+A neighbour that speaks INP (`$N` in L3RTT, RIF) on a link of another type (N+, N-; not `N` with `L4NOBAKE`,
+which `$N` turns into I) keeps unsecured routes, and INP reports only changes: in a quiet net they expire after
+`ROUTE_TIMEOUT` (60 min). PoPT keeps the configured type and says so once per neighbour and run: WARNING
+"speaks INP ... set link type I", flag `inp_hint` in the link row (`Peer.snapshot`) and `inp?` in the status block
+of routing.log (R69, `netrom_l3.inp_hint`, `tests/test_routing_inp_hint_r69.py`). A TNN neighbour of type N+
+needs nothing: its BROAD every 600 s keeps the routes (§9.2).
+
 ## 5. NRR (NET/ROM route record)
 
 | | |

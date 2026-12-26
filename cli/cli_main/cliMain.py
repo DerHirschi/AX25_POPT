@@ -124,6 +124,13 @@ LEGACY_AUTO_SEND_S = 60         # our own SYS only this soon after the connect a
 LEGACY_AUTO_WINDOW_S = 30       # the one old prompt must come this soon after our SYS
 LEGACY_AUTO_WAIT_BLOCKS = 20    # input blocks (C-text of the partner) before the prompt, within the window
 LEGACY_AUTO_NOTE_THROTTLE = Throttle(interval=600)  # monitor note on failure, per partner
+
+
+def _port_word(word: str) -> bool:
+    """ a port number of C: 1-2 ASCII digits (BPQ 'C 1 <call>', PoPT 'C <call> 1') """
+    return len(word) <= 2 and word.isascii() and word.isdigit()
+
+
 VIA_WORDS = ('V', 'VI', 'VIA')     # C <call> [via] <digi> ...: the word is optional and abbreviable (TNN)
 MAX_PATH_DIGIS = 8                 # AX.25: at most 8 digis, our own station in front of a link included
 
@@ -1421,6 +1428,9 @@ class DefaultCLI(object):
         if self.cli_name in self.ALIAS_ONLY_LINK_TYPES:
             # no C/C! here, even with a right level that allows it (user decision N18/7)
             return '\r # Only local stations\r'
+        bad_port = self._bpq_connect_form()
+        if bad_port:
+            return bad_port
         self._digicall_ssid()
         if not exclusive:
             ret = self._connect_local()
@@ -1545,6 +1555,33 @@ class DefaultCLI(object):
         except Exception as ex:
             logger.error(self._logTag + f"local stations: {ex!r}")
             return []
+
+    def _bpq_connect_form(self):
+        """ BPQ32 forms of C (user decision 26.12., WEITER_CONNECT 2.4): a last word exactly 'S' is the stay
+            flag - taken and dropped (the way back to this node on the target's DISC is how PoPT works anyway);
+            a first word of 1-2 digits is the port ('C 1 <call> [digis] [S]') and goes to the end, the PoPT form -
+            not when a port ends the line already, and not for a port that is not there but a call (CB '12'); a
+            single digit without its port: the answer 'invalid port'. Only exactly 'S' ('S1', 'SS' stay digis /
+            calls). Once per command line (the node CLI calls it before its own ways, then the base C). None, or
+            the answer for a port that is not there """
+        params = self._parameter
+        if not params or getattr(self, '_bpq_form_of', None) is params:
+            return None
+        words = [(p.decode(self._encoding[0], 'ignore') if isinstance(p, bytes) else str(p)).strip()
+                 for p in params]
+        new = list(params)
+        if len(words) >= 2 and words[-1].upper() == 'S':
+            new, words = new[:-1], words[:-1]
+        if len(words) >= 2 and _port_word(words[0]) and not _port_word(words[-1]):
+            # a port at the end too: the PoPT form, the first word is the destination (a CB call '12')
+            if int(words[0]) in self._port_handler.get_all_ports().keys():
+                new = new[1:] + new[:1]
+            elif not call_ok(words[0].upper()):
+                return f"\r {self._getTabStr_CLI('cmd_c_noPort')}\r"
+            # else: no such port, but a call (CB '12'): the destination as before
+        self._parameter = new
+        self._bpq_form_of = new
+        return None
 
     def _digicall_ssid(self):
         """ TNN (handbook 1.79mh05, like Flexnet): 'C -12' is 'C <own call>-12' (Audit T10) """

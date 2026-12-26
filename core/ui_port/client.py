@@ -173,6 +173,9 @@ class LocalClient(_CoreSideClient):
             return 0
         if way == 'value':
             tickets.answer(ticket, True, '', value)
+        else:                   # R69: a ticket given up frees the core's place too (queries.give_up)
+            client_id, job_id = self.client_id, value
+            tickets.on_give_up(ticket, lambda: queries.give_up(client_id, job_id))
         return ticket
 
     def call_async(self, name: str, args=None, done=None, owner=None) -> int:
@@ -236,3 +239,13 @@ class NetSession(_CoreSideClient):
     def __init__(self, core, role: str, account: str = ''):
         """ account: the login's call - the open limits count per account (SECURITY>CORE-48 MUSS 1) """
         super().__init__(core, role, account)
+
+    # S4 secret_read (core/ui_port/secret_gate.py): the user chose "show" - the answer unredacted (leaks.NEVER_READ
+    # stays '***'), audited, at most secret_gate.READS_PER_HOUR an hour; StepUpRequired while gui.step_up is on and
+    # no step-up holds. Without these every answer stays redacted (421)
+    def query_reveal(self, name: str, /, **args):
+        return queries.run_query(self._core, self.origin, self.role, name, args, client=self.client_id, reveal=True)
+
+    def call_reveal(self, name: str, /, **args) -> int:
+        return commands.dispatch(self._core, self.origin, self.role, name, args, client=self.client_id,
+                                 reveal=True)

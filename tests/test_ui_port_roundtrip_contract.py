@@ -488,7 +488,7 @@ class TestCfgOverTheWire(Base):
         for role in ('viewer', 'operator'):
             cases.append((f'local {role}', LocalClient(self.core, role=role),
                           RoundTripClient(inner=LocalClient(self.core, role=role))))
-        for role in ('viewer', 'admin'):                       # cfg.* is local_only: even admin over the net
+        for role in ('viewer', 'operator'):     # cfg.* local_only over the net (an admin: S4 core_only, net_admin.py)
             cases.append((f'net {role}', NetSession(self.core, role), RoundTripClient(self.core, role)))
         for label, direct, rt in cases:
             for op, name, args in (('query', 'cfg.get', {'area': 'web_cfg'}),
@@ -499,8 +499,8 @@ class TestCfgOverTheWire(Base):
                     r = outcome(lambda: getattr(rt, op)(name, **args))
                     self.assertSameOutcome(d, r, f'{label} {name}')
                     self.assertIs(type(r[1]), QueryRefused if op == 'query' else CommandRefused)
-                    if label.startswith('net admin'):
-                        self.assertIn('only from the local user interface', str(r[1]))
+                    if label.startswith('net operator'):
+                        self.assertIn("needs role 'admin'", str(r[1]))
         self.assertEqual(self.core.ui_jobs.waiting(), 0)
 
 

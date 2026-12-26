@@ -87,7 +87,7 @@ class TestRegistration(unittest.TestCase):
         with self.assertRaises(QueryRefused):
             LocalClient(core, role='operator').query('notify.report_preview')
         with self.assertRaises(QueryRefused):
-            NetSession(core, 'admin').query('notify.report_preview')
+            NetSession(core, 'operator').query('notify.report_preview')
 
 
 TOKEN = '123456:MD9XYZ-secret-token-value'      # test values only (counter-check of the secret test)
@@ -250,11 +250,11 @@ class TestNewRegistration(unittest.TestCase):
         with self.assertRaises(QueryRefused):
             LocalClient(core, role='operator').query('notify.status')
         with self.assertRaises(QueryRefused):
-            NetSession(core, 'admin').query('notify.status')
+            NetSession(core, 'operator').query('notify.status')
         with self.assertRaises(CommandRefused):
             LocalClient(core, role='operator').call('notify.test')
         with self.assertRaises(CommandRefused):
-            NetSession(core, 'admin').call('notify.test')
+            NetSession(core, 'operator').call('notify.test')
 
 
 

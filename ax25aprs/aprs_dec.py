@@ -25,6 +25,58 @@ def parse_aprs_with_fallback(packet):
     pack['popt_fallback'] = True
     return pack
 from fnc.loc_fnc import coordinates_to_locator, locator_distance
+from ax25aprs.aprs_symbol import symbol_of
+
+# R69 (user via coordination): the main monitor shows the APRS symbol in a line of the APRS block, not in front
+# of the frame. The GUI puts the image at symbol_field_offset() of the frame's text (just before '(table code)').
+SYMBOL_FIELD = f"├►{'SYMBOL'.ljust(13)}: "
+
+
+def symbol_line(aprs_msg) -> str:
+    """ '├►SYMBOL       : (/-)' of a decoded packet with a symbol, else '' """
+    key = symbol_of(aprs_msg)
+    if key is None:
+        return ''
+    return f"{SYMBOL_FIELD}({key[0]}{key[1]})\n"
+
+
+APRS_BLOCK_HEAD = '┌──┴─▶ APRS▽'
+
+
+def _line_start_find(text: str, needle: str, start: int = 0) -> int:
+    """ first index >= start where needle begins a line, -1 if none """
+    if start == 0 and text.startswith(needle):
+        return 0
+    i = text.find('\n' + needle, max(start - 1, 0))
+    return -1 if i < 0 else i + 1
+
+
+def symbol_field_offset(text: str):
+    """ offset in text where the symbol image goes (after the SYMBOL field name), None without the line.
+    Only the SYMBOL line of the APRS block counts (DEV-GUI review GUI>APRS-29): the first line starting with the
+    block head, then the first line in it starting with the field. Payload lines come before the block and carry
+    the monitor's '├►'/'└►' in front of the received text, so no received text begins a line with the block head;
+    comment/text of the packet come after the SYMBOL line. """
+    text = str(text or '')
+    head = _line_start_find(text, APRS_BLOCK_HEAD)
+    if head < 0:
+        return None
+    i = _line_start_find(text, SYMBOL_FIELD, head)
+    return None if i < 0 else i + len(SYMBOL_FIELD)
+
+
+def _with_symbol_line(ret: str, aprs_msg) -> str:
+    """ the SYMBOL line after FORMAT (or first) in the block of the main monitor """
+    line = symbol_line(aprs_msg)
+    if not line:
+        return ret
+    mark = f"├►{'FORMAT'.ljust(13)}: "
+    i = ret.find(mark)
+    if i < 0:
+        return line + ret
+    j = ret.find('\n', i)
+    j = len(ret) if j < 0 else j + 1
+    return ret[:j] + line + ret[j:]
 
 
 def parse_aprs_fm_ax25frame(ax25frame_conf: dict, on_error=None):
@@ -86,6 +138,8 @@ def format_aprs_f_monitor(ax25frame_conf=None, own_locator='', aprs_pack=None, d
         return ''
     symbol = '  '
     ret, dist = format_aprs_msg(aprs_msg, own_locator, aprs_msg)
+    if ax25frame_conf:          # main monitor only; the APRS monitor window (aprs_pack) keeps its text
+        ret = _with_symbol_line(ret, aprs_msg)
     if 'subpacket' in aprs_msg.keys():
         ret += '├►SUBPACKET    :\n' + format_aprs_msg(aprs_msg['subpacket'], own_locator, aprs_msg)[0]
     if 'weather' in aprs_msg.keys():
@@ -151,7 +205,7 @@ def format_aprs_f_monitor(ax25frame_conf=None, own_locator='', aprs_pack=None, d
             dist = f" ({dist} km)"
         else:
             dist = ''
-        ret = f"┌──┴─▶ APRS▽ {symbol}: {aprs_msg['from']}{dist}{via_str}\n" + ret
+        ret = f"{APRS_BLOCK_HEAD} {symbol}: {aprs_msg['from']}{dist}{via_str}\n" + ret
     # print(ret)
     return ret
 

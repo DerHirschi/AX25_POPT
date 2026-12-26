@@ -126,6 +126,20 @@ def used_name(cfg, own_call: str, typ: str) -> str:
     return next((s['name'] for s in norm(cfg)['sigs'] if s['text'] == text), '')
 
 
+def signed_calls(cfg, calls: Iterable[str]) -> List[str]:
+    """ GUI-210 (b): the calls (in their order) with a signature of their own - a default entry of the call (with
+        SSID, else without) naming a signature of the list for PN or BL; '*' does not count """
+    cfg = norm(cfg)
+    names = {s['name'] for s in cfg['sigs']}
+    out = []
+    for call in calls or ():
+        call = str(call or '').strip().upper()
+        per = cfg['default'].get(call) or cfg['default'].get(call.split('-')[0]) or {}
+        if call and any(per.get(typ) in names for typ in pcc.SIG_TYPES):
+            out.append(call)
+    return out
+
+
 def name_in_body(cfg, body: str) -> str:
     """ the signature at the end of a body (below '-- '), by its text; '' if none or not one of the list """
     lines = str(body or '').replace('\r\n', '\n').split('\n')

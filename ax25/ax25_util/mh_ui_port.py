@@ -8,6 +8,11 @@ GUI-2>KOORDINATION-118): what the MH window, its plots and the DAMA window read 
                                                                        direct (route empty), last_seen (epoch/None)
                                                                        (the leak scan counts axip* as address)
     query   mh.conn_hist(since)                              operator  connection history as a stream (sequence)
+    query   mh.conn_hist_page(before_id, limit)              operator  older history from the database (slow):
+                                                                       {entries newest first, each with 'id',
+                                                                       next, more}; before_id 0 = below memory
+                                                                       (CONN_HIST_MEM_MAX), then next; limit
+                                                                       <= HIST_PAGE_MAX, cut to HIST_PAGE_BYTES
     query   mh.dx_alarm_history                              operator  the DX alarm list (CLI DX list)
     query   mh.station(call, port_id)                        operator  one MH entry, None if not heard
     query   mh.alarm_cfg                                     operator  the DX alarm settings
@@ -32,7 +37,7 @@ import datetime
 
 from core.ui_port.commands import command
 from core.ui_port.jobs import JobFailed
-from core.ui_port.queries import query
+from core.ui_port.queries import RESULT_MAX_BYTES, query
 from core.ui_port.streams import pack as _pack
 
 
@@ -54,6 +59,8 @@ SORTS = ('last', 'first', 'port', 'call', 'loc', 'dist', 'pack', 'rej', 'proto',
 LIST_MAX = 1000                 # rows per page
 LIST_DEFAULT = 500
 HIST_MAX = 500                  # connection history entries per read
+HIST_PAGE_MAX = 250             # mh.conn_hist_page: entries per page (R69, DEV-GUI V1)
+HIST_PAGE_BYTES = RESULT_MAX_BYTES - 4096   # ... and their wire form at most (frame of the answer)
 DEST_MAX = 50                   # mh.by_port: destinations per station (newest)
 DEST_ROUTES_MAX = 20            # ... and routes per destination (newest)
 RESETS = ('main', 'dx_history', 'dx_alarm', 'conn_hist')
@@ -242,6 +249,35 @@ def _conn_hist(core, since):
     store = mh.conn_hist_store_state() if callable(getattr(mh, 'conn_hist_store_state', None)) else {}
     return {'gen': int(gen), 'seq': int(nxt), 'entries': [pack(dict(e)) for e in entries], 'more': more,
             'store': pack(dict(store))}
+
+
+@query('mh.conn_hist_page', role='operator', local_only=True, slow=True,
+       args={'before_id': (int, 0), 'limit': (int, HIST_PAGE_MAX)})
+def _conn_hist_page(core, before_id, limit):
+    """ older connection history from the database, for a list going back in time (DEV-GUI V1, R69):
+        {entries, next, more}. entries newest first, pack()ed, each with its database 'id'. before_id 0: below
+        the entries in memory (mh.conn_hist), then pass next. At most limit entries and HIST_PAGE_BYTES in the
+        wire form (cut earlier: more stays True). Without database: no entries """
+    from core.ui_port import wire
+    if before_id < 0:
+        raise ValueError('before_id must be >= 0')
+    if not 1 <= limit <= HIST_PAGE_MAX:
+        raise ValueError(f'limit 1..{HIST_PAGE_MAX}')
+    mh = _mh(core)
+    older = getattr(mh, 'conn_hist_older', None)
+    page = older(before_id or None, limit + 1) if callable(older) else []
+    more = len(page) > limit
+    entries, size, nxt = [], 0, None
+    for rid, ent in page[:limit]:
+        item = pack(dict(ent))
+        item['id'] = int(rid)
+        size += len(wire.dumps(item).encode('utf-8')) + 1
+        if size > HIST_PAGE_BYTES and entries:     # the first one always: next must move on
+            more = True
+            break
+        entries.append(item)
+        nxt = int(rid)
+    return {'entries': entries, 'next': nxt if more else None, 'more': more}
 
 
 @query('mh.dx_alarm_history', role='operator', local_only=True, args={})

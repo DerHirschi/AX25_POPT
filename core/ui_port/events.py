@@ -29,6 +29,7 @@ from collections import deque
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 from core.ui_port.plain import plain
+from core.ui_port import leaks
 from core.ui_port.roles import may_receive, rank
 
 QUEUE_MAX = 2000            # events waiting per subscriber
@@ -46,7 +47,8 @@ KINDS = {
     'port_block_hit':  ('port_id',),
     'job_done':        ('name', 'ok', 'error', 'id', 'tag'),    # error: for the sysop, not for end users (W4);
                                                                 # the Tk window shows none on purpose; [result]
-                                                                # of a slow query: only to client tag (CORE-94)
+                                                                # of a slow query: only to client tag (CORE-94);
+                                                                # [secret] True: a revealed answer (S4 secret_read)
     'resync':          ('dropped',),                        # only from the bus itself, after an overflow
     'prp':             ('kind', 'uid'),                     # kind 'init'|'remote_mon'|'response', [data] (U3, U6)
     # APRS (U7). Known exception to plain data: the packs carry rx_time as datetime (the Tk monitor needs it);
@@ -145,6 +147,15 @@ class Subscription:
         if not self._wants(kind, fields):
             return False
         fields = self._fields_for(kind, fields)
+        if self.client is not None and self.origin != 'local' and not (kind == 'job_done' and fields.get('secret')):
+            # S4 (SECURITY>CORE-70 SOLL B): what a network client gets of an event is redacted like an answer (421);
+            # a revealed job_done (secret_read) stays as it is. Events have no reveal: ask with a query
+            try:
+                fields = leaks.redact_result(fields)
+            except Exception as ex:     # noqa: BLE001  fail-closed: an event that cannot be redacted is not sent
+                log_throttled(logger, logging.ERROR, ('ui_events_redact', kind),
+                              f"UI events: '{kind}' not delivered to a network client: {ex!r}")
+                return False
         if self.client is not None:
             # a client's subscription gets a plain copy, made now (R53 security SOLL 1): no live object, and a
             # later change of the published dict cannot reach it; not plain -> not delivered

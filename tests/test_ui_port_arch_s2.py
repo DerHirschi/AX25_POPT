@@ -139,6 +139,8 @@ IMPORT_PURE = frozenset((
     'ax25aprs.aprs_telemetry', 'ax25aprs.aprs_decisions', 'ax25aprs.aprs_track', 'ax25aprs.aprs_mon_filter',
     'ax25aprs.aprs_tracer_model',
     'ax25aprs.aprs_checks', 'ax25aprs.aprs_srv_config',     # checks of the APRS dialogs (APRS-56 a)
+    'ax25aprs.aprs_port_id',                                # one form of an APRS port id (R69 F1/F2)
+    'ax25aprs.aprs_beacon_pos',                             # where the own beacon says it is (R69, Security 432)
     'ax25aprs.aprs_msg_side',                               # side tab model, READ_MARKS in the core (APRS-56 c)
     'core.statistics.types', 'core.statistics.periods',     # result dataclasses, period maths (STATISTIK-75)
     'cfg.constant', 'cfg.bundled',                          # from the legacy list, proven pure (CONFIG-85, R58)

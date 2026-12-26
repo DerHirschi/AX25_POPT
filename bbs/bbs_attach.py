@@ -8,7 +8,8 @@ Rules:
 * all checks (sender, address, size, name, encoding) before the first mail is stored: a bad request stores
   nothing. The route is checked with part 1: if part 1 cannot be queued, it gets flag 'DL' and nothing else
   is stored. A later part that fails (DB error) is reported as 'bbs_7p_partial' with the parts that went;
-* stage 1 sends PN only (question 2 to the coordinator): bulletins with files go to every box of an area;
+* PN and bulletins (KOORDINATION>BBS-159, R69): a bulletin goes to every box of its area, so it has its own,
+  smaller limits (size, parts; set by the sysop in pms_cfg) and a day limit per sender (BlDayCount);
 * the file is read with a size limit before reading (stat) and after (read at most limit + 1 bytes);
 * the result keys are string keys of cfg/string_tab_bbs (bbs_7p_*);
 * ZIP (KOORDINATION>BBS-92): before the 7PLUS coding the files can be packed with zipfile/deflate. One file
@@ -23,6 +24,7 @@ import time
 import zipfile
 
 from cfg.logger_config import BBS_LOG
+from bbs.bbs_cfg_check import ATTACH_BL_LIMITS
 from fnc import sevenplus
 
 MAX_FILE = 512 * 1024                   # bytes per file in stage 1 (question 3: ~60 parts, hours at 1200 Bd)
@@ -46,7 +48,151 @@ PARTIAL = 'bbs_7p_partial'
 FAILED = 'bbs_7p_failed'
 ENCRYPTED = 'bbs_7p_encrypted'
 TOO_MANY = 'bbs_7p_too_many'
-RESULT_KEYS = (OK, EMPTY, TOO_BIG, NO_FILE, BULLETIN, NO_ROUTE, PARTIAL, FAILED, ENCRYPTED, TOO_MANY)
+BL_TOO_BIG = 'bbs_7p_bl_too_big'
+BL_DAY = 'bbs_7p_bl_day'
+RESULT_KEYS = (OK, EMPTY, TOO_BIG, NO_FILE, BULLETIN, NO_ROUTE, PARTIAL, FAILED, ENCRYPTED, TOO_MANY, BL_TOO_BIG,
+               BL_DAY)
+
+# Bulletins with files (R69): pms_cfg key -> (default, lowest, highest). A bulletin is copied to every box of its
+# area: kept well below the PN limits; day: files (sendings) per sender and local day, 0 = no bulletin files
+BL_LIMITS = ATTACH_BL_LIMITS        # kept in bbs_cfg_check (pure, the settings window checks with it)
+BL_ON = 'attach_bl'             # R69 (KOORDINATION>BBS-168, user): the switch, off from the factory; a config
+                                # without it (older ones, a hand-written one) is off - no bulletin files at all
+UNZIP = 'attach_unzip'          # unpack received ZIP files (bbs_7plus_rx), off from the factory
+BL_DAY_FILE = 'bl_7plus_day.json'
+BL_DAY_SENDERS_MAX = 500
+
+
+def bl_on(pms_cfg) -> bool:
+    """ bulletins with files switched on by the sysop (only True, never a truthy value) """
+    return (pms_cfg or {}).get(BL_ON) is True
+
+
+def bl_limit(pms_cfg, key: str) -> int:
+    """ the sysop's value of a bulletin limit, the default if not set or not a number, kept in its range;
+        the day limit is 0 (no bulletin files) while the switch attach_bl is off """
+    if key == 'attach_bl_day_max' and not bl_on(pms_cfg):
+        return 0
+    default, low, high = BL_LIMITS[key]
+    value = (pms_cfg or {}).get(key, default)
+    if isinstance(value, bool):
+        value = default
+    try:
+        value = int(value)
+    except (TypeError, ValueError):
+        value = default
+    return min(max(value, low), high)
+
+
+class BlDayCount:
+    """ sendings of bulletin files per sender (base call) and local day, kept over a restart (a small JSON file
+        in the BBS data folder; at most BL_DAY_SENDERS_MAX senders, the oldest days go first). Thread-safe. """
+    def __init__(self, folder: str):
+        import threading
+        self._file = os.path.join(folder, BL_DAY_FILE)
+        self._lock = threading.Lock()
+        self._days = None               # sender -> 'YYYY-MM-DD=n'
+
+    @staticmethod
+    def _day(now=None) -> str:
+        return time.strftime('%Y-%m-%d', time.localtime(time.time() if now is None else now))
+
+    def _load(self) -> dict:
+        import json
+        try:
+            with open(self._file, 'r', encoding='utf-8') as f:
+                data = json.load(f)
+            return {str(k)[:12]: str(v)[:16] for k, v in data.items()} if isinstance(data, dict) else {}
+        except FileNotFoundError:
+            return {}
+        except (OSError, ValueError) as ex:
+            BBS_LOG.warning(f'BBS 7plus> {self._file} not readable, starting empty: {ex!r}')
+            return {}
+
+    def _count(self, sender: str, day: str) -> int:
+        c_day, _sep, c_n = str(self._days.get(sender, '')).partition('=')
+        return int(c_n) if c_day == day and c_n.isdigit() else 0
+
+    def used(self, sender: str, now=None) -> int:
+        with self._lock:
+            if self._days is None:
+                self._days = self._load()
+            return self._count(_base_call(sender), self._day(now))
+
+    def add(self, sender: str, now=None):
+        import json
+        from cfg.cfg_fnc import write_file_atomic
+        sender, day = _base_call(sender), self._day(now)
+        with self._lock:
+            if self._days is None:
+                self._days = self._load()
+            self._days[sender] = f'{day}={self._count(sender, day) + 1}'
+            if len(self._days) > BL_DAY_SENDERS_MAX:
+                for old in sorted(self._days, key=self._days.get)[:len(self._days) - BL_DAY_SENDERS_MAX]:
+                    del self._days[old]
+            data = json.dumps(self._days, sort_keys=True).encode('utf-8')
+            try:
+                os.makedirs(os.path.dirname(self._file) or '.', exist_ok=True)
+                write_file_atomic(self._file, lambda f: f.write(data))
+            except OSError as ex:
+                BBS_LOG.warning(f'BBS 7plus> {self._file} not written: {ex!r}')
+
+
+def _base_call(call) -> str:
+    return str(call or '').strip().upper().split('-')[0][:12] or '?'
+
+
+def bl_day_count(bbs) -> BlDayCount:
+    """ the day count of a BBS (one per BBS object, in the BBS data folder) """
+    got = getattr(bbs, '_bl_7plus_day', None)
+    if not isinstance(got, BlDayCount):
+        from cfg.constant import CFG_bbs_data_path
+        got = BlDayCount(CFG_bbs_data_path)
+        try:
+            setattr(bbs, '_bl_7plus_day', got)
+        except AttributeError:      # a BBS object without attributes (slots): a new counter, read from the file
+            pass
+    return got
+
+
+def bl_check(pms_cfg, parts: list, data_len: int):
+    """ the limits of a bulletin with a file (size of the coded data, parts): AttachError(BL_TOO_BIG) """
+    if data_len > bl_limit(pms_cfg, 'attach_bl_max_kb') * 1024 or len(parts) > bl_limit(pms_cfg,
+                                                                                         'attach_bl_max_parts'):
+        raise AttachError(BL_TOO_BIG)
+
+
+# R69 (KOORDINATION>BBS-160): the send window's estimate, so the 7PLUS formula stays here
+ZIP_ENTRY_BYTES = 76 + 2 * NAME_MAX     # local + central header of one ZIP entry, names at most NAME_MAX
+ZIP_END_BYTES = 22
+LINE_TEXT = 70                          # characters of one code line in a mail (69 and the line end)
+PART_TEXT = 140                         # header and footer line of a part
+FILE_TEXT = 70                          # the rest of a file's text (checked against sevenplus.encode)
+BPS_1200 = 100                          # bytes of mail text a second at 1200 Bd (AX.25 frames, waits, acks)
+PLAN_SIZES_MAX = MAX_FILES
+
+
+def estimate(sizes: list, use_zip: bool = True, typ: str = 'P', pms_cfg=None) -> dict:
+    """ the send window's estimate for files of these sizes (bytes), before reading them: {parts, too_big,
+        minutes_1200, bytes (coded data)}. An upper bound: a ZIP is taken as stored (deflate only makes it
+        smaller), so pack() may need fewer parts. too_big: over MAX_FILE / 255 parts, a bulletin (typ 'B') over
+        its limits (attach_bl_max_kb, attach_bl_max_parts). use_zip: a single file never gets bigger by it,
+        several files are one ZIP anyway - kept for the call of the window. Raises ValueError on bad sizes """
+    if not isinstance(sizes, (list, tuple)) or not 0 < len(sizes) <= PLAN_SIZES_MAX or \
+            not all(isinstance(n, int) and not isinstance(n, bool) and n >= 0 for n in sizes):
+        raise ValueError(f'sizes: 1..{PLAN_SIZES_MAX} sizes in bytes')
+    data = sum(sizes)
+    if len(sizes) > 1:                  # several files: always one ZIP
+        data += len(sizes) * ZIP_ENTRY_BYTES + ZIP_END_BYTES
+    lines = -(-data // sevenplus.LINE_BYTES)
+    parts = max(1, -(-lines // PART_LINES))
+    text = lines * LINE_TEXT + parts * PART_TEXT + FILE_TEXT
+    too_big = data == 0 or data > min(MAX_FILE, sevenplus.MAX_FILE_SIZE) or parts > 255 or \
+        sum(sizes) > MAX_INPUT
+    if str(typ).upper() == 'B':
+        too_big = too_big or data > bl_limit(pms_cfg, 'attach_bl_max_kb') * 1024 or \
+            parts > bl_limit(pms_cfg, 'attach_bl_max_parts')
+    return {'parts': parts, 'too_big': bool(too_big), 'minutes_1200': -(-text // (BPS_1200 * 60)), 'bytes': data}
 
 
 class AttachError(ValueError):
@@ -179,14 +325,17 @@ def plan(data: bytes, name: str, prefix: str = '', max_size: int = MAX_FILE, par
 def queue(bbs, base: dict, parts: list, home_bbs: str = ''):
     """ Store and queue one mail per part, the way of a mail written in the PMS (new_msg +
         add_local_msg_to_fwd_by_id). base: the message struct without subject/msg (type 'P').
-        -> (key, mids of the parts queued) """
-    if str(base.get('message_type', 'P')).upper() != 'P':
+        -> (key, mids of the parts queued). Type 'P' or 'B' (R69; home_bbs only for a PN), else BULLETIN """
+    typ = str(base.get('message_type', 'P')).upper()
+    if typ not in ('P', 'B'):
         return BULLETIN, []
+    if typ == 'B':
+        home_bbs = ''                   # a bulletin goes by its distributor to the BL partners
     log_tag = 'BBS 7plus> '
     mids = []
     total = len(parts)
     for number, (title, body) in enumerate(parts, 1):
-        struc = dict(base, subject=title, msg=body, message_type='P')
+        struc = dict(base, subject=title, msg=body, message_type=typ)
         mid = bbs.new_msg(struc)
         queued = bool(mid) and bool(bbs.add_local_msg_to_fwd_by_id(mid, home_bbs) if home_bbs
                                     else bbs.add_local_msg_to_fwd_by_id(mid))

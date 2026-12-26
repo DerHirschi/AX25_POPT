@@ -7,9 +7,9 @@ van het station (Instellingen › Web › System web, standaard
 http://127.0.0.1:10082/).
 Toegang alleen in het programma: gebruikersdatabase, basisroepnaam van de
 sysop, tabblad "Remote Rechten", kader "Systeem-web (sysop-toegang)": rol
-admin, operator of viewer, dan "Wachtwoord instellen …" (10 tot 128
-tekens, zonder de roepnaam, een eigen wachtwoord). Zonder GUI (PoPT
-gestopt):
+admin, operator of viewer, dan "Wachtwoord instellen …" (10 tot 128 tekens,
+voor admin minstens 12, zonder de roepnaam, een eigen wachtwoord). Zonder
+GUI (PoPT gestopt):
 PoPT.py --set-password <call> --for web --role admin (--clear verwijdert
 rol en wachtwoord). Nooit via radio, Telnet of web.
 Inloggen met roepnaam en dit wachtwoord. Een nieuw wachtwoord of een nieuwe

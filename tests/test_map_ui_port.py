@@ -72,7 +72,7 @@ class TestRegistration(unittest.TestCase):
         with self.assertRaises(QueryRefused):
             LocalClient(core, role='operator').query('map.tile_source', mode='folder')
         with self.assertRaises(QueryRefused):
-            NetSession(core, 'admin').query('map.tile_source', mode='folder')
+            NetSession(core, 'operator').query('map.tile_source', mode='folder')
 
 
 if __name__ == '__main__':

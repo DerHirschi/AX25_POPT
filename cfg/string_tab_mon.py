@@ -399,6 +399,14 @@ _DE_EN = {
     'rgui_tip_max_conn_ip': (
         'Höchstens so viele Verbindungen von einer IP-Adresse.',
         'At most this many connections from one IP address.'),
+    'rgui_f_step_up': (
+        'Vor dem Anzeigen von Geheimnissen Passwort erneut abfragen',
+        'Ask for the password again before secrets are shown'),
+    'rgui_hint_step_up': (
+        'Ein Fern-admin gibt sein Passwort erneut ein, bevor Passwörter oder Adressen angezeigt werden. '
+        'Gilt 10 Minuten je Anmeldung. Nur hier an diesem Rechner änderbar.',
+        'A remote admin enters the password again before passwords or addresses are shown. Holds 10 minutes '
+        'per login. Can be changed only here on this computer.'),
     'rgui_err_conn_ip': (
         'Fern-GUI: „Je Adresse“ darf nicht größer sein als „Verbindungen“.',
         'Remote GUI: "Per address" may not be larger than "Connections".'),
@@ -2575,6 +2583,35 @@ _TR_MON = {
         'Не больше стольких соединений с одного IP-адреса.',
         'Не більше стількох зʼєднань з однієї IP-адреси.',
         'Como máximo tantas conexiones desde una dirección IP.'),
+    'rgui_f_step_up': (
+        'Wachtwoord opnieuw vragen voordat geheimen worden getoond',
+        'Redemander le mot de passe avant d’afficher des secrets',
+        'Před zobrazením tajných údajů znovu vyžádat heslo',
+        'Ponownie pytać o hasło przed pokazaniem sekretów',
+        'Pedir de novo a palavra-passe antes de mostrar segredos',
+        'Richiedere la password prima di mostrare segreti',
+        'Снова запрашивать пароль перед показом секретов',
+        'Знову запитувати пароль перед показом секретів',
+        'Pedir de nuevo la contraseña antes de mostrar secretos'),
+    'rgui_hint_step_up': (
+        'Een externe admin voert zijn wachtwoord opnieuw in voordat wachtwoorden of adressen worden '
+        'getoond. Geldt 10 minuten per login. Alleen hier op deze computer te wijzigen.',
+        'Un admin à distance saisit à nouveau son mot de passe avant que des mots de passe ou des '
+        'adresses soient affichés. Valable 10 minutes par connexion. Modifiable seulement ici sur cet ordinateur.',
+        'Vzdálený admin znovu zadá heslo, než se zobrazí hesla nebo adresy. Platí 10 minut na '
+        'přihlášení. Změnit lze jen zde na tomto počítači.',
+        'Zdalny admin ponownie podaje hasło, zanim zostaną pokazane hasła lub adresy. Obowiązuje '
+        '10 minut na logowanie. Zmiana tylko tutaj na tym komputerze.',
+        'Um admin remoto volta a introduzir a palavra-passe antes de serem mostradas palavras-passe ou '
+        'endereços. Vale 10 minutos por sessão. Só se altera aqui neste computador.',
+        'Un admin remoto reinserisce la password prima che vengano mostrati password o indirizzi. Vale '
+        '10 minuti per accesso. Modificabile solo qui su questo computer.',
+        'Удалённый админ снова вводит пароль, прежде чем будут показаны пароли или адреса. Действует '
+        '10 минут на вход. Изменить можно только здесь, на этом компьютере.',
+        'Віддалений адмін знову вводить пароль, перш ніж буде показано паролі або адреси. Діє 10 хвилин '
+        'на вхід. Змінити можна лише тут, на цьому компʼютері.',
+        'Un admin remoto vuelve a introducir la contraseña antes de que se muestren contraseñas o '
+        'direcciones. Vale 10 minutos por sesión. Solo se cambia aquí en este ordenador.'),
     'rgui_err_conn_ip': (
         'Fern-GUI: "Per adres" mag niet groter zijn dan "Verbindingen".',
         'GUI à distance : « Par adresse » ne peut pas dépasser « Connexions ».',

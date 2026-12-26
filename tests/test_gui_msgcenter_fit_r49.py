@@ -161,6 +161,19 @@ class TestMessageCenterFit(_ab._Base):
             own = (win.winfo_width(), win.winfo_height())
             bad.extend(dict(r, win='compose', theme=theme, lang=lang)
                        for r in guiCL_fit.fit_report(win, sizes=self.sizes(win, own=_minsize(win) or own)))
+            # PRIO 88 stage 5 (GUI-200): with the attachment line, its longest texts (a bulletin the sysop has
+            # off; too big for a bulletin)
+            win._attach.paths = [f'/tmp/x/logbuch_station_dezember_{n}_lang.adi' for n in range(32)]
+            win._attach.sizes = [16000] * 32
+            for typ, plan in (('B', None), ('P', {'parts': 255, 'too_big': True, 'minutes_1200': 99})):
+                win._pms_cfg['attach_types'] = ['P']
+                win._msg_typ_var.set(typ)
+                win._attach_plan.plan = plan
+                win._attach_show()
+                win.update()
+                self.assertTrue(win._attach_frame.winfo_ismapped())
+                bad.extend(dict(r, win='compose+attach', theme=theme, lang=lang, typ=typ)
+                           for r in guiCL_fit.fit_report(win, sizes=self.sizes(win, own=_minsize(win) or own)))
             win.destroy()
         self.each(check)
         self.report(bad)

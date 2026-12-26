@@ -1,0 +1,25 @@
+# PoPT help (attachments, fr) - lines <= 79 chars, see data/help/README.txt
+@short Envoyer et recevoir des fichiers en mails 7PLUS
+Envoi : dans la fenêtre "Nouveau PR-mail" le bouton "Pièce jointe ...". Jusqu'à
+32 fichiers de l'ordinateur PoPT ; plusieurs partent en un seul fichier ZIP. La
+ligne sous le sujet montre les noms, la taille et le nombre approximatif de
+parties (un mail par partie, env. 9,8 ko de texte). "Envoyer" envoie d'abord le
+texte, puis les parties ; le sujet précède chaque partie. La copie CC part sans
+fichiers. Si la pièce jointe est refusée, la fenêtre reste ouverte et "Envoyer"
+n'envoie plus que la pièce jointe. Brouillons et modèles ne gardent pas de
+fichiers. Limites : au plus 512 Ko et 255 parties par envoi. Bulletins avec
+fichiers seulement si le sysop les autorise dans les réglages BBS (limite de
+taille et limite par jour). À 1200 Bd un gros fichier prend des heures.
+Réception : menu PMS/BBS "Fichiers reçus" ou "Fichiers ..." dans le centre de
+messages. En haut les fichiers complets (pour un ZIP les noms extraits
+dessous), en bas les incomplets avec parties manquantes et échéance.
+"Enregistrer sous ..." copie un fichier où vous voulez, "Afficher le dossier"
+ouvre le dossier. Pas de "Ouvrir" : les fichiers reçus viennent d'autres
+stations et peuvent être des programmes. PoPT ne les lance jamais ;
+vérifiez-les vous-même avant de les ouvrir. Par le réseau (GUI à distance) les
+pièces jointes ne marchent pas : les fichiers sont sur l'ordinateur PoPT.
+@sysop
+Sysop : réglages BBS, onglet "Fichiers (7PLUS)". "Autoriser les bulletins avec
+fichiers" est désactivé par défaut ; avec lui la taille (Ko) et les parties
+par envoi et les envois par expéditeur et par jour. "Décompresser les fichiers
+ZIP" (désactivé) extrait les ZIP reçus dans un dossier à part, avec limites.

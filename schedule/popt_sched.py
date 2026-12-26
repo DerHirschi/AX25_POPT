@@ -74,6 +74,19 @@ class PoPTSchedule:
     def _now(self) -> float:
         return self._clock() if self._clock is not None else time.time()
 
+    def first_run_at(self, ts: float) -> bool:
+        """ N178/1 (user decision 26.12.): a plain interval (no date condition) runs first at ts, then on its
+        interval from there; a date plan keeps its own times. True if the plan now starts at ts """
+        if self._has_date_cond or not self._rep_min_en:
+            return False
+        ts = float(ts)
+        target_sec = self._target_second(self.conf.get('move', 0))      # the same second of the minute as
+        sec = datetime.fromtimestamp(ts).second                          # _calc_next_run (no 1.5 s apart)
+        if sec < target_sec:
+            ts += target_sec - sec
+        self._next_run = ts
+        return True
+
     def manual_trigger(self):
         self._last_trigger = self._now()
         self._calc_next_run()

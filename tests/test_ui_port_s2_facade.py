@@ -139,7 +139,7 @@ class TestCommandTable(unittest.TestCase):
 
     def test_refused_before_anything_runs(self):
         cases = [('local', 'admin', 'nope', {}), ('local', 'viewer', 't.op', {'n': 1}),
-                 ('local', 'operator', 't.admin', {}), ('net', 'admin', 't.local', {}),
+                 ('local', 'operator', 't.admin', {}), ('net', 'operator', 't.local', {}),
                  ('lan', 'admin', 't.op', {'n': 1}), ('local', 'root', 't.op', {'n': 1}),
                  ('local', 'admin', 't.op', {}), ('local', 'admin', 't.op', {'n': 1, 'x': 2}),
                  ('local', 'admin', 't.op', {'n': '1'}), ('local', 'admin', 't.op', {'n': True}),

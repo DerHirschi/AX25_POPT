@@ -352,9 +352,11 @@ class TestCompose(unittest.TestCase):
             fwd = cw.compose_msg(fm.A_FORWARD, self.MAIL, 'MD1HST')
             edit = cw.compose_msg(fm.A_EDIT, self.MAIL, 'MD1HST')
         self.assertNotIn('>', reply['msg'])                            # quote switched off
-        self.assertTrue(reply['msg'].endswith('-- \n73 de MD1HST\n'))
+        for msg in (reply, new, fwd, edit):                             # GUI-210 (c): the window adds it at sending
+            self.assertNotIn('73 de MD1HST', msg['msg'])
         self.assertEqual(reply['subject'], 'Re: Treffen')
-        self.assertEqual(new['msg'], '\n-- \n73 de MD1HST\n')
+        self.assertEqual(new['msg'], '')
+        self.assertEqual((reply['from_call'], new['from_call']), ('MD1HST', ''))   # never the BBS call (b)
         self.assertEqual(fwd['subject'], 'Fwd: Treffen')
         self.assertIn('MD2ABC@MD2BBS', fwd['msg'])
         self.assertEqual(fwd['to_call'], '')

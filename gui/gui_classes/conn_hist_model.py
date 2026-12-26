@@ -21,7 +21,8 @@ from cfg.logger_config import logger
 from fnc.str_fnc import NO_DURATION, conv_time_DE_str, conv_timestamp_delta, format_number
 
 SIDE_MAX_ROWS = 500         # side bar tables (decision F17: display limit only, data unchanged)
-MH_MAX_ROWS   = 2000        # MH window table
+MH_MAX_ROWS   = 5000        # MH window: rows its tables keep (as mh_facade.ROWS_MAX); R69: shown a page
+                            # (guiCL_tables.PAGE_ROWS) at a time, the next one when scrolled to the end
 
 
 def fetch_conn_hist(mh) -> list:
@@ -53,6 +54,11 @@ class ConnHistFeed:
         """New filter: the next update rebuilds the table."""
         self._filter = row_filter
         self._force = True
+
+    @property
+    def row_filter(self) -> Optional[Callable[[dict], bool]]:
+        """The row filter in use (None = all rows): older rows of the database pass the same one (V1)."""
+        return self._filter
 
     def reset(self):
         """Table was cleared from outside: the next update rebuilds it."""

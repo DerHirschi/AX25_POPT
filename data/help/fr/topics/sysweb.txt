@@ -8,8 +8,8 @@ http://127.0.0.1:10082/).
 Accès seulement depuis le programme : base de données utilisateur,
 indicatif de base du sysop, onglet "Droits à distance", cadre
 "Web système (accès sysop)" : rôle admin, operator ou viewer, puis
-"Définir le mot de passe …" (10 à 128 caractères, sans l'indicatif, un mot
-de passe à part). Sans GUI (PoPT arrêté) :
+"Définir le mot de passe …" (10 à 128 caractères, pour admin au moins 12,
+sans l'indicatif, un mot de passe à part). Sans GUI (PoPT arrêté) :
 PoPT.py --set-password <call> --for web --role admin (--clear supprime le
 rôle et le mot de passe). Jamais par radio, Telnet ou web.
 Connexion avec l'indicatif et ce mot de passe. Un nouveau mot de passe ou

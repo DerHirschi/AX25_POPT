@@ -45,7 +45,7 @@ class Replay:
         peer_objs = []
         for call, typ in peers:
             peer = Peer(dict(call=call, port_id=0, typ=TYPES[typ]))
-            peer.typ = TYPES[typ]
+            peer._apply_type(TYPES[typ])     # typ, secured and options as the routing DB sets them (TESTBBS B2)
             peer.link_state = 'up'
             peer.quality = peer.my_quality = peer.his_quality = 100
             peer_objs.append(peer)

@@ -10,7 +10,9 @@ Typical findings (plan §1.3): station on no port (W5), port without station, tw
 device / UDP / TCP port, Telnet without node station or open to the network with guest login, beacon
 with an unknown call or port, beacon too often, beacons switched off globally, no or short locator,
 APRS-IS to RF switched on. R66 gap list: the mailbox call is a node station (hint), User DB sync without partners
-(info, only when the partner list is known).
+(info, only when the partner list is known). R69 (DEV-APRS/berichte/BEFUND_R69_APRS_NEULING.md L7 with L2-L6): own
+APRS beacons that are on but cannot go out - no port, interval 0, no symbol, position 0/0, the global beacon switch
+off, only AXIP ports with no target.
 """
 from __future__ import annotations
 
@@ -27,6 +29,9 @@ FIX_SETTINGS = 'settings'   # settings window (stations / ports / beacons)
 FIX_BBS = 'bbs_settings'    # BBS settings window (R66 gap list 2)
 FIX_UDS = 'uds'             # User DB sync window, partner list (R66 gap list 5)
 FIX_FILES = 'files'         # settings, page file transfer (R66 gap list 7: PACSAT)
+FIX_APRS = 'aprs'           # APRS assistant (R69 L7: symbol, interval, position, ports of the own beacon)
+APRS_INET_PORT = 'I-NET'    # ax25aprs.aprs_constant.APRS_INET_PORT_ID (APRS-IS): a port of an APRS beacon too
+                            # (DEV-APRS, APRS>PLAN-WIZARD-5); copied, this module stays pure
 
 MIN_BEACON_MINUTES = 10
 LOCAL_BINDS = checks.LOCAL_HOST_NAMES
@@ -118,9 +123,85 @@ def _check_ports(ports: dict, calls: set, node_calls: set) -> list:
     return out, on_port
 
 
-def _check_beacons(beacons: list, ports: dict, calls: set, beacon_switch: bool) -> list:
+def _aprs_beacons_on(aprs_ais: dict) -> list:
+    """ [(call, cfg)] of the own APRS beacons the planner would run: on and with a call (as _start_aprs_BeaconTask) """
+    beacons = (aprs_ais or {}).get('aprs_beacons') or {}
+    if not isinstance(beacons, dict):
+        return []
     out = []
-    any_on = False
+    for key, cfg in beacons.items():
+        cfg = cfg if isinstance(cfg, dict) else {}
+        call = checks.clean_call(cfg.get('be_from', '') or '')
+        if call in ('', 'NOCALL') or not cfg.get('be_enabled', False):
+            continue
+        out.append((call or str(key), cfg))
+    return sorted(out, key=lambda item: item[0])
+
+
+def _zero(value) -> bool:
+    try:
+        return float(value or 0) == 0.0
+    except (TypeError, ValueError):
+        return True
+
+
+def _aprs_beacons_off(aprs_ais: dict) -> list:
+    """ calls of the own APRS beacons set up (a call) but switched off (L4: off by intent, a hint says it) """
+    beacons = (aprs_ais or {}).get('aprs_beacons') or {}
+    if not isinstance(beacons, dict):
+        return []
+    calls = [checks.clean_call((cfg or {}).get('be_from', '') or '') for cfg in beacons.values()
+             if isinstance(cfg, dict) and not cfg.get('be_enabled', False)]
+    return sorted(c for c in calls if c not in ('', 'NOCALL'))
+
+
+def _has_locator(*values) -> bool:
+    for value in values:
+        loc = checks.clean_locator(value or '')
+        if loc and not checks.check_locator(loc):
+            return True
+    return False
+
+
+def _check_aprs_beacons(aprs_ais: dict, ports: dict, routing_on: bool, locator: str = '') -> list:
+    """ R69 L7: what keeps an own APRS beacon that is on from going out (hints only, nothing is changed);
+    rules agreed with DEV-APRS (APRS>PLAN-WIZARD-4) """
+    out = []
+    beacons = _aprs_beacons_on(aprs_ais)
+    for call, cfg in beacons:
+        raw_ports = cfg.get('be_ports') or []
+        raw_ports = raw_ports if isinstance(raw_ports, (list, tuple)) else []
+        valid = [p for p in (checks.to_int(x) for x in raw_ports) if p is not None and p in ports]
+        inet = any(str(x).strip().upper() == APRS_INET_PORT for x in raw_ports)
+        if not valid and not inet:
+            out.append(Finding(LEVEL_ERROR, 'wz_ck_aprs_no_port', (call,), FIX_APRS, 'aprs'))
+        sched = cfg.get('be_scheduler_cfg') or {}
+        try:
+            minutes = float(sched.get('repeat_min', 0) or 0)
+        except (TypeError, ValueError):
+            minutes = 0
+        if sched.get('set_interval', True) and minutes <= 0:
+            out.append(Finding(LEVEL_WARN, 'wz_ck_aprs_interval', (call,), FIX_APRS, 'aprs'))
+        if not cfg.get('be_symbol'):
+            out.append(Finding(LEVEL_ERROR, 'wz_ck_aprs_no_symbol', (call,), FIX_APRS, 'aprs'))
+        if valid and not inet and not routing_on and all(
+                str((ports.get(p) or {}).get('parm_PortTyp', '')).upper() == 'AXIP'
+                and not (ports.get(p) or {}).get('parm_axip_Multicast', False) for p in valid):
+            out.append(Finding(LEVEL_WARN, 'wz_ck_aprs_axip', (call,), FIX_SETTINGS, 'aprs'))
+    ais = aprs_ais or {}
+    # no position: 0/0 and no valid locator (ais_loc, then the own one) - as schedule.tasks.APRSbeaconTask.
+    # beacon_position of DEV-APRS (L5, feature/aprs-r69-port0): the beacon is then not sent, a WARNING in the log
+    if beacons and _zero(ais.get('ais_lat')) and _zero(ais.get('ais_lon')) \
+            and not _has_locator(ais.get('ais_loc'), locator):
+        out.append(Finding(LEVEL_WARN, 'wz_ck_aprs_pos_zero', (), FIX_APRS, 'aprs'))
+    for call in _aprs_beacons_off(aprs_ais):
+        out.append(Finding(LEVEL_INFO, 'wz_ck_aprs_off', (call,), FIX_APRS, 'aprs'))
+    return out
+
+
+def _check_beacons(beacons: list, ports: dict, calls: set, beacon_switch: bool, aprs_on: bool = False) -> list:
+    out = []
+    any_on = aprs_on                # R69 L6: the global switch holds the APRS beacons too
     for i, beacon in enumerate(beacons or []):
         beacon = beacon or {}
         call = checks.clean_call(beacon.get('own_call', ''))
@@ -155,12 +236,13 @@ def _check_beacons(beacons: list, ports: dict, calls: set, beacon_switch: bool) 
 
 def check_setup(stations: dict = None, ports: dict = None, beacons: list = None, locator: str = '',
                 beacon_switch: bool = True, aprs_ais: dict = None, aprs_igate: dict = None, bbs_cfg: dict = None,
-                uds_partners=None, ft_cfg: dict = None) -> list:
+                uds_partners=None, ft_cfg: dict = None, routing_on: bool = False) -> list:
     """
     stations: {call: station cfg} (POPT_CFG.get_stat_CFGs()); ports: {port_id: cfg}; beacons: beacon tasks;
     locator: own locator; beacon_switch: gui_cfg_beacon; aprs_ais / aprs_igate: APRS configs (or None);
     bbs_cfg: the mailbox config (or None); uds_partners: the User DB sync partners (list) or None = not known
-    (no admin, no answer): then nothing is said about them; ft_cfg: the file transfer config (or None).
+    (no admin, no answer): then nothing is said about them; ft_cfg: the file transfer config (or None);
+    routing_on: routing.enabled (UI frames on AXIP then go to the routing links).
     Returns [Finding], errors first.
     """
     stations = dict(stations or {})
@@ -191,7 +273,8 @@ def check_setup(stations: dict = None, ports: dict = None, beacons: list = None,
         for call in sorted(calls - on_port):
             out.append(Finding(LEVEL_WARN, 'wz_ck_station_no_port', (call,), FIX_SETTINGS, 'station'))
     out += port_findings
-    out += _check_beacons(beacons, ports, calls, beacon_switch)
+    out += _check_beacons(beacons, ports, calls, beacon_switch, bool(_aprs_beacons_on(aprs_ais)))
+    out += _check_aprs_beacons(aprs_ais, ports, routing_on, locator)
     loc = checks.clean_locator(locator)
     if not loc:
         out.append(Finding(LEVEL_INFO, 'wz_ck_no_locator', (), FIX_SETTINGS, 'station'))
@@ -233,5 +316,9 @@ def check_popt_cfg(cfg=None, beacon_switch=None, uds_partners=None) -> list:
         ft_cfg = cfg.get_ft_cfg()
     except Exception:       # a config object without file transfer
         ft_cfg = {}
+    try:
+        routing_on = bool((cfg.get_CFG_by_key('routing') or {}).get('enabled', False))
+    except Exception:       # a config object without routing
+        routing_on = False
     return check_setup(cfg.get_stat_CFGs(), cfg.get_port_CFGs(), cfg.get_Beacon_tasks(), cfg.get_guiCFG_locator(),
-                       beacon_switch, aprs_ais, aprs_igate, bbs_cfg, uds_partners, ft_cfg)
+                       beacon_switch, aprs_ais, aprs_igate, bbs_cfg, uds_partners, ft_cfg, routing_on)

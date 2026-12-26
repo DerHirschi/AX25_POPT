@@ -38,7 +38,7 @@ from web.web_cfg import clean_area_cfg, is_loopback, start_problem, uses_tls
 
 PREFIX = '/gui/v1/'
 WIRE_TYPE = 'application/json; charset=utf-8'
-POST_WAYS = ('login', 'ticket', 'events/attach', 'query', 'call', 'logout')
+POST_WAYS = ('login', 'ticket', 'events/attach', 'query', 'call', 'logout', 'step_up')
 GET_WAYS = ('events',)
 
 

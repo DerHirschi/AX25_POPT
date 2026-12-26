@@ -105,7 +105,7 @@ class TestSaveWatch(unittest.TestCase):
         var = lambda v: NS(get=lambda: v)
         w = NS(_save_watch=self.watch, _from_call_var=var('MD1USR'), _to_call_var=var('MD2ABC'),
                _msg_typ_var=var('P'), _subject_var=var('s'), _text=NS(get=lambda *a: 't\n'), _reply_msg={},
-               winfo_exists=lambda: True, _getTabStr=lambda k: k)
+               winfo_exists=lambda: True, _getTabStr=lambda k: k, _remember_signature=lambda *_a, **_k: None)
         with mock.patch('bbs.bbs_center_write.BbsCenterWrite', return_value=writer), \
                 mock.patch.object(nm.messagebox, 'showinfo') as info:
             W._btn_save_template(w)
@@ -178,13 +178,19 @@ def win(save=True, dest=True, busy=False, cc_add='', cc_msg=None):
     log = []
     w = NS(_save_watch=NS(busy=busy, start=lambda name, fnc, **a: log.append(('start', name, a)),
                           msg_save=lambda fnc, **a: log.append(('start', 'bbs.msg_save', a))),
-           _save_msg=lambda: save, _dest_call_check=lambda *a: dest, _close=lambda: log.append('close'),
+           _save_msg=lambda with_signature=False: save, _dest_call_check=lambda *a: dest,
+           _close=lambda: log.append('close'),
            _remember_sender=lambda _s: None,
            _save_draft=lambda fnc, send=False: log.append(('save', send)),
            _show_not_saved=lambda error='': log.append(('not saved', error)), winfo_exists=lambda: True,
            _cc_msg=lambda: cc_msg, _home_bbs_var=NS(get=lambda: 'AUTO'), _on_sent=None,
            _msg_data={'cc_add': cc_add}, _getTabStr=lambda k: k)
     w._on_cc_sent = lambda ok, error, mid: W._on_cc_sent(w, ok, error, mid)
+    # PRIO 88 stage 5 (GUI-200): no files chosen - the text mail as before
+    from gui.bbs_gui.attach_compose import AttachChoice
+    w._attach, w._attach_busy, w._text_sent = AttachChoice(), False, False
+    w._after_text = lambda: W._after_text(w)
+    w._send_attach = lambda: log.append('attach')
     return w, log
 
 
@@ -258,6 +264,7 @@ class TestDraftReused(unittest.TestCase):
                _home_bbs_var=var('AUTO'), _text=NS(get=lambda a, b: 'Hallo\n'), _reply_msg={}, _draft_mid=0,
                _pms_cfg={'regio': 'EU', 'user': 'MD1BBS'}, _save_watch=nm.SaveWatch(tk, owner_of(self, world)))
         w._opened_draft_mid = lambda: W._opened_draft_mid(w)
+        w._remember_signature = lambda *_a, **_k: None          # GUI-210: the chosen signature of the draft
         world.bbs.get_sv_msg_fm_BID = lambda mid: {'mid': mid, 'flag': 'E'}
         for _ in range(2):
             self.assertTrue(W._save_msg(w))

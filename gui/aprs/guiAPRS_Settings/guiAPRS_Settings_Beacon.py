@@ -2,8 +2,10 @@ import tkinter as tk
 from tkinter import ttk
 from tkinter.messagebox import askyesno
 
+from ax25aprs.aprs_beacon_pos import beacon_position_info, locator_accuracy_km
 from ax25aprs.aprs_checks import beacon_text_one_line
 from ax25aprs.aprs_constant import APRS_INET_PORT_ID, APRS_POS_BEACON_COMMENT_MAX
+from ax25aprs.aprs_port_id import beacon_ports, port_id_of
 from cfg.default_config import getNew_APRS_beacon_cfg
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
@@ -15,9 +17,53 @@ from gui.aprs.guiAPRS_symbol_tab import APRSymbolTab
 from gui.planner.schedule_dialog import PoPT_Set_Scheduler
 
 
+# R69 L2/L3 (live report): a new beacon of this tab gets what the APRS wizard gives (core/wizard/aprs_wizard
+# DEFAULT_INTERVAL, DEFAULT_SYMBOL) - before: interval 0 (never sent) and no symbol (never sent), without a word
+NEW_BEACON_INTERVAL_MIN = 30
+NEW_BEACON_SYMBOL = '/-'
+
+
+def _new_beacon_cfg() -> dict:
+    """ a new beacon: cfg.default_config with the wizard's interval and symbol; still off (be_enabled False) """
+    cfg = getNew_APRS_beacon_cfg()
+    cfg['be_scheduler_cfg'] = dict(cfg['be_scheduler_cfg'], repeat_min=NEW_BEACON_INTERVAL_MIN)
+    cfg['be_symbol'] = NEW_BEACON_SYMBOL
+    return cfg
+
+
 def _default_schedule() -> dict:
     """ the scheduler default of a new beacon (cfg.default_config, not schedule.popt_sched: S2) """
-    return dict(getNew_APRS_beacon_cfg()['be_scheduler_cfg'])
+    return dict(_new_beacon_cfg()['be_scheduler_cfg'])
+
+
+def first_beacon_text(sched_cfg, lang) -> str:
+    """ R69 L1: the scheduler sends the first beacon one interval after saving, not at once - say so """
+    try:
+        rep = int((sched_cfg or {}).get('repeat_min', 0) or 0)
+    except (TypeError, ValueError, AttributeError):
+        rep = 0
+    if rep <= 0:
+        return get_strTab('aprs_be_no_interval', lang)
+    return get_strTab('aprs_be_first_in', lang).format(rep, rep)
+
+
+def _km_text(km: float) -> str:
+    if km >= 10:
+        return f"{round(km)} km"
+    if km >= 1:
+        return f"{km:.1f} km"
+    return f"{max(1, round(km * 1000))} m"
+
+
+def beacon_position_text(ais_cfg, own_locator, lang) -> str:
+    """ Security 432 KANN 2: what position the beacon sends - the coordinate, the middle of a locator (and how
+    far off it may be) or none (not sent); same rule as schedule.tasks.APRSbeaconTask.beacon_position """
+    lat, lon, loc = beacon_position_info(ais_cfg if isinstance(ais_cfg, dict) else {}, own_locator)
+    if lat is None:
+        return get_strTab('aprs_be_pos_none', lang)
+    if not loc:
+        return get_strTab('aprs_be_pos_coord', lang).format(f"{lat:.4f}", f"{lon:.4f}")
+    return get_strTab('aprs_be_pos_loc', lang).format(loc, _km_text(locator_accuracy_km(loc, lat)))
 
 
 class APRSbeaconSettings(ttk.Frame):
@@ -28,7 +74,9 @@ class APRSbeaconSettings(ttk.Frame):
         self._root_win      = root_win
         self._getTabStr     = lambda str_k: get_strTab(str_k, POPT_CFG.get_guiCFG_language())
 
-        self._aprs_icon_tab = root_win.popt_main_gui.guiIcon.get_aprs_icon_tab_32()
+        icons = root_win.popt_main_gui.guiIcon.get_aprs_icon_tab_32()
+        # a dict of PhotoImages (guiMain_Icons); anything else (stand-ins) gives no icon - a new beacon now has a symbol
+        self._aprs_icon_tab = icons if isinstance(icons, dict) else {}
         ###################################
         # CFG
         ais_cfg:          dict  = self._root_win.get_aprs_cfg()
@@ -72,13 +120,13 @@ class APRSbeaconSettings(ttk.Frame):
         for k, cfg in self._beacon_cfg.items():
             if not cfg:
                 logger.warning(f"Empty APRS-Beacon CFG for {k}")
-                cfg = getNew_APRS_beacon_cfg()
+                cfg = _new_beacon_cfg()
             self._add_new_tab(cfg)
 
 
     def _add_new_tab(self, cfg=None):
         if not cfg:
-            cfg = getNew_APRS_beacon_cfg()
+            cfg = _new_beacon_cfg()
             if cfg.get('be_from', '') in self._beacon_cfg:
                 return {}
         ###########################################
@@ -90,7 +138,11 @@ class APRSbeaconSettings(ttk.Frame):
         be_enabled_var        = tk.BooleanVar(self, value=cfg.get('be_enabled',         False))
 
         port_opt  = radio_cfg_ids(aprs_ui.cfg(self).get_port_CFGs()) + [APRS_INET_PORT_ID]
-        port_cfg  = cfg.get('be_ports',  [])
+        # R69 F2: the stored ports are int (wizard, migrated configs); the boxes are keyed by text
+        port_cfg  = [str(p) for p in beacon_ports(cfg.get('be_ports', []))]
+        # N178/3: a stored port that is not configured any more stays (shown, OK keeps it) with a hint
+        gone_ports = [p for p in port_cfg if p not in [str(o) for o in port_opt]]
+        port_opt  = list(port_opt) + gone_ports
         port_vars = {}
         for port_id in port_opt:
             if str(port_id) in port_cfg:
@@ -152,7 +204,12 @@ class APRSbeaconSettings(ttk.Frame):
         p_frame = ttk.Frame(ports_f)
         p_frame.pack(fill='x')
         for port_id, var in port_vars.items():
-            ttk.Checkbutton(p_frame, variable=var, text=port_id).pack(side='left', padx=10)
+            ttk.Checkbutton(p_frame, variable=var,
+                            text=f'{port_id} (?)' if port_id in gone_ports else port_id).pack(side='left', padx=10)
+        gone_label = None
+        if gone_ports:
+            gone_label = ttk.Label(ports_f, text=self._getTabStr('aprs_be_port_gone').format(', '.join(gone_ports)))
+            gone_label.pack(anchor='w')
 
         ########-----------#########
         # symbol_btn_f
@@ -187,6 +244,11 @@ class APRSbeaconSettings(ttk.Frame):
         ttk.Checkbutton(sched_btn_f,
                         text=self._getTabStr('active'),
                         variable=be_enabled_var).pack(side='right', anchor='e', padx=20)
+        first_label = ttk.Label(frame_1, text=first_beacon_text(cfg.get('be_scheduler_cfg'),
+                                                                POPT_CFG.get_guiCFG_language()))
+        first_label.pack(side='top', anchor='w', padx=35)
+        pos_label = ttk.Label(frame_1, text=self._position_text())
+        pos_label.pack(side='top', anchor='w', padx=35)
 
         ret = {
             'be_text_var'           : be_text_var,
@@ -196,6 +258,9 @@ class APRSbeaconSettings(ttk.Frame):
             'be_enabled_var'        : be_enabled_var,
             'port_vars'             : port_vars,
             'icon_label'            : icon_label,
+            'first_label'           : first_label,
+            'pos_label'             : pos_label,
+            'gone_label'            : gone_label,
         }
         self._tab_vars[cfg.get('be_from', 'NOCALL')] = ret
         if cfg.get('be_from', '') not in self._beacon_cfg:
@@ -249,7 +314,7 @@ class APRSbeaconSettings(ttk.Frame):
             del self._tab_vars[ind]
 
         if ind not in self._beacon_cfg:
-            self._beacon_cfg[from_call] = getNew_APRS_beacon_cfg()
+            self._beacon_cfg[from_call] = _new_beacon_cfg()
         else:
             self._beacon_cfg[from_call] = dict(self._beacon_cfg[ind])
             del self._beacon_cfg[ind]
@@ -275,11 +340,11 @@ class APRSbeaconSettings(ttk.Frame):
             del self._tab_vars['NOCALL']
             self._set_tab_name(from_call)
             if 'NOCALL' not in self._beacon_cfg:
-                self._beacon_cfg[from_call] = getNew_APRS_beacon_cfg()
+                self._beacon_cfg[from_call] = _new_beacon_cfg()
             else:
                 self._beacon_cfg[from_call] = dict(self._beacon_cfg['NOCALL'])
                 del self._beacon_cfg['NOCALL']
-            self._beacon_cfg[from_call] = getNew_APRS_beacon_cfg()
+            self._beacon_cfg[from_call] = _new_beacon_cfg()
             self._beacon_cfg[from_call]['be_from'] = from_call
 
     #############################################
@@ -300,27 +365,42 @@ class APRSbeaconSettings(ttk.Frame):
 
     #############################################
     def _select_scheCfg(self, cfg_k: str):
-        cfg = self._beacon_cfg.get(cfg_k, getNew_APRS_beacon_cfg())
+        cfg = self._beacon_cfg.get(cfg_k, _new_beacon_cfg())
         self.schedule_config = dict(cfg.get('be_scheduler_cfg', _default_schedule()))
 
+    def _position_text(self) -> str:
+        mirror = aprs_ui.cfg(self)
+        try:
+            ais_cfg, own_loc = mirror.get_CFG_aprs_ais() or {}, mirror.get_guiCFG_locator() or ''
+        except Exception as ex:      # noqa: BLE001 - a hint only: the window opens without it
+            logger.warning(f"APRS beacon settings: position hint: {ex!r}")
+            ais_cfg, own_loc = {}, ''
+        return beacon_position_text(ais_cfg, own_loc, POPT_CFG.get_guiCFG_language())
+
     def _save_scheCfg(self, cfg_k: str):
-        cfg = self._beacon_cfg.get(cfg_k, getNew_APRS_beacon_cfg())
+        cfg = self._beacon_cfg.get(cfg_k, _new_beacon_cfg())
         cfg['be_scheduler_cfg'] = dict(self.schedule_config)
         self._beacon_cfg[cfg_k] = dict(cfg)
+        label = self._tab_vars.get(cfg_k, {}).get('first_label')
+        if label is not None:
+            try:
+                label.configure(text=first_beacon_text(cfg['be_scheduler_cfg'], POPT_CFG.get_guiCFG_language()))
+            except tk.TclError:     # the window is closing: no label to set
+                pass
 
     #############################################
     def _select_symbolCfg(self, cfg_k: str):
-        cfg = self._beacon_cfg.get(cfg_k, getNew_APRS_beacon_cfg())
+        cfg = self._beacon_cfg.get(cfg_k, _new_beacon_cfg())
         self.selected_icon = str(cfg.get('be_symbol', ''))
 
     def _save_symbolCfg(self, cfg_k: str):
-        cfg = self._beacon_cfg.get(cfg_k, getNew_APRS_beacon_cfg())
+        cfg = self._beacon_cfg.get(cfg_k, _new_beacon_cfg())
         cfg['be_symbol'] = str(self.selected_icon)
         self._beacon_cfg[cfg_k] = cfg
         # self._set_symbol(cfg_k)
 
     def _set_symbol(self, cfg_k: str):
-        symbol     = self._beacon_cfg.get(cfg_k, getNew_APRS_beacon_cfg()).get('be_symbol', '')
+        symbol     = self._beacon_cfg.get(cfg_k, _new_beacon_cfg()).get('be_symbol', '')
         if not symbol:
             return
         sym1, sym2 = symbol
@@ -388,7 +468,8 @@ class APRSbeaconSettings(ttk.Frame):
             selected_ports = []
             for port_id, port_var in tab_vars.get('port_vars', {}).items():
                 if port_var.get():
-                    selected_ports.append(port_id)
+                    selected_ports.append(port_id_of(port_id))
+            selected_ports = beacon_ports(selected_ports)       # R69 F2: stored as int (I-NET stays I-NET)
 
             from_call       = str(self._tab_vars[k]['be_from_var'].get()).upper()
             via_calls       = str(self._tab_vars[k]['be_via_var'].get() ).upper()
@@ -405,7 +486,7 @@ class APRSbeaconSettings(ttk.Frame):
 
             text = beacon_text_one_line(self._tab_vars[k]['be_text_var'].get())[:APRS_POS_BEACON_COMMENT_MAX]
 
-            cfg = self._beacon_cfg.get(k, getNew_APRS_beacon_cfg())
+            cfg = self._beacon_cfg.get(k, _new_beacon_cfg())
             cfg['be_text']      = text
             cfg['be_from']      = from_call
             cfg['be_via']       = via_calls

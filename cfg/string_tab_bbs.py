@@ -117,6 +117,25 @@ _DE_EN = {
                     'The BBS listens to the FBB forward between two listed stations and takes complete '
                     'mails for itself. It never sends. The regular forward later refuses those mails '
                     'with "-", only the mail text is saved.'),
+    # R69 BBS-168: tab 'Files (7PLUS)' (gui/bbs_gui/bbs_settings/guiBBS_Attach_Settings.py)
+    'bbs_tab_attach': ('Dateien (7PLUS)', 'Files (7PLUS)'),
+    'bbs_grp_attach_bl': ('Bulletins mit Dateien', 'Bulletins with files'),
+    'bbs_lbl_attach_bl': ('Bulletins mit Dateien erlauben', 'Allow bulletins with files'),
+    'bbs_attach_bl_hint': ('Ein Bulletin geht an jede Box seines Verteilers, eine Datei also oft viele Stunden über '
+                           'Funk. Ab Werk aus; Dateien als PN gehen immer.',
+                           'A bulletin goes to every box of its distributor, so a file often takes many hours '
+                           'on air. Off from the factory; files as PN always work.'),
+    'bbs_lbl_attach_bl_max_kb': ('Größe je Sendung in KB', 'Size per sending in KB'),
+    'bbs_lbl_attach_bl_max_parts': ('Teile je Sendung', 'Parts per sending'),
+    'bbs_lbl_attach_bl_day_max': ('Sendungen je Absender und Tag', 'Sendings per sender and day'),
+    'bbs_grp_attach_rx': ('Empfangene Dateien', 'Received files'),
+    'bbs_lbl_attach_unzip': ('ZIP-Dateien entpacken', 'Unpack ZIP files'),
+    'bbs_attach_unzip_hint': ('Entpackt in einen eigenen Ordner, mit Grenzen für Einträge, Größe und Packrate; '
+                              'verschlüsselte Einträge und Links nie. Ab Werk aus: die ZIP-Datei bleibt, wie sie '
+                              'kam.',
+                              'Unpacks into a folder of its own, with limits on entries, size and packing ratio; '
+                              'never encrypted entries or links. Off from the factory: the ZIP file stays as it '
+                              'came.'),
     'bbs_pf_on': ('Passiven Forward mithören (nur KISS-Ports und eigener MCast-Server)',
                   'Listen to passive forward (KISS ports and own MCast server only)'),
     'bbs_pf_calls': ('Stationen (beide Enden müssen eingetragen sein):',
@@ -795,8 +814,7 @@ _DE_EN = {
     'bbs_7p_empty': ('Die Datei ist leer', 'the file is empty'),
     'bbs_7p_too_big': ('Die Datei ist zu groß (höchstens 512 KB)', 'the file is too big (at most 512 KB)'),
     'bbs_7p_no_file': ('Datei nicht gefunden oder nicht lesbar', 'file not found or not readable'),
-    'bbs_7p_bulletin': ('Dateien gehen vorerst nur als PN, nicht als Bulletin',
-                        'files go as PN only for now, not as bulletin'),
+    'bbs_7p_bulletin': ('Dateien gehen nur als PN oder Bulletin', 'files go as PN or bulletin only'),
     'bbs_7p_no_route': ('Kein Weg zu dieser Adresse, nichts gesendet', 'no route to this address, nothing sent'),
     'bbs_7p_partial': ('Nur ein Teil der Mails ging raus, Grund im BBS-Log',
                        'only some of the mails went, reason in the BBS log'),
@@ -804,6 +822,10 @@ _DE_EN = {
     'bbs_7p_encrypted': ('Verschlüsselte ZIP-Dateien gehen nicht über Funk',
                          'encrypted ZIP files do not go on the air'),
     'bbs_7p_too_many': ('Zu viele Dateien auf einmal (höchstens 32)', 'too many files at once (at most 32)'),
+    'bbs_7p_bl_too_big': ('Zu groß für ein Bulletin (Grenze für Größe und Teile in den BBS-Einstellungen)',
+                          'too big for a bulletin (limit of size and parts in the BBS settings)'),
+    'bbs_7p_bl_day': ('Heute keine weiteren Bulletins mit Dateien von diesem Absender (Tagesgrenze)',
+                      'no more bulletins with files from this sender today (day limit)'),
     'bbs_lbl_7p_zip': ('Vor dem Versand als ZIP packen', 'Pack as ZIP before sending'),
     'bbs_tip_7p_zip': ('Packt die Datei vor dem 7plus-Kodieren als ZIP, wenn sie dadurch kleiner wird. Mehrere '
                        'Dateien gehen immer in eine ZIP. Schon gepackte Formate (zip, gz, 7z, jpg, png, mp3 …) '
@@ -1101,6 +1123,76 @@ _DE_EN = {
 }
 
 _TR_BBS = {
+    # R69 BBS-168: tab 'Files (7PLUS)'
+    'bbs_tab_attach': ('Bestanden (7PLUS)', 'Fichiers (7PLUS)', 'Soubory (7PLUS)', 'Pliki (7PLUS)',
+                       'Ficheiros (7PLUS)', 'File (7PLUS)', 'Файлы (7PLUS)', 'Файли (7PLUS)', 'Archivos (7PLUS)'),
+    'bbs_grp_attach_bl': ('Bulletins met bestanden', 'Bulletins avec fichiers', 'Bulletiny se soubory',
+                          'Biuletyny z plikami', 'Boletins com ficheiros', 'Bollettini con file',
+                          'Бюллетени с файлами', 'Бюлетені з файлами', 'Boletines con archivos'),
+    'bbs_lbl_attach_bl': ('Bulletins met bestanden toestaan', 'Autoriser les bulletins avec fichiers',
+                          'Povolit bulletiny se soubory', 'Zezwalaj na biuletyny z plikami',
+                          'Permitir boletins com ficheiros', 'Consenti bollettini con file',
+                          'Разрешить бюллетени с файлами', 'Дозволити бюлетені з файлами',
+                          'Permitir boletines con archivos'),
+    'bbs_attach_bl_hint': ('Een bulletin gaat naar elke box van zijn verdeler; een bestand duurt dus vaak uren via '
+                           'de radio. Af fabriek uit; bestanden als PN werken altijd.',
+                           'Un bulletin va à chaque BBS de son distributeur ; un fichier prend donc souvent des '
+                           'heures sur l\'air. Désactivé par défaut ; les fichiers en PN marchent toujours.',
+                           'Bulletin jde do každé schránky svého distributora, soubor tedy po rádiu často trvá '
+                           'hodiny. Z výroby vypnuto; soubory jako PN fungují vždy.',
+                           'Biuletyn trafia do każdej skrzynki swojego dystrybutora, więc plik często idzie '
+                           'godzinami przez radio. Fabrycznie wyłączone; pliki jako PN działają zawsze.',
+                           'Um boletim vai para cada BBS do seu distribuidor; um ficheiro demora muitas vezes '
+                           'horas no ar. Desligado de fábrica; ficheiros como PN funcionam sempre.',
+                           'Un bollettino va a ogni BBS del suo distributore: un file richiede spesso ore via '
+                           'radio. Spento di fabbrica; i file come PN funzionano sempre.',
+                           'Бюллетень идёт в каждый ящик своего дистрибьютора, поэтому файл часто идёт часами '
+                           'по радио. С завода выключено; файлы как PN работают всегда.',
+                           'Бюлетень іде до кожної скриньки свого дистриб\'ютора, тож файл часто йде годинами '
+                           'через радіо. З заводу вимкнено; файли як PN працюють завжди.',
+                           'Un boletín va a cada BBS de su distribuidor; un archivo tarda a menudo horas por '
+                           'radio. Apagado de fábrica; los archivos como PN funcionan siempre.'),
+    'bbs_lbl_attach_bl_max_kb': ('Grootte per zending in KB', 'Taille par envoi en Ko', 'Velikost na zásilku v KB',
+                                 'Rozmiar na wysyłkę w KB', 'Tamanho por envio em KB', 'Dimensione per invio in KB',
+                                 'Размер на отправку, КБ', 'Розмір на відправлення, КБ', 'Tamaño por envío en KB'),
+    'bbs_lbl_attach_bl_max_parts': ('Delen per zending', 'Parties par envoi', 'Částí na zásilku',
+                                    'Części na wysyłkę', 'Partes por envio', 'Parti per invio',
+                                    'Частей на отправку', 'Частин на відправлення', 'Partes por envío'),
+    'bbs_lbl_attach_bl_day_max': ('Zendingen per afzender en dag', 'Envois par expéditeur et par jour',
+                                  'Zásilek na odesílatele a den', 'Wysyłek na nadawcę i dzień',
+                                  'Envios por remetente e dia', 'Invii per mittente e giorno',
+                                  'Отправок на отправителя в день', 'Відправлень на відправника на день',
+                                  'Envíos por remitente y día'),
+    'bbs_grp_attach_rx': ('Ontvangen bestanden', 'Fichiers reçus', 'Přijaté soubory', 'Odebrane pliki',
+                          'Ficheiros recebidos', 'File ricevuti', 'Принятые файлы', 'Отримані файли',
+                          'Archivos recibidos'),
+    'bbs_lbl_attach_unzip': ('ZIP-bestanden uitpakken', 'Décompresser les fichiers ZIP', 'Rozbalit soubory ZIP',
+                             'Rozpakuj pliki ZIP', 'Descompactar ficheiros ZIP', 'Estrai i file ZIP',
+                             'Распаковывать ZIP-файлы', 'Розпаковувати ZIP-файли', 'Descomprimir archivos ZIP'),
+    'bbs_attach_unzip_hint': ('Uitpakken in een eigen map, met grenzen voor items, grootte en compressie; nooit '
+                              'versleutelde items of links. Af fabriek uit: het ZIP-bestand blijft zoals het kwam.',
+                              'Décompresse dans un dossier à part, avec des limites d\'entrées, de taille et de '
+                              'taux de compression ; jamais d\'entrées chiffrées ni de liens. Désactivé par '
+                              'défaut : le fichier ZIP reste tel quel.',
+                              'Rozbalí do vlastní složky, s limity položek, velikosti a kompresního poměru; nikdy '
+                              'šifrované položky ani odkazy. Z výroby vypnuto: soubor ZIP zůstane, jak přišel.',
+                              'Rozpakowuje do osobnego folderu, z limitami wpisów, rozmiaru i stopnia kompresji; '
+                              'nigdy wpisów szyfrowanych ani linków. Fabrycznie wyłączone: plik ZIP zostaje bez '
+                              'zmian.',
+                              'Descompacta numa pasta própria, com limites de entradas, tamanho e taxa de '
+                              'compressão; nunca entradas cifradas nem ligações. Desligado de fábrica: o ficheiro '
+                              'ZIP fica como chegou.',
+                              'Estrae in una cartella propria, con limiti su voci, dimensione e rapporto di '
+                              'compressione; mai voci cifrate o link. Spento di fabbrica: il file ZIP resta com\'è '
+                              'arrivato.',
+                              'Распаковывает в отдельную папку, с пределами на записи, размер и степень сжатия; '
+                              'никогда зашифрованные записи и ссылки. С завода выключено: ZIP-файл остаётся как '
+                              'пришёл.',
+                              'Розпаковує в окрему теку, з межами на записи, розмір і ступінь стиснення; ніколи '
+                              'зашифровані записи й посилання. З заводу вимкнено: ZIP-файл лишається, як прийшов.',
+                              'Descomprime en una carpeta propia, con límites de entradas, tamaño y tasa de '
+                              'compresión; nunca entradas cifradas ni enlaces. Apagado de fábrica: el archivo ZIP '
+                              'queda como llegó.'),
     # NL, FR, CZ, PL, PT, IT, RU, UA, ESP (DEV-GUI R34, AI translated)
     'bbs_fwd_now': ('Forward nu starten …', 'Lancer le forward maintenant …', 'Spustit forward nyní …',
                     'Uruchom forward teraz …', 'Iniciar forward agora …', 'Avvia forward ora …',
@@ -4072,14 +4164,11 @@ _TR_BBS = {
                        'ficheiro não encontrado ou ilegível', 'file non trovato o non leggibile',
                        'файл не найден или не читается', 'файл не знайдено або не читається',
                        'archivo no encontrado o ilegible'),
-    'bbs_7p_bulletin': ('bestanden gaan voorlopig alleen als PN, niet als bulletin',
-                        "les fichiers ne partent pour l'instant qu'en PN, pas en bulletin",
-                        'soubory zatím jen jako PN, ne jako bulletin',
-                        'pliki na razie tylko jako PN, nie jako biuletyn',
-                        'por agora os ficheiros só vão como PN, não como boletim',
-                        'per ora i file vanno solo come PN, non come bollettino',
-                        'файлы пока только как PN, не как бюллетень', 'файли поки що лише як PN, не як бюлетень',
-                        'por ahora los archivos solo van como PN, no como boletín'),
+    'bbs_7p_bulletin': ('bestanden gaan alleen als PN of bulletin', 'les fichiers partent seulement en PN ou bulletin',
+                        'soubory jen jako PN nebo bulletin', 'pliki tylko jako PN lub biuletyn',
+                        'os ficheiros só vão como PN ou boletim', 'i file vanno solo come PN o bollettino',
+                        'файлы только как PN или бюллетень', 'файли лише як PN або бюлетень',
+                        'los archivos solo van como PN o boletín'),
     'bbs_7p_no_route': ('geen route naar dit adres, niets verzonden',
                         "pas de route vers cette adresse, rien n'est envoyé",
                         'žádná cesta na tuto adresu, nic neodesláno', 'brak trasy do tego adresu, nic nie wysłano',
@@ -4112,6 +4201,24 @@ _TR_BBS = {
                         'demasiados ficheiros de uma vez (no máximo 32)', 'troppi file insieme (al massimo 32)',
                         'слишком много файлов сразу (не более 32)', 'забагато файлів одразу (не більше 32)',
                         'demasiados archivos a la vez (como máximo 32)'),
+    'bbs_7p_bl_too_big': ('te groot voor een bulletin (grens voor grootte en delen in de BBS-instellingen)',
+                          'trop gros pour un bulletin (limite de taille et de parties dans les réglages BBS)',
+                          'příliš velké pro bulletin (limit velikosti a částí v nastavení BBS)',
+                          'za duże na biuletyn (limit rozmiaru i części w ustawieniach BBS)',
+                          'demasiado grande para um boletim (limite de tamanho e partes nas definições da BBS)',
+                          'troppo grande per un bollettino (limite di dimensione e parti nelle impostazioni BBS)',
+                          'слишком велико для бюллетеня (предел размера и частей в настройках BBS)',
+                          'завелике для бюлетеня (межа розміру й частин у налаштуваннях BBS)',
+                          'demasiado grande para un boletín (límite de tamaño y partes en los ajustes de la BBS)'),
+    'bbs_7p_bl_day': ('vandaag geen bulletins met bestanden meer van deze afzender (daggrens)',
+                      "plus de bulletins avec fichiers de cet expéditeur aujourd'hui (limite du jour)",
+                      'dnes už žádné další bulletiny se soubory od tohoto odesílatele (denní limit)',
+                      'dziś żadnych biuletynów z plikami od tego nadawcy (limit dzienny)',
+                      'hoje não há mais boletins com ficheiros deste remetente (limite diário)',
+                      'oggi niente più bollettini con file da questo mittente (limite giornaliero)',
+                      'сегодня больше никаких бюллетеней с файлами от этого отправителя (дневной предел)',
+                      'сьогодні більше жодних бюлетенів із файлами від цього відправника (денна межа)',
+                      'hoy no más boletines con archivos de este remitente (límite diario)'),
     'bbs_lbl_7p_zip': ('Vóór verzending als ZIP inpakken', "Compresser en ZIP avant l'envoi",
                        'Před odesláním zabalit do ZIP', 'Spakuj do ZIP przed wysłaniem',
                        'Compactar em ZIP antes de enviar', "Comprimi in ZIP prima dell'invio",

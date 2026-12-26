@@ -46,6 +46,8 @@ LOCAL_KINDS = frozenset({
     'save_all',
     'station_dump_done',                # station.dump: a file path on this computer (station.dump is local only)
 })
+NET_ADMIN_KINDS = frozenset({'save_all'})              # LOCAL_KINDS a network admin gets too (S4)
+REMOTE_SYSTEM_KINDS = frozenset({'station_dump_done'})  # ... only with gui.remote_system (S4)
 NOT_FOR_CLIENTS = frozenset({
     'resync',                           # comes from the bus itself, to every subscription
     # APRS packs still carry rx_time as datetime (not plain data, no JSON): for clients only after U8d
@@ -65,7 +67,16 @@ def may_receive(role, kind: str, origin: str = 'net') -> bool:
     """ origin: as the client registry issued it (never what a caller says) """
     if kind in LOCAL_KINDS:
         rank(role)
-        return origin == 'local'
+        if origin == 'local':
+            return True
+        # S4 (SECURITY>CORE-70 M5): save_all also to a network admin; station_dump_done (a path on the core's
+        # computer) only while gui.remote_system is on
+        if rank(role) < rank('admin'):
+            return False
+        if kind in REMOTE_SYSTEM_KINDS:
+            from core.ui_port.net_admin import remote_system_on
+            return remote_system_on()
+        return kind in NET_ADMIN_KINDS
     need = KIND_ROLE.get(kind)
     if need is None or (kind in NET_NEVER and origin != 'local'):
         return False

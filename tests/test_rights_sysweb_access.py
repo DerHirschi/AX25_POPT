@@ -125,23 +125,33 @@ class OnlyLocalTest(unittest.TestCase):
         """ only the user DB window (gui/UserDB) writes role and password - never CLI, web, PRP or ports """
         root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         pattern = re.compile(r'\b(set_gui_access|clear_gui_password)\(')
-        found = []
+        found, own_change = [], set()
         for top in ('cli', 'web', 'prp', 'ax25', 'core', 'UserDB', 'gui', 'fnc', 'cfg'):
             for folder, _dirs, files in os.walk(os.path.join(root, top)):
                 for name in files:
                     if not name.endswith('.py'):
                         continue
                     path = os.path.join(folder, name)
+                    rel = os.path.relpath(path, root)
+                    func = ''
                     with open(path, encoding='utf-8') as file:
                         for line in file:
+                            if line.startswith('def '):
+                                func = line.split('(')[0][4:]
                             if pattern.search(line) and not line.lstrip().startswith('def '):
-                                found.append(os.path.relpath(path, root))
+                                if rel == os.path.join('UserDB', 'rights_manager.py'):
+                                    own_change.add(func)
+                                else:
+                                    found.append(rel)
         self.assertTrue(found)
         # A5 (KOORDINATION>CORE-28): the headless console tool 'PoPT.py --set-password CALL --for sysweb' is local
         # too - it runs on the machine itself and only while PoPT is stopped (instance lock), never over a link
         # Fern-S2 order 7: the User-DB window writes through the facade commands userdb.sysweb_access_set /
         # sysweb_password_clear (UserDB/userdb_ui_port) - local_only: never from a network client
         self.assertEqual(sorted(set(found)), ['UserDB/userdb_ui_port.py', 'core/console_access.py'])
+        # R68 D (RECHTE>CORE-9): the own account changes its own password with the old one - the one way in the
+        # rights manager itself, never for another call (DEV-Core: call from the login, never from the arguments)
+        self.assertEqual(own_change, {'change_own_gui_password'})
         import UserDB.userdb_ui_port  # noqa: F401  registers the commands
         from core.ui_port.commands import COMMANDS
         for name in ('userdb.sysweb_access_set', 'userdb.sysweb_password_clear'):

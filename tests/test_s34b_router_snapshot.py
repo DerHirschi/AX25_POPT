@@ -34,10 +34,10 @@ class TestHealthSnapshotRoles(unittest.TestCase):
 
     def test_not_from_the_net_even_for_admin(self):
         core = fake_core()
-        client = NetSession(core, 'admin')
+        client = NetSession(core, 'operator')       # a network admin: S4 core_only (net_admin)
         self.addCleanup(client.close)
         with self.assertRaises(QueryRefused):
-            run_query(core, 'net', 'admin', 'routing.health_state', {}, client=client.client_id)
+            run_query(core, 'net', 'operator', 'routing.health_state', {}, client=client.client_id)
 
     def test_same_value_as_the_query(self):
         status = {'links_up': 1, 'links_total': 3, 'problem': 'neighbour_lost'}

@@ -33,7 +33,12 @@ LABEL_KEY = {
     'fwd_bl_group': 'bbs_lbl_fwd_bl_group',         # PRIO 58d
     'conn_window': 'bbs_lbl_conn_window', 'pn_window': 'bbs_lbl_pn_window',     # Block A S2
     'bl_window': 'bbs_lbl_bl_window',
+    # 7PLUS files (R69 BBS-168, tab attach_settings)
+    'attach_bl': 'bbs_lbl_attach_bl', 'attach_unzip': 'bbs_lbl_attach_unzip',
+    'attach_bl_max_kb': 'bbs_lbl_attach_bl_max_kb', 'attach_bl_max_parts': 'bbs_lbl_attach_bl_max_parts',
+    'attach_bl_day_max': 'bbs_lbl_attach_bl_day_max',
 }
+ATTACH_FIELDS = ('attach_bl', 'attach_unzip', 'attach_bl_max_kb', 'attach_bl_max_parts', 'attach_bl_day_max')
 # BS4 routing tab: per group (title, main switch, rows (row label, forward list, block list), more switches).
 # The tab builds its grid from it; a list field is named 'group · row · column' in error lines.
 ROUTE_LAYOUT = (
@@ -71,7 +76,7 @@ def tab_of(field: str) -> str:
     """ Name of the tab (BBSSettingsMain._win_tab) that shows the field. """
     owner, name = _split(field)
     if not owner:
-        return 'general_settings'
+        return 'attach_settings' if name in ATTACH_FIELDS else 'general_settings'
     if owner.isdigit():
         return 'fwd_port_settings'
     if name in PARTNER_TAB_FIELDS:

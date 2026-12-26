@@ -185,7 +185,8 @@ def _fwdneg_start(core, call, kind, code, port_id):
     return [bool(ok), str(text or '')]
 
 
-@command('bbs.fwdneg_code', role='admin', local_only=True, result=True, args={'call': str})
+@command('bbs.fwdneg_code', role='admin', local_only=True, result=True, args={'call': str},
+         secret_result=True)     # 421: a one-time code - never to the network (until secret_read)
 def _fwdneg_code(core, call):
     """ a one-time code for the sysop of the other box ('' if none): only in the answer to this window """
     return str(_bbs(core).fwdneg_issue_code(_call(call)) or '')

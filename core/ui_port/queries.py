@@ -25,6 +25,11 @@ Two kinds:
               ones. At most RESULTS_WAITING_MAX results wait unread per subscription (events.py); a further one
               comes as ok=False 'result not delivered ...'. After a 'resync' a result may be lost: ask again.
 
+Secrets (SECURITY>KOORDINATION-421, fern_gui.md 8): every answer to a network client - snapshot, job, slow,
+async - goes through leaks.redact_result. A query whose answer is a secret by itself (the SYS password of
+userdb.access, the passwords in cfg.get) carries secret_result=True and is refused for the network before it runs
+(commands.refuse_secret), until secret_read exists.
+
     @query('userdb.search', role='operator', args={'text': str}, slow=True)
     def _search(core, text): return [...]          # in the worker thread: no live core objects without a lock
 
@@ -38,7 +43,8 @@ import time
 
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
-from core.ui_port.commands import Command, CommandRefused, check_client, local_only_for, role_rank
+from core.ui_port import leaks, secret_gate
+from core.ui_port.commands import Command, CommandRefused, check_client, local_only_for, refuse_secret, role_rank
 from core.ui_port.jobs import JobFailed
 from core.ui_port.plain import freeze, plain
 
@@ -70,14 +76,14 @@ QUERIES = {}        # name -> _Query (kind 'snapshot' or 'job')
 
 
 def _register(name, fnc, kind, role, args, dirty_on=(), local_only=None, refresh_s=None, slow=False,
-              with_client=False):
+              with_client=False, secret_result=False):
     if name in QUERIES:
         raise ValueError(f'query {name!r} registered twice')
     role_rank(role)
     if with_client and kind == 'snapshot':
         raise ValueError(f'{name!r}: a snapshot is built once for every client - with_client is for queries only')
     q = _Query(name, fnc, role, slow, local_only_for(name, local_only), args, (fnc.__doc__ or '').strip(),
-               with_client=with_client)
+               with_client=with_client, secret_result=secret_result)
     q.kind, q.dirty_on = kind, tuple(dirty_on)
     q.refresh_s = REFRESH_S if refresh_s is None else float(refresh_s)
     QUERIES[name] = q
@@ -86,19 +92,23 @@ def _register(name, fnc, kind, role, args, dirty_on=(), local_only=None, refresh
     return fnc
 
 
-def snapshot(name: str, role: str = 'viewer', dirty_on=(), local_only=None, refresh_s=None):
+def snapshot(name: str, role: str = 'viewer', dirty_on=(), local_only=None, refresh_s=None,
+             secret_result: bool = False):
     """ fnc(core) -> plain data; built in the core tasker round when marked dirty or after refresh_s (default
     REFRESH_S); the version goes up only when the value changed. local_only: None = local only, False = also from
-    the network (S6, fail-closed since R66) """
-    return lambda fnc: _register(name, fnc, 'snapshot', role, None, dirty_on, local_only, refresh_s)
+    the network (S6, fail-closed since R66). secret_result: never to the network (421) """
+    return lambda fnc: _register(name, fnc, 'snapshot', role, None, dirty_on, local_only, refresh_s,
+                                 secret_result=secret_result)
 
 
-def query(name: str, role: str = 'viewer', args=None, local_only=None, slow=False, with_client: bool = False):
+def query(name: str, role: str = 'viewer', args=None, local_only=None, slow=False, with_client: bool = False,
+          secret_result: bool = False):
     """ fnc(core, **args) -> plain data; runs as a short job in the core tasker round. local_only: None = local only (R66).
     slow=True: in the worker thread, the caller gets the job id and the answer as job_done.result (module text).
-    with_client: fnc(core, client=id, **args) with the id of the asking client, from the dispatcher (R62b) """
+    with_client: fnc(core, client=id, **args) with the id of the asking client, from the dispatcher (R62b).
+    secret_result: the answer is a secret by itself - refused for the network before it runs (421) """
     return lambda fnc: _register(name, fnc, 'job', role, args, local_only=local_only, slow=slow,
-                                 with_client=with_client)
+                                 with_client=with_client, secret_result=secret_result)
 
 
 class Snapshots:
@@ -191,9 +201,10 @@ class Snapshots:
             self._events.unsubscribe(sub)
 
 
-def _check(core, origin, role, name, args, client):
+def _check(core, origin, role, name, args, client, reveal=False):
     """ the checks of every query before anything runs (QueryRefused): client (M2), name, role, local_only from
-    'net' (fail-closed), arguments. query and query_async share them (S3.4c) """
+    'net' (fail-closed), arguments, then the gate of a reveal (S4 secret_read: step-up, brake). query and
+    query_async share them (S3.4c). Returns (rec, q, args, gate); gate None: no reveal (redacted for 'net') """
     try:
         rec = check_client(core, origin, role, client)
     except CommandRefused as ex:
@@ -203,13 +214,22 @@ def _check(core, origin, role, name, args, client):
         raise QueryRefused(f'unknown query {name!r}')
     if role_rank(role) < role_rank(q.role):
         raise QueryRefused(f"{name}: needs role '{q.role}'")
-    if q.local_only and origin != 'local':
-        raise QueryRefused(f'{name}: only from the local user interface')
+    from core.ui_port import net_admin
+    if q.local_only and origin != 'local' and role_rank(role) < role_rank('admin'):
+        raise QueryRefused(f'{name}: {net_admin.LOCAL_TEXT}')
     try:
         args = q.check_args(args, origin)
-    except CommandRefused as ex:
+        why = net_admin.refusal(q, origin, role, args, rec)
+        if why:
+            raise QueryRefused(f'{name}: {why}')
+        need = net_admin.step_up_need(q, args, rec) if origin != 'local' else ''
+        if (need == 'always' or (need == 'switch' and secret_gate.step_up_on())) and not secret_gate.step_up_ok(rec):
+            raise QueryRefused(f'{secret_gate.STEP_UP_REQUIRED}: {name}: enter the password again')
+        gate = secret_gate.open_gate(rec, origin, role, q, args, reveal=reveal)
+        refuse_secret(q, origin, gate)
+    except (CommandRefused, secret_gate.Refused) as ex:
         raise QueryRefused(str(ex)) from None
-    return rec, q, args
+    return rec, q, args, gate
 
 
 def snapshot_versions(core, origin: str, role: str, names) -> dict:
@@ -224,7 +244,8 @@ def snapshot_versions(core, origin: str, role: str, names) -> dict:
     for name in names:
         try:
             q = SNAPSHOTS.get(name)
-            if q is None or role_rank(role) < role_rank(q.role) or (q.local_only and origin != 'local'):
+            if q is None or role_rank(role) < role_rank(q.role) or _net_refused(q, origin, role) \
+                    or (q.secret_result and origin != 'local'):
                 continue
             out[name] = int(snaps.get(name)[0]) if snaps is not None else 0
         except Exception as ex:     # noqa: BLE001  fail-closed: the name is left out
@@ -235,14 +256,15 @@ def snapshot_versions(core, origin: str, role: str, names) -> dict:
 _async_numbers = itertools.count(1)
 
 
-def submit_query(core, origin: str, role: str, name: str, args=None, client: str = '', deliver=None):
+def submit_query(core, origin: str, role: str, name: str, args=None, client: str = '', deliver=None,
+                 reveal: bool = False):
     """ S3.4c query_async, core side: the same checks as run_query (QueryRefused before anything runs), then the
     query is queued and never waited for. A snapshot: ('value', frozen value) at once. Else ('job', job id):
     deliver(ok, error, value) is called once from the job's thread (LocalClient), or - deliver None (the network)
     - the answer goes out as job_done with result to this client only (tag = client id). At most
     clients.MAX_OPEN_ASYNC open per client, a result at most RESULT_MAX_BYTES; over the net only general error
-    texts (S1) """
-    rec, q, args = _check(core, origin, role, name, args, client)
+    texts (S1). reveal: S4 secret_read (secret_gate) - a granted one sends job_done with secret=True """
+    rec, q, args, gate = _check(core, origin, role, name, args, client, reveal)
     if q.kind == 'snapshot':
         refused = rec.take_rate()
         if refused:
@@ -250,7 +272,7 @@ def submit_query(core, origin: str, role: str, name: str, args=None, client: str
         snaps = getattr(core, 'ui_snapshots', None)
         if snaps is None:
             raise QueryRefused(f'{name}: the core keeps no snapshots')
-        return 'value', snaps.get(name)[1]
+        return 'value', _for(origin, snaps.get(name)[1], gate)
     jobs = getattr(core, 'ui_jobs', None)
     if jobs is None:
         raise QueryRefused(f'{name}: the core takes no queries (no job runner)')
@@ -262,11 +284,15 @@ def submit_query(core, origin: str, role: str, name: str, args=None, client: str
         raise QueryRefused(f'{name}: {refused}')
     label = f'{rec.id}:?{name}:a{next(_async_numbers)}'
     ended = []
+    key = []                            # (client id, job id) in _OPEN_ASYNC once queued (give_up)
 
     def end(ok, error, value):
-        if ended:
-            return
-        ended.append(True)
+        with _OPEN_ASYNC_LOCK:
+            if ended:
+                return
+            ended.append(True)
+            if key:
+                _OPEN_ASYNC.pop(key[0], None)
         rec.async_done()
         if deliver is not None:
             try:
@@ -277,13 +303,13 @@ def submit_query(core, origin: str, role: str, name: str, args=None, client: str
     def job():
         if deliver is None:
             try:
-                value = _sized(name, _answer(origin, label, lambda: q.call(core, rec.id, args)))
+                value = _sized(name, _answer(origin, label, lambda: q.call(core, rec.id, args), gate))
                 _still_allowed(core, rec, q)
                 return value
             finally:
                 end(True, '', None)
         try:
-            value = _sized(name, _answer(origin, label, lambda: q.call(core, rec.id, args)))
+            value = _sized(name, _answer(origin, label, lambda: q.call(core, rec.id, args), gate))
         except JobFailed as ex:
             end(False, str(ex), None)
         except Exception as ex:         # local: the text as for a failed job (for the sysop)
@@ -291,20 +317,56 @@ def submit_query(core, origin: str, role: str, name: str, args=None, client: str
         else:
             end(True, '', value)
     job.on_drop = lambda: end(False, 'not run (shutdown)', None)
+    job.secret = gate is not None       # job_done carries secret=True (S4: the client caches and logs it never)
     job_id = jobs.submit(label, job, slow=bool(q.slow), tag=rec.id, lane=origin, notify=deliver is None,
                          with_result=deliver is None)
     if not job_id:
         rec.async_done()
         raise QueryRefused(f'{name}: not queued (queue full or shutdown)')
+    if deliver is not None:
+        with _OPEN_ASYNC_LOCK:
+            if not ended:               # it may have run already (a worker thread)
+                key.append((rec.id, job_id))
+                _OPEN_ASYNC[key[0]] = (jobs, label, end)
     return 'job', job_id
 
 
-def run_query(core, origin: str, role: str, name: str, args=None, client: str = ''):
+# R69 (Testwache 7796faf54, smoke 'too many open queries' of the local GUI): a LocalClient that gives a query_async
+# ticket up (its deadline, cancel, close) frees the core's place too - the job still waiting is taken out of the
+# queue. Before, the client's ticket was free at once, the core's place only when the busy job runner reached the
+# job: the core counted more open queries than the client knew of and refused. Only for this process' clients
+# (deliver); a network client's job_done goes out by itself (its limits stay as they are, Security)
+_OPEN_ASYNC = {}                        # (client id, job id) -> (job runner, job name, end)
+_OPEN_ASYNC_LOCK = threading.Lock()
+GIVEN_UP = 'given up by the client'
+
+
+def give_up(client_id: str, job_id: int) -> bool:
+    """ the client no longer wants the answer of its query_async job: a job still waiting is taken out of the
+    queue and its open place freed (True); a running or ended one ends by itself (False). Never raises """
+    with _OPEN_ASYNC_LOCK:
+        entry = _OPEN_ASYNC.get((client_id, job_id))
+    if entry is None:
+        return False
+    jobs, label, end = entry
+    try:
+        taken = bool(jobs.discard(label))
+    except Exception as ex:     # noqa: BLE001  the place is freed when the job ends: only logged
+        log_throttled(logger, logging.WARNING, ('ui_async_give_up',), f'UI queries: give_up {label!r}: {ex!r}')
+        return False
+    if taken:
+        end(False, GIVEN_UP, None)      # the ticket is gone already: the delivery is dropped by the book
+    return taken
+
+
+def run_query(core, origin: str, role: str, name: str, args=None, client: str = '', reveal: bool = False):
     """ the query's answer (plain data, a snapshot frozen). Refused before anything runs (QueryRefused): an unknown
     client (M2), name, role, local_only from 'net', arguments, too many open or too many queries of this client (M3).
     QueryTimeout after JOB_WAIT_S: the job is then dropped, not run later. An error of the query reaches a local
-    caller as it is; a network caller gets JobFailed with a general text, the details go to the local log (S1) """
-    rec, q, args = _check(core, origin, role, name, args, client)
+    caller as it is; a network caller gets JobFailed with a general text, the details go to the local log (S1).
+    reveal (S4 secret_read, net admin): the answer unredacted but for leaks.NEVER_READ, audited; refused by the gate
+    (StepUpRequired, brake) like the other checks. A slow query's job_done then carries secret=True """
+    rec, q, args, gate = _check(core, origin, role, name, args, client, reveal)
     if q.kind == 'snapshot':
         refused = rec.take_rate()
         if refused:
@@ -312,11 +374,11 @@ def run_query(core, origin: str, role: str, name: str, args=None, client: str = 
         snaps = getattr(core, 'ui_snapshots', None)
         if snaps is None:
             raise QueryRefused(f'{name}: the core keeps no snapshots')
-        return snaps.get(name)[1]
+        return _for(origin, snaps.get(name)[1], gate)
     if q.slow:
-        return _run_slow(core, origin, rec, q, args)
+        return _run_slow(core, origin, rec, q, args, gate)
     if threading.current_thread() is getattr(core, 'ui_tasker_thread', None):
-        return _answer(origin, f'{rec.id}:?{name}', lambda: q.call(core, rec.id, args))
+        return _answer(origin, f'{rec.id}:?{name}', lambda: q.call(core, rec.id, args), gate)
     jobs = getattr(core, 'ui_jobs', None)
     if jobs is None:
         raise QueryRefused(f'{name}: the core takes no queries (no job runner)')
@@ -338,7 +400,7 @@ def run_query(core, origin: str, role: str, name: str, args=None, client: str = 
         try:
             if box['expired']:          # the caller gave up: do not run it any more (M3)
                 return
-            box['value'] = _answer(origin, f'{rec.id}:?{name}', lambda: q.call(core, rec.id, args))
+            box['value'] = _answer(origin, f'{rec.id}:?{name}', lambda: q.call(core, rec.id, args), gate)
         except Exception as ex:         # handed to the caller, not logged as a failed job
             box['error'] = ex
         finally:
@@ -364,7 +426,7 @@ def run_query(core, origin: str, role: str, name: str, args=None, client: str = 
     return box['value']
 
 
-def _run_slow(core, origin, rec, q, args) -> int:
+def _run_slow(core, origin, rec, q, args, gate=None) -> int:
     """ queues a slow query on the worker thread; its job id. The answer goes out as job_done.result """
     jobs = getattr(core, 'ui_jobs', None)
     if jobs is None:
@@ -376,13 +438,14 @@ def _run_slow(core, origin, rec, q, args) -> int:
 
     def job():
         try:
-            value = _sized(q.name, _answer(origin, name, lambda: q.call(core, rec.id, args)))
+            value = _sized(q.name, _answer(origin, name, lambda: q.call(core, rec.id, args), gate))
             if origin != 'local':
                 _still_allowed(core, rec, q)    # SECURITY>CORE-49: the rights at the result, not only at the start
             return value
         finally:
             rec.query_done()
     job.on_drop = rec.query_done        # dropped at shutdown, never run: free the open count (Security-261 S2)
+    job.secret = gate is not None       # job_done carries secret=True (S4)
     job_id = jobs.submit(name, job, slow=True, tag=rec.id, lane=origin, with_result=True)
     if not job_id:
         rec.query_done()
@@ -395,8 +458,17 @@ def _still_allowed(core, rec, q):
     end its record) and its role must still cover the name - else no result goes out """
     from core.ui_port.clients import registry
     cur = registry(core).get(rec.id)
-    if cur is not rec or role_rank(cur.role) < role_rank(q.role) or (q.local_only and rec.origin != 'local'):
+    if cur is not rec or role_rank(cur.role) < role_rank(q.role) or _net_refused(q, rec.origin, cur.role):
         raise JobFailed('no longer allowed')
+
+
+def _net_refused(q, origin, role) -> bool:
+    """ local_only for this origin and role (S4 net_admin: open for a network admin but for the core's table;
+    the argument rules ran at the start) """
+    if not q.local_only or origin == 'local':
+        return False
+    from core.ui_port import net_admin
+    return bool(net_admin.refusal(q, origin, role, probe=True))
 
 
 def _sized(name, value):
@@ -408,12 +480,22 @@ def _sized(name, value):
     return value
 
 
-def _answer(origin, label, fnc):
-    """ plain copy of the answer; for 'net' a general error text (S1) """
+def _for(origin, value, gate=None):
+    """ 421: what a network client gets - secret and address values redacted (leaks.redact_result); local as it is.
+    gate (S4 secret_read): unredacted but for leaks.NEVER_READ, with its audit line """
+    if origin == 'local':
+        return value
+    return gate.out(plain(value)) if gate is not None else leaks.redact_result(value)
+
+
+def _answer(origin, label, fnc, gate=None):
+    """ plain copy of the answer; for 'net' redacted (421; a granted reveal: gate.out) and a general error text
+    (S1) """
     if origin == 'local':
         return plain(fnc())
     try:
-        return plain(fnc())
+        value = plain(fnc())
+        return gate.out(value) if gate is not None else leaks.redact_result(value)
     except JobFailed:
         raise
     except Exception as ex:

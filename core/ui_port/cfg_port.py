@@ -22,6 +22,12 @@ ignore the one sent - the block list changes only through rights.block_list_set 
 that sent its old copy with another glb key would else free a call blocked just before (R62b, KOORDINATION>
 CONFIG-104 SOLL, RECHTE>KOORDINATION-81). Other ways (file import over cfg_transfer, console) are unchanged.
 
+From the net (N172, before cfg.* opens there; KOORDINATION>CORE-135): a remote cfg.get gives '***' (leaks.REDACTED)
+for secrets and addresses. cfg.set / cfg.set_many with origin net take that mark as "unchanged": the core's value at
+the same place (dict by key; in a list a dict by its identity - ID_KEYS -, anything else by position at the same
+length; SECURITY>CORE-68). A mark that has no place: refused
+(RedactedLeft), nothing written. Local clients are unchanged.
+
 cfg.get and cfg.set need the role admin for now: an area may hold passwords (web listeners, links). A finer split
 per area is for S3 (DEV-Security).
 
@@ -36,6 +42,7 @@ from cfg.logger_config import logger
 from core.ui_port.commands import command
 from core.ui_port.jobs import JobFailed
 from core.ui_port.queries import query
+from core.ui_port import leaks as _leaks
 
 
 CORE_FIELDS = {'glb_rights': ('block_list',)}     # area -> keys that cfg.set never takes from the caller
@@ -52,8 +59,85 @@ def _lock(cfg):
     return lock if lock is not None else contextlib.nullcontext()
 
 
+REDACTED = getattr(_leaks, 'REDACTED', '***')     # the mark leaks.redact puts for a secret / address (DEV-Web)
+
+
+class RedactedLeft(ValueError):
+    """ a redact mark from the net that has no value of the core at its place: refused, never written """
+
+
+ID_KEYS = ('call', 'name', 'id', 'port_id', 'peer', 'key')    # the identity of a dict in a list (SECURITY>CORE-68)
+
+
+def _keep_redacted(new, current, path=''):
+    """ KOORDINATION>CORE-135: a value from the net may carry the mark REDACTED where cfg.get gave the client
+        '***' (a secret, an address). The mark means: unchanged - the core's value at the same place. A dict by
+        key. In a list (SECURITY>CORE-68 SOLL 1): a dict element by its identity (_list_item: the first of ID_KEYS
+        it has, the same in the stored element) - the client may reorder, delete and append; other elements by
+        position and only at the same length (a reorder there only swaps values within one list, it gives
+        nothing away). A mark without a value of the core at its place: RedactedLeft, nothing is written """
+    if isinstance(new, str) and new == REDACTED:
+        if current is _NONE:
+            raise RedactedLeft(f"'{REDACTED}' at {path or 'the area'} has no stored value: send the real value")
+        return copy.deepcopy(current)
+    if isinstance(new, dict):
+        cur = current if isinstance(current, dict) else {}
+        return {k: _keep_redacted(v, cur.get(k, _NONE), f'{path}.{k}' if path else str(k)) for k, v in new.items()}
+    if isinstance(new, (list, tuple)):
+        stored = current if isinstance(current, (list, tuple)) else None
+        idents = [_identity(v) for v in new]
+        twice = {ident for ident in idents if ident is not None and idents.count(ident) > 1}
+        out = [_keep_redacted(v, _NONE if idents[i] in twice else _list_item(v, i, stored, len(new)), f'{path}[{i}]')
+               for i, v in enumerate(new)]     # an identity twice in the new list: its marks have no place
+        return out if isinstance(new, list) else tuple(out)
+    return new
+
+
+def _identity(item):
+    """ (key, value) of the first ID_KEYS field of a dict with a plain value, None without one """
+    if not isinstance(item, dict):
+        return None
+    for key in ID_KEYS:
+        value = item.get(key)
+        if isinstance(value, (str, int)) and not isinstance(value, bool) and value != '' and value != REDACTED:
+            return key, value
+    return None
+
+
+def _list_item(new_item, i, stored, new_len):
+    """ the stored counterpart of a list element: a dict by its identity (exactly one stored dict with the same
+    value of the same ID_KEYS field; none, several or no identity: _NONE - a mark in it is refused); anything
+    else by position at the same length """
+    if stored is None:
+        return _NONE
+    if isinstance(new_item, dict):
+        ident = _identity(new_item)
+        if ident is None:
+            return _NONE
+        found = [old for old in stored if _identity(old) == ident]
+        return found[0] if len(found) == 1 else _NONE
+    return stored[i] if len(stored) == new_len else _NONE
+
+
+_NONE = object()
+
+
+def _from_net(cfg, area, value):
+    """ cfg.set / cfg.set_many from the net: the redact marks become the core's values (under _lock(cfg)) """
+    from core.ui_port.commands import current_origin
+    if current_origin() != 'net':
+        return value
+    try:
+        current = cfg.get_area(area)[1]
+    except ValueError:
+        return value                    # unknown area: set_area refuses it with its own reason
+    return _keep_redacted(value, current)
+
+
 def _with_core_fields(cfg, area, value):
-    """ value with the CORE_FIELDS of area as the core has them now (call it under _lock(cfg)) """
+    """ value with the CORE_FIELDS of area as the core has them now (call it under _lock(cfg)); from the net
+    the redact marks first (_from_net) """
+    value = _from_net(cfg, area, value)
     keys = CORE_FIELDS.get(area)
     if not keys or not isinstance(value, dict):
         return value                    # not a dict: set_area refuses it with its own reason
@@ -91,7 +175,8 @@ def attach(events, cfg=None):
     return detach
 
 
-@query('cfg.get', role='admin', args={'area': str})
+@query('cfg.get', role='admin', args={'area': str},
+       secret_result=True)       # 421: the passwords of the area - not to the network (until secret_read)
 def _cfg_get(core, area):
     """ one area of the main config: {'area', 'version', 'value'} (deep copy). The GUI's own areas (Art H,
     cfg_mirror.GUI_AREAS) never cross the facade: they live on the GUI's computer """
@@ -211,7 +296,10 @@ def _cfg_set_many(core, items):
         cfg.request_save()
         return
     with cfg._cfg_lock:                 # RLock: set_area takes it again; nobody else writes in between
-        items = [dict(item, value=_with_core_fields(cfg, item['area'], item['value'])) for item in items]
+        try:
+            items = [dict(item, value=_with_core_fields(cfg, item['area'], item['value'])) for item in items]
+        except RedactedLeft as ex:
+            raise JobFailed(f'{type(ex).__name__}: {ex}') from None
         stale = []
         old = []
         for item in items:

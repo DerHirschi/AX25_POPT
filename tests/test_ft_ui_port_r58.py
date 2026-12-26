@@ -87,7 +87,7 @@ class TestRegistration(unittest.TestCase):
     def test_network_refused(self):
         for name in NEW_COMMANDS:
             with self.assertRaises(CommandRefused, msg=name):
-                commands.check('net', 'admin', name, {})
+                commands.check('net', 'operator', name, {})
 
 
 class TestRows(unittest.TestCase):

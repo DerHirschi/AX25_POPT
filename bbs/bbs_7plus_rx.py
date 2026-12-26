@@ -3,12 +3,15 @@ Mail attachments, stage 2 (PRIO 88): collect incoming 7PLUS parts, put the file 
 on request. Spec: doc/protokolle/bbs_forward.md section 3.10; coding: doc/protokolle/7plus.md (fnc/sevenplus).
 
 Rules (module head of fnc/sevenplus.py, KOORDINATION>BBS-92):
-* offer() runs in the receive thread and only looks: PN to an own call, not held, size bounded, ' go_7+.' in the
-  text. Everything else (spool, decoding, storing, unpacking) runs in the worker thread of this class;
+* offer() runs in the receive thread and only looks: PN to an own call or a bulletin (R69, receiver = its topic),
+  not held, size bounded, ' go_7+.' in the text. Everything else (spool, decoding, storing, unpacking) runs in the worker thread of this class;
 * the parts wait in a spool on disk (data/bbs/files/.spool/<SENDER>/<key>/), so a restart loses nothing. Limits per
   sender (open files, spool bytes, files a day) and in all; groups expire after KEEP_DAYS;
 * the sender is the From of the mail: anyone writing a mail chooses it, so it is not trusted. The protection comes
   from the global limits (spool bytes, bytes and files on disk, files a day, one repair budget for all senders);
+* bulletin files (R69, SECURITY>KOORDINATION-417) come from the whole network: they have a share of their own -
+  a spool of their own (.spool_bl) and at most BL_SHARE of the folder, of the files a day and of the repairs -
+  so a flood of bulletin files never stops the PN files to this station (they may use everything);
   the limits per sender only keep one honest sender from taking everything (SECURITY>KOORDINATION-253 M1/M2/S1);
 * decoding with a sevenplus.RepairBudget per sender AND the one global budget, only when every part number is
   there, at most DECODE_TRIES times per file (a damaged set is not decoded again with every copy, S3);
@@ -44,6 +47,7 @@ DECODE_TRIES = 8                    # decodes of one file while it is not comple
 BUDGET_SENDERS = 1000               # senders with an own repair budget; the oldest is dropped, never all
 KEEP_DAYS = 14
 QUEUE_MAX = 200
+BL_TOPIC_MAX = 12                   # the topic of a bulletin as receiver (index, spool meta)
 INDEX_MAX = 500                     # also the most files kept on disk (unpacked entries count): the index never
                                     # forgets a stored file (M1)
 # ZIP (stage 2 option)
@@ -52,6 +56,12 @@ UNZIP_TOTAL = 8 * 1024 * 1024
 UNZIP_RATIO = 100                   # unpacked bytes per packed byte, per entry and in all
 
 SPOOL_DIR = '.spool'
+SPOOL_BL_DIR = '.spool_bl'          # parts of bulletins (R69): a spool of their own
+# R69 SECURITY>KOORDINATION-417: the share of bulletin files - every PN limit stays as it is for all files together
+BL_MAX_SPOOL = MAX_SPOOL // 2
+BL_MAX_STORED = MAX_STORED // 2
+BL_INDEX_MAX = INDEX_MAX // 2       # files (unpacked entries count)
+BL_FILES_PER_DAY = FILES_PER_DAY // 2
 INDEX_FILE = '.files.json'
 _HEAD = re.compile(rb' go_7\+\. (\d{3}) of (\d{3}) (\S{1,12}) +(\d{7}) ')
 _SENDER = re.compile(r'[^A-Z0-9]')
@@ -202,6 +212,7 @@ class SevenPlusInbox:
     def __init__(self, root: str, own_calls, unzip_on=lambda: False, clock=time.time, worker=True, on_change=None):
         self._root = os.path.abspath(root)
         self._spool = os.path.join(self._root, SPOOL_DIR)
+        self._spool_bl = os.path.join(self._root, SPOOL_BL_DIR)
         self._own_calls = own_calls
         self._unzip_on = unzip_on
         self._clock = clock
@@ -212,6 +223,7 @@ class SevenPlusInbox:
         self._stop = threading.Event()
         self._budgets = collections.OrderedDict()
         self._shared_budget = sevenplus.RepairBudget(clock=time.monotonic)
+        self._shared_budget_bl = sevenplus.RepairBudget(clock=time.monotonic)    # bulletins: their own (R69)
         self._dropped = 0
         self._worker_on = worker
         self._thread = None
@@ -222,7 +234,8 @@ class SevenPlusInbox:
     def offer(self, msg: dict) -> bool:
         """ a stored incoming mail; True when it was taken for the worker. Cheap, never raises. """
         try:
-            if str(msg.get('message_type', '')).upper() != 'P' or msg.get('hold') or msg.get('flag') == 'H':
+            typ = str(msg.get('message_type', '')).upper()
+            if typ not in ('P', 'B') or msg.get('hold') or msg.get('flag') == 'H':
                 return False
             body = msg.get('msg', b'')
             if isinstance(body, str):
@@ -231,10 +244,17 @@ class SevenPlusInbox:
                     or b' go_7+.' not in body:
                 return False
             receiver = str(msg.get('receiver', '')).upper().split('-')[0]
-            calls = {str(c).upper().split('-')[0] for c in (self._own_calls() or ())}
-            if receiver not in calls:
-                return False
-            item = dict(bid=str(msg.get('bid_mid') or msg.get('bid') or ''), receiver=receiver,
+            if typ == 'B':
+                # KOORDINATION>BBS-159 (R69): parts of a bulletin, the receiver is its topic; the limits per sender
+                # and the global ones hold as for a PN (doc/protokolle/bbs_forward.md 3.10)
+                receiver = receiver.strip()[:BL_TOPIC_MAX]
+                if not receiver:
+                    return False
+            else:
+                calls = {str(c).upper().split('-')[0] for c in (self._own_calls() or ())}
+                if receiver not in calls:
+                    return False
+            item = dict(bid=str(msg.get('bid_mid') or msg.get('bid') or ''), receiver=receiver, bl=typ == 'B',
                         sender=str(msg.get('sender', '')).upper(), body=bytes(body))
             with self._lock:
                 if len(self._queue) >= QUEUE_MAX:
@@ -298,16 +318,17 @@ class SevenPlusInbox:
         """ the folder of the received files (absolute) """
         return self._root
 
-    def _budget(self, sender: str):
-        """ the sender's budget joined with the global one. The table is never emptied: the sender used longest
-            ago is dropped, and a new sender's own budget does not help while the global one is spent (M2) """
+    def _budget(self, sender: str, bl: bool = False):
+        """ the sender's budget joined with the global one (bulletins: the global one of bulletins). The table is
+            never emptied: the sender used longest ago is dropped, and a new sender's own budget does not help while
+            the global one is spent (M2) """
         own = self._budgets.get(sender)
         if own is None:
             while len(self._budgets) >= BUDGET_SENDERS:
                 self._budgets.popitem(last=False)
             own = self._budgets[sender] = sevenplus.RepairBudget()
         self._budgets.move_to_end(sender)
-        return _TwoBudgets(own, self._shared_budget)
+        return _TwoBudgets(own, self._shared_budget_bl if bl else self._shared_budget)
 
     def _take(self, item: dict):
         sender = _sender_dir(item['sender'])
@@ -340,7 +361,9 @@ class SevenPlusInbox:
         """ (folder, meta) of this file of this sender, created within the limits; None: over a limit """
         name83, size, total = key
         digest = hashlib.sha1(f'{name83}|{size}|{total}'.encode()).hexdigest()[:16]
-        sender_path = os.path.join(self._spool, sender)
+        bl = bool(item.get('bl'))
+        spool = self._spool_bl if bl else self._spool
+        sender_path = os.path.join(spool, sender)
         path = os.path.join(sender_path, digest)
         meta = _read_json(os.path.join(path, 'meta.json'), None)
         if meta is None:
@@ -349,10 +372,12 @@ class SevenPlusInbox:
                 BBS_LOG.warning(f'BBS 7plus RX> {sender}: {open_groups} files open, {name83} not collected')
                 return None
             meta = dict(name83=name83, size=size, total=total, parts=[], bids=[], sender=item['sender'],
-                        receiver=item['receiver'], first=self._clock(), noted=False)
+                        receiver=item['receiver'], first=self._clock(), noted=False, bl=bl)
         body = len(item['body'])
+        spools = sum(_dir_bytes(d) for d in (self._spool, self._spool_bl) if os.path.isdir(d))
         if (os.path.isdir(sender_path) and _dir_bytes(sender_path) + body > MAX_SPOOL_PER_SENDER) or \
-                (os.path.isdir(self._spool) and _dir_bytes(self._spool) + body > MAX_SPOOL):
+                spools + body > MAX_SPOOL or \
+                (bl and os.path.isdir(spool) and _dir_bytes(spool) + body > BL_MAX_SPOOL):
             BBS_LOG.warning(f'BBS 7plus RX> spool full for {sender}, part of {name83} not collected')
             return None
         os.makedirs(path, exist_ok=True)
@@ -371,7 +396,7 @@ class SevenPlusInbox:
                     texts.append(fh.read())
         sender = _sender_dir(meta['sender'])
         results = sevenplus.decode_mails(texts, max_size=MAX_RX_FILE, max_parts=meta['total'], max_files=8,
-                                         budget=self._budget(sender))
+                                         budget=self._budget(sender, bool(meta.get('bl'))))
         for res in results:
             if res.name83.upper() != meta['name83'] or res.size != meta['size']:
                 continue
@@ -407,7 +432,19 @@ class SevenPlusInbox:
                             f'({files} files, {used} bytes; at most {INDEX_MAX} files, '
                             f'{MAX_STORED // (1024 * 1024)} MiB): not stored')
             return
+        bl = bool(meta.get('bl'))
+        if bl:
+            bl_files, bl_used = self._bl_usage(index)
+            if bl_used + res.size > BL_MAX_STORED or bl_files + 1 > BL_INDEX_MAX:
+                BBS_LOG.warning(f'BBS 7plus RX> {res.name} from {sender} complete, but the share of bulletin files '
+                                f'is full ({bl_files} files, {bl_used} bytes; at most {BL_INDEX_MAX} files, '
+                                f'{BL_MAX_STORED // (1024 * 1024)} MiB): not stored')
+                return
         today = [e for e in index if now - e.get('time', 0) < 86400]
+        if bl and sum(1 for e in today if e.get('bl')) >= BL_FILES_PER_DAY:
+            BBS_LOG.warning(f'BBS 7plus RX> {res.name} from {sender}: {BL_FILES_PER_DAY} bulletin files today, '
+                            f'not stored')
+            return
         if len(today) >= FILES_PER_DAY:
             BBS_LOG.warning(f'BBS 7plus RX> {res.name} from {sender}: {FILES_PER_DAY} files today from all '
                             f'senders, not stored')
@@ -421,13 +458,19 @@ class SevenPlusInbox:
             BBS_LOG.error(f'BBS 7plus RX> {res.name} from {sender}: cannot store')
             return
         entry = dict(name=stored, bytes=res.size, sender=meta['sender'], receiver=meta['receiver'],
-                     bids=[b for b in meta['bids'] if b], time=now, repaired=res.repaired, unpacked=[], unzip='')
+                     bids=[b for b in meta['bids'] if b], time=now, repaired=res.repaired, unpacked=[], unzip='',
+                     bl=bl)
         if stored.lower().endswith('.zip') and self._unzip_on():
             folder = os.path.join(self._root, os.path.splitext(stored)[0] + '_zip')
             if os.path.lexists(folder):
                 folder = os.path.join(self._root, stored.replace('.', '_') + f'_{int(now)}')
             files, used = disk_usage(self._root)
-            result, detail = unzip(res.data, folder, room_bytes=MAX_STORED - used, room_files=INDEX_MAX - files)
+            room_bytes, room_files = MAX_STORED - used, INDEX_MAX - files
+            if bl:
+                bl_files, bl_used = self._bl_usage(index, extra=stored)
+                room_bytes = min(room_bytes, BL_MAX_STORED - bl_used)
+                room_files = min(room_files, BL_INDEX_MAX - bl_files)
+            result, detail = unzip(res.data, folder, room_bytes=room_bytes, room_files=room_files)
             entry['unzip'] = result if result == UNZIP_OK else f'{result}: {detail}'
             if result == UNZIP_OK:
                 entry['unpacked'] = [os.path.join(os.path.basename(folder), n) for n in detail]
@@ -441,14 +484,37 @@ class SevenPlusInbox:
         BBS_LOG.info(f"BBS 7plus RX> {stored} ({res.size} bytes) from {meta['sender']} for {meta['receiver']} "
                      f"stored{' and unpacked' if entry['unpacked'] else ''}")
 
+    def _bl_usage(self, index, extra: str = '') -> tuple:
+        """ (files, bytes) of the bulletin files still on disk (index entries with bl; unpacked entries count; a
+            file the sysop removed no longer counts). extra: a file just stored, not yet in the index """
+        names = [extra] if extra else []
+        for entry in index:
+            if entry.get('bl'):
+                names += [entry.get('name')] + list(entry.get('unpacked') or ())
+        files = size = 0
+        for name in names:
+            if not isinstance(name, str) or not name:
+                continue
+            try:
+                info = os.lstat(os.path.join(self._root, name))
+            except OSError:
+                continue            # removed by the sysop
+            files += 1
+            size += info.st_size
+        return files, size
+
+    def _spool_groups(self):
+        """ (sender, folder of the sender) of both spools, PN first """
+        for spool in (self._spool, self._spool_bl):
+            if os.path.isdir(spool):
+                for sender in sorted(os.listdir(spool)):
+                    yield sender, os.path.join(spool, sender)
+
     def expire(self) -> int:
         """ remove groups older than KEEP_DAYS; -> groups removed """
         removed = 0
-        if not os.path.isdir(self._spool):
-            return 0
         limit = self._clock() - KEEP_DAYS * 86400
-        for sender in os.listdir(self._spool):
-            sender_path = os.path.join(self._spool, sender)
+        for sender, sender_path in list(self._spool_groups()):
             for digest in list(os.listdir(sender_path)) if os.path.isdir(sender_path) else ():
                 path = os.path.join(sender_path, digest)
                 meta = _read_json(os.path.join(path, 'meta.json'), {})
@@ -473,15 +539,19 @@ class SevenPlusInbox:
             return [dict(e) for e in self._load_index()]
 
     def pending(self) -> list:
-        """ the files being collected: sender, name83, size, total, parts found, first time """
+        """ the files being collected: sender, name83, size, total, parts found, first time; missing (the part
+            numbers not found yet) and expires (epoch: first + KEEP_DAYS, then expire() drops it) """
         out = []
-        if not os.path.isdir(self._spool):
-            return out
-        for sender in sorted(os.listdir(self._spool)):
-            sender_path = os.path.join(self._spool, sender)
+        for _sender, sender_path in self._spool_groups():
             for digest in sorted(os.listdir(sender_path)) if os.path.isdir(sender_path) else ():
                 meta = _read_json(os.path.join(sender_path, digest, 'meta.json'), None)
                 if meta:
-                    out.append({k: meta.get(k) for k in ('sender', 'receiver', 'name83', 'size', 'total', 'parts',
-                                                         'first')})
+                    row = {k: meta.get(k) for k in ('sender', 'receiver', 'name83', 'size', 'total', 'parts', 'first')}
+                    try:
+                        row['missing'] = sorted(set(range(1, int(meta.get('total') or 0) + 1))
+                                                - set(meta.get('parts') or ()))
+                        row['expires'] = float(meta.get('first') or 0) + KEEP_DAYS * 86400
+                    except (TypeError, ValueError):     # a damaged meta file: shown without them
+                        row['missing'], row['expires'] = [], None
+                    out.append(row)
         return out

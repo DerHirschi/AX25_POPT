@@ -2,7 +2,7 @@
 
 Spec: doc/protokolle/bbs_forward.md 3.9. Checks: the parts decode back to the file, subject scheme and limits,
 nothing stored on a bad request, part 1 checks the route (flag DL, nothing else), a later failure reports the parts
-that went, bulletins refused in stage 1, strings in all languages. ZIP before coding (KOORDINATION>BBS-92): only
+that went, other types than P/B refused (bulletins: R69), strings in all languages. ZIP before coding (KOORDINATION>BBS-92): only
 when smaller, never for packed formats, several files in one ZIP with plain names, encrypted ZIPs refused.
 """
 import io
@@ -185,9 +185,9 @@ class TestQueue(unittest.TestCase):
         self.assertEqual(bbs.new_msg.call_count, 2)
         bbs.get_db.return_value.bbs_set_out_flag_by_MID.assert_called_once_with(101, 'DL')
 
-    def test_bulletin_refused(self):
-        bbs = fake_bbs()
-        key, mids = attach.queue(bbs, dict(self.BASE, message_type='B'), attach.plan(b'abc', 'a.bin'))
+    def test_other_type_refused(self):
+        bbs = fake_bbs()             # R69: P and B go (tests/test_bbs_attach_bulletin_r69.py), NTS 'T' not
+        key, mids = attach.queue(bbs, dict(self.BASE, message_type='T'), attach.plan(b'abc', 'a.bin'))
         self.assertEqual((key, mids), (attach.BULLETIN, []))
         bbs.new_msg.assert_not_called()
 
@@ -205,7 +205,7 @@ class TestFacade(unittest.TestCase):
 
     def test_bad_requests_store_nothing(self):
         for row, want in ((dict(ROW, from_call='MD9OTH', name='a', data=b'x'), attach.FAILED),
-                          (dict(ROW, typ='B', name='a', data=b'x'), attach.BULLETIN),
+                          (dict(ROW, typ='T', name='a', data=b'x'), attach.FAILED),     # unknown type
                           (dict(ROW, name='a', data='text'), attach.NO_FILE),
                           (dict(ROW, name='a', data=b''), attach.EMPTY),
                           (dict(ROW, path='/nonexistent/x.bin'), attach.NO_FILE)):

@@ -29,7 +29,8 @@ from tests.test_ui_port_s2_facade import SAMPLE_ARGS, Conn, core_only, Rec, fake
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 # S6: what a network client may send / read. A new entry is a decision with DEV-Security.
-NET_COMMANDS = {'alarm.reset', 'chan.bell_ack', 'chan.set_rnr'}
+NET_COMMANDS = {'alarm.reset', 'chan.bell_ack', 'chan.set_rnr',
+                'gui.own_password_set'}     # S4: the login's own password with the old one (RECHTE>CORE-9 D)
 NET_QUERIES = {'channels', 'ports', 'channel',
                'onewire.available', 'onewire.sensors'}     # SECURITY>CONFIG-36: read only, operator
 
@@ -70,7 +71,8 @@ class TestM1EventsPerRole(Base):
                                  ('save_all', {}), ('made_up', {})):
                 ev.publish(kind, **fields)
         self.assertEqual([k for k, _ in viewer.got], ['alarm'])
-        self.assertEqual([k for k, _ in admin.got], ['alarm', 'sysmsg', 'prp', 'cfg_changed'])
+        # save_all: also to a network admin (S4 core_only, SECURITY>CORE-70 M5)
+        self.assertEqual([k for k, _ in admin.got], ['alarm', 'sysmsg', 'prp', 'cfg_changed', 'save_all'])
         self.assertEqual([k for k, _ in tk.got], ['alarm', 'sysmsg', 'prp', 'cfg_changed', 'save_all', 'made_up'])
 
     def test_kinds_filter_cannot_widen(self):
@@ -171,7 +173,9 @@ class TestM4Origin(Base):
         self.assertNotIn('origin', NetSession.__init__.__code__.co_varnames)
         net = NetSession(self.core, 'admin')
         with self.assertRaises(CommandRefused):
-            net.call('cfg.save')                                    # local_only, also for an admin from the net
+            net.call('station.dump', call='MD1ABC')     # REMOTE_SYSTEM: also for an admin from the net (S4, switch off)
+        with self.assertRaises(CommandRefused):
+            NetSession(self.core, 'operator').call('dx.start')    # local_only for an operator from the net
         with self.assertRaises(ValueError):
             NetSession(self.core, 'root')
 
@@ -471,7 +475,7 @@ class TestR54LocalOrigin(Base):
     def test_save_all_only_to_local(self):
         loc_got, net_got = Rec(), Rec()
         LocalClient(self.core, role='viewer').subscribe(loc_got)
-        NetSession(self.core, 'admin').subscribe(net_got)
+        NetSession(self.core, 'operator').subscribe(net_got)      # a network admin gets it (S4 core_only, M5)
         self.core.ui_events.publish('save_all')
         self.assertEqual([k for k, _ in loc_got.got], ['save_all'])
         self.assertEqual(net_got.got, [])
@@ -483,9 +487,9 @@ class TestR54LocalOrigin(Base):
         net.subscribe(got)
         sub = self.core.ui_events.subscribers()[-1]
         self.assertEqual(sub.origin, 'net')
-        self.assertFalse(roles.may_receive('admin', 'save_all', 'net'))
+        self.assertFalse(roles.may_receive('operator', 'save_all', 'net'))
         self.assertTrue(roles.may_receive('viewer', 'save_all', 'local'))
-        self.assertFalse(roles.may_receive('admin', 'save_all'))             # default: net
+        self.assertFalse(roles.may_receive('operator', 'save_all'))          # default: net
 
     def test_address_keys_found_and_redacted(self):
         found = leaks.find_secrets({'axip_addr': 'x', 'host': 'y', 'telnet_port': 1, 'ip': 'z', 'call': 'MD1XYZ',

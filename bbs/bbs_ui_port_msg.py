@@ -2,7 +2,8 @@
 S2 facade of the BBS (core/ui_port/REGISTRIEREN.md), Fern-GUI S2 order 6: the compose window (new message,
 gui/bbs_gui/guiBBS_newMSG.py).
 
-    bbs.compose_cfg     query     own BBS call, region and the home BBS list of the forward choice
+    bbs.compose_cfg     query     own BBS call, region and the home BBS list of the forward choice; attach_on and
+                                    attach_types of the button "Attachment" (R69)
     bbs.msg_save        slow query  saves the message (new, or the own draft again) and with send=True queues it
                                     for the forward; the answer is job_done.result (KOORDINATION>BBS-114, R55)
     bbs.template_save   slow query  saves the window's fields as template (BbsCenterWrite.save_template); the
@@ -86,13 +87,17 @@ def _encoding(name: str) -> str:
 
 @query('bbs.compose_cfg', role='operator', local_only=True)
 def _compose_cfg(core):
-    """ {user, regio, home_bbs [..]}: the own BBS call and region (the sender address) and the home BBS of the
-        forward choice; empty when the BBS is off """
+    """ {user, regio, home_bbs [..], attach_on, attach_types}: the own BBS call and region (the sender address),
+        the home BBS of the forward choice; attach_on: files can be sent (bbs.attach_send), attach_types ['P'],
+        ['P', 'B'] when the sysop allows bulletin files (attach_bl_day_max > 0). Empty / off when the BBS is off """
     get_bbs = getattr(core, 'get_bbs', None)
     bbs = get_bbs() if callable(get_bbs) else None
     cfg = (bbs.get_pms_cfg() or {}) if bbs is not None else {}
+    from bbs.bbs_attach import bl_limit
+    types = (['P', 'B'] if bl_limit(cfg, 'attach_bl_day_max') > 0 else ['P']) if bbs is not None else []
     return {'user': str(cfg.get('user') or ''), 'regio': str(cfg.get('regio') or ''),
-            'home_bbs': [str(h) for h in (cfg.get('home_bbs') or [])][:HOME_BBS_MAX]}
+            'home_bbs': [str(h) for h in (cfg.get('home_bbs') or [])][:HOME_BBS_MAX],
+            'attach_on': bbs is not None, 'attach_types': types}
 
 
 @query('bbs.footer_preview', role='operator', local_only=True, args={'typ': (str, 'P'), 'encoding': (str, 'UTF-8')})

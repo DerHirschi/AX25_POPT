@@ -1,0 +1,22 @@
+# PoPT help (attachments, cz) - lines <= 79 chars, see data/help/README.txt
+@short Odesílání a příjem souborů jako 7PLUS maily
+Odeslání: v okně "Nová PR-Mail" tlačítko "Příloha ...". Až 32 souborů z
+počítače PoPT; více souborů jde jako jeden ZIP. Řádek pod předmětem ukazuje
+jména, velikost a přibližný počet částí (jeden mail na část, asi 9,8 kB textu).
+"Odeslat" pošle nejdřív text, pak části; předmět stojí před každou částí. Kopie
+CC jde bez souborů. Je-li příloha odmítnuta, okno zůstane otevřené a "Odeslat"
+pošle už jen přílohu. Koncepty a šablony soubory neukládají. Meze: nejvýše 512
+KB a 255 částí na jedno odeslání. Bulletiny se soubory jen pokud je sysop
+povolí v nastavení BBS (vlastní mez velikosti a denní mez). Při 1200 Bd trvá
+velký soubor hodiny. Příjem: menu PMS/BBS "Přijaté soubory" nebo "Soubory ..."
+v centru zpráv. Nahoře hotové soubory (u ZIP rozbalená jména pod ním), dole
+neúplné s chybějícími částmi a lhůtou. "Uložit jako ..." zkopíruje soubor kam
+chcete, "Zobrazit složku" otevře složku. Žádné "Otevřít": přijaté soubory
+pocházejí od cizích stanic a mohou to být programy. PoPT je nikdy nespouští;
+před otevřením je zkontrolujte sami. Přes síť (vzdálené GUI) přílohy nefungují:
+soubory leží na počítači PoPT.
+@sysop
+Sysop: nastavení BBS, karta "Soubory (7PLUS)". "Povolit bulletiny se soubory"
+je z výroby vypnuto; k tomu velikost (KB) a části na zásilku a zásilky na
+odesílatele a den. "Rozbalit soubory ZIP" (z výroby vypnuto) rozbalí přijaté
+soubory ZIP do vlastní složky, s limity velikosti a položek.

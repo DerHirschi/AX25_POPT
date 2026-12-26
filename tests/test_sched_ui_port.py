@@ -131,7 +131,7 @@ class TestNext(unittest.TestCase):
         with self.assertRaises(QueryRefused):
             LocalClient(core, role='viewer').query('sched.next')
         with self.assertRaises(QueryRefused):
-            NetSession(core, 'admin').query('sched.next')
+            NetSession(core, 'operator').query('sched.next')
 
 
 
@@ -186,7 +186,7 @@ class TestPauseAll(unittest.TestCase):
     def test_role_and_network(self):
         with self.assertRaises(CommandRefused):
             LocalClient(self.core, role='viewer').call('sched.pause_all', on=True)
-        session = NetSession(self.core, role='admin')
+        session = NetSession(self.core, role='operator')     # a network admin: net_admin.py (S4 core_only)
         self.addCleanup(session.close)
         with self.assertRaises(CommandRefused):
             session.call('sched.pause_all', on=True)

@@ -55,6 +55,10 @@ def _load_areas():
         _mod(name)
 
 
+# a viewer's own account only, no write to the station (S4, RECHTE>CORE-9 D, SECURITY>CORE-70): the own password
+# with the old one; checked in tests/test_ui_port_net_admin_r69.py TestOwnPassword
+VIEWER_OWN = {'gui.own_password_set': 'the login changes its own password with the old one'}
+
 # ============================================================================ 1. wire form (§7, wire.py)
 @unittest.skipUnless(wire is not None, 'core/ui_port/wire.py not here')
 class T01WireForm(unittest.TestCase):
@@ -168,16 +172,21 @@ class T04T20NetChecks(unittest.TestCase):
         """ §5.2 viewer never writes: every registered command refused for a viewer over the net """
         cid = self.client('viewer')
         for name in sorted(commands.COMMANDS):
+            if name in VIEWER_OWN:
+                continue
             with self.subTest(name=name):
                 with self.assertRaises(commands.CommandRefused):
                     commands.dispatch(self.core, 'net', 'viewer', name, {}, client=cid)
                 cmd = commands.COMMANDS[name]
                 if not cmd.local_only:
                     self.assertNotEqual(cmd.role, 'viewer', f'{name}: a command a viewer may run over the net')
+        self.assertEqual(set(VIEWER_OWN) - set(commands.COMMANDS), set())
 
     def test_t20_role_check_comes_before_the_arguments(self):
         """ the refusal for a viewer names the role, not the arguments (nothing about the command is told) """
         for name in sorted(commands.COMMANDS):
+            if name in VIEWER_OWN:
+                continue
             with self.subTest(name=name):
                 try:
                     commands.check('net', 'viewer', name, {'bogus': object()})
@@ -194,9 +203,10 @@ class T04T20NetChecks(unittest.TestCase):
                     queries.run_query(self.core, 'net', 'admin', name, {}, client=cid)
 
     def test_t04_local_only_never_over_the_net(self):
-        """ §8: local_only commands and queries are refused for 'net' even for admin (also over loopback: the
-            origin is fixed 'net'); every name with a LOCAL_ONLY_PREFIXES prefix is local_only """
-        cid = self.client('admin')
+        """ §8: local_only commands and queries are refused for 'net' below admin (also over loopback: the
+            origin is fixed 'net'); every name with a LOCAL_ONLY_PREFIXES prefix is local_only. A network admin:
+            S4 core_only (core/ui_port/net_admin.py, tests/test_ui_port_net_admin_r69.py) """
+        cid = self.client('operator')
         prefixes = tuple(getattr(commands, 'LOCAL_ONLY_PREFIXES', ()))
         self.assertTrue(prefixes)
         seen = 0
@@ -207,8 +217,8 @@ class T04T20NetChecks(unittest.TestCase):
                 seen += 1
                 with self.subTest(command=name):
                     with self.assertRaises(commands.CommandRefused) as cm:
-                        commands.check('net', 'admin', name, {})
-                    self.assertIn('local', str(cm.exception))
+                        commands.check('net', 'operator', name, {})
+                    self.assertRegex(str(cm.exception), 'local|needs role')
         for name, q in sorted(queries.QUERIES.items()):
             if name.startswith(prefixes):
                 self.assertTrue(q.local_only, f'{name}: prefix but not local_only (query)')
@@ -216,8 +226,8 @@ class T04T20NetChecks(unittest.TestCase):
                 seen += 1
                 with self.subTest(query=name):
                     with self.assertRaises(queries.QueryRefused) as cm:
-                        queries.run_query(self.core, 'net', 'admin', name, {}, client=cid)
-                    self.assertIn('local', str(cm.exception))        # refused for local_only, not for anything else
+                        queries.run_query(self.core, 'net', 'operator', name, {}, client=cid)
+                    self.assertRegex(str(cm.exception), 'local|needs role')     # local_only or its role
         self.assertGreater(seen, 0)
 
     def test_t04_role_too_low_for_queries(self):

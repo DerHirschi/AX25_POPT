@@ -12,6 +12,7 @@ from gui.bbs_gui.bbs_MSGcenter_gui.msg_charset import ENC_AUTO, decode_body, out
 from fnc.gui_fnc import get_typed, detect_pressed
 from gui.guiMain import ui_access
 from gui.msgcenter.footer_preview import FooterPreview
+from gui.bbs_gui import attach_compose as ac
 from fnc.os_fnc import is_linux
 from fnc.str_fnc import format_number, zeilenumbruch, zeilenumbruch_lines, get_strTab
 from gui.guiMsgBoxes import open_file_dialog, save_file_dialog, WarningMsg
@@ -134,6 +135,17 @@ class BBS_newMSG(tk.Toplevel):
         self._pms_cfg      = dict(ui_access.core_query(self._owner, 'bbs.compose_cfg') or {})
         self._save_watch   = SaveWatch(self, self._owner)
         self._draft_mid    = 0
+        # PRIO 88 stage 5 (GUI-200/202): files as 7PLUS mails after the text mail (bbs.attach_send)
+        self._attach       = ac.AttachChoice()
+        self._attach_plan  = ac.PlanAsk(self._ask)
+        self._attach_busy  = False      # bbs.attach_send waits for its job_done
+        self._text_sent    = False      # the text mail went: 'Send' sends only what is left (attachment, CC)
+        self._tips         = []
+        # GUI-210 (c): the signature is not in the text; None = the default of sender and type, '' = none
+        self._sig_name     = None
+        self._footer_text  = ''         # the mail footer FooterPreview shows (grey, after the signature)
+        self._sender_opts  = []         # the own stations of the 'From' menu
+        self._sender_boxes = set()      # their base calls that are BBS / box calls of this station
         self.text_size     = int(POPT_CFG.load_guiPARM_main().get('guiMsgC_parm_text_size', self._root_win.text_size))
         self._getTabStr    = lambda str_k: get_strTab(str_k, POPT_CFG.get_guiCFG_language())
         ###################################
@@ -218,12 +230,19 @@ class BBS_newMSG(tk.Toplevel):
 
         if self._reply_msg:
             self._init_data_f_reply()
+        self._take_signature_out()
+        self._recall_signature()
+        if not self._body().strip():
+            self._text.mark_set(tk.INSERT, '1.0')       # GUI-210 (c): the cursor at the top of the empty text
+            self._text.focus_set()
         # PRIO 90 E6: the mail footer the core adds at sending, grey below the text (never in it)
         self._footer = FooterPreview(lambda name, done, **args: ui_access.core_query_then(self._owner, name, done,
                                                                                            **args),
                                      self._show_footer)
         for var in (self._msg_typ_var, self._var_encoding):
             var.trace_add('write', lambda *_a: self._update_footer())
+        for var in (self._msg_typ_var, self._from_call_var):
+            var.trace_add('write', lambda *_a: self._sig_changed())    # the default follows sender and type
         self._text.bind('<<Modified>>', self._on_text_modified)
         self.after_idle(self._update_footer)
         self.bind('<Key>',           self._update_msg_size)
@@ -239,6 +258,7 @@ class BBS_newMSG(tk.Toplevel):
         #####################
         self._init_RClick_menu()
         self._show_sig_name()                   # PRIO 86 M5: the signature the draft came with
+        self._show_preview()                    # GUI-210 (c): the signature grey also without a mail footer
 
     def _init_RClick_menu(self):
         if self._text:
@@ -308,19 +328,77 @@ class BBS_newMSG(tk.Toplevel):
     def _body(self) -> str:
         return self._text.get('1.0', 'end-1c') if self._text else ''
 
-    def _show_sig_name(self):
-        """ the menu head names the signature at the end of the text (none if it is not one of the list) """
-        from gui.msgcenter import signature_model as sm
+    def _sig_cfg(self):
         from gui.msgcenter.center_win import signature_cfg
-        name = sm.name_in_body(signature_cfg(self._root_win), self._body())
+        return signature_cfg(self._root_win)
+
+    def _sig_now(self, cfg=None) -> str:
+        """ the name of the signature the mail goes with: the chosen one, else the default of sender and type """
+        from gui.msgcenter import signature_model as sm
+        if self._sig_name is not None:
+            return self._sig_name
+        typ = 'BL' if self._msg_typ_var.get() == 'B' else 'PN'
+        return sm.used_name(self._sig_cfg() if cfg is None else cfg, self._from_call_var.get(), typ)
+
+    def _sig_text(self) -> str:
+        from gui.msgcenter import signature_model as sm
+        cfg = self._sig_cfg()
+        name = self._sig_now(cfg)
+        return sm.text_of(cfg, name).strip('\n') if name else ''
+
+    def _take_signature_out(self):
+        """ GUI-210 (c): a text opened with one of the signatures at its end (a draft of before, a template) gives
+        it up - it is the chosen signature now and shown grey, never twice """
+        from gui.msgcenter import compose_model as cm
+        from gui.msgcenter import signature_model as sm
+        if not self._text:
+            return
+        body = self._body()
+        name = sm.name_in_body(self._sig_cfg(), body)
+        if not name:
+            return
+        self._sig_name = name
+        self._text.delete('1.0', tk.END)
+        self._text.insert('1.0', cm.insert_signature(body, ''))
+
+    def _recall_signature(self):
+        """ GUI-210 (c): the signature chosen when this draft / template was saved (saved without it) """
+        from gui.msgcenter import compose_model as cm
+        key = str(self._reply_msg.get('sig_of') or '')
+        memo = ui_access.mirror_of(self._owner).get_guiPARM_main_param_by_key(cm.SIG_MEMO_KEY) or {}
+        if key and isinstance(memo, dict) and isinstance(memo.get(key), str):
+            self._sig_name = memo[key]
+
+    def _remember_signature(self, kind: str, mid, drop: str = ''):
+        """ the signature chosen for this saved draft / template ('D' / 'T' and its mid); drop: an entry that goes
+            (the draft that was sent). Only a choice of the menu is kept - else the default of sender and type """
+        from gui.msgcenter import compose_model as cm
+        key = cm.sig_memo_key(kind, mid)
+        mirror = ui_access.mirror_of(self._owner)
+        parm = dict(mirror.load_guiPARM_main() or {})
+        old = parm.get(cm.SIG_MEMO_KEY) if isinstance(parm.get(cm.SIG_MEMO_KEY), dict) else {}
+        memo = cm.sig_memo_set(old, key, self._sig_name) if key else dict(old)
+        if drop:
+            memo = cm.sig_memo_set(memo, drop, None)
+        if memo == old:
+            return
+        parm[cm.SIG_MEMO_KEY] = memo
+        ui_access.gui_cfg_set(self._owner, 'gui_main_parm', parm)
+
+    def _sig_changed(self):
+        self._show_sig_name()
+        self._show_preview()
+
+    def _show_sig_name(self):
+        """ the menu head names the signature the mail goes with """
+        name = self._sig_now()
         self._sig_var.set(name)
         self._menubar.entryconfigure(self._sig_index, label=self._sig_label(name))
 
     def _fill_sig_menu(self):
         from gui.msgcenter import signature_model as sm
-        from gui.msgcenter.center_win import signature_cfg
-        cfg = signature_cfg(self._root_win)
-        self._sig_var.set(sm.name_in_body(cfg, self._body()))
+        cfg = self._sig_cfg()
+        self._sig_var.set(self._sig_now(cfg))
         menu = self._sig_menu
         menu.delete(0, tk.END)
         for name, shown in [('', self._getTabStr('mc_sig_none'))] + [(n, n) for n in sm.names(cfg)]:
@@ -333,22 +411,25 @@ class BBS_newMSG(tk.Toplevel):
                              command=lambda: manager.open_window('pms_signatures'))
 
     def choose_signature(self, name: str):
-        """ this signature instead of the one at the end of the text ('' = none) """
-        from gui.msgcenter import signature_model as sm
-        from gui.msgcenter.center_win import signature_cfg
-        if not self._text:
-            return
-        body = sm.switch(self._body(), signature_cfg(self._root_win), name)
-        self._text.delete('1.0', tk.END)
-        self._text.insert('1.0', body)
-        self._show_sig_name()
-        self._update_msg_size()
+        """ this signature for the mail ('' = none): only the grey preview changes, never the text (GUI-210 (c)) """
+        self._sig_name = str(name or '')
+        self._sig_changed()
+
+    def _with_signature(self, text: str) -> str:
+        """ the text as it is sent: the signature below '-- ' after it (before the core's mail footer); none for a
+        7PLUS text (the core sends it without its footer, too) """
+        from gui.msgcenter.compose_model import SIG_SEPARATOR
+        from gui.msgcenter.footer_preview import has_7plus
+        sig = self._sig_text()
+        if not sig or has_7plus(text):
+            return text
+        return text.rstrip('\n') + '\n\n' + SIG_SEPARATOR + '\n' + sig + '\n'
 
     def _init_upper_btn_frame(self, root_frame):
-        ttk.Button(root_frame,
-                  text=self._getTabStr('send'),
-                  command=self._btn_send_msg
-                  ).pack(side=tk.LEFT, expand=False)
+        self._send_btn = ttk.Button(root_frame,
+                                    text=self._getTabStr('send'),
+                                    command=self._btn_send_msg)
+        self._send_btn.pack(side=tk.LEFT, expand=False)
         ttk.Button(root_frame,
                   text=self._getTabStr('save_draft'),
                   command=self._btn_save_msg
@@ -358,6 +439,17 @@ class BBS_newMSG(tk.Toplevel):
                    text=self._getTabStr('mc_save_template'),
                    command=self._btn_save_template
                    ).pack(side=tk.LEFT, expand=False)
+        self._attach_btn = ttk.Button(root_frame, text=self._getTabStr('mc_att_btn'), command=self._btn_attach)
+        self._attach_btn.pack(side=tk.LEFT, expand=False, padx=10)
+        off = ac.button_off(self._pms_cfg, self._is_local())
+        if off:
+            self._attach_btn.state(['disabled'])
+        self._add_tip(self._attach_btn, self._getTabStr(off) if off else '')
+        from gui.gui_classes.guiCL_tooltip import HelpButton
+        from gui.msgcenter.attach_model import HELP_TOPIC
+        from gui.msgcenter.signature_win import help_text
+        HelpButton(root_frame, help_text(POPT_CFG.get_guiCFG_language(), HELP_TOPIC),
+                   title=self._getTabStr('mc_att_title')).pack(side=tk.LEFT, expand=False)
         ttk.Button(root_frame,
                   text=self._getTabStr('discard'),
                   command=self._btn_delete_all
@@ -370,10 +462,12 @@ class BBS_newMSG(tk.Toplevel):
         from_frame.pack(side=tk.TOP, expand=True, anchor='w', padx=10, pady=10)
         to_frame.pack(side=tk.TOP,   expand=True, anchor='w', padx=10, pady=5, fill=tk.X)
         subj_frame.pack(side=tk.TOP, expand=True, anchor='w', padx=10, pady=5)
+        self._init_attach_line(root_frame, after=subj_frame)
 
         ttk.Label(from_frame, text=f"{self._getTabStr('from')}: ").pack(side=tk.LEFT, expand=False)
 
         opt, chosen = self._sender_choice()
+        self._sender_opts = list(opt)
         if opt:
             self._from_call_var.set(chosen)
             opt = [chosen] + opt
@@ -426,6 +520,111 @@ class BBS_newMSG(tk.Toplevel):
         ttk.Entry(subj_frame,
                  textvariable=self._subject_var,
                  width=91).pack(side=tk.LEFT, expand=False)
+
+    # ====================================== attachments (PRIO 88 stage 5, GUI-200/202)
+    def _init_attach_line(self, root_frame, after):
+        """ the line below the subject: hidden without a file (the text keeps its room, no window scroll) """
+        self._attach_frame = ttk.Frame(root_frame)
+        self._attach_after = after
+        self._attach_zip   = tk.BooleanVar(self, True)
+        ttk.Label(self._attach_frame, text=self._getTabStr('mc_att_label')).pack(side=tk.LEFT, expand=False)
+        self._attach_lbl = ttk.Label(self._attach_frame, text='', anchor='w', justify='left', width=1)
+        # wraps at its own width: a long reason never widens the window, it takes a second line from the text
+        self._attach_lbl.bind('<Configure>', lambda e: self._attach_lbl.configure(wraplength=max(80, e.width - 4)))
+        self._attach_lbl.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(8, 8))
+        self._attach_tip = self._add_tip(self._attach_lbl, '')
+        ttk.Button(self._attach_frame, text=self._getTabStr('mc_att_remove'), command=self._btn_attach_remove
+                   ).pack(side=tk.RIGHT, expand=False)
+        ttk.Checkbutton(self._attach_frame, text=self._getTabStr('mc_att_zip'), variable=self._attach_zip,
+                        command=self._attach_changed).pack(side=tk.RIGHT, expand=False, padx=(0, 8))
+        self._msg_typ_var.trace_add('write', lambda *_a: self._attach_changed())
+
+    def _add_tip(self, widget, text):
+        from gui.gui_classes.guiCL_tooltip import Tooltip
+        tip = {'text': text}
+        self._tips.append(Tooltip(widget, lambda: tip['text']))
+        return tip
+
+    def _is_local(self) -> bool:
+        client = ui_access.client_of(self._owner)
+        return client is not None and getattr(client, 'origin', 'local') == 'local'
+
+    def _ask(self, query, done, /, **args):
+        from gui.msgcenter.attach_model import _ask
+        return _ask(self._owner, query, done, **args)
+
+    def _btn_attach(self, event=None):
+        from tkinter import filedialog
+        if self._attach_busy or ac.button_off(self._pms_cfg, self._is_local()):
+            return
+        paths = filedialog.askopenfilenames(parent=self, title=self._getTabStr('mc_att_title'))
+        if not paths:
+            return
+        refused = self._attach.add(paths)
+        if refused:
+            messagebox.showwarning(title=self._getTabStr('mc_att_title'), message=self._getTabStr(refused),
+                                   parent=self)
+        self._attach_changed()
+
+    def _btn_attach_remove(self, event=None):
+        if self._attach_busy:
+            return
+        self._attach.clear()
+        self._attach_changed()
+
+    def _attach_changed(self):
+        """ the choice, the type or ZIP changed: ask the plan again """
+        if not self._attach:
+            self._attach_plan.drop()
+        else:
+            self._attach_plan.ask(ac.plan_args(self._attach, self._msg_typ_var.get(), self._attach_zip.get()),
+                                  self._attach_show)
+        self._attach_show()
+
+    def _attach_show(self):
+        if not self.winfo_exists():
+            return
+        state, text, tip = ac.line(self._attach, self._attach_plan.plan, self._msg_typ_var.get(),
+                                   ac.types_of(self._pms_cfg), self._attach_zip.get(), self._getTabStr)
+        if state == ac.EMPTY:
+            self._attach_frame.pack_forget()
+        elif not self._attach_frame.winfo_ismapped():
+            self._attach_frame.pack(side=tk.TOP, fill=tk.X, expand=False, padx=10, pady=(0, 4),
+                                    after=self._attach_after)
+        color = {ac.BAD: 'red', ac.OFF: 'grey'}.get(state, '')
+        self._attach_lbl.configure(text=text, foreground=color)
+        self._attach_tip['text'] = tip
+        # GUI-200: a choice that cannot go keeps 'Send' off (the text alone: remove the files)
+        self._send_btn.state(['disabled' if state in (ac.BAD, ac.OFF) or self._attach_busy else '!disabled'])
+
+    def _send_attach(self):
+        """ bbs.attach_send for the text mail just sent; the window stays open when it is refused """
+        args = ac.send_args(self._msg_data, self._attach, self._attach_zip.get(), self._home_bbs_var.get())
+        self._attach_busy = True
+        self._attach_show()
+        if not ui_access.core_call_then(self._owner, ac.SEND, self._on_attach_sent, **args):
+            self._on_attach_sent(False, ac.FAILED)
+
+    def _on_attach_sent(self, ok, error=''):
+        if not self.winfo_exists():
+            return
+        self._attach_busy = False
+        if ok:
+            self._attach.clear()
+            self._attach_changed()
+            self._after_text()
+            return
+        key, detail = ac.result_key(error)
+        if key == ac.PARTIAL:
+            self._attach.clear()            # parts went: sending all again would double them
+            message = self._getTabStr('mc_att_partial').format(detail or '-')
+        else:
+            reason = self._getTabStr(key)
+            if key == ac.FAILED and detail:
+                reason = f'{reason} ({detail})'     # no bbs_7p_* key: what the core said (no path in it)
+            message = self._getTabStr('mc_att_text_sent').format(reason)
+        self._attach_changed()
+        messagebox.showwarning(title=self._getTabStr('mc_att_title'), message=message, parent=self)
 
     def _init_txt_frame(self, root_frame):
         frame = ttk.Frame(root_frame)
@@ -513,9 +712,7 @@ class BBS_newMSG(tk.Toplevel):
             to_bbs = self._reply_msg['from_bbs']
             if to_bbs:
                 to_add = to_add + '@' + to_bbs
-            user_call = self._pms_cfg.get('user', '')
-            if self._reply_msg['to_call'] == user_call:
-                self._from_call_var.set(self._reply_msg['to_call'])
+            self._preset_sender(self._reply_msg['to_call'])
 
         rep_msg = decode_body(self._reply_msg.get('msg', b''), self._reply_msg.get('enc', ENC_AUTO))
         # subject = 'RE: ' + self._reply_msg['subject']
@@ -533,9 +730,7 @@ class BBS_newMSG(tk.Toplevel):
         to_bbs = self._reply_msg['to_bbs']
         if to_bbs:
             to_add = to_add + '@' + to_bbs
-        user_call = self._pms_cfg.get('user', '')
-        if self._reply_msg['from_call'] == user_call:
-            self._from_call_var.set(self._reply_msg['from_call'])
+        self._preset_sender(self._reply_msg.get('from_call', ''))
         rep_msg = decode_body(self._reply_msg.get('msg', b''), self._reply_msg.get('enc', ENC_AUTO))
         rep_msg = rep_msg.replace('\r', '\n')
         self._msg_typ_var.set(self._reply_msg['typ'])
@@ -549,7 +744,13 @@ class BBS_newMSG(tk.Toplevel):
         """ Cleanup hunt r42 (CLEANUP>BBS-12): a failed save or send is shown and the window stays open; the
         draft is reused on the next click (no new draft per click); a failed CC is shown. Fern-GUI S2 order 6:
         saved and queued by one bbs.msg_save job, the answer comes later (SaveWatch) """
-        if self._save_watch.busy:
+        if self._save_watch.busy or self._attach_busy:
+            return
+        if self._text_sent:                 # the text went before: only the attachment / CC are left
+            if self._attach:
+                self._send_attach()
+            else:
+                self._after_text()
             return
         if not self._save_msg():
             self._show_not_saved()
@@ -557,6 +758,7 @@ class BBS_newMSG(tk.Toplevel):
         if not self._dest_call_check():
             self._save_draft(lambda ok, error, mid: None)       # kept as draft as before; the check said why
             return
+        self._save_msg(with_signature=True)                     # GUI-210 (c): the signature goes with the mail
         self._save_draft(self._on_sent, send=True)
 
     def _on_sent(self, ok, error, mid):
@@ -570,6 +772,14 @@ class BBS_newMSG(tk.Toplevel):
                 self._show_not_saved(error)
             return
         self._remember_sender(self._msg_data.get('sender', ''))
+        self._text_sent = True
+        if self._attach:
+            self._send_attach()             # GUI-205 (2): the files after the text mail, the subject as prefix
+            return
+        self._after_text()
+
+    def _after_text(self):
+        """ the text mail (and its files) went: the CC copy, then the window closes """
         if not self._msg_data.get('cc_add', ''):
             self._close()
             return
@@ -596,11 +806,17 @@ class BBS_newMSG(tk.Toplevel):
 
     def _save_draft(self, on_done, send=False):
         """ bbs.msg_save of self._msg_data: this window's draft again (or the draft it was opened with) """
+        saved_as = self._draft_mid or self._opened_draft_mid()
+
         def done(ok, error, mid):
             if mid:
                 self._draft_mid = mid       # the next click updates this draft, no new one (Cleanup hunt r42)
+            if ok and send and saved_as:    # sent: the entry of the draft it came from goes
+                self._remember_signature('D', 0, drop=f'D{saved_as}')
+            elif ok and mid and not send:
+                self._remember_signature('D', mid)
             on_done(ok, error, mid)
-        mid = self._draft_mid or self._opened_draft_mid()
+        mid = saved_as
         return self._save_watch.msg_save(done, msg=dict(self._msg_data), mid=mid, send=send,
                                          home_bbs=self._home_bbs_var.get() if send else '')
 
@@ -645,6 +861,7 @@ class BBS_newMSG(tk.Toplevel):
                 return
             if ok:
                 self._template_mid = got
+                self._remember_signature('T', got)
                 messagebox.showinfo(title=self._getTabStr('mc_f_templates'),
                                     message=self._getTabStr('mc_template_saved'), parent=self)
             else:
@@ -662,13 +879,29 @@ class BBS_newMSG(tk.Toplevel):
         # self.lift()
 
     def _sender_choice(self) -> tuple:
-        """ R63: (sender calls in menu order, the one chosen) - the remembered sender if it is still an own station,
-            else the first station that is not a BBS call of this station (cfg/pms_compose_cfg.sender_choice) """
+        """ (sender calls in menu order, the one chosen). GUI-210 (b): an own station with a signature of its own
+            (pms_signatures default entry of the call) that is no BBS call first; else the remembered sender if it
+            is still an own station (R63); else the first station that is not a BBS call of this station
+            (cfg/pms_compose_cfg.sender_choice, BBS and box calls at the back) """
+        from gui.msgcenter import signature_model as sm
         mirror = ui_access.mirror_of(self._owner)
         calls = list((mirror.get_stat_CFGs_by_typ(CLI_TYP_SYSOP) or {}).keys())
         boxes = [self._pms_cfg.get('user', '')] + list((mirror.get_stat_CFGs_by_typ(CLI_TYP_BOX) or {}).keys())
+        self._sender_boxes = {compose_cfg.base_call(c) for c in boxes if compose_cfg.base_call(c)}
         last = mirror.get_guiPARM_main_param_by_key(compose_cfg.LAST_FROM_KEY) or ''
-        return compose_cfg.sender_choice(calls, boxes, last)
+        ordered, chosen = compose_cfg.sender_choice(calls, boxes, last)
+        signed = sm.signed_calls(self._sig_cfg(), [c for c in ordered if not self._is_box(c)])
+        return ordered, (signed[0] if signed else chosen)
+
+    def _is_box(self, call: str) -> bool:
+        return compose_cfg.base_call(call) in self._sender_boxes
+
+    def _preset_sender(self, call: str):
+        """ the sender a mail names (draft, template, answered PN) - only an own station that is no BBS call; the
+            window's own choice stays else (GUI-210 (b): the center gave the BBS call of this station) """
+        call = str(call or '').strip().upper()
+        if call and call in self._sender_opts and not self._is_box(call):
+            self._from_call_var.set(call)
 
     def _remember_sender(self, sender: str):
         """ R63: the sender of a sent mail is chosen next time (gui_main_parm, the GUI's own area) """
@@ -680,9 +913,10 @@ class BBS_newMSG(tk.Toplevel):
         parm[compose_cfg.LAST_FROM_KEY] = sender
         ui_access.gui_cfg_set(self._owner, 'gui_main_parm', parm)
 
-    def _save_msg(self):
+    def _save_msg(self, with_signature=False):
         """ the fields of the message into self._msg_data (bbs.msg_save's msg); False with a log line if one is
-            missing. Saving is bbs.msg_save's (_save_draft) """
+            missing. Saving is bbs.msg_save's (_save_draft). with_signature: the text as it is sent (GUI-210 (c));
+            a draft or template is saved without it """
         sender = self._from_call_var.get().upper()
         if not sender:
             logger.error("PMS-newMSG: sender")
@@ -724,6 +958,8 @@ class BBS_newMSG(tk.Toplevel):
                     recv_bbs = tmp_bbs
 
         msg_text    = str(self._text.get('1.0', tk.END)[:-1])
+        if with_signature:
+            msg_text = self._with_signature(msg_text)
         msg_text    = zeilenumbruch_lines(msg_text)
         self._msg_data = {
             'sender':        sender,
@@ -806,10 +1042,20 @@ class BBS_newMSG(tk.Toplevel):
         self._footer.body_changed(self._body())
 
     def _show_footer(self, text: str):
-        """ FooterPreview's show: the block in grey, or nothing """
+        """ FooterPreview's show: the footer block (or nothing) """
+        self._footer_text = text or ''
+        self._show_preview()
+
+    def _show_preview(self):
+        """ grey below the text: the signature below '-- ', then the mail footer - what the mail gets when it is
+            sent (GUI-210 (c)); nothing without both """
+        from gui.msgcenter.compose_model import SIG_SEPARATOR
+        from gui.msgcenter.footer_preview import has_7plus
         lbl = self._footer_lbl
         if lbl is None:
             return
+        sig = '' if has_7plus(self._body()) else self._sig_text()     # a 7PLUS text goes without (_with_signature)
+        text = '\n'.join(part for part in ((SIG_SEPARATOR + '\n' + sig) if sig else '', self._footer_text) if part)
         try:
             lbl.configure(text=text)
             if text and not lbl.winfo_ismapped():
@@ -907,13 +1153,33 @@ class BBS_newMSG(tk.Toplevel):
         return got if isinstance(got, str) else text
 
     def _close(self):
-        self._save_watch.close()
-        if getattr(self, '_footer', None) is not None:
-            self._footer.close()
-        if hasattr(self._root_win, 'on_bbsTab_select'):
-            self._root_win.on_bbsTab_select()
-        if hasattr(self._root_win, 'toplevel_manager'):
-            self._root_win.toplevel_manager.newPMS_MSG_win = None
-        else:
-            self._root_win.newPMS_MSG_win = None
-        self.destroy()
+        """ GUI-210 (a): the window always goes - before, a message center closed meanwhile raised in
+        on_bbsTab_select and the window stayed open; the center is told only while it is there """
+        try:
+            self._save_watch.close()
+            self._attach_plan.drop()
+            if getattr(self, '_footer', None) is not None:
+                self._footer.close()
+            parent = self._root_win
+            if hasattr(parent, 'on_bbsTab_select') and _alive(parent):
+                try:
+                    parent.on_bbsTab_select()
+                except tk.TclError as ex:       # gone between the check and the call
+                    logger.warning(f"PMS-newMSG: message center not refreshed: {ex}")
+            if hasattr(parent, 'toplevel_manager'):
+                parent.toplevel_manager.newPMS_MSG_win = None
+            else:
+                parent.newPMS_MSG_win = None
+        finally:
+            self.destroy()
+
+
+def _alive(win) -> bool:
+    """ a parent window that still exists (one without winfo_exists, e.g. the main window object: yes) """
+    exists = getattr(win, 'winfo_exists', None)
+    if not callable(exists):
+        return True
+    try:
+        return bool(exists())
+    except tk.TclError:
+        return False

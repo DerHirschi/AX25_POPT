@@ -2,10 +2,11 @@
 S2 facade of the BBS (core/ui_port/REGISTRIEREN.md), PRIO 88 stage 4: the 7PLUS attachments for the message center.
 
     bbs.attach_files    snapshot  the received files (index of data/bbs/files/)
-    bbs.attach_pending  snapshot  files being collected (spool)
+    bbs.attach_pending  snapshot  files being collected (spool), with missing (part numbers) and expires (epoch)
+    bbs.attach_plan     query     the send window's estimate for file sizes: parts, too_big, minutes_1200 (R69)
     bbs.attach_get      query     a piece of a file of the index, base64 (never a free path)
     bbs.attach_folder   query     the folder of the received files (a path on the PoPT computer)
-    bbs.attach_send     command   files of the PoPT computer as 7PLUS PN (BbsCenterWrite.send_7plus)
+    bbs.attach_send     command   files of the PoPT computer as 7PLUS PN or bulletin (BbsCenterWrite.send_7plus)
     bbs.state           snapshot  the BBS overview of the main window (GUI-294 Q11): get_status_snapshot (admin)
     bbs.action          command   forward now / block / release a partner (the status view's right click; admin)
     bbs.fwd_partners    snapshot  the forward partners: call, connect (outgoing connect allowed) (Fern-GUI S2 order 6)
@@ -80,8 +81,8 @@ def _attach_files(core):
 
 @snapshot('bbs.attach_pending', role='operator', dirty_on=('bbs_attach_changed',), local_only=True, refresh_s=30)
 def _attach_pending(core):
-    """ files being collected: sender, receiver, name83, size, total, parts (found), first (epoch). [] when the
-        BBS is off """
+    """ files being collected: sender, receiver, name83, size, total, parts (found), first (epoch), missing (part
+        numbers not found yet), expires (epoch: then the parts go). [] when the BBS is off """
     inbox = _inbox(core)
     return [] if inbox is None else [_plain_row(e) for e in inbox.pending()]
 
@@ -134,12 +135,30 @@ def _attach_folder(core):
     return inbox.root
 
 
+@query('bbs.attach_plan', role='operator', local_only=True,
+       args={'sizes': list, 'zip': (bool, True), 'typ': (str, 'P')})
+def _attach_plan(core, sizes, zip, typ):
+    """ the send window's estimate before sending (R69, KOORDINATION>BBS-160): sizes the bytes of the chosen
+        files -> {parts, too_big, minutes_1200, bytes}; an upper bound (bbs_attach.estimate), the 7PLUS formula
+        stays in the core. typ 'B': the bulletin limits of the sysop. Works with the BBS off (default limits) """
+    from bbs import bbs_attach
+    if str(typ).upper() not in ('P', 'B'):
+        raise ValueError("typ: 'P' or 'B'")
+    bbs = _bbs(core)
+    get_cfg = getattr(bbs, 'get_pms_cfg', None)
+    pms_cfg = (get_cfg() or {}) if callable(get_cfg) else {}
+    return bbs_attach.estimate(sizes, use_zip=zip, typ=str(typ).upper(), pms_cfg=pms_cfg)
+
+
 @command('bbs.attach_send', role='operator', slow=True, local_only=True, key='to_call',
          args={'from_call': str, 'to_call': str, 'paths': list, 'to_bbs': (str, ''), 'zip': (bool, True),
-               'prefix': (str, ''), 'home_bbs': (str, '')})
-def _attach_send(core, from_call, to_call, paths, to_bbs, zip, prefix, home_bbs):
-    """ files of the PoPT computer as 7plus PN, one mail per part (PN only). The window asked before. Fails with
-        the bbs_7p_* key (bbs_7p_partial: 'bbs_7p_partial: <MIDs sent>') """
+               'prefix': (str, ''), 'home_bbs': (str, ''), 'typ': (str, 'P')})
+def _attach_send(core, from_call, to_call, paths, to_bbs, zip, prefix, home_bbs, typ='P'):
+    """ files of the PoPT computer as 7plus mails, one mail per part: typ 'P' (PN) or 'B' (bulletin: to_call the
+        topic, to_bbs the distributor; R69, the bulletin limits of bbs_attach). The window asked before. Fails
+        with the bbs_7p_* key (bbs_7p_partial: 'bbs_7p_partial: <MIDs sent>') """
+    if str(typ).upper() not in ('P', 'B'):
+        raise ValueError("typ: 'P' or 'B'")
     if not paths or len(paths) > SEND_PATHS_MAX:
         raise ValueError(f'1..{SEND_PATHS_MAX} paths')
     if not all(isinstance(p, str) and 0 < len(p) <= PATH_MAX for p in paths):
@@ -148,7 +167,7 @@ def _attach_send(core, from_call, to_call, paths, to_bbs, zip, prefix, home_bbs)
         raise JobFailed(OFF)
     from bbs.bbs_center_write import BbsCenterWrite
     key, mids = BbsCenterWrite(lambda: _bbs(core)).send_7plus(
-        dict(from_call=from_call, to_call=to_call, to_bbs=to_bbs, typ='P', paths=list(paths), zip=zip,
+        dict(from_call=from_call, to_call=to_call, to_bbs=to_bbs, typ=str(typ).upper(), paths=list(paths), zip=zip,
              prefix=prefix, home_bbs=home_bbs))
     if key == 'bbs_7p_ok':
         return None

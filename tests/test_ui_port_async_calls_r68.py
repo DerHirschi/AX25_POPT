@@ -87,8 +87,10 @@ class TestSnapshotVersions(unittest.TestCase):
         core = self.core()
         self.assertEqual(queries.snapshot_versions(core, 'net', 'viewer', [SNAP_A, SNAP_LOCAL, SNAP_ADMIN]),
                          {SNAP_A: 7})
+        self.assertEqual(queries.snapshot_versions(core, 'net', 'operator', [SNAP_LOCAL, SNAP_ADMIN]), {})
+        # S4 core_only: local_only is open to a network admin but for net_admin's table
         self.assertEqual(queries.snapshot_versions(core, 'net', 'admin', [SNAP_LOCAL, SNAP_ADMIN]),
-                         {SNAP_ADMIN: 2})
+                         {SNAP_LOCAL: 3, SNAP_ADMIN: 2})
 
     def test_unbuilt_is_0_and_a_raising_read_left_out(self):
         core = self.core()
@@ -225,7 +227,7 @@ class TestCallAsyncLocal(unittest.TestCase):
 
     def test_local_only_from_net_refused_by_dispatch(self):
         with self.assertRaises(commands.CommandRefused):
-            commands.check('net', 'admin', CMD_LOCAL)
+            commands.check('net', 'operator', CMD_LOCAL)       # a network admin: net_admin.py (S4)
 
     def test_on_end_error_never_breaks_the_job(self):
         with self.assertLogs('PoPT', 'ERROR'):
