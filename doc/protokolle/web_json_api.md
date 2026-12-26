@@ -5,7 +5,7 @@
 | Status | draft, reviewed by DEV-Web (WEB>DOKU-1/-2) – text DEV-Doku; additions DEV-Web (WEB>DOKU-3, Appendix A, merged) |
 | Version | no version on the wire (see 7) – document 2026-12-22, code feature/web on ai-dev r24; Appendix A: feature/web-mail, appendix A checked against feature/web-mail 380ae25c |
 | Owner | DEV-Web |
-| Code | `web/server.py` (`WebListener`, `WebHandler`), `web/app.py` (routing, response format), `web/api_bbs.py` (routes), `web/api_conv.py` + `web/conv_hub.py` (converse), `web/api_map.py` (APRS map), `web/session.py`, `web/auth.py`, `web/register.py`, `web/security_hook.py`, `bbs/bbs_web_facade.py`, `bbs/bbs_web_notify.py` |
+| Code | `web/server.py` (`WebListener`, `WebHandler`), `web/app.py` (routing, response format), `web/api_bbs.py` (routes), `web/api_conv.py` + `web/conv_hub.py` (converse), `web/api_map.py` (APRS map), `web/api_mail.py` (web mail, Appendix A), `web/session.py`, `web/auth.py`, `web/register.py`, `web/security_hook.py`, `web/service.py`, `cfg/web_cfg.py`, `bbs/bbs_web_facade.py`, `bbs/bbs_web_notify.py`; system web (section 1): `web/api_sys.py`, `web/sys_auth.py`, `web/sys_facade.py`, `web/sys_actions.py`, `web/sys_actions_bbs.py`, `web/sys_actions_sec.py`, `web/sys_actions_local.py`, `web/sysop_accounts.py` (local GUI accounts tab) |
 | Layer | HTTP/1.1 over TCP (optional TLS), JSON bodies in UTF-8 |
 | Tests | `tests/test_web_*` |
 
@@ -16,20 +16,18 @@ Der Server läuft im PoPT-Prozess, ist ab Werk aus und hört nur auf 127.0.0.1. 
 Funkbestätigung: Im Browser registrieren, dann über Funk in der Mailbox `WEBCODE <code>` eingeben. Daten gehen nur
 als JSON hinaus, Sitzungen laufen über ein Cookie mit CSRF-Token, alle Zugriffe gehen durch das
 PoPT-Sicherheitssystem. Außerhalb von Loopback nur mit TLS, hinter einem vertrauten Proxy oder mit ausdrücklicher
-lokaler Freigabe. Das System-Web (Sysop) ist noch nicht gebaut und hier nicht beschrieben. Zu FBB, TNN oder BPQ
-gibt es keine Kompatibilität.
+lokaler Freigabe. Das System-Web (Sysop) ist gebaut (Stufe A: nur lesen, nur dieser Rechner; Aktionen hinter
+eigenem Schalter, ab Werk aus) und hier nur kurz beschrieben. Zu FBB, TNN oder BPQ gibt es keine Kompatibilität.
 
 Zusätzlich gibt es zwei Teile, die der Sysop einzeln einschaltet (ab Werk aus): Converse über die Webseite
-(nur Konten `full`) und eine APRS-Karte mit den Stationen, die PoPT gehört hat. Noch nicht im Hauptstand
-(Zweig feature/web-mail, Anhang A): Mail im Browser schreiben, als gelesen markieren und löschen sowie
-Kartenkacheln. Dieser Teil ist hier nach Angaben von DEV-Web beschrieben und noch nicht gegen den
-Hauptstand geprüft.
+(nur Konten `full`) und eine APRS-Karte mit den Stationen, die PoPT gehört hat. Ebenfalls gebaut (Anhang A): Mail
+im Browser schreiben, als gelesen markieren und löschen, Kartenkacheln und die Spur einer Station auf der Karte.
 
 ## 1. Purpose
 
 Read the PoPT mailbox (personal mail and bulletins) and manage the BBS-Web account and password from a browser.
-Optional, each behind its own switch: take part in the converse (2.5) and view an APRS map (2.6). Writing mail
-is not merged yet (Appendix A).
+Optional, each behind its own switch: take part in the converse (2.5), view an APRS map (2.6) and write mail
+(Appendix A).
 Peers: a browser running the static pages shipped with PoPT, and PoPT itself. The API is not a public interface;
 it belongs to the pages of the same PoPT version.
 
@@ -39,7 +37,15 @@ it belongs to the pages of the same PoPT version.
   `textContent`, never as HTML.
 - Every connection and request passes the PoPT security system (`web/security_hook.py`, services `web_bbs`,
   `web_sys`).
-- The system web for the sysop (stage W4) does not exist yet (`web/service.py` `SYS_AVAILABLE = False`).
+- System web for the sysop (`web/service.py` `SYS_AVAILABLE = True`, `SYS_STAGE` `A`; 89e674737): its own area
+  `sys` with own listener, login and cookie (`cfg/web_cfg.py`: default off, 127.0.0.1, port 10082, idle 15 min).
+  Stage A is read only and loopback only (TLS, proxy and allowed hosts are ignored). Login with the GUI role and
+  `gui_pw_hash` of the user DB entry, never with a BBS web password (`web/sys_auth.py`); views of ports,
+  connections, MH, accounts, security, rules, rights, log and BBS (`web/api_sys.py`, `web/sys_facade.py`; no
+  addresses in plain text). Actions (`POST /api/act/<name>`, `web/sys_actions*.py`: e.g. `bbs_hold_release`,
+  `bbs_mail_trash`, `sec_unban`, `rule_off`, `web_account_down`, `login_unlock`) only with the local switch
+  `web.sys.sys_actions` (default off), from loopback, with audit, some with a fresh password (`/api/sudo`). Not
+  described further here.
 
 ## 2. Frame format
 
@@ -105,6 +111,7 @@ it belongs to the pages of the same PoPT version.
 | POST | `/api/conv/leave` | bbs_user | yes | – | `{"ok":true}` | `leave` |
 | GET | `/api/map/items?bbox=s,w,n,e` | bbs_user | – | query | `{"enabled","own","items","truncated","max_age_min"}` | `api_map.py` `items` |
 | GET | `/api/map/icon?f=<name>.png` | bbs_user | – | query | PNG image | `icon` |
+| GET | `/api/map/track?id=<id>` | bbs_user | – | query | `{"id","points":[[ts,lat,lon]],"truncated"}` | `track` (only with `get_track`) |
 
 - Mail item fields: `mid`, `from`, `from_bbs`, `to`, `to_bbs`, `subject`, `time`, optional `size`, `new`
   (personal mail only), `state`. Texts are decoded with the user's charset and shortened (`_item`, `decode_line`).
@@ -117,7 +124,11 @@ it belongs to the pages of the same PoPT version.
 - The conv and map routes exist only if their switch is on (`web.bbs.converse`, `web.bbs.aprs_map`, both
   default off, `web/service.py`); otherwise 404.
 - Routes of Appendix A (`/api/mail/mark`, `/api/mail/delete`, `/api/mail/check`, `/api/mail/send`,
-  `/api/map/tile`) are not merged yet.
+  `/api/map/tile`) are built (`web/api_mail.py`, `web/api_map.py`).
+- `/api/map/track` exists only if the APRS side gives a track source (`get_track`; then `items` has
+  `tracks: true`). Only an `id` of the current map snapshot (else 404, no probing of other calls); at most 200
+  points (`TRACK_POINTS`), oldest first; 1 request per second and session, burst 5 (`TRACK_RATE`, `TRACK_BURST`),
+  then 429; APRS error 503 `map_unavailable` (909e8a1a8).
 
 ### 2.5 Converse over the web page
 
@@ -183,8 +194,9 @@ MD3USR-2 <- PoPT  confirmation; personal mail "web access activated" to the owne
 - New accounts are `limited` (read only) until the sysop approves (`reg_approve`); without approval duty they are
   `full` at once.
 - Rules: one open registration per call; while a code runs another IP cannot replace it (`pending`); a code
-  entered by a foreign call expires; 5 wrong codes expire it; locked calls and switched-off accounts are never
-  confirmed.
+  entered by a foreign call expires; after `MAX_CODE_TRIES` (5) wrong codes per (call, way) the call waits on that
+  way, 60 s doubling up to 5 min (`CODE_WAIT_BASE`, `CODE_WAIT_MAX`); the registration stays (`web/register.py`);
+  locked calls and switched-off accounts are never confirmed.
 - Forgotten password: same procedure; the approval state stays.
 
 ### 3.3 Change password
@@ -233,6 +245,8 @@ Limits (defaults, config `web.<area>.*`):
 | login failures per call | 5 free, then 30 s doubling up to 15 min; counting restarts after 1 h without failure |
 | login failures per IP | 20 free, then 10 s up to 5 min |
 | registrations per IP | 3 free, then 60 s rising up to 1 h (`register.py` `START_*`); at most 1000 open registrations |
+| registration starts of all clients | `START_GLOBAL` 30 per 10 min (`START_GLOBAL_S`), one network (IPv4 /24, IPv6 /48) at most a third of it (`START_NET`) (`register.py`) |
+| anonymous sessions | per IP `MAX_ANON_IP` 8, per network (/24, IPv6 /48) `MAX_ANON_NET` 32, in total `MAX_ANON` 256; a new one drops only the oldest of the same IP / network (`web/session.py`) |
 
 The rules of the security system (failed logins, flood limit, bans) apply on top.
 
@@ -293,16 +307,17 @@ Then `WEBCODE K7HJ3XTA` over radio (connection from MD3USR-2) and `POST /api/log
 ## 10. References
 
 - Code and tests as listed above; content from DEV-Web, internal contribution.
-- To be added when built: system web (W4).
-- Appendix A: content from DEV-Web (WEB>DOKU-3, 2026-12-21), code on feature/web-mail.
+- System web: code as listed in the header; tests `tests/test_web_sys.py`, `tests/test_web_sys_actions*.py`,
+  `tests/test_web_sysop_accounts.py`.
+- Appendix A: content from DEV-Web (WEB>DOKU-3, 2026-12-21); code `web/api_mail.py`, `web/api_map.py`.
 
 ## Appendix A: web mail, converse and map additions (feature/web-mail, merged)
 
-**Not yet merged (feature/web-mail).** This appendix was checked against feature/web-mail 380ae25c (DEV-Doku,
-reading the code, 2026-12-22): `web/api_mail.py`, `web/api_bbs.py`, `web/api_map.py`, `web/service.py`,
-`web/server.py`, `bbs/bbs_submit.py`, `bbs/bbs_main.py`, `cfg/schema/web.py`, `cfg/cfg_transfer.py`. DEV-Web
-reports unit/HTTP tests (`tests/test_web_mail_api.py`, 26 tests) and a browser check (Chromium, light and dark);
-not tested by DEV-Doku.
+**Built and merged** (`web/api_mail.py` routes `mark`, `delete`, `check`, `send`; `web/api_map.py` tiles and
+track). This appendix was first checked against feature/web-mail 380ae25c (DEV-Doku, reading the code,
+2026-12-22): `web/api_mail.py`, `web/api_bbs.py`, `web/api_map.py`, `web/service.py`, `web/server.py`,
+`bbs/bbs_submit.py`, `bbs/bbs_main.py`, `cfg/schema/web.py`, `cfg/cfg_transfer.py`. Tests
+`tests/test_web_mail_api.py`, `tests/test_web_mail_ui.py`, `tests/test_web_map.py`.
 
 Common rules: all routes need a logged-in session (else 401) of role `bbs_user` (another role: 403). Every POST
 needs a valid `X-CSRF` (else 403, checked before the login). Errors are `{"error":<status>}`,
@@ -422,14 +437,16 @@ closed) and writes a throttled log line. Independent of this, the server checks 
 
 ### A.7 Map tiles
 
-- `GET /api/map/items` also returns `tiles` (`off` / `cache` / `fetch`), `tile_zmax` (18) and `attribution`
-  (empty when `off`).
+- `GET /api/map/items` also returns `tiles` (`off` / `cache` / `fetch` / `folder` / `mbtiles`), `tile_zmax` (18)
+  and `attribution` (empty when `off`).
 - `GET /api/map/tile?z=<z>&x=<x>&y=<y>`: the route exists only if `web.bbs.map_tiles` is not `off` (else 404).
   z, x, y are plain decimal integers, z ≤ 18, x and y < 2^z; else 400.
   - `cache`: only tiles already on disk (from the GUI map); missing → 404, the page shows the grid.
   - `fetch` (local switch, confirmed in the GUI): the PoPT server, never the browser, fetches a missing tile up
     to zoom 16, at most 2 per second for the whole server (burst 4) and 2 at once; otherwise 404 at once, the
     page shows the grid.
+  - `folder`: tiles the sysop put into `data/map_tiles_web/<z>/<x>/<y>.png`; `mbtiles`: one MBTiles file
+    `data/map_tiles_web.mbtiles`, read only (7e36a3d1c). Both never send a request to any host; missing → 404.
   - Per session at most 30 tiles per second, burst 60, then 429.
 
 ### A.8 Converse

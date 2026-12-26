@@ -58,7 +58,10 @@ Code: `ax25/ax25_ports/telnet/telnet_proto.py` (`TelnetDecoder.feed`, `_negotiat
 | `0xFF 0xFF` | one data byte `0xFF` |
 | `0xFF` + `0xFB`/`0xFC`/`0xFD`/`0xFE` (WILL/WONT/DO/DONT) + option | negotiated, see below. Each change is answered only once (loop rule of RFC 854) |
 | `0xFF 0xFA` … `0xFF 0xF0` (SB … SE) | dropped. Above 512 bytes of content (`MAX_SB_LEN`) the rest up to IAC SE is dropped and never reaches the input |
-| `0xFF` + other command (NOP, GA, AYT, IP, BRK, EC, EL, DM) | ignored |
+| `0xFF 0xF7` (EC) | text mode: erases the last character, like BS (R42, 49e141391); binary mode: ignored |
+| `0xFF 0xF8` (EL) | text mode: erases the line typed so far, like Ctrl-U (`KILL_LINE`, R42, 49e141391); binary mode: ignored |
+| `0xFF 0xF6` (AYT) | answered with `\r\n[Yes]\r\n` (`AYT_ANSWER`), at most once per second (`AYT_MIN_GAP` 1 s; R42, 2d161fc4b) |
+| `0xFF` + other command (NOP, GA, IP, BRK, DM) | ignored |
 
 - **Options:** the server refuses everything: DO → WONT, WILL → DONT. Exceptions:
   - ECHO (`0x01`) and SGA (`0x03`) when the server offered them itself (only with `echo_off`, see 3.2);
@@ -74,12 +77,14 @@ Code: `ax25/ax25_ports/telnet/telnet_proto.py` (`TelnetDecoder.feed`, `_negotiat
 Code: `LineEditor`.
 
 - Line ends: CR LF, CR NUL, CR or LF.
-- BS (`0x08`) and DEL (`0x7F`) delete the last byte.
-- At most 1024 bytes (`MAX_LINE_LEN`); longer lines are split into pieces of 1024 bytes, each piece is one line
-  (`LineEditor.feed`; e.g. 3 × 1024 + 5 bytes → 1024, 1024, 1024, 5).
+- BS (`0x08`) and DEL (`0x7F`) delete the last byte; Ctrl-U (`0x15`, `KILL_LINE`) drops the line typed so far.
+- At most 1024 bytes (`MAX_LINE_LEN`). A longer line stays **one** line: cut to 1024 bytes, the rest up to the
+  line end is dropped (`LineEditor.feed`, `cut_lines`; R42 bug hunt: before, every 1024 bytes became a line of
+  their own). The server tells the user once: `*** Line too long, cut to {n} characters.` (`MSG_LINE_CUT`,
+  `telnet_server.py`).
 - Character set during login UTF-8 (`decode_text`).
 - After login, text mode (no BINARY from the client): the line rules above apply (line ends, BS/DEL, NUL
-  dropped, 1024-byte pieces); the lines go into the AX.25 I frames. Binary protocols (PRP, YAPP, DIDADIT, COMP)
+  dropped, cut at 1024 bytes); the lines go into the AX.25 I frames. Binary protocols (PRP, YAPP, DIDADIT, COMP)
   are not possible in text mode.
 - After login, binary mode (client to server; R42, test/r42-telnet-login-hunt 69af72cd): no line editor. Only the IAC handling of 2.2 (`FF FF` →
   `FF`, commands and SB removed); every other byte, 0x00 included, goes unchanged into the link, cut by PacLen as
@@ -170,14 +175,13 @@ This works only with real Telnet clients. `nc` and scripts still show the passwo
   In these cases the password prompt still comes, followed by `Login incorrect.`.
 - The connection carries the mode of exactly this login: `conn.telnet_login_mode` = `password`/`call`/`guest`.
   The BBS (cliBOX) uses it for the first BBS password.
-- **Known limits of the guest mode:** a guest only **claims** the callsign, he does not prove it. Two faults are
-  decided and are being fixed by their owners:
-  - **U3:** a guest must not change the user DB entry of the claimed callsign (`#NAM#` and similar). Owner
-    DEV-CLI.
-  - **U4:** a guest must not see the number of personal messages of the claimed callsign at the BOX. Owner
-    DEV-BBS.
-
-  Until the fixes are merged, both are open.
+- **Limits of the guest mode:** a guest only **claims** the callsign, he does not prove it. Two faults were
+  decided and are fixed:
+  - **U3** (fixed): a guest does not change the user DB entry of the claimed callsign. `cliMain.call_unproven`
+    (via `is_unproven_guest`) makes the setters refuse; `#NAM#`, `#QTH#`, `#LOC#` also need the right of the
+    matching command (`cliMain_StrCmds.py`, `STR_CMD_RIGHT`). A passed BBS password login proves the call.
+  - **U4** (fixed): a guest does not see, list, read, delete or mark the personal messages of the claimed
+    callsign at the BOX (`cliBOX._pn_call`, `_call_unproven`).
 
 ### 3.3a Login mode and proof of the callsign (`telnet_login_mode`)
 
@@ -263,6 +267,22 @@ Decision of the coordination (R38), as with mailboxes. Code (from feature/telnet
 - **Behind NAT** several users share one IP. Still only someone who knows callsign **and** password can take over,
   so the same user (assessment DEV-Security, SECURITY>TELNET-9).
 
+### 3.7 Access re-check while online (T7, R42)
+
+An online session is checked against the Telnet access of its callsign (`TelnetServer._access_ok`,
+`TelnetAuthenticator.still_allowed`):
+
+- every `ACCESS_CHECK_SEC` (2.0 s), and before input at most every `ACCESS_CHECK_INPUT_SEC` (0.5 s);
+- the session ends when the access became narrower: access mode off or changed to a narrower one, password
+  removed or replaced, user DB block, call block list, guest login switched off. A wider access (password →
+  callsign only) keeps it. An error in the check ends it (fail closed);
+- the user gets `*** Telnet access withdrawn. Bye.` (`MSG_REVOKED`); input after that goes nowhere.
+
+**Client EOF** (half close, e.g. `printf … | nc host port`): complete lines received before the EOF still run (at
+most `EOF_MAX_LINES` 16 waiting ones), their output goes out, then the session ends: when nothing was sent for
+`EOF_QUIET_SEC` (1 s) and no input waits, at the latest `EOF_DRAIN_SEC` (10 s) after the EOF. Without a complete
+line waiting the session ends at once.
+
 ## 4. States
 
 **Login**, class `LoginMachine` (`telnet_login.py`):
@@ -311,7 +331,10 @@ Decision of the coordination (R38), as with mailboxes. Code (from feature/telnet
 
 | Value | Meaning |
 |---|---|
-| `MAX_LINE_LEN` 1024 | longer lines are split into 1024-byte lines |
+| `MAX_LINE_LEN` 1024 | a longer line is cut to 1024 bytes, the rest up to the line end dropped; `*** Line too long, cut to {n} characters.` |
+| `AYT_MIN_GAP` 1 s | at most one `[Yes]` answer to IAC AYT per second |
+| `ACCESS_CHECK_SEC` 2.0 s / `ACCESS_CHECK_INPUT_SEC` 0.5 s | re-check of the Telnet access of an online session (3.7) |
+| `EOF_MAX_LINES` 16 / `EOF_DRAIN_SEC` 10 s / `EOF_QUIET_SEC` 1 s | lines still run after a client EOF (3.7) |
 | `MAX_SB_LEN` 512 | longer sub negotiations are dropped |
 | `MAX_OUT_BUF` 512 KB | output for a slow client; above it the session ends |
 | `MAX_INPUT_QUEUED` 64 KB / `RESUME_INPUT` 16 KB | input back pressure |
@@ -403,7 +426,7 @@ Decision of the coordination (R38), as with mailboxes. Code (from feature/telnet
   and PRP passwords.
 - Known limits: unauthenticated connections occupy a place in `max_sessions`/`max_per_ip` until `login_timeout`;
   a login timeout counts as a failed attempt of the IP; behind NAT many users share one IP (also for the IP wait);
-  IPv6 is counted per address, not per /64; a guest only claims the callsign (U3, U4 in 3.3).
+  IPv6 is counted per address, not per /64; a guest only claims the callsign (U3, U4 in 3.3, fixed).
 - **No TLS.** Everything, including the password, travels in clear text over TCP. For access from the Internet
   use an SSH tunnel or a VPN.
 
