@@ -207,7 +207,7 @@ class TestDonePageFit(unittest.TestCase):
         from core.wizard import node_wizard
         for scale in (1.0, 1.1):
             for name in tkfont.names(self.root):
-                f = tkfont.nametofont(name, root=self.root)
+                f = tkfont.Font(root=self.root, name=name, exists=True)    # nametofont(root=) needs 3.10
                 f.configure(size=int(round(abs(int(f.cget('size')) or 10) * scale)) * (1 if int(f.cget('size')) > 0
                                                                                       else -1))
             for lang in range(len(LANG_IND)):
