@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | **spec before code (not built yet).** User release N128 (2026-12-26, via KOORDINATION). Replaces `aprs_bulletin_tx.md` (N162 (3), N163); where they differ, this file holds (section 11.1). Open questions for the user: section 11.3 |
+| Status | **spec before code (not built yet).** User release N128 (2026-12-26, via KOORDINATION). Replaces `aprs_bulletin_tx.md` (N162 (3), N163); where they differ, this file holds (section 11.1). Questions F1–F4 decided by KOORDINATION (2026-12-26, section 11.3); the user may still object |
 | Version | – (standard APRS, no PoPT-own format on the wire) |
 | Owner | DEV-APRS (core, scheduler, store), DEV-CLI (commands `ABLN`, `ABTX`), DEV-Config (keys), DEV-GUI (settings page, board) |
 | Code (today, receive side) | `ax25aprs/aprs_sms.py` (`_bulletin_rx`, `_bulletin_alarm`, `bulletins_mark_read`), `ax25aprs/aprs_msg_store.py` (`BULLETIN_FORMATS`, `bulletin_id`, `bulletin_parts`, `bln_groups`, `bulletin_wanted`, `upsert_bulletin`, `prune`, `log_bulletin`, `clean_tx_path`, `msg_default_path`), `ax25aprs/aprs_station.py` (`send_it`, `send_APRS_as_UI`), `cli/cli_commands/cli_cmd_aprsChat.py` (`ACHAT`, `AMSGS`, `ACLEAR`) |
@@ -399,7 +399,7 @@ APRS-IS.
 | who sends | sysop only | sysop, and users over `ABTX` (6) |
 | reading over the CLI | – | `ABLN` |
 
-N128 (2026-12-26) is the newer user release; KOORDINATION confirms that it overrides N163 (2) (11.3, F1).
+N128 (2026-12-26) is the newer user release; KOORDINATION confirmed that it overrides N163 (2) (11.3, F1).
 `aprs_bulletin_tx.md` keeps only a pointer to this file.
 
 ### 11.2 References
@@ -408,14 +408,14 @@ N128 (2026-12-26) is the newer user release; KOORDINATION confirms that it overr
 - `bbs_forward.md` (the BBS bulletin is a different thing).
 - APRS Protocol Reference 1.0.1, chapter 14.
 
-### 11.3 Open questions for the user (with recommendation)
+### 11.3 Questions, decided (KOORDINATION 2026-12-26, by the recommendation; changed if the user objects)
 
-| # | Question | Recommendation |
+| # | Question | Decision |
 |---|---|---|
-| F1 | N128 "never over APRS-IS" overrides N163 (2) "APRS-IS per line, factory off"? | yes |
-| F2 | user lines under the user's own call (path with the marked station call), or under the station call with `de <call>` in the text? | user's call: own id space per user, the receivers show the author, as `ACHAT` does |
-| F3 | user lines for every proven call, or only for listed calls (`aprs_bln_user_allow`) by default? | every proven call, with the block list; the user switch itself is off by default |
-| F4 | limits of 6.4 (2 active per user, 4 starts per day, 6 per station) | as given |
+| F1 | N128 "never over APRS-IS" overrides N163 (2) "APRS-IS per line, factory off"? | yes: never APRS-IS, 30 s per port |
+| F2 | user lines under the user's own call (path with the marked station call), or under the station call with `de <call>` in the text? | user's own call: own id space per user, the receivers show the author, as `ACHAT` does |
+| F3 | user lines for every proven call, or only for listed calls (`aprs_bln_user_allow`) by default? | every proven call, with the block list; the user switch is off by default |
+| F4 | limits of 6.4 (2 active per user, 4 starts per day, 6 per station) | as in 6.4 |
 
 ## 12. Findings in the code of today (for the owners)
 
