@@ -112,6 +112,7 @@ def query(name: str, role: str = 'viewer', args=None, local_only=None, slow=Fals
 
 
 SNAPSHOT_SLOW_S = 0.1      # F6 (live log 2.127.88): a snapshot build over this is logged with its name
+REFRESH_BUDGET_S = 0.1     # F6 step 2: snapshot builds per core round (the rest in the next round)
 
 
 class Snapshots:
@@ -166,8 +167,11 @@ class Snapshots:
             built += 1
         return built
 
-    def refresh(self, now: float = None) -> int:
-        """ core tasker round: builds the dirty and the stale snapshots; number of new versions """
+    def refresh(self, now: float = None, budget_s: float = None) -> int:
+        """ core tasker round: builds the dirty and the stale snapshots; number of new versions.
+        F6 step 2: at most REFRESH_BUDGET_S per round (at least one snapshot). The one waiting longest (built
+        longest ago, then by name) comes first; what the budget leaves stays due for the next round, so every due
+        snapshot is built within len(SNAPSHOTS) rounds - a snapshot made dirty every round cannot starve the others """
         if self._sub is None and self._events is not None:
             kinds = {k for q in SNAPSHOTS.values() for k in q.dirty_on}
             # owner: the core tasker thread (refresh runs there); ui_task drains it (drain_owned) before refresh
@@ -176,9 +180,13 @@ class Snapshots:
         due = {n for n, q in SNAPSHOTS.items() if now - self._built_at.get(n, -1e9) >= q.refresh_s} | self._dirty
         self._dirty = set()
         changed = 0
-        for name in sorted(due):
-            if name not in SNAPSHOTS:
-                continue
+        budget = REFRESH_BUDGET_S if budget_s is None else float(budget_s)
+        order = sorted((n for n in due if n in SNAPSHOTS), key=lambda n: (self._built_at.get(n, -1e9), n))
+        start = time.monotonic()
+        for done, name in enumerate(order):
+            if done and time.monotonic() - start >= budget:
+                self._dirty.update(order[done:])        # the next round, first (they have the oldest builds)
+                break
             self._built_at[name] = now
             began = time.monotonic()
             try:
