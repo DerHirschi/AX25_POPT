@@ -74,6 +74,43 @@ class TestLineOfAReleasedPin(unittest.TestCase):
         self.assertEqual(na.gpio_local_only_hits(old, {'pin_5': pin(remote_set=True, remote_name='Relais')}), [])
 
 
+class TestLineOverTheNetPath(unittest.TestCase):
+    """ SOLL 3 through refusal() of a network admin: cfg.set and cfg.set_many of gpio_cfg, per field, with the
+    switch gui.remote_system off and on (CORE_ONLY either way); locally nothing is refused """
+
+    def setUp(self):
+        import core.ui_port.cfg_port  # noqa: F401  (registers cfg.set / cfg.set_many)
+        from core.ui_port.commands import COMMANDS
+        self.set_one, self.set_many = COMMANDS['cfg.set'], COMMANDS['cfg.set_many']
+
+    def refused(self, entry, args, old, switch):
+        stored = SimpleNamespace(get_area=lambda area: (1, old))
+        with mock.patch('core.ui_port.cfg_port._cfg', return_value=stored), \
+                mock.patch.object(na, 'remote_system_on', return_value=switch):
+            return na.refusal(entry, 'net', 'admin', args)
+
+    def test_every_line_field(self):
+        for switch_key in ('remote_set', 'mqtt_switch', 'remote_read'):
+            old = {'pin_5': pin(**{switch_key: True})}
+            for key, value in sorted(CHANGED.items()):
+                new = {'pin_5': dict(old['pin_5'], **{key: value})}
+                for remote_system in (False, True):
+                    with self.subTest(switch=switch_key, key=key, remote_system=remote_system):
+                        self.assertEqual(self.refused(self.set_one, {'area': 'gpio_cfg', 'value': new,
+                                                                     'base_version': 1}, old, remote_system),
+                                         na.CORE_ONLY_TEXT)
+                        many = {'items': [{'area': 'gpio_cfg', 'value': new, 'base_version': 1}]}
+                        self.assertEqual(self.refused(self.set_many, many, old, remote_system), na.CORE_ONLY_TEXT)
+                self.assertEqual(na.refusal(self.set_one, 'local', 'admin', {'area': 'gpio_cfg', 'value': new,
+                                                                              'base_version': 1}), '')
+
+    def test_closing_over_the_net(self):
+        old = {'pin_5': pin(remote_set=True)}
+        new = {'pin_5': pin(remote_set=False)}
+        self.assertEqual(self.refused(self.set_one, {'area': 'gpio_cfg', 'value': new, 'base_version': 1}, old,
+                                      False), '')
+
+
 class TestInitPin(unittest.TestCase):
     """ SOLL 8 """
 
