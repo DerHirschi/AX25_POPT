@@ -215,6 +215,7 @@ class RemoteConflicts(unittest.TestCase):
         """ SECURITY>DIREWOLF-12 SOLL 2: the device tree decides; config.txt with includes only without it; in use
             with no known pin: unknown (every pin locked) """
         import os
+        import shutil
         import struct
         import tempfile
         with tempfile.TemporaryDirectory() as tmp:
@@ -240,6 +241,22 @@ class RemoteConflicts(unittest.TestCase):
                 with open(os.path.join(node, name), 'wb') as f:
                     f.write(data)
             self.assertEqual(pins(trees=(dt,)), [17])                      # overlay only in the device tree
+            other = os.path.join(dt, 'w1-bus')
+            os.makedirs(other)
+            for name, data in (('compatible', b'w1-gpio\0'), ('gpios', struct.pack('>3I', 7, 23, 0))):
+                with open(os.path.join(other, name), 'wb') as f:
+                    f.write(data)
+            os.makedirs(os.path.join(dt, 'soc'))                           # no compatible: not counted
+            self.assertEqual(pins(trees=(dt,)), [17, 23])                  # any node name (KANN 2)
+            os.remove(os.path.join(node, 'gpios'))
+            self.assertIs(pins(trees=(dt,)), rg.ONEWIRE_UNKNOWN)           # unreadable node: not ruled out
+            with open(boot, 'w', encoding='utf-8') as f:
+                f.write('dtoverlay=w1-gpio,gpiopin=26\n')
+            self.assertEqual(pins(trees=(dt,)), [26])                      # then the boot config (KANN 1)
+            os.remove(boot)
+            with open(os.path.join(node, 'gpios'), 'wb') as f:
+                f.write(struct.pack('>3I', 7, 17, 0))
+            shutil.rmtree(other)
             with open(os.path.join(node, 'status'), 'wb') as f:
                 f.write(b'disabled\0')
             self.assertEqual(pins(trees=(dt,)), [])                        # a device tree rules it out
@@ -460,11 +477,37 @@ class RemoteSide(unittest.TestCase):
                         'group gpio12\npin 18 (gpio18): (MUX UNCLAIMED) (GPIO UNCLAIMED)\n')
             pat = os.path.join(tmp, '*bcm2*', 'pinmux-pins')
             self.assertEqual(pc.debugfs_func(12, pat), (True, 'pwm0'))
-            self.assertEqual(pc.debugfs_func(18, pat), (True, None))
+            self.assertEqual(pc.debugfs_func(18, pat), (False, None))     # unclaimed: a firmware ALT is possible
             self.assertEqual(pc.debugfs_func(5, pat), (False, None))
             with mock.patch.object(pc.shutil, 'which', lambda cmd: False):
                 self.assertEqual(pc.pin_function(12, pinmux=pat), (True, 'pwm0'))
                 self.assertEqual(pc.pin_function(12, pinmux='/x/none'), (False, None))
+
+    def test_pin_live_one_way(self):
+        """ SECURITY>DIREWOLF-13 SOLL 1: readability and ALT from one read of one way - pinctrl useless,
+            raspi-gpio says PWM0: 'alt', never 'gpio' """
+        import functools
+        import subprocess
+        from poptGPIO import gpio_backend as gb
+        from poptGPIO import pin_check as pc
+
+        def run(answer):
+            def _run(args, **kw):
+                out = 'nonsense\n' if args[0] == 'pinctrl' else answer
+                return subprocess.CompletedProcess(args, 0, stdout=out, stderr='')
+            return _run
+        be = gb.GpioBackend()
+        for answer, want in (('GPIO 12: level=0 alt=0 func=PWM0\n', (True, 'PWM0')),
+                             ('GPIO 12: level=0 fsel=1 func=OUTPUT\n', (True, None))):
+            fake = run(answer)
+            with self.subTest(answer=answer), \
+                    mock.patch.object(pc.shutil, 'which', lambda cmd: cmd in ('pinctrl', 'raspi-gpio')), \
+                    mock.patch.object(gb, 'pin_function', functools.partial(pc.pin_function, run=fake,
+                                                                            pinmux='/x/none')), \
+                    mock.patch.object(gb, 'pinctrl_func', functools.partial(pc.pinctrl_func, run=fake)), \
+                    mock.patch.object(gb, 'pinctrl_alt', functools.partial(pc.pinctrl_alt, run=fake)):
+                self.assertEqual(be.pin_live(12), want)
+                self.assertEqual(be.pin_state(12)['alt'], want[1])           # the pin check agrees
 
     def test_pin_live_query(self):
         from poptGPIO import gpio_ui_port as gup

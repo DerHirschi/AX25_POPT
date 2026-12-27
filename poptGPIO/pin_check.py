@@ -79,7 +79,9 @@ def raspi_gpio_func(pin: int, run=subprocess.run):
 
 def debugfs_func(pin: int, pattern=PINMUX_GLOB):
     """ (readable, ALT function or None) from the kernel's pinmux-pins in debugfs (only if readable without
-        root): 'function <f>' other than gpio is the ALT function, an unclaimed mux is plain GPIO. Read only. """
+        root): only 'function <f>' other than gpio counts, as the ALT function. pinmux-pins knows only what a
+        kernel driver claimed: an ALT the firmware set (config.txt gpio=12=a0, HAT EEPROM) shows as UNCLAIMED, so
+        an unclaimed mux is not readable (SECURITY>DIREWOLF-13 SOLL 2). Read only. """
     import glob
     for path in sorted(glob.glob(pattern))[:2]:
         try:
@@ -94,7 +96,7 @@ def debugfs_func(pin: int, pattern=PINMUX_GLOB):
             func = re.search(r'\bfunction\s+(\S+)', m.group(2))
             if func and not func.group(1).startswith('gpio'):
                 return True, func.group(1)
-            return True, None
+            return False, None
     return False, None
 
 

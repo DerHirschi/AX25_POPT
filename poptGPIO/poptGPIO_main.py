@@ -225,13 +225,11 @@ class poptGPIO_main:
         """ R72 remote GPIO: what the kernel shows for the pin now - 'gpio' (plain in/out), its ALT function
             ('a0 PWM0'), None = not known (no pinctrl, error, no answer: the caller locks fail closed). Read only,
             in the hardware thread (up to 2 s) """
-        state = self._worker.call(self._backend.pin_state, int(pin_id))
-        if not isinstance(state, dict):
+        live = getattr(self._backend, 'pin_live', None)
+        res = self._worker.call(live, int(pin_id)) if callable(live) else None     # one read, one way
+        if not isinstance(res, tuple) or len(res) != 2 or res[0] is not True:
             return None
-        if state.get('alt'):
-            return str(state['alt'])
-        readable = getattr(self._backend, 'pin_readable', None)
-        return 'gpio' if callable(readable) and self._worker.call(readable, int(pin_id)) is True else None
+        return str(res[1]) if res[1] else 'gpio'
 
     def get_backend_info(self):
         return self._backend.info()

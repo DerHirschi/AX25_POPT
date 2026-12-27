@@ -151,7 +151,9 @@ def _regular_text(path, limit=256 * 1024):
 
 def _dt_onewire(trees=DEVICE_TREES):
     """ BCM pins of the w1-gpio nodes of the live device tree (wherever the overlay came from: config.txt, an
-        include, at run time); None: no device tree readable. gpios = cells (phandle, pin, flags) """
+        include, at run time); None: no device tree readable, or an onewire node not readable (SECURITY>
+        DIREWOLF-13 KANN 1). Top-level nodes of any name with compatible w1-gpio count (KANN 2: the overlay's is
+        onewire@0). gpios = cells (phandle, pin, flags) """
     import glob
     import os
     import struct
@@ -159,7 +161,17 @@ def _dt_onewire(trees=DEVICE_TREES):
         if not os.path.isdir(base):
             continue
         pins = []
-        for node in sorted(glob.glob(os.path.join(base, 'onewire*')))[:8]:
+        nodes = [n for n in sorted(glob.glob(os.path.join(base, '*')))[:1024] if os.path.isdir(n)]
+        named = [n for n in nodes if os.path.basename(n).startswith('onewire')]
+        others = []
+        for node in [n for n in nodes if n not in named]:
+            try:
+                with open(os.path.join(node, 'compatible'), 'rb') as f:
+                    if b'w1-gpio' in f.read(256):
+                        others.append(node)
+            except OSError:     # most nodes have no compatible
+                pass
+        for node in (named + others)[:8]:
             try:
                 with open(os.path.join(node, 'compatible'), 'rb') as f:
                     compat = f.read(256)
@@ -167,10 +179,12 @@ def _dt_onewire(trees=DEVICE_TREES):
                 if os.path.exists(os.path.join(node, 'status')):
                     with open(os.path.join(node, 'status'), 'rb') as f:
                         status = f.read(32).rstrip(b'\0')
-                with open(os.path.join(node, 'gpios'), 'rb') as f:
-                    raw = f.read(96)
+                raw = b''
+                if b'w1-gpio' in compat:
+                    with open(os.path.join(node, 'gpios'), 'rb') as f:
+                        raw = f.read(96)
             except OSError:
-                continue
+                return None     # a 1-Wire node we cannot read: not ruled out (boot config, else unknown)
             if b'w1-gpio' not in compat or status not in (b'okay', b'ok'):
                 continue
             cells = struct.unpack('>%dI' % (len(raw) // 4), raw[:len(raw) // 4 * 4])
