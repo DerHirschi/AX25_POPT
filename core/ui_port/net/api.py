@@ -95,6 +95,19 @@ except ImportError:                     # noqa - without the gate no brake text
     _SECRET_LIMIT = '\x00no gate'
 
 
+# why a login ended, as the events answer may name it (R71 NetClient, WEB>GUI-9 d); anything else: 'ended'
+ENDED_WHY = ('logout', 'replaced', 'idle', 'max_age', 'account_changed', 'password_changed', 'remote_off',
+             'connection_closed', 'check_failed', 'listener_stop')
+
+
+def _remote_system() -> bool:
+    """ gui.remote_system for the login answer and each events answer (KOORDINATION>WEB-32); False on an error """
+    try:
+        return net_admin.remote_system_on() is True
+    except Exception:       # noqa: BLE001 - the core reads it as off then too
+        return False
+
+
 def _status_of(ex) -> int:
     if isinstance(ex, GuiError):
         return ex.status
@@ -349,7 +362,7 @@ class GuiApi:
             warn.append('popt_version')
         return {'token': token, 'role': role, 'client_id': session.client_id, 'proto': chosen,
                 'popt_ver': self.popt_ver, 'warn': warn, 'idle_s': int(self.store.idle_s),
-                'max_s': int(self.store.max_s), 'ticket': ticket}
+                'max_s': int(self.store.max_s), 'ticket': ticket, 'remote_system': _remote_system()}
 
     # ------------------------------------------------------------------ the other ways
     def request(self, way: str, token, body, conn_key, ip: str, query: dict = None, still_bound=None) -> tuple:
@@ -371,7 +384,14 @@ class GuiApi:
         if way == 'events/attach':
             login = self.store.attach(token, body.get('ticket'), conn_key, ip)
             return {'ok': True, 'seq': login.stream.seq if login.stream is not None else 0}
-        login = self.store.check(token, conn_key, ip, event=way == 'events')
+        try:
+            login = self.store.check(token, conn_key, ip, event=way == 'events')
+        except AuthFailed:
+            why = self.store.ended_why(token) if way == 'events' else ''
+            if not why:
+                raise
+            # R71: the login ended between two event requests - its holder learns why, as in a waiting one
+            return {'seq': 0, 'events': [], 'ended': why if why in ENDED_WHY else 'ended'}
         if way == 'events':
             return self._events(login, query, conn_key, still_bound)
         if way == 'ticket':
@@ -475,7 +495,12 @@ class GuiApi:
 
         def bound():
             return login.event_conn == conn_key and not login.ended and (still_bound is None or still_bound())
-        return stream.wait(seq, wait, still_bound=bound)
+        answer = stream.wait(seq, wait, still_bound=bound)
+        if not answer.get('resync'):    # a resync answer stays {'resync', 'seq'} (§6.2)
+            answer['remote_system'] = _remote_system()  # KOORDINATION>WEB-32: the switch may change in a session
+        if login.ended:     # the login ended while this request waited: the client learns why (no secret in it)
+            answer['ended'] = login.ended if login.ended in ENDED_WHY else 'ended'
+        return answer
 
     # ------------------------------------------------------------------ life
     def tick(self):

@@ -17,6 +17,7 @@ S3.1 (fern_gui.md §4.2, §4.3, MUSS 2): the logins of the gui listener.
   validate(login) says no or raises (account changed, "remote off": fail-closed), and when the store is cleared
   (listener stop, core restart: tokens live in memory only). on_end(login, why) then closes its session.
 """
+import collections
 import hashlib
 import hmac
 import logging
@@ -28,6 +29,9 @@ from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 from core.ui_port.net import IDLE_S, MAX_GUI, MAX_S, TICKET_TTL_S
 from core.ui_port.net.errors import AuthFailed, Refused
+
+GONE_KEEP_S = 120.0     # why a login ended, kept by its token hash this long (R71: the client shows why) ...
+GONE_MAX = 64           # ... for at most this many ended logins
 
 
 def _hash(secret: str) -> bytes:
@@ -73,6 +77,7 @@ class TokenStore:
         self.clock = clock or time.monotonic
         self._lock = threading.RLock()
         self._logins = {}                   # token hash -> Login
+        self._gone = collections.OrderedDict()  # token hash -> (why, time) of an ended login (ended_why)
 
     # ------------------------------------------------------------------ new
     def _others(self, call) -> list:
@@ -117,6 +122,18 @@ class TokenStore:
         if login is None or not hmac.compare_digest(login.token_hash, digest):
             return None
         return login
+
+    def ended_why(self, token) -> str:
+        """ why the login of this token ended, if it did in the last GONE_KEEP_S; '' otherwise (R71: the events
+        answer names it to the holder of the token, nobody else) """
+        if not isinstance(token, str) or not token or len(token) > 128:
+            return ''
+        digest = _hash(token)
+        with self._lock:
+            hit = self._gone.get(digest)
+            if hit is None or hit[1] < self.clock() - GONE_KEEP_S:
+                return ''
+            return hit[0]
 
     def _still_good(self, login, now) -> str:
         if now - login.last > self.idle_s:
@@ -201,6 +218,10 @@ class TokenStore:
         if self._logins.pop(login.token_hash, None) is None:
             return
         login.ended = why or 'end'
+        now = self.clock()
+        self._gone[login.token_hash] = (login.ended, now)
+        while self._gone and (len(self._gone) > GONE_MAX or next(iter(self._gone.values()))[1] < now - GONE_KEEP_S):
+            self._gone.popitem(last=False)
         login.ticket_hash = None
         if self.on_end is not None:
             try:

@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | **S3.1 built** (R66): listener, login, token, ticket, events on the core side; settings page, core command `web.apply` and query `web.status` (R67); the client (`NetClient`) comes with S3.2 |
+| Status | **S3.1 built** (R66): listener, login, token, ticket, events on the core side; settings page, core command `web.apply` and query `web.status` (R67); the client `NetClient` (R71, §6.7) |
 | Version | protocol `gui/1` |
 | Owner | DEV-Core (core side, wire form, events), DEV-GUI (client side, `NetClient`), DEV-Security (MUSS) |
 | Code today | `core/ui_port/` (facade: `queries`, `commands`, `events`, `roles`, `clients`, `client.NetSession`, `wire`, `streams`) |
@@ -172,8 +172,13 @@ Example values in this file: server 192.0.2.10 port 10093, calls MD1xxx.
 -> {"call": "MD1ABC", "password": "<gui password>", "proto": ["gui/1"], "popt_ver": "2.128.0",
     "client": "PoPT-GUI"}
 <- {"token": "<43 characters base64url>", "role": "operator", "client_id": "net3", "proto": "gui/1",
-    "popt_ver": "2.128.0", "warn": [], "idle_s": 900, "max_s": 43200, "ticket": "<one-time ticket, §4.3>"}
+    "popt_ver": "2.128.0", "warn": [], "idle_s": 900, "max_s": 43200, "ticket": "<one-time ticket, §4.3>",
+    "remote_system": false}
 ```
+
+- `remote_system` (R71, KOORDINATION>WEB-32): the switch `web.gui.remote_system` of the station now (exactly
+  `true` or `false`; an error reads as `false`). Each events answer carries it again (§6.1): the switch is set
+  only at the core's computer and may change during a login.
 
 - Checked with `check_gui_login` against the account's own GUI password (`gui_pw_hash`), never the SYS or PRP
   password; PBKDF2 with the same run time for an unknown call, run in a worker thread, never in the core round
@@ -490,8 +495,15 @@ client.poll()                                                   # done(ok, error
                             {"seq": 1042, "kind": "snapshot_changed", "f": {"name": "channels", "version": 18}},
                             {"seq": 1043, "kind": "job_done", "f": {"name": "chan.set_rnr", "ok": true,
                                                                   "error": "", "id": 4711, "tag": "net3"}}],
-    "versions": {"channels": 18, "ports": 5}}
+    "versions": {"channels": 18, "ports": 5}, "remote_system": false}
 ```
+
+- `remote_system` as in the login answer (§4.1), in every answer but `resync`. When the login ended while the request waited, the answer also
+  carries `"ended": <why>` (R71): `logout`, `replaced`, `idle`, `max_age`, `account_changed`, `password_changed`,
+  `remote_off`, `connection_closed`, `check_failed`, `listener_stop`, anything else as `ended`; the client shows
+  why and asks for the password again. An events request with the token of a login that ended in the last
+  120 s (`tokens.GONE_KEEP_S`, at most 64) answers `{"seq": 0, "events": [], "ended": <why>}` instead of 401: only
+  the holder of the token learns it. Nothing else of the login travels with it.
 
 - `seq=N`: the last sequence number the client has (0 at the start). The answer has every event after it, in order.
   `wait` (1–25 s, default 25): how long the core holds the request when nothing is there.
@@ -550,6 +562,38 @@ another connection), then steps 2–5; with `seq` of the tail no event is lost, 
   - `monitor` from role operator (it shows AXIP, Telnet and TCP traffic that is not public); entries of ports
     that are not radio only from admin.
   - Both with the throttle above.
+
+### 6.7 The client: `NetClient` (R71, `core/ui_port/net/client.py`, GUI>WEB-11 / WEB>GUI-9)
+
+```
+client = NetClient('192.0.2.10', 10093, tls=True, pin='<64 hex characters>')
+client.login_async('MD1ABC', password, done)     # done(ok, error, info) in a later poll()
+client.relogin_async(password, done)             # after state 'lost'
+client.step_up_async(password, done)             # done(True, '', valid_s) / done(False, 'Refused: step-up failed', None)
+client.close()                                   # logout
+```
+
+- The `UiClient` of §5 (`query`, `call`, `query_async` / `call_async` with `reveal`, `snapshot_version(s)`,
+  `subscribe`, `cancel`, `cancel_owner`, `poll`, `close`), `origin` `'net'`, `role` from the login. Tk-free.
+- **Certificate first** (SECURITY>KOORDINATION-448): each connection (control and events, at login, relogin and
+  after a broken event connection) is opened and its certificate compared with the pin - SHA-256 of the DER form,
+  64 lowercase hex characters, `hmac.compare_digest` - **before a byte is sent on it**. No pin: `CertUnknown`, a
+  different certificate: `CertChanged`, both with `info.fingerprint` (the certificate the station showed); the
+  connection is closed, no credential leaves. The pin replaces the CA check (a station's own certificate).
+  Without TLS only to this computer (loopback, an SSH tunnel), else `Refused` before connecting.
+- `done` and the events run only inside `poll()`; network errors always come through `done` (texts with the class
+  in front: `AuthFailed`, `ProtocolMismatch`, `Unavailable`, `Refused`, `NoConnection`, `CertUnknown`,
+  `CertChanged`). Only wrong argument types raise at once. `info` of a login: `role`, `remote_system`, `proto`,
+  `popt_ver`, `warn`, `fingerprint`.
+- The password goes out once in the request and is kept nowhere, never logged.
+- `state`: `connecting`, `connected`, `events_lost`, `lost`, `closed`; event `client_state {state, why, since,
+  remote_system}` on each change, after a login or relogin (why `login` / `relogin`) in the same `poll()` right
+  after its `done`, and when `remote_system` changes (why `remote_system`). A broken event connection heals itself
+  with a new ticket (`events_lost`, then `connected` with why `events`, no password). A broken control connection,
+  401 or `ended` end the login (`lost`, why from §6.1, `max_age` as `max`): the password is needed again (§4.2).
+- On `lost`, `resync` and `close()` every open `query_async` ticket ends with `no connection to the core`, every
+  open command as result unknown (§5.2a/§5.2b); `resync` also reaches the subscribers. A 429 is not sent again.
+- A `job_done` that arrives before the answer bound its job id is kept (at most 256) and ends the ticket at the bind.
 
 ## 7. Errors
 

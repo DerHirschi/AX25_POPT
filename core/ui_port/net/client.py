@@ -1,0 +1,932 @@
+"""
+R71 (fern_gui.md §2-§7, interface GUI>WEB-11 / WEB>GUI-9): NetClient - the remote GUI's UiClient over the gui
+listener of a station. The window uses it as it uses LocalClient; only login, relogin and step-up are its own.
+
+    client = NetClient('192.0.2.10', 10093, tls=True, pin='<sha-256 of the certificate, 64 hex characters>')
+    client.login_async('MD1ABC', password, done)    # done(ok, error, info) in a later poll()
+    client.poll()                                   # the GUI's tick (Tk thread): every done and event is due here
+    client.relogin_async(password, done)            # after state 'lost' (the token died with its connection)
+    client.step_up_async(password, done)            # done(True, '', valid_s) / done(False, 'Refused: ...', None)
+    client.close()                                  # logs out
+
+Rules:
+- Certificate first (SECURITY>KOORDINATION-448): every connection is opened and its certificate pinned before a
+  byte goes out on it. pin None: CertUnknown, a different certificate: CertChanged (info 'fingerprint' = the
+  SHA-256 of the certificate the station showed) - the connection is closed and no credential is sent.
+  Without TLS only to this computer (an SSH tunnel), else Refused.
+- The password goes out once in the login (or step-up) request and is kept nowhere: not in the client, not in a log.
+- done and events run only inside poll(), in the thread that calls it; network errors always come through done,
+  never as an exception (only wrong argument types raise at once).
+- Two connections (§2): control (login, query, call, ticket, step_up, logout) and events (long poll). A broken event
+  connection heals itself with a new ticket (state events_lost, no password); a broken control connection ends the
+  login (state lost: the password is needed again, §4.2).
+- Event client_state {state, why, since, remote_system} whenever the state changes, and after a login or relogin
+  (why 'login' / 'relogin') in the same poll() right after its done. why of a lost login: password_changed,
+  account_changed, remote_off, idle, max, connection_closed, replaced, unavailable or ended.
+- Answers marked secret (reveal) are never cached or logged here. A refusal 429 is not sent again.
+- Commands whose end got lost: result unknown (§5.2a, call_book), never sent again.
+
+Tk-free, standard library only (Python >= 3.8).
+"""
+import collections
+import hashlib
+import hmac
+import http.client
+import ipaddress
+import itertools
+import logging
+import queue
+import re
+import socket
+import ssl
+import threading
+import time
+
+from cfg.log_helpers import log_throttled, safe_text
+from cfg.logger_config import logger
+from core.ui_port import commands, queries, wire
+from core.ui_port.async_tickets import NO_CONNECTION, AsyncTickets
+from core.ui_port.call_book import RESULT_UNKNOWN, PendingCalls
+from core.ui_port.client import CALL_TICKET_BASE, UiClient
+from core.ui_port.clients import MAX_OPEN_ASYNC, MAX_OPEN_CALLS
+from core.ui_port.commands import CommandRefused
+from core.ui_port.jobs import JobFailed
+from core.ui_port.net import PROTOS
+from core.ui_port.queries import QueryRefused, QueryTimeout
+
+PREFIX = '/gui/v1/'
+CLIENT_NAME = 'PoPT-GUI'
+CONNECT_TIMEOUT_S = 10.0
+REQUEST_TIMEOUT_S = queries.JOB_WAIT_S + 10.0   # the core answers a query within JOB_WAIT_S
+EVENTS_WAIT_S = 25                              # the long poll (§6.1)
+EVENTS_TIMEOUT_S = EVENTS_WAIT_S + 15.0
+LOGOUT_TIMEOUT_S = 2.0
+ANSWER_MAX = 16 * 1024 * 1024                   # an answer larger than this is no answer of the station
+SUB_QUEUE_MAX = 4000                            # events waiting in one subscription for poll(); beyond: resync
+HEAL_WAITS_S = (0.5, 1.0, 2.0, 5.0, 10.0)       # a broken event connection: the waits between attempts
+RECENT_DONE_MAX = 256                           # job_done seen before its request's answer bound the job ...
+RECENT_KEEP_S = 30.0                            # ... kept at most this long (a result is not held longer)
+PIN_RE = re.compile(r'^[0-9a-f]{64}$')
+STATES = ('connecting', 'connected', 'events_lost', 'lost', 'closed')
+# why a login ended, as the listener names it (api.ENDED_WHY) -> as the GUI knows it (connect_model.WHY_KEYS)
+WHY_OF = {'max_age': 'max', 'logout': 'connection_closed', 'check_failed': 'account_changed',
+          'listener_stop': 'remote_off'}
+STEP_UP_FAILED = 'Refused: step-up failed'
+
+
+class CertProblem(Exception):
+    """ the station's certificate is not the pinned one (kind CertUnknown / CertChanged) """
+
+    def __init__(self, kind: str, fingerprint: str):
+        super().__init__(kind)
+        self.kind, self.fingerprint = kind, fingerprint
+
+
+class Lost(ConnectionError):
+    """ a request found no working connection (the transport() of ui_access makes it 'no connection') """
+
+
+def fingerprint_of(der: bytes) -> str:
+    """ the pin of a certificate: SHA-256 of its DER form, 64 lowercase hex characters without colons """
+    return hashlib.sha256(der).hexdigest()
+
+
+def norm_pin(pin):
+    """ None, or the pin as 64 lowercase hex characters (colons and case of a copied fingerprint are allowed) """
+    if pin is None:
+        return None
+    if not isinstance(pin, str):
+        raise TypeError('pin must be a str or None')
+    text = pin.replace(':', '').strip().lower()
+    if not PIN_RE.match(text):
+        raise ValueError('pin must be the SHA-256 of the certificate (64 hex characters)')
+    return text
+
+
+def is_local_host(host: str) -> bool:
+    """ this computer: plain HTTP is allowed only here (an SSH tunnel, fern_gui.md §2) """
+    name = str(host or '').strip().strip('[]').lower()
+    if name == 'localhost':
+        return True
+    try:
+        return ipaddress.ip_address(name).is_loopback
+    except ValueError:
+        return False
+
+
+def _is_ip(host: str) -> bool:
+    try:
+        ipaddress.ip_address(str(host).strip('[]'))
+        return True
+    except ValueError:
+        return False
+
+
+def _error_text(cls: str, msg) -> str:
+    """ 'Class: text' - the class of §7 in front (connect_model.error_kind), the text through safe_text """
+    text = safe_text(str(msg or ''), 160)
+    return f'{cls}: {text}' if text else str(cls)
+
+
+class _Conn:
+    """ one connection to the listener. open() pins the certificate before anything is sent on it """
+
+    def __init__(self, host: str, port: int, tls: bool, pin):
+        self.host, self.port, self.tls, self.pin = host, port, tls, pin
+        self.http = None
+
+    def open(self, timeout: float = CONNECT_TIMEOUT_S):
+        sock = socket.create_connection((self.host.strip('[]'), self.port), timeout=timeout)
+        try:
+            if self.tls:
+                ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+                ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+                ctx.check_hostname = False          # the pin decides (a station's own certificate, no CA)
+                ctx.verify_mode = ssl.CERT_NONE
+                sock = ctx.wrap_socket(sock, server_hostname=None if _is_ip(self.host) else self.host)
+                der = sock.getpeercert(binary_form=True) or b''
+                seen = fingerprint_of(der)
+                if self.pin is None:
+                    raise CertProblem('CertUnknown', seen)
+                if not hmac.compare_digest(seen, self.pin):
+                    raise CertProblem('CertChanged', seen)
+        except BaseException:
+            sock.close()
+            raise
+        conn = http.client.HTTPConnection(self.host.strip('[]'), self.port, timeout=timeout)
+        conn.auto_open = 0          # never a new connection behind our back (it would carry no pin check)
+        conn.sock = sock
+        self.http = conn
+        return self
+
+    def request(self, method: str, way: str, body=None, token: str = '', timeout: float = REQUEST_TIMEOUT_S):
+        """ (status, dict); Lost on any transport error (the connection is closed then) """
+        conn = self.http
+        if conn is None or conn.sock is None:
+            raise Lost(NO_CONNECTION)
+        headers = {'Accept': 'application/json'}
+        data = None
+        if body is not None:
+            data = wire.dumps(body).encode('utf-8')
+            headers['Content-Type'] = 'application/json; charset=utf-8'
+        if token:
+            headers['Authorization'] = f'Bearer {token}'
+        try:
+            conn.sock.settimeout(timeout)
+            conn.request(method, PREFIX + way, body=data, headers=headers)
+            resp = conn.getresponse()
+            raw = resp.read(ANSWER_MAX + 1)
+            status = resp.status
+            if resp.will_close:
+                self.close()
+        except (OSError, http.client.HTTPException, ValueError) as ex:
+            self.close()
+            raise Lost(f'{NO_CONNECTION} ({type(ex).__name__})') from None
+        if len(raw) > ANSWER_MAX:
+            self.close()
+            raise Lost(f'{NO_CONNECTION} (answer too large)')
+        try:
+            answer = wire.loads(raw.decode('utf-8')) if raw else {}
+        except (ValueError, UnicodeDecodeError):
+            self.close()
+            raise Lost(f'{NO_CONNECTION} (no wire data)') from None
+        if not isinstance(answer, dict):
+            self.close()
+            raise Lost(f'{NO_CONNECTION} (no wire data)')
+        return status, answer
+
+    def close(self):
+        conn, self.http = self.http, None
+        if conn is not None:
+            try:
+                conn.close()
+            except Exception:       # noqa: BLE001 - closing a dead socket
+                pass
+
+
+class _NetSub:
+    """ a subscription: events wait here until poll() (or drain(), the collector's way) hands them over """
+
+    def __init__(self, handler, kinds, name):
+        self.handler = handler
+        self.kinds = None if kinds is None else frozenset(kinds)
+        self.name = name
+        self._items = collections.deque()
+        self._lock = threading.Lock()
+
+    def wants(self, kind: str) -> bool:
+        return self.kinds is None or kind in self.kinds
+
+    def put(self, kind: str, fields: dict):
+        with self._lock:
+            if len(self._items) >= SUB_QUEUE_MAX:
+                dropped = len(self._items)
+                self._items.clear()
+                self._items.append(('resync', {'dropped': dropped}))
+                return
+            self._items.append((kind, fields))
+
+    def has_work(self) -> bool:
+        return bool(self._items)
+
+    def drain(self, budget_s: float = 0.02, max_n: int = 200) -> int:
+        end = time.monotonic() + budget_s
+        n = 0
+        while n < max_n:
+            with self._lock:
+                if not self._items:
+                    break
+                kind, fields = self._items.popleft()
+            n += 1
+            try:
+                self.handler(kind, fields)
+            except Exception:       # noqa: BLE001 - one handler never stops the others
+                logger.exception(f'NetClient: handler of {self.name} failed on {kind}')
+            if time.monotonic() > end:
+                break
+        return n
+
+
+class NetClient(UiClient):
+    origin = 'net'
+
+    def __init__(self, host: str, port: int, tls: bool = True, pin=None):
+        if not isinstance(host, str) or not host.strip():
+            raise TypeError('host must be a non-empty str')
+        if isinstance(port, bool) or not isinstance(port, int) or not 0 < port < 65536:
+            raise TypeError('port must be an int 1-65535')
+        self.host, self.port, self.tls, self.pin = host.strip(), port, bool(tls), norm_pin(pin)
+        self.role = 'viewer'
+        self.client_id = ''
+        self.remote_system = False
+        self.state = 'closed'
+        self.why = ''
+        self._since = time.time()
+        self._lock = threading.RLock()
+        self._ctl_lock = threading.Lock()       # one request at a time on the control connection
+        self._jd_lock = threading.Lock()        # job_done of the stream against binding a job id to its ticket
+        self._gen = 0                           # one per login: threads of an older one stop
+        self._ctl = self._ev = None
+        self._token = ''
+        self._call = ''
+        self._seq = 0
+        self._versions = {}
+        self._subs = []
+        self._outbox = collections.deque()      # done calls for poll(), in order
+        self._sendq = queue.Queue()
+        self._sender = None
+        self._events_thread = None
+        self._recent = collections.OrderedDict()    # job id -> job_done fields (seen before it was bound)
+        self._tickets = AsyncTickets(MAX_OPEN_ASYNC[self.origin])
+        self._calls = AsyncTickets(MAX_OPEN_CALLS[self.origin])
+        self._call_keys = itertools.count(1)
+        self._book = PendingCalls()
+        self._closed = False
+
+    # ------------------------------------------------------------------ properties
+    @property
+    def server(self) -> str:
+        host = f'[{self.host}]' if ':' in self.host and not self.host.startswith('[') else self.host
+        return f'{host}:{self.port}'
+
+    # ------------------------------------------------------------------ login
+    def login_async(self, call: str, password: str, done) -> int:
+        if not isinstance(call, str) or not call.strip():
+            raise TypeError('call must be a non-empty str')
+        return self._start_login(call.strip().upper(), password, done, 'login')
+
+    def relogin_async(self, password: str, done) -> int:
+        if not self._call:
+            raise RuntimeError('relogin_async without a login before')
+        return self._start_login(self._call, password, done, 'relogin')
+
+    def _start_login(self, call, password, done, why) -> int:
+        if not isinstance(password, str):
+            raise TypeError('password must be a str')
+        if not callable(done):
+            raise TypeError('done must be callable')
+        if self._closed:
+            raise RuntimeError('NetClient: closed')
+        with self._lock:
+            old = self._end_login_locked()
+            self._gen += 1
+            gen = self._gen
+            self._call = call
+            self._set_state('connecting', '')
+        self._logout_quietly(old)
+        if old:
+            self._end_open()            # the tickets of the login before end here, as on a lost login
+        self._ensure_sender()
+        self._sendq.put(lambda: self._login(gen, call, password, done, why))
+        return gen
+
+    def _login(self, gen, call, password, done, why):
+        """ sender thread: pinned connection, then the login request, then the event connection """
+        info, error = self._login_steps(gen, call, password)
+        password = None         # noqa: F841 - kept nowhere after the request
+        with self._lock:
+            if gen != self._gen:
+                return          # a newer login or close() took over: this one is dropped
+            if error:
+                self._close_conns_locked()
+                self._token = ''
+                self._set_state('closed', '')
+                self._outbox.append((done, (False, error, info)))
+                return
+            self._set_state('connected', why)
+            self._outbox.append((done, (True, '', info)))
+            self._emit_state_locked(why)
+            self._events_thread = threading.Thread(target=self._events_loop, args=(gen,), daemon=True,
+                                                   name='NetClient-events')
+            self._events_thread.start()
+
+    def _login_steps(self, gen, call, password) -> tuple:
+        """ (info, '') or (info or None, 'Class: text'); nothing of the password in either """
+        if not self.tls and not is_local_host(self.host):
+            return None, 'Refused: TLS is needed outside this computer'
+        try:
+            ctl = self._open()
+        except CertProblem as ex:
+            return {'fingerprint': ex.fingerprint}, f'{ex.kind}: the certificate of the station is not the known one'
+        except OSError as ex:
+            return None, f'NoConnection: {type(ex).__name__}'
+        body = {'call': call, 'password': password, 'proto': list(PROTOS), 'popt_ver': _own_version(),
+                'client': CLIENT_NAME}
+        try:
+            with self._ctl_lock:
+                status, answer = ctl.request('POST', 'login', body)
+        except Lost as ex:
+            return None, f'NoConnection: {ex}'
+        finally:
+            body = None         # noqa: F841 - the password leaves this scope with the request
+        if status != 200 or not isinstance(answer.get('token'), str):
+            ctl.close()
+            return None, _error_text(answer.get('error') or 'NoConnection', answer.get('msg'))
+        token = answer['token']
+        role = answer.get('role') if answer.get('role') in ('viewer', 'operator', 'admin') else 'viewer'
+        with self._lock:
+            if gen != self._gen:
+                ctl.close()
+                return None, 'NoConnection: replaced'
+            self._ctl, self._token = ctl, token
+            self.role, self.client_id = role, str(answer.get('client_id') or '')
+            self.remote_system = answer.get('remote_system') is True
+            self._seq, self._versions = 0, {}
+        try:
+            self._attach(gen, answer.get('ticket'))
+        except CertProblem as ex:
+            self._logout_quietly((ctl, token))
+            return {'fingerprint': ex.fingerprint}, f'{ex.kind}: the certificate of the station is not the known one'
+        except (OSError, RuntimeError) as ex:
+            self._logout_quietly((ctl, token))
+            return None, f'NoConnection: events ({type(ex).__name__})'
+        warn = [w for w in answer.get('warn') or [] if isinstance(w, str)]
+        return {'role': role, 'remote_system': self.remote_system, 'proto': str(answer.get('proto') or ''),
+                'popt_ver': str(answer.get('popt_ver') or ''), 'warn': warn, 'fingerprint': self.pin or ''}, ''
+
+    def _open(self) -> _Conn:
+        return _Conn(self.host, self.port, self.tls, self.pin).open()
+
+    def _attach(self, gen, ticket):
+        """ a new event connection, bound by the one-time ticket (§4.3) """
+        if not isinstance(ticket, str):
+            raise RuntimeError('no ticket')
+        ev = self._open()
+        try:
+            status, answer = ev.request('POST', 'events/attach', {'ticket': ticket}, self._token)
+        except Lost:
+            ev.close()
+            raise
+        if status != 200:
+            ev.close()
+            raise RuntimeError(str(answer.get('error') or 'attach refused'))
+        with self._lock:
+            if gen != self._gen:
+                ev.close()
+                raise RuntimeError('replaced')
+            old, self._ev = self._ev, ev
+            if not self._seq:
+                self._seq = int(answer.get('seq') or 0)
+        if old is not None:
+            old.close()
+
+    # ------------------------------------------------------------------ step-up
+    def step_up_async(self, password: str, done) -> int:
+        if not isinstance(password, str):
+            raise TypeError('password must be a str')
+        if not callable(done):
+            raise TypeError('done must be callable')
+        gen = self._gen
+        self._ensure_sender()
+        self._sendq.put(lambda: self._step_up(gen, password, done))
+        return gen or 1
+
+    def _step_up(self, gen, password, done):
+        try:
+            status, answer = self._ctl_request(gen, 'step_up', {'password': password})
+        except Lost:
+            result = (False, _error_text('NoConnection', NO_CONNECTION), None)
+        else:
+            if status == 200 and answer.get('ok') is True:
+                result = (True, '', int(answer.get('valid_s') or 0))
+            else:
+                result = (False, STEP_UP_FAILED, None)
+        password = None     # noqa: F841
+        with self._lock:
+            self._outbox.append((done, result))
+
+    # ------------------------------------------------------------------ queries
+    def query(self, name: str, /, **args):
+        status, answer = self._ctl_request(self._gen, 'query', {'name': name, 'args': args})
+        if status != 200:
+            raise self._refusal(answer, QueryRefused)
+        self._note_version(name, answer)
+        if 'job_id' in answer and 'value' not in answer:
+            return int(answer['job_id'])
+        return answer.get('value')
+
+    def query_reveal(self, name: str, /, **args):
+        status, answer = self._ctl_request(self._gen, 'query', {'name': name, 'args': args, 'reveal': True})
+        if status != 200:
+            raise self._refusal(answer, QueryRefused)
+        return answer.get('value')
+
+    def snapshot_version(self, name: str) -> int:
+        return int(self._versions.get(name, 0))
+
+    def snapshot_versions(self, names) -> dict:
+        if not isinstance(names, (list, tuple)) or len(names) > queries.SNAP_NAMES_MAX or \
+                not all(isinstance(n, str) for n in names):
+            raise ValueError(f'snapshot_versions: a list of at most {queries.SNAP_NAMES_MAX} names')
+        versions = self._versions
+        return {n: int(versions[n]) for n in names if n in versions}
+
+    def query_async(self, name: str, args=None, done=None, owner=None, reveal: bool = False) -> int:
+        if not isinstance(reveal, bool):
+            raise TypeError('reveal must be a bool')
+        q = queries.QUERIES.get(name)
+        if q is None:
+            log_throttled(logger, logging.WARNING, ('ui_async_refused', 'net', '(unregistered)'),
+                          "NetClient: query_async '(unregistered)' refused: unknown query")
+            return 0
+        deadline = queries.SLOW_DEADLINE_S if q.slow else REQUEST_TIMEOUT_S
+        ticket = self._tickets.new(name, done, owner, deadline)
+        if not ticket:
+            log_throttled(logger, logging.WARNING, ('ui_async_full', 'net', q.name),
+                          f"NetClient: '{q.name}' refused: too many open queries")
+            return 0
+        body = {'name': name, 'args': dict(args or {}), 'async': True}
+        if reveal:
+            body['reveal'] = True
+        gen = self._gen
+        self._ensure_sender()
+        self._sendq.put(lambda: self._send_query(gen, ticket, name, body))
+        return ticket
+
+    def _send_query(self, gen, ticket, name, body):
+        try:
+            status, answer = self._ctl_request(gen, 'query', body)
+        except Lost:
+            self._tickets.answer(ticket, False, NO_CONNECTION, None)
+            return
+        if status != 200:
+            self._tickets.answer(ticket, False, _error_text(answer.get('error') or 'QueryRefused',
+                                                           answer.get('msg')), None)
+            return
+        if 'value' in answer:
+            if not answer.get('secret'):
+                self._note_version(name, answer)
+            self._tickets.answer(ticket, True, '', answer.get('value'))
+            return
+        job_id = answer.get('job_id')
+        if isinstance(job_id, bool) or not isinstance(job_id, int):
+            self._tickets.answer(ticket, False, 'QueryRefused: no job id', None)
+            return
+        with self._jd_lock:
+            self._tickets.bind_job(ticket, job_id)
+            early = self._recent.pop(job_id, None)
+        if early is not None:
+            self._tickets.answer_job(job_id, *self._job_end(early[1]))
+
+    # ------------------------------------------------------------------ commands
+    def call(self, name: str, /, **args) -> int:
+        return self._call_sync(name, args, False)
+
+    def call_reveal(self, name: str, /, **args) -> int:
+        return self._call_sync(name, args, True)
+
+    def _call_sync(self, name, args, reveal) -> int:
+        local, ends = self._book.sending(name)
+        self._deliver(ends)
+        if not local:
+            raise CommandRefused(f'{name}: too many open commands')
+        body = {'name': name, 'args': args}
+        if reveal:
+            body['reveal'] = True
+        try:
+            status, answer = self._ctl_request(self._gen, 'call', body, sent_matters=True)
+        except _NotSent:
+            self._book.refused(local)
+            raise Lost(NO_CONNECTION) from None
+        except Lost:
+            self._deliver(self._book.no_answer(local))
+            return local
+        if status != 200:
+            self._book.refused(local)
+            raise self._refusal(answer, CommandRefused)
+        job_id = answer.get('job_id')
+        if isinstance(job_id, bool) or not isinstance(job_id, int):
+            self._deliver(self._book.no_answer(local))
+            return local
+        with self._jd_lock:
+            got = self._book.accepted(local, job_id)
+            early = self._recent.pop(job_id, None)
+        if early is not None:
+            self._book.done(job_id)     # it ended already (the subscribers had its job_done): not open any more
+        return got
+
+    def call_async(self, name: str, args=None, done=None, owner=None, reveal: bool = False) -> int:
+        if not isinstance(reveal, bool):
+            raise TypeError('reveal must be a bool')
+        if name not in commands.COMMANDS:
+            log_throttled(logger, logging.WARNING, ('ui_call_async_refused', 'net', '(unregistered)'),
+                          "NetClient: call_async '(unregistered)' refused: unknown command")
+            return 0
+        no = self._calls.new(f'call#{next(self._call_keys)}', done or _no_done, owner, float('inf'))
+        if not no:
+            log_throttled(logger, logging.WARNING, ('ui_call_async_refused', 'net', name, 'full'),
+                          f"NetClient: call_async '{name}' refused: too many open commands")
+            return 0
+        body = {'name': name, 'args': dict(args or {})}
+        if reveal:
+            body['reveal'] = True
+        gen = self._gen
+        self._ensure_sender()
+        self._sendq.put(lambda: self._send_call(gen, no, body))
+        return CALL_TICKET_BASE + no
+
+    def _send_call(self, gen, no, body):
+        try:
+            status, answer = self._ctl_request(gen, 'call', body, sent_matters=True)
+        except _NotSent:
+            self._calls.answer(no, False, NO_CONNECTION, None)
+            return
+        except Lost:
+            self._calls.answer(no, False, RESULT_UNKNOWN, None)
+            return
+        if status != 200:
+            self._calls.answer(no, False, _error_text(answer.get('error') or 'CommandRefused', answer.get('msg')),
+                               None)
+            return
+        job_id = answer.get('job_id')
+        if isinstance(job_id, bool) or not isinstance(job_id, int):
+            self._calls.answer(no, False, RESULT_UNKNOWN, None)
+            return
+        with self._jd_lock:
+            self._calls.bind_job(no, job_id)
+            early = self._recent.pop(job_id, None)
+        if early is not None:
+            self._calls.answer_job(job_id, *self._job_end(early[1]))
+
+    # ------------------------------------------------------------------ tickets
+    def cancel(self, ticket: int):
+        if ticket >= CALL_TICKET_BASE:
+            self._calls.cancel(ticket - CALL_TICKET_BASE)
+        else:
+            self._tickets.cancel(ticket)
+
+    def cancel_owner(self, owner):
+        self._tickets.cancel_owner(owner)
+        self._calls.cancel_owner(owner)
+
+    # ------------------------------------------------------------------ events
+    def subscribe(self, handler, kinds=None, name: str = None):
+        if not callable(handler):
+            raise TypeError('handler must be callable')
+        sub = _NetSub(handler, kinds, name or 'net')
+        with self._lock:
+            self._subs.append(sub)
+        return sub
+
+    def unsubscribe(self, sub):
+        with self._lock:
+            if sub in self._subs:
+                self._subs.remove(sub)
+
+    def poll(self) -> int:
+        """ the GUI's tick: the due done calls (login, step-up, tickets), then the events of every subscription """
+        n = 0
+        while True:
+            with self._lock:
+                if not self._outbox:
+                    break
+                fnc, args = self._outbox.popleft()
+            n += 1
+            try:
+                fnc(*args)
+            except Exception:       # noqa: BLE001 - a done that raises is logged, never raised
+                logger.exception('NetClient: done failed')
+        n += self._tickets.poll() + self._calls.poll()
+        with self._lock:
+            subs = list(self._subs)
+        for sub in subs:
+            if sub.has_work():
+                n += sub.drain(0.05, 1000)
+        return n
+
+    def _events_loop(self, gen):
+        """ events thread of one login: the long poll; a broken event connection heals, a lost login ends it """
+        while True:
+            with self._lock:
+                if gen != self._gen:
+                    return
+                ev, token, seq = self._ev, self._token, self._seq
+            try:
+                if ev is None:
+                    raise Lost(NO_CONNECTION)
+                status, answer = ev.request('GET', f'events?seq={seq}&wait={EVENTS_WAIT_S}', None, token,
+                                            timeout=EVENTS_TIMEOUT_S)
+            except Lost:
+                if not self._heal(gen):
+                    return
+                continue
+            if status != 200:
+                self._login_gone(gen, answer)
+                return
+            if not self._take_bundle(gen, answer):
+                return
+
+    def _take_bundle(self, gen, answer) -> bool:
+        """ False when the login ended """
+        rs = answer.get('remote_system')
+        changed = False
+        with self._lock:
+            if gen != self._gen:
+                return False
+            if isinstance(rs, bool) and rs != self.remote_system:
+                self.remote_system, changed = rs, True
+            versions = answer.get('versions')
+            if isinstance(versions, dict):
+                self._versions = {k: v for k, v in versions.items() if isinstance(v, int)}
+        if changed:
+            with self._lock:
+                self._emit_state_locked('remote_system')
+        if answer.get('resync') is True:
+            self._resync(gen, answer.get('seq'))
+        for event in answer.get('events') or []:
+            if isinstance(event, dict) and isinstance(event.get('kind'), str):
+                self._take_event(event['kind'], event.get('f') if isinstance(event.get('f'), dict) else {})
+        with self._lock:
+            if gen != self._gen:
+                return False
+            if answer.get('resync') is not True and isinstance(answer.get('seq'), int):
+                self._seq = max(self._seq, answer['seq'])
+        ended = answer.get('ended')
+        if ended:
+            self._lost(gen, WHY_OF.get(str(ended), str(ended)))
+            return False
+        return True
+
+    def _take_event(self, kind, fields):
+        if kind == 'snapshot_changed':
+            name, version = fields.get('name'), fields.get('version')
+            if isinstance(name, str) and isinstance(version, int):
+                with self._lock:
+                    if version > self._versions.get(name, 0):
+                        self._versions[name] = version
+        if kind == 'job_done':
+            job_id = fields.get('id')
+            with self._jd_lock:
+                if self._tickets.answer_job(job_id, *self._job_end(fields)) or \
+                        self._calls.answer_job(job_id, *self._job_end(fields)):
+                    return
+                if isinstance(job_id, int) and not isinstance(job_id, bool):
+                    now = time.monotonic()
+                    self._recent[job_id] = (now, fields)
+                    while self._recent and (len(self._recent) > RECENT_DONE_MAX or
+                                            next(iter(self._recent.values()))[0] < now - RECENT_KEEP_S):
+                        self._recent.popitem(last=False)
+            if not self._book.done(job_id):
+                return
+        self._put(kind, fields)
+
+    @staticmethod
+    def _job_end(fields) -> tuple:
+        ok = fields.get('ok') is True
+        error = '' if ok else (_error_text('JobFailed', fields.get('error')) if fields.get('error') else 'JobFailed')
+        return ok, error, fields.get('result') if ok else None
+
+    def _resync(self, gen, seq):
+        """ events were lost: every open ticket ends, every open command is unknown; the subscribers read again """
+        with self._lock:
+            if gen != self._gen:
+                return
+            if isinstance(seq, int):
+                self._seq = seq
+        self._end_open()
+        self._put('resync', {'dropped': 0})
+
+    def _heal(self, gen) -> bool:
+        """ the event connection broke: a new ticket on the control connection, a new event connection (no
+        password). False when the login is gone """
+        with self._lock:
+            if gen != self._gen:
+                return False
+            if self.state == 'connected':
+                self._set_state('events_lost', 'connection_closed')
+                self._emit_state_locked('connection_closed')
+        for wait in itertools.chain(HEAL_WAITS_S, itertools.repeat(HEAL_WAITS_S[-1])):
+            time.sleep(wait)
+            with self._lock:
+                if gen != self._gen:
+                    return False
+            try:
+                status, answer = self._ctl_request(gen, 'ticket', {})
+            except Lost:
+                return False            # _ctl_request ended the login
+            if status != 200:
+                self._login_gone(gen, answer)
+                return False
+            try:
+                self._attach(gen, answer.get('ticket'))
+            except CertProblem:
+                self._lost(gen, 'cert_changed')
+                return False
+            except (OSError, RuntimeError):
+                continue
+            with self._lock:
+                if gen != self._gen:
+                    return False
+                self._set_state('connected', 'events')
+                self._emit_state_locked('events')
+            return True
+        return False
+
+    def _login_gone(self, gen, answer):
+        cls = str(answer.get('error') or '')
+        self._lost(gen, 'unavailable' if cls == 'Unavailable' else 'ended')
+
+    # ------------------------------------------------------------------ control requests
+    def _ctl_request(self, gen, way, body, sent_matters: bool = False) -> tuple:
+        """ (status, answer) on the control connection of login gen; Lost (login ended) on a transport error.
+        sent_matters: _NotSent when nothing went out (no connection at all) """
+        with self._lock:
+            ctl, token = (self._ctl, self._token) if gen == self._gen else (None, '')
+        if ctl is None or not token:
+            if sent_matters:
+                raise _NotSent(NO_CONNECTION)
+            raise Lost(NO_CONNECTION)
+        try:
+            with self._ctl_lock:
+                status, answer = ctl.request('POST', way, body, token)
+        except Lost:
+            self._lost(gen, 'connection_closed')
+            raise
+        if status == 401 and answer.get('error') == 'AuthFailed':
+            self._lost(gen, 'ended')
+        elif status == 503:
+            self._lost(gen, 'unavailable')
+        return status, answer
+
+    @staticmethod
+    def _refusal(answer, default_cls):
+        cls = str(answer.get('error') or default_cls.__name__)
+        msg = answer.get('msg')
+        if cls == 'QueryTimeout':
+            return QueryTimeout(safe_text(str(msg or ''), 160))
+        if cls == 'JobFailed':
+            return JobFailed(safe_text(str(msg or ''), 160))
+        if cls in ('AuthFailed', 'Unavailable'):
+            return Lost(NO_CONNECTION)
+        if cls == default_cls.__name__:
+            return default_cls(safe_text(str(msg or ''), 160))
+        return default_cls(_error_text(cls, msg))       # StepUpRequired, Refused ...: the class leads the text
+
+    def _note_version(self, name, answer):
+        version = answer.get('version')
+        if isinstance(version, int) and not isinstance(version, bool):
+            with self._lock:
+                if version > self._versions.get(name, 0):
+                    self._versions[name] = version
+
+    # ------------------------------------------------------------------ the end of a login
+    def _lost(self, gen, why: str):
+        with self._lock:
+            if gen != self._gen or self.state in ('lost', 'closed'):
+                return
+            self._gen += 1
+            self._close_conns_locked()
+            self._token = ''
+            self._set_state('lost', why)
+            self._emit_state_locked(why)
+        self._end_open()
+        logger.info(f'NetClient: login ended ({why})')
+
+    def _end_open(self):
+        self._tickets.fail_all(NO_CONNECTION)
+        self._calls.fail_all(RESULT_UNKNOWN)
+        self._deliver(self._book.lost())
+
+    def _end_login_locked(self):
+        """ under the lock: the current login stops here; (ctl, token) to log out outside the lock, or None """
+        old = (self._ctl, self._token) if self._ctl is not None and self._token else None
+        if self._ev is not None:
+            self._ev.close()
+            self._ev = None
+        self._ctl, self._token = None, ''
+        self._gen += 1
+        return old
+
+    def _logout_quietly(self, old):
+        if not old:
+            return
+        ctl, token = old
+        try:
+            with self._ctl_lock:
+                ctl.request('POST', 'logout', {}, token, timeout=LOGOUT_TIMEOUT_S)
+        except Lost:
+            pass        # the connection is gone: its login ended with it on the station (§4.2)
+        finally:
+            ctl.close()
+
+    def _close_conns_locked(self):
+        for conn in (self._ev, self._ctl):
+            if conn is not None:
+                conn.close()
+        self._ev = self._ctl = None
+
+    def close(self):
+        """ logs out; every open ticket gets its done once here (as LocalClient.close) """
+        with self._lock:
+            if self._closed:
+                return
+            self._closed = True
+            old = self._end_login_locked()
+            was = self.state
+            self._set_state('closed', '')
+            if was != 'closed':
+                self._emit_state_locked('')
+        self._logout_quietly(old)
+        self._end_open()
+        self._sendq.put(None)
+        try:
+            self.poll()
+        finally:
+            self._tickets.clear()
+            self._calls.clear()
+            with self._lock:
+                self._subs.clear()
+                self._outbox.clear()
+
+    # ------------------------------------------------------------------ helpers
+    def _set_state(self, state, why):
+        self.state, self.why, self._since = state, why, time.time()
+
+    def _emit_state_locked(self, why):
+        self._put_locked('client_state', {'state': self.state, 'why': why, 'since': self._since,
+                                          'remote_system': self.remote_system})
+
+    def _put(self, kind, fields):
+        with self._lock:
+            self._put_locked(kind, fields)
+
+    def _put_locked(self, kind, fields):
+        for sub in self._subs:
+            if sub.wants(kind):
+                sub.put(kind, fields)
+
+    def _deliver(self, ends):
+        for fields in ends or ():
+            self._put('job_done', fields)
+
+    def _ensure_sender(self):
+        with self._lock:
+            if self._sender is None or not self._sender.is_alive():
+                self._sender = threading.Thread(target=self._send_loop, daemon=True, name='NetClient-send')
+                self._sender.start()
+
+    def _send_loop(self):
+        while True:
+            job = self._sendq.get()
+            if job is None:
+                return
+            try:
+                job()
+            except Exception:       # noqa: BLE001 - one request never stops the sender
+                log_throttled(logger, logging.ERROR, 'netclient_send', 'NetClient: a request failed', exc_info=True)
+
+
+class _NotSent(Lost):
+    """ nothing went out: no connection at all (a command is then refused, not unknown) """
+
+
+def _no_done(ok, error, result):
+    return None
+
+
+def _own_version() -> str:
+    try:
+        from cfg.constant import VER
+        return str(VER)
+    except Exception:       # noqa: BLE001 - without a version the station warns popt_version, nothing else
+        return ''
