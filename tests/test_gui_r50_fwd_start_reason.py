@@ -11,6 +11,7 @@ from bbs.bbs_main import BBS
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab
 from gui.bbs_gui import guiBBS_fwd_start as fs
+from gui.guiMain import ui_access
 from bbs_facade_world import FacadeWorld
 
 RESULTS = {'MD2BBS': (True, BBS.FWD_START_OK), 'MD4BBS': (True, BBS.FWD_START_OK),
@@ -86,7 +87,11 @@ class TestWindows(unittest.TestCase):
         from gui.bbs_gui.guiBBS_fwd_q import BBS_fwd_Q
         self.bbs.get_fwd_partner_calls.return_value = sorted(RESULTS)
         self.world = FacadeWorld(self, self.bbs)        # S2 order 6: the queue window through the facade
-        root_win = mock.MagicMock(main_win=self.root, style=None, ui_client=self.world.client)
+        # PRIO 98 (R71): no collector - the stand-in goes the old way (a MagicMock collector would look like one that
+        # polls but never deliver; the async way: tests/test_gui_bbs_fwd_start_async_r71.py)
+        root_win = mock.MagicMock(main_win=self.root, style=None, ui_client=self.world.client, ui_collector=None)
+        for attr in ui_access.ROOT_ATTRS:               # nor one under a root attribute MagicMock would make up
+            setattr(root_win, attr, None)
         win = BBS_fwd_Q(root_win)
         self.addCleanup(lambda: win.winfo_exists() and win.destroy())
         return win

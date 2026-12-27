@@ -12,7 +12,7 @@ from fnc.str_fnc import get_strTab, format_number, conv_time_DE_str, conv_timest
 from gui.bbs_gui import bbs_async_snap
 from gui.bbs_gui.bbs_async_snap import AsyncSnap, call_soon
 from gui.bbs_gui.bbs_fwd_jump import show_in_route_audit
-from gui.bbs_gui.guiBBS_fwd_start import StartWatch, partner_rows, pick_calls, result_text
+from gui.bbs_gui.guiBBS_fwd_start import StartWatch, partner_rows_soon, pick_calls, result_text
 from gui.gui_classes.guiCL_popup import popup_menu
 from gui.guiMain import ui_access
 
@@ -1095,8 +1095,9 @@ class BBS_fwd_Q(tk.Toplevel):
     def _del_fwd_id(self):
         if not self._selected_fwdid:
             return
-        ui_access.core_call(self._root_win, 'bbs.fwd_q_delete', fwd_ids=[str(f) for f in self._selected_fwdid],
-                            calls=[str(c) for c in self._selected_bbs])
+        # PRIO 98 (R71): the clicks send over call_async (call_soon), no wait for the job id; the snapshot follows
+        call_soon(self._root_win, 'bbs.fwd_q_delete', fwd_ids=[str(f) for f in self._selected_fwdid],
+                  calls=[str(c) for c in self._selected_bbs])
         self._selected_fwdid = []
         self._selected_bbs   = []
         self._update_fwdQ_tree(force_update=True)
@@ -1114,8 +1115,9 @@ class BBS_fwd_Q(tk.Toplevel):
         self._start_watch.start([str(c) for c in self._selected_bbs], self._show_fwd_result)
 
     def _do_fwd_all(self):
-        """ every partner with outgoing connect (as BBS.fwd_start_all) """
-        self._start_watch.start(pick_calls(partner_rows(self._root_win), True), self._show_fwd_result)
+        """ every partner with outgoing connect (as BBS.fwd_start_all); PRIO 98: the list over query_async """
+        partner_rows_soon(self._root_win,
+                          lambda rows: self._start_watch.start(pick_calls(rows, True), self._show_fwd_result))
 
     def _show_fwd_result(self, results: dict):
         self.fwd_info.configure(text=result_text(results, self._getTabStr).replace('\n', '   ·   '))
@@ -1123,7 +1125,7 @@ class BBS_fwd_Q(tk.Toplevel):
     def _do_timeout_reset(self):
         bbs_call = self._get_bbs_tab()
         if bbs_call:
-            ui_access.core_call(self._root_win, 'bbs.timeout_reset', call=bbs_call)
+            call_soon(self._root_win, 'bbs.timeout_reset', call=bbs_call)
 
     def _do_block_reset(self):
         port = self._port_sel_var.get()
@@ -1131,14 +1133,14 @@ class BBS_fwd_Q(tk.Toplevel):
             port_id = int(port)
         except ValueError:
             return
-        ui_access.core_call(self._root_win, 'bbs.port_block_reset', port_id=port_id)
+        call_soon(self._root_win, 'bbs.port_block_reset', port_id=port_id)
 
     ###############################
     def _reset_fwd_statistic(self):
         if messagebox.askokcancel(title=self._getTabStr('msg_box_delete_data'),
                                   message=self._getTabStr('msg_box_delete_data_msg'),
                                   parent=self):
-            ui_access.core_call(self._root_win, 'bbs.statistic_reset')     # the snapshot follows (bbs_changed)
+            call_soon(self._root_win, 'bbs.statistic_reset')     # the snapshot follows (bbs_changed)
 
     ###############################
     #
