@@ -97,8 +97,8 @@ class GpioBackend:
         """ read-only state for the pin check: {'alt': ALT function or None, 'used_by': holder or None}
             (pinctrl; without it raspi-gpio or the debugfs pinmux) """
         alt = pinctrl_alt(pin)
-        if alt is None and not pinctrl_func(pin)[0]:    # pinctrl missing or no usable answer: the other ways
-            alt = pin_function(pin)[1]
+        if alt is None:                     # the other ways: an ALT any of them shows counts (as pin_live)
+            alt = pin_function(pin, ways=('raspi-gpio', 'debugfs'))[1]
         return dict(alt=alt, used_by=None)
 
     def pin_readable(self, pin: int) -> bool:
@@ -106,8 +106,8 @@ class GpioBackend:
         return self.pin_live(pin)[0]
 
     def pin_live(self, pin: int):
-        """ R72 remote GPIO: (readable, ALT function or None) from ONE read by the first way that answers
-            (pinctrl, raspi-gpio, debugfs) - readability and function never from two ways or two moments
+        """ R72 remote GPIO: (readable, ALT function or None) from one read of all ways (pinctrl, raspi-gpio,
+            debugfs; an ALT from any of them wins) - readability and function never from two separate queries
             (SECURITY>DIREWOLF-13 SOLL 1) """
         return pin_function(pin)
 

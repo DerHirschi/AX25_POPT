@@ -468,7 +468,7 @@ class RemoteSide(unittest.TestCase):
                              (True, 'PWM0'))
             self.assertEqual(pc.raspi_gpio_func(12, run('')), (False, None))
             self.assertEqual(pc.pin_function(12, run('GPIO 12: level=0 alt=0 func=PWM0\n'), pinmux='/x/none'),
-                             (True, 'PWM0'))                               # pinctrl missing: the next way
+                             (True, 'PWM0'))                               # pinctrl missing: the other ways
         with tempfile.TemporaryDirectory() as tmp:
             os.makedirs(os.path.join(tmp, 'fe200000.gpio-pinctrl-bcm2711'))
             path = os.path.join(tmp, 'fe200000.gpio-pinctrl-bcm2711', 'pinmux-pins')
@@ -508,6 +508,20 @@ class RemoteSide(unittest.TestCase):
                     mock.patch.object(gb, 'pinctrl_alt', functools.partial(pc.pinctrl_alt, run=fake)):
                 self.assertEqual(be.pin_live(12), want)
                 self.assertEqual(be.pin_state(12)['alt'], want[1])           # the pin check agrees
+
+        def both(pinctrl, raspi):
+            def _run(args, **kw):
+                out = pinctrl if args[0] == 'pinctrl' else raspi
+                return subprocess.CompletedProcess(args, 0, stdout=out, stderr='')
+            return _run
+        with mock.patch.object(pc.shutil, 'which', lambda cmd: cmd in ('pinctrl', 'raspi-gpio')):
+            fn = lambda pin, run: pc.pin_function(pin, run, pinmux='/x/none')     # noqa: E731
+            self.assertEqual(fn(12, both('12: op dl pd | lo // GPIO12 = output\n',
+                                         'GPIO 12: level=0 alt=0 func=PWM0\n')), (True, 'PWM0'))    # ALT wins
+            self.assertEqual(fn(12, both('12: op dl pd | lo // GPIO12 = output\n', 'garbage\n')),
+                             (True, None))                                 # counter-check: one clear way
+            self.assertEqual(fn(12, both('garbage\n', 'garbage\n')), (False, None))    # junk is not GPIO
+            self.assertEqual(fn(12, both('12: zz // GPIO12 = ?\n', 'garbage\n')), (False, None))
 
     def test_pin_live_query(self):
         from poptGPIO import gpio_ui_port as gup

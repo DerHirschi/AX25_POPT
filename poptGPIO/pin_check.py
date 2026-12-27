@@ -49,8 +49,10 @@ def pinctrl_func(pin: int, run=subprocess.run):
     if not m or int(m.group(1)) != int(pin):
         return False, None
     func = m.group(2)
-    if not re.match(r'^a\d$', func):
+    if func in ('ip', 'op', 'no'):          # input, output, none: plain GPIO
         return True, None
+    if not re.match(r'^a\d$', func):
+        return False, None                  # an answer it cannot read is never plain GPIO (KOORDINATION 27.12.)
     name = m.group(3).split('=', 1)[-1].strip()
     return True, f"{func} {name}".strip()
 
@@ -100,14 +102,20 @@ def debugfs_func(pin: int, pattern=PINMUX_GLOB):
     return False, None
 
 
-def pin_function(pin: int, run=subprocess.run, pinmux=PINMUX_GLOB):
-    """ (readable, ALT function or None) by the first way that reads the pin: pinctrl, raspi-gpio, debugfs
-        pinmux (KOORDINATION 27.12.: as few 'not readable' as possible). Read only, fixed commands and paths """
-    for way in (lambda: pinctrl_func(pin, run), lambda: raspi_gpio_func(pin, run), lambda: debugfs_func(pin, pinmux)):
-        readable, alt = way()
-        if readable:
-            return readable, alt
-    return False, None
+def pin_function(pin: int, run=subprocess.run, pinmux=PINMUX_GLOB, ways=('pinctrl', 'raspi-gpio', 'debugfs')):
+    """ (readable, ALT function or None) from ALL ways that read the pin: pinctrl, raspi-gpio, debugfs pinmux
+        (KOORDINATION 27.12.). Any way that shows an ALT function wins; plain GPIO only if at least one way read
+        the pin and none shows an ALT; a way with an error or an answer it cannot parse counts as not readable,
+        never as GPIO. Read only, fixed commands and paths """
+    read = dict(pinctrl=lambda: pinctrl_func(pin, run), debugfs=lambda: debugfs_func(pin, pinmux))
+    read['raspi-gpio'] = lambda: raspi_gpio_func(pin, run)
+    readable = False
+    for way in ways:
+        ok, alt = read[way]()
+        if ok and alt:
+            return True, alt
+        readable = readable or ok is True
+    return readable, None
 
 
 def pinctrl_alt(pin: int, run=subprocess.run):
