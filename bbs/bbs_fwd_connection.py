@@ -46,76 +46,93 @@ def _head_log_value(key, val) -> bool:
 def split_next_mail(buf: bytes, bin_mode=False):
     """ Next complete mail from the received bytes: (mail, rest); (b'', buf) if none is complete yet.
         Text: up to ^Z / '/EX' (not included). Binary (FBB B/B1/B2): SOH header, STX blocks, EOT + checksum.
-        Shared by the forward session and the passive forward (PRIO 57). """
-    if not buf:
-        return b'', buf
+        Shared by the forward session and the passive forward (PRIO 57). Without memory: MailSplitter for a
+        buffer that grows (R72). """
+    return MailSplitter().split(buf, bin_mode=bin_mode)
 
-    if not bin_mode:
-        # Text mode: ^Z EOL anywhere, '/EX' EOL only as a line of its own (R22d S1)
-        match = _EOM_RE.search(buf)
-        if match is None:
+
+_EOM_BACK = 6       # '\r' (lookbehind) + '/ex\r\n': a text end that began before the new bytes is found again
+
+
+class MailSplitter:
+    """ R72 hunt (DEV-BBS): split_next_mail scanned the whole buffer again on every call - the session calls it on
+        each turn of the port loop while a mail comes in, the passive forward on each I frame. For a long mail
+        (7PLUS bulletins in text mode) that grew with the square: 128 KiB 2 s, 1 MiB about 2 minutes of the port
+        thread. It remembers the bytes it saw and how far they were read; when the next buffer only adds bytes at
+        the end (buf.startswith(seen), exact), it reads on from there. Any other buffer (cut at the front, a new
+        mail, the other mode) is read from the start, as before. """
+
+    def __init__(self):
+        self._seen = b''
+        self._bin = None
+        self._pos = 0           # text: bytes searched; binary: offset of the next block (0: header not read)
+
+    def reset(self):
+        self._seen, self._bin, self._pos = b'', None, 0
+
+    def split(self, buf: bytes, bin_mode=False):
+        buf = bytes(buf or b'')
+        bin_mode = bool(bin_mode)
+        resume = bool(self._seen) and self._bin is bin_mode and buf.startswith(self._seen)
+        pos = self._pos if resume else 0
+        self.reset()
+        if not buf:
             return b'', buf
-        return bytes(buf[:match.start()]), bytes(buf[match.end():])
+        if not bin_mode:
+            # Text mode: ^Z EOL anywhere, '/EX' EOL only as a line of its own (R22d S1)
+            match = _EOM_RE.search(buf, max(0, pos - _EOM_BACK))
+            if match is None:
+                self._seen, self._bin, self._pos = buf, False, len(buf)
+                return b'', buf
+            return bytes(buf[:match.start()]), bytes(buf[match.end():])
+        mail, rest, pos = _split_bin(buf, pos)
+        if not mail and pos:
+            self._seen, self._bin, self._pos = rest, True, pos
+        return mail, rest
 
-    # Binärmodus: FBB-Protokoll
-    if SOH not in buf:
-        logger.debug("no SOH")
-        return b'', buf
 
-    start_idx = buf.index(SOH)
-    if start_idx > 0:
-        buf = buf[start_idx:]
-
-    # Header lesen
-    if len(buf) < 2:
-        logger.debug("Mindestens SOH + Länge benötigt")
-        return b'', buf  # Mindestens SOH + Länge benötigt
-    if buf[0] != SOH:
-        logger.debug("Index 0 != SOH")
-        return b'', buf
-
-    header_length = buf[1]
-    header_end    = 2 + header_length
-    if len(buf) < header_end:
-        logger.debug("Nicht genug Daten für Header")
-        return b'', buf  # Nicht genug Daten für Header
+def _split_bin(buf: bytes, pos: int = 0):
+    """ FBB binary: (mail, rest, 0) when complete; (b'', buf, pos) with pos the next block to read (0: from the
+        start) when not yet """
+    if not pos:
+        if SOH not in buf:
+            logger.debug("no SOH")
+            return b'', buf, 0
+        start_idx = buf.index(SOH)
+        if start_idx > 0:
+            buf = buf[start_idx:]
+        # Header lesen
+        if len(buf) < 2:
+            logger.debug("Mindestens SOH + Länge benötigt")
+            return b'', buf, 0  # Mindestens SOH + Länge benötigt
+        header_end = 2 + buf[1]
+        if len(buf) < header_end:
+            logger.debug("Nicht genug Daten für Header")
+            return b'', buf, 0  # Nicht genug Daten für Header
+        pos = header_end
 
     # Datenblöcke verarbeiten
-    pos = header_end
-    total_data_size = 0
     while pos < len(buf):
         if buf[pos] == EOT:
             if pos + 1 >= len(buf):
                 logger.debug("Keine Prüfsumme")
-                return b'', buf  # Keine Prüfsumme
+                return b'', buf, pos  # Keine Prüfsumme
             # Vollständige Nachricht gefunden
             end_idx = pos + 2  # EOT + Prüfsumme
-            return bytes(buf[:end_idx]), bytes(buf[end_idx:])
-        elif buf[pos] != STX:
+            return bytes(buf[:end_idx]), bytes(buf[end_idx:]), 0
+        if buf[pos] != STX:
             # Ungültiger Blockstart, warte auf mehr Daten oder Fehler
             logger.debug("Ungültiger Blockstart, warte auf mehr Daten oder Fehler")
-            return b'', buf
+            return b'', buf, 0
+        if pos + 1 >= len(buf):
+            return b'', buf, pos  # Keine Blockgröße
+        block_size = buf[pos + 1] or 256  # 0 bedeutet 256 Bytes gemäß Protokoll
+        if pos + 2 + block_size > len(buf):
+            return b'', buf, pos  # Nicht genug Daten für Block
+        pos += 2 + block_size
 
-        pos += 1
-        if pos >= len(buf):
-            #logger.debug("Keine Blockgröße")
-            return b'', buf  # Keine Blockgröße
-
-        block_size = buf[pos]
-        if block_size == 0:
-            block_size = 256  # 0 bedeutet 256 Bytes gemäß Protokoll
-        pos += 1
-
-        block_end = pos + block_size
-        if block_end > len(buf):
-            #logger.debug("Nicht genug Daten für Block")
-            return b'', buf  # Nicht genug Daten für Block
-        total_data_size += block_size
-        pos = block_end
-
-    #logger.debug("Kein EOT gefunden, warte auf mehr Daten")
     # Kein EOT gefunden, warte auf mehr Daten
-    return b'', buf
+    return b'', buf, pos
 
 
 def parse_rx_mail(headers: dict, msg: bytes, log_tag: str):
@@ -387,6 +404,7 @@ class BBSConnection:
         self._tx_total       = 0     # bytes sent in this session (58d speed)
         ################################
         self._rx_buff        = b''
+        self._splitter       = MailSplitter()     # R72: reads a growing buffer on, not again
         self._fq_wait_from   = None   # BBS-106/110: start of the short wait after our FF (monotonic)
         self._fq_wait_mark   = None   # (partner frames, bytes received) at that start
         self._fq_wait_off    = False  # partner active after our FF: only the long timeout
@@ -611,7 +629,10 @@ class BBSConnection:
 
     def _get_next_mail_fm_rx_buff(self, bin_mode=False):
         """ The next mail from the RX buffer (b'' if none is complete yet), see split_next_mail """
-        mail, self._rx_buff = split_next_mail(self._rx_buff, bin_mode=bin_mode)
+        splitter = getattr(self, '_splitter', None)
+        if splitter is None:
+            splitter = self._splitter = MailSplitter()
+        mail, self._rx_buff = splitter.split(self._rx_buff, bin_mode=bin_mode)
         return mail
 
     def _connection_tx(self, raw_data: b''):
