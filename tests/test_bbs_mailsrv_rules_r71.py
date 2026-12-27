@@ -46,6 +46,40 @@ class TestItems(unittest.TestCase):
                 ca.mailsrv_items({'cfg': cfg}, popt_cfg=Store())
 
 
+class TestRedactedFromTheNet(unittest.TestCase):
+    """ SECURITY>BBS-72: '***' from the net keeps the stored value, before the checks (as aprs.settings_save) """
+    STORED = {'bind': '127.0.0.1', 'tls_cert': '/etc/popt/a.pem', 'port': 10093}
+
+    def keep(self, form, origin='net', stored=None):
+        with mock.patch('core.ui_port.commands.current_origin', return_value=origin):
+            return ca.keep_redacted(form, self.STORED if stored is None else stored, 'pop3')
+
+    def test_mark_keeps_the_stored_value_only_from_the_net(self):
+        self.assertEqual(self.keep({'bind': '***', 'tls_cert': '***', 'port': 10094}),
+                         {'bind': '127.0.0.1', 'tls_cert': '/etc/popt/a.pem', 'port': 10094})
+        self.assertEqual(self.keep({'bind': '***'}, origin='local'), {'bind': '***'})
+        with self.assertRaises(ValueError):
+            self.keep({'tls_key': '***'})                                   # nothing stored there
+
+    def test_the_command_puts_it_back_before_apply_form(self):
+        import bbs.bbs_ui_port_mailsrv as port
+        from core.ui_port.jobs import JobFailed
+        got = []
+        core = mock.Mock(get_bbs=lambda: None)
+        with mock.patch.object(port, '_cfg', return_value={'pop3': dict(self.STORED)}), \
+                mock.patch.object(port, 'apply_form', lambda form, mgr, **kw: got.append(form) or {'ok': True}), \
+                mock.patch('core.ui_port.commands.current_origin', return_value='net'):
+            port._mailsrv_apply(core, {'pop3': {'bind': '***', 'on': True}})
+            with self.assertRaises(JobFailed):
+                port._mailsrv_apply(core, {'pop3': {'tls_key': '***'}})
+        self.assertEqual(got, [{'bind': '127.0.0.1', 'on': True}])
+
+    def test_items_see_the_mark_as_no_change(self):
+        store = Store(pop3={'bind': '127.0.0.1', 'tls_cert': '/etc/popt/a.pem'})
+        [(_a, old, new)] = ca.mailsrv_items({'cfg': {'pop3': {'bind': '***', 'tls_cert': '***'}}}, popt_cfg=store)
+        self.assertEqual(old, new)
+
+
 class TestNetRules(unittest.TestCase):
     """ through net_admin as a remote admin sees it (needs DEV-Rechte's FACADE_ITEMS entry) """
 
@@ -80,6 +114,7 @@ class TestNetRules(unittest.TestCase):
         self.assertEqual(self.verdict({'pop3': {'on': False}}), ('', ''))
         self.assertEqual(self.verdict({'pop3': {'allow_plain': False}}), ('', ''))
         self.assertEqual(self.verdict({'pop3': {'dele_mode': 'read'}}), ('', ''))
+        self.assertEqual(self.verdict({'pop3': {'bind': '***'}}), ('', ''))      # the mark: unchanged
 
 
 if __name__ == '__main__':
