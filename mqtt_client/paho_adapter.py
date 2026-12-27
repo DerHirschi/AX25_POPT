@@ -10,11 +10,13 @@ answers in PoPT's own words so that mqtt_client/mqtt_link.py never sees paho and
 No exception text leaves this module: paho and ssl messages may name the user or the host.
 """
 import logging
+import os
 import ssl
 import time
 
 from cfg.log_helpers import log_throttled
 
+CA_MISSING = 'CaFileMissing'   # K8: the own CA file is not there (the class-name style of the other results)
 RES_CONNECTED = 'connected'
 RES_AUTH = 'auth'           # CONNACK 4/5 (MQTT 5 reason codes 134/135): user or password refused
 RES_REFUSED = 'refused'     # any other refusal by the broker
@@ -108,8 +110,15 @@ class PahoAdapter:
             if user:
                 client.username_pw_set(user, password or None)
             if tls:
-                client.tls_set(ca_certs=tls_ca or None, cert_reqs=ssl.CERT_REQUIRED)
-                client.tls_insecure_set(False)
+                # SECURITY>KOORDINATION-540 K8: an own CA file that is not there (or not readable) is a TLS failure
+                # (mqtt_tls_fail, the TLS wait), not a network one - so is any error of the TLS set-up
+                if tls_ca and not os.path.isfile(tls_ca):
+                    return RES_TLS, CA_MISSING
+                try:
+                    client.tls_set(ca_certs=tls_ca or None, cert_reqs=ssl.CERT_REQUIRED)
+                    client.tls_insecure_set(False)
+                except Exception as exc:       # noqa: BLE001 - a CA file paho or ssl cannot read
+                    return RES_TLS, type(exc).__name__
             client.will_set(will_topic, 'offline', qos=1, retain=True)
             client.connect(host, int(port), KEEPALIVE)
             self._peer = self._peer_of_socket()
