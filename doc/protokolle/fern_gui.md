@@ -37,8 +37,8 @@ sind die JSON-Drahtform aus `core/ui_port/wire.py`; Fehler kommen als `{"error":
   Stunde) und schreibt das Audit `secret_read` mit den Feldnamen, nie den Werten. Hashes und Schlüssel bleiben `***`.
   Die Antwort trägt `secret: true`; der Client cacht und loggt sie nie.
 - Die Login-Antwort trägt `queries` (R71, §4.1): die Namen der Queries, die diese Anmeldung fragen darf. Die
-  Fern-GUI schaltet ihre Menüpunkte damit frei. Fehler beim Bauen: leere Liste. Ein älterer Kern ohne das Feld:
-  die GUI nimmt ihre eigene Tabelle wie bisher.
+  Fern-GUI schaltet ihre Menüpunkte damit frei. Fehler beim Bauen: leere Liste, dann ist alles ausgegraut.
+  Ein älterer Kern ohne das Feld: die GUI nimmt ihre eigene Tabelle wie bisher.
 - Am Draht (R69): Feld `"reveal": true` bei `query` und `call` (§5.1, §5.2). Fehlt der Step-up, kommt der
   Fehler `StepUpRequired` (403). Den Step-up macht der Weg `step_up` mit dem GUI-Passwort (§4.5): nur admin, mit
   Login-Bremse, gilt 10 Minuten je Anmeldung.
@@ -186,7 +186,11 @@ Example values in this file: server 192.0.2.10 port 10093, calls MD1xxx.
   refused by the core all the same. Only names, never values. The GUI enables its menu entries with it
   (`gui/guiMain/ui_access.has_query`): the remote GUI's own process loads no area module and knows only the base
   queries. The list is built at login only; area modules loaded later do not show until the next login.
-  - Building the list fails: `[]` and a warning in the core's log; the login itself goes on.
+  - Building the list fails: `[]` and a warning in the core's log; the login itself goes on. Fail-closed: the
+    remote GUI then greys every entry enabled by `has_query` until the next login (the core checks each query
+    by itself anyway).
+  - A snapshot of the login: a change of `web.gui.remote_system` during the login (§6.1) shows in the list only
+    at the next login. Display only - the core decides every request by the switch of now.
   - An older core without the field (or a value that is no list): the NetClient keeps `query_names = None`, and
     `has_query` falls back to the GUI process's own table, as before R71. Entries that are no strings are dropped.
 

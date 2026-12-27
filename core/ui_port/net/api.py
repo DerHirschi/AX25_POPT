@@ -110,11 +110,12 @@ def _remote_system() -> bool:
 
 def _query_names(role: str) -> list:
     """ the queries this login may ask (core/ui_port/queries.names_for): the remote GUI enables its menu entries
-    with them (gui/guiMain/ui_access.has_query); [] if the table cannot be read """
+    with them (gui/guiMain/ui_access.has_query); [] if the table cannot be read (fail-closed: has_query is then
+    False for every name; the core checks each query by itself anyway) """
     try:
         from core.ui_port.queries import names_for
         return names_for('net', role)
-    except Exception as ex:     # noqa: BLE001 - a login never fails on the list; the GUI then asks its own table
+    except Exception as ex:     # noqa: BLE001 - a login never fails on the list; the GUI then greys all (fail-closed)
         logger.warning(f'GUI listener: query list not built ({ex!r})')
         return []
 
