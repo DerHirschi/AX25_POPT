@@ -49,6 +49,10 @@ from core.ui_port.jobs import JobFailed
 from core.ui_port.plain import freeze, plain
 
 JOB_WAIT_S = 0.5            # a local caller waits at most this long for a job query
+# query_async, local (R73 PRIO, live: the routing window stayed empty): nobody waits blocked for an async answer, so
+# its deadline is not JOB_WAIT_S (the limit of a blocking wait in the Tk thread) - a core round of 2.5 s let every
+# answer run out at 0.5 s. A job query's answer may take this long (a core round over it is stuck anyway)
+ASYNC_DEADLINE_S = 20.0
 SLOW_DEADLINE_S = 60.0         # query_async (S3.4c): a slow query's answer on the client side at the latest
 SNAP_NAMES_MAX = 64            # snapshot_versions (fern_gui.md 5.1b): names per call
 REFRESH_S = 1.0             # snapshots without a dirty mark are built again after this long (counters, states)

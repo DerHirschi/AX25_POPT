@@ -527,7 +527,9 @@ class NetClient(UiClient):
             log_throttled(logger, logging.WARNING, ('ui_async_refused', 'net', '(unregistered)'),
                           "NetClient: query_async '(unregistered)' refused: unknown query")
             return 0
-        deadline = queries.SLOW_DEADLINE_S if q.slow else REQUEST_TIMEOUT_S
+        # R73: the answer comes as job_done over the stream after the core's round - as long as locally (a long core
+        # round must not let it run out), never shorter than one request
+        deadline = queries.SLOW_DEADLINE_S if q.slow else max(REQUEST_TIMEOUT_S, queries.ASYNC_DEADLINE_S)
         ticket = self._tickets.new(name, done, owner, deadline)
         if not ticket:
             log_throttled(logger, logging.WARNING, ('ui_async_full', 'net', q.name),

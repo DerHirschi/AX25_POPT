@@ -147,14 +147,15 @@ class LocalClient(_CoreSideClient):
 
     def query_async(self, name: str, args=None, done=None, owner=None) -> int:
         """ S3.4c (fern_gui.md §5.1a): a ticket (> 0); done(ok, error, value) comes exactly once in a later
-        poll() - a snapshot in the next one, a job when it ended (deadline JOB_WAIT_S, slow SLOW_DEADLINE_S).
+        poll() - a snapshot in the next one, a job when it ended (deadline ASYNC_DEADLINE_S, slow SLOW_DEADLINE_S;
+        R73: not JOB_WAIT_S, the limit of a blocking wait - a long core round let every answer run out).
         0 when refused at once (unknown name, arguments, limit): no done then. Never waits, never raises for the
         query (only for a done or owner that is no callable or key) """
         q = queries.QUERIES.get(name)
         slow = q is not None and bool(q.slow)
         shown = q.name if q is not None else '(unregistered)'     # the log names only registered queries (F2)
         ticket = self._tickets.new(name, done, owner,
-                                   queries.SLOW_DEADLINE_S if slow else queries.JOB_WAIT_S)
+                                   queries.SLOW_DEADLINE_S if slow else queries.ASYNC_DEADLINE_S)
         if not ticket:
             log_throttled(logger, logging.WARNING, ('ui_async_full', self.client_id, shown),
                           f"UI queries: '{shown}' of {self.client_id} refused: too many open queries")
