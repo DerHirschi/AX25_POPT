@@ -9,6 +9,7 @@ from typing import List, Mapping, Tuple
 FEC_FX25 = 1                # = rx_quality.FEC_FX25
 FEC_IL2P = 2                # = rx_quality.FEC_IL2P
 FX25_HINT_MIN = 3           # FX.25 frames heard before the hint "station sends FX.25, own FX25TX is off"
+IL2P_HINT_MIN = 3           # the same for IL2P and the own IL2PTX
 
 
 def _get(m, *keys):
@@ -58,3 +59,12 @@ def fx25_hint(summary, own_fx25tx_on: bool) -> bool:
     if not isinstance(share, (int, float)) or not isinstance(n, int) or isinstance(n, bool):
         return False
     return share * n >= FX25_HINT_MIN
+
+
+def il2p_hint(summary, own_il2ptx_on: bool) -> bool:
+    """ show the hint 'station sends IL2P, own IL2PTX of this port is off' (button to the setting, never switched
+        by PoPT)? At least IL2P_HINT_MIN IL2P frames heard since PoPT started (not kept over a restart) """
+    if own_il2ptx_on:
+        return False
+    n = _get(summary, 'rx_il2p', 'n')
+    return isinstance(n, int) and not isinstance(n, bool) and n >= IL2P_HINT_MIN

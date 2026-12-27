@@ -347,6 +347,8 @@ class DirewolfConfInfo:
         self.mycalls = []
         self.tx_keywords = []       # [(keyword, line number)]
         self.gpio_pins = []         # [(channel, pin, line number)]
+        self.fx25tx = {}            # channel -> FX25TX value (P99: own FEC transmit, for the receive hint)
+        self.il2ptx = {}            # channel -> IL2PTX value
         self.channels = []
 
     @property
@@ -409,6 +411,11 @@ def parse_conf(text: str) -> DirewolfConfInfo:
             info.mycalls.append(args[0].upper())
         elif kw in DW_TX_KEYWORDS:
             info.tx_keywords.append((kw, lnr))
+        elif kw in ('FX25TX', 'IL2PTX') and args:
+            # only with a number: the meaning without one is not documented locally
+            v = _int(args[0])
+            if v is not None:
+                (info.fx25tx if kw == 'FX25TX' else info.il2ptx)[channel] = v
         elif kw == 'PTT' and args:
             # PTT GPIO [-]n   |   PTT GPIOD chip [-]n
             mode = args[0].upper()

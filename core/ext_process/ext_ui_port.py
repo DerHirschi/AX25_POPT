@@ -22,6 +22,10 @@ For the Dire Wolf page, so it touches no file and runs no program on the compute
 
 Receive quality (DW_EMPFANGSGUETE, P99): frozen answers for the MH list and the station view (DEV-GUI-2):
     ext.rx_quality query, admin (call, port): RxAggregate.summary() of that station on that port, or None
+    ext.rx_cells   query, admin (port -1, since -1): the MH cells of every station with data, newest first, and a
+                   version; with since == version cells is None (the MH list asks every 2 s)
+    ext.rx_own_fec query, admin, slow (port): FX25TX / IL2PTX of the port's instance (gen or its own conf, the
+                   values only, never its text) for the FX.25 / IL2P hint
     ext.rx_hints   query, admin (name): instance hints {kind: (count, last time, channel)} (level_high,
                    fx25_too_long, no_level, no_fx25, no_quiet_decode)
                    Levels name who is heard how strongly: sysop (admin) only (user decision 25.12.); no file,
@@ -44,6 +48,7 @@ from core.ui_port.commands import command
 from core.ui_port.jobs import JobFailed
 from core.ui_port.queries import query
 
+RX_CELLS_MAX = 500          # MH cells of one answer at most (ext.rx_cells)
 LOG_LINES_MAX = 1000        # lines of one answer at most (the ring of an instance holds 500)
 PATH_MAX = 4096             # characters of a path argument
 CONF_MAX_BYTES = 1024 * 1024
@@ -91,6 +96,55 @@ def _rx_quality(core, call, port):
         return None
     svc = _rx_service()
     return svc.aggregate.summary(call.upper(), port) if svc is not None else None
+
+
+@query('ext.rx_cells', role='admin', args={'port': (int, -1), 'since': (int, -1)}, local_only=True)
+def _rx_cells(core, port, since):
+    """ the MH cells of the receive quality: {version, cells}. cells [{call, port, last_level, last_fec}], newest
+        first, at most RX_CELLS_MAX; port -1 = every port. With since == version (nothing new) cells is None """
+    svc = _rx_service()
+    if svc is None:
+        return {'version': 0, 'cells': []}
+    version, cells = svc.aggregate.cells(None if port < 0 else port, RX_CELLS_MAX)
+    return {'version': version, 'cells': None if since == version else cells}
+
+
+@query('ext.rx_own_fec', role='admin', args={'port': int}, slow=True, local_only=True)
+def _rx_own_fec(core, port):
+    """ own FEC transmit of a Dire Wolf port for the FX.25 / IL2P hint: {fx25tx, il2ptx, source}. fx25tx 0 = off,
+        il2ptx -1 = off, None = not known; source 'gen' (conf written by PoPT), 'conf' (own conf) or None """
+    from core.ext_process import direwolf as dw
+    pcfg = (_cfg().get_port_CFGs() or {}).get(port) or {}
+    name = pcfg.get('parm_ext_instance') or ''
+    inst = next((c for c in (_cfg().get_ext_process_cfg() or []) if isinstance(c, dict) and c.get('name') == name),
+                None)
+    if not name or inst is None:
+        return {'fx25tx': None, 'il2ptx': None, 'source': None}
+    if inst.get('conf_mode') == 'popt' and isinstance(inst.get('gen'), dict):
+        g = inst['gen']
+        res = {'fx25tx': g.get('fx25tx'), 'il2ptx': g.get('il2ptx'), 'source': 'gen'}
+    else:
+        path = inst.get('conf') or ''
+        text, _reason = _read_conf_plain(path) if path else (None, '')
+        if text is None:
+            return {'fx25tx': None, 'il2ptx': None, 'source': None}
+        info = dw.parse_conf(text)
+        ch = int(pcfg.get('parm_kiss_channel', 0) or 0)
+        res = {'fx25tx': info.fx25tx.get(ch, 0), 'il2ptx': info.il2ptx.get(ch, -1), 'source': 'conf'}
+    res.update(fec_args(inst.get('extra_args')))
+    return res
+
+
+def fec_args(argv) -> dict:
+    """ FEC transmit switched on in the extra arguments (man direwolf: -X n FX.25, -I n / -i n IL2P); they win
+        over the conf. {} when none is given """
+    args = [str(a) for a in (argv or ())] if isinstance(argv, (list, tuple)) else []
+    out = {}
+    for i, a in enumerate(args):
+        opt, val = a[:2], a[2:] or (args[i + 1] if i + 1 < len(args) else '')
+        if opt in ('-X', '-I', '-i') and val.isdigit():
+            out['fx25tx' if opt == '-X' else 'il2ptx'] = int(val)
+    return out
 
 
 @query('ext.rx_hints', role='admin', args={'name': str}, local_only=True)

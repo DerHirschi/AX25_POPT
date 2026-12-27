@@ -65,6 +65,11 @@ class ParseLevel(unittest.TestCase):
         self.assertEqual(rq.parse_level_ex('Digipeater WIDE2 (probably MD1GHI-3) audio level = 44(20/21)    |___'),
                          ('MD1GHI-3', 44, 20, 21, rq.FEC_PLAIN, '|___', 'WIDE2', False))
 
+    def test_conf_fec_transmit(self):
+        from core.ext_process.direwolf_gen import parse_conf
+        info = parse_conf('FX25TX 16\nCHANNEL 1\nIL2PTX 0\nCHANNEL 2\nFX25TX\nIL2PTX x\n')
+        self.assertEqual((info.fx25tx, info.il2ptx), ({0: 16}, {1: 0}))     # no number: not known
+
     def test_field_counts(self):
         self.assertEqual(rq.field_counts('20:0.+|_'), {'len': 8, 'none': 1, 'bar': 1, 'colon': 1, 'dot': 1,
                                                        'plus': 1, 'digit': 3, 'fixed': 12})

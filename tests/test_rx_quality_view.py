@@ -87,5 +87,67 @@ class Queries(Base):
             with self.assertRaises(QueryRefused):
                 NetSession(self.core, role).query('ext.rx_hints', name='dw1')
 
+    def test_rx_cells_with_version(self):
+        self.svc.aggregate.add(2, rq.Sample('MD2ABC', 0, 41, rq.FEC_PLAIN, '|', 0.0))
+        got = self.admin.query('ext.rx_cells')
+        self.assertEqual([(c['call'], c['port']) for c in got['cells']], [('MD2ABC', 2), ('MD1ABC', 1)])
+        self.assertEqual(view.text_cell(got['cells'][1]), '50 FX')
+        again = self.admin.query('ext.rx_cells', since=got['version'])
+        self.assertEqual((again['version'], again['cells']), (got['version'], None))     # nothing new
+        self.assertEqual([c['call'] for c in self.admin.query('ext.rx_cells', port=1)['cells']], ['MD1ABC'])
+        with mock.patch.object(ext_ui_port, 'RX_CELLS_MAX', 1):
+            self.assertEqual(len(self.admin.query('ext.rx_cells')['cells']), 1)
+        with mock.patch.object(core_setup, '_rx_quality', None):
+            self.assertEqual(self.admin.query('ext.rx_cells'), {'version': 0, 'cells': []})
+
+    def test_il2p_hint(self):
+        for _ in range(3):
+            self.svc.aggregate.add(1, rq.Sample('MD1IJL', 0, 61, rq.FEC_IL2P, '0', 0.0))
+        got = self.admin.query('ext.rx_quality', call='MD1IJL', port=1)
+        self.assertEqual(got['rx_il2p'], {'n': 3, 'frames': 3})
+        self.assertTrue(view.il2p_hint(got, own_il2ptx_on=False))
+        self.assertFalse(view.il2p_hint(got, own_il2ptx_on=True))
+        self.assertFalse(view.il2p_hint(self.admin.query('ext.rx_quality', call='MD1ABC', port=1), False))
+        self.assertFalse(view.il2p_hint(None, False))
+
+
+class OwnFec(Base):
+    def setUp(self):
+        super().setUp()
+        import os
+        import tempfile
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.conf = os.path.join(tmp.name, 'direwolf.conf')
+        with open(self.conf, 'w', encoding='utf-8') as f:
+            f.write('CHANNEL 0\nFX25TX 32\nCHANNEL 1\nIL2PTX 1\n')
+        self.cfg.ext = [dict(name='dw1', conf=self.conf), dict(name='dw2', conf_mode='popt',
+                                                               gen=dict(fx25tx=0, il2ptx=1)),
+                        dict(name='dw3', conf=self.conf, extra_args=['-X', '64'])]
+        self.cfg.ports = {1: {'parm_ext_instance': 'dw1'}, 2: {'parm_ext_instance': 'dw1', 'parm_kiss_channel': 1},
+                          3: {'parm_ext_instance': 'dw2'}, 4: {}, 5: {'parm_ext_instance': 'dw3'}}
+
+    def ask(self, port):
+        return ext_ui_port._rx_own_fec(self.core, port)     # slow: as a job over the client; here directly
+
+    def test_registered_slow_admin_local(self):
+        from core.ui_port import QUERIES
+        q = QUERIES['ext.rx_own_fec']
+        self.assertEqual((q.role, q.slow, q.local_only), ('admin', True, True))
+
+    def test_from_conf_gen_and_args(self):
+        self.assertEqual(self.ask(1), {'fx25tx': 32, 'il2ptx': -1, 'source': 'conf'})
+        self.assertEqual(self.ask(2), {'fx25tx': 0, 'il2ptx': 1, 'source': 'conf'})
+        self.assertEqual(self.ask(3), {'fx25tx': 0, 'il2ptx': 1, 'source': 'gen'})
+        self.assertEqual(self.ask(4), {'fx25tx': None, 'il2ptx': None, 'source': None})
+        self.assertEqual(self.ask(5)['fx25tx'], 64)                 # -X wins over the conf
+
+    def test_fec_args(self):
+        self.assertEqual(ext_ui_port.fec_args(['-X', '1', '-I1']), {'fx25tx': 1, 'il2ptx': 1})
+        self.assertEqual(ext_ui_port.fec_args(['-i', '0', '-X']), {'il2ptx': 0})
+        self.assertEqual(ext_ui_port.fec_args('-X 16'), {})
+        self.assertEqual(ext_ui_port.fec_args(None), {})
+
+
 if __name__ == '__main__':
     unittest.main()

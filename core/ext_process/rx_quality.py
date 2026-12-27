@@ -232,6 +232,7 @@ class RxAggregate:
         self._clock = clock
         self._lock = threading.Lock()
         self._entries: 'collections.OrderedDict[Tuple[str, object], _Entry]' = collections.OrderedDict()
+        self.version = 0            # + 1 with every sample: the MH asks again only after a change
 
     def add(self, port, sample: Sample):
         level = min(LEVEL_RANGE[1], max(LEVEL_RANGE[0], int(sample.level)))
@@ -246,6 +247,9 @@ class RxAggregate:
             e.last_level, e.last_fec = level, sample.fec
             e.fields.update(field_counts(sample.field))
             e.fields['frames'] += 1
+            if sample.fec == FEC_IL2P:
+                e.fields['il2p'] += 1
+            self.version += 1
             self._put(e, 'rx_level', level, now)
             if sample.fec in (FEC_PLAIN, FEC_FX25):         # IL2P and unknown: no FX.25 share sample
                 self._put(e, 'rx_fec', sample.fec, now)
@@ -275,7 +279,21 @@ class RxAggregate:
                     'rx_level': {'med': _median(levels), 'lo': _pct(levels, 0.1), 'hi': _pct(levels, 0.9),
                                  'n': len(levels)},
                     'rx_fec': {'fx25_share': (sum(fecs) / len(fecs)) if fecs else None, 'n': len(fecs)},
-                    'last_level': e.last_level, 'last_fec': e.last_fec, 'field': dict(e.fields)}
+                    'last_level': e.last_level, 'last_fec': e.last_fec, 'field': dict(e.fields),
+                    'rx_il2p': {'n': e.fields['il2p'], 'frames': e.fields['frames']}}
+
+    def cells(self, port=None, limit: int = 500) -> Tuple[int, list]:
+        """ (version, [{call, port, last_level, last_fec}]) for the MH list, newest first, at most limit;
+            port None: every port """
+        out = []
+        with self._lock:
+            for (call, p), e in reversed(self._entries.items()):
+                if port is not None and p != port:
+                    continue
+                if len(out) >= limit:
+                    break
+                out.append({'call': call, 'port': p, 'last_level': e.last_level, 'last_fec': e.last_fec})
+            return self.version, out
 
     def take_new(self, final: bool = False) -> list:
         """ samples of finished minutes not handed out yet, per entry: [(call, port, {kind: [(ts, value), ...]})].

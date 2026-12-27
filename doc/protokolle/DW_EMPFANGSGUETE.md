@@ -190,19 +190,30 @@ Unable to send FX.25.  Falling back to regular AX.25.
 
 ## 7. Display and hint (owners named, details with them)
 
-Data for the GUI only through the facade (`ext.rx_quality` call/port, `ext.rx_hints` instance; admin, locally
-and as a remote sysop). Formatting in `rx_quality_view`:
-- MH cell: last level plus ` FX` or ` IL2P`.
-- Station rows: median (range), n; FX.25 share.
-- Hint: at least 3 FX.25 frames in the kept samples while the own FX25TX is off.
+Data for the GUI only through the facade, all admin and `local_only` (a remote sysop reads them, section 6).
+- `ext.rx_quality` (call, port): the summary of one station.
+  It holds `rx_level`, `rx_fec` (FX.25 share), `rx_il2p` (IL2P frames since the start), `last_level` and `last_fec`.
+- `ext.rx_cells` (port −1 = all, since): the MH cells `{call, port, last_level, last_fec}`, newest first, at most 500.
+  The answer carries a `version`. With `since` equal to it, `cells` is `None`, so the MH list asks every 2 s
+  without a load.
+- `ext.rx_own_fec` (port; slow): the own FEC transmit of the port's instance for the hints. It returns
+  `fx25tx` (0 off) and `il2ptx` (−1 off), or `None` when not known.
+  - The source is `gen` (conf written by PoPT) or `conf` (own conf; only `FX25TX n` / `IL2PTX n` with a number, per channel).
+  - `-X n`, `-I n` and `-i n` in the extra arguments win (`man direwolf`).
+- `ext.rx_hints` (instance): the instance hints of section 5.
 
+Formatting in `rx_quality_view` (Tk-free):
+- `text_cell`: last level plus ` FX` or ` IL2P`.
+- `detail_rows`: median (range), n; FX.25 share.
+- `fx25_hint`: at least 3 FX.25 frames in the kept samples while the own FX25TX is off.
+- `il2p_hint`: at least 3 IL2P frames since the start while the own IL2PTX is off.
 
 | Where | What | Owner |
 |---|---|---|
 | MH list | column "Pegel" (last level), mark `FX` / `IL2P`; column can be switched off, off by default (the table is 1195 px wide) | DEV-GUI-2 |
 | Station / UserDB | level median and range with n, FX.25 share, per port | DEV-GUI-2 |
 | Dire Wolf tab | instance hints of section 5 | DEV-Direwolf |
-| Hint with button | "MD1ABC sends FX.25 (n frames), own FX25TX of this port is off" → button opens the setting; never switched by PoPT (decision 25.12.) | DEV-Direwolf (logic), DEV-GUI-2 (view) |
+| Hint with button | "MD1ABC sends FX.25 (n frames), own FX25TX of this port is off" (the same for IL2P) → button opens the setting; never switched by PoPT (decision 25.12.) | DEV-Direwolf (logic), DEV-GUI-2 (view) |
 
 ## 8. Tests (synthetic lines only)
 
