@@ -204,6 +204,34 @@ class RoundTripTest(_Base):
         self.shell.tick()                                   # not due yet
         self.assertEqual(len(self.admin.sent), n)
 
+    def test_end_by_the_server_stops_the_client(self):
+        """ A1 (R72 bug hunt): 'exit' - the shell ends by itself (task() at the server), the next poll brings the
+        reason; the client ends and sends nothing more (before: open, a poll every 5/30 s for ever) """
+        self.open()
+        self.server.session.proc.kill()
+        self.server.session.proc.wait(5)
+        self.server.task()
+        self.assertIsNone(self.server.session)
+        self.clock.now += 6
+        self.shell.tick()
+        self.answer()
+        self.assertEqual((self.shell.state, self.shell.end), (cl.STATE_ENDED, 'exit'))
+        n = len(self.admin.sent)
+        for _ in range(3):
+            self.clock.now += 60
+            self.shell.tick()
+        self.assertEqual(len(self.admin.sent), n)
+
+    def test_signed_no_shell_of_an_older_server_ends(self):
+        """ A1: a server without the end reason answers 'no shell' (signed): the client ends too """
+        self.open()
+        self.server.close()
+        self.server._last_end = ''                          # as an older server: no reason kept
+        self.clock.now += 6
+        self.shell.tick()
+        self.answer()
+        self.assertEqual((self.shell.state, self.shell.end), (cl.STATE_ENDED, 'no shell'))
+
     def test_link_closed_and_new_login(self):
         self.open()
         self.admin._prp_root.prp_auth.admin_sig.set_tx_key(b'j' * 32, login=(PW_HASH, b'\x08' * 16))

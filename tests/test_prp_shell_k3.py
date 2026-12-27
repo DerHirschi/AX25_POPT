@@ -220,7 +220,9 @@ class ShellTest(_Base):
         self.assertEqual(answer['end'], 'close')
         self.check_signed(answer, 'close', ctr)
         self.assertIsNone(srv.active_server())
-        self.assertEqual(self.req('line', d='ls')[0]['reason'], 'no shell')
+        answer, ctr = self.req('line', d='ls')                     # A1: the ended shell says why, signed
+        self.assertEqual((answer['status'], answer['end']), ('ok', 'close'))
+        self.check_signed(answer, 'line', ctr)
 
     def test_forged_frame_does_not_end_the_shell(self):
         """ SECURITY>PRP-31 SOLL-2: one unsigned or wrongly signed frame leaves the admin's shell running. The
@@ -321,6 +323,46 @@ class ShellTest(_Base):
         self.admin.prp_root.prp_auth.admin_sig.set_rx_key(b'n' * 32, login=(PW_HASH, b'\x08' * 16))
         self.server.task()
         self.assertIsNone(self.server.session)                      # login replaced
+
+    def test_end_between_requests_reaches_the_client(self):
+        """ A1 (R72 bug hunt): the shell ends by task() (idle) between two requests: the next poll, line and intr
+        get the reason as 'end' (signed), close gets end 'close'; before: 'no shell' and the client polled on """
+        clock = [1000.0]
+        self.server = srv.ShellServer(self.admin, cfg_getter=lambda: self.cfg, store=self.store,
+                                      clock=lambda: clock[0])
+        self._open()
+        clock[0] += 60 * 60 + 1
+        self.server.task()
+        self.assertIsNone(self.server.session)
+        for op, data in (('poll', {}), ('line', {'d': 'ls'}), ('intr', {})):
+            answer, ctr = self.req(op, **data)
+            self.assertEqual((answer['status'], answer.get('end')), ('ok', 'idle'), op)
+            self.check_signed(answer, op, ctr)
+        self.assertEqual(self.req('close')[0]['end'], 'close')
+        # a new login has no ended shell: 'no shell' as before
+        self.admin.prp_root.prp_auth.admin_sig.set_rx_key(b'n' * 32, login=(PW_HASH, b'\x08' * 16))
+        ks = sig.derive_session_key(KEY, PW_HASH, b'\x08' * 16, ADMIN, OWN)
+        self.client = sig.ShellSigner(ks, 'client')
+        self.assertEqual(self.req('poll')[0].get('reason'), 'no shell')
+
+    def test_open_again_by_the_owner_replaces(self):
+        """ A5: the open answer got lost; the same signed-in owner opens again: the old shell ends, a fresh one
+        runs (before: 'shell already open' and the client could not close what it did not know) """
+        self._open()
+        first = self.server.session
+        self._open()
+        self.assertIsNot(self.server.session, first)
+        self.assertTrue(first.ended)
+        self.assertIs(srv.active_server(), self.server)
+        self.assertIn('close', [d.get('end') for a, _c, _i, d in self.sec.audits if a == 'shell_end'])
+
+    def test_start_error_frees_the_slot(self):
+        """ A9: an error other than OSError at the start leaves no slot taken """
+        with mock.patch.object(sess.ShellSession, 'start', side_effect=RuntimeError('no thread')):
+            with self.assertLogs(level='WARNING'):
+                self.assertEqual(self.req('open')[0]['reason'], 'shell not started')
+        self.assertIsNone(srv.active_server())
+        self._open()
 
     def test_conditions_checked_again_before_each_line(self):
         """ SECURITY>PRP-64 SOLL 1 (spec D.5, test S27): a condition gone ends the shell before the next line """

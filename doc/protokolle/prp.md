@@ -1751,6 +1751,12 @@ Procedure:
 - Output is UTF-8. An incomplete character at the end of an answer waits for the next answer; invalid bytes
   are replaced by U+FFFD.
 - `end` in an answer: the shell is gone (reasons D.10); the client shows it and sends nothing more.
+- A shell that ended between two requests (D.10: idle, time, exit, off, revoked) is still told: the next
+  `line`, `poll` or `intr` of the same login gets `{"status":"ok","d":"","more":false,"end":<reason>}`, a
+  `close` gets `end: close`, both signed. Only without an ended shell of this login the answer is `no shell`; a
+  client that gets a signed `no shell` while open ends as well (servers before R72).
+- `open` while a shell of the same call and login runs (its open answer got lost): the old shell ends
+  (`close`) and a new one starts. Another call, or another login, still gets `shell already open`.
 
 Line rules (server, D.5 passed):
 - At most 256 characters; no control characters except TAB; otherwise `line too long` / `control characters`.
