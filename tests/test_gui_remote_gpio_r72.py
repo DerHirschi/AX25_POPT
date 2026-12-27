@@ -347,7 +347,7 @@ class WindowTest(unittest.TestCase):
         self.f = self.facade()
         cfgs = freeze(plain({1: {'parm_PortName': 'VHF', 'parm_StationCalls': [OP]},
                              2: {'parm_PortName': 'AXIP', 'parm_StationCalls': ['MD1XYZ']}}))
-        mirror = SimpleNamespace(get_port_CFGs=lambda: cfgs)
+        mirror = self.make_mirror(cfgs)
         patches = [mock.patch('prp.prp_ui.service.get_hub', lambda core: self.f.hub),
                    mock.patch('prp.prp_gpio.ui_port._LAYOUTS', {}),
                    mock.patch.object(up, 'CFG_data_path', self.dir),
@@ -357,6 +357,7 @@ class WindowTest(unittest.TestCase):
                    mock.patch('gui.settings.core_link.call', self.f.call),
                    mock.patch('gui.settings.core_link.remote', lambda win: self.remote),
                    mock.patch('gui.automation.guiRemoteGpio.mirror_of', lambda owner: mirror),
+                   mock.patch('gui.guiMain.ui_access.mirror_of', lambda owner: mirror),
                    mock.patch('gui.guiToplevelBase.POPT_CFG.get_guiCFG_language', lambda: self.lang),
                    mock.patch('gui.automation.guiRemoteGpio.TICK_MS', 600000)]
         for p in patches:
@@ -370,6 +371,9 @@ class WindowTest(unittest.TestCase):
 
     def facade(self):
         return Facade()
+
+    def make_mirror(self, cfgs):
+        return SimpleNamespace(get_port_CFGs=lambda: cfgs)
 
     def tearDown(self):
         if hasattr(self, 'win'):

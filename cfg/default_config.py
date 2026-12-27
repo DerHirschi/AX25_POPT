@@ -617,6 +617,8 @@ def getNew_maniGUI_parm():
         # Netz > Lagebild, the filters and layers of the big window (R72 list check #14, gui/netmap/model.py
         # normalize_filters); {} = the factory values
         gui_netmap_filters          = {},
+        # Netz > Fern-GPIO, port and path last used per peer (R72 gap audit, gui/automation/remote_gpio_view.py)
+        gui_remote_gpio_peers       = {},
         # Overall system window: the connection table beside the schema shown (DEV-GUI R50, user)
         gui_schema_table            = True,
         # Routing window, tab Check: filter of the list of ways all / no_ok / locked (NETROM-119, R50)

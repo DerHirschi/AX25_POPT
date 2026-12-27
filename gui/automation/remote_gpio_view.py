@@ -414,3 +414,29 @@ def ports_of(port_cfgs, own) -> list:
 def vias_of(text) -> tuple:
     """ 'MD2DIG, MD3DIG' -> ('MD2DIG', 'MD3DIG'); the facade checks the calls again (at most 2) """
     return tuple(v.upper() for v in str(text or '').replace(',', ' ').split() if v)
+
+
+# ------------------------------------------------------------------------------------ port and path per peer
+# R72 gap audit: the window kept neither - choosing another peer reset the port and left the path of the one before
+# (a peer opened over the wrong digis). Kept in the GUI config (gui_main_parm, mirror), at most PEER_WAYS_MAX peers.
+PEER_WAYS_KEY = 'gui_remote_gpio_peers'
+PEER_WAYS_MAX = 50
+
+
+def peer_way(raw, peer) -> tuple:
+    """ (port id or None, path text) last used for a peer; (None, '') unknown or not readable """
+    way = _get(raw, _norm(peer))
+    port = _get(way, 'port')
+    vias = _get(way, 'vias')
+    vias = [v for v in vias if isinstance(v, str)] if isinstance(vias, (list, tuple)) else []
+    return (port if type(port) is int else None), ', '.join(vias_of(' '.join(vias))[:2])
+
+
+def with_way(raw, peer, port, vias) -> dict:
+    """ the kept ways with this one (the newest last; the oldest dropped beyond PEER_WAYS_MAX) """
+    out = {str(k): dict(v) for k, v in (raw.items() if isinstance(raw, Mapping) else ()) if isinstance(v, Mapping)}
+    out.pop(_norm(peer), None)
+    out[_norm(peer)] = {'port': port if type(port) is int else None, 'vias': list(vias_of(' '.join(vias))[:2])}
+    while len(out) > PEER_WAYS_MAX:
+        out.pop(next(iter(out)))
+    return out
