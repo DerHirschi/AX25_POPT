@@ -14,6 +14,8 @@ stations and gpio_* come with later steps, never here.
 SOLL 2 (SECURITY>WEB-58): no IPv4/IPv6 address and no host name leaves this module - names and text values are
 cleaned (no_address); topic keys and unique_id never come from a free name: ports by their number, sensors by
 a keyed hash of the name (sensor_key: 's' + 12 hex, mask_host of this installation), never in plain text.
+A new data/host_mask.key (lost, new installation) gives every sensor a new id: Home Assistant shows new
+entities, the old ones are cleared through discovery_sent.json (SECURITY>WEB-60 KANN A; for the manual).
 Tk-free, standard library only.
 """
 import json

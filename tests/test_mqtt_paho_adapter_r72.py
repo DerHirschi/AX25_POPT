@@ -55,6 +55,7 @@ class TestPaho(unittest.TestCase):
         for _ in range(A.INBOX_MAX + 5):
             adapter._on_message(None, None, msg)
         self.assertEqual(len(adapter.messages()), A.INBOX_MAX)
+        self.assertEqual((adapter.take_dropped(), adapter.take_dropped()), (5, 0))
         self.assertFalse(adapter.subscribe('popt/t/cmd/#'))          # not connected: False, never raises
 
     def test_closed_port_is_net_never_raises(self):

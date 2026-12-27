@@ -22,7 +22,7 @@ RULE = PREFIX + '/cmd/rule/tuer'
 class Gate(Fresh):
     def setUp(self):
         super().setUp()
-        for why in (K.DROP_RETAIN, K.DROP_SIZE, K.DROP_FLOOD, K.DROP_DENIED, K.DROP_BUSY):
+        for why in (K.DROP_RETAIN, K.DROP_SIZE, K.DROP_FLOOD, K.DROP_DENIED, K.DROP_BUSY, 'inbox'):
             from cfg import log_helpers
             log_helpers._THROTTLE.reset(('mqtt', 'cmd_drop', why))
             self.addCleanup(log_helpers._THROTTLE.reset, ('mqtt', 'cmd_drop', why))
@@ -111,6 +111,16 @@ class TestLimits(Gate):
         self.gate.flush()
         self.assertEqual(len(self.reports), 2)                 # nothing new, nothing sent
 
+    def test_inbox_overflow_counts_as_flood(self):
+        """ SECURITY>WEB-60 KANN B: what the adapter dropped goes to security as mqtt_flood """
+        with self.assertLogs('mqtt_client.commands', 'WARNING'):
+            self.gate.count_flood(5)
+        self.gate.count_flood(0)
+        self.gate.count_flood(None)
+        self.clock.t += 61
+        self.gate.flush()
+        self.assertEqual(self.reports, [('mqtt_flood', {'dropped': 5, 'limit': K.PER_MINUTE})])
+
     def test_never_raises(self):
         def boom(_k, _t):
             raise RuntimeError('x')
@@ -121,6 +131,7 @@ class TestLimits(Gate):
 
 class CmdAdapter(FakeAdapter):
     inbox = []
+    dropped = 0
 
     def subscribe(self, topic):
         self.log.append(('subscribe', topic))
@@ -129,6 +140,10 @@ class CmdAdapter(FakeAdapter):
     def messages(self):
         out, CmdAdapter.inbox[:] = list(CmdAdapter.inbox), []
         return out
+
+    def take_dropped(self):
+        n, CmdAdapter.dropped = CmdAdapter.dropped, 0
+        return n
 
 
 class CmdMqtt(FakeMqtt):
@@ -173,6 +188,19 @@ class TestService(Fresh):
         CmdAdapter.inbox.extend([(RULE, b'1', False), (PREFIX + '/cmd/notify', b'Hallo', False)])
         svc.run_once()
         self.assertEqual((self.fired, self.shown), ([('mqtt', RULE)], ['MQTT: Hallo']))
+
+    def test_adapter_overflow_reaches_security(self):
+        fake = CmdMqtt()
+        svc = self.make(fake, commands=True)
+        svc.run_once()
+        CmdAdapter.dropped = 7
+        from cfg import log_helpers
+        log_helpers._THROTTLE.reset(('mqtt', 'cmd_drop', 'inbox'))
+        with self.assertLogs('mqtt_client.commands', 'WARNING'):
+            svc.run_once()
+        self.clock.t += 61
+        svc.run_once()
+        self.assertIn(('report', 'mqtt', '', 'mqtt_flood', {'dropped': 7, 'limit': K.PER_MINUTE}), self.sec.calls)
 
     def test_switching_commands_off_rebuilds_without_subscription(self):
         fake = CmdMqtt()

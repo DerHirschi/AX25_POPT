@@ -73,6 +73,11 @@ prefix (MQTT topics are case sensitive); the SSID keeps its hyphen, e.g. `md1abc
 
 - PoPT subscribes only to `<p>/cmd/<name>` for each name of the allow list, **no wildcard** (`#`, `+`).
 - The v0 topic `popt/station/<call>/notify` is dropped in v1 until there is a use for it.
+- R72: a sensor's topic key and `unique_id` are never its name, but `s` + 12 hex of a keyed hash of the name
+  (`data/host_mask.key`), so no address or host name in a sensor name reaches the broker. If `host_mask.key` is
+  created anew (lost, new installation), every sensor gets a new id: Home Assistant shows new entities, PoPT
+  clears the old ones on the next connect (`data/mqtt/discovery_sent.json`). The full topic tree of R72 follows
+  with the settings page (step 6).
 
 ### 2.3 JSON fields (status)
 

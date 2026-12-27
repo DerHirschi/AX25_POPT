@@ -204,6 +204,9 @@ class MqttLink:
         if self._commands is not None:
             for topic, payload, retain in adapter.messages():
                 self._commands.handle(topic, payload, retain)
+            take = getattr(adapter, 'take_dropped', None)
+            if callable(take):
+                self._commands.count_flood(take())
             self._commands.flush()
         self._flush()
         return 0.0

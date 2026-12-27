@@ -49,11 +49,13 @@ class PahoAdapter:
         self._client.on_disconnect = self._on_disconnect
         self._client.on_message = self._on_message
         self._inbox = []
+        self.inbox_dropped = 0      # messages over INBOX_MAX in one loop turn (the gate reports them as mqtt_flood)
         self._connack = None
         self._up = False
         self._peer = ''
 
-    # paho VERSION2 callbacks (paho thread = our thread: we call loop() ourselves, never loop_start)
+    # paho VERSION2 callbacks. Thread model (SECURITY>WEB-60 KANN C): never loop_start/loop_forever - only the
+    # service thread 'popt-mqtt' calls loop(), so the callbacks, _inbox and messages() run in that one thread
     def _on_connect(self, _client, _userdata, _flags, reason_code, _properties=None):
         self._connack = _code(reason_code)
         self._up = self._connack == 0
@@ -62,7 +64,9 @@ class PahoAdapter:
         self._up = False
 
     def _on_message(self, _client, _userdata, message):
-        if len(self._inbox) < INBOX_MAX:            # more in one loop turn: dropped (the gate counts floods)
+        if len(self._inbox) >= INBOX_MAX:           # more in one loop turn: dropped and counted
+            self.inbox_dropped += 1
+        else:
             self._inbox.append((str(getattr(message, 'topic', '') or ''), bytes(getattr(message, 'payload', b'') or b''),
                                 bool(getattr(message, 'retain', False))))
 
@@ -77,6 +81,11 @@ class PahoAdapter:
         """ (topic, payload, retain) received since the last call """
         out, self._inbox = self._inbox, []
         return out
+
+    def take_dropped(self) -> int:
+        """ messages dropped over INBOX_MAX since the last call """
+        n, self.inbox_dropped = self.inbox_dropped, 0
+        return n
 
     def connect(self, host, port, tls, tls_ca, user, password, will_topic, clock=time.monotonic) -> tuple:
         client = self._client

@@ -136,6 +136,13 @@ class CommandGate:
             return DONE
         return self._drop(DROP_DENIED, DROP_DENIED)
 
+    def count_flood(self, n: int):
+        """ messages the adapter dropped before they reached the gate (more than its inbox in one turn) """
+        if isinstance(n, int) and n > 0:
+            self._counts[DROP_FLOOD] += n
+            log_throttled(logger, logging.WARNING, ('mqtt', 'cmd_drop', 'inbox'),
+                          'MQTT: %d commands dropped (too many at once)', n)
+
     def flush(self):
         """ once a minute: the dropped commands to the security system (sums, never topics or payloads) """
         now = self._clock()
