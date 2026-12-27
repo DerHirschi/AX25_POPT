@@ -102,6 +102,38 @@ class DirectoryTest(_Base):
         self.assertGreater(len(zeros), rotations, 'PFH repeats inside a rotation')
         self.assertEqual(len(self.dir_frames()), rotations, 'a directory frame only when a rotation starts')
 
+    def test_short_paclen_sends_a_shorter_pfh(self):
+        """ R71 (Testwache hint 1): at PACLEN 128 PoPT's own PFH (with SHA-256 0x8050) does not fit 128 - 19 bytes;
+        the entry carries the same file's PFH without 0x8050 (and without 0x26 when that is still too long), a
+        valid PFH with the right body size, header checksum of its own """
+        from ax25.ax25_ft.pacsat import pb_rx
+        cases = (('a.txt', 128, {pfh_mod.ID_USER_NAME}), ('n' * 60 + '.txt', 128, set()),
+                 ('a.txt', 256, {pfh_mod.ID_USER_NAME, pfh_mod.ID_POPT_SHA256}))
+        for name, paclen, has in cases:
+            with self.subTest(name=name[:12], paclen=paclen):
+                self.setUp()
+                self.put(name, b'a' * 300)
+                srv = self.server(paclen=paclen, pb_tx_dir=True)
+                self.run_for(srv, 300)
+                dirs = self.dir_frames()
+                self.assertTrue(dirs, srv.counters())
+                self.assertNotIn('dir_too_big', srv.counters())
+                entry, reason = pb_frame.parse_dir(dirs[0])
+                self.assertEqual(reason, '')
+                self.assertLessEqual(len(dirs[0]), paclen)
+                header, reason = pfh_mod.parse_pfh(entry.data + pfh_mod.END_ITEM)
+                self.assertEqual(reason, '')
+                self.assertTrue(header.header_sum_ok())
+                self.assertEqual(header.file_size - header.body_offset, 300)
+                ids = {item_id for item_id, _data in header.items}
+                self.assertEqual(ids & {pfh_mod.ID_USER_NAME, pfh_mod.ID_POPT_SHA256}, has)
+                # our own receiver lists it among the heard servers with name and body size
+                rx = pb_rx.make_receiver({'pb_rx_enabled': True, 'pb_rx_ports': ['0']}, self.clock, SendLog(),
+                                         self.data, mycall='MD5XYZ')
+                rx.feed(MYCALL, 'QST-1', 0xBD, dirs[0], port='0')
+                files = [f for s in rx.rx.snapshot()['servers'] for f in s['files']]
+                self.assertEqual([f['size'] for f in files], [300])
+
     def test_entry_too_large_not_sent(self):
         self.put('a.txt', b'a' * 300)
         srv = self.server(paclen=60, pb_tx_dir=True)
@@ -373,6 +405,15 @@ class WiringTest(unittest.TestCase):
             pb_link.security_report('MD3ABC', '0', 'pacsat_req')
         sec.report.assert_called_once_with('pacsat', '', 'flood', port_id=0, call='MD3ABC', detail='pacsat_req',
                                            call_unproven=True)
+
+    def test_process_server_reports_to_security(self):
+        """ R71 (Testwache hint 2): the contract server collects its flood reports in server.reports; the server of
+        the process is built with pb_link.security_report as its report hook (get_security().report, see above) """
+        from unittest import mock
+        from ax25.ax25_ft.pacsat import pb_link, pb_rx
+        with mock.patch.object(pb_rx, '_SRV', None), mock.patch.object(pb_rx, '_HANDLER', lambda: None):
+            srv = pb_rx.server()
+        self.assertIs(srv._report, pb_link.security_report)
 
     def test_ft_cfg_keys(self):
         from cfg.ft_cfg import getNew_ft_cfg, normalize_ft_cfg

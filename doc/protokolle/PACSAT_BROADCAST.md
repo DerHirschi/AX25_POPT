@@ -404,7 +404,11 @@ and never CC = 1 (stop).
 7. **Directory frames [PB-28]:** with `pb_tx_dir` on (default off, like every switch) the server sends one PID 0xBD
    frame per file in turn, in step with the file frames, laid out as TNN sends them (2.6): flags 0x20, plus 0x40 on
    the newest file of the rotation; offset 0; t_old = t_new = the file's create time; the PFH without its end item;
-   CRC as 2.4. An entry that does not fit into PACLEN − 19 bytes of header is not sent (the file frames still are).
+   CRC as 2.4. When the file's PFH does not fit into PACLEN − 19 bytes (PoPT's PFH with the SHA-256 item 0x8050 is
+   about 117 bytes, PACLEN 128 leaves 109), the entry carries a shorter PFH of the same file: without 0x8050, then
+   also without the user file name 0x26 (the 8.3 name stays). Each is a valid PFH of its own (body offset and header
+   checksum of the shorter header, the body size unchanged). An entry that fits in none of them (PACLEN below about
+   90) is not sent and counted `dir_too_big` (the file frames still are).
    Directory frames count against the air-time cap and the bursts like file frames. Directory **requests** stay
    undefined (O2/O3): PoPT sends none and answers none (counter `dir_req`).
 8. No path, unless the sysop sets one per port (`pb_tx_path`, default empty) – digipeater load.
@@ -627,6 +631,7 @@ gap applies), `req_suppressed`, `req_cancel_piece`, `req_hour_limit`. Stage 3, i
 `pb_tx_hole_gap_s` 10–3600, `pb_tx_req_per_call_h` 1–120, `pb_tx_path` at most 2 calls. Counters of stage 3:
 `tx_frames`, `tx_dir`, `tx_airtime`, `tx_no_baud`, `tx_refused`, `tx_not_regular`, `tx_too_large`, `dir_too_big`,
 `req_holes`, `req_start`, `req_stop_ignored`, `req_unknown`, `req_flood`, `req_bad`, `req_outside_window`, `dir_req`.
-The flood report goes to `get_security().report('pacsat', '', 'flood', port_id, call=…, detail='pacsat_req', call_unproven=True)`.
+The flood report goes to `get_security().report('pacsat', '', 'flood', port_id, call=…, detail='pacsat_req', call_unproven=True)`;
+the contract server of the tests (`make_server`) collects the same reports as `server.reports` = `[(call, port, detail)]`.
 Requests and the server need their switch **and** the port in their own
 port list; a port without a known baud rate (`parm_baud`) never broadcasts.
