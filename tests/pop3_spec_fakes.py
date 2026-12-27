@@ -427,8 +427,9 @@ class FakeSecurity:
         return ip
 
     # -- service side
-    def register_service(self, service, proto='', port_id=-1, local=None):
-        self._rec('register_service', service, proto=proto, port_id=port_id, local=local)
+    def register_service(self, service, proto='', port_id=-1, local=None, state=''):
+        # state: only the outgoing client's state (engine CLIENT_STATES, PRIO 107 MQTT); a listener has none
+        self._rec('register_service', service, proto=proto, port_id=port_id, local=local, state=state)
         self.services[(str(service), int(port_id))] = {'proto': proto, 'local': tuple(local or ())}
         self.service_log.append(('register', service, int(port_id), tuple(local or ())))
 
