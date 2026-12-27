@@ -139,7 +139,25 @@ class RemoteGpioFrame(ttk.LabelFrame):
             self._pin_box.current(0)
             for widget in list(self._checks.values()) + list(self._entries.values()) + [self._pin_box]:
                 widget.state(['disabled'])
+        self._add_tips()
         self._greys()
+
+    # R74 H1 (GUI audit R72): what each switch and field does, in a tooltip (cfg/string_tab_remote_gpio_tips.py)
+    TIPS = (('remote_read', 'rg_t_read'), ('remote_set', 'rg_t_set'), ('remote_name', 'rg_t_name'),
+            ('remote_max_s', 'rg_t_max_on'), ('remote_pulse_ms', 'rg_t_max_pulse'), ('mqtt_read', 'rg_t_mqtt_read'),
+            ('mqtt_switch', 'rg_t_mqtt_switch'), ('mqtt_max_s', 'rg_t_mqtt_max'), ('mqtt_name', 'rg_t_mqtt_name'))
+
+    def _add_tips(self):
+        self._tips = {}
+        widgets = dict(self._checks, **self._entries)
+        for key, text in self.TIPS:
+            self._tips[key] = Tooltip(widgets[key], self._get(text))
+        for key, widget, text in (('enable', self._enable_chk, 'rg_t_enable'),
+                                  ('sensor', self._sens_box, 'rg_t_sensor'),
+                                  ('sens_read', self._sens_chk, 'rg_t_sens_read'),
+                                  ('sens_pin', self._sens_pin, 'rg_t_sens_pin'),
+                                  ('confirm', self._confirm_btn, 'rg_t_confirm')):
+            self._tips[key] = Tooltip(widget, self._get(text))
 
     def _build_sensors(self, grid, row):
         """ #6/D3: sensor chooser, release, 1-Wire pin, value and count - one row of the pin grid (no scroll) """
