@@ -579,5 +579,113 @@ class Client(unittest.TestCase):
         self.assertTrue(hub.request.called, 'counter-check: 2 vias go out')
 
 
+@unittest.skipUnless(module_there() and hub_has_max_digis(), 'prp.prp_gpio not built yet (PRIO 106)')
+class Mixed(Hub):
+    """ T9 over two real hubs: the real GpioClient at the operator, the real GpioService (fake GPIO side) or an
+        old Pi without service 1 """
+    test_two_digis_reach_the_handler_with_info = test_three_digis_dropped_before_the_tag_no_counter = None
+    test_old_two_argument_handler_unchanged = test_foreign_from_with_another_pairs_tag_never_handled = None
+
+    def setUp(self):
+        super().setUp()
+        self.pi.unregister_service(1)
+        self.remote = FakeRemote()
+        self.audit = Audit()
+        self.handler = bind_service(self.remote, lambda c, r: c == OPER, self.audit)
+
+    def client(self):
+        from prp.prp_gpio import client as cl
+        return cl, cl.GpioClient(self.op, OPER, PI, 0, clock=self.clock)
+
+    def test_old_pi_no_answer_nothing_switched(self):
+        cl, c = self.client()
+        c.set_pin(17, 1, 60)
+        self._run(rounds=20, step=10.0)
+        self.assertEqual(c.rows().get('error'), cl.E_NO_ANSWER, c.rows())
+        self.assertEqual(self.remote.writes, [])
+
+    def test_new_pi_refresh_and_switch(self):
+        """ counter-check: with service 1 the same client gets the layout and switches with confirmation """
+        self.pi.register_service(1, 'GPIO', self.handler, max_digis=2)
+        cl, c = self.client()
+        c.refresh()
+        self._run(rounds=20, step=10.0)
+        c.set_pin(17, 1, 60)
+        self._run(rounds=20, step=10.0)
+        self.assertIn((17, 1, 60), self.remote.writes, c.rows())
+        self.assertFalse(c.rows().get('error'), c.rows())
+
+
+@unittest.skipUnless(importlib.util.find_spec('cli.cli_commands.cli_cmd_gpio') is not None, 'CLI GPIO not built yet')
+class Cli(unittest.TestCase):
+    """ T8, section 10: GPIO only with the SYS login, rights gpio_read / gpio_set, same GPIO side """
+
+    def setUp(self):
+        self.remote = FakeRemote()
+        self.rights = set()
+        self.audit = Audit()
+        for target, value in (('prp.prp_gpio.backend.get_backend', lambda *a, **k: self.remote),
+                              ('prp.prp_gpio.wiring.make_audit', lambda way: self.audit),
+                              ('prp.prp_gpio.wiring.switch_on', lambda: True),
+                              ('prp.prp_gpio.wiring.gpio_enabled', lambda: True)):
+            p = mock.patch(target, value)
+            p.start()
+            self.addCleanup(p.stop)
+
+    def run_gpio(self, args, sysop):
+        from cli_fake import make_cli
+        from cli.cli_commands.cli_cmd_gpio import CliCmdGpio
+        c, sent = make_cli('NODE', sysop=sysop, call=OPER)
+        c.rights_manager.is_cli_right.side_effect = lambda call, right, *a, **k: right in self.rights
+        mod = next((v for v in vars(c).values() if isinstance(v, CliCmdGpio)), None)
+        if mod is None:
+            self.skipTest('CliCmdGpio not found on the CLI object')
+        c.set_parameter([a.encode() for a in args.split()])
+        out = mod.cmd_gpio()
+        return (out.decode('utf-8', 'replace') if isinstance(out, bytes) else str(out or '')) + \
+            b''.join(sent).decode('utf-8', 'replace')
+
+    def test_without_sys_login_nothing(self):
+        self.rights = {'gpio_read', 'gpio_set'}
+        for args in ('', '17', 'SET 17 1 60', 'PULSE 17 500', 'SENS'):
+            with self.subTest(args=args):
+                out = self.run_gpio(args, sysop=False)
+                self.assertNotIn('Licht', out, 'nothing read without SYS')
+        self.assertEqual(self.remote.writes, [])
+        self.assertIn('SYS', self.run_gpio('SET 17 1 60', sysop=False))
+
+    def test_sys_without_rights_nothing(self):
+        for args in ('', 'SET 17 1 60'):
+            with self.subTest(args=args):
+                self.assertNotIn('Licht', self.run_gpio(args, sysop=True))
+        self.assertEqual(self.remote.writes, [])
+
+    def test_read_right_only_reads(self):
+        self.rights = {'gpio_read'}
+        self.assertIn('17', self.run_gpio('', sysop=True))
+        self.run_gpio('SET 17 1 60', sysop=True)
+        self.assertEqual(self.remote.writes, [])
+
+    def test_both_rights_switch(self):
+        """ counter-check """
+        self.rights = {'gpio_read', 'gpio_set'}
+        out = self.run_gpio('SET 17 1 60', sysop=True)
+        self.assertIn((17, 1, 60), self.remote.writes, out)
+        self.assertTrue(any(c == OPER and d.get('way') == 'cli' for _a, c, d in self.audit.rows), self.audit.rows)
+
+    def test_broken_audit_cli_never_switches(self):
+        self.rights = {'gpio_read', 'gpio_set'}
+        self.audit.ok = False
+        self.run_gpio('SET 17 1 60', sysop=True)
+        self.run_gpio('PULSE 17 500', sysop=True)
+        self.assertEqual(self.remote.writes, [])
+
+    def test_limits_as_over_ui(self):
+        self.rights = {'gpio_read', 'gpio_set'}
+        self.run_gpio('SET 17 1 601', sysop=True)
+        self.run_gpio('SET 5 1 10', sysop=True)
+        self.assertEqual(self.remote.writes, [])
+
+
 if __name__ == '__main__':
     unittest.main()
