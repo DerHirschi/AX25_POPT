@@ -57,6 +57,7 @@ class PRPSettings(ttk.Frame):
         self._shell_on_var = tk.BooleanVar(self)
         self._shell_ask = lambda title, text: messagebox.askyesno(title, text, parent=self, icon='warning')
         self._shell_say = lambda title, text: messagebox.showwarning(title, text, parent=self)
+        self._run_cmd_say = self._shell_say         # K7: RUN_COMMAND with risky entries, when saved
 
         ttk.Checkbutton(
             main_frame,
@@ -246,8 +247,14 @@ class PRPSettings(ttk.Frame):
         cfg['handshake_always'] = bool(self._handshake_always_var.get())
         cfg['cli_esc_always'] = bool(self._cli_esc_always_var.get())
         cfg['handshake_timeout'] = timeout
+        old_risky = set(risky_entries(cfg.get('admin_run_cmd_whitelist') or [])) if cfg.get('admin_run_cmd') else set()
         cfg['admin_run_cmd'] = bool(self._run_cmd_var.get())
         cfg['admin_run_cmd_whitelist'] = parse_whitelist_text(self._run_cmd_whitelist_var.get())
+        new_risky = risky_entries(cfg['admin_run_cmd_whitelist']) if cfg['admin_run_cmd'] else []
+        if any(w not in old_risky for w in new_risky):
+            # PRIO 104 K7 (spec D.11): saved anyway, but said once more - the setup check keeps a WARN
+            self._run_cmd_say(self._getTabStr('prp_admin_run_cmd'),
+                              run_cmd_warning(True, cfg['admin_run_cmd_whitelist'], self._getTabStr)[0])
         self.ui_section.save_into(cfg)
         keep_console_values(self._shell_proxy, cfg)     # PRIO 104: the tab never changes the console
         with cfg_tx(self) as tx:

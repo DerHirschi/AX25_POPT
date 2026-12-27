@@ -876,7 +876,7 @@ def getNew_PRP_cfg():
         cli_esc_always=True,        # CLI-ESC standardmäßig im Handshake aktivieren
         handshake_timeout=90,       # Sekunden bis ein unbeantworteter Handshake verworfen wird
         admin_run_cmd=False,        # PRP-Admin RUN_COMMAND erlauben (Standard: aus!)
-        admin_run_cmd_whitelist=[], # Erlaubte Befehle (erstes Wort). Leer + aktiv = alle
+        admin_run_cmd_whitelist=[], # Erlaubte Befehle (erstes Wort). Leer = keiner (N41)
         ui_enabled=False,           # PRIO 76: PRP datagrams over UI frames (off; local only, keys per pair)
         ui_mode='normal',           # burst planner: passive / normal / aggressive (prp/prp_ui/burst.py)
         ui_obj_enabled=False,       # spec appendix C: objects over UI frames (off; local only)
