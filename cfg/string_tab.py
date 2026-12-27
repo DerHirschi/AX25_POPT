@@ -44,6 +44,7 @@ from cfg.string_tab_aprs import STR_TABLE_APRS
 from cfg.string_tab_automation import STR_TABLE_AUTOMATION
 from cfg.string_tab_rights import STR_TABLE_RIGHTS
 from cfg.string_tab_notify import STR_TABLE_NOTIFY
+from cfg.string_tab_mqtt import STR_TABLE_MQTT
 from cfg.string_tab_stationtext import STR_TABLE_STATIONTEXT
 from cfg.string_tab_planner import STR_TABLE_PLANNER
 
@@ -6939,6 +6940,8 @@ STR_TABLE.update(STR_TABLE_APRS)
 STR_TABLE.update(STR_TABLE_AUTOMATION)
 # DEV-Plan-Headless (settings tab notifications, E5 B-0304), see cfg/string_tab_notify.py
 STR_TABLE.update(STR_TABLE_NOTIFY)
+# DEV-Web (R72 PRIO 107 step 6: settings page MQTT / Home Assistant), see cfg/string_tab_mqtt.py
+STR_TABLE.update(STR_TABLE_MQTT)
 # DEV-FileTransfer (S6 FT manager, send dialog, accept bar, settings tab), see cfg/string_tab_ft.py
 STR_TABLE.update(STR_TABLE_FT)
 # DEV-Rechte (R5': notes and report in the rights level editor), see cfg/string_tab_rights.py

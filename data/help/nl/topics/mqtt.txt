@@ -1,0 +1,25 @@
+# PoPT CLI help (mqtt, nl) - lines <= 79 chars, see data/help/README.txt
+@short MQTT / Home Assistant: PoPT met een MQTT-broker verbinden
+@see GPIO, AUTOMATION
+PoPT meldt toestanden aan een MQTT-broker; Home Assistant vindt ze daar
+vanzelf (discovery). Standaard staat alles uit. Vereist paho-mqtt 2.1.
+Instellingen > Diensten > MQTT / Home Assistant:
+- Verbinding: broker, poort (1883, met TLS 8883), TLS, CA-bestand,
+  gebruiker, wachtwoord. Het wachtwoord wordt nooit getoond, alleen
+  "ingesteld"; "Wijzigen ..." vraagt verborgen. Met TLS wordt het
+  certificaat van de broker altijd gecontroleerd. Zonder TLS gaan
+  gebruiker en wachtwoord als platte tekst over het net.
+- Client-ID en topic-prefix: leeg = automatisch (popt/<roepnaam>). Twee
+  PoPT aan dezelfde broker hebben verschillende prefixen nodig.
+- Home Assistant: discovery aan/uit, discovery-prefix (homeassistant),
+  interval, en wat wordt gemeld: status, poorten, stations, sensoren,
+  GPIO-ingangen en -uitgangen, alarmen, bericht aan de sysop. Roepnamen
+  van andere stations gaan alleen met "Stations" naar de broker.
+- Opdrachten: standaard uit; eerst komt een vraag. Alleen aangenomen:
+  GPIO-uitgangen die per pin voor MQTT zijn vrijgegeven (Instellingen >
+  GPIO) en een bericht in het sysopvenster. Elke opdracht gaat in het
+  securitylog. Wie toegang tot de broker heeft, kan deze acties starten.
+"MQTT aan" en "Opdrachten aannemen" zijn alleen op de PoPT-computer in te
+schakelen. In de GUI op afstand zijn ze grijs zolang ze uit staan;
+uitschakelen kan daar wel. Mislukte aanmeldingen en TLS-fouten meldt PoPT
+aan security (dienst "mqtt"); niemand wordt daarvoor geblokkeerd.

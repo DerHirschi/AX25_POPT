@@ -104,6 +104,7 @@ OWNER = {
         'dx_mode_settings': 'auto', 'converse_settings': 'converse', 'web_settings': 'web',
         'remote_gui_settings': 'web', 'ft_settings': 'ft',
         'printer_settings': 'tools', '1-Wire': 'tools', 'GPIO': 'auto',      # N194 b (R72 PRIO 106)
+        'mqtt_settings': 'auto',                                            # N195 (R72 PRIO 107 step 6)
     },
     'side': {
         'kanal': 'term', 'global': 'term', 'connects': 'term', 'mh': 'term', 'monitor': 'term',

@@ -19,7 +19,7 @@ GROUPS = (
     ('station', ('general_settings', 'prp_settings', 'stat_settings')),
     ('radio', ('port', 'beacon_settings', 'Digipeater', 'MCast', 'RX-Echo', 'dx_mode_settings')),
     ('services', ('F-Text', 'converse_settings', 'web_settings', 'remote_gui_settings', 'notify_settings',
-                  'ft_settings', 'printer_settings', 'net_inventory_settings')),
+                  'mqtt_settings', 'ft_settings', 'printer_settings', 'net_inventory_settings')),
     ('display', ('cfg_monc_tab',)),
     ('system', ('cfg_transfer_tab', 'db_settings', '1-Wire', 'GPIO')),
 )
