@@ -183,6 +183,25 @@ class RouteAuditModel:
 
 
 # ---------------------------------------------------------------- live findings (route_findings)
+def port_filter(text, ports=None) -> tuple:
+    """ (filter value, ok) of the field 'Port:' (user find R71: a call typed there filtered every route away
+    without a word). The providers compare the filter with the port number or 'n name'. ok False: no such port -
+    the window sets no port filter and marks the field. ports: {port id: name} of the configuration; None or {}:
+    only a number counts (no list to check it against) """
+    text = str(text or '').strip()
+    if not text:
+        return '', True
+    ports = ports or {}
+    if text.isdigit():
+        return (text, True) if not ports or int(text) in ports else ('', False)
+    want = text.upper()
+    for pid, name in ports.items():
+        name = str(name or '').strip()
+        if name and want in (name.upper(), f'{pid} {name}'.upper()):
+            return str(pid), True
+    return '', False
+
+
 def neighbour_view(rows, hours: float) -> list:
     """ neighbour table rows -> [(row dict, findings)], strongest findings first, then by name """
     out = [(rf.as_dict(row), rf.neighbour_findings(row, hours)) for row in rows or []]

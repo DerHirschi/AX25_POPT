@@ -32,7 +32,7 @@ from gui.plots.statistic.panels import KpiTiles
 from gui.plots.statistic.window import get_facade_hub
 from gui.route_audit.model import (NEIGHBOUR_EXPORT, OVERVIEW, PERIODS, ROUTES_TAB, STAB_VIEW, SUGGESTIONS,
                                    RouteAuditModel, export_neighbour_rows, export_rows, hops_states, neighbour_view,
-                                   path_text, route_hops, stab_cell, stab_tip)
+                                   path_text, port_filter, route_hops, stab_cell, stab_tip)
 from gui.routing.common import SortableTree, palette
 from gui.netmap.open import NET_AREAS, frame_class
 
@@ -110,6 +110,7 @@ class RouteAuditWindow(PoPTToplevel):
             return
         self.model.subscribe(self._model_changed)
         self._fill_nav()
+        self._show_tab()                    # the overview (start area): its hint, not the empty route table
         self._reload()
         self._schedule_refresh()
         self._poll()
@@ -132,6 +133,12 @@ class RouteAuditWindow(PoPTToplevel):
         ttk.Label(bar, text=s('ra_port')).pack(side=tk.LEFT, padx=(12, 2))
         self._port_var = tk.StringVar(bar)
         ttk.Entry(bar, textvariable=self._port_var, width=8).pack(side=tk.LEFT)
+        # R71 user find: a value that is no port sets no filter and is marked (symbol + tooltip, never colour only)
+        self._port_warn = ttk.Label(bar, text='', width=2)
+        self._port_warn.pack(side=tk.LEFT)
+        self._port_why = ''
+        Tooltip(self._port_warn, lambda: self._port_why)
+        self._ports = None                                  # {port id: name}, read once (_known_ports)
         ttk.Label(bar, text=s('stat_audit_search')).pack(side=tk.LEFT, padx=(8, 2))
         self._search_var = tk.StringVar(bar)
         self._search_entry = ttk.Entry(bar, textvariable=self._search_var, width=14)
@@ -183,6 +190,13 @@ class RouteAuditWindow(PoPTToplevel):
                                                        ('text', s('stat_win_ev_text'), 400)],
                                     height=6, translate=False)
         self._detail.pack(fill=tk.BOTH, expand=False)
+        # R71 user find: the overview has only tiles (kpis of every area, no routes): a hint instead of the empty
+        # route table and event list
+        self._overview_box = ttk.Frame(body)
+        self._overview_hint = ttk.Label(self._overview_box, text=s('ra_overview_hint'), anchor=tk.W, justify=tk.LEFT)
+        self._overview_hint.pack(fill=tk.X, pady=(8, 0))
+        self._overview_box.bind('<Configure>', lambda e: self._overview_hint.configure(
+            wraplength=max(200, e.width - 8)), add='+')
         self._other_box = ttk.Frame(body)               # packed instead of _routes_box on another sub tab
         self._note = ttk.Label(self._other_box, text='', anchor=tk.W, justify=tk.LEFT)
         self._note.pack(fill=tk.X, pady=(4, 0))
@@ -262,9 +276,29 @@ class RouteAuditWindow(PoPTToplevel):
         if self.model is not None:
             self._call(self.model.set_period, name)
 
+    def _known_ports(self) -> dict:
+        """ {port id: name} of the configuration (the CfgMirror, also with a remote core); {} if unreadable """
+        if self._ports is None:
+            try:
+                from gui.guiMain.ui_access import mirror_of
+                cfgs = mirror_of(self._root_win).get_port_CFGs() or {}
+                self._ports = {int(pid): str((cfg or {}).get('parm_PortName', '') or '')
+                               for pid, cfg in cfgs.items() if str(pid).lstrip('-').isdigit()}
+            except Exception as ex:     # noqa: BLE001 - no port list: only a number is taken
+                logger.warning(f'Route audit: port list not readable: {ex!r}')
+                self._ports = {}
+        return self._ports
+
     def _filter_changed(self):
+        text = self._port_var.get().strip()
+        port, ok = port_filter(text, self._known_ports() if text else None)
+        self._port_why = '' if ok else self._getTabStr('ra_port_bad').format(text)
+        try:
+            self._port_warn.configure(text='' if ok else '▲')
+        except tk.TclError:
+            return                                      # the window is going
         if self.model is not None:
-            self.model.set_filter(self._port_var.get().strip(), self._search_var.get().strip())
+            self.model.set_filter(port, self._search_var.get().strip())
 
     def show_area(self, area: str, search: str = '') -> bool:
         """ R66 (for DEV-BBS 'show in the route audit', PRIO 87 R4): opens an area of the audit, the search text
@@ -400,9 +434,16 @@ class RouteAuditWindow(PoPTToplevel):
         if self.model is not None and self.model.area == SUGGESTIONS:
             self._routes_box.pack_forget()
             self._other_box.pack_forget()
+            self._overview_box.pack_forget()
             self._sug_box.pack(fill=tk.BOTH, expand=True)
             return
         self._sug_box.pack_forget()
+        if self.model is not None and self.model.area == OVERVIEW:
+            self._routes_box.pack_forget()
+            self._other_box.pack_forget()
+            self._overview_box.pack(fill=tk.BOTH, expand=True)
+            return
+        self._overview_box.pack_forget()
         on_routes = self.model is None or self.model.tab == ROUTES_TAB
         if on_routes:
             self._other_box.pack_forget()
@@ -505,6 +546,8 @@ class RouteAuditWindow(PoPTToplevel):
             text = s('stat_win_loading')
         elif self.model is not None and self.model.area == SUGGESTIONS:
             text = f"{s('ra_k_suggestions')}: {len((self._sug or {}).get('open') or [])}"
+        elif self.model is not None and self.model.area == OVERVIEW:
+            text = ''                                   # no routes here (the hint says where they are)
         else:
             text = (s('ra_status_cut').format(ROWS_SHOWN, len(self._rows)) if len(self._rows) > ROWS_SHOWN
                     else s('ra_status').format(len(self._rows)))

@@ -10,6 +10,7 @@ nearer, the first by call), so a branch stays together and lines cross less. Det
 import math
 
 MARGIN = 28.0           # px kept free at the edge for labels
+WIDEN = 1.8             # the rings of a wide picture: at most this much wider than high (ellipse)
 
 
 def _parents(view) -> dict:
@@ -35,6 +36,9 @@ def ring_layout(view, width: float, height: float) -> dict:
     reached = [r for r in rings.values() if r is not None]
     outer = (max(reached) if reached else 0) + (1 if any(r is None for r in rings.values()) else 0)
     step = (min(width, height) / 2.0 - MARGIN) / max(1, outer)
+    # R71 user find (route audit, FWD schema small in the middle, labels on each other): the rings use the width of
+    # a wide picture too - an ellipse, at most WIDEN times wider than high (the labels stand side by side)
+    step_x = max(step, min(step * WIDEN, (width / 2.0 - MARGIN) / max(1, outer)))
     pos = {}
     centre = sorted(c for c, r in rings.items() if r == 0) or ([view.center] if view.center in rings else [])
     for i, call in enumerate(centre):
@@ -42,7 +46,7 @@ def ring_layout(view, width: float, height: float) -> dict:
             pos[call] = (cx, cy)
         else:                       # several own calls: a small circle in the middle
             a = 2 * math.pi * i / len(centre)
-            pos[call] = (cx + step * 0.3 * math.cos(a), cy + step * 0.3 * math.sin(a))
+            pos[call] = (cx + step_x * 0.3 * math.cos(a), cy + step * 0.3 * math.sin(a))
     parents = _parents(view)
     sector = {}                     # call -> (start, width) in radians
     for call in centre:
@@ -69,8 +73,7 @@ def ring_layout(view, width: float, height: float) -> dict:
         for call in members:
             start, span = sector.get(call, (0.0, 0.0))
             a = start + span / 2.0
-            radius = step * ring
-            pos[call] = (cx + radius * math.cos(a), cy + radius * math.sin(a))
+            pos[call] = (cx + step_x * ring * math.cos(a), cy + step * ring * math.sin(a))
     for call in calls:              # anything left (no ring at all, e.g. a lone centre): the outer ring
         pos.setdefault(call, (cx, cy - step * outer))
     return pos
