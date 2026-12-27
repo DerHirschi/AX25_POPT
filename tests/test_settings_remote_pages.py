@@ -196,6 +196,13 @@ class RemotePagesTest(unittest.TestCase):
                 if page.areas & marked or page.local:
                     self.assertTrue(page.note)
 
+    def test_converse_says_its_endpoints(self):
+        """ RECHTE>GUI-6 (S1, R73): the converse page writes net endpoints (TCP server, partner addresses,
+        to_radio) - its note says Notice and step-up after the switch, switching off is free """
+        note = REMOTE_PAGES['converse_settings'].note
+        for word in ('Netz-Endpunkte', 'Step-up', 'Ausschalten frei'):
+            self.assertIn(word, note)
+
 
 if __name__ == '__main__':
     unittest.main()
