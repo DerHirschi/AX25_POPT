@@ -6,6 +6,7 @@ read from the running GPIO part and have it do (core/ui_port/REGISTRIEREN.md). A
                           (bool) | None} of the pins set up in gpio_cfg - from the hardware thread's snapshot,
                           errors: {pin: 'read' | 'write'} of the alarm pins the rule core stopped (L11)}
     gpio.pin_val(pin)     query: the logical value of a set up pin from the snapshot, None (unknown / not set up)
+    gpio.pin_live(pin)    query, slow (R72 remote GPIO): 'gpio', the ALT function or None (not known)
     gpio.check_pin(pin)   query, slow (asks the hardware thread, up to 2 s): [[kind, detail]] why taking the pin may
                           break a bus or a device ('bus', 'alt', 'busy'); [] if nothing is known against it
     gpio.init_pin(pin_conf)   command, slow: sets up one new pin (pin setup window); JobFailed if the hardware
@@ -102,6 +103,15 @@ def _check_pin(core, pin):
     if not callable(check):
         return []
     return [[str(kind), str(detail)] for kind, detail in (check(_pin(pin)) or ())]
+
+
+@query('gpio.pin_live', role='admin', args={'pin': int}, local_only=True, slow=True)
+def _pin_live(core, pin):
+    """ R72 remote GPIO (frame "Remote GPIO", remote_gpio.release_problems live=): what the kernel shows for the
+        pin now - 'gpio', its ALT function ('a0 PWM0'), None = not known (no device, no pinctrl) """
+    gpio = _gpio(core)
+    live = getattr(gpio, 'pin_live', None)
+    return live(_pin(pin)) if callable(live) else None
 
 
 TIMER_MAX = 86400       # task timer, blink, hold timer: seconds, at most a day

@@ -35,23 +35,29 @@ OWN_CONSUMER = 'popt'
 _PINCTRL_FUNC = re.compile(r'^\s*(\d+):\s*(\S+).*?//\s*(.*?)\s*$')
 
 
-def pinctrl_alt(pin: int, run=subprocess.run):
-    """ 'a0 SDA1' if pinctrl shows an ALT function for the pin, else None. Read only. """
+def pinctrl_func(pin: int, run=subprocess.run):
+    """ (readable, ALT function or None) as pinctrl shows the pin: (True, 'a0 SDA1'), (True, None) = plain GPIO
+        (in, out, none), (False, None) = not known (no pinctrl, no answer). Read only. """
     if not shutil.which('pinctrl'):
-        return None
+        return False, None
     try:
         proc = run(['pinctrl', 'get', str(int(pin))], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                    universal_newlines=True, timeout=2.0)
     except (OSError, subprocess.SubprocessError, ValueError):
-        return None
+        return False, None
     m = _PINCTRL_FUNC.match(proc.stdout or '')
     if not m or int(m.group(1)) != int(pin):
-        return None
+        return False, None
     func = m.group(2)
     if not re.match(r'^a\d$', func):
-        return None
+        return True, None
     name = m.group(3).split('=', 1)[-1].strip()
-    return f"{func} {name}".strip()
+    return True, f"{func} {name}".strip()
+
+
+def pinctrl_alt(pin: int, run=subprocess.run):
+    """ 'a0 SDA1' if pinctrl shows an ALT function for the pin, else None. Read only. """
+    return pinctrl_func(pin, run)[1]
 
 
 def pin_warnings(pin: int, state=None) -> list:

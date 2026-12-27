@@ -43,8 +43,7 @@ from typing import Optional
 
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
-from poptGPIO.edge_service import SOC, automation_owners, dcd_pins, line_key, remote_conflicts
-from poptGPIO.pin_check import BUS_PINS
+from poptGPIO.edge_service import LIVE_GPIO, SOC, automation_owners, dcd_pins, line_key, remote_conflicts
 from prp.prp_gpio import proto as P
 
 LOG_TAG = 'poptGPIO remote: '
@@ -94,12 +93,14 @@ def _bcm(pin_conf) -> Optional[int]:
     return key[1] if key is not None and key[0] == SOC and key[1] < P.PIN_COUNT else None
 
 
-def release_problems(pin_conf, gpio_cfg=None, rules_cfg=None, port_cfgs=None, dw_pins=(), alt=None) -> list:
+def release_problems(pin_conf, gpio_cfg=None, rules_cfg=None, port_cfgs=None, dw_pins=(), live=None,
+                     onewire=None) -> list:
     """ settings page (DEV-GUI-2, frame "Remote GPIO"): why remote_set may not be ticked for this pin entry.
-        [] = fine. 'pin' (no BCM 0-27), 'no_read' (remote_read off), 'no_rest' (start value None), 'alt' (alt:
-        the live ALT function, gpio.check_pin), else the reasons of edge_service.remote_conflicts ('bus', 'input',
-        'task', 'alt' / 'busy' taken after a yes, 'popt_gpio: ...', 'dire_wolf', 'port <n>'). The GPIO side checks
-        again on every command """
+        [] = fine. 'pin' (no BCM 0-27), 'no_read' (remote_read off), 'no_rest' (start value None), else the
+        reasons of edge_service.remote_conflicts ('id_eeprom', 'alt', 'bus', 'busy', 'onewire', 'input', 'task',
+        'popt_gpio: ...', 'dire_wolf', 'port <n>'). live: query gpio.pin_live ('gpio', the ALT function, None =
+        not known: the usual bus pins are locked). onewire: pins of the 1-Wire bus (None: onewire_pins()). The
+        GPIO side checks again on every command """
     conf = pin_conf if isinstance(pin_conf, Mapping) else {}
     pin = _bcm(conf)
     if pin is None:
@@ -109,10 +110,52 @@ def release_problems(pin_conf, gpio_cfg=None, rules_cfg=None, port_cfgs=None, dw
         why.append('no_read')
     if conf.get('value', False) is None:
         why.append('no_rest')
-    why += remote_conflicts(pin, gpio_cfg, rules_cfg, port_cfgs, dw_pins)
-    if alt and 'alt' not in why:
-        why.append('alt')
-    return why
+    return why + remote_conflicts(pin, gpio_cfg, rules_cfg, port_cfgs, dw_pins, live=live,
+                                  onewire=onewire_pins() if onewire is None else onewire)
+
+
+BOOT_CONFIGS = ('/boot/firmware/config.txt', '/boot/config.txt')     # Raspberry Pi firmware config
+W1_MASTERS = '/sys/bus/w1/devices'
+W1_DEFAULT_PIN = 4                  # dtoverlay w1-gpio without gpiopin=
+
+
+def onewire_pins(cfg=None, boot_configs=BOOT_CONFIGS, w1_masters=W1_MASTERS) -> list:
+    """ BCM pins of the 1-Wire bus (KOORDINATION 27.12.: 'from the onewire configuration'). The kernel's
+        1-Wire master sits on the pin of 'dtoverlay=w1-gpio[,gpiopin=N]' in the firmware config (default 4);
+        without such a line, but with 1-Wire in use (DS18B20 set up in the 1-Wire settings of PoPT, or a
+        w1_bus_master in sysfs), it is BCM 4. Read only; nothing readable: [] """
+    import os
+    import re
+    pins = []
+    for path in boot_configs:
+        try:
+            with open(path, encoding='utf-8', errors='replace') as f:
+                text = f.read(256 * 1024)
+        except OSError:
+            continue
+        for line in text.splitlines():
+            m = re.match(r'^\s*dtoverlay\s*=\s*w1-gpio[\w-]*\s*(,.*)?$', line)
+            if m:
+                pin = re.search(r'gpiopin\s*=\s*(\d+)', m.group(1) or '')
+                pins.append(int(pin.group(1)) if pin else W1_DEFAULT_PIN)
+        break                       # the first config found is the one the firmware reads
+    if pins:
+        return sorted({p for p in pins if 0 <= p < P.PIN_COUNT})
+    in_use = False
+    try:
+        get = getattr(cfg, 'get_1wire_sensor_cfg', None) if cfg is not None else None
+        if cfg is None:
+            from cfg.popt_config import POPT_CFG
+            get = POPT_CFG.get_1wire_sensor_cfg
+        sensors = get() if callable(get) else None
+        in_use = isinstance(sensors, Mapping) and bool(sensors)
+    except Exception as ex:         # the 1-Wire settings not readable: the kernel's view below
+        logger.debug(LOG_TAG + f"1-Wire settings not read ({type(ex).__name__})")
+    try:
+        in_use = in_use or any(n.startswith('w1_bus_master') for n in os.listdir(w1_masters))
+    except OSError:     # no sysfs 1-Wire (not Linux, no driver): only the settings count
+        pass
+    return [W1_DEFAULT_PIN] if in_use else []
 
 
 def sensor_kind(name) -> Optional[int]:
@@ -169,7 +212,7 @@ class RemoteGpio:
         self._lock = threading.RLock()      # hub and CLI thread (DIREWOLF>PRP-5 (6))
         self._key = None                    # (cfg_generation, inputs crc) the layout was built for
         self._built = None                  # (layout key, Layout, {pin: pin_conf}, {pin: [why]})
-        self._alt = (None, {})              # (cfg_generation, {pin: ALT function or None}): pinctrl once per config
+        self._live = (None, {})             # (cfg_generation, {pin: live state}): pinctrl once per config
 
     def _dw_pins_of_cfg(self):
         from core.ext_process.core_setup import dw_gpio_pins
@@ -183,7 +226,9 @@ class RemoteGpio:
         rules = self._cfg.get_automation_rules_cfg() or {}
         ports = self._cfg.get_port_CFGs() or {}
         dw = sorted(map(str, self._dw_pins() or ()))
-        inputs = repr((sorted(map(str, dcd_pins(ports).values())), sorted(automation_owners({}, rules)), dw))
+        onewire = onewire_pins(self._cfg)
+        inputs = repr((sorted(map(str, dcd_pins(ports).values())), sorted(automation_owners({}, rules)), dw,
+                       onewire))
         key = (getattr(self.gpio, 'cfg_generation', 0), zlib.crc32(inputs.encode('utf-8')))
         snap = self.gpio.get_snapshot() or {}
         outputs = {int(p) for p, v in snap.items() if isinstance(v, Mapping) and v.get('dir_in') is False}
@@ -197,11 +242,11 @@ class RemoteGpio:
         if self._built is not None and self._built[0] == layout_key:
             _k, lay, pins, why = self._built
         else:
-            lay, pins, why = self._build(gpio_cfg, rules, ports, dw, outputs)
+            lay, pins, why = self._build(gpio_cfg, rules, ports, dw, outputs, onewire)
             self._built = (layout_key, lay, pins, why)
         return lay, pins, why
 
-    def _build(self, gpio_cfg, rules, ports, dw, outputs):
+    def _build(self, gpio_cfg, rules, ports, dw, outputs, onewire=()):
         pins, why, limits, names = {}, {}, [], []
         read = out = settable = 0
         for _name, pin_conf in sorted(gpio_cfg.items()) if isinstance(gpio_cfg, Mapping) else ():
@@ -218,7 +263,7 @@ class RemoteGpio:
                 names.append((pin, rem['remote_name']))
             if not rem['remote_set'] or pin_conf.get('pin_dir_in'):
                 continue
-            why[pin] = self._why(pin, pin_conf, gpio_cfg, rules, ports, dw, outputs)
+            why[pin] = self._why(pin, pin_conf, gpio_cfg, rules, ports, dw, outputs, onewire)
             if why[pin] or len(limits) >= P.NSET_MAX:
                 continue
             settable |= 1 << pin
@@ -229,25 +274,24 @@ class RemoteGpio:
                        limits=tuple(sorted(limits)), sensors=sensors, names=tuple(sorted(names)))
         return lay, pins, why
 
-    def _live_alt(self, pin):
-        """ the ALT function of a pin to release, read once per cfg_generation (pinctrl is a process); None:
-            none or unknown (a pin taken after a yes is refused by its record, remote_conflicts) """
+    def _live_state(self, pin):
+        """ what the kernel shows for a pin to release ('gpio', its ALT function, None = not known), read once
+            per cfg_generation (pinctrl is a process). Not known locks fail closed (remote_conflicts) """
         gen = getattr(self.gpio, 'cfg_generation', 0)
-        if self._alt[0] != gen:
-            self._alt = (gen, {})
-        if pin not in self._alt[1]:
-            ask = getattr(self.gpio, 'pin_alt', None)
+        if self._live[0] != gen:
+            self._live = (gen, {})
+        if pin not in self._live[1]:
+            ask = getattr(self.gpio, 'pin_live', None)
             try:
-                self._alt[1][pin] = ask(pin) if callable(ask) else None
-            except Exception as ex:     # unknown: the record of the pin setup still counts
-                logger.warning(LOG_TAG + f"pin {pin}: ALT state not read ({type(ex).__name__})")
-                self._alt[1][pin] = None
-        return self._alt[1][pin]
+                state = ask(pin) if callable(ask) else None
+            except Exception as ex:
+                logger.warning(LOG_TAG + f"pin {pin}: live state not read ({type(ex).__name__})")
+                state = None
+            self._live[1][pin] = state if isinstance(state, str) and state else None
+        return self._live[1][pin]
 
-    def _why(self, pin, pin_conf, gpio_cfg, rules, ports, dw, outputs) -> list:
-        why = remote_conflicts(pin, gpio_cfg, rules, ports, dw)
-        if 'alt' not in why and self._live_alt(pin):
-            why.append('alt')
+    def _why(self, pin, pin_conf, gpio_cfg, rules, ports, dw, outputs, onewire=()) -> list:
+        why = remote_conflicts(pin, gpio_cfg, rules, ports, dw, live=self._live_state(pin), onewire=onewire)
         if pin_conf.get('value', False) is None:
             why.append('no_rest')
         if pin not in outputs:
@@ -409,4 +453,5 @@ def get_remote_gpio(core=None) -> Optional[RemoteGpio]:
 
 
 __all__ = ['RemoteGpio', 'get_remote_gpio', 'remote_pin_cfg', 'release_problems', 'released_sensors',
-           'sensor_kind', 'clean_name', 'REMOTE_PIN_DEFAULTS', 'SENSORS_KEY', 'MIN_PULSE_MS', 'BUS_PINS']
+           'sensor_kind', 'clean_name', 'onewire_pins', 'REMOTE_PIN_DEFAULTS', 'SENSORS_KEY', 'MIN_PULSE_MS',
+           'LIVE_GPIO']

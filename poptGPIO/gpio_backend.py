@@ -23,7 +23,7 @@ import threading
 
 from cfg.constant import GPIO_PATH
 from cfg.logger_config import logger
-from poptGPIO.pin_check import pinctrl_alt
+from poptGPIO.pin_check import pinctrl_alt, pinctrl_func
 
 LOG_TAG = 'poptGPIO: '
 CMD_TIMEOUT = 2.0           # s, one pinctrl call normally takes ~3 ms
@@ -96,6 +96,11 @@ class GpioBackend:
     def pin_state(self, pin: int) -> dict:
         """ read-only state for the pin check: {'alt': ALT function or None, 'used_by': holder or None} """
         return dict(alt=pinctrl_alt(pin), used_by=None)
+
+    def pin_readable(self, pin: int) -> bool:
+        """ R72 remote GPIO: True if the function of the pin can be read now (pinctrl), so that 'no ALT' from
+            pin_state means plain GPIO; False: not known (fail closed) """
+        return pinctrl_func(pin)[0]
 
 
 # ---------------------------------------------------------------------------- pinctrl
@@ -317,6 +322,9 @@ class FakeBackend(GpioBackend):
             return False
         self.level[pin] = bool(level)
         return True
+
+    def pin_readable(self, pin):
+        return True             # the fake knows its pins (pin_state: alt None = plain GPIO)
 
     def read_many(self, pins):
         pins = list(pins)

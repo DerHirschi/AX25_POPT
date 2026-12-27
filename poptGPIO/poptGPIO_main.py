@@ -221,11 +221,17 @@ class poptGPIO_main:
             logger.warning(self._logTag + f"check_pin {pin_id}: DCD inputs not checked: {ex!r}")
         return out
 
-    def pin_alt(self, pin_id: int):
-        """ R72 remote GPIO: the ALT function pinctrl shows for the pin now ('a0 SDA1'), None (none or unknown).
-            Read only, in the hardware thread (up to 2 s) """
-        state = self._worker.call(self._backend.pin_state, int(pin_id)) or {}
-        return state.get('alt') or None
+    def pin_live(self, pin_id: int):
+        """ R72 remote GPIO: what the kernel shows for the pin now - 'gpio' (plain in/out), its ALT function
+            ('a0 PWM0'), None = not known (no pinctrl, error, no answer: the caller locks fail closed). Read only,
+            in the hardware thread (up to 2 s) """
+        state = self._worker.call(self._backend.pin_state, int(pin_id))
+        if not isinstance(state, dict):
+            return None
+        if state.get('alt'):
+            return str(state['alt'])
+        readable = getattr(self._backend, 'pin_readable', None)
+        return 'gpio' if callable(readable) and self._worker.call(readable, int(pin_id)) is True else None
 
     def get_backend_info(self):
         return self._backend.info()

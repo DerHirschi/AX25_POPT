@@ -151,7 +151,7 @@ class RemoteConflicts(unittest.TestCase):
 
     def test_kinds(self):
         self.assertEqual(self.why(17), [])
-        self.assertEqual(self.why(20), ['task'])
+        self.assertEqual(self.why(20), ['bus', 'task'])                  # PCM, live not known
         self.assertEqual(self.why(4), ['input'])
         self.assertEqual(self.why(23), ['not_set_up', "popt_gpio: rule 'Door'"])
         self.assertEqual(self.why(26), ['not_set_up', 'port 1'])
@@ -167,13 +167,14 @@ class RemoteConflicts(unittest.TestCase):
 
     def test_taken_after_a_yes(self):
         """ SECURITY>DIREWOLF-8 MUSS 1: a pin the setup took from an ALT function or another holder """
-        gpio = {'pin_18': released(18, taken_despite=['alt']), 'pin_17': released(17, taken_despite=['busy']),
+        gpio = {'pin_24': released(24, taken_despite=['alt']), 'pin_17': released(17, taken_despite=['busy']),
                 'pin_16': released(16, taken_despite='alt')}           # not a list: not read
-        self.assertEqual(self.why(18, gpio), ['alt'])
+        self.assertEqual(self.why(24, gpio), ['alt'])
         self.assertEqual(self.why(17, gpio), ['busy'])
         self.assertEqual(self.why(16, gpio), [])
-        self.assertEqual(rg.release_problems(gpio['pin_18'], gpio), ['alt'])
-        self.assertEqual(rg.release_problems(released(16), {'pin_16': released(16)}, alt='a0 PWM0'), ['alt'])
+        self.assertEqual(rg.release_problems(gpio['pin_24'], gpio, onewire=()), ['alt'])
+        self.assertEqual(rg.release_problems(released(16), {'pin_16': released(16)}, live='a0 PWM0', onewire=()),
+                         ['alt'])
         from poptGPIO.pin_check import taken_despite
         self.assertEqual(taken_despite([('alt', 'a0 PWM0'), ('bus', 'x'), ('dcd', 'port 1'), ('busy', 'y')]),
                          ['alt', 'bus', 'busy'])
@@ -181,11 +182,43 @@ class RemoteConflicts(unittest.TestCase):
     def test_frozen_and_release_problems(self):
         from core.ui_port.plain import freeze, plain
         gpio = freeze(plain(self.GPIO))
-        self.assertEqual(es.remote_conflicts(20, gpio), ['task'])
-        self.assertEqual(rg.release_problems(released(17), self.GPIO), [])
-        self.assertEqual(rg.release_problems(pin(17, remote_set=True), self.GPIO), ['no_read'])
-        self.assertEqual(rg.release_problems(released(17, value=None), self.GPIO), ['no_rest'])
-        self.assertEqual(rg.release_problems(released(30), self.GPIO), ['pin'])
+        self.assertEqual(es.remote_conflicts(20, gpio, live='gpio'), ['task'])
+        self.assertEqual(rg.release_problems(released(17), self.GPIO, onewire=()), [])
+        self.assertEqual(rg.release_problems(pin(17, remote_set=True), self.GPIO, onewire=()), ['no_read'])
+        self.assertEqual(rg.release_problems(released(17, value=None), self.GPIO, onewire=()), ['no_rest'])
+        self.assertEqual(rg.release_problems(released(30), self.GPIO, onewire=()), ['pin'])
+
+    def test_decision_alt_by_live_state(self):
+        """ KOORDINATION 27.12.: 0/1 always; live ALT always (PWM too); live unknown: the usual bus pins too;
+            the 1-Wire pin; a usual bus pin live as plain GPIO is an ordinary output (BCM 18 relay) """
+        gpio = {f'pin_{p}': released(p) for p in (0, 1, 2, 4, 12, 17, 18)}
+        why = lambda p, **kw: es.remote_conflicts(p, gpio, **kw)     # noqa: E731
+        for p in (0, 1):
+            self.assertIn('id_eeprom', why(p, live='gpio'))
+        self.assertEqual(why(12, live='a0 PWM0'), ['alt'])
+        self.assertEqual(why(18, live='gpio'), [])                         # counter-check: relay on BCM 18
+        self.assertEqual(why(2, live='gpio'), [])
+        self.assertEqual(why(18), ['bus'])                                 # live not known: fail closed
+        self.assertEqual(why(17), [])
+        self.assertEqual(why(4, live='gpio', onewire=[4]), ['onewire'])
+        self.assertEqual(why(4, live='gpio'), [])
+
+    def test_onewire_pin_source(self):
+        import os
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            boot, w1 = os.path.join(tmp, 'config.txt'), os.path.join(tmp, 'w1')
+            os.mkdir(w1)
+            pins = lambda cfg=None: rg.onewire_pins(cfg, boot_configs=(boot,), w1_masters=w1)     # noqa: E731
+            self.assertEqual(pins(), [])                                   # nothing set up anywhere
+            with open(boot, 'w', encoding='utf-8') as f:
+                f.write('[all]\n#dtoverlay=w1-gpio,gpiopin=5\ndtoverlay=w1-gpio-pullup,gpiopin=6\n'
+                        'dtoverlay = w1-gpio\n')
+            self.assertEqual(pins(), [4, 6])                               # commented line not counted
+            os.remove(boot)
+            self.assertEqual(pins(mock.Mock(get_1wire_sensor_cfg=lambda: {'$1wire-1': {}})), [4])
+            os.mkdir(os.path.join(w1, 'w1_bus_master1'))
+            self.assertEqual(pins(), [4])                                  # the kernel has a 1-Wire master
 
 
 class CfgStub:
@@ -247,6 +280,10 @@ class RemoteSide(unittest.TestCase):
         self.be.pin_state = lambda p: {'alt': self.alt.get(p), 'used_by': None}
         self.dw = []
         self.store = Store()
+        self.onewire = []
+        p = mock.patch.object(rg, 'onewire_pins', lambda cfg=None: list(self.onewire))
+        p.start()
+        self.addCleanup(p.stop)
         self.rg = rg.RemoteGpio(self.gpio, cfg=self.cfg, store=self.store, dw_pins=lambda: self.dw, wall=self.wall)
 
     def test_layout(self):
@@ -341,6 +378,32 @@ class RemoteSide(unittest.TestCase):
         self.rg.set_pins([(17, 1, 5)])
         self.rg.layout()
         self.assertEqual(calls, [])                                         # cached per cfg_generation
+
+    def test_live_unknown_and_onewire(self):
+        self.conf['pin_18'] = released(18)
+        self.conf['pin_21'] = released(21)
+        self.be.pin_state = lambda p: (_ for _ in ()).throw(OSError('pinctrl not readable'))
+        self.gpio.reinit_gpio()
+        self.gpio.gpio_tasker()
+        with self.assertLogs('PoPT', 'ERROR'):                              # the hardware thread logs it
+            lay = self.rg.layout()
+        self.assertEqual([p for p in (17, 18, 21) if lay.set_mask >> p & 1], [17])
+        self.assertEqual(self.rg.set_pins([(18, 1, 5)]), [(18, P.R_CONFLICT, None)])
+        self.be.pin_state = lambda p: {'alt': None, 'used_by': None}
+        self.gpio.reinit_gpio()
+        self.gpio.gpio_tasker()
+        self.assertEqual(self.rg.set_pins([(18, 1, 5)]), [(18, P.R_DONE, 1)])     # relay on BCM 18
+        self.onewire = [18]
+        self.assertEqual(self.rg.set_pins([(18, 1, 5)]), [(18, P.R_CONFLICT, None)])
+        self.be.pin_readable = lambda p: False                             # no pinctrl
+        self.assertIsNone(self.gpio.pin_live(18))
+
+    def test_pin_live_query(self):
+        from poptGPIO import gpio_ui_port as gup
+        self.alt[5] = 'a0 PWM1'
+        core = mock.Mock(get_GPIO=lambda: self.gpio)
+        self.assertEqual((gup._pin_live(core, 5), gup._pin_live(core, 17)), ('a0 PWM1', 'gpio'))
+        self.assertIsNone(gup._pin_live(mock.Mock(get_GPIO=lambda: None), 5))
 
     def test_release_change_in_place_seen(self):
         """ SECURITY KANN 1: a release taken back in place (no reinit) is not kept by the cache """
