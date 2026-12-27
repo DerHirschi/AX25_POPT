@@ -448,15 +448,31 @@ class NetClient(UiClient):
         return gen or 1
 
     def _step_up(self, gen, password, done):
+        no_conn = _error_text('NoConnection', NO_CONNECTION)
         try:
             status, answer = self._ctl_request(gen, 'step_up', {'password': password})
         except Lost:
-            result = (False, _error_text('NoConnection', NO_CONNECTION), None)
+            result = (False, no_conn, None)
         else:
+            # R72 hunt (KOORDINATION): only the listener's refusal (403 Refused: wrong password, brake, not admin)
+            # is a failed step-up - the dialog counts those against the login brake. A login that ended (401), a
+            # listener going down (503) is no connection; a limit (429) and the rest keep their class. Before every
+            # one of them read 'step-up failed', and the dialog counted a right password as a wrong one
             if status == 200 and answer.get('ok') is True:
                 result = (True, '', int(answer.get('valid_s') or 0))
-            else:
+            elif status == 403 and answer.get('error') == 'Refused':
                 result = (False, STEP_UP_FAILED, None)
+            elif status in (401, 503):
+                result = (False, no_conn, None)
+            else:
+                ex = self._refusal(answer, commands.CommandRefused)
+                cls = str(answer.get('error') or type(ex).__name__)
+                text = str(ex)
+                if isinstance(ex, Lost):
+                    text = no_conn
+                elif not text.startswith(cls):
+                    text = _error_text(cls, text)
+                result = (False, text, None)
         password = None     # noqa: F841
         with self._lock:
             self._outbox.append((done, result))
