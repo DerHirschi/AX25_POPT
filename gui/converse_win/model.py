@@ -374,6 +374,16 @@ def filter_rows(data, tr) -> list:
              '' if f.get('on', True) else tr('cw_off')) for f in rules]
 
 
+def filter_toggled(filters, index: int) -> list:
+    """ R74 L4 (GUI audit R72): the filters with rule index switched off / on again (a rule without 'on' is on);
+        the others unchanged. An index out of range: None """
+    rules = [dict(f) for f in (filters or ())]
+    if not 0 <= index < len(rules):
+        return None
+    rules[index]['on'] = not rules[index].get('on', True)
+    return rules
+
+
 def ban_rows(data, tr) -> list:
     """ (kind, value, ends in, reason) of the bans in force """
     if not data:

@@ -2322,6 +2322,8 @@ _WINDOW_B = {
                        'los operadores de otros hosts no tienen derechos aquí.'),
     'cw_add': ('Hinzufügen', 'Add', 'Toevoegen', 'Ajouter', 'Přidat', 'Dodaj', 'Adicionar', 'Aggiungi', 'Добавить',
                'Додати', 'Añadir'),
+    'cw_filter_toggle': ('Ein/Aus', 'On/off', 'Aan/uit', 'Activer/désact.', 'Zap./vyp.', 'Wł./wył.',
+                         'Ligar/deslig.', 'Attiva/disatt.', 'Вкл./выкл.', 'Увімк./вимк.', 'Act./desact.'),
     'cw_remove': ('Entfernen', 'Remove', 'Verwijderen', 'Retirer', 'Odebrat', 'Usuń', 'Remover', 'Rimuovi',
                   'Удалить', 'Вилучити', 'Quitar'),
     'cw_err_call': ('Ungültiges Rufzeichen.', 'Invalid callsign.', 'Ongeldige roepnaam.', 'Indicatif invalide.',

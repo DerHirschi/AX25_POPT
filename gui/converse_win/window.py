@@ -608,6 +608,7 @@ class ConverseWin(PoPTToplevel):
         self._f_dir = flow.add(self._choice(flow.frame, FILTER_DIRS, pack=False))
         self._f_act = flow.add(self._choice(flow.frame, FILTER_ACTS, pack=False))
         flow.add(self._button(flow.frame, 'cw_add', self._filter_add, lock=True))
+        flow.add(self._button(flow.frame, 'cw_filter_toggle', self._filter_toggle, lock=True))    # R74 L4
         flow.add(self._button(flow.frame, 'cw_remove', self._filter_del, lock=True))
         flow.start()
         second = ttk.Frame(tab)
@@ -1102,6 +1103,18 @@ class ConverseWin(PoPTToplevel):
             return
         index = self._filters.tree.index(sel[0])
         filters = [f for i, f in enumerate(self._guard_cfg().get('filters', [])) if i != index]
+        self._expect('filters', filters)
+        self._run('', 'set_guard_rules', None, filters, plain=True)
+
+    def _filter_toggle(self):
+        """ R74 L4 (GUI audit R72): a rule off and on again without deleting it (before: only by hand) """
+        sel = self._filters.tree.selection()
+        if not sel:
+            self._say_status('cw_select_member')
+            return
+        filters = model.filter_toggled(self._guard_cfg().get('filters', []), self._filters.tree.index(sel[0]))
+        if filters is None:
+            return
         self._expect('filters', filters)
         self._run('', 'set_guard_rules', None, filters, plain=True)
 
