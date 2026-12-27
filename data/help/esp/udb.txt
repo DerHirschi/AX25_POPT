@@ -1,0 +1,17 @@
+# PoPT CLI help (udb, esp) - lines <= 79 chars, see data/help/README.txt
+@short Base de usuarios: entrada, búsqueda, lista
+@syntax UDB [call|prefijo*] | UDB LIST [patrón] [página]
+@see USER, NAME, QTH, LOC
+UDB          número de entradas
+UDB MD1ABC   datos públicos de la entrada (nombre, QTH, locator,
+             BBS de origen, tipo, software, web)
+UDB MD1*     búsqueda: como máximo 20 indicativos y el total
+             como máximo 10 búsquedas por conexión; las entradas con UDB
+             PRIVAT ON no aparecen
+UDB GET, UDB PRIVAT: ver HELP UDB en inglés (solo en una BBS PoPT)
+Ejemplo:
+  UDB MD1ABC
+@sysop
+UDB LIST [patrón] [página]
+             todos los indicativos, ordenados, 60 por página en 6
+             columnas; patrón con * y ? (sin: prefijo), p. ej. UDB LIST MD* 2

@@ -1,0 +1,17 @@
+# PoPT CLI help (udb, pl) - lines <= 79 chars, see data/help/README.txt
+@short Baza użytkowników: wpis, szukanie, lista
+@syntax UDB [call|prefiks*] | UDB LIST [wzorzec] [strona]
+@see USER, NAME, QTH, LOC
+UDB          liczba wpisów
+UDB MD1ABC   publiczne dane wpisu (imię, QTH, lokator, macierzysta
+             BBS, typ, oprogramowanie, web)
+UDB MD1*     szukanie: najwyżej 20 znaków i liczba trafień
+             najwyżej 10 wyszukiwań na połączenie; wpisy z UDB PRIVAT ON
+             nie są pokazywane
+UDB GET, UDB PRIVAT: zob. HELP UDB po angielsku (tylko na BBS PoPT)
+Przykład:
+  UDB MD1ABC
+@sysop
+UDB LIST [wzorzec] [strona]
+             wszystkie znaki, posortowane, 60 na stronę w 6 kolumnach;
+             wzorzec z * i ? (bez nich: prefiks), np. UDB LIST MD* 2
