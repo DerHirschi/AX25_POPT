@@ -40,6 +40,7 @@ FIX_APRS = 'aprs'           # APRS assistant (R69 L7: symbol, interval, position
 FIX_APRS_BLN = 'aprs_bln'   # APRS settings, page 'Bulletins (send)' (R71, PRIO 93: own bulletins)
 FIX_RGUI = 'remote_gui'     # settings, page remote GUI (R70 L5: open on the network, system access)
 FIX_ROUTING = 'routing'     # routing window, Configuration > IP (R71 gap audit L1: servers over the NET/ROM IP)
+FIX_USERDB = 'userdb'       # User DB window (R72 PRIO 109); area 'rights': its tab 'Remote Rights'
 APRS_INET_PORT = 'I-NET'    # ax25aprs.aprs_constant.APRS_INET_PORT_ID (APRS-IS): a port of an APRS beacon too
                             # (DEV-APRS, APRS>PLAN-WIZARD-5); copied, this module stays pure
 
@@ -575,6 +576,107 @@ def _is_loopback_host(host: str) -> bool:
         return False
 
 
+FSP_CALLS_LISTED = 3        # FS private: calls named one by one, the rest as a count
+FSP_PW_SCAN_MAX = 500       # FS private: User DB entries with a SYS password looked at for file_sysop
+
+
+def _listed(calls, most: int = FSP_CALLS_LISTED) -> str:
+    calls = list(calls)
+    shown = ', '.join(calls[:most])
+    return shown + (f' (+{len(calls) - most})' if len(calls) > most else '')
+
+
+def _check_ft_private(ft: dict, notify_cfg, facts) -> list:
+    """ R72 PRIO 109 (SKIZZE_PRUEFREGELN_PRIO108_109 P1-P6, DEV-FileTransfer share_private / cli_cmd_share
+    private_call): FS private files that nobody, or the wrong station, can see, and uploads nobody hears of.
+    facts: private_facts() or None = not known (then only the config is checked):
+      folders   [base call] private folders with files
+      no_pw     [base call] of those: neither the base call nor an SSID has a SYS password - never shown
+      ssid_pw   {base call: [SSID calls]} the base call has no SYS password, these SSIDs have their own: the SYS
+                login of an SSID uses it (rights_manager.get_auth_password) and shows it the files of the base call
+      release   int: calls with a SYS password and the right file_sysop (FS RELEASE ... TO), None = not known
+      locked    bool: remote control locked (PRIVAT/ is shut then)
+      uploads   int: complete uploads waiting in the quarantine
+    share_max_file_kb 0 means the largest size, never 'shut' (cfg/ft_cfg.py): no rule (sketch P7 dropped). """
+    out = []
+    facts = facts if isinstance(facts, Mapping) else {}
+    private = ft.get('share_private_enabled') is True
+    if private:
+        if ft.get('share_enabled') is not True:
+            out.append(Finding(LEVEL_WARN, 'wz_ck_fsp_share_off', (), FIX_SETTINGS, 'ft_share'))
+        else:
+            no_pw = [str(c) for c in facts.get('no_pw') or ()]
+            if no_pw:
+                out.append(Finding(LEVEL_WARN, 'wz_ck_fsp_no_pw', (_listed(no_pw),), FIX_USERDB, 'userdb'))
+            ssid_pw = facts.get('ssid_pw') if isinstance(facts.get('ssid_pw'), Mapping) else {}
+            for base in sorted(ssid_pw):
+                args = (_listed(ssid_pw[base]), str(base), str(base))
+                out.append(Finding(LEVEL_WARN, 'wz_ck_fsp_ssid_pw', args, FIX_USERDB, 'userdb'))
+            if facts.get('release') == 0:
+                out.append(Finding(LEVEL_INFO, 'wz_ck_fsp_no_release', (), FIX_USERDB, 'rights'))
+            if facts.get('locked') is True:
+                out.append(Finding(LEVEL_INFO, 'wz_ck_fsp_locked', (), '', 'security'))
+        # Security MUSS (SECURITY>FILETRANSFER-23): private is no secret on the air
+        out.append(Finding(LEVEL_INFO, 'wz_ck_fsp_plain', (), FIX_SETTINGS, 'ft_share'))
+    uploads = facts.get('uploads')
+    if isinstance(uploads, int) and not isinstance(uploads, bool) and uploads > 0:
+        notify = notify_cfg if isinstance(notify_cfg, Mapping) else None
+        cats = notify.get('categories') if notify is not None and isinstance(notify.get('categories'), Mapping) \
+            else {}
+        if notify is not None and (notify.get('enabled') is not True or cats.get('ft_upload') is False):
+            out.append(Finding(LEVEL_INFO, 'wz_ck_fsp_upload_silent', (uploads,), FIX_SETTINGS, 'notify'))
+    return out
+
+
+def private_facts(ft: dict):
+    """ the facts of _check_ft_private, read in the core's process (the GUI there, or wizard.setup_check for a
+    remote window): the folders on the disk (ax25_ft share_private / share_upload, names only), the SYS passwords
+    of the User DB (only whether one is set, never the value), the right file_sysop, the remote lock. None if
+    FS is off; a part that can not be read is left out (nothing is said about it). """
+    if not isinstance(ft, Mapping) or ft.get('share_enabled') is not True:
+        return None
+    out = {}
+    try:
+        from ax25.ax25_ft import share_upload
+        out['uploads'] = len(share_upload.list_uploads())
+    except Exception:       # noqa: BLE001 - not known: nothing is said about uploads
+        pass
+    if ft.get('share_private_enabled') is not True:
+        return out
+    try:
+        from ax25.ax25_ft import share_private, share_upload
+        from UserDB.UserDBmain import USER_DB
+        folders = sorted({str(c) for c, _e in share_private.list_all()})
+        with_pw = {}
+        for key, entry in list(USER_DB.db.items()):
+            if getattr(entry, 'auth_password', None):
+                with_pw[str(key).upper()] = share_upload.call_dir_name(str(key))
+        no_pw, ssid_pw = [], {}
+        for base in folders:
+            if base in with_pw:
+                continue
+            ssids = sorted(c for c, b in with_pw.items() if b == base and c != base)
+            if ssids:
+                ssid_pw[base] = ssids
+            else:
+                no_pw.append(base)
+        out.update(folders=folders, no_pw=no_pw, ssid_pw=ssid_pw)
+        from types import SimpleNamespace
+        from UserDB.rights_manager import PRPRightsManager
+        rights = PRPRightsManager(SimpleNamespace(userDB=USER_DB))
+        out['release'] = sum(1 for c in sorted(with_pw)[:FSP_PW_SCAN_MAX]
+                             if rights.is_cli_right(c, 'file_sysop', True) is True)
+    except Exception:       # noqa: BLE001 - not known: nothing is said about folders, passwords, rights
+        for key in ('folders', 'no_pw', 'ssid_pw', 'release'):
+            out.pop(key, None)
+    try:
+        from UserDB.rights_manager import remote_control_locked
+        out['locked'] = remote_control_locked() is not False
+    except Exception:       # noqa: BLE001
+        pass
+    return out
+
+
 def host_ip_forward():
     """ True / False from /proc (Linux), None when not known """
     try:
@@ -589,7 +691,7 @@ def check_setup(stations: dict = None, ports: dict = None, beacons: list = None,
                 uds_partners=None, ft_cfg: dict = None, routing_on: bool = False, web_cfg: dict = None,
                 pb_out_files=None, ip_cfg: dict = None, ip_forward=None, mqtt_cfg: dict = None,
                 mqtt_paho=None, prp_cfg: dict = None, gpio_cfg: dict = None, gpio_pairs=None,
-                gpio_has_read=None, ext_cfg=None, shell_pairs=None) -> list:
+                gpio_has_read=None, ext_cfg=None, shell_pairs=None, notify_cfg=None, ft_private=None) -> list:
     """
     stations: {call: station cfg} (POPT_CFG.get_stat_CFGs()); ports: {port_id: cfg}; beacons: beacon tasks;
     locator: own locator; beacon_switch: gui_cfg_beacon; aprs_ais / aprs_igate: APRS configs (or None);
@@ -604,6 +706,8 @@ def check_setup(stations: dict = None, ports: dict = None, beacons: list = None,
     known, gpio_has_read(call) -> True / False / None: the right gpio.read, None = not known - remote GPIO (PRIO 106);
     ext_cfg: the 'ext_process' list (Dire Wolf instances PoPT starts, or None) - receive quality (P99); shell_pairs:
     the PRP console's key pairs [(call, call)] (prp.shell_state) or None = not known - PRP console (PRIO 104).
+    notify_cfg: the notification config (or None), ft_private: private_facts() (or None = not known) - FS private
+    (PRIO 109).
     Returns [Finding], errors first.
     """
     stations = dict(stations or {})
@@ -662,6 +766,7 @@ def check_setup(stations: dict = None, ports: dict = None, beacons: list = None,
     out += _check_remote_gpio(prp_cfg, gpio_cfg, gpio_pairs, gpio_has_read, calls)
     out += _check_rx_quality(ports, ext_cfg)
     out += _check_prp_shell(prp_cfg, shell_pairs)
+    out += _check_ft_private(ft, notify_cfg, ft_private)
     order = {lvl: i for i, lvl in enumerate(LEVELS)}
     return sorted(out, key=lambda f: order.get(f.level, len(LEVELS)))
 
@@ -726,7 +831,12 @@ def check_popt_cfg(cfg=None, beacon_switch=None, uds_partners=None, gpio_pairs=N
         ext_cfg = cfg.get_ext_process_cfg()
     except Exception:       # a config object without external programs
         ext_cfg = None
+    try:
+        notify_cfg = cfg.get_notify_cfg()
+    except Exception:       # a config object without notifications
+        notify_cfg = None
+    ft_private = private_facts(ft_cfg)      # reads the disk and the User DB only while FS is on
     return check_setup(cfg.get_stat_CFGs(), cfg.get_port_CFGs(), cfg.get_Beacon_tasks(), cfg.get_guiCFG_locator(),
                        beacon_switch, aprs_ais, aprs_igate, bbs_cfg, uds_partners, ft_cfg, routing_on, web_cfg,
                        pb_out_files, ip_cfg, ip_forward, mqtt_cfg, mqtt_paho, prp_cfg, gpio_cfg, gpio_pairs,
-                       gpio_has_read, ext_cfg, shell_pairs)
+                       gpio_has_read, ext_cfg, shell_pairs, notify_cfg, ft_private)

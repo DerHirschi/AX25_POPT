@@ -63,7 +63,11 @@ SETTINGS_PAGES = {'station': 'stat_settings', 'port': 'port', 'beacon': 'beacon_
                   'ft': 'port',         # wz_ck_pb_tx_nobaud: the baud rate of a port
                   'gpio': 'GPIO',       # R72 PRIO 106: remote GPIO releases (frame 'Fern-GPIO' of the GPIO page)
                   'prp': 'prp_settings',    # R72 PRIO 106: 'PRP over UI' and the pair keys
-                  'mqtt': 'mqtt_settings'}  # R72 PRIO 107 step 6: the 4 MQTT findings, page MQTT / Home Assistant
+                  'mqtt': 'mqtt_settings',  # R72 PRIO 107 step 6: the 4 MQTT findings, page MQTT / Home Assistant
+                  'ft_share': 'ft_settings',        # R72 PRIO 109: file area, private files
+                  'notify': 'notify_settings',      # R72 PRIO 109: the event ft_upload
+                  'rgui': 'remote_gui_settings'}    # R72 (sketch PRIO 108): accounts of the remote GUI
+USERDB_RIGHTS_AREA, USERDB_RIGHTS_TAB = 'rights', 'rights'     # R72 PRIO 109: User DB, tab 'Remote Rights'
 SETTINGS_PAGE_SEP = ':'
 ROUTING_AREA, ROUTING_PAGE = 'config', 'ip'     # R71 gap audit L1: routing window, Configuration > IP
 
@@ -74,6 +78,8 @@ def fix_target(finding) -> str:
     page = SETTINGS_PAGES.get(str(getattr(finding, 'area', '') or ''))
     if fix == setup_check.FIX_SETTINGS and page:
         return f'{fix}{SETTINGS_PAGE_SEP}{page}'
+    if fix == setup_check.FIX_USERDB and str(getattr(finding, 'area', '') or '') == USERDB_RIGHTS_AREA:
+        return f'{fix}{SETTINGS_PAGE_SEP}{USERDB_RIGHTS_TAB}'
     return fix
 
 
@@ -115,6 +121,14 @@ def _open_assistant_shown(main_gui, name):
         if win is not None:
             return win
         name = setup_check.FIX_SETTINGS     # page hidden or not there: the window as before
+    if name.split(SETTINGS_PAGE_SEP)[0] == setup_check.FIX_USERDB:
+        # R72 PRIO 109: the User DB window (DEV-GUI-2's opener, tab 'Remote Rights' for 'userdb:rights')
+        manager = getattr(main_gui, 'toplevel_manager', None)
+        if manager is None or not hasattr(manager, 'open_user_db_win'):
+            return None
+        tab = name[len(setup_check.FIX_USERDB + SETTINGS_PAGE_SEP):] if SETTINGS_PAGE_SEP in name else ''
+        manager.open_user_db_win(tab=tab)
+        return getattr(manager, 'userdb_win', None)
     if name == setup_check.FIX_ROUTING:
         manager = getattr(main_gui, 'toplevel_manager', None)
         if manager is None:
