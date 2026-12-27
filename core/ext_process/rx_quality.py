@@ -21,6 +21,8 @@ import threading
 import time
 from typing import Callable, Dict, NamedTuple, Optional, Tuple
 
+from cfg.logger_config import logger
+
 _CALL = r'[A-Z0-9]{1,6}(?:-[0-9]{1,2})?'
 # spec 3.1 (ASCII digits only, level 0..999, field 1..16 of 0-9 _ | +)
 _LEVEL_RE = re.compile(r'^(' + _CALL + r') audio level = ([0-9]{1,3})\(([0-9]{1,3})/([0-9]{1,3})\)'
@@ -47,6 +49,7 @@ LEVEL_RANGE = (0, 999)
 MINUTE_S = 60.0             # spec 5: at most one ring entry per minute and kind
 RING_LEN = 32               # = UserDB.peer_params_model.RING_LEN
 RXQ_MAX_CALLS = 2000        # spec 5: entries kept in memory, the oldest 'last' goes
+FLUSH_S = 600.0             # spec 5: part records to peer_params at most every 10 min, and at the end
 
 
 class Sample(NamedTuple):
@@ -162,16 +165,16 @@ class RxMatcher:
 
 
 class _Entry:
-    __slots__ = ('rings', 'minute', 'last', 'first', 'fields', 'dirty', 'last_level', 'last_fec')
+    __slots__ = ('rings', 'minute', 'last', 'first', 'fields', 'last_level', 'last_fec', 'sent')
 
     def __init__(self, t):
         self.rings = {'rx_level': collections.deque(maxlen=RING_LEN), 'rx_fec': collections.deque(maxlen=RING_LEN)}
         self.minute = {}            # kind -> (minute number, [values])
         self.first = self.last = t
         self.fields = collections.Counter()
-        self.dirty = False
         self.last_level = None
         self.last_fec = None
+        self.sent = {'rx_level': -1, 'rx_fec': -1}     # kind -> last minute handed to peer_params
 
 
 def _median(values):
@@ -226,7 +229,6 @@ class RxAggregate:
         else:
             e.minute[kind] = (minute, [value])
             ring.append((value, now))
-        e.dirty = True
 
     def summary(self, call: str, port) -> Optional[dict]:
         """ derived values, never stored (spec 5): rx_level med/lo/hi/n/last, rx_fec share, last values """
@@ -242,15 +244,26 @@ class RxAggregate:
                     'rx_fec': {'fx25_share': (sum(fecs) / len(fecs)) if fecs else None, 'n': len(fecs)},
                     'last_level': e.last_level, 'last_fec': e.last_fec, 'field': dict(e.fields)}
 
-    def take_dirty(self) -> list:
-        """ ring snapshots of the entries changed since the last call (for a peer_params part record, spec 5) """
+    def take_new(self, final: bool = False) -> list:
+        """ samples of finished minutes not handed out yet, per entry: [(call, port, {kind: [(ts, value), ...]})].
+            The running minute may still change its median, so it goes only with final=True (PoPT ends). Each
+            minute is handed out once: a part record never repeats a sample (spec 5). """
+        now_min = int(self._clock() // MINUTE_S)
         out = []
         with self._lock:
             for (call, port), e in self._entries.items():
-                if e.dirty:
-                    e.dirty = False
-                    out.append({'call': call, 'port': port, 'first_seen': e.first, 'last_seen': e.last,
-                                'samples': {k: [[v, 1.0, t] for v, t in ring] for k, ring in e.rings.items()}})
+                part = {}
+                for kind, ring in e.rings.items():
+                    rows = []
+                    for value, ts in ring:
+                        minute = int(ts // MINUTE_S)
+                        if minute > e.sent[kind] and (final or minute < now_min):
+                            rows.append((ts, value))
+                    if rows:
+                        e.sent[kind] = int(rows[-1][0] // MINUTE_S)
+                        part[kind] = rows
+                if part:
+                    out.append((call, port, part))
         return out
 
     def __len__(self):
@@ -281,8 +294,15 @@ class RxQualityService:
         port_cfgs: callable -> {port_id: cfg}. Instance hints (spec 5) per instance, counted, newest time. """
 
     def __init__(self, manager, port_cfgs: Callable[[], dict], aggregate: Optional[RxAggregate] = None,
-                 clock: Callable[[], float] = time.monotonic):
+                 clock: Callable[[], float] = time.monotonic, make_part=None, submit=None,
+                 flush_s: float = FLUSH_S):
         self._manager = manager
+        self._make_part = make_part         # UserDB.peer_params.rx_part (DEV-UserDB/AX25), loaded on first use
+        self._submit = submit               # ax25.ax25_l3.peer_params.submit: the one peer_params writer
+        self._flush_s = float(flush_s)
+        self._stop = threading.Event()
+        self._th = None
+        self._no_api = False
         self._port_cfgs = port_cfgs
         self.aggregate = aggregate if aggregate is not None else RxAggregate()
         self._clock = clock
@@ -296,12 +316,56 @@ class RxQualityService:
             return False
         self._manager.add_log_listener(self._on_line)
         self._attached = True
+        if self._flush_s > 0:
+            self._stop.clear()
+            self._th = threading.Thread(target=self._run, name='rx_quality_flush', daemon=True)
+            self._th.start()
         return True
 
-    def stop(self):
+    def stop(self, timeout: float = 2.0):
+        """ detach, end the flush thread, hand out the running minute too (PoPT ends) """
         if self._attached and self._manager is not None:
             self._manager.remove_log_listener(self._on_line)
         self._attached = False
+        self._stop.set()
+        th, self._th = self._th, None
+        if th is not None and th is not threading.current_thread():
+            th.join(timeout)
+        self.flush(final=True)
+
+    def _run(self):
+        while not self._stop.wait(self._flush_s):
+            self.flush()
+
+    def _api(self):
+        if self._make_part is None or self._submit is None:
+            try:
+                from UserDB.peer_params import rx_part
+                from ax25.ax25_l3.peer_params import submit
+            except ImportError as ex:
+                if not self._no_api:
+                    self._no_api = True
+                    logger.info(f"ExtProc: receive quality not stored (peer_params without rx_part: {ex})")
+                return None, None
+            self._make_part = self._make_part or rx_part
+            self._submit = self._submit or submit
+        return self._make_part, self._submit
+
+    def flush(self, final: bool = False) -> int:
+        """ part records of the finished minutes to the peer_params writer; returns how many were handed on """
+        make_part, submit = self._api()
+        if make_part is None:
+            return 0
+        n = 0
+        for call, port, part in self.aggregate.take_new(final=final):
+            try:
+                rec = make_part(call, port, rx_level=part.get('rx_level', ()), rx_fec=part.get('rx_fec', ()))
+                if rec:
+                    submit(rec)
+                    n += 1
+            except Exception as ex:     # one bad entry must not stop the others nor the thread
+                logger.debug(f"ExtProc: receive quality of {call} port {port} not stored: {ex!r}")
+        return n
 
     def _matcher(self, name: str) -> RxMatcher:
         with self._lock:

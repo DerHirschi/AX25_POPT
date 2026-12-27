@@ -167,12 +167,18 @@ class Aggregate(unittest.TestCase):
         self.assertEqual(self.agg.summary('MD1BBB', 2)['last_level'], 60)
         self.assertIsNone(self.agg.summary('MD1CCC', 2))
 
-    def test_take_dirty(self):
-        self.agg.add(1, self.sample(50))
-        first = self.agg.take_dirty()
-        self.assertEqual([(d['call'], d['port']) for d in first], [('MD1ABC', 1)])
-        self.assertEqual(first[0]['samples']['rx_level'][0][:2], [50, 1.0])
-        self.assertEqual(self.agg.take_dirty(), [])
+    def test_take_new_finished_minutes_once(self):
+        self.now = 600.0 * 1000                        # start of a minute
+        self.agg.add(1, self.sample(50, fec=rq.FEC_FX25))
+        self.assertEqual(self.agg.take_new(), [])      # running minute: not yet
+        self.now += 61
+        self.agg.add(1, self.sample(70))
+        got = self.agg.take_new()
+        self.assertEqual(got, [('MD1ABC', 1, {'rx_level': [(600000.0, 50)], 'rx_fec': [(600000.0, rq.FEC_FX25)]})])
+        self.assertEqual(self.agg.take_new(), [])      # handed out once
+        last = self.agg.take_new(final=True)           # PoPT ends: the running minute too
+        self.assertEqual(last[0][2]['rx_level'], [(600061.0, 70)])
+        self.assertEqual(self.agg.take_new(final=True), [])
 
 
 class _Inst:
@@ -208,7 +214,7 @@ CFGS = {1: {'parm_ext_instance': 'dw1', 'parm_kiss_channel': 0},
 class Service(unittest.TestCase):
     def make(self, argv=('direwolf', '-t', '0', '-d', 'o', '-q', 'd'), cfgs=CFGS):
         self.mgr = _Manager(list(argv))
-        svc = rq.RxQualityService(self.mgr, lambda: cfgs, clock=lambda: 5.0)
+        svc = rq.RxQualityService(self.mgr, lambda: cfgs, clock=lambda: 5.0, flush_s=0)
         self.assertTrue(svc.start())
         return svc
 
@@ -257,7 +263,7 @@ class Service(unittest.TestCase):
         def broken():
             raise KeyError('x')
         self.mgr = _Manager(['direwolf', '-q', 'd'])
-        svc = rq.RxQualityService(self.mgr, broken)
+        svc = rq.RxQualityService(self.mgr, broken, flush_s=0)
         svc.start()
         self.mgr.emit('dw1', L_FX, R_DIRECT)
         self.assertEqual(len(svc.aggregate), 0)
@@ -267,6 +273,41 @@ class Service(unittest.TestCase):
         svc.stop()
         self.assertEqual(self.mgr.listeners, [])
         self.assertFalse(rq.RxQualityService(None, dict).start())
+
+    def test_flush_to_peer_params(self):
+        parts, sent = [], []
+
+        def make_part(call, port, rx_level=(), rx_fec=()):
+            parts.append((call, port, list(rx_level), list(rx_fec)))
+            return {'call': call} if call != 'MD1BAD' else None
+
+        self.mgr = _Manager(['direwolf', '-q', 'd'])
+        wall = [600000.0]
+        agg = rq.RxAggregate(clock=lambda: wall[0])
+        svc = rq.RxQualityService(self.mgr, lambda: CFGS, aggregate=agg, make_part=make_part, submit=sent.append,
+                                  flush_s=0)
+        svc.start()
+        self.mgr.emit('dw1', L_FX, R_DIRECT, L_PLAIN.replace('MD1ABC', 'MD1BAD'),
+                      R_DIRECT.replace('MD1ABC', 'MD1BAD'))
+        self.assertEqual(svc.flush(), 0)                # running minute
+        wall[0] += 60
+        self.assertEqual(svc.flush(), 1)                # MD1BAD gave no record
+        self.assertEqual(sent, [{'call': 'MD1ABC'}])
+        self.assertEqual(parts[0], ('MD1ABC', 1, [(600000.0, 52)], [(600000.0, rq.FEC_FX25)]))
+        svc.stop()                                      # final flush: nothing new
+        self.assertEqual(len(sent), 1)
+
+    def test_flush_thread_and_api_missing(self):
+        sent = []
+        self.mgr = _Manager(['direwolf', '-q', 'd'])
+        svc = rq.RxQualityService(self.mgr, lambda: CFGS, make_part=lambda *a, **k: {'x': 1}, submit=sent.append,
+                                  flush_s=0.01)
+        svc.start()
+        self.mgr.emit('dw1', L_FX, R_DIRECT)
+        svc.stop()
+        self.assertEqual(len(sent), 1)                  # handed on by the thread or the final flush
+        import threading
+        self.assertNotIn('rx_quality_flush', [t.name for t in threading.enumerate()])
 
 
 class CoreSetup(unittest.TestCase):
