@@ -25,7 +25,7 @@ from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 
 FILE_NAME = 'converse_pers.json'
-FILE_MAX = 512 * 1024
+FILE_MAX = 1024 * 1024         # a full local book in UTF-8 always fits (500 x 256 x 4 bytes + keys, SECURITY>CORE-117)
 LOCAL_MAX = 500                 # entries per book: a host link flooding names never pushes a local one out
 NET_MAX = 1000
 SAVE_S = 60                     # at most this often (and once at the stop)
@@ -61,7 +61,8 @@ def _key(name: str, host: str = '') -> str:
 
 
 def _dump(local: dict, net: dict) -> bytes:
-    return json.dumps({'v': VERSION, 'local': local, 'net': net}, sort_keys=True).encode('utf-8')
+    # ensure_ascii=False: UTF-8 takes at most 4 bytes a character, \uXXXX escapes 6 or 12 (SECURITY>CORE-117)
+    return json.dumps({'v': VERSION, 'local': local, 'net': net}, sort_keys=True, ensure_ascii=False).encode('utf-8')
 
 
 class PersStore:

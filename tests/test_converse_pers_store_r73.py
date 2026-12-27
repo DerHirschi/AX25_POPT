@@ -25,6 +25,10 @@ class Base(unittest.TestCase):
         self.addCleanup(self.dir.cleanup)
         self.path = os.path.join(self.dir.name, ps.FILE_NAME)
         self.clock = Clock()
+        # every test sees the store's log lines (log_throttled keeps its keys per process)
+        p = mock.patch.object(ps, 'log_throttled', lambda lg, level, key, msg, *a, **k: lg.log(level, msg))
+        p.start()
+        self.addCleanup(p.stop)
 
     def engine(self, host='md1nod'):
         eng = ConverseEngine(hostname=host, clock=self.clock)
@@ -160,7 +164,7 @@ class TestSecurityReview(Base):
         store = ps.PersStore(self.path, clock=self.clock)
         for i in range(ps.NET_MAX):
             self.clock.t += 1
-            store.learn(f'm{i:03d}a', f'host{i % 7}', nick='nick', pers='\u00e4' * 255)
+            store.learn(f'm{i:03d}a', f'host{i % 7}', nick='nick', pers='\U0001F600' * 255)
         store.set_local('md2abc', pers='mine')
         with self.assertLogs('PoPT', 'WARNING') as logs:
             store.flush()
@@ -168,8 +172,24 @@ class TestSecurityReview(Base):
         self.assertLessEqual(os.path.getsize(self.path), ps.FILE_MAX)
         again = ps.PersStore(self.path, clock=self.clock)
         self.assertEqual(again.local('md2abc'), ('', 'mine'))
-        self.assertEqual(again.net(f'm{ps.NET_MAX - 1:03d}a', f'host{(ps.NET_MAX - 1) % 7}')[1], '\u00e4' * 255)
+        self.assertEqual(again.net(f'm{ps.NET_MAX - 1:03d}a', f'host{(ps.NET_MAX - 1) % 7}')[1], '\U0001F600' * 255)
         self.assertEqual(again.net('m000a', 'host0'), ('', ''))                # the oldest left out
+
+    def test_full_local_book_of_emoji_always_written(self):
+        """ SECURITY>CORE-117: 500 local entries of 256 emoji (4 bytes each in UTF-8) plus a full net book """
+        store = ps.PersStore(self.path, clock=self.clock)
+        for i in range(ps.LOCAL_MAX):
+            self.clock.t += 1
+            store.set_local(f'l{i:03d}a', nick='n' * 9, pers='\U0001F600' * 256)
+        for i in range(ps.NET_MAX):
+            self.clock.t += 1
+            store.learn(f'm{i:03d}a', 'md2bbb', pers='\U0001F600' * 255)
+        with self.assertLogs('PoPT', 'WARNING'):
+            store.flush()
+        again = ps.PersStore(self.path, clock=self.clock)
+        self.assertEqual(again.rows('local', limit=ps.LOCAL_MAX)[1], ps.LOCAL_MAX)
+        self.assertEqual(again.local('l000a'), ('n' * 9, '\U0001F600' * 256))
+        self.assertGreater(again.rows('net')[1], 0)
 
     def test_only_call_like_names_learned_from_the_net(self):
         store = ps.PersStore(clock=self.clock)
