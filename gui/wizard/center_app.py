@@ -57,6 +57,23 @@ def _open_assistant(main_gui, name):
     return _open_assistant_shown(main_gui, name)
 
 
+# R71 gap audit L2: a settings finding opens the settings window on the page of its area (finding.area)
+SETTINGS_PAGES = {'station': 'stat_settings', 'port': 'port', 'beacon': 'beacon_settings',
+                  'aprs': 'port',       # wz_ck_aprs_axip: AXIP ports without a target - the port settings
+                  'ft': 'port'}         # wz_ck_pb_tx_nobaud: the baud rate of a port
+SETTINGS_PAGE_SEP = ':'
+ROUTING_AREA, ROUTING_PAGE = 'config', 'ip'     # R71 gap audit L1: routing window, Configuration > IP
+
+
+def fix_target(finding) -> str:
+    """ the opener name of a finding's fix: a settings finding with a known area -> 'settings:<page>' """
+    fix = str(getattr(finding, 'fix', '') or '')
+    page = SETTINGS_PAGES.get(str(getattr(finding, 'area', '') or ''))
+    if fix == setup_check.FIX_SETTINGS and page:
+        return f'{fix}{SETTINGS_PAGE_SEP}{page}'
+    return fix
+
+
 def _open_assistant_shown(main_gui, name):
     if name == setup_check.FIX_PORT:
         from gui.wizard.port_app import open_port_wizard
@@ -88,6 +105,19 @@ def _open_assistant_shown(main_gui, name):
     if name == 'modules':
         from gui.wizard.modules_app import open_modules_window
         return open_modules_window(main_gui)
+    if name.startswith(setup_check.FIX_SETTINGS + SETTINGS_PAGE_SEP):
+        from gui.wizard.core_link import open_settings_page
+        page = name[len(setup_check.FIX_SETTINGS + SETTINGS_PAGE_SEP):]
+        win = open_settings_page(main_gui, 'all_sett', page)
+        if win is not None:
+            return win
+        name = setup_check.FIX_SETTINGS     # page hidden or not there: the window as before
+    if name == setup_check.FIX_ROUTING:
+        manager = getattr(main_gui, 'toplevel_manager', None)
+        if manager is None:
+            return None
+        manager.open_RoutingTab_win(ROUTING_AREA, select=ROUTING_PAGE)
+        return getattr(manager, 'routingTab_win', None)
     if name == setup_check.FIX_SETTINGS:
         manager = getattr(main_gui, 'toplevel_manager', None)
         if manager is not None:
@@ -368,7 +398,7 @@ class SetupCenter:
         finding = self.selected()
         if finding is None or not finding.fix:
             return None
-        return self.open(finding.fix)
+        return self.open(fix_target(finding))
 
     def open(self, name):
         if self._opener is None:

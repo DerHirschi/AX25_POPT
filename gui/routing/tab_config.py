@@ -145,6 +145,9 @@ class ConfigTab(ttk.Frame):
         auto = ttk.Frame(self._nb)
         audit = ttk.Frame(self._nb)
         share = ttk.Frame(self._nb)
+        # R71 gap audit L1: select_item('ip') shows a section (setup center, routing window show(select=))
+        self._pages = {'node_links': node_links, 'auto': auto, 'params': params, 'bridge': bridge, 'ip': ip,
+                       'audit': audit, 'share': share}
         self._nb.add(node_links, text=s('rt_cfg_node_links'))
         self._nb.add(auto, text=s('rt_cfg_auto'))
         self._nb.add(params, text=s('rt_cfg_params'))
@@ -825,6 +828,17 @@ class ConfigTab(ttk.Frame):
         self._arp.set_rows([(f"{a['ip']}@{a['iface']}", (
             a['ip'], a['iface'], a['call'], ' '.join(a['digis']), ARP_MODES[a['mode']], '+' if a['publish'] else ''),
             ('static',)) for a in ip_cfg['arp']])
+
+    def select_item(self, key) -> bool:
+        """ bring the section key ('ip', 'params', ...) to the front; False: no such section """
+        page = self._pages.get(str(key or ''))
+        if page is None:
+            return False
+        try:
+            self._nb.select(page)
+        except tk.TclError:
+            return False
+        return True
 
     def _collect(self) -> dict:
         """Draft from the widgets (raw values: validate() sees what the user typed)."""

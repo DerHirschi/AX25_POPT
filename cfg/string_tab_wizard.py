@@ -2096,6 +2096,10 @@ STR_TABLE_WIZARD.update({
     'wz_sc_fix_remote_gui': ('Fern-GUI', 'Remote GUI', 'GUI op afstand', 'Interface à distance', 'Vzdálené GUI',
                              'Zdalne GUI', 'GUI remota', 'GUI remota', 'Удалённый GUI', 'Віддалений GUI',
                              'GUI remota'),
+    # R71 gap audit L1: the NET/ROM IP findings open the routing window, Configuration > IP
+    'wz_sc_fix_routing': ('Routing › IP', 'Routing › IP', 'Routing › IP', 'Routage › IP', 'Směrování › IP',
+                          'Routing › IP', 'Roteamento › IP', 'Instradamento › IP', 'Маршрутизация › IP',
+                          'Маршрутизація › IP', 'Enrutamiento › IP'),
 })
 
 # R71 M4 (audit R70, KOORDINATION>PLAN-WIZARD-38, with DEV-FileTransfer): PACSAT server and hole requests that are on

@@ -21,6 +21,7 @@ port or a gone port, user bulletins without a port; active lines while the maste
 from __future__ import annotations
 
 import ipaddress
+from collections.abc import Mapping
 
 from core.wizard import checks
 
@@ -38,6 +39,7 @@ FIX_FILES = 'files'         # settings, page file transfer (R66 gap list 7: PACS
 FIX_APRS = 'aprs'           # APRS assistant (R69 L7: symbol, interval, position, ports of the own beacon)
 FIX_APRS_BLN = 'aprs_bln'   # APRS settings, page 'Bulletins (send)' (R71, PRIO 93: own bulletins)
 FIX_RGUI = 'remote_gui'     # settings, page remote GUI (R70 L5: open on the network, system access)
+FIX_ROUTING = 'routing'     # routing window, Configuration > IP (R71 gap audit L1: servers over the NET/ROM IP)
 APRS_INET_PORT = 'I-NET'    # ax25aprs.aprs_constant.APRS_INET_PORT_ID (APRS-IS): a port of an APRS beacon too
                             # (DEV-APRS, APRS>PLAN-WIZARD-5); copied, this module stays pure
 
@@ -370,10 +372,11 @@ def _check_netrom_ip(ip_cfg, ip_forward=None) -> list:
     work or opens too much - the kernel interface off or without its address, the host side not /32, no net a sender
     may come from, an allowed net wider than /8. IP forwarding of the host on (the LAN behind it): already with the
     kernel interface on. Only server names, nets and bit counts in the texts. """
-    if not isinstance(ip_cfg, dict):
+    if not isinstance(ip_cfg, Mapping):
         return []
     from core.routing.ip.ip_config import normalize_ip_cfg
-    cfg = normalize_ip_cfg(ip_cfg)
+    from core.ui_port.plain import thaw
+    cfg = normalize_ip_cfg(thaw(ip_cfg))    # a frozen snapshot (MappingProxyType) as well (R71 gap audit)
     on = sorted(name for name, entry in cfg['servers'].items() if entry['on'])
     kernel = cfg['kernel']
     out = []
@@ -384,20 +387,20 @@ def _check_netrom_ip(ip_cfg, ip_forward=None) -> list:
         return out
     names = ', '.join(on)
     if not kernel['enabled'] or not kernel['ip']:
-        out.append(Finding(LEVEL_WARN, 'wz_ck_nrip_kernel_off', (names,), FIX_SETTINGS, 'routing'))
+        out.append(Finding(LEVEL_WARN, 'wz_ck_nrip_kernel_off', (names,), FIX_ROUTING, 'routing'))
     elif kernel['bits'] != 32:
-        out.append(Finding(LEVEL_WARN, 'wz_ck_nrip_bits', (kernel['bits'],), FIX_SETTINGS, 'routing'))
+        out.append(Finding(LEVEL_WARN, 'wz_ck_nrip_bits', (kernel['bits'],), FIX_ROUTING, 'routing'))
     if not cfg['allowed_nets'] and not cfg['my_ip']:
-        out.append(Finding(LEVEL_WARN, 'wz_ck_nrip_no_nets', (names,), FIX_SETTINGS, 'routing'))
+        out.append(Finding(LEVEL_WARN, 'wz_ck_nrip_no_nets', (names,), FIX_ROUTING, 'routing'))
     wide = [net for net in cfg['allowed_nets'] if int(net.split('/')[1]) < 8]
     if wide:
-        out.append(Finding(LEVEL_WARN, 'wz_ck_nrip_wide_net', (', '.join(wide),), FIX_SETTINGS, 'routing'))
+        out.append(Finding(LEVEL_WARN, 'wz_ck_nrip_wide_net', (', '.join(wide),), FIX_ROUTING, 'routing'))
     for name, entry in sorted(cfg['servers'].items()):
         if entry['on'] and not entry['port']:
-            out.append(Finding(LEVEL_WARN, 'wz_ck_nrip_no_port', (name,), FIX_SETTINGS, 'routing'))
+            out.append(Finding(LEVEL_WARN, 'wz_ck_nrip_no_port', (name,), FIX_ROUTING, 'routing'))
         elif entry['on'] and entry['port'] < 1024:
             # a system port: the router opens it only for a listening PoPT listener, still say it (Testwache)
-            out.append(Finding(LEVEL_WARN, 'wz_ck_nrip_low_port', (name, entry['port']), FIX_SETTINGS, 'routing'))
+            out.append(Finding(LEVEL_WARN, 'wz_ck_nrip_low_port', (name, entry['port']), FIX_ROUTING, 'routing'))
     if 'web.bbs' in on:
         # SECURITY>WEB-51 KANN 2: as telnet - plain text over radio, the password readable; no admin login there
         out.append(Finding(LEVEL_INFO, 'wz_ck_nrip_web_plain', (), '', 'routing'))
@@ -506,12 +509,12 @@ def check_popt_cfg(cfg=None, beacon_switch=None, uds_partners=None) -> list:
     try:
         routing = cfg.get_CFG_by_key('routing') or {}
         routing_on = bool(routing.get('enabled', False))
-        ip_cfg = routing.get('ip') if isinstance(routing.get('ip'), dict) else None
+        ip_cfg = routing.get('ip') if isinstance(routing.get('ip'), Mapping) else None
     except Exception:       # a config object without routing
         routing_on, ip_cfg = False, None
-    kernel_on = bool(ip_cfg) and isinstance(ip_cfg.get('kernel'), dict) and ip_cfg['kernel'].get('enabled') is True
+    kernel_on = bool(ip_cfg) and isinstance(ip_cfg.get('kernel'), Mapping) and ip_cfg['kernel'].get('enabled') is True
     ip_forward = host_ip_forward() if ip_cfg and (kernel_on or any(
-        isinstance(e, dict) and e.get('on') is True for e in (ip_cfg.get('servers') or {}).values())) else None
+        isinstance(e, Mapping) and e.get('on') is True for e in (ip_cfg.get('servers') or {}).values())) else None
     try:
         web_cfg = cfg.get_web_cfg()
     except Exception:       # a config object without the web section
