@@ -481,11 +481,10 @@ class RemoteGpioFrame(ttk.LabelFrame):
     def _open_rights(self):
         """ gpio.read / gpio.set: the UserDB tab "Remote Rights" (they are explicit rights per call, the level
         editor has none of them - list check R72 #4/D2); no second list of rights """
-        win = getattr(self._tab, '_root_win_ref', None)
-        main = getattr(win, '_root_win', None)
-        manager = getattr(main, 'toplevel_manager', None)
-        if manager is not None and hasattr(manager, 'open_user_db_win'):
-            manager.open_user_db_win(tab='rights')
+        # R73: in front of the settings window, a reason instead of a silent button (gui/settings/open_from_page)
+        from gui.settings import open_from_page
+        open_from_page.open_window(self._tab, 'open_user_db_win', tab='rights', front='userdb_win',
+                                   what=self._get('rg_s_rights').rstrip(' …'))
 
     # ------------------------------------------------------------------ save
     def _all_forms(self) -> dict:

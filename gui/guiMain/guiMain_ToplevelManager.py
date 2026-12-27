@@ -455,7 +455,8 @@ class ToplevelManager:
 
     # UserDB
     def open_user_db_win(self, event=None, ent_key='', tab=''):
-        """ tab 'rights': with the tab "Remote Rights" in front (R72, Settings > GPIO "Rights ...") """
+        """ tab 'rights': with the tab "Remote Rights" in front (R72, Settings > GPIO "Rights ...");
+        'access': its page PRP / System-Web / Telnet access (R73, Settings > Remote GUI "Open user DB") """
         if self.userdb_win is not None:
             if hasattr(self.userdb_win, 'lift'):
                 self.userdb_win.lift(ent_key)
@@ -468,6 +469,8 @@ class ToplevelManager:
             self.userdb_win = UserDB(self._gui_root, ent_key)
         if tab == 'rights' and hasattr(self.userdb_win, 'show_rights'):
             self.userdb_win.show_rights()
+        elif tab == 'access' and hasattr(self.userdb_win, 'show_access'):
+            self.userdb_win.show_access()
 
     # New Connection WIN
     def open_new_conn_win(self):

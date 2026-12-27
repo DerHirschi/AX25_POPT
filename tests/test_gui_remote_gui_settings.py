@@ -274,9 +274,11 @@ class TestPage(TmpDataDirMixin, unittest.TestCase):
     def test_user_db_button_opens_the_user_db(self):
         from types import SimpleNamespace
         opened = []
-        self.tab._settings_win = SimpleNamespace(_root_win=SimpleNamespace(open_user_db_win=lambda: opened.append(1)))
+        # R73: the opener is on the main window's toplevel_manager (the main window has none - the old fake hid it)
+        manager = SimpleNamespace(open_user_db_win=lambda **kw: opened.append(kw))
+        self.tab._settings_win = SimpleNamespace(_root_win=SimpleNamespace(toplevel_manager=manager))
         self.tab._userdb_btn.invoke()
-        self.assertEqual(opened, [1])
+        self.assertEqual(opened, [{'tab': 'access'}])
 
     def test_n202_unauth_label_and_tooltip(self):
         """ N202 (user): 'Ohne Anmeldung' was read as "remote GUIs without login" - renamed, with a tooltip """
@@ -300,7 +302,9 @@ class TestPage(TmpDataDirMixin, unittest.TestCase):
         self.tab._wl_btn.invoke()
         self.assertEqual(calls, [('open', 'rules'), ('show', ('rules',), {'section': 'protect', 'service': 'gui'})])
         self.tab._settings_win = SimpleNamespace(_root_win=None)
-        self.tab._wl_btn.invoke()                                       # no main window: nothing, no error
+        with patch('gui.settings.open_from_page.messagebox.showwarning') as warn:
+            self.tab._wl_btn.invoke()                                   # no main window: the reason, no error (R73)
+        self.assertEqual(warn.call_count, 1)
 
     def test_n202_rules_tab_chooses_the_service(self):
         from types import SimpleNamespace
