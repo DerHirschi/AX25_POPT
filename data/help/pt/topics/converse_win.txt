@@ -23,3 +23,27 @@ parâmetro, Enviar. Por baixo do campo diz-se que parâmetro se espera.
   Desbanir      host|call|channel <nome>.
 Sem o parâmetro necessário a janela não envia nada e diz o que falta.
 No converse os comandos são /mode, /invite, /wall, /ban e /unban.
+Página de uma ligação: «Religar», «Desligar» (vermelho) e «PING agora».
+  Por baixo: o registo desta ligação, «Histórico» (estabelecimento,
+  quebra) e «Por trás» (hosts por trás desta ligação).
+Direitos (só o sysop no nó, nunca enviados a outros hosts):
+  Admins: indicativos sem SSID, no máximo 20; direitos de operador no
+  converse como um sysop do nó. «Admins só com login SYS»: a lista só
+  vale após o login SYS (desligado por omissão; por Telnet, web, mesh ou
+  TCP nunca sem login verificado).
+  Operadores de canal fixos: indicativo e canal, no máximo 50; +o logo
+  que o indicativo entra no canal.
+Proteção, separador Filtros de texto:
+  Limites de taxa: linhas por janela por host de origem, utilizador e
+  canal; 0 = desligado. O excesso é descartado e contado, a ligação
+  fica.
+  Filtros: palavra (palavra inteira, maiúsculas indiferentes), regex
+  (padrões arriscados o PoPT recusa), comprimento (linhas mais longas
+  que o número), caracteres de controlo. Sentido: da rede, para a rede
+  (ligações internet) ou ambos. Ação: descartar ou só contar.
+Proteção, separador Bloqueios: host (linhas dessa origem), indicativo
+  (calado na rede, sem login aqui) ou canal (separado da rede de hosts),
+  com minutos (0 = sem fim) e motivo. «Levantar» retira um bloqueio.
+Registo: protocolo das ligações de host, só com a janela aberta, só em
+  memória (500 linhas). Os textos dos utilizadores ficam ocultos, também
+  no ficheiro de «Guardar …».

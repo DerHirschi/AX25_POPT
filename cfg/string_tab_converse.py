@@ -2632,12 +2632,196 @@ _USER_STORE = {
 }
 
 
+# R74 H4 (GUI audit R72, GUI-2-246): tooltips of the protection page of the converse window (converse/guard.py)
+_GUARD_TIPS = {
+    'cw_tip_rate_host': (
+        'Höchstens so viele Zeilen je Zeitfenster aus einem Ursprungs-Host; mehr wird verworfen und gezählt. 0 = aus.',
+        'At most so many lines per window from one origin host; more is dropped and counted. 0 = off.',
+        'Hoogstens zoveel regels per venster van één oorsprongshost; meer wordt weggegooid en geteld. 0 = uit.',
+        "Au plus tant de lignes par fenêtre d'un même hôte d'origine ; le surplus est rejeté et compté. 0 = désactivé.",
+        'Nejvýše tolik řádků za okno z jednoho zdrojového hostu; víc se zahodí a započítá. 0 = vypnuto.',
+        'Najwyżej tyle wierszy na okno z jednego hosta źródłowego; nadmiar jest odrzucany i liczony. 0 = wyłączone.',
+        'No máximo tantas linhas por janela de um host de origem; o excesso é descartado e contado. 0 = desligado.',
+        "Al massimo tante righe per finestra da un host d'origine; l'eccesso è scartato e contato. 0 = spento.",
+        'Не более стольких строк за окно от одного хоста-источника; лишнее отбрасывается и считается. 0 = выкл.',
+        'Не більше стількох рядків за вікно від одного хоста-джерела; зайве відкидається й рахується. 0 = вимк.',
+        'Como mucho tantas líneas por ventana de un host de origen; lo que sobra se descarta y se cuenta. 0 = apagado.',
+    ),
+    'cw_tip_rate_user': (
+        'Höchstens so viele Zeilen je Zeitfenster von einem Nutzer (Name im ganzen Netz). 0 = aus.',
+        'At most so many lines per window from one user (name in the whole network). 0 = off.',
+        'Hoogstens zoveel regels per venster van één gebruiker (naam in het hele net). 0 = uit.',
+        "Au plus tant de lignes par fenêtre d'un même utilisateur (nom dans tout le réseau). 0 = désactivé.",
+        'Nejvýše tolik řádků za okno od jednoho uživatele (jméno v celé síti). 0 = vypnuto.',
+        'Najwyżej tyle wierszy na okno od jednego użytkownika (nazwa w całej sieci). 0 = wyłączone.',
+        'No máximo tantas linhas por janela de um utilizador (nome em toda a rede). 0 = desligado.',
+        'Al massimo tante righe per finestra da un utente (nome in tutta la rete). 0 = spento.',
+        'Не более стольких строк за окно от одного пользователя (имя во всей сети). 0 = выкл.',
+        'Не більше стількох рядків за вікно від одного користувача (ім\'я в усій мережі). 0 = вимк.',
+        'Como mucho tantas líneas por ventana de un usuario (nombre en toda la red). 0 = apagado.',
+    ),
+    'cw_tip_rate_channel': (
+        'Höchstens so viele Zeilen je Zeitfenster in einem Kanal. 0 = aus.',
+        'At most so many lines per window in one channel. 0 = off.',
+        'Hoogstens zoveel regels per venster in één kanaal. 0 = uit.',
+        'Au plus tant de lignes par fenêtre dans un même canal. 0 = désactivé.',
+        'Nejvýše tolik řádků za okno v jednom kanálu. 0 = vypnuto.',
+        'Najwyżej tyle wierszy na okno w jednym kanale. 0 = wyłączone.',
+        'No máximo tantas linhas por janela num canal. 0 = desligado.',
+        'Al massimo tante righe per finestra in un canale. 0 = spento.',
+        'Не более стольких строк за окно в одном канале. 0 = выкл.',
+        'Не більше стількох рядків за вікно в одному каналі. 0 = вимк.',
+        'Como mucho tantas líneas por ventana en un canal. 0 = apagado.',
+    ),
+    'cw_tip_rate_window': (
+        'Länge des Zeitfensters der drei Limits in Sekunden. „Übernehmen“ setzt alle vier.',
+        'Length of the window of the three limits in seconds. "Apply" sets all four.',
+        'Lengte van het venster van de drie limieten in seconden. "Toepassen" zet alle vier.',
+        'Durée de la fenêtre des trois limites en secondes. « Appliquer » règle les quatre.',
+        'Délka okna tří limitů v sekundách. „Použít“ nastaví všechny čtyři.',
+        'Długość okna trzech limitów w sekundach. „Zastosuj” ustawia wszystkie cztery.',
+        'Duração da janela dos três limites em segundos. «Aplicar» define os quatro.',
+        'Durata della finestra dei tre limiti in secondi. «Applica» imposta tutti e quattro.',
+        'Длина окна трёх лимитов в секундах. «Применить» задаёт все четыре.',
+        'Довжина вікна трьох лімітів у секундах. «Застосувати» задає всі чотири.',
+        'Duración de la ventana de los tres límites en segundos. «Aplicar» fija los cuatro.',
+    ),
+    'cw_tip_f_kind': (
+        'Wort: ganzes Wort, Groß/klein egal. Regex: Muster (riskante lehnt PoPT ab). Länge: Zeilen länger als die '
+        'Zahl. Steuerzeichen: Zeilen mit Steuerzeichen.',
+        'Word: whole word, any case. Regex: a pattern (PoPT refuses risky ones). Length: lines longer than the number. '
+        'Control chars: lines with control characters.',
+        'Woord: heel woord, hoofdletters maakt niet uit. Regex: een patroon (riskante weigert PoPT). Lengte: regels '
+        'langer dan het getal. Stuurtekens: regels met stuurtekens.',
+        'Mot : mot entier, casse indifférente. Regex : un motif (PoPT refuse les risqués). Longueur : lignes plus '
+        'longues que le nombre. Caractères de contrôle : lignes qui en contiennent.',
+        'Slovo: celé slovo, velikost písmen nehraje roli. Regex: vzor (riskantní PoPT odmítne). Délka: řádky delší '
+        'než číslo. Řídicí znaky: řádky s řídicími znaky.',
+        'Słowo: całe słowo, wielkość liter bez znaczenia. Regex: wzorzec (ryzykowne PoPT odrzuca). Długość: wiersze '
+        'dłuższe niż liczba. Znaki sterujące: wiersze z nimi.',
+        'Palavra: palavra inteira, maiúsculas indiferentes. Regex: um padrão (o PoPT recusa os arriscados). '
+        'Comprimento: linhas mais longas que o número. Caracteres de controlo: linhas com eles.',
+        'Parola: parola intera, maiuscole indifferenti. Regex: un modello (PoPT rifiuta quelli rischiosi). Lunghezza: '
+        'righe più lunghe del numero. Caratteri di controllo: righe che ne contengono.',
+        'Слово: целое слово, регистр не важен. Regex: шаблон (рискованные PoPT отклоняет). Длина: строки длиннее '
+        'числа. Управляющие символы: строки с ними.',
+        'Слово: ціле слово, регістр не важливий. Regex: шаблон (ризиковані PoPT відхиляє). Довжина: рядки довші за '
+        'число. Керівні символи: рядки з ними.',
+        'Palabra: palabra entera, sin distinguir mayúsculas. Regex: un patrón (PoPT rechaza los arriesgados). '
+        'Longitud: líneas más largas que el número. Caracteres de control: líneas que los tienen.',
+    ),
+    'cw_tip_f_value': (
+        'Das Wort, das Muster oder bei Länge die Zahl der Zeichen; bei Steuerzeichen leer.',
+        'The word, the pattern or for length the number of characters; empty for control chars.',
+        'Het woord, het patroon of bij lengte het aantal tekens; leeg bij stuurtekens.',
+        'Le mot, le motif ou pour la longueur le nombre de caractères ; vide pour les caractères de contrôle.',
+        'Slovo, vzor nebo u délky počet znaků; u řídicích znaků prázdné.',
+        'Słowo, wzorzec lub dla długości liczba znaków; dla znaków sterujących puste.',
+        'A palavra, o padrão ou, no comprimento, o número de caracteres; vazio nos caracteres de controlo.',
+        'La parola, il modello o per la lunghezza il numero di caratteri; vuoto per i caratteri di controllo.',
+        'Слово, шаблон или для длины число символов; для управляющих символов пусто.',
+        'Слово, шаблон або для довжини кількість символів; для керівних символів порожньо.',
+        'La palabra, el patrón o en longitud el número de caracteres; vacío en caracteres de control.',
+    ),
+    'cw_tip_f_dir': (
+        'Vom Netz: Zeilen, die über Internet-Links kommen. Ins Netz: Zeilen, die zu ihnen gehen. Beide: beides.',
+        'From net: lines that come over internet links. To net: lines that go to them. Both: the two.',
+        'Van net: regels die via internetlinks komen. Naar net: regels die ernaartoe gaan. Beide: allebei.',
+        'Du réseau : lignes venant par des liens internet. Vers le réseau : lignes qui y vont. Les deux : les deux.',
+        'Ze sítě: řádky přicházející přes internetové linky. Do sítě: řádky, které k nim jdou. Obojí: oboje.',
+        'Z sieci: wiersze przychodzące łączami internetowymi. Do sieci: wiersze idące do nich. Oba: jedno i drugie.',
+        'Da rede: linhas que chegam por ligações internet. Para a rede: linhas que vão para elas. Ambos: as duas.',
+        'Dalla rete: righe che arrivano dai link internet. Verso la rete: righe che vanno a loro. Entrambi: tutte e '
+        'due.',
+        'Из сети: строки, приходящие по интернет-линкам. В сеть: строки, идущие к ним. Оба: и то и другое.',
+        'З мережі: рядки, що приходять інтернет-лінками. У мережу: рядки, що йдуть до них. Обидва: і те, і те.',
+        'De la red: líneas que llegan por enlaces de internet. A la red: líneas que van a ellos. Ambos: las dos.',
+    ),
+    'cw_tip_f_act': (
+        'Verwerfen: die Zeile geht nicht weiter. Nur zählen: sie geht weiter und wird gezählt (zum Ausprobieren).',
+        'Drop: the line goes no further. Count only: it goes on and is counted (to try a rule out).',
+        'Weggooien: de regel gaat niet verder. Alleen tellen: hij gaat verder en wordt geteld (om uit te proberen).',
+        "Rejeter : la ligne ne va pas plus loin. Compter seulement : elle passe et est comptée (pour essayer).",
+        'Zahodit: řádek nejde dál. Jen počítat: jde dál a započítá se (na vyzkoušení).',
+        'Odrzuć: wiersz nie idzie dalej. Tylko licz: idzie dalej i jest liczony (do wypróbowania).',
+        'Descartar: a linha não segue. Só contar: segue e é contada (para experimentar).',
+        'Scartare: la riga non prosegue. Solo contare: prosegue ed è contata (per provare).',
+        'Отбросить: строка дальше не идёт. Только считать: идёт дальше и считается (чтобы попробовать).',
+        'Відкинути: рядок далі не йде. Лише рахувати: іде далі й рахується (щоб спробувати).',
+        'Descartar: la línea no sigue. Solo contar: sigue y se cuenta (para probar).',
+    ),
+    'cw_tip_b_kind': (
+        'Host: Zeilen dieses Ursprungs werden verworfen. Rufzeichen: stumm im Netz, kein Login hier. Kanal: vom '
+        'Host-Netz getrennt.',
+        'Host: lines of that origin are dropped. Call: muted in the network, no login here. Channel: cut off from '
+        'the host network.',
+        'Host: regels van die oorsprong worden weggegooid. Roepnaam: stil in het net, geen login hier. Kanaal: van '
+        'het hostnet gescheiden.',
+        "Hôte : les lignes de cette origine sont rejetées. Indicatif : muet dans le réseau, pas de login ici. "
+        "Canal : coupé du réseau des hôtes.",
+        'Host: řádky tohoto původu se zahodí. Značka: umlčená v síti, zde bez přihlášení. Kanál: odpojený od sítě '
+        'hostů.',
+        'Host: wiersze z tego źródła są odrzucane. Znak: wyciszony w sieci, bez logowania tutaj. Kanał: odcięty od '
+        'sieci hostów.',
+        'Host: as linhas dessa origem são descartadas. Indicativo: calado na rede, sem login aqui. Canal: separado '
+        'da rede de hosts.',
+        "Host: le righe di quell'origine sono scartate. Nominativo: muto nella rete, nessun login qui. Canale: "
+        "staccato dalla rete degli host.",
+        'Хост: строки этого источника отбрасываются. Позывной: немой в сети, здесь без входа. Канал: отрезан от '
+        'сети хостов.',
+        'Хост: рядки цього джерела відкидаються. Позивний: німий у мережі, тут без входу. Канал: відрізаний від '
+        'мережі хостів.',
+        'Host: las líneas de ese origen se descartan. Indicativo: mudo en la red, sin login aquí. Canal: separado '
+        'de la red de hosts.',
+    ),
+    'cw_tip_b_value': (
+        'Der Hostname, das Rufzeichen oder die Kanalnummer.',
+        'The host name, the call or the channel number.',
+        'De hostnaam, de roepnaam of het kanaalnummer.',
+        "Le nom d'hôte, l'indicatif ou le numéro de canal.",
+        'Název hostu, značka nebo číslo kanálu.',
+        'Nazwa hosta, znak lub numer kanału.',
+        'O nome do host, o indicativo ou o número do canal.',
+        'Il nome host, il nominativo o il numero del canale.',
+        'Имя хоста, позывной или номер канала.',
+        "Ім'я хоста, позивний або номер каналу.",
+        'El nombre de host, el indicativo o el número de canal.',
+    ),
+    'cw_tip_b_minutes': (
+        'Wie lange die Sperre gilt; 0 = bis „Aufheben“.',
+        'How long the ban lasts; 0 = until "Lift".',
+        'Hoe lang de blokkade geldt; 0 = tot "Opheffen".',
+        'Durée du bannissement ; 0 = jusqu\'à « Lever ».',
+        'Jak dlouho zákaz platí; 0 = do „Zrušit“.',
+        'Jak długo trwa blokada; 0 = do „Znieś”.',
+        'Quanto tempo dura o bloqueio; 0 = até «Levantar».',
+        'Quanto dura il blocco; 0 = fino a «Revoca».',
+        'Сколько действует блокировка; 0 = до «Снять».',
+        'Скільки діє блокування; 0 = до «Зняти».',
+        'Cuánto dura el bloqueo; 0 = hasta «Levantar».',
+    ),
+    'cw_tip_b_reason': (
+        'Kurzer Grund; er steht in der Liste der Sperren (auch bei /ban).',
+        'A short reason; it stands in the list of bans (also with /ban).',
+        'Een korte reden; die staat in de lijst van blokkades (ook bij /ban).',
+        'Une raison courte ; elle figure dans la liste des bannissements (aussi avec /ban).',
+        'Krátký důvod; stojí v seznamu zákazů (i u /ban).',
+        'Krótki powód; stoi na liście blokad (także przy /ban).',
+        'Um motivo curto; fica na lista de bloqueios (também com /ban).',
+        "Un motivo breve; compare nell'elenco dei blocchi (anche con /ban).",
+        'Короткая причина; она стоит в списке блокировок (также в /ban).',
+        'Коротка причина; вона стоїть у списку блокувань (також у /ban).',
+        'Un motivo breve; figura en la lista de bloqueos (también con /ban).',
+    ),
+}
+
+
 def _build() -> dict:
     table = {}
     for key, (de, en) in _DE_EN.items():
         table[key] = (de, en) + tuple(_TR_CONVERSE.get(key, (en,) * 9))
     for key, row in (list(_WINDOW.items()) + list(_WINDOW_B.items()) + list(_LIMITS.items()) +
-                     list(_USER_STORE.items())):
+                     list(_USER_STORE.items()) + list(_GUARD_TIPS.items())):
         table[key] = tuple(row)
     return table
 

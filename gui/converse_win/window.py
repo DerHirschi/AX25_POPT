@@ -584,13 +584,16 @@ class ConverseWin(PoPTToplevel):
         flow = self._flow(rates, gap=10)
         flow.frame.pack(fill='x', padx=6, pady=4)
         self._rate_vars = {}
+        self._rate_boxes = {}
         for key in model.RATE_KEYS:
             pair = ttk.Frame(flow.frame)
             ttk.Label(pair, text=tr(f'cw_{key}')).pack(side='left', padx=(0, 4))
             var = tk.StringVar()
             low, high = model.RATE_RANGES[key]
-            ttk.Spinbox(pair, from_=low, to=high, width=6, textvariable=var).pack(side='left')
+            box = ttk.Spinbox(pair, from_=low, to=high, width=6, textvariable=var)
+            box.pack(side='left')
             self._rate_vars[key] = var
+            self._rate_boxes[key] = box
             flow.add(pair)
         flow.add(self._button(flow.frame, 'cw_apply', self._rates_apply, lock=True))
         flow.start()
@@ -634,7 +637,16 @@ class ConverseWin(PoPTToplevel):
         self._button(row2, 'cw_ban_add', self._ban_add, lock=True, danger=True).pack(side='left', padx=4)
         self._button(row2, 'cw_lift', self._ban_lift, lock=True).pack(side='left')
         self._guard_tabs = tab
+        self._guard_tips()
         return tab
+
+    def _guard_tips(self):
+        """ R74 H4 (GUI audit R72): what each field of the protection page does (converse/guard.py) """
+        fields = list(self._rate_boxes.items()) + [
+            ('f_kind', self._f_kind), ('f_value', self._f_value), ('f_dir', self._f_dir), ('f_act', self._f_act),
+            ('b_kind', self._b_kind), ('b_value', self._b_value), ('b_minutes', self._b_minutes),
+            ('b_reason', self._b_reason)]
+        self._guard_tip = {key: Tooltip(widget, self._tr(f'cw_tip_{key}')) for key, widget in fields}
 
     def _choice(self, parent, items, pack=True):
         """ items: (value, text key); box.value() gives the chosen value; pack=False for a FlowColumns """

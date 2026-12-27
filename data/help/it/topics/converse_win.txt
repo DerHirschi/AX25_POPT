@@ -23,3 +23,26 @@ il parametro, Invia. Sotto il campo è indicato il parametro atteso.
   Sbanna        host|call|channel <nome>.
 Senza il parametro necessario la finestra non invia nulla e dice cosa
 manca. Nel converse i comandi sono /mode, /invite, /wall, /ban e /unban.
+Pagina di un link: «Riconnetti», «Disconnetti» (rosso) e «PING ora».
+  Sotto: la traccia di questo link, «Cronologia» (apertura, caduta) e
+  «Dietro» (host dietro questo link).
+Diritti (solo il sysop al nodo, mai inviati ad altri host):
+  Admin: nominativi senza SSID, al massimo 20; diritti di operatore nel
+  converse come un sysop del nodo. «Admin solo con login SYS»: l'elenco
+  vale solo dopo il login SYS (spento di fabbrica; via Telnet, web, mesh
+  o TCP mai senza login verificato).
+  Operatori di canale fissi: nominativo e canale, al massimo 50; +o non
+  appena il nominativo entra nel canale.
+Protezione, scheda Filtri di testo:
+  Limiti: righe per finestra per host d'origine, utente e canale; 0 = spento.
+  L'eccesso è scartato e contato, il link resta.
+  Filtri: parola (parola intera, maiuscole indifferenti), regex (PoPT
+  rifiuta i modelli rischiosi), lunghezza (righe più lunghe del numero),
+  caratteri di controllo. Direzione: dalla rete, verso la rete (link
+  internet) o entrambi. Azione: scartare o solo contare.
+Protezione, scheda Blocchi: host (righe di quell'origine), nominativo
+  (muto nella rete, nessun login qui) o canale (staccato dalla rete degli
+  host), con minuti (0 = senza fine) e motivo. «Revoca» toglie un blocco.
+Traccia: protocollo dei link host, solo a finestra aperta, solo in
+  memoria (500 righe). I testi degli utenti sono nascosti, anche nel file
+  di «Salva …».

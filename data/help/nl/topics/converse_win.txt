@@ -23,3 +23,27 @@ Verzenden. Onder het veld staat welke parameter verwacht wordt.
   Deblokkeren   host|call|channel <naam>.
 Zonder nodige parameter verzendt het venster niets en zegt wat ontbreekt.
 In de converse heten de opdrachten /mode, /invite, /wall, /ban en /unban.
+Linkpagina: "Opnieuw opbouwen", "Verbreken" (rood) en "PING nu".
+  Eronder: de trace van deze link, "Verloop" (opbouw, afbreken) en
+  "Erachter" (hosts achter deze link).
+Rechten (alleen de sysop op de node, nooit naar andere hosts):
+  Admins: roepnamen zonder SSID, hoogstens 20; operatorrechten in de
+  converse zoals een nodesysop. "Admins alleen met SYS-login": de lijst
+  geldt alleen na de SYS-login (standaard uit; via Telnet, web, mesh of
+  TCP nooit zonder gecontroleerde login).
+  Vaste kanaaloperators: roepnaam en kanaal, hoogstens 50; +o zodra de
+  roepnaam het kanaal betreedt.
+Bescherming, tabblad Tekstfilters:
+  Snelheidslimieten: regels per venster per oorsprongshost, gebruiker en
+  kanaal; 0 = uit. Meer wordt weggegooid en geteld, de link blijft.
+  Filters: woord (heel woord, hoofdletters maakt niet uit), regex
+  (riskante patronen weigert PoPT), lengte (regels langer dan het
+  getal), stuurtekens. Richting: van net, naar net (internetlinks) of
+  beide. Actie: weggooien of alleen tellen.
+Bescherming, tabblad Blokkades: host (regels van die oorsprong), roepnaam
+  (stil in het net, geen login hier) of kanaal (van het hostnet
+  gescheiden), met minuten (0 = onbeperkt) en reden. "Opheffen" neemt
+  een blokkade terug.
+Trace: protocol van de hostlinks, alleen bij open venster, alleen in het
+  geheugen (500 regels). Teksten van gebruikers zijn verborgen, ook in
+  het bestand van "Opslaan …".

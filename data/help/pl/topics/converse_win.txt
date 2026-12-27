@@ -22,3 +22,26 @@ Pod polem widać, jakiego parametru się oczekuje.
   Odblokuj      host|call|channel <nazwa>.
 Bez potrzebnego parametru okno nic nie wysyła i mówi, czego brakuje.
 W converse polecenia to /mode, /invite, /wall, /ban i /unban.
+Strona łącza: „Połącz ponownie”, „Rozłącz” (czerwony) i „PING teraz”.
+  Poniżej zapis tego łącza, „Historia” (zestawienie, zerwanie) i „Za nim”
+  (hosty za tym łączem).
+Prawa (tylko sysop na węźle, nigdy nie idą do innych hostów):
+  Admini: znaki bez SSID, najwyżej 20; prawa operatora w converse jak
+  sysop węzła. „Admini tylko z logowaniem SYS”: lista działa tylko po
+  logowaniu SYS (domyślnie wyłączone; przez Telnet, web, mesh lub TCP
+  nigdy bez sprawdzonego logowania).
+  Stali operatorzy kanału: znak i kanał, najwyżej 50; +o, gdy tylko znak
+  wejdzie na kanał.
+Ochrona, karta Filtry tekstu:
+  Limity: wiersze na okno na host źródłowy, użytkownika i kanał;
+  0 = wyłączone. Nadmiar jest odrzucany i liczony, łącze zostaje.
+  Filtry: słowo (całe słowo, wielkość liter bez znaczenia), regex
+  (ryzykowne wzorce PoPT odrzuca), długość (wiersze dłuższe niż liczba),
+  znaki sterujące. Kierunek: z sieci, do sieci (łącza internetowe) lub
+  oba. Akcja: odrzuć lub tylko licz.
+Ochrona, karta Blokady: host (wiersze z tego źródła), znak (wyciszony w
+  sieci, bez logowania tutaj) lub kanał (odcięty od sieci hostów), z
+  minutami (0 = bez końca) i powodem. „Znieś” cofa blokadę.
+Zapis: protokół łączy hostów, tylko przy otwartym oknie, tylko w pamięci
+  (500 wierszy). Teksty użytkowników są ukryte, także w pliku z
+  „Zapisz …”.

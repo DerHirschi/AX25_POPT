@@ -22,3 +22,26 @@ Unter dem Feld steht, welcher Parameter erwartet wird.
   Entsperren  host|call|channel <Name>.
 Fehlt ein nötiger Parameter, sendet das Fenster nicht und sagt, was fehlt.
 Im Converse heißen die Befehle /mode, /invite, /wall, /ban und /unban.
+Link-Seite: „Neu aufbauen“, „Trennen“ (rot) und „PING jetzt“. Darunter
+  Mitschnitt dieses Links, „Verlauf“ (Aufbau, Abbruch) und „Dahinter“
+  (Hosts hinter diesem Link).
+Rechte (nur der Sysop am Knoten, nie an andere Hosts):
+  Admins: Rufzeichen ohne SSID, höchstens 20; Operator-Rechte im
+  Converse wie ein Node-Sysop. „Admins nur mit SYS-Login“: die Liste
+  gilt nur nach dem SYS-Login (ab Werk aus; über Telnet, Web, Mesh oder
+  TCP nie ohne geprüften Login).
+  Feste Kanal-Operatoren: Rufzeichen und Kanal, höchstens 50; +o, sobald
+  das Rufzeichen den Kanal betritt.
+Schutz, Reiter Textfilter:
+  Ratenlimits: Zeilen je Zeitfenster je Ursprungs-Host, Nutzer und Kanal;
+  0 = aus. Mehr wird verworfen und gezählt, der Link bleibt.
+  Filter: Wort (ganzes Wort, Groß/klein egal), Regex (riskante Muster
+  lehnt PoPT ab), Länge (Zeilen länger als die Zahl), Steuerzeichen.
+  Richtung: vom Netz, ins Netz (Internet-Links) oder beide. Aktion:
+  verwerfen oder nur zählen.
+Schutz, Reiter Sperren: Host (Zeilen dieses Ursprungs), Rufzeichen
+  (stumm im Netz, kein Login hier) oder Kanal (vom Host-Netz getrennt),
+  mit Minuten (0 = unbefristet) und Grund. „Aufheben“ nimmt sie zurück.
+Mitschnitt: Protokoll der Host-Links, nur bei offenem Fenster, nur im
+  Speicher (500 Zeilen). Texte der Nutzer sind ausgeblendet, auch in der
+  Datei von „Speichern …“.
