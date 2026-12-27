@@ -168,6 +168,21 @@ class KeepTest(unittest.TestCase):
         with open(self.path, encoding='utf-8') as f:
             self.assertEqual(len(json.load(f)['entries']), ak.ENTRIES_MAX)
 
+    def test_entry_from_the_future_kept_only_up_to_the_ttl(self):
+        """ SECURITY>PRP-86 KANN 1: the clock set back - an entry up to the TTL ahead is kept, further ahead
+        it goes on load and on save """
+        keep = ak.AnswerKeep(self.path, hub_mod.DUP_TTL_S, clock=self.wall)
+        keep.load()
+        keep.put(A, 1, 0, SET, b'near')
+        keep.put(A, 1, 1, SET, b'far')
+        self.wall.now -= hub_mod.DUP_TTL_S / 2                      # clock set back: both still in the window
+        self.assertEqual(len(ak.AnswerKeep(self.path, hub_mod.DUP_TTL_S, clock=self.wall).load()), 2)
+        self.wall.now -= hub_mod.DUP_TTL_S                          # now 1.5 TTL behind the entries
+        self.assertEqual(ak.AnswerKeep(self.path, hub_mod.DUP_TTL_S, clock=self.wall).load(), [])
+        keep.put(A, 1, 2, SET, b'now')
+        with open(self.path, encoding='utf-8') as f:
+            self.assertEqual([e['req_id'] for e in json.load(f)['entries']], [2])
+
     @unittest.skipIf(os.name == 'nt', 'symlinks')
     def test_links_never_followed(self):
         target = os.path.join(self.dir, 'elsewhere.json')

@@ -134,7 +134,8 @@ Answer: `84 | STATUS | PIN (1) | RESULT (1) | LEVEL (1)`
   - written before the service runs (answer `null`: running) and again with the answer; a write error means BUSY,
     nothing switches;
   - per peer, service, REQ_ID and DATA with the answer; at most 256 entries, each at most `UI_DUP_TTL_S`
-    (180 s) old by the wall clock; older ones are dropped on load and on save;
+    (180 s) old by the wall clock and not more than that ahead of it (a clock set back, SECURITY>PRP-86 KANN 1);
+    others are dropped on load and on save;
   - written atomically: `<file>.new` (exclusive, no link followed, 0600), fsync, `os.replace`, fsync of the folder;
     a link as the file or as `<file>.new` is never followed;
   - at the start only entries younger than the TTL are loaded: a repeat of one of them gets the stored answer
