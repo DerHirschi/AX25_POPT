@@ -1,0 +1,284 @@
+"""
+PRIO 107 step 2 (DEV-Web/berichte/ENTWURF_MQTT_S2.md): the MQTT client of PoPT as a service of the core.
+
+    svc = MqttService(POPT_CFG.get_mqtt_cfg, security, call_getter=lambda: own_call)
+    svc.start()                 # nothing when off; no thread without paho (state no_paho / paho_old)
+    svc.publish('status', '{...}', retain=True)      # queue only, never blocks
+    detach = svc.attach(POPT_CFG)   # change listener: reload() on every change of mqtt_cfg
+    svc.reload()                # only a flag: the thread rebuilds on a change, lifts the stop after refused logins
+    svc.reconnect()             # button 'reconnect'
+    svc.status()                # no user, no password
+    svc.stop()                  # 'offline', disconnect, join 3 s
+
+Security (SECURITY>WEB-55): register_service('mqtt', proto='tcp_client', port_id=-1, local=(), state='waiting'),
+set_service_state('mqtt', state) on every change, report('mqtt', ip, 'mqtt_auth_fail'|'mqtt_tls_fail', ...) with
+rc/series/err and host only, count('mqtt', ip, tx=n) per publish; unregister_service('mqtt', -1) at the end.
+Thread 'popt-mqtt'. Tk-free, Python 3.8.
+"""
+import logging
+import random
+import threading
+import time
+
+from cfg.log_helpers import log_throttled, mask_host
+from cfg.mqtt_cfg import base_call, effective_prefix, normalize_mqtt_cfg
+from mqtt_client import mqtt_link
+from mqtt_client.paho_check import PAHO_OK, paho_state
+
+logger = logging.getLogger(__name__)
+
+SERVICE = 'mqtt'
+STATE_OFF = 'off'
+JOIN_S = 3.0
+# link state -> client line state of the security schema (connected, waiting, auth_failed, tls_failed)
+_SEC_STATE = {mqtt_link.STATE_CONNECTED: 'connected', mqtt_link.STATE_CONNECTING: 'waiting',
+              mqtt_link.STATE_WAITING: 'waiting', mqtt_link.STATE_AUTH_FAILED: 'auth_failed'}
+_RUN_KEYS = ('enabled', 'host', 'port', 'tls', 'tls_ca', 'user', 'mqtt_pass', 'client_id', 'prefix')
+
+
+def _default_adapter(client_id):
+    from mqtt_client.paho_adapter import PahoAdapter
+    return PahoAdapter(client_id)
+
+
+def client_id_of(cfg: dict, call='') -> str:
+    """ the configured client id, else popt-<base call> (stable: a broker keeps one session per id) """
+    own = str((cfg or {}).get('client_id') or '')
+    if own:
+        return own
+    base = ''.join(ch for ch in base_call(call).lower() if ch.isalnum())
+    return ('popt-' + base)[:23] if base else 'popt'
+
+
+class MqttService:
+    def __init__(self, cfg_getter, security=None, call_getter=None, adapter_factory=None, paho_state_fn=paho_state,
+                 clock=time.monotonic, rand=random.random, threaded=True):
+        self._cfg_getter = cfg_getter
+        self._sec = security
+        self._call_getter = call_getter or (lambda: '')
+        self._factory = adapter_factory or _default_adapter
+        self._paho_state = paho_state_fn
+        self._clock = clock
+        self._rand = rand
+        self._threaded = threaded
+        self._lock = threading.Lock()
+        self._cfg = {}
+        self._link = None
+        self._thread = None
+        self._stop = threading.Event()
+        self._wake = threading.Event()
+        self._reload_flag = False
+        self._started = False
+        self._state = STATE_OFF
+        self._registered = False
+
+    # ------------------------------------------------------------------ security (never raises into MQTT)
+    def _sec_call(self, name, *args, **kwargs):
+        fnc = getattr(self._sec, name, None) if self._sec is not None else None
+        if fnc is None:
+            return None
+        try:
+            return fnc(*args, **kwargs)
+        except Exception as exc:       # noqa: BLE001
+            log_throttled(logger, logging.WARNING, ('mqtt', 'sec', name, type(exc).__name__),
+                          'MQTT: security %s failed (%s)', name, type(exc).__name__)
+            return None
+
+    def _register(self):
+        try:
+            self._sec.register_service(SERVICE, proto='tcp_client', port_id=-1, local=(), state='waiting')
+        except TypeError:          # a security without client states (before SECURITY>WEB-55)
+            self._sec_call('register_service', SERVICE, proto='tcp_client', port_id=-1, local=())
+        except AttributeError:
+            return
+        except Exception as exc:       # noqa: BLE001
+            log_throttled(logger, logging.WARNING, ('mqtt', 'sec', 'register'),
+                          'MQTT: security register failed (%s)', type(exc).__name__)
+        self._registered = True
+
+    def _unregister(self):
+        if self._registered:
+            self._registered = False
+            self._sec_call('unregister_service', SERVICE, -1)
+
+    def _on_state(self, state, error):
+        sec_state = 'tls_failed' if state == mqtt_link.STATE_WAITING and error == 'tls' else _SEC_STATE.get(state)
+        if sec_state:
+            self._sec_call('set_service_state', SERVICE, sec_state)
+
+    def _on_event(self, kind, ip, detail):
+        self._sec_call('report', SERVICE, ip or '', kind, **detail)
+
+    def _on_sent(self, ip, n):
+        self._sec_call('count', SERVICE, ip, tx=int(n))
+
+    # ------------------------------------------------------------------ life cycle
+    # A thread 'popt-mqtt' only while there is a link (on, host set, paho 2.1): off, nothing runs (TK-GC1). reload()
+    # (the change listener, any writer's thread) only sets a flag and wakes the thread, or starts one when none
+    # runs (Thread.start does not block); closing and building the link happen in that thread (DEV-Core CORE-14).
+    def _read_cfg(self) -> dict:
+        try:
+            return normalize_mqtt_cfg(self._cfg_getter())
+        except Exception as exc:       # noqa: BLE001 - a broken config is 'off'
+            log_throttled(logger, logging.ERROR, ('mqtt', 'cfg'), 'MQTT: config unreadable (%s), off',
+                          type(exc).__name__)
+            return normalize_mqtt_cfg({})
+
+    def start(self):
+        """ never raises; nothing on the network here (the thread connects) """
+        with self._lock:
+            if self._started:
+                return
+            self._started = True
+            self._stop = threading.Event()
+            self._wake = threading.Event()
+            self._reload_flag = False
+            self._apply(self._read_cfg())
+            if self._link is not None:
+                self._spawn()
+
+    def _spawn(self):
+        """ under self._lock: the link thread, if threaded and none runs """
+        if self._threaded and self._thread is None:
+            self._thread = threading.Thread(target=self._run, args=(self._stop, self._wake), name='popt-mqtt',
+                                            daemon=True)
+            self._thread.start()
+
+    def _apply(self, cfg: dict):
+        """ build the link for cfg (no network); the old one must be closed already """
+        self._cfg = cfg
+        self._link = None
+        if not cfg.get('enabled') or not cfg.get('host'):
+            self._state = STATE_OFF
+            return
+        state = self._paho_state()
+        if state != PAHO_OK:
+            self._state = state
+            logger.warning('MQTT: on, but %s - not started', state)
+            return
+        call = self._call_getter()
+        self._link = mqtt_link.MqttLink(cfg, effective_prefix(cfg, call), client_id_of(cfg, call), self._factory,
+                                        self._clock, self._rand, on_event=self._on_event, on_state=self._on_state,
+                                        on_sent=self._on_sent)
+        self._state = ''
+        self._register()
+
+    def _close_link(self):
+        link, self._link = self._link, None
+        if link is not None:
+            link.close()
+        self._unregister()
+        self._state = STATE_OFF
+
+    def _do_reload(self):
+        """ in the link thread (or run_once): a change of a connection key rebuilds, any reload lifts a stop """
+        self._reload_flag = False
+        cfg = self._read_cfg()
+        same = all(cfg.get(k) == self._cfg.get(k) for k in _RUN_KEYS)
+        if same:
+            self._cfg = cfg
+            if self._link is not None:
+                self._link.reset_halt()
+            return
+        self._close_link()
+        self._apply(cfg)
+
+    def _turn(self) -> float:
+        if self._reload_flag:
+            self._do_reload()
+        link = self._link
+        return link.step() if link is not None else None
+
+    def _run(self, stop, wake):
+        try:
+            while not stop.is_set():
+                try:
+                    delay = self._turn()
+                except Exception as exc:       # noqa: BLE001 - the thread must not die
+                    log_throttled(logger, logging.ERROR, ('mqtt', 'run', type(exc).__name__),
+                                  'MQTT: internal error %s', type(exc).__name__)
+                    delay = mqtt_link.IDLE_S
+                if delay is None:           # no link (switched off, no paho): the thread ends
+                    with self._lock:
+                        if self._reload_flag or stop.is_set():
+                            continue
+                        if self._thread is threading.current_thread():
+                            self._thread = None
+                    return
+                if delay > 0:
+                    wake.wait(delay)
+                    wake.clear()
+        finally:
+            try:
+                self._close_link()
+            except Exception:       # noqa: BLE001 - the thread ends anyway; the LWT says offline
+                pass
+
+    def run_once(self):
+        """ without a thread (threaded=False, tests): one turn; the sleep the thread would take (None = until woken) """
+        return self._turn()
+
+    def stop(self, timeout: float = JOIN_S):
+        """ 'offline', disconnect, unregister; join with a time budget. Never raises. """
+        with self._lock:
+            if not self._started:
+                return
+            self._started = False
+            thread, self._thread = self._thread, None
+            self._stop.set()
+            self._wake.set()
+        if thread is not None:
+            thread.join(timeout)
+            if thread.is_alive():
+                log_throttled(logger, logging.WARNING, ('mqtt', 'join'), 'MQTT: thread did not end within %d s',
+                              timeout)
+        else:
+            self._close_link()
+
+    def reload(self):
+        """ after a change of mqtt_cfg: only a flag (and a thread start when none runs); the thread does the work """
+        with self._lock:
+            self._reload_flag = True
+            self._wake.set()
+            if self._started:
+                self._spawn()
+
+    def reconnect(self):
+        """ button 'reconnect': lifts the stop after refused logins, tries at once """
+        link = self._link
+        if link is not None:
+            link.reset_halt()
+        self._wake.set()
+
+    def attach(self, cfg) -> object:
+        """ listen to changes of mqtt_cfg on cfg (POPT_CFG.add_change_listener); returns detach() """
+        add = getattr(cfg, 'add_change_listener', None)
+        if not callable(add):
+            return lambda: None
+
+        def listener(area, _version):
+            if area == 'mqtt_cfg':
+                self.reload()
+        add(listener)
+
+        def detach():
+            remove = getattr(cfg, 'remove_change_listener', None)
+            if callable(remove):
+                remove(listener)
+        return detach
+
+    # ------------------------------------------------------------------ for the core
+    def publish(self, sub: str, payload, retain: bool = False, qos: int = 0) -> bool:
+        link = self._link
+        if link is None:
+            return False
+        link.publish(sub, payload, retain=retain, qos=qos)
+        return True
+
+    def status(self) -> dict:
+        link = self._link
+        if link is None:
+            return {'state': self._state or STATE_OFF, 'broker': mask_host(self._cfg.get('host')) if self._cfg else '',
+                    'since': 0.0, 'next_try': 0.0, 'sent': 0, 'dropped': 0, 'queued': 0, 'last_error': ''}
+        return {'state': link.state, 'broker': link.broker, 'since': link.since, 'next_try': link.next_try,
+                'sent': link.sent, 'dropped': link.dropped, 'queued': link.queued(), 'last_error': link.last_error}

@@ -249,7 +249,12 @@ class TestPrototypeGone(unittest.TestCase):
         import os
         import mqtt_client
         folder = os.path.dirname(mqtt_client.__file__)
-        self.assertEqual(sorted(n for n in os.listdir(folder) if n.endswith('.py')), ['__init__.py', 'paho_check.py'])
+        names = sorted(n for n in os.listdir(folder) if n.endswith('.py'))
+        self.assertFalse({'popt_mqtt_client.py', 'mqtt_devices.py', 'mqtt_test.py'} & set(names))
+        for name in names:
+            with open(os.path.join(folder, name), encoding='utf-8') as f:
+                text = f.read()
+            self.assertNotRegex(text, r"(?i)(username_pw_set|connect)\(\s*['\"]", name)     # no fixed values
 
 
 if __name__ == '__main__':

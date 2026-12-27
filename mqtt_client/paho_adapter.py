@@ -1,0 +1,116 @@
+"""
+PRIO 107 step 2 (DEV-Web/berichte/ENTWURF_MQTT_S2.md §1): the only place that imports paho.mqtt.client.
+
+paho-mqtt 2.1 with CallbackAPIVersion.VERSION2 only (mqtt_client/paho_check.py decides beforehand). The adapter
+answers in PoPT's own words so that mqtt_client/mqtt_link.py never sees paho and the tests replace the adapter
+(FakeMqtt) on computers without paho:
+
+    connect(...) -> (RES_CONNECTED, 0) | (RES_AUTH, rc) | (RES_REFUSED, rc) | (RES_TLS, 'ErrClass') | (RES_NET, 'ErrClass')
+
+No exception text leaves this module: paho and ssl messages may name the user or the host.
+"""
+import ssl
+import time
+
+RES_CONNECTED = 'connected'
+RES_AUTH = 'auth'           # CONNACK 4/5 (MQTT 5 reason codes 134/135): user or password refused
+RES_REFUSED = 'refused'     # any other refusal by the broker
+RES_TLS = 'tls'             # certificate invalid, hostname mismatch, CA file unusable
+RES_NET = 'net'             # DNS, TCP, timeout
+
+AUTH_CODES = frozenset((4, 5, 134, 135))
+CONNACK_TIMEOUT = 10.0
+KEEPALIVE = 60
+
+
+def _code(reason_code) -> int:
+    """ int of a paho ReasonCode (2.x) or a plain int; -1 if unknown """
+    try:
+        return int(getattr(reason_code, 'value', reason_code))
+    except (TypeError, ValueError):
+        return -1
+
+
+def classify_error(exc) -> tuple:
+    """ (RES_TLS | RES_NET, class name) of an exception from tls_set/connect/loop """
+    if isinstance(exc, (ssl.SSLError, ssl.CertificateError)):
+        return RES_TLS, type(exc).__name__
+    return RES_NET, type(exc).__name__
+
+
+class PahoAdapter:
+    """ one connection attempt and its session; a new adapter per attempt (the mqtt_link rule) """
+
+    def __init__(self, client_id: str):
+        import paho.mqtt.client as mqtt        # only here (sketch §0)
+        self._client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=client_id, clean_session=True)
+        self._client.on_connect = self._on_connect
+        self._client.on_disconnect = self._on_disconnect
+        self._connack = None
+        self._up = False
+        self._peer = ''
+
+    # paho VERSION2 callbacks (paho thread = our thread: we call loop() ourselves, never loop_start)
+    def _on_connect(self, _client, _userdata, _flags, reason_code, _properties=None):
+        self._connack = _code(reason_code)
+        self._up = self._connack == 0
+
+    def _on_disconnect(self, _client, _userdata, _flags, _reason_code, _properties=None):
+        self._up = False
+
+    def connect(self, host, port, tls, tls_ca, user, password, will_topic, clock=time.monotonic) -> tuple:
+        client = self._client
+        try:
+            if user:
+                client.username_pw_set(user, password or None)
+            if tls:
+                client.tls_set(ca_certs=tls_ca or None, cert_reqs=ssl.CERT_REQUIRED)
+                client.tls_insecure_set(False)
+            client.will_set(will_topic, 'offline', qos=1, retain=True)
+            client.connect(host, int(port), KEEPALIVE)
+            self._peer = self._peer_of_socket()
+            deadline = clock() + CONNACK_TIMEOUT
+            while self._connack is None and clock() < deadline:
+                client.loop(timeout=0.2)
+        except Exception as exc:       # noqa: BLE001 - every failure is a result, never an exception
+            return classify_error(exc)
+        if self._connack is None:
+            return RES_NET, 'Timeout'
+        if self._connack == 0:
+            return RES_CONNECTED, 0
+        if self._connack in AUTH_CODES:
+            return RES_AUTH, self._connack
+        return RES_REFUSED, self._connack
+
+    def _peer_of_socket(self) -> str:
+        try:
+            sock = self._client.socket()
+            return str(sock.getpeername()[0]) if sock is not None else ''
+        except (OSError, AttributeError, IndexError, TypeError):
+            return ''
+
+    def peer_ip(self) -> str:
+        return self._peer
+
+    def loop(self, timeout: float) -> bool:
+        """ network work; False when the connection is gone """
+        try:
+            rc = self._client.loop(timeout=timeout)
+        except Exception:       # noqa: BLE001 - a broken connection is 'gone', the link reconnects
+            self._up = False
+            return False
+        return self._up and _code(rc) == 0
+
+    def publish(self, topic: str, payload, qos: int = 0, retain: bool = False) -> bool:
+        try:
+            return _code(self._client.publish(topic, payload, qos=qos, retain=retain).rc) == 0
+        except Exception:       # noqa: BLE001 - not sent; the loop notices a dead connection
+            return False
+
+    def disconnect(self):
+        try:
+            self._client.loop(timeout=0.2)        # the queued 'offline' goes out first
+            self._client.disconnect()
+            self._client.loop(timeout=0.2)
+        except Exception:       # noqa: BLE001 - ending never raises
+            pass
