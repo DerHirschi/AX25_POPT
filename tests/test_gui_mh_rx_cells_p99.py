@@ -80,7 +80,8 @@ class TestMHColumn(unittest.TestCase):
         self.fx = fx
         fit = fx.TestUserDBAndMHFit('test_mh_window')
         fit.setUp()
-        self.addCleanup(fit.doCleanups)
+        self.addCleanup(fit.tearDown)                       # last: the cwd back, the temp dir away
+        self.addCleanup(fit.doCleanups)                     # first: the window root and the patches
         self.rw = fit.rw
 
     def test_column_after_eax_dama_with_the_cell(self):

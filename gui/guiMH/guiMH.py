@@ -1032,13 +1032,17 @@ class MHWin(PoPTToplevel):
         mh = self.get_mh()
         if mh is None:
             return
-        self._rx_cells.ask()                # PRIO 99 a: a new answer shows at the next refresh
+        rx = getattr(self, '_rx_cells', None)
+        if rx is not None:
+            rx.ask()                        # PRIO 99 a: a new answer shows at the next refresh
         flag, reverse = self._mh_sort
         self._format_tree_ent(mh.get_sort_mh_entry(flag_str=flag, reverse=reverse))
         self._update_mh()
 
     def _format_tree_ent(self, mh_list: dict):
         self._tree_data = []
+        rx = getattr(self, '_rx_cells', None)        # PRIO 99 a (a stand-in window has none: empty cells)
+        rx_cell = rx.cell if rx is not None else (lambda _call, _port: '')
         dama_own = _dama_own(getattr(self, '_root_win', None), getattr(self, '_mh', None))  # PRIO 46: our active DAMA master / master cycle per port, once per refresh
         for k, ent in mh_list.items():
 
@@ -1068,7 +1072,7 @@ class MHWin(PoPTToplevel):
                                         f'{ent.axip_fail}',
                                         f'{conv_time_DE_str(ent.first_seen)}',
                                         f'{conv_time_DE_str(ent.last_seen)}',
-                                        self._rx_cells.cell(ent.own_call, ent.port_id),
+                                        rx_cell(ent.own_call, ent.port_id),
                                     ), dx_alarm))
 
     ######################################################
