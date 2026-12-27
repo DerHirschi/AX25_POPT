@@ -251,6 +251,10 @@ class PRPremote:
                 client.link_closed()
             except Exception as ex:
                 logger.warning(f"PRP [{self._uid}]: ending the admin jobs failed: {ex!r}", exc_info=True)
+        try:
+            self._prp_admin.close_shell('link')     # PRIO 104: link gone, the shell ends
+        except Exception as ex:
+            logger.warning(f"PRP [{self._uid}]: closing the shell failed: {ex!r}", exc_info=True)
 
     def end_streams(self):
         """ Disconnect requested (conn_disco): end the subscriptions served on this link (remote monitor,

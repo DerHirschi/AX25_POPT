@@ -1,0 +1,216 @@
+"""
+PRIO 104 K3: one line shell process (plan §2/§3/§8, SECURITY>PRP-29 SOLL-2). Tk-free, no PRP inside.
+
+- /bin/sh without a terminal: stdin/stdout/stderr are pipes only, close_fds (no sockets or files of PoPT),
+  own process group (start_new_session), umask 077 and no core files (set by the shell itself before it
+  becomes the user's shell - no preexec_fn in a threaded program), small environment, home of the PoPT user.
+- Input one line at a time: at most LINE_MAX characters, no control characters except tab; su/passwd and sudo
+  without -n are refused (they would ask for a password, which would go over the air - a help against
+  mistakes, not a protection).
+- Output collected by a reader thread, at most out_kb per command line, the rest dropped and counted.
+- interrupt(): SIGINT to the processes of the group except the shell itself (the shell keeps running).
+- close(): SIGKILL to the whole group. timeouts(): idle, session length, shell gone.
+"""
+import logging
+import os
+import re
+import signal
+import subprocess
+import threading
+import time
+
+from cfg.log_helpers import log_throttled
+from cfg.logger_config import logger
+
+SHELL = '/bin/sh'
+# the shell sets its own limits, then becomes the interactive one (exec): nothing runs before them
+SHELL_ARGS = (SHELL, '-c', 'umask 077; ulimit -c 0 2>/dev/null; exec /bin/sh')
+LINE_MAX = 256
+READ_CHUNK = 4096
+ENV_KEEP = ('LANG',)
+_PW_ASKING = re.compile(r'(^|[;&|(`]|\$\()\s*(su|passwd)(\s|$)')
+_SUDO = re.compile(r'(^|[;&|(`]|\$\()\s*sudo(\s|$)')
+
+END_CLOSE, END_IDLE, END_TIME, END_EXIT, END_LOGOUT, END_SIG, END_ERROR = (
+    'close', 'idle', 'time', 'exit', 'logout', 'signature', 'error')
+END_REVOKED, END_LOCAL, END_QUIT = 'revoked', 'local', 'quit'     # spec D.10 (PRIO 104)
+
+
+def check_line(line) -> str:
+    """ '' if the line may go to the shell, else the reason (English) """
+    if not isinstance(line, str):
+        return 'no text'
+    if len(line) > LINE_MAX:
+        return f'line longer than {LINE_MAX} characters'
+    if any((ord(c) < 32 and c != '\t') or ord(c) == 127 for c in line):
+        return 'control characters'
+    if _PW_ASKING.search(line):
+        return 'su/passwd would ask for a password over the air'
+    for match in _SUDO.finditer(line):
+        rest = line[match.end():].split()
+        if '-n' not in rest[:3]:
+            return 'sudo only with -n (a password would go over the air)'
+    return ''
+
+
+def shell_env() -> dict:
+    env = {'PATH': '/usr/local/bin:/usr/bin:/bin', 'HOME': os.path.expanduser('~'), 'TERM': 'dumb',
+           'USER': os.environ.get('USER', '') or os.environ.get('LOGNAME', '')}
+    for key in ENV_KEEP:
+        if os.environ.get(key):
+            env[key] = os.environ[key]
+    return env
+
+
+def group_members(pgid: int, exclude: int) -> list:
+    """ pids of the processes in process group pgid (Linux /proc), without exclude """
+    out = []
+    for name in os.listdir('/proc'):
+        if not name.isdigit() or int(name) == exclude:
+            continue
+        try:
+            with open(f'/proc/{name}/stat', 'rb') as f:
+                stat = f.read()
+            # pid (comm) state ppid pgrp ... - comm may contain spaces and ')'
+            fields = stat[stat.rindex(b')') + 2:].split()
+            if int(fields[2]) == pgid:
+                out.append(int(name))
+        except (OSError, ValueError, IndexError):     # process gone meanwhile: not a member any more
+            continue
+    return out
+
+
+class ShellSession:
+    def __init__(self, owner: str, idle_s: float, session_s: float, out_max: int, clock=time.monotonic):
+        self.owner = owner
+        self._idle_s = float(idle_s)
+        self._session_s = float(session_s)
+        self._out_max = int(out_max)
+        self._clock = clock
+        self._lock = threading.Lock()
+        self._buf = bytearray()
+        self._line_out = 0              # bytes of the current command line taken into the buffer
+        self.dropped = 0                # bytes dropped for the current command line
+        self.started = self.last_input = clock()
+        self.ended = ''                 # reason once the shell ended
+        self.proc = None
+        self._reader = None
+
+    # ------------------------------------------------------------------ start / end
+    def start(self):
+        """ OSError when the shell cannot start """
+        self.proc = subprocess.Popen(SHELL_ARGS, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                     stderr=subprocess.STDOUT, cwd=os.path.expanduser('~'), env=shell_env(),
+                                     start_new_session=True, close_fds=True, bufsize=0)
+        self._reader = threading.Thread(target=self._read, name='PRP-Shell-Read', daemon=True)
+        self._reader.start()
+        return self
+
+    def _read(self):
+        out = self.proc.stdout
+        while True:
+            try:
+                chunk = os.read(out.fileno(), READ_CHUNK)
+            except OSError as ex:
+                log_throttled(logger, logging.INFO, ('prp_shell_read', type(ex).__name__),
+                              f"PRP shell: output not readable ({type(ex).__name__}), reading ends")
+                return
+            if not chunk:
+                return
+            with self._lock:
+                room = max(0, self._out_max - self._line_out)
+                take = chunk[:room]
+                self._buf += take
+                self._line_out += len(take)
+                self.dropped += len(chunk) - len(take)
+
+    def close(self, reason=END_CLOSE):
+        """ SIGKILL to the whole process group; idempotent """
+        with self._lock:
+            if self.ended:
+                return
+            self.ended = reason
+        proc = self.proc
+        if proc is None:
+            return
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except ProcessLookupError:      # group already gone
+            pass
+        except OSError as ex:
+            log_throttled(logger, logging.WARNING, ('prp_shell_kill', type(ex).__name__),
+                          f"PRP shell: process group not killed ({type(ex).__name__}), killing the shell")
+            proc.kill()
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            log_throttled(logger, logging.WARNING, 'prp_shell_wait', "PRP shell: shell did not end in 5 s")
+        for pipe in (proc.stdin, proc.stdout):
+            try:
+                if pipe is not None:
+                    pipe.close()
+            except OSError:  # pipe already broken: nothing left to close
+                pass
+
+    # ------------------------------------------------------------------ input
+    def write_line(self, line: str) -> str:
+        """ '' when sent to the shell, else the reason """
+        reason = check_line(line)
+        if reason:
+            return reason
+        if self.ended:
+            return 'shell ended'
+        with self._lock:
+            self._line_out = 0
+            self.dropped = 0
+        try:
+            self.proc.stdin.write(line.encode('utf-8') + b'\n')
+            self.proc.stdin.flush()
+        except (OSError, ValueError) as ex:
+            log_throttled(logger, logging.INFO, ('prp_shell_write', type(ex).__name__),
+                          f"PRP shell: input not written ({type(ex).__name__})")
+            return 'shell not reachable'
+        self.last_input = self._clock()
+        return ''
+
+    def interrupt(self) -> int:
+        """ SIGINT to the running commands (group members except the shell); -> number signalled """
+        if self.ended or self.proc is None:
+            return 0
+        n = 0
+        for pid in group_members(self.proc.pid, exclude=self.proc.pid):
+            try:
+                os.kill(pid, signal.SIGINT)
+                n += 1
+            except OSError:  # ended meanwhile: nothing to interrupt
+                continue
+        self.last_input = self._clock()
+        return n
+
+    # ------------------------------------------------------------------ output
+    def peek(self, max_bytes: int) -> bytes:
+        with self._lock:
+            return bytes(self._buf[:max(0, int(max_bytes))])
+
+    def buffered(self) -> int:
+        with self._lock:
+            return len(self._buf)
+
+    def take(self, max_bytes: int) -> tuple:
+        """ -> (output bytes up to max_bytes, more waiting, bytes dropped for the current line) """
+        with self._lock:
+            data = bytes(self._buf[:max(0, int(max_bytes))])
+            del self._buf[:len(data)]
+            return data, bool(self._buf), self.dropped
+
+    # ------------------------------------------------------------------ limits
+    def timeouts(self) -> str:
+        """ the reason to end now, or '' """
+        now = self._clock()
+        if self.proc is not None and self.proc.poll() is not None:
+            return END_EXIT
+        if now - self.last_input >= self._idle_s:
+            return END_IDLE
+        if now - self.started >= self._session_s:
+            return END_TIME
+        return ''

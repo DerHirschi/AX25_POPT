@@ -3,7 +3,7 @@ PRIO 104 (was PRIO 77): line shell over PRP-Admin, spec doc/protokolle/prp.md ap
 
 Off by default and set locally only (prp_cfg 'admin_shell*': remote SET refused, an import never switches it
 on and keeps the call list). A shell needs, for the pair admin call -> own station, a shell key entered by
-hand at both ends (keys.py) AND the PRP password of the admin call with at least PASSWORD_MIN characters.
+hand at both ends (keys.py) AND the PRP password of the admin call (shorter than PASSWORD_MIN: a warning, K-4).
 
 This module: settings with their limits, the checks on call list and password (Tk-free, fail-closed).
 """
@@ -73,12 +73,17 @@ def call_allowed(cfg, call) -> bool:
         return False
 
 
-def password_ok(rights, call) -> bool:
-    """ the PRP password of call (stored in the user DB) has at least PASSWORD_MIN characters """
+def password_state(rights, call) -> str:
+    """ K-4 (spec D.5): 'ok' / 'short' / 'unknown' for the PRP password of call. Since N169 only H is stored, not
+    the length: the user DB keeps the flag prp_pw_len_ok (set where the password is set locally; never the length).
+    rights.prp_pw_len_ok(call) -> True / False / None. Missing helper or any error: 'unknown' - it only warns. """
     try:
-        password = rights.get_auth_password(call)
-        return isinstance(password, str) and len(password) >= PASSWORD_MIN
+        getter = getattr(rights, 'prp_pw_len_ok', None)
+        flag = getter(call) if callable(getter) else None
     except Exception as ex:
         log_throttled(logger, logging.WARNING, ('prp_shell_pw', type(ex).__name__),
-                      f"PRP shell: password of {call} not readable ({type(ex).__name__}), refused")
-        return False
+                      f"PRP shell: password length of {call} not readable ({type(ex).__name__})")
+        flag = None
+    if flag is True:
+        return 'ok'
+    return 'short' if flag is False else 'unknown'

@@ -1,7 +1,7 @@
 """
-PRIO 77 K1: what the host allows the PoPT user - for warnings when the shell is switched on (SECURITY>PRP-23
-KANN-A, SECURITY>PRP-29 KANN-2). A shell runs as the PoPT user; if that user is root, may use sudo without a
-password or is in a group that gives root by a detour, the shell is root. Tk-free; never raises.
+PRIO 104 K1 (was PRIO 77): what the host allows the PoPT user - for warnings when the shell is switched on
+(SECURITY>PRP-23 KANN-A, SECURITY>PRP-29 KANN-2). A shell runs as the PoPT user; if that user is root, may use
+sudo without a password or is in a group that gives root by a detour, the shell is root. Tk-free; never raises.
 """
 import logging
 import os
@@ -19,10 +19,19 @@ def is_linux() -> bool:
     return sys.platform.startswith('linux')
 
 
+def is_macos() -> bool:
+    return sys.platform == 'darwin'
+
+
+def platform_ok() -> bool:
+    """ PRIO 104 K-1: Linux, and macOS (same POSIX code, untested there); never Windows """
+    return is_linux() or is_macos()
+
+
 def is_root() -> bool:
     try:
         return os.geteuid() == 0
-    except AttributeError:          # no geteuid (Windows): no Unix root; the shell refuses anyway (not Linux)
+    except AttributeError:          # no geteuid (Windows): no Unix root; the shell refuses anyway (platform)
         return False
 
 

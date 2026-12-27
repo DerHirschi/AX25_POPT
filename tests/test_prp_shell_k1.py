@@ -1,5 +1,5 @@
 """
-PRIO 77 K1: shell settings and keys - off by default, local only (remote SET, import), call list without
+PRIO 104 K1: shell settings and keys - off by default, local only (remote SET, import), call list without
 wildcards, password >= 10, keys per pair (never shown), privilege warnings, PRP tab fits 1280x720.
 GUI tests need DISPLAY.
 """
@@ -60,15 +60,19 @@ class SettingsTest(unittest.TestCase):
             self.assertFalse(prp_shell.call_allowed(cfg, 'MD1ABC-2'))
         self.assertTrue(log.called)
 
-    def test_password_min_10(self):
-        rights = Rights({'MD1ABC': '123456789', 'MD3AAA': '1234567890'})
-        self.assertFalse(prp_shell.password_ok(rights, 'MD1ABC-2'))
-        self.assertTrue(prp_shell.password_ok(rights, 'MD3AAA'))
-        self.assertFalse(prp_shell.password_ok(rights, 'MD4BBB'))
-        bad = mock.Mock()
-        bad.get_auth_password.side_effect = RuntimeError('db')
+    def test_password_state(self):
+        """ K-4: since N169 only the flag prp_pw_len_ok says the length; missing or broken: 'unknown' """
+        flags = {'MD1ABC': False, 'MD3AAA': True}
+        rights = mock.Mock(spec=['prp_pw_len_ok'])
+        rights.prp_pw_len_ok.side_effect = lambda call: flags.get(call.split('-')[0])
+        self.assertEqual(prp_shell.password_state(rights, 'MD1ABC-2'), 'short')
+        self.assertEqual(prp_shell.password_state(rights, 'MD3AAA'), 'ok')
+        self.assertEqual(prp_shell.password_state(rights, 'MD4BBB'), 'unknown')
+        self.assertEqual(prp_shell.password_state(object(), 'MD3AAA'), 'unknown')     # no helper (yet)
+        bad = mock.Mock(spec=['prp_pw_len_ok'])
+        bad.prp_pw_len_ok.side_effect = RuntimeError('db')
         with mock.patch.object(prp_shell, 'log_throttled') as log:
-            self.assertFalse(prp_shell.password_ok(bad, 'MD1ABC'))
+            self.assertEqual(prp_shell.password_state(bad, 'MD1ABC'), 'unknown')
         self.assertTrue(log.called)
 
 

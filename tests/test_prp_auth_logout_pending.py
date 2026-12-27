@@ -37,7 +37,7 @@ class LogoutPendingTest(unittest.TestCase):
         auth._prp_root = type('R', (), {'uid': f'MD1AAA:MD2BBB:{self.id()}',
                                         'prp_tx': lambda _s, **kw: sent.append(kw)})()
         auth._state_manager = states = _States()
-        auth.admin_sig = type('G', (), {'set_tx_key': lambda _s, k: keys.append(k)})()
+        auth.admin_sig = type('G', (), {'set_tx_key': lambda _s, k, **_kw: keys.append(k)})()
         auth._nonces = type('N', (), {'is_ours': lambda _s, nonce: False})()
         auth._password_hash = auth._cli_nonce = auth._pending_key = None
         auth.login_refusal = ''

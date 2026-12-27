@@ -1,0 +1,397 @@
+"""
+PRIO 104 K3: server side of the shell, one ShellServer per PRP admin connection (plan §2/§4, SECURITY>PRP-29).
+
+Admin sub-op SHELL (18), JSON, op 'open' | 'line' | 'intr' | 'close' | 'poll':
+    request  {"op": .., "c": counter, "t": tag (hex), ...data}         data: "d" = line for 'line'
+    answer   {"status": "ok" | "error", ..., "c": counter, "rc": request counter, "t": tag (hex)}
+The tag covers the canonical JSON of the data fields (all but op/c/t, resp. c/rc/t), see sig.py.
+
+Check order (fixed, fail-closed): 1 admin_shell on, 2 Linux, 3 not root, 4 login + admin + signed admin
+request - then the shell tag (needs the shell key of the pair; without a valid tag the answer is only
+"refused", unsigned) - then for 'open' 5 call in admin_shell_calls, 7 password >= 10 characters, 9 no other shell.
+After SIG_MAX_FAILS wrong tags in one login the shell and the admin login end.
+"""
+import hashlib
+import json
+import logging
+import threading
+import time
+
+from cfg.log_helpers import log_throttled
+from cfg.logger_config import logger
+from prp.prp_shell import call_allowed, limits, password_state, root_allowed, shell_enabled
+from prp.prp_shell import host, rate
+from prp.prp_shell.session import END_CLOSE, END_ERROR, END_LOGOUT, END_REVOKED, END_SIG, ShellSession
+from prp.prp_shell.sig import CTR_MAX, TAG_LEN, open_signer
+
+SUB_OP_SHELL = 18
+OPS = {'open': 1, 'line': 2, 'intr': 3, 'close': 4, 'poll': 5}
+REFUSED = 'refused'
+COLLECT_S = 2.0          # line/poll: wait at most this long for output before answering
+COLLECT_STEP_S = 0.1
+OUT_MIN = 32             # bytes of output (encoded) per answer at least
+FRAME_OVERHEAD = 40      # admin flag/seq, PRP and AX.25 headers around the JSON answer (estimate, K4)
+END_OFF = 'off'
+RECHECK_S = 5.0          # SECURITY>PRP-64 SOLL 1: the task checks the conditions again at least this often
+
+_ACTIVE_LOCK = threading.Lock()
+_ACTIVE = None           # the ShellServer that runs the one shell of this PoPT instance
+
+
+def canonical(fields: dict, skip) -> bytes:
+    return json.dumps({k: v for k, v in fields.items() if k not in skip}, sort_keys=True,
+                      separators=(',', ':')).encode('utf-8')
+
+
+def utf8_cut(raw: bytes) -> int:
+    """ length of raw without an incomplete UTF-8 character at its end """
+    for back in range(1, min(4, len(raw)) + 1):
+        byte = raw[-back]
+        if byte & 0xC0 != 0x80:                     # lead byte or ASCII
+            need = 1 if byte < 0x80 else 2 if byte >> 5 == 0b110 else 3 if byte >> 4 == 0b1110 \
+                else 4 if byte >> 3 == 0b11110 else 1
+            return len(raw) - back if need > back else len(raw)
+    return len(raw)
+
+
+def active_server():
+    with _ACTIVE_LOCK:
+        return _ACTIVE
+
+
+def _prp_cfg() -> dict:
+    from cfg.popt_config import POPT_CFG
+    return POPT_CFG.get_CFG_by_key('prp_cfg') or {}
+
+
+class ShellServer:
+    def __init__(self, admin_handler, cfg_getter=_prp_cfg, store=None, clock=time.monotonic):
+        self._admin = admin_handler
+        self._cfg = cfg_getter
+        self._store = store
+        self._clock = clock
+        self._lock = threading.RLock()
+        self._signer = None
+        self._signer_login = None       # the login material the signer belongs to
+        self._key_fp = None             # SHA-256 of the shell key the signer was made with (SOLL 1: key changed)
+        self._next_check = 0.0
+        self.session = None
+        self._busy = False              # one line/poll answer in work (answers leave in counter order)
+        self._next_send = 0.0           # K4: no output answer before this time (air time share)
+        self.client = self.server = ''
+
+    # ------------------------------------------------------------------ checks
+    def _calls(self):
+        auth = getattr(self._admin.prp_root, 'prp_auth', None)
+        own, peer, _digis = auth._link_calls()
+        return peer, own
+
+    def _base_refusal(self, signed: bool) -> str:
+        """ checks 1-5 of spec D.5; '' when passed """
+        cfg = self._cfg()
+        if not shell_enabled(cfg):
+            return 'shell off'
+        if not host.platform_ok():
+            return 'no console on this platform'
+        if host.is_root() and not root_allowed(cfg):
+            return 'PoPT runs as root, see settings'
+        if not self._admin.remote_logged_in:
+            return 'login required'
+        if not signed:
+            return 'signed admin request required'
+        if not self._admin.has_admin_access:
+            return 'no admin right'             # check 5: the answer says only 'refused' (passed_4 is False)
+        return ''
+
+    def _revoked(self) -> str:
+        """ SECURITY>PRP-64 SOLL 1 (spec D.5): '' while every condition of the open shell still holds, else the
+        end reason. Any error: revoked (fail-closed). """
+        try:
+            cfg = self._cfg()
+            if not shell_enabled(cfg):
+                return END_OFF
+            if not host.platform_ok() or (host.is_root() and not root_allowed(cfg)):
+                return END_REVOKED
+            if not self._admin.remote_logged_in or self._current_login() != self._signer_login:
+                return END_LOGOUT               # login ended, replaced, or its PRP password changed (login_valid)
+            if not self._admin.has_admin_access:
+                return END_REVOKED
+            if not call_allowed(cfg, self.client):
+                return END_REVOKED
+            if self._key_fp is None or self._shell_key_fp(self.client, self.server) != self._key_fp:
+                return END_REVOKED              # the pair's key was changed or removed
+            return ''
+        except Exception as ex:
+            log_throttled(logger, logging.WARNING, ('prp_shell_recheck', type(ex).__name__),
+                          f"PRP shell: conditions not checked ({type(ex).__name__}), shell ends")
+            return END_REVOKED
+
+    def _shell_key_fp(self, client, server):
+        store = self._store
+        if store is None:
+            from prp.prp_shell.keys import get_shell_store
+            store = get_shell_store()
+        key = store.key(client, server)
+        return hashlib.sha256(key).digest() if key else None
+
+    def _current_login(self):
+        admin_sig = getattr(getattr(self._admin.prp_root, 'prp_auth', None), 'admin_sig', None)
+        return admin_sig.shell_login('server') if admin_sig is not None else None
+
+    def _signer_for_login(self, client, server):
+        """ one signer per login: counters never start again within a login """
+        admin_sig = getattr(getattr(self._admin.prp_root, 'prp_auth', None), 'admin_sig', None)
+        login = admin_sig.shell_login('server') if admin_sig is not None else None
+        if not login:
+            self._signer, self._signer_login = None, None
+            return None
+        if self._signer is None or self._signer_login != login:
+            self._signer = open_signer(admin_sig, 'server', client, server, self._store)
+            self._signer_login = login if self._signer is not None else None
+            self._key_fp = self._shell_key_fp(client, server) if self._signer is not None else None
+        return self._signer
+
+    # ------------------------------------------------------------------ requests
+    def handle(self, req: dict, signed: bool, reply):
+        """ reply(dict) sends the answer (also later, from a thread). Never raises. """
+        try:
+            self._handle(req, signed, reply)
+        except Exception as ex:
+            log_throttled(logger, logging.ERROR, ('prp_shell_handle', type(ex).__name__),
+                          f"PRP shell: request failed ({type(ex).__name__}), refused")
+            reply({'status': 'error', 'reason': REFUSED})
+
+    def _handle(self, req, signed, reply):
+        with self._lock:
+            reason = self._base_refusal(signed)
+            if reason:
+                self._log_refusal(reason)
+                # SOLL-2: only local state ends a running shell - one forged frame must not. Besides the switch,
+                # every condition of the open shell is checked again (SECURITY>PRP-64 SOLL 1); _revoked reads
+                # local state only, nothing of the frame
+                if self.session is not None:
+                    why = END_OFF if reason == 'shell off' else self._revoked()
+                    if why:
+                        self.close(why)
+                # SOLL-1: the reason (root, not Linux, off) only after check 4 passed, else just 'refused'
+                passed_4 = self._admin.remote_logged_in and self._admin.has_admin_access and signed
+                reply({'status': 'error', 'reason': reason if passed_4 else REFUSED})
+                return
+            op = req.get('op')
+            code = OPS.get(op)
+            client, server = self._calls()
+            signer = self._signer_for_login(client, server) if code and client and server else None
+            counter, tag = req.get('c'), req.get('t')
+            try:
+                tag_b = bytes.fromhex(tag) if isinstance(tag, str) else b''
+            except ValueError:
+                tag_b = b''
+            if signer is None or not isinstance(counter, int) \
+                    or not signer.verify(code, counter, canonical(req, ('op', 'c', 't')), tag_b):
+                self._log_refusal('no shell key or wrong tag')
+                if signer is not None and signer.closed:
+                    self._bad_tags()
+                reply({'status': 'error', 'reason': REFUSED})
+                return
+            answer = self._signed_reply(signer, code, counter, reply)
+            if op == 'open':
+                self._open(client, server, answer)
+                return
+            if self.session is None:
+                answer({'status': 'error', 'reason': 'no shell'})
+                return
+            if op != 'close':
+                why = self._revoked()           # SOLL 1: before every line, poll and intr
+                if why:
+                    self.close(why)
+                    answer({'status': 'ok', 'd': '', 'more': False, 'end': why})
+                    return
+            if op == 'close':
+                self.close(END_CLOSE)
+                answer({'status': 'ok', 'end': END_CLOSE})
+                return
+            if op == 'intr':
+                n = self.session.interrupt()
+                answer({'status': 'ok', 'n': n})
+                return
+            if self._busy:
+                answer({'status': 'error', 'reason': 'busy'})
+                return
+            if op == 'line':
+                why = self.session.write_line(req.get('d'))
+                if why:
+                    answer({'status': 'error', 'reason': why})
+                    return
+            self._busy = True
+            session = self.session
+        try:
+            threading.Thread(target=self._collect, args=(session, answer), name='PRP-Shell-Out',
+                             daemon=True).start()
+        except RuntimeError as ex:
+            log_throttled(logger, logging.WARNING, ('prp_shell_thread', type(ex).__name__),
+                          f"PRP shell: no output thread ({type(ex).__name__})")
+            with self._lock:
+                self._busy = False
+            answer({'status': 'error', 'reason': 'busy'})
+
+    def _signed_reply(self, signer, code, req_counter, reply):
+        def answer(body):
+            try:
+                counter, tag = signer.sign(code, canonical(body, ('c', 'rc', 't')), req_counter=req_counter)
+            except RuntimeError as ex:
+                log_throttled(logger, logging.WARNING, ('prp_shell_sign', type(ex).__name__),
+                              f"PRP shell: answer not signed ({ex}), not sent")
+                return
+            out = dict(body, c=counter, rc=req_counter, t=tag.hex())
+            reply(out)
+            return len(json.dumps(out, separators=(',', ':')).encode('utf-8')) + FRAME_OVERHEAD
+        return answer
+
+    def _open(self, client, server, answer):
+        global _ACTIVE
+        cfg = self._cfg()
+        if not call_allowed(cfg, client):
+            reason = 'call not released for the shell'
+        elif self.session is not None:
+            reason = 'shell already open'
+        else:
+            reason = ''
+        if reason:
+            self._log_refusal(reason)
+            answer({'status': 'error', 'reason': reason})
+            return
+        with _ACTIVE_LOCK:
+            if _ACTIVE is not None:
+                reason = 'another shell is open'
+            else:
+                _ACTIVE = self
+        if reason:
+            self._log_refusal(reason)
+            answer({'status': 'error', 'reason': reason})
+            return
+        lim = limits(cfg)
+        session = ShellSession(client, lim['admin_shell_idle_min'] * 60, lim['admin_shell_session_h'] * 3600,
+                               lim['admin_shell_out_kb'] * 1024, clock=self._clock)
+        try:
+            session.start()
+        except OSError as ex:
+            log_throttled(logger, logging.WARNING, ('prp_shell_start', type(ex).__name__),
+                          f"PRP shell: shell not started ({type(ex).__name__})")
+            self._release()
+            answer({'status': 'error', 'reason': 'shell not started'})
+            return
+        self.session, self.client, self.server = session, client, server
+        logger.warning(f"PRP shell: opened for {client} on {server}")
+        body = {'status': 'ok', 'idle_min': lim['admin_shell_idle_min'], 'session_h': lim['admin_shell_session_h'],
+                'out_kb': lim['admin_shell_out_kb']}
+        pw = password_state(self._admin.prp_root.prp_rights, client)
+        if pw != 'ok':                          # K-4: a short or unknown password warns, never bans (spec D.5)
+            what = 'shorter than 10 characters' if pw == 'short' else 'of unknown length'
+            logger.warning(f"PRP shell: PRP password of {client} {what} (warning only, K-4)")
+            body['warn'] = 'pw_short' if pw == 'short' else 'pw_unknown'
+        answer(body)
+
+    def _collect(self, session, answer):
+        try:
+            chunk, pause = self.rate_plan()
+            while self._clock() < self._next_send and not session.ended:
+                time.sleep(COLLECT_STEP_S)      # K4: the last answer's share of air time is not used up yet
+            deadline = self._clock() + COLLECT_S
+            while self._clock() < deadline and not session.ended:
+                if session.buffered() >= chunk:
+                    break
+                time.sleep(COLLECT_STEP_S)
+            body = self._fit(session, chunk)
+            sent = answer(body)
+            self._next_send = self._clock() + pause(sent or 0)
+        except Exception as ex:
+            log_throttled(logger, logging.WARNING, ('prp_shell_collect', type(ex).__name__),
+                          f"PRP shell: output not sent ({type(ex).__name__})")
+        finally:
+            with self._lock:
+                self._busy = False
+
+    @staticmethod
+    def _fit(session, chunk) -> dict:
+        """ the output answer whose ENCODED size fits into chunk (escapes of binary output may be 6x the raw
+        bytes, SECURITY>PRP-32 SOLL-1); takes only what goes out """
+        # the largest answer around the output: highest counters, tag, drop count, end reason
+        widest = {'status': 'ok', 'd': '', 'more': True, 'drop': CTR_MAX, 'end': 'signature',
+                  'c': CTR_MAX, 'rc': CTR_MAX, 't': '0' * 2 * TAG_LEN}
+        # at least OUT_MIN bytes of output per answer (slow ports); the pause after it follows what went on air
+        budget = max(OUT_MIN, chunk - FRAME_OVERHEAD - len(json.dumps(widest, separators=(',', ':')).encode('utf-8')))
+        n = budget
+        while True:
+            raw = session.peek(n)
+            size = len(json.dumps(raw.decode('utf-8', 'replace')).encode('utf-8')) - 2     # without the quotes
+            if size <= budget or n <= 1:
+                break
+            n = max(1, min(n - 1, n * budget // size))
+        raw = raw[:utf8_cut(raw)] or raw       # NIT (SECURITY>PRP-34): no character split; the rest comes next
+        data, more, dropped = session.take(len(raw))
+        body = {'status': 'ok', 'd': data.decode('utf-8', 'replace'), 'more': more, 'drop': dropped}
+        if session.ended:
+            body['end'] = session.ended
+        return body
+
+    def rate_plan(self) -> tuple:
+        """ (bytes on air per answer, pause(n)) from the port of this connection, K4 """
+        pct = limits(self._cfg())['admin_shell_rate_pct']
+        return rate.plan(rate.port_of(self._admin.prp_root), pct)
+
+    # ------------------------------------------------------------------ end
+    def _release(self):
+        global _ACTIVE
+        with _ACTIVE_LOCK:
+            if _ACTIVE is self:
+                _ACTIVE = None
+
+    def close(self, reason=END_CLOSE):
+        """ end the shell (SIGKILL to its group); idempotent, never raises """
+        with self._lock:
+            session, self.session = self.session, None
+        if session is not None:
+            try:
+                session.close(reason)
+            except Exception as ex:
+                log_throttled(logger, logging.ERROR, ('prp_shell_close', type(ex).__name__),
+                              f"PRP shell: closing failed ({type(ex).__name__})")
+            logger.warning(f"PRP shell: closed for {session.owner} ({reason})")
+        self._release()
+
+    def logout(self):
+        """ the admin login ended: shell and session key go """
+        self.close(END_LOGOUT)
+        with self._lock:
+            self._signer, self._signer_login = None, None
+
+    def _bad_tags(self):
+        logger.warning(f"PRP shell: {self._admin.remote_key}: wrong tags, shell and login end")
+        self.close(END_SIG)
+        auth = getattr(self._admin.prp_root, 'prp_auth', None)
+        if auth is not None:
+            auth.revoke_admin_login()
+
+    def task(self):
+        """ idle, session length, shell gone, switched off locally """
+        session = self.session
+        if session is None:
+            return
+        try:
+            reason = session.timeouts() or ('' if shell_enabled(self._cfg()) else END_OFF)
+            if not reason and self._current_login() != self._signer_login:
+                reason = END_LOGOUT                 # login ended or replaced: its session key is gone
+            now = self._clock()
+            if not reason and now >= self._next_check:
+                self._next_check = now + RECHECK_S
+                reason = self._revoked()            # SOLL 1: also without requests, at least every RECHECK_S
+        except Exception as ex:
+            log_throttled(logger, logging.ERROR, ('prp_shell_task', type(ex).__name__),
+                          f"PRP shell: limits not checked ({type(ex).__name__}), shell ends")
+            reason = END_ERROR
+        if reason:
+            self.close(reason)
+
+    def _log_refusal(self, reason):
+        log_throttled(logger, logging.WARNING, ('prp_shell_refused', reason),
+                      f"PRP shell: {self._admin.remote_key}: refused ({reason})")

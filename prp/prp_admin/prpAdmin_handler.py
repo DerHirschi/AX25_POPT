@@ -91,6 +91,7 @@ SUB_OP_OPS = {
     15: ('ping',           ('ping',)),                  # PING
     16: ('run',            ('run',)),                   # RUN_COMMAND
     17: ('cancel',         ('cancel',)),                # CANCEL
+    18: ('poll',           ('open', 'line', 'intr', 'close', 'poll')),  # SHELL (PRIO 104)
 }
 
 # R17b P3-M1: allowed WITHOUT PRP login only these (sub-op, op) pairs - reading only, no state
@@ -170,6 +171,8 @@ class PRPAdminHandler:
         self._encoding = set()               # Seqs, deren Antwort gerade im Hintergrund komprimiert wird
         self._requeue_set = False
 
+        self._shell = None                   # PRIO 104: ShellServer, made on the first SHELL request
+
         # Pending Requests (Client-Seite)
         self._pending_requests = {}
         self._cleanup_interval = 30  # seconds
@@ -182,12 +185,14 @@ class PRPAdminHandler:
         from .prp_admin_modules.prpAdminMod_stats import AdminStatsModule
         from .prp_admin_modules.prpAdminMod_system import AdminSystemModule
         from .prp_admin_modules.prpAdminMod_files import AdminFileModule
+        from .prp_admin_modules.prpAdminMod_shell import AdminShellModule
         log_mod = AdminLogModule(self)
         sys_mod = AdminSystemModule(self)
         file_mod = AdminFileModule(self)
         config_mod = AdminConfigModule(self)
         userdb_mod = AdminUserDBModule(self)
         stats_mod = AdminStatsModule(self)
+        shell_mod = AdminShellModule(self)
         self._modules = [
             config_mod,
             log_mod,
@@ -195,6 +200,7 @@ class PRPAdminHandler:
             stats_mod,
             sys_mod,
             file_mod,
+            shell_mod,
         ]
         self._module_map = {mod.get_sub_op_id(): mod for mod in self._modules}
         self._module_map[1] = config_mod  # SET_CONFIG
@@ -537,6 +543,7 @@ class PRPAdminHandler:
     def task(self):
         """ Called fm PRPremote.tasker() """
         self._feed_parts()
+        self._shell_task()
         if not self._deferred_actions:
             return
         now = datetime.now().timestamp()
@@ -558,6 +565,37 @@ class PRPAdminHandler:
                 a['action']()
             except (OSError, ValueError, TypeError) as e:
                 logger.error(f"PRP Admin [{self.uid}]: {a['name']} fehlgeschlagen: {e}")
+
+    # == PRIO 77 shell (server side; created on the first SHELL request)
+    @property
+    def shell_server(self):
+        if self._shell is None:
+            from prp.prp_shell.server import ShellServer
+            self._shell = ShellServer(self)
+        return self._shell
+
+    def _shell_task(self):
+        if self._shell is None:
+            return
+        try:
+            self._shell.task()
+        except Exception as ex:
+            log_throttled(logger, logging.ERROR, ('prp_shell_task_h', type(ex).__name__),
+                          f"PRP Admin [{self.uid}]: shell check failed ({type(ex).__name__}), shell ends")
+            self.close_shell('error')
+
+    def close_shell(self, reason='close'):
+        """ end a running shell of this connection (logout, link gone); never raises """
+        if self._shell is None:
+            return
+        try:
+            if reason == 'logout':
+                self._shell.logout()
+            else:
+                self._shell.close(reason)
+        except Exception as ex:
+            log_throttled(logger, logging.ERROR, ('prp_shell_close_h', type(ex).__name__),
+                          f"PRP Admin [{self.uid}]: closing the shell failed ({type(ex).__name__})")
 
     def _feed_parts(self):
         """
