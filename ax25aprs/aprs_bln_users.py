@@ -40,7 +40,7 @@ R_TEXT = 'text'
 R_NO_LINE = 'no line'
 R_ACTIVE = 'active'
 
-_CALL_RE = re.compile(r'^[A-Z0-9]{1,6}$')
+_CALL_RE = re.compile(r'^[A-Z0-9]{1,6}\Z')
 _NO_USER_CALLS = ('NOCALL', 'ID', 'BEACON', 'MAIL')     # plus APRS_CQ_ADDRESSES and is_special_addressee (R65 B20)
 
 
