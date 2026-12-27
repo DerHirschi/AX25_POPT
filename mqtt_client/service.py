@@ -23,6 +23,7 @@ import time
 from cfg.log_helpers import log_throttled, mask_host
 from cfg.mqtt_cfg import base_call, effective_prefix, normalize_mqtt_cfg
 from mqtt_client import mqtt_link
+from mqtt_client.commands import CommandGate
 from mqtt_client.paho_check import PAHO_OK, paho_state
 from mqtt_client.publisher import HaPublisher
 from mqtt_client.sent_store import SentStore
@@ -33,9 +34,11 @@ SERVICE = 'mqtt'
 STATE_OFF = 'off'
 JOIN_S = 3.0
 # link state -> client line state of the security schema (connected, waiting, auth_failed, tls_failed)
-_SEC_STATE = {mqtt_link.STATE_CONNECTED: 'connected', mqtt_link.STATE_CONNECTING: 'waiting',
-              mqtt_link.STATE_WAITING: 'waiting', mqtt_link.STATE_AUTH_FAILED: 'auth_failed'}
-_RUN_KEYS = ('enabled', 'host', 'port', 'tls', 'tls_ca', 'user', 'mqtt_pass', 'client_id', 'prefix')
+# connecting is not passed on: the line keeps the state of the last attempt (tls_failed stays an alert while the
+# next attempt runs, SECURITY>WEB-57 KANN 1)
+_SEC_STATE = {mqtt_link.STATE_CONNECTED: 'connected', mqtt_link.STATE_WAITING: 'waiting',
+              mqtt_link.STATE_AUTH_FAILED: 'auth_failed'}
+_RUN_KEYS = ('enabled', 'host', 'port', 'tls', 'tls_ca', 'user', 'mqtt_pass', 'client_id', 'prefix', 'commands')
 
 
 def _default_adapter(client_id):
@@ -55,9 +58,12 @@ def client_id_of(cfg: dict, call='') -> str:
 class MqttService:
     def __init__(self, cfg_getter, security=None, call_getter=None, adapter_factory=None, paho_state_fn=paho_state,
                  clock=time.monotonic, rand=random.random, threaded=True, collect_fn=None, version='',
-                 data_dir=''):
+                 data_dir='', fire_fn=None, notify_fn=None):
         """ collect_fn() -> the values for Home Assistant (mqtt_client/collect.py); data_dir: where
-            discovery_sent.json lives ('' = memory only) """
+            discovery_sent.json lives ('' = memory only); fire_fn(kind, key) -> bool: the rule core's fire;
+            notify_fn(text): the sysop's monitor (both only with mqtt_cfg.commands on) """
+        self._fire = fire_fn
+        self._notify = notify_fn
         self._cfg_getter = cfg_getter
         self._sec = security
         self._call_getter = call_getter or (lambda: '')
@@ -117,6 +123,25 @@ class MqttService:
         if sec_state:
             self._sec_call('set_service_state', SERVICE, sec_state)
 
+    def _safe_fire(self, kind, key) -> bool:
+        if self._fire is None:
+            return False
+        try:
+            return bool(self._fire(kind, key))
+        except Exception as exc:       # noqa: BLE001 - no rule core yet / gone: the command is dropped
+            log_throttled(logger, logging.WARNING, ('mqtt', 'fire', type(exc).__name__),
+                          'MQTT: rule trigger not delivered (%s)', type(exc).__name__)
+            return False
+
+    def _safe_notify(self, text):
+        if self._notify is None:
+            return
+        try:
+            self._notify(text)
+        except Exception as exc:       # noqa: BLE001
+            log_throttled(logger, logging.WARNING, ('mqtt', 'notify', type(exc).__name__),
+                          'MQTT: message not shown (%s)', type(exc).__name__)
+
     def _on_event(self, kind, ip, detail):
         self._sec_call('report', SERVICE, ip or '', kind, **detail)
 
@@ -168,9 +193,14 @@ class MqttService:
             logger.warning('MQTT: on, but %s - not started', state)
             return
         call = self._call_getter()
-        self._link = mqtt_link.MqttLink(cfg, effective_prefix(cfg, call), client_id_of(cfg, call), self._factory,
+        prefix = effective_prefix(cfg, call)
+        gate = None
+        if cfg.get('commands'):
+            gate = CommandGate(prefix, self._clock, fire=self._safe_fire, notify=self._safe_notify,
+                               report=lambda kind, detail: self._on_event(kind, '', detail))
+        self._link = mqtt_link.MqttLink(cfg, prefix, client_id_of(cfg, call), self._factory,
                                         self._clock, self._rand, on_event=self._on_event, on_state=self._on_state,
-                                        on_sent=self._on_sent)
+                                        on_sent=self._on_sent, commands=gate)
         if self._sent is None:
             self._sent = SentStore(self._data_dir)
         self._publisher = HaPublisher(cfg, call, self._version, self._collect, self._sent, self._link.broker,

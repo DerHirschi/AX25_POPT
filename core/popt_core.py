@@ -379,7 +379,9 @@ class PoPTCore(object):
             self._mqtt = MqttService(POPT_CFG.get_mqtt_cfg, self._security,
                                      call_getter=lambda: (POPT_CFG.get_stat_CFG_keys() or [''])[0],
                                      collect_fn=lambda: mqtt_collect(self, self._security, version=VER),
-                                     version=VER, data_dir=os.path.join(CFG_data_path, 'mqtt'))
+                                     version=VER, data_dir=os.path.join(CFG_data_path, 'mqtt'),
+                                     fire_fn=lambda kind, key: self._automation.engine.fire(kind, key),
+                                     notify_fn=lambda text: self.api.sysmsg_to_gui(text))
         except Exception as ex:
             logger.error(f"PH: MQTT Init: {ex}", exc_info=True)
         if self._mqtt is not None:

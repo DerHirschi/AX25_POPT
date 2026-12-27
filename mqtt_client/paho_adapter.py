@@ -20,6 +20,7 @@ RES_NET = 'net'             # DNS, TCP, timeout
 
 AUTH_CODES = frozenset((4, 5, 134, 135))
 CONNACK_TIMEOUT = 10.0
+INBOX_MAX = 64
 KEEPALIVE = 60
 
 
@@ -46,6 +47,8 @@ class PahoAdapter:
         self._client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=client_id, clean_session=True)
         self._client.on_connect = self._on_connect
         self._client.on_disconnect = self._on_disconnect
+        self._client.on_message = self._on_message
+        self._inbox = []
         self._connack = None
         self._up = False
         self._peer = ''
@@ -57,6 +60,23 @@ class PahoAdapter:
 
     def _on_disconnect(self, _client, _userdata, _flags, _reason_code, _properties=None):
         self._up = False
+
+    def _on_message(self, _client, _userdata, message):
+        if len(self._inbox) < INBOX_MAX:            # more in one loop turn: dropped (the gate counts floods)
+            self._inbox.append((str(getattr(message, 'topic', '') or ''), bytes(getattr(message, 'payload', b'') or b''),
+                                bool(getattr(message, 'retain', False))))
+
+    def subscribe(self, topic: str) -> bool:
+        """ QoS 0: the broker keeps no flood of stored commands for us """
+        try:
+            return _code(self._client.subscribe(topic, qos=0)[0]) == 0
+        except Exception:       # noqa: BLE001 - no subscription is no commands, the link stays
+            return False
+
+    def messages(self) -> list:
+        """ (topic, payload, retain) received since the last call """
+        out, self._inbox = self._inbox, []
+        return out
 
     def connect(self, host, port, tls, tls_ca, user, password, will_topic, clock=time.monotonic) -> tuple:
         client = self._client

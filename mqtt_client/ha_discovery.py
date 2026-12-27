@@ -9,8 +9,8 @@ PRIO 107 step 3 (DEV-Web/berichte/SKIZZE_MQTT_HA.md §3): Home Assistant MQTT di
 
 One device per PoPT (identifiers popt_<base call>). unique_id popt_<base>_<group>_<key> ([a-z0-9_]); config topic
 <discovery_prefix>/<component>/popt_<base>/<group>_<key>/config; state topic <prefix>/<group>/<key>; availability
-<prefix>/availability. Groups of this step: status, ports, sensors, alarms (stations, gpio_*, notify: later steps,
-never here). No IPv4/IPv6 address leaves this module, not in a name, an attribute or a state (SOLL 2): names and
+<prefix>/availability. Groups: status, ports, sensors, alarms; notify (step 4) only with mqtt_cfg.commands on;
+stations and gpio_* come with later steps, never here. No IPv4/IPv6 address leaves this module, not in a name, an attribute or a state (SOLL 2): names and
 text values are cleaned (no_address). Tk-free, standard library only.
 """
 import json
@@ -18,7 +18,7 @@ import re
 
 from cfg.mqtt_cfg import DEFAULT_DISCOVERY_PREFIX, base_call, effective_prefix
 
-GROUPS = ('status', 'ports', 'sensors', 'alarms')
+GROUPS = ('status', 'ports', 'sensors', 'alarms', 'notify')
 ALARMS = ('dx', 'conn', 'pms', 'aprs', 'sysop', 'fwd')      # automation/rules.ALARMS
 NAME_MAX = 40
 TEXT_MAX = 64
@@ -141,12 +141,18 @@ def _alarms(snap) -> list:
     return out
 
 
-_BUILDERS = {'status': _status, 'ports': _ports, 'sensors': _sensors, 'alarms': _alarms}
+def _notify(_snap) -> list:
+    """ HA notify entity: its text arrives on <prefix>/cmd/notify (mqtt_client/commands.py, 'MQTT:' mark) """
+    return [Entity('notify', 'sysop', 'notify', 'Sysop message', None, command_sub='cmd/notify')]
+
+
+_BUILDERS = {'status': _status, 'ports': _ports, 'sensors': _sensors, 'alarms': _alarms, 'notify': _notify}
 
 
 def enabled_groups(cfg: dict) -> list:
     groups = (cfg or {}).get('entities') or {}
-    return [g for g in GROUPS if groups.get(g) is True]
+    on = [g for g in GROUPS if groups.get(g) is True]
+    return [g for g in on if g != 'notify' or (cfg or {}).get('commands') is True]
 
 
 def entities(snap: dict, cfg: dict) -> list:
@@ -181,6 +187,10 @@ def configs(snap: dict, cfg: dict, call, version) -> dict:
                    'availability_topic': '{}/availability'.format(prefix),
                    'payload_available': 'online', 'payload_not_available': 'offline', 'device': dev}
         payload.update(ent.extra)
+        command_sub = payload.pop('command_sub', None)
+        if command_sub:
+            del payload['state_topic']
+            payload['command_topic'] = '{}/{}'.format(prefix, command_sub)
         out[config_topic(cfg, call, ent)] = json.dumps(payload, sort_keys=True, separators=(',', ':'),
                                                        ensure_ascii=False)
     return out

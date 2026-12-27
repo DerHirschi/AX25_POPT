@@ -40,8 +40,10 @@ AVAILABILITY = 'availability'
 
 class MqttLink:
     def __init__(self, cfg: dict, prefix: str, client_id: str, adapter_factory, clock, rand,
-                 on_event=None, on_state=None, on_sent=None):
-        """ cfg: normalized mqtt_cfg; on_event(kind, ip, detail); on_state(state, last_error); on_sent(ip, n) """
+                 on_event=None, on_state=None, on_sent=None, commands=None):
+        """ cfg: normalized mqtt_cfg; on_event(kind, ip, detail); on_state(state, last_error); on_sent(ip, n);
+            commands: a mqtt_client.commands.CommandGate (only with mqtt_cfg.commands on), else nothing is
+            subscribed """
         self._cfg = dict(cfg)
         self._prefix = prefix
         self._client_id = client_id
@@ -51,6 +53,7 @@ class MqttLink:
         self._on_event = on_event or (lambda *a: None)
         self._on_state = on_state or (lambda *a: None)
         self._on_sent = on_sent or (lambda *a: None)
+        self._commands = commands
         self._adapter = None
         self._queue = collections.deque()
         self._qlock = threading.Lock()
@@ -152,6 +155,8 @@ class MqttLink:
             self.connected_at = self._clock()
             self._set_state(STATE_CONNECTED, '')
             adapter.publish(self.topic(AVAILABILITY), 'online', qos=1, retain=True)
+            if self._commands is not None:
+                adapter.subscribe(self._commands.subscription())
             logger.info('MQTT: connected to %s', self.broker)
             return
         adapter.disconnect()
@@ -196,6 +201,10 @@ class MqttLink:
             self._set_state(STATE_WAITING, 'net')
             self._wait(delay)
             return IDLE_S
+        if self._commands is not None:
+            for topic, payload, retain in adapter.messages():
+                self._commands.handle(topic, payload, retain)
+            self._commands.flush()
         self._flush()
         return 0.0
 

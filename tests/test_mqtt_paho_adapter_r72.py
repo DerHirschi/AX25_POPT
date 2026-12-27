@@ -43,6 +43,20 @@ class TestPaho(unittest.TestCase):
             self.assertEqual((adapter._connack, adapter._up), (value, up))
         self.assertIn(134, A.AUTH_CODES)
 
+    def test_messages_and_subscribe_without_connection(self):
+        import paho.mqtt.client as mqtt
+        adapter = A.PahoAdapter('popt-test')
+        self.assertEqual(len(inspect.signature(adapter._on_message).parameters), 3)      # VERSION2 on_message
+        msg = mqtt.MQTTMessage(topic=b'popt/t/cmd/rule/x')
+        msg.payload, msg.retain = b'1', True
+        adapter._on_message(None, None, msg)
+        self.assertEqual(adapter.messages(), [('popt/t/cmd/rule/x', b'1', True)])
+        self.assertEqual(adapter.messages(), [])
+        for _ in range(A.INBOX_MAX + 5):
+            adapter._on_message(None, None, msg)
+        self.assertEqual(len(adapter.messages()), A.INBOX_MAX)
+        self.assertFalse(adapter.subscribe('popt/t/cmd/#'))          # not connected: False, never raises
+
     def test_closed_port_is_net_never_raises(self):
         adapter = A.PahoAdapter('popt-test')
         result = adapter.connect('127.0.0.1', CLOSED_PORT, False, '', 'md1abc', 'x', 'popt/t/availability')
