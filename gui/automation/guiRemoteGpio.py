@@ -175,6 +175,13 @@ class RemoteGpioWin(PoPTToplevel):
         self._pending_var = tk.StringVar(self)
         for var in (self._head_var, self._key_var, self._pending_var):      # right to left
             ttk.Label(status, textvariable=var).pack(side='right', padx=(12, 0))
+        # "Pending (n) / Discard": what the client collected and not sent yet (rows 'wanted'), only while n > 0
+        self._wanted_box = ttk.Frame(status)
+        self._wanted_var = tk.StringVar(self)
+        ttk.Label(self._wanted_box, textvariable=self._wanted_var).pack(side='left')
+        self._discard_btn = ttk.Button(self._wanted_box, text=self._getTabStr('rg_b_discard'), command=self._discard)
+        self._discard_btn.pack(side='left', padx=(4, 0))
+        self._wanted_shown = False
 
     def _build_detail(self, frm):
         box = ttk.LabelFrame(frm, text=self._getTabStr('rg_d_head'), width=DETAIL_W, height=CANVAS_H, padding=6)
@@ -387,6 +394,21 @@ class RemoteGpioWin(PoPTToplevel):
         self._head_var.set('  ·  '.join(head))
         pending = sum(1 for p in pins if isinstance(p, Mapping) and p.get('pending') == 'sent')
         self._pending_var.set(self._getTabStr('rg_st_pending').format(n=pending) if pending else '')
+        self._show_wanted(rows)
+
+    def _show_wanted(self, rows):
+        try:
+            wanted = int(rows.get('wanted') or 0) if isinstance(rows, Mapping) else 0
+        except (TypeError, ValueError):
+            wanted = 0
+        if self._remote:
+            wanted = 0
+        self._wanted_var.set(self._getTabStr('rg_st_wanted').format(n=wanted) if wanted else '')
+        if wanted and not self._wanted_shown:
+            self._wanted_box.pack(side='right', padx=(12, 0))
+        elif not wanted and self._wanted_shown:
+            self._wanted_box.pack_forget()
+        self._wanted_shown = bool(wanted)
 
     def _set_hint(self, hint, **fmt):
         for btn in self._hint_btns:
@@ -645,6 +667,23 @@ class RemoteGpioWin(PoPTToplevel):
         elif isinstance(result, Mapping) and result.get('ok') is False:
             self._set_status(self._getTabStr('rg_st_full'))
         self._read_rows()               # the pin shows ◷ now, not only at the next second
+        self._update()
+
+    def _discard(self):
+        """ drops the collected, unsent entries at the client (sends nothing on the air, so no question) """
+        self._send('discard', self._discard_done)
+
+    def _discard_done(self, ok, error, result=None):
+        if not ok:
+            self._set_status(self._getTabStr('rg_st_failed').format(why=error))
+        else:
+            dropped = result.get('dropped', 0) if isinstance(result, Mapping) else 0
+            self._set_status(self._getTabStr('rg_st_dropped').format(n=dropped))
+        self._read_rows()
+        rows = self._rows if isinstance(self._rows, Mapping) else {}
+        for pin in rows.get('pins') or ():          # a dropped pin has no target any more
+            if isinstance(pin, Mapping) and not pin.get('pending') and pin.get('bcm') in self._targets:
+                del self._targets[pin.get('bcm')]
         self._update()
 
     def confirm(self, pin, item, spec):

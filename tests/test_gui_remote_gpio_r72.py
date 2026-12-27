@@ -450,6 +450,42 @@ class TestWindowRealWay(WindowTest):
         self.assertEqual(self.look_of(11).sym, '▲')
         self.assertEqual(self.win._rows['pins'][10]['pending'], 'confirmed')
 
+    def test_pending_and_discard(self):
+        # sketch section 5: while a request is open the next change waits as "Ausstehend (n)", "Verwerfen" drops it
+        self.win._refresh()
+        self.pump()
+        self.win.confirm = lambda p, item, spec: True
+        self.assertFalse(self.win._wanted_box.winfo_manager())          # nothing collected: no button
+        self.win._click(11)
+        self.win._detail_op('on')                                       # BCM 17 on: goes out, the request is open
+        self.assertIsNotNone(self.f.hub.open)
+        self.win._click(15)
+        self.win._detail_op('off')                                      # BCM 22 off: collected, not sent
+        self.win._tick()
+        self.assertEqual(self.win._rows['wanted'], 1)
+        self.assertEqual(self.win._wanted_var.get(), tr('rg_st_wanted').format(n=1))
+        self.assertTrue(self.win._wanted_box.winfo_manager())
+        self.assertEqual(self.look_of(15).style, 'wait')
+        sent = len(self.f.hub.sent)
+        self.win._discard_btn.invoke()
+        self.assertEqual(self.f.ops()[-1], 'discard')
+        self.assertEqual(len(self.f.hub.sent), sent)                    # discarding sends nothing
+        self.assertEqual(self.win._status_var.get(), tr('rg_st_dropped').format(n=1))
+        self.assertEqual(self.win._rows['wanted'], 0)
+        self.assertFalse(self.win._wanted_box.winfo_manager())
+        self.assertNotIn(22, self.win._targets)
+        self.assertNotEqual(self.look_of(15).style, 'wait')
+        self.assertEqual(self.look_of(11).style, 'wait')                # the request already out stays
+        self.pump()
+        self.assertEqual([w[:2] for w in self.f.gpio.writes], [(17, 1)])  # only BCM 17 reached the Pi
+        self.assertEqual(self.look_of(11).sym, '▲')
+
+    def test_discard_without_client_says_why(self):
+        self.win._send('close')
+        self.win._discard()
+        self.assertTrue(self.win._status_var.get())                     # JobFailed of the facade, shown
+        self.assertFalse(self.win._wanted_box.winfo_manager())
+
     def test_cancelled_question_sends_nothing(self):
         self.win._refresh()
         self.pump()
@@ -562,6 +598,8 @@ class TestWindowRemoteGui(WindowTest):
         self.win._refresh()
         self.win._tick()
         self.assertEqual(self.f.calls, [])
+        self.win._show_wanted({'wanted': 2})
+        self.assertFalse(self.win._wanted_box.winfo_manager())          # nothing to discard from a remote GUI
 
 
 class TestWindowNoPeer(WindowTest):
@@ -591,6 +629,8 @@ class TestWindowFit(WindowTest):
                     win._refresh()
                     self.pump()
                     win._click(11)
+                    win._show_wanted({'wanted': 8})                     # the widest status line
+                    win._set_status(win._getTabStr('rg_st_dropped').format(n=8))
                     win.update_idletasks()
                     frm = win._frm
                     rows = {str(c): c.winfo_reqwidth() for c in frm.winfo_children() if c.winfo_manager()}
