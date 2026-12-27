@@ -24,7 +24,7 @@ class Ui:
 
     def patches(self, ok=True):
         return [mock.patch('gui.bbs_gui.bbs_async_snap._async_ok', lambda _o: ok),
-                mock.patch(UA + '.snapshot_version', lambda _o, _n: self.version),
+                mock.patch('gui.bbs_gui.bbs_async_snap.snapshot_version', lambda _o, _n: self.version),
                 mock.patch(UA + '.core_query_async', self.ask),
                 mock.patch(UA + '.core_query_cancel', lambda _o, t: self.cancelled.append(t)),
                 mock.patch(UA + '.held_snapshot', lambda _o, _n: self.held),

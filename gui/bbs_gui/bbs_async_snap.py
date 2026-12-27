@@ -15,6 +15,7 @@ the job id); without call_async the old way (core_call). Never for cfg.set, user
 ui_access.call_async_try).
 """
 from gui.guiMain import ui_access
+from gui.guiMain.ui_access import snapshot_version   # S3.4a: the version from the event stream
 
 COMPOSE_CFG_KEPT = '_bbs_compose_cfg_kept'  # the last bbs.compose_cfg on the main window: start value of the windows
 
@@ -39,7 +40,7 @@ class AsyncSnap:
             return self._value
         if not _async_ok(self._owner):
             return ui_access.snapshot(self._owner, self._name)
-        version = ui_access.snapshot_version(self._owner, self._name)
+        version = snapshot_version(self._owner, self._name)
         if not self._ticket and (self._version is None or not version or version != self._version):
             self._ask(version)
         if self._value is None:
