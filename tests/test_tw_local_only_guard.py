@@ -11,11 +11,14 @@ import unittest
 # N172: deliberately free from the net for R71 (KOORDINATION 27.12.)
 N172_FREE = frozenset({'routing', 'stat_cfgs', 'dx_mode_cfg', 'stat_compaction', 'stat_audit_export',
                        'db_maint_cfg'})
+# not a cfg area: only the name of a read property for glb_rights; cfg.set on it ends as an unknown area
+# (DEV-Rechte via KOORDINATION 27.12.) - proved by NotAnArea below
+NOT_AN_AREA = frozenset({'global_rights'})
 
 
 def covered():
     from core.ui_port import net_admin as na
-    out = set(N172_FREE)
+    out = set(N172_FREE) | NOT_AN_AREA
     for name in ('FILE_AREAS', 'NET_AREAS', 'RIGHTS_AREAS'):
         out |= set(getattr(na, name, ()))
     out |= set(getattr(na, 'DEVICE_RULES', {}))
@@ -44,7 +47,17 @@ class LocalOnlyGuard(unittest.TestCase):
     def test_free_list_is_local_only(self):
         """ a stale entry in N172_FREE would hide nothing but should go """
         from cfg.schema import LOCAL_ONLY_SECTIONS
-        self.assertEqual(sorted(N172_FREE - set(LOCAL_ONLY_SECTIONS)), [])
+        self.assertEqual(sorted((N172_FREE | NOT_AN_AREA) - set(LOCAL_ONLY_SECTIONS)), [])
+
+
+class NotAnArea(unittest.TestCase):
+    def test_cfg_set_global_rights_from_the_net_refused(self):
+        from types import SimpleNamespace
+        from core.ui_port import net_admin as na
+        from core.ui_port.commands import COMMANDS
+        why = na.refusal(COMMANDS['cfg.set'], 'net', 'admin', {'area': 'global_rights', 'value': {}},
+                         SimpleNamespace(account='MD5ADM'))
+        self.assertTrue(why, 'cfg.set global_rights from the net must be refused')
 
 
 if __name__ == '__main__':
