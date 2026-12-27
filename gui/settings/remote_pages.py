@@ -11,7 +11,8 @@ kind
     'locked'  over the net of no use: its writes need the core's computer (CORE_ONLY) or the switch 'remote system'
     'gui'     the page holds settings of the GUI computer itself (GUI areas, never sent to the core)
 modules   the source files (or packages) of the page below gui/settings, as the test scans them
-writes    every core command the page sends (tests/test_settings_remote_pages.py finds them in the modules)
+writes    every core command the page sends (tests/test_settings_remote_pages.py finds them in the modules and in
+          what they import below gui/settings and gui/prp; cfg.set / cfg.set_many count as areas)
 areas     every config area the page writes through cfg_tx (cfg.set), GUI areas left out
 local     the writes of the page a remote admin never gets: CORE_ONLY, or REMOTE_SYSTEM without the switch
 note      one line: what is limited over the net and where (German, for the report)
@@ -34,9 +35,14 @@ def _p(kind, modules, writes=(), areas=(), local=(), note=''):
 REMOTE_PAGES = {
     'general_settings': _p('core', ('guiGeneralSettings.py', 'general_model.py'),
                            {'core.autosave_reinit'}, {'unit_cfg', 'guestbook', 'log_cfg', 'shutdown_cfg'}),
-    'prp_settings': _p('core', ('guiPRPSettings.py',), {'prp.shell_set'}, {'prp_cfg'}, {'prp.shell_set'},
-                       note='PRP-Konsole (prp.shell_set) nur am Kernrechner; RUN_COMMAND weiter nur mit '
-                            'remote_system'),
+    'prp_settings': _p('core', ('guiPRPSettings.py',),
+                       {'prp.shell_set', 'prp.shell_check', 'prp.shell_brake_lift', 'prp.shell_key_new',
+                        'prp.shell_key_set', 'prp.shell_key_remove', 'prp.ui_key_set', 'prp.ui_key_remove'},
+                       {'prp_cfg'},
+                       {'prp.shell_set', 'prp.shell_check', 'prp.shell_brake_lift', 'prp.shell_key_new',
+                        'prp.shell_key_set', 'prp.shell_key_remove'},
+                       note='PRP-Konsole (prp.shell_*, Schlüssel und Bremse) nur am Kernrechner; RUN_COMMAND '
+                            'weiter nur mit remote_system; die Schlüssel von PRP über UI (prp.ui_key_*) auch fern'),
     'stat_settings': _p('core', ('guiStationSettings.py',), {'stat.delete', 'stat.texts_save'},
                         {'stat_cfgs', 'digi_cfg', 'pipe_cfgs'},
                         note='Pipes (pipe_cfgs) sind Programme: nur mit remote_system'),
@@ -51,15 +57,15 @@ REMOTE_PAGES = {
     'F-Text': _p('gui', ('guiFTextSettings.py',), note='GUI-Bereich gui_main_parm, auf dem GUI-Rechner'),
     'MCast': _p('core', ('guiMCastSettings.py',),
                 {'mcast.add_member', 'mcast.del_channel', 'mcast.del_member', 'mcast.move_member',
-                 'mcast.release_fixed'}, {'mcast_cfg', 'port_cfgs'},
+                 'mcast.release_fixed', 'mcast.reload'}, {'mcast_cfg', 'port_cfgs'},
                 note='AXIP-Adressen sind Netz-Endpunkte: Notice und Step-up nach Schalter'),
     'RX-Echo': _p('core', ('guiRxEchoSettings.py',), {'settings.rx_echo_apply'}, {'rx_echo_cfg'}),
     'dx_mode_settings': _p('core', ('guiDxModeSettings.py',), (), {'dx_mode_cfg'}),
     'converse_settings': _p('core', ('guiConverseSettings.py',), {'converse.reload'}, {'converse'}),
     'cfg_monc_tab': _p('gui', ('guiMonColorSettings.py',), note='GUI-Bereich gui_main_parm, auf dem GUI-Rechner'),
-    'web_settings': _p('core', ('guiWebSettings.py',), (), {'web'},
+    'web_settings': _p('core', ('guiWebSettings.py',), {'web.apply'}, {'web'},
                        note='TLS-Dateien nur mit remote_system; der Teil gui wie auf der Seite Fern-GUI'),
-    'remote_gui_settings': _p('core', ('guiRemoteGuiSettings.py',), (), {'web'},
+    'remote_gui_settings': _p('core', ('guiRemoteGuiSettings.py',), {'web.apply'}, {'web'},
                               note='web.gui: weiter öffnen nur am Kernrechner, fern nur schließen und enger '
                                    'machen'),
     'notify_settings': _p('core', ('guiNotifySettings.py',), {'notify.test'}, {'notify'},

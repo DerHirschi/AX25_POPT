@@ -3,6 +3,11 @@ PRIO 98 #6 (list check #9, R72): gui/settings/remote_pages.REMOTE_PAGES names ev
 what a remote admin gets there. The test needs every page in the list and no page left over (the keys of
 SettingsMain._win_tab, read from the source, no Tk), every core command and config area a page writes, and the
 kind and the 'local' writes as the core's net_admin tables say them.
+DEV-GUI (review of the draft): the commands are looked for in the page's modules AND every module they import below
+gui/settings and gui/prp (the PRP page writes its keys through gui/prp/ui_key_proxy.py and its console through
+prp_shell_section.py, MCast reloads through mcast_link.py, the web pages apply through web_apply.py) - as string
+constants, docstrings left out (core_link.py names commands there as examples). cfg.set / cfg.set_many of
+cfg_write.py are the way of every area, so they count as areas, not as writes.
 """
 import ast
 import importlib
@@ -20,7 +25,9 @@ from gui.settings.remote_pages import KINDS, REMOTE_PAGES
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SETTINGS = os.path.join(ROOT, 'gui', 'settings')
 MAIN = os.path.join(SETTINGS, 'guiSettingsMain.py')
-_NAME = re.compile(r"""['"]([a-z_0-9]+\.[a-z_0-9]+)['"]""")
+_NAME = re.compile(r'[a-z_0-9]+\.[a-z_0-9]+')
+HELPER_ROOTS = ('gui/settings/', 'gui/prp/')         # the modules a page's own modules import that count as the page
+GENERIC = frozenset({'cfg.set', 'cfg.set_many'})     # cfg_write.py: the way of every area (Page.areas)
 _SETTER = re.compile(r'\.(set_[A-Za-z_0-9]+)\(')
 
 
@@ -57,27 +64,75 @@ def page_keys() -> set:
     return keys
 
 
-def _source(page) -> str:
-    text = []
+def _own_files(page) -> list:
+    files = []
     for name in page.modules:
         path = os.path.join(SETTINGS, name)
-        files = [os.path.join(r, f) for r, _d, fs in os.walk(path) for f in fs if f.endswith('.py')] \
+        files += sorted(os.path.join(r, f) for r, _d, fs in os.walk(path) for f in fs if f.endswith('.py')) \
             if os.path.isdir(path) else [path]
-        for file in sorted(files):
-            text.append(_read(file))
-    return '\n'.join(text)
+    return [os.path.normpath(f) for f in files]
+
+
+def _module_file(name):
+    path = os.path.join(ROOT, *name.split('.'))
+    for cand in (path + '.py', os.path.join(path, '__init__.py')):
+        if os.path.exists(cand):
+            return os.path.normpath(cand)
+    return None
+
+
+def _gui_imports(path) -> set:
+    out = set()
+    for node in ast.walk(ast.parse(_read(path))):
+        if isinstance(node, ast.ImportFrom) and node.module and node.module.startswith('gui'):
+            for alias in node.names:
+                found = _module_file(f'{node.module}.{alias.name}') or _module_file(node.module)
+                if found:
+                    out.add(found)
+        elif isinstance(node, ast.Import):
+            out.update(f for f in (_module_file(a.name) for a in node.names if a.name.startswith('gui.')) if f)
+    return out
+
+
+def page_files(page) -> list:
+    """ the page's own modules and, transitively, what they import below HELPER_ROOTS """
+    roots = tuple(os.path.normpath(os.path.join(ROOT, r)) + os.sep for r in HELPER_ROOTS)
+    seen = _own_files(page)
+    todo = list(seen)
+    while todo:
+        for found in sorted(_gui_imports(todo.pop())):
+            if found not in seen and found.startswith(roots):
+                seen.append(found)
+                todo.append(found)
+    return seen
+
+
+def _strings(path) -> list:
+    """ the string constants of a module, docstrings left out """
+    tree = ast.parse(_read(path))
+    docs = set()
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)) and node.body \
+                and isinstance(node.body[0], ast.Expr) and isinstance(node.body[0].value, ast.Constant):
+            docs.add(id(node.body[0].value))
+    return [n.value for n in ast.walk(tree) if isinstance(n, ast.Constant) and isinstance(n.value, str)
+            and id(n) not in docs]
+
+
+def _source(page) -> str:
+    return '\n'.join(_read(f) for f in _own_files(page))
 
 
 def scanned(page) -> tuple:
-    """ (core commands, config areas) the page's modules name - areas through the cfg_tx setters """
-    text = _source(page)
-    commands = {n for n in _NAME.findall(text) if n in COMMANDS}
+    """ (core commands, config areas) the page's modules and their helpers name - areas through the cfg_tx
+        setters of the page's own modules """
+    commands = {s for f in page_files(page) for s in _strings(f) if _NAME.fullmatch(s) and s in COMMANDS}
     areas = set()
-    for setter in _SETTER.findall(text):
+    for setter in _SETTER.findall(_source(page)):
         known = WRITER_AREAS.get(setter)
         if isinstance(known, tuple):
             areas.update(a for a in known if a not in GUI_AREAS)
-    return commands, areas
+    return commands - GENERIC, areas
 
 
 class RemotePagesTest(unittest.TestCase):
@@ -99,6 +154,8 @@ class RemotePagesTest(unittest.TestCase):
                 for name in page.modules:
                     self.assertTrue(os.path.exists(os.path.join(SETTINGS, name)), name)
                 self.assertLessEqual(page.local, page.writes)
+                # an area module that did not load leaves its commands out of COMMANDS: said here, not hidden
+                self.assertEqual(sorted(w for w in page.writes if w not in COMMANDS), [])
 
     def test_writes_and_areas_as_the_source_says(self):
         for key, page in REMOTE_PAGES.items():
