@@ -11,7 +11,8 @@ settings page GPIO (gui/settings/guiGPIO_Settings.py). Logic and checks: the Tk-
   reasons already known refuse a tick.
 - 'unknown' (pin state not readable) can be confirmed at the core's computer: "Release anyway ..." with a clear
   warning, stronger for the usual bus pins (remote_gpio.USUAL_BUS_PINS); saved as taken_despite 'unknown'
-  (remote_gpio.confirm_unknown). taken_despite is otherwise kept exactly as stored.
+  (remote_gpio.confirm_unknown). R74 L3: taken back with remote_set off on saving, or with "Take confirmation
+  back" (remote_gpio.withdraw_unknown), both only there. taken_despite is otherwise kept exactly as stored.
 - From the remote GUI only closing (core rule net_admin.gpio_local_only_hits): what is off stays greyed, limits may
   only go down; the one-line reason says so.
 - Sensors (R72 list check #6/D3): one sensor at a time in the last row of the pin grid - the chooser, "read
@@ -49,6 +50,7 @@ class RemoteGpioFrame(ttk.LabelFrame):
         self._remote = self._is_remote()
         self._forms = {}                    # entry name -> form (the pins the user looked at)
         self._confirmed = set()             # entry names released despite 'unknown' in this window
+        self._withdrawn = set()             # R74 L3: entry names whose stored 'unknown' goes on saving
         self._live = {}                     # BCM -> answer of gpio.pin_live or model.LIVE_PENDING
         self._dw_report = None
         self._current = ''
@@ -128,6 +130,8 @@ class RemoteGpioFrame(ttk.LabelFrame):
         self._status.grid(row=0, column=0, sticky='w')
         self._confirm_btn = ttk.Button(bottom, text=get('rg_s_confirm'), command=self._confirm_unknown)
         self._confirm_btn.grid(row=0, column=1, sticky='e', padx=(8, 0))
+        self._withdraw_btn = ttk.Button(bottom, text=get('rg_s_withdraw'), command=self._withdraw_unknown)
+        self._withdraw_btn.grid(row=0, column=2, sticky='e', padx=(8, 0))
         self._errors = ttk.Label(self, text='', wraplength=STATUS_WRAP, justify='left')
         self._errors.grid(row=5, column=0, sticky='w')
         self._tab.set_error_label(self._errors)
@@ -283,9 +287,12 @@ class RemoteGpioFrame(ttk.LabelFrame):
         return dict(conf) if hasattr(conf, 'get') else {}
 
     def _conf(self, name) -> dict:
-        """ the entry as it would be saved: with the confirmation of this window """
-        from poptGPIO.remote_gpio import confirm_unknown
+        """ the entry as it would be saved: with the confirmation of this window, or without the stored one
+            (R74 L3) """
+        from poptGPIO.remote_gpio import confirm_unknown, withdraw_unknown
         conf = self._stored(name)
+        if name in self._withdrawn:
+            return withdraw_unknown(conf)
         return confirm_unknown(conf) if name in self._confirmed else conf
 
     def _read_form(self) -> dict:
@@ -443,6 +450,7 @@ class RemoteGpioFrame(ttk.LabelFrame):
         if not self._pins or not self._current:
             self._status.configure(text='')
             self._confirm_btn.grid_remove()
+            self._withdraw_btn.grid_remove()
             return
         pending, why, mqtt = self._problems()
         lines = []
@@ -454,6 +462,8 @@ class RemoteGpioFrame(ttk.LabelFrame):
             lines.append(self._get('rg_s_why_mqtt').format(model.why_text(mqtt, self._get)))
         if self._current in self._confirmed:
             lines.append(self._get('rg_s_confirmed'))
+        if self._current in self._withdrawn:
+            lines.append(self._get('rg_s_withdrawn'))
         if pending:
             lines.append(self._get('rg_s_wait'))
         self._status.configure(text='  '.join(lines),
@@ -462,6 +472,26 @@ class RemoteGpioFrame(ttk.LabelFrame):
             self._confirm_btn.grid()
         else:
             self._confirm_btn.grid_remove()
+        self._show_withdraw()
+
+    def _show_withdraw(self):
+        """ R74 L3: the button only at the core's computer and only while 'unknown' is stored for the pin """
+        name = self._current
+        if name and not self._remote and model.taken_unknown(self._stored(name)) and name not in self._withdrawn:
+            self._withdraw_btn.grid()
+        else:
+            self._withdraw_btn.grid_remove()
+
+    def _withdraw_unknown(self):
+        """ R74 L3 (b): the stored "release anyway" goes on saving (remote_gpio.withdraw_unknown); switching from
+            remote goes off with it - without the confirmation the pin is not released """
+        name = self._current
+        if self._remote or not name or not model.taken_unknown(self._stored(name)):
+            return
+        self._confirmed.discard(name)
+        self._withdrawn.add(name)
+        self._vars['remote_set'].set(False)
+        self._show_status()
 
     def _confirm_unknown(self):
         """ the sysop releases the pin although its state cannot be read (only here, at the core's computer) """
@@ -475,6 +505,7 @@ class RemoteGpioFrame(ttk.LabelFrame):
         if not self._ask(text, icon='warning'):
             return
         self._confirmed.add(name)
+        self._withdrawn.discard(name)
         self._show_status()
 
     def _enable_clicked(self):
@@ -512,7 +543,7 @@ class RemoteGpioFrame(ttk.LabelFrame):
     def has_changes(self) -> bool:
         if bool(self._enable_var.get()) != (self._prp_cfg.get('ui_gpio_enabled') is True):
             return True
-        if self._confirmed or self._sensors_new(self._gpio_cfg) is not None:
+        if self._confirmed or self._withdrawn or self._sensors_new(self._gpio_cfg) is not None:
             return True
         for name, form in self._all_forms().items():
             values, _errors = model.check(form, self._bcm(name), self._stored(name), self._remote)
@@ -532,6 +563,13 @@ class RemoteGpioFrame(ttk.LabelFrame):
                 continue
             before = model.form_of(old)
             conf = self._conf(name)
+            if not self._remote and not values['remote_set'] and model.taken_unknown(conf) \
+                    and name not in self._confirmed:
+                # R74 L3 (a): remote switching off - a stored confirmation goes with it, next time it is asked
+                # again; one given in this window (the sysop just said so) stays
+                from poptGPIO.remote_gpio import withdraw_unknown
+                conf = withdraw_unknown(conf)
+            taken_changed = conf.get('taken_despite') != (old.get('taken_despite') if hasattr(old, 'get') else None)
             if (values['remote_set'] and not before['remote_set']) or \
                     (values['mqtt_switch'] and not before['mqtt_switch']) or name in self._confirmed:
                 gpio_cfg = dict(stored_gpio)
@@ -548,8 +586,8 @@ class RemoteGpioFrame(ttk.LabelFrame):
                     errors.append(('remote_set', 'rg_s_err_why', (bcm, model.why_text(
                         sorted(set(block), key=block.index), self._get))))
                     continue
-            if model.changed(old, values) or name in self._confirmed:
-                new[name] = model.merged(conf if name in self._confirmed else old, values)
+            if model.changed(old, values) or taken_changed:
+                new[name] = model.merged(conf if taken_changed else old, values)
         return new, errors
 
     def save(self) -> bool:
@@ -596,6 +634,7 @@ class RemoteGpioFrame(ttk.LabelFrame):
         self._prp_cfg = dict(prp_cfg)
         self._forms.clear()
         self._confirmed.clear()
+        self._withdrawn.clear()
         for row in self._sens_rows:                 # the saved releases are the rows' state now
             if row['name'] in self._sens_forms:
                 row['released'], row['pin'] = self._sens_forms[row['name']]
