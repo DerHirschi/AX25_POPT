@@ -212,6 +212,10 @@ _DE_EN = {
         '10 bis 128 Zeichen, für admin mindestens 12, keine Steuerzeichen, kein Leerzeichen am Anfang oder Ende. Ein eigenes Passwort, nicht das von Telnet, PRP, SYS-Login oder BBS-Web. Es darf das Rufzeichen nicht enthalten.',
         '10 to 128 characters, for admin at least 12, no control characters, no space at the start or end. An own password, not the one of telnet, PRP, SYS login or BBS web. It must not contain the call.',
     ),
+    'userdb_entry_not_saved': (
+        'User-DB: Die Änderungen an {} wurden nicht gespeichert ({}). Der Eintrag zeigt jetzt den gespeicherten Stand.',
+        'User DB: the changes to {} were not saved ({}). The entry now shows what is stored.',
+    ),
     'sysweb_pw_saved': (
         'System-Web: neues Passwort für {} gespeichert.',
         'System web: new password for {} saved.',
@@ -921,6 +925,17 @@ _TR_RIGHTS = {
         'От 10 до 128 символов, для admin не меньше 12, без управляющих символов, без пробела в начале или в конце. Свой пароль, не от telnet, PRP, SYS-входа или BBS-веба. Пароль не должен содержать позывной.',
         'Від 10 до 128 символів, для admin щонайменше 12, без керувальних символів, без пробілу на початку чи в кінці. Власний пароль, не від telnet, PRP, SYS-входу чи BBS-вебу. Пароль не повинен містити позивний.',
         'De 10 a 128 caracteres, para admin al menos 12, sin caracteres de control, sin espacio al inicio ni al final. Una contraseña propia, no la de telnet, PRP, login SYS o web BBS. La contraseña no debe contener el indicativo.',
+    ),
+    'userdb_entry_not_saved': (
+        'User-DB: de wijzigingen aan {} zijn niet opgeslagen ({}). Het item toont nu de opgeslagen stand.',
+        'User-DB : les modifications de {} n’ont pas été enregistrées ({}). L’entrée montre maintenant ce qui est enregistré.',
+        'User-DB: změny u {} nebyly uloženy ({}). Záznam nyní ukazuje uložený stav.',
+        'User-DB: zmiany w {} nie zostały zapisane ({}). Wpis pokazuje teraz zapisany stan.',
+        'User-DB: as alterações de {} não foram guardadas ({}). A entrada mostra agora o que está guardado.',
+        'User-DB: le modifiche a {} non sono state salvate ({}). La voce ora mostra lo stato salvato.',
+        'User-DB: изменения для {} не сохранены ({}). Запись теперь показывает сохранённое состояние.',
+        'User-DB: зміни для {} не збережено ({}). Запис тепер показує збережений стан.',
+        'User-DB: los cambios de {} no se guardaron ({}). La entrada muestra ahora lo guardado.',
     ),
     'sysweb_pw_saved': (
         'Systeem-web: nieuw wachtwoord voor {} opgeslagen.',

@@ -1068,8 +1068,8 @@ class StationSettingsWin(ttk.Frame):
                 # the core deletes config, digi and pipe entries and the user data (stat.delete, saves at once)
                 job = core_link.call_then(self, 'stat.delete', lambda ok, error: self._station_deleted(tab, ok, error),
                                           call=call)
-                if not job:
-                    logger.error(f"Station settings: {call} not deleted, no connection to the core")
+                if not job:     # refused at once (from afar: a rule of the core) or no core - said like a refusal
+                    self._station_deleted(tab, False, 'refused by the core or no connection')
         else:
             messagebox.showinfo(self._getTabStr('aborted'), self._getTabStr('lob3'), parent=self)
 
@@ -1077,6 +1077,12 @@ class StationSettingsWin(ttk.Frame):
         """ the core answered stat.delete (or the tab was never saved): the tab goes """
         if not ok:
             logger.error(f"Station settings: station not deleted: {error}")
+            try:            # R71 #6: the user sees it, not only the log
+                messagebox.showwarning(self._getTabStr('del_station_warning_1'),
+                                       self._getTabStr('cfg_settings_refused').format(f'stat.delete: {error}'),
+                                       parent=self)
+            except tk.TclError:
+                pass        # settings window closed meanwhile: the log line stays
             return
         try:
             if tab in self._tab_list:

@@ -1014,6 +1014,12 @@ class UserDB(tk.Toplevel):
         def fields_sent(ok, error):
             if not ok and error == 'userdb_bbs_pw_short' and not self._quit:
                 WarningMsg(self._getTabStr('userdb_bbs_pw'), self._getTabStr('userdb_bbs_pw_short'))
+            elif not ok and not self._quit:     # R71 #6: never a silent loss (own account or last admin from afar)
+                call = getattr(self.current_ent, 'call_str', '') or ''
+                WarningMsg(self._getTabStr('user_db'),
+                           self._getTabStr('userdb_entry_not_saved').format(call, str(error or '')[:160]))
+                if call:
+                    self._reload_entry(call)
             if done is not None:
                 done(ok, error)
         return fields_sent

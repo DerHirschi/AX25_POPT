@@ -20,6 +20,7 @@ from gui.guiMain import ui_access
 from gui.guiMain.ui_access import core_call, core_call_then, core_query
 from UserDB.userdb_fields import SYMBOLS_MAX
 
+NOT_SENT = 'refused by the core'     # flush: the command was refused at once (the reason is in the log)
 PW_KEPT = '\x00kept'        # 'a password is stored' - never sent, never shown
 _PW_FIELDS = ('sys_pw', 'bbs_pw')
 KEPT = ('userdb.own_position', 'userdb.state', 'userdb.calls', 'userdb.map_points')
@@ -181,8 +182,18 @@ class UserDbAccess:
             if done is not None:
                 done(True, '')
             return 0
+        shown = {name: copy.deepcopy(entry._shown.get(name)) for name in fields}
         entry.sent(fields)
-        return self._send('userdb.entry_set', done, call=entry.call_str, fields=fields)
+
+        def after(ok, error=''):
+            if not ok:          # R71 #6: not stored - the fields count as changed again (sent again next time)
+                entry._shown.update(shown)
+            if done is not None:
+                done(ok, error)
+        job = self._send('userdb.entry_set', after, call=entry.call_str, fields=fields)
+        if not job:             # refused at once (core_only, no connection): done was not called - say it now
+            after(False, NOT_SENT)
+        return job
 
     def call(self, name: str, done=None, /, **args) -> int:
         """ a userdb.<name> command; done(ok, error) in the Tk thread when it ran """

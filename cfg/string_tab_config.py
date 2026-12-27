@@ -498,6 +498,10 @@ _DE_EN_GENERAL = {
     'cfg_err_color': ('{}: die Farbe ist ungültig.', '{}: the colour is not valid.'),
     'cfg_settings_not_saved': ('Einstellungen: Im Bereich „{}“ sind Eingaben ungültig, er wurde nicht gespeichert.',
                                'Settings: the section "{}" has invalid input and was not saved.'),
+    'cfg_settings_refused': ('Nicht gespeichert – der Kern hat abgelehnt:\n\n{}\n\nDie Felder zeigen noch die neuen Werte; '
+                             'öffnen Sie die Einstellungen neu, um den gespeicherten Stand zu sehen.',
+                             'Not saved - the core refused:\n\n{}\n\nThe fields still show the new values; open the '
+                             'settings again to see what is stored.'),
     'cfg_discard_changes': ('Es gibt ungespeicherte Änderungen. Verwerfen und schließen?',
                             'There are unsaved changes. Discard them and close?'),
     'cfg_settings_no_core': ('Einstellungen: „{}“ nicht gespeichert – dieses Fenster hat keinen Weg zum Kern.',
@@ -880,6 +884,24 @@ _TR_GENERAL = {
                        'перевірте їх і збережіть знову.',
                        'No guardado: mientras tanto se cambió en otro lugar. Los valores actuales están ahora en '
                        'los campos - revíselos y guarde de nuevo.'),
+    'cfg_settings_refused': ('Niet opgeslagen - de kern heeft geweigerd:\n\n{}\n\nDe velden tonen nog de nieuwe '
+                             'waarden; open de instellingen opnieuw om de opgeslagen stand te zien.',
+                             'Non enregistré – le cœur a refusé :\n\n{}\n\nLes champs montrent encore les nouvelles '
+                             'valeurs ; rouvrez les paramètres pour voir ce qui est enregistré.',
+                             'Neuloženo – jádro odmítlo:\n\n{}\n\nPole stále ukazují nové hodnoty; otevřete '
+                             'nastavení znovu, abyste viděli uložený stav.',
+                             'Nie zapisano – rdzeń odmówił:\n\n{}\n\nPola pokazują jeszcze nowe wartości; otwórz '
+                             'ustawienia ponownie, aby zobaczyć zapisany stan.',
+                             'Não guardado – o núcleo recusou:\n\n{}\n\nOs campos ainda mostram os novos valores; '
+                             'abra as definições de novo para ver o que está guardado.',
+                             'Non salvato – il core ha rifiutato:\n\n{}\n\nI campi mostrano ancora i nuovi valori; '
+                             'riapri le impostazioni per vedere ciò che è salvato.',
+                             'Не сохранено – ядро отказало:\n\n{}\n\nПоля ещё показывают новые значения; откройте '
+                             'настройки снова, чтобы увидеть сохранённое.',
+                             'Не збережено – ядро відмовило:\n\n{}\n\nПоля ще показують нові значення; відкрийте '
+                             'налаштування знову, щоб побачити збережене.',
+                             'No guardado: el núcleo lo rechazó:\n\n{}\n\nLos campos aún muestran los valores nuevos; '
+                             'abra de nuevo los ajustes para ver lo guardado.'),
     'cfg_discard_changes': ('Er zijn niet-opgeslagen wijzigingen. Verwerpen en sluiten?',
                             'Il y a des modifications non enregistrées. Les abandonner et fermer ?',
                             'Existují neuložené změny. Zahodit a zavřít?',

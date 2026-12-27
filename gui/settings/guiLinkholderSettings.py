@@ -3,7 +3,7 @@ Link holder of the current channel (main window menu). R56: read from the core's
 with chan.linkholder over the main window's client - no live connection object (gui/settings/core_link.py).
 """
 import tkinter as tk
-from tkinter import ttk
+from tkinter import ttk, messagebox
 
 from cfg.bundled import bundled
 from cfg.constant import COLOR_MAP
@@ -131,8 +131,13 @@ class LinkHolderSettings(tk.Toplevel):
                 minutes = 0                 # not a number: the interval stays as it is
             text = self.text.get('1.0', tk.END)[:-1]
             # the core sets it on the connection ('\n' -> '\r'); on: the first text goes out in its next round
-            core_link.call(self.root_win, 'chan.linkholder', ch_id=self._ch_id, on=on,
-                           interval_min=max(0, minutes), text=text or None)
+            job = core_link.call(self.root_win, 'chan.linkholder', ch_id=self._ch_id, on=on,
+                                 interval_min=max(0, minutes), text=text or None)
+            if not job:         # R71 #6: refused (an operator from afar) or no core - the switch stays as it was
+                messagebox.showwarning(self._getTabStr('linkholder'),
+                                       self._getTabStr('cfg_settings_refused').format('chan.linkholder'),
+                                       parent=self)
+                return
             self.root_win.link_holder_var.set(on)
         self.destroy_win()
 
