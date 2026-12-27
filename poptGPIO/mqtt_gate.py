@@ -137,29 +137,34 @@ def set(core, pin, on):     # noqa: A001 - the name DEV-Web builds against (WEB>
     if gate is None:
         return False, 'no_worker'
     try:
-        conf, why = gate.way_check(pin)
-        if conf is None:
-            return False, 'not_set_up'
-        mq = mqtt_pin_cfg(conf)
-        rest = conf.get('value', False)
-        allowed = mq['mqtt_switch'] and mq['mqtt_max_s'] and not conf.get('pin_dir_in')
-        if not on and (not allowed or why):
-            if rest is None or not gate.way_running(pin, WAY):
-                return False, 'not_allowed'             # OFF on a pin not ours: never a write
-            return _write(gate, pin, int(bool(rest)), None)     # our time runs: REST, as at its end
-        if not allowed:
-            return False, 'not_allowed'
-        if why:
-            log_throttled(logger, logging.WARNING, ('mqtt_gate_conflict', pin),
-                          LOG_TAG + f"pin {pin}: refused, held by {', '.join(why)}")
-            return False, _reason(why)
-        rest = int(bool(rest))
-        if not on:
-            return _write(gate, pin, rest, None)
-        return _write(gate, pin, 1 - rest, float(mq['mqtt_max_s']))
+        with gate.way_lock():           # check and write in one lock (SECURITY>DIREWOLF-18 KANN 1)
+            return _switch(gate, pin, on)
     except Exception as ex:         # never into the MQTT side
         logger.error(LOG_TAG + f"pin {pin}: not switched ({type(ex).__name__}: {ex})")
         return False, 'hw_error'
+
+
+def _switch(gate, pin, on):
+    conf, why = gate.way_check(pin)
+    if conf is None:
+        return False, 'not_set_up'
+    mq = mqtt_pin_cfg(conf)
+    rest = conf.get('value', False)
+    allowed = mq['mqtt_switch'] and mq['mqtt_max_s'] and not conf.get('pin_dir_in')
+    if not on and (not allowed or why):
+        if rest is None or not gate.way_running(pin, WAY):
+            return False, 'not_allowed'             # OFF on a pin not ours: never a write
+        return _write(gate, pin, int(bool(rest)), None)     # our time runs: REST, as at its end
+    if not allowed:
+        return False, 'not_allowed'
+    if why:
+        log_throttled(logger, logging.WARNING, ('mqtt_gate_conflict', pin),
+                      LOG_TAG + f"pin {pin}: refused, held by {', '.join(why)}")
+        return False, _reason(why)
+    rest = int(bool(rest))
+    if not on:
+        return _write(gate, pin, rest, None)
+    return _write(gate, pin, 1 - rest, float(mq['mqtt_max_s']))
 
 
 __all__ = ['pins', 'set', 'mqtt_pin_cfg', 'MQTT_PIN_DEFAULTS', 'REASONS']

@@ -135,6 +135,25 @@ class MqttGate(unittest.TestCase):
         self.conf['pin_17']['mqtt_switch'] = False
         self.assertEqual(mg.set('core', 17, False), (False, 'not_allowed'))
 
+    def test_no_rest_never_written(self):
+        """ SECURITY>DIREWOLF-18 KANN 2: a released pin without a rest value (value None) is never switched """
+        self.conf['pin_17']['value'] = None
+        self.gpio.reinit_gpio()
+        self.gpio.gpio_tasker()
+        self.be.calls.clear()
+        self.assertEqual(mg.set('core', 17, True), (False, 'conflict'))
+        self.assertEqual(mg.set('core', 17, False), (False, 'not_allowed'))
+        self.assertFalse([c for c in self.be.calls if c[0] == 'write' and c[1] == 17])
+        self.assertIn('no_rest', [d['why'] for d in mg.pins('core') if d['pin'] == 17][0])
+
+    def test_one_lock(self):
+        """ KANN 1: check and write under the same lock """
+        seen = []
+        real = self.rg.way_write
+        self.rg.way_write = lambda *a: seen.append(self.rg.way_lock()._is_owned()) or real(*a)
+        self.assertEqual(mg.set('core', 17, True), (True, 'ok'))
+        self.assertEqual(seen, [True])
+
     def test_rest_high(self):
         """ ON = away from the rest value, OFF = the rest value """
         self.conf['pin_17']['value'] = True

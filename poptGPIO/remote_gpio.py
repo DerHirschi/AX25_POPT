@@ -476,6 +476,11 @@ class RemoteGpio:
         return P.R_DONE, level
 
     # ------------------------------------------------------------------ other ways (PRIO 107: MQTT)
+    def way_lock(self):
+        """ the lock of this side (reentrant): another way holds it around way_check and way_write, so the
+            check and the write see the same state (SECURITY>DIREWOLF-18 KANN 1) """
+        return self._lock
+
     def way_check(self, pin: int):
         """ for another way with its own release flag (poptGPIO.mqtt_gate): -> (pin_conf or None, [why]) with
             the same checks as remote_set - remote_conflicts with live state, 1-Wire, taken_despite, plus
