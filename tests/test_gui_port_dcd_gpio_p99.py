@@ -68,8 +68,13 @@ class TestPinCheck(unittest.TestCase):
         other = dict(_u4.port_cfg('KISSTCP'), parm_dcd_source='gpio', parm_dcd_gpio_pin=PIN)
         self.assertEqual(self.errors(ports={1: _u4.port_cfg('KISSTCP'), 2: other}),
                          [('dcd_pin', 't2e_err_dcd_pin', (str(PIN), 't2e_dcd_why_port'))])
-        self.assertEqual(self.errors(gpio=gpio_cfg(PIN)),
-                         [('dcd_pin', 't2e_err_dcd_pin', (str(PIN), 't2e_dcd_why_gpio'))])
+        got = self.errors(gpio=gpio_cfg(PIN))                           # since 0e30d1dfb with its functions
+        self.assertEqual(got[0][:2], ('dcd_pin', 't2e_err_dcd_pin'))
+        self.assertEqual(got[0][2][0], str(PIN))
+        self.assertTrue(got[0][2][1].startswith('t2e_dcd_why_gpio'), got)
+        self.assertEqual(pm._dcd_why("popt_gpio: rule 'Door'", lambda k: k), "t2e_dcd_why_gpio (rule 'Door')")
+        self.assertEqual(pm._dcd_why('chip', lambda k: k), 't2e_dcd_why_chip')
+        self.assertEqual(pm._dcd_why('new_reason', lambda k: k), 'new_reason')    # unknown: as it comes
         ext = [{'name': 'dw1', 'profile': 'direwolf', 'gen': {'ptt_type': 'gpio', 'ptt_gpio': PIN}}]
         self.assertEqual(self.errors(ext=ext), [('dcd_pin', 't2e_err_dcd_pin', (str(PIN), 't2e_dcd_why_dw'))])
         self.assertEqual(self.errors(pin=2)[0][1:], ('t2e_err_dcd_pin', ('2', 't2e_dcd_why_bus')))   # I2C SDA

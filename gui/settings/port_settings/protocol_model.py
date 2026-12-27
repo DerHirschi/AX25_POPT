@@ -228,7 +228,18 @@ def dw_pins_of(ext_cfgs) -> set:
     return pins
 
 
-DCD_WHY = {'bus': 't2e_dcd_why_bus', 'dire_wolf': 't2e_dcd_why_dw', 'popt_gpio': 't2e_dcd_why_gpio'}
+DCD_WHY = {'bus': 't2e_dcd_why_bus', 'dire_wolf': 't2e_dcd_why_dw', 'popt_gpio': 't2e_dcd_why_gpio',
+           'chip': 't2e_dcd_why_chip'}
+
+
+def _dcd_why(why: str, get) -> str:
+    """ one reason of dcd_pin_problems as text: 'port <n>', 'popt_gpio: <its functions>' (0e30d1dfb), a known word,
+        else as it comes """
+    if why.startswith('port '):
+        return get('t2e_dcd_why_port').format(why.split(' ', 1)[1])
+    word, _sep, owners = why.partition(': ')
+    text = get(DCD_WHY[word]) if word in DCD_WHY else why
+    return f'{text} ({owners})' if owners and word in DCD_WHY else text
 
 
 def dcd_pin_errors(port_id, form: dict, cfg: dict, port_cfgs=None, gpio_cfg=None, rules_cfg=None, ext_cfgs=(),
@@ -254,8 +265,7 @@ def dcd_pin_errors(port_id, form: dict, cfg: dict, port_cfgs=None, gpio_cfg=None
         return []
     if 'pin' in why:
         return [('dcd_pin', 't2e_err_dcd_pin_none', ())]
-    texts = [get('t2e_dcd_why_port').format(w.split(' ', 1)[1]) if w.startswith('port ') else get(DCD_WHY.get(w, w))
-             for w in why]
+    texts = [_dcd_why(w, get) for w in why]
     return [('dcd_pin', 't2e_err_dcd_pin', (fmt_number(pin), ', '.join(texts)))]
 
 
