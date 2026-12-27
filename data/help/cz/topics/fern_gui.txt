@@ -30,10 +30,17 @@ SSID), jsou pro vzdálené GUI jedním účtem. Vidí a obsluhují stejná vlast
 spojení a sdílejí limity: nejvýše 3 spojení a stejnou brzdu vysílání. Kdo
 potřebuje oddělená spojení a práva, dostane vlastní přihlášení s vlastní
 značkou.
-Spojení obsluhuje ze vzdáleného GUI jen admin: psaní, spojení, odpojení,
-linkholder a vzdálené příkazy. Operator tam nastaví jen RNR, a jen u vlastních
-nebo příchozích spojení; u spojení admina, forwardu a sysopa jádro odmítne i
-to. Odmítnutí vzdálené GUI krátce ukáže v QSO kanálu; zaškrtnutí se pak vrátí.
+Operator vede ze vzdáleného GUI QSO, ale jen na vlastních spojeních:
+navázaných ze vzdáleného GUI se značkou účtu a příchozích na značku účtu.
+Ukazuje se jen jejich QSO; jiný kanál zůstane prázdný, řádek řekne proč. Tam
+píše, odpojuje („Odpojit všechna vlastní“ jen vlastní), nastaví RNR,
+linkholder a vzdálené příkazy; T2, MaxFrame a PacLen zůstanou šedé. Spojit
+lze jen se značkou účtu a jejími SSID, na portech, kde je stanicí, nikdy
+„Lokálně (interně)“, a jen s přepínačem „Povolit vzdáleně shell, počítač a
+soubory“ níže. Nejvýše 3 vlastní spojení; text, který je najednou příliš,
+zůstane ve vstupním poli, řádek řekne, kdy půjde znovu. Spojení admina,
+forward, linky uzlů a přihlášení sysopa zůstanou zavřená. Odmítnutí vzdálené
+GUI krátce ukáže v QSO kanálu; zaškrtnutí se pak vrátí.
 Funkce, které vlastní role nesmí, jsou ve vzdáleném GUI šedé. Seznam povolených
 dotazů přijde při přihlášení. Změna role přihlášení ukončí; jiné změny
 práv, např. přepínače níže, se v zobrazení projeví od dalšího přihlášení.

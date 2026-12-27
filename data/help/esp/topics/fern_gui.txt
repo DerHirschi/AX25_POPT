@@ -34,11 +34,19 @@ club, también con SSID distintos), para la GUI remota son una sola cuenta. Ven
 y manejan las mismas conexiones propias y comparten los límites: como mucho 3
 conexiones y el mismo freno de envío. Quien necesita conexiones y derechos
 separados recibe un acceso propio con su propio indicativo.
-Desde la GUI remota solo un admin maneja las conexiones: escribir, conectar,
-desconectar, linkholder y comandos remotos. Un operator solo pone RNR allí, y
-solo en conexiones propias o entrantes; en conexiones de un admin, de forward y
-de sysop el núcleo rechaza también eso. La GUI remota muestra el rechazo
-brevemente en el QSO del canal; una casilla vuelve entonces atrás.
+Un operator lleva QSO desde la GUI remota, pero solo en conexiones
+propias: las abiertas desde la GUI remota con el indicativo de la cuenta y
+las entrantes a ese indicativo. Solo se muestra su QSO; otro canal queda
+vacío, una línea dice por qué. Allí escribe, desconecta («Desconectar todas
+las propias» solo las propias), pone RNR, linkholder y comandos remotos; T2,
+MaxFrame y PacLen quedan en gris. Conectar solo con el indicativo de la
+cuenta y sus SSID, en puertos donde es una estación, nunca «Local
+(interno)», y solo con el interruptor «Permitir en remoto shell, ordenador y
+archivos» abajo. Como mucho 3 conexiones propias; un texto demasiado grande
+de una vez queda en el campo de entrada, la línea dice cuándo vuelve a ir.
+Las conexiones de un admin, forward, enlaces de nodo y logins de sysop
+quedan cerradas. La GUI remota muestra el rechazo brevemente en el QSO del
+canal; una casilla vuelve entonces atrás.
 Las funciones que el propio rol no puede usar salen en gris en la GUI remota.
 La lista de las consultas permitidas llega con el inicio de sesión. Un
 cambio de rol termina la sesión; otros cambios de derechos, como el

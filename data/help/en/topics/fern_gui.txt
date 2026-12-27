@@ -34,11 +34,18 @@ different SSIDs), they are one account for the remote GUI. They see and work
 the same own connections and share the limits: at most 3 connections and the
 same send brake. Whoever needs separate connections and rights gets a login of
 their own with their own call.
-From a remote GUI only an admin works connections: writing, connecting,
-disconnecting, link holder and remote commands. An operator only sets RNR
-there, and only on own or incoming connections; on connections of an admin,
-forward and sysop connections the core refuses that too. The remote GUI shows a
-refusal briefly in the channel's QSO; a check box then goes back.
+An operator works QSOs from the remote GUI, but only on own connections:
+those built from the remote GUI with the account call, and incoming ones to
+the account call. Only their QSO is shown; another channel stays empty, one
+line says why. There the operator writes, disconnects ("Disconnect all own"
+only the own ones), sets RNR, link holder and remote commands; T2, MaxFrame
+and PacLen stay grey. Connecting takes only the account call and its SSIDs,
+on ports where it is a station, never "Local (internal)", and only with the
+switch "Allow shell, computer and files remotely" below. At most 3 own
+connections; a text that is too much at once stays in the input field, the
+line says when it goes again. Connections of an admin, forward, node links
+and sysop logins stay closed. The remote GUI shows a refusal briefly in the
+channel's QSO; a check box then goes back.
 Functions the own role may not use are greyed in the remote GUI. The list
 of the allowed queries comes with the login. A change of the role ends the
 login; other changes of the rights, such as the switch below, show from

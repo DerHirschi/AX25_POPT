@@ -32,11 +32,18 @@ różnymi SSID), są dla zdalnego GUI jednym kontem. Widzą i obsługują te sam
 własne połączenia i dzielą limity: najwyżej 3 połączenia i ten sam hamulec
 nadawania. Kto potrzebuje osobnych połączeń i praw, dostaje własny login z
 własnym znakiem.
-Połączenia obsługuje ze zdalnego GUI tylko admin: pisanie, łączenie,
-rozłączanie, linkholder i polecenia zdalne. Operator ustawia tam tylko RNR, i
-tylko przy własnych lub przychodzących połączeniach; przy połączeniach admina,
-forwardu i sysopa jądro odrzuca także to. Odmowę zdalne GUI pokazuje krótko w
-QSO kanału; zaznaczenie wraca wtedy.
+Operator prowadzi ze zdalnego GUI QSO, ale tylko na własnych połączeniach:
+zestawionych ze zdalnego GUI znakiem konta i przychodzących na znak konta.
+Pokazywane jest tylko ich QSO; inny kanał zostaje pusty, wiersz mówi
+dlaczego. Tam pisze, rozłącza („Rozłącz wszystkie własne” tylko własne),
+ustawia RNR, linkholder i polecenia zdalne; T2, MaxFrame i PacLen zostają
+szare. Łączyć można tylko znakiem konta i jego SSID, na portach, gdzie jest
+stacją, nigdy „Lokalnie (wewnętrznie)”, i tylko z przełącznikiem „Zezwalaj
+zdalnie na powłokę, komputer i pliki” poniżej. Najwyżej 3 własne
+połączenia; tekst za duży naraz zostaje w polu wprowadzania, wiersz mówi,
+kiedy pójdzie znowu. Połączenia admina, forward, łącza węzłów i logowania
+sysopa zostają zamknięte. Odmowę zdalne GUI pokazuje krótko w QSO kanału;
+zaznaczenie wraca wtedy.
 Funkcje, których własna rola nie może, są w zdalnym GUI wyszarzone. Lista
 dozwolonych zapytań przychodzi przy logowaniu. Zmiana roli kończy
 logowanie; inne zmiany uprawnień, np. przełącznika poniżej, widać od

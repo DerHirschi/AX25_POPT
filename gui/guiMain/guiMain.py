@@ -1218,11 +1218,19 @@ class PoPT_GUI_Main(GuiAlarmMixin):
     # DISCO
     def disco_conn(self):
         if channel_snap(self, self.channel_index) is not None:          # no connection: nothing, as before
+            from gui.guiMain.chan_mine import chan_free
+            if not chan_free(self, self.channel_index):     # PRIO 108 d: not an own channel of the net operator
+                from gui.guiMain.chan_refusal import show_refusal
+                show_refusal(self, 'chan.disconnect', int(self.channel_index), 'channel not readable')
+                return
             chan_call(self, 'chan.disconnect', ch_id=int(self.channel_index))
 
     def disco_all(self):
-        if messagebox.askokcancel(title=self._getTabStr('disconnect_all'),
-                                  message=self._getTabStr('disconnect_all_ask'),
+        # PRIO 108 d (G6): the net operator disconnects only its own connections - the question says so
+        from gui.guiMain.chan_mine import disco_all_keys
+        title, ask = disco_all_keys(self)
+        if messagebox.askokcancel(title=self._getTabStr(title),
+                                  message=self._getTabStr(ask),
                                   parent=self.main_win):
             chan_call(self, 'chan.disconnect_all')
 

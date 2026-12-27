@@ -113,4 +113,59 @@ STR_TABLE_QSOMENU = {
         'El mantenimiento de enlace solo envía mientras la conexión es un QSO normal; durante una '
         'transferencia de archivo, un forward, un enlace pipe/app, un enlace digi o de nodo y antes del texto'
         ' C, calla.'),
+    # PRIO 108 d (G3, gui/guiMain/chan_refusal.py): after the send limit refusal of the remote GUI
+    'rcon_chan_send_wait': (
+        '(wieder in {} s; der Text bleibt im Eingabefeld)',
+        '(again in {} s; the text stays in the input field)',
+        '(weer over {} s; de tekst blijft in het invoerveld)',
+        '(de nouveau dans {} s ; le texte reste dans le champ de saisie)',
+        '(znovu za {} s; text zůstává ve vstupním poli)',
+        '(ponownie za {} s; tekst zostaje w polu wprowadzania)',
+        '(de novo em {} s; o texto fica no campo de entrada)',
+        '(di nuovo tra {} s; il testo resta nel campo di immissione)',
+        '(снова через {} с; текст остаётся в поле ввода)',
+        '(знову за {} с; текст лишається в полі введення)',
+        '(de nuevo en {} s; el texto queda en el campo de entrada)'),
+    'rcon_chan_send_too_long': (
+        '(zu lang für ein Mal: bitte in kürzeren Teilen senden; der Text bleibt im Eingabefeld)',
+        '(too long for once: please send it in shorter parts; the text stays in the input field)',
+        '(te lang voor één keer: verstuur in kortere delen; de tekst blijft in het invoerveld)',
+        '(trop long en une fois : envoyez par parties plus courtes ; le texte reste dans le champ)',
+        '(příliš dlouhé najednou: pošlete po kratších částech; text zůstává ve vstupním poli)',
+        '(za długie naraz: wyślij w krótszych częściach; tekst zostaje w polu wprowadzania)',
+        '(demasiado longo de uma vez: envie em partes mais curtas; o texto fica no campo)',
+        '(troppo lungo in una volta: invia in parti più brevi; il testo resta nel campo)',
+        '(слишком длинно за раз: отправьте частями покороче; текст остаётся в поле ввода)',
+        '(задовго за раз: надішліть коротшими частинами; текст лишається в полі введення)',
+        '(demasiado largo de una vez: envíalo en partes más cortas; el texto queda en el campo)'),
+    # PRIO 108 d (G6, gui/guiMain/guiMain.py disco_all): the net operator disconnects only its own connections
+    'disconnect_all_own': (
+        'Alle eigenen trennen', 'Disconnect all own', 'Alle eigen verbreken', 'Déconnecter toutes les miennes',
+        'Odpojit všechna vlastní', 'Rozłącz wszystkie własne', 'Desligar todas as próprias',
+        'Disconnetti tutte le proprie', 'Отключить все свои', 'Відʼєднати всі власні', 'Desconectar todas las propias'),
+    'disconnect_all_own_ask': (
+        'Alle eigenen Verbindungen dieses Kontos trennen?',
+        'Disconnect all own connections of this account?',
+        'Alle eigen verbindingen van dit account verbreken?',
+        'Déconnecter toutes les connexions propres de ce compte ?',
+        'Odpojit všechna vlastní spojení tohoto účtu?',
+        'Rozłączyć wszystkie własne połączenia tego konta?',
+        'Desligar todas as ligações próprias desta conta?',
+        'Disconnettere tutte le connessioni proprie di questo account?',
+        'Отключить все свои соединения этой учётной записи?',
+        'Відʼєднати всі власні зʼєднання цього облікового запису?',
+        '¿Desconectar todas las conexiones propias de esta cuenta?'),
+    # PRIO 108 d (G4, gui/guiNewConnWin.py): the connect button of the remote GUI's operator, greyed
+    'rcon_connect_remote_off': (
+        'Die Station erlaubt der Fern-GUI keine Verbindungen (Fernsystem aus).',
+        'The station allows the remote GUI no connections (remote system off).',
+        'Het station staat de GUI op afstand geen verbindingen toe (remote systeem uit).',
+        'La station n’autorise aucune connexion depuis la GUI distante (système distant coupé).',
+        'Stanice nepovoluje dálkovému GUI žádná spojení (dálkový systém vypnut).',
+        'Stacja nie pozwala zdalnemu GUI na połączenia (system zdalny wyłączony).',
+        'A estação não permite ligações da GUI remota (sistema remoto desligado).',
+        'La stazione non consente connessioni dalla GUI remota (sistema remoto spento).',
+        'Станция не разрешает удалённому GUI соединения (удалённая система выключена).',
+        'Станція не дозволяє віддаленому GUI зʼєднання (віддалена система вимкнена).',
+        'La estación no permite conexiones desde la GUI remota (sistema remoto apagado).'),
 }

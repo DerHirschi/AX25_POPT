@@ -35,11 +35,19 @@ Konto. Sie sehen und bedienen dieselben eigenen Verbindungen und teilen sich
 die Grenzen: höchstens 3 Verbindungen und dieselbe Sendedrossel. Wer getrennte
 Verbindungen und Rechte braucht, bekommt einen eigenen Login mit dem eigenen
 Rufzeichen.
-Verbindungen bedient aus der Fern-GUI nur ein admin: schreiben, verbinden,
-trennen, Linkholder und Fernbefehle. Ein operator setzt dort nur RNR, und nur
-bei eigenen oder eingehenden Verbindungen; bei Verbindungen eines admin,
-Forward- und Sysop-Verbindungen lehnt der Kern auch das ab. Eine Ablehnung
-zeigt die Fern-GUI kurz im QSO des Kanals; ein Häkchen springt dann zurück.
+Ein operator bedient aus der Fern-GUI QSOs, aber nur auf eigenen
+Verbindungen: selbst aus der Fern-GUI mit dem Kontorufzeichen aufgebaute und
+eingehende an das Kontorufzeichen. Nur deren QSO wird gezeigt; ein anderer
+Kanal bleibt leer, eine Zeile sagt warum. Dort schreibt er, trennt („Alle
+eigenen trennen“ trennt nur die eigenen), setzt RNR, Linkholder und
+Fernbefehle; T2, MaxFrame und PacLen bleiben grau. Verbinden geht nur mit
+dem Kontorufzeichen und seinen SSIDs, auf Ports, an denen es eine Station
+ist, nie „Lokal (intern)“, und nur mit dem Schalter „Shell, Rechner und
+Dateien fern erlauben“ unten. Höchstens 3 eigene Verbindungen; ist ein Text
+zu viel auf einmal, bleibt er im Eingabefeld, die Zeile sagt, wann er wieder
+geht. Verbindungen eines admin, Forward, Node-Links und Sysop-Logins bleiben
+zu. Eine Ablehnung zeigt die Fern-GUI kurz im QSO des Kanals; ein Häkchen
+springt dann zurück.
 Funktionen, die die eigene Rolle nicht darf, sind in der Fern-GUI
 ausgegraut. Die Liste der erlaubten Abfragen kommt bei der Anmeldung. Eine
 Änderung der Rolle beendet die Anmeldung; andere Änderungen der Rechte,

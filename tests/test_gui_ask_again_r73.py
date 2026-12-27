@@ -55,6 +55,7 @@ INVENTORY = {
     'gui/converse_win/window.py': (TICK, 'converse.trace each tick, win_state on each get()'),
     'gui/ft/guiFT_Manager.py': (TICK, 'ft.uploads every SLOW_EVERY_S'),
     'gui/guiMain/ask_again.py': (WRAP, 'the helper (named in its docstring)'),
+    'gui/guiMain/chan_mine.py': (OWN, 'chan.mine: AskAgain on the tick, fail closed (test_gui_operator_qso_r74)'),
     'gui/guiMain/core_cfg_area.py': (AGAIN, 'cfg.get of the small dialogs (AreaDialog)'),
     'gui/guiMain/frames/guiMain_AlarmFrame.py': (TICK, 'sched.plan on the alarm frame refresh'),
     'gui/guiMain/qso_comp_menu.py': (USER, 'conn.comp_state: each time the menu opens'),

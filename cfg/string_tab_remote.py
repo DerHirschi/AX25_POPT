@@ -463,18 +463,18 @@ _REMOTE = {
         'Цей канал недоступний для віддаленого GUI (більше немає власного зʼєднання).',
         'Este canal no está libre para la GUI remota (ya no hay conexión propia).'),
     # ---- GUI (gui/guiMain/chan_refusal.py): a channel command local only below admin, refused before it runs
-    'rcon_chan_local_only': (
-        'Aus der Fern-GUI nur als admin: schreiben, verbinden, trennen, Linkholder, Fernbefehle.',
-        'From the remote GUI only as admin: writing, connecting, disconnecting, link holder, remote commands.',
-        'Vanuit de GUI op afstand alleen als admin: schrijven, verbinden, verbreken, linkholder, commando’s.',
-        'Depuis la GUI distante seulement en admin : écrire, connecter, déconnecter, linkholder, commandes.',
-        'Ze vzdáleného GUI jen jako admin: psaní, spojení, odpojení, linkholder, vzdálené příkazy.',
-        'Ze zdalnego GUI tylko jako admin: pisanie, łączenie, rozłączanie, linkholder, polecenia zdalne.',
-        'Na GUI remota só como admin: escrever, ligar, desligar, linkholder, comandos remotos.',
-        'Dalla GUI remota solo come admin: scrivere, connettere, disconnettere, linkholder, comandi remoti.',
-        'Из удалённого GUI только как admin: писать, соединять, разъединять, linkholder, удалённые команды.',
-        'З віддаленого GUI лише як admin: писати, зʼєднувати, розʼєднувати, linkholder, віддалені команди.',
-        'Desde la GUI remota solo como admin: escribir, conectar, desconectar, linkholder, comandos remotos.'),
+    'rcon_chan_local_only': (     # PRIO 108 d: writing, connecting ... reach the net now; the setters do not
+        'Aus der Fern-GUI nur als admin: T2, MaxFrame, PacLen und weitere Einstellungen der Verbindung.',
+        'From the remote GUI only as admin: T2, MaxFrame, PacLen and other settings of the connection.',
+        'Vanuit de GUI op afstand alleen als admin: T2, MaxFrame, PacLen en andere instellingen van de verbinding.',
+        'Depuis la GUI distante seulement en admin : T2, MaxFrame, PacLen et autres réglages de la connexion.',
+        'Ze vzdáleného GUI jen jako admin: T2, MaxFrame, PacLen a další nastavení spojení.',
+        'Ze zdalnego GUI tylko jako admin: T2, MaxFrame, PacLen i inne ustawienia połączenia.',
+        'Na GUI remota só como admin: T2, MaxFrame, PacLen e outras definições da ligação.',
+        'Dalla GUI remota solo come admin: T2, MaxFrame, PacLen e altre impostazioni della connessione.',
+        'Из удалённого GUI только как admin: T2, MaxFrame, PacLen и другие настройки соединения.',
+        'З віддаленого GUI лише як admin: T2, MaxFrame, PacLen та інші налаштування зʼєднання.',
+        'Desde la GUI remota solo como admin: T2, MaxFrame, PacLen y otros ajustes de la conexión.'),
 }
 
 STR_TABLE_REMOTE = dict(_REMOTE)

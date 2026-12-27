@@ -554,24 +554,32 @@ def core_query(owner, name: str, /, **args):
     """ query name(**args): a copy of plain data, None if there is no client, it was refused or not answered.
     A slow query (its answer would be only the job id) is not sent: None and an ERROR - core_query_then is its
     way (KOORDINATION>TESTWACHE-56) """
+    return core_query_why(owner, name, **args)[0]
+
+
+def core_query_why(owner, name: str, /, **args) -> tuple:
+    """ core_query and why there is no answer: (value, '') or (None, reason) - NO_CONNECTION without a client,
+    else the core's text (PRIO 108: a refused channel 'channel not readable' is not asked again each round) """
     client = client_of(owner)
-    if client is None or name in local_only_refused(client):
-        return None                     # S3.4b: refused as local only before - not asked again in this session
+    if client is None:
+        return None, NO_CONNECTION
+    if name in local_only_refused(client):
+        return None, LOCAL_ONLY         # S3.4b: refused as local only before - not asked again in this session
     from core.ui_port.queries import QUERIES
     if getattr(QUERIES.get(name), 'slow', False):
         log_throttled(logger, logging.ERROR, ('ui_access_slow_sync', name),
                       f"GUI: query {name!r} is slow - asked with core_query, not sent (core_query_then)")
-        return None
+        return None, 'slow query'
     from core.ui_port.commands import CommandRefused
     from core.ui_port.jobs import JobFailed
     from core.ui_port.queries import QueryTimeout
     try:
-        return transport(client.query, name, name, **args)
+        return transport(client.query, name, name, **args), ''
     except (CommandRefused, QueryTimeout, JobFailed) as ex:
         if isinstance(ex, CommandRefused) and LOCAL_ONLY in str(ex):
             local_only_refused(client).add(name)
         log_throttled(logger, logging.WARNING, ('ui_access_query', name), f"GUI: query {name!r} failed: {ex}")
-        return None
+        return None, str(ex) or type(ex).__name__
 
 
 def cfg_area_version(owner, area: str) -> int:

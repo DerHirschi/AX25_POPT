@@ -6,6 +6,7 @@ from gui.settings.port_settings.radio_ports import VIRTUAL_PORT_TYPES
 from fnc.ax25_fnc import get_list_fm_viaStr
 from fnc.socket_fnc import get_ip_by_hostname, check_ip_add_format
 from fnc.str_fnc import get_strTab
+from gui.guiMain.chan_mine import net_operator, own_calls, remote_system_on
 from gui.guiMain.ui_access import core_call, core_query, mirror_of
 from gui.guiToplevelBase import PoPTToplevel
 from ax25.ax25_l2.ax25_path import duplicate_digi      # R41 3a (DEV-AX25)
@@ -63,6 +64,9 @@ class NewConnWin(PoPTToplevel):
         self._ui_sub        = subscribe_or_none(self._ui, self._on_ui_event, {'job_done'}, 'new_conn_win')  # R66
         self._pending       = None      # (job id, address string, history entry, ch_id) of the running connect
         self._conn_hist     = self._main.connect_history
+        # PRIO 108 d (G4): the remote GUI's operator connects only with its account call (and its SSIDs) on the
+        # ports where that is a station, never locally; without gui.remote_system the core refuses any connect
+        self._operator      = net_operator(root_gui)
         self.attributes("-topmost", True)
         #################################################
         # Vars
@@ -102,6 +106,10 @@ class NewConnWin(PoPTToplevel):
 
         ports = self._ports()
         port_list = radio_port_rows(ports)
+        if self._operator:
+            port_list = [port for port in port_list if self._stat_calls(port)]
+            if port_list and self._port_index not in port_list:
+                self._port_index = port_list[0]
         for port in port_list:
             btn = tk.Button(port_btn_frame,
                             text=str((ports.get(port) or {}).get('name', '') or ''),
@@ -124,8 +132,11 @@ class NewConnWin(PoPTToplevel):
                                     relief="flat",
                                     highlightthickness=0,
                                     )
-        self._local_btn.pack(side=tk.LEFT, padx=(8, 0))
         self._local_tip = Tooltip(self._local_btn, self._getTabStr('gtab_newcon_local_tip'))
+        if self._operator:
+            self._local_btn = None              # G4: no local connect from the net (never packed)
+        else:
+            self._local_btn.pack(side=tk.LEFT, padx=(8, 0))
 
 
         call_label = ttk.Label(dest_call_frame,
@@ -197,7 +208,8 @@ class NewConnWin(PoPTToplevel):
         ################################
         # Own SSID
         ssid_frame = ttk.Frame(own_call_frame)
-        ssid_frame.pack(side=tk.LEFT, padx=10)
+        if not self._operator:                      # G4: the account's calls come with their SSID
+            ssid_frame.pack(side=tk.LEFT, padx=10)
         self._ssid_frame = ssid_frame               # N191: hidden for a local connect (own call = the station)
         ttk.Label(ssid_frame,
                   text='SSID: ',
@@ -246,6 +258,12 @@ class NewConnWin(PoPTToplevel):
                              highlightthickness=0,
                              command=self._process_new_conn_win)
         conn_btn.pack(side=tk.LEFT, padx=10)
+        self._conn_btn = conn_btn
+        self._conn_off_tip = None
+        if self._operator and not remote_system_on(root_gui):
+            # G4: the station has the remote GUI's connects switched off - grey, the reason on the button
+            conn_btn.configure(state='disabled', bg='grey')
+            self._conn_off_tip = Tooltip(conn_btn, self._getTabStr('rcon_connect_remote_off'))
         abort_btn = ttk.Button(lower_btn_frame,
                              text=self._getTabStr('cancel'),
                              #font=("TkFixedFont", 13),
@@ -369,6 +387,10 @@ class NewConnWin(PoPTToplevel):
             return
         if addrs_str:
             own_call  = self._own_call_var.get()
+            if self._operator:
+                # G4: the account call exactly as the station has it (the core checks call and SSID)
+                own_call, _sep, ssid_str = own_call.partition('-')
+                ssid = int(ssid_str) if ssid_str.isdigit() else 0
             if '-' in own_call:
                 own_call = own_call.split('-')[0]
             hist_call = str(own_call)
@@ -405,7 +427,7 @@ class NewConnWin(PoPTToplevel):
                                 axip_ip = get_ip_by_hostname(ip)     # was the empty axip_ip
                     else:
 
-                        if axip_port.isdigit():     # the command takes the port as int (no address: no entry)
+                        if axip_port.isdigit() and not self._operator:     # the port as int; not from the net
                             self._call('userdb.set_axip', call=str(dest_call), host=str(axip_ip_inp),
                                        port=int(axip_port))
 
@@ -508,7 +530,8 @@ class NewConnWin(PoPTToplevel):
         """ own station calls of a port that exists (api.get_stat_calls_fm_port did the same) """
         if port_id not in self._ports():
             return []
-        return list(mirror_of(self._main).get_stationCalls_fm_port(port_id) or [])     # R65 S2: the mirror
+        calls = list(mirror_of(self._main).get_stationCalls_fm_port(port_id) or [])     # R65 S2: the mirror
+        return own_calls(self._main, calls) if getattr(self, '_operator', False) else calls
 
     def _free_ssids(self, call: str) -> list:
         return list(core_query(self._main, 'free_ssids', call=str(call or '')) or [])

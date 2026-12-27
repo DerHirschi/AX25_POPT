@@ -35,11 +35,18 @@ clube, também com SSID diferentes), são para a GUI remota uma só conta. Veem 
 operam as mesmas ligações próprias e partilham os limites: no máximo 3 ligações
 e o mesmo travão de envio. Quem precisa de ligações e direitos separados recebe
 uma entrada própria com o seu indicativo.
-Na GUI remota só um admin opera ligações: escrever, ligar, desligar, linkholder
-e comandos remotos. Um operator só define RNR, e só em ligações próprias ou
-recebidas; em ligações de um admin, de forward e de sysop o núcleo recusa
-também isso. A GUI remota mostra a recusa brevemente no QSO do canal; uma caixa
-de seleção volta então atrás.
+Um operator faz QSOs na GUI remota, mas só em ligações próprias: as
+estabelecidas a partir da GUI remota com o indicativo da conta e as
+recebidas para esse indicativo. Só o QSO delas é mostrado; outro canal fica
+vazio, uma linha diz porquê. Aí escreve, desliga («Desligar todas as
+próprias» só as próprias), define RNR, linkholder e comandos remotos; T2,
+MaxFrame e PacLen ficam a cinzento. Ligar só com o indicativo da conta e os
+seus SSID, em portas onde é uma estação, nunca «Local (interno)», e só com o
+interruptor «Permitir remotamente shell, computador e ficheiros» abaixo. No
+máximo 3 ligações próprias; um texto demasiado de uma vez fica no campo de
+entrada, a linha diz quando volta a ir. Ligações de um admin, forward,
+ligações de nó e logins de sysop ficam fechadas. A GUI remota mostra a
+recusa brevemente no QSO do canal; uma caixa de seleção volta então atrás.
 Funções que o próprio papel não pode usar ficam a cinzento na GUI remota. A
 lista das consultas permitidas vem com o login. Uma mudança do papel
 termina o login; outras mudanças de direitos, como o interruptor abaixo,

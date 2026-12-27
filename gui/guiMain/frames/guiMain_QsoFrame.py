@@ -282,7 +282,31 @@ class QsoFrame(ttk.Frame):
             tag = {'PRP_TX': TAG_QSO_PRP_STATUS_TX, 'PRP_RX': TAG_QSO_PRP_STATUS_RX}.get(kind, kind)
             items.append((tag, data, str(entry.get('uid', ''))))
         for tag, data, uid in items:
+            self._new_conn_clears(ch_id, uid)
             self._spool_one(self.conn_view(ch_id, uid), ch_id, (tag, data))
+
+    def _new_conn_clears(self, ch_id: int, uid: str):
+        """ PRIO 108 d (G2): the remote GUI's operator sees only the QSO of its own connection - a new connection
+        on the channel (another uid) starts its window empty, nothing of the one before stays readable """
+        view = getattr(self, '_conn_views', {}).get(ch_id)
+        if view is None or not uid or not view.uid or view.uid == uid:
+            return
+        from gui.guiMain.chan_mine import net_operator
+        if not net_operator(self._gui_root):
+            return
+        self.clear_channel_qso(ch_id)
+
+    def clear_channel_qso(self, ch_id: int):
+        """ the QSO of one channel empty: its buffer, and the window when it shows that channel """
+        ch_var = self._gui_root.get_ch_var(ch_index=ch_id)
+        ch_var.output_win = ''
+        ch_var.output_win_tags = {}
+        ch_var.t2speech_buf = ''
+        self._ansi_dec.pop(ch_id, None)
+        if self._gui_root.channel_index == ch_id:
+            self._qso_txt.configure(state='normal')
+            self._qso_txt.delete('1.0', tk.END)
+            self._qso_txt.configure(state='disabled')
 
     def _spool_one(self, conn, ch_id, qso_data):
         if qso_data[0] == 'SYS':
