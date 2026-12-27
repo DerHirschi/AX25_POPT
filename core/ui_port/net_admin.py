@@ -381,7 +381,80 @@ def port_device_hits(old, new) -> list:
     return hits
 
 
-DEVICE_RULES = {'port_cfgs': port_device_hits}
+# ------------------------------------------------- gpio_cfg: pins of this computer (KOORDINATION>CORE-147, R71)
+# Pins switch hardware (PTT, relays) and open the remote GPIO (remote_read / remote_set, R72 mqtt_switch). From
+# the net every change that opens something needs gui.remote_system (N172/N173: switch, warning, audit, as
+# port_devices). Always open: a pin removed, a remote switch turned off (False or left out), remote_max_s lowered
+# (above 0; 0 = no limit), taken_despite grown (SECURITY>CORE-93: removed, shortened or no list = opening). The
+# rest - direction, polarity, start value, task, timers, a field left out, a new pin - opens. An area value of an
+# unknown shape: opens.
+GPIO_CLOSE_SWITCHES = frozenset({'remote_read', 'remote_set', 'mqtt_switch'})
+GPIO_LOWER_ONLY = frozenset({'remote_max_s'})
+GPIO_GROW_ONLY = frozenset({'taken_despite'})
+
+
+def _gpio_field_opens(key, was, now) -> bool:
+    if now == was:
+        return False
+    if key in GPIO_CLOSE_SWITCHES:
+        return now is not False
+    if key in GPIO_LOWER_ONLY:
+        num = (int, float)
+        return not (isinstance(now, num) and isinstance(was, num) and not isinstance(now, bool)
+                    and not isinstance(was, bool) and 0 < now < was)
+    if key in GPIO_GROW_ONLY:
+        if not isinstance(now, list) or not isinstance(was, list):
+            return was is not None or not isinstance(now, list)
+        rest = list(now)
+        for item in was:
+            if item not in rest:
+                return True             # an entry gone: opening
+            rest.remove(item)
+        return False                    # only added
+    return True
+
+
+def gpio_device_hits(old, new) -> list:
+    """ 'pin.field' of every change of gpio_cfg that opens something (see above); [] = only closing ones """
+    if not isinstance(new, dict):
+        return ['gpio_cfg']
+    before = old if isinstance(old, dict) else {}
+    hits = []
+    for pin, conf in sorted(new.items(), key=lambda kv: str(kv[0])):
+        was = before.get(pin)
+        if not isinstance(conf, dict):
+            if conf != was:
+                hits.append(str(pin))
+            continue
+        was = was if isinstance(was, dict) else {}
+        for key in sorted(set(conf) | set(was), key=str):
+            if key not in conf:
+                if key not in GPIO_CLOSE_SWITCHES:      # a remote switch left out is off; any other field left
+                    hits.append(f'{pin}.{key}')         # out falls back to a default (taken_despite: CORE-93)
+                continue
+            if _gpio_field_opens(key, was.get(key), conf.get(key)):
+                hits.append(f'{pin}.{key}')
+    return hits
+
+
+def onewire_device_hits(old, new) -> list:
+    """ 1wire_cfg: the 1-Wire bus of this computer (KOORDINATION>CORE-147): every value set from the net opens;
+    a sensor removed: always allowed """
+    if not isinstance(new, dict):
+        return ['1wire_cfg']
+
+    def leaves(node, path=()):
+        if isinstance(node, dict):
+            for key, item in node.items():
+                yield from leaves(item, path + (str(key),))
+        else:
+            yield path, repr(node)                  # an emptied dict is no leaf: nothing set
+
+    before = set(leaves(old if isinstance(old, dict) else {}))
+    return sorted({'.'.join(p) for p, v in leaves(new) if (p, v) not in before})
+
+
+DEVICE_RULES = {'port_cfgs': port_device_hits, 'gpio_cfg': gpio_device_hits, '1wire_cfg': onewire_device_hits}
 
 
 def _stored(area):
