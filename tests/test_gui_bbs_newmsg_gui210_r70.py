@@ -249,6 +249,7 @@ class TestFit(_Win):
             for lang in sorted(LANG_IND.values()):
                 with mock.patch.object(POPT_CFG, 'get_guiCFG_language', return_value=lang):
                     win = self.open({})
+                    win._preview_open = True            # R71: the worst case, the preview unfolded
                     win._show_footer('\n'.join(['-' * 60, '** This message is generated with PoPT **', 'x', 'y']))
                     self.assertIn('Zeile 5', win._footer_lbl.cget('text'))
                     bad += [dict(r, lang=lang) for r in guiCL_fit.fit_report(win)]

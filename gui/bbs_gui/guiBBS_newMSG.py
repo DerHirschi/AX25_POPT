@@ -645,7 +645,15 @@ class BBS_newMSG(tk.Toplevel):
         # PRIO 90 E6: the grey footer preview below the text, not editable (a label); packed before the text
         # frame when shown - a small window keeps it and the text shrinks (no scroll, 1280x720)
         self._txt_frame = frame
-        self._footer_lbl = tk.Label(root_frame, text='', anchor='w', justify=tk.LEFT, foreground='grey50',
+        # R71 user wish: the preview folds - a narrow head line '▸ Signature/footer (preview)' opens and closes it,
+        # folded (factory) the text gets the room; the state is kept in the GUI config (gui_cfg_mail_sig_open).
+        # Sending is the same either way: signature and footer are added as before
+        self._preview_box = ttk.Frame(root_frame)
+        self._preview_open = self._sig_open_cfg()
+        self._preview_head = ttk.Label(self._preview_box, text='', anchor='w', cursor='hand2', padding=(4, 0))
+        self._preview_head.pack(side=tk.TOP, fill=tk.X)
+        self._preview_head.bind('<Button-1>', lambda _e: self._toggle_preview())
+        self._footer_lbl = tk.Label(self._preview_box, text='', anchor='w', justify=tk.LEFT, foreground='grey50',
                                     font=fonts.mono(self, max(6, self.text_size - 2)), padx=4, pady=0)
         self._text.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
         scrollbar.pack(side=tk.LEFT, fill=tk.Y, expand=False)
@@ -1132,14 +1140,38 @@ class BBS_newMSG(tk.Toplevel):
             return
         sig = '' if has_7plus(self._body()) else self._sig_text()     # a 7PLUS text goes without (_with_signature)
         text = '\n'.join(part for part in ((SIG_SEPARATOR + '\n' + sig) if sig else '', self._footer_text) if part)
+        box = self._preview_box
         try:
             lbl.configure(text=text)
-            if text and not lbl.winfo_ismapped():
-                lbl.pack(side=tk.BOTTOM, fill=tk.X, expand=False, before=self._txt_frame)
-            elif not text and lbl.winfo_ismapped():
+            self._preview_head.configure(text=('▾ ' if self._preview_open else '▸ ') + self._getTabStr('mail_sig_preview'))
+            if self._preview_open and text:
+                if not lbl.winfo_manager():
+                    lbl.pack(side=tk.TOP, fill=tk.X, expand=False)
+            elif lbl.winfo_manager():
                 lbl.pack_forget()
+            if text and not box.winfo_manager():
+                box.pack(side=tk.BOTTOM, fill=tk.X, expand=False, before=self._txt_frame)
+            elif not text and box.winfo_manager():
+                box.pack_forget()
         except tk.TclError:
             pass                    # the window is going: nothing to show
+
+    def _sig_open_cfg(self) -> bool:
+        try:
+            return bool((ui_access.mirror_of(self).get_CFG_by_key('gui_main_parm') or {}).get(
+                'gui_cfg_mail_sig_open', False))
+        except Exception as ex:     # noqa: BLE001 - no config: folded
+            logger.warning(f'new mail: preview state not read: {ex!r}')
+            return False
+
+    def _toggle_preview(self):
+        """ the head line: open / fold the preview of signature and footer, remembered for the next window """
+        self._preview_open = not self._preview_open
+        self._show_preview()
+        try:
+            ui_access.gui_cfg_merge(self, 'gui_main_parm', {'gui_cfg_mail_sig_open': self._preview_open})
+        except Exception as ex:     # noqa: BLE001 - not kept: only this window remembers it
+            logger.warning(f'new mail: preview state not kept: {ex!r}')
 
     def _update_msg_size(self, event=None):
         size = len(self._text.get('1.0', tk.INSERT))
