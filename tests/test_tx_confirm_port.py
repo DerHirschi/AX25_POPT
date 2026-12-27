@@ -320,5 +320,83 @@ class TestIsFramePending(unittest.TestCase):
         self.assertEqual(self.tnc.data(0), before)
 
 
+
+class TestChannelBusy(unittest.TestCase):
+    """ spec section 5c (P99 B): the link asks the port how long another station has held the channel (pull) """
+    setUp = TestTxConfirmPort.setUp
+    start = TestTxConfirmPort.start
+    write = TestTxConfirmPort.write
+
+    def test_free_busy_free(self):
+        port = self.start()
+        self.assertIsNone(port.channel_busy_s())
+        now = [time.monotonic()]
+        with mock.patch.object(port._txc, '_clock', lambda: now[0]):
+            self.manager.log('DCD 0 = 1')
+            now[0] += 2.0
+            busy = port.channel_busy_s()
+            self.assertIsInstance(busy, float)
+            self.assertGreaterEqual(busy, 1.9)
+            self.manager.log('DCD 0 = 0')
+            self.assertIsNone(port.channel_busy_s())
+
+    def test_other_channel_and_own_ptt_are_free(self):
+        port = self.start()
+        self.manager.log('DCD 1 = 1')
+        self.manager.log('PTT 0 = 1')
+        self.assertIsNone(port.channel_busy_s())
+
+    def test_other_instance_is_free(self):
+        port = self.start()
+        self.manager.log('DCD 0 = 1', name='dw2')
+        self.assertIsNone(port.channel_busy_s())
+
+    def test_stuck_dcd_is_none(self):
+        port = self.start()
+        self.manager.log('DCD 0 = 1')
+        with mock.patch.object(port._txc, '_clock', lambda: time.monotonic() + 10000):
+            self.assertIsNone(port.channel_busy_s())
+
+    def test_restart_and_close_clear_it(self):
+        port = self.start()
+        self.manager.log('DCD 0 = 1')
+        self.assertIsNotNone(port.channel_busy_s())
+        port._device_reopen()
+        self.assertIsNone(port.channel_busy_s())
+        self.manager.log('DCD 0 = 1')
+        port.close_device()
+        self.assertIsNone(port.channel_busy_s())
+
+    def test_unknown_cases_are_none(self):
+        port = self.start()
+        self.manager.log('DCD 0 = 1')
+        port._txc.enabled = False
+        self.assertIsNone(port.channel_busy_s())
+        port._txc.enabled = True
+        with mock.patch.object(port, '_txc', SimpleNamespace(enabled=True)):     # tracker without channel_busy()
+            self.assertIsNone(port.channel_busy_s())
+        with mock.patch.object(port._txc, 'channel_busy', side_effect=RuntimeError('x')):
+            self.assertIsNone(port.channel_busy_s())
+
+    def test_port_without_tracker(self):
+        port = self.start(parm_tx_confirm='off')
+        self.manager.log('DCD 0 = 1')
+        self.assertIsNone(port.channel_busy_s())
+
+    def test_no_io(self):
+        """ only stored state: nothing is written to the TNC """
+        port = self.start()
+        self.write(port, fr(I0, FakeConn()))
+        end = time.monotonic() + 5
+        while time.monotonic() < end and I0[:7] not in self.tnc.data(0):
+            time.sleep(0.01)
+        before = self.tnc.data(0)
+        self.manager.log('DCD 0 = 1')
+        for _ in range(5):
+            port.channel_busy_s()
+        time.sleep(0.05)
+        self.assertEqual(self.tnc.data(0), before)
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -162,6 +162,27 @@ class TxConfirmPortMixin:
             logger.debug(f"Port {self.port_id}: TX confirmation is_frame_pending: {ex!r}")
             return None
 
+    def channel_busy_s(self) -> Optional[float]:
+        """ spec section 5c (P99 B, rule 7 proposal): seconds the channel has been busy with another station's
+            carrier, from the tracker's channel_busy() (Dire Wolf's 'DCD n = 1' lines, DEV-Direwolf).
+            Asked by the link when T1 runs out and its anchor is already on the air (pull). Port thread, stored
+            state only, nothing is sent.
+            float: busy for that long
+            None:  free or not known - tracker off, no tracker, no channel_busy(), stuck DCD, error
+            None means today's behaviour. A later GPIO source (DCD/squelch line) answers behind this method """
+        tracker = self._txc
+        if tracker is None:
+            return None
+        channel_busy = getattr(tracker, 'channel_busy', None)
+        if not callable(channel_busy):
+            return None
+        try:
+            busy = channel_busy()
+            return None if busy is None else float(busy)
+        except Exception as ex:
+            logger.debug(f"Port {self.port_id}: TX confirmation channel_busy_s: {ex!r}")
+            return None
+
     def _txc_deliver(self):
         """ port thread (port loop round): the tracker's results to the links """
         tracker = self._txc
