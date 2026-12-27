@@ -31,8 +31,9 @@ Over radio (NET/ROM IP, Linux with popt0): a server that is on and switched
 on for the NET/ROM IP in the routing settings listens also on the host
 address of popt0. There is NO TLS there: passwords go over radio in plain
 text. Only senders from the allowed nets, at most 2 sessions, 1 per sender.
-No login with the admin role or with the box's own call; NNTP POST stays
-shut there. Use a mail password of its own!
+No login with sysop rights: not with the calls of the station, the box or
+the sysop, not with the admin role or sysop rights; NNTP POST stays shut
+there. Use a mail password of its own!
 SYS login only.
 Example:
   MAILSRV SMTP PORT 10095

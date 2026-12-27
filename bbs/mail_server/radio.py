@@ -15,14 +15,15 @@ What the radio instance does differently from the normal one (spec 6, N184/N186)
 - every security report carries via='netrom_ip' (ip_servers.VIA) and registers nothing (the normal instance holds
   the service's registration); the login brake of this module always counts here too, also with the security
   system on: its protect list does not hold for a sender over radio (5a, until the engine knows via);
-- no login with admin or sysop rights (ip_servers.role_allowed): a station with the GUI role admin or the BBS's
-  own call is refused after the password check with the answer of a wrong password;
+- no login with sysop rights (ip_servers.radio_login_refused, DEV-Core's one rule for every server on the NET/ROM
+  IP): an own call (station, box, BBS sysop), the GUI role admin or CLI rights up to routing_sysop / 'all' are
+  refused after the password check with the answer of a wrong password;
 - idle timeouts not under RADIO_IDLE_AUTH / RADIO_IDLE_TRANS, and the idle clock stands still while an answer is
   still on its way (the server's buffer or the host's TCP, ip_servers.unsent_bytes; 1200 Bd: minutes for 30 KB).
 
 Tk-free (Python >= 3.8).
 """
-from bbs.mail_server.mail_auth import R_PASSWORD, base_call
+from bbs.mail_server.mail_auth import R_PASSWORD
 from bbs.mail_server.mail_net import norm_ip
 from bbs.mail_server.mail_security import CALL_MAX, FAIL_LOCK, REFUSE, MailSecurity
 from cfg.logger_config import logger
@@ -79,32 +80,17 @@ class RadioSecurity(MailSecurity):
         self.report(ip, 'login_fail', call=call, attempt=int(attempt), reason=str(reason)[:16])
 
 
-def radio_role(call: str, own_calls=(), get_user_db=None) -> str:
-    """ the strongest role a mail login of call would carry over radio: 'admin' (GUI role admin, or not readable:
-    fail closed), 'sysop' (the BBS's own call), else 'user' """
-    call = base_call(call)
-    if call and call in {base_call(own) for own in own_calls if own}:
-        return 'sysop'
-    try:
-        from UserDB.rights_manager import gui_role_of
-        user_db = get_user_db() if callable(get_user_db) else None
-        role = gui_role_of(call, user_db) if user_db is not None else gui_role_of(call)
-    except Exception as ex:     # noqa: BLE001 - not known: no login over radio
-        logger.warning(f'Mail server over the NET/ROM IP: role of a login not readable ({type(ex).__name__})')
-        return 'admin'
-    return role or 'user'
-
-
 class RadioAuth:
-    """ MailAuth of a radio instance: a login with admin or sysop rights fails like a wrong password (5a) """
+    """ MailAuth of a radio instance: a login with sysop rights fails like a wrong password (5a). refused(call) ->
+    True to refuse (MailServers._radio_refused: ip_servers.radio_login_refused) """
 
-    def __init__(self, auth, role_of):
+    def __init__(self, auth, refused):
         self._auth = auth
-        self._role_of = role_of
+        self._refused = refused
 
     def check(self, call: str, password) -> tuple:
         ok, reason = self._auth.check(call, password)
-        if ok and not _ip_servers().role_allowed(self._role_of(call)):
+        if ok and self._refused(call) is not False:     # fail closed: anything but a plain False refuses
             return False, R_PASSWORD
         return ok, reason
 

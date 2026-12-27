@@ -117,30 +117,52 @@ class TestRadioSecurity(unittest.TestCase):
 
 
 class TestRoles(unittest.TestCase):
-    def test_admin_and_sysop_fail_like_a_wrong_password(self):
-        roles = {'MD1ADM': 'admin', 'MD1BOX': 'sysop', 'MD1ABC': 'user', 'MD1OPR': 'operator'}
-        auth = radio.RadioAuth(FakeAuth({c: (PW, True) for c in roles}), roles.get)
+    def test_a_refused_login_fails_like_a_wrong_password(self):
+        refused = {'MD1ADM', 'MD1BOX'}
+        auth = radio.RadioAuth(FakeAuth({c: (PW, True) for c in ('MD1ADM', 'MD1BOX', 'MD1ABC')}), refused.__contains__)
         self.assertEqual(auth.check('MD1ADM', PW), (False, mail_auth.R_PASSWORD))
         self.assertEqual(auth.check('MD1BOX', PW), (False, mail_auth.R_PASSWORD))
         self.assertEqual(auth.check('MD1ABC', PW), (True, 'ok'))
-        self.assertEqual(auth.check('MD1OPR', PW), (True, 'ok'))
         self.assertEqual(auth.check('MD1ABC', 'falsch'), (False, 'password'))
         self.assertEqual(auth.fingerprint('MD1ABC'), 'fp-MD1ABC')      # the rest as the normal login
+        broken = radio.RadioAuth(FakeAuth({'MD1ABC': (PW, True)}), lambda call: None)
+        self.assertEqual(broken.check('MD1ABC', PW), (False, mail_auth.R_PASSWORD))     # not a clear no: refused
 
-    def test_radio_role(self):
-        entries = {'MD1ADM': SimpleNamespace(gui_role='admin', gui_pw_hash='x'),
-                   'MD1OPR': SimpleNamespace(gui_role='operator', gui_pw_hash='x')}
-        db = SimpleNamespace(get_entry=lambda call, add_new=False: entries.get(call))
-        with mock.patch('UserDB.rights_manager.blocked_reason', return_value=''):
-            self.assertEqual(radio.radio_role('MD1ADM-3', (), lambda: db), 'admin')
-            self.assertEqual(radio.radio_role('MD1OPR', (), lambda: db), 'operator')
-            self.assertEqual(radio.radio_role('MD1ABC', (), lambda: db), 'user')
-        self.assertEqual(radio.radio_role('MD1BOX-1', ('MD1BOX', 'MD1BOX.#NRW.DEU.EU'), lambda: db), 'sysop')
 
-        def broken():
-            raise OSError('db gone')
+class TestSysopOverRadio(unittest.TestCase):
+    """ KOORDINATION (a), sysop taken wide: MailServers._radio_refused through ip_servers.radio_login_refused """
+
+    def setUp(self):
+        from cfg import log_helpers         # the helper's throttled warning: the next test sees its own
+        self.addCleanup(log_helpers._THROTTLE.reset)
+        self.entries = {'MD1ADM': SimpleNamespace(gui_role='admin', gui_pw_hash='x'),
+                        'MD1OPR': SimpleNamespace(gui_role='operator', gui_pw_hash='x'),
+                        'MD1SYS': SimpleNamespace(), 'MD1ABC': SimpleNamespace()}
+        self.db = SimpleNamespace(get_entry=lambda call, add_new=False: self.entries.get(call))
+        bbs = SimpleNamespace(get_userDB=lambda: self.db, get_pms_cfg=lambda: {'user': 'MD1BOX', 'regio': ''}, _db=None)
+        self.mgr = MailServers(bbs=bbs, cfg_store=SimpleNamespace(get_CFG_mail_srv=lambda: {}),
+                               security_cls=lambda name: FakeSec(), revocations=False)
+        for target, value in (('core.routing.ip.ip_servers.own_calls', lambda: {'MD1BOX', 'MD1STA', 'MD1OWN'}),
+                              ('UserDB.rights_manager.blocked_reason', lambda *a, **k: '')):
+            patcher = mock.patch(target, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        patcher = mock.patch('UserDB.rights_manager.PRPRightsManager.is_cli_right',
+                             lambda mgr, call, right, is_auth, level='': call == 'MD1SYS' and right == 'routing_sysop')
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_own_calls_gui_admin_and_cli_sysop_are_refused(self):
+        self.assertTrue(self.mgr._radio_refused('MD1BOX-2'))              # the box / station / BBS sysop call
+        self.assertTrue(self.mgr._radio_refused('MD1OWN'))
+        self.assertTrue(self.mgr._radio_refused('MD1ADM'))                # GUI role admin
+        self.assertTrue(self.mgr._radio_refused('MD1SYS'))                # CLI rights routing_sysop
+        self.assertFalse(self.mgr._radio_refused('MD1OPR'))               # operator may (role_allowed)
+        self.assertFalse(self.mgr._radio_refused('MD1ABC'))
+
+    def test_a_broken_check_refuses(self):
         with mock.patch('UserDB.rights_manager.gui_role_of', side_effect=OSError('db gone')):
-            self.assertEqual(radio.radio_role('MD1ABC', (), broken), 'admin')     # fail closed
+            self.assertTrue(self.mgr._radio_refused('MD1ABC'))
 
 
 class TestServer(Base):
@@ -152,7 +174,7 @@ class TestServer(Base):
         ctx.cfg.update(radio.radio_cfg(dict(ctx.cfg, on=True), '127.0.0.1', self.port))
         ctx.sec = radio.RadioSecurity('pop3', get_security=lambda: self.system)
         ctx.auth = radio.RadioAuth(FakeAuth({'MD1XYZ': (PW, True), 'MD1ADM': (PW, True)}),
-                                   {'MD1ADM': 'admin'}.get)
+                                   lambda call: call == 'MD1ADM')
         srv = radio.radio_class(Pop3Server, 'pop3')(ctx.cfg, ctx)
         ok, reason = srv.start()
         self.assertTrue(ok, reason)
@@ -224,6 +246,17 @@ class TestServer(Base):
             self.assertEqual(self.system.reports, [])
             self.assertTrue(self.talk(first, b'QUIT').startswith(b'+OK'))
             self.connect_later()                                       # left: free again
+
+    def test_a_register_error_frees_the_gate(self):
+        """ SECURITY>BBS-73 KANN 2: an error between accept and the selector leaves no place taken """
+        srv = self.serve()
+        with mock.patch.object(ip_servers, 'peer_allowed', return_value=True), \
+                mock.patch.object(srv._sel, 'register', side_effect=ValueError('gone')):
+            file = self.connect()
+            self.assertEqual(file.readline(), b'')
+        self.assertEqual(srv._clients, {})
+        with mock.patch.object(ip_servers, 'peer_allowed', return_value=True):
+            self.connect_later()                                       # the sender's one place is free
 
     def test_idle_clock_stands_while_the_answer_is_out(self):
         srv = self.serve()

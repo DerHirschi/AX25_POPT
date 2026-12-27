@@ -591,9 +591,13 @@ POP3, NNTP and SMTP alike (`bbs/mail_server/radio.py`, `MailServers._radio_start
 - Security (`RadioSecurity`): every report carries `via='netrom_ip'`; it registers no service (the normal
   instance holds the registration); the login brake of the mail server (5 failures in 600 s, locked 600 s) counts
   also with the security system on, because the engine's protect list must not hold for a sender over radio.
-- No login with admin or sysop rights (`RadioAuth`, `ip_servers.role_allowed`): a call with the GUI role `admin`
-  (`gui_role_of`) or the BBS's own call is refused after the password check with the answer of a wrong password;
-  a role that cannot be read counts as admin.
+- No login with sysop rights (`RadioAuth`, `MailServers._radio_refused` -> `ip_servers.radio_login_refused`,
+  DEV-Core's one rule for every server on the NET/ROM IP): an own call (station calls, the box call
+  `bbs_main.user`, the BBS sysop `bbs_main.sysop`; base call), the GUI role `admin` (`gui_role_of`; operator may)
+  or CLI rights up to `routing_sysop` / `all` (`ip_servers.cli_sysop_check` with the BBS's user DB) are refused
+  after the password check with the answer of a wrong password; a check that fails refuses.
+- An error between accept and the selector closes the connection and frees its gate place (SECURITY>BBS-73 KANN
+  2).
 - The idle clock of a session stands still while its answer is not out yet (the server's buffer or the host's
   TCP, `ip_servers.unsent_bytes`): 30 KB take minutes at 1200 Bd.
 - Status: `MailServers.state()[name]['radio']` = `{state, reason, port}` of the listener (no address). The warning

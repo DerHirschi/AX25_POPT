@@ -424,11 +424,19 @@ class Pop3Server:
                 pass    # closing anyway
             self._drop_sock(sock)
             return
-        sock.setblocking(False)
         client = _Client(sock, ip, int(addr[1]))
-        self._clients[sock.fileno()] = client
+        try:
+            sock.setblocking(False)
+            self._clients[sock.fileno()] = client
+            self._sel.register(sock, selectors.EVENT_READ, client)
+        except (OSError, ValueError, KeyError) as ex:
+            # SECURITY>BBS-73 KANN 2: the socket went before it was registered - _close frees its places (_left)
+            log_throttled(logger, logging.WARNING, ('pop3_register', type(ex).__name__),
+                          f'{self.NAME}: connection not registered ({type(ex).__name__})')
+            client.lost = True          # the worker never heard of it
+            self._close(client, 'register')
+            return
         self.counts['accepted'] += 1
-        self._sel.register(sock, selectors.EVENT_READ, client)
         client.registered = True
         self._jobs.put(('open', client, None))
 

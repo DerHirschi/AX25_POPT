@@ -277,13 +277,21 @@ class MailServers:
         rcfg = radio.radio_cfg(cfg, addr, port)
         ctx = self.context(rcfg, name)
         ctx.sec = radio.RadioSecurity(name, clock=self._clock, get_security=self._get_security)
-        own = self._own()
-        ctx.auth = radio.RadioAuth(ctx.auth, lambda call: radio.radio_role(call, own, self.user_db))
+        ctx.auth = radio.RadioAuth(ctx.auth, self._radio_refused)
         srv = radio.radio_class(self._server_class(name), name)(rcfg, ctx)
         ok, reason = srv.start()
         if not ok:
             raise radio.RadioOpenFailed(reason)
         return srv
+
+    def _radio_refused(self, call: str) -> bool:
+        """ a mail login over radio: DEV-Core's one rule (own calls, GUI role admin, CLI rights routing_sysop /
+        'all'); the rights step with this user DB (none: ip_servers leaves it out, the login fails anyway) """
+        from types import SimpleNamespace
+        from core.routing.ip import ip_servers
+        user_db = self.user_db()
+        cli_sysop = ip_servers.cli_sysop_check(SimpleNamespace(userDB=user_db))
+        return ip_servers.radio_login_refused(call, cli_sysop=cli_sysop, user_db=user_db)
 
     def _radio_stop(self, name: str):
         li, self._radio[name] = self._radio[name], None
