@@ -21,6 +21,7 @@ from cfg.popt_config import POPT_CFG  # noqa: F401  (cfg_tx without the main win
 from gui.settings.cfg_write import cfg_tx
 from fnc.os_fnc import is_linux, is_macos
 from cfg.default_config import getNew_station_cfg, getNew_port_cfg
+from cfg.logger_config import logger
 from fnc.str_fnc import get_strTab
 from gui.settings.guiKISS_Settings import GuiKissSettings
 from gui.settings.port_settings import model, mesh_model, direwolf_model, agw_model, device_model, protocol_model
@@ -279,7 +280,7 @@ class PortSetTab:
                 if self._remote:
                     _disable_all(conn)
         if 'ax25' in groups:
-            self._build_ax25(page('pset_grp_ax25')).grid(row=0, column=0, sticky='nw')
+            self._build_ax25(page('pset_grp_ax25'), groups).grid(row=0, column=0, sticky='nw')
         if protocol_model.shows(groups):
             main = page('t2e_grp_protocol')
             # the expert groups on an inner tab of their own, shown while 'expert values' is on (reserve for
@@ -623,7 +624,7 @@ class PortSetTab:
                                  self.port_setting.get('parm_axip_Multicast', False))
 
     # ------------------------------------------------------------------ AX.25 parameters
-    def _build_ax25(self, parent):
+    def _build_ax25(self, parent, groups=()):
         frame = ttk.LabelFrame(parent, text=self._get('pset_grp_ax25'), padding=(10, 4))
         # user 22.12.: the long help texts as ⓘ tooltips (same string keys)
         info_icon(frame, self._get('port_cfg_std_parm')).grid(row=1, column=5, sticky='w', padx=(4, 0))
@@ -686,7 +687,37 @@ class PortSetTab:
         ttk.Checkbutton(frame, text=self._get('pset_maxframe_auto'),
                         variable=self._var('maxframe_auto', tk.BooleanVar, self._form['maxframe_auto'])
                         ).grid(row=7, column=2, columnspan=2, sticky='w')
+        if protocol_model.dcd_shows(groups):
+            self._build_dcd(frame, 8)
         return frame
+
+    def _build_dcd(self, frame, row):
+        """ P99 B: source "channel busy" (Dire Wolf's DCD lines, a GPIO input, off) and the GPIO values, shown only
+            with 'gpio'. Not Dire Wolf's own DCD output (direwolf_model dcd_gpio) """
+        line = ttk.Frame(frame)
+        line.grid(row=row, column=0, columnspan=6, sticky='w', pady=(4, 0))
+        self._proto_widget(line, 'dcd_source', 0, 0, right=12)
+        # two lines: one was too wide at 1280x720 with 10 % wider fonts (NL, DE); the second only with 'gpio'
+        box = self._dcd_box = ttk.Frame(line)
+        box.grid(row=0, column=2, sticky='w')
+        self._proto_widget(box, 'dcd_pin', 0, 0, right=0)
+        box2 = self._dcd_box2 = ttk.Frame(line)
+        box2.grid(row=1, column=0, columnspan=3, sticky='w')
+        self._proto_widget(box2, 'dcd_active_low', 0, 0, right=12)
+        self._proto_widget(box2, 'dcd_debounce', 0, 2, right=8)
+        self._proto_widget(box2, 'dcd_hold', 0, 4, right=0)
+        self._dcd_state()
+
+    def _dcd_state(self):
+        box = getattr(self, '_dcd_box', None)
+        if box is None:
+            return
+        self._sync_protocol()
+        for widget in (box, self._dcd_box2):
+            if protocol_model.dcd_gpio_on(self._protocol_form()):
+                widget.grid()
+            else:
+                widget.grid_remove()
 
     # ------------------------------------------------------------------ EAX.25 / DAMA (R35)
     def _protocol_form(self) -> dict:
@@ -811,6 +842,7 @@ class PortSetTab:
 
     def _on_protocol(self, _event=None):
         self._protocol_state()
+        self._dcd_state()
         self.set_need_reinit()
 
     def _sync_protocol(self):
@@ -831,6 +863,18 @@ class PortSetTab:
                     form[field] = protocol_model.CHOICES[field][names.index(text)]
             else:
                 form[field] = var.get()
+
+    def _dcd_errors(self, tx) -> list:
+        """ P99 B: the GPIO DCD pin against the automation GPIO, Dire Wolf's PTT/DCD pins and the other ports
+            (protocol_model.dcd_pin_errors; nothing is switched) """
+        try:
+            return protocol_model.dcd_pin_errors(
+                self.port_setting.get('parm_PortNr', -1), self._protocol_form(), self.port_setting,
+                tx.get_port_CFGs(), tx.get_gpio_cfg(), tx.get_automation_rules_cfg(), tx.get_ext_process_cfg(),
+                get=self._get)
+        except Exception as ex:     # noqa: BLE001 - a config not readable: the core checks again at its start
+            logger.warning(f'port settings: GPIO DCD pin not checked: {ex!r}')
+            return []
 
     def _t2_auto_check(self):
         var = self._vars.get('t2_auto')
@@ -1264,6 +1308,8 @@ class PortSetTab:
             # TNC2-EMU: callsigns -> PoPT stations (CLI TNC) on the radio port; check before saving
             self.errors = tnc2emu_model.apply_mycalls(tx, new_cfg['parm_tnc2emu'], getNew_station_cfg,
                                                       dry_run=True)
+        if not self.errors and getattr(self, '_dcd_box', None) is not None:
+            self.errors = self._dcd_errors(tx)
         if self._tnc2emu_view is not None:
             self._tnc2emu_view.set_errors(self.errors)
         self._show_errors()

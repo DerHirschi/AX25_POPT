@@ -75,6 +75,13 @@ Welcher Anschluss am Funkgerät DCD oder Squelch führt und mit welcher Spannung
 | `parm_dcd_gpio_debounce_ms` | `20` | so lange muss ein neuer Pegel stehen, bevor er zählt (die Squelch flattert); 0 bis 1000 |
 | `parm_dcd_gpio_hold_ms` | `100` | so lange gilt der Kanal nach dem Ende noch als belegt; 0 bis 5000 |
 
+Einstellen: Einstellungen › Ports › der KISS-Port › Reiter „AX.25“, Zeile „Quelle „Kanal belegt““ unter
+„T1 halten bei fremdem Träger“. Pin, „aktiv-tief“, „Entprellen“ und „Nachhalten“ stehen nur mit „GPIO-Eingang“
+da. Beim Speichern prüft PoPT den Pin, wenn Quelle oder Pin geändert wurden: kein Bus-Pin, kein Pin der
+GPIO-Automation oder ihrer Regeln, kein PTT/DCD-Pin von Dire Wolf (wie PoPT dessen conf schreibt; eine eigene
+conf prüft der Kern beim Start), kein Pin eines anderen Ports. Sonst wird nicht gespeichert, die Fehlerzeile nennt
+den Grund. Nicht verwechseln mit „DCD-GPIO“ auf dem Reiter Dire Wolf: das ist Dire Wolfs eigener DCD-Ausgang.
+
 Die Quelle wirkt nur zusammen mit „T1 halten bei fremdem Träger“ (`parm_T1_hold_dcd`). Ab Werk ist beides so
 eingestellt, dass sich nichts ändert.
 
