@@ -15,7 +15,7 @@ _VALUES_LOCK = threading.Lock()
 
 # A sensor is a directory below ONE_WIRE_PATH named <family>-<serial>, hex digits (e.g. '28-0000075e3b4f').
 # device_path comes from the config: anything else ('../', '/', other names) is never read (SECURITY-58 L5).
-_DEVICE_ID = re.compile(r'^[0-9a-fA-F]{2}-[0-9a-fA-F]{1,16}$')
+_DEVICE_ID = re.compile(r'^[0-9a-fA-F]{2}-[0-9a-fA-F]{1,16}\Z')      # \Z: '$' lets a trailing '\n' through
 _BAD_IDS_LOGGED = set()
 
 

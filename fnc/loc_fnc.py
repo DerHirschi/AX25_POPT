@@ -69,7 +69,7 @@ def clean_locator(loc: str):
 
 
 # Maidenhead: field AA-RR, square 00-99, subsquare AA-XX, extended 00-99, then AA-XX again
-_LOCATOR_RE = re.compile(r'^[A-R]{2}(?:[0-9]{2}(?:[A-X]{2}(?:[0-9]{2}(?:[A-X]{2})?)?)?)?$')
+_LOCATOR_RE = re.compile(r'^[A-R]{2}(?:[0-9]{2}(?:[A-X]{2}(?:[0-9]{2}(?:[A-X]{2})?)?)?)?\Z')
 
 
 def is_valid_locator(loc, min_len: int = 4) -> bool:

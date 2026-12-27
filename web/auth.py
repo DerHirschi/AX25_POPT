@@ -52,7 +52,7 @@ LOGIN_STATES = (STATE_LIMITED, STATE_FULL)
 WRITABLE_FIELDS = frozenset(('web_pw_hash', 'web_state', 'web_pw_set'))
 
 _DUMMY_SALT = b'PoPT-web-dummy-salt'
-_BASE_CALL_RE = re.compile(r'^(?=.*[A-Z])(?=.*[0-9])[A-Z0-9]{3,6}$')
+_BASE_CALL_RE = re.compile(r'^(?=.*[A-Z])(?=.*[0-9])[A-Z0-9]{3,6}\Z')      # \Z: '$' lets a trailing '\n' through
 
 RESULT_OK = 'ok'
 RESULT_FAIL = 'fail'

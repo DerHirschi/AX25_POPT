@@ -48,7 +48,7 @@ COMMENT_MAX = 120
 ID_MAX = 12
 ICON_MAX_BYTES = 32 * 1024
 ICON_CACHE = 'private, max-age=604800'
-ICON_RE = re.compile(r'^[0-9]-\d{2}\.png$')
+ICON_RE = re.compile(r'^[0-9]-\d{2}\.png\Z')      # \Z: '$' lets a trailing '\n' through
 KINDS = ('station', 'wx', 'object', 'item')
 WX_KEYS = ('temp', 'wind', 'gust', 'dir', 'rain_1h', 'press', 'hum')
 NUM_KEYS = ('course', 'speed', 'alt')
