@@ -450,7 +450,10 @@ def setup_logging(app: str = 'popt') -> bool:
     write_log_banner()
     _log_system_info()
     _install_exception_hooks()
-    _setup_side_logs(datetime.now().strftime('%y%m%d'))
+    if st.setup_app != 'remote':
+        _setup_side_logs(datetime.now().strftime('%y%m%d'))
+    # else R71 (Testwache 89243af8e): PoPT.py --remote writes into the local data/logs only its popt-remote main
+    # log - the log book, BBS, PRP-Admin, CLI ... logs belong to the station (its own core), not this window
     return True
 
 
