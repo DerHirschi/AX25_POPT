@@ -11,7 +11,7 @@ herabgestuft). STAB D zeigt nur Ziele, STAB N nur Nachbarn, STAB <call>
 ein Ziel oder einen Nachbarn. Höchstens 20 Zeilen, ein Aufruf je 10 s.
 Der Bericht nennt nur Rufzeichen und Aliase von Knoten, keine Ports,
 keine Adressen und keine Nutzer.
-Lesen dürfen der eigene Sysop (SYS), Nachbarknoten über NET/ROM und
+Lesen dürfen der eigene Sysop (SYS), Nachbarknoten auf jedem Weg und
 Sysops, die in der User-DB als Sysop eines Nachbarknotens eingetragen
 sind. Der Sysop kann STAB in einer Rechtestufe freigeben, dann für alle
 mit dieser Stufe.

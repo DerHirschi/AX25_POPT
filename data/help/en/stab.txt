@@ -11,6 +11,6 @@ shows destinations only, STAB N neighbours only, STAB <call> one
 destination or neighbour. At most 20 lines, one call in 10 s.
 The report names only calls and aliases of nodes: no ports, no addresses,
 no users.
-It may be read by the own sysop (SYS), by neighbour nodes over NET/ROM and
+It may be read by the own sysop (SYS), by neighbour nodes on any way and
 by sysops entered in the user database as the sysop of a neighbour node.
 The sysop can give STAB in a rights level, then to everybody with it.

@@ -734,7 +734,7 @@ class DefaultCLI(object):
         return [cmd for cmd in self._command_set if cmd in CLI_DEF_CMD_BASIC]
 
     def _stab_reader(self) -> bool:
-        """ N107 b: a neighbour node (over L4) or the user DB sysop of one may read STAB without a level that has
+        """ N107 b: a neighbour node (any way) or the user DB sysop of one may read STAB without a level that has
         it (rights_manager.stab_reader); never a telnet guest or a call taken over by an alias. Errors: False """
         try:
             if self.is_unproven_guest() or self.conn_call_unproven():
@@ -744,7 +744,7 @@ class DefaultCLI(object):
             if engine is None or not getattr(engine, 'enabled', False):
                 return False
             neighbours = [getattr(peer, 'call', '') for peer in list(getattr(engine.db, 'peers', ()) or ())]
-            return rights_manager.stab_reader(self._connection.to_call_str, self._is_l4_conn(), neighbours) != ''
+            return rights_manager.stab_reader(self._connection.to_call_str, neighbours) != ''
         except Exception as ex:     # noqa: BLE001  fail-closed: the normal rights stay
             self._sysop_right_error('stab_reader', ex)
             return False

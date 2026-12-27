@@ -2,7 +2,7 @@ import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
 """DEV-Rechte R71 #13 (N107 b): CLI STAB - the stability report for sysops of neighbour nodes, read only.
 
 Rights: the own sysop (SYS) and a level with STAB (the option "everybody") through the normal rights; on top
-rights_manager.stab_reader: a routing neighbour coming over NET/ROM L4, or the user DB sysop (Sysop_Call) of a
+rights_manager.stab_reader: a routing neighbour (on every way alike), or the user DB sysop (Sysop_Call) of a
 neighbour's entry. Never a telnet guest, a call taken over by an alias, or a blocked station. The report
 (core/routing/stab_report.py): at most 20 lines, node calls only - no ports, addresses or users.
 Calls invented (MD<n>xxx), addresses RFC 5737; nothing is written to data/.
@@ -30,21 +30,22 @@ class TestStabReader(unittest.TestCase):
         nbr.Sysop_Call = 'MD4SYS'
         self.db = _FakeDB({'MD2NBR': nbr, 'MD4SYS': _client('MD4SYS'), 'MD5BAD': _client('MD5BAD', blocked=True)})
 
-    def reader(self, call, l4=True, neighbours=NBR):
-        return rm.stab_reader(call, l4, neighbours, self.db, self.glb)
+    def reader(self, call, neighbours=NBR):
+        return rm.stab_reader(call, neighbours, self.db, self.glb)
 
-    def test_neighbour_over_l4(self):
+    def test_neighbour(self):
         self.assertEqual(self.reader('MD2NBR'), 'neighbour')
         self.assertEqual(self.reader('MD2NBR-3'), 'neighbour')          # another SSID of the node
         self.assertEqual(self.reader('md3nbr'), 'neighbour')            # neighbour listed with an SSID
 
-    def test_neighbour_not_over_l4(self):
-        """over a plain AX.25 connect the neighbour's call is only a user call"""
-        self.assertEqual(self.reader('MD2NBR', l4=False), '')
+    def test_the_way_does_not_count(self):
+        """N107 b names the sysops of neighbour nodes, not a way: no way argument at all (test_node_conn_matrix)"""
+        import inspect
+        self.assertNotIn('l4', inspect.signature(rm.stab_reader).parameters)
 
     def test_node_sysop_from_the_user_db(self):
-        self.assertEqual(self.reader('MD4SYS', l4=False), 'node_sysop')
-        self.assertEqual(self.reader('MD4SYS-9', l4=True), 'node_sysop')
+        self.assertEqual(self.reader('MD4SYS'), 'node_sysop')
+        self.assertEqual(self.reader('MD4SYS-9'), 'node_sysop')
 
     def test_others_get_nothing(self):
         self.assertEqual(self.reader('MD9USR'), '')
@@ -59,7 +60,7 @@ class TestStabReader(unittest.TestCase):
     def test_error_is_no(self):
         broken = mock.Mock()
         broken.get_entry.side_effect = RuntimeError('broken')
-        self.assertEqual(rm.stab_reader('MD4SYS', False, NBR, broken, self.glb), '')
+        self.assertEqual(rm.stab_reader('MD4SYS', NBR, broken, self.glb), '')
 
 
 class TestStabReport(unittest.TestCase):
@@ -151,13 +152,13 @@ class TestStabInTheCli(unittest.TestCase):
         self.assertNotIn(STAB_CMD, CLI_DEF_CMD_NODE)
         self.assertNotIn(STAB_CMD, CLI_DEF_CMD_SYSOP)
 
-    def test_neighbour_over_l4_gets_it(self):
+    def test_neighbour_gets_it(self):
         c, _ = self.cli()
         with mock.patch.object(rm, 'stab_reader', return_value='neighbour') as reader:
             self.assertIn(STAB_CMD, c.get_allowed_cmds())
         args = reader.call_args[0]
-        self.assertEqual(args[:2], ('MD2NBR', True))
-        self.assertEqual(sorted(args[2]), sorted(NBR))
+        self.assertEqual(args[0], 'MD2NBR')
+        self.assertEqual(sorted(args[1]), sorted(NBR))
 
     def test_plain_user_not(self):
         c, _ = self.cli(call='MD9USR', uid='AX-1')

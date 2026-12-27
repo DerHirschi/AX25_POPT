@@ -188,10 +188,10 @@ def is_blocked(call_str: str, user_db=None, global_rights=None) -> bool:
     return bool(blocked_reason(call_str, user_db, global_rights))
 
 
-def stab_reader(call_str: str, l4: bool, neighbours, user_db=None, global_rights=None) -> str:
+def stab_reader(call_str: str, neighbours, user_db=None, global_rights=None) -> str:
     """ N107 b (CLI STAB, read only): why this station may read the stability report on top of its rights
-    level - 'neighbour': it comes over NET/ROM L4 (or a local link) and its base call is a routing neighbour;
-    'node_sysop': the user DB names its base call as Sysop_Call of a routing neighbour's entry (set at this
+    level - 'neighbour': its base call is a routing neighbour, on every way the same (N107 b names the sysops
+    of neighbour nodes, not a way; test_node_conn_matrix: the same rights on every way); 'node_sysop': the user DB names its base call as Sysop_Call of a routing neighbour's entry (set at this
     station, never by the station itself); '' none. The own sysop (SYS login) and a level with STAB (the
     option "everybody") come through the normal rights. A blocked station: ''. Never raises: in doubt ''.
     The caller passes only a proven call (no telnet guest, no call taken over by an alias). """
@@ -202,7 +202,7 @@ def stab_reader(call_str: str, l4: bool, neighbours, user_db=None, global_rights
         nbr = {_base_call_of(c) for c in (neighbours or ()) if _base_call_of(c)}
         if not nbr:
             return ''
-        if l4 and base in nbr:
+        if base in nbr:
             return 'neighbour'
         if user_db is None:
             user_db = _default_db()
