@@ -292,6 +292,19 @@ class SecurityEngine:
             self.errors += 1
             logger.error(f'Security: audit failed: {ex!r}')
 
+    def audit_healthy(self) -> bool:
+        """ SECURITY>PRP-67 SOLL 1: True only while audit lines reach the disk (store.healthy: writer running,
+        last write good, day limit not reached, disk not full). A fail-closed caller (PRP console, D.9) asks it
+        before the line and refuses when False; whether audit() itself failed it sees in `errors` as today.
+        Never raises: any error is False (B-0318). """
+        try:
+            return bool(self.store.healthy())
+        except Exception as ex:
+            self.errors += 1
+            log_throttled(logger, logging.ERROR, ('sec_audit_healthy', type(ex).__name__),
+                          f'Security: audit state not known ({type(ex).__name__}), not healthy')
+            return False
+
     def notice(self, area: str, kind: str, text: str = '', text_key: str = '', args=None, severity: str = 'warn',
                ref: str = '', key: str = '') -> int:
         """ Notice for the sysop that stays until acknowledged (C2); also while the system is off.

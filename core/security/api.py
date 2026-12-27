@@ -97,6 +97,9 @@ class NullSecurity:
     def audit(self, *args, **kwargs):
         pass
 
+    def audit_healthy(self) -> bool:
+        return False            # nothing is written anywhere: a fail-closed caller refuses
+
     def notice(self, *args, **kwargs) -> int:
         return 0
 
@@ -184,6 +187,7 @@ class SecurityAPI:
         self.report = engine.report
         self.count = engine.count
         self.audit = engine.audit
+        self.audit_healthy = engine.audit_healthy      # SECURITY>PRP-67 SOLL 1
         self.notice = engine.notice
         self.register_check = engine.register_check
         self.register_lock_provider = engine.register_lock_provider

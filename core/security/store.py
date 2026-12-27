@@ -28,6 +28,8 @@ from cfg.logger_config import logger
 MAX_EVENT_LINES_DAY = 100000    # event records per day (~15 MB) - flood of spoofed source IPs (review S4)
 MAX_AUDIT_LINES_DAY = 20000     # audit records per day
 FLUSH_SEC = 5.0
+MIN_FREE_BYTES = 4 * 1024 * 1024    # audit_healthy(): less free space than this on the archive's disk = not healthy
+BEAT_MAX_S = 3 * FLUSH_SEC + 5.0    # the writer thread loops at least every FLUSH_SEC; older beat = stuck
 MAX_LOAD_LINES = 200000         # guard for one load_range() call
 NAMES = ('events', 'hours', 'actions', 'audit')
 
@@ -35,6 +37,24 @@ NAMES = ('events', 'hours', 'actions', 'audit')
 def _day_limit(name: str):
     """ Records per day for `name` (None: no limit). Read at run time (tests change the constants). """
     return {'events': MAX_EVENT_LINES_DAY, 'audit': MAX_AUDIT_LINES_DAY}.get(name)
+
+
+def _free_bytes(path: str) -> int:
+    """ free bytes for this user on the disk of path (its nearest existing folder); 0 when not known """
+    import shutil
+    probe = os.path.abspath(path)
+    while probe and not os.path.isdir(probe):
+        parent = os.path.dirname(probe)
+        if parent == probe:
+            return 0
+        probe = parent
+    try:
+        if hasattr(os, 'statvfs'):
+            st = os.statvfs(probe)
+            return int(st.f_bavail * st.f_frsize)
+        return int(shutil.disk_usage(probe).free)
+    except OSError:
+        return 0
 
 
 def month_key(ts: float) -> str:
@@ -163,6 +183,10 @@ class SecurityStore:
         self.errors = 0
         self.written = 0
         self.dropped = 0                # archive lines not written (daily limit, unserializable)
+        # audit_healthy() (SECURITY>PRP-67 SOLL 1): the last flush failed / the audit's day limit / writer alive
+        self.write_ok = True
+        self.audit_full_day = ''
+        self.beat = 0.0
 
     @property
     def bans_file(self) -> str:
@@ -205,10 +229,12 @@ class SecurityStore:
         buffer, first, last_cleanup = {}, None, 0.0
         day, day_lines, day_warned = '', {}, set()
         while True:
+            self.beat = time.monotonic()        # before the wait: get() blocks at most FLUSH_SEC
             try:
                 item = self._q.get(timeout=FLUSH_SEC)
             except queue.Empty:
                 item = False
+            self.beat = time.monotonic()
             stop = item is None
             # Every step guarded: an exception must never end this thread (review S9) – the queue
             # would then grow without limit.
@@ -221,6 +247,8 @@ class SecurityStore:
                     limit = _day_limit(name)
                     if limit is not None and day_lines.get(name, 0) >= limit:
                         self.dropped += 1
+                        if name == 'audit':
+                            self.audit_full_day = day
                         if name not in day_warned:
                             day_warned.add(name)
                             logger.warning(f'Security: archive limit of {limit} {name} records '
@@ -242,6 +270,7 @@ class SecurityStore:
             except Exception as ex:
                 self.errors += 1
                 self.dropped += 1
+                self.write_ok = False
                 logger.error(f'Security: archive writer: {ex!r}')
                 if buffer and first and time.monotonic() - first >= 10 * FLUSH_SEC:
                     buffer, first = {}, None        # do not retry a broken buffer forever
@@ -256,10 +285,26 @@ class SecurityStore:
                 with os.fdopen(fd, 'a', encoding='utf-8') as file:
                     file.write('\n'.join(lines) + '\n')
                 self.written += len(lines)
+            self.write_ok = True
         except OSError as ex:
             self.errors += 1
+            self.write_ok = False
             log_throttled(logger, logging.ERROR, ('sec_store', 'write'),
                           f'Security: archive write to {self.path} failed: {ex}')
+
+    def healthy(self, now=None) -> bool:
+        """ SECURITY>PRP-67 SOLL 1: may a caller count on its audit line reaching the disk? False when the writer
+        thread is not running or stuck, the last write failed, the audit's day limit was reached today, or the
+        disk has less than MIN_FREE_BYTES free. put() itself never tells: the line only goes into the queue. """
+        now = time.monotonic() if now is None else now
+        thread = self._thread
+        if thread is None or not thread.is_alive():
+            return False
+        if not self.beat or now - self.beat > BEAT_MAX_S:
+            return False
+        if not self.write_ok or self.audit_full_day == time.strftime('%Y-%m-%d'):
+            return False
+        return _free_bytes(self.path) >= MIN_FREE_BYTES
 
     def cleanup(self, now=None):
         """ Delete month files whose month ended more than retention_days ago. """
