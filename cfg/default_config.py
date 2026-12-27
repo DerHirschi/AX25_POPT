@@ -1,6 +1,6 @@
 from datetime import timedelta
 
-from bbs.bbs_constant import GET_MSG_STRUC
+from bbs.bbs_constant import automail_msg_conf
 from cfg.constant import DEF_STAT_QSO_TX_COL, DEF_STAT_QSO_RX_COL, DEF_PORT_MON_TX_COL, DEF_PORT_MON_RX_COL, \
     DEF_PORT_MON_BG_COL, TNC_KISS_CMD, TNC_KISS_CMD_END, DEF_STAT_QSO_BG_COL, DEF_TEXTSIZE, TASK_TYP_BEACON, \
     TASK_TYP_MAIL, CLI_TYP_NO_CLI
@@ -329,11 +329,9 @@ def getNew_BBS_REJ_cfg():
     )
 
 def getNew_AUTOMAIL_task():
-    msg_conf        = GET_MSG_STRUC()
-    msg_conf['msg'] = ''
     return dict(
         task_typ        = TASK_TYP_MAIL,
-        msg_conf        = dict(msg_conf),
+        msg_conf        = automail_msg_conf(),     # plain data, no header (live log: b'' refused every save)
         conf_enc        = 'UTF-8',
         env_vars        = False,
         scheduler_cfg   = dict(getNew_schedule_config()),

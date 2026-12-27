@@ -2088,7 +2088,8 @@ class BBS:
             send), False when storing failed (SCHEDULER>BBS-3: None stays 'old version without a result'). """
         log_tag = self._logTag + 'Send Scheduled MSG> '
 
-        msg_conf = conf.get('msg_conf', GET_MSG_STRUC())
+        msg_conf = GET_MSG_STRUC()          # the stored task has no header (bbs_constant.automail_*): every mail field
+        msg_conf.update(conf.get('msg_conf') or {})
         conf_enc = conf.get('encoding', 'ASCII')
         env_vars = conf.get('env_vars', False)
 

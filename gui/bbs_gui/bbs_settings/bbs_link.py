@@ -54,6 +54,22 @@ def _collector(owner):
     return None
 
 
+def _args_refused(name: str, args: dict) -> str:
+    """ the reason the core's argument check (Command.check_args: plain, known, typed) gives, '' when it passes or
+        the command is not known here - the GUI shows the real reason instead of 'no connection to the core' """
+    from core.ui_port.commands import COMMANDS, CommandRefused
+    cmd = COMMANDS.get(name)
+    if cmd is None:
+        return ''
+    try:
+        cmd.check_args(args)
+    except CommandRefused as ex:
+        return str(ex) or NO_CORE
+    except Exception:       # noqa: BLE001 - a check that fails here is left to the core, which answers itself
+        return ''
+    return ''
+
+
 def async_ok(owner) -> bool:
     """ #8: a query_async answer reaches owner - its collector polls the client (TkUiCollector.drain) """
     return owner is not None and hasattr(_collector(owner), 'poll_client')
@@ -215,6 +231,10 @@ class BbsLink:
     def _call_result(self, name: str, req: Request, **args):
         """ a command with a result (KOORDINATION>CORE-96): the result comes in its job_done, only to this client -
             the collector's result subscription takes it (as for the slow queries) """
+        refused = _args_refused(name, args)
+        if refused:                     # the core would refuse it as well: its reason, not 'no connection' (live log)
+            req.finish(False, refused)
+            return
         client, col = ui_access.client_of(self._owner), _collector(self._owner)
         if client is None or col is None or not hasattr(col, 'result_waiters') or not col.results_of(client):
             req.finish(False, NO_CORE)

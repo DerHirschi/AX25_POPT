@@ -14,6 +14,7 @@ import copy
 import tkinter as tk
 from tkinter import messagebox, ttk
 
+from bbs.bbs_constant import automail_tasks
 from cfg.bundled import bundled
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
@@ -255,7 +256,10 @@ class BBSSettingsMain(tk.Toplevel):
                 self._save_own(finish)
             else:
                 finish(False)
-        when_done(self, self._bbs_link.request('bbs.cfg_apply', cfg=copy.deepcopy(self._pms_cfg)), answer)
+        cfg = copy.deepcopy(self._pms_cfg)
+        if 'auto_mail_tasks' in cfg:        # a task of an older version with bytes: refused by the facade (live log)
+            cfg['auto_mail_tasks'] = automail_tasks(cfg['auto_mail_tasks'])[0]
+        when_done(self, self._bbs_link.request('bbs.cfg_apply', cfg=cfg), answer)
         return box[0] if box else None
 
     def _save_own(self, done):
