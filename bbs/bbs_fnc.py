@@ -208,7 +208,7 @@ def parse_forward_header(header):
     if not prop_bid_ok(hdr[5]):
         _bad_header("Header BID refused", header)           # SECURITY>BBS-17: no control byte, at most 12
         return None
-    if not hdr[6].isdigit() or len(hdr[6]) > 9:
+    if not (hdr[6].isascii() and hdr[6].isdigit()) or len(hdr[6]) > 9:     # BBS-83: no '²', no Arabic digits
         _bad_header("Header size not a number", header)
         return None
     if hdr[0] == 'FA':

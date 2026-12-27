@@ -57,11 +57,12 @@ RX_ABS_MAX = 2 * 1024 * 1024
 
 
 def rx_size(prop: dict) -> int:
-    """ the proposed size as int: 0 without one (W0RLI), -1 when it is not a number """
-    try:
-        return int(str((prop or {}).get('message_size', 0) or 0).strip())
-    except (TypeError, ValueError):
+    """ the proposed size as int: 0 without one (W0RLI), -1 when it is not a number of ASCII digits only
+        (SECURITY>BBS-83: int() took '+1', '1_000' and other scripts' digits) """
+    text = str((prop or {}).get('message_size', 0) or 0).strip()
+    if not (text.isascii() and text.isdigit()):
         return -1
+    return int(text)
 
 
 _EOM_BACK = 6       # '\r' (lookbehind) + '/ex\r\n': a text end that began before the new bytes is found again
