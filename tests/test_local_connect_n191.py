@@ -182,6 +182,7 @@ class TestFacade(Base):
         self.connect(client=self.operator)
         op = self.uplink()
         self.assertTrue(op.auto_login_off)
+        self.assertEqual((op.built_by_client, op._wire.built_by_client), (self.operator, self.operator))
         self.assertFalse(self.auto_login_allowed(op))
         op.conn_disco()
         self.run_core()
@@ -189,6 +190,7 @@ class TestFacade(Base):
         adm = self.uplink()
         self.assertIsNot(adm, op)
         self.assertFalse(adm.auto_login_off)
+        self.assertFalse(hasattr(adm, 'built_by_client'))
         self.assertTrue(self.auto_login_allowed(adm))
 
     def test_unknown_client_no_auto_login(self):
@@ -264,8 +266,8 @@ class TestChannelGuardOnLocalLinks(Base):
         with auto_login_gate.blocked():
             uplink, _err = self.local()
         target = uplink._wire
-        self.assertIs(target.auto_login_off, True)          # built inside the gate too (constructor)
-        target.auto_login_off = False                       # only the other end could free it now
+        self.assertEqual(target.built_by_client, auto_login_gate.UNKNOWN_CLIENT)   # built inside the gate too
+        target.built_by_client = ''                         # only the other end could free it now
         target._wire = None
         from core.ui_port.commands import write_refusal
         self.assertTrue(write_refusal(target, 5))

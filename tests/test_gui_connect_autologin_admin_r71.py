@@ -59,6 +59,7 @@ class TestChanConnect(unittest.TestCase):
         conn_port._chan_connect(self.core, self.remote_op, ch_id=3, dest_call='MD3BOX', own_call='MD1NOD', via=[],
                                 port_id=0, axip_host='', axip_port=0, local=False)
         self.assertIs(seen['conn'].auto_login_off, True)
+        self.assertEqual(seen['conn'].built_by_client, self.remote_op)
         conn_port._chan_connect(self.core, self.remote_admin, ch_id=3, dest_call='MD3BOX', own_call='MD1NOD',
                                 via=[], port_id=0, axip_host='', axip_port=0, local=False)
         self.assertFalse(hasattr(seen['conn'], 'auto_login_off'))
@@ -92,7 +93,8 @@ class TestL4Connect(unittest.TestCase):
         self.assertEqual(self.run_l4(self.op), [4, 'connected'])
         self.assertEqual(self.seen, [True])
         self.assertIs(self.session.auto_login_off, True)
-        del self.session.auto_login_off
+        self.assertEqual(self.session.built_by_client, self.op)
+        del self.session.auto_login_off, self.session.built_by_client
         self.run_l4(self.adm)
         self.assertEqual(self.seen, [True, False])
         self.assertFalse(hasattr(self.session, 'auto_login_off'))

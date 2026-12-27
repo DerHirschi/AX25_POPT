@@ -1,6 +1,6 @@
 """
 SECURITY>CORE-86 (KOORDINATION R71): channel commands of a client below admin (unknown role: fail closed) only on
-connections a client below admin built (auto_login_off) or incoming ones - never on a service channel, never after
+connections a client below admin built (built_by_client) or incoming ones - never on a service channel, never after
 our SYS login (cli.sysop_priv) or while it runs (cli._sys_login). chan.send, chan.linkholder, chan.cli_remote,
 chan.disconnect, chan.disconnect_all (skips), chan.set_rnr (reachable from the net below admin). Admin and the
 local GUI (admin): unchanged. Invented calls MD<n>xxx.
@@ -22,6 +22,7 @@ class Conn:
         self.is_incoming_conn = incoming
         if own:
             self.auto_login_off = True
+            self.built_by_client = 'net1'
         self.cli = SimpleNamespace(sysop_priv=sysop, _sys_login=object() if login_running else None)
         self.sent, self.disco, self.rnr = [], 0, None
         self.cli_remote = True
@@ -139,6 +140,16 @@ class TestRule(Base):
         bad = Bad()
         self.assertEqual(C.write_refusal(bad, 1), 'check failed')
 
+    def test_auto_login_off_alone_frees_nothing(self):
+        """ KANN 2 (KOORDINATION R71): only built_by_client frees; auto_login_off has other setters (the CLI) """
+        conn = self.conns[3]
+        conn.auto_login_off = True
+        self.assertEqual(C.write_refusal(conn, 3), 'not built by a client below admin')
+        conn.built_by_client = ''
+        self.assertTrue(C.write_refusal(conn, 3))
+        conn.built_by_client = 'net7'
+        self.assertEqual(C.write_refusal(conn, 3), '')
+
     def test_remote_sysop_login_closed(self):
         """ SECURITY>CORE-89 SOLL 1: the other station logged in with SYS here """
         conn = self.conns[2]
@@ -170,9 +181,10 @@ class TestSetRnrOverTheNet(unittest.TestCase):
         from tests.test_ui_port_s2_facade import Conn as FConn, Rec, fake_core
         self.tasker = __import__('tests.test_ui_port_s2_facade', fromlist=['tasker_round']).tasker_round
         own, fwd, svc, inc = FConn(3), FConn(4), FConn(11), FConn(5)
-        own.auto_login_off = True                                   # built by the remote operator
+        own.built_by_client = self_id = 'net1'                      # built by the remote operator
+        del self_id
         own.is_incoming_conn = fwd.is_incoming_conn = svc.is_incoming_conn = False
-        svc.auto_login_off = True
+        svc.built_by_client = 'net1'
         inc.is_incoming_conn = True
         fwd.cli = SimpleNamespace(sysop_priv=False, _sys_login=None)
         self.conns = {3: own, 4: fwd, 11: svc, 5: inc}

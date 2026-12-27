@@ -108,21 +108,23 @@ def _chan_connect(core, client, ch_id, dest_call, own_call, via, port_id, axip_h
             raise ValueError('local connect: no port, via or AXIP address (port_id -1)')
         from core.routing.local_link import connect_outgoing
         engine = getattr(core, 'get_routing_engine', lambda: None)()
-        uplink, msg = connect_outgoing(engine, own_call, channel=ch_id, dest=dest_call, popt=core,
-                                       auto_login=admin)
+        from core.auto_login_gate import blocked
+        with blocked(client) if not admin else _no_gate():     # both ends marked built_by_client (CORE-89)
+            uplink, msg = connect_outgoing(engine, own_call, channel=ch_id, dest=dest_call, popt=core,
+                                           auto_login=admin)
         if uplink is None:
             raise JobFailed(str(msg or 'local connect refused').strip())
         return
     if len(via) > MAX_VIA or not all(type(call) is str and call for call in via):
         raise ValueError(f'via: up to {MAX_VIA} calls')
     from core.auto_login_gate import blocked
-    with blocked() if not admin else _no_gate():
+    with blocked(client) if not admin else _no_gate():
         conn, msg = core.connection_manager.new_outgoing_connection(
             dest_call=dest_call, own_call=own_call, via_calls=list(via), port_id=port_id,
             axip_add=(axip_host, axip_port) if axip_host else ('', 0), exclusive=True, link_conn=None, channel=ch_id)
     if conn and not admin:
         from core.auto_login_gate import mark
-        mark(conn)                      # also for a CLI built later (cliMain._auto_login_allowed reads it)
+        mark(conn, client)              # also for a CLI built later (cliMain._auto_login_allowed reads it)
     if not conn:
         raise JobFailed(str(msg or 'connect refused').strip())
 

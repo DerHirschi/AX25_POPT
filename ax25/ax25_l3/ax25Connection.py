@@ -254,8 +254,7 @@ class AX25Conn:
         (outgoing connection of a remote user, e.g. 'C' in the node CLI or a NET/ROM downlink)
         stat_cfg_alias_of: own call is the routing alias of this station (incoming connect
         to the node alias, TNN istome()): its config and CLI are used as our own """
-        if auto_login_gate.is_blocked():
-            self.auto_login_off = True      # built for a GUI client that is not admin (SECURITY>CORE-85 KANN 3)
+        auto_login_gate.mark_built(self)    # built for a GUI client below admin: both marks (SECURITY>CORE-85)
         self._stat_cfg_fallback = str(stat_cfg_fallback or '')
         self._stat_cfg_alias_of = str(stat_cfg_alias_of or '')
         self._stat_cfg_borrowed = False   # True: config of the fallback station is used

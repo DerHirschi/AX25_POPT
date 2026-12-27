@@ -64,13 +64,15 @@ class TestMarkInConstructor(unittest.TestCase):
     def _check(self, cls, args):
         """ the constructor stops at its first use of the (missing) handler; the mark is set before """
         inside = object.__new__(cls)
-        with gate.blocked(), self.assertRaises(Exception):          # noqa: B017 - stops on None on purpose
+        with gate.blocked('net5'), self.assertRaises(Exception):    # noqa: B017 - stops on None on purpose
             cls.__init__(inside, *args)
         self.assertIs(inside.__dict__.get('auto_login_off'), True)
+        self.assertEqual(inside.__dict__.get('built_by_client'), 'net5')
         outside = object.__new__(cls)
         with self.assertRaises(Exception):                          # noqa: B017
             cls.__init__(outside, *args)
         self.assertIsNot(outside.__dict__.get('auto_login_off'), True)
+        self.assertNotIn('built_by_client', outside.__dict__)
 
 
 if __name__ == '__main__':

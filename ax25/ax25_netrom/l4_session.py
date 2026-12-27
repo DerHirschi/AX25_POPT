@@ -117,8 +117,7 @@ class NetRomL4Session:
 
     def __init__(self, popt_handler, dest_call: str, own_call: str, port_id: int = -1, circuit=None,
                  incoming: bool = False, fixed_rights_level: str = ''):
-        if auto_login_gate.is_blocked():
-            self.auto_login_off = True      # built for a GUI client that is not admin (SECURITY>CORE-85 KANN 3)
+        auto_login_gate.mark_built(self)    # built for a GUI client below admin: both marks (SECURITY>CORE-85)
         self._popt_handler = popt_handler
         self._userDB = popt_handler.userDB
         self.port_id = int(port_id)
