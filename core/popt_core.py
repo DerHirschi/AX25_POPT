@@ -524,8 +524,10 @@ class PoPTCore(object):
         # Notifications first: the stop message goes out, closing ports are no 'port down'
         notify_hub = getattr(self, '_notify', None)
         if notify_hub is not None:
-            step('notify uninstall', uninstall_notify)
+            # the stop message first, then uninstall: uninstall drops the BBS provider of pr_mail, the stop message
+            # found 'BBS not running' and was lost (live log, KOORDINATION R71)
             step('notify', notify_hub.stop, timeout=3.0)
+            step('notify uninstall', uninstall_notify)
         # Services end their own work first (BBS forward, connections PRIO 34, ...) while everything still runs
         if self._shutdown is not None:
             step('services', self._shutdown.run, port_id=None)

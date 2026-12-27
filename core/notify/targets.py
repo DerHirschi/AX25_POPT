@@ -47,6 +47,7 @@ class NotifyTarget:
     min_gap_s = 1.0         # least time between two messages of this target
     local     = False       # False = leaves this station (Telegram, mail): details without plain IPs
     skip_categories = frozenset()   # categories never sent to this target (e.g. mail about mail)
+    waiting_problems = frozenset()  # problem() texts the target waits out: logged as INFO (the messages stay)
 
     def __init__(self, name: str, cfg: dict):
         self.name = name
