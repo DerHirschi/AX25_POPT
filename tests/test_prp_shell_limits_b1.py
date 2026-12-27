@@ -139,5 +139,57 @@ class RealShellDuringTransfer(k6._Base):
         self.assertIsNone(proc.poll())
 
 
+class ReapOutsideTheCron(unittest.TestCase):
+    """ SECURITY>PRP-91 KANN: close() runs in the connection's cron too; a process that SIGKILL does not reap at once
+    holds the caller at most REAP_NOW_S, the rest waits in a daemon thread """
+
+    def fake(self, ends_at_once):
+        from prp.prp_shell import session as ses
+        proc = mock.Mock(pid=4242)
+        waits = []
+
+        def wait(timeout):
+            waits.append(timeout)
+            if not ends_at_once and len(waits) == 1:
+                raise ses.subprocess.TimeoutExpired('sh', timeout)
+            return -9
+        proc.wait.side_effect = wait
+        s = ses.ShellSession.__new__(ses.ShellSession)
+        s._lock, s.ended, s.proc = ses.threading.Lock(), '', proc
+        return ses, s, proc, waits
+
+    def test_a_hanging_process_does_not_hold_the_caller(self):
+        ses, s, proc, waits = self.fake(ends_at_once=False)
+        with mock.patch.object(ses.os, 'killpg') as kill, mock.patch.object(ses.threading, 'Thread') as thread:
+            s.close(ses.END_TIME)
+        kill.assert_called_once_with(4242, ses.signal.SIGKILL)
+        self.assertEqual(waits, [ses.REAP_NOW_S])
+        proc.stdout.close.assert_not_called()                       # the reaper closes them
+        kw = thread.call_args.kwargs
+        self.assertTrue(kw['daemon'])
+        kw['target'](*kw['args'])                                   # run the reaper here
+        self.assertEqual(waits, [ses.REAP_NOW_S, ses.REAP_WAIT_S])
+        proc.stdout.close.assert_called_once_with()
+        proc.stdin.close.assert_called_once_with()
+
+    def test_a_process_that_ends_at_once_is_reaped_inline(self):
+        ses, s, proc, waits = self.fake(ends_at_once=True)
+        with mock.patch.object(ses.os, 'killpg'), mock.patch.object(ses.threading, 'Thread') as thread:
+            s.close(ses.END_TIME)
+            s.close(ses.END_TIME)                                   # idempotent
+        thread.assert_not_called()
+        self.assertEqual(waits, [ses.REAP_NOW_S])
+        proc.stdout.close.assert_called_once_with()
+
+    def test_the_reaper_never_raises(self):
+        from prp.prp_shell import session as ses
+        proc = mock.Mock()
+        proc.wait.side_effect = ses.subprocess.TimeoutExpired('sh', 5)
+        ses._reap(proc)
+        proc.wait.side_effect = RuntimeError('x')
+        ses._reap(proc)
+        self.assertEqual(proc.stdout.close.call_count, 2)
+
+
 if __name__ == '__main__':
     unittest.main()
