@@ -254,7 +254,6 @@ def dcd_users(pin, port_cfgs) -> List[str]:
 
 
 REMOTE_FIXED = (0, 1)               # ID EEPROM of the HAT: never switched from remote
-REMOTE_BUS_UNKNOWN = (2, 3, 7, 8, 9, 10, 11, 14, 15, 18, 19, 20, 21)    # locked too when the live state is unknown
 LIVE_GPIO = 'gpio'                  # live state of a pin: plain GPIO (in, out)
 
 
@@ -264,8 +263,9 @@ def remote_conflicts(pin, gpio_cfg=None, rules_cfg=None, port_cfgs=None, dw_pins
         not be switched from remote now. [] = free. live: what the kernel shows for the pin now - LIVE_GPIO, the
         ALT function ('a0 PWM0'), None = not known (fail closed). Reasons:
         'pin' (no line); 'id_eeprom' (BCM 0/1, always); 'alt' (live ALT function, or the pin setup took it from
-        one after a yes: pin_conf['taken_despite']), 'busy' (taken from another holder after a yes); 'bus' (live
-        state unknown and a usual bus pin: I2C, SPI, UART, PCM); 'onewire' (the 1-Wire pin); 'not_set_up' (no
+        one after a yes: pin_conf['taken_despite']), 'busy' (taken from another holder after a yes); 'unknown'
+        (live state not readable: every pin, unless the sysop released it so at the core's computer,
+        taken_despite 'unknown' - KOORDINATION 27.12.); 'onewire' (the 1-Wire pin); 'not_set_up' (no
         gpio_cfg entry), 'input', 'task' (its own alarm task), 'popt_gpio: <functions>' (another GPIO tool entry,
         a rule), 'dire_wolf', 'port <n>' (GPIO DCD input). The same lines as automation_owners, without the
         released gpio_cfg entry itself. A usual bus pin the kernel shows as plain GPIO is an ordinary output.
@@ -279,8 +279,6 @@ def remote_conflicts(pin, gpio_cfg=None, rules_cfg=None, port_cfgs=None, dw_pins
         why.append('id_eeprom')
     if live is not None and live != LIVE_GPIO:
         why.append('alt')
-    elif live is None and soc and key[1] in REMOTE_BUS_UNKNOWN:
-        why.append('bus')
     if key in _keys(onewire, chips):
         why.append('onewire')
     own, others = [], {}
@@ -298,6 +296,8 @@ def remote_conflicts(pin, gpio_cfg=None, rules_cfg=None, port_cfgs=None, dw_pins
         why.append('task')
     taken = {str(k) for p in own for k in (p.get('taken_despite') if _seq(p.get('taken_despite')) else ())}
     why += [k for k in ('alt', 'busy') if k in taken and k not in why]
+    if live is None and 'unknown' not in taken:
+        why.append('unknown')
     owners = automation_owners(others, rules_cfg, chips).get(key)
     if len(own) > 1:
         owners = (owners or []) + [f'GPIO tool pin {key[1]} (twice)']

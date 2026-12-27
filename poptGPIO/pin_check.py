@@ -55,6 +55,59 @@ def pinctrl_func(pin: int, run=subprocess.run):
     return True, f"{func} {name}".strip()
 
 
+_RASPI_GPIO = re.compile(r'^\s*GPIO\s+(\d+):.*?\bfunc=(\S+)')
+_PINMUX = re.compile(r'^pin\s+(\d+)\s+\([^)]*\):\s*(.*)$')
+PINMUX_GLOB = '/sys/kernel/debug/pinctrl/*bcm2*/pinmux-pins'     # SoC pin controller of the Pi (debugfs)
+
+
+def raspi_gpio_func(pin: int, run=subprocess.run):
+    """ (readable, ALT function or None) from 'raspi-gpio get <pin>' (older Pi OS): func=INPUT/OUTPUT is plain
+        GPIO, any other func (PWM0, SDA1, PCM_CLK) the ALT function. Read only. """
+    if not shutil.which('raspi-gpio'):
+        return False, None
+    try:
+        proc = run(['raspi-gpio', 'get', str(int(pin))], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                   universal_newlines=True, timeout=2.0)
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return False, None
+    m = _RASPI_GPIO.match(proc.stdout or '')
+    if not m or int(m.group(1)) != int(pin):
+        return False, None
+    func = m.group(2)
+    return (True, None) if func.upper() in ('INPUT', 'OUTPUT') else (True, func)
+
+
+def debugfs_func(pin: int, pattern=PINMUX_GLOB):
+    """ (readable, ALT function or None) from the kernel's pinmux-pins in debugfs (only if readable without
+        root): 'function <f>' other than gpio is the ALT function, an unclaimed mux is plain GPIO. Read only. """
+    import glob
+    for path in sorted(glob.glob(pattern))[:2]:
+        try:
+            with open(path, encoding='utf-8', errors='replace') as f:
+                text = f.read(256 * 1024)
+        except OSError:
+            continue
+        for line in text.splitlines():
+            m = _PINMUX.match(line.strip())
+            if not m or int(m.group(1)) != int(pin):
+                continue
+            func = re.search(r'\bfunction\s+(\S+)', m.group(2))
+            if func and not func.group(1).startswith('gpio'):
+                return True, func.group(1)
+            return True, None
+    return False, None
+
+
+def pin_function(pin: int, run=subprocess.run, pinmux=PINMUX_GLOB):
+    """ (readable, ALT function or None) by the first way that reads the pin: pinctrl, raspi-gpio, debugfs
+        pinmux (KOORDINATION 27.12.: as few 'not readable' as possible). Read only, fixed commands and paths """
+    for way in (lambda: pinctrl_func(pin, run), lambda: raspi_gpio_func(pin, run), lambda: debugfs_func(pin, pinmux)):
+        readable, alt = way()
+        if readable:
+            return readable, alt
+    return False, None
+
+
 def pinctrl_alt(pin: int, run=subprocess.run):
     """ 'a0 SDA1' if pinctrl shows an ALT function for the pin, else None. Read only. """
     return pinctrl_func(pin, run)[1]
@@ -76,7 +129,8 @@ def pin_warnings(pin: int, state=None) -> list:
 
 
 REFUSE_KINDS = ('dcd',)     # P99 B: the GPIO DCD input of a port - the pin setup refuses, no question
-TAKEN_KINDS = ('bus', 'alt', 'busy')    # R72: taken after a yes; kept in the pin entry (pin_conf['taken_despite'])
+TAKEN_KINDS = ('bus', 'alt', 'busy', 'unknown')    # R72: taken after a yes (pin_conf['taken_despite']); 'unknown':
+#                                                    the sysop released it for remote GPIO with its state not readable
 
 
 def taken_despite(warnings) -> list:

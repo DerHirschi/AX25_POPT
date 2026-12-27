@@ -23,7 +23,7 @@ import threading
 
 from cfg.constant import GPIO_PATH
 from cfg.logger_config import logger
-from poptGPIO.pin_check import pinctrl_alt, pinctrl_func
+from poptGPIO.pin_check import pin_function, pinctrl_alt
 
 LOG_TAG = 'poptGPIO: '
 CMD_TIMEOUT = 2.0           # s, one pinctrl call normally takes ~3 ms
@@ -94,13 +94,17 @@ class GpioBackend:
         return self.name
 
     def pin_state(self, pin: int) -> dict:
-        """ read-only state for the pin check: {'alt': ALT function or None, 'used_by': holder or None} """
-        return dict(alt=pinctrl_alt(pin), used_by=None)
+        """ read-only state for the pin check: {'alt': ALT function or None, 'used_by': holder or None}
+            (pinctrl; without it raspi-gpio or the debugfs pinmux) """
+        alt = pinctrl_alt(pin)
+        if alt is None and not shutil.which('pinctrl'):
+            alt = pin_function(pin)[1]
+        return dict(alt=alt, used_by=None)
 
     def pin_readable(self, pin: int) -> bool:
-        """ R72 remote GPIO: True if the function of the pin can be read now (pinctrl), so that 'no ALT' from
-            pin_state means plain GPIO; False: not known (fail closed) """
-        return pinctrl_func(pin)[0]
+        """ R72 remote GPIO: True if the function of the pin can be read now (pinctrl, raspi-gpio or debugfs),
+            so that 'no ALT' from pin_state means plain GPIO; False: not known (fail closed) """
+        return pin_function(pin)[0]
 
 
 # ---------------------------------------------------------------------------- pinctrl

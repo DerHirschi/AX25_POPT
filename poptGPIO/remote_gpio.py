@@ -99,8 +99,8 @@ def release_problems(pin_conf, gpio_cfg=None, rules_cfg=None, port_cfgs=None, dw
         [] = fine. 'pin' (no BCM 0-27), 'no_read' (remote_read off), 'no_rest' (start value None), else the
         reasons of edge_service.remote_conflicts ('id_eeprom', 'alt', 'bus', 'busy', 'onewire', 'input', 'task',
         'popt_gpio: ...', 'dire_wolf', 'port <n>'). live: query gpio.pin_live ('gpio', the ALT function, None =
-        not known: the usual bus pins are locked). onewire: pins of the 1-Wire bus (None: onewire_pins()). The
-        GPIO side checks again on every command """
+        not known: 'unknown', every pin; confirm_unknown() is the sysop's way out at the core's computer).
+        onewire: pins of the 1-Wire bus (None: onewire_pins()). The GPIO side checks again on every command """
     conf = pin_conf if isinstance(pin_conf, Mapping) else {}
     pin = _bcm(conf)
     if pin is None:
@@ -112,6 +112,17 @@ def release_problems(pin_conf, gpio_cfg=None, rules_cfg=None, port_cfgs=None, dw
         why.append('no_rest')
     return why + remote_conflicts(pin, gpio_cfg, rules_cfg, port_cfgs, dw_pins, live=live,
                                   onewire=onewire_pins() if onewire is None else onewire)
+
+
+def confirm_unknown(pin_conf) -> dict:
+    """ the settings page at the core's computer (never from remote, cfg gpio_cfg local only): the sysop releases
+        a pin for remote GPIO although its state cannot be read - pin_conf['taken_despite'] gets 'unknown'.
+        -> a new pin entry (the old one is not changed) """
+    conf = dict(pin_conf) if isinstance(pin_conf, Mapping) else {}
+    taken = conf.get('taken_despite')
+    taken = [str(k) for k in taken] if isinstance(taken, (list, tuple)) else []
+    conf['taken_despite'] = sorted(set(taken) | {'unknown'})
+    return conf
 
 
 BOOT_CONFIGS = ('/boot/firmware/config.txt', '/boot/config.txt')     # Raspberry Pi firmware config
@@ -213,6 +224,7 @@ class RemoteGpio:
         self._key = None                    # (cfg_generation, inputs crc) the layout was built for
         self._built = None                  # (layout key, Layout, {pin: pin_conf}, {pin: [why]})
         self._live = (None, {})             # (cfg_generation, {pin: live state}): pinctrl once per config
+        self._onewire = (None, [])          # (cfg_generation, 1-Wire pins)
 
     def _dw_pins_of_cfg(self):
         from core.ext_process.core_setup import dw_gpio_pins
@@ -226,7 +238,10 @@ class RemoteGpio:
         rules = self._cfg.get_automation_rules_cfg() or {}
         ports = self._cfg.get_port_CFGs() or {}
         dw = sorted(map(str, self._dw_pins() or ()))
-        onewire = onewire_pins(self._cfg)
+        gen = getattr(self.gpio, 'cfg_generation', 0)
+        if self._onewire[0] != gen:         # SECURITY KANN 2: firmware config and sysfs once per generation
+            self._onewire = (gen, onewire_pins(self._cfg))
+        onewire = self._onewire[1]
         inputs = repr((sorted(map(str, dcd_pins(ports).values())), sorted(automation_owners({}, rules)), dw,
                        onewire))
         key = (getattr(self.gpio, 'cfg_generation', 0), zlib.crc32(inputs.encode('utf-8')))
@@ -453,5 +468,5 @@ def get_remote_gpio(core=None) -> Optional[RemoteGpio]:
 
 
 __all__ = ['RemoteGpio', 'get_remote_gpio', 'remote_pin_cfg', 'release_problems', 'released_sensors',
-           'sensor_kind', 'clean_name', 'onewire_pins', 'REMOTE_PIN_DEFAULTS', 'SENSORS_KEY', 'MIN_PULSE_MS',
-           'LIVE_GPIO']
+           'sensor_kind', 'clean_name', 'onewire_pins', 'confirm_unknown', 'REMOTE_PIN_DEFAULTS', 'SENSORS_KEY',
+           'MIN_PULSE_MS', 'LIVE_GPIO']
