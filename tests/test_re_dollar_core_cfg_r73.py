@@ -47,12 +47,15 @@ class Behaviour(unittest.TestCase):
         """ SECURITY>WEB-72 KANN 1: 'scheme://user:pass@host/x' only as 'scheme://host/...', with or without a path """
         from cfg import cfg_transfer
         for value in ('https://md1abc:geheim@bot.example/abc', 'https://md1abc:geheim@bot.example',
-                      'mqtt://md1abc:geheim@broker.example:8883/x\n'):
+                      'mqtt://md1abc:geheim@broker.example:8883/x\n',
+                      'mqtt://md1abc:ge@heim@broker.example/x', 'mqtt://md1abc:ge/heim@broker.example',
+                      'mqtt://md1abc@broker.example'):     # SECURITY>WEB-74: '@' or '/' in the password
             with self.subTest(value=value):
                 shown = cfg_transfer._show_value(('a', 'b'), value)
-                self.assertNotIn('geheim', shown)
-                self.assertNotIn('md1abc', shown)
-                self.assertTrue(shown.endswith('/..."'), shown)
+                for part in ('geheim', 'ge', 'heim', 'md1abc', 'broker'):
+                    self.assertNotIn(part, shown)
+                self.assertTrue(shown.endswith('://..."'), shown)
+        self.assertEqual(cfg_transfer._show_value(('a', 'b'), 'https://bot.example/abc'), '"https://bot.example/..."')
         self.assertEqual(cfg_transfer._show_value(('a', 'b'), 'https://bot.example'), '"https://bot.example"')
         self.assertEqual(cfg_transfer._show_value(('a', 'b'), 'kein Link'), '"kein Link"')
 

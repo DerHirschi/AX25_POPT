@@ -1280,8 +1280,10 @@ def _show_value(path, value) -> str:
     if any(_is_secret(part, None, None) or part in _MASKED_KEYS for part in path):
         return '***' if not _is_empty_value(value) else "''"
     match = _URL.match(value) if isinstance(value, str) else None
-    if match and (match.group(3) or '@' in value):
-        value = f'{match.group(1)}{match.group(2)}/...'     # only up to the host, never the user info
+    if match and '@' in value:
+        value = f'{match.group(1)}...'     # SECURITY>WEB-74: an '@' anywhere - only the scheme (fail closed)
+    elif match and match.group(3):
+        value = f'{match.group(1)}{match.group(2)}/...'     # only up to the host
     text = json.dumps(encode_value(value), ensure_ascii=False, default=str)
     return text if len(text) <= LOCAL_VALUE_MAX else text[:LOCAL_VALUE_MAX - 3] + '...'
 
