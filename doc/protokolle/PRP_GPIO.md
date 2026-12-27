@@ -187,6 +187,17 @@ Errors the client sees without an answer:
 PRP admin `SET_CONFIG` refuses every `prp_cfg.ui_*` key in any case, and an import never switches
 `ui_gpio_enabled` on (section 6, `cfg_transfer`).
 
+**Config import** (SECURITY>KOORDINATION-540 SOLL 6, R72; the same line as `ui_gpio_enabled`):
+- per pin `remote_read`, `remote_set`, `mqtt_read`, `mqtt_switch` are in `IMPORT_NEVER_SWITCHED_ON`: a file only
+  switches them off;
+- `taken_despite` is in `IMPORT_LOCAL_PATHS`: the local marks stay;
+- `remote_max_s`, `remote_pulse_ms`, `mqtt_max_s` are only lowered (`_gpio_import_never_opens`, the rule of the
+  remote GUI: 0 of `remote_max_s` = no limit, an invalid value counts as raised); a pin new here compares with
+  the default;
+- a sensor in `remote_sensors` is never released by a file, nor changed while released.
+- Every value set back shows in the preview ("Switched on: ...", "List widened: ..." and the kept fields);
+  `--local` (the sysop's own file) takes the file.
+
 | Key | Default | |
 |---|---|---|
 | `prp_cfg.ui_gpio_enabled` (global) | `False` | service 1 registered only when on (and `prp_cfg.ui_enabled`) |
