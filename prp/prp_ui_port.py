@@ -42,7 +42,7 @@ import logging
 
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
-from core.ui_port.commands import command
+from core.ui_port.commands import check_writable, command
 from core.ui_port.jobs import JobFailed
 from core.ui_port.queries import query, snapshot
 from prp.prp_const import PRP_OPT_LOGIN_RESP, PRP_OPT_STATE_UPDATE
@@ -290,17 +290,28 @@ def _checked_updates(updates) -> dict:
 ARGS = {'ch_id': int, 'uid': str}
 
 
-@command('prp.handshake', role='operator', local_only=True, args=dict(ARGS))
-def _handshake(core, ch_id, uid):
+def _owned(core, client, ch_id, name):
+    """ below admin only a connection of the caller's own account or an incoming one (R72, the channel lock of
+    chan.*: SECURITY>CORE-94, KOORDINATION F2); no connection: the command's own check answers """
+    conn = _conns(core).get(ch_id)
+    if conn is not None:
+        check_writable(core, client, conn, ch_id, name)
+
+
+@command('prp.handshake', role='operator', local_only=True, args=dict(ARGS), with_client=True)
+def _handshake(core, client, ch_id, uid):
     """ starts the PRP handshake of the link (done: prp.station_states) """
-    if not _target(core, ch_id, uid).manual_handshake():
+    prp = _target(core, ch_id, uid)
+    _owned(core, client, ch_id, 'prp.handshake')
+    if not prp.manual_handshake():
         raise JobFailed('handshake not started')
 
 
-@command('prp.disco', role='operator', local_only=True, args=dict(ARGS))
-def _disco(core, ch_id, uid):
+@command('prp.disco', role='operator', local_only=True, args=dict(ARGS), with_client=True)
+def _disco(core, client, ch_id, uid):
     """ the PRP disconnect of the link (only after a handshake) """
     prp = _target(core, ch_id, uid)
+    _owned(core, client, ch_id, 'prp.disco')
     if not prp.is_handshake:
         raise JobFailed('no handshake')
     prp.cmd_disco()
@@ -395,8 +406,8 @@ def _chan_states(core):
     return out
 
 
-@command('prp.chan_handshake', role='operator', local_only=True, args=dict(ARGS))
-def _chan_handshake(core, ch_id, uid):
+@command('prp.chan_handshake', role='operator', local_only=True, args=dict(ARGS), with_client=True)
+def _chan_handshake(core, client, ch_id, uid):
     """ the side bar's manual handshake: the PRP link of a user channel, listed or not (KOORDINATION option b);
     nothing else goes to a link that is not a station of the list """
     import time
@@ -411,6 +422,7 @@ def _chan_handshake(core, ch_id, uid):
         raise JobFailed('no PRP on this channel')
     if str(prp.uid) != uid:
         raise JobFailed('station changed')
+    check_writable(core, client, conn, ch_id, 'prp.chan_handshake')
     try:
         user = bool(user_channel(conn))
         busy = bool(prp.is_handshake) or _hs_pending(prp) is not False

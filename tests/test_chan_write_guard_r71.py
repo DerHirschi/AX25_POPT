@@ -314,6 +314,44 @@ class TestSetRnrOverTheNet(unittest.TestCase):
         self.assertTrue(all(c.is_RNR for c in self.conns.values()))
 
 
+class TestPrpAndRouting(Base):
+    """ R72 F2: the PRP handshake / disconnect of a link check its owner like chan.*; F3: node links and L4
+    circuits only for admin (KOORDINATION) """
+    def prp(self):
+        return SimpleNamespace(uid='u1', is_handshake=True, manual_handshake=mock.Mock(return_value=True),
+                               cmd_disco=mock.Mock())
+
+    def test_prp_handshake_and_disco(self):
+        from prp import prp_ui_port as PU
+        for ch in self.ALLOWED + self.DENIED:
+            prp = self.prp()
+            with self.subTest(ch=ch), mock.patch.object(PU, '_target', return_value=prp):
+                for fnc in (PU._handshake, PU._disco):
+                    if ch in self.DENIED:
+                        with self.assertRaises(JobFailed) as ex, self.assertLogs('PoPT'):
+                            C._WRITE_THROTTLE._last.clear()
+                            fnc(self.core, self.op, ch_id=ch, uid='u1')
+                        self.assertIn(C.WRITE_DENIED, str(ex.exception))
+                    else:
+                        fnc(self.core, self.op, ch_id=ch, uid='u1')
+                    fnc(self.core, self.admin, ch_id=ch, uid='u1')         # admin: everywhere
+                self.assertEqual(prp.manual_handshake.call_count, 1 if ch in self.DENIED else 2)
+
+    def test_prp_chan_handshake(self):
+        from prp import prp_ui_port as PU
+        prp = SimpleNamespace(uid='u1')
+        with mock.patch.object(PU, 'link_prp', return_value=prp), self.assertRaises(JobFailed) as ex, \
+                self.assertLogs('PoPT'):
+            PU._chan_handshake(self.core, self.op, ch_id=3, uid='u1')
+        self.assertIn(C.WRITE_DENIED, str(ex.exception))
+
+    def test_routing_links_admin_only(self):
+        from core.ui_port import areas
+        areas.load()
+        for name in ('routing.disconnect', 'routing.circuit_disc'):
+            self.assertEqual(C.COMMANDS[name].role, 'admin', name)
+
+
 class TestNetReach(unittest.TestCase):
     """ SECURITY>CORE-88 1/4: the net below admin reaches no local_only command; of the commands on a channel only
     chan.bell_ack and chan.set_rnr reach it (a new one has to be decided here) """
@@ -341,14 +379,12 @@ class TestNetReach(unittest.TestCase):
 
     # a command below admin with a channel that only reads or notes (no check of the connection's owner)
     CHANNEL_READERS = frozenset({'chan.bell_ack', 'qso.note'})
-    # prp/prp_ui_port.py (PRP handshake / disconnect of the link): reported to the coordination with CORE-94
-    OTHER_OWNER = frozenset({'prp.handshake', 'prp.chan_handshake', 'prp.disco'})
 
     def test_channel_setters_checked(self):
         """ SECURITY>CORE-94: every command below admin that takes ch_id gets the caller (with_client) for
         check_writable - a new one must be added to the check or to CHANNEL_READERS on purpose """
         bare = {n for n, c in C.COMMANDS.items() if c.role != 'admin' and 'ch_id' in c.args and not c.with_client}
-        self.assertEqual(bare, set(self.CHANNEL_READERS | self.OTHER_OWNER))
+        self.assertEqual(bare, set(self.CHANNEL_READERS))
 
     def test_net_channel_commands_known(self):
         self.assertGreater(len(C.COMMANDS), 150)                    # the area modules are there too

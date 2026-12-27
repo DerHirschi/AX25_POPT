@@ -5,6 +5,7 @@ rule as the admin window (tests/test_prp_admin_station_list.py). Calls MD<n>xxx.
 """
 import threading
 import unittest
+from unittest import mock
 from types import SimpleNamespace
 
 import cli  # noqa: F401  # Must be imported before UserDB/cfg to avoid circular imports.
@@ -165,6 +166,10 @@ class _Step1(unittest.TestCase):
         snap = QUERIES['prp.station_states']          # built every 0.2 s of wall time; here in every round
         self.addCleanup(setattr, snap, 'refresh_s', snap.refresh_s)
         snap.refresh_s = 0.0
+        # the owner of the link (R72 F2, check_writable): tests/test_chan_write_guard_r71 TestPrpAndRouting
+        p = mock.patch('prp.prp_ui_port.check_writable')
+        p.start()
+        self.addCleanup(p.stop)
 
     def client(self, role):
         if role not in self.clients:
