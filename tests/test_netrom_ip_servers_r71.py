@@ -181,6 +181,8 @@ class ListenerTest(Base):
     def test_bind_error_retries_after_wait(self):
         srv = FakeServer(fail=OSError(errno.EADDRNOTAVAIL, 'Cannot assign requested address'))
         li = ip_servers.SecondListener('pop3', srv.open, srv.close)
+        from cfg import log_helpers
+        log_helpers._THROTTLE.reset()       # the warning is throttled: an earlier test must not swallow it
         with self.assertLogs('', level='WARNING'):
             self.assertEqual(li.tick(now=0.0), ip_servers.WAITING)
         self.assertEqual(li.reason, 'bind')
