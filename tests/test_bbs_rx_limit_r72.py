@@ -9,7 +9,7 @@ import logging
 import unittest
 from unittest import mock
 
-from bbs.bbs_fwd_connection import BBSConnection
+from bbs.bbs_fwd_connection import RX_ABS_MAX, BBSConnection
 from bbs.bbs_passive_fwd import MAIL_SLACK, PLAIN_MAX
 from cfg.logger_config import BBS_LOG
 from log_assert import assert_no_logs
@@ -34,7 +34,7 @@ def fill(c, total, chunk=256):
     """ frames without a mail end, the state 4 turn after each """
     sent = 0
     while sent < total and not c.end_conn.called:
-        c._rx_buff += (SECRET * 10)[:chunk]
+        c._rx_buff += (SECRET * (chunk // len(SECRET) + 1))[:chunk]
         sent += chunk
         c._get_msg()
 
@@ -87,6 +87,56 @@ class TestLimit(unittest.TestCase):
         with self.assertLogs(BBS_LOG, logging.WARNING):
             c._w_rx_msg()
         c.end_conn.assert_called_once_with()
+
+
+class TestProposedSize(unittest.TestCase):
+    """ SECURITY>BBS-82: the proposed size is the partner's word - a fixed bound, and a proposal past it refused """
+
+    def proposal(self, size):
+        from bbs.bbs_constant import FWD_RESP_OK
+        c = conn()
+        c._rx_msg_header = {}
+        c._bbs.check_reject_tab.return_value = None
+        c._bbs.is_bid_in_db.return_value = FWD_RESP_OK
+        c._bbs.insert_incoming_fwd_bid.return_value = True
+        msg = {'bid_mid': '12345_MD2BBS', 'message_type': 'P', 'message_size': size, 'sender': 'MD5USR'}
+        return c, c._check_rx_proposal(msg, 'T ', 'FA P MD5USR MD2BBS MD6USR 12345_MD2BBS ' + str(size))
+
+    def test_a_huge_proposal_is_refused_before_anything_comes(self):
+        from bbs.bbs_constant import FWD_RESP_REJ
+        for size in ('999999999', str(RX_ABS_MAX + 1), 'zwei', '-5'):
+            with self.subTest(size=size):
+                with self.assertLogs(BBS_LOG, logging.WARNING) as logs:
+                    c, code = self.proposal(size)
+                self.assertEqual(code, FWD_RESP_REJ)
+                c._bbs.insert_incoming_fwd_bid.assert_not_called()
+                self.assertEqual(c._rx_msg_header, {})
+                self.assertIn('past', ''.join(logs.output))
+
+    def test_up_to_the_bound_taken(self):
+        from bbs.bbs_constant import FWD_RESP_OK
+        for size in (str(RX_ABS_MAX), '1000', '0'):
+            with self.subTest(size=size):
+                c, code = self.proposal(size)
+                self.assertEqual(code, FWD_RESP_OK)
+                c._bbs.insert_incoming_fwd_bid.assert_called_once()
+
+    def test_limit_bounded_whatever_the_header_says(self):
+        self.assertEqual(conn(999999999)._rx_limit('12345_MD2BBS'), RX_ABS_MAX * 2 + MAIL_SLACK)
+        c = conn(999999999)
+        fill(c, RX_ABS_MAX * 2 + MAIL_SLACK + 4096, chunk=65536)
+        c.end_conn.assert_called_once_with()
+
+    def test_passive_forward_does_not_take_it(self):
+        from bbs.bbs_constant import FWD_RESP_OK
+        from bbs.bbs_passive_fwd import PassiveForward
+        pf = PassiveForward.__new__(PassiveForward)
+        pf._bbs = mock.Mock(_pms_cfg={'user': 'MD4BBS'})
+        pf._bbs.is_bid_in_db.return_value = FWD_RESP_OK
+        pf._bbs.check_reject_tab.return_value = None
+        prop = {'bid_mid': '12345_MD2BBS', 'message_type': 'B', 'recipient_bbs': 'WW'}
+        self.assertEqual(pf._wanted(dict(prop, message_size='999999999')), (False, False))
+        self.assertEqual(pf._wanted(dict(prop, message_size='1000'))[0], True)
 
 
 class TestTexts(unittest.TestCase):

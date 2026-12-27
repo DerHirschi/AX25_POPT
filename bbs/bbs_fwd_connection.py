@@ -51,6 +51,19 @@ def split_next_mail(buf: bytes, bin_mode=False):
     return MailSplitter().split(buf, bin_mode=bin_mode)
 
 
+# SECURITY>BBS-82 (F7 SOLL 1): the size a partner proposes is its own word - a proposal past this is refused, and
+# what a mail may grow to is bounded by it whatever the proposal says (active and passive forward)
+RX_ABS_MAX = 2 * 1024 * 1024
+
+
+def rx_size(prop: dict) -> int:
+    """ the proposed size as int: 0 without one (W0RLI), -1 when it is not a number """
+    try:
+        return int(str((prop or {}).get('message_size', 0) or 0).strip())
+    except (TypeError, ValueError):
+        return -1
+
+
 _EOM_BACK = 6       # '\r' (lookbehind) + '/ex\r\n': a text end that began before the new bytes is found again
 
 
@@ -955,11 +968,8 @@ class BBSConnection:
     RX_PLAIN_MAX = 250_000   # bbs_passive_fwd.PLAIN_MAX: a text without a size (W0RLI SEND, size 0)
 
     def _rx_limit(self, bid=None) -> int:
-        try:
-            size = int((self._rx_msg_header.get(bid) or {}).get('message_size', 0) or 0) if bid else 0
-        except (TypeError, ValueError):
-            size = 0
-        return size * 2 + self.RX_SLACK if size > 0 else self.RX_PLAIN_MAX
+        size = rx_size(self._rx_msg_header.get(bid)) if bid else 0
+        return min(size, RX_ABS_MAX) * 2 + self.RX_SLACK if size > 0 else self.RX_PLAIN_MAX
 
     def _rx_too_big(self, bid=None) -> bool:
         """ R72 (KOORDINATION F7): the receive buffer of an unfinished mail past _rx_limit - a partner sending without
@@ -1660,6 +1670,13 @@ class BBSConnection:
         if db_ret != FWD_RESP_OK:
             # '-': have it ('R' for NTS)
             return db_ret
+        size = rx_size(msg)
+        if size < 0 or size > RX_ABS_MAX:
+            # SECURITY>BBS-82: refused before anything comes in (the mail stays with the partner as refused by us)
+            self._partner_warn('rx_big_prop', f'proposal {safe_text(bid, 12)} of {self._dest_bbs_call}: size '
+                                              f'{safe_text(str(msg.get("message_size", "")), 12)} past {RX_ABS_MAX}')
+            self._bbs.set_bbs_statistic(self._dest_bbs_call, 'mail_rx_rej', 1)
+            return FWD_RESP_REJ
         if not self._bbs.insert_incoming_fwd_bid(bid):
             # Receiving MSG from another BBS
             BBS_LOG.info(logTag + f"Receiving MSG from another BBS: BID-MID: {bid}")
