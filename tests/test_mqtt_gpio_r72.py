@@ -400,6 +400,7 @@ class TestRealGate(unittest.TestCase):
         self.assertFalse(result[0])
         self.assertIn(result[1], G.REASONS)
         self.assertIsInstance(gate.pins(object()), list)
+        self.assertEqual(set(gate.REASONS), set(G.REASONS))     # the same fixed words on both sides
 
 
 if __name__ == '__main__':
