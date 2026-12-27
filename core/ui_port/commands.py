@@ -358,6 +358,17 @@ AUDIT_ARGS_MAX = 300
 AUDIT_OWN_LINE = frozenset({'chan.send'})
 AUDIT_REFUSED_EVERY_S = 60.0
 _REFUSED_AUDIT = Throttle(AUDIT_REFUSED_EVERY_S)
+# SECURITY>RECHTE-49 SOLL 1: the audit store keeps at most MAX_AUDIT_LINES_DAY lines a day; a remote GUI that writes
+# the same thing again and again (a slider, a script) must not use them up (audit_healthy would turn False and
+# lines like login_fail would be lost). The same client, command and arguments within AUDIT_SAME_EVERY_S: the first
+# line counts, the repeats go into 'repeated' of the next one. Other arguments (a real change) stay single lines
+AUDIT_SAME_EVERY_S = 60.0
+_SAME_AUDIT = Throttle(AUDIT_SAME_EVERY_S)
+
+
+def _digest(text: str) -> str:
+    import hashlib
+    return hashlib.sha256(text.encode('utf-8', 'replace')).hexdigest()[:16]
 
 
 def _security_audit(rec, role, name, args, refused: str = ''):
@@ -366,14 +377,23 @@ def _security_audit(rec, role, name, args, refused: str = ''):
         peer = str(getattr(rec, 'peer', '') or '')
         if refused:
             key = (_short(getattr(rec, 'id', '')), _short(name), _short(refused, 120))
-            if not _REFUSED_AUDIT.allow(key)[0]:
+            ok, swallowed = _REFUSED_AUDIT.allow(key)
+            if not ok:
                 return
             detail = {'reason': _short(refused, 120)}
+            if swallowed:
+                detail['suppressed'] = swallowed
             action = 'net_command_refused'
         else:
             if name in AUDIT_OWN_LINE:
                 return
-            detail = {'args': _short(args, AUDIT_ARGS_MAX)}
+            text = _short(args, AUDIT_ARGS_MAX)
+            ok, swallowed = _SAME_AUDIT.allow((_short(getattr(rec, 'id', '')), _short(name), _digest(text)))
+            if not ok:
+                return
+            detail = {'args': text}
+            if swallowed:
+                detail['repeated'] = swallowed
             action = 'net_command'
         from core.security import get_security
         get_security().audit('gui', action, call=account, ip=peer, role=_short(role, 12), command=_short(name),

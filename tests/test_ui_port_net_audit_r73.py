@@ -7,6 +7,7 @@ Calls invented (MD<n>xxx), addresses RFC 5737.
 import unittest
 from unittest import mock
 
+from cfg.log_helpers import Throttle
 from core.ui_port import commands
 from core.ui_port.client import LocalClient, NetSession
 from core.ui_port.clients import registry
@@ -34,7 +35,13 @@ class Base(unittest.TestCase):
         p = mock.patch('core.security.get_security', lambda: self.sec)
         p.start()
         self.addCleanup(p.stop)
-        commands._REFUSED_AUDIT.reset()
+        self.now = [1000.0]
+        clock = lambda: self.now[0]     # noqa: E731
+        for name, every in (('_REFUSED_AUDIT', commands.AUDIT_REFUSED_EVERY_S),
+                            ('_SAME_AUDIT', commands.AUDIT_SAME_EVERY_S)):
+            p = mock.patch.object(commands, name, Throttle(every, clock=clock))
+            p.start()
+            self.addCleanup(p.stop)
         self.ran = []
         pc = mock.patch.dict(COMMANDS)
         pq = mock.patch.dict(QUERIES)
@@ -104,6 +111,42 @@ class TestWritten(Base):
         self.assertLessEqual(len(self.sec.lines[0][4]['args']), commands.AUDIT_ARGS_MAX + 3)
 
 
+class TestBundled(Base):
+    """ SECURITY>RECHTE-49 SOLL 1: the same command with the same arguments does not use up the day budget.
+    Straight at _audit_net: the real way stops 1000 equal calls earlier (queue, rate), a GUI over minutes not """
+    def audit(self, session, name, args):
+        rec = registry(self.core).get(session.client_id)
+        commands._audit_net(rec.id, rec.role, name, args, rec=rec)
+
+    def test_same_lines_bundled(self):
+        adm = self.net('admin')
+        for _ in range(1000):
+            self.audit(adm, 'cfg.set', {'area': 'beacon', 'value': {'on': True}})
+        self.assertEqual(len(self.sec.lines), 1)
+        self.assertNotIn('repeated', self.sec.lines[0][4])
+        self.now[0] += commands.AUDIT_SAME_EVERY_S + 1
+        self.audit(adm, 'cfg.set', {'area': 'beacon', 'value': {'on': True}})
+        self.assertEqual(len(self.sec.lines), 2)
+        self.assertEqual(self.sec.lines[1][4]['repeated'], 999)
+
+    def test_other_arguments_single_lines(self):
+        adm = self.net('admin')
+        for value in (1, 2, 3):
+            self.audit(adm, 'cfg.set', {'area': 'beacon', 'value': {'on': value}})
+        self.assertEqual(len(self.sec.lines), 3)
+
+    def test_other_client_or_command_own_line(self):
+        self.audit(self.net('admin'), 't.core', {'value': 5})
+        self.audit(self.net('admin', account='MD3ADM'), 't.core', {'value': 5})
+        self.audit(self.net('admin'), 't.write', {'value': 5})
+        self.assertEqual([(line[2], line[4]['command']) for line in self.sec.lines],
+                         [('MD1ADM', 't.core'), ('MD3ADM', 't.core'), ('MD1ADM', 't.write')])
+
+    def test_real_way_still_one_line(self):
+        self.net('admin').call('t.core', value=5)
+        self.assertEqual(len(self.sec.lines), 1)
+
+
 class TestRefused(Base):
     def test_refusal_its_line(self):
         op = self.net('operator', account='MD2OPR', peer='198.51.100.4')
@@ -127,6 +170,10 @@ class TestRefused(Base):
         with self.assertRaises(CommandRefused):
             op.call('t.nothing')                        # another command: its own line
         self.assertEqual(len(self.sec.lines), 2)
+        self.now[0] += commands.AUDIT_REFUSED_EVERY_S + 1
+        with self.assertRaises(CommandRefused):
+            op.call('t.core', value=1)
+        self.assertEqual(self.sec.lines[2][4]['suppressed'], 19)
 
     def test_unknown_client_id_only(self):
         with self.assertRaises(CommandRefused):
