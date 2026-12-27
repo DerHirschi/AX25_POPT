@@ -48,6 +48,7 @@ ICMP_PROT_UNREACH = 2
 ICMP_PORT_UNREACH = 3
 ICMP_FRAG_NEEDED = 4
 ICMP_ROUTE_FAIL = 5
+ICMP_ADMIN_PROHIB = 13      # RFC 1812 5.2.7.1: communication administratively prohibited
 # RFC 1122 3.2.2: an ICMP message is only answered with an error if it is one of these
 ICMP_SAFE_TYPES = frozenset((ICMP_ECHO_REPLY, ICMP_ECHO, ICMP_TIMESTAMP, ICMP_TIME_REPLY,
                              ICMP_INFO_RQST, ICMP_INFO_REPLY))

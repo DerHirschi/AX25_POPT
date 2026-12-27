@@ -265,9 +265,17 @@ class PoPTCoreTasker:
         """ 10 Sec """
         if time.monotonic() > self._task_timer_10sec:
             self._add_task_to_q(self._pacsat_task)
+            self._add_task_to_q(self._netrom_ip_servers_task)
             self._task_timer_10sec = time.monotonic() + 10
             return True
         return False
+
+    @staticmethod
+    def _netrom_ip_servers_task():
+        """ PRIO 105: the second listeners of the servers on the NET/ROM IP - switch, changed target, retry while
+        popt0 is not there (core/routing/ip/ip_servers.py; never raises, nothing to do without a listener) """
+        from core.routing.ip import ip_servers
+        ip_servers.tick_all()
 
     def _pacsat_task(self):
         """ N181 (DEV-FileTransfer, B-0567): starts the PACSAT worker when a PACSAT switch is on, also on a channel

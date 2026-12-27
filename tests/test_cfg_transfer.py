@@ -489,6 +489,17 @@ class RoutingImportRulesTest(unittest.TestCase):
             new = {'auto': {'max_km': file}}
             T._routing_import_rules({'auto': {'max_km': local}}, new)
             self.assertEqual(new['auto']['max_km'], result)
+        # PRIO 105: a server on the NET/ROM IP stays on only if it was on locally; allowed senders stay local
+        new = {'ip': {'servers': {'pop3': {'on': True, 'port': 10094}, 'nntp': {'on': True, 'port': 10095},
+                                  'smtp': {'on': False, 'port': 10096}}, 'allowed_nets': ['0.0.0.0/0']}}
+        T._routing_import_rules({'ip': {'servers': {'nntp': {'on': True}, 'smtp': {'on': True}},
+                                        'allowed_nets': ['10.0.0.0/24']}}, new)
+        self.assertEqual({k: v['on'] for k, v in new['ip']['servers'].items()},
+                         {'pop3': False, 'nntp': True, 'smtp': False})
+        self.assertEqual(new['ip']['allowed_nets'], ['10.0.0.0/24'])
+        new = {'ip': {'allowed_nets': ['0.0.0.0/0']}}
+        T._routing_import_rules({}, new)
+        self.assertEqual(new['ip']['allowed_nets'], [])
         # no local routing, keys missing: nothing breaks, nothing switches on
         new = {'enabled': True, 'links': [self.link('MD2NOD')], 'check': {'cyclic': True}}
         T._routing_import_rules(None, new)

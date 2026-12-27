@@ -66,6 +66,13 @@ class IpRouter:
             svc.count('ipOutDiscards')
             svc.drop('kernel_loop', c.int2ip(header.dst))
             return
+        if route.iface == KERNEL and iface != LOCAL and svc.kernel_host_only():
+            reason = self._kernel_refused(header, payload)
+            if reason:
+                self.icmp_output(header, payload, c.ICMP_DEST_UNREACH, c.ICMP_ADMIN_PROHIB)
+                svc.count('ipOutDiscards')
+                svc.drop(reason, f'{c.int2ip(header.src)} > {c.int2ip(header.dst)}')
+                return
 
         mtu = svc.mtu(route.iface)
         if c.IPLEN + len(header.options) + len(payload) <= mtu:
@@ -91,6 +98,24 @@ class IpRouter:
             # kernel: the host has its own MTU (TUN)
             svc.send(route.iface, gateway, c.build_ip(header, payload), header.tos)
         svc.count('ipFragOKs')
+
+    def _kernel_refused(self, header, payload) -> str:
+        """ PRIO 105 (doc/protokolle/SERVER_NETROM_IP.md §4), a server switched on for the NET/ROM IP: from NET/ROM
+        and AX.25 the kernel takes only kernel.ip (never the LAN behind the host), there only ICMP and TCP to the
+        port of a switched-on server - a server of the host bound to all addresses stays shut (BBS>CORE-19 a).
+        A later fragment has no TCP header: refused (radio TCP uses MSS 196, no fragments). '' = passes. """
+        svc = self.svc
+        if header.dst != svc.kernel_ip:
+            return 'kernel_not_host'
+        if header.protocol == c.ICMP_PTCL:
+            return ''
+        if header.protocol != c.TCP_PTCL:
+            return 'kernel_not_tcp'
+        if header.offset or len(payload) < 4:
+            return 'kernel_fragment'
+        if ((payload[2] << 8) | payload[3]) not in svc.kernel_server_ports():
+            return 'kernel_port_shut'
+        return ''
 
     # ------------------------------------------------------------------ local delivery
     def _local(self, header: c.IpHeader, payload: bytes):

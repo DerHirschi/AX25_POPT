@@ -902,8 +902,8 @@ def _converse_links_never_switched_on(old, new):
 
 # Routing import (KOORDINATION>CONFIG-50, rules by DEV-NetRom NETROM>CONFIG-5). A foreign file never
 # makes the node send or connect by itself and never lifts a protection the station has:
-# - 'on' switches (node, NRR checks, automatic locks, kernel TUN, bridges, unknown stations for
-#   autorouting) stay on only if they were on locally: file AND local;
+# - 'on' switches (node, NRR checks, automatic locks, kernel TUN, servers on the NET/ROM IP, bridges, unknown
+#   stations for autorouting) stay on only if they were on locally: file AND local; ip.allowed_nets stays local;
 # - protections (export/transit only the neighbour, hidden, on-demand link, auto locks) stay set:
 #   file OR local, per call (a call may have links on several ports: on at any of them counts);
 # - lock lists (no_export_via, no_transit_with, check.blocked, ip.no_ip_links) are joined;
@@ -1002,6 +1002,13 @@ def _routing_import_rules(old, new):
         _rt_and(old_kernel, ip.get('kernel'), 'enabled')
         if 'no_ip_links' in ip or old_ip.get('no_ip_links'):
             ip['no_ip_links'] = _rt_union_pairs(old_ip.get('no_ip_links'), ip.get('no_ip_links'))
+        # PRIO 105: a server on the NET/ROM IP is on only if it was on locally; the allowed senders stay local
+        old_servers = old_ip.get('servers') if isinstance(old_ip.get('servers'), dict) else {}
+        if isinstance(ip.get('servers'), dict):
+            for name, entry in ip['servers'].items():
+                _rt_and(old_servers.get(name), entry, 'on')
+        if 'allowed_nets' in ip or 'allowed_nets' in old_ip:
+            ip['allowed_nets'] = list(old_ip.get('allowed_nets') or [])
     # bridges: a class of routes may go out only if it may locally (missing locally: default open)
     bridge, old_bridge = new.get('bridge'), old.get('bridge') if isinstance(old.get('bridge'), dict) else {}
     if isinstance(bridge, dict):

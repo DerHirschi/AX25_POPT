@@ -599,6 +599,41 @@ class RoutingAdmin:
                 kernel['dev'] = dev
         self._change_ip(fnc)
 
+    def ip_set_server(self, name: str, on: bool | None = None, port: int | None = None):
+        """ PRIO 105: a server on the NET/ROM IP (ip_config.SERVER_NAMES, telnet.<port id>); never web.gui / web.sys """
+        from core.routing.ip.ip_config import server_name_ok
+        if not server_name_ok(name):
+            raise AdminError(f'unknown server {name}')
+        if port is not None and not 0 <= int(port) <= 65535:
+            raise AdminError('port: 0..65535')
+
+        def fnc(routing):
+            servers = self._ip_cfg(routing).setdefault('servers', {})
+            entry = dict(servers.get(name) or {'on': False, 'port': 0})
+            if on is not None:
+                entry['on'] = bool(on)
+            if port is not None:
+                entry['port'] = int(port)
+            servers[name] = entry
+        self._change_ip(fnc)
+
+    def ip_set_allowed_nets(self, nets: list):
+        """ PRIO 105: senders a server on the NET/ROM IP takes ('a.b.c.d/bits'); empty = my_ip/my_bits """
+        from core.routing.ip.ip_config import ALLOWED_NETS_MAX, norm_net
+        clean = []
+        for text in nets or []:
+            net = norm_net(text)
+            if not net:
+                raise AdminError(f'not a net: {text}')
+            if net not in clean:
+                clean.append(net)
+        if len(clean) > ALLOWED_NETS_MAX:
+            raise AdminError(f'at most {ALLOWED_NETS_MAX} nets')
+
+        def fnc(routing):
+            self._ip_cfg(routing)['allowed_nets'] = clean
+        self._change_ip(fnc)
+
     def ip_set_port_mode(self, port_id: int, ip: bool | None = None, arp: bool | None = None):
         """TNN IPpar[].ipMode: IP / ARP on an AX.25 port (default on)."""
         def fnc(routing):

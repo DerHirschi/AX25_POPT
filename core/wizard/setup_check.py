@@ -365,10 +365,47 @@ def _check_remote_gui(web_cfg) -> list:
     return []
 
 
+def _check_netrom_ip(ip_cfg, ip_forward=None) -> list:
+    """ PRIO 105 (doc/protokolle/SERVER_NETROM_IP.md §5): a server switched on for the NET/ROM IP that cannot
+    work or opens too much - the kernel interface off or without its address, the host side not /32, IP forwarding
+    of the host on (the LAN behind it), no net a sender may come from. Only server names in the texts. """
+    if not isinstance(ip_cfg, dict):
+        return []
+    from core.routing.ip.ip_config import normalize_ip_cfg
+    cfg = normalize_ip_cfg(ip_cfg)
+    on = sorted(name for name, entry in cfg['servers'].items() if entry['on'])
+    if not on:
+        return []
+    names = ', '.join(on)
+    out = []
+    kernel = cfg['kernel']
+    if not kernel['enabled'] or not kernel['ip']:
+        out.append(Finding(LEVEL_WARN, 'wz_ck_nrip_kernel_off', (names,), FIX_SETTINGS, 'routing'))
+    elif kernel['bits'] != 32:
+        out.append(Finding(LEVEL_WARN, 'wz_ck_nrip_bits', (kernel['bits'],), FIX_SETTINGS, 'routing'))
+    if not cfg['allowed_nets'] and not cfg['my_ip']:
+        out.append(Finding(LEVEL_WARN, 'wz_ck_nrip_no_nets', (names,), FIX_SETTINGS, 'routing'))
+    if ip_forward is True:
+        out.append(Finding(LEVEL_WARN, 'wz_ck_nrip_forward', (), '', 'routing'))
+    for name, entry in sorted(cfg['servers'].items()):
+        if entry['on'] and not entry['port']:
+            out.append(Finding(LEVEL_WARN, 'wz_ck_nrip_no_port', (name,), FIX_SETTINGS, 'routing'))
+    return out
+
+
+def host_ip_forward():
+    """ True / False from /proc (Linux), None when not known """
+    try:
+        with open('/proc/sys/net/ipv4/ip_forward') as f:
+            return f.read().strip() == '1'
+    except OSError:
+        return None
+
+
 def check_setup(stations: dict = None, ports: dict = None, beacons: list = None, locator: str = '',
                 beacon_switch: bool = True, aprs_ais: dict = None, aprs_igate: dict = None, bbs_cfg: dict = None,
                 uds_partners=None, ft_cfg: dict = None, routing_on: bool = False, web_cfg: dict = None,
-                pb_out_files=None) -> list:
+                pb_out_files=None, ip_cfg: dict = None, ip_forward=None) -> list:
     """
     stations: {call: station cfg} (POPT_CFG.get_stat_CFGs()); ports: {port_id: cfg}; beacons: beacon tasks;
     locator: own locator; beacon_switch: gui_cfg_beacon; aprs_ais / aprs_igate: APRS configs (or None);
@@ -376,7 +413,8 @@ def check_setup(stations: dict = None, ports: dict = None, beacons: list = None,
     (no admin, no answer): then nothing is said about them; ft_cfg: the file transfer config (or None);
     routing_on: routing.enabled (UI frames on AXIP then go to the routing links); web_cfg: the web config
     (POPT_CFG.get_web_cfg(), or None): the remote GUI (R70 L5); pb_out_files: files in the PACSAT out folder
-    (int) or None = not known (R71 M4).
+    (int) or None = not known (R71 M4); ip_cfg: routing['ip'] (or None), ip_forward: the host's IP forwarding
+    (True / False / None = not known) - the servers on the NET/ROM IP (PRIO 105).
     Returns [Finding], errors first.
     """
     stations = dict(stations or {})
@@ -430,6 +468,7 @@ def check_setup(stations: dict = None, ports: dict = None, beacons: list = None,
         out.append(Finding(LEVEL_INFO, 'wz_ck_pacsat_off', (), FIX_FILES, 'ft'))
     out += _check_pacsat(ft, ports, pb_out_files)
     out += _check_remote_gui(web_cfg)
+    out += _check_netrom_ip(ip_cfg, ip_forward)
     order = {lvl: i for i, lvl in enumerate(LEVELS)}
     return sorted(out, key=lambda f: order.get(f.level, len(LEVELS)))
 
@@ -454,9 +493,13 @@ def check_popt_cfg(cfg=None, beacon_switch=None, uds_partners=None) -> list:
     except Exception:       # a config object without file transfer
         ft_cfg = {}
     try:
-        routing_on = bool((cfg.get_CFG_by_key('routing') or {}).get('enabled', False))
+        routing = cfg.get_CFG_by_key('routing') or {}
+        routing_on = bool(routing.get('enabled', False))
+        ip_cfg = routing.get('ip') if isinstance(routing.get('ip'), dict) else None
     except Exception:       # a config object without routing
-        routing_on = False
+        routing_on, ip_cfg = False, None
+    ip_forward = host_ip_forward() if ip_cfg and any(
+        isinstance(e, dict) and e.get('on') is True for e in (ip_cfg.get('servers') or {}).values()) else None
     try:
         web_cfg = cfg.get_web_cfg()
     except Exception:       # a config object without the web section
@@ -470,4 +513,4 @@ def check_popt_cfg(cfg=None, beacon_switch=None, uds_partners=None) -> list:
             pb_out_files = None
     return check_setup(cfg.get_stat_CFGs(), cfg.get_port_CFGs(), cfg.get_Beacon_tasks(), cfg.get_guiCFG_locator(),
                        beacon_switch, aprs_ais, aprs_igate, bbs_cfg, uds_partners, ft_cfg, routing_on, web_cfg,
-                       pb_out_files)
+                       pb_out_files, ip_cfg, ip_forward)
