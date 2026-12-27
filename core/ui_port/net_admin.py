@@ -37,6 +37,7 @@ CORE_ONLY = frozenset({
     'prp.shell_state', 'prp.shell_check', 'prp.shell_set', 'prp.shell_key_new', 'prp.shell_key_set',
     'prp.shell_key_remove', 'prp.shell_brake_lift',
     'prp.shell_client', 'prp.shell_client_send',      # K6: the console of a station, not from the net (K-7)
+    'prp.gpio_client', 'prp.gpio_client_send',        # PRIO 106: remote GPIO like the console (PRP_GPIO.md 7)
 })
 
 # shell, computer, files and programs of the core's computer (SKIZZE §2.2 gui.remote_system, N173 F2)
