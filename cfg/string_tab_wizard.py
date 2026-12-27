@@ -2556,6 +2556,22 @@ STR_TABLE_WIZARD.update({
         'Consola PRP: {} = {} fuera de los límites, se usa {}.'),
 })
 
+# R72 center hunt: the setup check of a remote window comes from the station's core (de, en, nl, fr, cz, pl, pt, it, ru, ua, es)
+STR_TABLE_WIZARD.update({
+    'wz_sc_remote_no_check': (
+        'Die Prüfung der verbundenen Station hat nicht geantwortet – „Neu prüfen“ versuchen.',
+        'The check of the connected station did not answer – try "Check again".',
+        'De controle van het verbonden station gaf geen antwoord – probeer "Opnieuw controleren".',
+        'La vérification de la station connectée n’a pas répondu – essayez « Revérifier ».',
+        'Kontrola připojené stanice neodpověděla – zkuste „Znovu zkontrolovat“.',
+        'Sprawdzenie połączonej stacji nie odpowiedziało – spróbuj „Sprawdź ponownie”.',
+        'A verificação da estação ligada não respondeu – tente "Verificar de novo".',
+        'Il controllo della stazione collegata non ha risposto – prova "Ricontrolla".',
+        'Проверка подключённой станции не ответила – попробуйте «Проверить снова».',
+        'Перевірка підключеної станції не відповіла – спробуйте «Перевірити знову».',
+        'La comprobación de la estación conectada no respondió – prueba "Revisar de nuevo".'),
+})
+
 # R72 center hunt: the setup check and the setup center in fr, cz, pl, pt, it, ru, ua, es (own file: the keys of
 # _DE_EN_NL are written once in this file, tests/test_wizard_access.test_no_key_twice_in_the_table)
 from cfg.string_tab_wizard_check import add_languages  # noqa: E402

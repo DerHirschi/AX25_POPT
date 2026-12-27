@@ -30,10 +30,139 @@ class _Gui:
         self.core_boot = _Boot(closes)
 
 
+class TestCoreQuery(unittest.TestCase):
+    def test_registered_admin_local_only(self):
+        from core.ui_port.queries import QUERIES
+        import core.wizard.wizard_ui_port  # noqa: F401 - registers
+        q = QUERIES['wizard.setup_check']
+        self.assertEqual(q.role, 'admin')
+        self.assertFalse(q.slow)            # core_query (sync) asks it
+
+    def test_rows_are_the_check_of_the_core_config(self):
+        from core.wizard import wizard_ui_port as w
+        found = [sc.Finding(sc.LEVEL_ERROR, 'wz_ck_no_port', (), sc.FIX_PORT, ''),
+                 sc.Finding(sc.LEVEL_INFO, 'wz_ck_rxq_not_read', (3, b'x'), sc.FIX_SETTINGS, 'port')]
+        with mock.patch.object(sc, 'check_popt_cfg', return_value=found) as chk, \
+                mock.patch.object(w, '_peer_query', return_value=None):
+            rows = w._wizard_setup_check(object())
+        self.assertEqual(rows, [['error', 'wz_ck_no_port', [], 'port', ''],
+                                ['info', 'wz_ck_rxq_not_read', [3, "b'x'"], 'settings', 'port']])
+        kw = chk.call_args.kwargs
+        self.assertIsNone(kw['uds_partners'])           # no answer of the partner query: that finding is silent
+        self.assertIsNone(kw['gpio_pairs'])
+        self.assertIsNone(kw['gpio_has_read']('MD1ABC'))
+        self.assertNotIn('shell_pairs', kw)             # prp.shell_state is core only: never asked from here
+
+    def test_peer_queries_are_used(self):
+        from cfg.popt_config import POPT_CFG
+        from core.wizard import wizard_ui_port as w
+        answers = {'udbsync.partners': [{'call': 'MD2ABC'}],
+                   'prp.ui_keys': {'usable': True, 'pairs': [['MD1ABC', 'MD2ABC', 'x']], 'more': False},
+                   'rights.function_right': True}
+        prp = {'ui_gpio_enabled': True}
+        with mock.patch.object(sc, 'check_popt_cfg', return_value=[]) as chk, \
+                mock.patch.object(w, '_peer_query', side_effect=lambda core, query, **a: answers[query]), \
+                mock.patch.object(type(POPT_CFG), 'prp_cfg', new_callable=mock.PropertyMock, return_value=prp):
+            w._wizard_setup_check(object())
+            kw = chk.call_args.kwargs
+            self.assertIs(kw['gpio_has_read']('MD1ABC'), True)
+        self.assertEqual(kw['uds_partners'], [{'call': 'MD2ABC'}])
+        self.assertEqual(kw['gpio_pairs'], [('MD1ABC', 'MD2ABC')])
+
+    def test_peer_query_unknown_or_failing(self):
+        from core.wizard import wizard_ui_port as w
+        self.assertIsNone(w._peer_query(object(), 'no.such.query'))
+        from core.ui_port import queries
+        bad = mock.Mock(fnc=mock.Mock(side_effect=RuntimeError('x')))
+        with mock.patch.dict(queries.QUERIES, {'x.bad': bad}):
+            self.assertIsNone(w._peer_query(object(), 'x.bad'))
+
+    def test_runs_on_a_real_config(self):
+        """ the query itself on the test copy's config: plain rows, every key with a text """
+        from core.wizard import wizard_ui_port as w
+        from cfg.string_tab_wizard import STR_TABLE_WIZARD
+        rows = w._wizard_setup_check(object())
+        self.assertIsInstance(rows, list)
+        for row in rows:
+            self.assertEqual(len(row), 5)
+            self.assertIn(row[0], sc.LEVELS)
+            self.assertIn(row[1], STR_TABLE_WIZARD)
+            for a in row[2]:
+                self.assertIsInstance(a, (type(None), bool, int, float, str))
+
+
+class TestRemoteCenter(unittest.TestCase):
+    def test_remote_window(self):
+        from gui.wizard.center_app import remote_window
+        self.assertTrue(remote_window(_Gui(closes=False)))
+        self.assertFalse(remote_window(_Gui(closes=True)))
+        self.assertFalse(remote_window(object()))          # the GUI in the core's process (no core_boot yet)
+
+    def test_remote_check_rows(self):
+        from gui.wizard import center_app
+        rows = [['error', 'wz_ck_no_port', [], 'port', ''], ['warn', 'wz_ck_rxq_not_read', [3], 'settings', 'port'],
+                ['bogus', 'x', [], '', ''], 'junk', ['info', 'wz_ck_no_locator']]
+        with mock.patch('gui.guiMain.ui_access.core_query', return_value=rows) as q:
+            out = center_app.remote_check(_Gui(closes=False))
+        q.assert_called_once()
+        self.assertEqual(q.call_args.args[1], 'wizard.setup_check')
+        self.assertEqual([(f.level, f.text_key, f.args, f.fix, f.area) for f in out],
+                         [('error', 'wz_ck_no_port', (), 'port', ''),
+                          ('warn', 'wz_ck_rxq_not_read', (3,), 'settings', 'port')])
+        self.assertEqual(center_app.fix_target(out[1]), 'settings:port')
+
+    def test_remote_check_without_answer(self):
+        from gui.wizard import center_app
+        for answer in (None, {'x': 1}):
+            with mock.patch('gui.guiMain.ui_access.core_query', return_value=answer):
+                out = center_app.remote_check(_Gui(closes=False))
+            self.assertEqual([(f.level, f.text_key, f.fix) for f in out], [('warn', 'wz_sc_remote_no_check', '')])
+        with mock.patch('gui.guiMain.ui_access.core_query', side_effect=RuntimeError('gone')):
+            self.assertEqual(center_app.remote_check(_Gui(closes=False))[0].text_key, 'wz_sc_remote_no_check')
+
+    def _check_of(self, gui):
+        from gui.wizard import center_app
+        got = {}
+
+        def fake(master, **kw):
+            got.update(kw)
+            return mock.Mock(_closed=False)
+        gui.main_win = None
+        with mock.patch.object(center_app, 'SetupCenter', side_effect=fake), \
+                mock.patch.dict(center_app._OPEN, {}, clear=True):
+            center_app.open_setup_center(gui)
+        return got['check']
+
+    def test_open_setup_center_remote_uses_the_core(self):
+        from gui.wizard import center_app
+        check = self._check_of(_Gui(closes=False))
+        with mock.patch.object(center_app, 'remote_check', return_value=['R']) as rc, \
+                mock.patch.object(sc, 'check_popt_cfg') as local:
+            self.assertEqual(check(), ['R'])
+        rc.assert_called_once()
+        local.assert_not_called()                   # counter-check: the local config is not read
+
+    def test_open_setup_center_local_reads_the_config(self):
+        from gui.wizard import center_app
+        check = self._check_of(_Gui(closes=True))
+        with mock.patch.object(center_app, 'remote_check') as rc, \
+                mock.patch.object(sc, 'check_popt_cfg', return_value=['L']):
+            self.assertEqual(check(), ['L'])
+        rc.assert_not_called()
+
+
 class TestTexts(unittest.TestCase):
     LANGS = 11
     SAME_AS_EN = {'wz_sc_fix_routing',      # 'Routing › IP': the routing window is called 'Routing' in pl (string_tab)
                   'wz_sc_assistants'}       # 'Assistants' is the French word as well
+
+    def test_remote_text(self):
+        from cfg.string_tab_wizard import STR_TABLE_WIZARD
+        texts = STR_TABLE_WIZARD['wz_sc_remote_no_check']
+        self.assertEqual(len(texts), self.LANGS)
+        again = STR_TABLE_WIZARD['wz_sc_again']
+        for nr, text in enumerate(texts):           # names the button the way it reads in that language
+            self.assertIn(again[nr].replace('↻', '').strip(), text)
 
     def test_center_and_check_translated(self):
         """ no text of the check or the center left in English in fr..es (de, en, nl were written first) """

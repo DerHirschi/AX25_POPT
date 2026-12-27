@@ -212,6 +212,32 @@ def shell_pairs(main_gui, prp_cfg=None):
     return [tuple(p[:2]) for p in answer['pairs'] if isinstance(p, (list, tuple)) and len(p) >= 2]
 
 
+def remote_window(main_gui) -> bool:
+    """ the main window runs on a station far away (PoPT --remote, gui/remote_connect/remote_boot.RemoteBoot): its
+    POPT_CFG is the config file of the GUI's computer, not the station's """
+    return getattr(getattr(main_gui, 'core_boot', None), 'closes_station', True) is False
+
+
+def remote_check(main_gui) -> list:
+    """ center hunt R72 (MUSS): the setup check of the station a remote window is logged in to - computed in its
+    core (wizard.setup_check), never from the local config. No answer: one finding that says so, no other """
+    from gui.guiMain.ui_access import core_query
+    try:
+        rows = core_query(main_gui, 'wizard.setup_check')
+    except Exception as ex:
+        logger.debug(f'Setup center: wizard.setup_check: {ex!r}')
+        rows = None
+    if not isinstance(rows, list):
+        return [setup_check.Finding(setup_check.LEVEL_WARN, 'wz_sc_remote_no_check', (), '', '')]
+    out = []
+    for row in rows:
+        if not isinstance(row, (list, tuple)) or len(row) < 5 or row[0] not in setup_check.LEVELS:
+            continue
+        args = tuple(row[2]) if isinstance(row[2], (list, tuple)) else ()
+        out.append(setup_check.Finding(row[0], str(row[1]), args, str(row[3] or ''), str(row[4] or '')))
+    return out
+
+
 def shown_assistants(modules_cfg) -> tuple:
     """ N131 M2: the tiles of the GUI modules shown ('all': ASSISTANTS itself, nothing changes) """
     shown = tuple(a for a in ASSISTANTS if gui_modules.is_on('wizard', a[0], modules_cfg))
@@ -513,13 +539,15 @@ def open_setup_center(main_gui):
         from gui.wizard.beacon_app import beacon_switch as switch
         return switch(main_gui)
 
+    def check():
+        if remote_window(main_gui):
+            return remote_check(main_gui)       # the station's config, from its core
+        return setup_check.check_popt_cfg(beacon_switch=beacon_switch(), uds_partners=uds_partners(main_gui),
+                                          gpio_pairs=gpio_pairs(main_gui), gpio_has_read=gpio_has_read(main_gui),
+                                          shell_pairs=shell_pairs(main_gui))
+
     try:
-        win = SetupCenter(main_gui.main_win, lang=POPT_CFG.get_guiCFG_language(),
-                          check=lambda: setup_check.check_popt_cfg(beacon_switch=beacon_switch(),
-                                                                    uds_partners=uds_partners(main_gui),
-                                                                    gpio_pairs=gpio_pairs(main_gui),
-                                                                    gpio_has_read=gpio_has_read(main_gui),
-                                                                    shell_pairs=shell_pairs(main_gui)),
+        win = SetupCenter(main_gui.main_win, lang=POPT_CFG.get_guiCFG_language(), check=check,
                           opener=lambda name: _open_assistant(main_gui, name),
                           on_close=lambda: _OPEN.pop('win', None),
                           core_missing=core_link.core_missing, core_reset=core_link.reset_core_state)
