@@ -3,8 +3,8 @@ R71 (KOORDINATION, after the reading of a68ed1a2f): the main window's channel co
 (gui/guiMain/chan_refusal.py) in the QSO of the channel, translated, at most once per REPEAT_S, no dialog:
 - set_rnr on a connection of admin / forward / sysop: job_done ok False (SECURITY>CORE-86/88) -> rcon_chan_write_denied;
   with chan_call's waiter only this line, not a second one in the monitor (TkUiCollector._show_refusal);
-- send, disconnect, linkholder, cli_remote below admin: local only, refused before they run (no job_done) ->
-  rcon_chan_local_only;
+- send, disconnect, linkholder, cli_remote below admin: since PRIO 108 they reach the net too and are refused when
+  they run like set_rnr (rcon_chan_write_denied); rcon_chan_local_only stays for a command still local only;
 - the side frame's check box goes back on a refusal (undo).
 Real NetClient with role operator against the real gui listener over loopback (tests/test_gui_net_client_r71.Base).
 Calls MD<n>xxx, port 0, addresses RFC 5737.
@@ -41,6 +41,14 @@ class TestOperatorOverTheNet(_net.Base):
     def setUp(self):
         super().setUp()
         self.core.conns = {3: Conn(), 2: Conn(incoming=True)}     # 3: built by admin / CLI, 2: incoming
+        # PRIO 108 (net_chan): 2 is incoming to the operator's account call on port 0, the peer a plain user
+        self.core.conns[2].my_call_str = _net.CALL
+        self.core.api = SimpleNamespace(get_stat_calls_fm_port=lambda port_id: [_net.CALL])
+        peer = mock.patch('core.ui_port.net_chan._peer_level', return_value='basic')
+        peer.start()
+        self.addCleanup(peer.stop)
+        from core.ui_port import net_chan
+        net_chan.reset_for_tests()
         sec = mock.patch('core.security.get_security', return_value=mock.Mock())
         sec.start()
         self.addCleanup(sec.stop)
@@ -77,7 +85,8 @@ class TestOperatorOverTheNet(_net.Base):
         self.pump(lambda: box)
         self.assertEqual(box, ['rnr'])
         chan_refusal.chan_call(self.main, 'chan.cli_remote', ch_id=3, on=False, undo=lambda: box.append('cli'))
-        self.assertEqual(box, ['rnr', 'cli'])               # local only below admin: refused before it runs
+        self.pump(lambda: len(box) == 2)                    # PRIO 108: taken, the core refuses it when it runs
+        self.assertEqual(box, ['rnr', 'cli'])
         ok = []
         chan_refusal.chan_call(self.main, 'chan.set_rnr', ch_id=2, on=True, undo=lambda: ok.append('x'))
         self.pump(lambda: self.core.conns[2].rnr is True)
@@ -106,20 +115,21 @@ class TestOperatorOverTheNet(_net.Base):
         self.assertTrue(self.core.conns[2].rnr)
         self.assertEqual(self.main.lines, [])
 
-    def test_send_refused_at_once_says_the_reason(self):
-        """ chan.send stays local only below admin (S6): refused before it runs, no job_done - translated in the QSO
-        (a68ed1a2f does not see it) """
-        self.assertEqual(chan_refusal.chan_call(self.main, 'chan.send', ch_id=3, text='hi', encoding='',
-                                                use_prp=False), 0)
-        self.assertEqual(len(self.main.lines), 1, self.main.lines)
-        self.assertEqual(self.main.lines, [(3, '*** ' + get_strTab('rcon_chan_local_only', EN))])
+    def test_send_on_a_foreign_connection_says_the_reason(self):
+        """ PRIO 108: chan.send reaches the net; on a connection of admin the core refuses it when it runs - translated
+        in the QSO, once; on the incoming connection to the account call it goes out, disconnect too """
+        self.assertGreater(chan_refusal.chan_call(self.main, 'chan.send', ch_id=3, text='hi', encoding='',
+                                                  use_prp=False), 0)
+        self.pump(lambda: self.main.lines)
+        self.assertEqual(self.main.lines, [(3, '*** ' + get_strTab('rcon_chan_write_denied', EN))])
         self.assertEqual(self.core.conns[3].sent, [])
-        self.assertEqual(chan_refusal.chan_call(self.main, 'chan.send', ch_id=3, text='hi', encoding='',
-                                                use_prp=False), 0)
-        self.assertEqual(len(self.main.lines), 1)           # KANN 1: the same line once per REPEAT_S
-        chan_refusal._LAST.clear()
+        self.assertGreater(chan_refusal.chan_call(self.main, 'chan.send', ch_id=2, text='hi', encoding='',
+                                                  use_prp=False), 0)
+        self.pump(lambda: self.core.conns[2].sent)
+        self.assertEqual(self.core.conns[2].sent, [b'hi'])
         chan_refusal.chan_call(self.main, 'chan.disconnect', ch_id=2)
-        self.assertEqual(self.main.lines[-1], (2, '*** ' + get_strTab('rcon_chan_local_only', EN)))
+        self.pump(lambda: self.core.conns[2].disco)
+        self.assertEqual(len(self.main.lines), 1, self.main.lines)
 
     def test_disconnect_all_uses_the_window_channel(self):
         """ without ch_id the line goes to the channel the main window shows """

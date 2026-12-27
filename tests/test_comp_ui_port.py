@@ -113,7 +113,7 @@ class TestCompState(_Base):
     def test_registered(self):
         q, c = QUERIES['conn.comp_state'], COMMANDS['conn.comp_set']
         self.assertEqual((q.role, q.local_only), ('operator', True))
-        self.assertEqual((c.role, c.local_only, c.slow, c.result), ('operator', True, False, True))
+        self.assertEqual((c.role, c.local_only, c.slow, c.result), ('operator', False, False, True))   # PRIO 108
 
 
 class TestCompSet(_Base):

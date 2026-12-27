@@ -507,7 +507,8 @@ def _live_conn(core, ch_id: int):
 WRITE_DENIED = 'only admin: connection of admin/forward/sysop'
 # the GUI shows a refusal of the core in its language: key of cfg/string_tab_remote for a known text (the text
 # itself stays English and fixed, the GUI and tests look for it)
-REFUSAL_KEYS = {WRITE_DENIED: 'rcon_chan_write_denied'}
+SEND_LIMIT_DENIED = 'send limit: too much at once from the remote GUI, wait a moment'    # PRIO 108 (net_chan)
+REFUSAL_KEYS = {WRITE_DENIED: 'rcon_chan_write_denied', SEND_LIMIT_DENIED: 'rcon_chan_send_limit'}
 
 
 def refusal_key(error) -> str:
@@ -579,18 +580,28 @@ def write_refusal(conn, ch_id, owner: str) -> str:
         return 'check failed'
 
 
-def check_writable(core, client, conn, ch_id, action: str):
-    """ raises JobFailed(WRITE_DENIED) when a client below admin may not use conn; audit (throttled per client) """
+def check_writable(core, client, conn, ch_id, action: str, send_bytes: int = None):
+    """ raises JobFailed(WRITE_DENIED) when a client below admin may not use conn; audit (throttled per client).
+    From the net below admin (PRIO 108): the stricter rule of net_chan.net_chan_refusal, and the limits per
+    account - every channel command is an action, send_bytes (chan.send) also takes from the byte bucket and
+    the connection's send buffer """
     if client_is_admin(core, client):
-        return
-    why = write_refusal(conn, ch_id, owner_key(core, client))
-    if not why:
         return
     rec = None
     try:
         rec = registry(core).get(client)
     except Exception:       # noqa: BLE001  the audit below gets no account then
         rec = None
+    from core.ui_port import net_chan
+    net = rec is None or rec.origin != 'local'
+    if net:
+        why = net_chan.net_chan_refusal(core, rec, conn, ch_id)
+    else:
+        why = write_refusal(conn, ch_id, owner_key(core, client))
+    if not why:
+        if net:
+            _net_limits(core, client, conn, ch_id, action, send_bytes)
+        return
     account = str(getattr(rec, 'account', '') or '')
     log_throttled(logger, logging.WARNING, ('chan_write_denied', str(client)),
                   f'UI port: {action} on channel {ch_id} refused for {client!r} ({why})',
@@ -603,6 +614,18 @@ def check_writable(core, client, conn, ch_id, action: str):
         except Exception as ex:     # noqa: BLE001  the refusal stands without its audit line
             logger.warning(f'UI port: audit chan_write_denied failed: {ex!r}')
     raise JobFailed(f'{action}: {WRITE_DENIED}')
+
+
+def _net_limits(core, client, conn, ch_id, action: str, send_bytes):
+    """ PRIO 108 F4: actions per minute and the bytes of chan.send per account (net_chan); JobFailed when used up """
+    from core.ui_port import net_chan
+    key = owner_key(core, client) or f'client:{client}'
+    if net_chan.take_action(key) and (send_bytes is None or net_chan.take_send(key, conn, int(send_bytes))):
+        return
+    log_throttled(logger, logging.WARNING, ('chan_send_limit', str(client)),
+                  f'UI port: {action} on channel {ch_id} over the remote limit for {client!r}',
+                  throttle=_WRITE_THROTTLE)
+    raise JobFailed(f'{action}: {SEND_LIMIT_DENIED}')
 
 
 @command('alarm.reset', role='operator', local_only=False, args={'name': str})

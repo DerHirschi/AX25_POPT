@@ -29,6 +29,9 @@ class Conn:
             self.auto_login_off = True
             self.built_by_client = OP
         self.cli = SimpleNamespace(sysop_priv=sysop, _sys_login=object() if login_running else None)
+        # PRIO 108 (net_chan): an incoming connection of the net operator is one to its account call on the port
+        self.my_call_str, self.port_id, self.to_call_str = 'MD2OPS-1', 0, 'MD5ABC'
+        self.tx_buf_rawData, self.tx_buf_2send = SimpleNamespace(length=0), []      # nothing waits to go out
         self.sent, self.disco, self.rnr = [], 0, None
         self.cli_remote = True
         self.user_db_ent = None
@@ -79,7 +82,15 @@ class Base(unittest.TestCase):
         self.disco_all = mock.Mock()
         self.core = SimpleNamespace(get_all_connections=lambda: self.conns, ui_clients=ClientRegistry(),
                                     connection_manager=SimpleNamespace(disco_all_Conn=self.disco_all),
-                                    ui_events=None)
+                                    ui_events=None,
+                                    api=SimpleNamespace(get_stat_calls_fm_port=lambda port_id: ['MD2OPS-1']))
+        # the peer's CLI rights come from the UserDB: a plain user here (tests/test_net_chan_prio108 tests the rule)
+        p = mock.patch('core.ui_port.net_chan._peer_level', return_value='basic')
+        p.start()
+        self.addCleanup(p.stop)
+        from core.ui_port import net_chan
+        net_chan.reset_for_tests()
+        self.addCleanup(net_chan.reset_for_tests)
         reg = self.core.ui_clients
         self.op = reg.register('net', 'operator', 'MD2OPS').id
         self.admin = reg.register('net', 'admin', 'MD2ADM').id
@@ -144,7 +155,9 @@ class TestRule(Base):
             with self.subTest(client), self.assertRaises(JobFailed), self.assertLogs('PoPT'):
                 C._WRITE_THROTTLE._last.clear()
                 A._chan_send(self.core, client, ch_id=3, text='x', encoding='', use_prp=False)
-        A._chan_send(self.core, 'net999', ch_id=2, text='x', encoding='', use_prp=False)    # incoming: allowed
+        with self.assertRaises(JobFailed), self.assertLogs('PoPT'):        # PRIO 108: no account, no channel
+            C._WRITE_THROTTLE._last.clear()
+            A._chan_send(self.core, 'net999', ch_id=2, text='x', encoding='', use_prp=False)
 
     def test_audit_and_throttle(self):
         with self.assertLogs('PoPT', 'WARNING') as cm:
@@ -191,7 +204,9 @@ class TestRule(Base):
             with self.subTest(name), self.assertRaises(JobFailed), self.assertLogs('PoPT'):
                 C._WRITE_THROTTLE._last.clear()
                 call(other, 1)
-            call(other, 2)                                          # incoming: open for every operator
+            with self.assertRaises(JobFailed), self.assertLogs('PoPT'):
+                C._WRITE_THROTTLE._last.clear()
+                call(other, 2)              # PRIO 108: incoming from the net only to the own account call
         self.assertEqual(self.conns[1].sent, [])
         A._chan_disconnect_all(self.core, other)
         self.assertEqual(self.conns[1].disco, 0)
@@ -245,8 +260,14 @@ class TestSetRnrOverTheNet(unittest.TestCase):
         own.is_incoming_conn = fwd.is_incoming_conn = svc.is_incoming_conn = False
         inc.is_incoming_conn = True
         fwd.cli = SimpleNamespace(sysop_priv=False, _sys_login=None)
+        for c in (own, fwd, svc, inc):          # PRIO 108 (net_chan): incoming to the operator's account call
+            c.my_call_str, c.port_id, c.to_call_str, c.cli_type = 'MD2OPS', 0, 'MD5ABC', 'USER'
+        p = mock.patch('core.ui_port.net_chan._peer_level', return_value='basic')
+        p.start()
+        self.addCleanup(p.stop)
         self.conns = {3: own, 4: fwd, 11: svc, 5: inc}
         self.core = fake_core(dict(self.conns))
+        self.core.api = SimpleNamespace(get_stat_calls_fm_port=lambda port_id: ['MD2OPS'])
         self.addCleanup(self.core.ui_jobs.stop, 2.0)
         self.core.ui_tasker_thread = threading.current_thread()
         self.op = NetSession(self.core, 'operator', 'MD2OPS')
@@ -354,8 +375,11 @@ class TestPrpAndRouting(Base):
 
 class TestNetReach(unittest.TestCase):
     """ SECURITY>CORE-88 1/4: the net below admin reaches no local_only command; of the commands on a channel only
-    chan.bell_ack and chan.set_rnr reach it (a new one has to be decided here) """
-    NET_CHANNEL_COMMANDS = {'chan.bell_ack', 'chan.set_rnr'}
+    these reach it (a new one has to be decided here) - since PRIO 108 the QSO commands, with the rule and limits of
+    core/ui_port/net_chan.py (tests/test_net_chan_prio108.py) """
+    NET_CHANNEL_COMMANDS = {'chan.bell_ack', 'chan.set_rnr',
+                            'chan.send', 'chan.disconnect', 'chan.disconnect_all', 'chan.linkholder', 'chan.cli_remote',
+                            'chan.set_t2', 'chan.set_paclen', 'chan.set_maxframe', 'chan.set_courtesy', 'conn.comp_set'}
 
     @classmethod
     def setUpClass(cls):
@@ -369,7 +393,8 @@ class TestNetReach(unittest.TestCase):
         from core.ui_port import net_admin
         from core.ui_port.commands import CommandRefused, check
         names = [n for n, c in C.COMMANDS.items() if c.local_only and c.role != 'admin']
-        self.assertIn('chan.send', names)
+        self.assertIn('ui.send', names)
+        self.assertIn('qso.note', names)
         for name in names:
             for role in ('viewer', 'operator'):
                 with self.subTest(name, role=role), self.assertRaises(CommandRefused) as ex:

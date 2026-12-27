@@ -72,7 +72,7 @@ def _audit(ch_id, action, family, result):
         logger.error(f"COMP: audit failed: {ex!r}")
 
 
-@command('conn.comp_set', role='operator', local_only=True, result=True,
+@command('conn.comp_set', role='operator', local_only=False, result=True,
          args={'ch_id': int, 'on': bool, 'family': (str, None)}, choices={'family': FAMILIES}, with_client=True)
 def _comp_set(core, client, ch_id, on, family):
     """ switches compression of a connection on (family sp/top, default: the setting comp_family) or off, as the

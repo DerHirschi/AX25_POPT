@@ -384,8 +384,13 @@ class TestTypeCheckM1(Base):
 class TestCommands(Base):
     def setUp(self):
         super().setUp()
-        self.a = RoundTripClient(self.core, 'operator')
+        # PRIO 108 (net_chan): from the net an operator uses only connections of its login account
+        self.a = RoundTripClient(inner=NetSession(self.core, 'operator', 'MD2OPS'))
         self.c3.built_by_client = commands.owner_key(self.core, self.a.client_id)   # its own (CORE-86, R72)
+        self.c3.cli_type = 'USER'
+        p = mock.patch('core.ui_port.net_chan._peer_level', return_value='basic')     # a plain user (UserDB)
+        p.start()
+        self.addCleanup(p.stop)
         self.b = RoundTripClient(self.core, 'operator')
         self.b_direct = NetSession(self.core, 'operator')
         self.got_a, self.got_b, self.got_bd = Rec(), Rec(), Rec()

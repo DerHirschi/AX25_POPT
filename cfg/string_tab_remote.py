@@ -434,6 +434,19 @@ _REMOTE = {
         'Это соединение может обслуживать только admin (соединение admin, форварда или сисопа).',
         'Це з’єднання може обслуговувати лише admin (з’єднання admin, форварду або сисопа).',
         'Solo un admin puede usar esta conexión (conexión de admin, forward o sysop).'),
+    # PRIO 108 (core/ui_port/net_chan.py): the remote limit of an operator (bytes per second, commands per minute)
+    'rcon_chan_send_limit': (
+        'Zu viel auf einmal von der Fern-GUI: kurz warten, dann weiter.',
+        'Too much at once from the remote GUI: wait a moment, then go on.',
+        'Te veel tegelijk vanuit de remote-GUI: even wachten, dan verder.',
+        'Trop d’un coup depuis la GUI distante : attendez un instant, puis continuez.',
+        'Z dálkového GUI příliš mnoho najednou: chvíli počkejte a pokračujte.',
+        'Za dużo naraz ze zdalnego GUI: chwilę poczekaj, potem dalej.',
+        'Demasiado de uma vez a partir da GUI remota: espere um momento e continue.',
+        'Troppo in una volta dalla GUI remota: attendi un momento, poi continua.',
+        'Слишком много сразу из удалённого GUI: подождите немного, затем продолжайте.',
+        'Забагато одразу з віддаленого GUI: зачекайте трохи, потім продовжуйте.',
+        'Demasiado a la vez desde la GUI remota: espera un momento y sigue.'),
     # ---- GUI (gui/guiMain/chan_refusal.py): a channel command local only below admin, refused before it runs
     'rcon_chan_local_only': (
         'Aus der Fern-GUI nur als admin: schreiben, verbinden, trennen, Linkholder, Fernbefehle.',

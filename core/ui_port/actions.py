@@ -13,10 +13,13 @@ S2 (Fern-GUI), order 3 part 3 (KOORDINATION>CORE-62, GUI>KOORDINATION-294 C1-C6)
     core.quit(), core.restart()                       admin: the normal end (as a stop signal), end and new start
     alarm.reset('bell') is in commands.py
 
-All of them are local only for now (KOORDINATION>CORE-62 point 4: the network releases are Security's, S3).
+PRIO 108 (N196): the chan.* commands of a connection reach the net; below admin there with the rule and limits of
+core/ui_port/net_chan.py. ui.send, port.*, monitor.* and core.* stay local only.
 The sound stays in the window (point 5): no sound command here. Tk-free (Python >= 3.8).
 """
-from core.ui_port.commands import _live_conn, check_writable, client_is_admin, command, owner_key, write_refusal
+from core.ui_port import net_chan
+from core.ui_port.commands import (SEND_LIMIT_DENIED, WRITE_DENIED, _live_conn, check_writable, client_is_admin,
+                                   command, owner_key, write_refusal)
 from core.ui_port.jobs import JobFailed
 from core.ui_port.queries import query
 
@@ -39,18 +42,23 @@ def _check_encoding(name: str):
         raise ValueError(f'unknown encoding {name!r}') from None
 
 
-@command('chan.send', role='operator', local_only=True,
+# PRIO 108 (N196): the channel commands below reach the net (local_only=False); a client below admin gets the
+# stricter rule and the limits of core/ui_port/net_chan.py there (commands.check_writable), admin as before
+@command('chan.send', role='operator', local_only=False,
          args={'ch_id': int, 'text': str, 'encoding': (str, ''), 'use_prp': (bool, True)}, with_client=True)
 def _chan_send(core, client, ch_id, text, encoding, use_prp):
     """ text from the input field to the station of a channel, in its encoding (UserDB); below admin only on its
-    own or incoming connections (commands.check_writable) """
+    own or incoming connections (commands.check_writable; from the net: net_chan, with the byte limit). The text
+    goes out as it is: no variables or macros are expanded here """
     if len(text) > MAX_TEXT:
         raise ValueError(f'text longer than {MAX_TEXT}')
     conn = _live_conn(core, ch_id)
-    check_writable(core, client, conn, ch_id, 'chan.send')
     enc = _encoding(conn, encoding)
     _check_encoding(enc)
-    conn.send_data(text.replace('\n', '\r').encode(enc, 'ignore'), use_prp=use_prp)
+    data = text.replace('\n', '\r').encode(enc, 'ignore')
+    check_writable(core, client, conn, ch_id, 'chan.send', send_bytes=len(data))
+    net_chan.audit_send(core, client, ch_id, len(data))
+    conn.send_data(data, use_prp=use_prp)
 
 
 @command('ui.send', role='operator', local_only=True,
@@ -73,7 +81,7 @@ def _ui_send(core, port_id, own_call, dest, text, cmd, poll, pid):
                            pid=pid)
 
 
-@command('chan.disconnect', role='operator', local_only=True, args={'ch_id': int}, with_client=True)
+@command('chan.disconnect', role='operator', local_only=False, args={'ch_id': int}, with_client=True)
 def _chan_disconnect(core, client, ch_id):
     """ disconnects the connection of a channel; below admin only its own or incoming connections (ending a
     forward or sysop session were sabotage, KOORDINATION R71) """
@@ -82,22 +90,27 @@ def _chan_disconnect(core, client, ch_id):
     conn.conn_disco()
 
 
-@command('chan.disconnect_all', role='operator', local_only=True, args={}, with_client=True)
+@command('chan.disconnect_all', role='operator', local_only=False, args={}, with_client=True)
 def _chan_disconnect_all(core, client):
     """ disconnects every connection (also those without a channel); below admin only the channels it may use
-    (commands.write_refusal), the others stay """
+    (commands.write_refusal; from the net net_chan, one action of the limit), the others stay """
     if client_is_admin(core, client):
         core.connection_manager.disco_all_Conn()
         return
     owner = owner_key(core, client)
+    rec = net_chan.client_rec(core, client)
+    net = rec is None or rec.origin != 'local'
+    if net and not net_chan.take_action(owner or f'client:{client}'):
+        raise JobFailed(f'chan.disconnect_all: {SEND_LIMIT_DENIED}')
     for ch_id, conn in sorted(dict(core.get_all_connections()).items()):
-        if not write_refusal(conn, ch_id, owner):
+        why = net_chan.net_chan_refusal(core, rec, conn, ch_id) if net else write_refusal(conn, ch_id, owner)
+        if not why:
             conn.conn_disco()
 
 
 # The setters of a connection below: below admin only its own or incoming connections, as chan.send
 # (SECURITY>CORE-94 KANN, KOORDINATION R72): T2, PacLen, MaxFrame, RNR courtesy (and conn.comp_set)
-@command('chan.set_t2', role='operator', local_only=True, args={'ch_id': int, 'ms': (int, 0), 'auto': (bool, False)},
+@command('chan.set_t2', role='operator', local_only=False, args={'ch_id': int, 'ms': (int, 0), 'auto': (bool, False)},
          with_client=True)
 def _chan_set_t2(core, client, ch_id, ms, auto):
     """ T2 of a channel: automatic, or ms (10-5000, kept in range by the connection) """
@@ -111,7 +124,7 @@ def _chan_set_t2(core, client, ch_id, ms, auto):
     conn.calc_irtt()
 
 
-@command('chan.set_paclen', role='operator', local_only=True, args={'ch_id': int, 'pac_len': int}, with_client=True)
+@command('chan.set_paclen', role='operator', local_only=False, args={'ch_id': int, 'pac_len': int}, with_client=True)
 def _chan_set_paclen(core, client, ch_id, pac_len):
     """ PacLen of a channel (1-256) """
     conn = _live_conn(core, ch_id)
@@ -120,7 +133,7 @@ def _chan_set_paclen(core, client, ch_id, pac_len):
     conn.calc_irtt()
 
 
-@command('chan.set_maxframe', role='operator', local_only=True, args={'ch_id': int, 'max_frame': int},
+@command('chan.set_maxframe', role='operator', local_only=False, args={'ch_id': int, 'max_frame': int},
          with_client=True)
 def _chan_set_maxframe(core, client, ch_id, max_frame):
     """ MaxFrame of a channel (1-7, with modulo 128 up to 127) """
@@ -135,7 +148,7 @@ def _chan_set_maxframe(core, client, ch_id, max_frame):
 COURTESY_MODES = ('on', 'off', 'port')
 
 
-@command('chan.set_courtesy', role='operator', local_only=True, args={'ch_id': int, 'mode': str}, with_client=True)
+@command('chan.set_courtesy', role='operator', local_only=False, args={'ch_id': int, 'mode': str}, with_client=True)
 def _chan_set_courtesy(core, client, ch_id, mode):
     """ RNR courtesy of a channel's link (AX25_RNR_HOEFLICHKEIT 9): on, off, or port (the port's setting again) """
     if mode not in COURTESY_MODES:
@@ -170,7 +183,7 @@ def _port_courtesy(core):
 LINK_HOLDER_TEXT_MAX = 512     # characters of the link holder text (GUI>KOORDINATION-309 2)
 
 
-@command('chan.linkholder', role='operator', local_only=True,
+@command('chan.linkholder', role='operator', local_only=False,
          args={'ch_id': int, 'on': bool, 'interval_min': (int, 0), 'text': (str, None)}, with_client=True)
 def _chan_linkholder(core, client, ch_id, on, interval_min, text):
     """ the link holder of a channel on/off (on: the first text goes out in the next round, as the old window and
@@ -181,6 +194,10 @@ def _chan_linkholder(core, client, ch_id, on, interval_min, text):
     check_writable(core, client, conn, ch_id, 'chan.linkholder')
     if interval_min < 0 or interval_min > 24 * 60:
         raise ValueError('interval_min 0-1440')
+    if on and net_chan.net_below_admin(net_chan.client_rec(core, client)):
+        # SECURITY>CORE-106 SOLL 8: periodic sending from the net not more often than NET_LINKHOLDER_MIN_MIN
+        now = interval_min or int(getattr(conn, 'link_holder_interval', 0) or 0)
+        interval_min = max(now, net_chan.NET_LINKHOLDER_MIN_MIN)
     if text is not None and not 0 < len(text) <= LINK_HOLDER_TEXT_MAX:
         raise ValueError(f'text 1-{LINK_HOLDER_TEXT_MAX} characters')
     if interval_min:
@@ -195,12 +212,15 @@ def _chan_linkholder(core, client, ch_id, on, interval_min, text):
         events.publish('channel_changed', what='status')        # the window's status line (as before)
 
 
-@command('chan.cli_remote', role='operator', local_only=True, args={'ch_id': int, 'on': bool}, with_client=True)
+@command('chan.cli_remote', role='operator', local_only=False, args={'ch_id': int, 'on': bool}, with_client=True)
 def _chan_cli_remote(core, client, ch_id, on):
     """ remote commands of the station on a channel allowed or not; below admin only on its own or incoming
-    connections (commands.check_writable) """
+    connections (commands.check_writable); from the net below admin only off (SECURITY>CORE-106 SOLL 6: on opens
+    our CLI to the other station) """
     conn = _live_conn(core, ch_id)
     check_writable(core, client, conn, ch_id, 'chan.cli_remote')
+    if on and not getattr(conn, 'cli_remote', False) and net_chan.net_below_admin(net_chan.client_rec(core, client)):
+        raise JobFailed(f'chan.cli_remote: {WRITE_DENIED}')
     conn.cli_remote = bool(on)
 
 

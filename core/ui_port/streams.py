@@ -21,13 +21,16 @@ Both streams switch on with their first read: until then the core leaves the buf
 (conn.rx_tx_buf_guiData, get_monitor_data); from then on the core drains them, the old path gets nothing - a window
 moves to the stream as a whole. QSO: the connections with a channel (channel 0 stays with the QSO store). The ring
 of a channel stays after a disconnect (the window shows the end) and goes on with the next connection (new uid).
-Local only for now (S3: Security). Tk-free (Python >= 3.8).
+qso reaches the net since PRIO 108: below admin there only the channels of core/ui_port/net_chan.py; qso_new goes to
+such a client only for those (events.Subscription._channel_ok); monitor and qso.note stay local only.
+Tk-free (Python >= 3.8).
 """
 import datetime
 import threading
 import time
 
 from core.ui_port.commands import command
+from core.ui_port.jobs import JobFailed
 from core.ui_port.dualport import SeqRing, mon_distances, mon_pacsat
 from core.ui_port.queries import query
 
@@ -222,14 +225,28 @@ def decode_qso(entry, encoding: str = 'UTF-8') -> str:
 
 
 # ------------------------------------------------------------------ the facade
-@query('qso', role='operator', args={'ch_id': int, 'since': (int, 0)}, local_only=True)
-def _qso(core, ch_id, since):
-    """ the QSO of a channel after 'since' (the first read switches the QSO stream on) """
+@query('qso', role='operator', args={'ch_id': int, 'since': (int, 0)}, local_only=False, with_client=True)
+def _qso(core, client, ch_id, since):
+    """ the QSO of a channel after 'since' (the first read switches the QSO stream on). PRIO 108: from the net below
+    admin only a channel of net_chan.net_chan_refusal, and of it only the entries of the connection there now (its
+    uid): nothing of an earlier or a later connection on the same channel """
+    from core.ui_port import net_chan
+    rec = net_chan.client_rec(core, client)
+    conn = None
+    if net_chan.net_below_admin(rec):
+        conn = core.get_all_connections().get(ch_id)
+        if net_chan.net_chan_refusal(core, rec, conn, ch_id):
+            raise JobFailed(net_chan.NOT_READABLE)
     st = streams(core)
     if not st.qso_on:
         st.qso_on = True
         st.pump_qso(core)
-    return st.qso_ring(ch_id).read(since)
+    got = st.qso_ring(ch_id).read(since)
+    if conn is not None:
+        uid = str(getattr(conn, 'uid', '') or '')
+        got = dict(got, dropped=0,     # how much of other connections there was: not said either
+                   entries=[e for e in got.get('entries', ()) if uid and e.get('uid') == uid])
+    return got
 
 
 @query('monitor', role='viewer', args={'since': (int, 0)}, local_only=True)

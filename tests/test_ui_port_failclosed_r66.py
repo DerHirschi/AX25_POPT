@@ -27,10 +27,17 @@ NET_NAMES = frozenset((
     'channel',                                              # query, viewer
     'onewire.available', 'onewire.sensors',                 # queries, operator (SECURITY>CONFIG-36)
     'gui.own_password_set',     # command, viewer: the login's own password with the old one (S4, RECHTE>CORE-9 D)
+    # PRIO 108 (N196, SECURITY>CORE-106): the QSO of an operator - below admin only its own channels (net_chan)
+    'chan.send', 'chan.disconnect', 'chan.disconnect_all', 'chan.linkholder', 'chan.cli_remote', 'chan.set_t2',
+    'chan.set_paclen', 'chan.set_maxframe', 'chan.set_courtesy', 'conn.comp_set',     # commands, operator
+    'qso',                                                  # query, operator
 ))
+PRIO108 = ('chan.send', 'chan.disconnect', 'chan.disconnect_all', 'chan.linkholder', 'chan.cli_remote', 'chan.set_t2',
+    'chan.set_paclen', 'chan.set_maxframe', 'chan.set_courtesy', 'conn.comp_set')
 NET_ROLES = {'alarm.reset': 'operator', 'chan.bell_ack': 'operator', 'chan.set_rnr': 'operator',
              'channels': 'viewer', 'ports': 'viewer', 'channel': 'viewer',
-             'onewire.available': 'operator', 'onewire.sensors': 'operator', 'gui.own_password_set': 'viewer'}
+             'onewire.available': 'operator', 'onewire.sensors': 'operator', 'gui.own_password_set': 'viewer',
+             'qso': 'operator', **{n: 'operator' for n in PRIO108}}
 
 
 def _load_registry():

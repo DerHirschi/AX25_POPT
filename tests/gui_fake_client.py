@@ -100,6 +100,12 @@ class CoreRowsClient(UiClient):
         q = QUERIES.get(name)
         if q is None:
             raise CommandRefused(f'unknown query {name!r}')
+        if getattr(q, 'with_client', False):
+            # a query that asks who calls (qso, PRIO 108): the local window, as the real UiClient is
+            from core.ui_port.clients import registry
+            if getattr(self, '_local_id', None) is None:
+                self._local_id = registry(self._core()).register('local', 'admin').id
+            return q.fnc(self._core(), client=self._local_id, **args)
         return q.fnc(self._core(), **args)
 
     def call(self, name, /, **args):

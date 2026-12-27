@@ -1,18 +1,24 @@
 """
 PRIO 108 (N196, DEV-Core/berichte/SKIZZE_PRIO108_OPERATOR_QSO.md, SECURITY>CORE-106): a remote operator works QSOs
-on its own connections only - core/ui_port/net_chan.py. The rule (allow-list, fail closed, checked at every access)
-and, first (KOORDINATION>CORE-151, MUSS 1/2), the bus events with a channel (sysmsg, qso_new, ...).
+on its own connections only - core/ui_port/net_chan.py. The rule (allow-list, fail closed, checked at every access),
+the query qso (only the entries of the connection there now), the bus events with a channel (sysmsg, qso_new, ...),
+the limits per account and the commands that follow it (send, disconnect_all, cli_remote, linkholder).
 Calls MD<n>xxx, port 0.
 """
+import threading
 import unittest
 from types import SimpleNamespace
 from unittest import mock
 
 import cli  # noqa: F401  # Must be imported before UserDB/cfg to avoid circular imports.
+from core.ui_port import actions as A
+from core.ui_port import commands as C
 from core.ui_port import net_chan as N
 from core.ui_port.clients import ClientRegistry
 from core.ui_port.events import KINDS, UiEvents
+from core.ui_port.jobs import JobFailed
 from core.ui_port.roles import KIND_ROLE
+from tests.log_assert import assert_no_logs
 
 ACCOUNT = 'MD2OPS'
 
@@ -73,6 +79,8 @@ class Base(unittest.TestCase):
         self.addCleanup(p.stop)
         N.reset_for_tests()
         self.addCleanup(N.reset_for_tests)
+        C._WRITE_THROTTLE._last.clear()
+        C._WRITE_THROTTLE_AUDIT._last.clear()
 
     def why(self, ch, rec=None):
         return N.net_chan_refusal(self.core, rec or self.rec, self.conns.get(ch), ch)
@@ -237,6 +245,152 @@ class TestPeerLevel(unittest.TestCase):
         self.assertEqual(N._peer_level(conn), 'telnet_guest')
         conn = SimpleNamespace(to_call_str='', cli=None)
         self.assertEqual(N._peer_level(conn), '')
+
+
+class TestCommands(Base):
+    def send(self, client, ch, text='hi'):
+        A._chan_send(self.core, client, ch_id=ch, text=text, encoding='', use_prp=False)
+
+    def test_send_own_and_incoming(self):
+        with assert_no_logs(self, 'PoPT', 'WARNING'):
+            self.send(self.op, 1)
+            self.send(self.op, 2)
+        self.assertEqual((self.conns[1].sent, self.conns[2].sent), ([b'hi'], [b'hi']))
+        for ch in (3, 4):
+            with self.subTest(ch=ch), self.assertRaises(JobFailed) as ex, self.assertLogs('PoPT'):
+                C._WRITE_THROTTLE._last.clear()
+                self.send(self.op, ch)
+            self.assertIn(C.WRITE_DENIED, str(ex.exception))
+        self.send(self.admin, 3)                                  # admin: as before
+        self.assertEqual(self.conns[3].sent, [b'hi'])
+
+    def test_byte_limit(self):
+        clock = [0.0]
+        with mock.patch.object(N.SEND_BUCKET, '_clock', lambda: clock[0]):
+            self.send(self.op, 1, 'x' * N.NET_SEND_BURST)        # the burst at once
+            with self.assertRaises(JobFailed) as ex, self.assertLogs('PoPT', 'WARNING'):
+                self.send(self.op, 1, 'y' * 10)
+            self.assertIn(C.SEND_LIMIT_DENIED, str(ex.exception))
+            self.assertEqual(C.refusal_key(str(ex.exception)), 'rcon_chan_send_limit')
+            clock[0] = 1.0                                       # one second: NET_SEND_BYTES_S again
+            self.send(self.op, 1, 'z' * N.NET_SEND_BYTES_S)
+        self.assertEqual(len(self.conns[1].sent), 2)
+
+    def test_byte_limit_per_account(self):
+        other = Conn('o', own=False, incoming=True, my_call='MD4OTH')
+        self.conns[5] = other
+        self.calls.append('MD4OTH')
+        with mock.patch.object(N.SEND_BUCKET, '_clock', lambda: 0.0):
+            self.send(self.op, 1, 'x' * N.NET_SEND_BURST)
+            self.send(self.other, 5, 'x' * N.NET_SEND_BURST)     # its own bucket
+        self.assertEqual(len(other.sent), 1)
+
+    def test_send_buffer_cap(self):
+        """ SOLL 8: what waits to go out on the connection stays below NET_TX_PENDING_MAX """
+        self.conns[1].tx_buf_rawData = SimpleNamespace(length=N.NET_TX_PENDING_MAX - 1)
+        with self.assertRaises(JobFailed), self.assertLogs('PoPT', 'WARNING'):
+            self.send(self.op, 1, 'ab')
+        self.conns[1].tx_buf_rawData = SimpleNamespace(length=0)
+        self.conns[1].tx_buf_2send = [SimpleNamespace(payload=b'x' * N.NET_TX_PENDING_MAX)]
+        with self.assertRaises(JobFailed), self.assertLogs('PoPT', 'WARNING'):
+            self.send(self.op, 1, 'a')
+        self.conns[1].tx_buf_2send = []
+        del self.conns[1].tx_buf_rawData                          # unknown: closed
+        with self.assertRaises(JobFailed), self.assertLogs('PoPT', 'WARNING'):
+            self.send(self.op, 1, 'a')
+
+    def test_action_limit(self):
+        clock = [0.0]
+        with mock.patch.object(N.ACTION_BUCKET, '_clock', lambda: clock[0]):
+            for _ in range(N.NET_ACTIONS_PER_MIN):
+                A._chan_set_paclen(self.core, self.op, ch_id=1, pac_len=64)
+            with self.assertRaises(JobFailed), self.assertLogs('PoPT', 'WARNING'):
+                A._chan_disconnect(self.core, self.op, ch_id=1)
+            clock[0] = 60.0 / N.NET_ACTIONS_PER_MIN
+            A._chan_disconnect(self.core, self.op, ch_id=1)
+        self.assertEqual(self.conns[1].disco, 1)
+        for _ in range(N.NET_ACTIONS_PER_MIN + 5):                # admin and local: no limit
+            A._chan_set_paclen(self.core, self.admin, ch_id=1, pac_len=64)
+
+    def test_audit_length_never_the_text(self):
+        self.send(self.op, 1, 'geheim-text')
+        self.send(self.op, 1, 'mehr')                             # within AUDIT_SEND_EVERY_S: summed, no line
+        lines = [c for c in self.sec.audit.call_args_list if c.args[:2] == ('gui', 'chan_send')]
+        self.assertEqual(len(lines), 1)
+        self.assertEqual(lines[0].kwargs, {'call': ACCOUNT, 'ip': '', 'channel': 1, 'length': 11})
+        self.assertNotIn('geheim', repr(self.sec.audit.call_args_list))
+        N.audit_send(self.core, self.op, 1, 3, clock=lambda: float('inf'))     # a minute later
+        self.assertEqual(self.sec.audit.call_args_list[-1].kwargs['length'], 4 + 3)
+        self.sec.audit.reset_mock()
+        self.send(self.admin, 1)                                  # admin: no extra line
+        self.assertEqual(self.sec.audit.call_args_list, [])
+
+    def test_disconnect_all_only_own(self):
+        A._chan_disconnect_all(self.core, self.op)
+        self.assertEqual({ch: c.disco for ch, c in self.conns.items()}, {1: 1, 2: 1, 3: 0, 4: 0})
+        self.core.connection_manager.disco_all_Conn.assert_not_called()
+
+    def test_cli_remote_only_off_from_the_net(self):
+        """ SOLL 6: switching on opens our CLI to the other station - admin only from the net """
+        A._chan_cli_remote(self.core, self.op, ch_id=1, on=False)
+        with self.assertRaises(JobFailed) as ex:
+            A._chan_cli_remote(self.core, self.op, ch_id=1, on=True)
+        self.assertIn(C.WRITE_DENIED, str(ex.exception))
+        self.assertFalse(self.conns[1].cli_remote)
+        self.conns[1].cli_remote = True
+        A._chan_cli_remote(self.core, self.op, ch_id=1, on=True)       # unchanged: fine
+        A._chan_cli_remote(self.core, self.admin, ch_id=2, on=True)
+        self.assertTrue(self.conns[2].cli_remote)
+
+    def test_linkholder_min_interval(self):
+        A._chan_linkholder(self.core, self.op, ch_id=1, on=True, interval_min=1, text='MD2OPS')
+        self.assertEqual(self.conns[1].link_holder_interval, N.NET_LINKHOLDER_MIN_MIN)
+        A._chan_linkholder(self.core, self.op, ch_id=1, on=True, interval_min=30, text=None)
+        self.assertEqual(self.conns[1].link_holder_interval, 30)
+        A._chan_linkholder(self.core, self.admin, ch_id=2, on=True, interval_min=1, text=None)
+        self.assertEqual(self.conns[2].link_holder_interval, 1)
+
+
+class TestQsoQuery(unittest.TestCase):
+    """ the real way: NetSession -> query qso; only the entries of the own connection there now """
+    def setUp(self):
+        from core.ui_port.client import LocalClient, NetSession
+        from core.ui_port import streams as S
+        from tests.test_ui_port_s2_facade import fake_core
+        self.own, self.foreign = Conn('uid-own', own=True), Conn('uid-3')
+        self.core = fake_core({1: self.own, 3: self.foreign})
+        self.addCleanup(self.core.ui_jobs.stop, 2.0)
+        self.core.ui_tasker_thread = threading.current_thread()
+        self.core.api = SimpleNamespace(get_stat_calls_fm_port=lambda port_id: [ACCOUNT])
+        p = mock.patch.object(N, '_peer_level', return_value='basic')
+        p.start()
+        self.addCleanup(p.stop)
+        self.op = NetSession(self.core, 'operator', ACCOUNT)
+        self.local = LocalClient(self.core)
+        st = S.streams(self.core)
+        st.qso_on = True
+        st.qso_ring(1).extend([{'dir': 'RX', 'uid': 'uid-before', 'time': 1.0, 'raw': '6f6c64'},
+                               {'dir': 'RX', 'uid': 'uid-own', 'time': 2.0, 'raw': '6869'}])
+        st.qso_ring(3).extend([{'dir': 'RX', 'uid': 'uid-3', 'time': 2.0, 'raw': '6869'}])
+
+    def test_own_channel_own_entries(self):
+        got = self.op.query('qso', ch_id=1)
+        self.assertEqual([e['uid'] for e in got['entries']], ['uid-own'])
+        self.assertEqual(got['dropped'], 0)
+        self.assertEqual(len(self.local.query('qso', ch_id=1)['entries']), 2)     # the local window: all
+
+    def test_foreign_and_missing_refused(self):
+        from core.ui_port.jobs import JobFailed as JF
+        for ch in (3, 7, 0):
+            with self.subTest(ch=ch), self.assertRaisesRegex(JF, N.NOT_READABLE):
+                self.op.query('qso', ch_id=ch)
+
+    def test_after_the_connection_changed(self):
+        """ a new connection on the same channel (another uid, not the account's): nothing, also nothing old """
+        from core.ui_port.jobs import JobFailed as JF
+        self.core.conns[1] = Conn('uid-next')
+        with self.assertRaisesRegex(JF, N.NOT_READABLE):
+            self.op.query('qso', ch_id=1)
 
 
 class TestBus(Base):
