@@ -1602,8 +1602,10 @@ client tab "Console" in the PRP admin window.
 | `admin_shell_rate_pct` | 30 | 10–50 | share of the port's air time for output (D.7) |
 | `admin_shell_transcript` | `False` | bool | keep the output in a local transcript file (D.9) |
 
-A value out of range counts as the default; a wrong type as the default (for the switches: off), with a throttled
-log line.
+A number out of range is cut to the nearest limit (`prp_shell.limits`): `admin_shell_idle_min` to 10 or 480,
+`admin_shell_session_h` to 1 or 24, `admin_shell_out_kb` to 1 or 256, `admin_shell_rate_pct` to 10 or 50 (e.g.
+idle 1000 → 480, session 0 → 1). An unreadable value (not a number) counts as the default. The switches count only
+when exactly `True`; anything else is off.
 
 Never written remotely:
 - PRP `SET_CONFIG`: the prefix `admin_shell` is in `_PROTECTED_PRP_PREFIX`, the whole request is refused.
