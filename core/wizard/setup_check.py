@@ -751,6 +751,73 @@ def pacsat_facts():
     return out
 
 
+OP_SCAN_MAX = 2000          # remote operator: User DB base entries looked at for gui_role
+
+
+def _check_operator(stations: dict, ports: dict, web_cfg, operators) -> list:
+    """ PRIO 108 (berichte/SKIZZE_PRUEFREGELN_PRIO108_109.md Q1-Q6): a remote GUI account with the role operator
+    works QSOs only on stations of its base call on a port, of the type USER or NO-CLI (core.ui_port.net_chan, the
+    same normalizer: SECURITY>CORE-106 SOLL 3 a, exact with SSID: SOLL 3 b / 7). operators: the base calls with
+    gui_role operator in effect (operator_facts), None = not known: nothing is said.
+      Q1 no station of the account's call on any port        WARN  station
+      Q4 stations on ports, none USER/NO-CLI (QSOs closed)    WARN  station
+      Q3 it reads every USER input of these stations          INFO  remote GUI (SECURITY: the hint, no finding)
+      Q5 the remote GUI off, or connect from the net off      INFO  remote GUI
+    Q2 dropped (the account is the base call itself, never empty), Q6 dropped (wz_ck_rgui_no_tls says it). """
+    if not operators:
+        return []
+    try:
+        from core.ui_port.net_chan import USER_CLI_TYPES, base_call, exact_call
+    except Exception:       # noqa: BLE001 - an older core without PRIO 108: nothing is said
+        return []
+    types = {}
+    for call, cfg in (stations or {}).items():
+        exact = exact_call(call)
+        if exact:
+            types[exact] = str((cfg or {}).get('stat_parm_cli', 'NO-CLI') or 'NO-CLI').upper()
+    on_port = set()
+    for cfg in (ports or {}).values():
+        for call in ((cfg or {}).get('parm_StationCalls') or ()):
+            if exact_call(call) in types:
+                on_port.add(exact_call(call))
+    no_station, wrong_type, works = [], [], []
+    for op in operators:
+        mine = sorted(c for c in on_port if base_call(c) == op)
+        if not mine:
+            no_station.append(op)
+        elif not any(types[c] in USER_CLI_TYPES for c in mine):
+            wrong_type.append(op)
+        else:
+            works.append(op)
+    out = []
+    if no_station:
+        out.append(Finding(LEVEL_WARN, 'wz_ck_op_no_station', (_listed(no_station),), FIX_SETTINGS, 'station'))
+    if wrong_type:
+        out.append(Finding(LEVEL_WARN, 'wz_ck_op_type', (_listed(wrong_type),), FIX_SETTINGS, 'station'))
+    if works:
+        out.append(Finding(LEVEL_INFO, 'wz_ck_op_reads_all', (_listed(works),), FIX_RGUI, 'web'))
+        gui = (web_cfg or {}).get('gui') if isinstance(web_cfg, dict) else None
+        if isinstance(gui, dict):
+            if gui.get('enabled') is not True:
+                out.append(Finding(LEVEL_INFO, 'wz_ck_op_gui_off', (), FIX_RGUI, 'web'))
+            elif gui.get('remote_system') is not True:     # net_admin.remote_system_on: only True
+                out.append(Finding(LEVEL_INFO, 'wz_ck_op_no_connect', (), FIX_RGUI, 'web'))
+    return out
+
+
+def operator_facts():
+    """ the base calls whose remote GUI account is operator in effect (rights_manager.gui_role_of: role, own GUI
+    password, not blocked - the login's rule), in the core's process. Never a password or hash. None when the
+    User DB can not be read (nothing is said). """
+    try:
+        from UserDB.UserDBmain import USER_DB
+        from UserDB.rights_manager import gui_role_of
+        keys = sorted(str(k) for k in list(USER_DB.db.keys()) if '-' not in str(k))[:OP_SCAN_MAX]
+        return [k for k in keys if gui_role_of(k, USER_DB) == 'operator']
+    except Exception:       # noqa: BLE001 - not known
+        return None
+
+
 def host_ip_forward():
     """ True / False from /proc (Linux), None when not known """
     try:
@@ -766,7 +833,7 @@ def check_setup(stations: dict = None, ports: dict = None, beacons: list = None,
                 pb_out_files=None, ip_cfg: dict = None, ip_forward=None, mqtt_cfg: dict = None,
                 mqtt_paho=None, prp_cfg: dict = None, gpio_cfg: dict = None, gpio_pairs=None,
                 gpio_has_read=None, ext_cfg=None, shell_pairs=None, notify_cfg=None, ft_private=None,
-                pacsat=None) -> list:
+                pacsat=None, operators=None) -> list:
     """
     stations: {call: station cfg} (POPT_CFG.get_stat_CFGs()); ports: {port_id: cfg}; beacons: beacon tasks;
     locator: own locator; beacon_switch: gui_cfg_beacon; aprs_ais / aprs_igate: APRS configs (or None);
@@ -782,7 +849,8 @@ def check_setup(stations: dict = None, ports: dict = None, beacons: list = None,
     ext_cfg: the 'ext_process' list (Dire Wolf instances PoPT starts, or None) - receive quality (P99); shell_pairs:
     the PRP console's key pairs [(call, call)] (prp.shell_state) or None = not known - PRP console (PRIO 104).
     notify_cfg: the notification config (or None), ft_private: private_facts() (or None = not known) - FS private
-    (PRIO 109); pacsat: pacsat_facts() (or None = not known) - FS PACSAT (PRIO 110).
+    (PRIO 109); pacsat: pacsat_facts() (or None = not known) - FS PACSAT (PRIO 110); operators: operator_facts()
+    (or None = not known) - remote operator in the QSO (PRIO 108).
     Returns [Finding], errors first.
     """
     stations = dict(stations or {})
@@ -843,6 +911,7 @@ def check_setup(stations: dict = None, ports: dict = None, beacons: list = None,
     out += _check_prp_shell(prp_cfg, shell_pairs)
     out += _check_ft_private(ft, notify_cfg, ft_private)
     out += _check_pacsat_user(ft, notify_cfg, pacsat)
+    out += _check_operator(stations, ports, web_cfg, operators)
     order = {lvl: i for i, lvl in enumerate(LEVELS)}
     return sorted(out, key=lambda f: order.get(f.level, len(LEVELS)))
 
@@ -913,7 +982,8 @@ def check_popt_cfg(cfg=None, beacon_switch=None, uds_partners=None, gpio_pairs=N
         notify_cfg = None
     ft_private = private_facts(ft_cfg)      # reads the disk and the User DB only while FS is on
     pacsat = pacsat_facts()                 # the User DB entries with own rights, the PACSAT book
+    operators = operator_facts()            # the base calls with the remote GUI role operator
     return check_setup(cfg.get_stat_CFGs(), cfg.get_port_CFGs(), cfg.get_Beacon_tasks(), cfg.get_guiCFG_locator(),
                        beacon_switch, aprs_ais, aprs_igate, bbs_cfg, uds_partners, ft_cfg, routing_on, web_cfg,
                        pb_out_files, ip_cfg, ip_forward, mqtt_cfg, mqtt_paho, prp_cfg, gpio_cfg, gpio_pairs,
-                       gpio_has_read, ext_cfg, shell_pairs, notify_cfg, ft_private, pacsat)
+                       gpio_has_read, ext_cfg, shell_pairs, notify_cfg, ft_private, pacsat, operators)

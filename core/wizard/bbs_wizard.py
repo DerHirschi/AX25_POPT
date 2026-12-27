@@ -245,7 +245,7 @@ def notes(state: dict, bbs_cfg: dict = None, settings_open=None, stations: dict 
     nodes = node_on_ports(state, stations, port_cfgs)
     if nodes:
         ret.append(Note('wz_note_bb_node_ports', (', '.join(nodes), chosen_call(state)), icon='info'))
-    # R66 gap list 3/4: references only (mail server: POP3/NNTP in the BBS settings; signatures in PMS/BBS)
+    # R66 gap list 3/4: references only (mail server: POP3/NNTP/SMTP in the BBS settings; signatures in PMS/BBS)
     ret.append(Note('wz_note_bb_mailsrv', icon='info'))
     ret.append(Note('wz_note_bb_signatures', icon='info'))
     if callable(settings_open) and settings_open():

@@ -2674,6 +2674,70 @@ STR_TABLE_WIZARD.update({
         'Base de datos'),
 })
 
+# R74 PRIO 108: remote operator in the QSO in the setup check (de, en, nl, fr, cz, pl, pt, it, ru, ua, es)
+STR_TABLE_WIZARD.update({
+    'wz_ck_op_no_station': (
+        'Fern-operator {}: keine Station dieses Rufzeichens auf einem Port – das Konto kann kein QSO führen.',
+        'Remote operator {}: no station of this call on a port – the account can not work a QSO.',
+        'Operator op afstand {}: geen station van deze roepnaam op een poort – het account kan geen QSO maken.',
+        'Opérateur à distance {} : aucune station de cet indicatif sur un port – le compte ne peut pas faire de QSO.',
+        'Vzdálený operátor {}: žádná stanice této značky na portu – účet nemůže vést QSO.',
+        'Zdalny operator {}: brak stacji tego znaku na porcie – konto nie może prowadzić QSO.',
+        'Operador remoto {}: nenhuma estação deste indicativo numa porta – a conta não pode fazer QSO.',
+        'Operatore remoto {}: nessuna stazione di questo nominativo su una porta – l’account non può fare QSO.',
+        'Удалённый оператор {}: нет станции этого позывного на порту – учётная запись не может вести QSO.',
+        'Віддалений оператор {}: немає станції цього позивного на порту – обліковий запис не може вести QSO.',
+        'Operador remoto {}: ninguna estación de este indicativo en un puerto – la cuenta no puede hacer QSO.'),
+    'wz_ck_op_type': (
+        'Fern-operator {}: die Stationen des Rufzeichens sind nicht vom Typ USER/NO-CLI – QSOs bleiben zu.',
+        'Remote operator {}: the stations of the call are not of type USER/NO-CLI – QSOs stay closed.',
+        'Operator op afstand {}: de stations van de roepnaam zijn niet van type USER/NO-CLI – QSO’s blijven dicht.',
+        'Opérateur à distance {} : les stations de l’indicatif ne sont pas USER/NO-CLI – les QSO restent fermés.',
+        'Vzdálený operátor {}: stanice značky nejsou typu USER/NO-CLI – QSO zůstávají zavřená.',
+        'Zdalny operator {}: stacje znaku nie są typu USER/NO-CLI – QSO pozostają zamknięte.',
+        'Operador remoto {}: as estações do indicativo não são do tipo USER/NO-CLI – os QSO ficam fechados.',
+        'Operatore remoto {}: le stazioni del nominativo non sono di tipo USER/NO-CLI – i QSO restano chiusi.',
+        'Удалённый оператор {}: станции позывного не типа USER/NO-CLI – QSO остаются закрыты.',
+        'Віддалений оператор {}: станції позивного не типу USER/NO-CLI – QSO лишаються закриті.',
+        'Operador remoto {}: las estaciones del indicativo no son de tipo USER/NO-CLI – los QSO siguen cerrados.'),
+    'wz_ck_op_reads_all': (
+        'Fern-operator {} liest alle eingehenden QSOs an den USER-Stationen dieses Rufzeichens mit.',
+        'Remote operator {} reads every incoming QSO on the USER stations of this call.',
+        'Operator op afstand {} leest elke inkomende QSO op de USER-stations van deze roepnaam mee.',
+        'L’opérateur à distance {} lit chaque QSO entrant sur les stations USER de cet indicatif.',
+        'Vzdálený operátor {} čte každé příchozí QSO na stanicích USER této značky.',
+        'Zdalny operator {} czyta każde przychodzące QSO na stacjach USER tego znaku.',
+        'O operador remoto {} lê cada QSO recebido nas estações USER deste indicativo.',
+        'L’operatore remoto {} legge ogni QSO in arrivo sulle stazioni USER di questo nominativo.',
+        'Удалённый оператор {} читает каждое входящее QSO на станциях USER этого позывного.',
+        'Віддалений оператор {} читає кожне вхідне QSO на станціях USER цього позивного.',
+        'El operador remoto {} lee cada QSO entrante en las estaciones USER de este indicativo.'),
+    'wz_ck_op_gui_off': (
+        'Es gibt Fern-operator-Konten, aber die Fern-GUI ist aus – sie können sich nicht anmelden.',
+        'There are remote operator accounts, but the remote GUI is off – they can not log in.',
+        'Er zijn operator-accounts op afstand, maar de GUI op afstand staat uit – ze kunnen niet inloggen.',
+        'Il y a des comptes opérateur à distance, mais l’interface à distance est coupée – connexion impossible.',
+        'Existují účty vzdálených operátorů, ale vzdálené GUI je vypnuté – nemohou se přihlásit.',
+        'Są konta zdalnych operatorów, ale zdalne GUI jest wyłączone – nie mogą się zalogować.',
+        'Há contas de operador remoto, mas a GUI remota está desligada – não podem entrar.',
+        'Ci sono account operatore remoto, ma la GUI remota è spenta – non possono accedere.',
+        'Есть учётные записи удалённых операторов, но удалённый GUI выключен – вход невозможен.',
+        'Є облікові записи віддалених операторів, але віддалений GUI вимкнено – вхід неможливий.',
+        'Hay cuentas de operador remoto, pero la GUI remota está apagada – no pueden entrar.'),
+    'wz_ck_op_no_connect': (
+        'Fern-operator: ohne Systemzugriff kein Verbinden vom Netz – eingehende QSOs gehen trotzdem.',
+        'Remote operator: without system access no connect from the net – incoming QSOs still work.',
+        'Operator op afstand: zonder systeemtoegang geen verbinden vanaf het net – inkomende QSO’s werken wel.',
+        'Opérateur à distance : sans accès système, pas de connexion depuis le réseau – les QSO entrants marchent.',
+        'Vzdálený operátor: bez systémového přístupu nelze spojovat ze sítě – příchozí QSO fungují.',
+        'Zdalny operator: bez dostępu systemowego brak łączenia z sieci – przychodzące QSO działają.',
+        'Operador remoto: sem acesso ao sistema não há ligação pela rede – os QSO recebidos funcionam.',
+        'Operatore remoto: senza accesso di sistema niente connessione dalla rete – i QSO in arrivo funzionano.',
+        'Удалённый оператор: без системного доступа нет соединения из сети – входящие QSO работают.',
+        'Віддалений оператор: без системного доступу немає з’єднання з мережі – вхідні QSO працюють.',
+        'Operador remoto: sin acceso al sistema no hay conexión desde la red – los QSO entrantes funcionan.'),
+})
+
 # R73 PRIO 110: FS PACSAT (right pacsat_tx) in the setup check (de, en, nl, fr, cz, pl, pt, it, ru, ua, es)
 STR_TABLE_WIZARD.update({
     'wz_ck_pbu_share_off': (
