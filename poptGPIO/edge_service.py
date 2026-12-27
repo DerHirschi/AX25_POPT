@@ -265,7 +265,8 @@ def remote_conflicts(pin, gpio_cfg=None, rules_cfg=None, port_cfgs=None, dw_pins
         'pin' (no line); 'id_eeprom' (BCM 0/1, always); 'alt' (live ALT function, or the pin setup took it from
         one after a yes: pin_conf['taken_despite']), 'busy' (taken from another holder after a yes); 'unknown'
         (live state not readable: every pin, unless the sysop released it so at the core's computer,
-        taken_despite 'unknown' - KOORDINATION 27.12.); 'onewire' (the 1-Wire pin); 'not_set_up' (no
+        taken_despite 'unknown' - KOORDINATION 27.12.; also onewire None: 1-Wire in use, its pin not known);
+        'onewire' (the 1-Wire pin); 'not_set_up' (no
         gpio_cfg entry), 'input', 'task' (its own alarm task), 'popt_gpio: <functions>' (another GPIO tool entry,
         a rule), 'dire_wolf', 'port <n>' (GPIO DCD input). The same lines as automation_owners, without the
         released gpio_cfg entry itself. A usual bus pin the kernel shows as plain GPIO is an ordinary output.
@@ -279,7 +280,7 @@ def remote_conflicts(pin, gpio_cfg=None, rules_cfg=None, port_cfgs=None, dw_pins
         why.append('id_eeprom')
     if live is not None and live != LIVE_GPIO:
         why.append('alt')
-    if key in _keys(onewire, chips):
+    if onewire is not None and key in _keys(onewire, chips):
         why.append('onewire')
     own, others = [], {}
     for name, pin_conf in _mapping(gpio_cfg, 'gpio_cfg').items():
@@ -296,7 +297,7 @@ def remote_conflicts(pin, gpio_cfg=None, rules_cfg=None, port_cfgs=None, dw_pins
         why.append('task')
     taken = {str(k) for p in own for k in (p.get('taken_despite') if _seq(p.get('taken_despite')) else ())}
     why += [k for k in ('alt', 'busy') if k in taken and k not in why]
-    if live is None and 'unknown' not in taken:
+    if (live is None or onewire is None) and 'unknown' not in taken:     # onewire None: in use, pin unknown
         why.append('unknown')
     owners = automation_owners(others, rules_cfg, chips).get(key)
     if len(own) > 1:

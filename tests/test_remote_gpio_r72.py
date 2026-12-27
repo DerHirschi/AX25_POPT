@@ -212,21 +212,43 @@ class RemoteConflicts(unittest.TestCase):
         self.assertEqual(why(4, live='gpio'), [])
 
     def test_onewire_pin_source(self):
+        """ SECURITY>DIREWOLF-12 SOLL 2: the device tree decides; config.txt with includes only without it; in use
+            with no known pin: unknown (every pin locked) """
         import os
+        import struct
         import tempfile
         with tempfile.TemporaryDirectory() as tmp:
-            boot, w1 = os.path.join(tmp, 'config.txt'), os.path.join(tmp, 'w1')
+            boot, w1, dt = (os.path.join(tmp, n) for n in ('config.txt', 'w1', 'dt'))
             os.mkdir(w1)
-            pins = lambda cfg=None: rg.onewire_pins(cfg, boot_configs=(boot,), w1_masters=w1)     # noqa: E731
+            pins = lambda cfg=None, trees=(os.path.join(tmp, 'no-dt'),): rg.onewire_pins(       # noqa: E731
+                cfg, boot_configs=(boot,), w1_masters=w1, trees=trees)
             self.assertEqual(pins(), [])                                   # nothing set up anywhere
             with open(boot, 'w', encoding='utf-8') as f:
                 f.write('[all]\n#dtoverlay=w1-gpio,gpiopin=5\ndtoverlay=w1-gpio-pullup,gpiopin=6\n'
-                        'dtoverlay = w1-gpio\n')
-            self.assertEqual(pins(), [4, 6])                               # commented line not counted
+                        'dtoverlay = w1-gpio\ninclude extra.txt\n')
+            with open(os.path.join(tmp, 'extra.txt'), 'w', encoding='utf-8') as f:
+                f.write('dtoverlay=w1-gpio,gpiopin=22\n')
+            self.assertEqual(pins(), [4, 6, 22])                           # commented line not counted
             os.remove(boot)
-            self.assertEqual(pins(mock.Mock(get_1wire_sensor_cfg=lambda: {'$1wire-1': {}})), [4])
+            self.assertIs(pins(mock.Mock(get_1wire_sensor_cfg=lambda: {'$1wire-1': {}})), rg.ONEWIRE_UNKNOWN)
             os.mkdir(os.path.join(w1, 'w1_bus_master1'))
-            self.assertEqual(pins(), [4])                                  # the kernel has a 1-Wire master
+            self.assertIs(pins(), rg.ONEWIRE_UNKNOWN)                      # a master, no pin known
+            node = os.path.join(dt, 'onewire@0')
+            os.makedirs(node)
+            for name, data in (('compatible', b'w1-gpio\0'), ('status', b'okay\0'),
+                               ('gpios', struct.pack('>3I', 7, 17, 0))):
+                with open(os.path.join(node, name), 'wb') as f:
+                    f.write(data)
+            self.assertEqual(pins(trees=(dt,)), [17])                      # overlay only in the device tree
+            with open(os.path.join(node, 'status'), 'wb') as f:
+                f.write(b'disabled\0')
+            self.assertEqual(pins(trees=(dt,)), [])                        # a device tree rules it out
+            os.rmdir(os.path.join(w1, 'w1_bus_master1'))
+            self.assertEqual(pins(), [])                                   # counter-check: 17 free
+            gpio = {'pin_17': released(17)}
+            self.assertEqual(es.remote_conflicts(17, gpio, live='gpio', onewire=None), ['unknown'])
+            self.assertEqual(es.remote_conflicts(17, gpio, live='gpio', onewire=[17]), ['onewire'])
+            self.assertEqual(es.remote_conflicts(17, gpio, live='gpio', onewire=[]), [])
 
 
 class CfgStub:

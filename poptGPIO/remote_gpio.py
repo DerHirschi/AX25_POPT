@@ -55,6 +55,8 @@ MIN_PULSE_MS = 100          # the hardware thread ends a pulse itself (write_unt
 STALE_DEFAULT_S = 300       # a sensor without a known read interval (DIREWOLF>PRP-5 (4))
 U16 = P.U16_MAX
 INT16 = 0x7FFF
+ONEWIRE_UNKNOWN = None              # onewire_pins: 1-Wire in use, its pin not known (every pin locked, 'unknown')
+_READ_ONEWIRE = object()            # release_problems: read onewire_pins() itself
 
 # sensor kinds of PRP_GPIO.md 3.1 by the store name of automation/sensors.py
 _IIO_KINDS = {'temp': 2, 'hum': 3, 'press': 4}
@@ -94,13 +96,14 @@ def _bcm(pin_conf) -> Optional[int]:
 
 
 def release_problems(pin_conf, gpio_cfg=None, rules_cfg=None, port_cfgs=None, dw_pins=(), live=None,
-                     onewire=None) -> list:
+                     onewire=_READ_ONEWIRE) -> list:
     """ settings page (DEV-GUI-2, frame "Remote GPIO"): why remote_set may not be ticked for this pin entry.
         [] = fine. 'pin' (no BCM 0-27), 'no_read' (remote_read off), 'no_rest' (start value None), else the
         reasons of edge_service.remote_conflicts ('id_eeprom', 'alt', 'bus', 'busy', 'onewire', 'input', 'task',
         'popt_gpio: ...', 'dire_wolf', 'port <n>'). live: query gpio.pin_live ('gpio', the ALT function, None =
         not known: 'unknown', every pin; confirm_unknown() is the sysop's way out at the core's computer).
-        onewire: pins of the 1-Wire bus (None: onewire_pins()). The GPIO side checks again on every command """
+        onewire: pins of the 1-Wire bus (default: onewire_pins(); None: in use, pin unknown). The GPIO side checks
+        again on every command """
     conf = pin_conf if isinstance(pin_conf, Mapping) else {}
     pin = _bcm(conf)
     if pin is None:
@@ -111,7 +114,7 @@ def release_problems(pin_conf, gpio_cfg=None, rules_cfg=None, port_cfgs=None, dw
     if conf.get('value', False) is None:
         why.append('no_rest')
     return why + remote_conflicts(pin, gpio_cfg, rules_cfg, port_cfgs, dw_pins, live=live,
-                                  onewire=onewire_pins() if onewire is None else onewire)
+                                  onewire=onewire_pins() if onewire is _READ_ONEWIRE else onewire)
 
 
 def confirm_unknown(pin_conf) -> dict:
@@ -130,28 +133,90 @@ W1_MASTERS = '/sys/bus/w1/devices'
 W1_DEFAULT_PIN = 4                  # dtoverlay w1-gpio without gpiopin=
 
 
-def onewire_pins(cfg=None, boot_configs=BOOT_CONFIGS, w1_masters=W1_MASTERS) -> list:
-    """ BCM pins of the 1-Wire bus (KOORDINATION 27.12.: 'from the onewire configuration'). The kernel's
-        1-Wire master sits on the pin of 'dtoverlay=w1-gpio[,gpiopin=N]' in the firmware config (default 4);
-        without such a line, but with 1-Wire in use (DS18B20 set up in the 1-Wire settings of PoPT, or a
-        w1_bus_master in sysfs), it is BCM 4. Read only; nothing readable: [] """
+DEVICE_TREES = ('/proc/device-tree', '/sys/firmware/devicetree/base')
+
+
+def _regular_text(path, limit=256 * 1024):
+    """ the text of a regular file (never a FIFO or device: SECURITY>DIREWOLF-12 KANN), None if not readable """
+    import os
+    import stat
+    try:
+        if not stat.S_ISREG(os.stat(path).st_mode):
+            return None
+        with open(path, encoding='utf-8', errors='replace') as f:
+            return f.read(limit)
+    except (OSError, ValueError):
+        return None
+
+
+def _dt_onewire(trees=DEVICE_TREES):
+    """ BCM pins of the w1-gpio nodes of the live device tree (wherever the overlay came from: config.txt, an
+        include, at run time); None: no device tree readable. gpios = cells (phandle, pin, flags) """
+    import glob
+    import os
+    import struct
+    for base in trees:
+        if not os.path.isdir(base):
+            continue
+        pins = []
+        for node in sorted(glob.glob(os.path.join(base, 'onewire*')))[:8]:
+            try:
+                with open(os.path.join(node, 'compatible'), 'rb') as f:
+                    compat = f.read(256)
+                status = b'okay'
+                if os.path.exists(os.path.join(node, 'status')):
+                    with open(os.path.join(node, 'status'), 'rb') as f:
+                        status = f.read(32).rstrip(b'\0')
+                with open(os.path.join(node, 'gpios'), 'rb') as f:
+                    raw = f.read(96)
+            except OSError:
+                continue
+            if b'w1-gpio' not in compat or status not in (b'okay', b'ok'):
+                continue
+            cells = struct.unpack('>%dI' % (len(raw) // 4), raw[:len(raw) // 4 * 4])
+            pins += [c for c in cells[1::3] if 0 <= c < P.PIN_COUNT]
+        return pins
+    return None
+
+
+def _boot_onewire(boot_configs=BOOT_CONFIGS):
+    """ BCM pins of 'dtoverlay=w1-gpio[,gpiopin=N]' in the firmware config and its includes (depth 1, the same
+        folder); None: no config readable """
     import os
     import re
-    pins = []
     for path in boot_configs:
-        try:
-            with open(path, encoding='utf-8', errors='replace') as f:
-                text = f.read(256 * 1024)
-        except OSError:
+        text = _regular_text(path)
+        if text is None:
             continue
-        for line in text.splitlines():
+        texts = [text]
+        for inc in re.findall(r'^\s*include\s+(\S+)\s*$', text, re.MULTILINE)[:8]:
+            sub = _regular_text(os.path.join(os.path.dirname(path), os.path.basename(inc)))
+            if sub is not None:
+                texts.append(sub)
+        pins = []
+        for line in '\n'.join(texts).splitlines():
             m = re.match(r'^\s*dtoverlay\s*=\s*w1-gpio[\w-]*\s*(,.*)?$', line)
             if m:
                 pin = re.search(r'gpiopin\s*=\s*(\d+)', m.group(1) or '')
                 pins.append(int(pin.group(1)) if pin else W1_DEFAULT_PIN)
-        break                       # the first config found is the one the firmware reads
+        return pins                 # the first config found is the one the firmware reads
+    return None
+
+
+def onewire_pins(cfg=None, boot_configs=BOOT_CONFIGS, w1_masters=W1_MASTERS, trees=DEVICE_TREES):
+    """ BCM pins of the 1-Wire bus (KOORDINATION 27.12., SECURITY>DIREWOLF-12 SOLL 2), read only:
+        1. the live device tree (w1-gpio nodes, gpios), wherever the overlay came from - it decides;
+        2. without a readable device tree: dtoverlay=w1-gpio[,gpiopin=N] of the firmware config and its includes;
+        3. nothing found, but 1-Wire in use (DS18B20 in the 1-Wire settings of PoPT, or a w1_bus_master in
+           sysfs) and no device tree to rule it out: ONEWIRE_UNKNOWN (None) - every pin is locked as 'unknown'.
+        [] = no 1-Wire bus on a GPIO pin (a readable device tree without a w1-gpio node: e.g. a DS2482 on I2C) """
+    import os
+    dt = _dt_onewire(trees)
+    if dt is not None:
+        return sorted(set(dt))
+    pins = [p for p in (_boot_onewire(boot_configs) or ()) if 0 <= p < P.PIN_COUNT]
     if pins:
-        return sorted({p for p in pins if 0 <= p < P.PIN_COUNT})
+        return sorted(set(pins))
     in_use = False
     try:
         get = getattr(cfg, 'get_1wire_sensor_cfg', None) if cfg is not None else None
@@ -166,7 +231,7 @@ def onewire_pins(cfg=None, boot_configs=BOOT_CONFIGS, w1_masters=W1_MASTERS) -> 
         in_use = in_use or any(n.startswith('w1_bus_master') for n in os.listdir(w1_masters))
     except OSError:     # no sysfs 1-Wire (not Linux, no driver): only the settings count
         pass
-    return [W1_DEFAULT_PIN] if in_use else []
+    return ONEWIRE_UNKNOWN if in_use else []
 
 
 def sensor_kind(name) -> Optional[int]:
@@ -243,7 +308,7 @@ class RemoteGpio:
             self._onewire = (gen, onewire_pins(self._cfg))
         onewire = self._onewire[1]
         inputs = repr((sorted(map(str, dcd_pins(ports).values())), sorted(automation_owners({}, rules)), dw,
-                       onewire))
+                       onewire if onewire is None else sorted(onewire)))
         key = (getattr(self.gpio, 'cfg_generation', 0), zlib.crc32(inputs.encode('utf-8')))
         snap = self.gpio.get_snapshot() or {}
         outputs = {int(p) for p, v in snap.items() if isinstance(v, Mapping) and v.get('dir_in') is False}
@@ -261,7 +326,7 @@ class RemoteGpio:
             self._built = (layout_key, lay, pins, why)
         return lay, pins, why
 
-    def _build(self, gpio_cfg, rules, ports, dw, outputs, onewire=()):
+    def _build(self, gpio_cfg, rules, ports, dw, outputs, onewire):
         pins, why, limits, names = {}, {}, [], []
         read = out = settable = 0
         for _name, pin_conf in sorted(gpio_cfg.items()) if isinstance(gpio_cfg, Mapping) else ():
@@ -305,7 +370,7 @@ class RemoteGpio:
             self._live[1][pin] = state if isinstance(state, str) and state else None
         return self._live[1][pin]
 
-    def _why(self, pin, pin_conf, gpio_cfg, rules, ports, dw, outputs, onewire=()) -> list:
+    def _why(self, pin, pin_conf, gpio_cfg, rules, ports, dw, outputs, onewire) -> list:
         why = remote_conflicts(pin, gpio_cfg, rules, ports, dw, live=self._live_state(pin), onewire=onewire)
         if pin_conf.get('value', False) is None:
             why.append('no_rest')
@@ -469,4 +534,4 @@ def get_remote_gpio(core=None) -> Optional[RemoteGpio]:
 
 __all__ = ['RemoteGpio', 'get_remote_gpio', 'remote_pin_cfg', 'release_problems', 'released_sensors',
            'sensor_kind', 'clean_name', 'onewire_pins', 'confirm_unknown', 'REMOTE_PIN_DEFAULTS', 'SENSORS_KEY',
-           'MIN_PULSE_MS', 'LIVE_GPIO']
+           'MIN_PULSE_MS', 'LIVE_GPIO', 'ONEWIRE_UNKNOWN']
