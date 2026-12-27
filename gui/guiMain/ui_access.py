@@ -223,9 +223,24 @@ def _core_call(owner, name: str, args: dict, retry=None, cancel=None) -> int:
         return 0
 
 
+_MAIN_CLIENT = []            # the UiClient of the GUI's main window (note_main_client), for has_query
+
+
+def note_main_client(client):
+    """ guiMain: the one client of this GUI - has_query asks the queries it may use (a NetClient knows them from its
+    login); None forgets it """
+    _MAIN_CLIENT[:] = [client] if client is not None else []
+
+
 def has_query(name: str) -> bool:
-    """ the core of this process registered the query / snapshot (an area module of a specialist, e.g. aprs.state):
-    until R54 brings them in, the window keeps its direct path (removed after the integration) """
+    """ the core offers the query / snapshot to this GUI (an area module of a specialist, e.g. aprs.state): a window
+    greys a menu entry or keeps an older path without it. Remote GUI: the list of the login (NetClient.query_names,
+    the core's queries.names_for) - this process loaded no area module, its own table has the base queries only.
+    Local (or a core without that list): the table of this process, filled by the core at its start """
+    client = _MAIN_CLIENT[0] if _MAIN_CLIENT else None
+    names = getattr(client, 'query_names', None)
+    if isinstance(names, (frozenset, set)):     # only a real list of the login (not a stub's catch-all attribute)
+        return name in names
     from core.ui_port.queries import QUERIES
     return name in QUERIES
 

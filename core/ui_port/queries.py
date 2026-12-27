@@ -462,6 +462,23 @@ def _still_allowed(core, rec, q):
         raise JobFailed('no longer allowed')
 
 
+def names_for(origin: str, role: str) -> list:
+    """ the queries a client of this origin and role may ask (the checks of _check that need no arguments: role,
+    local_only, the net_admin table); sorted. The remote GUI gets them with its login: its own process has only the
+    base queries in QUERIES (the core loads the area modules, core/ui_port/areas.py), so has_query asks this list """
+    out = []
+    for name, q in QUERIES.items():
+        try:
+            if role_rank(role) < role_rank(q.role):
+                continue
+        except CommandRefused:
+            continue
+        if _net_refused(q, origin, role):     # local_only: shut below admin, the net_admin table for admin
+            continue
+        out.append(name)
+    return sorted(out)
+
+
 def _net_refused(q, origin, role) -> bool:
     """ local_only for this origin and role (S4 net_admin: open for a network admin but for the core's table;
     the argument rules ran at the start) """

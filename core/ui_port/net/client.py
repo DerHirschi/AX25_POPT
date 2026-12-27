@@ -282,6 +282,7 @@ class NetClient(UiClient):
         self.role = 'viewer'
         self.client_id = ''
         self.remote_system = False
+        self.query_names = None                 # queries the core lets this login ask (login answer); None: unknown
         self.state = 'closed'
         self.why = ''
         self._since = time.time()
@@ -394,6 +395,8 @@ class NetClient(UiClient):
             self._ctl, self._token = ctl, token
             self.role, self.client_id = role, str(answer.get('client_id') or '')
             self.remote_system = answer.get('remote_system') is True
+            names = answer.get('queries')
+            self.query_names = frozenset(n for n in names if isinstance(n, str)) if isinstance(names, list) else None
             self._seq, self._versions = 0, {}
         try:
             self._attach(gen, answer.get('ticket'))

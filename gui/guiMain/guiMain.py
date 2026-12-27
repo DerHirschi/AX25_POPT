@@ -50,7 +50,7 @@ from gui.guiMain.frames.ax25_details import DETAILS_ENABLED_KEY
 from gui.xft_emoji_guard import apply as xft_guard
 from gui.guiMain.core_boot import CoreBoot
 from gui.guiMain.ui_access import busy_channels, channel_snap, channel_state, core_call, core_call_then, core_query, \
-    gui_cfg_set, mirror_of
+    gui_cfg_set, mirror_of, note_main_client
 
 
 
@@ -150,6 +150,7 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         # Fern-GUI S2 (Auftrag 3): queries and commands only over the UiClient, config through the mirror - first,
         # the window's build already sends commands (RX echo)
         self.ui_client, self.cfg_mirror = self._make_ui_client()
+        note_main_client(self.ui_client)                # has_query: what this client may ask (remote: its login)
         # R68 (WARTESTELLEN_R67 #6): the frames read snapshots while they are built, before the collector below -
         # their versions in one round trip too; handed over (detached) once the collector has its own
         from gui.guiMain.ui_snap_versions import SnapVersions
@@ -473,6 +474,7 @@ class PoPT_GUI_Main(GuiAlarmMixin):
     def close_ui_client(self):
         """ the client id and its subscriptions go away (quit) """
         client, self.ui_client = getattr(self, 'ui_client', None), None
+        note_main_client(None)
         if client is not None:
             client.close()
 
