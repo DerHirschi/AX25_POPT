@@ -369,6 +369,11 @@ class TestRadioLoginRefused(unittest.TestCase):
     """ KOORDINATION R71: one rule for every server on the NET/ROM IP - refused on CLI sysop rights, GUI role
     admin, an own call (SSID, case, spaces normalized); an error refuses """
 
+    def setUp(self):
+        from cfg import log_helpers
+        log_helpers._THROTTLE.reset()       # the warnings of the check are throttled (BBS>CORE-22)
+        self.addCleanup(log_helpers._THROTTLE.reset)
+
     def refused(self, call, cli=None, db=None, calls=('MD1NOD', 'MD1BOX')):
         with mock.patch('UserDB.rights_manager._cfg', return_value=mock.Mock(global_rights={})):
             return ip_servers.radio_login_refused(call, cli_sysop=cli, user_db=db or _Db(), calls=calls)
