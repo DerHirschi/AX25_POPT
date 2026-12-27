@@ -385,12 +385,15 @@ def port_device_hits(old, new) -> list:
 # Pins switch hardware (PTT, relays) and open the remote GPIO (remote_read / remote_set, R72 mqtt_switch). From
 # the net every change that opens something needs gui.remote_system (N172/N173: switch, warning, audit, as
 # port_devices). Always open: a pin removed, a remote switch turned off (False or left out), remote_max_s lowered
-# (above 0; 0 = no limit), taken_despite grown (SECURITY>CORE-93: removed, shortened or no list = opening). The
+# (above 0; 0 = no limit), taken_despite: 'bus'/'alt'/'busy' added or 'unknown' removed (SECURITY>CORE-93/-95:
+# any other change, the key removed or no list = opening). The
 # rest - direction, polarity, start value, task, timers, a field left out, a new pin - opens. An area value of an
 # unknown shape: opens.
 GPIO_CLOSE_SWITCHES = frozenset({'remote_read', 'remote_set', 'mqtt_switch'})
 GPIO_LOWER_ONLY = frozenset({'remote_max_s'})
 GPIO_GROW_ONLY = frozenset({'taken_despite'})
+GPIO_MARKS_CLOSE = frozenset({'bus', 'alt', 'busy'})    # taken_despite: a pin the remote GPIO never switches
+GPIO_MARK_OPENS = 'unknown'     # its state is not readable: the remote GPIO may use it (DEV-Direwolf, SECURITY>CORE-95)
 
 
 def _gpio_field_opens(key, was, now) -> bool:
@@ -403,14 +406,16 @@ def _gpio_field_opens(key, was, now) -> bool:
         return not (isinstance(now, num) and isinstance(was, num) and not isinstance(now, bool)
                     and not isinstance(was, bool) and 0 < now < was)
     if key in GPIO_GROW_ONLY:
-        if not isinstance(now, list) or not isinstance(was, list):
-            return was is not None or not isinstance(now, list)
-        rest = list(now)
+        if not isinstance(now, list) or not (was is None or isinstance(was, list)):
+            return True                 # no list (now or before): opening
+        added = list(now)
+        was = was or []
         for item in was:
-            if item not in rest:
-                return True             # an entry gone: opening
-            rest.remove(item)
-        return False                    # only added
+            if item in added:
+                added.remove(item)
+            elif item != GPIO_MARK_OPENS:
+                return True             # 'bus', 'alt', 'busy' (or another mark) gone: opening
+        return any(item not in GPIO_MARKS_CLOSE for item in added)     # 'unknown' added opens (CORE-95)
     return True
 
 

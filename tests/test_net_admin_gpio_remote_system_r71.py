@@ -40,6 +40,10 @@ class TestGpioRule(unittest.TestCase):
                 (lambda v: v['pin_17'].update(taken_despite=[]), ['pin_17.taken_despite']),
                 (lambda v: v['pin_17'].update(taken_despite='bus'), ['pin_17.taken_despite']),
                 (lambda v: v['pin_17'].pop('taken_despite'), ['pin_17.taken_despite']),
+                (lambda v: v['pin_27'].update(taken_despite=['unknown']), ['pin_27.taken_despite']),     # CORE-95
+                (lambda v: v['pin_17'].update(taken_despite=['bus', 'other']), ['pin_17.taken_despite']),
+                (lambda v: v['pin_17'].update(taken_despite=['alt']), ['pin_17.taken_despite']),
+                (lambda v: v.update(pin_22=dict(PIN, pin=22, taken_despite=['unknown'])), None),
                 (lambda v: v['pin_17'].pop('hold_timer'), ['pin_17.hold_timer']),
                 (lambda v: v.update(pin_22=dict(PIN, pin=22)), None),
                 (lambda v: v.update(pin_22='x'), ['pin_22'])):
@@ -49,6 +53,12 @@ class TestGpioRule(unittest.TestCase):
                 if want is not None:
                     self.assertEqual(got, want)
         self.assertEqual(net_admin.gpio_device_hits({}, ['pin_17']), ['gpio_cfg'])     # unknown shape: opens
+        opens = net_admin._gpio_field_opens
+        self.assertTrue(opens('taken_despite', None, ['unknown']))     # a first list: 'unknown' opens
+        self.assertTrue(opens('taken_despite', 'bus', ['bus']))        # no list before
+        self.assertTrue(opens('taken_despite', 5, ['bus']))
+        self.assertFalse(opens('taken_despite', None, ['bus']))
+        self.assertFalse(opens('taken_despite', ['unknown'], []))
 
     def test_closing_is_free(self):
         for change in (lambda v: v.pop('pin_17'),
@@ -57,6 +67,7 @@ class TestGpioRule(unittest.TestCase):
                        lambda v: v['pin_17'].update(remote_max_s=10),
                        lambda v: v['pin_17'].update(taken_despite=['bus', 'alt']),
                        lambda v: v['pin_27'].update(taken_despite=['busy']),
+                       lambda v: v['pin_17'].update(taken_despite=['bus', 'bus']),
                        lambda v: None):
             with self.subTest(change):
                 self.assertEqual(self.hits(change), [])
@@ -104,6 +115,17 @@ class TestGpioFromTheNet(Base):
         self.adm.call(self.set, area='gpio_cfg', value=direction)
         self.run_jobs()
         self.assertEqual(len(self.ran), 2)
+
+    def test_unknown_mark(self):
+        """ SECURITY>CORE-95: 'unknown' opens a pin for the remote GPIO; removing it closes """
+        with self.assertRaisesRegex(CommandRefused, 'remote system'):
+            self.adm.call(self.set, area='gpio_cfg',
+                          value=self.value('gpio_cfg', lambda v: v['pin_27'].update(taken_despite=['unknown'])))
+        self.stored['gpio_cfg']['pin_27']['taken_despite'] = ['unknown']
+        self.adm.call(self.set, area='gpio_cfg',
+                      value=self.value('gpio_cfg', lambda v: v['pin_27'].update(taken_despite=['alt'])))
+        self.run_jobs()
+        self.assertEqual(len(self.ran), 1)
 
     def test_closing_goes_without_the_switch(self):
         off = self.value('gpio_cfg', lambda v: v['pin_17'].update(remote_set=False, remote_max_s=5,
