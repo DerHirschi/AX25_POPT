@@ -101,6 +101,18 @@ class TestKnownMeasurer(_Base):
         self.assertEqual(self.lp.hold(fake_conn()), 0.0)
         self.assertEqual(self.lp.first_line(fake_conn(), lp.probe_line('3fa9c1d2')), '')
 
+    def test_own_block_list_before_the_known_list(self):
+        """ TW-P112-3: a known measurer blocked for link requests gets no hold, no ACK, no status """
+        self.lp.known_add('MD1ABC-15', 1)
+        self.assertGreater(self.lp.hold(fake_conn()), 0)              # counter-check
+        self.lp._blocked['MD1ABC'] = self.clock.now + lpm.BLOCK_S
+        conn = fake_conn()
+        self.assertEqual(self.lp.hold(conn), 0.0)
+        self.assertEqual(self.lp.first_line(conn, lp.probe_line('3fa9c1d2')), '')
+        self.assertEqual(conn.sent, [])
+        self.clock.now += lpm.BLOCK_S + 1                              # the block runs out
+        self.assertGreater(self.lp.hold(fake_conn()), 0)
+
     def test_ssid_zero_is_the_plain_call(self):
         self.lp.known_add('MD1ABC-0', 1)
         self.assertEqual(self.lp.known()[0]['call'], 'MD1ABC')

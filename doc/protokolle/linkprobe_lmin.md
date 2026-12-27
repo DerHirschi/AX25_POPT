@@ -108,7 +108,8 @@ the CLI unchanged (SECURITY>CORE-118 SOLL 1).
 
 1. The port's call block list and the security call patterns are checked first, as for every connect
    (`AX25Port._block_match`): a blocked call never reaches this procedure. `link_probe` checks the exact block list
-   once more and treats a blocked call as unknown.
+   once more, and also its own block list of link requests (3.4), before it looks at the known measurers: a
+   blocked call is treated as unknown, even when it is a known measurer (no hold, no ACK, no status).
 2. UA is sent as always. `AX25Conn.start_cli` asks for the hold time (`_ctext_hold_s`):
    the maximum of the routing engine's value (U-6) and `link_probe.hold(conn)`.
 3. `link_probe.hold(conn)` > 0 only if the source address (call **and** SSID, exactly) and the port of the
@@ -309,7 +310,7 @@ Lines (`core/link_probe_proto.py`, pure functions):
 |---|---|
 | `new_nonce()` | 8 lower case hex digits |
 | `probe_line(nonce)` / `parse_probe(data)` | bytes / the nonce, `''` if `data` is no probe |
-| `ack_line(nonce, status=None)` / `parse_ack(data, nonce)` | bytes (fields that fit 160 bytes) / dict of the known, valid fields (`ports` as a tuple), `None` if no ACK with this nonce |
+| `ack_line(nonce, status=None)` / `parse_ack(data, nonce)` | bytes (only fields `parse_ack` takes, `ports` also as a tuple, that fit 160 bytes) / dict of the known, valid fields (`ports` as a tuple), `None` if no ACK with this nonce |
 | `req_line(call, test, mess)` / `parse_req(data)` | bytes / `(call, test, mess)`, `None` if no request |
 | `ident_knows_req(text)` | True if one whole line is `{PoPT-…-flags}` or `{PoPTNode-…-flags}` with `L` |
 | `call_ok(call)` | CALL or CALL-n (1..15), base call by `validate_ax25Call` |

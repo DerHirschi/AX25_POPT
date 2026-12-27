@@ -336,6 +336,13 @@ class LinkProbe:
                           f'Link probe: block list not read: {ex!r}')
             return True
 
+    def _denied(self, conn) -> bool:
+        """ blocks first, before the known list (TW-P112-3): the own block list of link requests and the port's
+            call block list; a blocked known measurer is treated as unknown """
+        with self._lock:
+            mine = self._is_blocked(self._source(conn), self._clock())
+        return mine or self._call_blocked(conn)
+
     @staticmethod
     def port_hold_s(port_id) -> float:
         try:
@@ -352,7 +359,7 @@ class LinkProbe:
         try:
             if not self._plain_ax25(conn):
                 return 0.0
-            if not self.is_known(self._source(conn), int(conn.port_id)) or self._call_blocked(conn):
+            if self._denied(conn) or not self.is_known(self._source(conn), int(conn.port_id)):
                 return 0.0
             return self.port_hold_s(conn.port_id)
         except Exception as ex:     # noqa: BLE001 - never breaks a connect
@@ -384,7 +391,7 @@ class LinkProbe:
 
     def _probe(self, conn, nonce: str) -> str:
         source, port_id = self._source(conn), int(conn.port_id)
-        if not self.is_known(source, port_id) or self._call_blocked(conn):
+        if self._denied(conn) or not self.is_known(source, port_id):
             return ''                       # only a held connection takes a probe; else the CLI gets the line
         now = self._clock()
         with self._lock:
