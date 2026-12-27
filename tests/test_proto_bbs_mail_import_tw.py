@@ -364,6 +364,16 @@ class FormatTest(Base):
                 self.assertEqual(m['subject'], subject_from_bytes(raw))
                 self.assertEqual(subject_to_bytes(m['subject']), raw)
 
+    def test_subject_valid_utf8_read_as_utf8(self):
+        """ spec 2. (BBS>TESTWACHE-21): a valid UTF-8 subject is read as UTF-8 """
+        m = self.one(mail(head=b'SP MD6USR < MD5USR', subject='Grüße'.encode('utf-8')))
+        self.assertEqual(m['subject'], 'Grüße')
+
+    def test_subject_cp437_shown(self):
+        from bbs.bbs_charset import display_text
+        m = self.one(mail(head=b'SP MD6USR < MD5USR', subject=b'Gr\x81\xe1e aus K\x94ln'))
+        self.assertEqual(display_text(m['subject']), 'Grüße aus Köln')
+
     def test_subject_umlauts_shown(self):
         m = self.one(mail(head=b'SP MD6USR < MD5USR', subject=b'Gr\xfc\xdfe'))
         self.assertEqual(m['subject'], 'Grüße')
