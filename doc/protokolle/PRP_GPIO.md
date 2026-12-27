@@ -478,3 +478,45 @@ Fixed with the build (R72), so that tests can bind without reading the code. All
 | Client (operator) | `prp.prp_gpio.client.GpioClient(hub, own, peer, port_id, vias=(), clock=time.monotonic, layouts=None)`: `refresh()`, `set_pin(pin, value, dur_s)`, `pulse(pin, ms)`, `set_interval(min)`, `discard() -> dropped`, `tick()`, `rows()` (section 11; `rows()['wanted']` = not sent yet). Errors in `rows()['error']`: `E_PATH = 'path_too_long'` (more than 2 vias, nothing sent; the pin shows `refused:path_too_long`), `E_NO_KEY`, `E_NO_ANSWER`, `E_BAD_ANSWER`, `E_BUSY_PEER`, else the status name |
 | Names (T4) | `prp.prp_gpio.client.show_name(text)`: one line - CR, LF and TAB shown as `\x0d`, `\x0a`, `\x09` - then `clean_output` of appendix D (ESC as `␛`, other control and bidi characters as `\xNN` / `\uNNNN`), cut to `NAME_SHOW` = 12 |
 | Window facade | `prp.gpio_client(peer)` and `prp.gpio_client_send(peer, op, ...)` in `prp.prp_gpio.ui_port` (admin, local only, CORE_ONLY); op `discard` -> `{'ok': True, 'dropped': n}`, nothing sent |
+
+## 15. Entry points GUI (window, frame)
+
+Fixed with the build (R72, sketch SKIZZE_FERN_GPIO, N194), so that GUI tests can bind without reading the code.
+The GUI reaches the core only through `gui.settings.core_link` (CORE_ONLY, no `prp` import at run time: the
+S2 guard `test_arch_*`); tests patch `core_link.query`, `query_then`/`query_async`, `call_result`, `call` and
+`remote`, and may answer with the real facade functions of `prp.prp_gpio.ui_port` (section 14, "Window facade").
+
+### 15.1 Window "Fern-GPIO" (operator side)
+
+| What | Entry |
+|---|---|
+| Class | `gui.automation.guiRemoteGpio.RemoteGpioWin(root_win)`; `root_win.main_win` (Tk root) and `root_win.toplevel_manager.remote_gpio_win` (set to the window, None after close). Fixed `WIN_SIZE` 1200 × 640, not resizable, no scrolling |
+| Opening | Menu Netz › "Fern-GPIO …" (`menubar_model` action `remote_gpio`), `ToplevelManager.open_remote_gpio(peer='')` = `open_window('remote_gpio')` then `win.select_peer(peer)`. Module `auto` (`gui_modules.OWNER['window']['remote_gpio']`) |
+| Right click | `gui.gui_classes.guiCL_row_menu.remote_gpio_entry(gui_root, column)` -> RowMenu action entry with `visible(values)`; `remote_gpio_peer(gui_root, call)` -> the keyed peer or `''` (module off, remote GUI, no key); `open_remote_gpio(gui_root, call)`. In the MH window, the MH side frame, the UserDB overview and window |
+| Peers | `prp.ui_keys` (query) -> `{'usable', 'pairs': [[own, peer], ...], 'more'}`; `remote_gpio_view.pairs_of(answer)`, `keyed_peer(pairs, call)` (exact call, else the one base call), `own_of(pairs, peer)`, `ports_of(port_cfgs, own)` (ports whose `parm_StationCalls` hold `own`, from the GUI mirror), `vias_of(text)` |
+| Rows | `prp.gpio_client(peer)` (query, section 11 rows, `state` `'none'` = no client) read every `TICK_MS` (1000 ms) while a peer is open |
+| Ops | `prp.gpio_client_send(peer, op, ...)` with `call_result` (`done(ok, error, result)`): `open` (own, port_id, vias), `refresh`, `set` (pin, value, dur), `pulse` (pin, ms), `interval` (minutes), `discard`; with `call`: `tick`, `close` |
+| On opening | Only op `open` for the first keyed peer (or the one of `select_peer`): **nothing goes on the air**; the board shows the cached layout or every pin `?`. No automatic refresh: `interval` is 0 until the user picks 5/15/60 min. "Abfragen" = op `refresh`, then greyed `MANUAL_MIN_S` (10 s). No keyed peer: the page with the three steps, no call at all |
+| Switching | Click on a pin (`win._click(phys)`) selects it and opens the menu of `remote_gpio_view.switch_menu(pin_row)` -> `[MenuItem(op, key, value, dur, max_value)]` (only inside the LIST limits); the detail buttons `win._d_btns` (`on`, `off`, `pulse`, `on_for`) run `win._detail_op(op)`. **Every switch asks first**: `win.confirm(pin_row, item, spec) -> None` (cancelled, nothing sent) or True / the chosen duration; the real one is `ConfirmDialog`, tests replace the method. `win.confirm_text(pin_row, item, dur)` gives the text (action, port, path, frames, seconds of section 8). Values are absolute (`set` with value and dur) |
+| Pending | Status line "Offen: n" (pins `pending == 'sent'`) and "Ausstehend: n" with "Verwerfen" (rows `wanted`, op `discard`, nothing sent, no question), only while n > 0 |
+| Pin look | `remote_gpio_view.pin_look(pin_row, target) -> Look(sym, style, reason, locked)`; `target` = the value sent (a confirmed pin reading otherwise is `'rg_p_mismatch'`); `hint(rows, peer) -> Hint(code, key, buttons)` H1..H9 |
+| Remote GUI | `core_link.remote(win)` True: no call to the core at all, hint `rg_h_remote`, "Abfragen" greyed, no discard button. The facade is `local_only` anyway |
+| New peer | `NewPeerDialog`: writes the pair key over `prp.ui_key_set` (`gui.prp.ui_key_proxy.UiKeyProxy(win).set_key(own, peer, key, done)`); the key text is not kept |
+| Closing | `win.destroy_win()`: op `close`, the after job cancelled |
+
+### 15.2 Frame "Fern-GPIO (Gegenstationen)" on Settings › GPIO (Pi side)
+
+| What | Entry |
+|---|---|
+| Class | `gui.settings.gpio_remote_frame.RemoteGpioFrame(parent, tab, has_device=True)`; `tab._get(key)`, `tab.cfg_view()` with `get_gpio_cfg()` and `prp_cfg`. Built by `gui.settings.guiGPIO_Settings.GPIOSettings` as `page.remote_frame` below the pin table (page `GPIO`, module `auto`) |
+| Switch | Checkbutton "Fern-GPIO erlauben" = `prp_cfg.ui_gpio_enabled` (off by default), asks before it goes on |
+| Per pin | `frame.select_bcm(bcm)` (also from a table row); fields `frame._vars[key]` for `gpio_remote_model.KEYS` (`SWITCHES` remote_read, remote_set, mqtt_read, mqtt_switch; `NUMBERS` remote_max_s, remote_pulse_ms, mqtt_max_s; `NAMES` remote_name, mqtt_name), the checkbuttons `frame._checks[key]` |
+| Rules | Tk-free in `gui.settings.gpio_remote_model`: `check(form, bcm, old, remote)`, `raised(key, was, now)`, `problems(...)` (reasons of `remote_gpio.release_problems`), `why_text`, `bus_of(bcm)`, `taken_unknown(pin_conf)`, `unlimited_question` (0 s only after a question) |
+| Core queries | `gpio.pin_live` (per pin) and `ext.dw_gpio_pins`, both slow, through `core_link.query_then` (`job_done.result`); until they answer the line says "not checked yet" and only reasons already known refuse a tick; saving checks again |
+| Questions | `frame._ask(text, icon) -> bool` (real: `messagebox.askyesno`): switching on, "Trotzdem freigeben …" (only at the core's computer, stronger text for `USUAL_BUS_PINS`), 0 s |
+| Remote GUI | `core_link.remote(tab)` True: releases that are off are greyed, limits only go down (core rule `gpio_local_only_hits`), one line says why |
+| Saving | `frame.has_changes()`, `frame.save()` in the settings window's transaction, `frame.errors`; `gpio.reinit` after its `cfg.set` (`frame.reinit_sent`). Every other key of a pin entry, `taken_despite` too, stays as stored |
+
+### 15.3 Setup check (`_check_remote_gpio`)
+
+(DEV-Plan-Wizard: the result form of the setup check.)
