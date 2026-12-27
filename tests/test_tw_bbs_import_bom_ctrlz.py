@@ -50,6 +50,11 @@ class BomCtrlZ(Base):
         taken = self.ok(mail(subject='A', text=('Zeile\x1amehr',)) + mail(subject='B'), 2)
         self.assertIn(b'Zeile\x1amehr', taken.mails[0]['msg'])
 
+    def test_ctrlz_line_before_ex_is_text(self):
+        """ BBS>TESTWACHE-24: a ^Z as its own text line before /EX stays text """
+        taken = self.ok(mail(subject='A', text=('Ende', '\x1a')), 1)
+        self.assertIn(b'\x1a', taken.mails[0]['msg'])
+
     def test_ctrlz_glued_to_last_ex(self):
         self.ok(mail(subject='A')[:-1] + SUB, 1)          # '/EX^Z' without a line end
 
