@@ -20,6 +20,13 @@ For the Dire Wolf page, so it touches no file and runs no program on the compute
     ext.dw_audio   query, admin, slow: the capture devices ('arecord -l', fixed argv, no shell, 3 s); one at a time,
                    the answer is kept a few seconds
 
+Receive quality (DW_EMPFANGSGUETE, P99): frozen answers for the MH list and the station view (DEV-GUI-2):
+    ext.rx_quality query, admin (call, port): RxAggregate.summary() of that station on that port, or None
+    ext.rx_hints   query, admin (name): instance hints {kind: (count, last time, channel)} (level_high,
+                   fx25_too_long, no_level, no_fx25, no_quiet_decode)
+                   Levels name who is heard how strongly: sysop only (decision 25.12.); local_only until
+                   DEV-Security decides on the network.
+
 admin: the program's output and its state name ports and addresses. Everything local_only (S3: DEV-Security).
 Tk-free, Python >= 3.8.
 """
@@ -69,6 +76,27 @@ def _instance(core, name, lines):
     if inst is None:
         return {'found': False, 'state': None, 'log': []}
     return {'found': True, 'state': dict(inst.snapshot()), 'log': [str(line) for line in inst.get_log(lines)]}
+
+
+def _rx_service():
+    from core.ext_process.core_setup import get_rx_quality      # late: no service without instances
+    return get_rx_quality()
+
+
+@query('ext.rx_quality', role='admin', args={'call': str, 'port': int}, local_only=True)
+def _rx_quality(core, call, port):
+    """ receive quality of one station on one port (frozen dict) or None (no service, no data) """
+    if not call or len(call) > 9:
+        return None
+    svc = _rx_service()
+    return svc.aggregate.summary(call.upper(), port) if svc is not None else None
+
+
+@query('ext.rx_hints', role='admin', args={'name': str}, local_only=True)
+def _rx_hints(core, name):
+    """ hints of one instance: {kind: [count, last time, channel]} ({} without service) """
+    svc = _rx_service()
+    return {k: list(v) for k, v in svc.hints(name).items()} if (svc is not None and name) else {}
 
 
 @command('ext.release', role='admin', slow=True, local_only=True, args={'name': str}, key='name')

@@ -8,6 +8,11 @@ A key missing in _TR_DIREWOLF falls back to the English text.
 """
 
 _DE_EN = {
+    'dw_rxq_level': ('Empfangspegel', 'Receive level'),
+    'dw_rxq_fx25': ('Anteil FX.25', 'FX.25 share'),
+    'dw_rxq_hint_fx25': ('{} sendet FX.25, eigenes FX.25-Senden ist aus',
+                         '{} sends FX.25, own FX.25 transmit is off'),
+    'dw_rxq_btn_setting': ('Einstellung öffnen', 'Open setting'),
     'dw_grp_prog': ('Programm (Dire Wolf)', 'Program (Dire Wolf)'),
     'dw_grp_status': ('Zustand und Log', 'Status and log'),
     'dw_name': ('Instanz', 'Instance'),

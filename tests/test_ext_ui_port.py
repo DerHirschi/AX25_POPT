@@ -62,7 +62,8 @@ def _core(mgr):
 class TestExtUiPortContract(AreaContract, unittest.TestCase):
     MODULE = 'core.ext_process.ext_ui_port'
     AREA = 'ext'
-    SAMPLE_ARGS = {'name': 'dw1', 'lines': 5, 'path': '/nonexistent-popt-test/direwolf.conf', 'inst': {}}
+    SAMPLE_ARGS = {'name': 'dw1', 'lines': 5, 'path': '/nonexistent-popt-test/direwolf.conf', 'inst': {},
+                   'call': 'MD1ABC', 'port': 1}
 
     def setUp(self):
         from core.ext_process import direwolf_conf
