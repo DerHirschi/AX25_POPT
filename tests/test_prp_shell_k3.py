@@ -364,6 +364,28 @@ class ShellTest(_Base):
         self.assertIsNone(srv.active_server())
         self._open()
 
+    def test_answers_signed_in_send_order(self):
+        """ A8: two threads answer (output thread, receive thread): signing and handing over are one step, so
+        the counters leave in rising order """
+        self._open()
+        order, entered = [], []
+        gate = threading.Event()
+
+        def slow_reply(body):
+            entered.append(body['c'])
+            if len(entered) == 1:
+                gate.wait(0.5)                                      # only the first answer is slow to hand over
+            order.append(body['c'])
+        signer = self.server._signer
+        answers = [self.server._signed_reply(signer, srv.OPS['poll'], 1, slow_reply) for _ in range(2)]
+        t = threading.Thread(target=answers[0], args=({'status': 'ok'},))
+        t.start()
+        time.sleep(0.05)
+        answers[1]({'status': 'ok'})
+        gate.set()
+        t.join(5)
+        self.assertEqual(order, sorted(order))
+
     def test_conditions_checked_again_before_each_line(self):
         """ SECURITY>PRP-64 SOLL 1 (spec D.5, test S27): a condition gone ends the shell before the next line """
         def call_out():
@@ -436,14 +458,17 @@ class ShellTest(_Base):
         self.cfg['admin_shell_out_kb'] = 1
         self._open()
         answer = self.req('line', d='head -c 5000 /dev/zero | tr "\\0" a; echo')[0]
-        got = len(answer['d'])
+        got, drops = len(answer['d']), [answer.get('drop', 0)]
         while answer.get('more') or got < 1024:
             answer = self.req('poll')[0]
             got += len(answer['d'])
+            drops.append(answer.get('drop', 0))
         time.sleep(0.3)
         answer = self.req('poll')[0]
+        drops.append(answer.get('drop', 0))
         self.assertEqual(got + len(answer['d']), 1024)
-        self.assertGreater(answer['drop'], 3900)
+        self.assertGreater(sum(drops), 3900)                        # A2: each dropped byte reported once
+        self.assertEqual(self.req('poll')[0].get('drop', 0), 0)     # and not again in the next answer
 
 
 class SessionTest(unittest.TestCase):
@@ -484,6 +509,74 @@ class SessionTest(unittest.TestCase):
                 shutil.rmtree(tmp)
         self.assertEqual(out[0]['reason'], 'shell not started')
         self.assertIsNone(srv.active_server())
+
+    def _session(self, out_max=100):
+        clock = [1000.0]
+        s = sess.ShellSession('X', 600, 3600, out_max, clock=lambda: clock[0])
+        return s, clock
+
+    def test_drop_reported_once(self):
+        """ A2 (R72 bug hunt): the bytes dropped over out_kb are reported in one answer, not in every one up to
+        the next line; a new drop later is reported again """
+        s, _clock = self._session(out_max=4)
+        s._line_out, s.dropped, s._buf = 4, 10, bytearray(b'abcd')
+        self.assertEqual(s.take(2), (b'ab', True, 10))
+        self.assertEqual(s.take(2), (b'cd', False, 0))
+        self.assertEqual(s.take(2), (b'', False, 0))
+        s.dropped += 3
+        self.assertEqual(s.take(2)[2], 3)
+
+    def test_output_taken_counts_for_idle(self):
+        """ A3 (KOORDINATION, D.10): output taken is activity; a poll without output is not """
+        s, clock = self._session()
+        clock[0] += 500
+        s.take(10)                                                  # nothing: no activity
+        self.assertEqual(s.last_input, 1000.0)
+        s._buf = bytearray(b'x')
+        s.take(10)
+        self.assertEqual(s.last_input, 1500.0)
+        clock[0] += 599
+        s.proc = None
+        self.assertEqual(s.timeouts(), '')
+        clock[0] += 2
+        self.assertEqual(s.timeouts(), sess.END_IDLE)
+
+    def test_interrupt_drops_buffered_output(self):
+        """ A4: ctrl-C ends what is still to send of the interrupted command; counted as dropped """
+        s, _clock = self._session()
+        s.proc = mock.Mock(pid=4711)
+        s._buf = bytearray(b'x' * 50)
+        with mock.patch.object(sess, 'group_members', return_value=[]):
+            self.assertEqual(s.interrupt(), 0)
+        self.assertEqual(s.buffered(), 0)
+        self.assertEqual(s.take(10)[2], 50)
+
+    def test_group_members_without_proc(self):
+        """ A6: no /proc (macOS): the members come from ps; ps failing: none (fail closed, the shell not hit) """
+        listing = SimpleNamespace(stdout=b'  1 1\n 200 200\n 201 200\n 202 300\n')
+        with mock.patch.object(sess.os, 'listdir', side_effect=FileNotFoundError('/proc')), \
+                mock.patch.object(sess.subprocess, 'run', return_value=listing):
+            self.assertEqual(sess.group_members(200, exclude=200), [201])
+        with mock.patch.object(sess.os, 'listdir', side_effect=FileNotFoundError('/proc')), \
+                mock.patch.object(sess.subprocess, 'run', side_effect=OSError('no ps')), \
+                self.assertLogs(level='WARNING'):
+            self.assertEqual(sess.group_members(200, exclude=200), [])
+
+    @unittest.skipUnless(LINUX, 'needs /bin/sh')
+    def test_input_never_blocks(self):
+        """ A7: a command that never reads its input: the pipe fills, write_line answers at once instead of
+        blocking the receive thread (and with it close and task) """
+        s = sess.ShellSession('X', 600, 3600, 1024).start()
+        self.addCleanup(s.close)
+        self.assertEqual(s.write_line('sleep 30'), '')
+        reasons = set()
+        started = time.monotonic()
+        for _ in range(400):                                        # 400 x 257 B > a 64 KiB pipe
+            reasons.add(s.write_line('x' * 256))
+            if 'input not read' in reasons:
+                break
+        self.assertIn('input not read', reasons)
+        self.assertLess(time.monotonic() - started, 5)
 
     def test_close_kill_error_falls_back(self):
         s = sess.ShellSession('X', 60, 60, 100)

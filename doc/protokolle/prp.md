@@ -1779,7 +1779,8 @@ Line rules (server, D.5 passed):
 - The rate comes from the port of the connection (`parm_baud`); over NET/ROM from the entry port. Unknown rate:
   300 Bd, with a log line. AXIP, Telnet and internal links: 4 KB per 2 s.
 - Output above `admin_shell_out_kb` per command line is dropped; the next answer says `drop: N`. Dropped
-  output is never sent later.
+  output is never sent later. Each dropped byte is reported once: `drop` counts the bytes dropped since the
+  previous answer, so later answers of the same line carry 0 (R72).
 
 | Port | B at 30 % |
 |---|---|
@@ -1836,13 +1837,16 @@ Notices (warn) at the core's computer:
 - The user is the PoPT user; PoPT never uses sudo, su or setuid. The working folder is the user's home.
 - The environment is only `PATH`, `HOME`, `LANG`, `USER`, `TERM=dumb`.
 - At most **one** shell per PoPT.
-- `intr`: SIGINT to the processes of the group except the shell. `close` and every end: SIGKILL to the whole
-  group.
+- `intr`: SIGINT to the processes of the group except the shell. Output of the interrupted command not sent
+  yet is dropped and reported as `drop` (R72); without `/proc` (macOS) the group is read with `ps`, an error
+  there signals nothing. `close` and every end: SIGKILL to the whole group.
+- Input does not wait: a command that does not read its input fills the pipe, then a `line` gets
+  `input not read` at once (R72); the receive side never blocks on it.
 
 | End reason | When |
 |---|---|
 | `close` | client `close` |
-| `idle` | no request for `admin_shell_idle_min` |
+| `idle` | no `line` or `intr`, and no answer with output, for `admin_shell_idle_min` (a `poll` without output does not count; R72, KOORDINATION) |
 | `time` | `admin_shell_session_h` reached |
 | `exit` | the shell ended by itself |
 | `off` | `admin_shell` switched off locally (at once, not with the next line) |

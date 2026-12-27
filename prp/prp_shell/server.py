@@ -77,6 +77,7 @@ class ShellServer:
         self._transcript = None
         self._clock = clock
         self._lock = threading.RLock()
+        self._send_lock = threading.Lock()  # A8: sign and hand over as one step - answers leave in counter order
         self._signer = None
         self._signer_login = None       # the login material the signer belongs to
         self._key_fp = None             # SHA-256 of the shell key the signer was made with (SOLL 1: key changed)
@@ -265,14 +266,15 @@ class ShellServer:
 
     def _signed_reply(self, signer, code, req_counter, reply):
         def answer(body):
-            try:
-                counter, tag = signer.sign(code, canonical(body, ('c', 'rc', 't')), req_counter=req_counter)
-            except RuntimeError as ex:
-                log_throttled(logger, logging.WARNING, ('prp_shell_sign', type(ex).__name__),
-                              f"PRP shell: answer not signed ({ex}), not sent")
-                return
-            out = dict(body, c=counter, rc=req_counter, t=tag.hex())
-            reply(out)
+            with self._send_lock:           # A8: the output thread and the receive thread both answer
+                try:
+                    counter, tag = signer.sign(code, canonical(body, ('c', 'rc', 't')), req_counter=req_counter)
+                except RuntimeError as ex:
+                    log_throttled(logger, logging.WARNING, ('prp_shell_sign', type(ex).__name__),
+                                  f"PRP shell: answer not signed ({ex}), not sent")
+                    return
+                out = dict(body, c=counter, rc=req_counter, t=tag.hex())
+                reply(out)
             return len(json.dumps(out, separators=(',', ':')).encode('utf-8')) + FRAME_OVERHEAD
         return answer
 
