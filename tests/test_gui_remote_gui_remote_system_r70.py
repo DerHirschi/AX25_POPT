@@ -148,6 +148,13 @@ class TestPage(Page):
         self.assertTrue(self.tab.save_config())
         self.assertEqual(self.switches(), [{'switch': 'step_up', 'old': 'off', 'new': 'on', 'by': 'local'}])
 
+    def test_remote_window_audits_nothing_here(self):
+        """ SECURITY>WEB-48 KANN: in a --remote window (no core of its own) no local Security line by='local' """
+        self.tab._vars['step_up'].set(True)
+        with patch('gui.settings.remote_fields.remote', return_value=True):
+            self.assertTrue(self.tab.save_config())
+        self.assertEqual(self.switches(), [])
+
     def test_audit_failure_keeps_the_save(self):
         self.sec.audit.side_effect = RuntimeError('audit broken')
         self.tab._vars['step_up'].set(True)

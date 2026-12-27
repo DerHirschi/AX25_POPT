@@ -232,7 +232,8 @@ class RemoteGuiSettings(SettingsTab):
                 return False
             tx.set_web_cfg(new)
             web_apply.apply_after_save(tx, self, self._applied)    # once the core stored it
-        self._audit_switches(old, new)
+        if not remote_fields.remote(self):     # SECURITY>WEB-48 KANN: in a --remote window the core audits cfg.set
+            self._audit_switches(old, new)
         self._cfg = new
         self._form = rm.form_from_cfg(new)
         return True
