@@ -86,3 +86,7 @@ tras un aviso la estación queda fuera de línea (puertos, conexiones, digi,
 forward, balizas) y PoPT se reinicia con la elección. En la ventana remota
 "Terminar la sesión remota e iniciar en local" devuelve la estación. La
 contraseña nunca se guarda.
+Iniciado con --start-blocked, también un reinicio inicia la estación
+en local y bloqueada; el cambio a una sesión remota lo avisa y no termina
+la estación. Escriba las opciones completas: --start solo es ambiguo
+(--start-blocked, --start-local), PoPT se detiene entonces con un error.

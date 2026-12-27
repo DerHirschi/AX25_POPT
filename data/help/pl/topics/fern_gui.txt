@@ -80,3 +80,7 @@ ostrzeżeniu stacja przechodzi w offline (porty, połączenia, digi, forward,
 beacony), a PoPT uruchamia się ponownie z wyborem. W oknie zdalnym
 „Zakończ sesję zdalną i uruchom lokalnie” przywraca stację. Hasło nigdy
 nie jest zapisywane.
+Po starcie z --start-blocked także restart uruchamia stację lokalnie i
+zablokowaną; przejście do sesji zdalnej to zgłasza i nie kończy stacji.
+Opcje pisz w całości: samo --start jest niejednoznaczne (--start-blocked,
+--start-local), PoPT kończy się wtedy błędem.

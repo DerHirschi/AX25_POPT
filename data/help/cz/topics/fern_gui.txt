@@ -76,3 +76,7 @@ Menu Spojení › „Ukončit stanici a spustit vzdálenou relaci …“: po var
 přejde stanice do offline (porty, spojení, digi, forward, majáky) a PoPT
 se znovu spustí s výběrem. Ve vzdáleném okně vrátí stanici „Ukončit
 vzdálenou relaci a spustit místně“. Heslo se nikdy neukládá.
+Při spuštění s --start-blocked spustí i restart stanici místně a
+zablokovanou; přechod na vzdálenou relaci to oznámí a stanici neukončí.
+Volby pište celé: samotné --start je nejednoznačné (--start-blocked,
+--start-local), PoPT pak skončí s chybou.

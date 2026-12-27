@@ -92,3 +92,8 @@ Menu Connexions › « Arrêter la station et démarrer une session distante
 connexions, digi, forward, balises) et PoPT redémarre avec le choix. Dans
 la fenêtre distante, « Terminer la session distante et démarrer en local »
 ramène la station. Le mot de passe n'est jamais enregistré.
+Lancé avec --start-blocked, un redémarrage relance aussi la station en
+local et bloquée ; le passage à une session distante le signale et
+n'arrête pas la station. Écrivez les options en entier : --start seul est
+ambigu (--start-blocked, --start-local), PoPT s'arrête alors sur une
+erreur.

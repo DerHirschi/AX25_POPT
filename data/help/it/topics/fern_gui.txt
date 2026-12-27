@@ -85,3 +85,8 @@ dopo un avviso la stazione va offline (porte, connessioni, digi, forward,
 beacon) e PoPT riparte con la scelta. Nella finestra remota "Termina la
 sessione remota e avvia in locale" riporta la stazione. La password non
 viene mai salvata.
+Avviato con --start-blocked, anche un riavvio avvia la stazione in
+locale e bloccata; il passaggio a una sessione remota lo segnala e non
+termina la stazione. Scrivete le opzioni per intero: --start da solo è
+ambiguo (--start-blocked, --start-local), PoPT si ferma allora con un
+errore.

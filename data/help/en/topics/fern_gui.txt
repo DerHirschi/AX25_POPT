@@ -83,3 +83,7 @@ a warning the station goes offline (ports, connections, digi, forward,
 beacons) and PoPT starts again with the start choice. In the remote window
 "End the remote session and start locally" brings the station back. The
 password is never stored.
+Started with --start-blocked, a restart starts the station locally and
+blocked as well; the switch to a remote session says so and does not end
+the station. Please write options out in full: --start alone is
+ambiguous (--start-blocked, --start-local), PoPT then stops with an error.

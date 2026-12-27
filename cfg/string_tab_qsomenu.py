@@ -460,4 +460,30 @@ STR_TABLE_QSOMENU = {
         'Завершить удалённый сеанс',
         'Завершити віддалений сеанс',
         'Terminar la sesión remota'),
+    # N200 KANN (DEV-Core): started with --start-blocked a restart starts the station blocked again, never the
+    # start choice - the switch to a remote session says so instead of ending in a blocked local start
+    'rcon_switch_blocked': (
+        'PoPT wurde mit --start-blocked gestartet: Ein Neustart startet die Station wieder lokal und gesperrt, '
+        'ohne Startauswahl. Eine Fernsitzung bitte mit PoPT --remote oder von einem anderen Rechner starten.',
+        'PoPT was started with --start-blocked: a restart starts the station again locally and blocked, '
+        'without the start choice. Please start a remote session with PoPT --remote or from another computer.',
+        'PoPT is gestart met --start-blocked: een herstart start het station weer lokaal en geblokkeerd, '
+        'zonder startkeuze. Start een sessie op afstand met PoPT --remote of vanaf een andere computer.',
+        'PoPT a été lancé avec --start-blocked : un redémarrage relance la station en local et bloquée, '
+        'sans choix de démarrage. Démarrez une session distante avec PoPT --remote ou depuis un autre '
+        'ordinateur.',
+        'PoPT byl spuštěn s --start-blocked: restart spustí stanici znovu místně a zablokovanou, bez volby '
+        'startu. Vzdálenou relaci spusťte pomocí PoPT --remote nebo z jiného počítače.',
+        'PoPT uruchomiono z --start-blocked: restart uruchomi stację znowu lokalnie i zablokowaną, bez wyboru '
+        'startu. Sesję zdalną uruchom przez PoPT --remote albo z innego komputera.',
+        'O PoPT foi iniciado com --start-blocked: um reinício inicia a estação de novo localmente e bloqueada, '
+        'sem a escolha de arranque. Inicie uma sessão remota com PoPT --remote ou a partir de outro computador.',
+        'PoPT è stato avviato con --start-blocked: un riavvio avvia di nuovo la stazione in locale e bloccata, '
+        'senza la scelta di avvio. Avvia una sessione remota con PoPT --remote o da un altro computer.',
+        'PoPT запущен с --start-blocked: перезапуск снова запустит станцию локально и заблокированной, без '
+        'выбора запуска. Удалённый сеанс запускайте через PoPT --remote или с другого компьютера.',
+        'PoPT запущено з --start-blocked: перезапуск знову запустить станцію локально й заблокованою, без '
+        'вибору запуску. Віддалений сеанс запускайте через PoPT --remote або з іншого компʼютера.',
+        'PoPT se inició con --start-blocked: un reinicio vuelve a iniciar la estación en local y bloqueada, '
+        'sin la elección de inicio. Inicie una sesión remota con PoPT --remote o desde otro ordenador.'),
 }

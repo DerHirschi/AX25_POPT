@@ -15,6 +15,7 @@ Python >= 3.8; the model part (wanted, Countdown, profile_text) needs no display
 """
 import math
 import os
+import sys
 import time
 import tkinter as tk
 from tkinter import ttk
@@ -92,6 +93,21 @@ def under_service(env=None) -> bool:
         import the core, S2) """
     env = os.environ if env is None else env
     return bool(env.get('INVOCATION_ID'))
+
+
+START_BLOCKED = '--start-blocked'
+
+
+def blocked_start(argv=None) -> bool:
+    """ N200 KANN (DEV-Core): this PoPT was started with --start-blocked (an abbreviation argparse took, too) - a
+        restart keeps it and starts the station blocked again, without the start choice (core/restart.next_args;
+        a test keeps both equal, the GUI does not import the core, S2) """
+    argv = sys.argv if argv is None else argv
+    for token in list(argv)[1:]:
+        name, eq, _value = str(token).partition('=')
+        if not eq and name.startswith('--') and len(name) > len('--start-') and START_BLOCKED.startswith(name):
+            return True
+    return False
 
 
 def save_settings(store):

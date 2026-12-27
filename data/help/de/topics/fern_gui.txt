@@ -86,3 +86,7 @@ Warnung geht die Station offline (Ports, Verbindungen, Digi, Forward,
 Baken) und PoPT startet mit der Startauswahl neu. Im Fernfenster bringt
 „Fernsitzung beenden und lokal starten“ die Station zurück. Das Passwort
 wird nie gespeichert.
+Mit --start-blocked gestartet, startet auch ein Neustart die Station
+lokal und gesperrt; der Wechsel zur Fernsitzung sagt das und beendet die
+Station nicht. Optionen bitte ausschreiben: --start allein ist mehrdeutig
+(--start-blocked, --start-local), PoPT bricht dann mit einem Fehler ab.

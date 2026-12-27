@@ -86,3 +86,7 @@ um aviso a estação fica offline (portas, ligações, digi, forward, balizas)
 e o PoPT reinicia com a escolha. Na janela remota, "Terminar a sessão
 remota e iniciar localmente" traz a estação de volta. A palavra-passe
 nunca é guardada.
+Iniciado com --start-blocked, também um reinício inicia a estação
+localmente e bloqueada; a passagem para uma sessão remota avisa disso e
+não termina a estação. Escreva as opções por extenso: --start sozinho é
+ambíguo (--start-blocked, --start-local), o PoPT para então com um erro.

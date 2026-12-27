@@ -87,3 +87,7 @@ na een waarschuwing gaat het station offline (poorten, verbindingen, digi,
 forward, bakens) en PoPT start opnieuw met de startkeuze. In het venster
 op afstand brengt "Sessie op afstand beëindigen en lokaal starten" het
 station terug. Het wachtwoord wordt nooit opgeslagen.
+Gestart met --start-blocked start ook een herstart het station lokaal
+en geblokkeerd; de wissel naar een sessie op afstand meldt dat en beëindigt
+het station niet. Schrijf opties volledig uit: --start alleen is
+dubbelzinnig (--start-blocked, --start-local), PoPT stopt dan met een fout.
