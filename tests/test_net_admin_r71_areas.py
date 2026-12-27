@@ -36,6 +36,9 @@ class TestRules(unittest.TestCase):
         self.assertTrue(N.rule_hardware(None))
         self.assertTrue(N.rule_hardware({'actions': [{'type': 'gpio_toggle'}]}))      # a new type (CORE-100)
         self.assertFalse(N.rule_hardware({'actions': [{'type': 'dx_mode'}, {'type': 'var'}]}))
+        self.assertFalse(N.rule_hardware({'actions': [{'type': 'dx_mode', 'on': True}]}))     # radio stops
+        for on in (False, None, 'yes', 1):                                  # ends the DX mode (CORE-101)
+            self.assertTrue(N.rule_hardware({'actions': [{'type': 'dx_mode', 'on': on}]}), on)
 
     def test_every_action_sorted(self):
         """ structure: each action of automation/rules is soft or hardware on purpose - a new soft one must be
@@ -134,6 +137,13 @@ class TestFromTheNet(Base):
         self.system(True)
         self.goes(self.on, rule_id='r1', confirmed=False, expect='f')
         self.assertEqual(len(self.ran), 5)
+
+    def test_dx_mode_end_needs_the_switch(self):
+        """ SECURITY>CORE-101: a rule that ends the DX mode lets radio run again """
+        dx = dict(LOG_RULE, id='', actions=[{'type': 'dx_mode', 'on': False}])
+        self.refused(REMOTE, self.add, rule=dx)
+        self.goes(self.add, rule=dict(dx, actions=[{'type': 'dx_mode', 'on': True}]))
+        self.assertEqual(len(self.ran), 1)
 
     def test_mqtt_radio_ok_core_only(self):
         self.system(True)

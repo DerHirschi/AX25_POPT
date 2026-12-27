@@ -476,8 +476,16 @@ def onewire_device_hits(old, new) -> list:
 # free. mqtt_radio_ok (F13, 'MQTT may transmit') is a release: set only at the core's computer (CORE_ONLY).
 AUTOMATION_AREA = 'automation_rules_cfg'
 # an allow-list (SECURITY>CORE-100 KANN 1): every other action type - gpio_*, RADIO_ACTIONS, a new or unknown
-# one - counts as hardware. dx_mode only stops radio traffic (beacons, forward, transfers): it opens nothing
+# one - counts as hardware. dx_mode is soft only when it starts the DX mode (on exactly True, the engine's
+# default: radio traffic stops); ending it (on not True) lets beacons, forward and transfers run again: radio
+# (SECURITY>CORE-101/-102)
 AUTOMATION_SOFT_ACTIONS = frozenset({'var', 'sysop_msg', 'mqtt_publish', 'text_variant', 'dx_mode'})
+
+
+def _soft_action(act) -> bool:
+    if not isinstance(act, dict) or act.get('type') not in AUTOMATION_SOFT_ACTIONS:
+        return False
+    return act.get('type') != 'dx_mode' or act.get('on', True) is True
 
 
 def rule_hardware(rule) -> bool:
@@ -487,7 +495,7 @@ def rule_hardware(rule) -> bool:
     actions = rule.get('actions', [])
     if not isinstance(actions, list):
         return True
-    return any(not isinstance(act, dict) or act.get('type') not in AUTOMATION_SOFT_ACTIONS for act in actions)
+    return not all(_soft_action(act) for act in actions)
 
 
 def _without_switch(rule) -> dict:
