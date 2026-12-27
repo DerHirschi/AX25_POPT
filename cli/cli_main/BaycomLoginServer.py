@@ -44,6 +44,18 @@ def _braked(call: str) -> bool:
         return bool(ent) and _clock() < ent[2]
 
 
+def login_braked(call):
+    """ Public query (R72 PRIO 109/110, SECURITY>FILETRANSFER-25 KANN 1): True while the SYS answers of this call
+        (base call) are not compared - the login brake is on; False if not; None if it cannot be told (an error).
+        For features that need a fresh proof of the call and refuse during the brake (FS PRIVAT/, FS PACSAT): treat
+        anything but False as braked (fail closed). Never raises, changes nothing. """
+    try:
+        return _braked(call)
+    except Exception as ex:     # noqa: BLE001 - a query for others: unknown instead of an error in their path
+        logger.warning(f"Auth: login brake of a call not readable ({type(ex).__name__})")
+        return None
+
+
 def _series_fail(call: str, checked: bool) -> int:
     """ one more answer without match; checked: it was compared (raises the brake). Returns the series. """
     key = _base_call(call)
