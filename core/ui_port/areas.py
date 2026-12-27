@@ -57,6 +57,7 @@ AREA_MODULES = (
     'core.net_inventory.ui_port',       # E netinv.running, netinv.reload (DEV-GUI-2, Fern-S2)
     'core.pipe_ui_port',                # I pipe.cfgs/remove/detach/save/attach (DEV-GUI-2, Fern-S2)
     'core.routing.routing_ui_port',     # routing.status (DEV-NetRom, GUI-294 Q10)
+    'core.link_probe_ui_port',          # DEV-Core (PRIO 112): linkprobe.* (link requests, known measurers)
     'cfg.settings_ui_port',             # settings.* what the settings pages read from running parts (DEV-Config, R56)
     'poptGPIO.gpio_ui_port',            # gpio.* GPIO settings page and pin setup window (DEV-Config, R56)
     'ax25.ax25_ft.ft_ui_port',          # ft.* FT manager and accept bar (DEV-FileTransfer, R58)

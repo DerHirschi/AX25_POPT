@@ -35,13 +35,19 @@ NET_NAMES = frozenset((
     'chan.connect',     # command, operator: PRIO 108 c, below admin only the account's call with remote_system
     # SECURITY>CORE-116 (R73): the stored converse nicks / personal texts, admin (N172), audited, no addresses
     'converse.user_store', 'converse.user_store_set', 'converse.user_store_del',
+    # SECURITY>CORE-118 (PRIO 112): link requests and known measurers, admin (N172), audited, no addresses
+    'linkprobe.requests', 'linkprobe.known', 'linkprobe.blocked', 'linkprobe.settings',
+    'linkprobe.request_accept', 'linkprobe.request_reject', 'linkprobe.request_block', 'linkprobe.unblock',
+    'linkprobe.known_add', 'linkprobe.known_del', 'linkprobe.status_set',
 ))
+LINKPROBE = tuple(n for n in NET_NAMES if n.startswith('linkprobe.'))
 PRIO108 = ('chan.send', 'chan.disconnect', 'chan.disconnect_all', 'chan.linkholder', 'chan.cli_remote')
 NET_ROLES = {'alarm.reset': 'operator', 'chan.bell_ack': 'operator', 'chan.set_rnr': 'operator',
              'channels': 'viewer', 'ports': 'viewer', 'channel': 'viewer',
              'onewire.available': 'operator', 'onewire.sensors': 'operator', 'gui.own_password_set': 'viewer',
              'qso': 'operator', 'chan.connect': 'operator', 'chan.mine': 'viewer', **{n: 'operator' for n in PRIO108},
-             'converse.user_store': 'admin', 'converse.user_store_set': 'admin', 'converse.user_store_del': 'admin'}
+             'converse.user_store': 'admin', 'converse.user_store_set': 'admin', 'converse.user_store_del': 'admin',
+             **{n: 'admin' for n in LINKPROBE}}
 
 
 def _load_registry():

@@ -114,6 +114,7 @@ Converse TCP, station identification and `//` commands, MCast, games.
 | – | BBS mail import file (`import.poxt`: SP/SB line, subject, text, /EX) | `bbs/bbs_mail_import.py` | `bbs_mail_import.md` | built (L28 R42), format and error cases fixed R65 (BBS hunt); BID kept R66; independent tests DEV-Testwache | DEV-BBS |
 | – | BBS NNTP server (bulletins, RFC 3977; N158) | `bbs/mail_server/` (R58) | `bbs_nntp.md` | V1 built R58, read only (N164), one group per rubric, no anonymous reading, no NEWNEWS; spec review DEV-Security (SECURITY-280/281), independent tests DEV-Testwache (TESTWACHE-77); posting built R70 behind `allow_post` (N176, through the SMTP acceptance) | DEV-BBS |
 | – | BBS SMTP server (sending PN and bulletins from a mail client, RFC 6409; PRIO 102) | `bbs/mail_server/` (R70) | `bbs_smtp.md` | released by the user with changes (N176); base server and NNTP POST built R70 (review SECURITY>BBS-65/66), attachments last (R71) | DEV-BBS |
+| – | Link probe: link type L-, quiet measurement for known measurers, data probe with status line, link request (PRIO 112) | `core/link_probe.py`, `core/link_probe_proto.py`, `core/routing/local_measure.py`, `ax25/ax25_l3/ax25Connection.py` | `linkprobe_lmin.md` | built (PRIO 112, review SECURITY>CORE-118); GUI open | DEV-Core |
 
 ## 3. Procedure
 

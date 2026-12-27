@@ -2,12 +2,12 @@
 
 | | |
 |---|---|
-| Status | draft for PRIO 112 (user decision N205, Security review of sketch version 3) – not built yet |
+| Status | PRIO 112 (user decision N205, Security review of sketch version 3); core built on `feature/core-prio112-linkprobe`, GUI open |
 | Version | protocol version `1` (field after the keyword) – document 2026-12-27 |
 | Owner | DEV-Core |
-| Code (planned) | `core/link_probe.py` (receiver: known measurers, requests, ACK), `core/routing/local_measure.py` (measurer L-), `core/routing/constants.py` (`LOCAL_P`, code `L-`), `ax25/ax25_l3/ax25Connection.py` (hold of the C-text, first input line), `cli/cli_main/cliMain.py` (ident flag `L`), `core/link_probe_ui_port.py` (facade) |
+| Code | `core/link_probe.py` (receiver: known measurers, requests, ACK), `core/routing/local_measure.py` (measurer L-), `core/routing/constants.py` (`LOCAL_P`, code `L-`), `ax25/ax25_l3/ax25Connection.py` (hold of the C-text, first input line), `cli/cli_main/cliMain.py` (ident flag `L`), `core/link_probe_ui_port.py` (facade) |
 | Layer | AX.25 L2 connect (SABM/UA/DISC) plus text lines in I frames (PID 0xF0) |
-| Tests (planned) | `tests/test_linkprobe_receiver_p112.py`, `tests/test_linkprobe_measurer_p112.py`, `tests/test_linkprobe_requests_p112.py`, `tests/test_linkprobe_facade_p112.py`; independent tests by DEV-Testwache |
+| Tests | `tests/test_linkprobe_proto_p112.py` (lines), `tests/test_linkprobe_measurer_p112.py` (L-), `tests/test_linkprobe_receiver_p112.py` (receiver, requests, file; layer 2 in the two-station simulation), `tests/test_linkprobe_facade_p112.py`; independent tests by DEV-Testwache |
 
 ## Kurzfassung (Deutsch)
 
@@ -100,6 +100,12 @@ It never creates trust on either side.
 
 ### 3.1 Receiver: incoming connect
 
+"Incoming connection" in this document means one thing only: an incoming AX.25 L2 connection on an own port with
+AX.25 L2 (port types KISSSER, KISSTCP, 6PACK, AX25KERNEL, AGWPE-TCP, AXIP). Never a NET/ROM L4 circuit, a local
+link, a routing link, Telnet, the web or remote terminal, converse, a pipe, an app binding, the in-memory INTERN
+port pair or the TNC emulator: there the "source" is not the L2 source address, and probe and request lines go to
+the CLI unchanged (SECURITY>CORE-118 SOLL 1).
+
 1. The port's call block list and the security call patterns are checked first, as for every connect
    (`AX25Port._block_match`): a blocked call never reaches this procedure. `link_probe` checks the exact block list
    once more and treats a blocked call as unknown.
@@ -133,7 +139,8 @@ L- is a local link like L+ (no routing protocol, measured, secured route, own ca
    - `ack` with the same nonce arrives: `RTT_DATA` = probe sent → ack received. Probe state `ok`, the status
      fields are kept at the peer (memory only). DISC.
    - Text that is not a valid `ack` (the peer's C-text came late, a foreign station): probe state `foreign`;
-     from now on this link only listens and never sends a probe again until the routing config is applied again.
+     from now on this link only listens and never sends a probe again until PoPT restarts or the link's type changes
+     (runtime state, not saved).
      Result as unconfirmed (below). DISC.
    - `T_ack` runs out, or `ack` with a wrong nonce: probe state `noack`, result as unconfirmed. DISC.
 5. **Result**:
@@ -165,7 +172,8 @@ the system log.
   The GUI can offer, as a separate step, to add a counter link of type L- (default off, MESSTIME shown). That
   step is the existing routing link command (`routing.link_put`, local only).
 - **Reject**: the request is removed; a new request from that call can come after 24 h.
-- **Block**: the request is removed and the call cannot send requests for 90 days; its further requests are
+- **Block** (only an open request, like accept and reject): the request is removed and the base call cannot send
+  requests for 90 days; its further requests are
   dropped without a log line per frame (only a throttled one).
 - Nothing is ever accepted or blocked automatically.
 
@@ -232,8 +240,9 @@ goes on as before (the C-text was already sent).
   status line holds only harmless values about the receiver and about the measurer itself, and nothing about
   third parties.
 - The ident flag `L` never creates trust; it only decides whether a request is sent.
-- Accept, reject, block, add and delete known measurers: role `admin`, also over the net (remote admin, N172,
-  one switch `remote_system`), every change audited (service `routing`):
+- Accept, reject, block, add and delete known measurers: role `admin`, also over the net, without `remote_system`
+  and without step-up (SECURITY>CORE-118); every change audited (service `routing`, detail call, port, `by` = the
+  client's origin and account):
   - `linkprobe_request_in` (throttled), `linkprobe_request_accept`, `linkprobe_request_reject`,
     `linkprobe_request_block`;
   - `linkprobe_known_add`, `linkprobe_known_del`, `linkprobe_unblock`, `linkprobe_status_set`.
@@ -291,3 +300,59 @@ TNN as receiver: `UA`, its C-text without `{PoPT…}`, then `DISC`. No probe and
 - `cli_station_ident_login.md` (ident flags), `netrom_popt_deviations.md`, U-6 C-text hold (`core/routing/engine.py`
   `ctext_hold`).
 - User decision N205 a–d, Security review of the PRIO 112 sketch version 3 (S1–S5, F1, SOLL).
+
+### 10.1 Entry points (for tests)
+
+Lines (`core/link_probe_proto.py`, pure functions):
+
+| Function | Returns |
+|---|---|
+| `new_nonce()` | 8 lower case hex digits |
+| `probe_line(nonce)` / `parse_probe(data)` | bytes / the nonce, `''` if `data` is no probe |
+| `ack_line(nonce, status=None)` / `parse_ack(data, nonce)` | bytes (fields that fit 160 bytes) / dict of the known, valid fields (`ports` as a tuple), `None` if no ACK with this nonce |
+| `req_line(call, test, mess)` / `parse_req(data)` | bytes / `(call, test, mess)`, `None` if no request |
+| `ident_knows_req(text)` | True if one whole line is `{PoPT-…-flags}` or `{PoPTNode-…-flags}` with `L` |
+| `call_ok(call)` | CALL or CALL-n (1..15), base call by `validate_ax25Call` |
+
+`data` may be str or bytes, with or without CR / LF / CRLF at the end.
+
+Receiver (`core/link_probe.py`, class `LinkProbe(path='', clock=time.time)`; `path=''` keeps everything in memory;
+`get_link_probe()` / `set_link_probe(obj)` is the process' one store, `data/link_probe.json`):
+
+- `hold(conn) -> float`: hold time of the port for a known measurer, else 0.
+- `first_line(conn, data) -> str`: `'probe'` (ACK sent with `conn.send_data(line, gui_echo=False)`), `'req'` (a request
+  line, stored or dropped: not to the CLI), `''` (not ours: to the CLI unchanged).
+- `known()`, `requests()`, `blocked()`, `status_on()`; `known_add(call, port_id, by)`, `known_del(call, port_id, by)`,
+  `request_accept(call, port_id, by) -> dict | None`, `request_reject(call, port_id, by) -> bool`,
+  `request_block(call, port_id, by, need_request=False) -> bool`, `unblock(call, by)`, `status_set(on, by)`.
+- `status_fields(conn) -> dict`: the status of 2.2 from `conn._popt_handler` (`get_stat_timer`, `get_all_ports`,
+  `get_routing_engine`, `get_mh`).
+- Limits as module constants: `KNOWN_MAX`, `REQ_MAX`, `REQ_PER_HOUR`, `REQ_TTL_S`, `REJECT_WAIT_S`, `BLOCK_S`,
+  `BLOCKED_MAX`, `STATUS_EVERY_S`, `PROBES_PER_MIN`, `ACKS_PER_MIN_PORT`, `QUIET_MAX_S`, `FILE_MAX`; audit through
+  the module function `_audit(action, call, **detail)`.
+- A stand-in connection needs: `to_call_str` (source address), `port_id`, `uid` (`'NR-…'` / `'LL…'` = L4 / local
+  link), `is_incoming_conn`, `l3_link`, `pipe`, `app_bind` (None), `_port_cfg` = `{'parm_PortTyp': 'KISSSER'}`,
+  `via_calls` (list of str), `send_data(data, gui_echo=…)`, `_popt_handler`.
+- `LinkProbe.port_hold_s(port_id)` (static) gives the window; patch it for a fixed value.
+
+AX.25 connection (`ax25/ax25_l3/ax25Connection.py`): `start_cli()` holds for
+`max(_ctext_hold_s(), _lp_hold_s())`; `_lp_hold_s()` opens the first-line window (`_lp_first_until`);
+`_process_recv_data` calls `_lp_first_i(pid, data)` for the first I frame; after a probe `_lp_quiet_until` is set
+(no CLI, input dropped, own DISC after `QUIET_MAX_S`). A layer 2 harness: `tests/test_ax25_l2_two_station_sim.py`
+with the receive path of `tests/test_node_conn_matrix_ctext_hold.NodeSideConn` (see
+`tests/test_linkprobe_receiver_p112.TestOnLayer2`).
+
+Measurer (`core/routing/local_measure.py`, `RoutingEngine(popt_handler=None).lplus`): `tick()` every second,
+`event(peer, conn, status, data=b'')` with status `'connecting'`, `'up'`, `'busy'`, `'failed'`, `'down'`,
+`'rx'` (text of the peer, PID 0xF0); clock `lplus.now`, ticks `engine.tic10`, port type `engine.port_typ`.
+Requests to the core thread: `engine.links._requests` (`'measure'`, `'send_text'` with `(conn, bytes)`,
+`'disconnect_conn'`). Peer fields: `probe_state`, `last_rtt`, `last_rtt_data`, `probe_info`, `probe_req_sent`,
+`quality`, `last_error` (`'data not acknowledged'`). Constants `LISTEN_IP_S`, `LISTEN_RADIO_S`, `ACK_MAX_S`,
+`REQ_EVERY_S`. `foreign` is runtime state: a new `Peer` (restart, other type) starts with `''`.
+
+Facade (`core/link_probe_ui_port.py`): queries `linkprobe.requests`, `.known`, `.blocked`, `.settings`; commands
+`linkprobe.request_accept/request_reject/request_block(call, port_id)`, `.unblock(call)`,
+`.known_add/known_del(call, port_id)`, `.status_set(on)`.
+
+Ident flag: built in `cli/cli_main/cliMain.py` `_get_own_identy_str` (SW-IDs `LINK_REQ_SW_IDS`), read by the
+measurer with `ident_knows_req`.
