@@ -99,6 +99,9 @@ class MqttService:
         self._rand = rand
         self._threaded = threaded
         self._lock = threading.Lock()
+        # SECURITY>KOORDINATION-540 K6: building and closing the link (link, publisher, GPIO worker) under one lock -
+        # a thread still ending after stop() (join budget over) must not close the link a quick start() built
+        self._link_lock = threading.RLock()
         self._collect_fn = collect_fn or (lambda: {})
         self._version = version
         self._sent = None
@@ -205,7 +208,10 @@ class MqttService:
             self._stop = threading.Event()
             self._wake = threading.Event()
             self._reload_flag = False
-            self._apply(self._read_cfg())
+            with self._link_lock:
+                if self._link is not None:      # left by a thread that did not end within the join budget
+                    self._close_link()
+                self._apply(self._read_cfg())
             if self._link is not None:
                 self._spawn()
 
@@ -217,6 +223,10 @@ class MqttService:
             self._thread.start()
 
     def _apply(self, cfg: dict):
+        with self._link_lock:
+            self._apply_locked(cfg)
+
+    def _apply_locked(self, cfg: dict):
         """ build the link for cfg (no network); the old one must be closed already """
         self._cfg = cfg
         self._link = None
@@ -252,6 +262,10 @@ class MqttService:
         self._register()
 
     def _close_link(self, clear=False):
+        with self._link_lock:
+            self._close_link_locked(clear)
+
+    def _close_link_locked(self, clear=False):
         """ clear: MQTT is switched off - the discovery entities go from Home Assistant first """
         link, self._link = self._link, None
         publisher, self._publisher = self._publisher, None
@@ -268,6 +282,10 @@ class MqttService:
 
     def _do_reload(self):
         """ in the link thread (or run_once): a change of a connection key rebuilds, any reload lifts a stop """
+        with self._link_lock:
+            self._do_reload_locked()
+
+    def _do_reload_locked(self):
         self._reload_flag = False
         cfg = self._read_cfg()
         same = all(cfg.get(k) == self._cfg.get(k) for k in _RUN_KEYS) and gpio_need(cfg) == gpio_need(self._cfg) \
@@ -328,7 +346,9 @@ class MqttService:
                     wake.clear()
         finally:
             try:
-                self._close_link()
+                with self._link_lock:
+                    if stop is self._stop:      # K6: not restarted meanwhile - else the link is the new one
+                        self._close_link()
             except Exception:       # noqa: BLE001 - the thread ends anyway; the LWT says offline
                 pass
 
