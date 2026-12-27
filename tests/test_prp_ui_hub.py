@@ -72,7 +72,7 @@ class HubTest(unittest.TestCase):
         store.set_key(own, peer, KEY)
         hub = PRPDatagramHub(store, lambda *f, _n=name: self.air.append((_n,) + f), lambda port: 100.0,
                              enabled=lambda: self.on, cfg=lambda: {'mode': 'aggressive'}, clock=self.clock,
-                             rng=lambda: 0.0)
+                             rng=lambda: 0.0, req_id_start=lambda: 0)      # fixed: frames built by hand below
         return hub
 
     def _service(self, peer, data):
@@ -319,6 +319,26 @@ class HubTest(unittest.TestCase):
         self.a.rx(0, self._conf(B, A, late[5]))
         self.a.process()
         self.assertEqual(self.done, [(True, b'state:17=1')])
+
+    def test_req_id_starts_random_per_peer(self):
+        """ SECURITY>KOORDINATION-540 K5: the first REQ_ID per peer is random (secrets), then it counts on and wraps
+        at 255 - after a restart a request does not meet the peer's answer cache with an old REQ_ID """
+        from unittest import mock
+        store = UISigStore(os.path.join(self.dir, 'r.json'), clock=self.clock, security=lambda: self.sec)
+        store.set_key(A, B, KEY)
+        out = []
+        with mock.patch.object(hub_mod.secrets, 'randbelow', return_value=254) as rand:
+            hub = PRPDatagramHub(store, lambda *f: out.append(f), lambda port: 100.0, enabled=lambda: True,
+                                 cfg=lambda: {'mode': 'aggressive'}, clock=self.clock, rng=lambda: 0.0)
+            self.assertTrue(hub.request(A, B, 0, 1, b'1', lambda *_a: None))
+            self.assertEqual(hub._pending[B].req_id, 254)
+            hub._pending.clear()                                # answered: the next request may go
+            self.assertTrue(hub.request(A, B, 0, 1, b'2', lambda *_a: None))
+            self.assertEqual(hub._pending[B].req_id, 255)
+            hub._pending.clear()
+            self.assertTrue(hub.request(A, B, 0, 1, b'3', lambda *_a: None))
+            self.assertEqual(hub._pending[B].req_id, 0)        # wraps at 255
+        rand.assert_called_once_with(256)                       # once per peer, then it counts on
 
     def test_same_req_id_other_data_is_new(self):
         """ B.4.7: same REQ_ID with other DATA is a new request """

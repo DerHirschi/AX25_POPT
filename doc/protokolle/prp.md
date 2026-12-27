@@ -1072,7 +1072,9 @@ ordinary PRP frame (section 2), never compressed:
       VER (1) = 1 | SERVICE (1) | REQ_ID (1) | COUNTER (4, big endian)
       | REQ_COUNTER (4, big endian, answers only) | DATA (0–200) | TAG (6)
 
-- SERVICE 1–255: the service at the other station; REQ_ID: running number of the sender per peer.
+- SERVICE 1–255: the service at the other station; REQ_ID: running number of the sender per peer. It starts at
+  a random value per peer after every start of PoPT (SECURITY>KOORDINATION-540 K5, R72): a request after a restart
+  then rarely meets an old answer in the peer's cache (B.4 point 7) with the same REQ_ID and DATA.
 - COUNTER: per key and direction, strictly rising; the receiver keeps the last one (B.4).
 - REQ_COUNTER: in the answer, the COUNTER of the request it answers.
 - One request may be open per peer (stop-and-wait).

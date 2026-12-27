@@ -26,6 +26,7 @@ ObjSender (obj_recv.py, obj_send.py); pieces go into the lowest class of the bur
 """
 import logging
 import random
+import secrets
 import threading
 import time
 from collections import OrderedDict, deque
@@ -155,15 +156,19 @@ class _ObjCtx:
 class PRPDatagramHub:
     def __init__(self, store, send_ui, quiet_for, enabled=lambda: False, cfg=lambda: {}, clock=time.monotonic,
                  rng=random.random, baud=lambda port_id: BAUD_DEFAULT, own_calls=lambda: (),
-                 obj_cfg=lambda: {}, obj_store=None, handover=None, notice=None, port_call=None):
+                 obj_cfg=lambda: {}, obj_store=None, handover=None, notice=None, port_call=None,
+                 req_id_start=None):
         """ store: ui_sig.UISigStore; send_ui(port_id, own, peer, vias, info) puts one UI frame out (PID F0);
         quiet_for(port_id) -> s; enabled() -> prp_cfg 'ui_enabled'; cfg() -> burst settings;
         own_calls() -> calls of this station (frames from them are echoes, dropped).
         Objects: obj_cfg() -> prp_cfg (the ui_obj_* keys); obj_store: obj_store.ObjStore (None: objects off);
         handover(sender_base, name, data, verified, mtime) -> bool (DEV-FileTransfer); notice(code, call, text);
         port_call(port_id) -> own call for broadcast GAPS (PRPDAT is a destination only, never a source);
-        None: the first of own_calls() """
+        None: the first of own_calls().
+        req_id_start() -> the first REQ_ID per peer (SECURITY>KOORDINATION-540 K5: random after a restart, so a
+        request after a restart does not meet the answer cache of the peer with an old REQ_ID; tests: fixed) """
         self._store = store
+        self._req_id_start = req_id_start if req_id_start is not None else (lambda: secrets.randbelow(256))
         self._send_ui = send_ui
         self._quiet_for = quiet_for
         self._enabled = enabled
@@ -319,7 +324,7 @@ class PRPDatagramHub:
                 usable = False
             if not usable or len(data) > dgram.DATA_MAX:
                 return False
-            req_id = self._req_ids.get(peer, 0)
+            req_id = self._req_ids[peer] if peer in self._req_ids else int(self._req_id_start()) & 0xFF
             self._req_ids[peer] = (req_id + 1) & 0xFF
             p = _Pending()
             p.own, p.peer, p.port_id, p.vias, p.service, p.req_id, p.data = own, peer, port_id, vias, \
