@@ -17,6 +17,8 @@ Definições > Serviços > MQTT / Home Assistant:
   (homeassistant), intervalo e o que é publicado: estado, portas,
   sensores, entradas e saídas GPIO, alarmes, mensagem ao sysop (saídas
   GPIO e mensagem só com "Aceitar comandos").
+  Indicativos de outras estações não vão para o broker; nomes e textos
+  só os que deu você mesmo (portas, sensores, GPIO, regras).
 - Comandos: desligados de fábrica; primeiro vem uma pergunta. Só se
   aceitam saídas GPIO libertadas para MQTT por pino (Definições > GPIO) e
   uma mensagem na janela do sysop. Cada comando vai para o registo de

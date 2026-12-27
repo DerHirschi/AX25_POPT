@@ -14,6 +14,8 @@ Ustawienia > Usługi > MQTT / Home Assistant:
   interwał oraz co jest publikowane: status, porty, czujniki, wejścia i
   wyjścia GPIO, alarmy, wiadomość do sysopa (wyjścia GPIO i wiadomość
   tylko z „Przyjmuj polecenia”).
+  Znaki innych stacji nie trafiają do brokera; nazwy i teksty tylko te,
+  które nadano samemu (porty, czujniki, GPIO, reguły).
 - Polecenia: domyślnie wyłączone; najpierw pojawia się pytanie.
   Przyjmowane są tylko wyjścia GPIO zwolnione dla MQTT na pinie
   (Ustawienia > GPIO) i wiadomość w oknie sysopa. Każde polecenie trafia

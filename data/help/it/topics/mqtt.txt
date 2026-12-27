@@ -15,6 +15,8 @@ Impostazioni > Servizi > MQTT / Home Assistant:
   (homeassistant), intervallo e cosa viene pubblicato: stato, porte,
   sensori, ingressi e uscite GPIO, allarmi, messaggio al sysop (uscite
   GPIO e messaggio solo con "Accetta comandi").
+  I nominativi di altre stazioni non vanno al broker; nomi e testi solo
+  quelli dati da voi (porte, sensori, GPIO, regole).
 - Comandi: spenti di fabbrica; prima arriva una domanda. Si accettano
   solo uscite GPIO abilitate per MQTT su ogni pin (Impostazioni > GPIO) e
   un messaggio nella finestra del sysop. Ogni comando va nel log di

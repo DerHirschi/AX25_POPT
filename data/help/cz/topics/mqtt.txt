@@ -14,6 +14,8 @@ Nastavení > Služby > MQTT / Home Assistant:
   interval a co se hlásí: stav, porty, senzory, vstupy a výstupy GPIO,
   alarmy, zpráva sysopovi (výstupy GPIO a zpráva jen s „Přijímat
   příkazy“).
+  Značky jiných stanic nejdou na broker; jména a texty jen ty, které
+  jste sami zadali (porty, senzory, GPIO, pravidla).
 - Příkazy: ve výchozím stavu vypnuto; nejdřív přijde dotaz. Přijímají se
   jen výstupy GPIO uvolněné pro MQTT u pinu (Nastavení > GPIO) a zpráva
   do okna sysopa. Každý příkaz jde do bezpečnostního logu. Kdo má přístup

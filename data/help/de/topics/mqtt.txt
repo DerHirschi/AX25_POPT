@@ -14,6 +14,8 @@ Einstellungen > Dienste > MQTT / Home Assistant:
   Intervall, und was gemeldet wird: Status, Ports, Sensoren, GPIO-Eingänge
   und -Ausgänge, Alarme, Nachricht an den Sysop (GPIO-Ausgänge und
   Nachricht nur mit „Befehle annehmen“).
+  Rufzeichen anderer Stationen gehen nicht an den Broker; Namen und Texte
+  nur die selbst vergebenen (Ports, Sensoren, GPIO, Regeln).
 - Befehle: ab Werk aus; vorher kommt eine Frage. Angenommen werden nur
   GPIO-Ausgänge, die je Pin für MQTT freigegeben sind (Einstellungen >
   GPIO), und eine Nachricht ins Sysop-Fenster. Jeder Befehl geht ins

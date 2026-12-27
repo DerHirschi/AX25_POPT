@@ -16,6 +16,8 @@ Paramètres > Services > MQTT / Home Assistant :
   (homeassistant), intervalle, et ce qui est publié : état, ports,
   capteurs, entrées et sorties GPIO, alarmes, message au sysop (sorties
   GPIO et message seulement avec « Accepter les commandes »).
+  Les indicatifs d'autres stations ne vont pas au broker ; noms et textes
+  seulement ceux que vous avez donnés (ports, capteurs, GPIO, règles).
 - Commandes : désactivées par défaut ; une question vient d'abord. Seuls
   sont acceptés : les sorties GPIO autorisées pour MQTT par broche
   (Paramètres > GPIO) et un message dans la fenêtre du sysop. Chaque

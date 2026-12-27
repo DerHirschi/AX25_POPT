@@ -15,6 +15,8 @@ Instellingen > Diensten > MQTT / Home Assistant:
   interval, en wat wordt gemeld: status, poorten, sensoren, GPIO-ingangen
   en -uitgangen, alarmen, bericht aan de sysop (GPIO-uitgangen en het
   bericht alleen met "Opdrachten aannemen").
+  Roepnamen van andere stations gaan niet naar de broker; namen en teksten
+  alleen die u zelf hebt gegeven (poorten, sensoren, GPIO, regels).
 - Opdrachten: standaard uit; eerst komt een vraag. Alleen aangenomen:
   GPIO-uitgangen die per pin voor MQTT zijn vrijgegeven (Instellingen >
   GPIO) en een bericht in het sysopvenster. Elke opdracht gaat in het
