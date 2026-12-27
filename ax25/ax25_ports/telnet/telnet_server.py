@@ -62,6 +62,9 @@ MSG_WAIT_LATER = 'Too many failed logins, try again later.'
 WAIT_SHOW_MAX = 60             # longer waits are shown without the number
 
 MSG_BUSY = 'Too many connections, try again later.'
+# PRIO 105 (doc/protokolle/SERVER_NETROM_IP.md §6): the second listener on the NET/ROM IP (popt0 host side)
+MSG_RADIO_PLAIN = '*** Over radio: password and text go in plain text, readable by anyone. No sysop login.'
+_NR_LISTEN = object()       # selector data of the second listener
 MSG_ALREADY = 'Already connected.'
 MSG_IDLE = '*** Idle timeout. Bye.'
 MSG_REVOKED = '*** Telnet access withdrawn. Bye.'
@@ -124,6 +127,7 @@ class TelnetSession:
         self._eof_quiet_since = 0.0
         self._eof_state = ''
         self.online_out = 0        # out_total when the session went online: the link answered once it grows
+        self.radio = False         # PRIO 105: came in over the NET/ROM IP (second listener)
 
     # ------------------------------------------------------------------ port thread
     def send(self, data: bytes):
@@ -359,6 +363,83 @@ class TelnetServer:
         self._accept_paused_until = 0.0
         self._accept_logged = -ACCEPT_LOG_SEC
         self._accept_errors = 0
+        # PRIO 105: second listener on the NET/ROM IP; its socket is bound by the core tasker (ip_servers) and
+        # (un)registered only here in the server thread (_nr_jobs)
+        self._nr_listener = None
+        self._nr_jobs = queue.SimpleQueue()
+        self._nr_socks = set()
+        self._nr_gate = None
+
+    # ------------------------------------------------------------------ second listener (NET/ROM IP)
+    @property
+    def nr_name(self) -> str:
+        return f'telnet.{self.port_id}'
+
+    def _nr_start(self):
+        try:
+            from core.routing.ip import ip_servers
+            self._nr_gate = ip_servers.ConnGate()
+            self._nr_listener = ip_servers.SecondListener(self.nr_name, self._nr_open, self._nr_close)
+            self._nr_listener.start()
+        except Exception as ex:     # noqa: BLE001  the normal listener runs on; the NET/ROM IP one stays off
+            log_throttled(logger, logging.ERROR, ('telnet_nr_start', self.port_id),
+                          f'Port {self.port_id}: Telnet on the NET/ROM IP not started: {ex!r}', exc_info=True)
+
+    def _nr_stop(self):
+        listener, self._nr_listener = self._nr_listener, None
+        if listener is not None:
+            listener.stop(forget=True)
+
+    def _nr_open(self, addr: str, port: int):
+        """ core tasker: bind on kernel.ip (OSError: waiting); the server thread registers it """
+        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        try:
+            set_listen_reuse(sock)
+            sock.bind((addr, int(port)))
+            sock.listen(LISTEN_BACKLOG)
+            sock.setblocking(False)
+        except OSError:
+            sock.close()
+            raise
+        self._nr_jobs.put(('open', sock))
+        return sock
+
+    def _nr_close(self, sock):
+        self._nr_jobs.put(('close', sock))
+
+    def _nr_take_jobs(self):
+        while True:
+            try:
+                job, sock = self._nr_jobs.get_nowait()
+            except queue.Empty:
+                return
+            if job == 'open' and not self._stop.is_set():
+                self._sel.register(sock, selectors.EVENT_READ, _NR_LISTEN)
+                self._nr_socks.add(sock)
+                logger.info(f'Port {self.port_id}: Telnet also on the NET/ROM IP, TCP port {sock.getsockname()[1]}')
+            else:
+                self._nr_drop(sock)
+
+    def _nr_drop(self, sock):
+        self._nr_socks.discard(sock)
+        try:
+            self._sel.unregister(sock)
+        except (KeyError, ValueError, OSError):
+            pass
+        self._hard_close(sock)
+
+    def _radio_sysop(self, call: str) -> bool:
+        """ a login over radio with sysop rights (SECURITY-454: never); no rights check known: not refused here
+        (the guest rules still apply), an error: refused """
+        check = self.auth._sysop_rights
+        if check is None:
+            return False
+        try:
+            return bool(check(call))
+        except Exception as ex:     # noqa: BLE001  fail closed (B-0318)
+            log_throttled(logger, logging.WARNING, ('telnet_nr_sysop', self.port_id),
+                          f'Port {self.port_id}: Telnet radio sysop check failed: {ex!r}')
+            return True
 
     # ------------------------------------------------------------------ life
     def start(self):
@@ -383,12 +464,14 @@ class TelnetServer:
                                              daemon=True)
         self._thread.start()
         self._auth_thread.start()
+        self._nr_start()
         # bind address only at DEBUG (no addresses on INFO, log guide); the TCP port is not secret
         tcp_port = self.local_addr[1] if self.local_addr else '-'
         logger.info(f'Port {self.port_id}: Telnet server listening on TCP port {tcp_port}')
         logger.debug(f'Port {self.port_id}: Telnet server bind {fmt_addr(self.local_addr)}')
 
     def stop(self, timeout: float = 3.0):
+        self._nr_stop()
         self._stop.set()
         self._auth_q.put(None)
         for thread in (self._thread, self._auth_thread):
@@ -472,9 +555,12 @@ class TelnetServer:
             self._shutdown()
 
     def _loop_once(self):
+        self._nr_take_jobs()
         for key, _mask in self._sel.select(SELECT_SEC):
             if key.data is None:
                 self._accept()
+            elif key.data is _NR_LISTEN:
+                self._accept(key.fileobj, radio=True)
             else:
                 self._guarded(key.data, self._read)
         now = self._clock()
@@ -518,6 +604,9 @@ class TelnetServer:
                 self._listen.close()
             except OSError:
                 pass
+        self._nr_take_jobs()
+        for sock in list(self._nr_socks):
+            self._nr_drop(sock)
         # clients that do not read (full TCP window) cost at most SHUTDOWN_TOTAL_SEC together; before,
         # 0.5 s each (100 sessions: 50 s) outlived stop() and the port loop (hardening)
         end = time.monotonic() + SHUTDOWN_TOTAL_SEC
@@ -541,16 +630,18 @@ class TelnetServer:
     def _count_ip(self, ip: str) -> int:
         return sum(1 for session in self._sessions.values() if session.ip == ip)
 
-    def _accept(self):
+    def _accept(self, listen=None, radio: bool = False):
         try:
-            sock, addr = self._listen.accept()
+            sock, addr = (listen or self._listen).accept()
         except (BlockingIOError, InterruptedError):
             return
         except OSError as ex:
             self._accept_failed(ex)
             return
         try:
-            self._accept_new(sock, addr)
+            if radio and not self._radio_admit(sock, addr):
+                return
+            self._accept_new(sock, addr, radio)
         except Exception as ex:
             logger.error(f'Port {self.port_id}: Telnet accept error: {ex}', exc_info=True)
             self._hard_close(sock)
@@ -578,13 +669,34 @@ class TelnetServer:
         except (KeyError, ValueError, OSError):
             pass
 
-    def _accept_new(self, sock, addr):
+    def _radio_admit(self, sock, addr) -> bool:
+        """ PRIO 105: a connection on the NET/ROM IP - only from the allowed nets, within the radio limits """
+        from core.routing.ip import ip_servers
+        ip = str(addr[0])
+        if not ip_servers.peer_allowed(ip):
+            self.access_log.log('rejected', self.port_id, ip, reason='netrom_ip')
+            ip_servers.refuse('telnet', ip, self.nr_name)
+            self._hard_close(sock)
+            return False
+        if self._nr_gate is None or not self._nr_gate.enter(ip):
+            self.access_log.log('rejected', self.port_id, ip, reason='limit_radio')
+            try:
+                sock.setblocking(False)
+                sock.send(encode_output(f'{MSG_BUSY}\r'.encode()))
+            except OSError:
+                pass        # the client is gone already: it is closed below anyway
+            self._hard_close(sock)
+            return False
+        return True
+
+    def _accept_new(self, sock, addr, radio: bool = False):
         ip = str(addr[0])
         cfg = self._port.telnet_cfg
         reason = self.security.admit(ip)
         if reason:
             # banned/locked: close without a word (no information for scanners)
             self.access_log.log('rejected', self.port_id, ip, reason=reason)
+            self._radio_leave(radio, ip)
             self._hard_close(sock)
             return
         if len(self._sessions) >= int(cfg['max_sessions']):
@@ -598,6 +710,7 @@ class TelnetServer:
                 sock.send(encode_output(f'{MSG_BUSY}\r'.encode()))
             except OSError:
                 pass
+            self._radio_leave(radio, ip)
             self._hard_close(sock)
             return
         try:
@@ -612,10 +725,17 @@ class TelnetServer:
                                   login_timeout=cfg['login_timeout'], echo_off=cfg.get('echo_off', False)),
                             needs_password=self.auth.needs_password, decoder=decoder)
         session = TelnetSession(sock, addr, login, decoder, now)
+        session.radio = radio
         self._sessions[sock.fileno()] = session
         self._sel.register(sock, selectors.EVENT_READ, session)
         self.access_log.log('connect', self.port_id, ip)
+        if radio:
+            session.send_raw(encode_output(f'{MSG_RADIO_PLAIN}\r'.encode()))
         session.send_raw(login.start(now))
+
+    def _radio_leave(self, radio: bool, ip: str):
+        if radio and self._nr_gate is not None:
+            self._nr_gate.leave(ip)
 
     @staticmethod
     def _hard_close(sock):
@@ -742,6 +862,11 @@ class TelnetServer:
             return
         login = session.login
         call = login.call
+        if ok and session.radio and self._radio_sysop(call):
+            # PRIO 105 / SECURITY-454: no sysop over radio - the same answer as a wrong password
+            self.access_log.log('rejected', self.port_id, session.ip, reason='radio_sysop')
+            self._finish_auth(session, False, 'bad_pw', now)
+            return
         if not ok and reason == 'wait':
             secs = int(math.ceil(getattr(session, 'login_wait', 0.0)))
             text = MSG_WAIT.format(secs=secs) if secs <= WAIT_SHOW_MAX else MSG_WAIT_LATER
@@ -1042,6 +1167,8 @@ class TelnetServer:
 
     def _close(self, session, reason: str, notify_port: bool = True):
         was_online = session.state == ONLINE
+        if session.state != CLOSED:
+            self._radio_leave(session.radio, session.ip)
         session.state = CLOSED
         fileno = None
         for key, value in list(self._sessions.items()):

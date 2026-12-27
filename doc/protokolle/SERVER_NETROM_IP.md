@@ -147,6 +147,22 @@ check warns about it (§5). PoPT never changes it.
 8. No admin or sysop login (§5a).
 7. A later PoPT FTP server (idea list) joins the same way.
 
+## 6a. Telnet (built, DEV-Core)
+
+`ax25/ax25_ports/telnet/telnet_server.py`: each telnet port has the server name `telnet.<port id>`
+(`routing.ip.servers`). With the switch on, `TelnetServer.start()` makes a `SecondListener`; its socket is bound in
+the core tasker and registered in the server's own selector by the server thread (jobs queue), so sessions, login,
+bans and the access log stay the same as on the normal listener.
+
+- Before the login dialog: `peer_allowed` (else access log `rejected netrom_ip`, `ip_servers.refuse('telnet', …)`,
+  closed without a word) and `ConnGate.enter` (else `Too many connections` and `rejected limit_radio`).
+- The first line is the warning `*** Over radio: password and text go in plain text, readable by anyone. No sysop
+  login.`
+- A login whose call has sysop rights (the routing sysop right, as for the guest rule) is refused over radio
+  with `Login incorrect.` (access log `rejected radio_sysop`); on the normal listener nothing changes.
+- The switch off, a new port or `stop()` close the second listener; the normal listener is never touched.
+- Tests: `tests/test_telnet_netrom_ip_r71.py` (kernel.ip on 127.0.0.1 through the false kernel interface).
+
 ## 7. Limits
 
 MTU of `popt0` 236 (KERNELIF), MSS 196. About 50–80 B/s at 1200 Bd, 400–700 B/s at 9600 Bd. Linux only (TUN);
