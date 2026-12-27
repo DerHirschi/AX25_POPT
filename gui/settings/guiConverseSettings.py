@@ -216,8 +216,9 @@ class ConverseSettings(SettingsTab):
             ttk.Label(grid, text=self._get('cv_lim_default').format(model.limit_default(key))).grid(
                 row=row, column=2, sticky='w', padx=(8, 0))
             self._limit_vars[key] = var
-        ttk.Button(parent, text=self._get('cv_lim_reset'), command=self.reset_limits).grid(
-            row=2, column=0, sticky='w', pady=(6, 0))
+        # R73 L2: 12 limits - the button beside the last row, not below it (the height at 1280x720, fonts +10 %)
+        ttk.Button(grid, text=self._get('cv_lim_reset'), command=self.reset_limits).grid(
+            row=len(model.LIMIT_KEYS) - 1, column=3, sticky='w', padx=(16, 0))
 
     def reset_limits(self):
         for key, var in self._limit_vars.items():

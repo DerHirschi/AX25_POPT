@@ -208,9 +208,10 @@ class LimitsModelTest(unittest.TestCase):
         self.assertIn(('limit_dests_max', 'cv_err_limit', ('cv_lim_dests_max', 10, 1000)), errors)
 
     def test_build_cfg_keeps_other_limit_keys(self):
+        # R73: every key of HOST_LIMIT_RANGES is in the form now (links_max too): the form decides them all
         old = dict(getNew_converse_cfg(), host_limits={'links_max': 3, 'dests_max': 300})
         cfg = M.build_cfg(old, {'host_limits': {'remote_users_max': 900}}, [])
-        self.assertEqual(cfg['host_limits'], {'links_max': 3, 'remote_users_max': 900})
+        self.assertEqual(cfg['host_limits'], {'remote_users_max': 900})
         # without the limits in values (old callers) the limits stay as they are
         self.assertEqual(M.build_cfg(old, {}, [])['host_limits'], {'links_max': 3, 'dests_max': 300})
 

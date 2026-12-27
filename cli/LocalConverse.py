@@ -17,6 +17,7 @@ from cli.cli_send import send_cli
 from cfg.constant import LO_CONV_DEF_CH_NAME, VER, CLI_TYP_NODE, CLI_TYP_CONVERSE, SERVICE_CH_START
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
+from cfg.converse_const import HOST_LIMITS
 from converse.engine import ConverseEngine
 from cfg.converse_cfg import normalize_host_link, normalize_hostname, normalize_station_call, base_call, \
     MAX_HOST_LINKS, converse_local_entry
@@ -31,8 +32,11 @@ NO_L4_REASON = 'NET/ROM not available'
 TCP_LOGIN    = 15.0     # s an incoming TCP link has for its /..HOST exchange (DEV-Security, S2)
 DOWN_GRACE   = 300.0    # s an active partner may be down before it is a condition (warning)
 LEARNED_SHOW = 600.0    # s a taken over partner name stays an 'info' condition
+# every key of cfg/converse_cfg.HOST_LIMIT_RANGES (R73 gap audit L2: links_max, host_timeout, link_fwd_lines and
+# link_fwd_len were allowed by the config but never taken over); a lower links_max refuses new links only
 _HOST_LIMIT_KEYS = ('link_rate_lines', 'link_rate_window', 'link_queue', 'remote_users_max', 'dests_max',
-                    'dump_max', 'chan_per_remote', 'remote_members_link')
+                    'dump_max', 'chan_per_remote', 'remote_members_link',
+                    'links_max', 'host_timeout', 'link_fwd_lines', 'link_fwd_len')
 
 
 class ConverseChannel:
@@ -412,6 +416,9 @@ class LocalConverse:
             logger.warning(f"Converse: no settings, defaults used: {ex}")
             cfg = {}
         new = {k: cfg[k] for k in _ENGINE_KEYS if k in cfg}
+        # the built-in value first: a setting taken away from host_limits counts again at once (R73), not only
+        # after a restart
+        new.update({k: HOST_LIMITS[k] for k in _HOST_LIMIT_KEYS})
         host_limits = cfg.get('host_limits', {})
         if isinstance(host_limits, dict):
             new.update({k: host_limits[k] for k in _HOST_LIMIT_KEYS if isinstance(host_limits.get(k), int)})
