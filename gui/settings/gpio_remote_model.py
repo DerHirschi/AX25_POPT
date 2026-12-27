@@ -13,6 +13,10 @@ prp_cfg['ui_gpio_enabled'].
     merged(pin_conf, values)            the new entry: the old one with the values (taken_despite and the rest kept)
     problems(...)                       (pending, reasons of remote_set, reasons of mqtt_switch)
     why_text(reasons, get)              the reasons as one line
+    sensor_rows(answer, raw, ...)       the sensors to show (R72 #6): the answer of gpio.remote_sensors, or without
+                                        it (remote GUI, no core) the released names of gpio_cfg['remote_sensors']
+    sensor_entry(released, pin)         the stored form of one sensor release (True / {'remote_read', 'pin'} / False)
+    sensors_new(raw, forms)             the new gpio_cfg['remote_sensors'] or None (nothing changed)
 
 Why remote_set may not be ticked: remote_gpio.release_problems. Its inputs of the core's computer come from the
 facade: live from the slow query gpio.pin_live (LIVE_PENDING until it answered, the window asks it
@@ -25,8 +29,9 @@ from collections.abc import Mapping
 
 from poptGPIO.edge_service import LIVE_GPIO
 from poptGPIO.mqtt_gate import MQTT_PIN_DEFAULTS, mqtt_pin_cfg
-from poptGPIO.remote_gpio import REMOTE_PIN_DEFAULTS, U16 as U16_MAX, USUAL_BUS_PINS, clean_name, \
-    release_problems, remote_pin_cfg
+from poptGPIO.remote_gpio import REMOTE_PIN_DEFAULTS, SENSORS_KEY, U16 as U16_MAX, USUAL_BUS_PINS, clean_name, \
+    release_problems, remote_pin_cfg, sensor_kind
+from prp.prp_gpio.proto import NSENS_MAX, PIN_COUNT, PIN_NONE
 
 NAME_MAX = 8                        # bytes of a LIST name (prp.prp_gpio.proto.NAME_MAX; the test compares them)
 
@@ -214,3 +219,72 @@ def rest_key(pin_conf) -> str:
 def taken_unknown(pin_conf) -> bool:
     taken = pin_conf.get('taken_despite') if isinstance(pin_conf, Mapping) else None
     return isinstance(taken, (list, tuple)) and 'unknown' in taken
+
+
+# ------------------------------------------------------------------------------- sensors (R72 list check #6/D3)
+# gpio_cfg['remote_sensors'] = {name: True | {'remote_read': True, 'pin': n} | False} (remote_gpio.released_sensors);
+# the names, kinds and values come from the facade query gpio.remote_sensors (the GUI never reads the store, S2).
+# A pin only for a 1-Wire sensor (kind 1): the BCM pin of its bus, one of onewire_pins of the answer.
+ONEWIRE_KIND = 1
+
+
+def _released(entry) -> bool:
+    return entry is True or (isinstance(entry, Mapping) and entry.get('remote_read') is True)
+
+
+def _pin_of(entry) -> int:
+    pin = entry.get('pin') if isinstance(entry, Mapping) else None
+    return pin if type(pin) is int and 0 <= pin < PIN_COUNT else PIN_NONE
+
+
+def sensor_rows(answer, raw) -> tuple:
+    """ ([{name, kind, value, released, pin}], max, onewire pins or None, complete): complete False = no answer of
+    the query (remote GUI, no core) - only the released names of the config, which can only be withdrawn there """
+    raw = raw if isinstance(raw, Mapping) else {}
+    if isinstance(answer, Mapping) and isinstance(answer.get('sensors'), (list, tuple)):
+        rows = [dict(r) for r in answer['sensors'] if isinstance(r, Mapping) and r.get('name')]
+        top = answer.get('max')
+        one = answer.get('onewire_pins')
+        return (rows, top if type(top) is int and top > 0 else NSENS_MAX,
+                None if one is None else sorted(p for p in one if type(p) is int), True)
+    rows = [{'name': str(n), 'kind': sensor_kind(n), 'value': None, 'released': True, 'pin': _pin_of(e)}
+            for n, e in sorted(raw.items(), key=lambda kv: str(kv[0])) if _released(e) and sensor_kind(n)]
+    return rows, NSENS_MAX, None, False
+
+
+def pin_choices(row, onewire) -> list:
+    """ the pins one sensor may name: none for others than 1-Wire; for 1-Wire the bus pins, the stored one kept """
+    if not row or row.get('kind') != ONEWIRE_KIND:
+        return []
+    pins = set(onewire or ())
+    if row.get('pin', PIN_NONE) != PIN_NONE:
+        pins.add(row['pin'])
+    return sorted(pins)
+
+
+def sensor_entry(released: bool, pin=PIN_NONE):
+    """ the stored form of one release: True without a pin, {'remote_read': True, 'pin': n} with one, False off """
+    if not released:
+        return False
+    return {'remote_read': True, 'pin': pin} if type(pin) is int and 0 <= pin < PIN_COUNT else True
+
+
+def released_count(rows, forms) -> int:
+    """ how many sensors are released with the changes of this window (forms: name -> (released, pin)) """
+    return sum(1 for r in rows if forms.get(r['name'], (r.get('released'), None))[0])
+
+
+def sensors_new(raw, forms):
+    """ the new gpio_cfg['remote_sensors'] with the changes of this window, None if nothing changed; a withdrawn
+    sensor stays as False (the form released_sensors and the import read); entries not shown are kept as stored """
+    raw = dict(raw) if isinstance(raw, Mapping) else {}
+    new = dict(raw)
+    for name, (released, pin) in forms.items():
+        want = sensor_entry(released, pin)
+        old = raw.get(name)
+        if _released(old) == bool(released) and (not released or _pin_of(old) == _pin_of(want)):
+            continue                    # same meaning as stored (True and {'remote_read': True} alike): untouched
+        if not released and name not in raw:
+            continue
+        new[name] = want
+    return None if new == raw else new

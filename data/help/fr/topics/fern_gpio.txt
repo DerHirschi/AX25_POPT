@@ -14,6 +14,8 @@ Réglage sur le Pi (Paramètres > GPIO, cadre « GPIO à distance ») :
    jamais les bus, l'EEPROM ID, les broches DCD, celles des règles et de
    Dire Wolf. « État de la broche illisible » n'est confirmé que par le
    sysop sur le Pi avec « Libérer quand même ... ».
+   Capteurs dans la ligne « Capteur » : « Lecture à distance » par capteur,
+   pour 1-Wire la broche du bus ; 12 capteurs au plus.
 3. Droits gpio.read et gpio.set par indicatif : base de données
    utilisateur, onglet « Droits à distance » (pas dans l'éditeur de
    niveaux).

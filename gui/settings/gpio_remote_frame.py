@@ -14,6 +14,11 @@ settings page GPIO (gui/settings/guiGPIO_Settings.py). Logic and checks: the Tk-
   (remote_gpio.confirm_unknown). taken_despite is otherwise kept exactly as stored.
 - From the remote GUI only closing (core rule net_admin.gpio_local_only_hits): what is off stays greyed, limits may
   only go down; the one-line reason says so.
+- Sensors (R72 list check #6/D3): one sensor at a time in the last row of the pin grid - the chooser, "read
+  remotely" and for 1-Wire the BCM pin of its bus, with its value and how many of NSENS_MAX are released. Names,
+  kinds and values come from the facade query gpio.remote_sensors (admin, local only; the GUI never reads the
+  sensor store, S2); without its answer (remote GUI, no core) only the released ones of the config, which can be
+  withdrawn there. Saved into gpio_cfg['remote_sensors'] (True / {'remote_read': True, 'pin': n} / False).
 - Keys and rights stay where they are: buttons to Settings > PRP ("PRP over UI") and to the
   UserDB tab "Remote Rights" (the only place for gpio.read / gpio.set; not the level editor).
 Saved with the settings window (save, OK) through the window's config transaction (cfg_tx).
@@ -54,8 +59,14 @@ class RemoteGpioFrame(ttk.LabelFrame):
         self._labels = {f'BCM {bcm}' + ('' if [b for _n, b in self._pins].count(bcm) == 1 else f' ({name})'): name
                         for name, bcm in self._pins}
         self._onewire = () if self._remote else self._read_onewire()
+        self._sens_rows, self._sens_max, self._sens_one, self._sens_complete = \
+            model.sensor_rows(None, self._gpio_cfg.get(model.SENSORS_KEY))
+        self._sens_forms = {}               # sensor name -> (released, pin) as changed in this window
+        self._sens_current = ''
+        self._sens_note = ''
         self._build()
         self._ask_dw_report()
+        self._ask_sensors()
         if self._pins:
             self._pin_box.current(0)
             self._load(self._pins[0][0])
@@ -102,6 +113,7 @@ class RemoteGpioFrame(ttk.LabelFrame):
             self._checks[key].grid(row=2, column=col, sticky='w', padx=(0, GAP), columnspan=1 + (1 - col))
         self._field(grid, 2, 2, 'mqtt_max_s', ENTRY_NUM)
         self._field(grid, 2, 4, 'mqtt_name', ENTRY_NAME)
+        self._build_sensors(grid, 3)
 
         self._rest = ttk.Label(self, text='', wraplength=STATUS_WRAP, justify='left')
         self._rest.grid(row=2, column=0, sticky='w', pady=(4, 0))
@@ -126,6 +138,29 @@ class RemoteGpioFrame(ttk.LabelFrame):
             for widget in list(self._checks.values()) + list(self._entries.values()) + [self._pin_box]:
                 widget.state(['disabled'])
         self._greys()
+
+    def _build_sensors(self, grid, row):
+        """ #6/D3: sensor chooser, release, 1-Wire pin, value and count - one row of the pin grid (no scroll) """
+        get = self._get
+        ttk.Label(grid, text=get('rg_s_sensor')).grid(row=row, column=0, sticky='w', pady=(4, 0))
+        # the chooser over two columns: a 1-Wire name has 21 characters (1wire-28-000000000001)
+        self._sens_box = ttk.Combobox(grid, values=[], state='readonly', width=21)
+        self._sens_box.grid(row=row, column=1, columnspan=2, sticky='w', padx=(4, GAP), pady=(4, 0))
+        self._sens_box.bind('<<ComboboxSelected>>', self._sens_chosen)
+        self._sens_var = tk.BooleanVar(value=False)
+        self._sens_chk = ttk.Checkbutton(grid, text=get('rg_s_read'), variable=self._sens_var,
+                                         command=self._sens_clicked)
+        self._sens_chk.grid(row=row, column=3, sticky='w', padx=(0, GAP), pady=(4, 0))
+        pin = ttk.Frame(grid)
+        pin.grid(row=row, column=4, columnspan=2, sticky='w', pady=(4, 0))
+        ttk.Label(pin, text=get('rg_s_sens_pin')).pack(side='left')
+        self._sens_pin = ttk.Combobox(pin, values=[], state='readonly', width=4)
+        self._sens_pin.pack(side='left', padx=(4, 0))
+        self._sens_pin.bind('<<ComboboxSelected>>', lambda _e: self._sens_pin_chosen())
+        # value, count and note on a line of their own (wraps; the row above keeps the width of the pin grid)
+        self._sens_info = ttk.Label(grid, text='', wraplength=STATUS_WRAP - 100, justify='left')
+        self._sens_info.grid(row=row + 1, column=0, columnspan=6, sticky='w')
+        self._fill_sensors()
 
     def _field(self, grid, row, col, key, width):
         ttk.Label(grid, text=self._get(model.FIELD_KEY[key])).grid(row=row, column=col, sticky='w')
@@ -170,6 +205,19 @@ class RemoteGpioFrame(ttk.LabelFrame):
             self._show_status()
         if not core_link.query_then(self._tab, 'ext.dw_gpio_pins', done):
             self._dw_report = core_link.NO_CORE
+
+    def _ask_sensors(self):
+        """ gpio.remote_sensors (admin, local only): the names, kinds and values of the store; the remote GUI is
+        refused there - it keeps the released ones of the config """
+        if self._remote:
+            return
+
+        def done(ok, _error, answer=None):
+            if ok and hasattr(answer, 'get'):
+                self._sens_rows, self._sens_max, self._sens_one, self._sens_complete = \
+                    model.sensor_rows(answer, self._gpio_cfg.get(model.SENSORS_KEY))
+            self._fill_sensors()
+        core_link.query_then(self._tab, 'gpio.remote_sensors', done)
 
     def _ask_live(self, bcm):
         """ gpio.pin_live, a slow query: once per pin, asynchronously; no answer = not known ('unknown') """
@@ -228,6 +276,91 @@ class RemoteGpioFrame(ttk.LabelFrame):
                 self._pin_box.set(label)
                 self._pin_chosen()
                 return
+
+    # ------------------------------------------------------------------ sensors
+    def _sens_row(self, name):
+        return next((r for r in self._sens_rows if r['name'] == name), None)
+
+    def _sens_form(self, name):
+        row = self._sens_row(name) or {}
+        return self._sens_forms.get(name, (bool(row.get('released')), row.get('pin', model.PIN_NONE)))
+
+    def _fill_sensors(self):
+        names = [r['name'] for r in self._sens_rows]
+        if not names:
+            self._sens_box.configure(values=[self._get('rg_s_sens_none')])
+            self._sens_box.current(0)
+            self._sens_current = ''
+        else:
+            self._sens_box.configure(values=names)
+            current = self._sens_current if self._sens_current in names else names[0]
+            self._sens_box.set(current)
+            self._sens_current = ''
+            self._sens_load(current)
+        self._sens_show()
+
+    def _sens_load(self, name):
+        self._sens_current = name
+        released, _pin = self._sens_form(name)
+        self._sens_var.set(released)
+        self._sens_note = ''
+
+    def _sens_chosen(self, _event=None):
+        name = self._sens_box.get()
+        if self._sens_row(name) is not None and name != self._sens_current:
+            self._sens_load(name)
+            self._sens_show()
+
+    def _sens_clicked(self):
+        """ release or withdraw the sensor shown; more than max (NSENS_MAX) is refused at once """
+        name = self._sens_current
+        if not name:
+            self._sens_var.set(False)
+            return
+        want = bool(self._sens_var.get())
+        _was, pin = self._sens_form(name)
+        self._sens_note = ''
+        if want and model.released_count(self._sens_rows, dict(self._sens_forms, **{name: (False, pin)})) \
+                >= self._sens_max:
+            self._sens_var.set(False)
+            self._sens_note = self._get('rg_s_sens_full').format(self._sens_max)
+        else:
+            self._sens_forms[name] = (want, pin)
+        self._sens_show()
+
+    def _sens_pin_chosen(self):
+        name = self._sens_current
+        text = self._sens_pin.get()
+        if name:
+            released, _pin = self._sens_form(name)
+            self._sens_forms[name] = (released, int(text) if text.isdigit() else model.PIN_NONE)
+            self._sens_show()
+
+    def _sens_show(self):
+        """ the pin chooser (1-Wire only), the value and the count; the remote GUI can only withdraw """
+        row = self._sens_row(self._sens_current)
+        released, pin = self._sens_form(self._sens_current) if row else (False, model.PIN_NONE)
+        choices = model.pin_choices(row, self._sens_one) if row else []
+        self._sens_pin.configure(values=['-'] + [str(p) for p in choices])
+        self._sens_pin.set(str(pin) if pin != model.PIN_NONE else '-')
+        self._sens_pin.state(['!disabled' if choices and not self._remote else 'disabled'])
+        if row is None or (self._remote and not released):
+            self._sens_chk.state(['disabled'])
+        else:
+            self._sens_chk.state(['!disabled'])
+        self._sens_box.state(['!disabled' if self._sens_rows else 'disabled'])
+        parts = []
+        if row is not None and row.get('value') is not None:
+            parts.append(self._get('rg_s_sens_value').format(row['value']))
+        parts.append(self._get('rg_s_sens_count').format(
+            model.released_count(self._sens_rows, self._sens_forms), self._sens_max))
+        if self._sens_note:
+            parts.append(self._sens_note)
+        self._sens_info.configure(text='  '.join(parts),
+                                  foreground=state_color(self, 'down' if self._sens_note else 'off'))
+
+    def _sensors_new(self, stored_gpio):
+        return model.sensors_new((stored_gpio or {}).get(model.SENSORS_KEY), self._sens_forms)
 
     # ------------------------------------------------------------------ checks
     def _problems(self):
@@ -335,7 +468,7 @@ class RemoteGpioFrame(ttk.LabelFrame):
     def has_changes(self) -> bool:
         if bool(self._enable_var.get()) != (self._prp_cfg.get('ui_gpio_enabled') is True):
             return True
-        if self._confirmed:
+        if self._confirmed or self._sensors_new(self._gpio_cfg) is not None:
             return True
         for name, form in self._all_forms().items():
             values, _errors = model.check(form, self._bcm(name), self._stored(name), self._remote)
@@ -397,13 +530,17 @@ class RemoteGpioFrame(ttk.LabelFrame):
                 prp['ui_gpio_enabled'] = want
                 tx.set_prp_cfg(prp)
                 saved = True
+            sensors = self._sensors_new(stored_gpio)
+            if sensors is not None:
+                stored_gpio[model.SENSORS_KEY] = sensors     # the PRP layout follows by itself (its crc), no reinit
             if new:
                 stored_gpio.update(new)
+            if new or sensors is not None:
                 tx.set_gpio_cfg(stored_gpio)
-                if self._has_device:
-                    tx.call('gpio.reinit')          # the GPIO part reads its pins at the (re)init
-                    self.reinit_sent = True
                 saved = True
+            if new and self._has_device:
+                tx.call('gpio.reinit')              # the GPIO part reads its pins at the (re)init
+                self.reinit_sent = True
         if saved:
             self._after_save(stored_gpio, prp)
         return saved
@@ -415,6 +552,11 @@ class RemoteGpioFrame(ttk.LabelFrame):
         self._prp_cfg = dict(prp_cfg)
         self._forms.clear()
         self._confirmed.clear()
+        for row in self._sens_rows:                 # the saved releases are the rows' state now
+            if row['name'] in self._sens_forms:
+                row['released'], row['pin'] = self._sens_forms[row['name']]
+        self._sens_forms.clear()
+        self._sens_show()
         if self._current:
             self._load(self._current)
         self._show_status()

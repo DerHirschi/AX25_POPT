@@ -12,6 +12,8 @@ Nastavení na Pi (Nastavení > GPIO, rámec "Vzdálené GPIO", jen tam):
    ID EEPROM, piny DCD, piny pravidel a Dire Wolf PoPT nikdy neuvolní.
    "Stav pinu nečitelný" potvrdí jen sysop na Pi tlačítkem "Přesto
    uvolnit ...".
+   Senzory v řádku „Senzor“: „Číst na dálku“ pro každý senzor, u 1-Wire
+   pin sběrnice; nejvýše 12 senzorů.
 3. Práva gpio.read a gpio.set pro každou značku: databáze uživatelů,
    karta "Vzdálená práva" (ne v editoru úrovní).
 4. Klíč vytvořit v Nastavení > PRP > "PRP přes UI".

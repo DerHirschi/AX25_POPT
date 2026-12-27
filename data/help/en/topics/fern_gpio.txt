@@ -12,6 +12,8 @@ Setting up at the Pi (Settings > GPIO, frame "Remote GPIO", only there):
    PoPT never releases buses, the ID EEPROM, DCD pins, pins of rules and
    of Dire Wolf. "Pin state not readable" is confirmed only by the sysop
    at the Pi with "Release anyway ...".
+   Sensors in the row "Sensor": "Read remotely" per sensor, for 1-Wire
+   the pin of the bus; at most 12 sensors.
 3. Rights gpio.read and gpio.set per call: User database, tab "Remote
    Rights" (not in the level editor).
 4. Make the key under Settings > PRP > "PRP over UI".

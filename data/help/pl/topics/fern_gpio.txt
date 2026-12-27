@@ -13,6 +13,8 @@ Ustawienie na Pi (Ustawienia > GPIO, ramka "Zdalne GPIO", tylko tam):
    restarcie pin do niej wraca. Magistral, ID EEPROM, pinów DCD, pinów
    reguł i Dire Wolf PoPT nigdy nie zwalnia. "Stan pinu nieczytelny"
    potwierdza tylko sysop na Pi przyciskiem "Zwolnij mimo to ...".
+   Czujniki w wierszu „Czujnik”: „Odczyt zdalny” dla każdego czujnika, dla
+   1-Wire pin magistrali; najwyżej 12 czujników.
 3. Prawa gpio.read i gpio.set dla każdego znaku: baza użytkowników,
    karta "Prawa zdalne" (nie w edytorze poziomów).
 4. Klucz utworzyć w Ustawienia > PRP > "PRP przez UI".

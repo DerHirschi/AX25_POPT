@@ -12,6 +12,8 @@ Einrichten am Pi (Einstellungen > GPIO, Rahmen „Fern-GPIO“, nur dort):
    Pin dorthin zurück. Busse, ID-EEPROM, DCD-Pins, Pins von Regeln und von
    Dire Wolf gibt PoPT nie frei. „Pin-Zustand nicht lesbar“ bestätigt nur
    der Sysop am Pi mit „Trotzdem freigeben …“.
+   Sensoren in der Zeile „Sensor“: „Lesen von fern“ je Sensor, bei 1-Wire
+   der Pin des Busses; höchstens 12 Sensoren.
 3. Rechte gpio.read und gpio.set je Rufzeichen: User-Datenbank, Reiter
    „Remote Rechte“ (nicht im Stufen-Editor).
 4. Den Schlüssel unter Einstellungen > PRP > „PRP über UI“ erzeugen.

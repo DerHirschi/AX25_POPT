@@ -12,6 +12,8 @@ Configurar no Pi (Definições > GPIO, quadro "GPIO remoto", só aí):
    volta a ele. Barramentos, EEPROM ID, pinos DCD, pinos de regras e do
    Dire Wolf o PoPT nunca liberta. "Estado do pino ilegível" só o sysop
    no Pi confirma com "Libertar mesmo assim ...".
+   Sensores na linha "Sensor": "Ler à distância" por sensor, para 1-Wire
+   o pino do barramento; no máximo 12 sensores.
 3. Direitos gpio.read e gpio.set por indicativo: database do
    utilizador, separador "Direitos Remotos" (não no editor de níveis).
 4. Criar a chave em Definições > PRP > "PRP por UI".

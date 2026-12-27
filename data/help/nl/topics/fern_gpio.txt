@@ -13,6 +13,8 @@ Instellen op de Pi (Instellingen > GPIO, kader "GPIO op afstand"):
    daarheen terug. Bussen, ID-EEPROM, DCD-pins, pins van regels en van
    Dire Wolf geeft PoPT nooit vrij. "Pintoestand niet leesbaar" bevestigt
    alleen de sysop op de Pi met "Toch vrijgeven ...".
+   Sensoren in de regel "Sensor": "Op afstand lezen" per sensor, bij
+   1-Wire de pin van de bus; hoogstens 12 sensoren.
 3. Rechten gpio.read en gpio.set per roepnaam: gebruikersdatabase,
    tabblad "Remote Rechten" (niet in de niveau-editor).
 4. De sleutel maken onder Instellingen > PRP > "PRP via UI".

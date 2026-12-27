@@ -167,7 +167,7 @@ class _Tk(unittest.TestCase):
         cls.root.destroy()
 
 
-class TestFrameRealFacade(_Tk):
+class _FacadePage(_Tk):
     """ the page with the frame on the real facade way: a stand-in client that answers slow queries with a job id
         like the core, the REAL handlers of gpio.pin_live and ext.dw_gpio_pins, job_done.result frozen """
 
@@ -231,6 +231,9 @@ class TestFrameRealFacade(_Tk):
 
     def slow(self, name):
         return [a for n, a in self.client.queries if n == name]
+
+
+class TestFrameRealFacade(_FacadePage):
 
     def test_asked_asynchronously_then_checked(self):
         with assert_no_logs(self, 'PoPT', 'WARNING'):
@@ -463,6 +466,143 @@ class TestPrpTabSource(unittest.TestCase):
         self.assertIn("cfg['ui_gpio_enabled'] = dict(tx.prp_cfg or {}).get('ui_gpio_enabled'", src)
 
 
+class TestSensorModel(unittest.TestCase):
+    """ #6/D3: the sensor rows from the answer of gpio.remote_sensors (frozen as the client may hand it over) or from
+        the config alone, the stored form of a release and the new gpio_cfg['remote_sensors'] """
+
+    ANSWER = {'sensors': [
+        {'name': '1wire-28-000000000001', 'kind': 1, 'value': 21.0, 'released': True, 'pin': 4},
+        {'name': 'cpuTemp', 'kind': 5, 'value': 48.5, 'released': True, 'pin': 255},
+        {'name': 'sens.bme280.hum', 'kind': 3, 'value': 40, 'released': False, 'pin': 255}],
+        'max': 12, 'onewire_pins': [4, 26]}
+
+    def test_rows_of_a_frozen_answer(self):
+        rows, top, one, complete = model.sensor_rows(freeze(plain(self.ANSWER)), {})
+        self.assertEqual(([r['name'] for r in rows], top, one, complete),
+                         (['1wire-28-000000000001', 'cpuTemp', 'sens.bme280.hum'], 12, [4, 26], True))
+        rows[0]['released'] = False                         # the rows are the frame's own (no frozen mapping)
+        self.assertIsNone(model.sensor_rows(dict(self.ANSWER, onewire_pins=None), {})[2])
+
+    def test_rows_without_answer_only_released_of_the_config(self):
+        raw = {'cpuTemp': True, '1wire-28-000000000001': {'remote_read': True, 'pin': 4}, 'sens.x.hum': False,
+               'gpio.17': True, 'sens.y.temp': {'remote_read': 'yes'}}
+        rows, top, one, complete = model.sensor_rows(None, raw)
+        self.assertEqual([(r['name'], r['pin']) for r in rows], [('1wire-28-000000000001', 4), ('cpuTemp', 255)])
+        self.assertEqual((top, one, complete), (model.NSENS_MAX, None, False))
+        self.assertEqual(model.sensor_rows(None, 'kaputt')[0], [])
+
+    def test_pin_choices_only_for_one_wire(self):
+        one, cpu = self.ANSWER['sensors'][0], self.ANSWER['sensors'][1]
+        self.assertEqual(model.pin_choices(one, [26]), [4, 26])          # the stored pin is kept
+        self.assertEqual(model.pin_choices(dict(one, pin=255), None), [])
+        self.assertEqual(model.pin_choices(cpu, [4]), [])
+
+    def test_entry_and_new(self):
+        self.assertIs(model.sensor_entry(True), True)
+        self.assertEqual(model.sensor_entry(True, 4), {'remote_read': True, 'pin': 4})
+        self.assertIs(model.sensor_entry(False, 4), False)
+        raw = {'cpuTemp': True, '1wire-28-000000000001': {'remote_read': True, 'pin': 4}}
+        self.assertIsNone(model.sensors_new(raw, {'cpuTemp': (True, 255)}))      # the same: untouched
+        self.assertIsNone(model.sensors_new(raw, {'sens.x.hum': (False, 255)}))  # off and never stored
+        self.assertIsNone(model.sensors_new({'cpuTemp': {'remote_read': True}}, {'cpuTemp': (True, 255)}))
+        self.assertEqual(model.sensors_new(raw, {'cpuTemp': (False, 255), 'sens.x.hum': (True, 255)}),
+                         {'cpuTemp': False, '1wire-28-000000000001': {'remote_read': True, 'pin': 4},
+                          'sens.x.hum': True})
+        self.assertEqual(model.sensors_new(raw, {'1wire-28-000000000001': (True, 26)})['1wire-28-000000000001'],
+                         {'remote_read': True, 'pin': 26})
+        self.assertEqual(model.sensors_new(None, {'cpuTemp': (True, 255)}), {'cpuTemp': True})
+
+    def test_count(self):
+        rows = [dict(r) for r in self.ANSWER['sensors']]
+        self.assertEqual(model.released_count(rows, {}), 2)
+        self.assertEqual(model.released_count(rows, {'sens.bme280.hum': (True, 255), 'cpuTemp': (False, 255)}), 2)
+
+
+class TestSensorsInTheFrame(_FacadePage):
+    """ #6/D3 in the frame on the real facade way: gpio.remote_sensors asked once, release, 1-Wire pin, the limit,
+        saved into gpio_cfg['remote_sensors'] without a GPIO reinit; the remote GUI only withdraws """
+
+    def setUp(self):
+        super().setUp()
+        from automation.sensors import SensorStore
+        store = SensorStore()
+        store.set('cpuTemp', 48.5, 'temp', 'cpu')
+        store.set('1wire-28-000000000001', 21.0, 'temp', '1wire')
+        store.set('sens.bme280.hum', 40, 'hum', 'iio')
+        store.set('gpio.17', 1, 'gpio', 'gpio')                      # never offered
+        self.gpio['remote_sensors'] = {'cpuTemp': True}
+        for p in (patch('automation.sensors.STORE', store),
+                  patch('poptGPIO.remote_gpio.onewire_pins', return_value=[4])):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def choose(self, frame, name):
+        frame._sens_box.set(name)
+        frame._sens_chosen()
+
+    def test_release_one_wire_with_its_pin_saved_without_reinit(self):
+        from cfg.popt_config import POPT_CFG
+        with assert_no_logs(self, 'PoPT', 'WARNING'):
+            page, frame = self.page()
+        self.assertEqual(self.slow('gpio.remote_sensors'), [{}])
+        self.assertEqual(list(frame._sens_box.cget('values')),
+                         ['1wire-28-000000000001', 'cpuTemp', 'sens.bme280.hum'])
+        self.choose(frame, '1wire-28-000000000001')
+        self.assertEqual(list(frame._sens_pin.cget('values')), ['-', '4'])
+        self.assertIn(frame._get('rg_s_sens_value').format(21.0), frame._sens_info.cget('text'))
+        self.assertIn(frame._get('rg_s_sens_count').format(1, 12), frame._sens_info.cget('text'))
+        frame._sens_var.set(True)
+        frame._sens_clicked()
+        frame._sens_pin.set('4')
+        frame._sens_pin_chosen()
+        self.assertIn(frame._get('rg_s_sens_count').format(2, 12), frame._sens_info.cget('text'))
+        self.choose(frame, 'cpuTemp')
+        self.assertEqual(list(frame._sens_pin.cget('values')), ['-'])           # no pin for other sensors
+        self.assertIn('disabled', frame._sens_pin.state())
+        frame._sens_var.set(False)
+        frame._sens_clicked()                                                     # withdrawn
+        self.assertTrue(page.has_changes())
+        self.assertTrue(page.save_config(), page.error_lines())
+        self.assertEqual(POPT_CFG._config['gpio_cfg']['remote_sensors'],
+                         {'cpuTemp': False, '1wire-28-000000000001': {'remote_read': True, 'pin': 4}})
+        self.assertFalse(frame.reinit_sent)                     # the layout follows by its crc, no GPIO reinit
+        self.assertFalse(page.has_changes())
+        self.assertEqual(POPT_CFG._config['gpio_cfg']['pin_17'], pin_conf())      # the pins untouched
+
+    def test_at_most_max(self):
+        _page, frame = self.page()
+        frame._sens_max = 1                                     # cpuTemp is released already
+        self.choose(frame, 'sens.bme280.hum')
+        frame._sens_var.set(True)
+        frame._sens_clicked()
+        self.assertFalse(frame._sens_var.get())
+        self.assertIn(frame._get('rg_s_sens_full').format(1), frame._sens_info.cget('text'))
+        self.assertFalse(frame.has_changes())
+
+    def test_remote_gui_only_withdraws(self):
+        from cfg.popt_config import POPT_CFG
+        page, frame = self.page(remote=True)
+        self.assertTrue(frame._remote)
+        self.assertEqual(self.slow('gpio.remote_sensors'), [])                   # local only: not asked
+        self.assertEqual(list(frame._sens_box.cget('values')), ['cpuTemp'])      # the released ones of the config
+        self.assertNotIn('disabled', frame._sens_chk.state())
+        frame._sens_var.set(False)
+        frame._sens_clicked()
+        self.assertTrue(page.save_config(), page.error_lines())
+        self.assertEqual(POPT_CFG._config['gpio_cfg']['remote_sensors'], {'cpuTemp': False})
+        frame._fill_sensors()
+        self.assertIn('disabled', frame._sens_chk.state())                       # off: not again from afar
+
+    def test_no_sensors(self):
+        self.gpio.pop('remote_sensors')
+        from automation.sensors import SensorStore
+        with patch('automation.sensors.STORE', SensorStore()):
+            _page, frame = self.page()
+        self.assertEqual(frame._sens_box.get(), frame._get('rg_s_sens_none'))
+        self.assertIn('disabled', frame._sens_chk.state())
+        self.assertIn('disabled', frame._sens_box.state())
+
+
 class TestFit(__import__('settings_fit_base').PageFitTest):
     """ kein Scroll: the page with the frame and 10 pins fits both rooms, every language, +10 % fonts, the themes;
         remote GUI with its extra line too """
@@ -479,6 +619,12 @@ class TestFit(__import__('settings_fit_base').PageFitTest):
             frame._get('rg_s_confirmed'), frame._get('rg_s_wait')]))
         frame._confirm_btn.grid()
         frame._errors.configure(text=frame._get('rg_s_err_why').format(17, frame._get('rg_s_why_unknown')))
+        # #6/D3: the sensor row with its longest texts (a 1-Wire name, a value, the count and the full note)
+        frame._sens_rows = [{'name': '1wire-28-000000000001', 'kind': 1, 'value': -12.5, 'released': True, 'pin': 4}]
+        frame._sens_one = [4]
+        frame._fill_sensors()
+        frame._sens_note = frame._get('rg_s_sens_full').format(12)
+        frame._sens_show()
 
     def setUp(self):
         super().setUp()
