@@ -2,13 +2,13 @@
 
 | | |
 |---|---|
-| Status | **core built** (DEV-Core, feature/core-r71-netrom-ip-servers): config, router rule, helper "second listener", status, setup check. The servers (web.bbs, mail, telnet) follow in their own branches once the helper is merged. Open with the user (KOORDINATION, 2026-12-27): N184 = F1 (no TLS on radio), N185 = root for `popt0` on a test computer, N186 = web BBS over the NET/ROM IP read only, without login. DEV-Web `/lite` approved as its own step after the helper |
+| Status | **core built** (DEV-Core, feature/core-r71-netrom-ip-servers): config, router rule, helper "second listener", status, setup check. The servers (web.bbs, mail, telnet) follow in their own branches once the helper is merged. User decisions (via KOORDINATION, 2026-12-27): N184 - no remote GUI and no system web over the NET/ROM IP, no switch; telnet, POP3, NNTP, SMTP and web BBS `/lite` in plain text with a warning; N185 - `popt0` set up on the test computer ws2; N186 - web BBS `/lite` with login and warning, as telnet. Security (SECURITY-454): variant A ok, MUSS 1 / MUSS 2 / SOLL in §4, §6. DEV-Web `/lite` approved as its own step after the helper |
 | Version | – (plain IPv4/TCP over NET/ROM, RFC 791/793; no PoPT-own format) |
 | Owner | DEV-Core (core, telnet), DEV-Web (`web.bbs`), DEV-BBS (POP3, NNTP, SMTP) |
 | Code | `core/routing/ip/ip_config.py` (`servers`, `allowed_nets`, `SERVER_NAMES`, `server_name_ok`, `norm_net`), `core/routing/ip/ip_servers.py` (the helper), `core/routing/ip/ip_router.py` (rule 4), `core/routing/ip/ip_service.py` (`kernel_ip`, `kernel_host_only`, snapshot), `core/routing/ip/ip_view.py` (status lines), `core/routing/admin.py` (`ip_set_server`, `ip_set_allowed_nets`), `core/core_tasker.py` (`_netrom_ip_servers_task`, every 10 s), `core/wizard/setup_check.py` (`_check_netrom_ip`) |
 | Layer | IPv4 over NET/ROM (PID 0x0C) and AX.25 (PID 0xCC) to the Linux TUN `popt0` (KERNELIF); TCP from the host's stack |
 | Reference | TNN manual KERNELIF / IPROUTE; `netrom_popt_deviations.md` §3.6; RFC 1812 5.2.7.1 (ICMP 3/13) |
-| Tests | `tests/test_netrom_ip_servers_r71.py` (false kernel interface, no TUN) |
+| Tests | `tests/test_netrom_ip_servers_r71.py` (false kernel interface, no TUN), `tests/test_netrom_ip_popt0_integ_r71.py` (the real `popt0` on ws2, else skipped) |
 
 Placeholders: own IP `10.0.0.1/24`, host side of the TUN `10.0.0.2/32`, the host's LAN `172.16.0.0/16`, ports from
 10093.
@@ -89,13 +89,13 @@ port and whose route leads to `KERNEL` passes only so (`IpRouter._kernel_refused
 |---|---|
 | destination not `ip.kernel.ip` (the LAN behind the host) | refused (`kernel_not_host`) |
 | ICMP to `ip.kernel.ip` | passes (ping, errors) |
-| TCP to `ip.kernel.ip`, destination port of a switched-on server | passes |
-| TCP to another port (a host server bound to all addresses, ssh …) | refused (`kernel_port_shut`) |
+| TCP to `ip.kernel.ip`, destination port of a switched-on server whose second listener listens now (`ip_servers.listening_ports()`) | passes |
+| TCP to another port (a host server bound to all addresses, ssh …), or a switched-on port whose listener does not listen | refused (`kernel_port_shut`) |
 | a later fragment (no TCP header) or a TCP header under 4 bytes | refused (`kernel_fragment`) |
 | any other protocol (UDP …) | refused (`kernel_not_tcp`) |
 
 Refused: ICMP destination unreachable, code 13 (administratively prohibited, RFC 1812 5.2.7.1), counted in
-`ipOutDiscards` and in the drop list. The port rule closes the gap DEV-BBS found (BBS>CORE-19 a): a server whose
+`ipOutDiscards` and in the drop list. The port rule (SECURITY-454 MUSS 1) closes the gap DEV-BBS found (BBS>CORE-19 a): a server whose
 normal listener binds to all addresses would otherwise be reachable on `ip.kernel.ip` without switch and filter.
 Datagrams PoPT sends itself (`LOCAL`) are not touched. Without a server switched on, KERNELIF routes as before (TNN
 behaviour).
@@ -113,16 +113,32 @@ check warns about it (§5). PoPT never changes it.
   (host IP forwarding on, read from `/proc`), `wz_ck_nrip_no_port`. Texts in 11 languages; only server names and
   bit counts in them, never addresses.
 
+## 5a. Senders over radio (SECURITY-454 MUSS 2, SOLL)
+
+- No protect list, no LAN or private-net exception for a sender over `popt0`, also when the NET/ROM net is a
+  private one (10.x, 172.16.x). `peer_allowed` has none: only `allowed_nets` / the own net. Every security report
+  of a second listener goes through `ip_servers.report()` and carries `via='netrom_ip'`; the security system
+  leaves out its protect list for such a report (engine part: DEV-Security, `report` / `login_wait_ip` /
+  `is_protected` with `via`). Until that is built, a server must not ask `is_protected()` for such a sender.
+- A sender address over radio is unproven (anyone can send it). Default limits of a second listener
+  (`ip_servers.ConnGate`): 2 connections at once, 1 per sender, 6 new connections per sender and minute.
+- No login with admin or sysop rights over radio: `ip_servers.role_allowed(role)` is False for them; the server
+  refuses such a login (after the password check, with the same answer as a wrong password).
+
 ## 6. Rules for the servers (for DEV-Web, DEV-BBS, telnet)
 
 1. The second listener binds only on `ip.kernel.ip`, never `0.0.0.0`.
-2. Before any protocol byte: `peer_allowed(peer)`, else `refuse()` and close.
+2. Before any protocol byte: `peer_allowed(peer)` and `ConnGate.enter(peer)`, else `refuse()` and close.
+   Every security report through `ip_servers.report()` (§5a).
 3. A connection over the NET/ROM IP is never local: `is_local()` / `is_loopback()` stay loopback only.
 4. Timeouts for radio: at 1200 Bd a TCP segment of 196 bytes needs several seconds; session timeouts are the
    server's choice (DEV-BBS / DEV-Web), not shorter than 120 s idle.
-5. `web.bbs` over the NET/ROM IP serves only a slim view (DEV-Web `/lite`, its own step); read only at first
-   (KOORDINATION, recommendation DEV-Web and DEV-Core).
-6. No TLS on the radio side (F1, open with the user); no remote GUI and no system web over the NET/ROM IP.
+5. `web.bbs` over the NET/ROM IP serves only a slim view (DEV-Web `/lite`, its own step), with login and the
+   warning "passwords go over radio in plain text", as telnet (N186).
+6. No TLS on the radio side (N184): the second listener offers no STLS / STARTTLS (CAPA, EHLO, CAPABILITIES);
+   `allow_plain` is fixed there; the warning on the settings page and in the help. No remote GUI and no system web
+   over the NET/ROM IP (no switch).
+8. No admin or sysop login (§5a).
 7. A later PoPT FTP server (idea list) joins the same way.
 
 ## 7. Limits
@@ -136,4 +152,10 @@ on other systems `target()` says `not_linux`.
 and a false server): config (default off, no switch for `web.gui`/`web.sys`, nets), senders (own net, allowed
 nets, never loopback, fail-closed), listener (binds on `kernel.ip`, waits for `popt0`, retry after a bind error,
 server fault, rebind, switch off), setup check, router rule (kernel.ip passes, LAN refused with ICMP 3/13, other
-ports / UDP / fragments refused, ICMP passes, own datagrams and no server unchanged), `unsent_bytes`. Integration with a real `popt0` on TEST02/03 only after the user's approval for root.
+ports / UDP / fragments refused, ICMP passes, own datagrams and no server unchanged), `unsent_bytes`, limits (`ConnGate`, `role_allowed`), no private exception, `via` on every report.
+
+`tests/test_netrom_ip_popt0_integ_r71.py` with the real `popt0` (ws2: `172.16.105.1/24`, user of the test runs;
+`SUITE_PI=ws2 suite.sh discover -s tests -t . -p "test_netrom_ip_popt0*.py"`). Skipped where `popt0` or the
+address is missing; a file lock keeps parallel slots apart. A SYN from a radio sender gets the host's SYN-ACK, the
+accepted peer is the radio address (no NAT); a host server on `0.0.0.0` and a stopped listener stay shut; ping to
+the host side answers. Counter-check: without the router rule the host server on `0.0.0.0` answers from radio.

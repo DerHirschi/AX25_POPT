@@ -135,9 +135,12 @@ class IpService:
         return any(entry['on'] for entry in self.cfg.get('servers', {}).values())
 
     def kernel_server_ports(self) -> frozenset:
-        """ PRIO 105 (BBS>CORE-19 a): the TCP ports of the servers switched on for the NET/ROM IP """
-        return frozenset(entry['port'] for entry in self.cfg.get('servers', {}).values()
-                          if entry['on'] and entry['port'])
+        """ PRIO 105 (BBS>CORE-19 a, SECURITY-454 MUSS 1): the TCP ports of the servers switched on for the
+        NET/ROM IP whose second listener listens right now - a switched-on port without a PoPT listener stays shut
+        (another program of the host could hold it) """
+        from core.routing.ip import ip_servers
+        wanted = {entry['port'] for entry in self.cfg.get('servers', {}).values() if entry['on'] and entry['port']}
+        return frozenset(wanted & ip_servers.listening_ports())
 
     def forwarding_allowed(self, iface) -> bool:
         if iface == NETROM or iface == KERNEL:

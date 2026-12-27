@@ -105,8 +105,43 @@ class PeerTest(Base):
         sec = mock.Mock()
         with mock.patch('core.security.get_security', return_value=sec):
             ip_servers.refuse('pop3', '172.16.0.9', 'pop3')
-        sec.report.assert_called_once_with('pop3', '172.16.0.9', 'not_whitelisted', detail='netrom_ip',
-                                           server='pop3')
+        sec.report.assert_called_once_with('pop3', '172.16.0.9', 'not_whitelisted', via='netrom_ip',
+                                           detail='netrom_ip', server='pop3')
+
+    def test_every_report_carries_via(self):
+        sec = mock.Mock()
+        with mock.patch('core.security.get_security', return_value=sec):
+            ip_servers.report('pop3', '10.0.0.9', 'login_fail', call='MD2ABC')
+        self.assertEqual(sec.report.call_args[1]['via'], 'netrom_ip')
+
+    def test_no_private_or_lan_exception(self):
+        """ SECURITY-454 MUSS 2: a private sender (10.x, 172.16.x) is let in only by allowed_nets / own net """
+        self.kernel.cfg.update(my_ip='172.16.105.2', my_bits=32, allowed_nets=[])
+        for ip in ('10.0.0.5', '172.16.105.3', '172.16.0.1', '169.254.1.1'):
+            self.assertFalse(ip_servers.peer_allowed(ip), ip)
+        self.assertTrue(ip_servers.peer_allowed('172.16.105.2'))
+
+
+class LimitsTest(unittest.TestCase):
+    def test_conn_gate(self):
+        gate = ip_servers.ConnGate()
+        self.assertTrue(gate.enter('10.0.0.5', now=0))
+        self.assertFalse(gate.enter('10.0.0.5', now=1))       # one per sender
+        self.assertTrue(gate.enter('10.0.0.6', now=1))
+        self.assertFalse(gate.enter('10.0.0.7', now=2))       # two at once
+        gate.leave('10.0.0.5')
+        gate.leave('10.0.0.6')
+        for i in range(5):          # 6 starts per minute and sender (1 already; a refused one does not count)
+            self.assertTrue(gate.enter('10.0.0.5', now=3 + i))
+            gate.leave('10.0.0.5')
+        self.assertFalse(gate.enter('10.0.0.5', now=10))
+        self.assertTrue(gate.enter('10.0.0.5', now=70))
+
+    def test_no_admin_over_radio(self):
+        for role in ('admin', 'Sysop', ' ADMIN '):
+            self.assertFalse(ip_servers.role_allowed(role), role)
+        for role in ('user', 'guest', 'operator', ''):
+            self.assertTrue(ip_servers.role_allowed(role), role)
 
 
 class ListenerTest(Base):
@@ -242,6 +277,13 @@ class RouterRuleTest(unittest.TestCase):
         svc.kernel.write.return_value = True
         svc.kernel.snapshot.return_value = dict(mtu=236)
         self.svc = svc
+        # a listening second listener on 10094 (the router opens only its port)
+        self.fake = FakeKernel()
+        ip_servers.set_provider(self.fake)
+        self.addCleanup(ip_servers.set_provider, None)
+        self.addCleanup(ip_servers._reset_for_tests)
+        srv = FakeServer()
+        ip_servers.SecondListener('pop3', srv.open, srv.close).start()
 
     def send(self, dst, iface, protocol=6, port=10094, offset=0):
         from core.routing.ip.ip_tables import NETROM
@@ -272,6 +314,13 @@ class RouterRuleTest(unittest.TestCase):
             self.assertEqual(self.svc.drops[-1][1], reason, kwargs)
         self.send(KERNEL_IP, None, protocol=1)
         self.assertEqual(self.svc.kernel.write.call_count, 1)
+
+    def test_switched_on_port_without_listener_shut(self):
+        """ SECURITY-454 MUSS 1: only the port of a listening PoPT listener """
+        ip_servers._reset_for_tests()
+        self.send(KERNEL_IP, None)
+        self.svc.kernel.write.assert_not_called()
+        self.assertEqual(self.svc.drops[-1][1], 'kernel_port_shut')
 
     def test_own_datagrams_untouched(self):
         from core.routing.ip.ip_router import LOCAL

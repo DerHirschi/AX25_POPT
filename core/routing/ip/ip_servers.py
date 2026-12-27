@@ -32,6 +32,12 @@ from cfg.logger_config import logger
 from core.routing.ip.ip_config import normalize_ip_cfg, server_name_ok
 
 OFF, WAITING, LISTENING, ERROR = 'off', 'waiting', 'listening', 'error'
+VIA = 'netrom_ip'           # detail of every security report from a second listener (SECURITY-454 MUSS 2)
+# SECURITY-454 SOLL: a sender over radio is unproven - tight defaults for a second listener
+RADIO_MAX_CONN = 2          # connections at once per listener (a shared channel)
+RADIO_MAX_PER_IP = 1        # connections at once per sender
+RADIO_CONNECTS_PER_MIN = 6  # new connections per sender and minute
+NO_RADIO_ROLES = ('admin', 'sysop')     # never a login with these rights over radio
 RETRY_S = 10.0
 WAIT_REASONS = ('kernel_off', 'no_kernel_ip', 'no_device')
 REASONS = ('switch_off', 'unknown_server', 'no_port', 'kernel_off', 'no_kernel_ip', 'not_linux', 'no_device',
@@ -125,15 +131,69 @@ def peer_allowed(ip) -> bool:
     return is_netrom_ip_peer(ip)
 
 
-def refuse(service: str, ip, name: str):
-    """ a refused sender: the security line of the server (never raises) """
+def report(service: str, ip, kind: str, **detail):
+    """ every security report of a second listener goes through here: it carries via='netrom_ip', so the
+    security system can leave out its protect list and private-net exceptions for a sender over radio
+    (SECURITY-454 MUSS 2). Never raises. """
     try:
         from core.security import get_security
         sec = get_security()
         if sec is not None:
-            sec.report(service, ip, 'not_whitelisted', detail='netrom_ip', server=str(name))
-    except Exception as ex:     # noqa: BLE001  the report is extra; the connection is closed anyway
-        log_throttled(logger, logging.WARNING, ('ip_servers_refuse', service), f'IP servers: report failed: {ex!r}')
+            sec.report(service, ip, kind, via=VIA, **detail)
+    except Exception as ex:     # noqa: BLE001  the report is extra; the server decides on its own
+        log_throttled(logger, logging.WARNING, ('ip_servers_report', service), f'IP servers: report failed: {ex!r}')
+
+
+def refuse(service: str, ip, name: str):
+    """ a refused sender: the security line of the server (never raises) """
+    report(service, ip, 'not_whitelisted', detail=VIA, server=str(name))
+
+
+def role_allowed(role) -> bool:
+    """ a login over the NET/ROM IP: never with admin or sysop rights (SECURITY-454, N184/N186) """
+    return str(role or '').strip().lower() not in NO_RADIO_ROLES
+
+
+class ConnGate:
+    """ the default limits of a second listener: at most max_conn at once, max_per_ip per sender, per_min new
+    connections per sender and minute. enter(ip) -> True (then leave(ip) when it ends) or False (refuse). """
+
+    def __init__(self, max_conn=RADIO_MAX_CONN, max_per_ip=RADIO_MAX_PER_IP, per_min=RADIO_CONNECTS_PER_MIN):
+        self.max_conn, self.max_per_ip, self.per_min = int(max_conn), int(max_per_ip), int(per_min)
+        self._lock = threading.Lock()
+        self._open = {}         # ip -> count
+        self._starts = {}       # ip -> [monotonic]
+
+    def enter(self, ip, now: float = None) -> bool:
+        now = time.monotonic() if now is None else now
+        ip = str(ip)
+        with self._lock:
+            starts = [t for t in self._starts.get(ip, []) if now - t < 60.0]
+            self._starts[ip] = starts
+            if sum(self._open.values()) >= self.max_conn or self._open.get(ip, 0) >= self.max_per_ip \
+                    or len(starts) >= self.per_min:
+                return False
+            starts.append(now)
+            self._open[ip] = self._open.get(ip, 0) + 1
+            for old in [k for k, v in self._starts.items() if not v and not self._open.get(k)]:
+                del self._starts[old]
+            return True
+
+    def leave(self, ip):
+        ip = str(ip)
+        with self._lock:
+            count = self._open.get(ip, 0) - 1
+            if count > 0:
+                self._open[ip] = count
+            else:
+                self._open.pop(ip, None)
+
+
+def listening_ports() -> frozenset:
+    """ the ports a second listener listens on right now (the router opens only these, SECURITY-454 MUSS 1) """
+    with _lock:
+        items = list(_listeners.values())
+    return frozenset(li.bound[1] for li in items if li.state == LISTENING and li.bound)
 
 
 class SecondListener:
