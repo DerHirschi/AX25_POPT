@@ -540,5 +540,44 @@ class Rights(unittest.TestCase):
                 self.assertTrue(r.needs_login)
 
 
+@unittest.skipUnless(module_there(), 'prp.prp_gpio not built yet (PRIO 106)')
+class Client(unittest.TestCase):
+    """ section 7 / 14: GpioClient(hub, own, peer, port_id, vias), show_name (T4) """
+
+    def test_names_cleaned_and_cut(self):
+        """ T4: ESC, CR, U+202E visibly replaced and cut to 12; plain names and umlauts unchanged """
+        from prp.prp_gpio.client import show_name
+        for raw in ('A\x1b[2JB', 'Licht\rAUS', '\u202eLicht', 'X' * 20):
+            with self.subTest(raw=raw):
+                shown = show_name(raw)
+                self.assertLessEqual(len(shown), 12)
+                self.assertFalse(any(ord(c) < 32 or c == '\x7f' or c == '\u202e' for c in shown), repr(shown))
+        for plain in ('Licht', 'Lüfter', 'Tür-Öffner'):
+            with self.subTest(plain=plain):
+                self.assertEqual(show_name(plain), plain[:12])
+
+    def test_more_than_two_vias_nothing_sent(self):
+        from prp.prp_gpio import client as cl
+        hub = mock.MagicMock()
+        hub.busy.return_value = False
+        c = cl.GpioClient(hub, OPER, PI, 0, vias=('MD4DG1', 'MD4DG2', 'MD4DG3'))
+        for act in (c.refresh, lambda: c.set_pin(17, 1, 60), lambda: c.pulse(17, 500)):
+            try:
+                act()
+            except Exception:       # noqa: a refusal by exception is fine, sending is not
+                pass
+        hub.request.assert_not_called()
+        self.assertEqual(c.rows().get('error'), cl.E_PATH)
+        self.assertEqual(cl.E_PATH, 'path_too_long')
+
+    def test_two_vias_sent(self):
+        from prp.prp_gpio import client as cl
+        hub = mock.MagicMock()
+        hub.busy.return_value = False
+        c = cl.GpioClient(hub, OPER, PI, 0, vias=('MD4DG1', 'MD4DG2'))
+        c.refresh()
+        self.assertTrue(hub.request.called, 'counter-check: 2 vias go out')
+
+
 if __name__ == '__main__':
     unittest.main()
