@@ -520,4 +520,5 @@ INVENTORY = {
     'wizard.build_args': 'Q:admin:admin',
     'wizard.converse_l4': 'Q:admin:admin',
     'wizard.port_cfgs': 'Q:admin:admin',
+    'wizard.setup_check': 'Q:admin:admin',
 }
