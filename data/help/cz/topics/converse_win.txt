@@ -1,6 +1,6 @@
 # PoPT CLI help (converse_win, cz) - lines <= 79, see data/help/README.txt
 @short Okno converse: host-linky, kanály, uživatelé a práva v programu
-@see CONV, CSTAT
+@see CONV, CSTAT, CONVERSE_SET
 Okno converse (Síť › Converse) ukazuje vlevo strom: plán sítě, host-linky,
 kanály, cíle, uživatele, práva, ochranu, statistiku, záznam. Tlačítka se
 zámkem potřebují práva sysopa, červená něco odpojují. Co jde na jiné

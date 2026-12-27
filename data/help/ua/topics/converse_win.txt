@@ -1,6 +1,6 @@
 # PoPT CLI help (converse_win, ua) - lines <= 79, see data/help/README.txt
 @short Вікно converse: хост-лінки, канали, користувачі та права в програмі
-@see CONV, CSTAT
+@see CONV, CSTAT, CONVERSE_SET
 Вікно converse (Мережа › Converse) показує ліворуч дерево: план мережі,
 хост-лінки, канали, цілі, користувачі, права, захист, статистика,
 трасування. Кнопки із замком потребують прав сисопа, червоні щось

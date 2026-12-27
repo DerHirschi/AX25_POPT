@@ -1,0 +1,26 @@
+# PoPT CLI help (converse_set, en) - lines <= 79, see data/help/README.txt
+@short Settings › Converse: host links, TCP server and limits
+@see CONVERSE_WIN, CONV, CSTAT
+The page has three tabs; "Save" takes all three over.
+The line "State" below the tabs shows what the converse is doing right now.
+Converse on this node:
+  Flood limit per user: at most so many lines in so many seconds;
+  0 lines = off.
+  "Enable host links" (off by default). Off: no partner is called or
+  accepted, the entries stay.
+  TCP server (off by default): accepts host links over TCP, only from
+  partners in the list. 127.0.0.1 = this computer only, 0.0.0.0 = all
+  networks.
+  Host name: empty = node call without SSID, 4 to 9 characters a-z 0-9 . -
+  Converse station: an own station of type CONV; host links call under
+  its call. NODES alias: the alias in the NET/ROM broadcast.
+Partner: call, port, kind (call over AX.25, NET/ROM or TCP, or accept
+  only), digis (at most 7, AX.25 only), TCP address[:port] (default 3600)
+  with a fallback to AX.25 or NET/ROM.
+  "may go on air" (TCP only, off by default): otherwise the lines of this
+  partner go neither to radio links nor to users on radio ports.
+  "Apply" puts the entry into the list. "Take name over" takes the
+  converse name a refused partner announced.
+Limits: protection limits of the host links (defaults as in TNN), for all
+  partners, at once after "Save". Change them only when a big network
+  hits a limit (counters in the converse window). "Defaults" resets them.

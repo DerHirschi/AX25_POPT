@@ -1,0 +1,30 @@
+# PoPT CLI help (converse_set, fr) - lines <= 79, see data/help/README.txt
+@short Paramètres › Converse : liens hôtes, serveur TCP et limites
+@see CONVERSE_WIN, CONV, CSTAT
+La page a trois onglets ; « Enregistrer » prend les trois en compte.
+La ligne « État » sous les onglets montre ce que fait le converse.
+Converse sur ce nœud :
+  Anti-flood par utilisateur : au plus tant de lignes en tant de
+  secondes ; 0 ligne = désactivé.
+  « Activer les liens hôtes » (désactivé par défaut). Désactivé : aucun
+  partenaire n'est appelé ni accepté, les entrées restent.
+  Serveur TCP (désactivé par défaut) : accepte des liens hôtes par TCP,
+  seulement des partenaires de la liste. 127.0.0.1 = seulement cet
+  ordinateur, 0.0.0.0 = tous les réseaux.
+  Nom d'hôte : vide = indicatif du nœud sans SSID, 4 à 9 caractères
+  a-z 0-9 . -
+  Station converse : une station propre de type CONV ; les liens hôtes
+  appellent sous son indicatif. Alias NODES : l'alias dans la diffusion
+  NET/ROM.
+Partenaire : indicatif, port, type (appeler par AX.25, NET/ROM ou TCP, ou
+  accepter seulement), digis (7 au plus, AX.25 seulement), adresse
+  TCP[:port] (3600 par défaut) avec repli sur AX.25 ou NET/ROM.
+  « peut aller sur l'air » (TCP seulement, désactivé par défaut) :
+  sinon les lignes de ce partenaire ne vont ni aux liens radio ni aux
+  utilisateurs des ports radio.
+  « Appliquer » met l'entrée dans la liste. « Reprendre le nom » prend le
+  nom converse annoncé par un partenaire refusé.
+Limites : limites de protection des liens hôtes (valeurs comme TNN),
+  pour tous les partenaires, dès « Enregistrer ». À changer seulement
+  quand un grand réseau atteint une limite (compteurs dans la fenêtre
+  converse). « Valeurs par défaut » les remet.

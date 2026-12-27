@@ -1,6 +1,6 @@
 # PoPT CLI help (converse_win, fr) - lines <= 79, see data/help/README.txt
 @short Fenêtre converse : liens d'hôte, canaux, utilisateurs et droits
-@see CONV, CSTAT
+@see CONV, CSTAT, CONVERSE_SET
 La fenêtre converse (Réseau › Converse) montre à gauche un arbre : plan du
 réseau, liens d'hôte, canaux, destinations, utilisateurs, droits,
 protection, statistiques, trace. Les boutons à cadenas demandent les

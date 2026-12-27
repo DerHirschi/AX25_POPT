@@ -1,6 +1,6 @@
 # PoPT CLI-Hilfe (converse_win, de) - Zeilen <= 79, siehe data/help/README.txt
 @short Converse-Fenster: Host-Links, Kanäle, Nutzer und Rechte im Programm
-@see CONV, CSTAT
+@see CONV, CSTAT, CONVERSE_SET
 Das Converse-Fenster (Netz › Converse) zeigt links einen Baum: Netzplan,
 Host-Links, Kanäle, Ziele, Nutzer, Rechte, Schutz, Statistik, Mitschnitt.
 Knöpfe mit Schloss brauchen Sysop-Rechte, rote trennen etwas ab. Was an

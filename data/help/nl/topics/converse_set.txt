@@ -1,0 +1,28 @@
+# PoPT CLI help (converse_set, nl) - lines <= 79, see data/help/README.txt
+@short Instellingen › Converse: hostlinks, TCP-server en grenzen
+@see CONVERSE_WIN, CONV, CSTAT
+De pagina heeft drie tabbladen; "Opslaan" neemt alle drie over.
+De regel "Toestand" onder de tabbladen toont wat de converse nu doet.
+Converse op deze node:
+  Floodbeveiliging per gebruiker: hoogstens zoveel regels in zoveel
+  seconden; 0 regels = uit.
+  "Host-links inschakelen" (standaard uit). Uit: geen partner wordt
+  gebeld of aangenomen, de items blijven.
+  TCP-server (standaard uit): neemt hostlinks over TCP aan, alleen van
+  partners in de lijst. 127.0.0.1 = alleen deze computer, 0.0.0.0 = alle
+  netwerken.
+  Hostnaam: leeg = noderoepnaam zonder SSID, 4 tot 9 tekens a-z 0-9 . -
+  Converse-station: een eigen station van type CONV; hostlinks bellen
+  onder zijn roepnaam. NODES-alias: de alias in de NET/ROM-uitzending.
+Partner: roepnaam, poort, soort (bellen via AX.25, NET/ROM of TCP, of
+  alleen aannemen), digi's (hoogstens 7, alleen AX.25), TCP-adres[:poort]
+  (standaard 3600) met terugval op AX.25 of NET/ROM.
+  "mag de lucht in" (alleen TCP, standaard uit): anders gaan de regels
+  van deze partner niet naar radiolinks en niet naar gebruikers op
+  radiopoorten.
+  "Overnemen" zet het item in de lijst. "Naam overnemen" neemt de
+  conversenaam die een geweigerde partner meldde.
+Grenzen: beschermingsgrenzen van de hostlinks (standaard zoals TNN), voor
+  alle partners, meteen na "Opslaan". Alleen wijzigen als een groot net
+  tegen een grens loopt (tellers in het conversevenster).
+  "Standaardwaarden" zet ze terug.
