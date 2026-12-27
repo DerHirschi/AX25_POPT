@@ -38,6 +38,10 @@ ohne Ende-Eintrag (0x40 = neueste Datei); Anforderungen beantwortet TNN nicht. O
 und der Aufbau von Verzeichnis-Anforderungen. Stufe 1 setzt beide Dateien des Mitschnitts unverändert zusammen.
 Ein zweiter Lauf (27.12.2026, Abschnitt 9.1) hat die Stufen 1–3 gegen TNN bestätigt. Seit R71 sendet PoPT alle
 PACSAT-Rahmen wie TNN als AX.25-Kommando, aber ohne Poll-Bit [PB-29].
+Neu in R72 (PRIO 110, 3.6 Punkt 14): Ein Nutzer mit dem Recht `pacsat_tx` stellt mit `FS PACSAT <datei>` eine
+gelistete Datei in die Rundsendung. Das Recht gibt es nur je Rufzeichen, nie über `all`; nötig sind der SYS-Login
+und ein bewiesenes Rufzeichen. Es gelten eigene Grenzen, ein Buch hält fest, wer was eingestellt hat, und eine
+Meldung geht an den Sysop. Das PFH-Feld source trägt das Basisrufzeichen des Nutzers.
 
 ## 1. Purpose
 
@@ -426,6 +430,23 @@ and never CC = 1 (stop).
     hour to the security system with the existing kind `flood` (detail `pacsat_req`); no new event kind.
 13. **Own call:** the server sends under the port's station call (as TNN under the node call); frames heard with our
     own call as source are ignored by the receiver (section 5).
+14. **Files of users (R72 PRIO 110, `pb_user.py`):** a connected user with the right `pacsat_tx` puts a listed file
+    of the file area (current folder, own `PRIVAT/`, or a complete upload of the own quarantine) into the out folder
+    with `FS PACSAT <file>` (`doc/protokolle/file_transfer_popt.md` 2.2). Conditions, fail-closed: the right
+    (explicit_only: given per call in the user DB only, never by a level or `all`), SYS login, the call proven
+    (`cli_cmd_share.proven_call`: not `call_unproven`, no remote lock, no login brake), the server on with a port.
+    No path is ever taken: the file is compared with a listing and opened without links (`ShareOpener`); the bytes go
+    in through `pb_tx.out_add_data`. The name on the air is cleaned (printable ASCII, no `/` `\` or control
+    characters, at most 64 characters; replaced, not refused). Limits: `pb_tx_user_max_kb` (and
+    `pb_tx_max_size_kb`), `pb_tx_user_per_day` per base call (withdrawing gives nothing back), `pb_tx_user_max_files`
+    (at most `pb_tx_max_files` − 1) and `pb_tx_user_total_kb` for all user files together. The book
+    `data/ft_pacsat/out_owner.json` says who put which file in; a file without an entry is the sysop's. A broken book
+    refuses every put (WARNING) and is never reset. The PFH of a user's file carries the user's base call (from the
+    proof, never an input) as **source (0x10)**; PoPT sets every other item. Every put and withdraw writes one log line;
+    a put sends the notice `pacsat_user` (text without foreign data). The user lists and withdraws the own files
+    (`PACSAT LIST`, `PACSAT DEL`), the file sysop any user file; `pacsat.state` shows `owner` per out file, and
+    `pacsat.out_remove` drops the entry too. The station is liable for the content: granting `pacsat_tx` allows sending
+    without a check before.
 
 ## 4. States
 

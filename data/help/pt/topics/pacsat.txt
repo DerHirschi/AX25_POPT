@@ -35,3 +35,6 @@ parte), explicar PACSAT no monitor.
 Só no ficheiro de configuração: com que frequência o servidor próprio repete o
 cabeçalho e o intervalo mínimo antes de uma parte pedida voltar a sair. Ambos
 são afinação do protocolo.
+Utilizadores com o direito pacsat_tx (só por indicativo, nunca por "all")
+colocam ficheiros da área com FS PACSAT <ficheiro>; limites na caixa
+"Servidor próprio". A estação responde pelo conteúdo no ar.

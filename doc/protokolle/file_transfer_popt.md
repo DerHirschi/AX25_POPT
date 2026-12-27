@@ -101,6 +101,8 @@ command   = cmd-name [SP argument]
 | `RELEASE`, `REL` | `<call> <file> TO <target>` | file sysop only, `share_private_enabled`; moves the upload into the private folder of `<target>` (base call) (PRIO 109) |
 | `CD`, `DIR`, `GET`, `INFO` | `PRIVAT` / `PRIVAT/<file>` | the own private folder; only for a proven call (3.1 private files) |
 | `UDEL` | `PRIVAT/<file>` / `PRIVAT <call> <file>` | delete an own private file / (file sysop) a private file of `<call>` |
+| `PACSAT` | `<file>` / `PRIVAT/<file>` / `UPL/<file>` | R72 PRIO 110: put a listed file into the PACSAT broadcast; right `pacsat_tx` (explicit_only), SYS login, proven call, `pb_tx_enabled` with a port; see `PACSAT_BROADCAST.md` 3.6 point 14 |
+| `PACSAT` | `[LIST]` / `DEL <name>` | own broadcasts / withdraw one (file sysop: any user broadcast) |
 | `HELP`, `H`, `?` | | help |
 | `QUIT`, `EXIT`, `Q` | | leave the mode |
 | `//<cmd>` | | normal CLI command |

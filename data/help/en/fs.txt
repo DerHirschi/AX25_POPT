@@ -34,3 +34,14 @@ Sysop: RELEASE <call> <file> TO <target call> puts an upload into the
 PRIVAT folder of the target (data/ft_share_private/<CALL>/). Note: if an
 SSID (e.g. MD1ABC-7) has its own SYS password of another person in the
 user DB, that person sees the private files of MD1ABC.
+PACSAT broadcast (only with the right pacsat_tx, after the SYS login):
+ PACSAT <file>          put a file of the folder into the broadcast
+ PACSAT PRIVAT/<file>   own private file
+ PACSAT UPL/<file>      own complete upload from the quarantine
+ PACSAT [LIST]          own broadcasts       PACSAT DEL <name>  withdraw
+The server sends the file with your call as its source. Limits: size,
+number per day, room for all users (sysop: tab PACSAT).
+Sysop: the right pacsat_tx is only given per call in the user DB, never by
+a level and never by "all" (not for admins either). The station is liable
+for content on the air: whoever grants pacsat_tx allows sending without a
+check before. Every broadcast is reported (notification, log).

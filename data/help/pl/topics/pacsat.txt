@@ -35,3 +35,6 @@ w monitorze.
 Tylko w pliku konfiguracji: jak często własny serwer powtarza nagłówek i
 najmniejszy odstęp, zanim żądany kawałek wyjdzie ponownie. Oba to precyzyjne
 strojenie protokołu.
+Użytkownicy z prawem pacsat_tx (tylko dla znaku, nigdy przez "all")
+dodają pliki z obszaru plików przez FS PACSAT <plik>; limity w ramce
+"Własny serwer". Za treść w eterze odpowiada stacja.

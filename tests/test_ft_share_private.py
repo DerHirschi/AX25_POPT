@@ -244,7 +244,19 @@ class TestProof(unittest.TestCase):
 
     def test_login_brake(self):
         from cli.cli_main import BaycomLoginServer
-        with mock.patch.object(BaycomLoginServer, '_braked', return_value=True):
+        with mock.patch.object(BaycomLoginServer, 'login_braked', return_value=True):
+            self.assertEqual(cs.private_call(self.cli(), SimpleNamespace(to_call_str='MD1ABC')), '')
+
+    def test_brake_helper_is_there(self):
+        """ SECURITY>FILETRANSFER-25 KANN 1: private_call asks the public BaycomLoginServer.login_braked; a rename
+            would close PRIVAT/ and FS PACSAT for everybody (fail closed) - this test shows the dependency """
+        from cli.cli_main import BaycomLoginServer
+        self.assertTrue(callable(getattr(BaycomLoginServer, 'login_braked', None)))
+        self.assertIs(BaycomLoginServer.login_braked('MD7NEW'), False)
+
+    def test_unknown_brake_fails_closed(self):
+        from cli.cli_main import BaycomLoginServer
+        with mock.patch.object(BaycomLoginServer, 'login_braked', return_value=None):
             self.assertEqual(cs.private_call(self.cli(), SimpleNamespace(to_call_str='MD1ABC')), '')
 
     def test_error_fails_closed(self):

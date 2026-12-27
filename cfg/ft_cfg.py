@@ -100,6 +100,11 @@ pb_tx_path          PACSAT server: digipeater path ('' = none; at most 2 calls)
 pb_tx_dir           PACSAT server: directory frames (PID 0xBD, as TNN) before each rotation of a file
 pb_tx_hours         PACSAT server: send window 'HH-HH' local time (over midnight allowed), '' = always; any other
                     text is kept and means never (fail-closed, hours_ok() tells it)
+pb_tx_user_max_kb   R72 PRIO 110 FS PACSAT (right pacsat_tx): largest file a user puts into the broadcast, KiB (also
+                    pb_tx_max_size_kb)
+pb_tx_user_per_day  FS PACSAT: puts per base call and day (withdrawing gives nothing back)
+pb_tx_user_max_files FS PACSAT: user files in the out folder together (at most pb_tx_max_files - 1: the sysop keeps one)
+pb_tx_user_total_kb FS PACSAT: bytes of all user files in the out folder together, KiB
 rx_dir              target directory; '' = CFG_ft_downloads (ft_downloads/ in the PoPT directory).
                     Machine-local: not exported, an import keeps it (cfg/schema LOCAL_FIELDS, cfg_transfer NOT_EXPORTED_SUBKEYS)
 
@@ -204,6 +209,11 @@ RANGES = {
     'pb_tx_airtime_pct': (1, 50),
     'pb_tx_hole_gap_s': (10, 3600),
     'pb_tx_req_per_call_h': (1, 120),
+    # R72 PRIO 110 FS PACSAT (pb_user.py)
+    'pb_tx_user_max_kb': (1, PB_MAX_SIZE_KB),
+    'pb_tx_user_per_day': (1, 100),
+    'pb_tx_user_max_files': (1, 63),
+    'pb_tx_user_total_kb': (1, 64 * 1024),
 }
 
 
@@ -278,6 +288,11 @@ def getNew_ft_cfg() -> dict:
         pb_tx_path='',
         pb_tx_dir=False,
         pb_tx_hours='',
+        # FS PACSAT (R72 PRIO 110): limits of the users with the right pacsat_tx (KOORDINATION>FILETRANSFER-64)
+        pb_tx_user_max_kb=256,
+        pb_tx_user_per_day=3,
+        pb_tx_user_max_files=4,
+        pb_tx_user_total_kb=1024,
     )
 
 
@@ -423,7 +438,8 @@ def normalize_ft_cfg(raw) -> dict:
         ret[key] = raw.get(key) if isinstance(raw.get(key), bool) else default[key]
     ret['pb_tx_ports'] = _int_list(raw.get('pb_tx_ports'), 0, PB_MAX_PORT, PB_MAX_PORTS)
     for key in ('pb_tx_max_size_kb', 'pb_tx_max_files', 'pb_tx_pfh_every', 'pb_tx_airtime_pct',
-                'pb_tx_hole_gap_s', 'pb_tx_req_per_call_h'):
+                'pb_tx_hole_gap_s', 'pb_tx_req_per_call_h', 'pb_tx_user_max_kb', 'pb_tx_user_per_day',
+                'pb_tx_user_max_files', 'pb_tx_user_total_kb'):
         ret[key] = _int(raw.get(key), default[key], *RANGES[key])
     ret['pb_tx_path'] = tx_path(raw.get('pb_tx_path'))
     ret['pb_tx_hours'] = tx_hours(raw.get('pb_tx_hours'))

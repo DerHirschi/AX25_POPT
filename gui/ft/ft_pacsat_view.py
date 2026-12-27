@@ -37,16 +37,20 @@ SERVER_FILES_SHOWN = 3
 LIMITS = (('pb_tx_hours', 'hours', ''), ('pb_tx_path', 'path', ''), ('pb_tx_airtime_pct', 'int', '%'),
           ('pb_tx_max_size_kb', 'int', 'KiB'), ('pb_tx_max_files', 'int', ''),
           ('pb_tx_req_per_call_h', 'int', ''), ('pb_tx_dir', 'bool', ''),
+          ('pb_tx_user_max_kb', 'int', 'KiB'), ('pb_tx_user_per_day', 'int', ''), ('pb_tx_user_max_files', 'int', ''),
+          ('pb_tx_user_total_kb', 'int', 'KiB'),
           ('pb_quiet_s', 'int', 's'),
           ('pb_req_max_per_hour', 'int', ''), ('pb_req_min_gap_s', 'int', 's'), ('pb_req_dest', 'dest', ''),
           ('pb_rx_allow_calls', 'calls', ''), ('pb_rx_deny_calls', 'calls', ''), ('pb_rx_max_size_kb', 'int', 'KiB'),
           ('pb_rx_deny_types', 'types', ''), ('pb_rx_max_active', 'int', ''), ('pb_store_budget_mb', 'int', 'MiB'),
           ('pb_part_keep_days', 'int', 'ft_unit_days'), ('pb_monitor', 'bool', ''))
-LIMIT_BOXES = ('ft_pb_lim_srv', 'ft_pb_lim_req', 'ft_pb_lim_rx')
+LIMIT_BOXES = ('ft_pb_lim_srv', 'ft_pb_lim_req', 'ft_pb_lim_rx', 'ft_pb_lim_user')
 
 
 def limit_box(key: str) -> int:
-    """ 0 own server, 1 requests and channel, 2 receive """
+    """ 0 own server, 1 requests and channel, 2 receive, 3 users of FS PACSAT (R72 PRIO 110) """
+    if key.startswith('pb_tx_user_'):
+        return 3
     if key.startswith('pb_tx_'):
         return 0
     if key.startswith(('pb_req_', 'pb_quiet')):
@@ -180,14 +184,16 @@ def server_rows(state: dict, get, now: float = None) -> dict:
 
 
 def own_rows(state: dict, get) -> dict:
-    """ the out folder: name, file id in the rotation (or 'waits' until the next scan), size, changed """
+    """ the out folder: name (with the call of a user who put it in), file id in the rotation (or 'waits' until the
+        next scan), size, changed; the key stays the plain name """
     ids = {str(f.get('name', '')): int(f.get('file_id', 0)) for f in (state or {}).get('rotation') or ()}
     rows = {}
     for f in (state or {}).get('out') or ():
         name = str(f.get('name', ''))
         stamp = float(f.get('time') or 0)
         fid = ids.get(name)
-        rows[name] = (name, f'0x{fid:04X}' if fid is not None else get('ft_pb_id_wait'), fmt_size(f.get('size'), get),
+        owner = str(f.get('owner') or '')       # R72 PRIO 110: a user's broadcast (FS PACSAT) shows its call
+        rows[name] = (f'{name} ({owner})' if owner else name, f'0x{fid:04X}' if fid is not None else get('ft_pb_id_wait'), fmt_size(f.get('size'), get),
                       time.strftime('%d.%m. %H:%M', time.localtime(stamp)) if stamp > 0 else '')
     return rows
 

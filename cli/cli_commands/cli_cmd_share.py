@@ -17,6 +17,9 @@ Commands (names as OpenBCM filesurf, PLAN_DATEI Anhang A6):
     RELEASE <call> <file> TO <target>  file sysop: move an upload into the private folder of the target call
     UDEL <file> / UDEL <call> <file>  delete an own upload / (file sysop) any upload
     UDEL PRIVAT/<file> / UDEL PRIVAT <call> <file>  delete an own private file / (file sysop) any private file
+    PACSAT <file> | PRIVAT/<file> | UPL/<file>   R72 PRIO 110: put a listed file into the PACSAT broadcast (right
+                       pacsat_tx, explicit_only; SYS login, proven call; pb_tx on; limits pb_user.py)
+    PACSAT [LIST] / PACSAT DEL <name>   own broadcasts / withdraw one (file sysop: any user broadcast)
     HELP / ?           this help
     QUIT / EXIT / Q    leave the mode;  //<cmd> runs a normal CLI command
 
@@ -62,24 +65,35 @@ PUT_CMDS = {
 }
 PROTO_TEXT = {PROTO_AUTOBIN: 'AutoBIN', PROTO_YAPP: 'YAPP', PROTO_DIDADIT: 'DIDADIT'}
 RIGHT_FILE_SYSOP = 'file_sysop'     # user right: release / delete uploads (with the SYS login)
+RIGHT_PACSAT_TX = 'pacsat_tx'       # R72 PRIO 110: FS PACSAT, explicit_only (only given to one call, never by 'all')
+UPLOAD_PREFIX = 'UPL'               # FS PACSAT UPL/<file>: a complete upload of the own quarantine
 LEAVE_CMDS = ('QUIT', 'EXIT', 'Q')
 NEW_LIMIT = 30
 _gets = {}          # base call -> [time of each GET] (all connections, rate limit)
 
 
 def private_call(cli_main, conn) -> str:
-    """
-    PRIO 109 (SECURITY>FILETRANSFER-23 SOLL 1/2): the base call whose private folder this connection may see, ''
-    if none. All of: ft_cfg share_enabled and share_private_enabled; the SYS login of this connection (BaycomAuth,
-    which itself ends with the remote lock and a changed password); the call proven by the common rule
-    (core.routing.local_link.call_unproven and the CLI's call_unproven both False: no alias or reconnect claim, no
-    Telnet guest); no remote lock; no SYS login brake on the call. The folder comes from that call only, never
-    from an input. Fail closed: an error gives ''.
-    """
+    """ PRIO 109: the base call whose private folder this connection may see, '' if none: ft_cfg share_enabled and
+        share_private_enabled, then proven_call. The folder comes from that call only, never from an input. """
     try:
         cfg = _load_cfg()
         if not cfg.get('share_enabled') or not cfg.get('share_private_enabled'):
             return ''
+    except Exception as ex:
+        logger.warning(f"FT-SHARE: private files refused, config not readable: {type(ex).__name__}")
+        return ''
+    return proven_call(cli_main, conn)
+
+
+def proven_call(cli_main, conn) -> str:
+    """
+    PRIO 109/110 (SECURITY>FILETRANSFER-23 SOLL 1/2, -24): the proven base call of this connection, '' if none. All
+    of: the SYS login of this connection (BaycomAuth, which itself ends with the remote lock and a changed
+    password); the call proven by the common rule (core.routing.local_link.call_unproven and the CLI's
+    call_unproven both False: no alias or reconnect claim, no Telnet guest); no remote lock; no SYS login brake on
+    the call. Fail closed: an error gives ''.
+    """
+    try:
         auth = getattr(cli_main, '_BaycomAuth_srv', None)
         if getattr(auth, 'is_auth', False) is not True:
             return ''
@@ -94,7 +108,7 @@ def private_call(cli_main, conn) -> str:
             return ''
         call = str(getattr(conn, 'to_call_str', '') or '')
         from cli.cli_main import BaycomLoginServer
-        if BaycomLoginServer._braked(call) is not False:     # the login brake of the call is on (or unknown)
+        if BaycomLoginServer.login_braked(call) is not False:     # the login brake of the call is on (or unknown)
             return ''
         return share_upload.call_dir_name(call)
     except Exception as ex:
@@ -239,6 +253,7 @@ class CliCmdShare(CliModulBase):
             ' INFO <file>   size and date  NEW [days]   new files\r'
             ' PUT [name]    upload (after SYS login)    UPL          own uploads\r'
             ' PRIVAT/       own private files (after SYS login, if offered)\r'
+            ' PACSAT <file> into the PACSAT broadcast (right pacsat_tx)  PACSAT [LIST] / DEL <name>\r'
             ' QUIT          leave          //<cmd>      CLI command\r')
 
     def __init__(self, cli_main, area=None):
@@ -359,6 +374,8 @@ class CliCmdShare(CliModulBase):
             return self._release(parts)
         if cmd == 'UDEL':
             return self._udel(parts)
+        if cmd == 'PACSAT':
+            return self._pacsat(parts)
         if cmd in ('HELP', 'H', '?'):
             return self._cliMain.help_page('FS') or self.HELP
         return f" # Unknown command {safe_text(cmd)[:12]!r}, HELP for help\r"
@@ -555,6 +572,81 @@ class CliCmdShare(CliModulBase):
             name = name or self._rest(parts)
         ok, _text = share_private.discard(call, name)
         return ' # Deleted\r' if ok else ' # No such file\r'
+
+    # ------------------------------------------------------- PACSAT (PRIO 110)
+    def _pacsat_call(self) -> str:
+        """ the proven base call with the right pacsat_tx (explicit_only, after the login), '' otherwise """
+        call = proven_call(self._cliMain, self._connection)
+        if not call:
+            return ''
+        check = getattr(getattr(self._cliMain, 'rights_manager', None), 'is_cli_right', None)
+        try:
+            return call if callable(check) and check(self._connection.to_call_str, RIGHT_PACSAT_TX, True) is True \
+                else ''
+        except Exception as ex:
+            logger.warning(f"FT-SHARE: rights check pacsat_tx failed: {type(ex).__name__}")
+            return ''
+
+    def _pacsat(self, parts) -> str:
+        """ PACSAT <file> | PRIVAT/<file> | UPL/<file>: into the broadcast; PACSAT [LIST]; PACSAT DEL <name> """
+        from ax25.ax25_ft.pacsat import pb_user
+        sub = parts[0].upper() if parts else 'LIST'
+        if sub == 'DEL' and len(parts) >= 2 and self._file_sysop():
+            ok, text = pb_user.withdraw(self._to_call_str, self._rest(parts[1:]), sysop=True)
+            return ' # Withdrawn\r' if ok else f" # {text}\r"
+        call = self._pacsat_call()
+        if not call:
+            return ' # PACSAT: only with the right pacsat_tx after the login (SYS)\r'
+        cfg = _load_cfg()
+        if not cfg.get('pb_tx_enabled') or not cfg.get('pb_tx_ports'):
+            return ' # PACSAT broadcast is not enabled\r'
+        if sub in ('LIST', 'L') and len(parts) <= 1:
+            mine = pb_user.files_of(call)
+            if not mine:
+                return ' # No broadcasts of yours\r'
+            lines = [' Your PACSAT broadcasts:']
+            for f in mine:
+                lines.append(f" {f['name'][:50]:<50} {_fmt_size(f['size']):>7}  {_fmt_date(f['time'])}")
+            return '\r'.join(lines) + '\r'
+        if sub == 'DEL':
+            if len(parts) < 2:
+                return ' # PACSAT DEL <name>\r'
+            ok, text = pb_user.withdraw(call, self._rest(parts[1:]))
+            return ' # Withdrawn\r' if ok else f" # {text}\r"
+        found = self._pacsat_source(call, self._rest(parts))
+        if found is None:
+            return ' # No such file\r'
+        area, rel, e, origin = found
+        limit = min(int(cfg.get('pb_tx_user_max_kb', 256)), int(cfg.get('pb_tx_max_size_kb', 2048))) * 1024
+        if e.size > limit:
+            return f" # File too large (limit {limit // 1024} KB)\r"
+        try:
+            with ShareOpener(area, rel, e).open() as fh:
+                data = fh.read(limit + 1)
+        except OSError as ex:
+            logger.warning(f"FT-SHARE: PACSAT source not readable: {type(ex).__name__}")
+            return ' # File cannot be read\r'
+        ok, text = pb_user.put(call, e.name, data, cfg, origin)
+        if not ok:
+            return f" # {text}\r"
+        return f" # In the PACSAT broadcast as {text} (withdraw: PACSAT DEL {text})\r"
+
+    def _pacsat_source(self, call: str, name: str):
+        """ (area, rel, Entry, origin) of a listed file: the area (current folder), PRIVAT/<file> or UPL/<file> (a
+            complete upload of the own quarantine: listings never show partial files); None otherwise """
+        text = (name or '').strip().replace('\\', '/')
+        head, sep, rest = text.lstrip('/').partition('/')
+        if sep and head.upper() == UPLOAD_PREFIX:
+            qarea, e = share_upload._find(call, rest.strip())
+            if e is None:
+                return None
+            return qarea, (share_upload.call_dir_name(call),), e, 'UPL'
+        found = self._resolve(name)
+        if found is None:
+            return None
+        area, rel, e = found
+        where = f"/{PRIVATE_DIR}" if area is not self._area else rel_text(rel)
+        return area, rel, e, f"FS:{where}"
 
     # ----------------------------------------------------------- CLI state 30
     def share_state(self):

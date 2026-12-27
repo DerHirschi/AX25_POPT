@@ -148,7 +148,7 @@ class ViewTest(unittest.TestCase):
         form = view.limits_form(base)
         self.assertEqual((form['pb_rx_allow_calls'], form['pb_rx_deny_types'], form['pb_monitor'], form['pb_tx_dir']),
                          ('', '6, 7', False, False))
-        self.assertEqual({view.limit_box(k) for k, _kind, _unit in view.LIMITS}, {0, 1, 2})
+        self.assertEqual({view.limit_box(k) for k, _kind, _unit in view.LIMITS}, {0, 1, 2, 3})
         good = dict(form, pb_rx_allow_calls='md1abc-7, MD2XYZ md1abc', pb_rx_deny_calls='md3bad',
                     pb_rx_deny_types='6 7; 12', pb_store_budget_mb='200', pb_part_keep_days='7',
                     pb_rx_max_active='8', pb_rx_max_size_kb='512', pb_monitor=True, pb_tx_dir=True,

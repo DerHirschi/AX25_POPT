@@ -252,7 +252,7 @@ class PacsatTab:
     def _build_limits(self, page):
         """ the limits area in the place of the tables: own server, requests and channel, receive (R72) side by
         side; switches as check boxes; tooltips on the fields with a format; save button and message under the
-        middle box """
+        shortest column """
         g = self._get
         frame = ttk.Frame(page)
         tips = {'pb_tx_hours': 'ft_pb_tip_hours', 'pb_tx_path': 'ft_pb_tip_path', 'pb_req_dest': 'ft_pb_tip_dest',
@@ -261,11 +261,17 @@ class PacsatTab:
                 'pb_tx_req_per_call_h': 'ft_pb_tip_per_call', 'pb_store_budget_mb': 'ft_pb_tip_budget'}
         wide = {'path': 15, 'dest': 15, 'calls': 15, 'types': 8}
         boxes = []
-        for col, title in enumerate(view.LIMIT_BOXES):
+        # three columns, each a stack of its own: own server (save button under it), requests and channel with the
+        # users of FS PACSAT (R72 PRIO 110) under it, receive - no shared grid rows between the columns
+        cols = []
+        for col in range(3):
             frame.columnconfigure(col, weight=1, uniform='lim')
-            box = ttk.LabelFrame(frame, text=g(title), padding=(6, 4))
-            box.grid(row=0, column=col, rowspan=1 if col == 1 else 2, sticky='new' if col == 1 else 'nsew',
-                     padx=(0 if col == 0 else 3, 0 if col == 2 else 3))
+            stack = ttk.Frame(frame)
+            stack.grid(row=0, column=col, sticky='nsew', padx=(0 if col == 0 else 3, 0 if col == 2 else 3))
+            cols.append(stack)
+        for n, title in enumerate(view.LIMIT_BOXES):
+            box = ttk.LabelFrame(cols[(0, 1, 2, 1)[n]], text=g(title), padding=(6, 4))
+            box.pack(side=tk.TOP, fill=tk.X, pady=(6 if n == 3 else 0, 0))
             box.columnconfigure(0, weight=1)
             boxes.append(box)
         rows = [0] * len(boxes)
@@ -291,12 +297,14 @@ class PacsatTab:
             if key in tips:
                 Tooltip(label, g(tips[key]))
                 Tooltip(entry, g(tips[key]))
-        # save button and message under the short middle box, where the two others are still longer
-        side = ttk.Frame(frame)
-        side.grid(row=1, column=1, sticky='nw', padx=3, pady=(8, 0))
-        ttk.Button(side, text=g('ft_pb_btn_limits_save'), command=self._save_limits).pack(anchor='w')
-        self._lim_msg = ttk.Label(side, wraplength=WRAP * 2 // 3, justify=tk.LEFT)
-        self._lim_msg.pack(anchor='w', pady=(4, 0))
+        # save button and message under the shortest column (depends on the language and the theme)
+        frame.update_idletasks()
+        side = ttk.Frame(min(cols, key=lambda stack: stack.winfo_reqheight()))
+        side.pack(side=tk.TOP, anchor='w', pady=(8, 0))
+        ttk.Button(side, text=g('ft_pb_btn_limits_save'), command=self._save_limits).pack(side=tk.LEFT, anchor='nw')
+        # the message right of the button: no own line under it (R72 PRIO 110, four more fields)
+        self._lim_msg = ttk.Label(side, wraplength=WRAP // 2, justify=tk.LEFT)
+        self._lim_msg.pack(side=tk.LEFT, anchor='nw', padx=(6, 0))
         return frame
 
     def _ft_cfg(self) -> dict:

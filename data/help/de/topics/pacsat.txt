@@ -35,3 +35,6 @@ Monitor erklären.
 Nur in der Konfigurationsdatei: wie oft der eigene Server den Dateikopf
 wiederholt und der kleinste Abstand, bevor ein angefordertes Stück erneut
 gesendet wird. Beides ist Feinabstimmung des Protokolls.
+Nutzer mit dem Recht pacsat_tx (nur je Rufzeichen, nie über "all") stellen
+im Dateibereich mit FS PACSAT <datei> Dateien ein; Grenzen im Kasten "Eigener
+Server" (Nutzer: ...). Die Station haftet für den Inhalt auf Funk.

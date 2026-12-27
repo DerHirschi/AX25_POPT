@@ -35,3 +35,6 @@ nieuw stuk), PACSAT in de monitor uitleggen.
 Alleen in het configuratiebestand: hoe vaak de eigen server de bestandskop
 herhaalt en de kleinste afstand voordat een opgevraagd stuk opnieuw uitgaat.
 Beide zijn fijnafstelling van het protocol.
+Gebruikers met het recht pacsat_tx (alleen per roepnaam, nooit via "all")
+plaatsen bestanden uit het bestandsgebied met FS PACSAT <bestand>; grenzen in
+het kader "Eigen server". Het station is aansprakelijk voor de inhoud.

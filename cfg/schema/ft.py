@@ -44,6 +44,10 @@ _RANGES_FALLBACK = {
     'pb_tx_airtime_pct': (1, 50),
     'pb_tx_hole_gap_s': (10, 3600),
     'pb_tx_req_per_call_h': (1, 120),
+    'pb_tx_user_max_kb': (1, 16 * 1024 - 1),
+    'pb_tx_user_per_day': (1, 100),
+    'pb_tx_user_max_files': (1, 63),
+    'pb_tx_user_total_kb': (1, 64 * 1024),
 }
 # PACSAT list limits (getattr: an ft_cfg.py without PACSAT keys has no entries for them anyway)
 _PB_MAX_PORT = getattr(ft_cfg, 'PB_MAX_PORT', 9)
@@ -353,6 +357,24 @@ _ALL = [
       ('Höchstens so viele Anfragen eines Rufzeichens je Stunde werden bedient; mehr meldet das Sicherheitssystem.',
        'At most this many requests of one call per hour are served; more are reported to the security system.'),
       'int', range=_RANGES['pb_tx_req_per_call_h'], owner=_OWNER),
+    # R72 PRIO 110 FS PACSAT: users with the right pacsat_tx (explicit_only)
+    P('ft_cfg.pb_tx_user_max_kb', 'ft.pacsat', ('PACSAT: Nutzer, größte Datei', 'PACSAT: users, largest file'),
+      ('Größte Datei, die ein Nutzer mit dem Recht pacsat_tx per FS PACSAT einstellt (zusätzlich gilt die größte '
+       'Datei des Servers).',
+       'Largest file a user with the right pacsat_tx puts in with FS PACSAT (the largest file of the server '
+       'applies too).'),
+      'int', range=_RANGES['pb_tx_user_max_kb'], unit='KiB', owner=_OWNER),
+    P('ft_cfg.pb_tx_user_per_day', 'ft.pacsat', ('PACSAT: Nutzer, je Tag', 'PACSAT: users, per day'),
+      ('So viele Dateien stellt ein Rufzeichen (ohne SSID) je Tag ein; Zurückziehen gibt nichts zurück.',
+       'This many files one call (without SSID) puts in per day; withdrawing gives nothing back.'),
+      'int', range=_RANGES['pb_tx_user_per_day'], owner=_OWNER),
+    P('ft_cfg.pb_tx_user_max_files', 'ft.pacsat', ('PACSAT: Nutzer, Dateien', 'PACSAT: users, files'),
+      ('Dateien aller Nutzer im Sende-Ordner zusammen, höchstens die Dateien der Rotation weniger eins.',
+       'Files of all users in the out folder together, at most the files of the rotation minus one.'),
+      'int', range=_RANGES['pb_tx_user_max_files'], owner=_OWNER),
+    P('ft_cfg.pb_tx_user_total_kb', 'ft.pacsat', ('PACSAT: Nutzer, gesamt', 'PACSAT: users, total'),
+      ('Größe aller Nutzer-Dateien im Sende-Ordner zusammen.', 'Size of all user files in the out folder together.'),
+      'int', range=_RANGES['pb_tx_user_total_kb'], unit='KiB', owner=_OWNER),
     P('ft_cfg.pb_tx_path', 'ft.pacsat', ('PACSAT: Digi-Pfad', 'PACSAT: digipeater path'),
       ('Höchstens zwei Digipeater, mit Leerzeichen getrennt. Leer = ohne (schont die Digis).',
        'At most two digipeaters, separated by spaces. Empty = none (spares the digipeaters).'),

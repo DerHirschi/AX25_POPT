@@ -35,3 +35,6 @@ senza nuovo pezzo), spiega PACSAT nel monitor.
 Solo nel file di configurazione: ogni quanto il server proprio ripete
 l'intestazione e l'intervallo minimo prima che un pezzo richiesto riparta.
 Entrambi sono regolazione fine del protocollo.
+Gli utenti con il diritto pacsat_tx (solo per nominativo, mai con "all")
+mettono file dall'area file con FS PACSAT <file>; limiti nel riquadro
+"Server proprio". La stazione risponde del contenuto in onda.
