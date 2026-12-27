@@ -222,6 +222,27 @@ class TestSetRnrOverTheNet(unittest.TestCase):
         self.assertIs(self.conns[4].is_RNR, False)
         self.assertIs(self.conns[11].is_RNR, False)
 
+    def test_refusal_reaches_the_gui_translated(self):
+        """ KOORDINATION>CORE-148 5: the job_done of the refused chan.set_rnr (sent with core_call, no waiter)
+        shows in the monitor of the operator's GUI, in its language - not in the GUI of another client """
+        from gui.guiMain.ui_events_tk import TkUiCollector
+        with self.assertLogs('PoPT', 'WARNING'):
+            done = self.run_job(self.op, 4, True)
+        self.assertIn(C.WRITE_DENIED, done['error'])
+        for lang, want in ((0, 'Nur ein admin darf'), (1, 'Only an admin may')):
+            shown = []
+            gui = SimpleNamespace(ui_client=self.op, sysMsg_to_monitor=shown.append)
+            collector = TkUiCollector.__new__(TkUiCollector)
+            collector._gui, collector.job_waiters = gui, {}
+            with mock.patch('cfg.popt_config.POPT_CFG.get_guiCFG_language', return_value=lang):
+                TkUiCollector._ev_job_done(collector, dict(done))
+                other = SimpleNamespace(ui_client=self.admin, sysMsg_to_monitor=shown.append)
+                collector._gui = other                              # another client's GUI: nothing
+                TkUiCollector._ev_job_done(collector, dict(done))
+            self.assertEqual(len(shown), 1, shown)
+            self.assertTrue(shown[0].startswith(want), shown)
+            self.assertNotIn('only admin:', shown[0])
+
     def test_after_sysop_login_refused(self):
         self.conns[3].cli = SimpleNamespace(sysop_priv=True, _sys_login=None)
         with self.assertLogs('PoPT', 'WARNING'):
