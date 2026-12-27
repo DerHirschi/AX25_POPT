@@ -340,16 +340,18 @@ class ImplNames(unittest.TestCase):
     """ D.2/D.3 names the code must carry - checked once prp/prp_shell exists """
 
     def test_denied_names_cover_prp_shell(self):
-        from prp.prp_admin import prpAdminMod_files as f
+        from prp.prp_admin.prp_admin_modules import prpAdminMod_files as f
         denied = getattr(f, 'DENIED_NAMES')
         for name in ('prp_shell_keys.json', 'PRP_SHELL_KEYS.JSON', 'prp_shell'):
             self.assertTrue(any(fnmatch.fnmatch(name.lower(), str(d).lower()) for d in denied), name)
 
     def test_protected_prefix_and_core_only(self):
-        from prp.prp_admin import prpAdminMod_config as c   # noqa: F401  (module name per spec D.2)
+        from prp.prp_admin.prp_admin_modules import prpAdminMod_config as c   # noqa: F401  (module name per spec D.2)
         self.assertTrue(any('admin_shell' in str(p) for p in getattr(c, '_PROTECTED_PRP_PREFIX', ())))
         from core.ui_port import net_admin
-        self.assertTrue(any(n.startswith('prp.admin_shell') for n in net_admin.CORE_ONLY))
+        for name in ('prp.shell_set', 'prp.shell_key_new', 'prp.shell_key_set', 'prp.shell_key_remove',
+                     'prp.shell_brake_lift'):           # spec D.2: switched and set up only at the core's computer
+            self.assertIn(name, net_admin.CORE_ONLY, name)
 
 
 if __name__ == '__main__':
