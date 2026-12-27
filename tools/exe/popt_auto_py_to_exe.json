@@ -783,6 +783,10 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "cli.cli_commands.cli_cmd_gpio"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "cli.cli_commands.cli_cmd_guestbook"
     },
     {
@@ -1360,6 +1364,10 @@
     {
       "optionDest": "hiddenimports",
       "value": "prp"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "prp.prp_gpio.ui_port"
     },
     {
       "optionDest": "hiddenimports",
