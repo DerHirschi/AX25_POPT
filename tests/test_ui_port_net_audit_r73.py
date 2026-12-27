@@ -77,6 +77,17 @@ class TestWritten(Base):
             self.net('admin').call('t.write', name='relay', password='geheim')
         self.assertEqual(self.sec.lines[0][4]['args'], '{}')
 
+    def test_chan_send_no_line_here(self):
+        """ chan.send has its own summed line (net_chan.audit_send): never a line per QSO line, never the text """
+        COMMANDS.pop('chan.send', None)                 # the real entry (the table is a patched copy)
+        command('chan.send', role='operator', local_only=False, args={'ch_id': int, 'text': str})(
+            lambda core, **a: self.ran.append(a))
+        self.net('admin').call('chan.send', ch_id=1, text='geheimer QSO-Text')
+        self.run_jobs()
+        self.assertEqual(self.ran, [{'ch_id': 1, 'text': 'geheimer QSO-Text'}])
+        self.assertEqual(self.sec.lines, [])
+        self.assertIn('chan.send', commands.AUDIT_OWN_LINE)
+
     def test_query_writes_no_line(self):
         self.core.ui_tasker_thread = __import__('threading').current_thread()     # answered in this thread
         self.assertEqual(self.net('viewer').query('t.read'), {'ok': True})

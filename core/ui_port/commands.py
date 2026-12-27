@@ -352,6 +352,10 @@ def _audit_args(name, args):
 # AUDIT_REFUSED_EVERY_S (a refused command costs no rate: no flood of the audit store). An audit error never
 # stops or changes the command.
 AUDIT_ARGS_MAX = 300
+# commands with a security audit line of their own: no line per command here. chan.send: net_chan.audit_send
+# writes 'chan_send' (call, ip, channel, length) summed per minute - never the QSO text, no line per QSO line
+# (DEV-Core, PRIO 108)
+AUDIT_OWN_LINE = frozenset({'chan.send'})
 AUDIT_REFUSED_EVERY_S = 60.0
 _REFUSED_AUDIT = Throttle(AUDIT_REFUSED_EVERY_S)
 
@@ -367,6 +371,8 @@ def _security_audit(rec, role, name, args, refused: str = ''):
             detail = {'reason': _short(refused, 120)}
             action = 'net_command_refused'
         else:
+            if name in AUDIT_OWN_LINE:
+                return
             detail = {'args': _short(args, AUDIT_ARGS_MAX)}
             action = 'net_command'
         from core.security import get_security
