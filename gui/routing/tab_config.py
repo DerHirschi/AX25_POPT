@@ -34,6 +34,7 @@ from gui.routing import audit_model as am
 from gui.routing import param_tips as pt
 from gui.routing import share_model as sm
 from gui.routing import stab_model
+from gui.routing import ip_servers_model as ism
 
 # (key, string key); TNN PARMS number in the text
 WRAP_PARAM = 300           # px: long parameter names wrap (FR/ES/PT/UK with wider fonts, all-language fit test)
@@ -41,6 +42,10 @@ WRAP_POPT = 240            # px: the PoPT box sits beside the TNN box; PL/RU wit
                            # on vps (DejaVu Sans) after the L4 parameters joined it (R41 NR-F1, R42 fit check)
 WRAP_AUDIT = 240           # px: route audit threshold names wrap (two group columns beside each other)
 WRAP_LIMIT = 160           # px: IP > kernel and limits; 49 px too wide in RU/UK/ES with 10 % wider fonts (R40)
+WRAP_SERVERS = 300         # px: IP > servers over NET/ROM IP, the warning at least (wider with the section)
+TELNET_DENSE_FROM = 3      # PRIO 105 (d): from this many TELNET ports their own denser rows
+TELNET_PER_ROW = 4
+SERVERS_PER_ROW = 3        # PRIO 105: switch + port, three a row (one a row was 88-174 px too high at 1280x720)
 PARAMS = [
     ('min_quality', 'rt_par_min_quality'),
     ('l3_max_lt', 'rt_par_l3_max_lt'),
@@ -180,9 +185,9 @@ class ConfigTab(ttk.Frame):
         param_tip(pt.NODE['alias'], alias_label, alias_entry)
         trace_owned(self, self._alias, 'write', lambda *_a: self._mark())
         if not get_node_stations(self._mcfg):
-            ttk.Label(node, text=s('rt_hint_no_node_station')).grid(row=1, column=0, columnspan=5, sticky='w')
+            ttk.Label(node, text=s('rt_hint_no_node_station')).grid(row=1, column=0, columnspan=3, sticky='w')
         if self._cfg.get('migrated_from'):
-            ttk.Label(node, text=s('rt_hint_migrated')).grid(row=2, column=0, columnspan=5, sticky='w')
+            ttk.Label(node, text=s('rt_hint_migrated')).grid(row=2, column=0, columnspan=3, sticky='w')
 
         pane = ttk.PanedWindow(frame, orient=tk.VERTICAL)
         pane.pack(fill=tk.BOTH, expand=True, padx=4)
@@ -429,7 +434,7 @@ class ConfigTab(ttk.Frame):
         box = ttk.LabelFrame(frame, text=s('rt_cfg_bridge_title'), padding=6)
         box.pack(anchor='nw', padx=4, pady=4)
         ttk.Label(box, text=s('rt_hint_bridge'), wraplength=520, justify=tk.LEFT).grid(
-            row=0, column=0, columnspan=5, sticky='w', pady=(0, 6))
+            row=0, column=0, columnspan=3, sticky='w', pady=(0, 6))
         targets = [c for c in CLASSES if c != 'local']
         for col, dst in enumerate(targets):
             ttk.Label(box, text=f'→ {dst}').grid(row=1, column=col + 1, padx=6)
@@ -485,6 +490,7 @@ class ConfigTab(ttk.Frame):
         self._arp = SortableTree(arp, ARP_COLUMNS, height=3)
         self._arp.pack(fill=tk.BOTH, expand=True)
         heading_tips(self._arp, pt.ARP_COLUMN_KEYS)
+        self._build_ip_servers(left)       # PRIO 105: the wide column; three servers a row (low screens)
 
         kernel = ttk.LabelFrame(right, text=s('rt_ip_kernel'), padding=4)
         kernel.pack(fill=tk.X)
@@ -542,6 +548,7 @@ class ConfigTab(ttk.Frame):
                 param_tip(pt.IP_PORT[key], cb)
             self._port_vars[port_id] = (ip_var, arp_var)
 
+
         noip = ttk.LabelFrame(third, text=s('rt_ip_no_ip_links'), padding=4)
         noip.pack(fill=tk.BOTH, expand=True, pady=4)
         info_icon(noip, s('rt_hint_no_ip_links')).pack(anchor='w')       # user 22.12.: hint behind ⓘ
@@ -549,6 +556,70 @@ class ConfigTab(ttk.Frame):
         self._noip.pack(fill=tk.BOTH, expand=True)
         param_tip(pt.IP_NO_IP_LINKS, self._noip)
         self._noip.bind('<<ListboxSelect>>', lambda _e: self._mark())
+
+    def _build_ip_servers(self, parent):
+        """ PRIO 105 R71: servers also on the NET/ROM IP (host side of popt0) - a switch and a port each, the
+        allowed sender nets; plain text over radio (warning), popt0 set up by root (hint) """
+        s = self._getTabStr
+        box = ttk.LabelFrame(parent, text=s('rt_ip_servers'), padding=4)
+        box.pack(fill=tk.X, pady=(4, 0))
+        info_icon(box, s('rt_hint_ip_servers')).grid(row=0, column=SERVERS_PER_ROW * 2, sticky='ne')
+        box.columnconfigure(SERVERS_PER_ROW * 2, weight=1)
+        self._srv_vars = {}
+        port_cfgs = self._mcfg.get_port_CFGs()
+        names = ism.rows(port_cfgs, self._cfg.get('ip', {}).get('servers'))
+        telnet = [n for n, _l in names if n.startswith('telnet.')]
+        dense = len(telnet) >= TELNET_DENSE_FROM
+        general = [(n, lb) for n, lb in names if not (dense and n in telnet)]
+        rows_general = -(-len(general) // SERVERS_PER_ROW)
+        tel_frame = None
+        self._srv_tel = None
+        if dense:                   # KOORDINATION (d): the telnet ports in rows of their own, four a row, 'Tel <id>'
+            tel_frame = ttk.Frame(box)
+            tel_frame.grid(row=rows_general, column=0, columnspan=SERVERS_PER_ROW * 2, sticky='w')
+            self._srv_tel = tel_frame
+        for index, (name, label) in enumerate(general + ([(n, 'Tel ' + n.split('.')[1]) for n in telnet]
+                                                         if dense else [])):
+            parent_box, per = (box, SERVERS_PER_ROW) if index < len(general) else (tel_frame, TELNET_PER_ROW)
+            row, col = divmod(index if index < len(general) else index - len(general), per)
+            on, port = tk.BooleanVar(self), tk.StringVar(self)
+            check = ttk.Checkbutton(parent_box, text=label, variable=on, command=self._mark)
+            check.grid(row=row, column=col * 2, sticky='w')
+            spin = ttk.Spinbox(parent_box, from_=0, to=ism.PORT_MAX, textvariable=port, width=5)
+            spin.grid(row=row, column=col * 2 + 1, sticky='w', padx=(2, 6))
+            trace_owned(self, port, 'write', lambda *_a: self._mark())
+            port_name = ism.telnet_name(port_cfgs, name)
+            Tooltip(check, f"{port_name}: {s('rt_tip_ip_srv_on')}" if port_name else s('rt_tip_ip_srv_on'))
+            Tooltip(spin, s('rt_tip_ip_srv_port'))
+            self._srv_vars[name] = (on, port)
+        row = rows_general + 1 if dense else -(-len(names) // SERVERS_PER_ROW)
+        span = SERVERS_PER_ROW * 2
+        nets_row = ttk.Frame(box)
+        nets_row.grid(row=row, column=0, columnspan=span + 1, sticky='we', pady=(2, 0))
+        nets_label = ttk.Label(nets_row, text=s('rt_lbl_ip_allowed_nets'))
+        nets_label.pack(side=tk.LEFT)
+        self._srv_nets = tk.StringVar(self)
+        nets = ttk.Entry(nets_row, textvariable=self._srv_nets, width=16)
+        nets.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(4, 0))
+        trace_owned(self, self._srv_nets, 'write', lambda *_a: self._mark())
+        Tooltip(nets_label, s('rt_tip_ip_allowed_nets'))
+        Tooltip(nets, s('rt_tip_ip_allowed_nets'))
+        self._srv_warn = ttk.Label(box, text=s('rt_ip_servers_warn'), foreground=palette(self)['down'],
+                                   wraplength=WRAP_SERVERS, justify=tk.LEFT)
+        box.bind('<Configure>', lambda e: self._srv_warn.configure(wraplength=max(WRAP_SERVERS, e.width - 12)),
+                 add='+')
+        self._srv_warn.grid(row=row + 1, column=0, columnspan=span + 1, sticky='w', pady=(2, 0))
+
+    def _collect_ip_servers(self) -> tuple:
+        """ (servers, allowed_nets, [bad field labels]) of the section; bad: no draft value changed """
+        ip_cfg = self._cfg.get('ip', {}) or {}
+        form = {name: (on.get(), port.get()) for name, (on, port) in self._srv_vars.items()}
+        servers, bad_ports = ism.collect(ip_cfg.get('servers'), form)
+        nets, bad_nets = ism.parse_nets(self._srv_nets.get())
+        if not bad_nets and nets == list(ip_cfg.get('allowed_nets', []) or []):
+            nets = ip_cfg.get('allowed_nets', [])       # untouched: as stored
+        labels = dict(ism.rows(self._mcfg.get_port_CFGs(), ip_cfg.get('servers')))
+        return servers, nets, [labels.get(n, n) for n in bad_ports] + bad_nets
 
     def _build_auto(self, frame):
         """Autorouting (TNN PORT L4AUTO): mode per port, distance filter and limits."""
@@ -686,6 +757,10 @@ class ConfigTab(ttk.Frame):
             mode = ip_cfg['ports'].get(port_id, {})
             ip_var.set(mode.get('ip', True))
             arp_var.set(mode.get('arp', True))
+        for name, (on, port) in ism.form_of(ip_cfg.get('servers'), self._srv_vars).items():
+            self._srv_vars[name][0].set(on)
+            self._srv_vars[name][1].set(port)
+        self._srv_nets.set(ism.nets_text(ip_cfg.get('allowed_nets')))
         self._fill_links()
         self._fill_local()
         self._fill_ip_tables()
@@ -786,6 +861,9 @@ class ConfigTab(ttk.Frame):
                            for pid, (ip_var, arp_var) in self._port_vars.items()
                            if not (ip_var.get() and arp_var.get())}
         ip_cfg['no_ip_links'] = [self._noip.get(i) for i in self._noip.curselection()]
+        servers, nets, bad = self._collect_ip_servers()
+        if not bad:                     # a bad value: the stored ones stay in the draft (the check names it)
+            ip_cfg['servers'], ip_cfg['allowed_nets'] = servers, nets
         values = {key: var.get().strip() for key, var in self._auto_vals.items()}
         values['enabled'] = self._auto_enabled.get()
         values['unknown'] = self._auto_unknown.get()
@@ -901,8 +979,12 @@ class ConfigTab(ttk.Frame):
         if audit_bad:
             names = ', '.join(self._getTabStr(am.label_key(key)) for key in audit_bad)
             text.insert(tk.END, self._getTabStr('rt_audit_invalid').format(keys=names) + '\n', ERROR)
+        srv_bad = self._collect_ip_servers()[2] if getattr(self, '_srv_vars', None) is not None else []
+        if srv_bad:
+            text.insert(tk.END, self._getTabStr('rt_ip_servers_invalid').format(keys=', '.join(srv_bad)) + '\n',
+                        ERROR)
         text.configure(state=tk.DISABLED)
-        self._save_btn.state(['disabled'] if has_errors(problems) or audit_bad else ['!disabled'])
+        self._save_btn.state(['disabled'] if has_errors(problems) or audit_bad or srv_bad else ['!disabled'])
         return problems
 
     # ================================================================ links
@@ -1074,7 +1156,7 @@ class ConfigTab(ttk.Frame):
             return
         draft = self._collect()
         audit, audit_bad = self._collect_audit()
-        if audit_bad:
+        if audit_bad or self._collect_ip_servers()[2]:
             self._run_check()
             return
         audit_old = self._audit_base
