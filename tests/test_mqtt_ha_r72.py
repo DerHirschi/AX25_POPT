@@ -22,6 +22,7 @@ from tests.test_mqtt_service_r72 import Clock, FakeMqtt, FakeSecurity, Fresh
 CALL = 'MD1ABC-2'
 IPV4 = re.compile(r'(?<![\d.])\d{1,3}(?:\.\d{1,3}){3}(?![\d.])')
 IPV6 = re.compile(r'(?i)(?<![0-9a-z:])(?:[0-9a-f]{0,4}:){2,7}[0-9a-f]{0,4}(?![0-9a-z:])')
+SK = H.sensor_key('Temp Shack')          # the topic key of the sensor 'Temp Shack' (keyed hash)
 ALL_ON = {'status': True, 'ports': True, 'sensors': True, 'alarms': True}
 
 
@@ -78,10 +79,10 @@ class TestPayloads(unittest.TestCase):
             'homeassistant/sensor/popt_md1abc/ports_port0/config':
                 dict(base, name='Port 0 VHF', unique_id='popt_md1abc_ports_port0', icon='mdi:antenna',
                      state_topic='popt/md1abc/ports/port0'),
-            'homeassistant/sensor/popt_md1abc/sensors_temp_shack/config':
-                dict(base, name='Temp Shack', unique_id='popt_md1abc_sensors_temp_shack',
+            'homeassistant/sensor/popt_md1abc/sensors_{}/config'.format(SK):
+                dict(base, name='Temp Shack', unique_id='popt_md1abc_sensors_' + SK,
                      device_class='temperature', unit_of_measurement='°C', state_class='measurement',
-                     state_topic='popt/md1abc/sensors/temp_shack'),
+                     state_topic='popt/md1abc/sensors/' + SK),
             'homeassistant/binary_sensor/popt_md1abc/alarms_dx/config':
                 dict(base, name='Alarm dx', unique_id='popt_md1abc_alarms_dx',
                      state_topic='popt/md1abc/alarms/dx'),
@@ -101,9 +102,9 @@ class TestPayloads(unittest.TestCase):
         st = H.states(snap(), cfg())
         self.assertEqual((st['status/online'], st['status/uptime'], st['ports/port0'], st['ports/port1']),
                          ('ON', '3600', 'up', 'down'))
-        self.assertEqual((st['sensors/temp_shack'], st['alarms/dx'], st['alarms/pms'], st['alarms/conn']),
+        self.assertEqual((st['sensors/' + SK], st['alarms/dx'], st['alarms/pms'], st['alarms/conn']),
                          ('21.456', 'ON', 'OFF', 'OFF'))
-        self.assertNotIn('sensors/gone', st)              # no value: HA keeps 'unknown'
+        self.assertNotIn('sensors/' + H.sensor_key('Gone'), st)              # no value: HA keeps 'unknown'
 
     def test_groups_and_discovery_switch(self):
         off = cfg(entities=dict(ALL_ON, sensors=False, alarms=False))
@@ -116,6 +117,10 @@ class TestPayloads(unittest.TestCase):
         conf = payloads(H.configs(snap(), cfg(prefix='haus/funk', discovery_prefix='ha'), CALL, ''))
         topic = 'ha/sensor/popt_md1abc/ports_port1/config'
         self.assertEqual(conf[topic]['state_topic'], 'haus/funk/ports/port1')
+        # KANN 3 (SECURITY>WEB-59): a cfg that was not normalized still gives no wildcard or foreign level
+        for raw in ('home/#', '+', '/x', 'a//b', '', None):
+            raw_cfg = dict(cfg(), discovery_prefix=raw)
+            self.assertTrue(all(t.startswith('homeassistant/') for t in H.configs(snap(), raw_cfg, CALL, '')), raw)
 
 
 class TestNoAddressAnywhere(unittest.TestCase):
@@ -127,11 +132,43 @@ class TestNoAddressAnywhere(unittest.TestCase):
                           {'id': 5, 'name': '2001:db8:1::5', 'up': True}],
                    sensors=[{'name': 'Ping 198.51.100.7', 'kind': 'text', 'value': 'from 203.0.113.9'},
                             {'name': 'v6', 'kind': 'text', 'value': 'peer 2001:db8::1 ok'}])
-        texts = list(H.configs(bad, cfg(), CALL, '2.1.0.0 192.0.2.99').values()) + list(H.states(bad, cfg()).values())
+        conf = H.configs(bad, cfg(), CALL, '2.1.0.0 192.0.2.99')
+        st = H.states(bad, cfg())
+        texts = list(conf) + list(conf.values()) + list(st) + list(st.values())
         self.assertTrue(texts)
         for text in texts:
             self.assertIsNone(IPV4.search(text), text)
             self.assertIsNone(IPV6.search(text), text)
+
+    def test_sensor_names_never_in_topic_or_unique_id(self):
+        """ SECURITY>WEB-58 SOLL 1: IPv4, IPv6 and a host name in a sensor name - in no topic, no unique_id, also
+            not in the slug form (198_51_100_7) """
+        names = ('Ping 198.51.100.7', 'v6 2001:db8:1::5', 'AXIP db0abc.example.net', 'Temp Shack')
+        bad = snap(sensors=[{'name': n, 'kind': 'temperature', 'value': 1.0} for n in names])
+        conf = payloads(H.configs(bad, cfg(), CALL, ''))
+        keys = [t for t in conf] + [p['unique_id'] for p in conf.values()] + [p['state_topic'] for p in conf.values()]
+        keys += list(H.states(bad, cfg()))
+        joined = '\n'.join(keys)
+        # only parts that a hex hash cannot contain by chance (digits and a-f alone could)
+        for part in ('198_51', '51_100', '2001_db8', 'db8_1', 'example', 'net', 'ping', 'axip', 'temp', 'shack', 'v6'):
+            self.assertNotIn(part, joined.replace('popt_md1abc', '').replace('popt/md1abc', ''), part)
+        self.assertNotRegex(joined, r'\d{1,3}_\d{1,3}_\d{1,3}_\d{1,3}')
+        sensor_topics = [t for t in conf if '/sensors_' in t]
+        self.assertEqual(len(sensor_topics), 4)                            # four names, four entities
+        for topic in sensor_topics:
+            self.assertRegex(topic, r'/sensors_s[0-9a-f]{12}/config$')
+        names_out = sorted(p['name'] for t, p in conf.items() if '/sensors_' in t)
+        self.assertEqual(names_out, ['AXIP …', 'Ping …', 'Temp Shack', 'v6 …'])     # the name field, cleaned
+
+    def test_sensor_key_is_stable_and_keyed(self):
+        self.assertEqual(H.sensor_key('Temp Shack'), H.sensor_key('Temp Shack'))
+        self.assertNotEqual(H.sensor_key('Temp Shack'), H.sensor_key('Temp shack'))
+        self.assertRegex(H.sensor_key(''), r'^s[0-9a-f]{12}$')
+
+    def test_host_names_masked_versions_kept(self):
+        self.assertEqual(H.no_address('AXIP md1abc.example.net:10093'), 'AXIP …:10093')
+        self.assertEqual(H.no_address('Version 2.127.88'), 'Version 2.127.88')
+        self.assertEqual(H.no_address('Temp 21.5 C'), 'Temp 21.5 C')
 
     def test_counter_check_the_patterns_find_them(self):
         self.assertTrue(IPV4.search('x 192.0.2.5 y') and IPV6.search('x 2001:db8::1 y'))
@@ -170,11 +207,11 @@ class TestPublisher(unittest.TestCase):
         msgs = self.pub.tick()
         subs = {m[0]: m[1] for m in msgs}
         self.assertEqual(subs.get('popt/md1abc/ports/port0'), 'down')
-        self.assertNotIn('popt/md1abc/sensors/temp_shack', subs)
+        self.assertNotIn('popt/md1abc/sensors/' + SK, subs)
         self.assertIn(('homeassistant/sensor/popt_md1abc/ports_port1/config', '', 1, True), msgs)   # port gone
         self.clock.t += 61
         subs = {m[0]: m[1] for m in self.pub.tick()}
-        self.assertEqual(subs.get('popt/md1abc/sensors/temp_shack'), '22.0')
+        self.assertEqual(subs.get('popt/md1abc/sensors/' + SK), '22.0')
         self.clock.t += 3
         self.assertEqual(self.pub.tick(), [])                                # nothing changed
 
@@ -218,6 +255,10 @@ class TestPublisher(unittest.TestCase):
         self.assertTrue(all(m[1:] == ('', 1, True) for m in msgs))
 
 
+X_TOPIC = 'homeassistant/sensor/popt_md1abc/ports_port7/config'
+Y_TOPIC = 'ha/binary_sensor/popt_md1abc/alarms_dx/config'
+
+
 class TestSentStore(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
@@ -226,25 +267,43 @@ class TestSentStore(unittest.TestCase):
 
     def test_0600_per_broker_and_reload(self):
         store = SentStore(self.folder)
-        store.set_topics('host-a', {'ha/sensor/x/config'})
-        store.set_topics('host-b', {'ha/sensor/y/config'})
+        store.set_topics('host-a', {X_TOPIC})
+        store.set_topics('host-b', {Y_TOPIC})
         path = os.path.join(self.folder, FILE_NAME)
         if os.name == 'posix':
             self.assertEqual(stat.S_IMODE(os.stat(path).st_mode), 0o600)
         again = SentStore(self.folder)
-        self.assertEqual((again.topics('host-a'), again.topics('host-b')), ({'ha/sensor/x/config'},
-                                                                           {'ha/sensor/y/config'}))
+        self.assertEqual((again.topics('host-a'), again.topics('host-b')), ({X_TOPIC}, {Y_TOPIC}))
         again.set_topics('host-a', ())
         self.assertEqual(SentStore(self.folder).topics('host-a'), set())
 
     def test_broken_file_is_empty(self):
         os.makedirs(self.folder)
-        for text in ('{kaputt', '[1, 2]', '{"host-a": "nope", "host-b": [1, "ok/config"]}'):
+        for text in ('{kaputt', '[1, 2]', json.dumps({'host-a': 'nope', 'host-b': [1, X_TOPIC]})):
             with open(os.path.join(self.folder, FILE_NAME), 'w', encoding='utf-8') as f:
                 f.write(text)
-            store = SentStore(self.folder)
+            if text.startswith('{"'):
+                with self.assertLogs('mqtt_client.sent_store', 'WARNING'):
+                    store = SentStore(self.folder)
+            else:
+                store = SentStore(self.folder)
             self.assertEqual(store.topics('host-a'), set())
-        self.assertEqual(store.topics('host-b'), {'ok/config'})
+        self.assertEqual(store.topics('host-b'), {X_TOPIC})
+
+    def test_only_own_topics_kept(self):
+        """ SECURITY>WEB-59 KANN 4: a spoilt file clears no foreign retained topic, never a wildcard """
+        os.makedirs(self.folder)
+        foreign = ['homeassistant/#', 'home/+/config', 'zigbee2mqtt/bridge/config', 'homeassistant/sensor/other/x/config',
+                   'homeassistant/sensor/popt_md1abc/x\x00/config', 'homeassistant/light/popt_md1abc/x/config',
+                   '/homeassistant/sensor/popt_md1abc/x/config', 'a' * 300]
+        with open(os.path.join(self.folder, FILE_NAME), 'w', encoding='utf-8') as f:
+            json.dump({'host-a': foreign + [X_TOPIC]}, f)
+        with self.assertLogs('mqtt_client.sent_store', 'WARNING') as logs:
+            store = SentStore(self.folder)
+        self.assertEqual(store.topics('host-a'), {X_TOPIC})
+        self.assertIn('8 entries', logs.output[0])
+        store.set_topics('host-a', foreign + [Y_TOPIC])
+        self.assertEqual(store.topics('host-a'), {Y_TOPIC})
 
 
 class _Snaps:

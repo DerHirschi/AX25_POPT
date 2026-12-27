@@ -7,6 +7,7 @@ A broken or foreign file counts as empty; writing never raises (a full disk cost
 import json
 import logging
 import os
+import re
 
 from cfg.log_helpers import log_throttled
 
@@ -15,6 +16,14 @@ logger = logging.getLogger(__name__)
 FILE_NAME = 'discovery_sent.json'
 TOPICS_MAX = 2000
 TOPIC_MAX = 256
+# SECURITY>WEB-59 KANN 4: only own discovery topics <levels>/<component>/popt_<node>/<group>_<key>/config - a spoilt
+# file can neither clear foreign retained topics nor make the broker drop us with a wildcard publish
+OWN_TOPIC = re.compile(r'^[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+)*/(?:sensor|binary_sensor|notify|switch|text)/popt_[a-z0-9_]+'
+                       r'/[a-z0-9_]+/config$')
+
+
+def own_topic(topic) -> bool:
+    return isinstance(topic, str) and len(topic) <= TOPIC_MAX and OWN_TOPIC.match(topic) is not None
 
 
 class SentStore:
@@ -32,14 +41,23 @@ class SentStore:
             return {}
         if not isinstance(raw, dict):
             return {}
-        return {str(k)[:32]: sorted({t for t in v if isinstance(t, str) and len(t) <= TOPIC_MAX})[:TOPICS_MAX]
-                for k, v in raw.items() if isinstance(v, list)}
+        out, dropped = {}, 0
+        for k, v in raw.items():
+            if not isinstance(v, list):
+                dropped += 1
+                continue
+            good = sorted({t for t in v if own_topic(t)})[:TOPICS_MAX]
+            dropped += len(v) - len(good)
+            out[str(k)[:32]] = good
+        if dropped:
+            logger.warning('MQTT: %s: %d entries that are no own discovery topic dropped', FILE_NAME, dropped)
+        return out
 
     def topics(self, broker: str) -> set:
         return set(self._data.get(broker, ()))
 
     def set_topics(self, broker: str, topics):
-        topics = sorted(t for t in topics if isinstance(t, str) and len(t) <= TOPIC_MAX)[:TOPICS_MAX]
+        topics = sorted(t for t in topics if own_topic(t))[:TOPICS_MAX]
         if topics == self._data.get(broker, []):
             return
         if topics:

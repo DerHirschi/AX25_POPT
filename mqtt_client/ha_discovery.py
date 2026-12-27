@@ -10,13 +10,17 @@ PRIO 107 step 3 (DEV-Web/berichte/SKIZZE_MQTT_HA.md §3): Home Assistant MQTT di
 One device per PoPT (identifiers popt_<base call>). unique_id popt_<base>_<group>_<key> ([a-z0-9_]); config topic
 <discovery_prefix>/<component>/popt_<base>/<group>_<key>/config; state topic <prefix>/<group>/<key>; availability
 <prefix>/availability. Groups: status, ports, sensors, alarms; notify (step 4) only with mqtt_cfg.commands on;
-stations and gpio_* come with later steps, never here. No IPv4/IPv6 address leaves this module, not in a name, an attribute or a state (SOLL 2): names and
-text values are cleaned (no_address). Tk-free, standard library only.
+stations and gpio_* come with later steps, never here.
+SOLL 2 (SECURITY>WEB-58): no IPv4/IPv6 address and no host name leaves this module - names and text values are
+cleaned (no_address); topic keys and unique_id never come from a free name: ports by their number, sensors by
+a keyed hash of the name (sensor_key: 's' + 12 hex, mask_host of this installation), never in plain text.
+Tk-free, standard library only.
 """
 import json
 import re
 
-from cfg.mqtt_cfg import DEFAULT_DISCOVERY_PREFIX, base_call, effective_prefix
+from cfg.log_helpers import mask_host
+from cfg.mqtt_cfg import DEFAULT_DISCOVERY_PREFIX, base_call, clean_prefix, effective_prefix
 
 GROUPS = ('status', 'ports', 'sensors', 'alarms', 'notify')
 ALARMS = ('dx', 'conn', 'pms', 'aprs', 'sysop', 'fwd')      # automation/rules.ALARMS
@@ -26,6 +30,8 @@ KEY_MAX = 40
 
 _IPV4 = re.compile(r'(?<![\d.])\d{1,3}(?:\.\d{1,3}){3}(?![\d.])')
 _IPV6 = re.compile(r'(?i)(?<![0-9a-z:])(?:[0-9a-f]{0,4}:){2,7}[0-9a-f]{0,4}(?:%[0-9a-z]+)?(?![0-9a-z:])')
+# a host name: two or more labels and a top level of letters only (versions like 2.127.88 are no host)
+_HOST = re.compile(r'(?i)(?<![A-Za-z0-9._-])(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}(?![A-Za-z0-9_-])')
 _CTRL = re.compile(r'[\x00-\x1f\x7f​-‏‪-‮⁦-⁩]')
 _SLUG = re.compile(r'[^a-z0-9]+')
 ADDRESS_MARK = '…'
@@ -46,7 +52,7 @@ SENSOR_KINDS = {
 def no_address(text, max_len: int = NAME_MAX) -> str:
     """ text for a name or a text value: control/bidi characters and IPv4/IPv6 addresses replaced, length limited """
     text = _CTRL.sub('', str(text if text is not None else ''))
-    text = _IPV6.sub(ADDRESS_MARK, _IPV4.sub(ADDRESS_MARK, text))
+    text = _HOST.sub(ADDRESS_MARK, _IPV6.sub(ADDRESS_MARK, _IPV4.sub(ADDRESS_MARK, text)))
     text = ' '.join(text.split())
     return text if len(text) <= max_len else text[:max_len - 1] + '…'
 
@@ -57,6 +63,13 @@ def slug(text) -> str:
     return out or 'x'
 
 
+def sensor_key(name) -> str:
+    """ the topic key of a sensor: 's' + 12 hex of two keyed hashes (mask_host, installation key) of its name -
+        stable for one name, the same name gives the same entity, nothing of the name in plain text """
+    name = str(name if name is not None else '')
+    return 's' + mask_host('sensor1|' + name)[5:] + mask_host('sensor2|' + name)[5:]
+
+
 def node_id(call) -> str:
     return 'popt_' + slug(base_call(call) or 'popt')
 
@@ -65,6 +78,7 @@ class Entity:
     __slots__ = ('group', 'key', 'component', 'name', 'extra', 'state')
 
     def __init__(self, group, key, component, name, state, **extra):
+        """ key: a fixed word or a number, never a free name (SECURITY>WEB-58) """
         self.group, self.key, self.component = group, slug(key), component
         self.name, self.state, self.extra = no_address(name), state, extra
 
@@ -117,7 +131,7 @@ def _sensors(snap) -> list:
     for item in snap.get('sensors') or []:
         if not isinstance(item, dict):
             continue
-        key = slug(item.get('name'))
+        key = sensor_key(item.get('name'))
         if key in seen:
             continue
         seen.add(key)
@@ -169,7 +183,7 @@ def device(call, version) -> dict:
 
 
 def config_topic(cfg: dict, call, ent: Entity) -> str:
-    prefix = str((cfg or {}).get('discovery_prefix') or DEFAULT_DISCOVERY_PREFIX)
+    prefix = clean_prefix((cfg or {}).get('discovery_prefix')) or DEFAULT_DISCOVERY_PREFIX   # KANN 3: twice
     return '{}/{}/{}/{}_{}/config'.format(prefix, ent.component, node_id(call), ent.group, ent.key)
 
 
