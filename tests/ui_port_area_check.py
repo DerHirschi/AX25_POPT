@@ -24,6 +24,7 @@ from test_ui_port_s2_facade import fake_core, tasker_round
 
 NET_RELEASED = frozenset((     # names DEV-Security released for the network (S3)
     'onewire.available', 'onewire.sensors',         # SECURITY>CONFIG-36 (read only, operator, cached)
+    'converse.user_store', 'converse.user_store_set', 'converse.user_store_del',    # SECURITY>CORE-116 (admin)
 ))
 
 

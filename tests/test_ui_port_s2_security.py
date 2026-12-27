@@ -34,10 +34,12 @@ NET_COMMANDS = {'alarm.reset', 'chan.bell_ack', 'chan.set_rnr',
                 # PRIO 108: the QSO of an operator, below admin only its own channels (core/ui_port/net_chan.py)
                 # (not the four link setters and conn.comp_set: local only, KOORDINATION 27.12.)
                 'chan.send', 'chan.disconnect', 'chan.disconnect_all', 'chan.linkholder', 'chan.cli_remote',
-                'chan.connect'}     # PRIO 108 c: only the account's own call, with remote_system (net_chan)
+                'chan.connect',     # PRIO 108 c: only the account's own call, with remote_system (net_chan)
+                'converse.user_store_set', 'converse.user_store_del'}      # SECURITY>CORE-116: admin, audited
 NET_QUERIES = {'channels', 'ports', 'channel',
                'onewire.available', 'onewire.sensors',     # SECURITY>CONFIG-36: read only, operator
-               'qso', 'chan.mine'}                         # PRIO 108, as above (chan.mine: G1)
+               'qso', 'chan.mine',                         # PRIO 108, as above (chan.mine: G1)
+               'converse.user_store'}                      # SECURITY>CORE-116: admin
 
 
 class Base(unittest.TestCase):

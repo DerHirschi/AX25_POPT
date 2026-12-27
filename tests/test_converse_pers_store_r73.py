@@ -173,11 +173,12 @@ class TestSecurityReview(Base):
 
     def test_only_call_like_names_learned_from_the_net(self):
         store = ps.PersStore(clock=self.clock)
-        for name in ('fantasy', 'sysop', 'ab', 'md2abcdef', 'md-2'):
+        for name in ('fantasy', 'md2abcdef', 'md-2', 'ab cd', 'm\u00e4x', 'a.b'):
             store.learn(name, 'md2bbb', pers='flood')
         self.assertEqual(len(store), 0)
-        store.learn('MD2ABC', 'md2bbb', pers='ok')
-        self.assertEqual(store.net('md2abc', 'md2bbb'), ('', 'ok'))
+        for name in ('MD2ABC', 'frnod', '12'):          # CB calls without a digit and plain numbers are calls
+            store.learn(name, 'md2bbb', pers='ok')
+        self.assertEqual([store.net(n, 'md2bbb') for n in ('md2abc', 'frnod', '12')], [('', 'ok')] * 3)
 
     def test_zero_width_and_bidi_controls_removed(self):
         text = 'a\u200bb\u202ec\u2066d\u200fe'
@@ -276,7 +277,7 @@ class TestSysopFacade(Base):
         from core.ui_port.commands import CommandRefused, check
         for name in ('converse.user_store', 'converse.user_store_set', 'converse.user_store_del'):
             entry = self.QUERIES.get(name) or self.COMMANDS.get(name)
-            self.assertEqual((entry.role, entry.local_only), ('admin', True), name)      # SECURITY>CORE-116
+            self.assertEqual((entry.role, entry.local_only), ('admin', False), name)     # SECURITY>CORE-116
         check('net', 'admin', 'converse.user_store_del', {'name': 'md2abc'})       # the remote admin may (N172)
         with self.assertRaises(CommandRefused):
             check('net', 'operator', 'converse.user_store_del', {'name': 'md2abc'})
@@ -296,7 +297,7 @@ class TestSysopFacade(Base):
         self.assertIn('Nickname set up: Ali', u.out())
         ru = [r for r in self.far._remote.values() if r.name == 'md2abc']
         self.assertEqual((ru[0].nick, ru[0].pers), ('Ali', 'new text'))         # the net heard it as from him
-        self.assertEqual(self.cmd('converse.user_store_del', name='md2abc', host='')['ok'], True)
+        self.assertEqual(self.cmd('converse.user_store_del', name='md2abc', host='', all_net=False)['ok'], True)
         self.assertEqual((user.nick, user.pers), ('', ''))
         self.assertEqual(self.rows()['total'], 0)
         audits = self.sec.audit.call_args_list
@@ -316,17 +317,35 @@ class TestSysopFacade(Base):
         self.assertTrue(self.cmd('converse.user_store_set', name='md5xyz', host='md2bbb', nick=None,
                                  pers='changed')['ok'])
         self.assertEqual(self.rows(kind='net')['rows'][0]['pers'], 'changed')
-        self.assertTrue(self.cmd('converse.user_store_del', name='md5xyz', host='md2bbb')['ok'])
+        self.assertTrue(self.cmd('converse.user_store_del', name='md5xyz', host='md2bbb', all_net=False)['ok'])
         self.net.pump()
         self.assertEqual(self.net.wire, [])                                     # nothing into the net
         self.assertEqual(self.rows(kind='net')['total'], 0)
+
+    def test_delete_all_from_the_net_keeps_the_local_ones(self):
+        User(self.lc.engine, 'MD2ABC').say('/pers mine')
+        for call in ('MD5XYZ', 'MD6XYZ'):
+            far = User(self.far, call)
+            far.say('/pers far text')
+            self.net.pump()
+            self.far.logout(far)
+        rows = self.rows(kind='net')['rows']
+        self.assertEqual(({r['source'] for r in rows}, len(rows)), ({'net'}, 2))
+        self.assertEqual(self.rows()['rows'][0]['source'], 'local')
+        from core.ui_port.jobs import JobFailed
+        with self.assertRaises(JobFailed):
+            self.cmd('converse.user_store_del', name='md5xyz', host='', all_net=True)
+        self.assertEqual(self.cmd('converse.user_store_del', name='', host='', all_net=True),
+                         {'ok': True, 'text': '2 deleted'})
+        self.assertEqual((self.rows(kind='net')['total'], self.rows()['total']), (0, 1))
+        self.assertEqual(self.sec.audit.call_args.kwargs['count'], 2)
 
     def test_refusals_and_limits(self):
         from core.ui_port.jobs import JobFailed
         User(self.lc.engine, 'MD3DEF').say('/nick Ali')
         self.assertEqual(self.cmd('converse.user_store_set', name='md2abc', host='', nick='Ali', pers=None),
                          {'ok': False, 'text': 'nickname Ali is in use'})
-        self.assertEqual(self.cmd('converse.user_store_del', name='md9zzz', host=''),
+        self.assertEqual(self.cmd('converse.user_store_del', name='md9zzz', host='', all_net=False),
                          {'ok': False, 'text': 'no such entry'})
         with self.assertRaises(JobFailed):
             self.cmd('converse.user_store_set', name='md2abc', host='', nick=None, pers='x' * 257)
@@ -334,7 +353,7 @@ class TestSysopFacade(Base):
             with self.assertRaises(JobFailed, msg=bad):
                 self.cmd('converse.user_store_set', name=bad, host='', nick=None, pers='x')
         with self.assertRaises(JobFailed):
-            self.cmd('converse.user_store_del', name='md2abc', host='bad host')
+            self.cmd('converse.user_store_del', name='md2abc', host='bad host', all_net=False)
         with self.assertRaises(ValueError):
             self.rows(match='a b')
         with self.assertRaises(ValueError):

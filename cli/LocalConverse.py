@@ -1273,6 +1273,11 @@ class LocalConverse:
                          host=str(host or '')[:15], result='ok' if ok else 'refused')
         return ok, text
 
+    def user_store_clear_net(self, who: str = '') -> tuple:
+        count = self._engine.pers_store.clear_net()
+        self._role_audit('user_store_del', who, target='*', book='net', count=count, result='ok')
+        return True, f'{count} deleted'
+
     def kick_user(self, call: str, reason: str = '', who: str = '') -> tuple:
         """ Removes a local user from the converse. Its CLI ends the session on its next cron tick, as
         /quit does: a converse station disconnects, the converse at the node goes back to the prompt

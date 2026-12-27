@@ -18,7 +18,6 @@ Tk-free, standard library only (Python >= 3.8).
 import json
 import logging
 import os
-import re
 import threading
 import time
 
@@ -37,7 +36,6 @@ VERSION = 1
 
 _FORMAT = frozenset(chr(c) for c in list(range(0x200B, 0x2010)) + list(range(0x202A, 0x202F)) +
                     list(range(0x2066, 0x206A)))      # zero width and bidi controls (SECURITY>CORE-116 KANN 2)
-_CALL_RE = re.compile(r'^(?=[a-z0-9]*[0-9])(?=[a-z0-9]*[a-z])[a-z0-9]{3,6}\Z')
 
 
 def clean(text, limit: int) -> str:
@@ -48,9 +46,12 @@ def clean(text, limit: int) -> str:
 
 
 def looks_like_call(name: str) -> bool:
-    """ a call without SSID (letters and digits, 3..6): only such names are learned from the net (SECURITY>CORE-116
-        KANN 1 - a flood of invented names never fills the book with texts) """
-    return bool(_CALL_RE.match(str(name or '').lower()))
+    """ a valid AX.25 call without SSID, as the project's call check takes it (core.net_inventory.validate.
+        normalize_call: 1..6 letters/digits - CB calls without a digit and numbers like '12' too): only such names are
+        learned from the net (SECURITY>CORE-116 KANN 1, an invented name of a flood never fills the book) """
+    from core.net_inventory.validate import normalize_call
+    name = str(name or '')
+    return '-' not in name and bool(normalize_call(name))
 
 
 def _key(name: str, host: str = '') -> str:
@@ -113,11 +114,21 @@ class PersStore:
             items = sorted(((k, e) for k, e in book.items() if match in k), key=lambda ke: (-ke[1]['t'], ke[0]))
         out = []
         for key, ent in items[max(0, int(offset)):max(0, int(offset)) + max(0, int(limit))]:
-            row = {'name': key.partition('@')[0], 'nick': ent['nick'], 'pers': ent['pers'], 't': ent['t']}
+            row = {'name': key.partition('@')[0], 'nick': ent['nick'], 'pers': ent['pers'], 't': ent['t'],
+                   'source': 'local' if kind == 'local' else 'net'}
             if kind != 'local':
                 row['host'] = key.partition('@')[2]
             out.append(row)
         return out, len(items)
+
+    def clear_net(self) -> int:
+        """ every entry learned from the net removed; their number """
+        with self._lock:
+            count = len(self._net)
+            if count:
+                self._net.clear()
+                self._dirty = True
+            return count
 
     def delete(self, name: str, host: str = '') -> bool:
         """ one entry removed (host '' = the local one); False: there is none """

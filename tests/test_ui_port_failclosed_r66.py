@@ -33,12 +33,15 @@ NET_NAMES = frozenset((
     'qso',                                                  # query, operator
     'chan.mine',        # query, viewer: G1, the channels of the PRIO 108 rule (SECURITY>CORE-110)
     'chan.connect',     # command, operator: PRIO 108 c, below admin only the account's call with remote_system
+    # SECURITY>CORE-116 (R73): the stored converse nicks / personal texts, admin (N172), audited, no addresses
+    'converse.user_store', 'converse.user_store_set', 'converse.user_store_del',
 ))
 PRIO108 = ('chan.send', 'chan.disconnect', 'chan.disconnect_all', 'chan.linkholder', 'chan.cli_remote')
 NET_ROLES = {'alarm.reset': 'operator', 'chan.bell_ack': 'operator', 'chan.set_rnr': 'operator',
              'channels': 'viewer', 'ports': 'viewer', 'channel': 'viewer',
              'onewire.available': 'operator', 'onewire.sensors': 'operator', 'gui.own_password_set': 'viewer',
-             'qso': 'operator', 'chan.connect': 'operator', 'chan.mine': 'viewer', **{n: 'operator' for n in PRIO108}}
+             'qso': 'operator', 'chan.connect': 'operator', 'chan.mine': 'viewer', **{n: 'operator' for n in PRIO108},
+             'converse.user_store': 'admin', 'converse.user_store_set': 'admin', 'converse.user_store_del': 'admin'}
 
 
 def _load_registry():
