@@ -136,6 +136,29 @@ class SendWindow(_Srv):
                 self.run_for(120)
                 self.assertTrue(self.sent.frames, f'sends at {hour}:00 with window 22-06')
 
+    def test_broken_window_never_sends(self):
+        """ KOORDINATION R71 (18590a704): a broken pb_tx_hours means never, not always (fail-closed) """
+        for bad in ('25-30', 'abc', '22-', '7', '22-06-08', '-1-5'):
+            with self.subTest(hours=bad):
+                self.sent.frames.clear()
+                self.srv = self.new_server(dict(self.CFG, pb_tx_hours=bad))
+                self.run_for(120)
+                self.assertEqual(self.sent.frames, [])
+
+    def test_broken_window_through_the_stored_config(self):
+        """ the way of the setup: ft_cfg normalizes pb_tx_hours; a broken window (e.g. '22:00-06:00') must not
+        turn into '' (= always) on the way to the server """
+        from cfg.ft_cfg import normalize_ft_cfg
+        for bad in ('22:00-06:00', '25-30', 'nachts'):
+            with self.subTest(hours=bad):
+                kept = normalize_ft_cfg({'pb_tx_hours': bad}).get('pb_tx_hours')
+                self.assertNotEqual(str(kept or '').strip(), '', 'a broken window became always')
+                self.sent.frames.clear()
+                self.srv = self.new_server(dict(self.CFG, pb_tx_hours=kept))
+                self.run_for(120)
+                self.assertEqual(self.sent.frames, [])
+        self.assertEqual(normalize_ft_cfg({'pb_tx_hours': '22-06'}).get('pb_tx_hours'), '22-06')
+
     def test_max_files(self):
         for i in range(4):
             with open(os.path.join(self.out, 'f%d.bin' % i), 'wb') as fh:
@@ -158,6 +181,29 @@ class Flood(_Srv):
         self.assertEqual(c.get('req_flood', 0), 20 - 12)
         self.assertEqual(c.get('req_holes', 0), 12)
 
+    def test_flood_reported_once_per_call_and_hour(self):
+        """ 3.6.12 (contract server.reports, R71): one report per call and hour, detail pacsat_req """
+        self.run_for(60)
+        fid = self.file_ids()[0]
+        for i in range(30):
+            self.ask(fid, holes=[(100 * i, 10)])
+            self.run_for(2)
+        reps = list(self.srv.reports)
+        self.assertEqual(len(reps), 1, reps)
+        call, port, detail = reps[0]
+        self.assertEqual((str(call).upper(), str(port), detail), (LISTENER, '0', 'pacsat_req'))
+        for i in range(15):
+            self.ask(fid, holes=[(50 * i, 5)], src='MD6OTH')
+            self.run_for(2)
+        self.assertEqual(sorted(str(c).upper() for c, _p, _d in self.srv.reports), [LISTENER, 'MD6OTH'],
+                         'a second call is reported on its own')
+        self.run_for(3700)
+        for i in range(15):
+            self.ask(fid, holes=[(70 * i, 5)])
+            self.run_for(2)
+        self.assertEqual([str(c).upper() for c, _p, _d in self.srv.reports].count(LISTENER), 2,
+                         'again after the hour')
+
 
 class DirFrames(_Srv):
     def dir_frames(self):
@@ -167,12 +213,47 @@ class DirFrames(_Srv):
         self.run_for(300)
         self.assertEqual(self.dir_frames(), [])
 
-    def test_paclen_128_own_entry_too_big(self):
-        """ PoPT's own PFH (mandatory items, 0x26, 0x8050 SHA-256) is longer than PACLEN - 19 = 109 bytes: at
-        PACLEN 128 no directory frame is ever sent (spec-conform, counted) - kept as a ratchet of the observation """
-        self.srv = self.new_server(dict(self.CFG, pb_tx_dir=True))
+    def dir_server(self, paclen):
+        self.srv = adapter.get('make_server')(dict(self.CFG, pb_tx_dir=True), self.clock, self.sent, self.data_dir,
+                                              mycall=adapter.MYCALL, paclen={'0': paclen}, baud=dict(self.BAUD),
+                                              maxframe={'0': TX.MAXFRAME})
         self.run_for(300)
-        self.assertEqual(self.dir_frames(), [])
+        return self.dir_frames()
+
+    def entry_pfh(self, info):
+        """ 2.6: flags 1 | file_id 4 | offset 4 | t_old 4 | t_new 4 | PFH without end item | crc 2 """
+        self.assertEqual(ref.crc16(info), 0)
+        head = info[17:-2]
+        return ref.parse_pfh(head + b'\x00\x00\x00'), head
+
+    def test_paclen_128_shorter_pfh(self):
+        """ R71 spec 3.6.7: PoPT's PFH (with 0x8050) does not fit PACLEN - 19 = 109 at PACLEN 128: the entry carries
+        a shorter valid PFH of the same file - without 0x8050, then without 0x26 - body size unchanged """
+        frames = self.dir_server(128)
+        self.assertTrue(frames, 'a directory frame at PACLEN 128')
+        bb = [ref.decode_broadcast(i)[2] for _d, pid, i, _p, _g in self.sent.frames if pid == 0xBB]
+        first = sorted((f for f in bb if f['file_id'] == int.from_bytes(frames[0][1][1:5], 'little')),
+                       key=lambda f: f['offset'])
+        stream = b''
+        for f in first:
+            if f['offset'] == len(stream):
+                stream += f['data']
+        file_pfh = ref.parse_pfh(stream) if stream else None
+        for _dest, info in frames:
+            self.assertLessEqual(len(info) - 17 - 2, 128 - 19)
+            pfh, head = self.entry_pfh(info)
+            self.assertIsNotNone(pfh, 'the shorter header is a valid PFH of its own')
+            self.assertTrue(pfh['header_sum_ok'], 'header checksum of the shorter header')
+            self.assertEqual(pfh['body_offset'], len(head) + 3, 'body offset of the shorter header')
+            self.assertNotIn(0x8050, pfh['items'])
+            self.assertEqual(pfh['file_size'] - pfh['body_offset'], len(self.body), 'the body size unchanged')
+            self.assertEqual(pfh['file_number'], int.from_bytes(info[1:5], 'little'))
+        if file_pfh is not None:
+            self.assertIn(0x8050, file_pfh['items'], 'the file frames keep the full PFH')
+
+    def test_tiny_paclen_too_big_counted(self):
+        frames = self.dir_server(80)
+        self.assertEqual(frames, [])
         self.assertGreaterEqual(self.srv.counters().get('dir_too_big', 0), 1)
 
     def test_on(self):
