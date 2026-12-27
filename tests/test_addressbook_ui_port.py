@@ -136,7 +136,12 @@ class TestNetworkRefused(FacadeTest):
             with self.subTest(name), self.assertRaises(CommandRefused):
                 net.call(name, **args)
         self.assertEqual([r['call'] for r in self.rows()], ['MD1ABC', 'MD3CCC'])
-        self.sec.audit.assert_not_called()
+        # R73 (SECURITY KANN 2): a refused network command leaves its 'net_command_refused' line - nothing else,
+        # and no address book data in it (only the command's name and the reason)
+        calls = self.sec.audit.call_args_list
+        self.assertEqual([c.args[:2] for c in calls], [('gui', 'net_command_refused')] * 3)
+        for c in calls:
+            self.assertNotIn('MD5NEW', repr(c))
 
 
 class TestQueries(FacadeTest):
