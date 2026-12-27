@@ -7,6 +7,9 @@ get() (the windows read every second). Before the first answer: the snapshot as 
 (held_snapshot), else None. A stand-in without a polling collector (bbs_link.async_ok false: tests, a client
 without query_async) reads the old way (ui_access.snapshot).
 
+ask_soon(owner, name, done, **args) asks a query once over query_async, done(ok, error, value) in a later round of
+the collector; a stand-in without one answers at once the old way (ui_access.core_query, done(True, '', value)).
+
 call_soon(owner, name, **args) sends a command whose result nobody waits for over call_async (no round trip for
 the job id); without call_async the old way (core_call). Never for cfg.set, userdb.* or security.* (Security,
 ui_access.call_async_try).
@@ -57,6 +60,16 @@ class AsyncSnap:
         if self._ticket:
             ui_access.core_query_cancel(self._owner, self._ticket)
             self._ticket = 0
+
+
+def ask_soon(owner, name: str, done, /, **args) -> int:
+    """ one query without waiting: the ticket (> 0), or -1 when it was answered at once the old way """
+    if _async_ok(owner):
+        ticket = int(ui_access.core_query_async(owner, name, done, **args) or 0)
+        if ticket:
+            return ticket
+    done(True, '', ui_access.core_query(owner, name, **args))
+    return -1
 
 
 def call_soon(owner, name: str, /, **args) -> int:
