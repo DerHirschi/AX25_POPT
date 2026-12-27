@@ -60,7 +60,9 @@ def _open_assistant(main_gui, name):
 # R71 gap audit L2: a settings finding opens the settings window on the page of its area (finding.area)
 SETTINGS_PAGES = {'station': 'stat_settings', 'port': 'port', 'beacon': 'beacon_settings',
                   'aprs': 'port',       # wz_ck_aprs_axip: AXIP ports without a target - the port settings
-                  'ft': 'port'}         # wz_ck_pb_tx_nobaud: the baud rate of a port
+                  'ft': 'port',         # wz_ck_pb_tx_nobaud: the baud rate of a port
+                  'gpio': 'GPIO',       # R72 PRIO 106: remote GPIO releases (frame 'Fern-GPIO' of the GPIO page)
+                  'prp': 'prp_settings'}    # R72 PRIO 106: 'PRP over UI' and the pair keys
 SETTINGS_PAGE_SEP = ':'
 ROUTING_AREA, ROUTING_PAGE = 'config', 'ip'     # R71 gap audit L1: routing window, Configuration > IP
 
@@ -154,6 +156,24 @@ def uds_partners(main_gui):
         return None
     return out if isinstance(out, list) else None
 
+
+
+def gpio_pairs(main_gui, prp_cfg=None):
+    """ R72 PRIO 106: the PRP-UI key pairs [(call, call)] for the remote GPIO findings, only while remote GPIO is
+    on; None (nothing said) when it is off, without an answer or with an unusable store (prp.ui_keys) """
+    if prp_cfg is None:
+        prp_cfg = POPT_CFG.prp_cfg
+    if not isinstance(prp_cfg, dict) or prp_cfg.get('ui_gpio_enabled') is not True:
+        return None
+    from gui.guiMain.ui_access import core_query
+    try:
+        answer = core_query(main_gui, 'prp.ui_keys')
+    except Exception as ex:
+        logger.debug(f'Setup center: prp.ui_keys: {ex!r}')
+        return None
+    if not isinstance(answer, dict) or answer.get('usable') is not True or not isinstance(answer.get('pairs'), list):
+        return None
+    return [tuple(p[:2]) for p in answer['pairs'] if isinstance(p, (list, tuple)) and len(p) >= 2]
 
 
 def shown_assistants(modules_cfg) -> tuple:
@@ -460,7 +480,8 @@ def open_setup_center(main_gui):
     try:
         win = SetupCenter(main_gui.main_win, lang=POPT_CFG.get_guiCFG_language(),
                           check=lambda: setup_check.check_popt_cfg(beacon_switch=beacon_switch(),
-                                                                    uds_partners=uds_partners(main_gui)),
+                                                                    uds_partners=uds_partners(main_gui),
+                                                                    gpio_pairs=gpio_pairs(main_gui)),
                           opener=lambda name: _open_assistant(main_gui, name),
                           on_close=lambda: _OPEN.pop('win', None),
                           core_missing=core_link.core_missing, core_reset=core_link.reset_core_state)

@@ -426,6 +426,68 @@ def _check_mqtt(mqtt_cfg, paho=None) -> list:
     return out
 
 
+RGPIO_MAX_LISTED = 4        # remote GPIO: pins without a time limit named one by one, the rest as a count
+
+
+def _rgpio_pin(pin_conf):
+    """ the BCM number of a gpio_cfg pin entry, None if not readable """
+    try:
+        pin = pin_conf.get('pin')
+        return pin if type(pin) is int else int(str(pin).strip())
+    except (TypeError, ValueError, AttributeError):
+        return None
+
+
+def _check_remote_gpio(prp_cfg, gpio_cfg, pairs=None, has_read=None, own_calls=()) -> list:
+    """ R72 PRIO 106 (SKIZZE_FERN_GPIO §7, PRP_GPIO.md 5/6): remote GPIO switched on but nobody can use it, or a pin
+    switchable without a time limit. Only while prp_cfg['ui_gpio_enabled'] is exactly True (off by default).
+      - 'PRP over UI' off: the service never answers (WARN);
+      - no pair key at all (pairs == []): nobody can read or switch (WARN, rule 3); None = not known: nothing said;
+      - keys, but no peer of a pair has gpio.read (has_read(call) -> True/False/None, None = not known; rule 1);
+      - a pin with remote_set and remote_max_s 0: stays on until someone switches it off (INFO, rule 2; the
+        settings asked before 0 was stored).
+    Read fail closed like poptGPIO.remote_gpio.remote_pin_cfg: only exactly True releases. No call in the texts
+    except the pin numbers; no key, no file name. """
+    if not isinstance(prp_cfg, Mapping) or prp_cfg.get('ui_gpio_enabled') is not True:
+        return []
+    out = []
+    if prp_cfg.get('ui_enabled') is not True:
+        out.append(Finding(LEVEL_WARN, 'wz_ck_rgpio_ui_off', (), FIX_SETTINGS, 'prp'))
+    if isinstance(pairs, (list, tuple)):
+        if not pairs:
+            out.append(Finding(LEVEL_WARN, 'wz_ck_rgpio_no_key', (), FIX_SETTINGS, 'prp'))
+        elif callable(has_read):
+            own = {checks.clean_call(c) for c in own_calls or ()}
+            peers = set()
+            for pair in pairs:
+                calls = [checks.clean_call(c) for c in pair[:2]] if isinstance(pair, (list, tuple)) else []
+                peers.update(c for c in calls if c and c not in own)
+            answers = []
+            for call in sorted(peers):
+                try:
+                    answers.append(has_read(call))
+                except Exception:   # noqa: BLE001 - not known: nothing said about this call
+                    answers.append(None)
+            if answers and all(a is False for a in answers):
+                out.append(Finding(LEVEL_WARN, 'wz_ck_rgpio_no_right', (), FIX_SETTINGS, 'gpio'))
+    unlimited = []
+    for pin_conf in (gpio_cfg.values() if isinstance(gpio_cfg, Mapping) else ()):
+        if not isinstance(pin_conf, Mapping):
+            continue
+        if pin_conf.get('remote_set') is True and pin_conf.get('remote_read') is True \
+                and type(pin_conf.get('remote_max_s')) is int and pin_conf.get('remote_max_s') == 0:
+            pin = _rgpio_pin(pin_conf)
+            if pin is not None:
+                unlimited.append(pin)
+    unlimited = sorted(set(unlimited))
+    if unlimited:
+        shown = ', '.join(str(p) for p in unlimited[:RGPIO_MAX_LISTED])
+        if len(unlimited) > RGPIO_MAX_LISTED:
+            shown += f' (+{len(unlimited) - RGPIO_MAX_LISTED})'
+        out.append(Finding(LEVEL_INFO, 'wz_ck_rgpio_unlimited', (shown,), FIX_SETTINGS, 'gpio'))
+    return out
+
+
 def _is_loopback_host(host: str) -> bool:
     host = host.strip('[]').lower()
     if host == 'localhost':
@@ -449,7 +511,8 @@ def check_setup(stations: dict = None, ports: dict = None, beacons: list = None,
                 beacon_switch: bool = True, aprs_ais: dict = None, aprs_igate: dict = None, bbs_cfg: dict = None,
                 uds_partners=None, ft_cfg: dict = None, routing_on: bool = False, web_cfg: dict = None,
                 pb_out_files=None, ip_cfg: dict = None, ip_forward=None, mqtt_cfg: dict = None,
-                mqtt_paho=None) -> list:
+                mqtt_paho=None, prp_cfg: dict = None, gpio_cfg: dict = None, gpio_pairs=None,
+                gpio_has_read=None) -> list:
     """
     stations: {call: station cfg} (POPT_CFG.get_stat_CFGs()); ports: {port_id: cfg}; beacons: beacon tasks;
     locator: own locator; beacon_switch: gui_cfg_beacon; aprs_ais / aprs_igate: APRS configs (or None);
@@ -459,7 +522,9 @@ def check_setup(stations: dict = None, ports: dict = None, beacons: list = None,
     (POPT_CFG.get_web_cfg(), or None): the remote GUI (R70 L5); pb_out_files: files in the PACSAT out folder
     (int) or None = not known (R71 M4); ip_cfg: routing['ip'] (or None), ip_forward: the host's IP forwarding
     (True / False / None = not known) - the servers on the NET/ROM IP (PRIO 105); mqtt_cfg: the MQTT config
-    (or None), mqtt_paho: the paho state (mqtt_client.paho_check, None = not known) - PRIO 107.
+    (or None), mqtt_paho: the paho state (mqtt_client.paho_check, None = not known) - PRIO 107; prp_cfg / gpio_cfg:
+    the PRP and GPIO configs (or None), gpio_pairs: the PRP-UI key pairs [(call, call)] (prp.ui_keys) or None = not
+    known, gpio_has_read(call) -> True / False / None: the right gpio.read, None = not known - remote GPIO (PRIO 106).
     Returns [Finding], errors first.
     """
     stations = dict(stations or {})
@@ -515,12 +580,15 @@ def check_setup(stations: dict = None, ports: dict = None, beacons: list = None,
     out += _check_remote_gui(web_cfg)
     out += _check_netrom_ip(ip_cfg, ip_forward)
     out += _check_mqtt(mqtt_cfg, mqtt_paho)
+    out += _check_remote_gpio(prp_cfg, gpio_cfg, gpio_pairs, gpio_has_read, calls)
     order = {lvl: i for i, lvl in enumerate(LEVELS)}
     return sorted(out, key=lambda f: order.get(f.level, len(LEVELS)))
 
 
-def check_popt_cfg(cfg=None, beacon_switch=None, uds_partners=None) -> list:
-    """ check_setup() with the values of POPT_CFG (or a config object with the same getters). """
+def check_popt_cfg(cfg=None, beacon_switch=None, uds_partners=None, gpio_pairs=None, gpio_has_read=None) -> list:
+    """ check_setup() with the values of POPT_CFG (or a config object with the same getters). gpio_pairs /
+    gpio_has_read: from the caller (the key store and the rights are the core's, asked over the facade), None = not
+    known: nothing is said about them. """
     if cfg is None:
         from cfg.popt_config import POPT_CFG as cfg
     if beacon_switch is None:
@@ -566,6 +634,13 @@ def check_popt_cfg(cfg=None, beacon_switch=None, uds_partners=None) -> list:
     if isinstance(mqtt_cfg, Mapping) and mqtt_cfg.get('enabled') is True:
         from mqtt_client.paho_check import paho_state       # only looks, opens nothing
         mqtt_paho = paho_state()
+    try:
+        prp_cfg = cfg.prp_cfg
+        gpio_cfg = cfg.get_gpio_cfg() if isinstance(prp_cfg, Mapping) and prp_cfg.get('ui_gpio_enabled') is True \
+            else None
+    except Exception:       # a config object without PRP or GPIO: nothing is said about remote GPIO
+        prp_cfg, gpio_cfg = None, None
     return check_setup(cfg.get_stat_CFGs(), cfg.get_port_CFGs(), cfg.get_Beacon_tasks(), cfg.get_guiCFG_locator(),
                        beacon_switch, aprs_ais, aprs_igate, bbs_cfg, uds_partners, ft_cfg, routing_on, web_cfg,
-                       pb_out_files, ip_cfg, ip_forward, mqtt_cfg, mqtt_paho)
+                       pb_out_files, ip_cfg, ip_forward, mqtt_cfg, mqtt_paho, prp_cfg, gpio_cfg, gpio_pairs,
+                       gpio_has_read)
