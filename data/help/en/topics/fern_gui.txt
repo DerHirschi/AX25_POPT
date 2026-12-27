@@ -4,7 +4,12 @@
 The remote GUI controls the station from another computer. The access is off
 by default (Settings › Services › Remote GUI, without GUI: PoPT.py --web gui
 on). By default it listens on this computer only (127.0.0.1, port 10083);
-another address needs a TLS certificate and key.
+another address with a TLS certificate and key, or without TLS in the home
+network: then only private addresses get in (127/8, 10/8, 172.16/12,
+192.168/16, fe80::/10, fc00::/7), password and all contents go through the
+network in clear text, and the remote GUI shows no secrets (passwords,
+tokens). Use it only in a network you trust; give the remote GUI a password
+of its own. The settings page then warns in red.
 Connecting from another computer: menu Connections › "Connect to a remote
 PoPT …" or PoPT.py --remote (a window of its own without a core). It asks
 for host, port, call and GUI password. With TLS you confirm the

@@ -4,7 +4,12 @@
 Die Fern-GUI bedient die Station von einem anderen Rechner aus. Der Zugang
 ist ab Werk aus (Einstellungen › Dienste › Fern-GUI, ohne GUI: PoPT.py --web
 gui on). Ab Werk hört er nur auf diesem Rechner (127.0.0.1, Port 10083);
-eine andere Adresse braucht TLS-Zertifikat und -Schlüssel.
+eine andere Adresse mit TLS-Zertifikat und -Schlüssel, oder ohne TLS im
+Heimnetz: Dann kommen nur private Adressen herein (127/8, 10/8, 172.16/12,
+192.168/16, fe80::/10, fc00::/7), Passwort und alle Inhalte gehen im Klartext
+durchs Netz, und Geheimnisse (Passwörter, Token) zeigt die Fern-GUI dann
+nicht. Nur in einem Netz nutzen, dem man vertraut; ein eigenes Passwort nur
+für die Fern-GUI vergeben. Die Einstellungsseite warnt dann rot.
 Verbinden von einem anderen Rechner: Menü Verbindungen › „Mit entferntem
 PoPT verbinden …“ oder PoPT.py --remote (ein eigenes Fenster ohne eigenen
 Kern). Gefragt werden Rechner, Port, Rufzeichen und GUI-Passwort. Mit TLS

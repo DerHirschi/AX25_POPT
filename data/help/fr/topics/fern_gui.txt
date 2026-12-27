@@ -4,8 +4,13 @@
 La GUI à distance commande la station depuis un autre ordinateur. L’accès
 est désactivé par défaut (Réglages › Services › GUI à distance, sans GUI :
 PoPT.py --web gui on). Par défaut il n’écoute que sur cet ordinateur
-(127.0.0.1, port 10083) ; une autre adresse demande un certificat et une clé
-TLS.
+(127.0.0.1, port 10083) ; une autre adresse avec certificat et
+clé TLS, ou sans TLS dans le réseau domestique : seules les adresses privées
+entrent alors (127/8, 10/8, 172.16/12, 192.168/16, fe80::/10, fc00::/7), mot
+de passe et contenus passent en clair sur le réseau, et la GUI à distance ne
+montre pas les secrets (mots de passe, jetons). À n’utiliser que dans un
+réseau de confiance ; donner à la GUI à distance un mot de passe à elle. La
+page des réglages avertit alors en rouge.
 Se connecter depuis un autre ordinateur : menu Connexions › « Se connecter à
 un PoPT distant … » ou PoPT.py --remote (une fenêtre à part sans cœur
 propre). Elle demande hôte, port, indicatif et mot de passe GUI. Avec TLS on

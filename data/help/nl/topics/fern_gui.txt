@@ -4,7 +4,13 @@
 De Fern-GUI bedient het station vanaf een andere computer. De toegang staat
 standaard uit (Instellingen › Diensten › Fern-GUI, zonder GUI: PoPT.py --web
 gui on). Standaard luistert hij alleen op deze computer (127.0.0.1, poort
-10083); een ander adres vraagt een TLS-certificaat en -sleutel.
+10083); een ander adres met TLS-certificaat
+en -sleutel, of zonder TLS in het thuisnet: dan komen alleen privé-adressen
+binnen (127/8, 10/8, 172.16/12, 192.168/16, fe80::/10, fc00::/7), wachtwoord
+en alle inhoud gaan onversleuteld door het netwerk, en geheimen (wachtwoorden,
+tokens) toont de Fern-GUI dan niet. Alleen gebruiken in een netwerk dat u
+vertrouwt; geef de Fern-GUI een eigen wachtwoord. De instellingenpagina
+waarschuwt dan in rood.
 Verbinden vanaf een andere computer: menu Koppelingen › "Verbinden met een
 PoPT op afstand …" of PoPT.py --remote (een eigen venster zonder eigen
 kern). Gevraagd worden host, poort, roepnaam en GUI-wachtwoord. Met TLS
