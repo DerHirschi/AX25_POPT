@@ -62,11 +62,11 @@ SEQUENCE_TEXT_MAX = 400     # characters of its text form
 SEQUENCE_NAMES = {'NUL': 0, 'BEL': 7, 'BS': 8, 'HT': 9, 'LF': 10, 'VT': 11, 'FF': 12, 'CR': 13, 'SO': 14,
                   'SI': 15, 'DC1': 17, 'DC2': 18, 'DC3': 19, 'DC4': 20, 'CAN': 24, 'ESC': 27, 'FS': 28, 'GS': 29,
                   'RS': 30, 'US': 31, 'DEL': 127}
-_HEX_RE = re.compile(r'^\s*(?:[0-9A-Fa-f]{2}\s*)+$')
+_HEX_RE = re.compile(r'^\s*(?:[0-9A-Fa-f]{2}\s*)+\Z')     # \Z, not $ (RE-DOLLAR)
 _NAME_RE = re.compile(r'<([A-Za-z0-9]+)>')
 PATH_MAX = 260              # device, serial port, file (Windows MAX_PATH)
 QUEUE_MAX = 64
-LPR_QUEUE_RE = re.compile(r'^[A-Za-z0-9_.-]*$')       # printer name for lpr -P / lp -d ('' = default printer)
+LPR_QUEUE_RE = re.compile(r'^[A-Za-z0-9_.-]*\Z')     # printer name for lpr -P / lp -d ('' = default printer)
 CHANNEL_RANGE = (1, MAX_SYSOP_CH)
 
 CHOICES = {
@@ -140,7 +140,7 @@ def parse_sequence(text):
         return None
     if not text.strip():
         return b''
-    if _HEX_RE.match(text):
+    if _HEX_RE.fullmatch(text):
         data = bytes.fromhex(''.join(text.split()))
         return data if len(data) <= SEQUENCE_MAX else None
     out = bytearray()
@@ -191,7 +191,8 @@ def normalize_printer_cfg(raw) -> dict:
         if key in raw:
             result[key] = _path(raw[key])
     queue = raw.get('lpr_queue', '')
-    result['lpr_queue'] = queue if isinstance(queue, str) and len(queue) <= QUEUE_MAX and LPR_QUEUE_RE.match(queue) else ''
+    good = isinstance(queue, str) and len(queue) <= QUEUE_MAX and LPR_QUEUE_RE.fullmatch(queue)
+    result['lpr_queue'] = queue if good else ''
     for key, (low, high) in LIMITS.items():
         result[key] = int_in(raw.get(key, result[key]), low, high, result[key])
     result['channels'] = _channels(raw.get('channels', []))
