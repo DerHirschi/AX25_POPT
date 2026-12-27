@@ -211,6 +211,17 @@ class ClientTest(unittest.TestCase):
         self.assertEqual(names[4], 'Tür')
         self.assertEqual(names[27], 'ABCDEFGHIJKL')
 
+    def test_names_one_line(self):
+        """ TESTWACHE T4 find: CR, LF and TAB in a name never break or move the label """
+        for raw, shown in (('Licht\rAUS', 'Licht\\x0dAUS'), ('Licht\nAUS', 'Licht\\x0aAUS'),
+                           ('a\r\nb', 'a\\x0d\\x0ab'), ('a\tb', 'a\\x09b'), ('Tür 1', 'Tür 1')):
+            with self.subTest(raw=raw):
+                name = C.show_name(raw)
+                self.assertEqual(name, shown[:C.NAME_SHOW])
+                self.assertFalse(set(name) & {'\r', '\n', '\t'})
+        from prp.prp_shell.client import clean_output
+        self.assertEqual(clean_output('a\rb'), 'a\nb')                   # the shell output keeps its lines
+
     def test_unknown_type_not_used_again(self):
         self.cli.refresh()
         self.hub.deliver()                                          # LIST

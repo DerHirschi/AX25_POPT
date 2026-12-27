@@ -32,9 +32,15 @@ E_NO_KEY, E_PATH, E_NO_ANSWER, E_BAD_ANSWER, E_BUSY_PEER = (
     'no_key', 'path_too_long', 'no_answer', 'bad_answer', 'busy')
 
 
+# a name is one line: CR, LF and TAB shown as \xNN like the other control characters (clean_output keeps \n and
+# \t for the shell output and turns \r into \n; a pin label must never break, KOORDINATION after TESTWACHE T4)
+_ONE_LINE = str.maketrans({'\r': '\\x0d', '\n': '\\x0a', '\t': '\\x09'})
+
+
 def show_name(text) -> str:
-    """ a name of the peer as the GUI may show it (T4) """
-    return clean_output(str(text or ''))[:NAME_SHOW]
+    """ a name of the peer as the GUI may show it (T4): one line, every control and bidi character visible,
+    at most NAME_SHOW characters """
+    return clean_output(str(text or '').translate(_ONE_LINE))[:NAME_SHOW]
 
 
 class GpioClient:

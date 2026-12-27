@@ -467,5 +467,5 @@ Fixed with the build (R72), so that tests can bind without reading the code. All
 | GPIO side | `prp.prp_gpio.backend.get_backend(core)`; the interface of section 9 in that module's docstring |
 | CLI | `cli.cli_commands.cli_cmd_gpio.CliCmdGpio.cmd_gpio()`, command `GPIO` in `cli.cli_const.CLI_SYSOP_ONLY_CMDS`; rights through `cliMain.sysop_right(name, login_too=True)`, audit `wiring.make_audit('cli')` |
 | Client (operator) | `prp.prp_gpio.client.GpioClient(hub, own, peer, port_id, vias=(), clock=time.monotonic, layouts=None)`: `refresh()`, `set_pin(pin, value, dur_s)`, `pulse(pin, ms)`, `set_interval(min)`, `tick()`, `rows()` (section 11). Errors in `rows()['error']`: `E_PATH = 'path_too_long'` (more than 2 vias, nothing sent; the pin shows `refused:path_too_long`), `E_NO_KEY`, `E_NO_ANSWER`, `E_BAD_ANSWER`, `E_BUSY_PEER`, else the status name |
-| Names (T4) | `prp.prp_gpio.client.show_name(text)`: `clean_output` of appendix D, cut to `NAME_SHOW` = 12 |
+| Names (T4) | `prp.prp_gpio.client.show_name(text)`: one line - CR, LF and TAB shown as `\x0d`, `\x0a`, `\x09` - then `clean_output` of appendix D (ESC as `␛`, other control and bidi characters as `\xNN` / `\uNNNN`), cut to `NAME_SHOW` = 12 |
 | Window facade | `prp.gpio_client(peer)` and `prp.gpio_client_send(peer, op, ...)` in `prp.prp_gpio.ui_port` (admin, local only, CORE_ONLY) |
