@@ -43,14 +43,16 @@ class Settings(unittest.TestCase):
             self.assertFalse(ps.shell_enabled(bad))
             self.assertFalse(ps.root_allowed(bad))
 
-    def test_limits_out_of_range_is_the_default(self):
-        """ D.2: 'A value out of range counts as the default; a wrong type as the default' """
+    def test_limits_clamped_to_the_range(self):
+        """ D.2 (decision KOORDINATION 27.12.): a value out of range is cut to the nearest limit; a wrong type
+            counts as the default """
         for key, (default, low, high) in ps.LIMITS.items():
-            for value in (low - 1, high + 1, -10 ** 6, 10 ** 6, 'x', None):
+            for value, want in ((low - 1, low), (high + 1, high), (-10 ** 6, low), (10 ** 6, high), (low, low),
+                                (high, high), ('x', default), (None, default), ([], default)):
                 with self.subTest(key=key, value=value):
-                    self.assertEqual(ps.limits({key: value})[key], default)
-            self.assertEqual(ps.limits({key: low})[key], low)
-            self.assertEqual(ps.limits({key: high})[key], high)
+                    self.assertEqual(ps.limits({key: value})[key], want)
+            self.assertEqual(ps.limits({})[key], default)
+            self.assertTrue(low <= default <= high)
 
 
 class Calls(unittest.TestCase):
