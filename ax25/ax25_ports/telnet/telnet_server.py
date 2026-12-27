@@ -197,17 +197,8 @@ class TelnetSession:
 def _sysop_rights_check(handler):
     """ call -> True if the call's rights reach routing_sysop or 'all' (with login). None without
     a user DB (tests with a fake port); errors count as "has rights" (fail-safe for the guest check). """
-    if getattr(handler, 'userDB', None) is None:
-        return None
-    rights = []
-
-    def check(call: str) -> bool:
-        if not rights:
-            from UserDB.rights_manager import PRPRightsManager
-            rights.append(PRPRightsManager(handler))
-        from cli.cli_const import CLI_RIGHT_ROUTING_SYSOP
-        return bool(rights[0].is_cli_right(call, CLI_RIGHT_ROUTING_SYSOP, True))
-    return check
+    from core.routing.ip import ip_servers
+    return ip_servers.cli_sysop_check(handler)
 
 
 def set_keepalive(sock):
@@ -434,17 +425,10 @@ class TelnetServer:
         self._hard_close(sock)
 
     def _radio_sysop(self, call: str) -> bool:
-        """ a login over radio with sysop rights (SECURITY-454: never); no rights check known: not refused here
-        (the guest rules still apply), an error: refused """
-        check = self.auth._sysop_rights
-        if check is None:
-            return False
-        try:
-            return bool(check(call))
-        except Exception as ex:     # noqa: BLE001  fail closed (B-0318)
-            log_throttled(logger, logging.WARNING, ('telnet_nr_sysop', self.port_id),
-                          f'Port {self.port_id}: Telnet radio sysop check failed: {ex!r}')
-            return True
+        """ a login over radio with sysop rights (SECURITY-454: never): the one rule of ip_servers (CLI rights, GUI
+        role, own calls; fail closed). No CLI rights check known (tests): that step is left out. """
+        from core.routing.ip import ip_servers
+        return ip_servers.radio_login_refused(call, cli_sysop=self.auth._sysop_rights, user_db=self.auth._user_db)
 
     # ------------------------------------------------------------------ life
     def start(self):

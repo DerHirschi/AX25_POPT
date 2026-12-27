@@ -156,6 +156,62 @@ def role_allowed(role) -> bool:
     return str(role or '').strip().lower() not in NO_RADIO_ROLES
 
 
+def base_call(call) -> str:
+    """ the call without SSID, upper case, without spaces ('' if none) """
+    text = ''.join(str(call or '').split()).upper()
+    return text.split('-', 1)[0]
+
+
+def own_calls() -> set:
+    """ the base calls of this station: the station calls (stat_cfgs), the box call and the BBS sysop call """
+    from cfg.popt_config import POPT_CFG
+    calls = {base_call(c) for c in POPT_CFG.get_stat_CFG_keys()}
+    bbs = POPT_CFG.get_BBS_cfg()
+    calls.update(base_call(bbs.get(key)) for key in ('user', 'sysop'))
+    calls.discard('')
+    calls.discard('NOCALL')
+    return calls
+
+
+def cli_sysop_check(handler):
+    """ call -> True if the call's CLI rights reach routing_sysop or 'all' (with login); None without a user DB """
+    if getattr(handler, 'userDB', None) is None:
+        return None
+    rights = []
+
+    def check(call: str) -> bool:
+        if not rights:
+            from UserDB.rights_manager import PRPRightsManager
+            rights.append(PRPRightsManager(handler))
+        from cli.cli_const import CLI_RIGHT_ROUTING_SYSOP
+        return bool(rights[0].is_cli_right(call, CLI_RIGHT_ROUTING_SYSOP, True))
+    return check
+
+
+def radio_login_refused(call, cli_sysop=None, user_db=None, calls=None) -> bool:
+    """ One rule for every server on the NET/ROM IP (KOORDINATION R71, N184/N186): True = refuse this login, with
+    the answer of a wrong password. Refused when one holds:
+      1. the CLI rights reach routing_sysop or 'all' (cli_sysop: call -> bool, e.g. cli_sysop_check(handler);
+         None: no rights check known to the caller, this step is left out)
+      2. the GUI role (UserDB.rights_manager.gui_role_of) is one of NO_RADIO_ROLES
+      3. the base call is an own call of this station or the box (calls: a set of base calls, None: own_calls())
+    Fail closed: an error in any step refuses. Never raises. """
+    try:
+        base = base_call(call)
+        if not base:
+            return True
+        if base in (own_calls() if calls is None else {base_call(c) for c in calls}):
+            return True
+        from UserDB.rights_manager import gui_role_of
+        if not role_allowed(gui_role_of(base, user_db)):
+            return True
+        return bool(cli_sysop is not None and cli_sysop(base))
+    except Exception as ex:     # noqa: BLE001  fail closed: a broken check never lets a sysop in over radio
+        log_throttled(logger, logging.WARNING, ('nrip_radio_login', type(ex).__name__),
+                      f'NET/ROM IP: radio login check failed, refused: {ex!r}')
+        return True
+
+
 class ConnGate:
     """ the default limits of a second listener: at most max_conn at once, max_per_ip per sender, per_min new
     connections per sender and minute. enter(ip) -> True (then leave(ip) when it ends) or False (refuse). """

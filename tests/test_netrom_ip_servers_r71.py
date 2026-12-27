@@ -353,6 +353,66 @@ class RouterRuleTest(unittest.TestCase):
         self.send('172.16.3.4', None)
         self.assertEqual(self.svc.kernel.write.call_count, 1)
 
+class _Db:
+    """ a user DB with one GUI role per base call """
+    def __init__(self, **roles):
+        from types import SimpleNamespace
+        self.entries = {c: SimpleNamespace(gui_role=r, gui_pw_hash='x', blocked=False) for c, r in roles.items()}
+
+    def get_entry(self, call, add_new=False):
+        return self.entries.get(call)
+
+
+class TestRadioLoginRefused(unittest.TestCase):
+    """ KOORDINATION R71: one rule for every server on the NET/ROM IP - refused on CLI sysop rights, GUI role
+    admin, an own call (SSID, case, spaces normalized); an error refuses """
+
+    def refused(self, call, cli=None, db=None, calls=('MD1NOD', 'MD1BOX')):
+        with mock.patch('UserDB.rights_manager._cfg', return_value=mock.Mock(global_rights={})):
+            return ip_servers.radio_login_refused(call, cli_sysop=cli, user_db=db or _Db(), calls=calls)
+
+    def test_plain_user_passes(self):
+        self.assertFalse(self.refused('MD2USR', cli=lambda c: False, db=_Db(MD2USR='operator')))
+        self.assertFalse(self.refused('MD2USR-7'))
+
+    def test_cli_sysop_rights(self):
+        seen = []
+        self.assertTrue(self.refused('md2sys-3', cli=lambda c: seen.append(c) or c == 'MD2SYS'))
+        self.assertEqual(seen, ['MD2SYS'])
+
+    def test_gui_role_admin(self):
+        self.assertTrue(self.refused(' md2adm-1 ', db=_Db(MD2ADM='admin')))
+        self.assertFalse(self.refused('MD2VIE', db=_Db(MD2VIE='viewer')))
+
+    def test_own_station_and_box_call(self):
+        for call in ('MD1NOD', 'md1nod-15', 'MD1BOX-1', ' MD1BOX '):
+            self.assertTrue(self.refused(call), call)
+
+    def test_own_calls_from_config(self):
+        from cfg.popt_config import POPT_CFG
+        with mock.patch.object(POPT_CFG, 'get_stat_CFG_keys', return_value=['MD1NOD-2', 'MD3XYZ']), \
+                mock.patch.object(POPT_CFG, 'get_BBS_cfg', return_value=dict(user='MD1BOX', sysop='md4ops-1')):
+            self.assertEqual(ip_servers.own_calls(), {'MD1NOD', 'MD3XYZ', 'MD1BOX', 'MD4OPS'})
+            with mock.patch('UserDB.rights_manager._cfg', return_value=mock.Mock(global_rights={})):
+                self.assertTrue(ip_servers.radio_login_refused('MD4OPS-5', user_db=_Db()))
+                self.assertFalse(ip_servers.radio_login_refused('MD2USR', user_db=_Db()))
+        with mock.patch.object(POPT_CFG, 'get_stat_CFG_keys', return_value=[]), \
+                mock.patch.object(POPT_CFG, 'get_BBS_cfg', return_value=dict(user='NOCALL', sysop='')):
+            self.assertEqual(ip_servers.own_calls(), set())
+
+    def test_fail_closed(self):
+        def broken(_call):
+            raise RuntimeError('rights gone')
+        with self.assertLogs('PoPT', 'WARNING'):
+            self.assertTrue(self.refused('MD2USR', cli=broken))
+
+        class BadDb:
+            def get_entry(self, *_a, **_k):
+                raise OSError('db gone')
+        with self.assertLogs('PoPT', 'WARNING'):
+            self.assertTrue(self.refused('MD2USR', db=BadDb()))
+        self.assertTrue(self.refused(''))
+
 
 if __name__ == '__main__':
     unittest.main()
