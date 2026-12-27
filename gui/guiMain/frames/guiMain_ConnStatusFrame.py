@@ -11,6 +11,7 @@ from cfg.popt_config import POPT_CFG
 from gui.guiMain.frames import status_next as sn
 from gui.gui_classes.guiCL_tooltip import Tooltip
 from gui.guiMain.frames.guiMain_ChBtnFrame import UNPROVEN_MARK, fit_text, unproven_tip
+from gui.guiMain.frames.qso_state import qso_state_text
 from gui.guiMain.ui_access import channel_snap, core_call, core_query, mirror_of, snapshot
 
 
@@ -222,6 +223,7 @@ class ConnStatusBar(ttk.Frame):
                                      )
         self.status_label.pack()
         self.status_label.bind('<Button-1>', self._gui_root.do_priv)
+        Tooltip(self.status_label, lambda: get_strTab('qso_state_tip', POPT_CFG.get_guiCFG_language()), focus=False)
         self._status_click = self._gui_root.do_priv     # see _set_status_click
 
         ttk.Label(time_f,
@@ -344,11 +346,7 @@ class ConnStatusBar(ttk.Frame):
                     self._stat_info_status_var.set(status)
                 click = self._toplevelMng.open_ft_manager
             else:
-                status = ''
-                status += 'S' if conn['sysop_priv'] else '-'
-                status += 'L' if conn['link_holder'] else '-'
-                status += 'R' if conn['rnr'] else '-'
-                status += '----'
+                status = qso_state_text(conn)
                 if self._stat_info_status_var.get() != status:
                     self._stat_info_status_var.set(status)
                 click = self._gui_root.do_priv
