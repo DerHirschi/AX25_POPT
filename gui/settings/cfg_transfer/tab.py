@@ -20,6 +20,7 @@ from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab
 from gui.settings.cfg_transfer import model
 from gui.settings.cfg_transfer.facade import call_result
+from gui.gui_classes.guiCL_info import info_icon
 from gui.settings.port_settings.common import show_state, text_colors
 
 SECTION_COLUMNS = 5
@@ -222,7 +223,7 @@ class ConfigTransferTab(ttk.Frame):
         # selection, mode and the import button in one row: classic/clam need the room (GUI-2>CONFIG-12)
         row_ctl = ttk.Frame(frame)
         row_ctl.grid(row=2, column=0, sticky='we', pady=(4, 0))
-        row_ctl.columnconfigure(4, weight=1)
+        row_ctl.columnconfigure(5, weight=1)
         self._sel_var = tk.BooleanVar(self, value=False)
         self._sel_check = ttk.Checkbutton(row_ctl, variable=self._sel_var, command=self._on_sel_change,
                                           state='disabled')
@@ -233,16 +234,16 @@ class ConfigTransferTab(ttk.Frame):
         self._mode_box = ttk.Combobox(row_ctl, textvariable=self._mode_var, values=self._mode_texts,
                                       state='disabled', width=max(len(t) for t in self._mode_texts) + 1)
         self._mode_box.grid(row=0, column=2, sticky='w')
+        # the modes hint behind an info icon at the mode choice (GUI-2>WEB-3, R72: the 21st export section mqtt
+        # needs the room of the former hint line)
+        info_icon(row_ctl, self._get('cfg_modes_hint')).grid(row=0, column=3, padx=(4, 0))
         self._mode_box.bind('<<ComboboxSelected>>', lambda _e: self._on_mode_change())
 
         self._import_btn = ttk.Button(row_ctl, text=self._get('cfg_import_btn'), command=self._import,
                                       state='disabled')
-        self._import_btn.grid(row=0, column=3, padx=(20, 0))
+        self._import_btn.grid(row=0, column=4, padx=(20, 0))
         self._import_state = ttk.Label(row_ctl, anchor='w', wraplength=560, justify='left')
-        self._import_state.grid(row=0, column=4, sticky='we', padx=(10, 0))
-
-        ttk.Label(frame, text=self._get('cfg_modes_hint'), wraplength=HINT_WRAP, justify='left').grid(
-            row=4, column=0, sticky='w', pady=(4, 0))
+        self._import_state.grid(row=0, column=5, sticky='we', padx=(10, 0))
 
     def _open(self):
         filename = filedialog.askopenfilename(parent=self, filetypes=[('JSON', '*.json'), ('*', '*')])
