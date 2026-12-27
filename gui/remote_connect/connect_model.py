@@ -17,6 +17,7 @@ import json
 import os
 import re
 import tempfile
+import time
 
 from gui.settings.web_model import is_loopback, valid_host
 
@@ -36,6 +37,9 @@ WHY_KEYS = {'connection_closed': 'rcon_why_closed', 'password_changed': 'rcon_wh
             'account_changed': 'rcon_why_account', 'remote_off': 'rcon_why_remote_off', 'idle': 'rcon_why_idle',
             'max': 'rcon_why_max'}
 _FP = re.compile(r'^[0-9a-f]{64}$')
+LOCK_WAIT_S = 2.0           # SECURITY-450 KANN 1: read again and replace under one lock file (two remote windows)
+LOCK_STALE_S = 10.0         # a lock older than this was left by a process that died: taken over
+LOCK_STEP_S = 0.02
 
 
 def key_of(host: str, port) -> str:
@@ -220,12 +224,54 @@ class ProfileStore:
             self.last = disk.last or self.last
 
     def save(self):
-        """ the whole file, atomically (raises OSError: the caller says it was not kept) """
+        """ the whole file, atomically (raises OSError: the caller says it was not kept). Reading it again and
+            replacing it run under the lock file <file>.lock, so two windows saving at once never lose a pin
+            (SECURITY-450 KANN 1/2); no lock within LOCK_WAIT_S: saved anyway (the worst case is a new certificate
+            question, nothing is taken silently) """
+        folder = os.path.dirname(os.path.abspath(self.path))
+        os.makedirs(folder, exist_ok=True)
+        locked = self._lock()
+        try:
+            self._write()
+        finally:
+            if locked:
+                self._unlock()
+
+    @property
+    def lock_path(self) -> str:
+        return self.path + '.lock'
+
+    def _lock(self, wait_s: float = None) -> bool:
+        wait_s = LOCK_WAIT_S if wait_s is None else wait_s
+        end = time.monotonic() + wait_s
+        while True:
+            try:
+                os.close(os.open(self.lock_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
+                return True
+            except FileExistsError:
+                try:
+                    if time.time() - os.path.getmtime(self.lock_path) > LOCK_STALE_S:
+                        os.unlink(self.lock_path)       # left by a process that died
+                        continue
+                except OSError:
+                    pass                                # the other window just let it go: try again below
+            except OSError:
+                return False                            # no lock file possible here: save without
+            if time.monotonic() >= end:
+                return False
+            time.sleep(LOCK_STEP_S)
+
+    def _unlock(self):
+        try:
+            os.unlink(self.lock_path)
+        except OSError:
+            pass        # already gone (taken over as stale): nothing to free
+
+    def _write(self):
         self._merge_disk()
         data = {'profiles': {k: clean(p) for k, p in self.profiles.items()}, 'pins': dict(self.pins),
                 'last': self.last}
         folder = os.path.dirname(os.path.abspath(self.path))
-        os.makedirs(folder, exist_ok=True)
         fd, tmp = tempfile.mkstemp(prefix='.remote_gui.', dir=folder)
         try:
             with os.fdopen(fd, 'w', encoding='utf-8') as f:

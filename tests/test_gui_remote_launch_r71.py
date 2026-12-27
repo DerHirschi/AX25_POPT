@@ -80,6 +80,56 @@ class TestTwoWindows(unittest.TestCase):
         self.assertEqual(os.listdir(self.dir), [cm.FILE_NAME])
 
 
+class TestStoreLock(unittest.TestCase):
+    """ SECURITY-450 KANN 1/2: reading again and replacing run under <file>.lock """
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.dir, True)
+        self.st = cm.ProfileStore(os.path.join(self.dir, cm.FILE_NAME))
+        self.st.set_pin(A, FP)
+
+    def test_merge_and_replace_under_the_lock_then_freed(self):
+        seen = []
+        merge = self.st._merge_disk
+
+        def checked():
+            seen.append(os.path.exists(self.st.lock_path))
+            merge()
+        self.st._merge_disk = checked
+        self.st.save()
+        self.assertEqual(seen, [True])
+        self.assertEqual(sorted(os.listdir(self.dir)), [cm.FILE_NAME])
+
+    def test_lock_of_another_window_waited_for_then_saved_anyway(self):
+        open(self.st.lock_path, 'w').close()                     # the other window holds it
+        from unittest.mock import patch
+        with patch.object(cm, 'LOCK_WAIT_S', 0.1), patch.object(cm.time, 'sleep') as slept:
+            self.st.save()
+        self.assertTrue(slept.called)
+        self.assertTrue(os.path.exists(self.st.lock_path))       # not ours: left alone
+        other = cm.ProfileStore(self.st.path)
+        other.load()
+        self.assertEqual(other.pins, {A: FP})
+
+    def test_stale_lock_taken_over(self):
+        open(self.st.lock_path, 'w').close()
+        old = os.path.getmtime(self.st.lock_path) - cm.LOCK_STALE_S - 5
+        os.utime(self.st.lock_path, (old, old))
+        self.st.save()
+        self.assertFalse(os.path.exists(self.st.lock_path))
+        other = cm.ProfileStore(self.st.path)
+        other.load()
+        self.assertEqual(other.pins, {A: FP})
+
+    def test_lock_freed_when_writing_fails(self):
+        from unittest.mock import patch
+        with patch('gui.remote_connect.connect_model.json.dump', side_effect=OSError('full')):
+            with self.assertRaises(OSError):
+                self.st.save()
+        self.assertEqual(os.listdir(self.dir), [])
+
+
 class TestLogName(unittest.TestCase):
     """ the probe of tests/test_logger_setup runs PoPT.py in a fresh process and folder """
 
