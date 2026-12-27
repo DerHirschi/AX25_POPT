@@ -32,7 +32,7 @@ BUS_PINS = {
 
 OWN_CONSUMER = 'popt'
 # " 2: a0    pu | hi // GPIO2 = SDA1"
-_PINCTRL_FUNC = re.compile(r'^\s*(\d+):\s*(\S+).*?//\s*(.*?)\s*$')
+_PINCTRL_FUNC = re.compile(r'^\s*(\d+):\s*(\S+).*?//[ \t]*(.*?)[ \t]*\Z')
 
 
 def pinctrl_func(pin: int, run=subprocess.run):
@@ -45,20 +45,20 @@ def pinctrl_func(pin: int, run=subprocess.run):
                    universal_newlines=True, timeout=2.0)
     except (OSError, subprocess.SubprocessError, ValueError):
         return False, None
-    m = _PINCTRL_FUNC.match(proc.stdout or '')
+    m = _PINCTRL_FUNC.match((proc.stdout or '').rstrip('\r\n'))     # one line; its end first, then \Z
     if not m or int(m.group(1)) != int(pin):
         return False, None
     func = m.group(2)
     if func in ('ip', 'op', 'no'):          # input, output, none: plain GPIO
         return True, None
-    if not re.match(r'^a\d$', func):
+    if not re.fullmatch(r'a\d', func):
         return False, None                  # an answer it cannot read is never plain GPIO (KOORDINATION 27.12.)
     name = m.group(3).split('=', 1)[-1].strip()
     return True, f"{func} {name}".strip()
 
 
 _RASPI_GPIO = re.compile(r'^\s*GPIO\s+(\d+):.*?\bfunc=(\S+)')
-_PINMUX = re.compile(r'^pin\s+(\d+)\s+\([^)]*\):\s*(.*)$')
+_PINMUX = re.compile(r'^pin\s+(\d+)\s+\([^)]*\):\s*(.*)\Z')
 PINMUX_GLOB = '/sys/kernel/debug/pinctrl/*bcm2*/pinmux-pins'     # SoC pin controller of the Pi (debugfs)
 
 

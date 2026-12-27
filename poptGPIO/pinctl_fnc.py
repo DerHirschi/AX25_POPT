@@ -59,7 +59,7 @@ def parse_pin_info(gpio: int, text: str):
     func = m.group(2)
     if func in _FUNCTIONS:
         func = _FUNCTIONS[func]
-    elif re.match(r'^a\d$', func):
+    elif re.fullmatch(r'a\d', func):
         func = 'alt'                # I2C, SPI, UART, PWM ...: a state of its own, not an error
     else:
         return None
