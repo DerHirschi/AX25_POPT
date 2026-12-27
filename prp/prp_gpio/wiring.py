@@ -64,16 +64,18 @@ WAY_PRP = 'prp'                 # poptGPIO.remote_gpio.WAY_PRP: the times of SET
 
 
 class ReleaseWatch:
-    """ checks every RELEASE_CHECK_S (hub ticker): ui_gpio_enabled off -> release_all(way='prp'); a call that
-    switched over PRP and has no gpio_set any more -> release_all(way='prp', call=call). Hub stop: all PRP
-    times end. Every release is audited ('gpio_release'). Never raises. """
+    """ hub ticker: ui_gpio_enabled off -> release_all(way='prp'); remote lock on -> the times of every call
+    that switched over PRP (both checked every hub round); a call that switched over PRP and has no gpio_set
+    any more -> release_all(way='prp', call=call) (checked every RELEASE_CHECK_S). Hub stop: all PRP times end.
+    Every release is audited ('gpio_release'). Never raises. """
 
-    def __init__(self, backend, has_right, enabled, audit, clock=time.monotonic):
+    def __init__(self, backend, has_right, enabled, audit, clock=time.monotonic, locked=is_remote_locked):
         self._backend = backend         # () -> RemoteGpio or None
         self._has_right = has_right
         self.enabled = enabled          # () -> the service is reachable (register() adds: PRP-UI itself on)
         self._audit = audit
         self._clock = clock
+        self._locked = locked           # () -> remote control locked (an error counts as locked)
         self._lock = threading.Lock()
         self._callers = set()           # calls with a granted gpio_set since the last release
         self._was_on = None
@@ -84,10 +86,8 @@ class ReleaseWatch:
             self._callers.add(str(call))
 
     def tick(self):
-        now = self._clock()
-        if now < self._next:
-            return
-        self._next = now + RELEASE_CHECK_S
+        """ every hub round (0.2 s): the switch and the remote lock (cheap reads, SECURITY>PRP-81 KANN 1: at
+        once instead of up to 2 s); the rights of the callers every RELEASE_CHECK_S """
         try:
             on = self.enabled() is True
         except Exception as ex:         # fail closed: unreadable counts as off, the times end
@@ -104,6 +104,16 @@ class ReleaseWatch:
         self._was_on = True
         with self._lock:
             callers = sorted(self._callers)
+        if callers and self._is_locked():
+            for call in callers:        # no right counts while locked; local times (no caller noted) stay
+                self._release('remote lock', call)
+            with self._lock:
+                self._callers.difference_update(callers)
+            return
+        now = self._clock()
+        if now < self._next:
+            return
+        self._next = now + RELEASE_CHECK_S
         for call in callers:
             try:
                 keep = self._has_right(call, 'gpio_set') is True
@@ -115,6 +125,14 @@ class ReleaseWatch:
                 self._release('right withdrawn', call)
                 with self._lock:
                     self._callers.discard(call)
+
+    def _is_locked(self) -> bool:
+        try:
+            return self._locked() is not False
+        except Exception as ex:         # fail closed: unreadable counts as locked
+            log_throttled(logger, logging.WARNING, ('prp_gpio_release_lock', type(ex).__name__),
+                          f"PRP GPIO: remote lock not readable ({type(ex).__name__}), PRP times end")
+            return True
 
     def stop(self):
         self._release('stopped')

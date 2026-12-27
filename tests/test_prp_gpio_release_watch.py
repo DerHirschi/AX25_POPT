@@ -37,8 +37,9 @@ class WatchTest(unittest.TestCase):
         self.rights = {'MD1OPR': True, 'MD2OPR': True}
         self.audits = []
         self.clock = Clock()
+        self.locked = False
         self.watch = wiring.ReleaseWatch(lambda: self.gpio, self._right, lambda: self.on, self._audit,
-                                         clock=self.clock)
+                                         clock=self.clock, locked=lambda: self.locked)
 
     def _right(self, call, name):
         assert name == 'gpio_set'
@@ -90,19 +91,45 @@ class WatchTest(unittest.TestCase):
             self.tick()
         self.assertEqual(self.gpio.calls[-1], ('prp', None))
 
-    def test_checked_every_release_check_s(self):
-        self.on = False
-        with self.assertLogs(level='WARNING'):
-            self.tick()
-        self.on = True
+    def test_rights_checked_every_release_check_s(self):
         self.watch.note('MD1OPR')
+        self.watch.tick()                                           # rights checked, next check in 2 s
         self.rights['MD1OPR'] = False
         self.clock.now += wiring.RELEASE_CHECK_S / 2
         self.watch.tick()
-        self.assertEqual(len(self.gpio.calls), 1)                   # not due yet
+        self.assertEqual(self.gpio.calls, [])                       # not due yet
         with self.assertLogs(level='WARNING'):
             self.tick()
-        self.assertEqual(len(self.gpio.calls), 2)
+        self.assertEqual(self.gpio.calls, [('prp', 'MD1OPR')])
+
+    def test_switch_off_and_lock_act_in_the_same_round(self):
+        """ SECURITY>PRP-81 KANN 1: no waiting for the 2 s check: the next hub round (0.2 s) ends the times """
+        self.watch.note('MD1OPR')
+        self.watch.note('MD2OPR')
+        self.watch.tick()                                           # rights checked just now
+        self.locked = True
+        with self.assertLogs(level='WARNING'):
+            self.watch.tick()                                       # same clock: the lock acts at once
+        self.assertEqual(sorted(self.gpio.calls), [('prp', 'MD1OPR'), ('prp', 'MD2OPR')])
+        self.assertEqual({a[2]['why'] for a in self.audits}, {'remote lock'})
+        self.watch.tick()
+        self.assertEqual(len(self.gpio.calls), 2)                   # once: the callers are forgotten
+        self.locked = False
+        self.on = False
+        with self.assertLogs(level='WARNING'):
+            self.watch.tick()                                       # same clock: the switch acts at once
+        self.assertEqual(self.gpio.calls[-1], ('prp', None))
+
+    def test_lock_without_callers_releases_nothing_and_unreadable_lock_counts(self):
+        self.locked = True
+        self.watch.tick()
+        self.assertEqual(self.gpio.calls, [])                       # local times (no PRP caller) stay
+        self.locked = False
+        self.watch.note('MD1OPR')
+        self.watch._locked = mock.Mock(side_effect=OSError('lock file'))
+        with self.assertLogs(level='WARNING'):
+            self.watch.tick()
+        self.assertEqual(self.gpio.calls, [('prp', 'MD1OPR')])
 
     def test_stop_ends_all_and_errors_never_raise(self):
         with self.assertLogs(level='WARNING'):
