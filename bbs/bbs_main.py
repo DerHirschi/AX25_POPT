@@ -995,7 +995,8 @@ class BBS:
         self._port_handler.api.set_pmsMailAlarm()
 
     # S7 (SECURITY>KOORDINATION-405, R68): notes a forward partner causes, gated per partner and cause
-    _GATE_CAUSES = {'no_route': 'bbs_spn_gate_c_no_route', 'rx_error': 'bbs_spn_gate_c_rx_error'}
+    _GATE_CAUSES = {'no_route': 'bbs_spn_gate_c_no_route', 'rx_error': 'bbs_spn_gate_c_rx_error',
+                    'rx_big': 'bbs_spn_gate_c_rx_big'}
 
     def _sysop_gate(self):
         gate = self.__dict__.get('_sysop_gate_obj')

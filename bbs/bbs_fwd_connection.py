@@ -19,7 +19,7 @@ from cli.cliStationIdent import get_station_id_obj
 from cli.cli_main import login_pw as lp
 from core.security import conn_ip, get_security
 from fnc.str_fnc import find_eol
-from cfg.log_helpers import log_throttled
+from cfg.log_helpers import log_throttled, safe_text
 from cfg.logger_config import logger, BBS_LOG
 from cfg.popt_config import POPT_CFG
 
@@ -950,11 +950,43 @@ class BBSConnection:
             return True
         return False
 
+    # R72 (KOORDINATION F7): what a mail may grow to while it comes in - as the passive forward
+    RX_SLACK = 4096          # bbs_passive_fwd.MAIL_SLACK
+    RX_PLAIN_MAX = 250_000   # bbs_passive_fwd.PLAIN_MAX: a text without a size (W0RLI SEND, size 0)
+
+    def _rx_limit(self, bid=None) -> int:
+        try:
+            size = int((self._rx_msg_header.get(bid) or {}).get('message_size', 0) or 0) if bid else 0
+        except (TypeError, ValueError):
+            size = 0
+        return size * 2 + self.RX_SLACK if size > 0 else self.RX_PLAIN_MAX
+
+    def _rx_too_big(self, bid=None) -> bool:
+        """ R72 (KOORDINATION F7): the receive buffer of an unfinished mail past _rx_limit - a partner sending without
+            an end filled memory, each frame reset the timeout. Abort the session (the mail stays at the partner, it
+            got no FS/next proposal for it), a WARNING without the partner's bytes, a sysop PN gated per partner """
+        limit = self._rx_limit(bid)
+        if len(self._rx_buff) <= limit:
+            return False
+        proposed = (self._rx_msg_header.get(bid) or {}).get('message_size', 0) if bid else 0
+        bid_text = safe_text(str(bid or '-'), 12)
+        self._partner_warn('rx_big', f'mail {bid_text} of {self._dest_bbs_call} past {limit} bytes '
+                                     f'(proposal {proposed}): session aborted')
+        self._bbs.set_bbs_statistic(self._dest_bbs_call, 'mail_rx_error', 1)
+        if hasattr(self._bbs, 'gated_sysop_msg'):
+            self._bbs.gated_sysop_msg(self._dest_bbs_call, 'rx_big', spn('bbs_spn_t_rx_big'),
+                                      spn('bbs_spn_rx_big', self._dest_bbs_call, bid_text, limit, proposed))
+        self._rx_buff = b''
+        self.end_conn()
+        return True
+
     def _get_msg(self):
         # 4
         bid        = list(self._rx_msg_header.keys())[0]
         bin_mode   = self._rx_msg_header.get(bid, {}).get('bin_mode', False)
         next_mail  = self._get_next_mail_fm_rx_buff(bin_mode=bin_mode)
+        if not next_mail and self._rx_too_big(bid):
+            return
         if next_mail:
             if bin_mode:
                 result = decode_bin_mail(next_mail)
@@ -1397,6 +1429,7 @@ class BBSConnection:
             self._w_cr_end = False
         mail = self._get_next_mail_fm_rx_buff(bin_mode=False)
         if not mail:
+            self._rx_too_big()          # F7: a SEND text has no size
             return
         self._parse_msg_safe(mail)
         self._rx_msg_header = {}
