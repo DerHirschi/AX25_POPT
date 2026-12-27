@@ -100,9 +100,10 @@ STEP_UP = frozenset({
     'prp.ui_key_set', 'prp.ui_key_remove', 'udbsync.key_new', 'udbsync.key_set', 'udbsync.key_clear',
     'core.quit',
 }) | REMOTE_SYSTEM
-# F5 (N173 'B': another account becomes admin, a password for another admin account) depends on the arguments,
-# not on the name: _account_step_up asks rights_manager.f5_action and answers 'always' (RECHTE R71 #4). No
-# command is F5 by its name alone, so this set stays empty on purpose; a name put here asks each time.
+# F5 (N173 'B': another account becomes admin, a password for another admin account - GUI, SYS, PRP, mail, telnet)
+# depends on the arguments, not on the name: _account_step_up asks rights_manager.f5_action and answers 'always'
+# (RECHTE R71 #4). No command is F5 by its name alone, so this set stays empty on purpose; a name put here asks
+# each time.
 STEP_UP_ALWAYS = frozenset()
 
 # a notice (warn) at the core's computer each time a remote admin runs it (SKIZZE §3, SECURITY>CORE-70 M4)
@@ -364,11 +365,11 @@ ARG_RULES.update({name: _account_rule(name) for name in ACCOUNT_CMDS})
 def _account_step_up(name, args, rec) -> str:
     """ RECHTE>CORE-9 B (F5: 'always') and C ('switch'); '' none """
     own = _base(getattr(rec, 'account', ''))
-    if name == 'userdb.sysweb_access_set':
-        if _rm('f5_action')(name, args, own):
-            return 'always'                              # (3) admin to another account, (4) another admin's pw
-        if str(args.get('password', '')):
-            return 'switch'
+    if _rm('f5_action')(name, args, own):
+        return 'always'     # (3) admin to another account, (4) a password of another admin (GUI, SYS, PRP, mail,
+        #                     telnet - KOORDINATION R71); f5_action answers '' for every other name
+    if name == 'userdb.sysweb_access_set' and str(args.get('password', '')):
+        return 'switch'
     if name in ('userdb.entry_set', 'userdb.entry_delete', 'rights.block_list_set', 'userdb.telnet_access_set'):
         if _rm('rights_opening')(name, args):
             return 'switch'
@@ -525,7 +526,7 @@ def plan_notice(entry, args, rec):
         account = safe_text(str(getattr(rec, 'account', '') or '?'), 12)
         kind = NOTICE_ALWAYS.get(name)
         target = ''
-        if not kind and name == 'userdb.sysweb_access_set':
+        if not kind:
             f5 = _rm('f5_action')(name, dict(args or {}), _base(getattr(rec, 'account', '')))
             if f5:                                      # F5 each time (SKIZZE §4, CORE-72 SOLL 1); never a password
                 kind, target = f'remote_{f5}', safe_text(str((args or {}).get('call', '')), 12)

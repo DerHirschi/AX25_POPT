@@ -95,6 +95,39 @@ class TestF5AlwaysAsks(unittest.TestCase):
         """fail-closed: f5_action raising (bad arguments) gives 'always', never a silent run"""
         self.assertEqual(self.need('userdb.sysweb_access_set', role='admin'), 'always')
 
+    # KOORDINATION R71 (after SECURITY>KOORDINATION-458): the other passwords of another admin's call
+    PW_CMDS = (('userdb.prp_password_set', {'password': PW}), ('userdb.sys_password_set', {'password': PW}),
+               ('userdb.mail_pw_set', {'password': PW}), ('userdb.mail_pw_clear', {}),
+               ('userdb.telnet_access_set', {'mode': 'password', 'password': PW}),
+               ('userdb.telnet_password_clear', {}))
+
+    def test_other_passwords_of_another_admin_always(self):
+        for name, extra in self.PW_CMDS:
+            with self.subTest(name=name):
+                args = dict(extra, call='MD2BBB-4')
+                self.assertEqual(self.refused(name, **args), '', 'allowed remotely')
+                self.assertEqual(self.need(name, **args), 'always')
+                kind, text = net_admin.plan_notice(_entry(name), args, self.rec)
+                self.assertEqual(kind, 'remote_admin_pw')
+                self.assertNotIn(PW, text)
+
+    def test_other_passwords_of_a_non_admin_or_own_only_the_switch(self):
+        for name, extra in self.PW_CMDS:
+            for call in ('MD3CCC', 'MD9NEW', OWN, OWN + '-7'):
+                with self.subTest(name=name, call=call):
+                    args = dict(extra, call=call)
+                    self.assertEqual(self.need(name, **args), 'switch')       # STEP_UP by name: gui.step_up
+                    self.assertIsNone(net_admin.plan_notice(_entry(name), args, self.rec))
+
+    def test_telnet_mode_alone_is_no_password(self):
+        args = {'call': 'MD2BBB', 'mode': 'off', 'password': ''}
+        self.assertEqual(self.need('userdb.telnet_access_set', **args), 'switch')
+        self.assertEqual(rm.f5_action('userdb.telnet_access_set', args, OWN, self.db), '')
+
+    def test_unrelated_names_never_read_args(self):
+        self.assertEqual(rm.f5_action('security.cfg_set', {}, OWN, self.db), '')
+        self.assertEqual(self.need('core.quit'), 'switch')
+
     def test_set_is_empty_on_purpose(self):
         self.assertEqual(net_admin.STEP_UP_ALWAYS, frozenset(),
                          'F5 is decided by f5_action; a name here asks every time - update this test and SKIZZE §5')

@@ -464,21 +464,36 @@ def own_account_hit(cmd: str, args: dict, own_base: str, user_db=None) -> bool:
     return False
 
 
+# KOORDINATION R71 (after SECURITY>KOORDINATION-458): F5 also covers the other passwords of another admin's call -
+# SYS, PRP, mail and telnet; set or cleared. telnet_access_set counts only with a password (a mode alone is none)
+F5_PASSWORD_CMDS = frozenset({'userdb.prp_password_set', 'userdb.sys_password_set', 'userdb.mail_pw_set',
+                              'userdb.mail_pw_clear', 'userdb.telnet_access_set', 'userdb.telnet_password_clear'})
+F5_CMDS = frozenset({'userdb.sysweb_access_set'}) | F5_PASSWORD_CMDS
+
+
 def f5_action(cmd: str, args: dict, own_base: str, user_db=None, global_rights=None) -> str:
     """ SECURITY>RECHTE-40 SOLL 2 (F5, step-up always): 'admin_grant' - another account becomes admin;
-    'admin_pw' - a password for another account that is admin now; '' otherwise. Only
-    userdb.sysweb_access_set (the one command for role and GUI password). Raises on bad arguments. """
-    if cmd != 'userdb.sysweb_access_set':
+    'admin_pw' - a password for another account that is admin now (the GUI password of sysweb_access_set, and
+    since R71 the SYS, PRP, mail and telnet password of that call, set or cleared: F5_PASSWORD_CMDS); ''
+    otherwise - also for the own call (own_account_hit, or the switch gui.step_up for the other passwords).
+    Any other cmd: '' without looking at args. Raises on bad arguments. """
+    if cmd not in F5_CMDS:
         return ''
     if user_db is None:
         user_db = _default_db()
     own = _base_call_of(str(own_base or ''))
     base = _base_call_of(str(args['call']))
     if not base or base == own:
-        return ''                       # the own account: own_account_hit (core_only)
-    role, password = str(args.get('role') or ''), str(args.get('password') or '')
+        return ''                       # the own account: own_account_hit (core_only) or the switch
     entry = user_db.get_entry(base, add_new=False)
     stored_role = str(getattr(entry, 'gui_role', '') or '') if entry is not None else ''
+    if cmd in F5_PASSWORD_CMDS:
+        if stored_role != 'admin':
+            return ''
+        if cmd == 'userdb.telnet_access_set' and not str(args.get('password') or ''):
+            return ''                   # only the access mode
+        return 'admin_pw'
+    role, password = str(args.get('role') or ''), str(args.get('password') or '')
     if role == 'admin' and stored_role != 'admin':
         return 'admin_grant'
     if password and (stored_role == 'admin' or role == 'admin'):

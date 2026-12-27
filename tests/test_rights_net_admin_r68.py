@@ -259,7 +259,10 @@ class TestOwnAccountAndF5(_Base):
         self.assertEqual(f5(call='MD2BBB', role='admin'), '')
         self.assertEqual(f5(call='MD3CCC', role='operator', password=PW), '')
         self.assertEqual(f5(call='MD1AAA', role='admin', password=PW), '')          # own: own_account_hit
-        self.assertEqual(rm.f5_action('userdb.prp_password_set', {'call': 'MD2BBB'}, 'MD1AAA', self.db), '')
+        # KOORDINATION R71: the PRP (SYS, mail, telnet) password of another admin is F5 too; of a non-admin not
+        self.assertEqual(rm.f5_action('userdb.prp_password_set', {'call': 'MD2BBB'}, 'MD1AAA', self.db), 'admin_pw')
+        self.assertEqual(rm.f5_action('userdb.prp_password_set', {'call': 'MD3CCC'}, 'MD1AAA', self.db), '')
+        self.assertEqual(rm.f5_action('userdb.entry_set', {'call': 'MD2BBB'}, 'MD1AAA', self.db), '')
 
 
 class TestOpeningKann(_Base):
