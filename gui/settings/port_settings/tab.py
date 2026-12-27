@@ -1408,6 +1408,12 @@ class PortSetTab:
             self._mesh_view.stop()
             self._mesh_view = None
 
+    def focus_dw_field(self, name: str) -> bool:
+        """ PRIO 99 c: the field name ('fx25tx', 'il2ptx') of the Dire Wolf view in sight with the focus (DEV-Direwolf's
+            DirewolfView.focus_field); False without a Dire Wolf view or without the hook. Changes no value """
+        focus = getattr(self._dw_view, 'focus_field', None)
+        return bool(focus(name)) if callable(focus) else False
+
     def _stop_dw_view(self):
         if self._dw_view is not None:
             self._dw_view.stop()

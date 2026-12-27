@@ -77,3 +77,29 @@ def spark_points(points, width: int, height: int, pad: int = 3) -> list:
         y = pad + (inner_h / 2 if not span_v else inner_h * (hi - val) / span_v)
         out += [round(x, 1), round(y, 1)]
     return out
+
+
+HINTS = (('fx25tx', 'dw_rxq_hint_fx25', 'fx25'), ('il2ptx', 'rxq_hint_il2p', 'il2p'))
+
+
+def hints(summary, own) -> list:
+    """ PRIO 99 c: [(field, text key)] of the hints 'station sends FX.25 / IL2P, own transmit of this port is off'
+        (rx_quality_view.fx25_hint / il2p_hint). own: ext.rx_own_fec of the port {fx25tx (0 off), il2ptx (-1 off)};
+        a value None (not known) or no answer gives no hint - better none than a wrong one """
+    if not isinstance(own, Mapping) or summary is None:
+        return []
+    out = []
+    fx25, il2p = own.get('fx25tx'), own.get('il2ptx')
+    if isinstance(fx25, int) and not isinstance(fx25, bool) and rqv.fx25_hint(summary, fx25 != 0):
+        out.append(HINTS[0][:2])
+    if isinstance(il2p, int) and not isinstance(il2p, bool) and rqv.il2p_hint(summary, il2p >= 0):
+        out.append(HINTS[1][:2])
+    return out
+
+
+def merged(live, rec):
+    """ the live summary of ext.rx_quality (IL2P counts only there) over the one of the record """
+    base = summary_of(rec) or {}
+    if isinstance(live, Mapping):
+        base = dict(base, **{k: v for k, v in live.items() if v is not None})
+    return base or None

@@ -163,6 +163,12 @@ class TestFit(_Base):
 
     def _fit(self, win, theme=''):
         from gui.gui_classes import guiCL_fit
+        frame = win._peer_params_frame          # P99 c: the worst case - both hints with the button shown
+        if frame._rec is not None:
+            frame._own[frame._rec.get('port')] = {'fx25tx': 0, 'il2ptx': -1}
+            frame._live = {'rx_il2p': {'n': 5}}
+            frame._show_hint()
+            win.update_idletasks()
         bad = [(theme, guiCL_fit.fit_line('userdb', r)) for r in guiCL_fit.fit_report(win)]
         bad += [(theme, 'scroll', r['where']) for r in guiCL_fit.scroll_report(win) if r['scrolls']]
         return bad + self._columns_shown(win, theme)

@@ -395,7 +395,9 @@ class UserDB(tk.Toplevel):
         # U7-6: learned link parameters of the peer, read only (gui/UserDB/guiUserDB_peer_params.py)
         tab4.columnconfigure(0, weight=1)
         self._peer_params_frame = GuiPeerParams(tab4, self._read_peer_params,
-                                                POPT_CFG.get_guiCFG_language(), self._peer_params_learning_on)
+                                                POPT_CFG.get_guiCFG_language(), self._peer_params_learning_on,
+                                                ask_live=self._read_rx_live, ask_own=self._read_rx_own_fec,
+                                                open_setting=self._open_port_setting)       # P99 c
         self._peer_params_frame.grid(row=3, column=0, sticky='we', padx=12, pady=(10, 4))
         ################################
         #
@@ -767,6 +769,21 @@ class UserDB(tk.Toplevel):
         """ U7-6: the learned link parameters of call - slow query userdb.peer_params, done(ok, error, records) """
         from gui.guiMain.ui_access import core_query_then
         return core_query_then(self._root_win, 'userdb.peer_params', done, call=call)
+
+    def _read_rx_live(self, call: str, port, done) -> int:
+        """ P99 c: live reception summary of call on port (DEV-Direwolf ext.rx_quality), without waiting """
+        from gui.guiMain.ui_access import core_query_async
+        return core_query_async(self._root_win, 'ext.rx_quality', done, call=call, port=int(port))
+
+    def _read_rx_own_fec(self, port, done) -> int:
+        """ P99 c: FX25TX / IL2PTX of the port's Dire Wolf (slow query ext.rx_own_fec) """
+        from gui.guiMain.ui_access import core_query_then
+        return core_query_then(self._root_win, 'ext.rx_own_fec', done, port=int(port))
+
+    def _open_port_setting(self, port, field: str):
+        """ P99 c: the Dire Wolf setting of the port with the field in sight; PoPT never switches it """
+        from gui.settings.port_open import open_port_field
+        open_port_field(self._root_win, port, field)
 
     def _peer_params_learning_on(self) -> bool:
         return self._user_db.peer_params_learning()
