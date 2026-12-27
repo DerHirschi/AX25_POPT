@@ -34,7 +34,7 @@ PEER_PARAMS_MAX = 5000          # spec 7: peer_params_max default
 PEER_PARAMS_KEEP_DAYS = 365     # spec 7: clean-up
 KEEP_MAX = 200                  # rows of one write protected from eviction (2 values each)
 DATA_MAX = 60000                # characters of `data` (UserDB: about 3-4 KB per row)
-_CALL_RE = re.compile(r'^[A-Z0-9/]{1,9}(-[0-9]{1,2})?$')
+_CALL_RE = re.compile(r'[A-Z0-9/]{1,9}(-[0-9]{1,2})?')     # fullmatch: no '\n' (R73)
 _TABLE = 'peer_params'
 _INDEX = 'idx_peerpar_last'
 
@@ -78,7 +78,7 @@ def peer_params_group_indexes() -> tuple:
 
 def _key(call, port) -> tuple:
     c = str(call or '').strip().upper()
-    if not _CALL_RE.match(c):
+    if not _CALL_RE.fullmatch(c):
         raise ValueError(f"peer_params: {call!r} is no call with SSID")
     if isinstance(port, bool) or not isinstance(port, int) or not -32768 <= port <= 32767:
         raise ValueError(f"peer_params: port {port!r} is no port id")

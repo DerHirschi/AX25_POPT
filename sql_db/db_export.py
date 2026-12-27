@@ -45,7 +45,7 @@ from sql_db.db_maint import (DIR_MODE, FILE_MODE, SPACE_MARGIN, MaintResult, _fs
 EXPORT_FORMAT = 'popt-neutral-1'
 EXPORT_PREFIX = 'popt_db_export_'
 EXPORT_TIME_FORMAT = '%Y%m%d-%H%M%S'
-_EXPORT_RE = re.compile(r'^' + re.escape(EXPORT_PREFIX) + r'(?P<ts>\d{8}-\d{6})$')
+_EXPORT_RE = re.compile(re.escape(EXPORT_PREFIX) + r'(?P<ts>\d{8}-\d{6})')    # fullmatch: no '\n' (R73)
 PART_SUFFIX = '.part'
 MANIFEST = 'manifest.json'
 EXPORT_CHUNK = 1000
@@ -55,8 +55,10 @@ _AUTO_RE = re.compile(r'\bAUTO_INCREMENT=(\d+)', re.I)
 MANIFEST_MAX_BYTES = 16_000_000
 LINE_MAX_BYTES = 64_000_000     # one row (a mail of a few MB is base64 in it)
 BATCH_MAX_BYTES = 16_000_000    # rows kept in memory for one INSERT batch
-NAME_RE = re.compile(r'^[A-Za-z_][A-Za-z0-9_]{0,63}$')
-_SHA_RE = re.compile(r'^[0-9a-f]{64}$')
+# R73 (Testwache RE-DOLLAR): fullmatch only - a '$' at the end lets a trailing '\n' through (a table
+# or column name of a manifest is SQL; SECURITY)
+NAME_RE = re.compile(r'[A-Za-z_][A-Za-z0-9_]{0,63}')
+_SHA_RE = re.compile(r'[0-9a-f]{64}')
 _QUOTED_RE = re.compile(r"`[^`]*`|\"[^\"]*\"|'(?:[^']|'')*'")
 # words that never belong into CREATE TABLE / INDEX of PoPT (ON UPDATE / ON DELETE of a column or key are removed
 # before; TEMP and VIRTUAL tables fail the CREATE TABLE pattern itself)
@@ -277,7 +279,7 @@ def list_exports(target_dir: str) -> list:
     except OSError:
         return []
     for name in names:
-        m = _EXPORT_RE.match(name)
+        m = _EXPORT_RE.fullmatch(name)
         if m and os.path.isfile(os.path.join(target_dir, name, MANIFEST)):
             try:
                 out.append((datetime.strptime(m.group('ts'), EXPORT_TIME_FORMAT), os.path.join(target_dir, name)))
@@ -324,7 +326,7 @@ def export_neutral(conn, mysql: bool, target_dir: str, now: Optional[datetime] =
     try:
         _make_private_dir(target_dir)
         for name in os.listdir(target_dir):         # leftovers of an aborted run (only our own names)
-            if name.endswith(PART_SUFFIX) and _EXPORT_RE.match(name[:-len(PART_SUFFIX)]):
+            if name.endswith(PART_SUFFIX) and _EXPORT_RE.fullmatch(name[:-len(PART_SUFFIX)]):
                 shutil.rmtree(os.path.join(target_dir, name), ignore_errors=True)
         bad = sorted(t for t, e in d.engines().items() if e.upper() != 'INNODB')
         if bad:
@@ -405,17 +407,17 @@ def _is_int(value) -> bool:
 
 
 def _check_spec(table, spec, mysql):
-    if not isinstance(table, str) or not NAME_RE.match(table):
+    if not isinstance(table, str) or not NAME_RE.fullmatch(table):
         raise _CheckError(f'manifest: table name not allowed: {str(table)[:70]!r}')
     if not isinstance(spec, dict):
         raise _CheckError(f'manifest: {table}: no table entry')
     cols, pk, ddl = spec.get('columns'), spec.get('primary_key'), spec.get('ddl')
     if (not isinstance(cols, list) or not cols or len(cols) > 500
-            or not all(isinstance(c, str) and NAME_RE.match(c) for c in cols) or len(set(cols)) != len(cols)):
+            or not all(isinstance(c, str) and NAME_RE.fullmatch(c) for c in cols) or len(set(cols)) != len(cols)):
         raise _CheckError(f'manifest: {table}: columns not allowed')
     if not isinstance(pk, list) or not all(c in cols for c in pk):
         raise _CheckError(f'manifest: {table}: primary key not allowed')
-    if not _is_int(spec.get('rows')) or spec['rows'] < 0 or not _SHA_RE.match(str(spec.get('sha256', ''))):
+    if not _is_int(spec.get('rows')) or spec['rows'] < 0 or not _SHA_RE.fullmatch(str(spec.get('sha256', ''))):
         raise _CheckError(f'manifest: {table}: rows / sha256 not allowed')
     auto = spec.get('auto_increment')
     if auto is not None and (not _is_int(auto) or auto < 0):

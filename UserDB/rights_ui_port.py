@@ -143,14 +143,14 @@ BLOCK_LIST_MAX = 1000       # entries (NET_MAX_ITEMS; the list is local only any
 AUDIT_CALLS_MAX = 50        # calls per side (added / removed) in the audit entry
 CALL_TEXT_MAX = 16          # characters of one entry before it is checked at all
 SAVE_WAIT_S = 10            # seconds the answer waits for the main config on disk
-_CALL_CHARS = re.compile(r'^[A-Z0-9-]+$')
+_CALL_CHARS = re.compile(r'[A-Z0-9-]+')           # fullmatch: no '\n' (R73)
 
 
 def _valid_call(call: str) -> bool:
     """ the rule of core.wizard.checks.is_valid_call (that module is the local GUI's and the consoles', not the
         facade's: tests/test_rights_set_level_h3.py): ASCII A-Z/0-9, at most one SSID, validate_ax25Call """
     from fnc.ax25_fnc import validate_ax25Call
-    if not call or call.count('-') > 1 or not _CALL_CHARS.match(call):
+    if not call or call.count('-') > 1 or not _CALL_CHARS.fullmatch(call):
         return False
     try:
         return bool(validate_ax25Call(call))
