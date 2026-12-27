@@ -4,7 +4,8 @@ A1 the filter row - time span 24 h / 7 d / 30 d, port (from the ports seen in th
 call with depth - each change asks net.graph again with since_h / port_id / call / depth, also while an answer is
 on the way (asked again after it, never two at once); the route search takes the same time span.
 A3 the schema - mouse wheel and the zoom bar zoom 1-8x around the point (the station under it stays), dragging the
-empty canvas moves the zoomed picture, a tooltip names a station (type, last heard, origin of its place) or an
+empty canvas moves the picture (also at 100 %, user 27.12.), a double click on it or 0 resets, + - and the arrows
+after a click into it (gui/gui_classes/zoom_pan, shared with the routing schema), a tooltip names a station (type, last heard, origin of its place) or an
 edge (layer, certainty, 'probably NET/ROM', times seen, port, RTT), the right click offers the way there and the
 surroundings. Counter checks: the compact frame (MH tab) has no filter row; zoom at 1x does not move.
 A2 a chosen station asks net.station (one line: sources, last heard, links, last NRR); "Connect..." fills the connect
@@ -89,6 +90,10 @@ class TestFilters(_Lagebild):
         self.assertEqual(compact.query_args()['since_h'], 24)
 
 
+def ev(x, y):
+    return type('E', (), {'x': x, 'y': y})()
+
+
 class TestSchema(_Lagebild):
     def canvas(self):
         self.loaded()
@@ -112,18 +117,50 @@ class TestSchema(_Lagebild):
         nc.draw()
         self.assertEqual((nc.zoom, nc.pan), (1.0, (0.0, 0.0)))
 
-    def test_drag_moves_only_when_zoomed(self):
+    def test_drag_moves_also_at_100_percent_and_double_click_resets(self):
+        # user 27.12. (via KOORDINATION): move like the old Netplan plot - also unzoomed
         nc = self.canvas()
         x0, y0 = nc.positions['MD1OWN']
         ev = lambda x, y: type('E', (), {'x': x, 'y': y})()
-        nc._press(ev(5, 5))
-        nc._drag_move(ev(45, 25))
-        self.assertEqual(nc.pan, (0.0, 0.0))            # 1x: the picture fits, nothing to move
+        self.press(nc, 5, 5)
+        nc.view.drag(ev(45, 25))
+        nc.view.release(ev(45, 25))
+        self.assertEqual((nc.zoom, nc.pan), (1.0, (40.0, 20.0)))
+        nc.draw()
+        self.assertEqual(nc.positions['MD1OWN'], (x0 + 40, y0 + 20))
+        nc.view.double(ev(5, 5))                         # the empty canvas: back to 100 %, centred
+        self.assertEqual((nc.zoom, nc.pan), (1.0, (0.0, 0.0)))
+
+    def test_counter_check_drag_on_a_station_moves_nothing(self):
+        nc = self.canvas()
+        x, y = nc.positions['MD3NOD']
+        ev = lambda a, b: type('E', (), {'x': a, 'y': b})()
+        self.press(nc, x, y)
+        nc.view.drag(ev(x + 40, y + 20))
+        nc.view.release(ev(x + 40, y + 20))
+        self.assertEqual(nc.pan, (0.0, 0.0))
+        self.assertEqual(nc.selected, 'MD3NOD')          # a click on it chose it
+        self.assertEqual(nc.view.double(ev(x, y)), None)
         nc.zoom_by(2.0)
-        nc._press(ev(5, 5))
-        nc._drag_move(ev(45, 25))
-        nc._release(ev(45, 25))
-        self.assertNotEqual(nc.pan, (0.0, 0.0))
+        nc.view.double(ev(x, y))                         # a double click on a station does not reset
+        self.assertEqual(nc.zoom, 2.0)
+
+    @staticmethod
+    def press(nc, x, y):
+        """ what <ButtonPress-1> runs: ZoomPan first (bound first), then the station click """
+        nc.view.press(ev(x, y))
+        nc._press(ev(x, y))
+
+    def test_keys_after_a_click_into_the_picture(self):
+        from unittest import mock
+        from gui.gui_classes import zoom_pan
+        nc = self.canvas()
+        with mock.patch.object(nc.canvas, 'focus_set') as focus:
+            self.press(nc, 5, 5)
+        focus.assert_called_once_with()                  # the keys only after a click into the picture
+        for seq in zoom_pan.ZOOM_IN_KEYS + zoom_pan.ZOOM_OUT_KEYS + zoom_pan.FIT_KEYS + tuple(zoom_pan.ARROWS):
+            self.assertIn('break', nc.canvas.bind(seq) or '', seq)     # bound, the window does not see them
+        self.assertTrue(nc.canvas.bind('<MouseWheel>'))
 
     def test_tooltips_of_station_and_edge(self):
         self.loaded()

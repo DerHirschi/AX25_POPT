@@ -9,7 +9,10 @@ what it is given (no core access); redrawn after a resize (once per idle round) 
     .selected
     .zoom_by(factor, at=None) / .zoom_fit()  zoom 1-8x around a point, as in the routing schema (R71, A3): mouse
                                              wheel, the small bar at the top right; dragging the empty canvas moves
-                                             the zoomed picture
+                                             the picture, also at 100 % (user 27.12., like the old Netplan plot); a
+                                             double click on the empty canvas or ⤢ goes back to 100 %, centred;
+                                             keys after a click into it: + - 0 and the arrows. All of it is
+                                             gui/gui_classes/zoom_pan.ZoomPan, shared with the routing schema
 tip_text('station', call) / tip_text('edge', Edge) gives the tooltip ('' none); on_menu(call, event) for a
 right click on a station (call '' on the empty canvas).
 FWD frame (R71 C2/C3): edge_colour(edge) -> colour or None (the run time), badge(call) -> 'down' (red cross) /
@@ -20,6 +23,7 @@ import tkinter as tk
 from tkinter import ttk
 
 from gui.gui_classes.guiCL_tooltip import Tooltip
+from gui.gui_classes.zoom_pan import ZOOM_MAX, ZOOM_MIN, ZOOM_STEP, ZoomPan  # noqa: F401  (ZOOM_* for callers)
 from gui.netmap import layout, styles
 from gui.routing.common import is_dark, palette, theme_background, theme_foreground
 
@@ -27,7 +31,6 @@ R_NODE = 7
 R_OWN = 10
 MARK_COLOUR = '#e67e22'         # a found way (route search / connect chain): orange, wider, on top
 DOWN_COLOUR = '#c0392b'         # a partner that is down: a red cross over its box (FWD frame)
-ZOOM_MIN, ZOOM_MAX, ZOOM_STEP = 1.0, 8.0, 1.25      # as gui/routing/tab_network.py
 
 
 def _lighter_tk(widget, colour: str, share: float = styles.LIGHTER) -> str:
@@ -86,17 +89,14 @@ class NetCanvas(ttk.Frame):
         self._pending = None
         self._size = (0, 0)
         self.positions = {}
-        self.zoom, self.pan = ZOOM_MIN, (0.0, 0.0)
-        self._drag = None
         self._wh = (50, 50)
+        self.view = ZoomPan(self.canvas, self._redraw_soon, size=lambda: self._wh,
+                            on_item=lambda x, y: bool(self.call_at(x, y)), on_zoom=self._zoom_shown)
         self.canvas.bind('<Configure>', self._resized)
-        self.canvas.bind('<ButtonPress-1>', self._press)
-        self.canvas.bind('<B1-Motion>', self._drag_move)
-        self.canvas.bind('<ButtonRelease-1>', self._release)
-        for seq in ('<MouseWheel>', '<Button-4>', '<Button-5>'):
-            self.canvas.bind(seq, self._wheel)
+        self.view.bind()
+        self.canvas.bind('<ButtonPress-1>', self._press, add='+')
         self.canvas.bind('<Button-3>', self._menu)
-        self.canvas.bind('<Double-Button-1>', self._double)
+        self.canvas.bind('<Double-Button-1>', self._double, add='+')
         # the zoom bar on the canvas (place: no height taken from the picture, no scroll)
         bar = self.zoom_bar = ttk.Frame(self)
         ttk.Button(bar, text='−', width=2, command=lambda: self.zoom_by(1 / ZOOM_STEP)).pack(side=tk.LEFT)
@@ -150,7 +150,7 @@ class NetCanvas(ttk.Frame):
         h = c.winfo_height() if c.winfo_height() > 1 else c.winfo_reqheight()
         w, h = max(50, w), max(50, h)
         self._wh = (w, h)                 # zoom_by works in the same frame as the drawing
-        pos = self.positions = self._zoomed(layout.ring_layout(view, w, h), w, h)
+        pos = self.positions = self.view.apply(layout.ring_layout(view, w, h), w, h)
         fg = theme_foreground(self)
         for i, edge in enumerate(view.edges):
             if edge.a in pos and edge.b in pos:
@@ -158,13 +158,6 @@ class NetCanvas(ttk.Frame):
         c.tag_raise('edge_marked')         # a found way over the other lines, under the stations
         for call, st in view.stations.items():
             self._station(call, st, pos[call], fg, view.rings.get(call))
-
-    def _zoomed(self, pos: dict, w, h) -> dict:
-        if self.zoom == ZOOM_MIN and self.pan == (0.0, 0.0):
-            return pos
-        cx, cy = w / 2, h / 2
-        z, (px, py) = self.zoom, self.pan
-        return {call: (cx + (x - cx) * z + px, cy + (y - cy) * z + py) for call, (x, y) in pos.items()}
 
     def _edge(self, edge, p1, p2, index=0):
         c = self.canvas
@@ -282,52 +275,40 @@ class NetCanvas(ttk.Frame):
         if self._on_select is not None:
             self._on_select(call)
 
-    def _press(self, event):
-        on_station = bool(self.call_at(event.x, event.y))
-        self._drag = None if on_station or self.zoom == ZOOM_MIN else [event.x, event.y, self.pan, False]
-        if on_station:
-            self._click(event)
+    # ---------------------------------------------------------------- zoom and move: ZoomPan (self.view)
+    @property
+    def zoom(self) -> float:
+        return self.view.zoom
 
-    def _drag_move(self, event):
-        if self._drag is None:
-            return
-        x0, y0, (px, py), _moved = self._drag
-        self._drag[3] = True
-        self.pan = (px + event.x - x0, py + event.y - y0)
-        self._redraw_soon()
+    @property
+    def pan(self) -> tuple:
+        return self.view.pan
 
-    def _release(self, _event):
-        self._drag = None
-
-    def _wheel(self, event):
-        up = getattr(event, 'num', 0) == 4 or getattr(event, 'delta', 0) > 0
-        self.zoom_by(ZOOM_STEP if up else 1 / ZOOM_STEP, at=(event.x, event.y))
-        return 'break'
+    def _zoom_shown(self, zoom):
+        self.zoom_label.configure(text=f'{round(zoom * 100)} %')
 
     def zoom_by(self, factor: float, at=None):
         """ zoom by factor around the point at (canvas px; None = the middle): that point stays in place """
-        old = self.zoom
-        new = min(ZOOM_MAX, max(ZOOM_MIN, old * factor))
-        if new == old:
-            return
-        w, h = self._wh
-        mx, my = at if at is not None else (w / 2, h / 2)
-        cx, cy = w / 2 + self.pan[0], h / 2 + self.pan[1]
-        k = new / old
-        self.pan = (0.0, 0.0) if new == ZOOM_MIN else (mx - (mx - cx) * k - w / 2, my - (my - cy) * k - h / 2)
-        self.zoom = new
-        self.zoom_label.configure(text=f'{round(new * 100)} %')
-        self._redraw_soon()
+        self.view.zoom_by(factor, at)
 
     def zoom_fit(self):
-        self.zoom, self.pan = ZOOM_MIN, (0.0, 0.0)
-        self.zoom_label.configure(text='100 %')
-        self._redraw_soon()
+        self.view.fit()
+
+    def _press(self, event):
+        """ a click on a station chooses it (dragging the empty canvas is ZoomPan's) """
+        if self.call_at(event.x, event.y):
+            self._click(event)
+
+    def _drag_move(self, event):
+        self.view.drag(event)
+
+    def _release(self, event):
+        self.view.release(event)
 
     def _double(self, event):
         call = self.call_at(event.x, event.y)
         if call and self._on_double is not None:
-            self._on_double(call)
+            self._on_double(call)           # the empty canvas: ZoomPan goes back to 100 %
 
     def _menu(self, event):
         if self._on_menu is not None:
