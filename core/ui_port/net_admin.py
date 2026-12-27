@@ -224,6 +224,24 @@ def _items3(name, args) -> list:
     return [(area, _stored(area), value) for area, value in _cfg_items(name, args)]
 
 
+# the counterpart (PRIO 107, WEB>CORE-11 point 4): a switch the net may never turn on - only at the core's computer,
+# also with gui.remote_system; turning it off (or leaving it off / on) stays open. area -> keys
+OPEN_LOCAL_ONLY = {'mqtt_cfg': frozenset({'enabled', 'commands'})}
+
+
+def opening_local_only(area, old, new) -> list:
+    """ the OPEN_LOCAL_ONLY keys of area that new turns on (True now, not True before); an unknown shape: every
+    key the area has (fail closed) """
+    keys = OPEN_LOCAL_ONLY.get(area)
+    if not keys:
+        return []
+    if not isinstance(new, dict):
+        return sorted(keys)
+    before = old if isinstance(old, dict) else {}
+    # a key left out keeps its stored value; any truthy value counts as on (the area's normalize decides later)
+    return sorted(k for k in keys if bool(new.get(k, before.get(k))) and before.get(k) is not True)
+
+
 def _closing(area, key, new) -> bool:
     """ key of area is a CLOSE_ALWAYS switch and new sets it off """
     return key in CLOSE_ALWAYS.get(area, ()) and isinstance(new, dict) and new.get(key) is False
@@ -616,6 +634,8 @@ def _cfg_rule(name):
 def _cfg_item_rule(area, old, value) -> str:
     if area in CORE_ONLY_AREAS:
         return f'{CORE_ONLY_TEXT} (from the net: {CORE_ONLY_AREAS[area]})'
+    if opening_local_only(area, old, value):
+        return CORE_ONLY_TEXT               # OPEN_LOCAL_ONLY: switched on at the core's computer only
     if area == PRP_AREA and new_leaves(old, value, _is_shell_key):
         return CORE_ONLY_TEXT               # the console: never from the net, also with remote_system
     if area == AUTOMATION_AREA and automation_cfg_hits(old, value)[0]:
