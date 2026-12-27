@@ -9,12 +9,22 @@ import json
 import math
 import time
 
+# P99 (DW_EMPFANGSGUETE 5): the reception quality kinds came as further sample lists of the same record. The
+# version stays 1: the change only adds keys inside `data`, 2.127.88 and older read such a row and drop the new
+# lists (normalize); a version 2 would make them ignore and rebuild every record after a downgrade
 RECORD_VER = 1
 RING_LEN = 32
 SW_MAX = 40
 PARAMS = ('t1', 'resp', 't3', 'n2')
+# reception quality of the peer as heard by us (Direwolf, P99): audio level 0-999, FEC kind 0 = AX.25 / 1 = FX.25.
+# Samples [value, 1.0, ts, link] like PARAMS; they come in part records (links 0) from core/ext_process/rx_quality,
+# also for stations heard only in UI frames. Not in PARAMS: no timer, no confidence level, no summary column
+RX_PARAMS = ('rx_level', 'rx_fec')
+SAMPLE_KINDS = PARAMS + RX_PARAMS
 # plausible ranges, spec 3.7 (inclusive)
-RANGES = {'t1': (0.5, 300.0), 'resp': (0.0, 30.0), 't3': (10.0, 3600.0), 'n2': (1, 50)}
+RANGES = {'t1': (0.5, 300.0), 'resp': (0.0, 30.0), 't3': (10.0, 3600.0), 'n2': (1, 50),
+          'rx_level': (0, 999), 'rx_fec': (0, 1)}
+_INT_KINDS = ('rx_level', 'rx_fec')
 PACLEN_RANGE = (1, 4096)
 MAXFRAME_RANGE = {8: (1, 7), 128: (1, 127)}
 AGE_DOWNGRADE_S = 180 * 86400   # spec 4: older than 180 days -> one level down
@@ -51,7 +61,7 @@ def _int(value):
 def empty_record(call: str, port, now=None) -> dict:
     now = int(time.time() if now is None else now)
     return {'ver': RECORD_VER, 'call': str(call or '').upper(), 'port': _int(port) if port is not None else -1,
-            'first_seen': now, 'last_seen': now, 'links': 0, 'samples': {p: [] for p in PARAMS},
+            'first_seen': now, 'last_seen': now, 'links': 0, 'samples': {p: [] for p in SAMPLE_KINDS},
             'maxframe_min': None, 'paclen_min': None, 'modulo': None, 'dama': None, 'xid': {}, 'sw': ''}
 
 
@@ -71,6 +81,10 @@ def _clean_samples(param, samples, links):
         link = _int(smp[3]) if len(smp) > 3 else 0
         if value is None or ts is None or not in_range(param, value):
             continue
+        if param in _INT_KINDS:
+            if value != int(value):
+                continue
+            value = int(value)
         weight = 0.5 if weight is not None and weight < 1.0 else 1.0
         if link is None or not 0 <= link < max(1, links):
             link = 0
@@ -88,7 +102,7 @@ def normalize(rec) -> dict:
     out['last_seen'] = max(out['first_seen'], _int(rec.get('last_seen')) or out['first_seen'])
     out['links'] = max(0, _int(rec.get('links')) or 0)
     samples = rec.get('samples') if isinstance(rec.get('samples'), dict) else {}
-    for p in PARAMS:
+    for p in SAMPLE_KINDS:
         out['samples'][p] = _clean_samples(p, samples.get(p), out['links'])[-RING_LEN:]
     modulo = _int(rec.get('modulo'))
     out['modulo'] = modulo if modulo in (8, 128) else None
@@ -121,7 +135,7 @@ def merge_records(old, new) -> dict:
     out['links'] = old['links'] + new['links']
     # a part record (links 0) continues the last link counted; a link record comes after the stored ones
     shift = old['links'] if new['links'] else max(0, old['links'] - 1)
-    for p in PARAMS:
+    for p in SAMPLE_KINDS:
         moved = [[v, w, ts, min(link + shift, max(0, out['links'] - 1))] for v, w, ts, link in new['samples'][p]]
         out['samples'][p] = sorted(old['samples'][p] + moved, key=lambda s: s[2])[-RING_LEN:]
     for key in ('maxframe_min', 'paclen_min'):
@@ -148,6 +162,38 @@ def next_part(rec) -> dict:
         part[key] = rec[key]
     part['xid'] = dict(rec['xid'])
     return part
+
+
+def rx_part(call: str, port, rx_level=(), rx_fec=(), now=None) -> dict:
+    """ P99 (DW_EMPFANGSGUETE 5): part record (links 0, as next_part) with reception samples [(ts, value), ...]
+        per kind - for PeerParamsStore.put_link() at most every 10 min per entry and at the end of PoPT. Samples
+        out of range or None (FEC unknown) are dropped; None when nothing is left or the call is empty. """
+    if not str(call or '').strip():
+        return None
+    rec = empty_record(call, port, now=now)
+    kept = 0
+    for kind, samples in (('rx_level', rx_level), ('rx_fec', rx_fec)):
+        rows = []
+        for smp in samples or ():
+            if isinstance(smp, (list, tuple)) and len(smp) >= 2:
+                rows.append([smp[1], 1.0, smp[0], 0])
+        rec['samples'][kind] = _clean_samples(kind, rows, 0)[-RING_LEN:]
+        kept += len(rec['samples'][kind])
+    if not kept:
+        return None
+    stamps = [s[2] for k in RX_PARAMS for s in rec['samples'][k]]
+    rec['first_seen'] = min(stamps)
+    rec['last_seen'] = max(stamps)
+    return normalize(rec)
+
+
+def rx_stats(rec) -> dict:
+    """ derived reception values, never stored: {'rx_level': param_stats() or None, 'rx_fec_share': share of
+        FX.25 over the kept FEC samples (0.0 .. 1.0) or None, 'rx_fec_n': number of FEC samples} """
+    fec = [s[0] for s in ((rec or {}).get('samples') or {}).get('rx_fec') or ()]
+    return {'rx_level': param_stats(rec, 'rx_level'),
+            'rx_fec_share': (sum(1 for v in fec if v == 1) / len(fec)) if fec else None,
+            'rx_fec_n': len(fec)}
 
 
 def _percentile(sorted_values, frac):

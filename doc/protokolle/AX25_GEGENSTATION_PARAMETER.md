@@ -63,8 +63,12 @@ an own table of the PoPT database, not as a UserDB field.
 | `dama` | bool / unknown | `dama_hint` of frames of the peer |
 | `xid` | dict or empty | the values the peer sent in an XID (they win over every estimate) |
 | `sw` | text ≤ 40 | software from its station ID `{…}`, BBS SID `[…]` or a known banner |
+| `rx_level`, `rx_fec` | 0–999, 0/1 | reception of the peer as heard by us (PRIO 99, `DW_EMPFANGSGUETE.md` 5): audio level and FEC kind (0 = AX.25, 1 = FX.25), samples like the parameters; derived: level `med`/`lo`/`hi`/`n`/`last`, FX.25 share |
 
 - Kept samples per parameter: the last 32 (ring). Median and percentiles over these.
+- `rx_level`/`rx_fec` come only in part records (`links` 0, `rx_part()`), at most every 10 min per entry and at
+  the end of PoPT; a station heard only in UI frames gets a record with `links` 0. They have no confidence level
+  and no summary column. Derived values (median, FX.25 share) are computed, never stored.
 - No field holds frame contents, texts of the QSO or position data.
 
 ## 3. Estimators
@@ -234,6 +238,9 @@ Per parameter:
 
 ## 9. Compatibility
 
+- PRIO 99: the reception lists are new keys in `data`; table and record version (1) stay. A row of 2.127.88
+  reads unchanged and gains the lists on the next write; 2.127.88 reads a new row and drops the lists. A version
+  2 would have made older versions ignore and rebuild every record after a downgrade.
 - Nothing on the wire changes. Works with every AX.25 peer.
 - XID (AX.25 2.2) is only read when the peer sends it; PoPT does not start an XID for this.
 
