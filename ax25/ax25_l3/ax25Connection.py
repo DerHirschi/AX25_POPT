@@ -26,6 +26,7 @@ from cli import CLI_OPT, NoneCLI
 from ax25.ax25_util.pipe_endpoint import ConnPipeEndpoint
 from ax25.ax25_l2.ax25dec_enc import AX25Frame, describe_frmr, bl2str, mod8_i_frame_on_eax
 from ax25.ax25_l3 import peer_params
+from core import auto_login_gate
 from cfg.port_kind import port_kind
 from ax25.ax25Error import AX25DecodingERROR
 from ax25.ax25_l3.eax_config import (normalize_eax_cfg, eax_peer, eax_peer_set, xid_refused, xid_refused_set,
@@ -253,6 +254,8 @@ class AX25Conn:
         (outgoing connection of a remote user, e.g. 'C' in the node CLI or a NET/ROM downlink)
         stat_cfg_alias_of: own call is the routing alias of this station (incoming connect
         to the node alias, TNN istome()): its config and CLI are used as our own """
+        if auto_login_gate.is_blocked():
+            self.auto_login_off = True      # built for a GUI client that is not admin (SECURITY>CORE-85 KANN 3)
         self._stat_cfg_fallback = str(stat_cfg_fallback or '')
         self._stat_cfg_alias_of = str(stat_cfg_alias_of or '')
         self._stat_cfg_borrowed = False   # True: config of the fallback station is used

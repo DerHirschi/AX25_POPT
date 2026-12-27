@@ -10,6 +10,7 @@ from cli import CLI_OPT, NoneCLI
 from ax25.ax25_ft.ft_transport import ft_rx, ft_cron, ft_disconnected, l4_backlog
 from cfg.default_config import getNew_station_cfg
 from cfg.popt_config import POPT_CFG
+from core import auto_login_gate
 from core.boxmail.hub import boxmail_tap
 
 # conn_disco(): text still in the session buffers (BBS 'FQ', CLI quit text) goes out first,
@@ -116,6 +117,8 @@ class NetRomL4Session:
 
     def __init__(self, popt_handler, dest_call: str, own_call: str, port_id: int = -1, circuit=None,
                  incoming: bool = False, fixed_rights_level: str = ''):
+        if auto_login_gate.is_blocked():
+            self.auto_login_off = True      # built for a GUI client that is not admin (SECURITY>CORE-85 KANN 3)
         self._popt_handler = popt_handler
         self._userDB = popt_handler.userDB
         self.port_id = int(port_id)
