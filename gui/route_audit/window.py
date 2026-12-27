@@ -193,7 +193,9 @@ class RouteAuditWindow(PoPTToplevel):
         # R71 user find: the overview has only tiles (kpis of every area, no routes): a hint instead of the empty
         # route table and event list
         self._overview_box = ttk.Frame(body)
-        self._overview_hint = ttk.Label(self._overview_box, text=s('ra_overview_hint'), anchor=tk.W, justify=tk.LEFT)
+        # wraplength from the start: an unwrapped line would ask the window for its whole width (fit test)
+        self._overview_hint = ttk.Label(self._overview_box, text=s('ra_overview_hint'), anchor=tk.W, justify=tk.LEFT,
+                                        wraplength=500)
         self._overview_hint.pack(fill=tk.X, pady=(8, 0))
         self._overview_box.bind('<Configure>', lambda e: self._overview_hint.configure(
             wraplength=max(200, e.width - 8)), add='+')

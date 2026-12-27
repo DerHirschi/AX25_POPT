@@ -1343,6 +1343,33 @@ _ROUTE_AUDIT = {
         '{} маршрутів',
         '{} rutas',
     ),
+    # R71 user finds: the overview has only tiles; a value in 'Port:' that is no port sets no filter
+    'ra_overview_hint': (
+        'Die Übersicht zeigt die Kacheln aller Bereiche. Die Wege mit ihren Ereignissen stehen im jeweiligen Bereich: links z. B. AX.25-Wege, NET/ROM-Ziele oder BBS-Routen wählen.',
+        'The overview shows the tiles of every area. The routes with their events are in each area: choose e.g. AX.25 routes, NET/ROM targets or BBS routes on the left.',
+        'Het overzicht toont de tegels van alle gebieden. De routes met hun gebeurtenissen staan in het gebied zelf: kies links bijv. AX.25-routes, NET/ROM-doelen of BBS-routes.',
+        "L'aperçu montre les tuiles de tous les domaines. Les routes et leurs événements se trouvent dans chaque domaine : choisissez à gauche p. ex. routes AX.25, cibles NET/ROM ou routes BBS.",
+        'Přehled ukazuje dlaždice všech oblastí. Cesty s jejich událostmi jsou v dané oblasti: vlevo zvolte např. cesty AX.25, cíle NET/ROM nebo trasy BBS.',
+        'Przegląd pokazuje kafelki wszystkich obszarów. Trasy z ich zdarzeniami są w danym obszarze: wybierz po lewej np. trasy AX.25, cele NET/ROM lub trasy BBS.',
+        'A vista geral mostra os mosaicos de todas as áreas. As rotas com os seus eventos estão em cada área: escolha à esquerda p. ex. rotas AX.25, destinos NET/ROM ou rotas BBS.',
+        'La panoramica mostra i riquadri di tutte le aree. Le rotte con i loro eventi sono nella rispettiva area: scegli a sinistra p. es. rotte AX.25, destinazioni NET/ROM o rotte BBS.',
+        'Обзор показывает плитки всех областей. Маршруты с их событиями находятся в каждой области: выберите слева, напр., маршруты AX.25, цели NET/ROM или маршруты BBS.',
+        'Огляд показує плитки всіх областей. Маршрути з їхніми подіями є в кожній області: виберіть ліворуч, напр., маршрути AX.25, цілі NET/ROM або маршрути BBS.',
+        'La vista general muestra los mosaicos de todas las áreas. Las rutas con sus eventos están en cada área: elija a la izquierda p. ej. rutas AX.25, destinos NET/ROM o rutas BBS.',
+    ),
+    'ra_port_bad': (
+        'Kein Port „{}“ - der Port-Filter ist aus. Port-Nummer oder -Name eingeben; Rufzeichen ins Feld Suche.',
+        'No port "{}" - the port filter is off. Enter a port number or name; calls go into the field Search.',
+        'Geen poort "{}" - het poortfilter staat uit. Poortnummer of -naam invoeren; roepnamen in het veld Zoeken.',
+        'Pas de port « {} » - le filtre de port est désactivé. Saisir un numéro ou un nom de port ; les indicatifs vont dans le champ Recherche.',
+        'Žádný port „{}“ - filtr portu je vypnutý. Zadejte číslo nebo název portu; volací znaky do pole Hledat.',
+        'Brak portu „{}” - filtr portu jest wyłączony. Wpisz numer lub nazwę portu; znaki wywoławcze w polu Szukaj.',
+        'Nenhuma porta "{}" - o filtro de porta está desligado. Introduza o número ou nome da porta; indicativos no campo Pesquisa.',
+        'Nessuna porta "{}" - il filtro porta è spento. Inserire numero o nome della porta; i nominativi nel campo Cerca.',
+        'Нет порта «{}» - фильтр порта выключен. Введите номер или имя порта; позывные - в поле Поиск.',
+        'Немає порту «{}» - фільтр порту вимкнено. Введіть номер або назву порту; позивні - у поле Пошук.',
+        'No hay puerto "{}" - el filtro de puerto está apagado. Introduzca número o nombre del puerto; los indicativos en el campo Buscar.',
+    ),
     # bug hunt many stations: the table shows the newest ROWS_SHOWN routes (Tk table), search/port narrows it
     'ra_status_cut': (
         'Neueste {} von {} Wegen angezeigt – Suche oder Port grenzt ein',
