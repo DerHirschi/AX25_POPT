@@ -5,6 +5,11 @@ Vzdálené GUI ovládá stanici z jiného počítače. Přístup je ve výchozí
 vypnutý (Nastavení › Služby › Vzdálené GUI, bez GUI: PoPT.py --web gui on).
 Ve výchozím stavu naslouchá jen na tomto počítači (127.0.0.1, port 10083);
 jiná adresa potřebuje certifikát a klíč TLS.
+Připojení z jiného počítače: nabídka Spojení › „Připojit ke vzdálenému PoPT
+…“ nebo PoPT.py --remote (vlastní okno bez vlastního jádra). Ptá se na
+počítač, port, značku a heslo GUI. S TLS se poprvé potvrdí otisk
+certifikátu; změní-li se, vzdálené GUI varuje a nepřipojí se, heslo pak
+neodejde.
 Přihlášení značkou a heslem System-Web (databáze uživatelů, karta „Vzdálená
 práva“). Platí role značky: viewer jen čte, operator obsluhuje stanici,
 admin smí skoro vše jako zde u počítače.

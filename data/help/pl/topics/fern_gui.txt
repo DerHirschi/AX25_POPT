@@ -5,6 +5,11 @@ Zdalne GUI obsługuje stację z innego komputera. Dostęp jest domyślnie
 wyłączony (Ustawienia › Usługi › Zdalne GUI, bez GUI: PoPT.py --web gui on).
 Domyślnie nasłuchuje tylko na tym komputerze (127.0.0.1, port 10083); inny
 adres wymaga certyfikatu i klucza TLS.
+Łączenie z innego komputera: menu Połączenia › „Połącz ze zdalnym PoPT …”
+albo PoPT.py --remote (osobne okno bez własnego rdzenia). Pyta o host, port,
+znak i hasło GUI. Z TLS za pierwszym razem potwierdza się odcisk
+certyfikatu; gdy się zmieni, zdalne GUI ostrzega i nie łączy, hasło wtedy
+nie wychodzi.
 Logowanie znakiem i hasłem System-Web (baza użytkowników, zakładka „Zdalne
 prawa”). Obowiązuje rola znaku: viewer tylko czyta, operator obsługuje
 stację, admin może prawie wszystko jak tutaj przy komputerze.

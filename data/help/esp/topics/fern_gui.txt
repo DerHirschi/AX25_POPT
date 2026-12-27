@@ -5,6 +5,11 @@ La GUI remota maneja la estación desde otro ordenador. El acceso viene
 apagado (Ajustes › Servicios › GUI remota, sin GUI: PoPT.py --web gui on).
 De fábrica solo escucha en este ordenador (127.0.0.1, puerto 10083); otra
 dirección necesita certificado y clave TLS.
+Conectar desde otro ordenador: menú Conecxiones › «Conectar a un PoPT remoto
+…» o PoPT.py --remote (una ventana propia sin núcleo propio). Pide host,
+puerto, indicativo y contraseña GUI. Con TLS se confirma la primera vez la
+huella del certificado; si cambia, la GUI remota avisa y no conecta, la
+contraseña no sale entonces.
 Entrada con el indicativo y la contraseña de System-Web (base de usuarios,
 pestaña «Derechos remotos»). Vale el rol del indicativo: viewer solo lee,
 operator maneja la estación, admin puede casi todo como aquí en el

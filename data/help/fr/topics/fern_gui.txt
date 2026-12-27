@@ -6,6 +6,11 @@ est désactivé par défaut (Réglages › Services › GUI à distance, sans GU
 PoPT.py --web gui on). Par défaut il n’écoute que sur cet ordinateur
 (127.0.0.1, port 10083) ; une autre adresse demande un certificat et une clé
 TLS.
+Se connecter depuis un autre ordinateur : menu Connexions › « Se connecter à
+un PoPT distant … » ou PoPT.py --remote (une fenêtre à part sans cœur
+propre). Elle demande hôte, port, indicatif et mot de passe GUI. Avec TLS on
+confirme la première fois l’empreinte du certificat ; si elle change, la GUI
+à distance avertit et ne se connecte pas, le mot de passe ne part pas alors.
 Connexion avec l’indicatif et le mot de passe System-Web (base utilisateurs,
 onglet « Droits distants »). Le rôle de l’indicatif s’applique : viewer lit
 seulement, operator conduit la station, admin peut presque tout comme ici à

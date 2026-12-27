@@ -71,7 +71,7 @@ class TestHelpTopic(unittest.TestCase):
                     text = f.read()
                 self.assertEqual(lint_help(text), [])
                 self.assertIn('@short ', text)
-                for word in ('--web-remote-system', '--web-step-up', '10083', '30', '***'):
+                for word in ('--web-remote-system', '--web-step-up', '--remote ', '10083', '30', '***'):
                     self.assertIn(word, text)
 
 
