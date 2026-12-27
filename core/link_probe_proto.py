@@ -19,7 +19,10 @@ FIELD_MAX = dict(up=99999, lq=65535, rx=999999999, rej=999999999)
 LINK_REQ_SW_IDS = ('PoPT', 'PoPTNode')     # idents that send the flag 'L' (2.4), the same the reader takes
 
 _PROBE = re.compile(r'//POPT-LP 1 ([0-9a-f]{8})')
-_ACK = re.compile(r'//POPT-LP-ACK 1 ([0-9a-f]{8})((?: [a-z]{1,8}=[!-~]{1,24}){0,12})')
+FIELDS_MAX = 12
+_KEY = re.compile(r'[a-z]{1,8}')
+_VALUE = re.compile(r'[!-~]{1,24}')
+_ACK = re.compile(r'//POPT-LP-ACK 1 ([0-9a-f]{8})((?: [a-z]{1,8}=[!-~]{1,24}){0,%d})' % FIELDS_MAX)
 _REQ = re.compile(r'//POPT-LP-REQ 1 call=([A-Z0-9]{1,6}) test=([A-Z0-9]{1,6}(?:-[0-9]{1,2})?) typ=L- '
                   r'mess=([0-9]{2,4})')
 _SW = re.compile(r'PoPT/[0-9.]{1,12}')
@@ -39,8 +42,8 @@ def _line(data) -> str:
 
 def call_ok(call: str) -> bool:
     """ CALL or CALL-n (n 1..15, no leading 0), the base call as the login and the UserDB check it """
-    base, _, ssid = call.partition('-')
-    if ssid and not (ssid.isdigit() and 1 <= int(ssid) <= 15 and str(int(ssid)) == ssid):
+    base, dash, ssid = call.partition('-')
+    if dash and not (ssid.isdigit() and 1 <= int(ssid) <= 15 and str(int(ssid)) == ssid):
         return False
     return bool(validate_ax25Call(base))
 
@@ -59,14 +62,29 @@ def parse_probe(data) -> str:
     return match.group(1) if match else ''
 
 
+def _put(key: str, value):
+    """ the text of a status field as parse_ack reads it, None if parse_ack would drop it (one source, TW-P112-1) """
+    if key == 'ports' and isinstance(value, (tuple, list)) and len(value) == 2:
+        value = f'{value[0]}/{value[1]}'
+    text = str(value)
+    if not _KEY.fullmatch(str(key)) or not _VALUE.fullmatch(text) or _field(key, text) is None:
+        return None
+    return text
+
+
 def ack_line(nonce: str, status: dict | None = None) -> bytes:
-    """ ACK with the nonce and the status fields that fit into LINE_MAX (in the order given) """
-    line = f'//POPT-LP-ACK {VERSION} {nonce}'
+    """ ACK with the nonce and the status fields that fit into LINE_MAX (in the order given); a field parse_ack
+        would not take is left out, so the line always parses """
+    line, n = f'//POPT-LP-ACK {VERSION} {nonce}', 0
     for key, value in dict(status or {}).items():
-        part = f' {key}={value}'
-        if len(line) + len(part) + 1 > LINE_MAX:
+        text = _put(key, value)
+        if text is None:
+            continue
+        part = f' {key}={text}'
+        if n >= FIELDS_MAX or len(line) + len(part) + 1 > LINE_MAX:
             break
         line += part
+        n += 1
     return (line + '\r').encode('ascii', 'replace')
 
 

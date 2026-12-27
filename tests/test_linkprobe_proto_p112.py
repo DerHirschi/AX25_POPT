@@ -32,6 +32,20 @@ class TestAck(unittest.TestCase):
         self.assertEqual(lp.parse_ack(line, '3fa9c1d2'),
                          {'sw': 'PoPT/2.127.92', 'up': 17, 'ports': (2, 3), 'lq': 40, 'rx': 412, 'rej': 3})
 
+    def test_written_is_read(self):
+        """ TW-P112-1: ack_line writes only what parse_ack takes; ports as a tuple, bad or unknown values left out """
+        status = {'sw': 'PoPT/2.127.92', 'ports': (2, 3), 'up': 'x', 'lq': -1, 'rx': 10 ** 10, 'new': 5,
+                  'rej': 3, 'Bad': 1, 'sp': 'a b'}
+        line = lp.ack_line('3fa9c1d2', status)
+        self.assertEqual(line, b'//POPT-LP-ACK 1 3fa9c1d2 sw=PoPT/2.127.92 ports=2/3 rej=3\r')
+        self.assertEqual(lp.parse_ack(line, '3fa9c1d2'), {'sw': 'PoPT/2.127.92', 'ports': (2, 3), 'rej': 3})
+        for key, value in self.STATUS.items():
+            with self.subTest(key=key):
+                read = lp.parse_ack(lp.ack_line('3fa9c1d2', {key: value}), '3fa9c1d2')
+                self.assertEqual(list(read), [key])
+                again = lp.parse_ack(lp.ack_line('3fa9c1d2', read), '3fa9c1d2')
+                self.assertEqual(again, read)
+
     def test_without_status(self):
         self.assertEqual(lp.parse_ack(lp.ack_line('3fa9c1d2'), '3fa9c1d2'), {})
 
@@ -79,6 +93,14 @@ class TestRequest(unittest.TestCase):
     def test_test_call_without_ssid(self):
         self.assertEqual(lp.parse_req(b'//POPT-LP-REQ 1 call=MD1ABC test=MD1ABC typ=L- mess=60\r'),
                          ('MD1ABC', 'MD1ABC', 60))
+
+    def test_dash_without_ssid(self):
+        """ TW-P112-2: 'CALL-' is no call """
+        for call in ('MD1ABC-', 'MD1ABC--1', '-1', 'MD1ABC-01', 'MD1ABC-16'):
+            with self.subTest(call=call):
+                self.assertFalse(lp.call_ok(call))
+        self.assertTrue(lp.call_ok('MD1ABC-1'))
+        self.assertTrue(lp.call_ok('MD1ABC'))
 
 
 class TestIdent(unittest.TestCase):
