@@ -292,8 +292,18 @@ class PRPremote:
 
     def recheck_rights(self):
         """ B1: the connection calls it while the tasker stands (link, file transfer, forward, pipe) - a remote
-        lock or a loss of rights ends the subscriptions then too. Never raises (fail closed in _recheck_rights) """
+        lock or a loss of rights ends the subscriptions then too. Never raises (fail closed in _recheck_rights)
+        R73 (DEV-PRP): a running shell is held to its limits here too - before, they were checked only in the
+        tasker, so a shell outlived its session time, switching off and a revoked right while the tasker stood """
         self._recheck_rights()
+        limits = getattr(getattr(self, '_prp_admin', None), 'shell_limits', None)
+        if callable(limits):
+            try:
+                limits()
+            except Exception as ex:     # shell_limits never raises; if it does, the shell ends
+                log_throttled(logger, logging.ERROR, ('prp_shell_limits', self._uid),
+                              f"PRP [{self._uid}]: shell limits not checked: {ex!r}, shell ends")
+                self._prp_admin.close_shell('error')
 
     def _recheck_rights(self):
         """ P3/P4: running subscriptions against lock and rights again. B-0318: if the check fails, they end. """
