@@ -10,6 +10,10 @@ same dialog again after a lost login (only the password; the window behind it st
   address in the GUI's own file, connect_model.ProfileStore); changed - a warning with both fingerprints, never
   taken silently. After taking it the password is entered again (it was not kept). Logging in again after a lost
   login never takes a certificate: refused only, the pin stays (SECURITY-448 SOLL 1).
+- The stored connections (KOORDINATION D8): the host field lists them (choosing one fills host, port, TLS and
+  call); "Delete ..." forgets the profile and the pinned fingerprint of the address in the fields after a question
+  (connect_model.ProfileStore.remove). The next connect there asks for the certificate again like the first one.
+  Not in the dialog after a lost login (that one changes nothing stored).
 - One dialog at a time (open_dialog lifts the one that is open). No scroll, its own size.
 Logic in gui/remote_connect/connect_model.py (Tk-free).
 """
@@ -60,7 +64,10 @@ class ConnectDialog(tk.Toplevel):
             ttk.Label(page, text=tr('rcon_again_hint').format(tr(cm.why_key(why))), wraplength=WRAP,
                       justify=tk.LEFT).grid(row=0, column=0, columnspan=2, sticky='w', pady=(0, 6))
         state = 'disabled' if self._again else 'normal'
-        rows = (('rcon_host', ttk.Entry(page, textvariable=self._host, width=26, state=state)),
+        self._host_box = ttk.Combobox(page, textvariable=self._host, width=24, values=store.keys(),
+                                      state=state)
+        self._host_box.bind('<<ComboboxSelected>>', self._chosen)
+        rows = (('rcon_host', self._host_box),
                 ('rcon_port', ttk.Entry(page, textvariable=self._port, width=8, state=state)),
                 ('', ttk.Checkbutton(page, text=tr('rcon_tls'), variable=self._tls, state=state)),
                 ('rcon_call', ttk.Entry(page, textvariable=self._call, width=12, state=state)))
@@ -78,6 +85,12 @@ class ConnectDialog(tk.Toplevel):
         self._send_btn = ttk.Button(buttons, text=tr('rcon_connect'), command=self.send)
         self._send_btn.pack(side=tk.RIGHT)
         ttk.Button(buttons, text=tr('rcon_cancel'), command=self.destroy).pack(side=tk.RIGHT, padx=(0, 6))
+        self._delete_btn = ttk.Button(buttons, text=tr('rcon_delete'), command=self.delete)
+        if not self._again:
+            self._delete_btn.pack(side=tk.LEFT, padx=(0, 18))
+            for var in (self._host, self._port):
+                var.trace_add('write', lambda *_a: self._show_delete())
+            self._show_delete()
         self.bind('<Return>', lambda _e: self.send())
         self.bind('<Escape>', lambda _e: self.destroy())
         self.bind('<Destroy>', self._gone, add='+')
@@ -87,6 +100,48 @@ class ConnectDialog(tk.Toplevel):
     def profile(self) -> dict:
         return {'host': self._host.get().strip(), 'port': self._port.get().strip(), 'tls': self._tls.get(),
                 'call': self._call.get().strip().upper()}
+
+    def _key(self) -> str:
+        """ the core address of the fields, '' while they name none """
+        try:
+            return cm.key_of(self._host.get(), int(self._port.get().strip()))
+        except ValueError:
+            return ''
+
+    def _chosen(self, _event=None):
+        """ a stored connection chosen in the host list (its key): its fields """
+        key = self._host.get().strip()
+        if not self._store.has(key):
+            return
+        prof = cm.profile_of(self._store, key)
+        self._host.set(prof['host'])
+        self._port.set(str(prof['port']))
+        self._tls.set(bool(prof['tls']))
+        self._call.set(prof['call'])
+        self._pw.focus_set()
+
+    def _show_delete(self):
+        try:
+            self._delete_btn.state(['!disabled'] if self._store.has(self._key()) else ['disabled'])
+        except tk.TclError:
+            pass        # the dialog goes: nothing to show
+
+    def delete(self):
+        """ KOORDINATION D8: the stored profile and TLS pin of the address in the fields, after a question """
+        key = self._key()
+        if self._again or self._waiting or not self._store.has(key):
+            return False
+        text = self._tr('rcon_delete_ask').format(key)
+        if self._store.pin_of(key):
+            text += '\n\n' + self._tr('rcon_delete_pin')
+        if not messagebox.askyesno(self._tr('rcon_delete_title'), text, icon='warning', default='no', parent=self):
+            return False
+        self._store.remove(key)
+        self._save()
+        self._host_box.configure(values=self._store.keys())
+        self._show_delete()
+        self.say('rcon_deleted', key)
+        return True
 
     def say(self, key: str, *args):
         self._state.configure(text=self._tr(key).format(*args) if args else self._tr(key))
@@ -186,6 +241,7 @@ class ConnectDialog(tk.Toplevel):
             return
         self._store.set_pin(key, fp)
         self._save()
+        self._show_delete()
         self._close_client()            # the next try makes a new client with the pin
         self.say('rcon_cert_taken')
 

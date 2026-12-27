@@ -50,6 +50,26 @@ def key_of(host: str, port) -> str:
     return f'{host}:{int(port)}'
 
 
+def address_of(key: str) -> tuple:
+    """ (host, port) of a key of key_of ('host:port', '[::1]:port'); ('', 0) for anything else """
+    host, _sep, port = str(key or '').rpartition(':')
+    try:
+        port = int(port)
+    except ValueError:
+        return '', 0
+    return host[1:-1] if host.startswith('[') and host.endswith(']') else host, port
+
+
+def profile_of(store, key: str) -> dict:
+    """ the stored profile of a core address for the dialog; only a pin there: its address with TLS (a pin is a
+        TLS certificate) """
+    prof = store.profiles.get(key)
+    if prof:
+        return dict(prof)
+    host, port = address_of(key)
+    return {'host': host, 'port': port or DEFAULT_PORT, 'tls': True, 'call': ''}
+
+
 def check(profile) -> list:
     """ [(field, string key)] of what keeps the profile from connecting; [] = fine """
     errors = []
@@ -145,7 +165,7 @@ class ProfileStore:
     """ the remote GUI's own file (fern_gui 11): {'profiles': {key: profile}, 'pins': {key: fingerprint},
         'last': key}. load() never raises (a broken file: empty, logged by the caller); save() writes it whole.
         Two --remote windows may run at once (KOORDINATION GUI-437 A): save() reads the file again and lays only this
-        window's own changes over it (put, set_pin, drop_pin) - a pin the other window took is never lost """
+        window's own changes over it (put, set_pin, drop_pin, remove) - a pin the other window took is never lost """
 
     def __init__(self, path: str = ''):
         if not path:
@@ -154,6 +174,7 @@ class ProfileStore:
         self.path = path
         self.profiles, self.pins, self.last = {}, {}, ''
         self._put, self._pinned, self._dropped = set(), set(), set()     # this window's changes since load()
+        self._removed = set()           # profiles deleted in this window (KOORDINATION D8)
 
     def load(self) -> bool:
         try:
@@ -183,7 +204,28 @@ class ProfileStore:
         self.profiles[key] = prof
         self.last = key
         self._put.add(key)
+        self._removed.discard(key)
         return key
+
+    def keys(self) -> list:
+        """ the stored core addresses (profiles and pins), sorted """
+        return sorted(set(self.profiles) | set(self.pins))
+
+    def has(self, key: str) -> bool:
+        return key in self.profiles or key in self.pins
+
+    def remove(self, key: str) -> bool:
+        """ KOORDINATION D8: the profile and the pinned fingerprint of one core address forgotten (the user
+            confirmed it); the next connect there asks for the certificate again like the first. False: nothing
+            stored for it """
+        had = self.has(key)
+        self.profiles.pop(key, None)
+        self._put.discard(key)
+        self._removed.add(key)
+        self.drop_pin(key)
+        if self.last == key:
+            self.last = ''
+        return had
 
     def last_profile(self) -> dict:
         return dict(self.profiles.get(self.last) or {'host': '127.0.0.1', 'port': DEFAULT_PORT, 'tls': False,
@@ -215,6 +257,8 @@ class ProfileStore:
         profiles, pins = dict(disk.profiles), dict(disk.pins)
         for key in self._put:
             profiles[key] = self.profiles[key]
+        for key in self._removed:
+            profiles.pop(key, None)
         for key in self._pinned:
             pins[key] = self.pins[key]
         for key in self._dropped:
@@ -222,6 +266,8 @@ class ProfileStore:
         self.profiles, self.pins = profiles, pins
         if self.last not in self._put:
             self.last = disk.last or self.last
+        if self.last not in self.profiles:
+            self.last = ''              # removed here (or the other window's last is gone)
 
     def save(self):
         """ the whole file, atomically (raises OSError: the caller says it was not kept). Reading it again and

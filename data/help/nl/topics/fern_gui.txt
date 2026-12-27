@@ -11,6 +11,9 @@ kern). Gevraagd worden host, poort, roepnaam en GUI-wachtwoord. Met TLS
 bevestigt men de eerste keer de vingerafdruk van het certificaat; verandert
 die, dan waarschuwt de Fern-GUI en vraagt opnieuw; zonder bevestiging
 verbindt ze niet. Tot dan wordt het wachtwoord niet verstuurd.
+Opgeslagen verbindingen kiest men in het veld host; "Verwijderen …" verwijdert
+na een vraag de verbinding met vingerafdruk, bij de volgende verbinding wordt
+die opnieuw bevestigd.
 Aanmelden met roepnaam en System-Web-wachtwoord (gebruikers-DB, tab "Remote
 rechten"). De rol van de roepnaam geldt: viewer leest alleen, operator
 bedient het station, admin mag bijna alles zoals hier aan de computer.

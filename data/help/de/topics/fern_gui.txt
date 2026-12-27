@@ -11,6 +11,9 @@ Kern). Gefragt werden Rechner, Port, Rufzeichen und GUI-Passwort. Mit TLS
 bestätigt man beim ersten Mal den Fingerabdruck des Zertifikats; ändert er
 sich, warnt die Fern-GUI und fragt erneut; ohne Bestätigung verbindet sie
 nicht. Bis dahin geht das Passwort nicht hinaus.
+Gespeicherte Verbindungen wählt man im Feld Rechner aus; „Löschen …“ entfernt
+nach Rückfrage die Verbindung samt Fingerabdruck, beim nächsten Verbinden wird
+er neu bestätigt.
 Anmeldung mit Rufzeichen und System-Web-Passwort (User-DB, Reiter „Remote
 Rechte“). Die Rolle des Rufzeichens gilt: viewer liest nur, operator bedient
 die Station, admin darf fast alles wie hier am Rechner.

@@ -11,6 +11,9 @@ anfitrião, porta, indicativo e palavra-passe GUI. Com TLS confirma-se na
 primeira vez a impressão digital do certificado; se mudar, a GUI remota
 avisa e pergunta de novo; sem confirmação não liga. Até lá a palavra-passe
 não é enviada.
+As ligações guardadas escolhem-se no campo anfitrião; "Apagar …" remove, após
+uma pergunta, a ligação com a impressão digital, que na próxima ligação é de
+novo confirmada.
 Entrada com o indicativo e a palavra-passe do System-Web (base de
 utilizadores, separador «Direitos remotos»). Vale o papel do indicativo:
 viewer só lê, operator opera a estação, admin pode quase tudo como aqui no
