@@ -89,13 +89,13 @@ class TestBbsNotes(unittest.TestCase):
     def test_counter_check_other_port(self):
         self.assertNotIn('wz_note_bb_node_ports', self.notes([1]))
 
-    def test_references_always_and_no_smtp(self):
+    def test_references_always_and_smtp(self):
+        """ the BBS has an SMTP server since R70: the note names all three """
         n = self.notes([1])
         self.assertIn('wz_note_bb_mailsrv', n)
         self.assertIn('wz_note_bb_signatures', n)
         for row in STR_TABLE_WIZARD['wz_note_bb_mailsrv']:
-            self.assertNotIn('SMTP', row)
-            self.assertIn('POP3/NNTP', row)
+            self.assertIn('POP3/NNTP/SMTP', row)
 
     def test_nothing_switched_on(self):
         """ the new notes carry no radio flag and the plan is unchanged by them """
