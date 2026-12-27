@@ -43,6 +43,25 @@ class PlainAddress(unittest.TestCase):
         self.assertTrue(error.startswith('Refused'))
 
 
+class PrivateAddress(unittest.TestCase):
+    """ the facade helper of the profile check (connect_model imports only core.ui_port, test_ui_port_arch_s2) """
+    def test_addresses(self):
+        for host, want in (('10.0.0.5', True), ('[fc00::5]', True), ('127.0.0.1', True), ('203.0.113.5', False),
+                           ('100.64.0.1', False), ('bbs.example', False), ('', False), (None, False)):
+            with self.subTest(host=host):
+                self.assertIs(nc.is_private_address(host), want)
+
+    def test_helper_error_fails_closed(self):
+        with mock.patch('core.security.private_source.is_private_source', side_effect=RuntimeError('x')):
+            self.assertIs(nc.is_private_address('10.0.0.5'), False)
+
+    def test_connect_model_imports_only_the_facade(self):
+        import inspect
+        src = inspect.getsource(cm)
+        self.assertNotIn('core.security', src)
+        self.assertIn('from core.ui_port.net.client import is_private_address', src)
+
+
 class Profile(unittest.TestCase):
     def errors(self, host, tls=False):
         return [e[1] for e in cm.check({'host': host, 'port': PORT, 'tls': tls, 'call': 'MD1ABC'})]

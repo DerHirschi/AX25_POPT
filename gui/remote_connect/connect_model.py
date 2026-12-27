@@ -103,8 +103,8 @@ def _home_or_name(host: str) -> bool:
         ipaddress.ip_address(host.strip('[]').split('%')[0])
     except ValueError:
         return True
-    from core.security.private_source import is_private_source
-    return is_private_source(host.strip('[]')) is True
+    from core.ui_port.net.client import is_private_address     # the facade (test_ui_port_arch_s2: no core import)
+    return is_private_address(host)
 
 
 def _valid_call(call) -> bool:

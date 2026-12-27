@@ -132,6 +132,17 @@ def loopback_address(host: str, port: int):
     return addrs[0]
 
 
+def is_private_address(host) -> bool:
+    """ N199: is host (an IP address as text, '[...]' allowed) a private one (core.security.private_source)?
+    No name resolution; anything else, or an error of the helper: False. For the profile check of the GUI
+    (gui/remote_connect/connect_model), which may import only the facade (test_ui_port_arch_s2) """
+    try:
+        from core.security.private_source import is_private_source
+        return is_private_source(str(host).strip().strip('[]')) is True
+    except Exception:       # noqa: BLE001 - fail closed
+        return False
+
+
 def plain_address(host: str, port: int):
     """ N199 (home network without TLS): the address to connect to without TLS - the name resolved, and only if
     every address it resolves to is a private one (core.security.private_source: loopback, 10/8, 172.16/12,
