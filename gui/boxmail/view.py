@@ -17,7 +17,8 @@ from gui.boxmail import hook
 from gui.guiMain import ui_access
 from gui.gui_classes.guiCL_row_menu import RowMenu
 from gui.gui_classes.guiCL_tooltip import Tooltip
-from gui.guiMain.ui_access import channel_snap, channel_state, core_call
+from gui.guiMain.chan_refusal import chan_call
+from gui.guiMain.ui_access import channel_snap, channel_state
 
 WRAP = 280
 POLL_S = 2.0            # the list of the shown box is asked again after this (boxmail_changed: at most every 2 s)
@@ -303,7 +304,7 @@ class BoxMailView(ttk.Frame):
         except LookupError:
             enc = 'UTF-8'
         # the TX echo starts collecting (observer)
-        core_call(self._gui_root, 'chan.send', ch_id=ch_id, text=model.read_command(nr), encoding=enc, use_prp=True)
+        chan_call(self._gui_root, 'chan.send', ch_id=ch_id, text=model.read_command(nr), encoding=enc, use_prp=True)
         self._state.configure(text=self._tr('bxm_read_sent').format(nr))
 
     def _open_selected(self):

@@ -352,6 +352,19 @@ _REMOTE = {
         'Это соединение может обслуживать только admin (соединение admin, форварда или сисопа).',
         'Це з’єднання може обслуговувати лише admin (з’єднання admin, форварду або сисопа).',
         'Solo un admin puede usar esta conexión (conexión de admin, forward o sysop).'),
+    # ---- GUI (gui/guiMain/chan_refusal.py): a channel command local only below admin, refused before it runs
+    'rcon_chan_local_only': (
+        'Aus der Fern-GUI nur als admin: schreiben, verbinden, trennen, Linkholder, Fernbefehle.',
+        'From the remote GUI only as admin: writing, connecting, disconnecting, link holder, remote commands.',
+        'Vanuit de GUI op afstand alleen als admin: schrijven, verbinden, verbreken, linkholder, commando’s.',
+        'Depuis la GUI distante seulement en admin : écrire, connecter, déconnecter, linkholder, commandes.',
+        'Ze vzdáleného GUI jen jako admin: psaní, spojení, odpojení, linkholder, vzdálené příkazy.',
+        'Ze zdalnego GUI tylko jako admin: pisanie, łączenie, rozłączanie, linkholder, polecenia zdalne.',
+        'Na GUI remota só como admin: escrever, ligar, desligar, linkholder, comandos remotos.',
+        'Dalla GUI remota solo come admin: scrivere, connettere, disconnettere, linkholder, comandi remoti.',
+        'Из удалённого GUI только как admin: писать, соединять, разъединять, linkholder, удалённые команды.',
+        'З віддаленого GUI лише як admin: писати, зʼєднувати, розʼєднувати, linkholder, віддалені команди.',
+        'Desde la GUI remota solo como admin: escribir, conectar, desconectar, linkholder, comandos remotos.'),
 }
 
 STR_TABLE_REMOTE = dict(_REMOTE)

@@ -49,6 +49,7 @@ from gui.plots.guiLiveConnPath import LiveConnPath
 from gui.guiMain.frames.ax25_details import DETAILS_ENABLED_KEY
 from gui.xft_emoji_guard import apply as xft_guard
 from gui.guiMain.core_boot import CoreBoot
+from gui.guiMain.chan_refusal import chan_call
 from gui.guiMain.ui_access import busy_channels, channel_snap, channel_state, core_call, core_call_then, core_query, \
     gui_cfg_set, mirror_of, note_main_client
 
@@ -1217,13 +1218,13 @@ class PoPT_GUI_Main(GuiAlarmMixin):
     # DISCO
     def disco_conn(self):
         if channel_snap(self, self.channel_index) is not None:          # no connection: nothing, as before
-            core_call(self, 'chan.disconnect', ch_id=int(self.channel_index))
+            chan_call(self, 'chan.disconnect', ch_id=int(self.channel_index))
 
     def disco_all(self):
         if messagebox.askokcancel(title=self._getTabStr('disconnect_all'),
                                   message=self._getTabStr('disconnect_all_ask'),
                                   parent=self.main_win):
-            core_call(self, 'chan.disconnect_all')
+            chan_call(self, 'chan.disconnect_all')
 
     # DISCO ENDE
     def kaffee(self):

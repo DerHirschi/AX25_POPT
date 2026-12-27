@@ -21,6 +21,7 @@ from gui.guiMain.frames.side_global import GlobalTab
 from gui.guiMain.frames.side_pages import FIXED, GROUP_KEY, GROUP_SHORT, PAGES, SHORT, TAB_PAD, TAB_STYLE, code_of, group_of, hidden_pages, page_of, shown_page
 from gui.prp.guiPRP_control import PRP_ControlFrame
 from gui.routing.status_view import RoutingStatusView
+from gui.guiMain.chan_refusal import chan_call
 from gui.guiMain.ui_access import (channel_row, channel_state, core_call, core_call_then, core_query,
                                    gui_cfg_merge, snapshot)
 from gui.bbs_gui.bbs_status_view import BBSStatusView
@@ -443,7 +444,9 @@ class SideTabbedFrame:
         # S2: command chan.set_rnr (only with a connection on the channel, as before)
         ch_id = self._root_class.channel_index
         if channel_row(self._root_class, ch_id) is not None:
-            core_call(self._root_class, 'chan.set_rnr', ch_id=int(ch_id), on=bool(self._rnr_var.get()))
+            on = bool(self._rnr_var.get())
+            chan_call(self._root_class, 'chan.set_rnr', ch_id=int(ch_id), on=on,
+                      undo=lambda: self._rnr_var.set(not on))         # refused: the box as the core has it
 
     def _ch_with_link(self):
         """ S2: the channel of the window if it has a connection (the setters below did nothing without), else 0 """
@@ -454,7 +457,9 @@ class SideTabbedFrame:
         ch_id = self._ch_with_link()
         if ch_id:
             # chan.linkholder: on -> the first text goes out at once (timer 0), as here before
-            core_call(self._root_class, 'chan.linkholder', ch_id=ch_id, on=bool(self._root_class.link_holder_var.get()))
+            var = self._root_class.link_holder_var
+            on = bool(var.get())
+            chan_call(self._root_class, 'chan.linkholder', ch_id=ch_id, on=on, undo=lambda: var.set(not on))
             self._root_class.on_channel_status_change()
 
     def _chk_cliRemote(self):
@@ -463,7 +468,8 @@ class SideTabbedFrame:
             self._cliRemote_var.set(True)
             self._cliRemote.configure(state='disabled')
             return
-        core_call(self._root_class, 'chan.cli_remote', ch_id=ch_id, on=bool(self._cliRemote_var.get()))
+        on = bool(self._cliRemote_var.get())
+        chan_call(self._root_class, 'chan.cli_remote', ch_id=ch_id, on=on, undo=lambda: self._cliRemote_var.set(not on))
 
     def _chk_t2auto(self):
         # S2: chan.set_t2; the field shows the T2 in use again with the next status round (on_ch_stat_change)
@@ -929,7 +935,7 @@ class SideTabbedFrame:
     def _disco_all(self):
         if messagebox.askokcancel(title=self._getTabStr('disconnect_all'),
                                   message=self._getTabStr('disconnect_all_ask'), parent=self._root_class.main_win):
-            core_call(self._root_class, 'chan.disconnect_all')
+            chan_call(self._root_class, 'chan.disconnect_all')
 
     # ================================ pages (side_pages.py)
     _FULL_KEY = {'kanal': 'channel', 'routing': 'rt_side_tab', 'schema': 'sy_side_tab', 'bbs': 'bbs_side_tab',
