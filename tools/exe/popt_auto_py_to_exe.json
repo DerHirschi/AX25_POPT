@@ -323,6 +323,10 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "cfg.gpio_fields"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "cfg.guestbook_cfg"
     },
     {
