@@ -398,6 +398,7 @@ class TestLocalOnlyFieldNames(unittest.TestCase):
         from cfg.stat_audit_export_cfg import getNew_stat_audit_export_cfg
         from cfg.printer_cfg import getNew_printer_cfg
         from automation.rules_store import getNew_automation_rules_cfg
+        from cfg.mqtt_cfg import getNew_mqtt_cfg
         port = dict(dc.getNew_port_cfg(), parm_meshtastic=getNew_mesh_cfg(), parm_meshcore=getNew_mesh_cfg())
         port['parm_telnet'], port['parm_tnc2emu'] = getNew_telnet_cfg(), getNew_tnc2emu_cfg()
         return {
@@ -416,6 +417,7 @@ class TestLocalOnlyFieldNames(unittest.TestCase):
             'printer_cfg': getNew_printer_cfg(),         # DEV-TNC R40 (printer, local only)
             'automation_rules_cfg': getNew_automation_rules_cfg(),     # own rules, local only (R40)
             'bbs_mail_servers': dc.getNew_bbs_mail_servers_cfg(),      # BBS POP3 server (BBS-126, local only)
+            'mqtt_cfg': getNew_mqtt_cfg(),             # MQTT / Home Assistant (PRIO 107, local only)
         }
 
     @staticmethod

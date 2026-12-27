@@ -669,6 +669,7 @@ class Main_CFG:
         """ a normalized copy; the password is in it - never log the result (mqtt_cfg.public_view) """
         return normalize_mqtt_cfg(self._config.get('mqtt_cfg', {}))
 
+    @_locked
     def set_mqtt_cfg(self, mqtt_cfg: dict):
         self._config['mqtt_cfg'] = normalize_mqtt_cfg(mqtt_cfg)
 

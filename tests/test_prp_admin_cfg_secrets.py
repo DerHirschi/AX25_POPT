@@ -21,6 +21,7 @@ class _Cfg:
             'aprs_cfg': {'ais_call': 'MD1ABC', 'ais_pass': '12345', 'ais_host': ('192.0.2.1', 14580)},
             'mqtt_cfg': {'broker': {'user': 'u', 'password': 'geheim', 'api_key': 'k', 'token': ''}},
             'db_cfg': OrderedDict([('db_pw', 'x'), ('name', 'popt')]),
+            'svc_cfg': {'login': {'user': 'u', 'password': 'geheim2'}},      # a remote-writable section with a path
             'gui_parm': {'x': 1},
         }
         self._default_cfg_tab = dict(self.tab)
@@ -91,10 +92,16 @@ class TestGetSet(unittest.TestCase):
         self.assertEqual(self._call(op='set', key='aprs_cfg', value=sec)['status'], 'ok')
         self.assertEqual(self.cfg.tab['aprs_cfg']['ais_pass'], '12345')
         self.assertEqual(self.cfg.tab['aprs_cfg']['ais_call'], 'MD2XYZ')
-        self._call(op='set', key='mqtt_cfg.broker.password', value=SECRET_MASK)
+        self._call(op='set', key='svc_cfg.login.password', value=SECRET_MASK)
+        self.assertEqual(self.cfg.tab['svc_cfg']['login']['password'], 'geheim2')
+        self._call(op='set', key='svc_cfg.login.password', value='neu')          # a real new secret is set
+        self.assertEqual(self.cfg.tab['svc_cfg']['login']['password'], 'neu')
+
+    def test_mqtt_cfg_not_writable_remotely(self):
+        """ R72: mqtt_cfg is local only (cfg/schema LOCAL_ONLY_SECTIONS, SECURITY>WEB-53): no new password from afar """
+        for value in ('neu', SECRET_MASK):
+            self.assertEqual(self._call(op='set', key='mqtt_cfg.broker.password', value=value)['status'], 'error')
         self.assertEqual(self.cfg.tab['mqtt_cfg']['broker']['password'], 'geheim')
-        self._call(op='set', key='mqtt_cfg.broker.password', value='neu')        # a real new secret is set
-        self.assertEqual(self.cfg.tab['mqtt_cfg']['broker']['password'], 'neu')
 
 
 if __name__ == '__main__':
