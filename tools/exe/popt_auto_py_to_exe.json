@@ -615,6 +615,10 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "cfg.string_tab_mqtt"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "cfg.string_tab_msgcenter"
     },
     {
@@ -1372,6 +1376,10 @@
     {
       "optionDest": "hiddenimports",
       "value": "prp.prp_shell.ui_port"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "prp.prp_ui.hub"
     },
     {
       "optionDest": "hiddenimports",
