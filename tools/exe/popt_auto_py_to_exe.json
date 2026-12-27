@@ -695,6 +695,10 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "cfg.string_tab_wizard_check"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "cfg.units"
     },
     {
