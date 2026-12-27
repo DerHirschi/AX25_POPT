@@ -1,6 +1,18 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- PRP-Admin, Linux-Konsole: Über eine PRP-Admin-Verbindung lässt sich eine Shell der Gegenstation bedienen
+  (PRP-Admin-Fenster, Reiter „Konsole“, Modus „Linux-Shell“: Öffnen, Zeile, Strg-C, Schließen, Verlauf). Ab Werk
+  aus, nur Linux (macOS ungetestet). Einschalten nur an der Station selbst: Einstellungen › PRP › Optionen,
+  „Konsole erlauben“ mit Warnung; unter „Konsole einrichten …“ die freigegebenen Rufzeichen, die Shell-Schlüssel je
+  Stationspaar (an einer Station erzeugt, an der anderen eingefügt, nie gesendet) und die Sperre. Nie aus dem Netz,
+  nicht per Import, nicht über Web oder Telnet. Gebraucht werden PRP-Anmeldung, Rechte-Stufe admin, das Rufzeichen
+  in der Liste und der Schlüssel; jede Anfrage und Antwort trägt eine eigene Signatur, fremde Antworten zeigt das
+  Fenster nicht. Alles bleibt auf der Luft lesbar; jede Zeile steht im Sicherheits-Audit (Passwörter in
+  Befehlszeilen maskiert), Ausgabe gedrosselt nach Baudrate, Sperre nach Fehlversuchen. Hilfe HELP PRP SHELL.
+- PRP RUN_COMMAND: Einträge der Whitelist, die faktisch jeden Befehl erlauben (*, Shells, Interpreter, awk, env,
+  find, xargs, busybox …), melden beim Speichern eine Warnung und in der Einrichtungsprüfung des Sicherheitszentrums
+  ein WARN.
 - Fern-GUI, Client: Menü Verbindungen › „Mit entferntem PoPT verbinden …“ startet ein zweites Fenster
   (PoPT --remote) neben dem laufenden PoPT; dieses PoPT und sein Kern laufen weiter. PoPT.py --remote fragt im
   Dialog „Mit Station verbinden“ nach Rechner, Port, Rufzeichen und Passwort und zeigt dann das Hauptfenster ohne

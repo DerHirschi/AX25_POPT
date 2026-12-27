@@ -20,3 +20,16 @@ PRP por UI (sin conexión): Ajustes › PRP, pestaña "PRP por UI".
 Desactivado por defecto. La clave de cada par de estaciones se introduce a
 mano, igual en ambas estaciones, y nunca se envía. La cabecera y el
 contenido siguen legibles para todos; la clave solo prueba el origen.
+@sub SHELL
+Consola Linux por admin PRP (desactivada de fábrica, solo Linux, macOS sin
+probar). Solo se activa en la propia estación de destino: Ajustes › PRP ›
+Opciones, "Permitir la consola" (primero viene el aviso). "Configurar la
+consola …" contiene los indicativos autorizados (con SSID), las claves por
+par de estaciones y el freno. Nunca desde la red, nunca por importación.
+Hace falta: login PRP, nivel admin, el indicativo en la lista y la misma
+clave shell en ambas estaciones (creada en una, pegada en la otra, nunca
+enviada).
+Uso: ventana admin PRP, pestaña "Consola", modo "Shell de Linux": Abrir,
+enviar línea, Ctrl-C, Cerrar. Todo sigue legible en el aire, cada línea
+queda en la auditoría de seguridad. No teclees nunca contraseñas (su,
+passwd y sudo sin -n se rechazan).

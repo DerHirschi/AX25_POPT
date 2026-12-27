@@ -22,3 +22,16 @@ Spento di default. La chiave per ogni coppia di stazioni si inserisce a
 mano allo stesso modo su entrambe le stazioni e non viene mai inviata.
 Intestazione e contenuto restano leggibili per tutti, la chiave prova solo
 l'origine.
+@sub SHELL
+Console Linux tramite admin PRP (disattivata di default, solo Linux, macOS
+non testato). Si attiva solo sulla stazione di destinazione: Impostazioni
+› PRP › Opzioni, "Consenti la console" (prima arriva l'avviso). "Configura
+la console …" contiene i nominativi abilitati (con SSID), le chiavi per
+coppia di stazioni e il freno. Mai dalla rete, mai con un'importazione.
+Servono: login PRP, livello admin, il nominativo nella lista e la stessa
+chiave shell su entrambe le stazioni (creata su una, incollata sull'altra,
+mai inviata).
+Uso: finestra admin PRP, scheda "Console", modo "Shell Linux": Apri, invia
+una riga, Ctrl-C, Chiudi. Tutto resta leggibile in aria, ogni riga è
+nell'audit di sicurezza. Non digitare mai password (su, passwd e sudo
+senza -n vengono rifiutati).

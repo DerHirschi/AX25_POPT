@@ -18,3 +18,16 @@ PRP über UI (ohne Verbindung): Einstellungen › PRP, Reiter „PRP über UI“
 Ab Werk aus. Der Schlüssel je Stationspaar wird an beiden Stationen von Hand
 gleich eingetragen und nie gesendet. Kopf und Inhalt bleiben für alle
 lesbar, der Schlüssel belegt nur die Herkunft.
+@sub SHELL
+Linux-Konsole über PRP-Admin (Ab Werk aus, nur Linux, macOS ungetestet).
+Einschalten nur an der Zielstation selbst: Einstellungen › PRP › Optionen,
+„Konsole erlauben“ (zuerst kommt die Warnung). Unter „Konsole einrichten …“
+stehen die freigegebenen Rufzeichen (mit SSID), die Schlüssel je
+Stationspaar und die Sperre. Nie aus dem Netz, nie per Import.
+Gebraucht werden: PRP-Anmeldung, Rechte-Stufe admin, das Rufzeichen in der
+Liste und derselbe Shell-Schlüssel an beiden Stationen (an einer erzeugt,
+an der anderen eingefügt, nie gesendet).
+Bedienen: PRP-Admin-Fenster, Reiter „Konsole“, Modus „Linux-Shell“:
+Öffnen, Zeile senden, Strg-C, Schließen. Alles bleibt auf der Luft lesbar,
+jede Zeile steht im Sicherheits-Audit. Keine Passwörter eintippen (su,
+passwd und sudo ohne -n werden abgelehnt).
