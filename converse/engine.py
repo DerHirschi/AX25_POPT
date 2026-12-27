@@ -335,7 +335,8 @@ class ConverseEngine(ConverseCommands, ConverseConsole, ConverseHost):
             return {u.handle: u for u in self._users.values() if number in u.channels}
 
     def snapshot(self) -> dict:
-        """ Tk-free state for GUI/CLI. No user texts. """
+        """ Tk-free state for GUI/CLI. No user texts but the channel topic (the sysop's window shows it, KOORDINATION
+        27.12.; converse.win_view leaves it out for secret/private channels) """
         with self._lock:
             now = self._clock()
             return {
@@ -353,6 +354,7 @@ class ConverseEngine(ConverseCommands, ConverseConsole, ConverseHost):
                 } for u in self._users.values()],
                 'channels': [{
                     'number': c.number, 'flags': texts.flags_str(c.flags),
+                    'topic': str(c.topic or ''),
                     'topic_set': bool(c.topic), 'topic_by': c.topic_by, 'topic_time': c.topic_time,
                     'members': self.count_users(c.number),
                 } for c in sorted(self._channels.values(), key=lambda ch: ch.number)],
