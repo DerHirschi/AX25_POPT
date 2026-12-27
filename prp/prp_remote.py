@@ -290,6 +290,11 @@ class PRPremote:
             logger.exception(f"PRP Tasker [{self._uid}]: {ex}")
             return False
 
+    def recheck_rights(self):
+        """ B1: the connection calls it while the tasker stands (link, file transfer, forward, pipe) - a remote
+        lock or a loss of rights ends the subscriptions then too. Never raises (fail closed in _recheck_rights) """
+        self._recheck_rights()
+
     def _recheck_rights(self):
         """ P3/P4: running subscriptions against lock and rights again. B-0318: if the check fails, they end. """
         try:

@@ -215,6 +215,19 @@ def _takes_digi(link_conn) -> bool:
     return callable(getattr(getattr(link_conn, 'own_port', None), 'accept_digi_conn', None))
 
 
+def prp_may_run(conn) -> bool:
+    """ B1 (DEV-PRP): PRP runs only on a connection that serves our CLI - not on a link (digi, node), a file
+    transfer, a BBS forward, a pipe, an app binding or a node interlink: the states in which _app_cron does not run
+    the CLI and so the PRP tasker stands. NET/ROM L4 gates the same way (_has_prp). Any object (tests, holders) """
+    def has(name):
+        return getattr(conn, name, None) is not None
+    if getattr(conn, 'is_link', False) or has('LINK_Connection') or has('l3_link'):
+        return False
+    if has('ft_obj') or has('bbs_connection') or has('pipe') or has('app_bind'):
+        return False
+    return getattr(conn, 'cli_type', '') != CLI_TYP_TASK_FWD
+
+
 class AX25Conn:
     app_bind = None     # app binding (TNC2 emulator); class default for subclasses without __init__
     comp = None         # ConnComp (online compression); class default for subclasses without __init__
@@ -328,7 +341,7 @@ class AX25Conn:
         self.comp              = self._new_comp()
         self._is_tx_buffer     = lambda : (self.comp.tx_waiting() or bool(self._tx_buf_l3) or
                                            (not self.comp.holding() and
-                                            (self._prp_remote.is_tx_buffer() or
+                                            ((self._prp_remote.is_tx_buffer() and self.prp_active()) or
                                              not self.tx_buf_rawData.is_empty)))
         # RX
         self.rx_buf_rawData    = bytearray()  # Buffer RX QSO for AutoConnTask
@@ -700,8 +713,8 @@ class AX25Conn:
                 fwd_state(self).note_tx_gap()
             else:
                 fwd_state(self).note_tx(data, time.time())  # a connect command to the node (fwd_connect)
-        # Send via PRP CLI-ESC
-        if use_prp:
+        # Send via PRP CLI-ESC (not while the connection serves a link, a transfer, a forward or a pipe: B1)
+        if use_prp and self.prp_active():
             # Version Check & CLI-ESC enabled & is sendet compressed?
             if self._prp_remote.prp_tx_esc_cli(data):
                 if gui_echo:
@@ -727,6 +740,9 @@ class AX25Conn:
         """ PRP-Prio > normale CLI (Raw-TX-Buffer) > PRP-Stream, siehe prp/prp_tx_buffer.py;
             COMP: control lines first, packed when compression is on (ax25_comp.conn_comp) """
         def read_plain(n: int):
+            if not self.prp_active():
+                # B1: no PRP bytes into a link, a file transfer, a forward or a pipe - what PRP queued waits
+                return self.tx_buf_rawData.buffer_read(int(n))
             return self._prp_remote.prp_tx_buffer.get_payload_fm_tx_buffer(int(n), raw_buf=self.tx_buf_rawData)
         if self.comp is None:
             return read_plain(int(self.parm_PacLen))
@@ -1860,6 +1876,7 @@ class AX25Conn:
         ###############################################
         """  DIGI / BBS / FT / CLI /LH Funktion """
         self._app_cron()
+        self._app_cron_prp()
         """ Zustandstabelle Crone """
         self._l3_state_exec.cron()
         self._courtesy_cron()
@@ -1885,6 +1902,15 @@ class AX25Conn:
             self._prp_cron()
             self._link_holder_cron()
         return True
+
+    def _app_cron_prp(self):
+        """ B1 (DEV-PRP): while the connection serves no CLI (link, transfer, forward, pipe) the PRP tasker
+        stands, but a remote lock or a loss of rights still ends its subscriptions """
+        if prp_may_run(self):
+            return
+        recheck = getattr(self.__dict__.get('_prp_remote'), 'recheck_rights', None)     # stand-ins without PRP
+        if callable(recheck):
+            recheck()
 
     #############################
     # CLI Stuff
@@ -1989,6 +2015,10 @@ class AX25Conn:
         self.cli.cli_exec(inp)
         return True
 
+    def prp_active(self) -> bool:
+        """ B1 (DEV-PRP): may PRP run on this connection now (prp_may_run) """
+        return prp_may_run(self)
+
     def _cron_cli(self):
         """ CLI Processing like sending C-Text ... """
         if self.__dict__.get('_ctext_hold_until') is not None:
@@ -2017,15 +2047,19 @@ class AX25Conn:
 
     # == PRP - Remote Monitor I/O- PoPT Remote Protocol (PRP)
     def wants_remote_monitor(self) -> bool:
-        """ N174 R2: True while the PRP remote monitor of this connection is on """
+        """ N174 R2: True while the PRP remote monitor of this connection is on (and PRP may run here, B1) """
+        if not prp_may_run(self):
+            return False
         wants = getattr(self._prp_remote, 'wants_remote_monitor', None)
         return bool(wants()) if wants is not None else False
 
     def remote_monitor_update_tx(self, ax25frame_conf: dict):
         """
         Called fm port_handler.update_monitor()
-        Sendet ax25-Frames für Remote Monitor an PRP
+        Sendet ax25-Frames für Remote Monitor an PRP - nicht während Link, FT, Forward oder Pipe (B1)
         """
+        if not prp_may_run(self):
+            return
         self._prp_remote.remote_monitor_update(ax25frame_conf)
 
     # == Tasker (loop)
