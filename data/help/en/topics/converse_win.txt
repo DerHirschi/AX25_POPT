@@ -1,0 +1,25 @@
+# PoPT CLI help (converse_win, en) - lines <= 79, see data/help/README.txt
+@short Converse window: host links, channels, users and rights in the program
+@see CONV, CSTAT
+The converse window (Network › Converse) shows a tree on the left: network
+plan, host links, channels, destinations, users, rights, protection,
+statistics, trace. Buttons with a lock need sysop rights, red ones cut
+something off. What goes to other hosts is shown once before it is sent.
+Channel page: members, "Give op", "Kick" (only users of this host), a text
+with "Set topic" and "Send to channel".
+Command line of the channel page: choose a command, enter the parameter,
+Send. The line under the field says what parameter is expected.
+  Mode          flags with + or -, e.g. +t or +sp-m; +o <name> makes
+                <name> a channel operator. The buttons +s … +l show the
+                flags of the channel; switching one fills the parameter.
+                s secret, p private (invitation only), t topic by
+                operators only, i invisible, m moderated (only operators
+                write), l local (not over host links). Channel 0 has no
+                flags.
+  Invite        name of a user, also on other hosts.
+  To everyone   text to every user of this host.
+  Ban           host|call|channel <name> [minutes] [reason]; 0 = no end.
+  Unban         host|call|channel <name>.
+Without a needed parameter the window sends nothing and says what is
+missing. In the converse the commands are /mode, /invite, /wall, /ban and
+/unban.

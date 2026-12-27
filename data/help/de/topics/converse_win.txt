@@ -1,0 +1,24 @@
+# PoPT CLI-Hilfe (converse_win, de) - Zeilen <= 79, siehe data/help/README.txt
+@short Converse-Fenster: Host-Links, Kanäle, Nutzer und Rechte im Programm
+@see CONV, CSTAT
+Das Converse-Fenster (Netz › Converse) zeigt links einen Baum: Netzplan,
+Host-Links, Kanäle, Ziele, Nutzer, Rechte, Schutz, Statistik, Mitschnitt.
+Knöpfe mit Schloss brauchen Sysop-Rechte, rote trennen etwas ab. Was an
+andere Hosts geht, zeigt das Fenster einmal vor dem ersten Senden.
+Kanalseite: Teilnehmer, „Op geben“, „Rauswerfen“ (nur Nutzer dieses
+Hosts), Text mit „Topic setzen“ und „An Kanal senden“.
+Befehlszeile der Kanalseite: Befehl wählen, Parameter eintragen, Senden.
+Unter dem Feld steht, welcher Parameter erwartet wird.
+  Modus       Flags mit + oder -, z. B. +t oder +sp-m; +o <Name> macht
+              <Name> zum Kanal-Operator. Die Knöpfe +s … +l zeigen die
+              Flags des Kanals; Umschalten füllt den Parameter.
+              s geheim, p privat (nur mit Einladung), t Thema nur durch
+              Operatoren, i unsichtbar, m moderiert (nur Operatoren
+              schreiben), l lokal (nicht über Host-Links). Kanal 0 hat
+              keine Flags.
+  Einladen    Name eines Nutzers, auch auf anderen Hosts.
+  An alle     Text an alle Nutzer dieses Hosts.
+  Sperren     host|call|channel <Name> [Minuten] [Grund]; 0 = ohne Ende.
+  Entsperren  host|call|channel <Name>.
+Fehlt ein nötiger Parameter, sendet das Fenster nicht und sagt, was fehlt.
+Im Converse heißen die Befehle /mode, /invite, /wall, /ban und /unban.

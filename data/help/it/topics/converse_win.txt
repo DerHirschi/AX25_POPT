@@ -1,0 +1,25 @@
+# PoPT CLI help (converse_win, it) - lines <= 79, see data/help/README.txt
+@short Finestra converse: link host, canali, utenti e diritti nel programma
+@see CONV, CSTAT
+La finestra converse (Rete › Converse) mostra a sinistra un albero: piano
+della rete, link host, canali, destinazioni, utenti, diritti, protezione,
+statistica, traccia. I pulsanti col lucchetto richiedono diritti sysop,
+quelli rossi interrompono qualcosa. Ciò che va ad altri host viene
+mostrato una volta prima dell'invio.
+Pagina del canale: membri, "Dare op", "Espelli" (solo utenti di questo
+host), un testo con "Imposta argomento" e "Invia al canale".
+Riga di comando della pagina del canale: scegliere il comando, inserire
+il parametro, Invia. Sotto il campo è indicato il parametro atteso.
+  Modo          flag con + o -, es. +t o +sp-m; +o <nome> rende <nome>
+                operatore del canale. I pulsanti +s … +l mostrano le flag
+                del canale; cambiarli riempie il parametro.
+                s segreto, p privato (solo con invito), t argomento solo
+                dagli operatori, i invisibile, m moderato (scrivono solo
+                gli operatori), l locale (non tramite i link host).
+                Il canale 0 non ha flag.
+  Invita        nome di un utente, anche su altri host.
+  A tutti       testo a tutti gli utenti di questo host.
+  Banna         host|call|channel <nome> [minuti] [motivo]; 0 = senza fine.
+  Sbanna        host|call|channel <nome>.
+Senza il parametro necessario la finestra non invia nulla e dice cosa
+manca. Nel converse i comandi sono /mode, /invite, /wall, /ban e /unban.
