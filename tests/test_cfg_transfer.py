@@ -496,6 +496,12 @@ class RoutingImportRulesTest(unittest.TestCase):
                                         'allowed_nets': ['10.0.0.0/24']}}, new)
         self.assertEqual({k: v['on'] for k, v in new['ip']['servers'].items()},
                          {'pop3': False, 'nntp': True, 'smtp': False})
+        # SECURITY>CORE-79 1: a server on locally keeps its local port
+        moved = {'ip': {'servers': {'nntp': {'on': True, 'port': 22}, 'smtp': {'on': False, 'port': 10096}}}}
+        T._routing_import_rules({'ip': {'servers': {'nntp': {'on': True, 'port': 10095},
+                                                    'smtp': {'on': False, 'port': 10099}}}}, moved)
+        self.assertEqual(moved['ip']['servers'], {'nntp': {'on': True, 'port': 10095},
+                                                  'smtp': {'on': False, 'port': 10096}})
         self.assertEqual(new['ip']['allowed_nets'], ['10.0.0.0/24'])
         new = {'ip': {'allowed_nets': ['0.0.0.0/0']}}
         T._routing_import_rules({}, new)

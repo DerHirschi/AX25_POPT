@@ -367,26 +367,31 @@ def _check_remote_gui(web_cfg) -> list:
 
 def _check_netrom_ip(ip_cfg, ip_forward=None) -> list:
     """ PRIO 105 (doc/protokolle/SERVER_NETROM_IP.md §5): a server switched on for the NET/ROM IP that cannot
-    work or opens too much - the kernel interface off or without its address, the host side not /32, IP forwarding
-    of the host on (the LAN behind it), no net a sender may come from. Only server names in the texts. """
+    work or opens too much - the kernel interface off or without its address, the host side not /32, no net a sender
+    may come from, an allowed net wider than /8. IP forwarding of the host on (the LAN behind it): already with the
+    kernel interface on. Only server names, nets and bit counts in the texts. """
     if not isinstance(ip_cfg, dict):
         return []
     from core.routing.ip.ip_config import normalize_ip_cfg
     cfg = normalize_ip_cfg(ip_cfg)
     on = sorted(name for name, entry in cfg['servers'].items() if entry['on'])
-    if not on:
-        return []
-    names = ', '.join(on)
-    out = []
     kernel = cfg['kernel']
+    out = []
+    if ip_forward is True and (on or kernel['enabled']):
+        # also without a server: KERNELIF routes into the host, its forwarding opens the LAN (SECURITY>CORE-79 3)
+        out.append(Finding(LEVEL_WARN, 'wz_ck_nrip_forward', (), '', 'routing'))
+    if not on:
+        return out
+    names = ', '.join(on)
     if not kernel['enabled'] or not kernel['ip']:
         out.append(Finding(LEVEL_WARN, 'wz_ck_nrip_kernel_off', (names,), FIX_SETTINGS, 'routing'))
     elif kernel['bits'] != 32:
         out.append(Finding(LEVEL_WARN, 'wz_ck_nrip_bits', (kernel['bits'],), FIX_SETTINGS, 'routing'))
     if not cfg['allowed_nets'] and not cfg['my_ip']:
         out.append(Finding(LEVEL_WARN, 'wz_ck_nrip_no_nets', (names,), FIX_SETTINGS, 'routing'))
-    if ip_forward is True:
-        out.append(Finding(LEVEL_WARN, 'wz_ck_nrip_forward', (), '', 'routing'))
+    wide = [net for net in cfg['allowed_nets'] if int(net.split('/')[1]) < 8]
+    if wide:
+        out.append(Finding(LEVEL_WARN, 'wz_ck_nrip_wide_net', (', '.join(wide),), FIX_SETTINGS, 'routing'))
     for name, entry in sorted(cfg['servers'].items()):
         if entry['on'] and not entry['port']:
             out.append(Finding(LEVEL_WARN, 'wz_ck_nrip_no_port', (name,), FIX_SETTINGS, 'routing'))
@@ -498,8 +503,9 @@ def check_popt_cfg(cfg=None, beacon_switch=None, uds_partners=None) -> list:
         ip_cfg = routing.get('ip') if isinstance(routing.get('ip'), dict) else None
     except Exception:       # a config object without routing
         routing_on, ip_cfg = False, None
-    ip_forward = host_ip_forward() if ip_cfg and any(
-        isinstance(e, dict) and e.get('on') is True for e in (ip_cfg.get('servers') or {}).values()) else None
+    kernel_on = bool(ip_cfg) and isinstance(ip_cfg.get('kernel'), dict) and ip_cfg['kernel'].get('enabled') is True
+    ip_forward = host_ip_forward() if ip_cfg and (kernel_on or any(
+        isinstance(e, dict) and e.get('on') is True for e in (ip_cfg.get('servers') or {}).values())) else None
     try:
         web_cfg = cfg.get_web_cfg()
     except Exception:       # a config object without the web section

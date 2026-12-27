@@ -2318,6 +2318,18 @@ STR_TABLE_WIZARD.update({
         'На этом компьютере включена пересылка IP – сеть за ним может стать доступной через NET/ROM-IP.',
         'На цьому комп’ютері увімкнено пересилання IP – мережа за ним може стати доступною через NET/ROM-IP.',
         'El reenvío IP está activo en este equipo – la red detrás podría quedar accesible por IP NET/ROM.'),
+    'wz_ck_nrip_wide_net': (
+        'Erlaubte Netze für Server über NET/ROM-IP sehr groß ({}) – so nimmt der Server fast jeden Absender an.',
+        'Allowed nets for servers on the NET/ROM IP are very wide ({}) – the server takes almost any sender.',
+        'Toegestane netten voor servers via NET/ROM-IP zijn zeer groot ({}) – de server neemt bijna elke afzender aan.',
+        'Réseaux permis pour les serveurs sur l’IP NET/ROM très larges ({}) – le serveur accepte presque tout.',
+        'Povolené sítě pro servery přes NET/ROM-IP jsou velmi velké ({}) – server přijme téměř každého odesílatele.',
+        'Dozwolone sieci dla serwerów przez IP NET/ROM są bardzo duże ({}) – serwer przyjmie prawie każdego nadawcę.',
+        'Redes permitidas para servidores pelo IP NET/ROM muito grandes ({}) – o servidor aceita quase qualquer remetente.',
+        'Reti permesse per i server su IP NET/ROM molto ampie ({}) – il server accetta quasi ogni mittente.',
+        'Разрешённые сети для серверов через NET/ROM-IP очень большие ({}) – сервер примет почти любого отправителя.',
+        'Дозволені мережі для серверів через NET/ROM-IP дуже великі ({}) – сервер прийме майже будь-якого відправника.',
+        'Redes permitidas para servidores por IP NET/ROM muy amplias ({}) – el servidor acepta casi cualquier remitente.'),
     'wz_ck_nrip_no_port': (
         'Server {} über NET/ROM-IP ist an, hat aber keinen Port – er hört nicht.',
         'Server {} on the NET/ROM IP is on but has no port – it does not listen.',

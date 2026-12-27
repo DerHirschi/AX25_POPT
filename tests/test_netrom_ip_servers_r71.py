@@ -239,12 +239,17 @@ class SetupCheckTest(unittest.TestCase):
         self.assertEqual(self.keys(ip_cfg(kernel=dict(enabled=True, ip=KERNEL_IP, bits=24))), ['wz_ck_nrip_bits'])
         self.assertEqual(self.keys(ip_cfg(my_ip='')), ['wz_ck_nrip_no_nets'])
         self.assertEqual(self.keys(ip_cfg(), forward=True), ['wz_ck_nrip_forward'])
+        # SECURITY>CORE-79 3: forwarding warned already with the kernel interface on, without a server
+        self.assertEqual(self.keys(ip_cfg(servers={}), forward=True), ['wz_ck_nrip_forward'])
+        self.assertEqual(self.keys(ip_cfg(servers={}, kernel=dict(enabled=False)), forward=True), [])
+        # SECURITY>CORE-79 2: a net wider than /8
+        self.assertEqual(self.keys(ip_cfg(allowed_nets=['0.0.0.0/0', '10.0.0.0/8'])), ['wz_ck_nrip_wide_net'])
         self.assertEqual(self.keys(ip_cfg(servers={'nntp': {'on': True, 'port': 0}})), ['wz_ck_nrip_no_port'])
 
     def test_texts_exist_and_take_args(self):
         from cfg.string_tab_wizard import STR_TABLE_WIZARD
         for key in ('wz_ck_nrip_kernel_off', 'wz_ck_nrip_bits', 'wz_ck_nrip_no_nets', 'wz_ck_nrip_forward',
-                    'wz_ck_nrip_no_port'):
+                    'wz_ck_nrip_no_port', 'wz_ck_nrip_wide_net'):
             self.assertEqual(len(STR_TABLE_WIZARD[key]), 11, key)
             for text in STR_TABLE_WIZARD[key]:
                 text.format('pop3')

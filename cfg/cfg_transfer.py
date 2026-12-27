@@ -1006,7 +1006,10 @@ def _routing_import_rules(old, new):
         old_servers = old_ip.get('servers') if isinstance(old_ip.get('servers'), dict) else {}
         if isinstance(ip.get('servers'), dict):
             for name, entry in ip['servers'].items():
-                _rt_and(old_servers.get(name), entry, 'on')
+                old_entry = old_servers.get(name) if isinstance(old_servers.get(name), dict) else {}
+                _rt_and(old_entry, entry, 'on')
+                if isinstance(entry, dict) and old_entry.get('on') is True and 'port' in old_entry:
+                    entry['port'] = old_entry['port']   # a file never moves an open port (SECURITY>CORE-79 1)
         if 'allowed_nets' in ip or 'allowed_nets' in old_ip:
             ip['allowed_nets'] = list(old_ip.get('allowed_nets') or [])
     # bridges: a class of routes may go out only if it may locally (missing locally: default open)

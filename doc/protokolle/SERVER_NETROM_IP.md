@@ -47,7 +47,8 @@ Setters: `RoutingAdmin.ip_set_server(name, on=None, port=None)` (refuses unknown
 `RoutingAdmin.ip_set_allowed_nets(nets)` (refuses what is no net). Both through `_change_ip`, so they take effect
 without a restart. The whole `routing` section stays local only (L17): no remote role sets it.
 Config import (`cfg/cfg_transfer._routing_import_rules`): a server switch from a file stays on only if it was on
-locally (file AND local), `allowed_nets` always stays the local list - a foreign file never opens a server.
+locally (file AND local), and then keeps its local port (a file never moves an open port); `allowed_nets` always
+stays the local list - a foreign file never opens a server.
 
 ## 3. The helper (`core/routing/ip/ip_servers.py`)
 
@@ -109,8 +110,9 @@ check warns about it (§5). PoPT never changes it.
   state.
 - `IpService.snapshot()` carries `servers` and `allowed_nets` (local routing view).
 - "Check the setup" (`setup_check._check_netrom_ip`), only when a server is on, all warnings:
-  `wz_ck_nrip_kernel_off`, `wz_ck_nrip_bits` (host side not /32), `wz_ck_nrip_no_nets`, `wz_ck_nrip_forward`
-  (host IP forwarding on, read from `/proc`), `wz_ck_nrip_no_port`. Texts in 11 languages; only server names and
+  `wz_ck_nrip_kernel_off`, `wz_ck_nrip_bits` (host side not /32), `wz_ck_nrip_no_nets`, `wz_ck_nrip_wide_net`
+  (an allowed net wider than /8), `wz_ck_nrip_no_port`. `wz_ck_nrip_forward` (host IP forwarding on, read from
+  `/proc`) already when the kernel interface is on, also without a server (SECURITY>CORE-79). Texts in 11 languages; only server names and
   bit counts in them, never addresses.
 
 ## 5a. Senders over radio (SECURITY-454 MUSS 2, SOLL)
