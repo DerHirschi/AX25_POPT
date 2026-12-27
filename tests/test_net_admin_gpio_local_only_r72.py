@@ -73,7 +73,8 @@ class TestRule(unittest.TestCase):
                        lambda v: v['pin_27'].update(mqtt_max_s=0),                      # 0 = not switchable
                        lambda v: v['pin_27'].pop('mqtt_max_s'),                         # default 0
                        lambda v: v['pin_27'].update(mqtt_read=False, mqtt_name='Relais'),
-                       lambda v: v['pin_17'].update(pin_dir_in=True, value=True, remote_name='RLY'),
+                       lambda v: v['pin_17'].update(remote_name='RLY'),
+                       lambda v: v.update(pin_22={'pin': 22, 'pin_dir_in': True, 'value': True}),  # unreleased
                        lambda v: v.pop('pin_17'),
                        lambda v: v.update(pin_22={'pin': 22, 'remote_read': False}),
                        lambda v: v['remote_sensors'].pop('$cpuTemp'),
@@ -81,6 +82,12 @@ class TestRule(unittest.TestCase):
                        lambda v: v.pop('remote_sensors')):
             with self.subTest(change):
                 self.assertEqual(self.hits(change), [])
+
+    def test_line_of_a_released_pin_is_local(self):
+        """ SECURITY>KOORDINATION-540 SOLL 3: the line of a released pin moves only at the core's computer """
+        self.assertEqual(self.hits(lambda v: v['pin_17'].update(pin_dir_in=True, value=True)),
+                         ['pin_17.pin_dir_in', 'pin_17.value'])
+        self.assertEqual(self.hits(lambda v: v['pin_27'].update(pin=5)), ['pin_27.pin'])     # MQTT released
 
     def test_r71_rule_sensors(self):
         """ the R71 device rule: a sensor release withdrawn is closing, one given opens """
@@ -143,7 +150,7 @@ class TestFromTheNet(Base):
 
     def test_closing_and_other_fields_go(self):
         for value in (changed(lambda v: v['pin_17'].update(remote_read=False, remote_max_s=30)),
-                      changed(lambda v: v['pin_17'].update(pin_dir_in=True))):
+                      changed(lambda v: v['pin_17'].update(remote_name='RLY'))):
             self.adm.call(self.set, area='gpio_cfg', value=value)
             self.run_jobs()
         self.assertEqual(len(self.ran), 2)

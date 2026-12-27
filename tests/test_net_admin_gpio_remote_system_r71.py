@@ -104,7 +104,8 @@ class TestGpioFromTheNet(Base):
 
     def test_opening_needs_the_switch(self):
         on = self.value('gpio_cfg', lambda v: v['pin_27'].update(remote_set=True))
-        direction = self.value('gpio_cfg', lambda v: v['pin_17'].update(pin_dir_in=True))
+        # an unreleased pin (a released one's line is core_only, SECURITY>KOORDINATION-540 SOLL 3)
+        direction = self.value('gpio_cfg', lambda v: v.update(pin_22={'pin': 22, 'pin_dir_in': True}))
         sensor = self.value('1wire_cfg', lambda v: v.update(loop_timer=1))
         for area, value in (('gpio_cfg', on), ('gpio_cfg', direction), ('1wire_cfg', sensor)):
             with self.subTest(area), self.assertRaisesRegex(CommandRefused, OPENS):

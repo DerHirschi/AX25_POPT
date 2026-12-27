@@ -59,7 +59,8 @@ class FunctionRightTest(RightsCase):
         self.assertIs(self.ask(READ, 'gpio_set'), False)
 
     def test_ssid_and_lower_case(self):
-        self.assertIs(self.ask('md1gpi-7', 'gpio_read'), True)   # the base call's entry
+        self.assertIs(self.ask('md1gpi', 'gpio_read'), True)     # lower case
+        self.assertIs(self.ask('MD1GPI-7', 'gpio_read'), False)  # an SSID: only this call (SECURITY-540 K1)
 
     def test_never_from_a_level_or_unknown_call(self):
         self.assertIs(self.ask(ADMIN, 'gpio_read'), False)       # explicit_only: not even admin
