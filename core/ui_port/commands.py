@@ -39,7 +39,7 @@ Tk-free, standard library only (Python >= 3.8).
 import logging
 import threading
 
-from cfg.log_helpers import log_throttled
+from cfg.log_helpers import Throttle, log_throttled
 from cfg.logger_config import logger
 from core.ui_port import leaks
 from core.ui_port.actor import running, who_of
@@ -495,6 +495,74 @@ def _live_conn(core, ch_id: int):
     return conn
 
 
+# ------------------------------------------------- channel commands of a client below admin (SECURITY>CORE-86, R71)
+# A client below admin (or of an unknown role: fail closed) writes to, sets or ends a connection only if a client
+# below admin built it (auto_login_off, chan.connect / routing.l4_connect, 83ded1b70) or a station called us - never
+# a service channel, never a connection on which we logged in with SYS (cli.sysop_priv) or still do (cli._sys_login).
+# Else it might use the sysop session of admin, a forward or a scheduler run, or stop or end them. Reading stays.
+# The local GUI is admin: unchanged. Commands: chan.send, chan.linkholder, chan.cli_remote, chan.disconnect,
+# chan.disconnect_all (skips the others), chan.set_rnr (the one of them reachable from the net below admin).
+WRITE_DENIED = 'only admin: connection of admin/forward/sysop'
+_WRITE_AUDIT_EVERY_S = 60.0
+_WRITE_THROTTLE = Throttle(_WRITE_AUDIT_EVERY_S)
+_WRITE_THROTTLE_AUDIT = Throttle(_WRITE_AUDIT_EVERY_S)
+
+
+def client_is_admin(core, client) -> bool:
+    """ the calling client's role is admin (an unknown client: False) """
+    try:
+        rec = registry(core).get(client)
+        return rec is not None and rank(rec.role) >= rank('admin')
+    except Exception:       # noqa: BLE001  fail closed: no role known means below admin
+        return False
+
+
+def write_refusal(conn, ch_id) -> str:
+    """ '' if a client below admin may use the connection, else why not (for the audit) """
+    from cfg.constant import SERVICE_CH_START
+    try:
+        if not isinstance(ch_id, int) or ch_id >= SERVICE_CH_START:
+            return 'service channel'
+        cli = getattr(conn, 'cli', None)
+        if getattr(cli, 'sysop_priv', False) is not False:
+            return 'sysop login'
+        if getattr(cli, '_sys_login', None) is not None:
+            return 'sysop login running'
+        if getattr(conn, 'is_incoming_conn', False) is True:
+            return ''
+        if getattr(conn, 'auto_login_off', False) is True:
+            return ''
+        return 'not built by a client below admin'
+    except Exception:       # noqa: BLE001  fail closed
+        return 'check failed'
+
+
+def check_writable(core, client, conn, ch_id, action: str):
+    """ raises JobFailed(WRITE_DENIED) when a client below admin may not use conn; audit (throttled per client) """
+    if client_is_admin(core, client):
+        return
+    why = write_refusal(conn, ch_id)
+    if not why:
+        return
+    rec = None
+    try:
+        rec = registry(core).get(client)
+    except Exception:       # noqa: BLE001  the audit below gets no account then
+        rec = None
+    account = str(getattr(rec, 'account', '') or '')
+    log_throttled(logger, logging.WARNING, ('chan_write_denied', str(client)),
+                  f'UI port: {action} on channel {ch_id} refused for {client!r} ({why})',
+                  throttle=_WRITE_THROTTLE)
+    if _WRITE_THROTTLE_AUDIT.allow(('audit', str(client), action, ch_id))[0]:
+        try:
+            from core.security import get_security
+            get_security().audit('gui', 'chan_write_denied', call=account, ip=str(getattr(rec, 'peer', '') or ''),
+                                 command=action, channel=ch_id, reason=why)
+        except Exception as ex:     # noqa: BLE001  the refusal stands without its audit line
+            logger.warning(f'UI port: audit chan_write_denied failed: {ex!r}')
+    raise JobFailed(f'{action}: {WRITE_DENIED}')
+
+
 @command('alarm.reset', role='operator', local_only=False, args={'name': str})
 def _alarm_reset(core, name):
     """ switches an alarm of the status bar off (the window's alarm button) """
@@ -517,10 +585,12 @@ def _chan_bell_ack(core, ch_id):
         core.api.reset_noty_bell_PH()
 
 
-@command('chan.set_rnr', role='operator', local_only=False, args={'ch_id': int, 'on': bool})
-def _chan_set_rnr(core, ch_id, on):
-    """ receive not ready on a channel (the side frame's RNR switch) """
+@command('chan.set_rnr', role='operator', local_only=False, args={'ch_id': int, 'on': bool}, with_client=True)
+def _chan_set_rnr(core, client, ch_id, on):
+    """ receive not ready on a channel (the side frame's RNR switch); below admin only on its own or incoming
+    connections (check_writable) """
     conn = _live_conn(core, ch_id)
+    check_writable(core, client, conn, ch_id, 'chan.set_rnr')
     if on:
         conn.set_RNR()
     else:

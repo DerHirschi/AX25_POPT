@@ -503,6 +503,7 @@ class TestMainWindowCommands(Base):
     def setUp(self):
         super().setUp()
         self.conn = self.core.conns[3] = _ActConn()
+        self.conn.auto_login_off = True     # built by a client below admin: the operator may use it (CORE-86)
         self.core.connection_manager = mock.Mock()
         self.port = mock.Mock()
         self.core.port_manager = SimpleNamespace(ax25_ports={1: self.port}, unblock_all_ports=mock.Mock(),
@@ -548,7 +549,10 @@ class TestMainWindowCommands(Base):
     def test_disconnect(self):
         self.ok(self.client, 'chan.disconnect', ch_id=3)
         self.assertEqual(self.conn.disco, 1)
-        self.ok(self.client, 'chan.disconnect_all')
+        self.ok(self.client, 'chan.disconnect_all')             # below admin: its own connections only (CORE-86)
+        self.core.connection_manager.disco_all_Conn.assert_not_called()
+        self.assertEqual(self.conn.disco, 2)
+        self.ok(self.admin, 'chan.disconnect_all')
         self.core.connection_manager.disco_all_Conn.assert_called_once_with()
 
     def test_channel_parameters(self):

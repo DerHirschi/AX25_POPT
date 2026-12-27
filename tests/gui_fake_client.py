@@ -109,7 +109,16 @@ class CoreRowsClient(UiClient):
             cmd = COMMANDS.get(name)
             if cmd is None:
                 raise CommandRefused(f'unknown command {name!r}')
-            cmd.fnc(self._core(), **cmd.check_args(args, 'local'))
+            core = self._core()
+            client_id = None
+            if cmd.with_client:     # as the dispatcher: the id of a client the core issued (local GUI: admin)
+                from core.ui_port.clients import registry
+                reg = registry(core)
+                client_id = self.client_id if reg.get(self.client_id) is not None else None
+                if client_id is None:
+                    client_id = reg.register(self.origin, self.role).id
+                    self.client_id = client_id
+            cmd.call(core, client_id, cmd.check_args(args, 'local'))
         return len(self.calls)
 
     def close(self):
