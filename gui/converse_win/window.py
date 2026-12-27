@@ -21,7 +21,7 @@ from gui.converse_win import model
 from gui.guiMain.ui_access import core_call, core_call_result, core_query_then
 from gui.gui_classes.guiCL_row_menu import RowMenu, open_userdb, station_monitor_entry
 from gui.gui_classes.guiCL_flow import FlowColumns, side_by_side
-from gui.gui_classes.guiCL_tooltip import Tooltip
+from gui.gui_classes.guiCL_tooltip import CellTip, Tooltip
 from gui.guiToplevelBase import PoPTToplevel
 
 REFRESH_MS = 2000
@@ -55,7 +55,8 @@ REM_COLS   = (('cv_name', 120), ('cw_col_host', 120), ('cw_col_channels', 160), 
               ('cw_col_away', 70))
 USER_COLS  = (('cv_call', 100), ('cw_col_nick', 120), ('cw_col_channels', 160), ('cw_col_idle', 70),
               ('cw_col_away', 70), ('cw_col_lines', 90), ('cw_col_dropped', 70))
-CHAN_COLS  = (('cw_col_number', 70), ('cw_col_flags', 80), ('cw_col_members', 90), ('cw_col_topic', 200))
+CHAN_COLS  = (('cw_col_number', 70), ('cw_col_flags', 80), ('cw_col_members', 90), ('cw_col_topic', 260),
+              ('cw_col_topic_by', 170))
 MEMBER_COLS = (('cv_name', 120), ('cw_col_host', 120), ('cw_col_op', 50), ('cw_col_idle', 70), ('cw_col_away', 70))
 STAT_COLS  = (('cw_col_value_of', 260), ('cw_col_value', 200))
 ADMIN_COLS = (('cv_call', 140),)
@@ -373,7 +374,19 @@ class ConverseWin(PoPTToplevel):
         self._chans = self._table(tab, CHAN_COLS, height=12, title_key='cw_channels')
         self._chans.pack(fill='both', expand=True)
         self._chans.tree.bind('<Double-1>', self._chan_open)
+        # the whole topic over its cut cell (Nutzer 27.12.); the channel page shows it whole as well
+        CellTip(self._chans.tree, self._chan_topic_tip)
         return tab
+
+    def _chan_topic_tip(self, row, col) -> str:
+        if col != 'cw_col_topic':
+            return ''
+        try:
+            number = int(str(row).split(':', 1)[1])
+        except (IndexError, ValueError):
+            return ''
+        text = model.channel_topic(self._data, number)
+        return text if len(text) > model.TOPIC_SHORT else ''      # not cut: the cell shows it already
 
     # B2: one channel
     def _build_chan(self, parent):
@@ -383,6 +396,11 @@ class ConverseWin(PoPTToplevel):
         self._chan_title.pack(fill='x')
         self._chan_figs = self._figures(tab)
         self._chan_figs.pack(fill='x', pady=(2, 4))
+        # the whole topic, wrapped to the width of the page (no window scroll; long topics take lines)
+        self._chan_topic = ttk.Label(tab, anchor='w', justify='left')
+        self._chan_topic.pack(fill='x', pady=(0, 4))
+        self._chan_topic.bind('<Configure>', lambda e: self._chan_topic.configure(wraplength=max(200, e.width - 8)),
+                              add='+')
         self._members = self._table(tab, MEMBER_COLS, height=8)
         self._members.pack(fill='both', expand=True)
         flow = self._flow(tab, gap=4)               # wraps at the minimum size (vps DejaVu)
@@ -744,6 +762,8 @@ class ConverseWin(PoPTToplevel):
             return
         self._chan_title.configure(text=tr('cw_node_channel').format(number))
         self._set_figures(self._chan_figs, model.channel_detail(data, number, tr))
+        topic = model.channel_topic(data, number)
+        self._chan_topic.configure(text=f"{tr('cw_col_topic')}: {topic}" if topic else '')
         self._fill(self._members.tree, model.member_rows(data, number))
 
     def _on_select(self, _event=None):

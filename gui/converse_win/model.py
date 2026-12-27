@@ -12,6 +12,8 @@ from cfg.logger_config import logger
 from gui.settings.converse_model import state_key
 
 TRACE_MAX   = 500       # lines kept in the window
+TOPIC_SHORT = 60        # characters of a topic in the channel table (the full text: tooltip, channel page)
+TOPIC_MAX   = 512       # characters of a topic the window shows at all (a host may send anything)
 UPS_WARN    = 10        # reconnects in 24 h from which the link detail marks the value
 RATE_KEYS   = ('rate_host', 'rate_user', 'rate_channel', 'rate_window')
 HISTORY_KEY = {'connecting': 'cw_ev_connecting', 'up': 'cw_ev_up', 'failed': 'cw_ev_failed',
@@ -132,15 +134,42 @@ def user_rows(data) -> list:
     return out
 
 
+def topic_text(c) -> str:
+    """ the topic of a channel row as one printable line (Nutzer 27.12.: topic from win_state, DEV-Core): line
+        breaks and control characters of other hosts become spaces, at most TOPIC_MAX characters; '' without """
+    text = c.get('topic') if isinstance(c, dict) else ''
+    if not isinstance(text, str) or not c.get('topic_set', True):
+        return ''
+    text = ''.join(ch if ch.isprintable() else ' ' for ch in text[:TOPIC_MAX * 2])
+    return ' '.join(text.split())[:TOPIC_MAX]
+
+
+def short_text(text: str, most: int = TOPIC_SHORT) -> str:
+    """ text cut to most characters, '…' at the end when cut """
+    return text if len(text) <= most else text[:most - 1].rstrip() + '…'
+
+
+def topic_by_at(c) -> str:
+    return f"{c['topic_by'] or '?'} {fmt_time(c['topic_time'])}" if c['topic_set'] else '-'
+
+
 def channel_rows(data) -> list:
-    """ (number, flags, members, topic set by / at); the topic text is not shown """
+    """ (number, flags, members, topic (cut to TOPIC_SHORT), topic set by / at) """
     if not data:
         return []
     out = []
     for c in data['snapshot'].get('channels', []):
-        topic = f"{c['topic_by'] or '?'} {fmt_time(c['topic_time'])}" if c['topic_set'] else '-'
-        out.append((str(c['number']), c['flags'] or '-', str(c['members']), topic))
+        out.append((str(c['number']), c['flags'] or '-', str(c['members']), short_text(topic_text(c)) or '-',
+                    topic_by_at(c)))
     return out
+
+
+def channel_topic(data, number: int) -> str:
+    """ the whole topic of a channel ('' without data, channel or topic) """
+    if not data:
+        return ''
+    c = next((c for c in data['snapshot'].get('channels', []) if c['number'] == number), None)
+    return topic_text(c) if c is not None else ''
 
 
 def stat_rows(data, tr) -> list:
@@ -310,9 +339,8 @@ def channel_detail(data, number: int, tr) -> list:
     c = next((c for c in data['snapshot'].get('channels', []) if c['number'] == number), None)
     if c is None:
         return []
-    topic = f"{c['topic_by'] or '?'} {fmt_time(c['topic_time'])}" if c['topic_set'] else '-'
     return [(tr('cw_col_flags'), c['flags'] or '-'), (tr('cw_col_members'), str(c['members'])),
-            (tr('cw_col_topic'), topic)]
+            (tr('cw_col_topic_by'), topic_by_at(c))]
 
 
 def member_rows(data, number: int) -> list:
