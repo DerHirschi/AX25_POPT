@@ -1,0 +1,257 @@
+"""
+Receive quality per station from the console lines of a managed Dire Wolf (doc/protokolle/DW_EMPFANGSGUETE.md).
+
+Dire Wolf writes before every received frame a level line and then the receive line of that frame:
+
+    MD1ABC audio level = 50(24/25)    _|||||___                level line, plain AX.25 (4 spaces)
+    MD1ABC audio level = 50(24/25)   FX.25   00000____         level line, FX.25 (3 spaces, 'FX.25', 3 spaces)
+    [0.2] MD1ABC>MD1DEF:(UI cmd)<...>                          receive line [channel.subchannel]
+
+Between them only the three 'Audio input level is too high' lines may stand (spec 3.3). A level line counts only
+when the very next other line is the receive line of the same source and not via a digipeater (spec 4); nothing
+is guessed. The 9 character field after the level is kept as raw counts only: its meaning is not documented
+locally (spec 3.1, open question 1).
+
+Pure and Tk-free: RxMatcher turns lines into samples, RxAggregate keeps per (call, port) rings with at most one
+entry per minute and kind (spec 5). Wiring to the port and to peer_params is done by the callers.
+"""
+import collections
+import re
+import threading
+import time
+from typing import Callable, Dict, NamedTuple, Optional, Tuple
+
+_CALL = r'[A-Z0-9]{1,6}(?:-[0-9]{1,2})?'
+# spec 3.1 (ASCII digits only, level 0..999, field 1..16 of 0-9 _ | +)
+_LEVEL_RE = re.compile(r'^(' + _CALL + r') audio level = ([0-9]{1,3})\(([0-9]{1,3})/([0-9]{1,3})\)'
+                       r'(?: {4}| {3}(FX\.25) {3})([0-9_|+]{1,16})$', re.ASCII)
+# spec 3.2: [K.S] SRC>DST[,DIGI[*]]...:
+_RX_RE = re.compile(r'^\[([0-9]{1,2})\.([0-9]{1,2})\] (' + _CALL + r')>(' + _CALL + r')((?:,' + _CALL + r'\*?)*):',
+                    re.ASCII)
+# spec 3.3: known filler between level and receive line (spelling as Dire Wolf writes it)
+LEVEL_HIGH_LINES = (
+    'Audio input level is too high. This may cause distortion and reduced decode performance.',
+    'Solution is to decrease the audio input level.',
+    'Setting audio input level so most stations are around 50 will provide good dyanmic range.',
+)
+FILLER_MAX = 3
+# spec 3.4: own FX.25 transmission fell back to plain AX.25
+_FX25_TOO_LONG_RE = re.compile(r'^FX\.25\[([0-9]{1,2})\]: Frame length of ([0-9]{1,5}) \+ overhead is too large '
+                               r'to encode\.$', re.ASCII)
+_FX25_FALLBACK = 'Unable to send FX.25.  Falling back to regular AX.25.'
+
+FEC_PLAIN = 0
+FEC_FX25 = 1
+
+LEVEL_RANGE = (0, 999)
+MINUTE_S = 60.0             # spec 5: at most one ring entry per minute and kind
+RING_LEN = 32               # = UserDB.peer_params_model.RING_LEN
+RXQ_MAX_CALLS = 2000        # spec 5: entries kept in memory, the oldest 'last' goes
+
+
+class Sample(NamedTuple):
+    """ one received frame with its level line (spec 4) """
+    call: str
+    channel: int
+    level: int
+    fec: Optional[int]      # FEC_PLAIN, FEC_FX25, None = unknown ('-q x')
+    field: str              # raw, meaning not documented (spec 3.1)
+    t: float
+
+
+def parse_level(line: str):
+    """ (call, level, m, s, fec, field) of a level line, else None. The 'Digipeater CALL ...' form is no match. """
+    m = _LEVEL_RE.match(str(line).rstrip('\r\n'))
+    if not m:
+        return None
+    return (m.group(1), int(m.group(2)), int(m.group(3)), int(m.group(4)),
+            FEC_FX25 if m.group(5) else FEC_PLAIN, m.group(6))
+
+
+def parse_rx(line: str):
+    """ (channel, subchannel, src, dst, via tuple, heard via digipeater) of a receive line, else None """
+    m = _RX_RE.match(str(line).rstrip('\r\n'))
+    if not m:
+        return None
+    via = tuple(v for v in m.group(5).split(',') if v)
+    return int(m.group(1)), int(m.group(2)), m.group(3), m.group(4), via, any(v.endswith('*') for v in via)
+
+
+def field_counts(field: str) -> Dict[str, int]:
+    """ raw statistics of the field (spec 3.1): length and counts of '_', '|', '+' and digits """
+    return {'len': len(field), 'none': field.count('_'), 'bar': field.count('|'), 'plus': field.count('+'),
+            'digit': sum(c.isdigit() for c in field)}
+
+
+def quiet_args(argv) -> Dict[str, bool]:
+    """ which receive quality lines a command line suppresses: {'level': '-q' with 'h', 'fx25': '-q' with 'x'} """
+    args = [str(a) for a in argv or ()]
+    letters = ''
+    for i, arg in enumerate(args):
+        if arg == '-q' and i + 1 < len(args):
+            letters += args[i + 1]
+        elif arg.startswith('-q') and len(arg) > 2:
+            letters += arg[2:]
+    return {'level': 'h' in letters, 'fx25': 'x' in letters}
+
+
+class RxMatcher:
+    """ lines of ONE instance in their order -> samples (spec 4). on_sample(Sample), on_hint(kind, channel). """
+
+    def __init__(self, on_sample: Callable[[Sample], None], on_hint: Optional[Callable[[str, int], None]] = None,
+                 fec_known: bool = True):
+        self._on_sample = on_sample
+        self._on_hint = on_hint
+        self._fec_known = fec_known         # False with '-q x': FX.25 cannot be seen, fec is None
+        self._slot = None                   # (call, level, fec, field, t) of the last level line
+        self._filler = 0
+        self.stats = collections.Counter()  # matched, unmatched, other_src, via_digi
+
+    def feed(self, line: str, t: Optional[float] = None) -> Optional[Sample]:
+        text = str(line).rstrip('\r\n')
+        t = time.monotonic() if t is None else t
+        if text in LEVEL_HIGH_LINES:
+            if text == LEVEL_HIGH_LINES[0]:
+                self._hint('level_high', -1)
+            if self._slot is not None:
+                self._filler += 1
+                if self._filler > FILLER_MAX:
+                    self._drop('unmatched')
+            return None
+        lv = parse_level(text)
+        if lv is not None:
+            if self._slot is not None:
+                self._drop('unmatched')
+            call, level, _m, _s, fec, field = lv
+            self._slot = (call, level, fec if self._fec_known else None, field, t)
+            self._filler = 0
+            return None
+        m = _FX25_TOO_LONG_RE.match(text)
+        if m:
+            self._hint('fx25_too_long', int(m.group(1)))
+        rx = parse_rx(text) if self._slot is not None else None
+        if self._slot is None:
+            return None
+        if rx is None:
+            self._drop('unmatched')
+            return None
+        call, level, fec, field, t0 = self._slot
+        self._slot = None
+        channel, _sub, src, _dst, _via, via_digi = rx
+        if via_digi:
+            self.stats['via_digi'] += 1
+            return None
+        if src != call:
+            self.stats['other_src'] += 1
+            return None
+        self.stats['matched'] += 1
+        sample = Sample(call, channel, level, fec, field, t0)
+        self._on_sample(sample)
+        return sample
+
+    def _drop(self, why):
+        self._slot = None
+        self._filler = 0
+        self.stats[why] += 1
+
+    def _hint(self, kind, channel):
+        self.stats['hint_' + kind] += 1
+        if self._on_hint is not None:
+            self._on_hint(kind, channel)
+
+
+class _Entry:
+    __slots__ = ('rings', 'minute', 'last', 'first', 'fields', 'dirty', 'last_level', 'last_fec')
+
+    def __init__(self, t):
+        self.rings = {'rx_level': collections.deque(maxlen=RING_LEN), 'rx_fec': collections.deque(maxlen=RING_LEN)}
+        self.minute = {}            # kind -> (minute number, [values])
+        self.first = self.last = t
+        self.fields = collections.Counter()
+        self.dirty = False
+        self.last_level = None
+        self.last_fec = None
+
+
+def _median(values):
+    v = sorted(values)
+    n = len(v)
+    if not n:
+        return None
+    return v[n // 2] if n % 2 else (v[n // 2 - 1] + v[n // 2]) / 2.0
+
+
+def _pct(values, p):
+    v = sorted(values)
+    return v[min(len(v) - 1, int(p * len(v)))] if v else None
+
+
+class RxAggregate:
+    """ per (call, port): rings of minute medians (spec 5), raw field counts, last values for the MH.
+        Thread safe. clock: wall time (Unix s) for 'last' and the minute buckets. """
+
+    def __init__(self, max_calls: int = RXQ_MAX_CALLS, clock: Callable[[], float] = time.time):
+        self._max = max(1, int(max_calls))
+        self._clock = clock
+        self._lock = threading.Lock()
+        self._entries: 'collections.OrderedDict[Tuple[str, object], _Entry]' = collections.OrderedDict()
+
+    def add(self, port, sample: Sample):
+        level = min(LEVEL_RANGE[1], max(LEVEL_RANGE[0], int(sample.level)))
+        now = self._clock()
+        key = (sample.call, port)
+        with self._lock:
+            e = self._entries.pop(key, None) or _Entry(now)
+            self._entries[key] = e                      # newest last
+            while len(self._entries) > self._max:
+                self._entries.popitem(last=False)
+            e.last = now
+            e.last_level, e.last_fec = level, sample.fec
+            e.fields.update(field_counts(sample.field))
+            e.fields['frames'] += 1
+            self._put(e, 'rx_level', level, now)
+            if sample.fec is not None:
+                self._put(e, 'rx_fec', sample.fec, now)
+
+    @staticmethod
+    def _put(e, kind, value, now):
+        """ one ring entry per minute: the minute's median, replaced while the minute lasts """
+        minute = int(now // MINUTE_S)
+        cur = e.minute.get(kind)
+        ring = e.rings[kind]
+        if cur is not None and cur[0] == minute:
+            cur[1].append(value)
+            ring[-1] = (_median(cur[1]), now)
+        else:
+            e.minute[kind] = (minute, [value])
+            ring.append((value, now))
+        e.dirty = True
+
+    def summary(self, call: str, port) -> Optional[dict]:
+        """ derived values, never stored (spec 5): rx_level med/lo/hi/n/last, rx_fec share, last values """
+        with self._lock:
+            e = self._entries.get((call, port))
+            if e is None:
+                return None
+            levels = [v for v, _t in e.rings['rx_level']]
+            fecs = [v for v, _t in e.rings['rx_fec']]
+            return {'call': call, 'port': port, 'first_seen': e.first, 'last_seen': e.last,
+                    'rx_level': {'med': _median(levels), 'lo': _pct(levels, 0.1), 'hi': _pct(levels, 0.9),
+                                 'n': len(levels)},
+                    'rx_fec': {'fx25_share': (sum(fecs) / len(fecs)) if fecs else None, 'n': len(fecs)},
+                    'last_level': e.last_level, 'last_fec': e.last_fec, 'field': dict(e.fields)}
+
+    def take_dirty(self) -> list:
+        """ ring snapshots of the entries changed since the last call (for a peer_params part record, spec 5) """
+        out = []
+        with self._lock:
+            for (call, port), e in self._entries.items():
+                if e.dirty:
+                    e.dirty = False
+                    out.append({'call': call, 'port': port, 'first_seen': e.first, 'last_seen': e.last,
+                                'samples': {k: [[v, 1.0, t] for v, t in ring] for k, ring in e.rings.items()}})
+        return out
+
+    def __len__(self):
+        with self._lock:
+            return len(self._entries)
