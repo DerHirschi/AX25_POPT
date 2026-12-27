@@ -88,7 +88,10 @@ REMOTE_PAGES = {
                  note='1wire_cfg ist Dateibereich: Sensorpfade nur mit remote_system'),
     'GPIO': _p('core', ('guiGPIO_Settings.py', 'gpio_remote_frame.py', 'guiGPIO_PinSetup.py', 'gpio_model.py'),
                {'gpio.init_pin', 'gpio.reinit'}, {'gpio_cfg', 'prp_cfg'},
-               note='Pins und Fern-GPIO-Freigaben öffnen nur lokal (gpio_local_only_hits)'),
+               # gpio.init_pin: REMOTE_SYSTEM since SECURITY-540 SOLL 8 (a new pin drives hardware)
+               local={'gpio.init_pin'},
+               note='Pins und Fern-GPIO-Freigaben öffnen nur lokal (gpio_local_only_hits); einen neuen Pin '
+                    'anlegen nur lokal oder mit "Fernsystem" (SECURITY-540 SOLL 8)'),
 }
 
 __all__ = ['Page', 'KINDS', 'REMOTE_PAGES']
