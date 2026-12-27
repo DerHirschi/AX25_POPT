@@ -77,12 +77,53 @@ def mirror_of(owner):
     return _LOCAL_MIRROR[0]
 
 
+# core_only (KOORDINATION>GUI-215, fern_gui.md 4.5): a network admin's command or query the core refuses with
+# StepUpRequired (passwords, accounts, rights openings, security lists, cfg.set of an endpoint or a secret, while
+# gui.step_up is on). With a done (core_call_then, core_call_result, core_query_async) the GUI asks for the password
+# (gui/gui_classes/step_up_dialog.ask: one dialog for all refused meanwhile) and sends the same request again once
+# it is accepted (O9); closed without, done gets the refusal - done stays exactly once. The ticket meanwhile is
+# STEP_UP_PENDING (true: "sent, the answer follows"). Without a done (core_call: the caller waits for the job id
+# itself) the dialog comes, nothing is sent again - the caller reports the refusal as before.
+STEP_UP = 'StepUpRequired'
+STEP_UP_PENDING = -1
+
+
+def needs_step_up(error) -> bool:
+    """ the refusal is StepUpRequired (the class leads the text, as error_to_wire gives it) """
+    return str(error or '').startswith(STEP_UP)
+
+
+def ask_step_up(owner, retry=None, cancel=None) -> bool:
+    """ the step-up dialog for a refused request (gui.gui_classes.step_up_dialog.ask); False without a window """
+    try:
+        from gui.gui_classes.step_up_dialog import ask
+        return bool(ask(owner, retry, cancel))
+    except Exception as ex:     # noqa: BLE001 - no Tk (tests, tools): the refusal stays as it was
+        log_throttled(logger, logging.WARNING, 'ui_step_up_ask', f'GUI: step-up dialog not shown: {type(ex).__name__}')
+        return False
+
+
+def guard_step_up(owner, done, retry):
+    """ done of a command whose refusal may come later (over the net the 403 is an answer): StepUpRequired there
+        opens the dialog too - accepted: retry() (the request again, with the original done), else done(refusal) """
+    def guarded(ok, error='', *rest):
+        if not ok and needs_step_up(error) and ask_step_up(owner, retry, lambda: done(ok, error, *rest)):
+            return
+        done(ok, error, *rest)
+    return guarded
+
+
+def _step_up_or(owner, ex, retry, cancel) -> bool:
+    """ True when ex is StepUpRequired and the dialog took the request over (retry / cancel follow) """
+    return needs_step_up(ex) and ask_step_up(owner, retry, cancel)
+
+
 # R68 (WARTESTELLEN_R67 #11, fern_gui.md 5.2b): commands whose failure the user need not see go out over
 # call_async without done (Security: never cfg.set, userdb.* or security.* - those need JobFailed / RESULT_UNKNOWN)
 FIRE_AND_FORGET = frozenset(('alarm.reset', 'chan.bell_ack'))
 
 
-def call_async_try(owner, client, name: str, args: dict, done) -> int:
+def call_async_try(owner, client, name: str, args: dict, done, retry=None, cancel=None) -> int:
     """ R68 (fern_gui.md 5.2b): the command over the client's call_async - the ticket comes from the client, the Tk
     thread waits for no job id (over a network a round trip). done(ok, error, result) follows once in the
     collector's poll (None: fire and forget). 0: no call_async, or refused at once (a command of the same name and
@@ -97,6 +138,8 @@ def call_async_try(owner, client, name: str, args: dict, done) -> int:
     except NotImplementedError:
         return 0                # the UiClient base: this client has no call_async - the old way, nothing to log
     except Exception as ex:     # noqa: BLE001 - CommandRefused (no connection) or a client refusing the owner
+        if retry is not None and _step_up_or(owner, ex, retry, cancel):
+            return STEP_UP_PENDING      # core_only: the password again, then retry() (or cancel())
         log_throttled(logger, logging.WARNING, ('ui_call_async', name), f'GUI: call_async {name!r}: {ex}')
         return 0
     if ticket:
@@ -106,7 +149,12 @@ def call_async_try(owner, client, name: str, args: dict, done) -> int:
 
 def core_call(owner, name: str, /, **args) -> int:
     """ command name(**args) to the core; the job id, 0 if there is no client or the core refused it. A name of
-    FIRE_AND_FORGET goes over call_async when the client has it (R68): then a ticket of the client """
+    FIRE_AND_FORGET goes over call_async when the client has it (R68): then a ticket of the client. StepUpRequired:
+    the dialog, nothing sent again (the caller waits for its own job id) """
+    return _core_call(owner, name, args)
+
+
+def _core_call(owner, name: str, args: dict, retry=None, cancel=None) -> int:
     client = client_of(owner)
     if client is None:
         log_throttled(logger, logging.WARNING, ('ui_access_no_client', name),
@@ -120,6 +168,11 @@ def core_call(owner, name: str, /, **args) -> int:
     try:
         return int(transport(client.call, name, name, **args) or 0)
     except CommandRefused as ex:
+        if needs_step_up(ex):
+            if retry is not None and ask_step_up(owner, retry, cancel):
+                return STEP_UP_PENDING
+            if retry is None:
+                ask_step_up(owner)      # the password again; the caller says the command was refused
         log_throttled(logger, logging.WARNING, ('ui_access_refused', name), f"GUI: command {name!r} refused: {ex}")
         return 0
 
@@ -136,8 +189,16 @@ JOB_WAITERS_MAX = 64          # results waited for at once; an older one is drop
 
 def core_call_then(owner, name: str, done, /, **args) -> int:
     """ core_call, and done(ok, error) in the Tk thread when its job_done arrives (the command runs in the next
-    core round); the job id, 0 if refused at once (done is not called then) """
-    job = core_call(owner, name, **args)
+    core round); the job id, 0 if refused at once (done is not called then); STEP_UP_PENDING: refused with
+    StepUpRequired, the dialog is open - sent again once accepted, else done(False, refusal) """
+    def retry():
+        core_call_then(owner, name, done, **args)
+
+    def cancel():
+        done(False, f'{STEP_UP}: {name}: no password given')
+    job = _core_call(owner, name, args, retry=retry, cancel=cancel)
+    if job == STEP_UP_PENDING:
+        return job
     waiters = None
     for obj in owner_roots(owner):
         waiters = getattr(getattr(obj, 'ui_collector', None), 'job_waiters', None) if obj is not None else None
@@ -146,28 +207,37 @@ def core_call_then(owner, name: str, done, /, **args) -> int:
     if job and isinstance(waiters, dict):
         while len(waiters) >= JOB_WAITERS_MAX:
             waiters.pop(next(iter(waiters)))
-        waiters[job] = done
+        waiters[job] = guard_step_up(owner, done, retry)
     return job
 
 
 def core_call_result(owner, name: str, done, /, **args) -> int:
     """ Tk thread: a command with a result (command(result=True)) - done(ok, error, result) in the Tk thread when
     its job_done arrives, as core_query_then (the result reaches only the asking client's subscription). The job
-    id, 0 if refused or without client / collector (done is not called then) """
+    id, 0 if refused or without client / collector (done is not called then); STEP_UP_PENDING as core_call_then """
     client, col = client_of(owner), _collector_of(owner)
     if not _results_ready(client, col):
         log_throttled(logger, logging.WARNING, ('ui_access_no_client', name),
                       f"GUI: command {name!r} not sent, no result subscription of the core (UiClient)")
         return 0
-    ticket = call_async_try(owner, client, name, args, done)   # R68: no wait for the job id, done once (5.2b)
+
+    def retry():
+        core_call_result(owner, name, done, **args)
+
+    def cancel():
+        done(False, f'{STEP_UP}: {name}: no password given', None)
+    guarded = guard_step_up(owner, done, retry)
+    ticket = call_async_try(owner, client, name, args, guarded, retry, cancel)   # R68: no wait for the job id (5.2b)
     if ticket:
         return ticket
-    job = core_call(owner, name, **args)
+    job = _core_call(owner, name, args, retry=retry, cancel=cancel)
+    if job == STEP_UP_PENDING:
+        return job
     if job:
         waiters = col.result_waiters
         while len(waiters) >= JOB_WAITERS_MAX:
             waiters.pop(next(iter(waiters)))        # the oldest: its job_done got lost
-        waiters[job] = done
+        waiters[job] = guarded
     return job
 
 
@@ -253,12 +323,21 @@ def owner_key(owner) -> str:
 def core_query_async(owner, name: str, done, /, **args) -> int:
     """ Tk thread, S3.4c (fern_gui.md 5.1a): the query without waiting - done(ok, error, value) follows exactly
     once in a later round of the collector (TkUiCollector.drain polls the client); a refusal, a timeout or a lost
-    connection come as done(False, text, None). The ticket; 0 if refused at once, without a client or a client
-    without query_async (done is not called then: the caller asks the old way) """
+    connection come as done(False, text, None). The ticket.
+    R69 (KOORDINATION, Rueckfall-Auftrag): with the main window's collector the query goes through its gate
+    (async_gate): staggered below the client's bound and sent again after a refusal; the ticket is then always
+    > 0 and done always follows, a refusal for good as done(False, ...). 0 only without a client, a client without
+    query_async, or without a collector (stand-ins) - done is not called then and the caller shows a hint or
+    nothing: it never asks the old way in the Tk thread (test_ui_async_no_sync_fallback) """
     client = client_of(owner)
     fnc = getattr(client, 'query_async', None)
     if not callable(fnc):
         return 0
+    col = _collector_of(owner)
+    gate = getattr(col, 'async_gate', None) if col is not None else None
+    if gate is not None:
+        col.poll_client = client        # the collector's drain delivers the done calls (client.poll)
+        return gate.ask(client, owner, owner_key(owner), name, dict(args), done)
     try:
         ticket = int(transport(fnc, name, name, dict(args), done, owner=owner_key(owner)) or 0)
     except Exception as ex:     # noqa: BLE001 - CommandRefused (no connection) or a client refusing the owner
@@ -272,6 +351,11 @@ def core_query_async(owner, name: str, done, /, **args) -> int:
 
 def core_query_cancel(owner, ticket: int):
     """ Tk thread: a query_async ticket that is no longer wanted - no done after that, its place is free (S3.4c) """
+    col = _collector_of(owner)
+    gate = getattr(col, 'async_gate', None) if col is not None else None
+    if ticket and gate is not None and gate.owns(ticket):
+        gate.cancel(int(ticket))        # waiting: out of the queue; open: the client's ticket is cancelled too
+        return
     cancel = getattr(client_of(owner), 'cancel', None)
     if not ticket or not callable(cancel):
         return
@@ -279,6 +363,72 @@ def core_query_cancel(owner, ticket: int):
         transport(cancel, 'cancel', int(ticket))
     except Exception as ex:     # noqa: BLE001 - the client is gone: its tickets with it
         log_throttled(logger, logging.WARNING, 'ui_query_async_cancel', f'GUI: cancel: {ex}')
+
+
+# ------------------------------------------------------------------ S4 secret_read (fern_gui.md 4.5, 5.1, 5.2, 8)
+# Over the network the core answers secrets and addresses as '***'. The user chose "show": the question again with
+# reveal (DEV-Web's client: query_async / call_async with reveal=True, GUI>WEB-10). Such an answer is the secret
+# itself: it goes to done only - never into snapshot() / QueryCache, never into a log line (only names and error
+# classes are logged). StepUpRequired comes as done(False, 'StepUpRequired: ...', None): the window asks for the
+# password (gui/gui_classes/step_up_dialog.py, core_step_up) and asks again (O9). Locally nothing is masked: these
+# helpers ask without reveal there.
+def remote(owner) -> bool:
+    """ the window's client is not the local one: secrets come masked ('***') """
+    client = client_of(owner)
+    return client is not None and getattr(client, 'origin', 'local') != 'local'
+
+
+def _reveal_async(owner, attr: str, name: str, done, args: dict) -> int:
+    client = client_of(owner)
+    fnc = getattr(client, attr, None)
+    if not callable(fnc):
+        return 0
+    if not remote(owner):
+        if attr == 'query_async':
+            return core_query_async(owner, name, done, **args)     # local: the values are plain anyway
+        return call_async_try(owner, client, name, args, done)
+    try:
+        ticket = int(transport(fnc, name, name, dict(args), done, owner=owner_key(owner), reveal=True) or 0)
+    except TypeError:           # a client without reveal (before DEV-Web's S4 client): nothing to show
+        log_throttled(logger, logging.WARNING, ('ui_reveal_unsupported', attr),
+                      f'GUI: {attr} {name!r}: this client cannot reveal')
+        return 0
+    except Exception as ex:     # noqa: BLE001 - refused at once or no connection: the class only, never a value
+        log_throttled(logger, logging.WARNING, ('ui_reveal', name), f'GUI: reveal {name!r}: {type(ex).__name__}')
+        return 0
+    col = _collector_of(owner)
+    if ticket and col is not None and hasattr(col, 'poll_client'):
+        col.poll_client = client
+    return ticket
+
+
+def core_query_reveal(owner, name: str, done, /, **args) -> int:
+    """ Tk thread: the query again with reveal (no cache, no log of the value); done(ok, error, value) later. The
+        ticket, 0 if nothing was sent (done not called then) """
+    return _reveal_async(owner, 'query_async', name, done, args)
+
+
+def core_call_reveal(owner, name: str, done, /, **args) -> int:
+    """ Tk thread: a command with result again with reveal (fern_gui.md 5.2); done(ok, error, result) later """
+    return _reveal_async(owner, 'call_async', name, done, args)
+
+
+def core_step_up(owner, password: str, done) -> int:
+    """ Tk thread: the GUI password again (fern_gui.md 4.5) - sent at once, kept nowhere, never logged;
+        done(ok, error, valid_s) later. 0 if the client cannot (done not called then) """
+    client = client_of(owner)
+    fnc = getattr(client, 'step_up_async', None)
+    if not callable(fnc) or not remote(owner):
+        return 0
+    try:
+        ticket = int(fnc(password, done) or 0)
+    except Exception as ex:     # noqa: BLE001 - the class only: the text of a transport error is not shown
+        log_throttled(logger, logging.WARNING, 'ui_step_up', f'GUI: step-up not sent: {type(ex).__name__}')
+        return 0
+    col = _collector_of(owner)
+    if ticket and col is not None and hasattr(col, 'poll_client'):
+        col.poll_client = client
+    return ticket
 
 
 def core_queries_forget(owner):
@@ -289,6 +439,9 @@ def core_queries_forget(owner):
     takt = getattr(_collector_of(owner), 'slow_takt', None)
     if takt is not None:
         takt.forget(owner)
+    gate = getattr(_collector_of(owner), 'async_gate', None)
+    if gate is not None:
+        gate.forget(owner_key(owner))
     cancel = getattr(client_of(owner), 'cancel_owner', None)
     if callable(cancel):
         try:

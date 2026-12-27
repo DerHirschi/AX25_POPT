@@ -30,7 +30,6 @@ from gui.schema.window import SystemSchemaWin
 from gui.portgroup.window import PortGroupWin
 from gui.dama.window import DamaDiagWin
 from gui.routing.routing_window import RoutingWindow
-from gui.plots.guiBBS_fwdPath_Plot import FwdGraph
 from gui.plots.statistic.window import StatWindow
 from gui.route_audit.window import RouteAuditWindow
 from gui.planner.window import PlannerWin
@@ -161,7 +160,6 @@ class ToplevelManager:
         self.signature_win          = None      # PRIO 86 M5 (GUI-170)
         self.bbs_files_win          = None      # PRIO 88 stage 5 (GUI-201): received files
         self.newPMS_MSG_win         = None
-        self.fwd_Path_plot_win      = None
         self.dualPortMon_win        = None
         self.routingTab_win         = None
         self.security_win           = None
@@ -400,7 +398,6 @@ class ToplevelManager:
             'route_audit': (self.route_audit_win,
                             lambda root: RouteAuditWindow(root, manager_attr='route_audit_win')),
             'planner': (self.planner_win, PlannerWin),
-            'fwdPath': (self.fwd_Path_plot_win, FwdGraph),
             'dualPort_monitor': (self.dualPortMon_win, DualPort_Monitor),
             'prp_admin': (self.prp_admin_win, PRP_AdminGUI),
             'right_level_editor': (self.right_level_win, RightLevelEditor),
@@ -586,7 +583,6 @@ class ToplevelManager:
             self.signature_win,
             self.bbs_files_win,
             self.newPMS_MSG_win,
-            self.fwd_Path_plot_win,
             self.dualPortMon_win,
             self.routingTab_win,
             self.security_win,

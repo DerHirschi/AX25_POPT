@@ -132,6 +132,11 @@ class UserDbAccess:
         got = core_query(self._owner, 'userdb.access', call=str(call)) if call else None
         return copy.deepcopy(dict(got)) if got else {}
 
+    def reveal_access(self, call: str, done) -> int:
+        """ Fern-GUI S4: userdb.access again with reveal (over the network the SYS password comes as '***'); done(ok,
+            error, value) later, never cached here. The ticket, 0 if not sent (done not called then) """
+        return ui_access.core_query_reveal(self._owner, 'userdb.access', done, call=str(call)) if call else 0
+
     def save_blocked(self) -> bool:
         got = _query(self._owner, 'userdb.state') or {}
         return got.get('save_blocked') is True

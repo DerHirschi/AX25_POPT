@@ -48,6 +48,8 @@ REMOTE_SYSTEM = frozenset({
     'station.dump',                     # writes a file, its path in station_dump_done
     'prp.logs_fetch',                   # writes the fetched logs into a folder of the core's computer
     'bbs.import_state',                 # the absolute mail import folder of the core's computer
+    'pacsat.delete_received',           # deletes received files on the core's computer (KOORDINATION, B-0567)
+    'pacsat.out_add',                   # copies any file of the core's computer into the out folder (B-0567)
 })
 
 # local_only entries the guard test would flag (argument path/file/cmd..., or dump/run/file... in the name) that
@@ -75,6 +77,7 @@ SAFE_REMOTE = {
     'dx.start': 'the DX mode on',
     'beacon.files': 'the names inside data/beacon only',
     'beacon.file_preview': 'the start of a file inside data/beacon only (file_preview confines the name)',
+    'sys.serial_ports': 'device names only, no access; port.* sets a serial port up from afar anyway',
 }
 
 PRP_SYSTEM_SUB_OPS = frozenset({'RUN_COMMAND', 'REBOOT', 'SHUTDOWN', 'FILE_DOWNLOAD', 'FILE_CHUNK_REQ'})

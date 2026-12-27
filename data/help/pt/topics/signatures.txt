@@ -13,5 +13,13 @@ Citação ao responder: inserir citação sim/não, omitir citações antigas
 sim/não, no máximo tantas linhas (largura de banda no ar).
 Guardar escreve as duas juntas. Se alguém alterou as definições noutro
 lado entretanto, nada é sobrescrito: abra a janela de novo.
-Na janela de escrita o menu "Assinatura: <nome>" troca a assinatura
-abaixo de "-- "; nunca fica uma segunda.
+Na janela de escrita a assinatura não está no texto: é mostrada a
+cinzento abaixo do texto (abaixo de "-- ", antes do rodapé da mensagem) e
+só é acrescentada ao enviar, nunca duas vezes. Um texto 7PLUS vai sem
+assinatura.
+O menu "Assinatura: <nome>" escolhe-a para esta mensagem, "(nenhuma)"
+deixa-a de fora. Rascunhos e modelos são guardados sem assinatura, a
+escolha feita para eles fica guardada. Um rascunho antigo com a assinatura
+no texto entrega-a.
+O remetente é um indicativo próprio, não o da caixa: primeiro um com
+assinatura própria, senão o último remetente usado.

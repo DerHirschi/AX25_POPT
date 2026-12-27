@@ -33,6 +33,8 @@ def bbs_mock(db=None):
     bbs = mock.MagicMock()
     bbs.get_db.return_value = FakeDb() if db is None else db
     bbs.get_pms_cfg.return_value = {'user': 'MD1BBS'}
+    bbs.get_fwd_net.return_value = {'own': 'MD1BBS', 'days': 30, 'more': False, 'nodes': [], 'edges': [],
+                                    'origins': [], 'partners': {}}     # R70 bbs.fwd_net, same module
     return bbs
 
 

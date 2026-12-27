@@ -1,7 +1,7 @@
 """
 BBS settings, tab "Files (7PLUS)" (R69, KOORDINATION>BBS-168): view of attach_model (DEV-BBS).
 
-Two groups: bulletins with files (the switch, off from the factory, and its three limits: KB and parts of one
+Three groups: PN with files (KB per sender and day, R71 KOORDINATION>BBS-170), bulletins with files (the switch, off from the factory, and its three limits: KB and parts of one
 sending, sendings per sender and day; greyed while the switch is off) and receiving (unpack ZIP files, off). A
 hint under each switch says what it does. No scrolling at 1280x720 (user rule); the model checks, the window lists
 wrong values (BS0 F7).
@@ -32,24 +32,32 @@ class BBSAttachSettings(SettingsTab):
         page = ttk.Frame(self, padding=(10, 8))
         page.pack(fill=tk.BOTH, expand=True)
         page.columnconfigure(0, weight=1)
+        pn = ttk.LabelFrame(page, text=self._get('bbs_grp_attach_pn'), padding=(10, 4))
+        pn.grid(row=0, column=0, sticky='we')
         bl = ttk.LabelFrame(page, text=self._get('bbs_grp_attach_bl'), padding=(10, 4))
-        bl.grid(row=0, column=0, sticky='we')
+        bl.grid(row=1, column=0, sticky='we', pady=(8, 0))
         rx = ttk.LabelFrame(page, text=self._get('bbs_grp_attach_rx'), padding=(10, 4))
-        rx.grid(row=1, column=0, sticky='we', pady=(8, 0))
+        rx.grid(row=2, column=0, sticky='we', pady=(8, 0))
+        for row, key in enumerate(am.PN_FIELDS):
+            self._number(pn, key, form, row)            # never greyed: PN files always work
+        self._hint(pn, 'bbs_attach_pn_hint', len(am.PN_FIELDS))
         self._check(bl, 'attach_bl', form, 0, command=self._states)
         self._hint(bl, 'bbs_attach_bl_hint', 1)
-        for row, key in enumerate(am.NUM_FIELDS, start=2):
-            _default, low, high = chk.ATTACH_BL_LIMITS[key]
-            label = ttk.Label(bl, text=f"{self._get(f'bbs_lbl_{key}')} ({low}–{high}):")
-            label.grid(row=row, column=0, sticky='w', pady=2)
-            var = tk.StringVar(self, value=form[key])
-            entry = ttk.Entry(bl, textvariable=var, width=ENTRY_WIDTH)
-            entry.grid(row=row, column=1, sticky='w', padx=(8, 0), pady=2)
-            self._vars[key] = var
-            self._entries.append(entry)
+        for row, key in enumerate(am.BL_FIELDS, start=2):
+            self._entries.append(self._number(bl, key, form, row))
         self._check(rx, 'attach_unzip', form, 0)
         self._hint(rx, 'bbs_attach_unzip_hint', 1)
         self._states()
+
+    def _number(self, frame, key, form, row):
+        _default, low, high = chk.ATTACH_LIMITS[key]
+        label = ttk.Label(frame, text=f"{self._get(f'bbs_lbl_{key}')} ({low}–{high}):")
+        label.grid(row=row, column=0, sticky='w', pady=2)
+        var = tk.StringVar(self, value=form[key])
+        entry = ttk.Entry(frame, textvariable=var, width=ENTRY_WIDTH)
+        entry.grid(row=row, column=1, sticky='w', padx=(8, 0), pady=2)
+        self._vars[key] = var
+        return entry
 
     def _check(self, frame, key, form, row, command=None):
         var = tk.BooleanVar(self, value=bool(form[key]))

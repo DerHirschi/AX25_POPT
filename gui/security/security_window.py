@@ -78,6 +78,7 @@ class SecurityWindow:
         self._down_shown = False
         main_win = gui_root.main_win
         self._window = tk.Toplevel(main_win)
+        self.link.window = self._window     # core_only: the step-up dialog over this window
         self._window.title(tr('sec_win_title'))
         width = min(1180, self._window.winfo_screenwidth() - 40)
         height = min(720, self._window.winfo_screenheight() - 60)

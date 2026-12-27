@@ -2,8 +2,8 @@
 PRIO 87 R4 (sketch SKIZZE_BBS_ROUTEN_AUDIT 5): the jumps between the route audit and the BBS forward window.
 
 open_bbs_fwd(root_win, tab, partner)  opens (or lifts) the forward window at a tab, the routes tab at a partner
-show_in_route_audit(root_win, call)   opens (or lifts) the route audit at its area 'BBS routes', the partner
-                                      in its search field
+show_in_route_audit(root_win, call)   opens (or lifts) the route audit on its forward network frame, the
+                                      partner marked; without that frame on 'BBS routes', the partner searched
 
 Both go through the main window's toplevel_manager (open_window); nothing here reads the core.
 """
@@ -12,6 +12,9 @@ from cfg.logger_config import logger
 FWD_WIN_KEY = 'pms_fwq_q'
 AUDIT_WIN_KEY = 'route_audit'
 AUDIT_AREA = 'bbs_routes'
+# PRIO 101 c (GUI-2>BBS-19): the forward network frame of the route audit (gui/netmap/open.NET_FWD) marks the
+# partner; a window without it (show_area -> False) gets the area 'BBS routes' with the partner as search text
+NET_FWD_AREA = 'net_fwd'
 
 
 def _manager(root_win):
@@ -37,7 +40,8 @@ def open_bbs_fwd(root_win, tab: str = '', partner: str = ''):
 
 
 def show_in_route_audit(root_win, call: str = ''):
-    """ the route audit on 'BBS routes', filtered to call. Uses RouteAuditWindow.show_area(area, search) when the
+    """ the route audit on the forward network frame ('net_fwd', call marked); a window without it answers
+        show_area False, then 'BBS routes' filtered to call. Uses RouteAuditWindow.show_area(area, search) when the
         window offers it; else only the area is chosen (model.select, public) and nothing is filtered """
     manager = _manager(root_win)
     if manager is None or not hasattr(manager, 'open_window'):
@@ -48,7 +52,8 @@ def show_in_route_audit(root_win, call: str = ''):
         return None
     try:
         if hasattr(win, 'show_area'):
-            win.show_area(AUDIT_AREA, search=str(call or ''))
+            if win.show_area(NET_FWD_AREA, search=str(call or '')) is not True:
+                win.show_area(AUDIT_AREA, search=str(call or ''))
         elif getattr(win, 'model', None) is not None:
             win.model.select(AUDIT_AREA)
     except Exception as ex:         # the audit must not take the BBS window down

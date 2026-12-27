@@ -36,6 +36,7 @@ class SecurityLink:
         self._sub = None
         self._async = {}            # R68: ticket -> (name, done, since) of a query_async / call_async still open
         self._owner = f'SecurityLink:{id(self)}'
+        self.window = None          # core_only: the security window, for the step-up dialog (set by the window)
         if client is not None:
             try:
                 self._sub = client.subscribe(self._on_event, kinds={'job_done'})
@@ -122,8 +123,11 @@ class SecurityLink:
         try:
             answer = getattr(self._client, how)(name, **args)
         except (CommandRefused, QueryTimeout, JobFailed, RuntimeError, OSError, EOFError) as ex:    # S3.4b point 6
+            text = f'{name}: {ex}'
+            if self._step_up(ex, name, done, how, args, text):
+                return True         # core_only: the password again, then the same request (or its refusal)
             log_throttled(logger, logging.WARNING, ('sec_link_refused', name), f'Security window: {name}: {ex}')
-            self._ready.append((done, False, f'{name}: {ex}', None))
+            self._ready.append((done, False, text, None))
             return False
         if how == 'query' and not getattr(QUERIES.get(name), 'slow', False):
             self._ready.append((done, True, '', _thaw(answer)))
@@ -139,6 +143,17 @@ class SecurityLink:
         self._waits[job] = (done, name, self._clock())
         return True
 
+    def _step_up(self, error, name: str, done, how: str, args: dict, text: str) -> bool:
+        """ core_only (KOORDINATION>GUI-215): refused with StepUpRequired - the step-up dialog; accepted: the same
+            request again, closed without: done gets the refusal. False: not StepUpRequired or no dialog """
+        from gui.guiMain import ui_access
+        if not ui_access.needs_step_up(error):
+            return False
+        if self.window is None:
+            return False
+        return ui_access.ask_step_up(self.window, lambda: self._send(name, done, how, args),
+                                     lambda: self._ready.append((done, False, text, None)))
+
     def _send_async(self, name: str, done, how: str, args: dict) -> bool:
         """ R68: over query_async / call_async; False when the client has none or refused at once (old way) """
         fnc = getattr(self._client, 'query_async' if how == 'query' else 'call_async', None)
@@ -151,7 +166,7 @@ class SecurityLink:
                 return              # given up already (ANSWER_WAIT_S) or the link closed: no second done
             if ok:
                 self._ready.append((done, True, '', _thaw(value)))
-            else:
+            elif not self._step_up(error, name, done, how, args, str(error)):      # over the net: the 403 answer
                 self._ready.append((done, False, str(error or f'{name}: failed'), None))
         try:
             ticket = int(fnc(name, dict(args), came, owner=self._owner) or 0)

@@ -68,8 +68,8 @@ BINDINGS = {
     'config_defaults': ('pb_rx', 'config_defaults'),
     'make_receiver': ('pb_rx', 'make_receiver'),
     'make_receiver_hooks': ('pb_rx', 'ContractReceiver'),
-    'requests': ('pb_req', None),           # stage 2
-    'make_server': ('pb_tx', None),         # stage 3
+    'requests': ('pb_req', 'RequestPlanner'),   # stage 2
+    'make_server': ('pb_tx', 'make_server'),    # stage 3
 }
 
 

@@ -494,6 +494,12 @@ _DE_EN = {
         'Die Regel login_fail ist für den Mail-Server {service} aus: Fehl-Logins werden nicht gesperrt.',
         'Rule login_fail is off for mail server {service}: failed logins are not banned.',
     ),
+    'sec_hint_mail_unlimited': (
+        'Der Mail-Server {service} hat keine Tagesgrenze für Bulletins (day_bl 0): Mit einem gestohlenen '
+        'Mail-Passwort gehen beliebig viele Bulletins an alle Boxen eines Verteilers.',
+        'Mail server {service} has no day limit for bulletins (day_bl 0): with a stolen mail password any number of '
+        'bulletins go to every box of a distributor.',
+    ),
     'sec_fix_confirm_mail_key_mode': (
         'Rechte der TLS-Schlüsseldatei des Mail-Servers auf „nur Besitzer“ (0600) setzen?',
         'Set the TLS key file of the mail server to "owner only" (0600)?',
@@ -1535,6 +1541,26 @@ _OTHER = {
         'Правило login_fail вимкнено для поштового сервера {service}: невдалі входи не блокуються.',
         'La regla login_fail está apagada para el servidor de correo {service}: los accesos fallidos no se '
         'bloquean.',
+    ),
+    'sec_hint_mail_unlimited': (
+        'Mailserver {service} heeft geen daglimiet voor bulletins (day_bl 0): met een gestolen mailwachtwoord gaan '
+        'onbeperkt veel bulletins naar elke box van een verdeler.',
+        "Le serveur mail {service} n'a pas de limite journalière pour les bulletins (day_bl 0) : avec un mot de passe "
+        "mail volé, un nombre illimité de bulletins part vers chaque BBS d'un distributeur.",
+        'Poštovní server {service} nemá denní limit pro bulletiny (day_bl 0): s ukradeným heslem k poště jde '
+        'libovolný počet bulletinů do každé schránky distributora.',
+        'Serwer poczty {service} nie ma dziennego limitu biuletynów (day_bl 0): ze skradzionym hasłem poczty '
+        'dowolnie wiele biuletynów trafia do każdej skrzynki dystrybutora.',
+        'O servidor de correio {service} não tem limite diário de boletins (day_bl 0): com uma senha de correio '
+        'roubada, qualquer número de boletins vai para todas as caixas de um distribuidor.',
+        'Il server di posta {service} non ha un limite giornaliero per i bollettini (day_bl 0): con una password di '
+        'posta rubata un numero qualsiasi di bollettini va a ogni BBS di un distributore.',
+        'У почтового сервера {service} нет дневного лимита бюллетеней (day_bl 0): с украденным почтовым паролем '
+        'любое число бюллетеней уходит во все ящики распределителя.',
+        'Поштовий сервер {service} не має денного ліміту бюлетенів (day_bl 0): з викраденим поштовим паролем '
+        'будь-яка кількість бюлетенів іде до всіх скриньок розподілювача.',
+        'El servidor de correo {service} no tiene límite diario de boletines (day_bl 0): con una contraseña de '
+        'correo robada, cualquier número de boletines va a todos los buzones de un distribuidor.',
     ),
     'sec_fix_confirm_mail_key_mode': (
         'TLS-sleutelbestand van de mailserver op „alleen eigenaar” (0600) zetten?',

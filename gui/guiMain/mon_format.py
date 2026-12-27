@@ -10,6 +10,8 @@
         # spans: [(tag, start, end)] as character offsets into text, for Text.tag_add('1.0 + {start}c', ...)
 
     Port colours per port: port_tag_options(port_cfg) -> (tx options, rx options) for Text.tag_config().
+    N182 point 3 (B-0569): format_batch(..., pacsat=True) marks a PACSAT line (pacsat_source) with PACSAT_TAG and
+    PACSAT_TAG + ':' + its source call - the main monitor opens the FT manager on it with a double click.
 """
 from ax25.ax25_util.ax25monitor import monitor_frame_inp
 from ax25aprs.aprs_dec import parse_aprs_fm_ax25frame, symbol_field_offset
@@ -50,11 +52,35 @@ def aprs_symbol_key(frame: dict):
         return None
 
 
-def format_batch(frames, mon_conf: dict, colors=None, symbol_at=None) -> tuple:
+PACSAT_TAG = 'pacsat'
+PACSAT_DEST = 'QST-1'                       # PACSAT broadcasts (B-0569): UI frames with PID 0xBB / 0xBD to QST-1
+PACSAT_PIDS = ('0xbb', '0xbd')
+
+
+def pacsat_source(frame: dict) -> str:
+    """ the source call of a PACSAT line (a UI frame with PID 0xBB / 0xBD to QST-1), '' for every other frame """
+    if frame.get('ctl_flag') != 'UI' or str(frame.get('pid_hex', '') or '').lower() not in PACSAT_PIDS:
+        return ''
+    if str(frame.get('to_call_str', '') or '').strip().upper() != PACSAT_DEST:
+        return ''
+    call = str(frame.get('from_call_str', '') or '').strip().upper()
+    return call if call and all(c.isalnum() or c == '-' for c in call) else ''     # a Tk tag name: no blanks
+
+
+def pacsat_call_of(tags) -> str:
+    """ the source call of the PACSAT tag among the tags of a text index, '' without one """
+    for tag in tags or ():
+        if str(tag).startswith(PACSAT_TAG + ':'):
+            return str(tag)[len(PACSAT_TAG) + 1:]
+    return ''
+
+
+def format_batch(frames, mon_conf: dict, colors=None, symbol_at=None, pacsat=False) -> tuple:
     """ (text, [(tag, start, end)]): the monitor lines of frames (already cleaned for Tk) and their tags as
     character offsets into the text. colors: active MonitorColors or None (G6b category colours, RX frames only).
     symbol_at: a list that gets, per frame, the offset of its APRS symbol image - in the SYMBOL line of the APRS
-    block (ax25aprs.aprs_dec.symbol_field_offset, R69 user wish: not in front of the header any more) - or None """
+    block (ax25aprs.aprs_dec.symbol_field_offset, R69 user wish: not in front of the header any more) - or None.
+    pacsat: a PACSAT line gets the spans PACSAT_TAG and PACSAT_TAG:<source call> (N182 point 3, main monitor) """
     parts = []
     spans = []
     pos = 0
@@ -65,6 +91,9 @@ def format_batch(frames, mon_conf: dict, colors=None, symbol_at=None) -> tuple:
         var = tk_filter_bad_chars(monitor_frame_inp(frame, conf))
         end = pos + len(var)
         spans.append((frame_tag(frame), pos, end))
+        src = pacsat_source(frame) if pacsat else ''
+        if src:
+            spans.extend(((PACSAT_TAG, pos, end), (f'{PACSAT_TAG}:{src}', pos, end)))
         if symbol_at is not None:
             at = symbol_field_offset(var)
             symbol_at.append(None if at is None else pos + at)

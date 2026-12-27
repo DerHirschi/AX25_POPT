@@ -24,6 +24,7 @@ import tkinter as tk
 
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
+from gui.guiMain.async_gate import AsyncGate
 from gui.guiMain.slow_takt import SlowTakt
 from gui.guiMain.ui_snap_versions import SnapVersions
 
@@ -119,6 +120,9 @@ class TkUiCollector:
         self.notify_waiting = True          # at the start: ask once
         # S3.4c: the client whose query_async tickets the drain delivers (ui_access.core_query_async sets it)
         self.poll_client = None
+        # R69 (KOORDINATION, Rueckfall-Auftrag): query_async staggered and sent again after a refusal - never the
+        # old way in the Tk thread (async_gate; ui_access.core_query_async asks through it)
+        self.async_gate = AsyncGate()
         # R67 (GUI-2 hunt): the client the open waiters belong to; another one (or none) ends them with one
         # done(False, NO_CONNECTION) each - a window waiting for its answer asks again instead of freezing
         now = self._client_now()
@@ -130,7 +134,12 @@ class TkUiCollector:
         n = self._check_client()
         if self.slow_takt is not None:
             self.slow_takt.pump()
+        gate = self.async_gate
+        if gate is not None:
+            n += gate.pump()
         n += self._poll_async()
+        if gate is not None:
+            n += gate.pump()                # places the answers freed: the next waiting ones go out now
         rsub = self.result_sub
         if rsub is not None and rsub.has_work():
             n += rsub.drain(DRAIN_BUDGET_S, DRAIN_MAX)
@@ -166,6 +175,9 @@ class TkUiCollector:
         if self.slow_takt is not None:
             n += self.slow_takt.waiting
             self.slow_takt.fail_all(text)
+        if self.async_gate is not None:
+            n += self.async_gate.waiting + self.async_gate.out
+            self.async_gate.fail_all(text)
         results = list(self.result_waiters.items())
         self.result_waiters.clear()
         jobs = list(self.job_waiters.items())

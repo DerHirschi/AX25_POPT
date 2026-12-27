@@ -13,5 +13,12 @@ Citazione nella risposta: inserisci citazione sì/no, ometti citazioni
 precedenti sì/no, al massimo tante righe (banda in aria).
 Salva scrive entrambe insieme. Se nel frattempo qualcuno ha modificato le
 impostazioni altrove, nulla viene sovrascritto: riapri la finestra.
-Nella finestra di scrittura il menu "Firma: <nome>" sostituisce la firma
-sotto "-- "; non ce n'è mai una seconda.
+Nella finestra di scrittura la firma non è nel testo: è mostrata in
+grigio sotto il testo (sotto "-- ", prima del piè di pagina del messaggio)
+e aggiunta solo all'invio, mai due volte. Un testo 7PLUS parte senza
+firma.
+Il menu "Firma: <nome>" la sceglie per questo messaggio, "(nessuna)" la
+toglie. Bozze e modelli sono salvati senza firma, la scelta fatta per loro
+resta. Una bozza più vecchia con la firma nel testo la cede.
+Il mittente è un nominativo proprio, non quello del box: prima uno con una
+firma propria, altrimenti l'ultimo mittente usato.

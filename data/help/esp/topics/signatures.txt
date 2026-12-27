@@ -13,5 +13,12 @@ Cita al responder: insertar cita sí/no, omitir citas anteriores sí/no,
 como máximo tantas líneas (ancho de banda en el aire).
 Guardar escribe ambas juntas. Si alguien cambió los ajustes en otro
 lugar mientras tanto, nada se sobrescribe: abra la ventana de nuevo.
-En la ventana de redacción el menú "Firma: <nombre>" cambia la firma
-bajo "-- "; nunca queda una segunda.
+En la ventana de redacción la firma no está en el texto: se muestra en
+gris debajo del texto (bajo "-- ", antes del pie del mensaje) y se añade
+solo al enviar, nunca dos veces. Un texto 7PLUS sale sin firma.
+El menú "Firma: <nombre>" la elige para este mensaje, "(ninguna)" la
+quita. Borradores y plantillas se guardan sin firma, la elección hecha
+para ellos se conserva. Un borrador antiguo con la firma en su texto la
+cede.
+El remitente es un indicativo propio, no el del buzón: primero uno con
+firma propia, si no el último remitente usado.

@@ -2,7 +2,8 @@
 BBS settings, tab "Files (7PLUS)" (R69, KOORDINATION>BBS-168): Tk-free model like general_model.
 
 The sysop's switches and limits of 7PLUS files (bbs/bbs_attach.py, doc/protokolle/bbs_forward.md 3.9): bulletins
-with files (attach_bl, off from the factory) with their size, parts and day limit, and unpacking received ZIP
+with files (attach_bl, off from the factory) with their size, parts and day limit, the KB of PN files per sender
+and day (attach_pn_day_kb, R71 BBS-170), and unpacking received ZIP
 files (attach_unzip, off). form_from_cfg(pms_cfg) -> form (str/bool); collect(pms_cfg, form) -> (new_cfg, errors).
 The rules are bbs_cfg_check.check_attach - the same check as bbs.cfg_apply; a wrong value is reported, never
 dropped or cut to its range silently.
@@ -12,14 +13,16 @@ import copy
 import bbs.bbs_cfg_check as chk             # pure (IMPORT_PURE, R62)
 
 BOOL_FIELDS = chk.ATTACH_BOOLS              # attach_bl, attach_unzip: missing = off
-NUM_FIELDS = tuple(chk.ATTACH_BL_LIMITS)    # attach_bl_max_kb, attach_bl_max_parts, attach_bl_day_max
+BL_FIELDS = tuple(chk.ATTACH_BL_LIMITS)     # attach_bl_max_kb, attach_bl_max_parts, attach_bl_day_max
+PN_FIELDS = tuple(chk.ATTACH_PN_LIMITS)     # attach_pn_day_kb (R71, KOORDINATION>BBS-170)
+NUM_FIELDS = BL_FIELDS + PN_FIELDS
 FIELDS = BOOL_FIELDS + NUM_FIELDS
 
 
 def form_from_cfg(pms_cfg: dict) -> dict:
     pms = pms_cfg or {}
     form = {key: pms.get(key) is True for key in BOOL_FIELDS}
-    for key, (default, _low, _high) in chk.ATTACH_BL_LIMITS.items():
+    for key, (default, _low, _high) in chk.ATTACH_LIMITS.items():
         value = pms.get(key, default)
         form[key] = str(default if isinstance(value, bool) else value)
     return form

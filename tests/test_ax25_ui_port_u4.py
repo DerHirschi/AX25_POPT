@@ -53,7 +53,10 @@ class TestSwitchEvents(_Base):
     def test_livepath_and_channel_changed(self):
         self.send(b'C MD4XXX\r')
         self.assertTrue(self.rx(b'*** connected to MD4XXX\r'))
-        self.assertEqual(self.got, [('livepath', {'node': 'MD4XXX', 'ch_id': 4, 'port_id': 1, 'path': []}),
+        # NETZ_LAGEBILD 4.1 (R70): the old fields plus my_call and the typed onward hop (never proven)
+        self.assertEqual(self.got, [('livepath', {'node': 'MD4XXX', 'ch_id': 4, 'port_id': 1, 'path': [],
+                                                  'my_call': str(self.conn.my_call_str),
+                                                  'hops': [['MD4XXX', 'uncertain', False, '']]}),
                                     ('channel_changed', {'what': 'channel'})])
         self.gui.add_LivePath_plot.assert_not_called()
         self.gui.on_channel_status_change.assert_not_called()

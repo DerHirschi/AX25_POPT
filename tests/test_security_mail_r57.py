@@ -155,7 +155,8 @@ class TestHints(unittest.TestCase):
     ARGS = {'mail_plain': {'service': 'pop3', 'addr': '192.0.2.10'},
             'mail_open': {'service': 'pop3', 'port': 10094},
             'mail_key_mode': {'service': 'pop3', 'path': '/x/key.pem', 'mode': '0o644'},
-            'mail_no_rule': {'service': 'pop3'}}
+            'mail_no_rule': {'service': 'pop3'},
+            'mail_unlimited': {'service': 'pop3'}}
 
     def test_texts_in_all_languages_and_format(self):
         from gui.security import model

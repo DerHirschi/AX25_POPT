@@ -69,8 +69,9 @@ NOT_EXPORTED_PATHS = {
     'bbs_main': (('fwd_bbs_cfg', '*', 'l4_hint_sent'), ('fwd_bbs_cfg', '*', 'self_loop_hint')),
     # BBS mail servers: the listen address and the TLS key/cert paths are this computer's (as aprs_srv bind/allow,
     # R17 SOLL-5); an import keeps the local values anyway (LOCAL_FIELDS, CONFIG>KOORDINATION F1 for BBS-126)
-    # NNTP the same (spec bbs_nntp.md 6.7, finding N-C1)
-    'bbs_mail_servers': tuple((server, field) for server in ('pop3', 'nntp') for field in ('bind', 'tls_cert', 'tls_key')),
+    # NNTP the same (spec bbs_nntp.md 6.7, finding N-C1), SMTP too (bbs_smtp.md 9, R70)
+    'bbs_mail_servers': tuple((server, field) for server in ('pop3', 'nntp', 'smtp')
+                              for field in ('bind', 'tls_cert', 'tls_key')),
 }
 # Sections whose changes only take effect after a restart of PoPT.
 RESTART_SECTIONS = frozenset(('stations', 'ports', 'dualport', 'mcast', 'routing', 'database', 'web', 'extproc'))

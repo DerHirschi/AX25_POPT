@@ -24,7 +24,7 @@ import time
 import zipfile
 
 from cfg.logger_config import BBS_LOG
-from bbs.bbs_cfg_check import ATTACH_BL_LIMITS
+from bbs.bbs_cfg_check import ATTACH_BL_LIMITS, ATTACH_PN_LIMITS
 from fnc import sevenplus
 
 MAX_FILE = 512 * 1024                   # bytes per file in stage 1 (question 3: ~60 parts, hours at 1200 Bd)
@@ -50,8 +50,9 @@ ENCRYPTED = 'bbs_7p_encrypted'
 TOO_MANY = 'bbs_7p_too_many'
 BL_TOO_BIG = 'bbs_7p_bl_too_big'
 BL_DAY = 'bbs_7p_bl_day'
+PN_DAY = 'bbs_7p_pn_day'
 RESULT_KEYS = (OK, EMPTY, TOO_BIG, NO_FILE, BULLETIN, NO_ROUTE, PARTIAL, FAILED, ENCRYPTED, TOO_MANY, BL_TOO_BIG,
-               BL_DAY)
+               BL_DAY, PN_DAY)
 
 # Bulletins with files (R69): pms_cfg key -> (default, lowest, highest). A bulletin is copied to every box of its
 # area: kept well below the PN limits; day: files (sendings) per sender and local day, 0 = no bulletin files
@@ -60,6 +61,7 @@ BL_ON = 'attach_bl'             # R69 (KOORDINATION>BBS-168, user): the switch, 
                                 # without it (older ones, a hand-written one) is off - no bulletin files at all
 UNZIP = 'attach_unzip'          # unpack received ZIP files (bbs_7plus_rx), off from the factory
 BL_DAY_FILE = 'bl_7plus_day.json'
+PN_DAY_FILE = 'pn_7plus_day.json'       # R71 BBS-170: bytes of PN files per sender and day
 BL_DAY_SENDERS_MAX = 500
 
 
@@ -87,9 +89,9 @@ def bl_limit(pms_cfg, key: str) -> int:
 class BlDayCount:
     """ sendings of bulletin files per sender (base call) and local day, kept over a restart (a small JSON file
         in the BBS data folder; at most BL_DAY_SENDERS_MAX senders, the oldest days go first). Thread-safe. """
-    def __init__(self, folder: str):
+    def __init__(self, folder: str, file_name: str = BL_DAY_FILE):
         import threading
-        self._file = os.path.join(folder, BL_DAY_FILE)
+        self._file = os.path.join(folder, file_name)
         self._lock = threading.Lock()
         self._days = None               # sender -> 'YYYY-MM-DD=n'
 
@@ -98,16 +100,33 @@ class BlDayCount:
         return time.strftime('%Y-%m-%d', time.localtime(time.time() if now is None else now))
 
     def _load(self) -> dict:
+        """ the stored counts; a damaged file (no JSON, not a dict) is put aside as <file>.bad with a WARNING,
+            never overwritten silently (SECURITY>KOORDINATION-441 KANN 1); then the count starts empty """
         import json
         try:
             with open(self._file, 'r', encoding='utf-8') as f:
                 data = json.load(f)
-            return {str(k)[:12]: str(v)[:16] for k, v in data.items()} if isinstance(data, dict) else {}
+            if not isinstance(data, dict):
+                raise ValueError(f'not a dict but {type(data).__name__}')
+            return {str(k)[:12]: str(v)[:24] for k, v in data.items()}
         except FileNotFoundError:
             return {}
         except (OSError, ValueError) as ex:
-            BBS_LOG.warning(f'BBS 7plus> {self._file} not readable, starting empty: {ex!r}')
+            self._put_aside(ex)
             return {}
+
+    def _put_aside(self, ex):
+        import logging
+        from cfg.log_helpers import log_throttled
+        bad = self._file + '.bad'
+        try:
+            os.replace(self._file, bad)
+            kept = f'kept as {bad}'
+        except OSError as ex2:
+            kept = f'could not be put aside ({type(ex2).__name__})'
+        log_throttled(BBS_LOG, logging.WARNING, ('7plus_day_bad', self._file),
+                      f'BBS 7plus> day count {self._file} damaged ({type(ex).__name__}), {kept}; '
+                      f'the count of today starts empty')
 
     def _count(self, sender: str, day: str) -> int:
         c_day, _sep, c_n = str(self._days.get(sender, '')).partition('=')
@@ -119,14 +138,14 @@ class BlDayCount:
                 self._days = self._load()
             return self._count(_base_call(sender), self._day(now))
 
-    def add(self, sender: str, now=None):
+    def add(self, sender: str, now=None, n: int = 1):
         import json
         from cfg.cfg_fnc import write_file_atomic
         sender, day = _base_call(sender), self._day(now)
         with self._lock:
             if self._days is None:
                 self._days = self._load()
-            self._days[sender] = f'{day}={self._count(sender, day) + 1}'
+            self._days[sender] = f'{day}={self._count(sender, day) + max(0, int(n))}'
             if len(self._days) > BL_DAY_SENDERS_MAX:
                 for old in sorted(self._days, key=self._days.get)[:len(self._days) - BL_DAY_SENDERS_MAX]:
                     del self._days[old]
@@ -144,15 +163,67 @@ def _base_call(call) -> str:
 
 def bl_day_count(bbs) -> BlDayCount:
     """ the day count of a BBS (one per BBS object, in the BBS data folder) """
-    got = getattr(bbs, '_bl_7plus_day', None)
+    return _day_count(bbs, '_bl_7plus_day', BL_DAY_FILE)
+
+
+def _day_count(bbs, attr: str, file_name: str) -> BlDayCount:
+    got = getattr(bbs, attr, None)
     if not isinstance(got, BlDayCount):
         from cfg.constant import CFG_bbs_data_path
-        got = BlDayCount(CFG_bbs_data_path)
+        got = BlDayCount(CFG_bbs_data_path, file_name)
         try:
-            setattr(bbs, '_bl_7plus_day', got)
+            setattr(bbs, attr, got)
         except AttributeError:      # a BBS object without attributes (slots): a new counter, read from the file
             pass
     return got
+
+
+# ---------------------------------------------------------------------- PN files per sender and day (R71, BBS-170)
+def pn_day_count(bbs) -> BlDayCount:
+    """ bytes of PN files (the packed file, once per PN recipient) per sender (base call) and local day """
+    return _day_count(bbs, '_pn_7plus_day', PN_DAY_FILE)
+
+
+def pn_limit_kb(pms_cfg) -> int:
+    """ the sysop's KB of PN files per sender and day, 0 = no limit; default if missing or not a number """
+    default, low, high = ATTACH_PN_LIMITS['attach_pn_day_kb']
+    value = (pms_cfg or {}).get('attach_pn_day_kb', default)
+    if isinstance(value, bool):
+        value = default
+    try:
+        value = int(value)
+    except (TypeError, ValueError):
+        value = default
+    return min(max(value, low), high)
+
+
+def pn_exempt(bbs, sender) -> bool:
+    """ the own station (its sysop stations, the box call) and the BBS sysop are not limited """
+    cfg = (bbs.get_pms_cfg() if callable(getattr(bbs, 'get_pms_cfg', None)) else None) or {}
+    own = [cfg.get('user', ''), cfg.get('sysop', '')]
+    calls = getattr(bbs, '_attach_calls', None)
+    if callable(calls):
+        try:
+            own += list(calls() or ())
+        except Exception as ex:     # noqa: BLE001 - no list: only box call and sysop count as own
+            BBS_LOG.warning(f'BBS 7plus> own calls not readable ({type(ex).__name__})')
+    base = _base_call(sender)
+    return base != '?' and base in {_base_call(c) for c in own if str(c or '').strip()}
+
+
+def pn_check(bbs, pms_cfg, sender, size: int):
+    """ size bytes more of PN files from sender today: AttachError(PN_DAY) over the limit (never for own calls) """
+    limit = pn_limit_kb(pms_cfg)
+    if not limit or pn_exempt(bbs, sender):
+        return
+    if pn_day_count(bbs).used(sender) + int(size) > limit * 1024:
+        raise AttachError(PN_DAY)
+
+
+def pn_add(bbs, sender, size: int):
+    """ size bytes of PN files from sender went to the forward (own calls are not counted) """
+    if size > 0 and not pn_exempt(bbs, sender):
+        pn_day_count(bbs).add(sender, n=int(size))
 
 
 def bl_check(pms_cfg, parts: list, data_len: int):

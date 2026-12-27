@@ -174,6 +174,15 @@ def build_broadcast(file_id: int, file_type: int, offset: int, data: bytes, flag
     return body + struct.pack('>H', crc16_xmodem(body))
 
 
+def build_dir(file_id: int, create_time: int, header: bytes, newest: bool = False) -> bytes:
+    """ info field of a directory frame as TNN sends it (spec 2.6, [PB-28]): flags 0x20 (+ 0x40 newest), file_id,
+        offset 0, t_old = t_new = create time, the PFH without its end item, CRC high byte first """
+    flags = DIR_FLAG_E | (DIR_FLAG_N if newest else 0)
+    t = int(create_time) & 0xFFFFFFFF
+    body = struct.pack('<BIIII', flags, file_id & 0xFFFFFFFF, 0, t, t) + bytes(header)
+    return body + struct.pack('>H', crc16_xmodem(body))
+
+
 def build_request(file_id: int, cc: int, block_size: int, holes=()) -> bytes:
     """ info field of a request frame (no CRC, spec 2.5) """
     out = struct.pack('<BIH', FLAG_REQ | (cc & MASK_CC), file_id & 0xFFFFFFFF, block_size & 0xFFFF)

@@ -140,8 +140,8 @@ FIXABLE = ('off', 'host_key', 'mail_key_mode')   # hints with a one-click fix (a
 # Hints of the mail servers (spec bbs_pop3 6.6/6.13): the check function is DEV-BBS's
 # (sec.register_check('mail_servers', fnc)), the texts and the fix are here. obj = the service ('pop3' ...);
 # args: mail_plain {service, addr}, mail_open {service, port}, mail_key_mode {service, path, mode},
-# mail_no_rule {service}.
-MAIL_HINTS = ('mail_plain', 'mail_open', 'mail_key_mode', 'mail_no_rule')
+# mail_no_rule {service}, mail_unlimited {service} (SMTP day_bl 0: no day limit for bulletins, SECURITY>BBS-65 SOLL 6).
+MAIL_HINTS = ('mail_plain', 'mail_open', 'mail_key_mode', 'mail_no_rule', 'mail_unlimited')
 MAIL_CFG_KEY = 'bbs_mail_servers'       # POPT_CFG area of the mail servers (spec bbs_pop3 9)
 
 

@@ -4,7 +4,6 @@ from tkinter import ttk
 from tkinter import filedialog as fd
 from tkinter import messagebox
 # Automatische Port-Erkennung
-import serial.tools.list_ports
 
 from ax25.ax25_l2.ax25dec_enc import PIDByte
 from cfg.bundled import bundled
@@ -17,6 +16,7 @@ from fnc.str_fnc import get_strTab
 from gui.gui_classes.ui_subscribe import subscribe_or_none
 from gui.settings.pipe_fields import PipeFlowFields, PipeRxLimitField, PipeReinitField, PipeFolderLabel, \
     dialog_dir, stored_name
+from gui.settings import remote_fields
 
 
 def pipe_problem_text(problems, tr) -> str:
@@ -305,11 +305,12 @@ class PipeTab:
         row = 0
         ttk.Label(self.frm_serial, text="Serial Port:").grid(row=row, column=0, sticky="w", padx=8, pady=6)
         self.serial_port_var = tk.StringVar()
-        available_ports = [p.device for p in serial.tools.list_ports.comports()]
-        if not available_ports:
-            available_ports = ['/dev/ttyUSB0', '/dev/ttyACM0', 'COM3', 'COM4']
+        available_ports, ports_remote = remote_fields.serial_ports(self)    # PRIO 98: not this computer's
         self.cb_serial_port = ttk.Combobox(self.frm_serial, textvariable=self.serial_port_var, values=available_ports,
                                            width=20)
+        if ports_remote:                        # PRIO 98: the core's ports cannot be listed here
+            from gui.gui_classes.guiCL_tooltip import Tooltip as _Tip
+            _Tip(self.cb_serial_port, remote_fields.text(remote_fields.PORTS_KEY))
         self.cb_serial_port.grid(row=row, column=1, padx=8, pady=6)
 
         ttk.Label(self.frm_serial, text="Baudrate:").grid(row=row, column=2, sticky="w", padx=20)
@@ -338,6 +339,8 @@ class PipeTab:
         self._show_folder()
 
     def _select_files(self, tx=True):
+        if remote_fields.refuse_picker(self):     # PRIO 98: over the net a path of the core's computer
+            return
         self._root_win.attributes("-topmost", False)
         # self.root.lower
         filetypes = (

@@ -289,10 +289,12 @@ class TestChannels(_Base):
         self.assertFalse(User(self.eng, 'MD4DDD').ok)
 
     def test_snapshot_has_no_texts(self):
-        self.a.say('/topic hidden topic')
+        """ no user texts but the channel topic (KOORDINATION>CORE-143: the sysop's window shows it) """
+        self.a.say('/topic shown topic')
         self.a.say('/away hidden away')
         snap = self.eng.snapshot()
         self.assertNotIn('hidden', repr(snap))
+        self.assertEqual([c['topic'] for c in snap['channels'] if c['number'] == 0], ['shown topic'])
         self.assertEqual(len(snap['users']), 2)
 
 

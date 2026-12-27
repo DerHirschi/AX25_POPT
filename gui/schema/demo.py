@@ -62,7 +62,8 @@ def demo_inputs(ts: float, step: int = 0) -> dict:
                   'rx_pkts': 10 * step, 'tx_pkts': 30 * step},
         'aprs': {'igate': 'up', 'rf_to_is': True, 'is_to_rf': False, 'beacon': 'ok', 'digi': False,
                  'rx_per_min': 3, 'tx_per_min': 1},
-        'bbs': {'active': 1, 'queued': 4, 'held': 0, 'last_error': None},
+        'bbs': {'active': 1, 'queued': 4, 'held': 0, 'last_error': None,
+                'rx_bytes': int(900 * step * wave), 'tx_bytes': 2400 * step},     # SY6: forward throughput
         # documentation address only (RFC 5737); the schema shows it in the detail panel, never in the box
         'web': {'areas': {'bbs': {'running': True, 'address': ['192.0.2.10', 8080], 'sessions': 2,
                                   'problem': '', 'tls': True, 'loopback': False, 'proxy': False},

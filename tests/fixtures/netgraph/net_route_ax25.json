@@ -1,0 +1,34 @@
+{
+ "answer": {
+  "dest": "MD7USR",
+  "dest_known": true,
+  "nearest": null,
+  "paths": [
+   {
+    "connect": "C MD7USR via MD9DIG",
+    "cost": 250,
+    "hops": [
+     [
+      "MD1NOD",
+      "MD9DIG",
+      "proven",
+      100,
+      "mh"
+     ],
+     [
+      "MD9DIG",
+      "MD7USR",
+      "reported",
+      150,
+      "mh"
+     ]
+    ],
+    "mode": "short",
+    "port": 1,
+    "reason": ""
+   }
+  ],
+  "truncated": false
+ },
+ "format": 1
+}

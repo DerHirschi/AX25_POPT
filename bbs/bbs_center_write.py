@@ -232,12 +232,16 @@ class BbsCenterWrite:
             parts = attach.plan(data, name, prefix=_text(row.get('prefix')))
             if bulletin:
                 attach.bl_check(pms_cfg, parts, len(data))
+            else:
+                attach.pn_check(bbs, pms_cfg, base['sender'], len(data))     # R71 BBS-170 (own calls free)
         except attach.AttachError as ex:
             return ex.args[0], []
         home_bbs = _text(row.get('home_bbs')).strip().upper().split('.')[0]
         key, mids = attach.queue(bbs, base, parts, '' if home_bbs == 'AUTO' else home_bbs)
         if bulletin and mids:
             day.add(base['sender'])     # a sending that put parts on the air counts (also partial)
+        elif mids:
+            attach.pn_add(bbs, base['sender'], len(data))
         return key, mids
 
     @staticmethod

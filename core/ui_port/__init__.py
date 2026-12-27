@@ -21,6 +21,7 @@ core/ui_port: the toolkit-free interface between the core and its user interface
   mh_port.py     S2: mh_recent (side bar MH), mh_bandwidth (load plot of the radio ports)
   portgroup_port.py  S2: portgroup.apply, portgroup.state, portgroup.reset_counters (port group window)
   station_port.py    S2: station.snapshot, station.dump, station.debug (station monitor)
+  sys_port.py        S4: sys.serial_ports (the serial devices of the core's computer)
   schema_port.py     S2: schema.state (system schema; collect() of core/schema_sources.py)
   ft_port.py         S2: ft_offer, ft.send (the send dialog of a file transfer)
   cfg_transfer_port.py S2: cfg.export, cfg.import (settings tab Export/Import; slow commands with a result)
@@ -36,7 +37,7 @@ Event kinds (plain fields only):
   alarm(name, on[, ch_id, text])      name: dx, aprs_mail, pms_mail, pms_fwd, tracer, diesel, bell
   sysmsg(text, target='monitor'|'qso'[, ch_id])
   channel_changed(what)               what: status, buttons, channel (coalesced)
-  livepath(ch_id, node, port_id, path) / livepath(ch_id, reset=True)
+  livepath(ch_id, node, port_id, path, my_call, hops) / livepath(ch_id, reset=True)  (hops: NETZ_LAGEBILD 4.1)
   port_block_hit(port_id)             (coalesced)
   job_done(name, ok, error, id, tag)  result of a JobRunner job (error is for the sysop, not for end users)
                                       [result]: the answer of a slow query (query(..., slow=True)), only
@@ -67,6 +68,7 @@ from core.ui_port import mh_port  # noqa: F401  (mh_recent, mh_bandwidth: GUI-29
 from core.ui_port import dx_port  # noqa: F401  (dx_state, dx.start/stop: GUI-294 Q13)
 from core.ui_port import portgroup_port  # noqa: F401  (portgroup.*: Fern-S2 order 8 i/j/k)
 from core.ui_port import station_port  # noqa: F401  (station.*: Fern-S2 order 8 n)
+from core.ui_port import sys_port  # noqa: F401  (sys.serial_ports: S4, KOORDINATION>CORE-138)
 from core.ui_port import schema_port  # noqa: F401  (schema.state: Fern-S2 order 8 o)
 from core.ui_port import ft_port  # noqa: F401  (ft_offer, ft.send: KOORDINATION>CORE-93 b)
 from core.ui_port import cfg_transfer_port  # noqa: F401  (cfg.export, cfg.import: KOORDINATION>CORE-96 3)

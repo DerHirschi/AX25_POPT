@@ -206,6 +206,7 @@ def getNew_BBS_cfg():
         attach_bl_max_kb = 64,          # coded data of one sending, KB (1-512)
         attach_bl_max_parts = 8,        # parts of one sending (1-64)
         attach_bl_day_max = 3,          # sendings per sender and day (0-50)
+        attach_pn_day_kb = 2048,        # R71 BBS-170: KB of PN files per sender and day, 0 = no limit (0-65536)
         attach_unzip    = False,        # unpack received ZIP files (bbs/bbs_7plus_rx.py)
         guest_sp_sysop  = False,        # a guest without login may send one SP to the sysop (DEV-BBS); default off
         udb_get_enabled = False,        # UDB GET: the public user DB as a file (PRIO 91 S3f, E8); default off

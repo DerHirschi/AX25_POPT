@@ -32,6 +32,7 @@ from cfg.string_tab_qsomenu import STR_TABLE_QSOMENU
 from cfg.string_tab_stat import STR_TABLE_STAT
 from cfg.string_tab_bbs import STR_TABLE_BBS
 from cfg.string_tab_msgcenter import STR_TABLE_MC
+from cfg.string_tab_secret import STR_TABLE_SECRET
 from cfg.string_tab_direwolf import STR_TABLE_DIREWOLF
 from cfg.string_tab_ft import STR_TABLE_FT
 from cfg.string_tab_printer import STR_TABLE_PRINTER
@@ -6909,6 +6910,8 @@ STR_TABLE.update(STR_TABLE_STAT)
 STR_TABLE.update(STR_TABLE_BBS)
 # DEV-GUI (PRIO 86 message center, N150): complete rows incl. ESP, see cfg/string_tab_msgcenter.py
 STR_TABLE.update(STR_TABLE_MC)
+# DEV-GUI (Fern-GUI S4 secret_read): masked secrets of the remote GUI, see cfg/string_tab_secret.py
+STR_TABLE.update(STR_TABLE_SECRET)
 # DEV-Direwolf (Direwolf-Port in the port settings): complete rows incl. ESP, see cfg/string_tab_direwolf.py
 STR_TABLE.update(STR_TABLE_DIREWOLF)
 # DEV-Wizard (guided setup): complete rows incl. ESP, see cfg/string_tab_wizard.py

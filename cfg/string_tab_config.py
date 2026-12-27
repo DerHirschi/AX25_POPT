@@ -104,6 +104,67 @@ _DE_EN = {
 
 # NL, FR, CZ, PL, PT, IT, RU, UA, ESP
 _TR_CONFIG = {
+    'cfg_sec_remote_system': ('Systeemtoegang', 'Accès système', 'Systémový přístup', 'Dostęp systemowy',
+                              'Acesso ao sistema', 'Accesso al sistema', 'Системный доступ', 'Системний доступ',
+                              'Acceso al sistema'),
+    'cfg_remote_system': ('Via het netwerk is dit pad er een op de computer van de kern, niet op deze. Bestanden '
+                          'kiezen gaat hier niet; de kern neemt het veld alleen aan met zijn schakelaar '
+                          '"systeemtoegang".',
+                          'Par le réseau, ce chemin est celui de l’ordinateur du cœur, pas de celui-ci. Le choix '
+                          'de fichier n’est pas possible ici ; le cœur n’accepte le champ qu’avec son '
+                          'interrupteur « accès système ».',
+                          'Přes síť je tato cesta na počítači jádra, ne na tomto. Výběr souboru zde nejde; jádro '
+                          'pole přijme jen se svým přepínačem „systémový přístup“.',
+                          'Przez sieć ta ścieżka dotyczy komputera rdzenia, nie tego. Wybór pliku tu nie działa; '
+                          'rdzeń przyjmie pole tylko ze swoim przełącznikiem „dostęp systemowy”.',
+                          'Pela rede, este caminho é do computador do núcleo, não deste. A escolha de ficheiro '
+                          'não funciona aqui; o núcleo só aceita o campo com o seu interruptor "acesso ao '
+                          'sistema".',
+                          'Tramite rete questo percorso è sul computer del nucleo, non su questo. La scelta del '
+                          'file qui non funziona; il nucleo accetta il campo solo con il suo interruttore '
+                          '"accesso al sistema".',
+                          'По сети этот путь относится к компьютеру ядра, а не к этому. Выбор файла здесь '
+                          'невозможен; ядро примет поле только со своим переключателем «системный доступ».',
+                          'Через мережу цей шлях стосується комп’ютера ядра, а не цього. Вибір файлу тут '
+                          'неможливий; ядро прийме поле лише зі своїм перемикачем «системний доступ».',
+                          'Por la red, esta ruta es del ordenador del núcleo, no de este. La selección de '
+                          'archivo no funciona aquí; el núcleo solo acepta el campo con su interruptor "acceso '
+                          'al sistema".'),
+    'cfg_remote_ports': ('Via het netwerk: de seriële poorten van de kerncomputer zijn hier niet op te vragen - '
+                         'naam met de hand invullen.',
+                         'Par le réseau : les ports série de l’ordinateur du cœur ne peuvent pas être listés '
+                         'ici - saisir le nom à la main.',
+                         'Přes síť: sériová rozhraní počítače jádra zde nelze zjistit - zadejte název ručně.',
+                         'Przez sieć: portów szeregowych komputera rdzenia nie można tu odczytać - wpisz nazwę '
+                         'ręcznie.',
+                         'Pela rede: as portas série do computador do núcleo não podem ser listadas aqui - '
+                         'escreva o nome à mão.',
+                         'Tramite rete: le porte seriali del computer del nucleo non sono elencabili qui - '
+                         'inserire il nome a mano.',
+                         'По сети: последовательные порты компьютера ядра здесь не получить - введите имя '
+                         'вручную.',
+                         'Через мережу: послідовні порти комп’ютера ядра тут не отримати - введіть назву '
+                         'вручну.',
+                         'Por la red: los puertos serie del ordenador del núcleo no se pueden listar aquí - '
+                         'escriba el nombre a mano.'),
+    'cfg_result_unknown': ('Instellingen: geen antwoord voor "{}" - resultaat onbekend. De huidige stand wordt '
+                           'opnieuw geladen, controleer hem.',
+                           'Paramètres : pas de réponse pour « {} » - résultat inconnu. L’état actuel est '
+                           'rechargé, veuillez le vérifier.',
+                           'Nastavení: pro „{}“ nepřišla odpověď - výsledek neznámý. Aktuální stav se načte '
+                           'znovu, zkontrolujte jej.',
+                           'Ustawienia: brak odpowiedzi dla „{}” - wynik nieznany. Bieżący stan zostanie '
+                           'wczytany ponownie, sprawdź go.',
+                           'Definições: sem resposta para "{}" - resultado desconhecido. O estado atual é '
+                           'recarregado, verifique-o.',
+                           'Impostazioni: nessuna risposta per "{}" - risultato sconosciuto. Lo stato attuale '
+                           'viene ricaricato, controllalo.',
+                           'Настройки: нет ответа для «{}» - результат неизвестен. Текущее состояние '
+                           'загружается заново, проверьте его.',
+                           'Налаштування: немає відповіді для «{}» - результат невідомий. Поточний стан '
+                           'завантажується знову, перевірте його.',
+                           'Ajustes: sin respuesta para "{}" - resultado desconocido. El estado actual se '
+                           'vuelve a cargar, compruébelo.'),
     'cfg_export_title': ('Configuratie exporteren', 'Exporter la configuration', 'Exportovat konfiguraci',
                          'Eksportuj konfigurację', 'Exportar configuração', 'Esporta configurazione',
                          'Экспорт конфигурации', 'Експорт конфігурації', 'Exportar configuración'),
@@ -445,6 +506,23 @@ _DE_EN_GENERAL = {
                        'Feldern - bitte prüfen und erneut speichern.',
                        'Not saved: changed elsewhere meanwhile. The current values are in the fields now - '
                        'please check them and save again.'),
+    # PRIO 98 (R70 a): a path, device or program over the network is one of the core's computer
+    'cfg_sec_remote_system': ('Systemzugriff', 'System access'),
+    'cfg_remote_system': ('Über das Netz gilt dieser Pfad auf dem Rechner des Kerns, nicht auf diesem. Die '
+                          'Dateiauswahl geht hier nicht; der Kern nimmt das Feld nur mit seinem Schalter '
+                          '„Systemzugriff“ an.',
+                          'Over the network this path is one on the core\'s computer, not on this one. The file '
+                          'dialog does not work here; the core takes the field only with its switch "system '
+                          'access".'),
+    'cfg_remote_ports': ('Über das Netz: die seriellen Schnittstellen des Kern-Rechners sind hier nicht abfragbar '
+                         '- Name von Hand eintragen.',
+                         'Over the network: the serial ports of the core\'s computer cannot be listed here - '
+                         'enter the name by hand.'),
+    # PRIO 98 (fern_gui.md 5.2a): a command whose end got lost on the net, or no answer in time
+    'cfg_result_unknown': ('Einstellungen: Für „{}“ kam keine Antwort – Ergebnis unbekannt. Der Stand wird neu '
+                           'geladen, bitte prüfen.',
+                           'Settings: no answer for "{}" - result unknown. The current state is loaded again, '
+                           'please check it.'),
 }
 
 _TR_GENERAL = {

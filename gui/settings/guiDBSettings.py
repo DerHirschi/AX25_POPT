@@ -15,6 +15,7 @@ from gui.settings.cfg_write import cfg_tx
 from gui.settings import db_model as dm
 from gui.settings.port_settings.common import STATE_SYMBOL, show_state
 from gui.settings.settings_base import SettingsTab
+from gui.settings import remote_fields
 
 WRAP = 560
 TIP_WRAP = 500             # hint under a field: beside the label column (560 was 12 px too wide, clam +10 %)
@@ -132,6 +133,8 @@ class DBSettings(SettingsTab):
             self._password_entry.configure(show='' if self._show_pw.get() else MASK)
 
     def _browse(self, key):
+        if remote_fields.refuse_picker(self):     # PRIO 98: over the net a path of the core's computer
+            return
         try:
             path = filedialog.askdirectory(parent=self, mustexist=False)
         except tk.TclError:

@@ -57,6 +57,7 @@ class StringTableTest(unittest.TestCase):
                     'gui/settings/guiGeneralSettings.py', 'gui/settings/general_model.py',
                     'gui/settings/guiSettingsMain.py', 'gui/settings/guiFTextSettings.py',
                     'gui/settings/cfg_write.py',     # R67: not saved, no way to the core
+                    'gui/settings/remote_fields.py',  # PRIO 98 (2): pickers and serial ports over the network
                     'gui/settings/ftext_model.py', 'gui/settings/guiRxEchoSettings.py',
                     'gui/settings/rx_echo_model.py', 'gui/settings/guiDigiSettings.py',
                     'gui/settings/digi_model.py', 'gui/settings/gui1WireSettings.py',

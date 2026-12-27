@@ -615,7 +615,9 @@ class back (`wire.error_from_wire`), an unknown class becomes `RuntimeError`.
       reset it): refused, and once an hour a notice `secret_read_limit` (warn) at the core's computer.
     Granted: the answer goes out like the local one, but values under hashes and key material
     (`leaks.NEVER_READ`: `*_hash`, `*sha256*`, salt, host mask, private/pair/sync keys) stay `'***'` - not even the
-    local GUI shows those. One audit line per answer: service `gui`, action `secret_read`, `call`, `by`, `login`
+    local GUI shows those. Key material (`leaks.KEY_MATERIAL`, a narrow part of NEVER_READ: salt, private/pair/
+    sync keys, `sha256`, `pw_hash`) is `'***'` in every answer to a network client, with and without reveal, also
+    where no secret key names it (`pair_key`); a bool or None stays ("set"). One audit line per answer: service `gui`, action `secret_read`, `call`, `by`, `login`
     (client id, never the token), `entry`, `target` (`area=db_cfg`, `call=...`), `fields` (the paths that went out
     unmasked, relative to the answer, e.g. `password,ports.3.axip_add`; `*` when the answer is the secret itself) -
     never a value. A slow query, an async query and a command with result send `job_done` with `secret: true`
@@ -634,7 +636,10 @@ class back (`wire.error_from_wire`), an unknown class becomes `RuntimeError`.
     - `CORE_ONLY`: never from the net;
     - `REMOTE_SYSTEM` (pipe tool, external programs, files of the core's computer: `ft.*`, `cfg.import`/`export` with
       a path, `prp.file_save`, `prp.logs_fetch`, `routing.debug_bundle`, `station.dump`, `ext.dw_conf`,
-      `bbs.import_state`): only while the local switch `gui.remote_system` is on (default off; a read error = off);
+      `bbs.import_state`, `pacsat.delete_received`, `pacsat.out_add`): only while the local switch `gui.remote_system`
+      is on (default off; a read error = off). `sys.serial_ports` (the serial device names of the core's computer for
+      the settings pages, sorted, `[]` without pyserial) is open to a network admin without the switch (`SAFE_REMOTE`:
+      names only, no access);
     - `ARG_RULES` on the checked arguments: `security.remote_lock_set` on=True from afar, off only at the core;
       `prp.admin_request` sub_op RUN_COMMAND/REBOOT/SHUTDOWN/FILE_* only with `gui.remote_system`; `cfg.set`/
       `set_many` of `web` only narrower for the `gui` listener (a switch off, `step_up` on, a limit down - anything

@@ -15,6 +15,7 @@ from gui.settings.cfg_write import cfg_tx
 from gui.settings import ft_model as fm
 from gui.settings.port_settings.common import show_state
 from gui.settings.settings_base import SettingsTab
+from gui.settings import remote_fields
 
 WRAP = 560
 ROW_PAD = 0         # px above/below a field row: 'Receive' has 15 fields and a hint; 1 px was 15 px too tall in the
@@ -71,7 +72,7 @@ class FTSettings(SettingsTab):
             ports = tk.StringVar(self, value=self._form[extra])
             entry = ttk.Entry(cell, textvariable=ports, width=8)
             entry.pack(side='left', padx=(4, 0))
-            Tooltip(entry, self._get('ft_tip_pb_rx_ports'))
+            Tooltip(entry, self._get('ft_tip_' + extra))
             self._vars[extra] = ports
             return row + 1
         ttk.Label(frame, text=label + ':').grid(row=row, column=0, sticky='w', pady=ROW_PAD)
@@ -103,6 +104,8 @@ class FTSettings(SettingsTab):
 
     # ------------------------------------------------------------------ events
     def _browse(self, key):
+        if remote_fields.refuse_picker(self):     # PRIO 98: over the net a path of the core's computer
+            return
         try:
             path = filedialog.askdirectory(parent=self, mustexist=False)
         except tk.TclError:

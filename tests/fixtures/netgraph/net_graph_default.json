@@ -1,0 +1,127 @@
+{
+ "answer": {
+  "built": 1800000000.0,
+  "edges": [
+   [
+    "MD1NOD",
+    "MD2NBA",
+    "live",
+    "proven",
+    1799999970.0,
+    5,
+    2,
+    null,
+    null,
+    "ab",
+    "dest"
+   ],
+   [
+    "MD1NOD",
+    "MD9DIG",
+    "ax25",
+    "proven",
+    1799999940.0,
+    40,
+    1,
+    null,
+    null,
+    "ab",
+    ""
+   ],
+   [
+    "MD7USR",
+    "MD9DIG",
+    "ax25",
+    "reported",
+    1799999880.0,
+    12,
+    1,
+    null,
+    null,
+    "ba",
+    ""
+   ],
+   [
+    "MD2NBA",
+    "MD8USR",
+    "onward",
+    "uncertain",
+    1799999100.0,
+    1,
+    2,
+    null,
+    null,
+    "ab",
+    ""
+   ]
+  ],
+  "stations": [
+   [
+    "MD1NOD",
+    "NOD1",
+    "own",
+    50.1,
+    8.6,
+    "userdb",
+    1800000000.0,
+    ""
+   ],
+   [
+    "MD2NBA",
+    "NBA",
+    "node",
+    null,
+    null,
+    "",
+    1799999970.0,
+    ""
+   ],
+   [
+    "MD9DIG",
+    "",
+    "digi",
+    50.2,
+    8.7,
+    "locator",
+    1799999940.0,
+    ""
+   ],
+   [
+    "MD7USR",
+    "",
+    "user",
+    null,
+    null,
+    "",
+    1799999880.0,
+    ""
+   ],
+   [
+    "MD4DST",
+    "DST4",
+    "node",
+    null,
+    null,
+    "",
+    1799999400.0,
+    ""
+   ],
+   [
+    "MD8USR",
+    "",
+    "unknown",
+    null,
+    null,
+    "",
+    1799999100.0,
+    "?"
+   ]
+  ],
+  "truncated": {
+   "edges": 0,
+   "stations": 0
+  },
+  "version": 7
+ },
+ "format": 1
+}

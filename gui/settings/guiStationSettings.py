@@ -6,7 +6,6 @@ from tkinter import filedialog as fd
 from tkinter import scrolledtext  # noqa: F401  (loads tk.scrolledtext used below)
 from tkinter.colorchooser import askcolor
 # Automatische Port-Erkennung
-import serial.tools.list_ports
 
 from cfg.constant import COLOR_MAP, CLI_NAMES, CLI_TYP_PIPE, CLI_TYP_NO_CLI, CLI_TYP_CONVERSE
 from cfg.default_config import getNew_pipe_cfg, getNew_station_cfg, PIPE_TCP_DEFAULT_ADDR
@@ -29,6 +28,7 @@ from gui.gui_classes.guiCL_popup import popup_menu
 from gui.gui_classes.guiCL_tooltip import Tooltip
 from gui.settings.guiStationTextTab import StationTextTab
 from gui import fonts
+from gui.settings import remote_fields
 
 
 class StatSetTab:
@@ -423,11 +423,11 @@ class StatSetTab:
 
         row = 0
         ttk.Label(self.frm_serial, text="Serial Port:").grid(row=row, column=0, sticky="w", padx=8, pady=6)
-        available_ports = [p.device for p in serial.tools.list_ports.comports()]
-        if not available_ports:
-            available_ports = ['/dev/ttyUSB0', '/dev/ttyACM0', 'COM3', 'COM4']
+        available_ports, ports_remote = remote_fields.serial_ports(self)    # PRIO 98: not this computer's
         self.cb_serial_port = ttk.Combobox(self.frm_serial, textvariable=self._serial_port_var, values=available_ports,
                                            width=20)
+        if ports_remote:                        # PRIO 98: the core's ports cannot be listed here
+            Tooltip(self.cb_serial_port, remote_fields.text(remote_fields.PORTS_KEY))
         self.cb_serial_port.grid(row=row, column=1, padx=8, pady=6)
 
         ttk.Label(self.frm_serial, text="Baudrate:").grid(row=row, column=2, sticky="w", padx=20)
@@ -733,6 +733,8 @@ class StatSetTab:
             self._pipe_reinit.frame.grid_remove()
 
     def _select_files(self, tx=True):
+        if remote_fields.refuse_picker(self):     # PRIO 98: over the net a path of the core's computer
+            return
         filetypes = (
             ('text files', '*.txt'),
             ('All files', '*.*')

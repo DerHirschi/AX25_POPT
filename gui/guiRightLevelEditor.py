@@ -104,6 +104,7 @@ class FacadeWriter:
         self._overlay = {}          # area -> {key: value} a command changed, until the mirror has it (R62b)
         self._holds = {}            # job id -> area a running command writes in the core: puts of it wait (R63)
         self._sub = subscribe_or_none(client, self._on_event, {'job_done'}, 'right_level_editor')   # R66: closed core
+        self.window = None          # core_only: the editor, for the step-up dialog (set by the editor)
 
     def known(self, area: str, value):
         self._known[area] = copy.deepcopy(value)
@@ -120,7 +121,11 @@ class FacadeWriter:
         if self._known.get(area) == value:
             return
         self._read(area)            # the mirror learns the current version (base_version of cfg.set)
-        self._send(area, lambda: self._mirror.set(area, value))
+
+        def again():                # after the step-up: the same value once more (known would skip it)
+            self._known.pop(area, None)
+            self.put(area, value)
+        self._send(area, lambda: self._mirror.set(area, value), retry=again)
         self._known[area] = copy.deepcopy(value)
 
     def latest(self, area: str, read):
@@ -142,7 +147,8 @@ class FacadeWriter:
         """ a rights.* command; on_ok(result) when its job_done is ok (R62b). hold_area: the area the command
             writes in the core (rights.block_list_set: glb_rights) - a put of it waits for the command's answer
             and goes then with the version read again: else it was stale (R63, closing the editor) """
-        job_id = self._send(name, lambda: self._client.call(name, **args), on_ok)
+        job_id = self._send(name, lambda: self._client.call(name, **args), on_ok,
+                            retry=lambda: self.command(name, on_ok, hold_area, **args))
         if job_id and hold_area is not None:
             self._holds[job_id] = hold_area
 
@@ -185,12 +191,18 @@ class FacadeWriter:
         except Exception as ex:     # noqa: reading only refreshes the version; cfg.set reports a stale one
             logger.debug(f'RightLevelEditor: {area} not read again: {ex!r}')
 
-    def _send(self, what: str, send, on_ok=None):
+    def _send(self, what: str, send, on_ok=None, retry=None):
         from core.ui_port.commands import CommandRefused
+        from gui.guiMain import ui_access
         try:
             job_id = send()
         except (CommandRefused, RuntimeError) as ex:        # MirrorWriteError is a RuntimeError
-            self._on_error(f'{what}: {ex}')
+            text = f'{what}: {ex}'
+            # core_only (KOORDINATION>GUI-215): StepUpRequired - the password again, then the same request; closed
+            # without: the refusal as before
+            if not (retry is not None and self.window is not None and ui_access.needs_step_up(ex)
+                    and ui_access.ask_step_up(self.window, retry, lambda: self._on_error(text))):
+                self._on_error(text)
             return 0
         if job_id:
             self._jobs[job_id] = what
@@ -241,6 +253,8 @@ class RightLevelEditor(PoPTToplevel):
         self._cfg = mirror
         self._no_core_shown = False
         self._writer = FacadeWriter(client, mirror, self._write_failed) if client is not None else None
+        if self._writer is not None:
+            self._writer.window = self          # core_only: the step-up dialog over the editor
         self._poll_widget = getattr(parent, 'main_win', None)
         # AP-9b (USERDB>GUI-2): window class only; contents and rights logic unchanged (DEV-UserDB)
         super().__init__(parent,

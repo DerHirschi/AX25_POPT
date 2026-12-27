@@ -20,7 +20,7 @@ from gui.guiMH.station_alarm_fields import StationAlarmFields
 from cfg.units import distance_unit, to_display_distance
 from gui.gui_classes.guiCL_row_menu import RowMenu, open_userdb, station_monitor_entry
 from gui.guiMH.gui_ConnPath_plot import ConnPathsPlot
-from gui.guiMH.gui_EnhancedConnPathsPlot import EnhancedConnPathsPlot
+from gui.netmap.frames import LagebildFrame
 from gui.guiToplevelBase import PoPTToplevel
 from gui.dama.model import mh_dama_label, own_dama
 from gui.guiMH.mh_facade import FacadeMH
@@ -224,7 +224,8 @@ class MHWin(PoPTToplevel):
         hi_frame = ttk.Frame(self._tabclt)
         tr_frame = ttk.Frame(self._tabclt)
         co_frame = ttk.Frame(self._tabclt)
-        np_frame = EnhancedConnPathsPlot(self._tabclt, self)
+        np_frame = LagebildFrame(self._tabclt, root_win, compact=True)   # PRIO 101 (N177.4): replaces the Netplan plot
+        self._np_frame = np_frame
         mh_frame.pack(fill='both', expand=True)
         hi_frame.pack(fill='both', expand=True)
         tr_frame.pack(fill='both', expand=True)
@@ -235,7 +236,7 @@ class MHWin(PoPTToplevel):
         self._tabclt.add(hi_frame, text='DX-Alarm')
         self._tabclt.add(tr_frame, text='APRS-Tracer')
         self._tabclt.add(co_frame, text=self._getTabStr('connection_history'))
-        self._tabclt.add(np_frame, text="Netplan")
+        self._tabclt.add(np_frame, text=np_frame.s('nm_nav_lagebild'))
 
         # ###################### DX Alarm Settings ######################
         # ALARM
@@ -671,6 +672,7 @@ class MHWin(PoPTToplevel):
             1: self._update_dx_his,         # GUI-27: new alarms appear while the tab is open
             2: self._be_tracer.refresh,     # R46: the tracer was the state of the first opening
             3: self._update_conn_his,
+            4: self._np_frame.start,        # PRIO 101: the Lagebild asks once shown, then on a new net.version
         }
         #################################
         self._root_win.toplevel_manager.mh_window = self

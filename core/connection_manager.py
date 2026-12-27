@@ -9,6 +9,7 @@ from cfg.default_config import getNew_ConnHistory_struc
 from cfg.logger_config import logger, LOG_BOOK
 from cfg.log_helpers import fmt_logbook
 from cfg.popt_config import POPT_CFG
+from core.netgraph.live import forget_path, learn_livepath
 
 
 def conn_incoming(conn):
@@ -185,7 +186,14 @@ class ConnectionManager:
             self._sound().new_conn_sound()
             self.announce_call(connection, call_str)
         # S1 U2: live path and channel state as UI events
-        self._ui('livepath', node=call_str, ch_id=ch_id, port_id=int(connection.port_id), path=[str(c) for c in path])
+        # NETZ_LAGEBILD 4.1 (D2): typed hops - the digis and the station, learnt into the core's live edges
+        my_call = str(getattr(connection, 'my_call_str', '') or '')
+        hops = [[str(c), 'digi', True, ''] for c in path]
+        hops.append([call_str, 'dest', getattr(connection, 'call_unproven', False) is not True, ''])
+        hops = learn_livepath(getattr(self, '_popt_handler', None), ch_id, int(connection.port_id), my_call, hops,
+                              reset=True)
+        self._ui('livepath', node=call_str, ch_id=ch_id, port_id=int(connection.port_id), path=[str(c) for c in path],
+                 my_call=my_call, hops=hops)
         self._ui('channel_changed', what='status')
         self._ui('channel_changed', what='buttons')
         # Conn History
@@ -201,6 +209,7 @@ class ConnectionManager:
         if ch_id:
             # S1 U2: QSO line, live path and channel state as UI events
             self._ui('sysmsg', text=msg, target='qso', ch_id=ch_id)
+            forget_path(getattr(self, '_popt_handler', None), ch_id)
             self._ui('livepath', ch_id=ch_id, reset=True)
             self._ui('channel_changed', what='status')
             self._ui('channel_changed', what='buttons')

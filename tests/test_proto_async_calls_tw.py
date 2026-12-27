@@ -148,9 +148,22 @@ class TestSnapshotVersions(Base):
         self.assertEqual(diff, [])
 
     def test_local_only_prefix_never_over_net(self):
-        bad = [n for n in queries.snapshot_versions(self.core, 'net', 'admin',
-                                                     [n for n in sorted(SNAPSHOTS)][:queries.SNAP_NAMES_MAX])
-               if n.startswith(commands.LOCAL_ONLY_PREFIXES)]
+        """ below admin never; a network admin (S4 core_only) only what net_admin lets through - over every
+        registered snapshot, not the first part (which names are in it depends on what was imported before) """
+        import core.ui_port as up  # noqa: F401  (registers the real snapshots)
+        import core.security.security_ui_port  # noqa: F401  (security.icon: the case of the R70 full run)
+        from core.ui_port import areas, net_admin
+        areas.load()
+        names = sorted(SNAPSHOTS)
+        bad = []
+        for role in ('viewer', 'operator', 'admin'):
+            for i in range(0, len(names), queries.SNAP_NAMES_MAX):
+                for n in queries.snapshot_versions(self.core, 'net', role, names[i:i + queries.SNAP_NAMES_MAX]):
+                    if not n.startswith(commands.LOCAL_ONLY_PREFIXES):
+                        continue
+                    q = queries.QUERIES.get(n) or SNAPSHOTS[n]
+                    if role != 'admin' or net_admin.refusal(q, 'net', role, probe=True):
+                        bad.append((role, n))
         self.assertEqual(bad, [])
 
     def test_bad_arguments_value_error(self):

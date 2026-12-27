@@ -20,7 +20,8 @@ from cli import cli_status_fmt as fmt
 PENDING_FLAGS = ('F', 'S=', '$', 'SW')   # queue entries still to send (bbs_main.FWD_Q_PENDING is this tuple)
 EVENTS_MAX = 50
 PARTNERS_MAX = 50
-# PRIO 58d stage 1 (measure, SKIZZE_PRIO58_AUTO_MODUS §6): per partner the last sessions, memory only
+# PRIO 58d stage 1 (measure, SKIZZE_PRIO58_AUTO_MODUS §6): per partner the last sessions; kept over a restart by
+# bbs_speed_store since R70 (export_speeds / import_speeds)
 SPEED_SESSIONS = 20         # median and abort rate over this many sessions
 SPEED_MIN_BYTES = 2048      # a session with less (SID, FF, FQ only) says nothing about the speed
 SPEED_MIN_S = 1.0
@@ -59,11 +60,13 @@ class BBSStatus:
         self._last = {}             # partner -> (ts, ok, reason)
         self._last_error = {}       # partner -> (ts, reason)
         self._blocked = set()
-        self._counts = {'new': None, 'hold': None}
+        self._counts = {'new': None, 'hold': None, 'reject_today': None}
         self._runs = {}             # partner -> deque of ok (bool), last SPEED_SESSIONS sessions
         self._rates = {}            # partner -> deque of bytes/s of the clean sessions with enough data
         self._fail_since = {}       # partner -> first error after its last clean session (58d: down time)
         self._last_good = {}        # partner -> end of its last clean session (PRIO 87 route audit)
+        self._touched = {}          # partner -> time of its last session or error (R70: what the store keeps)
+        self._speed_changed = False
 
     # ---- fed by the BBS -------------------------------------------------------------------------------------
     def event(self, kind: str, partner: str = '', text: str = '', severity: str = 'info', now=None):
@@ -76,6 +79,8 @@ class BBSStatus:
         now = time.time() if now is None else now
         with self._lock:
             self._last_error[str(partner)] = (now, short_reason(text))
+            self._touched[str(partner)] = now
+            self._speed_changed = True
             self._fail_since.setdefault(str(partner), now)
         self.event('error', partner, text, 'warn', now)
 
@@ -89,6 +94,8 @@ class BBSStatus:
             ok = not (err and err[0] >= started)
             self._last[partner] = (now, ok, '' if ok else err[1])
             self._runs.setdefault(partner, deque(maxlen=SPEED_SESSIONS)).append(ok)
+            self._touched[partner] = now
+            self._speed_changed = True
             if ok:
                 self._fail_since.pop(partner, None)
                 self._last_good[partner] = now
@@ -109,21 +116,77 @@ class BBSStatus:
         return {'bps': bps, 'measured': len(rates), 'runs': len(runs), 'aborts': runs.count(False)}
 
     def is_down(self, partner: str, hours: float, now=None) -> bool:
-        """ 58d: errors only, no clean session, for at least 'hours' (memory: starts again after a restart) """
+        """ 58d: errors only, no clean session, for at least 'hours' (kept over a restart since R70) """
         now = time.time() if now is None else now
         with self._lock:
             since = self._fail_since.get(str(partner))
         return since is not None and now - since >= float(hours) * 3600
 
     def fail_since(self, partner: str):
-        """ epoch of the first error after the last clean session of partner, None while it is fine (memory) """
+        """ epoch of the first error after the last clean session of partner, None while it is fine """
         with self._lock:
             return self._fail_since.get(str(partner))
 
     def last_good(self, partner: str):
-        """ epoch of the end of the last clean session of partner since start, None if none (memory) """
+        """ epoch of the end of the last clean session of partner (kept over a restart since R70), None if none """
         with self._lock:
             return self._last_good.get(str(partner))
+
+    def export_speeds(self, only_changed: bool = False):
+        """ R70 L2: {partner: {rates, runs, fail_since, last_good, ts}} for bbs_speed_store, the partners touched
+            last first, at most bbs_speed_store.PARTNERS_MAX. only_changed: None when nothing changed since the
+            last export """
+        from bbs.bbs_speed_store import PARTNERS_MAX
+        with self._lock:
+            if only_changed and not self._speed_changed:
+                return None
+            self._speed_changed = False
+            calls = sorted(set(self._runs) | set(self._fail_since) | set(self._last_good),
+                           key=lambda c: -self._touched.get(c, 0))[:PARTNERS_MAX]
+            return {c: {'rates': [round(r, 1) for r in self._rates.get(c, ())],
+                        'runs': [1 if ok else 0 for ok in self._runs.get(c, ())],
+                        'fail_since': self._fail_since.get(c), 'last_good': self._last_good.get(c),
+                        'ts': self._touched.get(c, 0)} for c in calls}
+
+    def mark_speeds_changed(self):
+        with self._lock:
+            self._speed_changed = True
+
+    def import_speeds(self, partners, now=None) -> int:
+        """ R70 L2: the values of bbs_speed_store.load() at the start; a partner measured since is kept as it is.
+            Entries not touched for KEEP_DAYS, or not in the form export_speeds writes, are dropped.
+            -> partners taken """
+        import math
+        from bbs.bbs_speed_store import KEEP_DAYS, PARTNERS_MAX
+        now = time.time() if now is None else now
+        oldest = now - KEEP_DAYS * 86400
+
+        def stamp(value):
+            return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) and \
+                math.isfinite(value) and 0 < value <= now + 60 else None
+
+        taken = 0
+        rows = sorted(((str(c)[:12], e) for c, e in (partners or {}).items() if isinstance(e, dict)),
+                      key=lambda row: -(stamp(row[1].get('ts')) or 0))
+        with self._lock:
+            for call, entry in rows[:PARTNERS_MAX]:
+                ts = stamp(entry.get('ts'))
+                if not call or ts is None or ts < oldest or call in self._runs or call in self._fail_since:
+                    continue
+                rates = [float(r) for r in entry.get('rates') or () if isinstance(r, (int, float))
+                         and not isinstance(r, bool) and math.isfinite(r) and r > 0][-SPEED_SESSIONS:]
+                runs = [r == 1 for r in entry.get('runs') or () if r in (0, 1) and not isinstance(r, bool)]
+                if rates:
+                    self._rates[call] = deque(rates, maxlen=SPEED_SESSIONS)
+                if runs:
+                    self._runs[call] = deque(runs[-SPEED_SESSIONS:], maxlen=SPEED_SESSIONS)
+                for key, table in (('fail_since', self._fail_since), ('last_good', self._last_good)):
+                    value = stamp(entry.get(key))
+                    if value is not None:
+                        table[call] = value
+                self._touched[call] = ts
+                taken += 1
+        return taken
 
     def speeds(self) -> dict:
         with self._lock:
@@ -150,9 +213,11 @@ class BBSStatus:
         with self._lock:
             return partner in self._blocked
 
-    def set_counts(self, new=None, hold=None):
+    def set_counts(self, new=None, hold=None, reject_today=None):
+        """ reject_today (R70 PRIO 58 rest L5): proposals this box refused (R/E, mail_rx_rej) since local midnight (memory: since the
+            start when that was later) """
         with self._lock:
-            self._counts = {'new': new, 'hold': hold}
+            self._counts = {'new': new, 'hold': hold, 'reject_today': reject_today}
 
     # ---- read -----------------------------------------------------------------------------------------------
     def snapshot(self, bbs, now=None) -> dict:
@@ -237,6 +302,7 @@ class BBSStatus:
             'active': len(sessions),
             'new': counts.get('new'),
             'hold': counts.get('hold'),             # sysop only
+            'reject_today': counts.get('reject_today'),     # sysop only (R70)
             'queue': q_total,
             'partners': partners[:PARTNERS_MAX],
             'more': max(0, len(partners) - PARTNERS_MAX),
@@ -263,6 +329,8 @@ def format_cli(snap: dict, sysop: bool = False, partner: str = '') -> str:
         head += f"  new {snap['new']}"
     if sysop and snap.get('hold') is not None:
         head += f"  hold {snap['hold']}"
+    if sysop and snap.get('reject_today') is not None:
+        head += f"  rej {snap['reject_today']}"
     head += f"  Q {snap.get('queue', 0)}"
     clock = fmt.fmt_clock(snap.get('ts'))
     lines = [fmt.clip(head.ljust(fmt.LINE_WIDTH - len(clock)) + clock)]

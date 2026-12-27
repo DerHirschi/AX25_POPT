@@ -27,7 +27,7 @@ APPLY_GUI       = 'gui_restart'       # stored, the GUI shows it after its resta
 # Not writable remotely: state of the program and runtime data (written back by the program itself)
 STATE_KEYS   = frozenset({'first_setup', 'cfg_schema', 'cli_rights'})
 RUNTIME_KEYS = frozenset({'bbs_fwd_statistics', 'aprs_node_tab', 'aprs_IGate_tab', 'gui_channel_vars',
-                          'gui_pacman', 'netplan', 'conn_history'})
+                          'gui_pacman', 'netplan', 'conn_history', 'net_live_edges'})
 # Runtime sub keys inside config sections: always the local values (as in the config import)
 RUNTIME_SUBKEYS = {
     'aprs_ais':      ('be_tracer_traced_packets', 'be_tracer_alarm_hist', 'aprs_msg_pool', 'aprs_msg_ack_c'),

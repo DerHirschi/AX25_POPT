@@ -25,6 +25,11 @@ REDACTED = '***'
 # a key that names a secret: pw, passwd, password, pass, secret, token, api_key, apikey, host_mask, priv(ate)_key
 SECRET_KEY = re.compile(r'(?i)(^|[_\-.])(pw|passw\w*|pass|pin|secret\w*|token\w*|api_?key|host_?mask|priv\w*_?key'
                         r'|cookie|session_?id)($|[_\-.])')
+# key material (SECURITY>CORE-68 KANN 1, CORE-69): always '***' for a network client, with and without secret_read,
+# also when no SECRET_KEY / ADDR_KEY names it (pair_key, sync_key). Narrow on purpose: blhash, msg_hash, cache_key,
+# a bare key stay (no secret). A part of NEVER_READ (a test holds it). bool / None stay: "set" is allowed
+KEY_MATERIAL = re.compile(r'(?i)(^|[_\-.])(salt|priv\w*_?key|pair_?key|\w*sync_?key|sha\d+|(?:pw|pass\w*)_?hash)'
+                          r'($|[_\-.])')
 # a key that names an address (SECURITY>KOORDINATION-252 SOLL 4a): host, addr, address, ip, axip..., telnet...
 ADDR_KEY = re.compile(r'(?i)(^|[_\-.])(hosts?|host_?name|addr\w*|address\w*|ip|ipv[46]|ip_?add\w*|axip\w*'
                       r'|telnet\w*)($|[_\-.])')
@@ -101,9 +106,14 @@ def _scan_str(path, text, file_name=False):
     return out
 
 
+def _key_material(k, v) -> bool:
+    return isinstance(k, str) and bool(KEY_MATERIAL.search(k)) and not (v is None or isinstance(v, bool))
+
+
 def redact(value):
     if isinstance(value, dict) or hasattr(value, 'items'):
-        return {k: (REDACTED if isinstance(k, str) and (SECRET_KEY.search(k) or ADDR_KEY.search(k)) else redact(v))
+        return {k: (REDACTED if isinstance(k, str) and (SECRET_KEY.search(k) or ADDR_KEY.search(k))
+                    or _key_material(k, v) else redact(v))
                 for k, v in value.items()}
     if isinstance(value, (list, tuple)):
         return [redact(v) for v in value]
@@ -118,7 +128,8 @@ def redact_result(value):
     switch, warning and audit (N172/N173) - this redact is the transition, not the lasting rule """
     if isinstance(value, dict) or hasattr(value, 'items'):
         return {k: (v if v is None or isinstance(v, bool) else REDACTED)
-                if isinstance(k, str) and (SECRET_KEY.search(k) or ADDR_KEY.search(k)) else redact_result(v)
+                if isinstance(k, str) and (SECRET_KEY.search(k) or ADDR_KEY.search(k) or KEY_MATERIAL.search(k))
+                else redact_result(v)
                 for k, v in value.items()}
     if isinstance(value, (list, tuple)):
         return [redact_result(v) for v in value]
@@ -150,6 +161,9 @@ def _reveal(value, path, paths):
         out = {}
         for k, v in value.items():
             sub = f'{path}.{k}' if path else str(k)
+            if _key_material(k, v):          # never readable, also when no SECRET_KEY names it (CORE-69)
+                out[k] = REDACTED
+                continue
             if _masked_key(k, v):
                 if NEVER_READ.search(k):
                     out[k] = REDACTED

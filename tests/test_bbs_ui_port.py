@@ -440,7 +440,7 @@ class TestQueueWindow(unittest.TestCase):
         self.assertEqual(state['partners']['MD4BBS'], {
             'port_id': 1, 'byte_c': 100, 'error_c': 2, 'timeout': 9.5,
             'queue': [['B1', 'P', 10, 5], ['B2', 'B', 0, 0]], 'done': 4, 'next_q': ['B1'],
-            'statistic': {'mail_pn_rx': 4, 'bad': 0}})
+            'statistic': {'mail_pn_rx': 4, 'bad': 0}, 'info': {}})       # PRIO 101 c: no values from a fake
 
     def test_queue_load_and_table(self):
         self.assertEqual(thaw(self.admin.query('bbs.fwd_queue'))['ts'], 0)        # never loaded

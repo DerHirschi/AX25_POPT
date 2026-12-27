@@ -294,6 +294,12 @@ ATTACH_BL_LIMITS = {
     'attach_bl_max_parts': (8, 1, 64),
     'attach_bl_day_max': (3, 0, 50),
 }
+# PN with files (R71, KOORDINATION>BBS-170, SECURITY KANN 1): KB of attachments per sender and local day, all ways
+# (SMTP, message center); 0 = no limit; the own station and the sysop do not count
+ATTACH_PN_LIMITS = {
+    'attach_pn_day_kb': (2048, 0, 65536),
+}
+ATTACH_LIMITS = dict(ATTACH_BL_LIMITS, **ATTACH_PN_LIMITS)
 
 
 def check_attach(pms_cfg: dict) -> list:
@@ -305,7 +311,7 @@ def check_attach(pms_cfg: dict) -> list:
     for key in ATTACH_BOOLS:
         if key in pms and not isinstance(pms[key], bool):
             errors.append((key, 'mailsrv_err_bool', pms[key]))
-    for key, (_default, low, high) in ATTACH_BL_LIMITS.items():
+    for key, (_default, low, high) in ATTACH_LIMITS.items():
         if key not in pms:
             continue
         value = pms[key]

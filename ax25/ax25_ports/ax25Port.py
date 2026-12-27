@@ -437,6 +437,18 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
             return not by_base or AX25Port._digi_ssid_ours(self, cfg, call)
         return own_digi
 
+    def connected_waiting(self) -> bool:
+        """ A connection of this port has data or frames waiting to be sent (PACSAT_BROADCAST 3.5.4/3.6.3:
+            connected traffic first). Unacknowledged I frames went out already and do not count. Reads only;
+            a connection that cannot be read counts as waiting (fail closed). """
+        for conn in list(getattr(self, 'connections', {}).values()):
+            try:
+                if conn.tx_buf_2send or conn._is_tx_buffer():
+                    return True
+            except Exception:
+                return True
+        return False
+
     def quiet_for(self) -> float:
         """ Seconds since a foreign frame was heard on this channel (a port group is one channel: the latest of
         all members). Ports without a shared radio channel (AXIP, Telnet, intern) are always quiet: inf; ports that
@@ -2689,6 +2701,15 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
         if not text:
             logger.error("send_UI_frame: No text/payload!")
             return False
+        raw_pid = pid
+        try:
+            # a saved beacon may hold the PID as text ('0xF0'): taken as a number, as before
+            pid = int(pid, 0) if isinstance(pid, str) else (None if isinstance(pid, bool) else int(pid))
+        except (TypeError, ValueError):
+            pid = None
+        if pid is None or not 0x01 <= pid <= 0xFF:
+            logger.error(f"Port {self.port_id}: UI frame not sent: bad PID {raw_pid!r}")
+            return False
         tmp = add_str.upper().split(' ')
         dest_call = tmp[0].replace(' ', '')
         via_calls = []
@@ -2721,7 +2742,9 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
             if pid in frame.pid_byte.pac_types.keys():
                 frame.pid_byte.pac_types[pid]()
             else:
-                frame.pid_byte.text()
+                # B-0566 (PACSAT 0xBB/0xBD, PACSAT_BROADCAST 3.5/3.6): the PID as given, the decoder names it.
+                # Before: every PID outside pac_types went out as F0 without a word
+                frame.pid_byte.decode(pid)
             frame.ctl_byte.cmd, frame.ctl_byte.pf = cmd_poll
             frame.payload = text
             frame.from_call.call_str = own_call

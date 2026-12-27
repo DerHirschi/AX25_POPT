@@ -75,6 +75,27 @@ pb_rx_deny_types    PACSAT: file types (header item 0x08) never kept, default 6/
 pb_rx_max_active    PACSAT: files collected at the same time
 pb_store_budget_mb  PACSAT: part files plus received files at most this many MiB
 pb_part_keep_days   PACSAT: a file that got no new piece for this many days is dropped
+pb_req_enabled      PACSAT stage 2: ask the server for missing pieces (one UI request frame, NAK suppression,
+                    limits; spec 3.5) on the ports of pb_req_ports. Off from the factory; needs pb_rx_enabled
+pb_req_ports        port ids requests may be sent on ([] = none)
+pb_req_max_per_hour PACSAT: requests per port in any 3600 s at most
+pb_req_min_gap_s    PACSAT: seconds between two requests for the same file at least
+pb_req_dest         PACSAT: request destination per server, entries 'SERVER=DEST' (call with or without SSID;
+                    the call as heard is looked up first, then its base call); [] = to the broadcasting call
+pb_quiet_s          PACSAT: send (requests, server) only after this many seconds without a foreign frame
+pb_tx_enabled       PACSAT stage 3: broadcast the files of data/ft_pacsat/out/ (UI to QST-1, PID 0xBB; spec 3.6) on
+                    the ports of pb_tx_ports, with quiet time, bursts of MaxFrame and an air-time cap; a port without
+                    parm_baud never broadcasts. Off from the factory
+pb_tx_ports         port ids the server broadcasts on ([] = none)
+pb_tx_max_size_kb   PACSAT server: largest file in KiB
+pb_tx_max_files     PACSAT server: files in the rotation at most (the oldest of the out folder first)
+pb_tx_pfh_every     PACSAT server: the file header again after this many pieces
+pb_tx_airtime_pct   PACSAT server: share of the air time in any 10 minutes at most, per port
+pb_tx_hole_gap_s    PACSAT server: a requested byte at most once in this many seconds
+pb_tx_req_per_call_h PACSAT server: requests served per call and hour at most (more: dropped, security event)
+pb_tx_path          PACSAT server: digipeater path ('' = none; at most 2 calls)
+pb_tx_dir           PACSAT server: directory frames (PID 0xBD, as TNN) before each rotation of a file
+pb_tx_hours         PACSAT server: send window 'HH-HH' local time (over midnight allowed), '' = always
 rx_dir              target directory; '' = CFG_ft_downloads (ft_downloads/ in the PoPT directory).
                     Machine-local: not exported, an import keeps it (cfg/schema LOCAL_FIELDS, cfg_transfer NOT_EXPORTED_SUBKEYS)
 
@@ -103,6 +124,10 @@ PB_MAX_SIZE_KB = 16 * 1024 - 1     # PACSAT: 24-bit offsets, files below 16 MiB
 PB_MAX_PORT = 9                     # cfg.constant.MAX_PORTS - 1 (not imported here: ft_cfg stays light; a test checks)
 PB_MAX_PORTS = 10                   # entries of pb_rx_ports
 PB_MAX_TYPES = 32                   # entries of pb_rx_deny_types
+PB_MAX_DEST = 32                    # entries of pb_req_dest
+PB_MAX_PATH = 2                     # digipeaters of pb_tx_path
+_HOURS_RE = re.compile(r'^([01]?[0-9]|2[0-3])-([01]?[0-9]|2[0-4])$')
+_CALL_SSID_RE = re.compile(r'^(?=.*[A-Z])[A-Z0-9]{2,6}(-([0-9]|1[0-5]))?$')
 _CALL_RE = re.compile(r'^(?=.*[A-Z])[A-Z0-9]{2,6}$')    # AX.25 call: 2..6 chars, a letter (NOCALL too)
 
 
@@ -163,6 +188,17 @@ RANGES = {
     'pb_rx_max_active': (1, 256),
     'pb_store_budget_mb': (1, 4096),
     'pb_part_keep_days': (1, 365),
+    # stage 2, hole requests (spec 3.5)
+    'pb_req_max_per_hour': (1, 30),
+    'pb_req_min_gap_s': (60, 3600),
+    'pb_quiet_s': (1, 120),
+    # stage 3, the server (spec 3.6)
+    'pb_tx_max_size_kb': (1, PB_MAX_SIZE_KB),
+    'pb_tx_max_files': (1, 64),
+    'pb_tx_pfh_every': (4, 256),
+    'pb_tx_airtime_pct': (1, 50),
+    'pb_tx_hole_gap_s': (10, 3600),
+    'pb_tx_req_per_call_h': (1, 120),
 }
 
 
@@ -217,6 +253,25 @@ def getNew_ft_cfg() -> dict:
         pb_rx_max_active=32,
         pb_store_budget_mb=50,
         pb_part_keep_days=3,        # as the PB ground program
+        # PACSAT hole requests (stage 2): off, no port
+        pb_req_enabled=False,
+        pb_req_ports=[],
+        pb_req_max_per_hour=6,
+        pb_req_min_gap_s=300,
+        pb_req_dest=[],
+        pb_quiet_s=5,
+        # PACSAT server (stage 3): off, no port
+        pb_tx_enabled=False,
+        pb_tx_ports=[],
+        pb_tx_max_size_kb=2048,
+        pb_tx_max_files=16,
+        pb_tx_pfh_every=32,
+        pb_tx_airtime_pct=20,
+        pb_tx_hole_gap_s=60,
+        pb_tx_req_per_call_h=12,
+        pb_tx_path='',
+        pb_tx_dir=False,
+        pb_tx_hours='',
     )
 
 
@@ -350,4 +405,48 @@ def normalize_ft_cfg(raw) -> dict:
         else list(default['pb_rx_deny_types'])
     for key in ('pb_rx_max_size_kb', 'pb_rx_max_active', 'pb_store_budget_mb', 'pb_part_keep_days'):
         ret[key] = _int(raw.get(key), default[key], *RANGES[key])
+    ret['pb_req_enabled'] = raw.get('pb_req_enabled') if isinstance(raw.get('pb_req_enabled'), bool) \
+        else default['pb_req_enabled']
+    ret['pb_req_ports'] = _int_list(raw.get('pb_req_ports'), 0, PB_MAX_PORT, PB_MAX_PORTS)
+    for key in ('pb_req_max_per_hour', 'pb_req_min_gap_s', 'pb_quiet_s'):
+        ret[key] = _int(raw.get(key), default[key], *RANGES[key])
+    ret['pb_req_dest'] = dest_entries(raw.get('pb_req_dest'))
+    for key in ('pb_tx_enabled', 'pb_tx_dir'):
+        ret[key] = raw.get(key) if isinstance(raw.get(key), bool) else default[key]
+    ret['pb_tx_ports'] = _int_list(raw.get('pb_tx_ports'), 0, PB_MAX_PORT, PB_MAX_PORTS)
+    for key in ('pb_tx_max_size_kb', 'pb_tx_max_files', 'pb_tx_pfh_every', 'pb_tx_airtime_pct',
+                'pb_tx_hole_gap_s', 'pb_tx_req_per_call_h'):
+        ret[key] = _int(raw.get(key), default[key], *RANGES[key])
+    ret['pb_tx_path'] = tx_path(raw.get('pb_tx_path'))
+    hours = raw.get('pb_tx_hours')
+    ret['pb_tx_hours'] = hours.strip() if isinstance(hours, str) and _HOURS_RE.match(hours.strip()) else ''
+    return ret
+
+
+def tx_path(raw) -> str:
+    """ pb_tx_path: up to PB_MAX_PATH digipeater calls (SSID allowed), space separated; anything else = '' """
+    if not isinstance(raw, str):
+        return ''
+    calls = raw.upper().split()
+    if len(calls) > PB_MAX_PATH or not all(_CALL_SSID_RE.match(c) for c in calls):
+        return ''
+    return ' '.join(calls)
+
+
+def dest_entries(raw) -> list:
+    """ pb_req_dest: ['SERVER=DEST', ...] with calls (SSID allowed), upper case, each server once, at most
+        PB_MAX_DEST; anything else is left out """
+    if not isinstance(raw, (list, tuple)):
+        return []
+    ret, seen = [], set()
+    for item in raw:
+        if not isinstance(item, str) or item.count('=') != 1:
+            continue
+        server, dest = (part.strip().upper() for part in item.split('='))
+        if not _CALL_SSID_RE.match(server) or not _CALL_SSID_RE.match(dest) or server in seen:
+            continue
+        seen.add(server)
+        ret.append(f'{server}={dest}')
+        if len(ret) >= PB_MAX_DEST:
+            break
     return ret

@@ -21,7 +21,9 @@ Binär-Forward nur, wenn global und beim Partner eingeschaltet; S&F-Passwort und
 BIDs haben eine feste Form: Zähler in Basis 36 (erstes Zeichen ein Buchstabe) plus Rufzeichen, zusammen
 12 Zeichen. Der passive Forward (ab Werk aus) hört FBB-Forward zwischen zwei eingetragenen Stationen mit und
 übernimmt nur lückenlos gehörte Mails für die eigene Box; er sendet nie. `FWDINFO STATUS` zeigt den
-Forward-Zustand je Partner. Ein Connect-Skript (auch über den eigenen Node) bricht bei einer
+Forward-Zustand je Partner. Aus den R:-Zeilen schlägt PoPT dem Sysop Partner vor (3.17, nur Text, kein
+Connect). Mit Schalter je Partner (ab Werk aus) geht eine PN an den schnellsten Partner, der nicht ausgefallen
+ist (3.18). Bulletin-Gruppen gibt es nur, wenn der Sysop sie bestätigt (3.19). Die Netzsicht des Routen-Audits liest das Forward-Netz über `bbs.fwd_net` (3.20). Ein Connect-Skript (auch über den eigenen Node) bricht bei einer
 Fehlerantwort des Nodes sofort ab und wartet je Schritt höchstens `t_o_script` Minuten (ab Werk 5). Die MAIL-Bake schreibt Datum und Uhrzeit in UTC. Getestet gegen eine echte
 Gegenstelle sind LinFBB 7.0.15 (Text-Forward, W0RLI, Ablehnung, MAIL-Bake) und der passive Forward zwischen
 LinFBB und OpenBCM; die neue BID-Form und vieles andere nur per Unit-Test.
@@ -166,7 +168,7 @@ Not a forward line, but the read-only view of the forward state. Agreed with DEV
 
 ```
 command  = "FWDINFO" SP "STATUS" [ SP ( "ALL" / call ) ]    ; "ST" or any start of STATUS from 2 characters
-head     = "BBS" SP h-address "  FWD " ( "on" / "off" ) [ " (paused)" ] [ "  new " n ] [ "  hold " n ] "  Q " n
+head     = "BBS" SP h-address "  FWD " ( "on" / "off" ) [ " (paused)" ] [ "  new " n ] [ "  hold " n ] [ "  rej " n ] "  Q " n
                                                                                      ; time on the right
 columns  = "Partner  Port State          Q PN/BL  Last          Next      Err"
 speed    = "  Speed " ( n " B/s (median of " m ")" / "-" ) ", aborts " a "/" r     ; only for FWDINFO STATUS <call>
@@ -185,7 +187,9 @@ speed    = "  Speed " ( n " B/s (median of " m ")" / "-" ) ", aborts " a "/" r  
 - Progress: in the state column, the number of mails already sent or offered in the running session. Only for a
   running session, never `0`. Example: `MD2BBS   P1   >> send 3      2/5    running       -         0`.
 - Sysop and users:
-  - Only the sysop sees the number of held mails, the error reasons and the last 5 events.
+  - Only the sysop sees the number of held mails, the offers refused today (`rej`, R70: proposals this box
+    refused, answers `R`/`E` (`mail_rx_rej`, not the `-` of a known BID) since local midnight, from the hourly ring in memory, so since the start when that was later; also
+    `reject_today` of `bbs.state`), the error reasons and the last 5 events.
   - A user sees states and numbers without reasons.
 - ASCII only, lines are cut at 79 characters. With many partners the last line is `+<n> more`.
 - Unknown callsign: `<CALL>: no forward partner`. Without a BBS: `BBS: not available`.
@@ -566,8 +570,19 @@ Bulletins with files (R69). A bulletin is copied to every box of its area, so it
 * a day limit per sender (base call, local day): `attach_bl_day_max` sendings (default 3, 0..50; 0 = no bulletin
   files). Over: `bbs_7p_bl_day`, nothing stored. Counted is a sending that queued at least one part (also
   `bbs_7p_partial`); a refused request does not count. The counter is kept in
-  `data/bbs/bl_7plus_day.json` (at most 500 senders, the oldest days go first), so it holds over a restart;
+  `data/bbs/bl_7plus_day.json` (at most 500 senders, the oldest days go first), so it holds over a restart; a
+  damaged file (no JSON, not a dict) is put aside as `<file>.bad` with a WARNING (throttled) and the count starts
+  empty - never overwritten silently (SECURITY>KOORDINATION-441 KANN 1; the same for the PN counter);
 * the role: the facade command needs operator (3.11), as for a PN.
+
+PN with files per sender and day (R71, KOORDINATION>BBS-170, SECURITY KANN 1 of the SMTP files): `attach_pn_day_kb`
+(default 2048, 0..65536; 0 = no limit; a config without the key gets the default from `getNew_BBS_cfg`) is the KB of
+PN files a sender (base call, local day) may send, whatever the way: the message center (`send_7plus`) and the
+SMTP server (`bbs_smtp.md` 5). Counted is the packed file (after the ZIP step) once per PN recipient, when its parts
+went to the forward; checked before anything is stored, over the limit `bbs_7p_pn_day` (SMTP `452 4.5.3 day limit of
+PN files reached`), nothing stored. The own station (the sysop stations, the box call) and the BBS sysop are neither
+limited nor counted. The counter is `data/bbs/pn_7plus_day.json` (bytes, as the bulletin counter). The box prompt
+over the air has no way to attach a file (a user's 7PLUS text is a text mail with the text limits).
 
 Remote GUI (SECURITY>KOORDINATION-253 S2): `paths` reads files of the PoPT computer. Over the network that would be a
 file browser, so a command for this facade is local only; a network client may only send `files=[(name, bytes)]`.
@@ -915,6 +930,162 @@ limit.
 **DEV-TestBBS case D1 (done, R68):** FBB with a hub block (`H DEU`) and a block of the target itself (`B MD3BBS`),
 in both orders, `SP MD3USR @ MD3BBS.#TST.DEU.EU`: the PN waits at both and goes out once, to the first session
 (see the comparison above).
+
+### 3.17 Network data and partner suggestions (PRIO 58c)
+
+PoPT reads the R: lines of the mails it gets and suggests forward partners to the sysop. It never connects for this
+and never saves a partner on its own: a suggestion is a text, "accept" only fills the partner dialog
+(`bbs/bbs_net_data.py`, tables of `sql_db/db_bbs_net.py`).
+
+Collecting (always on, read only, no network traffic):
+
+* every received mail gives the chain of its R: lines, at most `HOPS_MAX` of them (a loop guard). From the chain
+  come the edges `from -> to` per UTC day with their count and the median transit time. A negative transit time is
+  dropped, the edge still counts;
+* per origin box: through which of our partners and with how many hops its mail reaches us;
+* a mail heard passively (3.6) gives only the edges between the other boxes: it never reached us;
+* the day in progress is kept in memory, at most `DAY_KEYS_MAX` edges or origins and `SAMPLES_MAX` transit times
+  per key, and written to the DB every few minutes. After a restart the median of the day from the DB counts as
+  `RESEED_SAMPLES` samples;
+* the old mails are read once into the tables (import state `done` before the first monthly PN).
+
+Suggestions, over the last `WINDOW_DAYS` days, strongest first:
+
+| kind | when | subject |
+|---|---|---|
+| `direct` | a box that is no partner sent us at least `DIRECT_MIN_N` mails on at least `DIRECT_MIN_DAYS` days, with a median of at least `DIRECT_MIN_HOPS` boxes on the way or a median transit time of at least `DIRECT_SLOW_S` seconds, **and** it is reachable for us | the box |
+| `second` | with two or more partners: a region (from the H address) sent at least `SECOND_MIN_N` mails, all through one partner | the region |
+| `partner_bad` | a partner with at least `BAD_MIN_OFFERS` offers (taken, known and refused) of which at least `BAD_DUP_SHARE` were duplicates (`dup`: our `-` answers, `mail_rx_no`; up to R69 the refusals `mail_rx_rej` were counted by mistake), or at least `BAD_MIN_CONN` connects of which at least `BAD_CONN_SHARE` failed (`conn`); from the forward statistic | the partner |
+
+* **Reachable** is a box known without any traffic: a NET/ROM node with quality above 0 (`netrom`), in the MH list
+  with any SSID (`mh`), a heard MAIL beacon (`beacon`). Without one of these there is no `direct` suggestion.
+  No source of its own for the passive forward (R70, sketch PRIO 58 rest L4, dropped): it hears only stations
+  whose frames reach us directly, and those are in the MH list already. AXIP partners are not a source yet.
+* **States** per (kind, subject): `accepted` and `declined` keep a suggestion quiet. `declined` ends after
+  `DECLINE_DAYS` days; `accepted` stays.
+* **On request:** the button "Suggest partners" in the forward settings, the facade `bbs.suggestions` and
+  `bbs.suggestion_state`.
+* **Monthly PN:** once a calendar month (UTC) a local PN to the sysop with the open suggestions. It is never
+  forwarded and changes nothing. The first month only starts the count. No PN without a sysop call, before the
+  old mails are read, or without a suggestion.
+
+### 3.18 Speed and PN distribution (PRIO 58d)
+
+Speed (always measured, `bbs/bbs_status.py`):
+
+* a forward session is clean when no error of the partner was noted after its start;
+* a clean session with at least `SPEED_MIN_BYTES` bytes (both directions) and at least `SPEED_MIN_S` seconds gives
+  one value in bytes per second. The speed of a partner is the median of its last `SPEED_SESSIONS` values, the
+  abort rate counts the last `SPEED_SESSIONS` sessions;
+* **down** is a partner that has had errors only, no clean session, for at least `fwd_balance_fail_h` hours
+  (BBS setting, 1 to 168, default 6) since the first error after its last clean session;
+* the values are shown by `bbs.state` and `FWDINFO STATUS <call>` (2.7);
+* **over a restart (R70):** the values, the session results, the start of the down time and the last clean session
+  of each partner are kept in `data/bbs/fwd_speed.json` (`bbs/bbs_speed_store.py`). The BBS cron writes it
+  atomically when something changed, at most every `SAVE_S` seconds, and once at the stop; never the Tk thread.
+  It is read once at the start. At most `PARTNERS_MAX` partners (the ones touched last), the file at most
+  `FILE_MAX` bytes; a partner not touched for `KEEP_DAYS` days goes when read. A missing, damaged or too big file,
+  or one of another form, means: start empty with one log line. Before R70 the values lived in memory only.
+
+PN distribution (off by default: the switch `fwd_balance_pn` per partner):
+
+* the first partner the PN routing finds (3.16) decides. If it has no switch, or it is the target BBS itself, it
+  takes the PN as before;
+* otherwise the further hits with the switch are collected, at most `BALANCE_MAX` partners in all. Of those that
+  are not down the fastest one wins; unmeasured partners come after measured ones, among equals the rule order
+  decides. If all are down, the fastest of all wins;
+* **moving:** in the worker, at most `BALANCE_MOVE_MAX` PN per run. A PN waiting for a partner with the switch that
+  is down goes to the best other partner with the switch that is not down. It is never a PN for the partner
+  itself, and never while that partner has a forward session. The entry leaves the memory queue first, then one DB
+  update hands the row over; if that does not happen, it goes back unchanged. A BID is always in exactly one queue.
+* the route explanation (3.8) names `balance` and `not_balanced`.
+
+### 3.19 Bulletin partner groups (PRIO 58d)
+
+Without a group every matching partner gets a bulletin (flooding like FBB). That stays the default
+(`bbs/bbs_bl_group.py`).
+
+* `fwd_bl_group` per partner: a group name of 1 to `NAME_MAX` characters `A-Z0-9_-` (upper case, other text means
+  no group). `fwd_bl_groups_ok` (BBS setting): the confirmed names. The sysop confirms that the members forward
+  among themselves.
+* A group is **active** when it is confirmed and has at least two members. A group that is not active changes
+  nothing.
+* A bulletin that fits several members of an active group goes to one of them only: the one the PN distribution
+  would pick (3.18, the fastest that is not down). The other members get it through their own network.
+* A bulletin with a member on its R: path, or heard passively from a member, goes to no member of that group.
+* **Warning:** once a day the worker checks the network data (3.17) of the last `WINDOW_DAYS` days. A member that
+  never got a bulletin from another member of its group is told to the sysop as a PN (the same warning again after
+  7 days at the earliest). Without edge data nothing is said.
+* The route explanation (3.8) names `bl_group`.
+
+### 3.20 Forward network in the facade (PRIO 101 c)
+
+The network view of the route audit (owner of the view DEV-GUI-2) reads the network data of 3.17 through the
+query `bbs.fwd_net` (`bbs/bbs_ui_port_paths.py`; data `bbs_main.get_fwd_net`, summing up `bbs/bbs_fwd_net.py`).
+Role operator, local only, slow (DB); a release for the net is DEV-Security's call.
+
+```
+args  days     int 1..DAYS_MAX (90), default DAYS_DEFAULT (30); else refused (ValueError)
+      partner  '' = all, else one BBS call (letters/digits, at most 9): only its edges, the origins via it and
+               their boxes
+->    {own, days, more,
+       nodes:    [{call, address, region, first, last, partner, reachable, passive}]   at most NODES_MAX
+       edges:    [{src, dst, n, n_bl, med_s, last_day}]                                at most EDGES_MAX
+       origins:  [{origin, via, n, med_hops}]                                          at most ORIGINS_MAX
+       partners: {call: {bps, runs, aborts, down, fail_since, last_good, balance_pn, bl_group}}}
+```
+
+* The days are the last `days` UTC days including today; the day in memory is flushed first.
+* `edges` and `origins` summed over the days, most mails first; `med_s` / `med_hops` the median of the day
+  values weighted by their mails. `nodes`: own partners first, then the last seen first; `first`/`last` epoch
+  (the tables keep UTC), `region` as `region_of`, `partner` = one of the own forward partners, `reachable` as in
+  3.17 (`netrom`, `mh`, `beacon`, '' ; asked only for the boxes sent), `passive` = only heard (src `passive`).
+* `partners`: every own forward partner – speed, sessions and aborts of 3.18, `down` after
+  `fwd_balance_fail_h`, `fail_since`/`last_good` epoch or None, the switch `fwd_balance_pn`, the active bulletin
+  group or ''.
+* `more` is true when anything was left out: by the maxima, or by the byte budget `RESULT_BUDGET` of the JSON
+  form (below the 192 KiB of a facade result): first the weakest edges, then origins, then the oldest boxes.
+* Only BBS calls, H addresses and numbers: no BID, subject, text or user call (the tables hold none).
+* Without the 58c tables (old DB layer): only `partners`, empty lists. BBS off: the job fails (`BBS is off`).
+
+Constants of 3.17–3.20 (checked by `tests/test_bbs_spec_58cd_r70.py` against the code):
+
+| constant | value |
+|---|---|
+| `bbs_net_data.HOPS_MAX` | 30 |
+| `bbs_net_data.DAY_KEYS_MAX` | 5000 |
+| `bbs_net_data.SAMPLES_MAX` | 101 |
+| `bbs_net_data.RESEED_SAMPLES` | 15 |
+| `bbs_net_data.WINDOW_DAYS` | 30 |
+| `bbs_net_data.DIRECT_MIN_N` | 20 |
+| `bbs_net_data.DIRECT_MIN_DAYS` | 5 |
+| `bbs_net_data.DIRECT_MIN_HOPS` | 2 |
+| `bbs_net_data.DIRECT_SLOW_S` | 21600 |
+| `bbs_net_data.SECOND_MIN_N` | 20 |
+| `bbs_net_data.BAD_MIN_OFFERS` | 50 |
+| `bbs_net_data.BAD_DUP_SHARE` | 0.8 |
+| `bbs_net_data.BAD_MIN_CONN` | 10 |
+| `bbs_net_data.BAD_CONN_SHARE` | 0.5 |
+| `bbs_net_data.DECLINE_DAYS` | 91 |
+| `bbs_status.SPEED_SESSIONS` | 20 |
+| `bbs_status.SPEED_MIN_BYTES` | 2048 |
+| `bbs_status.SPEED_MIN_S` | 1.0 |
+| `bbs_main.BBS.BALANCE_MAX` | 8 |
+| `bbs_main.BBS.BALANCE_MOVE_MAX` | 20 |
+| `bbs_main.BBS.BL_GROUP_CHECK_S` | 86400 |
+| `bbs_main.BBS.BL_GROUP_REWARN_S` | 604800 |
+| `bbs_speed_store.SAVE_S` | 300 |
+| `bbs_speed_store.PARTNERS_MAX` | 200 |
+| `bbs_speed_store.FILE_MAX` | 262144 |
+| `bbs_speed_store.KEEP_DAYS` | 30 |
+| `bbs_bl_group.NAME_MAX` | 16 |
+| `bbs_bl_group.WINDOW_DAYS` | 30 |
+| `bbs_fwd_net.DAYS_DEFAULT` | 30 |
+| `bbs_fwd_net.DAYS_MAX` | 90 |
+| `bbs_fwd_net.NODES_MAX` | 400 |
+| `bbs_fwd_net.EDGES_MAX` | 1200 |
+| `bbs_fwd_net.ORIGINS_MAX` | 600 |
+| `bbs_fwd_net.RESULT_BUDGET` | 180224 |
 
 ## 4. States
 

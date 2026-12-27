@@ -18,8 +18,8 @@ fwdNodes). Each section fails on its own (empty, logged throttled); the others s
       'queue':    {call: {'open', 'oldest', 'max_try'}},
     }
 
-Memory values (state, fail_since, last_good, runs/aborts, mails_48h, queue 'oldest') start again after a restart;
-since_start tells the reader from when they count. 'oldest' is the first sight of the entry in the queue since
+Memory values (state, mails_48h, queue 'oldest') start again after a restart; since_start tells the reader from
+when they count. fail_since, last_good and runs/aborts are kept over a restart since R70 (bbs_speed_store). 'oldest' is the first sight of the entry in the queue since
 start, None if not seen yet. Paths: 'path' as stored in fwdPaths (base calls joined by '>', neighbour first, the
 origin last); 'loop' is True if the own call is in it.
 """

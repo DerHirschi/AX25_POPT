@@ -7,7 +7,7 @@ state line, mail password and access of users, revocation, setup check (doc/prot
     mgr.apply(server='pop3')    # (re)start after the config 'bbs_mail_servers' -> (running, reason) of server;
                                 # the named server always restarts, the other one only if its settings changed
     mgr.stop()                  # BBS close: before the DB closes, every session without UPDATE
-    mgr.state()                 # for the facade: {'pop3': {running, problem, port, sessions ...}, 'nntp': ...}
+    mgr.state()                 # for the facade: {'pop3': {running, problem, port, sessions ...}, 'nntp', 'smtp'}
     mgr.set_password(call, pw, by=..., kind=...), mgr.set_access(call, on, by=...)
 
 The fields mail_access / mail_pw belong to the UserDB (UserDB/mail_access.py): it saves a revocation at once,
@@ -26,8 +26,8 @@ from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 
 CHECK_NAME = 'mail_servers'
-SERVERS = ('pop3', 'nntp')
-NAMES = {'pop3': 'POP3', 'nntp': 'NNTP'}
+SERVERS = ('pop3', 'nntp', 'smtp')
+NAMES = {'pop3': 'POP3', 'nntp': 'NNTP', 'smtp': 'SMTP'}
 ATTACH_MAX = 16 * 1024 * 1024
 
 
@@ -47,14 +47,27 @@ def make_context(cfg: dict, db, get_user_db, sec, own_call: str, own_bbs: str, l
 
 
 def make_nntp_context(cfg: dict, db, get_user_db, sec, own_call: str, own_bbs: str, counts=None, attachments=None,
-                      clock=time.time, locked_calls=None):
+                      clock=time.time, locked_calls=None, submitter=None):
     """ the shared state of the sessions of one NNTP server: cfg is the NNTP part of 'bbs_mail_servers' (read
-    live), db the BBS database, sec a MailSecurity('nntp'); the news feed with its group cache """
+    live), db the BBS database, sec a MailSecurity('nntp'); the news feed with its group cache; submitter the
+    acceptance of POST (mail_submit.Submitter, R70) or None (POST refused) """
     from bbs.mail_server.newsfeed import Newsfeed
     from bbs.mail_server.nntp_session import NntpContext
     feed = Newsfeed(db, own_call, own_bbs, cfg, attachments=attachments, clock=clock)
     auth = mail_auth.MailAuth(get_user_db, locked_calls=locked_calls)
-    return NntpContext(sec, auth, feed, cfg, counts=counts, clock=clock)
+    return NntpContext(sec, auth, feed, cfg, counts=counts, clock=clock, submitter=submitter)
+
+
+def make_smtp_context(cfg: dict, get_bbs, get_user_db, sec, counter=None, clock=time.time, locked_calls=None,
+                      rights=None):
+    """ the shared state of the sessions of one SMTP server (bbs_smtp.md): cfg is the SMTP part of
+    'bbs_mail_servers' (read live), get_bbs the BBS (its one write path submit_user_msg), counter the day counter
+    shared with a drained server and NNTP POST """
+    from bbs.mail_server.mail_submit import Submitter
+    from bbs.mail_server.smtp_session import SmtpContext
+    auth = mail_auth.MailAuth(get_user_db, locked_calls=locked_calls)
+    submitter = Submitter(get_bbs, get_user_db, cfg, counter=counter, rights=rights)
+    return SmtpContext(sec, auth, submitter, cfg, clock=clock)
 
 
 class _PoptCfgStore:
@@ -77,10 +90,12 @@ class _PoptCfgStore:
 
 class MailServers:
     def __init__(self, bbs=None, cfg_store=None, server_cls=None, security_cls=None, get_user_db=None, db=None,
-                 own=None, get_security=None, clock=time.time, revocations=True, nntp_server_cls=None):
+                 own=None, get_security=None, clock=time.time, revocations=True, nntp_server_cls=None,
+                 smtp_server_cls=None, smtp_rights=None):
         self._bbs = bbs
         self.cfg_store = cfg_store if cfg_store is not None else _PoptCfgStore()
-        self._server_cls = {'pop3': server_cls, 'nntp': nntp_server_cls}
+        self._server_cls = {'pop3': server_cls, 'nntp': nntp_server_cls, 'smtp': smtp_server_cls}
+        self._smtp_rights = smtp_rights         # tests: (call) -> BOX commands; None = the rights manager
         self._get_user_db = get_user_db
         self._db = db
         self._own_fixed = own
@@ -96,6 +111,7 @@ class MailServers:
         self.problems = {name: 'off' for name in SERVERS}
         self.locks = None
         self.counts = None
+        self.day_counter = None
         self._revoked_fn = None
         if revocations:
             try:
@@ -160,18 +176,33 @@ class MailServers:
         return out
 
     def context(self, cfg: dict, server: str = 'pop3'):
+        if server == 'smtp':
+            return make_smtp_context(cfg, lambda: self._bbs, self.user_db, self.secs['smtp'],
+                                     counter=self._day_counter(), clock=self._clock, rights=self._smtp_rights)
         own_call, own_bbs = self._own()
         if server == 'nntp':
             if self.counts is None:
                 from bbs.mail_server.nntp_session import SessionCounts
                 self.counts = SessionCounts()   # shared by old and new servers: max_conn_call
+            from bbs.mail_server.mail_submit import Submitter
+            # POST (R70, N176): the acceptance of SMTP with the day limits of the SMTP settings, one day counter
+            post = Submitter(lambda: self._bbs, self.user_db, lambda: self.cfg()['smtp'], counter=self._day_counter(),
+                             rights=self._smtp_rights, src='NNTP')
             return make_nntp_context(cfg, self._bbs_db(), self.user_db, self.secs['nntp'], own_call, own_bbs,
-                                     counts=self.counts, attachments=self._attachments, clock=self._clock)
+                                     counts=self.counts, attachments=self._attachments, clock=self._clock,
+                                     submitter=post)
         if self.locks is None:
             from bbs.mail_server.pop3_session import MaildropLocks
             self.locks = MaildropLocks()    # shared by old and new servers: one session per call
         return make_context(cfg, self._bbs_db(), self.user_db, self.sec, own_call, own_bbs, locks=self.locks,
                             attachments=self._attachments, clock=self._clock)
+
+    def _day_counter(self):
+        """ stored mails per call and day: one for SMTP and NNTP POST, shared by old and new servers """
+        if self.day_counter is None:
+            from bbs.mail_server.mail_submit import DayCounter
+            self.day_counter = DayCounter(clock=self._clock)
+        return self.day_counter
 
     def _server_class(self, server: str):
         if self._server_cls.get(server) is not None:
@@ -179,6 +210,9 @@ class MailServers:
         if server == 'nntp':
             from bbs.mail_server.nntp_server import NntpServer
             return NntpServer
+        if server == 'smtp':
+            from bbs.mail_server.smtp_server import SmtpServer
+            return SmtpServer
         from bbs.mail_server.pop3_server import Pop3Server
         return Pop3Server
 
@@ -361,11 +395,23 @@ class MailServers:
                 mode = oct(os.stat(key).st_mode & 0o777)
             except OSError:
                 mode = ''
-            word = 'STARTTLS' if svc == 'nntp' else 'STLS'
+            word = 'STLS' if svc == 'pop3' else 'STARTTLS'
             out.append(hint('mail_key_mode', svc, f'The TLS key file of {title} is readable by others (not 0600): '
                                                   f'{word} is off', ref='bbs:mail_servers', service=svc, path=key,
                             mode=mode))
+        if svc == 'smtp' and not int(cfg.get('day_bl', 0) or 0) and _hint_known('mail_unlimited'):
+            # SECURITY>BBS-65 SOLL 6: shown once DEV-Security has the text of the hint
+            out.append(hint('mail_unlimited', svc, f'{title} has no day limit for bulletins (day_bl 0)',
+                            ref='bbs:mail_servers', service=svc))
         if sec.rule_mode('login_fail') == 'off':
             out.append(hint('mail_no_rule', svc, f'The rule login_fail is off for {title}', ref='rule:login_fail',
                             service=svc))
         return out
+
+
+def _hint_known(check: str) -> bool:
+    try:
+        from core.security.setup_check import MAIL_HINTS
+    except ImportError:
+        return False
+    return check in MAIL_HINTS

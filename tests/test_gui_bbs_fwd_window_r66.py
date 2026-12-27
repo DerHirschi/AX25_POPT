@@ -21,8 +21,9 @@ from gui.bbs_gui import bbs_fwd_jump as jump
 
 SIZES = ((1280, 720), (1536, 810))
 THEMES = ('default', 'clam', 'alt', 'classic')
-KEYS = ('bbs_fwdw_routes', 'bbs_fwdw_view', 'bbs_fwdw_per_partner', 'bbs_fwdw_conns', 'bbs_fwdw_audit',
-        'bbs_fwdw_no_partner')
+KEYS = ('bbs_fwdw_partner', 'bbs_fwdw_view', 'bbs_fwdw_per_partner', 'bbs_fwdw_conns', 'bbs_fwdw_audit',
+        'bbs_fwdw_no_partner', 'bbs_fwdw_speed', 'bbs_fwdw_runs', 'bbs_fwdw_fail_since', 'bbs_fwdw_last_good',
+        'bbs_fwdw_balance', 'bbs_fwdw_bl_group', 'bbs_fwdw_on', 'bbs_fwdw_off')
 BIG = 10 ** 9      # long counters
 
 
@@ -32,7 +33,10 @@ def partner(port, n=1):
                            'mail_bytes_tx', 'bytes_rx', 'bytes_tx', 'connect_c', 'connect_e')}
     return {'port_id': port, 'byte_c': BIG, 'error_c': BIG, 'timeout': 0, 'done': BIG,
             'next_q': [f'B{n}{i}_MD{n % 9 + 1}BBS' for i in range(20)],
-            'queue': [(f'B{n}{i}_MD{n % 9 + 1}BBS', 'P', 1000, 500) for i in range(20)], 'statistic': st}
+            'queue': [(f'B{n}{i}_MD{n % 9 + 1}BBS', 'P', 1000, 500) for i in range(20)], 'statistic': st,
+            # PRIO 101 c: the longest partner values (tab 'Partner')
+            'info': {'bps': 99999, 'measured': 9, 'runs': 999, 'aborts': 999, 'fail_since': 1.8e9,
+                     'last_good': 1.8e9, 'balance_pn': False, 'bl_group': 'G' * 20}}
 
 
 def state(n_partners=1, ports=(1,)):
@@ -99,10 +103,17 @@ class TestJumps(unittest.TestCase):
         self.assertIsNone(jump.show_in_route_audit(root, 'MD2BBS'))
 
     def test_audit_with_show_area(self):
+        """ PRIO 101 c: the forward network frame first; a window without it (False) -> 'BBS routes' """
         audit = mock.MagicMock()
+        audit.show_area.return_value = False
         root = mock.MagicMock(toplevel_manager=FakeManager(audit=audit))
         jump.show_in_route_audit(root, 'MD2BBS')
-        audit.show_area.assert_called_once_with('bbs_routes', search='MD2BBS')
+        self.assertEqual(audit.show_area.call_args_list, [mock.call('net_fwd', search='MD2BBS'),
+                                                          mock.call('bbs_routes', search='MD2BBS')])
+        audit.show_area.reset_mock()
+        audit.show_area.return_value = True
+        jump.show_in_route_audit(root, 'MD2BBS')
+        audit.show_area.assert_called_once_with('net_fwd', search='MD2BBS')
 
     def test_audit_without_show_area_selects_the_area(self):
         audit = mock.MagicMock(spec=['model'])
@@ -174,7 +185,7 @@ class TestWindow(unittest.TestCase):
         win = self.build()
         self.addCleanup(win.destroy)
         self.assertEqual([win._tabctl.tab(t, 'text') for t in win._tabctl.tabs()],
-                         [get_strTab('fwd_list', 0), get_strTab('bbs_fwdw_routes', 0), get_strTab('statistic', 0)])
+                         [get_strTab('fwd_list', 0), get_strTab('bbs_fwdw_partner', 0), get_strTab('statistic', 0)])
         self.assertEqual([w for w in self.walk(win) if isinstance(w, ttk.Notebook)], [win._tabctl])
 
     def test_nothing_grows_with_the_partners(self):

@@ -3987,10 +3987,15 @@ class AX25Conn:
                 if callable(announce):
                     announce(self, str(self.to_call_str))
             # S1 U4 (CORE>AX25-35): live path and channel state as UI events, no call into the window
+            # NETZ_LAGEBILD 4.1 (D3): the reached call as an onward hop, kind of 3.3, never proven
+            from core.netgraph.live import learn_livepath, onward_kind
+            kind = onward_kind(self._popt_handler, old_call, self.to_call_str, self.port_id)
+            hops = learn_livepath(self._popt_handler, int(self.ch_index), int(self.port_id), str(self.my_call_str),
+                                  [[str(self.to_call_str), kind, False, str(alias or '')]])
             events = getattr(self._popt_handler, 'ui_events', None)
             if events is not None:
                 events.publish('livepath', node=str(self.to_call_str), ch_id=int(self.ch_index),
-                               port_id=int(self.port_id), path=[])
+                               port_id=int(self.port_id), path=[], my_call=str(self.my_call_str), hops=hops)
                 events.publish('channel_changed', what='channel')
             # Maybe it's better to look at the whole string (include last frame)?
             return True

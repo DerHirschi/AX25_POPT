@@ -10,6 +10,9 @@ never a request to the tile server from there). Any thread, internally locked.
 * Size limit with LRU: the file mtime is the last use (touched at most once per TOUCH_S),
   over the limit the oldest tiles go until LOW_WATER of the limit is left.
 * 'no-store' from the server is respected (tile not written).
+* One request per tile at a time (PRIO 101 N177.3): a thread that wants a tile another thread is fetching
+  waits for that answer instead of asking the server again - two map windows, or worker and pre-cache thread
+  of one map, never load the same tile twice.
 Python >= 3.8, no new dependency (requests is already one).
 """
 import email.utils
@@ -81,20 +84,46 @@ class TileDiskCache:
         self._lock = threading.Lock()
         self._index = None                  # img path -> [size incl. meta, last use]; built on first use
         self._total = 0
-        self.stats = dict(hit=0, revalidated=0, fetched=0, stale=0, evicted=0, failed=0)
+        self._flight = {}                   # url -> _Flight of the request running for it
+        self.stats = dict(hit=0, revalidated=0, fetched=0, stale=0, evicted=0, failed=0, joined=0)
 
     # ------------------------------------------------------------------ public
     def get(self, url_template: str, zoom: int, x: int, y: int, user_agent: str):
         """Tile bytes (cache or server), None if neither has it. Any thread."""
         url = url_template.replace('{x}', str(x)).replace('{y}', str(y)).replace('{z}', str(zoom))
-        if not self.limit:
+        img_path = self._path(url_template, zoom, x, y) if self.limit else ''
+        if img_path:
+            data, meta = self._read(img_path)
+            if data is not None and meta.get('expires', 0) > self._clock():
+                self._count('hit')
+                self._touch(img_path, self._clock())
+                return data
+        with self._lock:
+            flight = self._flight.get(url)
+            owner = flight is None
+            if owner:
+                flight = self._flight[url] = _Flight()
+        if not owner:
+            self._count('joined')
+            if flight.done.wait(2 * TIMEOUT_S + 1):
+                return flight.result
+            return self._read(img_path)[0] if img_path else None    # the other request hangs: no second one
+        try:
+            flight.result = self._load(url, img_path, user_agent)
+            return flight.result
+        finally:
+            with self._lock:
+                self._flight.pop(url, None)
+            flight.done.set()
+
+    def _load(self, url, img_path, user_agent):
+        """The one request for url (see get). img_path '' = cache off."""
+        if not img_path:
             return self._fetch(url, {'User-Agent': user_agent})[1]
-        img_path = self._path(url_template, zoom, x, y)
-        data, meta = self._read(img_path)
+        data, meta = self._read(img_path)        # again: an earlier request may have just written it
         now = self._clock()
         if data is not None and meta.get('expires', 0) > now:
             self._count('hit')
-            self._touch(img_path, now)
             return data
         headers = {'User-Agent': user_agent}
         if data is not None:
@@ -270,6 +299,14 @@ class TileDiskCache:
             except OSError as e:
                 log_throttled(logger, logging.DEBUG, ('map_tile_remove', e.__class__.__name__),
                               f"Map: tile cache file not removed ({e.__class__.__name__})")
+
+
+class _Flight:
+    __slots__ = ('done', 'result')
+
+    def __init__(self):
+        self.done = threading.Event()
+        self.result = None
 
 
 _shared = {'cache': None}

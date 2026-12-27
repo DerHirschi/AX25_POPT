@@ -19,6 +19,7 @@ from gui.settings import web_apply
 from gui.settings.cfg_write import cfg_tx
 from gui.settings.port_settings.common import show_state
 from gui.settings.settings_base import SettingsTab
+from gui.settings import remote_fields
 
 # path/list 26 (was 30): reserve on the vps (classic, +10 %, es/pt) for the two R68 fields (max_conn, max_conn_ip)
 ENTRY_WIDTH = {'host': 22, 'path': 26, 'list': 26, 'int': 8}
@@ -130,6 +131,8 @@ class RemoteGuiSettings(SettingsTab):
         return {key: var.get() for key, var in self._vars.items()}
 
     def _browse(self, key):
+        if remote_fields.refuse_picker(self):     # PRIO 98: over the net a path of the core's computer
+            return
         try:
             path = filedialog.askopenfilename(parent=self, filetypes=[('PEM', '*.pem *.crt *.key'), ('*', '*')])
         except tk.TclError:

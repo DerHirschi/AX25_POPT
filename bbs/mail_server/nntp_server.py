@@ -4,7 +4,7 @@ selector thread for accept, limits, reading, writing and the TLS handshake; the 
 with the NNTP connection and its answers. Tk-free.
 """
 from bbs.mail_server import nntp_session as ns
-from bbs.mail_server.nntp_conn import LINE_MAX, NntpConn
+from bbs.mail_server.nntp_conn import POST_LINE_MAX, NntpConn
 from bbs.mail_server.pop3_conn import READ_AHEAD
 from bbs.mail_server.pop3_server import Pop3Server
 
@@ -17,4 +17,4 @@ class NntpServer(Pop3Server):
     E_BUSY = ns.E_BUSY
     LOGGED_IN = ns.TRANSACTION
     TLS_WORD = 'STARTTLS'
-    INBUF_MAX = LINE_MAX * READ_AHEAD
+    INBUF_MAX = POST_LINE_MAX * READ_AHEAD          # a POST reads article lines of 1000 bytes (R70)

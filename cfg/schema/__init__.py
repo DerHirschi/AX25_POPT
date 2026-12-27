@@ -58,7 +58,10 @@ LOCAL_FIELDS = {
     # port too (SECURITY>KOORDINATION-373, R66): it moves the listener like bind
     'aprs_srv':     frozenset(('on', 'bind', 'port', 'allow', 'public', 'secret')),
     # BBS mail servers: an import never switches one on, opens it or allows plain logins (BBS-126, N51)
-    'bbs_mail_servers': frozenset(('on', 'bind', 'port', 'tls_cert', 'tls_key', 'allow_plain')),
+    # SMTP since R70: its day limits and recipients too (SECURITY>BBS-65 SOLL 6: only at the device), and NNTP
+    # allow_post (an import never opens posting)
+    'bbs_mail_servers': frozenset(('on', 'bind', 'port', 'tls_cert', 'tls_key', 'allow_plain', 'day_pn', 'day_bl',
+                                   'max_rcpt', 'allow_post')),
     # addresses and which of them are fixed (sysop/SETAXIP): only together, else a fixed local address
     # loses its protection against redirection (MULTICAST>CONFIG-8 a)
     'mcast_cfg':    frozenset(('mcast_axip_list', 'mcast_fixed_add')),
@@ -76,6 +79,7 @@ LOCAL_FIELDS = {
 RUNTIME_SECTIONS = frozenset((
     'first_setup', 'bbs_fwd_statistics', 'aprs_node_tab', 'aprs_IGate_tab',
     'gui_channel_vars', 'gui_pacman', 'netplan', 'conn_history',
+    'net_live_edges',   # the live edges of the core: a picture of this station's net (NETZ_LAGEBILD 4.4, Security)
     'cfg_schema',       # file layout version of popt_cfg.popt (cfg/cfg_migrate.py), not a setting
     'cfg_steps_done',   # migration steps that ran on popt_cfg.popt (cfg/cfg_migrate.py, U-5), state
     'cli_rights',       # applied version of the CLI rights migration (cfg/popt_config.py), state

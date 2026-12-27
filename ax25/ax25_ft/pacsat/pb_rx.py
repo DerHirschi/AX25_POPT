@@ -1,6 +1,8 @@
 """
 PACSAT receiver, stage 1 (doc/protokolle/PACSAT_BROADCAST.md 3.1-3.4): passive collecting of file broadcast frames,
-acceptance rules, piece store, checks, quarantine. Sends nothing ([PB-21]); executes and unpacks nothing ([PB-23]).
+acceptance rules, piece store, checks, quarantine. Receiving alone sends nothing ([PB-21]); executes and unpacks
+nothing ([PB-23]). Stage 2 (3.5): with pb_req_enabled and the port in pb_req_ports the request planner (pb_req) asks
+the server for holes; it is driven from here (pieces, foreign requests, housekeeping).
 
 Entry from the port (ax25Port._rx_UI_handler, PID 0xBB/0xBD): ui_rx(popt_handler, port_id, frame_conf). Off from the
 factory (ft_cfg.pb_rx_enabled): it returns before anything is created. On, it only queues a copy of the frame; one
@@ -22,7 +24,9 @@ import threading
 import time
 
 from ax25.ax25_ft.pacsat import pb_frame, pfh as pfh_mod
+from ax25.ax25_ft.pacsat.pb_req import REQ_DEFAULTS, RequestPlanner
 from ax25.ax25_ft.pacsat.pb_store import MAX_INTERVALS, PartStore, key_name
+from ax25.ax25_ft.pacsat.pb_tx import TX_DEFAULTS
 from cfg.constant import CFG_data_path
 from cfg.ft_cfg import base_call
 from cfg.log_helpers import log_throttled
@@ -32,6 +36,9 @@ ROOT = os.path.join(CFG_data_path, 'ft_pacsat')
 
 MIB = 1024 * 1024
 MAX_SCAN = 5000                     # entries looked at when the quarantine is summed up from the disk
+SNAP_MAX = 200                      # rows of each list in snapshot() (stage 4 display)
+DIR_MAX_SERVERS = 32                # heard directories kept in memory (display only, never on disk, [PB-17])
+DIR_MAX_FILES = 64                  # files per heard directory
 PFH_BAD_MAX = 3                     # invalid headers of one key before it is dropped
 MIN_FREE_RATIO = 0.05               # less free disk: refuse (spec 3.2 rule 7)
 CLEAN_EVERY_S = 60
@@ -60,28 +67,32 @@ RX_DEFAULTS = dict(
     rx_unknown_max_per_call=8,          # provisional keys at most per source call
     pfh_max=pfh_mod.PFH_MAX, pb_max_intervals=MAX_INTERVALS,
 )
-# stages 2 and 3 (not used yet; listed so the section is complete, spec section 11)
-PLANNED_DEFAULTS = dict(
-    pb_req_enabled=False, pb_req_ports=[], pb_req_idle_s=120, pb_req_delay_min=10, pb_req_delay_max=60,
-    pb_req_min_gap_s=300, pb_req_max_per_hour=6, pb_req_min_hole=32, pb_req_server_seen_min=10, pb_req_dest={},
-    pb_tx_enabled=False, pb_tx_ports=[], pb_tx_max_size=2 * MIB, pb_tx_pfh_every=32, pb_quiet_s=5,
-    pb_tx_airtime_pct=20, pb_tx_hole_gap_s=60, pb_tx_req_per_call_h=12, pb_tx_path='',
-)
+RX_DEFAULTS.update(REQ_DEFAULTS)    # stage 2 (3.5), off
+# stage 3, the server (pb_tx): its keys complete the section (spec section 11)
+PLANNED_DEFAULTS = {key: value for key, value in TX_DEFAULTS.items() if key not in RX_DEFAULTS}
+REQ_CFG_KEYS = ('pb_req_enabled', 'pb_req_ports', 'pb_req_max_per_hour', 'pb_req_min_gap_s', 'pb_quiet_s')
 
 
 def config_defaults() -> dict:
     """ the effective configuration from the shipped ft_cfg, plus the planned stage 2/3 keys """
     from cfg.ft_cfg import getNew_ft_cfg
-    return dict(PLANNED_DEFAULTS, **effective_cfg(getNew_ft_cfg()))
+    from ax25.ax25_ft.pacsat import pb_tx
+    out = dict(PLANNED_DEFAULTS)
+    out.update(pb_tx.effective_cfg(getNew_ft_cfg()))
+    out.update(effective_cfg(getNew_ft_cfg()))
+    return out
 
 
 def effective_cfg(ft_cfg: dict) -> dict:
     """ ft_cfg (normalized, pb_* keys in KiB/MiB) -> the receiver's dict (RX_DEFAULTS names, bytes) """
-    out = {key: (list(value) if isinstance(value, list) else value) for key, value in RX_DEFAULTS.items()}
+    out = {key: (type(value)(value) if isinstance(value, (list, dict)) else value)
+           for key, value in RX_DEFAULTS.items()}
     for key in ('pb_rx_enabled', 'pb_monitor', 'pb_rx_ports', 'pb_rx_allow_calls', 'pb_rx_deny_calls',
-                'pb_rx_deny_types', 'pb_rx_max_active', 'pb_part_keep_days'):
+                'pb_rx_deny_types', 'pb_rx_max_active', 'pb_part_keep_days') + REQ_CFG_KEYS:
         if key in ft_cfg:
             out[key] = ft_cfg[key]
+    if 'pb_req_dest' in ft_cfg:
+        out['pb_req_dest'] = dict(item.split('=', 1) for item in ft_cfg['pb_req_dest'] or () if '=' in item)
     if 'pb_rx_max_size_kb' in ft_cfg:
         out['pb_rx_max_size'] = int(ft_cfg['pb_rx_max_size_kb']) * 1024
     if 'pb_store_budget_mb' in ft_cfg:
@@ -91,7 +102,9 @@ def effective_cfg(ft_cfg: dict) -> dict:
 
 class PacsatReceiver:
     def __init__(self, root: str = ROOT, cfg_fn=None, now_fn=time.time, history_fn=None, free_fn=None,
-                 own_calls_fn=None):
+                 own_calls_fn=None, link=None):
+        """ link: None (sends nothing, stage 1) or an object with send(dest, pid, info, port, digis),
+            quiet(port), connected(port), paclen_of(port) and rng for the request planner (stage 2) """
         self.root = root
         self._own_calls_fn = own_calls_fn
         self.store = PartStore(root)
@@ -106,6 +119,11 @@ class PacsatReceiver:
         self._next_clean = 0.0
         self._next_flush = 0.0
         self._index = None              # sha256 hex -> {path, size, time}
+        self.heard_dir = {}             # (port, source) -> {file_id: (name, size, time)}, display only (stage 4)
+        self.planner = None
+        if link is not None:
+            self.planner = RequestPlanner(link.send, link.quiet, link.connected, link.paclen_of, link.rng,
+                                          self.count)
 
     # ================================================================ helpers
     def cfg(self) -> dict:
@@ -222,11 +240,21 @@ class PacsatReceiver:
             if ctl_flag != 'UI':
                 self.count('not_ui')                # [PB-2]
                 return
+            if pid not in pb_frame.PIDS:
+                self.count('not_pacsat')
+                return
+            if self.planner is not None:
+                self.planner.heard(port_id, from_call_str, now)
             if pid == pb_frame.PID_DIR:
-                self.count('dir')                   # [PB-17]: shown, counted, never stored
+                self.count('dir')                   # [PB-17]: shown, counted, never stored or answered
+                self._note_dir(port_id, from_call_str, payload, now)
                 return
             if not pb_frame.is_qst1_str(to_call_str):
-                self.count('request_heard')         # stage 2 listens to these
+                self.count('request_heard')         # stage 2 listens to these (NAK suppression, 3.5.2)
+                if self.planner is not None:
+                    req, _reason = pb_frame.parse_request(payload)
+                    self.planner.on_foreign_request(self.cfg(), list(self.store.entries.values()), port_id,
+                                                    from_call_str, to_call_str, req, self.own_calls(), now)
                 return
             frame, reason = pb_frame.parse_broadcast(payload)
             if frame is None:
@@ -275,6 +303,8 @@ class PacsatReceiver:
             self.count('after_complete')
             return
         entry.meta['last'] = now
+        if self.planner is not None:
+            self.planner.on_piece(key)              # the server rotates again: no request needed now [PB-24]
         data, offset = frame.data, frame.offset
         size = entry.meta.get('file_size')
         if size is not None:
@@ -347,7 +377,8 @@ class PacsatReceiver:
             self.store.drop(entry.key)
             return False
         entry.meta.update(state='active', file_size=header.file_size, body_offset=header.body_offset,
-                          file_type=header.file_type, pfh_head=header.raw[:_CREATE_AT + 4].hex())
+                          file_type=header.file_type, pfh_head=header.raw[:_CREATE_AT + 4].hex(),
+                          name=file_name(header, entry.meta['file_id']))
         entry.dirty = True
         end = entry.intervals.end()
         if end > header.file_size:
@@ -471,6 +502,9 @@ class PacsatReceiver:
         if now >= self._next_clean:
             self._next_clean = now + CLEAN_EVERY_S
             self.cleanup(cfg, now)
+        if self.planner is not None and cfg.get('pb_req_enabled') and cfg.get('pb_rx_enabled'):
+            with self._lock:
+                self.planner.tick(cfg, list(self.store.entries.values()), now)
 
     def cleanup(self, cfg: dict = None, now: float = None):
         """ timeouts, keep days, refused memory, budget (spec 3.3) """
@@ -504,6 +538,113 @@ class PacsatReceiver:
                 self.count('budget_drop')
                 self.store.drop(oldest.key)
 
+
+    # ================================================================ stage 4: display and control
+    def _note_dir(self, port_id, source: str, payload, now: float):
+        """ a heard directory frame (TNN layout, 2.6): name and size for the list of heard servers, in memory only
+            and only while receiving is on """
+        cfg = self.cfg()
+        if not cfg.get('pb_rx_enabled') or str(port_id) not in [str(p) for p in cfg.get('pb_rx_ports') or ()]:
+            return
+        entry, _reason = pb_frame.parse_dir(payload)
+        if entry is None or entry.offset != 0:
+            return
+        header, _reason = pfh_mod.parse_pfh(entry.data + pfh_mod.END_ITEM, int(cfg['pfh_max']),
+                                            pb_frame.OFFSET_LIMIT)
+        if header is None:
+            return
+        where = (str(port_id), str(source or '').upper())
+        if where not in self.heard_dir and len(self.heard_dir) >= DIR_MAX_SERVERS:
+            oldest = min(self.heard_dir, key=lambda k: max((v[2] for v in self.heard_dir[k].values()), default=0))
+            del self.heard_dir[oldest]
+        files = self.heard_dir.setdefault(where, {})
+        if entry.file_id not in files and len(files) >= DIR_MAX_FILES:
+            del files[min(files, key=lambda k: files[k][2])]
+        files[entry.file_id] = (file_name(header, entry.file_id), int(header.file_size - header.body_offset), now)
+
+    def snapshot(self, limit: int = SNAP_MAX) -> dict:
+        """ plain data for the display: keys in work, received files, heard servers, counters """
+        with self._lock:
+            keys, servers = [], {}
+            for entry in list(self.store.entries.values()):
+                meta = entry.meta
+                where = (str(meta.get('port', '')), str(meta.get('source', '')))
+                servers[where] = max(servers.get(where, 0.0), float(meta.get('last', 0) or 0))
+                if meta.get('state') not in ('provisional', 'active') or len(keys) >= limit:
+                    continue
+                size = int(meta.get('file_size') or 0)
+                keys.append(dict(key=entry.key, source=where[1], port=where[0], file_id=int(meta.get('file_id', 0)),
+                                 state=meta.get('state'), name=str(meta.get('name', '')), size=size,
+                                 have=int(entry.intervals.present()),
+                                 holes=len(entry.intervals.missing(0, size)) if size else -1,
+                                 last=float(meta.get('last', 0) or 0)))
+            if self.planner is not None:
+                for where, last in self.planner.server_seen.items():
+                    servers[where] = max(servers.get(where, 0.0), float(last))
+            for where, files in self.heard_dir.items():
+                servers[where] = max([servers.get(where, 0.0)] + [v[2] for v in files.values()])
+            received = []
+            for sha, row in sorted(self.index().items(), key=lambda kv: -int(kv[1].get('time', 0) or 0))[:limit]:
+                path = str(row.get('path', ''))
+                received.append(dict(call=os.path.basename(os.path.dirname(path)), name=os.path.basename(path),
+                                     size=int(row.get('size', 0) or 0), time=float(row.get('time', 0) or 0),
+                                     sha256=str(sha)))
+            heard = []
+            for (port, call), last in sorted(servers.items(), key=lambda kv: -kv[1])[:limit]:
+                files = self.heard_dir.get((port, call), {})
+                heard.append(dict(call=call, port=port, last=last,
+                                  files=[dict(file_id=fid, name=v[0], size=v[1])
+                                         for fid, v in sorted(files.items())][:DIR_MAX_FILES]))
+            return dict(keys=keys, received=received, servers=heard, counters=dict(self.counters))
+
+    def forget(self, key: str) -> bool:
+        """ a key in work (or refused) is dropped: its part file goes; a later frame starts it again """
+        with self._lock:
+            found = key in self.refused or self.store.get(key) is not None
+            self.refused.pop(key, None)
+            if self.store.get(key) is not None:
+                self.store.drop(key)
+            if self.planner is not None:
+                self.planner.plans.pop(key, None)
+            return found
+
+    def delete_received(self, call: str, name: str) -> bool:
+        """ a received file of the index (never a free path): the file, its .pfh.json and the index entry """
+        with self._lock:
+            index = self.index()
+            root = os.path.realpath(self.in_dir)
+            for sha, row in list(index.items()):
+                path = str(row.get('path', ''))
+                if os.path.basename(path) != name or os.path.basename(os.path.dirname(path)) != call:
+                    continue
+                real = os.path.realpath(path)
+                if os.path.dirname(os.path.dirname(real)) != root:
+                    return False                    # not below data/ft_pacsat/in/<call>/: never touched
+                for victim in (real, real + '.pfh.json'):
+                    try:
+                        os.remove(victim)
+                    except FileNotFoundError:
+                        pass                        # already gone: the index entry goes anyway
+                del index[sha]
+                self._save_index()
+                return True
+            return False
+
+    def request_now(self, key: str) -> str:
+        """ plan a hole request for this key at once (no idle wait, no random delay); the gap, the hourly limit and
+            the channel rules stay. '' = planned, else the reason """
+        with self._lock:
+            cfg = self.cfg()
+            entry = self.store.get(key)
+            if self.planner is None:
+                return 'pb_req_no_link'
+            if not cfg.get('pb_req_enabled') or not cfg.get('pb_rx_enabled'):
+                return 'pb_req_off'
+            if entry is None or entry.meta.get('state') not in ('provisional', 'active'):
+                return 'pb_req_no_key'
+            if str(entry.meta.get('port')) not in {str(p) for p in cfg.get('pb_req_ports') or ()}:
+                return 'pb_req_port_off'
+            return self.planner.request_now(dict(REQ_DEFAULTS, **cfg), entry, self._now())
 
     def state(self, source: str, port_id, file_id: int):
         """ 'provisional' | 'refused' | 'active' | 'complete' | None (unknown or forgotten) """
@@ -540,7 +681,8 @@ def _unique(folder: str, name: str) -> str:
 class ContractReceiver:
     """
     The receiver as tests/pacsat_spec_adapter.py (DEV-Testwache) wants it: no GUI, no port, a virtual clock.
-    send, mycall, paclen and rng are for stage 2 (requests); stage 1 never calls send ([PB-21]).
+    send, mycall, paclen and rng are for stage 2 (requests); receiving alone never calls send ([PB-21]).
+    The quiet time of a port is measured from the frames fed (any PID, not of our own call).
     """
 
     def __init__(self, cfg: dict, clock, send, data_dir: str, mycall: str = '', paclen=None, rng=None,
@@ -552,11 +694,27 @@ class ContractReceiver:
         self.paclen = dict(paclen or {})
         self.rng = rng
         self.history = []
+        self._heard = {}                # port -> time of the last foreign frame
+        self._connected = {}            # port -> a connected frame waits
         self.rx = PacsatReceiver(os.path.join(data_dir, 'ft_pacsat'), cfg_fn=lambda: self.cfg, now_fn=clock,
                                  history_fn=history or (lambda *entry: self.history.append(entry)),
-                                 free_fn=disk_low or (lambda: False), own_calls_fn=lambda: [mycall] if mycall else [])
+                                 free_fn=disk_low or (lambda: False), own_calls_fn=lambda: [mycall] if mycall else [],
+                                 link=self)
+
+    # the link of the request planner (stage 2)
+    def quiet(self, port) -> float:
+        heard = self._heard.get(str(port))
+        return float('inf') if heard is None else self.clock() - heard
+
+    def connected(self, port) -> bool:
+        return bool(self._connected.get(str(port)))
+
+    def paclen_of(self, port) -> int:
+        return int(self.paclen.get(str(port)) or self.paclen.get(port) or 0)
 
     def feed(self, src: str, dest: str, pid: int, info: bytes, port='0', ui: bool = True, digis=()):
+        if base_call(src) != base_call(self.mycall):
+            self._heard[str(port)] = self.clock()
         self.rx.on_frame(port, src, dest, pid, 'UI' if ui else 'I', info)
 
     def housekeeping(self):
@@ -569,7 +727,8 @@ class ContractReceiver:
         return dict(self.rx.counters)
 
     def connected_pending(self, port, flag: bool):
-        """ stage 2 (3.5.4): requests wait while a connected frame waits; nothing to do while receiving only """
+        """ stage 2 (3.5.4): requests wait while a connected frame waits on the port """
+        self._connected[str(port)] = bool(flag)
 
 
 def make_receiver(cfg: dict, clock, send, data_dir: str, mycall: str = 'MD1XYZ', paclen=None, rng=None):
@@ -579,6 +738,7 @@ def make_receiver(cfg: dict, clock, send, data_dir: str, mycall: str = 'MD1XYZ',
 # ==================================================================== port entry
 QUEUE_MAX = 1000                    # frames waiting for the worker; more are dropped (counted, logged throttled)
 IDLE_TICK_S = 10                    # housekeeping of the worker without frames
+REQ_TICK_S = 1                      # ... while hole requests are on (the planner's clock, 3.5)
 
 _RX = None
 _RX_LOCK = threading.Lock()
@@ -589,8 +749,49 @@ def receiver() -> PacsatReceiver:
     global _RX
     with _RX_LOCK:
         if _RX is None:
-            _RX = PacsatReceiver()
+            handler = _HANDLER()
+            link = None
+            if handler is not None:
+                from ax25.ax25_ft.pacsat.pb_link import PortLink
+                link = PortLink(handler)
+            _RX = PacsatReceiver(link=link)
         return _RX
+
+
+_SRV = None
+
+
+def server():
+    """ the PACSAT server of this process (stage 3; it sends only with pb_tx_enabled), built in the worker """
+    global _SRV
+    with _RX_LOCK:
+        if _SRV is None:
+            from ax25.ax25_ft.pacsat.pb_link import PortLink, security_report
+            from ax25.ax25_ft.pacsat.pb_tx import PacsatServer
+            from ax25.ax25_ports.telnet.own_calls import own_station_calls
+            handler = _HANDLER()
+            _SRV = PacsatServer(link=PortLink(handler) if handler is not None else None,
+                                own_calls=own_station_calls, report=security_report)
+        return _SRV
+
+
+def _no_handler():
+    return None
+
+
+_HANDLER = _no_handler                 # weak reference to the PoPT handler of the ports (set by ui_rx)
+
+
+def _remember_handler(popt_handler):
+    """ the first handler that hands a frame in is the one the request planner sends through """
+    global _HANDLER
+    if popt_handler is None or _HANDLER() is not None:
+        return
+    import weakref
+    try:
+        _HANDLER = weakref.ref(popt_handler)
+    except TypeError:
+        _HANDLER = _no_handler
 
 
 class RxWorker:
@@ -599,8 +800,9 @@ class RxWorker:
     files, JSON states and received files happen in this one worker thread, never in a port's receive thread.
     """
 
-    def __init__(self, rx_fn=receiver, start: bool = True, maxsize: int = QUEUE_MAX):
+    def __init__(self, rx_fn=receiver, start: bool = True, maxsize: int = QUEUE_MAX, srv_fn=None):
         self._rx_fn = rx_fn
+        self._srv_fn = srv_fn           # the server of stage 3 (rx_worker: pb_tx server), None in tests
         self.queue = queue.Queue(maxsize=maxsize)
         self.dropped = 0
         self._thread = None
@@ -629,15 +831,32 @@ class RxWorker:
             rx = self._rx_fn()
             if item is None:
                 rx.housekeeping()
-                return False
-            rx.on_frame(*item)
+            else:
+                rx.on_frame(*item)
         except Exception as ex:
             log_throttled(logger, logging.ERROR, ('pacsat_rx',), f'PACSAT: receive error: {ex!r}', exc_info=True)
+        if self._srv_fn is not None:
+            try:
+                srv = self._srv_fn()
+                if item is not None:
+                    srv.on_frame(*item)
+                srv.housekeeping()          # also while frames come: bursts must not wait for a silent channel
+            except Exception as ex:
+                log_throttled(logger, logging.ERROR, ('pacsat_tx',), f'PACSAT: server error: {ex!r}', exc_info=True)
         return item is not None
+
+    @staticmethod
+    def _tick_s() -> float:
+        try:
+            from ax25.ax25_ft.ft_rx_guard import load_ft_cfg
+            cfg = load_ft_cfg()
+            return REQ_TICK_S if cfg.get('pb_req_enabled') or cfg.get('pb_tx_enabled') else IDLE_TICK_S
+        except Exception:  # noqa: BLE001 - config not readable: the slow tick (housekeeping only)
+            return IDLE_TICK_S
 
     def _run(self):
         while True:
-            self.process_one()
+            self.process_one(self._tick_s())
 
 
 _WORKER = None
@@ -647,8 +866,25 @@ def rx_worker() -> RxWorker:
     global _WORKER
     with _RX_LOCK:
         if _WORKER is None:
-            _WORKER = RxWorker()
+            _WORKER = RxWorker(srv_fn=server)
         return _WORKER
+
+
+def start_service(popt_handler) -> bool:
+    """ for the core (once at the start and then now and again, e.g. from its tasker): starts the worker when any
+        PACSAT switch is on, so a server also broadcasts on a channel where no PACSAT frame was heard yet.
+        Cheap and idempotent; never raises. True if the worker runs. """
+    try:
+        from ax25.ax25_ft.ft_rx_guard import load_ft_cfg
+        cfg = load_ft_cfg()
+        if not (cfg.get('pb_rx_enabled') or cfg.get('pb_tx_enabled')):
+            return _WORKER is not None
+        _remember_handler(popt_handler)
+        rx_worker()
+        return True
+    except Exception as ex:
+        log_throttled(logger, logging.ERROR, ('pacsat_start',), f'PACSAT: start failed: {ex!r}', exc_info=True)
+        return False
 
 
 def frame_pid(conf: dict) -> int:
@@ -666,8 +902,10 @@ def ui_rx(popt_handler, port_id, conf: dict) -> bool:
         if pid not in pb_frame.PIDS:
             return False
         from ax25.ax25_ft.ft_rx_guard import load_ft_cfg
-        if not load_ft_cfg().get('pb_rx_enabled'):
+        cfg = load_ft_cfg()
+        if not cfg.get('pb_rx_enabled') and not cfg.get('pb_tx_enabled'):
             return False
+        _remember_handler(popt_handler)
         rx_worker().offer((port_id, str(conf.get('from_call_str', '')), str(conf.get('to_call_str', '')), pid,
                            str(conf.get('ctl_flag', '')), bytes(conf.get('payload', b'') or b'')))
     except Exception as ex:

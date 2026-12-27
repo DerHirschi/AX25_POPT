@@ -13,5 +13,13 @@ Citaat bij antwoorden: citaat invoegen aan/uit, oudere citaten weglaten
 aan/uit, hoogstens zoveel regels (bandbreedte in de lucht).
 Opslaan schrijft beide samen. Heeft iemand de instellingen intussen
 elders gewijzigd, dan wordt niets overschreven: open het venster opnieuw.
-In het schrijfvenster wisselt het menu "Handtekening: <naam>" de
-handtekening onder "-- "; er komt nooit een tweede.
+In het schrijfvenster staat de handtekening niet in de tekst: ze wordt
+grijs onder de tekst getoond (onder "-- ", vóór de voettekst van de mail)
+en pas bij het verzenden toegevoegd, nooit dubbel. Een 7PLUS-tekst gaat
+zonder handtekening.
+Het menu "Handtekening: <naam>" kiest ze voor deze mail, "(geen)" laat ze
+weg. Concepten en sjablonen worden zonder handtekening opgeslagen, de
+keuze ervoor blijft bewaard. Een ouder concept met de handtekening in de
+tekst geeft ze af.
+Afzender is een eigen roepnaam, niet die van de box: eerst een met een
+eigen handtekening, anders de laatst gebruikte afzender.

@@ -557,7 +557,8 @@ pop3 = {
   through the facade (`bbs.mailsrv_cfg` query, `bbs.mailsrv_apply` command, admin, local_only); a status
   line "läuft auf 127.0.0.1:10094, 1 Sitzung" from `bbs.mailsrv_state`. No scroll bar, fit test. UserDB
   window: "Mail-Zugang" switch and "Mail-Passwort" (6.9).
-- The tab also has a list "Mail access (POP3 and NNTP)": query `bbs.mailsrv_users` (admin, local_only, slow)
+- The list "Mail access" (R70, user decision N179: a tab of its own, "Mail-Zugang", next to "Mail-Server"; it
+  holds for POP3, NNTP and SMTP, `guiBBS_MailAccess_Settings`; until R70 the lower part of "Mail-Server"): query `bbs.mailsrv_users` (admin, local_only, slow)
   gives `[{call, access, pw}]` of every user with mail access or a mail password (`pw` only true/false, never
   the hash; `MailServers.users`); command `bbs.mailsrv_set_access(call, on)` (admin, local_only, slow) switches
   the access, result `''` or a text key; off ends the running sessions of the call at once (6.16). The password

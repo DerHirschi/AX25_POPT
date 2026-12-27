@@ -1,6 +1,22 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- BBS-Mailserver: SMTP-Server zum Senden von PN und Bulletins aus Mailprogrammen (ab Werk aus, Port nötig;
+  Tagesgrenzen PN/Bulletin; Anhänge werden 7PLUS), NNTP kann posten (allow_post). Neuer Reiter „Mail-Zugang“ in
+  den BBS-Einstellungen; Mail-Zugang und Mail-Passwort gelten für POP3, NNTP und SMTP.
+- Netz-Lagebild: Netzkarte und Lagebild aus MH, Kanälen, NET/ROM und BBS-Forward mit Routensuche zum Ziel; im
+  Routen-Audit und im MH-Reiter, unsichere Kanten gekennzeichnet. Ersetzt die alten Fenster Netplan und
+  Forwardrouten. Systemschema zeigt den Forward-Durchsatz der BBS-Box.
+- Monitor: Doppelklick auf eine PACSAT-Zeile öffnet den FT-Manager auf dem Reiter „PACSAT“.
+- Converse-Fenster: Kanal-Topics als Spalte (Tooltip, ganzer Text auf der Kanalseite); bei geheimen/privaten
+  Kanälen sieht ein Bediener aus der Ferne keinen Text.
+- Fern-GUI: Geheimnisse in Einstellungsseiten aus der Ferne als „***“ mit Knopf „Anzeigen“ (60 s), Dialog für die
+  Zusatzbestätigung beim Speichern; Dateiauswahl auf dem falschen Rechner gesperrt, „Ergebnis unbekannt“ bei
+  ausbleibender Antwort; Schlüsselmaterial nie übers Netz; COM-Port-Liste des Kern-Rechners.
+- GUI: Abfragen an den Kern werden gestaffelt und bei Überlast erneut gesendet (keine „too many open queries“).
+- BBS-Weiterleitungsfenster: Der Reiter „Routen“ heißt jetzt „Partner“. Er zeigt zu jedem Partner auch
+  Geschwindigkeit, Sitzungen/Abbrüche, Ausfall seit, letzte gute Sitzung, PN-Verteilung und BL-Gruppe. Die
+  Routen stehen im Routen-Audit, der Knopf „Routen im Audit zeigen“ springt dorthin.
 - APRS-Baken: auf jedem und mehreren Ports, Port 0 wie jeder andere; ein fehlender Port wird gemeldet statt
   „port ?“. Die erste Bake geht etwa eine Minute nach dem Start, mehrere versetzt; eine Bake ohne Position (0/0)
   wird nie gesendet. Das Bakenfenster zeigt die Position aus dem Locator.
@@ -21,6 +37,8 @@ Neu:
 - BBS: Bulletins mit Dateien (7PLUS) sind ab Werk aus. Neuer Reiter „Dateien (7PLUS)“ in den
   BBS-Einstellungen: Bulletins mit Dateien erlauben, Größe und Teile je Sendung, Sendungen je Absender und Tag,
   empfangene ZIP-Dateien entpacken (ab Werk aus). Dateien als PN gehen wie bisher.
+- BBS: Neue Grenze „PN-Anhänge je Absender und Tag in KB“ im Reiter „Dateien (7PLUS)“ (ab Werk 2048,
+  0 = ohne Grenze). Sie gilt für Mailprogramm und Nachrichten-Center; eigene Station und Sysop sind ausgenommen.
 - Beenden-Abfrage: Beim Schließen von PoPT fragt eine Ja/Nein-Abfrage, ob das Programm wirklich beendet
   werden soll. Ab Werk an; abschaltbar in den Einstellungen. Beim Beenden per Signal oder aus der Ferne wird
   nicht gefragt.
@@ -147,6 +165,37 @@ Neu:
   gültigen Dateikopf liegt nichts auf der Platte und die Zahl unbekannter Dateien ist begrenzt; der Empfang
   läuft in einem eigenen Thread, nicht im Empfangsthread des Ports.
   Ab Werk aus (ft_cfg: pb_rx_enabled, pb_rx_ports, pb_monitor). Spec: doc/protokolle/PACSAT_BROADCAST.md.
+- Dateiübertragung, PACSAT-Rundsendung (Stufe 2, Lücken nachfordern): Fehlen einer gesammelten Datei Stücke und
+  kommt eine Weile nichts Neues, fragt PoPT auf Wunsch beim Sender mit einem einzelnen Anforderungs-Frame nach
+  (PACSAT-kompatibel, an das sendende Rufzeichen, ohne Digi-Pfad). Vorher wartet PoPT eine zufällige Zeit; hört es
+  in der Zeit eine passende Anforderung einer anderen Station oder sendet der Server die Datei ohnehin weiter, fragt
+  es nicht selbst. Grenzen: höchstens 6 Anforderungen je Port und Stunde, 5 Minuten Abstand je Datei, nur nach 5 s
+  Ruhe auf dem Kanal und nie, solange verbundene Frames warten; nie Start oder Stopp einer Rundsendung.
+  Ab Werk aus; Einstellungen > Dateiübertragung > Freigabe: „PACSAT: Lücken nachfordern“ mit eigenen Ports
+  (ft_cfg: pb_req_enabled, pb_req_ports, pb_req_max_per_hour, pb_req_min_gap_s, pb_req_dest, pb_quiet_s).
+- Dateiübertragung, PACSAT-Rundsendung (Stufe 3, eigener Server): PoPT sendet auf Wunsch die Dateien aus
+  data/ft_pacsat/out/ immer wieder als PACSAT-Rundsendung (UI an QST-1, PID 0xBB, mit Dateikopf samt SHA-256),
+  so dass TNN-Nutzer, PACSAT-Programme und andere PoPT sie sammeln können; auf Wunsch mit Verzeichnis-Frames wie
+  TNN. Gesendet wird nur auf den eigenen Ports, nach 5 s Ruhe, in Bursts bis MaxFrame mit Pause dazwischen, höchstens
+  20 % Luftzeit je 10 Minuten (ohne Baudrate am Port gar nicht) und, wenn eingestellt, nur in einem Zeitfenster.
+  Verbundener Verkehr geht immer vor. Lückenanforderungen werden zuerst bedient (je Rufzeichen höchstens 12 je
+  Stunde, mehr meldet das Sicherheitssystem); ein Stopp von einem Hörer wird ignoriert. Nur normale Dateien, keine
+  Links; eine geänderte Datei bekommt eine neue Datei-Nummer. Ab Werk aus; Einstellungen > Dateiübertragung >
+  Freigabe: „PACSAT: Dateien rundsenden“ mit eigenen Ports (ft_cfg: pb_tx_*).
+- Dateiübertragung, PACSAT-Rundsendung (Stufe 4, Kern): Die Fernbedienung (Kern-Schnittstelle) zeigt den Stand
+  (empfangene Dateien, gehörte Server mit ihrem Verzeichnis, eigene Rotation und Luftzeit) und kann einen Schlüssel
+  vergessen, eine empfangene Datei löschen, Lücken sofort nachfordern (Grenzen bleiben) und Dateien in den
+  Ausgangsordner kopieren oder daraus entfernen. Nie aus dem Datenordner, nie ein Link. Dateien löschen oder
+  hinzufügen geht übers Netz nur mit remote_system. Der Kern startet den PACSAT-Dienst selbst, auch auf einem stillen
+  Kanal. Gefälschte Rufzeichen lassen den Speicher nicht mehr wachsen.
+- Dateiübertragung, PACSAT-Rundsendung (Stufe 4, Oberfläche): Neuer Reiter „PACSAT“ im FT-Manager (Werkzeuge ›
+  Dateiübertragung). Links der Empfang: Dateien in Arbeit mit Fortschritt und Lücken („Lücken jetzt anfordern“,
+  „Vergessen“), darunter die fertigen Dateien der Quarantäne („Ordner öffnen“, „Löschen“ mit Rückfrage). Rechts die
+  gehörten Server mit ihrem Verzeichnis und der eigene Server: Ausgangsordner mit Datei-Nummer, Luftzeit je Port,
+  „Datei hinzufügen …“ und „Entfernen“. Die Zähler sind zugeklappt, „Hilfe“ erklärt den Reiter. Ist PACSAT aus,
+  sagt der Reiter, wo man es einschaltet. Passt ohne Scrollen auf 1280×720, in 11 Sprachen.
+- Dateiübertragung, PACSAT: Anforderungen und eigene Rundsendungen gehen jetzt als AX.25-Kommando hinaus, wie bei
+  TNN (vorher als Antwort). Geprüft am Testnetz-Lauf vom 27.12. (Empfang, Nachfordern, eigener Server).
 - AX.25: Setzt die Gegenstation eine bestehende Verbindung mit SABM zurück, schickt PoPT nach dem UA erst nur einen
   Rahmen mit Poll statt des ganzen Fensters (auf 1200 Bd vorher bis zu 13 s am Stück). Nach der ersten Quittung gilt
   wieder das normale Fenster (als DAMA-Slave ohne Poll). Kommen SABM-Bündel (SABM weniger als 30 s auseinander, ein

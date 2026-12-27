@@ -27,11 +27,13 @@ import logging
 from cfg.cfg_mirror import from_wire, to_wire
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
+from core.ui_port.call_book import RESULT_UNKNOWN
 from gui.guiMain import ui_access
 
 NO_CORE = ui_access.NO_CONNECTION       # 'no connection to the core'
 BAD_ANSWER = 'unexpected answer of cfg.get'
 STALE = 'StaleVersion'                  # cfg.set refused: the area changed since it was read
+UNKNOWN = RESULT_UNKNOWN                # PRIO 98 (fern_gui.md 5.2a): no answer - the core may have taken it
 
 
 class CoreCfgArea:
@@ -81,7 +83,8 @@ class CoreCfgArea:
                 text = str(error or NO_CORE)
                 log_throttled(logger, logging.WARNING, ('core_cfg_area_save', self.area),
                               f"GUI: config area {self.area!r} not saved: {text}")
-                if text.startswith(STALE):      # R67 (Testwache): the core's value and version read again first
+                if text.startswith(STALE) or text.startswith(UNKNOWN):
+                    # R67 (Testwache): the core's value and version read again first; PRIO 98: also when unknown
                     self.read(lambda _ok: done(False, text))
                 else:
                     done(False, text)
@@ -99,6 +102,14 @@ def stale_text(tr, error) -> str:
     """ what a dialog says after StaleVersion (its tr; the core's text without one or a tr without the key) """
     try:
         return str(tr('cfg_area_stale')) if callable(tr) else str(error)
+    except (KeyError, IndexError):     # a table of its own (tests, tools) without cfg/string_tab_config
+        return str(error)
+
+
+def unknown_text(tr, area: str, error) -> str:
+    """ what a dialog says after a save whose result is unknown (the core's text without a tr or the key) """
+    try:
+        return str(tr('cfg_result_unknown')).format(area) if callable(tr) else str(error)
     except (KeyError, IndexError):     # a table of its own (tests, tools) without cfg/string_tab_config
         return str(error)
 
@@ -159,10 +170,12 @@ class AreaDialog:
         def done(ok, error):
             self.save_result = (ok, error)
             if not ok:
-                if str(error or '').startswith(STALE) and _alive(self):
+                if str(error or '').startswith((STALE, UNKNOWN)) and _alive(self):
                     # R67 (Testwache): changed elsewhere meanwhile - CoreCfgArea read the core's values and version
-                    # again: into the fields, Save on again, and the user is told (before: every Save stale)
-                    self._area_say(stale_text(self._area_tr, error))
+                    # again: into the fields, Save on again, and the user is told (before: every Save stale).
+                    # PRIO 98: no answer - result unknown, the same: the core's state into the fields
+                    self._area_say(stale_text(self._area_tr, error) if str(error).startswith(STALE)
+                                   else unknown_text(self._area_tr, self.area.area, error))
                     self._area_read(self.area.ready)
                 return
             if callable(after):

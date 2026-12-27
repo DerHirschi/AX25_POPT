@@ -21,3 +21,6 @@ Sysop: impostazioni BBS, scheda "File (7PLUS)". "Consenti bollettini con
 file" è spento di fabbrica; con esso la dimensione (KB) e le parti per invio
 e gli invii per mittente e giorno. "Estrai i file ZIP" (spento di fabbrica)
 estrae i file ZIP ricevuti in una cartella propria, con limiti.
+"File PN per mittente e giorno in KB" (di fabbrica 2048, 0 = nessun
+limite) conta i file di tutti i PN di un mittente, da programma di posta
+e centro messaggi; la stazione propria e il sysop non contano.

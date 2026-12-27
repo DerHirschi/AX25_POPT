@@ -27,6 +27,7 @@ from gui.settings.port_settings import direwolf_model as dm
 from gui.settings.port_settings import model as port_model
 from gui.gui_classes.guiCL_info import info_icon
 from gui.settings.port_settings.common import show_state, text_colors
+from gui.settings import remote_fields
 
 REFRESH_MS = 1000
 LOG_LINES = 300
@@ -349,6 +350,8 @@ class DirewolfView:
         self._show_hints()
 
     def _browse(self, key, filetypes):
+        if remote_fields.refuse_picker(self._win(), parent=self.prog_frame):   # PRIO 98: the core's computer
+            return
         try:
             path = filedialog.askopenfilename(parent=self.prog_frame, filetypes=filetypes)
         except tk.TclError:

@@ -1,6 +1,8 @@
 """
 NNTP reader state machine without sockets (RFC 3977, RFC 4643 AUTHINFO USER/PASS, RFC 4642 STARTTLS;
-doc/protokolle/bbs_nntp.md 3, 4, 5, 6). Tk-free. Read only (N164): nothing here writes to the BBS.
+doc/protokolle/bbs_nntp.md 3, 4, 5, 6). Tk-free. Read only (N164) unless the switch allow_post is on (R70, N176,
+bbs_nntp.md 10, bbs_smtp.md 7): then POST takes a bulletin through mail_submit, the one acceptance of SMTP -
+this module itself never writes to the BBS.
 
 The byte side is nntp_conn.NntpConn (pop3_conn.Pop3Conn with this module as PROTO); handle() runs in the worker
 thread of the server, one command of a session at a time, in order.
@@ -17,10 +19,11 @@ from datetime import datetime, timezone
 from bbs.mail_server import mail_auth
 from bbs.mail_server import newsfeed as nf
 from bbs.mail_server.maildrop import MaildropOff, dot_stuff
+from bbs.mail_server.mail_submit import RawLimits, Refused, article_heads, parse_message
 from bbs.mail_server.mail_net import is_local, norm_ip
 from bbs.mail_server.mail_tls import tls_context
 from bbs.mail_server.pop3_session import GARBAGE_KIND, MAX_ERRORS, MAX_LOGIN_FAILS, PASS_DELAY, USER_RE, Reply
-from cfg.log_helpers import log_throttled, mask_host
+from cfg.log_helpers import log_throttled, mask_host, safe_text
 from cfg.logger_config import logger
 
 AUTHORIZATION, TRANSACTION, CLOSED = 'auth', 'reader', 'closed'
@@ -28,6 +31,10 @@ RENDER_WINDOW = 60.0
 NUMBER_MAX = 10                     # digits of an article number (MSGID)
 
 GREETING = b'201 PoPT NNTP ready, posting not permitted\r\n'
+GREETING_POST = b'200 PoPT NNTP ready, posting allowed\r\n'
+POST_LINE_MAX = 1000                # bytes incl. CRLF of an article line (RFC 5322 2.1.1); commands keep 512
+E_POST_TLS = '440 posting only with TLS or from this computer'
+E_POST_RIGHT = '440 posting not permitted for this call'
 E_LOGIN = '481 authentication failed'
 E_AUTH_FIRST = '480 authentication required'
 E_ENCRYPT = '483 encryption required'
@@ -121,13 +128,14 @@ class NntpContext:
     """ what the sessions of one NNTP server share: the security binding, the login check, the news feed with
     its group cache, the config (read live), the sessions per call, the TLS context and the open connections """
 
-    def __init__(self, sec, auth, feed, cfg: dict, counts=None, clock=time.time):
+    def __init__(self, sec, auth, feed, cfg: dict, counts=None, clock=time.time, submitter=None):
         self.sec = sec                          # mail_security.MailSecurity('nntp')
         self.auth = auth                        # mail_auth.MailAuth
         self.feed = feed                        # newsfeed.Newsfeed
         self.cfg = cfg
         self.clock = clock
         self.counts = counts if counts is not None else SessionCounts()
+        self.submitter = submitter              # mail_submit.Submitter for POST (R70), None = POST never
         self.ssl, self.tls_reason = tls_context(str(cfg.get('tls_cert', '') or ''), str(cfg.get('tls_key', '') or ''))
         self.conns = set()                      # nntp_conn.NntpConn objects still open
 
@@ -190,6 +198,7 @@ class NntpSession:
         self.current = 0                # current article number (0 = none)
         self._rendered = None           # (number, data): the last rendered article (HEAD then BODY)
         self._budget = []               # [(time, bytes)] rendered in the last RENDER_WINDOW
+        self.post = None                # mail_submit.RawLimits while an article of POST is read
 
     # ------------------------------------------------------------------ rules
     @property
@@ -201,8 +210,24 @@ class NntpSession:
         """ AUTHINFO allowed on this connection (POP3 6.11) """
         return self.tls_active or is_local(self.ip) or bool(self.ctx.cfg.get('allow_plain'))
 
+    @property
+    def post_on(self) -> bool:
+        """ the switch allow_post and an acceptance: POST is offered at all """
+        return bool(self.ctx.cfg.get('allow_post')) and self.ctx.submitter is not None
+
+    @property
+    def post_ok(self) -> bool:
+        """ bbs_nntp.md 10.1: only after the login and only with TLS or from a local address - the text goes on
+            air under the call; allow_plain does not open POST """
+        return self.post_on and self.state == TRANSACTION and (self.tls_active or is_local(self.ip))
+
+    @property
+    def line_max(self) -> int:
+        """ the line limit of the connection: an article line may have 998 bytes, a command 510 """
+        return POST_LINE_MAX if self.post is not None else 512
+
     def greeting(self) -> bytes:
-        return GREETING
+        return GREETING_POST if self.post_on else GREETING
 
     def capabilities(self) -> bytes:
         lines = ['VERSION 2', 'READER', 'OVER MSGID', 'HDR', 'LIST ACTIVE NEWSGROUPS OVERVIEW.FMT HEADERS']
@@ -211,15 +236,22 @@ class NntpSession:
                 lines.append('STARTTLS')
             if self.plain_ok:
                 lines.append('AUTHINFO USER')
+        elif self.post_ok:
+            lines.append('POST')
         lines.append('IMPLEMENTATION PoPT')
         return _block('101 Capability list:', lines)
 
     def long_line(self) -> Reply:
+        if self.post is not None:
+            self.post.bad('long_line')      # the article is refused at its end, nothing answered now
+            return _reply(b'')
         return _reply(E_LONG)
 
     # ------------------------------------------------------------------ entry
     def handle(self, line: bytes) -> Reply:
         try:
+            if self.post is not None:
+                return self._post_line(bytes(line))
             reply = self._handle(bytes(line))
         except Exception as ex:     # noqa: BLE001 - ends only this session (spec 5)
             log_throttled(logger, logging.ERROR, ('nntp_session', type(ex).__name__),
@@ -265,7 +297,7 @@ class NntpSession:
         if cmd == 'MODE':
             if [a.upper() for a in args] != ['READER']:
                 return _reply(E_SYNTAX)
-            return _reply('201 posting not permitted')
+            return _reply('200 posting allowed' if self.post_on else '201 posting not permitted')
         if cmd == 'DATE':
             if args:
                 return _reply(E_SYNTAX)
@@ -280,7 +312,7 @@ class NntpSession:
         if self.state != TRANSACTION:
             return _reply(E_AUTH_FIRST)
         if cmd == 'POST':
-            return _reply(E_NO_POST)
+            return self._post_start(args)
         handler = getattr(self, '_r_' + cmd.lower(), None)
         if handler is None:
             return _reply(E_UNKNOWN)
@@ -301,6 +333,65 @@ class NntpSession:
         """ after the handshake: NOT AUTHENTICATED again from the start (RFC 4642) """
         self.tls_active = True
         self.user = ''
+        self.post = None
+
+    # ------------------------------------------------------------------ POST (R70, bbs_nntp.md 10)
+    @property
+    def _flag(self) -> str:
+        """ LIST ACTIVE status: y while this session may post """
+        return 'y' if self.post_ok else 'n'
+
+    def _post_start(self, args) -> Reply:
+        if args:
+            return _reply(E_SYNTAX)
+        if not self.post_on:
+            return _reply(E_NO_POST)
+        if not (self.tls_active or is_local(self.ip)):
+            return _reply(E_POST_TLS)
+        if not self.ctx.submitter.may(self.call, 'B'):
+            self.ctx.sec.report(self.ip, 'cmd_denied', reason='right', call=self.call)
+            return _reply(E_POST_RIGHT)
+        self.post = RawLimits(int(self.ctx.cfg.get('max_size', 2 * 1024 * 1024)))
+        return _reply('340 send article to be posted, end with <CR-LF>.<CR-LF>')
+
+    def _post_line(self, line: bytes) -> Reply:
+        """ one line of the article (the connection took the line end); '.' alone ends it """
+        if line == b'.':
+            return self._post_end()
+        if b'\r' in line:
+            self.post.bad('bare_cr')
+        self.post.add(line[1:] if line.startswith(b'.') else line)
+        return _reply(b'')
+
+    def _post_end(self) -> Reply:
+        raw, self.post = self.post, None
+        if raw.problem:
+            log_throttled(logger, logging.INFO, ('nntp_post_raw', raw.problem),
+                          f'NNTP: article of {self.call} refused ({raw.problem})')
+            return _reply('441 posting failed: article too big' if raw.problem == 'size'
+                          else '441 posting failed: article not readable')
+        data = raw.data()
+        groups, dist = article_heads(data)
+        grp = self.feed.group(groups[0]) if len(groups) == 1 else None
+        if grp is None:
+            # bbs_nntp.md 10.2: exactly one offered group, no crosspost, no new group
+            self.ctx.sec.report(self.ip, 'cmd_denied', reason='group', call=self.call)
+            return _reply('441 posting failed: exactly one offered newsgroup needed')
+        sub = self.ctx.submitter
+        try:
+            entry = sub.bulletin(self.call, grp.rubric, dist)
+            subject, text = parse_message(data)
+            stored, _failed = sub.store(self.call, [entry], subject, text)
+        except Refused as ref:
+            logger.info(f'NNTP: POST of {self.call} to {grp.name} refused ({ref.status})')
+            if ref.event:
+                self.ctx.sec.report(self.ip, 'cmd_denied', reason=ref.event, call=self.call)
+            return _reply(f'441 posting failed: {safe_text(ref.text, 60)}')
+        self.ctx.sec.audit('post', call=self.call, ip=self.ip, group=grp.name, to=entry.text, size=raw.size,
+                           stored=stored)
+        if not stored:
+            return _reply('441 posting failed: refused by the box')
+        return _reply('240 article received')          # in the group once the box stored it (group cache 60 s)
 
     def _authinfo(self, rest: bytes) -> Reply:
         sub, _sep, value = rest.partition(b' ')
@@ -394,7 +485,7 @@ class NntpSession:
             if pattern is None:
                 return _reply(E_SYNTAX)
             return _reply(_block('215 list of newsgroups follows',
-                                 [f'{g.name} {g.high} {g.low} n' for g in self._groups(pattern)]))
+                                 [f'{g.name} {g.high} {g.low} {self._flag}' for g in self._groups(pattern)]))
         if what == 'NEWSGROUPS':
             pattern = self._wild(args)
             if pattern is None:
@@ -415,7 +506,7 @@ class NntpSession:
         if since is None:
             return _reply(E_SYNTAX)
         return _reply(_block('231 list of new newsgroups follows',
-                             [f'{g.name} {g.high} {g.low} n' for g in self.feed.newgroups(since)]))
+                             [f'{g.name} {g.high} {g.low} {self._flag}' for g in self.feed.newgroups(since)]))
 
     def _select(self, name: str):
         grp = self.feed.group(name)

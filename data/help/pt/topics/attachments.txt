@@ -21,3 +21,6 @@ Sysop: definições da BBS, separador "Ficheiros (7PLUS)". "Permitir boletins
 com ficheiros" vem desligado; com ele o tamanho (KB) e as partes por envio e
 os envios por remetente e dia. "Descompactar ficheiros ZIP" (desligado)
 descompacta os ZIP recebidos numa pasta própria, com limites.
+"Ficheiros PN por remetente e dia em KB" (de fábrica 2048, 0 = sem
+limite) conta os ficheiros de todos os PN de um remetente, por programa
+de correio e centro de mensagens; a estação própria e o sysop não contam.

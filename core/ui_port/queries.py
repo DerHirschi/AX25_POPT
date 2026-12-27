@@ -557,9 +557,15 @@ def _incoming(conn):
 @snapshot('channels', local_only=False, dirty_on=('channel_changed', 'livepath', 'alarm'))
 def _channels(core):
     """ {ch_id: row} of the channels with a connection (row: calls, port, link, digi, cli, bell, rnr, start time
-        (epoch), channel of the linked connection, pipe, the station's name from the UserDB, port name) """
-    return {ch_id: _conn_row(ch_id, conn) for ch_id, conn in sorted(core.get_all_connections().items())
-            if conn is not None}
+        (epoch), channel of the linked connection, pipe, the station's name from the UserDB, port name; path: the live
+        path [{call, kind, proven, since}] of the channel, NETZ_LAGEBILD 4.2 D1) """
+    store = getattr(core, 'net_live', None)
+    out = {}
+    for ch_id, conn in sorted(core.get_all_connections().items()):
+        if conn is not None:
+            out[ch_id] = row = _conn_row(ch_id, conn)
+            row['path'] = store.path(ch_id) if store is not None else []
+    return out
 
 
 @snapshot('ports', local_only=False, dirty_on=('port_block_hit',))

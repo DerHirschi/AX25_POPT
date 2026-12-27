@@ -22,3 +22,6 @@ Sysop: ajustes de la BBS, pestaña "Archivos (7PLUS)". "Permitir boletines con
 archivos" viene apagado; con él el tamaño (KB) y las partes por envío y los
 envíos por remitente y día. "Descomprimir archivos ZIP" (apagado de fábrica)
 descomprime los ZIP recibidos en una carpeta propia, con límites.
+"Archivos PN por remitente y día en KB" (de fábrica 2048, 0 = sin
+límite) cuenta los archivos de todos los PN de un remitente, por programa
+de correo y centro de mensajes; la estación propia y el sysop no cuentan.

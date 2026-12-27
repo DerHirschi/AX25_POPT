@@ -119,6 +119,10 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "ax25.ax25_ft.pacsat.pb_ui_port"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "ax25.ax25_ports.ax25Port_6PACK"
     },
     {
@@ -639,6 +643,10 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "cfg.string_tab_secret"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "cfg.string_tab_security"
     },
     {
@@ -1024,6 +1032,10 @@
     {
       "optionDest": "hiddenimports",
       "value": "core.net_inventory.ui_port"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "core.netgraph.netgraph_ui_port"
     },
     {
       "optionDest": "hiddenimports",

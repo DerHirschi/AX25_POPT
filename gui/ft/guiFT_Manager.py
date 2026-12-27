@@ -6,6 +6,11 @@ Own window (PoPTToplevel), only ttk and the theme helpers. Tabs:
                 the accept bar for an open question, protocol log)
     History     the last transfers with result (ft.history): show file, allow a refused call, clear
     File area   switch state, uploads waiting in the quarantine (delete, open folder)
+    PACSAT      reception, heard servers, the own server (gui/ft/ft_pacsat_tab.py; N182)
+
+open_pacsat(gui_root, entry=None) opens the manager on the PACSAT tab and selects entry (a key, a source or a server
+call): for the double click on a PACSAT line in the monitor (DEV-GUI). show_tab(name, entry=None) does the same for an
+open manager.
 
 Fern-GUI S2 (R58): reads the core only through the facade of the main window (gui/guiMain/ui_access, queries
 ft.rows, ft.asks, ft.history, ft.uploads (slow, in the worker), ft.paths) and sends commands (ft.abort, ft.pause,
@@ -20,6 +25,7 @@ from tkinter import messagebox, ttk
 
 from core.ui_port.plain import thaw
 from gui.ft import ft_view
+from gui.ft.ft_pacsat_tab import PacsatTab
 from gui.ft.ft_tkfont import text_width
 from gui.ft.guiFT_AskBar import AskBar
 from gui.guiMain import ui_access
@@ -117,6 +123,8 @@ class FileTransferManager(PoPTToplevel):
         self._build_active(self._tabs)
         self._build_history(self._tabs)
         self._build_share(self._tabs)
+        self._pacsat = PacsatTab(self._tabs, self)
+        self._page_pacsat = self._pacsat.page
         self._tabs.bind('<<NotebookTabChanged>>', lambda e: self._refresh(force=True))
         self._refresh(force=True)
 
@@ -263,6 +271,8 @@ class FileTransferManager(PoPTToplevel):
                     self._refresh_history()
                 elif current == str(self._page_share):
                     self._refresh_share()
+            if self._tabs.select() == str(self._page_pacsat):
+                self._pacsat.refresh(force=force)
         except tk.TclError:
             pass            # window closing
 
@@ -521,6 +531,19 @@ class FileTransferManager(PoPTToplevel):
             return
         self._call('ft.wait', key=int(key), seconds=min(seconds, WAIT_MAX))
 
+    def show_tab(self, name: str, entry=None):
+        """ name: 'active', 'history', 'share' or 'pacsat'; entry (pacsat only): a key or a call to select """
+        page = {'active': self._page_active, 'history': self._page_hist, 'share': self._page_share,
+                'pacsat': self._page_pacsat}.get(str(name))
+        if page is None:
+            return
+        try:
+            self._tabs.select(page)
+            if page is self._page_pacsat and entry:
+                self._pacsat.focus_entry(entry)
+        except tk.TclError:
+            pass                    # the window was closed meanwhile
+
     def _open_send(self):
         self._root_win.toplevel_manager.open_window('ft_send')
 
@@ -542,3 +565,15 @@ class FileTransferManager(PoPTToplevel):
         except tk.TclError:
             pass
         PoPTToplevel.destroy_win(self)
+
+
+def open_pacsat(gui_root, entry=None):
+    """ the FT manager on its PACSAT tab (opened or lifted), entry selected (a key, a source or a server call);
+        -> the window, None if it did not open. For the double click on a PACSAT line in the monitor (DEV-GUI) """
+    try:
+        win = gui_root.toplevel_manager.open_settings_window('ft_manager')
+    except (AttributeError, tk.TclError):
+        return None
+    if win is not None and hasattr(win, 'show_tab'):
+        win.show_tab('pacsat', entry)
+    return win

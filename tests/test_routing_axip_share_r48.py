@@ -6,6 +6,7 @@ Counter-checks (condition a): node + box of one PoPT instance on one address, tw
 a changing source port, different UDP ports, detection off.
 Addresses: RFC 5737; calls are free inventions.
 """
+import sys
 import time
 import unittest
 import unittest.mock
@@ -19,7 +20,8 @@ from tests import test_routing_sim as rsim
 
 ADDR = ('192.0.2.10', 10093)
 NODE1, NODE2 = 'MD2AAA', 'MD3BBB'
-T0 = time.time()           # the second tick of the engine uses the real clock
+T0 = time.time()           # the second tick of the engine uses the real clock; set again before each test
+#                            (a broad run imports the module long before it runs: a stale T0 falls out of the window)
 
 
 class _Base(unittest.TestCase):
@@ -27,6 +29,11 @@ class _Base(unittest.TestCase):
     cfg = dict(lock=True)          # the lock is off by default (R48); these tests check it switched on
 
     def setUp(self):
+        global T0
+        T0 = time.time()
+        mod = sys.modules.get(type(self).__module__)
+        if mod is not None and getattr(mod, 'T0', None) is not None:
+            mod.T0 = T0                 # a module that imported T0 (from ... import T0) reads the fresh one
         self.eng = rsim.make_engine('MD1NOD', 'NODEA', [(NODE1, rsim.INP), (NODE2, rsim.INP)])
         for peer in self.eng.db.peers:
             peer.auto = self.auto
@@ -36,12 +43,14 @@ class _Base(unittest.TestCase):
     def peer(self, call):
         return self.eng.db.find_peer(call, 0)
 
-    def both_broadcast(self, now=T0, addr2=ADDR, call2=NODE2):
+    def both_broadcast(self, now=None, addr2=ADDR, call2=NODE2):
+        now = T0 if now is None else now
         self.share.broadcast(NODE1, 0, ADDR, now)
         self.share.broadcast(call2, 0, addr2, now + 1)
 
-    def anomalies(self, num, now=T0 + 10, crossing=True):
+    def anomalies(self, num, now=None, crossing=True):
         """num anomalies, the last one a crossing one (L3 frame of the other call) unless crossing is False"""
+        now = T0 + 10 if now is None else now
         for i in range(num):
             kind = 'foreign_l3' if crossing and i == num - 1 else 'l3rtt_timeout'
             self.share.anomaly(NODE1 if i % 2 else NODE2, 0, kind, now + i)

@@ -1,0 +1,19 @@
+{
+ "answer": {
+  "ambiguous": [
+   "MD5DST",
+   "MD6DST"
+  ],
+  "chains": [],
+  "dest": "DST",
+  "dest_kind": "unknown",
+  "dest_resolved": "",
+  "nearest": null,
+  "nrr_hint": {
+   "node": "",
+   "possible": false
+  },
+  "truncated": false
+ },
+ "format": 1
+}

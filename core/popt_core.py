@@ -133,6 +133,7 @@ class PoPTCore(object):
     _start_block = False        # R44: started with --start-blocked without GUI and not released yet
     _start_wall = float('inf')  # time.time() of this start (release requests written before it are refused)
     ui_events = None        # S1: core -> user interface events (core/ui_port); class default for tests (__new__)
+    net_live = None         # PRIO 101 D4: core/netgraph/live.LiveEdges (class default for tests)
     ui_jobs = None          # S1: commands that run off the user interface's thread
     ui_snapshots = None     # S2: snapshot queries, built in the core tasker round (core/ui_port/queries)
     ui_tasker_thread = None  # S2: the thread of the core tasker (job queries run there at once)
@@ -197,6 +198,8 @@ class PoPTCore(object):
         from core import block_notify
         self._block_notify_detach = block_notify.attach(POPT_CFG)     # CORE-105: blocked -> mail sessions end
         ui_areas.load()                 # S2: query/command modules of other areas (core/ui_port/areas.py)
+        from core.netgraph import live as net_live
+        self.net_live = net_live.start_store(self)     # PRIO 101 D4: live edges (NETZ_LAGEBILD 4.3-4.5)
         self._attach_boxmail()          # R62b (DEV-BBS): the box mail hub, before the ports carry QSO data
         # log files older than the retention time (config key log_cfg) – once per start; after a version change
         # they are packed into data/logs/archiv_<ver>.tar.gz first (audit R42 U-4)
@@ -682,6 +685,9 @@ class PoPTCore(object):
             # writing them here would overwrite it (KOORDINATION>CORE-104, GUI>KOORDINATION-334)
             self._mh.save_netplan_data()
         slow.append(('User-DB', USER_DB.save_data))
+        if getattr(self, 'net_live', None) is not None:         # core stand-ins in tests have none
+            from core.netgraph.live import save_store
+            save_store(self)            # into the config area, written with the config save below
         if background:
             PoPTCore._start_autosave(self, slow)
         else:

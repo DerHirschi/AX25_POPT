@@ -1,6 +1,7 @@
 import cli  # noqa: F401  (import order: avoids circular imports)
-"""BBS settings, tab "Mail-Server" (KOORDINATION>BBS-134, GUI-340 items 3-6): the user list is a Treeview with the
-columns call / access / password and a scroll bar, a picked row fills the call field, the technical fields have a
+"""BBS settings, tab "Mail-Server" (KOORDINATION>BBS-134, GUI-340 items 3-6) and, since R70 (N179), tab "Mail-Zugang":
+the user list is a Treeview with the columns call / access / password and a scroll bar, a picked row fills the call
+field, the technical fields have a
 tooltip in every language, the warning and the answer line wrap at the width of their frame."""
 import os
 import tkinter as tk
@@ -16,7 +17,10 @@ TIP_FIELDS = ('bind', 'port', 'tls_cert', 'tls_key', 'allow_plain', 'dele_trash'
 # the NNTP section (KOORDINATION>BBS-141): bind and allow_plain share the POP3 texts
 NNTP_TIP_FIELDS = ('bind', 'nntp_port', 'nntp_group_prefix', 'nntp_group_case', 'allow_plain', 'tls_cert', 'tls_key', 'hide_rubrics',
                    'nntp_max_conn', 'nntp_max_conn_ip', 'nntp_max_conn_call', 'nntp_max_over', 'nntp_idle_auth',
-                   'nntp_idle_trans')
+                   'nntp_idle_trans', 'nntp_allow_post')
+# the SMTP section (R70): allow_plain shares the POP3 text
+SMTP_TIP_FIELDS = ('smtp_on', 'smtp_bind', 'smtp_port', 'smtp_tls_cert', 'smtp_tls_key', 'smtp_day_pn', 'smtp_day_bl',
+                   'smtp_max_rcpt', 'smtp_max_size', 'allow_plain')
 
 
 class _TkCase(unittest.TestCase):
@@ -42,10 +46,18 @@ class _TkCase(unittest.TestCase):
         self.addCleanup(page.destroy)
         return page
 
+    def access_page(self, lang=0):
+        from cfg.popt_config import POPT_CFG
+        from gui.bbs_gui.bbs_settings.guiBBS_MailAccess_Settings import BBSMailAccessSettings
+        with mock.patch.object(POPT_CFG, 'get_guiCFG_language', return_value=lang):
+            page = BBSMailAccessSettings(self.root, OWNER)
+        self.addCleanup(page.destroy)
+        return page
+
 
 class TestMailTabUi(_TkCase):
     def test_user_list_has_columns(self):
-        page = self.page()
+        page = self.access_page()
         self.assertIsInstance(page._list, ttk.Treeview)
         self.assertEqual(page._list['columns'], ('call', 'access', 'pw'))
         self.assertEqual([str(x) for x in page.tk.splitlist(page._list.cget('show'))], ['headings'])  # no tree col
@@ -60,14 +72,14 @@ class TestMailTabUi(_TkCase):
         self.assertEqual(len(page._list.get_children()), 2)
 
     def test_pick_fills_call(self):
-        page = self.page()
+        page = self.access_page()
         page._users_answer(('ok', ROWS))
         page._list.selection_set(page._list.get_children()[4])
         page._pick_user()
         self.assertEqual(page._call_var.get(), 'MD5ABC')
 
     def test_list_scrolls(self):
-        page = self.page()
+        page = self.access_page()
         bars = [w for w in page._list.master.winfo_children() if isinstance(w, ttk.Scrollbar)]
         self.assertEqual(len(bars), 1)
         self.assertEqual(bars[0].winfo_manager(), 'pack')               # shown, not only made
@@ -82,14 +94,15 @@ class TestMailTabUi(_TkCase):
         for lang in (0, 1):
             page = self.page(lang)
             texts = {tip[0]._text for tip in page._tips if tip[0] is not None}
-            self.assertEqual(len(page._tips), len(TIP_FIELDS) + len(NNTP_TIP_FIELDS))
-            for key in TIP_FIELDS + NNTP_TIP_FIELDS:
+            self.assertEqual(len(page._tips), len(TIP_FIELDS) + len(NNTP_TIP_FIELDS) + len(SMTP_TIP_FIELDS))
+            for key in TIP_FIELDS + NNTP_TIP_FIELDS + SMTP_TIP_FIELDS:
                 self.assertIn(STR_TABLE_BBS['mailsrv_tip_' + key][lang], texts, key)
 
     def test_messages_follow_width(self):
         page = self.page()
         page.pack(fill=tk.BOTH, expand=True)
-        for label in (page._plain_lbl, page._user_msg):
+        hint = [w for w in self.access_page().winfo_children() if isinstance(w, ttk.Label)][0]
+        for label in (page._plain_lbl, hint):
             frame = label.master
             frame.event_generate('<Configure>', width=700, height=100)
             wide = int(str(label.cget('wraplength')))

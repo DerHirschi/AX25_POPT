@@ -149,7 +149,8 @@ def _no_addr(row):
 def redact(pic: dict) -> dict:
     """ the picture for operator (SECURITY>GUI-2-16 SOLL 1): no value of a host ban, and no key the leak rule counts
         as an address (link host/addr, own hostname, remote users' host: stricter than SOLL 1, one rule); addresses
-        in free texts (reason, error) masked (KANN 2) """
+        in free texts (reason, error, channel topic) masked (KANN 2); no topic text of a secret or private channel
+        (KOORDINATION>CORE-143) """
     if not isinstance(pic, dict):
         return pic
     pic = dict(pic)
@@ -159,7 +160,20 @@ def redact(pic: dict) -> dict:
     if isinstance(guard.get('cfg'), dict):
         guard['cfg'] = dict(guard['cfg'], bans=[_redact_ban(b) for b in guard['cfg'].get('bans', [])])
     pic['guard'] = guard
+    snap = pic.get('snapshot')
+    if isinstance(snap, dict) and isinstance(snap.get('channels'), list):
+        pic['snapshot'] = dict(snap, channels=[_topic_seen(c) for c in snap['channels']])
     return _strip_addr_keys(pic)
+
+
+HIDDEN_TOPIC_FLAGS = ('s', 'p')     # secret, private: like a non-member in Converse, no topic text below admin
+
+
+def _topic_seen(channel):
+    """ a channel row for operator: the topic text of a secret or private channel left empty (topic_set stays) """
+    if not isinstance(channel, dict) or not any(f in str(channel.get('flags') or '') for f in HIDDEN_TOPIC_FLAGS):
+        return channel
+    return dict(channel, topic='')
 
 
 def _strip_addr_keys(value):

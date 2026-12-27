@@ -147,6 +147,8 @@ class BBS:
         self._sys_bl_q              = []   # (topic, subject, text, bid) from any thread (queue_system_bulletin)
         # webmail N1: mids stored by submit_user_msg from another thread, given to the forward by main_cron
         self._user_msg_q            = []
+        self._user_7p_q             = []      # PRIO 102 c: 7PLUS parts of a mail program's mail (after its text)
+        self._user_7p_held          = 0       # places taken by a submit_user_7plus still storing (BBS-68 KANN 2)
         # B3 'L' like FBB: highest MID each call has listed with L. In memory only (a persistent table is
         # asked of DEV-DB): after a restart the first L lists everything once, which is harmless.
         self._last_l                = {}
@@ -161,12 +163,16 @@ class BBS:
         self._fwd_stop              = {}
         # GUI-35 system schema: last forward error kept in memory, (text, time.time())
         self._last_fwd_error        = None
+        self._fwd_bytes             = {'bytes_rx': 0, 'bytes_tx': 0}   # SY6: forward bytes since start, all partners
         self._incoming_fwd_bids     = []   # Incoming FWD BIDs
         self._import_last           = {}   # R66: the last mail import that did something (import_state)
         # PRIO 57: passive forward (listens only, off by default; hooked by main_cron)
         self._passive_fwd           = PassiveForward(self)
-        # PRIO 58b: status overview (side frame tab, FWDINFO STATUS), memory only
+        # PRIO 58b: status overview (side frame tab, FWDINFO STATUS), memory only; R70: the speeds and down times
+        # of the partners over a restart (bbs_speed_store, spec 3.18)
         self._status                = BBSStatus()
+        self._speed_store_on        = True
+        self._speed_load()
         # KOORDINATION>BBS-52: forward figures per clock hour, 48 h, memory only (core/statistics/bbs_provider)
         self.fwd_hourly             = HourlyCounters()
         # PRIO 87 route audit: start of this BBS and first sight of each forward entry (fwd_id -> epoch), memory
@@ -447,6 +453,35 @@ class BBS:
             inbox.stop()
         self._step('fwd_check_backlog', self._finish_fwd_check_backlog)
         self._save_bbs_statistic()
+        self._step('speed_store', self._speed_store_flush, True)
+
+    # R70 PRIO 58 rest L2: speeds and down times over a restart (spec 3.18). Only a BBS built by __init__ reads
+    # and writes the file (tests building one without it never touch the data folder)
+    def _speed_load(self):
+        from bbs import bbs_speed_store
+        from cfg.constant import CFG_bbs_data_path
+        taken = self._st().import_speeds(bbs_speed_store.load(CFG_bbs_data_path))
+        self._speed_saved = time.time()
+        if taken:
+            BBS_LOG.info(self._logTag + f'Forward speeds of {taken} partners taken from the last run')
+
+    def _speed_store_flush(self, force: bool = False) -> bool:
+        """ the BBS cron (60 s task) and close(): write the speeds when they changed, at most every SAVE_S """
+        if not self.__dict__.get('_speed_store_on'):
+            return False
+        from bbs import bbs_speed_store
+        from cfg.constant import CFG_bbs_data_path
+        now = time.time()
+        if not force and now - self.__dict__.get('_speed_saved', 0) < bbs_speed_store.SAVE_S:
+            return False
+        data = self._st().export_speeds(only_changed=True)
+        if data is None:
+            return False
+        self._speed_saved = now
+        if bbs_speed_store.save(CFG_bbs_data_path, data):
+            return True
+        self._st().mark_speeds_changed()          # not written: again at the next turn
+        return False
 
     #################################################
     def tasker(self):
@@ -678,6 +713,35 @@ class BBS:
         return net_data.suggest(rows, list(self._fwd_cfg or {}), str(self._pms_cfg.get('user', '') or ''),
                                 reachable=self._net_reachable, nodes=nodes, statistics=stats, hints=hints, now=now)
 
+    def get_fwd_net(self, days: int = 30, partner: str = '', now: float = None) -> dict:
+        """ PRIO 101 (c): the forward network of the 58c data over 'days' for the facade bbs.fwd_net (spec 3.20).
+            Read only: flushes the day in memory first, as the suggestions do. Runs DB queries: off the Tk thread.
+            Without the 58c tables: the partners only, no nodes, edges or origins. """
+        from bbs import bbs_fwd_net
+        now = time.time() if now is None else now
+        db = self._net_db()
+        nodes = edges = origins = ()
+        if db is not None:
+            with self._net_lock:
+                self._net.flush(db, now)
+            since = net_data.utc_day(now - (int(days) - 1) * 86400)
+            nodes = db.bbs_net_nodes() or ()
+            edges = db.bbs_net_edges_since(since) or ()
+            origins = db.bbs_net_origins_since(since) or ()
+        status, hours = self._st(), self._balance_hours()
+        groups = {call: name for name, calls in bl_group.groups(self._fwd_cfg, self._pms_cfg).items()
+                  for call in calls}
+        partners = {}
+        for call, cfg in (self._fwd_cfg or {}).items():
+            speed = status.speed(call)
+            partners[call] = {'bps': speed['bps'], 'runs': speed['runs'], 'aborts': speed['aborts'],
+                              'down': status.is_down(call, hours, now), 'fail_since': status.fail_since(call),
+                              'last_good': status.last_good(call),
+                              'balance_pn': bool((cfg or {}).get('fwd_balance_pn', False)),
+                              'bl_group': groups.get(call, '')}
+        return bbs_fwd_net.build(str(self._pms_cfg.get('user', '') or ''), days, nodes, edges, origins, partners,
+                                 reachable=self._net_reachable, partner=partner)
+
     def get_bl_group_warnings(self, now: float = None) -> list:
         """ PRIO 58d: [(group, member), ...] - members of a confirmed bulletin group that in the last 30 days
             never got a bulletin from another member (58c network data). Runs DB queries: off the Tk thread. """
@@ -764,6 +828,7 @@ class BBS:
             self._step('pn_balance', self._pn_balance_schedule)
             self._step('bl_group_warn', self._bl_group_warn_schedule)
             self._step('sysop_gate', self._sysop_gate_flush)
+            self._step('speed_store', self._speed_store_flush)
 
     # B13 (Lücken-Audit R42): the 58d group warning reached no one. Checked once a day in the worker; a warning
     # is sent to the sysop as a PN, the same one again only after BL_GROUP_REWARN_S (memory only).
@@ -807,8 +872,20 @@ class BBS:
         except Exception as ex:
             BBS_LOG.debug(self._logTag + f'status counts: {ex!r}')
             return
-        self._st().set_counts(new=new, hold=max(0, hold))
+        self._st().set_counts(new=new, hold=max(0, hold), reject_today=self._reject_today())
         self._held_counts_task()
+
+    def _reject_today(self, now: float = None):
+        """ R70 PRIO 58 rest L5: proposals this box refused, R/E, since local midnight ('mail_rx_rej' of all partners in
+            the hourly ring, memory: since the start when that was later); None without the ring """
+        hourly = self.__dict__.get('fwd_hourly')
+        if hourly is None:
+            return None
+        now = time.time() if now is None else now
+        day = time.localtime(now)
+        midnight = time.mktime((day.tm_year, day.tm_mon, day.tm_mday, 0, 0, 0, 0, 0, -1))
+        return sum(n for _h, counts in hourly.hours(midnight) for name, n in counts.items()
+                   if name.startswith('mail_rx_rej:'))
 
     def _held_counts_task(self):
         """ R41: counts of held mails for held_summary() (BBS worker, DB). Before DEV-DB's bbs_hold_counts the
@@ -1656,6 +1733,7 @@ class BBS:
     ###################################
     # One way to send a user mail: box prompt and BBS web (webmail N1, bbs/bbs_submit.py)
     USER_MSG_Q_MAX = 200
+    USER_7P_Q_MAX = 2000                # 7PLUS parts waiting for the forward task (2 s): 255 parts of 7 mails
 
     def check_address(self, typ: str, to: str, at: str = '') -> dict:
         """ Read only: dict(ok, receiver, recipient_bbs, route 'local'|'fwd', text_key, args). to may be
@@ -1670,11 +1748,12 @@ class BBS:
                                     user_db, cfg.get('local_dist', []) or [], cfg.get('local_theme', []) or [])
 
     def submit_user_msg(self, sender: str, typ: str, to: str, at: str, subject, body,
-                        max_bytes=submit.WEB_MAX_BYTES, sync: bool = False, origin: str = '') -> dict:
+                        max_bytes=submit.WEB_MAX_BYTES, sync: bool = False, origin: str = '', src: str = '') -> dict:
         """ Web (any thread): address check, text check, store; the forward follows within 2 s (main_cron).
             sender = the logged-in call; callers must never take it from user input (SECURITY>BBS-10, the BBS
             trusts the caller and checks only the form: full call incl. SSID).
             origin: who sends, for the log only ('' = web; e.g. 'route_audit', KOORDINATION>BBS-113).
+            src: the way of a user's mail for the log ('' = Web, 'SMTP' PRIO 102); a user mail (footer 'user').
             -> dict(ok, mid, bid, fwd_bbs, queued, text_key, args); nothing is stored when ok is False before
             the store. """
         if not submit.is_call(str(sender or '').upper()):
@@ -1699,7 +1778,7 @@ class BBS:
         if res.get('ok'):
             # LOGS>BBS-4 W1: where a mail came from (never subject or text)
             to_txt = safe_text(str(to).upper(), 40)
-            src = safe_text(str(origin), 20) if origin else 'Web'
+            src = safe_text(str(origin or src), 20) if (origin or src) else 'Web'
             BBS_LOG.info(getattr(self, '_logTag', '') +
                          f"{src} mail {res.get('mid')} from {str(sender).upper()} ({typ} to {to_txt})")
         return res
@@ -1741,13 +1820,79 @@ class BBS:
                     args=tuple(args), size=size, no_route=no_route)
 
     def _user_msg_task(self):
-        if not getattr(self, '_user_msg_q', None):
+        if not getattr(self, '_user_msg_q', None) and not getattr(self, '_user_7p_q', None):
             return
         with self._user_msg_lock:
             todo, self._user_msg_q[:] = list(self._user_msg_q), []
+            parts = list(getattr(self, '_user_7p_q', ()))
+            if parts:
+                self._user_7p_q[:] = []
         for mid in todo:
             if self.add_cli_msg_to_fwd_by_id(mid) is None and not self._was_bl_no_route(mid):
                 BBS_LOG.error(self._logTag + f'Web mail {mid}: not given to the forward')
+        # the 7PLUS parts after the text mails, as the message center queues them (attach.queue: the forward of a
+        # mail written here, no CC copy of a part)
+        for mid in parts:
+            if not self.add_local_msg_to_fwd_by_id(mid):
+                BBS_LOG.error(self._logTag + f'7plus part {mid} of a user mail: not given to the forward')
+
+    def submit_user_7plus(self, sender: str, typ: str, to: str, at: str, parts: list, src: str = '') -> dict:
+        """ PRIO 102 c (bbs_smtp.md 5, any thread): the 7PLUS parts [(subject, body)] of a user's mail (bbs_attach
+            plan), one mail each to the same address as its text mail, given to the forward within 2 s after the
+            text (main_cron). The address is checked as for submit_user_msg (a bulletin only into web_bl_dist).
+            No footer and no text check: the parts are coded data. -> dict(ok, mids, text_key) """
+        if not submit.is_call(str(sender or '').upper()):
+            return dict(ok=False, mids=[], text_key='bbs_err_invalid_call')
+        typ = str(typ).upper()
+        addr = self.check_address(typ, to, at)
+        if not addr['ok'] or typ not in ('P', 'B'):
+            return dict(ok=False, mids=[], text_key=addr.get('text_key') or 'bbs_err_store')
+        if typ == 'B':
+            allowed = [str(x).upper() for x in ((self._pms_cfg or {}).get('web_bl_dist') or [])]
+            if str(addr['recipient_bbs'] or '').upper() not in allowed:
+                return dict(ok=False, mids=[], text_key='bbs_err_web_bl_dist')
+        n = len(parts)
+        with self._user_msg_lock:       # the places are taken here (SECURITY>BBS-68 KANN 2), given back after
+            if len(self._user_7p_q) + self._user_7p_held + n > self.USER_7P_Q_MAX:
+                BBS_LOG.error(self._logTag + f'7plus parts of {sender}: queue full, nothing stored')
+                return dict(ok=False, mids=[], text_key='bbs_err_store')
+            self._user_7p_held += n
+        mids = []
+        try:
+            mids = self._store_7plus_parts(sender, typ, addr, parts)
+        finally:
+            with self._user_msg_lock:
+                self._user_7p_held -= n
+                self._user_7p_q.extend(mids)
+        if not mids:
+            return dict(ok=False, mids=[], text_key='bbs_err_store')
+        BBS_LOG.info(getattr(self, '_logTag', '') + f"{safe_text(str(src or 'Web'), 20)} 7plus: {n} parts "
+                                                     f"from {str(sender).upper()} ({typ})")
+        return dict(ok=True, mids=mids, text_key='')
+
+    def _store_7plus_parts(self, sender: str, typ: str, addr: dict, parts: list) -> list:
+        """ all parts or none (SECURITY>BBS-68 KANN 3): a part not stored takes the stored ones back (flag DL,
+            never in the forward), so never half a 7PLUS set goes on the air -> the mids or [] """
+        mids = []
+        for title, body in parts:
+            msg = GET_MSG_STRUC()
+            msg.update(dict(message_type=typ, sender=str(sender).upper(), sender_bbs=str(self._own_bbs_address),
+                            receiver=addr['receiver'], recipient_bbs=addr['recipient_bbs'], subject=title,
+                            msg=bytes(body)))
+            mid = None
+            try:
+                mid = self.new_msg(msg)
+            finally:
+                if not mid:
+                    BBS_LOG.error(self._logTag + f'7plus part of {sender}: not stored ({len(mids)} of '
+                                                 f'{len(parts)}), the stored parts are taken back')
+                    for done in mids:
+                        self.del_sv_by_MID(done)
+                    mids = []
+            if not mid:
+                break
+            mids.append(mid)
+        return mids
 
     def _user_lang(self, call: str) -> str:
         try:
@@ -4716,7 +4861,38 @@ class BBS:
             held=None,
             last_error=last[0] if last else None,
             last_error_ts=last[1] if last else None,
+            # SY6 (GUI>BBS-58): bytes of all forward links since the start, only rising (a deleted partner keeps
+            # its share), the GUI makes the rate of them
+            rx_bytes=int(self.__dict__.get('_fwd_bytes', {}).get('bytes_rx', 0)),
+            tx_bytes=int(self.__dict__.get('_fwd_bytes', {}).get('bytes_tx', 0)),
         )
+
+    def fwd_partner_info(self) -> dict:
+        """ PRIO 101 c (forward window, tab 'Partner'): {call: {bps, measured, runs, aborts, fail_since,
+            last_good, balance_pn, bl_group}} of the configured partners, from memory and config only (no DB),
+            safe from any thread. bps None: not measured; fail_since / last_good: epoch or None """
+        fwd_cfg = dict(getattr(self, '_fwd_cfg', {}) or {})
+        try:
+            groups = bl_group.groups(fwd_cfg, getattr(self, '_pms_cfg', {}) or {})
+        except Exception as ex:     # noqa: BLE001 - the window shows no group then
+            log_throttled(BBS_LOG, logging.WARNING, 'fwd_partner_info_groups', self._logTag +
+                          f'forward window: BL groups not readable ({type(ex).__name__})')
+            groups = {}
+        group_of = {call: name for name, calls in groups.items() for call in calls}
+        status = getattr(self, '_status', None)
+        ret = {}
+        for call, cfg in fwd_cfg.items():
+            if not cfg:
+                continue
+            speed = status.speed(call) if status is not None else {}
+            ret[str(call)] = dict(
+                bps=speed.get('bps'), measured=int(speed.get('measured', 0) or 0),
+                runs=int(speed.get('runs', 0) or 0), aborts=int(speed.get('aborts', 0) or 0),
+                fail_since=status.fail_since(call) if status is not None else None,
+                last_good=status.last_good(call) if status is not None else None,
+                balance_pn=(cfg or {}).get('fwd_balance_pn', False) is True if isinstance(cfg, dict) else False,
+                bl_group=str(group_of.get(call, '')))
+        return ret
 
     def set_error(self, bbs_call: str):
         self.note_fwd_error(bbs_call, 'session error')
@@ -5240,6 +5416,9 @@ class BBS:
     ############################################
     # Statistics
     def set_bbs_statistic(self, bbs_call: str, stat_key: str, val: int):
+        totals = self.__dict__.get('_fwd_bytes')
+        if totals is not None and stat_key in totals and isinstance(val, int) and val > 0:
+            totals[stat_key] += val         # SY6: also for a partner without statistic (the bytes went on air)
         bbs_stat = self._fwd_BBS_q.get(bbs_call, {}).get('bbs_fwd_statistic', {})
         if not bbs_stat:
             logger.error(f'BBS-Statistic not found for: {bbs_call}')
