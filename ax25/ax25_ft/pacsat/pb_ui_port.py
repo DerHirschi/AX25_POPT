@@ -13,14 +13,15 @@ switches and the out folder only and the commands that need them fail with 'pb_n
   pacsat.forget           (admin, entry_id = the key) a key in work or a refused key is dropped
   pacsat.delete_received  (admin) a received file by call and name from the index (never a free path)
   pacsat.request_now      (admin) a hole request for a key now, still under the limits and the channel rules
-  (pacsat.out_add, a copy of a local path into the out folder, waits for its REMOTE_SYSTEM entry in
-   core/ui_port/net_admin.py by DEV-Core: a remote admin must not pick files of the core machine; pb_tx.out_add)
+  pacsat.out_add          (admin, remote only with remote_system) copies a file into data/ft_pacsat/out/ (no link,
+                          nothing from PoPT's data folder, size <= pb_tx_max_size)
   pacsat.out_remove       (admin) deletes a file of the out folder by its name
 """
 from core.ui_port.commands import command
 from core.ui_port.jobs import JobFailed
 from core.ui_port.queries import snapshot
 
+PATH_MAX = 4096
 KEY_MAX = 64
 NAME_MAX = 255
 
@@ -116,6 +117,19 @@ def _request_now(core, entry_id):
     reason = rx.request_now(key)
     if reason:
         raise JobFailed(reason)
+
+
+@command('pacsat.out_add', role='admin', local_only=True, slow=True, key='', result=True, args={'path': str})
+def _out_add(core, path):
+    """ PACSAT: copies a file into the out folder of the own server (never a link, nothing from data/); answers the
+        name it got. A path on the core machine: from the net only with remote_system (net_admin, DEV-Core) """
+    from ax25.ax25_ft.pacsat import pb_tx
+    from ax25.ax25_ft.pacsat.pb_tx import effective_cfg
+    path = _text(path, PATH_MAX, 'path')
+    try:
+        return pb_tx.out_add(path, effective_cfg(_cfg())['pb_tx_max_size'])
+    except (ValueError, OSError) as ex:
+        raise JobFailed(str(ex) if isinstance(ex, ValueError) else 'pb_out_error')
 
 
 @command('pacsat.out_remove', role='admin', local_only=True, slow=True, key='name', args={'name': str})

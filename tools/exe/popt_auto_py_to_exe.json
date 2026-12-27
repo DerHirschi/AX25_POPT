@@ -119,6 +119,10 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "ax25.ax25_ft.pacsat.pb_ui_port"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "ax25.ax25_ports.ax25Port_6PACK"
     },
     {
