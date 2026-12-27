@@ -15,10 +15,14 @@ return; tests need no display. get(key) -> text is the string table getter of th
     help_text(get)                   the text of the help button
     error_text(reason, get)          a failure key of a pacsat.* command in the GUI language
     find_entry(state, entry)         (tree, iid) for open_pacsat(entry=...): a key, a source call or a server call
+    limits_form(ft_cfg)              start texts of the limits area (LIMITS, audit R70 M2)
+    collect_limits(form, ft_cfg, get) -> (new ft_cfg, [(key, error text)]): nothing is written with errors
 """
+import re
 import time
 
 from ax25.ax25_ft.ft_fmt import fmt_size
+from cfg.ft_cfg import PB_MAX_DEST, RANGES, dest_entries, normalize_ft_cfg, tx_path
 
 BAR_CELLS = 10
 STATE_KEYS = {'provisional': 'ft_pb_st_provisional', 'active': 'ft_pb_st_active'}
@@ -26,6 +30,12 @@ ERROR_KEYS = ('pb_not_running', 'pb_no_key', 'pb_no_file', 'pb_req_gap', 'pb_req
               'pb_req_off', 'pb_req_no_key', 'pb_req_port_off', 'pb_out_link', 'pb_out_missing', 'pb_out_data_dir',
               'pb_out_too_large', 'pb_out_not_regular', 'pb_out_name', 'pb_out_error')
 SERVER_FILES_SHOWN = 3
+# the limits area (audit R70 M2): ft_cfg key, kind ('int' with RANGES, 'hours', 'path', 'dest'), unit; label key
+# ft_pbl_<key>. The rest of the PACSAT limits stays in the config file (gui/settings/ft_model.CONFIG_ONLY)
+LIMITS = (('pb_tx_hours', 'hours', ''), ('pb_tx_path', 'path', ''), ('pb_tx_airtime_pct', 'int', '%'),
+          ('pb_tx_max_size_kb', 'int', 'KiB'), ('pb_tx_max_files', 'int', ''), ('pb_quiet_s', 'int', 's'),
+          ('pb_req_max_per_hour', 'int', ''), ('pb_req_min_gap_s', 'int', 's'), ('pb_req_dest', 'dest', ''))
+_HOURS = re.compile(r'^([01]?[0-9]|2[0-3])-([01]?[0-9]|2[0-4])$')     # as cfg/ft_cfg (normalize_ft_cfg)
 # the counters of pb_rx / pb_req / pb_tx with a short name (ft_pbc_<name>, 11 languages); another one shows its key
 COUNTERS = frozenset((
     'bad_request', 'bits', 'block_mode', 'crc_bad', 'crc_swapped', 'not_broadcast', 'overflow', 'short', 'version',
@@ -232,3 +242,54 @@ def find_entry(state: dict, entry) -> tuple:
         if str(s.get('call', '')).upper() == up:
             return 'servers', f"{s.get('port', '')}/{s.get('call', '')}"
     return '', ''
+
+
+# ---------------------------------------------------------------------- limits area (audit R70 M2)
+def limits_form(ft_cfg: dict) -> dict:
+    """ {key: text} of the limits area from the current ft_cfg """
+    cfg = normalize_ft_cfg(ft_cfg or {})
+    out = {}
+    for key, kind, _unit in LIMITS:
+        value = cfg.get(key)
+        out[key] = ', '.join(value) if kind == 'dest' else str(value if value is not None else '')
+    return out
+
+
+def collect_limits(form: dict, ft_cfg: dict, get):
+    """ -> (new ft_cfg, errors [(key, text)]); only the LIMITS keys change, the rest of ft_cfg stays as it is
+    (write under cfg.ft_cfg.FT_CFG_LOCK, read ft_cfg there) """
+    new = dict(normalize_ft_cfg(ft_cfg or {}))
+    errors = []
+    for key, kind, _unit in LIMITS:
+        label = get('ft_pbl_' + key)
+        text = str((form or {}).get(key, '')).strip()
+        if kind == 'int':
+            low, high = RANGES[key]
+            try:
+                number = int(text)
+            except ValueError:
+                errors.append((key, get('ft_err_int').format(label)))
+                continue
+            if not low <= number <= high:
+                errors.append((key, get('ft_err_range').format(label, low, high)))
+                continue
+            new[key] = number
+        elif kind == 'hours':
+            if text and not _HOURS.match(text):
+                errors.append((key, get('ft_pb_err_hours').format(label)))
+                continue
+            new[key] = text
+        elif kind == 'path':
+            path = tx_path(text)
+            if text and not path:
+                errors.append((key, get('ft_pb_err_path').format(label)))
+                continue
+            new[key] = path
+        elif kind == 'dest':
+            items = [part.strip() for part in text.replace(';', ',').split(',') if part.strip()]
+            entries = dest_entries(items)
+            if len(entries) != len(items) or len(items) > PB_MAX_DEST:
+                errors.append((key, get('ft_pb_err_dest').format(label)))
+                continue
+            new[key] = entries
+    return normalize_ft_cfg(new), errors

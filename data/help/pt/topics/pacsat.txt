@@ -1,0 +1,27 @@
+# PoPT help (pacsat, pt) - lines <= 79 chars, see data/help/README.txt
+@short Receber e difundir ficheiros PACSAT
+O PACSAT espalha ficheiros em tramas UI a todos os que escutam (PID 0xBB para
+QST-1, p. ex. de um TNN com servidor PACSAT). Quem perde pedaços pede as falhas
+ao emissor. O PoPT pode receber, pedir falhas e difundir ficheiros próprios.
+Tudo vem desligado de fábrica.
+Os ficheiros recebidos ficam numa quarentena (data/ft_pacsat/in/<indicativo>/).
+O PoPT nunca os abre, executa ou descompacta. Ficheiros a meio sobrevivem a um
+reinício.
+Para ver: menu "Ficheiros e ferramentas" > "Gestor de transferências",
+separador "PACSAT". À esquerda os ficheiros em curso ("Pedir falhas agora",
+"Esquecer") e os terminados ("Abrir pasta", "Apagar"), à direita os servidores
+ouvidos e o servidor próprio com o tempo no ar por porta, em baixo "Contadores"
+e "Limites". Um duplo clique numa linha PACSAT do monitor abre o separador.
+@sysop
+Para ligar: no gestor de transferências "Configurações" > "Transferência de
+ficheiros" > "Área de ficheiros", cada interruptor com as suas portas: receção,
+pedir falhas, difundir.
+Servidor próprio: copiar ficheiros para a pasta de saída (data/ft_pacsat/out/)
+com "Adicionar ficheiro ...". Só conteúdo de radioamador, nada cifrado: tudo
+vai publicamente para o ar. Uma porta sem velocidade em bauds nunca envia. As
+ligações têm prioridade, o PoPT só envia com o canal livre.
+"Limites" no separador: janela de envio (p. ex. 22-06, vazio = sempre), caminho
+digi (no máximo dois, vazio = nenhum), tempo no ar máx. (% por 10 minutos),
+maior ficheiro, ficheiros em rotação; silêncio antes de enviar, pedidos por
+hora (por porta), intervalo por ficheiro, destino dos pedidos
+(SERVIDOR=DESTINO). Os outros limites estão só no ficheiro de configuração.

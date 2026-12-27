@@ -196,6 +196,11 @@ Neu:
   sagt der Reiter, wo man es einschaltet. Passt ohne Scrollen auf 1280×720, in 11 Sprachen.
 - Dateiübertragung, PACSAT: Anforderungen und eigene Rundsendungen gehen jetzt als AX.25-Kommando hinaus, wie bei
   TNN (vorher als Antwort). Geprüft am Testnetz-Lauf vom 27.12. (Empfang, Nachfordern, eigener Server).
+- Dateiübertragung, Reiter PACSAT: Neuer Knopf „Grenzen“ zeigt an Stelle der Tabellen die Grenzen des eigenen
+  Servers (Sendezeit, Digi-Pfad, Luftzeit, größte Datei, Dateien im Umlauf) und des Nachforderns (Ruhezeit,
+  Anforderungen je Stunde, Abstand je Datei, Anforderungsziel). „Grenzen speichern“ prüft die Werte vorher. Fehler
+  beim Hinzufügen oder Entfernen eigener Dateien kommen jetzt als Fenster. Neues Hilfethema PACSAT (HELP PACSAT),
+  in 11 Sprachen.
 - AX.25: Setzt die Gegenstation eine bestehende Verbindung mit SABM zurück, schickt PoPT nach dem UA erst nur einen
   Rahmen mit Poll statt des ganzen Fensters (auf 1200 Bd vorher bis zu 13 s am Stück). Nach der ersten Quittung gilt
   wieder das normale Fenster (als DAMA-Slave ohne Poll). Kommen SABM-Bündel (SABM weniger als 30 s auseinander, ein

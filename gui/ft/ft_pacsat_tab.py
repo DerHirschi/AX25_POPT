@@ -7,9 +7,12 @@ Two columns, so that the tab fits 1280x720 without scrolling the main frame (onl
     right  heard servers (display only: 'heard', never 'trusted'), the own server (out folder, rotation id, air time;
            add a file, remove it, open the folder)
     below  the counters (a small table with its own scroll bar), collapsed until clicked
+    limits of the own server and of the requests (audit R70 M2): collapsed; opened they take the place of the
+           tables (any language fits without a window scroll), closed the tables are back
 
 Only the facade (pb_ui_port.py): snapshot pacsat.state, commands pacsat.request_now / forget / delete_received /
-out_add / out_remove. No core module is imported here. Formats: gui/ft/ft_pacsat_view.py.
+out_add / out_remove. No core module is imported here. Formats: gui/ft/ft_pacsat_view.py. The limits are read
+from the config mirror and written with cfg_tx, like the settings tab (gui/settings/cfg_write.py).
 """
 import time
 import tkinter as tk
@@ -56,8 +59,8 @@ class PacsatTab:
         self._hint = ttk.Label(page, wraplength=2 * WRAP)
         self._hint.grid(row=1, column=0, columnspan=2, sticky='w')
 
-        self._build_rx(page)
-        right = ttk.Frame(page)
+        self._build_rx(page)                            # sets self._rx_box
+        right = self._right = ttk.Frame(page)
         right.grid(row=2, column=1, sticky='nsew', padx=(4, 0))
         right.columnconfigure(0, weight=1)
         right.rowconfigure(0, weight=1)
@@ -67,8 +70,15 @@ class PacsatTab:
 
         foot = ttk.Frame(page)
         foot.grid(row=3, column=0, columnspan=2, sticky='ew', pady=(4, 0))
-        self._cnt_btn = ttk.Button(foot, text=self._get('ft_pb_btn_counters_show'), command=self._toggle_counters)
-        self._cnt_btn.pack(side=tk.LEFT, anchor='n')
+        toggles = ttk.Frame(foot)
+        toggles.pack(side=tk.LEFT, anchor='n')
+        self._cnt_btn = ttk.Button(toggles, text=self._get('ft_pb_btn_counters_show'), command=self._toggle_counters)
+        self._cnt_btn.pack(side=tk.LEFT)
+        self._lim_btn = ttk.Button(toggles, text=self._get('ft_pb_btn_limits_show'), command=self._toggle_limits)
+        self._lim_btn.pack(side=tk.LEFT, padx=(4, 0))       # side by side: the foot stays one button high
+        self._limits_open = False
+        self._lim_vars = {}
+        self._lim_frame = self._build_limits(page)
         # a table with its own scroll bar: any number of counters never pushes the tab out of the window
         self._cnt_frame, self._tree_cnt = self._tree(
             foot, CNT_COLS, ('ft_pb_col_counter', 'ft_pb_sec_rx', 'ft_pb_col_tx'), (220, 90, 90),
@@ -129,6 +139,7 @@ class PacsatTab:
         g = self._get
         box = ttk.LabelFrame(page, text=g('ft_pb_sec_rx'), padding=(6, 4))
         box.grid(row=2, column=0, sticky='nsew', padx=(0, 4))
+        self._rx_box = box
         box.columnconfigure(0, weight=1)
         box.rowconfigure(1, weight=1)
         box.rowconfigure(4, weight=1)
@@ -184,13 +195,12 @@ class PacsatTab:
         btns.pack(fill=tk.X, pady=(3, 0))
         self._btn_add = ttk.Button(btns, text=g('ft_pb_btn_add'), command=self._add)
         self._btn_add.pack(side=tk.LEFT)
-        Tooltip(self._btn_add, g('ft_pb_tip_add'))
+        # where a file is chosen: amateur radio content only (a line of its own did not fit 1120x640 with the air
+        # text of several ports; the help says it too)
+        Tooltip(self._btn_add, g('ft_pb_tip_add') + '\n\n' + g('ft_pb_hint_own'))
         self._btn_remove = self._button(btns, 'ft_pb_btn_remove', self._remove, 'ft_pb_tip_remove', padx=(6, 0))
         ttk.Button(btns, text=g('ft_pb_btn_open'), command=lambda: self._open('out_dir')).pack(side=tk.LEFT,
                                                                                                padx=(6, 0))
-        self._own_msg = ttk.Label(box, wraplength=WRAP)
-        self._own_msg.pack(anchor='w')
-        ttk.Label(box, text=g('ft_pb_hint_own'), wraplength=WRAP).pack(anchor='w')
 
     # ================================================================ refresh
     def refresh(self, force: bool = False):
@@ -239,7 +249,87 @@ class PacsatTab:
         self._btn_delete.configure(state='normal' if self._tree_recv.selection() and running else 'disabled')
         self._btn_remove.configure(state='normal' if self._tree_own.selection() else 'disabled')
 
+    def _build_limits(self, page):
+        """ the limits area in the place of the tables: own server left, requests and channel right; tooltips
+        on the fields with a format; save button and message below """
+        g = self._get
+        frame = ttk.Frame(page)
+        frame.columnconfigure(0, weight=1, uniform='lim')
+        frame.columnconfigure(1, weight=1, uniform='lim')
+        tips = {'pb_tx_hours': 'ft_pb_tip_hours', 'pb_tx_path': 'ft_pb_tip_path', 'pb_req_dest': 'ft_pb_tip_dest'}
+        boxes = []
+        for col, title in enumerate(('ft_pb_lim_srv', 'ft_pb_lim_req')):
+            box = ttk.LabelFrame(frame, text=g(title), padding=(6, 4))
+            box.grid(row=0, column=col, sticky='nsew', padx=(0, 4) if col == 0 else (4, 0))
+            box.columnconfigure(0, weight=1)
+            boxes.append(box)
+        rows = [0, 0]
+        for key, kind, unit in view.LIMITS:
+            col = 0 if key.startswith('pb_tx_') else 1
+            box, row = boxes[col], rows[col]
+            rows[col] += 1
+            var = self._lim_vars[key] = tk.StringVar()
+            label = ttk.Label(box, text=g('ft_pbl_' + key), wraplength=WRAP // 2)
+            label.grid(row=row, column=0, sticky='w', pady=2)
+            entry = ttk.Entry(box, textvariable=var, width=24 if kind in ('path', 'dest') else 8)
+            entry.grid(row=row, column=1, sticky='w', padx=(6, 0), pady=2)
+            ttk.Label(box, text=unit).grid(row=row, column=2, sticky='w', padx=(3, 0))
+            if key in tips:
+                Tooltip(label, g(tips[key]))
+                Tooltip(entry, g(tips[key]))
+        side = ttk.Frame(frame)
+        side.grid(row=1, column=0, columnspan=2, sticky='w', pady=(6, 0))
+        ttk.Button(side, text=g('ft_pb_btn_limits_save'), command=self._save_limits).pack(side=tk.LEFT)
+        self._lim_msg = ttk.Label(side, wraplength=2 * WRAP - 200, justify=tk.LEFT)
+        self._lim_msg.pack(side=tk.LEFT, padx=(8, 0))
+        return frame
+
+    def _ft_cfg(self) -> dict:
+        from gui.settings.cfg_write import mirror_of
+        return dict(mirror_of(self._win).get_ft_cfg() or {})
+
+    def _toggle_limits(self):
+        if self._counters_open:
+            self._toggle_counters()
+        self._limits_open = not self._limits_open
+        if self._limits_open:
+            for key, text in view.limits_form(self._ft_cfg()).items():
+                self._lim_vars[key].set(text)
+            self._lim_msg.configure(text='')
+            self._rx_box.grid_remove()
+            self._right.grid_remove()
+            self._lim_frame.grid(row=2, column=0, columnspan=2, sticky='nsew')
+        else:
+            self._lim_frame.grid_remove()
+            self._rx_box.grid()
+            self._right.grid()
+        self._lim_btn.configure(text=self._get('ft_pb_btn_limits_hide' if self._limits_open
+                                               else 'ft_pb_btn_limits_show'))
+
+    def _save_limits(self):
+        """ only the LIMITS keys onto the current ft_cfg, under FT_CFG_LOCK (the accept bar may write meanwhile) """
+        from cfg.ft_cfg import FT_CFG_LOCK
+        from gui.settings.cfg_write import cfg_tx
+        form = {key: var.get() for key, var in self._lim_vars.items()}
+        with FT_CFG_LOCK:
+            old = self._ft_cfg()
+            new, errors = view.collect_limits(form, old, self._get)
+            if errors:
+                show_state(self._lim_msg, 'down', errors[0][1])
+                return False
+            if new == view.normalize_ft_cfg(old):
+                show_state(self._lim_msg, 'wait', self._get('ft_pb_limits_same'))
+                return False
+            with cfg_tx(self._win) as tx:
+                tx.set_ft_cfg(new)
+        for key, text in view.limits_form(new).items():
+            self._lim_vars[key].set(text)               # as stored (upper case calls, normalized)
+        show_state(self._lim_msg, 'up', self._get('ft_pb_ok_limits'))
+        return True
+
     def _toggle_counters(self):
+        if not self._counters_open and self._limits_open:
+            self._toggle_limits()
         self._counters_open = not self._counters_open
         if self._counters_open:
             from gui.ft.guiFT_Manager import sync_tree_ordered
@@ -252,12 +342,18 @@ class PacsatTab:
 
     # ================================================================ commands (facade)
     def _done(self, label, ok_key: str, what: str):
+        """ label None (own server): success shows in the table, a failure in a dialog (no message line there:
+        the box has no room for it at 1120x640) """
         def done(ok, error=''):
             try:
-                if ok:
+                text = self._get('ft_pb_fail').format(view.error_text(error, self._get))
+                if label is None:
+                    if not ok:
+                        messagebox.showwarning(self._get('ft_pb_sec_own'), text, parent=self._win)
+                elif ok:
                     show_state(label, 'up', self._get(ok_key).format(what))
                 else:
-                    show_state(label, 'down', self._get('ft_pb_fail').format(view.error_text(error, self._get)))
+                    show_state(label, 'down', text)
                 self.refresh(force=True)
             except tk.TclError:
                 pass                    # the window was closed meanwhile
@@ -306,12 +402,12 @@ class PacsatTab:
             return
         if path:
             name = path.replace('\\', '/').rsplit('/', 1)[-1]
-            self._win._call('pacsat.out_add', self._done(self._own_msg, 'ft_pb_ok_add', name), path=path)
+            self._win._call('pacsat.out_add', self._done(None, 'ft_pb_ok_add', name), path=path)
 
     def _remove(self):
         sel = self._tree_own.selection()
         if sel and self._ask('ft_pb_remove_q', sel[0]):
-            self._win._call('pacsat.out_remove', self._done(self._own_msg, 'ft_pb_ok_remove', sel[0]), name=sel[0])
+            self._win._call('pacsat.out_remove', self._done(None, 'ft_pb_ok_remove', sel[0]), name=sel[0])
 
     def _open(self, which: str):
         ft_view.open_folder(str((self._state.get('paths') or {}).get(which, '')))

@@ -1,0 +1,30 @@
+# PoPT help (pacsat, fr) - lines <= 79 chars, see data/help/README.txt
+@short Recevoir et diffuser des fichiers PACSAT
+PACSAT diffuse des fichiers en trames UI à tous ceux qui écoutent (PID 0xBB
+vers QST-1, p. ex. depuis TNN avec un serveur PACSAT). Une station qui a manqué
+des morceaux demande les trous à l'émetteur. PoPT peut recevoir, demander les
+trous et diffuser ses propres fichiers. Tout est désactivé par défaut.
+Les fichiers reçus vont en quarantaine (data/ft_pacsat/in/<indicatif>/). PoPT
+ne les ouvre, ne les lance et ne les décompresse jamais. Les fichiers à moitié
+reçus survivent à un redémarrage.
+Pour voir : menu "Fichiers & outils" > "Gestionnaire de transferts", onglet
+"PACSAT". À gauche les fichiers en cours ("Demander les trous", "Oublier") et
+les fichiers terminés ("Ouvrir le dossier", "Supprimer"), à droite les serveurs
+entendus et le serveur propre avec le temps d'antenne par port, en bas
+"Compteurs" et "Limites". Un double clic sur une ligne PACSAT du moniteur ouvre
+l'onglet.
+@sysop
+Pour l'activer : dans le gestionnaire de transferts "Paramètres" > "Transfert
+de fichiers" > "Zone de fichiers", chaque interrupteur avec ses ports :
+réception, demande des trous, diffusion.
+Serveur propre : copier des fichiers dans le dossier de sortie
+(data/ft_pacsat/out/) avec "Ajouter un fichier ...". Contenu radioamateur
+uniquement, rien de chiffré : tout part en public sur les ondes. Un port sans
+débit en bauds n'émet jamais. Les connexions passent d'abord, PoPT n'émet que
+sur un canal libre.
+"Limites" dans l'onglet : fenêtre d'envoi (p. ex. 22-06, vide = toujours),
+chemin digi (deux au plus, vide = aucun), temps d'antenne max. (% par 10
+minutes), fichier le plus gros, fichiers en rotation ; silence avant envoi,
+demandes par heure (par port), écart par fichier, destination des demandes
+(SERVEUR=DEST). Les autres limites ne sont que dans le fichier de
+configuration.

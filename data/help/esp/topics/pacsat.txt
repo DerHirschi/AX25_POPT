@@ -1,0 +1,29 @@
+# PoPT help (pacsat, esp) - lines <= 79 chars, see data/help/README.txt
+@short Recibir y difundir archivos PACSAT
+PACSAT reparte archivos en tramas UI a todos los que escuchan (PID 0xBB a
+QST-1, p. ej. desde TNN con un servidor PACSAT). Quien pierde trozos pide los
+huecos al emisor. PoPT puede recibir, pedir huecos y difundir archivos propios.
+Todo viene desactivado de fábrica.
+Los archivos recibidos van a una cuarentena (data/ft_pacsat/in/<indicativo>/).
+PoPT nunca los abre, ejecuta ni descomprime. Los archivos a medias sobreviven a
+un reinicio.
+Para verlo: menú "Archivos y herramientas" > "Gestor de transferencias",
+pestaña "PACSAT". A la izquierda los archivos en curso ("Pedir huecos ahora",
+"Olvidar") y los terminados ("Abrir carpeta", "Borrar"), a la derecha los
+servidores oídos y el servidor propio con el tiempo en el aire por puerto,
+abajo "Contadores" y "Límites". Un doble clic en una línea PACSAT del monitor
+abre la pestaña.
+@sysop
+Para activarlo: en el gestor de transferencias "Configuración" > "Transferencia
+de archivos" > "Área de archivos", cada interruptor con sus puertos: recepción,
+pedir huecos, difundir.
+Servidor propio: copiar archivos a la carpeta de salida (data/ft_pacsat/out/)
+con "Añadir archivo ...". Solo contenido de radioaficionado, nada cifrado: todo
+sale al aire en público. Un puerto sin velocidad en baudios nunca transmite.
+Las conexiones van primero, PoPT solo transmite con el canal libre.
+"Límites" en la pestaña: ventana de envío (p. ej. 22-06, vacío = siempre), ruta
+digi (como máximo dos, vacío = ninguna), tiempo en el aire máx. (% cada 10
+minutos), archivo más grande, archivos en rotación; silencio antes de enviar,
+solicitudes por hora (por puerto), intervalo por archivo, destino de
+solicitudes (SERVIDOR=DESTINO). Los demás límites están solo en el archivo de
+configuración.

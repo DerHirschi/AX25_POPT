@@ -1,0 +1,28 @@
+# PoPT help (pacsat, pl) - lines <= 79 chars, see data/help/README.txt
+@short Odbiór i rozgłaszanie plików PACSAT
+PACSAT rozsyła pliki w ramkach UI do wszystkich słuchających (PID 0xBB do
+QST-1, np. z TNN z serwerem PACSAT). Kto przegapi kawałki, żąda luk od nadawcy.
+PoPT potrafi odbierać, żądać luk i sam rozgłaszać pliki. Wszystko jest
+domyślnie wyłączone.
+Odebrane pliki trafiają do kwarantanny (data/ft_pacsat/in/<znak>/). PoPT nigdy
+ich nie otwiera, nie uruchamia ani nie rozpakowuje. Pliki odebrane w połowie
+przetrwają restart.
+Podgląd: menu "Pliki i narzędzia" > "Menedżer transferu plików", karta
+"PACSAT". Po lewej pliki w toku ("Zażądaj luk teraz", "Zapomnij") i gotowe
+("Otwórz folder", "Usuń"), po prawej usłyszane serwery i własny serwer z czasem
+nadawania na port, na dole "Liczniki" i "Limity". Dwuklik na wierszu PACSAT w
+monitorze otwiera kartę.
+@sysop
+Włączanie: w menedżerze transferu "Ustawienia" > "Przesyłanie plików" > "Obszar
+plików", każdy przełącznik ze swoimi portami: odbiór, żądanie luk,
+rozgłaszanie.
+Własny serwer: skopiować pliki przyciskiem "Dodaj plik ..." do folderu
+wyjściowego (data/ft_pacsat/out/). Tylko treści krótkofalarskie, nic
+szyfrowanego: wszystko idzie publicznie w eter. Port bez prędkości w bodach
+nigdy nie nadaje. Połączenia mają pierwszeństwo, PoPT nadaje tylko na wolnym
+kanale.
+"Limity" na karcie: okno nadawania (np. 22-06, puste = zawsze), ścieżka digi
+(najwyżej dwa, puste = brak), czas nadawania maks. (% na 10 minut), największy
+plik, plików w obiegu; cisza przed nadaniem, żądań na godzinę (na port), odstęp
+na plik, cel żądań (SERWER=CEL). Pozostałe limity są tylko w pliku
+konfiguracyjnym.
