@@ -215,7 +215,7 @@ def dcd_gpio_on(form: dict) -> bool:
 
 def dw_pins_of(ext_cfgs) -> set:
     """ the GPIO pins the managed Dire Wolf instances drive as PoPT writes their conf (gen: PTT GPIO, DCD GPIO).
-        A conf of the user's own is read by the core at the start (core_setup.dw_gpio_pins), not here """
+        A conf of the user's own: the core's query ext.dw_gpio_pins (DW_REPORT, dcd_pin_errors dw_report) """
     pins = set()
     for cfg in list(ext_cfgs or ()):
         if not isinstance(cfg, Mapping) or cfg.get('profile', 'direwolf') != 'direwolf':
@@ -242,30 +242,57 @@ def _dcd_why(why: str, get) -> str:
     return f'{text} ({owners})' if owners and word in DCD_WHY else text
 
 
+DW_REPORT = 'ext.dw_gpio_pins'      # the core's query (ef18a11bb): {pins, by, unread} of every Dire Wolf conf
+
+
+def dw_report_hint(report) -> tuple:
+    """ (state, text key, args) of the line under the GPIO values: are Dire Wolf's pins known? report: None while
+        ext.dw_gpio_pins is asked, a text (why it failed: not reachable, remote - local_only, refused), or its answer.
+        Never 'free' when unknown (KOORDINATION): a hint, saving is not blocked (the core checks again at its start
+        and falls back to Dire Wolf's lines) """
+    if report is None:
+        return 'wait', 't2e_dcd_dw_wait', ()
+    if not isinstance(report, Mapping):
+        return 'down', 't2e_dcd_dw_unchecked', (str(report or '-'),)
+    unread = [str(n) for n in (report.get('unread') or ()) if str(n)]
+    if unread:
+        return 'wait', 't2e_dcd_dw_unread', (', '.join(unread),)
+    return 'off', '', ()
+
+
+def _dw_names(report, pin) -> str:
+    by = report.get('by') if isinstance(report, Mapping) else None
+    names = by.get(str(pin)) if isinstance(by, Mapping) else None
+    return ', '.join(str(n) for n in names or ())
+
+
 def dcd_pin_errors(port_id, form: dict, cfg: dict, port_cfgs=None, gpio_cfg=None, rules_cfg=None, ext_cfgs=(),
-                   get=str) -> list:
+                   get=str, dw_report=None) -> list:
     """ P99 B: [(field, text key, args)] when the GPIO DCD input must not take its pin (DEV-Direwolf
-        edge_service.dcd_pin_problems: a bus pin, a pin of the automation GPIO, a PTT/DCD pin of Dire Wolf, the pin
-        of another port). Only when source or pin changed - a stored conflict never blocks saving other values
-        (the core falls back to Dire Wolf's lines and says so). Answers of the real client come frozen: thawed here,
-        edge_service takes plain dicts only. get: translated text of a key (the reasons) """
+        edge_service.dcd_pin_problems: a bus pin, a pin of the automation GPIO, a PTT/DCD pin of Dire Wolf - also
+        from an own direwolf.conf when dw_report (ext.dw_gpio_pins) is there -, the pin of another port). Only when
+        source or pin changed - a stored conflict never blocks saving other values (the core falls back to Dire
+        Wolf's lines and says so). Frozen answers of the real client go in as they are (edge_service, ef18a11bb).
+        get: translated text of a key (the reasons) """
     if not dcd_gpio_on(form):
         return []
     stored_on = _choice_of('dcd_source', cfg.get('parm_dcd_source', default('parm_dcd_source'))) == 'gpio'
     pin_text = str(form.get('dcd_pin', '')).strip()
     if stored_on and pin_text == fmt_number(cfg.get('parm_dcd_gpio_pin', default('parm_dcd_gpio_pin'))):
         return []
-    from core.ui_port.plain import thaw
     from poptGPIO.edge_service import dcd_pin_problems
     pin = _number(pin_text, 'int')
-    others = {k: thaw(v) for k, v in (port_cfgs or {}).items()}
-    why = dcd_pin_problems(port_id, pin if pin is not None else -1, others, thaw(gpio_cfg or {}),
-                           thaw(rules_cfg or {}), dw_pins_of(ext_cfgs))
+    dw_pins = sorted(dw_pins_of(ext_cfgs))
+    if isinstance(dw_report, Mapping):
+        dw_pins += [p for p in (dw_report.get('pins') or ()) if p not in dw_pins]
+    why = dcd_pin_problems(port_id, pin if pin is not None else -1, port_cfgs or {}, gpio_cfg or {},
+                           rules_cfg or {}, dw_pins)
     if not why:
         return []
     if 'pin' in why:
         return [('dcd_pin', 't2e_err_dcd_pin_none', ())]
-    texts = [_dcd_why(w, get) for w in why]
+    names = _dw_names(dw_report, pin)
+    texts = [f'{_dcd_why(w, get)} ({names})' if w == 'dire_wolf' and names else _dcd_why(w, get) for w in why]
     return [('dcd_pin', 't2e_err_dcd_pin', (fmt_number(pin), ', '.join(texts)))]
 
 

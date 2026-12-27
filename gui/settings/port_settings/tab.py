@@ -11,6 +11,7 @@ Public API (used by PortSettingsWin and GuiKissSettings, unchanged from the old 
 New: errors (after set_vars_to_cfg), destroy_win().
 """
 import tkinter as tk
+from collections.abc import Mapping
 from tkinter import ttk, messagebox
 from tkinter.colorchooser import askcolor
 
@@ -706,18 +707,46 @@ class PortSetTab:
         self._proto_widget(box2, 'dcd_active_low', 0, 0, right=12)
         self._proto_widget(box2, 'dcd_debounce', 0, 2, right=8)
         self._proto_widget(box2, 'dcd_hold', 0, 4, right=0)
+        # Dire Wolf's pins, also of an own direwolf.conf (ext.dw_gpio_pins, slow): unknown is a hint, never 'free'
+        self._dw_hint = ttk.Label(box2, wraplength=520, justify='left')
+        self._dw_hint.grid(row=1, column=0, columnspan=6, sticky='w')
+        self._dw_report = None
+        self._ask_dw_report()
         self._dcd_state()
+
+    def _ask_dw_report(self):
+        """ P99 B: the core's ext.dw_gpio_pins once per tab, again after a failure when GPIO is chosen again """
+        self._dw_report = None
+
+        def done(ok, error, answer=None):
+            self._dw_report = answer if ok and isinstance(answer, Mapping) else str(error or core_link.NO_CORE)
+            self._show_dw_hint()
+        job, why = core_link.query_try(self._main_cl, protocol_model.DW_REPORT, done)
+        if not job:
+            self._dw_report = str(why or core_link.NO_CORE)
+        self._show_dw_hint()
+
+    def _show_dw_hint(self):
+        label = getattr(self, '_dw_hint', None)
+        if label is None:
+            return
+        tag, key, args = protocol_model.dw_report_hint(self._dw_report)
+        show_state(label, tag, self._get(key).format(*args) if key else '')
 
     def _dcd_state(self):
         box = getattr(self, '_dcd_box', None)
         if box is None:
             return
         self._sync_protocol()
+        on = protocol_model.dcd_gpio_on(self._protocol_form())
         for widget in (box, self._dcd_box2):
-            if protocol_model.dcd_gpio_on(self._protocol_form()):
+            if on:
                 widget.grid()
             else:
                 widget.grid_remove()
+        was_on, self._dcd_was_on = getattr(self, '_dcd_was_on', on), on
+        if on and not was_on and isinstance(getattr(self, '_dw_report', None), str):
+            self._ask_dw_report()               # failed before: ask again when GPIO is chosen anew
 
     # ------------------------------------------------------------------ EAX.25 / DAMA (R35)
     def _protocol_form(self) -> dict:
@@ -871,7 +900,7 @@ class PortSetTab:
             return protocol_model.dcd_pin_errors(
                 self.port_setting.get('parm_PortNr', -1), self._protocol_form(), self.port_setting,
                 tx.get_port_CFGs(), tx.get_gpio_cfg(), tx.get_automation_rules_cfg(), tx.get_ext_process_cfg(),
-                get=self._get)
+                get=self._get, dw_report=getattr(self, '_dw_report', None))
         except Exception as ex:     # noqa: BLE001 - a config not readable: the core checks again at its start
             logger.warning(f'port settings: GPIO DCD pin not checked: {ex!r}')
             return []

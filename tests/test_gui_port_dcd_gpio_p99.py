@@ -3,7 +3,11 @@
 active low, debounce, hold) on the AX.25 page under "Hold T1 on a foreign carrier"; the GPIO values only with
 'gpio'. Saving checks the pin with edge_service.dcd_pin_problems (bus pin, automation GPIO and its rules, Dire Wolf's
 PTT/DCD pins, another port) when source or pin changed; the answers of the real client come frozen
-(core/ui_port/plain.freeze) and are thawed for it.
+(core/ui_port/plain.freeze) and go in as they are (ef18a11bb).
+Conf pins (KOORDINATION after DIREWOLF>GUI-2-11): the tab asks the core's slow query ext.dw_gpio_pins when it opens;
+its pins (also of an own direwolf.conf) take part in the check, the error names the instance. Not answered yet, not
+reachable (remote: local_only) or an unread conf: a hint under the GPIO values, never a silent 'free'; saving is not
+blocked then.
 Counter checks: a non-KISS port has no such row, an unchanged stored conflict never blocks saving, not Dire Wolf's
 own DCD output (direwolf_model dcd_gpio). Calls MD<n>xxx; no hardware."""
 import cli  # noqa: F401  (import order: avoids circular imports)
@@ -55,11 +59,30 @@ class TestModel(unittest.TestCase):
 class TestPinCheck(unittest.TestCase):
     """ dcd_pin_errors with frozen answers (as from the real client) """
 
-    def errors(self, pin=PIN, stored=None, ports=None, gpio=None, rules=None, ext=()):
+    def errors(self, pin=PIN, stored=None, ports=None, gpio=None, rules=None, ext=(), report=None):
         cfg = dict(_u4.port_cfg('KISSTCP'), **(stored or {}))
         form = dict(pm.form_of(cfg), dcd_source='gpio', dcd_pin=str(pin))
         return pm.dcd_pin_errors(1, form, cfg, freeze(ports or {1: cfg}), freeze(gpio or {}), freeze(rules or {}),
-                                 freeze(list(ext)), get=lambda k: k)
+                                 freeze(list(ext)), get=lambda k: k,
+                                 dw_report=freeze(report) if isinstance(report, dict) else report)
+
+    def test_conf_pins_of_the_core(self):
+        report = {'pins': [PIN, 23], 'by': {str(PIN): ['dw-vhf']}, 'unread': []}   # chip/offset: Pi only
+        self.assertEqual(self.errors(report=report),
+                         [('dcd_pin', 't2e_err_dcd_pin', (str(PIN), 't2e_dcd_why_dw (dw-vhf)'))])
+        self.assertEqual(self.errors(pin=23, report=report)[0][2], ('23', 't2e_dcd_why_dw'))   # no 'by': no name
+        self.assertEqual(self.errors(report=dict(report, pins=[OTHER])), [])
+        for unknown in (None, 'no connection to the core'):                  # unknown: the rest still checked
+            self.assertEqual(self.errors(report=unknown), [])
+            self.assertEqual(self.errors(gpio=gpio_cfg(PIN), report=unknown)[0][2][1][:16], 't2e_dcd_why_gpio')
+
+    def test_hint_never_free_when_unknown(self):
+        self.assertEqual(pm.dw_report_hint(None), ('wait', 't2e_dcd_dw_wait', ()))
+        self.assertEqual(pm.dw_report_hint('ext.dw_gpio_pins: local only'),
+                         ('down', 't2e_dcd_dw_unchecked', ('ext.dw_gpio_pins: local only',)))
+        self.assertEqual(pm.dw_report_hint(freeze({'pins': [], 'by': {}, 'unread': ['dw-uhf']})),
+                         ('wait', 't2e_dcd_dw_unread', ('dw-uhf',)))
+        self.assertEqual(pm.dw_report_hint(freeze({'pins': [PIN], 'by': {}, 'unread': []})), ('off', '', ()))
 
     def test_free_pin(self):
         self.assertEqual(self.errors(), [])
@@ -94,12 +117,57 @@ class TestTab(_u4.TestTab):
         locals()[_n] = None                     # the parent's tests run in their own module
     del _n
 
-    def kiss_tab(self, gpio=None, **extra):
+    def kiss_tab(self, gpio=None, asked=None, **extra):
+        """ asked: a list that gets the done of ext.dw_gpio_pins (the core answers later); None: no core """
         from cfg.popt_config import POPT_CFG
         p = patch.dict(POPT_CFG._config, {'gpio_cfg': gpio or {}, 'automation_rules_cfg': {}})
         p.start()
         self.addCleanup(p.stop)
+        if asked is not None:
+            def query_try(_win, name, done, **_a):
+                self.assertEqual(name, 'ext.dw_gpio_pins')
+                asked.append(done)
+                return 5, ''
+            q = patch('gui.settings.core_link.query_try', query_try)
+            q.start()
+            self.addCleanup(q.stop)
         return self.make_tab(_u4.port_cfg('KISSTCP', **extra))
+
+    def gpio(self, tab, pin):
+        tab._vars['p_dcd_source'].set(tab._get('t2e_dcd_source_gpio'))
+        tab._vars['p_dcd_pin'].set(str(pin))
+        tab._on_protocol()
+
+    def test_conf_pins_asked_at_open_and_checked_on_save(self):
+        asked = []
+        tab = self.kiss_tab(asked=asked)
+        self.assertEqual(len(asked), 1)
+        self.assertEqual(tab._dw_hint.cget('text').split(' ', 1)[1], tab._get('t2e_dcd_dw_wait'))
+        asked[0](True, '', freeze({'pins': [PIN], 'by': {str(PIN): ['dw-vhf']}, 'unread': []}))
+        self.assertEqual(tab._dw_hint.cget('text'), '')                     # known: no line
+        self.gpio(tab, PIN)
+        self.assertFalse(tab.set_vars_to_cfg())                             # an own conf of dw-vhf has the pin
+        self.assertIn('dw-vhf', ' '.join(tab.error_lines()))
+        self.gpio(tab, OTHER)
+        self.assertTrue(tab.set_vars_to_cfg(), tab.error_lines())
+        self.assertEqual(len(asked), 1)                                     # asked once
+
+    def test_counter_check_unknown_is_a_hint_not_a_block(self):
+        asked = []
+        tab = self.kiss_tab(asked=asked)
+        asked[0](False, 'ext.dw_gpio_pins: local only', None)               # remote GUI: not reachable
+        want = tab._get('t2e_dcd_dw_unchecked').format('ext.dw_gpio_pins: local only')
+        self.assertTrue(tab._dw_hint.cget('text').endswith(want), tab._dw_hint.cget('text'))
+        self.gpio(tab, PIN)
+        self.assertEqual(len(asked), 2)                                     # GPIO chosen anew: asked again
+        asked[1](True, '', freeze({'pins': [], 'by': {}, 'unread': ['dw-uhf']}))
+        self.assertIn('dw-uhf', tab._dw_hint.cget('text'))
+        self.assertTrue(tab.set_vars_to_cfg(), tab.error_lines())           # unknown: saved, the hint stays
+        self.assertEqual(self.setting['parm_dcd_gpio_pin'], PIN)
+
+    def test_counter_check_no_core_at_all(self):
+        tab = self.kiss_tab()                                               # the stand-in has no client
+        self.assertIn(tab._get('t2e_dcd_dw_unchecked').split('(')[0].strip(), tab._dw_hint.cget('text'))
 
     def test_row_under_the_t1_hold_gpio_values_only_with_gpio(self):
         tab = self.kiss_tab()
@@ -177,7 +245,8 @@ class TestTexts(unittest.TestCase):
         from cfg.string_tab_tnc2emu import STR_TABLE_TNC2EMU
         keys = [f't2e_{f}' for f, _k in pm.AX25_DCD] + [f't2e_{f}_tip' for f, _k in pm.AX25_DCD]
         keys += [f't2e_dcd_source_{v}' for v in pm.DCD_SOURCES] + list(pm.DCD_WHY.values())
-        keys += ['t2e_dcd_why_port', 't2e_err_dcd_pin', 't2e_err_dcd_pin_none']
+        keys += ['t2e_dcd_why_port', 't2e_err_dcd_pin', 't2e_err_dcd_pin_none', 't2e_dcd_dw_wait',
+                 't2e_dcd_dw_unchecked', 't2e_dcd_dw_unread']
         for key in keys:
             self.assertEqual(len(STR_TABLE_TNC2EMU[key]), 11, key)
             self.assertTrue(all(STR_TABLE_TNC2EMU[key]), key)
