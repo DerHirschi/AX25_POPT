@@ -15,6 +15,8 @@ APRS beacons that are on but cannot go out - no port, interval 0, no symbol, pos
 off, only AXIP ports with no target. R70 L5 (audit R69): the remote GUI open on the network, system access
 (gui.remote_system) on. R71 M4 (audit R70): PACSAT server without a port, on a port without a baud rate or a
 gone port, without files, with an invalid send window; hole requests without a port or without reception.
+R71 (PRIO 93): own APRS bulletins that are on but never go out - bad id or text, interval outside the limits, no
+port or a gone port, user bulletins without a port; active lines while the master switch is off.
 """
 from __future__ import annotations
 
@@ -34,6 +36,7 @@ FIX_BBS = 'bbs_settings'    # BBS settings window (R66 gap list 2)
 FIX_UDS = 'uds'             # User DB sync window, partner list (R66 gap list 5)
 FIX_FILES = 'files'         # settings, page file transfer (R66 gap list 7: PACSAT)
 FIX_APRS = 'aprs'           # APRS assistant (R69 L7: symbol, interval, position, ports of the own beacon)
+FIX_APRS_BLN = 'aprs_bln'   # APRS settings, page 'Bulletins (send)' (R71, PRIO 93: own bulletins)
 FIX_RGUI = 'remote_gui'     # settings, page remote GUI (R70 L5: open on the network, system access)
 APRS_INET_PORT = 'I-NET'    # ax25aprs.aprs_constant.APRS_INET_PORT_ID (APRS-IS): a port of an APRS beacon too
                             # (DEV-APRS, APRS>PLAN-WIZARD-5); copied, this module stays pure
@@ -251,6 +254,49 @@ def _loopback(host) -> bool:
         return False
 
 
+def _bln_label(line) -> str:
+    """ 'BLN3', 'BLN2CLUB' of a sysop line as stored; printable ASCII, at most 9 characters ('?' if none) """
+    raw = (str(line.get('id', '') or '') + str(line.get('group', '') or '')).strip().upper()
+    raw = ''.join(ch for ch in raw if 0x21 <= ord(ch) <= 0x7E)
+    if raw and not raw.startswith('BLN'):
+        raw = 'BLN' + raw
+    return raw[:9] or '?'
+
+
+def _check_aprs_bulletins(aprs_ais: dict, ports: dict) -> list:
+    """ R71 (PRIO 93, N128): own APRS bulletins that are switched on but never go out. The stored lines as the core
+    reads them (cfg.schema.aprs_bln.normalize_line, not strict): a bad id or text drops the line, an interval
+    outside 4.1 gets its factory value, a line without a port or on a port that does not exist sends nothing.
+    Only active lines with the master switch on; with it off, one hint that active lines wait. """
+    if not isinstance(aprs_ais, dict):
+        return []
+    raw = aprs_ais.get('aprs_bln_tx')
+    raw = [ln for ln in raw if isinstance(ln, dict)] if isinstance(raw, (list, tuple)) else []
+    active = [ln for ln in raw if ln.get('active') is True]
+    master = aprs_ais.get('aprs_bln_tx_active') is True
+    if not master:
+        return [Finding(LEVEL_INFO, 'wz_ck_bln_off', (len(active),), FIX_APRS_BLN, 'aprs')] if active else []
+    from cfg.schema.aprs_bln import normalize_line
+    out = []
+    for line in active:
+        label = _bln_label(line)
+        clean = normalize_line(line)
+        if clean is None:
+            out.append(Finding(LEVEL_WARN, 'wz_ck_bln_bad', (label,), FIX_APRS_BLN, 'aprs'))
+            continue
+        if 'interval_min' in line and line.get('interval_min') != clean['interval_min']:
+            out.append(Finding(LEVEL_WARN, 'wz_ck_bln_interval', (label, clean['interval_min']), FIX_APRS_BLN,
+                               'aprs'))
+        if not clean['ports']:
+            out.append(Finding(LEVEL_WARN, 'wz_ck_bln_noport', (label,), FIX_APRS_BLN, 'aprs'))
+        for port_id in clean['ports']:
+            if port_id not in ports:
+                out.append(Finding(LEVEL_WARN, 'wz_ck_bln_port_gone', (label, port_id), FIX_APRS_BLN, 'aprs'))
+    if aprs_ais.get('aprs_bln_user_tx') is True and not aprs_ais.get('aprs_bln_user_ports'):
+        out.append(Finding(LEVEL_WARN, 'wz_ck_bln_user_noport', (), FIX_APRS_BLN, 'aprs'))
+    return out
+
+
 def _hours_ok(spec) -> bool:
     """ cfg.ft_cfg.hours_ok (DEV-FileTransfer, R71): '' or a valid 'HH-HH'. Without it (older cfg.ft_cfg, which turned
     an invalid window into '' itself) nothing is said. """
@@ -363,6 +409,7 @@ def check_setup(stations: dict = None, ports: dict = None, beacons: list = None,
     out += port_findings
     out += _check_beacons(beacons, ports, calls, beacon_switch, bool(_aprs_beacons_on(aprs_ais)))
     out += _check_aprs_beacons(aprs_ais, ports, routing_on, locator)
+    out += _check_aprs_bulletins(aprs_ais, ports)
     loc = checks.clean_locator(locator)
     if not loc:
         out.append(Finding(LEVEL_INFO, 'wz_ck_no_locator', (), FIX_SETTINGS, 'station'))
