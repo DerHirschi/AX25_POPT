@@ -438,7 +438,7 @@ class RemoteSide(unittest.TestCase):
         self.be.pin_state = lambda p: (_ for _ in ()).throw(OSError('pinctrl not readable'))
         self.gpio.reinit_gpio()
         self.gpio.gpio_tasker()
-        with self.assertLogs('PoPT', 'ERROR'):                              # the hardware thread logs it
+        with self.assertLogs('PoPT', 'WARNING'):                            # the read is logged, fail closed
             lay = self.rg.layout()
         self.assertEqual([p for p in (5, 17, 18, 21, 22) if lay.set_mask >> p & 1], [])     # every pin
         self.assertEqual(self.rg.set_pins([(17, 1, 5)]), [(17, P.R_CONFLICT, None)])
@@ -457,6 +457,26 @@ class RemoteSide(unittest.TestCase):
         self.assertEqual(self.rg.set_pins([(18, 1, 5)]), [(18, P.R_CONFLICT, None)])
         self.be.pin_readable = lambda p: False                             # no pinctrl
         self.assertIsNone(self.gpio.pin_live(18))
+
+    def test_live_read_not_in_hardware_thread(self):
+        """ the live read (pinctrl, up to 2 s per way) never blocks the hardware thread: a remote time ends on
+            time while a slow read runs """
+        import threading as th
+        release, seen = th.Event(), []
+
+        def slow(p):
+            seen.append(th.current_thread() is self.gpio._worker._th)
+            release.wait(2.0)
+            return True, None
+        self.rg.set_pins([(17, 1, 1)])
+        self.be.pin_live = slow
+        reader = th.Thread(target=self.gpio.pin_live, args=(18,))
+        reader.start()
+        self.clock.t += 1.1
+        self.assertTrue(wait_for(lambda: self.be.level[17] is False))      # the brake works meanwhile
+        release.set()
+        reader.join(3.0)
+        self.assertEqual(seen, [False])                                     # the caller's thread
 
     def test_read_ways(self):
         """ KOORDINATION 27.12. point 3: pinctrl, else raspi-gpio, else the debugfs pinmux; read only """

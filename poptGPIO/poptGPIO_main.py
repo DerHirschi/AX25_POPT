@@ -224,9 +224,14 @@ class poptGPIO_main:
     def pin_live(self, pin_id: int):
         """ R72 remote GPIO: what the kernel shows for the pin now - 'gpio' (plain in/out), its ALT function
             ('a0 PWM0'), None = not known (no pinctrl, error, no answer: the caller locks fail closed). Read only,
-            in the hardware thread (up to 2 s) """
+            in the CALLER's thread (up to 2 s per way): pinctrl / raspi-gpio / debugfs never touch a GPIO line, and
+            in the hardware thread they would hold up the emergency brake of the remote times (write_until) """
         live = getattr(self._backend, 'pin_live', None)
-        res = self._worker.call(live, int(pin_id)) if callable(live) else None     # one read, one way
+        try:
+            res = live(int(pin_id)) if callable(live) else None     # one read of all ways
+        except Exception as ex:     # not readable: the caller locks fail closed
+            logger.warning(self._logTag + f"pin {pin_id}: live state not read ({type(ex).__name__})")
+            res = None
         if not isinstance(res, tuple) or len(res) != 2 or res[0] is not True:
             return None
         return str(res[1]) if res[1] else 'gpio'
