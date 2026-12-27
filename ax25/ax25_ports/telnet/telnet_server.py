@@ -425,7 +425,7 @@ class TelnetServer:
         try:
             self._sel.unregister(sock)
         except (KeyError, ValueError, OSError):
-            pass
+            pass        # not registered yet (closed before the server thread took it): only close it
         self._hard_close(sock)
 
     def _radio_sysop(self, call: str) -> bool:
