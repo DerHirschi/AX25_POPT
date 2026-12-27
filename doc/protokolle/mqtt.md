@@ -2,12 +2,12 @@
 
 | | |
 |---|---|
-| Status | **built in R72, steps 1–4 (PRIO 107); off by default; not released yet** (release only with the user, step 7). Steps 5 (GPIO) and 6 (settings page) follow. Design: `DEV-Web/berichte/SKIZZE_MQTT_HA.md` (decisions Q1–Q5), security review DEV-Security (SECURITY>WEB-55 … WEB-60) |
+| Status | **built in R72, steps 1–5 (PRIO 107; step 5 MQTT side, the GPIO checks `poptGPIO.mqtt_gate` by DEV-Direwolf follow); off by default; not released yet** (release only with the user, step 7). Step 6 (settings page) follows. Design: `DEV-Web/berichte/SKIZZE_MQTT_HA.md` (decisions Q1–Q5), security review DEV-Security (SECURITY>WEB-55 … WEB-60) |
 | Version | R72 (2.127.88 and later); `mqtt_cfg` version 1 – document 2026-12-27 |
 | Owner | DEV-Web (client and Home Assistant discovery); DEV-Security (`core/security`, service `mqtt`); DEV-Direwolf (GPIO, step 5) |
-| Code | `cfg/mqtt_cfg.py` (configuration), `mqtt_client/` – `paho_check.py`, `paho_adapter.py` (only module that imports paho), `mqtt_link.py`, `service.py` (`MqttService`, thread `popt-mqtt`), `collect.py`, `ha_discovery.py`, `publisher.py`, `sent_store.py`, `commands.py`; wiring in `core/popt_core.py` |
+| Code | `cfg/mqtt_cfg.py` (configuration), `mqtt_client/` – `paho_check.py`, `paho_adapter.py` (only module that imports paho), `mqtt_link.py`, `service.py` (`MqttService`, thread `popt-mqtt`), `collect.py`, `ha_discovery.py`, `publisher.py`, `sent_store.py`, `commands.py`, `gpio_bridge.py` (worker `popt-mqtt-gpio`); wiring in `core/popt_core.py`; GPIO checks `poptGPIO/mqtt_gate.py` (DEV-Direwolf) |
 | Layer | MQTT 3.1.1 over TCP (IP network only, never over radio), TLS optional; library paho-mqtt ≥ 2.1 (optional dependency, in the exe) |
-| Tests | `tests/test_mqtt_cfg_r72.py`, `test_mqtt_service_r72.py`, `test_mqtt_paho_adapter_r72.py` (real paho), `test_mqtt_ha_r72.py`, `test_mqtt_commands_r72.py`, `test_mqtt_no_address_r72.py` (no address in any payload, all steps); automation side `test_automation_mqtt_radio_local.py` |
+| Tests | `tests/test_mqtt_cfg_r72.py`, `test_mqtt_service_r72.py`, `test_mqtt_paho_adapter_r72.py` (real paho), `test_mqtt_ha_r72.py`, `test_mqtt_commands_r72.py`, `test_mqtt_gpio_r72.py` (against a stand-in of `mqtt_gate`), `test_mqtt_no_address_r72.py` (no address in any payload, all steps); automation side `test_automation_mqtt_radio_local.py` |
 
 ## Kurzfassung (Deutsch)
 
@@ -19,6 +19,8 @@ gibt einen Hinweis.
 Befehle von HA gibt es nur, wenn „Befehle annehmen“ (`commands`) an ist. Das lässt sich nur am PoPT-Rechner
 einschalten. Erlaubt sind zwei Wege: einen Regelauslöser der Automation feuern (`cmd/rule/<name>`) und eine
 Nachricht ins Monitorfenster schreiben (`cmd/notify`, beginnt immer mit „MQTT: “). Alles andere wird verworfen.
+Ab Schritt 5 kommt als dritter Weg `cmd/gpio_out/<pin>` mit `ON`/`OFF` dazu: nur für Ausgänge, die die
+GPIO-Seite per „per MQTT schaltbar“ freigibt, mit Höchstdauer; die Prüfung macht die GPIO-Seite selbst.
 Funkaktionen einer Regel brauchen weiter `mqtt_radio_ok` am Regeleditor. Grenzen: 10 Befehle je Sekunde,
 120 je Minute, 1 je Topic und Sekunde; Befehle mit retain-Flag werden verworfen.
 
@@ -51,7 +53,7 @@ payloads only.
 | `discovery`, `discovery_prefix` | Home Assistant discovery | on, `homeassistant` |
 | `publish_interval_s` | states at most this often (ports and alarms at once on a change) | 60 (10–3600) |
 | `commands` | accept commands (2.4) | off |
-| `entities` | groups that are published: `status`, `ports`, `sensors`, `alarms` on; `notify` (needs `commands`), `stations`, `gpio_in`, `gpio_out` off | see left |
+| `entities` | groups that are published: `status`, `ports`, `sensors`, `alarms` on; `gpio_in`, `notify` and `gpio_out` (both need `commands`) off; `stations` off and not built | see left |
 
 - The whole section is local: it is never taken from an import (`LOCAL_ONLY`).
 - `enabled` and `commands` can be switched on only at the PoPT computer; over the network (remote GUI, PRP, web)
@@ -71,16 +73,19 @@ payloads only.
 | `<p>/sensors/s<12 hex>` | PoPT → | value of an automation sensor | 0 / yes |
 | `<p>/alarms/<name>` | PoPT → | `ON` / `OFF` for `dx`, `conn`, `pms`, `aprs`, `sysop`, `fwd` | 0 / yes |
 | `<p>/alarms/notices_open` | PoPT → | number of open security notices | 0 / yes |
+| `<p>/gpio_in/pin<n>` | PoPT → | `ON` / `OFF` (GPIO input, step 5) | 0 / yes |
+| `<p>/gpio_out/pin<n>` | PoPT → | `ON` / `OFF` (switchable output, step 5) | 0 / yes |
 | `<d>/<component>/<n>/<group>_<key>/config` | PoPT → | Home Assistant discovery (JSON) | 1 / yes |
 | `<p>/cmd/rule/<name>` | → PoPT | anything (not read) | only without retain |
 | `<p>/cmd/notify` | → PoPT | text for the sysop's monitor | only without retain |
+| `<p>/cmd/gpio_out/<n>` | → PoPT | `ON` / `OFF` (step 5) | only without retain |
 
 - A state is published only if it is known; an unknown value is left out (Home Assistant keeps `unknown`).
 - Topic keys never come from a free name: ports by their number, sensors by `s` + 12 hex of a keyed hash of the
   name (`mask_host`, key `data/host_mask.key`). The name goes only into the field `name`, cleaned. If
   `host_mask.key` is created anew (lost, new installation), every sensor gets a new id: Home Assistant shows new
   entities, PoPT clears the old ones on the next connect.
-- Step 5 adds `gpio_in` (binary_sensor) and `gpio_out` (switch, `<p>/cmd/gpio_out/<pin>`); `stations` is not built.
+- `<n>` of a pin is its BCM number (0–27). `stations` is not built.
 
 ### 2.3 Discovery payload
 
@@ -101,12 +106,40 @@ PoPT subscribes to `<p>/cmd/#` with QoS 0 only if `commands` is on; otherwise it
 |---|---|
 | `cmd/rule/<name>` (`[A-Za-z0-9_-]{1,32}`) | `fire('mqtt', topic)` in the rule core: rules with trigger `mqtt` and this topic run. The payload is not read. |
 | `cmd/notify` | `MQTT: <text>` into the sysop's monitor; at most 200 characters; line breaks become spaces; ESC, control, C1 and bidi characters are shown visibly; never sent on air |
+| `cmd/gpio_out/<pin>` (step 5, group `gpio_out` on) | `ON` or `OFF` (exactly, after stripping white space): a job for the GPIO worker (2.5) |
 | anything else | dropped (`mqtt_cmd_denied`) |
 
 Limits, checked before anything else: retain flag set → dropped; topic over 128 characters or payload over 256
 bytes → dropped; at most 10 commands per second and 120 per minute in all, and 1 per second per topic → over that
 dropped (`mqtt_flood`); a rule core that takes no more events in this turn → counted as flood. Over 64 messages
 in one loop turn the adapter drops the rest and counts them as flood as well.
+
+### 2.5 GPIO (step 5)
+
+The checks are not in the MQTT client: `poptGPIO/mqtt_gate.py` (DEV-Direwolf) is a thin layer on the remote GPIO
+with the same rules. Interface:
+
+```
+pins(core) -> [{"pin": int, "name": str, "out": bool, "switchable": bool, "value": 0|1|None, "why": [str]}]
+set(core, pin, on) -> (ok, reason)    # never raises; may wait up to 2 s
+reason: ok, not_allowed, not_set_up, unknown, alt, conflict, no_worker, busy (no answer in 2 s), hw_error, bad_value
+```
+
+- Switchable only with the pin's `mqtt_switch` exactly true and `mqtt_max_s` > 0, an output with a start value,
+  and no conflict from the remote GPIO check (never BCM 0/1, never live ALT, `unknown` if the state cannot be
+  read, never 1-Wire, DCD, Dire Wolf or automation pins). Switched via the GPIO worker with the time limit
+  `mqtt_max_s`; after it the pin goes back to its start value. `mqtt_switch` can be switched on only at the
+  PoPT computer.
+- Discovery: `gpio_in` as `binary_sensor` for every input of the list; `gpio_out` as `switch` (state topic and
+  command topic) only for pins with `switchable` true. Name: the pin name, cleaned, else `GPIO <n>`.
+- `pins()` and `set()` run only in the worker thread `popt-mqtt-gpio`, never in the network thread: the network
+  thread reads the last pin list (read again every 5 s and after every job) and puts jobs into a queue of 4. A
+  full queue refuses at once (flood); nothing waits.
+- Before the queue: a pin that is not in the list, an input, or not switchable is refused (`not_allowed`); a
+  payload other than `ON`/`OFF` is refused (`bad_value`). `set()` checks everything again.
+- Audit: every attempt that reached `set()` gives `audit('mqtt', 'gpio_set', pin=<n>, value=0|1, result=<reason>)`.
+- Security: refusals go once a minute as `mqtt_cmd_denied` with `dropped`, `pin` and `err` (the reason), one line
+  per pin and reason, at most 8 lines (the rest in the sum line); `busy` counts as flood.
 
 Radio actions of a rule triggered over MQTT need `mqtt_radio_ok` on the rule (only the local rule editor sets
 it, never an import or the remote API) and pass the transmit brake. Rules cannot be created or changed over MQTT.
@@ -223,6 +256,73 @@ PoPT monitor    MQTT: Tür offen
 ```
 
 A sensor named `Ping 198.51.100.7` appears as `popt/md1abc/sensors/s<12 hex>` with the name `Ping …`.
+
+## Appendix A. Exact behaviour (for blind tests)
+
+Test interface (pure, no paho, no thread): `mqtt_client/ha_discovery.py` `configs(snap, cfg, call, version)` →
+`{config topic: JSON}`, `states(snap, cfg)` → `{"<group>/<key>": text}`, `no_address(text, max_len)`,
+`sensor_key(name)`; `mqtt_client/commands.py` `CommandGate(prefix, clock, fire, notify, report, gpio)` with
+`handle(topic, payload, retain)` → `done` or `retain` / `size` / `flood` / `denied` / `busy`, and `flush()`;
+`visible_text(raw, max_len)`; `cfg/mqtt_cfg.py` `normalize_mqtt_cfg`, `clean_prefix`, `effective_prefix`.
+
+`snap` (from `collect.py`): `{"version": str, "uptime_s": int|None, "connections": int, "ports": [{"id", "name",
+"up", "connections"}], "sensors": [{"name", "kind", "value"}], "alarms": {name: bool}, "notices_open": int,
+"gpio": [pin dicts of 2.5]}`.
+
+**Entities** (component, key, state):
+
+| Group | Component / key | State | Extra fields |
+|---|---|---|---|
+| status | binary_sensor `online` | `ON` | `device_class connectivity` |
+| status | sensor `version` | version text, cleaned, ≤ 64 | `entity_category diagnostic` |
+| status | sensor `uptime` | seconds (int), left out if unknown | `device_class duration`, `unit_of_measurement s`, `entity_category diagnostic` |
+| status | sensor `connections` | int (0 if unknown) | `state_class measurement` |
+| ports | sensor `port<id>` | `up` / `down` | `icon mdi:antenna`; name `Port <id> <name ≤ 24>` |
+| ports | sensor `port<id>_conns` | int | `state_class measurement`; name `… connections` |
+| sensors | sensor `s<12 hex>` | number (rounded to 3 places) or for kind `text` the cleaned text ≤ 64; left out if the value is None | by kind: temperature `°C`, pressure `hPa` (atmospheric_pressure), humidity `%`, percent `%`, duration `s`; load, level measurement; unknown kind = text |
+| alarms | binary_sensor `dx`, `conn`, `pms`, `aprs`, `sysop`, `fwd` | `ON` / `OFF` | name `Alarm <name>` |
+| alarms | sensor `notices_open` | int | `state_class measurement` |
+| notify | notify `sysop` | – (no state topic) | `command_topic <p>/cmd/notify` |
+| gpio_in | binary_sensor `pin<n>` | `ON` / `OFF`, left out if unknown | – |
+| gpio_out | switch `pin<n>` | `ON` / `OFF`, left out if unknown | `command_topic <p>/cmd/gpio_out/<n>`, `icon mdi:electric-switch` |
+
+A group is on only if `entities[group]` is exactly `true`; `notify` and `gpio_out` also need `commands` exactly
+`true`. With `discovery` off `configs()` is empty. Two sensors with the same name give one entity (the first).
+
+**Timing:** after CONNACK: `online`, subscription, all configs, the clean-up, all known states. Then every 2 s
+a poll: changed configs at once, states of `ports/`, `alarms/`, `gpio_in/`, `gpio_out/` at once on a change,
+the others only when changed and at most every `publish_interval_s`.
+
+**Command checks, in this order** (`handle`):
+
+1. retain flag set → `retain` (not reported to security)
+2. topic longer than 128 characters or payload longer than 256 bytes → `size` (counted as denied)
+3. topic not under `<p>/cmd/` → `denied`
+4. rate: 10 accepted in the last 1.0 s, or 120 in the last 60 s, or the same topic accepted less than 1.0 s ago
+   → `flood` (a refused message does not count for the limits)
+5. `rule/<name>`: name must match `[A-Za-z0-9_-]{1,32}`, else `denied`; `fire()` false → `busy` (counted as flood)
+6. `notify`: the payload as UTF-8 (broken bytes as U+FFFD) through `visible_text`: line breaks and tabs become
+   spaces, all runs of white space one space, no space at the ends; ESC → `␛`; other C0, DEL and C1 → `\xNN`;
+   bidi controls → `\uNNNN`; longer than 200 characters → the first 199 plus `…`. Empty → `denied`; else
+   `notify("MQTT: " + text)`
+7. `gpio_out/<pin>` (2.5): pin `[0-9]{1,2}`, else `denied`; then `bad_value` / `not_allowed` / queue full = `flood`
+8. anything else → `denied`
+
+`flush()`, at most once per 60 s: `report("mqtt_flood", {"dropped": n, "limit": 120})` if any flood, then
+`report("mqtt_cmd_denied", {"dropped": n})` for the denials without a pin, then the GPIO lines of 2.5. The
+counters start again after each report. Messages over 64 in one network turn are dropped by the adapter and
+counted as flood.
+
+**Cleaning (`no_address`)**: C0 controls, DEL and bidi/zero-width characters U+200B–U+200F, U+202A–U+202E,
+U+2066–U+2069 removed; IPv4 (also with `:port`), IPv6 (also `::1`, `fe80::1`) and host names (two or more labels,
+top level 2–24 letters) replaced by `…`; versions like `2.127.88` and numbers like `21.5` stay; runs of white
+space become one space; longer than the limit (names 40, texts 64, port names 24) → the first limit−1 characters
+plus `…`.
+
+**Link** (`mqtt_link.py`): backoff starts at 2 s, doubles up to 300 s, ±20 % jitter; it starts again at 2 s after
+a connection that held 60 s. Refused login: wait 300 s; after 3 refusals in a row no further try until the
+configuration changes or "reconnect". TLS error: wait at least 60 s. No CONNACK within 10 s: network error. Out
+queue 256 messages, the oldest dropped.
 
 ## 10. References
 
