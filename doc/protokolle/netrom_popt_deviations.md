@@ -253,6 +253,11 @@ Visible:
   byte count of the L3 frames over the link (TNN: info bytes of the L2 link).
 - `params.test_ssid` (15, range 0–15): SSID of the L+ test connect. Every `MESSTIME` (180 s) PoPT sets up a
   short connection with the node call and this SSID to every L+ station; the answer time becomes the quality.
+- NODES and DEST at the node prompt (R71, PRIO 95: bytes on the air, like MH/LMH/AXIP/DX since R66): the order
+  of TNN (by call, row by row), but not its fixed 79-column raster - each column as wide as its own entries need
+  (alias right, call left aligned; `N *`/`D *`: quality and port right aligned, `-/-` without a way), two blanks
+  between columns, as many columns as fit in 79 characters, no blank at the end of a line (`cli_view._grid`).
+  About 15 % fewer bytes for NODES, a third fewer for `D *`.
 - Internal, no effect outside: L4 sessions run in the core thread, not under the routing lock (`engine.py`
   `dispatch_sessions`); `params.cir_hang` (90 s) is only used for monitoring.
 
