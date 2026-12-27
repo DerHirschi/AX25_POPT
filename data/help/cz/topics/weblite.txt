@@ -1,0 +1,9 @@
+# PoPT CLI help (weblite, cz) - lines <= 79 chars, see data/help/README.txt
+@short BBS web přes NET/ROM-IP (/lite): schránka v prohlížeči přes rádio
+@see SYSWEB, KERNELIF, FERN_GUI
+Přepínačem web.bbs poslouchá odlehčená stránka /lite BBS webu i na IP jádra
+(popt0). Rádiové stanice tam v prohlížeči čtou a píší svou poštu.
+Pozor: přihlášení a zprávy jdou rádiem jako prostý text, stejně jako u telnetu.
+Každý posluchač může číst heslo. Účty admin a sysop se tam přihlásit nemohou.
+Přes rádio není registrace ani změna hesla, žádný converse ani mapa.
+Odesílatelé jen z povolených sítí, nejvýše dvě spojení najednou.

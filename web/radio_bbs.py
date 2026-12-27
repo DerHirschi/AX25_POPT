@@ -8,8 +8,8 @@ for radio stations, on a second listener at ip.kernel.ip (the host side of the T
 Rules (SECURITY-454, user decisions N184/N186):
 - The listener binds only on ip.kernel.ip (the helper's target), never 0.0.0.0, and only while the switch
   routing.ip.servers['web.bbs'] is on. Remote GUI and system web never come over the NET/ROM IP.
-- Before any protocol byte: ip_servers.peer_allowed(sender) and the ConnGate (2 at once, 1 per sender, 6 per
-  sender and minute), else the connection is closed and reported (not_whitelisted).
+- Before any protocol byte: ip_servers.peer_allowed(sender) and the ConnGate (2 at once, 2 per sender - one
+  sender can take both -, 6 per sender and minute), else the connection is closed and reported (not_whitelisted).
 - Every security report of this listener carries via='netrom_ip' (through ip_servers.report); there is no protect
   list or private-net exception for a sender over radio (the engine decides by address, 7d7e3f039).
 - Plain HTTP (no TLS on radio, N184): login with the warning "passwords go over radio in plain text", as telnet.
@@ -20,6 +20,7 @@ Rules (SECURITY-454, user decisions N184/N186):
 
 Tk-free, standard library only (Python >= 3.8).
 """
+import inspect
 import logging
 import os
 
@@ -34,8 +35,11 @@ from web.static_files import MAX_FILE, MIME, STATIC_ROOT, StaticFile, _COMPRESS,
 NAME = 'web.bbs'                    # the server's name in routing.ip.servers
 LITE_DIR = 'lite'
 COOKIE = 'popt_bbs_nr'
+# KOORDINATION/SECURITY (after WEB-51 KANN 1): a browser opens a second connection (preconnect), so web.bbs alone
+# takes 2 per sender; still 2 at once in all and 6 new per sender and minute. Telnet and mail keep 1 per sender.
+MAX_PER_IP = 2
 # the listener's own limits for radio (an area config value can only narrow them where it is smaller)
-RADIO_CFG = dict(max_conn=ip_servers.RADIO_MAX_CONN, max_conn_ip=ip_servers.RADIO_MAX_PER_IP, head_timeout=120.0,
+RADIO_CFG = dict(max_conn=ip_servers.RADIO_MAX_CONN, max_conn_ip=MAX_PER_IP, head_timeout=120.0,
                  body_timeout=300.0, keepalive=120.0, max_head=4096, max_body=16384)
 FIRST_BYTE_S = 60.0
 SEND_MIN_RATE = 20.0
@@ -76,8 +80,25 @@ def load_lite(root: str = None) -> dict:
     return files
 
 
+# calls of the web stack with a sender in them: via='netrom_ip' goes with each where the security system takes it
+# (SERVER_NETROM_IP.md §5a/§8). Today the engine takes it in report (ip_servers.report) and audit (a detail);
+# accept / check_data / allow / allow_tx / count have no via yet (DEV-Security) - never forced on them, that
+# would raise in the engine and refuse every sender. Once the engine takes it, it goes with them unchanged.
+VIA_CALLS = ('accept', 'check_data', 'allow', 'allow_tx', 'count', 'audit')
+
+
+def takes_via(fn) -> bool:
+    """ the security call takes via= (a parameter of that name or **kwargs) """
+    try:
+        params = inspect.signature(fn).parameters.values()
+    except (TypeError, ValueError):
+        return False
+    return any(p.name == 'via' or p.kind is inspect.Parameter.VAR_KEYWORD for p in params)
+
+
 class RadioWebSecurity(WebSecurity):
-    """ the web_bbs service, but every report through ip_servers.report (via='netrom_ip') """
+    """ the web_bbs service, but every report through ip_servers.report (via='netrom_ip'), via on every other call
+    with a sender where the security system takes it """
 
     def __init__(self, area: str = 'bbs', report=None, **kwargs):
         super().__init__(area, **kwargs)
@@ -88,6 +109,10 @@ class RadioWebSecurity(WebSecurity):
             service, ip, kind = args[0], args[1], args[2]
             self._report(service, ip, kind, **kwargs)
             return None
+        if name in VIA_CALLS and 'via' not in kwargs:
+            sec = self._sec()
+            if sec is not None and takes_via(getattr(sec, name, None)):
+                kwargs['via'] = ip_servers.VIA
         return super()._call(name, *args, fail=fail, **kwargs)
 
     def register(self, local: tuple):
@@ -141,7 +166,7 @@ class RadioListener(WebListener):
         super().__init__('bbs', radio_cfg(bbs_cfg, addr, port), security=security or RadioWebSecurity(),
                          static_root='/nonexistent')
         self.static = load_lite(static_root)
-        self.gate = gate or ip_servers.ConnGate()
+        self.gate = gate or ip_servers.ConnGate(max_per_ip=MAX_PER_IP)
         self.cookie_name = COOKIE
 
     @property
@@ -150,18 +175,27 @@ class RadioListener(WebListener):
 
 
 class RadioBbsApi(BbsApi):
-    """ the mailbox API without registration and password change; no login with admin rights over radio """
+    """ the mailbox API without registration and password change; no sysop login over radio: the one rule of every
+    server on the NET/ROM IP (ip_servers.radio_login_refused: CLI rights routing_sysop / all, GUI role admin /
+    sysop, an own call of the station or the box; fail closed), and the web account's own role as well """
 
-    def __init__(self, listener, accounts=None, facade=None, notify=None, **kwargs):
+    def __init__(self, listener, accounts=None, facade=None, notify=None, cli_sysop=None, user_db=None, **kwargs):
         super().__init__(listener, accounts, facade, notify, **kwargs)
+        self._cli_sysop = cli_sysop         # call -> bool (ip_servers.cli_sysop_check(core)); None: step left out
+        self._user_db = user_db             # None: the station's user DB
         for key in NO_RADIO_ROUTES:
             listener.app.routes.pop(key, None)
 
     def _login_allowed(self, account, req) -> bool:
-        if ip_servers.role_allowed(getattr(account, 'role', '')):
+        call = getattr(account, 'call', '')
+        if not ip_servers.role_allowed(getattr(account, 'role', '')):
+            why = 'role'
+        elif ip_servers.radio_login_refused(call, cli_sysop=self._cli_sysop, user_db=self._user_db):
+            why = 'sysop'
+        else:
             return True
-        self.listener.security.audit('radio_login_refused', account.call, req.ip, why='role')
-        logger.warning(f'Web bbs (NET/ROM IP): login of {account.call} refused - no admin rights over radio')
+        self.listener.security.audit('radio_login_refused', call, req.ip, why=why)
+        logger.warning(f'Web bbs (NET/ROM IP): login of {call} refused - no sysop login over radio')
         return False
 
 
@@ -188,8 +222,9 @@ class RadioBbs:
         """ the helper's open_fn (core tasker): bind quickly; OSError = the address is not there yet """
         service = self._service
         listener = RadioListener(self._cfg, addr, port)
+        cli_sysop, user_db = service.sysop_checks_for_radio()
         api = RadioBbsApi(listener, service.accounts_for_radio(), service.facade_for_radio(),
-                          service.notify_for_radio())
+                          service.notify_for_radio(), cli_sysop=cli_sysop, user_db=user_db)
         service.install_mail_for_radio(listener, api)
         problem = listener.start()
         if problem:

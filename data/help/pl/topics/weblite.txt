@@ -1,0 +1,10 @@
+# PoPT CLI help (weblite, pl) - lines <= 79 chars, see data/help/README.txt
+@short BBS web przez IP NET/ROM (/lite): skrzynka w przeglądarce przez radio
+@see SYSWEB, KERNELIF, FERN_GUI
+Przełącznikiem web.bbs lekka strona /lite BBS web słucha też na IP jądra
+(popt0). Stacje radiowe czytają i piszą tam pocztę w przeglądarce.
+Uwaga: logowania i wiadomości idą przez radio otwartym tekstem, jak przy
+telnecie. Każdy słuchacz może odczytać hasło. Konta admin i sysop nie mogą się
+tam logować.
+Przez radio nie ma rejestracji ani zmiany hasła, converse ani mapy. Nadawcy
+tylko z dozwolonych sieci, najwyżej dwa połączenia naraz.

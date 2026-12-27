@@ -398,6 +398,9 @@ def _check_netrom_ip(ip_cfg, ip_forward=None) -> list:
         elif entry['on'] and entry['port'] < 1024:
             # a system port: the router opens it only for a listening PoPT listener, still say it (Testwache)
             out.append(Finding(LEVEL_WARN, 'wz_ck_nrip_low_port', (name, entry['port']), FIX_SETTINGS, 'routing'))
+    if 'web.bbs' in on:
+        # SECURITY>WEB-51 KANN 2: as telnet - plain text over radio, the password readable; no admin login there
+        out.append(Finding(LEVEL_INFO, 'wz_ck_nrip_web_plain', (), '', 'routing'))
     return out
 
 

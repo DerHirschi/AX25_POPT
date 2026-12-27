@@ -1,0 +1,12 @@
+# PoPT CLI help (weblite, nl) - lines <= 79 chars, see data/help/README.txt
+@short BBS-web via NET/ROM-IP (/lite): mailbox in de browser over radio
+@see SYSWEB, KERNELIF, FERN_GUI
+Met de schakelaar web.bbs luistert de slanke pagina /lite van het BBS-web ook
+op het kernel-IP (popt0). Radiostations lezen en schrijven daar hun mail in de
+browser.
+Let op: logins en berichten gaan als platte tekst over de radio, zoals bij
+telnet. Elke meeluisteraar kan het wachtwoord lezen. Admin- en sysop-accounts
+kunnen daar niet inloggen.
+Over de radio is er geen registratie en geen wachtwoordwijziging, geen converse
+en geen kaart. Afzenders alleen uit de toegestane netten, hoogstens twee
+verbindingen tegelijk.

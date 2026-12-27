@@ -2355,3 +2355,19 @@ STR_TABLE_WIZARD.update({
         'Сервер {} через NET/ROM-IP увімкнено, але без порту – він не слухає.',
         'El servidor {} por IP NET/ROM está activo pero sin puerto – no escucha.'),
 })
+
+# PRIO 105 (SERVER_NETROM_IP.md §6, SECURITY>WEB-51 KANN 2): the warning for the switch web.bbs (as telnet)
+STR_TABLE_WIZARD.update({
+    'wz_ck_nrip_web_plain': (
+        'BBS-Web über NET/ROM-IP an: Logins und Nachrichten gehen im Klartext über Funk, jeder Mithörer kann das Passwort lesen; admin- und Sysop-Konten können sich dort nicht anmelden.',
+        'BBS web on the NET/ROM IP on: logins and messages go over radio in plain text, anyone listening can read the password; admin and sysop accounts cannot log in there.',
+        'BBS-web via NET/ROM-IP aan: logins en berichten gaan als platte tekst over de radio, elke meeluisteraar kan het wachtwoord lezen; admin- en sysop-accounts kunnen daar niet inloggen.',
+        'BBS web sur l’IP NET/ROM actif : connexions et messages passent en clair par radio, toute écoute peut lire le mot de passe ; les comptes admin et sysop ne peuvent pas s’y connecter.',
+        'BBS web přes NET/ROM-IP zapnuto: přihlášení a zprávy jdou rádiem jako prostý text, každý posluchač může číst heslo; účty admin a sysop se tam přihlásit nemohou.',
+        'BBS web przez IP NET/ROM włączony: logowania i wiadomości idą przez radio otwartym tekstem, każdy słuchacz może odczytać hasło; konta admin i sysop nie mogą się tam logować.',
+        'BBS web pelo IP NET/ROM ligado: logins e mensagens vão pelo rádio em texto simples, quem escuta pode ler a senha; contas admin e sysop não podem entrar ali.',
+        'BBS web su IP NET/ROM attivo: accessi e messaggi passano via radio in chiaro, chiunque ascolti può leggere la password; gli account admin e sysop non possono accedere lì.',
+        'BBS-веб через NET/ROM-IP включён: входы и сообщения идут по радио открытым текстом, любой слушатель может прочитать пароль; учётные записи admin и sysop там войти не могут.',
+        'BBS-веб через NET/ROM-IP увімкнено: входи й повідомлення йдуть радіо відкритим текстом, будь-хто, хто слухає, може прочитати пароль; облікові записи admin і sysop там увійти не можуть.',
+        'BBS web por IP NET/ROM activo: inicios de sesión y mensajes van por radio en texto plano, cualquiera que escuche puede leer la contraseña; las cuentas admin y sysop no pueden entrar allí.'),
+})

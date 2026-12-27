@@ -1,0 +1,11 @@
+# PoPT CLI-Hilfe (weblite, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt
+@short BBS-Web über NET/ROM-IP (/lite): Mailbox im Browser über Funk
+@see SYSWEB, KERNELIF, FERN_GUI
+Mit dem Schalter web.bbs hört die schlanke Seite /lite der Web-BBS auch auf der
+Kernel-IP (popt0). Funkstationen lesen und schreiben dort ihre Mail im Browser.
+Achtung: Logins und Nachrichten gehen im Klartext über Funk, wie bei Telnet.
+Jeder Mithörer kann das Passwort lesen. Admin- und Sysop-Konten können sich
+dort nicht anmelden.
+Über Funk gibt es keine Registrierung und keinen Passwortwechsel, kein Converse
+und keine Karte. Absender nur aus den erlaubten Netzen, höchstens zwei
+Verbindungen gleichzeitig.

@@ -291,6 +291,15 @@ class WebService:
     def notify_for_radio(self):
         return self._notify_hook()
 
+    def sysop_checks_for_radio(self):
+        """ (cli_sysop, user_db) for ip_servers.radio_login_refused: the CLI rights and user DB of the core;
+        without a core (tests) no CLI rights step and the default user DB """
+        from core.routing.ip import ip_servers
+        core = self.popt_core
+        if core is None:
+            return None, None
+        return ip_servers.cli_sysop_check(core), getattr(core, 'userDB', None)
+
     def install_mail_for_radio(self, listener, api):
         self._install_mail(listener, api)
 
