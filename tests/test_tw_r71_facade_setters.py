@@ -161,6 +161,18 @@ class CfgSetItself(unittest.TestCase):
                 why, need = Verdict.cfg_set('prp_cfg', _set(key, value))
                 self.assertTrue(why, f'cfg.set prp_cfg.{key} from a network admin is not refused')
 
+    def test_port_cfgs_devices_not_from_the_net(self):
+        """ SECURITY>KOORDINATION-464 (DEV-Rechte, net_admin.DEVICE_RULES): a serial device, kernel interface,
+        PTY link or managed instance of port_cfgs only with gui.remote_system """
+        stored = {0: {'parm_PortTyp': 'KISSTCP', 'parm_PortParm': ('192.0.2.5', 10093)}}
+        for port in ({'parm_PortTyp': 'KISSSER', 'parm_PortParm': ('/dev/ttyUSB9', 9600)},
+                     {'parm_PortTyp': 'AX25KERNEL', 'parm_PortParm': ('ax9', 0)},
+                     {'parm_PortTyp': 'TNC2-EMU', 'parm_tnc2emu': {'transport': 'pty', 'pty_link': '/tmp/md5tnc'}},
+                     {'parm_PortTyp': 'KISSTCP', 'parm_PortParm': ('127.0.0.1', 10094), 'parm_ext_instance': 'dw'}):
+            with self.subTest(port=port), mock.patch.object(na, '_stored', return_value=copy.deepcopy(stored)):
+                why, _need = Verdict.of('cfg.set', {'area': 'port_cfgs', 'value': {**stored, 1: port}})
+                self.assertEqual(why, na.REMOTE_SYSTEM_TEXT, f'cfg.set port_cfgs {port} from the net is not refused')
+
     def test_cfg_set_guards_hold(self):
         """ counter-check of the comparison: cfg.set itself guards the fields used above """
         for area, change in (('planner_cfg', _set('cmd_enabled', True)),

@@ -301,6 +301,64 @@ def cfg_hits(area, old, new) -> tuple:
     return [k for k in keys if k in FILE_FIELDS], [k for k in keys if k not in FILE_FIELDS]
 
 
+# ------------------------------------------------- port_cfgs: devices of this computer (SECURITY>KOORDINATION-464)
+# Not in LOCAL_FIELDS: parm_PortParm is a device only for some port types ((host, port) of KISSTCP/AXIP is no
+# file), and LOCAL_FIELDS would also keep it out of every config import. So a rule of its own here: per port
+# the things of this computer it opens - the serial device or kernel interface (DEVICE_PORT_TYPES), the serial
+# device of a mesh port, the serial device and PTY link of the TNC2 emulator (set, whatever the transport) and
+# the managed instance it starts (parm_ext_instance). A new or other one from the net: REMOTE_SYSTEM. Emptied
+# or a port removed frees nothing: always allowed. The DCD/GPIO fields go here too (DEV-Direwolf)
+DEVICE_PORT_TYPES = frozenset(('KISSSER', '6PACK', 'AX25KERNEL'))
+MESH_PORT_CFG = {'MESHTASTIC': 'parm_meshtastic', 'MESHCORE': 'parm_meshcore'}
+PORT_SUB_DEVICES = {'parm_tnc2emu': ('ser_dev', 'pty_link')}
+
+
+def _port_parm_first(conf):
+    parm = conf.get('parm_PortParm')
+    if isinstance(parm, (list, tuple)):
+        parm = parm[0] if parm else ''
+    return str(parm or '').strip()
+
+
+def port_devices(conf) -> dict:
+    """ {field: value} of what one port config opens or starts on this computer (empty values left out) """
+    if not isinstance(conf, dict):
+        return {}
+    from ax25.ax25_ports.mesh.config import CONN_SERIAL, is_serial_device
+    out = {}
+    typ = str(conf.get('parm_PortTyp') or '').upper()
+    first = _port_parm_first(conf)
+    mesh = conf.get(MESH_PORT_CFG.get(typ, ''))
+    if first and (typ in DEVICE_PORT_TYPES or (typ in MESH_PORT_CFG and (
+            is_serial_device(first) or (isinstance(mesh, dict) and mesh.get('conn') == CONN_SERIAL)))):
+        out['parm_PortParm'] = first
+    for key, subs in PORT_SUB_DEVICES.items():
+        sub = conf.get(key)
+        for name in subs if isinstance(sub, dict) else ():
+            if str(sub.get(name) or '').strip():
+                out[f'{key}.{name}'] = str(sub.get(name)).strip()
+    if str(conf.get('parm_ext_instance') or '').strip():
+        out['parm_ext_instance'] = str(conf.get('parm_ext_instance')).strip()
+    return out
+
+
+def port_device_hits(old, new) -> list:
+    """ 'port.field' of every device, interface, PTY or managed instance the client sets new or other in port_cfgs
+    (port numbers as str: JSON knows only str keys). '***' kept, the same value again and emptying: no hit """
+    from core.ui_port.leaks import REDACTED
+    before = {str(k): port_devices(v) for k, v in old.items()} if isinstance(old, dict) else {}
+    hits = []
+    for port_id, conf in new.items() if isinstance(new, dict) else ():
+        was = before.get(str(port_id), {})
+        for field, value in sorted(port_devices(conf).items()):
+            if value != REDACTED and value != was.get(field):
+                hits.append(f'{port_id}.{field}')
+    return hits
+
+
+DEVICE_RULES = {'port_cfgs': port_device_hits}
+
+
 def _stored(area):
     from core.ui_port.cfg_port import _cfg
     return _cfg().get_area(area)[1]
@@ -357,6 +415,8 @@ def _cfg_rule(name):
                     return why
             files, _net = cfg_hits(area, old, value)
             if [k for k in files if not _closing(area, k, value)]:
+                return REMOTE_SYSTEM_TEXT
+            if area in DEVICE_RULES and DEVICE_RULES[area](old, value):
                 return REMOTE_SYSTEM_TEXT
         return ''
     return rule
