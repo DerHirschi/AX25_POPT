@@ -1,0 +1,21 @@
+# PoPT CLI help (direwolf, nl) - lines <= 79 chars, see data/help/README.txt
+@short Dire Wolf aan de poort: DCD-uitgang en ingang "kanaal bezet"
+@see AUTOMATION
+Twee instellingen lijken op elkaar, maar doen iets anders:
+1. "DCD-GPIO" op het tabblad Dire Wolf van de poort: de eigen DCD-uitgang
+   van Dire Wolf. PoPT schrijft "DCD GPIO n" in de direwolf.conf van de
+   instantie. Dire Wolf zet de pin zolang het een signaal op het kanaal
+   herkent; PoPT leest hem niet. -1 = uit (fabriek). Alleen Linux, nooit
+   dezelfde pin als PTT. De GPIO-automatisering van PoPT en de DCD-ingang
+   van een poort nemen deze pin niet, ook niet uit een eigen direwolf.conf.
+2. "Bron kanaal bezet" op het tabblad AX.25: waar PoPT van weet dat een
+   ander station zendt (voor "T1 vasthouden bij vreemde draaggolf").
+   DCD-regels van Dire Wolf (fabriek), een GPIO-ingang aan de DCD- of
+   squelchlijn van de set (alleen lezen; fabriek actief-laag, ontdenderen 20
+   ms, nahouden 100 ms) of uit.
+Bij opslaan weigert PoPT een ingang die al bezet is: buspin, pin van de
+GPIO-automatisering of van een regel, PTT/DCD-pin van Dire Wolf, pin van een
+andere poort. Is hij bij de start toch bezet, dan neemt de poort de
+DCD-regels van Dire Wolf; het beveiligingscentrum noemt poort, pin en reden.
+Nooit 5 V of 12 V direct op een pin: gebruik een optocoupler, zie de
+handleiding doc/direwolf_dcd_gpio.md.

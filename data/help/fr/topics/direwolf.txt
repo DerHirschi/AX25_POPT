@@ -1,0 +1,22 @@
+# PoPT CLI help (direwolf, fr) - lines <= 79 chars, see data/help/README.txt
+@short Dire Wolf sur le port : sortie DCD et entrée « canal occupé »
+@see AUTOMATION
+Deux réglages ont des noms proches mais font des choses différentes :
+1. « GPIO DCD » dans l'onglet Dire Wolf du port : la sortie DCD propre à
+   Dire Wolf. PoPT écrit « DCD GPIO n » dans le direwolf.conf de l'instance.
+   Dire Wolf active la broche tant qu'il détecte un signal sur le canal ;
+   PoPT ne la lit pas. -1 = arrêt (usine). Linux seulement, jamais la même
+   broche que le PTT. L'automatisation GPIO de PoPT et l'entrée DCD d'un
+   port ne prennent pas cette broche, même depuis un direwolf.conf propre.
+2. « Source canal occupé » dans l'onglet AX.25 : d'où PoPT sait qu'une autre
+   station émet (pour « Tenir T1 sur porteuse étrangère »). Lignes DCD de
+   Dire Wolf (usine), une entrée GPIO sur la ligne DCD ou squelch du poste
+   (lecture seule ; usine actif bas, anti-rebond 20 ms, maintien 100 ms) ou
+   arrêt (jamais occupé).
+À l'enregistrement, PoPT refuse une entrée déjà prise : broche de bus,
+broche de l'automatisation GPIO ou d'une règle, broche PTT/DCD de Dire Wolf,
+broche d'un autre port. Si elle est prise au démarrage malgré tout, le port
+utilise les lignes DCD de Dire Wolf ; le centre de sécurité nomme port,
+broche et raison.
+Ne jamais mettre 5 V ou 12 V directement sur une broche : optocoupleur, voir
+le guide doc/direwolf_dcd_gpio.md.

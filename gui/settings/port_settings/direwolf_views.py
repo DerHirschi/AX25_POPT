@@ -26,6 +26,7 @@ from gui.settings import core_link
 from gui.settings.port_settings import direwolf_model as dm
 from gui.settings.port_settings import model as port_model
 from gui.gui_classes.guiCL_info import info_icon
+from gui.gui_classes.guiCL_tooltip import Tooltip
 from gui.settings.port_settings.common import show_state, text_colors
 from gui.settings import remote_fields
 
@@ -35,6 +36,7 @@ LOG_LINES = 300
 NUMBER_ROWS = ('ready_timeout', 'restart_backoff', 'restart_max', 'restart_window', 'stop_timeout')
 LOG_HEIGHT = 4          # lines asked for; the log grows with the status tab
 TIMING_ROWS = ('dwait', 'dcd_gpio')      # TXDELAY/PERSIST/SLOTTIME/TXTAIL/duplex: from the port (PRIO 39 D1)
+TIMING_TIPS = {'dcd_gpio': 'dw_g_dcd_gpio_tip'}    # R71 gap audit: Dire Wolf's own DCD output
 
 
 class DirewolfView:
@@ -218,8 +220,10 @@ class DirewolfView:
         for i, key in enumerate(dm.timing_rows(TIMING_ROWS, self._form, self._ptt_types())):
             r, c = divmod(i, 2)
             ttk.Label(timing, text=self._get(f'dw_g_{key}') + ':').grid(row=r, column=c * 2, sticky='w', pady=1)
-            ttk.Entry(timing, textvariable=self._gvar(frame, key), width=5
-                      ).grid(row=r, column=c * 2 + 1, sticky='w', padx=(6, 16), pady=1)
+            field = ttk.Entry(timing, textvariable=self._gvar(frame, key), width=5)
+            field.grid(row=r, column=c * 2 + 1, sticky='w', padx=(6, 16), pady=1)
+            if key in TIMING_TIPS:
+                Tooltip(field, self._get(TIMING_TIPS[key]))
         self._kiss_label = ttk.Label(timing, text='', wraplength=560, justify='left')
         self._kiss_label.grid(row=1, column=0, columnspan=4, sticky='w', pady=(2, 0))
         fec = ttk.Frame(frame)         # own row: next to rate/modem it was up to 75 px too wide (+10 %)

@@ -1,0 +1,22 @@
+# PoPT CLI-Hilfe (direwolf, de) - Zeilen <= 79, siehe data/help/README.txt
+@short Dire Wolf am Port: DCD-Ausgang und Eingang „Kanal belegt“
+@see AUTOMATION
+Zwei Einstellungen heißen ähnlich, tun aber Verschiedenes:
+1. „DCD-GPIO“ auf dem Reiter Dire Wolf des Ports: Dire Wolfs eigener
+   DCD-Ausgang. PoPT schreibt dafür „DCD GPIO n“ in die direwolf.conf der
+   Instanz. Dire Wolf setzt den Pin, solange es auf dem Kanal ein Signal
+   erkennt; PoPT liest ihn nicht. -1 = aus (ab Werk). Nur unter Linux, nie
+   derselbe Pin wie PTT. Die GPIO-Automation von PoPT und der DCD-Eingang
+   eines Ports nehmen diesen Pin nicht, auch nicht aus einer eigenen
+   direwolf.conf.
+2. „Quelle „Kanal belegt““ auf dem Reiter AX.25: woher PoPT weiß, dass eine
+   andere Station sendet (für „T1 halten bei fremdem Träger“). DCD-Zeilen
+   von Dire Wolf (ab Werk), ein GPIO-Eingang an der DCD- oder
+   Squelch-Leitung des Funkgeräts (nur lesen; ab Werk aktiv-tief, entprellen
+   20 ms, nachhalten 100 ms) oder aus (nie belegt).
+Beim Speichern weist PoPT einen Eingang ab, der schon belegt ist: Bus-Pin,
+Pin der GPIO-Automation oder einer Regel, PTT/DCD-Pin von Dire Wolf, Pin
+eines anderen Ports. Ist er beim Start doch belegt, nimmt der Port die
+DCD-Zeilen von Dire Wolf; das Sicherheitszentrum nennt Port, Pin und Grund.
+Nie 5 V oder 12 V direkt an einen Pin legen: Optokoppler, siehe die
+Anleitung doc/direwolf_dcd_gpio.md.

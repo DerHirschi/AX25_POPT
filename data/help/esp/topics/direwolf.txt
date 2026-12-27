@@ -1,0 +1,21 @@
+# PoPT CLI help (direwolf, esp) - lines <= 79 chars, see data/help/README.txt
+@short Dire Wolf en el puerto: salida DCD y entrada "canal ocupado"
+@see AUTOMATION
+Dos ajustes se llaman parecido, pero hacen cosas distintas:
+1. "GPIO DCD" en la pestaña Dire Wolf del puerto: la salida DCD propia de
+   Dire Wolf. PoPT escribe "DCD GPIO n" en el direwolf.conf de la instancia.
+   Dire Wolf activa el pin mientras detecta una señal en el canal; PoPT no
+   lo lee. -1 = apagado (fábrica). Solo Linux, nunca el mismo pin que el
+   PTT. La automatización GPIO de PoPT y la entrada DCD de un puerto no
+   toman este pin, tampoco desde un direwolf.conf propio.
+2. "Origen canal ocupado" en la pestaña AX.25: de dónde sabe PoPT que otra
+   estación transmite (para "Mantener T1 con portadora ajena"). Líneas DCD
+   de Dire Wolf (fábrica), una entrada GPIO en la línea DCD o squelch del
+   equipo (solo lectura; fábrica activo bajo, antirrebote 20 ms, retención
+   100 ms) o apagado.
+Al guardar, PoPT rechaza una entrada ya ocupada: pin de bus, pin de la
+automatización GPIO o de una regla, pin PTT/DCD de Dire Wolf, pin de otro
+puerto. Si aun así está ocupada al arrancar, el puerto usa las líneas DCD de
+Dire Wolf; el centro de seguridad indica puerto, pin y motivo.
+Nunca conectar 5 V o 12 V directamente a un pin: optoacoplador, ver la guía
+doc/direwolf_dcd_gpio.md.
