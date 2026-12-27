@@ -989,6 +989,17 @@ _DE_EN = {
                              'Pfad korrigieren.',
                              'The digi {} is twice in the path. Every frame would go over it twice - please '
                              'correct the path.'),
+    # connect dialog, N191 'Local (internal)': own station -> another own station over the local interlink
+    'gtab_newcon_local': ('Lokal (intern)', 'Local (internal)'),
+    'gtab_newcon_local_tip': ('Verbindet die gewählte eigene Station direkt mit einer anderen eigenen Station dieser '
+                              'PoPT-Instanz – ohne Port, ohne Digis, ohne Funk. Ziel ist dann deren CLI.',
+                              'Connects the chosen own station directly to another own station of this PoPT - no '
+                              'port, no digis, nothing on air. The target is its CLI.'),
+    'gtab_newcon_no_cli': ('(keine CLI)', '(no CLI)'),
+    'gtab_newcon_off': ('(aus)', '(off)'),
+    'gtab_newcon_local_hist': ('lokal', 'local'),
+    'gtab_newcon_no_target': ('Keine andere eigene Station als Ziel gewählt.',
+                              'No other own station chosen as target.'),
     # settings window, left column groups (DEV-GUI-2, settings_nav)
     'settings_grp_station': ('Station', 'Station'),
     'settings_grp_radio': ('Funk / Ports', 'Radio / ports'),
@@ -1520,6 +1531,44 @@ _TR_MON = {
         'Диги {} дважды в пути. Каждый кадр прошёл бы через него дважды - исправьте путь.',
         'Дігі {} двічі в шляху. Кожен кадр пройшов би через нього двічі - виправте шлях.',
         'El digi {} aparece dos veces en la ruta. Cada trama pasaría dos veces por él - corrija la ruta.'),
+    # connect dialog, N191 (AI translated): NL FR CZ PL PT IT RU UA ES
+    'gtab_newcon_local': ('Lokaal (intern)', 'Local (interne)', 'Místní (interní)', 'Lokalnie (wewn.)',
+                          'Local (interno)', 'Locale (interno)', 'Локально (внутр.)', 'Локально (внутр.)',
+                          'Local (interno)'),
+    'gtab_newcon_local_tip': (
+        'Verbindt het gekozen eigen station direct met een ander eigen station van deze PoPT - zonder poort, '
+        'zonder digis, niets in de lucht. Het doel is dan zijn CLI.',
+        'Relie la station propre choisie directement à une autre station propre de ce PoPT - sans port, sans '
+        'digis, rien sur l’air. La cible est alors sa CLI.',
+        'Spojí zvolenou vlastní stanici přímo s jinou vlastní stanicí tohoto PoPT - bez portu, bez digi, nic do '
+        'éteru. Cílem je pak její CLI.',
+        'Łączy wybraną własną stację bezpośrednio z inną własną stacją tego PoPT - bez portu, bez digi, nic w '
+        'eterze. Celem jest wtedy jej CLI.',
+        'Liga a estação própria escolhida diretamente a outra estação própria deste PoPT - sem porta, sem digis, '
+        'nada no ar. O destino é então a sua CLI.',
+        'Collega la stazione propria scelta direttamente con un’altra stazione propria di questo PoPT - senza '
+        'porta, senza digi, niente in aria. La destinazione è la sua CLI.',
+        'Соединяет выбранную свою станцию напрямую с другой своей станцией этого PoPT - без порта, без диги, '
+        'ничего в эфир. Цель - её CLI.',
+        'З’єднує вибрану власну станцію напряму з іншою власною станцією цього PoPT - без порту, без дігі, '
+        'нічого в ефір. Ціль - її CLI.',
+        'Conecta la estación propia elegida directamente con otra estación propia de este PoPT - sin puerto, sin '
+        'digis, nada al aire. El destino es su CLI.'),
+    'gtab_newcon_no_cli': ('(geen CLI)', '(sans CLI)', '(bez CLI)', '(bez CLI)', '(sem CLI)', '(senza CLI)',
+                           '(без CLI)', '(без CLI)', '(sin CLI)'),
+    'gtab_newcon_off': ('(uit)', '(arrêt)', '(vyp.)', '(wył.)', '(desl.)', '(spento)', '(выкл.)', '(вимк.)',
+                        '(apagada)'),
+    'gtab_newcon_local_hist': ('lokaal', 'local', 'místní', 'lokalnie', 'local', 'locale', 'локально',
+                               'локально', 'local'),
+    'gtab_newcon_no_target': ('Geen ander eigen station als doel gekozen.',
+                              'Aucune autre station propre choisie comme cible.',
+                              'Jako cíl nebyla zvolena žádná jiná vlastní stanice.',
+                              'Nie wybrano innej własnej stacji jako celu.',
+                              'Nenhuma outra estação própria escolhida como destino.',
+                              'Nessun’altra stazione propria scelta come destinazione.',
+                              'Не выбрана другая своя станция как цель.',
+                              'Не вибрано іншу власну станцію як ціль.',
+                              'No se eligió otra estación propia como destino.'),
     # side frame (sketch 22.12., AI translated): NL FR CZ PL PT IT RU UA ES
     'gtab_side_stations': ('Stations', 'Stations', 'Stanice', 'Stacje', 'Estações', 'Stazioni', 'Станции', 'Станції',
                            'Estaciones'),

@@ -1,0 +1,13 @@
+# PoPT help (newconn, pt) - lines <= 79 chars, see data/help/README.txt
+@short Diálogo de ligação: porta, destino, caminho, estação, local
+Em cima os botões de porta: o verde está escolhido. Destino: o indicativo e,
+separados por espaços, os digis do caminho (p. ex. "MD2ABC MD3DIG"). Em portas
+AXIP também IP e porta da outra estação. Abaixo a estação própria, o seu SSID e
+o canal. O menu Histórico apaga a lista dos destinos recentes.
+Local (interno): liga a estação própria escolhida diretamente a outra estação
+própria deste PoPT, pela ligação interna, sem porta, nada no ar. Caminho, AXIP
+e SSID desaparecem; o destino é uma escolha entre as outras estações próprias.
+"(sem CLI)" ou "(desl.)": essa estação não aceita ligações, o PoPT recusa então
+com uma mensagem no QSO. O texto escrito vai para a CLI do destino. No
+histórico uma tal ligação aparece como "<destino> (LOCAL)". Nada chega à lista
+MH.
