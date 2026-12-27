@@ -37,9 +37,9 @@ class Base(unittest.TestCase):
         self.addCleanup(p.stop)
         self.now = [1000.0]
         clock = lambda: self.now[0]     # noqa: E731
-        for name, every in (('_REFUSED_AUDIT', commands.AUDIT_REFUSED_EVERY_S),
-                            ('_SAME_AUDIT', commands.AUDIT_SAME_EVERY_S)):
-            p = mock.patch.object(commands, name, Throttle(every, clock=clock))
+        for name, obj in (('_REFUSED_AUDIT', Throttle(commands.AUDIT_REFUSED_EVERY_S, clock=clock)),
+                          ('_SAME_AUDIT', commands._SameRuns(clock=clock))):
+            p = mock.patch.object(commands, name, obj)
             p.start()
             self.addCleanup(p.stop)
         self.ran = []
@@ -134,6 +134,30 @@ class TestBundled(Base):
         for value in (1, 2, 3):
             self.audit(adm, 'cfg.set', {'area': 'beacon', 'value': {'on': value}})
         self.assertEqual(len(self.sec.lines), 3)
+
+    def test_back_and_forth_never_lost(self):
+        """ A, B, A within the window: three lines - who reads the audit sees the last state """
+        adm = self.net('admin')
+        for on in (True, False, True):
+            self.audit(adm, 'cfg.set', {'area': 'beacon', 'value': {'on': on}})
+        self.assertEqual([line[4]['args'] for line in self.sec.lines],
+                         ["{'area': 'beacon', 'value': {'on': True}}", "{'area': 'beacon', 'value': {'on': False}}",
+                          "{'area': 'beacon', 'value': {'on': True}}"])
+
+    def test_run_then_other_keeps_the_count(self):
+        adm = self.net('admin')
+        for _ in range(5):
+            self.audit(adm, 'cfg.set', {'area': 'beacon', 'value': {'on': True}})
+        self.audit(adm, 'cfg.set', {'area': 'beacon', 'value': {'on': False}})
+        self.assertEqual(len(self.sec.lines), 2)
+        self.assertEqual(self.sec.lines[1][4]['repeated_prev'], 4)
+        self.assertNotIn('repeated', self.sec.lines[1][4])
+
+    def test_runs_memory_bounded(self):
+        runs = commands._SameRuns(clock=lambda: 0.0, max_keys=3)
+        for n in range(10):
+            runs.allow(('c', str(n)), 'd')
+        self.assertEqual(len(runs._runs), 3)
 
     def test_other_client_or_command_own_line(self):
         self.audit(self.net('admin'), 't.core', {'value': 5})

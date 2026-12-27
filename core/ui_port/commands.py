@@ -360,10 +360,44 @@ AUDIT_REFUSED_EVERY_S = 60.0
 _REFUSED_AUDIT = Throttle(AUDIT_REFUSED_EVERY_S)
 # SECURITY>RECHTE-49 SOLL 1: the audit store keeps at most MAX_AUDIT_LINES_DAY lines a day; a remote GUI that writes
 # the same thing again and again (a slider, a script) must not use them up (audit_healthy would turn False and
-# lines like login_fail would be lost). The same client, command and arguments within AUDIT_SAME_EVERY_S: the first
-# line counts, the repeats go into 'repeated' of the next one. Other arguments (a real change) stay single lines
+# lines like login_fail would be lost). The same client, command and arguments ONE AFTER THE OTHER within
+# AUDIT_SAME_EVERY_S: the first line counts, the repeats go into 'repeated' of the next same one, or 'repeated_prev'
+# of the next other one. Any change of the arguments is a line at once (A, B, A: three lines; SECURITY>RECHTE-51)
 AUDIT_SAME_EVERY_S = 60.0
-_SAME_AUDIT = Throttle(AUDIT_SAME_EVERY_S)
+AUDIT_RUNS_MAX = 4096           # clients x commands remembered (the oldest forgotten first)
+
+
+class _SameRuns:
+    """ SECURITY>RECHTE-51 SOLL 1: only a run of the SAME line one after the other is bundled - any change of the
+    arguments writes at once, also back to an earlier value (A, B, A: three lines). Per (client, command) the last
+    digest, the start of its window and the repeats swallowed. allow(key, digest) -> (write, extra detail) """
+
+    def __init__(self, every: float = AUDIT_SAME_EVERY_S, clock=None, max_keys: int = AUDIT_RUNS_MAX):
+        import collections
+        import time
+        self.every, self.max_keys = float(every), int(max_keys)
+        self._clock = clock or time.monotonic
+        self._runs = collections.OrderedDict()
+        self._lock = threading.Lock()
+
+    def allow(self, key, digest: str):
+        now = self._clock()
+        with self._lock:
+            run = self._runs.get(key)
+            if run is not None and run[0] == digest and now - run[1] < self.every:
+                run[2] += 1
+                return False, {}
+            extra = {}
+            if run is not None and run[2]:
+                extra = {'repeated': run[2]} if run[0] == digest else {'repeated_prev': run[2]}
+            self._runs[key] = [digest, now, 0]
+            self._runs.move_to_end(key)
+            while len(self._runs) > self.max_keys:
+                self._runs.popitem(last=False)
+            return True, extra
+
+
+_SAME_AUDIT = _SameRuns()
 
 
 def _digest(text: str) -> str:
@@ -388,12 +422,10 @@ def _security_audit(rec, role, name, args, refused: str = ''):
             if name in AUDIT_OWN_LINE:
                 return
             text = _short(args, AUDIT_ARGS_MAX)
-            ok, swallowed = _SAME_AUDIT.allow((_short(getattr(rec, 'id', '')), _short(name), _digest(text)))
+            ok, extra = _SAME_AUDIT.allow((_short(getattr(rec, 'id', '')), _short(name)), _digest(text))
             if not ok:
                 return
-            detail = {'args': text}
-            if swallowed:
-                detail['repeated'] = swallowed
+            detail = dict({'args': text}, **extra)
             action = 'net_command'
         from core.security import get_security
         get_security().audit('gui', action, call=account, ip=peer, role=_short(role, 12), command=_short(name),
