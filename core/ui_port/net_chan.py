@@ -67,6 +67,13 @@ def exact_call(call) -> str:
     return base if not ssid or int(ssid) == 0 else f'{base}-{int(ssid)}'
 
 
+def account_key(account) -> str:
+    """ the one owner key of a login account: 'account:<BASE CALL>' - every SSID of a login is the same account
+    (SECURITY>CORE-106 SOLL 1: the connection limit and the buckets count per base call); '' for no valid call """
+    base = base_call(account)
+    return f'account:{base}' if base else ''
+
+
 def net_below_admin(rec) -> bool:
     """ the client came over the net with a role below admin (unknown or broken: True - the strict rule) """
     try:
@@ -169,7 +176,7 @@ def net_chan_refusal(core, rec, conn, ch_id) -> str:
             return 'station type'
         if _peer_level(conn) not in PLAIN_PEER_LEVELS:
             return 'peer rights'
-        if getattr(conn, 'built_by_client', '') == f'account:{str(rec.account).strip().upper()}':
+        if getattr(conn, 'built_by_client', '') == account_key(rec.account):
             return ''
         if getattr(conn, 'is_incoming_conn', False) is True:
             me = _port_station(core, conn)
@@ -206,7 +213,9 @@ CONNECT_AXIP = 'AXIP address: only the known one of the destination'
 
 def own_conns(core, account: str) -> int:
     """ connections the account built (built_by_client == 'account:<CALL>'), also those still connecting """
-    key = f'account:{account.upper()}'
+    key = account_key(account)
+    if not key:
+        return NET_MAX_CONNS             # fail closed: counts as full
     return sum(1 for conn in core.get_all_connections().values()
                if getattr(conn, 'built_by_client', None) == key)
 

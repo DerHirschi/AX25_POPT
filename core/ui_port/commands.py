@@ -324,6 +324,7 @@ ARGS_NOT_AUDITED = frozenset({'gui.own_password_set'})
 AUDIT_REDACT = {
     'udbsync.key_set': ('key',),        # the partner's sync key
     'bbs.fwdneg_start': ('code',),      # the forward code (bbs.fwdneg_code is secret_result)
+    'chan.send': ('text',),             # PRIO 108: never the QSO text, only its length (net_chan.audit_send)
 }
 
 
@@ -531,14 +532,15 @@ def client_is_admin(core, client) -> bool:
 
 def owner_key(core, client) -> str:
     """ R72 (SECURITY>CORE-91, KOORDINATION): who a connection built by a client below admin belongs to - its
-    login account ('account:<CALL>', the same after the remote GUI connects again), else the client id
-    ('client:<id>', a local client below admin has no account); '' for an unknown client (owns nothing) """
+    login account ('account:<BASE CALL>', the same after the remote GUI connects again and for every SSID of the
+    login: net_chan.account_key, SECURITY>CORE-106 SOLL 1), else the client id ('client:<id>', a local client below
+    admin has no account, an account that is no call owns only its own); '' for an unknown client (owns nothing) """
     try:
         rec = registry(core).get(client)
         if rec is None:
             return ''
-        account = str(getattr(rec, 'account', '') or '').strip().upper()
-        return f'account:{account}' if account else f'client:{rec.id}'
+        from core.ui_port.net_chan import account_key
+        return account_key(getattr(rec, 'account', '')) or f'client:{rec.id}'
     except Exception:       # noqa: BLE001  fail closed: an unknown owner owns nothing
         return ''
 

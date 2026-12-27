@@ -332,6 +332,12 @@ class TestCommands(Base):
         self.send(self.admin, 1)                                  # admin: no extra line
         self.assertEqual(self.sec.audit.call_args_list, [])
 
+    def test_no_qso_text_in_the_net_audit(self):
+        """ SECURITY>CORE-106: the audit of a network chan.send (S5 hook, also the security audit line of R73)
+        carries no text """
+        self.assertEqual(C._audit_args('chan.send', {'ch_id': 1, 'text': 'geheim-text', 'encoding': ''}),
+                         {'ch_id': 1, 'text': '***', 'encoding': ''})
+
     def test_disconnect_all_only_own(self):
         A._chan_disconnect_all(self.core, self.op)
         self.assertEqual({ch: c.disco for ch, c in self.conns.items()}, {1: 1, 2: 1, 3: 0, 4: 0})
@@ -536,6 +542,32 @@ class TestConnect(Base):
         self.refused(N.CONNECT_MAX, client=other.id, ch=9)
         self.conns.pop(5)                                                   # one is gone
         self.connect(ch=9)
+
+    def test_login_with_ssid_is_the_same_account(self):
+        """ SECURITY>CORE-106 SOLL 1: a login MD2OPS-5 is the account MD2OPS - one owner key, the limit of
+        NET_MAX_CONNS and the buckets over every SSID of the login """
+        ssid = self.core.ui_clients.register('net', 'operator', 'MD2OPS-5')
+        self.assertEqual(C.owner_key(self.core, ssid.id), f'account:{ACCOUNT}')
+        for n in range(N.NET_MAX_CONNS - 1):
+            self.connect(ch=5 + n)
+        self.connect(client=ssid.id, ch=8)                                  # the third, under the SSID login
+        self.assertEqual(self.built[-1][1].built_by_client, f'account:{ACCOUNT}')
+        self.refused(N.CONNECT_MAX, client=ssid.id, ch=9)                   # no fourth one
+        self.refused(N.CONNECT_MAX, ch=9)
+        self.assertEqual(self.why(8), '')                                   # the plain login uses it too
+        with mock.patch.object(N.SEND_BUCKET, '_clock', lambda: 0.0):
+            A._chan_send(self.core, ssid.id, ch_id=8, text='x' * N.NET_SEND_BURST, encoding='', use_prp=False)
+            with self.assertRaises(JobFailed), self.assertLogs('PoPT', 'WARNING'):
+                A._chan_send(self.core, self.op, ch_id=8, text='y', encoding='', use_prp=False)     # one bucket
+
+    def test_one_account_key(self):
+        for raw, key in (('MD2OPS', 'account:MD2OPS'), ('md2ops-5', 'account:MD2OPS'),
+                         (' MD2OPS-15 ', 'account:MD2OPS'), ('MD2OPS-16', ''), ('', ''), (None, ''), ('not a call', '')):
+            with self.subTest(raw):
+                self.assertEqual(N.account_key(raw), key)
+        bad = self.core.ui_clients.register('net', 'operator', 'not a call')
+        self.assertEqual(C.owner_key(self.core, bad.id), f'client:{bad.id}')     # owns only its own
+        self.assertEqual(N.own_conns(self.core, 'not a call'), N.NET_MAX_CONNS)
 
     def test_admin_and_local_as_before(self):
         self.remote = False
