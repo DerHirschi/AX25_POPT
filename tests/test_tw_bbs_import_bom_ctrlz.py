@@ -43,7 +43,7 @@ class BomCtrlZ(Base):
         self.ok(BOM + mail(subject='A') + SUB, 1)
 
     def test_ctrlz_between_mails_is_bad(self):
-        self.bad(mail(subject='A') + SUB + b'\r\n' + mail(subject='B'), line=5)
+        self.bad(mail(subject='A') + SUB + b'\r' + mail(subject='B'), line=5)
 
     def test_ctrlz_in_a_mail_is_text(self):
         """ spec 2. (BBS>TESTWACHE-23): a ^Z in the text of a mail is text """
