@@ -532,6 +532,15 @@ class GuiUtilities:
             self._main_win.clipboard_clear()
             self._main_win.clipboard_append(self._mon_txt.selection_get())
             self._mon_txt.tag_remove(tk.SEL, "1.0", tk.END)
+        else:
+            return
+        self._focus_back()
+
+    def _focus_back(self):
+        """ R73 (user): after copy / cut the cursor goes back into the input (gui/guiMain/input_focus) """
+        focus = getattr(self._root_cl, 'input_focus', None)
+        if focus is not None:
+            focus.after_copy()
 
     def _cut_select(self):
         if self._inp_txt.tag_ranges("sel"):
@@ -539,6 +548,7 @@ class GuiUtilities:
             self._main_win.clipboard_append(self._inp_txt.selection_get())
             self._inp_txt.delete('sel.first', 'sel.last')
             self._inp_txt.see(tk.INSERT)
+        self._focus_back()
 
     def _clipboard_past(self):
         try:

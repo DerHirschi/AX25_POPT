@@ -355,6 +355,9 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         self._guiUtils.init_r_click_men()   # R-Click Menu
         self._guiUtils.set_binds()          # Global Key-Bindings
         self._guiUtils.set_keybinds()       # Key-Bindings
+        # R73 (user): the cursor back into the input field (a window closed or left, after copy, channel switch)
+        from gui.guiMain.input_focus import InputFocus
+        self.input_focus = InputFocus(self.main_win, self.inp_txt, (self.qso_txt, self.mon_txt))
         self.view_mode.bind_keys()          # G6: F11, Ctrl+F11
         for key in MON_FBAR_KEYS:           # GUI-79: Ctrl+Shift+F opens/closes the monitor quick filter
             self.main_win.bind(key, lambda _e: self.monFrame.filter_host.toggle())
@@ -1364,6 +1367,9 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         self._reset_noty_bell()
         self.Pacman.update_plot_f_ch(self.channel_index)
         self._kanal_switch()  # Sprech
+        focus = getattr(self, 'input_focus', None)
+        if focus is not None:       # R73: a channel button took the focus - back to the input, cursor kept
+            focus.soon()
 
     # =====================================
     def ch_status_update(self):
