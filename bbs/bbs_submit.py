@@ -48,6 +48,10 @@ def is_call(call: str) -> bool:
 # and a number ('12') is a call there too - so a call without a digit is a PN when it is addressed to a packet
 # BBS, and a bulletin only to a distributor of the list.
 PN_ALIASES = ('SYSOP',)         # names the box takes as PN receivers (the CC table copies SYSOP to the sysop)
+# R74 (KOORDINATION): rubrics that are AX.25-valid calls but topics - 'S ALL@<box>' stays a bulletin, no PN to
+# 'ALL'. Kept small; the box adds local_theme and the rubrics its bulletin DB already has (BBS.is_rubric). A real
+# call of the user DB wins (a user 'INFO' gets a PN, rare).
+RUBRICS = ('ALL', 'AMSAT', 'DX', 'HELP', 'INFO', 'KEPS', 'NEWS', 'TEST', 'WX')
 
 
 def _has_digit(text: str) -> bool:
@@ -63,19 +67,32 @@ def is_packet_bbs(label: str, known=()) -> bool:
     return _has_digit(label) or label in {str(k or '').upper().split('-')[0] for k in (known or ())}
 
 
-def mail_type(to: str, at: str = '', dists=(), known_bbs=(), themes=()) -> str:
+def is_rubric_name(name: str, themes=(), rubric=None, is_user=None) -> bool:
+    """ a topic, not a station: RUBRICS, a topic of themes (local_theme) or one the box knows (rubric(name), its
+        bulletin DB) - unless the user DB has a real call of that name (is_user(name)) """
+    name = str(name or '').upper().split('-')[0]
+    if not name:
+        return False
+    hit = name in RUBRICS or name in {str(t).upper() for t in (themes or ())} \
+        or (callable(rubric) and rubric(name) is True)
+    return hit and not (callable(is_user) and is_user(name) is True)
+
+
+def mail_type(to: str, at: str = '', dists=(), known_bbs=(), themes=(), rubric=None, is_user=None) -> str:
     """ 'P' or 'B' for 'S to[@at]' (BOX S, SMTP RCPT): only the decision, check_address checks the address after.
-        - no receiver: 'P' (the prompt asks); a call with a digit: 'P' (as before); an alias (SYSOP): 'P';
-        - at a distributor of dists (one label) or to a topic of themes: 'B';
-        - a call addressed to a packet BBS (is_packet_bbs): 'P' - also a CB call without a digit, a number;
-        - anything else: 'B' (ALL, a rubric without @, an unknown distributor) """
+        1. no receiver: 'P' (the prompt asks); a call with a digit: 'P' (as before); an alias (SYSOP): 'P';
+        2. at a distributor of dists (one label): 'B';
+        3. a rubric (is_rubric_name: RUBRICS, themes, the box's bulletin DB; a real user call wins): 'B';
+        4. a call addressed to a packet BBS (is_packet_bbs): 'P' - also a CB call without a digit, a number;
+        5. anything else: 'B' (a rubric without @, an unknown distributor) """
     to = str(to or '').upper()
     at = str(at or '').upper()
     base = to.split('-')[0]
     if not to or (_has_digit(base) and is_call(to)) or base in PN_ALIASES:
         return 'P'
-    if (at and '.' not in at and at in {str(d).upper() for d in (dists or ())}) \
-            or base in {str(t).upper() for t in (themes or ())}:
+    if at and '.' not in at and at in {str(d).upper() for d in (dists or ())}:
+        return 'B'
+    if is_rubric_name(base, themes, rubric, is_user):
         return 'B'
     if at and is_call(to) and is_packet_bbs(at.split('.')[0], known_bbs):
         return 'P'

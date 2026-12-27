@@ -1441,15 +1441,18 @@ class BoxCLI(DefaultCLI):
         return self._cmd_box_sp() if cmd == 'SP' else self._cmd_box_sb()
 
     def _s_lists(self) -> tuple:
-        """ (distributors, known BBS, topics) for mail_type: web_bl_dist + local_dist, own call + forward
-            partners, local_theme; empty lists without a box """
+        """ (distributors, known BBS, topics, rubric, is_user) for mail_type: web_bl_dist + local_dist, own call +
+            forward partners, local_theme, the box's bulletin rubrics and user DB; empty without a box """
         get_bbs = getattr(getattr(self, '_port_handler', None), 'get_bbs', None)
         bbs = get_bbs() if callable(get_bbs) else None
         cfg = bbs.get_pms_cfg() if callable(getattr(bbs, 'get_pms_cfg', None)) else {}
         cfg = cfg if isinstance(cfg, dict) else {}
         partners = bbs.get_fwd_partner_calls() if callable(getattr(bbs, 'get_fwd_partner_calls', None)) else []
         dists = list(cfg.get('web_bl_dist') or []) + list(cfg.get('local_dist') or [])
-        return dists, [cfg.get('user', '')] + list(partners or []), list(cfg.get('local_theme') or [])
+        rubric = getattr(bbs, 'is_rubric', None)
+        is_user = getattr(bbs, 'is_user_call', None)
+        return (dists, [cfg.get('user', '')] + list(partners or []), list(cfg.get('local_theme') or []),
+                rubric if callable(rubric) else None, is_user if callable(is_user) else None)
 
     def _cmd_box_ll(self):
         bbs = self._port_handler.get_bbs()

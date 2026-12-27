@@ -80,13 +80,19 @@ themselves. In order:
 
 1. no receiver (the prompt asks), a **call with a digit** in the base call, or the alias **`SYSOP`**
    (`PN_ALIASES`; the CC table copies it to the sysop) → PN, with or without `@BBS` / a full H address;
-2. `@` a distributor of the list (one label; SMTP: `web_bl_dist`, BOX: `web_bl_dist` and `local_dist`) or a local
-   topic (`local_theme`, BOX) → bulletin;
-3. a call (`is_call`, ASCII, SSID 0–15) addressed to a **packet BBS** → PN. In the CB net calls often have no digit
+2. `@` a distributor of the list (one label; SMTP: `web_bl_dist`, BOX: `web_bl_dist` and `local_dist`) → bulletin;
+3. a **rubric** → bulletin, also `@` a packet BBS (`S ALL@MD2BBS` stays a bulletin as before, no PN to `ALL`;
+   KOORDINATION R74): the fixed list `bbs_submit.RUBRICS` (`ALL`, `AMSAT`, `DX`, `HELP`, `INFO`, `KEPS`, `NEWS`,
+   `TEST`, `WX`), a topic of `local_theme`, or a rubric the bulletin DB already has (`BBS.is_rubric`, read at most
+   every 60 s). A real call of the user DB wins (`BBS.is_user_call`): a user named `INFO` gets a PN (rare). The
+   distributor is then the own box / its local distribution as the BOX always did; over SMTP a rubric to the own box
+   (also with its H route) becomes a bulletin of the own box (`RUBRIC@<own call>`), only while bulletins over SMTP
+   are on (`web_bl_dist` not empty), to another box `550 5.7.1 distributor not allowed`;
+4. a call (`is_call`, ASCII, SSID 0–15) addressed to a **packet BBS** → PN. In the CB net calls often have no digit
    and a number (`12`) is a call too. A packet BBS (`is_packet_bbs`) is the first label of the address: a call with
    a digit, or a call the box knows - its own call or a forward partner (a CB box without a digit). Anything else is
    no packet BBS (fail closed): `GMX` of `GMX.DE` never is;
-4. anything else → bulletin (rubric), e.g. `ALL`, `AMSAT` without `@`, an unknown distributor.
+5. anything else → bulletin (rubric), e.g. `ALL`, `AMSAT` without `@`, an unknown distributor.
 
 | `RCPT TO` | Result | Check |
 |---|---|---|
@@ -95,6 +101,7 @@ themselves. In order:
 | `MD2ABC`, `MD2ABC@<own BBS>` | local PN | the same |
 | `SYSOP`, `SYSOP@MD2BBS`, `SYSOP@MD2BBS.#XX.DEU.EU` | PN to SYSOP (R74) | the same |
 | `KARL@MD2BBS`, `12@MD2BBS`, `KARL@<partner without digit>` | PN, CB call without a digit / a number (R74) | the same |
+| `ALL@MD2BBS` (own box), `INFO@MD2BBS.#XX.DEU.EU` | bulletin of the own box (R74; only with `web_bl_dist` set) | rubric list, bulletin DB, user DB |
 | `AMSAT@WW` | bulletin, rubric AMSAT, distributor WW | `check_address('B', …)`, distributor in `web_bl_dist` |
 | `AMSAT` | `550 5.1.3` (a bulletin needs a distributor) | – |
 | `name@example.org`, `SYSOP@GMX.DE`, `KARL@<unknown BBS without digit>.DEU.EU` | `550 5.7.1 only packet addresses` | refused before anything is stored |

@@ -1853,6 +1853,31 @@ class BBS:
         return submit.check_address(str(typ or '').upper(), call, bbs_addr, str(cfg.get('user', '') or ''),
                                     user_db, cfg.get('local_dist', []) or [], cfg.get('local_theme', []) or [])
 
+    RUBRIC_CACHE_S = 60
+
+    def is_rubric(self, name: str) -> bool:
+        """ R74: a rubric the bulletin DB already has (bbs_submit.mail_type, BOX S and SMTP). Read from the DB at
+            most every RUBRIC_CACHE_S; False without a DB (any thread) """
+        now = time.monotonic()
+        cache = self.__dict__.get('_rubric_cache')
+        if cache is None or now - cache[0] > self.RUBRIC_CACHE_S:
+            try:
+                rows = self._db.bbs_web_rubrics('B', exclude_flags=('DL',), limit=1000) or []
+                names = frozenset(str(row[0] or '').upper() for row in rows)
+            except Exception as ex:
+                BBS_LOG.debug(self._logTag + f'rubrics: {ex!r}')
+                names = frozenset()
+            cache = self._rubric_cache = (now, names)
+        return str(name or '').upper() in cache[1]
+
+    def is_user_call(self, call: str) -> bool:
+        """ R74: the user DB has an entry of this call (then a rubric-like name gets a PN); never adds one """
+        try:
+            user_db = self.get_userDB()
+            return user_db is not None and user_db.get_entry(str(call or ''), add_new=False) is not None
+        except Exception:       # noqa: BLE001 - no user DB: no real call known, the rubric rule decides
+            return False
+
     def submit_user_msg(self, sender: str, typ: str, to: str, at: str, subject, body,
                         max_bytes=submit.WEB_MAX_BYTES, sync: bool = False, origin: str = '', src: str = '') -> dict:
         """ Web (any thread): address check, text check, store; the forward follows within 2 s (main_cron).

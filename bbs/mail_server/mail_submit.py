@@ -81,18 +81,27 @@ def parse_path(arg: str):
     return local, domain
 
 
-def classify(local: str, domain: str, bl_dists, known_bbs=()) -> Rcpt:
+def classify(local: str, domain: str, bl_dists, known_bbs=(), own: str = '', themes=(), rubric=None,
+             is_user=None) -> Rcpt:
     """ the rule of the BOX command S (bbs_submit.mail_type, R74): a call with a digit, SYSOP, or a call - also a
         CB call without a digit, a number - to a packet BBS -> PN; a rubric to a distributor of bl_dists ->
-        bulletin. known_bbs: the own call and the forward partners (a CB BBS without a digit). Raises Refused """
+        bulletin. known_bbs: the own call and the forward partners (a CB BBS without a digit). A rubric (ALL,
+        INFO, local_theme, one of the bulletin DB; rubric/is_user as BBS.is_rubric / is_user_call) to the own
+        box (own, also with its H route) is a bulletin of the own box, like 'S ALL@<own box>' at the BOX - only
+        while bulletins over SMTP are on (bl_dists not empty). Raises Refused """
     from bbs.bbs_submit import mail_type, is_packet_bbs
     text = safe_text(f'{local}@{domain}' if domain else local, LOG_TEXT)
-    if len(local) <= 6 and mail_type(local, domain, bl_dists, known_bbs) == 'P':
+    if len(local) <= 6 and mail_type(local, domain, bl_dists, known_bbs, themes, rubric, is_user) == 'P':
         if domain and not is_packet_bbs(domain.split('.')[0], known_bbs):
             raise Refused('550', '5.7.1', 'only packet addresses', event='relay')      # e.g. an Internet domain
         return Rcpt('P', local, domain, text)
     if not domain:
         raise Refused('550', '5.1.3', 'a bulletin needs @distributor')
+    own = str(own or '').upper().split('-')[0]
+    if own and domain.split('.')[0].split('-')[0] == own and not domain.startswith('#'):
+        if not bl_dists:
+            raise Refused('550', '5.7.1', 'no distributor for bulletins (web_bl_dist empty)')
+        return Rcpt('B', local, own, text)                  # the local distribution of the own box
     if '.' in domain or domain.startswith('#'):
         raise Refused('550', '5.7.1', 'only packet addresses', event='relay')              # RUBRIC@DIST, one label
     allowed = {str(d).upper() for d in (bl_dists or ())}
@@ -368,7 +377,12 @@ class Submitter:
         if path is None or path == ('', ''):
             raise Refused('550', '5.7.1', 'only packet addresses', event='relay')
         bbs = self._bbs()
-        entry = classify(path[0], path[1], _dists(bbs), _known_bbs(bbs))
+        cfg = bbs.get_pms_cfg() if callable(getattr(bbs, 'get_pms_cfg', None)) else {}
+        cfg = cfg if isinstance(cfg, dict) else {}
+        rubric, is_user = getattr(bbs, 'is_rubric', None), getattr(bbs, 'is_user_call', None)
+        entry = classify(path[0], path[1], _dists(bbs), _known_bbs(bbs), own=str(cfg.get('user', '') or ''),
+                         themes=cfg.get('local_theme') or [], rubric=rubric if callable(rubric) else None,
+                         is_user=is_user if callable(is_user) else None)
         return self._admit(bbs, call, entry, pending)
 
     def bulletin(self, call: str, rubric: str, distribution: str = '') -> Rcpt:
