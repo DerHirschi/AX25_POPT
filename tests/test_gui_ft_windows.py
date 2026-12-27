@@ -76,6 +76,7 @@ class TestDeleteUpload(unittest.TestCase):
         calls = dict(state=[], refresh=[], sel_cleared=[])
         tree = SimpleNamespace(selection=lambda: sel, selection_set=lambda v: calls['sel_cleared'].append(v))
         w = SimpleNamespace(_tree_share=tree, _upl_state='upl', _getTabStr=lambda key: f'<{key}>{{}}{{}}',
+                            _share_view=SimpleNamespace(get=lambda: 'quar'),       # R73 L1: the quarantine view
                             _refresh_share=lambda keep_msg=False: calls['refresh'].append(keep_msg))
         return w, calls
 

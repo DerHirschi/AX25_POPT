@@ -24,6 +24,7 @@ import tkinter as tk
 from tkinter import messagebox, ttk
 
 from core.ui_port.plain import thaw
+from gui.ft import ft_private_view as priv_view
 from gui.ft import ft_view
 from gui.ft.ft_pacsat_tab import PacsatTab
 from gui.ft.ft_tkfont import text_width
@@ -239,19 +240,32 @@ class FileTransferManager(PoPTToplevel):
         self._share_state.pack(anchor='w')
         self._upl_state = ttk.Label(page)
         self._upl_state.pack(anchor='w', pady=(2, 6))
-        ttk.Label(page, text=self._getTabStr('ft_share_quar')).pack(anchor='w')
+        # R73 L1: one list, the switch quarantine / private over it (no second tree: the height at 1120x640)
+        views = ttk.Frame(page)
+        views.pack(anchor='w', fill=tk.X)
+        ttk.Label(views, text=self._getTabStr('ft_share_quar') + ':').pack(side=tk.LEFT, padx=(0, 6))
+        self._share_view = tk.StringVar(self, value='quar')
+        self._private_enabled = False
+        for view, key in zip(priv_view.VIEWS, ('ft_priv_view_quar', 'ft_priv_view_priv')):
+            ttk.Radiobutton(views, text=self._getTabStr(key), value=view, variable=self._share_view,
+                            command=self._share_view_changed).pack(side=tk.LEFT, padx=(0, 8))
         frame, self._tree_share = self._tree(page, SHARE_COLS,
                                              ('ft_col_call', 'ft_col_file', 'ft_col_size', 'ft_col_time'),
                                              (120, 320, 90, 130), self._samples('size', 'time'))
         frame.pack(fill=tk.BOTH, expand=True)
+        self._tree_share.bind('<<TreeviewSelect>>', lambda _e: self._share_buttons(), add='+')
         btns = ttk.Frame(page)
         btns.pack(fill=tk.X, pady=(6, 0))
-        ttk.Button(btns, text=self._getTabStr('ft_btn_upl_del'), command=self._delete_upload).pack(side=tk.LEFT)
+        self._del_btn = ttk.Button(btns, text=self._getTabStr('ft_btn_upl_del'), command=self._delete_upload)
+        self._del_btn.pack(side=tk.LEFT)
+        self._rel_btn = ttk.Button(btns, text=self._getTabStr('ft_btn_priv_rel'), command=self._release_private)
+        self._rel_btn.pack(side=tk.LEFT, padx=(6, 0))
         ttk.Button(btns, text=self._getTabStr('ft_btn_open_quar'),
                    command=lambda: self._open_path('upload_root')).pack(side=tk.LEFT, padx=(6, 0))
         ttk.Button(btns, text=self._getTabStr('ft_btn_open_share'),
                    command=lambda: self._open_path('share_root')).pack(side=tk.LEFT, padx=(6, 0))
         ttk.Label(page, text=self._getTabStr('ft_share_hint'), wraplength=900).pack(anchor='w', pady=(6, 0))
+        self._share_buttons()
 
     # ================================================================ refresh
     def tasker(self):
@@ -447,11 +461,23 @@ class FileTransferManager(PoPTToplevel):
 
     def _refresh_share(self, keep_msg: bool = False):
         """ the uploads are listed on the disk by the core: asked in its worker (ft.uploads is slow), shown when the
-            answer comes (one question at a time) """
+            answer comes (one question at a time). R73 L1: in the view 'private' ft.private instead, and
+            ft.private once in the view 'quarantine' too (only whether private files are on, for the button) """
         if self._upl_job:
             return
-        self._upl_job = ui_access.core_query_then(self._owner, 'ft.uploads',
-                                                  lambda ok, error, answer: self._show_share(ok, answer, keep_msg))
+        if self._share_view.get() == 'priv':
+            self._ask_share('ft.private', lambda ok, error, answer: self._show_private(ok, answer, keep_msg))
+            return
+        self._ask_share('ft.uploads', lambda ok, error, answer: self._show_share(ok, answer, keep_msg))
+        ui_access.core_query_then(self._owner, 'ft.private', lambda ok, error, answer: self._private_on(ok, answer))
+
+    def _ask_share(self, query: str, done):
+        """ one question at a time; an answer that came at once (no core, a test facade) has set _upl_job back to 0
+            already, and the job number must not block the next question then """
+        self._upl_job = -1
+        job = ui_access.core_query_then(self._owner, query, done)
+        if self._upl_job == -1:
+            self._upl_job = job
 
     def _show_share(self, ok: bool, answer, keep_msg: bool = False):
         self._upl_job = 0
@@ -466,20 +492,105 @@ class FileTransferManager(PoPTToplevel):
             if not keep_msg:
                 show_state(self._upl_state, 'up' if upl else 'off',
                            self._getTabStr('ft_share_upl_on' if upl else 'ft_share_upl_off'))
-            rows = {}
-            for e in answer.get('uploads') or ():
-                when = time.strftime('%d.%m. %H:%M', time.localtime(e['mtime'])) if e.get('mtime') else ''
-                rows[f"{e['call']}/{e['name']}"] = (e['call'], e['name'], ft_view.fmt_size(e['size'], self._getTabStr),
-                                                    when)
-            sync_tree(self._tree_share, rows)
+            if self._share_view.get() != 'quar':
+                return              # switched to 'private' meanwhile: its own answer fills the list
+            sync_tree(self._tree_share, priv_view.rows_of(answer.get('uploads'), self._getTabStr))
+            self._share_buttons()
         except tk.TclError:
             pass                    # the window was closed meanwhile
+
+    # ---------------------------------------------------------------- private files (R73 L1)
+    def _private_on(self, ok: bool, answer):
+        self._private_enabled = bool(ok and answer is not None and thaw(answer).get('private_enabled'))
+        try:
+            self._share_buttons()
+        except tk.TclError:
+            pass
+
+    def _show_private(self, ok: bool, answer, keep_msg: bool = False):
+        self._upl_job = 0
+        answer = thaw(answer) if ok and answer is not None else {}
+        self._private_enabled = bool(answer.get('private_enabled'))
+        try:
+            if not keep_msg:
+                show_state(self._upl_state, 'up' if self._private_enabled else 'off',
+                           self._getTabStr('ft_priv_on' if self._private_enabled else 'ft_priv_off'))
+            if self._share_view.get() != 'priv':
+                return
+            # switched off: the list stays empty (SKIZZE_L1 §3), the files are only kept on the disk
+            files = answer.get('files') if self._private_enabled else ()
+            sync_tree(self._tree_share, priv_view.rows_of(files, self._getTabStr))
+            self._share_buttons()
+        except tk.TclError:
+            pass
+
+    def _share_view_changed(self):
+        priv = self._share_view.get() == 'priv'
+        self._del_btn.configure(text=self._getTabStr('ft_btn_priv_del' if priv else 'ft_btn_upl_del'))
+        sync_tree(self._tree_share, {})
+        self._share_buttons()
+        self._upl_job = 0           # an answer of the other view still on its way only fills nothing
+        self._refresh_share()
+
+    def _share_buttons(self):
+        on = priv_view.buttons(self._share_view.get(), bool(self._tree_share.selection()), self._private_enabled)
+        for btn, key in ((self._rel_btn, 'release'), (self._del_btn, 'delete')):
+            btn.state(['!disabled'] if on[key] else ['disabled'])
+
+    def _release_private(self):
+        sel = self._tree_share.selection()
+        if not sel or self._share_view.get() != 'quar':
+            return
+        call, name = priv_view.split_iid(sel[0])
+        ReleaseDialog(self, call, name)
+
+    def release_to(self, call: str, name: str, target: str) -> int:
+        """ ReleaseDialog: ft.private_release; the core cuts an SSID off the target """
+        return self._call('ft.private_release', lambda ok, error='': self._released(name, target, ok, error),
+                          call=call, name=name, target=target)
+
+    def _released(self, name: str, target: str, ok: bool, reason=''):
+        try:
+            if ok:
+                show_state(self._upl_state, 'up', self._getTabStr('ft_priv_done').format(
+                    name, str(target).strip().upper().split('-')[0]))
+            else:
+                show_state(self._upl_state, 'down', self._getTabStr('ft_priv_fail').format(
+                    name, priv_view.reason(reason, self._getTabStr)))
+            self._tree_share.selection_set(())
+            self._refresh_share(keep_msg=True)
+        except tk.TclError:
+            pass
+
+    def _delete_private(self, target: str, name: str):
+        try:
+            if not messagebox.askyesno(self._getTabStr('ft_tab_share'),
+                                       self._getTabStr('ft_priv_del_q').format(name, target), default='no',
+                                       parent=self):
+                return
+        except tk.TclError:
+            return
+        self._call('ft.private_discard', lambda ok, error='': self._private_discarded(name, ok, error),
+                   target=target, name=name)
+
+    def _private_discarded(self, name: str, ok: bool, reason=''):
+        try:
+            if not ok:
+                show_state(self._upl_state, 'down', self._getTabStr('ft_priv_del_fail').format(
+                    name, priv_view.reason(reason, self._getTabStr)))
+            self._tree_share.selection_set(())
+            self._refresh_share(keep_msg=not ok)
+        except tk.TclError:
+            pass
 
     def _delete_upload(self):
         sel = self._tree_share.selection()
         if not sel:
             return
         call, name = sel[0].split('/', 1)
+        if self._share_view.get() == 'priv':        # R73 L1: the same button deletes a private file there
+            self._delete_private(call, name)
+            return
         try:
             if not messagebox.askyesno(self._getTabStr('ft_tab_share'),
                                        self._getTabStr('ft_upl_del_q').format(name, call), default='no', parent=self):
@@ -565,6 +676,59 @@ class FileTransferManager(PoPTToplevel):
         except tk.TclError:
             pass
         PoPTToplevel.destroy_win(self)
+
+
+
+class ReleaseDialog(tk.Toplevel):
+    """ R73 L1: "Release as private": an upload of the quarantine into PRIVAT of a target call. The target is the
+        uploader's call at first (mostly he gets his own file back); an SSID is taken, the core cuts it off """
+
+    def __init__(self, win, call: str, name: str):
+        super().__init__(win)
+        self._win, self._call, self._name = win, call, name
+        get = win._getTabStr
+        self.title(get('ft_priv_title'))
+        self.transient(win)
+        self.resizable(False, False)
+        body = ttk.Frame(self, padding=12)
+        body.pack(fill=tk.BOTH, expand=True)
+        ttk.Label(body, text=get('ft_priv_upload').format(call, name)).grid(row=0, column=0, columnspan=2,
+                                                                           sticky='w')
+        ttk.Label(body, text=get('ft_priv_target') + ':').grid(row=1, column=0, sticky='w', pady=(8, 0))
+        self.target = tk.StringVar(self, value=call)
+        entry = ttk.Entry(body, textvariable=self.target, width=12)
+        entry.grid(row=1, column=1, sticky='w', padx=(6, 0), pady=(8, 0))
+        ttk.Label(body, text=get('ft_priv_hint'), wraplength=420, justify=tk.LEFT).grid(
+            row=2, column=0, columnspan=2, sticky='w', pady=(8, 0))
+        self._ssid = ttk.Label(body, wraplength=420, justify=tk.LEFT)
+        self._ssid.grid(row=3, column=0, columnspan=2, sticky='w', pady=(4, 0))
+        btns = ttk.Frame(body)
+        btns.grid(row=4, column=0, columnspan=2, sticky='e', pady=(10, 0))
+        self.ok_btn = ttk.Button(btns, text=get('ft_priv_ok'), command=self.ok)
+        self.ok_btn.pack(side=tk.LEFT)
+        ttk.Button(btns, text=get('cancel'),
+                   command=self.destroy).pack(side=tk.LEFT, padx=(6, 0))
+        self.target.trace_add('write', lambda *_a: self._update())
+        self.bind('<Return>', lambda _e: self.ok())
+        self.bind('<Escape>', lambda _e: self.destroy())
+        self._update()
+        entry.focus_set()
+        try:
+            self.grab_set()
+        except tk.TclError:         # not viewable yet (tests, slow window managers): modal enough without
+            pass
+
+    def _update(self):
+        base = priv_view.ssid_base(self.target.get())
+        self._ssid.configure(text=self._win._getTabStr('ft_priv_ssid').format(base) if base else '')
+        self.ok_btn.state(['!disabled'] if self.target.get().strip() else ['disabled'])
+
+    def ok(self):
+        target = self.target.get().strip()
+        if not target:
+            return
+        self._win.release_to(self._call, self._name, target)
+        self.destroy()
 
 
 def open_pacsat(gui_root, entry=None):

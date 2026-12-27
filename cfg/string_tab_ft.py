@@ -82,6 +82,36 @@ _DE_EN = {
                       'Release into the file area: in the CLI with FS RELEASE <call> <file> (sysop).'),
     'ft_upl_del_q': ('Upload {} von {} löschen?', 'Delete upload {} of {}?'),
     'ft_upl_del_fail': ('Upload {} nicht gelöscht: {}', 'Upload {} not deleted: {}'),
+    # ---------------------------------------------------------------- private files (R73 L1, SKIZZE_L1 DEV-FT)
+    'ft_priv_view_quar': ('Quarantäne', 'Quarantine'),
+    'ft_priv_view_priv': ('Privat', 'Private'),
+    'ft_priv_on': ('Private Dateien sind an (nur nach SYS-Login, Ordner PRIVAT je Rufzeichen).',
+                   'Private files are on (only after the SYS login, folder PRIVAT per call).'),
+    'ft_priv_off': ('Private Dateien sind aus (Einstellungen › Dateiübertragung).',
+                    'Private files are off (Settings › File transfer).'),
+    'ft_btn_priv_rel': ('→ Privat freigeben …', '→ Release as private …'),
+    'ft_btn_priv_del': ('✕ Private Datei löschen', '✕ Delete private file'),
+    'ft_priv_title': ('Privat freigeben', 'Release as private'),
+    'ft_priv_upload': ('Upload: {}/{}', 'Upload: {}/{}'),
+    'ft_priv_target': ('Ziel-Rufzeichen', 'Target call'),
+    'ft_priv_hint': ('Privat heißt nur: nicht in der Liste anderer. Es heißt nicht vertraulich: Funk ist offen und '
+                     'unverschlüsselt.',
+                     'Private only means: not in the list of others. It does not mean confidential: radio is open '
+                     'and unencrypted.'),
+    'ft_priv_ssid': ('Der Ordner gilt für {} ohne SSID. Hat eine SSID in der UserDB ein eigenes SYS-Passwort einer '
+                     'anderen Person, sieht diese Person die Dateien.',
+                     'The folder is the one of {} without SSID. If an SSID has its own SYS password of another '
+                     'person in the user DB, that person sees the files.'),
+    'ft_priv_ok': ('Freigeben', 'Release'),
+    'ft_priv_done': ('{} liegt jetzt in PRIVAT von {}.', '{} is now in PRIVAT of {}.'),
+    'ft_priv_fail': ('{} nicht freigegeben: {}', '{} not released: {}'),
+    'ft_priv_del_q': ('Private Datei {} von {} löschen?', 'Delete private file {} of {}?'),
+    'ft_priv_del_fail': ('Private Datei {} nicht gelöscht: {}', 'Private file {} not deleted: {}'),
+    'ft_rsn_priv_off': ('private Dateien sind aus', 'private files are off'),
+    'ft_rsn_bad_target': ('Ziel-Rufzeichen ungültig', 'target call not valid'),
+    'ft_rsn_name_taken': ('Name im Ziel schon vergeben', 'name already taken at the target'),
+    'ft_rsn_no_file': ('Datei nicht mehr da', 'file is gone'),
+    'ft_rsn_no_priv_dir': ('privater Ordner nicht anlegbar', 'private folder cannot be made'),
     # ---------------------------------------------------------------- accept bar
     'ft_ask_title': ('Kanal {} · {} möchte eine Datei senden', 'Channel {} · {} wants to send a file'),
     'ft_ask_line': ('{} · {} Byte · {} · Gegenstelle {}', '{} · {} bytes · {} · station {}'),
