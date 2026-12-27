@@ -26,8 +26,8 @@ BAYCOM_ANSWER_MAX = 80          # TNN cuts the answer at 80 characters
 MD5_CHALLENGE_LEN = 10
 USER_PW_MAX = 39                # OpenBCM: max. length of a user password
 
-_RE_BAYCOM = re.compile(r'(?:^|[\s>])(\d{1,3}(?:[ \t]+\d{1,3}){4})[ \t]*(?:\[\d{10}\])?[ \t]*$')
-_RE_MD5 = re.compile(r'\[(\d{10})\][ \t]*$')
+_RE_BAYCOM = re.compile(r'(?:^|[\s>])(\d{1,3}(?:[ \t]+\d{1,3}){4})[ \t]*(?:\[\d{10}\])?[ \t]*\Z')
+_RE_MD5 = re.compile(r'\[(\d{10})\][ \t]*\Z')
 _RE_HEX32 = re.compile(r'[0-9a-fA-F]{32}')
 
 

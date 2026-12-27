@@ -22,7 +22,7 @@ import re
 ALIAS_MAX_LEN = 10
 EXPANSION_MAX_LEN = 79
 _ALIAS_RE = re.compile(r'^[A-Z0-9][A-Z0-9_-]{0,%d}$' % (ALIAS_MAX_LEN - 1))
-_TYPE_RE = re.compile(r'^[A-Z]{1,10}$')
+_TYPE_RE = re.compile(r'^[A-Z]{1,10}\Z')
 
 
 def norm_alias(alias) -> str:

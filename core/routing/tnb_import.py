@@ -110,7 +110,7 @@ NO_EFFECT = ('?', 'HELP', 'INFO', 'NODES', 'ROUTES', 'DEST', 'L3MHEARD', 'STAT',
 
 TAKEN, MANUAL_ROW, IGNORED, ERROR = 'taken', 'manual', 'ignored', 'error'
 STATUSBAKE = (16, 'Statusbake')                          # TNN PARMS 16, like TNN Statusbake
-_IP_RE = re.compile(r'^(\d{1,3}(?:\.\d{1,3}){3})(?:/(\d{1,2}))?$')
+_IP_RE = re.compile(r'^(\d{1,3}(?:\.\d{1,3}){3})(?:/(\d{1,2}))?\Z')
 
 
 def match_command(word: str) -> str:

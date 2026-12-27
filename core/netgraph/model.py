@@ -17,8 +17,8 @@ TYPS = ('own', 'digi', 'node', 'bbs', 'user', 'unknown')
 TYP_RANK = {'unknown': 0, 'user': 1, 'digi': 2, 'bbs': 3, 'node': 4, 'own': 5}   # a better known kind wins
 LIVE_KINDS = ('digi', 'dest', 'node_ax25', 'netrom', 'uncertain')
 
-_CALL_RE = re.compile(r'^[A-Z0-9]{1,6}(-([0-9]|1[0-5]))?$')
-_ALIAS_RE = re.compile(r'^[A-Z0-9#_&$%!?.+/-]{1,6}$')
+_CALL_RE = re.compile(r'^[A-Z0-9]{1,6}(-([0-9]|1[0-5]))?\Z')
+_ALIAS_RE = re.compile(r'^[A-Z0-9#_&$%!?.+/-]{1,6}\Z')
 NAME_MAX = 9
 
 

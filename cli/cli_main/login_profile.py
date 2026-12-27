@@ -15,8 +15,8 @@ BPQ_PROFILE = 'bpq'
 # code defaults = the behaviour before the profiles (BPQ32 4.09 in the test network)
 BPQ_DEFAULTS = {'cmd': lp.BPQ_LOGIN_CMD, 'answer_form': 'cmd_chars', 'ok_text': 'Ok'}
 
-_CMD_RE = re.compile(r'^[A-Za-z][A-Za-z0-9]{0,15}$')         # one command word, nothing else
-_OK_RE = re.compile(r'^[A-Za-z][A-Za-z0-9 .!]{0,19}$')       # a short success word
+_CMD_RE = re.compile(r'^[A-Za-z][A-Za-z0-9]{0,15}\Z')         # one command word, nothing else
+_OK_RE = re.compile(r'^[A-Za-z][A-Za-z0-9 .!]{0,19}\Z')       # a short success word
 _ANSWER_FORMS = ('chars', 'cmd_chars')
 
 

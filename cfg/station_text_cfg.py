@@ -23,8 +23,8 @@ PORT_MODES = ('replace', 'append')
 MAX_VARIANTS = 8
 MAX_WINDOWS = 8
 MAX_PORT_ID = 99
-_NAME_RE = re.compile(r'^[a-z0-9_-]{1,16}$')
-_HHMM_RE = re.compile(r'^([01][0-9]|2[0-3]):[0-5][0-9]$')
+_NAME_RE = re.compile(r'^[a-z0-9_-]{1,16}\Z')
+_HHMM_RE = re.compile(r'^([01][0-9]|2[0-3]):[0-5][0-9]\Z')
 
 
 def valid_variant(name) -> bool:
