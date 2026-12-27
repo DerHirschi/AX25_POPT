@@ -155,6 +155,7 @@ class TestT1HoldDcdField(unittest.TestCase):
         from cfg.string_tab_tnc2emu import STR_TABLE_TNC2EMU
         for lang, tip in enumerate(STR_TABLE_TNC2EMU['t2e_t1_hold_dcd_tip']):
             self.assertIn('Dire Wolf', tip, lang)
+            self.assertIn('GPIO', tip, lang)                     # KOORDINATION 27.12. D7: both sources
             self.assertIn('DCD', STR_TABLE_TNC2EMU['t2e_t1_hold_dcd'][lang], lang)
 
 
