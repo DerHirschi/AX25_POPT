@@ -1619,12 +1619,24 @@ Never written remotely:
 - Remote GUI `cfg.set`/`set_many`: `prp.admin_shell*` is `CORE_ONLY` in `core/ui_port/net_admin.py`, also with
   `gui.remote_system` on.
 - Import (`cfg_transfer`): `admin_shell`, `admin_shell_root_ok` and `admin_shell_transcript` in
-  `IMPORT_NEVER_SWITCHED_ON`, `admin_shell_calls` in `IMPORT_LOCAL_PATHS`, the key file in `DENIED_NAMES`.
+  `IMPORT_NEVER_SWITCHED_ON`, `admin_shell_calls` in `IMPORT_LOCAL_PATHS`, the key file in `DENIED_NAMES`. The
+  four limits are only lowered by a file (`_shell_limits_only_lowered`): a value that counts higher than the local
+  one (also a missing or unreadable one, which counts as the default) keeps the local value and is reported as
+  kept. `--local` (the sysop's own file) takes them as they are.
 
 The only way to switch on: the settings page PRP › Options at the core's computer (the switch beside
 RUN_COMMAND, the calls, keys and brake in its dialog "Set up the console …"). Switching on shows the warning first
 and asks; it goes to the core at once (`prp.shell_set`, local only) and writes the audit line `prp_shell`. There is
 no command line for it (user decision N190). An upgrade never switches anything on.
+
+The four limits (R72, KOORDINATION D5) are set in the same dialog, beside the three switches, and go with
+"Apply" through `prp.shell_set` (arguments `idle_min`, `session_h`, `out_kb`, `rate_pct`; local only,
+`CORE_ONLY`):
+- Only a whole number inside the range of the table counts. Anything else is refused and nothing is written; the
+  dialog names the range. Here nothing is clamped; clamping (`prp_shell.limits`) is for values already stored.
+- `prp.shell_state` gives them as `limits`, and the audit line `prp_shell` carries them.
+- Without the core (a remote GUI) the fields are greyed out like the rest of the dialog. Saving the PRP tab
+  writes the core's values, never its own copy (`keep_console_values`).
 
 ### D.3 Shell key
 

@@ -13,6 +13,7 @@ import cli  # noqa: F401  (import order, circular imports in PoPT)
 import cfg.cfg_transfer as T
 from cfg.default_config import getNew_PRP_cfg
 from cfg.string_tab import STR_TABLE
+from cfg_tmpdir import TmpDataDirMixin
 from prp import prp_shell
 from prp.prp_admin.prp_admin_modules.prpAdminMod_config import keep_local_prp_values, protected_cfg_reason
 from prp.prp_admin.prp_admin_modules.prpAdminMod_files import DENIED_NAMES, is_denied
@@ -98,6 +99,25 @@ class LocalOnlyTest(unittest.TestCase):
         T._keep_local_paths('prp_cfg', {'admin_shell_calls': [ADMIN]}, new, T.IMPORT_LOCAL_PATHS['prp_cfg'], kept)
         self.assertEqual(new['admin_shell_calls'], [ADMIN])
         self.assertIn('prp_cfg.admin_shell_calls', kept)
+        # KOORDINATION D5 (R72): an import may lower the four limits, never raise them
+        local = {'admin_shell_rate_pct': 30, 'admin_shell_idle_min': 20, 'admin_shell_session_h': 2,
+                 'admin_shell_out_kb': 4}
+        new, kept = {'admin_shell_rate_pct': 10, 'admin_shell_idle_min': 480, 'admin_shell_session_h': 'viel',
+                     'x': 1}, []
+        T._shell_limits_only_lowered(local, new, kept)
+        self.assertEqual(new, {'admin_shell_rate_pct': 10,      # lowered: taken
+                               'admin_shell_idle_min': 20,      # raised: the local value stays
+                               'admin_shell_session_h': 2,      # unreadable counts as the default 8: stays
+                               'admin_shell_out_kb': 4,         # missing counts as the default 16: stays
+                               'x': 1})
+        self.assertEqual(sorted(kept), ['prp_cfg.admin_shell_idle_min', 'prp_cfg.admin_shell_session_h'])
+        new, kept = {'admin_shell_rate_pct': 99}, []
+        T._shell_limits_only_lowered({}, new, kept)                 # nothing stored: the defaults count
+        self.assertEqual(new, {})                                   # the default stays, no key added
+        self.assertEqual(kept, ['prp_cfg.admin_shell_rate_pct'])
+        new, kept = {'admin_shell_rate_pct': 5}, []                 # below the range: counts as 10, lower
+        T._shell_limits_only_lowered({'admin_shell_rate_pct': 30}, new, kept)
+        self.assertEqual(new['admin_shell_rate_pct'], 5)
 
     def test_key_file_denied_remotely(self):
         """ SECURITY>PRP-64 MUSS 1: key file and transcripts never through FILE_DOWNLOAD """
@@ -122,6 +142,29 @@ class LocalOnlyTest(unittest.TestCase):
         for value in ('1', 1, 'True', None):
             self.assertFalse(prp_shell.root_allowed({'admin_shell_root_ok': value}), value)
             self.assertFalse(prp_shell.transcript_on({'admin_shell_transcript': value}), value)
+
+
+class ImportLimitsTest(TmpDataDirMixin, unittest.TestCase):
+    """ KOORDINATION D5 (R72): through the import of a section - the file lowers a limit, never raises one;
+    --local (the sysop's own file) takes it as it is """
+
+    def _import(self, file_values, local=False):
+        import copy
+        from cfg.popt_config import Main_CFG
+        cfg = Main_CFG()
+        cfg._config['prp_cfg'] = dict(getNew_PRP_cfg(), admin_shell_rate_pct=20, admin_shell_idle_min=30)
+        payload = {'prp_cfg': dict(copy.deepcopy(cfg._config['prp_cfg']), **file_values)}
+        kept = []
+        _old, new = T._new_section(cfg, 'rights', payload, T.MODE_MERGE, [], kept=kept, local=local)
+        return {k: new['prp_cfg'][k] for k in ('admin_shell_rate_pct', 'admin_shell_idle_min')}, kept
+
+    def test_only_lowered(self):
+        self.assertEqual(self._import({'admin_shell_rate_pct': 50, 'admin_shell_idle_min': 10}),
+                         ({'admin_shell_rate_pct': 20, 'admin_shell_idle_min': 10}, ['prp_cfg.admin_shell_rate_pct']))
+
+    def test_local_import_takes_the_file(self):
+        self.assertEqual(self._import({'admin_shell_rate_pct': 50}, local=True),
+                         ({'admin_shell_rate_pct': 50, 'admin_shell_idle_min': 30}, []))
 
 
 class NetAdminTest(unittest.TestCase):

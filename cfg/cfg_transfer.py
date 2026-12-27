@@ -888,6 +888,35 @@ def _bln_lines_stopped(old, new, kept):
         kept.append('aprs_ais.aprs_bln_tx.active')
 
 
+def _limit_value(cfg, key, default, low, high) -> int:
+    """ a console limit as prp_shell.limits counts it: clamped to its range, unreadable or missing = default """
+    value = cfg.get(key, default) if isinstance(cfg, dict) else default
+    try:
+        value = int(value) if not isinstance(value, bool) else default
+    except (TypeError, ValueError):     # unreadable: the default, as prp_shell.limits
+        value = default
+    return min(high, max(low, value))
+
+
+def _shell_limits_only_lowered(old, new, kept):
+    """ KOORDINATION D5 (R72, spec prp.md D.2): an import may only lower the four console limits of prp_cfg, never
+    raise them. A value of the file that would count higher than the local one (also a missing or unreadable one,
+    which counts as the default) is set back to the local value; kept gets the path when the file had one. """
+    if not isinstance(new, dict):
+        return
+    from prp.prp_shell_const import LIMITS     # standard library only; the ranges of D.2
+    old = old if isinstance(old, dict) else {}
+    for key, (default, low, high) in LIMITS.items():
+        if _limit_value(new, key, default, low, high) <= _limit_value(old, key, default, low, high):
+            continue                    # lower or the same (a missing value counts as the default)
+        if key in new and not _same_value(new[key], old.get(key, _MISSING)):
+            kept.append(f'prp_cfg.{key}')
+        if key in old:
+            new[key] = copy.deepcopy(old[key])
+        else:
+            new.pop(key, None)          # nothing stored here: the default stays
+
+
 def _converse_links_never_switched_on(old, new):
     """ An import never switches conversd host links on (review R21c): the master switch host_enabled
     and each link keep 'off' unless they were on locally already (a link: same name, call, mode, port
@@ -1627,6 +1656,8 @@ def _build_section(cfg, name, payload, mode, stripped_paths, kept=None, weaker=N
                 _never_switched_on(old.get(key), new[key], path)
     if not local and 'security' in new and 'security' in payload:
         _incoming_mode_never_opens(old.get('security'), new['security'], kept if kept is not None else [])
+    if not local and 'prp_cfg' in new and 'prp_cfg' in payload:
+        _shell_limits_only_lowered(old.get('prp_cfg'), new['prp_cfg'], kept if kept is not None else [])
     if local and pipes_refused and isinstance(new.get('pipe_cfgs'), dict) and 'pipe_cfgs' in payload:
         refused_pipes = {k: v for k, v in new['pipe_cfgs'].items() if k in pipes_refused}
         _keep_local_fields('pipe_cfgs', old.get('pipe_cfgs'), refused_pipes, LOCAL_FIELDS['pipe_cfgs'],

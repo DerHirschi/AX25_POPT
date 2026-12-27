@@ -19,7 +19,11 @@ TEXT_KEYS = ('prp_sh_tab', 'prp_sh_title', 'prp_sh_enabled', 'prp_sh_hint', 'prp
              'prp_sh_own', 'prp_sh_call', 'prp_sh_key_new', 'prp_sh_key_new_hint', 'prp_sh_key_paste',
              'prp_sh_key_set', 'prp_sh_key_remove', 'prp_sh_key_saved', 'prp_sh_removed', 'prp_sh_err_key',
              'prp_sh_err_call', 'prp_sh_check', 'prp_sh_no_warn', 'prp_sh_brake', 'prp_sh_brake_none',
-             'prp_sh_brake_all', 'prp_sh_brake_lift', 'prp_sh_brake_tip', 'prp_sh_setup', 'prp_sh_quick')
+             'prp_sh_brake_all', 'prp_sh_brake_lift', 'prp_sh_brake_tip', 'prp_sh_setup', 'prp_sh_quick',
+             'prp_sh_limits', 'prp_sh_idle_short', 'prp_sh_session_short', 'prp_sh_out_short', 'prp_sh_rate_short',
+             'prp_sh_idle_min', 'prp_sh_session_h', 'prp_sh_out_kb', 'prp_sh_rate_pct')
+LIMITS0 = {'admin_shell_idle_min': 60, 'admin_shell_session_h': 8, 'admin_shell_out_kb': 16, 'admin_shell_rate_pct': 30}
+LIMIT_ARGS0 = {'idle_min': 60, 'session_h': 8, 'out_kb': 16, 'rate_pct': 30}
 
 
 def get(key):
@@ -29,7 +33,7 @@ def get(key):
 class FakeProxy:
     def __init__(self, state=None, fail=None):
         self.st = dict(state or {'on': False, 'calls': [], 'root_ok': False, 'transcript': False,
-                                 'warnings': [], 'pairs': [], 'usable': True})
+                                 'warnings': [], 'pairs': [], 'usable': True, 'limits': dict(LIMITS0)})
         self.fail = fail
         self.sent = []
         self.answer = (True, '', {})
@@ -110,8 +114,9 @@ class SectionTest(unittest.TestCase):
         self.yes = True
         sec.on_var.set(True)
         self.assertTrue(sec.apply())
-        self.assertEqual(self.proxy.sent[-1], ('prp.shell_set', {'on': True, 'calls': ['MD1ABC-2'],
-                                                                 'root_ok': False, 'transcript': False}))
+        self.assertEqual(self.proxy.sent[-1], ('prp.shell_set', dict({'on': True, 'calls': ['MD1ABC-2'],
+                                                                      'root_ok': False, 'transcript': False},
+                                                                     **LIMIT_ARGS0)))
         self.assertEqual(sec.msg.cget('text'), get('prp_sh_saved'))
         n = len(self.asked)
         sec.calls_var.set('MD1ABC-2, MD3QQQ')
@@ -136,10 +141,34 @@ class SectionTest(unittest.TestCase):
         proxy = FakeProxy()
         sec = self.make(proxy)
         proxy.st.update(on=False, calls=['MD1ABC-2'])           # switched off meanwhile (the tab copy says on)
-        cfg = {'admin_shell': True, 'admin_shell_calls': [], 'handshake_always': True}
+        proxy.st['limits'] = dict(LIMITS0, admin_shell_rate_pct=10)    # lowered at the core meanwhile
+        cfg = {'admin_shell': True, 'admin_shell_calls': [], 'handshake_always': True, 'admin_shell_rate_pct': 50}
         sec.keep_into(cfg)
-        self.assertEqual(cfg, {'admin_shell': False, 'admin_shell_calls': ['MD1ABC-2'], 'admin_shell_root_ok': False,
-                               'admin_shell_transcript': False, 'handshake_always': True})
+        self.assertEqual(cfg, dict({'admin_shell': False, 'admin_shell_calls': ['MD1ABC-2'],
+                                    'admin_shell_root_ok': False, 'admin_shell_transcript': False,
+                                    'handshake_always': True}, **dict(LIMITS0, admin_shell_rate_pct=10)))
+
+    def test_limits_row(self):
+        """ KOORDINATION D5 (R72): the four limits shown from the core, sent with Apply; out of range nothing sent """
+        proxy = FakeProxy()
+        proxy.st['limits'] = dict(LIMITS0, admin_shell_idle_min=120)
+        sec = self.make(proxy)
+        self.assertEqual({k: v.get() for k, v in sec.limit_vars.items()},
+                         {k: str(v) for k, v in dict(LIMITS0, admin_shell_idle_min=120).items()})
+        sec.limit_vars['admin_shell_rate_pct'].set('15')
+        self.assertTrue(sec.apply())
+        self.assertEqual({k: self.proxy.sent[-1][1][k] for k in LIMIT_ARGS0},
+                         dict(LIMIT_ARGS0, idle_min=120, rate_pct=15))
+        for key, text in (('admin_shell_rate_pct', '51'), ('admin_shell_idle_min', '9'), ('admin_shell_out_kb', 'x'),
+                          ('admin_shell_session_h', '')):
+            with self.subTest(key=key, text=text):
+                self.proxy.sent.clear()
+                sec.refresh()
+                sec.limit_vars[key].set(text)
+                self.assertFalse(sec.apply())
+                self.assertEqual(self.proxy.sent, [])
+                self.assertIn('\u2013', sec.msg.cget('text'))      # the range is named
+        self.assertEqual(ps.read_limits(get, {k: str(v) for k, v in LIMITS0.items()}), (LIMIT_ARGS0, None))
 
     def test_new_key_shown_once(self):
         sec = self.make(FakeProxy())

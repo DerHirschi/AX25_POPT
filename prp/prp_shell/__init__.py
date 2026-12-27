@@ -13,14 +13,7 @@ from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 
 from prp.prp_shell_const import PASSWORD_MIN, NO_CALL_WILDCARDS  # noqa: F401,E402  (one place, also for the GUI)
-
-# setting -> (default, min, max); values outside are clamped, unreadable ones take the default
-LIMITS = {
-    'admin_shell_idle_min':  (60, 10, 480),     # minutes without input until the shell ends
-    'admin_shell_session_h': (8, 1, 24),        # hours a session lasts at most
-    'admin_shell_out_kb':    (16, 1, 256),      # output per command line, then cut
-    'admin_shell_rate_pct':  (30, 10, 50),      # share of the port's air time for output (SECURITY>PRP-29: <= 50)
-}
+from prp.prp_shell_const import LIMITS  # noqa: F401  (D.2 ranges: one place, also for the settings dialog)
 
 
 def limits(cfg) -> dict:

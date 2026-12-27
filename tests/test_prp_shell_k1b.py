@@ -79,7 +79,24 @@ class SwitchTest(unittest.TestCase):
         self.assertFalse(old['admin_shell'])
         with self.assertRaises(ValueError):
             switch.changed(old, on=1)
-        self.assertEqual(switch.audit_detail(new), {'state': 'on', 'calls': 1, 'root_ok': 0, 'transcript': 0})
+        self.assertEqual(switch.audit_detail(new), {'state': 'on', 'calls': 1, 'root_ok': 0, 'transcript': 0,
+                                                    'idle_min': 60, 'session_h': 8, 'out_kb': 16, 'rate_pct': 30})
+
+    def test_limits(self):
+        """ KOORDINATION D5 (R72): the four limits of D.2, each a whole number in its range, else nothing changes """
+        old = {'admin_shell': False, 'admin_shell_rate_pct': 30}
+        new = switch.changed(old, limits={'admin_shell_idle_min': 10, 'admin_shell_session_h': 24,
+                                          'admin_shell_out_kb': 256, 'admin_shell_rate_pct': 50})
+        self.assertEqual(new, dict(old, admin_shell_idle_min=10, admin_shell_session_h=24, admin_shell_out_kb=256,
+                                   admin_shell_rate_pct=50))
+        self.assertEqual(old['admin_shell_rate_pct'], 30)
+        self.assertEqual(switch.audit_detail(new)['rate_pct'], 50)
+        for bad in ({'admin_shell_rate_pct': 51}, {'admin_shell_rate_pct': 9}, {'admin_shell_idle_min': 481},
+                    {'admin_shell_session_h': 0}, {'admin_shell_out_kb': 257}, {'admin_shell_out_kb': '16'},
+                    {'admin_shell_out_kb': 16.0}, {'admin_shell_out_kb': True}, {'admin_shell_root_ok': 1},
+                    {'admin_shell': 1}):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                switch.changed(old, on=True, limits=bad)
 
 
 class HostTest(unittest.TestCase):
@@ -158,6 +175,25 @@ class FacadeTest(_Facade):
             with self.assertRaises(JobFailed):
                 up.shell_set(None, calls=['*'])
         cfg_set.assert_not_called()
+
+    def test_set_limits(self):
+        """ KOORDINATION D5: the limits through the facade (local only), in the audit; out of range nothing written """
+        self.assertEqual(up.shell_state(None)['limits'], {'admin_shell_idle_min': 60, 'admin_shell_session_h': 8,
+                                                          'admin_shell_out_kb': 16, 'admin_shell_rate_pct': 30})
+        with mock.patch('core.ui_port.cfg_port._cfg_set') as cfg_set:
+            up.shell_set(None, idle_min=20, session_h=2, out_kb=4, rate_pct=10)
+        value = cfg_set.call_args[0][2]
+        self.assertEqual([value[k] for k in ('admin_shell_idle_min', 'admin_shell_session_h', 'admin_shell_out_kb',
+                                             'admin_shell_rate_pct')], [20, 2, 4, 10])
+        self.assertIs(value['admin_shell'], False)                  # the switch is not touched
+        self.assertEqual({k: self.audits()[0][1][k] for k in ('idle_min', 'session_h', 'out_kb', 'rate_pct')},
+                         {'idle_min': 20, 'session_h': 2, 'out_kb': 4, 'rate_pct': 10})
+        for kw in ({'rate_pct': 60}, {'idle_min': 5}, {'session_h': 25}, {'out_kb': 0}):
+            with self.subTest(kw=kw), mock.patch('core.ui_port.cfg_port._cfg_set') as cfg_set:
+                with self.assertRaises(JobFailed):
+                    up.shell_set(None, **kw)
+                cfg_set.assert_not_called()
+        self.assertIn('rate_pct', COMMANDS['prp.shell_set'].args)
 
     def test_key_new_once_and_pasteable(self):
         out = up.shell_key_new(None, OWN, ADMIN)

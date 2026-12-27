@@ -13,6 +13,13 @@ KEY_LEN = 16
 HEX_LEN = 32
 B32_LEN = 26                # 16 bytes in Base32 without the '=' padding
 NO_CALL_WILDCARDS = ('ALL', '*')
+# D.2: setting -> (default, min, max); values outside are clamped, unreadable ones take the default (prp_shell.limits)
+LIMITS = {
+    'admin_shell_idle_min':  (60, 10, 480),     # minutes without input until the shell ends
+    'admin_shell_session_h': (8, 1, 24),        # hours a session lasts at most
+    'admin_shell_out_kb':    (16, 1, 256),      # output per command line, then cut
+    'admin_shell_rate_pct':  (30, 10, 50),      # share of the port's air time for output (SECURITY>PRP-29: <= 50)
+}
 _SPACES = re.compile(r'[\s\-:]+')
 _HEX = re.compile(r'[0-9A-Fa-f]{32}')
 _B32 = re.compile(r'[A-Za-z2-7]{26}')

@@ -15,12 +15,34 @@ from tkinter import messagebox, ttk
 
 from fnc.ax25_fnc import validate_ax25Call
 from gui.gui_classes.guiCL_tooltip import Tooltip
-from prp.prp_shell_const import PASSWORD_MIN, parse_calls, parse_pasted     # noqa: F401  (no PRP runtime here)
+from prp.prp_shell_const import LIMITS, PASSWORD_MIN, parse_calls, parse_pasted  # noqa: F401  (no PRP runtime)
 
 WRAP = 900           # hint and warnings (GUI rule: the page fits 1280x720 in every language)
 RED = '#b00020'
+KEY_MSG_WRAP = 420   # the key message beside the paste row
 CORE_ONLY_TEXT = "only at the core's computer"          # core/ui_port/net_admin.CORE_ONLY_TEXT
 SHELL_KEYS = ('admin_shell', 'admin_shell_calls', 'admin_shell_root_ok', 'admin_shell_transcript')
+# KOORDINATION D5 (R72): the four limits of D.2 in one row - (LIMITS key, short label, tooltip, facade argument)
+LIMIT_FIELDS = (('admin_shell_idle_min', 'prp_sh_idle_short', 'prp_sh_idle_min', 'idle_min'),
+                ('admin_shell_session_h', 'prp_sh_session_short', 'prp_sh_session_h', 'session_h'),
+                ('admin_shell_out_kb', 'prp_sh_out_short', 'prp_sh_out_kb', 'out_kb'),
+                ('admin_shell_rate_pct', 'prp_sh_rate_short', 'prp_sh_rate_pct', 'rate_pct'))
+
+
+def read_limits(get_str, texts) -> tuple:
+    """ Tk-free: {LIMITS key: text of the field} -> ({facade argument: number}, None) or (None, the error text naming
+    the field and its range); nothing is clamped here, a value out of range is refused """
+    out = {}
+    for key, short, _tip, arg in LIMIT_FIELDS:
+        _default, low, high = LIMITS[key]
+        try:
+            value = int(str(texts.get(key, '')).strip())
+        except ValueError:
+            value = None
+        if value is None or not low <= value <= high:
+            return None, get_str('prp_sh_err').format(f'{get_str(short)} {low}\u2013{high}')
+        out[arg] = value
+    return out, None
 
 
 def warning_texts(get_str, state: dict) -> list:
@@ -63,6 +85,11 @@ def keep_console_values(proxy, cfg: dict):
     cfg['admin_shell_calls'] = list(state.get('calls') or [])
     cfg['admin_shell_root_ok'] = state.get('root_ok') is True
     cfg['admin_shell_transcript'] = state.get('transcript') is True
+    known = state.get('limits')
+    if isinstance(known, dict):
+        for key in LIMITS:
+            if key in known:
+                cfg[key] = known[key]
 
 
 def on_question(get_str, state, calls) -> str:
@@ -89,19 +116,23 @@ class PRPShellSection(ttk.LabelFrame):
         self.peer_var = tk.StringVar(self)
         self.shown_var = tk.StringVar(self)
         self.paste_var = tk.StringVar(self)
+        self.limit_vars = {key: tk.StringVar(self) for key in LIMITS}
         self._inputs = []
 
         ttk.Label(self, text=get_str('prp_sh_hint').format(PASSWORD_MIN), wraplength=WRAP).grid(
             row=0, column=0, sticky='w', padx=15, pady=(6, 2))
         self.warn = ttk.Label(self, text='', wraplength=WRAP, foreground=RED)
         self.warn.grid(row=1, column=0, sticky='w', padx=15)
-        for row, key, var in ((2, 'prp_sh_enabled', self.on_var), (3, 'prp_sh_root_ok', self.root_ok_var),
-                              (4, 'prp_sh_transcript', self.transcript_var)):
-            w = ttk.Checkbutton(self, text=get_str(key), variable=var)
-            w.grid(row=row, column=0, sticky='w', padx=15)
+        switches = ttk.Frame(self)              # the three switches, the limits beside them (no row of their own)
+        switches.grid(row=2, column=0, sticky='w', padx=15)
+        for row, key, var in ((0, 'prp_sh_enabled', self.on_var), (1, 'prp_sh_root_ok', self.root_ok_var),
+                              (2, 'prp_sh_transcript', self.transcript_var)):
+            w = ttk.Checkbutton(switches, text=get_str(key), variable=var)
+            w.grid(row=row, column=0, sticky='w')
             self._inputs.append(w)
+        self._build_limits(switches)
         line = ttk.Frame(self)                  # calls and buttons in one row: the page fits 1280x720
-        line.grid(row=5, column=0, sticky='w', padx=15, pady=2)
+        line.grid(row=6, column=0, sticky='w', padx=15, pady=2)
         ttk.Label(line, text=get_str('prp_sh_calls')).grid(row=0, column=0, sticky='w', padx=(0, 6))
         w = ttk.Entry(line, textvariable=self.calls_var, width=30)
         w.grid(row=0, column=1, sticky='w', padx=(0, 6))
@@ -111,17 +142,35 @@ class PRPShellSection(ttk.LabelFrame):
             w.grid(row=0, column=col, padx=(0, 6))
             self._inputs.append(w)
         self.msg = ttk.Label(self, text='', wraplength=WRAP)
-        self.msg.grid(row=6, column=0, sticky='w', padx=15)
+        self.msg.grid(row=7, column=0, sticky='w', padx=15)
         brake = ttk.Frame(self)                 # D.8: the block is lifted only here (SECURITY>PRP-67 KANN 1: hint)
-        brake.grid(row=7, column=0, sticky='w', padx=15, pady=2)
+        brake.grid(row=8, column=0, sticky='w', padx=15, pady=2)
         self.brake_label = ttk.Label(brake, text='')
         self.brake_label.grid(row=0, column=0, sticky='w', padx=(0, 8))
         w = ttk.Button(brake, text=get_str('prp_sh_brake_lift'), command=self.lift_brake)
         w.grid(row=0, column=1, sticky='w')
         Tooltip(w, get_str('prp_sh_brake_tip'))
         self._inputs.append(w)
-        self._build_keys(row=8)
+        self._build_keys(row=9)
         self.refresh()
+
+    def _build_limits(self, parent):
+        """ KOORDINATION D5: the four limits of D.2 beside the switches (two by two under a title, no extra height),
+        short labels, the long text and the range as tooltip; set with 'Apply' through prp.shell_set (local only),
+        greyed out like the rest without the core """
+        box_all = ttk.Frame(parent)
+        box_all.grid(row=0, column=1, rowspan=3, sticky='nw', padx=(20, 0))
+        ttk.Label(box_all, text=self._get('prp_sh_limits')).grid(row=0, column=0, columnspan=4, sticky='w')
+        for nr, (key, short, tip, _arg) in enumerate(LIMIT_FIELDS):
+            _default, low, high = LIMITS[key]
+            row, col = 1 + nr // 2, 2 * (nr % 2)
+            label = ttk.Label(box_all, text=self._get(short))
+            label.grid(row=row, column=col, sticky='w', padx=(0 if col == 0 else 12, 4))
+            box = ttk.Spinbox(box_all, from_=low, to=high, width=5, textvariable=self.limit_vars[key])
+            box.grid(row=row, column=col + 1, sticky='w')
+            for widget in (label, box):
+                Tooltip(widget, f'{self._get(tip)}: {low}\u2013{high}')
+            self._inputs.append(box)
 
     def _build_keys(self, row):
         box = ttk.LabelFrame(self, text=self._get('prp_sh_keys'))
@@ -159,8 +208,9 @@ class PRPShellSection(ttk.LabelFrame):
         w = ttk.Button(paste, text=self._get('prp_sh_key_set'), command=self.save_pasted)
         w.grid(row=0, column=2, sticky='w')
         self._inputs.append(w)
-        self.key_msg = ttk.Label(box, text='', wraplength=WRAP)
-        self.key_msg.grid(row=4, column=0, columnspan=2, sticky='w', padx=6, pady=(0, 2))
+        # beside the paste row, no empty row of its own (KOORDINATION D5: the dialog fits 1280x720 at +10 %)
+        self.key_msg = ttk.Label(paste, text='', wraplength=KEY_MSG_WRAP)
+        self.key_msg.grid(row=0, column=3, sticky='w', padx=(10, 0))
 
     # ------------------------------------------------------------------ state
     def _say(self, label, text, error=False):
@@ -194,6 +244,9 @@ class PRPShellSection(ttk.LabelFrame):
         self.root_ok_var.set(state.get('root_ok') is True)
         self.transcript_var.set(state.get('transcript') is True)
         self.calls_var.set(', '.join(str(c) for c in state.get('calls') or []))
+        known = state.get('limits') if isinstance(state.get('limits'), dict) else {}
+        for key, (default, _low, _high) in LIMITS.items():
+            self.limit_vars[key].set(str(known.get(key, default)))
         self._show_warnings(state)
         self.brake_label.configure(text=brake_text(self._get, state.get('brake') or []))
         for a, b in state.get('pairs') or []:
@@ -213,6 +266,10 @@ class PRPShellSection(ttk.LabelFrame):
         if bad is not None:
             self._say(self.msg, self._get('prp_sh_err').format(bad), error=True)
             return False
+        limits, bad_limit = read_limits(self._get, {k: v.get() for k, v in self.limit_vars.items()})
+        if bad_limit is not None:
+            self._say(self.msg, bad_limit, error=True)
+            return False
         on = bool(self.on_var.get())
         was_on = bool(self.state and self.state.get('on') is True)
         if on and not was_on:
@@ -227,7 +284,7 @@ class PRPShellSection(ttk.LabelFrame):
             self._say(self.msg, self._get('prp_sh_saved'))
             self.refresh()
         self._proxy.send('prp.shell_set', done, on=on, calls=calls, root_ok=bool(self.root_ok_var.get()),
-                         transcript=bool(self.transcript_var.get()))
+                         transcript=bool(self.transcript_var.get()), **limits)
         return True
 
     def lift_brake(self):
