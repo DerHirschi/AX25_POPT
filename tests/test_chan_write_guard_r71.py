@@ -139,6 +139,14 @@ class TestRule(Base):
         bad = Bad()
         self.assertEqual(C.write_refusal(bad, 1), 'check failed')
 
+    def test_remote_sysop_login_closed(self):
+        """ SECURITY>CORE-89 SOLL 1: the other station logged in with SYS here """
+        conn = self.conns[2]
+        conn.cli._BaycomAuth_srv = SimpleNamespace(is_auth=True)
+        self.assertEqual(C.write_refusal(conn, 2), 'remote sysop login')
+        conn.cli._BaycomAuth_srv = SimpleNamespace(is_auth=False)
+        self.assertEqual(C.write_refusal(conn, 2), '')
+
     def test_rnr_both_ways(self):
         """ SECURITY>CORE-88 2: lifting a foreign RNR is refused too """
         self.conns[3].rnr = True

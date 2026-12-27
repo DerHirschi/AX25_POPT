@@ -236,3 +236,36 @@ class TestFacade(Base):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class TestChannelGuardOnLocalLinks(Base):
+    """ SECURITY>CORE-89 MUSS 1: both ends of a local link are ours - the target end ('incoming') is free for a
+    client below admin only if its uplink end was built by one (commands.write_refusal) """
+    def refusals(self, uplink):
+        from core.ui_port.commands import write_refusal
+        return write_refusal(uplink, 4), write_refusal(uplink._wire, 5)
+
+    def test_admin_link_closed_on_both_ends(self):
+        uplink, err = self.local()
+        self.assertEqual(err, '')
+        up, target = self.refusals(uplink)
+        self.assertTrue(up)
+        self.assertEqual(target, 'local link not built by a client below admin')
+
+    def test_operator_link_free_on_both_ends(self):
+        from core import auto_login_gate
+        with auto_login_gate.blocked():
+            uplink, err = self.local()
+        self.assertEqual(err, '')
+        self.assertEqual(self.refusals(uplink), ('', ''))
+
+    def test_target_without_other_end_closed(self):
+        from core import auto_login_gate
+        with auto_login_gate.blocked():
+            uplink, _err = self.local()
+        target = uplink._wire
+        self.assertIs(target.auto_login_off, True)          # built inside the gate too (constructor)
+        target.auto_login_off = False                       # only the other end could free it now
+        target._wire = None
+        from core.ui_port.commands import write_refusal
+        self.assertTrue(write_refusal(target, 5))

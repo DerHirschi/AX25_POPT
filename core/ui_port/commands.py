@@ -498,7 +498,8 @@ def _live_conn(core, ch_id: int):
 # ------------------------------------------------- channel commands of a client below admin (SECURITY>CORE-86, R71)
 # A client below admin (or of an unknown role: fail closed) writes to, sets or ends a connection only if a client
 # below admin built it (auto_login_off, chan.connect / routing.l4_connect, 83ded1b70) or a station called us - never
-# a service channel, never a connection on which we logged in with SYS (cli.sysop_priv) or still do (cli._sys_login).
+# a service channel, never a connection on which we logged in with SYS (cli.sysop_priv) or still do (cli._sys_login)
+# or the other station did here (cli._BaycomAuth_srv.is_auth); a local link only by the mark of its uplink end.
 # Else it might use the sysop session of admin, a forward or a scheduler run, or stop or end them. Reading stays.
 # The local GUI is admin: unchanged. Commands: chan.send, chan.linkholder, chan.cli_remote, chan.disconnect,
 # chan.disconnect_all (skips the others), chan.set_rnr (the one of them reachable from the net below admin).
@@ -528,9 +529,19 @@ def write_refusal(conn, ch_id) -> str:
             return 'sysop login'
         if getattr(cli, '_sys_login', None) is not None:
             return 'sysop login running'
-        if getattr(conn, 'is_incoming_conn', False) is True:
-            return ''
+        if getattr(getattr(cli, '_BaycomAuth_srv', None), 'is_auth', False) is not False:
+            return 'remote sysop login'         # the other station logged in with SYS here (SECURITY>CORE-89 SOLL 1)
         if getattr(conn, 'auto_login_off', False) is True:
+            return ''
+        from ax25.ax25_netrom.local_link import LocalLinkSession
+        if isinstance(conn, LocalLinkSession):
+            # both ends are ours (CORE-89 MUSS 1): the target end is 'incoming' for whoever built the link - free
+            # only if the other end (the uplink) was built by a client below admin; no other end: closed
+            wire = getattr(conn, '_wire', None)
+            if wire is not None and getattr(wire, 'auto_login_off', False) is True:
+                return ''
+            return 'local link not built by a client below admin'
+        if getattr(conn, 'is_incoming_conn', False) is True:
             return ''
         return 'not built by a client below admin'
     except Exception:       # noqa: BLE001  fail closed
