@@ -197,7 +197,8 @@ class PRPHandshakeHandler:
         if states_part:
             updates = self._state_manager.decode_payload(states_part)
             if updates:
-                self._state_manager.update_remote(updates)
+                # the peer's initial states: never one of our subscriptions switched on (B2, SOLL-2)
+                updates = self._state_manager.update_remote_unasked(updates)
                 logger.debug(f"PRP: initial remote states: {updates}")
 
         if not is_response:

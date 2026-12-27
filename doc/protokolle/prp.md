@@ -628,6 +628,9 @@ text fails at the escape rule or the CRC at the latest; the bytes then appear as
 - Remote monitor frames (OPT 0–19) are taken only while our own subscription runs (the peer has ACKed our
   `gui_rem_mon` request); other monitor frames are dropped. The PRP monitor decoder unpacks at most 256 KiB in
   at most 10 s per 60 s and decoder; above that it shows the frame as not unpacked.
+- Our subscriptions at the peer (remote `gui_rem_mon`, `cli_rem_mon`, `log_stream`) come on only by the peer's
+  ACK or answer to our own OPT 26 request for that value. The states of a handshake (long form) and an OPT 26
+  answer without our request, or beyond it, may switch them off, never on (R72, `OWN_REQUEST_ONLY`).
 - A handshake answer (OPT 20, F1 = 0) without our own handshake request is ignored; it never starts the
   automatic login.
 - The drop is logged at most once per minute and connection. Before the login a frame the sender provably forged
