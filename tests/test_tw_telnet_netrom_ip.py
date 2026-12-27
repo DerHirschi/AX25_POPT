@@ -15,7 +15,6 @@ from ax25.ax25_ports.telnet.security_hook import TelnetSecurity, fallback_probe
 from ax25.ax25_ports.telnet.telnet_server import TelnetServer, MSG_RADIO_PLAIN
 from core.routing.ip import ip_servers
 from tests import test_telnet_netrom_ip_r71 as base
-from tests.test_telnet_netrom_ip_r71 import NR_PORT
 from tests.test_telnet_port import FakeUserDB
 
 SPEC_WARNING = ('*** Over radio: password and text go in plain text, readable by anyone. No sysop login.')

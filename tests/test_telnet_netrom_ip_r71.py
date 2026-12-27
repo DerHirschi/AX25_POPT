@@ -3,6 +3,7 @@ PRIO 105 (doc/protokolle/SERVER_NETROM_IP.md §6): the telnet port on the NET/RO
 telnet server on kernel.ip. Without a TUN: the false kernel interface puts kernel.ip on 127.0.0.1 and the sender
 check is patched where a radio sender is needed (127.0.0.1 itself is never a radio sender).
 """
+import random
 import shutil
 import socket
 import tempfile
@@ -17,15 +18,33 @@ from ax25.ax25_ports.telnet.telnet_server import TelnetServer, MSG_RADIO_PLAIN
 from core.routing.ip import ip_servers
 from tests.test_telnet_port import FakePort, FakeUserDB, Client
 
-NR_PORT = 10099
+# the listener on kernel.ip needs a number of its own (the IP-server table names it); a free one of 10093+n at
+# every setUp - a fixed 10099 met other tests of parallel blocks on vps (R72 full run)
+TEST_PORTS = range(910, 990)            # 11003-11082: no other test binds there (POP3/NNTP pools end at 10895)
+
+
+def free_nr_port() -> int:
+    start = random.randrange(len(TEST_PORTS))
+    for i in range(len(TEST_PORTS)):
+        port = 10093 + TEST_PORTS[(start + i) % len(TEST_PORTS)]
+        sock = socket.socket()
+        try:
+            sock.bind(('127.0.0.1', port))
+            return port
+        except OSError:
+            continue
+        finally:
+            sock.close()
+    raise unittest.SkipTest('no free test port 10093+910..989')
 
 
 class Base(unittest.TestCase):
     sysop = staticmethod(lambda call: False)        # a rights check that knows no sysop (None refuses over radio)
 
     def setUp(self):
+        self.nr_port = free_nr_port()
         self.ip_cfg = dict(my_ip='10.0.0.1', my_bits=24, kernel=dict(enabled=True, dev='popt0', ip='127.0.0.1'),
-                           servers={'telnet.9': {'on': True, 'port': NR_PORT}})
+                           servers={'telnet.9': {'on': True, 'port': self.nr_port}})
         ip_servers.set_provider(lambda: (self.ip_cfg, {'exists': True}))
         self.addCleanup(ip_servers.set_provider, None)
         self.addCleanup(ip_servers._reset_for_tests)
@@ -50,8 +69,8 @@ class Base(unittest.TestCase):
             except OSError:
                 pass
 
-    def client(self, port=NR_PORT):
-        client = Client(('127.0.0.1', port))
+    def client(self, port=None):
+        client = Client(('127.0.0.1', self.nr_port if port is None else port))
         self.clients.append(client)
         return client
 
@@ -72,7 +91,7 @@ class TestTelnetNetromIp(Base):
     def test_listens_on_kernel_ip_with_warning(self):
         self.radio()
         self.assertEqual(self.server._nr_listener.state, ip_servers.LISTENING)
-        self.assertIn(NR_PORT, ip_servers.listening_ports())
+        self.assertIn(self.nr_port, ip_servers.listening_ports())
         c = self.client()
         text = c.read_until(b'Call: ')
         self.assertIsNotNone(text)
@@ -125,12 +144,12 @@ class TestTelnetNetromIp(Base):
         self.assertEqual(self.server._nr_listener.state, ip_servers.OFF)
         self.assertTrue(self.wait(lambda: sock.fileno() == -1))
         with self.assertRaises(OSError):
-            socket.create_connection(('127.0.0.1', NR_PORT), timeout=1).close()
+            socket.create_connection(('127.0.0.1', self.nr_port), timeout=1).close()
 
     def test_stop_forgets_the_listener(self):
         self.server.stop()
         self.assertEqual(ip_servers.state()['listeners'], [])
-        self.assertNotIn(NR_PORT, ip_servers.listening_ports())
+        self.assertNotIn(self.nr_port, ip_servers.listening_ports())
 
 
 class TestTelnetNetromIpSysop(Base):
@@ -206,11 +225,11 @@ class TestRadioReportsVia(Base):
         return c
 
     def test_radio_reports_carry_via(self):
-        c = self.login(NR_PORT, b'falsch1')
+        c = self.login(self.nr_port, b'falsch1')
         self.assertTrue(self.wait(lambda: ('login_fail', 'netrom_ip') in self.sec.kinds()), self.sec.kinds())
         c.sock.close()                  # one radio session per sender (ConnGate)
         self.assertTrue(self.wait(lambda: not self.server._nr_gate._open))
-        c = self.login(NR_PORT, b'geheim1')
+        c = self.login(self.nr_port, b'geheim1')
         self.assertIsNotNone(c.read_until(b'MD1NOD> '))
         self.assertTrue(self.wait(lambda: ('login_ok', 'netrom_ip') in self.sec.kinds()), self.sec.kinds())
         kinds = self.sec.kinds()
