@@ -904,7 +904,7 @@ def _converse_links_never_switched_on(old, new):
 # makes the node send or connect by itself and never lifts a protection the station has:
 # - 'on' switches (node, NRR checks, automatic locks, kernel TUN, servers on the NET/ROM IP, bridges, unknown
 #   stations for autorouting) stay on only if they were on locally: file AND local; ip.allowed_nets, the server ports
-#   and kernel.ip / kernel.bits stay local;
+#   and ip.kernel (all but 'enabled') stay local;
 # - protections (export/transit only the neighbour, hidden, on-demand link, auto locks) stay set:
 #   file OR local, per call (a call may have links on several ports: on at any of them counts);
 # - lock lists (no_export_via, no_transit_with, check.blocked, ip.no_ip_links) are joined;
@@ -1002,13 +1002,10 @@ def _routing_import_rules(old, new):
         old_kernel = old_ip.get('kernel') if isinstance(old_ip.get('kernel'), dict) else {}
         _rt_and(old_kernel, ip.get('kernel'), 'enabled')
         if isinstance(ip.get('kernel'), dict):
-            # PRIO 105 (Testwache MUSS 2): the host side address and its bits stay local - a file never points the
-            # radio side of the kernel interface into the LAN
-            for key in ('ip', 'bits'):
-                if key in old_kernel:
-                    ip['kernel'][key] = old_kernel[key]
-                else:
-                    ip['kernel'].pop(key, None)
+            # PRIO 105 (Testwache MUSS 2): the kernel interface stays local as a whole (address, bits, device and any
+            # other key); only 'enabled' comes as file AND local - a file never points it into the LAN
+            enabled = ip['kernel'].get('enabled') is True and old_kernel.get('enabled') is True
+            ip['kernel'] = dict(old_kernel, enabled=enabled)
         if 'no_ip_links' in ip or old_ip.get('no_ip_links'):
             ip['no_ip_links'] = _rt_union_pairs(old_ip.get('no_ip_links'), ip.get('no_ip_links'))
         # PRIO 105: a server on the NET/ROM IP is on only if it was on locally; the allowed senders stay local

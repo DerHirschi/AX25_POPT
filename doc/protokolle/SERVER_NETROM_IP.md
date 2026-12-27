@@ -47,7 +47,8 @@ Setters: `RoutingAdmin.ip_set_server(name, on=None, port=None)` (refuses unknown
 `RoutingAdmin.ip_set_allowed_nets(nets)` (refuses what is no net). Both through `_change_ip`, so they take effect
 without a restart. The whole `routing` section stays local only (L17): no remote role sets it.
 Config import (`cfg/cfg_transfer._routing_import_rules`): a server switch from a file stays on only if it was on
-locally (file AND local). The server ports, `kernel.ip`, `kernel.bits` and `allowed_nets` always stay local (a
+locally (file AND local). The server ports, the whole `ip.kernel` (address, bits, device; `enabled` file AND
+local) and `allowed_nets` always stay local (a
 server new in the file gets port 0; no host address from the file) - a foreign file never opens a server, never
 moves an open port and never points the kernel side into the LAN (SECURITY>CORE-79, Testwache MUSS 1/2).
 

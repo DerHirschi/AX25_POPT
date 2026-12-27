@@ -475,7 +475,7 @@ class RoutingImportRulesTest(unittest.TestCase):
         self.assertEqual((new['check']['on_demand'], new['check']['cyclic'], new['check']['effect']),
                          (True, False, False))
         self.assertEqual(new['check']['blocked'], [['MD8X', 'MD3NOD'], ['MD7X', 'MD2NOD']])
-        self.assertEqual(new['ip']['kernel'], {'enabled': False, 'dev': 'popt9'})
+        self.assertEqual(new['ip']['kernel'], {'enabled': False})      # PRIO 105: the device stays local too
         self.assertEqual(new['ip']['no_ip_links'], ['MD2NOD'])
         # bridges: closed locally stays closed; missing locally: the default (open) applies
         self.assertEqual(new['bridge'], {'net': {'test': False, 'net': True}, 'test': {'net': True}})
@@ -506,11 +506,15 @@ class RoutingImportRulesTest(unittest.TestCase):
         self.assertEqual(moved['ip']['servers'], {'nntp': {'on': True, 'port': 10095},
                                                   'smtp': {'on': False, 'port': 10099},
                                                   'pop3': {'on': False, 'port': 0}})
-        # Testwache MUSS 2: kernel.ip / bits stay local; none locally: none from the file
+        # Testwache MUSS 2: ip.kernel stays local as a whole (ip, bits, dev); none locally: nothing from the file
         self.assertEqual(moved['ip']['kernel'], {'enabled': True, 'ip': '10.0.0.2', 'bits': 32})
-        fresh = {'ip': {'kernel': {'enabled': True, 'ip': '172.16.0.1', 'bits': 16}}}
+        fresh = {'ip': {'kernel': {'enabled': True, 'ip': '172.16.0.1', 'bits': 16, 'dev': 'eth0'}}}
         T._routing_import_rules({}, fresh)
         self.assertEqual(fresh['ip']['kernel'], {'enabled': False})
+        local = {'ip': {'kernel': {'enabled': True, 'dev': 'popt0', 'ip': '10.0.0.2', 'bits': 32}}}
+        dev = {'ip': {'kernel': {'enabled': True, 'dev': 'eth0', 'ip': '10.0.0.2', 'bits': 32}}}
+        T._routing_import_rules(local, dev)
+        self.assertEqual(dev['ip']['kernel'], {'enabled': True, 'dev': 'popt0', 'ip': '10.0.0.2', 'bits': 32})
         self.assertEqual(new['ip']['allowed_nets'], ['10.0.0.0/24'])
         new = {'ip': {'allowed_nets': ['0.0.0.0/0']}}
         T._routing_import_rules({}, new)
