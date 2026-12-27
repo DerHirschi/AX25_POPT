@@ -2,7 +2,7 @@
 Testwache R69 (KOORDINATION: smoke since R68 'UI queries: <name> of local1 refused: too many open queries').
 Analysis: the whole local GUI is one LocalClient (local1). query_async has two counters of open queries, both
 MAX_OPEN_ASYNC['local'] = 32: the client's tickets and the core's ClientRecord (take_async / async_done). A job query
-the client gave up on (deadline JOB_WAIT_S 0.5 s, the window keeps its last answer) frees the client's ticket at
+the client gave up on (deadline: R73 ASYNC_DEADLINE_S; the window keeps its last answer) frees the client's ticket at
 once, but the core's place only when the job ran. When the core's job queue is slow (load, start, many windows),
 the core counts more open queries than the client knows of and refuses: the window then falls back to the old
 way (asks and waits in the Tk thread) - what PRIO 98 wanted to end.
@@ -13,10 +13,11 @@ so no refusal. Red on R69 HEAD.
 import cli  # noqa: F401
 import time
 import unittest
+from unittest import mock
 
 from core.ui_port import LocalClient
 from core.ui_port.clients import MAX_OPEN_ASYNC
-from core.ui_port.queries import JOB_WAIT_S, QUERIES, query
+from core.ui_port.queries import ASYNC_DEADLINE_S, QUERIES, query
 from test_ui_port_s2_facade import fake_core
 
 Q = 'tw_r69.slowjob'
@@ -41,10 +42,9 @@ class TestOpenQueriesCountedAlike(unittest.TestCase):
             t = c.query_async(Q, None, done=lambda *a: None)
             if not t:
                 refused += 1
-            end = time.monotonic() + JOB_WAIT_S + 0.1      # the window gives up after the deadline
-            while time.monotonic() < end:
-                c.poll()
-                time.sleep(0.02)
+            # R73: the async deadline is ASYNC_DEADLINE_S now (20 s); here as short as before (the case is the same)
+            with mock.patch.object(c._tickets, '_clock', lambda: time.monotonic() + ASYNC_DEADLINE_S):
+                c.poll()                                    # the window gives up after the deadline
         self.assertEqual(refused, 0, f'{refused} refused, the client had none open any more')
 
     def test_baseline_runner_running(self):

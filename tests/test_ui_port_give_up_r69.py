@@ -10,7 +10,7 @@ import unittest
 from core.ui_port import LocalClient, queries
 from core.ui_port.async_tickets import AsyncTickets
 from core.ui_port.clients import MAX_OPEN_ASYNC, registry
-from core.ui_port.queries import JOB_WAIT_S, QUERIES, query
+from core.ui_port.queries import ASYNC_DEADLINE_S, QUERIES, query    # R73: the async deadline, not JOB_WAIT_S
 from test_ui_port_s2_facade import fake_core
 
 Q = 'test_gu.job'
@@ -48,7 +48,7 @@ class TestGiveUp(Base):
     def test_deadline_frees_and_the_job_never_runs(self):
         t, got = self.ask()
         self.assertEqual(self.open_in_core(), 1)
-        self.c._tickets.poll(time.monotonic() + JOB_WAIT_S + 1)
+        self.c._tickets.poll(time.monotonic() + ASYNC_DEADLINE_S + 1)
         self.assertEqual(got, [(False, 'timeout', None)])
         self.assertEqual(self.open_in_core(), 0)
         self.core.ui_jobs.run_fast()
@@ -95,7 +95,7 @@ class TestGiveUp(Base):
         """ the Testwache case, also with an owner per window """
         for i in range(MAX_OPEN_ASYNC['local'] * 2):
             self.ask(owner=f'w{i % 3}')
-            self.c._tickets.poll(time.monotonic() + JOB_WAIT_S + 1)
+            self.c._tickets.poll(time.monotonic() + ASYNC_DEADLINE_S + 1)
         self.assertEqual(self.open_in_core(), 0)
 
     def test_unknown_give_up(self):
