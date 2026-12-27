@@ -89,7 +89,7 @@ MQTT_NOTICES = {
     'mqtt_cmd_denied': ('mqtt_cmds', 'sec_ntc_mqtt_cmds', 'warn'),
 }
 MQTT_NOTICE_ARGS = ('rc', 'series', 'err', 'dropped', 'limit', 'pin')
-_MQTT_ARG_RE = re.compile(r'^[A-Za-z0-9_.-]{1,32}$')      # a text value: a reason name or pin label, nothing else
+_MQTT_ARG_RE = re.compile(r'^[A-Za-z0-9_.-]{1,32}\Z')      # a text value: a reason name or pin label, nothing else
 
 
 def _mqtt_arg(value) -> bool:
