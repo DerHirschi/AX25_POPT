@@ -151,6 +151,12 @@ def _queue(bbs) -> dict:
     return out
 
 
+def queue_of(bbs) -> dict:
+    """ {call: {'open', 'oldest', 'max_try'}} of the open forward entries per partner (memory); also read by
+        bbs_main.get_fwd_net (spec 3.20 partners[call].queue) """
+    return _queue(bbs)
+
+
 def build(bbs, now=None) -> dict:
     now = time.time() if now is None else float(now)
     own = _base((bbs.get_pms_cfg() or {}).get('user', ''))

@@ -731,16 +731,31 @@ class BBS:
         status, hours = self._st(), self._balance_hours()
         groups = {call: name for name, calls in bl_group.groups(self._fwd_cfg, self._pms_cfg).items()
                   for call in calls}
+        queue = self._fwd_net_queue()
         partners = {}
         for call, cfg in (self._fwd_cfg or {}).items():
             speed = status.speed(call)
+            q = queue.get(call) or {}
             partners[call] = {'bps': speed['bps'], 'runs': speed['runs'], 'aborts': speed['aborts'],
                               'down': status.is_down(call, hours, now), 'fail_since': status.fail_since(call),
                               'last_good': status.last_good(call),
                               'balance_pn': bool((cfg or {}).get('fwd_balance_pn', False)),
-                              'bl_group': groups.get(call, '')}
+                              'bl_group': groups.get(call, ''),
+                              # R71 (GUI-2>BBS-20): the sysop block (the lock of the schema) and the open queue
+                              'held': bool(status.is_blocked(call)),
+                              'queue': {'n': int(q.get('open') or 0), 'oldest': q.get('oldest')}}
         return bbs_fwd_net.build(str(self._pms_cfg.get('user', '') or ''), days, nodes, edges, origins, partners,
                                  reachable=self._net_reachable, partner=partner)
+
+    def _fwd_net_queue(self) -> dict:
+        """ the open queue per partner for get_fwd_net (fwd_route_data.queue_of); {} if it cannot be read """
+        from bbs import fwd_route_data
+        try:
+            return fwd_route_data.queue_of(self)
+        except (AttributeError, TypeError, ValueError, KeyError) as ex:
+            log_throttled(BBS_LOG, logging.WARNING, ('fwd_net_queue', type(ex).__name__),
+                          self._logTag + f"fwd_net: queue not readable, left out ({ex!r})")
+            return {}
 
     def get_bl_group_warnings(self, now: float = None) -> list:
         """ PRIO 58d: [(group, member), ...] - members of a confirmed bulletin group that in the last 30 days

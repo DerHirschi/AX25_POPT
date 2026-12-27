@@ -142,6 +142,7 @@ class Wiring(unittest.TestCase):
         b._port_handler.get_mh.return_value = None
         b._mb_rx_sender_known = lambda call: call == 'MD2BBS'
         b._status = BBSStatus()
+        b._fwd_BBS_q = {}
         return b
 
     def test_get_fwd_net(self):
@@ -156,6 +157,28 @@ class Wiring(unittest.TestCase):
         self.assertTrue(out['partners']['MD3BBS']['down'])
         self.assertEqual(out['partners']['MD3BBS']['fail_since'], NOW - 7 * 3600)
         self.assertEqual(out['partners']['MD2BBS']['bl_group'], '')
+
+    def test_partner_held_and_queue(self):
+        """ R71 (GUI-2>BBS-20): held = the sysop block, queue {n, oldest} = the open entries (flag F, S=, ...) """
+        b = self.box(FakeNetDB())
+        b._status.block('MD3BBS')
+        b._fwd_BBS_q = {'MD2BBS': {'bbs_fwd_q': {'1': {'fwd_id': '1', 'flag': 'F', 'trys': 2},
+                                                 '2': {'fwd_id': '2', 'flag': 'S=', 'trys': 0},
+                                                 '3': {'fwd_id': '3', 'flag': 'S+', 'trys': 0}}}}
+        b._fwd_q_seen = {'1': NOW - 600, '2': NOW - 60, '3': NOW - 9000}
+        out = b.get_fwd_net(30, '', now=NOW)['partners']
+        self.assertEqual((out['MD2BBS']['held'], out['MD3BBS']['held']), (False, True))
+        self.assertEqual(out['MD2BBS']['queue'], {'n': 2, 'oldest': NOW - 600})     # S+ is sent, not open
+        self.assertEqual(out['MD3BBS']['queue'], {'n': 0, 'oldest': None})
+        json.dumps(out)
+
+    def test_queue_not_readable_left_out_with_a_warning(self):
+        from cfg.logger_config import BBS_LOG
+        b = self.box(FakeNetDB())
+        b._fwd_BBS_q = {'MD2BBS': 'kaputt'}
+        with self.assertLogs(BBS_LOG, level='WARNING'):
+            out = b.get_fwd_net(30, '', now=NOW)['partners']
+        self.assertEqual(out['MD2BBS']['queue'], {'n': 0, 'oldest': None})
 
     def test_without_net_tables_only_partners(self):
         b = self.box(object())

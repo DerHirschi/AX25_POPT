@@ -1032,7 +1032,8 @@ args  days     int 1..DAYS_MAX (90), default DAYS_DEFAULT (30); else refused (Va
        nodes:    [{call, address, region, first, last, partner, reachable, passive}]   at most NODES_MAX
        edges:    [{src, dst, n, n_bl, med_s, last_day}]                                at most EDGES_MAX
        origins:  [{origin, via, n, med_hops}]                                          at most ORIGINS_MAX
-       partners: {call: {bps, runs, aborts, down, fail_since, last_good, balance_pn, bl_group}}}
+       partners: {call: {bps, runs, aborts, down, fail_since, last_good, balance_pn, bl_group, held,
+                         queue: {n, oldest}}}}
 ```
 
 * The days are the last `days` UTC days including today; the day in memory is flushed first.
@@ -1042,7 +1043,10 @@ args  days     int 1..DAYS_MAX (90), default DAYS_DEFAULT (30); else refused (Va
   3.17 (`netrom`, `mh`, `beacon`, '' ; asked only for the boxes sent), `passive` = only heard (src `passive`).
 * `partners`: every own forward partner – speed, sessions and aborts of 3.18, `down` after
   `fwd_balance_fail_h`, `fail_since`/`last_good` epoch or None, the switch `fwd_balance_pn`, the active bulletin
-  group or ''.
+  group or ''. R71 (GUI-2>BBS-20): `held` = blocked by the sysop (`BBSStatus.is_blocked`, the lock of the
+  schema); `queue` = the open forward entries of the partner (flags F, S=, SW, $; the B5 data of
+  `fwd_route_data.queue_of`): `n` and `oldest` (epoch of the first sight in the queue since the start, None
+  without one). A queue that cannot be read is left out (`n` 0, WARNING throttled).
 * `more` is true when anything was left out: by the maxima, or by the byte budget `RESULT_BUDGET` of the JSON
   form (below the 192 KiB of a facade result): first the weakest edges, then origins, then the oldest boxes.
 * Only BBS calls, H addresses and numbers: no BID, subject, text or user call (the tables hold none).
