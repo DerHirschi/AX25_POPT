@@ -104,8 +104,10 @@ class Subscription:
     """ One user interface (Tk, web, tests). Built by UiEvents.subscribe(). """
 
     def __init__(self, handler, name: str, owner: threading.Thread, maxlen: int = QUEUE_MAX, client=None,
-                 kinds=None, role=None, origin='net'):
+                 kinds=None, role=None, origin='net', gate=None):
         self.handler = handler
+        # PRIO 108 (SECURITY>CORE-106 MUSS 1/2): bus -> its channel_gate(client, ch_id) for a net client below admin
+        self._gate = gate
         self.name = str(name)
         # S2: client id of a UiClient (job_done only for its own jobs, tag == client); kinds: filter at the source
         self.client = None if client is None else str(client)
@@ -142,7 +144,25 @@ class Subscription:
             return False                    # job_done only to the sender's subscription (M3)
         if kind == 'snapshot_changed' and self.client is not None and not self._may_see_snapshot(fields.get('name')):
             return False
+        if self.client is not None and self.origin != 'local' and not self._channel_ok(kind, fields):
+            return False
         return True
+
+    def _channel_ok(self, kind: str, fields: dict) -> bool:
+        """ PRIO 108: a net client below admin gets an event of a channel (any kind with the field ch_id: sysmsg,
+        qso_new, alarm of the bell, livepath ...) only for a channel it may read (net_chan); a sysmsg only for a
+        QSO of such a channel (the monitor ones and those without a channel stay with admin). Fail closed """
+        try:
+            if rank(self.role) >= rank('admin'):
+                return True
+            if kind == 'sysmsg' and (fields.get('target') != 'qso' or 'ch_id' not in fields):
+                return False
+            if 'ch_id' not in fields:
+                return True
+            gate = self._gate() if callable(self._gate) else None
+            return bool(gate is not None and gate(self.client, fields.get('ch_id')))
+        except Exception:       # noqa: BLE001  fail closed: not delivered
+            return False
 
     def _may_see_snapshot(self, name) -> bool:
         """ snapshot_changed to a client: a local_only snapshot only to origin local (KOORDINATION R66), and only to a
@@ -283,6 +303,9 @@ class UiEvents:
     def __init__(self, maxlen: int = QUEUE_MAX):
         self._maxlen = int(maxlen)
         self._subs = ()                 # copy on write: publish() reads it without a lock
+        # PRIO 108: channel_gate(client, ch_id) -> may this client see the channel (the core sets net_chan.readable);
+        # None: a net client below admin gets no event of a channel at all (fail closed)
+        self.channel_gate = None
         self._lock = threading.Lock()
         self.published = 0
 
@@ -292,7 +315,7 @@ class UiEvents:
         and only the kinds its role may see (role required, roles.KIND_ROLE); kinds: only these kinds reach it
         (resync always). Without client: an in-process collector (the Tk window), every kind """
         sub = Subscription(handler, name, owner or threading.current_thread(), self._maxlen, client=client,
-                           kinds=kinds, role=role, origin=origin)
+                           kinds=kinds, role=role, origin=origin, gate=lambda: self.channel_gate)
         with self._lock:
             self._subs = self._subs + (sub,)
         logger.info(f"UI events: '{sub.name}' subscribed (thread '{sub.owner.name}')")

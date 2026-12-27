@@ -195,6 +195,8 @@ class PoPTCore(object):
         self._gui_app       = bool(gui_app)
         # S1: the core never calls a user interface, it publishes (first: every part may publish from its init on)
         self.ui_events      = UiEvents()
+        from core.ui_port.net_chan import readable as _chan_readable
+        self.ui_events.channel_gate = lambda client, ch_id: _chan_readable(self, client, ch_id)     # PRIO 108
         self.ui_jobs        = JobRunner(self.ui_events)
         self.ui_snapshots   = Snapshots(self, self.ui_events)
         self.ui_clients     = ClientRegistry()
