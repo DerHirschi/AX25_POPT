@@ -1,0 +1,16 @@
+# PoPT CLI help (stab, en) - lines <= 79 characters, see data/help/README.txt
+@short Network stability report (read only)
+@syntax STAB
+@syntax STAB D | N
+@syntax STAB <call>
+@see ROUTING, NODES, ROUTES
+STAB shows the most unstable destinations of the last 24 hours (how often
+they were lost and found again, and over which neighbour) and the suspect
+neighbours of the running hour (suspect counts, demoted or not). STAB D
+shows destinations only, STAB N neighbours only, STAB <call> one
+destination or neighbour. At most 20 lines, one call in 10 s.
+The report names only calls and aliases of nodes: no ports, no addresses,
+no users.
+It may be read by the own sysop (SYS), by neighbour nodes over NET/ROM and
+by sysops entered in the user database as the sysop of a neighbour node.
+The sysop can give STAB in a rights level, then to everybody with it.

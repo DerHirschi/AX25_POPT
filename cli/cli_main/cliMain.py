@@ -7,6 +7,7 @@ from cli.cli_commands.cli_cmd_tnn import TALK_MAX
 from collections import deque
 from datetime import datetime
 
+from UserDB import rights_manager
 from UserDB.rights_manager import PRPRightsManager, fixed_rights_level
 from cfg.popt_config import POPT_CFG
 from classes.CLbuffers import ByteArrayBuffer
@@ -41,7 +42,7 @@ from cli.cli_commands.cli_cmd_statistics import CliCmdStatistics
 from cli.cli_commands.cli_cmd_status import CliCmdStatus
 from cli.cli_commands.cli_cmd_userDB import CliCmdUserDB
 from cli.cli_const import CLI_DEF_CMD_BASIC, CLI_RIGHT_ROUTING_SYSOP, CLI_MAX_FRAME_LINES, CLI_MAX_LINE_LEN, \
-    CLI_RIGHT_MESH_CONSOLE, CLI_SYSOP_ONLY_CMDS
+    CLI_RIGHT_MESH_CONSOLE, CLI_SYSOP_ONLY_CMDS, STAB_CMD
 from cli import cli_cmd_log as cmd_log
 from cli import cli_alias
 from cli import cli_prompt
@@ -725,10 +726,28 @@ class DefaultCLI(object):
             allowed = [cmd for cmd in allowed if cmd not in CLI_SYSOP_ONLY_CMDS]
             allowed += [cmd for cmd, right in CLI_SYSOP_ONLY_CMDS.items()
                         if cmd in self._command_set and self._sysop_cmd_ok(right)]
+            if STAB_CMD in self._command_set and STAB_CMD not in allowed and self._stab_reader():
+                allowed.append(STAB_CMD)        # N107 b: sysops of neighbour nodes read STAB
             return [cmd for cmd in self._command_set if cmd in allowed]
 
         logger.error("CLI: PRP-Rechte Manager nicht gefunden. AttributeError")
         return [cmd for cmd in self._command_set if cmd in CLI_DEF_CMD_BASIC]
+
+    def _stab_reader(self) -> bool:
+        """ N107 b: a neighbour node (over L4) or the user DB sysop of one may read STAB without a level that has
+        it (rights_manager.stab_reader); never a telnet guest or a call taken over by an alias. Errors: False """
+        try:
+            if self.is_unproven_guest() or self.conn_call_unproven():
+                return False
+            get_engine = getattr(self._port_handler, 'get_routing_engine', None)
+            engine = get_engine() if callable(get_engine) else None
+            if engine is None or not getattr(engine, 'enabled', False):
+                return False
+            neighbours = [getattr(peer, 'call', '') for peer in list(getattr(engine.db, 'peers', ()) or ())]
+            return rights_manager.stab_reader(self._connection.to_call_str, self._is_l4_conn(), neighbours) != ''
+        except Exception as ex:     # noqa: BLE001  fail-closed: the normal rights stay
+            self._sysop_right_error('stab_reader', ex)
+            return False
 
     ##################################
     # Helper
