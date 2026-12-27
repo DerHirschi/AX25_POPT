@@ -38,7 +38,7 @@ from core.security.own_calls import getNew_own_call_guard_cfg, normalize_guard_c
 from core.security.port_allow import normalize_port_allow, validate_port_allow
 from core.security.incoming import MODES as INCOMING_MODES, norm_mode as norm_incoming_mode
 from core.security.rules import (RULE_DEFS, MODES, COUNT_RANGE, WINDOW_RANGE, PPS_RANGE, PPS_WINDOW_RANGE,
-                                 MAX_RULE_SERVICES, NO_PROXY_SERVICES, SERVICE_NAME_LEN, default_rules_cfg, rule_keys)
+                                 MAX_RULE_SERVICES, NO_BAN_SERVICES, NO_PROXY_SERVICES, SERVICE_NAME_LEN, default_rules_cfg, rule_keys)
 
 SECURITY_CFG_VERSION = 1
 # CLI commands of the security system (cli/cli_cmd_security.py). Defined here, not in cli/cli_const.py:
@@ -201,7 +201,26 @@ def normalize_security_cfg(cfg) -> dict:
                     values['mode'] = svc_ent['mode']
                 per[service] = values
             rules[rule_id]['per_service'] = per
+    _no_ban(rules)
     return new
+
+
+def no_ban_rule(rule_id: str) -> bool:
+    """ True for a rule that only watches services which never ban (NO_BAN_SERVICES, PRIO 107 MQTT) """
+    services = RULE_DEFS[rule_id]['services']
+    return bool(services) and all(svc in NO_BAN_SERVICES for svc in services)
+
+
+def _no_ban(rules: dict):
+    """ PRIO 107 (SECURITY>WEB-53 MUSS 1): 'ban' is clamped to 'warn' for the rules of the MQTT client and for an
+        own value of such a service in any rule - the broker is the station's own target. The engine holds the same
+        line (engine._fire), this keeps the config honest about it. """
+    for rule_id, ent in rules.items():
+        if ent.get('mode') == 'ban' and no_ban_rule(rule_id):
+            ent['mode'] = 'warn'
+        for service, svc_ent in (ent.get('per_service') or {}).items():
+            if service in NO_BAN_SERVICES and svc_ent.get('mode') == 'ban':
+                svc_ent['mode'] = 'warn'
 
 
 _PARAM_RANGES = {'count': COUNT_RANGE, 'window': WINDOW_RANGE, 'pps': PPS_RANGE, 'pps_window': PPS_WINDOW_RANGE}
@@ -289,6 +308,8 @@ def validate_security_cfg(cfg: dict) -> list:
             errors.append((f'rules.{rule_id}', 'no dict'))
             continue
         errors += _rule_value_errors(f'rules.{rule_id}', rule_id, ent)
+        if ent.get('mode') == 'ban' and no_ban_rule(rule_id):
+            errors.append((f'rules.{rule_id}.mode', 'never ban: the MQTT broker is an own target'))
         per = ent.get('per_service', {})
         if not isinstance(per, dict):
             errors.append((f'rules.{rule_id}.per_service', 'no dict'))
@@ -303,6 +324,8 @@ def validate_security_cfg(cfg: dict) -> list:
                 errors.append((path, 'no dict'))
             else:
                 errors += _rule_value_errors(path, rule_id, svc_ent)
+                if str(service) in NO_BAN_SERVICES and svc_ent.get('mode') == 'ban':
+                    errors.append((f'{path}.mode', 'never ban: the MQTT broker is an own target'))
     return errors
 
 

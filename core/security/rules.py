@@ -58,7 +58,13 @@ EVENT_KINDS = ('crc_error', 'decode_error', 'oversize', 'flood', 'tcp_connect', 
                                       # after its own transmission; start and end, recorded only, no rule
                'cmd_binary',          # R47 (NETROM-104): no printable command word reached a CLI, recorded only
                'token_reuse',         # R66 S3.1 (fern_gui 4.2): a GUI token on another connection than its own
-               'ticket_bad')          # R66 S3.1 (fern_gui 4.3): events/attach with a bad, used or foreign ticket
+               'ticket_bad',          # R66 S3.1 (fern_gui 4.3): events/attach with a bad, used or foreign ticket
+               # PRIO 107 (MQTT client, SKIZZE_MQTT_HA §5, SECURITY>WEB-53 MUSS 1): the broker is our own target, not
+               # an attacker - own kinds, so no rule for all services ('*') ever counts them, and never a ban
+               'mqtt_auth_fail',      # the broker refused user or password (CONNACK 4/5)
+               'mqtt_tls_fail',       # the broker's certificate or host name did not check out
+               'mqtt_flood',          # commands from the broker above the limit (detail dropped=n)
+               'mqtt_cmd_denied')     # a command on a pin that is not released or an unknown cmd topic (per minute)
 
 # Services known to the GUI/CLI. Others may register (DEV-Telnet: 'telnet', DEV-BBS: 'smtp' ...).
 KNOWN_SERVICES = ('ax25', 'axip', 'mcast', 'tnc_emu', 'pipe', 'telnet', 'sys_login', 'prp', 'cli',
@@ -69,7 +75,8 @@ KNOWN_SERVICES = ('ax25', 'axip', 'mcast', 'tnc_emu', 'pipe', 'telnet', 'sys_log
                   'aprs_srv',                # APRS server for clients (DEV-APRS PRIO 74), off by default, read only
                   'pop3', 'nntp', 'smtp',    # mail servers of the BBS (DEV-BBS, spec bbs_pop3 6.13); nntp/smtp
                                              # prepared keys only, no server yet
-                  'gui')                     # remote GUI listener (fern_gui.md, R66 S3.1), off by default
+                  'gui',                     # remote GUI listener (fern_gui.md, R66 S3.1), off by default
+                  'mqtt')                    # MQTT client (PRIO 107): an outgoing client, proto 'tcp_client'
 # Mail servers (spec bbs_pop3 6.1/6.13): one key per server for lines, rules, events and bans; the login brake per
 # call is shared over MAIL_GROUP (one mail password for all three: separate waits would give three times the tries)
 MAIL_SERVICES = ('pop3', 'nntp', 'smtp')
@@ -87,6 +94,15 @@ LOGIN_FREE = {'gui': 3}
 # waits too instead of pushing out the oldest (Security SOLL 1 to the S3.1 plan: flooding with made-up calls must
 # not lift the wait of a real account)
 LOGIN_STRICT = ('gui',)
+# Services whose events never ban (PRIO 107, SECURITY>WEB-53 MUSS 1): the MQTT client reports with the broker's IP,
+# and the broker is the station's own target - a ban would cut the station off from it and from every other service
+# of that IP; a command flood does not even come from the broker but from whoever writes to it. The rules of these
+# services are clamped to warn (config.normalize) and the engine never bans for them (engine._fire).
+NO_BAN_SERVICES = ('mqtt',)
+MQTT_EVENTS = ('mqtt_auth_fail', 'mqtt_tls_fail', 'mqtt_flood', 'mqtt_cmd_denied')
+# States of an outgoing client (register_service proto 'tcp_client', set_service_state), shown on its schema line
+CLIENT_PROTO = 'tcp_client'
+CLIENT_STATES = ('connected', 'waiting', 'auth_failed', 'tls_failed')
 
 # rule id -> definition. count/window/mode are the defaults (editable in the config).
 RULE_DEFS = {
@@ -160,6 +176,16 @@ RULE_DEFS = {
         'events': ('token_reuse', 'ticket_bad'),     # belong - a stolen token or a confused client; warn only
         'services': ('gui',),
         'count': 3, 'window': 600, 'mode': 'warn',
+    },
+    'mqtt_auth': {                           # MQTT client (PRIO 107): the broker refused the login or the TLS check;
+        'events': ('mqtt_auth_fail', 'mqtt_tls_fail'),   # one alert per hour and broker, a notice until seen
+        'services': ('mqtt',),
+        'count': 1, 'window': 3600, 'mode': 'warn',
+    },
+    'mqtt_cmds': {                           # MQTT client (PRIO 107): too many or refused commands from the broker
+        'events': ('mqtt_flood', 'mqtt_cmd_denied'),
+        'services': ('mqtt',),
+        'count': 1, 'window': 600, 'mode': 'warn',
     },
     'mcast_new_member': {                    # decision 6: optional, default off
         'events': ('mcast_new_member',),
