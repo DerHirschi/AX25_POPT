@@ -183,6 +183,63 @@ class ConverseEngine(ConverseCommands, ConverseConsole, ConverseHost):
                 and self.find_login(self.name_of(nick)) is None:          # as /nick checks it
             user.nick = nick
 
+    # ------------------------------------------------- stored nick / personal text, sysop view (KOORDINATION>CORE-152)
+    def pers_rows(self, kind: str, offset: int = 0, limit: int = 200, match: str = '') -> dict:
+        rows, total = self.pers_store.rows(kind, offset, limit, match)
+        return {'kind': kind, 'rows': rows, 'total': total, 'offset': int(offset)}
+
+    def pers_set(self, name: str, host: str = '', nick=None, pers=None) -> tuple:
+        """ the sysop changes a stored entry (None: field kept). A local entry reaches a logged-in user at once
+            and goes to the host links as if he had typed /nick or /pers; a net entry only changes the store """
+        from converse.commands import NAME_MAX, PERS_MAX
+        from converse.pers_store import clean
+        name = self.name_of(name)
+        host = clean(host, hp.NAME_LEN).lower()
+        if not name or len(name) > hp.NAME_LEN:
+            return False, 'bad name'
+        with self._lock:
+            if host:
+                self.pers_store.learn(name, host, nick=nick, pers=pers, nick_max=NAME_MAX, pers_max=hp.TEXT_LEN)
+                return True, 'stored'
+            nick = None if nick is None else clean(nick, NAME_MAX)
+            pers = None if pers is None else clean(pers, PERS_MAX)
+            user = self.find_login(name)
+            if nick:
+                other = self.find_user(nick)
+                if other is None and self.name_of(nick) != nick.lower():
+                    other = self.find_login(self.name_of(nick))
+                if other is not None and other is not user:          # as /nick checks it
+                    return False, f'nickname {nick} is in use'
+            self.pers_store.set_local(name, nick=nick, pers=pers, nick_max=NAME_MAX, pers_max=PERS_MAX)
+            if user is not None:
+                self._as_actor(user, self._pers_live, user, nick, pers)
+        self._flush()
+        return True, 'stored'
+
+    def pers_delete(self, name: str, host: str = '') -> tuple:
+        from converse.pers_store import clean
+        name = self.name_of(name)
+        host = clean(host, hp.NAME_LEN).lower()
+        with self._lock:
+            if not self.pers_store.delete(name, host):
+                return False, 'no such entry'
+            user = None if host else self.find_login(name)
+            if user is not None:
+                self._as_actor(user, self._pers_live, user, '', '')
+        self._flush()
+        return True, 'deleted'
+
+    def _pers_live(self, user, nick, pers):
+        """ under the lock: the sysop's change on a logged-in user, as his own /nick, /nonick, /pers """
+        if nick is not None and nick != user.nick:
+            user.nick = nick
+            self._emit(user, f"*** Nickname set up: {nick}\r" if nick else "*** Nickname removed.\r")
+            self._links_nick(user)
+        if pers is not None and pers != user.pers:
+            user.pers = pers
+            self._emit(user, f"{self._ts()}Personal text {'and data set' if pers else 'deleted'}.\r")
+            self._user_change(user, user.channel, user.channel, user.pers or '@')
+
     def _as_actor(self, user, fnc, *args):
         """ Runs fnc for an action of user; a local_only user sends nothing to the host links """
         old, self._local_actor = self._local_actor, bool(getattr(user, 'local_only', False))

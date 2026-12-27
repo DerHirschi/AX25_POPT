@@ -1252,6 +1252,23 @@ class LocalConverse:
         except Exception as ex:
             logger.warning(f"Converse: audit of {action} failed: {ex!r}")
 
+    # stored nick / personal text for the sysop (KOORDINATION>CORE-152): audited without the texts
+    def user_store_rows(self, kind: str, offset: int = 0, limit: int = 200, match: str = '') -> dict:
+        return self._engine.pers_rows(kind, offset, limit, match)
+
+    def user_store_set(self, name: str, host: str = '', nick=None, pers=None, who: str = '') -> tuple:
+        ok, text = self._engine.pers_set(name, host, nick=nick, pers=pers)
+        self._role_audit('user_store_set', who, target=self._engine.name_of(name), host=str(host or '')[:15],
+                         fields=','.join(f for f, v in (('nick', nick), ('pers', pers)) if v is not None),
+                         result='ok' if ok else 'refused')
+        return ok, text
+
+    def user_store_del(self, name: str, host: str = '', who: str = '') -> tuple:
+        ok, text = self._engine.pers_delete(name, host)
+        self._role_audit('user_store_del', who, target=self._engine.name_of(name), host=str(host or '')[:15],
+                         result='ok' if ok else 'refused')
+        return ok, text
+
     def kick_user(self, call: str, reason: str = '', who: str = '') -> tuple:
         """ Removes a local user from the converse. Its CLI ends the session on its next cron tick, as
         /quit does: a converse station disconnects, the converse at the node goes back to the prompt

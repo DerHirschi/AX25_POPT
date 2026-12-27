@@ -87,6 +87,31 @@ class PersStore:
         with self._lock:
             return len(self._local) + len(self._net)
 
+    def rows(self, kind: str, offset: int = 0, limit: int = 200, match: str = '') -> tuple:
+        """ (rows, total) of one book, newest first: local {name, nick, pers, t}, net {name, host, nick, pers, t};
+            match: part of the key (name or name@host), case ignored """
+        match = clean(match, KEY_MAX).lower()
+        with self._lock:
+            book = self._local if kind == 'local' else self._net
+            items = sorted(((k, e) for k, e in book.items() if match in k), key=lambda ke: (-ke[1]['t'], ke[0]))
+        out = []
+        for key, ent in items[max(0, int(offset)):max(0, int(offset)) + max(0, int(limit))]:
+            row = {'name': key.partition('@')[0], 'nick': ent['nick'], 'pers': ent['pers'], 't': ent['t']}
+            if kind != 'local':
+                row['host'] = key.partition('@')[2]
+            out.append(row)
+        return out, len(items)
+
+    def delete(self, name: str, host: str = '') -> bool:
+        """ one entry removed (host '' = the local one); False: there is none """
+        key = _key(name, host)
+        with self._lock:
+            book = self._net if host else self._local
+            if book.pop(key, None) is None:
+                return False
+            self._dirty = True
+            return True
+
     # ------------------------------------------------------------------ change
     def set_local(self, name: str, nick=None, pers=None, nick_max: int = 9, pers_max: int = 256):
         """ None: keep that field. An entry with neither nick nor text is removed """

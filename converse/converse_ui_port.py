@@ -496,3 +496,63 @@ def _ban_set(core, kind, value, reason, minutes, on):
     if not 0 <= minutes <= BAN_MINUTES_MAX:
         raise JobFailed(f'minutes 0..{BAN_MINUTES_MAX}')
     return _run(core, 'ban_set', kind, value, _printable(reason, REASON_MAX), minutes, bool(on), with_who=True)
+
+
+# ====================================================================================== stored nick / text (R73)
+# KOORDINATION>CORE-152 (user): the sysop sees, changes and deletes what converse/pers_store keeps.
+#     query    converse.user_store(kind, offset, limit, match)  admin: {kind, rows, total, offset}, newest first
+#     command  converse.user_store_set(name, host, nick, pers)  admin: a field None = kept, '' = cleared
+#     command  converse.user_store_del(name, host)               admin: one entry (host '' = the local one)
+# A local entry takes effect on a logged-in user at once (and goes to the host links like his own /nick or
+# /pers); a net entry only changes the store. LocalConverse audits set/del without the texts.
+STORE_ROWS_MAX = 200
+STORE_TEXT_MAX = 256            # converse.commands.PERS_MAX
+STORE_HOST_MAX = 15             # hostproto.NAME_LEN
+
+
+def _store_name(name):
+    name = _text(name, STORE_HOST_MAX, 'name')
+    if not name.strip() or not name.isprintable():
+        raise JobFailed('bad name')
+    return name
+
+
+def _store_host(host):
+    host = _text(host, STORE_HOST_MAX, 'host')
+    if host and not host.isprintable():
+        raise JobFailed('bad host')
+    return host
+
+
+@query('converse.user_store', role='admin', local_only=True,
+       args={'kind': (str, 'local'), 'offset': (int, 0), 'limit': (int, 100), 'match': (str, '')})
+def _user_store(core, kind, offset, limit, match):
+    """ stored nicks and personal texts: kind 'local' (per login name) or 'net' (per name@host); None without a
+        running converse (one without the store too) """
+    if kind not in ('local', 'net'):
+        raise ValueError("kind: 'local' or 'net'")
+    if not 0 <= offset or not 0 < limit <= STORE_ROWS_MAX:
+        raise ValueError(f'offset >= 0, limit 1..{STORE_ROWS_MAX}')
+    rows = getattr(_conv(core), 'user_store_rows', None)
+    if not callable(rows):          # no converse (or one without the store)
+        return None
+    return _lists(rows(kind, offset, limit, _printable(match, STORE_HOST_MAX * 2 + 1)))
+
+
+@command('converse.user_store_set', role='admin', local_only=True, result=True,
+         args={'name': str, 'host': (str, ''), 'nick': (str, None), 'pers': (str, None)})
+def _user_store_set(core, name, host, nick, pers):
+    """ change a stored entry: nick / pers None = kept, '' = cleared (host '' = the local entry of the login
+        name) """
+    if nick is not None:
+        nick = _text(nick, STORE_HOST_MAX, 'nick')
+    if pers is not None:
+        pers = _text(pers, STORE_TEXT_MAX, 'pers')
+    return _run(core, 'user_store_set', _store_name(name), _store_host(host), nick, pers, with_who=True)
+
+
+@command('converse.user_store_del', role='admin', local_only=True, result=True,
+         args={'name': str, 'host': (str, '')})
+def _user_store_del(core, name, host):
+    """ delete one stored entry (host '' = the local one) """
+    return _run(core, 'user_store_del', _store_name(name), _store_host(host), with_who=True)

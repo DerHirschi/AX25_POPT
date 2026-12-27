@@ -10,6 +10,7 @@ import os
 import tempfile
 import threading
 import unittest
+from types import SimpleNamespace
 from unittest import mock
 
 from converse import pers_store as ps
@@ -206,6 +207,104 @@ class TestFile(Base):
         eng.tick()
         eng.shutdown()
         self.assertEqual(os.listdir(self.dir.name), [])
+
+
+
+class TestSysopFacade(Base):
+    """ KOORDINATION>CORE-152: converse.user_store / user_store_set / user_store_del (admin, local only) """
+    def setUp(self):
+        super().setUp()
+        import cli  # noqa: F401  (import order)
+        import converse.converse_ui_port  # noqa: F401  (registers the facade)
+        from cli.LocalConverse import LocalConverse
+        from core.ui_port.commands import COMMANDS
+        from core.ui_port.queries import QUERIES
+        self.COMMANDS, self.QUERIES = COMMANDS, QUERIES
+        self.lc = LocalConverse(None, hostname='md1aaa', clock=self.clock)
+        self.lc.engine.set_pers_path(self.path)
+        self.core = SimpleNamespace(get_loConverse=lambda: self.lc)
+        self.sec = mock.Mock()
+        p = mock.patch('core.security.get_security', return_value=self.sec)
+        p.start()
+        self.addCleanup(p.stop)
+        self.far = ConverseEngine(hostname='md2bbb', clock=self.clock)
+        self.net = Net()
+        self.net.link(self.lc.engine, self.far)
+
+    def cmd(self, what, /, **args):
+        return self.COMMANDS[what].fnc(self.core, **args)
+
+    def rows(self, **args):
+        full = dict({'kind': 'local', 'offset': 0, 'limit': 100, 'match': ''}, **args)
+        return self.QUERIES['converse.user_store'].fnc(self.core, **full)
+
+    def test_registered_admin_local_only(self):
+        from core.ui_port.commands import CommandRefused, check
+        for name in ('converse.user_store', 'converse.user_store_set', 'converse.user_store_del'):
+            entry = self.QUERIES.get(name) or self.COMMANDS.get(name)
+            self.assertEqual((entry.role, entry.local_only), ('admin', True), name)
+        with self.assertRaises(CommandRefused):     # a network admin: the net_admin table (Security decides)
+            check('net', 'operator', 'converse.user_store_del', {'name': 'md2abc'})
+        with self.assertRaises(CommandRefused):
+            check('local', 'operator', 'converse.user_store_del', {'name': 'md2abc'})
+
+    def test_list_change_and_delete_a_logged_in_user(self):
+        u = User(self.lc.engine, 'MD2ABC')
+        u.say('/pers old text')
+        u.out()
+        self.assertEqual([(r['name'], r['pers']) for r in self.rows()['rows']], [('md2abc', 'old text')])
+        res = self.cmd('converse.user_store_set', name='MD2ABC', host='', nick='Ali', pers='new\x1b text')
+        self.assertEqual(res, {'ok': True, 'text': 'stored'})
+        self.net.pump()
+        user = self.lc.engine.find_login('md2abc')
+        self.assertEqual((user.nick, user.pers), ('Ali', 'new text'))         # at once, cleaned
+        self.assertIn('Nickname set up: Ali', u.out())
+        ru = [r for r in self.far._remote.values() if r.name == 'md2abc']
+        self.assertEqual((ru[0].nick, ru[0].pers), ('Ali', 'new text'))         # the net heard it as from him
+        self.assertEqual(self.cmd('converse.user_store_del', name='md2abc', host='')['ok'], True)
+        self.assertEqual((user.nick, user.pers), ('', ''))
+        self.assertEqual(self.rows()['total'], 0)
+        actions = [c.args[1] for c in self.sec.audit.call_args_list]
+        self.assertEqual(actions, ['user_store_set', 'user_store_del'])
+        for call in self.sec.audit.call_args_list:                              # no texts in the audit
+            self.assertNotIn('new text', repr(call))
+            self.assertNotIn('Ali', repr(call))
+
+    def test_net_entry_changes_only_the_store(self):
+        far = User(self.far, 'MD5XYZ')
+        far.say('/pers far text')
+        self.net.pump()
+        self.net.wire.clear()
+        rows = self.rows(kind='net')['rows']
+        self.assertEqual([(r['name'], r['host'], r['pers']) for r in rows], [('md5xyz', 'md2bbb', 'far text')])
+        self.assertTrue(self.cmd('converse.user_store_set', name='md5xyz', host='md2bbb', nick=None,
+                                 pers='changed')['ok'])
+        self.assertEqual(self.rows(kind='net')['rows'][0]['pers'], 'changed')
+        self.assertTrue(self.cmd('converse.user_store_del', name='md5xyz', host='md2bbb')['ok'])
+        self.net.pump()
+        self.assertEqual(self.net.wire, [])                                     # nothing into the net
+        self.assertEqual(self.rows(kind='net')['total'], 0)
+
+    def test_refusals_and_limits(self):
+        from core.ui_port.jobs import JobFailed
+        User(self.lc.engine, 'MD3DEF').say('/nick Ali')
+        self.assertEqual(self.cmd('converse.user_store_set', name='md2abc', host='', nick='Ali', pers=None),
+                         {'ok': False, 'text': 'nickname Ali is in use'})
+        self.assertEqual(self.cmd('converse.user_store_del', name='md9zzz', host=''),
+                         {'ok': False, 'text': 'no such entry'})
+        with self.assertRaises(JobFailed):
+            self.cmd('converse.user_store_set', name='md2abc', host='', nick=None, pers='x' * 257)
+        with self.assertRaises(JobFailed):
+            self.cmd('converse.user_store_set', name='md2\rabc', host='', nick=None, pers='x')
+        with self.assertRaises(ValueError):
+            self.rows(kind='all')
+        with self.assertRaises(ValueError):
+            self.rows(limit=201)
+        for i in range(5):
+            self.clock.t += 1
+            self.cmd('converse.user_store_set', name=f'md2a{i}', host='', nick=None, pers=f'p{i}')
+        page = self.rows(offset=1, limit=2)
+        self.assertEqual(([r['name'] for r in page['rows']], page['total']), (['md2a3', 'md2a2'], 6))
 
 
 if __name__ == '__main__':
