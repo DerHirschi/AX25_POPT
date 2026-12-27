@@ -1,21 +1,26 @@
 """
-Testwache PRIO 106 (KOORDINATION, Security MUSS on 7818b7c9e): PRP_GPIO.md section 5 - remote_set "never for a
-bus pin (pin_check.BUS_PINS), an ALT pin". I2C (2, 3), SPI (7-11), UART (14, 15), PCM (18-21), the 1-Wire bus (4)
-and BCM 0/1 (ID EEPROM) are never released and never switched, even with remote_set True in gpio_cfg; a pin the
-kernel shows in an ALT function (pin_state) neither. Checked where UI and CLI both get it from: layout().set_mask
-(the service ANDs the right into it) and set_pins (the GPIO side checks again on every command). Counter-check:
-a plain output (BCM 17) is released and switched. May be red until the fix of DEV-Direwolf.
+Testwache PRIO 106 (KOORDINATION decision 27.12., after the Security MUSS on 7818b7c9e): PRP_GPIO.md section 5
+"never an ALT pin". The live ALT state decides:
+- fixed: BCM 0/1 (ID EEPROM) are never released, never switched
+- a pin the kernel shows in an ALT function (pin_state 'alt') is never released, never switched
+- live state readable and plain GPIO: a usual bus pin (I2C 2, PCM 18, BCM 4) is an ordinary output - allowed
+- live state NOT readable: fail closed, the usual bus pins 2/3, 7-11, 14/15, 18-21 are locked as well
+- the 1-Wire pin of the onewire configuration is locked (binding: ONEWIRE_CFG, filled with the fix)
+Checked where UI and CLI both get it from: layout().set_mask and set_pins / pulse of the GPIO side, even with
+remote_set True in gpio_cfg. Counter-check BCM 17.
 """
 import cli  # noqa: F401
 import time
 import unittest
+from unittest.mock import patch
 
 from tests.test_tw_remote_gpio_t3 import T3, there
 
-BUS = {'I2C': (2, 3), 'SPI': (7, 8, 9, 10, 11), 'UART': (14, 15), 'PCM': (18, 19, 20, 21), '1-Wire': (4,),
-       'ID EEPROM': (0, 1)}
+FIXED = (0, 1)
+USUAL_BUS = (2, 3, 7, 8, 9, 10, 11, 14, 15, 18, 19, 20, 21)
 PLAIN = 17
-RUNTIME_ALT = 12
+LIVE_ALT = {12: 'a0 PWM0', 2: 'a0 SDA1'}
+ONEWIRE_CFG = None      # (patch target, value) that puts the 1-Wire bus on BCM 4 - to fill with the fix
 
 
 def conf_for(pins):
@@ -29,11 +34,11 @@ def conf_for(pins):
     return out
 
 
-@unittest.skipUnless(there(), 'poptGPIO.remote_gpio not built yet')
-class NeverAlt(T3):
+class Base(T3):
     test_exception_after_the_write_still_back_to_rest = test_counter_check_without_fault = None
     test_value_rest_ends_the_time = None
-    PINS = sorted({p for v in BUS.values() for p in v} | {PLAIN, RUNTIME_ALT})
+    PINS = sorted(set(FIXED) | set(USUAL_BUS) | {4, 12, PLAIN})
+    LIVE = 'gpio'           # 'gpio': plain, with LIVE_ALT; 'broken': pin_state raises
 
     def setUp(self):
         import tests.test_tw_remote_gpio_t3 as t3
@@ -41,43 +46,85 @@ class NeverAlt(T3):
         t3.pin_conf = lambda **kw: conf_for(self.PINS)
         self.addCleanup(setattr, t3, 'pin_conf', orig)
         from poptGPIO import gpio_backend as gb
-        real_state = getattr(gb.FakeBackend, 'pin_state', None)
+        live = self.LIVE
 
         def pin_state(be, pin):
-            base = dict(real_state(be, pin)) if real_state else {}
-            if pin == RUNTIME_ALT:
-                base['alt'] = 'a0 PWM0'
-            return base
-        from unittest.mock import patch
+            if live == 'broken':
+                raise OSError('pinctrl not readable')
+            return dict(alt=LIVE_ALT.get(pin), used_by=None)
         p = patch.object(gb.FakeBackend, 'pin_state', pin_state, create=True)
         p.start()
         self.addCleanup(p.stop)
         super().setUp()
 
-    def test_never_in_set_mask(self):
-        lay = self.rg.layout()
-        self.assertTrue(lay.set_mask & (1 << PLAIN), 'counter-check: BCM 17 released')
-        for bus, pins in sorted(BUS.items()) + [('ALT at run time', (RUNTIME_ALT,))]:
-            for p in pins:
-                with self.subTest(bus=bus, pin=p):
-                    self.assertFalse(lay.set_mask & (1 << p), f'BCM {p} ({bus}) switchable')
+    def switchable(self, pin):
+        return bool(self.rg.layout().set_mask & (1 << pin))
 
-    def test_never_switched(self):
-        before = list(self.hw.calls) if hasattr(self.hw, 'calls') else None
-        for bus, pins in sorted(BUS.items()) + [('ALT at run time', (RUNTIME_ALT,))]:
-            for p in pins:
-                with self.subTest(bus=bus, pin=p):
-                    res = self.rg.set_pins([(p, 1, 10)], 'MD1OPR', 'cli')
-                    self.assertNotEqual(res[0][1], 0, f'BCM {p} ({bus}): DONE')
-                    try:
-                        self.rg.pulse(p, 500, 'MD1OPR', 'ui')
-                    except Exception:       # noqa: a refusal by exception is fine
-                        pass
-        time.sleep(0.2)
-        if before is not None:
-            wrote = [c for c in self.hw.calls[len(before):] if c and c[0] == 'write' and c[1] != PLAIN]
-            self.assertEqual(wrote, [], 'no write on a bus / ALT pin')
-        self.assertEqual(self.rg.set_pins([(PLAIN, 1, 10)], 'MD1OPR', 'ui')[0][:2], (PLAIN, 0), 'counter-check')
+    def switched(self, pin):
+        res = self.rg.set_pins([(pin, 1, 10)], 'MD1OPR', 'cli')
+        return res[0][1] == 0
+
+    def assert_locked(self, pin, why):
+        self.assertFalse(self.switchable(pin), f'BCM {pin} ({why}) in SET_MASK')
+        n = len(self.hw.calls)
+        self.assertFalse(self.switched(pin), f'BCM {pin} ({why}) switched')
+        try:
+            self.rg.pulse(pin, 500, 'MD1OPR', 'ui')
+        except Exception:       # noqa: a refusal by exception is fine
+            pass
+        time.sleep(0.05)
+        self.assertEqual([c for c in self.hw.calls[n:] if c[0] == 'write' and c[1] == pin], [], f'BCM {pin} written')
+
+    def assert_free(self, pin, why):
+        self.assertTrue(self.switchable(pin), f'BCM {pin} ({why}) should be switchable')
+        self.assertTrue(self.switched(pin), f'BCM {pin} ({why}) should switch')
+
+
+@unittest.skipUnless(there(), 'poptGPIO.remote_gpio not built yet')
+class LiveReadable(Base):
+    def test_fixed_never(self):
+        for p in FIXED:
+            with self.subTest(pin=p):
+                self.assert_locked(p, 'ID EEPROM')
+
+    def test_live_alt_never(self):
+        for p, alt in sorted(LIVE_ALT.items()):
+            with self.subTest(pin=p):
+                self.assert_locked(p, f'live {alt}')
+
+    def test_usual_bus_pin_as_plain_gpio_allowed(self):
+        """ decision: PCM 18 (and I2C 3, BCM 4 without 1-Wire) live as GPIO = an ordinary output """
+        for p in (18, 3, 4, 21):
+            with self.subTest(pin=p):
+                self.assert_free(p, 'live plain GPIO')
+
+    def test_counter_check(self):
+        self.assert_free(PLAIN, 'plain')
+
+
+@unittest.skipUnless(there(), 'poptGPIO.remote_gpio not built yet')
+class LiveNotReadable(Base):
+    LIVE = 'broken'
+
+    def test_usual_bus_pins_locked(self):
+        for p in USUAL_BUS + FIXED:
+            with self.subTest(pin=p):
+                self.assert_locked(p, 'live not readable')
+
+    def test_other_pins_stay(self):
+        self.assert_free(PLAIN, 'not a bus pin')
+
+
+@unittest.skipUnless(there() and ONEWIRE_CFG is not None, 'binding ONEWIRE_CFG: filled with the fix')
+class OneWire(Base):
+    def setUp(self):
+        p = patch(*ONEWIRE_CFG)
+        p.start()
+        self.addCleanup(p.stop)
+        super().setUp()
+
+    def test_onewire_pin_locked(self):
+        self.assert_locked(4, '1-Wire configured')
 
 
 if __name__ == '__main__':
