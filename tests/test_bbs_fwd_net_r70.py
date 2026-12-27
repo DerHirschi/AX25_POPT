@@ -99,8 +99,34 @@ class Build(unittest.TestCase):
         text = json.dumps(out)
         self.assertNotIn('4711', text)
         self.assertNotIn('Geheim', text)
-        self.assertEqual(set(out['nodes'][0]), {'call', 'address', 'region', 'first', 'last', 'partner',
+        self.assertEqual(set(out['nodes'][0]), {'call', 'haddr', 'region', 'first', 'last', 'partner',
                                                 'reachable', 'passive'})
+
+    def test_haddr_for_a_network_client(self):
+        """ R71: 'haddr', not 'address' - a network client below admin sees the H address; what is no H address
+            (an IP, a host name, junk) never reaches the answer, since the key no longer redacts it """
+        from core.ui_port import leaks
+        rows = [node('MD5BBS', 'md5bbs.#nrw.deu.eu'), node('MD6BBS', '10.0.0.7'), node('MD7BBS', 'box.example.org'),
+                node('MD8BBS', 'MD8BBS.192.0.2.4'), node('MD9BBS', 'MD9BBS.DEU.EU'), node('MD2BBA', 'MD2 BBA')]
+        out = fn.build(OWN, 30, rows, [], [], {})
+        got = {n['call']: (n['haddr'], n['region']) for n in out['nodes']}
+        self.assertEqual(got['MD5BBS'], ('MD5BBS.#NRW.DEU.EU', got['MD5BBS'][1]))
+        self.assertTrue(got['MD5BBS'][1])
+        for call in ('MD6BBS', 'MD7BBS', 'MD8BBS', 'MD2BBA'):
+            self.assertEqual(got[call][0], '', call)
+        self.assertEqual(got['MD9BBS'][0], 'MD9BBS.DEU.EU')
+        seen = leaks.redact_result(out)
+        self.assertEqual(seen['nodes'], out['nodes'])                   # nothing redacted: the view shows it
+        self.assertEqual([p for p, why in leaks.find_secrets(out) if why != 'host name'], [])
+        self.assertNotIn('10.0.0.7', json.dumps(seen))
+        self.assertNotIn('EXAMPLE', json.dumps(seen))
+        self.assertEqual(leaks.redact_result({'address': '10.0.0.7'}), {'address': '***'})   # the key still does
+
+    def test_the_network_view_reads_haddr(self):
+        """ the consumer moves along (GUI-2, gui/netmap/model.parse_fwd_net): the station name from 'haddr' """
+        from gui.netmap.model import parse_fwd_net
+        out = fn.build(OWN, 30, [node('MD5BBS', 'MD5BBS.#NRW.DEU.EU')], [], [], {})
+        self.assertEqual(parse_fwd_net(out).graph.stations['MD5BBS'].alias, 'MD5BBS.#NRW.DEU.EU')
 
 
 class FakeNetDB:

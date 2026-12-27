@@ -9,7 +9,10 @@ Only BBS calls, H addresses and numbers go out: the 58c tables hold nothing else
 import json
 from datetime import datetime, timezone
 
+import re
+
 from bbs.bbs_net_data import region_of
+from bbs.bbs_submit import is_call
 
 DAYS_DEFAULT = 30
 DAYS_MAX = 90               # the 58c tables keep NET_KEEP_DAYS (90) days
@@ -19,6 +22,21 @@ ORIGINS_MAX = 600
 RESULT_BUDGET = 176 * 1024  # bytes of the JSON form: below RESULT_MAX_BYTES (192 KiB) of the facade with room
 CALL_MAX = 9                # NET_CALL_MAX of db_bbs_net
 ADDRESS_MAX = 60
+# R71 (KOORDINATION, Fund fwd_net nodes[].address): the key is 'haddr' - an address key ('address', leaks.ADDR_KEY)
+# is redacted for a network client below admin. The key alone redacts nothing then, so the value must be an H
+# address: BBS call first, then labels of A-Z 0-9 # -, no IP. Anything else becomes ''.
+HADDR_RE = re.compile(r'[A-Z0-9-]{1,9}(\.#?[A-Z0-9-]{1,32}){0,8}')
+IPV4_RE = re.compile(r'(?<![0-9])[0-9]{1,3}(\.[0-9]{1,3}){3}(?![0-9])')
+
+
+def haddr_of(value) -> str:
+    """ the H address of a node row for the answer, or '' when it is none (an IP, a host name, junk) """
+    text = str(value or '').strip().upper()[:ADDRESS_MAX]
+    call = text.split('.')[0]
+    if not text or not HADDR_RE.fullmatch(text) or IPV4_RE.search(text) or not is_call(call) \
+            or not any(c.isdigit() for c in call):          # an amateur call has a digit (BOX.EXAMPLE.ORG has none)
+        return ''
+    return text
 
 
 def _call(value) -> str:
@@ -116,8 +134,8 @@ def build(own: str, days: int, node_rows, edge_rows, origin_rows, partners: dict
         call = _call(row.get('callsign'))
         if not call or (wanted is not None and call not in wanted):
             continue
-        address = str(row.get('address') or '')[:ADDRESS_MAX]
-        nodes.append({'call': call, 'address': address, 'region': region_of(address),
+        haddr = haddr_of(row.get('address'))
+        nodes.append({'call': call, 'haddr': haddr, 'region': region_of(haddr),
                       'first': _epoch(row.get('first_seen')), 'last': _epoch(row.get('last_seen')),
                       'partner': call in own_partners, 'reachable': '', 'passive': row.get('src') == 'passive'})
     nodes.sort(key=lambda n: (not n['partner'], -(n['last'] or 0), n['call']))

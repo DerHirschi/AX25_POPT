@@ -1029,7 +1029,7 @@ args  days     int 1..DAYS_MAX (90), default DAYS_DEFAULT (30); else refused (Va
       partner  '' = all, else one BBS call (letters/digits, at most 9): only its edges, the origins via it and
                their boxes
 ->    {own, days, more,
-       nodes:    [{call, address, region, first, last, partner, reachable, passive}]   at most NODES_MAX
+       nodes:    [{call, haddr, region, first, last, partner, reachable, passive}]     at most NODES_MAX
        edges:    [{src, dst, n, n_bl, med_s, last_day}]                                at most EDGES_MAX
        origins:  [{origin, via, n, med_hops}]                                          at most ORIGINS_MAX
        partners: {call: {bps, runs, aborts, down, fail_since, last_good, balance_pn, bl_group, held,
@@ -1050,6 +1050,10 @@ args  days     int 1..DAYS_MAX (90), default DAYS_DEFAULT (30); else refused (Va
 * `more` is true when anything was left out: by the maxima, or by the byte budget `RESULT_BUDGET` of the JSON
   form (below the 192 KiB of a facade result): first the weakest edges, then origins, then the oldest boxes.
 * Only BBS calls, H addresses and numbers: no BID, subject, text or user call (the tables hold none).
+* R71: `haddr` is the H address of the node (until R71 `address`: an address key is redacted for a network
+  client below admin, `leaks.ADDR_KEY`). Since the key no longer redacts, the value is checked
+  (`haddr_of` in bbs/bbs_fwd_net.py): a BBS call with a digit first, then labels of A-Z 0-9 # -, at most 60 characters, no IPv4;
+  anything else (an IP, a host name) becomes ''. `region` is taken from `haddr`.
 * Without the 58c tables (old DB layer): only `partners`, empty lists. BBS off: the job fails (`BBS is off`).
 
 Constants of 3.17–3.20 (checked by `tests/test_bbs_spec_58cd_r70.py` against the code):

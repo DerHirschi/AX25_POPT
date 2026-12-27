@@ -546,7 +546,7 @@ def parse_fwd_net(answer) -> FwdNet:
             continue
         flags = tuple(f for f in ('partner', 'passive') if node.get(f))
         st = g.stations.get(call) or Station(call, typ='bbs')
-        st.alias = str(node.get('address') or node.get('region') or '')
+        st.alias = str(node.get('haddr') or node.get('region') or '')       # R71: 'haddr' (was 'address')
         st.last = _f(node.get('last'))
         st.flags = flags
         g.stations[call] = st
