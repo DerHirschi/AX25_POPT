@@ -139,7 +139,9 @@ def read_only(state: str) -> bool:
 
 class ProfileStore:
     """ the remote GUI's own file (fern_gui 11): {'profiles': {key: profile}, 'pins': {key: fingerprint},
-        'last': key}. load() never raises (a broken file: empty, logged by the caller); save() writes it whole """
+        'last': key}. load() never raises (a broken file: empty, logged by the caller); save() writes it whole.
+        Two --remote windows may run at once (KOORDINATION GUI-437 A): save() reads the file again and lays only this
+        window's own changes over it (put, set_pin, drop_pin) - a pin the other window took is never lost """
 
     def __init__(self, path: str = ''):
         if not path:
@@ -147,6 +149,7 @@ class ProfileStore:
             path = os.path.join(CFG_data_path, FILE_NAME)
         self.path = path
         self.profiles, self.pins, self.last = {}, {}, ''
+        self._put, self._pinned, self._dropped = set(), set(), set()     # this window's changes since load()
 
     def load(self) -> bool:
         try:
@@ -175,6 +178,7 @@ class ProfileStore:
         key = key_of(prof['host'], prof['port'])
         self.profiles[key] = prof
         self.last = key
+        self._put.add(key)
         return key
 
     def last_profile(self) -> dict:
@@ -190,13 +194,34 @@ class ProfileStore:
         if not fp:
             return False
         self.pins[key] = fp
+        self._pinned.add(key)
+        self._dropped.discard(key)
         return True
 
     def drop_pin(self, key: str):
         self.pins.pop(key, None)
+        self._dropped.add(key)
+        self._pinned.discard(key)
+
+    def _merge_disk(self):
+        """ the file as it is now (another window may have written it) with this window's changes laid over it """
+        disk = ProfileStore(self.path)
+        if not disk.load():
+            return                  # no file or a broken one: what this window holds is all there is
+        profiles, pins = dict(disk.profiles), dict(disk.pins)
+        for key in self._put:
+            profiles[key] = self.profiles[key]
+        for key in self._pinned:
+            pins[key] = self.pins[key]
+        for key in self._dropped:
+            pins.pop(key, None)
+        self.profiles, self.pins = profiles, pins
+        if self.last not in self._put:
+            self.last = disk.last or self.last
 
     def save(self):
         """ the whole file, atomically (raises OSError: the caller says it was not kept) """
+        self._merge_disk()
         data = {'profiles': {k: clean(p) for k, p in self.profiles.items()}, 'pins': dict(self.pins),
                 'last': self.last}
         folder = os.path.dirname(os.path.abspath(self.path))

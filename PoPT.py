@@ -10,7 +10,7 @@ if _WORKDIR_ERROR:
 
 # CONFIG-86: the log files, handlers and exception hooks - before every other PoPT import (they log while loading)
 from cfg.logger_config import setup_logging  # noqa: E402  (after the working folder, P4)
-setup_logging('popt')
+setup_logging('remote' if '--remote' in sys.argv[1:] else 'popt')     # R71: --remote has its own main log
 
 from cfg.cfg_fnc import init_dir_struct  # noqa: E402  (after the working folder, P4)
 from cfg.constant import VER, POPT_BANNER_LINES, CONSOLE_LOG

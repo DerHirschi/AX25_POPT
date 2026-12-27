@@ -41,7 +41,10 @@ class RemoteLink:
             return
         short, full = session.status(self._tr)
         self._bar.show_remote(short, full, alarm=session.read_only, on_click=self.clicked)
-        title = self._title
+        # GUI-437: the remote window says which station and role it is (the local PoPT may run beside it)
+        role = session.role
+        role_txt = self._tr(f'rcon_role_{role}') if role in ('admin', 'operator', 'viewer') else role
+        title = f"{self._title} – {session.profile['call']} ({role_txt}) @ {session.server}"
         if session.read_only:
             title = f"{title} – {self._tr('rcon_st_' + session.state)}"
         try:

@@ -471,9 +471,10 @@ class TestLink(unittest.TestCase):
 
     def test_lost_marks_and_click_asks_password(self):
         self.assertEqual(self.bar.shown[-1], ('⇄ MD2ABC operator', False))
+        self.assertEqual(self.win.titles[-1], 'PoPT – MD2ABC (operator) @ 192.0.2.5:10094')
         self.client.emit(state='lost', why='remote_off')
         self.assertEqual(self.bar.shown[-1], ('⚠ disconnected - read only', True))
-        self.assertEqual(self.win.titles[-1], 'PoPT – disconnected - read only')
+        self.assertEqual(self.win.titles[-1], 'PoPT – MD2ABC (operator) @ 192.0.2.5:10094 – disconnected - read only')
         with patch('gui.remote_connect.remote_link.connect_dialog.open_dialog') as opened:
             self.bar.click()
         kw = opened.call_args[1]
@@ -481,7 +482,7 @@ class TestLink(unittest.TestCase):
         self.assertEqual(kw['why'], 'remote_off')
         kw['on_connected'](self.client, {'role': 'admin'}, None)
         self.assertEqual(self.bar.shown[-1], ('⇄ MD2ABC admin', False))
-        self.assertEqual(self.win.titles[-1], 'PoPT')
+        self.assertEqual(self.win.titles[-1], 'PoPT – MD2ABC (admin) @ 192.0.2.5:10094')
 
     def test_click_while_connected_opens_a_new_connect(self):
         with patch('gui.remote_connect.remote_link.connect_dialog.open_dialog') as opened:
