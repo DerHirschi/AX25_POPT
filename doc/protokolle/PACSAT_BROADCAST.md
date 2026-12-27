@@ -23,8 +23,8 @@ wann die Datei vollständig ist und ob sie stimmt. Wer Lücken hat, kann sie bei
 
 PoPT baut das in Stufen: (1) **nur Empfangen** und passiv Mitsammeln in einen Stück-Speicher mit Budget, fertige
 Dateien nach Prüfung in eine Quarantäne unter `data/`, Anzeige im Monitor – PoPT sendet dabei **nichts**;
-(2) Lückenanforderung mit PoPT-eigener NAK-Unterdrückung und Drossel; (3) eigener Server mit Karussell, Verzeichnis-Frames (0xBD wie TNN), Sendefenster,
-Kanal-frei-Regel und Funklast-Deckel; (4) GUI/CLI. **Alles ist ab Werk aus.** Nichts wird je ausgeführt oder
+(2) Lückenanforderung mit PoPT-eigener NAK-Unterdrückung und Drossel; (3) eigener Server mit Karussell, Verzeichnis-Frames (0xBD wie TNN), Sendefenster
+(ein ungültiges Sendefenster heißt nie senden), Kanal-frei-Regel und Funklast-Deckel; (4) GUI/CLI. **Alles ist ab Werk aus.** Nichts wird je ausgeführt oder
 entpackt; Namen werden wie bei den anderen FT-Protokollen bereinigt.
 
 Kompatibel sein muss: Rahmen 0xBB (Kopf, Offset, CRC), PFH (Pflicht-, erweiterte und optionale Einträge, Summen),
@@ -413,7 +413,8 @@ and never CC = 1 (stop).
    undefined (O2/O3): PoPT sends none and answers none (counter `dir_req`).
 8. No path, unless the sysop sets one per port (`pb_tx_path`, default empty) – digipeater load.
 9. **Send window and size of the rotation:** the server sends only inside `pb_tx_hours` (local time, `HH-HH`, e.g.
-   `22-06` over midnight; empty = always) and keeps at most `pb_tx_max_files` (default 16) files in the rotation, the
+   `22-06` over midnight; empty = always; any other text, e.g. `22:00-06:00`, means never: fail-closed, the config
+   keeps the text so the setup check can name it, R71) and keeps at most `pb_tx_max_files` (default 16) files in the rotation, the
    oldest of the out folder first; others wait (`queued`). Outside the window hole requests are dropped too (counted).
 10. **file_id:** the counter and the ids of the last 30 days are kept in `data/ft_pacsat/tx_state.json`; a file keeps
     its id while it is unchanged in the out folder (key: name, size, mtime, SHA-256). A changed file gets a new id.
