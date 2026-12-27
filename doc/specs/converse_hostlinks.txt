@@ -402,6 +402,9 @@ Abweichungen stehen in Abschnitt 9.
     console(who, line)   topic, mode, invite, wall, ban, unban und say
                          (Zeile an einen Kanal) mit demselben Code wie die
                          /-Befehle, als verdeckter Operator ohne Login.
+                         topic, mode, say und invite (invite <Name>
+                         <Kanal>) nennen einen vorhandenen Kanal; der
+                         Operator ist nur für diesen einen Befehl darin.
     set_guard_rules()    Ratenlimits (rate_*) und Textfilter; ein
                          ungültiger Wert weist die ganze Änderung ab,
                          Sperren bleiben (Testwache A24).
