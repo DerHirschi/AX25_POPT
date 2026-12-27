@@ -260,9 +260,13 @@ def _r_norm(line: bytes) -> bytes:
 
 
 def r_header(subject: str, lines: list, from_addr: str, to_addr: str) -> bytes:
-    """ the header of an imported mail with an R: block, in the form of a received mail's header (3.15 step 3) """
+    """ the header of an imported mail with an R: block, in the form of a received mail's header (3.15 step 3).
+        R72 hunt: the title line as the forward cuts it off again (bbs_main: subject_to_bytes(subject) + eol) and
+        as bbs_fnc.build_msg_header writes it - it was UTF-8: a subject with an umlaut stayed in the sent text,
+        above the R: lines, so the partner read no path """
+    from bbs.bbs_charset import subject_to_bytes
     crlf = b'\r\n'
-    return (str(subject).encode('UTF-8', 'ignore') + crlf + b''.join(line + crlf for line in lines) + crlf
+    return (subject_to_bytes(subject) + crlf + b''.join(line + crlf for line in lines) + crlf
             + f'From: {from_addr}'.encode('ASCII', 'ignore') + crlf
             + f'To: {to_addr}'.encode('ASCII', 'ignore') + crlf)
 
