@@ -13,10 +13,10 @@ potvrzení se nepřipojí. Do té doby se heslo neodesílá.
 Přihlášení značkou a heslem System-Web (databáze uživatelů, karta „Vzdálená
 práva“). Platí role značky: viewer jen čte, operator obsluhuje stanici,
 admin smí skoro vše jako zde u počítače.
-Jako operator obsluhujete jen vlastní spojení (navázaná operátorem
-ze vzdáleného GUI) a příchozí. Spojení admina, forwardu a sysopa jsou zamčená:
-zápis, RNR, vzdálené příkazy a odpojení jádro odmítne se zprávou, že toto
-spojení smí obsluhovat jen admin. „Odpojit vše“ odpojí jen povolená.
+Spojení obsluhuje ze vzdáleného GUI jen admin: psaní, spojení, odpojení,
+linkholder a vzdálené příkazy. Operator tam nastaví jen RNR, a jen u vlastních
+nebo příchozích spojení; u spojení admina, forwardu a sysopa jádro odmítne i
+to. Odmítnutí vzdálené GUI krátce ukáže v QSO kanálu; zaškrtnutí se pak vrátí.
 Funkce, které vlastní role nesmí, jsou ve vzdáleném GUI šedé. Seznam povolených
 dotazů přijde při přihlášení. Změna role přihlášení ukončí; jiné změny
 práv, např. přepínače níže, se v zobrazení projeví od dalšího přihlášení.

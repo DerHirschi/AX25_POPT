@@ -24,6 +24,7 @@ class TestFernGuiRoles(unittest.TestCase):
                     text = f.read()
                 conn, grey = MARKS[lang]
                 self.assertIn('RNR', text)
+                self.assertIn('QSO', text)                  # the refusal shows in the channel's QSO
                 self.assertIn('sysop', text.lower())
                 self.assertIn(conn, text)
                 self.assertIn(grey, text)

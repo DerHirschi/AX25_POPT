@@ -14,11 +14,11 @@ Entrada con el indicativo y la contraseña de System-Web (base de usuarios,
 pestaña «Derechos remotos»). Vale el rol del indicativo: viewer solo lee,
 operator maneja la estación, admin puede casi todo como aquí en el
 ordenador.
-Como operator se manejan solo las conexiones propias (abiertas por un
-operator desde la GUI remota) y las entrantes. Las conexiones de un admin, de
-forward y de sysop están bloqueadas: escritura, RNR, comandos remotos y
-desconexión el núcleo los rechaza con un mensaje de que solo un admin
-puede usar esta conexión. «Desconectar todo» corta solo las permitidas.
+Desde la GUI remota solo un admin maneja las conexiones: escribir, conectar,
+desconectar, linkholder y comandos remotos. Un operator solo pone RNR allí, y
+solo en conexiones propias o entrantes; en conexiones de un admin, de forward y
+de sysop el núcleo rechaza también eso. La GUI remota muestra el rechazo
+brevemente en el QSO del canal; una casilla vuelve entonces atrás.
 Las funciones que el propio rol no puede usar salen en gris en la GUI remota.
 La lista de las consultas permitidas llega con el inicio de sesión. Un
 cambio de rol termina la sesión; otros cambios de derechos, como el

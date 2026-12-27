@@ -15,11 +15,11 @@ Entrada com o indicativo e a palavra-passe do System-Web (base de
 utilizadores, separador «Direitos remotos»). Vale o papel do indicativo:
 viewer só lê, operator opera a estação, admin pode quase tudo como aqui no
 computador.
-Como operator opera-se só as próprias ligações (feitas por um operator
-na GUI remota) e as recebidas. Ligações de um admin, de forward e de sysop
-estão bloqueadas: escrita, RNR, comandos remotos e desligar o núcleo recusa
-com uma mensagem de que só um admin pode usar esta ligação. "Desligar
-todas" desliga só as permitidas.
+Na GUI remota só um admin opera ligações: escrever, ligar, desligar, linkholder
+e comandos remotos. Um operator só define RNR, e só em ligações próprias ou
+recebidas; em ligações de um admin, de forward e de sysop o núcleo recusa
+também isso. A GUI remota mostra a recusa brevemente no QSO do canal; uma caixa
+de seleção volta então atrás.
 Funções que o próprio papel não pode usar ficam a cinzento na GUI remota. A
 lista das consultas permitidas vem com o login. Uma mudança do papel
 termina o login; outras mudanças de direitos, como o interruptor abaixo,

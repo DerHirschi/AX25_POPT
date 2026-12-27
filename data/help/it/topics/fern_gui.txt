@@ -14,11 +14,12 @@ non viene inviata.
 Accesso con nominativo e password System-Web (DB utenti, scheda «Diritti
 remoti»). Vale il ruolo del nominativo: viewer legge soltanto, operator
 gestisce la stazione, admin può quasi tutto come qui al computer.
-Come operator si gestiscono solo le proprie connessioni (aperte da un
-operator dalla GUI remota) e quelle in arrivo. Le connessioni di un admin, di
-forward e di sysop sono bloccate: scrittura, RNR, comandi remoti e
-disconnessione il nucleo li rifiuta con un messaggio che solo un admin può
-usare questa connessione. «Disconnetti tutto» chiude solo quelle permesse.
+Dalla GUI remota solo un admin gestisce le connessioni: scrivere, connettere,
+disconnettere, linkholder e comandi remoti. Un operator vi imposta solo RNR, e
+solo sulle proprie connessioni o su quelle in arrivo; sulle connessioni di un
+admin, di forward e di sysop il nucleo rifiuta anche quello. La GUI remota
+mostra il rifiuto brevemente nel QSO del canale; una casella torna allora
+indietro.
 Le funzioni che il proprio ruolo non può usare sono grigie nella GUI remota.
 L’elenco delle richieste permesse arriva con l’accesso. Un cambio di ruolo
 chiude l’accesso; altri cambi dei diritti, come l’interruttore qui sotto,

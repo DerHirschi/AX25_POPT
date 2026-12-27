@@ -16,12 +16,12 @@ Connexion avec l’indicatif et le mot de passe System-Web (base utilisateurs,
 onglet « Droits distants »). Le rôle de l’indicatif s’applique : viewer lit
 seulement, operator conduit la station, admin peut presque tout comme ici à
 l’ordinateur.
-En operator, on ne conduit que ses propres connexions (établies par un
-operator depuis la GUI distante) et les connexions entrantes. Les
-connexions d’un admin, de forward et de sysop sont verrouillées : le noyau
-refuse alors écriture, RNR, commandes à distance et déconnexion avec un
-message indiquant que seul un admin peut utiliser cette connexion.
-« Tout déconnecter » ne coupe que celles qui sont permises.
+Depuis la GUI distante, seul un admin conduit les connexions : écrire,
+connecter, déconnecter, linkholder et commandes à distance. Un operator n’y
+règle que RNR, et seulement sur ses connexions ou les entrantes ; sur les
+connexions d’un admin, de forward et de sysop le noyau refuse aussi cela. La
+GUI distante affiche un refus brièvement dans le QSO du canal ; une case
+revient alors.
 Les fonctions que son rôle ne permet pas sont grisées dans la GUI distante.
 La liste des requêtes permises arrive à la connexion. Un changement de rôle
 met fin à la connexion ; les autres changements de droits, comme

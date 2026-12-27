@@ -13,11 +13,11 @@ potwierdzenia nie łączy. Do tego czasu hasło nie jest wysyłane.
 Logowanie znakiem i hasłem System-Web (baza użytkowników, zakładka „Zdalne
 prawa”). Obowiązuje rola znaku: viewer tylko czyta, operator obsługuje
 stację, admin może prawie wszystko jak tutaj przy komputerze.
-Jako operator obsługuje się tylko własne połączenia (zestawione przez
-operatora ze zdalnego GUI) i przychodzące. Połączenia admina, forwardu i sysopa
-są zablokowane: zapis, RNR, polecenia zdalne i rozłączanie jądro odrzuca
-z komunikatem, że tylko admin może obsługiwać to połączenie. „Rozłącz
-wszystko” rozłącza tylko dozwolone.
+Połączenia obsługuje ze zdalnego GUI tylko admin: pisanie, łączenie,
+rozłączanie, linkholder i polecenia zdalne. Operator ustawia tam tylko RNR, i
+tylko przy własnych lub przychodzących połączeniach; przy połączeniach admina,
+forwardu i sysopa jądro odrzuca także to. Odmowę zdalne GUI pokazuje krótko w
+QSO kanału; zaznaczenie wraca wtedy.
 Funkcje, których własna rola nie może, są w zdalnym GUI wyszarzone. Lista
 dozwolonych zapytań przychodzi przy logowaniu. Zmiana roli kończy
 logowanie; inne zmiany uprawnień, np. przełącznika poniżej, widać od

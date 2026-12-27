@@ -14,12 +14,11 @@ verbindt ze niet. Tot dan wordt het wachtwoord niet verstuurd.
 Aanmelden met roepnaam en System-Web-wachtwoord (gebruikers-DB, tab "Remote
 rechten"). De rol van de roepnaam geldt: viewer leest alleen, operator
 bedient het station, admin mag bijna alles zoals hier aan de computer.
-Als operator bedient men alleen eigen verbindingen (in de Fern-GUI door
-een operator opgebouwd) en inkomende. Verbindingen van een admin, forward-
-en sysop-verbindingen zijn geblokkeerd: schrijven, RNR, commando's op
-afstand en verbreken weigert de kern dan met een melding dat alleen een
-admin deze verbinding mag bedienen. "Alles verbreken" verbreekt alleen de
-toegestane.
+Verbindingen bedient vanuit de Fern-GUI alleen een admin: schrijven, verbinden,
+verbreken, linkholder en commando's op afstand. Een operator zet daar alleen
+RNR, en alleen bij eigen of inkomende verbindingen; bij verbindingen van een
+admin, forward- en sysop-verbindingen weigert de kern ook dat. Een weigering
+toont de Fern-GUI kort in de QSO van het kanaal; een vinkje springt dan terug.
 Functies die de eigen rol niet mag, zijn in de Fern-GUI grijs. De lijst van
 toegestane opvragingen komt bij het aanmelden. Een wijziging van de rol
 beëindigt de aanmelding; andere wijzigingen van de rechten, zoals de
