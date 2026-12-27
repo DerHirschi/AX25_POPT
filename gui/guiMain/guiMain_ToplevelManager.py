@@ -180,6 +180,7 @@ class ToplevelManager:
         self.dx_mode_win            = None   # PRIO 53 DX mode window (gui/automation/guiDxMode.py, DEV-Plan-Automation)
         self.remote_gpio_win        = None   # R72 PRIO 106 window "Fern-GPIO" (gui/automation/guiRemoteGpio.py)
         self.converse_win           = None   # converse window (DEV-Converse, CONVERSE>KOORDINATION-56)
+        self.converse_store_win     = None   # R73: stored converse nicks / texts (gui/converse_win/user_store)
         self.station_monitors       = {}     # PRIO 65 D4: {call: StationMonitorWin}, at most MAX_WINDOWS
         # ================================
 
@@ -534,6 +535,16 @@ class ToplevelManager:
         from gui.converse_win.window import ConverseWin
         ConverseWin(self._gui_root)
 
+    def open_converse_store_win(self):
+        """ R73 (user): the stored converse user data (nick, personal text; local and from the host network) """
+        win = self.converse_store_win
+        if hasattr(win, 'lift'):
+            win.deiconify()
+            win.lift()
+            return
+        from gui.converse_win.user_store import ConverseUserStoreWin
+        ConverseUserStoreWin(self._gui_root)
+
     # ================================
     # PRIO 65 D4: station monitor windows (gui/station_monitor/window.py)
     def open_station_monitor(self, call: str):
@@ -622,6 +633,7 @@ class ToplevelManager:
             self.dx_mode_win,
             self.remote_gpio_win,
             self.converse_win,
+            self.converse_store_win,
             self.mesh_chat_win,
             self.tnc_term_win,
         ]:

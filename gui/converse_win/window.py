@@ -515,7 +515,15 @@ class ConverseWin(PoPTToplevel):
         row = ttk.Frame(tab)
         row.pack(fill='x', pady=(4, 0))
         self._button(row, 'cw_kick', self._kick_user, lock=True, danger=True).pack(side='left')
+        # R73 (user): the stored nicks and texts in a window of their own (gui/converse_win/user_store)
+        self._store_btn = self._button(row, 'cus_open', self._open_user_store, lock=True)
+        self._store_btn.pack(side='left', padx=(12, 0))
         return tab
+
+    def _open_user_store(self):
+        from gui.settings import open_from_page
+        open_from_page.open_window(self, 'open_converse_store_win', front='converse_store_win',
+                                   what=self._tr('cus_title'))
 
     # B3: rights
     def _build_rights(self, parent):

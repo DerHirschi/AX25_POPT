@@ -52,6 +52,7 @@ INVENTORY = {
     'gui/bbs_gui/guiBBS_fwd_start.py': (AGAIN, 'bbs.fwd_partners of the start dialog; fwd all: one-shot'),
     'gui/bbs_gui/guiBBS_newMSG.py': (AGAIN, 'bbs.compose_cfg, addressbook.list, userdb.prmail_all; footer'),
     'gui/boxmail/view.py': (TICK, 'boxmail.boxes/list on the tasker, read per selection'),
+    'gui/converse_win/user_store.py': (AGAIN, 'converse.user_store: a read without answer asked again'),
     'gui/converse_win/window.py': (TICK, 'converse.trace each tick, win_state on each get()'),
     'gui/ft/guiFT_Manager.py': (TICK, 'ft.uploads every SLOW_EVERY_S'),
     'gui/guiMain/ask_again.py': (WRAP, 'the helper (named in its docstring)'),
