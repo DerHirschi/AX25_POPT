@@ -254,6 +254,11 @@ class Auth(Base):
 class Commands(Base):
     commands = True
 
+    def setUp(self):
+        super().setUp()
+        # SECURITY>KOORDINATION-540 SOLL 7 (DEV-Web, R72): cmd/notify only with the group notify on
+        self.cfg['entities'] = dict(self.cfg['entities'], notify=True)
+
     def test_subscribe_and_paths(self):
         self.svc.start()
         self.turns()

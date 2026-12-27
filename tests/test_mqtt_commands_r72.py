@@ -182,7 +182,7 @@ class TestService(Fresh):
 
     def test_on_subscribes_fires_and_shows(self):
         fake = CmdMqtt()
-        svc = self.make(fake, commands=True)
+        svc = self.make(fake, commands=True, entities=dict(getNew_mqtt_cfg()['entities'], notify=True))
         svc.run_once()
         self.assertEqual(fake.calls('subscribe'), [('subscribe', PREFIX + '/cmd/#')])
         CmdAdapter.inbox.extend([(RULE, b'1', False), (PREFIX + '/cmd/notify', b'Hallo', False)])
@@ -214,7 +214,7 @@ class TestService(Fresh):
 
     def test_broken_outlets_never_stop_the_link(self):
         fake = CmdMqtt()
-        svc = self.make(fake, commands=True)
+        svc = self.make(fake, commands=True, entities=dict(getNew_mqtt_cfg()['entities'], notify=True))
 
         def boom(*_a):
             raise AttributeError('no automation')
@@ -225,6 +225,45 @@ class TestService(Fresh):
         with self.assertLogs('mqtt_client', 'WARNING'):
             svc.run_once()
         self.assertEqual(svc.status()['state'], L.STATE_CONNECTED)
+
+
+class TestNotifyOnlyWithItsGroup(Fresh):
+    """ SECURITY>KOORDINATION-540 SOLL 7: cmd/notify only with entities.notify is True, also on a reload """
+    make = TestService.make
+
+    def test_without_the_group_notify_is_refused(self):
+        fake = CmdMqtt()
+        svc = self.make(fake, commands=True)
+        svc.run_once()
+        CmdAdapter.inbox.extend([(PREFIX + '/cmd/notify', b'Hallo', False), (RULE, b'1', False)])
+        svc.run_once()
+        self.assertEqual((self.shown, self.fired), ([], [('mqtt', RULE)]))
+
+    def test_truthy_but_not_true_is_off(self):
+        self.assertFalse(S.notify_need(cfg(commands=True, entities={'notify': 1})))
+        self.assertFalse(S.notify_need(cfg(commands=1, entities=dict(getNew_mqtt_cfg()['entities'], notify=True))))
+        self.assertFalse(S.notify_need(cfg(commands=False, entities=dict(getNew_mqtt_cfg()['entities'], notify=True))))
+        self.assertTrue(S.notify_need(cfg(commands=True, entities=dict(getNew_mqtt_cfg()['entities'], notify=True))))
+        self.assertFalse(S.notify_need(None))
+
+    def test_switching_the_group_rebuilds(self):
+        fake = CmdMqtt()
+        svc = self.make(fake, commands=True, entities=dict(getNew_mqtt_cfg()['entities'], notify=True))
+        svc.run_once()
+        self.store['c'] = cfg(commands=True)
+        svc.reload()
+        svc.run_once()
+        self.assertEqual(len(fake.calls('connect')), 2)
+        CmdAdapter.inbox.append((PREFIX + '/cmd/notify', b'Hallo', False))
+        svc.run_once()
+        self.assertEqual(self.shown, [])
+        self.store['c'] = cfg(commands=True, entities=dict(getNew_mqtt_cfg()['entities'], notify=True))
+        svc.reload()
+        svc.run_once()
+        self.assertEqual(len(fake.calls('connect')), 3)
+        CmdAdapter.inbox.append((PREFIX + '/cmd/notify', b'Hallo', False))
+        svc.run_once()
+        self.assertEqual(self.shown, ['MQTT: Hallo'])
 
 
 class TestLineKeepsTlsFailed(Fresh):

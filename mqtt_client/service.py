@@ -70,6 +70,13 @@ def gpio_need(cfg) -> str:
     return 'read' if groups.get('gpio_in') is True else ''
 
 
+def notify_need(cfg) -> bool:
+    """ cmd/notify is taken only with commands on and the group notify (Message to the sysop) exactly True
+    (SECURITY>KOORDINATION-540 SOLL 7); a change rebuilds the link like gpio_need """
+    cfg = cfg or {}
+    return cfg.get('commands') is True and (cfg.get('entities') or {}).get('notify') is True
+
+
 class MqttService:
     def __init__(self, cfg_getter, security=None, call_getter=None, adapter_factory=None, paho_state_fn=paho_state,
                  clock=time.monotonic, rand=random.random, threaded=True, collect_fn=None, version='',
@@ -229,8 +236,9 @@ class MqttService:
                                     clock=self._clock, threaded=self._threaded)
             self._gpio.start()
         switch = self._gpio if gpio_need(cfg) == 'switch' else None
-        if cfg.get('commands'):
-            gate = CommandGate(prefix, self._clock, fire=self._safe_fire, notify=self._safe_notify,
+        if cfg.get('commands') is True:
+            gate = CommandGate(prefix, self._clock, fire=self._safe_fire,
+                               notify=self._safe_notify if notify_need(cfg) else None,
                                report=lambda kind, detail: self._on_event(kind, '', detail), gpio=switch)
         self._link = mqtt_link.MqttLink(cfg, prefix, client_id_of(cfg, call), self._factory,
                                         self._clock, self._rand, on_event=self._on_event, on_state=self._on_state,
@@ -262,7 +270,8 @@ class MqttService:
         """ in the link thread (or run_once): a change of a connection key rebuilds, any reload lifts a stop """
         self._reload_flag = False
         cfg = self._read_cfg()
-        same = all(cfg.get(k) == self._cfg.get(k) for k in _RUN_KEYS) and gpio_need(cfg) == gpio_need(self._cfg)
+        same = all(cfg.get(k) == self._cfg.get(k) for k in _RUN_KEYS) and gpio_need(cfg) == gpio_need(self._cfg) \
+            and notify_need(cfg) == notify_need(self._cfg)
         if same:
             self._cfg = cfg
             if self._link is not None:
