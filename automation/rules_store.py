@@ -14,7 +14,9 @@ A rule is loaded whole or not at all; every rejected rule comes back with its re
 (load_rules_cfg -> (rules, rejected)).
 
 Not storable: rules marked 'builtin' (they come from the GPIO settings), actions without an executor
-(mqtt_publish, connect_cmd: no commands from a file), more than RULES_MAX rules.
+(connect_cmd: no commands from a file), more than RULES_MAX rules. mqtt_publish is storable since R72 PRIO 107
+(its executor publishes only a short text, one line, retained under the own <prefix>/rule/<name>; no command,
+no free topic - automation/manager._exec_mqtt_publish, mqtt_client/service.publish_rule).
 
 Import (config file of another station or an old backup, SECURITY>PLAN-AUTOMATION-1): for_import() takes
 the rules through the same checks and
@@ -67,6 +69,7 @@ _ACTION_FIELDS = {
     'gpio_follow':  {'pin': 'int', 'blink': 'num', 'hold': 'num', 'task_timer': 'num', 'value': 'value'},
     'var':          {'name': 'text', 'on': 'value', 'off': 'value'},
     'sysop_msg':    {'on': 'text', 'off': 'text', 'hold_s': 'num'},
+    'mqtt_publish': {'name': 'text', 'on': 'text', 'off': 'text'},      # R72 PRIO 107 (gap audit: was not storable)
     'text_variant': {'call': 'text', 'variant': 'text'},
     'beacon':       {'beacon_id': 'text'},
     'aprs_beacon':  {'from_call': 'text'},

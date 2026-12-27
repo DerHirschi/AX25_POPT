@@ -47,9 +47,16 @@ class TestSchema(unittest.TestCase):
             self.assertTrue(any('unknown field' in e for e in rs.check_rule(r)), r)
 
     def test_not_storable_actions(self):
-        for kind in ('connect_cmd', 'mqtt_publish', 'exec', None):
+        for kind in ('connect_cmd', 'exec', None):     # mqtt_publish: storable since R72 PRIO 107 (executor)
             errs = rs.check_rule(rule(actions=[{'type': kind, 'cmd': 'C MD2ABC'}]))
             self.assertTrue(any('cannot be stored' in e for e in errs), kind)
+
+    def test_mqtt_publish_storable_fields_checked(self):
+        self.assertEqual(rs.check_rule(rule(actions=[{'type': 'mqtt_publish', 'name': 'door', 'on': 'open'}])), [])
+        for act in ({'type': 'mqtt_publish', 'name': 'door', 'topic': 'x/#'},
+                    {'type': 'mqtt_publish', 'name': 'door', 'on': 'a\x07b'},
+                    {'type': 'mqtt_publish', 'name': 5}):
+            self.assertTrue(rs.check_rule(rule(actions=[act])), act)
 
     def test_types_and_texts(self):
         bad = [rule(id=''), rule(id='a b'), rule(id='x' * 33), rule(id=5),
