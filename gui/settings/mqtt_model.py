@@ -70,10 +70,8 @@ def _text(form, name) -> str:
 
 
 def _int(errors, field, text, lo, hi):
-    try:
-        value = int(text)
-    except (TypeError, ValueError):
-        value = None
+    # R72 bug hunt: int() also takes '1_883', '+1883' and other digits ('٣' is 3): only ASCII digits count here
+    value = int(text) if isinstance(text, str) and text.isascii() and text.isdigit() else None
     if value is None or not lo <= value <= hi:
         errors.append((field, 'mqtt_s_err_range', (lo, hi)))
         return None

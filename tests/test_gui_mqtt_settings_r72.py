@@ -136,6 +136,22 @@ class TestForm(unittest.TestCase):
         self.assertEqual(mm.hints(getNew_mqtt_cfg(), form), [('mqtt_s_prefix_now', ('own/x',))])
 
 
+class TestNumbersAsciiOnly(unittest.TestCase):
+    """ R72 bug hunt: port and interval take ASCII digits only (int() alone took '1_883', '+1883', '\u0663') """
+    def test_strange_numbers_refused(self):
+        cfg = dict(getNew_mqtt_cfg(), host='broker.example')
+        for field in ('port', 'publish_interval_s'):
+            for text in ('1_883', '+1883', '\u0663\u0660', '18 83', '0x50', '-1'):
+                form = mm.form_from_cfg(cfg)
+                form[field] = text
+                new, errors = mm.collect(cfg, form)
+                self.assertEqual([e[:2] for e in errors], [(field, 'mqtt_s_err_range')], (field, text))
+                self.assertEqual(new, cfg)
+            form = mm.form_from_cfg(cfg)
+            form[field] = ' 60 '
+            self.assertEqual(mm.collect(cfg, form)[1], [], field)
+
+
 class TestTexts(unittest.TestCase):
     def test_eleven_languages_and_merged(self):
         for key, row in STR_TABLE_MQTT.items():
