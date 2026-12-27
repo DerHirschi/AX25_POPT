@@ -242,11 +242,22 @@ def _qso(core, client, ch_id, since):
         st.qso_on = True
         st.pump_qso(core)
     got = st.qso_ring(ch_id).read(since)
+    now = conn if conn is not None else core.get_all_connections().get(ch_id)
+    # G2 (GUI>CORE-27): the connection there now - a new uid means a new QSO, the window starts again
+    got = dict(got, uid=str(getattr(now, 'uid', '') or '') if now is not None else '')
     if conn is not None:
         uid = str(getattr(conn, 'uid', '') or '')
         got = dict(got, dropped=0,     # how much of other connections there was: not said either
                    entries=[e for e in got.get('entries', ()) if uid and e.get('uid') == uid])
     return got
+
+
+@query('chan.mine', role='viewer', local_only=False, with_client=True)
+def _chan_mine(core, client):
+    """ G1 (PRIO 108): [ch_id, ...] the channels with a connection the calling client may use now (net_chan.mine:
+    from the net below admin only those of the channel rule; computed at every call; nothing else) """
+    from core.ui_port import net_chan
+    return net_chan.mine(core, client)
 
 
 @query('monitor', role='viewer', args={'since': (int, 0)}, local_only=True)

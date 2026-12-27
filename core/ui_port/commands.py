@@ -509,7 +509,22 @@ WRITE_DENIED = 'only admin: connection of admin/forward/sysop'
 # the GUI shows a refusal of the core in its language: key of cfg/string_tab_remote for a known text (the text
 # itself stays English and fixed, the GUI and tests look for it)
 SEND_LIMIT_DENIED = 'send limit: too much at once from the remote GUI, wait a moment'    # PRIO 108 (net_chan)
-REFUSAL_KEYS = {WRITE_DENIED: 'rcon_chan_write_denied', SEND_LIMIT_DENIED: 'rcon_chan_send_limit'}
+REFUSAL_KEYS = {WRITE_DENIED: 'rcon_chan_write_denied', SEND_LIMIT_DENIED: 'rcon_chan_send_limit',
+                'channel not readable': 'rcon_chan_not_readable'}     # net_chan.NOT_READABLE (G2, PRIO 108)
+RETRY_MARK = 'retry_s='     # G3: '... (retry_s=N)' after SEND_LIMIT_DENIED; N = -1: never, shorten the text
+
+
+def retry_s_of(error):
+    """ G3: the seconds a refused send limit names ('(retry_s=N)'), None when there are none """
+    text = str(error or '')
+    i = text.rfind(RETRY_MARK)
+    if i < 0:
+        return None
+    digits = text[i + len(RETRY_MARK):].split(')', 1)[0].strip()
+    try:
+        return int(digits)
+    except ValueError:
+        return None
 
 
 def refusal_key(error) -> str:
@@ -627,7 +642,8 @@ def _net_limits(core, client, conn, ch_id, action: str, send_bytes):
     log_throttled(logger, logging.WARNING, ('chan_send_limit', str(client)),
                   f'UI port: {action} on channel {ch_id} over the remote limit for {client!r}',
                   throttle=_WRITE_THROTTLE)
-    raise JobFailed(f'{action}: {SEND_LIMIT_DENIED}')
+    wait = net_chan.retry_s(key, conn, None if send_bytes is None else int(send_bytes))
+    raise JobFailed(f'{action}: {SEND_LIMIT_DENIED} ({RETRY_MARK}{wait})')
 
 
 @command('alarm.reset', role='operator', local_only=False, args={'name': str})

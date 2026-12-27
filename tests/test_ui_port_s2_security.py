@@ -37,7 +37,7 @@ NET_COMMANDS = {'alarm.reset', 'chan.bell_ack', 'chan.set_rnr',
                 'chan.connect'}     # PRIO 108 c: only the account's own call, with remote_system (net_chan)
 NET_QUERIES = {'channels', 'ports', 'channel',
                'onewire.available', 'onewire.sensors',     # SECURITY>CONFIG-36: read only, operator
-               'qso'}                                      # PRIO 108, as above
+               'qso', 'chan.mine'}                         # PRIO 108, as above (chan.mine: G1)
 
 
 class Base(unittest.TestCase):

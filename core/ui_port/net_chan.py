@@ -280,6 +280,16 @@ class _Bucket:
                     self._have.pop(k, None)
             return True
 
+    def wait_s(self, key, n: float) -> float:
+        """ seconds until n fit (G3 retry_s); -1 when n never fits (more than the burst) """
+        if n > self.burst:
+            return -1.0
+        now = self._clock()
+        with self._lock:
+            have, then = self._have.get(key, (self.burst, now))
+        have = min(self.burst, have + (now - then) * self.rate)
+        return 0.0 if n <= have else (n - have) / self.rate
+
     def clear(self):
         with self._lock:
             self._have.clear()
@@ -303,6 +313,38 @@ def tx_pending(conn) -> int:
 
 def take_action(account_key: str) -> bool:
     return ACTION_BUCKET.take(account_key, 1)
+
+
+def retry_s(account_key: str, conn=None, n=None) -> int:
+    """ G3 (GUI>CORE-27): whole seconds until the refused action (with n bytes of chan.send) would pass; -1 never
+    (the text is longer than NET_SEND_BURST or than the send buffer cap - shorten it) """
+    waits = [ACTION_BUCKET.wait_s(account_key, 1)]
+    if n is not None:
+        if n > NET_TX_PENDING_MAX:
+            return -1
+        waits.append(SEND_BUCKET.wait_s(account_key, n))
+        if conn is not None and tx_pending(conn) + n > NET_TX_PENDING_MAX:
+            waits.append(float(NET_TX_PENDING_MAX) / NET_SEND_BYTES_S)     # about one full buffer on the air
+    if any(w < 0 for w in waits):
+        return -1
+    return int(max(waits) + 0.999)
+
+
+def mine(core, client) -> list:
+    """ G1 (GUI>CORE-27, SECURITY>CORE-110): the channels with a connection this client may use now - from the net
+    below admin those of net_chan_refusal == '' (computed at every call, the same rule as qso, the bus and
+    check_writable), admin and local all of them. Only channel numbers; unknown client or an error: [] """
+    try:
+        rec = client_rec(core, client)
+        if rec is None:
+            return []
+        conns = core.get_all_connections()
+        if not net_below_admin(rec):
+            return sorted(int(ch) for ch, conn in conns.items() if conn is not None)
+        return sorted(int(ch) for ch, conn in conns.items() if net_chan_refusal(core, rec, conn, ch) == '')
+    except Exception as ex:     # noqa: BLE001  fail closed: no channel
+        log_throttled(logger, logging.WARNING, ('net_chan_mine',), f'net chan: chan.mine failed: {ex!r}')
+        return []
 
 
 def take_send(account_key: str, conn, n: int) -> bool:

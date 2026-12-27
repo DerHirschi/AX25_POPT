@@ -447,6 +447,18 @@ _REMOTE = {
         'Слишком много сразу из удалённого GUI: подождите немного, затем продолжайте.',
         'Забагато одразу з віддаленого GUI: зачекайте трохи, потім продовжуйте.',
         'Demasiado a la vez desde la GUI remota: espera un momento y sigue.'),
+    'rcon_chan_not_readable': (
+        'Dieser Kanal ist für die Fern-GUI nicht frei (keine eigene Verbindung mehr).',
+        'This channel is not open to the remote GUI (no own connection any more).',
+        'Dit kanaal is niet vrij voor de remote-GUI (geen eigen verbinding meer).',
+        'Ce canal n’est pas ouvert à la GUI distante (plus de connexion propre).',
+        'Tento kanál není pro dálkové GUI volný (už žádné vlastní spojení).',
+        'Ten kanał nie jest dostępny dla zdalnego GUI (brak własnego połączenia).',
+        'Este canal não está livre para a GUI remota (já não há ligação própria).',
+        'Questo canale non è libero per la GUI remota (nessuna connessione propria).',
+        'Этот канал недоступен для удалённого GUI (больше нет своего соединения).',
+        'Цей канал недоступний для віддаленого GUI (більше немає власного зʼєднання).',
+        'Este canal no está libre para la GUI remota (ya no hay conexión propia).'),
     # ---- GUI (gui/guiMain/chan_refusal.py): a channel command local only below admin, refused before it runs
     'rcon_chan_local_only': (
         'Aus der Fern-GUI nur als admin: schreiben, verbinden, trennen, Linkholder, Fernbefehle.',

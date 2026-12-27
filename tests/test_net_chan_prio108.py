@@ -406,6 +406,62 @@ class TestQsoQuery(unittest.TestCase):
             self.op.query('qso', ch_id=1)
 
 
+class TestGuiNeeds(Base):
+    """ GUI>CORE-27 G1-G3 (SECURITY>CORE-110) """
+
+    def test_mine(self):
+        """ G1: own and incoming-to-the-account only; a sysop login on the own channel takes it away; unknown: [] """
+        self.assertEqual(N.mine(self.core, self.op), [1, 2])
+        self.assertEqual(N.mine(self.core, self.other), [])
+        self.assertEqual(N.mine(self.core, self.admin), [1, 2, 3, 4])
+        self.assertEqual(N.mine(self.core, self.local), [1, 2, 3, 4])
+        self.conns[1].cli.sysop_priv = True
+        self.assertEqual(N.mine(self.core, self.op), [2])                 # at every call, never cached
+        self.assertEqual(N.mine(self.core, 'net999'), [])
+        self.core.get_all_connections = lambda: 1 / 0
+        with self.assertLogs('PoPT', 'WARNING'):
+            self.assertEqual(N.mine(self.core, self.op), [])
+
+    def test_mine_query(self):
+        from core.ui_port.queries import QUERIES
+        import core.ui_port.streams  # noqa: F401  registers chan.mine
+        q = QUERIES['chan.mine']
+        self.assertEqual((q.role, q.local_only, q.with_client, dict(q.args)), ('viewer', False, True, {}))
+        self.assertEqual(q.fnc(self.core, client=self.op), [1, 2])       # channel numbers only
+
+    def test_not_readable_has_a_key(self):
+        self.assertEqual(C.refusal_key(f'JobFailed: {N.NOT_READABLE}'), 'rcon_chan_not_readable')
+        from fnc.str_fnc import get_strTab
+        for lang in range(11):
+            self.assertTrue(get_strTab('rcon_chan_not_readable', lang).strip())
+
+    def test_retry_s(self):
+        """ G3: the refusal names the wait; a text the burst can never carry: -1 (shorten it) """
+        clock = [0.0]
+        with mock.patch.object(N.SEND_BUCKET, '_clock', lambda: clock[0]), \
+                mock.patch.object(N.ACTION_BUCKET, '_clock', lambda: clock[0]):
+            A._chan_send(self.core, self.op, ch_id=1, text='x' * N.NET_SEND_BURST, encoding='', use_prp=False)
+            with self.assertRaises(JobFailed) as ex, self.assertLogs('PoPT', 'WARNING'):
+                A._chan_send(self.core, self.op, ch_id=1, text='y' * 512, encoding='', use_prp=False)
+            self.assertEqual(C.retry_s_of(ex.exception), 2)              # 512 bytes at 256 B/s
+            self.assertEqual(C.refusal_key(ex.exception), 'rcon_chan_send_limit')
+            self.assertEqual(N.retry_s(f'account:{ACCOUNT}', None, N.NET_SEND_BURST + 1), -1)
+            clock[0] = 2.0
+            A._chan_send(self.core, self.op, ch_id=1, text='y' * 512, encoding='', use_prp=False)
+        self.assertEqual(self.conns[1].sent[-1], b'y' * 512)              # whole, never a part
+        self.assertIsNone(C.retry_s_of('chan.send: no such channel'))
+
+    def test_qso_names_the_connection(self):
+        """ G2: the answer carries the uid of the connection there now: another uid - the window starts again """
+        from core.ui_port.streams import _qso, streams
+        st = streams(self.core)
+        st.qso_on = True
+        st.pump_qso = lambda core: None
+        self.assertEqual(_qso(self.core, self.op, 1, 0)['uid'], 'u1')
+        self.assertEqual(_qso(self.core, self.admin, 3, 0)['uid'], 'u3')
+        self.assertEqual(_qso(self.core, self.admin, 9, 0)['uid'], '')
+
+
 class TestBus(Base):
     def subscribe(self, client, role, origin='net'):
         got = []
