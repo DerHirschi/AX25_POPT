@@ -46,10 +46,12 @@ HOSTNAME = re.compile(r'(?i)(?<![\w.#-])(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\
 # DATEI.7PL), so their value - and the items of a list under it - is not checked for a host name. Only a file
 # name without a colon, or below folders without a dot (_is_file_name); IP addresses are checked there too
 FILE_KEY = re.compile(r'(?i)(^|[_\-.])(file|files|file_?names?|fname|name83)($|[_\-.])')
-FILE_NAME = re.compile(r'^[^/\\:\s][^/\\:]{0,254}$')
+# R73 RE-DOLLAR: \Z, and no control character after the first either - '[^/\\:]' took '\n', so
+# 'a.adi\nmail.example.org' passed as a file name and its host name was never looked at
+FILE_NAME = re.compile(r'^[^/\\:\s][^/\\:\x00-\x1f\x7f]{0,254}\Z')
 # a received file below its folder (BBS>CORE-19: unpacked ZIP members, 'logbook_zip/a.adi'): folders without a
 # dot (never 'mail.example.org/x'), no '..', no absolute path; the last part a FILE_NAME
-DIR_PART = re.compile(r'^[^/\\:\s.][^/\\:.]{0,127}$')
+DIR_PART = re.compile(r'^[^/\\:\s.][^/\\:.\x00-\x1f\x7f]{0,127}\Z')
 PATH_MAX = 1024
 IPV4 = re.compile(r'(?<![\d.])(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?![\d.])')
 # full form, or shortened with '::' and a group after it (a time like 12:30:45, a port :10093 or std::string is

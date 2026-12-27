@@ -66,7 +66,7 @@ SUB_QUEUE_MAX = 4000                            # events waiting in one subscrip
 HEAL_WAITS_S = (0.5, 1.0, 2.0, 5.0, 10.0)       # a broken event connection: the waits between attempts
 RECENT_DONE_MAX = 256                           # job_done seen before its request's answer bound the job ...
 RECENT_KEEP_S = 30.0                            # ... kept at most this long (a result is not held longer)
-PIN_RE = re.compile(r'^[0-9a-f]{64}$')
+PIN_RE = re.compile(r'^[0-9a-f]{64}\Z')
 STATES = ('connecting', 'connected', 'events_lost', 'lost', 'closed')
 # why a login ended, as the listener names it (api.ENDED_WHY) -> as the GUI knows it (connect_model.WHY_KEYS)
 WHY_OF = {'max_age': 'max', 'logout': 'connection_closed', 'check_failed': 'account_changed',

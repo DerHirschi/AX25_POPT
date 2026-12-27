@@ -45,7 +45,7 @@ from core.ui_port.net.stream import Collector, EventStream
 from core.ui_port.net.tokens import TokenStore
 from core.ui_port.queries import QueryRefused, QueryTimeout
 
-CALL_RE = re.compile(r'^[A-Z0-9]{1,6}(-[0-9]{1,2})?$')
+CALL_RE = re.compile(r'^[A-Z0-9]{1,6}(-[0-9]{1,2})?\Z')
 MAX_PASSWORD = 256
 MAX_NAME = 64
 WHY = ('unknown', 'bad_pw', 'no_role', 'off', 'waiting')     # audit of login_fail (SECURITY>CORE-41 KANN 1)
