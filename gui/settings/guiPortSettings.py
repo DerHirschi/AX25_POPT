@@ -114,6 +114,18 @@ class PortSettingsWin(ttk.Frame):
             self._full_text[str(tab.tab)] = port_full_text(port_id, port_cfg, down)
         self._update_port_row()
 
+    def show_port(self, port_id):
+        """ PRIO 99 c: the tab of a port to the front (a hint 'open setting' of the station view) -> its PortSetTab,
+            None if the port has no tab """
+        tab = self._tab_list.get(port_id)
+        if tab is None:
+            return None
+        try:
+            self._tabControl.select(tab.tab)
+        except tk.TclError:
+            return None
+        return tab
+
     def _port_down(self, port_id) -> bool:
         """ '(!)' on the tab: the port is not there or its device does not run ('ports' snapshot of the core;
         without a core no mark) """
@@ -228,10 +240,10 @@ class PortSettingsWin(ttk.Frame):
                     return
                 # the core disconnects, closes, removes config and port file and releases the Dire Wolf of the
                 # port (U8); the tab goes once it answered
-                job = core_link.call_then(self, 'port.delete', lambda ok, error: self._port_deleted(ind, ok, error),
-                                          port_id=int(ind))
+                job, why = core_link.call_then_try(self, 'port.delete',
+                                                   lambda ok, error: self._port_deleted(ind, ok, error), port_id=int(ind))
                 if not job:
-                    logger.error(f'Port {ind}: not deleted, no connection to the core')
+                    logger.error(f'Port {ind}: not deleted: {why or core_link.NO_CORE}')
         else:
             messagebox.showinfo(get_strTab('Abgebrochen', self._lang), get_strTab('Abgebrochen_msg', self._lang), parent=self)
             #self._main_class.sysMsg_to_monitor('Hinweis: Irgendetwas ist abgebrochen !?!')

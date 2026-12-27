@@ -45,7 +45,7 @@ class TestRecord(unittest.TestCase):
     def test_empty_and_normalize(self):
         rec = pp.normalize(pp.empty_record('md2xyz-3', 2, now=NOW))
         self.assertEqual(('MD2XYZ-3', 2, 0), (rec['call'], rec['port'], rec['links']))
-        self.assertEqual(set(pp.PARAMS), set(rec['samples']))
+        self.assertEqual(set(pp.SAMPLE_KINDS), set(rec['samples']))     # P99: + RX_PARAMS
 
     def test_unknown_version_or_no_call_ignored(self):
         rec = pp.empty_record('MD2XYZ', 0)

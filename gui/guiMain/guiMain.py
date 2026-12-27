@@ -49,16 +49,18 @@ from gui.plots.guiLiveConnPath import LiveConnPath
 from gui.guiMain.frames.ax25_details import DETAILS_ENABLED_KEY
 from gui.xft_emoji_guard import apply as xft_guard
 from gui.guiMain.core_boot import CoreBoot
+from gui.guiMain.chan_refusal import chan_call
 from gui.guiMain.ui_access import busy_channels, channel_snap, channel_state, core_call, core_call_then, core_query, \
-    gui_cfg_set, mirror_of
+    gui_cfg_set, mirror_of, note_main_client
 
 
 
 class PoPT_GUI_Main(GuiAlarmMixin):
-    def __init__(self, popt_handler, stop_request=None):
+    def __init__(self, popt_handler, stop_request=None, core_boot=None):
         setup_logging('gui')       # CONFIG-86 safety net: nothing when the start path did it (it should)
         # core.headless.ShutdownRequest (signals SIGTERM/SIGHUP/SIGINT, Windows console events) or None
         self._stop_request = stop_request
+        self._core_boot_given = core_boot  # R71: RemoteBoot of a window on a station far away, else None
         try:
             self._init_and_run(popt_handler)
         except BaseException:
@@ -143,10 +145,13 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         ######################################
         ######################################
         # S2 (GUI-177 B6): the live core only in core_boot - start, tasker drive, UI event bus, end
-        self.core_boot = CoreBoot(popt_handler)
+        # R71: or the stand-in on a network client of a station far away (gui/remote_connect/remote_boot.py)
+        given = getattr(self, '_core_boot_given', None)
+        self.core_boot = given if given is not None else CoreBoot(popt_handler)
         # Fern-GUI S2 (Auftrag 3): queries and commands only over the UiClient, config through the mirror - first,
         # the window's build already sends commands (RX echo)
         self.ui_client, self.cfg_mirror = self._make_ui_client()
+        note_main_client(self.ui_client)                # has_query: what this client may ask (remote: its login)
         # R68 (WARTESTELLEN_R67 #6): the frames read snapshots while they are built, before the collector below -
         # their versions in one round trip too; handed over (detached) once the collector has its own
         from gui.guiMain.ui_snap_versions import SnapVersions
@@ -400,6 +405,9 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         self.ui_streams = StreamReader(self)
         # set GUI Var to Port Handler
         self.core_boot.attach(self)
+        # R71: a window on a station far away shows that connection in the status line (None for the local core)
+        from gui.remote_connect.remote_link import link_window
+        self.remote_link = link_window(self)
         # S2: set_gui builds the snapshots (prime); the monitor's port colours and its start lines come from the
         # snapshot ports
         self.monFrame.set_tags()
@@ -467,6 +475,7 @@ class PoPT_GUI_Main(GuiAlarmMixin):
     def close_ui_client(self):
         """ the client id and its subscriptions go away (quit) """
         client, self.ui_client = getattr(self, 'ui_client', None), None
+        note_main_client(None)
         if client is not None:
             client.close()
 
@@ -482,7 +491,8 @@ class PoPT_GUI_Main(GuiAlarmMixin):
             return
         # closing: hold the ports closed for the rest of the run - port.block_all on the port manager, NOT the
         # security center (a closing state must not become the stored incoming mode, R43)
-        self._block_ports_for_closing()
+        if getattr(self.core_boot, 'closes_station', True):
+            self._block_ports_for_closing()     # R71: never for a window on a station far away
         # PRIO 34: no disconnect here - close_popt() runs the shutdown step 'disconnect_all'
         # (soft disconnect within the time limit, then hard); the exit splash shows its progress
         self._quit = True
@@ -1208,13 +1218,13 @@ class PoPT_GUI_Main(GuiAlarmMixin):
     # DISCO
     def disco_conn(self):
         if channel_snap(self, self.channel_index) is not None:          # no connection: nothing, as before
-            core_call(self, 'chan.disconnect', ch_id=int(self.channel_index))
+            chan_call(self, 'chan.disconnect', ch_id=int(self.channel_index))
 
     def disco_all(self):
         if messagebox.askokcancel(title=self._getTabStr('disconnect_all'),
                                   message=self._getTabStr('disconnect_all_ask'),
                                   parent=self.main_win):
-            core_call(self, 'chan.disconnect_all')
+            chan_call(self, 'chan.disconnect_all')
 
     # DISCO ENDE
     def kaffee(self):

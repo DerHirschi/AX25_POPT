@@ -57,6 +57,7 @@ STR_TABLE_SP = {
     'cancel':                       'Cancelar',
     'aborted':                      'Abortado',
     'delete':                       'borrar',
+    'pacman_relayout':              'Reorganizar',
     'next':                         'Siguiente',
     'back':                         'Atras',
     'add':                          'Añadir',

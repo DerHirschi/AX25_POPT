@@ -1,0 +1,12 @@
+# PoPT help (newconn, pl) - lines <= 79 chars, see data/help/README.txt
+@short Okno połączenia: port, cel, ścieżka, własna stacja, lokalnie
+U góry przyciski portów: zielony jest wybrany. Cel: znak i, oddzielone
+spacjami, digi ścieżki (np. "MD2ABC MD3DIG"). Przy portach AXIP także IP i port
+drugiej stacji. Poniżej własna stacja, jej SSID i kanał. Menu Historia czyści
+listę ostatnich celów.
+Lokalnie (wewn.): łączy wybraną własną stację bezpośrednio z inną własną stacją
+tego PoPT, przez połączenie wewnętrzne, bez portu, nic w eterze. Ścieżka, AXIP
+i SSID znikają; celem jest wybór spośród pozostałych własnych stacji. "(bez
+CLI)" lub "(wył.)": ta stacja nie przyjmuje połączeń, PoPT odmawia wtedy z
+komunikatem w QSO. Wpisany tekst trafia do CLI celu. W historii takie
+połączenie widać jako "<cel> (LOKALNIE)". Nic nie trafia na listę MH.

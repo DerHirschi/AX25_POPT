@@ -2,7 +2,7 @@ import tkinter as tk
 from copy import deepcopy
 from tkinter import ttk, scrolledtext
 
-from bbs.bbs_constant import GET_MSG_STRUC
+from bbs.bbs_constant import automail_msg_conf, automail_tasks
 from cfg.constant import ENCODINGS, COLOR_MAP, CLI_TYP_SYSOP
 from cfg.default_config import getNew_AUTOMAIL_task
 from cfg.logger_config import logger
@@ -69,7 +69,7 @@ class BBSAutoMailSettings(ttk.Frame):
             var_index = len(self._autoMail_tasks)
         var_index += 1
 
-        msg_conf    = cfg.get('msg_conf', GET_MSG_STRUC())
+        msg_conf    = cfg.get('msg_conf') or automail_msg_conf()
         if type(msg_conf.get('raw_msg', b'')) != str:
             if msg_conf.get('raw_msg', b''):
                 logger.warning(self._logTag + "msg_conf msg is not empty and bytes !")
@@ -300,7 +300,7 @@ class BBSAutoMailSettings(ttk.Frame):
                 to_add = to_add_tmp[0]
                 to_bbs = ''
             subject = subject[:80]
-            task_cfg['msg_conf'] = gui_var.get('msg_cfg', GET_MSG_STRUC())
+            task_cfg['msg_conf'] = automail_msg_conf(gui_var.get('msg_cfg'))      # never bytes (live log)
             task_cfg['msg_conf']['sender']          = from_add.upper()
             task_cfg['msg_conf']['sender_bbs']      = from_bbs.upper()
             task_cfg['msg_conf']['receiver']        = to_add.upper()
@@ -369,4 +369,4 @@ class BBSAutoMailSettings(ttk.Frame):
     def save_config(self):
         self._save_cfg()
         pms_cfg = self._root_win.get_root_pms_cfg()
-        pms_cfg['auto_mail_tasks'] = deepcopy(self._autoMail_tasks)
+        pms_cfg['auto_mail_tasks'] = automail_tasks(deepcopy(self._autoMail_tasks))[0]

@@ -121,6 +121,11 @@ def call_then(win, name: str, done, /, **args) -> int:
     return ui_access.core_call_then(main_gui(win), name, done, **args)
 
 
+def call_then_try(win, name: str, done, /, **args) -> tuple:
+    """ call_then, and why it was not sent: (job, '') or (0, reason) - the core's refusal or no connection """
+    return ui_access.core_call_then_try(main_gui(win), name, done, **args)
+
+
 def query_then(win, name: str, done, /, **args) -> int:
     """ a slow query, asynchronously: done(ok, error, result) in the Tk thread when its job_done arrives;
     the job id, -1 if it answered at once, 0 if refused (done is not called then) """

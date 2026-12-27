@@ -185,7 +185,8 @@ class AreaHTTPServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
             state = ConnState(peer, request)
             # the first byte must come soon after the accept (R20b W-S2): a silent socket gets no slot for long
             state.accepted = time.monotonic()
-            state.deadline = state.accepted + min(FIRST_BYTE_TIMEOUT, cfg['head_timeout'])
+            first = self.listener.first_byte_timeout or FIRST_BYTE_TIMEOUT
+            state.deadline = state.accepted + min(first, cfg['head_timeout'])
             state.phase = 'first'
             self._conns[request] = state
             self._per_ip[peer] = self._per_ip.get(peer, 0) + 1
@@ -386,7 +387,7 @@ class WebHandler(http.server.BaseHTTPRequestHandler):
             st.idle_since = now
         else:                               # first request: the accept deadline runs (W-S2)
             if not st.deadline:             # TLS: handshake done, the head gets head_timeout from here
-                st.deadline = now + min(FIRST_BYTE_TIMEOUT, cfg['head_timeout'])
+                st.deadline = now + min(listener.first_byte_timeout or FIRST_BYTE_TIMEOUT, cfg['head_timeout'])
             st.phase = 'first'
         try:
             first = self.rfile.peek(1)
@@ -557,7 +558,8 @@ class WebHandler(http.server.BaseHTTPRequestHandler):
         st = getattr(self, 'st', None)
         if st is not None:
             st.phase = 'send'
-            st.deadline = time.monotonic() + listener.cfg['body_timeout'] + len(data) / SEND_MIN_RATE
+            rate = listener.send_min_rate or SEND_MIN_RATE
+            st.deadline = time.monotonic() + listener.cfg['body_timeout'] + len(data) / rate
         try:
             self.wfile.write(data)
         except OSError:
@@ -580,6 +582,9 @@ def key_open_to_others(path: str) -> bool:
 
 class WebListener:
     """ One area: config, security service, sessions, routes, static files, server thread. """
+    server_class = AreaHTTPServer
+    first_byte_timeout = None   # accept -> first byte; None: FIRST_BYTE_TIMEOUT (the radio listener waits longer)
+    send_min_rate = None        # bytes per second a reader must take; None: SEND_MIN_RATE (radio: 1200 Bd)
 
     def __init__(self, area: str, area_cfg: dict, app: App = None, security: WebSecurity = None,
                  static_root: str = None):
@@ -655,7 +660,7 @@ class WebListener:
                 problem = f'TLS: {ex.__class__.__name__}'
         if not problem:
             try:
-                self.server = AreaHTTPServer(self)
+                self.server = self.server_class(self)
             except OSError as ex:
                 problem = f'bind: {ex.strerror or ex}'
         if problem:

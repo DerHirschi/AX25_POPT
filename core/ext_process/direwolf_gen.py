@@ -346,7 +346,11 @@ class DirewolfConfInfo:
         self.agw_port = DW_DEFAULT_AGWPORT
         self.mycalls = []
         self.tx_keywords = []       # [(keyword, line number)]
-        self.gpio_pins = []         # [(channel, pin, line number)]
+        self.gpio_pins = []         # [(channel, pin, line number)] PTT GPIO / GPIOD (outputs of Dire Wolf)
+        self.dcd_gpio_pins = []     # [(channel, pin, line number)] DCD GPIO / GPIOD (also outputs of Dire Wolf)
+        self.gpiod_chips = {}       # line number -> chip of a 'PTT/DCD GPIOD chip n' line (P99: same line check)
+        self.fx25tx = {}            # channel -> FX25TX value (P99: own FEC transmit, for the receive hint)
+        self.il2ptx = {}            # channel -> IL2PTX value
         self.channels = []
 
     @property
@@ -409,6 +413,11 @@ def parse_conf(text: str) -> DirewolfConfInfo:
             info.mycalls.append(args[0].upper())
         elif kw in DW_TX_KEYWORDS:
             info.tx_keywords.append((kw, lnr))
+        elif kw in ('FX25TX', 'IL2PTX') and args:
+            # only with a number: the meaning without one is not documented locally
+            v = _int(args[0])
+            if v is not None:
+                (info.fx25tx if kw == 'FX25TX' else info.il2ptx)[channel] = v
         elif kw == 'PTT' and args:
             # PTT GPIO [-]n   |   PTT GPIOD chip [-]n
             mode = args[0].upper()
@@ -417,8 +426,20 @@ def parse_conf(text: str) -> DirewolfConfInfo:
                 pin = _int(args[1].lstrip('-'))
             elif mode == 'GPIOD' and len(args) > 2:
                 pin = _int(args[2].lstrip('-'))
+                info.gpiod_chips[lnr] = args[1]
             if pin is not None:
                 info.gpio_pins.append((channel, pin, lnr))
+        elif kw == 'DCD' and args:
+            # DCD GPIO [-]n   |   DCD GPIOD chip [-]n: Dire Wolf drives this pin (P99: never an edge input)
+            mode = args[0].upper()
+            pin = None
+            if mode == 'GPIO' and len(args) > 1:
+                pin = _int(args[1].lstrip('-'))
+            elif mode == 'GPIOD' and len(args) > 2:
+                pin = _int(args[2].lstrip('-'))
+                info.gpiod_chips[lnr] = args[1]
+            if pin is not None:
+                info.dcd_gpio_pins.append((channel, pin, lnr))
     return info
 
 

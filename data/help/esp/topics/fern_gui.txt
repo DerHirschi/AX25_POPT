@@ -1,0 +1,43 @@
+# PoPT CLI help (fern_gui, esp) - lines <= 79 chars, see data/help/README.txt
+@short GUI remota: la interfaz de PoPT desde otro ordenador
+@see WEB, SYSWEB
+La GUI remota maneja la estación desde otro ordenador. El acceso viene
+apagado (Ajustes › Servicios › GUI remota, sin GUI: PoPT.py --web gui on).
+De fábrica solo escucha en este ordenador (127.0.0.1, puerto 10083); otra
+dirección necesita certificado y clave TLS.
+Conectar desde otro ordenador: menú Conecxiones › «Conectar a un PoPT remoto
+…» o PoPT.py --remote (una ventana propia sin núcleo propio). Pide host,
+puerto, indicativo y contraseña GUI. Con TLS se confirma la primera vez la
+huella del certificado; si cambia, la GUI remota avisa y vuelve a preguntar;
+sin confirmación no conecta. Hasta entonces la contraseña no se envía.
+Entrada con el indicativo y la contraseña de System-Web (base de usuarios,
+pestaña «Derechos remotos»). Vale el rol del indicativo: viewer solo lee,
+operator maneja la estación, admin puede casi todo como aquí en el
+ordenador.
+Desde la GUI remota solo un admin maneja las conexiones: escribir, conectar,
+desconectar, linkholder y comandos remotos. Un operator solo pone RNR allí, y
+solo en conexiones propias o entrantes; en conexiones de un admin, de forward y
+de sysop el núcleo rechaza también eso. La GUI remota muestra el rechazo
+brevemente en el QSO del canal; una casilla vuelve entonces atrás.
+Las funciones que el propio rol no puede usar salen en gris en la GUI remota.
+La lista de las consultas permitidas llega con el inicio de sesión. Un
+cambio de rol termina la sesión; otros cambios de derechos, como el
+interruptor de abajo, se ven desde la sesión siguiente. El núcleo comprueba
+de todos modos cada petición él mismo.
+Solo en el ordenador central: dirección, puerto y TLS del acceso, encender
+los interruptores de esta página, quitar el bloqueo remoto y algunas órdenes
+más. En remoto solo lo que estrecha el acceso (un interruptor apagado, un
+límite más bajo).
+«Permitir en remoto shell, ordenador y archivos» (apagado de fábrica,
+--web-remote-system): solo entonces un admin remoto puede iniciar programas
+y usar archivos y rutas de este ordenador, con los derechos de PoPT, también
+archivos con hashes de contraseñas y claves. Activar solo si hace falta.
+La GUI remota muestra contraseñas y direcciones ocultas (***). Un admin las
+lee con «Mostrar», como mucho 30 veces por hora; cada vez queda en la
+auditoría. Con «Pedir de nuevo la contraseña» encendido (apagado de fábrica,
+--web-step-up) la GUI remota pide ahí y en órdenes delicadas la contraseña
+otra vez; vale 10 minutos por sesión.
+Cada rol cambia en remoto su propia contraseña con la antigua; las otras
+sesiones de la misma cuenta terminan entonces.
+Este interruptor nunca libera la consola Linux por admin PRP: solo se
+activa en el ordenador del núcleo (HELP PRP SHELL).

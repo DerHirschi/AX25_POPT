@@ -10,6 +10,8 @@ PRP_VER_ADMIN            = '2.127.12'   # Ab dieser Version beantwortet die Gege
 PRP_VER_USERDB_SYNC      = '2.127.82'
 PRP_VER_UDS1_Z3          = '2.127.85'   # UDS1 z=3 from this version on (R67, PRP>USERDB-13)
 PRP_VER_STAT_TEXT        = '2.127.60'   # B3 (spec c570aeb8): ab dieser Version nimmt die Gegenstation die fünf Stationstexte per SET_CONFIG an (R42 = 2.127.59, R43 = 2.127.60, KOORDINATION 22.12.)
+# PRIO 104 (spec D.13): sub-op 18 SHELL from this version on. Placeholder, the coordination sets it with the VER
+PRP_VER_SHELL            = '99.0.0'
 ####################################################################################
 PRP_FLAG  = b'\x8D\x81'      # PRP Flag
 ####################################################################################

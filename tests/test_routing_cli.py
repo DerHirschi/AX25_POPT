@@ -81,22 +81,22 @@ class TestNodesOrderTnn(unittest.TestCase):
     def test_nodes_star_like_tnn(self):
         text, _ = cli_view.show_nodes(self.eng, '*')
         self.assertEqual(lines(text)[:3], [
-            'TEST2:TEST02> Nodes (5/194):',
-            'md2222:MD2222      310/ 0  NRTST:MD5NRT      970/ 0 mdd2dd:MDD2DD      100/ 0',
-            ' TEST1:TEST01      220/ 0  TEST3:TEST03      520/ 0',
+            'TEST2:TEST02> Nodes (5/194):',      # TNN order; columns as wide as needed (PRIO 95, R71)
+            'md2222:MD2222 310/0  NRTST:MD5NRT 970/0  mdd2dd:MDD2DD 100/0',
+            ' TEST1:TEST01 220/0  TEST3:TEST03 520/0',
         ])
 
     def test_dest_like_tnn(self):
         text, _ = cli_view.show_nodes(self.eng, '', dest=True)
-        self.assertEqual(lines(text)[:2], ['TEST2:TEST02> Destinations (5/194):', 'MDD2DD  0-0'])
+        self.assertEqual(lines(text)[:2], ['TEST2:TEST02> Destinations (5/194):', 'MDD2DD 0-0'])
 
     def test_dest_star_lists_every_node_like_tnn(self):
         """'D *': nodes without a destination way too, with '-/ -', by call."""
         text, _ = cli_view.show_nodes(self.eng, '*', dest=True)
         self.assertEqual(lines(text)[:3], [
             'TEST2:TEST02> Destinations (5/194):',
-            'MD2222  0-0      -/ -     MD5NRT  0-0      -/ -     MDD2DD  0-0    100/ 0',
-            'TEST01  0-0      -/ -     TEST03  0-0      -/ -',
+            'MD2222 0-0 -/-  MD5NRT 0-0 -/-  MDD2DD 0-0 100/0  TEST01 0-0 -/-',
+            'TEST03 0-0 -/-',
         ])
 
     def test_call_key_like_ax25(self):
@@ -113,15 +113,15 @@ class TestNodesView(unittest.TestCase):
         self.assertEqual(test_call, '')
         self.assertEqual(lines(text)[:2], [
             'TEST1:TEST01> Nodes (4/12):',
-            'md2222:MD2222      mdd2dd:MDD2DD       TEST2:TEST02       TEST3:TEST03',
+            'md2222:MD2222  mdd2dd:MDD2DD  TEST2:TEST02  TEST3:TEST03',
         ])
 
     def test_nodes_star_with_quality(self):
         text, _ = cli_view.show_nodes(self.eng, '*')
         self.assertEqual(lines(text)[:3], [
             'TEST1:TEST01> Nodes (4/12):',
-            'md2222:MD2222      100/ 0 mdd2dd:MDD2DD      320/ 0  TEST2:TEST02      230/ 0',
-            ' TEST3:TEST03      260/ 0',
+            'md2222:MD2222 100/0  mdd2dd:MDD2DD 320/0  TEST2:TEST02 230/0',
+            ' TEST3:TEST03 260/0',
         ])
 
     def test_nodes_filters(self):

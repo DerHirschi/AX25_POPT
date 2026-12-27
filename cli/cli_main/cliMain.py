@@ -7,6 +7,7 @@ from cli.cli_commands.cli_cmd_tnn import TALK_MAX
 from collections import deque
 from datetime import datetime
 
+from UserDB import rights_manager
 from UserDB.rights_manager import PRPRightsManager, fixed_rights_level
 from cfg.popt_config import POPT_CFG
 from classes.CLbuffers import ByteArrayBuffer
@@ -41,7 +42,7 @@ from cli.cli_commands.cli_cmd_statistics import CliCmdStatistics
 from cli.cli_commands.cli_cmd_status import CliCmdStatus
 from cli.cli_commands.cli_cmd_userDB import CliCmdUserDB
 from cli.cli_const import CLI_DEF_CMD_BASIC, CLI_RIGHT_ROUTING_SYSOP, CLI_MAX_FRAME_LINES, CLI_MAX_LINE_LEN, \
-    CLI_RIGHT_MESH_CONSOLE, CLI_SYSOP_ONLY_CMDS
+    CLI_RIGHT_MESH_CONSOLE, CLI_SYSOP_ONLY_CMDS, STAB_CMD
 from cli import cli_cmd_log as cmd_log
 from cli import cli_alias
 from cli import cli_prompt
@@ -725,10 +726,28 @@ class DefaultCLI(object):
             allowed = [cmd for cmd in allowed if cmd not in CLI_SYSOP_ONLY_CMDS]
             allowed += [cmd for cmd, right in CLI_SYSOP_ONLY_CMDS.items()
                         if cmd in self._command_set and self._sysop_cmd_ok(right)]
+            if STAB_CMD in self._command_set and STAB_CMD not in allowed and self._stab_reader():
+                allowed.append(STAB_CMD)        # N107 b: sysops of neighbour nodes read STAB
             return [cmd for cmd in self._command_set if cmd in allowed]
 
         logger.error("CLI: PRP-Rechte Manager nicht gefunden. AttributeError")
         return [cmd for cmd in self._command_set if cmd in CLI_DEF_CMD_BASIC]
+
+    def _stab_reader(self) -> bool:
+        """ N107 b: a neighbour node (any way) or the user DB sysop of one may read STAB without a level that has
+        it (rights_manager.stab_reader); never a telnet guest or a call taken over by an alias. Errors: False """
+        try:
+            if self.is_unproven_guest() or self.conn_call_unproven():
+                return False
+            get_engine = getattr(self._port_handler, 'get_routing_engine', None)
+            engine = get_engine() if callable(get_engine) else None
+            if engine is None or not getattr(engine, 'enabled', False):
+                return False
+            neighbours = [getattr(peer, 'call', '') for peer in list(getattr(engine.db, 'peers', ()) or ())]
+            return rights_manager.stab_reader(self._connection.to_call_str, neighbours) != ''
+        except Exception as ex:     # noqa: BLE001  fail-closed: the normal rights stay
+            self._sysop_right_error('stab_reader', ex)
+            return False
 
     ##################################
     # Helper
@@ -1000,6 +1019,8 @@ class DefaultCLI(object):
     def _baycom_auto_login(self):
         if self._sys_login:
             return False
+        if self._auto_login_gate_closed():
+            return False
         if not self._user_db_ent:
             return False
         if not hasattr(self._user_db_ent, 'sys_pw_autologin'):
@@ -1096,6 +1117,19 @@ class DefaultCLI(object):
         except Exception as ex:
             logger.debug(f'{self._logTag}Auto login note: {type(ex).__name__}')
 
+    def _auto_login_gate_closed(self) -> bool:
+        """ KOORDINATION R71 (SECURITY>CORE-84): this connection was built by a GUI client that is not admin
+            (core/auto_login_gate): it is marked auto_login_off for good. An error: closed (fail closed). """
+        try:
+            from core.auto_login_gate import is_blocked
+            if is_blocked():
+                self._connection.auto_login_off = True
+                return True
+            return False
+        except Exception as ex:     # noqa: BLE001  fail closed: no stored password goes out on an error
+            logger.warning(f'{self._logTag}Auto login gate: {type(ex).__name__}, no auto login')
+            return True
+
     def _auto_login_allowed(self) -> bool:
         """ Auto login only on our own outgoing connection (r18 _is_outgoing) to the call the user
             chose. A node on the way can fake '*** connected to <call>' and switch to_call_str:
@@ -1104,6 +1138,8 @@ class DefaultCLI(object):
             r18 rule (review R19 MUSS 1). """
         if not self._is_outgoing():
             return False
+        if getattr(self._connection, 'auto_login_off', False) is True:
+            return False                # N191: local connect of a GUI operator (not admin): login by hand only
         if self.conn_call_unproven():   # R43: call taken over by an alias or a 'reconnected to' line
             return False
         try:                            # WEITER_CONNECT 3.4 step 5: after any switch by a node line, never

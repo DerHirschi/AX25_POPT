@@ -26,9 +26,13 @@ REAL = {n: q for n, q in QUERIES.items() if n.startswith('boxmail.')}    # taken
 
 class TestSlowWay(unittest.TestCase):
     def setUp(self):
-        reg = mock.patch.dict(QUERIES, REAL)
-        reg.start()
-        self.addCleanup(reg.stop)
+        # only the boxmail.* names other tests dropped come back, and only they go again: patch.dict would restore
+        # the whole table at the end and drop every name registered meanwhile - bbs_facade_world below imports
+        # bbs.bbs_ui_port for the first time in a run, and its bbs.attach_* stayed missing for later tests (R71
+        # full run block 27: test_gui_received_files_model red after this module)
+        added = [n for n in REAL if n not in QUERIES]
+        QUERIES.update({n: REAL[n] for n in added})
+        self.addCleanup(lambda: [QUERIES.pop(n, None) for n in added if QUERIES.get(n) is REAL[n]])
         self.assertTrue(all(q.slow for q in REAL.values()) and len(REAL) == 3, sorted(REAL))
         self.dir = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.dir, True)

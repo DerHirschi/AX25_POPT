@@ -464,7 +464,11 @@ class NotifyHub:
         if self._problems.get(name) != problem:
             self._problems[name] = problem
             if problem:
-                logger.warning(f"Notify: target {name}: {problem}")
+                entry = self._targets.get(name)
+                waits = problem in getattr(entry[1] if entry else None, 'waiting_problems', ())
+                # a problem the target only waits out (the BBS not up yet): its messages stay in the outbox
+                logger.log(logging.INFO if waits else logging.WARNING, f"Notify: target {name}: {problem}"
+                           + (' - messages wait' if waits else ''))
 
     def _deliver(self, now, final=False):
         for name, box in list(self._outbox.items()):

@@ -6,10 +6,10 @@
 | Version | – (standard APRS, no PoPT-own format on the wire) |
 | Owner | DEV-APRS (core, scheduler, store), DEV-CLI (commands `ABLN`, `ABTX`), DEV-Config (keys), DEV-GUI (settings page, board) |
 | Code (today, receive side) | `ax25aprs/aprs_sms.py` (`_bulletin_rx`, `_bulletin_alarm`, `bulletins_mark_read`), `ax25aprs/aprs_msg_store.py` (`BULLETIN_FORMATS`, `bulletin_id`, `bulletin_parts`, `bln_groups`, `bulletin_wanted`, `upsert_bulletin`, `prune`, `log_bulletin`, `clean_tx_path`, `msg_default_path`), `ax25aprs/aprs_station.py` (`send_it`, `send_APRS_as_UI`), `cli/cli_commands/cli_cmd_aprsChat.py` (`ACHAT`, `AMSGS`, `ACLEAR`) |
-| Code (built, R66) | `ax25aprs/aprs_bln_tx.py` (frame builder, line check, scheduler; no Tk, no DB), `ax25aprs/aprs_bln_users.py` (user rules 6.3, 6.4), `ax25aprs/aprs_bln_core.py` (`BlnService`: sending, board, core functions), `ax25aprs/aprs_ui_port.py` (`aprs.bln_tx_*`), `cli/cli_commands/cli_cmd_aprsBln.py` (`ABLN`, `ABTX`). Not built yet: the GUI page 7.4 (DEV-Rechte) |
+| Code (built, R66) | `cfg/schema/aprs_bln.py` (the pure rules: id, text, limits, `normalize_line`, `normalize_cfg`, frame info; moved there from `aprs_bln_tx.py`, 0d7d6e058), `ax25aprs/aprs_bln_tx.py` (scheduler, imports the rules under the same names; no Tk, no DB), `ax25aprs/aprs_bln_users.py` (user rules 6.3, 6.4), `ax25aprs/aprs_bln_core.py` (`BlnService`: sending, board, core functions), `ax25aprs/aprs_ui_port.py` (`aprs.bln_tx_*`), `cli/cli_commands/cli_cmd_aprsBln.py` (`ABLN`, `ABTX`). GUI page 7.4 built in R66 (629e63299): `gui/aprs/guiAPRS_Settings/guiAPRS_Settings_BlnTx.py`, page "Bulletins (senden)" of the APRS settings; the APRS assistant offers it as its next step (`gui/wizard/aprs_app.open_aprs_bulletins`). R71: "Check the setup" names active lines that never go out (`core/wizard/setup_check._check_aprs_bulletins`) |
 | Layer | AX.25 UI frames, PID 0xF0, APRS message format, on own RF ports only. Never APRS-IS |
 | Reference | APRS Protocol Reference 1.0.1, chapter 14 (messages, bulletins and announcements); `foreign_protocols_aprs.md` |
-| Tests | `tests/test_proto_aprs_bulletins.py` (DEV-Testwache, section 10.2), `tests/test_aprs_bln_tx.py`, `tests/test_aprs_bln_users.py`, `tests/test_aprs_bln_core.py`, `tests/test_cli_aprs_bln.py`, `tests/test_aprs_achat_bulletin_r65.py` (12.1, 12.2) |
+| Tests | `tests/test_proto_aprs_bulletins.py` (DEV-Testwache, section 10.2), `tests/test_aprs_bln_tx.py`, `tests/test_aprs_bln_users.py`, `tests/test_aprs_bln_core.py`, `tests/test_cli_aprs_bln.py`, `tests/test_aprs_achat_bulletin_r65.py` (12.1, 12.2), `tests/test_gui_aprs_bln_tx_page.py` (page 7.4), `tests/test_wizard_r71_aprs_bln_check.py` (setup check) |
 
 Placeholders: calls `MD1XYZ` (station), `MD2ABC`, `MD3DEF` (users); ports from 10093 where a network port is meant.
 
@@ -314,6 +314,8 @@ Reading (`ABLN`) needs none of this, but `ABLN MY` needs 3.
   of 6.3 and 6.4 again. `proven` is the result of `call_unproven()` at the CLI, the only fact the core cannot see.
 
 ### 7.4 GUI
+
+Built (R66, 629e63299, `gui/aprs/guiAPRS_Settings/guiAPRS_Settings_BlnTx.py`) as described below.
 
 - A page "Bulletins (senden)" in the APRS settings (DEV-Config and DEV-GUI decide the place; no scroll bar, no
   sub-tab without asking): sysop lines with a 67-character counter, ports, interval, time left; below, the user

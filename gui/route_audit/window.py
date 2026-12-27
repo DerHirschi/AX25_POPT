@@ -24,7 +24,7 @@ import core.statistics.csv_export as csv_export
 import core.statistics.route_findings as rf
 from core.statistics.route_const import ROUTE_COLUMNS
 from core.statistics.types import Kpi, Table
-from gui.guiMain.ui_access import core_call_result, core_call_then
+from gui.guiMain.ui_access import core_call_result, core_call_then_try
 from gui.bbs_gui.bbs_settings.settings_draft import can_take, open_bbs_settings_draft
 from gui.gui_classes.guiCL_tooltip import CellTip, Tooltip
 from gui.guiToplevelBase import PoPTToplevel
@@ -32,7 +32,7 @@ from gui.plots.statistic.panels import KpiTiles
 from gui.plots.statistic.window import get_facade_hub
 from gui.route_audit.model import (NEIGHBOUR_EXPORT, OVERVIEW, PERIODS, ROUTES_TAB, STAB_VIEW, SUGGESTIONS,
                                    RouteAuditModel, export_neighbour_rows, export_rows, hops_states, neighbour_view,
-                                   path_text, route_hops, stab_cell, stab_tip)
+                                   path_text, port_filter, route_hops, stab_cell, stab_tip)
 from gui.routing.common import SortableTree, palette
 from gui.netmap.open import NET_AREAS, frame_class
 
@@ -110,6 +110,7 @@ class RouteAuditWindow(PoPTToplevel):
             return
         self.model.subscribe(self._model_changed)
         self._fill_nav()
+        self._show_tab()                    # the overview (start area): its hint, not the empty route table
         self._reload()
         self._schedule_refresh()
         self._poll()
@@ -132,6 +133,12 @@ class RouteAuditWindow(PoPTToplevel):
         ttk.Label(bar, text=s('ra_port')).pack(side=tk.LEFT, padx=(12, 2))
         self._port_var = tk.StringVar(bar)
         ttk.Entry(bar, textvariable=self._port_var, width=8).pack(side=tk.LEFT)
+        # R71 user find: a value that is no port sets no filter and is marked (symbol + tooltip, never colour only)
+        self._port_warn = ttk.Label(bar, text='', width=2)
+        self._port_warn.pack(side=tk.LEFT)
+        self._port_why = ''
+        Tooltip(self._port_warn, lambda: self._port_why)
+        self._ports = None                                  # {port id: name}, read once (_known_ports)
         ttk.Label(bar, text=s('stat_audit_search')).pack(side=tk.LEFT, padx=(8, 2))
         self._search_var = tk.StringVar(bar)
         self._search_entry = ttk.Entry(bar, textvariable=self._search_var, width=14)
@@ -174,7 +181,8 @@ class RouteAuditWindow(PoPTToplevel):
                 ('quality', s('ra_c_quality') + ' %', 70, tk.E), ('hops', s('ra_c_hops'), 50, tk.E)]
         self._table = SortableTree(self._routes_box, cols, height=12, translate=False)
         self._table.pack(fill=tk.BOTH, expand=True, pady=(4, 0))
-        self._table.row_menu([('copy_rows', 'rm_copy_rows')])
+        self._table.row_menu([('action', 'rm_show_lagebild', self._show_in_lagebild, self._lagebild_ok),
+                              ('copy_rows', 'rm_copy_rows')])
         self._table.tree.bind('<<TreeviewSelect>>', self._route_selected, add='+')
         self._chain = ttk.Frame(self._routes_box)
         self._chain.pack(fill=tk.X, pady=4)
@@ -182,6 +190,15 @@ class RouteAuditWindow(PoPTToplevel):
                                                        ('text', s('stat_win_ev_text'), 400)],
                                     height=6, translate=False)
         self._detail.pack(fill=tk.BOTH, expand=False)
+        # R71 user find: the overview has only tiles (kpis of every area, no routes): a hint instead of the empty
+        # route table and event list
+        self._overview_box = ttk.Frame(body)
+        # wraplength from the start: an unwrapped line would ask the window for its whole width (fit test)
+        self._overview_hint = ttk.Label(self._overview_box, text=s('ra_overview_hint'), anchor=tk.W, justify=tk.LEFT,
+                                        wraplength=500)
+        self._overview_hint.pack(fill=tk.X, pady=(8, 0))
+        self._overview_box.bind('<Configure>', lambda e: self._overview_hint.configure(
+            wraplength=max(200, e.width - 8)), add='+')
         self._other_box = ttk.Frame(body)               # packed instead of _routes_box on another sub tab
         self._note = ttk.Label(self._other_box, text='', anchor=tk.W, justify=tk.LEFT)
         self._note.pack(fill=tk.X, pady=(4, 0))
@@ -261,9 +278,29 @@ class RouteAuditWindow(PoPTToplevel):
         if self.model is not None:
             self._call(self.model.set_period, name)
 
+    def _known_ports(self) -> dict:
+        """ {port id: name} of the configuration (the CfgMirror, also with a remote core); {} if unreadable """
+        if self._ports is None:
+            try:
+                from gui.guiMain.ui_access import mirror_of
+                cfgs = mirror_of(self._root_win).get_port_CFGs() or {}
+                self._ports = {int(pid): str((cfg or {}).get('parm_PortName', '') or '')
+                               for pid, cfg in cfgs.items() if str(pid).lstrip('-').isdigit()}
+            except Exception as ex:     # noqa: BLE001 - no port list: only a number is taken
+                logger.warning(f'Route audit: port list not readable: {ex!r}')
+                self._ports = {}
+        return self._ports
+
     def _filter_changed(self):
+        text = self._port_var.get().strip()
+        port, ok = port_filter(text, self._known_ports() if text else None)
+        self._port_why = '' if ok else self._getTabStr('ra_port_bad').format(text)
+        try:
+            self._port_warn.configure(text='' if ok else '▲')
+        except tk.TclError:
+            return                                      # the window is going
         if self.model is not None:
-            self.model.set_filter(self._port_var.get().strip(), self._search_var.get().strip())
+            self.model.set_filter(port, self._search_var.get().strip())
 
     def show_area(self, area: str, search: str = '') -> bool:
         """ R66 (for DEV-BBS 'show in the route audit', PRIO 87 R4): opens an area of the audit, the search text
@@ -323,10 +360,39 @@ class RouteAuditWindow(PoPTToplevel):
         frame = self._net_frames.get(area)
         if frame is None:
             frame = self._net_frames[area] = frame_class(area)(self._net_box, self._root_win)
+            if hasattr(frame, 'set_findings'):       # FWD frame (R71 C4): the BBS findings, a jump to them
+                frame.on_findings = lambda: self.show_area(SUGGESTIONS)
+                frame.set_findings(*self._bbs_findings())
         self._audit_box.pack_forget()
         self._net_box.pack(fill=tk.BOTH, expand=True)
         frame.pack(fill=tk.BOTH, expand=True)
         frame.start()
+
+    def _bbs_findings(self) -> tuple:
+        """ R71 C4 (DEV-BBS BBS>GUI-2-28): the open suggestions of kind 'bbs' - (n, {box: n} by params['box']);
+            hidden ones do not count """
+        n, by_box = 0, {}
+        for sug in (self._sug or {}).get('open') or ():
+            if getattr(sug, 'kind', '') != 'bbs':
+                continue
+            n += 1
+            box = str((getattr(sug, 'params', None) or {}).get('box') or '').upper()
+            if box:
+                by_box[box] = by_box.get(box, 0) + 1
+        return n, by_box
+
+    def _show_in_lagebild(self, iid):
+        """ PRIO 101 R71 B1: the target of a route in the Lagebild frame of this window (its surroundings) """
+        from gui.gui_classes.row_menu_model import call_from_shown
+        from gui.netmap.open import NET_LAGEBILD
+        call = call_from_shown(self._table.tree.set(iid, 'target')).upper()
+        if call:
+            self.show_area(NET_LAGEBILD, search=call)
+
+    @staticmethod
+    def _lagebild_ok(_values) -> bool:
+        from gui.netmap.open import lagebild_available
+        return lagebild_available()
 
     def _route_selected(self, _event=None):
         sel = self._table.tree.selection()
@@ -370,9 +436,16 @@ class RouteAuditWindow(PoPTToplevel):
         if self.model is not None and self.model.area == SUGGESTIONS:
             self._routes_box.pack_forget()
             self._other_box.pack_forget()
+            self._overview_box.pack_forget()
             self._sug_box.pack(fill=tk.BOTH, expand=True)
             return
         self._sug_box.pack_forget()
+        if self.model is not None and self.model.area == OVERVIEW:
+            self._routes_box.pack_forget()
+            self._other_box.pack_forget()
+            self._overview_box.pack(fill=tk.BOTH, expand=True)
+            return
+        self._overview_box.pack_forget()
         on_routes = self.model is None or self.model.tab == ROUTES_TAB
         if on_routes:
             self._other_box.pack_forget()
@@ -475,6 +548,8 @@ class RouteAuditWindow(PoPTToplevel):
             text = s('stat_win_loading')
         elif self.model is not None and self.model.area == SUGGESTIONS:
             text = f"{s('ra_k_suggestions')}: {len((self._sug or {}).get('open') or [])}"
+        elif self.model is not None and self.model.area == OVERVIEW:
+            text = ''                                   # no routes here (the hint says where they are)
         else:
             text = (s('ra_status_cut').format(ROWS_SHOWN, len(self._rows)) if len(self._rows) > ROWS_SHOWN
                     else s('ra_status').format(len(self._rows)))
@@ -520,14 +595,18 @@ class RouteAuditWindow(PoPTToplevel):
                 self._sug = result if isinstance(result, dict) else None
             self._show_tiles()
             self._show_suggestions()
+            for frame in self._net_frames.values():
+                if hasattr(frame, 'set_findings'):
+                    frame.set_findings(*self._bbs_findings())
 
     def _show_tiles(self):
         tiles = [pair for pairs in self._kpis.values() for pair in pairs]
         m = self.model
-        known = any(h is not None for h, _a in route_hops(self._rows))
+        counted = m is not None and m.counted_hops()        # BBS: a plain count, no 'hops unknown' tile
+        known = not counted and any(h is not None for h, _a in route_hops(self._rows))
         if m is not None and m.area != OVERVIEW and (m.has_findings() or known):
             nbr = getattr(self._tables.get(rf.NEIGHBOUR_TABLE), 'rows', None) or []
-            counts = rf.summary(nbr, hops_states(self._rows), m.hours())
+            counts = rf.summary(nbr, hops_states(self._rows, counted), m.hours())
             for key, title in LOCAL_KPIS:
                 if key != 'hops_unknown' and not m.has_findings():
                     continue
@@ -688,8 +767,9 @@ class RouteAuditWindow(PoPTToplevel):
                 self.model.select_suggestion('')
                 self.model.suggestions_changed()
         name, args = ('routeaudit.unhide', {}) if hidden else ('routeaudit.hide', {'days': HIDE_DAYS})
-        if not core_call_then(self, name, done, id=sug.id, **args):
-            done(False, 'no connection to the core')
+        job, why = core_call_then_try(self, name, done, id=sug.id, **args)
+        if not job:
+            done(False, why or 'no connection to the core')
 
     def _nbr_tip(self, iid: str, column: str) -> str:
         try:
@@ -755,6 +835,7 @@ class RouteAuditWindow(PoPTToplevel):
         # rows come newest first: the Tk table gets at most ROWS_SHOWN (60 000 stations were 237 000 routes - the
         # window hung minutes inserting them); export and the hop states still see every route
         shown = list(zip(self._rows, route_hops(self._rows)))[:ROWS_SHOWN]
+        counted = self.model is not None and self.model.counted_hops()      # BBS: the plain count of boxes
         for idx, (row, (hops, assumed)) in enumerate(shown):
             quality = row[COL['quality']]
             tag = ()
@@ -765,7 +846,7 @@ class RouteAuditWindow(PoPTToplevel):
                                '–' if row[COL['connects']] is None else row[COL['connects']],
                                '–' if row[COL['ok']] is None else row[COL['ok']],
                                '–' if quality is None else f'{quality:.0f}',
-                               rf.hops_text(hops, assumed=assumed)], tag))
+                               rf.hops_text(hops, assumed=assumed, counted=counted)], tag))
         self._table.set_rows(rows)
 
     def _clear_detail(self):
@@ -785,7 +866,7 @@ class RouteAuditWindow(PoPTToplevel):
                 ttk.Label(self._chain, text=' ─ ').pack(side=tk.LEFT)
             text = s('ra_me') if hop == '*' else hop
             ttk.Label(self._chain, text=text, relief=tk.RIDGE, padding=(6, 2)).pack(side=tk.LEFT)
-        state = next((st for row, st in zip(self._rows, hops_states(self._rows))
+        state = next((st for row, st in zip(self._rows, hops_states(self._rows, self.model.counted_hops()))
                       if row[COL['id']] == self.model.route_id), '')
         if state:
             ttk.Label(self._chain, text=s(f'ra_lb_hops_{state}'), anchor=tk.W).pack(side=tk.LEFT, padx=(12, 0))
@@ -820,7 +901,8 @@ class RouteAuditWindow(PoPTToplevel):
         elif self.model is not None and (self.model.tab != ROUTES_TAB or self.model.area == SUGGESTIONS):
             return                          # other provider tables, suggestions: no export (calls not masked)
         else:
-            data = Table('routes', export_rows(self._rows, self._calls_var.get(), s('ra_direct')))
+            data = Table('routes', export_rows(self._rows, self._calls_var.get(), s('ra_direct'),
+                                               counted=self.model is not None and self.model.counted_hops()))
             for row in data.rows:
                 row[3], row[4] = stamp(row[3]), stamp(row[4])
             name, heads = 'popt_routes.csv', EXPORT_HEADS

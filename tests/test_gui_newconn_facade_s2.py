@@ -10,7 +10,7 @@ from unittest import mock
 
 from gui import guiNewConnWin as nc
 from gui.guiMain import guiMain_ToplevelManager as tlm
-from tests.fake_ui_client import FakeUiClient
+from tests.fake_ui_client import FakeUiClient, patch_client_of
 
 PORTS = {
     0: {'port_id': 0, 'name': 'KISS0', 'type': 'KISSSER', 'running': True},
@@ -58,6 +58,7 @@ class TestDialog(unittest.TestCase):
                                     sysMsg_to_qso=lambda text, ch: self.qso.append((text, ch)),
                                     sysMsg_to_monitor=lambda text: self.qso.append((text, None)),
                                     ch_status_update=lambda: self.status.append(1))
+        patch_client_of(self)                           # S3.4b: the dialog goes over ui_access
         self.tm = tlm.ToplevelManager(self.root)
         self.root.toplevel_manager = self.tm
         p = mock.patch.object(nc.POPT_CFG, 'get_stationCalls_fm_port',

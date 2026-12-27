@@ -17,7 +17,7 @@ from unittest import mock
 from tests.test_ax25_ports_lazy_r59 import ROOT, run
 from tests import test_import_allowed_pure as P
 
-NEW_CONST = ('prp.prp_ui.ui_const', 'prp.prp_admin.prp_admin_modules.run_cmd_const')
+NEW_CONST = ('prp.prp_ui.ui_const', 'prp.prp_admin.prp_admin_modules.run_cmd_const', 'prp.prp_shell_const')
 POPT_TOP = ('ax25', 'ax25aprs', 'cfg', 'core', 'UserDB', 'fnc', 'cli', 'prp', 'bbs', 'gui', 'classes', 'schedule')
 OLD_INIT = 'from fnc.ax25_fnc import reverse_uid\nfrom prp.prp_remote import PRPremote\n'   # the __init__ of before
 

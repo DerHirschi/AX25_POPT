@@ -205,6 +205,46 @@ fallback applies (section 5).
   `tests/test_tx_confirm_direwolf.py` (`test_text_from_the_air_is_no_log_line`, fails without `-q d`).
 - The line patterns take ASCII digits only and channels 0–99.
 
+## 5c. Channel busy from the DCD lines (P99 part B without GPIO)
+- Source: the same `DCD n = 0/1` lines that the matcher already reads (`-d o`). `TxConfirm.channel_busy(now)`
+  (DEV-Direwolf, built) gives the seconds since another station's carrier came up on the port's channel, or
+  `None`: free, tracker off, or busy longer than `MAX_HOLD_S` (120 s). A stuck DCD is not trusted.
+  Repeated `DCD n = 1` lines keep the start; `DCD n = 0`, a port restart and switching off clear it.
+- Port (DEV-TNC, built: `dea399bc1` on `feature/tnc-p99-busy`): `port.channel_busy_s()` like `is_frame_pending()`.
+  It is a pull from the link, stored state only, no I/O. It answers `None` (fail closed: no hold) without a
+  tracker, on error or when the method is missing. Tests: `tests/test_tx_confirm_port.py` class `TestChannelBusy`.
+- **Rule 7 (DEV-AX25, decided KOORDINATION 2026-12-27, `ax25Connection._t1_hold_dcd`):** when T1 expires and
+  rule 6 does not hold (the T1 anchor is already on the air, or the port does not know), the link asks
+  `port.channel_busy_s()`. With a value ≥ `DCD_BUSY_MIN_S` (0.5 s) the channel is taken by another station, so
+  the other side cannot answer yet. T1 is then set again `TX_HOLD_STEP_S` (1 s) later, as in rule 6: no poll, no
+  N2 count, no state change, no change to frames or counters (TNN sees the same frames, only later).
+  - Port switch `parm_T1_hold_dcd`, factory **off**. Without it, without the method, with `None`, a value that is
+    no number, an error or a value under 0.5 s: today's behaviour.
+  - Fixed limits of their own, independent of `parm_T1_hold_total` (also with 0): at most `DCD_HOLD_MAX_S`
+    (30 s) per T1 start and `DCD_HOLD_TOTAL_S` (120 s) per connection since the other station was last heard
+    (any frame of it for this link starts a new budget). After that T1 runs out as today, with one INFO line.
+    A stuck carrier or a lost `DCD n = 0` line can never freeze the link; `TxConfirm` also gives `None` after
+    `MAX_HOLD_S`.
+  - RTT samples of the frames open at the first hold of a T1 start are dropped (their wait holds busy time);
+    Karn is unchanged (they were not repeated).
+  - Without `parm_tx_confirm = 'ptt'` there are no DCD lines, and today's behaviour applies.
+  - Tests: `tests/test_ax25_t1_hold_dcd_p99.py` (real state machine, virtual clock).
+- **Lines from the air:** a `DCD` text in the rest of a receive line is no line of its own (`-q d`, §5b). The
+  pattern takes the whole line. Test: `tests/test_tx_confirm_busy.py`.
+- **Second source: GPIO (P99 B step 2).** The port setting `parm_dcd_source` chooses the answer of
+  `channel_busy_s()`:
+  - `dw_lines` (factory, as above) or `off` (never busy).
+  - `gpio`: the radio's DCD or squelch line on a GPIO input, `poptGPIO.edge_service.edge_busy_s(port)`.
+  - Input only, edges with the kernel's time stamp (`poptGPIO/gpio_edges.py`), polarity, debounce 20 ms and
+    hold 100 ms per port.
+  - Not trusted after 120 s.
+  - A bus pin, a pin of the PoPT GPIO tool, the PTT or DCD GPIO of a managed Dire Wolf, the pin of another port
+    or a pin the kernel refuses is not taken.
+  - Rule 7 is unchanged.
+  - Guide: `doc/direwolf_dcd_gpio.md`. Tests: `tests/test_gpio_edges_p99.py`, `tests/test_gpio_edge_service_p99.py`.
+  - The port switch over the source is DEV-TNC's (`ax25/ax25_ports/tx_confirm_port.py`), with the factory values
+    and the settings entries.
+
 ## 6. Settings
 - `parm_tx_confirm` per port: `'off'` | `'ptt'` | `'queue_calc'` (stage 2).
   - Up to R41 the factory value was `'off'`.

@@ -1,0 +1,27 @@
+# PoPT help (pacsat, nl) - lines <= 79 chars, see data/help/README.txt
+@short PACSAT-bestanden ontvangen en uitzenden
+PACSAT verspreidt bestanden in UI-frames naar iedereen die luistert (PID 0xBB
+naar QST-1, bv. van TNN met een PACSAT-server). Wie stukken mist, vraagt de
+gaten bij de zender op. PoPT kan ontvangen, gaten opvragen en zelf bestanden
+uitzenden. Alles staat standaard uit.
+Ontvangen bestanden komen in een quarantaine (data/ft_pacsat/in/<roepnaam>/).
+PoPT opent, start of pakt ze nooit uit. Half ontvangen bestanden overleven een
+herstart.
+Bekijken: menu "Bestanden & gereedschap" > "Bestandsoverdracht-manager",
+tabblad "PACSAT". Links de bestanden in bewerking ("Gaten nu opvragen",
+"Vergeten") en de voltooide ("Map openen", "Verwijderen"), rechts de gehoorde
+servers en de eigen server met de zendtijd per poort, onder "Tellers" en
+"Grenzen". Dubbelklikken op een PACSAT-regel in de monitor opent het tabblad.
+@sysop
+Inschakelen: in de bestandsoverdracht-manager "Instellingen" >
+"Bestandsoverdracht" > "Bestandsruimte", elke schakelaar met zijn poorten:
+ontvangst, gaten opvragen, uitzenden.
+Eigen server: bestanden met "Bestand toevoegen ..." naar de uitgaande map
+(data/ft_pacsat/out/) kopiëren. Alleen amateurradio-inhoud, niets versleuteld:
+alles gaat openbaar de lucht in. Een poort zonder baudrate zendt nooit.
+Verbindingen gaan voor, PoPT zendt alleen op een vrij kanaal.
+"Grenzen" in het tabblad: zendvenster (bv. 22-06, leeg = altijd), digi-pad
+(hoogstens twee, leeg = geen), zendtijd hoogstens (% per 10 minuten), grootste
+bestand, bestanden in omloop; stilte voor zenden, verzoeken per uur (per
+poort), tussenpoos per bestand, verzoekdoel (SERVER=DOEL). Verdere grenzen
+staan alleen in het configuratiebestand.

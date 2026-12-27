@@ -1,22 +1,40 @@
 # PoPT CLI-Hilfe (mailsrv, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt
-@short POP3- und NNTP-Server der Box anzeigen und schalten (Sysop)
+@short POP3-, NNTP- und SMTP-Server der Box anzeigen und schalten (Sysop)
 @syntax MAILSRV
-@syntax MAILSRV POP3|NNTP ON|OFF
-@syntax MAILSRV POP3|NNTP PORT <n>
-@syntax MAILSRV POP3|NNTP BIND <Adresse>
+@syntax MAILSRV POP3|NNTP|SMTP ON|OFF
+@syntax MAILSRV POP3|NNTP|SMTP PORT <n>
+@syntax MAILSRV POP3|NNTP|SMTP BIND <Adresse>
 @see MAILACC, MAILPW
 Mit POP3 holt ein Mailprogramm (Thunderbird, fetchmail) die persoenlichen
 Mails (PN) eines Rufzeichens ab. Mit NNTP liest ein Newsreader die
-Bulletins, jede Rubrik ist eine Gruppe (z. B. bbs.amsat); nur lesen.
-MAILSRV ohne Argument zeigt fuer beide, ob der Server laeuft, auf welcher
-Adresse und mit wie vielen Sitzungen.
-Standard ist aus und nur 127.0.0.1. Eine andere Adresse oeffnet den Server
-fuer das Netz; Passwoerter gehen dann nur mit TLS (STLS bzw. STARTTLS)
-verschluesselt. Beide Server brauchen verschiedene Ports.
-TLS-Dateien, Grenzen und ausgeblendete Rubriken stellt der Sysop in den
-BBS-Einstellungen, Reiter "Mail-Server", ein. Laufende Sitzungen bleiben
-bei einer Aenderung bis zu ihrem Ende; AUS beendet sie.
+Bulletins, jede Rubrik ist eine Gruppe (z. B. bbs.amsat). Mit SMTP
+verschickt ein Mailprogramm PN und Bulletins ueber die Box.
+MAILSRV ohne Argument zeigt fuer alle drei, ob der Server laeuft, auf
+welcher Adresse und mit wie vielen Sitzungen.
+Standard ist aus, nur 127.0.0.1 und Port 0: vor ON braucht jeder Server
+einen eigenen Port. Eine andere Adresse oeffnet den Server fuer das Netz;
+Passwoerter gehen dann nur mit TLS (STLS bzw. STARTTLS) verschluesselt.
+ON/OFF, PORT und BIND gehen nur am Geraet oder in der GUI, nicht per Telnet.
+SMTP nimmt nur Packet-Adressen an, nie Internet-Adressen:
+  MD2ABC@MD2BBS        PN an MD2ABC
+  AMSAT@WW             Bulletin in die Rubrik AMSAT, Verteiler WW
+Grenzen je Rufzeichen und Tag: 100 PN und 500 Bulletins (0 = ohne Grenze),
+hoechstens 5 Empfaenger je Mail. Dateianhaenge gehen als 7PLUS, wenn der
+Sysop Anhaenge erlaubt (siehe HELP ATTACHMENTS).
+NNTP ist ab Werk nur zum Lesen. Mit dem Schalter "Posten erlauben" schreibt
+ein Newsreader auch Bulletins (POST): nur nach Login, nur mit TLS oder vom
+selben Rechner, nur Text. Es zaehlt dieselbe Bulletin-Grenze wie bei SMTP.
+TLS-Dateien, Grenzen, POST und ausgeblendete Rubriken stellt der Sysop in
+den BBS-Einstellungen, Reiter "Mail-Server", ein. Laufende Sitzungen
+bleiben bei einer Aenderung bis zu ihrem Ende; AUS beendet sie.
+Ueber Funk (NET/ROM-IP, Linux mit popt0): Ist der Server an und in den
+Routing-Einstellungen fuer NET/ROM-IP eingeschaltet, hoert er zusaetzlich
+auf der Host-Adresse von popt0. Dort gibt es KEIN TLS: Passwoerter gehen im
+Klartext ueber Funk. Nur Absender aus den erlaubten Netzen, hoechstens 2
+Sitzungen, 1 je Absender. Kein Login mit Sysop-Rechten: nicht mit den
+Rufzeichen der Station/Box/des Sysops, nicht mit Admin-Rolle oder
+Sysop-Rechten; NNTP-POST bleibt dort zu. Eigenes Mail-Passwort nehmen!
 Nur mit SYS-Login.
 Beispiel:
-  MAILSRV NNTP PORT 10095
-  MAILSRV NNTP ON
+  MAILSRV SMTP PORT 10095
+  MAILSRV SMTP ON

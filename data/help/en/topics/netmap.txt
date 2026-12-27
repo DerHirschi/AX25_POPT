@@ -1,0 +1,19 @@
+# PoPT CLI help (netmap, en) - lines <= 79 chars, see data/help/README.txt
+@short Network picture: stations, ways and BBS forward in the program
+@see NODES, ROUTES, MH
+The network picture shows in the program which stations, digis, nodes and
+mailboxes the station knows and how they are linked. It only reads what is
+there already (MH, nodes, routes, captures) and sends nothing itself.
+Where: Network › Network picture (route audit, areas Network picture,
+NET/ROM network and FWD routes), MH window, tab Network picture, and "show
+in the network picture" in the right-click menu of many lists.
+Picture: period 24 h, 7 d or 30 d, port, surroundings of a call with depth
+1 to 3. The mouse wheel zooms (up to 8x), dragging moves, tooltips name
+layer, certainty and source. Strong = seen here, light = reported, grey
+with ? = only assumed. "Legend" shows every sign.
+Way search: enter the target, Search. "Connect..." fills the connect dialog
+with target, digis and port; nothing is sent before you confirm there.
+Without a way the nearest node reached is marked.
+NET/ROM network: chain from node to node, "Connect the first link...".
+FWD routes: boxes, edges (colour by run time), partners (red cross =
+down, lock = held), a double click opens the forwarding window.

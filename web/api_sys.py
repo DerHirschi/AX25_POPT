@@ -57,12 +57,25 @@ class SysApi:
         from web.sys_actions import install_actions
         self.actions = install_actions(self)
 
+    @staticmethod
+    def _short_password(account, password) -> bool:
+        """ KOORDINATION (SECURITY>KOORDINATION-433, KOORDINATION>WEB-28): an admin logged in with a password
+        shorter than the 12 a new one needs (set before the rule). It stays valid; DEV-Rechte's notice asks to
+        change it (once per call and day), the page shows a line. Never the password; never stops the login """
+        try:
+            from UserDB import rights_manager as rm
+            rm.note_short_admin_password(account.call, account.role, password)
+            return account.role == 'admin' and len(str(password or '')) < rm.GUI_ADMIN_PW_MIN_LEN
+        except Exception:       # noqa: BLE001 - only a hint (the helper logs its own failure)
+            return False
+
     def login(self, req):
         if is_remote_locked():          # remote lock (KOORDINATION>SECURITY-43 5): no sysop login, nothing checked
             remote_lock_refused('SYS-Web login', req.ip)
             return error_response(403)
         data = req.json() or {}
-        result, account = self.auth.login(_field(data, 'call'), _field(data, 'password'), req.ip)
+        password = _field(data, 'password')
+        result, account = self.auth.login(_field(data, 'call'), password, req.ip)
         if result == RESULT_BUSY:
             return error_response(503)
         if result != RESULT_OK:
@@ -73,7 +86,9 @@ class SysApi:
         sess.data['gui_role'] = account.role
         sess.data['rlock_gen'] = lock_generation()
         sess.data['auth_at'] = time.monotonic()        # the sudo window of stage B starts with the login (§10 4)
-        return json_response({'user': account.call, 'role': account.role, 'csrf': sess.csrf},
+        short = self._short_password(account, password)
+        password = None
+        return json_response({'user': account.call, 'role': account.role, 'csrf': sess.csrf, 'pw_short': short},
                              headers=[self.listener.cookie_header(token)])
 
     def logout(self, req):

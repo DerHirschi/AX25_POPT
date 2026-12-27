@@ -111,7 +111,26 @@ def show_kernel_status(engine) -> str:
                  + (f"{kcfg['ip']}/{kcfg['bits']}" if kcfg['ip'] else 'not defined'))
     lines.append(f"Bytes sent via Kernel    : {kernel['bytes_tx'] if kernel else 0}")
     lines.append(f"Bytes rcvd via Kernel    : {kernel['bytes_rx'] if kernel else 0}")
+    lines += _server_lines(ip.cfg)
     return '\r'.join(lines) + '\r'
+
+
+def _server_lines(cfg) -> list:
+    """ PRIO 105: the servers switched on for the NET/ROM IP and their second listener """
+    servers = sorted(name for name, entry in (cfg.get('servers') or {}).items() if entry.get('on'))
+    if not servers:
+        return []
+    from core.routing.ip import ip_servers
+    listening = {li['name']: li for li in ip_servers.state().get('listeners', [])}
+    out = ['Servers on the NET/ROM IP (host side only):']
+    for name in servers:
+        li = listening.get(name)
+        port = cfg['servers'][name]['port']
+        if li is None:
+            out.append(f'  {name:<10} port {port:<5} not started (server off or restart needed)')
+        else:
+            out.append(f"  {name:<10} port {port:<5} {li['state']}" + (f" ({li['reason']})" if li['reason'] else ''))
+    return out
 
 
 def show_ip_stat(engine) -> str:

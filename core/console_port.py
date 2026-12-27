@@ -76,6 +76,9 @@ CONN_HELP = 'tcp:PORT, pty:[LINK] or serial:DEVICE[:BAUD[:FORMAT[:rtscts]]]'
 TELNET_BIND = '127.0.0.1'       # console default (DEV-Telnet: fail closed); the GUI form default is 0.0.0.0
 TELNET_NAME = 'Telnet'
 TELNET_BAUD = 115200            # like the port wizard
+KERNEL = 'AX25KERNEL'
+KERNEL_HELP = 'AX25KERNEL,INTERFACE[,NAME]'
+_IFNAME = re.compile(r'^[A-Za-z0-9._-]{1,15}$')    # Linux interface name (IFNAMSIZ 16 with the NUL)
 MESH_TYPES = ('MESHTASTIC', 'MESHCORE')
 SERIAL_TNC_TYPES = ('KISSSER', '6PACK')       # one port per serial device, whatever the protocol (U7-1)
 AXIP_BAUD = 115200      # like the GUI: AXIP timers are calculated with 115200
@@ -120,16 +123,58 @@ def free_port_id(port_cfgs: dict):
     return None
 
 
+def parse_kernel(parts) -> tuple:
+    """ ['AX25KERNEL', INTERFACE, NAME] (also the old form with a 0 as second value, like the GUI stores it)
+        -> (typ, interface, 0, name). Raises PortSpecError """
+    parts = list(parts)
+    if len(parts) > 2 and parts[2].isdigit():
+        if int(parts[2]) != 0:
+            raise PortSpecError(f'expected {KERNEL_HELP}')
+        parts.pop(2)
+    if len(parts) < 2 or len(parts) > 3 or not parts[1]:
+        raise PortSpecError(f'expected {KERNEL_HELP}')
+    if not _IFNAME.match(parts[1]):
+        raise PortSpecError(f"interface '{parts[1]}' is no interface name (e.g. ax0)")
+    name = parts[2] if len(parts) > 2 and parts[2] else parts[1]
+    return KERNEL, parts[1], 0, name
+
+
+def kernel_notes(interface: str, station_calls) -> list:
+    """ console notes for a new AX.25 kernel port: platform, interface call (must differ from every PoPT station
+        call, else the kernel answers frames to it as well), the right CAP_NET_RAW """
+    import sys
+    from ax25.ax25_ports.ax25Port_AX25Kernel import call_clash, raw_right_hint, read_interface_call
+    if not sys.platform.startswith('linux'):
+        return ['note: the AX.25 kernel port works on Linux only; this port will not start here']
+    notes = []
+    if_call = read_interface_call(interface)
+    if not if_call:
+        notes.append(f"note: interface {interface} is not there now (kissattach/axports first); PoPT checks its "
+                     f"call when the port starts")
+    else:
+        clash = call_clash(if_call, station_calls)
+        if clash:
+            notes.append(f"warning: interface {interface} has the call {if_call}, the call of the PoPT station "
+                         f"{clash} (compared without SSID): the kernel answers frames to it as well. Give the "
+                         f"interface another call in axports/kissattach.")
+        else:
+            notes.append(f"note: interface {interface} has the call {if_call}")
+    notes.append(f'note: {raw_right_hint()}')
+    return notes
+
+
 def parse_spec(spec: str):
     """ 'AXIP,0.0.0.0,10093[,name]' -> (typ, param1, param2:int, name). Raises PortSpecError """
     parts = [p.strip() for p in str(spec or '').split(',')]
     if parts[0].upper() == TELNET:
         return parse_telnet(parts)[:4]
+    if parts[0].upper() == KERNEL:
+        return parse_kernel(parts)
     if len(parts) < 3:
         raise PortSpecError('expected TYPE,PARAM1,PARAM2[,NAME]')
     typ = parts[0].upper()
     if typ not in PORT_TYPES:
-        raise PortSpecError(f"unknown port type '{parts[0]}' (known: {', '.join(PORT_TYPES)})")
+        raise PortSpecError(f"unknown port type '{parts[0]}' (known: {', '.join(PORT_TYPES)}, {KERNEL})")
     param1 = parts[1]
     if not param1:
         raise PortSpecError(f'{PORT_TYPES[typ][0]} is empty')
@@ -458,9 +503,12 @@ def ask_spec(input_fnc=input, out=print, cfg=None) -> str:
             return default
         return (ret or '').strip() or default
 
-    typ = _ask(f"Port type ({'/'.join(PORT_TYPES)}/TNC2EMU)", 'AXIP').upper()
+    typ = _ask(f"Port type ({'/'.join(PORT_TYPES)}/{KERNEL}/TNC2EMU)", 'AXIP').upper()
     if typ in TNC2EMU_WORDS and cfg is not None:
         return ask_tnc2emu(_ask, cfg, out=out)
+    if typ == KERNEL:
+        interface = _ask('Interface (kissattach/axports)', 'ax0')
+        return ','.join((KERNEL, interface, _ask('Port name', interface)))
     if typ not in PORT_TYPES:
         out(f"Unknown port type '{typ}'")
         return ''
@@ -544,7 +592,12 @@ def add_port(cfg, spec: str, out=print) -> int:
     if typ in MESH_TYPES:
         mesh_port = new_cfg['parm_PortParm'][1]
         detail[typ] = dict(transport='tcp', tcp_port=mesh_port) if mesh_port else dict(transport='serial')
+    if typ == KERNEL:
+        detail[KERNEL] = dict(transport='kernel')
     _audit(port_id, typ, out, call=stations[0] if typ == TELNET else '', **detail.get(typ, {}))
+    if typ == KERNEL:
+        for note in kernel_notes(param1, stations):
+            out(note)
     if typ == TELNET:
         if not _is_loopback(param1):
             out("note: Telnet is not encrypted (passwords in plain text) and this port is reachable from the "

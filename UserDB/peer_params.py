@@ -8,7 +8,8 @@ writer, the courtesy (AX25_RNR_HOEFLICHKEIT.md 3.4a) and the display read the sa
 
 Record (a plain dict, JSON-safe):
     ver 1, call (with SSID), port (port id), first_seen, last_seen (wall time, Unix s), links (count)
-    samples: {param: [[value, weight, ts, link], ...]}   param in PARAMS, ring of RING_LEN (newest last)
+    samples: {param: [[value, weight, ts, link], ...]}   param in SAMPLE_KINDS (PARAMS + RX_PARAMS: reception
+        level and FEC kind, P99 DW_EMPFANGSGUETE 5, from part records rx_part()), ring of RING_LEN (newest last)
         weight 1.0, or 0.5 for a sample with queue time in it (no TX confirmation, spec 4)
         link   number of the link inside this record that gave the sample (0 .. links-1)
     maxframe_min, paclen_min (highest seen, lower bounds), modulo (8/128/None), dama (True/False/None),
@@ -31,7 +32,7 @@ The record semantics: UserDB/peer_params_model.py (pure). No Tk, no I/O at impor
 from cfg.logger_config import logger
 from UserDB.peer_params_model import (  # noqa: F401  (the record semantics, pure; names kept here)
     RECORD_VER, RING_LEN, SW_MAX, PARAMS, RANGES, PACLEN_RANGE, MAXFRAME_RANGE, AGE_DOWNGRADE_S,
-    ADAPTIVE_MIN_SAMPLES, ADAPTIVE_RATIO, LEVEL_UNKNOWN, LEVEL_WEAK, LEVEL_USABLE, LEVEL_SURE, LEVELS,
+    ADAPTIVE_MIN_SAMPLES, ADAPTIVE_RATIO, RX_PARAMS, SAMPLE_KINDS, rx_part, rx_stats, LEVEL_UNKNOWN, LEVEL_WEAK, LEVEL_USABLE, LEVEL_SURE, LEVELS,
     empty_record, in_range, normalize, merge_records, next_part, param_stats, t1_adaptive, xid_value, level,
     level_at_least, value, display_rows, ROW_COLUMNS, record_to_row, row_to_record, _num, _int)
 

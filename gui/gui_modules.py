@@ -56,6 +56,7 @@ OWNER = {
         # connections, edit, view, stations, help, settings base: term
         'new_conn': 'term', 'disconnect': 'term', 'disconnect_all': 'term', 'port_unblock_all': 'term',
         'port_block_ignore_all': 'term', 'port_block_reject_all': 'term', 'restart': 'term', 'quit': 'term',
+        'remote_connect': 'term',
         'copy': 'term', 'paste': 'term', 'paste_from_file': 'term', 'save_qso': 'term', 'qso_export': 'term',
         'save_monitor': 'term', 'clear_qso': 'term', 'clear_monitor': 'term', 'clear_all_qso': 'term',
         'show_monitor': 'term', 'monitor_filter': 'term', 'font_bigger': 'term', 'font_smaller': 'term',
@@ -63,8 +64,8 @@ OWNER = {
         'settings': 'term', 'setup_center': 'term', 'wizard_port': 'term', 'wizard_beacon': 'term',
         'keybinds': 'term', 'about': 'term', 'coffee': 'term', 'modules': 'term',
         # network
-        'routing': 'node', 'system_schema': 'node', 'route_audit': 'node', 'port_group_monitor': 'node',
-        'dama_diag': 'node', 'converse_win': 'converse', 'statistic': 'stat', 'planner': 'auto',
+        'routing': 'node', 'system_schema': 'node', 'route_audit': 'node', 'net_lagebild': 'node',
+        'port_group_monitor': 'node', 'dama_diag': 'node', 'converse_win': 'converse', 'statistic': 'stat', 'planner': 'auto',
         'dx_mode': 'auto', 'prp_admin': 'prp', 'mesh_chat': 'mesh',
         # files and tools
         'ft_manager': 'ft', 'send_file': 'ft', 'linkholder': 'tools', 'pipe_tool': 'tools', 'priv': 'tools',

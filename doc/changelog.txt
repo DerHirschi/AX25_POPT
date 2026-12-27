@@ -1,6 +1,58 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- PRP-Admin, Linux-Konsole: Über eine PRP-Admin-Verbindung lässt sich eine Shell der Gegenstation bedienen
+  (PRP-Admin-Fenster, Reiter „Konsole“, Modus „Linux-Shell“: Öffnen, Zeile, Strg-C, Schließen, Verlauf). Ab Werk
+  aus, nur Linux (macOS ungetestet). Einschalten nur an der Station selbst: Einstellungen › PRP › Optionen,
+  „Konsole erlauben“ mit Warnung; unter „Konsole einrichten …“ die freigegebenen Rufzeichen, die Shell-Schlüssel je
+  Stationspaar (an einer Station erzeugt, an der anderen eingefügt, nie gesendet) und die Sperre. Nie aus dem Netz,
+  nicht per Import, nicht über Web oder Telnet. Gebraucht werden PRP-Anmeldung, Rechte-Stufe admin, das Rufzeichen
+  in der Liste und der Schlüssel; jede Anfrage und Antwort trägt eine eigene Signatur, fremde Antworten zeigt das
+  Fenster nicht. Alles bleibt auf der Luft lesbar; jede Zeile steht im Sicherheits-Audit (Passwörter in
+  Befehlszeilen maskiert), Ausgabe gedrosselt nach Baudrate, Sperre nach Fehlversuchen. Hilfe HELP PRP SHELL.
+- PRP RUN_COMMAND: Einträge der Whitelist, die faktisch jeden Befehl erlauben (*, Shells, Interpreter, awk, env,
+  find, xargs, busybox …), melden beim Speichern eine Warnung und in der Einrichtungsprüfung des Sicherheitszentrums
+  ein WARN.
+- Fern-GUI, Client: Menü Verbindungen › „Mit entferntem PoPT verbinden …“ startet ein zweites Fenster
+  (PoPT --remote) neben dem laufenden PoPT; dieses PoPT und sein Kern laufen weiter. PoPT.py --remote fragt im
+  Dialog „Mit Station verbinden“ nach Rechner, Port, Rufzeichen und Passwort und zeigt dann das Hauptfenster ohne
+  eigenen Kern. Mit TLS bestätigt man beim ersten Mal den Fingerabdruck des Zertifikats; ändert er sich, verbindet
+  das Fenster nicht. Es schreibt nichts in die eigene Konfiguration, hat ein eigenes Haupt-Log
+  (popt-remote<Datum>.log) und im Titel Station, Rufzeichen und Rolle; Profile ohne Passwort in
+  remote_gui.json, auch für mehrere Fenster zugleich. Nicht mit --nogui. Der Netz-Client folgt: bis dahin meldet
+  das Fenster „Diese PoPT-Version hat noch keinen Netz-Client für die Fern-GUI. Nichts gestartet.“
+- Netz-Lagebild: Menü Netz › „Netz-Lagebild“ öffnet das Routen-Audit gleich auf dem Lagebild. „Im Lagebild zeigen“
+  (Rechtsklick) in den Tabellen des MH-Fensters, in den Routing-Menüs und in der Routentabelle des Audits springt zu
+  der Station und zeigt ihre Umgebung. Filterzeile (24 h, 7 Tage, 30 Tage; Port; Umgebung eines Rufzeichens mit
+  Tiefe 1–3), Tooltips für Stationen und Kanten, Legende, Klick auf eine Station mit „Verbinden …“ (füllt den
+  Verbindungsdialog, sendet nichts). Forward-Sicht mit Kennzahlen, Spalte „Warteschlange“ und gehaltenen Partnern;
+  Doppelklick auf einen Partner öffnet das Forward-Fenster. Hilfethema NETMAP (HELP NETMAP), 11 Sprachen.
+- Netzbilder (Lagebild, MH-Reiter, Forward-Schema, Routing › Netz › Schema): Mausrad zoomt um den Zeiger
+  (100–800 %), Ziehen auf freier Fläche verschiebt, auch bei 100 %; Doppelklick auf freie Fläche oder 0 = 100 %
+  mittig; nach einem Klick ins Bild + - 0 und die Pfeiltasten. Stationen lassen sich nicht verschieben.
+- Routen-Audit, BBS-Forward: neue Hinweise B6–B10 (nur Hinweise, nie Übernahme): B6 Partnervorschläge der
+  Forward-Einstellungen, B7 Bulletin-Gruppenmitglied seit 30 Tagen ohne Bulletins über die anderen, B8 PN-Verteilung
+  (Partner mit Schalter aus oder nie gemessen), B9 Mails eines Partners brauchen im Median 6 h oder mehr, B10 ein
+  FWDNEG-Entwurf wartet seit 24 h auf den Sysop. Schwellen im Dialog „Schwellen …“. Der Bericht an andere Sysops
+  bleibt bei B1–B5. Für die Forward-Sicht: welcher Partner eine PN an eine Box nähme und warum, mit den Partnern,
+  die bei einer Umleitung übernähmen.
+- APRS: eigene Bulletins senden (Sysop) und für Nutzer ABLN (Brett lesen) und ABTX (eigenes Bulletin, wenn der
+  Sysop es erlaubt) am BBS- und Node-Prompt. Seite „Bulletins (senden)“ in den APRS-Einstellungen: Hauptschalter,
+  Zeilen mit Kennung, Text, Ports, Intervall und Laufzeit, Nutzer-Bulletins mit eigenen Ports, Erlaubt- und
+  Sperrliste, Stopp und Löschen. Nur auf eigenen Funkports, nie über APRS-IS; je Port 30 s Abstand und höchstens
+  30 je Stunde, 120 s Pause nach dem Start. Ab Werk alles aus. Hilfe ABLN, ABTX.
+- APRS-Assistent: „I-NET (APRS-IS, Internet)“ ist als Bakenport wählbar, auch ohne Funkport. Vorbelegt sind die
+  Bakenports, die das Rufzeichen schon hat. Ist APRS-IS aus, sagt der Assistent, dass die Bake über I-NET erst
+  bei verbundenem APRS-IS hinausgeht.
+- Einrichtungsprüfung (Einstellungen › Einrichtung & Assistenten, „Prüfung der Einrichtung“) nennt jetzt auch:
+  Fern-GUI offen im Netz, ohne TLS oder mit „Shell, Rechner und Dateien fern erlauben“; PACSAT-Server oder
+  Lücken-Nachfordern ohne Port, auf einem gelöschten Port, ohne Baudrate, ohne Dateien oder mit ungültiger
+  Sendezeit; eigene APRS-Bulletins, die nie hinausgehen (Kennung oder Text ungültig, Intervall außerhalb der
+  Grenzen, kein oder gelöschter Port, Nutzer-Bulletins ohne Port, aktive Zeilen bei ausgeschaltetem Senden). Je
+  Hinweis ein Knopf zur Seite.
+- AX.25 (PRIO 99 B): Neuer Port-Schalter „T1 halten bei fremdem Träger“ (ab Werk aus). Mit Sendebestätigung von
+  Dire Wolf läuft T1 nicht ab, solange eine andere Station den Kanal belegt (DCD), höchstens 30 s je T1-Start und
+  120 s ohne Antwort der Gegenstation. Keine Nachfrage, kein Zähler, keine Änderung an den Frames.
 - BBS-Mailserver: SMTP-Server zum Senden von PN und Bulletins aus Mailprogrammen (ab Werk aus, Port nötig;
   Tagesgrenzen PN/Bulletin; Anhänge werden 7PLUS), NNTP kann posten (allow_post). Neuer Reiter „Mail-Zugang“ in
   den BBS-Einstellungen; Mail-Zugang und Mail-Passwort gelten für POP3, NNTP und SMTP.
@@ -29,7 +81,8 @@ Neu:
 - PR-Mail mit Dateianhängen (7PLUS) und Fenster „Empfangene Dateien“.
 - MH-Fenster lädt beim Scrollen ältere Verbindungshistorie aus der Datenbank nach.
 - Fern-GUI: Fern-admin darf fast alles wie lokal; Programme, Dateien und Pfade des Kern-Rechners nur mit dem
-  Schalter „Systemzugriff“ (ab Werk aus); einiges bleibt am Kern-Rechner. Geheimnisse über das Netz geschwärzt,
+  Schalter „Shell, Rechner und Dateien fern erlauben“ (ab Werk aus); einiges bleibt am Kern-Rechner.
+  Geheimnisse über das Netz geschwärzt,
   bewusst anzeigbar mit Audit, Bremse und wählbarer Zusatzbestätigung (step_up). Eigenes Passwort fern nur mit
   dem alten. Geheimnisse nie im Klartext im Audit.
 - admin-Passwörter: neu gesetzte oder geänderte brauchen 12 Zeichen; bestehende bleiben gültig (Hinweis beim
@@ -196,6 +249,13 @@ Neu:
   sagt der Reiter, wo man es einschaltet. Passt ohne Scrollen auf 1280×720, in 11 Sprachen.
 - Dateiübertragung, PACSAT: Anforderungen und eigene Rundsendungen gehen jetzt als AX.25-Kommando hinaus, wie bei
   TNN (vorher als Antwort). Geprüft am Testnetz-Lauf vom 27.12. (Empfang, Nachfordern, eigener Server).
+- Dateiübertragung, Reiter PACSAT: Neuer Knopf „Grenzen“ zeigt an Stelle der Tabellen die Grenzen des eigenen
+  Servers (Sendezeit, Digi-Pfad, Luftzeit, größte Datei, Dateien im Umlauf) und des Nachforderns (Ruhezeit,
+  Anforderungen je Stunde, Abstand je Datei, Anforderungsziel). „Grenzen speichern“ prüft die Werte vorher. Fehler
+  beim Hinzufügen oder Entfernen eigener Dateien kommen jetzt als Fenster. Neues Hilfethema PACSAT (HELP PACSAT),
+  in 11 Sprachen.
+- Dateiübertragung, PACSAT-Server: Eine ungültige Sendezeit (z. B. 22:00-06:00 statt 22-06) heißt jetzt „nie
+  senden“ statt „immer senden“. Verzeichnis-Frames gehen auch bei PACLEN 128 hinaus (kürzerer Dateikopf).
 - AX.25: Setzt die Gegenstation eine bestehende Verbindung mit SABM zurück, schickt PoPT nach dem UA erst nur einen
   Rahmen mit Poll statt des ganzen Fensters (auf 1200 Bd vorher bis zu 13 s am Stück). Nach der ersten Quittung gilt
   wieder das normale Fenster (als DAMA-Slave ohne Poll). Kommen SABM-Bündel (SABM weniger als 30 s auseinander, ein
@@ -3119,6 +3179,9 @@ Neu:
   L3RTT-Laufzeit (Mittel, Maximum, Messungen).
 
 Fixes:
+- AX.25-Kernel-Port: Der Hinweis zum Recht CAP_NET_RAW nannte setcap auf das System-Python. Jetzt: eigenes venv mit
+  --copies, setcap nur auf dessen python, PoPT als normaler Benutzer. Neu: --add-port AX25KERNEL,ax0[,NAME] mit
+  Warnung, wenn das Interface das Rufzeichen einer PoPT-Station hat.
 - Dateiübertragung: Bricht die Verbindung mitten in einer Übertragung ab (DISC, DM, Timeout), endet sie jetzt
   bei allen Verfahren sauber als „Abbruch“. Bisher fehlte sie bei #BIN#, AutoBin, YAPP und YAPP-C im Verlauf, in
   der Statistik und im FT-Protokoll, und ein abgebrochener UDB-Abruf sperrte die Gegenstation bis zu 30 Minuten.

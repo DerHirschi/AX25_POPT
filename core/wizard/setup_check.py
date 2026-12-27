@@ -12,9 +12,16 @@ with an unknown call or port, beacon too often, beacons switched off globally, n
 APRS-IS to RF switched on. R66 gap list: the mailbox call is a node station (hint), User DB sync without partners
 (info, only when the partner list is known). R69 (DEV-APRS/berichte/BEFUND_R69_APRS_NEULING.md L7 with L2-L6): own
 APRS beacons that are on but cannot go out - no port, interval 0, no symbol, position 0/0, the global beacon switch
-off, only AXIP ports with no target.
+off, only AXIP ports with no target. R70 L5 (audit R69): the remote GUI open on the network, system access
+(gui.remote_system) on. R71 M4 (audit R70): PACSAT server without a port, on a port without a baud rate or a
+gone port, without files, with an invalid send window; hole requests without a port or without reception.
+R71 (PRIO 93): own APRS bulletins that are on but never go out - bad id or text, interval outside the limits, no
+port or a gone port, user bulletins without a port; active lines while the master switch is off.
 """
 from __future__ import annotations
+
+import ipaddress
+from collections.abc import Mapping
 
 from core.wizard import checks
 
@@ -30,6 +37,9 @@ FIX_BBS = 'bbs_settings'    # BBS settings window (R66 gap list 2)
 FIX_UDS = 'uds'             # User DB sync window, partner list (R66 gap list 5)
 FIX_FILES = 'files'         # settings, page file transfer (R66 gap list 7: PACSAT)
 FIX_APRS = 'aprs'           # APRS assistant (R69 L7: symbol, interval, position, ports of the own beacon)
+FIX_APRS_BLN = 'aprs_bln'   # APRS settings, page 'Bulletins (send)' (R71, PRIO 93: own bulletins)
+FIX_RGUI = 'remote_gui'     # settings, page remote GUI (R70 L5: open on the network, system access)
+FIX_ROUTING = 'routing'     # routing window, Configuration > IP (R71 gap audit L1: servers over the NET/ROM IP)
 APRS_INET_PORT = 'I-NET'    # ax25aprs.aprs_constant.APRS_INET_PORT_ID (APRS-IS): a port of an APRS beacon too
                             # (DEV-APRS, APRS>PLAN-WIZARD-5); copied, this module stays pure
 
@@ -234,15 +244,191 @@ def _check_beacons(beacons: list, ports: dict, calls: set, beacon_switch: bool, 
     return out
 
 
+def _loopback(host) -> bool:
+    """ as web.web_cfg.is_loopback: 'localhost' or a loopback address; '', 0.0.0.0, ::, a name or anything not
+    readable counts as open (SECURITY>PLAN-WIZARD-5 a, fail-closed) """
+    text = str(host or '').strip().strip('[]')
+    if text.lower() == 'localhost':
+        return True
+    try:
+        return ipaddress.ip_address(text).is_loopback
+    except ValueError:
+        return False
+
+
+def _bln_label(line) -> str:
+    """ 'BLN3', 'BLN2CLUB' of a sysop line as stored; printable ASCII, at most 9 characters ('?' if none) """
+    raw = (str(line.get('id', '') or '') + str(line.get('group', '') or '')).strip().upper()
+    raw = ''.join(ch for ch in raw if 0x21 <= ord(ch) <= 0x7E)
+    if raw and not raw.startswith('BLN'):
+        raw = 'BLN' + raw
+    return raw[:9] or '?'
+
+
+def _check_aprs_bulletins(aprs_ais: dict, ports: dict) -> list:
+    """ R71 (PRIO 93, N128): own APRS bulletins that are switched on but never go out. The stored lines as the core
+    reads them (cfg.schema.aprs_bln.normalize_line, not strict): a bad id or text drops the line, an interval
+    outside 4.1 gets its factory value, a line without a port or on a port that does not exist sends nothing.
+    Only active lines with the master switch on; with it off, one hint that active lines wait. """
+    if not isinstance(aprs_ais, dict):
+        return []
+    raw = aprs_ais.get('aprs_bln_tx')
+    raw = [ln for ln in raw if isinstance(ln, dict)] if isinstance(raw, (list, tuple)) else []
+    active = [ln for ln in raw if ln.get('active') is True]
+    master = aprs_ais.get('aprs_bln_tx_active') is True
+    if not master:
+        return [Finding(LEVEL_INFO, 'wz_ck_bln_off', (len(active),), FIX_APRS_BLN, 'aprs')] if active else []
+    from cfg.schema.aprs_bln import normalize_line
+    out = []
+    for line in active:
+        label = _bln_label(line)
+        clean = normalize_line(line)
+        if clean is None:
+            out.append(Finding(LEVEL_WARN, 'wz_ck_bln_bad', (label,), FIX_APRS_BLN, 'aprs'))
+            continue
+        if 'interval_min' in line and line.get('interval_min') != clean['interval_min']:
+            out.append(Finding(LEVEL_WARN, 'wz_ck_bln_interval', (label, clean['interval_min']), FIX_APRS_BLN,
+                               'aprs'))
+        if not clean['ports']:
+            out.append(Finding(LEVEL_WARN, 'wz_ck_bln_noport', (label,), FIX_APRS_BLN, 'aprs'))
+        for port_id in clean['ports']:
+            if port_id not in ports:
+                out.append(Finding(LEVEL_WARN, 'wz_ck_bln_port_gone', (label, port_id), FIX_APRS_BLN, 'aprs'))
+    if aprs_ais.get('aprs_bln_user_tx') is True and not aprs_ais.get('aprs_bln_user_ports'):
+        out.append(Finding(LEVEL_WARN, 'wz_ck_bln_user_noport', (), FIX_APRS_BLN, 'aprs'))
+    return out
+
+
+def _hours_ok(spec) -> bool:
+    """ cfg.ft_cfg.hours_ok (DEV-FileTransfer, R71): '' or a valid 'HH-HH'. Without it (older cfg.ft_cfg, which turned
+    an invalid window into '' itself) nothing is said. """
+    try:
+        from cfg.ft_cfg import hours_ok
+    except ImportError:
+        return True
+    try:
+        return bool(hours_ok(spec))
+    except Exception:   # noqa: BLE001 - not known: nothing is said
+        return True
+
+
+def _check_pacsat(ft: dict, ports: dict, out_files=None) -> list:
+    """ R71 M4 (audit R70): PACSAT server and hole requests that are on but cannot work. The GUI tab refuses a
+    switch without a port (gui/settings/ft_model.NOPORT_ERR); an import, the console or a hand edit do not.
+    out_files: files in data/ft_pacsat/out/ (int) or None = not known (nothing said). """
+    out = []
+    if ft.get('pb_tx_enabled') is True:
+        tx_ports = list(ft.get('pb_tx_ports') or [])
+        if not tx_ports:
+            out.append(Finding(LEVEL_WARN, 'wz_ck_pb_tx_noport', (), FIX_FILES, 'ft'))
+        for port_id in tx_ports:
+            cfg = ports.get(port_id)
+            if cfg is None:
+                out.append(Finding(LEVEL_WARN, 'wz_ck_pb_tx_port_gone', (port_id,), FIX_FILES, 'ft'))
+            elif (checks.to_int((cfg or {}).get('parm_baud')) or 0) <= 0:
+                # ax25/ax25_ft/pacsat/pb_link.baud: no baud rate, no air time - the server never sends there
+                out.append(Finding(LEVEL_WARN, 'wz_ck_pb_tx_nobaud', _port_label(port_id, cfg), FIX_SETTINGS,
+                                   'ft'))
+        if tx_ports and out_files == 0:
+            out.append(Finding(LEVEL_INFO, 'wz_ck_pb_tx_nofiles', (), FIX_FILES, 'ft'))
+        if not _hours_ok(ft.get('pb_tx_hours', '')):
+            # FILETRANSFER>PLAN-WIZARD-1: an invalid send window stays stored and means never (fail-closed)
+            out.append(Finding(LEVEL_WARN, 'wz_ck_pb_tx_hours', (), FIX_FILES, 'ft'))
+    if ft.get('pb_req_enabled') is True:
+        if not ft.get('pb_req_ports'):
+            out.append(Finding(LEVEL_WARN, 'wz_ck_pb_req_noport', (), FIX_FILES, 'ft'))
+        if ft.get('pb_rx_enabled') is not True:
+            out.append(Finding(LEVEL_WARN, 'wz_ck_pb_req_no_rx', (), FIX_FILES, 'ft'))
+    return out
+
+
+def _check_remote_gui(web_cfg) -> list:
+    """ R70 L5 (audit R69, SECURITY>PLAN-WIZARD-5): the remote GUI listener (web.gui) open on the network and
+    system access (gui.remote_system, only True counts as core.ui_port.net_admin.remote_system_on). Warnings, never
+    an error: the user's switches (N173 F2/F3). Only the port in the text, never the address (leak rule). Open
+    without TLS: web/gui_listener.py does not start it - that is said instead. """
+    gui = (web_cfg or {}).get('gui') if isinstance(web_cfg, dict) else None
+    if not isinstance(gui, dict):
+        return []
+    enabled = gui.get('enabled') is True
+    system = gui.get('remote_system') is True
+    port = gui.get('port', '')
+    tls = bool(gui.get('tls_cert')) and bool(gui.get('tls_key'))      # web.web_cfg.uses_tls
+    is_open = enabled and not _loopback(gui.get('host'))
+    if is_open and not tls:
+        out = [Finding(LEVEL_WARN, 'wz_ck_rgui_no_tls', (port,), FIX_RGUI, 'web')]
+        return out + ([Finding(LEVEL_INFO, 'wz_ck_rgui_system_off', (), FIX_RGUI, 'web')] if system else [])
+    if is_open:
+        return [Finding(LEVEL_WARN, 'wz_ck_rgui_open_system' if system else 'wz_ck_rgui_open', (port,), FIX_RGUI,
+                        'web')]
+    if system:
+        return [Finding(LEVEL_WARN, 'wz_ck_rgui_system', (), FIX_RGUI, 'web') if enabled else
+                Finding(LEVEL_INFO, 'wz_ck_rgui_system_off', (), FIX_RGUI, 'web')]
+    return []
+
+
+def _check_netrom_ip(ip_cfg, ip_forward=None) -> list:
+    """ PRIO 105 (doc/protokolle/SERVER_NETROM_IP.md §5): a server switched on for the NET/ROM IP that cannot
+    work or opens too much - the kernel interface off or without its address, the host side not /32, no net a sender
+    may come from, an allowed net wider than /8. IP forwarding of the host on (the LAN behind it): already with the
+    kernel interface on. Only server names, nets and bit counts in the texts. """
+    if not isinstance(ip_cfg, Mapping):
+        return []
+    from core.routing.ip.ip_config import normalize_ip_cfg
+    from core.ui_port.plain import thaw
+    cfg = normalize_ip_cfg(thaw(ip_cfg))    # a frozen snapshot (MappingProxyType) as well (R71 gap audit)
+    on = sorted(name for name, entry in cfg['servers'].items() if entry['on'])
+    kernel = cfg['kernel']
+    out = []
+    if ip_forward is True and (on or kernel['enabled']):
+        # also without a server: KERNELIF routes into the host, its forwarding opens the LAN (SECURITY>CORE-79 3)
+        out.append(Finding(LEVEL_WARN, 'wz_ck_nrip_forward', (), '', 'routing'))
+    if not on:
+        return out
+    names = ', '.join(on)
+    if not kernel['enabled'] or not kernel['ip']:
+        out.append(Finding(LEVEL_WARN, 'wz_ck_nrip_kernel_off', (names,), FIX_ROUTING, 'routing'))
+    elif kernel['bits'] != 32:
+        out.append(Finding(LEVEL_WARN, 'wz_ck_nrip_bits', (kernel['bits'],), FIX_ROUTING, 'routing'))
+    if not cfg['allowed_nets'] and not cfg['my_ip']:
+        out.append(Finding(LEVEL_WARN, 'wz_ck_nrip_no_nets', (names,), FIX_ROUTING, 'routing'))
+    wide = [net for net in cfg['allowed_nets'] if int(net.split('/')[1]) < 8]
+    if wide:
+        out.append(Finding(LEVEL_WARN, 'wz_ck_nrip_wide_net', (', '.join(wide),), FIX_ROUTING, 'routing'))
+    for name, entry in sorted(cfg['servers'].items()):
+        if entry['on'] and not entry['port']:
+            out.append(Finding(LEVEL_WARN, 'wz_ck_nrip_no_port', (name,), FIX_ROUTING, 'routing'))
+        elif entry['on'] and entry['port'] < 1024:
+            # a system port: the router opens it only for a listening PoPT listener, still say it (Testwache)
+            out.append(Finding(LEVEL_WARN, 'wz_ck_nrip_low_port', (name, entry['port']), FIX_ROUTING, 'routing'))
+    if 'web.bbs' in on:
+        # SECURITY>WEB-51 KANN 2: as telnet - plain text over radio, the password readable; no admin login there
+        out.append(Finding(LEVEL_INFO, 'wz_ck_nrip_web_plain', (), '', 'routing'))
+    return out
+
+
+def host_ip_forward():
+    """ True / False from /proc (Linux), None when not known """
+    try:
+        with open('/proc/sys/net/ipv4/ip_forward', encoding='ascii') as f:
+            return f.read().strip() == '1'
+    except OSError:
+        return None
+
+
 def check_setup(stations: dict = None, ports: dict = None, beacons: list = None, locator: str = '',
                 beacon_switch: bool = True, aprs_ais: dict = None, aprs_igate: dict = None, bbs_cfg: dict = None,
-                uds_partners=None, ft_cfg: dict = None, routing_on: bool = False) -> list:
+                uds_partners=None, ft_cfg: dict = None, routing_on: bool = False, web_cfg: dict = None,
+                pb_out_files=None, ip_cfg: dict = None, ip_forward=None) -> list:
     """
     stations: {call: station cfg} (POPT_CFG.get_stat_CFGs()); ports: {port_id: cfg}; beacons: beacon tasks;
     locator: own locator; beacon_switch: gui_cfg_beacon; aprs_ais / aprs_igate: APRS configs (or None);
     bbs_cfg: the mailbox config (or None); uds_partners: the User DB sync partners (list) or None = not known
     (no admin, no answer): then nothing is said about them; ft_cfg: the file transfer config (or None);
-    routing_on: routing.enabled (UI frames on AXIP then go to the routing links).
+    routing_on: routing.enabled (UI frames on AXIP then go to the routing links); web_cfg: the web config
+    (POPT_CFG.get_web_cfg(), or None): the remote GUI (R70 L5); pb_out_files: files in the PACSAT out folder
+    (int) or None = not known (R71 M4); ip_cfg: routing['ip'] (or None), ip_forward: the host's IP forwarding
+    (True / False / None = not known) - the servers on the NET/ROM IP (PRIO 105).
     Returns [Finding], errors first.
     """
     stations = dict(stations or {})
@@ -275,6 +461,7 @@ def check_setup(stations: dict = None, ports: dict = None, beacons: list = None,
     out += port_findings
     out += _check_beacons(beacons, ports, calls, beacon_switch, bool(_aprs_beacons_on(aprs_ais)))
     out += _check_aprs_beacons(aprs_ais, ports, routing_on, locator)
+    out += _check_aprs_bulletins(aprs_ais, ports)
     loc = checks.clean_locator(locator)
     if not loc:
         out.append(Finding(LEVEL_INFO, 'wz_ck_no_locator', (), FIX_SETTINGS, 'station'))
@@ -293,6 +480,9 @@ def check_setup(stations: dict = None, ports: dict = None, beacons: list = None,
     if ft.get('rx_enabled') and not ft.get('pb_rx_enabled'):
         # R66 gap 7: who receives files learns where PACSAT collecting is switched on (a reference, never on)
         out.append(Finding(LEVEL_INFO, 'wz_ck_pacsat_off', (), FIX_FILES, 'ft'))
+    out += _check_pacsat(ft, ports, pb_out_files)
+    out += _check_remote_gui(web_cfg)
+    out += _check_netrom_ip(ip_cfg, ip_forward)
     order = {lvl: i for i, lvl in enumerate(LEVELS)}
     return sorted(out, key=lambda f: order.get(f.level, len(LEVELS)))
 
@@ -317,8 +507,25 @@ def check_popt_cfg(cfg=None, beacon_switch=None, uds_partners=None) -> list:
     except Exception:       # a config object without file transfer
         ft_cfg = {}
     try:
-        routing_on = bool((cfg.get_CFG_by_key('routing') or {}).get('enabled', False))
+        routing = cfg.get_CFG_by_key('routing') or {}
+        routing_on = bool(routing.get('enabled', False))
+        ip_cfg = routing.get('ip') if isinstance(routing.get('ip'), Mapping) else None
     except Exception:       # a config object without routing
-        routing_on = False
+        routing_on, ip_cfg = False, None
+    kernel_on = bool(ip_cfg) and isinstance(ip_cfg.get('kernel'), Mapping) and ip_cfg['kernel'].get('enabled') is True
+    ip_forward = host_ip_forward() if ip_cfg and (kernel_on or any(
+        isinstance(e, Mapping) and e.get('on') is True for e in (ip_cfg.get('servers') or {}).values())) else None
+    try:
+        web_cfg = cfg.get_web_cfg()
+    except Exception:       # a config object without the web section
+        web_cfg = None
+    pb_out_files = None
+    if (ft_cfg or {}).get('pb_tx_enabled') is True:
+        try:
+            from ax25.ax25_ft.pacsat.pb_tx import out_files      # reads only the names below data/ft_pacsat/out/
+            pb_out_files = len(out_files())
+        except Exception:   # noqa: BLE001 - not known: nothing is said about the files
+            pb_out_files = None
     return check_setup(cfg.get_stat_CFGs(), cfg.get_port_CFGs(), cfg.get_Beacon_tasks(), cfg.get_guiCFG_locator(),
-                       beacon_switch, aprs_ais, aprs_igate, bbs_cfg, uds_partners, ft_cfg, routing_on)
+                       beacon_switch, aprs_ais, aprs_igate, bbs_cfg, uds_partners, ft_cfg, routing_on, web_cfg,
+                       pb_out_files, ip_cfg, ip_forward)

@@ -184,7 +184,8 @@ class TestMHWindowColumn(unittest.TestCase):
         MHWin._format_tree_ent(fake, {'k': shown})
         row = fake._tree_data[0][0]
         self.assertEqual(row[:7], ('MD2XYZ', '0 0', 'JO61', '12.0', '3', '1', 'EAX'))
-        self.assertEqual(len(row), 12)
+        self.assertEqual(len(row), 13)          # PRIO 99 a: the quality cell is the last value (empty here)
+        self.assertEqual(row[-1], '')
 
     def test_old_core_without_label(self):
         from gui.guiMH.guiMH import MHWin

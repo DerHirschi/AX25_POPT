@@ -21,3 +21,21 @@ PRP via UI (zonder verbinding): Instellingen › PRP, tabblad "PRP via UI".
 Standaard uit. De sleutel per stationspaar wordt op beide stations met de
 hand gelijk ingevoerd en nooit verzonden. Kop en inhoud blijven voor
 iedereen leesbaar, de sleutel bewijst alleen de herkomst.
+@sub SHELL
+Linux-console via PRP-admin (standaard uit, alleen Linux, macOS niet getest).
+Alleen op het doelstation zelf aan te zetten: Instellingen › PRP › Opties,
+"Console toestaan" (eerst komt de waarschuwing). "Console instellen …"
+bevat de vrijgegeven roepnamen (met SSID), de sleutels per stationspaar en
+de rem. Nooit via het net, nooit via een import.
+Nodig: PRP-login, rechtenniveau admin, de roepnaam in de lijst en dezelfde
+shell-sleutel op beide stations (op het ene gemaakt, op het andere
+geplakt, nooit verzonden).
+Gebruik: PRP-adminvenster, tab "Console", modus "Linux-shell": Openen,
+regel sturen, Ctrl-C, Sluiten. Alles blijft in de lucht leesbaar, elke
+regel staat in de beveiligingsaudit. Typ nooit wachtwoorden (su, passwd en
+sudo zonder -n worden geweigerd).
+Draait PoPT als root, dan opent de shell alleen met "Ook toestaan als PoPT
+als root draait" (niet aanbevolen). Een lokaal logboek van de uitvoer
+(standaard uit) staat in data/prp_shell, alleen voor de PoPT-gebruiker. De
+instellingen waarschuwen bij root, sudo zonder wachtwoord, groepen als
+docker en een lege lijst.

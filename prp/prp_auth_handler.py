@@ -290,6 +290,7 @@ class PRPAuthHandler:
         self._password_hash = None         # Client-seitig: hash(password)
         self._pending_key   = None         # Client: Signaturschlüssel bis zur Login-Bestätigung
         self._login_since   = None         # Client: monotonic time of our login request (LOGIN_WAIT_S)
+        self._pending_login = None         # Client: (SHA256(pw), nonce) for the shell key (PRIO 104), same life
         self.login_refusal  = ''           # Client: REFLECT_OWN when our own server's challenge came by a foreign way
         # Signierte Admin-Anfragen (Phase 6): Schlüssel aus dem Login, gilt bis Logout/Disco
         self.admin_sig      = AdminSigner()
@@ -534,6 +535,7 @@ class PRPAuthHandler:
         if self._password_hash:
             response = hashlib.sha256(self._password_hash + self._cli_nonce).digest()
             self._pending_key = derive_key(self._password_hash, self._cli_nonce)
+            self._pending_login = (bytes(self._password_hash), bytes(self._cli_nonce))   # PRIO 77 shell key
             self._prp_root.prp_tx(opt_id=PRP_OPT_LOGIN_RESP, tx_flag=True, data=response, prio=True)
             logger.debug("PRP Auth: Login-Response gesendet")
 
@@ -632,7 +634,7 @@ class PRPAuthHandler:
             logger.info(f"PRP Auth: Login erfolgreich – UID: {self._prp_root.uid}")
             report_conn(self._sec_conn(), 'prp', 'login_ok')
             self._fails.ok(self._call)
-            self.admin_sig.set_rx_key(derive_key(pw_hash, nonce))
+            self.admin_sig.set_rx_key(derive_key(pw_hash, nonce), login=(pw_hash, bytes(nonce)))
             if self._remote_signs_at_login():
                 self.admin_sig.require_rx_sig()           # L16: fixed now, not by later version claims
             self._login_gen   = lock_generation()
@@ -676,7 +678,7 @@ class PRPAuthHandler:
             return
         if success:
             logger.info(f"PRP Auth: Login akzeptiert – UID: {self._prp_root.uid}")
-            self.admin_sig.set_tx_key(self._pending_key)
+            self.admin_sig.set_tx_key(self._pending_key, login=self._pending_login)
             self._state_manager.set_remote('login_ok', True)
         else:
             logger.warning(f"PRP Auth: Login abgelehnt – UID: {self._prp_root.uid}")
@@ -684,6 +686,7 @@ class PRPAuthHandler:
             self._state_manager.set_remote('login_ok', False)
         # Aufräumen
         self._drop_own_login()
+        self._pending_login = None
 
     def _confirm_logout(self):
         """Server: Bestätigt Logout"""
@@ -707,6 +710,9 @@ class PRPAuthHandler:
         self._login_gen = self._login_pw_fp = None
         self._state_manager.set_own('login_ok', False)
         self.admin_sig.set_rx_key(None)
+        admin = getattr(self._prp_root, 'prp_admin', None)
+        if admin is not None and hasattr(admin, 'close_shell'):
+            admin.close_shell('logout')            # PRIO 104: no shell without the login (never raises)
 
     def _finalize_logout(self):
         """Client: Logout abgeschlossen"""

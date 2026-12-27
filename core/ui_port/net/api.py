@@ -34,7 +34,7 @@ import threading
 
 from cfg.log_helpers import Throttle, log_throttled, mask_host, safe_text
 from cfg.logger_config import logger
-from core.ui_port import commands, queries
+from core.ui_port import commands, net_admin, queries
 from core.ui_port.client import NetSession
 from core.ui_port.commands import CommandRefused
 from core.ui_port.jobs import JobFailed
@@ -95,6 +95,31 @@ except ImportError:                     # noqa - without the gate no brake text
     _SECRET_LIMIT = '\x00no gate'
 
 
+# why a login ended, as the events answer may name it (R71 NetClient, WEB>GUI-9 d); anything else: 'ended'
+ENDED_WHY = ('logout', 'replaced', 'idle', 'max_age', 'account_changed', 'password_changed', 'remote_off',
+             'connection_closed', 'check_failed', 'listener_stop')
+
+
+def _remote_system() -> bool:
+    """ gui.remote_system for the login answer and each events answer (KOORDINATION>WEB-32); False on an error """
+    try:
+        return net_admin.remote_system_on() is True
+    except Exception:       # noqa: BLE001 - the core reads it as off then too
+        return False
+
+
+def _query_names(role: str) -> list:
+    """ the queries this login may ask (core/ui_port/queries.names_for): the remote GUI enables its menu entries
+    with them (gui/guiMain/ui_access.has_query); [] if the table cannot be read (fail-closed: has_query is then
+    False for every name; the core checks each query by itself anyway) """
+    try:
+        from core.ui_port.queries import names_for
+        return names_for('net', role)
+    except Exception as ex:     # noqa: BLE001 - a login never fails on the list; the GUI then greys all (fail-closed)
+        logger.warning(f'GUI listener: query list not built ({ex!r})')
+        return []
+
+
 def _status_of(ex) -> int:
     if isinstance(ex, GuiError):
         return ex.status
@@ -107,6 +132,9 @@ def _status_of(ex) -> int:
         return 403
     if 'needs role' in text or 'only from the local' in text or 'unknown command' in text \
             or 'unknown query' in text or 'unknown client' in text:
+        return 403
+    # S4 core_only: what a remote admin may not do, a question of rights (net_admin's stable texts, DEV-Core)
+    if net_admin.CORE_ONLY_TEXT in text or net_admin.REMOTE_SYSTEM_TEXT in text or net_admin.LOCAL_TEXT in text:
         return 403
     return 400
 
@@ -159,6 +187,8 @@ class GuiApi:
         self.popt_ver = _own_version()
         self._closing = False
         self._lock = threading.Lock()
+        from core.ui_port.clients import set_password_changed_hook
+        set_password_changed_hook(self.password_changed)     # S4 KANN 4: gui.own_password_set ends the others
 
     # ------------------------------------------------------------------ helpers
     def _sec(self):
@@ -344,7 +374,8 @@ class GuiApi:
             warn.append('popt_version')
         return {'token': token, 'role': role, 'client_id': session.client_id, 'proto': chosen,
                 'popt_ver': self.popt_ver, 'warn': warn, 'idle_s': int(self.store.idle_s),
-                'max_s': int(self.store.max_s), 'ticket': ticket}
+                'max_s': int(self.store.max_s), 'ticket': ticket, 'remote_system': _remote_system(),
+                'queries': _query_names(role)}
 
     # ------------------------------------------------------------------ the other ways
     def request(self, way: str, token, body, conn_key, ip: str, query: dict = None, still_bound=None) -> tuple:
@@ -366,7 +397,14 @@ class GuiApi:
         if way == 'events/attach':
             login = self.store.attach(token, body.get('ticket'), conn_key, ip)
             return {'ok': True, 'seq': login.stream.seq if login.stream is not None else 0}
-        login = self.store.check(token, conn_key, ip, event=way == 'events')
+        try:
+            login = self.store.check(token, conn_key, ip, event=way == 'events')
+        except AuthFailed:
+            why = self.store.ended_why(token) if way == 'events' else ''
+            if not why:
+                raise
+            # R71: the login ended between two event requests - its holder learns why, as in a waiting one
+            return {'seq': 0, 'events': [], 'ended': why if why in ENDED_WHY else 'ended'}
         if way == 'events':
             return self._events(login, query, conn_key, still_bound)
         if way == 'ticket':
@@ -470,7 +508,12 @@ class GuiApi:
 
         def bound():
             return login.event_conn == conn_key and not login.ended and (still_bound is None or still_bound())
-        return stream.wait(seq, wait, still_bound=bound)
+        answer = stream.wait(seq, wait, still_bound=bound)
+        if not answer.get('resync'):    # a resync answer stays {'resync', 'seq'} (§6.2)
+            answer['remote_system'] = _remote_system()  # KOORDINATION>WEB-32: the switch may change in a session
+        if login.ended:     # the login ended while this request waited: the client learns why (no secret in it)
+            answer['ended'] = login.ended if login.ended in ENDED_WHY else 'ended'
+        return answer
 
     # ------------------------------------------------------------------ life
     def tick(self):
@@ -480,7 +523,28 @@ class GuiApi:
     def conn_closed(self, conn_key):
         self.store.conn_closed(conn_key)
 
+    def password_changed(self, account: str, client_id: str):
+        """ the hook of gui.own_password_set (core job thread, S4 KANN 4 via DEV-Rechte): the other logins of the
+        account (its base call, any SSID) end with 'password_changed'; the caller's own login takes the new
+        fingerprint and stays. Raising is harmless: then the fingerprint ends every login at the next check
+        (fail-closed), the caller's too """
+        base = str(account or '').upper().split('-')[0]
+        if not base:
+            return
+        for login in self.store.logins():
+            if login.call.split('-')[0] != base:
+                continue
+            if login.client_id == client_id and client_id:
+                why, fingerprint = self._account_fn(login.call)
+                if not why:
+                    self.store.set_fingerprint(login, fingerprint)     # under the store's lock (WEB-47 KANN 1)
+                continue
+            self.store.end(login, 'password_changed')
+
     def close(self, why: str = 'listener_stop'):
         self._closing = True
+        from core.ui_port import clients
+        if clients._PW_HOOK[0] == self.password_changed:     # only our own (a newer listener keeps its hook)
+            clients.set_password_changed_hook(None)
         self.store.clear(why)
         self.collector.stop()

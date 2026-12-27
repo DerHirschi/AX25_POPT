@@ -1,0 +1,14 @@
+# PoPT help (newconn, esp) - lines <= 79 chars, see data/help/README.txt
+@short Diálogo de conexión: puerto, destino, ruta, estación, local
+Arriba los botones de puerto: el verde está elegido. Destino: el indicativo y,
+separados por espacios, los digis de la ruta (p. ej. "MD2ABC MD3DIG"). En
+puertos AXIP también IP y puerto de la otra estación. Debajo la estación
+propia, su SSID y el canal. El menú Historial borra la lista de destinos
+recientes.
+Local (interno): conecta la estación propia elegida directamente con otra
+estación propia de este PoPT, por el enlace interno, sin puerto, nada al aire.
+Ruta, AXIP y SSID desaparecen; el destino es una elección entre las otras
+estaciones propias. "(sin CLI)" o "(apagada)": esa estación no acepta
+conexiones, PoPT rechaza entonces con un mensaje en el QSO. El texto escrito va
+a la CLI del destino. En el historial tal conexión aparece como "<destino>
+(LOCAL)". Nada llega a la lista MH.

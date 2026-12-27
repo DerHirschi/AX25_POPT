@@ -1,0 +1,40 @@
+# PoPT CLI help (fern_gui, pl) - lines <= 79 chars, see data/help/README.txt
+@short Zdalne GUI: interfejs PoPT z innego komputera
+@see WEB, SYSWEB
+Zdalne GUI obsługuje stację z innego komputera. Dostęp jest domyślnie
+wyłączony (Ustawienia › Usługi › Zdalne GUI, bez GUI: PoPT.py --web gui on).
+Domyślnie nasłuchuje tylko na tym komputerze (127.0.0.1, port 10083); inny
+adres wymaga certyfikatu i klucza TLS.
+Łączenie z innego komputera: menu Połączenia › „Połącz ze zdalnym PoPT …”
+albo PoPT.py --remote (osobne okno bez własnego rdzenia). Pyta o host, port,
+znak i hasło GUI. Z TLS za pierwszym razem potwierdza się odcisk
+certyfikatu; gdy się zmieni, zdalne GUI ostrzega i pyta ponownie; bez
+potwierdzenia nie łączy. Do tego czasu hasło nie jest wysyłane.
+Logowanie znakiem i hasłem System-Web (baza użytkowników, zakładka „Zdalne
+prawa”). Obowiązuje rola znaku: viewer tylko czyta, operator obsługuje
+stację, admin może prawie wszystko jak tutaj przy komputerze.
+Połączenia obsługuje ze zdalnego GUI tylko admin: pisanie, łączenie,
+rozłączanie, linkholder i polecenia zdalne. Operator ustawia tam tylko RNR, i
+tylko przy własnych lub przychodzących połączeniach; przy połączeniach admina,
+forwardu i sysopa jądro odrzuca także to. Odmowę zdalne GUI pokazuje krótko w
+QSO kanału; zaznaczenie wraca wtedy.
+Funkcje, których własna rola nie może, są w zdalnym GUI wyszarzone. Lista
+dozwolonych zapytań przychodzi przy logowaniu. Zmiana roli kończy
+logowanie; inne zmiany uprawnień, np. przełącznika poniżej, widać od
+następnego logowania. Jądro i tak samo sprawdza każde żądanie.
+Tylko przy komputerze głównym: adres, port i TLS dostępu, włączanie
+przełączników tej strony, zdjęcie zdalnej blokady i kilka innych poleceń.
+Zdalnie tylko to, co zawęża dostęp (przełącznik wyłączony, niższy limit).
+„Zezwalaj zdalnie na powłokę, komputer i pliki” (domyślnie wyłączone,
+--web-remote-system): dopiero wtedy zdalny admin może uruchamiać programy i
+używać plików i ścieżek tego komputera z prawami PoPT, także plików z
+hashami haseł i kluczami. Włączać tylko w razie potrzeby.
+Hasła i adresy zdalne GUI pokazuje zakryte (***). Admin odczytuje je
+przyciskiem „Pokaż”, najwyżej 30 razy na godzinę; każde pokazanie jest w
+audycie. Z włączonym „Ponownie pytać o hasło” (domyślnie wyłączone,
+--web-step-up) zdalne GUI pyta wtedy i przy wrażliwych poleceniach jeszcze
+raz o hasło; obowiązuje 10 minut na logowanie.
+Każda rola zmienia zdalnie własne hasło starym hasłem; pozostałe logowania
+tego samego konta wtedy się kończą.
+Ten przełącznik nigdy nie zwalnia konsoli Linux przez admina PRP:
+włącza się ją tylko na komputerze rdzenia (HELP PRP SHELL).

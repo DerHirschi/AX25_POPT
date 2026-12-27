@@ -19,7 +19,8 @@ except ImportError:         # SC1 collecting module (feature/config) not merged 
 BY_PATH = {e['path']: e for e in R.ENTRIES}
 # config keys without a schema entry: tables (DEV-Config) and internal values
 NOT_DESCRIBED = ('routing.version', 'routing.cli_rights', 'routing.params_rev', 'routing.links', 'routing.local', 'routing.check.blocked',
-                 'routing.route_quality', 'routing.auto.ports', 'routing.auto.ctext_hold', 'routing.ip.routes', 'routing.ip.arp', 'routing.ip.ports')
+                 'routing.route_quality', 'routing.auto.ports', 'routing.auto.ctext_hold', 'routing.ip.routes', 'routing.ip.arp', 'routing.ip.ports',
+                 'routing.ip.servers')
 
 
 def _leaves(value, prefix):
@@ -68,13 +69,40 @@ class TestCover(unittest.TestCase):
         leaves = set(_leaves(cfg, 'routing'))
         missing = {p for p in leaves if p not in BY_PATH and not p.startswith(NOT_DESCRIBED)}
         self.assertEqual(missing, set())
-        self.assertEqual({p for p in BY_PATH if p not in leaves}, set())
+        # entries with '*' and the server names (PRIO 105) are no default leaf: checked with filled values below
+        self.assertEqual({p for p in BY_PATH if p not in leaves and '*' not in p.split('.')
+                          and not p.startswith('routing.ip.servers.')}, set())
+
+    def test_servers_described_per_name(self):
+        """ PRIO 105: every server name of ip_config has on/port in the schema; web.gui / web.sys none """
+        from cfg.schema.lookup import find_in
+        from core.routing.ip.ip_config import SERVER_NAMES
+        cfg = normalize_routing_cfg(dict(getNew_routing_cfg(), ip=dict(servers={
+            name: dict(on=True, port=10093) for name in SERVER_NAMES + ('telnet.0', 'telnet.12')})))
+        names = sorted(cfg['ip']['servers'])
+        self.assertEqual(len(names), len(SERVER_NAMES) + 2)
+        for name in names:
+            for field, typ in (('on', 'bool'), ('port', 'int')):
+                entry = find_in(R.ENTRIES, f'routing.ip.servers.{name}.{field}')
+                self.assertIsNotNone(entry, (name, field))
+                self.assertEqual(entry['type'], typ)
+                if typ == 'int':
+                    self.assertEqual(tuple(entry['range']), (0, 65535))
+        # the schema gives the form only: the names decides ip_config (web.gui / web.sys / unknown: dropped, N184)
+        cfg = normalize_routing_cfg(dict(getNew_routing_cfg(), ip=dict(servers={
+            name: dict(on=True, port=10093) for name in ('web.gui', 'web.sys', 'ftp')})))
+        self.assertEqual(cfg['ip']['servers'], {})
+        doc = R.D.DOC['ip.servers.*.on']
+        self.assertIn('plain text', doc.advice[1])
 
     def test_texts_from_param_doc(self):
         """PRIO 40: one source - label, help and unit are those of core/routing/param_doc."""
         from core.routing import param_doc as D
         for entry in R.ENTRIES:
-            doc = D.DOC[entry['path'][len('routing.'):]]
+            key = entry['path'][len('routing.'):]
+            if key.startswith('ip.servers.'):
+                key = 'ip.servers.*.' + key.rsplit('.', 1)[1]       # PRIO 105: one text for every server name
+            doc = D.DOC[key]
             self.assertEqual(entry['label'], doc.name, entry['path'])
             self.assertEqual(entry['help'], doc.short, entry['path'])
             self.assertEqual(entry['unit'], doc.unit, entry['path'])
@@ -95,10 +123,16 @@ class TestValidate(unittest.TestCase):
             self.skipTest('routing not in AREAS yet')
         cfg = normalize_routing_cfg(getNew_routing_cfg())
         for path in BY_PATH:
+            if '*' in path.split('.'):
+                continue        # PRIO 105: per server name, no default value (checked with values below)
             default = _get(cfg, path)
             ok, value, error = cfg_schema.validate(path, default)
             self.assertTrue(ok, (path, error))
             self.assertEqual(value, default, path)
+        for path, value, good in (('routing.ip.servers.pop3.on', True, True),
+                                  ('routing.ip.servers.web.bbs.port', 10093, True),
+                                  ('routing.ip.servers.telnet.3.port', 70000, False)):
+            self.assertEqual(cfg_schema.validate(path, value)[0], good, path)
 
     def test_examples(self):
         if 'routing' not in cfg_schema.AREAS:

@@ -230,12 +230,12 @@ class TestWindowCommands(unittest.TestCase):
             self.m._ip_ping(self.core, target='no address')
 
     def test_l4_connect_only_from_an_own_call(self):
-        self.assertEqual(self.m._l4_connect(self.core, own_call='md1xyz-2', dest='MD2NOD'),
+        self.assertEqual(self.m._l4_connect(self.core, client=None, own_call='md1xyz-2', dest='MD2NOD'),
                          [4, 'connected to MD2NOD'])
         with self.assertRaises(ValueError):
-            self.m._l4_connect(self.core, own_call='MD5OTH', dest='MD2NOD')
+            self.m._l4_connect(self.core, client=None, own_call='MD5OTH', dest='MD2NOD')
         with self.assertRaises(ValueError):
-            self.m._l4_connect(self.core, own_call='MD1XYZ', dest='a b')
+            self.m._l4_connect(self.core, client=None, own_call='MD1XYZ', dest='a b')
 
     def test_setters_check_the_range(self):
         got = self.m._check_set(self.core, values={'fail_count': 4, 'passive': False, 'links': ['md2abc']})

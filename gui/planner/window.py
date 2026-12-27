@@ -12,7 +12,7 @@ import tkinter as tk
 from tkinter import messagebox, ttk
 
 from cfg.popt_config import POPT_CFG
-from gui.guiMain.ui_access import core_call_then, core_query, core_query_then, mirror_of
+from gui.guiMain.ui_access import core_call_then_try, core_query, core_query_then, mirror_of
 from gui.guiMain.ui_round import RoundQuery
 from gui.guiToplevelBase import PoPTToplevel
 from gui.planner.rules_remote import RemoteRules
@@ -474,8 +474,9 @@ class PlannerWin(PoPTToplevel):
         def done(ok, error):
             self._note.set(m.command_note(bool(ok), command_reason(error), self.tr))
             self.refresh()
-        if not core_call_then(self, name, done, **args):
-            self._note.set(m.command_note(False, 'no connection to the core', self.tr))
+        job, why = core_call_then_try(self, name, done, **args)
+        if not job:
+            self._note.set(m.command_note(False, command_reason(why or 'no connection to the core'), self.tr))
 
     def _on_options(self):
         """ B11 / A25 / U11: local planner options; saved into planner_cfg and applied at once """

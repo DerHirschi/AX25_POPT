@@ -14,6 +14,9 @@ import sys
 import time
 from collections import deque
 
+from gui.bbs_gui import bbs_async_snap
+from gui.bbs_gui.bbs_async_snap import COMPOSE_CFG_KEPT
+from gui.guiMain import ui_access
 from gui.guiMain.ui_access import QUERY_BUSY, core_call_then, core_query, core_query_try
 
 READ_ERRORS = (LookupError, ValueError, TypeError, RuntimeError, AttributeError)
@@ -89,6 +92,7 @@ class PortRead:
         self._widget = widget           # after / after_cancel of the window (Tk thread)
         self._clock = clock
         self._own = (None, '')          # (when asked, call)
+        self._own_out = 0               # PRIO 98 (R71): the ticket of the open compose_cfg ask, 0 = none
         self._open = {}                 # token -> after id of its time-out: asked, not answered
         self._queue = deque()           # (token, name, args, answered) not sent yet
         self._current = None            # token of the query on its way
@@ -110,6 +114,9 @@ class PortRead:
         self._open.clear()
         self._queue.clear()
         self._current = self._retry_id = None
+        if self._own_out:
+            ui_access.core_query_cancel(self._owner, self._own_out)
+            self._own_out = 0
 
     def _cancel(self, after_id):
         if after_id is None:
@@ -248,17 +255,40 @@ class PortRead:
             ask(one(key))
 
     def own_call(self) -> str:
-        """ the PMS own call (bbs.compose_cfg user, a plain query), asked again after OWN_CALL_S """
+        """ the PMS own call (bbs.compose_cfg user, a plain query), asked again after OWN_CALL_S. PRIO 98 (R71):
+            with a polling collector over query_async - the last call meanwhile, at first the one of the compose
+            cfg kept on the main window (COMPOSE_CFG_KEPT); a stand-in without one asks at once as before """
         asked, call = self._own
         now = self._clock()
-        if asked is None or now - asked >= OWN_CALL_S:
+        if asked is None:
+            call = _call_of(getattr(self._owner, COMPOSE_CFG_KEPT, None))
+        if (asked is None or now - asked >= OWN_CALL_S) and not self._own_out:
+            self._own = (now, call)
+            if bbs_async_snap._async_ok(self._owner):
+                self._own_out = int(ui_access.core_query_async(self._owner, 'bbs.compose_cfg', self._own_came) or 0)
+                if self._own_out:
+                    return call
             try:
                 cfg = unpack_bytes(core_query(self._owner, 'bbs.compose_cfg'))
             except READ_ERRORS:
                 cfg = None
-            call = str((cfg or {}).get('user', '') or '') if isinstance(cfg, dict) else ''
+            call = _call_of(cfg)
             self._own = (now, call)
-        return call
+        return self._own[1]
+
+    def _own_came(self, ok, _error, value=None):
+        self._own_out = 0
+        if self._closed or not ok:
+            return
+        try:
+            cfg = unpack_bytes(value)
+        except READ_ERRORS:
+            return
+        self._own = (self._own[0], _call_of(cfg))
+
+
+def _call_of(cfg) -> str:
+    return str(cfg.get('user', '') or '') if isinstance(cfg, dict) else ''
 
 
 class PortWriter:

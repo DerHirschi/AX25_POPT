@@ -186,7 +186,7 @@ class TestRemoteRules(unittest.TestCase):
             done(True, '', {'ok': True, 'reason': '', 'rule_id': args.get('rule_id', '')})
             return 1
         with mock.patch.object(R, 'core_query', lambda owner, name, **args: answers.get(name)), \
-                mock.patch.object(R, 'core_call_result', call):
+                mock.patch.object(R, 'core_call_result_try', lambda *a, **k: (call(*a, **k), '')):   # R71
             api = R.RemoteRules(object(), lambda: 'en')
             self.assertEqual([r['id'] for r in api.list_rules()], ['r1'])
             self.assertEqual(api.rejected(), [{'id': 'bad', 'reason': 'r'}])
@@ -204,7 +204,7 @@ class TestRemoteRules(unittest.TestCase):
     def test_no_core(self):
         from gui.planner import rules_remote as R
         with mock.patch.object(R, 'core_query', lambda *a, **k: None), \
-                mock.patch.object(R, 'core_call_result', lambda *a, **k: 0):
+                mock.patch.object(R, 'core_call_result_try', lambda *a, **k: (0, 'no connection to the core')):
             api = R.RemoteRules(object())
             self.assertEqual((api.list_rules(), api.kinds(), api.check({})['ok']), ([], {}, False))
             got = []

@@ -19,3 +19,20 @@ PRP por UI (sem ligação): Configurações › PRP, separador "PRP por UI".
 Desligado por omissão. A chave de cada par de estações é introduzida à mão,
 igual nas duas estações, e nunca é enviada. Cabeçalho e conteúdo ficam
 legíveis para todos, a chave só comprova a origem.
+@sub SHELL
+Consola Linux via admin PRP (desligada por omissão, só Linux, macOS não
+testado). Liga-se só na própria estação de destino: Definições › PRP ›
+Opções, "Permitir a consola" (primeiro vem o aviso). "Configurar a
+consola …" tem os indicativos autorizados (com SSID), as chaves por par de
+estações e o travão. Nunca pela rede, nunca por importação.
+Necessário: login PRP, nível admin, o indicativo na lista e a mesma chave
+shell nas duas estações (criada numa, colada na outra, nunca enviada).
+Uso: janela admin PRP, separador "Consola", modo "Shell Linux": Abrir,
+enviar linha, Ctrl-C, Fechar. Tudo continua legível no ar, cada linha fica
+na auditoria de segurança. Nunca escreva palavras-passe (su, passwd e sudo
+sem -n são recusados).
+Se o PoPT corre como root, a shell só abre com "Permitir também quando o
+PoPT corre como root" (não recomendado). Um registo local da saída
+(desligado por omissão) fica em data/prp_shell, só para o utilizador PoPT.
+As definições avisam de root, sudo sem palavra-passe, grupos como docker e
+lista vazia.

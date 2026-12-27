@@ -572,6 +572,39 @@ pop3 = {
 - Changes take effect without a restart: the server stops the listener, keeps the running sessions to their
   end, and listens with the new values (port/bind); `on → off` ends all sessions with `-ERR [SYS/TEMP]`.
 
+### 9a. Over the NET/ROM IP (PRIO 105, R71; SERVER_NETROM_IP.md 5a, 6)
+
+POP3, NNTP and SMTP alike (`bbs/mail_server/radio.py`, `MailServers._radio_start`):
+
+- A running mail server gets a second instance through `core.routing.ip.ip_servers.SecondListener(name)`. It
+  binds on `routing['ip']['kernel']['ip']` with the port of `routing['ip']['servers'][name]` once that switch is
+  on and `popt0` is there; it waits and tries again every 10 s (core tasker). The mail server off (or not
+  started): no second instance. The switch off: the second instance stops, its sessions end.
+- Settings of the second instance (`radio_cfg`): the mail server's own, but `bind`/`port` from the listener, no
+  TLS (`tls_cert`/`tls_key` empty, so no STLS / STARTTLS in CAPA, CAPABILITIES, EHLO), `allow_plain` fixed on,
+  `max_conn` at most 2, `max_conn_ip` at most 1, `idle_auth` at least 180 s, `idle_trans` at least 900 s. NNTP
+  POST stays shut there (it needs TLS or loopback). The maildrop locks, NNTP session counts and the day counter
+  are shared with the normal instance.
+- Before any protocol byte: `ip_servers.peer_allowed` (else `ip_servers.refuse`, closed without a word; loopback
+  never) and an `ip_servers.ConnGate` (2 at once, 1 per sender, 6 per sender and minute; over it: closed without a
+  word, counted as `busy`, no security event).
+- Security (`RadioSecurity`): every report carries `via='netrom_ip'`; it registers no service (the normal
+  instance holds the registration); the login brake of the mail server (5 failures in 600 s, locked 600 s) counts
+  also with the security system on, because the engine's protect list must not hold for a sender over radio.
+- No login with sysop rights (`RadioAuth`, `MailServers._radio_refused` -> `ip_servers.radio_login_refused`,
+  DEV-Core's one rule for every server on the NET/ROM IP): an own call (station calls, the box call
+  `bbs_main.user`, the BBS sysop `bbs_main.sysop`; base call), the GUI role `admin` (`gui_role_of`; operator may)
+  or CLI rights up to `routing_sysop` / `all` (`ip_servers.cli_sysop_check` with the BBS's user DB) are refused
+  after the password check with the answer of a wrong password; a check that fails refuses.
+- An error between accept and the selector closes the connection and frees its gate place (SECURITY>BBS-73 KANN
+  2).
+- The idle clock of a session stands still while its answer is not out yet (the server's buffer or the host's
+  TCP, `ip_servers.unsent_bytes`): 30 KB take minutes at 1200 Bd.
+- Status: `MailServers.state()[name]['radio']` = `{state, reason, port}` of the listener (no address). The warning
+  "passwords in plain text over radio" at the start of the instance and in `HELP MAILSRV`.
+- Tests: `tests/test_bbs_mailsrv_netrom_ip_r71.py` (a false kernel interface with kernel.ip 127.0.0.1, the real
+  server).
+
 ## 10. Tests for DEV-Testwache (built, see the Tests row)
 
 Unit (no socket, `Pop3Session` with a fake maildrop):

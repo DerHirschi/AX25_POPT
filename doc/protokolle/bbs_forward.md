@@ -1029,10 +1029,11 @@ args  days     int 1..DAYS_MAX (90), default DAYS_DEFAULT (30); else refused (Va
       partner  '' = all, else one BBS call (letters/digits, at most 9): only its edges, the origins via it and
                their boxes
 ->    {own, days, more,
-       nodes:    [{call, address, region, first, last, partner, reachable, passive}]   at most NODES_MAX
+       nodes:    [{call, haddr, region, first, last, partner, reachable, passive}]     at most NODES_MAX
        edges:    [{src, dst, n, n_bl, med_s, last_day}]                                at most EDGES_MAX
        origins:  [{origin, via, n, med_hops}]                                          at most ORIGINS_MAX
-       partners: {call: {bps, runs, aborts, down, fail_since, last_good, balance_pn, bl_group}}}
+       partners: {call: {bps, runs, aborts, down, fail_since, last_good, balance_pn, bl_group, held,
+                         queue: {n, oldest}}}}
 ```
 
 * The days are the last `days` UTC days including today; the day in memory is flushed first.
@@ -1042,10 +1043,17 @@ args  days     int 1..DAYS_MAX (90), default DAYS_DEFAULT (30); else refused (Va
   3.17 (`netrom`, `mh`, `beacon`, '' ; asked only for the boxes sent), `passive` = only heard (src `passive`).
 * `partners`: every own forward partner – speed, sessions and aborts of 3.18, `down` after
   `fwd_balance_fail_h`, `fail_since`/`last_good` epoch or None, the switch `fwd_balance_pn`, the active bulletin
-  group or ''.
+  group or ''. R71 (GUI-2>BBS-20): `held` = blocked by the sysop (`BBSStatus.is_blocked`, the lock of the
+  schema); `queue` = the open forward entries of the partner (flags F, S=, SW, $; the B5 data of
+  `fwd_route_data.queue_of`): `n` and `oldest` (epoch of the first sight in the queue since the start, None
+  without one). A queue that cannot be read is left out (`n` 0, WARNING throttled).
 * `more` is true when anything was left out: by the maxima, or by the byte budget `RESULT_BUDGET` of the JSON
   form (below the 192 KiB of a facade result): first the weakest edges, then origins, then the oldest boxes.
 * Only BBS calls, H addresses and numbers: no BID, subject, text or user call (the tables hold none).
+* R71: `haddr` is the H address of the node (until R71 `address`: an address key is redacted for a network
+  client below admin, `leaks.ADDR_KEY`). Since the key no longer redacts, the value is checked
+  (`haddr_of` in bbs/bbs_fwd_net.py): a BBS call with a digit first, then labels of A-Z 0-9 # -, at most 60 characters, no IPv4;
+  anything else (an IP, a host name) becomes ''. `region` is taken from `haddr`.
 * Without the 58c tables (old DB layer): only `partners`, empty lists. BBS off: the job fails (`BBS is off`).
 
 Constants of 3.17–3.20 (checked by `tests/test_bbs_spec_58cd_r70.py` against the code):
@@ -1086,6 +1094,41 @@ Constants of 3.17–3.20 (checked by `tests/test_bbs_spec_58cd_r70.py` against t
 | `bbs_fwd_net.EDGES_MAX` | 1200 |
 | `bbs_fwd_net.ORIGINS_MAX` | 600 |
 | `bbs_fwd_net.RESULT_BUDGET` | 180224 |
+
+### 3.21 Route of a PN to a box (R71, PRIO 101 c, KOORDINATION>BBS-402)
+
+The network view (DEV-GUI-2) and the route audit rules B6–B10 ask which partner a PN to a box would take and
+why: query `bbs.route_why_box` (`bbs/bbs_ui_port_paths.py`, data `BBS.route_why_box`). Role operator, local
+only, slow. The same role as `route_why` (3.8), but for an address instead of a stored mail: the lookup of
+`pn_route` (3.16, address made whole by `submit.full_address`, the real address check, `_get_fwd_bbs_pn` with
+its trace) for a PN `SYSOP@address`. Read only: nothing stored, no queue entry, no sysop PN, quiet log.
+
+```
+args  address  str, 1..40 characters of A-Z 0-9 . # - (a BBS call or an H address); else refused (ValueError)
+->    {at,                            the address made whole (upper case), else the one asked (not
+                                      'address': below admin a network client would get it redacted)
+       box,                           its BBS call
+       kind: 'pn',
+       partner,                       the partner the PN would take, '' if none
+       reason,                        the trace reason of that partner (direct, rule_call, rule_bbs, rule_h,
+                                      auto_path, balance), else local | no_route | retry | bad_address
+       refused,                       with bad_address: the text key of the address check, else ''
+       steps:        [{partner, reason, arg}]   the trace, in the order of the partner list
+       alternatives: [{partner, reason, arg}]   other partners that would take it: from the trace, else reason
+                                                'reroute' - not held, not down, no block rule (rw.refuses with
+                                                the global blocks, as the reroute of 3.8); only with a partner
+       blocked:      [{partner, why}]           why: a block rule of the trace (call_block, bbs_block, h_block,
+                                                global_block, pn_off), held (blocked by the sysop) or down
+                                                (only errors for fwd_balance_fail_h, 3.18)}
+```
+
+* The lookup stops at its first hit like the forward does: partners after it are `after_pick` in `steps`.
+* Texts: `get_strTab('bbs_rw_' + reason)` / `('bbs_rw_' + why)`; the keys `bbs_rw_local`, `bbs_rw_no_route`,
+  `bbs_rw_retry`, `bbs_rw_bad_address`, `bbs_rw_held`, `bbs_rw_down` and `bbs_rw_reroute` are new in R71 (11
+  languages).
+* Only BBS calls, H addresses, text keys and numbers: no user call, BID, subject, IP or port (`arg` is the
+  matching rule value of the partner settings: a call, BBS or H part, at most 40 characters).
+* BBS off: the job fails (`BBS is off`).
 
 ## 4. States
 

@@ -1,6 +1,6 @@
 from datetime import timedelta
 
-from bbs.bbs_constant import GET_MSG_STRUC
+from bbs.bbs_constant import automail_msg_conf
 from cfg.constant import DEF_STAT_QSO_TX_COL, DEF_STAT_QSO_RX_COL, DEF_PORT_MON_TX_COL, DEF_PORT_MON_RX_COL, \
     DEF_PORT_MON_BG_COL, TNC_KISS_CMD, TNC_KISS_CMD_END, DEF_STAT_QSO_BG_COL, DEF_TEXTSIZE, TASK_TYP_BEACON, \
     TASK_TYP_MAIL, CLI_TYP_NO_CLI
@@ -108,6 +108,13 @@ def getNew_port_cfg():
         parm_T1_min = 3000,          # R41: lower limit of T1 in ms, every port type (AX.25 2.2 initial T1 3 s)
         parm_T1_max = 30000,         # R42: upper limit of the grown T1 in ms (retries; never below 3 x SRTT)
         parm_T1_jitter = 30,         # R42 AX-HT1: random addition to T1 in percent (hidden stations behind a digi)
+        parm_T1_hold_dcd = False,    # P99 B rule 7: T1 held while another station's carrier holds the channel (Dire Wolf DCD)
+        # P99 B step 2: source of port.channel_busy_s() for rule 7 (poptGPIO/edge_service.py, doc/direwolf_dcd_gpio.md)
+        parm_dcd_source = 'dw_lines',       # 'dw_lines' (Dire Wolf DCD lines) | 'gpio' | 'off'
+        parm_dcd_gpio_pin = -1,             # BCM number of the DCD / squelch input, -1 = none
+        parm_dcd_gpio_active_low = True,    # True: active at 0 V (optocoupler with pull-up)
+        parm_dcd_gpio_debounce_ms = 20,     # ms a new level must stand before it counts
+        parm_dcd_gpio_hold_ms = 100,        # ms the channel stays busy after the line went idle
         parm_T1_hold_total = 300,    # R42: TX confirmation, T1 held at most this many s per link since the peer was heard (0 = no cap)
         parm_rnr_courtesy = False,          # R43 RNR channel courtesy (AX25_RNR_HOEFLICHKEIT 5.7), port = link default
         parm_rnr_courtesy_hold_s = 10,      # s, peer held after the last foreign frame
@@ -322,11 +329,9 @@ def getNew_BBS_REJ_cfg():
     )
 
 def getNew_AUTOMAIL_task():
-    msg_conf        = GET_MSG_STRUC()
-    msg_conf['msg'] = ''
     return dict(
         task_typ        = TASK_TYP_MAIL,
-        msg_conf        = dict(msg_conf),
+        msg_conf        = automail_msg_conf(),     # plain data, no header (live log: b'' refused every save)
         conf_enc        = 'UTF-8',
         env_vars        = False,
         scheduler_cfg   = dict(getNew_schedule_config()),
@@ -598,6 +603,7 @@ def getNew_maniGUI_parm():
         gui_cfg_mon_ports_off       = [],       # port IDs (int) with monitor output off
         gui_cfg_mon_filter          = {},       # {} = filter off; normalized by the model
         gui_cfg_mon_fbar_open       = False,    # GUI-79: monitor quick filter open (floating field)
+        gui_cfg_mail_sig_open       = False,    # R71 user wish: new mail, preview of signature/footer unfolded
         gui_cfg_stat_bar_top        = True,     # GUI-79: channel status bar above the QSO (AX25StatusFrame)
         gui_cfg_stat_bar_bottom     = True,     # GUI-79: channel status bar below the QSO (ConnStatusBar)
         # Monitor colors per category (DEV-GUI G6b, gui/guiMain/mon_color_model.py); {} = all off
@@ -875,13 +881,17 @@ def getNew_PRP_cfg():
         cli_esc_always=True,        # CLI-ESC standardmäßig im Handshake aktivieren
         handshake_timeout=90,       # Sekunden bis ein unbeantworteter Handshake verworfen wird
         admin_run_cmd=False,        # PRP-Admin RUN_COMMAND erlauben (Standard: aus!)
-        admin_run_cmd_whitelist=[], # Erlaubte Befehle (erstes Wort). Leer + aktiv = alle
+        admin_run_cmd_whitelist=[], # Erlaubte Befehle (erstes Wort). Leer = keiner (N41)
         ui_enabled=False,           # PRIO 76: PRP datagrams over UI frames (off; local only, keys per pair)
         ui_mode='normal',           # burst planner: passive / normal / aggressive (prp/prp_ui/burst.py)
         ui_obj_enabled=False,       # spec appendix C: objects over UI frames (off; local only)
         ui_obj_passive=False,       # collect pieces of others' transfers (C.10)
         ui_obj_mode='passive',      # burst planner mode for object pieces (D3)
         ui_obj_bc_from=[],          # broadcast senders accepted (calls without SSID)
+        admin_shell=False,          # PRIO 104: line shell over PRP-Admin (off; local only, shell key per pair; spec D)
+        admin_shell_calls=[],       # admin calls with SSID allowed to open it ('all'/'*' do not count)
+        admin_shell_root_ok=False,  # PRIO 104 K-3: allow the shell while PoPT runs as root (off; local only)
+        admin_shell_transcript=False,   # PRIO 104 K-5: keep the shell output in data/prp_shell/ (off; local only)
     )
 
 def getNew_RightLevelTab():

@@ -33,6 +33,10 @@ LOCAL_TEXT = 'only from the local user interface'
 # whole names that never run for a network client, whatever the role (SKIZZE §4)
 CORE_ONLY = frozenset({
     'notify.popup_take',                # takes the popups of the core's window (full addresses): theirs alone
+    # PRIO 104 (spec prp.md D.2/D.3, SECURITY>PRP-64 MUSS 2): the console switch and its keys, also with remote_system
+    'prp.shell_state', 'prp.shell_check', 'prp.shell_set', 'prp.shell_key_new', 'prp.shell_key_set',
+    'prp.shell_key_remove', 'prp.shell_brake_lift',
+    'prp.shell_client', 'prp.shell_client_send',      # K6: the console of a station, not from the net (K-7)
 })
 
 # shell, computer, files and programs of the core's computer (SKIZZE §2.2 gui.remote_system, N173 F2)
@@ -81,6 +85,7 @@ SAFE_REMOTE = {
 }
 
 PRP_SYSTEM_SUB_OPS = frozenset({'RUN_COMMAND', 'REBOOT', 'SHUTDOWN', 'FILE_DOWNLOAD', 'FILE_CHUNK_REQ'})
+PRP_CORE_ONLY_SUB_OPS = frozenset({'SHELL'})
 
 # step-up (SKIZZE §5; with gui.step_up on, default off): passwords, roles, accounts, security lists, import,
 # the openings of the rights, quitting PoPT and everything of REMOTE_SYSTEM
@@ -96,7 +101,11 @@ STEP_UP = frozenset({
     'prp.ui_key_set', 'prp.ui_key_remove', 'udbsync.key_new', 'udbsync.key_set', 'udbsync.key_clear',
     'core.quit',
 }) | REMOTE_SYSTEM
-STEP_UP_ALWAYS = frozenset()            # F5 (another account admin, another admin's password): DEV-Rechte names them
+# F5 (N173 'B': another account becomes admin, a password for another admin account - GUI, SYS, PRP, mail, telnet)
+# depends on the arguments, not on the name: _account_step_up asks rights_manager.f5_action and answers 'always'
+# (RECHTE R71 #4). No command is F5 by its name alone, so this set stays empty on purpose; a name put here asks
+# each time.
+STEP_UP_ALWAYS = frozenset()
 
 # a notice (warn) at the core's computer each time a remote admin runs it (SKIZZE §3, SECURITY>CORE-70 M4)
 NOTICE_ALWAYS = {
@@ -112,7 +121,10 @@ def _remote_lock_rule(args, rec):
 
 
 def _prp_admin_rule(args, rec):
-    return REMOTE_SYSTEM_TEXT if str(args.get('sub_op', '')) in PRP_SYSTEM_SUB_OPS else ''
+    sub_op = str(args.get('sub_op', ''))
+    if sub_op in PRP_CORE_ONLY_SUB_OPS:
+        return CORE_ONLY_TEXT               # PRIO 104 K-7: the console of another station, not from the net (yet)
+    return REMOTE_SYSTEM_TEXT if sub_op in PRP_SYSTEM_SUB_OPS else ''
 
 
 # ---------------------------------------------------------------------------------------------- accounts (DEV-Rechte)
@@ -158,6 +170,64 @@ def _cfg_items(name, args):
     return [(item.get('area'), item.get('value')) for item in args.get('items') or () if isinstance(item, dict)]
 
 
+# ------------------------------------------------------- facade setters: the cfg.set rules (SECURITY>RECHTE-41)
+# A command that writes config areas itself (not cfg.set) names here what it would write: items(args) ->
+# [(area, old value, new value)], computed the way the command does. Its areas then get the same checks as
+# cfg.set - REMOTE_SYSTEM for a program/file field (FILE_AREAS), step-up and the notice for an endpoint, '***'
+# unchanged. A new such command without an entry here bypasses gui.remote_system (S2: sched.set_options wrote
+# planner_cfg.cmd_enabled from the net; the Testwache's guard test looks for the next one)
+def _planner_items(args):
+    from cfg.popt_config import POPT_CFG
+    from cfg.planner_cfg import normalize_planner_cfg
+    from schedule.plan_view import cfg_with_options
+    stored = POPT_CFG.get_planner_cfg() or {}
+    options = args['options']
+    if not isinstance(options, dict):
+        raise TypeError('options: a dict')
+    # the old value as the command sees it (a missing key: its default) - a default is no change of the client
+    return [('planner_cfg', normalize_planner_cfg(stored), cfg_with_options(stored, options))]
+
+
+def _mailsrv_items(args):
+    """ bbs.mailsrv_apply (DEV-BBS, R71): what apply_form writes; switching off counts as no change there """
+    from bbs.mail_server.cfg_apply import mailsrv_items
+    return mailsrv_items(args)
+
+
+def _aprs_items(args):
+    """ aprs.settings_save (SECURITY>KOORDINATION-461 S1): aprs_ais gets the changed keys over the stored ones,
+    aprs_digi / aprs_igate / aprs_srv are replaced as a whole - the endpoints (aprs_srv on/bind/port/allow/public,
+    aprs_ais ais_host) and the secrets then get the notice and the step-up of cfg.set """
+    ais = args['ais']
+    areas = args.get('areas') or {}
+    if not isinstance(ais, dict) or not isinstance(areas, dict):
+        raise TypeError('ais, areas: dicts')
+    old_ais = _stored('aprs_ais') or {}
+    items = [('aprs_ais', old_ais, dict(old_ais, **ais))]
+    return items + [(area, _stored(area), value) for area, value in sorted(areas.items())]
+
+
+FACADE_ITEMS = {
+    'sched.set_options': _planner_items,
+    'bbs.mailsrv_apply': _mailsrv_items,
+    'aprs.settings_save': _aprs_items,
+}
+# a local switch the net may always turn off (closing frees nothing): area -> keys (KOORDINATION R71, S2)
+CLOSE_ALWAYS = {'planner_cfg': frozenset({'cmd_enabled'})}
+
+
+def _items3(name, args) -> list:
+    """ (area, old, new) of cfg.set / cfg.set_many (old: the stored area) or of a facade setter """
+    if name in FACADE_ITEMS:
+        return list(FACADE_ITEMS[name](args))
+    return [(area, _stored(area), value) for area, value in _cfg_items(name, args)]
+
+
+def _closing(area, key, new) -> bool:
+    """ key of area is a CLOSE_ALWAYS switch and new sets it off """
+    return key in CLOSE_ALWAYS.get(area, ()) and isinstance(new, dict) and new.get(key) is False
+
+
 # ------------------------------------------------------------------ cfg.set: fields on this computer (CORE-72)
 # cfg/schema LOCAL_FIELDS name a program, file, device or network endpoint of this computer. From the net:
 #   FILE_AREAS (program, file, device): only with gui.remote_system (REMOTE_SYSTEM_TEXT) - else the switch were
@@ -166,7 +236,17 @@ def _cfg_items(name, args):
 # a field of NET_AREAS listed in FILE_FIELDS is a file (TLS certificate and key) and counts as FILE_AREAS
 FILE_AREAS = frozenset({'pipe_cfgs', 'ext_process', 'printer_cfg', 'ft_cfg', '1wire_cfg', 'planner_cfg',
                         'beacon_tasks'})
-NET_AREAS = frozenset({'aprs_srv', 'bbs_mail_servers', 'mcast_cfg', 'bbs_main', 'aprs_ais'})
+NET_AREAS = frozenset({'aprs_srv', 'bbs_mail_servers', 'mcast_cfg', 'bbs_main', 'aprs_ais', 'db_cfg', 'notify'})
+# endpoints net_admin knows beside cfg/schema LOCAL_FIELDS (those also rule the config import; these areas are
+# local only there anyway): the database with all user data (backend switches sqlite/mysql) and where alerts go
+# (Telegram chats and API, the receivers of a BBS mail, the kind of a target) - SECURITY>KOORDINATION-527 SOLL 3/4
+NET_EXTRA_FIELDS = {
+    'db_cfg': frozenset({'backend', 'host', 'port', 'name', 'user'}),
+    'notify': frozenset({'chat_ids', 'api_url', 'call', 'type'}),
+}
+# areas cfg.set never writes from the net, also with remote_system: they have a command of their own with
+# step-up and notice (SECURITY>KOORDINATION-527 MUSS 1)
+CORE_ONLY_AREAS = {'security': 'security.cfg_set'}
 FILE_FIELDS = frozenset({'tls_cert', 'tls_key'})
 WEB_FILE_FIELDS = frozenset({'tls_cert', 'tls_key'})        # web sys/bbs: PEM files (not in LOCAL_FIELDS)
 
@@ -237,7 +317,7 @@ def new_leaves(old, new, match) -> list:
 
 def _local_field_match(area):
     from cfg.schema import LOCAL_FIELDS, is_local_field
-    fields = LOCAL_FIELDS.get(area, ())
+    fields = tuple(LOCAL_FIELDS.get(area, ())) + tuple(sorted(NET_EXTRA_FIELDS.get(area, ())))
     return lambda key: is_local_field(key, fields)
 
 
@@ -253,25 +333,314 @@ def cfg_hits(area, old, new) -> tuple:
     return [k for k in keys if k in FILE_FIELDS], [k for k in keys if k not in FILE_FIELDS]
 
 
+# ------------------------------------------------- port_cfgs: devices of this computer (SECURITY>KOORDINATION-464)
+# Not in LOCAL_FIELDS: parm_PortParm is a device only for some port types ((host, port) of KISSTCP/AXIP is no
+# file), and LOCAL_FIELDS would also keep it out of every config import. So a rule of its own here: per port
+# the things of this computer it opens - the serial device or kernel interface (DEVICE_PORT_TYPES), the serial
+# device of a mesh port, the serial device and PTY link of the TNC2 emulator (set, whatever the transport) and
+# the managed instance it starts (parm_ext_instance). A new or other one from the net: REMOTE_SYSTEM. Emptied
+# or a port removed frees nothing: always allowed. The DCD/GPIO fields go here too (DEV-Direwolf)
+DEVICE_PORT_TYPES = frozenset(('KISSSER', '6PACK', 'AX25KERNEL'))
+MESH_PORT_CFG = {'MESHTASTIC': 'parm_meshtastic', 'MESHCORE': 'parm_meshcore'}
+PORT_SUB_DEVICES = {'parm_tnc2emu': ('ser_dev', 'pty_link')}
+
+
+def _port_parm_first(conf):
+    parm = conf.get('parm_PortParm')
+    if isinstance(parm, (list, tuple)):
+        parm = parm[0] if parm else ''
+    return str(parm or '').strip()
+
+
+def port_devices(conf) -> dict:
+    """ {field: value} of what one port config opens or starts on this computer (empty values left out) """
+    if not isinstance(conf, dict):
+        return {}
+    from ax25.ax25_ports.mesh.config import CONN_SERIAL, is_serial_device
+    out = {}
+    typ = str(conf.get('parm_PortTyp') or '').upper()
+    first = _port_parm_first(conf)
+    mesh = conf.get(MESH_PORT_CFG.get(typ, ''))
+    if first and (typ in DEVICE_PORT_TYPES or (typ in MESH_PORT_CFG and (
+            is_serial_device(first) or (isinstance(mesh, dict) and mesh.get('conn') == CONN_SERIAL)))):
+        out['parm_PortParm'] = first
+    for key, subs in PORT_SUB_DEVICES.items():
+        sub = conf.get(key)
+        for name in subs if isinstance(sub, dict) else ():
+            if str(sub.get(name) or '').strip():
+                out[f'{key}.{name}'] = str(sub.get(name)).strip()
+    if str(conf.get('parm_ext_instance') or '').strip():
+        out['parm_ext_instance'] = str(conf.get('parm_ext_instance')).strip()
+    from poptGPIO.edge_service import dcd_gpio_cfg      # P99 B: GPIO DCD input; source off / no pin: no device
+    if dcd_gpio_cfg(conf):
+        out['parm_dcd_gpio_pin'] = str(dcd_gpio_cfg(conf)['pin'])
+    return out
+
+
+def port_device_hits(old, new) -> list:
+    """ 'port.field' of every device, interface, PTY or managed instance the client sets new or other in port_cfgs
+    (port numbers as str: JSON knows only str keys). '***' kept, the same value again and emptying: no hit """
+    from core.ui_port.leaks import REDACTED
+    before = {str(k): port_devices(v) for k, v in old.items()} if isinstance(old, dict) else {}
+    hits = []
+    for port_id, conf in new.items() if isinstance(new, dict) else ():
+        was = before.get(str(port_id), {})
+        for field, value in sorted(port_devices(conf).items()):
+            if value != REDACTED and value != was.get(field):
+                hits.append(f'{port_id}.{field}')
+    return hits
+
+
+# ------------------------------------------------- gpio_cfg: pins of this computer (KOORDINATION>CORE-147, R71)
+# Pins switch hardware (PTT, relays) and open the remote GPIO (remote_read / remote_set, R72 mqtt_switch). From
+# the net every change that opens something needs gui.remote_system (N172/N173: switch, warning, audit, as
+# port_devices). Always open: a pin removed, a remote switch turned off (False or left out), remote_max_s lowered
+# (above 0; 0 = no limit), taken_despite: 'bus'/'alt'/'busy' added or 'unknown' removed (SECURITY>CORE-93/-95:
+# any other change, the key removed or no list = opening). The
+# rest - direction, polarity, start value, task, timers, a field left out, a new pin - opens. An area value of an
+# unknown shape: opens.
+GPIO_CLOSE_SWITCHES = frozenset({'remote_read', 'remote_set', 'mqtt_switch'})
+GPIO_LOWER_ONLY = frozenset({'remote_max_s'})
+GPIO_GROW_ONLY = frozenset({'taken_despite'})
+GPIO_MARKS_CLOSE = frozenset({'bus', 'alt', 'busy'})    # taken_despite: a pin the remote GPIO never switches
+GPIO_MARK_OPENS = 'unknown'     # its state is not readable: the remote GPIO may use it (DEV-Direwolf, SECURITY>CORE-95)
+
+
+def _gpio_field_opens(key, was, now) -> bool:
+    if now == was:
+        return False
+    if key in GPIO_CLOSE_SWITCHES:
+        return now is not False
+    if key in GPIO_LOWER_ONLY:
+        num = (int, float)
+        return not (isinstance(now, num) and isinstance(was, num) and not isinstance(now, bool)
+                    and not isinstance(was, bool) and 0 < now < was)
+    if key in GPIO_GROW_ONLY:
+        if not isinstance(now, list) or not (was is None or isinstance(was, list)):
+            return True                 # no list (now or before): opening
+        added = list(now)
+        was = was or []
+        for item in was:
+            if item in added:
+                added.remove(item)
+            elif item != GPIO_MARK_OPENS:
+                return True             # 'bus', 'alt', 'busy' (or another mark) gone: opening
+        return any(item not in GPIO_MARKS_CLOSE for item in added)     # 'unknown' added opens (CORE-95)
+    return True
+
+
+def gpio_device_hits(old, new) -> list:
+    """ 'pin.field' of every change of gpio_cfg that opens something (see above); [] = only closing ones """
+    if not isinstance(new, dict):
+        return ['gpio_cfg']
+    before = old if isinstance(old, dict) else {}
+    hits = []
+    for pin, conf in sorted(new.items(), key=lambda kv: str(kv[0])):
+        was = before.get(pin)
+        if not isinstance(conf, dict):
+            if conf != was:
+                hits.append(str(pin))
+            continue
+        was = was if isinstance(was, dict) else {}
+        for key in sorted(set(conf) | set(was), key=str):
+            if key not in conf:
+                if key not in GPIO_CLOSE_SWITCHES:      # a remote switch left out is off; any other field left
+                    hits.append(f'{pin}.{key}')         # out falls back to a default (taken_despite: CORE-93)
+                continue
+            if _gpio_field_opens(key, was.get(key), conf.get(key)):
+                hits.append(f'{pin}.{key}')
+    return hits
+
+
+def onewire_device_hits(old, new) -> list:
+    """ 1wire_cfg: the 1-Wire bus of this computer (KOORDINATION>CORE-147): every value set from the net opens;
+    a sensor removed: always allowed """
+    if not isinstance(new, dict):
+        return ['1wire_cfg']
+
+    def leaves(node, path=()):
+        if isinstance(node, dict):
+            for key, item in node.items():
+                yield from leaves(item, path + (str(key),))
+        else:
+            yield path, repr(node)                  # an emptied dict is no leaf: nothing set
+
+    before = set(leaves(old if isinstance(old, dict) else {}))
+    return sorted({'.'.join(p) for p, v in leaves(new) if (p, v) not in before})
+
+
+# ------------------------------------------- own automation rules: GPIO and radio (SECURITY>KOORDINATION-527 MUSS 2)
+# A rule with a GPIO output or radio action switches hardware past the remote GPIO line (no ALT/unknown/collision
+# lock) and, with an mqtt trigger, from Home Assistant. From the net a rule that has such an action needs
+# gui.remote_system when it is added, changed or switched on; switching off, deleting and a rule without one stay
+# free. mqtt_radio_ok (F13, 'MQTT may transmit') is a release: set only at the core's computer (CORE_ONLY).
+AUTOMATION_AREA = 'automation_rules_cfg'
+# an allow-list (SECURITY>CORE-100 KANN 1): every other action type - gpio_*, RADIO_ACTIONS, a new or unknown
+# one - counts as hardware. dx_mode too, in both directions: ending the DX mode lets beacons, forward and transfers
+# on the radio ports run again (SECURITY>CORE-101/-102, decided by KOORDINATION>CORE-149)
+AUTOMATION_SOFT_ACTIONS = frozenset({'var', 'sysop_msg', 'mqtt_publish', 'text_variant'})
+
+
+def _soft_action(act) -> bool:
+    return isinstance(act, dict) and act.get('type') in AUTOMATION_SOFT_ACTIONS
+
+
+def rule_hardware(rule) -> bool:
+    """ the rule has an action not in AUTOMATION_SOFT_ACTIONS (GPIO, radio, unknown); an unknown shape: True """
+    if not isinstance(rule, dict):
+        return True
+    actions = rule.get('actions', [])
+    if not isinstance(actions, list):
+        return True
+    return not all(_soft_action(act) for act in actions)
+
+
+def _without_switch(rule) -> dict:
+    return {k: v for k, v in rule.items() if k != 'enabled'} if isinstance(rule, dict) else {}
+
+
+def rule_change(old, new) -> tuple:
+    """ (core_only, remote_system) of a rule old (None: new) -> new from the net """
+    was = old if isinstance(old, dict) else None
+    core = (not isinstance(new, dict) or bool(new.get('mqtt_radio_ok'))) and not (
+        was is not None and was.get('mqtt_radio_ok') is True and isinstance(new, dict)
+        and new.get('mqtt_radio_ok') is True)
+    if not rule_hardware(new):
+        return core, False
+    closing = (was is not None and isinstance(new, dict) and _without_switch(new) == _without_switch(was)
+               and (new.get('enabled') is not True or was.get('enabled') is True))
+    return core, not closing
+
+
+def _rules_by_id(area_value) -> dict:
+    rules = area_value.get('rules') if isinstance(area_value, dict) else None
+    return {str(r.get('id')): r for r in rules if isinstance(r, dict)} if isinstance(rules, list) else {}
+
+
+def automation_cfg_hits(old, new) -> tuple:
+    """ ([core_only rule ids], [remote_system rule ids]) of cfg.set automation_rules_cfg; unknown shape: core """
+    rules = new.get('rules') if isinstance(new, dict) else None
+    if not isinstance(rules, list):
+        return ['automation_rules_cfg'], []
+    before = _rules_by_id(old)
+    core, remote = [], []
+    for rule in rules:
+        rid = str(rule.get('id')) if isinstance(rule, dict) else '?'
+        c, r = rule_change(before.get(rid), rule)
+        if c:
+            core.append(rid)
+        if r:
+            remote.append(rid)
+    return core, remote
+
+
+def _stored_rule(rule_id):
+    return _rules_by_id(_stored(AUTOMATION_AREA)).get(str(rule_id))
+
+
+def _automation_rule(name):
+    def rule(args, rec):
+        """ automation.rules_add / rules_update / rules_switch_on from the net """
+        if name == 'automation.rules_switch_on':
+            old = _stored_rule(args.get('rule_id'))
+            return REMOTE_SYSTEM_TEXT if old is None or rule_hardware(old) else ''
+        old = _stored_rule(args.get('rule_id')) if name == 'automation.rules_update' else None
+        core, remote = rule_change(old, args.get('rule'))
+        if core:
+            return CORE_ONLY_TEXT
+        return REMOTE_SYSTEM_TEXT if remote else ''
+    return rule
+
+
+DEVICE_RULES = {'port_cfgs': port_device_hits, 'gpio_cfg': gpio_device_hits, '1wire_cfg': onewire_device_hits,
+                AUTOMATION_AREA: lambda old, new: automation_cfg_hits(old, new)[1]}
+
+
 def _stored(area):
     from core.ui_port.cfg_port import _cfg
     return _cfg().get_area(area)[1]
 
 
+# SECURITY>PRP-66 TEIL 2 (CORE-72 "cfg.set is no way around REMOTE_SYSTEM"): PRP RUN_COMMAND starts programs on this
+# computer, asked for over PRP-Admin also by a third station. Switching it on, a new whitelist entry or any other
+# admin_run_cmd* change from the net: only with gui.remote_system. Switching off and removing entries (an empty
+# whitelist runs nothing, N41): always.
+PRP_RUN_CMD_AREA = 'prp_cfg'
+PRP_RUN_CMD_PREFIX = 'admin_run_cmd'
+PRP_RUN_CMD_SWITCH = 'admin_run_cmd'
+PRP_RUN_CMD_LIST = 'admin_run_cmd_whitelist'
+
+
+def _run_list(value) -> set:
+    if not isinstance(value, (list, tuple)):
+        return set() if value in (None, '', [], ()) else {repr(value)}      # junk counts as an entry
+    return {str(item).strip() for item in value}
+
+
+def run_cmd_widened(old, new) -> bool:
+    """ True when new (a prp_cfg value) opens RUN_COMMAND further than old. Any doubt: True (fail-closed) """
+    if not isinstance(new, dict):
+        return False
+    old = old if isinstance(old, dict) else {}
+    for key, value in new.items():
+        if not (isinstance(key, str) and key.startswith(PRP_RUN_CMD_PREFIX)):
+            continue
+        before = old.get(key)
+        if key == PRP_RUN_CMD_SWITCH:
+            if value is not False and before is not True and value != before:
+                return True                 # off -> on (or anything but exactly False)
+        elif key == PRP_RUN_CMD_LIST:
+            if _run_list(value) - _run_list(before):
+                return True                 # a new entry
+        elif value != before:
+            return True                     # a later admin_run_cmd* setting: changed is widened
+    return False
+
+
 def _cfg_rule(name):
     def rule(args, rec):
-        """ web.gui only narrower (SKIZZE §4); a program, file or device of this computer: REMOTE_SYSTEM (CORE-72) """
-        for area, value in _cfg_items(name, args):
-            old = _stored(area)
-            if area == 'web':
-                why = area_rule('web', old, value)
-                if why:
-                    return why
-            files, _net = cfg_hits(area, old, value)
-            if files:
-                return REMOTE_SYSTEM_TEXT
-        return ''
+        """ web.gui only narrower (SKIZZE §4); a program, file or device of this computer: REMOTE_SYSTEM (CORE-72);
+        cfg.set, cfg.set_many and the facade setters (FACADE_ITEMS). Every item is looked at: a CORE_ONLY one
+        later in a set_many wins over a REMOTE_SYSTEM one before it (remote_system clears only that) """
+        remote = ''
+        for area, old, value in _items3(name, args):
+            why = _cfg_item_rule(area, old, value)
+            if why and why != REMOTE_SYSTEM_TEXT:
+                return why
+            remote = remote or why
+        return remote
     return rule
+
+
+def _cfg_item_rule(area, old, value) -> str:
+    if area in CORE_ONLY_AREAS:
+        return f'{CORE_ONLY_TEXT} (from the net: {CORE_ONLY_AREAS[area]})'
+    if area == PRP_AREA and new_leaves(old, value, _is_shell_key):
+        return CORE_ONLY_TEXT               # the console: never from the net, also with remote_system
+    if area == AUTOMATION_AREA and automation_cfg_hits(old, value)[0]:
+        return CORE_ONLY_TEXT               # mqtt_radio_ok: a release at the core's computer only (F13)
+    if area == 'web':
+        why = area_rule('web', old, value)
+        if why:
+            return why
+    if area == PRP_RUN_CMD_AREA and run_cmd_widened(old, value):
+        return REMOTE_SYSTEM_TEXT           # RUN_COMMAND starts programs here (SECURITY>PRP-66 TEIL 2)
+    files, _net = cfg_hits(area, old, value)
+    if [k for k in files if not _closing(area, k, value)]:
+        return REMOTE_SYSTEM_TEXT
+    if area in DEVICE_RULES and DEVICE_RULES[area](old, value):
+        return REMOTE_SYSTEM_TEXT
+    return ''
+
+
+# PRIO 104 (spec prp.md D.2, SECURITY>PRP-64 MUSS 2): the PRP console is switched on at the core's computer only -
+# with gui.remote_system on as well, else one remote login would open a second, wider one
+PRP_AREA = 'prp_cfg'
+PRP_SHELL_PREFIX = 'admin_shell'
+
+
+def _is_shell_key(key) -> bool:
+    return isinstance(key, str) and key.startswith(PRP_SHELL_PREFIX)
 
 
 def _cfg_secret(key) -> bool:
@@ -281,15 +650,14 @@ def _cfg_secret(key) -> bool:
 
 def _cfg_step_up(name, args) -> str:
     """ CORE-72: a network endpoint (b) or a secret (SOLL 2) the client sets: 'switch' """
-    for area, value in _cfg_items(name, args):
-        old = _stored(area)
+    for area, old, value in _items3(name, args):
         if cfg_hits(area, old, value)[1] or new_leaves(old, value, _cfg_secret):
             return 'switch'
     return ''
 
 
 def _cfg_endpoints(name, args) -> list:
-    return [f'{area}.{k}' for area, value in _cfg_items(name, args) for k in cfg_hits(area, _stored(area), value)[1]]
+    return [f'{area}.{k}' for area, old, value in _items3(name, args) for k in cfg_hits(area, old, value)[1]]
 
 
 ARG_RULES = {
@@ -298,17 +666,20 @@ ARG_RULES = {
     'cfg.set': _cfg_rule('cfg.set'),
     'cfg.set_many': _cfg_rule('cfg.set_many'),
 }
+ARG_RULES.update({name: _cfg_rule(name) for name in FACADE_ITEMS})
 ARG_RULES.update({name: _account_rule(name) for name in ACCOUNT_CMDS})
+ARG_RULES.update({name: _automation_rule(name) for name in ('automation.rules_add', 'automation.rules_update',
+                                                              'automation.rules_switch_on')})
 
 
 def _account_step_up(name, args, rec) -> str:
     """ RECHTE>CORE-9 B (F5: 'always') and C ('switch'); '' none """
     own = _base(getattr(rec, 'account', ''))
-    if name == 'userdb.sysweb_access_set':
-        if _rm('f5_action')(name, args, own):
-            return 'always'                              # (3) admin to another account, (4) another admin's pw
-        if str(args.get('password', '')):
-            return 'switch'
+    if _rm('f5_action')(name, args, own):
+        return 'always'     # (3) admin to another account, (4) a password of another admin (GUI, SYS, PRP, mail,
+        #                     telnet - KOORDINATION R71); f5_action answers '' for every other name
+    if name == 'userdb.sysweb_access_set' and str(args.get('password', '')):
+        return 'switch'
     if name in ('userdb.entry_set', 'userdb.entry_delete', 'rights.block_list_set', 'userdb.telnet_access_set'):
         if _rm('rights_opening')(name, args):
             return 'switch'
@@ -322,6 +693,8 @@ def _account_step_up(name, args, rec) -> str:
             if area in RIGHTS_AREAS and _rm('rights_opening')('cfg.set', {'area': area, 'value': value}):
                 return 'switch'
         return _cfg_step_up(name, args)
+    if name in FACADE_ITEMS:
+        return _cfg_step_up(name, args)                     # an endpoint or a secret it sets (CORE-72)
     return ''
 
 # ---------------------------------------------------------------------------------------------- web.gui (area)
@@ -465,16 +838,20 @@ def plan_notice(entry, args, rec):
         account = safe_text(str(getattr(rec, 'account', '') or '?'), 12)
         kind = NOTICE_ALWAYS.get(name)
         target = ''
-        if not kind and name == 'userdb.sysweb_access_set':
+        if not kind:
             f5 = _rm('f5_action')(name, dict(args or {}), _base(getattr(rec, 'account', '')))
             if f5:                                      # F5 each time (SKIZZE §4, CORE-72 SOLL 1); never a password
                 kind, target = f'remote_{f5}', safe_text(str((args or {}).get('call', '')), 12)
         if not kind and name in STEP_UP_ALWAYS:
             kind = 'remote_f5'
-        if not kind and name in ('cfg.set', 'cfg.set_many'):
+        if not kind and (name in ('cfg.set', 'cfg.set_many') or name in FACADE_ITEMS):
             ends = _cfg_endpoints(name, dict(args or {}))
             if ends:                                    # a network endpoint of this computer (CORE-72 (b))
                 kind, target = 'remote_endpoint', safe_text(','.join(ends), 80)
+        if not kind and name in ('cfg.set', 'cfg.set_many') and any(
+                area == PRP_RUN_CMD_AREA and run_cmd_widened(_stored(area), value)
+                for area, value in _cfg_items(name, dict(args or {}))):
+            kind, target = 'remote_run_cmd', 'prp_cfg.admin_run_cmd'   # RUN_COMMAND opened from the net
         if not kind and name == 'security.unban' and own_address_hit((args or {}).get('target'),
                                                                      getattr(rec, 'peer', '')):
             kind = 'remote_own_unban'                   # the login's own address (or its net) unbanned

@@ -91,15 +91,18 @@ def user_name(name: str) -> bytes:
 
 
 class TxFile:
-    __slots__ = ('name', 'file_id', 'data', 'body_offset', 'create_time', 'header')
+    __slots__ = ('name', 'file_id', 'data', 'body_offset', 'create_time', 'header', 'dir_headers')
 
-    def __init__(self, name, file_id, data, body_offset, create_time):
+    def __init__(self, name, file_id, data, body_offset, create_time, dir_headers=()):
         self.name = name
         self.file_id = file_id
         self.data = data
         self.body_offset = body_offset
         self.create_time = create_time
         self.header = data[:body_offset]
+        # [PB-28] the PFH for a directory frame, longest first: the file's own, then without the SHA-256 item
+        # 0x8050, then also without the user file name 0x26 (a short PACLEN, e.g. 128); each one a valid PFH
+        self.dir_headers = tuple(dir_headers) or (self.header,)
 
 
 class _PortState:
@@ -283,7 +286,12 @@ class PacsatServer:
             data = pfh_mod.build_pfh(body, file_number=int(known['id']), name=base, ext=ext, create_time=create,
                                      user_file_name=user_name(name))
             body_offset = len(data) - len(body)
-            files[int(known['id'])] = TxFile(name, int(known['id']), data, body_offset, create)
+            dirs = [data[:body_offset]]
+            for user in (user_name(name), b''):
+                short = pfh_mod.build_pfh(body, file_number=int(known['id']), name=base, ext=ext, create_time=create,
+                                          user_file_name=user, with_sha=False)
+                dirs.append(short[:len(short) - len(body)])
+            files[int(known['id'])] = TxFile(name, int(known['id']), data, body_offset, create, dirs)
         for name in [n for n in st['files'] if n not in seen]:
             st['used'][str(st['files'][name]['id'])] = now
             del st['files'][name]
@@ -501,12 +509,13 @@ class PacsatServer:
             elif offset != 0 and ps.since_pfh.get(file_id, 0) >= int(cfg['pb_tx_pfh_every']):
                 offset, source = 0, 'pfh'   # the PFH range again (3.6.2); the body goes on after it
         if offset == 0 and source != 'pfh' and cfg.get('pb_tx_dir') and file_id not in ps.dir_done:
-            entry = pb_frame.build_dir(file_id, tx.create_time, tx.header[:-len(pfh_mod.END_ITEM)],
-                                       newest=file_id == max(self.files))
-            if len(entry) <= paclen:
-                if not peek:
-                    ps.dir_done.add(file_id)
-                return pb_frame.PID_DIR, entry
+            for header in tx.dir_headers:           # the longest PFH that fits the PACLEN ([PB-28])
+                entry = pb_frame.build_dir(file_id, tx.create_time, header[:-len(pfh_mod.END_ITEM)],
+                                           newest=file_id == max(self.files))
+                if len(entry) <= paclen:
+                    if not peek:
+                        ps.dir_done.add(file_id)
+                    return pb_frame.PID_DIR, entry
             if not peek:
                 self.count('dir_too_big')
         end = min(len(tx.data), offset + piece)

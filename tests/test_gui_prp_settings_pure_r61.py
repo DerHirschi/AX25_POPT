@@ -11,7 +11,7 @@ from tests.test_prp_r61_pure import NEW_CONST, _loaded
 class TestSettingsPagesPure(unittest.TestCase):
     def test_gui_settings_load_no_prp_runtime(self):
         """ the two settings modules: no PRP module but the constant ones (and the package __init__ files) """
-        for mod in ('gui.settings.prp_ui_section', 'gui.settings.guiPRPSettings'):
+        for mod in ('gui.settings.prp_ui_section', 'gui.settings.guiPRPSettings', 'gui.settings.prp_shell_section'):
             with self.subTest(mod):
                 prp_mods = [m for m in _loaded(mod) if m.split('.')[0] == 'prp']
                 allowed = {'prp', 'prp.prp_ui', 'prp.prp_admin', 'prp.prp_admin.prp_admin_modules', *NEW_CONST}

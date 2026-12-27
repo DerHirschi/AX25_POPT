@@ -38,8 +38,9 @@ class SysPwReveal:
 
     def show(self):
         """ the "show" box was ticked: over the network, ask for the clear value """
-        if not self.remote or not self.masked_value() or self._ticket:
-            return
+        from gui.guiMain import ui_access
+        if not self.remote or not self.masked_value() or self._ticket or not ui_access.may_reveal(self._owner):
+            return                      # below admin over the network the core refuses reveal: never asked
         entry = getattr(self._tab, '_current_entry', None)
         call = getattr(entry, 'call_str', '')
         if not call:

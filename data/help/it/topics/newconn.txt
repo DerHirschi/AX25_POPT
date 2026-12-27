@@ -1,0 +1,14 @@
+# PoPT help (newconn, it) - lines <= 79 chars, see data/help/README.txt
+@short Connessione: porta, destinazione, percorso, stazione, locale
+In alto i pulsanti delle porte: quello verde è scelto. Destinazione: il
+nominativo e, separati da spazi, i digi del percorso (es. "MD2ABC MD3DIG").
+Sulle porte AXIP anche IP e porta dell’altra stazione. Sotto la stazione
+propria, il suo SSID e il canale. Il menu Cronologia cancella la lista delle
+destinazioni recenti.
+Locale (interno): collega la stazione propria scelta direttamente con un’altra
+stazione propria di questo PoPT, tramite il collegamento interno, senza porta,
+niente in aria. Percorso, AXIP e SSID spariscono; la destinazione è una scelta
+tra le altre stazioni proprie. "(senza CLI)" o "(spento)": quella stazione non
+accetta connessioni, PoPT rifiuta con un messaggio nel QSO. Il testo scritto va
+alla CLI della destinazione. Nella cronologia una tale connessione appare come
+"<destinazione> (LOCALE)". Niente arriva nella lista MH.

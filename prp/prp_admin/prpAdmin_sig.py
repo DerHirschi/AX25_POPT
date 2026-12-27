@@ -75,16 +75,27 @@ class AdminSigner:
         # L16: once the logged-in station could sign (version at login) or did sign, unsigned admin
         # requests stay refused until logout - a later claimed older version does not lower it
         self._rx_sig_required = False
+        # PRIO 104 K2: (SHA256(password), login nonce) of the login for the shell session key; gone with the key
+        self._tx_login = None
+        self._rx_login = None
 
     # == Schlüssel
-    def set_tx_key(self, key):
+    def set_tx_key(self, key, login=None):
         with self._lock:
             self._tx_key, self._tx_ctr = key, 0
+            self._tx_login = login if key is not None else None
 
-    def set_rx_key(self, key):
+    def set_rx_key(self, key, login=None):
         with self._lock:
             self._rx_key, self._rx_ctr, self.fails = key, 0, 0
             self._rx_sig_required = False
+            self._rx_login = login if key is not None else None
+
+    def shell_login(self, side: str):
+        """ (SHA256(password), nonce) of the current login - 'client': we are logged in there, 'server': the
+        other station is logged in here; None without a login """
+        with self._lock:
+            return self._tx_login if side == 'client' else self._rx_login
 
     def require_rx_sig(self):
         """ Server: from now on (until logout/new login) only signed admin requests """

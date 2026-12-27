@@ -3,6 +3,7 @@ from cfg.logger_config import logger
 from poptGPIO.gpio_backend import select_backend
 from poptGPIO.gpio_worker import GpioWorker
 from poptGPIO.pin_check import pin_warnings
+from poptGPIO.edge_service import dcd_users, yield_pins     # P99 B: one helper for the lines of DCD and automation
 from poptGPIO.poptGPIO_fnc import PIN_VALUE_DEFAULT
 
 
@@ -104,6 +105,7 @@ class poptGPIO_main:
             level = _level(pin_conf, value) if (value is not None and not dir_in) else None
             pins[pin] = (dir_in, level)
             self._pin_cfg[att_name] = pin_conf
+        yield_pins(pins)            # P99 B: a GPIO DCD input on one of them gives the line up (its port: dw_lines)
         self._worker.apply(rest, pins)
         self.cfg_generation += 1
         logger.info(self._logTag + f"ReInit done.. ({len(pins)} pins to the hardware thread)")
@@ -124,6 +126,14 @@ class poptGPIO_main:
             return False
         if pin_name in self._pin_cfg:
             logger.warning(self._logTag + f"{pin_name} already in Config")
+            return False
+        try:
+            dcd = dcd_users(pin, POPT_CFG.get_port_CFGs())
+        except Exception as ex:     # port configs not readable: the automation keeps its priority (DCD yields)
+            logger.warning(self._logTag + f"{pin_name}: DCD inputs not checked: {ex!r}")
+            dcd = []
+        if dcd:                     # P99 B: the GPIO DCD input of a port; the pin setup refuses it (no take over)
+            logger.warning(self._logTag + f"{pin_name}: refused, DCD input of {', '.join(dcd)}")
             return False
         if not self._setup_pin(pin_conf):
             return False
@@ -180,7 +190,12 @@ class poptGPIO_main:
         'busy'); [] if nothing is known against it. Pin setup window: ask before init_pin.
         The live part (ALT function, holder) is read in the hardware thread. """
         state = self._worker.call(self._backend.pin_state, int(pin_id)) or {}
-        return pin_warnings(int(pin_id), state)
+        out = pin_warnings(int(pin_id), state)
+        try:            # P99 B: the GPIO DCD input of a port (it gives the pin up and falls back to dw_lines)
+            out += [('dcd', who) for who in dcd_users(int(pin_id), POPT_CFG.get_port_CFGs())]
+        except Exception as ex:
+            logger.warning(self._logTag + f"check_pin {pin_id}: DCD inputs not checked: {ex!r}")
+        return out
 
     def get_backend_info(self):
         return self._backend.info()

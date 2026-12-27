@@ -1,22 +1,40 @@
 # PoPT CLI help (mailsrv, en) - lines <= 79 characters, see data/help/README.txt
-@short Show and switch the POP3 and NNTP server of the box (Sysop)
+@short Show and switch the POP3, NNTP and SMTP server of the box (Sysop)
 @syntax MAILSRV
-@syntax MAILSRV POP3|NNTP ON|OFF
-@syntax MAILSRV POP3|NNTP PORT <n>
-@syntax MAILSRV POP3|NNTP BIND <address>
+@syntax MAILSRV POP3|NNTP|SMTP ON|OFF
+@syntax MAILSRV POP3|NNTP|SMTP PORT <n>
+@syntax MAILSRV POP3|NNTP|SMTP BIND <address>
 @see MAILACC, MAILPW
 With POP3 a mail program (Thunderbird, fetchmail) fetches the personal
 mails (PN) of a call. With NNTP a newsreader reads the bulletins, every
-rubric is a group (e.g. bbs.amsat); read only.
-MAILSRV without arguments shows for both whether the server runs, on which
-address and with how many sessions.
-Default is off and 127.0.0.1 only. Another address opens the server to the
-network; passwords then go only encrypted with TLS (STLS or STARTTLS).
-The two servers need different ports.
-TLS files, limits and hidden rubrics are set in the BBS settings, tab
-"Mail-Server". Running sessions stay to their end after a change; OFF ends
-them.
+rubric is a group (e.g. bbs.amsat). With SMTP a mail program sends PN and
+bulletins through the box.
+MAILSRV without arguments shows for all three whether the server runs, on
+which address and with how many sessions.
+Default is off, 127.0.0.1 only and port 0: before ON every server needs a
+port of its own. Another address opens the server to the network;
+passwords then go only encrypted with TLS (STLS or STARTTLS).
+ON/OFF, PORT and BIND work only at the device or in the GUI, not over Telnet.
+SMTP takes packet addresses only, never Internet addresses:
+  MD2ABC@MD2BBS        PN to MD2ABC
+  AMSAT@WW             bulletin in the rubric AMSAT, distributor WW
+Limits per call and day: 100 PN and 500 bulletins (0 = no limit), at most
+5 recipients per mail. Files go as 7PLUS when the sysop allows attachments
+(see HELP ATTACHMENTS).
+NNTP is read only by default. With the switch "allow posting" a newsreader
+also writes bulletins (POST): only after login, only with TLS or from the
+same computer, text only. The same bulletin limit as for SMTP counts.
+TLS files, limits, POST and hidden rubrics are set in the BBS settings,
+tab "Mail-Server". Running sessions stay to their end after a change; OFF
+ends them.
+Over radio (NET/ROM IP, Linux with popt0): a server that is on and switched
+on for the NET/ROM IP in the routing settings listens also on the host
+address of popt0. There is NO TLS there: passwords go over radio in plain
+text. Only senders from the allowed nets, at most 2 sessions, 1 per sender.
+No login with sysop rights: not with the calls of the station, the box or
+the sysop, not with the admin role or sysop rights; NNTP POST stays shut
+there. Use a mail password of its own!
 SYS login only.
 Example:
-  MAILSRV NNTP PORT 10095
-  MAILSRV NNTP ON
+  MAILSRV SMTP PORT 10095
+  MAILSRV SMTP ON

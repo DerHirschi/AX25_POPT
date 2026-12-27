@@ -119,7 +119,7 @@ checks the download against a fixed checksum.
 - KISS via Serial (e.g. TNC, Linux AX.25 Device (kissattach))
 - AGWPE Client
 - AXIP via UDP
-- AX25KERNEL (Linux AX.25 Device) (root rights needed)
+- AX25KERNEL (Linux AX.25 Device; no root, but the capability CAP_NET_RAW, see "Rights on Linux" below)
 - TNC-EMU-TCP-SERVER (Pseudo TNC-Emulator Device to connect e.g. DOS-BOX (TFPCX).)
 - TNC-EMU-TCP-CLIENT (Pseudo TNC-Emulator Device to connect e.g. Amiberry (AMIGA-Emulator) (AmigaTNC))
 - TNC2-EMU (PoPT acts as a TNC2 with TheFirmware 2.7: WA8DED host mode, TF terminal mode, KISS; over TCP, PTY or serial)
@@ -128,6 +128,20 @@ checks the download against a fixed checksum.
   mesh chat window and console command MESH)
 - TELNET (access to the node console over TCP/Telnet)
 - Multiport TNC (via KISS Devices)
+
+#### Rights on Linux
+PoPT runs as a normal user; it never needs root. A few functions need one extra right:
+- AX25KERNEL port: the capability `CAP_NET_RAW`. Never give it to the system Python, or every Python program on
+  the computer gets raw sockets. Use a copy of the interpreter only for PoPT and start PoPT with it:
+  `python3 -m venv --copies ~/popt-venv`, `sudo setcap cap_net_raw=ep ~/popt-venv/bin/python3`,
+  `~/popt-venv/bin/python3 PoPT.py`. The interface call must differ from the PoPT call.
+- Serial devices (KISS serial, 6PACK, TNC2-EMU serial, printer): the group `dialout` (printer on parallel/USB: `lp`).
+- GPIO pins on a Raspberry Pi: access to `/dev/gpiochip*`, usually the group `gpio`. Sensor values (1-Wire,
+  BME280 via the kernel IIO driver) are read from /sys and need no extra right.
+- Kernel IP (console KERNELIF, Linux TUN): no right while running; root creates the TUN device once for the
+  PoPT user, e.g. `ip tuntap add dev popt0 mode tun user <popt-user>`.
+- A service port below 1024 (Telnet, web, mail servers) would need `CAP_NET_BIND_SERVICE`; use ports from 1024
+  up instead (e.g. Telnet 4719).
 
 #### Tools / Functions / Buildins
   <img src="https://repository-images.githubusercontent.com/600855071/e2db0bca-43d0-4c66-815c-0dad85c4d500" width="60%" height="60%"/>

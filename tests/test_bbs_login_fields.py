@@ -52,19 +52,30 @@ class TestGuiBbsPwAnswer(unittest.TestCase):
     """ Fern-S2 order 7: the core's refusal of a short stored BAYCOM password shows the window's warning """
 
     def test_refusal_warns_other_errors_do_not(self):
+        """ the short BAYCOM password has its own warning; since R71 #6 (e9653a30f, never a silent loss) any other
+        refusal warns too (userdb_entry_not_saved) and reads the entry again; a success and a closing window say
+        nothing. The window always has current_ent (UserDB.__init__) - the stub as well. """
         from types import SimpleNamespace
-        from unittest.mock import patch
+        from unittest.mock import call, patch
         from gui.UserDB import guiUserDB as mod
-        win = SimpleNamespace(_getTabStr=lambda k: k, _quit=False)
+        reloaded = []
+        win = SimpleNamespace(_getTabStr=lambda k: '{} {}' if k == 'userdb_entry_not_saved' else k, _quit=False,
+                              current_ent=SimpleNamespace(call_str='MD1ABC'), _reload_entry=reloaded.append)
         after = []
         with patch.object(mod, 'WarningMsg') as warn:
             done = mod.UserDB._fields_sent(win, lambda ok, error: after.append((ok, error)))
             done(False, 'userdb_bbs_pw_short')
             warn.assert_called_once_with('userdb_bbs_pw', 'userdb_bbs_pw_short')
             done(True, '')
-            done(False, 'MD1ABC: no User-DB entry')
-            warn.assert_called_once()
-        self.assertEqual(after, [(False, 'userdb_bbs_pw_short'), (True, ''), (False, 'MD1ABC: no User-DB entry')])
+            self.assertEqual(warn.call_count, 1)
+            done(False, 'MD1ABC: own account from afar')
+            self.assertEqual(warn.call_args_list[-1], call('user_db', 'MD1ABC MD1ABC: own account from afar'))
+            win._quit = True
+            done(False, 'late answer')
+            self.assertEqual(warn.call_count, 2)
+        self.assertEqual(reloaded, ['MD1ABC'])
+        self.assertEqual(after, [(False, 'userdb_bbs_pw_short'), (True, ''), (False, 'MD1ABC: own account from afar'),
+                                 (False, 'late answer')])
 
 
 class TestGuiSaveBbsPw(unittest.TestCase):

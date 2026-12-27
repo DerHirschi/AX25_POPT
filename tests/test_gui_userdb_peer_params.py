@@ -2,7 +2,7 @@ import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
 """U7-6 (KOORDINATION>USERDB-52): user DB window, tab "Stations" - frame "Learned link parameters", read only. The
 records are read in a worker thread and shown by the Tk thread; without a store or with a DB error it says "not
 available", with nothing learned it says so (and that learning is off, when it is). Fits in every language, both
-window sizes and clam/alt/classic with +10 % fonts. Calls invented (MD<n>xxx), temp data dir, no tiles."""
+window sizes and clam/alt/classic with +10 % fonts (P99: with the reception line and its time course shown). Calls invented (MD<n>xxx), temp data dir, no tiles."""
 import time
 import tkinter as tk
 import tkinter.font as tkfont
@@ -20,7 +20,7 @@ from tests import test_gui_userdb_mh_fit as fx
 NOW = int(time.time())
 
 
-def record(call, port, sw='MD-Node 1.0 mit langer Versionsangabe'):
+def record(call, port, sw='MD-Node 1.0 mit langer Versionsangabe', rx=True):
     rec = pp.empty_record(call, port, now=NOW - 86400)
     rec['links'] = 12
     for i in range(8):
@@ -28,6 +28,10 @@ def record(call, port, sw='MD-Node 1.0 mit langer Versionsangabe'):
         rec['samples']['resp'].append([0.4, 0.5, NOW - 500 + i, i])
         rec['samples']['t3'].append([180.0, 1.0, NOW - 400 + i, i])
         rec['samples']['n2'].append([10, 1.0, NOW - 300 + i, i])
+    if rx:          # P99: reception samples of a Dire Wolf port - the fit tests then see the reception line too
+        for i in range(12):
+            rec['samples']['rx_level'].append([40 + (i * 7) % 30, 1.0, NOW - 7200 + i * 600, 0])
+            rec['samples']['rx_fec'].append([1 if i % 4 == 0 else 0, 1.0, NOW - 7200 + i * 600, 0])
     rec.update(maxframe_min=4, paclen_min=236, modulo=8, dama=False, sw=sw, last_seen=NOW)
     return pp.normalize(rec)
 
@@ -159,6 +163,12 @@ class TestFit(_Base):
 
     def _fit(self, win, theme=''):
         from gui.gui_classes import guiCL_fit
+        frame = win._peer_params_frame          # P99 c: the worst case - both hints with the button shown
+        if frame._rec is not None:
+            frame._own[frame._rec.get('port')] = {'fx25tx': 0, 'il2ptx': -1}
+            frame._live = {'rx_il2p': {'n': 5}}
+            frame._show_hint()
+            win.update_idletasks()
         bad = [(theme, guiCL_fit.fit_line('userdb', r)) for r in guiCL_fit.fit_report(win)]
         bad += [(theme, 'scroll', r['where']) for r in guiCL_fit.scroll_report(win) if r['scrolls']]
         return bad + self._columns_shown(win, theme)

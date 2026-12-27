@@ -37,6 +37,10 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # and the reason is written here.
 BIND_SITES = {
     'web/server.py': 'web.<area>.enabled never on, host/port/tls_*/behind_proxy/allowed_hosts local',
+    'web/radio_bbs.py': 'web.bbs /lite over the NET/ROM IP (PRIO 105): binds only on routing.ip.kernel.ip, never on '
+                        'the host of the bbs area; routing.ip.servers[web.bbs] on only if file AND local, its port, '
+                        'ip.kernel and allowed_nets local (cfg_transfer._routing_import_rules; '
+                        'TestRadioBbs below)',
     'web/gui_listener.py': 'web.gui (S3.1): the same as every web area (ALL_AREAS); its settings page writes only '
                            'with set_web_cfg, has no allow_plain and refuses a network address without TLS '
                            '(tests/test_gui_remote_gui_settings.py: TestPage.test_switch_on_yes_writes_only_with_'
@@ -195,6 +199,39 @@ class TestWebAreas(_Base):
         doc['sections']['web']['web']['gui']['host'] = '127.0.0.1'
         warnings = T.local_warnings({'web': self.cfg.get_web_cfg()}, {'web': doc['sections']['web']['web']})
         self.assertFalse(any(w.startswith('Listener opens to the network: web gui') for w in warnings), warnings)
+
+
+class TestRadioBbs(_Base):
+    """ web.bbs /lite over the NET/ROM IP (web/radio_bbs.py): a file never opens it or moves it """
+    RADIO_PORT = TEST_PORT + 2
+
+    def routing_doc(self):
+        doc = T.build_export(self.cfg, sections=['routing'], strip_addresses=False)
+        ip = doc['sections']['routing']['routing'].setdefault('ip', {})
+        ip.setdefault('servers', {})['web.bbs'] = {'on': True, 'port': self.RADIO_PORT}
+        ip['kernel'] = {'enabled': True, 'dev': 'popt0', 'ip': TEST_IP, 'bits': 24}
+        ip['allowed_nets'] = ['0.0.0.0/0']
+        return doc
+
+    def ip(self):
+        return self.cfg.get_CFG_by_key('routing').get('ip') or {}
+
+    def test_file_opens_no_radio_listener(self):
+        before = copy.deepcopy(self.ip())
+        T.apply_import(self.cfg, self.routing_doc(), backup=False)
+        ip = self.ip()
+        entry = (ip.get('servers') or {}).get('web.bbs') or {}
+        self.assertFalse(entry.get('on'))
+        self.assertEqual(entry.get('port', 0), ((before.get('servers') or {}).get('web.bbs') or {}).get('port', 0))
+        self.assertEqual(ip.get('kernel'), before.get('kernel'))
+        self.assertEqual(ip.get('allowed_nets') or [], before.get('allowed_nets') or [])
+
+    def test_on_locally_stays_on_with_the_local_port(self):    # counter-check: a file may keep it on, never move it
+        routing = self.cfg.get_CFG_by_key('routing')
+        routing.setdefault('ip', {}).setdefault('servers', {})['web.bbs'] = {'on': True, 'port': TEST_PORT + 3}
+        self.cfg.set_CFG_by_key('routing', routing)
+        T.apply_import(self.cfg, self.routing_doc(), backup=False)
+        self.assertEqual(self.ip()['servers']['web.bbs'], {'on': True, 'port': TEST_PORT + 3})
 
 
 class TestConverse(_Base):

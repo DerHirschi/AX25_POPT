@@ -32,6 +32,7 @@ OLD_FIELDS = (
     'udb_private',                          # PRIO 91 UDS1 UDB PRIVAT (local only)
     'meta', 'rev',                          # A3 S0 model v2
     'prp_pw_sha256',                        # N169 PRP secret apart from the SYS password (local only)
+    'prp_pw_len_ok',                        # K-4 (R71): bool, the PRP password had >= 10 characters (local only)
 )
 
 

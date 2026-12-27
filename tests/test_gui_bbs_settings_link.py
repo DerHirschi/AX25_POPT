@@ -95,21 +95,30 @@ class TestRealLink(unittest.TestCase):
         self.assertEqual(self.answer(self.link.query_then('bbs.suggestions')), ('err', bl.BBS_OFF))
         self.assertEqual(self.answer(self.link.request('bbs.fwdneg_code', call='MD4BBS')), ('err', bl.BBS_OFF))
 
+    def ready(self, read):
+        """ PRIO 98 R71: the first read primes (no wait); the answer comes in the next collector round """
+        read()
+        for _ in range(3):
+            self.world.pump()
+            self.col.drain()
+        return read()
+
     def test_short_queries(self):
-        self.assertEqual(self.link.partner_states()['MD2BBS']['queued_pn'], 2)
+        self.assertEqual(self.ready(self.link.partner_states)['MD2BBS']['queued_pn'], 2)
         self.assertEqual(self.answer(self.link.request('bbs.fwdneg_drafts'))[1][0]['call'], 'MD4BBS')
-        self.assertTrue(self.link.has_bbs_pw('MD2BBS'))
-        self.assertFalse(self.link.has_bbs_pw('MD4BBS'))
-        check = self.link.pw_check()
+        self.assertTrue(self.ready(lambda: self.link.has_bbs_pw('MD2BBS')))
+        self.assertFalse(self.ready(lambda: self.link.has_bbs_pw('MD4BBS')))
+        self.ready(lambda: [self.link.has_bbs_pw('MD2BBS-1')])
+        check = self.ready(self.link.pw_check)
         self.assertEqual((check('MD2BBS-1'), check('MD4BBS')), (True, False))
 
     def test_axip_lookup(self):
         ent = NS(own_call='MD2BBS', port_id=1, axip_add=('192.0.2.9', 10093), axip_fail=0, route=[], last_seen=None)
         self.world.core.get_mh = lambda: FakeMh([ent])
         look = self.link.axip_lookup()
-        self.assertEqual(look['userdb'].get_AXIP('MD2BBS'), ('192.0.2.7', 10093))
-        self.assertIsNone(look['userdb'].get_AXIP('MD4BBS'))
-        [got] = look['mh'].get_mh_db_by_port(1).values()
+        self.assertEqual(self.ready(lambda: look['userdb'].get_AXIP('MD2BBS')), ('192.0.2.7', 10093))
+        self.assertIsNone(self.ready(lambda: look['userdb'].get_AXIP('MD4BBS')))
+        [got] = self.ready(lambda: look['mh'].get_mh_db_by_port(1)).values()
         self.assertEqual((got.own_call, got.axip_add, got.route), ('MD2BBS', ('192.0.2.9', 10093), []))
         from gui.bbs_gui.bbs_settings import partner_model as pm
         offer = pm.axip_suggestion('MD2BBS', None, look['mh'].get_mh_db_by_port(1).values())

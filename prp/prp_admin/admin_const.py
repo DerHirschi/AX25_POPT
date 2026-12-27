@@ -37,6 +37,7 @@ ADMIN_SUB_OP = {
     'PING':             15,
     'RUN_COMMAND':      16,
     'CANCEL':           17,     # v2: laufende Antwort abbrechen, {"s": seq}; keine Antwort
+    'SHELL':            18,     # PRIO 104: line shell, own tags over the session key (prp/prp_shell, spec D)
 }
 SUB_OP_CANCEL = 17
 

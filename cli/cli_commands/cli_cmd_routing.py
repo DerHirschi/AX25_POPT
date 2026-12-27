@@ -26,7 +26,7 @@ from ax25.ax25_netrom.codec import norm_call
 from cfg.logger_config import logger
 from cli.cli_modulBase import CliModulBase
 from cli.cli_help.registry import CliCmd
-from core.routing import cli_view
+from core.routing import cli_view, stab_report
 from core.routing.admin import AdminError, PARMS_TAB, L4PARMS_TAB, find_param
 from core.routing.config import LINK_TYPES
 from core.routing.constants import PARAM_LIMITS, THENET
@@ -75,12 +75,17 @@ class CliCmdRouting(CliModulBase):
         CliCmd('L3MHEARD', 2, 'cmd_l3heard',  short='L3 MHeard (heard NET/ROM nodes)', area='routing'),
         CliCmd('ROUTING',  5, 'cmd_routing',  short='Routing status / circuits / log (PoPT)', area='routing',
                subs=('CHECK', 'AUTO', 'DEBUG', 'FLAP', 'LOCKS')),
+        # N107 b (DEV-Rechte): read only; in no default level - sysops of neighbour nodes get it on top
+        # (cliMain._stab_reader), everybody once a level has it
+        CliCmd('STAB',     4, 'cmd_stab',     short='Network stability report (read only)', area='routing',
+               level='sysop'),
     )
 
     def __init__(self, cli_main):
         super().__init__(cli_main)
         self._pending_traces = {}       # uid -> started
         self._trace_seq = 0
+        self._stab_last = None          # time.monotonic() of the last STAB (stab_report.RATE_S)
 
     # ---- helpers ---------------------------------------------------------
     def _engine(self):
@@ -112,6 +117,30 @@ class CliCmdRouting(CliModulBase):
 
     def _prefix(self, engine) -> str:
         return f'{cli_view.node_id(engine)}> '
+
+    # ---- STAB (N107 b) -------------------------------------------------------
+    def cmd_stab(self):
+        """STAB [D|N|<call>|?]: stability report for sysops of neighbour nodes - read only, node calls only,
+        once per stab_report.RATE_S per connection (core/routing/stab_report.py)"""
+        engine = self._engine()
+        if engine is None:
+            return '\r' + stab_report.NOT_ACTIVE
+        words = self._args().split()
+        if words and words[0] in ('?',):
+            return '\r' + stab_report.SYNTAX
+        now = time.monotonic()
+        if self._stab_last is not None and now - self._stab_last < stab_report.RATE_S:
+            return '\r' + stab_report.RATE_TEXT
+        self._stab_last = now
+        with read_lock(engine.db, 'cli', CLI_WAIT):
+            flaps, _rest = engine.flap_report(stab_report.HOURS, stab_report.ROWS_MAX)
+            aliases = {}
+            for node, _count, _via in flaps:
+                found = engine.db.find_node(node)
+                aliases[node] = getattr(found, 'alias', '') if found is not None else ''
+        stability = getattr(engine, 'stability', None)
+        snapshot = stability.snapshot() if stability is not None else {}
+        return '\r' + stab_report.report(cli_view.node_id(engine), words, flaps, snapshot, aliases.get)
 
     # ---- NODES / DEST ------------------------------------------------------
     def cmd_nodes(self):

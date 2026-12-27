@@ -99,8 +99,34 @@ class Build(unittest.TestCase):
         text = json.dumps(out)
         self.assertNotIn('4711', text)
         self.assertNotIn('Geheim', text)
-        self.assertEqual(set(out['nodes'][0]), {'call', 'address', 'region', 'first', 'last', 'partner',
+        self.assertEqual(set(out['nodes'][0]), {'call', 'haddr', 'region', 'first', 'last', 'partner',
                                                 'reachable', 'passive'})
+
+    def test_haddr_for_a_network_client(self):
+        """ R71: 'haddr', not 'address' - a network client below admin sees the H address; what is no H address
+            (an IP, a host name, junk) never reaches the answer, since the key no longer redacts it """
+        from core.ui_port import leaks
+        rows = [node('MD5BBS', 'md5bbs.#nrw.deu.eu'), node('MD6BBS', '10.0.0.7'), node('MD7BBS', 'box.example.org'),
+                node('MD8BBS', 'MD8BBS.192.0.2.4'), node('MD9BBS', 'MD9BBS.DEU.EU'), node('MD2BBA', 'MD2 BBA')]
+        out = fn.build(OWN, 30, rows, [], [], {})
+        got = {n['call']: (n['haddr'], n['region']) for n in out['nodes']}
+        self.assertEqual(got['MD5BBS'], ('MD5BBS.#NRW.DEU.EU', got['MD5BBS'][1]))
+        self.assertTrue(got['MD5BBS'][1])
+        for call in ('MD6BBS', 'MD7BBS', 'MD8BBS', 'MD2BBA'):
+            self.assertEqual(got[call][0], '', call)
+        self.assertEqual(got['MD9BBS'][0], 'MD9BBS.DEU.EU')
+        seen = leaks.redact_result(out)
+        self.assertEqual(seen['nodes'], out['nodes'])                   # nothing redacted: the view shows it
+        self.assertEqual([p for p, why in leaks.find_secrets(out) if why != 'host name'], [])
+        self.assertNotIn('10.0.0.7', json.dumps(seen))
+        self.assertNotIn('EXAMPLE', json.dumps(seen))
+        self.assertEqual(leaks.redact_result({'address': '10.0.0.7'}), {'address': '***'})   # the key still does
+
+    def test_the_network_view_reads_haddr(self):
+        """ the consumer moves along (GUI-2, gui/netmap/model.parse_fwd_net): the station name from 'haddr' """
+        from gui.netmap.model import parse_fwd_net
+        out = fn.build(OWN, 30, [node('MD5BBS', 'MD5BBS.#NRW.DEU.EU')], [], [], {})
+        self.assertEqual(parse_fwd_net(out).graph.stations['MD5BBS'].alias, 'MD5BBS.#NRW.DEU.EU')
 
 
 class FakeNetDB:
@@ -142,6 +168,7 @@ class Wiring(unittest.TestCase):
         b._port_handler.get_mh.return_value = None
         b._mb_rx_sender_known = lambda call: call == 'MD2BBS'
         b._status = BBSStatus()
+        b._fwd_BBS_q = {}
         return b
 
     def test_get_fwd_net(self):
@@ -156,6 +183,28 @@ class Wiring(unittest.TestCase):
         self.assertTrue(out['partners']['MD3BBS']['down'])
         self.assertEqual(out['partners']['MD3BBS']['fail_since'], NOW - 7 * 3600)
         self.assertEqual(out['partners']['MD2BBS']['bl_group'], '')
+
+    def test_partner_held_and_queue(self):
+        """ R71 (GUI-2>BBS-20): held = the sysop block, queue {n, oldest} = the open entries (flag F, S=, ...) """
+        b = self.box(FakeNetDB())
+        b._status.block('MD3BBS')
+        b._fwd_BBS_q = {'MD2BBS': {'bbs_fwd_q': {'1': {'fwd_id': '1', 'flag': 'F', 'trys': 2},
+                                                 '2': {'fwd_id': '2', 'flag': 'S=', 'trys': 0},
+                                                 '3': {'fwd_id': '3', 'flag': 'S+', 'trys': 0}}}}
+        b._fwd_q_seen = {'1': NOW - 600, '2': NOW - 60, '3': NOW - 9000}
+        out = b.get_fwd_net(30, '', now=NOW)['partners']
+        self.assertEqual((out['MD2BBS']['held'], out['MD3BBS']['held']), (False, True))
+        self.assertEqual(out['MD2BBS']['queue'], {'n': 2, 'oldest': NOW - 600})     # S+ is sent, not open
+        self.assertEqual(out['MD3BBS']['queue'], {'n': 0, 'oldest': None})
+        json.dumps(out)
+
+    def test_queue_not_readable_left_out_with_a_warning(self):
+        from cfg.logger_config import BBS_LOG
+        b = self.box(FakeNetDB())
+        b._fwd_BBS_q = {'MD2BBS': 'kaputt'}
+        with self.assertLogs(BBS_LOG, level='WARNING'):
+            out = b.get_fwd_net(30, '', now=NOW)['partners']
+        self.assertEqual(out['MD2BBS']['queue'], {'n': 0, 'oldest': None})
 
     def test_without_net_tables_only_partners(self):
         b = self.box(object())

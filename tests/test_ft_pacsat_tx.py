@@ -102,6 +102,38 @@ class DirectoryTest(_Base):
         self.assertGreater(len(zeros), rotations, 'PFH repeats inside a rotation')
         self.assertEqual(len(self.dir_frames()), rotations, 'a directory frame only when a rotation starts')
 
+    def test_short_paclen_sends_a_shorter_pfh(self):
+        """ R71 (Testwache hint 1): at PACLEN 128 PoPT's own PFH (with SHA-256 0x8050) does not fit 128 - 19 bytes;
+        the entry carries the same file's PFH without 0x8050 (and without 0x26 when that is still too long), a
+        valid PFH with the right body size, header checksum of its own """
+        from ax25.ax25_ft.pacsat import pb_rx
+        cases = (('a.txt', 128, {pfh_mod.ID_USER_NAME}), ('n' * 60 + '.txt', 128, set()),
+                 ('a.txt', 256, {pfh_mod.ID_USER_NAME, pfh_mod.ID_POPT_SHA256}))
+        for name, paclen, has in cases:
+            with self.subTest(name=name[:12], paclen=paclen):
+                self.setUp()
+                self.put(name, b'a' * 300)
+                srv = self.server(paclen=paclen, pb_tx_dir=True)
+                self.run_for(srv, 300)
+                dirs = self.dir_frames()
+                self.assertTrue(dirs, srv.counters())
+                self.assertNotIn('dir_too_big', srv.counters())
+                entry, reason = pb_frame.parse_dir(dirs[0])
+                self.assertEqual(reason, '')
+                self.assertLessEqual(len(dirs[0]), paclen)
+                header, reason = pfh_mod.parse_pfh(entry.data + pfh_mod.END_ITEM)
+                self.assertEqual(reason, '')
+                self.assertTrue(header.header_sum_ok())
+                self.assertEqual(header.file_size - header.body_offset, 300)
+                ids = {item_id for item_id, _data in header.items}
+                self.assertEqual(ids & {pfh_mod.ID_USER_NAME, pfh_mod.ID_POPT_SHA256}, has)
+                # our own receiver lists it among the heard servers with name and body size
+                rx = pb_rx.make_receiver({'pb_rx_enabled': True, 'pb_rx_ports': ['0']}, self.clock, SendLog(),
+                                         self.data, mycall='MD5XYZ')
+                rx.feed(MYCALL, 'QST-1', 0xBD, dirs[0], port='0')
+                files = [f for s in rx.rx.snapshot()['servers'] for f in s['files']]
+                self.assertEqual([f['size'] for f in files], [300])
+
     def test_entry_too_large_not_sent(self):
         self.put('a.txt', b'a' * 300)
         srv = self.server(paclen=60, pb_tx_dir=True)
@@ -127,6 +159,24 @@ class WindowTest(_Base):
         self.assertTrue(pb_tx.in_hours('22-06', now))
         self.assertFalse(pb_tx.in_hours('06-22', now))
         self.assertTrue(pb_tx.in_hours('5-5', now), 'start = end: all day')
+
+    def test_broken_send_window_means_never(self):
+        """ R71 (Plan-Wizard M4): a broken pb_tx_hours is kept and read as never, not as '' = always """
+        from cfg.ft_cfg import hours_ok, normalize_ft_cfg
+        for raw, kept in (('22:00-06:00', '22:00-06:00'), (' 22-6 Uhr ', '22-6 Uhr'), ('25-1', '25-1'),
+                          ('22-06', '22-06'), ('', ''), (None, ''), ('x' * 40, 'x' * 16)):
+            with self.subTest(raw=raw):
+                cfg = normalize_ft_cfg({'pb_tx_hours': raw})
+                self.assertEqual(cfg['pb_tx_hours'], kept)
+                self.assertEqual(hours_ok(kept), kept in ('22-06', ''))
+                if not hours_ok(kept):
+                    for hour in range(0, 24, 3):
+                        now = time.mktime((2026, 12, 27, hour, 30, 0, 0, 0, -1))
+                        self.assertFalse(pb_tx.in_hours(kept, now), (kept, hour))
+        self.put('a.txt', b'a' * 100)
+        srv = self.server(pb_tx_hours='22:00-06:00')
+        self.run_for(srv, 600)
+        self.assertEqual(self.file_frames(), [])
 
 
 class FileIdTest(_Base):
@@ -374,6 +424,15 @@ class WiringTest(unittest.TestCase):
         sec.report.assert_called_once_with('pacsat', '', 'flood', port_id=0, call='MD3ABC', detail='pacsat_req',
                                            call_unproven=True)
 
+    def test_process_server_reports_to_security(self):
+        """ R71 (Testwache hint 2): the contract server collects its flood reports in server.reports; the server of
+        the process is built with pb_link.security_report as its report hook (get_security().report, see above) """
+        from unittest import mock
+        from ax25.ax25_ft.pacsat import pb_link, pb_rx
+        with mock.patch.object(pb_rx, '_SRV', None), mock.patch.object(pb_rx, '_HANDLER', lambda: None):
+            srv = pb_rx.server()
+        self.assertIs(srv._report, pb_link.security_report)
+
     def test_ft_cfg_keys(self):
         from cfg.ft_cfg import getNew_ft_cfg, normalize_ft_cfg
         cfg = getNew_ft_cfg()
@@ -384,7 +443,9 @@ class WiringTest(unittest.TestCase):
         self.assertEqual((norm['pb_tx_enabled'], norm['pb_tx_path'], norm['pb_tx_hours'], norm['pb_tx_airtime_pct']),
                          (False, 'MD7ABC-1 MD8ABC', '22-06', 20))
         self.assertEqual(normalize_ft_cfg(dict(cfg, pb_tx_path='A B C D'))['pb_tx_path'], '')
-        self.assertEqual(normalize_ft_cfg(dict(cfg, pb_tx_hours='9-99'))['pb_tx_hours'], '')
+        # R71: a broken window is kept (the server reads it as never), no longer '' = always
+        self.assertEqual(normalize_ft_cfg(dict(cfg, pb_tx_hours='9-99'))['pb_tx_hours'], '9-99')
+        self.assertFalse(pb_tx.in_hours('9-99', time.time()))
         eff = pb_tx.effective_cfg(normalize_ft_cfg(dict(cfg, pb_tx_max_size_kb=10)))
         self.assertEqual(eff['pb_tx_max_size'], 10 * 1024)
 

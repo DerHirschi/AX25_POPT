@@ -16,19 +16,24 @@ A refusal or no core: the status line says so, the last picture stays. Each fram
 (ui_access.core_queries_forget on destroy). Tk thread only.
 """
 import time
+from collections.abc import Mapping
 import tkinter as tk
 from tkinter import ttk
 
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab
+from gui.gui_classes.guiCL_popup import popup_menu
+from gui.gui_classes.guiCL_tooltip import Tooltip
 from gui.guiMain import ui_access
 from gui.netmap import model, styles
-from gui.netmap.canvas import NetCanvas
+from gui.netmap.canvas import LegendBox, NetCanvas
 from gui.netmap.map_view import NetMap
 
 TICK_MS = 2000              # look for a new version
 MIN_ASK_S = 15.0            # net.graph is slow (JobRunner): not more often than this
 SINCE_H = 24
+SPANS = (('24h', 24), ('7d', 168), ('30d', 720))   # A1 (R71): the time span of net.graph (since_h, at most 720)
+DEPTHS = ('1', '2', '3')                           # net.graph: depth of the surroundings of one call (at most 3)
 
 
 def _fmt_time(ts) -> str:
@@ -52,6 +57,7 @@ class _NetFrame(ttk.Frame):
         self._version = None               # the last net.version seen (a fingerprint, compared as a whole)
         self._version_ticket = 0
         self._stale = False                # a new version came: a new picture as soon as MIN_ASK_S allows
+        self._again = False                # a forced ask while one was on the way (a filter changed): after it
         self._after = None
         self._alive = True
         self.answer = None                 # the last answer (kept over a refusal)
@@ -85,6 +91,7 @@ class _NetFrame(ttk.Frame):
 
     def ask(self, force: bool = False):
         if self._ticket:
+            self._again = self._again or force      # the filter changed meanwhile: asked again after the answer
             return
         now = time.monotonic()
         if not force and now - self._asked_at < MIN_ASK_S:
@@ -102,6 +109,9 @@ class _NetFrame(ttk.Frame):
         self._ticket = 0
         if not self._alive:
             return
+        if self._again:
+            self._again = False
+            self.ask(force=True)            # an answer for the old filter: drawn, the new one is on the way
         if not ok:
             self.set_status(self.s('nm_refused').format(error=error or '-'))
             return
@@ -209,7 +219,18 @@ class LagebildFrame(_NetFrame):
                             command=self.redraw).pack(side=tk.LEFT, padx=(8, 0))
             ttk.Checkbutton(bar, text=s('nm_layer_netrom'), variable=self.netrom_var,
                             command=self.redraw).pack(side=tk.LEFT, padx=(4, 0))
-        ttk.Button(bar, text=s('nm_reload'), command=lambda: self.ask(force=True)).pack(side=tk.RIGHT)
+        # A4 (R71): the BBS partners (bbs.fwd_net) as a layer, dash-dot violet, off by default
+        self.bbs_var = tk.BooleanVar(self, value=False)
+        self._bbs_ticket = 0
+        self._bbs = None                    # model.FwdNet of the last bbs.fwd_net answer
+        ttk.Button(bar, text=s('nm_reload'), command=self.reload).pack(side=tk.RIGHT)
+        self.span_var = tk.IntVar(self, value=SINCE_H)
+        self.port_var = tk.StringVar(self, value=s('nm_f_port_all'))
+        self.near_var = tk.StringVar(self)
+        self.depth_var = tk.StringVar(self, value=DEPTHS[0])
+        self._ports = set()                  # the ports seen in the answers (net.graph knows no port list)
+        if not compact:
+            self._build_filters()
         find = ttk.Frame(self)
         find.pack(fill=tk.X, padx=2)
         ttk.Label(find, text=s('nm_route_to')).pack(side=tk.LEFT)
@@ -218,15 +239,24 @@ class LagebildFrame(_NetFrame):
         entry.pack(side=tk.LEFT, padx=2)
         entry.bind('<Return>', lambda _e: self.find_route())
         ttk.Button(find, text=s('nm_route_go'), command=self.find_route).pack(side=tk.LEFT)
+        # A2 (R71): the found way or the chosen station into the connect dialog / clipboard - nothing is sent
+        self.connect_btn = ttk.Button(find, text=s('nm_connect'), command=self.connect, state='disabled')
+        self.connect_btn.pack(side=tk.LEFT, padx=(4, 0))
+        self.copy_btn = ttk.Button(find, text=s('nm_nr_copy'), command=self.copy, state='disabled')
+        self.copy_btn.pack(side=tk.LEFT)
         self.route_lbl = ttk.Label(find, text='', anchor=tk.W)
         self.route_lbl.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=4)
-        self.status.pack(side=tk.BOTTOM, fill=tk.X, padx=2)
-        self.legend = ttk.Label(self, text=self._legend_text(), anchor=tk.W, justify=tk.LEFT)
+        self._station_ticket = 0
+        self.station = None                  # the last net.station answer (dict) of the chosen station
+        self.station_lbl = ttk.Label(self, text='', anchor=tk.W)
         if not compact:
-            self.legend.pack(side=tk.BOTTOM, fill=tk.X, padx=2)
+            self.station_lbl.pack(fill=tk.X, padx=2)
+        self.status.pack(side=tk.BOTTOM, fill=tk.X, padx=2)
         self.body = ttk.Frame(self)
         self.body.pack(fill=tk.BOTH, expand=True)
-        self.schema = NetCanvas(self.body, on_select=self._selected, compact=compact)
+        self.legend = None                   # A5: the drawn legend over the picture, made when first asked for
+        self.schema = NetCanvas(self.body, on_select=self._selected, compact=compact, tip_text=self.tip_text,
+                                on_menu=self._station_menu)
         self.list = _tree(self.body, [('call', s('nm_c_call'), 110), ('alias', s('nm_c_alias'), 80),
                                       ('typ', s('nm_c_typ'), 70), ('ring', s('nm_c_hops'), 50, tk.E),
                                       ('last', s('nm_c_last'), 100), ('pos', s('nm_c_pos'), 70)])
@@ -234,31 +264,264 @@ class LagebildFrame(_NetFrame):
         self.netmap = None                   # built on the first choice of "Karte" (no tile before)
         self._mode()
 
-    def _legend_text(self) -> str:
-        """ two lines - the layers, then the certainties (one line was too wide at 1280 px in RU/UA, +10 % fonts) """
-        layers = '  '.join(self.s(key) for what, key in styles.LEGEND if what in styles.LAYERS and what != 'bbs')
-        certs = '  '.join(self.s(key) for what, key in styles.LEGEND if what not in styles.LAYERS)
-        return layers + '\n' + certs
+    def _build_filters(self):
+        """ A1 (R71, SKIZZE_PRIO101 1.1/1.4): time span, port, surroundings of a call with depth - net.graph's
+            since_h, port_id, call and depth; each change asks again at once """
+        s = self.s
+        row = self.filter_row = ttk.Frame(self)
+        row.pack(fill=tk.X, padx=2, pady=(0, 2))
+        ttk.Label(row, text=s('nm_f_span')).pack(side=tk.LEFT)
+        for key, hours in SPANS:
+            ttk.Radiobutton(row, text=s('nm_span_' + key), value=hours, variable=self.span_var, style='Toolbutton',
+                            command=self.filter_changed).pack(side=tk.LEFT)
+        ttk.Label(row, text=s('nm_f_port')).pack(side=tk.LEFT, padx=(8, 2))
+        self.port_box = ttk.Combobox(row, textvariable=self.port_var, state='readonly', width=6,
+                                     values=(s('nm_f_port_all'),))
+        self.port_box.pack(side=tk.LEFT)
+        self.port_box.bind('<<ComboboxSelected>>', lambda _e: self.filter_changed())
+        ttk.Label(row, text=s('nm_f_near')).pack(side=tk.LEFT, padx=(8, 2))
+        near = ttk.Entry(row, textvariable=self.near_var, width=10)
+        near.pack(side=tk.LEFT)
+        near.bind('<Return>', lambda _e: self.filter_changed())
+        ttk.Label(row, text=s('nm_f_depth')).pack(side=tk.LEFT, padx=(4, 2))
+        depth = ttk.Combobox(row, textvariable=self.depth_var, state='readonly', width=2, values=DEPTHS)
+        depth.pack(side=tk.LEFT)
+        depth.bind('<<ComboboxSelected>>', lambda _e: self.filter_changed() if self.near_var.get().strip() else None)
+        clear = ttk.Button(row, text='×', width=2, command=self.near_clear)
+        clear.pack(side=tk.LEFT, padx=(2, 0))
+        Tooltip(clear, lambda: s('nm_f_near_clear'))
+        self.legend_var = tk.BooleanVar(self, value=False)
+        ttk.Checkbutton(row, text=s('nm_legend'), variable=self.legend_var, style='Toolbutton',
+                        command=self.toggle_legend).pack(side=tk.RIGHT)
+        # A4: in this row, the bar above is full at 1280 px (fit test, clam, +10 % fonts)
+        ttk.Checkbutton(row, text=s('nm_layer_bbs'), variable=self.bbs_var,
+                        command=self.toggle_bbs).pack(side=tk.RIGHT, padx=(0, 6))
+
+    def toggle_legend(self):
+        """ A5 (R71): the legend over the picture instead of the two text lines """
+        if self.legend is None:
+            self.legend = LegendBox(self.body, self.s, on_hide=lambda: self.legend_var.set(False))
+        if self.legend_var.get():
+            self.legend.show()
+        else:
+            self.legend.hide()
+
+    def reload(self):
+        self.ask(force=True)
+        if self.bbs_var.get():
+            self.ask_bbs()
+
+    def toggle_bbs(self):
+        if self.bbs_var.get() and self._bbs is None:
+            self.ask_bbs()
+        self.redraw()
+
+    def ask_bbs(self):
+        if self._bbs_ticket:
+            return                          # without a BBS the query is refused: the layer stays empty
+
+        def done(ok, _error, value):
+            self._bbs_ticket = 0
+            if not self._alive:
+                return
+            if ok:
+                self._bbs = model.parse_fwd_net(value)
+                self.redraw()
+        self._bbs_ticket = ui_access.core_query_async(self, 'bbs.fwd_net', done, days=30, partner='')
+
+    def bbs_layer(self, graph) -> model.Graph:
+        """ the graph with the own box's forward partners as 'bbs' edges (A4); the own box hangs at the own node
+            when the picture does not know it """
+        net = self._bbs
+        if net is None or not net.partners:
+            return graph
+        own = next((c for c, st in net.graph.stations.items() if st.typ == model.OWN), '')
+        if not own:
+            return graph
+        out = model.Graph(graph.version, graph.built, graph.truncated, dict(graph.stations), list(graph.edges))
+        if own not in out.stations:
+            out.stations[own] = model.Station(own, typ='bbs')
+            for node in graph.own_calls()[:1]:
+                out.edges.append(model.Edge(node, own, 'bbs', 'proven', None, 1, dir='both'))
+        for call, p in sorted(net.partners.items()):
+            if call == own:
+                continue
+            if call not in out.stations:
+                out.stations[call] = model.Station(call, typ='bbs')
+            runs = p.get('runs')
+            out.edges.append(model.Edge(own, call, 'bbs', 'proven', p.get('last_good'),
+                                        max(1, runs if isinstance(runs, int) else 1), dir='both'))
+        return out
+
+    def filter_changed(self):
+        self.ask(force=True)
+
+    def near_clear(self):
+        if self.near_var.get():
+            self.near_var.set('')
+            self.filter_changed()
+
+    def mark(self, call: str):
+        """ a jump to one station (route audit show_area, 'im Lagebild zeigen', FWD 'Lagebild'): its surroundings,
+            chosen as route target. '' (the audit opened without a call) keeps the filter the user set """
+        call = model.norm_call(call)
+        if not call:
+            return
+        self.dest_var.set(call)
+        self.schema.selected = call
+        if hasattr(self, 'filter_row'):
+            self.show_near(call)
+        else:
+            self.redraw()
+
+    def show_near(self, call: str):
+        """ the surroundings of one call (right-click menu, jumps from other windows) """
+        self.near_var.set(model.norm_call(call))
+        self.filter_changed()
+
+    def port_id(self) -> int:
+        try:
+            return int(self.port_var.get())
+        except ValueError:
+            return -1                       # 'all'
 
     # ---------------------------------------------------------------- data
     def query_args(self) -> dict:
-        return dict(GRAPH_ARGS)
+        args = dict(GRAPH_ARGS, since_h=int(self.span_var.get()), port_id=self.port_id())
+        near = model.norm_call(self.near_var.get())
+        if near:
+            args.update(call=near, depth=int(self.depth_var.get()))
+        return args
 
     def answered(self, value):
         self.graph = model.parse_graph(value)
+        self._ports |= {e.port for e in self.graph.edges if isinstance(e.port, int) and 0 <= e.port <= 255}
+        if hasattr(self, 'port_box'):
+            self.port_box.configure(values=(self.s('nm_f_port_all'),) + tuple(str(p) for p in sorted(self._ports)))
         self.redraw()
+
+    # ---------------------------------------------------------------- tooltips and menu of the schema (A3)
+    def tip_text(self, kind, obj) -> str:
+        s = self.s
+        if kind == 'station':
+            st = self.graph.stations.get(obj)
+            if st is None:
+                return ''
+            lines = [f'{st.alias}:{obj}' if st.alias else obj, f"{s('nm_c_typ')}: {st.typ}",
+                     f"{s('nm_c_last')}: {_fmt_time(st.last)}"]
+            if st.has_pos:
+                src = s('nm_src_' + st.pos_src) if st.pos_src in self.POS_SRC else (st.pos_src or '-')
+                lines.append(f"{s('nm_c_pos')}: {src}" + (' (≈)' if st.approx else ''))
+            return '\n'.join(lines)
+        e = obj
+        key = dict(styles.LEGEND).get(e.layer, '')
+        lines = [f'{e.a} – {e.b}', s(key) if key else e.layer,
+                 s(styles.edge_style(e.layer, e.cert, e.n).tip_key)]
+        if e.layer == 'onward' and e.kind == 'netrom':
+            lines.append(s('nm_tip_maybe_netrom'))           # spec 3.3 rule 1: reported, probably NET/ROM
+        facts = [s('nm_tip_seen').format(n=e.n)]
+        if isinstance(e.port, int) and e.port >= 0:
+            facts.append(f'Port {e.port}')
+        if e.rtt_ms:
+            facts.append(f'RTT {e.rtt_ms} ms')
+        facts.append(_fmt_time(e.last))
+        lines.append(' · '.join(facts))
+        return '\n'.join(lines)
+
+    def _station_menu(self, call, event):
+        """ right click on a station: the way there, its surroundings; on the empty canvas: all again """
+        menu = tk.Menu(self, tearoff=0)
+        if call:
+            menu.add_command(label=self.s('nm_menu_route').format(call=call), command=lambda: self.route_to(call))
+            if not self._compact:
+                menu.add_command(label=self.s('nm_menu_near').format(call=call), command=lambda: self.show_near(call))
+        if not self._compact and self.near_var.get():
+            menu.add_command(label=self.s('nm_f_near_clear'), command=self.near_clear)
+        menu.add_command(label=self.s('nm_zoom_fit'), command=self.schema.zoom_fit)
+        popup_menu(menu, event.x_root, event.y_root)       # keeps the grab on X11: a click beside closes it
+
+    def route_to(self, call: str):
+        self.dest_var.set(call)
+        self.find_route()
+
+    # ---------------------------------------------------------------- station and connect (A2)
+    def connect_text(self) -> tuple:
+        """ (call with its digis, port) for the connect dialog: the found way (own call left out), else the chosen
+            station directly; ('', -1) without """
+        if self._route is not None and self._route.paths:
+            path = self._route.paths[0]
+            calls = path.calls[1:]
+            if calls:
+                return ' '.join([calls[-1]] + calls[:-1]), path.port
+        call = model.norm_call(self.dest_var.get())
+        return (call, -1) if call and call in self.graph.stations else ('', -1)
+
+    def connect(self):
+        from gui.netmap.open import connect_dialog
+        call, port = self.connect_text()
+        if call:
+            connect_dialog(self._root_win, call, port)
+
+    def copy(self):
+        if self._route is not None and self._route.paths:
+            text = model.connect_hint(self._route.paths[0])
+        else:
+            text = self.connect_text()[0]
+        if text:
+            self.clipboard_clear()
+            self.clipboard_append(text)
+
+    def _buttons(self):
+        state = 'normal' if self.connect_text()[0] else 'disabled'
+        for btn in (self.connect_btn, self.copy_btn):
+            btn.configure(state=state)
+
+    def ask_station(self, call: str):
+        """ net.station of the chosen station (short query, without waiting): one line of details """
+        if self._compact or not call:
+            return
+        if self._station_ticket:
+            ui_access.core_query_cancel(self, self._station_ticket)
+
+        def done(ok, error, value):
+            self._station_ticket = 0
+            if not self._alive:
+                return
+            self.station = value if ok and isinstance(value, Mapping) else None
+            self.station_lbl.configure(text=self.station_text(call) if ok else
+                                       self.s('nm_refused').format(error=error or '-'))
+        self._station_ticket = ui_access.core_query_async(self, 'net.station', done, call=call)
+        self.station_lbl.configure(text=self.s('nm_waiting') if self._station_ticket else self.s('nm_no_core'))
+
+    def station_text(self, call) -> str:
+        st = self.station
+        if not st or not st.get('known'):
+            return self.s('nm_st_unknown').format(call=call)
+        s = self.s
+        name = f"{st.get('alias')}:{st.get('call')}" if st.get('alias') else str(st.get('call') or call)
+        parts = [name, str(st.get('typ') or '-'),
+                 s('nm_st_sources').format(src=', '.join(str(x) for x in st.get('sources') or ()) or '-'),
+                 f"{s('nm_c_last')} {_fmt_time(st.get('last'))}",
+                 s('nm_st_edges').format(n=st.get('edges_total') or 0)]
+        nrr = st.get('nrr')
+        if isinstance(nrr, Mapping):
+            parts.append(f"NRR {nrr.get('status') or '-'} {nrr.get('rtt_ms') or 0} ms")
+        return ' · '.join(parts)
 
     def flt(self) -> model.ViewFilter:
         layers = set(styles.DEFAULT_LAYERS)
         if self.netrom_var.get():
             layers |= set(model.NETROM_KINDS)
+        if self.bbs_var.get():
+            layers.add('bbs')
         return model.ViewFilter(view=self.view_var.get(), layers=frozenset(layers),
                                 show_uncertain=self.uncertain_var.get(),
                                 max_nodes=60 if self._compact else model.MAX_NODES)
 
     def redraw(self):
-        self.view = model.build_view(self.graph, self.flt())
-        self.schema.show(self.view, marked=self._marked())
+        graph = self.bbs_layer(self.graph) if self.bbs_var.get() else self.graph
+        self.view = model.build_view(graph, self.flt())
+        self.schema.show(self.view, marked=self._marked(), nearest=self._nearest())
         if self.netmap is not None and self.mode_var.get() == 'map':
             self.netmap.show(self.view, marked=self._marked())
         _fill(self.list, [(call, st.alias, st.typ, '-' if self.view.rings.get(call) is None
@@ -274,6 +537,13 @@ class LagebildFrame(_NetFrame):
         if self.netmap is not None and self.mode_var.get() == 'map' and self.netmap.missing:
             text += ' · ' + self.s('nm_map_missing').format(n=self.netmap.missing)
         self.set_status(text)
+
+    def _nearest(self) -> str:
+        """ A6 (R71): no way found - the node the search reached nearest to the target (not the target itself) """
+        r = self._route
+        if r is None or r.paths or not r.nearest or r.nearest == r.dest:
+            return ''
+        return r.nearest
 
     def _marked(self) -> set:
         if self._route is None or not self._route.paths:
@@ -295,7 +565,7 @@ class LagebildFrame(_NetFrame):
                 return
             self.show_route(model.parse_route(value, dest))
         self._route_ticket = ui_access.core_query_async(self, 'net.route', done, dest=dest, mode='all',
-                                                        since_h=SINCE_H, max_hops=12)
+                                                        since_h=int(self.span_var.get()), max_hops=12)
         self.route_lbl.configure(text=self.s('nm_waiting') if self._route_ticket else self.s('nm_no_core'))
 
     def show_route(self, result: model.RouteResult):
@@ -305,12 +575,15 @@ class LagebildFrame(_NetFrame):
             if result.nearest_reason:
                 text += ' · ' + self.s('nm_reason_' + result.nearest_reason) \
                     if 'nm_reason_' + result.nearest_reason in REASONS else ''
+            if self._nearest():
+                text += ' · ' + self.s('nm_nearest').format(call=result.nearest)
         else:
             path = result.paths[0]
             text = self.s('nm_path').format(n=len(path.hops), u=path.uncertain) + ':  ' + model.connect_hint(path)
             if len(result.paths) > 1:
                 text += '  (+%d)' % (len(result.paths) - 1)
         self.route_lbl.configure(text=text)
+        self._buttons()
         self.redraw()
 
     # ---------------------------------------------------------------- view
@@ -339,11 +612,16 @@ class LagebildFrame(_NetFrame):
         self.dest_var.set(call)
         if self.netmap is not None and self.mode_var.get() == 'map':
             self.route_lbl.configure(text=self.origin_text(call))
+        self._buttons()
+        self.ask_station(call)
 
     def _list_selected(self, _event=None):
         sel = self.list.selection()
         if sel:
-            self.dest_var.set(self.list.item(sel[0], 'values')[0])
+            call = self.list.item(sel[0], 'values')[0]
+            self.dest_var.set(call)
+            self._buttons()
+            self.ask_station(call)
 
 
 # reasons of a search without result (spec 5.3, 6.4) and of a chain link (spec 6.2) that have a text
@@ -412,6 +690,8 @@ class NetromFrame(_NetFrame):
         row = ttk.Frame(right)
         row.pack(fill=tk.X)
         ttk.Button(row, text=s('nm_nr_copy'), command=self.copy).pack(side=tk.LEFT)
+        self.first_btn = ttk.Button(row, text=s('nm_nr_connect_first'), command=self.connect_first, state='disabled')
+        self.first_btn.pack(side=tk.LEFT, padx=(4, 0))
         self.chain_lbl = ttk.Label(row, text='', anchor=tk.W)
         self.chain_lbl.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=4)
         pane.add(right, weight=2)
@@ -507,10 +787,21 @@ class NetromFrame(_NetFrame):
                 reason += ' (' + _args_text(link.args) + ')'
             rows.append((link.connect, link.alias, self.s('nm_cert_' + link.cert), reason))
         _fill(self.links, rows)
+        self.first_btn.configure(state='normal' if self.first_link() is not None else 'disabled')
         text = ' → '.join(self.chain.steps)
         if self.chain.uncertain:
             text += '  ' + self.s('nm_nr_has_uncertain')
         self.chain_lbl.configure(text=text)
+
+    def first_link(self):
+        return self.chain.links[0] if self.chain is not None and self.chain.links else None
+
+    def connect_first(self):
+        """ D1 (R71): the first link of the chain into the connect dialog - by hand, nothing is sent """
+        from gui.netmap.open import connect_dialog
+        link = self.first_link()
+        if link is not None:
+            connect_dialog(self._root_win, link.to, link.port)
 
     def chain_text(self) -> str:
         return '\n'.join(self.chain.steps) if self.chain is not None else ''
@@ -531,12 +822,44 @@ class NetromFrame(_NetFrame):
             if self._alive:
                 self.set_status(self.s('nm_nr_nrr_sent').format(dest=node) if ok
                                 else self.s('nm_refused').format(error=error or '-'))
-        if not ui_access.core_call_result(self, 'routing.trace', done, dest=node):
-            self.set_status(self.s('nm_no_core'))
+        job, why = ui_access.core_call_result_try(self, 'routing.trace', done, dest=node)
+        if not job:         # R71: a refusal of the core with its reason; no connection: as before
+            self.set_status(self.s('nm_no_core') if ui_access.no_connection(why)
+                            else self.s('nm_refused').format(error=why))
+
+
+RUN_COLOURS = ('#2e8b57', '#d4ac0d', '#c0392b')     # C2 (R71): run time < 1 h, < 6 h, above
+
+
+def _fmt_dur(sec) -> str:
+    if sec is None:
+        return '-'
+    sec = float(sec)
+    if sec < 90:
+        return f'{sec:.0f} s'
+    if sec < 5400:
+        return f'{sec / 60:.0f} min'
+    return f'{sec / 3600:.1f} h'
+
+
+def _queue_text(queue) -> str:
+    """ partners[call].queue {n, oldest} of DEV-BBS (02597d8e9): '3 (2 h)' - open entries, age of the oldest """
+    if not isinstance(queue, Mapping):
+        return '-'
+    try:
+        n = int(queue.get('n') or 0)
+    except (TypeError, ValueError):
+        return '-'
+    oldest = queue.get('oldest')
+    if n and isinstance(oldest, (int, float)):
+        return f'{n} ({_fmt_dur(max(0.0, time.time() - oldest))})'
+    return str(n)
 
 
 class FwdFrame(_NetFrame):
     """ the BBS forward network (bbs.fwd_net, BBS sketch 4): schema of the boxes and edges, the partner list """
+    VIEWS = {'schema': 'nm_mode_schema', 'list': 'nm_fwd_v_boxes', 'edges': 'nm_fwd_v_edges',
+             'origins': 'nm_fwd_v_origins'}
     WATCH_VERSION = False           # no version snapshot: asked when shown, on reload and on new days
 
     def send(self, done, args: dict) -> int:
@@ -547,6 +870,7 @@ class FwdFrame(_NetFrame):
         s = self.s
         self.net = model.FwdNet()
         self.marked = ''                # a partner to mark (mark(); kept for answers that come later)
+        self.chosen = ''                # the box clicked in the schema
         bar = ttk.Frame(self)
         bar.pack(fill=tk.X, padx=2, pady=2)
         ttk.Label(bar, text=s('nm_fwd_days')).pack(side=tk.LEFT)
@@ -555,18 +879,42 @@ class FwdFrame(_NetFrame):
         days.pack(side=tk.LEFT, padx=2)
         days.bind('<<ComboboxSelected>>', lambda _e: self.ask(force=True))
         self.mode_var = tk.StringVar(self, value='schema')
-        for name in ('schema', 'list'):
-            ttk.Radiobutton(bar, text=s('nm_mode_' + name), value=name, variable=self.mode_var, style='Toolbutton',
+        for name in self.VIEWS:            # C1 (R71): the sub-views
+            ttk.Radiobutton(bar, text=s(self.VIEWS[name]), value=name, variable=self.mode_var, style='Toolbutton',
                             command=self._mode).pack(side=tk.LEFT)
         ttk.Button(bar, text=s('nm_reload'), command=lambda: self.ask(force=True)).pack(side=tk.RIGHT)
+        ttk.Button(bar, text=s('nm_fwd_to_lagebild'), command=self.to_lagebild).pack(side=tk.RIGHT, padx=(0, 4))
+        kpi = ttk.Frame(self)
+        kpi.pack(fill=tk.X, padx=2)
+        self.kpi_lbl = ttk.Label(kpi, text='', anchor=tk.W)          # C1: boxes, edges, partners, run time, down
+        self.kpi_lbl.pack(side=tk.LEFT, fill=tk.X, expand=True)
+        # C4 (R71, DEV-BBS 0c9e5cd03 / 7b55215bc): the findings B1-B10 of this network, the way to one box
+        self.why_btn = ttk.Button(kpi, text=s('nm_fwd_why'), command=self.explain, state='disabled')
+        self.why_btn.pack(side=tk.RIGHT)
+        self.findings_btn = ttk.Button(kpi, text='', command=self.to_findings)
+        self.findings = (0, {})              # (n, {box: n}) of the open audit suggestions of kind 'bbs'
+        self.on_findings = None              # set by the route audit window: show its suggestions
+        self._why_ticket = 0
+        self.why = None                      # the last bbs.route_why_box answer
+        self.why_lbl = ttk.Label(self, text='', anchor=tk.W, justify=tk.LEFT)
+        self.why_lbl.bind('<Configure>', lambda e: self.why_lbl.configure(wraplength=max(200, e.width - 8)))
+        self.why_open = ttk.Button(self, text=s('nm_fwd_why_open'), command=self._why_partner)
         self.status.pack(side=tk.BOTTOM, fill=tk.X, padx=2)
         self.body = ttk.Frame(self)
         self.body.pack(fill=tk.BOTH, expand=True)
-        self.schema = NetCanvas(self.body)
+        self.schema = NetCanvas(self.body, edge_colour=self.edge_colour, badge=self.net_state,
+                                on_double=self.open_partner, on_select=self._chosen, count=self.finding_count)
         self._view = None
         self.list = _tree(self.body, [('call', s('nm_c_call'), 110), ('addr', s('nm_fwd_addr'), 160),
                                       ('n', s('nm_c_n'), 60, tk.E), ('bps', s('nm_c_bps'), 70, tk.E),
-                                      ('down', s('nm_c_down'), 100), ('last', s('nm_c_last'), 100)])
+                                      ('down', s('nm_c_down'), 100), ('last', s('nm_c_last'), 100),
+                                      ('queue', s('nm_fwd_queue'), 90, tk.E)])
+        self.list.bind('<Double-Button-1>', lambda _e: self._list_double(self.list))
+        self.edges = _tree(self.body, [('src', s('nm_fwd_src'), 100), ('dst', s('nm_fwd_dst'), 100),
+                                       ('n', s('nm_c_n'), 60, tk.E), ('n_bl', s('nm_fwd_bl'), 60, tk.E),
+                                       ('med', s('nm_fwd_med'), 90, tk.E), ('last', s('nm_c_last'), 100)])
+        self.origins = _tree(self.body, [('origin', s('nm_fwd_origin'), 110), ('via', s('nm_fwd_via'), 110),
+                                         ('n', s('nm_c_n'), 60, tk.E), ('hops', s('nm_c_hops'), 70, tk.E)])
         self._mode()
 
     def query_args(self) -> dict:
@@ -590,8 +938,15 @@ class FwdFrame(_NetFrame):
         for call, st in sorted(g.stations.items(), key=lambda x: (-per_call.get(x[0], 0), x[0])):
             p = self.net.partners.get(call, {})
             rows.append((call, st.alias, per_call.get(call, 0), p.get('bps') or '-',
-                         _fmt_time(p.get('fail_since')) if p.get('down') else '', _fmt_time(st.last)))
+                         _fmt_time(p.get('fail_since')) if p.get('down') else '', _fmt_time(st.last),
+                         _queue_text(p.get('queue'))))
         _fill(self.list, rows)
+        _fill(self.edges, [(a, b, n, n_bl, _fmt_dur(med), _fmt_time(last))
+                           for a, b, n, n_bl, med, last in sorted(self.net.edge_rows, key=lambda r: -r[2])])
+        _fill(self.origins, [(o, v, n, '-' if h is None else f'{h:.1f}') for o, v, n, h in self.net.origins])
+        k = self.net.kpi()
+        self.kpi_lbl.configure(text=self.s('nm_fwd_kpi').format(b=k['boxes'], e=k['edges'], p=k['partners'],
+                                                               m=_fmt_dur(k['med_s']), d=k['down']))
         self._mark_row()
         text = self.s('nm_fwd_status').format(n=len(view.stations), e=len(view.edges), d=self.net.days)
         if self.net.more:
@@ -615,7 +970,135 @@ class FwdFrame(_NetFrame):
         self.list.selection_set(hit)
         self.list.see(hit)
 
+    # ---------------------------------------------------------------- C2: schema look, C3: jumps
+    def edge_colour(self, edge):
+        """ run time of the edge: green < 1 h, yellow < 6 h, red above; None (the layer's colour) without """
+        med = self.net.med_s.get(edge.key)
+        if med is None:
+            return None
+        return RUN_COLOURS[0] if med < 3600 else RUN_COLOURS[1] if med < 6 * 3600 else RUN_COLOURS[2]
+
+    def net_state(self, call):
+        return self.net.state(call)
+
+    def _chosen(self, call):
+        self.chosen = call
+        self.why_btn.configure(state='normal' if call else 'disabled')
+
+    # ---------------------------------------------------------------- C4: findings and 'explain the route'
+    def set_findings(self, n: int, by_box: dict):
+        """ the route audit's open suggestions of kind 'bbs' (DEV-BBS: counted there, not in bbs.fwd_net) """
+        self.findings = (int(n or 0), dict(by_box or {}))
+        if self.findings[0]:
+            self.findings_btn.configure(text=self.s('nm_fwd_findings').format(n=self.findings[0]))
+            if not self.findings_btn.winfo_manager():
+                self.findings_btn.pack(side=tk.RIGHT, padx=(0, 4), before=self.why_btn)
+        else:
+            self.findings_btn.pack_forget()
+        if self._view is not None:
+            self.schema.show(self._view, selected=self.marked)
+
+    def finding_count(self, call) -> int:
+        return self.findings[1].get(call, 0)
+
+    def to_findings(self):
+        if self.on_findings is not None:
+            self.on_findings()
+
+    def why_address(self) -> str:
+        """ the chosen box as an address for bbs.route_why_box: its H address when known, else the call """
+        call = model.norm_call(self.chosen or self.marked)
+        st = self.net.graph.stations.get(call)
+        alias = str(getattr(st, 'alias', '') or '')
+        return alias.upper() if '.' in alias and len(alias) <= 40 else call
+
+    def explain(self):
+        at = self.why_address()
+        if not at or self._why_ticket:
+            return
+
+        def done(ok, error, value):
+            self._why_ticket = 0
+            if not self._alive:
+                return
+            self.why = value if ok and isinstance(value, Mapping) else None
+            self._show_why(self.why_text(self.why) if ok else self.s('nm_refused').format(error=error or '-'))
+        self._why_ticket = ui_access.core_query_async(self, 'bbs.route_why_box', done, address=at)
+        self._show_why(self.s('nm_waiting') if self._why_ticket else self.s('nm_no_core'))
+
+    def _rw(self, key: str) -> str:
+        """ DEV-BBS's reason texts bbs_rw_<reason> (cfg/string_tab_bbs.py); an unknown reason as it is """
+        text = get_strTab('bbs_rw_' + key, POPT_CFG.get_guiCFG_language(), warning=False)
+        return key if text == 'bbs_rw_' + key else text
+
+    def why_text(self, w) -> str:
+        if not isinstance(w, Mapping):
+            return ''
+        s = self.s
+        at, partner, reason = str(w.get('at') or ''), str(w.get('partner') or ''), str(w.get('reason') or '')
+        head = s('nm_fwd_why_to').format(at=at, partner=partner) if partner else \
+            s('nm_fwd_why_none').format(at=at)
+        if reason:
+            head += ' · ' + self._rw(reason)
+        if w.get('refused'):
+            head += ' · ' + get_strTab(str(w['refused']), POPT_CFG.get_guiCFG_language(), warning=False)
+        lines = [head]
+
+        def step(row, why_key):
+            if not isinstance(row, Mapping):
+                return ''
+            arg = str(row.get('arg') or '')
+            return f"{row.get('partner') or '-'}: {self._rw(str(row.get(why_key) or ''))}" + (f' ({arg})' if arg else '')
+        steps = [t for t in (step(r, 'reason') for r in w.get('steps') or ()) if t]
+        if steps:
+            lines.append(s('nm_fwd_why_steps') + ' ' + ' → '.join(steps))
+        alts = [t for t in (step(r, 'reason') for r in w.get('alternatives') or ()) if t]
+        if alts:
+            lines.append(s('nm_fwd_why_alt') + ' ' + ' · '.join(alts))
+        blocked = [t for t in (step(r, 'why') for r in w.get('blocked') or ()) if t]
+        if blocked:
+            lines.append(s('nm_fwd_why_blocked') + ' ' + ' · '.join(blocked))
+        return '\n'.join(lines)
+
+    def _show_why(self, text: str):
+        self.why_lbl.configure(text=text)
+        partner = str((self.why or {}).get('partner') or '') if text else ''
+        if text and not self.why_lbl.winfo_manager():
+            self.why_lbl.pack(fill=tk.X, padx=2, before=self.body)
+        elif not text:
+            self.why_lbl.pack_forget()
+        if partner and not self.why_open.winfo_manager():
+            self.why_open.pack(anchor=tk.W, padx=2, before=self.body)
+        elif not partner:
+            self.why_open.pack_forget()
+
+    def _why_partner(self):
+        partner = str((self.why or {}).get('partner') or '')
+        if partner:
+            self.open_partner(partner)
+
+    def open_partner(self, call: str):
+        """ C3: a double click on a partner opens the BBS forward window on it (DEV-BBS bbs_fwd_jump) """
+        call = model.norm_call(call)
+        if call not in self.net.partners and 'partner' not in getattr(self.net.graph.stations.get(call), 'flags', ()):
+            return False
+        from gui.bbs_gui.bbs_fwd_jump import open_bbs_fwd
+        main = ui_access.main_of(self._root_win) or self._root_win
+        return open_bbs_fwd(main, 'routes', call) is not None
+
+    def _list_double(self, tree):
+        sel = tree.selection()
+        if sel:
+            self.open_partner(str(tree.item(sel[0], 'values')[0]))
+
+    def to_lagebild(self):
+        """ C3: the route audit on the Lagebild, around the chosen (or marked) box """
+        from gui.netmap.open import NET_LAGEBILD, open_in_route_audit
+        main = ui_access.main_of(self._root_win) or self._root_win
+        return open_in_route_audit(main, NET_LAGEBILD, call=self.chosen or self.marked)
+
     def _mode(self):
-        self.schema.pack_forget()
-        self.list.pack_forget()
-        (self.list if self.mode_var.get() == 'list' else self.schema).pack(fill=tk.BOTH, expand=True)
+        for widget in (self.schema, self.list, self.edges, self.origins):
+            widget.pack_forget()
+        {'list': self.list, 'edges': self.edges, 'origins': self.origins}.get(
+            self.mode_var.get(), self.schema).pack(fill=tk.BOTH, expand=True)

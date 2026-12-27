@@ -1,0 +1,27 @@
+# PoPT help (pacsat, it) - lines <= 79 chars, see data/help/README.txt
+@short Ricevere e diffondere file PACSAT
+PACSAT diffonde file in frame UI a tutti quelli che ascoltano (PID 0xBB verso
+QST-1, es. da TNN con un server PACSAT). Chi perde dei pezzi chiede i buchi al
+mittente. PoPT può ricevere, chiedere i buchi e diffondere file propri. Tutto è
+spento di fabbrica.
+I file ricevuti vanno in quarantena (data/ft_pacsat/in/<nominativo>/). PoPT non
+li apre, non li avvia e non li decomprime mai. I file ricevuti a metà
+sopravvivono a un riavvio.
+Per vederlo: menu "File e strumenti" > "Gestore trasferimenti file", scheda
+"PACSAT". A sinistra i file in corso ("Richiedi i buchi ora", "Dimentica") e
+quelli finiti ("Apri cartella", "Elimina"), a destra i server ascoltati e il
+server proprio con il tempo in aria per porta, in basso "Contatori" e "Limiti".
+Un doppio clic su una riga PACSAT nel monitor apre la scheda.
+@sysop
+Per attivarlo: nel gestore trasferimenti "Impostazioni" > "Trasferimento file"
+> "Area file", ogni interruttore con le sue porte: ricezione, richiesta dei
+buchi, diffusione.
+Server proprio: copiare file nella cartella di uscita (data/ft_pacsat/out/) con
+"Aggiungi file ...". Solo contenuti radioamatoriali, niente di cifrato: tutto
+va in aria in pubblico. Una porta senza velocità in baud non trasmette mai. Le
+connessioni hanno la precedenza, PoPT trasmette solo a canale libero.
+"Limiti" nella scheda: finestra di invio (es. 22-06, vuoto = sempre), percorso
+digi (al massimo due, vuoto = nessuno), tempo in aria max. (% ogni 10 minuti),
+file più grande, file in rotazione; silenzio prima di inviare, richieste
+all'ora (per porta), intervallo per file, destinazione richieste (SERVER=DEST).
+Gli altri limiti sono solo nel file di configurazione.

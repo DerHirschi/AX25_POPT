@@ -100,6 +100,8 @@ class MailServers:
         self._db = db
         self._own_fixed = own
         self._clock = clock
+        self._get_security = get_security
+        self._radio = {name: None for name in SERVERS}      # ip_servers.SecondListener (PRIO 105, radio.py)
         self._lock = threading.RLock()
         if security_cls is not None:
             self.secs = {name: security_cls(name) for name in SERVERS}
@@ -248,9 +250,60 @@ class MailServers:
         ok, reason = srv.start()
         self._servers[name] = srv if ok else None
         self.problems[name] = reason
+        if ok:
+            self._radio_start(name, cfg)
+        else:
+            self._radio_stop(name)
         return ok, reason
 
+    # ------------------------------------------------------------------ over the NET/ROM IP (PRIO 105)
+    def _radio_start(self, name: str, cfg: dict):
+        """ the second instance on the NET/ROM IP (radio.py): its own SecondListener, which binds when the switch
+        routing['ip']['servers'][name] is on and popt0 is there, and tries again every 10 s (core tasker) """
+        try:
+            from core.routing.ip import ip_servers
+        except ImportError:
+            return
+        self._radio_stop(name)
+        li = ip_servers.SecondListener(name, lambda addr, port: self._radio_open(name, cfg, addr, port),
+                                       lambda srv: srv.stop())
+        self._radio[name] = li
+        li.start()
+
+    def _radio_open(self, name: str, cfg: dict, addr: str, port: int):
+        """ open_fn of the SecondListener (core tasker or apply): never takes self._lock (the listener's lock is
+        held; the shared parts of the context exist since the normal instance started) """
+        from bbs.mail_server import radio
+        rcfg = radio.radio_cfg(cfg, addr, port)
+        ctx = self.context(rcfg, name)
+        ctx.sec = radio.RadioSecurity(name, clock=self._clock, get_security=self._get_security)
+        ctx.auth = radio.RadioAuth(ctx.auth, self._radio_refused)
+        srv = radio.radio_class(self._server_class(name), name)(rcfg, ctx)
+        ok, reason = srv.start()
+        if not ok:
+            raise radio.RadioOpenFailed(reason)
+        return srv
+
+    def _radio_refused(self, call: str) -> bool:
+        """ a mail login over radio: DEV-Core's one rule (own calls, GUI role admin, CLI rights routing_sysop /
+        'all'); the rights step with this user DB (none: ip_servers leaves it out, the login fails anyway) """
+        from types import SimpleNamespace
+        from core.routing.ip import ip_servers
+        user_db = self.user_db()
+        cli_sysop = ip_servers.cli_sysop_check(SimpleNamespace(userDB=user_db))
+        return ip_servers.radio_login_refused(call, cli_sysop=cli_sysop, user_db=user_db)
+
+    def _radio_stop(self, name: str):
+        li, self._radio[name] = self._radio[name], None
+        if li is not None:
+            li.stop(forget=True)
+
+    def _radio_server(self, name: str):
+        li = self._radio[name]
+        return getattr(li, 'handle', None) if li is not None else None
+
     def _stop_server(self, name: str):
+        self._radio_stop(name)
         server, self._servers[name] = self._servers[name], None
         old, self._olds[name] = self._olds[name], []
         for srv in old:
@@ -283,15 +336,19 @@ class MailServers:
             st = server.status() if server is not None else {'running': False, 'clients': 0, 'logged_in': 0,
                                                              'tls': False, 'tls_reason': ''}
             part = cfg[name]
+            li = self._radio[name]
+            radio = li.snapshot() if li is not None else {'state': 'off', 'reason': 'server_off', 'port': 0}
             out[name] = dict(st, problem=self.problems[name] if server is None else st.get('problem', ''),
                              on=bool(part.get('on')), bind=part.get('bind'), port=part.get('port'),
-                             allow_plain=bool(part.get('allow_plain')), security=self.secs[name].external)
+                             allow_plain=bool(part.get('allow_plain')), security=self.secs[name].external,
+                             radio={k: radio.get(k) for k in ('state', 'reason', 'port')})
         return out
 
     def revoke(self, call: str) -> int:
         """ fn of UserDB.mail_access.on_revoked (and the backstop of the sessions): end the sessions of call on
         every server (one mail password for POP3 and NNTP) """
-        servers = [srv for name in SERVERS for srv in [self._servers[name]] + list(self._olds[name])
+        servers = [srv for name in SERVERS
+                   for srv in [self._servers[name], self._radio_server(name)] + list(self._olds[name])
                    if srv is not None]
         return sum(srv.revoke(call) for srv in servers)
 

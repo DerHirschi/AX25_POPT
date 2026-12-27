@@ -560,6 +560,10 @@ class BBSRoutingSettings(SettingsTab):
         call, dest = draft.get('partner', ''), draft.get('dest', '')
         if not self._tree.exists(call):
             return False, dm.UNKNOWN
+        if call != self._call and self._call and rm.collect(self._pms_cfg, self._call, self.form_now())[1]:
+            # as the partner tab (Security-364 KANN): the shown partner has input errors - it stays shown with
+            # them (its error line), the draft is not taken
+            return False, 'bbs_draft_form_errors'
         if call != self._call:
             self._select(call)
         form, changed = dm.route_form(self.form_now(), dest)

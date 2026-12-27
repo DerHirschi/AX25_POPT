@@ -1,0 +1,21 @@
+# PoPT CLI help (direwolf, pt) - lines <= 79 chars, see data/help/README.txt
+@short Dire Wolf na porta: saída DCD e entrada "canal ocupado"
+@see AUTOMATION
+Duas definições têm nomes parecidos, mas fazem coisas diferentes:
+1. "GPIO DCD" no separador Dire Wolf da porta: a saída DCD própria do Dire
+   Wolf. O PoPT escreve "DCD GPIO n" no direwolf.conf da instância. O Dire
+   Wolf ativa o pino enquanto deteta um sinal no canal; o PoPT não o lê. -1
+   = desl. (fábrica). Só Linux, nunca o mesmo pino que o PTT. A automação
+   GPIO do PoPT e a entrada DCD de uma porta não usam este pino, nem a
+   partir de um direwolf.conf próprio.
+2. "Origem canal ocupado" no separador AX.25: de onde o PoPT sabe que outra
+   estação transmite (para "Manter T1 com portadora alheia"). Linhas DCD do
+   Dire Wolf (fábrica), uma entrada GPIO na linha DCD ou squelch do rádio
+   (só leitura; fábrica ativo em baixo, anti-ressalto 20 ms, retenção 100
+   ms) ou desl.
+Ao gravar, o PoPT recusa uma entrada já ocupada: pino de barramento, pino da
+automação GPIO ou de uma regra, pino PTT/DCD do Dire Wolf, pino de outra
+porta. Se mesmo assim estiver ocupada no arranque, a porta usa as linhas DCD
+do Dire Wolf; o centro de segurança indica porta, pino e motivo.
+Nunca ligar 5 V ou 12 V diretamente a um pino: optoacoplador, ver o guia
+doc/direwolf_dcd_gpio.md.

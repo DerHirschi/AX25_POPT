@@ -1,0 +1,25 @@
+# PoPT help (pacsat, cz) - lines <= 79 chars, see data/help/README.txt
+@short Příjem a vysílání souborů PACSAT
+PACSAT rozesílá soubory v rámcích UI všem, kdo poslouchají (PID 0xBB na QST-1,
+např. z TNN se serverem PACSAT). Kdo zmešká kusy, vyžádá si mezery od
+odesílatele. PoPT umí přijímat, vyžádat mezery a sám vysílat soubory. Vše je z
+výroby vypnuto.
+Přijaté soubory leží v karanténě (data/ft_pacsat/in/<značka>/). PoPT je nikdy
+neotevře, nespustí ani nerozbalí. Napůl přijaté soubory přežijí restart.
+Zobrazení: nabídka "Soubory a nástroje" > "Správce přenosů souborů", karta
+"PACSAT". Vlevo soubory v práci ("Vyžádat mezery teď", "Zapomenout") a hotové
+("Otevřít složku", "Smazat"), vpravo slyšené servery a vlastní server s
+vysílacím časem na port, dole "Čítače" a "Limity". Dvojklik na řádek PACSAT v
+monitoru otevře kartu.
+@sysop
+Zapnutí: ve správci přenosů "Nastavení" > "Přenos souborů" > "Oblast souborů",
+každý přepínač se svými porty: příjem, vyžádání mezer, vysílání.
+Vlastní server: soubory zkopírovat tlačítkem "Přidat soubor ..." do výstupní
+složky (data/ft_pacsat/out/). Jen radioamatérský obsah, nic šifrovaného: vše
+jde veřejně do éteru. Port bez přenosové rychlosti nikdy nevysílá. Spojení mají
+přednost, PoPT vysílá jen na volném kanálu.
+"Limity" na kartě: vysílací okno (např. 22-06, prázdné = vždy), cesta přes digi
+(nejvýš dvě, prázdné = žádná), vysílací čas nejvýš (% za 10 minut), největší
+soubor, souborů v oběhu; klid před vysíláním, žádostí za hodinu (na port),
+odstup na soubor, cíl žádostí (SERVER=CÍL). Další limity jsou jen v
+konfiguračním souboru.

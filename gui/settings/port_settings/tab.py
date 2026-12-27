@@ -11,6 +11,7 @@ Public API (used by PortSettingsWin and GuiKissSettings, unchanged from the old 
 New: errors (after set_vars_to_cfg), destroy_win().
 """
 import tkinter as tk
+from collections.abc import Mapping
 from tkinter import ttk, messagebox
 from tkinter.colorchooser import askcolor
 
@@ -21,6 +22,7 @@ from cfg.popt_config import POPT_CFG  # noqa: F401  (cfg_tx without the main win
 from gui.settings.cfg_write import cfg_tx
 from fnc.os_fnc import is_linux, is_macos
 from cfg.default_config import getNew_station_cfg, getNew_port_cfg
+from cfg.logger_config import logger
 from fnc.str_fnc import get_strTab
 from gui.settings.guiKISS_Settings import GuiKissSettings
 from gui.settings.port_settings import model, mesh_model, direwolf_model, agw_model, device_model, protocol_model
@@ -279,7 +281,7 @@ class PortSetTab:
                 if self._remote:
                     _disable_all(conn)
         if 'ax25' in groups:
-            self._build_ax25(page('pset_grp_ax25')).grid(row=0, column=0, sticky='nw')
+            self._build_ax25(page('pset_grp_ax25'), groups).grid(row=0, column=0, sticky='nw')
         if protocol_model.shows(groups):
             main = page('t2e_grp_protocol')
             # the expert groups on an inner tab of their own, shown while 'expert values' is on (reserve for
@@ -623,7 +625,7 @@ class PortSetTab:
                                  self.port_setting.get('parm_axip_Multicast', False))
 
     # ------------------------------------------------------------------ AX.25 parameters
-    def _build_ax25(self, parent):
+    def _build_ax25(self, parent, groups=()):
         frame = ttk.LabelFrame(parent, text=self._get('pset_grp_ax25'), padding=(10, 4))
         # user 22.12.: the long help texts as ⓘ tooltips (same string keys)
         info_icon(frame, self._get('port_cfg_std_parm')).grid(row=1, column=5, sticky='w', padx=(4, 0))
@@ -664,6 +666,8 @@ class PortSetTab:
         t1_field('t1_min', 2, 0)
         t1_field('t1_max', 2, 2)
         t1_field('t1_jitter', 3, 0)
+        # gap audit R71: rule 7, T1 held on a foreign carrier (port switch, protocol form, tooltip: Dire Wolf DCD)
+        self._proto_widget(frame, 't1_hold_dcd', 3, 2, right=0)
         label('pset_t2', 4, 0)
         self._t2_entry = entry('t2', 4, 1, 7)
         ttk.Checkbutton(frame, text=self._get('pset_t2_auto'),
@@ -684,7 +688,66 @@ class PortSetTab:
         ttk.Checkbutton(frame, text=self._get('pset_maxframe_auto'),
                         variable=self._var('maxframe_auto', tk.BooleanVar, self._form['maxframe_auto'])
                         ).grid(row=7, column=2, columnspan=2, sticky='w')
+        if protocol_model.dcd_shows(groups):
+            self._build_dcd(frame, 8)
         return frame
+
+    def _build_dcd(self, frame, row):
+        """ P99 B: source "channel busy" (Dire Wolf's DCD lines, a GPIO input, off) and the GPIO values, shown only
+            with 'gpio'. Not Dire Wolf's own DCD output (direwolf_model dcd_gpio) """
+        line = ttk.Frame(frame)
+        line.grid(row=row, column=0, columnspan=6, sticky='w', pady=(4, 0))
+        self._proto_widget(line, 'dcd_source', 0, 0, right=12)
+        # two lines: one was too wide at 1280x720 with 10 % wider fonts (NL, DE); the second only with 'gpio'
+        box = self._dcd_box = ttk.Frame(line)
+        box.grid(row=0, column=2, sticky='w')
+        self._proto_widget(box, 'dcd_pin', 0, 0, right=0)
+        box2 = self._dcd_box2 = ttk.Frame(line)
+        box2.grid(row=1, column=0, columnspan=3, sticky='w')
+        self._proto_widget(box2, 'dcd_active_low', 0, 0, right=12)
+        self._proto_widget(box2, 'dcd_debounce', 0, 2, right=8)
+        self._proto_widget(box2, 'dcd_hold', 0, 4, right=0)
+        # Dire Wolf's pins, also of an own direwolf.conf (ext.dw_gpio_pins, slow): unknown is a hint, never 'free'
+        self._dw_hint = ttk.Label(box2, wraplength=520, justify='left')
+        self._dw_hint.grid(row=1, column=0, columnspan=6, sticky='w')
+        self._dw_report = None
+        self._ask_dw_report()
+        self._dcd_state()
+
+    def _ask_dw_report(self):
+        """ P99 B: the core's ext.dw_gpio_pins once per tab, again after a failure when GPIO is chosen again. A slow
+            query: asked asynchronously (core_query_then, its answer is job_done.result - test_gui_slow_query_async);
+            until it is there the hint says the pins are not checked yet, saving checks without them """
+        self._dw_report = None
+
+        def done(ok, error, answer=None):
+            self._dw_report = answer if ok and isinstance(answer, Mapping) else str(error or core_link.NO_CORE)
+            self._show_dw_hint()
+        if not core_link.query_then(self._main_cl, 'ext.dw_gpio_pins', done):
+            self._dw_report = core_link.NO_CORE     # not sent: no client / collector (a refusal comes in done)
+        self._show_dw_hint()
+
+    def _show_dw_hint(self):
+        label = getattr(self, '_dw_hint', None)
+        if label is None:
+            return
+        tag, key, args = protocol_model.dw_report_hint(self._dw_report)
+        show_state(label, tag, self._get(key).format(*args) if key else '')
+
+    def _dcd_state(self):
+        box = getattr(self, '_dcd_box', None)
+        if box is None:
+            return
+        self._sync_protocol()
+        on = protocol_model.dcd_gpio_on(self._protocol_form())
+        for widget in (box, self._dcd_box2):
+            if on:
+                widget.grid()
+            else:
+                widget.grid_remove()
+        was_on, self._dcd_was_on = getattr(self, '_dcd_was_on', on), on
+        if on and not was_on and isinstance(getattr(self, '_dw_report', None), str):
+            self._ask_dw_report()               # failed before: ask again when GPIO is chosen anew
 
     # ------------------------------------------------------------------ EAX.25 / DAMA (R35)
     def _protocol_form(self) -> dict:
@@ -809,6 +872,7 @@ class PortSetTab:
 
     def _on_protocol(self, _event=None):
         self._protocol_state()
+        self._dcd_state()
         self.set_need_reinit()
 
     def _sync_protocol(self):
@@ -829,6 +893,18 @@ class PortSetTab:
                     form[field] = protocol_model.CHOICES[field][names.index(text)]
             else:
                 form[field] = var.get()
+
+    def _dcd_errors(self, tx) -> list:
+        """ P99 B: the GPIO DCD pin against the automation GPIO, Dire Wolf's PTT/DCD pins and the other ports
+            (protocol_model.dcd_pin_errors; nothing is switched) """
+        try:
+            return protocol_model.dcd_pin_errors(
+                self.port_setting.get('parm_PortNr', -1), self._protocol_form(), self.port_setting,
+                tx.get_port_CFGs(), tx.get_gpio_cfg(), tx.get_automation_rules_cfg(), tx.get_ext_process_cfg(),
+                get=self._get, dw_report=getattr(self, '_dw_report', None))
+        except Exception as ex:     # noqa: BLE001 - a config not readable: the core checks again at its start
+            logger.warning(f'port settings: GPIO DCD pin not checked: {ex!r}')
+            return []
 
     def _t2_auto_check(self):
         var = self._vars.get('t2_auto')
@@ -1262,6 +1338,8 @@ class PortSetTab:
             # TNC2-EMU: callsigns -> PoPT stations (CLI TNC) on the radio port; check before saving
             self.errors = tnc2emu_model.apply_mycalls(tx, new_cfg['parm_tnc2emu'], getNew_station_cfg,
                                                       dry_run=True)
+        if not self.errors and getattr(self, '_dcd_box', None) is not None:
+            self.errors = self._dcd_errors(tx)
         if self._tnc2emu_view is not None:
             self._tnc2emu_view.set_errors(self.errors)
         self._show_errors()
@@ -1405,6 +1483,12 @@ class PortSetTab:
         if self._mesh_view is not None:
             self._mesh_view.stop()
             self._mesh_view = None
+
+    def focus_dw_field(self, name: str) -> bool:
+        """ PRIO 99 c: the field name ('fx25tx', 'il2ptx') of the Dire Wolf view in sight with the focus (DEV-Direwolf's
+            DirewolfView.focus_field); False without a Dire Wolf view or without the hook. Changes no value """
+        focus = getattr(self._dw_view, 'focus_field', None)
+        return bool(focus(name)) if callable(focus) else False
 
     def _stop_dw_view(self):
         if self._dw_view is not None:

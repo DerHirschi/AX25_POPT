@@ -34,14 +34,14 @@ class TestStartWatch(unittest.TestCase):
         client.subscribe.side_effect = RuntimeError('local1: closed')
         widget, owner, got = mock.MagicMock(), object(), []
         with mock.patch.object(fs.ui_access, 'client_of', return_value=client), \
-                mock.patch.object(fs.ui_access, 'core_call') as call:
+                mock.patch.object(fs.ui_access, 'core_call_try') as call:       # R71: with the reason
             watch = fs.StartWatch(widget, owner)
             self.assertFalse(watch.start(['MD2BBS'], got.append))
             call.assert_not_called()
             self.assertEqual(got, [None])
             # the core is back: the next start subscribes and sends
             client.subscribe.side_effect = None
-            call.return_value = 7
+            call.return_value = (7, '')
             self.assertTrue(watch.start(['MD2BBS'], got.append))
         call.assert_called_once_with(owner, 'bbs.fwd_start', call='MD2BBS')
 

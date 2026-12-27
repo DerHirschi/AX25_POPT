@@ -7,9 +7,14 @@ window through the facade.
     command userdb.set_axip(call, host, port)    the AXIP address of an existing UserDB entry
     command userdb.set_typ(call, typ)            the station type, set by the sysop (rank M); '' clears it
     command userdb.set_encoding(call, encoding)  the text encoding of a station (cfg.constant.ENCODINGS)
-    command chan.connect(ch_id, dest_call, own_call, via, port_id, axip_host, axip_port)
+    command chan.connect(ch_id, dest_call, own_call, via, port_id, axip_host, axip_port, local)
                                       an outgoing connection on a channel (exclusive: no MH lookup);
-                                      a refusal is JobFailed with the core's text (job_done error)
+                                      a refusal is JobFailed with the core's text (job_done error).
+                                      local=True (N191 'local (internal)'): own_call -> dest_call, both stations
+                                      of this PoPT, over the local interlink (no port, no frame on air, no MH);
+                                      port_id -1, via and axip empty
+    query   local_stations()          -> [{call, alias, cli, enabled, hidden, target}] the stations of this PoPT;
+                                      target: a local connect can reach it (switched on, with a CLI)
     query   chan_priv(ch_id)          -> None | {to_call, sys_pw, attempts, fill, login_cmd}
     command chan.priv_login(ch_id, sys_pw, attempts, fill, login_cmd)
                                       stores the Priv data in the UserDB entry, then starts the login (with a
@@ -18,7 +23,11 @@ window through the facade.
 All of them are local only for now: addresses, passwords and connects from the network are Security's decision
 for S3. Tk-free (Python >= 3.8).
 """
+import contextlib
+
 from core.ui_port.commands import command
+
+_no_gate = contextlib.nullcontext   # Python 3.8: nullcontext exists since 3.7
 from core.ui_port.jobs import JobFailed
 from core.ui_port.queries import query
 
@@ -84,19 +93,62 @@ def _userdb_set_encoding(core, call, encoding):
 
 @command('chan.connect', role='operator', local_only=True,
          args={'ch_id': int, 'dest_call': str, 'own_call': str, 'via': (list, []), 'port_id': int,
-               'axip_host': (str, ''), 'axip_port': (int, 0)})
-def _chan_connect(core, ch_id, dest_call, own_call, via, port_id, axip_host, axip_port):
+               'axip_host': (str, ''), 'axip_port': (int, 0), 'local': (bool, False)}, with_client=True)
+def _chan_connect(core, client, ch_id, dest_call, own_call, via, port_id, axip_host, axip_port, local):
     """ outgoing connection on a channel, path as given (exclusive: no MH lookup), like the connect dialog.
-        A refusal ('Busy', invalid port, no AXIP address, a digi twice ...) is JobFailed with the core's text """
+        A refusal ('Busy', invalid port, no AXIP address, a digi twice ...) is JobFailed with the core's text.
+        local: over the local interlink to another station of this PoPT (N191), same role as any connect.
+        Every way (KOORDINATION R71, SECURITY>CORE-84): only the GUI role admin lets the new connection send a stored
+        SYS password (auto login); an operator or an unknown role logs in by hand at the target """
+    admin = _client_role(core, client) == 'admin'
     if ch_id < 1:
         raise ValueError(f'channel {ch_id}: from 1')
+    if local:
+        if via or axip_host or axip_port or port_id != -1:
+            raise ValueError('local connect: no port, via or AXIP address (port_id -1)')
+        from core.routing.local_link import connect_outgoing
+        engine = getattr(core, 'get_routing_engine', lambda: None)()
+        from core.auto_login_gate import blocked
+        with blocked(client) if not admin else _no_gate():     # both ends marked built_by_client (CORE-89)
+            uplink, msg = connect_outgoing(engine, own_call, channel=ch_id, dest=dest_call, popt=core,
+                                           auto_login=admin)
+        if uplink is None:
+            raise JobFailed(str(msg or 'local connect refused').strip())
+        return
     if len(via) > MAX_VIA or not all(type(call) is str and call for call in via):
         raise ValueError(f'via: up to {MAX_VIA} calls')
-    conn, msg = core.connection_manager.new_outgoing_connection(
-        dest_call=dest_call, own_call=own_call, via_calls=list(via), port_id=port_id,
-        axip_add=(axip_host, axip_port) if axip_host else ('', 0), exclusive=True, link_conn=None, channel=ch_id)
+    from core.auto_login_gate import blocked
+    with blocked(client) if not admin else _no_gate():
+        conn, msg = core.connection_manager.new_outgoing_connection(
+            dest_call=dest_call, own_call=own_call, via_calls=list(via), port_id=port_id,
+            axip_add=(axip_host, axip_port) if axip_host else ('', 0), exclusive=True, link_conn=None, channel=ch_id)
+    if conn and not admin:
+        from core.auto_login_gate import mark
+        mark(conn, client)              # also for a CLI built later (cliMain._auto_login_allowed reads it)
     if not conn:
         raise JobFailed(str(msg or 'connect refused').strip())
+
+
+def _client_role(core, client) -> str:
+    """ the role the core gave the calling client ('' if unknown: then no auto login, fail closed) """
+    try:
+        from core.ui_port.clients import registry
+        rec = registry(core).get(client)
+        return str(getattr(rec, 'role', '') or '') if rec is not None else ''
+    except Exception:     # noqa: BLE001  fail closed: no role known means no stored password goes out
+        return ''
+
+
+@query('local_stations', role='operator', local_only=True)
+def _local_stations(core):
+    """ N191: the stations of this PoPT for 'local (internal)'; target = a local connect can reach it """
+    from cfg.popt_config import POPT_CFG
+    from core.routing.local_link import NO_TARGET_CLI, local_stations, node_routing_cfg
+    engine = getattr(core, 'get_routing_engine', lambda: None)()      # None: no routing (no node)
+    stations = local_stations(POPT_CFG, node_routing_cfg(POPT_CFG), getattr(engine, 'node_call', '') or '',
+                              getattr(engine, 'alias', '') or '')
+    return [dict(call=st['call'], alias=st['alias'], cli=st['cli'], enabled=st['enabled'], hidden=st['hidden'],
+                 target=bool(st['enabled'] and st['cli'] not in NO_TARGET_CLI)) for st in stations]
 
 
 @query('chan_priv', role='admin', args={'ch_id': int}, local_only=True)

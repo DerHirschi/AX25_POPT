@@ -46,6 +46,11 @@ class GuiUtilities:
         from gui.netmap.open import NET_FWD, open_in_route_audit
         open_in_route_audit(self._root_cl, NET_FWD)
 
+    def _open_net_lagebild(self):
+        """ Netz > Netz-Lagebild (PRIO 101 R71 B2): the route audit on the Lagebild frame, no own window """
+        from gui.netmap.open import show_in_lagebild
+        show_in_lagebild(self._root_cl)
+
     def _open_port_wizard(self):
         """ Settings > Port assistant (DEV-Wizard W2); imported late, the menu must not break without it. """
         try:
@@ -252,6 +257,16 @@ class GuiUtilities:
         from gui.UserDB.guiUserDBsync import open_sync_window
         return open_sync_window(self._root_cl)
 
+    def _open_remote_gui(self):
+        """ R71 (GUI-437): the remote GUI as a second process (PoPT --remote); this PoPT and its core run on """
+        from gui.remote_connect.remote_launch import launch
+        if launch():
+            return True
+        from tkinter import messagebox
+        messagebox.showerror(self._getTabStr('rcon_title'), self._getTabStr('rcon_launch_failed'),
+                             parent=self._root_cl.main_win)
+        return False
+
     def _restart_popt(self):
         """ ask (default No), then the core ends PoPT normally and starts it again; the window closes on the
         usual way (check_stop_request). The audit entry is written by the core. """
@@ -281,6 +296,7 @@ class GuiUtilities:
             'quit':                  self._root_cl.quit_popt,
             mb.RESTART:              self._restart_popt,                        # R43 CORE>GUI-19
             'uds_partners':          self._open_uds_partners,                   # R65 DEV-UserDB, admin only
+            'remote_connect':        self._open_remote_gui,                     # R71 GUI-437: PoPT --remote
             'copy':                  self._copy_select,
             'paste':                 self._clipboard_past,
             'paste_from_file':       self._insert_fm_file,
@@ -304,6 +320,7 @@ class GuiUtilities:
             'statistic':             lambda: win('PortStat'),
             'planner':               lambda: win('planner'),                    # PRIO 69 S4 (DEV-Scheduler)
             'route_audit':           lambda: win('route_audit'),                # PRIO 73 (DEV-Statistik)
+            'net_lagebild':          self._open_net_lagebild,                   # PRIO 101 R71 B2
             'port_group_monitor':    lambda: win('dualPort_monitor'),
             'prp_admin':             lambda: win('prp_admin'),
             'mesh_chat':             lambda: win('mesh_chat'),                  # Meshtastic console

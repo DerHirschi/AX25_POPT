@@ -8,6 +8,21 @@ A key missing in _TR_DIREWOLF falls back to the English text.
 """
 
 _DE_EN = {
+    'dw_rxq_level': ('Empfangspegel', 'Receive level'),
+    'dw_rxq_fx25': ('Anteil FX.25', 'FX.25 share'),
+    'dw_rxq_hint_fx25': ('{} sendet FX.25, eigenes FX.25-Senden ist aus',
+                         '{} sends FX.25, own FX.25 transmit is off'),
+    'dw_rxq_btn_setting': ('Einstellung öffnen', 'Open setting'),
+    # P99 B: GPIO DCD input vs automation GPIO (setup check hint, pin setup warning)
+    'sec_hint_gpio_dcd': ('Port {port}: DCD-Eingang GPIO {pin} nicht genutzt ({why}); der Port nimmt DCD aus den '
+                          'Dire-Wolf-Zeilen.',
+                          'Port {port}: GPIO DCD input {pin} not used ({why}); the port takes DCD from the '
+                          'Dire Wolf lines.'),
+    'gpio_pinwarn_dcd': ('DCD-Eingang von {port}', 'DCD input of {port}'),
+    'gpio_pinwarn_dcd_refused': ('Den Pin nimmt PoPT nicht. Erst in den Einstellungen des Ports eine andere DCD-Quelle '
+                                 'oder einen anderen Pin wählen.',
+                                 'PoPT does not take this pin. First choose another DCD source or another pin in '
+                                 'the settings of the port.'),
     'dw_grp_prog': ('Programm (Dire Wolf)', 'Program (Dire Wolf)'),
     'dw_grp_status': ('Zustand und Log', 'Status and log'),
     'dw_name': ('Instanz', 'Instance'),
@@ -91,6 +106,17 @@ _DE_EN = {
     'dw_g_ptt_gpio': ('PTT-GPIO', 'PTT GPIO'),
     'dw_g_ptt_invert': ('PTT invertiert', 'PTT inverted'),
     'dw_g_dcd_gpio': ('DCD-GPIO (-1 = aus)', 'DCD GPIO (-1 = off)'),
+    # R71 gap audit: tooltip of Dire Wolf's own DCD output (not the port's DCD input "channel busy")
+    'dw_g_dcd_gpio_tip': ('Dire Wolfs eigener DCD-Ausgang: PoPT schreibt „DCD GPIO n“ in die direwolf.conf, und Dire '
+                          'Wolf setzt den Pin, solange es auf dem Kanal ein Signal erkennt. PoPT liest ihn nicht. '
+                          '-1 = aus (ab Werk). Nur unter Linux, nie derselbe Pin wie PTT. Die GPIO-Automation und '
+                          'der DCD-Eingang eines Ports nehmen diesen Pin nicht. Nicht verwechseln mit „Quelle „Kanal '
+                          'belegt““ auf dem Reiter AX.25. Hilfe: HELP DIREWOLF.',
+                          'Dire Wolf\'s own DCD output: PoPT writes "DCD GPIO n" into the direwolf.conf, and Dire '
+                          'Wolf sets the pin while it detects a signal on the channel. PoPT does not read it. '
+                          '-1 = off (factory). Linux only, never the same pin as PTT. The GPIO automation and the '
+                          'DCD input of a port do not take this pin. Not to be confused with "Source channel busy" '
+                          'on the tab AX.25. Help: HELP DIREWOLF.'),
     'dw_g_txdelay': ('TXDELAY (x10 ms)', 'TXDELAY (x10 ms)'),
     'dw_g_txtail': ('TXTAIL (x10 ms)', 'TXTAIL (x10 ms)'),
     'dw_g_slottime': ('SLOTTIME (x10 ms)', 'SLOTTIME (x10 ms)'),
@@ -179,6 +205,49 @@ _DE_EN = {
 
 # NL, FR, CZ, PL, PT, IT, RU, UA, ESP
 _TR_DIREWOLF = {
+    # P99 receive quality (NL, FR, CZ, PL, PT, IT, RU, UA, ESP)
+    'dw_rxq_level': ('Ontvangstniveau', 'Niveau de réception', 'Úroveň příjmu', 'Poziom odbioru',
+                     'Nível de receção', 'Livello di ricezione', 'Уровень приёма', 'Рівень прийому',
+                     'Nivel de recepción'),
+    'dw_rxq_fx25': ('Aandeel FX.25', 'Part FX.25', 'Podíl FX.25', 'Udział FX.25', 'Parte FX.25', 'Quota FX.25',
+                    'Доля FX.25', 'Частка FX.25', 'Proporción FX.25'),
+    'dw_rxq_hint_fx25': ('{} zendt FX.25, eigen FX.25-zenden staat uit',
+                         '{} émet en FX.25, votre émission FX.25 est désactivée',
+                         '{} vysílá FX.25, vlastní vysílání FX.25 je vypnuté',
+                         '{} nadaje FX.25, własne nadawanie FX.25 jest wyłączone',
+                         '{} transmite FX.25, a transmissão FX.25 própria está desligada',
+                         '{} trasmette FX.25, la propria trasmissione FX.25 è disattivata',
+                         '{} передаёт FX.25, собственная передача FX.25 выключена',
+                         '{} передає FX.25, власне передавання FX.25 вимкнено',
+                         '{} transmite FX.25, la transmisión FX.25 propia está desactivada'),
+    'sec_hint_gpio_dcd': (
+        'Poort {port}: DCD-ingang GPIO {pin} niet gebruikt ({why}); de poort neemt DCD uit de Dire Wolf-regels.',
+        'Port {port} : entrée DCD GPIO {pin} non utilisée ({why}) ; le port prend le DCD des lignes de Dire Wolf.',
+        'Port {port}: vstup DCD GPIO {pin} se nepoužívá ({why}); port bere DCD z řádků Dire Wolfa.',
+        'Port {port}: wejście DCD GPIO {pin} nieużywane ({why}); port bierze DCD z linii Dire Wolfa.',
+        'Porta {port}: entrada DCD GPIO {pin} não usada ({why}); a porta usa o DCD das linhas do Dire Wolf.',
+        'Porta {port}: ingresso DCD GPIO {pin} non usato ({why}); la porta prende il DCD dalle righe di Dire Wolf.',
+        'Порт {port}: вход DCD GPIO {pin} не используется ({why}); порт берёт DCD из строк Dire Wolf.',
+        'Порт {port}: вхід DCD GPIO {pin} не використовується ({why}); порт бере DCD з рядків Dire Wolf.',
+        'Puerto {port}: entrada DCD GPIO {pin} sin usar ({why}); el puerto toma el DCD de las líneas de Dire Wolf.'),
+    'gpio_pinwarn_dcd': ('DCD-ingang van {port}', 'entrée DCD de {port}', 'vstup DCD: {port}', 'wejście DCD: {port}',
+                         'entrada DCD de {port}', 'ingresso DCD di {port}', 'вход DCD: {port}', 'вхід DCD: {port}',
+                         'entrada DCD de {port}'),
+    'gpio_pinwarn_dcd_refused': (
+        'PoPT neemt deze pin niet. Kies eerst in de instellingen van de poort een andere DCD-bron of een andere pin.',
+        'PoPT ne prend pas cette broche. Choisissez d\'abord une autre source DCD ou une autre broche dans les '
+        'réglages du port.',
+        'PoPT tento pin nepřevezme. Nejdřív v nastavení portu zvolte jiný zdroj DCD nebo jiný pin.',
+        'PoPT nie przejmie tego pinu. Najpierw wybierz w ustawieniach portu inne źródło DCD lub inny pin.',
+        'O PoPT não usa este pino. Escolha primeiro outra fonte DCD ou outro pino nas definições da porta.',
+        'PoPT non prende questo pin. Scegli prima un\'altra sorgente DCD o un altro pin nelle impostazioni '
+        'della porta.',
+        'PoPT не берёт этот пин. Сначала выберите в настройках порта другой источник DCD или другой пин.',
+        'PoPT не бере цей пін. Спершу виберіть у налаштуваннях порту інше джерело DCD або інший пін.',
+        'PoPT no toma este pin. Elija primero otra fuente DCD u otro pin en los ajustes del puerto.'),
+    'dw_rxq_btn_setting': ('Instelling openen', 'Ouvrir le réglage', 'Otevřít nastavení', 'Otwórz ustawienie',
+                           'Abrir definição', 'Apri impostazione', 'Открыть настройку', 'Відкрити налаштування',
+                           'Abrir ajuste'),
     'dw_hint_manual': ('Zonder "Met PoPT starten" blijft de poort dicht tot Dire Wolf hier gestart wordt.',
                        'Sans « Démarrer avec PoPT », le port reste fermé jusqu’au démarrage de Dire Wolf ici.',
                        'Bez „Spustit s PoPT“ zůstane port zavřený, dokud zde nespustíte Dire Wolf.',
@@ -398,6 +467,43 @@ _TR_DIREWOLF = {
     'dw_g_dcd_gpio': ('DCD-GPIO (-1 = uit)', 'GPIO DCD (-1 = arrêt)', 'DCD GPIO (-1 = vyp.)', 'GPIO DCD (-1 = wył.)',
                       'GPIO DCD (-1 = desl.)', 'GPIO DCD (-1 = off)', 'GPIO DCD (-1 = выкл.)', 'GPIO DCD (-1 = вимк.)',
                       'GPIO DCD (-1 = apagado)'),
+    'dw_g_dcd_gpio_tip': (
+        'Eigen DCD-uitgang van Dire Wolf: PoPT schrijft "DCD GPIO n" in de direwolf.conf en Dire Wolf zet de pin '
+        'zolang het een signaal op het kanaal herkent. PoPT leest hem niet. -1 = uit (fabriek). Alleen Linux, nooit '
+        'dezelfde pin als PTT. De GPIO-automatisering en de DCD-ingang van een poort nemen deze pin niet. Niet te '
+        'verwarren met "Bron kanaal bezet" op het tabblad AX.25. Hulp: HELP DIREWOLF.',
+        'Sortie DCD propre à Dire Wolf : PoPT écrit « DCD GPIO n » dans le direwolf.conf et Dire Wolf active la '
+        'broche tant qu\'il détecte un signal sur le canal. PoPT ne la lit pas. -1 = arrêt (usine). Linux seulement, '
+        'jamais la même broche que le PTT. L\'automatisation GPIO et l\'entrée DCD d\'un port ne prennent pas '
+        'cette broche. À ne pas confondre avec « Source canal occupé » dans l\'onglet AX.25. Aide : HELP DIREWOLF.',
+        'Vlastní výstup DCD programu Dire Wolf: PoPT zapíše „DCD GPIO n“ do direwolf.conf a Dire Wolf nastaví pin, '
+        'dokud na kanálu rozpozná signál. PoPT jej nečte. -1 = vyp. (z výroby). Jen Linux, nikdy stejný pin jako '
+        'PTT. GPIO automatizace a vstup DCD portu tento pin neberou. Nezaměňovat se „Zdroj kanál obsazen“ na kartě '
+        'AX.25. Nápověda: HELP DIREWOLF.',
+        'Własne wyjście DCD programu Dire Wolf: PoPT wpisuje „DCD GPIO n” do direwolf.conf, a Dire Wolf ustawia pin, '
+        'dopóki wykrywa sygnał na kanale. PoPT go nie czyta. -1 = wył. (fabrycznie). Tylko Linux, nigdy ten sam pin '
+        'co PTT. Automatyka GPIO i wejście DCD portu nie biorą tego pinu. Nie mylić ze „Źródło kanał zajęty” na '
+        'karcie AX.25. Pomoc: HELP DIREWOLF.',
+        'Saída DCD própria do Dire Wolf: o PoPT escreve "DCD GPIO n" no direwolf.conf e o Dire Wolf ativa o pino '
+        'enquanto deteta um sinal no canal. O PoPT não o lê. -1 = desl. (fábrica). Só Linux, nunca o mesmo pino que '
+        'o PTT. A automação GPIO e a entrada DCD de uma porta não usam este pino. Não confundir com "Origem canal '
+        'ocupado" no separador AX.25. Ajuda: HELP DIREWOLF.',
+        'Uscita DCD propria di Dire Wolf: PoPT scrive "DCD GPIO n" nel direwolf.conf e Dire Wolf attiva il pin '
+        'finché rileva un segnale sul canale. PoPT non lo legge. -1 = off (fabbrica). Solo Linux, mai lo stesso pin '
+        'del PTT. L\'automazione GPIO e l\'ingresso DCD di una porta non prendono questo pin. Da non confondere con '
+        '"Sorgente canale occupato" nella scheda AX.25. Aiuto: HELP DIREWOLF.',
+        'Собственный выход DCD программы Dire Wolf: PoPT записывает «DCD GPIO n» в direwolf.conf, и Dire Wolf '
+        'устанавливает пин, пока распознаёт сигнал в канале. PoPT его не читает. -1 = выкл. (заводская). Только '
+        'Linux, никогда тот же пин, что PTT. GPIO-автоматика и вход DCD порта не берут этот пин. Не путать с '
+        '«Источник канал занят» на вкладке AX.25. Справка: HELP DIREWOLF.',
+        'Власний вихід DCD програми Dire Wolf: PoPT записує «DCD GPIO n» у direwolf.conf, і Dire Wolf встановлює '
+        'пін, доки розпізнає сигнал у каналі. PoPT його не читає. -1 = вимк. (заводське). Лише Linux, ніколи той '
+        'самий пін, що PTT. GPIO-автоматика і вхід DCD порту не беруть цей пін. Не плутати з «Джерело канал '
+        'зайнятий» на вкладці AX.25. Довідка: HELP DIREWOLF.',
+        'Salida DCD propia de Dire Wolf: PoPT escribe "DCD GPIO n" en el direwolf.conf y Dire Wolf activa el pin '
+        'mientras detecta una señal en el canal. PoPT no lo lee. -1 = apagado (fábrica). Solo Linux, nunca el mismo '
+        'pin que el PTT. La automatización GPIO y la entrada DCD de un puerto no toman este pin. No confundir con '
+        '"Origen canal ocupado" en la pestaña AX.25. Ayuda: HELP DIREWOLF.'),
     'dw_g_fulldup': ('Full duplex', 'Duplex intégral', 'Plný duplex', 'Pełny dupleks', 'Full duplex',
                      'Full duplex', 'Полный дуплекс', 'Повний дуплекс', 'Dúplex completo'),
     'dw_g_fx25tx': ('FX.25 zenden (0 = uit)', 'Émettre FX.25 (0 = arrêt)', 'Vysílat FX.25 (0 = vyp.)',

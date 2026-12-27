@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | **S3.1 built** (R66): listener, login, token, ticket, events on the core side; settings page, core command `web.apply` and query `web.status` (R67); the client (`NetClient`) comes with S3.2 |
+| Status | **S3.1 built** (R66): listener, login, token, ticket, events on the core side; settings page, core command `web.apply` and query `web.status` (R67); the client `NetClient` (R71, §6.7) |
 | Version | protocol `gui/1` |
 | Owner | DEV-Core (core side, wire form, events), DEV-GUI (client side, `NetClient`), DEV-Security (MUSS) |
 | Code today | `core/ui_port/` (facade: `queries`, `commands`, `events`, `roles`, `clients`, `client.NetSession`, `wire`, `streams`) |
@@ -36,6 +36,9 @@ sind die JSON-Drahtform aus `core/ui_port/wire.py`; Fehler kommen als `{"error":
   wählt (`reveal`). Dann prüft der Kern Step-up (Schalter `gui.step_up`, ab Werk aus) und die Bremse (30 je Konto und
   Stunde) und schreibt das Audit `secret_read` mit den Feldnamen, nie den Werten. Hashes und Schlüssel bleiben `***`.
   Die Antwort trägt `secret: true`; der Client cacht und loggt sie nie.
+- Die Login-Antwort trägt `queries` (R71, §4.1): die Namen der Queries, die diese Anmeldung fragen darf. Die
+  Fern-GUI schaltet ihre Menüpunkte damit frei. Fehler beim Bauen: leere Liste, dann ist alles ausgegraut.
+  Ein älterer Kern ohne das Feld: die GUI nimmt ihre eigene Tabelle wie bisher.
 - Am Draht (R69): Feld `"reveal": true` bei `query` und `call` (§5.1, §5.2). Fehlt der Step-up, kommt der
   Fehler `StepUpRequired` (403). Den Step-up macht der Weg `step_up` mit dem GUI-Passwort (§4.5): nur admin, mit
   Login-Bremse, gilt 10 Minuten je Anmeldung.
@@ -66,7 +69,9 @@ in §4–§6; 10 references in the header table. §10–§13: run time, GUI side
 
 ## 1. Purpose and scope
 
-The core (`PoPT.py --nogui`) runs on a server; a GUI (`PoPT.py --connect HOST[:PORT]`, S4) drives it over IP.
+The core (`PoPT.py --nogui`) runs on a server; a GUI (`PoPT.py --remote`, R71: the connect dialog asks host,
+port, TLS, call and password, then the main window runs on the network client without a core of its own; it may run
+next to a local PoPT) drives it over IP.
 The GUI already reaches the core only through the facade `core/ui_port` (S2): queries, commands, snapshots, events,
 the config mirror. This protocol carries that facade over the network, unchanged in meaning:
 
@@ -170,8 +175,28 @@ Example values in this file: server 192.0.2.10 port 10093, calls MD1xxx.
 -> {"call": "MD1ABC", "password": "<gui password>", "proto": ["gui/1"], "popt_ver": "2.128.0",
     "client": "PoPT-GUI"}
 <- {"token": "<43 characters base64url>", "role": "operator", "client_id": "net3", "proto": "gui/1",
-    "popt_ver": "2.128.0", "warn": [], "idle_s": 900, "max_s": 43200, "ticket": "<one-time ticket, §4.3>"}
+    "popt_ver": "2.128.0", "warn": [], "idle_s": 900, "max_s": 43200, "ticket": "<one-time ticket, §4.3>",
+    "remote_system": false, "queries": ["channel", "channels", "net.graph", "..."]}
 ```
+
+- `queries` (R71, KOORDINATION): the names of the queries and snapshots this login may ask, sorted
+  (`core/ui_port/queries.names_for('net', role)`): every registered name whose role this login has and that
+  `local_only` / the `net_admin` table do not shut for it - the checks of §5.1 that need no arguments. A name
+  in the list can still be refused by its arguments, a reveal or the step-up (§5.1, §8); a name not in it is
+  refused by the core all the same. Only names, never values. The GUI enables its menu entries with it
+  (`gui/guiMain/ui_access.has_query`): the remote GUI's own process loads no area module and knows only the base
+  queries. The list is built at login only; area modules loaded later do not show until the next login.
+  - Building the list fails: `[]` and a warning in the core's log; the login itself goes on. Fail-closed: the
+    remote GUI then greys every entry enabled by `has_query` until the next login (the core checks each query
+    by itself anyway).
+  - A snapshot of the login: a change of `web.gui.remote_system` during the login (§6.1) shows in the list only
+    at the next login. Display only - the core decides every request by the switch of now.
+  - An older core without the field (or a value that is no list): the NetClient keeps `query_names = None`, and
+    `has_query` falls back to the GUI process's own table, as before R71. Entries that are no strings are dropped.
+
+- `remote_system` (R71, KOORDINATION>WEB-32): the switch `web.gui.remote_system` of the station now (exactly
+  `true` or `false`; an error reads as `false`). Each events answer carries it again (§6.1): the switch is set
+  only at the core's computer and may change during a login.
 
 - Checked with `check_gui_login` against the account's own GUI password (`gui_pw_hash`), never the SYS or PRP
   password; PBKDF2 with the same run time for an unknown call, run in a worker thread, never in the core round
@@ -488,8 +513,15 @@ client.poll()                                                   # done(ok, error
                             {"seq": 1042, "kind": "snapshot_changed", "f": {"name": "channels", "version": 18}},
                             {"seq": 1043, "kind": "job_done", "f": {"name": "chan.set_rnr", "ok": true,
                                                                   "error": "", "id": 4711, "tag": "net3"}}],
-    "versions": {"channels": 18, "ports": 5}}
+    "versions": {"channels": 18, "ports": 5}, "remote_system": false}
 ```
+
+- `remote_system` as in the login answer (§4.1), in every answer but `resync`. When the login ended while the request waited, the answer also
+  carries `"ended": <why>` (R71): `logout`, `replaced`, `idle`, `max_age`, `account_changed`, `password_changed`,
+  `remote_off`, `connection_closed`, `check_failed`, `listener_stop`, anything else as `ended`; the client shows
+  why and asks for the password again. An events request with the token of a login that ended in the last
+  120 s (`tokens.GONE_KEEP_S`, at most 64) answers `{"seq": 0, "events": [], "ended": <why>}` instead of 401: only
+  the holder of the token learns it. Nothing else of the login travels with it.
 
 - `seq=N`: the last sequence number the client has (0 at the start). The answer has every event after it, in order.
   `wait` (1–25 s, default 25): how long the core holds the request when nothing is there.
@@ -549,6 +581,41 @@ another connection), then steps 2–5; with `seq` of the tail no event is lost, 
     that are not radio only from admin.
   - Both with the throttle above.
 
+### 6.7 The client: `NetClient` (R71, `core/ui_port/net/client.py`, GUI>WEB-11 / WEB>GUI-9)
+
+```
+client = NetClient('192.0.2.10', 10093, tls=True, pin='<64 hex characters>')
+client.login_async('MD1ABC', password, done)     # done(ok, error, info) in a later poll()
+client.relogin_async(password, done)             # after state 'lost'
+client.step_up_async(password, done)             # done(True, '', valid_s) / done(False, 'Refused: step-up failed', None)
+client.close()                                   # logout
+```
+
+- The `UiClient` of §5 (`query`, `call`, `query_async` / `call_async` with `reveal`, `snapshot_version(s)`,
+  `subscribe`, `cancel`, `cancel_owner`, `poll`, `close`), `origin` `'net'`, `role` from the login. Tk-free.
+- **Certificate first** (SECURITY>KOORDINATION-448): each connection (control and events, at login, relogin and
+  after a broken event connection) is opened and its certificate compared with the pin - SHA-256 of the DER form,
+  64 lowercase hex characters, `hmac.compare_digest` - **before a byte is sent on it**. No pin: `CertUnknown`, a
+  different certificate: `CertChanged`, both with `info.fingerprint` (the certificate the station showed); the
+  connection is closed, no credential leaves. The pin replaces the CA check (a station's own certificate).
+  Without TLS only to this computer (loopback, an SSH tunnel), else `Refused` before connecting: a name is
+  resolved first and used only when every address is loopback, the connection goes to that address
+  (SECURITY>WEB-50 KANN 1).
+- `done` and the events run only inside `poll()`; network errors always come through `done` (texts with the class
+  in front: `AuthFailed`, `ProtocolMismatch`, `Unavailable`, `Refused`, `NoConnection`, `CertUnknown`,
+  `CertChanged`). Only wrong argument types raise at once. `info` of a login: `role`, `remote_system`, `proto`,
+  `popt_ver`, `warn`, `fingerprint`. The field `queries` of the login answer (§4.1) is kept as `query_names`
+  (frozenset of str, `None` without the field); `ui_access.has_query` asks it of the main window's client.
+- The password goes out once in the request and is kept nowhere, never logged.
+- `state`: `connecting`, `connected`, `events_lost`, `lost`, `closed`; event `client_state {state, why, since,
+  remote_system}` on each change, after a login or relogin (why `login` / `relogin`) in the same `poll()` right
+  after its `done`, and when `remote_system` changes (why `remote_system`). A broken event connection heals itself
+  with a new ticket (`events_lost`, then `connected` with why `events`, no password). A broken control connection,
+  401 or `ended` end the login (`lost`, why from §6.1, `max_age` as `max`): the password is needed again (§4.2).
+- On `lost`, `resync` and `close()` every open `query_async` ticket ends with `no connection to the core`, every
+  open command as result unknown (§5.2a/§5.2b); `resync` also reaches the subscribers. A 429 is not sent again.
+- A `job_done` that arrives before the answer bound its job id is kept (at most 256) and ends the ticket at the bind.
+
 ## 7. Errors
 
 Every error answer has the body `{"error": <class>, "msg": <text>}` (`wire.error_to_wire`); the client gets the same
@@ -558,7 +625,7 @@ class back (`wire.error_from_wire`), an unknown class becomes `RuntimeError`.
 |---|---:|---|
 | `QueryRefused` | 403 / 400 | query unknown, role, local_only, arguments, too many open (429) |
 | `CommandRefused` | 403 / 400 | command unknown, role, local_only, arguments, choices, rate or job queue full (429) |
-| `StepUpRequired` | 403 | a reveal needs the password again (`web.gui.step_up` on, no step-up within 10 min): the client asks the user, calls `step_up` (§4.5) and sends the request again as a new one (O9) |
+| `StepUpRequired` | 403 | a reveal or (core_only, §8) a protected command needs the password again (`web.gui.step_up` on, no step-up within 10 min): the client asks the user, calls `step_up` (§4.5) and sends the request again as a new one (O9) |
 | `QueryTimeout` | 504 | a job query got no answer within `JOB_WAIT_S`; it is dropped, not run later |
 | `JobFailed` | 200 in `job_done` (`ok: false`) | the job ran and failed; over the net a general text (`NET_ERROR`), details only in the station's log |
 | `AuthFailed` | 401 | login wrong (always the same answer), token unknown, expired, of another connection |
@@ -637,7 +704,9 @@ class back (`wire.error_from_wire`), an unknown class becomes `RuntimeError`.
     - `REMOTE_SYSTEM` (pipe tool, external programs, files of the core's computer: `ft.*`, `cfg.import`/`export` with
       a path, `prp.file_save`, `prp.logs_fetch`, `routing.debug_bundle`, `station.dump`, `ext.dw_conf`,
       `bbs.import_state`, `pacsat.delete_received`, `pacsat.out_add`): only while the local switch `gui.remote_system`
-      is on (default off; a read error = off). `sys.serial_ports` (the serial device names of the core's computer for
+      is on (default off; a read error = off; switched on only at the core's computer: Settings › Services ›
+      "Remote GUI" asks with the warning of SKIZZE 2.2 first, or `PoPT.py --web gui on|off --web-remote-system
+      on|off`; the page audits `gui_switch`, the console `remote_system=on|off`). `sys.serial_ports` (the serial device names of the core's computer for
       the settings pages, sorted, `[]` without pyserial) is open to a network admin without the switch (`SAFE_REMOTE`:
       names only, no access);
     - `ARG_RULES` on the checked arguments: `security.remote_lock_set` on=True from afar, off only at the core;
@@ -663,7 +732,8 @@ class back (`wire.error_from_wire`), an unknown class becomes `RuntimeError`.
     account, never an argument; a wrong old password counts as `login_fail` in the `gui` login brake, a waiting
     brake refuses without a check; the audit gets its name only (`commands.ARGS_NOT_AUDITED`). After a change the
     listener's hook (`clients.set_password_changed_hook`) ends the account's other logins (without it: all of them,
-    by the fingerprint).
+    by the fingerprint). The listener (`GuiApi.password_changed`) ends every login of the base call but the caller's
+    with `password_changed` (audit `session_end`), and the caller's takes the new fingerprint.
   - Audit (SECURITY>CORE-73): a secret under a name `leaks.SECRET_KEY` misses goes in as `'***'`
     (`commands.AUDIT_REDACT`: `udbsync.key_set` key, `bbs.fwdneg_start` code); a guard test covers every argument
     named like key, code, psk, pass, token, hash. The notice of a command is decided before it is queued.

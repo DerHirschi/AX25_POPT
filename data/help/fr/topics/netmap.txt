@@ -1,0 +1,19 @@
+# PoPT CLI help (netmap, fr) - lines <= 79 chars, see data/help/README.txt
+@short Image du réseau : stations, chemins et forward BBS dans le programme
+@see NODES, ROUTES, MH
+L'image du réseau montre dans le programme les stations, digis, nœuds et
+boîtes que la station connaît et comment ils sont reliés. Elle lit
+seulement ce qui existe déjà (MH, nœuds, routes, captures) et n'émet rien.
+Où : Réseau › Image du réseau (audit des routes, zones Image du réseau,
+Réseau NET/ROM et Routes FWD), fenêtre MH, onglet Image du réseau, et
+« afficher dans l'image du réseau » dans le menu contextuel des listes.
+Image : période 24 h, 7 j ou 30 j, port, environs d'un indicatif avec une
+profondeur de 1 à 3. La molette zoome (jusqu'à 8x), glisser déplace, les
+infobulles donnent couche, certitude et source. Fort = vu ici, clair =
+signalé, gris avec ? = seulement supposé. « Légende » montre chaque signe.
+Recherche : saisir la cible, Chercher. « Connecter... » remplit la boîte de
+connexion avec cible, digis et port ; rien n'est émis avant votre accord.
+Sans chemin, le nœud atteint le plus proche est marqué.
+Réseau NET/ROM : chaîne de nœud en nœud, « Connecter le premier maillon ».
+Routes FWD : boîtes, liens (couleur selon la durée), partenaires (croix
+rouge = en panne, cadenas = suspendu), double clic ouvre le forward.

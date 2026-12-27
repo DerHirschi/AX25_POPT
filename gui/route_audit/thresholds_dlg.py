@@ -14,7 +14,7 @@ from tkinter import ttk
 from cfg.logger_config import logger
 from cfg.route_audit_cfg import CFG_KEY, DEFAULTS, LIMITS, normalize_route_audit_cfg
 from gui.guiMain.core_cfg_area import NO_CORE, AreaDialog, _alive
-from gui.guiMain.ui_access import core_call_result
+from gui.guiMain.ui_access import core_call_result_try
 
 # (group text key, [threshold keys]); text of a threshold: 'ra_th_<key>'
 COLUMNS = (
@@ -24,7 +24,8 @@ COLUMNS = (
     (('ra_th_g_netrom', ('n1_changes', 'n3_dead_h', 'n4_changes', 'n4_dests', 'n5_changes', 'n5_diff_pct')),
      ('ra_th_g_aprs', ('p1_max_hops', 'p2_share_pct', 'p2_silent_min'))),
     (('ra_th_g_bbs', ('b1_path_days', 'b1_partner_days', 'b2_max_hops', 'b2_gain', 'b4_err_h', 'b4_bad_pct',
-                      'b4_min_tries', 'b5_queue_h', 'b5_tries', 'b5_queue_n')),),
+                      'b4_min_tries', 'b5_queue_h', 'b5_tries', 'b5_queue_n', 'b9_slow_h', 'b9_min_n',
+                      'b10_wait_h')),),
 )
 KEYS = tuple(key for column in COLUMNS for _group, keys in column for key in keys)
 
@@ -110,6 +111,8 @@ class ThresholdsDialog(AreaDialog, tk.Toplevel):
         values = {k: v for k, v in cfg.items() if k in LIMITS}
         if not self.area.ready:
             applied(False, self.area.error or NO_CORE, None)
-        elif not core_call_result(self._owner, 'routing.audit_set', applied, values=values):
-            applied(False, NO_CORE, None)
+        else:
+            job, why = core_call_result_try(self._owner, 'routing.audit_set', applied, values=values)
+            if not job:
+                applied(False, why or NO_CORE, None)
         return cfg

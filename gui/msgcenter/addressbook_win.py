@@ -11,6 +11,7 @@ import tkinter as tk
 from tkinter import messagebox, ttk
 
 from UserDB.addressbook_fields import NOTE_MAX, base_call
+from gui.bbs_gui.bbs_async_snap import ask_soon
 from gui.guiMain import ui_access
 from gui.guiToplevelBase import PoPTToplevel
 
@@ -32,6 +33,7 @@ class AddressBookWin(PoPTToplevel):
         self.minsize(640, 420)
         self._on_mail_to = on_mail_to       # callback(address 'CALL@ROUTE'): the center opens the compose window
         self._rows = []
+        self._asks = 0                      # PRIO 98 (R71): only the answer of the last list ask is shown
         self._build()
         self.refresh()
 
@@ -94,10 +96,25 @@ class AddressBookWin(PoPTToplevel):
         self._update_buttons()
 
     # ------------------------------------------------------------------ data
+    def _alive(self) -> bool:
+        try:
+            return bool(self.winfo_exists())
+        except tk.TclError:
+            return False
+
     def refresh(self, keep: str = ''):
-        keep = keep or self.selected_call()
-        rows = ui_access.core_query(self._root_win, 'addressbook.list', query=self._query.get().strip()[:12],
-                                    fav_only=bool(self._fav_only.get()), limit=500) or []
+        """ PRIO 98 (R71): the list over query_async (ask_soon), filled when it came; a newer ask (typing in the
+            search) makes an older answer stale. A refusal keeps the table as it is """
+        self._asks += 1
+        n = self._asks
+
+        def came(ok, _error, rows=None):
+            if n == self._asks and ok and self._alive():
+                self._fill(rows or [], keep or self.selected_call())
+        ask_soon(self._root_win, 'addressbook.list', came, query=self._query.get().strip()[:12],
+                 fav_only=bool(self._fav_only.get()), limit=500)
+
+    def _fill(self, rows, keep: str):
         self._rows = rows
         self._tree.delete(*self._tree.get_children())
         for row in rows:
@@ -170,6 +187,10 @@ class AddressBookWin(PoPTToplevel):
 
     def _mail_to(self):
         call = self.selected_call()
-        if call and self._on_mail_to is not None:
-            address = ui_access.core_query(self._root_win, 'addressbook.address_of', call=call) or call
-            self._on_mail_to(str(address).replace(' ', ''))
+        if not call or self._on_mail_to is None:
+            return
+
+        def came(ok, _error, address=None):
+            if self._alive():
+                self._on_mail_to(str((address if ok else '') or call).replace(' ', ''))
+        ask_soon(self._root_win, 'addressbook.address_of', came, call=call)

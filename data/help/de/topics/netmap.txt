@@ -1,0 +1,19 @@
+# PoPT CLI-Hilfe (netmap, de) - Zeilen <= 79, siehe data/help/README.txt
+@short Netz-Lagebild: Stationen, Wege und BBS-Forward im Programm
+@see NODES, ROUTES, MH
+Das Netz-Lagebild zeigt im Programm, welche Stationen, Digis, Nodes und
+Mailboxen die Station kennt und wie sie verbunden sind. Es liest nur, was
+schon da ist (MH, Nodes, Routen, Mitschnitte) und sendet selbst nichts.
+Zu finden: Netz › Netz-Lagebild (Routen-Audit, Bereiche Netz-Lagebild,
+NET/ROM-Netz und FWD-Routen), MH-Fenster, Reiter Netz-Lagebild, und im
+Rechtsklick vieler Listen „im Lagebild zeigen“.
+Lagebild: Zeitraum 24 h, 7 T oder 30 T, Port, Umfeld eines Rufzeichens mit
+Tiefe 1 bis 3. Mausrad zoomt (bis 8fach), Ziehen verschiebt, Tooltips
+nennen Ebene, Sicherheit und Quelle. Kräftig = selbst gesehen, hell =
+gemeldet, grau mit ? = nur vermutet. „Legende“ zeigt alle Zeichen.
+Wegsuche: Ziel eingeben, Suchen. „Verbinden …“ füllt den Verbinden-Dialog
+mit Ziel, Digis und Port vor; gesendet wird erst nach deiner Bestätigung.
+Ohne Weg wird der nächste erreichte Knoten markiert.
+NET/ROM-Netz: Kette von Node zu Node, „Erstes Glied verbinden …“.
+FWD-Routen: Boxen, Kanten (Farbe nach Laufzeit), Partner (rotes Kreuz =
+ausgefallen, Schloss = angehalten), Doppelklick öffnet die Weiterleitung.

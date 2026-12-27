@@ -155,6 +155,10 @@ def _audit(action, **detail):
 
 
 KIND_CMD = 'CMD'            # schedule/planner.KIND_CMD: a shell command of the planner - 'run now' only for admin
+# SECURITY>CORE-85 KANN 1 (KOORDINATION R71): a forward entry builds an outgoing connection with a CLI that may send
+# the stored SYS password (auto login) - 'run now' only for admin too (the run is queued: no auto_login_gate there)
+KIND_FWD = 'FWD'            # schedule/planner.KIND_FWD
+ADMIN_ONLY_KINDS = (KIND_CMD, KIND_FWD)
 SUSPEND_MAX_S = 366 * 86400  # 'until' at most a year ahead (0 = until resumed)
 
 
@@ -168,10 +172,10 @@ def _is_admin(core, client) -> bool:
 @command('sched.trigger', role='operator', args={'eid': str}, local_only=True, with_client=True)
 def _trigger(core, eid, client=''):
     """ run an existing planner entry now (through its gate; it may send) - once per TRIGGER_GAP_S and entry; an
-    entry of the kind CMD (shell command) only for an admin client """
+    entry of the kind CMD (shell command) or FWD (outgoing connection, auto login) only for an admin client """
     planner, entry = _entry_of(core, eid)
-    if str(entry.get('kind', '')) == KIND_CMD and not _is_admin(core, client):
-        raise JobFailed('sched_trigger_admin: a command entry runs at once only for an admin')
+    if str(entry.get('kind', '')) in ADMIN_ONLY_KINDS and not _is_admin(core, client):
+        raise JobFailed('sched_trigger_admin: a command or forward entry runs at once only for an admin')
     now = time.monotonic()
     with _trigger_lock:
         last = _triggered.get(eid)

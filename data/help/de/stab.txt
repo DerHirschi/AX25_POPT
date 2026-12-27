@@ -1,0 +1,17 @@
+# PoPT CLI-Hilfe (stab, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt
+@short Bericht zur Netzstabilität (nur lesen)
+@syntax STAB
+@syntax STAB D | N
+@syntax STAB <call>
+@see ROUTING, NODES, ROUTES
+STAB zeigt die instabilsten Ziele der letzten 24 Stunden (wie oft sie
+verloren und wiedergefunden wurden, und über welchen Nachbarn) und die
+auffälligen Nachbarn der laufenden Stunde (Verdachtszähler, ob
+herabgestuft). STAB D zeigt nur Ziele, STAB N nur Nachbarn, STAB <call>
+ein Ziel oder einen Nachbarn. Höchstens 20 Zeilen, ein Aufruf je 10 s.
+Der Bericht nennt nur Rufzeichen und Aliase von Knoten, keine Ports,
+keine Adressen und keine Nutzer.
+Lesen dürfen der eigene Sysop (SYS), Nachbarknoten auf jedem Weg und
+Sysops, die in der User-DB als Sysop eines Nachbarknotens eingetragen
+sind. Der Sysop kann STAB in einer Rechtestufe freigeben, dann für alle
+mit dieser Stufe.

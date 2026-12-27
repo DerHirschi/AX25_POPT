@@ -5,7 +5,7 @@ from tkinter import ttk, scrolledtext
 
 from cfg.constant import CFG_aprs_icon_path, PARAM_MAX_MON_WIDTH
 from cfg.logger_config import logger
-from fnc.str_fnc import find_eol_in_str, zeilenumbruch_lines
+from fnc.str_fnc import find_eol_in_str, zeilenumbruch
 from fnc.aprs_icon_draw import draw_overlay, draw_own, icon_file_name, normalize_key, OVERLAY_CHARS
 
 
@@ -399,30 +399,25 @@ def limit_ch_vars_output(ch_vars, max_lines=5000):
         return
 
     eol  = find_eol_in_str(text, default='\n')
-    text = zeilenumbruch_lines(text, PARAM_MAX_MON_WIDTH, eol)
-
-    newlines = text.count(eol)
-    if text.endswith(eol):
-        tk_lines = newlines
-    else:
-        tk_lines = newlines + 1
+    # R70 PRIO 28: called for every line of a channel in the background. At the limit (PARAM_MAX_QSO_LEN) the
+    # whole text was wrapped by string concatenation and the cut searched character by character: ~35 ms per
+    # line on ws. Now the lines are split and only the long ones wrapped (after the first cut the stored text is
+    # wrapped already), the cut is the length of the first lines - the same text and tags as before.
+    lines = text.split(eol)
+    if max(map(len, lines)) > PARAM_MAX_MON_WIDTH:
+        lines = [part for line in lines for part in
+                 (zeilenumbruch(line, PARAM_MAX_MON_WIDTH, eol).split(eol) if len(line) > PARAM_MAX_MON_WIDTH
+                  else (line,))]
+        text = eol.join(lines)
+    tk_lines = len(lines) - 1 if text.endswith(eol) else len(lines)
 
     if tk_lines <= max_lines:
         return
 
     remove_count = tk_lines - max_lines
-
-    count = 0
-    trim_pos = 0
-    for i, c in enumerate(text):
-        if c == eol:
-            count += 1
-            if count == remove_count:
-                trim_pos = i + 1
-                break
-
-    if trim_pos == 0:
-        return
+    if len(eol) != 1:
+        return                  # as before: the cut counted single end of line characters only
+    trim_pos = sum(map(len, lines[:remove_count])) + remove_count
 
     removed_chars = trim_pos
     old_len = len(text)

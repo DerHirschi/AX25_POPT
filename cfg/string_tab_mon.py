@@ -44,6 +44,61 @@ _DE_EN = {
     'nm_src_inventory': ('Netz-Inventar', 'network inventory'),
     'nm_uncertain': ('Unsichere zeigen', 'Show uncertain'),
     'nm_reload': ('Neu laden', 'Reload'),
+    'mail_sig_preview': ('Signatur/Footer (Vorschau)', 'Signature/footer (preview)'),
+    'mh_col_rxq': ('Güte', 'Quality'),
+    'rxq_hint_il2p': ('{} sendet IL2P, eigenes IL2P-Senden ist aus', '{} sends IL2P, own IL2P transmit is off'),
+    'mh_tip_rxq': ('Letzter Empfangspegel der Station (Dire Wolf); FX = mit FX.25, IL2P = mit IL2P empfangen',
+                   'Last receive level of the station (Dire Wolf); FX = received with FX.25, IL2P = with IL2P'),
+    'nm_fwd_why': ('Route erklären', 'Explain the route'),
+    'nm_fwd_why_open': ('Weiterleitung öffnen', 'Open the forwarding'),
+    'nm_fwd_findings': ('{n} Befunde → Vorschläge', '{n} findings → suggestions'),
+    'nm_fwd_why_to': ('PN an {at} geht über {partner}', 'A PM to {at} goes via {partner}'),
+    'nm_fwd_why_none': ('Keine Route für eine PN an {at}', 'No route for a PM to {at}'),
+    'nm_fwd_why_steps': ('Geprüft:', 'Checked:'),
+    'nm_fwd_why_alt': ('Andere:', 'Others:'),
+    'nm_fwd_why_blocked': ('Nicht genommen:', 'Not taken:'),
+    'nm_fwd_queue': ('Warteschlange', 'Queue'),
+    'rm_show_lagebild': ('Im Lagebild zeigen', 'Show in the network picture'),
+    'nm_layer_bbs': ('BBS-Partner', 'BBS partners'),
+    'nm_fwd_to_lagebild': ('Lagebild', 'Network picture'),
+    'nm_fwd_kpi': ('{b} Boxen · {e} Kanten · {p} Partner · Laufzeit (Median) {m} · {d} ausgefallen', '{b} boxes · {e} edges · {p} partners · run time (median) {m} · {d} down'),
+    'nm_fwd_v_boxes': ('Boxen/Partner', 'Boxes/partners'),
+    'nm_fwd_v_edges': ('Kanten', 'Edges'),
+    'nm_fwd_v_origins': ('Herkunft', 'Origin'),
+    'nm_fwd_src': ('von', 'from'),
+    'nm_fwd_dst': ('nach', 'to'),
+    'nm_fwd_bl': ('Bulletins', 'Bulletins'),
+    'nm_fwd_med': ('Laufzeit', 'Run time'),
+    'nm_fwd_origin': ('Herkunft', 'Origin'),
+    'nm_fwd_via': ('über', 'via'),
+    'nm_legend': ('Legende', 'Legend'),
+    'nm_leg_own': ('eigene Station', 'own station'),
+    'nm_leg_node': ('Node', 'node'),
+    'nm_leg_digi': ('Digi', 'digi'),
+    'nm_leg_bbsbox': ('BBS', 'BBS'),
+    'nm_leg_user': ('Station', 'station'),
+    'nm_leg_hollow': ('hohl = Call nur behauptet', 'hollow = call only claimed'),
+    'nm_leg_way': ('gefundener Weg', 'found way'),
+    'nm_leg_nearest': ('nächster erreichter Knoten', 'nearest node reached'),
+    'nm_connect': ('Verbinden…', 'Connect…'),
+    'nm_nr_connect_first': ('Erstes Glied verbinden…', 'Connect the first link…'),
+    'nm_st_unknown': ('{call}: nicht im Lagebild', '{call}: not in the picture'),
+    'nm_st_sources': ('Quellen: {src}', 'sources: {src}'),
+    'nm_st_edges': ('{n} Verbindungen', '{n} links'),
+    'nm_f_span': ('Zeitraum', 'Period'),
+    'nm_span_24h': ('24 h', '24 h'),
+    'nm_span_7d': ('7 T', '7 d'),
+    'nm_span_30d': ('30 T', '30 d'),
+    'nm_f_port': ('Port', 'Port'),
+    'nm_f_port_all': ('alle', 'all'),
+    'nm_f_near': ('Umfeld von', 'Around'),
+    'nm_f_depth': ('Tiefe', 'Depth'),
+    'nm_f_near_clear': ('Ganzes Netz zeigen', 'Show the whole network'),
+    'nm_zoom_fit': ('Einpassen', 'Fit'),
+    'nm_menu_route': ('Weg zu {call} suchen', 'Find the way to {call}'),
+    'nm_menu_near': ('Umfeld von {call}', 'Around {call}'),
+    'nm_tip_maybe_netrom': ('vermutlich NET/ROM', 'probably NET/ROM'),
+    'nm_tip_seen': ('{n}× gesehen', 'seen {n}×'),
     'nm_route_to': ('Weg zu', 'Way to'),
     'nm_route_go': ('Suchen', 'Search'),
     'nm_status': ('{n} Stationen, {e} Kanten · Stand {t}', '{n} stations, {e} edges · as of {t}'),
@@ -492,6 +547,28 @@ _DE_EN = {
         'Gilt 10 Minuten je Anmeldung. Nur hier an diesem Rechner änderbar.',
         'A remote admin enters the password again before passwords or addresses are shown. Holds 10 minutes '
         'per login. Can be changed only here on this computer.'),
+    'rgui_short_step_up': ('Gilt 10 Minuten je Anmeldung. Nur hier änderbar.',
+                           'Holds 10 minutes per login. Changed only here.'),
+    'rgui_short_remote_system': ('Programme und Dateien dieses Rechners. Nur wenn nötig.',
+                                 'Programs and files of this computer. Only when needed.'),
+    'rgui_f_remote_system': (
+        'Shell, Rechner und Dateien fern erlauben',
+        'Allow shell, computer and files remotely'),
+    'rgui_hint_remote_system': (
+        'Erlaubt dem Fern-admin Programme, Dateien und Pfade auf diesem Rechner. Nur einschalten, wenn nötig. '
+        'Nur hier änderbar.',
+        'Lets a remote admin use programs, files and paths on this computer. Switch it on only when needed. '
+        'Can be changed only here.'),
+    'rgui_confirm_rs_title': (
+        'Systemzugriff fern erlauben',
+        'Allow remote system access'),
+    'rgui_confirm_remote_system': (
+        'Ein Fern-admin kann dann Programme auf diesem Rechner starten und Dateien lesen und schreiben, mit '
+        'den Rechten des PoPT-Prozesses, auch die Dateien mit Passwort-Hashes und Schlüsseln. Nur einschalten, '
+        'wenn nötig.\n\nEinschalten?',
+        'A remote admin can then start programs on this computer and read and write files, with the rights of '
+        'the PoPT process, also the files with password hashes and keys. Switch it on only when needed.\n\n'
+        'Switch it on?'),
     'rgui_err_conn_ip': (
         'Fern-GUI: „Je Adresse“ darf nicht größer sein als „Verbindungen“.',
         'Remote GUI: "Per address" may not be larger than "Connections".'),
@@ -913,6 +990,17 @@ _DE_EN = {
                              'Pfad korrigieren.',
                              'The digi {} is twice in the path. Every frame would go over it twice - please '
                              'correct the path.'),
+    # connect dialog, N191 'Local (internal)': own station -> another own station over the local interlink
+    'gtab_newcon_local': ('Lokal (intern)', 'Local (internal)'),
+    'gtab_newcon_local_tip': ('Verbindet die gewählte eigene Station direkt mit einer anderen eigenen Station dieser '
+                              'PoPT-Instanz – ohne Port, ohne Digis, ohne Funk. Ziel ist dann deren CLI.',
+                              'Connects the chosen own station directly to another own station of this PoPT - no '
+                              'port, no digis, nothing on air. The target is its CLI.'),
+    'gtab_newcon_no_cli': ('(keine CLI)', '(no CLI)'),
+    'gtab_newcon_off': ('(aus)', '(off)'),
+    'gtab_newcon_local_hist': ('lokal', 'local'),
+    'gtab_newcon_no_target': ('Keine andere eigene Station als Ziel gewählt.',
+                              'No other own station chosen as target.'),
     # settings window, left column groups (DEV-GUI-2, settings_nav)
     'settings_grp_station': ('Station', 'Station'),
     'settings_grp_radio': ('Funk / Ports', 'Radio / ports'),
@@ -1259,6 +1347,75 @@ _TR_MON = {
     'nm_src_inventory': ('netwerkinventaris', 'inventaire du réseau', 'inventář sítě', 'inwentarz sieci', 'inventário da rede', 'inventario della rete', 'инвентарь сети', 'інвентар мережі', 'inventario de la red'),
     'nm_uncertain': ('Onzekere tonen', 'Afficher les incertains', 'Zobrazit nejisté', 'Pokaż niepewne', 'Mostrar incertos', 'Mostra incerti', 'Показать неточные', 'Показати неточні', 'Mostrar inciertos'),
     'nm_reload': ('Opnieuw laden', 'Recharger', 'Znovu načíst', 'Odśwież', 'Recarregar', 'Ricarica', 'Обновить', 'Оновити', 'Recargar'),
+    'mail_sig_preview': ('Handtekening/voettekst (voorbeeld)', 'Signature/pied de page (aperçu)',
+                         'Podpis/patička (náhled)', 'Podpis/stopka (podgląd)', 'Assinatura/rodapé (pré-visualização)',
+                         'Firma/piè di pagina (anteprima)', 'Подпись/нижний колонтитул (просмотр)',
+                         'Підпис/нижній колонтитул (перегляд)', 'Firma/pie de página (vista previa)'),
+    'mh_col_rxq': ('Kwaliteit', 'Qualité', 'Kvalita', 'Jakość', 'Qualidade', 'Qualità', 'Качество', 'Якість', 'Calidad'),
+    'rxq_hint_il2p': ('{} zendt IL2P, eigen IL2P-zenden staat uit', "{} émet en IL2P, l'émission IL2P propre est désactivée",
+                      '{} vysílá IL2P, vlastní vysílání IL2P je vypnuté', '{} nadaje IL2P, własne nadawanie IL2P jest wyłączone',
+                      '{} envia IL2P, o envio IL2P próprio está desligado', '{} trasmette IL2P, la trasmissione IL2P propria è spenta',
+                      '{} передаёт IL2P, собственная передача IL2P выключена', '{} передає IL2P, власне передавання IL2P вимкнено',
+                      '{} envía IL2P, el envío IL2P propio está apagado'),
+    'mh_tip_rxq': ('Laatste ontvangstniveau van het station (Dire Wolf); FX = met FX.25, IL2P = met IL2P ontvangen',
+                   "Dernier niveau de réception de la station (Dire Wolf) ; FX = reçu en FX.25, IL2P = en IL2P",
+                   'Poslední úroveň příjmu stanice (Dire Wolf); FX = přijato s FX.25, IL2P = s IL2P',
+                   'Ostatni poziom odbioru stacji (Dire Wolf); FX = odebrano z FX.25, IL2P = z IL2P',
+                   'Último nível de receção da estação (Dire Wolf); FX = recebido com FX.25, IL2P = com IL2P',
+                   'Ultimo livello di ricezione della stazione (Dire Wolf); FX = ricevuto con FX.25, IL2P = con IL2P',
+                   'Последний уровень приёма станции (Dire Wolf); FX = принято с FX.25, IL2P = с IL2P',
+                   'Останній рівень прийому станції (Dire Wolf); FX = прийнято з FX.25, IL2P = з IL2P',
+                   'Último nivel de recepción de la estación (Dire Wolf); FX = recibido con FX.25, IL2P = con IL2P'),
+    'nm_fwd_why': ('Route uitleggen', 'Expliquer la route', 'Vysvětlit trasu', 'Wyjaśnij trasę', 'Explicar a rota', 'Spiega la rotta', 'Объяснить маршрут', 'Пояснити маршрут', 'Explicar la ruta'),
+    'nm_fwd_why_open': ('Doorsturen openen', 'Ouvrir le forward', 'Otevřít přeposílání', 'Otwórz przekazywanie', 'Abrir o reencaminhamento', "Apri l'inoltro", 'Открыть пересылку', 'Відкрити пересилання', 'Abrir el reenvío'),
+    'nm_fwd_findings': ('{n} bevindingen → voorstellen', '{n} constats → suggestions', '{n} nálezů → návrhy', '{n} ustaleń → propozycje', '{n} constatações → sugestões', '{n} rilievi → proposte', '{n} находок → предложения', '{n} знахідок → пропозиції', '{n} hallazgos → sugerencias'),
+    'nm_fwd_why_to': ('PB naar {at} gaat via {partner}', 'Un MP vers {at} passe par {partner}', 'Soukromá zpráva pro {at} jde přes {partner}', 'Prywatna wiadomość do {at} idzie przez {partner}', 'Uma MP para {at} vai por {partner}', 'Un MP a {at} passa per {partner}', 'Личное письмо для {at} идёт через {partner}', 'Особистий лист для {at} іде через {partner}', 'Un MP a {at} va por {partner}'),
+    'nm_fwd_why_none': ('Geen route voor een PB naar {at}', 'Aucune route pour un MP vers {at}', 'Žádná trasa pro soukromou zprávu pro {at}', 'Brak trasy dla wiadomości do {at}', 'Sem rota para uma MP para {at}', 'Nessuna rotta per un MP a {at}', 'Нет маршрута для письма к {at}', 'Немає маршруту для листа до {at}', 'Sin ruta para un MP a {at}'),
+    'nm_fwd_why_steps': ('Gecontroleerd:', 'Vérifié :', 'Ověřeno:', 'Sprawdzono:', 'Verificado:', 'Verificato:', 'Проверено:', 'Перевірено:', 'Comprobado:'),
+    'nm_fwd_why_alt': ('Andere:', 'Autres :', 'Jiné:', 'Inne:', 'Outros:', 'Altri:', 'Другие:', 'Інші:', 'Otros:'),
+    'nm_fwd_why_blocked': ('Niet genomen:', 'Non pris :', 'Nevybráno:', 'Nie wybrano:', 'Não escolhido:', 'Non preso:', 'Не выбрано:', 'Не вибрано:', 'No elegido:'),
+    'nm_fwd_queue': ('Wachtrij', "File d'attente", 'Fronta', 'Kolejka', 'Fila', 'Coda', 'Очередь', 'Черга', 'Cola'),
+    'rm_show_lagebild': ('In het netwerkbeeld tonen', "Afficher dans l'image du réseau", 'Ukázat v obrazu sítě', 'Pokaż w obrazie sieci', 'Mostrar na imagem da rede', 'Mostra nel quadro della rete', 'Показать в картине сети', 'Показати в картині мережі', 'Mostrar en la imagen de la red'),
+    'nm_layer_bbs': ('BBS-partners', 'Partenaires BBS', 'BBS partneři', 'Partnerzy BBS', 'Parceiros BBS', 'Partner BBS', 'BBS-партнёры', 'BBS-партнери', 'Socios BBS'),
+    'nm_fwd_to_lagebild': ('Netwerkbeeld', 'Image du réseau', 'Obraz sítě', 'Obraz sieci', 'Imagem da rede', 'Quadro della rete', 'Картина сети', 'Картина мережі', 'Imagen de la red'),
+    'nm_fwd_kpi': ('{b} boxen · {e} randen · {p} partners · looptijd (mediaan) {m} · {d} uitgevallen', '{b} boîtes · {e} liens · {p} partenaires · durée (médiane) {m} · {d} en panne', '{b} schránek · {e} hran · {p} partnerů · doba (medián) {m} · {d} mimo provoz', '{b} skrzynek · {e} krawędzi · {p} partnerów · czas (mediana) {m} · {d} niedostępnych', '{b} caixas · {e} ligações · {p} parceiros · tempo (mediana) {m} · {d} em falha', '{b} box · {e} archi · {p} partner · durata (mediana) {m} · {d} guasti', '{b} ящиков · {e} рёбер · {p} партнёров · время (медиана) {m} · {d} недоступно', '{b} скриньок · {e} ребер · {p} партнерів · час (медіана) {m} · {d} недоступно', '{b} buzones · {e} enlaces · {p} socios · tiempo (mediana) {m} · {d} caídos'),
+    'nm_fwd_v_boxes': ('Boxen/partners', 'Boîtes/partenaires', 'Schránky/partneři', 'Skrzynki/partnerzy', 'Caixas/parceiros', 'Box/partner', 'Ящики/партнёры', 'Скриньки/партнери', 'Buzones/socios'),
+    'nm_fwd_v_edges': ('Randen', 'Liens', 'Hrany', 'Krawędzie', 'Ligações', 'Archi', 'Рёбра', 'Ребра', 'Enlaces'),
+    'nm_fwd_v_origins': ('Herkomst', 'Origine', 'Původ', 'Pochodzenie', 'Origem', 'Origine', 'Происхождение', 'Походження', 'Origen'),
+    'nm_fwd_src': ('van', 'de', 'od', 'od', 'de', 'da', 'от', 'від', 'de'),
+    'nm_fwd_dst': ('naar', 'vers', 'do', 'do', 'para', 'a', 'к', 'до', 'a'),
+    'nm_fwd_bl': ('Bulletins', 'Bulletins', 'Bulletiny', 'Biuletyny', 'Boletins', 'Bollettini', 'Бюллетени', 'Бюлетені', 'Boletines'),
+    'nm_fwd_med': ('Looptijd', 'Durée', 'Doba', 'Czas', 'Tempo', 'Durata', 'Время', 'Час', 'Tiempo'),
+    'nm_fwd_origin': ('Herkomst', 'Origine', 'Původ', 'Pochodzenie', 'Origem', 'Origine', 'Происхождение', 'Походження', 'Origen'),
+    'nm_fwd_via': ('via', 'via', 'přes', 'przez', 'via', 'via', 'через', 'через', 'vía'),
+    'nm_legend': ('Legenda', 'Légende', 'Legenda', 'Legenda', 'Legenda', 'Legenda', 'Легенда', 'Легенда', 'Leyenda'),
+    'nm_leg_own': ('eigen station', 'station propre', 'vlastní stanice', 'własna stacja', 'estação própria', 'stazione propria', 'своя станция', 'власна станція', 'estación propia'),
+    'nm_leg_node': ('node', 'nœud', 'uzel', 'węzeł', 'nó', 'nodo', 'узел', 'вузол', 'nodo'),
+    'nm_leg_digi': ('digi', 'digi', 'digi', 'digi', 'digi', 'digi', 'диги', 'дигі', 'digi'),
+    'nm_leg_bbsbox': ('BBS', 'BBS', 'BBS', 'BBS', 'BBS', 'BBS', 'BBS', 'BBS', 'BBS'),
+    'nm_leg_user': ('station', 'station', 'stanice', 'stacja', 'estação', 'stazione', 'станция', 'станція', 'estación'),
+    'nm_leg_hollow': ('hol = call alleen beweerd', 'creux = indicatif seulement prétendu', 'dutý = značka jen udávaná', 'pusty = znak tylko deklarowany', 'oco = indicativo só alegado', 'vuoto = nominativo solo dichiarato', 'полый = позывной лишь заявлен', 'порожній = позивний лише заявлений', 'hueco = indicativo solo declarado'),
+    'nm_leg_way': ('gevonden weg', 'chemin trouvé', 'nalezená cesta', 'znaleziona droga', 'caminho encontrado', 'percorso trovato', 'найденный путь', 'знайдений шлях', 'camino encontrado'),
+    'nm_leg_nearest': ('dichtstbijzijnde bereikte knoop', 'nœud atteint le plus proche', 'nejbližší dosažený uzel', 'najbliższy osiągnięty węzeł', 'nó alcançado mais próximo', 'nodo raggiunto più vicino', 'ближайший достигнутый узел', 'найближчий досягнутий вузол', 'nodo alcanzado más cercano'),
+    'nm_connect': ('Verbinden…', 'Connecter…', 'Připojit…', 'Połącz…', 'Ligar…', 'Connetti…', 'Подключить…', 'Підключити…', 'Conectar…'),
+    'nm_nr_connect_first': ('Eerste schakel verbinden…', 'Connecter le premier maillon…', 'Připojit první článek…', 'Połącz pierwsze ogniwo…', 'Ligar o primeiro elo…', 'Connetti il primo anello…', 'Подключить первое звено…', 'Підключити першу ланку…', 'Conectar el primer eslabón…'),
+    'nm_st_unknown': ('{call}: niet in het beeld', "{call}: absent de l'image", '{call}: není v přehledu', '{call}: brak w obrazie', '{call}: fora da imagem', "{call}: non nell'immagine", '{call}: нет в картине', '{call}: немає в картині', '{call}: no está en la imagen'),
+    'nm_st_sources': ('bronnen: {src}', 'sources : {src}', 'zdroje: {src}', 'źródła: {src}', 'fontes: {src}', 'fonti: {src}', 'источники: {src}', 'джерела: {src}', 'fuentes: {src}'),
+    'nm_st_edges': ('{n} verbindingen', '{n} liaisons', '{n} spojení', '{n} połączeń', '{n} ligações', '{n} collegamenti', '{n} связей', '{n} зв’язків', '{n} enlaces'),
+    'nm_f_span': ('Periode', 'Période', 'Období', 'Okres', 'Período', 'Periodo', 'Период', 'Період', 'Período'),
+    'nm_span_24h': ('24 u', '24 h', '24 h', '24 h', '24 h', '24 h', '24 ч', '24 год', '24 h'),
+    'nm_span_7d': ('7 d', '7 j', '7 d', '7 d', '7 d', '7 g', '7 д', '7 д', '7 d'),
+    'nm_span_30d': ('30 d', '30 j', '30 d', '30 d', '30 d', '30 g', '30 д', '30 д', '30 d'),
+    'nm_f_port': ('Poort', 'Port', 'Port', 'Port', 'Porta', 'Porta', 'Порт', 'Порт', 'Puerto'),
+    'nm_f_port_all': ('alle', 'tous', 'vše', 'wszystkie', 'todas', 'tutte', 'все', 'всі', 'todos'),
+    'nm_f_near': ('Rond', 'Autour de', 'Okolí', 'Wokół', 'À volta de', 'Intorno a', 'Вокруг', 'Навколо', 'Alrededor de'),
+    'nm_f_depth': ('Diepte', 'Profondeur', 'Hloubka', 'Głębokość', 'Profundidade', 'Profondità', 'Глубина', 'Глибина', 'Profundidad'),
+    'nm_f_near_clear': ('Hele netwerk tonen', 'Afficher tout le réseau', 'Ukázat celou síť', 'Pokaż całą sieć', 'Mostrar a rede toda', "Mostra l'intera rete", 'Показать всю сеть', 'Показати всю мережу', 'Mostrar toda la red'),
+    'nm_zoom_fit': ('Passend maken', 'Ajuster', 'Přizpůsobit', 'Dopasuj', 'Ajustar', 'Adatta', 'Вписать', 'Вписати', 'Ajustar'),
+    'nm_menu_route': ('Weg naar {call} zoeken', 'Chercher le chemin vers {call}', 'Hledat cestu k {call}', 'Szukaj drogi do {call}', 'Procurar caminho para {call}', 'Cerca il percorso verso {call}', 'Искать путь к {call}', 'Шукати шлях до {call}', 'Buscar el camino a {call}'),
+    'nm_menu_near': ('Rond {call}', 'Autour de {call}', 'Okolí {call}', 'Wokół {call}', 'À volta de {call}', 'Intorno a {call}', 'Вокруг {call}', 'Навколо {call}', 'Alrededor de {call}'),
+    'nm_tip_maybe_netrom': ('waarschijnlijk NET/ROM', 'probablement NET/ROM', 'pravděpodobně NET/ROM', 'prawdopodobnie NET/ROM', 'provavelmente NET/ROM', 'probabilmente NET/ROM', 'вероятно NET/ROM', 'ймовірно NET/ROM', 'probablemente NET/ROM'),
+    'nm_tip_seen': ('{n}× gezien', 'vu {n}×', 'viděno {n}×', 'widziane {n}×', 'visto {n}×', 'visto {n}×', 'видно {n}×', 'видно {n}×', 'visto {n}×'),
     'nm_route_to': ('Weg naar', 'Chemin vers', 'Cesta k', 'Droga do', 'Caminho para', 'Percorso verso', 'Путь к', 'Шлях до', 'Camino a'),
     'nm_route_go': ('Zoeken', 'Chercher', 'Hledat', 'Szukaj', 'Procurar', 'Cerca', 'Искать', 'Шукати', 'Buscar'),
     'nm_status': ('{n} stations, {e} verbindingen · stand {t}', '{n} stations, {e} liens · état {t}', '{n} stanic, {e} spojů · stav {t}', '{n} stacji, {e} połączeń · stan {t}', '{n} estações, {e} ligações · estado {t}', '{n} stazioni, {e} collegamenti · stato {t}', '{n} станций, {e} связей · на {t}', '{n} станцій, {e} зв’язків · на {t}', '{n} estaciones, {e} enlaces · estado {t}'),
@@ -1379,6 +1536,44 @@ _TR_MON = {
         'Диги {} дважды в пути. Каждый кадр прошёл бы через него дважды - исправьте путь.',
         'Дігі {} двічі в шляху. Кожен кадр пройшов би через нього двічі - виправте шлях.',
         'El digi {} aparece dos veces en la ruta. Cada trama pasaría dos veces por él - corrija la ruta.'),
+    # connect dialog, N191 (AI translated): NL FR CZ PL PT IT RU UA ES
+    'gtab_newcon_local': ('Lokaal (intern)', 'Local (interne)', 'Místní (interní)', 'Lokalnie (wewn.)',
+                          'Local (interno)', 'Locale (interno)', 'Локально (внутр.)', 'Локально (внутр.)',
+                          'Local (interno)'),
+    'gtab_newcon_local_tip': (
+        'Verbindt het gekozen eigen station direct met een ander eigen station van deze PoPT - zonder poort, '
+        'zonder digis, niets in de lucht. Het doel is dan zijn CLI.',
+        'Relie la station propre choisie directement à une autre station propre de ce PoPT - sans port, sans '
+        'digis, rien sur l’air. La cible est alors sa CLI.',
+        'Spojí zvolenou vlastní stanici přímo s jinou vlastní stanicí tohoto PoPT - bez portu, bez digi, nic do '
+        'éteru. Cílem je pak její CLI.',
+        'Łączy wybraną własną stację bezpośrednio z inną własną stacją tego PoPT - bez portu, bez digi, nic w '
+        'eterze. Celem jest wtedy jej CLI.',
+        'Liga a estação própria escolhida diretamente a outra estação própria deste PoPT - sem porta, sem digis, '
+        'nada no ar. O destino é então a sua CLI.',
+        'Collega la stazione propria scelta direttamente con un’altra stazione propria di questo PoPT - senza '
+        'porta, senza digi, niente in aria. La destinazione è la sua CLI.',
+        'Соединяет выбранную свою станцию напрямую с другой своей станцией этого PoPT - без порта, без диги, '
+        'ничего в эфир. Цель - её CLI.',
+        'З’єднує вибрану власну станцію напряму з іншою власною станцією цього PoPT - без порту, без дігі, '
+        'нічого в ефір. Ціль - її CLI.',
+        'Conecta la estación propia elegida directamente con otra estación propia de este PoPT - sin puerto, sin '
+        'digis, nada al aire. El destino es su CLI.'),
+    'gtab_newcon_no_cli': ('(geen CLI)', '(sans CLI)', '(bez CLI)', '(bez CLI)', '(sem CLI)', '(senza CLI)',
+                           '(без CLI)', '(без CLI)', '(sin CLI)'),
+    'gtab_newcon_off': ('(uit)', '(arrêt)', '(vyp.)', '(wył.)', '(desl.)', '(spento)', '(выкл.)', '(вимк.)',
+                        '(apagada)'),
+    'gtab_newcon_local_hist': ('lokaal', 'local', 'místní', 'lokalnie', 'local', 'locale', 'локально',
+                               'локально', 'local'),
+    'gtab_newcon_no_target': ('Geen ander eigen station als doel gekozen.',
+                              'Aucune autre station propre choisie comme cible.',
+                              'Jako cíl nebyla zvolena žádná jiná vlastní stanice.',
+                              'Nie wybrano innej własnej stacji jako celu.',
+                              'Nenhuma outra estação própria escolhida como destino.',
+                              'Nessun’altra stazione propria scelta come destinazione.',
+                              'Не выбрана другая своя станция как цель.',
+                              'Не вибрано іншу власну станцію як ціль.',
+                              'No se eligió otra estación propia como destino.'),
     # side frame (sketch 22.12., AI translated): NL FR CZ PL PT IT RU UA ES
     'gtab_side_stations': ('Stations', 'Stations', 'Stanice', 'Stacje', 'Estações', 'Stazioni', 'Станции', 'Станції',
                            'Estaciones'),
@@ -2781,6 +2976,92 @@ _TR_MON = {
         'на вхід. Змінити можна лише тут, на цьому компʼютері.',
         'Un admin remoto vuelve a introducir la contraseña antes de que se muestren contraseñas o '
         'direcciones. Vale 10 minutos por sesión. Solo se cambia aquí en este ordenador.'),
+    'rgui_short_step_up': (
+        'Geldt 10 minuten per login. Alleen hier te wijzigen.',
+        'Valable 10 minutes par connexion. Modifiable ici seulement.',
+        'Platí 10 minut na přihlášení. Změna jen zde.',
+        'Obowiązuje 10 minut na logowanie. Zmiana tylko tutaj.',
+        'Vale 10 minutos por sessão. Só se altera aqui.',
+        'Vale 10 minuti per accesso. Modificabile solo qui.',
+        'Действует 10 минут на вход. Меняется только здесь.',
+        'Діє 10 хвилин на вхід. Змінюється лише тут.',
+        'Vale 10 minutos por sesión. Solo se cambia aquí.'),
+    'rgui_short_remote_system': (
+        'Programma\'s en bestanden van deze computer. Alleen indien nodig.',
+        'Programmes et fichiers de cet ordinateur. Seulement si nécessaire.',
+        'Programy a soubory tohoto počítače. Jen v případě potřeby.',
+        'Programy i pliki tego komputera. Tylko w razie potrzeby.',
+        'Programas e ficheiros deste computador. Só se for preciso.',
+        'Programmi e file di questo computer. Solo se serve.',
+        'Программы и файлы этого компьютера. Только при необходимости.',
+        'Програми й файли цього компʼютера. Лише за потреби.',
+        'Programas y archivos de este ordenador. Solo si hace falta.'),
+    'rgui_f_remote_system': (
+        'Shell, computer en bestanden op afstand toestaan',
+        'Autoriser shell, ordinateur et fichiers à distance',
+        'Povolit vzdáleně shell, počítač a soubory',
+        'Zezwalaj zdalnie na powłokę, komputer i pliki',
+        'Permitir remotamente shell, computador e ficheiros',
+        'Consentire da remoto shell, computer e file',
+        'Разрешить удалённо оболочку, компьютер и файлы',
+        'Дозволити віддалено оболонку, компʼютер і файли',
+        'Permitir en remoto shell, ordenador y archivos'),
+    'rgui_hint_remote_system': (
+        'Geeft een externe admin programma\'s, bestanden en paden op deze computer. Alleen inschakelen als '
+        'het nodig is. Alleen hier te wijzigen.',
+        'Donne à un admin à distance les programmes, fichiers et chemins de cet ordinateur. À activer '
+        'seulement si nécessaire. Modifiable seulement ici.',
+        'Dovolí vzdálenému adminovi programy, soubory a cesty na tomto počítači. Zapínejte jen v '
+        'případě potřeby. Změnit lze jen zde.',
+        'Daje zdalnemu adminowi programy, pliki i ścieżki na tym komputerze. Włączać tylko w razie '
+        'potrzeby. Zmiana tylko tutaj.',
+        'Dá a um admin remoto programas, ficheiros e caminhos neste computador. Ligar só quando for '
+        'preciso. Só se altera aqui.',
+        'Dà a un admin remoto programmi, file e percorsi di questo computer. Attivare solo se serve. '
+        'Modificabile solo qui.',
+        'Даёт удалённому админу программы, файлы и пути на этом компьютере. Включать только при '
+        'необходимости. Изменить можно только здесь.',
+        'Дає віддаленому адміну програми, файли й шляхи на цьому компʼютері. Вмикати лише за '
+        'потреби. Змінити можна лише тут.',
+        'Da a un admin remoto programas, archivos y rutas de este ordenador. Activar solo si hace '
+        'falta. Solo se cambia aquí.'),
+    'rgui_confirm_rs_title': (
+        'Systeemtoegang op afstand toestaan',
+        'Autoriser l’accès système à distance',
+        'Povolit vzdálený přístup k systému',
+        'Zezwól na zdalny dostęp do systemu',
+        'Permitir acesso remoto ao sistema',
+        'Consentire l’accesso remoto al sistema',
+        'Разрешить удалённый доступ к системе',
+        'Дозволити віддалений доступ до системи',
+        'Permitir el acceso remoto al sistema'),
+    'rgui_confirm_remote_system': (
+        'Een externe admin kan dan programma\'s op deze computer starten en bestanden lezen en schrijven, met '
+        'de rechten van het PoPT-proces, ook de bestanden met wachtwoord-hashes en sleutels. Alleen '
+        'inschakelen als het nodig is.\n\nInschakelen?',
+        'Un admin à distance peut alors lancer des programmes sur cet ordinateur et lire et écrire des '
+        'fichiers, avec les droits du processus PoPT, y compris les fichiers avec les hachages de mots de '
+        'passe et les clés. À activer seulement si nécessaire.\n\nActiver ?',
+        'Vzdálený admin pak může na tomto počítači spouštět programy a číst a zapisovat soubory s právy '
+        'procesu PoPT, i soubory s hashi hesel a klíči. Zapínejte jen v případě potřeby.\n\nZapnout?',
+        'Zdalny admin może wtedy uruchamiać programy na tym komputerze oraz czytać i zapisywać pliki z '
+        'uprawnieniami procesu PoPT, także pliki z hashami haseł i kluczami. Włączać tylko w razie '
+        'potrzeby.\n\nWłączyć?',
+        'Um admin remoto pode então iniciar programas neste computador e ler e escrever ficheiros, com os '
+        'direitos do processo PoPT, também os ficheiros com hashes de palavras-passe e chaves. Ligar só '
+        'quando for preciso.\n\nLigar?',
+        'Un admin remoto può allora avviare programmi su questo computer e leggere e scrivere file, con i '
+        'diritti del processo PoPT, anche i file con gli hash delle password e le chiavi. Attivare solo se '
+        'serve.\n\nAttivare?',
+        'Удалённый админ сможет запускать программы на этом компьютере и читать и записывать файлы с '
+        'правами процесса PoPT, в том числе файлы с хешами паролей и ключами. Включать только при '
+        'необходимости.\n\nВключить?',
+        'Віддалений адмін зможе запускати програми на цьому компʼютері та читати й записувати файли з '
+        'правами процесу PoPT, зокрема файли з хешами паролів і ключами. Вмикати лише за '
+        'потреби.\n\nУвімкнути?',
+        'Un admin remoto podrá iniciar programas en este ordenador y leer y escribir archivos, con los '
+        'derechos del proceso PoPT, también los archivos con hashes de contraseñas y claves. Activar solo si '
+        'hace falta.\n\n¿Activar?'),
     'rgui_err_conn_ip': (
         'Fern-GUI: "Per adres" mag niet groter zijn dan "Verbindingen".',
         'GUI à distance : « Par adresse » ne peut pas dépasser « Connexions ».',

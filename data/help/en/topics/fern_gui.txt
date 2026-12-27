@@ -1,0 +1,42 @@
+# PoPT CLI help (fern_gui, en) - lines <= 79 chars, see data/help/README.txt
+@short Remote GUI: the PoPT interface from another computer
+@see WEB, SYSWEB
+The remote GUI controls the station from another computer. The access is off
+by default (Settings › Services › Remote GUI, without GUI: PoPT.py --web gui
+on). By default it listens on this computer only (127.0.0.1, port 10083);
+another address needs a TLS certificate and key.
+Connecting from another computer: menu Connections › "Connect to a remote
+PoPT …" or PoPT.py --remote (a window of its own without a core). It asks
+for host, port, call and GUI password. With TLS you confirm the
+certificate's fingerprint the first time; if it changes, the remote GUI
+warns and asks again; without a confirmation it does not connect. Until then
+the password is not sent.
+Log in with the call and the System-Web password (user DB, tab "Remote
+rights"). The role of the call holds: viewer only reads, operator runs the
+station, admin may do almost everything as here at the computer.
+From a remote GUI only an admin works connections: writing, connecting,
+disconnecting, link holder and remote commands. An operator only sets RNR
+there, and only on own or incoming connections; on connections of an admin,
+forward and sysop connections the core refuses that too. The remote GUI shows a
+refusal briefly in the channel's QSO; a check box then goes back.
+Functions the own role may not use are greyed in the remote GUI. The list
+of the allowed queries comes with the login. A change of the role ends the
+login; other changes of the rights, such as the switch below, show from
+the next login on. The core checks every request by itself anyway.
+Only at the core's computer: address, port and TLS of the access, switching
+on the switches of this page, lifting the remote lock and a few more
+commands. From afar only what makes the access narrower (a switch off, a
+limit lower).
+"Allow shell, computer and files remotely" (default off,
+--web-remote-system): only then may a remote admin start programs and use
+files and paths of this computer, with the rights of PoPT, also files with
+password hashes and keys. Switch it on only when needed.
+The remote GUI shows passwords and addresses masked (***). An admin reads
+them with "Show", at most 30 times per hour; each one is in the audit. With
+"Ask for the password again" on (default off, --web-step-up) the remote GUI
+asks for the password once more there and for delicate commands; that holds
+10 minutes per login.
+Every role changes its own password from afar with the old password; the
+other logins of the same account end then.
+This switch never releases the Linux console over PRP admin: it is
+switched on only at the core's computer (HELP PRP SHELL).

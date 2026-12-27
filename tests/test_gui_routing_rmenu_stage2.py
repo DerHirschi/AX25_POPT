@@ -143,7 +143,7 @@ class TestNodeMenuObject(unittest.TestCase):
         lines = self.lines(win)
         self.assertEqual([lbl for kind, lbl, _e, _p in lines if kind != 'sep'],
                          ['rt_btn_check_route', 'rt_btn_trace', 'rt_btn_l4_connect', 'rt_rm_monitor_node',
-                          'sm_menu', 'rm_copy_call'])
+                          'sm_menu', 'rm_show_lagebild', 'rm_copy_call'])     # R71 B1 (GUI-2, with DEV-GUI)
         by = {lbl: (kind, payload) for kind, lbl, _e, payload in lines}
         by['rt_btn_l4_connect'][1]()
         win.l4_connect.assert_called_once_with('MD1NOD', 'MD3FAR')

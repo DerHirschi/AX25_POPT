@@ -153,6 +153,14 @@ def _init_pin(core, pin_conf):
     """ sets up one new pin (pin setup window); the hardware thread does it, up to 2 s. Only a strictly checked
     copy of pin_conf reaches the GPIO part (pin_conf_checked). """
     conf = pin_conf_checked(pin_conf)
+    from cfg.popt_config import POPT_CFG
+    from poptGPIO.edge_service import dcd_users
+    try:
+        dcd = dcd_users(conf['pin'], POPT_CFG.get_port_CFGs())      # P99 B: refused, with the reason
+    except Exception:       # not readable: init_pin checks again and logs it (the automation keeps its priority)
+        dcd = []
+    if dcd:
+        raise JobFailed(f"pin {conf['pin']}: DCD input of {', '.join(dcd)}")
     if not _running(core).init_pin(pin_conf=conf):
         raise JobFailed(f"pin {conf['pin']}: not set up (see the log)")
 

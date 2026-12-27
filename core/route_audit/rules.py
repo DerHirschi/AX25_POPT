@@ -35,6 +35,16 @@
                   start of the BBS)                                                              risk medium
       B5  bbs     the queue of a partner is stuck: an open entry older than b5_queue_h hours, an entry with
                   >= b5_tries tries, or more than b5_queue_n open entries (hint)                  risk low
+    R71 (PRIO 101 c, DEV-BBS by the owner exception of KOORDINATION>BBS-402; hints only, never a take-over):
+      B6  bbs     a partner suggestion of the BBS (58c: 'direct', 'second', 'partner_bad'), the same list and
+                  the same quiet state (declined 91 days, accepted) as in the forward settings     risk low
+      B7  bbs     a member of a confirmed bulletin group got no bulletin over the other members for 30 days risk low
+      B8  bbs     PN balance (58d): every partner with the switch is down (medium), or a partner with the
+                  switch was never measured (low)
+      B9  bbs     mails from a partner take b9_slow_h hours or more to us (median of the 58c edge partner ->
+                  own box, 30 days, at least b9_min_n mails)                                     risk low
+      B10 bbs     a finished FWDNEG negotiation waits for the sysop for b10_wait_h hours        risk low
+    B6-B10 name the box and the partner they are about in params['box'] / params['partner'] ('' if none).
     BBS data: facts['source'] of core/statistics/bbs_routes_provider (analyse() is shared with its table).
     B1b/B1c/B2/B4 carry 'apply' drafts (PRIO 87 R7, user decision N146): the BBS dialog opens prefilled, the
     sysop checks and saves himself; nothing is changed here.
@@ -75,6 +85,9 @@ DEFAULTS = {
     'b5_queue_h': 24,
     'b5_tries': 5,
     'b5_queue_n': 20,
+    'b9_slow_h': 6,
+    'b9_min_n': 5,
+    'b10_wait_h': 24,
 }
 LIMITS = {'window_days': (1, 365), 'a1_direct_days': (1, 90), 'a2_min_tries': (2, 1000), 'a2_bad_pct': (0, 100),
           'a2_good_pct': (0, 100), 'a2_good_min': (1, 1000), 'a3_dead_days': (1, 3650), 'n1_changes': (2, 1000),
@@ -82,7 +95,8 @@ LIMITS = {'window_days': (1, 365), 'a1_direct_days': (1, 90), 'a2_min_tries': (2
           'n5_diff_pct': (1, 100), 'p1_max_hops': (1, 7), 'p2_share_pct': (1, 100),
           'p2_silent_min': (1, 10080), 'b1_path_days': (1, 3650), 'b1_partner_days': (1, 365),
           'b2_max_hops': (1, 30), 'b2_gain': (1, 30), 'b4_err_h': (1, 8760), 'b4_bad_pct': (0, 100),
-          'b4_min_tries': (1, 1000), 'b5_queue_h': (1, 8760), 'b5_tries': (1, 100), 'b5_queue_n': (1, 100000)}
+          'b4_min_tries': (1, 1000), 'b5_queue_h': (1, 8760), 'b5_tries': (1, 100), 'b5_queue_n': (1, 100000),
+          'b9_slow_h': (1, 168), 'b9_min_n': (1, 10000), 'b10_wait_h': (1, 720)}
 
 
 @dataclass
@@ -555,11 +569,116 @@ def rule_b5(data, now, cfg):
     return out
 
 
+# ---------------------------------------------------------------- BBS forward network (R71, PRIO 101 c)
+def _bn_src(data) -> dict:
+    src = _facts(data, 'bbs').get('source')
+    return src if isinstance(src, dict) else {}
+
+
+def _bn_rows(src, key) -> list:
+    return [r for r in (src.get(key) or ()) if isinstance(r, dict)]
+
+
+def _bn_call(value) -> str:
+    return str(value or '').strip().upper()
+
+
+def _bn_net(rule, ident, box, partner, title, reason, rparams, benefit, risk, target, basis, since=None):
+    return Suggestion(id=f'{rule}|bbs|{ident}', kind='bbs', rule=rule, title_key=title,
+                      params={'box': box, 'partner': partner}, reason_key=reason,
+                      reason_params=dict(rparams, box=box, partner=partner), benefit_key=benefit, risk=risk,
+                      target=target, basis=(rule, ident) + tuple(basis), since=since)
+
+
+B6_KINDS = ('direct', 'second', 'partner_bad')
+
+
+def rule_b6(data, now, cfg):
+    out = []
+    for sug in _bn_rows(_bn_src(data), 'suggestions'):
+        kind, subject, via = str(sug.get('kind') or ''), _bn_call(sug.get('subject')), _bn_call(sug.get('via'))
+        if kind not in B6_KINDS or not subject:
+            continue
+        if kind == 'direct':
+            out.append(_bn_net('B6', f'direct|{subject}', subject, via, 'ra_s_b6_direct', 'ra_s_b6_direct_reason',
+                            {'n': _num(sug.get('n')), 'hops': sug.get('hops') or '', 'how': sug.get('how') or ''},
+                            'ra_s_b6_benefit', 'low', ('bbs_fwd', subject), (via,)))
+        elif kind == 'second':
+            out.append(_bn_net('B6', f'second|{subject}', '', via, 'ra_s_b6_second', 'ra_s_b6_second_reason',
+                            {'region': subject, 'n': _num(sug.get('n'))}, 'ra_s_b6_benefit', 'low',
+                            ('bbs_fwd', via), (via,)))
+        else:
+            reasons = [str(r) for r in (sug.get('reasons') or ())]
+            key = 'ra_s_b6_bad_reason_dup' if 'dup' in reasons else 'ra_s_b6_bad_reason_conn'
+            out.append(_bn_net('B6', f'partner_bad|{subject}', subject, subject, 'ra_s_b6_bad', key,
+                            {'dup': _num(sug.get('dup')), 'offers': _num(sug.get('offers')),
+                             'err': _num(sug.get('conn_err')), 'connects': _num(sug.get('connects'))},
+                            'ra_s_b6_benefit', 'low', ('bbs_fwd', subject), tuple(sorted(reasons))))
+    return out
+
+
+def rule_b7(data, now, cfg):
+    out = []
+    for row in _bn_rows(_bn_src(data), 'bl_groups'):
+        group, member = str(row.get('group') or '')[:20], _bn_call(row.get('member'))
+        if not group or not member:
+            continue
+        out.append(_bn_net('B7', f'{group}|{member}', member, member, 'ra_s_b7', 'ra_s_b7_reason', {'group': group},
+                        'ra_s_b7_benefit', 'low', ('bbs_fwd', member), ()))
+    return out
+
+
+def rule_b8(data, now, cfg):
+    partners = {_bn_call(c): v for c, v in (_bn_src(data).get('partners') or {}).items() if isinstance(v, dict)}
+    bal = sorted(c for c, v in partners.items() if v.get('balance_pn') and v.get('configured', True))
+    out = []
+    if bal and all(partners[c].get('down') for c in bal):
+        calls = ', '.join(bal)
+        out.append(_bn_net('B8', 'all_down', '', '', 'ra_s_b8_down', 'ra_s_b8_down_reason',
+                        {'n': len(bal), 'calls': calls}, 'ra_s_b8_benefit', 'medium', ('bbs_fwd', bal[0]),
+                        (calls,)))
+    for call in bal:
+        if _num(partners[call].get('measured')) <= 0:
+            out.append(_bn_net('B8', f'{call}|unmeasured', call, call, 'ra_s_b8_unmeasured',
+                            'ra_s_b8_unmeasured_reason', {}, 'ra_s_b8_benefit', 'low', ('bbs_fwd', call), ()))
+    return out
+
+
+def rule_b9(data, now, cfg):
+    c = settings(cfg)
+    out = []
+    for edge in _bn_rows(_bn_src(data), 'edges_in'):
+        src, n, med = _bn_call(edge.get('src')), _num(edge.get('n')), edge.get('med_s')
+        if not src or isinstance(med, bool) or not isinstance(med, (int, float)) or n < c['b9_min_n']:
+            continue
+        if med < c['b9_slow_h'] * 3600:
+            continue
+        h = int(med // 3600)
+        out.append(_bn_net('B9', src, src, src, 'ra_s_b9', 'ra_s_b9_reason', {'h': h, 'n': n}, 'ra_s_b9_benefit',
+                        'low', ('bbs_fwd', src), (h,)))
+    return out
+
+
+def rule_b10(data, now, cfg):
+    c = settings(cfg)
+    out = []
+    for draft in _bn_rows(_bn_src(data), 'fwdneg'):
+        call, ts = _bn_call(draft.get('call')), draft.get('time')
+        if not call or isinstance(ts, bool) or not isinstance(ts, (int, float)):
+            continue
+        if now - ts < c['b10_wait_h'] * 3600:
+            continue
+        out.append(_bn_net('B10', call, call, call, 'ra_s_b10', 'ra_s_b10_reason', {'h': int((now - ts) // 3600)},
+                        'ra_s_b10_benefit', 'low', ('bbs_fwd', call), (ts,), since=ts))
+    return out
+
+
 RULES = (('A1', 'ax25', rule_a1), ('A2', 'ax25', rule_a2), ('A3', 'ax25', rule_a3),
          ('N1', 'netrom', rule_n1), ('N3', 'netrom', rule_n3), ('N4', 'netrom', rule_n4),
          ('N5', 'netrom', rule_n5), ('P1', 'aprs', rule_p1), ('P2', 'aprs', rule_p2),
          ('B1', 'bbs', rule_b1), ('B2', 'bbs', rule_b2), ('B3', 'bbs', rule_b3), ('B4', 'bbs', rule_b4),
-         ('B5', 'bbs', rule_b5))
+         ('B5', 'bbs', rule_b5), ('B6', 'bbs', rule_b6), ('B7', 'bbs', rule_b7), ('B8', 'bbs', rule_b8),
+         ('B9', 'bbs', rule_b9), ('B10', 'bbs', rule_b10))
 RISK_ORDER = {r: i for i, r in enumerate(reversed(RISKS))}
 
 

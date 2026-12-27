@@ -77,3 +77,119 @@ def shutdown_ext_process(manager, timeout: Optional[float] = None, relinker=None
         manager.shutdown(timeout=timeout)
     except Exception as ex:
         logger.error(f"PH: Closing external programs failed: {ex!r}", exc_info=True)
+
+
+_rx_quality = None      # the running RxQualityService (DW_EMPFANGSGUETE), for the display and peer_params
+
+
+def start_rx_quality(manager, port_cfgs=None):
+    """ After create_ext_process: receive quality per station from the level lines of the managed instances
+        (spec DW_EMPFANGSGUETE). port_cfgs: callable -> dict of port configs (default POPT_CFG). None if there
+        are no instances. Never raises into the core start. """
+    global _rx_quality
+    if manager is None or not manager.get_names():
+        return None
+    try:
+        from core.ext_process.rx_quality import RxQualityService
+        if port_cfgs is None:
+            from cfg.popt_config import POPT_CFG
+            port_cfgs = POPT_CFG.get_port_CFGs
+        svc = RxQualityService(manager, port_cfgs)
+        svc.start()
+        _rx_quality = svc
+        return svc
+    except Exception as ex:
+        logger.error(f"PH: Receive quality start failed: {ex!r}", exc_info=True)
+        return None
+
+
+def get_rx_quality():
+    """ the running RxQualityService or None (display, peer_params writer) """
+    return _rx_quality
+
+
+def stop_rx_quality(svc=None):
+    """ At PoPT exit, before the manager ends its programs """
+    global _rx_quality
+    svc = svc if svc is not None else _rx_quality
+    if svc is None:
+        return
+    try:
+        svc.stop()
+    except Exception as ex:
+        logger.error(f"PH: Receive quality stop failed: {ex!r}", exc_info=True)
+    if svc is _rx_quality:
+        _rx_quality = None
+
+
+def dw_gpio_pins(ext_cfgs) -> set:
+    """ P99 B: GPIO pins the managed Dire Wolf instances drive (PTT GPIO, DCD GPIO of their conf, and of 'gen'
+        in conf_mode 'popt'): never an edge input of PoPT (poptGPIO/edge_service.py). An int is the SoC chip,
+        'GPIOD chip n' gives 'chip/n' (edge_service.line_key compares the chips). Unreadable conf: skipped """
+    return set(dw_gpio_report(ext_cfgs)['pins'])
+
+
+_conf_pins_cache = {}       # conf path -> ((mtime_ns, size), [pin]) : a conf is read again only when it changed
+
+
+def _conf_pins(path):
+    """ [pin] of the PTT/DCD GPIO lines of one direwolf.conf, cached by target, mtime and size; None: not
+        readable, or no regular file (a FIFO or device would block the reading thread, SECURITY>DIREWOLF-7) """
+    import os
+    import stat
+    try:
+        real = os.path.realpath(path)
+        st = os.stat(real)
+    except (OSError, ValueError):
+        return None
+    if not stat.S_ISREG(st.st_mode):
+        return None
+    stamp = (real, st.st_mtime_ns, st.st_size)          # a changed link counts as a change
+    hit = _conf_pins_cache.get(path)
+    if hit is not None and hit[0] == stamp:
+        return list(hit[1])
+    from core.ext_process.direwolf import read_conf
+    info, _err = read_conf(path)
+    if info is None:
+        return None
+    chips = getattr(info, 'gpiod_chips', {})
+    pins = [f'{chips[lnr]}/{p}' if lnr in chips else p           # GPIOD: 'chip/offset' (edge_service)
+            for _c, p, lnr in list(info.gpio_pins) + list(getattr(info, 'dcd_gpio_pins', ()))]
+    if len(_conf_pins_cache) > 64:
+        _conf_pins_cache.clear()
+    _conf_pins_cache[path] = (stamp, pins)
+    return list(pins)
+
+
+def dw_gpio_report(ext_cfgs) -> dict:
+    """ the pins of dw_gpio_pins with their instances, for the core start and the port settings (ext.dw_gpio_pins):
+        {'pins': [pin], 'by': {str(pin): [instance name]}, 'unread': [instance name]} - 'unread': an own conf that
+        could not be read, so its pins are not known (never reported as free) """
+    from collections.abc import Mapping
+    by, unread = {}, []
+    for cfg in list(ext_cfgs or ()):
+        if not isinstance(cfg, Mapping) or cfg.get('profile', 'direwolf') != 'direwolf':
+            continue
+        name = str(cfg.get('name') or '')
+        pins = []
+        gen = cfg.get('gen') if isinstance(cfg.get('gen'), Mapping) else {}
+        if gen.get('ptt_type') == 'gpio' and isinstance(gen.get('ptt_gpio'), int):
+            pins.append(gen['ptt_gpio'])
+        if isinstance(gen.get('dcd_gpio'), int) and gen['dcd_gpio'] >= 0:
+            pins.append(gen['dcd_gpio'])
+        conf = cfg.get('conf')
+        if conf:
+            try:
+                got = _conf_pins(str(conf))
+            except Exception as ex:
+                logger.debug(f"PH: Dire Wolf GPIO pins of {name!r}: {ex!r}")
+                got = None
+            if got is None:
+                unread.append(name)
+            else:
+                pins += got
+        for pin in pins:
+            by.setdefault(pin, [])
+            if name not in by[pin]:
+                by[pin].append(name)
+    return {'pins': list(by), 'by': {str(p): names for p, names in by.items()}, 'unread': unread}

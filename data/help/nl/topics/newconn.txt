@@ -1,0 +1,14 @@
+# PoPT help (newconn, nl) - lines <= 79 chars, see data/help/README.txt
+@short Verbindingsdialoog: poort, doel, pad, eigen station, lokaal
+Bovenaan de poortknoppen: de groene is gekozen. Doel: de roepnaam en,
+gescheiden door spaties, de digis van het pad (bijv. "MD2ABC MD3DIG"). Bij
+AXIP-poorten ook IP en poort van het andere station. Daaronder het eigen
+station, zijn SSID en het kanaal. Het menu Geschiedenis wist de lijst van
+recente doelen.
+Lokaal (intern): verbindt het gekozen eigen station direct met een ander eigen
+station van deze PoPT, over de interne verbinding, zonder poort, niets in de
+lucht. Pad, AXIP en SSID vallen weg; het doel is een keuze uit de andere eigen
+stations. "(geen CLI)" of "(uit)": dat station neemt geen verbinding aan, PoPT
+weigert dan met een melding in de QSO. Getypte tekst gaat naar de CLI van het
+doel. In de geschiedenis staat zo een verbinding als "<doel> (LOKAAL)". Niets
+komt in de MH-lijst.

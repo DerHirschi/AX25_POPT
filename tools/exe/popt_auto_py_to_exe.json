@@ -635,6 +635,10 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "cfg.string_tab_remote"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "cfg.string_tab_rights"
     },
     {
@@ -1307,6 +1311,10 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "prp.prp_shell.ui_port"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "prp.prp_ui_port"
     },
     {
@@ -1460,6 +1468,10 @@
     {
       "optionDest": "hiddenimports",
       "value": "web.mail_body"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "web.radio_bbs"
     },
     {
       "optionDest": "hiddenimports",

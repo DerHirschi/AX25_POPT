@@ -26,6 +26,7 @@ from gui.settings import core_link
 from gui.settings.port_settings import direwolf_model as dm
 from gui.settings.port_settings import model as port_model
 from gui.gui_classes.guiCL_info import info_icon
+from gui.gui_classes.guiCL_tooltip import Tooltip
 from gui.settings.port_settings.common import show_state, text_colors
 from gui.settings import remote_fields
 
@@ -35,6 +36,7 @@ LOG_LINES = 300
 NUMBER_ROWS = ('ready_timeout', 'restart_backoff', 'restart_max', 'restart_window', 'stop_timeout')
 LOG_HEIGHT = 4          # lines asked for; the log grows with the status tab
 TIMING_ROWS = ('dwait', 'dcd_gpio')      # TXDELAY/PERSIST/SLOTTIME/TXTAIL/duplex: from the port (PRIO 39 D1)
+TIMING_TIPS = {'dcd_gpio': 'dw_g_dcd_gpio_tip'}    # R71 gap audit: Dire Wolf's own DCD output
 
 
 class DirewolfView:
@@ -59,6 +61,7 @@ class DirewolfView:
         self._file_check = None         # ext.dw_check answer {'key', 'errors', 'warnings'} or dm.CONF_NO_CORE
         self._file_key = None           # the paths the last ext.dw_check was asked for
         self._preview_win = None        # the one preview window (reused, closed in stop())
+        self._fec_fields = {}           # 'fx25tx' / 'il2ptx' -> combobox (focus_field, P99 hint button)
         self.prog_frame = self._build_prog(left)
         self.prog_frame.grid(row=row_left, column=0, sticky='we', pady=(6, 0))
         self.status_frame = self._build_status(right)
@@ -217,22 +220,45 @@ class DirewolfView:
         for i, key in enumerate(dm.timing_rows(TIMING_ROWS, self._form, self._ptt_types())):
             r, c = divmod(i, 2)
             ttk.Label(timing, text=self._get(f'dw_g_{key}') + ':').grid(row=r, column=c * 2, sticky='w', pady=1)
-            ttk.Entry(timing, textvariable=self._gvar(frame, key), width=5
-                      ).grid(row=r, column=c * 2 + 1, sticky='w', padx=(6, 16), pady=1)
+            field = ttk.Entry(timing, textvariable=self._gvar(frame, key), width=5)
+            field.grid(row=r, column=c * 2 + 1, sticky='w', padx=(6, 16), pady=1)
+            if key in TIMING_TIPS:
+                Tooltip(field, self._get(TIMING_TIPS[key]))
         self._kiss_label = ttk.Label(timing, text='', wraplength=560, justify='left')
         self._kiss_label.grid(row=1, column=0, columnspan=4, sticky='w', pady=(2, 0))
         fec = ttk.Frame(frame)         # own row: next to rate/modem it was up to 75 px too wide (+10 %)
         fec.grid(row=6, column=0, columnspan=3, sticky='w', pady=2)
         ttk.Label(fec, text=self._get('dw_g_fx25tx') + ':').grid(row=0, column=0, sticky='w')
-        ttk.Combobox(fec, textvariable=self._gvar(frame, 'fx25tx'), width=4, state='readonly',
-                     values=[str(v) for v in dwg.FX25_VALUES]).grid(row=0, column=1, sticky='w', padx=(6, 16))
+        self._fec_fields['fx25tx'] = ttk.Combobox(fec, textvariable=self._gvar(frame, 'fx25tx'), width=4,
+                                                  state='readonly', values=[str(v) for v in dwg.FX25_VALUES])
+        self._fec_fields['fx25tx'].grid(row=0, column=1, sticky='w', padx=(6, 16))
         ttk.Label(fec, text=self._get('dw_g_il2ptx') + ':').grid(row=0, column=2, sticky='w')
-        ttk.Combobox(fec, textvariable=self._gvar(frame, 'il2ptx'), width=4, state='readonly',
-                     values=[str(v) for v in dwg.IL2P_VALUES]).grid(row=0, column=3, sticky='w', padx=(6, 0))
+        self._fec_fields['il2ptx'] = ttk.Combobox(fec, textvariable=self._gvar(frame, 'il2ptx'), width=4,
+                                                  state='readonly', values=[str(v) for v in dwg.IL2P_VALUES])
+        self._fec_fields['il2ptx'].grid(row=0, column=3, sticky='w', padx=(6, 0))
         last = ttk.Frame(frame)
         last.grid(row=7, column=0, columnspan=3, sticky='w', pady=(2, 0))
         ttk.Button(last, text=self._get('dw_g_preview'), command=self._preview).grid(row=0, column=0, sticky='w')
         return frame
+
+    def focus_field(self, name: str) -> bool:
+        """ P99 (DEV-GUI-2, button of the FX.25 / IL2P hint): bring the FEC field name ('fx25tx', 'il2ptx') to the
+            front and give it the focus. Every notebook around it shows the page with the field. False when there
+            is no such field or it is not shown (own direwolf.conf: the value is set there, not here). Switches and
+            sets nothing. """
+        widget = self._fec_fields.get(name)
+        if widget is None or self._mode() != dwg.CONF_MODE_POPT:
+            return False
+        try:
+            child, parent = widget, widget.master
+            while parent is not None:
+                if isinstance(parent, ttk.Notebook) and str(child) in parent.tabs():
+                    parent.select(child)
+                child, parent = parent, parent.master
+            widget.focus_set()
+        except tk.TclError:
+            return False
+        return True
 
     def _mode(self) -> str:
         return self._vars['conf_mode'].get()

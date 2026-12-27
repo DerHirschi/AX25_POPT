@@ -129,8 +129,9 @@ class TestOverFacade(unittest.TestCase):
         root = SimpleNamespace(sysMsg_to_qso=mock.Mock())
         st = {'state': 'off', 'on': False, 'peer_can': True}
         with mock.patch.object(qm, 'core_query_then', side_effect=lambda o, n, done, **a: done(True, '', st)) as q, \
-                mock.patch.object(qm, 'core_call_result',
-                                  side_effect=lambda o, n, done, **a: done(False, 'has not offered', None) or 7) as c:
+                mock.patch.object(qm, 'core_call_result_try',      # R71: with the reason
+                                  side_effect=lambda o, n, done, **a: (done(False, 'has not offered', None) or 7, '')
+                                  ) as c:
             ents = qm.QsoCompMenu(root, tr).entries(3)
             self.assertEqual(q.call_args.args[1], 'conn.comp_state')
             self.assertEqual(q.call_args.kwargs, {'ch_id': 3})

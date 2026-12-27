@@ -10,6 +10,8 @@ Never raises: a refused command or query is logged (throttled) and answered with
 not take it. Tk-free.
 """
 import logging
+import time
+import weakref
 
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
@@ -119,8 +121,47 @@ def _step_up_or(owner, ex, retry, cancel) -> bool:
 
 
 # R68 (WARTESTELLEN_R67 #11, fern_gui.md 5.2b): commands whose failure the user need not see go out over
-# call_async without done (Security: never cfg.set, userdb.* or security.* - those need JobFailed / RESULT_UNKNOWN)
+# call_async without done (Security: never cfg.set, userdb.* or security.* - those need JobFailed / RESULT_UNKNOWN).
+# PRIO 98 R71 (BBS>KOORDINATION-405): only idempotent commands - a second one while the first still waits is
+# dropped, never sent the old, waiting way (it would change nothing):
+#   alarm.reset    switches an alarm off (name=...): twice off = off
+#   chan.bell_ack  takes the bell of a channel back (ch_id=...): twice taken back = taken back
 FIRE_AND_FORGET = frozenset(('alarm.reset', 'chan.bell_ack'))
+FAF_PENDING_MAX_S = 30.0     # a fire-and-forget still without its end this long: its done got lost, send again
+_faf_pending = weakref.WeakKeyDictionary()      # client -> {(name, args): sent at}; a closed client goes with it
+
+
+def _faf_key(name: str, args: dict):
+    return name, repr(sorted((str(k), repr(v)) for k, v in args.items()))
+
+
+def _fire_and_forget(owner, client, name: str, args: dict) -> int:
+    """ PRIO 98 R71: an idempotent command of FIRE_AND_FORGET. The same one (name and args) still on its way:
+    dropped (0, nothing sent). Else over call_async; refused there at once
+    (the core still runs the same, the limit, no connection): dropped as well - never the old, waiting call().
+    None: this client has no call_async (or no collector polls it) - the caller goes the old way """
+    try:
+        book = _faf_pending.setdefault(client, {})
+    except TypeError:
+        book = {}                   # a client without weak references (a stand-in): no hold-back
+    key, now = _faf_key(name, args), time.monotonic()
+    sent = book.get(key)
+    if sent is not None and now - sent < FAF_PENDING_MAX_S:
+        logger.debug(f'GUI: {name!r} dropped, the same is still on its way')
+        return 0
+
+    def done(_ok, _error='', _result=None):
+        if book.get(key) == now:
+            book.pop(key, None)
+    ticket = _call_async(owner, client, name, args, done)
+    if ticket is None:
+        return None
+    if ticket:
+        book[key] = now
+    else:
+        log_throttled(logger, logging.INFO, ('ui_faf_dropped', name),
+                      f'GUI: {name!r} not sent (refused at once), dropped - it changes nothing twice')
+    return ticket
 
 
 def call_async_try(owner, client, name: str, args: dict, done, retry=None, cancel=None) -> int:
@@ -129,14 +170,19 @@ def call_async_try(owner, client, name: str, args: dict, done, retry=None, cance
     collector's poll (None: fire and forget). 0: no call_async, or refused at once (a command of the same name and
     key still waiting, the limit), or no collector that polls the client (a stand-in without poll_client: the done
     of a ticket would never come) - the caller then goes the old way """
+    return _call_async(owner, client, name, args, done, retry, cancel) or 0
+
+
+def _call_async(owner, client, name: str, args: dict, done, retry=None, cancel=None):
+    """ call_async_try; None instead of 0 when call_async was not tried (none, NotImplementedError, no collector) """
     fnc = getattr(client, 'call_async', None)
     col = _collector_of(owner)
     if not callable(fnc) or col is None or not hasattr(col, 'poll_client'):
-        return 0
+        return None
     try:
         ticket = int(transport(fnc, name, name, dict(args), done, owner=owner_key(owner)) or 0)
     except NotImplementedError:
-        return 0                # the UiClient base: this client has no call_async - the old way, nothing to log
+        return None             # the UiClient base: this client has no call_async - the old way, nothing to log
     except Exception as ex:     # noqa: BLE001 - CommandRefused (no connection) or a client refusing the owner
         if retry is not None and _step_up_or(owner, ex, retry, cancel):
             return STEP_UP_PENDING      # core_only: the password again, then retry() (or cancel())
@@ -150,36 +196,71 @@ def call_async_try(owner, client, name: str, args: dict, done, retry=None, cance
 def core_call(owner, name: str, /, **args) -> int:
     """ command name(**args) to the core; the job id, 0 if there is no client or the core refused it. A name of
     FIRE_AND_FORGET goes over call_async when the client has it (R68): then a ticket of the client. StepUpRequired:
-    the dialog, nothing sent again (the caller waits for its own job id) """
-    return _core_call(owner, name, args)
+    the dialog, nothing sent again (the caller waits for its own job id). The reason of a 0: core_call_try """
+    return _core_call_try(owner, name, args)[0]
+
+
+# R71 (KOORDINATION, live log): a refusal of the core is not "no connection" - the *_try functions hand its reason
+FAF_DROPPED = 'not sent: the same is still on its way'
+
+
+def no_connection(why: str) -> bool:
+    """ the reason of a *_try is no connection to the core (none, or lost: transport's text), not a refusal """
+    return not why or NO_CONNECTION in str(why)
+
+
+def core_call_try(owner, name: str, /, **args) -> tuple:
+    """ core_call, and why it was not sent: (job, '') or (0, reason) - NO_CONNECTION only without a client or when
+    the connection is lost, else the core's refusal (CommandRefused, e.g. its argument check), as core_query_try """
+    return _core_call_try(owner, name, args)
 
 
 def _core_call(owner, name: str, args: dict, retry=None, cancel=None) -> int:
+    return _core_call_try(owner, name, args, retry, cancel)[0]
+
+
+def _core_call_try(owner, name: str, args: dict, retry=None, cancel=None) -> tuple:
     client = client_of(owner)
     if client is None:
         log_throttled(logger, logging.WARNING, ('ui_access_no_client', name),
                       f"GUI: command {name!r} not sent, no connection to the core (UiClient)")
-        return 0
+        return 0, NO_CONNECTION
     if name in FIRE_AND_FORGET:
-        ticket = call_async_try(owner, client, name, args, None)
-        if ticket:
-            return ticket
+        ticket = _fire_and_forget(owner, client, name, args)
+        if ticket is not None:
+            return ticket, '' if ticket else FAF_DROPPED   # sent, or dropped (still on its way / refused): no wait
     from core.ui_port.commands import CommandRefused
     try:
-        return int(transport(client.call, name, name, **args) or 0)
+        job = int(transport(client.call, name, name, **args) or 0)
     except CommandRefused as ex:
         if needs_step_up(ex):
             if retry is not None and ask_step_up(owner, retry, cancel):
-                return STEP_UP_PENDING
+                return STEP_UP_PENDING, ''
             if retry is None:
                 ask_step_up(owner)      # the password again; the caller says the command was refused
         log_throttled(logger, logging.WARNING, ('ui_access_refused', name), f"GUI: command {name!r} refused: {ex}")
-        return 0
+        return 0, str(ex) or NO_CONNECTION
+    return job, '' if job else NO_CONNECTION
+
+
+_MAIN_CLIENT = []            # the UiClient of the GUI's main window (note_main_client), for has_query
+
+
+def note_main_client(client):
+    """ guiMain: the one client of this GUI - has_query asks the queries it may use (a NetClient knows them from its
+    login); None forgets it """
+    _MAIN_CLIENT[:] = [client] if client is not None else []
 
 
 def has_query(name: str) -> bool:
-    """ the core of this process registered the query / snapshot (an area module of a specialist, e.g. aprs.state):
-    until R54 brings them in, the window keeps its direct path (removed after the integration) """
+    """ the core offers the query / snapshot to this GUI (an area module of a specialist, e.g. aprs.state): a window
+    greys a menu entry or keeps an older path without it. Remote GUI: the list of the login (NetClient.query_names,
+    the core's queries.names_for) - this process loaded no area module, its own table has the base queries only.
+    Local (or a core without that list): the table of this process, filled by the core at its start """
+    client = _MAIN_CLIENT[0] if _MAIN_CLIENT else None
+    names = getattr(client, 'query_names', None)
+    if isinstance(names, (frozenset, set)):     # only a real list of the login (not a stub's catch-all attribute)
+        return name in names
     from core.ui_port.queries import QUERIES
     return name in QUERIES
 
@@ -190,36 +271,48 @@ JOB_WAITERS_MAX = 64          # results waited for at once; an older one is drop
 def core_call_then(owner, name: str, done, /, **args) -> int:
     """ core_call, and done(ok, error) in the Tk thread when its job_done arrives (the command runs in the next
     core round); the job id, 0 if refused at once (done is not called then); STEP_UP_PENDING: refused with
-    StepUpRequired, the dialog is open - sent again once accepted, else done(False, refusal) """
+    StepUpRequired, the dialog is open - sent again once accepted, else done(False, refusal). The reason of a 0:
+    core_call_then_try """
+    return core_call_then_try(owner, name, done, **args)[0]
+
+
+def core_call_then_try(owner, name: str, done, /, **args) -> tuple:
+    """ core_call_then, and why it was not sent: (job, '') or (0, reason) as core_call_try (done is not called) """
     def retry():
         core_call_then(owner, name, done, **args)
 
     def cancel():
         done(False, f'{STEP_UP}: {name}: no password given')
-    job = _core_call(owner, name, args, retry=retry, cancel=cancel)
-    if job == STEP_UP_PENDING:
-        return job
+    job, why = _core_call_try(owner, name, args, retry=retry, cancel=cancel)
+    if job == STEP_UP_PENDING or not job:
+        return job, why
     waiters = None
     for obj in owner_roots(owner):
         waiters = getattr(getattr(obj, 'ui_collector', None), 'job_waiters', None) if obj is not None else None
         if isinstance(waiters, dict):
             break
-    if job and isinstance(waiters, dict):
+    if isinstance(waiters, dict):
         while len(waiters) >= JOB_WAITERS_MAX:
             waiters.pop(next(iter(waiters)))
         waiters[job] = guard_step_up(owner, done, retry)
-    return job
+    return job, ''
 
 
 def core_call_result(owner, name: str, done, /, **args) -> int:
     """ Tk thread: a command with a result (command(result=True)) - done(ok, error, result) in the Tk thread when
     its job_done arrives, as core_query_then (the result reaches only the asking client's subscription). The job
-    id, 0 if refused or without client / collector (done is not called then); STEP_UP_PENDING as core_call_then """
+    id, 0 if refused or without client / collector (done is not called then); STEP_UP_PENDING as core_call_then.
+    The reason of a 0: core_call_result_try """
+    return core_call_result_try(owner, name, done, **args)[0]
+
+
+def core_call_result_try(owner, name: str, done, /, **args) -> tuple:
+    """ core_call_result, and why it was not sent: (job, '') or (0, reason) as core_call_try (done is not called) """
     client, col = client_of(owner), _collector_of(owner)
     if not _results_ready(client, col):
         log_throttled(logger, logging.WARNING, ('ui_access_no_client', name),
                       f"GUI: command {name!r} not sent, no result subscription of the core (UiClient)")
-        return 0
+        return 0, NO_CONNECTION
 
     def retry():
         core_call_result(owner, name, done, **args)
@@ -229,16 +322,15 @@ def core_call_result(owner, name: str, done, /, **args) -> int:
     guarded = guard_step_up(owner, done, retry)
     ticket = call_async_try(owner, client, name, args, guarded, retry, cancel)   # R68: no wait for the job id (5.2b)
     if ticket:
-        return ticket
-    job = _core_call(owner, name, args, retry=retry, cancel=cancel)
-    if job == STEP_UP_PENDING:
-        return job
-    if job:
-        waiters = col.result_waiters
-        while len(waiters) >= JOB_WAITERS_MAX:
-            waiters.pop(next(iter(waiters)))        # the oldest: its job_done got lost
-        waiters[job] = guarded
-    return job
+        return ticket, ''
+    job, why = _core_call_try(owner, name, args, retry=retry, cancel=cancel)
+    if job == STEP_UP_PENDING or not job:
+        return job, why
+    waiters = col.result_waiters
+    while len(waiters) >= JOB_WAITERS_MAX:
+        waiters.pop(next(iter(waiters)))        # the oldest: its job_done got lost
+    waiters[job] = guarded
+    return job, ''
 
 
 def _results_ready(client, col) -> bool:
@@ -376,6 +468,14 @@ def remote(owner) -> bool:
     """ the window's client is not the local one: secrets come masked ('***') """
     client = client_of(owner)
     return client is not None and getattr(client, 'origin', 'local') != 'local'
+
+
+def may_reveal(owner) -> bool:
+    """ "show" of a masked secret is offered: locally always (nothing is masked), over the network only to the role
+        admin - the core refuses reveal below it (QueryRefused '... reveal needs role admin', WEB>GUI-8 a) """
+    if not remote(owner):
+        return True
+    return getattr(client_of(owner), 'role', '') == 'admin'
 
 
 def _reveal_async(owner, attr: str, name: str, done, args: dict) -> int:

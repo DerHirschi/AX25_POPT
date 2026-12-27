@@ -49,7 +49,8 @@ class TestSchema(unittest.TestCase):
         # DEV-AX25 groups (PRIO 50 'Acknowledge', PRIO 9 L3 (2) 'UI gateway'): tests/test_ax25_ack_p50.py,
         # tests/test_ax25_ui_gateway_p9.py
         self.assertEqual(set(KEYS), {key for field, key in pm.FIELDS
-                                     if (field, key) not in pm.EXPERT_AX25 + pm.EXPERT_RNR})   # RNR: gap audit r53
+                                     if (field, key) not in pm.EXPERT_AX25 + pm.EXPERT_RNR + pm.AX25_TIMER
+                                     + pm.AX25_DCD})  # r53, R71 (DCD source: tests/test_gui_port_dcd_gpio_p99.py)
         for key in KEYS:
             entry = self.entries[key]
             self.assertFalse(entry['remote'], key)

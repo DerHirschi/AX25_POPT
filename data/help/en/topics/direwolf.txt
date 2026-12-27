@@ -1,0 +1,21 @@
+# PoPT CLI help (direwolf, en) - lines <= 79 chars, see data/help/README.txt
+@short Dire Wolf at the port: DCD output and input "channel busy"
+@see AUTOMATION
+Two settings have similar names but do different things:
+1. "DCD GPIO" on the tab Dire Wolf of the port: Dire Wolf's own DCD output.
+   PoPT writes "DCD GPIO n" into the direwolf.conf of the instance. Dire
+   Wolf sets the pin while it detects a signal on the channel; PoPT does not
+   read it. -1 = off (factory). Linux only, never the same pin as PTT. The
+   GPIO automation of PoPT and the DCD input of a port do not take this pin,
+   also not from an own direwolf.conf.
+2. "Source channel busy" on the tab AX.25: where PoPT learns that another
+   station transmits (for "Hold T1 on a foreign carrier"). DCD lines of Dire
+   Wolf (factory), a GPIO input on the DCD or squelch line of the radio
+   (read only; factory active low, debounce 20 ms, hold 100 ms) or off
+   (never busy).
+On saving PoPT refuses an input that is taken already: bus pin, pin of the
+GPIO automation or of a rule, PTT/DCD pin of Dire Wolf, pin of another port.
+If it is taken at the start after all, the port uses the DCD lines of Dire
+Wolf; the security centre names port, pin and reason.
+Never put 5 V or 12 V directly on a pin: use an optocoupler, see the guide
+doc/direwolf_dcd_gpio.md.

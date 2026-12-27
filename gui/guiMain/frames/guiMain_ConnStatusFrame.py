@@ -124,6 +124,14 @@ class ConnStatusBar(ttk.Frame):
         self.next_label.pack(fill='x', padx=(6, 2))
         self.next_label.bind('<Button-1>', self._open_next)
         self._next_tip = Tooltip(self.next_label, lambda: self._next_full)
+        # R71 remote GUI: the connection to the station (gui/remote_connect/session.py), packed only over the network
+        self._remote_full = ''
+        self._remote_click = None
+        self._remote_f = ttk.Frame(self._tail)
+        self.remote_label = tk.Label(self._remote_f, text='', cursor='hand2', font=(FONT_STAT_BAR, STAT_BAR_SIZE))
+        self.remote_label.pack(fill='x', padx=(2, 6))
+        self.remote_label.bind('<Button-1>', self._on_remote_click)
+        self._remote_tip = Tooltip(self.remote_label, lambda: self._remote_full)
 
         fg, bg = self._get_colorMap()
 
@@ -260,6 +268,28 @@ class ConnStatusBar(ttk.Frame):
             self._next_f.pack(side='left', expand=False, anchor='center')
         elif not shown and packed:
             self._next_f.pack_forget()
+
+    def show_remote(self, short: str, full: str = '', alarm: bool = False, on_click=None):
+        """ R71: the short entry of the remote connection, at the front of the tail; alarm = disconnected (read
+            only): red, so the window is marked clearly. short '' takes it away (local GUI: never shown) """
+        self._remote_full, self._remote_click = full, on_click
+        packed = bool(self._remote_f.winfo_manager())
+        if not short:
+            if packed:
+                self._remote_f.pack_forget()
+            return
+        fg, bg = ('white', 'firebrick') if alarm else self._get_colorMap()
+        self.remote_label.configure(text=short, fg=fg, bg=bg)
+        if not packed:
+            first = [w for w in self._tail.pack_slaves() if w is not self._remote_f]
+            if first:
+                self._remote_f.pack(side='left', expand=False, anchor='center', before=first[0])
+            else:
+                self._remote_f.pack(side='left', expand=False, anchor='center')
+
+    def _on_remote_click(self, _event=None):
+        if callable(self._remote_click):
+            self._remote_click()
 
     def _open_next(self, _event=None):
         """ click: planner window, at the entry if there is one (DEV-Scheduler show_entry) """

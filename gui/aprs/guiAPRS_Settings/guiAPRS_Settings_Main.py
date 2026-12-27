@@ -123,12 +123,12 @@ class APRSSettingsMain(tk.Toplevel):
                     self._getTabStr('setting_saved').format(self._getTabStr(strTab_name))
                 )
         changed = {k: v for k, v in self._ais_cfg.items() if k not in self._ais_base or self._ais_base[k] != v}
-        job = aprs_ui.call_then(self, 'aprs.settings_save', self._saved, ais=copy.deepcopy(changed),
-                                areas=copy.deepcopy(self._areas_out), reinit=reinit)
+        job, why = aprs_ui.call_then_try(self, 'aprs.settings_save', self._saved, ais=copy.deepcopy(changed),
+                                         areas=copy.deepcopy(self._areas_out), reinit=reinit)
         if job:
             self._ais_base = copy.deepcopy(self._ais_cfg)
         else:
-            logger.error('APRS settings: not saved (no connection to the core)')
+            logger.error(f'APRS settings: not saved ({why or "no connection to the core"})')
 
     def _saved(self, ok: bool, error: str = ''):
         """ job_done of aprs.settings_save: tabs that show a state read it again """

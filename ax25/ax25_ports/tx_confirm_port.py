@@ -162,6 +162,37 @@ class TxConfirmPortMixin:
             logger.debug(f"Port {self.port_id}: TX confirmation is_frame_pending: {ex!r}")
             return None
 
+    def channel_busy_s(self) -> Optional[float]:
+        """ spec section 5c (P99 B, rule 7): seconds the channel has been busy with another station's carrier.
+            Asked by the link when T1 runs out and its anchor is already on the air (pull). Port thread, stored
+            state only, nothing is sent. The port setting parm_dcd_source picks the source
+            (poptGPIO.edge_service.dcd_source, missing or unknown: 'dw_lines'):
+            'dw_lines': the tracker's channel_busy() (Dire Wolf's 'DCD n = 1' lines, DEV-Direwolf)
+            'gpio':     edge_service.edge_busy_s(port id) (DCD / squelch line on a GPIO input; no tracker needed)
+            'off':      None
+            float: busy for that long
+            None:  free or not known - source off, tracker off, no tracker, no method, stuck line, error
+            None means today's behaviour """
+        try:
+            from poptGPIO.edge_service import dcd_source, edge_busy_s     # late: poptGPIO only when asked
+            source = dcd_source(getattr(self, '_port_cfg', None))
+            if source == 'off':
+                return None
+            if source == 'gpio':
+                busy = edge_busy_s(self.port_id)
+            else:
+                tracker = self._txc
+                channel_busy = getattr(tracker, 'channel_busy', None) if tracker is not None else None
+                if not callable(channel_busy):
+                    return None
+                busy = channel_busy()
+            if busy is None or isinstance(busy, bool):
+                return None
+            return float(busy)
+        except Exception as ex:
+            logger.debug(f"Port {self.port_id}: channel_busy_s: {ex!r}")
+            return None
+
     def _txc_deliver(self):
         """ port thread (port loop round): the tracker's results to the links """
         tracker = self._txc

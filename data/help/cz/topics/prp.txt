@@ -18,3 +18,20 @@ PRP přes UI (bez spojení): Nastavení › PRP, záložka "PRP přes UI".
 Ve výchozím stavu vypnuto. Klíč pro každou dvojici stanic se zadá ručně
 stejně na obou stanicích a nikdy se neposílá. Hlavička a obsah zůstávají
 čitelné pro všechny, klíč jen prokazuje původ.
+@sub SHELL
+Linuxová konzole přes PRP admin (výchozí vypnuto, jen Linux, macOS
+netestováno). Zapíná se jen na cílové stanici: Nastavení › PRP › Možnosti,
+„Povolit konzoli“ (nejprve přijde varování). „Nastavit konzoli …“ obsahuje
+povolené značky (se SSID), klíče pro dvojici stanic a brzdu.
+Nikdy ze sítě, nikdy importem.
+Potřeba: přihlášení PRP, úroveň práv admin, značka v seznamu a stejný klíč
+shellu na obou stanicích (vytvořen na jedné, vložen na druhé, nikdy
+neodeslán).
+Použití: okno PRP admin, záložka „Konzole“, režim „Linuxový shell“:
+Otevřít, poslat řádek, Ctrl-C, Zavřít. Vše zůstává ve vzduchu čitelné,
+každý řádek je v bezpečnostním auditu. Nikdy nepište hesla (su, passwd
+a sudo bez -n jsou odmítnuty).
+Běží-li PoPT jako root, shell se otevře jen s „Povolit i když PoPT běží
+jako root“ (nedoporučeno). Místní záznam výstupu (výchozí vypnuto) je
+v data/prp_shell, jen pro uživatele PoPT. Nastavení varuje při root, sudo
+bez hesla, skupinách jako docker a prázdném seznamu.

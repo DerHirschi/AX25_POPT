@@ -137,10 +137,11 @@ class MaskedValue(ttk.Frame):
     """ a secret in a window: the value as the core gave it (locally: as it is), over the network '***' and a
         button "show". fetch(done) asks the core with reveal (ui_access) and calls done(ok, error, value) later in
         the Tk thread; on_refused(kind) ('step_up', 'refused', 'failed') lets the window say why. The revealed value
-        lives in hold only, under key. """
+        lives in hold only, under key. may_reveal False (ui_access.may_reveal: below admin over the network): no
+        button - the core would refuse it """
 
     def __init__(self, parent, hold: SecretHold, key, tr, remote: bool, value='', fetch=None, on_refused=None,
-                 width: int = 20):
+                 width: int = 20, may_reveal: bool = True):
         super().__init__(parent)
         self._hold, self._key, self._tr = hold, key, tr
         self._remote = bool(remote)
@@ -150,7 +151,7 @@ class MaskedValue(ttk.Frame):
         self._var = tk.StringVar(self)
         ttk.Label(self, textvariable=self._var, width=width, anchor='w').pack(side=tk.LEFT, fill=tk.X, expand=True)
         self._btn = None
-        if self._remote and callable(fetch):
+        if self._remote and callable(fetch) and may_reveal:
             self._btn = ttk.Button(self, text=tr('secret_show'), command=self.toggle)
             self._btn.pack(side=tk.LEFT, padx=(4, 0))
             from gui.gui_classes.guiCL_tooltip import Tooltip

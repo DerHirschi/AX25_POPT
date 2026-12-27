@@ -211,6 +211,8 @@ def _admin_request(core, ch_id, uid, token, sub_op, args, label, cache_key, expe
     _checked_token(token)
     if sub_op not in ADMIN_SUB_OP:
         raise ValueError(f'unknown sub_op {sub_op!r}')
+    if sub_op == 'SHELL':
+        raise ValueError('SHELL: only signed by the core, prp.shell_client_send')      # PRIO 104 K6
     key = _checked_key(cache_key) if cache_key else None
     if not 0 <= expect_bytes <= 1 << 30:
         raise ValueError('expect_bytes out of range')

@@ -26,7 +26,7 @@ class Client:
     origin = 'local'
 
     def __init__(self, with_async=True):
-        self.queries, self.due, self.tickets = [], [], 0
+        self.queries, self.due, self.tickets, self.asked = [], [], 0, []
         if not with_async:
             self.query_async = None
 
@@ -36,6 +36,7 @@ class Client:
 
     def query_async(self, name, args=None, done=None, owner=None):
         self.tickets += 1
+        self.asked.append(name)
         self.due.append((done, VALUES.get(name)))
         return self.tickets
 
@@ -95,7 +96,7 @@ class Rounds(unittest.TestCase):
         self.open_window(root)
         root.ui_client = Client()
         self.open_window(root)
-        self.assertIn('bbs.partner_states', root.ui_client.queries)
+        self.assertIn('bbs.partner_states', root.ui_client.asked)     # asked again (PRIO 98: primed, async)
 
     def test_without_query_async_as_before(self):
         client = Client(with_async=False)

@@ -1,19 +1,21 @@
 import tkinter as tk
 from tkinter import ttk, Menu, messagebox
 
-from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from gui.settings.port_settings.radio_ports import VIRTUAL_PORT_TYPES
 from fnc.ax25_fnc import get_list_fm_viaStr
 from fnc.socket_fnc import get_ip_by_hostname, check_ip_add_format
 from fnc.str_fnc import get_strTab
-from gui.guiMain.ui_access import mirror_of
+from gui.guiMain.ui_access import core_call, core_query, mirror_of
 from gui.guiToplevelBase import PoPTToplevel
 from ax25.ax25_l2.ax25_path import duplicate_digi      # R41 3a (DEV-AX25)
 from gui.gui_classes.ui_subscribe import subscribe_or_none
+from gui.gui_classes.guiCL_tooltip import HelpButton, Tooltip
+from gui import new_conn_local as nl
 
 CONN_HISTORY_MAX = 100      # cleanup 13g (user decision 2026-12-18): oldest entries drop out
 JOB_POLL_MS = 100           # Fern-GUI S2: how often the dialog looks for the job_done of its connect
+HELP_TOPIC = 'newconn'      # data/help/<lang>/topics/newconn.txt (N191)
 
 
 def radio_port_rows(ports) -> list:
@@ -54,7 +56,7 @@ class NewConnWin(PoPTToplevel):
         # AP-9b: only the window boilerplate comes from PoPTToplevel; registration (new_conn_win, once
         # built) and closing (_destroy_new_conn_win, destroy_win is its alias) are unchanged
         super().__init__(root_gui, title=get_strTab('newcon_title', POPT_CFG.get_guiCFG_language()),
-                         size=(640, 220), offset=(0, 0))
+                         size=(660, 230), offset=(0, 0))     # N191: 640x220 cut 6-10 px at 10 % wider fonts
         self._main          = root_gui
         # Fern-GUI S2: the core only through the facade (queries, commands, job_done), never the live handler
         self._ui            = root_gui.get_ui_client()      # None: the core has no UI port (nothing connects)
@@ -75,6 +77,11 @@ class NewConnWin(PoPTToplevel):
         self._axip_port_var              = tk.StringVar(self)
         self._ax_ip_ip                   = None
         self._ax_ip_port                 = None
+        # N191 'Local (internal)': own station -> another own station over the local interlink (no port)
+        self._local                      = False
+        self._local_btn                  = None
+        self._local_stations             = []       # local_stations() of the core, asked when the button is pressed
+        self._local_dest                 = {}       # label in the destination list -> call
         #################################################
         main_f = ttk.Frame(self)
         main_f.pack(expand=True, fill=tk.BOTH)
@@ -84,12 +91,13 @@ class NewConnWin(PoPTToplevel):
         dest_call_frame  = ttk.Frame(main_f, borderwidth=5)
         self._axip_frame = ttk.Frame(main_f, borderwidth=5)
         own_call_frame   = ttk.Frame(main_f, borderwidth=5)
+        self._own_call_frame = own_call_frame
         lower_btn_frame  = ttk.Frame(main_f, borderwidth=15)
 
         port_btn_frame.pack(  side=tk.TOP,    fill=tk.X, padx=10)
         dest_call_frame.pack( side=tk.TOP,    fill=tk.X, padx=20)
         self._axip_frame.pack(side=tk.TOP,    fill=tk.X, padx=20)
-        own_call_frame.pack(  side=tk.TOP,    fill=tk.X, padx=62)
+        own_call_frame.pack(  side=tk.TOP,    fill=tk.X, padx=20)     # was 62: cut 6 px at 10 % wider fonts (vps)
         lower_btn_frame.pack( side=tk.BOTTOM, fill=tk.X)
 
         ports = self._ports()
@@ -107,6 +115,17 @@ class NewConnWin(PoPTToplevel):
                             )
             btn.pack(side=tk.LEFT)
             self._port_btn[port] = btn
+        # N191: after the port buttons, same look; no port, no path, no frame on air
+        self._local_btn = tk.Button(port_btn_frame,
+                                    text=self._getTabStr('gtab_newcon_local'),
+                                    bg="red",
+                                    height=1,
+                                    command=self._set_local,
+                                    relief="flat",
+                                    highlightthickness=0,
+                                    )
+        self._local_btn.pack(side=tk.LEFT, padx=(8, 0))
+        self._local_tip = Tooltip(self._local_btn, self._getTabStr('gtab_newcon_local_tip'))
 
 
         call_label = ttk.Label(dest_call_frame,
@@ -174,10 +193,12 @@ class NewConnWin(PoPTToplevel):
         self._own_call_dd_men.pack(side=tk.LEFT)
         self._own_call_dd_men.bind("<ButtonRelease-1>", self._set_ssid)
         self._own_call_var.set(opt[0])
+        self._own_call_var.trace_add('write', self._own_call_changed)     # N191: the destination list follows
         ################################
         # Own SSID
         ssid_frame = ttk.Frame(own_call_frame)
         ssid_frame.pack(side=tk.LEFT, padx=10)
+        self._ssid_frame = ssid_frame               # N191: hidden for a local connect (own call = the station)
         ttk.Label(ssid_frame,
                   text='SSID: ',
                   font=("TkFixedFont", 11),
@@ -196,7 +217,8 @@ class NewConnWin(PoPTToplevel):
         ##################################################
         # CH-ID
         ch_id_frame = ttk.Frame(own_call_frame)
-        ch_id_frame.pack(side=tk.LEFT, padx=50)
+        ch_id_frame.pack(side=tk.LEFT, padx=25)                   # was 50 (same row, same reason)
+        self._ch_id_frame = ch_id_frame
         ch_opt = self._main.guiChannels.get_all_free_channels()
         if not ch_opt:
             ch_opt = ['']
@@ -231,6 +253,8 @@ class NewConnWin(PoPTToplevel):
                              #width=4,
                              command=lambda: self._destroy_new_conn_win())
         abort_btn.pack(side=tk.RIGHT, anchor=tk.E, padx=10)
+        help_btn = HelpButton(lower_btn_frame, self._help_text(), title=self._getTabStr('newcon_title'))
+        help_btn.pack(side=tk.RIGHT, anchor=tk.E)
         ##############
         # KEY BINDS
         self.bind('<Return>',   lambda event: self._process_new_conn_win())
@@ -256,6 +280,8 @@ class NewConnWin(PoPTToplevel):
     def _set_port_index(self, index: int):
         port = self._ports().get(index)
         if port:
+            if self._local:
+                self._leave_local()
             self._port_index = index
             if str(port.get('type', '')) == 'AXIP':
 
@@ -310,9 +336,11 @@ class NewConnWin(PoPTToplevel):
             self._set_port_btn()
 
     def _set_port_btn(self):
+        if self._local_btn is not None:
+            self._local_btn.configure(bg='green' if self._local else 'red')
         for k in self._port_btn.keys():
             btn = self._port_btn[k]
-            if k == self._port_index:
+            if k == self._port_index and not self._local:
                 btn.configure(bg='green')
             else:
                 btn.configure(bg='red')
@@ -335,6 +363,9 @@ class NewConnWin(PoPTToplevel):
 
         if ch_id is None:
             self._main.sysMsg_to_monitor('*** Error. No free Channel.')
+            return
+        if self._local:
+            self._process_local(ch_id)
             return
         if addrs_str:
             own_call  = self._own_call_var.get()
@@ -401,14 +432,77 @@ class NewConnWin(PoPTToplevel):
                     self._pending = (job_id, addrs_str, hist_ent, ch_id)
                     self.after(JOB_POLL_MS, self._poll_ui)
 
+    # ------------------------------------------------------------ N191 'Local (internal)'
+    def _set_local(self):
+        """ the button 'Local (internal)': destination = another own station, no path, no AXIP, no SSID """
+        self._local_stations = self._query_local_stations()
+        if not self._local:
+            self._local = True
+            self._axip_frame.pack_forget()
+            self._ssid_frame.pack_forget()
+        self._fill_menu(self._own_call_dd_men, self._own_call_var, nl.own_calls(self._local_stations) or [''])
+        self._fill_local_targets()
+        self._set_port_btn()
+
+    def _leave_local(self):
+        self._local = False
+        self._local_dest = {}
+        self._axip_frame.pack(side=tk.TOP, fill=tk.X, padx=20, before=self._own_call_frame)
+        self._ssid_frame.pack(side=tk.LEFT, padx=10, before=self._ch_id_frame)
+        vals = list(self._conn_hist.keys())
+        vals.reverse()
+        self._call_txt_inp.configure(state='normal', values=vals)
+        self._call_txt_inp_var.set('')
+
+    def _fill_local_targets(self, dest_call: str = ''):
+        """ the destination list: every own station but the chosen own one, unreachable ones marked """
+        own = self._own_call_var.get()
+        rows = nl.local_targets(self._local_stations, own, self._getTabStr('gtab_newcon_no_cli'),
+                                self._getTabStr('gtab_newcon_off'))
+        self._local_dest = dict(rows)
+        labels = [label for label, _call in rows]
+        self._call_txt_inp.configure(state='readonly', values=labels)
+        want = str(dest_call or '').upper() or nl.first_target(self._local_stations, own) or ''
+        self._call_txt_inp_var.set(next((label for label, call in rows if call == want), labels[0] if labels else ''))
+
+    def _own_call_changed(self, *_args):
+        if self._local:
+            self._fill_local_targets(self._local_dest.get(self._call_txt_inp_var.get(), ''))
+
+    def _query_local_stations(self) -> list:
+        return list(core_query(self._main, 'local_stations') or [])
+
+    @staticmethod
+    def _fill_menu(option_menu, var, options):
+        option_menu['menu'].delete(0, 'end')
+        for el in options:
+            option_menu['menu'].add_command(label=el, command=tk._setit(var, el))
+        var.set(options[0] if options else '')
+
+    def _process_local(self, ch_id: int):
+        own_call  = self._own_call_var.get().upper()
+        dest_call = self._local_dest.get(self._call_txt_inp_var.get(), '')
+        if not own_call or not dest_call:
+            self._main.sysMsg_to_qso(f"*** {self._getTabStr('gtab_newcon_no_target')}", ch_id)
+            return
+        key = nl.hist_key(dest_call, self._getTabStr('gtab_newcon_local_hist'))
+        job_id = self._call('chan.connect', ch_id=int(ch_id), dest_call=str(dest_call), own_call=str(own_call),
+                            via=[], port_id=nl.LOCAL_PORT_ID, local=True, ch_msg=ch_id)
+        if job_id:
+            self._pending = (job_id, key, nl.hist_entry(own_call, dest_call, key), ch_id)
+            self.after(JOB_POLL_MS, self._poll_ui)
+
+    def _help_text(self) -> str:
+        try:
+            from gui.msgcenter.signature_win import help_text
+            return help_text(POPT_CFG.get_guiCFG_language(), HELP_TOPIC)
+        except ImportError:
+            return ''
+
     # ------------------------------------------------------------ facade (Fern-GUI S2)
     def _ports(self) -> dict:
         """ {port_id: row} of the 'ports' snapshot (name, type, running[, virtual]); {} if the core says no """
-        try:
-            return dict(self._ui.query('ports') or {})
-        except Exception as ex:
-            logger.warning(f"NewConnWin: ports not read ({ex})")
-            return {}
+        return dict(core_query(self._main, 'ports') or {})         # S3.4b: over ui_access (refused: logged, None)
 
     def _stat_calls(self, port_id) -> list:
         """ own station calls of a port that exists (api.get_stat_calls_fm_port did the same) """
@@ -417,30 +511,20 @@ class NewConnWin(PoPTToplevel):
         return list(mirror_of(self._main).get_stationCalls_fm_port(port_id) or [])     # R65 S2: the mirror
 
     def _free_ssids(self, call: str) -> list:
-        try:
-            return list(self._ui.query('free_ssids', call=str(call or '')) or [])
-        except Exception as ex:
-            logger.warning(f"NewConnWin: free SSIDs not read ({ex})")
-            return []
+        return list(core_query(self._main, 'free_ssids', call=str(call or '')) or [])
 
     def _mh_axip(self, call: str) -> tuple:
         """ (host, port) known for a call (UserDB, MH); ('', 0) if unknown. The query gives a list (JSON) """
-        try:
-            ent = tuple(self._ui.query('mh_axip', call=str(call or '')) or ('', 0))
-        except Exception as ex:
-            logger.warning(f"NewConnWin: AXIP address not read ({ex})")
-            return '', 0
+        ent = tuple(core_query(self._main, 'mh_axip', call=str(call or '')) or ('', 0))
         return (ent + ('', 0))[:2]
 
     def _call(self, name: str, ch_msg=None, **args):
-        """ a command; refused: the reason in the QSO of ch_msg (or the log), returns the job id or 0 """
-        try:
-            return self._ui.call(name, **args)
-        except Exception as ex:
-            if ch_msg is not None:
-                self._main.sysMsg_to_qso(f'*** Error. {ex}', ch_msg)
-            logger.warning(f"NewConnWin: {name} refused ({ex})")
-            return 0
+        """ a command over ui_access (S3.4b: it logs a refusal and gives 0); refused: said in the QSO of ch_msg,
+        returns the job id or 0 """
+        job_id = core_call(self._main, name, **args)
+        if not job_id and ch_msg is not None:
+            self._main.sysMsg_to_qso(f'*** Error. {name} refused (see the log).', ch_msg)
+        return job_id
 
     def _poll_ui(self):
         if self._pending is None or self._ui_sub is None:
@@ -496,7 +580,15 @@ class NewConnWin(PoPTToplevel):
         return own_call, ssid
 
     def _set_fm_conn_hist(self, event):
+        if self._local:
+            return                              # N191: the list shows the destinations, not the history
         ent_key  = self._call_txt_inp_var.get().upper()
+        if nl.is_local(self._conn_hist.get(ent_key)):
+            ent = self._conn_hist[ent_key]
+            self._set_local()
+            self._own_call_var.set(str(ent.get('own_call', '')))
+            self._fill_local_targets(str(ent.get('dest_call', '')))
+            return
         port_id  = self._conn_hist.get(ent_key, {}).get('port_id', None)
         own_call, ssid = self.hist_own_call(self._conn_hist.get(ent_key, {}))
 

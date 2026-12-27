@@ -61,6 +61,8 @@ from core.routing.inventory_feed import InventoryFeed
 from core.routing.debug_log import LOG as DEBUG_LOG, get as get_debug_log
 
 TRACE_MAX = 2000
+CORE_BUDGET_S = 0.2     # core_task: time budget of one round for L4 events and session crons
+CORE_SLOW_S = 0.5       # core_task: a round this long logs its parts (WARNING, throttled)
 # Parts of the published GUI snapshot (want_snapshot / latest_snapshot)
 SNAP_PARTS = ('status', 'peers', 'nodes', 'circuits', 'l3heard', 'heard', 'changes', 'ip', 'nrr', 'ping',
               'traffic', 'check', 'auto', 'locks', 'stability')
@@ -896,31 +898,72 @@ class RoutingEngine:
         return self._core_ident is not None and self._core_ident == threading.get_ident()
 
     def core_task(self):
+        """ Core thread (core tasker _routing_task). Time budget CORE_BUDGET_S (B-live 2.127.88: 2.5 s in one
+        round held the AX.25 timers): L4 events and session crons stop when it is used up, the rest runs in the
+        next round (events in their order, sessions round robin). A round over CORE_SLOW_S logs its parts. """
         self._core_ident = threading.get_ident()
+        clock = time.monotonic
+        start = clock()
+        deadline = start + CORE_BUDGET_S
+        parts = {}
         dispatch = getattr(self, 'dispatch_sessions', None)     # test doubles of the engine have none
         if dispatch is not None:
-            dispatch()                      # L4 events of the worker first (sessions and services)
+            dispatch(deadline=deadline)     # L4 events of the worker first (sessions and services)
+        parts['events'] = clock() - start
+        mark = clock()
         self.links.core_task()
+        parts['links'] = clock() - mark
+        mark = clock()
         services = getattr(self, 'services', None) or {}     # test doubles of the engine have none
         for uid, service in list(services.items()):
             service.dispatch()              # owner callbacks: core thread, never under db.lock
             if service.ended:
                 services.pop(uid, None)
+        parts['services'] = clock() - mark
+        slowest = RoutingEngine._sessions_cron(self, deadline)     # also for test doubles of the engine
+        total = clock() - start
+        if total >= CORE_SLOW_S:
+            parts['sessions'] = total - sum(parts.values())
+            text = ', '.join(f'{k} {v:.2f}' for k, v in parts.items())
+            what = f'; slowest session {slowest[1]} {slowest[2]} {slowest[0]:.2f} s' if slowest[1] else ''
+            log_throttled(logger, logging.WARNING, ('routing_core_slow',),
+                          f'Routing: core task {total:.2f} s ({text}){what}')
+
+    def _sessions_cron(self, deadline: float) -> tuple:
+        """ cron (and CLI cron) of the L4 sessions, round robin from where the last round stopped, until
+        deadline. (seconds, uid, part) of the slowest one. """
         cm = getattr(self.popt, 'connection_manager', None)
-        for session in list(getattr(cm, 'l4_sessions', {}).values()):
+        sessions = list(getattr(cm, 'l4_sessions', {}).values())
+        slowest = (0.0, '', '')
+        if not sessions:
+            return slowest
+        first = getattr(self, '_cron_next', 0) % len(sessions)
+        done = 0
+        for session in sessions[first:] + sessions[:first]:
+            if done and time.monotonic() >= deadline:
+                break           # budget used up: the others first in the next round
+            done += 1
             if session.is_disco():
                 continue
+            mark = time.monotonic()
+            part = 'bbs' if getattr(session, 'bbs_connection', None) is not None else 'cron'
             try:
                 session.cron()
             except Exception as ex:
                 logger.exception(f'Routing: L4 session cron error: {ex}')
-            if getattr(session, 'downlink', False) or getattr(session, 'bbs_connection', None) is not None:
-                continue      # downlink / BBS forward: no CLI (like AX25Conn._app_cron)
-            try:
-                if session.ft_obj is None and session.pipe is None:
-                    session.cli.cli_cron()
-            except Exception as ex:
-                logger.exception(f'Routing: L4 session CLI cron error: {ex}')
+            if not (getattr(session, 'downlink', False) or getattr(session, 'bbs_connection', None) is not None):
+                # downlink / BBS forward: no CLI (like AX25Conn._app_cron)
+                try:
+                    if session.ft_obj is None and session.pipe is None:
+                        part = 'cli'
+                        session.cli.cli_cron()
+                except Exception as ex:
+                    logger.exception(f'Routing: L4 session CLI cron error: {ex}')
+            took = time.monotonic() - mark
+            if took > slowest[0]:
+                slowest = (took, str(getattr(session, 'uid', '?')), part)
+        self._cron_next = first + done
+        return slowest
 
     def _watchdog_loop(self):
         """Watchdog thread: checks the worker once a second (never takes db.lock)."""
@@ -1582,12 +1625,15 @@ class RoutingEngine:
         session.end_pending = True
         self._post_session(session, 'end', reason)
 
-    def dispatch_sessions(self) -> int:
+    def dispatch_sessions(self, deadline: float = None) -> int:
         """Core thread (or the shutdown thread when it closes circuits): hand the queued L4 events
-        to their sessions, without db.lock, in the order they came. Number handled."""
+        to their sessions, without db.lock, in the order they came. Number handled. deadline (monotonic,
+        core_task): stop there after at least one event, the rest stays queued for the next round."""
         count = 0
         with self._sess_dispatch:
             while True:
+                if count and deadline is not None and time.monotonic() >= deadline:
+                    return count
                 with self._sess_lock:
                     if not self._sess_events:
                         return count

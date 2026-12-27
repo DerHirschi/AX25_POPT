@@ -7,7 +7,7 @@
 | Owner | DEV-PRP |
 | Code | `prp/prp_protocol_handler.py` (frame, escaping, dispatch), `prp/prp_dec_fnc.py` (OPT byte), `fnc/crc_fnc.py` (CRC), `prp/prp_rx_processor.py` (receive, resync, ABORT), `prp/prp_tx_buffer.py` (send priority, preemption), `prp/prp_handshake_handler.py`, `prp/prp_auth_handler.py`, `prp/prp_password.py`, `prp/prp_state_manager.py`, `prp/prp_control_handler.py`, `prp/prp_remote.py` (`PRPremote`, one per connection), `prp/prp_cli_stream_handler.py` (OPT 62 CLI-ESC stream), `prp/prp_remote_monitor.py`, `prp/prp_mon_decoder.py`, `prp/prp_log_stream.py`, `prp/prp_admin/*` (PRP-Admin; among others `port_guard.py` access port rollback, `cfg_apply.py`, `prpAdmin_fields.py` remote forms, `prpAdmin_logfetch.py` log download client, `prp_admin_modules/prpAdminMod_log.py`, `prp_admin_modules/prpAdminMod_config.py`), `UserDB/rights_manager.py` (`PRPRightsManager`); PRP over UI `prp/prp_ui/*` (appendices B, C); local S2 facades `prp/prp_ui_port*.py`, `prp/prp_station_view.py`, `prp/prp_mon_ring.py`; carriers `ax25/ax25_l3/ax25Connection.py` (`_prp_rx`), `ax25/ax25_netrom/l4_session.py` (`_init_prp`, `_prp_cron`); L3 transport `prp/prp_l3/*` (appendix, off) |
 | Layer | inside the data stream of an existing connection: AX.25 I frames (PID 0xF0) or a NET/ROM L4 circuit; binary frames between normal text; no own PID, no own port. Needs an 8-bit transparent stream: over a Telnet session only with TRANSMIT-BINARY (RFC 856) in both directions (telnet_login.md 2.2); without it PoPT starts no PRP on that session and answers no PRP frame (decision DEV-Plan-Protokoll / DEV-Koordination 2026-12-22, KOORDINATION>PLAN-PROTOKOLL-15/16) |
-| Tests | `tests/test_prp_phase1.py`, `tests/test_prp_phase2.py`, `tests/test_prp_options.py`, `tests/test_prp_remote_smoke.py`, `tests/test_prp_rx_resync.py`, `tests/test_prp_rx_budget.py`, `tests/test_prp_login_limits.py`, `tests/test_prp_login_reflection.py`, `tests/test_prp_login_reflection_own.py`, `tests/test_prp_password.py`, `tests/test_prp_close_on_cleanup.py`, `tests/test_prp_remote_monitor_subscription.py`, `tests/test_prp_port_guard.py`, `tests/test_prp_mon_decoder.py`, `tests/test_prp_log_stream.py`, `tests/test_prp_userdb_sync.py` (OPT 29, test interface `tests/prp_uds1_link.py`), `tests/test_prp_netrom_l4.py`, `tests/test_prp_admin_*.py` (new among others `_log_download`, `_cfg_apply`, `_allowlist`, `_fields`, `_mask`), `tests/test_prp_run_command.py`, `tests/test_prp_power_actions.py`, `tests/test_prp_binary_gate.py` (Telnet BINARY gate in the TX buffer), `tests/test_prp_ui_*.py` (appendices B, C); shell (sub-op 18): no tests, not built; protocol tests by DEV-Testwache (`feature/proto-tests` 10b23765): `tests/test_proto_prp_frame.py` (section 2: layout, CRC, escaping, F2, ABORT, LEN limit; 2.1 receive and resync; 2.2/2.3 every OPT with junk payload), `tests/test_proto_uds1_prp_s3.py` (3.7a), `tests/test_proto_funk_prp_obj*.py` (appendix C, C.12). Not yet covered: 2.3 state update, 3–6 except 3.7a, appendices A/B |
+| Tests | `tests/test_prp_phase1.py`, `tests/test_prp_phase2.py`, `tests/test_prp_options.py`, `tests/test_prp_remote_smoke.py`, `tests/test_prp_rx_resync.py`, `tests/test_prp_rx_budget.py`, `tests/test_prp_login_limits.py`, `tests/test_prp_login_reflection.py`, `tests/test_prp_login_reflection_own.py`, `tests/test_prp_password.py`, `tests/test_prp_close_on_cleanup.py`, `tests/test_prp_remote_monitor_subscription.py`, `tests/test_prp_port_guard.py`, `tests/test_prp_mon_decoder.py`, `tests/test_prp_log_stream.py`, `tests/test_prp_userdb_sync.py` (OPT 29, test interface `tests/prp_uds1_link.py`), `tests/test_prp_netrom_l4.py`, `tests/test_prp_admin_*.py` (new among others `_log_download`, `_cfg_apply`, `_allowlist`, `_fields`, `_mask`), `tests/test_prp_run_command.py`, `tests/test_prp_power_actions.py`, `tests/test_prp_binary_gate.py` (Telnet BINARY gate in the TX buffer), `tests/test_prp_ui_*.py` (appendices B, C); shell (sub-op 18, appendix D): not built, tests listed in D.14; protocol tests by DEV-Testwache (`feature/proto-tests` 10b23765): `tests/test_proto_prp_frame.py` (section 2: layout, CRC, escaping, F2, ABORT, LEN limit; 2.1 receive and resync; 2.2/2.3 every OPT with junk payload), `tests/test_proto_uds1_prp_s3.py` (3.7a), `tests/test_proto_funk_prp_obj*.py` (appendix C, C.12). Not yet covered: 2.3 state update, 3–6 except 3.7a, appendices A/B |
 
 ## Kurzfassung (Deutsch)
 
@@ -35,7 +35,7 @@ Admin v2 und Recht `prp_log_dl`, Geheimnisse als `***`), **Zugangsport-Schutz mi
 `confirm`/`pending`: ändert der Fern-Admin den Port seiner eigenen Verbindung, kommen die alten Werte ohne
 Bestätigung nach 300 s zurück), Freigabeliste für SET_CONFIG, Fern-Monitor nur mit Abo und Ende der
 Login-Dienste beim Logout. Neu (PRIO 91): **User-DB-Sync** über OPT 29 – eine UDS1-Nachricht je Rahmen, ohne
-ACK, nur zwischen PoPT mit PRP-Login, nur auf Anstoß des Sysops, Recht `userdb_sync` (3.7a). Die Shell (Sub-op 18, PRIO 77) ist in Arbeit, ab Werk aus und hier noch nicht beschrieben.
+ACK, nur zwischen PoPT mit PRP-Login, nur auf Anstoß des Sysops, Recht `userdb_sync` (3.7a). Die Admin-Konsole (Sub-op 18 SHELL, PRIO 104) ist in Anhang D spezifiziert, noch nicht gebaut: Zeilen-Shell, ab Werk aus, nur am Kernrechner einschaltbar, Shell-Schlüssel und PRP-Passwort, Audit jeder Zeile, unverschlüsselt.
 
 ## 1. Purpose
 
@@ -240,7 +240,7 @@ ignored. Refused requests also use up their SEQ. Requests are compact JSON (e.g.
 | 15 | PING | ping |
 | 16 | RUN_COMMAND | run |
 | 17 | CANCEL | cancel (v2: `{"s": <SEQ>}`, drops the parts of that answer not yet queued, same connection only; needs no login; no answer). The client sends it for every open request with a Seq, also one it does not know to have left yet: in the same queue it follows the request. A CANCEL for an unknown or finished Seq is ignored (fix 1abf3b10) |
-| 18 | SHELL | poll, open, line, intr, close – in work: off by default, cannot be switched on yet, not specified here (a later appendix) |
+| 18 | SHELL | poll, open, line, intr, close – appendix D (specified, not built; off by default, local switch only) |
 
 The sub-op in the ADMIN-FLAG decides; the `op` field may only select a variant allowed for that sub-op
 (`prpAdmin_handler.py` `SUB_OP_OPS`).
@@ -403,7 +403,7 @@ MD1ABC <- MD2XYZ   OPT 62 CMD  <compressed CLI text>               ; only if cli
 - **Logout ends the login services** (R34): after the peer's logout the server checks every service again and
   switches off each one the peer may no longer have without login: always `log_stream`; `gui_rem_mon` and
   `cli_esc` if the peer's rights need the login. An error in this check switches the service off. An open shell
-  (PRIO 77) is closed as well.
+  (appendix D) is closed as well.
 - Remote monitor filter on the server (`prp_remote_monitor.py` `update`): only port `rem_mon_port`; the own
   PRP connection (both directions) never; `rem_mon_excl`, `rem_mon_incl` by from/to call.
 - `batch_mode` auto: send singly while the send path is free, otherwise collect; on: always collect; off: never
@@ -1570,3 +1570,331 @@ profile `funk_cb_2212` where stated. Each line is one test; "pass" is what must 
   COUNTER and TAG: stored answer again) if the original arrived, else it is refused as old – as before.
 - Foreign software sees UI frames with PID F0 to the station or to `PRPDAT`: binary text in their monitor, as
   with OPT 40 today.
+
+## Appendix D: Admin console (sub-op 18 SHELL, PRIO 104)
+
+Status: **specified, not built** (R71). Off by default; it can be switched on only at the core's computer.
+Sketch and decisions: `DEV-PRP/planung/SKIZZE_PRP_KONSOLE.md` (K-1 … K-10 decided by the coordination
+27.12. as recommended), user answers N102 (PRIO 77) and the line of N172/N173 (switch, warning and audit instead
+of bans). Review: DEV-Security SECURITY>PRP-64 (sketch OK, MUSS 1/2 and SOLL 1–3 taken in here). Code: `prp/prp_shell/*` (planned), server in the admin handler,
+client tab "Console" in the PRP admin window.
+
+### D.1 Purpose and scope
+
+- A line shell on the server's computer for a PRP admin: one input line at a time, the output comes back
+  throttled to the air time of the port.
+- No terminal (no PTY): no full-screen programs, no escape sequences.
+- Nothing is encrypted (amateur radio): requests, lines and output are readable by everybody on the channel. The
+  tags only prove origin and order.
+- Not reachable over the web, headless or a Telnet guest: the ops exist only in the PRP admin handler.
+  `RUN_COMMAND` (16) stays as it is and is independent of the console (D.11).
+
+### D.2 Settings (server, `prp_cfg`, local only)
+
+| Key | Default | Range | Meaning |
+|---|---|---|---|
+| `admin_shell` | `False` | bool | main switch; only exactly `True` counts, a read error is off |
+| `admin_shell_calls` | `[]` | list | calls **with SSID** allowed to open a shell; `*` and `all` count as no entry |
+| `admin_shell_root_ok` | `False` | bool | only relevant while PoPT runs as root (D.5 check 3) |
+| `admin_shell_idle_min` | 60 | 10–480 | idle time until the shell ends |
+| `admin_shell_session_h` | 8 | 1–24 | longest session |
+| `admin_shell_out_kb` | 16 | 1–256 | output per command line; the rest is dropped and counted |
+| `admin_shell_rate_pct` | 30 | 10–50 | share of the port's air time for output (D.7) |
+| `admin_shell_transcript` | `False` | bool | keep the output in a local transcript file (D.9) |
+
+A number out of range is cut to the nearest limit (`prp_shell.limits`): `admin_shell_idle_min` to 10 or 480,
+`admin_shell_session_h` to 1 or 24, `admin_shell_out_kb` to 1 or 256, `admin_shell_rate_pct` to 10 or 50 (e.g.
+idle 1000 → 480, session 0 → 1). An unreadable value (not a number) counts as the default. The switches count only
+when exactly `True`; anything else is off.
+
+Never written remotely:
+- PRP `SET_CONFIG`: the prefix `admin_shell` is in `_PROTECTED_PRP_PREFIX`, the whole request is refused.
+- Remote GUI `cfg.set`/`set_many`: `prp.admin_shell*` is `CORE_ONLY` in `core/ui_port/net_admin.py`, also with
+  `gui.remote_system` on.
+- Import (`cfg_transfer`): `admin_shell`, `admin_shell_root_ok` and `admin_shell_transcript` in
+  `IMPORT_NEVER_SWITCHED_ON`, `admin_shell_calls` in `IMPORT_LOCAL_PATHS`, the key file in `DENIED_NAMES`.
+
+The only way to switch on: the settings page PRP › Options at the core's computer (the switch beside
+RUN_COMMAND, the calls, keys and brake in its dialog "Set up the console …"). Switching on shows the warning first
+and asks; it goes to the core at once (`prp.shell_set`, local only) and writes the audit line `prp_shell`. There is
+no command line for it (user decision N190). An upgrade never switches anything on.
+
+### D.3 Shell key
+
+- 16 random bytes per pair (admin call with SSID, own station call with SSID).
+- The GUI generates the key itself (`os.urandom(16)`) and shows it once for copying to the other end. At the
+  other end it is only pasted: 32 hex characters or 26 Base32 characters (spaces ignored); anything else is
+  refused. There is no field to make up a key (SECURITY>PRP-64 SOLL 3).
+- Never sent in any frame.
+- Stored in `data/prp_shell_keys.json`: mode 0600, written atomically with fsync of the file and the folder; the
+  same store type as PRP over UI (`prp/prp_ui/ui_sig.UISigStore`). The key field in the file is named
+  `pair_key`, so `core/ui_port/leaks.KEY_MATERIAL` and `NEVER_READ` match it (MUSS 2).
+- Never readable over the net (MUSS 1/2):
+  - `prpAdminMod_files.DENIED_NAMES` gets `prp_shell*`, which covers the key file and the transcript folder
+    (D.9). `list` does not show them; `info`/`chunk` refuse them, also with `../` and in any letter case.
+  - `cfg_transfer` `DENIED_NAMES` and the backup exceptions leave them out as well.
+  - No query, snapshot or event of the UI port carries a key value, not even to a remote admin with reveal.
+    The GUI shows only "set / not set".
+  - Setting and removing a key is a command of its own: `CORE_ONLY` in `net_admin` (also with
+    `gui.remote_system` on), `secret_result`, the audit writes the value as `'***'`.
+- A missing, broken or unreadable file means: no key, no shell.
+- Changing or removing the key of a pair ends a running shell of that pair (D.10 `revoked`).
+
+### D.4 Session key and tags
+
+Material of the PRP login of this connection (3.2): `H = SHA256(password)` (server: `prp_pw_sha256` of the
+UserDB entry, N169) and the login nonce of the server (`os.urandom`, exactly 16 bytes as in 3.2, new per login;
+any other length gives no key, SECURITY>PRP-64 SOLL 3).
+
+```
+KS  = HMAC-SHA256( shell_key, "PRP-SHELL|v1|" ‖ H ‖ nonce ‖ CLIENT ‖ "|" ‖ SERVER )
+TAG = HMAC-SHA256( KS, "PRP-SHELL-TAG|v1|" ‖ DIR ‖ OP ‖ CTR(4 byte BE)
+                       ‖ ( 0x00 | 0x01 ‖ RCTR(4 byte BE) ) ‖ DATA )[0:6]
+```
+
+- CLIENT, SERVER: the calls of the link with SSID, ASCII upper case; equal calls give no key.
+- DIR: `C>S` for requests, `S>C` for answers.
+- OP: the op code (D.6), one byte.
+- CTR: the sender's counter. Each side counts its own sends from 1 within one login. A received CTR must be
+  above the last accepted one. There is no counter file: KS is new with every login.
+- RCTR: only in answers (marker 0x01): the CTR of the request answered. Requests carry 0x00.
+- DATA: the canonical JSON of the message without `op`, `c`, `rc`, `t`: keys sorted, separators `,` and `:`,
+  UTF-8.
+- Without the shell key, a guessed password is not enough: the login answer on the air
+  (`SHA256(H ‖ nonce)`) allows an offline guess of the password, but not of KS.
+- Without the password, a stolen key is not enough.
+- 3 wrong tags in one login (wrong tag, old or equal CTR) end the shell **and** the admin login. A listener can
+  trigger this: it ends a session, it gives no access. For the brake (D.8) this does not count (SECURITY>PRP-65
+  KANN 1): the session was opened with a valid key.
+
+### D.5 Server checks
+
+Every SHELL request is first a normal admin request: login on this connection and **signed** (bit S, 3.6/6).
+Fixed order, fail-closed (an exception anywhere = refused):
+
+| # | Check | Reason in the answer |
+|---|---|---|
+| 1 | `admin_shell` is on | `shell off` |
+| 2 | platform: `sys.platform` starts with `linux` or is `darwin` | `no console on this platform` |
+| 3 | not root (`os.geteuid() != 0`), or `admin_shell_root_ok` on | `PoPT runs as root, see settings` |
+| 4 | PRP login, signed admin request | `login required` / `signed admin request required` |
+| 5 | role `admin` (`core/rights`, `cap_for` of the login identity) | `refused` |
+| 6 | shell key of the pair present and tag valid (D.4) | `refused` |
+| 7 | brake (D.8) not active for the base call, not globally | `refused` |
+| 8 | `open` only: call with SSID in `admin_shell_calls` | `call not released for the shell` |
+| 9 | `open` only: no other shell in this PoPT | `another shell is open` |
+
+- Checks 1–3 are shown with their reason only when check 4 passed; otherwise the answer is `refused`.
+  Checks 5–7 always answer `refused` (no hint for a forger), unsigned, without a tag.
+- Every refusal goes to the audit with the real reason (D.9).
+- A refusal of check 1 also ends a running shell. Any other refusal checks the conditions of the open shell
+  again (local state only, nothing of the frame) and ends it if one fails. No unsigned or forged frame ends it by
+  itself (except the 3 wrong tags of D.4).
+- Before every `line` and `poll`, and in the server task at least every 5 s, the server checks again (SECURITY>
+  PRP-64 SOLL 1): switch on (1), platform and root (2, 3), login of the session still the same (4), role admin
+  (5), shell key of the pair unchanged (6), call still in `admin_shell_calls` (8), PRP password hash of the
+  account unchanged. If one fails, the shell ends at once (D.10 `off`, `logout` or `revoked`).
+- Password length (N102 a: at least 10 characters): the server knows only H. The UserDB keeps the flag
+  `prp_pw_len_ok` (set when the PRP password is set locally, never the length). Without the flag or with
+  `False`, `open` still succeeds; the answer carries `warn: "pw_short"` or `warn: "pw_unknown"`, the log a
+  WARNING (decision K-4: warn, never ban).
+- macOS: the same code, the switch shows "untested on macOS" (K-1). Windows: the switch is grey with a hint;
+  a request gets `no console on this platform`.
+
+### D.6 Messages
+
+Admin sub-op 18, ADMIN-FLAG with S (signed) and V2. Request data is compact JSON; the answer is a v2 answer
+whose head is the JSON object below. A SHELL answer always fits one part: the server cuts the output, never the
+answer.
+
+| Op | Code | Request fields | Answer fields (ok) |
+|---|---|---|---|
+| `open` | 1 | – | `idle_min`, `session_h`, `out_kb`, `rate` (bytes per answer, D.7), optional `warn` |
+| `line` | 2 | `d`: the line (string) | as `poll` |
+| `intr` | 3 | – | `n`: processes signalled |
+| `close` | 4 | – | `end`: `close` |
+| `poll` | 5 | – | `d`: output (string), `more`: bool, optional `drop` (bytes dropped), optional `end` (reason) |
+
+Every request has `c` (CTR, int) and `t` (TAG, 12 hex characters). Every signed answer has `c`, `rc` and `t`;
+an error answer is `{"status":"error","reason":…}` plus `c`, `rc`, `t` when it passed check 6, else unsigned.
+
+Procedure:
+- The client opens with `open`, then sends `line` or `poll`. Only one `line`/`poll` is in work at a time; another
+  one meanwhile gets `busy`.
+- The server answers `line`/`poll` when output reaches the amount for one answer or after 2 s, whichever first.
+  `more: true` says that output is waiting; the client sends `poll` again at once. Without `more`, the client
+  polls after 5 s, after 30 s when nothing came for 2 minutes.
+- Output is UTF-8. An incomplete character at the end of an answer waits for the next answer; invalid bytes
+  are replaced by U+FFFD.
+- `end` in an answer: the shell is gone (reasons D.10); the client shows it and sends nothing more.
+
+Line rules (server, D.5 passed):
+- At most 256 characters; no control characters except TAB; otherwise `line too long` / `control characters`.
+- `su`, `passwd`, and `sudo` without `-n` as a command are refused with a hint that a password would go over
+  the air. This is a help against mistakes, not a protection.
+
+### D.7 Output throttle
+
+- Per answer at most `B = baud / 8 × 4 s × rate_pct`, at least 32 bytes, counted on the encoded answer with its
+  frame overhead.
+- After each answer the server waits so that output takes `rate_pct` of the air time on average, air time with
+  TXD and tail (`airtime_s`).
+- Before sending, the channel must be quiet (`quiet_for`) and the burst limits of PRIO 76 apply.
+- The rate comes from the port of the connection (`parm_baud`); over NET/ROM from the entry port. Unknown rate:
+  300 Bd, with a log line. AXIP, Telnet and internal links: 4 KB per 2 s.
+- Output above `admin_shell_out_kb` per command line is dropped; the next answer says `drop: N`. Dropped
+  output is never sent later.
+
+| Port | B at 30 % |
+|---|---|
+| 200 Bd | 32 B (floor) |
+| 1200 Bd | 180 B |
+| 9600 Bd | 1.4 KB |
+
+### D.8 Brake
+
+- Only refused `open` requests count (SECURITY>PRP-64 SOLL 2). Wrong tags inside a running session end it
+  (D.4) but do not count at all (SECURITY>PRP-65 KANN 1). So a listener who forges tags in the real admin's
+  session ends that session, but cannot lock the admin out by it.
+- Per base call: 3 counted refusals within 10 min block the shell for that call for 30 min. Each further
+  counted refusal while blocked doubles the time, up to 24 h. A valid `open` refused only because of the block
+  (check 7) does not count: waiting never lengthens it.
+- Counted are refusals of checks 5, 6 and 8 for `op` `open`, in memory (a restart starts empty).
+- Globally: more than 10 refusals per hour from any calls pause `open` for 15 min.
+- Notice `prp_shell_brake` (warn) at the core's computer. With an IP (AXIP, Telnet) the refusal is also reported
+  to the security system (`report_conn`, kind `prp_shell`, K-6). On radio only the notice is raised: the call
+  counts as `call_unproven`, never a ban of a call.
+- The block is lifted locally only (button in the PRP settings) or by its time running out. The call in AX.25 is
+  not authenticated: a forger can block a call, but cannot gain access.
+
+### D.9 Audit and notices
+
+To the audit (`scrub_secrets`, actor `prp:<CALL> (admin)`):
+- `shell_open`: call with SSID, port, path (radio, NET/ROM, AXIP, Telnet), IP for AXIP/Telnet, PoPT version of
+  the peer;
+- `shell_line`: every line as sent to the shell;
+- `shell_out`: bytes per command line, dropped bytes;
+- `shell_end`: the reason (D.10);
+- `shell_refused`: the real reason of every refusal of a logged-in peer with a signed admin request (before
+  that only a throttled log line: a forger without login fills no audit);
+- `prp_shell=on|off`: every change of the switch, with the way it was made.
+
+Fail-closed: a line that cannot be written to the audit is not passed to the shell. The answer is
+`audit unavailable`, with a notice. The output content is not in the audit. With `admin_shell_transcript` on, it
+goes to `data/prp_shell/<date>.log` (the folder made with 0700, the files 0600, SECURITY>PRP-65 KANN 2; never
+exported, never downloadable: `DENIED_NAMES` `prp_shell*`).
+`scrub_secrets` masks a password in a line only as far as it knows the pattern; test S31 covers
+`mysql -pSECRET` and `curl -u user:pw`. Where it cannot, the warning of D.2 says: typed passwords may stand in
+the audit (KANN 3).
+
+Notices (warn) at the core's computer:
+- `prp_shell_open` (ref `call:<base>`) while a shell runs, set to done when it ends;
+- `prp_shell_bad_tag`;
+- `prp_shell_brake`;
+- `prp_shell_root` at every `open` while PoPT runs as root.
+
+### D.10 Process and end
+
+- `/bin/sh` without a terminal (pipes only), `close_fds`, own process group (`start_new_session`).
+- The shell itself sets `umask 077` and `ulimit -c 0` before it becomes the interactive shell (no `preexec_fn`).
+- The user is the PoPT user; PoPT never uses sudo, su or setuid. The working folder is the user's home.
+- The environment is only `PATH`, `HOME`, `LANG`, `USER`, `TERM=dumb`.
+- At most **one** shell per PoPT.
+- `intr`: SIGINT to the processes of the group except the shell. `close` and every end: SIGKILL to the whole
+  group.
+
+| End reason | When |
+|---|---|
+| `close` | client `close` |
+| `idle` | no request for `admin_shell_idle_min` |
+| `time` | `admin_shell_session_h` reached |
+| `exit` | the shell ended by itself |
+| `off` | `admin_shell` switched off locally (at once, not with the next line) |
+| `logout` | admin login ended or replaced; link down |
+| `signature` | 3 wrong tags (D.4) |
+| `revoked` | call out of `admin_shell_calls`, role no longer admin, shell key of the pair changed or removed, PRP password of the account changed (D.5) |
+| `local` | the "end" button in the PRP settings |
+| `quit` | PoPT ends |
+| `error` | an error in the limit check (fail-closed) |
+
+Residual risks (documented):
+- Processes detached with `setsid` or `nohup` survive the end.
+- A listener can end a session by forged tags (D.4); it gives no access and blocks no one (D.8).
+- With `gui.remote_system` on, a remote GUI admin may write files of the core's computer (N173), so also
+  `prp_cfg` or the key file: `remote_system` on means a remote admin can switch on the console as well. The
+  warning of `remote_system` says so.
+
+### D.11 Relation to `RUN_COMMAND` and `gui.remote_system`
+
+- `RUN_COMMAND` (16) is unchanged: one command, whitelist, timeout, no shell key (K-8).
+  - Risky whitelist entries (`*`, sh/bash/dash/zsh, Python/Perl/Ruby/Lua, awk, env, find, xargs, busybox) get a
+    warning when the list is saved and a WARN in `setup_check`.
+  - Every call is audited like a `shell_line`.
+- `gui.remote_system` and `prp.admin_shell` are separate switches:
+  - the console is never switched on remotely, not even with `remote_system` on;
+  - a remote GUI that uses the console of a third station through the core (`prp.admin_request` sub-op 18) is
+    for later (K-7). Until then it is refused in `net_admin.ARG_RULES`, also with `remote_system` on.
+
+### D.12 Client
+
+- The tab "Console" in the PRP admin window, mode "Linux shell" (beside "Admin requests"; no tab of its own),
+  has:
+  - a head line "Everything is readable by all · session audited";
+  - an input line with history and the output;
+  - buttons Ctrl-C and Close;
+  - the throttle shown as "~B per 4 s".
+- Answers without a valid tag (D.4) are never shown; instead a line says "answer dropped (signature)".
+- The shell key of the peer is entered there ("set / not set").
+- The tab is greyed out with "the peer has no console" below `PRP_VER_SHELL`; nothing is sent there.
+- Signing and the check of answers run in the core (`prp/prp_shell/client.py`); the window reads rows
+  (`prp.shell_client`) and sends ops (`prp.shell_client_send`), both local only and `CORE_ONLY`. In the output of
+  the local client only secrets (`password=…`) are masked, no addresses; the transcript (local, off by default)
+  is not masked; the audit and exported logs stay masked as before. Control characters are shown visibly (`client.clean_output`). A raw `prp.admin_request` with `SHELL`
+  is refused.
+- An unsigned refusal (checks 1–7 of D.5) is dropped too; the window shows only a fixed local hint (console off,
+  no key, call not released or brake), never the answer's text.
+
+### D.13 Version and compatibility
+
+- `PRP_VER_SHELL` (placeholder `99.0.0` until the merge; the coordination sets it with the VER).
+- An older server answers sub-op 18 with NACK; the client does not send it below the threshold.
+- Login, admin, UDS1 and every other sub-op are unchanged on the wire.
+
+### D.14 Tests (for DEV-Testwache)
+
+Real `/bin/sh` only in the scratch copy. Each line is one test; "pass" is what must hold.
+
+| # | Setup | Pass |
+|---|---|---|
+| S1 | each check of D.5 failing alone | refused with the reason of D.5 (or `refused`), audit line with the real reason, no process started |
+| S2 | each check of D.5 with a raising stub | refused (fail-closed), throttled log |
+| S3 | checks 1–3 fail, request without login | answer only `refused` |
+| S4 | only the password, only the shell key | no valid tag, `refused` |
+| S5 | tag replay (same CTR), lower CTR, tag of a request used as answer, op exchanged | refused / dropped; each counts as a wrong tag |
+| S6 | 3 wrong tags in one login | shell and admin login end, notice `prp_shell_bad_tag` |
+| S7 | client gets an unsigned or wrongly signed answer | not shown, "answer dropped (signature)" |
+| S8 | `cd /tmp`, `X=1`, then `pwd`, `echo $X` | state kept between lines |
+| S9 | `sleep 100`, then `intr` | sleep ends, shell stays |
+| S10 | `sleep 100 &`, then `close` | the whole group is gone |
+| S11 | idle, session time, switch off, logout, link down, button | end with the reason of D.10, SIGKILL, notice done |
+| S12 | output 64 KB at `out_kb` 16 | 16 KB sent, `drop` = the rest, never sent later |
+| S13 | throttle at 200, 1200, 9600 Bd and AXIP | bytes per answer as D.7; average air time ≤ `rate_pct` |
+| S14 | UTF-8 character split at a part border | arrives whole in the next answer |
+| S15 | `line` too long, control characters, `su`, `passwd`, `sudo ls` / `sudo -n ls` | refused with the reason / passed |
+| S16 | second `open` from another call | `another shell is open` |
+| S17 | brake: 3 refusals in 10 min, then a valid `open` | `refused` for 30 min; notice; local lift works |
+| S18 | audit raises on `shell_line` | line not executed, `audit unavailable` |
+| S19 | `SET_CONFIG prp_cfg.admin_shell=true`; remote GUI `cfg.set` with and without `remote_system`; import with `admin_shell` on | refused / stays off |
+| S20 | `geteuid` patched to 0 | refused without `admin_shell_root_ok`; with it allowed, notice `prp_shell_root` |
+| S21 | platform patched to `win32` / `darwin` | refused / allowed |
+| S22 | peer below `PRP_VER_SHELL` | client sends nothing; server of an older version answers NACK |
+| S23 | the ops over web, headless, Telnet guest | do not exist there (guard test) |
+| S24 | `prp_pw_len_ok` missing / `False` | `open` succeeds with `warn`, WARNING in the log |
+| S25 | FILE_DOWNLOAD `list`/`info`/`chunk` on `prp_shell_keys.json` and `prp_shell/`, also `../data/PRP_SHELL_KEYS.JSON` | not listed, refused |
+| S26 | every UI port query/snapshot/event, remote admin with reveal | no key value anywhere; key set/remove from the net: `CORE_ONLY`; audit `'***'` |
+| S27 | during a session, one at a time: call removed from the list, role lowered, key changed, key removed, PRP password changed | shell ends before the next line, reason `revoked` |
+| S28 | forged tags in a running session, repeated over several sessions | each session ends; the brake does not count them; a valid `open` afterwards is never blocked by them |
+| S29 | key paste: 31/33 hex, invalid Base32, empty | refused, nothing stored |
+| S30 | login nonce of 8 bytes (stub) | no session key, `refused` |
+| S31 | lines `mysql -pSECRET -e x`, `curl -u user:pw http://…` | audit line without `SECRET` / `pw` |
+| S32 | transcript on: folder `data/prp_shell` new | folder 0700, file 0600 |

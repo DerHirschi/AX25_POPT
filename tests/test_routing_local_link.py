@@ -251,8 +251,31 @@ class TestLocalLink(unittest.TestCase):
         self.run_core()
         self.user.disconnect()
         self.run_core()
-        self.assertTrue(bbs.is_disco() and st2.is_disco())
-        self.assertEqual(self.cm.l4_sessions, {})
+        self.assertTrue(bbs.is_disco() and st2.is_disco(), self._chain_state(up1=up1, bbs=bbs, up2=up2, st2=st2))
+        self.assertEqual(self.cm.l4_sessions, {}, self._chain_state(up1=up1, bbs=bbs, up2=up2, st2=st2))
+
+    def _chain_state(self, **sessions):
+        """ Testwache (flake R71 03:20, KOORDINATION): the state of every session of the chain, for the message
+        of a failed assertion - which side did not end and why """
+        def one(s):
+            wire = getattr(s, '_wire', None)
+            link = getattr(s, 'LINK_Connection', None)
+            out = {k: getattr(s, k, '?') for k in ('uid', 'my_call_str', 'to_call_str', 'cli_uplink', 'is_link',
+                                                  '_disconnected', '_wire_end', 'onward_detect', '_onward_taken')}
+            out.update({
+                'wire_uid': getattr(wire, 'uid', None), 'wire_end': getattr(wire, '_wire_end', None),
+                'wire_disco': wire.is_disco() if wire is not None else None,
+                'link': getattr(link, 'uid', type(link).__name__ if link is not None else None),
+                'cli_state': getattr(getattr(s, 'cli', None), 'state', '?'),
+                'rx_buf': len(getattr(getattr(s, '_wire_rx', None), 'buffer', b'') or b'')
+                if hasattr(getattr(s, '_wire_rx', None), 'buffer') else '?'})
+            return out
+        lines = [f'{name}: {one(s)}' for name, s in sessions.items()]
+        lines.append(f'l4_sessions: {sorted(map(str, self.cm.l4_sessions))}')
+        lines.append(f'ended: {[getattr(e, "uid", e) for e in self.ended]}')
+        lines.append(f'user: disco={getattr(self.user, "is_disco", lambda: "?")()} is_link='
+                     f'{getattr(self.user, "is_link", "?")} out_tail={bytes(self.user.out[-80:])!r}')
+        return '\n'.join(lines)
 
     def test_at_most_three_hops(self):
         conn = self.user

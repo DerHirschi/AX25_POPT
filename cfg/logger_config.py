@@ -107,7 +107,7 @@ LOG_LIMITS = dict(retention_days=(30, 1, 3650), max_mb=(20, 1, 1000), files=(5, 
 # LOG_LIMITS, which the general settings tab shows as the log file limits
 DUMP_LIMITS = dict(dump_min=(60, 5, 1440))
 # log files that prune_old_logs may delete (own writers like routing.log/security.log rotate themselves)
-LOG_PRUNE_PREFIXES = ('popt', 'log_book', 'bbs', 'admin', 'netrom_traffic', 'cmd', 'ft')
+LOG_PRUNE_PREFIXES = ('popt', 'popt-remote', 'log_book', 'bbs', 'admin', 'netrom_traffic', 'cmd', 'ft')
 # switches in 'log_cfg' (bool, default)
 LOG_SWITCHES = dict(cmd_log=True,       # CLI command log cmd<yymmdd>.log (written by cli/)
                     ft_log=False,       # FT protocol log ft<yymmdd>.log (ax25/ax25_ft/ft_log.py, D14)
@@ -393,7 +393,8 @@ def setup_logging(app: str = 'popt') -> bool:
     """ Opens the log files, installs the handlers and the exception hooks, writes the banner (what the import of
     this module did before CONFIG-86). The first call does it, every later one returns False and changes nothing
     (no second handler after a restart of the core in the same GUI). Called in the main thread before the first
-    thread, so it needs no lock; app ('gui', 'core', 'wizard', 'test' ...) is kept in SETUP_APP. """
+    thread, so it needs no lock; app ('gui', 'core', 'wizard', 'test' ...) is kept in SETUP_APP. app 'remote' (PoPT.py
+    --remote) writes its main log as popt-remote<date>.log. """
     st = _st()
     if st.setup_app:
         return False
@@ -409,7 +410,10 @@ def setup_logging(app: str = 'popt') -> bool:
     st.log_modes_fixed = secure_log_dir(CFG_logging_path)
     if log_dir_new:
         st.lg_msg.append(CFG_logging_path)
-    st.f_name = f"{CFG_logging_path}popt{datetime.now().strftime('%y%m%d-%H%M')}.log"
+    # R71 (KOORDINATION, owner exception for DEV-Logs): the remote GUI (PoPT.py --remote) runs next to a local PoPT
+    # in the same folder - its own main log, so two processes never rotate one file
+    prefix = 'popt-remote' if st.setup_app == 'remote' else 'popt'
+    st.f_name = f"{CFG_logging_path}{prefix}{datetime.now().strftime('%y%m%d-%H%M')}.log"
 
     for name in ('matplotlib', 'chardet', 'aprslib', 'playsound', 'playsound3', 'gtts', 'urllib3', 'PIL'):
         logging.getLogger(name).setLevel(logging.WARNING)
@@ -446,7 +450,10 @@ def setup_logging(app: str = 'popt') -> bool:
     write_log_banner()
     _log_system_info()
     _install_exception_hooks()
-    _setup_side_logs(datetime.now().strftime('%y%m%d'))
+    if st.setup_app != 'remote':
+        _setup_side_logs(datetime.now().strftime('%y%m%d'))
+    # else R71 (Testwache 89243af8e): PoPT.py --remote writes into the local data/logs only its popt-remote main
+    # log - the log book, BBS, PRP-Admin, CLI ... logs belong to the station (its own core), not this window
     return True
 
 

@@ -33,6 +33,7 @@ from cfg.string_tab_stat import STR_TABLE_STAT
 from cfg.string_tab_bbs import STR_TABLE_BBS
 from cfg.string_tab_msgcenter import STR_TABLE_MC
 from cfg.string_tab_secret import STR_TABLE_SECRET
+from cfg.string_tab_remote import STR_TABLE_REMOTE
 from cfg.string_tab_direwolf import STR_TABLE_DIREWOLF
 from cfg.string_tab_ft import STR_TABLE_FT
 from cfg.string_tab_printer import STR_TABLE_PRINTER
@@ -885,6 +886,18 @@ STR_TABLE = {
         'Annullato',
         'Прервано',
         'Скасовано'),
+
+    'pacman_relayout': (          # PRIO 101 a, review F8: the Pacman tab's 'Refresh' (a new layout)
+        'Neu anordnen',
+        'Rearrange',
+        'Herschikken',
+        'Réorganiser',
+        'Přeuspořádat',
+        'Rozmieść ponownie',
+        'Reorganizar',
+        'Riordina',
+        'Переставить',
+        'Переставити'),
 
     'delete': (
         'Löschen',
@@ -6912,6 +6925,8 @@ STR_TABLE.update(STR_TABLE_BBS)
 STR_TABLE.update(STR_TABLE_MC)
 # DEV-GUI (Fern-GUI S4 secret_read): masked secrets of the remote GUI, see cfg/string_tab_secret.py
 STR_TABLE.update(STR_TABLE_SECRET)
+# DEV-GUI (R71 remote GUI over the network): connect dialog and status line, see cfg/string_tab_remote.py
+STR_TABLE.update(STR_TABLE_REMOTE)
 # DEV-Direwolf (Direwolf-Port in the port settings): complete rows incl. ESP, see cfg/string_tab_direwolf.py
 STR_TABLE.update(STR_TABLE_DIREWOLF)
 # DEV-Wizard (guided setup): complete rows incl. ESP, see cfg/string_tab_wizard.py

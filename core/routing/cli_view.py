@@ -171,6 +171,69 @@ def parse_nodes_filter(args: str) -> dict | None:
     return flt if found else None
 
 
+GRID_WIDTH = 79        # TNN line length
+GRID_GAP = '  '        # between two columns
+
+
+def _node_parts(node, options: int, quality, best) -> tuple:
+    """ one NODES / DEST entry in parts (left, sep, call, quality, port): left the alias or the base call (right
+    aligned), call the call or the SSID range; quality/port only with 'N *', 'D *' and filters (None: without) """
+    call = putid(node.call)
+    if node.options:
+        call = call.lower()             # INP node with options
+    if options & OPT_SSID_RANGE:
+        base, ssid = split_call(node.call)
+        left, sep, right = (base.lower() if node.options else base)[:6], ' ', f'{ssid}-{node.ssid_high}'
+    elif node.alias:
+        left, sep, right = str(node.alias)[:6], ':', call
+    else:
+        left, sep, right = '', '', call
+    if quality is None:
+        return left, sep, right, None, None
+    if quality > 0:
+        q = f'{quality // 6000}min' if quality > 6000 else str(quality * 10)
+        return left, sep, right, q, str(max(0, best.port_id))
+    return left, sep, right, '-', '-'
+
+
+def _grid(rows) -> str:
+    """ PRIO 95 (bytes on the air): the entries in columns, each column as wide as its own entries need, aligned,
+    no blank at the end of a line (MH, LMH, AXIP, DX list since R66); as many columns as fit in GRID_WIDTH """
+    if not rows:
+        return ''
+    for n in range(min(len(rows), GRID_WIDTH // 2), 0, -1):
+        cols = [rows[c::n] for c in range(n)]
+        widths = [_col_widths(col) for col in cols]
+        if n == 1 or sum(w[-1] for w in widths) + len(GRID_GAP) * (n - 1) <= GRID_WIDTH:
+            break
+    out = []
+    for i in range(0, len(rows), n):
+        cells = [_cell(row, widths[c]) for c, row in enumerate(rows[i:i + n])]
+        out.append(GRID_GAP.join(f'{cell:<{widths[c][-1]}}' for c, cell in enumerate(cells)).rstrip(' '))
+    return '\r'.join(out)
+
+
+def _col_widths(col) -> tuple:
+    """ (left, right, quality, port, cell) widths of one column """
+    wl = max(len(r[0]) for r in col)
+    wr = max(len(r[2]) for r in col)
+    has_sep = any(r[1] for r in col)
+    with_q = col[0][3] is not None
+    wq = max(len(r[3]) for r in col) if with_q else 0
+    wp = max(len(r[4]) for r in col) if with_q else 0
+    cell = (wl + 1 if has_sep else 0) + wr + (wq + wp + 2 if with_q else 0)
+    return wl, wr, wq, wp, has_sep, cell
+
+
+def _cell(row, widths) -> str:
+    left, sep, right, q, port = row
+    wl, wr, wq, wp, has_sep, _cell_w = widths
+    cell = (f'{left:>{wl}}' + (sep or ' ') if has_sep else '') + f'{right:<{wr}}'
+    if q is not None:
+        cell += f' {q:>{wq}}/{port:>{wp}}'
+    return cell
+
+
 def show_nodes(engine, args: str, dest: bool = False) -> tuple[str, str]:
     """show_nodes(). Returns (text, node call for a route test or '')."""
     options = DEST_OPTIONS if dest else NODES_OPTIONS
@@ -184,14 +247,13 @@ def show_nodes(engine, args: str, dest: bool = False) -> tuple[str, str]:
         show_all = args == '*' or flt is not None
         plus_quality = flt is not None or args == '*'
         lines = f'{node_id(engine)}> {header}{len(db.nodes)}/{db.max_nodes}):\r'
-        out = Line()
-        width = 0
+        rows = []
         for node in _sorted_nodes(db):
             if node.hidden and not show_all:
                 continue
             quality, best = db.find_best(node.call, options & OPTIONS_MASK)
             if best is None and not show_all:
-                continue        # 'N *', 'D *' and filters: a node without such a way shows '-/ -' (TNN 'D *')
+                continue        # 'N *', 'D *' and filters: a node without such a way shows '-/-' (TNN 'D *')
             if flt is not None:
                 if flt['nbr'] and (best is None or best.call != flt['nbr']):
                     continue
@@ -209,23 +271,8 @@ def show_nodes(engine, args: str, dest: bool = False) -> tuple[str, str]:
                         continue
             elif quality == 0:
                 continue
-            out.set_mark()
-            out.put(_putnod(node, options))
-            out.spa(12 if options & OPT_SSID_RANGE else (16 if options & OPT_ALIAS else 9))
-            if plus_quality:
-                if quality > 0:
-                    out.put(f' {quality // 6000:2d}min' if quality > 6000 else f' {quality * 10:5d}')
-                    out.put(f'/{max(0, best.port_id):2d} ')
-                else:
-                    out.put('     -/ - ')
-            length = len(out.buf) - out.mark
-            width += length
-            if width + length < 79:
-                out.put(' ' * ((79 % length) // (79 // length)))
-            else:
-                out.put('\r')
-                width = 0
-        text = lines + out.text() + '\r'
+            rows.append(_node_parts(node, options, quality if plus_quality else None, best))
+        text = lines + _grid(rows) + '\r'
     if not dest and (not args or args == '*'):
         text += _local_line(engine, show_all=args == '*')
     return text, ''

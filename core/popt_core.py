@@ -14,7 +14,8 @@ from cfg.popt_config import POPT_CFG
 from cfg.logger_config import logger, prune_logs_at_start, setup_logging
 from cfg.log_helpers import log_throttled
 from core.connection_manager import ConnectionManager
-from core.ext_process.core_setup import create_ext_process, shutdown_ext_process, start_port_relink
+from core.ext_process.core_setup import (create_ext_process, dw_gpio_pins, shutdown_ext_process,
+                                         start_port_relink, start_rx_quality, stop_rx_quality)
 from core.core_api import CoreAPI
 from core.core_buffers import BoundedBuffer
 from core.core_tasker import PoPTCoreTasker
@@ -36,6 +37,7 @@ from core.ui_port.streams import ui_round as ui_streams_round
 from core.thread_manager import ThreadManager
 from poptGPIO import poptGPIO_main as _gpio_module
 from poptGPIO.poptGPIO_main import poptGPIO_main
+from poptGPIO.edge_service import automation_owners, start_edge_inputs, stop_edge_inputs
 # no GPIO pins configured (DEV-Plan-Automation, subclass of IOError); () while that module has none
 GpioNotConfigured = getattr(_gpio_module, 'GpioNotConfigured', ())
 from schedule.popt_sched_tasker import PoPTSchedule_Tasker
@@ -276,6 +278,11 @@ class PoPTCore(object):
         self._security = create_security(POPT_CFG, CFG_data_path + 'security', user_db=USER_DB)
         install_security(self._security)
         self._security.own_calls.register_sessions(own_call_sessions(self))     # PRIO 61 A4 (DEV-Security)
+        try:            # PRIO 104 K7 (DEV-PRP): RUN_COMMAND WARN in the setup check; never stops the start
+            from prp.prp_admin.run_cmd_check import register as register_run_cmd_check
+            register_run_cmd_check(self._security)
+        except Exception as ex:
+            logger.warning(f"PRP: RUN_COMMAND setup check not registered ({type(ex).__name__})")
         self._security.start()
         load_remote_lock()      # global switch 'lock remote control' (KOORDINATION>SECURITY-43 5): before the ports
         #######################################################
@@ -292,6 +299,9 @@ class PoPTCore(object):
         # Managed programs (Direwolf ...) - before the ports: a KISSTCP port waits for its instance
         logger.info("PH: External programs Init")
         self._ext_process = create_ext_process(POPT_CFG.get_ext_process_cfg())
+        # Receive quality per station from their level lines (DW_EMPFANGSGUETE, P99): None without instances;
+        # part records go to the peer_params writer at most every 10 min, so it may start later
+        start_rx_quality(self._ext_process)
         #######################################################
         # APRS AIS Thread - before the ports (start order P2): the receiver exists before the first
         # frame comes in. Building it needs no port; the APRS-IS login runs in the thread (DEV-APRS).
@@ -335,6 +345,10 @@ class PoPTCore(object):
             logger.debug(f"PH: PoPT-GPIO Init: {e}")
         except IOError as e:                # pins set up, device missing/failing
             logger.warning(f"PH: PoPT-GPIO Init: {e}")
+        # P99 B: GPIO DCD inputs of the ports with parm_dcd_source 'gpio' (read only; None: no port wants one)
+        # the automation keeps its pins: gpio_cfg and the pins its rules name (a DCD port on one falls back)
+        start_edge_inputs(POPT_CFG.get_port_CFGs(), dw_gpio_pins(POPT_CFG.get_ext_process_cfg()),
+                          automation_owners(POPT_CFG.get_gpio_cfg(), POPT_CFG.get_automation_rules_cfg()))
 
         #######################################################
         # Sensors (DEV-Automation S3): own thread 'popt_sensors', incl. 1-Wire
@@ -520,8 +534,10 @@ class PoPTCore(object):
         # Notifications first: the stop message goes out, closing ports are no 'port down'
         notify_hub = getattr(self, '_notify', None)
         if notify_hub is not None:
-            step('notify uninstall', uninstall_notify)
+            # the stop message first, then uninstall: uninstall drops the BBS provider of pr_mail, the stop message
+            # found 'BBS not running' and was lost (live log, KOORDINATION R71)
             step('notify', notify_hub.stop, timeout=3.0)
+            step('notify uninstall', uninstall_notify)
         # Services end their own work first (BBS forward, connections PRIO 34, ...) while everything still runs
         if self._shutdown is not None:
             step('services', self._shutdown.run, port_id=None)
@@ -568,6 +584,7 @@ class PoPTCore(object):
         if sensors is not None:
             step('sensors', sensors.stop)
         # GPIO
+        step('GPIO edge inputs', stop_edge_inputs)
         if hasattr(self._gpio, 'close_gpio_pins'):
             logger.info("PH: Closing GPIO")
             self._close_msg("Closing GPIO")
@@ -582,6 +599,8 @@ class PoPTCore(object):
         # R49 (Testwache R48, AX25>USERDB-3): the peer_params writer after the ports, so the records of the links
         # that ended at the exit (DisconnectAll in 'services', closing ports) are written; then the store closes,
         # before 'save' and 'database'
+        # P99: the last part records of the receive quality before the peer_params writer ends
+        step('receive quality', stop_rx_quality)
         if self._peer_params_writer is not None:
             step('peer_params writer', stop_peer_params_writer, timeout=EXIT_FLUSH_S + 1.0, flush_s=EXIT_FLUSH_S)
         step('peer_params store', close_peer_params, self._peer_params)

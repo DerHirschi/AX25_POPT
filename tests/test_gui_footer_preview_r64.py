@@ -171,6 +171,9 @@ class TestComposeWindow(unittest.TestCase):
         patch = mock.patch('gui.guiMain.ui_access.core_query_then', core_query_then)
         patch.start()
         self.addCleanup(patch.stop)
+        unfold = mock.patch.object(BBS_newMSG, '_sig_open_cfg', return_value=True)   # R71: the preview unfolded
+        unfold.start()
+        self.addCleanup(unfold.stop)
         win = BBS_newMSG(self.parent, reply)
         self.addCleanup(lambda: win.winfo_exists() and win.destroy())
         win.update()

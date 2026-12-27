@@ -634,6 +634,32 @@ class TestView(_Files):
         self.view._refresh()
         self.assertNotEqual(self.view._detail.winfo_children(), first)
 
+    def test_focus_field_p99(self):
+        """ P99 (DEV-GUI-2): the hint button brings the FEC field forward; it sets and switches nothing """
+        import core.ext_process.direwolf_gen as dwg
+        from tkinter import ttk
+        from gui.settings.port_settings.direwolf_views import DirewolfView
+        self.assertFalse(self.view.focus_field('fx25tx'))           # own conf: the field is not shown
+        self.assertFalse(self.view.focus_field('nope'))
+        nb = ttk.Notebook(self.frame)
+        nb.grid(row=1, column=0)
+        first, gen = ttk.Frame(nb), ttk.Frame(nb)
+        nb.add(first, text='a')
+        nb.add(gen, text='b')
+        left, right = ttk.Frame(first), ttk.Frame(self.frame)
+        left.grid(row=0, column=0)
+        form = dm.dw_form(self.inst(conf=''))
+        form['conf_mode'] = dwg.CONF_MODE_POPT
+        view = DirewolfView(self.fake_tab, left, right, 0, form, gen_page=gen, show_page=lambda on: None)
+        self.addCleanup(view.stop)
+        before = (view._vars['g_fx25tx'].get(), view._vars['conf_mode'].get())
+        self.assertEqual(nb.select(), str(first))
+        self.assertTrue(view.focus_field('il2ptx'))
+        self.assertEqual(nb.select(), str(gen))
+        self.assertTrue(view.focus_field('fx25tx'))
+        self.assertEqual((view._vars['g_fx25tx'].get(), view._vars['conf_mode'].get()), before)
+        self.assertEqual(self.reinit, [])
+
     def test_stop_ends_loop(self):
         self.assertIsNotNone(self.view._after)
         self.view.stop()

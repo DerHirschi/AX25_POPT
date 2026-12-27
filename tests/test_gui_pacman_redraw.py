@@ -9,7 +9,9 @@ from tkinter import ttk
 from types import SimpleNamespace
 from unittest import mock
 
-STORED = {1: ({'HOME': ['MD2AAA', 'MD3BBB'], 'MD2AAA': ['MD4CCC']}, 'HOME', 7)}
+EDGES = {'edges': [['MD1OWN', 'MD2AAA', 2, 'digi', 1.0, 5.0, 1, True],
+                   ['MD1OWN', 'MD3BBB', 2, 'digi', 1.0, 6.0, 1, True],
+                   ['MD2AAA', 'MD4CCC', 2, 'dest', 1.0, 7.0, 1, True]]}
 
 
 class TestRedraw(unittest.TestCase):
@@ -22,15 +24,26 @@ class TestRedraw(unittest.TestCase):
         self.addCleanup(self.root.destroy)
         from gui.plots import guiLiveConnPath as lcp
         self.lcp = lcp
+        self.row = None
         nb = ttk.Notebook(self.root)
         nb.pack()
-        with mock.patch.object(lcp, 'mirror_of', return_value=SimpleNamespace(get_pacman_data=lambda: STORED)):
-            self.tab = lcp.LiveConnPath(SimpleNamespace(channel_index=1), nb)
-        nb.add(self.tab, text='x')
-        for p in (mock.patch.object(lcp, 'core_call_then', return_value=1),
-                  mock.patch.object(self.tab, '_visible', return_value=True)):
+        # PRIO 101 a: the edges from the core (here the snapshot read, no query_async), the path of the channel
+        own = SimpleNamespace(get_stat_CFG_keys=lambda: ['MD1OWN'])
+        for p in (mock.patch.object(lcp, 'mirror_of', return_value=own),
+                  mock.patch.object(lcp, 'core_query_async', return_value=0),
+                  mock.patch.object(lcp, 'snapshot_version', return_value=1),
+                  mock.patch.object(lcp, 'snapshot', return_value=EDGES),
+                  mock.patch.object(lcp, 'channel_snap', side_effect=lambda _o, _c: self.row)):
             p.start()
             self.addCleanup(p.stop)
+        self.tab = lcp.LiveConnPath(SimpleNamespace(channel_index=1), nb)
+        nb.add(self.tab, text='x')
+        p = mock.patch.object(self.tab, '_visible', return_value=True)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def on_path(self, *calls):
+        self.row = {'my_call': 'MD1OWN', 'port_id': 2, 'path': [{'call': c} for c in calls]}
 
     def layouts(self):
         real = self.lcp.nx.spring_layout
@@ -60,7 +73,7 @@ class TestRedraw(unittest.TestCase):
         calls = self.layouts()
         self.tab.update_plot_f_ch(1)
         self.tab._redraw()
-        self.tab.add_LivePath_plot_task(('MD2AAA', 1, 2, []))           # known edge HOME - MD2AAA ...
+        self.tab.add_LivePath_plot_task(('MD2AAA', 1, 2, []))           # nothing new learnt ...
         self.tab._redraw()
         n = len(calls)
         self.tab.update_plot_f_ch(1)                                    # ... nothing new: channel switch back
@@ -73,9 +86,11 @@ class TestRedraw(unittest.TestCase):
         calls = self.layouts()
         self.tab.update_plot_f_ch(1)
         self.tab._redraw()
+        self.on_path('MD2AAA')
         self.tab.add_LivePath_plot_task(('MD2AAA', 1, 2, []))
         self.tab._redraw()
-        self.tab.resetHome_LivePath_plot_task(1)                        # red marker back to HOME
+        self.row = None
+        self.tab.resetHome_LivePath_plot_task(1)                        # the connection ended: no red path
         self.tab._redraw()
         self.assertEqual(len(calls), 3)
 

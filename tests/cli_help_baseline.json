@@ -3173,6 +3173,8 @@
    "SIX": "\r # Invalid command. Try HELP.\r",
    "ST": "STAT",
    "STA": "STAT",
+   "STAB": "\r # Invalid command. Try HELP.\r",
+   "STABX": "\r # Invalid command. Try HELP.\r",
    "STAT": "STAT",
    "STATX": "\r # Invalid command. Try HELP.\r",
    "SY": "SYS",
@@ -3631,6 +3633,8 @@
    "SIX": "\r # Invalid command. Try HELP.\r",
    "ST": "STAT",
    "STA": "STAT",
+   "STAB": "\r # Invalid command. Try HELP.\r",
+   "STABX": "\r # Invalid command. Try HELP.\r",
    "STAT": "STAT",
    "STATX": "\r # Invalid command. Try HELP.\r",
    "SY": "SYS",
@@ -4187,6 +4191,12 @@
     5,
     false,
     "Routing status / circuits / log (PoPT)"
+   ],
+   [
+    "STAB",
+    4,
+    false,
+    "Network stability report (read only)"
    ],
    [
     "IPROUTE",

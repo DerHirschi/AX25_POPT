@@ -1,0 +1,372 @@
+"""
+Texts of the remote GUI over the network (R71): connect dialog, certificate question, login errors, reasons of a
+lost login and the status line entry (gui/remote_connect). Each key: (DE, EN, NL, FR, CZ, PL, PT, IT, RU, UA, ESP),
+the order of the language index. Merged into STR_TABLE by cfg/string_tab.py.
+"""
+
+_REMOTE = {
+    # ---- dialog
+    'rcon_title': ('Mit Station verbinden', 'Connect to station', 'Verbinden met station', 'Connexion à la station',
+                   'Připojit ke stanici', 'Połącz ze stacją', 'Ligar à estação', 'Connetti alla stazione',
+                   'Подключиться к станции', 'Підключитися до станції', 'Conectar a la estación'),
+    'rcon_title_again': ('Erneut verbinden', 'Connect again', 'Opnieuw verbinden', 'Se reconnecter',
+                         'Znovu připojit', 'Połącz ponownie', 'Ligar de novo', 'Riconnetti',
+                         'Подключиться снова', 'Підключитися знову', 'Volver a conectar'),
+    'rcon_host': ('Rechner:', 'Host:', 'Host:', 'Hôte :', 'Počítač:', 'Host:', 'Anfitrião:', 'Host:', 'Хост:',
+                  'Хост:', 'Equipo:'),
+    'rcon_port': ('Port:', 'Port:', 'Poort:', 'Port :', 'Port:', 'Port:', 'Porta:', 'Porta:', 'Порт:', 'Порт:',
+                  'Puerto:'),
+    'rcon_tls': ('TLS (verschlüsselt)', 'TLS (encrypted)', 'TLS (versleuteld)', 'TLS (chiffré)', 'TLS (šifrováno)',
+                 'TLS (szyfrowane)', 'TLS (cifrado)', 'TLS (cifrato)', 'TLS (шифрование)', 'TLS (шифрування)',
+                 'TLS (cifrado)'),
+    'rcon_call': ('Rufzeichen:', 'Call:', 'Roepnaam:', 'Indicatif :', 'Značka:', 'Znak:', 'Indicativo:',
+                  'Nominativo:', 'Позывной:', 'Позивний:', 'Indicativo:'),
+    'rcon_password': ('GUI-Passwort:', 'GUI password:', 'GUI-wachtwoord:', 'Mot de passe GUI :', 'Heslo GUI:',
+                      'Hasło GUI:', 'Palavra-passe GUI:', 'Password GUI:', 'Пароль GUI:', 'Пароль GUI:',
+                      'Contraseña GUI:'),
+    'rcon_connect': ('Verbinden', 'Connect', 'Verbinden', 'Connecter', 'Připojit', 'Połącz', 'Ligar', 'Connetti',
+                     'Подключить', 'Підключити', 'Conectar'),
+    'rcon_cancel': ('Abbrechen', 'Cancel', 'Annuleren', 'Annuler', 'Zrušit', 'Anuluj', 'Cancelar', 'Annulla',
+                    'Отмена', 'Скасувати', 'Cancelar'),
+    'rcon_connecting': ('Verbinde …', 'Connecting …', 'Verbinden …', 'Connexion …', 'Připojuji …', 'Łączenie …',
+                        'A ligar …', 'Connessione …', 'Подключение …', 'Підключення …', 'Conectando …'),
+    'rcon_again_hint': ('Die Verbindung ist getrennt: {} Bitte das GUI-Passwort erneut eingeben.',
+                        'The connection is lost: {} Please enter the GUI password again.',
+                        'De verbinding is verbroken: {} Voer het GUI-wachtwoord opnieuw in.',
+                        'La connexion est perdue : {} Veuillez saisir à nouveau le mot de passe GUI.',
+                        'Spojení je přerušeno: {} Zadejte prosím znovu heslo GUI.',
+                        'Połączenie zostało przerwane: {} Podaj ponownie hasło GUI.',
+                        'A ligação caiu: {} Introduza de novo a palavra-passe GUI.',
+                        'La connessione è interrotta: {} Reinserisci la password GUI.',
+                        'Соединение потеряно: {} Введите пароль GUI ещё раз.',
+                        'Зʼєднання втрачено: {} Введіть пароль GUI ще раз.',
+                        'La conexión se ha perdido: {} Introduzca de nuevo la contraseña GUI.'),
+    'rcon_warn_version': ('Andere PoPT-Version an der Station: {}', 'Other PoPT version at the station: {}',
+                          'Andere PoPT-versie op het station: {}', 'Autre version de PoPT à la station : {}',
+                          'Jiná verze PoPT na stanici: {}', 'Inna wersja PoPT na stacji: {}',
+                          'Outra versão do PoPT na estação: {}', 'Altra versione di PoPT sulla stazione: {}',
+                          'Другая версия PoPT на станции: {}', 'Інша версія PoPT на станції: {}',
+                          'Otra versión de PoPT en la estación: {}'),
+    'rcon_menu': ('Mit entferntem PoPT verbinden …', 'Connect to a remote PoPT …',
+                  'Verbinden met een PoPT op afstand …',
+                  'Se connecter à un PoPT distant …', 'Připojit ke vzdálenému PoPT …', 'Połącz ze zdalnym PoPT …',
+                  'Ligar a um PoPT remoto …', 'Connetti a un PoPT remoto …', 'Подключиться к удалённому PoPT …',
+                  'Підключитися до віддаленого PoPT …', 'Conectar a un PoPT remoto …'),
+    'rcon_launch_failed': ('Das Fenster für das entfernte PoPT ließ sich nicht starten. Dieses PoPT läuft weiter.',
+                           'The window for the remote PoPT could not be started. This PoPT runs on.',
+                           'Het venster voor de PoPT op afstand kon niet starten. Deze PoPT draait door.',
+                           'La fenêtre du PoPT distant n\'a pas pu démarrer. Ce PoPT continue de fonctionner.',
+                           'Okno pro vzdálené PoPT se nepodařilo spustit. Toto PoPT běží dál.',
+                           'Nie udało się uruchomić okna zdalnego PoPT. Ten PoPT działa dalej.',
+                           'Não foi possível abrir a janela do PoPT remoto. Este PoPT continua a funcionar.',
+                           'Non è stato possibile avviare la finestra del PoPT remoto. Questo PoPT continua.',
+                           'Не удалось запустить окно удалённого PoPT. Этот PoPT продолжает работать.',
+                           'Не вдалося запустити вікно віддаленого PoPT. Цей PoPT працює далі.',
+                           'No se pudo iniciar la ventana del PoPT remoto. Este PoPT sigue funcionando.'),
+    'rcon_no_client': ('Diese PoPT-Version hat noch keinen Netz-Client für die Fern-GUI. Nichts gestartet.',
+                       'This PoPT version has no network client for the remote GUI yet. Nothing started.',
+                       'Deze PoPT-versie heeft nog geen netwerkclient voor de GUI op afstand. Niets gestart.',
+                       'Cette version de PoPT n\'a pas encore de client réseau pour la GUI distante. Rien n\'est '
+                       'lancé.',
+                       'Tato verze PoPT ještě nemá síťového klienta pro vzdálené GUI. Nic nespuštěno.',
+                       'Ta wersja PoPT nie ma jeszcze klienta sieciowego dla zdalnego GUI. Nic nie uruchomiono.',
+                       'Esta versão do PoPT ainda não tem cliente de rede para a GUI remota. Nada foi iniciado.',
+                       'Questa versione di PoPT non ha ancora un client di rete per la GUI remota. Nulla avviato.',
+                       'В этой версии PoPT ещё нет сетевого клиента для удалённого GUI. Ничего не запущено.',
+                       'У цій версії PoPT ще немає мережевого клієнта для віддаленого GUI. Нічого не запущено.',
+                       'Esta versión de PoPT aún no tiene cliente de red para la GUI remota. No se inició nada.'),
+    # ---- certificate (fern_gui 11: pinned per core address after the user confirmed it)
+    'rcon_cert_title': ('Zertifikat der Station', 'Certificate of the station', 'Certificaat van het station',
+                        'Certificat de la station', 'Certifikát stanice', 'Certyfikat stacji',
+                        'Certificado da estação', 'Certificato della stazione', 'Сертификат станции',
+                        'Сертифікат станції', 'Certificado de la estación'),
+    'rcon_cert_new': ('Die Station {} zeigt ein Zertifikat, das dieser Rechner noch nicht kennt.\n'
+                      'Fingerabdruck (SHA-256):\n{}\n'
+                      'Übernehmen Sie es nur, wenn er mit dem am Rechner der Station übereinstimmt.',
+                      'The station {} shows a certificate this computer does not know yet.\n'
+                      'Fingerprint (SHA-256):\n{}\n'
+                      'Take it only if it matches the one on the station\'s computer.',
+                      'Het station {} toont een certificaat dat deze computer nog niet kent.\n'
+                      'Vingerafdruk (SHA-256):\n{}\n'
+                      'Neem het alleen over als het overeenkomt met dat op de computer van het station.',
+                      'La station {} présente un certificat que cet ordinateur ne connaît pas encore.\n'
+                      'Empreinte (SHA-256) :\n{}\n'
+                      'Ne l\'acceptez que si elle correspond à celle de l\'ordinateur de la station.',
+                      'Stanice {} ukazuje certifikát, který tento počítač ještě nezná.\n'
+                      'Otisk (SHA-256):\n{}\n'
+                      'Převezměte jej, jen pokud odpovídá otisku na počítači stanice.',
+                      'Stacja {} pokazuje certyfikat, którego ten komputer jeszcze nie zna.\n'
+                      'Odcisk (SHA-256):\n{}\n'
+                      'Przyjmij go tylko, jeśli zgadza się z tym na komputerze stacji.',
+                      'A estação {} mostra um certificado que este computador ainda não conhece.\n'
+                      'Impressão digital (SHA-256):\n{}\n'
+                      'Aceite-o só se coincidir com a do computador da estação.',
+                      'La stazione {} mostra un certificato che questo computer non conosce ancora.\n'
+                      'Impronta (SHA-256):\n{}\n'
+                      'Accettalo solo se coincide con quella sul computer della stazione.',
+                      'Станция {} показывает сертификат, который этот компьютер ещё не знает.\n'
+                      'Отпечаток (SHA-256):\n{}\n'
+                      'Принимайте его, только если он совпадает с отпечатком на компьютере станции.',
+                      'Станція {} показує сертифікат, якого цей компʼютер ще не знає.\n'
+                      'Відбиток (SHA-256):\n{}\n'
+                      'Приймайте його, лише якщо він збігається з відбитком на компʼютері станції.',
+                      'La estación {} muestra un certificado que este equipo aún no conoce.\n'
+                      'Huella (SHA-256):\n{}\n'
+                      'Acéptelo solo si coincide con la del equipo de la estación.'),
+    'rcon_cert_changed': ('ACHTUNG: Das Zertifikat der Station {} hat sich geändert.\n'
+                          'Bisher:\n{}\nJetzt:\n{}\n'
+                          'Übernehmen Sie es nur, wenn der Sysop das Zertifikat erneuert hat. Sonst könnte jemand '
+                          'die Verbindung abhören.',
+                          'WARNING: the certificate of the station {} has changed.\n'
+                          'Before:\n{}\nNow:\n{}\n'
+                          'Take it only if the sysop renewed the certificate. Otherwise someone could be listening '
+                          'in.',
+                          'LET OP: het certificaat van het station {} is veranderd.\n'
+                          'Eerder:\n{}\nNu:\n{}\n'
+                          'Neem het alleen over als de sysop het certificaat vernieuwd heeft. Anders kan iemand '
+                          'meeluisteren.',
+                          'ATTENTION : le certificat de la station {} a changé.\n'
+                          'Avant :\n{}\nMaintenant :\n{}\n'
+                          'Ne l\'acceptez que si le sysop a renouvelé le certificat. Sinon quelqu\'un pourrait '
+                          'écouter.',
+                          'POZOR: certifikát stanice {} se změnil.\n'
+                          'Dříve:\n{}\nNyní:\n{}\n'
+                          'Převezměte jej, jen pokud sysop certifikát obnovil. Jinak by někdo mohl odposlouchávat.',
+                          'UWAGA: certyfikat stacji {} się zmienił.\n'
+                          'Wcześniej:\n{}\nTeraz:\n{}\n'
+                          'Przyjmij go tylko, jeśli sysop odnowił certyfikat. W przeciwnym razie ktoś może '
+                          'podsłuchiwać.',
+                          'ATENÇÃO: o certificado da estação {} mudou.\n'
+                          'Antes:\n{}\nAgora:\n{}\n'
+                          'Aceite-o só se o sysop renovou o certificado. Caso contrário alguém pode estar a ouvir.',
+                          'ATTENZIONE: il certificato della stazione {} è cambiato.\n'
+                          'Prima:\n{}\nOra:\n{}\n'
+                          'Accettalo solo se il sysop ha rinnovato il certificato. Altrimenti qualcuno potrebbe '
+                          'ascoltare.',
+                          'ВНИМАНИЕ: сертификат станции {} изменился.\n'
+                          'Раньше:\n{}\nСейчас:\n{}\n'
+                          'Принимайте его, только если сисоп обновил сертификат. Иначе кто-то может подслушивать.',
+                          'УВАГА: сертифікат станції {} змінився.\n'
+                          'Раніше:\n{}\nЗараз:\n{}\n'
+                          'Приймайте його, лише якщо сисоп оновив сертифікат. Інакше хтось може підслуховувати.',
+                          'ATENCIÓN: el certificado de la estación {} ha cambiado.\n'
+                          'Antes:\n{}\nAhora:\n{}\n'
+                          'Acéptelo solo si el sysop renovó el certificado. Si no, alguien podría estar '
+                          'escuchando.'),
+    'rcon_cert_taken': ('Fingerabdruck übernommen. Bitte das Passwort erneut eingeben und verbinden.',
+                        'Fingerprint taken. Please enter the password again and connect.',
+                        'Vingerafdruk overgenomen. Voer het wachtwoord opnieuw in en verbind.',
+                        'Empreinte acceptée. Saisissez à nouveau le mot de passe et connectez-vous.',
+                        'Otisk převzat. Zadejte znovu heslo a připojte se.',
+                        'Odcisk przyjęty. Podaj ponownie hasło i połącz.',
+                        'Impressão digital aceite. Introduza de novo a palavra-passe e ligue.',
+                        'Impronta accettata. Reinserisci la password e connetti.',
+                        'Отпечаток принят. Введите пароль ещё раз и подключитесь.',
+                        'Відбиток прийнято. Введіть пароль ще раз і підключіться.',
+                        'Huella aceptada. Introduzca de nuevo la contraseña y conecte.'),
+    # ---- errors of the profile and of the login
+    'rcon_err_host': ('Rechnername oder Adresse fehlt oder ist ungültig.', 'Host name or address missing or invalid.',
+                      'Hostnaam of adres ontbreekt of is ongeldig.', 'Nom d\'hôte ou adresse absent ou invalide.',
+                      'Název počítače nebo adresa chybí nebo je neplatná.',
+                      'Brak nazwy hosta lub adresu albo są nieprawidłowe.',
+                      'Nome do anfitrião ou endereço em falta ou inválido.',
+                      'Nome host o indirizzo mancante o non valido.', 'Имя хоста или адрес отсутствует или неверен.',
+                      'Імʼя хоста або адреса відсутні чи неправильні.',
+                      'Falta el nombre del equipo o la dirección, o no es válido.'),
+    'rcon_err_port': ('Port 1 bis 65535.', 'Port 1 to 65535.', 'Poort 1 tot 65535.', 'Port de 1 à 65535.',
+                      'Port 1 až 65535.', 'Port od 1 do 65535.', 'Porta de 1 a 65535.', 'Porta da 1 a 65535.',
+                      'Порт от 1 до 65535.', 'Порт від 1 до 65535.', 'Puerto de 1 a 65535.'),
+    'rcon_err_call': ('Rufzeichen fehlt oder ist ungültig.', 'Call missing or invalid.',
+                      'Roepnaam ontbreekt of is ongeldig.', 'Indicatif absent ou invalide.',
+                      'Značka chybí nebo je neplatná.', 'Brak znaku lub jest nieprawidłowy.',
+                      'Indicativo em falta ou inválido.', 'Nominativo mancante o non valido.',
+                      'Позывной отсутствует или неверен.', 'Позивний відсутній або неправильний.',
+                      'Falta el indicativo o no es válido.'),
+    'rcon_err_tls': ('Eine andere Adresse als dieser Rechner nur mit TLS.',
+                     'Another address than this computer only with TLS.',
+                     'Een ander adres dan deze computer alleen met TLS.',
+                     'Une autre adresse que cet ordinateur seulement avec TLS.',
+                     'Jiná adresa než tento počítač jen s TLS.', 'Inny adres niż ten komputer tylko z TLS.',
+                     'Outro endereço que não este computador só com TLS.',
+                     'Un indirizzo diverso da questo computer solo con TLS.',
+                     'Другой адрес, кроме этого компьютера, только с TLS.',
+                     'Інша адреса, крім цього компʼютера, лише з TLS.',
+                     'Otra dirección distinta de este equipo solo con TLS.'),
+    'rcon_err_auth': ('Anmeldung abgelehnt.', 'Login refused.', 'Aanmelding geweigerd.', 'Connexion refusée.',
+                      'Přihlášení odmítnuto.', 'Logowanie odrzucone.', 'Início de sessão recusado.',
+                      'Accesso rifiutato.', 'Вход отклонён.', 'Вхід відхилено.', 'Inicio de sesión rechazado.'),
+    'rcon_err_proto': ('Die Station spricht eine andere Protokollversion.',
+                       'The station speaks another protocol version.',
+                       'Het station spreekt een andere protocolversie.',
+                       'La station parle une autre version du protocole.',
+                       'Stanice používá jinou verzi protokolu.', 'Stacja używa innej wersji protokołu.',
+                       'A estação usa outra versão do protocolo.', 'La stazione usa un\'altra versione del protocollo.',
+                       'Станция использует другую версию протокола.', 'Станція використовує іншу версію протоколу.',
+                       'La estación usa otra versión del protocolo.'),
+    'rcon_err_unavailable': ('Die Station nimmt gerade keine Fern-GUI an. Später erneut versuchen.',
+                             'The station takes no remote GUI right now. Try again later.',
+                             'Het station neemt nu geen GUI op afstand aan. Probeer het later opnieuw.',
+                             'La station n\'accepte pas de GUI distante pour l\'instant. Réessayez plus tard.',
+                             'Stanice teď nepřijímá vzdálené GUI. Zkuste to později.',
+                             'Stacja nie przyjmuje teraz zdalnego GUI. Spróbuj później.',
+                             'A estação não aceita GUI remota agora. Tente mais tarde.',
+                             'La stazione ora non accetta GUI remote. Riprova più tardi.',
+                             'Станция сейчас не принимает удалённый GUI. Попробуйте позже.',
+                             'Станція зараз не приймає віддалений GUI. Спробуйте пізніше.',
+                             'La estación no acepta ahora GUI remota. Inténtelo más tarde.'),
+    'rcon_err_refused': ('Die Station lässt diesen Rechnernamen nicht zu (Einstellung am Rechner der Station).',
+                         'The station does not allow this host name (a setting on the station\'s computer).',
+                         'Het station staat deze hostnaam niet toe (instelling op de computer van het station).',
+                         'La station n\'autorise pas ce nom d\'hôte (réglage sur l\'ordinateur de la station).',
+                         'Stanice tento název počítače nepovoluje (nastavení na počítači stanice).',
+                         'Stacja nie dopuszcza tej nazwy hosta (ustawienie na komputerze stacji).',
+                         'A estação não permite este nome de anfitrião (definição no computador da estação).',
+                         'La stazione non ammette questo nome host (impostazione sul computer della stazione).',
+                         'Станция не допускает это имя хоста (настройка на компьютере станции).',
+                         'Станція не допускає це імʼя хоста (налаштування на компʼютері станції).',
+                         'La estación no admite este nombre de equipo (ajuste en el equipo de la estación).'),
+    'rcon_err_no_conn': ('Keine Verbindung zur Station.', 'No connection to the station.',
+                         'Geen verbinding met het station.', 'Pas de connexion à la station.',
+                         'Žádné spojení se stanicí.', 'Brak połączenia ze stacją.', 'Sem ligação à estação.',
+                         'Nessuna connessione alla stazione.', 'Нет соединения со станцией.',
+                         'Немає зʼєднання зі станцією.', 'Sin conexión con la estación.'),
+    'rcon_err_cert_unknown': ('Zertifikat noch nicht bestätigt.', 'Certificate not confirmed yet.',
+                              'Certificaat nog niet bevestigd.', 'Certificat pas encore confirmé.',
+                              'Certifikát ještě nepotvrzen.', 'Certyfikat jeszcze nie potwierdzony.',
+                              'Certificado ainda não confirmado.', 'Certificato non ancora confermato.',
+                              'Сертификат ещё не подтверждён.', 'Сертифікат ще не підтверджено.',
+                              'Certificado aún no confirmado.'),
+    'rcon_err_cert_changed': ('Zertifikat geändert – nicht verbunden.', 'Certificate changed - not connected.',
+                              'Certificaat veranderd – niet verbonden.', 'Certificat modifié – non connecté.',
+                              'Certifikát se změnil – nepřipojeno.', 'Certyfikat zmieniony – nie połączono.',
+                              'Certificado alterado – não ligado.', 'Certificato cambiato – non connesso.',
+                              'Сертификат изменён – не подключено.', 'Сертифікат змінено – не підключено.',
+                              'Certificado cambiado – no conectado.'),
+    'rcon_err_cert_again': ('Das Zertifikat der Station ist ein anderes als beim Verbinden – nicht angemeldet. '
+                            'Wenn der Sysop es erneuert hat: Fenster schließen und neu verbinden.',
+                            'The certificate of the station differs from the one at connecting - not logged in. '
+                            'If the sysop renewed it: close the window and connect anew.',
+                            'Het certificaat van het station is anders dan bij het verbinden – niet aangemeld. '
+                            'Als de sysop het vernieuwd heeft: venster sluiten en opnieuw verbinden.',
+                            'Le certificat de la station diffère de celui de la connexion – non connecté. '
+                            'Si le sysop l\'a renouvelé : fermez la fenêtre et reconnectez-vous.',
+                            'Certifikát stanice je jiný než při připojení – nepřihlášeno. '
+                            'Pokud jej sysop obnovil: zavřete okno a připojte se znovu.',
+                            'Certyfikat stacji jest inny niż przy łączeniu – nie zalogowano. '
+                            'Jeśli sysop go odnowił: zamknij okno i połącz ponownie.',
+                            'O certificado da estação é diferente do da ligação – sessão não iniciada. '
+                            'Se o sysop o renovou: feche a janela e ligue de novo.',
+                            'Il certificato della stazione è diverso da quello alla connessione – accesso non '
+                            'eseguito. Se il sysop lo ha rinnovato: chiudi la finestra e riconnetti.',
+                            'Сертификат станции отличается от того, что был при подключении – вход не выполнен. '
+                            'Если сисоп его обновил: закройте окно и подключитесь заново.',
+                            'Сертифікат станції інший, ніж під час підключення – вхід не виконано. '
+                            'Якщо сисоп його оновив: закрийте вікно й підключіться знову.',
+                            'El certificado de la estación es distinto del de la conexión – sin sesión. '
+                            'Si el sysop lo renovó: cierre la ventana y vuelva a conectar.'),
+    'rcon_err_other': ('Verbindung fehlgeschlagen.', 'Connection failed.', 'Verbinding mislukt.',
+                       'Échec de la connexion.', 'Připojení selhalo.', 'Połączenie nie powiodło się.',
+                       'A ligação falhou.', 'Connessione non riuscita.', 'Не удалось подключиться.',
+                       'Не вдалося підключитися.', 'La conexión ha fallado.'),
+    # ---- why a login ended (client_state, state lost)
+    'rcon_why_closed': ('Die Verbindung ist abgerissen.', 'The connection broke.', 'De verbinding is verbroken.',
+                        'La connexion a été coupée.', 'Spojení se přerušilo.', 'Połączenie zostało zerwane.',
+                        'A ligação caiu.', 'La connessione si è interrotta.', 'Соединение оборвалось.',
+                        'Зʼєднання обірвалося.', 'La conexión se cortó.'),
+    'rcon_why_password': ('Das GUI-Passwort wurde geändert.', 'The GUI password was changed.',
+                          'Het GUI-wachtwoord is gewijzigd.', 'Le mot de passe GUI a été modifié.',
+                          'Heslo GUI bylo změněno.', 'Hasło GUI zostało zmienione.',
+                          'A palavra-passe GUI foi alterada.', 'La password GUI è stata cambiata.',
+                          'Пароль GUI был изменён.', 'Пароль GUI було змінено.', 'La contraseña GUI se cambió.'),
+    'rcon_why_account': ('Das Konto wurde geändert.', 'The account was changed.', 'Het account is gewijzigd.',
+                         'Le compte a été modifié.', 'Účet byl změněn.', 'Konto zostało zmienione.',
+                         'A conta foi alterada.', 'L\'account è stato cambiato.', 'Учётная запись изменена.',
+                         'Обліковий запис змінено.', 'La cuenta se cambió.'),
+    'rcon_why_remote_off': ('An der Station wurde der Fernzugang gesperrt.', 'Remote access was locked at the station.',
+                            'Op het station is de toegang op afstand vergrendeld.',
+                            'L\'accès distant a été verrouillé à la station.',
+                            'Na stanici byl vzdálený přístup zamčen.', 'Na stacji zablokowano zdalny dostęp.',
+                            'O acesso remoto foi bloqueado na estação.', 'Sulla stazione l\'accesso remoto è bloccato.',
+                            'На станции заблокирован удалённый доступ.', 'На станції заблоковано віддалений доступ.',
+                            'En la estación se bloqueó el acceso remoto.'),
+    'rcon_why_idle': ('Zu lange keine Anfrage.', 'No request for too long.', 'Te lang geen verzoek.',
+                      'Aucune requête depuis trop longtemps.', 'Příliš dlouho žádný požadavek.',
+                      'Zbyt długo brak żądania.', 'Demasiado tempo sem pedido.', 'Nessuna richiesta da troppo tempo.',
+                      'Слишком долго нет запросов.', 'Занадто довго немає запитів.', 'Demasiado tiempo sin petición.'),
+    'rcon_why_max': ('Die längste Anmeldedauer ist erreicht.', 'The longest login time is reached.',
+                     'De langste aanmeldduur is bereikt.', 'La durée de connexion maximale est atteinte.',
+                     'Byla dosažena nejdelší doba přihlášení.', 'Osiągnięto najdłuższy czas logowania.',
+                     'Foi atingido o tempo máximo de sessão.', 'È stata raggiunta la durata massima di accesso.',
+                     'Достигнута максимальная длительность входа.', 'Досягнуто найдовшої тривалості входу.',
+                     'Se alcanzó el tiempo máximo de sesión.'),
+    'rcon_why_other': ('Die Anmeldung ist beendet.', 'The login has ended.', 'De aanmelding is beëindigd.',
+                       'La session est terminée.', 'Přihlášení skončilo.', 'Logowanie zakończone.',
+                       'A sessão terminou.', 'L\'accesso è terminato.', 'Вход завершён.', 'Вхід завершено.',
+                       'La sesión ha terminado.'),
+    # ---- status line entry and its tooltip
+    'rcon_st_connecting': ('verbinde', 'connecting', 'verbinden', 'connexion', 'připojuji', 'łączenie', 'a ligar',
+                           'connessione', 'подключение', 'підключення', 'conectando'),
+    'rcon_st_connected': ('verbunden', 'connected', 'verbonden', 'connecté', 'připojeno', 'połączono', 'ligado',
+                          'connesso', 'подключено', 'підключено', 'conectado'),
+    'rcon_st_events_lost': ('Ereignisse holen neu an', 'events reconnecting', 'gebeurtenissen opnieuw',
+                            'événements en reprise', 'události znovu', 'zdarzenia ponownie', 'eventos a religar',
+                            'eventi in ripresa', 'события переподключаются', 'події перепідключаються',
+                            'eventos reconectando'),
+    'rcon_st_lost': ('getrennt – nur lesbar', 'disconnected - read only', 'verbroken – alleen lezen',
+                     'déconnecté – lecture seule', 'odpojeno – jen čtení', 'rozłączono – tylko odczyt',
+                     'desligado – só leitura', 'disconnesso – sola lettura', 'отключено – только чтение',
+                     'відключено – лише читання', 'desconectado – solo lectura'),
+    'rcon_st_closed': ('abgemeldet', 'logged out', 'afgemeld', 'déconnecté', 'odhlášeno', 'wylogowano',
+                       'sessão terminada', 'disconnesso', 'вышли', 'вийшли', 'sesión cerrada'),
+    'rcon_role_admin': ('admin', 'admin', 'admin', 'admin', 'admin', 'admin', 'admin', 'admin', 'админ', 'адмін',
+                        'admin'),
+    'rcon_role_operator': ('Bediener', 'operator', 'operator', 'opérateur', 'operátor', 'operator', 'operador',
+                           'operatore', 'оператор', 'оператор', 'operador'),
+    'rcon_role_viewer': ('Zuschauer', 'viewer', 'kijker', 'spectateur', 'divák', 'widz', 'espectador', 'spettatore',
+                         'зритель', 'глядач', 'espectador'),
+    'rcon_sys_on': ('an', 'on', 'aan', 'activé', 'zapnuto', 'włączony', 'ligado', 'attivo', 'вкл.', 'увімк.',
+                    'activado'),
+    'rcon_sys_off': ('aus', 'off', 'uit', 'désactivé', 'vypnuto', 'wyłączony', 'desligado', 'spento', 'выкл.',
+                     'вимк.', 'desactivado'),
+    'rcon_tip': ('Fern-GUI: {} an {}\nRolle: {}\nSystemzugriff: {}\nZustand: {}\nKlick: Verbindungsdialog',
+                 'Remote GUI: {} at {}\nRole: {}\nSystem access: {}\nState: {}\nClick: connect dialog',
+                 'GUI op afstand: {} op {}\nRol: {}\nSysteemtoegang: {}\nToestand: {}\nKlik: verbindingsvenster',
+                 'GUI distante : {} sur {}\nRôle : {}\nAccès système : {}\nÉtat : {}\nClic : dialogue de connexion',
+                 'Vzdálené GUI: {} na {}\nRole: {}\nSystémový přístup: {}\nStav: {}\nKlik: dialog připojení',
+                 'Zdalne GUI: {} na {}\nRola: {}\nDostęp systemowy: {}\nStan: {}\nKlik: okno połączenia',
+                 'GUI remota: {} em {}\nPapel: {}\nAcesso ao sistema: {}\nEstado: {}\nClique: janela de ligação',
+                 'GUI remota: {} su {}\nRuolo: {}\nAccesso di sistema: {}\nStato: {}\nClic: finestra di connessione',
+                 'Удалённый GUI: {} на {}\nРоль: {}\nСистемный доступ: {}\nСостояние: {}\nЩелчок: окно подключения',
+                 'Віддалений GUI: {} на {}\nРоль: {}\nСистемний доступ: {}\nСтан: {}\nКлік: вікно підключення',
+                 'GUI remota: {} en {}\nRol: {}\nAcceso al sistema: {}\nEstado: {}\nClic: ventana de conexión'),
+    # ---- refusals of the core (core/ui_port/commands.refusal_key)
+    'rcon_chan_write_denied': (
+        'Nur ein admin darf diese Verbindung bedienen (Verbindung von admin, Forward oder Sysop).',
+        'Only an admin may use this connection (a connection of admin, forward or sysop).',
+        'Alleen een admin mag deze verbinding bedienen (verbinding van admin, forward of sysop).',
+        'Seul un admin peut utiliser cette connexion (connexion d’un admin, d’un forward ou du sysop).',
+        'Toto spojení smí obsluhovat jen admin (spojení admina, forwardu nebo sysopa).',
+        'Tylko admin może obsługiwać to połączenie (połączenie admina, forwardu lub sysopa).',
+        'Só um admin pode usar esta ligação (ligação de admin, forward ou sysop).',
+        'Solo un admin può usare questa connessione (connessione di admin, forward o sysop).',
+        'Это соединение может обслуживать только admin (соединение admin, форварда или сисопа).',
+        'Це з’єднання може обслуговувати лише admin (з’єднання admin, форварду або сисопа).',
+        'Solo un admin puede usar esta conexión (conexión de admin, forward o sysop).'),
+    # ---- GUI (gui/guiMain/chan_refusal.py): a channel command local only below admin, refused before it runs
+    'rcon_chan_local_only': (
+        'Aus der Fern-GUI nur als admin: schreiben, verbinden, trennen, Linkholder, Fernbefehle.',
+        'From the remote GUI only as admin: writing, connecting, disconnecting, link holder, remote commands.',
+        'Vanuit de GUI op afstand alleen als admin: schrijven, verbinden, verbreken, linkholder, commando’s.',
+        'Depuis la GUI distante seulement en admin : écrire, connecter, déconnecter, linkholder, commandes.',
+        'Ze vzdáleného GUI jen jako admin: psaní, spojení, odpojení, linkholder, vzdálené příkazy.',
+        'Ze zdalnego GUI tylko jako admin: pisanie, łączenie, rozłączanie, linkholder, polecenia zdalne.',
+        'Na GUI remota só como admin: escrever, ligar, desligar, linkholder, comandos remotos.',
+        'Dalla GUI remota solo come admin: scrivere, connettere, disconnettere, linkholder, comandi remoti.',
+        'Из удалённого GUI только как admin: писать, соединять, разъединять, linkholder, удалённые команды.',
+        'З віддаленого GUI лише як admin: писати, зʼєднувати, розʼєднувати, linkholder, віддалені команди.',
+        'Desde la GUI remota solo como admin: escribir, conectar, desconectar, linkholder, comandos remotos.'),
+}
+
+STR_TABLE_REMOTE = dict(_REMOTE)
+
+__all__ = ['STR_TABLE_REMOTE']

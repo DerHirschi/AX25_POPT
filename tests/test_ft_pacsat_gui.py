@@ -114,6 +114,33 @@ class ViewTest(unittest.TestCase):
         self.assertEqual(view.counter_rows({}, get_de), {})
         self.assertEqual(view.counter_name('new_counter', get_de), 'new_counter')
 
+    def test_limits_collect(self):
+        """ audit R70 M2: the limits area checks like normalize_ft_cfg and changes only its keys """
+        base = dict(CFG, rx_enabled=True)
+        form = view.limits_form(base)
+        self.assertEqual((form['pb_tx_airtime_pct'], form['pb_tx_hours'], form['pb_req_dest']), ('20', '', ''))
+        good = dict(form, pb_tx_hours='22-06', pb_tx_path='md1abc md2abc-1', pb_tx_airtime_pct='10',
+                    pb_req_dest='md3tnn=md3tnn-11; md4srv = md4srv-11', pb_quiet_s=' 8 ')
+        new, errors = view.collect_limits(good, base, get_en)
+        self.assertEqual(errors, [])
+        self.assertEqual((new['pb_tx_hours'], new['pb_tx_path'], new['pb_tx_airtime_pct'], new['pb_quiet_s']),
+                         ('22-06', 'MD1ABC MD2ABC-1', 10, 8))
+        self.assertEqual(new['pb_req_dest'], ['MD3TNN=MD3TNN-11', 'MD4SRV=MD4SRV-11'])
+        self.assertTrue(new['rx_enabled'])                          # the rest of ft_cfg stays
+        self.assertEqual(view.limits_form(new)['pb_req_dest'], 'MD3TNN=MD3TNN-11, MD4SRV=MD4SRV-11')
+        bad = {'pb_tx_hours': '25-1', 'pb_tx_path': 'MD1ABC MD2ABC MD3ABC', 'pb_tx_airtime_pct': '51',
+               'pb_req_min_gap_s': 'x', 'pb_req_dest': 'MD3TNN=MD3TNN-11, MD3TNN=MD5ABC'}
+        new, errors = view.collect_limits(dict(form, **bad), base, get_en)
+        self.assertEqual([k for k, _t in errors], ['pb_tx_hours', 'pb_tx_path', 'pb_tx_airtime_pct',
+                                                   'pb_req_min_gap_s', 'pb_req_dest'])
+        texts = dict(errors)
+        self.assertEqual(texts['pb_tx_airtime_pct'], 'Air time at most: allowed 1 to 50')
+        self.assertEqual(texts['pb_req_min_gap_s'], 'Gap per file: not a whole number')
+        self.assertIn('22-06', texts['pb_tx_hours'])
+        for get in (get_de, get_en):
+            for key, _kind, _unit in view.LIMITS:
+                self.assertNotEqual(get('ft_pbl_' + key), 'ft_pbl_' + key)
+
     def test_errors_and_ago(self):
         for key in view.ERROR_KEYS:
             self.assertIn('ft_pb_err_' + key[3:], STR_TABLE_FT, key)
@@ -167,20 +194,35 @@ class ViewTest(unittest.TestCase):
 
 
 def squeezed(page) -> list:
-    """ labels and buttons of the tab cut inside their frame: lower than they ask for, or reaching past the bottom or
-        right edge of their master (guiCL_fit sees the window, not a label cut inside a frame) """
+    """ labels and buttons of the tab cut: lower than they ask for, or reaching past the bottom or right edge of any
+        frame they sit in, up to the tab (a frame cut by its own master cuts its labels too; guiCL_fit sees the
+        window, not a label cut inside a frame); a table with rows that does not show its first row whole """
     out = []
+
+    def outside(child) -> bool:
+        bottom = child.winfo_rooty() + child.winfo_height()
+        right = child.winfo_rootx() + child.winfo_width()
+        widget = child.master
+        while widget is not None:
+            if (bottom > widget.winfo_rooty() + widget.winfo_height() + 2
+                    or right > widget.winfo_rootx() + widget.winfo_width() + 2):
+                return True
+            if widget is page:
+                break
+            widget = widget.master
+        return False
 
     def walk(widget):
         for child in widget.winfo_children():
             if not child.winfo_ismapped():
                 continue
             if child.winfo_class() in ('TLabel', 'TButton'):
-                master = child.master
-                if (child.winfo_height() < child.winfo_reqheight() - 2
-                        or child.winfo_y() + child.winfo_height() > master.winfo_height() + 2
-                        or child.winfo_x() + child.winfo_width() > master.winfo_width() + 2):
+                if child.winfo_height() < child.winfo_reqheight() - 2 or outside(child):
                     out.append(f"{child.cget('text')[:30]!r} {child.winfo_height()}/{child.winfo_reqheight()}")
+            elif child.winfo_class() == 'Treeview' and child.get_children():
+                box = child.bbox(child.get_children()[0])
+                if not box or box[1] + box[3] > child.winfo_height() or outside(child):
+                    out.append(f'table {child} first row {box!r} in {child.winfo_height()}')
             walk(child)
     walk(page)
     return out
@@ -302,6 +344,13 @@ class TabTest(unittest.TestCase):
             tab._add()
         self.assertEqual(self.facade.calls[-1][:3], ('pacsat.out_add', {'path': src}, True))
         self.assertEqual(list(tab._tree_own.get_children()), ['hello.txt'])
+        # a failure of the own server comes as a dialog (the same file again: refused, it is there already or the
+        # facade says why); success shows in the table only
+        with mock.patch('gui.ft.ft_pacsat_tab.filedialog.askopenfilename', return_value=src + '.missing'), \
+                mock.patch('gui.ft.ft_pacsat_tab.messagebox.showwarning') as warn:
+            tab._add()
+        warn.assert_called_once()
+        self.assertIn(get_de('ft_pb_fail').split('{')[0].strip(), warn.call_args.args[1] + get_de('ft_pb_fail'))
         tab._tree_own.selection_set('hello.txt')
         with mock.patch('gui.ft.ft_pacsat_tab.messagebox.askyesno', return_value=True):
             tab._remove()
@@ -317,6 +366,49 @@ class TabTest(unittest.TestCase):
         self.assertEqual(tab._cnt_frame.winfo_manager(), 'pack')
         tab._toggle_counters()
         self.assertEqual(tab._cnt_frame.winfo_manager(), '')
+
+    def test_limits_area_saves_only_its_keys(self):
+        """ audit R70 M2: open, change, save through cfg_tx; errors write nothing; one area open at a time """
+        store = {'cfg': dict(CFG, rx_enabled=True, pb_tx_hours='')}
+        writes = []
+
+        class Tx:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+            def set_ft_cfg(self, value):
+                writes.append(value)
+                store['cfg'] = value
+
+        mirror = SimpleNamespace(get_ft_cfg=lambda: store['cfg'])
+        with mock.patch('gui.settings.cfg_write.mirror_of', return_value=mirror), \
+                mock.patch('gui.settings.cfg_write.cfg_tx', return_value=Tx()):
+            win = self.manager()
+            win.show_tab('pacsat')
+            tab = win._pacsat
+            tab._toggle_counters()
+            tab._toggle_limits()
+            self.assertEqual((tab._counters_open, tab._limits_open), (False, True))
+            self.assertEqual(tab._lim_vars['pb_tx_airtime_pct'].get(), '20')
+            self.assertFalse(tab._save_limits())                      # nothing changed
+            self.assertEqual(writes, [])
+            tab._lim_vars['pb_tx_hours'].set('99-1')
+            self.assertFalse(tab._save_limits())
+            self.assertEqual(writes, [])
+            self.assertIn('HH-HH', tab._lim_msg.cget('text'))
+            tab._lim_vars['pb_tx_hours'].set('22-06')
+            tab._lim_vars['pb_tx_path'].set('md1abc-15')
+            self.assertTrue(tab._save_limits())
+            self.assertEqual(len(writes), 1)
+            self.assertEqual((writes[0]['pb_tx_hours'], writes[0]['pb_tx_path']), ('22-06', 'MD1ABC-15'))
+            self.assertTrue(writes[0]['rx_enabled'])
+            self.assertEqual(tab._lim_vars['pb_tx_path'].get(), 'MD1ABC-15')
+            tab._toggle_counters()
+            self.assertEqual((tab._counters_open, tab._limits_open), (True, False))
+            win.destroy_win()
 
     def test_delete_received_asks(self):
         self.feed(skip=())
@@ -373,24 +465,68 @@ class TabTest(unittest.TestCase):
                 win.show_tab('pacsat')
                 many = {name: 12345 for name in view.COUNTERS}
                 # the longest content: air time 3 lines, 2 keys, every counter there is (rx and tx)
-                win._pacsat.show(dict(STATE, rx_counters=many, tx_counters=many))
-                win._pacsat._toggle_counters()              # and the counters open
-                fit.settle(win)
-                # also the size the manager opens with (1120x640): nothing cut there either
-                sizes = fit.SIZES + ((1120, 640),)
-                rows = [r for r in fit.fit_report(win, sizes) if 'PACSAT' in r['tab'] or 'NOT MAPPED' in r['where']]
-                self.assertEqual(rows, [], theme)
-                for width, height in sizes:
-                    win.geometry(f'{width}x{height}')
-                    fit.settle(win)
-                    self.assertEqual(squeezed(win._pacsat.page), [], (theme, width, height))
-                    tab = win._pacsat                   # every table still there and at least 2 rows high
-                    for tree in (tab._tree_keys, tab._tree_recv, tab._tree_srv, tab._tree_own, tab._tree_cnt):
-                        self.assertTrue(tree.winfo_ismapped(), (theme, width, height, str(tree)))
-                        self.assertGreaterEqual(tree.winfo_height(), 45, (theme, width, height, str(tree)))
-                cuts = [r for r in fit.tree_report(win, sizes) if 'PACSAT' in r.get('tab', '')]
-                self.assertEqual(cuts, [], theme)
+                tab = win._pacsat
+                # the shown state stays: the manager's refresh would put the real (empty) facade state in its place
+                tab.refresh = lambda force=False: None
+                tab.show(dict(STATE, rx_counters=many, tx_counters=many))
+                # the counters open, then the limits open instead (one at a time): both must fit
+                for area, toggle in (('counters', tab._toggle_counters), ('limits', tab._toggle_limits)):
+                    with mock.patch.object(tab, '_ft_cfg', return_value=dict(CFG, pb_req_dest=['MD3TNN=MD3TNN-11'],
+                                                                             pb_tx_path='MD1ABC-15 MD2ABC-15')):
+                        toggle()
+                    self.assertEqual((tab._counters_open, tab._limits_open), (area == 'counters', area == 'limits'))
+                    self.fit_checks(fit, win, (theme, area))
                 win.destroy_win()
+        # every language (the longest labels: RU, UA, FR) in one theme, both areas
+        from cfg.popt_config import POPT_CFG
+        old = POPT_CFG.get_guiCFG_language()
+        self.addCleanup(POPT_CFG.set_guiCFG_language, old)
+        style.theme_use('clam' if 'clam' in style.theme_names() else themes[0])
+        for lang in range(11):
+            with self.subTest(lang=lang):
+                POPT_CFG.set_guiCFG_language(lang)
+                win = self.manager()
+                win.show_tab('pacsat')
+                tab = win._pacsat
+                tab.refresh = lambda force=False: None
+                tab.show(dict(STATE, rx_counters={'req_sent': 12345}, tx_counters={'tx_airtime': 12345}))
+                for area, toggle in (('counters', tab._toggle_counters), ('limits', tab._toggle_limits)):
+                    with mock.patch.object(tab, '_ft_cfg', return_value=dict(CFG)):
+                        toggle()
+                    self.fit_checks(fit, win, (lang, area))
+                win.destroy_win()
+
+    def fit_checks(self, fit, win, what):
+        fit.settle(win)
+        # also the size the manager opens with (1120x640): nothing cut there either
+        sizes = fit.SIZES + ((1120, 640),)
+        rows = [r for r in fit.fit_report(win, sizes) if 'PACSAT' in r['tab'] or 'NOT MAPPED' in r['where']]
+        self.assertEqual(rows, [], what)
+        tab = win._pacsat
+        trees = [] if tab._limits_open else [tab._tree_keys, tab._tree_recv, tab._tree_srv, tab._tree_own]
+        trees += [tab._tree_cnt] if tab._counters_open else []
+        for width, height in sizes:
+            win.geometry(f'{width}x{height}')
+            fit.settle(win)
+            self.assertEqual(squeezed(win._pacsat.page), [], (what, width, height))
+            for tree in trees:                          # every table still there and at least 2 rows high
+                self.assertTrue(tree.winfo_ismapped(), (what, width, height, str(tree)))
+                self.assertGreaterEqual(tree.winfo_height(), 45, (what, width, height, str(tree)))
+            if tab._limits_open:                        # the limits area: every field and the save button inside
+                page = tab.page
+                right = page.winfo_rootx() + page.winfo_width()
+                bottom = page.winfo_rooty() + page.winfo_height()
+                todo = [tab._lim_frame]
+                while todo:
+                    widget = todo.pop()
+                    todo += widget.winfo_children()
+                    self.assertTrue(widget.winfo_ismapped(), (what, width, height, str(widget)))
+                    self.assertLessEqual(widget.winfo_rootx() + widget.winfo_width(), right + 1,
+                                         (what, width, height, str(widget)))
+                    self.assertLessEqual(widget.winfo_rooty() + widget.winfo_height(), bottom + 1,
+                                         (what, width, height, str(widget)))
+        cuts = [r for r in fit.tree_report(win, sizes) if 'PACSAT' in r.get('tab', '')]
+        self.assertEqual(cuts, [], what)
 
 
 if __name__ == '__main__':

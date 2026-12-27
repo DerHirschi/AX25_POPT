@@ -143,7 +143,7 @@ class TestCollectorAndLinks(unittest.TestCase):
 # numbers only go down
 DIRECT_CALLS = {
     'gui/automation/guiDxMode.py': 4, 'gui/dama/window.py': 1,
-    'gui/guiDualPortMon.py': 3, 'gui/guiMH/mh_facade.py': 3, 'gui/guiNewConnWin.py': 4,
+    'gui/guiDualPortMon.py': 3, 'gui/guiMH/mh_facade.py': 3,
     'gui/guiRightLevelEditor.py': 2, 'gui/mesh/chat_model.py': 2, 'gui/plots/statistic/facade_hub.py': 2,
     'gui/portgroup/window.py': 3, 'gui/schema/sources.py': 1, 'gui/security/core_link.py': 1,
     'gui/settings/cfg_write.py': 1, 'gui/settings/guiPipeToolSettings.py': 3, 'gui/station_monitor/window.py': 3,

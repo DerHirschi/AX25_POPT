@@ -1,0 +1,48 @@
+# PoPT CLI help (fern_gui, fr) - lines <= 79 chars, see data/help/README.txt
+@short GUI à distance : l’interface PoPT depuis un autre ordinateur
+@see WEB, SYSWEB
+La GUI à distance commande la station depuis un autre ordinateur. L’accès
+est désactivé par défaut (Réglages › Services › GUI à distance, sans GUI :
+PoPT.py --web gui on). Par défaut il n’écoute que sur cet ordinateur
+(127.0.0.1, port 10083) ; une autre adresse demande un certificat et une clé
+TLS.
+Se connecter depuis un autre ordinateur : menu Connexions › « Se connecter à
+un PoPT distant … » ou PoPT.py --remote (une fenêtre à part sans cœur
+propre). Elle demande hôte, port, indicatif et mot de passe GUI. Avec TLS on
+confirme la première fois l’empreinte du certificat ; si elle change, la GUI
+à distance avertit et redemande ; sans confirmation elle ne se connecte pas.
+Jusque-là, le mot de passe n’est pas envoyé.
+Connexion avec l’indicatif et le mot de passe System-Web (base utilisateurs,
+onglet « Droits distants »). Le rôle de l’indicatif s’applique : viewer lit
+seulement, operator conduit la station, admin peut presque tout comme ici à
+l’ordinateur.
+Depuis la GUI distante, seul un admin conduit les connexions : écrire,
+connecter, déconnecter, linkholder et commandes à distance. Un operator n’y
+règle que RNR, et seulement sur ses connexions ou les entrantes ; sur les
+connexions d’un admin, de forward et de sysop le noyau refuse aussi cela. La
+GUI distante affiche un refus brièvement dans le QSO du canal ; une case
+revient alors.
+Les fonctions que son rôle ne permet pas sont grisées dans la GUI distante.
+La liste des requêtes permises arrive à la connexion. Un changement de rôle
+met fin à la connexion ; les autres changements de droits, comme
+l’interrupteur ci-dessous, s’affichent à partir de la connexion suivante.
+Le noyau vérifie de toute façon chaque demande lui-même.
+Seulement à l’ordinateur central : adresse, port et TLS de l’accès, activer
+les interrupteurs de cette page, lever le verrou à distance et quelques
+commandes de plus. À distance seulement ce qui restreint l’accès (un
+interrupteur éteint, une limite plus basse).
+« Autoriser shell, ordinateur et fichiers à distance » (désactivé par
+défaut, --web-remote-system) : seulement alors un admin à distance peut
+lancer des programmes et utiliser les fichiers et chemins de cet ordinateur,
+avec les droits de PoPT, y compris les fichiers avec des hachages de mots de
+passe et des clés. À activer seulement si nécessaire.
+La GUI à distance affiche les mots de passe et adresses masqués (***). Un
+admin les lit avec « Afficher », au plus 30 fois par heure ; chaque
+affichage est dans l’audit. Avec « Redemander le mot de passe » activé
+(désactivé par défaut, --web-step-up), la GUI à distance redemande alors le
+mot de passe, ainsi que pour les commandes délicates ; valable 10 minutes
+par connexion.
+Chaque rôle change son propre mot de passe à distance avec l’ancien ; les
+autres connexions du même compte se terminent alors.
+Ce commutateur ne libère jamais la console Linux via l'admin PRP : elle
+ne s'active que sur l'ordinateur du noyau (HELP PRP SHELL).

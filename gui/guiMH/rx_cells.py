@@ -1,0 +1,77 @@
+"""
+PRIO 99 a (DW_EMPFANGSGUETE 7, KOORDINATION): the MH column "quality" - the last receive level of a station per
+port, ' FX' / ' IL2P' when it came with FEC (core/ext_process/rx_quality_view.text_cell, DEV-Direwolf).
+
+RxCells asks ext.rx_cells (admin, local_only) over query_async - never waiting in the Tk thread, one ticket at a
+time - with since = the version of the last answer: nothing new costs an answer with cells None. The MH window asks
+on each of its refreshes (every 2 s while the tab is shown) and reads cell(call, port) when it builds its rows; a
+new answer shows at the next refresh. Refused or not there (no Dire Wolf, a remote client below admin, an old
+core): the cells stay empty; after REFUSED_MAX refusals in a row it asks no more. Tk-free.
+"""
+from collections.abc import Mapping
+
+import core.ext_process.rx_quality_view as rqv     # pure display model of DEV-Direwolf (IMPORT_PURE)
+from gui.guiMain import ui_access
+
+QUERY = 'ext.rx_cells'
+REFUSED_MAX = 3
+
+
+def _key(call, port):
+    try:
+        return str(call or '').strip().upper(), int(port)
+    except (TypeError, ValueError):
+        return None
+
+
+class RxCells:
+    def __init__(self, owner):
+        self._owner = owner
+        self._version = -1
+        self._cells = {}            # (CALL, port) -> text
+        self._ticket = 0
+        self._refused = 0
+        self._closed = False
+
+    @property
+    def off(self) -> bool:
+        return self._closed or self._refused >= REFUSED_MAX
+
+    def ask(self):
+        """ one ticket at a time; nothing when switched off """
+        if self._ticket or self.off:
+            return
+        self._ticket = int(ui_access.core_query_async(self._owner, QUERY, self._done, since=self._version) or 0)
+
+    def _done(self, ok, _error='', value=None):
+        self._ticket = 0
+        if self._closed:
+            return
+        if not ok or not isinstance(value, Mapping):
+            self._refused += 1
+            return
+        self._refused = 0
+        cells = value.get('cells')
+        if cells is not None:
+            new = {}
+            for cell in cells if isinstance(cells, (list, tuple)) else ():
+                key = _key(cell.get('call'), cell.get('port')) if isinstance(cell, Mapping) else None
+                if key is not None and key not in new:          # newest first: the first one counts
+                    text = rqv.text_cell(cell)
+                    if text:
+                        new[key] = text
+            self._cells = new
+        version = value.get('version')
+        if isinstance(version, int) and not isinstance(version, bool):
+            self._version = version
+
+    def cell(self, call, port) -> str:
+        key = _key(call, port)
+        return self._cells.get(key, '') if key is not None else ''
+
+    def close(self):
+        """ the window goes: the open ticket is cancelled, no answer after that """
+        self._closed = True
+        if self._ticket:
+            ui_access.core_query_cancel(self._owner, self._ticket)
+            self._ticket = 0

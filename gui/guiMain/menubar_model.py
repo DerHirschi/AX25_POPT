@@ -34,6 +34,8 @@ MENUBAR = (
         ('port_block_ignore_all', 'port_block_ignore_all'),
         ('port_block_reject_all', 'port_block_reject_all'),
         SEP,
+        ('rcon_menu', 'remote_connect'),  # R71 (GUI-437): a second process 'PoPT --remote', the local PoPT runs on
+        SEP,
         ('restart_popt', RESTART),      # R43 (CORE>GUI-19): active only when the core can restart now
         ('quit', 'quit'),
     )),
@@ -72,6 +74,7 @@ MENUBAR = (
         ('statistic', 'statistic'),
         ('planner_menu', 'planner'),                        # PRIO 69 S4: planner window (DEV-Scheduler)
         ('ra_win_title', 'route_audit'),                    # PRIO 73: route audit window (DEV-Statistik)
+        ('nm_nav_lagebild', 'net_lagebild'),                # PRIO 101 R71 B2: the audit on the Lagebild frame
         SEP,
         ('mb_pg_monitor', 'port_group_monitor'),
         ('dd_menu', 'dama_diag'),

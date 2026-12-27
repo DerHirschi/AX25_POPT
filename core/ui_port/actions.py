@@ -16,7 +16,7 @@ S2 (Fern-GUI), order 3 part 3 (KOORDINATION>CORE-62, GUI>KOORDINATION-294 C1-C6)
 All of them are local only for now (KOORDINATION>CORE-62 point 4: the network releases are Security's, S3).
 The sound stays in the window (point 5): no sound command here. Tk-free (Python >= 3.8).
 """
-from core.ui_port.commands import _live_conn, command
+from core.ui_port.commands import _live_conn, check_writable, client_is_admin, command, write_refusal
 from core.ui_port.jobs import JobFailed
 from core.ui_port.queries import query
 
@@ -40,12 +40,14 @@ def _check_encoding(name: str):
 
 
 @command('chan.send', role='operator', local_only=True,
-         args={'ch_id': int, 'text': str, 'encoding': (str, ''), 'use_prp': (bool, True)})
-def _chan_send(core, ch_id, text, encoding, use_prp):
-    """ text from the input field to the station of a channel, in its encoding (UserDB) """
+         args={'ch_id': int, 'text': str, 'encoding': (str, ''), 'use_prp': (bool, True)}, with_client=True)
+def _chan_send(core, client, ch_id, text, encoding, use_prp):
+    """ text from the input field to the station of a channel, in its encoding (UserDB); below admin only on its
+    own or incoming connections (commands.check_writable) """
     if len(text) > MAX_TEXT:
         raise ValueError(f'text longer than {MAX_TEXT}')
     conn = _live_conn(core, ch_id)
+    check_writable(core, client, conn, ch_id, 'chan.send')
     enc = _encoding(conn, encoding)
     _check_encoding(enc)
     conn.send_data(text.replace('\n', '\r').encode(enc, 'ignore'), use_prp=use_prp)
@@ -71,16 +73,25 @@ def _ui_send(core, port_id, own_call, dest, text, cmd, poll, pid):
                            pid=pid)
 
 
-@command('chan.disconnect', role='operator', local_only=True, args={'ch_id': int})
-def _chan_disconnect(core, ch_id):
-    """ disconnects the connection of a channel """
-    _live_conn(core, ch_id).conn_disco()
+@command('chan.disconnect', role='operator', local_only=True, args={'ch_id': int}, with_client=True)
+def _chan_disconnect(core, client, ch_id):
+    """ disconnects the connection of a channel; below admin only its own or incoming connections (ending a
+    forward or sysop session were sabotage, KOORDINATION R71) """
+    conn = _live_conn(core, ch_id)
+    check_writable(core, client, conn, ch_id, 'chan.disconnect')
+    conn.conn_disco()
 
 
-@command('chan.disconnect_all', role='operator', local_only=True, args={})
-def _chan_disconnect_all(core):
-    """ disconnects every connection (also those without a channel) """
-    core.connection_manager.disco_all_Conn()
+@command('chan.disconnect_all', role='operator', local_only=True, args={}, with_client=True)
+def _chan_disconnect_all(core, client):
+    """ disconnects every connection (also those without a channel); below admin only the channels it may use
+    (commands.write_refusal), the others stay """
+    if client_is_admin(core, client):
+        core.connection_manager.disco_all_Conn()
+        return
+    for ch_id, conn in sorted(dict(core.get_all_connections()).items()):
+        if not write_refusal(conn, ch_id):
+            conn.conn_disco()
 
 
 @command('chan.set_t2', role='operator', local_only=True, args={'ch_id': int, 'ms': (int, 0), 'auto': (bool, False)})
@@ -151,12 +162,14 @@ LINK_HOLDER_TEXT_MAX = 512     # characters of the link holder text (GUI>KOORDIN
 
 
 @command('chan.linkholder', role='operator', local_only=True,
-         args={'ch_id': int, 'on': bool, 'interval_min': (int, 0), 'text': (str, None)})
-def _chan_linkholder(core, ch_id, on, interval_min, text):
+         args={'ch_id': int, 'on': bool, 'interval_min': (int, 0), 'text': (str, None)}, with_client=True)
+def _chan_linkholder(core, client, ch_id, on, interval_min, text):
     """ the link holder of a channel on/off (on: the first text goes out in the next round, as the old window and
         the side frame did - KOORDINATION>CORE-93 a); interval_min > 0 sets it,
-        text (1..512 characters, '\\n' -> '\\r' as the window's text field did) sets the text sent """
+        text (1..512 characters, '\\n' -> '\\r' as the window's text field did) sets the text sent; below admin only
+        on its own or incoming connections (commands.check_writable) """
     conn = _live_conn(core, ch_id)
+    check_writable(core, client, conn, ch_id, 'chan.linkholder')
     if interval_min < 0 or interval_min > 24 * 60:
         raise ValueError('interval_min 0-1440')
     if text is not None and not 0 < len(text) <= LINK_HOLDER_TEXT_MAX:
@@ -173,10 +186,13 @@ def _chan_linkholder(core, ch_id, on, interval_min, text):
         events.publish('channel_changed', what='status')        # the window's status line (as before)
 
 
-@command('chan.cli_remote', role='operator', local_only=True, args={'ch_id': int, 'on': bool})
-def _chan_cli_remote(core, ch_id, on):
-    """ remote commands of the station on a channel allowed or not """
-    _live_conn(core, ch_id).cli_remote = bool(on)
+@command('chan.cli_remote', role='operator', local_only=True, args={'ch_id': int, 'on': bool}, with_client=True)
+def _chan_cli_remote(core, client, ch_id, on):
+    """ remote commands of the station on a channel allowed or not; below admin only on its own or incoming
+    connections (commands.check_writable) """
+    conn = _live_conn(core, ch_id)
+    check_writable(core, client, conn, ch_id, 'chan.cli_remote')
+    conn.cli_remote = bool(on)
 
 
 @command('port.unblock_all', role='operator', args={})

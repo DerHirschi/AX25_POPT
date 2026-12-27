@@ -134,6 +134,10 @@ class MHWin(PoPTToplevel):
         # R69 (leak check): destroyed by Tk (end of the program, a failed build) the facade lets go of its
         # subscription and the renewals on the way; hiding (destroy_win) keeps them for the next opening
         self.bind('<Destroy>', lambda e: self._mh.close() if e.widget is self else None, add='+')
+        # PRIO 99 a: the column 'quality' - last receive level of a station (Dire Wolf), asked without waiting
+        from gui.guiMH.rx_cells import RxCells
+        self._rx_cells = RxCells(root_win)
+        self.bind('<Destroy>', lambda e: self._rx_cells.close() if e.widget is self else None, add='+')
         self._old_alarm_his_len      = None  # (count, newest key) of the shown DX history
         self._old_mh_data            = {}
         self._rev_ent                = True    # next head click: reverse (default view is 'last' ascending)
@@ -560,6 +564,7 @@ class MHWin(PoPTToplevel):
             'mh_ip_fail',
             'mh_first_seen',
             'mh_last_seen',
+            'mh_rxq',                   # PRIO 99 a: last of the values (indexes stay), shown after EAX/DAMA
         )
         #tree_f = ttk.Frame(tree_frame)
         #tree_f.pack(fill='both', expand=True)
@@ -592,15 +597,21 @@ class MHWin(PoPTToplevel):
         self._tree.column("mh_nPackets",    anchor='w', stretch=tk.NO,  width=80)
         self._tree.column("mh_REJ",         anchor='w', stretch=tk.NO,  width=55)
         self._tree.column("mh_proto",       anchor='w', stretch=tk.NO,  width=85)
-        self._tree.column("mh_route",       anchor='w', stretch=tk.YES, width=180)
+        self._tree.column("mh_route",       anchor='w', stretch=tk.YES, width=125)
         self._tree.column("mh_last_ip",     anchor='w', stretch=tk.YES, width=130)
         self._tree.column("mh_ip_fail",     anchor='w', stretch=tk.NO,  width=50)
         self._tree.column("mh_first_seen",  anchor='w', stretch=tk.NO,  width=140)
         self._tree.column("mh_last_seen",   anchor='w', stretch=tk.NO,  width=140)
+        self._tree.column("mh_rxq",         anchor='w', stretch=tk.NO,  width=60)
+        self._tree.heading('mh_rxq',        text=self._getTabStr('mh_col_rxq'))
+        shown = list(columns[:-1])
+        shown.insert(shown.index('mh_proto') + 1, 'mh_rxq')
+        self._tree.configure(displaycolumns=shown)
         self._tree.tag_configure("dx_alarm", background=CFG_TR_DX_ALARM_BG_CLR, foreground='black')
         self._tree.bind('<<TreeviewSelect>>', self.entry_selected)
         # PRIO 46: heading tip of 'EAX/DAMA' explains the marks of our own ports (DAMA-M●, DAMA-S)
-        self._proto_tip = HeadingTip(self._tree, lambda col: self._getTabStr('dd_mh_tip') if col == 'mh_proto' else '')
+        self._proto_tip = HeadingTip(self._tree, lambda col: self._getTabStr(
+            {'mh_proto': 'dd_mh_tip', 'mh_rxq': 'mh_tip_rxq'}[col]) if col in ('mh_proto', 'mh_rxq') else '')
         # ###################### MH-TREE Frame ######################
         # tr_frame
         self._be_tracer = BeaconTracer(tr_frame, self)
@@ -636,6 +647,11 @@ class MHWin(PoPTToplevel):
         self._conn_his_tab.bind('<<TreeviewSelect>>',   lambda e: self._draw_connection(e, self._conn_his_tab))
         # RM1 right-click menus: copy / open only, selection unchanged
         userdb = ('action', 'rm_open_userdb', lambda call: open_userdb(self._root_win, call))
+        from gui.netmap.open import lagebild_available, show_in_lagebild     # PRIO 101 R71 B1
+
+        def lagebild(column):
+            return ('action', 'rm_show_lagebild', lambda call: show_in_lagebild(self._root_win, call), column,
+                    lambda _values: lagebild_available())
         stmon = lambda column: station_monitor_entry(self._root_win, column)    # PRIO 65 D4
         # PRIO 46 rest (R42): rows with a DAMA mark open the DAMA window on their port
         dama_diag = mh_menu_entry(self._root_win)
@@ -649,15 +665,15 @@ class MHWin(PoPTToplevel):
                 ('copy', 'rm_copy_call', 'mh_call'), ('copy', 'rm_copy_loc', 'mh_loc'),
                 ('copy', 'rm_copy_route', 'mh_route'), ('copy', 'rm_copy_axip', 'mh_last_ip'),
                 ('copy_rows', 'rm_copy_rows'), ('sep',), userdb + ('mh_call',), stmon('mh_call'),
-                dama_diag), self._getTabStr),
+                lagebild('mh_call'), dama_diag), self._getTabStr),
             RowMenu(self._alarm_tree, (
                 ('copy', 'rm_copy_call', 'mh_call'), ('copy', 'rm_copy_loc', 'mh_loc'),
                 ('copy', 'rm_copy_route', 'mh_route'), ('copy_rows', 'rm_copy_rows'), ('sep',),
-                userdb + ('mh_call',), stmon('mh_call')), self._getTabStr),
+                userdb + ('mh_call',), stmon('mh_call'), lagebild('mh_call')), self._getTabStr),
             RowMenu(self._conn_his_tab, (
                 ('copy', 'rm_copy_call', 'call'), ('copy', 'rm_copy_station', 'own_call'),
                 ('copy', 'rm_copy_via', 'via'), ('copy', 'rm_copy_loc', 'loc'), ('copy_rows', 'rm_copy_rows'),
-                ('sep',), userdb + ('call',), stmon('call')), self._getTabStr),
+                ('sep',), userdb + ('call',), stmon('call'), lagebild('call')), self._getTabStr),
             RowMenu(tracer_tree, (                                  # RM2: APRS beacon tracer
                 ('copy', 'rm_copy_call', 'call'), ('copy', 'rm_copy_path', 'path'),
                 ('copy', 'rm_copy_loc', 'locator'), ('copy_rows', 'rm_copy_rows'), ('sep',),
@@ -1016,12 +1032,17 @@ class MHWin(PoPTToplevel):
         mh = self.get_mh()
         if mh is None:
             return
+        rx = getattr(self, '_rx_cells', None)
+        if rx is not None:
+            rx.ask()                        # PRIO 99 a: a new answer shows at the next refresh
         flag, reverse = self._mh_sort
         self._format_tree_ent(mh.get_sort_mh_entry(flag_str=flag, reverse=reverse))
         self._update_mh()
 
     def _format_tree_ent(self, mh_list: dict):
         self._tree_data = []
+        rx = getattr(self, '_rx_cells', None)        # PRIO 99 a (a stand-in window has none: empty cells)
+        rx_cell = rx.cell if rx is not None else (lambda _call, _port: '')
         dama_own = _dama_own(getattr(self, '_root_win', None), getattr(self, '_mh', None))  # PRIO 46: our active DAMA master / master cycle per port, once per refresh
         for k, ent in mh_list.items():
 
@@ -1051,6 +1072,7 @@ class MHWin(PoPTToplevel):
                                         f'{ent.axip_fail}',
                                         f'{conv_time_DE_str(ent.first_seen)}',
                                         f'{conv_time_DE_str(ent.last_seen)}',
+                                        rx_cell(ent.own_call, ent.port_id),
                                     ), dx_alarm))
 
     ######################################################

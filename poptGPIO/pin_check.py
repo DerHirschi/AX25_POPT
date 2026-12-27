@@ -69,14 +69,22 @@ def pin_warnings(pin: int, state=None) -> list:
     return out
 
 
+REFUSE_KINDS = ('dcd',)     # P99 B: the GPIO DCD input of a port - the pin setup refuses, no question
+
+
+def refused(warnings) -> bool:
+    """ True if a warning means 'no' (REFUSE_KINDS), not 'ask first' """
+    return any(w and w[0] in REFUSE_KINDS for w in warnings or ())
+
+
 def warning_text(pin: int, warnings: list, get) -> str:
-    """ question text for the pin setup window; get(key) -> translated text """
+    """ question text for the pin setup window (a refusal: the reason, no question); get(key) -> translated text """
     keys = dict(bus=('gpio_pinwarn_bus', 'name'), alt=('gpio_pinwarn_alt', 'func'),
-                busy=('gpio_pinwarn_busy', 'holder'))
+                busy=('gpio_pinwarn_busy', 'holder'), dcd=('gpio_pinwarn_dcd', 'port'))     # dcd: P99 B
     lines = [get('gpio_pinwarn_head').format(pin=pin)]
     for kind, detail in warnings:
         key, field = keys[kind]
         lines.append('  • ' + get(key).format(**{field: detail}))
     lines.append('')
-    lines.append(get('gpio_pinwarn_ask'))
+    lines.append(get('gpio_pinwarn_dcd_refused' if refused(warnings) else 'gpio_pinwarn_ask'))
     return '\n'.join(lines)

@@ -132,6 +132,32 @@ class TestT1HoldTotalField(unittest.TestCase):
                 self.assertEqual((new, [e[0] for e in errors]), (want, bad))
 
 
+class TestT1HoldDcdField(unittest.TestCase):
+    def test_expert_switch(self):
+        """ gap audit R71: rule 7 (parm_T1_hold_dcd) as a port switch on the AX.25 page, factory off; not an expert
+        value (the expert page is full at 1280x720) """
+        self.assertIn(('t1_hold_dcd', 'parm_T1_hold_dcd'), protocol_model.AX25_TIMER)
+        self.assertNotIn('parm_T1_hold_dcd', dict(protocol_model.EXPERT).values())
+        self.assertEqual(protocol_model.type_of('t1_hold_dcd'), 'bool')
+        cfg = port_cfg('KISSTCP')
+        form = protocol_model.form_of(cfg)
+        self.assertIs(form['t1_hold_dcd'], False)
+        new, errors = {}, []
+        protocol_model.apply_to_cfg(new, cfg, form, errors)
+        self.assertEqual((new, errors), ({}, []))                     # unchanged: nothing written
+        form['t1_hold_dcd'] = True
+        protocol_model.apply_to_cfg(new, cfg, form, errors)
+        self.assertEqual((new, errors), (dict(parm_T1_hold_dcd=True), []))
+        cfg['parm_T1_hold_dcd'] = True
+        self.assertIs(protocol_model.form_of(cfg)['t1_hold_dcd'], True)
+
+    def test_tip_names_the_dcd_source(self):
+        from cfg.string_tab_tnc2emu import STR_TABLE_TNC2EMU
+        for lang, tip in enumerate(STR_TABLE_TNC2EMU['t2e_t1_hold_dcd_tip']):
+            self.assertIn('Dire Wolf', tip, lang)
+            self.assertIn('DCD', STR_TABLE_TNC2EMU['t2e_t1_hold_dcd'][lang], lang)
+
+
 class TestDigiWait(unittest.TestCase):
     def test_field_in_the_expert_part(self):
         self.assertIn(('digi_txd_factor', 'parm_digi_TXD_factor'), protocol_model.EXPERT)
@@ -157,7 +183,8 @@ class TestTexts(unittest.TestCase):
     def test_eleven_languages(self):
         from cfg.string_tab_tnc2emu import STR_TABLE_TNC2EMU
         keys = ['t2e_grp_digi', 't2e_digi_txd_factor', 't2e_digi_txd_factor_tip', 't2e_frmr_resets_max',
-                't2e_frmr_resets_max_tip', 't2e_t1_hold_total', 't2e_t1_hold_total_tip']
+                't2e_frmr_resets_max_tip', 't2e_t1_hold_total', 't2e_t1_hold_total_tip',
+                't2e_t1_hold_dcd', 't2e_t1_hold_dcd_tip']
         for field, label in link_model.FIELD_LABELS.items():
             keys += [label, label + '_tip']
         keys += list(link_model.MODE_LABELS.values())
@@ -228,6 +255,17 @@ class TestTab(unittest.TestCase):
         tab._vars['axip_i_dupe'].set('99')
         self.assertFalse(tab.set_vars_to_cfg())
         self.assertTrue(any('60' in line for line in tab.error_lines()), tab.error_lines())
+
+    def test_t1_hold_dcd_switch_saved(self):
+        """ gap audit R71: the switch sits on the AX.25 page, off from the factory, saved per port """
+        tab = self.make_tab(port_cfg())
+        self.assertIs(tab._vars['p_t1_hold_dcd'].get(), False)
+        before = pickle.dumps(dict(self.setting), 2)
+        self.assertTrue(tab.set_vars_to_cfg(), tab.error_lines())
+        self.assertEqual(pickle.dumps(dict(self.setting), 2), before)     # untouched: byte-identical
+        tab._vars['p_t1_hold_dcd'].set(True)
+        self.assertTrue(tab.set_vars_to_cfg(), tab.error_lines())
+        self.assertIs(self.setting['parm_T1_hold_dcd'], True)
 
     def test_kernel_mode_saved(self):
         tab = self.make_tab(port_cfg('AX25KERNEL'))

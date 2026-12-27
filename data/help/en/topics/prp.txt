@@ -18,3 +18,19 @@ PRP over UI (without a connection): Settings › PRP, tab "PRP over UI".
 Off by default. The key per station pair is entered by hand the same way at
 both stations and never sent. Header and content stay readable for all,
 the key only proves the origin.
+@sub SHELL
+Linux console over PRP admin (off by default, Linux only, macOS untested).
+Switched on only at the target station itself: Settings › PRP › Options,
+"Allow the console" (the warning comes first). "Set up the console …" holds
+the released calls (with SSID), the keys per station pair and the brake.
+Never from the net, never by an import.
+Needed: PRP login, rights level admin, the call in the list and the same
+shell key at both stations (made at one, pasted at the other, never sent).
+Use: PRP admin window, tab "Console", mode "Linux shell": Open, send a
+line, Ctrl-C, Close. Everything stays readable on the air, every line is
+in the security audit. Never type passwords (su, passwd and sudo without
+-n are refused).
+If PoPT runs as root, the shell opens only with "Also allow when PoPT runs
+as root" (not recommended). A local transcript of the output (off by
+default) is kept in data/prp_shell, for the PoPT user only. The settings
+warn about root, sudo without password, groups like docker, an empty list.

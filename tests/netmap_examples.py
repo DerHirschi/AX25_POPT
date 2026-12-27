@@ -52,11 +52,11 @@ GRAPH = {
 FWD_NET = {      # bbs.fwd_net after DEV-BBS/berichte/SKIZZE_PRIO101_BBS.md 4 (no user calls, no BIDs)
     'own': 'MD1BBS', 'days': 30, 'more': False,
     'nodes': [
-        {'call': 'MD2BBS', 'address': 'MD2BBS.#NRW.DEU.EU', 'region': '', 'first': NOW - 86400 * 20,
+        {'call': 'MD2BBS', 'haddr': 'MD2BBS.#NRW.DEU.EU', 'region': '', 'first': NOW - 86400 * 20,
          'last': NOW - 3600, 'partner': True, 'reachable': 'netrom', 'passive': False},
-        {'call': 'MD3BBS', 'address': 'MD3BBS.#BAY.DEU.EU', 'region': '', 'first': NOW - 86400 * 5,
+        {'call': 'MD3BBS', 'haddr': 'MD3BBS.#BAY.DEU.EU', 'region': '', 'first': NOW - 86400 * 5,
          'last': NOW - 7200, 'partner': False, 'reachable': 'mh', 'passive': True},
-        {'call': 'MD4BBS', 'address': '', 'region': 'EU', 'first': None, 'last': None, 'partner': False,
+        {'call': 'MD4BBS', 'haddr': '', 'region': 'EU', 'first': None, 'last': None, 'partner': False,
          'reachable': '', 'passive': False},
     ],
     'edges': [

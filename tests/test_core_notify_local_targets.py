@@ -195,10 +195,11 @@ class TestHubWithPrMail(_BBSCase):
         bbs_mail.set_bbs_provider(lambda: None)
         hub = self.make(_hub_cfg({'pr_mail': {'enabled': True}}))
         hub.publish('port_down', 'a')
-        with self.assertLogs(logger, 'WARNING') as logs:
+        with self.assertLogs(logger, 'INFO') as logs:
             hub.process()
             hub.process()
         self.assertEqual(len([r for r in logs.output if 'BBS not running' in r]), 1)
+        self.assertTrue(all(r.startswith('INFO') for r in logs.output if 'BBS not running' in r))   # it waits (R71)
         self.assertEqual(hub.status()['problems'], {'pr_mail': 'BBS not running'})
 
 

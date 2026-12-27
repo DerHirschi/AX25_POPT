@@ -279,12 +279,42 @@ class SettingsMain(tk.Toplevel):
             alive = bool(exists()) if callable(exists) else True
         except Exception:               # TclError: closed with OK meanwhile
             alive = False
+        if refused:
+            SettingsMain._say_refused(self, failed, unknown, alive)
         if reinit_tr or unknown:   # New Station | Station deleted | PRIO 98: the mirror forgot unknown areas
             if alive:
                 self._reinit_tabs()
             self._root_win.tabbed_sideFrame.update_mon_port_id()
         if set_tag:
             self._root_win.set_text_tags()
+
+    REFUSED_LINES = 12          # areas shown in the message; the monitor line names all of them
+    REFUSED_REASON = 160        # characters of one reason
+
+    @staticmethod
+    def refused_text(failed, unknown=()) -> str:
+        """ PRIO 98 (R71 #6, never a silent loss of a save): one line per refused area or command with the
+        core's reason (core_only, remote_system, a local field, a check), each once, in order """
+        lines, seen = [], set()
+        for what, error in failed or ():
+            if what in unknown or what in seen:
+                continue
+            seen.add(what)
+            reason = ' '.join(str(error or '').split())[:SettingsMain.REFUSED_REASON]
+            lines.append(f'{what}: {reason}' if reason else str(what))
+        more = len(lines) - SettingsMain.REFUSED_LINES
+        lines = lines[:SettingsMain.REFUSED_LINES] + ([f'+ {more}'] if more > 0 else [])
+        return '\n'.join(lines)
+
+    def _say_refused(self, failed, unknown, alive: bool):
+        """ the refusal where the user looks: a warning over the settings window (or the main window once it
+        was closed with OK) - the monitor line alone was easy to miss, a remote save looked saved """
+        text = get_strTab('cfg_settings_refused', self._lang).format(SettingsMain.refused_text(failed, unknown))
+        parent = self if alive else getattr(self._root_win, 'main_win', None)
+        try:
+            messagebox.showwarning(get_strTab('settings', self._lang), text, parent=parent)
+        except Exception as ex:     # noqa: BLE001  no Tk (tests, quit): the monitor line stays
+            logger.warning(f'Settings: refusal not shown: {ex!r}')
 
     def _save_tabs(self):
         """ save_config of every built tab -> (first tab with errors, tabs need a redraw, text tags changed) """

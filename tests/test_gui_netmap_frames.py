@@ -233,11 +233,11 @@ class TestCounterChecks(Base):
         self.assertIsNone(f.answer)
 
     def test_compact_has_no_legend(self):
+        # R71 A5: the legend is drawn over the picture behind the 'Legend' button (test_gui_netmap_fine_r71)
         from gui.netmap.frames import LagebildFrame
         f = self.frame(LagebildFrame, compact=True)
-        self.assertEqual(f.legend.winfo_manager(), '')
-        g = self.frame(LagebildFrame)
-        self.assertEqual(g.legend.winfo_manager(), 'pack')
+        self.assertIsNone(f.legend)
+        self.assertFalse(hasattr(f, 'legend_var'))
 
 
 class TestNetrom(Base):
@@ -293,12 +293,19 @@ class TestNetrom(Base):
         self.search('MD7USR', answer)
         self.assertNotIn('routing.trace', self.client.names())             # a search sends nothing
         self.assertEqual(str(self.f.nrr_btn.cget('state')), 'normal')
-        with mock.patch('gui.guiMain.ui_access.core_call_result', return_value=5) as call:
+        with mock.patch('gui.guiMain.ui_access.core_call_result_try', return_value=(5, '')) as call:
             self.f.nrr_check()
         self.assertEqual(call.call_args[0][1], 'routing.trace')
         self.assertEqual(call.call_args[1], {'dest': 'MD4DST'})
         call.call_args[0][2](True, '', [5, ''])
         self.assertIn('NRR sent to MD4DST', self.f.status.cget('text'))
+        # R71: refused at once - the core's reason; no connection - the old line
+        with mock.patch('gui.guiMain.ui_access.core_call_result_try', return_value=(0, 'routing.trace: busy')):
+            self.f.nrr_check()
+        self.assertIn('routing.trace: busy', self.f.status.cget('text'))
+        with mock.patch('gui.guiMain.ui_access.core_call_result_try', return_value=(0, 'no connection to the core')):
+            self.f.nrr_check()
+        self.assertEqual(self.f.status.cget('text'), self.f.s('nm_no_core'))
 
 
 class TestFwd(Base):

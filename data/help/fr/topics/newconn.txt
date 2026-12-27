@@ -1,0 +1,13 @@
+# PoPT help (newconn, fr) - lines <= 79 chars, see data/help/README.txt
+@short Dialogue de connexion : port, cible, chemin, station, local
+En haut les boutons de port : le vert est choisi. Cible : l’indicatif et,
+séparés par des espaces, les digis du chemin (p. ex. "MD2ABC MD3DIG"). Sur les
+ports AXIP aussi IP et port de l’autre station. En dessous la station propre,
+son SSID et le canal. Le menu Historique efface la liste des cibles récentes.
+Local (interne) : relie la station propre choisie directement à une autre
+station propre de ce PoPT, par le lien interne, sans port, rien sur l’air.
+Chemin, AXIP et SSID disparaissent ; la cible est un choix parmi les autres
+stations propres. "(sans CLI)" ou "(arrêt)" : cette station n’accepte pas de
+connexion, PoPT refuse alors avec un message dans le QSO. Le texte tapé va à la
+CLI de la cible. Dans l’historique une telle connexion apparaît comme "<cible>
+(LOCAL)". Rien n’arrive dans la liste MH.

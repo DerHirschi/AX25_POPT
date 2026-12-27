@@ -1,0 +1,20 @@
+# PoPT CLI help (direwolf, cz) - lines <= 79 chars, see data/help/README.txt
+@short Dire Wolf na portu: výstup DCD a vstup „kanál obsazen“
+@see AUTOMATION
+Dvě nastavení se jmenují podobně, ale dělají něco jiného:
+1. „DCD GPIO“ na kartě Dire Wolf portu: vlastní výstup DCD programu Dire
+   Wolf. PoPT zapíše „DCD GPIO n“ do direwolf.conf instance. Dire Wolf
+   nastaví pin, dokud na kanálu rozpozná signál; PoPT jej nečte. -1 = vyp.
+   (z výroby). Jen Linux, nikdy stejný pin jako PTT. GPIO automatizace PoPT
+   a vstup DCD portu tento pin neberou, ani z vlastního direwolf.conf.
+2. „Zdroj kanál obsazen“ na kartě AX.25: odkud PoPT ví, že vysílá jiná
+   stanice (pro „Držet T1 při cizí nosné“). Řádky DCD z Dire Wolf (z
+   výroby), vstup GPIO na lince DCD nebo squelch stanice (jen čtení; z
+   výroby aktivní v nule, odrušení 20 ms, přidržení 100 ms) nebo vyp. (nikdy
+   obsazen).
+Při uložení PoPT odmítne vstup, který je už obsazen: pin sběrnice, pin GPIO
+automatizace nebo pravidla, pin PTT/DCD Dire Wolf, pin jiného portu. Je-li
+při startu přesto obsazen, port použije řádky DCD z Dire Wolf; bezpečnostní
+centrum uvede port, pin a důvod.
+Nikdy nepřivádějte 5 V nebo 12 V přímo na pin: optočlen, viz návod
+doc/direwolf_dcd_gpio.md.

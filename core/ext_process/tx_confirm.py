@@ -186,6 +186,7 @@ class TxConfirm:
         self._ptt_on = False
         self._ptt_on_t = 0.0
         self._dcd_since = None                      # another station's carrier since (time.monotonic())
+        self._dcd_start = None                      # start of that carrier (channel busy, spec 5c)
         self._expired = deque(maxlen=32)            # keys of frames that ran out of time while waiting
         self.enabled = True
         self.stats = dict(ptt=0, none=0, foreign=0, busy=0, late=0, stray=0)
@@ -198,6 +199,7 @@ class TxConfirm:
             self._fails = 0
             self._ptt_on = False
             self._dcd_since = None
+            self._dcd_start = None
             self._expired.clear()
             self.enabled = True
 
@@ -232,6 +234,10 @@ class TxConfirm:
             if parsed[0] == 'dcd':
                 self._hold(t)
                 self._dcd_since = t if parsed[2] else None
+                if not parsed[2]:
+                    self._dcd_start = None
+                elif self._dcd_start is None:
+                    self._dcd_start = t
                 return
             # only Dire Wolf's own order counts: 'PTT n = 1', the frames of the transmission, 'PTT n = 0'.
             # A line out of that order (stray) is ignored: such a line from the air (text of a decoded packet)
@@ -346,6 +352,18 @@ class TxConfirm:
                 if item.frame_id == frame_id:
                     return not item.on_air
             return None
+
+    def channel_busy(self, now: Optional[float] = None) -> Optional[float]:
+        """ spec 5c (P99 B): seconds the channel has been busy with another station's carrier ('DCD n = 1' of
+            Dire Wolf), or None: free, not known (tracker off) or busy longer than MAX_HOLD_S (a stuck DCD is
+            not trusted). Port thread, takes the lock, no I/O """
+        now = self._clock() if now is None else now
+        with self._lock:
+            start = self._dcd_start
+            if not self.enabled or start is None:
+                return None
+            busy = max(0.0, now - start)
+            return busy if busy <= MAX_HOLD_S else None
 
     def waiting_ids(self) -> list:
         """ frame_ids written and not yet on the air, oldest first (tracker off: []) """

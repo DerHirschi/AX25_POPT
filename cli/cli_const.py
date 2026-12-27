@@ -17,6 +17,9 @@ CLI_MINIMAL_CMDS = CLI_DEF_CMD_BASIC + ['TIME', 'STAT']
 # Routing commands of the NODE CLI (cli_cmd_routing.py, TNN syntax). Display for every
 # user level from 'basic' up, changes inside the commands need the SYS login.
 CLI_ROUTING_CMDS = ['NODES', 'DEST', 'ROUTES', 'LINKS', 'PARMS', 'L4PARMS', 'L3MHEARD', 'ROUTING']
+# N107 b (DEV-Rechte): the stability report, read only. In no default level (registry level 'sysop'); sysops of
+# neighbour nodes get it on top (rights_manager.stab_reader), everybody when a level has it (the option 'all')
+STAB_CMD = 'STAB'
 # IP over NET/ROM / AX.25 (TNN IPROUTE, ARP, IPADDR, PING, KERNELIF; IPSTAT = TNN 'STAT I')
 CLI_IP_CMDS = ['IPROUTE', 'ARP', 'IPADDR', 'PING', 'KERNELIF', 'IPSTAT']
 # User right (User-DB / right levels): routing changes in the NODE CLI without SYS login

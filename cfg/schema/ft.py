@@ -356,9 +356,9 @@ _ALL = [
        'Send a directory frame (PID 0xBD) before each rotation of a file, as TNN does.'),
       'bool', owner=_OWNER),
     P('ft_cfg.pb_tx_hours', 'ft.pacsat', ('PACSAT: Sendezeit', 'PACSAT: send window'),
-      ('Nur in diesen Stunden (Ortszeit) senden, z. B. 22-06. Leer = immer.',
-       'Send only in these hours (local time), e.g. 22-06. Empty = always.'),
-      'str', max_len=5, owner=_OWNER),
+      ('Nur in diesen Stunden (Ortszeit) senden, z. B. 22-06. Leer = immer. Ein ungültiger Wert heißt nie.',
+       'Send only in these hours (local time), e.g. 22-06. Empty = always. An invalid value means never.'),
+      'str', max_len=16, owner=_OWNER),
 ]
 
 # only the keys this ft_cfg.py has (older or newer file transfer code in the same tree)

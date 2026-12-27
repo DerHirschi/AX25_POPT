@@ -295,7 +295,8 @@ class TestCfgLocalFields(Base):
         self.step_up(True)
         with self.assertRaisesRegex(CommandRefused, secret_gate.STEP_UP_REQUIRED):
             self.adm.call(self.set, area='db_cfg', value=self.value('db_cfg', password='MDpw-new'))
-        self.adm.call(self.set, area='db_cfg', value=self.value('db_cfg', password='***', host='db2'))
+        # the redact mark keeps the stored password: no step-up (host would be an endpoint now, CORE-148 3)
+        self.adm.call(self.set, area='db_cfg', value=self.value('db_cfg', password='***'))
         self.run_jobs()
         self.assertEqual(len(self.ran), 1)
 
@@ -530,7 +531,9 @@ class TestNotices(Base):
         f5 = self.cmd('userdb.sysweb_access_set', args={'call': str, 'role': str, 'password': (str, '')})
         for helper, fnc in (('gui_admins', lambda *a, **k: frozenset({'MD1ADM'})),
                             ('gui_admins_after', lambda *a, **k: frozenset({'MD1ADM', 'MD5OPR'})),
-                            ('own_account_hit', lambda *a, **k: False), ('f5_action', lambda *a, **k: 'admin_grant'),
+                            ('own_account_hit', lambda *a, **k: False),
+                            ('f5_action', lambda cmd, *a, **k: 'admin_grant' if cmd == 'userdb.sysweb_access_set'
+                             else ''),       # like the real one: '' for every other name (asked for all, R71)
                             ('rights_opening', lambda *a, **k: '')):
             p = mock.patch.object(rm, helper, fnc, create=True)
             p.start()

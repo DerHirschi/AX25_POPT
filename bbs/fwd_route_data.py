@@ -16,6 +16,16 @@ fwdNodes). Each section fails on its own (empty, logged throttled); the others s
       'partners': {call: {'configured', 'port_id', 'state', 'blocked', 'last_ts', 'last_ok', 'last_good',
                           'errors', 'fail_since', 'runs', 'aborts', 'mails_48h': {'rx', 'tx'}}},
       'queue':    {call: {'open', 'oldest', 'max_try'}},
+      R71 (PRIO 101 c, rules B6-B10 of core/route_audit, spec route_audit_spec 7):
+      'suggestions': [{'kind' (direct|second|partner_bad), 'subject', 'via', 'n', 'reasons', 'how', 'hops',
+                       'saved_hops', 'med_s', 'offers', 'dup', 'connects', 'conn_err'}]
+                                                 the 58c suggestions as the forward settings show them (quiet
+                                                 ones - declined, accepted - are not in it)
+      'bl_groups':   [{'group', 'member'}]       a member of a confirmed bulletin group got no bulletin from
+                                                 another member for 30 days (58d)
+      'edges_in':    [{'src', 'n', 'med_s'}]     the 58c edges partner -> own box of the last 30 days
+      'fwdneg':      [{'call', 'time'}]          finished FWDNEG negotiations waiting for the sysop
+      partners[call] also 'balance_pn' (the 58d switch), 'measured' (sessions in the speed), 'down' (58d)
     }
 
 Memory values (state, mails_48h, queue 'oldest') start again after a restart; since_start tells the reader from
@@ -135,7 +145,53 @@ def _partners(bbs, now: float) -> dict:
             'runs': speed.get('runs', 0),
             'aborts': speed.get('aborts', 0),
             'mails_48h': _mails_48h(bbs, call, now),
+            'balance_pn': bool(cfg.get('fwd_balance_pn', False)),
+            'measured': _num(speed.get('measured')),
+            'down': bool(status.is_down(call, bbs._balance_hours(), now)),
         }
+    return out
+
+
+SUGGEST_FIELDS = ('kind', 'subject', 'via', 'n', 'reasons', 'how', 'hops', 'saved_hops', 'med_s', 'offers', 'dup',
+                  'connects', 'conn_err')
+SUGGEST_MAX = 200
+BL_GROUPS_MAX = 200
+EDGES_IN_MAX = 200
+FWDNEG_MAX = 50
+
+
+def _plain(value):
+    if isinstance(value, (list, tuple)):
+        return [_text(v)[:20] for v in value][:10]
+    if value is None or isinstance(value, (bool, int, float)):
+        return value
+    return _text(value)[:40]
+
+
+def _suggestions(bbs, now: float) -> list:
+    out = []
+    for sug in list(bbs.get_partner_suggestions(now) or ())[:SUGGEST_MAX]:
+        if isinstance(sug, dict) and sug.get('kind'):
+            out.append({k: _plain(sug.get(k)) for k in SUGGEST_FIELDS})
+    return out
+
+
+def _bl_groups(bbs, now: float) -> list:
+    return [{'group': _text(g)[:20], 'member': _base(m)}
+            for g, m in list(bbs.get_bl_group_warnings(now) or ())[:BL_GROUPS_MAX]]
+
+
+def _edges_in(bbs, now: float) -> list:
+    return [{'src': _base(e.get('src')), 'n': _num(e.get('n')), 'med_s': e.get('med_s')}
+            for e in list(bbs.get_fwd_edges_in(now) or ())[:EDGES_IN_MAX] if isinstance(e, dict)]
+
+
+def _fwdneg(bbs) -> list:
+    out = []
+    for d in list(bbs.get_fwdneg_drafts() or ())[:FWDNEG_MAX]:
+        if isinstance(d, dict) and d.get('call'):
+            ts = d.get('time')
+            out.append({'call': _base(d.get('call')), 'time': float(ts) if isinstance(ts, (int, float)) else None})
     return out
 
 
@@ -151,6 +207,12 @@ def _queue(bbs) -> dict:
     return out
 
 
+def queue_of(bbs) -> dict:
+    """ {call: {'open', 'oldest', 'max_try'}} of the open forward entries per partner (memory); also read by
+        bbs_main.get_fwd_net (spec 3.20 partners[call].queue) """
+    return _queue(bbs)
+
+
 def build(bbs, now=None) -> dict:
     now = time.time() if now is None else float(now)
     own = _base((bbs.get_pms_cfg() or {}).get('user', ''))
@@ -163,4 +225,8 @@ def build(bbs, now=None) -> dict:
         'nodes': _section('nodes', lambda: _nodes(db), []) if db is not None else [],
         'partners': _section('partners', lambda: _partners(bbs, now), {}),
         'queue': _section('queue', lambda: _queue(bbs), {}),
+        'suggestions': _section('suggestions', lambda: _suggestions(bbs, now), []),
+        'bl_groups': _section('bl_groups', lambda: _bl_groups(bbs, now), []),
+        'edges_in': _section('edges_in', lambda: _edges_in(bbs, now), []),
+        'fwdneg': _section('fwdneg', lambda: _fwdneg(bbs), []),
     }

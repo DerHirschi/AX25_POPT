@@ -507,6 +507,24 @@ class FwdNet:
     origins: list = field(default_factory=list)     # [(origin, via, n, med_hops)]
     days: int = 0
     more: bool = False
+    edge_rows: list = field(default_factory=list)   # [(src, dst, n, n_bl, med_s, last_day)] one per direction (R71 C1)
+    med_s: dict = field(default_factory=dict)       # edge key -> run time (s), the n-weighted mean of both directions
+
+    def kpi(self) -> dict:
+        """ C1 (R71): boxes, edges, partners, median run time (s, None without), partners down """
+        runs = sorted(r[4] for r in self.edge_rows if r[4] is not None)
+        med = None
+        if runs:
+            mid = len(runs) // 2
+            med = runs[mid] if len(runs) % 2 else (runs[mid - 1] + runs[mid]) / 2
+        partners = set(self.partners) | {c for c, st in self.graph.stations.items() if 'partner' in st.flags}
+        return {'boxes': len(self.graph.stations), 'edges': len(self.graph.edges), 'partners': len(partners),
+                'med_s': med, 'down': sum(1 for p in self.partners.values() if p.get('down'))}
+
+    def state(self, call: str) -> str:
+        """ a partner's state for the schema: 'down', 'held' (DEV-BBS: partners[call].held) or '' """
+        p = self.partners.get(call) or {}
+        return 'down' if p.get('down') else 'held' if p.get('held') else ''
 
 
 def parse_fwd_net(answer) -> FwdNet:
@@ -528,19 +546,26 @@ def parse_fwd_net(answer) -> FwdNet:
             continue
         flags = tuple(f for f in ('partner', 'passive') if node.get(f))
         st = g.stations.get(call) or Station(call, typ='bbs')
-        st.alias = str(node.get('address') or node.get('region') or '')
+        st.alias = str(node.get('haddr') or node.get('region') or '')       # R71: 'haddr' (was 'address')
         st.last = _f(node.get('last'))
         st.flags = flags
         g.stations[call] = st
     seen = {}
+    weight = {}
     for raw in _rows(answer, 'edges'):
         if not isinstance(raw, Mapping):
             continue
         a, b = norm_call(raw.get('src')), norm_call(raw.get('dst'))
         if not a or not b or a == b:
             continue
+        med = _f(raw.get('med_s'))
+        out.edge_rows.append((a, b, max(0, _i(raw.get('n'), 0)), max(0, _i(raw.get('n_bl'), 0)), med,
+                              _f(raw.get('last_day'))))
         edge = Edge(a, b, 'bbs', 'proven' if own in (a, b) else 'reported', _f(raw.get('last_day')),
                     max(1, _i(raw.get('n'), 1)), dir='ab')
+        if med is not None:
+            s_n, s_w = weight.get(edge.key, (0.0, 0))
+            weight[edge.key] = (s_n + med * edge.n, s_w + edge.n)
         old = seen.get(edge.key)
         if old is not None:
             old.n += edge.n
@@ -551,6 +576,7 @@ def parse_fwd_net(answer) -> FwdNet:
         g.edges.append(edge)
         for call in (a, b):
             g.stations.setdefault(call, Station(call, typ='bbs'))
+    out.med_s = {k: s_n / s_w for k, (s_n, s_w) in weight.items() if s_w}
     for raw in _rows(answer, 'origins'):
         if isinstance(raw, Mapping) and raw.get('origin'):
             out.origins.append((norm_call(raw.get('origin')), norm_call(raw.get('via')), _i(raw.get('n')),

@@ -1,0 +1,11 @@
+# PoPT CLI help (weblite, esp) - lines <= 79 chars, see data/help/README.txt
+@short BBS web por IP NET/ROM (/lite): buzón en el navegador por radio
+@see SYSWEB, KERNELIF, FERN_GUI
+Con el interruptor web.bbs la página ligera /lite del BBS web escucha también
+en la IP del kernel (popt0). Las estaciones de radio leen y escriben allí su
+correo en el navegador.
+Atención: inicios de sesión y mensajes van por radio en texto plano, como con
+telnet. Cualquiera que escuche puede leer la contraseña. Las cuentas admin y
+sysop no pueden entrar allí.
+Por radio no hay registro ni cambio de contraseña, ni converse ni mapa.
+Remitentes solo de las redes permitidas, como mucho dos conexiones a la vez.

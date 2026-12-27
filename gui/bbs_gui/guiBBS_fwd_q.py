@@ -9,8 +9,10 @@ from cfg.constant import CLI_TYP_BOX, CLI_TYP_TASK_FWD
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab, format_number, conv_time_DE_str, conv_timestamp_delta
+from gui.bbs_gui import bbs_async_snap
+from gui.bbs_gui.bbs_async_snap import AsyncSnap, call_soon
 from gui.bbs_gui.bbs_fwd_jump import show_in_route_audit
-from gui.bbs_gui.guiBBS_fwd_start import StartWatch, partner_rows, pick_calls, result_text
+from gui.bbs_gui.guiBBS_fwd_start import StartWatch, partner_rows_soon, pick_calls, result_text
 from gui.gui_classes.guiCL_popup import popup_menu
 from gui.guiMain import ui_access
 
@@ -110,6 +112,9 @@ class BBS_fwd_Q(tk.Toplevel):
         self._selected_fwdid        = []
         self._old_conn_hist_len     = 0     # sequence number of the next entry (mh.get_conn_hist_seq)
         self._conn_hist_gen         = None  # generation of the MH history (changes at a reset)
+        self._conn_ticket           = 0     # PRIO 98 (R71): the open mh.conn_hist page ticket, 0 = none
+        self._conn_round            = 0     # a reset (filter) makes an answer of the round before stale
+        self._conn_closed           = False
         self._rev_conn_his          = False
         self._shown_rows            = {}        # tree name: rows shown (_fill_if_changed)
         self._conn_his_iids         = deque()   # rows of the connection history, oldest first (CONN_HIS_MAX_ROWS)
@@ -117,6 +122,9 @@ class BBS_fwd_Q(tk.Toplevel):
         ##########################################################################################
         self._fwd_q_filter_var          = tk.StringVar(self, value='')
         self._fwd_q_polled              = -FWD_Q_POLL_S     # monotonic time of the last read
+        # PRIO 98 (R71): the two snapshots without waiting in the Tk thread (query_async when the version changed)
+        self._snap_state                = AsyncSnap(root_win, 'bbs.fwd_q_state')
+        self._snap_queue                = AsyncSnap(root_win, 'bbs.fwd_queue')
         self._conn_hist_label_var       = tk.StringVar(self, value='')
         self._port_filter_var           = tk.StringVar(self, value='')
         self._typ_filter_var            = tk.StringVar(self, value='')
@@ -429,7 +437,7 @@ class BBS_fwd_Q(tk.Toplevel):
 
     def _state(self) -> dict:
         """ the snapshot bbs.fwd_q_state: {'ports': {port_id: {...}}, 'partners': {call: {...}}} """
-        state = ui_access.snapshot(self._root_win, 'bbs.fwd_q_state')
+        state = self._snap_state.get()
         return state if hasattr(state, 'get') else {}
 
     def _update_stat_tree_data(self):
@@ -826,8 +834,8 @@ class BBS_fwd_Q(tk.Toplevel):
         active_only = self._fwd_q_filter_var.get() == 'active'
         if force_update or now - self._fwd_q_polled >= FWD_Q_POLL_S:
             self._fwd_q_polled = now
-            ui_access.core_call(self._root_win, 'bbs.fwd_queue_load', active_only=active_only)   # DB: worker
-        table = ui_access.snapshot(self._root_win, 'bbs.fwd_queue')
+            call_soon(self._root_win, 'bbs.fwd_queue_load', active_only=active_only)    # DB: worker, no wait
+        table = self._snap_queue.get()
         if not hasattr(table, 'get') or bool(table.get('active_only')) != active_only or not table.get('ts'):
             return                                      # the load of this filter is not there yet
         data = [list(row) for row in table.get('rows', ())]
@@ -895,10 +903,45 @@ class BBS_fwd_Q(tk.Toplevel):
         return since, entries
 
     def _update_conn_his(self):
-        got = self._read_conn_his()
-        if got is None:
+        """ PRIO 98 (R71): with a polling collector the pages come over query_async, one ticket at a time, the
+            next page asked when one came; the table is filled when the last came. A stand-in without one (tests,
+            a client without query_async) reads at once as before """
+        if bbs_async_snap._async_ok(self._root_win):      # one switch for the window (tests patch it there)
+            if not self._conn_ticket and not self._conn_closed:
+                self._ask_conn_page(self._conn_round, self._old_conn_hist_len, [], CONN_HIST_PAGES)
             return
-        end, new_entries = got
+        got = self._read_conn_his()
+        if got is not None:
+            self._apply_conn_his(*got)
+
+    def _ask_conn_page(self, rnd: int, since: int, entries: list, left: int):
+        def came(ok, _error, page=None):
+            self._conn_ticket = 0
+            if self._conn_closed or rnd != self._conn_round or not ok or not hasattr(page, 'get'):
+                return
+            if page.get('gen') != self._conn_hist_gen:
+                self._clear_conn_his()
+                self._conn_hist_gen = page.get('gen')
+                if since:
+                    if left > 1:
+                        self._ask_conn_page(rnd, 0, [], left - 1)
+                    return
+            entries.extend(conn_hist_entry(ent) for ent in page.get('entries') or ())
+            seq = int(page.get('seq') or 0)
+            if page.get('more') and left > 1:
+                self._ask_conn_page(rnd, seq, entries, left - 1)
+                return
+            self._apply_conn_his(seq, entries)
+        self._conn_ticket = int(ui_access.core_query_async(self._root_win, CONN_HIST_QUERY, came, since=since) or 0)
+
+    def _drop_conn_ask(self):
+        """ an open page ask is stale (filter reset, closing): cancelled, its answer would change nothing """
+        self._conn_round += 1
+        if self._conn_ticket:
+            ui_access.core_query_cancel(self._root_win, self._conn_ticket)
+            self._conn_ticket = 0
+
+    def _apply_conn_his(self, end: int, new_entries: list):
         if end == self._old_conn_hist_len and not new_entries:
             return
         port_filter_var = self._port_filter_var.get()
@@ -1015,6 +1058,7 @@ class BBS_fwd_Q(tk.Toplevel):
         self._conn_entries.clear()
 
     def _on_filter_select(self):
+        self._drop_conn_ask()
         self._clear_conn_his()
         self._old_conn_hist_len = 0
         self._update_conn_his()
@@ -1051,8 +1095,9 @@ class BBS_fwd_Q(tk.Toplevel):
     def _del_fwd_id(self):
         if not self._selected_fwdid:
             return
-        ui_access.core_call(self._root_win, 'bbs.fwd_q_delete', fwd_ids=[str(f) for f in self._selected_fwdid],
-                            calls=[str(c) for c in self._selected_bbs])
+        # PRIO 98 (R71): the clicks send over call_async (call_soon), no wait for the job id; the snapshot follows
+        call_soon(self._root_win, 'bbs.fwd_q_delete', fwd_ids=[str(f) for f in self._selected_fwdid],
+                  calls=[str(c) for c in self._selected_bbs])
         self._selected_fwdid = []
         self._selected_bbs   = []
         self._update_fwdQ_tree(force_update=True)
@@ -1070,8 +1115,9 @@ class BBS_fwd_Q(tk.Toplevel):
         self._start_watch.start([str(c) for c in self._selected_bbs], self._show_fwd_result)
 
     def _do_fwd_all(self):
-        """ every partner with outgoing connect (as BBS.fwd_start_all) """
-        self._start_watch.start(pick_calls(partner_rows(self._root_win), True), self._show_fwd_result)
+        """ every partner with outgoing connect (as BBS.fwd_start_all); PRIO 98: the list over query_async """
+        partner_rows_soon(self._root_win,
+                          lambda rows: self._start_watch.start(pick_calls(rows, True), self._show_fwd_result))
 
     def _show_fwd_result(self, results: dict):
         self.fwd_info.configure(text=result_text(results, self._getTabStr).replace('\n', '   ·   '))
@@ -1079,7 +1125,7 @@ class BBS_fwd_Q(tk.Toplevel):
     def _do_timeout_reset(self):
         bbs_call = self._get_bbs_tab()
         if bbs_call:
-            ui_access.core_call(self._root_win, 'bbs.timeout_reset', call=bbs_call)
+            call_soon(self._root_win, 'bbs.timeout_reset', call=bbs_call)
 
     def _do_block_reset(self):
         port = self._port_sel_var.get()
@@ -1087,14 +1133,14 @@ class BBS_fwd_Q(tk.Toplevel):
             port_id = int(port)
         except ValueError:
             return
-        ui_access.core_call(self._root_win, 'bbs.port_block_reset', port_id=port_id)
+        call_soon(self._root_win, 'bbs.port_block_reset', port_id=port_id)
 
     ###############################
     def _reset_fwd_statistic(self):
         if messagebox.askokcancel(title=self._getTabStr('msg_box_delete_data'),
                                   message=self._getTabStr('msg_box_delete_data_msg'),
                                   parent=self):
-            ui_access.core_call(self._root_win, 'bbs.statistic_reset')     # the snapshot follows (bbs_changed)
+            call_soon(self._root_win, 'bbs.statistic_reset')     # the snapshot follows (bbs_changed)
 
     ###############################
     #
@@ -1113,6 +1159,10 @@ class BBS_fwd_Q(tk.Toplevel):
         self._tabctl_i = next((k for k, f in self._tab_frames.items() if str(f) == str(current)), TAB_QUEUE)
 
     def _close(self):
+        self._conn_closed = True
+        self._drop_conn_ask()
         self._start_watch.close()
+        self._snap_state.close()
+        self._snap_queue.close()
         self._root_win.toplevel_manager.BBS_fwd_q_list = None
         self.destroy()

@@ -85,6 +85,13 @@ def aprs_pack(pack) -> dict:
     return pack
 
 
+def refusal_text(key: str) -> str:
+    """ the text of a refusal key (cfg/string_tab_remote) in the GUI's language """
+    from cfg.popt_config import POPT_CFG
+    from fnc.str_fnc import get_strTab
+    return str(get_strTab(key, POPT_CFG.get_guiCFG_language()) or '')
+
+
 def _done_on_window(done, what: str, *args):
     """ GUI-2-177 Fund 1 (KOORDINATION>GUI-196): a window closed while its command or slow query ran - its done
     reaches destroyed widgets. That TclError is logged as debug and the other events of this round go on; any
@@ -352,10 +359,34 @@ class TkUiCollector:
                     logger.error("UI events: no UI client and no core: the config save requested by the core is lost")
 
     def _ev_job_done(self, f: dict):
-        """ the result of a command the window waits for (core_call_then); the others it does not show """
+        """ the result of a command the window waits for (core_call_then); of the others only a known refusal of
+        the core for this window's own client (the channel lock, commands.refusal_key) shows, translated """
         done = self.job_waiters.pop(f.get('id'), None)
         if done is not None:
             _done_on_window(done, 'job_done', bool(f.get('ok')), str(f.get('error') or ''))
+        elif not f.get('ok'):
+            self._show_refusal(f)
+
+    def _show_refusal(self, f: dict):
+        """ KOORDINATION>CORE-148 5: chan.send / disconnect / set_rnr ... go out with core_call (no waiter); the
+        channel lock's refusal reaches the user in the monitor in the GUI's language - only for the own client
+        (the local Tk collector also hears the jobs of remote clients) """
+        try:
+            from core.ui_port.commands import refusal_key
+            key = refusal_key(f.get('error'))
+            gui = getattr(self, '_gui', None)
+            if not key or gui is None:
+                return
+            client = self._client_now()
+            own = getattr(client, 'client_id', None) if client is not _NO_GETTER else None
+            if not own or str(f.get('tag') or '') != str(own):
+                return
+            show = getattr(gui, 'sysMsg_to_monitor', None)
+            text = refusal_text(key)
+            if callable(show) and text:
+                show(text)
+        except Exception as ex:     # noqa: BLE001  a hint only: the command was refused either way
+            logger.debug(f'UI events: refusal not shown: {ex!r}')
 
     def _ev_snapshot_changed(self, f: dict):
         """ S3.4a: the versions come over the client's own subscription (snap_versions), not this one """

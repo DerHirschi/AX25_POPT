@@ -188,12 +188,43 @@ def is_blocked(call_str: str, user_db=None, global_rights=None) -> bool:
     return bool(blocked_reason(call_str, user_db, global_rights))
 
 
+def stab_reader(call_str: str, neighbours, user_db=None, global_rights=None) -> str:
+    """ N107 b (CLI STAB, read only): why this station may read the stability report on top of its rights
+    level - 'neighbour': its base call is a routing neighbour, on every way the same (N107 b names the sysops
+    of neighbour nodes, not a way; test_node_conn_matrix: the same rights on every way); 'node_sysop': the user DB names its base call as Sysop_Call of a routing neighbour's entry (set at this
+    station, never by the station itself); '' none. The own sysop (SYS login) and a level with STAB (the
+    option "everybody") come through the normal rights. A blocked station: ''. Never raises: in doubt ''.
+    The caller passes only a proven call (no telnet guest, no call taken over by an alias). """
+    try:
+        base = _base_call_of(call_str)
+        if not base or is_blocked(call_str, user_db, global_rights):
+            return ''
+        nbr = {_base_call_of(c) for c in (neighbours or ()) if _base_call_of(c)}
+        if not nbr:
+            return ''
+        if base in nbr:
+            return 'neighbour'
+        if user_db is None:
+            user_db = _default_db()
+        for node in sorted(nbr):
+            entry = user_db.get_entry(node, add_new=False)
+            if entry is not None and _base_call_of(str(getattr(entry, 'Sysop_Call', '') or '')) == base:
+                return 'node_sysop'
+        return ''
+    except Exception as ex:     # noqa: BLE001  fail-closed: the normal rights stay
+        log_throttled(logger, logging.WARNING, ('stab_reader',), f'rights: STAB reader not decided: {ex!r}')
+        return ''
+
+
 # L20: sysop roles for the GUI / system web / later PRP-admin (DEV-Core §7.8, H6). A BBS web account
 # (web_state, web_pw_hash) never gives one of them.
 GUI_ROLES = ('admin', 'operator', 'viewer')
 GUI_PW_MIN_LEN = 10
 GUI_ADMIN_PW_MIN_LEN = 12     # KOORDINATION (SECURITY>KOORDINATION-433): a new or changed admin password
 GUI_PW_ITERATIONS = 200000
+# PRIO 104 K-4 (SECURITY>PRP-66): the PRP console warns below this length; stored is only the bool (prp_pw_len_ok)
+PRP_PW_GOOD_LEN = 10
+PRP_PW_LEN_FIELD = 'prp_pw_len_ok'
 
 
 def gui_role_of(call_str: str, user_db=None, global_rights=None) -> str:
@@ -433,21 +464,47 @@ def own_account_hit(cmd: str, args: dict, own_base: str, user_db=None) -> bool:
     return False
 
 
+# KOORDINATION R71 (after SECURITY>KOORDINATION-458): F5 also covers the other passwords of another admin's call -
+# SYS, PRP, mail and telnet; set or cleared. telnet_access_set counts only with a password (a mode alone is none).
+# SECURITY>KOORDINATION-462 SOLL: the GUI/system web password cleared too, and every other way to a password of
+# that call: the BBS mail server password (bbs.mailsrv_set_pw) and the fields sys_pw / bbs_pw of
+# userdb.entry_set (ENTRY_PW_FIELDS, set or emptied). Not passwords of an account: access switches
+# (mail_access_set, mailsrv_set_access), sync and PRP UI keys (udbsync.*, prp.ui_key_*), chan.priv_login
+F5_PASSWORD_CMDS = frozenset({'userdb.prp_password_set', 'userdb.sys_password_set', 'userdb.mail_pw_set',
+                              'userdb.mail_pw_clear', 'userdb.telnet_access_set', 'userdb.telnet_password_clear',
+                              'userdb.sysweb_password_clear', 'bbs.mailsrv_set_pw'})
+ENTRY_PW_FIELDS = ('sys_pw', 'bbs_pw')
+F5_CMDS = frozenset({'userdb.sysweb_access_set', 'userdb.entry_set'}) | F5_PASSWORD_CMDS
+
+
 def f5_action(cmd: str, args: dict, own_base: str, user_db=None, global_rights=None) -> str:
     """ SECURITY>RECHTE-40 SOLL 2 (F5, step-up always): 'admin_grant' - another account becomes admin;
-    'admin_pw' - a password for another account that is admin now; '' otherwise. Only
-    userdb.sysweb_access_set (the one command for role and GUI password). Raises on bad arguments. """
-    if cmd != 'userdb.sysweb_access_set':
+    'admin_pw' - a password for another account that is admin now (the GUI password of sysweb_access_set, and
+    since R71 the SYS, PRP, mail and telnet password of that call, set or cleared: F5_PASSWORD_CMDS); ''
+    otherwise - also for the own call (own_account_hit, or the switch gui.step_up for the other passwords).
+    Any other cmd: '' without looking at args. Raises on bad arguments. """
+    if cmd not in F5_CMDS:
         return ''
     if user_db is None:
         user_db = _default_db()
     own = _base_call_of(str(own_base or ''))
     base = _base_call_of(str(args['call']))
     if not base or base == own:
-        return ''                       # the own account: own_account_hit (core_only)
-    role, password = str(args.get('role') or ''), str(args.get('password') or '')
+        return ''                       # the own account: own_account_hit (core_only) or the switch
     entry = user_db.get_entry(base, add_new=False)
     stored_role = str(getattr(entry, 'gui_role', '') or '') if entry is not None else ''
+    if cmd == 'userdb.entry_set':
+        fields = args.get('fields')
+        if stored_role != 'admin' or not isinstance(fields, dict):
+            return ''
+        return 'admin_pw' if any(key in fields for key in ENTRY_PW_FIELDS) else ''
+    if cmd in F5_PASSWORD_CMDS:
+        if stored_role != 'admin':
+            return ''
+        if cmd == 'userdb.telnet_access_set' and not str(args.get('password') or ''):
+            return ''                   # only the access mode
+        return 'admin_pw'
+    role, password = str(args.get('role') or ''), str(args.get('password') or '')
     if role == 'admin' and stored_role != 'admin':
         return 'admin_grant'
     if password and (stored_role == 'admin' or role == 'admin'):
@@ -1310,7 +1367,10 @@ class PRPRightsManager:
             return f"no user DB entry for '{call_str}'"
         replaced = bool(getattr(entry, PRP_SECRET_FIELD, None))
         setattr(entry, PRP_SECRET_FIELD, prp_hash_hex(password))
+        # PRIO 104 K-4 (SECURITY>PRP-66): only whether it was long enough, never the length or the password
+        setattr(entry, PRP_PW_LEN_FIELD, len(str(password)) >= PRP_PW_GOOD_LEN)
         replaced = self._clear_ssid_field(call_str, PRP_SECRET_FIELD) or replaced
+        self._clear_flag(call_str, PRP_PW_LEN_FIELD, keep_base=True)
         # a replaced secret revokes the old one: at once (SECURITY>USERDB-21); a first one: background
         _save_change(self._user_db, revoke=replaced)
         self._keep_sync(call_str)
@@ -1322,7 +1382,9 @@ class PRPRightsManager:
         """ Removes the PRP secret of call_str: on the base call AND on every SSID entry of it (U7,
         SECURITY>RECHTE-24). N169: the SYS password stays (clear_sys_login_password). Saved at once. """
         from UserDB.prp_secret import PRP_SECRET_FIELD
-        if self._clear_field(call_str, PRP_SECRET_FIELD):
+        self._clear_flag(call_str, PRP_PW_LEN_FIELD)            # K-4: first, so the save below takes it along
+        removed = self._clear_field(call_str, PRP_SECRET_FIELD)
+        if removed:
             self._note_revoked(self._base_call(call_str), True)
             logger.info(f"PoPT Rights: PRP password of {call_str} removed")
             _audit_password('prp_pw_removed', self._base_call(call_str), by)
@@ -1353,6 +1415,23 @@ class PRPRightsManager:
         and offer to remove both. Never a password or hash out of here. """
         from UserDB.prp_secret import same_as_sys
         return same_as_sys(self._user_db.get_entry(self._base_call(call_str), add_new=False) or None)
+
+    def prp_pw_len_ok(self, call_str: str):
+        """ PRIO 104 K-4 (SECURITY>PRP-66): True/False whether the PRP password in use (base call first, else the
+        SSID entry, as get_prp_secret) had at least PRP_PW_GOOD_LEN characters when it was set; None = unknown
+        (no PRP password, set before R71, migrated from the SYS password or an error). Only the console's warning
+        reads it - it never refuses anything. """
+        from UserDB.prp_secret import entry_secret
+        try:
+            base, entry = self._rights_entries(call_str)
+            for src in (base, entry):
+                if entry_secret(src):
+                    value = getattr(src, PRP_PW_LEN_FIELD, None)
+                    return value if isinstance(value, bool) else None
+        except Exception as ex:     # noqa: BLE001 - unknown, the console says pw_unknown
+            log_throttled(logger, logging.WARNING, ('prp_pw_len_ok', type(ex).__name__),
+                          f"PoPT Rights: PRP password length mark unreadable ({type(ex).__name__})")
+        return None
 
     def has_prp_password(self, call_str: str) -> bool:
         """ a PRP secret on the base call or on any of its SSID entries (what clear_prp_password removes) """
@@ -1392,6 +1471,17 @@ class PRPRightsManager:
         if removed:
             _save_change(self._user_db, revoke=True)
         return removed
+
+    def _clear_flag(self, call_str: str, field: str, keep_base: bool = False):
+        """ field to None (False too) on every SSID entry and, unless keep_base, on the base call; without a save
+        of its own (the caller saves) """
+        base = self._base_call(call_str)
+        entries = self._ssid_entries(base)
+        if not keep_base:
+            entries.append(self._user_db.get_entry(base, add_new=False))
+        for entry in entries:
+            if entry is not None and getattr(entry, field, None) is not None:
+                setattr(entry, field, None)
 
     def _clear_ssid_passwords(self, base: str) -> bool:
         """ the SYS password off on every entry <base>-<ssid> (old name) """

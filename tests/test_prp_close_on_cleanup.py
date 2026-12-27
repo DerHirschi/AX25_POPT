@@ -72,6 +72,19 @@ def test_prpremote_close_never_raises():
     assert log.warning.called
 
 
+def test_prpremote_close_ends_the_shell():
+    """ PRIO 104: link gone -> the shell of this connection ends; an error there is logged, never raised """
+    prp = mock.Mock(spec=PRPremote)
+    prp._uid = 'MD1ABC:MD1BBS'
+    prp._log_stream, prp._remote_monitor, prp._prp_admin = mock.Mock(), mock.Mock(), mock.Mock()
+    PRPremote.close(prp)
+    prp._prp_admin.close_shell.assert_called_once_with('link')
+    prp._prp_admin.close_shell.side_effect = RuntimeError('boom')
+    with mock.patch('prp.prp_remote.logger') as log:
+        PRPremote.close(prp)
+    assert log.warning.called
+
+
 def test_ax25_conn_cleanup_closes_prp():
     prp = mock.Mock()
     conn = mock.Mock(tx_buf_ctl=False, _prp_remote=prp)

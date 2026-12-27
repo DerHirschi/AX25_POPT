@@ -1,0 +1,238 @@
+"""
+Remote GUI (R71): the connect dialog - host, port, TLS, call and the GUI password of one station (core), and the
+same dialog again after a lost login (only the password; the window behind it stays, read only).
+
+- The password is taken out of the entry before it goes to the client (login_async / relogin_async) and kept
+  nowhere: not in the dialog, the profile file or a log (fern_gui 4.1; no system password store, KOORDINATION R71).
+- The client's done comes in its poll(): before the main window exists nobody else polls it, so the dialog polls it
+  while it waits (POLL_MS).
+- The certificate: unknown at the first connect - the user compares the fingerprint and takes it (pinned per core
+  address in the GUI's own file, connect_model.ProfileStore); changed - a warning with both fingerprints, never
+  taken silently. After taking it the password is entered again (it was not kept). Logging in again after a lost
+  login never takes a certificate: refused only, the pin stays (SECURITY-448 SOLL 1).
+- One dialog at a time (open_dialog lifts the one that is open). No scroll, its own size.
+Logic in gui/remote_connect/connect_model.py (Tk-free).
+"""
+import logging
+import tkinter as tk
+from tkinter import messagebox, ttk
+
+from cfg.log_helpers import log_throttled
+from cfg.logger_config import logger
+from gui.remote_connect import connect_model as cm
+
+POLL_MS = 50
+WRAP = 380
+_OPEN = None
+
+
+class ConnectDialog(tk.Toplevel):
+    """ factory(host, port, tls, pin) -> a new client (NetClient interface, GUI>WEB-11); client given: log in again
+        on it (relogin_async) - host, port, TLS and call stay as they were (profile). on_connected(client, info,
+        profile) once logged in; on_cancel() when closed without """
+
+    def __init__(self, parent, tr, store, factory=None, on_connected=None, client=None, why: str = '',
+                 on_cancel=None, profile=None):
+        super().__init__(parent)
+        self._tr, self._store, self._factory = tr, store, factory
+        self._on_connected, self._on_cancel = on_connected, on_cancel
+        self._again = client is not None
+        self._client = client
+        self._waiting = False
+        self._done_ok = False
+        self._poll_job = None
+        self.title(tr('rcon_title_again' if self._again else 'rcon_title'))
+        self.resizable(False, False)
+        try:
+            top = parent.winfo_toplevel()
+            if top.winfo_viewable():        # --remote: the root is hidden, a transient dialog would be too
+                self.transient(top)
+        except (tk.TclError, AttributeError):
+            pass        # no window to stay on top of: a free dialog
+        prof = cm.clean(profile) if profile else store.last_profile()
+        self._host = tk.StringVar(self, value=prof.get('host', ''))
+        self._port = tk.StringVar(self, value=str(prof.get('port', cm.DEFAULT_PORT)))
+        self._tls = tk.BooleanVar(self, value=bool(prof.get('tls')))
+        self._call = tk.StringVar(self, value=prof.get('call', ''))
+        page = ttk.Frame(self, padding=10)
+        page.pack(fill=tk.BOTH, expand=True)
+        if self._again:
+            ttk.Label(page, text=tr('rcon_again_hint').format(tr(cm.why_key(why))), wraplength=WRAP,
+                      justify=tk.LEFT).grid(row=0, column=0, columnspan=2, sticky='w', pady=(0, 6))
+        state = 'disabled' if self._again else 'normal'
+        rows = (('rcon_host', ttk.Entry(page, textvariable=self._host, width=26, state=state)),
+                ('rcon_port', ttk.Entry(page, textvariable=self._port, width=8, state=state)),
+                ('', ttk.Checkbutton(page, text=tr('rcon_tls'), variable=self._tls, state=state)),
+                ('rcon_call', ttk.Entry(page, textvariable=self._call, width=12, state=state)))
+        for i, (key, widget) in enumerate(rows, start=1):
+            if key:
+                ttk.Label(page, text=tr(key)).grid(row=i, column=0, sticky='w', padx=(0, 6), pady=1)
+            widget.grid(row=i, column=1, sticky='w', pady=1)
+        ttk.Label(page, text=tr('rcon_password')).grid(row=5, column=0, sticky='w', padx=(0, 6), pady=1)
+        self._pw = ttk.Entry(page, show='•', width=24)
+        self._pw.grid(row=5, column=1, sticky='w', pady=1)
+        self._state = ttk.Label(page, text='', foreground='firebrick', wraplength=WRAP, justify=tk.LEFT)
+        self._state.grid(row=6, column=0, columnspan=2, sticky='w', pady=(6, 0))
+        buttons = ttk.Frame(page)
+        buttons.grid(row=7, column=0, columnspan=2, sticky='e', pady=(8, 0))
+        self._send_btn = ttk.Button(buttons, text=tr('rcon_connect'), command=self.send)
+        self._send_btn.pack(side=tk.RIGHT)
+        ttk.Button(buttons, text=tr('rcon_cancel'), command=self.destroy).pack(side=tk.RIGHT, padx=(0, 6))
+        self.bind('<Return>', lambda _e: self.send())
+        self.bind('<Escape>', lambda _e: self.destroy())
+        self.bind('<Destroy>', self._gone, add='+')
+        self._pw.focus_set()
+
+    # ------------------------------------------------------------------ sending
+    def profile(self) -> dict:
+        return {'host': self._host.get().strip(), 'port': self._port.get().strip(), 'tls': self._tls.get(),
+                'call': self._call.get().strip().upper()}
+
+    def say(self, key: str, *args):
+        self._state.configure(text=self._tr(key).format(*args) if args else self._tr(key))
+
+    def send(self):
+        if self._waiting:
+            return
+        prof = self.profile()
+        errors = cm.check(prof)
+        if errors:
+            self.say(errors[0][1])
+            return
+        password = self._pw.get()
+        self._pw.delete(0, tk.END)          # out of the widget before it leaves
+        if not password:
+            return
+        key = cm.key_of(prof['host'], prof['port'])
+        try:
+            if self._again:
+                self._client.relogin_async(password, self._came)
+            else:
+                self._client = self._factory(prof['host'], int(prof['port']), bool(prof['tls']),
+                                             self._store.pin_of(key) or None)
+                self._client.login_async(prof['call'], password, self._came)
+        except Exception as ex:     # noqa: BLE001 - a client that cannot even start: said, nothing kept
+            log_throttled(logger, logging.WARNING, 'rcon_start',
+                          f'Remote GUI: connect not started: {type(ex).__name__}')
+            self.say('rcon_err_other')
+            return
+        finally:
+            del password
+        self._waiting = True
+        self._send_btn.state(['disabled'])
+        self.say('rcon_connecting')
+        self._poll_job = self.after(POLL_MS, self._poll)    # done never inside send()
+
+    def _poll(self):
+        self._poll_job = None
+        if not self._waiting:
+            return
+        try:
+            self._client.poll()
+        except Exception as ex:     # noqa: BLE001 - a broken client ends with its own done; never a Tk error
+            logger.debug(f'Remote GUI: poll: {type(ex).__name__}')
+        if self._waiting:
+            try:
+                self._poll_job = self.after(POLL_MS, self._poll)
+            except tk.TclError:
+                pass                # the dialog went
+
+    def _came(self, ok, error='', info=None):
+        self._waiting = False
+        try:
+            if not self.winfo_exists():
+                return
+        except tk.TclError:
+            return
+        self._send_btn.state(['!disabled'])
+        info = info if isinstance(info, dict) else {}
+        prof = self.profile()
+        key = cm.key_of(prof['host'], prof['port'])
+        if ok:
+            self._store.put(prof)
+            self._save()
+            self._done_ok = True
+            client, on_connected = self._client, self._on_connected
+            self.destroy()
+            if callable(on_connected):
+                on_connected(client, info, cm.clean(prof))
+            return
+        kind = cm.error_kind(error)
+        log_throttled(logger, logging.INFO, ('rcon_login', kind), f'Remote GUI: login refused: {kind}')
+        if kind in ('cert_unknown', 'cert_changed'):
+            self._certificate(kind, key, info.get('fingerprint', ''))
+            return
+        self.say(cm.error_key(error))
+
+    def _certificate(self, kind: str, key: str, fingerprint: str):
+        if self._again:
+            # SECURITY-448 SOLL 1: another certificate after a lost login is what a man in the middle looks like -
+            # refused only, the pin stays; taking a new one is the plain connect dialog with a new client
+            self.say('rcon_err_cert_again')
+            return
+        fp = cm.norm_fingerprint(fingerprint)
+        if not fp:
+            self.say('rcon_err_other')
+            return
+        if kind == 'cert_unknown':
+            text = self._tr('rcon_cert_new').format(key, cm.show_fingerprint(fp))
+            take = messagebox.askyesno(self._tr('rcon_cert_title'), text, default='no', parent=self)
+        else:
+            text = self._tr('rcon_cert_changed').format(key, cm.show_fingerprint(self._store.pin_of(key)),
+                                                        cm.show_fingerprint(fp))
+            take = messagebox.askyesno(self._tr('rcon_cert_title'), text, icon='warning', default='no', parent=self)
+        if not take:
+            self.say(cm.error_key(kind == 'cert_unknown' and 'CertUnknown' or 'CertChanged'))
+            return
+        self._store.set_pin(key, fp)
+        self._save()
+        self._close_client()            # the next try makes a new client with the pin
+        self.say('rcon_cert_taken')
+
+    def _save(self):
+        try:
+            self._store.save()
+        except OSError as ex:
+            logger.warning(f'Remote GUI: connection data not kept ({type(ex).__name__})')
+
+    # ------------------------------------------------------------------ closing
+    def _close_client(self):
+        client, self._client = self._client, None
+        if client is not None:
+            try:
+                client.close()
+            except Exception as ex:     # noqa: BLE001 - it ends anyway
+                logger.debug(f'Remote GUI: close: {type(ex).__name__}')
+
+    def _gone(self, event=None):
+        if event is not None and event.widget is not self:
+            return
+        global _OPEN
+        if _OPEN is self:
+            _OPEN = None
+        self._waiting = False
+        job, self._poll_job = self._poll_job, None
+        if job is not None:
+            try:
+                self.after_cancel(job)
+            except tk.TclError:
+                pass    # the job ran or Tk is gone: nothing to cancel
+        if self._done_ok:
+            return
+        if not self._again:
+            self._close_client()        # a new connect that did not get through
+        if callable(self._on_cancel):
+            self._on_cancel()
+
+
+def open_dialog(parent, tr, store, **kw):
+    """ the connect dialog, or the one open brought to the front """
+    global _OPEN
+    try:
+        if _OPEN is not None and _OPEN.winfo_exists():
+            _OPEN.lift()
+            return _OPEN
+    except tk.TclError:
+        pass            # the old dialog is gone: a new one below
+    _OPEN = ConnectDialog(parent, tr, store, **kw)
+    return _OPEN

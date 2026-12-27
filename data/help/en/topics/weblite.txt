@@ -1,0 +1,11 @@
+# PoPT CLI help (weblite, en) - lines <= 79 chars, see data/help/README.txt
+@short BBS web on the NET/ROM IP (/lite): mailbox in the browser over radio
+@see SYSWEB, KERNELIF, FERN_GUI
+With the switch web.bbs the slim page /lite of the BBS web also listens on the
+kernel IP (popt0). Radio stations read and write their mail there in the
+browser.
+Warning: logins and messages go over radio in plain text, as with telnet.
+Anyone listening can read the password. Admin and sysop accounts cannot log in
+there.
+Over radio there is no registration and no password change, no converse and no
+map. Senders only from the allowed nets, at most two connections at once.

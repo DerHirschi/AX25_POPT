@@ -1,0 +1,12 @@
+# PoPT CLI help (weblite, fr) - lines <= 79 chars, see data/help/README.txt
+@short BBS web sur l’IP NET/ROM (/lite) : courrier dans le navigateur par radio
+@see SYSWEB, KERNELIF, FERN_GUI
+Avec l’interrupteur web.bbs la page légère /lite du BBS web écoute aussi sur
+l’IP noyau (popt0). Les stations radio y lisent et écrivent leur courrier dans
+le navigateur.
+Attention : connexions et messages passent en clair par radio, comme avec
+telnet. Toute écoute peut lire le mot de passe. Les comptes admin et sysop ne
+peuvent pas s’y connecter.
+Par radio : pas d’inscription, pas de changement de mot de passe, pas de
+converse ni de carte. Expéditeurs seulement des réseaux autorisés, au plus deux
+connexions à la fois.

@@ -12,8 +12,9 @@
 ## Kurzfassung (Deutsch)
 
 Der Port-Typ AX25-Kernel hängt PoPT an ein AX.25-Interface des Linux-Kernels (z. B. `ax0` nach `kissattach`). Das
-KISS zum TNC macht der Kernel; PoPT sieht nur Rahmen. Statt root genügt das Recht `CAP_NET_RAW` für den
-Python-Interpreter. Hat das Interface das Rufzeichen einer PoPT-Station, warnt PoPT, weil dann auch der Kernel
+KISS zum TNC macht der Kernel; PoPT sieht nur Rahmen. Statt root genügt das Recht `CAP_NET_RAW` – nie für
+das System-Python, sondern für die eigene Kopie in einem venv mit `--copies`; PoPT läuft als normaler Benutzer.
+Einrichten ohne GUI: `--add-port AX25KERNEL,ax0[,NAME]`. Hat das Interface das Rufzeichen einer PoPT-Station, warnt PoPT, weil dann auch der Kernel
 antwortet. Was andere Programme auf dem Interface senden, zeigt PoPT ab Werk nur im Monitor.
 
 ## 1. How PoPT uses the interface
@@ -21,9 +22,17 @@ antwortet. Was andere Programme auf dem Interface senden, zeigt PoPT ab Werk nur
 - **Socket.** PoPT opens a raw packet socket (`AF_PACKET`, all protocols) on the interface. One packet is one
   frame, up to 4096 bytes (EAX.25 and large PacLen). Reads block at most the port loop time; sends have a 0.2 s
   timeout.
-- **Rights.** `CAP_NET_RAW` on the real Python interpreter (behind the venv link) is enough, no root. This right
-  then applies to every program run with that interpreter. If it is missing, PoPT names the interpreter path in
-  the log.
+- **Rights.** `CAP_NET_RAW` is enough, no root - but never on the system Python: the right applies to every
+  program run with that interpreter. A venv only for PoPT with its own copy of the interpreter
+  (`python3 -m venv --copies DIR`), `sudo setcap cap_net_raw=ep DIR/bin/python3`, PoPT started as a normal user
+  with `DIR/bin/python3` (KOORDINATION R71, test on a test server). A normal venv links to the system interpreter,
+  so the right would land there. If the right is missing, the log says this, with the path of the own copy when
+  PoPT runs in one.
+- **Console.** `--add-port AX25KERNEL,INTERFACE[,NAME]` (the GUI's fields: the interface, second value 0). It reads
+  the interface call and warns when it equals a PoPT station call (without SSID), notes a missing interface and
+  gives the rights hint.
+- **Peer window.** The kernel sends with its own MaxFrame (e.g. 7 in a row); PoPT's MaxFrame is only its own
+  window, it takes and acknowledges all of them (test `test_ax25_kernel_port_r71`).
 - **Interface call.** PoPT reads the 7-byte hardware address of the interface (ioctl `SIOCGIFHWADDR`) and shows it
   as CALL-SSID.
 - **Device restart.** As for KISS (`foreign_protocols_kiss.md`, K8/K9).

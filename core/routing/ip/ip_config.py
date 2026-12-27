@@ -16,7 +16,13 @@ Configuration of IP over NET/ROM / AX.25: routing['ip'] (AutoIPR lives in routin
                            (RFC 791), with DF ICMP 'fragmentation needed'; 0 = no limit, as before),
                            reasm_timeout (seconds a fragment of a datagram to the own address waits for the rest,
                            RFC 791; ipReasmTimeout in IPSTAT)
+    servers                PRIO 105 (doc/protokolle/SERVER_NETROM_IP.md): {name: {on, port}} - PoPT's servers also
+                           on the host side of the TUN (kernel.ip), each off by default; names SERVER_NAMES (the
+                           remote GUI and the system web are not among them: no switch at all, F1)
+    allowed_nets           senders a server listener over the NET/ROM IP takes ('a.b.c.d/bits'); empty = the own
+                           net my_ip/my_bits
 """
+import re
 from core.routing.ip.ip_codec import parse_cidr, int2ip
 
 DEFAULT_LIMITS = dict(arp_per_min=1, icmp_per_sec=1, netrom_queue=16, rx_max_info=256, ax25_mtu=256,
@@ -24,12 +30,22 @@ DEFAULT_LIMITS = dict(arp_per_min=1, icmp_per_sec=1, netrom_queue=16, rx_max_inf
 LIMITS_RANGE = dict(arp_per_min=(1, 60), icmp_per_sec=(0, 100), netrom_queue=(0, 1000), rx_max_info=(0, 4096),
                     ax25_mtu=(0, 4096), reasm_timeout=(5, 255))
 AX25_MTU_MIN = 68              # RFC 791: every host must take a datagram of 68 bytes unfragmented
+# PRIO 105: the servers that may listen on the NET/ROM IP (telnet.<port id>: a telnet port of PoPT)
+SERVER_NAMES = ('web.bbs', 'pop3', 'nntp', 'smtp')
+SERVER_TELNET = re.compile(r'^telnet\.(\d{1,3})$')
+ALLOWED_NETS_MAX = 32
+
+
+def server_name_ok(name) -> bool:
+    name = str(name or '')
+    m = SERVER_TELNET.match(name)
+    return name in SERVER_NAMES or (m is not None and int(m.group(1)) <= 255)
 
 
 def getNew_ip_cfg() -> dict:
     return dict(my_ip='', my_bits=32, routes=[], arp=[],
                 kernel=dict(enabled=False, dev='popt0', ip='', bits=32),
-                ports={}, no_ip_links=[], limits=dict(DEFAULT_LIMITS))
+                ports={}, no_ip_links=[], limits=dict(DEFAULT_LIMITS), servers={}, allowed_nets=[])
 
 
 def _int(value, default=0):
@@ -104,4 +120,25 @@ def normalize_ip_cfg(cfg) -> dict:
     for key, default in DEFAULT_LIMITS.items():
         low, high = LIMITS_RANGE[key]
         result['limits'][key] = max(low, min(high, _int(limits.get(key, default), default)))
+    servers = cfg.get('servers', {}) if isinstance(cfg.get('servers'), dict) else {}
+    for name, entry in servers.items():
+        if not server_name_ok(name) or not isinstance(entry, dict):
+            continue        # an unknown name (web.gui, web.sys ...) is dropped: never a switch for it
+        result['servers'][str(name)] = dict(on=entry.get('on') is True,
+                                            port=max(0, min(65535, _int(entry.get('port', 0)))))
+    nets = []
+    for text in list(cfg.get('allowed_nets', []) or [])[:ALLOWED_NETS_MAX]:
+        net = norm_net(text)
+        if net and net not in nets:
+            nets.append(net)
+    result['allowed_nets'] = nets
     return result
+
+
+def norm_net(text) -> str:
+    """ 'a.b.c.d/bits' (the host part cleared) or '' """
+    import ipaddress
+    try:
+        return str(ipaddress.IPv4Network(str(text or '').strip(), strict=False))
+    except ValueError:
+        return ''

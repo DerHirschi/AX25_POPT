@@ -176,6 +176,14 @@ def call_then(win, name: str, done, /, **args) -> int:
     return ui_access.core_call_then(owner_of(win), name, done, **args)
 
 
+def call_then_try(win, name: str, done, /, **args) -> tuple:
+    """ call_then, and why it was not sent: (job, '') or (0, reason) - the core's refusal (R71) or NO_CORE """
+    if not connected(win):
+        logger.debug(f"Settings: command {name!r} not sent, no connection to the core")
+        return 0, NO_CORE
+    return ui_access.core_call_then_try(owner_of(win), name, done, **args)
+
+
 def query_then(win, name: str, done, /, **args) -> int:
     """ a query, slow ones too (query(slow=True)): done(ok, error, answer) in the Tk thread - at once for a query that
     is not slow (-1). 0: not sent (no client, refused; done is not called) """

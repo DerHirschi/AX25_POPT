@@ -12,6 +12,7 @@ in the expert part (EXPERT). A value the user did not change is not written back
 byte-identical, also with old types (EAX mode 1 instead of 'accept') or hand edits outside the limits.
 """
 import re
+from collections.abc import Mapping
 
 from ax25.ax25_l3.eax_config import EAX_MODES, eax_mode_of
 from ax25.ax25_ports.dama_const import DAMA_SLAVE_MODES      # R60: without the DAMA logic
@@ -52,9 +53,22 @@ EXPERT_RNR = (('rnr', 'parm_rnr_courtesy'), ('rnr_hold_s', 'parm_rnr_courtesy_ho
               ('rnr_own', 'parm_rnr_courtesy_own'))
 EXPERT_AX25 = EXPERT_ACK + EXPERT_GW + EXPERT_DIGI       # DEV-AX25 groups (not EAX/DAMA)
 EXPERT = EXPERT_EAX + EXPERT_SLAVE + EXPERT_MASTER + EXPERT_AX25
-FIELDS = MAIN + EXPERT + EXPERT_RNR     # RNR courtesy: shown on the main page (tab.py), not in the expert part
+# gap audit R71 (P99 B rule 7, DEV-AX25): T1 held on a foreign carrier (Dire Wolf DCD); on the AX.25 page beside the
+# T1 values (tab.py _build_ax25) - the expert page has no line left at 1280x720 (test_gui_port_expert_fit_themes)
+AX25_TIMER = (('t1_hold_dcd', 'parm_T1_hold_dcd'),)
+# P99 B (KOORDINATION, DEV-AX25 9fcf3e082 schema, DEV-Direwolf 158a92a6e check): the source of "channel busy" of a
+# KISS port - Dire Wolf's DCD lines, a GPIO input (the radio's DCD / squelch line) or off; the GPIO values only with
+# 'gpio'. Not the field dcd_gpio of direwolf_model (Dire Wolf's own DCD output). On the AX.25 page under the T1 hold.
+AX25_DCD = (('dcd_source', 'parm_dcd_source'), ('dcd_pin', 'parm_dcd_gpio_pin'),
+            ('dcd_active_low', 'parm_dcd_gpio_active_low'), ('dcd_debounce', 'parm_dcd_gpio_debounce_ms'),
+            ('dcd_hold', 'parm_dcd_gpio_hold_ms'))
+DCD_GPIO_FIELDS = tuple(field for field, _key in AX25_DCD[1:])
+DCD_SOURCES = ('dw_lines', 'gpio', 'off')
+FIELDS = MAIN + EXPERT + EXPERT_RNR + AX25_TIMER + AX25_DCD   # RNR courtesy: on the main page (tab.py)
 KEY_OF = dict(FIELDS)
-CHOICES = dict(eax_mode=EAX_MODES, dama_slave_mode=DAMA_SLAVE_MODES, rx_wait_bypass=RX_WAIT_BYPASS_MODES)
+CHOICES = dict(eax_mode=EAX_MODES, dama_slave_mode=DAMA_SLAVE_MODES, rx_wait_bypass=RX_WAIT_BYPASS_MODES,
+               dcd_source=DCD_SOURCES)
+CHOICE_UNKNOWN = dict(dcd_source='dw_lines')      # an unknown stored value reads as (default: 'off')
 FIELD_LABELS = {field: f't2e_{field}' for field, _key in FIELDS}
 _SPLIT = re.compile(r'[\s,;]+')
 
@@ -94,7 +108,7 @@ def _choice_of(field: str, value) -> str:
     if field == 'eax_mode':
         return eax_mode_of(value)
     value = str(value).strip().lower()
-    return value if value in CHOICES[field] else 'off'
+    return value if value in CHOICES[field] else CHOICE_UNKNOWN.get(field, 'off')
 
 
 def _calls_of(value) -> list:
@@ -188,6 +202,95 @@ def apply_to_cfg(new: dict, cfg: dict, form: dict, errors: list):
 def expert_changed(cfg: dict) -> bool:
     """ open the expert part at once when a fine value differs from the default """
     return any(cfg.get(key, default(key)) != default(key) for _field, key in EXPERT)
+
+
+def dcd_shows(groups) -> bool:
+    """ P99 B: the source "channel busy" is a setting of KISS ports (schema: 'KISS port only') """
+    return 'kiss' in groups
+
+
+def dcd_gpio_on(form: dict) -> bool:
+    return _choice_of('dcd_source', form.get('dcd_source')) == 'gpio'
+
+
+def dw_pins_of(ext_cfgs) -> set:
+    """ the GPIO pins the managed Dire Wolf instances drive as PoPT writes their conf (gen: PTT GPIO, DCD GPIO).
+        A conf of the user's own: the core's slow query ext.dw_gpio_pins (the tab asks it, dcd_pin_errors dw_report) """
+    pins = set()
+    for cfg in list(ext_cfgs or ()):
+        if not isinstance(cfg, Mapping) or cfg.get('profile', 'direwolf') != 'direwolf':
+            continue
+        gen = cfg.get('gen') if isinstance(cfg.get('gen'), Mapping) else {}
+        if gen.get('ptt_type') == 'gpio' and isinstance(gen.get('ptt_gpio'), int):
+            pins.add(gen['ptt_gpio'])
+        if isinstance(gen.get('dcd_gpio'), int) and gen['dcd_gpio'] >= 0:
+            pins.add(gen['dcd_gpio'])
+    return pins
+
+
+DCD_WHY = {'bus': 't2e_dcd_why_bus', 'dire_wolf': 't2e_dcd_why_dw', 'popt_gpio': 't2e_dcd_why_gpio',
+           'chip': 't2e_dcd_why_chip'}
+
+
+def _dcd_why(why: str, get) -> str:
+    """ one reason of dcd_pin_problems as text: 'port <n>', 'popt_gpio: <its functions>' (0e30d1dfb), a known word,
+        else as it comes """
+    if why.startswith('port '):
+        return get('t2e_dcd_why_port').format(why.split(' ', 1)[1])
+    word, _sep, owners = why.partition(': ')
+    text = get(DCD_WHY[word]) if word in DCD_WHY else why
+    return f'{text} ({owners})' if owners and word in DCD_WHY else text
+
+
+def dw_report_hint(report) -> tuple:
+    """ (state, text key, args) of the line under the GPIO values: are Dire Wolf's pins known? report: None while
+        ext.dw_gpio_pins is asked, a text (why it failed: not reachable, remote - local_only, refused), or its answer.
+        Never 'free' when unknown (KOORDINATION): a hint, saving is not blocked (the core checks again at its start
+        and falls back to Dire Wolf's lines) """
+    if report is None:
+        return 'wait', 't2e_dcd_dw_wait', ()
+    if not isinstance(report, Mapping):
+        return 'down', 't2e_dcd_dw_unchecked', (str(report or '-'),)
+    unread = [str(n) for n in (report.get('unread') or ()) if str(n)]
+    if unread:
+        return 'wait', 't2e_dcd_dw_unread', (', '.join(unread),)
+    return 'off', '', ()
+
+
+def _dw_names(report, pin) -> str:
+    by = report.get('by') if isinstance(report, Mapping) else None
+    names = by.get(str(pin)) if isinstance(by, Mapping) else None
+    return ', '.join(str(n) for n in names or ())
+
+
+def dcd_pin_errors(port_id, form: dict, cfg: dict, port_cfgs=None, gpio_cfg=None, rules_cfg=None, ext_cfgs=(),
+                   get=str, dw_report=None) -> list:
+    """ P99 B: [(field, text key, args)] when the GPIO DCD input must not take its pin (DEV-Direwolf
+        edge_service.dcd_pin_problems: a bus pin, a pin of the automation GPIO, a PTT/DCD pin of Dire Wolf - also
+        from an own direwolf.conf when dw_report (ext.dw_gpio_pins) is there -, the pin of another port). Only when
+        source or pin changed - a stored conflict never blocks saving other values (the core falls back to Dire
+        Wolf's lines and says so). Frozen answers of the real client go in as they are (edge_service, ef18a11bb).
+        get: translated text of a key (the reasons) """
+    if not dcd_gpio_on(form):
+        return []
+    stored_on = _choice_of('dcd_source', cfg.get('parm_dcd_source', default('parm_dcd_source'))) == 'gpio'
+    pin_text = str(form.get('dcd_pin', '')).strip()
+    if stored_on and pin_text == fmt_number(cfg.get('parm_dcd_gpio_pin', default('parm_dcd_gpio_pin'))):
+        return []
+    from poptGPIO.edge_service import dcd_pin_problems
+    pin = _number(pin_text, 'int')
+    dw_pins = sorted(dw_pins_of(ext_cfgs))
+    if isinstance(dw_report, Mapping):
+        dw_pins += [p for p in (dw_report.get('pins') or ()) if p not in dw_pins]
+    why = dcd_pin_problems(port_id, pin if pin is not None else -1, port_cfgs or {}, gpio_cfg or {},
+                           rules_cfg or {}, dw_pins)
+    if not why:
+        return []
+    if 'pin' in why:
+        return [('dcd_pin', 't2e_err_dcd_pin_none', ())]
+    names = _dw_names(dw_report, pin)
+    texts = [f'{_dcd_why(w, get)} ({names})' if w == 'dire_wolf' and names else _dcd_why(w, get) for w in why]
+    return [('dcd_pin', 't2e_err_dcd_pin', (fmt_number(pin), ', '.join(texts)))]
 
 
 def dama_master_effective(form: dict) -> bool:

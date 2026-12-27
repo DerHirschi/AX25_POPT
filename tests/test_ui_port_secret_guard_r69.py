@@ -28,6 +28,8 @@ NOT_SECRET = {
     'prp.ui_key_set': '{own, peer}: the pair, never the key',
     'prp.ui_key_remove': '{own, peer} or {removed, reason}',
     'prp.ui_keys': '{usable, pairs, more}: the pairs with a key, never a key',
+    'prp.shell_key_set': '{own, peer}: the pair, never the key (PRIO 104 K1b)',
+    'prp.shell_key_remove': '{removed, reason}',
     'prp.cache_keys': 'the keys of the admin client\'s cache (tuples of names), no key material',
     'userdb.bbs_pw_set': '{call: bool}: whether a BBS password is stored',
 }

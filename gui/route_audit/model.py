@@ -103,6 +103,12 @@ class RouteAuditModel:
         desc = self._hub.describe(self.area) or {}
         return [t for t in desc.get('tables', []) or [] if t.get('id') != ROUTES_TAB]
 
+    def counted_hops(self) -> bool:
+        """ the open provider's hops are a plain count (route_findings.COUNTED_KINDS: BBS boxes of R: lines) """
+        if self.area in (OVERVIEW, SUGGESTIONS):
+            return False
+        return (self._hub.describe(self.area) or {}).get('route_kind') in rf.COUNTED_KINDS
+
     def tabs(self) -> list:
         """ [(tab id, title key)]: the route table first, then the provider's other tables """
         if self.area in (OVERVIEW, SUGGESTIONS):
@@ -177,6 +183,25 @@ class RouteAuditModel:
 
 
 # ---------------------------------------------------------------- live findings (route_findings)
+def port_filter(text, ports=None) -> tuple:
+    """ (filter value, ok) of the field 'Port:' (user find R71: a call typed there filtered every route away
+    without a word). The providers compare the filter with the port number or 'n name'. ok False: no such port -
+    the window sets no port filter and marks the field. ports: {port id: name} of the configuration; None or {}:
+    only a number counts (no list to check it against) """
+    text = str(text or '').strip()
+    if not text:
+        return '', True
+    ports = ports or {}
+    if text.isdigit():
+        return (text, True) if not ports or int(text) in ports else ('', False)
+    want = text.upper()
+    for pid, name in ports.items():
+        name = str(name or '').strip()
+        if name and want in (name.upper(), f'{pid} {name}'.upper()):
+            return str(pid), True
+    return '', False
+
+
 def neighbour_view(rows, hours: float) -> list:
     """ neighbour table rows -> [(row dict, findings)], strongest findings first, then by name """
     out = [(rf.as_dict(row), rf.neighbour_findings(row, hours)) for row in rows or []]
@@ -197,9 +222,9 @@ def route_hops(rows) -> list:
     return [_hops(row) for row in rows or []]
 
 
-def hops_states(rows) -> list:
-    """ route_findings.hops_state() of every route table row """
-    return [rf.hops_state(hops, assumed=assumed) for hops, assumed in route_hops(rows)]
+def hops_states(rows, counted: bool = False) -> list:
+    """ route_findings.hops_state() of every route table row (counted: RouteAuditModel.counted_hops) """
+    return [rf.hops_state(hops, assumed=assumed, counted=counted) for hops, assumed in route_hops(rows)]
 
 
 # ---------------------------------------------------------------- export (PLAN §4.3)
@@ -207,7 +232,7 @@ def path_text(path, direct: str) -> str:
     return ' > '.join(path) if path else direct
 
 
-def export_rows(rows, with_calls: bool, direct: str = 'direct', mask_host=None) -> list:
+def export_rows(rows, with_calls: bool, direct: str = 'direct', mask_host=None, counted: bool = False) -> list:
     """ route table rows (ROUTE_COLUMNS) -> CSV rows without the id: target, path, port, last, heard,
     connects, ok, quality, hops ('10?' unknown, '(10)' assumed, '∞' unreachable, '' not given). with_calls False: every
     call becomes 'Station n' (same call, same n, in target and path); IP addresses and other secrets
@@ -221,7 +246,8 @@ def export_rows(rows, with_calls: bool, direct: str = 'direct', mask_host=None) 
         hops, assumed = _hops(row)
         out.append([target, path_text(path, direct), hosts(row[idx['port']] or ''),
                     row[idx['last']], row[idx['heard']], row[idx['connects']], row[idx['ok']],
-                    row[idx['quality']], rf.hops_text(hops, assumed=assumed) if hops is not None else ''])
+                    row[idx['quality']],
+                    rf.hops_text(hops, assumed=assumed, counted=counted) if hops is not None else ''])
     return out
 
 

@@ -404,6 +404,19 @@ class Main_CFG:
             merged.update(_typed_record(getNew_BBS_FWD_cfg(), entry, 'BBS CFG partner {}'.format(call)))
             partners[call] = merged
 
+    def _update_BBS_automail_CFGs(self):
+        """ Auto-mail tasks (bbs_main.auto_mail_tasks) as plain data: older versions stored msg_conf.header = b'',
+        which the facade refuses - every save of the BBS settings failed (KOORDINATION, live log 2.127.88). Bytes
+        become text (errors='replace'), the header is not kept (built when the mail is sent). """
+        from bbs.bbs_constant import automail_tasks
+        bbs_cfg = self._config.get('bbs_main')
+        if not isinstance(bbs_cfg, dict):
+            return
+        tasks, changed = automail_tasks(bbs_cfg.get('auto_mail_tasks'))
+        if changed:
+            bbs_cfg['auto_mail_tasks'] = tasks
+            logger.info('BBS CFG: auto-mail tasks stored as plain data (bytes / header of an older version)')
+
     def _update_old_CFGs(self):
         # TODO Clean Configs aprs-cfg etc.
         self._replace_wrong_type_CFGs()
@@ -411,6 +424,7 @@ class Main_CFG:
             if cfg_key not in ['gui_channel_vars', 'routing', 'security']:
                 self._config[cfg_key] = merge_defaults(self.get_default_CFG_by_key(cfg_key), cfg)
         self._update_BBS_partner_CFGs()
+        self._update_BBS_automail_CFGs()
         self._normalize_routing_cfg()
         self._config['security'] = normalize_security_cfg(self._config.get('security', {}))
         self._config['log_cfg'] = apply_logging_cfg(self._config.get('log_cfg', {}))

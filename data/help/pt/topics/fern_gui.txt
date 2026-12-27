@@ -1,0 +1,45 @@
+# PoPT CLI help (fern_gui, pt) - lines <= 79 chars, see data/help/README.txt
+@short GUI remota: a interface do PoPT a partir de outro computador
+@see WEB, SYSWEB
+A GUI remota comanda a estação a partir de outro computador. O acesso vem
+desligado (Definições › Serviços › GUI remota, sem GUI: PoPT.py --web gui
+on). Por omissão só escuta neste computador (127.0.0.1, porta 10083); outro
+endereço precisa de certificado e chave TLS.
+Ligar a partir de outro computador: menu Ligações › «Ligar a um PoPT remoto
+…» ou PoPT.py --remote (uma janela própria sem núcleo próprio). Pede
+anfitrião, porta, indicativo e palavra-passe GUI. Com TLS confirma-se na
+primeira vez a impressão digital do certificado; se mudar, a GUI remota
+avisa e pergunta de novo; sem confirmação não liga. Até lá a palavra-passe
+não é enviada.
+Entrada com o indicativo e a palavra-passe do System-Web (base de
+utilizadores, separador «Direitos remotos»). Vale o papel do indicativo:
+viewer só lê, operator opera a estação, admin pode quase tudo como aqui no
+computador.
+Na GUI remota só um admin opera ligações: escrever, ligar, desligar, linkholder
+e comandos remotos. Um operator só define RNR, e só em ligações próprias ou
+recebidas; em ligações de um admin, de forward e de sysop o núcleo recusa
+também isso. A GUI remota mostra a recusa brevemente no QSO do canal; uma caixa
+de seleção volta então atrás.
+Funções que o próprio papel não pode usar ficam a cinzento na GUI remota. A
+lista das consultas permitidas vem com o login. Uma mudança do papel
+termina o login; outras mudanças de direitos, como o interruptor abaixo,
+aparecem a partir do login seguinte. O núcleo verifica cada pedido ele
+mesmo de qualquer forma.
+Só no computador central: endereço, porta e TLS do acesso, ligar os
+interruptores desta página, levantar o bloqueio remoto e mais alguns
+comandos. À distância só o que estreita o acesso (um interruptor desligado,
+um limite mais baixo).
+«Permitir remotamente shell, computador e ficheiros» (desligado por omissão,
+--web-remote-system): só então um admin remoto pode iniciar programas e usar
+ficheiros e caminhos deste computador, com os direitos do PoPT, também
+ficheiros com hashes de palavras-passe e chaves. Ligar só quando for
+preciso.
+A GUI remota mostra palavras-passe e endereços ocultos (***). Um admin lê-os
+com «Mostrar», no máximo 30 vezes por hora; cada vez fica na auditoria. Com
+«Pedir de novo a palavra-passe» ligado (desligado por omissão,
+--web-step-up) a GUI remota pede aí e em comandos delicados a palavra-passe
+outra vez; vale 10 minutos por sessão.
+Cada papel muda à distância a própria palavra-passe com a antiga; as outras
+sessões da mesma conta terminam então.
+Este interruptor nunca liberta a consola Linux via admin PRP: ela só se
+liga no computador do núcleo (HELP PRP SHELL).

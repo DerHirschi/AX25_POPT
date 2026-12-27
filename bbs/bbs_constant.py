@@ -117,6 +117,57 @@ def GET_MSG_STRUC():
     )
 
 #############################################################
+# Auto-mail tasks (bbs_main.auto_mail_tasks) as plain config data. KOORDINATION (live log 2.127.88): a task held
+# msg_conf.header = b'' from GET_MSG_STRUC(); the facade takes only plain data (core/ui_port/commands.plain), so
+# bbs.cfg_apply refused EVERY save of the BBS settings once one auto-mail task existed. A stored task needs no header
+# (the mail is built when it is sent: BBS.send_scheduled_mail starts from GET_MSG_STRUC()); bytes of older versions
+# become text, nothing lost (errors='replace'). Here, next to GET_MSG_STRUC: a constant module, pure for the GUI.
+AUTOMAIL_NOT_STORED = ('header',)        # built when the mail is sent, never kept in the task
+
+
+def _plain(value):
+    """ value with every bytes turned into text, else unchanged (dicts and lists copied) """
+    if isinstance(value, (bytes, bytearray)):
+        return bytes(value).decode('utf-8', 'replace')
+    if isinstance(value, dict):
+        return {key: _plain(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_plain(item) for item in value]
+    if isinstance(value, tuple):
+        return tuple(_plain(item) for item in value)
+    return value
+
+
+def automail_msg_conf(msg_conf=None) -> dict:
+    """ the msg_conf of a task: a copy without bytes and without the header; a missing one -> a new one """
+    if not isinstance(msg_conf, dict):
+        msg_conf = GET_MSG_STRUC()
+        msg_conf['msg'] = ''
+    out = _plain(msg_conf)
+    for key in AUTOMAIL_NOT_STORED:
+        out.pop(key, None)
+    return out
+
+
+def automail_task(task):
+    """ a task as plain data (a copy); anything but a dict stays as it is (the config check reports it) """
+    if not isinstance(task, dict):
+        return task
+    out = _plain(task)
+    if 'msg_conf' in task:
+        out['msg_conf'] = automail_msg_conf(task.get('msg_conf'))
+    return out
+
+
+def automail_tasks(tasks) -> tuple:
+    """ (list of plain tasks, changed) - changed: a task held bytes or a header """
+    if not isinstance(tasks, (list, tuple)):
+        return tasks, False
+    out = [automail_task(task) for task in tasks]
+    return out, out != list(tasks)          # b'' != '': a bytes value or a dropped header counts
+
+
+#############################################################
 # TODO Internal Message Flags (in DB)
 """
 flags MSG OUT TAB & FWD Q TAB:

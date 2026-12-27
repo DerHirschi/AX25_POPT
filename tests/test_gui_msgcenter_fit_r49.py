@@ -153,6 +153,10 @@ class TestMessageCenterFit(_ab._Base):
         patch.start()
         self.addCleanup(patch.stop)
 
+        unfold = mock.patch.object(BBS_newMSG, '_sig_open_cfg', return_value=True)   # R71: worst case, unfolded
+        unfold.start()
+        self.addCleanup(unfold.stop)
+
         def check(theme, lang):
             win = BBS_newMSG(parent, {'flag': 'E', 'typ': 'P', 'from_call': 'MD1HST', 'to_call': 'MD2ABC',
                                       'to_bbs': 'MD2BBS', 'subject': 'Wochenrunde', 'msg': 'Hallo'})

@@ -1,0 +1,43 @@
+# PoPT CLI-Hilfe (fern_gui, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt
+@short Fern-GUI: die PoPT-Oberfläche von einem anderen Rechner aus
+@see WEB, SYSWEB
+Die Fern-GUI bedient die Station von einem anderen Rechner aus. Der Zugang
+ist ab Werk aus (Einstellungen › Dienste › Fern-GUI, ohne GUI: PoPT.py --web
+gui on). Ab Werk hört er nur auf diesem Rechner (127.0.0.1, Port 10083);
+eine andere Adresse braucht TLS-Zertifikat und -Schlüssel.
+Verbinden von einem anderen Rechner: Menü Verbindungen › „Mit entferntem
+PoPT verbinden …“ oder PoPT.py --remote (ein eigenes Fenster ohne eigenen
+Kern). Gefragt werden Rechner, Port, Rufzeichen und GUI-Passwort. Mit TLS
+bestätigt man beim ersten Mal den Fingerabdruck des Zertifikats; ändert er
+sich, warnt die Fern-GUI und fragt erneut; ohne Bestätigung verbindet sie
+nicht. Bis dahin geht das Passwort nicht hinaus.
+Anmeldung mit Rufzeichen und System-Web-Passwort (User-DB, Reiter „Remote
+Rechte“). Die Rolle des Rufzeichens gilt: viewer liest nur, operator bedient
+die Station, admin darf fast alles wie hier am Rechner.
+Verbindungen bedient aus der Fern-GUI nur ein admin: schreiben, verbinden,
+trennen, Linkholder und Fernbefehle. Ein operator setzt dort nur RNR, und nur
+bei eigenen oder eingehenden Verbindungen; bei Verbindungen eines admin,
+Forward- und Sysop-Verbindungen lehnt der Kern auch das ab. Eine Ablehnung
+zeigt die Fern-GUI kurz im QSO des Kanals; ein Häkchen springt dann zurück.
+Funktionen, die die eigene Rolle nicht darf, sind in der Fern-GUI
+ausgegraut. Die Liste der erlaubten Abfragen kommt bei der Anmeldung. Eine
+Änderung der Rolle beendet die Anmeldung; andere Änderungen der Rechte,
+etwa des Schalters unten, wirken in der Anzeige ab der nächsten Anmeldung.
+Der Kern prüft jede Anfrage ohnehin selbst.
+Nur am Kernrechner: Adresse, Port und TLS des Zugangs, die Schalter dieser
+Seite einschalten, die Fernsperre aufheben und einige Befehle mehr. Fern
+geht nur, was den Zugang enger macht (ein Schalter aus, eine Grenze
+kleiner).
+„Shell, Rechner und Dateien fern erlauben“ (ab Werk aus,
+--web-remote-system): erst damit darf ein Fern-admin Programme starten und
+Dateien und Pfade dieses Rechners nutzen, mit den Rechten von PoPT, auch
+Dateien mit Passwort-Hashes und Schlüsseln. Nur einschalten, wenn nötig.
+Passwörter und Adressen zeigt die Fern-GUI verdeckt (***). Ein admin liest
+sie mit „Anzeigen“, höchstens 30 Mal je Stunde; jedes Anzeigen steht im
+Audit. Ist „Passwort erneut abfragen“ an (ab Werk aus, --web-step-up), fragt
+die Fern-GUI dabei und bei heiklen Befehlen das Passwort noch einmal; das
+gilt 10 Minuten je Anmeldung.
+Das eigene Passwort ändert jede Rolle fern mit dem alten Passwort; die
+anderen Anmeldungen desselben Kontos enden dann.
+Die Linux-Konsole über PRP-Admin schaltet dieser Schalter nie frei: Sie
+wird nur am Kernrechner eingeschaltet (HELP PRP SHELL).

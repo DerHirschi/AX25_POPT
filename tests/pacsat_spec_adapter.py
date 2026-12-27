@@ -47,6 +47,8 @@ Contract (the oracle tests/pacsat_ref.py implements the stateless half with the 
   make_server(cfg, clock, send, data_dir, mycall='MD1XYZ', paclen=None, baud=None, maxframe=None) -> server
      server.feed(...), server.housekeeping(), server.counters(), server.connected_pending(port, flag)
      as above; files are taken from data_dir/ft_pacsat/out/.
+     server.reports -> [(call, port, detail)]  the reports to the security system (3.6.12 request flood), in the
+                                               order sent; in PoPT the same hook is pb_link.security_report
 
 Calls in the tests: MD<n>xxx only; QST-1 is the broadcast destination of the spec.
 """

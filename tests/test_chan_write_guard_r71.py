@@ -1,0 +1,291 @@
+"""
+SECURITY>CORE-86 (KOORDINATION R71): channel commands of a client below admin (unknown role: fail closed) only on
+connections a client below admin built (built_by_client) or incoming ones - never on a service channel, never after
+our SYS login (cli.sysop_priv) or while it runs (cli._sys_login). chan.send, chan.linkholder, chan.cli_remote,
+chan.disconnect, chan.disconnect_all (skips), chan.set_rnr (reachable from the net below admin). Admin and the
+local GUI (admin): unchanged. Invented calls MD<n>xxx.
+"""
+import unittest
+from types import SimpleNamespace
+from unittest import mock
+
+import cli  # noqa: F401  # Must be imported before UserDB/cfg to avoid circular imports.
+from core.ui_port import actions as A
+from core.ui_port import commands as C
+from core.ui_port.clients import ClientRegistry
+from core.ui_port.jobs import JobFailed
+from log_assert import assert_no_logs
+
+
+class Conn:
+    def __init__(self, incoming=False, own=False, sysop=False, login_running=False):
+        self.is_incoming_conn = incoming
+        if own:
+            self.auto_login_off = True
+            self.built_by_client = 'net1'
+        self.cli = SimpleNamespace(sysop_priv=sysop, _sys_login=object() if login_running else None)
+        self.sent, self.disco, self.rnr = [], 0, None
+        self.cli_remote = True
+        self.user_db_ent = None
+        self.encoding = 'CP437'
+
+    def send_data(self, data, use_prp=True):
+        self.sent.append(data)
+
+    def conn_disco(self):
+        self.disco += 1
+
+    def set_RNR(self):
+        self.rnr = True
+
+    def unset_RNR(self):
+        self.rnr = False
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        self.conns = {
+            1: Conn(own=True),                  # built by a remote operator
+            2: Conn(incoming=True),             # a station called us
+            3: Conn(),                          # built by admin / CLI (no mark)
+            4: Conn(own=True, sysop=True),      # own, but logged in with SYS
+            5: Conn(incoming=True, login_running=True),
+            11: Conn(own=True),                 # service channel
+        }
+        self.disco_all = mock.Mock()
+        self.core = SimpleNamespace(get_all_connections=lambda: self.conns, ui_clients=ClientRegistry(),
+                                    connection_manager=SimpleNamespace(disco_all_Conn=self.disco_all),
+                                    ui_events=None)
+        reg = self.core.ui_clients
+        self.op = reg.register('net', 'operator', 'MD2OPS').id
+        self.admin = reg.register('net', 'admin', 'MD2ADM').id
+        self.local = reg.register('local', 'admin').id
+        self.sec = mock.Mock()
+        p = mock.patch('core.security.get_security', return_value=self.sec)
+        p.start()
+        self.addCleanup(p.stop)
+        C._WRITE_THROTTLE._last.clear()
+        C._WRITE_THROTTLE_AUDIT._last.clear()
+
+    ALLOWED, DENIED = (1, 2), (3, 4, 5, 11)
+
+    def calls(self):
+        return {
+            'chan.send': lambda c, ch: A._chan_send(self.core, c, ch_id=ch, text='hi', encoding='', use_prp=False),
+            'chan.linkholder': lambda c, ch: A._chan_linkholder(self.core, c, ch_id=ch, on=False, interval_min=0,
+                                                                text=None),
+            'chan.cli_remote': lambda c, ch: A._chan_cli_remote(self.core, c, ch_id=ch, on=False),
+            'chan.disconnect': lambda c, ch: A._chan_disconnect(self.core, c, ch_id=ch),
+            'chan.set_rnr': lambda c, ch: C._chan_set_rnr(self.core, c, ch_id=ch, on=True),
+        }
+
+
+class TestRule(Base):
+    def test_operator_only_own_and_incoming(self):
+        for name, call in self.calls().items():
+            for ch in self.ALLOWED:
+                with self.subTest(name, ch=ch), assert_no_logs(self, 'PoPT', 'WARNING'):
+                    call(self.op, ch)
+            for ch in self.DENIED:
+                with self.subTest(name, ch=ch), self.assertRaises(JobFailed) as ex, self.assertLogs('PoPT'):
+                    C._WRITE_THROTTLE._last.clear()
+                    call(self.op, ch)
+                self.assertIn(C.WRITE_DENIED, str(ex.exception))
+        self.assertEqual(self.conns[3].sent, [])
+        self.assertEqual(self.conns[3].disco, 0)
+        self.assertIsNone(self.conns[11].rnr)
+        self.assertTrue(self.conns[4].cli_remote)
+
+    def test_admin_and_local_gui_unchanged(self):
+        for client in (self.admin, self.local):
+            for name, call in self.calls().items():
+                for ch in self.ALLOWED + self.DENIED:
+                    with self.subTest(name, client=client, ch=ch):
+                        call(client, ch)
+        self.assertEqual(len(self.conns[3].sent), 2)
+        self.assertEqual(self.conns[11].disco, 2)
+
+    def test_unknown_client_fail_closed(self):
+        for client in ('net999', None, ''):
+            with self.subTest(client), self.assertRaises(JobFailed), self.assertLogs('PoPT'):
+                C._WRITE_THROTTLE._last.clear()
+                A._chan_send(self.core, client, ch_id=3, text='x', encoding='', use_prp=False)
+        A._chan_send(self.core, 'net999', ch_id=2, text='x', encoding='', use_prp=False)    # incoming: allowed
+
+    def test_audit_and_throttle(self):
+        with self.assertLogs('PoPT', 'WARNING') as cm:
+            for _ in range(3):
+                with self.assertRaises(JobFailed):
+                    A._chan_send(self.core, self.op, ch_id=3, text='x', encoding='', use_prp=False)
+        self.assertEqual(len(cm.output), 1)
+        self.assertEqual(self.sec.audit.call_count, 1)
+        args, kw = self.sec.audit.call_args
+        self.assertEqual(args, ('gui', 'chan_write_denied'))
+        self.assertEqual((kw['call'], kw['command'], kw['channel']), ('MD2OPS', 'chan.send', 3))
+
+    def test_disconnect_all_below_admin_skips(self):
+        A._chan_disconnect_all(self.core, self.op)
+        self.disco_all.assert_not_called()
+        self.assertEqual({ch: c.disco for ch, c in self.conns.items()}, {1: 1, 2: 1, 3: 0, 4: 0, 5: 0, 11: 0})
+        A._chan_disconnect_all(self.core, self.admin)
+        self.disco_all.assert_called_once_with()
+
+    def test_check_error_fails_closed(self):
+        class Bad:
+            is_incoming_conn = True
+
+            @property
+            def cli(self):
+                raise RuntimeError('x')
+        bad = Bad()
+        self.assertEqual(C.write_refusal(bad, 1), 'check failed')
+
+    def test_auto_login_off_alone_frees_nothing(self):
+        """ KANN 2 (KOORDINATION R71): only built_by_client frees; auto_login_off has other setters (the CLI) """
+        conn = self.conns[3]
+        conn.auto_login_off = True
+        self.assertEqual(C.write_refusal(conn, 3), 'not built by a client below admin')
+        conn.built_by_client = ''
+        self.assertTrue(C.write_refusal(conn, 3))
+        conn.built_by_client = 'net7'
+        self.assertEqual(C.write_refusal(conn, 3), '')
+
+    def test_remote_sysop_login_closed(self):
+        """ SECURITY>CORE-89 SOLL 1: the other station logged in with SYS here """
+        conn = self.conns[2]
+        conn.cli._BaycomAuth_srv = SimpleNamespace(is_auth=True)
+        self.assertEqual(C.write_refusal(conn, 2), 'remote sysop login')
+        conn.cli._BaycomAuth_srv = SimpleNamespace(is_auth=False)
+        self.assertEqual(C.write_refusal(conn, 2), '')
+
+    def test_rnr_both_ways(self):
+        """ SECURITY>CORE-88 2: lifting a foreign RNR is refused too """
+        self.conns[3].rnr = True
+        with self.assertRaises(JobFailed), self.assertLogs('PoPT'):
+            C._chan_set_rnr(self.core, self.op, ch_id=3, on=False)
+        self.assertIs(self.conns[3].rnr, True)
+        C._chan_set_rnr(self.core, self.op, ch_id=1, on=False)
+        self.assertIs(self.conns[1].rnr, False)
+
+    def test_commands_take_the_client(self):
+        for name in ('chan.send', 'chan.linkholder', 'chan.cli_remote', 'chan.disconnect', 'chan.disconnect_all',
+                     'chan.set_rnr'):
+            self.assertTrue(C.COMMANDS[name].with_client, name)
+
+
+class TestSetRnrOverTheNet(unittest.TestCase):
+    """ chan.set_rnr is the one of them a remote operator reaches: the real way (NetSession -> dispatch -> job) """
+    def setUp(self):
+        import threading
+        from core.ui_port.client import NetSession
+        from tests.test_ui_port_s2_facade import Conn as FConn, Rec, fake_core
+        self.tasker = __import__('tests.test_ui_port_s2_facade', fromlist=['tasker_round']).tasker_round
+        own, fwd, svc, inc = FConn(3), FConn(4), FConn(11), FConn(5)
+        own.built_by_client = self_id = 'net1'                      # built by the remote operator
+        del self_id
+        own.is_incoming_conn = fwd.is_incoming_conn = svc.is_incoming_conn = False
+        svc.built_by_client = 'net1'
+        inc.is_incoming_conn = True
+        fwd.cli = SimpleNamespace(sysop_priv=False, _sys_login=None)
+        self.conns = {3: own, 4: fwd, 11: svc, 5: inc}
+        self.core = fake_core(dict(self.conns))
+        self.addCleanup(self.core.ui_jobs.stop, 2.0)
+        self.core.ui_tasker_thread = threading.current_thread()
+        self.op = NetSession(self.core, 'operator')
+        self.admin = NetSession(self.core, 'admin')
+        self.rec = Rec()
+        self.op.subscribe(self.rec, kinds={'job_done'})
+        self.admin.subscribe(self.rec, kinds={'job_done'})
+        p = mock.patch('core.security.get_security', return_value=mock.Mock())
+        p.start()
+        self.addCleanup(p.stop)
+        C._WRITE_THROTTLE._last.clear()
+        C._WRITE_THROTTLE_AUDIT._last.clear()
+
+    def run_job(self, client, ch, on):
+        client.call('chan.set_rnr', ch_id=ch, on=on)
+        self.tasker(self.core)
+        return [f for k, f in self.rec.got if k == 'job_done'][-1]
+
+    def test_operator(self):
+        for ch, on in ((3, True), (3, False), (5, True)):
+            with self.subTest(ch=ch, on=on):
+                self.assertTrue(self.run_job(self.op, ch, on)['ok'])
+        self.assertIs(self.conns[3].is_RNR, False)
+        self.assertIs(self.conns[5].is_RNR, True)
+        for ch in (4, 11):
+            for on in (True, False):
+                with self.subTest(ch=ch, on=on), self.assertLogs('PoPT', 'WARNING'):
+                    C._WRITE_THROTTLE._last.clear()
+                    done = self.run_job(self.op, ch, on)
+                self.assertFalse(done['ok'])
+        self.assertIs(self.conns[4].is_RNR, False)
+        self.assertIs(self.conns[11].is_RNR, False)
+
+    def test_refusal_reaches_the_gui_translated(self):
+        """ KOORDINATION>CORE-148 5: the job_done of the refused chan.set_rnr (sent with core_call, no waiter)
+        shows in the monitor of the operator's GUI, in its language - not in the GUI of another client """
+        from gui.guiMain.ui_events_tk import TkUiCollector
+        with self.assertLogs('PoPT', 'WARNING'):
+            done = self.run_job(self.op, 4, True)
+        self.assertIn(C.WRITE_DENIED, done['error'])
+        for lang, want in ((0, 'Nur ein admin darf'), (1, 'Only an admin may')):
+            shown = []
+            gui = SimpleNamespace(ui_client=self.op, sysMsg_to_monitor=shown.append)
+            collector = TkUiCollector.__new__(TkUiCollector)
+            collector._gui, collector.job_waiters = gui, {}
+            with mock.patch('cfg.popt_config.POPT_CFG.get_guiCFG_language', return_value=lang):
+                TkUiCollector._ev_job_done(collector, dict(done))
+                other = SimpleNamespace(ui_client=self.admin, sysMsg_to_monitor=shown.append)
+                collector._gui = other                              # another client's GUI: nothing
+                TkUiCollector._ev_job_done(collector, dict(done))
+            self.assertEqual(len(shown), 1, shown)
+            self.assertTrue(shown[0].startswith(want), shown)
+            self.assertNotIn('only admin:', shown[0])
+
+    def test_after_sysop_login_refused(self):
+        self.conns[3].cli = SimpleNamespace(sysop_priv=True, _sys_login=None)
+        with self.assertLogs('PoPT', 'WARNING'):
+            self.assertFalse(self.run_job(self.op, 3, True)['ok'])
+
+    def test_admin_everywhere(self):
+        for ch in (3, 4, 11, 5):
+            with self.subTest(ch=ch):
+                self.assertTrue(self.run_job(self.admin, ch, True)['ok'])
+        self.assertTrue(all(c.is_RNR for c in self.conns.values()))
+
+
+class TestNetReach(unittest.TestCase):
+    """ SECURITY>CORE-88 1/4: the net below admin reaches no local_only command; of the commands on a channel only
+    chan.bell_ack and chan.set_rnr reach it (a new one has to be decided here) """
+    NET_CHANNEL_COMMANDS = {'chan.bell_ack', 'chan.set_rnr'}
+
+    @classmethod
+    def setUpClass(cls):
+        import core.ui_port  # noqa: F401  registers the core's facade
+        from core.ui_port import areas
+        failed = {k: v for k, v in areas.load().items() if v}
+        if failed:
+            raise AssertionError(f'area modules not loaded: {failed}')
+
+    def test_local_only_refused_below_admin(self):
+        from core.ui_port import net_admin
+        from core.ui_port.commands import CommandRefused, check
+        names = [n for n, c in C.COMMANDS.items() if c.local_only and c.role != 'admin']
+        self.assertIn('chan.send', names)
+        for name in names:
+            for role in ('viewer', 'operator'):
+                with self.subTest(name, role=role), self.assertRaises(CommandRefused) as ex:
+                    check('net', role, name, {})            # refused before its arguments are looked at
+                text = str(ex.exception)
+                self.assertTrue(net_admin.LOCAL_TEXT in text or 'needs role' in text, text)
+
+    def test_net_channel_commands_known(self):
+        self.assertGreater(len(C.COMMANDS), 150)                    # the area modules are there too
+        reach = {n for n, c in C.COMMANDS.items() if not c.local_only and c.role != 'admin'
+                 and (n.startswith('chan.') or 'ch_id' in c.args)}
+        self.assertEqual(reach, self.NET_CHANNEL_COMMANDS)
+
+
+if __name__ == '__main__':
+    unittest.main()

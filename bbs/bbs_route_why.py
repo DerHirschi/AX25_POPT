@@ -41,6 +41,7 @@ TRACE_REASONS = (DIRECT,) + RULE_REASONS + (AUTO_PATH, BALANCE, MANUAL, SKIPPED,
                                             H_AFTER_NAMED)
 
 # ---- reroute answers (string keys, as FWD_START_*)
+REROUTE_TAKES = 'reroute'             # route_why_box (R71): this partner would take the PN on a reroute
 REROUTE_OK = 'bbs_reroute_ok'
 REROUTE_NO_ENTRY = 'bbs_reroute_no_entry'           # no open queue entry with this id
 REROUTE_NOT_WAITING = 'bbs_reroute_not_waiting'     # in the send list, sent or held: not moved

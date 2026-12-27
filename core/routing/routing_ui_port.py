@@ -335,10 +335,13 @@ def _ip_ping(core, target):
 
 
 @command('routing.l4_connect', role='operator', slow=True, result=True, key='dest', local_only=True,
-         args={'own_call': str, 'dest': str})
-def _l4_connect(core, own_call, dest):
+         args={'own_call': str, 'dest': str}, with_client=True)
+def _l4_connect(core, client, own_call, dest):
     """ open a NET/ROM L4 circuit (or a plain connect behind it) from an own station call to dest (node call or
-    alias); [channel, text] - the window switches to the channel """
+    alias); [channel, text] - the window switches to the channel. Only the GUI role admin lets it send a stored
+    SYS password (KOORDINATION R71, SECURITY>CORE-84) """
+    from core.auto_login_gate import blocked
+    from core.ui_port.conn_port import _client_role
     engine = _engine(core)
     own = str(own_call or '').strip().upper()
     if own not in {str(c).upper() for c in engine.admin.station_calls()}:
@@ -346,7 +349,15 @@ def _l4_connect(core, own_call, dest):
     dest = str(dest or '').strip().upper()
     if not dest or len(dest) > 9 or not dest.replace('-', '').isalnum() or not dest.isascii():
         raise ValueError('dest: node call or alias')
-    session, msg = engine.l4_connect(own, dest)
+    admin = _client_role(core, client) == 'admin'
+    if admin:
+        session, msg = engine.l4_connect(own, dest)
+    else:
+        with blocked(client):
+            session, msg = engine.l4_connect(own, dest)
+        if session is not None:
+            from core.auto_login_gate import mark
+            mark(session, client)           # its CLI may come later (cliMain._auto_login_allowed reads it)
     if session is None:
         raise JobFailed(str(msg or 'no connection'))
     ch = getattr(session, 'ch_index', None)

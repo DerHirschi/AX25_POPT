@@ -1,0 +1,21 @@
+# PoPT CLI help (direwolf, pl) - lines <= 79 chars, see data/help/README.txt
+@short Dire Wolf na porcie: wyjście DCD i wejście „kanał zajęty”
+@see AUTOMATION
+Dwa ustawienia mają podobne nazwy, ale robią co innego:
+1. „GPIO DCD” na karcie Dire Wolf portu: własne wyjście DCD programu Dire
+   Wolf. PoPT wpisuje „DCD GPIO n” do direwolf.conf instancji. Dire Wolf
+   ustawia pin, dopóki wykrywa sygnał na kanale; PoPT go nie czyta. -1 =
+   wył. (fabrycznie). Tylko Linux, nigdy ten sam pin co PTT. Automatyka GPIO
+   PoPT i wejście DCD portu nie biorą tego pinu, także z własnego
+   direwolf.conf.
+2. „Źródło kanał zajęty” na karcie AX.25: skąd PoPT wie, że nadaje inna
+   stacja (dla „Trzymaj T1 przy obcej nośnej”). Linie DCD z Dire Wolf
+   (fabrycznie), wejście GPIO na linii DCD lub squelch radia (tylko odczyt;
+   fabrycznie aktywne niskim, eliminacja drgań 20 ms, podtrzymanie 100 ms)
+   lub wył. (nigdy zajęty).
+Przy zapisie PoPT odrzuca wejście, które jest już zajęte: pin magistrali,
+pin automatyki GPIO lub reguły, pin PTT/DCD Dire Wolf, pin innego portu.
+Jeśli mimo to jest zajęty przy starcie, port bierze linie DCD z Dire Wolf;
+centrum bezpieczeństwa podaje port, pin i powód.
+Nigdy nie podawaj 5 V ani 12 V bezpośrednio na pin: transoptor, zob.
+instrukcję doc/direwolf_dcd_gpio.md.

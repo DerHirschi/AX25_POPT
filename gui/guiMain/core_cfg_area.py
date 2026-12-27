@@ -91,10 +91,10 @@ class CoreCfgArea:
                 return
             self.read(lambda _ok: done(True, ''))
 
-        job = ui_access.core_call_then(self._owner, 'cfg.set', answer, area=self.area, value=to_wire(value),
-                                       base_version=int(self.version))
+        job, why = ui_access.core_call_then_try(self._owner, 'cfg.set', answer, area=self.area, value=to_wire(value),
+                                                base_version=int(self.version))
         if not job:
-            done(False, NO_CORE)
+            done(False, why or NO_CORE)         # R71: the core's refusal (its argument check), not 'no connection'
         return job
 
 

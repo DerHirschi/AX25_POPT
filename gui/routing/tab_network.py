@@ -21,6 +21,8 @@ from gui.routing.common import SortableTree, LogText, fmt_ms, fmt_age, palette, 
 from gui.routing.map_layer import NetworkMapLayer
 from gui.gui_classes.guiCL_object_menu import ObjectMenu
 from gui.gui_classes.guiCL_tooltip import Tooltip
+# schema zoom and move: the shared behaviour of the network pictures (R71, KOORDINATION GUI-224)
+from gui.gui_classes.zoom_pan import ZOOM_MAX, ZOOM_MIN, ZOOM_STEP, ZoomPan  # noqa: F401  (names kept here)
 from gui.routing.topology import build_network, layout_ring, NetFilter, node_label, view_prune, \
     normalize_view_cfg, VIEW_CFG_KEY, mark_link_locks, LabelPlacer, ring_path, mark_spots
 from gui.routing import locks_model
@@ -32,7 +34,6 @@ LIST_COLUMNS = [('call', 'rt_col_alias_call', 150), ('kind', 'rt_col_kind', 70, 
                 ('ways', 'rt_col_ways', 45, tk.CENTER), ('ip', 'IP', 120), ('loc', 'rt_col_location', 90)]
 POSITION_TTL = 60.0         # s: User-DB positions are looked up again after this time
 LOCATIONS_BATCH = 200       # calls per userdb.locations query (its limit)
-ZOOM_MIN, ZOOM_MAX, ZOOM_STEP = 1.0, 8.0, 1.25      # schema zoom: factor of the fitted picture
 TYPES = ('', 'I', 'N+', 'N', 'N-', 'F', 'L', 'L+')
 
 
@@ -137,11 +138,11 @@ class NetworkTab(ttk.Frame):
             self._canvas.configure(background=theme_background(self))
         self._canvas.pack(fill=tk.BOTH, expand=True)
         self._canvas.bind('<Configure>', lambda _e: self._draw_schema(force=True))
-        self._canvas.bind('<MouseWheel>', self._wheel)
-        self._canvas.bind('<Button-4>', self._wheel)
-        self._canvas.bind('<Button-5>', self._wheel)
-        self._canvas.bind('<ButtonPress-1>', self._drag_start, add='+')
-        self._canvas.bind('<B1-Motion>', self._drag_move)
+        # R71 (GUI-224): wheel, dragging the free canvas (also at 100 %), double click on it = 100 % centred, keys
+        # + - 0 and the arrows after a click into the picture - as the other network pictures (gui/netmap)
+        self._view = ZoomPan(self._canvas, self._draw_schema, on_item=lambda x, y: bool(self._call_at(x, y)),
+                             on_zoom=lambda z: self._zoom_label.configure(text=f'{round(z * 100)} %'))
+        self._view.bind()
         self._canvas.tag_bind('node', '<Button-1>', self._canvas_click)
         self._node_menu = ObjectMenu(self._canvas, lambda _item: self._canvas_entries(),
                                      lambda k: s(k) if k.startswith(('rt_', 'rm_', 'sm_')) else k, tag='node')
@@ -167,9 +168,6 @@ class NetworkTab(ttk.Frame):
         self._map = None
         self._layer = None
         self._fitted = False
-        self._zoom = ZOOM_MIN
-        self._pan = (0.0, 0.0)      # px: shift of the centre of the schema
-        self._drag = None           # (x, y, pan) while the background is dragged
         self.dirty = False
 
     # ---- filters -------------------------------------------------------------------------
@@ -476,43 +474,37 @@ class NetworkTab(ttk.Frame):
                 canvas.delete(item)
 
     # ---- zoom / move (schema) ------------------------------------------------------------------
+    @property
+    def _zoom(self) -> float:
+        return self._view.zoom
+
+    @_zoom.setter
+    def _zoom(self, value: float):
+        self._view.zoom = value
+
+    @property
+    def _pan(self) -> tuple:
+        """ px: shift of the centre of the schema """
+        return self._view.pan
+
+    @_pan.setter
+    def _pan(self, value: tuple):
+        self._view.pan = value
+
     def _zoom_by(self, factor: float, at=None):
         """Zoom by factor around the point at (canvas px; None = centre of the canvas): it stays in place."""
-        old = self._zoom
-        new = min(ZOOM_MAX, max(ZOOM_MIN, old * factor))
-        if new == old:
-            return
-        width, height = self._canvas.winfo_width(), self._canvas.winfo_height()
-        mx, my = at if at is not None else (width / 2, height / 2)
-        cx, cy = width / 2 + self._pan[0], height / 2 + self._pan[1]
-        k = new / old
-        self._pan = (mx - (mx - cx) * k - width / 2, my - (my - cy) * k - height / 2)
-        if new == ZOOM_MIN:
-            self._pan = (0.0, 0.0)          # fully out: the fitted picture again
-        self._zoom = new
-        self._zoom_label.configure(text=f'{round(new * 100)} %')
-        self._draw_schema()
+        self._view.zoom_by(factor, at)
 
     def _zoom_fit(self):
-        self._zoom, self._pan = ZOOM_MIN, (0.0, 0.0)
-        self._zoom_label.configure(text='100 %')
-        self._draw_schema()
+        self._view.fit()
 
-    def _wheel(self, event):
-        up = getattr(event, 'num', 0) == 4 or getattr(event, 'delta', 0) > 0
-        self._zoom_by(ZOOM_STEP if up else 1 / ZOOM_STEP, at=(event.x, event.y))
-        return 'break'
-
-    def _drag_start(self, event):
-        on_node = bool(self._canvas.find_withtag('current')) and bool(self._canvas_call())
-        self._drag = None if on_node or self._zoom == ZOOM_MIN else (event.x, event.y, self._pan)
-
-    def _drag_move(self, event):
-        if self._drag is None:
-            return
-        x0, y0, (px, py) = self._drag
-        self._pan = (px + event.x - x0, py + event.y - y0)
-        self._draw_schema()
+    def _call_at(self, x, y) -> str:
+        """ the node drawn at canvas point (x, y), '' on the free canvas """
+        for item in reversed(self._canvas.find_overlapping(x, y, x, y)):
+            for tag in self._canvas.gettags(item):
+                if tag.startswith('n:'):
+                    return tag[2:]
+        return ''
 
     def _canvas_call(self) -> str:
         item = self._canvas.find_withtag('current')

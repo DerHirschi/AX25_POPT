@@ -1,0 +1,13 @@
+# PoPT help (newconn, en) - lines <= 79 chars, see data/help/README.txt
+@short Connect dialog: port, destination, path, own station, local
+At the top the port buttons: the green one is chosen. Destination: the call
+and, separated by spaces, the digis of the path (e.g. "MD2ABC MD3DIG"). On AXIP
+ports also IP and port of the other station. Below the own station, its SSID
+and the channel. The menu History clears the list of recent destinations.
+Local (internal): connects the chosen own station directly to another own
+station of this PoPT, over the internal link, no port, nothing on air. Path,
+AXIP and SSID are gone; the destination is a choice of the other own stations.
+"(no CLI)" or "(off)" means: that station takes no connection, PoPT then
+refuses with a message in the QSO. Typed text goes to the CLI of the target. In
+the history such a connection shows as "<destination> (LOCAL)"; choosing it
+there brings back Local. Nothing reaches the MH list.

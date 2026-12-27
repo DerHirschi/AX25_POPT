@@ -15,7 +15,7 @@ BBS-141, bbs_nntp.md 6.7, 9): the BBS settings tab "Mail-Server" and the console
     command bbs.mailsrv_set_access(call, on)     slow, result '' or a text key
 Tk-free.
 """
-from bbs.mail_server.cfg_apply import apply_form
+from bbs.mail_server.cfg_apply import apply_form, keep_redacted
 from cfg.mail_srv_cfg import SERVERS
 from core.ui_port.commands import command
 from core.ui_port.jobs import JobFailed
@@ -86,7 +86,12 @@ def _mailsrv_apply(core, cfg):
     form = cfg.get(names[0]) if len(names) == 1 else None
     if not isinstance(form, dict) or len(cfg) > 4 or len(form) > CFG_MAX_KEYS:
         raise ValueError('cfg: {"pop3": {...}} or {"nntp": {...}}')
-    return apply_form(form, _mgr(core, need=False), by='gui', server=names[0])
+    mgr = _mgr(core, need=False)
+    try:
+        form = keep_redacted(form, _cfg(core).get(names[0]), names[0])     # '***' from the net: stored value stays
+    except ValueError as ex:                                        # a mark without a stored value
+        raise JobFailed(f'{type(ex).__name__}: {ex}') from None
+    return apply_form(form, mgr, by='gui', server=names[0])
 
 
 @command('bbs.mailsrv_set_pw', role='admin', slow=True, local_only=True, result=True, key='call',

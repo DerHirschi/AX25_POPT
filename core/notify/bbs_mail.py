@@ -68,6 +68,7 @@ class PrMailTarget(NotifyTarget):
     min_gap_s = MIN_GAP_S
     local     = False                   # readable on the air: details only masked, only when on
     skip_categories = SKIP_CATEGORIES
+    waiting_problems = frozenset(('BBS not running',))   # at the start Notify runs before the BBS: the mail waits
 
     def receivers(self) -> list:
         calls = split_calls(self.cfg.get('call', ''))

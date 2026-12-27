@@ -1,0 +1,25 @@
+# PoPT help (pacsat, en) - lines <= 79 chars, see data/help/README.txt
+@short Receive and broadcast PACSAT files
+PACSAT spreads files in UI frames to everyone listening (PID 0xBB to QST-1,
+e.g. from TNN with a PACSAT server). A station that missed pieces asks the
+sender for the holes. PoPT can receive, request holes and broadcast files of
+its own. Everything is off by default.
+Received files go into a quarantine (data/ft_pacsat/in/<call>/). PoPT never
+opens, starts or unpacks them. Half-finished files survive a restart.
+To look at it: menu "Files & tools" > "File transfer manager", tab "PACSAT".
+Left the files in progress ("Request holes now", "Forget") and the finished
+ones ("Open folder", "Delete"), right the heard servers and the own server with
+the air time per port, below "Counters" and "Limits". A double click on a
+PACSAT line in the monitor opens the tab.
+@sysop
+To switch it on: in the file transfer manager "Settings" > "File transfer" >
+"File area", each switch with its ports: reception, request holes, broadcast.
+Own server: copy files into the out folder (data/ft_pacsat/out/) with "Add file
+...". Amateur radio content only, nothing encrypted: everything goes on the air
+in public. A port without a baud rate never sends. Connections go first, PoPT
+sends only on a free channel.
+"Limits" in the tab: send window (e.g. 22-06, empty = always), digi path (at
+most two, empty = none), air time at most (% per 10 minutes), largest file,
+files in rotation; quiet before sending, requests per hour (per port), gap per
+file, request destination (SERVER=DEST). Further limits are in the config file
+only.

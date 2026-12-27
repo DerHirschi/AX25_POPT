@@ -5,6 +5,7 @@ from cfg.constant import DEF_QSO_SYSMSG_BG, DEF_QSO_SYSMSG_FG, PARAM_MAX_PRE_LEN
 from cfg.popt_config import POPT_CFG
 from fnc.gui_fnc import set_all_tags
 from gui.guiMain.frames import text_font
+from gui.guiMain.chan_refusal import chan_call
 from gui.guiMain.ui_access import core_call, core_query, snapshot
 
 
@@ -99,7 +100,7 @@ class PreTxtFrame(ttk.Frame):
                 # ind = str(int(float(self._inp_txt.index(tk.INSERT)))) + '.0'
                 tmp_txt = self._inp_txt.get(ind, tk.INSERT)
                 # S2: command chan.send ('\n' -> '\r' and the encoding in the core, as here before)
-                core_call(self._gui_root, 'chan.send', ch_id=ch_id, text=tmp_txt, encoding=txt_enc, use_prp=True)
+                chan_call(self._gui_root, 'chan.send', ch_id=ch_id, text=tmp_txt, encoding=txt_enc, use_prp=True)
                 # self._update_qso_tx(station, tmp_txt)
                 self._inp_txt.tag_remove('send', ind, str(self._inp_txt.index(tk.INSERT)))
                 self._inp_txt.tag_add('send', ind, str(self._inp_txt.index(tk.INSERT)))

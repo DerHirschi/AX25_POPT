@@ -111,8 +111,8 @@ class TestAreaDialog(unittest.TestCase):
         area.version, area.value, area.error = 3, {'x': 1}, ''
         reads, done = [], []
         area.read = lambda cb=None: reads.append(cb) or cb(True)
-        with mock.patch.object(A.ui_access, 'core_call_then', lambda owner, name, answer, **kw: answer(
-                False, RESULT_UNKNOWN) or 7):
+        with mock.patch.object(A.ui_access, 'core_call_then_try', lambda owner, name, answer, **kw: (answer(
+                False, RESULT_UNKNOWN) or 7, '')):                   # R71: with the reason
             area.save({'x': 2}, lambda *a: done.append(a))
         self.assertEqual((len(reads), done), (1, [(False, RESULT_UNKNOWN)]))
 

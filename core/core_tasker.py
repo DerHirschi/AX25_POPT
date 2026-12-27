@@ -92,6 +92,10 @@ class PoPTCoreTasker:
 
     def stop(self, timeout=5.0):
         """ Joins the own tasker thread (no GUI). is_running must be False already """
+        watch = getattr(self, '_stall', None)
+        self._stall_off = True
+        if watch is not None:
+            watch.stop()
         th = self._tasker_th
         if th is None or th is threading.current_thread():
             return True
@@ -173,12 +177,32 @@ class PoPTCoreTasker:
                           f"still queued={self._tasker_q.length}" + (" (first round after start)" if first else ''))
 
     def _run_timed(self, fnc):
-        """ _run_task, and the slowest task of the round is kept for the overload line """
+        """ _run_task, and the slowest task of the round is kept for the overload line; the stall watch names
+        the line a task hangs in while it still runs (live log 2.127.88) """
         t0 = time.monotonic()
-        self._run_task(fnc)
+        watch = self._stall_watch()
+        if watch is not None:
+            watch.begin(task_name(fnc))
+        try:
+            self._run_task(fnc)
+        finally:
+            if watch is not None:
+                watch.end()
         dt = time.monotonic() - t0
         if dt > self._slowest[0]:
             self._slowest = (dt, task_name(fnc))
+
+    def _stall_watch(self):
+        """ the StallWatch of this tasker, made at the first task; None after stop() or if it cannot be made """
+        watch = getattr(self, '_stall', None)
+        if watch is None and not getattr(self, '_stall_off', False):
+            try:
+                from core.diag.stall_watch import StallWatch
+                watch = self._stall = StallWatch()
+            except Exception as ex:     # noqa: BLE001  a diagnosis must never stop the tasker
+                self._stall_off = True
+                logger.warning(f'Core-Tasker: stall watch not started: {ex!r}')
+        return watch
 
     @staticmethod
     def _run_task(fnc):
@@ -265,9 +289,17 @@ class PoPTCoreTasker:
         """ 10 Sec """
         if time.monotonic() > self._task_timer_10sec:
             self._add_task_to_q(self._pacsat_task)
+            self._add_task_to_q(self._netrom_ip_servers_task)
             self._task_timer_10sec = time.monotonic() + 10
             return True
         return False
+
+    @staticmethod
+    def _netrom_ip_servers_task():
+        """ PRIO 105: the second listeners of the servers on the NET/ROM IP - switch, changed target, retry while
+        popt0 is not there (core/routing/ip/ip_servers.py; never raises, nothing to do without a listener) """
+        from core.routing.ip import ip_servers
+        ip_servers.tick_all()
 
     def _pacsat_task(self):
         """ N181 (DEV-FileTransfer, B-0567): starts the PACSAT worker when a PACSAT switch is on, also on a channel

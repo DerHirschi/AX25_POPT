@@ -18,3 +18,20 @@ PRP przez UI (bez połączenia): Ustawienia › PRP, zakładka "PRP przez UI".
 Domyślnie wyłączone. Klucz dla każdej pary stacji wpisuje się ręcznie tak
 samo na obu stacjach i nigdy się go nie wysyła. Nagłówek i treść pozostają
 czytelne dla wszystkich, klucz tylko potwierdza pochodzenie.
+@sub SHELL
+Konsola Linux przez admina PRP (domyślnie wyłączona, tylko Linux, macOS
+nietestowany). Włączana tylko na samej stacji docelowej: Ustawienia › PRP
+› Opcje, „Zezwól na konsolę” (najpierw pojawia się ostrzeżenie).
+„Ustaw konsolę …” zawiera dopuszczone znaki (z SSID), klucze dla pary
+stacji i hamulec. Nigdy z sieci, nigdy przez import.
+Potrzebne: logowanie PRP, poziom uprawnień admin, znak na liście i ten sam
+klucz powłoki na obu stacjach (utworzony na jednej, wklejony na drugiej,
+nigdy nie wysyłany).
+Użycie: okno admina PRP, karta „Konsola”, tryb „Powłoka Linux”: Otwórz,
+wyślij wiersz, Ctrl-C, Zamknij. Wszystko pozostaje czytelne w eterze,
+każdy wiersz trafia do audytu bezpieczeństwa. Nigdy nie wpisuj haseł (su,
+passwd i sudo bez -n są odrzucane).
+Gdy PoPT działa jako root, powłoka otwiera się tylko z „Zezwól także, gdy
+PoPT działa jako root” (niezalecane). Lokalny zapis wyjścia (domyślnie
+wyłączony) leży w data/prp_shell, tylko dla użytkownika PoPT. Ustawienia
+ostrzegają przy root, sudo bez hasła, grupach jak docker i pustej liście.

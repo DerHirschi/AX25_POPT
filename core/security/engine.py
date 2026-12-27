@@ -93,6 +93,13 @@ def _new_hour(start: float) -> dict:
     return {'t': start, 'events': {}, 'bans': 0, 'unbans': 0, 'alerts': 0, 'banned_hits': 0, 'tx_blocked': 0}
 
 
+def _netrom_ip_peer(ip) -> bool:
+    """ PRIO 105: a sender from the NET/ROM IP nets (core/routing/ip/ip_servers.is_netrom_ip_peer, never
+    loopback). Read only for an address that is on the protect list. """
+    from core.routing.ip.ip_servers import is_netrom_ip_peer
+    return is_netrom_ip_peer(ip)
+
+
 class SecurityEngine:
     def __init__(self, cfg: dict, data_path: str, call_cfg_get=None, call_cfg_set=None, port_ids=None,
                  clock=time.time):
@@ -100,6 +107,8 @@ class SecurityEngine:
         self._cfg = normalize_security_cfg(cfg)
         self.bans = BanTable(clock=clock)
         self.protect = NetSet()
+        self._protect_keep = NetSet()       # the manual 'protect' entries: they protect a NET/ROM IP sender too
+        self._netrom_peer = _netrom_ip_peer     # PRIO 105: ip -> True for a sender over the NET/ROM IP (popt0)
         self._protect_auto = []             # [{'net', 'note'}] from the auto-protect provider
         self._whitelists = {}               # service -> NetSet (only enabled ones)
         self._proxies = {}                  # service -> NetSet of trusted reverse proxies (A4)
@@ -198,6 +207,7 @@ class SecurityEngine:
 
     def _rebuild_protect(self):
         entries = list(self._cfg['protect'])
+        self._protect_keep.replace(list(entries))
         if self._cfg['protect_private']:
             entries += [{'net': net, 'note': 'private'} for net in PRIVATE_NETS]
         else:
@@ -211,7 +221,24 @@ class SecurityEngine:
         self.protect.replace(entries)
 
     def is_protected(self, ip: str) -> bool:
-        return self.protect.contains(ip)
+        """ on the protect list. PRIO 105 (SECURITY>KOORDINATION-454 MUSS 2): a sender over the NET/ROM IP (popt0,
+        radio nets are often 10.x) is protected only by a manual 'protect' entry - never by protect_private, a
+        known partner or a proxy entry, else a radio station could guess passwords without ever being banned """
+        if not self.protect.contains(ip):
+            return False
+        if self._protect_keep.contains(ip):
+            return True
+        return not self._over_netrom_ip(ip)
+
+    def _over_netrom_ip(self, ip) -> bool:
+        """ any error: True - the automatic protection then does not hold (B-0318: an error never allows) """
+        try:
+            return bool(self._netrom_peer(ip))
+        except Exception as ex:
+            self.errors += 1
+            log_throttled(logger, logging.WARNING, ('sec_netrom_peer', type(ex).__name__),
+                          f'Security: NET/ROM IP sender not checked ({type(ex).__name__}), not protected')
+            return True
 
     def is_trusted_proxy(self, service: str, ip) -> bool:
         """ Is ip a configured reverse proxy of the service (X-Forwarded-For is believed only then)? Never for the
@@ -264,7 +291,7 @@ class SecurityEngine:
         if kind in ('login_fail', 'login_ok') and ip:
             # per address as well (Telnet: many calls / many connections from one host, R38 T-b)
             if kind == 'login_fail':
-                if not self.protect.contains(ip):
+                if not self.is_protected(ip):
                     self.ip_logins.fail(service, ip)
             else:
                 self.ip_logins.ok(service, ip)
@@ -291,6 +318,19 @@ class SecurityEngine:
         except Exception as ex:          # never break the caller (web handler, CLI)
             self.errors += 1
             logger.error(f'Security: audit failed: {ex!r}')
+
+    def audit_healthy(self) -> bool:
+        """ SECURITY>PRP-67 SOLL 1: True only while audit lines reach the disk (store.healthy: writer running,
+        last write good, day limit not reached, disk not full). A fail-closed caller (PRP console, D.9) asks it
+        before the line and refuses when False; whether audit() itself failed it sees in `errors` as today.
+        Never raises: any error is False (B-0318). """
+        try:
+            return bool(self.store.healthy())
+        except Exception as ex:
+            self.errors += 1
+            log_throttled(logger, logging.ERROR, ('sec_audit_healthy', type(ex).__name__),
+                          f'Security: audit state not known ({type(ex).__name__}), not healthy')
+            return False
 
     def notice(self, area: str, kind: str, text: str = '', text_key: str = '', args=None, severity: str = 'warn',
                ref: str = '', key: str = '') -> int:
@@ -434,7 +474,7 @@ class SecurityEngine:
             and logged (B-0318): the caller uses its own lock or refuses the attempt - never 'no wait'. """
         try:
             ip = hot_ip(ip)
-            if not ip or self.protect.contains(ip):
+            if not ip or self.is_protected(ip):
                 return 0.0
             return self.ip_logins.wait(service, ip)
         except Exception as ex:
@@ -760,7 +800,8 @@ class SecurityEngine:
                 self._action('ban', ban, ts)
                 self.f2b.ban(ip, ban['until'], rule.rule_id)
                 span = 'permanent' if ban['until'] == PERMANENT else f"{int(ban['until'] - ts)} s"
-                logger.warning(f"Security: banned {ip} ({reason}), {span}, ban #{ban['count']}")
+                via = ' over the NET/ROM IP' if self._over_netrom_ip(ip) else ''
+                logger.warning(f"Security: banned {ip}{via} ({reason}), {span}, ban #{ban['count']}")
             return
         akey = (rule.rule_id, ip, service if rule.split else '')
         last = self._alerted.get(akey, 0)

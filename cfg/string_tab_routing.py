@@ -3037,6 +3037,162 @@ STR_TABLE_ROUTING = {
         'Статус і налаштування…',
         'Estado y configuración…',
     ),
+    'rt_ip_servers': (
+        'Server über NET/ROM-IP',
+        'Servers over NET/ROM IP',
+        'Servers via NET/ROM-IP',
+        'Serveurs via IP NET/ROM',
+        'Servery přes NET/ROM IP',
+        'Serwery przez NET/ROM IP',
+        'Servidores via IP NET/ROM',
+        'Server via IP NET/ROM',
+        'Серверы через NET/ROM IP',
+        'Сервери через NET/ROM IP',
+        'Servidores por IP NET/ROM',
+    ),
+    'rt_ip_srv_port': (
+        'Port',
+        'Port',
+        'Poort',
+        'Port',
+        'Port',
+        'Port',
+        'Porta',
+        'Porta',
+        'Порт',
+        'Порт',
+        'Puerto',
+    ),
+    'rt_lbl_ip_allowed_nets': (
+        'Absendernetze:',
+        'Sender nets:',
+        'Afzendernetten:',
+        'Réseaux expéd. :',
+        'Sítě odesílatelů:',
+        'Sieci nadawców:',
+        'Redes remetentes:',
+        'Reti mittenti:',
+        'Сети отправителей:',
+        'Мережі відправників:',
+        'Redes remitentes:',
+    ),
+    'rt_ip_servers_warn': (
+        'Passwörter und Text im Klartext über Funk, für jeden lesbar.',
+        'Passwords and text in plain text over radio, readable for everyone.',
+        'Wachtwoorden en tekst onversleuteld via radio, voor elk leesbaar.',
+        'Mots de passe et texte en clair par radio, lisibles par tous.',
+        'Hesla a text jako prostý text přes rádio, čitelné pro každého.',
+        'Hasła i tekst jawnym tekstem przez radio, czytelne dla każdego.',
+        'Senhas e texto em claro pela rádio, legíveis por todos.',
+        'Password e testo in chiaro via radio, leggibili da chiunque.',
+        'Пароли и текст открытым текстом по радио, их может прочитать каждый.',
+        'Паролі й текст відкритим текстом по радіо, їх може прочитати кожен.',
+        'Contraseñas y texto en claro por radio, legibles para todos.',
+    ),
+    'rt_hint_ip_servers': (
+        'Diese Server lauschen zusätzlich auf der Host-Seite der Kernel-Schnittstelle popt0 (Kernel-IP '
+        'oben). popt0 richtet root einmal ein (Befehle unter Routing > IP > Kernel). Ohne popt0 wartet PoPT '
+        'und versucht es alle 10 s. Kein Sysop-Login über Funk: Admin- und Sysop-Logins gehen bei keinem '
+        'dieser Server.',
+        'These servers also listen on the host side of the kernel interface popt0 (kernel IP above). root '
+        'sets up popt0 once (commands under Routing > IP > Kernel). Without popt0 PoPT waits and tries every '
+        '10 s. No sysop login over radio: admin and sysop logins work with none of these servers.',
+        'Deze servers luisteren ook aan de hostkant van de kernelinterface popt0 (kernel-IP hierboven). root '
+        'richt popt0 eenmalig in (opdrachten onder Routing > IP > Kernel). Zonder popt0 wacht PoPT en '
+        'probeert elke 10 s. Geen sysop-login via radio: admin- en sysop-logins werken bij geen van deze '
+        'servers.',
+        'Ces serveurs écoutent aussi côté hôte de l’interface noyau popt0 (IP noyau ci-dessus). root '
+        'configure popt0 une fois (commandes sous Routage > IP > Noyau). Sans popt0, PoPT attend et réessaie '
+        'toutes les 10 s. Pas de connexion sysop par radio : les connexions admin et sysop ne marchent avec '
+        'aucun de ces serveurs.',
+        'Tyto servery naslouchají také na straně hostitele rozhraní jádra popt0 (IP jádra výše). popt0 '
+        'jednou nastaví root (příkazy v Routing > IP > Jádro). Bez popt0 PoPT čeká a zkouší každých 10 s. '
+        'Žádné přihlášení sysopa přes rádio: přihlášení admina a sysopa nefunguje u žádného z těchto serverů.',
+        'Te serwery nasłuchują też po stronie hosta interfejsu jądra popt0 (IP jądra powyżej). popt0 '
+        'konfiguruje raz root (polecenia w Routing > IP > Jądro). Bez popt0 PoPT czeka i próbuje co 10 s. '
+        'Brak logowania sysopa przez radio: logowania admina i sysopa nie działają w żadnym z tych serwerów.',
+        'Estes servidores escutam também no lado do anfitrião da interface do kernel popt0 (IP do kernel '
+        'acima). O root configura popt0 uma vez (comandos em Routing > IP > Kernel). Sem popt0 o PoPT espera '
+        'e tenta a cada 10 s. Sem login de sysop pela rádio: logins de admin e sysop não funcionam em nenhum '
+        'destes servidores.',
+        'Questi server ascoltano anche sul lato host dell’interfaccia kernel popt0 (IP kernel sopra). root '
+        'configura popt0 una volta (comandi in Routing > IP > Kernel). Senza popt0 PoPT attende e riprova '
+        'ogni 10 s. Nessun login sysop via radio: i login admin e sysop non funzionano con nessuno di questi '
+        'server.',
+        'Эти серверы слушают также на стороне хоста интерфейса ядра popt0 (IP ядра выше). popt0 один раз '
+        'настраивает root (команды в Маршрутизация > IP > Ядро). Без popt0 PoPT ждёт и пробует каждые 10 с. '
+        'Никакого входа sysop по радио: вход admin и sysop не работает ни на одном из этих серверов.',
+        'Ці сервери слухають також на боці хоста інтерфейсу ядра popt0 (IP ядра вище). popt0 один раз '
+        'налаштовує root (команди в Маршрутизація > IP > Ядро). Без popt0 PoPT чекає й пробує кожні 10 с. '
+        'Жодного входу sysop по радіо: вхід admin і sysop не працює на жодному з цих серверів.',
+        'Estos servidores escuchan también en el lado del host de la interfaz del kernel popt0 (IP del '
+        'kernel arriba). root configura popt0 una vez (comandos en Routing > IP > Kernel). Sin popt0 PoPT '
+        'espera y prueba cada 10 s. Ningún login de sysop por radio: los logins de admin y sysop no '
+        'funcionan en ninguno de estos servidores.',
+    ),
+    'rt_tip_ip_srv_on': (
+        'Diesen Server zusätzlich über NET/ROM-IP anbieten. Ab Werk aus.',
+        'Offer this server over NET/ROM IP as well. Factory off.',
+        'Deze server ook via NET/ROM-IP aanbieden. Standaard uit.',
+        'Proposer aussi ce serveur via IP NET/ROM. Désactivé par défaut.',
+        'Nabízet tento server i přes NET/ROM IP. Výchozí vypnuto.',
+        'Udostępnij ten serwer także przez NET/ROM IP. Domyślnie wyłączone.',
+        'Oferecer este servidor também via IP NET/ROM. Desligado por predefinição.',
+        'Offri questo server anche via IP NET/ROM. Disattivo di default.',
+        'Предлагать этот сервер и через NET/ROM IP. По умолчанию выключено.',
+        'Пропонувати цей сервер і через NET/ROM IP. Типово вимкнено.',
+        'Ofrecer este servidor también por IP NET/ROM. Desactivado por defecto.',
+    ),
+    'rt_tip_ip_srv_port': (
+        'TCP-Port auf der Kernel-IP, 0 = keiner (dann lauscht der Server dort nicht). Unter 1024 nur mit '
+        'Systemrechten.',
+        'TCP port on the kernel IP, 0 = none (then the server does not listen there). Below 1024 only with '
+        'system rights.',
+        'TCP-poort op het kernel-IP, 0 = geen (dan luistert de server daar niet). Onder 1024 alleen met '
+        'systeemrechten.',
+        'Port TCP sur l’IP noyau, 0 = aucun (le serveur n’y écoute alors pas). Sous 1024 seulement avec '
+        'droits système.',
+        'TCP port na IP jádra, 0 = žádný (server tam pak nenaslouchá). Pod 1024 jen se systémovými právy.',
+        'Port TCP na IP jądra, 0 = brak (serwer tam wtedy nie nasłuchuje). Poniżej 1024 tylko z prawami systemu.',
+        'Porta TCP no IP do kernel, 0 = nenhuma (o servidor não escuta aí). Abaixo de 1024 só com direitos de sistema.',
+        'Porta TCP sull’IP kernel, 0 = nessuna (il server lì non ascolta). Sotto 1024 solo con diritti di sistema.',
+        'TCP-порт на IP ядра, 0 = нет (тогда сервер там не слушает). Ниже 1024 только с правами системы.',
+        'TCP-порт на IP ядра, 0 = немає (тоді сервер там не слухає). Нижче 1024 лише з правами системи.',
+        'Puerto TCP en la IP del kernel, 0 = ninguno (el servidor no escucha ahí). Por debajo de 1024 solo '
+        'con derechos de sistema.',
+    ),
+    'rt_tip_ip_allowed_nets': (
+        'Nur Absender aus diesen Netzen (a.b.c.d/bits, durch Komma getrennt, höchstens 32). Leer: das eigene '
+        'Netz (Meine IP).',
+        'Only senders from these nets (a.b.c.d/bits, separated by commas, at most 32). Empty: the own net (my IP).',
+        'Alleen afzenders uit deze netten (a.b.c.d/bits, door komma’s gescheiden, hoogstens 32). Leeg: het '
+        'eigen net (mijn IP).',
+        'Seulement les expéditeurs de ces réseaux (a.b.c.d/bits, séparés par des virgules, 32 au plus). Vide '
+        ': le propre réseau (mon IP).',
+        'Jen odesílatelé z těchto sítí (a.b.c.d/bits, oddělené čárkou, nejvýše 32). Prázdné: vlastní síť (moje IP).',
+        'Tylko nadawcy z tych sieci (a.b.c.d/bits, oddzielone przecinkami, najwyżej 32). Puste: własna sieć (moje IP).',
+        'Só remetentes destas redes (a.b.c.d/bits, separadas por vírgulas, no máximo 32). Vazio: a rede '
+        'própria (o meu IP).',
+        'Solo mittenti da queste reti (a.b.c.d/bits, separate da virgole, al massimo 32). Vuoto: la rete '
+        'propria (il mio IP).',
+        'Только отправители из этих сетей (a.b.c.d/bits через запятую, не более 32). Пусто: своя сеть (мой IP).',
+        'Лише відправники з цих мереж (a.b.c.d/bits через кому, не більше 32). Порожньо: власна мережа (мій IP).',
+        'Solo remitentes de estas redes (a.b.c.d/bits, separadas por comas, como mucho 32). Vacío: la red '
+        'propia (mi IP).',
+    ),
+    'rt_ip_servers_invalid': (
+        'Server über NET/ROM-IP ungültig: {keys}',
+        'Servers over NET/ROM IP invalid: {keys}',
+        'Servers via NET/ROM-IP ongeldig: {keys}',
+        'Serveurs via IP NET/ROM invalides : {keys}',
+        'Servery přes NET/ROM IP neplatné: {keys}',
+        'Serwery przez NET/ROM IP nieprawidłowe: {keys}',
+        'Servidores via IP NET/ROM inválidos: {keys}',
+        'Server via IP NET/ROM non validi: {keys}',
+        'Серверы через NET/ROM IP неверны: {keys}',
+        'Сервери через NET/ROM IP невірні: {keys}',
+        'Servidores por IP NET/ROM no válidos: {keys}',
+    ),
     'rt_ip_limits': (
         'Grenzen',
         'Limits',
@@ -4091,17 +4247,17 @@ STR_TABLE_ROUTING = {
         '+{n} alternativas',
     ),
     'rt_tip_zoom': (
-        'Zoomen: Knöpfe oder Mausrad (um den Mauszeiger). Verschieben: Hintergrund mit der Maus ziehen. Einpassen: wieder das ganze Netz.',
-        'Zoom: buttons or mouse wheel (around the pointer). Move: drag the background with the mouse. Fit: the whole network again.',
-        'Zoomen: knoppen of muiswiel (rond de muisaanwijzer). Verschuiven: achtergrond met de muis slepen. Passend maken: weer het hele netwerk.',
-        'Zoom : boutons ou molette (autour du pointeur). Déplacer : faire glisser le fond avec la souris. Ajuster : à nouveau tout le réseau.',
-        'Zoom: tlačítka nebo kolečko myši (kolem ukazatele). Posun: táhnout pozadí myší. Přizpůsobit: opět celá síť.',
-        'Powiększenie: przyciski lub kółko myszy (wokół wskaźnika). Przesuwanie: przeciągnij tło myszą. Dopasuj: znowu cała sieć.',
-        'Zoom: botões ou roda do rato (em torno do ponteiro). Mover: arrastar o fundo com o rato. Ajustar: novamente toda a rede.',
-        'Zoom: pulsanti o rotella del mouse (attorno al puntatore). Spostare: trascinare lo sfondo con il mouse. Adatta: di nuovo tutta la rete.',
-        'Масштаб: кнопки или колесо мыши (вокруг указателя). Сдвиг: тянуть фон мышью. Вписать: снова вся сеть.',
-        'Масштаб: кнопки або коліщатко миші (навколо вказівника). Зсув: тягнути фон мишею. Вписати: знову вся мережа.',
-        'Zoom: botones o rueda del ratón (alrededor del puntero). Mover: arrastrar el fondo con el ratón. Ajustar: de nuevo toda la red.',
+        'Zoomen: Knöpfe oder Mausrad (um den Mauszeiger). Verschieben: Hintergrund mit der Maus ziehen. Einpassen: wieder das ganze Netz. Doppelklick auf freie Fläche: einpassen. Nach einem Klick ins Bild: + − 0 und Pfeiltasten.',
+        'Zoom: buttons or mouse wheel (around the pointer). Move: drag the background with the mouse. Fit: the whole network again. Double click on the free area: fit. After a click into the picture: + − 0 and the arrow keys.',
+        'Zoomen: knoppen of muiswiel (rond de muisaanwijzer). Verschuiven: achtergrond met de muis slepen. Passend maken: weer het hele netwerk. Dubbelklik op een vrije plek: passend maken. Na een klik in het beeld: + − 0 en de pijltjestoetsen.',
+        'Zoom : boutons ou molette (autour du pointeur). Déplacer : faire glisser le fond avec la souris. Ajuster : à nouveau tout le réseau. Double clic sur une zone libre : ajuster. Après un clic dans l’image : + − 0 et les flèches.',
+        'Zoom: tlačítka nebo kolečko myši (kolem ukazatele). Posun: táhnout pozadí myší. Přizpůsobit: opět celá síť. Dvojklik na volnou plochu: přizpůsobit. Po kliknutí do obrázku: + − 0 a šipky.',
+        'Powiększenie: przyciski lub kółko myszy (wokół wskaźnika). Przesuwanie: przeciągnij tło myszą. Dopasuj: znowu cała sieć. Dwuklik na wolnym miejscu: dopasuj. Po kliknięciu w obraz: + − 0 i strzałki.',
+        'Zoom: botões ou roda do rato (em torno do ponteiro). Mover: arrastar o fundo com o rato. Ajustar: novamente toda a rede. Duplo clique numa área livre: ajustar. Depois de um clique na imagem: + − 0 e as setas.',
+        'Zoom: pulsanti o rotella del mouse (attorno al puntatore). Spostare: trascinare lo sfondo con il mouse. Adatta: di nuovo tutta la rete. Doppio clic su un’area libera: adatta. Dopo un clic nell’immagine: + − 0 e le frecce.',
+        'Масштаб: кнопки или колесо мыши (вокруг указателя). Сдвиг: тянуть фон мышью. Вписать: снова вся сеть. Двойной щелчок по свободному месту: вписать. После щелчка в картинку: + − 0 и стрелки.',
+        'Масштаб: кнопки або коліщатко миші (навколо вказівника). Зсув: тягнути фон мишею. Вписати: знову вся мережа. Подвійний клік на вільному місці: вписати. Після кліку в зображення: + − 0 і стрілки.',
+        'Zoom: botones o rueda del ratón (alrededor del puntero). Mover: arrastrar el fondo con el ratón. Ajustar: de nuevo toda la red. Doble clic en una zona libre: ajustar. Tras un clic en la imagen: + − 0 y las flechas.',
     ),
     'rt_f_nrr_paths': (
         'gemessene Pfade',

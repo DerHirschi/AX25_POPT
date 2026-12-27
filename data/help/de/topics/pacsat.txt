@@ -1,0 +1,27 @@
+# PoPT help (pacsat, de) - lines <= 79 chars, see data/help/README.txt
+@short PACSAT-Dateien empfangen und rundsenden
+PACSAT verteilt Dateien in UI-Frames an alle, die zuhören (PID 0xBB an QST-1,
+z. B. von TNN mit PACSAT-Server). Wer Stücke verpasst, fordert die Lücken beim
+Sender nach. PoPT kann empfangen, Lücken nachfordern und selbst Dateien
+rundsenden. Alles ist ab Werk aus.
+Empfangene Dateien liegen in einer Quarantäne
+(data/ft_pacsat/in/<Rufzeichen>/). PoPT öffnet, startet oder entpackt sie nie.
+Halbfertige Dateien überstehen einen Neustart.
+Ansehen: Menü "Dateien & Werkzeuge" > "Dateitransfer-Manager", Reiter "PACSAT".
+Links die Dateien in Arbeit ("Lücken jetzt anfordern", "Vergessen") und die
+fertigen ("Ordner öffnen", "Löschen"), rechts die gehörten Server und der
+eigene Server mit der Luftzeit je Port, unten "Zähler" und "Grenzen". Ein
+Doppelklick auf eine PACSAT-Zeile im Monitor öffnet den Reiter.
+@sysop
+Einschalten: im Dateitransfer-Manager "Einstellungen" > "Dateiübertragung" >
+"Dateibereich", je Schalter mit seinen Ports: Empfang, Lücken nachfordern,
+Rundsenden.
+Eigener Server: Dateien mit "Datei hinzufügen ..." in den Ausgangsordner
+(data/ft_pacsat/out/) kopieren. Nur Amateurfunk-Inhalte, nichts verschlüsselt:
+Alles geht öffentlich auf Sendung. Ein Port ohne Baudrate sendet nie.
+Verbindungen gehen vor, gesendet wird nur bei freiem Kanal.
+"Grenzen" im Reiter: Sendezeit (z. B. 22-06, leer = immer), Digi-Pfad
+(höchstens zwei, leer = ohne), Luftzeit höchstens (% je 10 Minuten), größte
+Datei, Dateien im Umlauf; Ruhezeit vor Senden, Anforderungen je Stunde (je
+Port), Abstand je Datei, Anforderungsziel (SERVER=ZIEL). Weitere Grenzen stehen
+nur in der Konfigurationsdatei.

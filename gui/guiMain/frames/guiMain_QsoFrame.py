@@ -518,6 +518,8 @@ class QsoFrame(ttk.Frame):
             self._qso_txt.insert('end', data)
             ind2 = self._qso_txt.index('end-1c')
             self._qso_txt.tag_add(tag_name, ind, ind2)
+            # ==== Line Limit (R70 PRIO 28: PRP status lines alone grew the text without one)
+            self._qso_line_limit()
             self._qso_txt.configure(state="disabled",
                                    exportselection=True
                                    )
