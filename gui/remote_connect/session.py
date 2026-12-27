@@ -12,6 +12,7 @@ How a session starts (an argument, a choice at start or a menu item, still open 
 whoever starts it builds the client with the connect dialog and hands it in (start()).
 """
 from cfg.logger_config import logger
+from gui.gui_classes.ui_subscribe import subscribe_or_none
 from gui.remote_connect import connect_model as cm
 
 EVENT = 'client_state'
@@ -34,10 +35,9 @@ class RemoteSession:
 
     def start(self):
         """ follow the client's state (its events come in the GUI thread, from its poll()) """
-        try:
-            self._sub = self.client.subscribe(self._on_event, kinds=[EVENT], name='remote_session')
-        except Exception as ex:     # noqa: BLE001 - without the event the entry stays as it was logged in
-            logger.warning(f'Remote GUI: no connection state from the client ({type(ex).__name__})')
+        # S3.4b point 6: the shared subscription helper, no direct client call here (tests/test_s34b ratchet);
+        # without the event the entry stays as it was logged in (the helper logs why, throttled)
+        self._sub = subscribe_or_none(self.client, self._on_event, [EVENT], 'remote_session')
         self._changed()
         return self
 

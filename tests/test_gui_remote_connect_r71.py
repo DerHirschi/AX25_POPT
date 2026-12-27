@@ -241,6 +241,20 @@ class TestSession(unittest.TestCase):
         other = RemoteSession(self.client, self.session.profile, {'warn': 'minor', 'popt_ver': '2.130.1'})
         self.assertIn('Other PoPT version at the station: 2.130.1', other.status(tr)[1])
 
+    def test_client_refusing_the_subscription(self):
+        # S3.4b point 6: over gui_classes.ui_subscribe - a refusing client starts the session without the event
+        client = FakeClient()
+
+        def refuse(*_a, **_k):
+            raise RuntimeError('closed')
+        client.subscribe = refuse
+        with self.assertLogs('PoPT', level='WARNING') as logs:
+            session = RemoteSession(client, self.session.profile, {'role': 'viewer'}).start()
+        self.assertIn('remote_session', '\n'.join(logs.output))
+        self.assertEqual((session.state, session._sub), ('connected', None))
+        session.close()
+        self.assertEqual(client.closed, 1)
+
     def test_ignores_garbage(self):
         self.client.emit(state='bogus')
         self.client.subs[0][0]('other_kind', {'state': 'lost'})
