@@ -100,7 +100,10 @@ STEP_UP = frozenset({
     'prp.ui_key_set', 'prp.ui_key_remove', 'udbsync.key_new', 'udbsync.key_set', 'udbsync.key_clear',
     'core.quit',
 }) | REMOTE_SYSTEM
-STEP_UP_ALWAYS = frozenset()            # F5 (another account admin, another admin's password): DEV-Rechte names them
+# F5 (N173 'B': another account becomes admin, a password for another admin account) depends on the arguments,
+# not on the name: _account_step_up asks rights_manager.f5_action and answers 'always' (RECHTE R71 #4). No
+# command is F5 by its name alone, so this set stays empty on purpose; a name put here asks each time.
+STEP_UP_ALWAYS = frozenset()
 
 # a notice (warn) at the core's computer each time a remote admin runs it (SKIZZE §3, SECURITY>CORE-70 M4)
 NOTICE_ALWAYS = {
