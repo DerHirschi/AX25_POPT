@@ -12,6 +12,8 @@ S2 facade of the BBS (core/ui_port/REGISTRIEREN.md), KOORDINATION>BBS-116: the f
     (hops int). The places of the nodes come from userdb.locations (DEV-UserDB).
 
     query bbs.fwd_net     (operator, slow: database)  PRIO 101 (c), spec bbs_forward.md 3.20
+    query bbs.route_why_box (operator, slow)          R71 PRIO 101 (c), spec bbs_forward.md 3.8a: the route of a PN
+        to a box and why (BBS.route_why_box)
         args days (1..90, default 30), partner ('' = all, else one BBS call)
         {own, days, more, nodes, edges, origins, partners} of the 58c network data (bbs/bbs_fwd_net.py)
 
@@ -93,3 +95,23 @@ def _fwd_net(core, days=bbs_fwd_net.DAYS_DEFAULT, partner=''):
     if not callable(get):
         raise JobFailed(NO_DB)
     return get(days, partner.upper())
+
+
+ADDRESS_MAX = 40        # bbs_submit ADDRESS_RE: an H address of at most 40 characters
+
+
+@query('bbs.route_why_box', role='operator', local_only=True, slow=True, args={'address': str})
+def _route_why_box(core, address):
+    """ R71 (PRIO 101 c): which partner a PN to the box at 'address' (BBS call or H address) would take and why
+        (BBS.route_why_box): {at, box, kind, partner, reason, steps, alternatives, blocked}; read only """
+    if not isinstance(address, str) or not address.strip() or len(address) > ADDRESS_MAX \
+            or not all(c.isascii() and (c.isalnum() or c in '.#-') for c in address.strip()):
+        raise ValueError(f'address: a BBS call or an H address, at most {ADDRESS_MAX} characters')
+    get_bbs = getattr(core, 'get_bbs', None)
+    bbs = get_bbs() if callable(get_bbs) else None
+    if bbs is None:
+        raise JobFailed(OFF)
+    get = getattr(bbs, 'route_why_box', None)
+    if not callable(get):
+        raise JobFailed('not available')
+    return get(address.strip().upper())

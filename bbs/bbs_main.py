@@ -3876,6 +3876,10 @@ class BBS:
             whole by submit.full_address) and the same lookup as the forward (route_why's trace).
             -> {ok, partner, reason, at_full}: reason 'direct'|'rule'|'auto_path'|'balance' with a partner,
             'local' (stays here, ok, no partner), 'no_route', or the text key of a refused address. """
+        return self._pn_route_trace(to_call, at)[0]
+
+    def _pn_route_trace(self, to_call: str, at: str) -> tuple:
+        """ pn_route and the trace of its lookup: (out, trace); trace [] when the lookup did not run """
         cfg = self._pms_cfg or {}
         own = str(cfg.get('user', '') or '')
         base = str(at or '').strip().upper().split('.')[0].split('-')[0]
@@ -3895,7 +3899,7 @@ class BBS:
         addr = self.check_address('P', to_call, at_full or at)
         if not addr['ok']:
             out['reason'] = addr['text_key']
-            return out
+            return out, []
         to_bbs = str(addr['recipient_bbs'] or '').upper()
         to_bbs_call = to_bbs.split('.')[0]
         # as _is_fwd_local decides for a PN: own box or a local distributor, or a sysop call of this station
@@ -3904,7 +3908,7 @@ class BBS:
         if addr['route'] == submit.ROUTE_LOCAL or not to_bbs_call or to_bbs_call in local_dist \
                 or addr['receiver'] in local_user:
             out.update(ok=True, reason='local')
-            return out
+            return out, []
         msg = dict(mid=0, bid_mid='', message_type='P', receiver=addr['receiver'], recipient_bbs=to_bbs,
                    recipient_bbs_call=to_bbs_call, path=[])
         trace = []
@@ -3913,13 +3917,60 @@ class BBS:
         except RuntimeError as ex:  # the partner settings changed while reading them: ask again
             BBS_LOG.debug(self._logTag + f'pn_route {to_call}@{to_bbs}: {ex!r}')
             out['reason'] = 'retry'
-            return out
+            return out, []
         if not partner:
             out['reason'] = 'no_route'
-            return out
+            return out, trace
         hit = next((e for e in trace if e.get('ok') and e.get('partner') == partner), None)
         out.update(ok=True, partner=partner, reason=rw.why_of(hit))
-        return out
+        return out, trace
+
+    ROUTE_WHY_BOX_BLOCKS = ('call_block', 'bbs_block', 'h_block', 'global_block', 'pn_off')
+
+    def route_why_box(self, address: str, now: float = None) -> dict:
+        """ R71 (PRIO 101 c, KOORDINATION>BBS-402): which partner a PN to the box at 'address' (a BBS call or
+            an H address) would take and why - the lookup of pn_route ('SYSOP' at the box) with its trace, read
+            only (nothing stored, quiet log, no sysop PN). Only BBS calls, H addresses, text keys and numbers.
+            -> {at (the address made whole), box, kind 'pn', partner ('' = none), reason: the trace reason of the partner taken
+                (direct, rule_call, rule_bbs, rule_h, auto_path, balance) or local / no_route / retry /
+                bad_address (then refused: the text key of the address check, else ''),
+                steps [{partner, reason, arg}] the trace in the order of the partner list,
+                alternatives [{partner, reason, arg}] other partners that would take it,
+                blocked [{partner, why}] why: 'held' (sysop block), 'down' (58d) or a block rule of the trace}
+            Text keys: 'bbs_rw_' + reason / why. """
+        now = time.time() if now is None else now
+        out, trace = self._pn_route_trace('SYSOP', address)
+        at_full = str(out.get('at_full') or '').upper()
+        box = at_full.split('.')[0] if at_full else str(address or '').strip().upper().split('.')[0]
+        partner = str(out.get('partner') or '')
+        status, hours = self._st(), self._balance_hours()
+        seen, steps, alternatives, blocked = set(), [], [], []
+        for e in trace:
+            call = str(e.get('partner') or '').upper()
+            if not call:
+                continue
+            step = {'partner': call, 'reason': str(e.get('reason') or ''), 'arg': str(e.get('arg') or '')[:40]}
+            steps.append(step)
+            if e.get('ok') and call != partner and call not in seen:
+                alternatives.append(dict(step))
+            seen.add(call)
+            if step['reason'] in self.ROUTE_WHY_BOX_BLOCKS:
+                blocked.append({'partner': call, 'why': step['reason']})
+        for call in self._fwd_cfg or {}:
+            call = str(call).upper()
+            if status.is_blocked(call):
+                blocked.append({'partner': call, 'why': 'held'})
+            elif status.is_down(call, hours, now):
+                blocked.append({'partner': call, 'why': 'down'})
+        reason, refused = str(out.get('reason') or ''), ''
+        if partner:
+            hit = next((e for e in trace if e.get('ok') and e.get('partner') == partner), {})
+            reason = str(hit.get('reason') or reason)
+        elif reason not in ('local', 'no_route', 'retry'):
+            reason, refused = 'bad_address', reason
+        return {'at': at_full or str(address or '').strip().upper()[:40], 'box': box[:9], 'kind': 'pn',
+                'partner': partner, 'reason': reason, 'refused': refused, 'steps': steps,
+                'alternatives': alternatives, 'blocked': blocked}
 
     def reroute(self, fwd_id: str, partner: str) -> tuple:
         """ One waiting entry to another partner, once (no fixed route). (ok, key): key one of rw.REROUTE_*, or

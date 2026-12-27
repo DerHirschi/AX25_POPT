@@ -35,6 +35,9 @@ def bbs_mock(db=None):
     bbs.get_pms_cfg.return_value = {'user': 'MD1BBS'}
     bbs.get_fwd_net.return_value = {'own': 'MD1BBS', 'days': 30, 'more': False, 'nodes': [], 'edges': [],
                                     'origins': [], 'partners': {}}     # R70 bbs.fwd_net, same module
+    bbs.route_why_box.return_value = {'at': 'MD3BBS.#BY.DEU.EU', 'box': 'MD3BBS', 'kind': 'pn',  # R71
+                                      'partner': '', 'reason': 'no_route', 'refused': '', 'steps': [],
+                                      'alternatives': [], 'blocked': []}
     return bbs
 
 
@@ -56,7 +59,7 @@ class World(FacadeWorld):
 class TestBbsUiPortPathsContract(AreaContract, unittest.TestCase):
     MODULE = 'bbs.bbs_ui_port_paths'
     AREA = 'bbs'
-    SAMPLE_ARGS = {}
+    SAMPLE_ARGS = {'address': 'MD3BBS'}
 
     def make_core(self):
         core = FacadeWorld(self, bbs_mock(), role='admin').core

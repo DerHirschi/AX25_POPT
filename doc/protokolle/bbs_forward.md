@@ -1091,6 +1091,38 @@ Constants of 3.17–3.20 (checked by `tests/test_bbs_spec_58cd_r70.py` against t
 | `bbs_fwd_net.ORIGINS_MAX` | 600 |
 | `bbs_fwd_net.RESULT_BUDGET` | 180224 |
 
+### 3.21 Route of a PN to a box (R71, PRIO 101 c, KOORDINATION>BBS-402)
+
+The network view (DEV-GUI-2) and the route audit rules B6–B10 ask which partner a PN to a box would take and
+why: query `bbs.route_why_box` (`bbs/bbs_ui_port_paths.py`, data `BBS.route_why_box`). Role operator, local
+only, slow. The same role as `route_why` (3.8), but for an address instead of a stored mail: the lookup of
+`pn_route` (3.16, address made whole by `submit.full_address`, the real address check, `_get_fwd_bbs_pn` with
+its trace) for a PN `SYSOP@address`. Read only: nothing stored, no queue entry, no sysop PN, quiet log.
+
+```
+args  address  str, 1..40 characters of A-Z 0-9 . # - (a BBS call or an H address); else refused (ValueError)
+->    {at,                            the address made whole (upper case), else the one asked (not
+                                      'address': below admin a network client would get it redacted)
+       box,                           its BBS call
+       kind: 'pn',
+       partner,                       the partner the PN would take, '' if none
+       reason,                        the trace reason of that partner (direct, rule_call, rule_bbs, rule_h,
+                                      auto_path, balance), else local | no_route | retry | bad_address
+       refused,                       with bad_address: the text key of the address check, else ''
+       steps:        [{partner, reason, arg}]   the trace, in the order of the partner list
+       alternatives: [{partner, reason, arg}]   other partners of the trace that would take it
+       blocked:      [{partner, why}]           why: a block rule of the trace (call_block, bbs_block, h_block,
+                                                global_block, pn_off), held (blocked by the sysop) or down
+                                                (only errors for fwd_balance_fail_h, 3.18)}
+```
+
+* The lookup stops at its first hit like the forward does: partners after it are not in `steps`.
+* Texts: `get_strTab('bbs_rw_' + reason)` / `('bbs_rw_' + why)`; the keys `bbs_rw_local`, `bbs_rw_no_route`,
+  `bbs_rw_retry`, `bbs_rw_bad_address`, `bbs_rw_held` and `bbs_rw_down` are new in R71 (11 languages).
+* Only BBS calls, H addresses, text keys and numbers: no user call, BID, subject, IP or port (`arg` is the
+  matching rule value of the partner settings: a call, BBS or H part, at most 40 characters).
+* BBS off: the job fails (`BBS is off`).
+
 ## 4. States
 
 Coarse view of a forward session (`bbs/bbs_fwd_connection.py`, `BBSConnection`). The internal state numbers are
