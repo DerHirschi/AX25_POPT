@@ -195,6 +195,12 @@ def _mailsrv_items(args):
     return mailsrv_items(args)
 
 
+def _bbs_cfg_items(args):
+    """ bbs.cfg_apply (DEV-BBS, R72): bbs_main as the command writes it - a partner's axip_add, sf_pw_type """
+    from bbs.bbs_ui_port_settings import cfg_items
+    return cfg_items(args)
+
+
 def _aprs_items(args):
     """ aprs.settings_save (SECURITY>KOORDINATION-461 S1): aprs_ais gets the changed keys over the stored ones,
     aprs_digi / aprs_igate / aprs_srv are replaced as a whole - the endpoints (aprs_srv on/bind/port/allow/public,
@@ -211,6 +217,7 @@ def _aprs_items(args):
 FACADE_ITEMS = {
     'sched.set_options': _planner_items,
     'bbs.mailsrv_apply': _mailsrv_items,
+    'bbs.cfg_apply': _bbs_cfg_items,
     'aprs.settings_save': _aprs_items,
 }
 # a local switch the net may always turn off (closing frees nothing): area -> keys (KOORDINATION R71, S2)

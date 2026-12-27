@@ -144,6 +144,25 @@ def keep_redacted(cfg: dict, stored: dict = None) -> dict:
     return _keep_redacted(dict(cfg), dict(stored or {}), 'bbs_main')
 
 
+def cfg_items(args, popt_cfg=None) -> list:
+    """ [(area, old, new)] of bbs.cfg_apply(cfg) for net_admin.FACADE_ITEMS (R72): old the stored bbs_main, new the
+        window's settings with '***' resolved as the command does from the net (keep_redacted) - so the cfg.set
+        rules see the real change (a partner's axip_add: step-up and notice; sf_pw_type: step-up). A mark without
+        a stored value stays: the command refuses it anyway. TypeError for a cfg the command refuses too """
+    cfg = args.get('cfg') if isinstance(args, dict) else None
+    if not isinstance(cfg, dict):
+        raise TypeError('cfg: a dict')
+    if popt_cfg is None:
+        from cfg.popt_config import POPT_CFG as popt_cfg
+    stored = popt_cfg.get_BBS_cfg()
+    from core.ui_port.cfg_port import _keep_redacted
+    try:
+        new = _keep_redacted(dict(cfg), dict(stored or {}), 'bbs_main')
+    except ValueError:      # RedactedLeft: nothing is written; the rest of the change is still looked at
+        new = cfg
+    return [('bbs_main', stored, new)]
+
+
 @command('bbs.cfg_apply', role='admin', slow=True, local_only=True, result=True, key='',
          args={'cfg': dict})
 def _cfg_apply(core, cfg):
