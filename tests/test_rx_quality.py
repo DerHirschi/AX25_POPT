@@ -118,10 +118,11 @@ class Matching(unittest.TestCase):
 
 class Args(unittest.TestCase):
     def test_quiet_args(self):
-        self.assertEqual(rq.quiet_args(['direwolf', '-t', '0', '-q', 'd']), {'level': False, 'fx25': False})
-        self.assertEqual(rq.quiet_args(['-q', 'hd']), {'level': True, 'fx25': False})
-        self.assertEqual(rq.quiet_args(['-qx', '-q', 'd']), {'level': False, 'fx25': True})
-        self.assertEqual(rq.quiet_args(None), {'level': False, 'fx25': False})
+        self.assertEqual(rq.quiet_args(['direwolf', '-t', '0', '-q', 'd']),
+                         {'level': False, 'fx25': False, 'decode': True})
+        self.assertEqual(rq.quiet_args(['-q', 'hd']), {'level': True, 'fx25': False, 'decode': True})
+        self.assertEqual(rq.quiet_args(['-qx', '-q', 'd']), {'level': False, 'fx25': True, 'decode': True})
+        self.assertEqual(rq.quiet_args(None), {'level': False, 'fx25': False, 'decode': False})
 
 
 class Aggregate(unittest.TestCase):
@@ -239,17 +240,23 @@ class Service(unittest.TestCase):
         self.assertIsNone(svc.aggregate.summary('MD1ABC', 3))
 
     def test_quiet_options_as_hints(self):
-        svc = self.make(argv=('direwolf', '-q', 'hx'))
+        svc = self.make(argv=('direwolf', '-q', 'hxd'))
         self.mgr.emit('dw1', L_FX, R_DIRECT)
         hints = svc.hints('dw1')
         self.assertIn('no_level', hints)
         self.assertIn('no_fx25', hints)
         self.assertIsNone(svc.aggregate.summary('MD1ABC', 1)['last_fec'])
 
+    def test_without_quiet_decode_not_read(self):
+        svc = self.make(argv=('direwolf', '-t', '0'))
+        self.mgr.emit('dw1', L_FX, R_DIRECT)
+        self.assertEqual(len(svc.aggregate), 0)
+        self.assertIn('no_quiet_decode', svc.hints('dw1'))
+
     def test_broken_config_reader(self):
         def broken():
             raise KeyError('x')
-        self.mgr = _Manager(['direwolf'])
+        self.mgr = _Manager(['direwolf', '-q', 'd'])
         svc = rq.RxQualityService(self.mgr, broken)
         svc.start()
         self.mgr.emit('dw1', L_FX, R_DIRECT)

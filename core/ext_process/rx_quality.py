@@ -84,7 +84,8 @@ def field_counts(field: str) -> Dict[str, int]:
 
 
 def quiet_args(argv) -> Dict[str, bool]:
-    """ which receive quality lines a command line suppresses: {'level': '-q' with 'h', 'fx25': '-q' with 'x'} """
+    """ what a command line suppresses: {'level': '-q' with 'h', 'fx25': '-q' with 'x', 'decode': '-q' with 'd'}
+        ('decode' is needed, spec 6: without it a decoded APRS text could become a line of its own) """
     args = [str(a) for a in argv or ()]
     letters = ''
     for i, arg in enumerate(args):
@@ -92,7 +93,7 @@ def quiet_args(argv) -> Dict[str, bool]:
             letters += args[i + 1]
         elif arg.startswith('-q') and len(arg) > 2:
             letters += arg[2:]
-    return {'level': 'h' in letters, 'fx25': 'x' in letters}
+    return {'level': 'h' in letters, 'fx25': 'x' in letters, 'decode': 'd' in letters}
 
 
 class RxMatcher:
@@ -266,6 +267,15 @@ def port_for(port_cfgs: dict, instance: str, channel: int):
     return min(hits) if hits else None
 
 
+class _Ignore:
+    """ stands in for the matcher of an instance that may not be read (spec 6) """
+    stats = collections.Counter()
+
+    @staticmethod
+    def feed(line, t=None):
+        return None
+
+
 class RxQualityService:
     """ one log listener for all managed instances: a matcher per instance, samples into one RxAggregate.
         port_cfgs: callable -> {port_id: cfg}. Instance hints (spec 5) per instance, counted, newest time. """
@@ -300,12 +310,17 @@ class RxQualityService:
                 inst = self._manager.get_instance(name) if self._manager is not None else None
                 argv = getattr(getattr(inst, 'spec', None), 'argv', None) or ()
                 quiet = quiet_args(argv)
-                m = RxMatcher(lambda s, n=name: self._on_sample(n, s), lambda k, ch, n=name: self._on_hint(n, k, ch),
-                              fec_known=not quiet['fx25'])
+                hints = self._hints.setdefault(name, {})
+                if not quiet['decode']:
+                    m = _Ignore()                       # spec 6 rule 1: no '-q d', no samples
+                    hints['no_quiet_decode'] = [1, self._clock(), -1]
+                else:
+                    m = RxMatcher(lambda smp, n=name: self._on_sample(n, smp),
+                                  lambda k, ch, n=name: self._on_hint(n, k, ch), fec_known=not quiet['fx25'])
                 self._matchers[name] = m
                 for kind in ('level', 'fx25'):
                     if quiet[kind]:
-                        self._hints.setdefault(name, {})['no_' + kind] = [1, self._clock(), -1]
+                        hints['no_' + kind] = [1, self._clock(), -1]
             return m
 
     def _on_line(self, name: str, line: str):
@@ -327,7 +342,8 @@ class RxQualityService:
             h[2] = channel
 
     def hints(self, name: str) -> Dict[str, Tuple[int, float, int]]:
-        """ {kind: (count, last time, channel)}: level_high, fx25_too_long, no_level ('-q h'), no_fx25 ('-q x') """
+        """ {kind: (count, last time, channel)}: level_high, fx25_too_long, no_level ('-q h'), no_fx25 ('-q x'),
+            no_quiet_decode (no '-q d': the instance is not read) """
         with self._lock:
             return {k: tuple(v) for k, v in self._hints.get(name, {}).items()}
 
