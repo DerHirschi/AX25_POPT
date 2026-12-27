@@ -39,6 +39,7 @@ Ochrona, karta Filtry tekstu:
   (ryzykowne wzorce PoPT odrzuca), długość (wiersze dłuższe niż liczba),
   znaki sterujące. Kierunek: z sieci, do sieci (łącza internetowe) lub
   oba. Akcja: odrzuć lub tylko licz.
+  „Wł./wył.” wyłącza wybrany filtr i włącza go ponownie, bez usuwania.
 Ochrona, karta Blokady: host (wiersze z tego źródła), znak (wyciszony w
   sieci, bez logowania tutaj) lub kanał (odcięty od sieci hostów), z
   minutami (0 = bez końca) i powodem. „Znieś” cofa blokadę.

@@ -41,6 +41,8 @@ Protection, onglet Filtres de texte :
   motifs risqués), longueur (lignes plus longues que le nombre),
   caractères de contrôle. Sens : du réseau, vers le réseau (liens
   internet) ou les deux. Action : rejeter ou compter seulement.
+  « Activer/désact. » désactive le filtre choisi et le réactive, sans le
+  supprimer.
 Protection, onglet Bannissements : hôte (lignes de cette origine),
   indicatif (muet dans le réseau, pas de login ici) ou canal (coupé du
   réseau des hôtes), avec minutes (0 = sans fin) et raison. « Lever »

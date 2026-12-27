@@ -40,6 +40,8 @@ Protección, pestaña Filtros de texto:
   (PoPT rechaza los patrones arriesgados), longitud (líneas más largas
   que el número), caracteres de control. Dirección: de la red, a la red
   (enlaces de internet) o ambos. Acción: descartar o solo contar.
+  «Act./desact.» desactiva el filtro elegido y lo vuelve a activar, sin
+  borrarlo.
 Protección, pestaña Bloqueos: host (líneas de ese origen), indicativo
   (mudo en la red, sin login aquí) o canal (separado de la red de
   hosts), con minutos (0 = sin fin) y motivo. «Levantar» quita un

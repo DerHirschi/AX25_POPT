@@ -41,6 +41,7 @@ Proteção, separador Filtros de texto:
   (padrões arriscados o PoPT recusa), comprimento (linhas mais longas
   que o número), caracteres de controlo. Sentido: da rede, para a rede
   (ligações internet) ou ambos. Ação: descartar ou só contar.
+  «Ligar/deslig.» desliga o filtro escolhido e volta a ligá-lo, sem o apagar.
 Proteção, separador Bloqueios: host (linhas dessa origem), indicativo
   (calado na rede, sem login aqui) ou canal (separado da rede de hosts),
   com minutos (0 = sem fim) e motivo. «Levantar» retira um bloqueio.

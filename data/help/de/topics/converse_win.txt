@@ -39,6 +39,8 @@ Schutz, Reiter Textfilter:
   lehnt PoPT ab), Länge (Zeilen länger als die Zahl), Steuerzeichen.
   Richtung: vom Netz, ins Netz (Internet-Links) oder beide. Aktion:
   verwerfen oder nur zählen.
+  „Ein/Aus“ schaltet den gewählten Filter ab und wieder an, ohne ihn zu
+  löschen.
 Schutz, Reiter Sperren: Host (Zeilen dieses Ursprungs), Rufzeichen
   (stumm im Netz, kein Login hier) oder Kanal (vom Host-Netz getrennt),
   mit Minuten (0 = unbefristet) und Grund. „Aufheben“ nimmt sie zurück.

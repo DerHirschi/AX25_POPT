@@ -58,5 +58,32 @@ class TestModel(unittest.TestCase):
         self.assertEqual(len({get_strTab('cw_filter_toggle', lang) for lang in range(11)} - {''}) >= 8, True)
 
 
+
+class TestHelpNamesTheButton(unittest.TestCase):
+    """ the help of the protection page (data/help/<11>/topics/converse_win.txt) names "On/off" with its label in
+        the filter part, before the bans """
+
+    def test_eleven_languages(self):
+        import os
+        from cli.cli_help.help_store import HELP_STORE
+        from fnc.str_fnc import get_strTab
+        root = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'data', 'help')
+        langs = sorted(d for d in os.listdir(root) if os.path.isdir(os.path.join(root, d)))
+        self.assertEqual(len(langs), 11)
+        for lang in langs:
+            with open(os.path.join(root, lang, 'topics', 'converse_win.txt'), encoding='utf-8') as fh:
+                lines = fh.read().splitlines()
+            self.assertTrue(all(len(line) <= 79 for line in lines), lang)
+        for index in range(11):
+            label = get_strTab('cw_filter_toggle', index, warning=False)
+            page = HELP_STORE.get_topic('converse_win', index)
+            self.assertIsNotNone(page, index)
+            body = '\n'.join(page.main.body)
+            self.assertIn(label, body, index)
+            hits = [i for i, line in enumerate(page.main.body) if label in line]
+            self.assertTrue(hits, index)
+            self.assertTrue(page.main.body[hits[0]].startswith('  '), index)     # in the indented filter part
+
+
 if __name__ == '__main__':
     unittest.main()

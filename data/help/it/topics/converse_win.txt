@@ -40,6 +40,7 @@ Protezione, scheda Filtri di testo:
   rifiuta i modelli rischiosi), lunghezza (righe più lunghe del numero),
   caratteri di controllo. Direzione: dalla rete, verso la rete (link
   internet) o entrambi. Azione: scartare o solo contare.
+  «Attiva/disatt.» spegne il filtro scelto e lo riaccende, senza cancellarlo.
 Protezione, scheda Blocchi: host (righe di quell'origine), nominativo
   (muto nella rete, nessun login qui) o canale (staccato dalla rete degli
   host), con minuti (0 = senza fine) e motivo. «Revoca» toglie un blocco.

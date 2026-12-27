@@ -40,6 +40,7 @@ Protection, tab Text filters:
   patterns), length (lines longer than the number), control characters.
   Direction: from net, to net (internet links) or both. Action: drop or
   count only.
+  "On/off" switches the chosen filter off and on again without deleting it.
 Protection, tab Bans: host (lines of that origin), call (muted in the
   network, no login here) or channel (cut off from the host network),
   with minutes (0 = no end) and a reason. "Lift" takes a ban back.

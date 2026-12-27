@@ -40,6 +40,7 @@ Bescherming, tabblad Tekstfilters:
   (riskante patronen weigert PoPT), lengte (regels langer dan het
   getal), stuurtekens. Richting: van net, naar net (internetlinks) of
   beide. Actie: weggooien of alleen tellen.
+  "Aan/uit" zet het gekozen filter uit en weer aan, zonder het te verwijderen.
 Bescherming, tabblad Blokkades: host (regels van die oorsprong), roepnaam
   (stil in het net, geen login hier) of kanaal (van het hostnet
   gescheiden), met minuten (0 = onbeperkt) en reden. "Opheffen" neemt

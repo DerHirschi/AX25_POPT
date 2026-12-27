@@ -39,6 +39,7 @@ Ochrana, karta Textové filtry:
   (riskantní vzory PoPT odmítne), délka (řádky delší než číslo), řídicí
   znaky. Směr: ze sítě, do sítě (internetové linky) nebo obojí. Akce:
   zahodit nebo jen počítat.
+  „Zap./vyp.“ vybraný filtr vypne a zase zapne, aniž by ho smazal.
 Ochrana, karta Zákazy: host (řádky tohoto původu), značka (umlčená v
   síti, zde bez přihlášení) nebo kanál (odpojený od sítě hostů), s
   minutami (0 = bez konce) a důvodem. „Zrušit“ zákaz vezme zpět.
