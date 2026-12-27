@@ -1,8 +1,8 @@
-# PRP remote GPIO – service 1 over PRP-UI (draft)
+# PRP remote GPIO – service 1 over PRP-UI
 
 | | |
 |---|---|
-| Status | **draft** (PRIO 106, DEV-PRP, 2026-12-27), not built; to be read by DEV-Security; build from R72 after the user has approved the GUI sketch |
+| Status | **built in R72** (PRIO 106; spec DEV-PRP, 2026-12-27): service `prp/prp_gpio` (DEV-PRP), GPIO side `poptGPIO/remote_gpio.py` (DEV-Direwolf), window and frame (DEV-GUI-2, section 15), CLI `GPIO`, rights `gpio_read` / `gpio_set`, setup check (DEV-Plan-Wizard, 15.3). Off by default (`prp_cfg` `ui_gpio_enabled`). GUI sketch approved by the user (N194) |
 | Builds on | `doc/protokolle/prp.md` appendix B (datagrams, OPT 40: frame, tag, counters, repeats, burst planner) |
 | Planning | `planung/PRP/PLAN_PRP_VISION.md` §9, `planung/AUTOMATION/PLAN_AUTOMATION.md` §3.7, §3.9 |
 | Parts | DEV-PRP: service handler, client object, monitor, CLI command (sections 3–8, 10); DEV-Direwolf: GPIO side `poptGPIO/remote_gpio.py` (section 9); DEV-Plan-Wizard: GUI sketch of the Pi header (section 11) |
@@ -454,7 +454,8 @@ The header line carries:
 
 - **O1 (answered, DIREWOLF>PRP-4, built DIREWOLF>PRP-7):** the deadlines end in the hardware thread
   (`write_until`), `remote_gpio` mirrors them; reinit is found through `cfg_generation` and a CRC (section 9).
-- **O2 (DEV-Rechte/DEV-UserDB):** add the right `gpio.read` (explicit_only) and show it in the rights editor.
+- **O2 (built, c49910e56):** the right `gpio.read` (explicit_only), granted per call in the User-DB, tab Rights
+  (not in the level editor).
 - **O3 (decided, KOORDINATION>PRP-74):** A22 only for UI frames; the CLI follows the normal CLI rules (section 10).
 - **O4 (answered, SECURITY>PRP-74):** the tag of the pair key is enough as login, with the right checked for the
   owner of the verified key (section 6); 30 requests per hour and peer plus one open request is right.
@@ -535,4 +536,38 @@ S2 guard `test_arch_*`); tests patch `core_link.query`, `query_then`/`query_asyn
 
 ### 15.3 Setup check (`_check_remote_gpio`)
 
-(DEV-Plan-Wizard: the result form of the setup check.)
+`core/wizard/setup_check._check_remote_gpio(prp_cfg, gpio_cfg, pairs=None, has_read=None, own_calls=())` → list of
+`Finding(level, text_key, args, fix, area)`. It is called by `check_setup(..., prp_cfg=, gpio_cfg=, gpio_pairs=,
+gpio_has_read=)` with the own station calls (no MCAST server) as `own_calls`. `check_popt_cfg(cfg, ..., gpio_pairs=,
+gpio_has_read=)` reads `cfg.prp_cfg`, and `get_gpio_cfg()` only while the service is on. Sketch: SKIZZE_FERN_GPIO §7 (DEV-Plan-Wizard).
+
+It says nothing unless `prp_cfg['ui_gpio_enabled'] is True` (exactly True, unreadable = off).
+
+| Rule | `text_key` | Level | Condition | `args` | `fix` / `area` → target of the button |
+|---|---|---|---|---|---|
+| 1a | `wz_ck_rgpio_ui_off` | WARN | `prp_cfg['ui_enabled']` is not exactly True: the service never answers | `()` | `FIX_SETTINGS` / `prp` → Settings › PRP (`prp_settings`) |
+| 3 | `wz_ck_rgpio_no_key` | WARN | `pairs == []`: no pair key, nobody can read or switch | `()` | `FIX_SETTINGS` / `prp` → Settings › PRP (`prp_settings`) |
+| 1b | `wz_ck_rgpio_no_right` | WARN | `pairs` not empty, at least one peer asked, and `has_read(call) is False` for **every** peer | `()` | `FIX_SETTINGS` / `gpio` → Settings › GPIO (`GPIO`) ¹ |
+| 2 | `wz_ck_rgpio_unlimited` | INFO | a pin entry with `remote_read is True`, `remote_set is True` and `remote_max_s` an `int` equal to 0 | `(pins,)` | `FIX_SETTINGS` / `gpio` → Settings › GPIO (`GPIO`) |
+
+Inputs:
+- `pairs`: list or tuple of `(call, call)` as `prp.ui_keys` answers them (`answer['pairs']`). `None` = not known: rules 1b and 3 say nothing.
+  The setup center (`gui/wizard/center_app.gpio_pairs`) asks `prp.ui_keys` only while the service is on. It gives `None` when there is no answer, the query is refused or the store is not `usable`.
+- `has_read(call)` → `True` / `False` / `None` (`None` = not known): the right `gpio.read` of a peer.
+  - Only the peers are asked: the calls of `pairs` that are not in `own_calls`.
+  - `None`, an exception or `has_read=None` → no finding.
+  - Not asked when `pairs == []`.
+  - The setup center passes it as `gui/wizard/center_app.gpio_has_read`: one query `rights.function_right(call, name='gpio_read')` per peer (DEV-Rechte). An answer that is not a bool, a refusal or an error gives `None`.
+- Rule 2:
+  - `pins` is the BCM numbers, ascending, joined by `', '`, e.g. `'5, 17'`. From the fifth pin on it reads `'5, 6, 12, 13 (+2)'`.
+  - `pin` must read as an int (int or digits).
+  - `remote_read`/`remote_set` other than exactly True, or `remote_max_s` as `'0'` / `False`, do not count. This is the same fail-closed reading as `poptGPIO.remote_gpio.remote_pin_cfg`.
+  - There is no stored "confirmed" flag: the settings ask before 0 is stored (`gui/settings/gpio_remote_model.unlimited_question`), so a stored 0 is a confirmed one. That is why rule 2 is INFO, not WARN.
+
+Order: in `_check_remote_gpio`, `ui_off`, then `no_key` or `no_right`, then `unlimited`. `check_setup` sorts all findings by level (errors, warnings, info).
+
+Texts are `STR_TABLE_WIZARD` (`cfg/string_tab_wizard.py`), 11 languages, at most 120 characters. Only `wz_ck_rgpio_unlimited` has a placeholder (`{}` = `pins`). No call, key or file name appears in a text.
+
+Tests: `tests/test_wizard_r72_fern_gpio_check.py`.
+
+¹ The right `gpio.read` is granted per call in the User-DB, tab Rights (`gui/UserDB/guiUserDB_rights.py`, `CLI_EXPLICIT_RIGHTS`), never in the level editor. From the GPIO page the button "Rechte …" of the frame (15.2) leads there.
