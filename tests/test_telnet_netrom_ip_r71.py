@@ -106,6 +106,17 @@ class TestTelnetNetromIp(Base):
         third = self.client()       # the gate is free again
         self.assertIsNotNone(third.read_until(b'Call: '))
 
+    def test_accept_error_frees_the_gate(self):
+        """ SECURITY>CORE-81 KANN 1: an error after the gate (here: the login machine) leaves no place behind """
+        self.radio()
+        with mock.patch('ax25.ax25_ports.telnet.telnet_server.LoginMachine', side_effect=RuntimeError('boom')), \
+                self.assertLogs('PoPT', 'ERROR'):
+            c = self.client()
+            self.assertTrue(c.closed())
+        self.assertTrue(self.wait(lambda: not self.server._nr_gate._open))
+        ok = self.client()
+        self.assertIsNotNone(ok.read_until(b'Call: '))
+
     def test_switch_off_closes_the_listener(self):
         sock = self.server._nr_listener.handle
         self.assertTrue(self.wait(lambda: sock in self.server._nr_socks))     # registered by the server thread

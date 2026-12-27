@@ -638,12 +638,17 @@ class TelnetServer:
         except OSError as ex:
             self._accept_failed(ex)
             return
+        admitted = False
         try:
             if radio and not self._radio_admit(sock, addr):
                 return
+            admitted = radio
             self._accept_new(sock, addr, radio)
         except Exception as ex:
             logger.error(f'Port {self.port_id}: Telnet accept error: {ex}', exc_info=True)
+            if admitted and not any(s.sock is sock for s in self._sessions.values()):
+                # SECURITY>CORE-81 KANN 1: no session came of it - give the radio gate place back
+                self._radio_leave(True, str(addr[0]))
             self._hard_close(sock)
 
     def _accept_failed(self, ex):
