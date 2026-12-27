@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PoPT BBS (Funk)</title>
+<link rel="icon" href="data:,">
+<script src="/lite/lite.js" defer></script>
+</head>
+<body>
+<h1>PoPT BBS</h1>
+<p id="warn"><strong>Achtung: Passwörter gehen im Klartext über Funk. (Passwords go over radio in plain text.)</strong></p>
+<p id="msg" role="status"></p>
+<form id="login" hidden>
+<label>Rufzeichen <input id="call" autocomplete="username" maxlength="9" required></label>
+<label>Passwort <input id="pw" type="password" autocomplete="current-password" maxlength="128" required></label>
+<button>Anmelden</button>
+</form>
+<div id="app" hidden>
+<p><span id="who"></span>
+<button type="button" id="bp">Persönlich</button>
+<button type="button" id="bb">Bulletins</button>
+<button type="button" id="bw" hidden>Schreiben</button>
+<button type="button" id="bo">Abmelden</button></p>
+<ul id="list"></ul>
+<p><button type="button" id="more" hidden>Ältere</button></p>
+<article id="read" hidden><h2 id="subj"></h2><p id="meta"></p><pre id="text"></pre></article>
+<form id="write" hidden>
+<label>An <input id="to" maxlength="12" required></label>
+<label>@ <input id="at" maxlength="40"></label>
+<label><input type="checkbox" id="bul"> Bulletin</label>
+<label>Betreff <input id="sub" maxlength="80" required></label>
+<textarea id="body" rows="8" maxlength="8000"></textarea>
+<button>Senden</button>
+</form>
+</div>
+<noscript>Diese Seite braucht JavaScript.</noscript>
+</body>
+</html>

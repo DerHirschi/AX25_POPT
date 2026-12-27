@@ -107,6 +107,7 @@ class WebService:
         self.listeners = {}         # area -> WebListener (running)
         self.problems = {}          # area -> '' | 'off' | reason
         self.apis = {}              # area -> API object
+        self.radio = None           # web/radio_bbs.RadioBbs while the area bbs runs (PRIO 105, /lite over NET/ROM IP)
         self._cfg = {}
 
     # ------------------------------------------------------------------ parts
@@ -259,6 +260,39 @@ class WebService:
             return
         self.listeners[area] = listener
         self.problems[area] = ''
+        if area == 'bbs':
+            self._start_radio(area_cfg)
+
+    # ------------------------------------------------------------------ BBS-Web over the NET/ROM IP (PRIO 105)
+    def _start_radio(self, area_cfg: dict):
+        """ the second listener of the BBS area at ip.kernel.ip (/lite); it opens only while its switch
+        routing.ip.servers['web.bbs'] is on and popt0 is there (the helper retries every 10 s) """
+        try:
+            from web.radio_bbs import RadioBbs
+            self.radio = RadioBbs(self, area_cfg)
+            self.radio.start()
+        except Exception as ex:     # noqa: BLE001 - the LAN listener runs anyway; no radio listener
+            logger.error(f'Web bbs: NET/ROM IP listener not set up ({ex.__class__.__name__})', exc_info=True)
+
+    def _stop_radio(self):
+        radio, self.radio = self.radio, None
+        if radio is not None:
+            try:
+                radio.stop()
+            except Exception as ex:     # noqa: BLE001 - stopping a listener that is gone
+                logger.error(f'Web bbs: NET/ROM IP listener stop failed ({ex.__class__.__name__})', exc_info=True)
+
+    def accounts_for_radio(self):
+        return self._accounts
+
+    def facade_for_radio(self):
+        return self._facade_for_bbs()
+
+    def notify_for_radio(self):
+        return self._notify_hook()
+
+    def install_mail_for_radio(self, listener, api):
+        self._install_mail(listener, api)
 
     def _stage_a_cfg(self, area_cfg: dict) -> dict:
         """ System-Web stage A: proxy, allowed hosts and TLS have no place on this computer only - old values
@@ -294,6 +328,7 @@ class WebService:
         listener = self.listeners.pop(area, None)
         self.apis.pop(area, None)
         if area == 'bbs':
+            self._stop_radio()
             self._unset_registrations()
         if listener is None:
             return

@@ -102,7 +102,7 @@ class BbsApi:
         result, account = self.auth.login(_field(data, 'call'), _field(data, 'password'), req.ip)
         if result == RESULT_BUSY:
             return error_response(503)
-        if result != RESULT_OK:
+        if result != RESULT_OK or not self._login_allowed(account, req):
             return error_response(401)
         token, sess = self.listener.sessions.rotate(req.cookie, account.call, ROLE_BBS_USER, req.ip)
         self.listener.security.audit('login', account.call, req.ip)
@@ -111,6 +111,10 @@ class BbsApi:
         sess.data['enc'] = account.encoding
         return json_response({'user': account.call, 'state': account.state, 'csrf': sess.csrf},
                              headers=[self.listener.cookie_header(token)])
+
+    def _login_allowed(self, account, req) -> bool:
+        """ after the password check: True here; the radio listener refuses admin rights (web/radio_bbs.py) """
+        return True
 
     def logout(self, req):
         sess = req.session

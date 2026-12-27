@@ -1467,6 +1467,10 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "web.radio_bbs"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "web.register"
     },
     {
