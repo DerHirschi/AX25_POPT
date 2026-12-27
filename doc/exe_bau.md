@@ -74,6 +74,10 @@ ausführen. Das Ergebnis liegt in `dist/PoPT/`. Die Ordner `build/` und `dist/` 
 - Kurztest: starten, Einrichtung durchlaufen, mit einem Port verbinden, in der Node-CLI `H` eingeben, die
   Statistik öffnen, ein Spiel starten, die Weboberfläche einschalten und ihre Startseite aufrufen. Läuft das,
   sind die dynamisch geladenen Teile und die Dateien drin.
+- Fern-GUI (nur Windows, auf der Win-VM): Im laufenden PoPT „Mit entferntem PoPT verbinden …“ wählen. Das
+  Fernfenster muss weiterlaufen, wenn das lokale PoPT endet. Dasselbe aus den Quellen in einer Konsole
+  (`python PoPT.py`): Das Fernfenster muss Strg+C in dieser Konsole und das Schließen der Konsole überleben
+  (eigene Prozessgruppe ohne Konsole, `gui/remote_connect/remote_launch.py`).
 - Optionale Pakete (z. B. für Meshtastic, Sprachausgabe oder MySQL) kommen nur in die exe, wenn sie beim Bau
   installiert waren.
 

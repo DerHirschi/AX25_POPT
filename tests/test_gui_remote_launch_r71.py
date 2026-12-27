@@ -37,6 +37,20 @@ class TestLaunch(unittest.TestCase):
             self.assertEqual(kw.get('start_new_session', False), new_session, os_name)
             self.assertEqual((kw['cwd'], kw['close_fds']), ('/x', True))
 
+    def test_windows_own_group_without_console_posix_unchanged(self):
+        # KOORDINATION R72: Ctrl+C or closing the console of the local PoPT must not end the remote window
+        import subprocess
+        popen = MagicMock()
+        rl.launch(popen=popen, os_name='nt', frozen=False, executable='python.exe', cwd='/x')
+        kw = popen.call_args[1]
+        self.assertEqual(kw['creationflags'], 0x200 | 0x8)              # CREATE_NEW_PROCESS_GROUP | DETACHED
+        self.assertEqual((kw['stdin'], kw['stdout'], kw['stderr']), (subprocess.DEVNULL,) * 3)
+        self.assertNotIn('start_new_session', kw)
+        popen = MagicMock()
+        rl.launch(popen=popen, os_name='posix', frozen=False, executable='/usr/bin/python3', cwd='/x')
+        kw = popen.call_args[1]
+        self.assertEqual(kw, {'close_fds': True, 'cwd': '/x', 'start_new_session': True})
+
     def test_start_failure_is_said(self):
         popen = MagicMock(side_effect=OSError('no exe'))
         with self.assertLogs('PoPT', level='WARNING'):
