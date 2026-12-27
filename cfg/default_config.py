@@ -109,6 +109,12 @@ def getNew_port_cfg():
         parm_T1_max = 30000,         # R42: upper limit of the grown T1 in ms (retries; never below 3 x SRTT)
         parm_T1_jitter = 30,         # R42 AX-HT1: random addition to T1 in percent (hidden stations behind a digi)
         parm_T1_hold_dcd = False,    # P99 B rule 7: T1 held while another station's carrier holds the channel (Dire Wolf DCD)
+        # P99 B step 2: source of port.channel_busy_s() for rule 7 (poptGPIO/edge_service.py, doc/direwolf_dcd_gpio.md)
+        parm_dcd_source = 'dw_lines',       # 'dw_lines' (Dire Wolf DCD lines) | 'gpio' | 'off'
+        parm_dcd_gpio_pin = -1,             # BCM number of the DCD / squelch input, -1 = none
+        parm_dcd_gpio_active_low = True,    # True: active at 0 V (optocoupler with pull-up)
+        parm_dcd_gpio_debounce_ms = 20,     # ms a new level must stand before it counts
+        parm_dcd_gpio_hold_ms = 100,        # ms the channel stays busy after the line went idle
         parm_T1_hold_total = 300,    # R42: TX confirmation, T1 held at most this many s per link since the peer was heard (0 = no cap)
         parm_rnr_courtesy = False,          # R43 RNR channel courtesy (AX25_RNR_HOEFLICHKEIT 5.7), port = link default
         parm_rnr_courtesy_hold_s = 10,      # s, peer held after the last foreign frame

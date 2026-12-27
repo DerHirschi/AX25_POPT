@@ -197,14 +197,43 @@ ENTRIES = [
                '300 s. 0 = no total limit (at most 150 s per T1 start): with a permanent carrier the link then gives '
                'up only after up to N2 x 150 s (N2 20: about 50 min). 0 to 3600.'), 's'),
     _port_bool('parm_T1_hold_dcd', 'ax25.timer', ('T1 halten bei fremdem Träger', 'Hold T1 on a foreign carrier'),
-               ('Nur mit Sendebestätigung „PTT von Dire Wolf“: Meldet Dire Wolf, dass eine andere Station den Kanal '
-                'belegt (DCD), läuft T1 nicht ab, solange der Träger da ist – die Gegenstation kann so lange nicht '
-                'antworten. Keine Nachfrage, kein Zähler, keine Änderung an den Frames. Höchstens 30 s je T1-Start und '
+               ('Meldet die Quelle „Kanal belegt“ (DCD-Zeilen von Dire Wolf mit Sendebestätigung „PTT von Dire Wolf“, '
+                'oder ein GPIO-Eingang), dass eine andere Station den Kanal belegt, läuft T1 nicht ab, solange der '
+                'Träger da ist – die Gegenstation kann so lange nicht antworten. Keine Nachfrage, kein Zähler, keine Änderung an den Frames. Höchstens 30 s je T1-Start und '
                 '120 s, seit die Gegenstation zuletzt zu hören war; danach wie bisher. Ab Werk aus.',
-                'Only with TX confirmation "PTT of Dire Wolf": while Dire Wolf reports another station\'s carrier on '
-                'the channel (DCD), T1 does not run out - the peer cannot answer through it. No poll, no count, no '
-                'change to the frames. At most 30 s per T1 start and 120 s since the peer was heard last; then as '
+                'While the source "channel busy" (DCD lines of Dire Wolf with TX confirmation "PTT of Dire Wolf", or '
+                'a GPIO input) reports another station\'s carrier on the channel, T1 does not run out - the peer '
+                'cannot answer through it. No poll, no count, no change to the frames. At most 30 s per T1 start and 120 s since the peer was heard last; then as '
                 'before. Factory off.')),
+    # P99 B step 2 (DEV-Direwolf, port part DEV-TNC): source of the channel busy answer for rule 7
+    P(_PORT + 'parm_dcd_source', 'ax25.kiss', ('Quelle „Kanal belegt“', 'Source "channel busy"'),
+      ('Nur KISS-Port. Woher PoPT weiß, dass eine andere Station den Kanal belegt (für „T1 halten bei fremdem '
+       'Träger“): die DCD-Zeilen einer verwalteten Dire-Wolf-Instanz (ab Werk), die DCD- oder Squelch-Leitung des '
+       'Funkgeräts an einem GPIO-Eingang, oder aus (nie belegt). Anleitung: doc/direwolf_dcd_gpio.md.',
+       'KISS port only. Where PoPT learns that another station holds the channel (for "Hold T1 on a foreign '
+       'carrier"): the DCD lines of a managed Dire Wolf instance (factory), the DCD or squelch line of the radio '
+       'on a GPIO input, or off (never busy). Guide: doc/direwolf_dcd_gpio.md.'),
+      'choice', choices=(('dw_lines', ('DCD-Zeilen von Dire Wolf', 'DCD lines of Dire Wolf')),
+                         ('gpio', ('GPIO-Eingang', 'GPIO input')), ('off', ('aus', 'off'))),
+      restart=True, protect='access_port', owner=_OWNER),
+    _port_int('parm_dcd_gpio_pin', 'ax25.kiss', ('GPIO-Pin DCD', 'GPIO pin DCD'),
+              ('Nur mit Quelle „GPIO-Eingang“: BCM-Nummer des Eingangs. Nur lesen; PoPT lehnt Bus-Pins, Pins des '
+               'GPIO-Werkzeugs, PTT/DCD-Pins von Dire Wolf und Pins anderer Ports ab. -1 = keiner (ab Werk).',
+               'Only with source "GPIO input": BCM number of the input. Read only; PoPT refuses bus pins, pins of '
+               'the GPIO tool, PTT/DCD pins of Dire Wolf and pins of other ports. -1 = none (factory).')),
+    _port_bool('parm_dcd_gpio_active_low', 'ax25.kiss', ('DCD aktiv-tief', 'DCD active low'),
+               ('Nur mit Quelle „GPIO-Eingang“: an = belegt bei 0 V (Optokoppler mit Pull-up, ab Werk).',
+                'Only with source "GPIO input": on = busy at 0 V (optocoupler with pull-up, factory).')),
+    _port_int('parm_dcd_gpio_debounce_ms', 'ax25.kiss', ('DCD entprellen', 'DCD debounce'),
+              ('Nur mit Quelle „GPIO-Eingang“: so lange muss ein neuer Pegel stehen, bevor er zählt (die Squelch '
+               'flattert). Ab Werk 20 ms. 0 bis 1000.',
+               'Only with source "GPIO input": a new level must stand this long before it counts (the squelch '
+               'flutters). Factory 20 ms. 0 to 1000.'), 'ms'),
+    _port_int('parm_dcd_gpio_hold_ms', 'ax25.kiss', ('DCD nachhalten', 'DCD hold'),
+              ('Nur mit Quelle „GPIO-Eingang“: so lange gilt der Kanal nach dem Ende der Leitung noch als belegt. '
+               'Ab Werk 100 ms. 0 bis 5000.',
+               'Only with source "GPIO input": the channel counts as busy this long after the line went idle. '
+               'Factory 100 ms. 0 to 5000.'), 'ms'),
     # RNR channel courtesy (R43, doc/protokolle/AX25_RNR_HOEFLICHKEIT.md 5.7): port values = defaults of its links
     _port_bool('parm_rnr_courtesy', 'ax25.courtesy', ('RNR-Höflichkeit', 'RNR courtesy'),
                ('Hört PoPT fremden Verkehr auf dem Kanal, bittet es die Gegenstation mit RNR, eine Weile nicht zu '
