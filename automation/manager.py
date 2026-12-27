@@ -79,7 +79,6 @@ class AutomationManager:
         self._get_gpio = get_gpio
         self._get_ph = get_port_handler
         self._get_mqtt = get_mqtt       # the core's MqttService or None (PRIO 107, rule action mqtt_publish)
-        self._mqtt_last = {}            # (rule id, name): the text last published (the same again is not sent)
         self._store = store
         self._clock = clock
         self._throttle = Throttle()
@@ -448,16 +447,14 @@ class AutomationManager:
     def _exec_mqtt_publish(self, act, event, rule):
         """ PRIO 107 (sketch Q4): the rule's text for 'on' / 'off' (default ON / OFF), retained, to
         <prefix>/rule/<name>. Limits as for var: one line, at most VAR_MAX_LEN characters; a local action without
-        the send brake (the engine passes at most two events a second, the MQTT queue is bounded). The same text
-        again is not sent (a retained state); while MQTT is not running nothing is sent and the next change
-        tries again. """
+        the send brake (the engine passes at most two events a second, the MQTT queue is bounded). Every event is
+        sent, the same text too: a skip of 'the same again' lost the state on a new broker (MQTT off / on, broker
+        changed) and after the link queue dropped its oldest entry. While MQTT is not running nothing is sent and
+        the next change tries again. """
         if event not in ('on', 'off') or (event == 'off' and 'off' not in act):
             return
         name = act['name']
         text = var_text(act.get(event, 'ON' if event == 'on' else 'OFF'))
-        key = (rule['id'], name)
-        if self._mqtt_last.get(key) == text:
-            return
         service = self._get_mqtt()
         ok = False
         if service is not None:
@@ -472,10 +469,6 @@ class AutomationManager:
             log_throttled(logger, logging.INFO, ('mqtt_publish_off', rule['id']),
                           LOG_TAG + f"rule {rule['id']!r}: MQTT not running, rule/{name} not published",
                           throttle=self._throttle)
-            return
-        if key not in self._mqtt_last and len(self._mqtt_last) >= SYSMSG_HOLD_KEYS_MAX:
-            self._mqtt_last.clear()
-        self._mqtt_last[key] = text
 
     def _hold_msg(self, rid, text, hold):
         """ the same message of a rule at most every hold seconds (decision Koordination 22.12.; soak run R42: a

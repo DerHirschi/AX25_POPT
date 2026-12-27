@@ -61,9 +61,18 @@ class ExecutorTest(unittest.TestCase):
         self.run_states({'type': 'mqtt_publish', 'name': 'link2', 'off': 'OFF'}, (True, False))
         self.assertEqual(self.mqtt.sent, [('link2', 'ON'), ('link2', 'OFF')])
 
-    def test_same_text_not_sent_again(self):
+    def test_same_text_sent_again(self):
+        """ bug hunt R72: no 'same again' skip - a new broker (MQTT off / on, another broker) or a dropped queue
+        entry would never get the state again """
         self.run_states({'type': 'mqtt_publish', 'name': 'link', 'on': 'x', 'off': 'x'})
-        self.assertEqual(self.mqtt.sent, [('link', 'x')])
+        self.assertEqual(self.mqtt.sent, [('link', 'x')] * 4)
+
+    def test_new_broker_gets_the_state_on_the_next_event(self):
+        self.run_states({'type': 'mqtt_publish', 'name': 'link', 'on': 'up', 'off': 'up'}, (True,))
+        self.mqtt = FakeMqtt()               # MQTT off and on with another broker: a new service, empty
+        self.man._get_mqtt = lambda: self.mqtt
+        self.run_states({'type': 'mqtt_publish', 'name': 'link', 'on': 'up', 'off': 'up'}, (False,))
+        self.assertEqual(self.mqtt.sent, [('link', 'up')])
 
     def test_text_limited_like_var(self):
         self.run_states({'type': 'mqtt_publish', 'name': 'link', 'on': 'a\nb' + 'c' * 80}, (True,))
