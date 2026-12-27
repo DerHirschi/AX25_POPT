@@ -678,6 +678,79 @@ def private_facts(ft: dict):
     return out
 
 
+PBU_SCAN_MAX = 2000         # FS PACSAT: User DB entries with own rights looked at for pacsat_tx
+PBU_LIMITS = (              # FS PACSAT (ax25_ft/pacsat/pb_user.put): the user limit, the server limit it meets
+    ('pb_tx_user_max_files', 'pb_tx_max_files', -1),      # at most pb_tx_max_files - 1: the sysop keeps one
+    ('pb_tx_user_max_kb', 'pb_tx_max_size_kb', 0),
+)
+
+
+def _check_pacsat_user(ft: dict, notify_cfg, facts) -> list:
+    """ R73 PRIO 110 (SKIZZE_PRUEFREGELN_PRIO108_109 X1-X8, DEV-FileTransfer pb_user / FS PACSAT): stations with the
+    right pacsat_tx that can not use it, limits that do not apply as set, puts nobody hears of. facts:
+    pacsat_facts() or None = not known (nothing said):
+      holders   [call] entries with the right pacsat_tx (explicit_only: only from the entry's own rights)
+      no_pw     [call] of those: no SYS password (FS PACSAT needs the SYS login)
+      book_broken  True: the book out_owner.json can not be read - nobody puts anything in (fail closed)
+    X6 dropped: explicit_only, the level admin never has it; X7 dropped: the rotation takes the oldest, no setting. """
+    facts = facts if isinstance(facts, Mapping) else {}
+    holders = [str(c) for c in facts.get('holders') or ()]
+    if not holders:
+        return []
+    out = []
+    if ft.get('share_enabled') is not True:
+        out.append(Finding(LEVEL_WARN, 'wz_ck_pbu_share_off', (_listed(holders),), FIX_SETTINGS, 'ft_share'))
+    if ft.get('pb_tx_enabled') is not True or not ft.get('pb_tx_ports'):
+        out.append(Finding(LEVEL_WARN, 'wz_ck_pbu_tx_off', (_listed(holders),), FIX_FILES, 'ft'))
+    no_pw = [str(c) for c in facts.get('no_pw') or ()]
+    if no_pw:
+        out.append(Finding(LEVEL_WARN, 'wz_ck_pbu_no_pw', (_listed(no_pw),), FIX_USERDB, 'userdb'))
+    if facts.get('book_broken') is True:
+        out.append(Finding(LEVEL_WARN, 'wz_ck_pbu_book', (), '', 'ft'))
+    for user_key, server_key, delta in PBU_LIMITS:
+        user, server = checks.to_int(ft.get(user_key)), checks.to_int(ft.get(server_key))
+        if user is not None and server is not None and user > server + delta:
+            out.append(Finding(LEVEL_INFO, 'wz_ck_pbu_limit', (user_key, user, server + delta), FIX_FILES, 'ft'))
+    user_kb, total_kb = checks.to_int(ft.get('pb_tx_user_max_kb')), checks.to_int(ft.get('pb_tx_user_total_kb'))
+    if user_kb is not None and total_kb is not None and total_kb < user_kb:
+        out.append(Finding(LEVEL_INFO, 'wz_ck_pbu_limit', ('pb_tx_user_max_kb', user_kb, total_kb), FIX_FILES, 'ft'))
+    notify = notify_cfg if isinstance(notify_cfg, Mapping) else None
+    if notify is not None:
+        cats = notify.get('categories') if isinstance(notify.get('categories'), Mapping) else {}
+        if notify.get('enabled') is not True or cats.get('pacsat_user') is False:
+            out.append(Finding(LEVEL_INFO, 'wz_ck_pbu_silent', (), FIX_SETTINGS, 'notify'))
+    return out
+
+
+def pacsat_facts():
+    """ the facts of _check_pacsat_user, in the core's process: the entries with own rights that get pacsat_tx
+    (rights_manager.is_cli_right, the CLI's check), whether they have a SYS password (never its value), whether
+    the book of FS PACSAT can be read. {} parts when a part can not be read (nothing is said about it). """
+    out = {}
+    try:
+        from types import SimpleNamespace
+        from UserDB.UserDBmain import USER_DB
+        from UserDB.rights_manager import PRPRightsManager
+        rights = PRPRightsManager(SimpleNamespace(userDB=USER_DB))
+        own = [str(k) for k, e in list(USER_DB.db.items()) if isinstance(getattr(e, 'rights', None), dict)]
+        holders = [c for c in sorted(own)[:PBU_SCAN_MAX] if rights.is_cli_right(c, 'pacsat_tx', True) is True]
+        out['holders'] = holders
+        out['no_pw'] = [c for c in holders if not rights.get_auth_password(c)]
+    except Exception:       # noqa: BLE001 - not known: nothing is said about the holders
+        return {}
+    if out['holders']:
+        try:
+            from ax25.ax25_ft.pacsat import pb_user
+            try:
+                pb_user._load(None)     # BookBroken when it can not be read (put refuses then, fail closed)
+                out['book_broken'] = False
+            except pb_user.BookBroken:
+                out['book_broken'] = True
+        except Exception:   # noqa: BLE001 - no pb_user (older core) or not readable another way: nothing said
+            pass
+    return out
+
+
 def host_ip_forward():
     """ True / False from /proc (Linux), None when not known """
     try:
@@ -692,7 +765,8 @@ def check_setup(stations: dict = None, ports: dict = None, beacons: list = None,
                 uds_partners=None, ft_cfg: dict = None, routing_on: bool = False, web_cfg: dict = None,
                 pb_out_files=None, ip_cfg: dict = None, ip_forward=None, mqtt_cfg: dict = None,
                 mqtt_paho=None, prp_cfg: dict = None, gpio_cfg: dict = None, gpio_pairs=None,
-                gpio_has_read=None, ext_cfg=None, shell_pairs=None, notify_cfg=None, ft_private=None) -> list:
+                gpio_has_read=None, ext_cfg=None, shell_pairs=None, notify_cfg=None, ft_private=None,
+                pacsat=None) -> list:
     """
     stations: {call: station cfg} (POPT_CFG.get_stat_CFGs()); ports: {port_id: cfg}; beacons: beacon tasks;
     locator: own locator; beacon_switch: gui_cfg_beacon; aprs_ais / aprs_igate: APRS configs (or None);
@@ -708,7 +782,7 @@ def check_setup(stations: dict = None, ports: dict = None, beacons: list = None,
     ext_cfg: the 'ext_process' list (Dire Wolf instances PoPT starts, or None) - receive quality (P99); shell_pairs:
     the PRP console's key pairs [(call, call)] (prp.shell_state) or None = not known - PRP console (PRIO 104).
     notify_cfg: the notification config (or None), ft_private: private_facts() (or None = not known) - FS private
-    (PRIO 109).
+    (PRIO 109); pacsat: pacsat_facts() (or None = not known) - FS PACSAT (PRIO 110).
     Returns [Finding], errors first.
     """
     stations = dict(stations or {})
@@ -768,6 +842,7 @@ def check_setup(stations: dict = None, ports: dict = None, beacons: list = None,
     out += _check_rx_quality(ports, ext_cfg)
     out += _check_prp_shell(prp_cfg, shell_pairs)
     out += _check_ft_private(ft, notify_cfg, ft_private)
+    out += _check_pacsat_user(ft, notify_cfg, pacsat)
     order = {lvl: i for i, lvl in enumerate(LEVELS)}
     return sorted(out, key=lambda f: order.get(f.level, len(LEVELS)))
 
@@ -837,7 +912,8 @@ def check_popt_cfg(cfg=None, beacon_switch=None, uds_partners=None, gpio_pairs=N
     except Exception:       # a config object without notifications
         notify_cfg = None
     ft_private = private_facts(ft_cfg)      # reads the disk and the User DB only while FS is on
+    pacsat = pacsat_facts()                 # the User DB entries with own rights, the PACSAT book
     return check_setup(cfg.get_stat_CFGs(), cfg.get_port_CFGs(), cfg.get_Beacon_tasks(), cfg.get_guiCFG_locator(),
                        beacon_switch, aprs_ais, aprs_igate, bbs_cfg, uds_partners, ft_cfg, routing_on, web_cfg,
                        pb_out_files, ip_cfg, ip_forward, mqtt_cfg, mqtt_paho, prp_cfg, gpio_cfg, gpio_pairs,
-                       gpio_has_read, ext_cfg, shell_pairs, notify_cfg, ft_private)
+                       gpio_has_read, ext_cfg, shell_pairs, notify_cfg, ft_private, pacsat)

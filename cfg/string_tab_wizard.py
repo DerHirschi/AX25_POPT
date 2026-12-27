@@ -2674,6 +2674,82 @@ STR_TABLE_WIZARD.update({
         'Base de datos'),
 })
 
+# R73 PRIO 110: FS PACSAT (right pacsat_tx) in the setup check (de, en, nl, fr, cz, pl, pt, it, ru, ua, es)
+STR_TABLE_WIZARD.update({
+    'wz_ck_pbu_share_off': (
+        '{} darf per FS PACSAT rundsenden, aber der Dateibereich (FS) ist aus – der Befehl fehlt.',
+        '{} may broadcast with FS PACSAT, but the file area (FS) is off – the command is not there.',
+        '{} mag uitzenden met FS PACSAT, maar het bestandsgebied (FS) staat uit – de opdracht ontbreekt.',
+        '{} peut diffuser avec FS PACSAT, mais la zone de fichiers (FS) est coupée – la commande manque.',
+        '{} smí vysílat přes FS PACSAT, ale oblast souborů (FS) je vypnutá – příkaz chybí.',
+        '{} może rozgłaszać przez FS PACSAT, ale obszar plików (FS) jest wyłączony – brak polecenia.',
+        '{} pode difundir com FS PACSAT, mas a área de ficheiros (FS) está desligada – o comando falta.',
+        '{} può diffondere con FS PACSAT, ma l’area file (FS) è spenta – il comando non c’è.',
+        '{} может рассылать через FS PACSAT, но файловая область (FS) выключена – команды нет.',
+        '{} може розсилати через FS PACSAT, але файлова область (FS) вимкнена – команди немає.',
+        '{} puede difundir con FS PACSAT, pero el área de archivos (FS) está apagada – falta el comando.'),
+    'wz_ck_pbu_tx_off': (
+        '{} darf per FS PACSAT rundsenden, aber der PACSAT-Server sendet nicht (aus oder ohne Port).',
+        '{} may broadcast with FS PACSAT, but the PACSAT server does not send (off or no port).',
+        '{} mag uitzenden met FS PACSAT, maar de PACSAT-server zendt niet (uit of zonder poort).',
+        '{} peut diffuser avec FS PACSAT, mais le serveur PACSAT n’émet pas (coupé ou sans port).',
+        '{} smí vysílat přes FS PACSAT, ale server PACSAT nevysílá (vypnutý nebo bez portu).',
+        '{} może rozgłaszać przez FS PACSAT, ale serwer PACSAT nie nadaje (wyłączony lub bez portu).',
+        '{} pode difundir com FS PACSAT, mas o servidor PACSAT não emite (desligado ou sem porta).',
+        '{} può diffondere con FS PACSAT, ma il server PACSAT non trasmette (spento o senza porta).',
+        '{} может рассылать через FS PACSAT, но сервер PACSAT не передаёт (выключен или без порта).',
+        '{} може розсилати через FS PACSAT, але сервер PACSAT не передає (вимкнений або без порту).',
+        '{} puede difundir con FS PACSAT, pero el servidor PACSAT no emite (apagado o sin puerto).'),
+    'wz_ck_pbu_no_pw': (
+        '{} hat das Recht pacsat_tx, aber kein SYS-Passwort – ohne SYS-Login geht FS PACSAT nicht.',
+        '{} has the right pacsat_tx, but no SYS password – FS PACSAT needs the SYS login.',
+        '{} heeft het recht pacsat_tx, maar geen SYS-wachtwoord – FS PACSAT vraagt de SYS-login.',
+        '{} a le droit pacsat_tx, mais pas de mot de passe SYS – FS PACSAT exige la connexion SYS.',
+        '{} má právo pacsat_tx, ale žádné heslo SYS – FS PACSAT potřebuje přihlášení SYS.',
+        '{} ma prawo pacsat_tx, ale nie ma hasła SYS – FS PACSAT wymaga logowania SYS.',
+        '{} tem o direito pacsat_tx, mas não tem senha SYS – FS PACSAT precisa do login SYS.',
+        '{} ha il diritto pacsat_tx, ma nessuna password SYS – FS PACSAT richiede il login SYS.',
+        'У {} есть право pacsat_tx, но нет пароля SYS – FS PACSAT требует вход SYS.',
+        '{} має право pacsat_tx, але не має пароля SYS – FS PACSAT потребує входу SYS.',
+        '{} tiene el derecho pacsat_tx, pero no contraseña SYS – FS PACSAT necesita el login SYS.'),
+    'wz_ck_pbu_book': (
+        'Das Buch der PACSAT-Rundsendungen (out_owner.json) ist nicht lesbar – niemand kann einstellen.',
+        'The book of PACSAT broadcasts (out_owner.json) can not be read – nobody can put files in.',
+        'Het boek van de PACSAT-uitzendingen (out_owner.json) is onleesbaar – niemand kan iets plaatsen.',
+        'Le registre des diffusions PACSAT (out_owner.json) est illisible – personne ne peut ajouter.',
+        'Kniha vysílání PACSAT (out_owner.json) nejde přečíst – nikdo nemůže nic vložit.',
+        'Księga rozgłoszeń PACSAT (out_owner.json) jest nieczytelna – nikt nie może dodać pliku.',
+        'O livro das difusões PACSAT (out_owner.json) não se lê – ninguém pode colocar ficheiros.',
+        'Il registro delle diffusioni PACSAT (out_owner.json) è illeggibile – nessuno può inserire.',
+        'Журнал рассылок PACSAT (out_owner.json) не читается – никто не может поставить файл.',
+        'Журнал розсилок PACSAT (out_owner.json) не читається – ніхто не може поставити файл.',
+        'El libro de difusiones PACSAT (out_owner.json) no se puede leer – nadie puede poner archivos.'),
+    'wz_ck_pbu_limit': (
+        'FS PACSAT: {} = {} gilt nicht ganz – es greift {}.',
+        'FS PACSAT: {} = {} does not fully apply – {} is used.',
+        'FS PACSAT: {} = {} geldt niet helemaal – {} wordt gebruikt.',
+        'FS PACSAT : {} = {} ne s’applique pas entièrement – {} est utilisé.',
+        'FS PACSAT: {} = {} neplatí úplně – použije se {}.',
+        'FS PACSAT: {} = {} nie działa w pełni – obowiązuje {}.',
+        'FS PACSAT: {} = {} não se aplica por inteiro – vale {}.',
+        'FS PACSAT: {} = {} non vale del tutto – si usa {}.',
+        'FS PACSAT: {} = {} действует не полностью – используется {}.',
+        'FS PACSAT: {} = {} діє не повністю – використовується {}.',
+        'FS PACSAT: {} = {} no se aplica del todo – se usa {}.'),
+    'wz_ck_pbu_silent': (
+        'Rundsendungen per FS PACSAT gehen ungeprüft auf Funk, die Meldung „PACSAT-Rundsendung eingestellt“ ist aber aus.',
+        'Broadcasts with FS PACSAT go on the air unchecked, but the notice "PACSAT broadcast put in" is off.',
+        'Uitzendingen met FS PACSAT gaan ongecontroleerd de lucht in, maar de melding "PACSAT-uitzending geplaatst" staat uit.',
+        'Les diffusions FS PACSAT partent sans contrôle, mais l’avis « Diffusion PACSAT ajoutée » est coupé.',
+        'Vysílání přes FS PACSAT jde do éteru bez kontroly, ale hlášení „Vysílání PACSAT vloženo“ je vypnuté.',
+        'Rozgłoszenia FS PACSAT idą w eter bez kontroli, ale powiadomienie „Rozgłoszenie PACSAT dodane” jest wyłączone.',
+        'As difusões FS PACSAT vão para o ar sem controlo, mas o aviso "Difusão PACSAT colocada" está desligado.',
+        'Le diffusioni FS PACSAT vanno in onda senza controllo, ma l’avviso "Diffusione PACSAT inserita" è spento.',
+        'Рассылки FS PACSAT уходят в эфир без проверки, но уведомление «Рассылка PACSAT поставлена» выключено.',
+        'Розсилки FS PACSAT йдуть в ефір без перевірки, але сповіщення «Розсилку PACSAT поставлено» вимкнене.',
+        'Las difusiones FS PACSAT salen al aire sin control, pero el aviso "Difusión PACSAT puesta" está apagado.'),
+})
+
 # R72 center hunt: the setup check and the setup center in fr, cz, pl, pt, it, ru, ua, es (own file: the keys of
 # _DE_EN_NL are written once in this file, tests/test_wizard_access.test_no_key_twice_in_the_table)
 from cfg.string_tab_wizard_check import add_languages  # noqa: E402
