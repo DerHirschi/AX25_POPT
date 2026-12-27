@@ -237,6 +237,25 @@ OPEN_LOCAL_ONLY = {'mqtt_cfg': frozenset({'enabled', 'commands'}),
                    'prp_cfg': frozenset({'ui_gpio_enabled'})}  # PRIO 106: remote GPIO service (PRP_GPIO.md 5)
 
 
+# a protection switch (on = stricter) the net turns off only with a step-up and a notice; turning it on stays free.
+# area -> keys at any depth (R72, SECURITY>BBS-76: a forward partner over AXIP without address and password)
+PROTECT_OFF = {'bbs_main': frozenset({'axip_no_addr_strict'})}
+
+
+def protection_off(area, old, new, path='') -> list:
+    """ paths of PROTECT_OFF keys of area that were True in old and are not True in new (also left out) """
+    keys, path = PROTECT_OFF.get(area), path or area
+    if not keys or not isinstance(old, dict) or not isinstance(new, dict):
+        return []
+    out = []
+    for key, before in old.items():
+        if key in keys:
+            out += [f'{path}.{key}'] if before is True and new.get(key, False) is not True else []
+        elif key in new:
+            out += protection_off(area, before, new[key], f'{path}.{key}')
+    return out
+
+
 def opening_local_only(area, old, new) -> list:
     """ the OPEN_LOCAL_ONLY keys of area that new turns on (True now, not True before); an unknown shape: every
     key the area has (fail closed) """
@@ -754,7 +773,7 @@ def _cfg_secret(key) -> bool:
 def _cfg_step_up(name, args) -> str:
     """ CORE-72: a network endpoint (b) or a secret (SOLL 2) the client sets: 'switch' """
     for area, old, value in _items3(name, args):
-        if cfg_hits(area, old, value)[1] or new_leaves(old, value, _cfg_secret):
+        if cfg_hits(area, old, value)[1] or new_leaves(old, value, _cfg_secret) or protection_off(area, old, value):
             return 'switch'
     return ''
 
@@ -951,6 +970,10 @@ def plan_notice(entry, args, rec):
             ends = _cfg_endpoints(name, dict(args or {}))
             if ends:                                    # a network endpoint of this computer (CORE-72 (b))
                 kind, target = 'remote_endpoint', safe_text(','.join(ends), 80)
+            offs = [] if kind else [o for area, old, value in _items3(name, dict(args or {}))
+                                    for o in protection_off(area, old, value)]
+            if offs:                                    # PROTECT_OFF: a protection switched off (R72)
+                kind, target = 'remote_protection_off', safe_text(','.join(offs), 80)
         if not kind and name in ('cfg.set', 'cfg.set_many') and any(
                 area == PRP_RUN_CMD_AREA and run_cmd_widened(_stored(area), value)
                 for area, value in _cfg_items(name, dict(args or {}))):
