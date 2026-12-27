@@ -1,0 +1,84 @@
+"""
+Remote GUI (R71): the stand-in of gui/guiMain/core_boot.CoreBoot when the main window runs without a core of its own,
+on a network client logged in to a station (RemoteSession). Same methods, so the window takes either
+(PoPT_GUI_Main(..., core_boot=RemoteBoot(session))); how that is chosen (an argument, a choice at start or a menu
+item) is not here and still open (KOORDINATION R71).
+
+- make_client: the session's client. No core of this process: no UI event bus (ui_events None - the client's
+  events come in its poll()), no shutdown coordinator, attach does nothing.
+- core_round: one poll() of the client per tasker round - its done calls and events in the Tk thread.
+- The end of the window is the end of this login only: closes_station False - the window holds no ports of the
+  station closed (port.block_all) and never shuts the station down; close_core logs out (session.close).
+"""
+import threading
+import time
+
+from cfg.logger_config import logger
+
+
+class RemoteBoot:
+    closes_station = False          # the window's end must not touch the station (no port.block_all, no close_popt)
+
+    def __init__(self, session, factory=None):
+        self.session = session
+        self.factory = factory      # new clients for the connect dialog behind the status line entry
+        self._ended = False
+
+    # ------------------------------------------------------------------ start
+    def make_client(self):
+        return self.session.client
+
+    @staticmethod
+    def ui_events():
+        return None
+
+    @staticmethod
+    def shutdown_coordinator():
+        return None
+
+    def attach(self, gui):
+        """ nothing for a station far away: its snapshots come over the client """
+
+    # ------------------------------------------------------------------ tasker drive
+    def core_round(self) -> bool:
+        """ the client's due done calls and events, in the Tk thread; False once logged out """
+        if self._ended:
+            return False
+        try:
+            self.session.client.poll()
+        except (RuntimeError, OSError, EOFError) as ex:     # the client ends its own login (client_state lost)
+            logger.debug(f'Remote GUI: poll: {type(ex).__name__}')
+        return True
+
+    def ended(self) -> bool:
+        return self._ended
+
+    def last_rounds(self, done, drain=None, rounds: int = 10, max_s: float = 1.0) -> int:
+        """ closing: polls until done() or the cap - the same contract as CoreBoot.last_rounds """
+        start = time.monotonic()
+        count = 0
+        while count < rounds and time.monotonic() - start < max_s and not done():
+            count += 1
+            if not self.core_round():
+                break
+            if drain is not None:
+                drain()
+        return count
+
+    # ------------------------------------------------------------------ end
+    @staticmethod
+    def save_without_client():
+        """ no client: nothing of the station to save from here """
+
+    def close_sound(self):
+        """ the station's sound is not this window's """
+
+    def close_core(self) -> threading.Thread:
+        """ the user's logout; the station runs on. A thread that is done, like CoreBoot's close_popt thread """
+        try:
+            self.session.close()
+        finally:
+            self._ended = True
+        thread = threading.Thread(target=lambda: None, name='remote_logout')
+        thread.start()
+        return thread

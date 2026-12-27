@@ -72,3 +72,19 @@ class RemoteLink:
             client.close()
         except Exception as ex:     # noqa: BLE001 - it ends anyway
             logger.debug(f'Remote GUI: close: {type(ex).__name__}')
+
+
+def link_window(gui):
+    """ the main window runs on a RemoteBoot: its session into the status line; None for the local core """
+    session = getattr(getattr(gui, 'core_boot', None), 'session', None)
+    bar = getattr(gui, 'ConnStatusBar', None)
+    if session is None or bar is None:
+        return None
+    from cfg.popt_config import POPT_CFG
+    from fnc.str_fnc import get_strTab
+    from gui.remote_connect.connect_model import ProfileStore
+    store = ProfileStore()
+    store.load()
+    lang = POPT_CFG.get_guiCFG_language()
+    return RemoteLink(gui.main_win, bar, lambda key: get_strTab(key, lang), store,
+                      factory=getattr(gui.core_boot, 'factory', None)).attach(session)

@@ -536,5 +536,76 @@ class TestStatusBarEntry(unittest.TestCase):
         self.assertEqual(clicks, [1])
 
 
+
+class TestRemoteBoot(unittest.TestCase):
+    """ the stand-in of CoreBoot: the window polls the client, its end logs out only (the station runs on) """
+
+    def setUp(self):
+        from gui.remote_connect.remote_boot import RemoteBoot
+        self.client = FakeClient()
+        self.session = RemoteSession(self.client, {'host': '192.0.2.5', 'port': 10094, 'tls': True,
+                                                   'call': 'MD2ABC'}, {'role': 'admin'})
+        self.boot = RemoteBoot(self.session)
+
+    def test_same_methods_as_core_boot(self):
+        from gui.guiMain.core_boot import CoreBoot
+        names = {n for n in vars(CoreBoot) if not n.startswith('_')}
+        self.assertEqual(names - set(dir(self.boot)), set())
+        self.assertFalse(self.boot.closes_station)
+        self.assertTrue(getattr(CoreBoot, 'closes_station', True))
+
+    def test_rounds_poll_the_client_until_logged_out(self):
+        self.assertIs(self.boot.make_client(), self.client)
+        self.assertIsNone(self.boot.ui_events())
+        self.assertIsNone(self.boot.shutdown_coordinator())
+        self.assertTrue(self.boot.core_round())
+        self.assertEqual(self.client.polls, 1)
+        self.assertEqual(self.boot.last_rounds(lambda: False, rounds=3), 3)
+        self.assertFalse(self.boot.ended())
+        self.boot.close_core().join(1)
+        self.assertTrue(self.boot.ended())
+        self.assertEqual((self.client.closed, self.session.state), (1, 'closed'))
+        self.assertFalse(self.boot.core_round())
+        self.assertEqual(self.client.polls, 4)
+
+    def test_broken_poll_does_not_stop_the_tasker(self):
+        def broken():
+            raise OSError('gone')
+        self.client.poll = broken
+        self.assertTrue(self.boot.core_round())
+
+    def test_window_end_holds_no_station_ports(self):
+        from unittest.mock import MagicMock
+        from gui.guiMain.guiMain import PoPT_GUI_Main
+        for boot, blocked in ((self.boot, False), (MagicMock(closes_station=True), True)):
+            win = MagicMock(_quit=False, core_boot=boot)
+            PoPT_GUI_Main._destroy_win(win)
+            self.assertEqual(win._block_ports_for_closing.called, blocked, boot)
+        self.assertEqual(self.client.closed, 1)                  # close_core = logout
+
+    def test_window_takes_the_given_boot(self):
+        from gui.guiMain import guiMain as G
+        with patch.object(G.PoPT_GUI_Main, '_init_and_run') as run, patch.object(G, 'setup_logging'):
+            win = G.PoPT_GUI_Main(None, core_boot=self.boot)
+        run.assert_called_once()
+        self.assertIs(win._core_boot_given, self.boot)
+        with patch.object(G.PoPT_GUI_Main, '_init_and_run'), patch.object(G, 'setup_logging'):
+            self.assertIsNone(G.PoPT_GUI_Main(None)._core_boot_given)
+
+    def test_link_window_only_on_a_remote_boot(self):
+        from types import SimpleNamespace
+        from gui.guiMain.core_boot import CoreBoot
+        from gui.remote_connect.remote_link import link_window
+        bar, win = FakeBar(), FakeWin()
+        self.assertIsNone(link_window(SimpleNamespace(core_boot=CoreBoot(None), ConnStatusBar=bar, main_win=win)))
+        self.assertEqual(bar.shown, [])
+        with patch('gui.remote_connect.connect_model.ProfileStore.load', return_value=False):
+            link = link_window(SimpleNamespace(core_boot=self.boot, ConnStatusBar=bar, main_win=win))
+        self.assertIs(link.session, self.session)
+        self.assertEqual(bar.shown[-1][1], False)
+        self.client.emit(state='lost', why='connection_closed')
+        self.assertEqual(bar.shown[-1][1], True)
+
+
 if __name__ == '__main__':
     unittest.main()
