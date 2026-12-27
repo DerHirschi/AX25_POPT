@@ -1,6 +1,19 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- BBS-Mailserver: SMTP-Server zum Senden von PN und Bulletins aus Mailprogrammen (ab Werk aus, Port nötig;
+  Tagesgrenzen PN/Bulletin; Anhänge werden 7PLUS), NNTP kann posten (allow_post). Neuer Reiter „Mail-Zugang“ in
+  den BBS-Einstellungen; Mail-Zugang und Mail-Passwort gelten für POP3, NNTP und SMTP.
+- Netz-Lagebild: Netzkarte und Lagebild aus MH, Kanälen, NET/ROM und BBS-Forward mit Routensuche zum Ziel; im
+  Routen-Audit und im MH-Reiter, unsichere Kanten gekennzeichnet. Ersetzt die alten Fenster Netplan und
+  Forwardrouten. Systemschema zeigt den Forward-Durchsatz der BBS-Box.
+- Monitor: Doppelklick auf eine PACSAT-Zeile öffnet den FT-Manager auf dem Reiter „PACSAT“.
+- Converse-Fenster: Kanal-Topics als Spalte (Tooltip, ganzer Text auf der Kanalseite); bei geheimen/privaten
+  Kanälen sieht ein Bediener aus der Ferne keinen Text.
+- Fern-GUI: Geheimnisse in Einstellungsseiten aus der Ferne als „***“ mit Knopf „Anzeigen“ (60 s), Dialog für die
+  Zusatzbestätigung beim Speichern; Dateiauswahl auf dem falschen Rechner gesperrt, „Ergebnis unbekannt“ bei
+  ausbleibender Antwort; Schlüsselmaterial nie übers Netz; COM-Port-Liste des Kern-Rechners.
+- GUI: Abfragen an den Kern werden gestaffelt und bei Überlast erneut gesendet (keine „too many open queries“).
 - BBS-Weiterleitungsfenster: Der Reiter „Routen“ heißt jetzt „Partner“. Er zeigt zu jedem Partner auch
   Geschwindigkeit, Sitzungen/Abbrüche, Ausfall seit, letzte gute Sitzung, PN-Verteilung und BL-Gruppe. Die
   Routen stehen im Routen-Audit, der Knopf „Routen im Audit zeigen“ springt dorthin.
