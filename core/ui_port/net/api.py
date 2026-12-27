@@ -26,6 +26,11 @@ S4 secret_read (fern_gui.md 4.5, 5.1, 5.2; core: core/ui_port/secret_gate.py, DE
     (check_gui_login for the login's call, same role), braked and counted like one (login_wait, login_fail); ok
     calls ClientRecord.mark_step_up (valid clients.STEP_UP_S). Audit step_up / step_up_fail.
   * the login's peer address goes to ClientRecord.peer: the core's secret_read audit line names it (SKIZZE §3).
+N199 (SECURITY>KOORDINATION-594): web/gui_listener builds the api with tls (does the listener use TLS) and
+clear_net (outside loopback without TLS: the home network case). The audit of login and step-up names tls (SOLL A,
+C). With clear_net a reveal is refused before the core is asked (SOLL D: secrets never in clear text through the
+network; loopback without TLS stays as it is) - unless secrets_plain, a switch for later ("show secrets without
+TLS"), off by default and not in any config yet.
 """
 import hashlib
 import logging
@@ -50,6 +55,7 @@ MAX_PASSWORD = 256
 MAX_NAME = 64
 WHY = ('unknown', 'bad_pw', 'no_role', 'off', 'waiting')     # audit of login_fail (SECURITY>CORE-41 KANN 1)
 WAYS = ('ticket', 'events/attach', 'events', 'query', 'call', 'logout', 'step_up')
+SECRET_NO_TLS = 'secrets are shown only over TLS: this remote GUI listener runs without TLS (home network)'
 STEP_UP_ERROR = 'StepUpRequired'    # error class of a reveal that needs the password again (O9; secret_gate)
 
 
@@ -166,8 +172,12 @@ def _secret(answer: dict, reveal: bool) -> dict:
 
 class GuiApi:
     def __init__(self, core, get_security=None, login_fn=None, account_fn=None, lock=None, max_gui: int = MAX_GUI,
-                 idle_s=None, max_s=None, clock=None, collector=None):
+                 idle_s=None, max_s=None, clock=None, collector=None, tls: bool = True, clear_net: bool = False,
+                 secrets_plain: bool = False):
         self.core = core
+        self.tls = tls is True                      # N199: for the audit
+        self.clear_net = clear_net is not False     # N199: no reveal (fail closed: anything but False counts)
+        self.secrets_plain = secrets_plain is True
         self._get_security = get_security or _get_security
         self._login_fn = login_fn
         self._account_fn = account_fn or account_state
@@ -201,7 +211,11 @@ class GuiApi:
             log_throttled(logger, logging.ERROR, ('gui_report', kind, ex.__class__.__name__),
                           f'GUI listener: security report {kind} failed ({ex.__class__.__name__})')
 
+    TLS_AUDIT = ('login_ok', 'login_fail', 'step_up', 'step_up_fail', 'secret_refused')     # N199: tls=True/False
+
     def _audit(self, action, call='', ip='', **detail):
+        if action in self.TLS_AUDIT:
+            detail.setdefault('tls', self.tls)
         try:
             self._sec().audit('gui', action, call=call, ip=ip, **detail)
         except Exception as ex:     # noqa: BLE001
@@ -425,6 +439,10 @@ class GuiApi:
         if not isinstance(reveal, bool):
             raise WireError("'reveal' must be true or false")
         session = login.session
+        if reveal and self.clear_net and not self.secrets_plain:
+            # N199 SOLL D: no secret through a listener without TLS - before the core's gate (no brake counted)
+            self._audit('secret_refused', call=login.call, ip=ip, why='no_tls')
+            raise Refused(SECRET_NO_TLS)
         if way == 'query' and body.get('async', False) is not False:
             if body.get('async') is not True:
                 raise QueryRefused("'async' must be true or false")

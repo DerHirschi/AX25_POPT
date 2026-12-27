@@ -60,7 +60,10 @@ PORT_MIN, PORT_MAX = 1, 65535   # = cfg.web_cfg.RANGES['port'] (test)
 
 AUDIT_NOT_WRITTEN = 'note: audit line not written (see log)'
 NO_SYS_LOGIN = "note: no System-Web login yet - set one with --set-password CALL --for web --role admin"
-GUI_NEEDS_TLS = "note: with this host the remote GUI needs --web-tls CERT,KEY to be switched on"
+# N199 (SECURITY>KOORDINATION-594 SOLL A): outside loopback without TLS the remote GUI starts in the home network
+GUI_PLAIN = ("warning: without TLS the password and all contents go through your network in clear text - only in a "
+             "network you trust, give the remote GUI a password of its own; only home network addresses get in "
+             "(--web-tls CERT,KEY for TLS)")
 NO_GUI_LOGIN = ("note: no remote GUI login yet - a login takes the role of its call: --set-password CALL --for web "
                 "--role admin")
 STEP_UP_ON = "step-up on: a remote admin enters the password again before secrets are shown (10 minutes per login)"
@@ -318,19 +321,21 @@ def run_web(cfg, which: str, switch: str, port=None, out=print, login_exists=sys
         # gui: always this way (set_web_listener knows sys and bbs only) and always checked when on
         new_web = _new_area(cfg, which, enabled, port, host, tls_paths, step_up, remote_system)
         if enabled:
-            from web.web_cfg import start_problem
+            from web.web_cfg import gui_plain, start_problem
             problem = start_problem(which, new_web[which], proxy_support=True)
             if problem:
                 out(f"--web {which}: the listener would not start ({problem}), nothing changed")
                 return EXIT_ERROR
+            if which == GUI_AREA and gui_plain(new_web[which]):
+                later_note = GUI_PLAIN
             if new_web[which].get('behind_proxy'):
                 out("note: behind_proxy is on: the start also needs an entry in security trusted_proxies "
                     "(not checked here)")
         elif which == GUI_AREA:
             # off: stored as given; the next 'on', the page and the start check it again (SECURITY>GUI-2-18 KANN 2)
-            from web.web_cfg import start_problem
-            if start_problem(which, dict(new_web[which], enabled=True), proxy_support=True):
-                later_note = GUI_NEEDS_TLS
+            from web.web_cfg import gui_plain
+            if gui_plain(new_web[which]):
+                later_note = GUI_PLAIN
     if which == GUI_AREA and not enabled and GUI_AREA not in cfg.get_web_cfg() and port is None \
             and host is None and tls_paths is None and step_up is None and remote_system is None:
         out(f"{NAMES[which]} off: not set up - nothing changed")

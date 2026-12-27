@@ -46,7 +46,7 @@ import ipaddress
 
 # One source for the defaults and the normalization of the 'web' section: cfg/web_cfg.py (DEV-Config,
 # fields agreed with DEV-Web B-0155). The names are re-exported here for the web server and its tests.
-from cfg.web_cfg import (AREAS, LOOPBACK_HOST, clean_area_cfg, clean_web_cfg,  # noqa: F401
+from cfg.web_cfg import (AREAS, GUI_AREA, LOOPBACK_HOST, clean_area_cfg, clean_web_cfg,  # noqa: F401
                          getNew_web_area_cfg, getNew_web_cfg)
 
 # Ports browsers refuse to connect to (WHATWG Fetch Standard, "bad port"; Chrome and Firefox).
@@ -72,6 +72,12 @@ def uses_tls(area_cfg: dict) -> bool:
     return bool(area_cfg.get('tls_cert')) and bool(area_cfg.get('tls_key'))
 
 
+def gui_plain(area_cfg: dict) -> bool:
+    """ N199: the remote GUI listener outside loopback without TLS - only private sources, password and contents
+    in clear text through the network (the warnings of SOLL A/C, the source filter of SOLL B, no secret_read) """
+    return not is_loopback((area_cfg or {}).get('host')) and not uses_tls(area_cfg or {})
+
+
 def start_problem(area: str, area_cfg: dict, proxy_support: bool = False, security_active: bool = True,
                   proxy_ready: bool = True) -> str:
     """ '' if the listener may start, else the reason (English, for the log).
@@ -88,6 +94,11 @@ def start_problem(area: str, area_cfg: dict, proxy_support: bool = False, securi
         if not proxy_ready:
             return 'behind_proxy needs an entry in security trusted_proxies for this service'
     if is_loopback(area_cfg.get('host')):
+        return ''
+    if area == GUI_AREA:
+        # N199 (user decision, SECURITY>KOORDINATION-594): the remote GUI may listen in the home network without
+        # TLS - the listener then takes only private source addresses (web/gui_listener, SOLL B), the page warns
+        # in red (SOLL A), no secret_read (SOLL D). gui_plain() tells the callers which case it is.
         return ''
     if uses_tls(area_cfg) or area_cfg.get('allow_plain'):
         return ''

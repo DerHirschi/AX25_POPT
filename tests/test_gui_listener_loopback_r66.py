@@ -546,9 +546,13 @@ class TestStart(Env):
         forced = normalize_web_cfg({'gui': {'allow_plain': True, 'behind_proxy': True, 'max_gui': 99}})['gui']
         self.assertEqual((forced['allow_plain'], forced['behind_proxy'], forced['max_gui']), (False, False, 3))
 
-    def test_outside_loopback_needs_tls(self):
+    def test_outside_loopback_without_tls_is_no_tls_refusal(self):
+        """ N199: outside loopback without TLS starts (home network, tests/test_gui_listener_lan_plain_n199);
+        192.0.2.10 is no address of this computer, so only the bind fails """
         listener = self.make_listener({'host': '192.0.2.10'}, start=False)
-        self.assertIn('TLS', listener.start())
+        problem = listener.start()
+        self.assertNotIn('TLS', problem)
+        self.assertIn('bind', problem)
         self.assertIsNone(listener.server)
 
     def test_allow_plain_never(self):
@@ -633,7 +637,8 @@ class TestListenerNotice(Env):
         opened = self.sec.notices('listener_open')
         self.assertEqual(len(opened), 1)
         _, area, _, args, severity = opened[0]
-        self.assertEqual((area, args, severity), ('gui', {'host': LOCAL, 'port': self.port, 'tls': False}, 'info'))
+        self.assertEqual((area, args, severity),
+                         ('gui', {'host': LOCAL, 'port': self.port, 'tls': False, 'plain': False}, 'info'))
         self.assertEqual(self.sec.notices('listener_closed'), [])
         self.listener.stop()
         closed = self.sec.notices('listener_closed')

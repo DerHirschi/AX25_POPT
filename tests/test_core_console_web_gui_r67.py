@@ -96,14 +96,14 @@ class TestGuiArea(unittest.TestCase):
         self.assertEqual(self.audit[0][0], ('gui', 'enabled'))
         self.assertEqual(self.audit[0][1]['port'], 10093)
 
-    def test_other_host_needs_tls(self):
+    def test_other_host_without_tls_warns(self):
+        """ N199: another host without TLS is stored (home network), with the clear text warning (SOLL A) """
         cfg = FakeCfg()
-        self.assertEqual(self.run_web(cfg, 'gui', 'on', host='0.0.0.0'), 2)
-        self.assertEqual(cfg.stored, [])
-        self.assertIn('would not start', self.out[-1])
-        self.assertIn('nothing changed', self.out[-1])
-        self.assertEqual(self.audit, [])
-        # counter check: with certificate and key it is stored
+        self.assertEqual(self.run_web(cfg, 'gui', 'on', host='0.0.0.0'), 0, self.out)
+        self.assertEqual((self.gui(cfg)['enabled'], self.gui(cfg)['host']), (True, '0.0.0.0'))
+        self.assertIn(cw.GUI_PLAIN, self.out)
+        self.assertIsNot(self.audit[-1][1].get('tls'), True)      # tls only with --web-tls (as before)
+        # counter check: with certificate and key it is stored without the warning
         self.out.clear()
         self.assertEqual(self.run_web(cfg, 'gui', 'on', host='0.0.0.0', tls=f'{self.cert},{self.key}'), 0, self.out)
         gui = self.gui(cfg)
@@ -111,6 +111,7 @@ class TestGuiArea(unittest.TestCase):
                          (True, '0.0.0.0', self.cert, self.key))
         self.assertEqual(self.audit[-1][1].get('tls'), True)
         self.assertEqual(self.audit[-1][1].get('host'), '0.0.0.0')
+        self.assertNotIn(cw.GUI_PLAIN, self.out)
 
     def test_page_rule_is_the_same(self):
         """ the page's needs_tls and start_problem of the area agree (one rule, SECURITY>GUI-29 c) """
@@ -124,15 +125,16 @@ class TestGuiArea(unittest.TestCase):
                 with self.subTest(host=host, tls=bool(tls)):
                     self.assertEqual(rm.needs_tls(form), bool(start_problem(GUI_AREA, area, proxy_support=True)))
 
-    def test_stored_plain_outside_loopback_not_switched_on(self):
-        """ a gui area outside loopback without TLS (e.g. from a config import) is refused also without
-        --web-host / --web-tls; allow_plain or behind_proxy in the stored area do not help (GUI_FORCED) """
+    def test_stored_plain_outside_loopback_switched_on_with_the_warning(self):
+        """ N199: a gui area outside loopback without TLS (e.g. from a config import) goes on with the warning;
+        allow_plain and behind_proxy in the stored area stay False (GUI_FORCED) """
         cfg = FakeCfg(gui={'enabled': False, 'host': '198.51.100.7', 'port': 10094, 'allow_plain': True,
                            'behind_proxy': True})
-        self.assertEqual(self.run_web(cfg, 'gui', 'on'), 2)
-        self.assertEqual(cfg.stored, [])
-        self.assertIn('would not start', self.out[-1])
-        # counter check: off is always possible
+        self.assertEqual(self.run_web(cfg, 'gui', 'on'), 0, self.out)
+        self.assertIn(cw.GUI_PLAIN, self.out)
+        gui = self.gui(cfg)
+        self.assertEqual((gui['enabled'], gui['allow_plain'], gui['behind_proxy']), (True, False, False))
+        # off is always possible
         self.assertEqual(self.run_web(cfg, 'gui', 'off'), 0, self.out)
         gui = self.gui(cfg)
         self.assertEqual((gui['enabled'], gui['allow_plain'], gui['behind_proxy']), (False, False, False))
@@ -143,19 +145,20 @@ class TestGuiArea(unittest.TestCase):
         cfg = FakeCfg()
         self.assertEqual(self.run_web(cfg, 'gui', 'off', host='0.0.0.0'), 0, self.out)
         self.assertEqual(self.gui(cfg)['host'], '0.0.0.0')
-        self.assertIn(cw.GUI_NEEDS_TLS, self.out)
+        self.assertIn(cw.GUI_PLAIN, self.out)
         self.out.clear()
         self.assertEqual(self.run_web(cfg, 'gui', 'off', host='127.0.0.1'), 0, self.out)
-        self.assertNotIn(cw.GUI_NEEDS_TLS, self.out)
+        self.assertNotIn(cw.GUI_PLAIN, self.out)
         self.out.clear()
         self.assertEqual(self.run_web(cfg, 'gui', 'off', host='0.0.0.0', tls=f'{self.cert},{self.key}'), 0)
-        self.assertNotIn(cw.GUI_NEEDS_TLS, self.out)
+        self.assertNotIn(cw.GUI_PLAIN, self.out)
 
     def test_tls_off_back_to_local(self):
         cfg = FakeCfg(gui={'enabled': True, 'host': '0.0.0.0', 'port': 10094, 'tls_cert': self.cert,
                            'tls_key': self.key})
-        self.assertEqual(self.run_web(cfg, 'gui', 'on', tls='off'), 2)        # 0.0.0.0 without TLS: refused
-        self.assertEqual(cfg.stored, [])
+        self.assertEqual(self.run_web(cfg, 'gui', 'on', tls='off'), 0, self.out)     # N199: 0.0.0.0, the warning
+        self.assertIn(cw.GUI_PLAIN, self.out)
+        self.assertEqual((self.gui(cfg)['host'], self.gui(cfg)['tls_cert']), ('0.0.0.0', ''))
         self.assertEqual(self.run_web(cfg, 'gui', 'on', host='127.0.0.1', tls='off'), 0, self.out)
         gui = self.gui(cfg)
         self.assertEqual((gui['host'], gui['tls_cert'], gui['tls_key']), ('127.0.0.1', '', ''))
@@ -216,9 +219,10 @@ class TestEndToEnd(unittest.TestCase):
     def test_gui_on_off(self):
         before = self.show()
         res = _run(MAIN, self.dir, ['--web', 'gui', 'on', '--web-host', '0.0.0.0', '--web-port', '10097'])
-        self.assertEqual(res.returncode, 2, res.stdout + res.stderr)                 # no TLS: refused
-        self.assertEqual(self.show(), before)
-        res = _run(MAIN, self.dir, ['--web', 'gui', 'on', '--web-port', '10097'])
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)                 # N199: no TLS, a warning
+        self.assertIn('without TLS', res.stdout)
+        self.assertEqual(self.show()[GUI_AREA]['host'], '0.0.0.0')
+        res = _run(MAIN, self.dir, ['--web', 'gui', 'on', '--web-host', '127.0.0.1', '--web-port', '10097'])
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
         self.assertIn('Remote GUI on: 127.0.0.1:10097', res.stdout)
         after = self.show()

@@ -234,6 +234,11 @@ class WebSecurity:
         if self.a6:
             self._call('report', self.service, ip, 'http_bad', port_id=self.port_id, reason=str(reason)[:32])
 
+    def not_private(self, ip: str, **detail):
+        """ N199 SOLL B: a source outside the private networks on a listener without TLS - reported like a refusal of
+        the whitelist ('not_whitelisted', no reason of its own), also before A6 """
+        self._call('report', self.service, ip, 'not_whitelisted', port_id=self.port_id, **detail)
+
     def slow_client(self, ip: str):
         if self.a6:
             self._call('report', self.service, ip, 'slow_client', port_id=self.port_id)
