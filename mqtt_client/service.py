@@ -77,15 +77,27 @@ def notify_need(cfg) -> bool:
     return cfg.get('commands') is True and (cfg.get('entities') or {}).get('notify') is True
 
 
+def _rebuild_why(old, new) -> str:
+    """ the reason a reload closes the link, for the audit of GPIO times ended (SECURITY>WEB-65) """
+    if new.get('enabled') is not True:
+        return 'mqtt off'
+    if old.get('commands') is True and new.get('commands') is not True:
+        return 'commands off'
+    if gpio_need(old) == 'switch' and gpio_need(new) != 'switch':
+        return 'gpio_out off'
+    return 'rebuild'
+
+
 class MqttService:
     def __init__(self, cfg_getter, security=None, call_getter=None, adapter_factory=None, paho_state_fn=paho_state,
                  clock=time.monotonic, rand=random.random, threaded=True, collect_fn=None, version='',
                  data_dir='', fire_fn=None, notify_fn=None, gpio_fns=None):
         """ collect_fn() -> the values for Home Assistant (mqtt_client/collect.py); data_dir: where
             discovery_sent.json lives ('' = memory only); fire_fn(kind, key) -> bool: the rule core's fire;
-            notify_fn(text): the sysop's monitor (both only with mqtt_cfg.commands on); gpio_fns: (pins_fn, set_fn)
-            of poptGPIO.mqtt_gate (gpio_bridge.core_gate), used by the worker 'popt-mqtt-gpio' only while MQTT
-            runs with a GPIO group on """
+            notify_fn(text): the sysop's monitor (both only with mqtt_cfg.commands on); gpio_fns: (pins_fn, set_fn
+            [, release_fn]) of poptGPIO.mqtt_gate (gpio_bridge.core_gate), used by the worker 'popt-mqtt-gpio' only
+            while MQTT runs with a GPIO group on; release_fn ends the running MQTT times when a switching bridge
+            stops (SOLL 4) """
         self._gpio_fns = gpio_fns
         self._gpio = None
         self._fire = fire_fn
@@ -181,6 +193,11 @@ class MqttService:
     def _gpio_audit(self, **detail):
         self._sec_call('audit', SERVICE, 'gpio_set', **detail)
 
+    def _gpio_released(self, outcomes, why):
+        """ SOLL 4: one audit line per pin, the fields as DEV-PRP's gpio_release (way, pin, why, outcome) """
+        for pin, outcome in outcomes:
+            self._sec_call('audit', SERVICE, 'gpio_release', way=SERVICE, pin=pin, why=why, outcome=outcome)
+
     def _on_event(self, kind, ip, detail):
         self._sec_call('report', SERVICE, ip or '', kind, **detail)
 
@@ -210,7 +227,7 @@ class MqttService:
             self._reload_flag = False
             with self._link_lock:
                 if self._link is not None:      # left by a thread that did not end within the join budget
-                    self._close_link()
+                    self._close_link(why='rebuild')
                 self._apply(self._read_cfg())
             if self._link is not None:
                 self._spawn()
@@ -242,7 +259,10 @@ class MqttService:
         prefix = effective_prefix(cfg, call)
         gate = None
         if gpio_need(cfg) and self._gpio_fns is not None:
-            self._gpio = GpioBridge(self._gpio_fns[0], self._gpio_fns[1], audit=self._gpio_audit,
+            # SOLL 4: only a switching bridge ends the running MQTT times when it stops
+            release = self._gpio_fns[2] if gpio_need(cfg) == 'switch' and len(self._gpio_fns) > 2 else None
+            self._gpio = GpioBridge(self._gpio_fns[0], self._gpio_fns[1], audit=self._gpio_audit, release_fn=release,
+                                    on_release=self._gpio_released,
                                     clock=self._clock, threaded=self._threaded)
             self._gpio.start()
         switch = self._gpio if gpio_need(cfg) == 'switch' else None
@@ -261,17 +281,18 @@ class MqttService:
         self._state = ''
         self._register()
 
-    def _close_link(self, clear=False):
+    def _close_link(self, clear=False, why='stop'):
         with self._link_lock:
-            self._close_link_locked(clear)
+            self._close_link_locked(clear, why)
 
-    def _close_link_locked(self, clear=False):
-        """ clear: MQTT is switched off - the discovery entities go from Home Assistant first """
+    def _close_link_locked(self, clear=False, why='stop'):
+        """ clear: MQTT is switched off - the discovery entities go from Home Assistant first; why: for the
+            audit of the GPIO times ended ('stop', 'mqtt off', 'commands off', 'gpio_out off', 'rebuild') """
         link, self._link = self._link, None
         publisher, self._publisher = self._publisher, None
         gpio, self._gpio = self._gpio, None
         if gpio is not None:
-            gpio.stop()
+            gpio.stop(why=why)          # SECURITY>KOORDINATION-540 SOLL 4: running MQTT times end (audited)
         if link is not None:
             last = ()
             if clear and publisher is not None and link.state == mqtt_link.STATE_CONNECTED:
@@ -297,7 +318,7 @@ class MqttService:
             if self._publisher is not None:
                 self._publisher.set_cfg(cfg)        # groups, discovery, interval: the next tick takes them
             return
-        self._close_link(clear=not cfg.get('enabled'))
+        self._close_link(clear=not cfg.get('enabled'), why=_rebuild_why(self._cfg, cfg))
         self._apply(cfg)
 
     def _turn(self) -> float:

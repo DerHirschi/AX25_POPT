@@ -8,6 +8,7 @@ GpioWorker.write_until with the emergency brake in the hardware thread). Its int
     pins(core) -> [{'pin': int, 'name': str, 'out': bool, 'switchable': bool, 'value': 0|1|None, 'on': bool|None,
                     'why': [str]}]
     set(core, pin, on) -> (ok: bool, reason: str)      # never raises, may wait up to 2 s (read back)
+    release_all(core) -> [(pin, outcome)]                # MQTT off: every running MQTT time ends now with REST
 
 ON moves the pin away from its rest (start) value for at most mqtt_max_s, OFF is the rest value and ends the
 time; 'on' says whether the pin is away from rest (the switch state), 'value' is the logical level. out is True
@@ -18,6 +19,11 @@ one worker 'popt-mqtt-gpio' calls them. The network thread only reads the cached
 queue of QUEUE_MAX; a full queue refuses at once (counted as flood), nothing blocks. The worker writes the audit
 line for every attempt (the caller writes it, as for the remote GPIO): audit('mqtt', 'gpio_set', pin, value,
 result). The thread runs only while the bridge is started (MQTT on and a GPIO group on) and is joined at stop.
+SECURITY>KOORDINATION-540 SOLL 4: a switching bridge ends every running MQTT time at stop (MQTT off, commands off,
+gpio_out off, a rebuild): release_all after the worker is joined - in the stopping thread, never the network thread
+(it may wait up to 2 s a pin). No window is left (SECURITY>WEB-65): stop() marks the bridge closed before the join;
+the worker then drops every ON (OFF goes through), and an ON that was already in set() when the bridge closed is
+followed by release_all from the worker itself ('late'). Each release: on_release(outcomes, why) for the audit.
 """
 import collections
 import logging
@@ -56,8 +62,8 @@ def _clean_pin(item):
 
 
 def core_gate(core):
-    """ (pins_fn, set_fn) for poptGPIO.mqtt_gate on this core; without the module (not built, no GPIO) pins are
-        empty and every set is 'not_set_up'. Imported at the call, in the worker thread. """
+    """ (pins_fn, set_fn, release_fn) for poptGPIO.mqtt_gate on this core; without the module (not built, no
+        GPIO) pins are empty, every set is 'not_set_up' and nothing is released. Imported at the call. """
     def _gate():
         try:
             from poptGPIO import mqtt_gate
@@ -72,14 +78,24 @@ def core_gate(core):
     def set_pin(pin, on):
         gate = _gate()
         return gate.set(core, pin, on) if gate is not None else (False, 'not_set_up')
-    return pins, set_pin
+
+    def release():
+        gate = _gate()
+        fnc = getattr(gate, 'release_all', None) if gate is not None else None
+        return fnc(core) if callable(fnc) else []
+    return pins, set_pin, release
 
 
 class GpioBridge:
-    def __init__(self, pins_fn, set_fn, audit=None, clock=time.monotonic, threaded=True):
-        """ audit(**detail): the security audit line ('mqtt', 'gpio_set'); threaded=False: run_once() by hand """
+    def __init__(self, pins_fn, set_fn, audit=None, clock=time.monotonic, threaded=True, release_fn=None,
+                 on_release=None):
+        """ audit(**detail): the security audit line ('mqtt', 'gpio_set'); threaded=False: run_once() by hand;
+            release_fn() -> [(pin, outcome)]: only for a switching bridge (SOLL 4); on_release(outcomes, why) """
         self._pins_fn = pins_fn
         self._set_fn = set_fn
+        self._release_fn = release_fn
+        self._on_release = on_release
+        self._closed = False            # SOLL 4: set by stop() before the join - the worker drops every ON after it
         self._audit = audit
         self._clock = clock
         self._threaded = threaded
@@ -125,19 +141,45 @@ class GpioBridge:
 
     # ------------------------------------------------------------------ life cycle
     def start(self):
+        with self._lock:
+            self._closed = False
         self._stop.clear()
         if self._threaded and self._thread is None:
             self._thread = threading.Thread(target=self._run, name=THREAD_NAME, daemon=True)
             self._thread.start()
 
-    def stop(self, timeout: float = JOIN_S):
+    def stop(self, timeout: float = JOIN_S, why: str = 'stop') -> list:
+        """ ends the worker; a switching bridge then ends every running MQTT time -> [(pin, outcome)] """
+        with self._lock:
+            self._closed = True         # before the join: an ON the worker takes from now on is dropped
+            self._jobs.clear()
         self._stop.set()
         self._wake.set()
         thread, self._thread = self._thread, None
         if thread is not None and thread is not threading.current_thread():
             thread.join(timeout)
-        with self._lock:
-            self._jobs.clear()
+        return self._release(why)
+
+    def _release(self, why: str) -> list:
+        release = self._release_fn
+        if release is None:
+            return []
+        try:
+            raw = release() or []
+            out = [(int(pin), str(outcome)) for pin, outcome in raw][:PIN_MAX + 1]
+        except Exception as exc:       # noqa: BLE001 - stopping goes on; the hardware thread ends the time anyway
+            log_throttled(logger, logging.ERROR, ('mqtt', 'gpio', 'release', type(exc).__name__),
+                          'MQTT: running GPIO times not ended (%s)', type(exc).__name__)
+            return []
+        for pin, outcome in out:
+            logger.warning('MQTT: GPIO pin %d back to rest (%s: %s)', pin, why, outcome)
+        if out and self._on_release is not None:
+            try:
+                self._on_release(out, why)
+            except Exception as exc:       # noqa: BLE001 - the pins are at rest; only the record is missing
+                log_throttled(logger, logging.WARNING, ('mqtt', 'gpio', 'release_audit', type(exc).__name__),
+                              'MQTT: GPIO release not audited (%s)', type(exc).__name__)
+        return out
 
     # ------------------------------------------------------------------ worker
     def _run(self):
@@ -166,6 +208,11 @@ class GpioBridge:
             self._refresh()
 
     def _do(self, pin, on):
+        with self._lock:
+            closed = self._closed
+        if closed and on:               # SOLL 4: after stop() no ON reaches the gate (OFF still does)
+            self._record(pin, on, 'not_allowed')
+            return
         try:
             result = self._set_fn(pin, on)
             ok, reason = result if isinstance(result, tuple) and len(result) == 2 else (False, 'hw_error')
@@ -178,6 +225,13 @@ class GpioBridge:
             reason = 'hw_error'
         if ok is True:
             reason = 'ok'
+        self._record(pin, on, reason)
+        with self._lock:
+            late = self._closed
+        if late and on:                 # the bridge closed while this ON was in set(): end it now ourselves
+            self._release('late')
+
+    def _record(self, pin, on, reason):
         with self._lock:
             if len(self._results) < RESULTS_MAX:
                 self._results.append((pin, on, reason))

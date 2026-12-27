@@ -133,8 +133,8 @@ class TestBridge(Fresh):
             self.skipTest('poptGPIO.mqtt_gate exists: TestRealGate checks it')
         except ImportError:
             pass
-        pins, set_pin = G.core_gate(object())
-        self.assertEqual((pins(), set_pin(17, True)), ([], (False, 'not_set_up')))
+        pins, set_pin, release = G.core_gate(object())
+        self.assertEqual((pins(), set_pin(17, True), release()), ([], (False, 'not_set_up'), []))
 
 
 class TestNeverBlocks(Fresh):
