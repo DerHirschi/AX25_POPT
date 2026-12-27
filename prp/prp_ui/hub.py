@@ -69,6 +69,13 @@ class _Out:
         self.est_len = int(est_len) if info is None else len(self.info)
 
 
+class _Service:
+    __slots__ = ('name', 'handler', 'max_digis', 'enabled')
+
+    def __init__(self, name, handler, max_digis, enabled):
+        self.name, self.handler, self.max_digis, self.enabled = name, handler, max_digis, enabled
+
+
 class _Answered:
     """ an answered request (B.4 point 7): found again by (service, request id, data) with a valid tag and a new
     counter, or old-style by the counter and tag of a send seen before. Limits count for both together. """
@@ -166,7 +173,7 @@ class PRPDatagramHub:
         self._baud = baud
         self._own_calls = own_calls
         self._lock = threading.RLock()
-        self._services = {}                     # id -> (name, handler)
+        self._services = {}                     # id -> _Service
         self._rx = deque()
         self._planners = {}                     # port id -> BurstPlanner
         self._pending = {}                      # peer -> _Pending
@@ -185,14 +192,35 @@ class PRPDatagramHub:
         self._obj_tx = ObjSender(ctx)
 
     # ------------------------------------------------------------------ services
-    def register_service(self, service_id: int, name: str, handler):
+    def register_service(self, service_id: int, name: str, handler, max_digis=None, enabled=None):
         """ handler(peer_call, data: bytes) -> answer data (bytes, <= frame.DATA_MAX); runs in the hub thread.
-        The handler checks its own rights (e.g. gpio_read / gpio_sysop per call). """
+        The handler checks its own rights (e.g. gpio.read / gpio.set per call); peer_call is the call whose pair
+        key made the tag valid.
+        max_digis (PRP_GPIO.md section 2): a request over more digipeaters is dropped before the tag check (no
+        answer, no counter written). A service registered with it is called handler(peer, data, info) with
+        info = {'digis': n, 'port_id': p}, and an answer of None means: no answer at all (not cached).
+        enabled() (optional): the service counts as not registered unless it gives True (errors: not). """
         service_id = int(service_id)
         if not 0 < service_id < 256:
             raise ValueError('service id 1..255')
+        if max_digis is not None and not 0 <= int(max_digis) <= 7:
+            raise ValueError('max_digis 0..7')
         with self._lock:
-            self._services[service_id] = (str(name), handler)
+            self._services[service_id] = _Service(str(name), handler,
+                                                  None if max_digis is None else int(max_digis), enabled)
+
+    def _service(self, service_id):
+        """ the registered and switched on service, or None """
+        with self._lock:
+            svc = self._services.get(service_id)
+        if svc is None or svc.enabled is None:
+            return svc
+        try:
+            return svc if svc.enabled() is True else None
+        except Exception as ex:
+            log_throttled(logger, logging.WARNING, ('prp_ui_svc_enabled', svc.name),
+                          f"PRP-UI: switch of service {svc.name} not readable ({type(ex).__name__}), off")
+            return None
 
     def unregister_service(self, service_id: int):
         with self._lock:
@@ -444,10 +472,15 @@ class PRPDatagramHub:
                           f"PRP-UI: port {port_id}: send queue full, answer to {peer} dropped")
 
     def _handle_request(self, port_id, peer, own, vias, dg, ip):
+        service = self._service(dg.service)
+        if service is None:
+            return
+        if service.max_digis is not None and len(vias) > service.max_digis:
+            log_throttled(logger, logging.INFO, ('prp_ui_digis', service.name),
+                          f"PRP-UI: request for {service.name} from {peer} over {len(vias)} digis dropped "
+                          f"(at most {service.max_digis})")
+            return
         with self._lock:
-            service = self._services.get(dg.service)
-            if service is None:
-                return
             cache = self._cache(peer)
             for entry in cache.values():
                 if (dg.counter, dg.tag) in entry.seen and entry.service == dg.service and entry.req_id == dg.req_id:
@@ -463,9 +496,15 @@ class PRPDatagramHub:
                     entry.seen.add((dg.counter, dg.tag))      # repeat with a new counter (C.3.1)
                     self._answer_again(port_id, own, peer, entry, dg.counter)
                     return
-        name, handler = service
+        name, handler = service.name, service.handler
         try:
-            answer = bytes(handler(peer, dg.data) or b'')
+            if service.max_digis is None:
+                answer = bytes(handler(peer, dg.data) or b'')
+            else:
+                answer = handler(peer, dg.data, {'digis': len(vias), 'port_id': port_id})
+                if answer is None:
+                    return                      # the service sends no answer (e.g. its rate limit)
+                answer = bytes(answer)
         except Exception as ex:
             log_throttled(logger, logging.WARNING, ('prp_ui_service', name),
                           f"PRP-UI: service {name} error ({type(ex).__name__}), no answer")

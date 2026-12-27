@@ -1160,7 +1160,14 @@ shows the reason (`not a valid datagram (crc)`).
     hub.register_service(service_id, name, handler)   # handler(peer_call, data) -> answer bytes (<= 200)
     hub.request(own, peer, port_id, service_id, data, on_done, vias=())   # on_done(ok, data)
 
-The handler runs in the hub thread and checks its own rights per call (for GPIO e.g. `gpio_read`/`gpio_sysop`).
+The handler runs in the hub thread and checks its own rights per call (for GPIO `gpio.read`/`gpio.set`).
+
+    hub.register_service(service_id, name, handler, max_digis=2, enabled=switch)   # PRP_GPIO.md section 2
+
+- `max_digis`: a request over more digipeaters is dropped before the tag check (no answer, no counter written).
+  Such a handler is called `handler(peer_call, data, info)` with `info = {'digis': n, 'port_id': p}`; an answer
+  of `None` sends nothing and is not cached.
+- `enabled()`: unless it gives `True` the service counts as not registered (point 4 of B.4); errors count as off.
 
 ## Appendix C: PRP over UI – objects in bursts, selective acknowledgement, passive collection (OPT 41, 42)
 

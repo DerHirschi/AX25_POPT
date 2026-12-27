@@ -411,5 +411,104 @@ class HubTest(unittest.TestCase):
         self.assertFalse(self.b.rx(0, conf))
 
 
+
+class ServiceOptionsTest(unittest.TestCase):
+    """ PRP_GPIO.md section 2: max_digis, handler(peer, data, info), None = no answer, enabled() """
+    setUp = HubTest.setUp
+    _hub, _service, _conf, _run = HubTest._hub, HubTest._service, HubTest._conf, HubTest._run
+    _request, _recorded_request, _out_of = HubTest._request, HubTest._recorded_request, HubTest._out_of
+
+    def _counters(self):
+        with open(os.path.join(self.dir, 'b.json'), 'rb') as f:
+            return f.read()
+
+    def _new_style(self, answer=b'ok', **kw):
+        got = []
+
+        def handler(peer, data, info):
+            got.append((peer, data, info))
+            return answer
+        self.b.register_service(1, 'GPIO', handler, **kw)
+        return got
+
+    def test_info_has_digis_and_port(self):
+        got = self._new_style(max_digis=2)
+        self._request()
+        self._run()
+        self.assertEqual(got, [(A, b'17=1', {'digis': 0, 'port_id': 0})])
+        self.assertEqual(self.done, [(True, b'ok')])
+
+    def test_two_digis_taken(self):
+        got = self._new_style(max_digis=2)
+        info = self._recorded_request()
+        self.b.rx(0, self._conf(A, B, info, [('MD7DIG', True), ('MD8DIG', True)]))
+        self.b.process()
+        self.assertEqual([g[2]['digis'] for g in got], [2])
+
+    def test_three_digis_dropped_before_tag_check(self):
+        got = self._new_style(max_digis=2)
+        info = self._recorded_request()
+        before = self._counters()
+        vias = [('MD7DIG', True), ('MD8DIG', True), ('MD9DIG', True)]
+        self.b.rx(0, self._conf(A, B, info, vias))
+        self.b.process()
+        self.assertEqual((got, self._out_of('b')), ([], []))
+        self.assertEqual(self._counters(), before)              # no counter written
+        self.assertFalse(self.sec.notice.called)
+        # counter-check: the same frame over 2 digis runs
+        self.b.rx(0, self._conf(A, B, info, vias[:2]))
+        self.b.process()
+        self.assertEqual(len(got), 1)
+
+    def test_forged_tag_over_three_digis_not_even_checked(self):
+        self._new_style(max_digis=2)
+        info = dgram.encode(dgram.Datagram(1, 0, 1, b'17=1', b'\0' * 6))
+        self.b.rx(0, self._conf(A, B, info, [('MD7DIG', True), ('MD8DIG', True), ('MD9DIG', True)]))
+        self.b.process()
+        self.assertFalse(self.sec.notice.called)
+
+    def test_none_answer_sends_nothing_and_is_not_cached(self):
+        got = self._new_style(answer=None, max_digis=2)
+        info = self._recorded_request()
+        self.b.rx(0, self._conf(A, B, info))
+        self.b.process()
+        self.assertEqual(self._out_of('b'), [])
+        self.assertEqual(self.b._answered.get(A, {}), {})
+        self.assertEqual(len(got), 1)
+
+    def test_old_style_handler_none_is_empty_answer(self):
+        self.b.register_service(1, 'GPIO', lambda peer, data: None)
+        self._request()
+        self._run()
+        self.assertEqual(self.done, [(True, b'')])
+
+    def test_enabled_off_is_not_registered(self):
+        on = [False]
+        got = self._new_style(max_digis=2, enabled=lambda: on[0])
+        info = self._recorded_request()
+        before = self._counters()
+        self.b.rx(0, self._conf(A, B, info))
+        self.b.process()
+        self.assertEqual((got, self._out_of('b'), self._counters()), ([], [], before))
+        on[0] = True
+        self.b.rx(0, self._conf(A, B, info))
+        self.b.process()
+        self.assertEqual(len(got), 1)
+
+    def test_enabled_error_or_not_true_is_off(self):
+        info = self._recorded_request()
+        for enabled in (mock.Mock(side_effect=OSError('cfg')), lambda: 1, lambda: 'yes'):
+            with self.subTest(enabled=enabled):
+                got = self._new_style(max_digis=2, enabled=enabled)
+                self.b.rx(0, self._conf(A, B, info))
+                self.b.process()
+                self.assertEqual(got, [])
+
+    def test_bad_max_digis(self):
+        for bad in (-1, 8):
+            with self.assertRaises(ValueError):
+                self.b.register_service(1, 'GPIO', self._service, max_digis=bad)
+
+
 if __name__ == '__main__':
     unittest.main()
