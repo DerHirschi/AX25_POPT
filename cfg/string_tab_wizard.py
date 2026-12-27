@@ -2479,3 +2479,31 @@ STR_TABLE_WIZARD.update({
         'Віддалений GPIO: GPIO {} без ліміту часу – лишається увімкненим, доки хтось не вимкне.',
         'GPIO remoto: GPIO {} conmutable sin límite de tiempo – sigue encendido hasta que alguien apague.'),
 })
+
+# R72 (LISTEN_ABGLEICH_R72 D4): receive quality not measured (de, en, nl, fr, cz, pl, pt, it, ru, ua, es)
+STR_TABLE_WIZARD.update({
+    'wz_ck_rxq_not_read': (
+        'Port {}: Dire Wolf ohne „-q d“ – die Empfangsgüte wird nicht gemessen. Sendebestätigung einschalten.',
+        'Port {}: Dire Wolf without "-q d" – receive quality is not measured. Switch TX confirmation on.',
+        'Poort {}: Dire Wolf zonder "-q d" – de ontvangstkwaliteit wordt niet gemeten. Zet zendbevestiging aan.',
+        'Port {} : Dire Wolf sans « -q d » – la qualité de réception n’est pas mesurée. Activez la confirmation TX.',
+        'Port {}: Dire Wolf bez „-q d“ – kvalita příjmu se neměří. Zapněte potvrzení vysílání.',
+        'Port {}: Dire Wolf bez „-q d” – jakość odbioru nie jest mierzona. Włącz potwierdzenie nadawania.',
+        'Porta {}: Dire Wolf sem "-q d" – a qualidade de receção não é medida. Ligue a confirmação de TX.',
+        'Porta {}: Dire Wolf senza "-q d" – la qualità di ricezione non è misurata. Attiva la conferma TX.',
+        'Порт {}: Dire Wolf без «-q d» – качество приёма не измеряется. Включите подтверждение передачи.',
+        'Порт {}: Dire Wolf без «-q d» – якість прийому не вимірюється. Увімкніть підтвердження передачі.',
+        'Puerto {}: Dire Wolf sin "-q d" – la calidad de recepción no se mide. Activa la confirmación TX.'),
+    'wz_ck_rxq_no_level': (
+        'Port {}: „-q h“ in den Zusatzargumenten von Dire Wolf unterdrückt die Pegel – die Güte bleibt leer.',
+        'Port {}: "-q h" in the extra arguments of Dire Wolf suppresses the levels – quality stays empty.',
+        'Poort {}: "-q h" in de extra argumenten van Dire Wolf onderdrukt de niveaus – kwaliteit blijft leeg.',
+        'Port {} : « -q h » dans les arguments de Dire Wolf supprime les niveaux – la qualité reste vide.',
+        'Port {}: „-q h“ v dalších argumentech Dire Wolf potlačuje úrovně – kvalita zůstane prázdná.',
+        'Port {}: „-q h” w dodatkowych argumentach Dire Wolf tłumi poziomy – jakość pozostaje pusta.',
+        'Porta {}: "-q h" nos argumentos extra do Dire Wolf suprime os níveis – a qualidade fica vazia.',
+        'Porta {}: "-q h" negli argomenti extra di Dire Wolf sopprime i livelli – la qualità resta vuota.',
+        'Порт {}: «-q h» в доп. аргументах Dire Wolf подавляет уровни – качество остаётся пустым.',
+        'Порт {}: «-q h» у дод. аргументах Dire Wolf приглушує рівні – якість лишається порожньою.',
+        'Puerto {}: "-q h" en los argumentos extra de Dire Wolf suprime los niveles – la calidad queda vacía.'),
+})

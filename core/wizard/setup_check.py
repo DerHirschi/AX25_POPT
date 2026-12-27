@@ -488,6 +488,41 @@ def _check_remote_gpio(prp_cfg, gpio_cfg, pairs=None, has_read=None, own_calls=(
     return out
 
 
+def _check_rx_quality(ports, ext_cfg) -> list:
+    """ R72 (P99 receive quality, LISTEN_ABGLEICH_R72 D4): a Dire Wolf instance that PoPT starts for a port, whose
+    command line has no '-q d': PoPT does not read it (DW_EMPFANGSGUETE 6), the column 'quality' of the MH list
+    stays empty without a word. '-q h': the level lines are suppressed, no level either. The command line is
+    built as at the start (core.ext_process.direwolf_gen.build_argv: '-q d' comes with the TX confirmation of
+    the instance or with '-d o' in its extra arguments). INFO, one finding per port; foreign instances (not in
+    ext_process) are not PoPT's to read and say nothing. """
+    if not isinstance(ext_cfg, (list, tuple)) or not isinstance(ports, Mapping):
+        return []
+    by_name = {}
+    for inst in ext_cfg:
+        if isinstance(inst, Mapping) and isinstance(inst.get('name'), str) and inst.get('name'):
+            by_name[inst['name']] = inst
+    if not by_name:
+        return []
+    from core.ext_process.direwolf_gen import build_argv      # pure: builds a list, starts nothing
+    from core.ext_process.rx_quality import quiet_args
+    out = []
+    for port_id in sorted(ports, key=str):
+        cfg = ports.get(port_id)
+        name = cfg.get('parm_ext_instance') if isinstance(cfg, Mapping) else None
+        inst = by_name.get(name) if isinstance(name, str) else None
+        if inst is None:
+            continue
+        try:
+            quiet = quiet_args(build_argv(dict(inst, exe=str(inst.get('exe') or ''), conf=str(inst.get('conf') or ''))))
+        except Exception:   # noqa: BLE001 - a broken instance is the port settings' error, not said here
+            continue
+        if not quiet['decode']:
+            out.append(Finding(LEVEL_INFO, 'wz_ck_rxq_not_read', (port_id,), FIX_SETTINGS, 'port'))
+        elif quiet['level']:
+            out.append(Finding(LEVEL_INFO, 'wz_ck_rxq_no_level', (port_id,), FIX_SETTINGS, 'port'))
+    return out
+
+
 def _is_loopback_host(host: str) -> bool:
     host = host.strip('[]').lower()
     if host == 'localhost':
@@ -512,7 +547,7 @@ def check_setup(stations: dict = None, ports: dict = None, beacons: list = None,
                 uds_partners=None, ft_cfg: dict = None, routing_on: bool = False, web_cfg: dict = None,
                 pb_out_files=None, ip_cfg: dict = None, ip_forward=None, mqtt_cfg: dict = None,
                 mqtt_paho=None, prp_cfg: dict = None, gpio_cfg: dict = None, gpio_pairs=None,
-                gpio_has_read=None) -> list:
+                gpio_has_read=None, ext_cfg=None) -> list:
     """
     stations: {call: station cfg} (POPT_CFG.get_stat_CFGs()); ports: {port_id: cfg}; beacons: beacon tasks;
     locator: own locator; beacon_switch: gui_cfg_beacon; aprs_ais / aprs_igate: APRS configs (or None);
@@ -524,7 +559,8 @@ def check_setup(stations: dict = None, ports: dict = None, beacons: list = None,
     (True / False / None = not known) - the servers on the NET/ROM IP (PRIO 105); mqtt_cfg: the MQTT config
     (or None), mqtt_paho: the paho state (mqtt_client.paho_check, None = not known) - PRIO 107; prp_cfg / gpio_cfg:
     the PRP and GPIO configs (or None), gpio_pairs: the PRP-UI key pairs [(call, call)] (prp.ui_keys) or None = not
-    known, gpio_has_read(call) -> True / False / None: the right gpio.read, None = not known - remote GPIO (PRIO 106).
+    known, gpio_has_read(call) -> True / False / None: the right gpio.read, None = not known - remote GPIO (PRIO 106);
+    ext_cfg: the 'ext_process' list (Dire Wolf instances PoPT starts, or None) - receive quality (P99).
     Returns [Finding], errors first.
     """
     stations = dict(stations or {})
@@ -581,6 +617,7 @@ def check_setup(stations: dict = None, ports: dict = None, beacons: list = None,
     out += _check_netrom_ip(ip_cfg, ip_forward)
     out += _check_mqtt(mqtt_cfg, mqtt_paho)
     out += _check_remote_gpio(prp_cfg, gpio_cfg, gpio_pairs, gpio_has_read, calls)
+    out += _check_rx_quality(ports, ext_cfg)
     order = {lvl: i for i, lvl in enumerate(LEVELS)}
     return sorted(out, key=lambda f: order.get(f.level, len(LEVELS)))
 
@@ -640,7 +677,11 @@ def check_popt_cfg(cfg=None, beacon_switch=None, uds_partners=None, gpio_pairs=N
             else None
     except Exception:       # a config object without PRP or GPIO: nothing is said about remote GPIO
         prp_cfg, gpio_cfg = None, None
+    try:
+        ext_cfg = cfg.get_ext_process_cfg()
+    except Exception:       # a config object without external programs
+        ext_cfg = None
     return check_setup(cfg.get_stat_CFGs(), cfg.get_port_CFGs(), cfg.get_Beacon_tasks(), cfg.get_guiCFG_locator(),
                        beacon_switch, aprs_ais, aprs_igate, bbs_cfg, uds_partners, ft_cfg, routing_on, web_cfg,
                        pb_out_files, ip_cfg, ip_forward, mqtt_cfg, mqtt_paho, prp_cfg, gpio_cfg, gpio_pairs,
-                       gpio_has_read)
+                       gpio_has_read, ext_cfg)
