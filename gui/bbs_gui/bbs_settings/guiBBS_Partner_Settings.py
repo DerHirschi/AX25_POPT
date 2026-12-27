@@ -421,6 +421,25 @@ class BBSPartnerSettings(SettingsTab):
         self.refresh_states()
         self._schedule_refresh()
 
+    def link_ready(self, what: str):
+        """ PRIO 98 rest (R71): the BBS link has an answer that did not exist yet (or changed) - BBSSettingsMain
+            calls this from bbs_link.on_ready in the Tk thread. Nothing of the form is replaced: a typed AXIP host
+            stays, only an empty one gets the suggestion (as on load). """
+        if what == 'pw':
+            get = getattr(self._root_win, 'get_has_bbs_pw', None)
+            if callable(get):
+                self._has_bbs_pw = get()
+            self._show_pw_state()
+        elif what == 'axip':
+            get = getattr(self._root_win, 'get_axip_lookup', None)
+            if callable(get):
+                self._axip_lookup = get() or {}
+            if self._call and not self._axip_offer:
+                self._offer_axip()
+                self._update_states()
+        elif what == 'partner':
+            self.refresh_states()
+
     def _show_state_label(self):
         st = (self._states().get(self._call) or {}).get('state', '')
         sym_key = STATE_SHOWN.get(st)

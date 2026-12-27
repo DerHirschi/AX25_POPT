@@ -109,6 +109,8 @@ class BBSSettingsMain(tk.Toplevel):
             self._tabControl.add(tab, text=port_lable_text)
 
         self._tabControl.bind('<<NotebookTabChanged>>', self._tab_changed)
+        # PRIO 98 rest (R71): the link answers without waiting; the partner tab hears when the values came
+        self._bbs_link.on_ready = self._link_ready
         ###########################################
         # error / note line (symbol + text, never colour only)
         self._msg_label = ttk.Label(main_f, justify='left', wraplength=1100)
@@ -176,6 +178,16 @@ class BBSSettingsMain(tk.Toplevel):
     def get_axip_lookup(self) -> dict:
         """ R48: user DB and MH for the AXIP suggestion of the partner tab (read only, userdb.axip / mh.axip) """
         return self._bbs_link.axip_lookup()
+
+    def _link_ready(self, what: str):
+        """ bbs_link.on_ready (Tk thread): 'pw' / 'axip' / 'partner' came or changed -> the tabs that show it """
+        for tab in self._tab_list.values():
+            ready = getattr(tab, 'link_ready', None)
+            if callable(ready):
+                try:
+                    ready(what)
+                except tk.TclError:         # a tab closing right now
+                    pass
 
     def get_bbs_link(self):
         """ BBS-116: the tabs' and dialogs' way to the BBS """
