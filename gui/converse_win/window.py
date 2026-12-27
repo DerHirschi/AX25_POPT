@@ -804,6 +804,10 @@ class ConverseWin(PoPTToplevel):
                 var.set(str(value))
                 self._rates_shown[key] = str(value)
         self._fill(self._stats.tree, model.stat_rows(data, tr))
+        if self._page == 'schema':
+            # R74 (user, 2.127.91): the plan with each refresh too, not only on a page change - opened before the
+            # converse links were up it stayed empty until the user switched tabs (set_view: nothing if unchanged)
+            self._show_schema()
         if self._result is not None:
             name, ok, text, plain = self._result
             self._result = None
