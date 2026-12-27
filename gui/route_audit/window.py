@@ -557,10 +557,11 @@ class RouteAuditWindow(PoPTToplevel):
     def _show_tiles(self):
         tiles = [pair for pairs in self._kpis.values() for pair in pairs]
         m = self.model
-        known = any(h is not None for h, _a in route_hops(self._rows))
+        counted = m is not None and m.counted_hops()        # BBS: a plain count, no 'hops unknown' tile
+        known = not counted and any(h is not None for h, _a in route_hops(self._rows))
         if m is not None and m.area != OVERVIEW and (m.has_findings() or known):
             nbr = getattr(self._tables.get(rf.NEIGHBOUR_TABLE), 'rows', None) or []
-            counts = rf.summary(nbr, hops_states(self._rows), m.hours())
+            counts = rf.summary(nbr, hops_states(self._rows, counted), m.hours())
             for key, title in LOCAL_KPIS:
                 if key != 'hops_unknown' and not m.has_findings():
                     continue
@@ -788,6 +789,7 @@ class RouteAuditWindow(PoPTToplevel):
         # rows come newest first: the Tk table gets at most ROWS_SHOWN (60 000 stations were 237 000 routes - the
         # window hung minutes inserting them); export and the hop states still see every route
         shown = list(zip(self._rows, route_hops(self._rows)))[:ROWS_SHOWN]
+        counted = self.model is not None and self.model.counted_hops()      # BBS: the plain count of boxes
         for idx, (row, (hops, assumed)) in enumerate(shown):
             quality = row[COL['quality']]
             tag = ()
@@ -798,7 +800,7 @@ class RouteAuditWindow(PoPTToplevel):
                                '–' if row[COL['connects']] is None else row[COL['connects']],
                                '–' if row[COL['ok']] is None else row[COL['ok']],
                                '–' if quality is None else f'{quality:.0f}',
-                               rf.hops_text(hops, assumed=assumed)], tag))
+                               rf.hops_text(hops, assumed=assumed, counted=counted)], tag))
         self._table.set_rows(rows)
 
     def _clear_detail(self):
@@ -818,7 +820,7 @@ class RouteAuditWindow(PoPTToplevel):
                 ttk.Label(self._chain, text=' ─ ').pack(side=tk.LEFT)
             text = s('ra_me') if hop == '*' else hop
             ttk.Label(self._chain, text=text, relief=tk.RIDGE, padding=(6, 2)).pack(side=tk.LEFT)
-        state = next((st for row, st in zip(self._rows, hops_states(self._rows))
+        state = next((st for row, st in zip(self._rows, hops_states(self._rows, self.model.counted_hops()))
                       if row[COL['id']] == self.model.route_id), '')
         if state:
             ttk.Label(self._chain, text=s(f'ra_lb_hops_{state}'), anchor=tk.W).pack(side=tk.LEFT, padx=(12, 0))
@@ -853,7 +855,8 @@ class RouteAuditWindow(PoPTToplevel):
         elif self.model is not None and (self.model.tab != ROUTES_TAB or self.model.area == SUGGESTIONS):
             return                          # other provider tables, suggestions: no export (calls not masked)
         else:
-            data = Table('routes', export_rows(self._rows, self._calls_var.get(), s('ra_direct')))
+            data = Table('routes', export_rows(self._rows, self._calls_var.get(), s('ra_direct'),
+                                               counted=self.model is not None and self.model.counted_hops()))
             for row in data.rows:
                 row[3], row[4] = stamp(row[3]), stamp(row[4])
             name, heads = 'popt_routes.csv', EXPORT_HEADS

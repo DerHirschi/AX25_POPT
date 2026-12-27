@@ -119,6 +119,11 @@ class RouteProvider(StatProvider):
     area = 'routes'
     route_kind = ''
 
+    def describe(self) -> dict:
+        """ + 'route_kind': the window judges the hops of a kind in route_findings.COUNTED_KINDS (BBS boxes from
+            R: lines) as a plain count, not as a NET/ROM hop field (10/11 'unknown', > l3_max_lt unreachable) """
+        return dict(StatProvider.describe(self), route_kind=self.route_kind)
+
     def routes(self, start: float, end: float, filters: Optional[dict] = None) -> Optional[Table]:
         """ filters: {'port': name, 'search': text} (both optional) """
         return None

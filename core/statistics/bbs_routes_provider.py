@@ -314,7 +314,8 @@ class BbsRoutesProvider(RouteProvider):
                 continue
             hops = p['path'][:-1] if p['path'][-1] == p['dest'] else list(p['path'])
             rows.append([path_id(p['path']), p['dest'], hops, port_txt, p['seen'], p['seen'], info.get('tries'),
-                         info.get('ok'), pct(info.get('ok'), info.get('tries')), None])
+                         info.get('ok'), pct(info.get('ok'), info.get('tries')), p['hops'], False])
+            # hops: the count of the path as in the detail 'ra_d_bbs_seen' (norm_paths; user find R71: '–')
         rows.sort(key=lambda r: (-(r[4] or 0), r[1], len(r[2])))
         return rows
 

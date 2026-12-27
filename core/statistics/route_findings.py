@@ -32,6 +32,7 @@ DEAD_MIN_TRIES = 10         # failed link attempts in the range, and not one up
 FLAP_PER_HOUR = 5           # flaps within one hour (M5 level 1, sketch §8 LB1)
 HOPS_UNKNOWN = (10, 11)     # DEFAULT_LT, and DEFAULT_LT + 1 as passed on
 MAX_LT = 30                 # l3_max_lt default; netrom_l3 drops 'hop > max_lt'
+COUNTED_KINDS = ('bbs',)    # route kinds whose hops are a plain count (BBS boxes of the R: lines), no NET/ROM field
 HORIZON = 60000             # INP3 transport time 'unreachable' (10 ms units)
 
 
@@ -72,9 +73,12 @@ def neighbour_findings(row, hours: float = 1.0) -> tuple:
     return tuple(out)
 
 
-def hops_state(hops, tt=None, max_lt: int = MAX_LT, assumed: bool = False) -> str:
+def hops_state(hops, tt=None, max_lt: int = MAX_LT, assumed: bool = False, counted: bool = False) -> str:
     """ '' (a real hop count or none known), 'unknown' (10/11 as reported), 'assumed' (PoPT's own default for
-    NODES / LEARN routes) or 'unreachable' (hops > max_lt or tt >= HORIZON) """
+    NODES / LEARN routes) or 'unreachable' (hops > max_lt or tt >= HORIZON). counted: a plain count
+    (COUNTED_KINDS) - always '' """
+    if counted:
+        return ''
     if tt is not None and _num(tt) >= HORIZON:
         return 'unreachable'
     if hops is None:
@@ -89,9 +93,10 @@ def hops_state(hops, tt=None, max_lt: int = MAX_LT, assumed: bool = False) -> st
     return ''
 
 
-def hops_text(hops, tt=None, max_lt: int = MAX_LT, assumed: bool = False) -> str:
-    """ table cell: '–' not known, '10?' reported 'unknown', '(10)' assumed by PoPT, '∞' unreachable """
-    state = hops_state(hops, tt, max_lt, assumed)
+def hops_text(hops, tt=None, max_lt: int = MAX_LT, assumed: bool = False, counted: bool = False) -> str:
+    """ table cell: '–' not known, '10?' reported 'unknown', '(10)' assumed by PoPT, '∞' unreachable; counted:
+    the plain number """
+    state = hops_state(hops, tt, max_lt, assumed, counted)
     if state == 'unreachable':
         return '∞'
     if hops is None:

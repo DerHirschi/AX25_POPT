@@ -19,6 +19,7 @@ NOW = float(int(time.time()))     # the window test asks the hub for the real la
 H = 3600.0
 D = 86400.0
 OWN = 'MD0BBS'
+TEN = ['MD2BBB'] + [f'MD{n}BBX' for n in range(1, 9)] + ['MD9BBZ']     # a path of 10 boxes (R: lines)
 
 
 def source(**over):
@@ -190,7 +191,10 @@ class TestProvider(unittest.TestCase):
         self.assertEqual(row['target'], 'MD3BBC')
         self.assertEqual(row['path'], ['MD2BBB', 'MD6BBF', 'MD7BBG', 'MD8BBH', 'MD9BBI', 'MD4BBJ'])
         self.assertEqual((row['port'], row['connects'], row['ok'], row['quality']), ('1', 20, 19, 95))
-        self.assertIsNone(row['hops'])          # BBS hops are not INP3 hops (route_findings.hops_state)
+        # user find R71: the hops of the path as in the detail ('ra_d_bbs_seen', 7 boxes); a plain count - the
+        # window judges it with route_findings.COUNTED_KINDS, not as INP3 / NET/ROM hops
+        self.assertEqual((row['hops'], row['hops_assumed']), (7, False))
+        self.assertEqual(self.prov.describe()['route_kind'], 'bbs')
         self.assertEqual(len(self.prov.routes(NOW - 24 * H, NOW).rows), 2)       # the 3-day path is outside
         self.assertEqual(len(self.prov.routes(0, NOW, {'port': '0'}).rows), 1)
         self.assertEqual(len(self.prov.routes(0, NOW, {'search': 'md6'}).rows), 2)
@@ -394,6 +398,19 @@ class TestThresholds(unittest.TestCase):
         self.assertEqual({k for k in CFG_LIMITS if f'route_audit_cfg.{k}' not in paths}, set())
 
 
+class TestCountedHops(unittest.TestCase):
+    """ route_findings: a BBS count (COUNTED_KINDS) is a plain number; NET/ROM hops keep their meaning """
+    def test_plain_count_and_netrom_unchanged(self):
+        from core.statistics import route_findings as rf
+        from gui.route_audit.model import export_rows, hops_states
+        self.assertEqual([rf.hops_text(n, counted=True) for n in (2, 10, 11, 31)], ['2', '10', '11', '31'])
+        self.assertEqual([rf.hops_text(n) for n in (2, 10, 31)], ['2', '10?', '∞'])        # counter check
+        row = ['id', 'MD9BBZ', TEN[:-1], '1', NOW, NOW, 3, 3, 100, 10, False]
+        self.assertEqual(hops_states([row], counted=True), [''])
+        self.assertEqual(hops_states([row]), ['unknown'])
+        self.assertEqual(export_rows([row], True, counted=True)[0][-1], '10')
+
+
 class TestWindowTables(unittest.TestCase):
     """ the BBS area in the real route audit window: sub tabs, translated states with colour tags """
     def setUp(self):
@@ -404,7 +421,10 @@ class TestWindowTables(unittest.TestCase):
         self.root.withdraw()
         from core.statistics.hub import StatisticsHub
         self.hub = StatisticsHub(None, factories=())
-        self.hub.register(br.BbsRoutesProvider(lambda: source(), clock=time.time))
+        self.src = source()
+        if self._testMethodName == 'test_hops_column_counts_as_the_detail':
+            self.src['paths'].append({'path': TEN, 'dest': 'MD9BBZ', 'seen': NOW - 60})
+        self.hub.register(br.BbsRoutesProvider(lambda: self.src, clock=time.time))
         core = SimpleNamespace(get_statistics=lambda: self.hub)
         self.root_win = SimpleNamespace(main_win=self.root, toplevel_manager=SimpleNamespace(),
                                         get_ui_client=lambda: stats_facade(core))     # R64 S2: stats.*
@@ -443,6 +463,22 @@ class TestWindowTables(unittest.TestCase):
         self.assertEqual(values[-1], self.win._getTabStr('ra_bs_costly'))
         self.assertEqual(tuple(tree.item(first, 'tags')), ('wait',))
         self.assertEqual(self.win._tiles.tiles[('bbs_routes', 'costly')], '1')
+
+
+    def test_hops_column_counts_as_the_detail(self):
+        """ user find R71 (tab 'paths' of BBS routes: '–' in every row): the column shows the plain count of the
+            path, the same as the detail line 'path last seen (n hops, from R: lines)'; counter check: 10 boxes are
+            '10', not NET/ROM '10?', and no tile 'hops unknown' """
+        self.win._nav.selection_set('bbs_routes')
+        self.root.update()
+        self.assertTrue(self.pump(lambda: self.win._pending == 0 and len(self.win._rows) == 4))
+        self.assertTrue(self.win.model.counted_hops())
+        tree = self.win._table.tree
+        shown = sorted((tree.set(i, 'target'), tree.set(i, 'hops')) for i in tree.get_children())
+        self.assertEqual(shown, [('MD1BBA', '2'), ('MD3BBC', '3'), ('MD3BBC', '7'), ('MD9BBZ', '10')])
+        det = br.BbsRoutesProvider(lambda: self.src, clock=time.time).route_detail(br.path_id(TEN), 0, NOW + 1)
+        self.assertIn([NOW - 60, 'ra_d_bbs_seen', {'hops': 10}], det['rows'])
+        self.assertNotIn(('bbs_routes', 'lb_hops_unknown'), self.win._tiles.tiles)
 
 
 if __name__ == '__main__':
