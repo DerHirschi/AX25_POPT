@@ -46,7 +46,7 @@ def _say(page, what: str, reason: str):
     lang = POPT_CFG.get_guiCFG_language()
     logger.warning(f"Settings: {what} not opened: {reason}")
     try:
-        messagebox.showwarning(what, get_strTab('sett_open_failed', lang).format(what, reason),
+        messagebox.showwarning(what, get_strTab('cfg_open_failed', lang).format(what, reason),
                                parent=page.winfo_toplevel())
     except (tk.TclError, AttributeError):
         pass

@@ -157,7 +157,7 @@ class TestNoSilentOpeners(unittest.TestCase):
     def test_the_reason_text_in_all_languages(self):
         from fnc.str_fnc import get_strTab
         for lang in range(11):
-            text = get_strTab('sett_open_failed', lang)
+            text = get_strTab('cfg_open_failed', lang)
             self.assertEqual(text.count('{}'), 2, lang)
             self.assertIn('MD9XYZ', text.format('MD9XYZ', 'r'))
 
