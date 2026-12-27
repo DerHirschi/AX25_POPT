@@ -176,6 +176,22 @@ def gpio_pairs(main_gui, prp_cfg=None):
     return [tuple(p[:2]) for p in answer['pairs'] if isinstance(p, (list, tuple)) and len(p) >= 2]
 
 
+def gpio_has_read(main_gui):
+    """ R72 PRIO 106 rule 1: has_read(call) -> True / False / None for the remote GPIO findings - the right gpio.read
+    of a peer after the login (rights.function_right, the check of the GPIO service). None: no answer, refused or
+    an invalid call - not known, nothing said. Asked only for the peers of the key pairs, only while remote GPIO is
+    on (setup_check asks it only then). """
+    def has_read(call):
+        from gui.guiMain.ui_access import core_query
+        try:
+            answer = core_query(main_gui, 'rights.function_right', call=str(call), name='gpio_read')
+        except Exception as ex:
+            logger.debug(f'Setup center: rights.function_right: {ex!r}')
+            return None
+        return answer if isinstance(answer, bool) else None
+    return has_read
+
+
 def shell_pairs(main_gui, prp_cfg=None):
     """ R72 (PRIO 104): the shell key pairs [(call, call)] of the PRP console for its findings, only while the
     console is on; None (nothing said) when it is off, without an answer or with an unusable store (prp.shell_state) """
@@ -501,6 +517,7 @@ def open_setup_center(main_gui):
                           check=lambda: setup_check.check_popt_cfg(beacon_switch=beacon_switch(),
                                                                     uds_partners=uds_partners(main_gui),
                                                                     gpio_pairs=gpio_pairs(main_gui),
+                                                                    gpio_has_read=gpio_has_read(main_gui),
                                                                     shell_pairs=shell_pairs(main_gui)),
                           opener=lambda name: _open_assistant(main_gui, name),
                           on_close=lambda: _OPEN.pop('win', None),

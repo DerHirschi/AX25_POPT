@@ -224,5 +224,41 @@ class TestCenter(unittest.TestCase):
             self.assertIsNone(center_app.gpio_pairs(object(), ON))
 
 
+    def test_gpio_has_read(self):
+        """ #5 (LISTEN_ABGLEICH_R72): rule 1 in the center - rights.function_right(call, name='gpio_read') """
+        from gui.wizard import center_app
+        has_read = center_app.gpio_has_read(object())
+        with mock.patch('gui.guiMain.ui_access.core_query') as query:
+            query.return_value = False
+            self.assertIs(has_read('MD2OPR'), False)
+            query.assert_called_with(mock.ANY, 'rights.function_right', call='MD2OPR', name='gpio_read')
+            query.return_value = True
+            self.assertIs(has_read('MD2OPR'), True)
+            for answer in (None, 'yes', 1, {}):
+                query.return_value = answer
+                self.assertIsNone(has_read('MD2OPR'), answer)
+            query.side_effect = RuntimeError('refused')
+            self.assertIsNone(has_read('MD2OPR'))
+
+    def test_rule_1_through_the_center(self):
+        """ the center's has_read in check_setup: no peer with the right -> wz_ck_rgpio_no_right """
+        from gui.wizard import center_app
+        with mock.patch('gui.guiMain.ui_access.core_query', return_value=False):
+            out = sc.check_setup(OWN, PORTS, [], 'JO31NA', prp_cfg=ON, gpio_cfg={},
+                                 gpio_pairs=[('MD1POP', 'MD2OPR')], gpio_has_read=center_app.gpio_has_read(object()))
+        self.assertIn('wz_ck_rgpio_no_right', keys(out))
+
+    def test_query_known_to_the_core(self):
+        """ the name and arguments the center sends are those of the facade (UserDB/rights_ui_port.py) """
+        import UserDB.rights_ui_port  # noqa: F401 - registers its queries
+        from core.rights.registry import FUNCTION_RIGHTS
+        from core.ui_port.queries import QUERIES
+        if 'rights.function_right' not in QUERIES:
+            self.skipTest('rights.function_right not in this tree (DEV-Rechte b4788e7e1)')
+        q = QUERIES['rights.function_right']
+        self.assertEqual(sorted(getattr(q, 'args', {}) or {}), ['call', 'name'])
+        self.assertIn('gpio_read', FUNCTION_RIGHTS)
+
+
 if __name__ == '__main__':
     unittest.main()
