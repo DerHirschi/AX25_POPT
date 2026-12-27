@@ -473,6 +473,34 @@ class RemoteGpio:
             return P.R_HW_ERROR, level
         return P.R_DONE, level
 
+    # ------------------------------------------------------------------ other ways (PRIO 107: MQTT)
+    def way_check(self, pin: int):
+        """ for another way with its own release flag (poptGPIO.mqtt_gate): -> (pin_conf or None, [why]) with
+            the same checks as remote_set - remote_conflicts with live state, 1-Wire, taken_despite, plus
+            'no_rest' and 'busy' (not held as output). Updates the inputs first (a change ends running times) """
+        with self._lock:
+            self._current()
+            gpio_cfg = self.gpio.get_gpio_conf() or {}
+            conf = None
+            for name, entry in sorted(gpio_cfg.items()) if isinstance(gpio_cfg, Mapping) else ():
+                if str(name).startswith('pin_') and isinstance(entry, Mapping) and _bcm(entry) == int(pin):
+                    conf = entry
+                    break
+            if conf is None:
+                return None, ['not_set_up']
+            snap = self.gpio.get_snapshot() or {}
+            outputs = {int(p) for p, v in snap.items() if isinstance(v, Mapping) and v.get('dir_in') is False}
+            rules = self._cfg.get_automation_rules_cfg() or {}
+            ports = self._cfg.get_port_CFGs() or {}
+            dw = sorted(map(str, self._dw_pins() or ()))
+            return conf, self._why(int(pin), conf, gpio_cfg, rules, ports, dw, outputs, self._onewire[1])
+
+    def way_write(self, pin: int, value: int, dur_s):
+        """ switch for another way after way_check (same lock, same write_until with the emergency brake):
+            -> (result, level). TimeoutError: the hardware thread did not answer (the caller says busy) """
+        with self._lock:
+            return self._write(int(pin), int(value), dur_s)
+
     def set_pins(self, entries, call=None, way=None) -> list:
         """ [(pin, value, dur_s)] -> [(pin, result, level)] in their order. call / way: for the caller's audit """
         out = []
