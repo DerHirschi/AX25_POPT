@@ -5,8 +5,13 @@ The checks are not here: poptGPIO.mqtt_gate (DEV-Direwolf) is a thin layer on th
 (remote_conflicts with the live state, 'unknown' locked, mqtt_switch exactly True, mqtt_max_s > 0, switching via
 GpioWorker.write_until with the emergency brake in the hardware thread). Its interface:
 
-    pins(core) -> [{'pin': int, 'name': str, 'out': bool, 'switchable': bool, 'value': 0|1|None, 'why': [str]}]
+    pins(core) -> [{'pin': int, 'name': str, 'out': bool, 'switchable': bool, 'value': 0|1|None, 'on': bool|None,
+                    'why': [str]}]
     set(core, pin, on) -> (ok: bool, reason: str)      # never raises, may wait up to 2 s (read back)
+
+ON moves the pin away from its rest (start) value for at most mqtt_max_s, OFF is the rest value and ends the
+time; 'on' says whether the pin is away from rest (the switch state), 'value' is the logical level. out is True
+only with mqtt_switch; other offered pins (mqtt_read) are states only (DIREWOLF>WEB-4, 0e4da5c51).
 
 Because both may wait (the first pins() after a reinit, every set()), they never run in the MQTT network thread:
 one worker 'popt-mqtt-gpio' calls them. The network thread only reads the cached pin list and puts jobs into a
@@ -42,9 +47,11 @@ def _clean_pin(item):
         return None
     value = item.get('value')
     why = item.get('why')
+    on = item.get('on')
     return {'pin': pin, 'name': str(item.get('name') or ''), 'out': item.get('out') is True,
             'switchable': item.get('switchable') is True,
             'value': value if value in (0, 1) and not isinstance(value, bool) else None,
+            'on': on if isinstance(on, bool) else None,
             'why': [str(w) for w in why][:8] if isinstance(why, (list, tuple)) else []}
 
 

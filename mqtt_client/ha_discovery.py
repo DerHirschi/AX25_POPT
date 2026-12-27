@@ -178,7 +178,7 @@ def _gpio_in(snap) -> list:
 def _gpio_out(snap) -> list:
     """ step 5: only outputs that poptGPIO.mqtt_gate shows as switchable (mqtt_switch, mqtt_max_s, no conflict) """
     return [Entity('gpio_out', 'pin{}'.format(p['pin']), 'switch', _gpio_name(p),
-                   None if p.get('value') is None else _on(p['value']),
+                   None if p.get('on') is None else _on(p['on']),          # away from rest (DIREWOLF>WEB-4)
                    command_sub='cmd/gpio_out/{}'.format(p['pin']), keep_state=True, icon='mdi:electric-switch')
             for p in snap.get('gpio') or []
             if isinstance(p, dict) and p.get('out') and p.get('switchable') is True]

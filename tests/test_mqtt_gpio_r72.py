@@ -29,12 +29,14 @@ class StandInGate:
     """ poptGPIO.mqtt_gate as DEV-Direwolf will build it: the checks happen here (in the real one: remote_gpio) """
     def __init__(self):
         self.pins_list = [
-            {'pin': 17, 'name': 'Fan', 'out': True, 'switchable': True, 'value': 0, 'why': []},
-            {'pin': 18, 'name': 'PCM clock', 'out': True, 'switchable': False, 'value': 0, 'why': ['alt']},
-            {'pin': 22, 'name': 'Relay 192.0.2.8', 'out': True, 'switchable': False, 'value': None,
+            {'pin': 17, 'name': 'Fan', 'out': True, 'switchable': True, 'value': 0, 'on': False, 'why': []},
+            {'pin': 18, 'name': 'PCM clock', 'out': True, 'switchable': False, 'value': 0, 'on': False,
+             'why': ['alt']},
+            {'pin': 22, 'name': 'Relay 192.0.2.8', 'out': True, 'switchable': False, 'value': None, 'on': None,
              'why': ['unknown']},
-            {'pin': 23, 'name': 'Heater', 'out': True, 'switchable': True, 'value': 1, 'why': []},
-            {'pin': 4, 'name': 'Door', 'out': False, 'switchable': False, 'value': 1, 'why': []},
+            {'pin': 23, 'name': 'Heater', 'out': True, 'switchable': True, 'value': 0, 'on': True,
+             'why': []},                                           # rest value 1 (active low): level 0 is 'on'
+            {'pin': 4, 'name': 'Door', 'out': False, 'switchable': False, 'value': 1, 'on': None, 'why': []},
         ]
         self.answers = {17: (True, 'ok'), 23: (False, 'conflict')}
         self.calls = []
@@ -53,6 +55,7 @@ class StandInGate:
         if ok:
             for item in self.pins_list:
                 if item['pin'] == pin:
+                    item['on'] = bool(on)
                     item['value'] = 1 if on else 0
         return ok, reason
 
@@ -72,7 +75,9 @@ class TestBridge(Fresh):
         pins = {p['pin']: p for p in b.snapshot()}
         self.assertEqual(sorted(pins), [4, 5, 17, 18, 22, 23])
         self.assertEqual(pins[17]['name'], 'Fan')                # the first entry of a pin counts
-        self.assertEqual((pins[5]['out'], pins[5]['switchable'], pins[5]['value']), (False, False, None))
+        self.assertEqual((pins[5]['out'], pins[5]['switchable'], pins[5]['value'], pins[5]['on']),
+                         (False, False, None, None))
+        self.assertEqual((pins[23]['value'], pins[23]['on']), (0, True))
         b.run_once()
         self.assertEqual(gate.pins_calls, 1)                     # cached until REFRESH_S
 
@@ -265,6 +270,7 @@ class TestDiscovery(unittest.TestCase):
         self.assertEqual((fan['command_topic'], fan['state_topic'], fan['name']),
                          (PREFIX + '/cmd/gpio_out/17', PREFIX + '/gpio_out/pin17', 'Fan'))
         st = H.states(snap(StandInGate()), cfg())
+        # the switch state is 'on' (away from rest), not the level: Heater has level 0 and is ON (DIREWOLF>WEB-4)
         self.assertEqual((st['gpio_out/pin17'], st['gpio_out/pin23'], st['gpio_in/pin4']), ('OFF', 'ON', 'ON'))
         self.assertTrue(H.at_once('gpio_out/pin17') and H.at_once('gpio_in/pin4'))
 

@@ -120,7 +120,8 @@ The checks are not in the MQTT client: `poptGPIO/mqtt_gate.py` (DEV-Direwolf) is
 with the same rules. Interface:
 
 ```
-pins(core) -> [{"pin": int, "name": str, "out": bool, "switchable": bool, "value": 0|1|None, "why": [str]}]
+pins(core) -> [{"pin": int, "name": str, "out": bool, "switchable": bool, "value": 0|1|None, "on": bool|None,
+                "why": [str]}]
 set(core, pin, on) -> (ok, reason)    # never raises; may wait up to 2 s
 reason: ok, not_allowed, not_set_up, unknown, alt, conflict, no_worker, busy (no answer in 2 s), hw_error, bad_value
 ```
@@ -128,15 +129,18 @@ reason: ok, not_allowed, not_set_up, unknown, alt, conflict, no_worker, busy (no
 - Keys per pin in `gpio_cfg` (DEV-Direwolf, `mqtt_pin_cfg`, fail closed): `mqtt_read` (the pin is offered at all;
   off by default, so nothing is offered from the factory), `mqtt_switch` (only together with `mqtt_read`),
   `mqtt_max_s` (required, 1–65535), `mqtt_name` (printable, at most 8 bytes). `pins()` lists only pins with
-  `mqtt_read` exactly true, sorted; `value` is logical (polarity applied); ON is logical 1, OFF logical 0.
+  `mqtt_read` exactly true, sorted; `out` is true only with `mqtt_switch` exactly true, the other offered pins are
+  states only (`gpio_in`). `value` is the logical level (polarity applied); `on` says whether the pin is away from
+  its rest (start) value. ON moves the pin away from rest for at most `mqtt_max_s`; OFF is the rest value and
+  ends the time.
 - Switchable only with the pin's `mqtt_switch` exactly true and `mqtt_max_s` > 0, an output with a start value,
   and no conflict from the remote GPIO check (never BCM 0/1, never live ALT, `unknown` if the state cannot be
   read, never 1-Wire, DCD, Dire Wolf or automation pins). Switched via the GPIO worker with the time limit
   `mqtt_max_s`; after it the pin goes back to its start value. A command to the start value ends the time; a
   reinit or a change of the collision inputs puts the pin back to its start value. `mqtt_switch` can be switched
-  on only at the PoPT computer. Required of the gate (SECURITY>WEB-63, open in DEV-Direwolf's branch): `OFF` to an
-  output that is not switchable (any more) is written only while a time started over MQTT runs for that pin
-  (then like the end of the time), else refused.
+  on only at the PoPT computer. `OFF` to an output that is not switchable (any more) is written only while a time
+  started over MQTT runs for that very pin (then the rest value), else `not_allowed` without writing
+  (SECURITY>WEB-63, DEV-Direwolf 0e4da5c51).
 - Discovery: `gpio_in` as `binary_sensor` for every input of the list; `gpio_out` as `switch` (state topic and
   command topic) only for pins with `switchable` true. Name: the pin name, cleaned, else `GPIO <n>`.
 - `pins()` and `set()` run only in the worker thread `popt-mqtt-gpio`, never in the network thread: the network
@@ -146,7 +150,7 @@ reason: ok, not_allowed, not_set_up, unknown, alt, conflict, no_worker, busy (no
   output that is not switchable; `OFF` of an output goes to the gate even when it is not switchable (any more),
   the gate decides. A payload other than `ON`/`OFF` is refused (`bad_value`). `set()` checks everything again.
   Refusals before the queue get no audit line, only the security counters.
-- Audit: every attempt that reached `set()` gives `audit('mqtt', 'gpio_set', pin=<n>, value=0|1, result=<reason>)`.
+- Audit: every attempt that reached `set()` gives `audit('mqtt', 'gpio_set', pin=<n>, value=1 (ON) | 0 (OFF), result=<reason>)`.
 - Security: refusals go once a minute as `mqtt_cmd_denied` with `dropped`, `pin` and `err` (the reason), one line
   per pin and reason, at most 8 lines (the rest in the sum line); `busy` counts as flood.
 
@@ -292,8 +296,8 @@ Test interface (pure, no paho, no thread): `mqtt_client/ha_discovery.py` `config
 | alarms | binary_sensor `dx`, `conn`, `pms`, `aprs`, `sysop`, `fwd` | `ON` / `OFF` | name `Alarm <name>` |
 | alarms | sensor `notices_open` | int | `state_class measurement` |
 | notify | notify `sysop` | – (no state topic) | `command_topic <p>/cmd/notify` |
-| gpio_in | binary_sensor `pin<n>` | `ON` / `OFF`, left out if unknown | – |
-| gpio_out | switch `pin<n>` | `ON` / `OFF`, left out if unknown | `command_topic <p>/cmd/gpio_out/<n>`, `icon mdi:electric-switch` |
+| gpio_in | binary_sensor `pin<n>` (pins with `out` false) | `ON` / `OFF` of `value`, left out if unknown | – |
+| gpio_out | switch `pin<n>` (`out` and `switchable` true) | `ON` / `OFF` of `on` (away from rest), left out if unknown | `command_topic <p>/cmd/gpio_out/<n>`, `icon mdi:electric-switch` |
 
 A group is on only if `entities[group]` is exactly `true`; `notify` and `gpio_out` also need `commands` exactly
 `true`. With `discovery` off `configs()` is empty. Two sensors with the same name give one entity (the first).
