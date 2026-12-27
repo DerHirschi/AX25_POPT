@@ -580,7 +580,8 @@ class ConverseWin(PoPTToplevel):
             pair = ttk.Frame(flow.frame)
             ttk.Label(pair, text=tr(f'cw_{key}')).pack(side='left', padx=(0, 4))
             var = tk.StringVar()
-            ttk.Spinbox(pair, from_=0, to=2000, width=6, textvariable=var).pack(side='left')
+            low, high = model.RATE_RANGES[key]
+            ttk.Spinbox(pair, from_=low, to=high, width=6, textvariable=var).pack(side='left')
             self._rate_vars[key] = var
             flow.add(pair)
         flow.add(self._button(flow.frame, 'cw_apply', self._rates_apply, lock=True))

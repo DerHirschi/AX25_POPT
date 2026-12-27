@@ -8,6 +8,7 @@ import threading
 import time
 from collections import deque
 
+from cfg.converse_cfg import GUARD_RANGES
 from cfg.logger_config import logger
 from gui.settings.converse_model import state_key
 
@@ -16,6 +17,7 @@ TOPIC_SHORT = 60        # characters of a topic in the channel table (the full t
 TOPIC_MAX   = 512       # characters of a topic the window shows at all (a host may send anything)
 UPS_WARN    = 10        # reconnects in 24 h from which the link detail marks the value
 RATE_KEYS   = ('rate_host', 'rate_user', 'rate_channel', 'rate_window')
+RATE_RANGES = {k: GUARD_RANGES[k] for k in RATE_KEYS}      # the spinboxes as the core clamps (R72 gap audit)
 HISTORY_KEY = {'connecting': 'cw_ev_connecting', 'up': 'cw_ev_up', 'failed': 'cw_ev_failed',
                'down': 'cw_ev_down', 'held': 'cw_ev_held', 'released': 'cw_ev_released',
                'changed': 'cw_ev_changed'}
