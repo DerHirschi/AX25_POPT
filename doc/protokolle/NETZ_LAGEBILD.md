@@ -228,6 +228,8 @@ The button "check way (NRR)" calls the existing command `routing.trace` (role op
 - Lists, not dicts, in the big answers; call texts, not indexes (sketch, question 6). At most `RESULT_MAX_BYTES` (192 KiB): first the surroundings of the own station, then by age; `truncated` says how much is missing.
 - Arguments are checked like every query (types, ranges); an unknown layer or mode is refused (`QueryRefused`), never ignored.
 - **No waiting in the Tk thread:** `net.graph`, `net.route` and `net.nr_route` are slow queries, called over `query_async`.
+- `built`: the wall time (s, 0.1 s) the graph of the answer was built - the same for every answer from one cache
+  entry, not the time of the answer.
 - Cache: a built graph is kept `GRAPH_CACHE_S` (30 s), at most `GRAPH_CACHE_MAX` (4) argument sets, dropped on a new `net.version` and after 5 min without a query. The searches run on the kept graph.
 - Size: `net.graph` measures its wire form; above `RESULT_MAX_BYTES` less 4 KiB the limits shrink by the measured share until it fits (`truncated` counts what is left out), so a big picture never fails the job.
 - Sources in stage 1b (`core/netgraph/sources.py`, allow lists): MH `own_call`, `port_id`, `last_seen`, `route`, `path_stats`; connections `my_call_str`, `via_calls`, `to_call_str`, `port_id`, `call_unproven` (an L4 session gives no AX.25 hop); routing peers call, alias, port, up, quality, digis, internal; routes quality; nodes call and alias (never `ip`); heard NODES; NRR dest, status, hop calls, finished, rtt (never the text). The user DB is read with `add_new=False`. The routing tables are copied under `db.lock` with a 0.5 s timeout, else the NET/ROM part is left out.

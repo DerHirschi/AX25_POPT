@@ -61,6 +61,12 @@ def _version(core) -> int:
 
 def _graph(core, since_h: int, layers: tuple):
     """ (graph, own, own_set, rc) - from the cache when young and the version is the same """
+    return _graph_built(core, since_h, layers)[0]
+
+
+def _graph_built(core, since_h: int, layers: tuple):
+    """ ((graph, own, own_set, rc), built): built - the wall time the graph was built (rounded to 0.1 s), the same
+    for every answer from one cache entry (GUI-2-211 c: not the time of the answer) """
     key = (since_h, layers)
     version = _version(core)
     now = time.monotonic()
@@ -69,15 +75,16 @@ def _graph(core, since_h: int, layers: tuple):
             del _cache['graphs'][old]
         hit = _cache['graphs'].get(key)
         if hit is not None and hit[1] == version:
-            return hit[2]
+            return hit[2], hit[3]
     with _build_lock:
         built = sources.build_graph(core, since_h * 3600.0, layers)
+    wall = round(time.time(), 1)
     with _cache['lock']:
         graphs = _cache['graphs']
         if key not in graphs and len(graphs) >= GRAPH_CACHE_MAX:
             del graphs[min(graphs, key=lambda k: graphs[k][0])]
-        graphs[key] = (time.monotonic(), version, built)
-    return built
+        graphs[key] = (time.monotonic(), version, built, wall)
+    return built, wall
 
 
 def cache_clear():
@@ -107,11 +114,11 @@ def _net_graph(core, since_h, layers, port_id, call, depth, limit_nodes, limit_e
         raise ValueError('depth: 0..3')
     if not 1 <= limit_nodes <= GRAPH_NODES_MAX or not 1 <= limit_edges <= GRAPH_EDGES_MAX:
         raise ValueError(f'limit_nodes 1..{GRAPH_NODES_MAX}, limit_edges 1..{GRAPH_EDGES_MAX}')
-    graph, own, _own_set, _rc = _graph(core, since_h, layers)
+    (graph, own, _own_set, _rc), built = _graph_built(core, since_h, layers)
     if port_id >= 0 or call:
         graph = _view(graph, port_id, _call_arg(call, 'call') if call else '', depth, layers)
     ans = fit(graph, own, layers, limit_nodes, limit_edges)
-    return dict({'version': _version(core), 'built': round(time.time(), 1)}, **ans)
+    return dict({'version': _version(core), 'built': built}, **ans)
 
 
 def fit(graph, own, layers, limit_nodes, limit_edges, max_bytes: int = FIT_BYTES) -> dict:
