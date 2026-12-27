@@ -1308,7 +1308,9 @@ DOC = {
                           ('Für Nachbarn, die mit den Optionen nicht umgehen können.', 'For neighbours that cannot '
                            'handle the options.'), gui=_IP),
     'ip.servers.*.on': Doc('ip', ('Server über NET/ROM-IP', 'Server on the NET/ROM IP'), ('Der Server hört zusätzlich auf der Rechnerseite des TUN-Geräts.', 'The server also listens on the host side of the TUN device.'),
-                           ('Vorgabe aus. Nur Absender aus den erlaubten Netzen; nie lokal; kein TLS über Funk. Nicht für Fern-GUI und System-Web.', 'Default off. Only senders from the allowed nets; never local; no TLS over radio. Not for the remote GUI and the system web.'), gui=_IP),
+                           ('Vorgabe aus. Nur Absender aus den erlaubten Netzen; nie lokal; kein TLS über Funk. Nicht für Fern-GUI und System-Web.', 'Default off. Only senders from the allowed nets; never local; no TLS over radio. Not for the remote GUI and the system web.'), advice=('Passwörter gehen im Klartext über Funk, jeder kann mitlesen: ein eigenes Passwort nehmen. Servernamen: web.bbs, pop3, nntp, smtp, telnet.<Port-Nr>.',
+                                   'Passwords go over radio in plain text, readable by anyone: use a password of its own. Server names: web.bbs, pop3, nntp, smtp, telnet.<port id>.'),
+                           gui=_IP),
     'ip.servers.*.port': Doc('ip', ('Port über NET/ROM-IP', 'Port on the NET/ROM IP'), ('TCP-Port des Servers auf der Rechnerseite des TUN-Geräts.', 'TCP port of the server on the host side of the TUN device.'),
                              ('Solange ein Server an ist, ist vom Funk aus nur dieser Port des Rechners erreichbar.', 'Only this port of the host is reachable from radio while a server is on.'), gui=_IP, rng=(0, 65535)),
     'ip.allowed_nets': Doc('ip', ('Erlaubte Netze für die Server', 'Allowed nets for the servers'), ('Absender, die ein Server über NET/ROM-IP annimmt (a.b.c.d/bits).', 'Senders a server on the NET/ROM IP takes (a.b.c.d/bits).'),

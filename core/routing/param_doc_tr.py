@@ -7478,4 +7478,15 @@ TR = {
         'Порожньо = своя мережа (своя IP-адреса і біти). Loopback ніколи.',
         'Vacío = la red propia (dirección IP y bits propios). Nunca loopback.',
     ),
+    'Passwords go over radio in plain text, readable by anyone: use a password of its own. Server names: web.bbs, pop3, nntp, smtp, telnet.<port id>.': (
+        'Wachtwoorden gaan in platte tekst over de radio, iedereen kan meelezen: gebruik een eigen wachtwoord. Servernamen: web.bbs, pop3, nntp, smtp, telnet.<poortnr>.',
+        'Les mots de passe passent en clair par radio, lisibles par tous : utilisez un mot de passe dédié. Noms de serveurs : web.bbs, pop3, nntp, smtp, telnet.<n° de port>.',
+        'Hesla jdou přes rádio v otevřeném textu, kdokoli je přečte: použijte samostatné heslo. Názvy serverů: web.bbs, pop3, nntp, smtp, telnet.<č. portu>.',
+        'Hasła idą przez radio otwartym tekstem, każdy może je odczytać: użyj osobnego hasła. Nazwy serwerów: web.bbs, pop3, nntp, smtp, telnet.<nr portu>.',
+        'As senhas vão pelo rádio em texto claro, qualquer um pode ler: use uma senha própria. Nomes dos servidores: web.bbs, pop3, nntp, smtp, telnet.<n.º da porta>.',
+        'Le password passano via radio in chiaro, chiunque può leggerle: usa una password dedicata. Nomi dei server: web.bbs, pop3, nntp, smtp, telnet.<n. porta>.',
+        'Пароли идут по радио открытым текстом, их может прочитать каждый: используйте отдельный пароль. Имена серверов: web.bbs, pop3, nntp, smtp, telnet.<№ порта>.',
+        'Паролі йдуть радіо відкритим текстом, їх може прочитати будь-хто: використовуйте окремий пароль. Імена серверів: web.bbs, pop3, nntp, smtp, telnet.<№ порту>.',
+        'Las contraseñas van por radio en texto claro, cualquiera puede leerlas: usa una contraseña propia. Nombres de servidores: web.bbs, pop3, nntp, smtp, telnet.<n.º de puerto>.',
+    ),
 }
