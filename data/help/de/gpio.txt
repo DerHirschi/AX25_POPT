@@ -1,0 +1,33 @@
+# PoPT CLI-Hilfe (gpio, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt
+@short GPIO dieser Station aus der Ferne (Sysop) [<Pin>|SET|PULSE|SENS]
+@syntax GPIO
+@syntax GPIO <Pin>
+@syntax GPIO SET <Pin> 0|1 [s]
+@syntax GPIO PULSE <Pin> <ms>
+@syntax GPIO SENS
+@see SYS
+GPIO zeigt die freigegebenen Pins dieser Station: BCM-Nummer, Pin der
+Leiste, Name, Ein-/Ausgang und Pegel (? = unbekannt). GPIO <Pin> zeigt einen
+Pin mit seinen Grenzen. Nur nach SYS, und das Rufzeichen braucht das eigene
+Recht gpio_read (Schalten: zusätzlich gpio_set). Pins und Grenzen gibt der
+Sysop lokal in den GPIO-Einstellungen frei; der Befehl gibt es nur, solange
+dort GPIO aus der Ferne eingeschaltet ist. Jedes SET und PULSE steht im
+Sicherheits-Audit.
+Beispiele:
+  GPIO
+  GPIO SET 17 1 600
+@sub SET
+GPIO SET <Pin> 0|1 [s] setzt einen freigegebenen Ausgang und zeigt das
+Ergebnis und den zurückgelesenen Pegel. [s]: Sekunden, bis der Pin auf den
+Ruhewert zurückgeht; nötig, wenn der Pin eine Zeitgrenze hat. Ergebnisse:
+DONE, NOT_RELEASED, TOO_LONG, CONFLICT, HW_ERROR. BUSY: das Audit ist nicht
+bereit, nichts geschaltet.
+Nach der Zeit geht der Pin auf den Ruhewert, den Startwert des Pins: bei
+Startwert 1 geht er wieder auf 1.
+@sub PULSE
+GPIO PULSE <Pin> <ms> gibt einen Puls von <ms> Millisekunden, höchstens die
+Grenze des Pins. TOO_LONG: länger als erlaubt oder kein Puls freigegeben.
+@sub SENS
+GPIO SENS zeigt die freigegebenen Sensoren: Nummer, Quelle, Art, Pin und
+Wert in metrischen Einheiten (C, %, hPa); (old) = letztes Lesen
+fehlgeschlagen, letzter guter Wert.

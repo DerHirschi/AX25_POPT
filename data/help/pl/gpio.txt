@@ -1,0 +1,33 @@
+# Pomoc PoPT CLI (gpio, pl) - wiersze <= 79 znaków, zob. data/help/README.txt
+# AI-generated translation of en/gpio.txt (README.md, Supported languages)
+@short Zdalne GPIO tej stacji (sysop) [<pin>|SET|PULSE|SENS]
+@syntax GPIO
+@syntax GPIO <pin>
+@syntax GPIO SET <pin> 0|1 [s]
+@syntax GPIO PULSE <pin> <ms>
+@syntax GPIO SENS
+@see SYS
+GPIO pokazuje zwolnione piny tej stacji: numer BCM, pin złącza, nazwę,
+wejście/wyjście i poziom (? = nieznany). GPIO <pin> pokazuje jeden pin z
+jego limitami. Tylko po SYS, a znak wywoławczy potrzebuje własnego prawa
+gpio_read (przełączanie: także gpio_set). Sysop zwalnia piny i limity
+lokalnie w ustawieniach GPIO; polecenie istnieje tylko, gdy jest tam
+włączone zdalne GPIO. Każde SET i PULSE trafia do audytu bezpieczeństwa.
+Przykłady:
+  GPIO
+  GPIO SET 17 1 600
+@sub SET
+GPIO SET <pin> 0|1 [s] ustawia zwolnione wyjście i pokazuje wynik oraz
+odczytany poziom. [s]: sekundy do powrotu pinu do wartości spoczynkowej;
+potrzebne, gdy pin ma limit czasu. Wyniki:
+DONE, NOT_RELEASED, TOO_LONG, CONFLICT, HW_ERROR.
+BUSY: audyt nie jest gotowy, nic nie przełączono.
+Po czasie pin wraca do wartości spoczynkowej, czyli wartości startowej:
+przy wartości startowej 1 wraca do 1.
+@sub PULSE
+GPIO PULSE <pin> <ms> daje jeden impuls <ms> milisekund, najwyżej limit
+pinu. TOO_LONG: za długi lub impuls nie jest zwolniony.
+@sub SENS
+GPIO SENS pokazuje zwolnione czujniki: numer, źródło, rodzaj, pin i
+wartość w jednostkach metrycznych (C, %, hPa); (old) = ostatni odczyt
+nieudany, ostatnia dobra wartość.

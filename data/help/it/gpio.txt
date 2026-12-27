@@ -1,0 +1,33 @@
+# Aiuto CLI PoPT (gpio, it) - righe <= 79 caratteri, vedi data/help/README.txt
+# AI-generated translation of en/gpio.txt (README.md, Supported languages)
+@short GPIO di questa stazione da remoto (sysop) [<pin>|SET|PULSE|SENS]
+@syntax GPIO
+@syntax GPIO <pin>
+@syntax GPIO SET <pin> 0|1 [s]
+@syntax GPIO PULSE <pin> <ms>
+@syntax GPIO SENS
+@see SYS
+GPIO mostra i pin rilasciati di questa stazione: numero BCM, pin del
+connettore, nome, ingresso/uscita e livello (? = sconosciuto). GPIO <pin>
+mostra un pin con i suoi limiti. Solo dopo SYS, e il nominativo ha bisogno
+del proprio diritto gpio_read (commutare: anche gpio_set). Il sysop rilascia
+pin e limiti in locale nelle impostazioni GPIO; il comando esiste solo se
+lì il GPIO remoto è attivo. Ogni SET e PULSE va nell'audit di sicurezza.
+Esempi:
+  GPIO
+  GPIO SET 17 1 600
+@sub SET
+GPIO SET <pin> 0|1 [s] imposta un'uscita rilasciata e mostra il risultato
+e il livello riletto. [s]: secondi prima del ritorno al valore di riposo;
+necessario se il pin ha un limite di tempo. Risultati:
+DONE, NOT_RELEASED, TOO_LONG, CONFLICT, HW_ERROR.
+BUSY: l'audit non è pronto, nulla commutato.
+Dopo il tempo il pin torna al valore di riposo, il suo valore iniziale:
+con valore iniziale 1 torna a 1.
+@sub PULSE
+GPIO PULSE <pin> <ms> dà un impulso di <ms> millisecondi, al massimo il
+limite del pin. TOO_LONG: troppo lungo o nessun impulso rilasciato.
+@sub SENS
+GPIO SENS mostra i sensori rilasciati: numero, fonte, tipo, pin e valore
+in unità metriche (C, %, hPa); (old) = ultima lettura fallita, ultimo
+valore buono.

@@ -1,0 +1,33 @@
+# Nápověda PoPT CLI (gpio, cz) - řádky <= 79 znaků, viz data/help/README.txt
+# AI-generated translation of en/gpio.txt (README.md, Supported languages)
+@short Vzdálené GPIO této stanice (sysop) [<pin>|SET|PULSE|SENS]
+@syntax GPIO
+@syntax GPIO <pin>
+@syntax GPIO SET <pin> 0|1 [s]
+@syntax GPIO PULSE <pin> <ms>
+@syntax GPIO SENS
+@see SYS
+GPIO ukáže uvolněné piny této stanice: číslo BCM, pin konektoru, název,
+vstup/výstup a úroveň (? = neznámá). GPIO <pin> ukáže jeden pin s jeho
+limity. Jen po SYS a značka potřebuje vlastní právo gpio_read (spínání:
+také gpio_set). Piny a limity uvolňuje sysop lokálně v nastavení GPIO;
+příkaz existuje jen tehdy, je-li tam vzdálené GPIO zapnuto. Každé SET a
+PULSE jde do bezpečnostního auditu.
+Příklady:
+  GPIO
+  GPIO SET 17 1 600
+@sub SET
+GPIO SET <pin> 0|1 [s] nastaví uvolněný výstup a ukáže výsledek a zpět
+přečtenou úroveň. [s]: sekundy do návratu pinu na klidovou hodnotu; nutné,
+má-li pin časový limit. Výsledky:
+DONE, NOT_RELEASED, TOO_LONG, CONFLICT, HW_ERROR.
+BUSY: audit není připraven, nic nesepnuto.
+Po uplynutí doby jde pin na klidovou hodnotu, tj. svou počáteční hodnotu:
+při počáteční hodnotě 1 jde zpět na 1.
+@sub PULSE
+GPIO PULSE <pin> <ms> dá jeden impuls <ms> milisekund, nejvýše limit pinu.
+TOO_LONG: delší, než je dovoleno, nebo impuls není uvolněn.
+@sub SENS
+GPIO SENS ukáže uvolněná čidla: číslo, zdroj, druh, pin a hodnotu v
+metrických jednotkách (C, %, hPa); (old) = poslední čtení selhalo,
+poslední dobrá hodnota.

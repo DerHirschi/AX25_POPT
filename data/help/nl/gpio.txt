@@ -1,0 +1,33 @@
+# PoPT CLI-hulp (gpio, nl) - regels <= 79 tekens, zie data/help/README.txt
+# AI-generated translation of en/gpio.txt (README.md, Supported languages)
+@short GPIO van dit station op afstand (sysop) [<pin>|SET|PULSE|SENS]
+@syntax GPIO
+@syntax GPIO <pin>
+@syntax GPIO SET <pin> 0|1 [s]
+@syntax GPIO PULSE <pin> <ms>
+@syntax GPIO SENS
+@see SYS
+GPIO toont de vrijgegeven pinnen van dit station: BCM-nummer, pin van de
+connector, naam, in/uit en niveau (? = onbekend). GPIO <pin> toont een pin
+met zijn grenzen. Alleen na SYS, en de roepnaam heeft het eigen recht
+gpio_read nodig (schakelen: ook gpio_set). De sysop geeft pinnen en grenzen
+lokaal vrij in de GPIO-instellingen; het commando bestaat alleen als GPIO op
+afstand daar aan staat. Elke SET en PULSE gaat in de beveiligingsaudit.
+Voorbeelden:
+  GPIO
+  GPIO SET 17 1 600
+@sub SET
+GPIO SET <pin> 0|1 [s] zet een vrijgegeven uitgang en toont het resultaat
+en het teruggelezen niveau. [s]: seconden tot de pin terug naar de
+rustwaarde gaat; nodig als de pin een tijdgrens heeft. Resultaten:
+DONE, NOT_RELEASED, TOO_LONG, CONFLICT, HW_ERROR.
+BUSY: de audit is niet klaar, niets geschakeld.
+Na de tijd gaat de pin naar zijn rustwaarde, de startwaarde van de pin:
+met startwaarde 1 gaat hij terug naar 1.
+@sub PULSE
+GPIO PULSE <pin> <ms> geeft een puls van <ms> milliseconden, hoogstens de
+grens van de pin. TOO_LONG: te lang of geen puls vrijgegeven.
+@sub SENS
+GPIO SENS toont de vrijgegeven sensoren: nummer, bron, soort, pin en
+waarde in metrische eenheden (C, %, hPa); (old) = laatste lezing mislukt,
+laatste goede waarde.

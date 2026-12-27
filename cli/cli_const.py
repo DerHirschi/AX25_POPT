@@ -40,6 +40,7 @@ CLI_SYSOP_ONLY_CMDS = {
     'DXMODE':  '',                          # DX mode on/off/state (PRIO 53 X-G1, DEV-Core)
     'PIPE':    '',                          # pipe state, read only (PRIO 60 D2, DEV-Core)
     'RULE':    '',                          # fire 'cli' automation rules (B2/A19, DEV-Plan-Automation)
+    'GPIO':    '',                          # remote GPIO (PRIO 106, DEV-PRP); the handler needs gpio_read/_set too
     # R41 held mails in the BOX (DEV-BBS, RECHTE>BBS-1): HOLD OK/DEL/UNDO check release/discard in the handler
     'HOLD':    'bbs_hold_view',
     'LH':      'bbs_hold_view',

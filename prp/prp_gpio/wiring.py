@@ -3,8 +3,10 @@ PRIO 106: the GPIO service in the running PoPT - switch, rights, audit, notices 
 
     prp_cfg 'ui_gpio_enabled'   False from the factory; local only like every 'ui_*' key (SET_CONFIG of the remote
                                 admin refuses it, cfg_transfer: a file may switch it off, never on)
-    get_service(core)           one GpioService per core (the hub handler and the CLI command share it, so the
-                                rate limit and the checks are the same)
+    get_service(core)           one GpioService per core for the hub handler (its rate limit per peer)
+    switch_on()                 the switch alone; the UI service also needs UI_AVAILABLE (gpio_enabled), the
+                                CLI command GPIO only the switch (it uses no PRP-UI transport)
+    make_audit(by), notice      for the CLI command: its own GpioService with the CLI's rights, same audit
     register(hub, core)         called once when the core's hub is made (prp/prp_ui/service.py)
 
 Rights: UserDB.rights_manager.PRPRightsManager.is_cli_right(call, 'gpio_read' | 'gpio_set', True) - the valid tag
@@ -31,11 +33,16 @@ _LOCK = threading.Lock()
 
 
 def gpio_enabled() -> bool:
-    """ the switch of the PRP-UI GPIO service; unreadable = off """
+    """ the PRP-UI GPIO service counts: PRP over UI available (R43 switch) and ui_gpio_enabled on """
+    return UI_AVAILABLE is True and switch_on()
+
+
+def switch_on() -> bool:
+    """ prp_cfg ui_gpio_enabled is exactly True; unreadable = off """
     try:
         from cfg.popt_config import POPT_CFG
         cfg = POPT_CFG.prp_cfg
-        return UI_AVAILABLE and isinstance(cfg, dict) and cfg.get(CFG_KEY, False) is True
+        return isinstance(cfg, dict) and cfg.get(CFG_KEY, False) is True
     except Exception as ex:      # fail closed: the service is not there
         log_throttled(logger, logging.WARNING, ('prp_gpio_cfg', type(ex).__name__),
                       f"PRP GPIO: switch not readable ({type(ex).__name__}), off")
@@ -63,8 +70,9 @@ def _security():
 class _Audit:
     """ audit(action, call, **detail) -> True only when written; healthy() for SET/PULSE (SOLL 2) """
 
-    def __init__(self, sec_getter=_security):
+    def __init__(self, sec_getter=_security, by='prp-ui'):
         self._sec = sec_getter
+        self._by = by
 
     def healthy(self) -> bool:
         sec = self._sec()
@@ -80,9 +88,19 @@ class _Audit:
         if not isinstance(before, int):
             return False
         base = str(call or '').split('-')[0].upper()
-        sec.audit(AUDIT_SERVICE, action, call=base, by=f"prp-ui:{str(call or '').upper()}",
+        sec.audit(AUDIT_SERVICE, action, call=base, by=f"{self._by}:{str(call or '').upper()}",
                   **{k: ('' if v is None else v) for k, v in detail.items()})
         return getattr(engine, 'errors', None) == before
+
+
+def make_audit(by='cli') -> _Audit:
+    """ the audit of the GPIO switching for another way (the CLI command): by '<way>:<call>' """
+    return _Audit(by=by)
+
+
+def notice(kind, call, text):
+    """ the security notice of a missing GPIO right (warn, one key per call) """
+    _notice(kind, call, text)
 
 
 def _notice(kind, call, text):
