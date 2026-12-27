@@ -1270,7 +1270,9 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         self._port_handler.accept_new_connection
         self._port_handler.end_connection
         """
-        self._GuiTasker.add_tasker_q(self.conn_btn_update_task)
+        tasker = getattr(self, '_GuiTasker', None)
+        if tasker is not None:      # R73: an event may come before the window built its tasker
+            tasker.add_tasker_q(self.conn_btn_update_task)
 
     def conn_btn_update_task(self):
         if channel_snap(self, self.channel_index) is not None:
@@ -1358,7 +1360,9 @@ class PoPT_GUI_Main(GuiAlarmMixin):
     # =====================================
     def ch_status_update(self):
         """ Triggerd when Connection Status has changed (Conn-accept, -end, -resset)"""
-        self._GuiTasker.add_tasker_q(self.ch_status_update_task)
+        tasker = getattr(self, '_GuiTasker', None)
+        if tasker is not None:      # R73: as conn_btn_update
+            tasker.add_tasker_q(self.ch_status_update_task)
 
     def ch_status_update_task(self):
         self.chBtn_frame.ch_btn_status_update()

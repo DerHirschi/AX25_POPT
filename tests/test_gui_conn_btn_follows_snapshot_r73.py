@@ -107,5 +107,27 @@ class TestConnButtonFollowsSnapshot(unittest.TestCase):
                 self.assertTrue(callable(getattr(PoPT_GUI_Main, name, None)), name)
 
 
+
+class TestWindowNotBuilt(unittest.TestCase):
+    """ R73 full run (test_gui_core_boot): snapshot_changed('channels') reached a main window without its GUI
+    tasker yet (built after the collector, or a half window of a test): AttributeError logged by the bus. The
+    window now queues nothing then; the next event after its tasker draws it """
+    def test_no_tasker_no_error(self):
+        from log_assert import assert_no_logs
+        core = fake_core()
+        self.addCleanup(core.ui_jobs.stop)
+        win = PoPT_GUI_Main.__new__(PoPT_GUI_Main)
+        col = TkUiCollector(win, core.ui_events, name='tk')
+        self.addCleanup(col.close)
+        with assert_no_logs(self, 'PoPT', 'WARNING'):
+            col.handle('snapshot_changed', {'name': 'channels', 'version': 2})
+            col.handle('channel_changed', {'what': 'buttons'})
+            col.handle('channel_changed', {'what': 'status'})
+        queued = []
+        win._GuiTasker = SimpleNamespace(add_tasker_q=lambda fnc, *a, **k: queued.append(fnc.__name__))
+        col.handle('snapshot_changed', {'name': 'channels', 'version': 3})
+        self.assertEqual(queued, ['conn_btn_update_task', 'ch_status_update_task'])
+
+
 if __name__ == '__main__':
     unittest.main()
