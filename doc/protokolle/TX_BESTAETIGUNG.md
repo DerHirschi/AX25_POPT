@@ -205,6 +205,27 @@ fallback applies (section 5).
   `tests/test_tx_confirm_direwolf.py` (`test_text_from_the_air_is_no_log_line`, fails without `-q d`).
 - The line patterns take ASCII digits only and channels 0–99.
 
+## 5c. Channel busy from the DCD lines (P99 part B without GPIO, proposal)
+- Source: the same `DCD n = 0/1` lines that the matcher already reads (`-d o`). `TxConfirm.channel_busy(now)`
+  (DEV-Direwolf, built) gives the seconds since another station's carrier came up on the port's channel, or
+  `None`: free, tracker off, or busy longer than `MAX_HOLD_S` (120 s). A stuck DCD is not trusted.
+  Repeated `DCD n = 1` lines keep the start; `DCD n = 0`, a port restart and switching off clear it.
+- Port (DEV-TNC, to build): `port.channel_busy_s()` like `is_frame_pending()`. It is a pull from the link, stored
+  state only, no I/O. It answers `None` without a tracker, on error or when the method is missing.
+- **Rule 7 (proposal to DEV-AX25):** when T1 expires and the T1 anchor is already on the air (rule 6 does not
+  hold), the link asks `port.channel_busy_s()`. With a value ≥ `BUSY_MIN_S` (0.5 s) the channel is taken by
+  another station, so the other side cannot answer yet. T1 is then reset by a short period (about 1 s), as in
+  rule 6: no poll, no N2 count, no state change.
+  - The held time counts into the same caps as rule 6: `TX_HOLD_MAX_S` per T1 start and `parm_T1_hold_total`
+    per connection since the other station was last heard. A permanent carrier therefore ends as in rule 6.
+  - RTT samples and Karn are unchanged. A sample whose wait contained busy time is not taken (it would make the
+    estimator too slow).
+  - Without `parm_tx_confirm = 'ptt'` there are no DCD lines, and today's behaviour applies.
+- **Lines from the air:** a `DCD` text in the rest of a receive line is no line of its own (`-q d`, §5b). The
+  pattern takes the whole line. Test: `tests/test_tx_confirm_busy.py`.
+- GPIO as a source of the same answer (DCD or squelch line through an optocoupler) is the later part of P99 B.
+  It only adds a second source behind `channel_busy_s()`.
+
 ## 6. Settings
 - `parm_tx_confirm` per port: `'off'` | `'ptt'` | `'queue_calc'` (stage 2).
   - Up to R41 the factory value was `'off'`.
