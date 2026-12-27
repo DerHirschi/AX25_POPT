@@ -1,0 +1,214 @@
+"""
+Remote GUI (R71, KOORDINATION; protocol doc/protokolle/fern_gui.md, client interface GUI>WEB-11 / WEB>GUI-9): the
+Tk-free model of the connect dialog and of the connection state the main window shows.
+
+- A profile is host, port, TLS and call of one core - never the password (fern_gui 4.1: the dialog asks every time;
+  no system password store, KOORDINATION R71). Another address than this computer only with TLS (fern_gui 2).
+- The GUI keeps, per core address, the profile and the pinned SHA-256 fingerprint of the core's certificate
+  (fern_gui 11), in one file on the GUI's computer (ProfileStore). Written whole and atomically; keys that are no
+  profile field never get in (a password handed in by mistake is dropped, never written).
+- The client's answers: login errors by their class in front (error_kind), connection states (STATES) and the
+  reasons of a lost login (WHY_KEYS), all as string keys of cfg/string_tab_remote.py. Unavailable (503: listener
+  closing, remote lock, core going down) is shown without asking the password again; Refused (403, host not on
+  the list) is a set-up error (WEB>GUI-9 a).
+Python >= 3.8, standard library and cfg / gui.settings.web_model only.
+"""
+import json
+import os
+import re
+import tempfile
+
+from gui.settings.web_model import is_loopback, valid_host
+
+DEFAULT_PORT = 10083            # cfg/web_cfg: the listener 'gui'
+FIELDS = ('host', 'port', 'tls', 'call')
+FILE_NAME = 'remote_gui.json'
+
+# client states (WEB>GUI-9): connected / events_lost work; lost needs the password again; closed: logged out
+STATES = ('connecting', 'connected', 'events_lost', 'lost', 'closed')
+WORKING = ('connected', 'events_lost')
+# login errors by class (fern_gui 7 and the client's own); the order of the check does not matter
+ERROR_KINDS = {'AuthFailed': 'auth', 'ProtocolMismatch': 'proto', 'Unavailable': 'unavailable',
+               'Refused': 'refused', 'NoConnection': 'no_conn', 'CertUnknown': 'cert_unknown',
+               'CertChanged': 'cert_changed'}
+# why a login ended (client_state, state lost); anything else: the general text
+WHY_KEYS = {'connection_closed': 'rcon_why_closed', 'password_changed': 'rcon_why_password',
+            'account_changed': 'rcon_why_account', 'remote_off': 'rcon_why_remote_off', 'idle': 'rcon_why_idle',
+            'max': 'rcon_why_max'}
+_FP = re.compile(r'^[0-9a-f]{64}$')
+
+
+def key_of(host: str, port) -> str:
+    """ the core address a profile and a pin belong to: host in lower case, port; IPv6 in brackets """
+    host = str(host or '').strip().lower()
+    if ':' in host and not host.startswith('['):
+        host = f'[{host}]'
+    return f'{host}:{int(port)}'
+
+
+def check(profile) -> list:
+    """ [(field, string key)] of what keeps the profile from connecting; [] = fine """
+    errors = []
+    host = str(profile.get('host', '') or '').strip()
+    if not valid_host(host):
+        errors.append(('host', 'rcon_err_host'))
+    try:
+        port = int(profile.get('port'))
+        ok = 1 <= port <= 65535 and not isinstance(profile.get('port'), bool)
+    except (TypeError, ValueError):
+        ok = False
+    if not ok:
+        errors.append(('port', 'rcon_err_port'))
+    if not _valid_call(profile.get('call', '')):
+        errors.append(('call', 'rcon_err_call'))
+    if host and valid_host(host) and not is_loopback(host) and not profile.get('tls'):
+        errors.append(('tls', 'rcon_err_tls'))      # fern_gui 2: another address only with TLS
+    return errors
+
+
+def _valid_call(call) -> bool:
+    from cfg.notify_cfg import valid_call
+    return valid_call(str(call or '').strip())
+
+
+def clean(profile) -> dict:
+    """ the profile as stored: only FIELDS, typed; never a password """
+    return {'host': str(profile.get('host', '') or '').strip(), 'port': int(profile.get('port') or DEFAULT_PORT),
+            'tls': bool(profile.get('tls')), 'call': str(profile.get('call', '') or '').strip().upper()}
+
+
+def norm_fingerprint(text) -> str:
+    """ a SHA-256 fingerprint as 64 lower hex digits ('' if it is none): colons and blanks may be in it """
+    fp = re.sub(r'[\s:]', '', str(text or '')).lower()
+    return fp if _FP.match(fp) else ''
+
+
+def show_fingerprint(fp: str) -> str:
+    """ for the user to compare: AB:CD:... in two lines of 16 pairs """
+    fp = norm_fingerprint(fp)
+    pairs = [fp[i:i + 2].upper() for i in range(0, len(fp), 2)]
+    return '\n'.join(':'.join(pairs[i:i + 16]) for i in range(0, len(pairs), 16))
+
+
+def error_kind(error) -> str:
+    """ the kind of a login error of the client (its class in front, 'Class: text'); 'other' for the rest """
+    head = str(error or '').split(':', 1)[0].strip()
+    return ERROR_KINDS.get(head, 'other')
+
+
+def error_key(error) -> str:
+    return f'rcon_err_{error_kind(error)}'
+
+
+def why_key(why) -> str:
+    return WHY_KEYS.get(str(why or ''), 'rcon_why_other')
+
+
+def asks_password(state: str, why: str = '') -> bool:
+    """ the dialog must ask for the password again: the login is gone (fern_gui 4.2 - the token died with the
+        control connection); events_lost heals itself, closed was the user's own logout """
+    return state == 'lost'
+
+
+SHORT_MAX = 28                  # characters of the status line entry (the bar must not grow at 1280x720)
+
+
+def status_text(tr, state: str, call: str = '', role: str = '', remote_system=None, server: str = '') -> tuple:
+    """ (short, full) for the main window's status line: the short entry ('⇄ MD2ABC admin', '⚠ disconnected')
+        and the tooltip with server, role, system access and state """
+    if state not in STATES:
+        state = 'closed'
+    role_txt = tr(f'rcon_role_{role}') if role in ('admin', 'operator', 'viewer') else str(role or '-')
+    if state in WORKING:
+        short = f"⇄ {call} {role_txt}".strip() + (' ⟳' if state == 'events_lost' else '')
+    elif state == 'connecting':
+        short = f"… {tr('rcon_st_connecting')}"
+    else:
+        short = f"⚠ {tr('rcon_st_' + state)}"
+    if len(short) > SHORT_MAX:
+        short = short[:SHORT_MAX - 1].rstrip() + '…'
+    sys_txt = '-' if remote_system is None else tr('rcon_sys_on' if remote_system else 'rcon_sys_off')
+    full = tr('rcon_tip').format(call or '-', server or '-', role_txt, sys_txt, tr('rcon_st_' + state))
+    return short, full
+
+
+def read_only(state: str) -> bool:
+    """ the window shows but sends nothing: not connected (KOORDINATION R71: marked as disconnected) """
+    return state not in WORKING
+
+
+class ProfileStore:
+    """ the remote GUI's own file (fern_gui 11): {'profiles': {key: profile}, 'pins': {key: fingerprint},
+        'last': key}. load() never raises (a broken file: empty, logged by the caller); save() writes it whole """
+
+    def __init__(self, path: str = ''):
+        if not path:
+            from cfg.constant import CFG_data_path
+            path = os.path.join(CFG_data_path, FILE_NAME)
+        self.path = path
+        self.profiles, self.pins, self.last = {}, {}, ''
+
+    def load(self) -> bool:
+        try:
+            with open(self.path, encoding='utf-8') as f:
+                data = json.load(f)
+        except (OSError, ValueError):
+            return False
+        if not isinstance(data, dict):
+            return False
+        profiles = data.get('profiles') if isinstance(data.get('profiles'), dict) else {}
+        self.profiles = {}
+        for key, prof in profiles.items():
+            if isinstance(prof, dict):
+                try:
+                    self.profiles[str(key)] = clean(prof)
+                except (TypeError, ValueError):
+                    continue
+        pins = data.get('pins') if isinstance(data.get('pins'), dict) else {}
+        self.pins = {str(k): norm_fingerprint(v) for k, v in pins.items() if norm_fingerprint(v)}
+        self.last = str(data.get('last') or '') if data.get('last') in self.profiles else ''
+        return True
+
+    def put(self, profile) -> str:
+        """ the profile used last (connected): stored without password -> its key """
+        prof = clean(profile)
+        key = key_of(prof['host'], prof['port'])
+        self.profiles[key] = prof
+        self.last = key
+        return key
+
+    def last_profile(self) -> dict:
+        return dict(self.profiles.get(self.last) or {'host': '127.0.0.1', 'port': DEFAULT_PORT, 'tls': False,
+                                                     'call': ''})
+
+    def pin_of(self, key: str) -> str:
+        return self.pins.get(key, '')
+
+    def set_pin(self, key: str, fingerprint) -> bool:
+        """ after the user confirmed the fingerprint (first connect or an accepted change) """
+        fp = norm_fingerprint(fingerprint)
+        if not fp:
+            return False
+        self.pins[key] = fp
+        return True
+
+    def drop_pin(self, key: str):
+        self.pins.pop(key, None)
+
+    def save(self):
+        """ the whole file, atomically (raises OSError: the caller says it was not kept) """
+        data = {'profiles': {k: clean(p) for k, p in self.profiles.items()}, 'pins': dict(self.pins),
+                'last': self.last}
+        folder = os.path.dirname(os.path.abspath(self.path))
+        os.makedirs(folder, exist_ok=True)
+        fd, tmp = tempfile.mkstemp(prefix='.remote_gui.', dir=folder)
+        try:
+            with os.fdopen(fd, 'w', encoding='utf-8') as f:
+                json.dump(data, f, indent=1, sort_keys=True)
+            os.replace(tmp, self.path)
+        except BaseException:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass        # the temp file is gone already: nothing left to clean
+            raise
