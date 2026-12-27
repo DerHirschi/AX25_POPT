@@ -80,7 +80,7 @@ class TestStartJobs(unittest.TestCase):
     def test_counter_check_refused_or_no_call_async_goes_the_old_way(self):
         ca = CallAsync(refuse={'MD3BBS'})
         with mock.patch(UA + '.client_of', return_value=object()), mock.patch(UA + '.call_async_try', ca), \
-                mock.patch(UA + '.core_call', side_effect=[17]) as old:
+                mock.patch(UA + '.core_call_try', side_effect=[(17, '')]) as old:     # R71: with the reason
             jobs = fs.StartJobs('owner', ['MD2BBS', 'MD3BBS'], clock=Clock())
         old.assert_called_once_with('owner', 'bbs.fwd_start', call='MD3BBS')
         self.assertEqual((jobs.pending, jobs.sent), ({17: 'MD3BBS'}, {'MD2BBS'}))
@@ -90,7 +90,7 @@ class TestStartJobs(unittest.TestCase):
         self.assertTrue(jobs.done())
         self.assertEqual(jobs.results, {'MD2BBS': (True, fs.OK), 'MD3BBS': (True, fs.OK)})
         with mock.patch(UA + '.client_of', return_value=None), mock.patch(UA + '.call_async_try') as fast, \
-                mock.patch(UA + '.core_call', return_value=0):
+                mock.patch(UA + '.core_call_try', return_value=(0, 'no connection to the core')):
             jobs = fs.StartJobs('owner', ['MD2BBS'], clock=Clock())
         fast.assert_not_called()                             # no client: nothing over call_async
         self.assertEqual(jobs.results, {'MD2BBS': (False, fs.FAILED)})

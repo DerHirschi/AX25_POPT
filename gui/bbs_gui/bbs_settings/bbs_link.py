@@ -215,8 +215,9 @@ class BbsLink:
         if cmd is not None and cmd.result:
             self._call_result(name, req, **args)
             return
-        if not ui_access.core_call_then(self._owner, name, lambda ok, error: req.finish(ok, error), **args):
-            req.finish(False, NO_CORE)
+        job, why = ui_access.core_call_then_try(self._owner, name, lambda ok, error: req.finish(ok, error), **args)
+        if not job:
+            req.finish(False, why or NO_CORE)       # R71: the core's refusal, not always 'no connection' (live log)
 
     def _ask_async(self, name: str, req: Request, **args) -> bool:
         """ a short query without waiting (query_async): True if sent, req is finished by its done; False without
@@ -239,9 +240,9 @@ class BbsLink:
         if client is None or col is None or not hasattr(col, 'result_waiters') or not col.results_of(client):
             req.finish(False, NO_CORE)
             return
-        job = ui_access.core_call(self._owner, name, **args)
+        job, why = ui_access.core_call_try(self._owner, name, **args)
         if not job:
-            req.finish(False, NO_CORE)
+            req.finish(False, why or NO_CORE)
             return
         waiters = col.result_waiters
         while len(waiters) >= ui_access.JOB_WAITERS_MAX:

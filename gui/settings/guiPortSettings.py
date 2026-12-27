@@ -240,10 +240,10 @@ class PortSettingsWin(ttk.Frame):
                     return
                 # the core disconnects, closes, removes config and port file and releases the Dire Wolf of the
                 # port (U8); the tab goes once it answered
-                job = core_link.call_then(self, 'port.delete', lambda ok, error: self._port_deleted(ind, ok, error),
-                                          port_id=int(ind))
+                job, why = core_link.call_then_try(self, 'port.delete',
+                                                   lambda ok, error: self._port_deleted(ind, ok, error), port_id=int(ind))
                 if not job:
-                    logger.error(f'Port {ind}: not deleted, no connection to the core')
+                    logger.error(f'Port {ind}: not deleted: {why or core_link.NO_CORE}')
         else:
             messagebox.showinfo(get_strTab('Abgebrochen', self._lang), get_strTab('Abgebrochen_msg', self._lang), parent=self)
             #self._main_class.sysMsg_to_monitor('Hinweis: Irgendetwas ist abgebrochen !?!')

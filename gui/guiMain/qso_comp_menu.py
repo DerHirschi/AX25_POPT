@@ -9,7 +9,7 @@ access to the core. A refusal of the core comes back as a short line in the QSO 
                                        (gui/UserDB/guiUserDBsync.open_sync_window, R65); greyed out without a call
     QsoCompMenu(root_cl, tr).entries(ch_id) -> both, for guiMain_Utilities._qso_menu_entries
 """
-from gui.guiMain.ui_access import channel_snap, core_call_result, core_query_then
+from gui.guiMain.ui_access import channel_snap, core_call_result_try, core_query_then
 
 BUSY_STATES = ('ask', 'tx', 'rx')       # switching under way: no second switch
 
@@ -54,8 +54,9 @@ class QsoCompMenu:
         def done(ok, err, _res=None):
             if not ok:
                 self._notice(ch_id, self._tr('qcomp_refused').format(err or '?'))
-        if not core_call_result(self._root, 'conn.comp_set', done, ch_id=int(ch_id), on=bool(on), family=None):
-            done(False, 'no connection to the core')
+        job, why = core_call_result_try(self._root, 'conn.comp_set', done, ch_id=int(ch_id), on=bool(on), family=None)
+        if not job:
+            done(False, why or 'no connection to the core')
 
     def entries(self, ch_id) -> list:
         ch_id = int(ch_id or 0)

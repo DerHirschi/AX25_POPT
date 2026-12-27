@@ -24,7 +24,7 @@ import core.statistics.csv_export as csv_export
 import core.statistics.route_findings as rf
 from core.statistics.route_const import ROUTE_COLUMNS
 from core.statistics.types import Kpi, Table
-from gui.guiMain.ui_access import core_call_result, core_call_then
+from gui.guiMain.ui_access import core_call_result, core_call_then_try
 from gui.bbs_gui.bbs_settings.settings_draft import can_take, open_bbs_settings_draft
 from gui.gui_classes.guiCL_tooltip import CellTip, Tooltip
 from gui.guiToplevelBase import PoPTToplevel
@@ -767,8 +767,9 @@ class RouteAuditWindow(PoPTToplevel):
                 self.model.select_suggestion('')
                 self.model.suggestions_changed()
         name, args = ('routeaudit.unhide', {}) if hidden else ('routeaudit.hide', {'days': HIDE_DAYS})
-        if not core_call_then(self, name, done, id=sug.id, **args):
-            done(False, 'no connection to the core')
+        job, why = core_call_then_try(self, name, done, id=sug.id, **args)
+        if not job:
+            done(False, why or 'no connection to the core')
 
     def _nbr_tip(self, iid: str, column: str) -> str:
         try:

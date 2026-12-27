@@ -822,8 +822,10 @@ class NetromFrame(_NetFrame):
             if self._alive:
                 self.set_status(self.s('nm_nr_nrr_sent').format(dest=node) if ok
                                 else self.s('nm_refused').format(error=error or '-'))
-        if not ui_access.core_call_result(self, 'routing.trace', done, dest=node):
-            self.set_status(self.s('nm_no_core'))
+        job, why = ui_access.core_call_result_try(self, 'routing.trace', done, dest=node)
+        if not job:         # R71: a refusal of the core with its reason; no connection: as before
+            self.set_status(self.s('nm_no_core') if ui_access.no_connection(why)
+                            else self.s('nm_refused').format(error=why))
 
 
 RUN_COLOURS = ('#2e8b57', '#d4ac0d', '#c0392b')     # C2 (R71): run time < 1 h, < 6 h, above

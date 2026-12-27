@@ -7,7 +7,7 @@ add/update/... take done(res) and call it with {ok, reason, rule_id} when the co
 switch_on/update/delete send the fingerprint of the rule the list showed (expect): a rule changed meanwhile is
 refused by the core. Tk-free.
 """
-from gui.guiMain.ui_access import core_call_result, core_query
+from gui.guiMain.ui_access import core_call_result_try, core_query
 
 NO_ANSWER = {'ok': False, 'reason': 'no connection to the core', 'rule_id': ''}
 
@@ -74,8 +74,9 @@ class RemoteRules:
     def _send(self, name, done, **args):
         def answered(ok, error, result):
             done(result if ok and isinstance(result, dict) else dict(NO_ANSWER, reason=str(error or NO_ANSWER['reason'])))
-        if not core_call_result(self._owner, name, answered, **args):
-            done(dict(NO_ANSWER))
+        job, why = core_call_result_try(self._owner, name, answered, **args)
+        if not job:
+            done(dict(NO_ANSWER, reason=str(why or NO_ANSWER['reason'])))
 
     def add(self, rule, who='', done=None):
         self._send('automation.rules_add', done, rule=dict(rule))

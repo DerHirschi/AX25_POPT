@@ -35,7 +35,9 @@ def facade_calls(test, hub):
     def call_result(owner, name, done, **args):
         done(*run(name, args))
         return 1
-    for name, fnc in (('core_call_then', call_then), ('core_call_result', call_result)):
+    def call_then_try(owner, name, done, **args):       # R71: the window asks with the reason
+        return call_then(owner, name, done, **args), ''
+    for name, fnc in (('core_call_then_try', call_then_try), ('core_call_result', call_result)):
         patcher = mock.patch(f'gui.route_audit.window.{name}', fnc)
         patcher.start()
         test.addCleanup(patcher.stop)

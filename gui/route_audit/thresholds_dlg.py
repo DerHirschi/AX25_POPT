@@ -14,7 +14,7 @@ from tkinter import ttk
 from cfg.logger_config import logger
 from cfg.route_audit_cfg import CFG_KEY, DEFAULTS, LIMITS, normalize_route_audit_cfg
 from gui.guiMain.core_cfg_area import NO_CORE, AreaDialog, _alive
-from gui.guiMain.ui_access import core_call_result
+from gui.guiMain.ui_access import core_call_result_try
 
 # (group text key, [threshold keys]); text of a threshold: 'ra_th_<key>'
 COLUMNS = (
@@ -111,6 +111,8 @@ class ThresholdsDialog(AreaDialog, tk.Toplevel):
         values = {k: v for k, v in cfg.items() if k in LIMITS}
         if not self.area.ready:
             applied(False, self.area.error or NO_CORE, None)
-        elif not core_call_result(self._owner, 'routing.audit_set', applied, values=values):
-            applied(False, NO_CORE, None)
+        else:
+            job, why = core_call_result_try(self._owner, 'routing.audit_set', applied, values=values)
+            if not job:
+                applied(False, why or NO_CORE, None)
         return cfg

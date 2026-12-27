@@ -1066,10 +1066,10 @@ class StationSettingsWin(ttk.Frame):
                     self._station_deleted(tab, True, '')        # never saved: only its tab goes
                     return
                 # the core deletes config, digi and pipe entries and the user data (stat.delete, saves at once)
-                job = core_link.call_then(self, 'stat.delete', lambda ok, error: self._station_deleted(tab, ok, error),
-                                          call=call)
-                if not job:     # refused at once (from afar: a rule of the core) or no core - said like a refusal
-                    self._station_deleted(tab, False, 'refused by the core or no connection')
+                job, why = core_link.call_then_try(self, 'stat.delete',
+                                                   lambda ok, error: self._station_deleted(tab, ok, error), call=call)
+                if not job:     # refused at once (from afar: a rule of the core) or no core - its reason (R71)
+                    self._station_deleted(tab, False, why or core_link.NO_CORE)
         else:
             messagebox.showinfo(self._getTabStr('aborted'), self._getTabStr('lob3'), parent=self)
 

@@ -104,11 +104,11 @@ class StartJobs:
             if ticket > 0:
                 self.sent.add(call)
                 continue
-            job = ui_access.core_call(owner, 'bbs.fwd_start', call=call)
+            job, why = ui_access.core_call_try(owner, 'bbs.fwd_start', call=call)
             if job:
                 self.pending[job] = call
-            else:
-                self.results[call] = (False, FAILED)
+            else:               # R71: the core's refusal with its reason; no connection: as before
+                self.results[call] = (False, FAILED if ui_access.no_connection(why) else why)
 
     def _done_of(self, call):
         def done(ok, error='', _result=None):

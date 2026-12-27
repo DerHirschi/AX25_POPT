@@ -65,10 +65,10 @@ class TestStartJobs(unittest.TestCase):
         self.ids = iter(range(1, 100))
         self.sent = []
 
-        def call(owner, name, **args):
+        def call(owner, name, **args):          # R71: core_call_try, (job, why)
             self.sent.append((name, args))
-            return 0 if args.get('call') == 'MD9BBS' else next(self.ids)
-        patch = mock.patch.object(fs.ui_access, 'core_call', call)
+            return (0, 'no connection to the core') if args.get('call') == 'MD9BBS' else (next(self.ids), '')
+        patch = mock.patch.object(fs.ui_access, 'core_call_try', call)
         patch.start()
         self.addCleanup(patch.stop)
 
