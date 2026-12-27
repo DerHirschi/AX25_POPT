@@ -26,6 +26,9 @@ auf eine Station mit Schlüssel):
   „Automatisch“ (5, 15, 60 min) ist ab Werk aus und läuft nur, solange
   das Fenster offen ist. Eine Abfrage braucht bei 1200 Bd etwa 3 s, über
   2 Digis etwa 9 s.
+- Das Fenster treibt die Abfragen: Wer es schließt, beendet „Automatisch“ und
+  verwirft noch nicht gesendete Schaltwünsche. Ein laufendes Einschalten auf
+  Zeit läuft am Pi weiter.
 - Schalten nur nach Rückfrage, immer mit dem Zielwert: Ein, Aus, „Ein
   für …“ oder Puls, nur innerhalb der Grenzen des Pi.
 - Keine Antwort: Fern-GPIO am Pi aus, Schlüssel falsch oder fehlt, außer

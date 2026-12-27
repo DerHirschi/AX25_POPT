@@ -27,6 +27,9 @@ estación con clave):
   "Automático" (5, 15, 60 min) está apagado por defecto y solo funciona
   con la ventana abierta. Una consulta tarda unos 3 s a 1200 Bd, unos 9 s
   por 2 digis.
+- La ventana dirige las consultas: cerrarla detiene "Automático" y descarta las
+  conmutaciones aún no enviadas. Un encendido temporizado en curso sigue en el
+  Pi.
 - Conmutar solo tras una pregunta, siempre con el valor final: encender,
   apagar, "encender durante ..." o pulso, solo dentro de los límites del
   Pi.

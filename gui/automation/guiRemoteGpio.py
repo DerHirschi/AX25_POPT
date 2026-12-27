@@ -6,7 +6,8 @@ DEV-Plan-Wizard SKIZZE_FERN_GPIO.md, N194; spec doc/protokolle/PRP_GPIO.md secti
 Every rule and text choice is in gui/automation/remote_gpio_view.py (Tk-free, tested); this window only draws.
 The core only through the facade of prp/prp_gpio/ui_port.py (admin, local only, CORE_ONLY: a remote GUI never
 drives remote GPIO, the window then says so and sends nothing):
-    query   prp.gpio_client(peer)                   the rows of section 11, every second while a peer is open
+    query   prp.gpio_client(peer)                   the rows of section 11, every second while a peer is open;
+                                                    asked without waiting (query_async), one at a time (R72 review)
     command prp.gpio_client_send(peer, op, ...)     open / close / tick / refresh / set / pulse / interval
     query   prp.ui_keys                             the peers with a key (pairs own/peer, never a key)
     command prp.ui_key_set                          "Neue Gegenstation ...": the pair key of PRP over UI
@@ -66,6 +67,8 @@ class RemoteGpioWin(PoPTToplevel):
         self._opened = ''                           # its own call / port / path when opened
         self._open_args = None
         self._rows = None                           # the last prp.gpio_client answer (frozen Mapping)
+        self._rows_ticket = 0                       # the prp.gpio_client query on its way (0 none, -1 being sent)
+        self._rows_again = []                       # callbacks waiting for the answer after the one on its way
         self._targets = {}                          # bcm -> value sent (ON/OFF check after the answer)
         self._selected = None                       # phys of the chosen pin
         self._refresh_until = 0.0                   # "Abfragen" grey until then (monotonic)
@@ -336,10 +339,7 @@ class RemoteGpioWin(PoPTToplevel):
         self._after_id = None
         if self._peer and not self._remote:
             core_link.call(self, FACADE_SEND, peer=self._peer, op='tick')
-            self._read_rows()
-            if self._rows is not None and self._rows.get('state') == 'none' and self._open_args \
-                    and not self._open_error:
-                self._send('open', self._opened_done, **self._open_args)    # the core forgot it (restart)
+            self._read_rows(self._reopen_if_forgotten)
         self._blink = not self._blink
         self._update()
         try:
@@ -347,9 +347,38 @@ class RemoteGpioWin(PoPTToplevel):
         except tk.TclError:
             pass                        # closed meanwhile
 
-    def _read_rows(self):
-        rows = core_link.query(self, FACADE_ROWS, peer=self._peer) if self._peer and not self._remote else None
-        self._rows = rows if isinstance(rows, Mapping) else None
+    def _reopen_if_forgotten(self):
+        if self._rows is not None and self._rows.get('state') == 'none' and self._open_args \
+                and not self._open_error:
+            self._send('open', self._opened_done, **self._open_args)    # the core forgot it (restart)
+
+    def _read_rows(self, then=None):
+        """ prp.gpio_client without waiting (R72 review: a synchronous query waited for the core's round every
+        second in the Tk thread): at most one query on its way - a read asked meanwhile follows once that one
+        answered. The answer comes in a later collector round (Tk thread); then() runs after it, then the window is
+        drawn. An answer for a peer no longer open is dropped """
+        if not self._peer or self._remote:
+            self._rows = None
+            return
+        if self._rows_ticket:
+            self._rows_again.append(then)
+            return
+        peer = self._peer
+
+        def done(ok, _error='', value=None):
+            self._rows_ticket = 0
+            again, self._rows_again = self._rows_again, []
+            if self._peer == peer:          # else another peer meanwhile, or the window closed (destroy_win)
+                self._rows = value if ok and isinstance(value, Mapping) else None
+                if then is not None:
+                    then()
+                self._update()
+            if again and self._peer:
+                self._read_rows(lambda: [cb() for cb in again if cb is not None])
+        self._rows_ticket = -1
+        ticket = core_link.query_async(self, FACADE_ROWS, done, peer=peer)
+        if self._rows_ticket == -1:         # not answered yet (the usual way); 0 = not sent, the next second again
+            self._rows_ticket = int(ticket or 0)
 
     def _update(self):
         rows = self._rows
@@ -679,12 +708,14 @@ class RemoteGpioWin(PoPTToplevel):
         else:
             dropped = result.get('dropped', 0) if isinstance(result, Mapping) else 0
             self._set_status(self._getTabStr('rg_st_dropped').format(n=dropped))
-        self._read_rows()
+        self._read_rows(self._drop_targets)
+        self._update()
+
+    def _drop_targets(self):
         rows = self._rows if isinstance(self._rows, Mapping) else {}
         for pin in rows.get('pins') or ():          # a dropped pin has no target any more
             if isinstance(pin, Mapping) and not pin.get('pending') and pin.get('bcm') in self._targets:
                 del self._targets[pin.get('bcm')]
-        self._update()
 
     def confirm(self, pin, item, spec):
         """ the confirmation dialog: None = cancelled, else True or the chosen duration (minutes / seconds);

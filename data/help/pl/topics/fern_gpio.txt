@@ -27,6 +27,9 @@ stacji z kluczem):
   "Automatycznie" (5, 15, 60 min) jest domyślnie wyłączone i działa tylko
   przy otwartym oknie. Jedno odpytanie trwa przy 1200 Bd około 3 s, przez
   2 digi około 9 s.
+- Okno steruje zapytaniami: zamknięcie go kończy "Automatycznie" i odrzuca
+  jeszcze niewysłane przełączenia. Trwające włączenie na czas działa dalej na
+  Pi.
 - Przełączanie tylko po pytaniu, zawsze z wartością docelową: wł, wył,
   "wł na ..." lub impuls, tylko w limitach Pi.
 - Brak odpowiedzi: zdalne GPIO na Pi wyłączone, klucz zły lub brak, poza

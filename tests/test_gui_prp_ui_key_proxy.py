@@ -26,6 +26,12 @@ class FakeLink:
         self.waiting = []
         self.queries = 0
         self.refuse = ''
+        self.fresh_names = []
+
+    def fresh(self, win, name, **match):
+        """ R72 review: the kept prp.ui_keys (core_link.KEPT) forgotten once a change answered """
+        self.fresh_names.append(name)
+        return 1
 
     def query(self, win, name, **args):
         assert name == 'prp.ui_keys' and not args
@@ -83,7 +89,9 @@ class TestKeyProxy(unittest.TestCase):
                                                                 'secret': format_key(KEY)})])
         self.assertEqual(self.sec.key_var.get(), '')      # KANN 2: cleared when it is sent, before the answer
         self.link.pairs.append(['MD1ABC', 'MD3QQQ'])
+        self.assertEqual(self.link.fresh_names, [])
         self.link.answer(True, '', {'own': 'MD1ABC', 'peer': 'MD3QQQ'})
+        self.assertEqual(self.link.fresh_names, ['prp.ui_keys'])     # the kept pairs read anew
         self.assertEqual(self.sec.key_var.get(), '')
         self.assertIn('MD1ABC - MD3QQQ', self.sec.msg.cget('text'))
         self.assertIn(('MD1ABC', 'MD3QQQ'), self._rows())

@@ -290,9 +290,16 @@ class Facade:
     def query(self, win, name, **args):
         if name == 'prp.ui_keys':
             return freeze(plain({'usable': True, 'pairs': self.pairs, 'more': False}))
-        if name == 'prp.gpio_client':
-            return freeze(plain(up.gpio_client(self.core, args['peer'])))
+        if name == 'prp.gpio_client':       # R72 review: only over query_async (no wait in the Tk thread)
+            raise AssertionError('prp.gpio_client asked synchronously')
         return None
+
+    def query_async(self, win, name, done, **args):
+        """ answered at once here (the deferred way: test_gui_remote_gpio_async_r72) """
+        if name != 'prp.gpio_client':
+            return 0
+        done(True, '', freeze(plain(up.gpio_client(self.core, args['peer']))))
+        return 1
 
     def _send(self, args):
         full = dict(own='', port_id=-1, vias='', pin=-1, value=0, dur=0, ms=0, minutes=0)
@@ -345,6 +352,7 @@ class WindowTest(unittest.TestCase):
                    mock.patch('prp.prp_gpio.ui_port._LAYOUTS', {}),
                    mock.patch.object(up, 'CFG_data_path', self.dir),
                    mock.patch('gui.settings.core_link.query', self.f.query),
+                   mock.patch('gui.settings.core_link.query_async', self.f.query_async),
                    mock.patch('gui.settings.core_link.call_result', self.f.call_result),
                    mock.patch('gui.settings.core_link.call', self.f.call),
                    mock.patch('gui.settings.core_link.remote', lambda win: self.remote),

@@ -29,6 +29,9 @@ UserDB sur une station avec clé) :
   « Automatique » (5, 15, 60 min) est désactivé par défaut et ne tourne
   que tant que la fenêtre est ouverte. Une interrogation dure environ 3 s
   à 1200 Bd, environ 9 s via 2 digis.
+- La fenêtre pilote les requêtes : la fermer arrête « Automatique » et
+  abandonne les commutations pas encore envoyées. Une mise en marche temporisée
+  en cours continue sur le Pi.
 - Commutation seulement après une question, toujours avec la valeur
   voulue : marche, arrêt, « marche pendant ... » ou impulsion, dans les
   limites du Pi.

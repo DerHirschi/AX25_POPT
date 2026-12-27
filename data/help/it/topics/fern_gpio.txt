@@ -27,6 +27,9 @@ stazione con chiave):
   10 s, "Automatico" (5, 15, 60 min) è spento per impostazione predefinita
   e gira solo con la finestra aperta. Un'interrogazione dura circa 3 s a
   1200 Bd, circa 9 s via 2 digi.
+- La finestra guida le richieste: chiuderla ferma "Automatico" e scarta le
+  commutazioni non ancora inviate. Un'accensione a tempo in corso continua sul
+  Pi.
 - Commutare solo dopo una domanda, sempre con il valore finale: acceso,
   spento, "acceso per ..." o impulso, solo entro i limiti del Pi.
 - Nessuna risposta: GPIO remoto spento sul Pi, chiave errata o mancante,

@@ -25,6 +25,8 @@ a station with a key):
 - Opening asks nothing. "Refresh" works at most every 10 s, "Automatic"
   (5, 15, 60 min) is off by default and runs only while the window is
   open. One refresh takes about 3 s at 1200 Bd, about 9 s over 2 digis.
+- The window drives the requests: closing it ends "Automatic" and drops switch
+  requests not yet sent. A running timed switch-on goes on at the Pi.
 - Switching only after a question, always with the target value: on,
   off, "on for ..." or pulse, only inside the limits of the Pi.
 - No answer: remote GPIO off at the Pi, key wrong or missing, out of range

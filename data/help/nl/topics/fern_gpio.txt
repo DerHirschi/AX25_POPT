@@ -27,6 +27,9 @@ een station met sleutel):
   "Automatisch" (5, 15, 60 min) staat standaard uit en loopt alleen zolang
   het venster open is. Een opvraging duurt bij 1200 Bd ongeveer 3 s, via
   2 digi's ongeveer 9 s.
+- Het venster stuurt de opvragingen: wie het sluit, stopt "Automatisch" en
+  verwerpt nog niet verzonden schakelwensen. Een lopende inschakeling op tijd
+  loopt op de Pi door.
 - Schakelen alleen na een vraag, altijd met de doelwaarde: aan, uit, "aan
   voor ..." of puls, alleen binnen de grenzen van de Pi.
 - Geen antwoord: GPIO op afstand op de Pi uit, sleutel fout of ontbreekt,

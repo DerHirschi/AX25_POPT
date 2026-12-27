@@ -26,6 +26,9 @@ numa estação com chave):
   "Automático" (5, 15, 60 min) está desligado por defeito e só corre com
   a janela aberta. Uma consulta leva cerca de 3 s a 1200 Bd, cerca de 9 s
   por 2 digis.
+- A janela comanda as consultas: fechá-la termina o "Automático" e descarta
+  comutações ainda não enviadas. Uma ligação temporizada em curso continua no
+  Pi.
 - Comutar só depois de uma pergunta, sempre com o valor final: ligar,
   desligar, "ligar por ..." ou pulso, só dentro dos limites do Pi.
 - Sem resposta: GPIO remoto desligado no Pi, chave errada ou em falta,

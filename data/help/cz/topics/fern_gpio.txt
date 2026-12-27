@@ -26,6 +26,8 @@ na stanici s klíčem):
   "Automaticky" (5, 15, 60 min) je výchozí vypnuto a běží jen při
   otevřeném okně. Jeden dotaz trvá při 1200 Bd asi 3 s, přes 2 digi asi
   9 s.
+- Okno řídí dotazy: jeho zavření ukončí "Automaticky" a zahodí dosud neodeslaná
+  přepnutí. Běžící zapnutí na čas pokračuje na Pi.
 - Spínání jen po dotazu, vždy s cílovou hodnotou: zap, vyp, "zap na ..."
   nebo puls, jen v mezích Pi.
 - Žádná odpověď: vzdálené GPIO na Pi vypnuto, klíč chybný nebo chybí, mimo
