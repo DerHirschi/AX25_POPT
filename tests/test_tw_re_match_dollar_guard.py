@@ -1,7 +1,7 @@
 """
 Testwache R73 (KOORDINATION, from Security/Web): structure guard. A validation with re.match / re.search (or a
 compiled pattern's .match / .search) whose pattern ends with '$' lets a trailing '\\n' through; right is fullmatch
-or \\Z. The guard scans core/, cfg/, gui/, cli/, ax25/, prp/ with the AST; the cases known in R72 are the baseline
+or \\Z. The guard scans every .py except tests/ and tools/exe (and data/) with the AST; the cases known in R72 are the baseline
 (by file and pattern, not line), only NEW cases are red. A fixed case may leave the baseline (the stale check says
 so).
 """
@@ -10,7 +10,7 @@ import os
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DIRS = ('core', 'cfg', 'gui', 'cli', 'ax25', 'prp')
+SKIP = ('tests', os.path.join('tools', 'exe'))     # KOORDINATION: every versioned .py except tests/ and tools/exe
 
 
 def ends_dollar(s):
@@ -54,17 +54,30 @@ def scan_file(path):
 
 def scan():
     found = set()
-    for d in DIRS:
-        for dp, _dn, fns in os.walk(os.path.join(ROOT, d)):
-            for fn in fns:
-                if fn.endswith('.py'):
-                    p = os.path.join(dp, fn)
-                    for _ln, _how, pat in scan_file(p):
-                        found.add((os.path.relpath(p, ROOT).replace(os.sep, '/'), pat))
+    for dp, dn, fns in os.walk(ROOT):
+        rel = os.path.relpath(dp, ROOT)
+        dn[:] = [d for d in dn if not d.startswith('.') and d not in ('__pycache__', 'data')
+                 and os.path.normpath(os.path.join(rel, d)) not in SKIP]
+        for fn in fns:
+            if fn.endswith('.py'):
+                p = os.path.join(dp, fn)
+                for _ln, _how, pat in scan_file(p):
+                    found.add((os.path.relpath(p, ROOT).replace(os.sep, '/'), pat))
     return found
 
 
 BASELINE = frozenset({
+    ('UserDB/UserDBmain.py', '^[A-R]{2}[0-9]{2}([A-X]{2}([0-9]{2}([A-X]{2})?)?)?$'),
+    ('UserDB/rights_ui_port.py', '^[A-Z0-9-]+$'),
+    ('UserDB/sync/keys.py', '^[0-9a-f]+$'),
+    ('UserDB/sync/uds1.py', '^([a-z]{1,8})=([\\x21-\\x7e]{0,300})$'),
+    ('UserDB/sync/uds1.py', '^@(-?[0-9a-z]{1,8})([A-Z])(?:\\^([0-9]{1,2}))?(?:/([A-Z0-9]{2,6}(?:-[0-9]{1,2})?))?$'),
+    ('UserDB/sync/uds1.py', '^[A-Z0-9]{2,6}(-([0-9]|1[0-5]))?$'),
+    ('automation/rule_api.py', '^[A-Za-z][A-Za-z0-9]{0,11}$'),
+    ('automation/rules.py', '^([01]?\\d|2[0-3]):([0-5]\\d)$'),
+    ('automation/rules.py', '^[A-Za-z][A-Za-z0-9]{0,11}$'),
+    ('automation/rules.py', '^[A-Za-z][A-Za-z0-9_]{0,15}$'),
+    ('automation/rules_store.py', '^[A-Za-z0-9][A-Za-z0-9_.-]{0,31}$'),
     ('ax25/ax25_ft/share_upload.py', '^[A-Z0-9]{1,9}$'),
     ('ax25/ax25_l3/fwd_connect.py', '^[A-Z0-9#_\\-]{2,6}$'),
     ('ax25/ax25_l3/fwd_connect.py', '^[A-Z0-9]{1,6}(?:-(?:[0-9]|1[0-5]))?$'),
@@ -73,6 +86,28 @@ BASELINE = frozenset({
     ('ax25/ax25_ports/mesh/config.py', '^[A-Z0-9]{1,3}[0-9][A-Z0-9]{0,3}[A-Z](-([0-9]|1[0-5]))?$'),
     ('ax25/ax25_ports/mesh/node_store.py', '^![0-9a-fA-F]{8}$'),
     ('ax25/ax25_ports/mesh/node_store.py', '^[A-Z0-9]{1,6}(-([1-9]|1[0-5]))?$'),
+    ('ax25aprs/aprs_bln_users.py', '^[A-Z0-9]{1,6}$'),
+    ('ax25aprs/aprs_msg_route.py', '^(WIDE|TRACE|RELAY|TEMP|ECHO|GATE|HOP|RFONLY|NOGATE)\\d*(-\\d{1,2})?$'),
+    ('ax25aprs/aprs_msg_route.py', '^q[A-Z][A-Za-z]$'),
+    ('ax25aprs/aprs_msg_store.py', '\\{([A-Za-z0-9]{1,5})(?:\\}([A-Za-z0-9]{0,5}))?\\s*$'),
+    ('ax25aprs/aprs_msg_store.py', '\\{([A-Za-z0-9]{1,5}\\}[A-Za-z0-9]{0,5})\\s*$'),
+    ('ax25aprs/aprs_tracer_model.py', '^WIDE1(-\\d{1,2})?$'),
+    ('ax25aprs/aprs_tracer_model.py', '^q[A-Z][A-Za-z]$'),
+    ('bbs/bbs_console_partner.py', '^(?=.{1,253}$)[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*\\.?$'),
+    ('bbs/bbs_fwd_w0rli.py', '^S([BPT]?)\\s+(\\S.*)$'),
+    ('bbs/bbs_fwdneg.py', '^([01]\\d|2[0-3]):[0-5]\\d-([01]\\d|2[0-3]):[0-5]\\d$'),
+    ('bbs/bbs_fwdneg.py', '^[0-9a-f]{32}$'),
+    ('bbs/bbs_hold.py', '^(rule:[1-9][0-9]{0,4}|passive_pn|no_crc)$'),
+    ('bbs/bbs_mail_beacon.py', '^[A-Z0-9]{3,6}(-([0-9]|1[0-5]))?$'),
+    ('bbs/bbs_mail_footer.py', '^[0-9A-Za-z.]+$'),
+    ('bbs/bbs_mail_footer.py', '^[0-9]+(\\.[0-9]+){0,3}$'),
+    ('bbs/bbs_web_facade.py', '^(?=.*[A-Z])(?=.*[0-9])[A-Z0-9]{3,6}$'),
+    ('bbs/bbs_web_facade.py', '^[A-Z0-9]{1,8}$'),
+    ('bbs/mail_server/mail_auth.py', '^[A-Z0-9]{1,12}(-[0-9]{1,2})?$'),
+    ('bbs/mail_server/nntp_session.py', '^(\\d{1,10})(-(\\d{0,10}))?$'),
+    ('bbs/mail_server/nntp_session.py', '^(\\d{6}|\\d{8})$'),
+    ('bbs/mail_server/nntp_session.py', '^\\d{6}$'),
+    ('bbs/mail_server/pop3_session.py', '^[A-Za-z0-9-]{1,12}$'),
     ('cfg/cfg_fnc.py', '^[A-Za-z0-9][A-Za-z0-9-]*$'),
     ('cfg/cfg_transfer.py', '^([a-z][a-z0-9+.-]*://[^/?#]*)[/?#].*$'),
     ('cfg/converse_cfg.py', '^(?=.*[a-z])[a-z0-9.\\-]{4,9}$'),
@@ -100,6 +135,9 @@ BASELINE = frozenset({
     ('cli/cli_main/login_profile.py', '^[A-Za-z][A-Za-z0-9]{0,15}$'),
     ('cli/cli_main/login_pw.py', '(?:^|[\\s>])(\\d{1,3}(?:[ \\t]+\\d{1,3}){4})[ \\t]*(?:\\[\\d{10}\\])?[ \\t]*$'),
     ('cli/cli_main/login_pw.py', '\\[(\\d{10})\\][ \\t]*$'),
+    ('converse/converse_ui_port.py', '^[A-Za-z0-9]{1,6}(-[0-9]{1,2})?$'),
+    ('converse/hostcmds.py', '^[+-]?\\d+$'),
+    ('converse/hostproto.py', '^[A-Za-z0-9.\\-]+$'),
     ('core/boxmail/formats.py', '^(?:[A-Z]{1,2}\\d|\\d[A-Z])[A-Z0-9]{0,1}\\d?[A-Z]{1,4}(?:-\\d{1,2})?$'),
     ('core/boxmail/formats.py', '^(?:\\d{1,2}\\.\\d{1,2}\\.(?:\\d{2,4})?|\\d{1,2}-[A-Za-z]{3}(?:-\\d{2,4})?|\\d{2}-\\d{2}(?:-\\d{2,4})?|\\d{4}/\\d{4}|\\d{1,2}/\\d{1,2}(?:/\\d{2,4})?)$'),
     ('core/boxmail/formats.py', '^([A-Za-z0-9#._-]{0,12})@([A-Za-z0-9#._-]{1,40})$'),
@@ -142,6 +180,10 @@ BASELINE = frozenset({
     ('core/wizard/checks.py', '^[0-9.]+$'),
     ('core/wizard/checks.py', '^[A-Z0-9-]+$'),
     ('core/wizard/checks.py', '^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$'),
+    ('fnc/loc_fnc.py', '^[A-R]{2}(?:[0-9]{2}(?:[A-X]{2}(?:[0-9]{2}(?:[A-X]{2})?)?)?)?$'),
+    ('fnc/one_wire_fnc.py', '^[0-9a-fA-F]{2}-[0-9a-fA-F]{1,16}$'),
+    ('fnc/str_fnc.py', '^\\s*(?:(\\d+)\\s+days?,\\s*)?(\\d+):(\\d{1,2}):(\\d{1,2}(?:\\.\\d+)?)\\s*$'),
+    ('games/lobby.py', '^[A-Z0-9]{3,6}(-([0-9]|1[0-5]))?$'),
     ('gui/ft/ft_pacsat_view.py', '^([01]?[0-9]|2[0-3])-([01]?[0-9]|2[0-4])$'),
     ('gui/guiMain/mon_color_model.py', '^#[0-9a-fA-F]{6}$'),
     ('gui/guiMain/mon_filter_model.py', '^0x[0-9a-f]{1,2}$'),
@@ -155,7 +197,34 @@ BASELINE = frozenset({
     ('gui/settings/station_text_model.py', '^([01][0-9]|2[0-3]):[0-5][0-9]$'),
     ('gui/settings/web_model.py', '^(?=.{1,253}$)([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)(\\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$'),
     ('gui/settings/web_model.py', '^(?P<name>[^:\\s]+)(:(?P<port>\\d{1,5}))?$'),
+    ('mqtt_client/commands.py', '^[0-9]{1,2}$'),
+    ('mqtt_client/commands.py', '^[A-Za-z0-9_-]{1,32}$'),
+    ('mqtt_client/sent_store.py', '^[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+)*/(?:sensor|binary_sensor|notify|switch|text)/popt_[a-z0-9_]+/[a-z0-9_]+/config$'),
+    ('mqtt_client/service.py', '^[A-Za-z][A-Za-z0-9_]{0,15}$'),
+    ('poptGPIO/edge_service.py', '^(?:pin|gpio|bcm)?[\\s_]*(\\d{1,3})$'),
+    ('poptGPIO/edge_service.py', '^(\\S+?)[\\s:/]+(\\d{1,3})$'),
+    ('poptGPIO/pin_check.py', '^\\s*(\\d+):\\s*(\\S+).*?//\\s*(.*?)\\s*$'),
+    ('poptGPIO/pin_check.py', '^a\\d$'),
+    ('poptGPIO/pin_check.py', '^pin\\s+(\\d+)\\s+\\([^)]*\\):\\s*(.*)$'),
+    ('poptGPIO/pinctl_fnc.py', '^a\\d$'),
+    ('poptGPIO/remote_gpio.py', '^\\s*dtoverlay\\s*=\\s*w1-gpio[\\w-]*\\s*(,.*)?$'),
     ('prp/prp_ui_port_admin.py', '^[A-Za-z0-9_-]{1,32}$'),
+    ('sql_db/db_export.py', '^[0-9a-f]{64}$'),
+    ('sql_db/db_export.py', '^[A-Za-z_][A-Za-z0-9_]{0,63}$'),
+    ('sql_db/db_net_inventory.py', '^\\d{4}-\\d{2}-\\d{2}$'),
+    ('sql_db/db_peer_params.py', '^[A-Z0-9/]{1,9}(-[0-9]{1,2})?$'),
+    ('tools/exe_hiddenimports.py', '^[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*$'),
+    ('tools/station_eval.py', '^(\\d{4}-\\d\\d-\\d\\d \\d\\d:\\d\\d:\\d\\d)\\.(\\d{3}) P(\\w{1,4}) ([A-Z0-9-]{0,12})>([A-Z0-9-]{0,12}) ([A-Za-z0-9_\\-?]{1,24})((?: [A-Za-z0-9_\\-]{1,24}=\\S{1,24})*)\\s*$'),
+    ('tools/station_eval.py', '^(\\d{4}-\\d\\d-\\d\\d) (\\d\\d):\\d\\d:\\d\\d[.,]\\d{3} +(DEBUG|INFO|WARNING|ERROR|CRITICAL) +\\[[^\\]]*\\] PoPT (\\w+)(?:\\.[\\w<>]+)?:\\d+: (.*)$'),
+    ('tools/station_eval.py', '^-?\\d+(\\.\\d+)?$'),
+    ('tools/station_eval.py', '^[A-Za-z0-9_\\-]{1,24}$'),
+    ('tools/station_eval.py', '^popt\\d{6}(-\\d{4})?\\.log(\\.\\d+)?$'),
+    ('web/api_mail.py', '^[A-Za-z0-9.#@ -]*$'),
+    ('web/api_mail.py', '^[A-Za-z0-9_-]{16,64}$'),
+    ('web/api_map.py', '^[0-9]-\\d{2}\\.png$'),
+    ('web/auth.py', '^(?=.*[A-Z])(?=.*[0-9])[A-Z0-9]{3,6}$'),
+    ('web/server.py', '^[0-9]{1,9}$'),
+    ('web/static_files.py', '^[a-z0-9][a-z0-9_.-]{0,63}$'),
 })
 
 
