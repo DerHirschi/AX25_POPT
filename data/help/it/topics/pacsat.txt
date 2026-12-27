@@ -20,8 +20,18 @@ Server proprio: copiare file nella cartella di uscita (data/ft_pacsat/out/) con
 "Aggiungi file ...". Solo contenuti radioamatoriali, niente di cifrato: tutto
 va in aria in pubblico. Una porta senza velocità in baud non trasmette mai. Le
 connessioni hanno la precedenza, PoPT trasmette solo a canale libero.
-"Limiti" nella scheda: finestra di invio (es. 22-06, vuoto = sempre), percorso
-digi (al massimo due, vuoto = nessuno), tempo in aria max. (% ogni 10 minuti),
-file più grande, file in rotazione; silenzio prima di inviare, richieste
-all'ora (per porta), intervallo per file, destinazione richieste (SERVER=DEST).
-Gli altri limiti sono solo nel file di configurazione.
+"Limiti" nella scheda, tre gruppi. Server proprio: finestra di invio (es.
+22-06, vuoto = sempre, un valore non valido significa mai), percorso digi (al
+massimo due, vuoto = nessuno), tempo in aria max. (% ogni 10 minuti), file più
+grande, file in rotazione, richieste per stazione e ora (le altre sono scartate
+e segnalate al sistema di sicurezza), invia frame di directory. Richieste e
+canale: silenzio prima di inviare, richieste all'ora (per porta), intervallo
+per file, destinazione richieste (SERVER=DEST).
+Ricezione: "Solo da" e "Mai da" (nominativi dei server senza SSID, "Mai da"
+vale per primo), file più grande, tipi di file mai (numero di tipo
+nell'intestazione, di fabbrica 6 e 7 = MS-DOS .exe/.com), file alla volta,
+spazio al massimo (incompleti e completi insieme), tieni incompleti (giorni
+senza nuovo pezzo), spiega PACSAT nel monitor.
+Solo nel file di configurazione: ogni quanto il server proprio ripete
+l'intestazione e l'intervallo minimo prima che un pezzo richiesto riparta.
+Entrambi sono regolazione fine del protocollo.

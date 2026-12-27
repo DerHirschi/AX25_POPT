@@ -141,6 +141,38 @@ class ViewTest(unittest.TestCase):
             for key, _kind, _unit in view.LIMITS:
                 self.assertNotEqual(get('ft_pbl_' + key), 'ft_pbl_' + key)
 
+    def test_limits_receive(self):
+        """ R72: the receive limits, the two switches and the requests per station in the limits area """
+        from cfg.ft_cfg import getNew_ft_cfg
+        base = getNew_ft_cfg()
+        form = view.limits_form(base)
+        self.assertEqual((form['pb_rx_allow_calls'], form['pb_rx_deny_types'], form['pb_monitor'], form['pb_tx_dir']),
+                         ('', '6, 7', False, False))
+        self.assertEqual({view.limit_box(k) for k, _kind, _unit in view.LIMITS}, {0, 1, 2})
+        good = dict(form, pb_rx_allow_calls='md1abc-7, MD2XYZ md1abc', pb_rx_deny_calls='md3bad',
+                    pb_rx_deny_types='6 7; 12', pb_store_budget_mb='200', pb_part_keep_days='7',
+                    pb_rx_max_active='8', pb_rx_max_size_kb='512', pb_monitor=True, pb_tx_dir=True,
+                    pb_tx_req_per_call_h='6')
+        new, errors = view.collect_limits(good, base, get_en)
+        self.assertEqual(errors, [])
+        self.assertEqual((new['pb_rx_allow_calls'], new['pb_rx_deny_calls'], new['pb_rx_deny_types']),
+                         (['MD1ABC', 'MD2XYZ'], ['MD3BAD'], [6, 7, 12]))
+        self.assertEqual((new['pb_store_budget_mb'], new['pb_part_keep_days'], new['pb_rx_max_active'],
+                          new['pb_rx_max_size_kb'], new['pb_monitor'], new['pb_tx_dir'],
+                          new['pb_tx_req_per_call_h']), (200, 7, 8, 512, True, True, 6))
+        # every other key stays as it was
+        self.assertEqual({k: v for k, v in new.items() if k not in good}, {k: v for k, v in base.items()
+                                                                            if k not in good})
+        self.assertEqual(view.limits_form(new)['pb_rx_allow_calls'], 'MD1ABC, MD2XYZ')
+        bad = dict(good, pb_rx_allow_calls='MD1ABC, x', pb_rx_deny_types='6, 300', pb_store_budget_mb='0')
+        _new, errors = view.collect_limits(bad, base, get_en)
+        texts = dict(errors)
+        self.assertEqual(list(texts), ['pb_rx_allow_calls', 'pb_rx_deny_types', 'pb_store_budget_mb'])
+        self.assertEqual(texts['pb_rx_allow_calls'], 'Only from: not a valid call: x')
+        self.assertIn('0 to 255', texts['pb_rx_deny_types'])
+        new, errors = view.collect_limits(dict(good, pb_rx_allow_calls='', pb_rx_deny_types=''), base, get_en)
+        self.assertEqual((errors, new['pb_rx_allow_calls'], new['pb_rx_deny_types']), ([], [], []))
+
     def test_errors_and_ago(self):
         for key in view.ERROR_KEYS:
             self.assertIn('ft_pb_err_' + key[3:], STR_TABLE_FT, key)

@@ -22,16 +22,20 @@ from cfg.ft_cfg import normalize_ft_cfg
 from fnc.str_fnc import get_strTab
 
 LOG_KEY = 'ft_log'          # switch in log_cfg (DEV-Logs), shown in this tab
-# ft_cfg keys without a field (config only): compression types beyond gzip are not yet checked against WinSTOP
-# (ax25/ax25_ft/ft_compress.py); PACSAT broadcast: only the switch and its ports are in the tab (one row, RC gap
-# audit), the limits stay in the config
-CONFIG_ONLY = frozenset(('didadit_compress_types',
-                         'pb_monitor', 'pb_rx_allow_calls', 'pb_rx_deny_calls',
-                         'pb_rx_max_size_kb', 'pb_rx_deny_types', 'pb_rx_max_active', 'pb_store_budget_mb',
-                         'pb_part_keep_days',
-                         'pb_req_max_per_hour', 'pb_req_min_gap_s', 'pb_req_dest', 'pb_quiet_s',
-                         'pb_tx_max_size_kb', 'pb_tx_max_files', 'pb_tx_pfh_every', 'pb_tx_airtime_pct',
-                         'pb_tx_hole_gap_s', 'pb_tx_req_per_call_h', 'pb_tx_path', 'pb_tx_dir', 'pb_tx_hours'))
+# ft_cfg keys without a field on this page. CONFIG_ONLY: in the config file only, each with its reason:
+# - didadit_compress_types: types beyond gzip are not yet checked against WinSTOP (ax25/ax25_ft/ft_compress.py)
+# - pb_tx_pfh_every: how often the own server repeats the file header; protocol tuning, the default matches the
+#   ground programs, a wrong value only costs air time or slows late listeners
+# - pb_tx_hole_gap_s: the least gap before a requested byte goes out again; flood protection of the own server,
+#   only tests and channel experiments need another value
+CONFIG_ONLY = frozenset(('didadit_compress_types', 'pb_tx_pfh_every', 'pb_tx_hole_gap_s'))
+# PACSAT_TAB: the PACSAT limits set in the file transfer manager, tab PACSAT, area "Limits" (gui/ft/ft_pacsat_view
+# LIMITS; audit R70 M2, R72); this page keeps only the three switches with their ports (one row, RC gap audit)
+PACSAT_TAB = frozenset(('pb_tx_hours', 'pb_tx_path', 'pb_tx_airtime_pct', 'pb_tx_max_size_kb', 'pb_tx_max_files',
+                        'pb_tx_req_per_call_h', 'pb_tx_dir', 'pb_quiet_s', 'pb_req_max_per_hour', 'pb_req_min_gap_s',
+                        'pb_req_dest', 'pb_rx_allow_calls', 'pb_rx_deny_calls', 'pb_rx_max_size_kb',
+                        'pb_rx_deny_types', 'pb_rx_max_active', 'pb_store_budget_mb', 'pb_part_keep_days',
+                        'pb_monitor'))
 COMP_FAMILIES = ('sp', 'top')    # online compression of a connection (ax25/ax25_comp, doc/protokolle/comp.md)
 
 # type: bool | int | calls | path | choice | ports; extra: unit string key (int), the choices (choice) or the

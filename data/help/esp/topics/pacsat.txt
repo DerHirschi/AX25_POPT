@@ -21,9 +21,18 @@ Servidor propio: copiar archivos a la carpeta de salida (data/ft_pacsat/out/)
 con "Añadir archivo ...". Solo contenido de radioaficionado, nada cifrado: todo
 sale al aire en público. Un puerto sin velocidad en baudios nunca transmite.
 Las conexiones van primero, PoPT solo transmite con el canal libre.
-"Límites" en la pestaña: ventana de envío (p. ej. 22-06, vacío = siempre), ruta
-digi (como máximo dos, vacío = ninguna), tiempo en el aire máx. (% cada 10
-minutos), archivo más grande, archivos en rotación; silencio antes de enviar,
-solicitudes por hora (por puerto), intervalo por archivo, destino de
-solicitudes (SERVIDOR=DESTINO). Los demás límites están solo en el archivo de
-configuración.
+"Límites" en la pestaña, tres grupos. Servidor propio: ventana de envío (p. ej.
+22-06, vacío = siempre, un valor no válido significa nunca), ruta digi (como
+máximo dos, vacío = ninguna), tiempo en el aire máx. (% cada 10 minutos),
+archivo más grande, archivos en rotación, solicitudes por estación y hora (las
+demás se descartan y se notifican al sistema de seguridad), enviar tramas de
+directorio. Solicitudes y canal: silencio antes de enviar, solicitudes por hora
+(por puerto), intervalo por archivo, destino de solicitudes (SERVIDOR=DESTINO).
+Recepción: "Solo de" y "Nunca de" (indicativos de los servidores sin SSID,
+"Nunca de" vale primero), archivo más grande, tipos de archivo nunca (número de
+tipo en la cabecera, de fábrica 6 y 7 = MS-DOS .exe/.com), archivos a la vez,
+espacio como máximo (incompletos y completos juntos), guardar incompletos (días
+sin pieza nueva), explicar PACSAT en el monitor.
+Solo en el archivo de configuración: cada cuánto el servidor propio repite la
+cabecera y el intervalo mínimo antes de que una pieza pedida vuelva a salir.
+Ambos son ajuste fino del protocolo.

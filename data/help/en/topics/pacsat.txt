@@ -18,8 +18,17 @@ Own server: copy files into the out folder (data/ft_pacsat/out/) with "Add file
 ...". Amateur radio content only, nothing encrypted: everything goes on the air
 in public. A port without a baud rate never sends. Connections go first, PoPT
 sends only on a free channel.
-"Limits" in the tab: send window (e.g. 22-06, empty = always), digi path (at
-most two, empty = none), air time at most (% per 10 minutes), largest file,
-files in rotation; quiet before sending, requests per hour (per port), gap per
-file, request destination (SERVER=DEST). Further limits are in the config file
-only.
+"Limits" in the tab, three groups. Own server: send window (e.g. 22-06, empty =
+always, an invalid value means never), digi path (at most two, empty = none),
+air time at most (% per 10 minutes), largest file, files in rotation, requests
+per station and hour (more are dropped and reported to the security system),
+send directory frames. Requests and channel: quiet before sending, requests per
+hour (per port), gap per file, request destination (SERVER=DEST).
+Receive: "Only from" and "Never from" (calls of the servers without SSID,
+"Never from" comes first), largest file, file types never (type number in the
+file header, default 6 and 7 = MS-DOS .exe/.com), files at a time, storage at
+most (unfinished and finished together), keep unfinished (days without a new
+piece), explain PACSAT in the monitor.
+Only in the config file: how often the own server repeats the file header and
+the least gap before a requested piece goes out again. Both are protocol
+tuning.

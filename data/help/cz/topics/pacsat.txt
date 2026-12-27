@@ -18,8 +18,18 @@ Vlastní server: soubory zkopírovat tlačítkem "Přidat soubor ..." do výstup
 složky (data/ft_pacsat/out/). Jen radioamatérský obsah, nic šifrovaného: vše
 jde veřejně do éteru. Port bez přenosové rychlosti nikdy nevysílá. Spojení mají
 přednost, PoPT vysílá jen na volném kanálu.
-"Limity" na kartě: vysílací okno (např. 22-06, prázdné = vždy), cesta přes digi
-(nejvýš dvě, prázdné = žádná), vysílací čas nejvýš (% za 10 minut), největší
-soubor, souborů v oběhu; klid před vysíláním, žádostí za hodinu (na port),
-odstup na soubor, cíl žádostí (SERVER=CÍL). Další limity jsou jen v
-konfiguračním souboru.
+"Limity" na kartě, tři skupiny. Vlastní server: vysílací okno (např. 22-06,
+prázdné = vždy, neplatná hodnota znamená nikdy), cesta přes digi (nejvýše dvě,
+prázdné = žádná), vysílací čas nejvýše (% za 10 minut), největší soubor,
+soubory v oběhu, žádostí na stanici za hodinu (další zahodí a nahlásí
+bezpečnostnímu systému), posílat rámce adresáře. Žádosti a kanál: klid před
+vysíláním, žádostí za hodinu (na port), odstup na soubor, cíl žádostí
+(SERVER=CÍL).
+Příjem: "Jen od" a "Nikdy od" (značky serverů bez SSID, "Nikdy od" platí
+první), největší soubor, typy souborů nikdy (číslo typu v hlavičce, výchozí 6 a
+7 = MS-DOS .exe/.com), souborů najednou, úložiště nejvýše (nedokončené a hotové
+dohromady), nedokončené držet (dny bez nového kusu), vysvětlit PACSAT v
+monitoru.
+Jen v konfiguračním souboru: jak často vlastní server opakuje hlavičku a
+nejmenší odstup, než se vyžádaný kus vyšle znovu. Obojí je jemné ladění
+protokolu.

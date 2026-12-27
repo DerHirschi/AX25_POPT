@@ -22,7 +22,7 @@ import re
 import time
 
 from ax25.ax25_ft.ft_fmt import fmt_size
-from cfg.ft_cfg import PB_MAX_DEST, RANGES, dest_entries, normalize_ft_cfg, tx_path
+from cfg.ft_cfg import MAX_CALLS, PB_MAX_DEST, PB_MAX_TYPES, RANGES, base_call, dest_entries, normalize_ft_cfg, tx_path
 
 BAR_CELLS = 10
 STATE_KEYS = {'provisional': 'ft_pb_st_provisional', 'active': 'ft_pb_st_active'}
@@ -30,11 +30,32 @@ ERROR_KEYS = ('pb_not_running', 'pb_no_key', 'pb_no_file', 'pb_req_gap', 'pb_req
               'pb_req_off', 'pb_req_no_key', 'pb_req_port_off', 'pb_out_link', 'pb_out_missing', 'pb_out_data_dir',
               'pb_out_too_large', 'pb_out_not_regular', 'pb_out_name', 'pb_out_error')
 SERVER_FILES_SHOWN = 3
-# the limits area (audit R70 M2): ft_cfg key, kind ('int' with RANGES, 'hours', 'path', 'dest'), unit; label key
-# ft_pbl_<key>. The rest of the PACSAT limits stays in the config file (gui/settings/ft_model.CONFIG_ONLY)
+# the limits area (audit R70 M2, R72 receive): ft_cfg key, kind ('int' with RANGES, 'bool', 'hours', 'path',
+# 'dest', 'calls', 'types'), unit (a string key if it starts with 'ft_'); label key ft_pbl_<key>; the box is
+# LIMIT_BOX[key prefix]. Only pb_tx_pfh_every and pb_tx_hole_gap_s stay in the config file
+# (gui/settings/ft_model.CONFIG_ONLY gives the reason); ft_model.PACSAT_TAB lists these keys
 LIMITS = (('pb_tx_hours', 'hours', ''), ('pb_tx_path', 'path', ''), ('pb_tx_airtime_pct', 'int', '%'),
-          ('pb_tx_max_size_kb', 'int', 'KiB'), ('pb_tx_max_files', 'int', ''), ('pb_quiet_s', 'int', 's'),
-          ('pb_req_max_per_hour', 'int', ''), ('pb_req_min_gap_s', 'int', 's'), ('pb_req_dest', 'dest', ''))
+          ('pb_tx_max_size_kb', 'int', 'KiB'), ('pb_tx_max_files', 'int', ''),
+          ('pb_tx_req_per_call_h', 'int', ''), ('pb_tx_dir', 'bool', ''),
+          ('pb_quiet_s', 'int', 's'),
+          ('pb_req_max_per_hour', 'int', ''), ('pb_req_min_gap_s', 'int', 's'), ('pb_req_dest', 'dest', ''),
+          ('pb_rx_allow_calls', 'calls', ''), ('pb_rx_deny_calls', 'calls', ''), ('pb_rx_max_size_kb', 'int', 'KiB'),
+          ('pb_rx_deny_types', 'types', ''), ('pb_rx_max_active', 'int', ''), ('pb_store_budget_mb', 'int', 'MiB'),
+          ('pb_part_keep_days', 'int', 'ft_unit_days'), ('pb_monitor', 'bool', ''))
+LIMIT_BOXES = ('ft_pb_lim_srv', 'ft_pb_lim_req', 'ft_pb_lim_rx')
+
+
+def limit_box(key: str) -> int:
+    """ 0 own server, 1 requests and channel, 2 receive """
+    if key.startswith('pb_tx_'):
+        return 0
+    if key.startswith(('pb_req_', 'pb_quiet')):
+        return 1
+    return 2
+
+
+def _split(text: str) -> list:
+    return [part for part in re.split(r'[\s,;]+', text) if part]
 _HOURS = re.compile(r'^([01]?[0-9]|2[0-3])-([01]?[0-9]|2[0-4])$')     # as cfg/ft_cfg (normalize_ft_cfg)
 # the counters of pb_rx / pb_req / pb_tx with a short name (ft_pbc_<name>, 11 languages); another one shows its key
 COUNTERS = frozenset((
@@ -251,7 +272,12 @@ def limits_form(ft_cfg: dict) -> dict:
     out = {}
     for key, kind, _unit in LIMITS:
         value = cfg.get(key)
-        out[key] = ', '.join(value) if kind == 'dest' else str(value if value is not None else '')
+        if kind == 'bool':
+            out[key] = bool(value)
+        elif kind in ('dest', 'calls', 'types'):
+            out[key] = ', '.join(str(item) for item in value or ())
+        else:
+            out[key] = str(value if value is not None else '')
     return out
 
 
@@ -262,8 +288,26 @@ def collect_limits(form: dict, ft_cfg: dict, get):
     errors = []
     for key, kind, _unit in LIMITS:
         label = get('ft_pbl_' + key)
+        if kind == 'bool':
+            new[key] = bool((form or {}).get(key))
+            continue
         text = str((form or {}).get(key, '')).strip()
-        if kind == 'int':
+        if kind == 'calls':
+            items = _split(text)
+            calls = [base_call(item) for item in items]
+            bad = [item for item, call in zip(items, calls) if not call]
+            if bad or len(items) > MAX_CALLS:
+                errors.append((key, get('ft_pb_err_calls').format(label, bad[0] if bad else len(items))))
+                continue
+            new[key] = calls
+        elif kind == 'types':
+            items = _split(text)
+            numbers = [int(item) for item in items if item.isdigit() and int(item) <= 255]
+            if len(numbers) != len(items) or len(items) > PB_MAX_TYPES:
+                errors.append((key, get('ft_pb_err_types').format(label, PB_MAX_TYPES)))
+                continue
+            new[key] = numbers
+        elif kind == 'int':
             low, high = RANGES[key]
             try:
                 number = int(text)

@@ -17,7 +17,11 @@ class TestModel(unittest.TestCase):
     def test_every_key_has_a_field_and_text(self):
         from cfg.string_tab_ft import STR_TABLE_FT
         keys = fm.shown_keys()
-        self.assertEqual(keys - {fm.LOG_KEY}, set(self.cfg) - fm.CONFIG_ONLY)
+        self.assertEqual(keys - {fm.LOG_KEY}, set(self.cfg) - fm.CONFIG_ONLY - fm.PACSAT_TAB)
+        self.assertFalse(fm.CONFIG_ONLY & fm.PACSAT_TAB)
+        from gui.ft import ft_pacsat_view
+        self.assertEqual({key for key, _kind, _unit in ft_pacsat_view.LIMITS}, set(fm.PACSAT_TAB),
+                         'every PACSAT limit not on this page is in the PACSAT tab (R72)')
         self.assertTrue(set(k for k, t, _e in fm.fields() if t == 'int') <= set(RANGES))
         for key in keys:
             self.assertIn(fm.label_key(key), STR_TABLE_FT)

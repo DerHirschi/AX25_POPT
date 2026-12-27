@@ -21,8 +21,17 @@ wyjściowego (data/ft_pacsat/out/). Tylko treści krótkofalarskie, nic
 szyfrowanego: wszystko idzie publicznie w eter. Port bez prędkości w bodach
 nigdy nie nadaje. Połączenia mają pierwszeństwo, PoPT nadaje tylko na wolnym
 kanale.
-"Limity" na karcie: okno nadawania (np. 22-06, puste = zawsze), ścieżka digi
-(najwyżej dwa, puste = brak), czas nadawania maks. (% na 10 minut), największy
-plik, plików w obiegu; cisza przed nadaniem, żądań na godzinę (na port), odstęp
-na plik, cel żądań (SERWER=CEL). Pozostałe limity są tylko w pliku
-konfiguracyjnym.
+"Limity" na karcie, trzy grupy. Własny serwer: okno nadawania (np. 22-06, puste
+= zawsze, nieprawidłowa wartość znaczy nigdy), ścieżka digi (najwyżej dwie,
+puste = bez), czas nadawania najwyżej (% na 10 minut), największy plik, pliki w
+obiegu, żądań na stację i godzinę (kolejne są odrzucane i zgłaszane do systemu
+bezpieczeństwa), wysyłaj ramki katalogu. Żądania i kanał: cisza przed nadaniem,
+żądań na godzinę (na port), odstęp na plik, cel żądań (SERWER=CEL).
+Odbiór: "Tylko od" i "Nigdy od" (znaki serwerów bez SSID, "Nigdy od" działa
+najpierw), największy plik, typy plików nigdy (numer typu w nagłówku, domyślnie
+6 i 7 = MS-DOS .exe/.com), plików naraz, miejsce najwyżej (niedokończone i
+gotowe razem), niedokończone trzymać (dni bez nowego kawałka), objaśniaj PACSAT
+w monitorze.
+Tylko w pliku konfiguracji: jak często własny serwer powtarza nagłówek i
+najmniejszy odstęp, zanim żądany kawałek wyjdzie ponownie. Oba to precyzyjne
+strojenie protokołu.

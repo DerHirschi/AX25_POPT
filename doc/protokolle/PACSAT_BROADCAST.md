@@ -615,6 +615,10 @@ Testwache adapter passes them directly). PoPT stores the user-settable ones in t
 schema cfg/schema/ft.py group `ft.pacsat`, owner DEV-FileTransfer; no new section) and converts them
 (`pb_rx.effective_cfg`): `pb_rx_max_size_kb` → `pb_rx_max_size` (× 1024), `pb_store_budget_mb` → `pb_store_budget`
 (× 2^20); the others have the same name.
+Where they are set (R72): the three switches with their ports on the settings page "File transfer"; every other
+ft_cfg value of this section in the file transfer manager, tab PACSAT, area "Limits" (own server, requests and
+channel, receive); only `pb_tx_pfh_every` and `pb_tx_hole_gap_s` are config-file only (protocol tuning,
+gui/settings/ft_model.CONFIG_ONLY gives the reasons).
 
 Stage 1: `pb_rx_enabled` (off), `pb_monitor` (off), `pb_rx_ports` ([]), `pb_rx_allow_calls` ([]), `pb_rx_deny_calls`
 ([]), `pb_rx_max_size` (2 MiB, at most 16 MiB − 1), `pb_rx_deny_types` ([6, 7]), `pb_rx_max_active` (32),
