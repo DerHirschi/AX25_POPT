@@ -296,8 +296,10 @@ class GpioWorker:
         dur_s: seconds until the hardware thread writes rest (None or 0: no end time, a running one ends).
         pulse: the end goes back to the level before the pulse and a running time of the pin stays (then rest
         is that time's). The end time is entered BEFORE the write (SECURITY>PRP-74 SOLL 3): if anything fails
-        after it, the pin still goes to rest. -> (written, physical level read back or None); raises
-        TimeoutError when the thread did not answer (its end time stays) """
+        after it, the pin still goes to rest. A second pulse during a pulse ends on the level before the first.
+        -> (written, physical level read back or None); raises TimeoutError when the thread did not answer: a
+        pulse keeps its end time, any other write leaves an end time NOW, so the pin goes to rest when the
+        thread is free """
         level, rest = bool(level), bool(rest)
         timed = bool(dur_s) and dur_s > 0
         with self._lock:
@@ -305,15 +307,23 @@ class GpioWorker:
                 return False, None
             if pulse:
                 if timed:
-                    before = self._snap.get(pin, (None, 0))[0]      # back to it (a running time stays)
-                    self._timed[pin] = dict(self._timed.get(pin) or {}, p_until=self._clock() + dur_s,
-                                            p_back=rest if before is None else bool(before))
+                    job = dict(self._timed.get(pin) or {})
+                    if job.get('p_until') is not None and 'p_back' in job:
+                        back = bool(job['p_back'])          # a pulse runs: the snapshot shows ITS level, keep
+                    else:                                   # the level before the first (SECURITY-540 MUSS 1)
+                        before = self._snap.get(pin, (None, 0))[0]      # back to it (a running time stays)
+                        back = rest if before is None else bool(before)
+                    self._timed[pin] = dict(job, p_until=self._clock() + dur_s, p_back=back)
             else:                                   # a new write replaces the time and a running pulse
                 self._timed.pop(pin, None)
                 if timed:
                     self._timed[pin] = dict(until=self._clock() + dur_s, rest=rest)
         box = self.call(self._timed_write, pin, level, dur_s if timed else None, pulse, timeout=timeout)
         if box is None:
+            if not pulse:
+                with self._lock:            # the write is dropped: the pin goes to rest as soon as the thread
+                    job = self._timed.setdefault(pin, {})       # is free, never stays on (SECURITY-540 SOLL 5)
+                    job.update(until=self._clock(), rest=rest)
             raise TimeoutError(f'pin {pin}: hardware thread did not answer')
         return box
 

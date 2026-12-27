@@ -82,9 +82,8 @@ class WorkerTimes(unittest.TestCase):
         with self.assertLogs('PoPT', 'ERROR'):
             with self.assertRaises(TimeoutError):
                 self.w.write_until(17, True, 3, False)
-        self.assertTrue(self.be.level[17])
         self.be.read_many = real
-        self.clock.t += 3.1
+        self.clock.t += 0.01                        # no answer: rest at once, not only after the 3 s (SOLL 5)
         self.assertTrue(wait_for(lambda: self.be.level[17] is False))
 
     def test_pulse_back_to_level_before_and_time_stays(self):
@@ -96,6 +95,38 @@ class WorkerTimes(unittest.TestCase):
         self.assertAlmostEqual(self.w.times_left()[17], 59.7)                 # the time runs on
         self.clock.t += 60
         self.assertTrue(wait_for(lambda: self.be.level[17] is False))
+
+    def test_double_pulse_ends_on_rest(self):
+        """ SECURITY>KOORDINATION-540 MUSS 1: a second PULSE while one runs must not take the pulse level as
+            'before': the pin ends on the level before the first pulse """
+        self.w.write_until(17, True, 2, False, pulse=True)
+        self.clock.t += 1
+        self.w.write_until(17, True, 2, False, pulse=True)
+        self.assertTrue(self.be.level[17])
+        self.clock.t += 2.1
+        self.assertTrue(wait_for(lambda: self.be.level[17] is False))
+        self.assertEqual(self.w.times_left(), {})
+
+    def test_hanging_thread_rest_write_not_lost(self):
+        """ SOLL 5: a write to rest that times out (hardware thread hangs) must not drop the end time - the
+            pin goes to rest when the thread is free """
+        import threading as th
+        self.w.write_until(17, True, 60, False)
+        gate = th.Event()
+        real = self.be.write
+
+        def hang(pin, level):
+            gate.wait(2.0)
+            return real(pin, level)
+        self.be.write = hang
+        self.w.write(22, True)                      # the thread hangs in this write
+        with self.assertLogs('PoPT', 'ERROR'):
+            with self.assertRaises(TimeoutError):
+                self.w.write_until(17, False, None, False, timeout=0.1)
+        self.be.write = real
+        gate.set()
+        self.assertTrue(wait_for(lambda: self.be.level[17] is False))
+        self.assertTrue(wait_for(lambda: self.w.times_left() == {}))
 
     def test_time_ends_during_a_pulse_then_rest(self):
         self.w.write_until(22, True, 1, False)
