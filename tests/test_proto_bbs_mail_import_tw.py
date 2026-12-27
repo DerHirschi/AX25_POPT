@@ -350,8 +350,23 @@ class FormatTest(Base):
         self.assertIn(b'SB ALL @ WW < MD5USR', m['msg'])
 
     def test_bad_bytes_in_head_dropped(self):
-        m = self.one(mail(head=b'SP MD6\xffUSR < MD5USR', subject=b'Be\xfftreff'))
+        """ the head with the calls still drops broken bytes """
+        m = self.one(mail(head=b'SP MD6\xffUSR < MD5USR', subject=b'Betreff'))
         self.assertEqual((m['receiver'], m['subject']), ('MD6USR', 'Betreff'))
+
+    def test_subject_latin1_and_cp437_lossless(self):
+        """ F4 (KOORDINATION / DEV-BBS): the subject is taken like on forward reception (subject_from_bytes): every
+            byte stays, encoding it again gives the bytes the sender wrote """
+        from bbs.bbs_charset import subject_from_bytes, subject_to_bytes
+        for raw in (b'Gr\xfc\xdfe aus K\xf6ln', b'Gr\x81\xe1e aus K\x94ln', b'Be\xfftreff'):
+            with self.subTest(raw=raw):
+                m = self.one(mail(head=b'SP MD6USR < MD5USR', subject=raw))
+                self.assertEqual(m['subject'], subject_from_bytes(raw))
+                self.assertEqual(subject_to_bytes(m['subject']), raw)
+
+    def test_subject_umlauts_shown(self):
+        m = self.one(mail(head=b'SP MD6USR < MD5USR', subject=b'Gr\xfc\xdfe'))
+        self.assertEqual(m['subject'], 'Grüße')
 
     def test_blank_lines_between_mails(self):
         self.write(b'\r  \r' + mail(subject='A') + b'\r\t \r\r' + mail(subject='B') + b'  \r')
