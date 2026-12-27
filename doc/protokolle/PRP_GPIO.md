@@ -174,10 +174,18 @@ Errors the client sees without an answer:
 - `PATH_TOO_LONG`.
 - `NO_KEY`: no pair key for this peer.
 
-## 5. Settings and defaults (Pi side, local only)
+## 5. Settings and defaults (Pi side)
 
-All keys are **local only**: PRP-Admin `SET_CONFIG` and the remote GUI refuse them, like `prp_cfg.ui_*` and
-`admin_run_cmd*`.
+**`gpio_cfg` from remote** (PRP admin, remote GUI; built by DEV-Core, 4807fab26, `core/ui_port/net_admin`:
+`gpio_device_hits`, `gpio_local_only_hits`, `OPEN_LOCAL_ONLY`):
+- direction, start values and names only with `gui.remote_system` (switch, warning, audit);
+- the remote GPIO releases (`remote_read`, `remote_set`, `mqtt_switch`, the sensor releases,
+  `prp_cfg.ui_gpio_enabled`) are **never switched on** from remote, not even with `remote_system`;
+- the limits `remote_max_s` and `remote_pulse_ms` are only lowered from remote; `taken_despite` is never changed;
+- switching off and removing always work.
+
+PRP admin `SET_CONFIG` refuses every `prp_cfg.ui_*` key in any case, and an import never switches
+`ui_gpio_enabled` on (section 6, `cfg_transfer`).
 
 | Key | Default | |
 |---|---|---|
