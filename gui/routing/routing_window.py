@@ -405,7 +405,7 @@ class RoutingWindow:
                                            lambda ticket: core_query_cancel(self, ticket))
         return self._ports_cache
 
-    def query_async(self, name: str, done, **args) -> int:
+    def ask_async(self, name: str, done, **args) -> int:
         """ a query without waiting for the tabs (PRIO 112: linkprobe.requests of the link list); done(ok, error,
             value) in the Tk thread, 0 if not sent """
         if self._quit:

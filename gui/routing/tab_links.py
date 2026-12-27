@@ -276,12 +276,12 @@ class LinksTab(ttk.Frame):
         now = time.monotonic()
         if self._req_ticket or now < self._req_next or not self._req_again.due():
             return False
-        query_async = getattr(self._win, 'query_async', None)
-        if not callable(query_async):
+        ask_async = getattr(self._win, 'ask_async', None)   # the window's own wrapper of core_query_async
+        if not callable(ask_async):
             return False
         self._req_next = now + lpm.COUNT_EVERY_S
         self._req_ticket = -1                       # sent; an answer may come before the ticket
-        ticket = query_async('linkprobe.requests', self._requests_done) or 0
+        ticket = ask_async('linkprobe.requests', self._requests_done) or 0
         if self._req_ticket == -1:
             self._req_ticket = ticket
         return False

@@ -6,7 +6,7 @@ import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
   choice in the dialog
 * link list: the probe line in the detail box (state, RTT L2 and data, the other side's status, request sent), the
   error text "data not acknowledged" in the sysop's language; the button "Requests (n)" only while n > 0, asked
-  over the window's query_async on the tasker, opening the window with the requests in front
+  over the window's ask_async on the tasker, opening the window with the requests in front
 * window "Quiet link probe" over the real click path (Treeview selection, button.invoke()), the facade replaced at
   ui_access level: accept -> second step with the counter link (tick off by default, MESSTIME shown; routing.link_put
   typ L- only when ticked; over the network and with an existing link the tick stays off and the reason is shown),
@@ -204,7 +204,7 @@ class TestLinkList(unittest.TestCase):
         self.asked = []
         self.opened = []
         window = mock.MagicMock(link_addresses=lambda: {})
-        window.query_async = lambda name, done, **a: self.asked.append((name, done)) or len(self.asked)
+        window.ask_async = lambda name, done, **a: self.asked.append((name, done)) or len(self.asked)
         window.open_linkprobe = lambda **kw: self.opened.append(kw)
         p = mock.patch.object(*LANG, return_value=EN)
         p.start()
