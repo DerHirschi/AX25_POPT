@@ -465,22 +465,51 @@ class BBS:
         if taken:
             BBS_LOG.info(self._logTag + f'Forward speeds of {taken} partners taken from the last run')
 
+    SPEED_WRITER = 'BBS speed store'
+    SPEED_JOIN_S = 10.0         # close(): the wait for a write still running
+
     def _speed_store_flush(self, force: bool = False) -> bool:
-        """ the BBS cron (60 s task) and close(): write the speeds when they changed, at most every SAVE_S """
+        """ the 60 s task and close(): write the speeds when they changed, at most every SAVE_S.
+            R73 (KOORDINATION F6): the snapshot is built here (core tasker), the file is written (fsync) in a
+            small daemon thread - before, the core tasker waited up to 1.7 s for the disk. close() (force) first
+            waits for a write still running, then writes what changed since in its own thread: nothing is lost.
+            -> True when a write was started (force: done) """
         if not self.__dict__.get('_speed_store_on'):
             return False
         from bbs import bbs_speed_store
-        from cfg.constant import CFG_bbs_data_path
         now = time.time()
         if not force and now - self.__dict__.get('_speed_saved', 0) < bbs_speed_store.SAVE_S:
             return False
+        writer = self.__dict__.get('_speed_writer')
+        if writer is not None and writer.is_alive():
+            if not force:
+                return False                    # the last write still runs: the next turn
+            writer.join(self.SPEED_JOIN_S)
         data = self._st().export_speeds(only_changed=True)
         if data is None:
             return False
         self._speed_saved = now
-        if bbs_speed_store.save(CFG_bbs_data_path, data):
-            return True
-        self._st().mark_speeds_changed()          # not written: again at the next turn
+        if force:
+            return self._speed_write(data)
+        writer = threading.Thread(target=self._speed_write, args=(data,), name=self.SPEED_WRITER, daemon=True)
+        self._speed_writer = writer
+        add = getattr(self.__dict__.get('_port_handler'), 'add_thread', None)
+        if callable(add):
+            add(writer)
+        else:
+            writer.start()
+        return True
+
+    def _speed_write(self, data) -> bool:
+        """ the writer thread (or close()): the snapshot to the file; not written: again at the next turn """
+        from bbs import bbs_speed_store
+        from cfg.constant import CFG_bbs_data_path
+        try:
+            if bbs_speed_store.save(CFG_bbs_data_path, data):
+                return True
+        except Exception as ex:
+            BBS_LOG.error(self._logTag + f'speed store: writing failed: {ex!r}')
+        self._st().mark_speeds_changed()
         return False
 
     #################################################
@@ -541,26 +570,30 @@ class BBS:
                 ('partner_events', self._partner_events_task))
 
     def main_cron(self):
-        """ 2 Sec. called fm PortInit Loop. R48: the steps after TASK_BUDGET_S wait for the next call (in turn,
-            none is skipped for good); reinit and the 60 s task only after a full round. """
+        """ 2 Sec., called in the core tasker (the thread of the AX.25 timers - there is no BBS worker thread).
+            R48: the steps after TASK_BUDGET_S wait for the next call (in turn, none is skipped for good).
+            R73 (KOORDINATION F6): the end of a round - reinit and the 60 s task - is one more step under the same
+            budget (before it ran after the budget: up to 1.7 s live); the 60 s task only queues its steps. """
         steps = self._main_cron_steps()
-        nxt = int(self.__dict__.get('_cron_next', 0)) % len(steps)
+        nxt = int(self.__dict__.get('_cron_next', 0)) % (len(steps) + 1)
         start = time.monotonic()
         while True:
+            if nxt == len(steps):
+                self._cron_next = 0
+                self._cron_round_end()
+                return
             name, fnc = steps[nxt]
             self._step(name, fnc)
             nxt += 1
-            if nxt >= len(steps):
-                break
             if time.monotonic() - start >= self.TASK_BUDGET_S:
                 self._cron_next = nxt
                 return
-        self._cron_next = 0
+
+    def _cron_round_end(self):
         if self._pms_cfg_hasChanged:
             if self._step('reinit', self._reinit):
                 return
         self._60sec_task()
-        # self._30sec_task()
 
     # PRIO 58c: network data and partner suggestion (bbs/bbs_net_data.py); read only, no network traffic
     NET_FLUSH_EVERY = 600           # s
@@ -807,9 +840,29 @@ class BBS:
 
     ###################################
     # Task Q
-    def _tasker_queue(self):
+    # R73 (KOORDINATION F6): the queue runs one step per call of tasker() (core tasker, every 0.1 s). The plain
+    # queue gets its turn at the latest after PRIO_STREAK_MAX steps of the prio queue (the forward check queues
+    # itself again while it has a backlog), so no step waits for good.
+    PRIO_STREAK_MAX = 4
+    # the steps of the 60 s task, in this order, one per call (before all of them in one call of main_cron)
+    MIN_STEPS = ('_mail_import', '_check_msg2fwd', '_status_counts', '_pn_balance', '_bl_group_warn_check',
+                 '_sysop_gate', '_speed_store')
 
-        if self._tasker_q_prio:
+    def _plain_tasks(self) -> dict:
+        return {
+            '_mail_import':             self._mail_import_task,
+            '_check_msg2fwd':           self._check_msg2fwd,
+            '_status_counts':           self._status_counts_task,
+            '_pn_balance':              self._pn_balance_schedule,
+            '_bl_group_warn_check':     self._bl_group_warn_schedule,
+            '_sysop_gate':              self._sysop_gate_flush,
+            '_speed_store':             self._speed_store_flush,
+        }
+
+    def _tasker_queue(self):
+        streak = self.__dict__.get('_prio_streak', 0)
+        if self._tasker_q_prio and not (self._tasker_q and streak >= self.PRIO_STREAK_MAX):
+            self._prio_streak = streak + 1
             task = self._tasker_q_prio.pop(0)
             self._step(task, {
                 '_in_msg_fwd_check':        self._in_msg_fwd_check_task,
@@ -822,11 +875,11 @@ class BBS:
             }[task])            # the schedulers queue it again (60 s check, 5 s ports)
             return True
         elif self._tasker_q:
+            self._prio_streak = 0
             task = self._tasker_q.pop(0)
-            self._step(task, {
-                '_mail_import':         self._mail_import_task,
-            }[task])
+            self._step(task, self._plain_tasks()[task])
             return True
+        self._prio_streak = 0
         return False
 
     def _add_tasker_q(self, fnc_name: str, prio=True):
@@ -852,15 +905,10 @@ class BBS:
     def _60sec_task(self):
         if time.time() > self._var_task_60sec:
             self._var_task_60sec = time.time() + 60
-            self._step('mail_import', self._mail_import)
-            self._step('check_msg2fwd', self._check_msg2fwd)
-            self._step('status_counts', self._status_counts_task)
-            self._step('pn_balance', self._pn_balance_schedule)
-            self._step('bl_group_warn', self._bl_group_warn_schedule)
-            self._step('sysop_gate', self._sysop_gate_flush)
-            self._step('speed_store', self._speed_store_flush)
+            for name in self.MIN_STEPS:         # R73 F6: one step per tasker() call, in this order
+                self._add_tasker_q(name, prio=False)
 
-    # B13 (Lücken-Audit R42): the 58d group warning reached no one. Checked once a day in the worker; a warning
+    # B13 (Lücken-Audit R42): the 58d group warning reached no one. Checked once a day in the BBS task queue; a warning
     # is sent to the sysop as a PN, the same one again only after BL_GROUP_REWARN_S (memory only).
     BL_GROUP_CHECK_S = 86400
     BL_GROUP_REWARN_S = 7 * 86400
@@ -889,12 +937,13 @@ class BBS:
         return lines
 
     def _pn_balance_schedule(self):
-        """ 58d stage 2: only with a partner that has the switch; runs in the worker like the queue build """
+        """ 58d stage 2: only with a partner that has the switch; the move runs in the BBS task queue """
         if any((cfg or {}).get('fwd_balance_pn', False) for cfg in self._fwd_cfg.values()):
             self._add_tasker_q('_pn_balance_move')
 
     def _status_counts_task(self):
-        """ PRIO 58b: mailbox counts for the overview, in the BBS worker (never in the Tk thread) """
+        """ PRIO 58b: mailbox counts for the overview, a step of the BBS task queue in the core tasker (never in the
+        Tk thread) """
         try:
             new = self._db.bbs_web_in_count('P', exclude_flags=('DL', 'H'), new_only=True)
             total = self._db.bbs_count_active(exclude_flags=())
@@ -918,8 +967,8 @@ class BBS:
                    if name.startswith('mail_rx_rej:'))
 
     def _held_counts_task(self):
-        """ R41: counts of held mails for held_summary() (BBS worker, DB). Before DEV-DB's bbs_hold_counts the
-            summary stays empty (no hint). """
+        """ R41: counts of held mails for held_summary() (BBS task queue in the core tasker, DB). Before
+            DEV-DB's bbs_hold_counts the summary stays empty (no hint). """
         if not callable(getattr(self._db, 'bbs_hold_counts', None)):
             return
         try:
@@ -931,7 +980,7 @@ class BBS:
 
     def held_summary(self) -> dict:
         """ R41 (agreement DEV-CLI CLI>BBS-31): dict(count, pn, bl, oldest_ts) of the held mails, from memory
-            (counted in the BBS worker every 60 s): no DB, no file, no lock; any thread, never blocks.
+            (counted in the BBS task queue every 60 s): no DB, no file, no lock; any thread, never blocks.
             count 0 until the first count: then no hint. """
         summary = getattr(self, '_held_summary', None) or {}
         return dict(count=int(summary.get('count', 0) or 0), pn=int(summary.get('pn', 0) or 0),

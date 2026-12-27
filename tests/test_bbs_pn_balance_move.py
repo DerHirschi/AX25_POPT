@@ -198,13 +198,20 @@ class TestNotMoved(Base):
     def test_scheduled_only_with_a_switch(self):
         box = self.make({A: {}, B: {}})
         box._var_task_60sec = 0
-        for name in ('_mail_import', '_check_msg2fwd', '_status_counts_task'):
+        for name in ('_mail_import_task', '_check_msg2fwd', '_status_counts_task', '_bl_group_warn_schedule',
+                     '_sysop_gate_flush', '_speed_store_flush'):
             setattr(box, name, mock.Mock())
-        box._60sec_task()
+
+        def minute():                   # R73 F6: the 60 s task queues its steps, the plain queue runs them
+            box._var_task_60sec = 0
+            box._60sec_task()
+            while box._tasker_q:
+                name = box._tasker_q.pop(0)
+                box._plain_tasks()[name]()
+        minute()
         self.assertNotIn('_pn_balance_move', box._tasker_q_prio)
         box._fwd_cfg[B]['fwd_balance_pn'] = True
-        box._var_task_60sec = 0
-        box._60sec_task()
+        minute()
         self.assertIn('_pn_balance_move', box._tasker_q_prio)
 
 
