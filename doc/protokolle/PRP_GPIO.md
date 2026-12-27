@@ -269,6 +269,15 @@ A setup check `remote_gpio` (like `prp_run_cmd`, K7) warns:
   - `rows()` for the GUI.
 - Clicks in the GUI are collected while a request is open and leave as one SET (up to 8 entries); a newer value
   for the same pin replaces the older one.
+- Order and marks (R72):
+  - the click order of writes holds: SETs collected before a PULSE leave before it, a SET clicked after a
+    PULSE after it; reads come after the writes;
+  - an answer does not mark a pin `confirmed` (or refused) while a newer value for it is collected or queued
+    and not sent; that pin keeps `sent` until its own answer;
+  - a type the peer answered `UNKNOWN_TYPE` (section 8) is not sent again; a SET or PULSE of it ends
+    `refused:UNKNOWN_TYPE` at once, not `sent` for ever;
+  - another request to the peer still open (for example of a window closed before): the ops wait in order,
+    `error` is `busy`; none is dropped.
 - `discard()` (R72, the window's "Pending (n) / Discard"): drops what is collected and not sent yet - the SET
   entries and queued PULSEs - and sends nothing. Their pins lose the `sent` mark, unless the request already out
   carries them; that request is not touched, its answer comes as usual. `rows()['wanted']` is the number not sent.

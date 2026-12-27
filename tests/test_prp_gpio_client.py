@@ -266,6 +266,64 @@ class ClientTest(unittest.TestCase):
         self.hub.run(self.cli)
         self.assertEqual(self.hub.sent, [P.T_SENS])
 
+    def test_unknown_type_set_not_left_sent(self):
+        """ R72 bug hunt C4: SET to a peer that answered UNKNOWN_TYPE for SET: the next SET is not sent, and its
+        pin shows the refusal instead of 'sent' for ever """
+        self.cli.set_pin(17, 1, 60)
+        self.hub.deliver(bytes((P.T_SET | P.ANSWER, P.ST_UNKNOWN_TYPE)))
+        self.cli.tick()
+        self.hub.sent.clear()
+        self.cli.set_pin(17, 0, 60)
+        self.hub.run(self.cli)
+        self.assertNotIn(P.T_SET, self.hub.sent)
+        self.assertEqual(self.pin(17)['pending'], 'refused:UNKNOWN_TYPE')
+
+    def test_newer_value_keeps_sent(self):
+        """ C5: SET 17=1 is open, 17=0 is clicked: the answer to 17=1 does not show 17 'confirmed' while 17=0 is
+        not sent yet; after its own answer it is """
+        self.cli.set_pin(17, 1, 600)
+        self.cli.set_pin(17, 0, 0)                                  # collected behind the open SET
+        self.hub.deliver()
+        self.cli.rows()                                             # the answer is taken here
+        self.assertEqual(self.pin(17)['pending'], 'sent')
+        self.cli.tick()                                             # 17=0 goes out
+        self.hub.deliver()
+        self.cli.tick()
+        self.assertEqual(self.pin(17)['pending'], 'confirmed')
+        self.assertEqual([w[:2] for w in self.gpio.writes], [(17, 1), (17, 0)])
+
+    def test_set_after_pulse_keeps_the_click_order(self):
+        """ C6: while a READ is open, pulse(17) and then set(17, 1): the Pi gets PULSE first, then SET """
+        self.cli.refresh()                                          # LIST open
+        self.cli.pulse(17, 200)
+        self.cli.set_pin(17, 1, 60)
+        self.hub.run(self.cli)
+        writes = [t for t in self.hub.sent if t in (P.T_SET, P.T_PULSE)]
+        self.assertEqual(writes, [P.T_PULSE, P.T_SET])
+        # SETs clicked before a pulse still go before it
+        self.hub.sent.clear()
+        self.clock.now += 20
+        self.cli.refresh()
+        self.cli.set_pin(22, 1, 60)
+        self.cli.pulse(27, 200)
+        self.hub.run(self.cli)
+        self.assertEqual([t for t in self.hub.sent if t in (P.T_SET, P.T_PULSE)], [P.T_SET, P.T_PULSE])
+
+    def test_peer_busy_waits_instead_of_dropping(self):
+        """ C7: another request to the peer is open (a closed window's): the new client's ops wait, none is
+        dropped as busy; they go out once the peer is free """
+        self.hub.open = (b'', lambda ok, ans: None)                 # the old client's request
+        self.cli.refresh()
+        self.cli.set_pin(17, 1, 60)
+        self.cli.tick()
+        self.assertEqual(self.hub.sent, [])
+        self.assertEqual(self.pin(17)['pending'], 'sent')
+        self.assertEqual(self.cli.rows()['error'], C.E_BUSY_PEER)
+        self.hub.open = None
+        self.hub.run(self.cli)
+        self.assertEqual(sorted(self.hub.sent), sorted([P.T_LIST, P.T_SET, P.T_READ, P.T_SENS]))
+        self.assertEqual(self.pin(17)['pending'], 'confirmed')
+
     def test_bad_answer(self):
         self.cli.refresh()
         self.hub.deliver(b'\x99')

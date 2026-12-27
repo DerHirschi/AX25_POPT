@@ -98,6 +98,7 @@ class GpioClient:
 
     def pulse(self, pin, ms) -> bool:
         with self._lock:
+            self._flush_wanted()            # C6: SETs clicked before this pulse go before it
             self._queue.append(('pulse', int(pin), int(ms)))
             self._pending[int(pin)] = 'sent'
         self.tick()
@@ -108,11 +109,11 @@ class GpioClient:
         pins lose the 'sent' mark unless the open request carries them -> the number dropped """
         with self._lock:
             self._take_answers()
-            pulses = [op for op in self._queue if op[0] == 'pulse']
-            pins = list(self._wanted) + [op[1] for op in pulses]
-            dropped = len(self._wanted) + len(pulses)
+            writes = [op for op in self._queue if op[0] in ('set', 'pulse')]     # set: flushed before a pulse
+            pins = list(self._wanted) + [pin for op in writes for pin in self._pins_of(op)]
+            dropped = self._unsent()
             self._wanted = {}
-            self._queue = [op for op in self._queue if op[0] != 'pulse']
+            self._queue = [op for op in self._queue if op[0] not in ('set', 'pulse')]
             keep = set(self._pins_of(self._open)) if self._open is not None else set()
             for pin in pins:
                 if pin not in keep and self._pending.get(pin) == 'sent':
@@ -120,7 +121,7 @@ class GpioClient:
             return dropped
 
     def _unsent(self) -> int:
-        return len(self._wanted) + sum(1 for op in self._queue if op[0] == 'pulse')
+        return len(self._wanted) + sum(len(self._pins_of(op)) for op in self._queue if op[0] in ('set', 'pulse'))
 
     def set_interval(self, minutes) -> bool:
         if minutes not in INTERVALS:
@@ -140,14 +141,21 @@ class GpioClient:
                         self._queue.append(op)
             if self._open is not None:
                 return
-            if self._wanted:
-                entries = [(pin, v, d) for pin, (v, d) in sorted(self._wanted.items())]
-                self._wanted = {}
-                self._queue.insert(0, ('set', entries))
+            self._flush_wanted()
             while self._queue:
                 op = self._queue.pop(0)
                 if self._send(op):
                     return
+
+    def _flush_wanted(self):
+        """ the collected SETs into the queue: before reads, but after the writes queued earlier (C6, R72 bug
+        hunt: a SET clicked after a PULSE must not overtake it) """
+        if not self._wanted:
+            return
+        entries = [(pin, v, d) for pin, (v, d) in sorted(self._wanted.items())]
+        self._wanted = {}
+        at = max((i + 1 for i, op in enumerate(self._queue) if op[0] in ('set', 'pulse')), default=0)
+        self._queue.insert(at, ('set', entries))
 
     # ------------------------------------------------------------------ requests and answers
     def _data(self, op) -> bytes:
@@ -168,6 +176,8 @@ class GpioClient:
     def _send(self, op) -> bool:
         """ True when the request is out (now open) """
         if self._type(op) in self._unknown_types:
+            # C4: the peer does not know this type (section 8): the op ends refused, its pins do not stay 'sent'
+            self._fail(op, P.STATUS_NAMES[P.ST_UNKNOWN_TYPE])
             return False
         if len(self.vias) > P.MAX_DIGIS:
             self._fail(op, E_PATH)
@@ -184,13 +194,30 @@ class GpioClient:
             return True
         self._open = None
         busy = getattr(self._hub, 'busy', None)
-        self._fail(op, E_BUSY_PEER if callable(busy) and busy(self.peer) else E_NO_KEY)
+        if callable(busy) and busy(self.peer):
+            # C7: another request to this peer is still open (a closed window's): this op waits for the next tick
+            # instead of failing - before, one tick dropped the whole queue as busy
+            self._queue.insert(0, op)
+            self.error = E_BUSY_PEER
+            return True
+        self._fail(op, E_NO_KEY)
         return False
 
     def _fail(self, op, error):
         self.error = error
         for pin in self._pins_of(op):
-            self._pending[pin] = 'unconfirmed' if error == E_NO_ANSWER else f'refused:{error}'
+            if not self._newer(pin, op):
+                self._pending[pin] = 'unconfirmed' if error == E_NO_ANSWER else f'refused:{error}'
+
+    def _newer(self, pin, op) -> bool:
+        """ C5: a newer value for pin is collected or queued and not sent yet - its 'sent' mark stays """
+        if pin in self._wanted:
+            return True
+        return any(other is not op and pin in self._pins_of(other) for other in self._queue)
+
+    def _mark(self, pin, op, mark):
+        if not self._newer(pin, op):
+            self._pending[pin] = mark
 
     @staticmethod
     def _pins_of(op):
@@ -226,7 +253,7 @@ class GpioClient:
             code = P.STATUS_NAMES.get(ans.status, f'code {ans.status}')
             self.error = code
             for pin in self._pins_of(op):
-                self._pending[pin] = f'refused:{code}'
+                self._mark(pin, op, f'refused:{code}')
             return
         self.error = ''
         f = ans.fields
@@ -244,13 +271,13 @@ class GpioClient:
             self.sensors = {idx: (val, stale) for idx, val, stale in f['values']}
         elif typ == P.T_SET:
             for pin, result, level in f['results']:
-                self._pending[pin] = 'confirmed' if result == P.R_DONE else \
-                    f"refused:{P.RESULT_NAMES.get(result, f'code {result}')}"
+                self._mark(pin, op, 'confirmed' if result == P.R_DONE else
+                           f"refused:{P.RESULT_NAMES.get(result, f'code {result}')}")
             self.level = f['level']
         else:
             r = f['result']
-            self._pending[f['pin']] = 'confirmed' if r == P.R_DONE else \
-                f"refused:{P.RESULT_NAMES.get(r, f'code {r}')}"
+            self._mark(f['pin'], op, 'confirmed' if r == P.R_DONE else
+                       f"refused:{P.RESULT_NAMES.get(r, f'code {r}')}")
         if ans.status == P.ST_LAYOUT_CHANGED and ('list',) not in self._queue:
             self._layout = None
             self._queue.insert(0, ('list',))
