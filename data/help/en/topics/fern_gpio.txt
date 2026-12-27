@@ -12,7 +12,8 @@ Setting up at the Pi (Settings > GPIO, frame "Remote GPIO", only there):
    PoPT never releases buses, the ID EEPROM, DCD pins, pins of rules and
    of Dire Wolf. "Pin state not readable" is confirmed only by the sysop
    at the Pi with "Release anyway ...".
-3. Rights gpio.read and gpio.set per call in the rights editor.
+3. Rights gpio.read and gpio.set per call: User database, tab "Remote
+   Rights" (not in the level editor).
 4. Make the key under Settings > PRP > "PRP over UI".
 From the remote GUI releases can only be switched off or limits lowered.
 Operating (Network > "Remote GPIO ...", or right click in MH or UserDB on

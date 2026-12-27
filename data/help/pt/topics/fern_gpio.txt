@@ -12,7 +12,8 @@ Configurar no Pi (Definições > GPIO, quadro "GPIO remoto", só aí):
    volta a ele. Barramentos, EEPROM ID, pinos DCD, pinos de regras e do
    Dire Wolf o PoPT nunca liberta. "Estado do pino ilegível" só o sysop
    no Pi confirma com "Libertar mesmo assim ...".
-3. Direitos gpio.read e gpio.set por indicativo no editor de direitos.
+3. Direitos gpio.read e gpio.set por indicativo: database do
+   utilizador, separador "Direitos Remotos" (não no editor de níveis).
 4. Criar a chave em Definições > PRP > "PRP por UI".
 Pela GUI remota só se pode desligar libertações ou baixar limites.
 Operar (Rede > "GPIO remoto ...", ou clique direito no MH ou na UserDB

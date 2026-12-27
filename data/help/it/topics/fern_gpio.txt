@@ -13,7 +13,8 @@ Impostare sul Pi (Impostazioni > GPIO, riquadro "GPIO remoto", solo lì):
    riavvio il pin vi ritorna. Bus, EEPROM ID, pin DCD, pin di regole e di
    Dire Wolf PoPT non li rilascia mai. "Stato del pin non leggibile" lo
    conferma solo il sysop sul Pi con "Rilascia comunque ...".
-3. Diritti gpio.read e gpio.set per nominativo nell'editor dei diritti.
+3. Diritti gpio.read e gpio.set per nominativo: database utenti,
+   scheda "Diritti Remoti" (non nell'editor dei livelli).
 4. Creare la chiave in Impostazioni > PRP > "PRP via UI".
 Dalla GUI remota si possono solo togliere rilasci o abbassare limiti.
 Uso (Rete > "GPIO remoto ...", o clic destro in MH o UserDB su una

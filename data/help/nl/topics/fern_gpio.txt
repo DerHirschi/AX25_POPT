@@ -13,7 +13,8 @@ Instellen op de Pi (Instellingen > GPIO, kader "GPIO op afstand"):
    daarheen terug. Bussen, ID-EEPROM, DCD-pins, pins van regels en van
    Dire Wolf geeft PoPT nooit vrij. "Pintoestand niet leesbaar" bevestigt
    alleen de sysop op de Pi met "Toch vrijgeven ...".
-3. Rechten gpio.read en gpio.set per roepnaam in de rechteneditor.
+3. Rechten gpio.read en gpio.set per roepnaam: gebruikersdatabase,
+   tabblad "Remote Rechten" (niet in de niveau-editor).
 4. De sleutel maken onder Instellingen > PRP > "PRP via UI".
 Via de GUI op afstand kunnen vrijgaven alleen uit of grenzen lager.
 Bedienen (Net > "GPIO op afstand ...", of rechtsklik in MH of UserDB op

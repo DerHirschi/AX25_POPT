@@ -12,7 +12,8 @@ Nastavení na Pi (Nastavení > GPIO, rámec "Vzdálené GPIO", jen tam):
    ID EEPROM, piny DCD, piny pravidel a Dire Wolf PoPT nikdy neuvolní.
    "Stav pinu nečitelný" potvrdí jen sysop na Pi tlačítkem "Přesto
    uvolnit ...".
-3. Práva gpio.read a gpio.set pro každou značku v editoru práv.
+3. Práva gpio.read a gpio.set pro každou značku: databáze uživatelů,
+   karta "Vzdálená práva" (ne v editoru úrovní).
 4. Klíč vytvořit v Nastavení > PRP > "PRP přes UI".
 Ze vzdáleného GUI lze uvolnění jen vypnout nebo meze snížit.
 Ovládání (Síť > "Vzdálené GPIO ...", nebo pravé tlačítko v MH či UserDB

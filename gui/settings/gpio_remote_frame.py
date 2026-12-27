@@ -14,7 +14,8 @@ settings page GPIO (gui/settings/guiGPIO_Settings.py). Logic and checks: the Tk-
   (remote_gpio.confirm_unknown). taken_despite is otherwise kept exactly as stored.
 - From the remote GUI only closing (core rule net_admin.gpio_local_only_hits): what is off stays greyed, limits may
   only go down; the one-line reason says so.
-- Keys and rights stay where they are: buttons to Settings > PRP ("PRP over UI") and to the rights editor.
+- Keys and rights stay where they are: buttons to Settings > PRP ("PRP over UI") and to the
+  UserDB tab "Remote Rights" (the only place for gpio.read / gpio.set; not the level editor).
 Saved with the settings window (save, OK) through the window's config transaction (cfg_tx).
 """
 import tkinter as tk
@@ -318,12 +319,13 @@ class RemoteGpioFrame(ttk.LabelFrame):
             show('prp_settings')
 
     def _open_rights(self):
-        """ gpio.read / gpio.set: the rights editor (no second list of rights) """
+        """ gpio.read / gpio.set: the UserDB tab "Remote Rights" (they are explicit rights per call, the level
+        editor has none of them - list check R72 #4/D2); no second list of rights """
         win = getattr(self._tab, '_root_win_ref', None)
         main = getattr(win, '_root_win', None)
         manager = getattr(main, 'toplevel_manager', None)
-        if manager is not None:
-            manager.open_window('right_level_editor')
+        if manager is not None and hasattr(manager, 'open_user_db_win'):
+            manager.open_user_db_win(tab='rights')
 
     # ------------------------------------------------------------------ save
     def _all_forms(self) -> dict:

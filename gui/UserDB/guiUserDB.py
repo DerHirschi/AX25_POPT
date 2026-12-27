@@ -242,6 +242,8 @@ class UserDB(tk.Toplevel):
         tabControl.add(tab7, text=self._getTabStr('prp_options'))
         tabControl.add(tab6, text=self._getTabStr('connection_history'))
 
+        self._tab_ctl, self._rights_page = tabControl, tab5      # R72: show_rights() (Settings > GPIO, "Rights ...")
+
         # ====== Rights Level Editor Tab 5
         self._rights_tab = GUI_PRP_Rights(tab5, self)
         self._rights_tab.pack(fill="both", expand=True)
@@ -1191,6 +1193,11 @@ class UserDB(tk.Toplevel):
             return
         self._withdrawn = True
         self.withdraw()
+
+    def show_rights(self):
+        """ R72 (list check #4/D2): the tab "Remote Rights" in front - the only place where gpio.read / gpio.set
+        are granted (not in the level editor) """
+        self._tab_ctl.select(self._rights_page)
 
     def lift(self, ent_key=''):
         self._withdrawn = False

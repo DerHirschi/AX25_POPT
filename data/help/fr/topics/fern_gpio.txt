@@ -14,7 +14,9 @@ Réglage sur le Pi (Paramètres > GPIO, cadre « GPIO à distance ») :
    jamais les bus, l'EEPROM ID, les broches DCD, celles des règles et de
    Dire Wolf. « État de la broche illisible » n'est confirmé que par le
    sysop sur le Pi avec « Libérer quand même ... ».
-3. Droits gpio.read et gpio.set par indicatif dans l'éditeur de droits.
+3. Droits gpio.read et gpio.set par indicatif : base de données
+   utilisateur, onglet « Droits à distance » (pas dans l'éditeur de
+   niveaux).
 4. Créer la clé sous Paramètres > PRP > « PRP par UI ».
 Depuis la GUI distante on peut seulement retirer une libération ou baisser
 une limite.

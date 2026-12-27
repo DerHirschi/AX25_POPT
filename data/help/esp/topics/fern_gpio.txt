@@ -13,7 +13,8 @@ Configurar en el Pi (Ajustes > GPIO, marco "GPIO remoto", solo allí):
    reinicio el pin vuelve a él. Buses, EEPROM ID, pines DCD, pines de
    reglas y de Dire Wolf PoPT nunca los libera. "Estado del pin ilegible"
    solo lo confirma el sysop en el Pi con "Liberar de todos modos ...".
-3. Derechos gpio.read y gpio.set por indicativo en el editor de derechos.
+3. Derechos gpio.read y gpio.set por indicativo: base de datos de
+   usuarios, pestaña "Derechos remotos" (no en el editor de niveles).
 4. Crear la clave en Ajustes > PRP > "PRP por UI".
 Desde la GUI remota solo se pueden quitar liberaciones o bajar límites.
 Manejo (Red > "GPIO remoto ...", o clic derecho en MH o UserDB sobre una

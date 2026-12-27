@@ -454,17 +454,20 @@ class ToplevelManager:
             win.show(folder)
 
     # UserDB
-    def open_user_db_win(self, event=None, ent_key=''):
+    def open_user_db_win(self, event=None, ent_key='', tab=''):
+        """ tab 'rights': with the tab "Remote Rights" in front (R72, Settings > GPIO "Rights ...") """
         if self.userdb_win is not None:
             if hasattr(self.userdb_win, 'lift'):
                 self.userdb_win.lift(ent_key)
-            return
-        if not ent_key:
-            row = channel_row(self._gui_root, self._gui_root.channel_index)
-            if row is not None:
-                ent_key = row['to_call']
-        #self.main_win.update_idletasks()
-        self.userdb_win = UserDB(self._gui_root, ent_key)
+        else:
+            if not ent_key:
+                row = channel_row(self._gui_root, self._gui_root.channel_index)
+                if row is not None:
+                    ent_key = row['to_call']
+            #self.main_win.update_idletasks()
+            self.userdb_win = UserDB(self._gui_root, ent_key)
+        if tab == 'rights' and hasattr(self.userdb_win, 'show_rights'):
+            self.userdb_win.show_rights()
 
     # New Connection WIN
     def open_new_conn_win(self):

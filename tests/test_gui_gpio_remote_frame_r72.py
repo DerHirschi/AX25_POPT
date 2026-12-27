@@ -186,6 +186,10 @@ class TestFrameRealFacade(_Tk):
         q = patch('poptGPIO.remote_gpio.onewire_pins', return_value=[])
         q.start()
         self.addCleanup(q.stop)
+        # no hardware read in the page's table on a Pi (pinctrl there knows BCM 2 as ALT; DIREWOLF>GUI-2-19)
+        r = patch('gui.settings.guiGPIO_Settings.GPIOSettings.read_pin', staticmethod(lambda pin: None))
+        r.start()
+        self.addCleanup(r.stop)
         self.live = {PIN: 'gpio', 2: None, 22: 'gpio'}
 
     def page(self, remote=False, conf_text='MYCALL MD3PI\nPTT GPIO 27\n'):
@@ -209,7 +213,8 @@ class TestFrameRealFacade(_Tk):
         if remote:
             self.client.origin = 'remote'
         self.opened, self.shown = [], []
-        manager = SimpleNamespace(open_window=self.opened.append)
+        manager = SimpleNamespace(open_window=self.opened.append,
+                                  open_user_db_win=lambda **kw: self.opened.append(('user_db', kw)))
         self.gui = aprs_gui(self.client, toplevel_manager=manager)
         for name, value in (('owner_of', lambda _w: self.gui), ('connected', lambda _w: True)):
             q = patch(f'gui.settings.core_link.{name}', value)
@@ -372,7 +377,8 @@ class TestFrameRealFacade(_Tk):
         _page, frame = self.page()
         frame._open_keys()
         frame._open_rights()
-        self.assertEqual((self.shown, self.opened), (['prp_settings'], ['right_level_editor']))
+        # gpio.read / gpio.set exist only on the UserDB tab "Remote Rights", never in the level editor (#4/D2)
+        self.assertEqual((self.shown, self.opened), (['prp_settings'], [('user_db', {'tab': 'rights'})]))
 
     def test_prp_tab_keeps_switch_of_same_transaction(self):
         """ the PRP tab saves prp_cfg from the mirror: in the same OK it must not undo the GPIO page's switch """
@@ -395,6 +401,58 @@ class TestFrameRealFacade(_Tk):
         self.assertEqual(frame._pin_box.get(), frame._get('rg_s_no_pins'))
         self.assertIn('disabled', frame._checks['remote_read'].state())
         self.assertFalse(_page.has_changes())
+
+
+class TestRightsTabWay(unittest.TestCase):
+    """ #4/D2: "Rights ..." leads to the UserDB tab "Remote Rights" - the only place of gpio.read / gpio.set """
+
+    def manager(self, win):
+        from gui.guiMain.guiMain_ToplevelManager import ToplevelManager
+        tm = ToplevelManager.__new__(ToplevelManager)
+        tm.userdb_win = win
+        tm._gui_root = SimpleNamespace(channel_index=1)
+        return tm
+
+    def test_open_window_shows_the_rights_tab(self):
+        calls = []
+        win = SimpleNamespace(lift=lambda key='': calls.append(('lift', key)),
+                              show_rights=lambda: calls.append('rights'))
+        tm = self.manager(win)
+        tm.open_user_db_win(tab='rights')
+        self.assertEqual(calls, [('lift', ''), 'rights'])
+        calls.clear()
+        tm.open_user_db_win()                       # without tab: as before, the tab stays
+        self.assertEqual(calls, [('lift', '')])
+
+    def test_new_window_shows_the_rights_tab(self):
+        made = []
+
+        class FakeUserDB:
+            def __init__(self, root, key):
+                made.append(key)
+                self.shown = False
+
+            def show_rights(self):
+                self.shown = True
+        tm = self.manager(None)
+        with patch('gui.guiMain.guiMain_ToplevelManager.UserDB', FakeUserDB), \
+                patch('gui.guiMain.guiMain_ToplevelManager.channel_row', lambda root, ch: {'to_call': 'MD3ABC'}):
+            tm.open_user_db_win(tab='rights')
+        self.assertEqual(made, ['MD3ABC'])
+        self.assertTrue(tm.userdb_win.shown)
+
+    def test_userdb_window_selects_its_rights_page(self):
+        from gui.UserDB.guiUserDB import UserDB
+        sel = []
+        win = UserDB.__new__(UserDB)
+        win._tab_ctl = SimpleNamespace(select=sel.append)
+        win._rights_page = 'tab5'
+        win.show_rights()
+        self.assertEqual(sel, ['tab5'])
+        src = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                                'gui', 'UserDB', 'guiUserDB.py')).read()
+        self.assertIn("self._tab_ctl, self._rights_page = tabControl, tab5", src)
+        self.assertIn("GUI_PRP_Rights(tab5, self)", src)   # the page shown is the rights tab
 
 
 class TestPrpTabSource(unittest.TestCase):
@@ -432,6 +490,10 @@ class TestFit(__import__('settings_fit_base').PageFitTest):
         q = patch('poptGPIO.remote_gpio.onewire_pins', return_value=[])
         q.start()
         self.addCleanup(q.stop)
+        # no hardware read in the page's table on a Pi (pinctrl there knows BCM 2 as ALT; DIREWOLF>GUI-2-19)
+        r = patch('gui.settings.guiGPIO_Settings.GPIOSettings.read_pin', staticmethod(lambda pin: None))
+        r.start()
+        self.addCleanup(r.stop)
 
     def test_fits(self):
         from settings_fit_base import THEMES, all_langs
