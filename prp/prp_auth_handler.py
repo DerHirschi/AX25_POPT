@@ -669,9 +669,12 @@ class PRPAuthHandler:
         (_pending_key is set exactly when we sent one): an unasked ACK would set remote login_ok without any
         login (SECURITY>PRP-56 MUSS 1, KOORDINATION 25.12.). An ACK counts only after our response with the
         password went out (_pending_key): a challenge alone sets _cli_nonce and proves nothing (SECURITY>PRP-57).
-        A NACK counts while any login of ours waits (challenge or response); it only sets False. """
+        A NACK counts while any login of ours waits (request, challenge or response); it only sets False.
+        B3 (R72 bug hunt): the server refuses a request at once with a NACK, before any challenge ('no handshake',
+        'blocked'); dropped, our login waited LOGIN_WAIT_S and blocked the next (auto) login. """
         success = payload == PRP_ACK
-        if self._pending_key is None and (success or self._cli_nonce is None):
+        asked = self._cli_nonce is not None or getattr(self, '_login_since', None) is not None
+        if self._pending_key is None and (success or not asked):
             log_throttled(logger, logging.WARNING, ('prp_auth_unasked_ack', self._prp_root.uid),
                           f"PRP Auth: login {'ACK' if success else 'NACK'} without our own login request dropped"
                           f" - UID: {self._prp_root.uid}")

@@ -264,6 +264,43 @@ def test_cli_identity_without_sent_handshake_is_not_done(restore_prp_cfg):
     assert root.prp_state_manager.get_remote('stat_identy') is None
 
 
+def test_done_survives_our_new_attempt_until_its_end(restore_prp_cfg):
+    """ B3 (R72 bug hunt, spec section 4): after the peer's valid request the handshake is done; our own new
+    attempt does not end it while it runs (the peer's login is not refused 'no handshake' in between); its
+    timeout or NACK ends it """
+    for end in ('answer', 'nack', 'timeout'):
+        root = _FakePRPRoot(timeout=60)
+        handler = PRPHandshakeHandler(root)
+        assert handler.is_completed is False
+        handler.handle_cmd(b'{PoPT-2.123.64-4}\x00')
+        assert handler.is_completed is True
+        assert handler.initiate() is True
+        assert handler.is_pending is True
+        assert handler.is_completed is True, end                # while our attempt runs
+        if end == 'answer':
+            assert handler.handle_resp(b'{PoPT-2.123.64-4}\x00') is True
+            assert handler.is_completed is True
+            continue
+        if end == 'nack':
+            handler.handle_resp(PRP_NACK)
+        else:
+            handler._pending_since -= 61
+            handler.tasker()
+        assert handler.is_completed is False, end
+        assert root.prp_state_manager.get_remote('stat_identy') is None
+
+
+def test_identity_set_alone_is_not_done(restore_prp_cfg):
+    """ B3: only a valid exchange makes it done, not an identity written by someone else """
+    root = _FakePRPRoot()
+    handler = PRPHandshakeHandler(root)
+    root.prp_state_manager.set_remote('stat_identy', _FakeIdent('{PoPT-2.123.64-4}'))
+    assert handler.is_completed is False
+    handler.initiate()
+    handler.handle_resp(b'{PoPT-2.123.64-4}')                   # short form answer
+    assert handler.is_completed is True
+
+
 # unittest: run the test functions above (tests/fn_testcase.py)
 from tests.fn_testcase import function_test_case  # noqa: E402
 

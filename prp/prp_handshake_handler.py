@@ -28,6 +28,7 @@ class PRPHandshakeHandler:
 
         self._pending       = False  # Warte auf Response?
         self._pending_since = None
+        self._done          = False  # B3: a valid identity was exchanged (answer or request of the peer)
 
     @property
     def is_pending(self):
@@ -35,7 +36,10 @@ class PRPHandshakeHandler:
 
     @property
     def is_completed(self):
-        return self._state_manager.get_remote('stat_identy') is not None and not self._pending
+        """ B3 (R72 bug hunt, spec section 4): done after a valid answer or a valid request of the peer; a new
+        attempt of ours does not end it while it runs (the peer's login would be refused 'no handshake' in
+        between), only its timeout or NACK does """
+        return getattr(self, '_done', False) is True and self._state_manager.get_remote('stat_identy') is not None
 
     def tasker(self):
         if not self._pending or self._pending_since is None:
@@ -50,6 +54,7 @@ class PRPHandshakeHandler:
         """ our attempt ended without success (timeout, NACK) """
         self._pending = False
         self._pending_since = None
+        self._done = False
         self._set_remote_identy(None)
         # B4 (R72 bug hunt): "no auto login after this handshake" belonged to this attempt only; left standing it
         # would silently skip the auto login of the next good handshake
@@ -170,6 +175,7 @@ class PRPHandshakeHandler:
 
         logger.info(f"PRP Handshake: {self._prp_root.uid} identity {remote_identy.software} {remote_identy.version}")
         self._set_remote_identy(remote_identy)
+        self._done = True
 
         if not is_response:
             self._send_response(True, short_format=True)
@@ -196,6 +202,7 @@ class PRPHandshakeHandler:
             return False
 
         self._set_remote_identy(remote_identy)
+        self._done = True
         logger.info(f"PRP Handshake: {self._prp_root.uid} identity {remote_identy.software} {remote_identy.version}")
 
         # States verarbeiten
