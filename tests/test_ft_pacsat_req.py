@@ -59,7 +59,8 @@ class PortLinkTest(unittest.TestCase):
     def test_send_raw_pid(self):
         port = _Port()
         self.assertTrue(self.link(port).send('MD2ABC', 0xBB, b'\x12', '0'))
-        self.assertEqual(port.sent, [dict(own_call='MD1XYZ', add_str='MD2ABC', text=b'\x12', pid=0xBB)])
+        self.assertEqual(port.sent, [dict(own_call='MD1XYZ', add_str='MD2ABC', text=b'\x12', pid=0xBB,
+                                          cmd_poll=(True, False))])
 
     def test_raw_pid_by_connected_waiting(self):
         port = _Port(raw=False)

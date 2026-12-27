@@ -35,6 +35,8 @@ Server-Regeln. Ein **Mitschnitt eines TNN-Servers** im Testnetz (24.12.2026) hat
 dem höherwertigen Byte zuerst, 244 Byte Daten je Rahmen; die 0xBD-Rahmen tragen nach 17 Byte Kopf den PFH der Datei
 ohne Ende-Eintrag (0x40 = neueste Datei); Anforderungen beantwortet TNN nicht. Offen bleiben nur die Lage des E-Bits
 und der Aufbau von Verzeichnis-Anforderungen. Stufe 1 setzt beide Dateien des Mitschnitts unverändert zusammen.
+Ein zweiter Lauf (27.12.2026, Abschnitt 9.1) hat die Stufen 1–3 gegen TNN bestätigt. Seit R71 sendet PoPT alle
+PACSAT-Rahmen wie TNN als AX.25-Kommando, aber ohne Poll-Bit [PB-29].
 
 ## 1. Purpose
 
@@ -68,6 +70,10 @@ significant bit (rule 4).
   (A.3.1); the flags byte (bit 4, 2.2) is a second check, not the first.
 * **[PB-2]** Frames with PID 0xBB/0xBD that are not UI frames (I frames of a connection) are not evaluated as
   broadcasts. (The paper's section 4 "headers inside I frames" is not supported.)
+* **[PB-29]** PoPT sends every PACSAT UI frame (hole requests, file and directory broadcasts) as an AX.25
+  **command** (C bit set in the destination SSID byte, clear in the source SSID byte), **without** the poll bit. TNN
+  sends its broadcasts as commands with the poll bit set (R70 capture, 9.1); PoPT asks for no answer frame, so it
+  leaves P clear. Up to R70 PoPT sent responses (`send_UI_frame` default). Receiving ignores the C/R and P bits.
 * Digipeater path: broadcasts are evaluated whatever path they came over; PoPT sends them without a path unless the
   sysop sets one (6.4).
 
@@ -553,6 +559,18 @@ type 0, the PFH with the extended items 0x10–0x18, BID (0x21), title (0x22) an
 (0x26: PoPT keeps only the last element), a frame every ~2 s per burst, the directory entry of a file in step with its
 file frames. Still open, not needed for stage 1: the position of E, the layout of directory requests.
 
+### 9.1 R70 run (stages 1–3 against TNN)
+
+A second run in the testnet (DEV-TestBBS, 27.12.2026, report pacsat_r70, own KISS port, nothing on the live net):
+TNN node and two PoPT test copies (MD9PRX: receiver, requests, server; MD9PRY: receiver). Replay excerpt (29
+different frames, the order of all 2898, with the AX.25 command/response and poll bits, node call renamed MD3TNN):
+`tests/replay_pacsat_r70_excerpt.json.gz`, used by `tests/test_ft_pacsat_r70_capture.py`.
+
+* Stage 1: the TNN file (3603 bytes; TNN turns CR into CRLF and appends ^Z) complete, SHA-256 as stored by TNN.
+* Stage 2: hole request CC = 2 to the node call, `block_size` 147 = PACLEN 160 of the test port − 13 (3.5, item 5).
+* Stage 3: PoPT's file collected by the second copy with the same SHA-256; 9.6 % air time in 600 s (cap 10 %).
+* TNN's 0xBB/0xBD frames are AX.25 commands with P set; PoPT's were responses → [PB-29] since R71.
+
 ## 10. Test rules for DEV-Testwache
 
 The protocol tests are written independently from this document. Each [PB-n] above is a rule; the vectors of 2.7 are
@@ -562,7 +580,8 @@ exact. Minimum set:
    `crc_swapped` [PB-14].
 2. Header: VV ≠ 0, bit 4 set, block mode, bit-granular length, offset overflow → drop [PB-3]–[PB-7]; bits 5–7 set →
    accepted [PB-4].
-3. Envelope: PID 0xBB to `QST-1` = broadcast, to another call = request, I frame = ignored [PB-1] [PB-2].
+3. Envelope: PID 0xBB to `QST-1` = broadcast, to another call = request, I frame = ignored [PB-1] [PB-2]. PoPT's own
+   requests and broadcasts are AX.25 commands without the poll bit; C/R and P of heard frames change nothing [PB-29].
 4. PFH: the 2.7 header parses to the values given; each mandatory item missing, doubled, out of order or with a wrong
    length → invalid; item running past the end → invalid without reading beyond; unknown items skipped; header
    checksum wrong → PFH collected again [PB-9]–[PB-13].

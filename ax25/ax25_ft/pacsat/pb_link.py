@@ -17,6 +17,9 @@ from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 
 PACLEN_FALLBACK = 128
+# AX.25 command frame, no poll bit (spec 3.5 / 3.6, [PB-23]): TNN sends its broadcasts as commands, the requests in
+# the TNN capture are commands; send_UI_frame's default (False, False) sent them as responses (TestBBS R70)
+CMD_POLL = (True, False)
 
 
 def raw_pid_ok(port) -> bool:
@@ -129,7 +132,7 @@ class PortLink:
                               f'PACSAT: port {port_id}: invalid call in {calls!r}, nothing sent')
                 return False
             add = ' '.join(calls)
-            return bool(port.send_UI_frame(own_call=own, add_str=add, text=bytes(info), pid=pid))
+            return bool(port.send_UI_frame(own_call=own, add_str=add, text=bytes(info), pid=pid, cmd_poll=CMD_POLL))
         except Exception as ex:
             log_throttled(logger, logging.ERROR, ('pacsat_tx', str(port_id)),
                           f'PACSAT: UI frame to {dest} on port {port_id} not sent: {ex!r}')

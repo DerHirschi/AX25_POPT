@@ -181,6 +181,8 @@ Neu:
   gehörten Server mit ihrem Verzeichnis und der eigene Server: Ausgangsordner mit Datei-Nummer, Luftzeit je Port,
   „Datei hinzufügen …“ und „Entfernen“. Die Zähler sind zugeklappt, „Hilfe“ erklärt den Reiter. Ist PACSAT aus,
   sagt der Reiter, wo man es einschaltet. Passt ohne Scrollen auf 1280×720, in 11 Sprachen.
+- Dateiübertragung, PACSAT: Anforderungen und eigene Rundsendungen gehen jetzt als AX.25-Kommando hinaus, wie bei
+  TNN (vorher als Antwort). Geprüft am Testnetz-Lauf vom 27.12. (Empfang, Nachfordern, eigener Server).
 - AX.25: Setzt die Gegenstation eine bestehende Verbindung mit SABM zurück, schickt PoPT nach dem UA erst nur einen
   Rahmen mit Poll statt des ganzen Fensters (auf 1200 Bd vorher bis zu 13 s am Stück). Nach der ersten Quittung gilt
   wieder das normale Fenster (als DAMA-Slave ohne Poll). Kommen SABM-Bündel (SABM weniger als 30 s auseinander, ein
