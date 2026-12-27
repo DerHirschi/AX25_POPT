@@ -655,6 +655,10 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "cfg.string_tab_remote_gpio_tips"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "cfg.string_tab_rights"
     },
     {
@@ -976,6 +980,10 @@
     {
       "optionDest": "hiddenimports",
       "value": "cli.cli_status_fmt"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cli.cli_udb_list"
     },
     {
       "optionDest": "hiddenimports",
