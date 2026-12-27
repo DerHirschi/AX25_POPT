@@ -51,6 +51,8 @@ LOG_TAG = 'poptGPIO remote: '
 REMOTE_PIN_DEFAULTS = dict(remote_read=False, remote_set=False, remote_max_s=3600, remote_pulse_ms=5000,
                            remote_name='')
 SENSORS_KEY = 'remote_sensors'
+WAY_PRP = 'prp'                 # the way of SET/PULSE over PRP (release_all)
+LIVE_TTL_S = 10.0               # SECURITY>KOORDINATION-540 K4: the live state and 1-Wire at most this old
 MIN_PULSE_MS = 100          # the hardware thread ends a pulse itself (write_until): no 1000 ms tick any more
 STALE_DEFAULT_S = 300       # a sensor without a known read interval (DIREWOLF>PRP-5 (4))
 U16 = P.U16_MAX
@@ -289,7 +291,7 @@ def released_sensors(gpio_cfg) -> list:
 
 # ------------------------------------------------------------------------------------------- the GPIO side
 class RemoteGpio:
-    def __init__(self, gpio, cfg=None, store=None, dw_pins=None, wall=time.time):
+    def __init__(self, gpio, cfg=None, store=None, dw_pins=None, wall=time.time, mono=time.monotonic):
         """ gpio: the running poptGPIO_main (timed_write, times_left, clear_times, get_snapshot, get_pin_conf,
             get_gpio_conf, cfg_generation). cfg: POPT_CFG (rules, ports, Dire Wolf instances). dw_pins():
             the pins of the managed Dire Wolf instances (core_setup.dw_gpio_pins) """
@@ -304,12 +306,16 @@ class RemoteGpio:
         self._store = store
         self._dw_pins = dw_pins or self._dw_pins_of_cfg
         self._wall = wall
+        self._mono = mono
         self._lock = threading.RLock()      # hub and CLI thread (DIREWOLF>PRP-5 (6))
         self._key = None                    # (cfg_generation, inputs crc) the layout was built for
         self._built = None                  # (layout key, Layout, {pin: pin_conf}, {pin: [why]})
-        self._live = (None, {})             # (cfg_generation, {pin: live state}): pinctrl once per config
-        self._onewire = (None, [])          # (cfg_generation, 1-Wire pins)
-        self._way_times = {}                # {pin: way} whose way_write started the running time of the pin
+        self._live = (None, None, {})       # (cfg_generation, read at, {pin: live state}): LIVE_TTL_S at most
+        self._onewire = (None, None, [])    # (cfg_generation, read at, 1-Wire pins)
+        self._live_epoch = 0                # +1 when a fresh read before a switch differs: the layout is new
+        self._way_times = {}                # {pin: (way, call)} whose way_write started the running time of the pin
+        self._prp_calls = {}                # {pin: call} of the last SET/PULSE over PRP (release_all)
+        self._way_on = {}                   # {(way, pin): monotonic time of its last switch away from REST}
 
     def _dw_pins_of_cfg(self):
         from core.ext_process.core_setup import dw_gpio_pins
@@ -324,9 +330,9 @@ class RemoteGpio:
         ports = self._cfg.get_port_CFGs() or {}
         dw = sorted(map(str, self._dw_pins() or ()))
         gen = getattr(self.gpio, 'cfg_generation', 0)
-        if self._onewire[0] != gen:         # SECURITY KANN 2: firmware config and sysfs once per generation
-            self._onewire = (gen, onewire_pins(self._cfg))
-        onewire = self._onewire[1]
+        if self._onewire[0] != gen or self._stale(self._onewire[1]):     # per generation, at most LIVE_TTL_S
+            self._onewire = (gen, self._mono(), onewire_pins(self._cfg))  # (SECURITY KANN 2, SEC-540 K4)
+        onewire = self._onewire[2]
         inputs = repr((sorted(map(str, dcd_pins(ports).values())), sorted(automation_owners({}, rules)), dw,
                        onewire if onewire is None else sorted(onewire)))
         key = (getattr(self.gpio, 'cfg_generation', 0), zlib.crc32(inputs.encode('utf-8')))
@@ -338,7 +344,8 @@ class RemoteGpio:
         releases = repr([repr(gpio_cfg.get(SENSORS_KEY))] + sorted(
             (str(n), sorted(remote_pin_cfg(c).items()), c.get('pin_dir_in'), c.get('value'), c.get('polarity_high'),
              c.get('task_name'), repr(c.get('taken_despite'))) for n, c in gpio_cfg.items() if isinstance(c, Mapping)))
-        layout_key = (key, tuple(sorted(outputs)), releases)        # also an in-place change of gpio_cfg
+        self._live_state(None)                                      # TTL over: the cache is new
+        layout_key = (key, tuple(sorted(outputs)), releases, self._live[:2], self._live_epoch)
         if self._built is not None and self._built[0] == layout_key:
             _k, lay, pins, why = self._built
         else:
@@ -374,21 +381,42 @@ class RemoteGpio:
                        limits=tuple(sorted(limits)), sensors=sensors, names=tuple(sorted(names)))
         return lay, pins, why
 
+    def _stale(self, read_at) -> bool:
+        return read_at is None or not 0 <= self._mono() - read_at < LIVE_TTL_S
+
+    def _read_live(self, pin):
+        ask = getattr(self.gpio, 'pin_live', None)
+        try:
+            state = ask(pin) if callable(ask) else None
+        except Exception as ex:
+            logger.warning(LOG_TAG + f"pin {pin}: live state not read ({type(ex).__name__})")
+            state = None
+        return state if isinstance(state, str) and state else None
+
     def _live_state(self, pin):
-        """ what the kernel shows for a pin to release ('gpio', its ALT function, None = not known), read once
-            per cfg_generation (pinctrl is a process). Not known locks fail closed (remote_conflicts) """
+        """ what the kernel shows for a pin to release ('gpio', its ALT function, None = not known), cached per
+            cfg_generation for at most LIVE_TTL_S (pinctrl is a process); a switch reads its pin fresh
+            (_fresh). Not known locks fail closed (remote_conflicts). pin None: only renews a stale cache """
         gen = getattr(self.gpio, 'cfg_generation', 0)
-        if self._live[0] != gen:
-            self._live = (gen, {})
-        if pin not in self._live[1]:
-            ask = getattr(self.gpio, 'pin_live', None)
-            try:
-                state = ask(pin) if callable(ask) else None
-            except Exception as ex:
-                logger.warning(LOG_TAG + f"pin {pin}: live state not read ({type(ex).__name__})")
-                state = None
-            self._live[1][pin] = state if isinstance(state, str) and state else None
-        return self._live[1][pin]
+        if self._live[0] != gen or self._stale(self._live[1]):
+            self._live = (gen, self._mono(), {})
+        if pin is None:
+            return None
+        if pin not in self._live[2]:
+            self._live[2][pin] = self._read_live(pin)
+        return self._live[2][pin]
+
+    def _fresh(self, pins):
+        """ SECURITY>KOORDINATION-540 K4: before a switch its pins are read again (a dtoverlay or pinctrl at
+            run time); a different state builds the layout anew """
+        self._live_state(None)
+        for pin in pins:
+            if not 0 <= pin < P.PIN_COUNT:
+                continue
+            state = self._read_live(pin)
+            if pin not in self._live[2] or self._live[2][pin] != state:
+                self._live[2][pin] = state
+                self._live_epoch += 1
 
     def _why(self, pin, pin_conf, gpio_cfg, rules, ports, dw, outputs, onewire) -> list:
         why = remote_conflicts(pin, gpio_cfg, rules, ports, dw, live=self._live_state(pin), onewire=onewire)
@@ -403,6 +431,7 @@ class RemoteGpio:
             values already (and the worker dropped the times); otherwise REST is written here """
         gone = self.gpio.clear_times()
         self._way_times.clear()
+        self._prp_calls.clear()
         if gen_changed or not gone:
             return
         pin_cfg = self.gpio.get_pin_conf() or {}
@@ -486,6 +515,7 @@ class RemoteGpio:
             the same checks as remote_set - remote_conflicts with live state, 1-Wire, taken_despite, plus
             'no_rest' and 'busy' (not held as output). Updates the inputs first (a change ends running times) """
         with self._lock:
+            self._fresh([int(pin)])
             self._current()
             gpio_cfg = self.gpio.get_gpio_conf() or {}
             conf = None
@@ -500,36 +530,72 @@ class RemoteGpio:
             rules = self._cfg.get_automation_rules_cfg() or {}
             ports = self._cfg.get_port_CFGs() or {}
             dw = sorted(map(str, self._dw_pins() or ()))
-            return conf, self._why(int(pin), conf, gpio_cfg, rules, ports, dw, outputs, self._onewire[1])
+            return conf, self._why(int(pin), conf, gpio_cfg, rules, ports, dw, outputs, self._onewire[2])
 
-    def way_write(self, pin: int, value: int, dur_s, way: str):
+    def way_write(self, pin: int, value: int, dur_s, way: str, call=None):
         """ switch for another way after way_check (same lock, same write_until with the emergency brake):
-            -> (result, level); a dur_s marks the running time as the way's (way_running). TimeoutError: the
-            hardware thread did not answer (the caller says busy) """
+            -> (result, level); a dur_s marks the running time as the way's (way_running, release_all).
+            TimeoutError: the hardware thread did not answer (the caller says busy) """
         with self._lock:
             pin = int(pin)
             self._way_times.pop(pin, None)
             res = self._write(pin, int(value), dur_s)
             if dur_s and res[0] == P.R_DONE:
-                self._way_times[pin] = str(way)
+                self._way_times[pin] = (str(way), call)
+                self._way_on[(str(way), pin)] = self._mono()
             return res
+
+    def way_since_on(self, pin: int, way: str):
+        """ seconds since this way last switched the pin away from REST (way_write with a time), None: never """
+        with self._lock:
+            t = self._way_on.get((str(way), int(pin)))
+            return None if t is None else max(0.0, self._mono() - t)
 
     def way_running(self, pin: int, way: str) -> bool:
         """ True while the running time of the pin is the one this way started (no SET or PULSE of PRP and no
             change of the inputs since) """
         with self._lock:
             pin = int(pin)
-            if self._way_times.get(pin) != str(way):
+            if (self._way_times.get(pin) or (None,))[0] != str(way):
                 return False
             if pin not in (self.gpio.times_left() or {}):
                 self._way_times.pop(pin, None)
                 return False
             return True
 
+    def release_all(self, way=None, call=None) -> list:
+        """ SECURITY>KOORDINATION-540 SOLL 4, "switching off always works": every running time of the way ends
+            NOW with the pin's REST (way None: all ways; WAY_PRP: the times of SET/PULSE over PRP; call: only the
+            times this caller started). For: MQTT bridge stopped, ui_gpio_enabled off, a right withdrawn.
+            -> [(pin, way, call, outcome)] for the caller's audit; outcome 'ok', 'hw_error' or 'busy' (no answer
+            in 2 s: the end time then stays due, the hardware thread writes REST when it is free) """
+        out = []
+        with self._lock:
+            left = self.gpio.times_left() or {}
+            pin_cfg = self.gpio.get_pin_conf() or {}
+            for pin in sorted(int(p) for p in left):
+                owner, by = self._way_times.get(pin) or (WAY_PRP, self._prp_calls.get(pin))
+                if (way is not None and owner != str(way)) or (call is not None and by != call):
+                    continue
+                rest = (pin_cfg.get(f'pin_{pin}') or {}).get('value', False)
+                if rest is None:
+                    continue                # no rest value: never written (the worker had no time either)
+                try:
+                    outcome = 'ok' if self._write(pin, int(bool(rest)), None)[0] == P.R_DONE else 'hw_error'
+                except TimeoutError:
+                    outcome = 'busy'
+                if outcome == 'ok':
+                    self._way_times.pop(pin, None)
+                    self._prp_calls.pop(pin, None)
+                logger.info(LOG_TAG + f"pin {pin}: time of {owner} ended ({outcome})")
+                out.append((pin, owner, by, outcome))
+        return out
+
     def set_pins(self, entries, call=None, way=None) -> list:
         """ [(pin, value, dur_s)] -> [(pin, result, level)] in their order. call / way: for the caller's audit """
         out = []
         with self._lock:
+            self._fresh([int(e[0]) for e in entries])
             lay, _pins, why = self._current()
             limits = {lim.pin: lim for lim in lay.limits}
             for pin, value, dur in entries:
@@ -545,6 +611,7 @@ class RemoteGpio:
                     continue
                 timed = dur if value != lim.rest and dur > 0 else None      # REST or dur 0: no end time
                 self._way_times.pop(pin, None)                              # the time is PRP's now
+                self._prp_calls[pin] = call
                 out.append((pin,) + self._write(pin, value, timed))
         return out
 
@@ -552,8 +619,9 @@ class RemoteGpio:
         """ -> (result, level): the pin goes to the opposite of REST for ms (at least MIN_PULSE_MS, never more
             than MAX_PULSE_MS of the pin), then back to the level before the pulse """
         with self._lock:
-            lay, _pins, why = self._current()
             pin = int(pin)
+            self._fresh([pin])
+            lay, _pins, why = self._current()
             result = self._check(lay, why, pin)
             if result is not None:
                 return result, None
@@ -564,6 +632,7 @@ class RemoteGpio:
             if not lim.max_pulse_ms or ms > lim.max_pulse_ms:
                 return P.R_TOO_LONG, None
             self._way_times.pop(pin, None)
+            self._prp_calls[pin] = call
             return self._write(pin, 1 - int(lim.rest), ms / 1000.0, pulse=True)
 
     # ------------------------------------------------------------------ sensors

@@ -45,7 +45,8 @@ class MqttGate(unittest.TestCase):
         p = mock.patch.object(rg, 'onewire_pins', lambda cfg=None: self.onewire)
         p.start()
         self.addCleanup(p.stop)
-        self.rg = rg.RemoteGpio(self.gpio, cfg=self.cfg, store=Store(), dw_pins=lambda: self.dw, wall=Clock())
+        self.rg = rg.RemoteGpio(self.gpio, cfg=self.cfg, store=Store(), dw_pins=lambda: self.dw, wall=Clock(),
+                                mono=self.clock)
         p = mock.patch.object(mg, 'get_remote_gpio', lambda core: self.rg if core == 'core' else None)
         p.start()
         self.addCleanup(p.stop)
@@ -130,10 +131,26 @@ class MqttGate(unittest.TestCase):
         self.assertNotIn(17, self.gpio.times_left())
         self.assertEqual(mg.set('core', 17, False), (False, 'not_allowed'))  # no time of ours any more
         self.conf['pin_17']['mqtt_switch'] = True
+        self.clock.t += mg.MIN_GAP_S
         self.assertEqual(mg.set('core', 17, True), (True, 'ok'))
         self.rg.way_write(17, 1, 5.0, 'other')                              # another way takes the time over
         self.conf['pin_17']['mqtt_switch'] = False
         self.assertEqual(mg.set('core', 17, False), (False, 'not_allowed'))
+
+    def test_min_gap_and_release_all(self):
+        """ SECURITY>KOORDINATION-540 K10: ON at most every MIN_GAP_S per pin, OFF always; SOLL 4: MQTT off
+            ends the running MQTT times at once (not those of PRP) """
+        self.assertEqual(mg.set('core', 17, True), (True, 'ok'))
+        self.assertEqual(mg.set('core', 17, False), (True, 'ok'))           # OFF is never held back
+        self.assertEqual(mg.set('core', 17, True), (False, 'busy'))
+        self.assertFalse(self.be.level[17])
+        self.clock.t += mg.MIN_GAP_S
+        self.assertEqual(mg.set('core', 17, True), (True, 'ok'))
+        self.assertEqual(mg.set('core', 5, True), (True, 'ok'))             # its own gap per pin
+        self.assertEqual(mg.release_all('core'), [(5, 'ok'), (17, 'ok')])
+        self.assertEqual(self.gpio.times_left(), {})
+        self.assertFalse(self.be.level[17])
+        self.assertEqual(mg.release_all('other core'), [])                  # no GPIO part: nothing
 
     def test_no_rest_never_written(self):
         """ SECURITY>DIREWOLF-18 KANN 2: a released pin without a rest value (value None) is never switched """

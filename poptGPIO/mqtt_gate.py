@@ -7,6 +7,7 @@ release flag and the time limit are its own (sketch Q2). Tk-free, nothing Linux-
 
     pins(core) -> [{'pin', 'name', 'out', 'switchable', 'value', 'on', 'why'}]   released pins (discovery, state)
     set(core, pin, on) -> (ok, reason)                                      switch one output; never raises
+    release_all(core) -> [(pin, outcome)]       MQTT switched off: every running MQTT time ends NOW (REST)
 
 Settings per pin entry in gpio_cfg (a local only section: switched on only at the core's computer):
 
@@ -24,9 +25,10 @@ pin was started over MQTT - then REST, as at the end of the time - else not_allo
 Reasons of set(), a fixed set (DEV-Web reports refusals as mqtt_cmd_denied): 'ok', 'bad_value', 'not_set_up',
 'not_allowed' (mqtt_switch/mqtt_read not exactly True, mqtt_max_s missing or 0, an input), 'unknown' (live state
 not readable), 'alt' (ALT function), 'conflict' (every other reason of the checks), 'no_worker' (no GPIO part),
-'busy' (the hardware thread did not answer in 2 s), 'hw_error'. The caller writes the audit; this module logs
-only technically. set() may wait up to 2 s for the hardware thread: call it from a worker thread, not from the
-MQTT network thread.
+'busy' (the hardware thread did not answer in 2 s, or ON less than MIN_GAP_S after the last switch of the
+pin over MQTT: wear, SECURITY>KOORDINATION-540 K10 - OFF is never held back), 'hw_error'. The caller writes
+the audit; this module logs only technically. set() may wait up to 2 s for the hardware thread: call it from a
+worker thread, not from the MQTT network thread.
 """
 import logging
 from collections.abc import Mapping
@@ -38,6 +40,7 @@ from prp.prp_gpio import proto as P
 
 LOG_TAG = 'poptGPIO mqtt: '
 WAY = 'mqtt'
+MIN_GAP_S = 5.0                 # ON at most every 5 s per pin over MQTT (relays; OFF always goes)
 
 MQTT_PIN_DEFAULTS = dict(mqtt_read=False, mqtt_switch=False, mqtt_max_s=0, mqtt_name='')
 REASONS = ('ok', 'bad_value', 'not_set_up', 'not_allowed', 'unknown', 'alt', 'conflict', 'no_worker', 'busy',
@@ -164,7 +167,26 @@ def _switch(gate, pin, on):
     rest = int(bool(rest))
     if not on:
         return _write(gate, pin, rest, None)
+    since = gate.way_since_on(pin, WAY)
+    if since is not None and since < MIN_GAP_S:
+        log_throttled(logger, logging.WARNING, ('mqtt_gate_gap', pin),
+                      LOG_TAG + f"pin {pin}: ON again within {MIN_GAP_S:g} s refused")
+        return False, 'busy'
     return _write(gate, pin, 1 - rest, float(mq['mqtt_max_s']))
 
 
-__all__ = ['pins', 'set', 'mqtt_pin_cfg', 'MQTT_PIN_DEFAULTS', 'REASONS']
+def release_all(core) -> list:
+    """ SECURITY>KOORDINATION-540 SOLL 4: MQTT is switched off (bridge stopped, commands off) - every running
+        time started over MQTT ends now with REST. -> [(pin, outcome)] for the caller's audit, outcome 'ok',
+        'hw_error' or 'busy' (the end stays due in the hardware thread); never raises """
+    gate = _gate(core)
+    if gate is None:
+        return []
+    try:
+        return [(pin, outcome) for pin, _way, _call, outcome in gate.release_all(WAY)]
+    except Exception as ex:         # never into the MQTT side
+        logger.error(LOG_TAG + f"running times not ended ({type(ex).__name__}: {ex})")
+        return []
+
+
+__all__ = ['pins', 'set', 'release_all', 'mqtt_pin_cfg', 'MQTT_PIN_DEFAULTS', 'REASONS']

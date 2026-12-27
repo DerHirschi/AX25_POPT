@@ -368,7 +368,8 @@ class RemoteSide(unittest.TestCase):
         p = mock.patch.object(rg, 'onewire_pins', lambda cfg=None: list(self.onewire))
         p.start()
         self.addCleanup(p.stop)
-        self.rg = rg.RemoteGpio(self.gpio, cfg=self.cfg, store=self.store, dw_pins=lambda: self.dw, wall=self.wall)
+        self.rg = rg.RemoteGpio(self.gpio, cfg=self.cfg, store=self.store, dw_pins=lambda: self.dw, wall=self.wall,
+                                mono=self.clock)
 
     def test_layout(self):
         lay = self.rg.layout()
@@ -459,9 +460,41 @@ class RemoteSide(unittest.TestCase):
         self.assertEqual(self.rg.pulse(5, 200), (P.R_CONFLICT, None))
         calls = []
         self.be.pin_state = lambda p: calls.append(p) or {'alt': None}
-        self.rg.set_pins([(17, 1, 5)])
         self.rg.layout()
-        self.assertEqual(calls, [])                                         # cached per cfg_generation
+        self.rg.state()
+        self.assertEqual(calls, [])                                         # the display: from the cache
+        self.rg.set_pins([(17, 1, 5)])
+        self.assertEqual(calls, [17])                                       # a switch reads its pin fresh (K4)
+        self.clock.t += rg.LIVE_TTL_S + 1
+        self.rg.layout()
+        self.assertIn(5, calls)                                             # the cache at most LIVE_TTL_S old
+
+    def test_alt_at_run_time_seen_before_the_switch(self):
+        """ SECURITY>KOORDINATION-540 K4: a pinctrl / dtoverlay at run time (no new cfg_generation) is seen by
+            the next SET or PULSE of that pin, not only after a reinit """
+        self.assertIn(17, P.pins_of(self.rg.layout().set_mask))
+        self.alt[17] = 'a5 SPI1'                                            # no reinit, no new generation
+        self.assertEqual(self.rg.set_pins([(17, 1, 5)]), [(17, P.R_CONFLICT, None)])
+        self.assertEqual(self.rg.pulse(17, 200), (P.R_CONFLICT, None))
+        self.assertNotIn(17, P.pins_of(self.rg.layout().set_mask))
+        self.alt[17] = None
+        self.assertEqual(self.rg.set_pins([(17, 1, 5)]), [(17, P.R_DONE, 1)])     # counter-check
+
+    def test_release_all(self):
+        """ SECURITY>KOORDINATION-540 SOLL 4: switching off ends the running times of the way at once """
+        rest = [self.be.level[p] for p in (5, 17, 22)]                      # physical, polarity as set up
+        self.rg.set_pins([(17, 1, 50)], call='MD1AAA')
+        self.rg.set_pins([(5, 1, 50)], call='MD2BBB')
+        with self.rg.way_lock():
+            self.assertEqual(self.rg.way_write(22, 0, 50.0, 'mqtt')[0], P.R_DONE)    # its rest is 1
+        self.assertEqual(self.rg.release_all('mqtt'), [(22, 'mqtt', None, 'ok')])
+        self.assertEqual(sorted(self.gpio.times_left()), [5, 17])
+        self.assertEqual(self.rg.release_all(rg.WAY_PRP, call='MD2BBB'), [(5, 'prp', 'MD2BBB', 'ok')])
+        self.assertEqual(sorted(self.gpio.times_left()), [17])
+        self.assertEqual(self.rg.release_all(), [(17, 'prp', 'MD1AAA', 'ok')])
+        self.assertEqual(self.gpio.times_left(), {})
+        self.assertEqual([self.be.level[p] for p in (5, 17, 22)], rest)
+        self.assertEqual(self.rg.release_all(), [])                          # nothing runs: nothing written
 
     def test_live_unknown_and_onewire(self):
         self.conf['pin_18'] = released(18)
