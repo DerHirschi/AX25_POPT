@@ -72,6 +72,12 @@ from fnc.str_fnc import format_number, find_eol, get_strTab
 
 
 _REFUSED_LOCK = threading.Lock()
+# R73 (KOORDINATION F6 SOLL 2): one speed store file for every BBS instance of the process - also the writer of an
+# old instance after a restart of the BBS. Each snapshot gets a generation when it is built; under the lock a
+# snapshot older than the one written last is never written (the last os.replace would win otherwise).
+_SPEED_LOCK = threading.Lock()             # held for a write (may take long on a slow disk)
+_SPEED_GEN_LOCK = threading.Lock()         # only for counting: never waits for the disk
+_SPEED_GEN = {'next': 0, 'written': 0}
 
 
 def _int_or(value, default: int) -> int:
@@ -488,27 +494,47 @@ class BBS:
         data = self._st().export_speeds(only_changed=True)
         if data is None:
             return False
+        with _SPEED_GEN_LOCK:
+            _SPEED_GEN['next'] += 1
+            gen = _SPEED_GEN['next']
         self._speed_saved = now
         if force:
-            return self._speed_write(data)
-        writer = threading.Thread(target=self._speed_write, args=(data,), name=self.SPEED_WRITER, daemon=True)
+            return self._speed_write(data, gen, wait=self.SPEED_JOIN_S)
+        writer = threading.Thread(target=self._speed_write, args=(data, gen), name=self.SPEED_WRITER, daemon=True)
         self._speed_writer = writer
         add = getattr(self.__dict__.get('_port_handler'), 'add_thread', None)
         if callable(add):
-            add(writer)
+            add(writer)             # refuses to start while a thread of the same name lives (an old instance's)
         else:
             writer.start()
+        if writer.ident is None:    # R73 F6 SOLL 1: not started - the snapshot back, again at the next turn
+            self._st().mark_speeds_changed()
+            log_throttled(BBS_LOG, logging.WARNING, 'bbs_speed_writer_busy',
+                          self._logTag + 'speed store: a writer still runs, written at the next turn')
+            return False
         return True
 
-    def _speed_write(self, data) -> bool:
-        """ the writer thread (or close()): the snapshot to the file; not written: again at the next turn """
+    def _speed_write(self, data, gen: int = None, wait: float = -1) -> bool:
+        """ the writer thread (or close(), which waits at most `wait` s for the lock): the snapshot to the file
+            unless a newer one is written already (SOLL 2); not written: again at the next turn """
         from bbs import bbs_speed_store
         from cfg.constant import CFG_bbs_data_path
+        if not _SPEED_LOCK.acquire(timeout=wait):
+            BBS_LOG.error(self._logTag + 'speed store: an older write still hangs, not written')
+            self._st().mark_speeds_changed()
+            return False
         try:
-            if bbs_speed_store.save(CFG_bbs_data_path, data):
-                return True
-        except Exception as ex:
-            BBS_LOG.error(self._logTag + f'speed store: writing failed: {ex!r}')
+            if gen is not None and gen < _SPEED_GEN['written']:
+                return True                         # a newer snapshot is in the file: this one is outdated
+            try:
+                if bbs_speed_store.save(CFG_bbs_data_path, data):
+                    if gen is not None:
+                        _SPEED_GEN['written'] = gen
+                    return True
+            except Exception as ex:
+                BBS_LOG.error(self._logTag + f'speed store: writing failed: {ex!r}')
+        finally:
+            _SPEED_LOCK.release()
         self._st().mark_speeds_changed()
         return False
 

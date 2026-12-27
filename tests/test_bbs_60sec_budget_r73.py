@@ -22,7 +22,7 @@ from bbs import bbs_speed_store as store
 from bbs.bbs_main import BBS
 from bbs.bbs_status import BBSStatus
 from cfg import log_helpers
-from cfg.logger_config import logger
+from cfg.logger_config import logger, BBS_LOG
 from tests.log_assert import assert_no_logs
 
 NOW = 1_800_000_000.0
@@ -247,6 +247,102 @@ class TestSpeedStoreWriter(unittest.TestCase):
         self.box._speed_writer.join(5)
         self.assertTrue(os.path.exists(os.path.join(self.dir, store.FILE_NAME)))
 
+
+
+class TestSpeedStoreRestart(unittest.TestCase):
+    """ KOORDINATION F6 SOLL (from DEV-Core's reading): (1) a writer that add_thread does not start loses no
+        snapshot; (2) an outdated snapshot never overwrites a newer one (writer of an old instance, close()) """
+    def setUp(self):
+        self.dir = tempfile.mkdtemp(prefix='popt_speed_r73b_')
+        self.addCleanup(shutil.rmtree, self.dir, True)
+        p = mock.patch('cfg.constant.CFG_bbs_data_path', self.dir)
+        p.start()
+        self.addCleanup(p.stop)
+        log_helpers._THROTTLE.reset()
+
+    def bbs(self, add_thread=None):
+        b = object.__new__(BBS)
+        b._logTag = 'T: '
+        b._status = BBSStatus()
+        b._speed_store_on = True
+        b._speed_saved = 0
+        if add_thread is not None:
+            b._port_handler = mock.Mock(add_thread=add_thread)
+        return b
+
+    def test_writer_not_started_keeps_the_snapshot(self):
+        """ the thread manager refuses a second live thread of the same name; popt_core.add_thread drops that """
+        from core.thread_manager import ThreadManager
+        with self.assertLogs(logger, logging.INFO):
+            tm = ThreadManager(None)
+        hold = threading.Event()
+        self.addCleanup(hold.set)
+        old = threading.Thread(target=hold.wait, args=(5,), name=BBS.SPEED_WRITER, daemon=True)
+        tm.add_thread(old)                                           # the old instance's writer, still running
+        b = self.bbs(add_thread=lambda th: None if tm.add_thread(th) else None)
+        measured(b._status, 'MD2BBS', 400)
+        with self.assertLogs(BBS_LOG, logging.WARNING) as got:
+            self.assertFalse(b._speed_store_flush())
+        self.assertIn('written at the next turn', ''.join(got.output))
+        self.assertIsNotNone(b._status.export_speeds(only_changed=True), 'the snapshot is not lost')
+
+    def test_late_writer_of_an_old_instance_does_not_overwrite(self):
+        later = []
+        old = self.bbs(add_thread=lambda th: later.append(th))      # starts later (busy machine)
+        measured(old._status, 'MD2BBS', 400)
+        old._speed_store_flush()
+        th, = later
+        new = self.bbs()
+        measured(new._status, 'MD2BBS', 400)
+        measured(new._status, 'MD3BBS', 600)
+        self.assertTrue(new._speed_store_flush(True))               # the newer snapshot, written first
+        th.start()
+        th.join(5)
+        self.assertEqual(sorted(store.load(self.dir)), ['MD2BBS', 'MD3BBS'])
+
+    def slow_first(self, gate, entered, write=True):
+        """ store.save: the first caller (the old writer) hangs until gate; any later one writes at once """
+        real, first = store.save, []
+
+        def save(folder, data):
+            if not first:
+                first.append(1)
+                entered.set()
+                gate.wait(5)
+                return real(folder, data) if write else True
+            return real(folder, data)
+        return save
+
+    def test_close_waits_for_the_lock_of_a_slow_writer(self):
+        gate, entered = threading.Event(), threading.Event()
+        old = self.bbs(add_thread=lambda th: th.start())
+        measured(old._status, 'MD2BBS', 400)
+        with mock.patch.object(store, 'save', self.slow_first(gate, entered)):
+            old._speed_store_flush()
+            self.assertTrue(entered.wait(5))                       # the old writer is in the middle of its write
+            new = self.bbs()
+            measured(new._status, 'MD3BBS', 600)
+            threading.Timer(0.2, gate.set).start()
+            self.assertTrue(new._speed_store_flush(True))           # after the old write, not before it
+            old._speed_writer.join(5)
+        self.assertEqual(sorted(store.load(self.dir)), ['MD3BBS'])
+
+    def test_close_gives_up_on_a_hanging_disk_and_keeps_the_data(self):
+        gate, entered = threading.Event(), threading.Event()
+        self.addCleanup(gate.set)
+        old = self.bbs(add_thread=lambda th: th.start())
+        measured(old._status, 'MD2BBS', 400)
+        with mock.patch.object(store, 'save', self.slow_first(gate, entered, write=False)), \
+                mock.patch.object(BBS, 'SPEED_JOIN_S', 0.1):
+            old._speed_store_flush()
+            self.assertTrue(entered.wait(5))
+            new = self.bbs()
+            measured(new._status, 'MD3BBS', 600)
+            with self.assertLogs(BBS_LOG, logging.ERROR):
+                self.assertFalse(new._speed_store_flush(True))
+            gate.set()
+            old._speed_writer.join(5)
+        self.assertIsNotNone(new._status.export_speeds(only_changed=True), 'kept for the next try')
 
 if __name__ == '__main__':
     unittest.main()
