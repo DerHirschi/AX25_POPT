@@ -41,11 +41,11 @@ MAX_PENDING    = 256        # frames waiting per tracker; more = the confirmatio
 MAX_HOLD_S     = 120.0      # a busy channel (DCD) holds a frame's time limit at most this long in all
 
 # ASCII digits only, channel 0..99 (Dire Wolf has fewer)
-_PTT_RE = re.compile(r'^PTT ([0-9]{1,2}) = ([01])\s*$', re.ASCII)
-_DCD_RE = re.compile(r'^DCD ([0-9]{1,2}) = ([01])\s*$', re.ASCII)
-_TX_RE  = re.compile(r'^\[([0-9]{1,2})([LH])\] (.*)$', re.ASCII)
+_PTT_RE = re.compile(r'^PTT ([0-9]{1,2}) = ([01])[ \t]*\Z', re.ASCII)
+_DCD_RE = re.compile(r'^DCD ([0-9]{1,2}) = ([01])[ \t]*\Z', re.ASCII)
+_TX_RE  = re.compile(r'^\[([0-9]{1,2})([LH])\] (.*)\Z', re.ASCII)
 _MON_RE = re.compile(r'^([A-Z0-9]{1,6}(?:-\d{1,2})?)>([A-Z0-9]{1,6}(?:-\d{1,2})?)((?:,[A-Z0-9]{1,6}(?:-\d{1,2})?\*?)*):'
-                     r'(.*)$', re.DOTALL | re.ASCII)
+                     r'(.*)\Z', re.DOTALL | re.ASCII)
 _CTL_RE = re.compile(r'^\((\w+) (cmd|res)(?:, n\(s\)=(\d+))?(?:, n\(r\)=(\d+))?(?:, [pf]=([01]))?', re.ASCII)
 
 _U_TYPES = {0x2F: 'SABM', 0x6F: 'SABME', 0x43: 'DISC', 0x0F: 'DM', 0x63: 'UA', 0x87: 'FRMR', 0x03: 'UI',

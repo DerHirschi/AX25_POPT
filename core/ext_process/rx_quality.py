@@ -29,11 +29,11 @@ from core.ext_process.ext_const import STATE_STARTING
 
 _CALL = r'[A-Z0-9]{1,6}(?:-[0-9]{1,2})?'
 # spec 3.1 (ASCII digits only, level 0..999): 4 spaces before the field, or 3 spaces, the mode (FX.25 / IL2P) and
-# 3 spaces. The field is taken loose (1..16 characters without space) and checked by _FIELD_RE.
+# 3 spaces. The field is taken loose (1..16 characters without space or line end) and checked by _FIELD_RE.
 _LEVEL_RE = re.compile(r'^(?:Digipeater (' + _CALL + r')(?: \(probably (' + _CALL + r')\))? |(' + _CALL + r') )'
                        r'audio level = ([0-9]{1,3})\(([0-9]{1,3})/([0-9]{1,3})\)'
-                       r'(?: {4}| {3}(FX\.25|IL2P) {3})([^ ]{1,16})$', re.ASCII)
-_FIELD_RE = re.compile(r'^[0-9_|:.+]{1,16}$', re.ASCII)
+                       r'(?: {4}| {3}(FX\.25|IL2P) {3})([^ \r\n]{1,16})\Z', re.ASCII)
+_FIELD_RE = re.compile(r'^[0-9_|:.+]{1,16}\Z', re.ASCII)
 # spec 3.2: [K.S] SRC>DST[,DIGI[*]]...:
 _RX_RE = re.compile(r'^\[([0-9]{1,2})\.([0-9]{1,2})\] (' + _CALL + r')>(' + _CALL + r')((?:,' + _CALL + r'\*?)*):',
                     re.ASCII)
@@ -46,7 +46,7 @@ LEVEL_HIGH_LINES = (
 FILLER_MAX = 3
 # spec 3.4: own FX.25 transmission fell back to plain AX.25
 _FX25_TOO_LONG_RE = re.compile(r'^FX\.25\[([0-9]{1,2})\]: Frame length of ([0-9]{1,5}) \+ overhead is too large '
-                               r'to encode\.$', re.ASCII)
+                               r'to encode\.\Z', re.ASCII)
 _FX25_FALLBACK = 'Unable to send FX.25.  Falling back to regular AX.25.'
 
 FEC_PLAIN = 0
