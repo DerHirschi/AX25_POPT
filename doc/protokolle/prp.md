@@ -1835,7 +1835,8 @@ Residual risks (documented):
 
 ### D.12 Client
 
-- The tab "Console" in the PRP admin window has:
+- The tab "Console" in the PRP admin window, mode "Linux shell" (beside "Admin requests"; no tab of its own),
+  has:
   - a head line "Everything is readable by all · session audited";
   - an input line with history and the output;
   - buttons Ctrl-C and Close;
@@ -1843,6 +1844,12 @@ Residual risks (documented):
 - Answers without a valid tag (D.4) are never shown; instead a line says "answer dropped (signature)".
 - The shell key of the peer is entered there ("set / not set").
 - The tab is greyed out with "the peer has no console" below `PRP_VER_SHELL`; nothing is sent there.
+- Signing and the check of answers run in the core (`prp/prp_shell/client.py`); the window reads rows
+  (`prp.shell_client`) and sends ops (`prp.shell_client_send`), both local only and `CORE_ONLY`. The output leaves
+  the core masked like the `RUN_COMMAND` output (addresses, `password=…`). A raw `prp.admin_request` with `SHELL`
+  is refused.
+- An unsigned refusal (checks 1–7 of D.5) is dropped too; the window shows only a fixed local hint (console off,
+  no key, call not released or brake), never the answer's text.
 
 ### D.13 Version and compatibility
 

@@ -1,6 +1,6 @@
 """
-PRIO 104 K1b: S2 facade, area prp, for the settings page PRP > Console (spec prp.md D.2, D.3). All local only and
-CORE_ONLY in core/ui_port/net_admin.py (also with gui.remote_system on, SECURITY>PRP-64 MUSS 2):
+PRIO 104 K1b/K6: S2 facade, area prp, for the settings (spec prp.md D.2, D.3) and the admin window (D.12). All
+local only and CORE_ONLY in core/ui_port/net_admin.py (also with gui.remote_system on, SECURITY>PRP-64 MUSS 2):
 
     prp.shell_state       (query)    {on, calls, root_ok, transcript, platform_ok, macos, root, warnings, usable,
                                       pairs, more, brake: [[base call or 'all', seconds left]]}; warnings
@@ -12,6 +12,8 @@ CORE_ONLY in core/ui_port/net_admin.py (also with gui.remote_system on, SECURITY
     prp.shell_key_set     (command)  own, peer, secret: the key pasted from the other end (32 hex / 26 Base32)
     prp.shell_key_remove  (command)  own, peer -> {removed, reason}
     prp.shell_brake_lift  (command)  -> {lifted}: every block of the brake and its global pause (D.8: local only)
+    prp.shell_client      (query)    K6: the console of the PRP admin window (rows of prp/prp_shell/client.py)
+    prp.shell_client_send (command)  K6: open / line / intr / close / poll to the remote, signed in the core
 
 No query, result or audit line holds a key except the result of shell_key_new (D.3). The audit writes '***'.
 """
@@ -188,3 +190,40 @@ def shell_key_remove(core, own, peer):
         raise _store_failed('prp.shell_key_remove', ex) from None
     _audit('shell_key_remove', own=own, peer=peer)
     return {'removed': True, 'reason': ''}
+
+
+# ------------------------------------------------------------------ K6: the client of the PRP admin window
+def _shell_client(core, ch_id, uid):
+    from prp.prp_admin.prpAdmin_client import get_admin_client
+    from prp.prp_shell.client import get_shell_client
+    from prp.prp_ui_port import _target
+    return get_shell_client(get_admin_client(_target(core, ch_id, uid)))
+
+
+@query('prp.shell_client', role='admin', local_only=True,
+       args={'ch_id': int, 'uid': str, 'since': (int, 0)})
+def shell_client(core, ch_id, uid, since):
+    """ the console of the PRP admin window (spec D.12): {state, end, busy, rate, warn, too_old, key_set, own,
+    peer, entries: [[n, kind, text]] after since, last}. Output of the remote leaves the core masked as the
+    RUN_COMMAND output (addresses, 'password=...': S2) """
+    from prp.prp_ui_port_admin import mask_text
+    try:
+        shell = _shell_client(core, ch_id, uid)
+    except JobFailed:               # no PRP on the channel, another station: nothing to show, nothing to send
+        return {'state': 'none', 'end': '', 'busy': False, 'rate': 0, 'warn': '', 'too_old': False,
+                'key_set': False, 'own': '', 'peer': '', 'entries': [], 'last': since}
+    rows = shell.rows(since)
+    rows['entries'] = [[n, kind, mask_text(text) if kind == 'out' else text] for n, kind, text in rows['entries']]
+    return rows
+
+
+@command('prp.shell_client_send', role='admin', local_only=True,
+         args={'ch_id': int, 'uid': str, 'op': str, 'line': (str, '')},
+         choices={'op': ('open', 'line', 'intr', 'close', 'poll')})
+def shell_client_send(core, ch_id, uid, op, line):
+    """ one op of the console to the remote (signed in the core with the pair's shell key); the answer comes in
+    prp.shell_client. Refused with the reason when nothing is sent (no key, no login, peer too old, busy) """
+    try:
+        _shell_client(core, ch_id, uid).send(op, line)
+    except ValueError as ex:
+        raise JobFailed(str(ex))

@@ -36,6 +36,7 @@ CORE_ONLY = frozenset({
     # PRIO 104 (spec prp.md D.2/D.3, SECURITY>PRP-64 MUSS 2): the console switch and its keys, also with remote_system
     'prp.shell_state', 'prp.shell_check', 'prp.shell_set', 'prp.shell_key_new', 'prp.shell_key_set',
     'prp.shell_key_remove', 'prp.shell_brake_lift',
+    'prp.shell_client', 'prp.shell_client_send',      # K6: the console of a station, not from the net (K-7)
 })
 
 # shell, computer, files and programs of the core's computer (SKIZZE §2.2 gui.remote_system, N173 F2)

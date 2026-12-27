@@ -27,7 +27,7 @@ OWN, ADMIN = 'MD2XYZ', 'MD1ABC-2'
 KEY = bytes(range(0x30, 0x40))
 NAMES_CMD = ('prp.shell_check', 'prp.shell_set', 'prp.shell_key_new', 'prp.shell_key_set', 'prp.shell_key_remove',
              'prp.shell_brake_lift')
-SAMPLE = {'own': OWN, 'peer': ADMIN, 'secret': keys.key_texts(KEY)['hex']}
+SAMPLE = {'own': OWN, 'peer': ADMIN, 'secret': keys.key_texts(KEY)['hex'], 'ch_id': 1, 'uid': 'u'}
 
 
 class _Cfg:

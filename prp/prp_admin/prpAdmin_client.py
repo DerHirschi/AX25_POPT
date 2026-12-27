@@ -191,6 +191,9 @@ class PRPAdminClient:
                     log_throttled(logger, logging.WARNING, ('prp_admin_link_closed', id(self)),
                                   f"PRP-Admin-Client: releasing job {job.sub_op} failed: {ex!r}")
             self._finish(job, JOB_ERROR, error='link closed')
+        shell = getattr(self, '_shell_client', None)
+        if shell is not None:
+            shell.link_closed()
         return len(open_jobs)
 
     def remote_version(self):
@@ -321,6 +324,9 @@ class PRPAdminClient:
                     job.on_done(job)
                 except Exception as e:     # GUI-Callback darf den Tasker nicht abbrechen
                     logger.error(f"PRP-Admin-Client: on_done Fehler ({job.sub_op}): {e}")
+        shell = getattr(self, '_shell_client', None)
+        if shell is not None:
+            shell.tick()                   # PRIO 104 K6: the shell's next poll (prp/prp_shell/client.py)
         return finished
 
     def _sync_login(self):

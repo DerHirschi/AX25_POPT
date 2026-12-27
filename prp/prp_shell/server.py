@@ -330,7 +330,7 @@ class ShellServer:
         self._transcript = audit.Transcript(client) if transcript_on(cfg) else None
         logger.warning(f"PRP shell: opened for {client} on {server}")
         body = {'status': 'ok', 'idle_min': lim['admin_shell_idle_min'], 'session_h': lim['admin_shell_session_h'],
-                'out_kb': lim['admin_shell_out_kb']}
+                'out_kb': lim['admin_shell_out_kb'], 'rate': int(self.rate_plan()[0])}     # D.6: bytes per answer
         pw = password_state(self._admin.prp_root.prp_rights, client)
         if pw != 'ok':                          # K-4: a short or unknown password warns, never bans (spec D.5)
             what = 'shorter than 10 characters' if pw == 'short' else 'of unknown length'
