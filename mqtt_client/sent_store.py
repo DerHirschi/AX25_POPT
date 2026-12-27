@@ -1,0 +1,64 @@
+"""
+PRIO 107 step 3 (sketch §3, Security KANN 2): the discovery config topics PoPT has published, per broker
+(mask_host), in <data>/mqtt/discovery_sent.json with mode 0600. Run-time data, not in POPT_CFG. With it the next
+connect removes what is no longer valid, also after a crash. Without a path: kept in memory only.
+A broken or foreign file counts as empty; writing never raises (a full disk costs only the clean-up).
+"""
+import json
+import logging
+import os
+
+from cfg.log_helpers import log_throttled
+
+logger = logging.getLogger(__name__)
+
+FILE_NAME = 'discovery_sent.json'
+TOPICS_MAX = 2000
+TOPIC_MAX = 256
+
+
+class SentStore:
+    def __init__(self, folder: str = ''):
+        self._path = os.path.join(folder, FILE_NAME) if folder else ''
+        self._data = self._load()
+
+    def _load(self) -> dict:
+        if not self._path:
+            return {}
+        try:
+            with open(self._path, encoding='utf-8') as f:
+                raw = json.load(f)
+        except (OSError, ValueError):
+            return {}
+        if not isinstance(raw, dict):
+            return {}
+        return {str(k)[:32]: sorted({t for t in v if isinstance(t, str) and len(t) <= TOPIC_MAX})[:TOPICS_MAX]
+                for k, v in raw.items() if isinstance(v, list)}
+
+    def topics(self, broker: str) -> set:
+        return set(self._data.get(broker, ()))
+
+    def set_topics(self, broker: str, topics):
+        topics = sorted(t for t in topics if isinstance(t, str) and len(t) <= TOPIC_MAX)[:TOPICS_MAX]
+        if topics == self._data.get(broker, []):
+            return
+        if topics:
+            self._data[broker] = topics
+        else:
+            self._data.pop(broker, None)
+        self._save()
+
+    def _save(self):
+        if not self._path:
+            return
+        tmp = self._path + '.tmp'
+        try:
+            os.makedirs(os.path.dirname(self._path), mode=0o700, exist_ok=True)
+            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, 'w', encoding='utf-8') as f:
+                json.dump(self._data, f, sort_keys=True)
+            os.chmod(tmp, 0o600)
+            os.replace(tmp, self._path)
+        except OSError as exc:
+            log_throttled(logger, logging.WARNING, ('mqtt', 'sent_store'), 'MQTT: %s not written (%s)', FILE_NAME,
+                          type(exc).__name__)

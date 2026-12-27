@@ -73,13 +73,17 @@ class MqttLink:
 
     def publish(self, sub: str, payload, retain: bool = False, qos: int = 0):
         """ queue only, never blocks on the network """
+        self.publish_topic(self.topic(sub), payload, retain=retain, qos=qos)
+
+    def publish_topic(self, topic: str, payload, retain: bool = False, qos: int = 0):
+        """ a full topic (discovery: <discovery_prefix>/...); queue only """
         with self._qlock:
             if len(self._queue) >= QUEUE_MAX:
                 self._queue.popleft()
                 self.dropped += 1
                 log_throttled(logger, logging.WARNING, ('mqtt', 'queue_full'),
                               'MQTT: out queue full, oldest message dropped (%d in all)', self.dropped)
-            self._queue.append((self.topic(sub), payload, qos, bool(retain)))
+            self._queue.append((topic, payload, qos, bool(retain)))
 
     def reset_halt(self):
         """ button 'reconnect' / changed config: the next step() tries at once, the auth series starts again """
@@ -211,11 +215,14 @@ class MqttLink:
         if adapter is not None:
             adapter.disconnect()
 
-    def close(self):
-        """ clean end: 'offline' (retain) before disconnecting. Never raises. """
+    def close(self, last=()):
+        """ clean end: the messages `last` (topic, payload, qos, retain: the discovery clean-up when MQTT is
+            switched off), then 'offline' (retain) before disconnecting. Never raises. """
         adapter = self._adapter
         try:
             if adapter is not None and self.state == STATE_CONNECTED:
+                for topic, payload, qos, retain in last:
+                    adapter.publish(topic, payload, qos=qos, retain=retain)
                 adapter.publish(self.topic(AVAILABILITY), 'offline', qos=1, retain=True)
         except Exception:       # noqa: BLE001 - the end goes on; the LWT says offline anyway
             pass

@@ -24,6 +24,8 @@ from cfg.log_helpers import log_throttled, mask_host
 from cfg.mqtt_cfg import base_call, effective_prefix, normalize_mqtt_cfg
 from mqtt_client import mqtt_link
 from mqtt_client.paho_check import PAHO_OK, paho_state
+from mqtt_client.publisher import HaPublisher
+from mqtt_client.sent_store import SentStore
 
 logger = logging.getLogger(__name__)
 
@@ -52,7 +54,10 @@ def client_id_of(cfg: dict, call='') -> str:
 
 class MqttService:
     def __init__(self, cfg_getter, security=None, call_getter=None, adapter_factory=None, paho_state_fn=paho_state,
-                 clock=time.monotonic, rand=random.random, threaded=True):
+                 clock=time.monotonic, rand=random.random, threaded=True, collect_fn=None, version='',
+                 data_dir=''):
+        """ collect_fn() -> the values for Home Assistant (mqtt_client/collect.py); data_dir: where
+            discovery_sent.json lives ('' = memory only) """
         self._cfg_getter = cfg_getter
         self._sec = security
         self._call_getter = call_getter or (lambda: '')
@@ -62,6 +67,12 @@ class MqttService:
         self._rand = rand
         self._threaded = threaded
         self._lock = threading.Lock()
+        self._collect = collect_fn or (lambda: {})
+        self._version = version
+        self._sent = None
+        self._data_dir = data_dir
+        self._publisher = None
+        self._pub_at = None
         self._cfg = {}
         self._link = None
         self._thread = None
@@ -160,13 +171,23 @@ class MqttService:
         self._link = mqtt_link.MqttLink(cfg, effective_prefix(cfg, call), client_id_of(cfg, call), self._factory,
                                         self._clock, self._rand, on_event=self._on_event, on_state=self._on_state,
                                         on_sent=self._on_sent)
+        if self._sent is None:
+            self._sent = SentStore(self._data_dir)
+        self._publisher = HaPublisher(cfg, call, self._version, self._collect, self._sent, self._link.broker,
+                                      self._clock)
+        self._pub_at = None
         self._state = ''
         self._register()
 
-    def _close_link(self):
+    def _close_link(self, clear=False):
+        """ clear: MQTT is switched off - the discovery entities go from Home Assistant first """
         link, self._link = self._link, None
+        publisher, self._publisher = self._publisher, None
         if link is not None:
-            link.close()
+            last = ()
+            if clear and publisher is not None and link.state == mqtt_link.STATE_CONNECTED:
+                last = publisher.clear_all()
+            link.close(last)
         self._unregister()
         self._state = STATE_OFF
 
@@ -179,15 +200,36 @@ class MqttService:
             self._cfg = cfg
             if self._link is not None:
                 self._link.reset_halt()
+            if self._publisher is not None:
+                self._publisher.set_cfg(cfg)        # groups, discovery, interval: the next tick takes them
             return
-        self._close_link()
+        self._close_link(clear=not cfg.get('enabled'))
         self._apply(cfg)
 
     def _turn(self) -> float:
         if self._reload_flag:
             self._do_reload()
         link = self._link
-        return link.step() if link is not None else None
+        if link is None:
+            return None
+        delay = link.step()
+        if link.state == mqtt_link.STATE_CONNECTED and self._publisher is not None:
+            self._publish_ha(link)
+        return delay
+
+    def _publish_ha(self, link):
+        try:
+            if link.connected_at != self._pub_at:
+                self._pub_at = link.connected_at
+                msgs = self._publisher.on_connected()
+            else:
+                msgs = self._publisher.tick()
+        except Exception as exc:       # noqa: BLE001 - Home Assistant data never stops the link
+            log_throttled(logger, logging.ERROR, ('mqtt', 'ha', type(exc).__name__),
+                          'MQTT: Home Assistant values not built (%s)', type(exc).__name__)
+            return
+        for topic, payload, qos, retain in msgs:
+            link.publish_topic(topic, payload, retain=retain, qos=qos)
 
     def _run(self, stop, wake):
         try:
