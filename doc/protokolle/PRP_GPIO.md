@@ -321,26 +321,22 @@ wait at most 2 s on the hardware thread.
 - **Times** (DIREWOLF>PRP-4):
   - `remote_gpio` itself keeps the table of deadlines, not the GpioWorker (the hardware thread only does setup,
     read, write and apply) and not the automation manager (its pulses belong to rules).
-  - `poptGPIO_main.gpio_tasker`, which the core calls every 0.5 s anyway, ticks the table. So a duration has a
-    resolution of 0.5 s.
-  - A new SET on the pin replaces a running deadline. At the end, `REST` is written through `GpioWorker.write`.
-  - **Pulses** do not run over the tick. The GpioWorker gets a small addition, a delayed write job: write, then
-    after MS write back, both in the hardware thread. Until that is there, a pulse is at least 1000 ms long
-    (lower limit `MIN_PULSE_MS`, a shorter MS is raised to it) and is rounded to 500 ms.
-    Raising never goes past the sysop's limit: if the raised pulse would be longer than `MAX_PULSE_MS` of the pin,
-    the answer is `TOO_LONG` and nothing pulses; the settings page does not offer a `MAX_PULSE_MS` between 1 and
-    999 while the delayed write is missing (SECURITY KANN on f0ca9b23a).
+  - **Built in R72 (DIREWOLF>PRP-6/-7, 7818b7c9e):** the hardware thread ends every deadline itself:
+    `GpioWorker.write_until(pin, level, dur_s, rest, pulse=False)`. The time runs from the real write; on every
+    round the thread checks it (monotonic clock) and writes `REST`, also with a hanging core tasker (SECURITY>PRP-75
+    KANN 2, the emergency brake). Durations and pulses end at the same place. `remote_gpio` only mirrors the
+    deadline (for `state()` `left_s`); a new SET overwrites the worker job, `VALUE = REST` ends it. The 0.5 s tick
+    of `gpio_tasker` is gone: it only calls `expire_due` when no hardware thread runs.
   - At shutdown `close_gpio_pins` sets the rest values (as today).
-  - KANN (SECURITY>PRP-75 KANN 2): an emergency brake in the GpioWorker, a deadline of its own per write job
-    that the hardware thread checks itself, so that a hanging core tasker cannot keep a pin on past its time
-    (the core watchdog reports a hanging tasker anyway).
-  - **Planned for the R72 build (DIREWOLF>PRP-6):** one mechanism for both. The GpioWorker gets
-    `write_until(pin, level, until, rest)`; the hardware thread checks the end time itself on every round
-    (monotonic clock) and writes `REST`, also with a hanging core tasker. Durations and pulses end there;
-    `remote_gpio` only mirrors the deadline (for `state()` `left_s`, and a new SET overwrites the worker job).
-    `gpio_tasker` then has no deadline end of its own. Once that is built, `MIN_PULSE_MS` may go below 1000 ms
-    (only bound by the round of the hardware thread). The GpioWorker belongs to the automation: DEV-Direwolf
-    agrees the change through the coordinator. Until it is built the tick of `gpio_tasker` above applies.
+  - **Pulses:** `MIN_PULSE_MS` = 100; a shorter MS is raised to it. Raising never goes past the sysop's limit: a
+    pin with `MAX_PULSE_MS` below 100 answers every pulse with `TOO_LONG` and nothing pulses. (The former rule
+    "the settings page offers no `MAX_PULSE_MS` between 1 and 999" is dropped.)
+  - `set_pins` checks `dur_s` 0 and `MAX_ON_S` once more itself (fail closed, after the service's check).
+  - Switchable is never a bus pin, nor a pin the hardware thread does not hold as an output (busy = `CONFLICT`).
+    The level `set_pins` gives back is already read back, so the `state()` after SET shows it.
+  - Sensors: `sensors()` gives `(idx, value, stale)`; `AGE_S` is the age of the oldest value there is, 65535
+    without any value. The sensor PIN is 255, unless `gpio_cfg['remote_sensors'][name]` is
+    `{'remote_read': True, 'pin': n}`.
   - After a restart the pins start with their `value` of `gpio_cfg`. Therefore **`REST` is that start value**;
     there is no key of its own (section 5).
 - **Layout and reinit:** there is no callback. On every call `layout()` compares two things:
@@ -427,8 +423,8 @@ The header line carries:
 
 ## 12. Open points
 
-- **O1 (answered, DIREWOLF>PRP-4):** the deadlines are kept in `remote_gpio`, ticked by `gpio_tasker`; pulses use
-  a delayed write of the worker; reinit is found through `cfg_generation` and a CRC (section 9).
+- **O1 (answered, DIREWOLF>PRP-4, built DIREWOLF>PRP-7):** the deadlines end in the hardware thread
+  (`write_until`), `remote_gpio` mirrors them; reinit is found through `cfg_generation` and a CRC (section 9).
 - **O2 (DEV-Rechte/DEV-UserDB):** add the right `gpio.read` (explicit_only) and show it in the rights editor.
 - **O3 (decided, KOORDINATION>PRP-74):** A22 only for UI frames; the CLI follows the normal CLI rules (section 10).
 - **O4 (answered, SECURITY>PRP-74):** the tag of the pair key is enough as login, with the right checked for the
