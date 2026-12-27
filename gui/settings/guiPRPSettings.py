@@ -21,6 +21,9 @@ WRAP = 760          # px: the hints of the options group (one width; 600 made th
 class PRPSettings(ttk.Frame):
     def __init__(self, tabctl, root_win=None):
         ttk.Frame.__init__(self, tabctl)
+        # R73 (live 2.127.90): the way to the core for cfg_tx (cfg_write.UP_ATTRS) - root_win was not kept, the
+        # PRP page saved nothing in PoPT since R67 ("without a way to the core")
+        self._settings_win = root_win
         self._getTabStr = lambda str_k: get_strTab(str_k, POPT_CFG.get_guiCFG_language())
 
         self._handshake_always_var = tk.BooleanVar(self)
