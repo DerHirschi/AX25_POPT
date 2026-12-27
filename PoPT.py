@@ -161,7 +161,7 @@ def parse_args(argv=None, nogui_default=None):
     tools.add_argument('--add-port', nargs='?', const='', default=None, metavar='TYPE,P1,P2[,NAME]',
                        help="add a port: AXIP,0.0.0.0,10093 | KISSTCP,127.0.0.1,8001 | "
                             "KISSSER,/dev/ttyUSB0,9600 | MESHTASTIC,host|device,4403 | MESHCORE,host|device,5000 | "
-                            "TELNET[,HOST,PORT] | TNC2EMU,RADIO|intern,tcp:PORT|pty:[LINK]|serial:DEV[:BAUD]"
+                            "TELNET[,HOST,PORT] | AX25KERNEL,ax0[,NAME] | TNC2EMU,RADIO|intern,tcp:PORT|pty:[LINK]|serial:DEV[:BAUD]"
                             "[,NAME[,CALL]] (without value: asks)")
     dw = parser.add_argument_group('Dire Wolf started by PoPT (run instead of PoPT and exit; stop PoPT first)')
     dw.add_argument('--extproc', metavar='PORT', default=None,

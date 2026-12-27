@@ -45,10 +45,53 @@ def _base(call: str) -> str:
     return str(call or '').upper().strip().split('-')[0]
 
 
-def raw_right_hint() -> str:
-    """ how to give the interpreter the right for raw sockets (no root for PoPT) """
-    return (f'PoPT needs the right CAP_NET_RAW for the AX.25 kernel port. Give it to the interpreter once, '
-            f'e.g.: setcap cap_net_raw=ep {os.path.realpath(sys.executable)}')
+def raw_right_hint(executable=None, prefix=None, base_prefix=None) -> str:
+    """ how to give the right for raw sockets (no root for PoPT). Never to the system Python (KOORDINATION, test of
+        the kernel port on a test server): every program run with it would get raw sockets. A venv of its own with
+        a copy of the interpreter (--copies) and the right only on that copy; PoPT runs as a normal user """
+    exe = os.path.realpath(executable or sys.executable)
+    prefix = sys.prefix if prefix is None else prefix
+    base = sys.base_prefix if base_prefix is None else base_prefix
+    head = ('PoPT needs the right CAP_NET_RAW for the AX.25 kernel port (no root). Never give it to the system '
+            'Python: every program started with it would get raw sockets.')
+    own_copy = False
+    if os.path.realpath(prefix) != os.path.realpath(base):
+        try:
+            root = os.path.realpath(prefix)
+            own_copy = os.path.commonpath([exe, root]) == root
+        except ValueError:          # other drive (Windows)
+            own_copy = False
+    if own_copy:
+        return (f'{head} This venv has its own interpreter copy; give the right to it once: '
+                f'sudo setcap cap_net_raw=ep {exe} - then start PoPT as a normal user with it.')
+    return (f'{head} Make a venv for PoPT with its own copy of the interpreter and give the right only to that '
+            f'copy: python3 -m venv --copies DIR; sudo setcap cap_net_raw=ep DIR/bin/python3; then start PoPT as a '
+            f'normal user: DIR/bin/python3 PoPT.py (this interpreter is {exe}, not an own copy).')
+
+
+def read_interface_call(ifname: str) -> str:
+    """ CALL-SSID of a kernel AX.25 interface (SIOCGIFHWADDR, no right needed), '' when it is not there or not
+        readable (no Linux, no such interface) """
+    if fcntl is None:
+        return ''
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+            ifreq = struct.pack('256s', str(ifname).encode()[:15])
+            answer = fcntl.ioctl(sock.fileno(), SIOCGIFHWADDR, ifreq)
+    except (OSError, ValueError, TypeError, AttributeError):
+        return ''
+    return ax25_hw_call(answer[18:25])
+
+
+def call_clash(if_call: str, station_calls) -> str:
+    """ the PoPT station call the interface call equals (compared without SSID), '' when none """
+    base = _base(if_call)
+    if not base:
+        return ''
+    for call in station_calls or ():
+        if _base(call) == base:
+            return str(call)
+    return ''
 
 
 class AX25KernelDEV(DeviceReopenMixin, AX25Port):

@@ -3167,6 +3167,9 @@ Neu:
   L3RTT-Laufzeit (Mittel, Maximum, Messungen).
 
 Fixes:
+- AX.25-Kernel-Port: Der Hinweis zum Recht CAP_NET_RAW nannte setcap auf das System-Python. Jetzt: eigenes venv mit
+  --copies, setcap nur auf dessen python, PoPT als normaler Benutzer. Neu: --add-port AX25KERNEL,ax0[,NAME] mit
+  Warnung, wenn das Interface das Rufzeichen einer PoPT-Station hat.
 - Dateiübertragung: Bricht die Verbindung mitten in einer Übertragung ab (DISC, DM, Timeout), endet sie jetzt
   bei allen Verfahren sauber als „Abbruch“. Bisher fehlte sie bei #BIN#, AutoBin, YAPP und YAPP-C im Verlauf, in
   der Statistik und im FT-Protokoll, und ein abgebrochener UDB-Abruf sperrte die Gegenstation bis zu 30 Minuten.
