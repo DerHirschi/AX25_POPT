@@ -30,7 +30,7 @@ class TestRegistry(unittest.TestCase):
 
     def test_only_in_the_entry_editor_with_texts(self):
         from cfg.string_tab import STR_TABLE
-        self.assertEqual(sorted(CLI_EXPLICIT_RIGHTS), sorted(GPIO))
+        self.assertTrue(set(GPIO) <= set(CLI_EXPLICIT_RIGHTS))      # R72 PRIO 110 adds pacsat_tx
         self.assertFalse(set(GPIO) & set(CLI_FUNCTION_RIGHTS), 'the level editor would offer them')
         self.assertTrue(set(GPIO) <= set(rights.custom_rights_items()))
         for item in GPIO:

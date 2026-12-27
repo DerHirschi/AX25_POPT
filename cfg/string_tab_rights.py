@@ -143,6 +143,9 @@ _DE_EN = {
     'func_right_gpio_read': ('GPIO lesen, nur dieses Rufzeichen (gpio_read)', 'Read GPIO, this call only (gpio_read)'),
     'func_right_gpio_set': ('GPIO schalten, nur dieses Rufzeichen, mit gpio_read (gpio_set)',
                             'Switch GPIO, this call only, with gpio_read (gpio_set)'),
+    # R72 PRIO 110: FS PACSAT, like gpio_* only in the rights tab of one entry
+    'func_right_pacsat_tx': ('PACSAT: Datei als Rundsendung einstellen, nur dieses Rufzeichen (pacsat_tx)',
+                             'PACSAT: put a file into the broadcast, this call only (pacsat_tx)'),
     # ------------------------------------------------------------ System-Web sysop access (KOORDINATION>RECHTE-18)
     'sysweb_title': (
         'System-Web (Sysop-Zugang)',
@@ -770,6 +773,16 @@ _TR_RIGHTS = {
         'Переключение GPIO, только этот позывной, с gpio_read (gpio_set)',
         'Перемикання GPIO, лише цей позивний, з gpio_read (gpio_set)',
         'Conmutar GPIO, solo este indicativo, con gpio_read (gpio_set)'),
+    'func_right_pacsat_tx': (
+        'PACSAT: bestand als uitzending plaatsen, alleen deze roepnaam (pacsat_tx)',
+        'PACSAT : mettre un fichier en diffusion, cet indicatif seulement (pacsat_tx)',
+        'PACSAT: vložit soubor do vysílání, jen tato značka (pacsat_tx)',
+        'PACSAT: wstawić plik do rozgłoszenia, tylko ten znak (pacsat_tx)',
+        'PACSAT: colocar um ficheiro na difusão, só este indicativo (pacsat_tx)',
+        'PACSAT: mettere un file in diffusione, solo questo nominativo (pacsat_tx)',
+        'PACSAT: поставить файл в рассылку, только этот позывной (pacsat_tx)',
+        'PACSAT: поставити файл у розсилку, лише цей позивний (pacsat_tx)',
+        'PACSAT: poner un archivo en la difusión, solo este indicativo (pacsat_tx)'),
     'func_right_beacon_sysop': (
         'Bakens instellen en wijzigen zonder SYS (beacon_sysop)',
         'Définir et modifier les balises sans SYS (beacon_sysop)',
