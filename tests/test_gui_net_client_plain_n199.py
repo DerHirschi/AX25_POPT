@@ -15,7 +15,7 @@ PORT = 10093
 
 class PlainAddress(unittest.TestCase):
     def test_private_targets(self):
-        for host in ('127.0.0.1', '10.0.0.5', '192.168.1.20', '172.16.0.9', '[::1]'):
+        for host in ('127.0.0.1', '10.0.0.5', '192.168.77.20', '172.16.0.9', '[::1]'):
             with self.subTest(host=host):
                 self.assertIsNotNone(nc.plain_address(host, PORT))
 
@@ -48,7 +48,7 @@ class Profile(unittest.TestCase):
         return [e[1] for e in cm.check({'host': host, 'port': PORT, 'tls': tls, 'call': 'MD1ABC'})]
 
     def test_home_network_without_tls(self):
-        for host in ('10.0.0.5', '192.168.1.20', 'bbs.example', '127.0.0.1'):
+        for host in ('10.0.0.5', '192.168.77.20', 'bbs.example', '127.0.0.1'):
             with self.subTest(host=host):
                 self.assertNotIn('rcon_err_tls', self.errors(host))
 
