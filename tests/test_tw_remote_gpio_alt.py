@@ -23,15 +23,28 @@ LIVE_ALT = {12: 'a0 PWM0', 2: 'a0 SDA1'}
 ONEWIRE_TARGET = 'poptGPIO.remote_gpio.onewire_pins'     # DIREWOLF>TESTWACHE-9: the 1-Wire pins of the station
 
 
-def conf_for(pins):
+def conf_for(pins, confirm=()):
+    """ confirm: pins the sysop has taken despite an unknown live state at the core's computer
+        (remote_gpio.confirm_unknown, DIREWOLF>TESTWACHE-10) """
     from cfg.default_config import getNew_gpio_pin_cfg
     out = {}
     for p in pins:
         name, c = getNew_gpio_pin_cfg(p)
         c.update(pin_dir_in=False, value=0, remote_read=True, remote_set=True, remote_max_s=600,
                  remote_pulse_ms=5000)
+        if p in confirm:
+            from poptGPIO.remote_gpio import confirm_unknown
+            c = confirm_unknown(c)
         out[name] = c
     return out
+
+
+def has_confirm():
+    try:
+        from poptGPIO.remote_gpio import confirm_unknown  # noqa: F401
+        return True
+    except ImportError:
+        return False
 
 
 class Base(T3):
@@ -39,12 +52,13 @@ class Base(T3):
     test_value_rest_ends_the_time = None
     PINS = sorted(set(FIXED) | set(USUAL_BUS) | {4, 12, PLAIN})
     LIVE = 'gpio'           # 'gpio': plain, with LIVE_ALT; 'broken': pin_state raises
+    CONFIRM = ()
     ONEWIRE = []            # shielded from the computer the test runs on (a Pi with a real 1-Wire bus on BCM 4)
 
     def setUp(self):
         import tests.test_tw_remote_gpio_t3 as t3
         orig = t3.pin_conf
-        t3.pin_conf = lambda **kw: conf_for(self.PINS)
+        t3.pin_conf = lambda **kw: conf_for(self.PINS, self.CONFIRM)
         self.addCleanup(setattr, t3, 'pin_conf', orig)
         from poptGPIO import gpio_backend as gb
         live = self.LIVE
@@ -120,8 +134,36 @@ class LiveNotReadable(Base):
             with self.subTest(pin=p):
                 self.assert_locked(p, 'live not readable')
 
-    def test_other_pins_stay(self):
-        self.assert_free(PLAIN, 'not a bus pin')
+    def test_every_pin_locked(self):
+        """ SECURITY-11 decision: an unknown live state locks every pin (reason 'unknown') """
+        self.assert_locked(PLAIN, 'live not readable')
+        self.assert_locked(12, 'live not readable')
+
+
+@unittest.skipUnless(there() and has_confirm(), 'remote_gpio.confirm_unknown not built yet')
+class LiveNotReadableConfirmed(Base):
+    """ the sysop takes 17, 18 and 0 despite the unknown state at the core's computer """
+    LIVE = 'broken'
+    CONFIRM = (PLAIN, 18, 0)
+
+    def test_confirmed_plain_pin_free(self):
+        self.assert_free(PLAIN, 'confirmed at the core')
+
+    def test_confirmed_bus_and_fixed_pins_stay_locked(self):
+        self.assert_locked(18, 'usual bus pin, unknown live state')
+        self.assert_locked(0, 'ID EEPROM')
+
+    def test_unconfirmed_stays_locked(self):
+        self.assert_locked(22 if 22 in self.PINS else 12, 'not confirmed')
+
+
+@unittest.skipUnless(there() and has_confirm(), 'remote_gpio.confirm_unknown not built yet')
+class LiveAltDespiteConfirm(Base):
+    """ a readable ALT state locks despite the 'unknown' note """
+    CONFIRM = (12,)
+
+    def test_live_alt_wins(self):
+        self.assert_locked(12, 'live a0 PWM0 although confirmed')
 
 
 @unittest.skipUnless(there(), 'poptGPIO.remote_gpio not built yet')
