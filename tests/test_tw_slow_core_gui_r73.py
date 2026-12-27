@@ -18,7 +18,7 @@ from gui.guiMain import ui_round
 from round_world import RoundWorld
 
 SLOW_S = 2.5            # one round of the core's tasker, as live
-DEADLINE_S = 15.0       # at most this long until every window shows its data
+DEADLINE_S = 20.0       # at most this long until every window shows its data
 GUI_ROUND_S = 0.25      # the window reads this often (its own loop), the collector drains in between
 
 
@@ -30,6 +30,22 @@ class SlowWorld(RoundWorld):
         while not self._stop.is_set():
             if self._stop.wait(self.slow_s):
                 break
+            self.core.ui_events.drain_owned()
+            self.core.ui_jobs.run_fast()
+
+
+class LateFirstWorld(SlowWorld):
+    """ the first answers come very late (one round of FIRST_S), then rounds of SLOW_S """
+    slow_s = SLOW_S
+    first_s = 6.0
+
+    def _tasker_loop(self):
+        self.core.ui_tasker_thread = __import__('threading').current_thread()
+        wait = self.first_s
+        while not self._stop.is_set():
+            if self._stop.wait(wait):
+                break
+            wait = self.slow_s
             self.core.ui_events.drain_owned()
             self.core.ui_jobs.run_fast()
 
@@ -132,6 +148,64 @@ class _Windows:
         ok, seen = until(w, read, lambda shown: any('k1' in s for s in shown))
         self.assertTrue(ok, f'FT manager stays empty: {win.shown[-3:]}')
 
+    def _routing_window(self, w):
+        """ the routing window as it opens (Tk-free): _ask_health, then its tasker in every GUI round; the visible
+        tab is the network tab (its parts), its update_snapshot records what it is given """
+        from gui.routing.routing_window import RoutingWindow
+        from gui.routing.tab_network import NetworkTab
+        win = RoutingWindow.__new__(RoutingWindow)
+        win._gui_root, win._ports_cache, win._quit = w.main, None, False
+        win._present, win._health_ticket = None, 0
+        win._getTabStr = lambda key: key
+        win.set_status = mock.Mock()
+        win.runner = mock.Mock(poll=mock.Mock(return_value=False))
+        win.is_destroyed = False
+        win._next_trace, win._frames_ticket = float('inf'), 0
+        win._next_data, win._snap_ticket = 0.0, 0
+        win._tab_snap_time, win._pending_select = {}, {}
+        class Tab:                     # hashable like a widget (the window keys its snapshot times by tab)
+            parts, dirty = NetworkTab.parts, False
+
+            def __init__(self):
+                self.got = []
+
+            def update_snapshot(self, snap):
+                self.got.append(snap)
+        tab = Tab()
+        win.visible_tab = lambda: tab
+        win.monitor = mock.Mock(seq=0)
+        return win, tab
+
+    def test_routing_window_net_tab_after_late_health(self):
+        """ KOORDINATION (live symptom): routing.health answers too late, the network tab must still get data """
+        snap = {'time': 1.0, 'parts': ['status'] + list(__import__('gui.routing.tab_network', fromlist=['x'])
+                                                       .NetworkTab.parts), 'status': {}, 'peers': [], 'nodes': []}
+        w = self.world({'routing.health': lambda core: {'present': True},
+                        'routing.snapshot': (lambda core, parts: dict(snap, time=time.time()), {'parts': (list, [])}),
+                        'routing.frames': (lambda core, since: {'entries': []}, {'since': (int, 0)})})
+        win, tab = self._routing_window(w)
+        win._ask_health()
+
+        def read():
+            win.tasker()
+            return tab.got
+        ok, seen = until(w, read, lambda got: bool(got))
+        self.assertTrue(ok, f'network tab got no snapshot: present={win._present!r} '
+                            f'status={win.set_status.call_args_list[-1:]!r}')
+        self.assertTrue(win._present)
+
+    def test_channels_ports_connections(self):
+        """ KOORDINATION: channels, ports, connections - here as round queries of a window """
+        answers = {'channels': lambda core: {'1': {'call': 'MD1AAA'}},
+                   'ports': lambda core: {'0': {'name': 'P0'}},
+                   'connections': lambda core: [{'ch_id': 1, 'call': 'MD1AAA'}]}
+        w = self.world(answers)
+        qs = {n: ui_round.RoundQuery(w.main, n) for n in answers}
+        for q in qs.values():
+            self.addCleanup(q.close)
+        ok, seen = until(w, lambda: {n: q.get() for n, q in qs.items()}, lambda v: all(v.values()))
+        self.assertTrue(ok, f'still empty: {[n for n, v in seen[-1].items() if not v] if seen else seen}')
+
     def test_never_shows_not_there_for_good(self):
         """ a late first answer must not stick as 'nothing there': the value comes later on its own """
         w = self.world({'tw.state': lambda core: {'present': True}})
@@ -144,6 +218,11 @@ class _Windows:
 
 class SlowCore(_Windows, unittest.TestCase):
     World = SlowWorld
+
+
+class LateFirstAnswers(_Windows, unittest.TestCase):
+    """ the first round of the core takes 6 s (the first answers come too late), then 2.5 s """
+    World = LateFirstWorld
 
 
 class FastCoreCounterCheck(_Windows, unittest.TestCase):
