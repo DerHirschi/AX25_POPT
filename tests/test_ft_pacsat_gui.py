@@ -264,6 +264,19 @@ class TabTest(unittest.TestCase):
         self.addCleanup(lambda: win.winfo_exists() and win.destroy_win())
         return win
 
+    def test_columns_shrink_to_the_table(self):
+        """ wider fonts (vps, Python 3.8): the columns shrink to the table, none below COL_LEAST (R70) """
+        from gui.ft.ft_pacsat_tab import COL_LEAST, PacsatTab
+        wanted = {'source': 95, 'file': 60, 'have': 50, 'holes': 55, 'state': 100, 'last': 90}
+        self.assertEqual(PacsatTab.column_widths(wanted, 600), wanted)
+        self.assertEqual(PacsatTab.column_widths(wanted, 1), wanted)        # not laid out yet
+        got = PacsatTab.column_widths(wanted, 418)
+        self.assertLessEqual(sum(got.values()), 418)
+        self.assertTrue(all(w >= COL_LEAST for w in got.values()), got)
+        self.assertGreater(got['state'], got['file'])                        # in proportion
+        got = PacsatTab.column_widths(wanted, 100)                           # too narrow even for the minimum
+        self.assertEqual(set(got.values()), {COL_LEAST})
+
     def test_tab_end_to_end(self):
         self.feed()
         src = os.path.join(self.root, 'hello.txt')

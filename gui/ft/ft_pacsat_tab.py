@@ -29,6 +29,7 @@ CNT_COLS = ('file', 'rx', 'tx')               # 'file': the stretching column (t
 REFRESH_S = 2.0                 # pacsat.state refresh_s
 TREE_ROWS = 4
 WRAP = 480
+COL_LEAST = 30                                  # no table column gets narrower when the table is too narrow
 
 
 class PacsatTab:
@@ -89,7 +90,33 @@ class PacsatTab:
         tree.configure(yscrollcommand=bar.set)
         tree.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
         bar.pack(side=tk.RIGHT, fill=tk.Y)
+        wanted = {col: int(tree.column(col, 'width')) for col in cols}
+        tree.bind('<Configure>', lambda e: self._fit_columns(tree, wanted, e.width), add='+')
         return frame, tree
+
+    @staticmethod
+    def column_widths(wanted: dict, width: int, least: int = COL_LEAST) -> dict:
+        """ the column widths for a table `width` px wide: the wanted ones if they fit, else shrunk in proportion,
+        none below `least` (wider fonts, e.g. Python 3.8 hosts: the table never cuts its last columns) """
+        total = sum(wanted.values())
+        if width <= 1 or total <= width:
+            return dict(wanted)
+        out = {col: max(min(w, least), int(w * width / total)) for col, w in wanted.items()}
+        while sum(out.values()) > width:
+            col = max(out, key=out.get)             # still too wide by the minimum widths: take it from the widest
+            if out[col] <= least:
+                break
+            out[col] -= min(out[col] - least, sum(out.values()) - width)
+        return out
+
+    @classmethod
+    def _fit_columns(cls, tree, wanted: dict, width: int):
+        try:
+            for col, new in cls.column_widths(wanted, width).items():
+                if int(tree.column(col, 'width')) != new:
+                    tree.column(col, width=new, minwidth=min(new, COL_LEAST))
+        except tk.TclError:
+            pass                                    # closed meanwhile
 
     def _button(self, parent, key, command, tip=None, **pack):
         btn = ttk.Button(parent, text=self._get(key), command=command, state='disabled')
