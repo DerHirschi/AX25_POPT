@@ -49,7 +49,7 @@ UDP_MIN, UDP_MAX = 1, 65535
 LINK_HELP = 'CALL,PORT[,TYPE[,HOST,UDP_PORT]]'
 
 AUDIT_NOT_WRITTEN = 'note: audit line not written (see log)'
-_HOST_NAME = re.compile(r'^[A-Za-z0-9]([A-Za-z0-9-]{0,62}[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]{0,62}[A-Za-z0-9])?)*$')
+_HOST_NAME = re.compile(r'^[A-Za-z0-9]([A-Za-z0-9-]{0,62}[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]{0,62}[A-Za-z0-9])?)*\Z')
 
 
 class NodeSpecError(ValueError):

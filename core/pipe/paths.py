@@ -18,7 +18,7 @@ from cfg.constant import CFG_data_path
 from fnc.path_fnc import bad_parts, inside
 
 PIPE_SUBDIR = 'pipe'
-_ID_RE = re.compile(r'^[A-Za-z0-9_-]{1,64}$')
+_ID_RE = re.compile(r'^[A-Za-z0-9_-]{1,64}\Z')
 O_NOFOLLOW = getattr(os, 'O_NOFOLLOW', 0)
 
 

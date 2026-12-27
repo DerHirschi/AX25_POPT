@@ -18,9 +18,9 @@ import re
 from cfg.constant import MAX_PORTS
 from fnc.loc_fnc import clean_locator, is_valid_locator
 
-_CALL = re.compile(r'^[A-Z0-9]{1,6}(-([0-9]|1[0-5]))?$')
-_TIME = re.compile(r'^([01][0-9]|2[0-3]):[0-5][0-9]$')
-_HOST = re.compile(r'^[A-Za-z0-9._:\-\[\]%]*$')
+_CALL = re.compile(r'^[A-Z0-9]{1,6}(-([0-9]|1[0-5]))?\Z')
+_TIME = re.compile(r'^([01][0-9]|2[0-3]):[0-5][0-9]\Z')
+_HOST = re.compile(r'^[A-Za-z0-9._:\-\[\]%]*\Z')
 _CTRL = re.compile(r'[\x00-\x08\x0b-\x1f\x7f]')
 _TRUE = frozenset(('1', 'true', 'yes', 'on', 'ja'))
 _FALSE = frozenset(('0', 'false', 'no', 'off', 'nein'))

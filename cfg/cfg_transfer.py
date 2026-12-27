@@ -1264,7 +1264,7 @@ LOCAL_VALUE_MAX = 80        # characters of a value shown in the local preview
 
 
 _MASKED_KEYS = frozenset(name for names in IMPORT_LOCAL_KEYS.values() for name in names)  # api_url, chat_ids
-_URL = re.compile(r'^([a-z][a-z0-9+.-]*://[^/?#]*)[/?#].*$', re.I)
+_URL = re.compile(r'^([a-z][a-z0-9+.-]*://[^/?#]*)[/?#].*\Z', re.I | re.S)      # re.S: a URL with a '\n' is still cut
 
 
 def _show_value(path, value) -> str:

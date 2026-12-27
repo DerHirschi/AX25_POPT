@@ -41,7 +41,7 @@ WHY_KEYS = {'connection_closed': 'rcon_why_closed', 'password_changed': 'rcon_wh
             'listener_stop': 'rcon_why_unavailable', 'unavailable': 'rcon_why_unavailable',
             'cert_changed': 'rcon_why_cert'}
 WHY_OTHER = ('logout', 'check_failed', 'ended')     # said with the general text (rcon_why_other)
-_FP = re.compile(r'^[0-9a-f]{64}$')
+_FP = re.compile(r'^[0-9a-f]{64}\Z')
 LOCK_WAIT_S = 2.0           # SECURITY-450 KANN 1: read again and replace under one lock file (two remote windows)
 LOCK_STALE_S = 10.0         # a lock older than this was left by a process that died: taken over
 LOCK_STEP_S = 0.02
