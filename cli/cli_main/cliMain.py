@@ -1019,6 +1019,8 @@ class DefaultCLI(object):
     def _baycom_auto_login(self):
         if self._sys_login:
             return False
+        if self._auto_login_gate_closed():
+            return False
         if not self._user_db_ent:
             return False
         if not hasattr(self._user_db_ent, 'sys_pw_autologin'):
@@ -1114,6 +1116,19 @@ class DefaultCLI(object):
                 fnc(get_strTab('cli_autologin_legacy_failed', POPT_CFG.get_guiCFG_language()).format(call))
         except Exception as ex:
             logger.debug(f'{self._logTag}Auto login note: {type(ex).__name__}')
+
+    def _auto_login_gate_closed(self) -> bool:
+        """ KOORDINATION R71 (SECURITY>CORE-84): this connection was built by a GUI client that is not admin
+            (core/auto_login_gate): it is marked auto_login_off for good. An error: closed (fail closed). """
+        try:
+            from core.auto_login_gate import is_blocked
+            if is_blocked():
+                self._connection.auto_login_off = True
+                return True
+            return False
+        except Exception as ex:     # noqa: BLE001  fail closed: no stored password goes out on an error
+            logger.warning(f'{self._logTag}Auto login gate: {type(ex).__name__}, no auto login')
+            return True
 
     def _auto_login_allowed(self) -> bool:
         """ Auto login only on our own outgoing connection (r18 _is_outgoing) to the call the user

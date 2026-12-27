@@ -23,7 +23,11 @@ window through the facade.
 All of them are local only for now: addresses, passwords and connects from the network are Security's decision
 for S3. Tk-free (Python >= 3.8).
 """
+import contextlib
+
 from core.ui_port.commands import command
+
+_no_gate = contextlib.nullcontext   # Python 3.8: nullcontext exists since 3.7
 from core.ui_port.jobs import JobFailed
 from core.ui_port.queries import query
 
@@ -93,8 +97,10 @@ def _userdb_set_encoding(core, call, encoding):
 def _chan_connect(core, client, ch_id, dest_call, own_call, via, port_id, axip_host, axip_port, local):
     """ outgoing connection on a channel, path as given (exclusive: no MH lookup), like the connect dialog.
         A refusal ('Busy', invalid port, no AXIP address, a digi twice ...) is JobFailed with the core's text.
-        local: over the local interlink to another station of this PoPT (N191), same role as any connect; only the
-        GUI role admin lets the uplink send a stored SYS password (auto login), an operator logs in by hand there """
+        local: over the local interlink to another station of this PoPT (N191), same role as any connect.
+        Every way (KOORDINATION R71, SECURITY>CORE-84): only the GUI role admin lets the new connection send a stored
+        SYS password (auto login); an operator or an unknown role logs in by hand at the target """
+    admin = _client_role(core, client) == 'admin'
     if ch_id < 1:
         raise ValueError(f'channel {ch_id}: from 1')
     if local:
@@ -103,15 +109,20 @@ def _chan_connect(core, client, ch_id, dest_call, own_call, via, port_id, axip_h
         from core.routing.local_link import connect_outgoing
         engine = getattr(core, 'get_routing_engine', lambda: None)()
         uplink, msg = connect_outgoing(engine, own_call, channel=ch_id, dest=dest_call, popt=core,
-                                       auto_login=_client_role(core, client) == 'admin')
+                                       auto_login=admin)
         if uplink is None:
             raise JobFailed(str(msg or 'local connect refused').strip())
         return
     if len(via) > MAX_VIA or not all(type(call) is str and call for call in via):
         raise ValueError(f'via: up to {MAX_VIA} calls')
-    conn, msg = core.connection_manager.new_outgoing_connection(
-        dest_call=dest_call, own_call=own_call, via_calls=list(via), port_id=port_id,
-        axip_add=(axip_host, axip_port) if axip_host else ('', 0), exclusive=True, link_conn=None, channel=ch_id)
+    from core.auto_login_gate import blocked
+    with blocked() if not admin else _no_gate():
+        conn, msg = core.connection_manager.new_outgoing_connection(
+            dest_call=dest_call, own_call=own_call, via_calls=list(via), port_id=port_id,
+            axip_add=(axip_host, axip_port) if axip_host else ('', 0), exclusive=True, link_conn=None, channel=ch_id)
+    if conn and not admin:
+        from core.auto_login_gate import mark
+        mark(conn)                      # also for a CLI built later (cliMain._auto_login_allowed reads it)
     if not conn:
         raise JobFailed(str(msg or 'connect refused').strip())
 
