@@ -40,7 +40,7 @@ output rules. The SYS procedure follows BayCom/TNN/OpenBCM/FBB conventions (desc
 ident   = "{" sw-id "-" version "-" flags "}" CR
 sw-id   = "PoPT" / "PoPTNode" / "PoPTMCast" / "PoPT-Conv"
 version = 1*(DIGIT / ".")                 ; PoPT VER, e.g. 2.127.41
-flags   = enc-digit [ "D" ] [ "C" ] [ "?" ]
+flags   = enc-digit [ "D" ] [ "C" ] [ "L" ] [ "?" ]
 ```
 
 | Flag | Meaning |
@@ -48,6 +48,7 @@ flags   = enc-digit [ "D" ] [ "C" ] [ "?" ]
 | digit | charset PoPT uses towards this station (`cfg/constant.py` `STATION_ID_ENCODING`): 0 CP437, 1 ASCII with umlauts written out (`ASCII_AE`, ä → ae), 2 C64 (for now like `ASCII_AE`), 3 Latin-1, 4 UTF-8 (default), 5 KOI8-R, 6 KOI8-U |
 | `D` | PoPT accepts DIDADIT files (only in `{…}`, never in a BBS SID) |
 | `C` | PoPT takes `//COMP` from this station (its own setting `comp_peer` in the user DB, else the global `comp_allow_peer`; see `comp.md` §7). Only in `{…}` and only from `PoPT`, `PoPTNode` and `PoPT-Conv`, never in a BBS SID and never from `PoPTMCast`. The offer is one-way: the called station sends it, the caller reads it. A `C` in a foreign `{…}` never counts |
+| `L` | PoPT understands the link request line `//POPT-LP-REQ` (PRIO 112, `linkprobe_lmin.md` 2.4). Only from `PoPT` and `PoPTNode`; it decides only whether a measuring station sends a request and never creates trust |
 | `?` | PoPT does not know the peer (no name in the user DB) |
 
 | SW-ID | Sent by |

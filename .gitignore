@@ -6,6 +6,8 @@ data/mesh/
 data/userdata/
 data/awthemes-10.4.0/
 data/mh_data.popt
+data/link_probe.json
+data/link_probe.json.bad
 data/popt_cfg.popt
 data/host_mask.key
 data/popt_db

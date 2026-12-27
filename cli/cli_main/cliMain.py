@@ -37,6 +37,7 @@ from cli.StringVARS import replace_StringVARS
 from cli.cliStationIdent import get_station_id_obj
 from cfg.constant import STATION_ID_ENCODING_REV, VER, CFG_data_path, CFG_usertxt_path, CLI_TYP_SYSOP, CLI_TYP_BOX, \
     CLI_TYP_NODE, COMP_OFFER_SW_IDS
+from core.link_probe_proto import LINK_REQ_SW_IDS
 from cli.cli_commands.cli_cmd_infos import CliCmdInfos
 from cli.cli_commands.cli_cmd_myHeard import CliCmdMyHeard
 from cli.cli_commands.cli_cmd_statistics import CliCmdStatistics
@@ -1172,7 +1173,9 @@ class DefaultCLI(object):
                 except KeyError:
                     logger.error(f"KeyERROR STATION_ID_ENCODING_REV (constant.py): {self._user_db_ent.Encoding}")
         comp = 'C' if self._comp_offer_ok() else ''     # 'C': we take //COMP from this station (comp.md 7)
-        flag = txt_enc + didadit + comp + unknown       # order D, C, ? (cli_station_ident_login.md 2.1)
+        # 'L': we understand //POPT-LP-REQ (PRIO 112, linkprobe_lmin.md 2.4); only user/sysop and node CLI
+        req = 'L' if self.sw_id in LINK_REQ_SW_IDS else ''
+        flag = txt_enc + didadit + comp + req + unknown     # order D, C, L, ? (cli_station_ident_login.md 2.1)
         return '{' + f"{self.sw_id}-{VER}-{flag}" + '}'
 
     def _comp_offer_ok(self) -> bool:

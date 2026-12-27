@@ -16,6 +16,7 @@ LINE_MAX = 160                  # bytes of an ACK line including CR (2.2)
 TEXT_MAX = 1024                 # measurer: C-text collected while listening (5.2)
 MESS_RANGE = (60, 3600)         # mess= of a request (2.3)
 FIELD_MAX = dict(up=99999, lq=65535, rx=999999999, rej=999999999)
+LINK_REQ_SW_IDS = ('PoPT', 'PoPTNode')     # idents that send the flag 'L' (2.4), the same the reader takes
 
 _PROBE = re.compile(r'//POPT-LP 1 ([0-9a-f]{8})')
 _ACK = re.compile(r'//POPT-LP-ACK 1 ([0-9a-f]{8})((?: [a-z]{1,8}=[!-~]{1,24}){0,12})')
@@ -23,7 +24,7 @@ _REQ = re.compile(r'//POPT-LP-REQ 1 call=([A-Z0-9]{1,6}) test=([A-Z0-9]{1,6}(?:-
                   r'mess=([0-9]{2,4})')
 _SW = re.compile(r'PoPT/[0-9.]{1,12}')
 _PORTS = re.compile(r'([0-9]{1,2})/([0-9]{1,2})')
-_IDENT = re.compile(r'\{(PoPT|PoPTNode)-[0-9.]{1,20}-([0-9A-Z?]{1,8})\}')
+_IDENT = re.compile(r'\{(' + '|'.join(LINK_REQ_SW_IDS) + r')-[0-9.]{1,20}-([0-9A-Z?]{1,8})\}')
 
 
 def _line(data) -> str:
@@ -36,7 +37,7 @@ def _line(data) -> str:
     return str(data or '').rstrip('\r\n')
 
 
-def _call_ok(call: str) -> bool:
+def call_ok(call: str) -> bool:
     """ CALL or CALL-n (n 1..15, no leading 0), the base call as the login and the UserDB check it """
     base, _, ssid = call.partition('-')
     if ssid and not (ssid.isdigit() and 1 <= int(ssid) <= 15 and str(int(ssid)) == ssid):
@@ -115,7 +116,7 @@ def parse_req(data):
     if not match:
         return None
     call, test, mess = match.group(1), match.group(2), int(match.group(3))
-    if not (MESS_RANGE[0] <= mess <= MESS_RANGE[1]) or not _call_ok(call) or not _call_ok(test):
+    if not (MESS_RANGE[0] <= mess <= MESS_RANGE[1]) or not call_ok(call) or not call_ok(test):
         return None
     return call, test, mess
 
