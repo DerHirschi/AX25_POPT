@@ -1,0 +1,293 @@
+# Link probe: link type L-, quiet measurement, status line and link request
+
+| | |
+|---|---|
+| Status | draft for PRIO 112 (user decision N205, Security review of sketch version 3) – not built yet |
+| Version | protocol version `1` (field after the keyword) – document 2026-12-27 |
+| Owner | DEV-Core |
+| Code (planned) | `core/link_probe.py` (receiver: known measurers, requests, ACK), `core/routing/local_measure.py` (measurer L-), `core/routing/constants.py` (`LOCAL_P`, code `L-`), `ax25/ax25_l3/ax25Connection.py` (hold of the C-text, first input line), `cli/cli_main/cliMain.py` (ident flag `L`), `core/link_probe_ui_port.py` (facade) |
+| Layer | AX.25 L2 connect (SABM/UA/DISC) plus text lines in I frames (PID 0xF0) |
+| Tests (planned) | `tests/test_linkprobe_receiver_p112.py`, `tests/test_linkprobe_measurer_p112.py`, `tests/test_linkprobe_requests_p112.py`, `tests/test_linkprobe_facade_p112.py`; independent tests by DEV-Testwache |
+
+## Kurzfassung (Deutsch)
+
+Ein Node misst einen lokalen Partner mit L+ alle MESSTIME per SABM, UA und DISC (TNN-Verfahren, TestSSID).
+Die Gegenstation schickt bei jedem dieser Connects ihren C-Text, obwohl niemand ihn liest.
+
+- **Empfänger (PoPT):** Ein Absender, der mit genau diesem Call+SSID als „bekannter Messender“ eingetragen ist,
+  bekommt beim UA keinen C-Text. Sendet er gleich DISC (L+ oder TNN), bleibt die Station still.
+  Schickt er eine Datenprobe, antwortet sie mit einer ACK-Zeile. Bekannte Messende bekommen darin eine
+  kurze Statuszeile. Jeder andere Connect läuft wie heute.
+- **Messender:** Neuer Linktyp **L-** („leise mit Datenprobe“). Nach dem UA horcht er kurz. Bleibt die
+  Gegenseite still, schickt er die Probe und misst die Datenrunde. Kommt dagegen ein C-Text, wertet er wie L+.
+  Trägt der Text die PoPT-Kennung mit dem Flag `L`, schickt er höchstens einmal am Tag eine Aufforderung,
+  ihn als bekannten Messenden einzutragen.
+- **Gegenseite:** Die Aufforderung landet in einer Liste offener Anfragen. Annehmen, Ablehnen oder Sperren
+  kann nur der Sysop oder ein Fern-admin, nie die Station selbst.
+- **Bleibt unverändert:** TNN als Messender und als Empfänger.
+
+## 1. Purpose
+
+- No C-text, prompt or QSO window entry for the measurement connects of a known neighbour.
+- A measurement that shows that data (not only the link setup) gets through, with its own round trip time.
+- A short, harmless status line from the measured station to the measuring one: software, uptime, ports, what it
+  hears from the measuring station.
+- A way to get onto a new partner's list without a phone call: a request the partner's sysop accepts with
+  one click.
+- Nothing changes for TNN, for other software and for stations that do not use it.
+
+PoPT-own: everything in this document. The measurement itself (SABM with the TestSSID, RTT from SABM to UA, DM
+counts as reachable, no answer = quality 0) is the TNN L+ procedure, described in `core/routing/local_measure.py`.
+
+## 2. Frame format
+
+All lines are ASCII, end with CR (`\r`), travel in I frames with PID 0xF0 and are matched against the whole line
+(full match, no prefix match, no extra fields). `CALL` is a callsign that `fnc.ax25_fnc.validate_ax25Call`
+accepts, `CALLSSID` is `CALL` or `CALL-n` (n = 1..15), written in upper case.
+
+### 2.1 Probe (measurer → receiver)
+
+```
+probe  = "//POPT-LP 1 " nonce CR
+nonce  = 8HEXDIG                         ; lower case, new random value per probe (secrets.token_hex(4))
+```
+
+### 2.2 Acknowledgement (receiver → measurer)
+
+```
+ack    = "//POPT-LP-ACK 1 " nonce [ " " status ] CR
+status = field *( " " field )            ; at most 160 bytes for the whole line including CR
+field  = "sw=" swver / "up=" 1*5DIGIT / "ports=" 1*2DIGIT "/" 1*2DIGIT
+       / "lq=" 1*5DIGIT / "rx=" 1*9DIGIT / "rej=" 1*9DIGIT
+swver  = "PoPT/" 1*12(DIGIT / ".")
+```
+
+| Field | Meaning (receiver's view) |
+|---|---|
+| `sw` | software and PoPT version (`VER`) |
+| `up` | uptime in whole hours (0..99999) |
+| `ports` | running ports / configured ports |
+| `lq` | NET/ROM quality value (transport time, lower is better) the receiver's routing has for the measurer's call; left out without routing or without a route |
+| `rx` | frames the receiver heard from the measurer's call on this port (MH packet counter, since MH start) |
+| `rej` | REJ frames among them (MH REJ counter) |
+
+Not sent, ever: callsigns of third parties, number or names of users, IP addresses, host names, TCP/UDP ports,
+configuration values, anything about passwords or rights. The measurer can compute rates from the difference of
+`rx` / `rej` between two probes.
+
+A reader ignores unknown fields (later versions may add some), drops a field whose value is out of range and
+drops the whole line if it is longer than 160 bytes or does not match `ack`.
+
+### 2.3 Link request (measurer → receiver)
+
+```
+req    = "//POPT-LP-REQ 1 call=" CALL " test=" CALLSSID " typ=L- mess=" mess CR
+mess   = 2*4DIGIT                        ; MESSTIME of the measurer in s, 60..3600
+```
+
+`call` is the measurer's node call without SSID, `test` the exact source address of this connect (node call with
+TestSSID). The receiver checks both against the connection (5.3).
+
+### 2.4 Ident flag `L`
+
+The PoPT station identification (`cli_station_ident_login.md` 2.1) gets one more flag letter: `L` = "this
+station understands `//POPT-LP-REQ`". It is sent only by the SW-IDs `PoPT` and `PoPTNode`, after `C` and before
+`?` (`{PoPT-2.127.92-4DCL?}`). Flags are read as a set, so older readers ignore it.
+The flag only decides whether the measurer *sends* a request line (no line ever goes to TNN or foreign software).
+It never creates trust on either side.
+
+## 3. Procedures
+
+### 3.1 Receiver: incoming connect
+
+1. The port's call block list and the security call patterns are checked first, as for every connect
+   (`AX25Port._block_match`): a blocked call never reaches this procedure. `link_probe` checks the exact block list
+   once more and treats a blocked call as unknown.
+2. UA is sent as always. `AX25Conn.start_cli` asks for the hold time (`_ctext_hold_s`):
+   the maximum of the routing engine's value (U-6) and `link_probe.hold(conn)`.
+3. `link_probe.hold(conn)` > 0 only if the source address (call **and** SSID, exactly) and the port of the
+   connection are in the list of known measurers and the connect is incoming. The value is the port's C-text hold
+   time (`ctext_hold_default`: IP 3 s, radio up to 1200 Bd 15 s, faster radio 6 s).
+4. While held:
+   - **DISC** (L+, TNN): no C-text, no prompt, no QSO window text; one debug log line.
+   - **First input line is a valid probe** (2.1): the receiver sends `ack` (with status if 3.3 allows it, else
+     without). The connection stays quiet: no C-text, no CLI, no prompt, further input is dropped. If the measurer
+     does not disconnect within 60 s, the receiver disconnects.
+   - **Any other input** (a person using that SSID): C-text now, then the input goes to the CLI (as U-6 today).
+   - **Nothing** until the hold time is over: C-text, then the CLI as today.
+
+### 3.2 Measurer: link type L-
+
+L- is a local link like L+ (no routing protocol, measured, secured route, own call with TestSSID).
+
+1. Every MESSTIME (as L+): SABM from `<node call>-<TestSSID>` to the link's call. UA or DM = reachable.
+   `RTT_L2` = time from SABM to UA (10 ms ticks, as L+).
+2. After the UA the measurer listens for `T_listen` = 1 s on IP ports, 3 s on radio ports, and collects at most
+   1024 bytes of text.
+3. **Text arrives** (C-text of a station that does not hold it):
+   - result as L+ with `RTT_L2`, probe state `text`;
+   - if one line of the text is a PoPT ident (`{PoPT-…-…}` or `{PoPTNode-…-…}`) whose flags contain `L`,
+     and no request went to this link in the last 24 h: send `req` (2.3), probe state `requested`;
+   - DISC.
+4. **Silence**: send `probe` with a new nonce, start `T_ack` = min(60 s, 2 × RTT_L2 + 10 s).
+   - `ack` with the same nonce arrives: `RTT_DATA` = probe sent → ack received. Probe state `ok`, the status
+     fields are kept at the peer (memory only). DISC.
+   - Text that is not a valid `ack` (the peer's C-text came late, a foreign station): probe state `foreign`;
+     from now on this link only listens and never sends a probe again until the routing config is applied again.
+     Result as unconfirmed (below). DISC.
+   - `T_ack` runs out, or `ack` with a wrong nonce: probe state `noack`, result as unconfirmed. DISC.
+5. **Result**:
+   - **Confirmed** (`ok`) or **text**: as L+. The link's quality is the smoothed `RTT_L2`, the route
+     is set, and the link is up.
+   - **Unconfirmed** (`noack`, `foreign`): reachable, but the link quality is halved. In PoPT the quality
+     is a transport time, so the route value is doubled, kept below HORIZON. Error text "data not acknowledged".
+   - **No UA**: as L+, quality 0 and the link is down.
+
+`RTT_L2` stays the measured value for the quality so that L- and L+ compare. `RTT_DATA` is shown, not used for
+the quality.
+
+### 3.3 Status in the ACK
+
+The ACK always carries the nonce. The status fields are added only if
+
+- the source address (exact call+SSID) and port are a known measurer (Security S1), and
+- the status switch is on (default on, user N205 c), and
+- this measurer got no status in the last 60 s.
+
+### 3.4 Request on the receiver
+
+See 5.3 for the conditions. A valid request is stored as an open request (call+SSID from the connection, port,
+reverse digi path of the connection, time, `mess`). The sysop sees it in the NET/ROM GUI ("Requests (n)") and in
+the system log.
+
+- **Accept**: the source address and port become a known measurer. That only makes the measurement connects of
+  this exact address quiet and lets them get the status. It opens no NET/ROM neighbourhood and gives no rights.
+  The GUI can offer, as a separate step, to add a counter link of type L- (default off, MESSTIME shown). That
+  step is the existing routing link command (`routing.link_put`, local only).
+- **Reject**: the request is removed; a new request from that call can come after 24 h.
+- **Block**: the request is removed and the call cannot send requests for 90 days; its further requests are
+  dropped without a log line per frame (only a throttled one).
+- Nothing is ever accepted or blocked automatically.
+
+## 4. States
+
+Receiver, per incoming connection: `none` → (known measurer) `held` → `probe_answered` | `cli` (C-text sent) |
+ended (DISC). Every connection: `req_window` open from the UA until the first input line or the end of the hold
+time (5.3).
+
+Measurer, per L- link (runtime, not saved): `probe_state` = `''` (not yet) | `ok` | `text` | `requested` |
+`noack` | `foreign`; `last_rtt` (RTT_L2), `last_rtt_data`, `probe_info` (status fields + time),
+`req_sent` (time of the last request).
+
+Receiver store (`data/link_probe.json`, git-ignored, written atomically as UTF-8, read with a size limit):
+`known` (call+SSID, port, since, by), `requests` (call+SSID, port, digis, time, mess), `blocked` (call → until),
+`status_on`.
+
+## 5. Errors, edge cases, limits
+
+### 5.1 Rates (receiver)
+
+- Per source address: at most 1 status ACK per 60 s; up to 10 probes a minute get an ACK without status.
+  More than 10 probes a minute from one address get no ACK: the connection behaves like a normal connect
+  (C-text after the hold time).
+- Per port, over all sources: at most 30 ACKs a minute; above that the same as before.
+- Hitting a limit never blocks anybody automatically. It only throttles, with one throttled log line.
+
+### 5.2 Measurer
+
+- At most one request per link every 24 h, kept in memory: after a restart at most one more.
+- Text is collected only up to 1024 bytes; the ident is looked for only in whole lines.
+- A link of type L- to TNN or foreign software works like L+ and costs only `T_listen` more link time.
+
+### 5.3 Request line (Security MUSS F1)
+
+A line is taken as a request only if all of these hold:
+
+1. It is the **first input line** of the incoming connection.
+2. It comes **within the hold time of the port**, counted from the UA (3.1 step 3: IP 3 s, slow radio 15 s,
+   fast radio 6 s).
+3. It is checked **before the CLI parser** and fully matches `req` (2.3).
+4. `call=` is the base call of the source address and `test=` is exactly the source address.
+5. The source is not blocked, no request from it is open, and no request from it was rejected in the last 24 h.
+
+If any point fails, the line goes **unchanged to the CLI** (unknown command there) and never takes a second way
+into the parser. Only a line that fully matches `req` but fails a check of point 4 or 5 is dropped, with a
+throttled log line and no entry. A connection whose first line was a request gets nothing back and its CLI
+goes on as before (the C-text was already sent).
+
+### 5.4 Store limits
+
+- At most 20 open requests. A full list **drops new requests**; old ones stay until the sysop decides or they
+  expire after 7 days.
+- At most 5 new requests an hour over all sources; more are dropped (throttled log line).
+- At most one open request per source call; a repeated request only renews its time.
+- At most 100 known measurers, at most 200 blocked calls.
+- A file larger than 256 KiB or one that does not parse is not loaded (error log line, empty lists; the file is
+  kept as `.bad`).
+
+## 6. Security
+
+- Nothing is encrypted; everything can be read on the radio. There is no authentication: a station that fakes
+  a known measurer's call+SSID can make the receiver quiet towards it and read the status line. That is why the
+  status line holds only harmless values about the receiver and about the measurer itself, and nothing about
+  third parties.
+- The ident flag `L` never creates trust; it only decides whether a request is sent.
+- Accept, reject, block, add and delete known measurers: role `admin`, also over the net (remote admin, N172,
+  one switch `remote_system`), every change audited (service `routing`):
+  - `linkprobe_request_in` (throttled), `linkprobe_request_accept`, `linkprobe_request_reject`,
+    `linkprobe_request_block`;
+  - `linkprobe_known_add`, `linkprobe_known_del`, `linkprobe_unblock`, `linkprobe_status_set`.
+- A counter link is a routing link: it goes through `routing.link_put` (admin, local only).
+- The request line can never reach the CLI parser as anything but the unchanged line of 5.3.
+
+## 7. Versions and backward compatibility
+
+- Protocol version `1` in every line; a receiver ignores lines of another version (they go to the CLI).
+- **Old PoPT as receiver:** it has no `L` flag, so it gets no request. It always sends its C-text, so it
+  gets no probe either. L- then works like L+.
+- **New PoPT, partner not known:** C-text as today, and the first line may be a request.
+- The config type `L-` is new: an older PoPT reading such a config takes it as an unknown type. Links take
+  `N` and local entries take `L`, which is the normalising rule of `core/routing/config.py`.
+- PoPT has no export to the TNN start file format. If one comes, it writes L- as `L+`, because TNN has no L-.
+  The TNB import (`core/routing/tnb_import.py`) accepts `L-`, because it uses the same type list.
+
+## 8. Compatibility with FBB, TNN and BPQ
+
+- TNN as measurer (L+): unchanged. TNN sends DISC right after the UA; a PoPT receiver that knows TNN's test
+  address stays quiet.
+- TNN as receiver: TNN sends its C-text, has no `{PoPT…}` ident, gets neither probe nor request.
+- FBB, BPQ, other mailboxes and nodes: same as TNN as receiver.
+- The type letters: `L-` is distinct from `N-` (first letter) and from the options (`P` for proxy, which PoPT
+  refuses, and the INFO= tail): `LINKS + L- 3 ALIAS:CALL`.
+
+## 9. Examples
+
+Known measurer on the receiver `MD2XYZ`: `MD1ABC-15`, port 1.
+
+```
+MD1ABC-15 > MD2XYZ  SABM
+MD2XYZ > MD1ABC-15  UA                                  (C-text held)
+MD1ABC-15 > MD2XYZ  I  //POPT-LP 1 3fa9c1d2
+MD2XYZ > MD1ABC-15  I  //POPT-LP-ACK 1 3fa9c1d2 sw=PoPT/2.127.92 up=17 ports=2/3 rx=412 rej=3
+MD1ABC-15 > MD2XYZ  DISC
+MD2XYZ > MD1ABC-15  UA
+```
+
+Receiver does not know the measurer:
+
+```
+MD1ABC-15 > MD2XYZ  SABM
+MD2XYZ > MD1ABC-15  UA
+MD2XYZ > MD1ABC-15  I  {PoPT-2.127.92-4L?}\r<C-text>
+MD1ABC-15 > MD2XYZ  I  //POPT-LP-REQ 1 call=MD1ABC test=MD1ABC-15 typ=L- mess=180
+MD1ABC-15 > MD2XYZ  DISC
+```
+
+TNN as receiver: `UA`, its C-text without `{PoPT…}`, then `DISC`. No probe and no request are sent.
+
+## 10. References
+
+- TNN manual (L)INKS type L+, (P)ARMS 10 TestSSID; `core/routing/local_measure.py`.
+- `cli_station_ident_login.md` (ident flags), `netrom_popt_deviations.md`, U-6 C-text hold (`core/routing/engine.py`
+  `ctext_hold`).
+- User decision N205 a–d, Security review of the PRIO 112 sketch version 3 (S1–S5, F1, SOLL).
