@@ -206,9 +206,31 @@ def _wizard_build_args(core, wizard):
     return out
 
 
+# SECURITY>KOORDINATION-581 (KANN, R73): _peer_query runs a query's function directly, past its role and local_only
+# check - only these names, fixed; a new one needs DEV-Security
+PEER_QUERIES = frozenset({'udbsync.partners', 'prp.ui_keys', 'rights.function_right'})
+
+
+def _peer_refused(query_name: str) -> bool:
+    """ True unless query_name is in PEER_QUERIES and neither core only nor remote system (core/ui_port/net_admin);
+    fail closed: an error while deciding refuses """
+    if query_name not in PEER_QUERIES:
+        return True
+    try:
+        from core.ui_port.net_admin import CORE_ONLY, REMOTE_SYSTEM
+        return query_name in CORE_ONLY or query_name in REMOTE_SYSTEM
+    except Exception:      # noqa: BLE001
+        return True
+
+
 def _peer_query(core, query_name: str, /, **args):
     """ the answer of another facade query, asked here in the core with the same core (its owner's check, its own
-    rules); None when it is not registered or fails - setup_check says nothing about that part then """
+    rules); None when it is refused (not in PEER_QUERIES, core only, remote system), not registered or fails -
+    setup_check says nothing about that part then """
+    if _peer_refused(query_name):
+        from cfg.logger_config import logger
+        logger.warning(f'Wizard: setup check asked {query_name!r} - not a peer query, refused')
+        return None
     from core.ui_port.queries import QUERIES
     q = QUERIES.get(query_name)
     if q is None:
