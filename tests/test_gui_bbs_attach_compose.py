@@ -275,6 +275,8 @@ class TestWindow(unittest.TestCase):
         win = BBS_newMSG(self.parent, {'flag': 'E', 'typ': 'P', 'from_call': 'MD1HST', 'to_call': 'MD2ABC',
                                        'to_bbs': 'MD2BBS.#BY.DEU.EU', 'subject': 'Logbuch', 'msg': 'Hallo'})
         self.addCleanup(lambda: win.winfo_exists() and win.destroy())
+        win.update()
+        self.pump(win, win.compose_ready)       # PRIO 98 (R71): bbs.compose_cfg comes over query_async
         win._from_call_var.set('MD1HST')
         win.update()
         return win

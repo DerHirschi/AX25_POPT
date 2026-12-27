@@ -75,6 +75,7 @@ class TestComposeWindow(unittest.TestCase):
         win = BBS_newMSG(self.parent, msg)
         self.addCleanup(lambda: win.winfo_exists() and win.destroy())
         win.update()
+        TestComposeWindow.pump(self, win, win.compose_ready)    # PRIO 98 (R71): compose_cfg over query_async
         return win
 
     def pump(self, win, cond):

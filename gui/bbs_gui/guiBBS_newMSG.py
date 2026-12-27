@@ -124,6 +124,9 @@ class SaveWatch:
         self._job, self._on_done, self._token, self._again = 0, None, None, None
 
 
+KEPT_CFG_ATTR = '_bbs_compose_cfg_kept'     # PRIO 98: the last bbs.compose_cfg on the main window (start value)
+
+
 class BBS_newMSG(tk.Toplevel):
     def __init__(self, root_win, reply_msg=None):
         tk.Toplevel.__init__(self, )
@@ -132,7 +135,9 @@ class BBS_newMSG(tk.Toplevel):
         self._root_win     = root_win
         # Fern-GUI S2 order 6: the core only through the facade (bbs.compose_cfg, bbs.msg_save, text.expand ...)
         self._owner        = owner_of(root_win)
-        self._pms_cfg      = dict(ui_access.core_query(self._owner, 'bbs.compose_cfg') or {})
+        # PRIO 98 (R71): no wait in the Tk thread - the last answer as start value, renewed by _ask_soon
+        self._pms_cfg      = dict(getattr(root_win, KEPT_CFG_ATTR, None) or {})
+        self._cfg_came     = False
         self._save_watch   = SaveWatch(self, self._owner)
         self._draft_mid    = 0
         # PRIO 88 stage 5 (GUI-200/202): files as 7PLUS mails after the text mail (bbs.attach_send)
@@ -189,11 +194,9 @@ class BBS_newMSG(tk.Toplevel):
         self._var_msg_size      = tk.StringVar(self, ' Size: 0 Bytes')
 
         # PRIO 86 E7: the address book first (favourites in front), then the BBS sysops as before
-        prmail_list = list(dict.fromkeys([r['prmail'] for r in self._address_book() if r.get('prmail')]
-                                         + list(self._prmail_all())))
-        if DEV_PRMAIL_ADD not in prmail_list:
-            prmail_list.append(DEV_PRMAIL_ADD)
-        self._chiefs = prmail_list
+        # PRIO 98 (R71): the list fills when the answers come (_chiefs_came), the entries read it on each key
+        self._chiefs = [DEV_PRMAIL_ADD]
+        self._book_rows, self._sysop_mails = None, None
 
         ####################
         # Frames
@@ -236,15 +239,17 @@ class BBS_newMSG(tk.Toplevel):
             self._text.mark_set(tk.INSERT, '1.0')       # GUI-210 (c): the cursor at the top of the empty text
             self._text.focus_set()
         # PRIO 90 E6: the mail footer the core adds at sending, grey below the text (never in it)
-        self._footer = FooterPreview(lambda name, done, **args: ui_access.core_query_then(self._owner, name, done,
-                                                                                           **args),
-                                     self._show_footer)
+        self._footer = FooterPreview(self._ask_footer, self._show_footer)
         for var in (self._msg_typ_var, self._var_encoding):
             var.trace_add('write', lambda *_a: self._update_footer())
         for var in (self._msg_typ_var, self._from_call_var):
             var.trace_add('write', lambda *_a: self._sig_changed())    # the default follows sender and type
         self._text.bind('<<Modified>>', self._on_text_modified)
         self.after_idle(self._update_footer)
+        self._ask_soon('bbs.compose_cfg', self._compose_cfg_came)
+        self._ask_soon('addressbook.list', lambda ok, _e, rows=None: self._chiefs_came(book=rows if ok else ()),
+                       limit=500)
+        self._ask_soon('userdb.prmail_all', lambda ok, _e, rows=None: self._chiefs_came(sysops=rows if ok else ()))
         self.bind('<Key>',           self._update_msg_size)
         self.bind('<Control-c>',     lambda event: self._copy_select())
         # self.bind('<Control-v>',     lambda event: self._clipboard_past())
@@ -441,10 +446,8 @@ class BBS_newMSG(tk.Toplevel):
                    ).pack(side=tk.LEFT, expand=False)
         self._attach_btn = ttk.Button(root_frame, text=self._getTabStr('mc_att_btn'), command=self._btn_attach)
         self._attach_btn.pack(side=tk.LEFT, expand=False, padx=10)
-        off = ac.button_off(self._pms_cfg, self._is_local())
-        if off:
-            self._attach_btn.state(['disabled'])
-        self._add_tip(self._attach_btn, self._getTabStr(off) if off else '')
+        self._attach_tip = self._add_tip(self._attach_btn, '')
+        self._attach_btn_state()
         from gui.gui_classes.guiCL_tooltip import HelpButton
         from gui.msgcenter.attach_model import HELP_TOPIC
         from gui.msgcenter.signature_win import help_text
@@ -466,17 +469,10 @@ class BBS_newMSG(tk.Toplevel):
 
         ttk.Label(from_frame, text=f"{self._getTabStr('from')}: ").pack(side=tk.LEFT, expand=False)
 
-        opt, chosen = self._sender_choice()
-        self._sender_opts = list(opt)
-        if opt:
-            self._from_call_var.set(chosen)
-            opt = [chosen] + opt
-        else:
-            opt = ['', '']
-        ttk.OptionMenu(from_frame,
-                 self._from_call_var,
-                 *opt
-                 ).pack(side=tk.LEFT, fill=tk.X, expand=False, padx=25)
+        self._from_menu = ttk.OptionMenu(from_frame, self._from_call_var, '', '')
+        self._from_menu.pack(side=tk.LEFT, fill=tk.X, expand=False, padx=25)
+        self._from_chosen, self._from_shown = None, None
+        self._fill_sender_menu()
 
         typ_frame = ttk.Frame(from_frame)
         typ_frame.pack(side=tk.LEFT, expand=True, padx=130)
@@ -488,12 +484,10 @@ class BBS_newMSG(tk.Toplevel):
 
 
         ttk.Label(from_frame, text='FWD-BBS: ').pack(side=tk.LEFT, expand=False, padx=25)
-        opt = ['AUTO', 'AUTO'] + list(self._pms_cfg.get('home_bbs') or [])
-        if opt:
-            self._home_bbs_var.set(opt[0])
-        ttk.OptionMenu(from_frame,
-                      self._home_bbs_var,
-                      *opt, ).pack(side=tk.LEFT, expand=False)
+        self._home_bbs_var.set('AUTO')
+        self._home_menu = ttk.OptionMenu(from_frame, self._home_bbs_var, 'AUTO', 'AUTO')
+        self._home_menu.pack(side=tk.LEFT, expand=False)
+        self._fill_home_menu()
 
 
         ttk.Label(to_frame, text=f"{self._getTabStr('to')}: ").pack(side=tk.LEFT, expand=False)
@@ -990,13 +984,94 @@ class BBS_newMSG(tk.Toplevel):
             return None
         return cc_msg
 
-    def _address_book(self) -> list:
-        """ the address book rows (addressbook.list, R62b USERDB-80); [] without an answer of the core """
-        return list(ui_access.core_query(self._owner, 'addressbook.list', limit=500) or ())
+    # ---------------------------------------------------------------- PRIO 98 (R71): asked without waiting
+    def _ask_soon(self, name: str, done, /, **args) -> int:
+        """ the query over query_async, done(ok, error, value) in a later round of the collector; a stand-in
+            without one (bbs_link.async_ok false: tests, a client without query_async) asks at once as before """
+        from gui.bbs_gui.bbs_settings.bbs_link import async_ok
+        if async_ok(self._owner):
+            ticket = ui_access.core_query_async(self._owner, name, self._alive(done), **args)
+            if ticket:
+                return ticket
+        done(True, '', ui_access.core_query(self._owner, name, **args))
+        return -1
 
-    def _prmail_all(self) -> list:
-        """ the home BBS addresses of the sysop entries (userdb.prmail_all); [] without an answer of the core """
-        return [str(x) for x in (ui_access.core_query(self._owner, 'userdb.prmail_all') or ())]
+    def _ask_footer(self, name: str, done, /, **args) -> int:
+        """ FooterPreview's ask: query_async; a stand-in without it the way before (core_query_then) """
+        from gui.bbs_gui.bbs_settings.bbs_link import async_ok
+        if async_ok(self._owner):
+            ticket = ui_access.core_query_async(self._owner, name, self._alive(done), **args)
+            if ticket:
+                return ticket
+        return ui_access.core_query_then(self._owner, name, done, **args)
+
+    def _alive(self, done):
+        """ done only while the window is there (an answer after closing calls nothing) """
+        def came(ok, error, value=None):
+            try:
+                if not self.winfo_exists():
+                    return
+            except tk.TclError:
+                return
+            done(ok, error, value)
+        return came
+
+    def _compose_cfg_came(self, ok, _error, cfg=None):
+        """ bbs.compose_cfg: kept on the main window as start value of the next window, then the parts that
+            depend on it - the attachment button, the FWD-BBS menu, the sender menu (as long as it is unchanged) """
+        if not ok or not isinstance(cfg, dict):
+            return
+        self._pms_cfg, self._cfg_came = dict(cfg), True
+        try:
+            setattr(self._root_win, KEPT_CFG_ATTR, dict(cfg))
+        except (AttributeError, TypeError):
+            pass
+        self._attach_btn_state()
+        self._fill_home_menu()
+        self._fill_sender_menu()
+
+    def compose_ready(self) -> bool:
+        """ bbs.compose_cfg has answered (tests wait for it; the window works before with the kept value) """
+        return self._cfg_came
+
+    def _attach_btn_state(self):
+        off = ac.button_off(self._pms_cfg, self._is_local())
+        self._attach_btn.state(['disabled'] if off else ['!disabled'])
+        self._attach_tip['text'] = self._getTabStr(off) if off else ''
+
+    def _fill_home_menu(self):
+        choose = self._home_bbs_var.get() or 'AUTO'
+        opt = ['AUTO'] + [str(x) for x in (self._pms_cfg.get('home_bbs') or []) if str(x) != 'AUTO']
+        if tuple(opt) != getattr(self, '_home_shown', None):
+            self._home_shown = tuple(opt)
+            self._home_menu.set_menu(choose if choose in opt else 'AUTO', *opt)
+
+    def _fill_sender_menu(self):
+        """ the sender menu; the choice is made again while the user has not picked another sender """
+        opt, chosen = self._sender_choice()
+        self._sender_opts = list(opt)
+        now = self._from_call_var.get()
+        if self._from_chosen is not None and now != self._from_chosen and now in opt:
+            chosen = now                        # picked by the user: kept
+        menu = (chosen, tuple(opt)) if opt else ('', ('',))
+        if menu == self._from_shown:
+            return                              # unchanged: no write on the variable (signature default)
+        self._from_shown = menu
+        self._from_chosen = menu[0] if opt else None
+        self._from_menu.set_menu(menu[0], *menu[1])
+
+    def _chiefs_came(self, book=None, sysops=None):
+        """ PRIO 86 E7: the address book first (favourites in front), then the BBS sysops, then DEV_PRMAIL_ADD;
+            the list object stays the same (the entries' key bindings hold it) """
+        if book is not None:
+            self._book_rows = [r for r in book if isinstance(r, dict)]
+        if sysops is not None:
+            self._sysop_mails = [str(x) for x in sysops]
+        got = list(dict.fromkeys([r['prmail'] for r in (self._book_rows or ()) if r.get('prmail')]
+                                 + list(self._sysop_mails or ())))
+        if DEV_PRMAIL_ADD not in got:
+            got.append(DEV_PRMAIL_ADD)
+        self._chiefs[:] = got
 
     def _prmail(self, call: str) -> str:
         """ the home BBS address of a call (userdb.prmail); '' without an answer of the core """
