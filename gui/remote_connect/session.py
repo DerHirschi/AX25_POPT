@@ -74,6 +74,8 @@ class RemoteSession:
 
     def status(self, tr) -> tuple:
         short, full = cm.status_text(tr, self.state, self.profile['call'], self.role, self.remote_system, self.server)
+        if self.state == 'lost':
+            full += '\n' + tr(cm.why_key(self.why))        # R72 hunt: why it ended (cert_changed asks no password)
         if self.warn:
             full += '\n' + tr('rcon_warn_version').format(self.popt_ver or self.warn)
         return short, full

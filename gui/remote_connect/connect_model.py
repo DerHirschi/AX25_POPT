@@ -33,9 +33,14 @@ ERROR_KINDS = {'AuthFailed': 'auth', 'ProtocolMismatch': 'proto', 'Unavailable':
                'Refused': 'refused', 'NoConnection': 'no_conn', 'CertUnknown': 'cert_unknown',
                'CertChanged': 'cert_changed'}
 # why a login ended (client_state, state lost); anything else: the general text
+# (R72 hunt: the listener says 'max_age', not 'max'; the client adds cert_changed, unavailable and ended -
+# core/ui_port/net/api.ENDED_WHY and NetClient._lost, a test keeps them covered)
 WHY_KEYS = {'connection_closed': 'rcon_why_closed', 'password_changed': 'rcon_why_password',
             'account_changed': 'rcon_why_account', 'remote_off': 'rcon_why_remote_off', 'idle': 'rcon_why_idle',
-            'max': 'rcon_why_max'}
+            'max': 'rcon_why_max', 'max_age': 'rcon_why_max', 'replaced': 'rcon_why_replaced',
+            'listener_stop': 'rcon_why_unavailable', 'unavailable': 'rcon_why_unavailable',
+            'cert_changed': 'rcon_why_cert'}
+WHY_OTHER = ('logout', 'check_failed', 'ended')     # said with the general text (rcon_why_other)
 _FP = re.compile(r'^[0-9a-f]{64}$')
 LOCK_WAIT_S = 2.0           # SECURITY-450 KANN 1: read again and replace under one lock file (two remote windows)
 LOCK_STALE_S = 10.0         # a lock older than this was left by a process that died: taken over
@@ -130,8 +135,10 @@ def why_key(why) -> str:
 
 def asks_password(state: str, why: str = '') -> bool:
     """ the dialog must ask for the password again: the login is gone (fern_gui 4.2 - the token died with the
-        control connection); events_lost heals itself, closed was the user's own logout """
-    return state == 'lost'
+        control connection); events_lost heals itself, closed was the user's own logout. Not after cert_changed:
+        logging in again on this client never takes a certificate (SECURITY-448 SOLL 1) - the click opens a new
+        connect instead, where the user compares the new fingerprint """
+    return state == 'lost' and why != 'cert_changed'
 
 
 SHORT_MAX = 28                  # characters of the status line entry (the bar must not grow at 1280x720)
