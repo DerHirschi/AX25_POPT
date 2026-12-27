@@ -41,6 +41,15 @@ def _quiet(where, exc):
                   type(exc).__name__)
 
 
+def bare_host(host) -> str:
+    """ R72 bug hunt: an IPv6 address may be written as in a URL, '[2001:db8::1]' (mqtt_cfg allows the brackets);
+    the socket layer takes it only without them - else the connect failed as a network error with no hint """
+    host = str(host or '').strip()
+    if len(host) > 2 and host[0] == '[' and host[-1] == ']':
+        return host[1:-1]
+    return host
+
+
 def _code(reason_code) -> int:
     """ int of a paho ReasonCode (2.x) or a plain int; -1 if unknown """
     try:
@@ -124,7 +133,7 @@ class PahoAdapter:
                 except Exception as exc:       # noqa: BLE001 - a CA file paho or ssl cannot read
                     return RES_TLS, type(exc).__name__
             client.will_set(will_topic, 'offline', qos=1, retain=True)
-            client.connect(host, int(port), KEEPALIVE)
+            client.connect(bare_host(host), int(port), KEEPALIVE)
             self._peer = self._peer_of_socket()
             deadline = clock() + CONNACK_TIMEOUT
             while self._connack is None and clock() < deadline:
