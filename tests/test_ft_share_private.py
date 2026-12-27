@@ -331,6 +331,17 @@ class TestAudit(_Base):
 
 
 
+class TestCallDirName(unittest.TestCase):
+    """ R73 RE-DOLLAR (AX25>FILETRANSFER-17): the quarantine / private folder name is a full match, '$' would let a
+        trailing newline through """
+    def test_full_match(self):
+        self.assertEqual(su.call_dir_name('md1abc-7'), 'MD1ABC')
+        self.assertIsNone(su._CALL_RE.fullmatch('MD1ABC\n'))
+        with mock.patch.object(su, 'base_call', lambda call: call):     # even if the base call kept the newline
+            self.assertEqual(su.call_dir_name('MD1ABC\n'), '')
+            self.assertEqual(su.call_dir_name('MD1ABC'), 'MD1ABC')
+
+
 class TestFacade(_Base):
     """ ft.private / ft.private_release / ft.private_discard: admin, local_only, names inside the root only """
 

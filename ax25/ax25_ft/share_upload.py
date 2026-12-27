@@ -37,7 +37,7 @@ GRANT_WAIT_S = 120              # the file has to start this soon after the comm
 RESERVE_MAX_S = 24 * 3600       # a reservation whose transfer never ended (crash) is dropped after this
 MAX_SCAN = 5000                 # entries looked at when summing up the quarantine
 DETAIL_NAME_MAX = 64            # characters of the file name in the notice detail (Telegram / PR mail)
-_CALL_RE = re.compile(r'^[A-Z0-9]{1,9}$')
+_CALL_RE = re.compile(r'[A-Z0-9]{1,9}')        # fullmatch: '$' would let a trailing newline through
 
 _lock = threading.Lock()
 _grants = weakref.WeakKeyDictionary()       # connection -> UploadGrant (not taken yet)
@@ -61,7 +61,7 @@ class UploadGrant:
 def call_dir_name(call: str) -> str:
     """ folder name of a call in the quarantine, '' if it is no plain call """
     base = base_call(call)
-    return base if base and _CALL_RE.match(base) else ''
+    return base if base and _CALL_RE.fullmatch(base) else ''
 
 
 def _real_dir(path: str, create: bool) -> str:
