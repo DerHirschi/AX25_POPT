@@ -165,6 +165,29 @@ class TestSysopOverRadio(unittest.TestCase):
             self.assertTrue(self.mgr._radio_refused('MD1ABC'))
 
 
+class TestRealUserDb(unittest.TestCase):
+    """ SECURITY>BBS-74: with the real UserDB (no mock of the rights) an ordinary user gets in over radio, a call
+    with an admin level does not - the rights manager works on SimpleNamespace(userDB=...) """
+
+    def setUp(self):
+        from cfg import log_helpers
+        self.addCleanup(log_helpers._THROTTLE.reset)
+
+    def test_ordinary_user_in_admin_level_out(self):
+        from UserDB.UserDBmain import UserDB
+        from log_assert import assert_no_logs
+        db = UserDB()
+        db.get_entry('MD1ABC', add_new=True)
+        db.get_entry('MD1SYS', add_new=True).rights = 'admin'
+        bbs = SimpleNamespace(get_userDB=lambda: db, get_pms_cfg=lambda: {'user': 'MD1BOX', 'regio': ''}, _db=None)
+        mgr = MailServers(bbs=bbs, cfg_store=SimpleNamespace(get_CFG_mail_srv=lambda: {}),
+                          security_cls=lambda name: FakeSec(), revocations=False)
+        with mock.patch('core.routing.ip.ip_servers.own_calls', lambda: {'MD1BOX'}):
+            with assert_no_logs(self, 'PoPT', 'WARNING'):            # no failed check behind either answer
+                self.assertFalse(mgr._radio_refused('MD1ABC'))
+                self.assertTrue(mgr._radio_refused('MD1SYS'))       # refused by the right, not by an exception
+
+
 class TestServer(Base):
     """ the radio class of the real Pop3Server on 127.0.0.1 """
 
