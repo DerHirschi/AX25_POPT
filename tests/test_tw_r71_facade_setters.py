@@ -128,7 +128,7 @@ class BypassCases(Base):
         self.assertNoBypass(Verdict.of('sched.set_options', {'options': {'cmd_enabled': True}}),
                             Verdict.cfg_set('planner_cfg', _set('cmd_enabled', True)))
 
-    @unittest.expectedFailure       # SECURITY>KOORDINATION-461 c: owner DEV-APRS (fix pending)
+    # SECURITY>KOORDINATION-461 c: fixed by DEV-APRS (net_admin CFG_CMDS, R71)
     def test_aprs_settings_save_srv_listener(self):
         srv = copy.deepcopy(na._stored('aprs_srv') or {})
         srv.update(on=True, bind='0.0.0.0', allow=['0.0.0.0/0'])
@@ -136,7 +136,7 @@ class BypassCases(Base):
                             Verdict.cfg_set('aprs_srv', lambda d: d.update(on=True, bind='0.0.0.0',
                                                                          allow=['0.0.0.0/0'])))
 
-    @unittest.expectedFailure       # SECURITY>KOORDINATION-461 c: owner DEV-APRS (fix pending)
+    # SECURITY>KOORDINATION-461 c: fixed by DEV-APRS (net_admin CFG_CMDS, R71)
     def test_aprs_settings_save_ais_host(self):
         self.assertNoBypass(Verdict.of('aprs.settings_save', {'ais': {'ais_host': ['192.0.2.7', 14580]}}),
                             Verdict.cfg_set('aprs_ais', _set('ais_host', ['192.0.2.7', 14580])))

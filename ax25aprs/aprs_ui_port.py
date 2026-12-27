@@ -332,6 +332,25 @@ def _apply_live(station, before: dict, after: dict, srv_changed: bool):
             logger.error(f'APRS server: apply failed: {ex!r}')
 
 
+def _from_net(cfg, ais: dict, areas: dict):
+    """ SECURITY>KOORDINATION-461 S1: from the net the client's copy carries the redact mark '***' (leaks.REDACTED)
+    where the core gave it a secret or an address (ais_pass, ais_host, the server's secret, bind ...). As with
+    cfg.set (KOORDINATION>CORE-135): the mark means unchanged, the stored value stays. A mark without a stored value:
+    refused before anything is written. Local clients: as they are """
+    from core.ui_port.commands import current_origin
+    if current_origin() != 'net':
+        return ais, areas
+    from core.ui_port.cfg_port import RedactedLeft, _keep_redacted
+    getters = {'aprs_digi': cfg.get_CFG_aprs_digi, 'aprs_igate': cfg.get_CFG_aprs_igate,
+               'aprs_srv': cfg.get_CFG_aprs_srv}
+    try:
+        ais = _keep_redacted(dict(ais), cfg.get_CFG_aprs_ais(), 'aprs_ais')
+        areas = {area: _keep_redacted(value, getters[area](), area) for area, value in areas.items()}
+    except RedactedLeft as ex:
+        raise JobFailed(f'{type(ex).__name__}: {ex}') from None
+    return ais, areas
+
+
 @command('aprs.settings_save', role='admin', local_only=True,
          args={'ais': dict, 'areas': (dict, {}), 'reinit': (bool, False)})
 def _settings_save(core, ais, areas, reinit):
@@ -346,6 +365,7 @@ def _settings_save(core, ais, areas, reinit):
     if any(not isinstance(v, dict) for v in areas.values()):
         raise ValueError('areas: every value is a dict')
     station = _ais_or_fail(core)
+    ais, areas = _from_net(POPT_CFG, ais, areas)
     station.save_conf_to_file()
     before = POPT_CFG.get_CFG_aprs_ais()
     after = dict(before)

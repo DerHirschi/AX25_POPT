@@ -193,9 +193,23 @@ def _mailsrv_items(args):
     return mailsrv_items(args)
 
 
+def _aprs_items(args):
+    """ aprs.settings_save (SECURITY>KOORDINATION-461 S1): aprs_ais gets the changed keys over the stored ones,
+    aprs_digi / aprs_igate / aprs_srv are replaced as a whole - the endpoints (aprs_srv on/bind/port/allow/public,
+    aprs_ais ais_host) and the secrets then get the notice and the step-up of cfg.set """
+    ais = args['ais']
+    areas = args.get('areas') or {}
+    if not isinstance(ais, dict) or not isinstance(areas, dict):
+        raise TypeError('ais, areas: dicts')
+    old_ais = _stored('aprs_ais') or {}
+    items = [('aprs_ais', old_ais, dict(old_ais, **ais))]
+    return items + [(area, _stored(area), value) for area, value in sorted(areas.items())]
+
+
 FACADE_ITEMS = {
     'sched.set_options': _planner_items,
     'bbs.mailsrv_apply': _mailsrv_items,
+    'aprs.settings_save': _aprs_items,
 }
 # a local switch the net may always turn off (closing frees nothing): area -> keys (KOORDINATION R71, S2)
 CLOSE_ALWAYS = {'planner_cfg': frozenset({'cmd_enabled'})}
