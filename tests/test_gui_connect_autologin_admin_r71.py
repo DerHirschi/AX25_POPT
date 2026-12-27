@@ -131,6 +131,15 @@ class TestCliGate(unittest.TestCase):
         with mock.patch.object(gate, 'is_blocked', side_effect=RuntimeError('x')), self.assertLogs('PoPT', 'WARNING'):
             self.assertTrue(probe._auto_login_gate_closed())
 
+    def test_mark_without_dict_logs_debug(self):
+        """ SECURITY>CORE-85 KANN 2: an object that cannot be marked shows up in the DEBUG log """
+        with self.assertLogs('PoPT', 'DEBUG') as cm:
+            gate.mark(object())
+        self.assertIn('cannot be marked', cm.output[0])
+        conn = SimpleNamespace()
+        gate.mark(conn)
+        self.assertIs(conn.auto_login_off, True)
+
     def test_nested_gate(self):
         with gate.blocked():
             with gate.blocked():

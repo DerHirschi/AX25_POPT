@@ -10,7 +10,10 @@ not touched. Thread local: the facade runs the command in the core thread, the C
     is_blocked() -> bool
 """
 import contextlib
+import logging
 import threading
+
+logger = logging.getLogger('PoPT')
 
 _STATE = threading.local()
 
@@ -36,4 +39,5 @@ def mark(conn):
     try:
         conn.auto_login_off = True
     except (AttributeError, TypeError):
-        pass    # no __dict__ (stand-in): nothing to mark, see above
+        # no __dict__ (stand-in): nothing to mark, see above; a future slot type shows up here (SECURITY>CORE-85 KANN 2)
+        logger.debug(f'Auto login gate: {type(conn).__name__} cannot be marked auto_login_off')
