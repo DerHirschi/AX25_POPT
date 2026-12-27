@@ -2,9 +2,10 @@
 
 | | |
 |---|---|
-| Status | **Draft** (P99 part A.2, DEV-Direwolf). Line formats fixed from a real capture; parser and storage not built yet |
+| Status | **Draft** (P99 part A, DEV-Direwolf). Line formats fixed from a real capture. Built: parser, matching, aggregation, service, peer_params part records, display model and facade queries. Open: start from `popt_core` (DEV-Core), MH column and station view (owner set by the coordination), meaning of the FX.25 field |
 | Owner | DEV-Direwolf (lines, matching, aggregation), DEV-AX25 / DEV-UserDB / DEV-DB (`peer_params` record and table), DEV-Statistik (MH), DEV-GUI-2 (display) |
-| Code (planned) | `core/ext_process/rx_quality.py` (parser, matcher, aggregation; Tk-free), hook like `tx_confirm` at the log listener of `core/ext_process/manager.py` |
+| Code | `core/ext_process/rx_quality.py` (`parse_level`, `parse_rx`, `RxMatcher`, `RxAggregate`, `RxQualityService`, `port_for`, `quiet_args`), `core/ext_process/core_setup.py` (`start_rx_quality`, `get_rx_quality`, `stop_rx_quality`), `core/ext_process/rx_quality_view.py` (`text_cell`, `detail_rows`, `fx25_hint`), `core/ext_process/ext_ui_port.py` (`ext.rx_quality`, `ext.rx_hints`) |
+| Tests | `tests/test_rx_quality.py`, `tests/test_rx_quality_view.py` |
 | Layer | log lines of a Dire Wolf that PoPT starts itself → per (call, port) aggregates → `peer_params`, MH |
 | Basis | capture of the user's console output, 27.12., anonymised (calls `MD<n>xxx`, payload as length only), ~8000 lines, 1200 bd, one radio channel. The capture is **not** in the repo; tests build their lines synthetically (section 8) |
 | Related | `TX_BESTAETIGUNG.md` (same log lines, section 5b lines from the air), `AX25_GEGENSTATION_PARAMETER.md` (record), sketch `DEV-Direwolf/planung/SKIZZE_DW_GUETE_GPIO.md` |
@@ -36,7 +37,7 @@ gedeutet, das Feld selbst bleibt Rohdaten.
 | `-t 0` | no ANSI colours | always set (`DW_BASE_ARGS`) |
 | `-q h` | "Heard line with the audio level" suppressed: no level lines | feature without data; the settings show a hint, PoPT does not remove the option |
 | `-q x` | "Silence FX.25 information": no `FX.25` part | level still counted, FEC shown as unknown; hint as above |
-| `-q d` | no decoded APRS text | needed (section 6), set with `tx_confirm` (TX_BESTAETIGUNG §5b) and also for this feature |
+| `-q d` | no decoded APRS text | needed (section 6): an instance without it is not read (hint `no_quiet_decode`). It is set with `tx_confirm` (TX_BESTAETIGUNG §5b) |
 | `-d x` | more FX.25 output | not needed; lines it adds are ignored |
 
 ## 3. Lines (as in the capture)
@@ -122,10 +123,17 @@ Unable to send FX.25.  Falling back to regular AX.25.
   - `rx_fec`: 0 = plain AX.25, 1 = FX.25, None = unknown (`-q x`).
 - **Derived, never stored:** `rx_level` med/lo/hi/n/last as in `peer_params`. `rx_fec` share of FX.25 over the
   kept samples.
-- **peer_params:** part records with `links=0` (as `next_part()`), written at most every 10 min per entry and at
-  the end of PoPT, never per frame.
-  - Extending `PARAMS`, `RANGES` and `ROW_COLUMNS` and raising the record version belongs to DEV-AX25 /
-    DEV-UserDB / DEV-DB. This spec only states the need.
+- **peer_params:** part records with `links=0` (as `next_part()`), at most every 10 min and at the end of PoPT,
+  never per frame.
+  - `RxAggregate.take_new()` hands out each finished minute once; the running minute goes only at the end.
+  - The thread `rx_quality_flush` builds a record with `UserDB.peer_params.rx_part(call, port, rx_level=[(ts, n)],
+    rx_fec=[(ts, 0|1)])`. It hands the record to the one peer_params writer
+    (`ax25.ax25_l3.peer_params.submit`), so the write order per peer stays.
+  - The rings are new keys `rx_level` / `rx_fec` in the record data (DEV-AX25 for DEV-UserDB, branch
+    `feature/ax25-p99-peer-params-rx`). Neither `ROW_COLUMNS` nor the record version change: derived values are
+    never stored, and an older PoPT keeps reading the rows (it drops the lists).
+  - Reading: `rx_stats(record)` gives `rx_level` (med/lo/hi/n), `rx_fec_share` and `rx_fec_n`.
+  - Without `rx_part` (older peer_params) nothing is stored, and one INFO line says so.
   - A station heard only in UI frames gets a record too, with `links=0`.
 - **MH:** the last level and the last FEC kind per entry, volatile (not saved, not in retention). Owner
   DEV-Statistik.
@@ -153,6 +161,13 @@ Unable to send FX.25.  Falling back to regular AX.25.
 - No paths from lines; no file is written per line; the log ring of the instance stays as is.
 
 ## 7. Display and hint (owners named, details with them)
+
+Data for the GUI only through the facade (`ext.rx_quality` call/port, `ext.rx_hints` instance; admin,
+`local_only` until DEV-Security decides on remote reading by the sysop). Formatting in `rx_quality_view`:
+- MH cell: last level plus ` FX`.
+- Station rows: median (range), n; FX.25 share.
+- Hint: at least 3 FX.25 frames in the kept samples while the own FX25TX is off.
+
 
 | Where | What | Owner |
 |---|---|---|
