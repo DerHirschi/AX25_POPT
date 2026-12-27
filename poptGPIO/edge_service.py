@@ -24,6 +24,7 @@ count as the same line when they are the same chip on this computer (list_chips:
 Input only, nothing is written (gpio_edges). Tk-free, Python >= 3.8.
 """
 import re
+from collections.abc import Mapping, Sequence
 from typing import Callable, Dict, Iterable, List, Optional, Tuple
 
 from cfg.logger_config import logger
@@ -107,7 +108,7 @@ def chip_id(spec, chips=None) -> str:
 
 def line_key(value, chips=None) -> Optional[Tuple[str, int]]:
     """ (chip id, offset) of a line however it is written; (chip, offset) tuples too. None: no line """
-    if isinstance(value, (tuple, list)) and len(value) == 2:
+    if _seq(value) and len(value) == 2:
         off = norm_pin(value[1])
         return None if off is None else (chip_id(value[0], chips), off)
     off = norm_pin(value)
@@ -118,6 +119,21 @@ def line_key(value, chips=None) -> Optional[Tuple[str, int]]:
         if m and not m.group(1).lower() in ('pin', 'gpio', 'bcm') and int(m.group(2)) <= PIN_MAX:
             return chip_id(m.group(1), chips), int(m.group(2))
     return None
+
+
+def _seq(value) -> bool:
+    """ a list or tuple (also a frozen answer of the real client), not a text """
+    return isinstance(value, Sequence) and not isinstance(value, (str, bytes, bytearray))
+
+
+def _mapping(value, name: str):
+    """ the top level config of a caller: a dict or any Mapping (MappingProxyType of the real client), None = empty;
+        anything else is refused (TypeError), never read as 'no pins' """
+    if value is None:
+        return {}
+    if isinstance(value, Mapping):
+        return value
+    raise TypeError(f'{name}: mapping required, not {type(value).__name__}')
 
 
 def norm_pin(value) -> Optional[int]:
@@ -138,7 +154,7 @@ def norm_pin(value) -> Optional[int]:
 
 def configured_dcd_source(port_cfg) -> str:
     """ parm_dcd_source as set (missing or unknown: 'dw_lines') """
-    src = (port_cfg or {}).get('parm_dcd_source', DCD_SOURCE_DEFAULT)
+    src = _mapping(port_cfg, 'port_cfg').get('parm_dcd_source', DCD_SOURCE_DEFAULT)
     return src if src in DCD_SOURCES else DCD_SOURCE_DEFAULT
 
 
@@ -152,7 +168,7 @@ def dcd_source(port_cfg) -> str:
 
 
 def _port_id(port_cfg):
-    pid = (port_cfg or {}).get('parm_PortNr') if isinstance(port_cfg, dict) else None
+    pid = port_cfg.get('parm_PortNr') if isinstance(port_cfg, Mapping) else None
     return pid if isinstance(pid, int) and not isinstance(pid, bool) else None
 
 
@@ -163,7 +179,7 @@ def dcd_fallbacks() -> Dict[int, dict]:
 
 def dcd_gpio_cfg(port_cfg) -> Optional[dict]:
     """ {pin, active_low, debounce_ms, hold_ms} of a port with parm_dcd_source 'gpio' (as set), else None """
-    cfg = port_cfg or {}
+    cfg = _mapping(port_cfg, 'port_cfg')
     if configured_dcd_source(cfg) != 'gpio':
         return None
     key = line_key(cfg.get('parm_dcd_gpio_pin', -1))
@@ -178,20 +194,21 @@ def automation_owners(gpio_cfg, rules_cfg=None, chips=None) -> Dict[Tuple[str, i
     """ {line: [function]} of the automation: pins of the PoPT GPIO tool ('GPIO tool pin 20 (DX alarm)', in or
         out) and every pin a rule names ("rule 'door'"). The one list of the automation's lines """
     out = {}
-    for name, pin_conf in dict(gpio_cfg or {}).items() if isinstance(gpio_cfg, dict) else ():
-        if str(name).startswith('pin_') and isinstance(pin_conf, dict):
+    for name, pin_conf in _mapping(gpio_cfg, 'gpio_cfg').items():
+        if str(name).startswith('pin_') and isinstance(pin_conf, Mapping):
             key = line_key(pin_conf.get('pin'), chips)
             if key is not None:
                 task = str(pin_conf.get('task_name') or '').strip()
                 way = 'in' if pin_conf.get('pin_dir_in') else 'out'
                 out.setdefault(key, []).append(f'GPIO tool pin {key[1]} {way}' + (f' ({task})' if task else ''))
-    rules = rules_cfg.get('rules') if isinstance(rules_cfg, dict) else None
-    for rule in rules if isinstance(rules, list) else ():
-        if not isinstance(rule, dict):
+    rules = _mapping(rules_cfg, 'rules_cfg').get('rules')
+    for rule in rules if _seq(rules) else ():
+        if not isinstance(rule, Mapping):
             continue
-        parts = [rule.get('trigger'), rule.get('condition')] + list(rule.get('actions') or ())
+        actions = rule.get('actions')
+        parts = [rule.get('trigger'), rule.get('condition')] + (list(actions) if _seq(actions) else [])
         for part in parts:
-            if isinstance(part, dict) and str(part.get('type', '')).startswith('gpio_'):
+            if isinstance(part, Mapping) and str(part.get('type', '')).startswith('gpio_'):
                 key = line_key(part.get('pin'), chips)
                 if key is not None:
                     who = f"rule '{rule.get('name') or rule.get('id') or '?'}'"
@@ -208,7 +225,7 @@ def popt_gpio_pins(gpio_cfg, rules_cfg=None) -> List[int]:
 def dcd_pins(port_cfgs) -> Dict[int, int]:
     """ {port id: pin} of every port set to a GPIO DCD input (as set; GUI and core) """
     out = {}
-    for port_id, cfg in dict(port_cfgs or {}).items() if isinstance(port_cfgs, dict) else ():
+    for port_id, cfg in _mapping(port_cfgs, 'port_cfgs').items():
         g = dcd_gpio_cfg(cfg)
         if g is not None:
             out[port_id] = g['pin']
@@ -253,7 +270,7 @@ def pin_conflicts(pin, port_id, wanted: Dict[int, object], dw_pins: Iterable = (
         why.append('bus')
     if key in _keys(dw_pins, chips):
         why.append('dire_wolf')
-    if isinstance(popt_pins, dict):
+    if isinstance(popt_pins, Mapping):
         owners = {line_key(k, chips): v for k, v in popt_pins.items()}.get(key)
         if owners:
             why.append('popt_gpio: ' + ', '.join(owners))
@@ -328,7 +345,7 @@ def _start(port_cfgs, dw_pins, popt_pins, make_inputs):
     global _service
     _fallback.clear()
     wanted = {}
-    for port_id, cfg in sorted(dict(port_cfgs or {}).items()):
+    for port_id, cfg in sorted(_mapping(port_cfgs, 'port_cfgs').items()):
         g = dcd_gpio_cfg(cfg)
         if g is not None:
             wanted[port_id] = g
@@ -337,7 +354,7 @@ def _start(port_cfgs, dw_pins, popt_pins, make_inputs):
     if not wanted:
         return None
     dw_pins = list(dw_pins or ())
-    popt_pins = popt_pins if isinstance(popt_pins, dict) else list(popt_pins or ())
+    popt_pins = popt_pins if isinstance(popt_pins, Mapping) else list(popt_pins or ())
     pins = {p: g['pin'] for p, g in wanted.items()}
     try:
         if make_inputs is None:

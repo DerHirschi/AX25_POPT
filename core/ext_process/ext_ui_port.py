@@ -282,6 +282,17 @@ def _dw_conf(core, path):
             'warnings': [_reason_only(w) for w in info.warnings()][:64]}
 
 
+@query('ext.dw_gpio_pins', role='admin', slow=True, local_only=True)
+def _dw_gpio_pins(core):
+    """ P99 B (DEV-GUI-2, port settings): the GPIO pins the managed Dire Wolf instances drive - generated conf and
+        an own direwolf.conf on the core's computer - for edge_service.dcd_pin_problems when a GPIO DCD input is
+        saved. {'pins': [int or 'chip/offset'], 'by': {pin: [instance]}, 'unread': [instance]}. Read only; a conf
+        is read again only when it changed (mtime, size) """
+    from core.ext_process.core_setup import dw_gpio_report
+    rep = dw_gpio_report(_cfg().get_ext_process_cfg() or [])
+    return {'pins': rep['pins'][:256], 'by': dict(list(rep['by'].items())[:256]), 'unread': rep['unread'][:64]}
+
+
 @query('ext.dw_env', role='admin', local_only=True)
 def _dw_env(core):
     """ what the core's computer offers: PTT types (GPIO only on Linux) and its platform """

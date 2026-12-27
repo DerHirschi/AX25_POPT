@@ -297,6 +297,99 @@ class AutomationGpio(unittest.TestCase):
         self.assertFalse(refused([('bus', 'x')]))
 
 
+class FrozenAnswers(unittest.TestCase):
+    """ KOORDINATION (DCD field of GUI-2): answers of the real client come frozen (core/ui_port/plain.freeze:
+        MappingProxyType, tuple). Taken as they are, the same result as plain dicts; a wrong type is refused """
+    PORTS = {1: {'parm_PortNr': 1, 'parm_dcd_source': 'gpio', 'parm_dcd_gpio_pin': 26},
+             2: {'parm_PortNr': 2, 'parm_dcd_source': 'off', 'parm_dcd_gpio_pin': 21}}
+    GPIO = {'pin_20': {'pin': 20, 'pin_dir_in': False, 'task_name': 'conn_alarm'}}
+    RULES = {'rules': [{'id': 'r1', 'name': 'Door', 'trigger': {'type': 'gpio_edge', 'pin': 23},
+                        'actions': [{'type': 'gpio_set', 'pin': 24}]}]}
+
+    def frozen(self):
+        from core.ui_port.plain import freeze, plain
+        return tuple(freeze(plain(x)) for x in ({str(k): v for k, v in self.PORTS.items()}, self.GPIO, self.RULES))
+
+    def test_same_answers_frozen_and_plain(self):
+        from types import MappingProxyType
+        ports, gpio, rules = self.frozen()
+        self.assertIsInstance(rules['rules'], tuple)
+        self.assertIsInstance(ports['1'], MappingProxyType)
+        plain_ports = {str(k): v for k, v in self.PORTS.items()}
+        self.assertEqual(es.automation_owners(gpio, rules), es.automation_owners(self.GPIO, self.RULES))
+        self.assertEqual(sorted(es.automation_owners(gpio, rules)), [(es.SOC, 20), (es.SOC, 23), (es.SOC, 24)])
+        self.assertEqual(es.dcd_pins(ports), {'1': 26})
+        self.assertEqual(es.dcd_users(26, ports), ['port 1'])
+        for pin, want in ((20, ['popt_gpio: GPIO tool pin 20 out (conn_alarm)']), (23, ["popt_gpio: rule 'Door'"]),
+                          (24, ["popt_gpio: rule 'Door'"]), (26, ['port 1']), (21, [])):
+            self.assertEqual(es.dcd_pin_problems('3', pin, ports, gpio, rules), want, pin)
+            self.assertEqual(es.dcd_pin_problems('3', pin, plain_ports, self.GPIO, self.RULES), want, pin)
+        self.assertEqual(es.dcd_gpio_cfg(ports['1'])['pin'], 26)
+        self.assertEqual(es.line_key(('gpiochip0', 26), []), es.line_key(['gpiochip0', 26], []))
+
+    def test_start_takes_frozen_port_cfgs(self):
+        ports, gpio, rules = self.frozen()
+        fake = FakeInputs()
+        svc = es.start_edge_inputs(ports, popt_pins=es.automation_owners(gpio, rules), make_inputs=lambda: fake)
+        self.addCleanup(es.stop_edge_inputs)
+        self.assertEqual(svc.ports(), {'1': 26})
+
+    def test_wrong_types_refused_not_read_as_empty(self):
+        for args in (('x', None, None), (None, ['pin_20'], None), (None, None, 'rules')):
+            with self.subTest(args=args):
+                with self.assertRaises(TypeError):
+                    es.dcd_pin_problems(1, 26, *args)
+        with self.assertRaises(TypeError):
+            es.dcd_gpio_cfg('gpio')
+        with self.assertRaises(TypeError):
+            es.dcd_users(26, [1, 2])
+        self.assertEqual(es.dcd_pin_problems(1, 26, None, None, None), [])          # None: nothing set up
+        with self.assertLogs('PoPT', 'ERROR'):
+            self.assertIsNone(es.start_edge_inputs(['x']))                           # the start never raises
+
+
+class ConfPinsQuery(unittest.TestCase):
+    """ KOORDINATION (DCD field of GUI-2): an own direwolf.conf is read for the port settings too (ext.dw_gpio_pins),
+        read only, cached by mtime and size """
+    def test_report_and_cache(self):
+        from unittest import mock as m
+        from core.ext_process import direwolf as dw
+        with tempfile.TemporaryDirectory() as tmp:
+            conf = os.path.join(tmp, 'direwolf.conf')
+            with open(conf, 'w', encoding='utf-8') as f:
+                f.write('PTT GPIO 12\nCHANNEL 1\nDCD GPIOD gpiochip0 13\n')
+            cfgs = [dict(name='dw1', conf=conf), dict(name='dw2', conf='', gen=dict(ptt_type='gpio', ptt_gpio=12)),
+                    dict(name='dw3', conf=os.path.join(tmp, 'gone.conf'))]
+            real = dw.read_conf
+            with m.patch.object(dw, 'read_conf', side_effect=real) as rd:
+                rep = core_setup.dw_gpio_report(cfgs)
+                core_setup.dw_gpio_report(cfgs)
+                self.assertEqual(rd.call_count, 1)                                   # second time from the cache
+                with open(conf, 'a', encoding='utf-8') as f:
+                    f.write('PTT GPIO 16\n')
+                rep2 = core_setup.dw_gpio_report(cfgs)
+                self.assertEqual(rd.call_count, 2)                                   # changed: read again
+            self.assertEqual(core_setup.dw_gpio_pins(cfgs), set(rep2['pins']))
+        self.assertEqual(rep, {'pins': [12, 'gpiochip0/13'], 'by': {'12': ['dw1', 'dw2'], 'gpiochip0/13': ['dw1']},
+                               'unread': ['dw3']})
+        self.assertIn(16, rep2['pins'])
+
+    def test_query_registered_admin_local_only(self):
+        from core.ui_port.queries import QUERIES
+        from core.ext_process import ext_ui_port as eup
+        q = QUERIES['ext.dw_gpio_pins']
+        self.assertEqual((q.role, q.local_only, q.slow), ('admin', True, True))
+        with tempfile.TemporaryDirectory() as tmp:
+            conf = os.path.join(tmp, 'direwolf.conf')
+            with open(conf, 'w', encoding='utf-8') as f:
+                f.write('PTT GPIO 5\n')
+            cfg = mock.Mock(get_ext_process_cfg=lambda: [dict(name='dw1', conf=conf)])
+            with mock.patch.object(eup, '_cfg', lambda: cfg):
+                ans = eup._dw_gpio_pins(None)
+        self.assertEqual(ans, {'pins': [5], 'by': {'5': ['dw1']}, 'unread': []})
+        self.assertEqual(es.dcd_pin_problems(1, 5, {}, dw_pins=ans['pins']), ['dire_wolf'])
+
+
 class PoptGpioMain(unittest.TestCase):
     """ the automation side: the pin setup warns of a DCD input, and takes the pin first (yield) """
     def test_check_pin_names_the_dcd_port(self):
@@ -325,6 +418,9 @@ class PoptGpioMain(unittest.TestCase):
             obj._setup_pin.assert_not_called()
             self.assertTrue(obj.init_pin({'pin': 20}))
         self.assertEqual(list(obj._pin_cfg), ['pin_20'])
+        with mock.patch.object(pm.POPT_CFG, 'get_port_CFGs', lambda: mock.Mock()):      # not a mapping
+            with self.assertLogs('PoPT', 'WARNING'):
+                self.assertTrue(obj.init_pin({'pin': 22}))                    # the automation is not blocked
 
     def test_core_command_refuses_with_the_reason(self):
         from cfg.default_config import getNew_gpio_pin_cfg

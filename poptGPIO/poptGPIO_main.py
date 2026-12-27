@@ -127,7 +127,11 @@ class poptGPIO_main:
         if pin_name in self._pin_cfg:
             logger.warning(self._logTag + f"{pin_name} already in Config")
             return False
-        dcd = dcd_users(pin, POPT_CFG.get_port_CFGs())
+        try:
+            dcd = dcd_users(pin, POPT_CFG.get_port_CFGs())
+        except Exception as ex:     # port configs not readable: the automation keeps its priority (DCD yields)
+            logger.warning(self._logTag + f"{pin_name}: DCD inputs not checked: {ex!r}")
+            dcd = []
         if dcd:                     # P99 B: the GPIO DCD input of a port; the pin setup refuses it (no take over)
             logger.warning(self._logTag + f"{pin_name}: refused, DCD input of {', '.join(dcd)}")
             return False
