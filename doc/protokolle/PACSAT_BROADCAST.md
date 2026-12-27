@@ -23,7 +23,8 @@ wann die Datei vollständig ist und ob sie stimmt. Wer Lücken hat, kann sie bei
 
 PoPT baut das in Stufen: (1) **nur Empfangen** und passiv Mitsammeln in einen Stück-Speicher mit Budget, fertige
 Dateien nach Prüfung in eine Quarantäne unter `data/`, Anzeige im Monitor – PoPT sendet dabei **nichts**;
-(2) Lückenanforderung mit PoPT-eigener NAK-Unterdrückung und Drossel; (3) eigener Server mit Karussell, Verzeichnis-Frames (0xBD wie TNN), Sendefenster
+(2) Lückenanforderung mit PoPT-eigener NAK-Unterdrückung und Drossel (als neu zählen nur Stücke mit
+neuen Bytes, auch gegen Server, die ihre Dateien verschränken); (3) eigener Server mit Karussell, Verzeichnis-Frames (0xBD wie TNN), Sendefenster
 (ein ungültiges Sendefenster heißt nie senden), Kanal-frei-Regel und Funklast-Deckel; (4) GUI/CLI. **Alles ist ab Werk aus.** Nichts wird je ausgeführt oder
 entpackt; Namen werden wie bei den anderen FT-Protokollen bereinigt.
 
@@ -357,13 +358,15 @@ PoPT asks for holes only for **active** keys (accepted, PFH known) or, for the P
 server sent frames in the last `pb_req_server_seen_min` (default 10 min). It never sends CC = 0 (start) on its own
 and never CC = 1 (stop).
 
-1. **Wait:** when a key has holes and no new piece arrived for `pb_req_idle_s` (default 120 s, at least one full
-   rotation should pass), a request is planned after a random delay in `[pb_req_delay_min, pb_req_delay_max]`
+1. **Wait:** when a key has holes and no piece with **new bytes** arrived for `pb_req_idle_s` (default 120 s, at
+   least one full rotation should pass), a request is planned after a random delay in `[pb_req_delay_min, pb_req_delay_max]`
    (default 10–60 s).
 2. **NAK suppression (PoPT-own) [PB-24]:** during the delay the station listens. The planned request is cancelled if
    (a) a request of another station for the same server and file_id is heard whose hole list covers all of our holes,
-   or (b) the server sends pieces of this key again (it is still rotating, or answering someone else). After (a) the
-   station waits for the pieces as if it had asked itself.
+   or (b) a piece of this key brings new bytes (the server reached our holes, or answers someone else). Bytes we
+   hold already count for neither 1 nor (b): a server that interleaves its files sends a piece of every file every
+   few seconds, and before R72 that kept each key from ever going idle (PoPT never asked; a lost piece waited a whole
+   rotation). After (a) the station waits for the pieces as if it had asked itself.
 3. **Limits [PB-25]:** at most one request per key per `pb_req_min_gap_s` (default 300 s); at most
    `pb_req_max_per_hour` (default 6) requests per port in any 3600 s (a sliding window, not the clock hour); the
    hole list is cut to what fits into the port's PACLEN (`7 + 5k ≤ paclen`, at most 32 pairs), the lowest offsets

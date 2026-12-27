@@ -11,7 +11,7 @@ stop (CC = 1) are never built, only hole lists (CC = 2), and only while
     any 3600 s (sliding window), the hole list cut to PACLEN and 32 pairs, lowest offsets first.
 
 NAK suppression [PB-24]: a planned request waits a random delay; a covering request of another station to the
-same server, or a new piece of the key, cancels it. After a covering foreign request the key waits as if it had
+same server, or a piece of the key with new bytes, cancels it. The idle time counts from the last new bytes. After a covering foreign request the key waits as if it had
 asked itself (the gap applies).
 
 No Tk, no port objects here: the receiver passes plain callables (send, quiet, connected, paclen).
@@ -117,7 +117,8 @@ class RequestPlanner:
         self.server_seen[where] = now
 
     def on_piece(self, key: str):
-        """ the server sent a piece of this key again: a waiting request is not needed [PB-24 b] """
+        """ a piece of this key brought new bytes: a waiting request is not needed [PB-24 b]; held bytes sent
+            again do not call this (R72: an interleaving server would cancel every request) """
         plan = self.plans.get(key)
         if plan is not None and plan.state == WAITING:
             plan.state = IDLE
@@ -207,7 +208,8 @@ class RequestPlanner:
         if not self._eligible(cfg, entry, now):
             plan.state = IDLE
             return
-        last_piece = float(entry.meta.get('last', 0) or 0)
+        # [PB-24]: idle since the last NEW bytes; an interleaving server rotating held bytes does not count
+        last_piece = float(entry.meta.get('progress', entry.meta.get('last', 0)) or 0)
         if plan.state == IDLE:
             if now - last_piece < int(cfg['pb_req_idle_s']):
                 return

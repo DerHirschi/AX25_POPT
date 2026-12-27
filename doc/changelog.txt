@@ -260,6 +260,9 @@ Neu:
   Server), größter Datei, gesperrten Dateitypen, Dateien gleichzeitig, Speicher höchstens, Unfertige behalten und
   „PACSAT im Monitor erklären“. Beim eigenen Server neu: Anforderungen je Station und Stunde, Verzeichnis mitsenden.
   Nur noch zwei Feinwerte des Protokolls stehen allein in der Konfigurationsdatei. Hilfe PACSAT ergänzt.
+- Dateiübertragung, PACSAT: Fehlende Stücke werden jetzt auch bei Servern nachgefordert, die ihre Dateien
+  verschränkt senden (wie PoPT selbst). Vorher hielten schon vorhandene Stücke jede Anforderung zurück, und eine
+  Lücke wartete eine ganze Runde. Im Testlauf mit 30 % Verlust waren drei Dateien so deutlich früher vollständig.
 - AX.25: Setzt die Gegenstation eine bestehende Verbindung mit SABM zurück, schickt PoPT nach dem UA erst nur einen
   Rahmen mit Poll statt des ganzen Fensters (auf 1200 Bd vorher bis zu 13 s am Stück). Nach der ersten Quittung gilt
   wieder das normale Fenster (als DAMA-Slave ohne Poll). Kommen SABM-Bündel (SABM weniger als 30 s auseinander, ein
