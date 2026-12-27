@@ -67,11 +67,18 @@ def actor(call) -> str:
 
 def audit(action: str, call: str, ip: str = '', sec_getter=_security, **detail) -> bool:
     """ True only when the entry was written (D.9 fail-closed). Never raises. Detail keys must not contain
-    words of AUDIT_SECRET_WORDS (key, code, session ...): those are dropped by the audit itself. """
+    words of AUDIT_SECRET_WORDS (key, code, session ...): those are dropped by the audit itself.
+    SECURITY>PRP-67 SOLL 1 / PRP-68: the archive must be healthy first (writer thread alive, last disk write good,
+    day limit not reached, disk not full) - sec.audit_healthy(); missing (an older core) counts as not healthy. """
     try:
         sec = sec_getter()
         if not getattr(sec, 'active', False):
             return False                        # NullSecurity: nothing is written anywhere
+        healthy = getattr(sec, 'audit_healthy', None)
+        if not callable(healthy) or healthy() is not True:
+            log_throttled(logger, logging.ERROR, ('prp_shell_audit_unhealthy',),
+                          f"PRP shell: audit archive not healthy, {action} not written")
+            return False
         engine = getattr(sec, '_engine', None)
         before = getattr(engine, 'errors', None)
         if not isinstance(before, int):

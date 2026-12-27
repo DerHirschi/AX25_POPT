@@ -20,7 +20,11 @@ class FakeSec:
         self.notices = []           # (kind, kwargs)
         self.done = []
         self.fail_audit = False     # True: the engine counts an error (as engine.audit does on a failed write)
+        self.healthy = True         # sec.audit_healthy() (SECURITY>PRP-68): False = disk full, writer dead ...
         self.admin = SimpleNamespace(notice_state=lambda ids, state, who='': self.done.extend(ids))
+
+    def audit_healthy(self):
+        return self.healthy
 
     def audit(self, service, action, call='', ip='', **detail):
         if self.fail_audit:

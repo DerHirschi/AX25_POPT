@@ -57,6 +57,24 @@ class AuditHelperTest(unittest.TestCase):
         sec.fail_audit = True
         self.assertFalse(audit.audit('shell_line', ADMIN, sec_getter=lambda: sec, line='ls'))
 
+    def test_unhealthy_archive_is_not_written(self):
+        """ SECURITY>PRP-67 SOLL 1: disk error, dead writer ... (audit_healthy False) or an older core without it """
+        sec = FakeSec()
+        sec.healthy = False
+        with mock.patch.object(audit, 'log_throttled') as log:
+            self.assertFalse(audit.audit('shell_line', ADMIN, sec_getter=lambda: sec, line='ls'))
+        self.assertTrue(log.called)
+        self.assertEqual(sec.audits, [])
+        old_core = FakeSec()
+        old_core.audit_healthy = None
+        with mock.patch.object(audit, 'log_throttled'):
+            self.assertFalse(audit.audit('shell_line', ADMIN, sec_getter=lambda: old_core))
+        self.assertEqual(old_core.audits, [])
+        broken = FakeSec()
+        broken.audit_healthy = mock.Mock(side_effect=OSError('x'))
+        with mock.patch.object(audit, 'log_throttled'):
+            self.assertFalse(audit.audit('shell_line', ADMIN, sec_getter=lambda: broken))
+
     def test_null_security_and_errors_are_not_written(self):
         from core.security.api import NullSecurity
         self.assertFalse(audit.audit('shell_line', ADMIN, sec_getter=NullSecurity))
@@ -193,6 +211,16 @@ class ServerAuditTest(_Server):
         self.sec.fail_audit = False
         self.req('poll')
         self.assertFalse(os.path.exists(mark))
+
+    def test_line_refused_when_archive_unhealthy(self):
+        """ SECURITY>PRP-68: audit_healthy False - no shell_line, the line is refused, notice prp_shell_audit """
+        self.assertEqual(self.req('open')[0]['status'], 'ok')
+        self.sec.healthy = False
+        with mock.patch.object(srv.logger, 'error'), mock.patch.object(audit, 'log_throttled'):
+            answer = self.req('line', d='echo nie')[0]
+        self.assertEqual(answer['reason'], 'audit unavailable')
+        self.assertNotIn('shell_line', self.sec.actions())
+        self.assertIn(audit.N_AUDIT, self.sec.kinds())
 
     def test_open_not_without_audit(self):
         self.sec.fail_audit = True
