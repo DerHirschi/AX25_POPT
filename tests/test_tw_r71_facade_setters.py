@@ -154,8 +154,7 @@ class BypassCases(Base):
 
 
 class CfgSetItself(unittest.TestCase):
-    @unittest.expectedFailure       # SECURITY>KOORDINATION-461 b: owner DEV-PRP (fix pending)
-    def test_prp_admin_run_cmd_not_from_the_net(self):
+    def test_prp_admin_run_cmd_not_from_the_net(self):       # SECURITY>KOORDINATION-461 b: fixed (DEV-PRP)
         """ PRP SET_CONFIG keeps admin_run_cmd* local (_PROTECTED_PRP_PREFIX); cfg.set from the net must too """
         for key, value in (('admin_run_cmd', True), ('admin_run_cmd_whitelist', ['sh'])):
             with self.subTest(key=key):

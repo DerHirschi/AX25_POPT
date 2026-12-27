@@ -258,11 +258,49 @@ def _stored(area):
     return _cfg().get_area(area)[1]
 
 
+# SECURITY>PRP-66 TEIL 2 (CORE-72 "cfg.set is no way around REMOTE_SYSTEM"): PRP RUN_COMMAND starts programs on this
+# computer, asked for over PRP-Admin also by a third station. Switching it on, a new whitelist entry or any other
+# admin_run_cmd* change from the net: only with gui.remote_system. Switching off and removing entries (an empty
+# whitelist runs nothing, N41): always.
+PRP_RUN_CMD_AREA = 'prp_cfg'
+PRP_RUN_CMD_PREFIX = 'admin_run_cmd'
+PRP_RUN_CMD_SWITCH = 'admin_run_cmd'
+PRP_RUN_CMD_LIST = 'admin_run_cmd_whitelist'
+
+
+def _run_list(value) -> set:
+    if not isinstance(value, (list, tuple)):
+        return set() if value in (None, '', [], ()) else {repr(value)}      # junk counts as an entry
+    return {str(item).strip() for item in value}
+
+
+def run_cmd_widened(old, new) -> bool:
+    """ True when new (a prp_cfg value) opens RUN_COMMAND further than old. Any doubt: True (fail-closed) """
+    if not isinstance(new, dict):
+        return False
+    old = old if isinstance(old, dict) else {}
+    for key, value in new.items():
+        if not (isinstance(key, str) and key.startswith(PRP_RUN_CMD_PREFIX)):
+            continue
+        before = old.get(key)
+        if key == PRP_RUN_CMD_SWITCH:
+            if value is not False and before is not True and value != before:
+                return True                 # off -> on (or anything but exactly False)
+        elif key == PRP_RUN_CMD_LIST:
+            if _run_list(value) - _run_list(before):
+                return True                 # a new entry
+        elif value != before:
+            return True                     # a later admin_run_cmd* setting: changed is widened
+    return False
+
+
 def _cfg_rule(name):
     def rule(args, rec):
         """ web.gui only narrower (SKIZZE §4); a program, file or device of this computer: REMOTE_SYSTEM (CORE-72) """
         for area, value in _cfg_items(name, args):
             old = _stored(area)
+            if area == PRP_RUN_CMD_AREA and run_cmd_widened(old, value):
+                return REMOTE_SYSTEM_TEXT           # RUN_COMMAND starts programs here (SECURITY>PRP-66 TEIL 2)
             if area == 'web':
                 why = area_rule('web', old, value)
                 if why:
@@ -475,6 +513,10 @@ def plan_notice(entry, args, rec):
             ends = _cfg_endpoints(name, dict(args or {}))
             if ends:                                    # a network endpoint of this computer (CORE-72 (b))
                 kind, target = 'remote_endpoint', safe_text(','.join(ends), 80)
+        if not kind and name in ('cfg.set', 'cfg.set_many') and any(
+                area == PRP_RUN_CMD_AREA and run_cmd_widened(_stored(area), value)
+                for area, value in _cfg_items(name, dict(args or {}))):
+            kind, target = 'remote_run_cmd', 'prp_cfg.admin_run_cmd'   # RUN_COMMAND opened from the net
         if not kind and name == 'security.unban' and own_address_hit((args or {}).get('target'),
                                                                      getattr(rec, 'peer', '')):
             kind = 'remote_own_unban'                   # the login's own address (or its net) unbanned
