@@ -14,7 +14,7 @@ from cfg.popt_config import POPT_CFG
 from gui.settings import core_link
 from gui.settings.cfg_write import cfg_tx, mirror_of
 from fnc.str_fnc import get_strTab
-from poptGPIO.pin_check import warning_text
+from poptGPIO.pin_check import refused, warning_text
 
 
 class GPIO_pinSetup(tk.Toplevel):
@@ -266,6 +266,10 @@ class GPIO_pinSetup(tk.Toplevel):
         another user is only taken after a yes (DEV-Automation pin check). """
         if not warnings:
             return True
+        if refused(warnings):           # P99 B: the GPIO DCD input of a port - no, not 'take it anyway?'
+            messagebox.showerror(self._getTabStr('gpio_pinwarn_title'), warning_text(pin_id, warnings, self._getTabStr),
+                                 parent=self)
+            return False
         return bool(messagebox.askyesno(self._getTabStr('gpio_pinwarn_title'),
                                         warning_text(pin_id, warnings, self._getTabStr),
                                         icon='warning', default='no', parent=self))

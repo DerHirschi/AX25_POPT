@@ -13,13 +13,18 @@ parm_dcd_gpio_active_low (True: optocoupler with pull-up), parm_dcd_gpio_debounc
 A pin is refused when it is a bus pin of the 40-pin header, a pin of the automation (PoPT GPIO tool gpio_cfg and
 the pins its rules name), the PTT or DCD GPIO of a managed Dire Wolf (it drives them), the pin of another port, or
 when the kernel refuses it (EBUSY: another program holds it). The port then falls back to 'dw_lines' (dcd_source()
-answers so, WARNING line, a hint of the setup check 'gpio_dcd'); the automation is never touched: when it takes a
-pin later (GPIO reinit, new pin), the DCD input gives the line up first (yield_pins) and falls back the same way.
-One way to write a pin for all of them: norm_pin (26, '26', 'GPIO26', 'BCM 26', 'pin_26' are the same line).
+answers so, WARNING line, a hint of the setup check 'gpio_dcd'); the automation is never touched. The other way:
+the automation pin setup refuses the DCD pin of a port (dcd_users: GUI pin setup, gpio.init_pin, init_pin), and a
+GPIO reinit that still names one (an older config) gets the line - the DCD input gives it up first (yield_pins)
+and its port falls back the same way. Neither side takes over a line the kernel gives someone else (EBUSY).
+One helper for every owner (no second list): a line is (chip, offset) - line_key. 26, '26', 'GPIO26', 'BCM 26',
+'pin_26' are offset 26 of the SoC chip (the chip PoPT's GPIO tool and these inputs use); 'gpiochip0/26',
+'gpiochip0 26', '/dev/gpiochip0:26' or 'pinctrl-bcm2711/26' name the chip too, by name, device path or label, and
+count as the same line when they are the same chip on this computer (list_chips: real path, name, label).
 Input only, nothing is written (gpio_edges). Tk-free, Python >= 3.8.
 """
 import re
-from typing import Callable, Dict, Iterable, List, Optional
+from typing import Callable, Dict, Iterable, List, Optional, Tuple
 
 from cfg.logger_config import logger
 from poptGPIO.gpio_backend import LOG_TAG
@@ -33,6 +38,86 @@ PIN_MAX = 511
 _service = None
 _fallback: Dict[int, dict] = {}      # port id -> {'pin', 'why'}: configured 'gpio', running on 'dw_lines'
 _PIN_TEXT = re.compile(r'^(?:pin|gpio|bcm)?[\s_]*(\d{1,3})$', re.IGNORECASE)
+
+
+SOC = 'soc'
+_CHIP_OFFSET = re.compile(r'^(\S+?)[\s:/]+(\d{1,3})$')
+_chips_cache = None
+
+
+def list_chips(pattern=None, opener=None, ioctl=None, closer=None) -> List[dict]:
+    """ [{path, real, name, label, soc}] of the GPIO chips of this computer (read only, chip info only), cached;
+        [] without any (not Linux, no access). soc: the chip PoPT's GPIO uses (gpio_ioctl.find_soc_chip) """
+    global _chips_cache
+    inject = any(x is not None for x in (pattern, opener, ioctl, closer))
+    if _chips_cache is not None and not inject:
+        return _chips_cache
+    out = []
+    try:
+        import glob
+        import os
+        from poptGPIO import gpio_ioctl as gi
+        opener, closer = opener or gi._open, closer or os.close
+        if ioctl is None:
+            import fcntl
+            ioctl = fcntl.ioctl
+        soc = gi.find_soc_chip(pattern or gi.DEV_GLOB, opener, ioctl, closer)
+        soc_real = os.path.realpath(soc[0]) if soc else None
+        seen = set()
+        for path in sorted(glob.glob(pattern or gi.DEV_GLOB)):
+            real = os.path.realpath(path)
+            if real in seen:
+                continue
+            seen.add(real)
+            try:
+                fd = opener(path)
+            except OSError:
+                continue
+            try:
+                buf = bytearray(gi.SIZE_CHIPINFO)
+                ioctl(fd, gi.GPIO_GET_CHIPINFO_IOCTL, buf, True)
+                name, label, _n = gi.unpack_chipinfo(buf)
+            except OSError:
+                continue
+            finally:
+                closer(fd)
+            out.append(dict(path=path, real=real, name=name, label=label, soc=real == soc_real))
+    except Exception as ex:
+        logger.debug(LOG_TAG + f"edge input: chip list: {ex!r}")
+    if not inject:
+        _chips_cache = out
+    return out
+
+
+def chip_id(spec, chips=None) -> str:
+    """ one name per chip: SOC for none and for the chip PoPT uses, else its real device path; a chip this
+        computer does not know keeps its own name (basename of a path) """
+    if spec is None or str(spec).strip() == '':
+        return SOC
+    import os
+    text = str(spec).strip()
+    base = os.path.basename(text.rstrip('/'))
+    real = os.path.realpath(text) if text.startswith('/') else None        # a link (Pi 4: gpiochip4 -> 0)
+    for chip in list_chips() if chips is None else chips:
+        if text in (chip['path'], chip['real'], chip['label']) or real == chip['real'] or base in (chip['name'],
+                                                                          os.path.basename(chip['real'])):
+            return SOC if chip['soc'] else chip['real']
+    return base
+
+
+def line_key(value, chips=None) -> Optional[Tuple[str, int]]:
+    """ (chip id, offset) of a line however it is written; (chip, offset) tuples too. None: no line """
+    if isinstance(value, (tuple, list)) and len(value) == 2:
+        off = norm_pin(value[1])
+        return None if off is None else (chip_id(value[0], chips), off)
+    off = norm_pin(value)
+    if off is not None:
+        return SOC, off
+    if isinstance(value, str):
+        m = _CHIP_OFFSET.match(value.strip())
+        if m and not m.group(1).lower() in ('pin', 'gpio', 'bcm') and int(m.group(2)) <= PIN_MAX:
+            return chip_id(m.group(1), chips), int(m.group(2))
+    return None
 
 
 def norm_pin(value) -> Optional[int]:
@@ -81,30 +166,43 @@ def dcd_gpio_cfg(port_cfg) -> Optional[dict]:
     cfg = port_cfg or {}
     if configured_dcd_source(cfg) != 'gpio':
         return None
-    pin = norm_pin(cfg.get('parm_dcd_gpio_pin', -1))
-    if pin is None:
+    key = line_key(cfg.get('parm_dcd_gpio_pin', -1))
+    if key is None or key[0] != SOC:            # the edge inputs use the SoC chip only
         return None
+    pin = key[1]
     return dict(pin=pin, active_low=bool(cfg.get('parm_dcd_gpio_active_low', True)),
                 debounce_ms=cfg.get('parm_dcd_gpio_debounce_ms', 20), hold_ms=cfg.get('parm_dcd_gpio_hold_ms', 100))
 
 
-def popt_gpio_pins(gpio_cfg, rules_cfg=None) -> List[int]:
-    """ the pins of the automation: the PoPT GPIO tool (gpio_cfg pin_* entries, poptGPIO_main) and every pin its
-        rules name (automation_rules_cfg: trigger, condition, actions) """
-    pins = set()
+def automation_owners(gpio_cfg, rules_cfg=None, chips=None) -> Dict[Tuple[str, int], List[str]]:
+    """ {line: [function]} of the automation: pins of the PoPT GPIO tool ('GPIO tool pin 20 (DX alarm)', in or
+        out) and every pin a rule names ("rule 'door'"). The one list of the automation's lines """
+    out = {}
     for name, pin_conf in dict(gpio_cfg or {}).items() if isinstance(gpio_cfg, dict) else ():
-        if str(name).startswith('pin_') and isinstance(pin_conf, dict) and norm_pin(pin_conf.get('pin')) is not None:
-            pins.add(norm_pin(pin_conf.get('pin')))
+        if str(name).startswith('pin_') and isinstance(pin_conf, dict):
+            key = line_key(pin_conf.get('pin'), chips)
+            if key is not None:
+                task = str(pin_conf.get('task_name') or '').strip()
+                way = 'in' if pin_conf.get('pin_dir_in') else 'out'
+                out.setdefault(key, []).append(f'GPIO tool pin {key[1]} {way}' + (f' ({task})' if task else ''))
     rules = rules_cfg.get('rules') if isinstance(rules_cfg, dict) else None
     for rule in rules if isinstance(rules, list) else ():
         if not isinstance(rule, dict):
             continue
         parts = [rule.get('trigger'), rule.get('condition')] + list(rule.get('actions') or ())
         for part in parts:
-            if isinstance(part, dict) and str(part.get('type', '')).startswith('gpio_') \
-                    and norm_pin(part.get('pin')) is not None:
-                pins.add(norm_pin(part.get('pin')))
-    return sorted(pins)
+            if isinstance(part, dict) and str(part.get('type', '')).startswith('gpio_'):
+                key = line_key(part.get('pin'), chips)
+                if key is not None:
+                    who = f"rule '{rule.get('name') or rule.get('id') or '?'}'"
+                    if who not in out.get(key, ()):
+                        out.setdefault(key, []).append(who)
+    return out
+
+
+def popt_gpio_pins(gpio_cfg, rules_cfg=None) -> List[int]:
+    """ the SoC offsets of automation_owners (the lines the GPIO tool and the edge inputs share) """
+    return sorted(off for chip, off in automation_owners(gpio_cfg, rules_cfg) if chip == SOC)
 
 
 def dcd_pins(port_cfgs) -> Dict[int, int]:
@@ -118,36 +216,50 @@ def dcd_pins(port_cfgs) -> Dict[int, int]:
 
 
 def dcd_pin_problems(port_id, pin, port_cfgs=None, gpio_cfg=None, rules_cfg=None, dw_pins=()) -> List[str]:
-    """ setup (port settings, GUI or remote): why the DCD input of port_id must not use pin. [] = fine,
-        ['pin'] = no valid pin. Same reasons as the core start (pin_conflicts) """
-    p = norm_pin(pin)
-    if p is None:
+    """ setup (port settings, GUI or remote): why the DCD input of port_id must not use pin. [] = fine; 'pin' = no
+        line, 'chip' = not on the SoC chip (the only one the edge inputs use), else as at the core start
+        (pin_conflicts; an automation pin names its functions: 'popt_gpio: rule 'door'') """
+    key = line_key(pin)
+    if key is None:
         return ['pin']
+    if key[0] != SOC:
+        return ['chip']
     wanted = dcd_pins(port_cfgs)
-    wanted[port_id] = p
-    return pin_conflicts(p, port_id, wanted, [x for x in (norm_pin(d) for d in dw_pins) if x is not None],
-                         popt_gpio_pins(gpio_cfg, rules_cfg))
+    wanted[port_id] = key[1]
+    return pin_conflicts(key, port_id, wanted, dw_pins, automation_owners(gpio_cfg, rules_cfg))
 
 
 def dcd_users(pin, port_cfgs) -> List[str]:
     """ reverse way (automation pin setup): 'port <n>' of every port whose GPIO DCD input is set to pin """
-    p = norm_pin(pin)
-    return [f'port {port_id}' for port_id, other in sorted(dcd_pins(port_cfgs).items()) if p is not None
-            and other == p]
+    key = line_key(pin)
+    return [f'port {port_id}' for port_id, other in sorted(dcd_pins(port_cfgs).items()) if key is not None
+            and line_key(other) == key]
 
 
-def pin_conflicts(pin: int, port_id, wanted: Dict[int, int], dw_pins: Iterable[int] = (),
-                  popt_pins: Iterable[int] = ()) -> List[str]:
-    """ reasons a DCD input on pin must not be taken: 'bus', 'dire_wolf', 'popt_gpio', 'port <n>'.
+def _keys(pins, chips=None) -> set:
+    return {k for k in (line_key(p, chips) for p in pins or ()) if k is not None}
+
+
+def pin_conflicts(pin, port_id, wanted: Dict[int, object], dw_pins: Iterable = (), popt_pins=(),
+                  chips=None) -> List[str]:
+    """ reasons a DCD input on pin must not be taken: 'pin', 'bus', 'dire_wolf', 'popt_gpio' ('popt_gpio: <its
+        functions>' when popt_pins is automation_owners), 'port <n>'. Lines compared as line_key (chip, offset).
         wanted: {port id: pin} of every port with a GPIO DCD source """
+    key = line_key(pin, chips)
+    if key is None:
+        return ['pin']
     why = []
-    if pin in BUS_PINS:
+    if key[0] == SOC and key[1] in BUS_PINS:
         why.append('bus')
-    if pin in set(dw_pins):
+    if key in _keys(dw_pins, chips):
         why.append('dire_wolf')
-    if pin in set(popt_pins):
+    if isinstance(popt_pins, dict):
+        owners = {line_key(k, chips): v for k, v in popt_pins.items()}.get(key)
+        if owners:
+            why.append('popt_gpio: ' + ', '.join(owners))
+    elif key in _keys(popt_pins, chips):
         why.append('popt_gpio')
-    why += [f'port {p}' for p, other in sorted(wanted.items()) if p != port_id and other == pin]
+    why += [f'port {p}' for p, other in sorted(wanted.items()) if p != port_id and line_key(other, chips) == key]
     return why
 
 
@@ -175,10 +287,10 @@ class EdgeService:
 
     def give_up(self, pins: Iterable[int], why: str) -> List[int]:
         """ releases the DCD inputs on pins (another part takes them); their ports fall back. -> ports given up """
-        pins = {norm_pin(p) for p in pins} - {None}
+        pins = _keys(pins)
         gone = []
         for port_id, pin in sorted(self._port_pin.items()):
-            if pin not in pins:
+            if line_key(pin) not in pins:
                 continue
             try:
                 self._inputs.remove(pin)
@@ -193,7 +305,7 @@ class EdgeService:
         return self._inputs.stop(timeout)
 
 
-def start_edge_inputs(port_cfgs: Dict[int, dict], dw_pins: Iterable[int] = (), popt_pins: Iterable[int] = (),
+def start_edge_inputs(port_cfgs: Dict[int, dict], dw_pins: Iterable = (), popt_pins=(),
                       make_inputs: Optional[Callable[[], object]] = None) -> Optional[EdgeService]:
     """ At the core start, after GPIO: one input per port with parm_dcd_source 'gpio'. None if no port wants one
         (no device opened then). Never raises into the core start. """
@@ -224,8 +336,8 @@ def _start(port_cfgs, dw_pins, popt_pins, make_inputs):
             _fall_back(port_id, cfg.get('parm_dcd_gpio_pin'), ['pin'])
     if not wanted:
         return None
-    dw_pins = {x for x in (norm_pin(p) for p in dw_pins) if x is not None}
-    popt_pins = {x for x in (norm_pin(p) for p in popt_pins) if x is not None}
+    dw_pins = list(dw_pins or ())
+    popt_pins = popt_pins if isinstance(popt_pins, dict) else list(popt_pins or ())
     pins = {p: g['pin'] for p, g in wanted.items()}
     try:
         if make_inputs is None:

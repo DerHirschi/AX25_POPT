@@ -18,8 +18,11 @@ _DE_EN = {
                           'Dire-Wolf-Zeilen.',
                           'Port {port}: GPIO DCD input {pin} not used ({why}); the port takes DCD from the '
                           'Dire Wolf lines.'),
-    'gpio_pinwarn_dcd': ('DCD-Eingang von {port}: der Port nimmt dann DCD aus den Dire-Wolf-Zeilen',
-                         'DCD input of {port}: that port then takes DCD from the Dire Wolf lines'),
+    'gpio_pinwarn_dcd': ('DCD-Eingang von {port}', 'DCD input of {port}'),
+    'gpio_pinwarn_dcd_refused': ('Den Pin nimmt PoPT nicht. Erst in den Einstellungen des Ports eine andere DCD-Quelle '
+                                 'oder einen anderen Pin wählen.',
+                                 'PoPT does not take this pin. First choose another DCD source or another pin in '
+                                 'the settings of the port.'),
     'dw_grp_prog': ('Programm (Dire Wolf)', 'Program (Dire Wolf)'),
     'dw_grp_status': ('Zustand und Log', 'Status and log'),
     'dw_name': ('Instanz', 'Instance'),
@@ -216,16 +219,21 @@ _TR_DIREWOLF = {
         'Порт {port}: вход DCD GPIO {pin} не используется ({why}); порт берёт DCD из строк Dire Wolf.',
         'Порт {port}: вхід DCD GPIO {pin} не використовується ({why}); порт бере DCD з рядків Dire Wolf.',
         'Puerto {port}: entrada DCD GPIO {pin} sin usar ({why}); el puerto toma el DCD de las líneas de Dire Wolf.'),
-    'gpio_pinwarn_dcd': (
-        'DCD-ingang van {port}: die poort neemt dan DCD uit de Dire Wolf-regels',
-        'entrée DCD de {port} : ce port prend alors le DCD des lignes de Dire Wolf',
-        'vstup DCD portu {port}: port pak bere DCD z řádků Dire Wolfa',
-        'wejście DCD {port}: port bierze wtedy DCD z linii Dire Wolfa',
-        'entrada DCD de {port}: a porta usa então o DCD das linhas do Dire Wolf',
-        'ingresso DCD di {port}: la porta prende allora il DCD dalle righe di Dire Wolf',
-        'вход DCD {port}: тогда порт берёт DCD из строк Dire Wolf',
-        'вхід DCD {port}: тоді порт бере DCD з рядків Dire Wolf',
-        'entrada DCD de {port}: el puerto toma entonces el DCD de las líneas de Dire Wolf'),
+    'gpio_pinwarn_dcd': ('DCD-ingang van {port}', 'entrée DCD de {port}', 'vstup DCD: {port}', 'wejście DCD: {port}',
+                         'entrada DCD de {port}', 'ingresso DCD di {port}', 'вход DCD: {port}', 'вхід DCD: {port}',
+                         'entrada DCD de {port}'),
+    'gpio_pinwarn_dcd_refused': (
+        'PoPT neemt deze pin niet. Kies eerst in de instellingen van de poort een andere DCD-bron of een andere pin.',
+        'PoPT ne prend pas cette broche. Choisissez d\'abord une autre source DCD ou une autre broche dans les '
+        'réglages du port.',
+        'PoPT tento pin nepřevezme. Nejdřív v nastavení portu zvolte jiný zdroj DCD nebo jiný pin.',
+        'PoPT nie przejmie tego pinu. Najpierw wybierz w ustawieniach portu inne źródło DCD lub inny pin.',
+        'O PoPT não usa este pino. Escolha primeiro outra fonte DCD ou outro pino nas definições da porta.',
+        'PoPT non prende questo pin. Scegli prima un\'altra sorgente DCD o un altro pin nelle impostazioni '
+        'della porta.',
+        'PoPT не берёт этот пин. Сначала выберите в настройках порта другой источник DCD или другой пин.',
+        'PoPT не бере цей пін. Спершу виберіть у налаштуваннях порту інше джерело DCD або інший пін.',
+        'PoPT no toma este pin. Elija primero otra fuente DCD u otro pin en los ajustes del puerto.'),
     'dw_rxq_btn_setting': ('Instelling openen', 'Ouvrir le réglage', 'Otevřít nastavení', 'Otwórz ustawienie',
                            'Abrir definição', 'Apri impostazione', 'Открыть настройку', 'Відкрити налаштування',
                            'Abrir ajuste'),

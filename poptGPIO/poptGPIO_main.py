@@ -3,7 +3,7 @@ from cfg.logger_config import logger
 from poptGPIO.gpio_backend import select_backend
 from poptGPIO.gpio_worker import GpioWorker
 from poptGPIO.pin_check import pin_warnings
-from poptGPIO.edge_service import dcd_users, yield_pins
+from poptGPIO.edge_service import dcd_users, yield_pins     # P99 B: one helper for the lines of DCD and automation
 from poptGPIO.poptGPIO_fnc import PIN_VALUE_DEFAULT
 
 
@@ -127,7 +127,10 @@ class poptGPIO_main:
         if pin_name in self._pin_cfg:
             logger.warning(self._logTag + f"{pin_name} already in Config")
             return False
-        yield_pins([pin])           # P99 B: the automation wins, a GPIO DCD input on the pin falls back
+        dcd = dcd_users(pin, POPT_CFG.get_port_CFGs())
+        if dcd:                     # P99 B: the GPIO DCD input of a port; the pin setup refuses it (no take over)
+            logger.warning(self._logTag + f"{pin_name}: refused, DCD input of {', '.join(dcd)}")
+            return False
         if not self._setup_pin(pin_conf):
             return False
         self._pin_cfg[pin_name] = pin_conf

@@ -348,6 +348,7 @@ class DirewolfConfInfo:
         self.tx_keywords = []       # [(keyword, line number)]
         self.gpio_pins = []         # [(channel, pin, line number)] PTT GPIO / GPIOD (outputs of Dire Wolf)
         self.dcd_gpio_pins = []     # [(channel, pin, line number)] DCD GPIO / GPIOD (also outputs of Dire Wolf)
+        self.gpiod_chips = {}       # line number -> chip of a 'PTT/DCD GPIOD chip n' line (P99: same line check)
         self.fx25tx = {}            # channel -> FX25TX value (P99: own FEC transmit, for the receive hint)
         self.il2ptx = {}            # channel -> IL2PTX value
         self.channels = []
@@ -425,6 +426,7 @@ def parse_conf(text: str) -> DirewolfConfInfo:
                 pin = _int(args[1].lstrip('-'))
             elif mode == 'GPIOD' and len(args) > 2:
                 pin = _int(args[2].lstrip('-'))
+                info.gpiod_chips[lnr] = args[1]
             if pin is not None:
                 info.gpio_pins.append((channel, pin, lnr))
         elif kw == 'DCD' and args:
@@ -435,6 +437,7 @@ def parse_conf(text: str) -> DirewolfConfInfo:
                 pin = _int(args[1].lstrip('-'))
             elif mode == 'GPIOD' and len(args) > 2:
                 pin = _int(args[2].lstrip('-'))
+                info.gpiod_chips[lnr] = args[1]
             if pin is not None:
                 info.dcd_gpio_pins.append((channel, pin, lnr))
     return info

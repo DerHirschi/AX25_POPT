@@ -37,7 +37,7 @@ from core.ui_port.streams import ui_round as ui_streams_round
 from core.thread_manager import ThreadManager
 from poptGPIO import poptGPIO_main as _gpio_module
 from poptGPIO.poptGPIO_main import poptGPIO_main
-from poptGPIO.edge_service import popt_gpio_pins, start_edge_inputs, stop_edge_inputs
+from poptGPIO.edge_service import automation_owners, start_edge_inputs, stop_edge_inputs
 # no GPIO pins configured (DEV-Plan-Automation, subclass of IOError); () while that module has none
 GpioNotConfigured = getattr(_gpio_module, 'GpioNotConfigured', ())
 from schedule.popt_sched_tasker import PoPTSchedule_Tasker
@@ -348,7 +348,7 @@ class PoPTCore(object):
         # P99 B: GPIO DCD inputs of the ports with parm_dcd_source 'gpio' (read only; None: no port wants one)
         # the automation keeps its pins: gpio_cfg and the pins its rules name (a DCD port on one falls back)
         start_edge_inputs(POPT_CFG.get_port_CFGs(), dw_gpio_pins(POPT_CFG.get_ext_process_cfg()),
-                          popt_gpio_pins(POPT_CFG.get_gpio_cfg(), POPT_CFG.get_automation_rules_cfg()))
+                          automation_owners(POPT_CFG.get_gpio_cfg(), POPT_CFG.get_automation_rules_cfg()))
 
         #######################################################
         # Sensors (DEV-Automation S3): own thread 'popt_sensors', incl. 1-Wire

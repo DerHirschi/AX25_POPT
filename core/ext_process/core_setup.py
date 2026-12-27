@@ -124,7 +124,8 @@ def stop_rx_quality(svc=None):
 
 def dw_gpio_pins(ext_cfgs) -> set:
     """ P99 B: GPIO pins the managed Dire Wolf instances drive (PTT GPIO, DCD GPIO of their conf, and of 'gen'
-        in conf_mode 'popt'): never an edge input of PoPT (poptGPIO/edge_service.py). Unreadable conf: skipped """
+        in conf_mode 'popt'): never an edge input of PoPT (poptGPIO/edge_service.py). An int is the SoC chip,
+        'GPIOD chip n' gives 'chip/n' (edge_service.line_key compares the chips). Unreadable conf: skipped """
     pins = set()
     for cfg in list(ext_cfgs or ()):
         if not isinstance(cfg, dict) or cfg.get('profile', 'direwolf') != 'direwolf':
@@ -144,6 +145,7 @@ def dw_gpio_pins(ext_cfgs) -> set:
             logger.debug(f"PH: Dire Wolf GPIO pins of {cfg.get('name')!r}: {ex!r}")
             continue
         if info is not None:
-            pins.update(p for _c, p, _l in info.gpio_pins)
-            pins.update(p for _c, p, _l in getattr(info, 'dcd_gpio_pins', ()))
+            chips = getattr(info, 'gpiod_chips', {})
+            for _c, p, lnr in list(info.gpio_pins) + list(getattr(info, 'dcd_gpio_pins', ())):
+                pins.add(f'{chips[lnr]}/{p}' if lnr in chips else p)     # GPIOD: 'chip/offset' (edge_service)
     return pins

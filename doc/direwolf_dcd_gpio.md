@@ -28,10 +28,14 @@ Diese Anleitung beschreibt die Quelle `gpio`.
 - Der Port arbeitet dann mit den DCD-Zeilen von Dire Wolf weiter (wie `dw_lines`). Das Log bekommt eine
   Warnung, und die Einrichtungsprüfung im Sicherheitszentrum nennt Port, Pin und Grund. Die Einstellung selbst
   bleibt `gpio`. Nach dem Beheben gilt sie beim nächsten Start von PoPT wieder.
-- Die Automation hat Vorrang. Richtet man später einen Pin im GPIO-Werkzeug ein, den ein Port als DCD-Eingang
-  nutzt, warnt die Pin-Einrichtung vorher. Übernimmt man den Pin, gibt der Port die Leitung frei und fällt wie oben
-  auf die Dire-Wolf-Zeilen zurück.
-- Gleiche Leitung, andere Schreibweise: `26`, `GPIO26`, `BCM 26` und `pin_26` meinen denselben Pin (BCM-Nummer).
+- Umgekehrt nimmt die Automation keinen Pin, den ein Port als DCD-Eingang nutzt. Die Pin-Einrichtung im
+  GPIO-Werkzeug weist ihn ab und nennt den Port. Steht er trotzdem in den GPIO-Einstellungen (etwa aus einer
+  älteren Konfiguration), behält die Automation ihn. Der Port gibt die Leitung dann frei und fällt wie oben auf die
+  Dire-Wolf-Zeilen zurück. Keine Seite übernimmt eine Leitung, die der Kernel schon vergeben hat (`EBUSY`).
+- Verglichen wird die Leitung, also Chip und Offset. `26`, `GPIO26`, `BCM 26` und `pin_26` meinen Offset 26 des
+  SoC-Chips. `gpiochip0/26`, `gpiochip0 26`, `/dev/gpiochip0:26` oder `pinctrl-bcm2711/26` nennen den Chip mit
+  Namen, Pfad oder Label und zählen als dieselbe Leitung, wenn es auf diesem Rechner derselbe Chip ist. Das gilt
+  auch für `PTT GPIOD` und `DCD GPIOD` in der direwolf.conf. Der DCD-Eingang selbst geht nur am SoC-Chip.
 - Ist die Leitung länger als 120 s aktiv, gilt sie als hängend und zählt nicht mehr.
 - Zugriff nur über die Gruppe `gpio` auf `/dev/gpiochip*`, ohne sudo. Linux 5.10 oder neuer.
 
