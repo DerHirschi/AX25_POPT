@@ -285,10 +285,15 @@ class RulesTab(ttk.Frame):
         self._rules.tree.see(key)
         return True
 
-    def prefill(self, section: str = '', **_kw):
-        """ window.show('rules', section='system') """
+    def prefill(self, section: str = '', service: str = '', **_kw):
+        """ window.show('rules', section='system'); service: the whitelist of this TCP service chosen (N202: the
+            Remote GUI page opens the one of 'gui') """
         if section:
             self.show_sub(section)
+        if service in model.WHITELIST_SERVICES:
+            self._wl_service.set(service)
+            if self._edit is not None:
+                self._wl_show()
 
     # ---- load / show
     def update_snapshot(self, snap: dict):

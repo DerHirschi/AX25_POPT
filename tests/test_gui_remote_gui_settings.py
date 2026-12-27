@@ -278,6 +278,45 @@ class TestPage(TmpDataDirMixin, unittest.TestCase):
         self.tab._userdb_btn.invoke()
         self.assertEqual(opened, [1])
 
+    def test_n202_unauth_label_and_tooltip(self):
+        """ N202 (user): 'Ohne Anmeldung' was read as "remote GUIs without login" - renamed, with a tooltip """
+        from fnc.str_fnc import get_strTab
+        self.assertEqual(get_strTab('rgui_f_max_unauth', 0), 'Gleichzeitig beim Anmelden')
+        tips = [t.text for t in self.tab._tooltips if t._widget is self.tab._widgets['max_unauth']]
+        self.assertEqual(tips, [self.tab._get('rgui_tip_max_unauth')])
+        self.assertIn('1–8', tips[0])
+
+    def test_n202_whitelist_hint_and_button(self):
+        from types import SimpleNamespace
+        from fnc.str_fnc import get_strTab
+        hint = self.tab._wl_hint()
+        for key in ('sec_tab_rules', 'sec_rules_sub_protect', 'sec_whitelist'):
+            self.assertIn(get_strTab(key, self.tab._lang), hint)        # the names the security window shows
+        self.assertEqual(self.tab._wl_tip.text, hint)                   # the button's tooltip: no line of its own
+        calls = []
+        win = SimpleNamespace(show=lambda *a, **kw: calls.append(('show', a, kw)))
+        manager = SimpleNamespace(open_security_win=lambda tab='': calls.append(('open', tab)), security_win=win)
+        self.tab._settings_win = SimpleNamespace(_root_win=SimpleNamespace(toplevel_manager=manager))
+        self.tab._wl_btn.invoke()
+        self.assertEqual(calls, [('open', 'rules'), ('show', ('rules',), {'section': 'protect', 'service': 'gui'})])
+        self.tab._settings_win = SimpleNamespace(_root_win=None)
+        self.tab._wl_btn.invoke()                                       # no main window: nothing, no error
+
+    def test_n202_rules_tab_chooses_the_service(self):
+        from types import SimpleNamespace
+        from gui.security.tab_rules import RulesTab
+        shown, subs = [], []
+        var = tk.StringVar(self.root, value='telnet')
+        fake = SimpleNamespace(show_sub=subs.append, _wl_service=var, _edit={'whitelist': {}},
+                               _wl_show=lambda: shown.append(var.get()))
+        RulesTab.prefill(fake, section='protect', service='gui')
+        self.assertEqual((subs, var.get(), shown), (['protect'], 'gui', ['gui']))
+        RulesTab.prefill(fake, service='nonsense')
+        self.assertEqual(var.get(), 'gui')
+        fake._edit = None                                               # not loaded yet: _load shows it later
+        RulesTab.prefill(fake, service='telnet')
+        self.assertEqual((var.get(), shown), ('telnet', ['gui']))
+
     def test_state_line_follows_the_core(self):
         self.tab._vars['enabled'].set(True)
         self.tab._show_run_state({'gui': {'running': True, 'address': ['127.0.0.1', 10093]}})

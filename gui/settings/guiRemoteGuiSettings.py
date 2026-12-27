@@ -31,7 +31,8 @@ FIELD_PADY = 1
 LIMIT_KEYS = ('max_gui', 'max_unauth', 'max_conn', 'max_conn_ip', 'idle_s', 'max_s')
 TIP_KEYS = {'host': 'rgui_tip_host', 'allowed_hosts': 'rgui_tip_hosts', 'tls_cert': 'rgui_tip_tls',
             'tls_key': 'rgui_tip_tls', 'idle_s': 'rgui_tip_idle', 'max_s': 'rgui_tip_max_s',
-            'max_conn': 'rgui_tip_max_conn', 'max_conn_ip': 'rgui_tip_max_conn_ip'}
+            'max_conn': 'rgui_tip_max_conn', 'max_conn_ip': 'rgui_tip_max_conn_ip',
+            'max_unauth': 'rgui_tip_max_unauth'}        # N202: every remote GUI logs in, this is flood protection
 # a short line under a switch (KOORDINATION R69: step_up says what it does - password again, 10 min per login)
 # R70 core_only: remote_system warns under its switch, and asks again before a save switches it on (SKIZZE 2.2)
 # R70: one short line under each switch, the whole text as its tooltip - two full hints made the page up to 55 px
@@ -95,6 +96,12 @@ class RemoteGuiSettings(SettingsTab):
         ttk.Label(role, wraplength=WRAP * 2 // 3, justify='left', text=self._role_hint()).pack(side='top', anchor='w')
         self._userdb_btn = ttk.Button(role, text=self._get('rgui_open_userdb'), command=self._open_user_db)
         self._userdb_btn.pack(side='top', anchor='w', pady=(4, 2))
+        # N202 (user): who may connect by address is the whitelist of the security window, service gui. The
+        # button is the short hint, the sentence with the way there its tooltip: a hint line of its own made the
+        # page 9-56 px too high (fit test, ws and vps, +10 %)
+        self._wl_btn = ttk.Button(role, text=self._get('rgui_open_whitelist'), command=self._open_whitelist)
+        self._wl_btn.pack(side='top', anchor='w', pady=(2, 2))
+        self._wl_tip = Tooltip(self._wl_btn, self._wl_hint())
 
         self._update_hints()
         web_apply.read_status(self, self._status_came)
@@ -140,6 +147,14 @@ class RemoteGuiSettings(SettingsTab):
         parts.append(title if title != 'sysweb_title' else 'System-Web')
         return self._get('rgui_role_hint').format(' › '.join(parts))
 
+    def _wl_hint(self) -> str:
+        """ N202: the way to the whitelist in the names the security window shows """
+        from fnc.str_fnc import get_strTab
+        title = get_strTab('sec_win_title', self._lang, warning=False).split(' – ')[0]
+        parts = [title] + [get_strTab(k, self._lang, warning=False)
+                           for k in ('sec_tab_rules', 'sec_rules_sub_protect', 'sec_whitelist')]
+        return self._get('rgui_wl_hint').format(' › '.join(parts))
+
     # ------------------------------------------------------------------ events
     def _form_now(self) -> dict:
         return {key: var.get() for key, var in self._vars.items()}
@@ -179,6 +194,18 @@ class RemoteGuiSettings(SettingsTab):
             label.configure(text=text, foreground=state_color(label, 'down'))
         except tk.TclError:
             pass        # the page is being closed: nothing to show
+
+    def _open_whitelist(self):
+        """ N202: Security › Rules › Protection with the whitelist of the service gui chosen """
+        root = getattr(self._settings_win, '_root_win', None)
+        manager = getattr(root, 'toplevel_manager', None) or root
+        fnc = getattr(manager, 'open_security_win', None)
+        if not callable(fnc):
+            return
+        fnc('rules')
+        win = getattr(manager, 'security_win', None)
+        if hasattr(win, 'show'):
+            win.show('rules', section='protect', service='gui')
 
     def _open_user_db(self):
         root = getattr(self._settings_win, '_root_win', None)

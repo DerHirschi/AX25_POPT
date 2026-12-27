@@ -474,9 +474,9 @@ _DE_EN = {
     'rgui_f_max_gui': (
         'Fern-GUIs gleichzeitig',
         'Remote GUIs at once'),
-    'rgui_f_max_unauth': (
-        'Ohne Anmeldung',
-        'Without login'),
+    'rgui_f_max_unauth': (            # N202: was 'Ohne Anmeldung' - read as "remote GUIs without login"
+        'Gleichzeitig beim Anmelden',
+        'Logging in at once'),
     'rgui_f_idle_s': (
         'Leerlauf (s)',
         'Idle (s)'),
@@ -506,6 +506,18 @@ _DE_EN = {
     'rgui_open_userdb': (
         'Benutzer-DB öffnen',
         'Open user DB'),
+    # N202: no field of this page decides who may connect - every remote GUI logs in; addresses only by the whitelist
+    'rgui_tip_max_unauth': (
+        'Jede Fern-GUI muss sich anmelden. Das Feld zählt nur Verbindungen, die gerade noch in der Anmeldung '
+        'stecken (Schutz gegen Überflutung, 1–8). Mehr gleichzeitig werden abgewiesen.',
+        'Every remote GUI has to log in. This field counts only connections still in the middle of their login '
+        '(flood protection, 1–8). More at once are refused.'),
+    'rgui_wl_hint': (
+        'Nur bestimmte Adressen oder Netze zulassen: {} (Dienst gui).',
+        'Allow only certain addresses or nets: {} (service gui).'),
+    'rgui_open_whitelist': (
+        'Adressen/Netze: Whitelist (gui) …',
+        'Addresses/nets: whitelist (gui) …'),
     'rgui_hint_local': (
         'Nur dieser Rechner.',
         'This computer only.'),
@@ -2844,15 +2856,15 @@ _TR_MON = {
         'GUI одночасно',
         'GUI a la vez'),
     'rgui_f_max_unauth': (
-        'Zonder login',
-        'Sans connexion',
-        'Bez přihlášení',
-        'Bez logowania',
-        'Sem login',
-        'Senza login',
-        'Без входа',
-        'Без входу',
-        'Sin login'),
+        'Tegelijk bij het inloggen',
+        'En connexion simultanée',
+        'Současně při přihlašování',
+        'Jednocześnie przy logowaniu',
+        'Em simultâneo ao entrar',
+        'Contemporanei in accesso',
+        'Одновременно при входе',
+        'Одночасно під час входу',
+        'A la vez al iniciar sesión'),
     'rgui_f_idle_s': (
         'Inactief (s)',
         'Inactivité (s)',
@@ -3114,6 +3126,45 @@ _TR_MON = {
         'Открыть БД пользователей',
         'Відкрити БД користувачів',
         'Abrir BD de usuarios'),
+    'rgui_tip_max_unauth': (
+        'Elke remote GUI moet inloggen. Dit veld telt alleen verbindingen die nog midden in het inloggen zitten '
+        '(bescherming tegen overspoeling, 1–8). Meer tegelijk worden geweigerd.',
+        'Toute GUI distante doit se connecter. Ce champ ne compte que les connexions encore en cours de '
+        'connexion (protection contre l\'inondation, 1–8). Au-delà, elles sont refusées.',
+        'Každé vzdálené GUI se musí přihlásit. Pole počítá jen spojení, která se právě přihlašují '
+        '(ochrana proti zahlcení, 1–8). Další současně jsou odmítnuta.',
+        'Każde zdalne GUI musi się zalogować. Pole liczy tylko połączenia, które są jeszcze w trakcie '
+        'logowania (ochrona przed zalewem, 1–8). Kolejne naraz są odrzucane.',
+        'Cada GUI remota tem de entrar. O campo conta só as ligações ainda a meio da entrada '
+        '(proteção contra inundação, 1–8). Mais em simultâneo são recusadas.',
+        'Ogni GUI remota deve accedere. Il campo conta solo le connessioni ancora in fase di accesso '
+        '(protezione dall\'inondazione, 1–8). Altre contemporanee vengono rifiutate.',
+        'Каждый удалённый GUI должен войти. Поле считает только соединения, которые ещё проходят вход '
+        '(защита от наводнения, 1–8). Сверх этого отклоняются.',
+        'Кожен віддалений GUI має увійти. Поле рахує лише з\'єднання, що ще проходять вхід '
+        '(захист від затоплення, 1–8). Понад це відхиляються.',
+        'Toda GUI remota debe iniciar sesión. El campo cuenta solo las conexiones aún en pleno inicio de '
+        'sesión (protección contra inundación, 1–8). Más a la vez se rechazan.'),
+    'rgui_wl_hint': (
+        'Alleen bepaalde adressen of netten toelaten: {} (dienst gui).',
+        'N\'autoriser que certaines adresses ou réseaux : {} (service gui).',
+        'Povolit jen určité adresy nebo sítě: {} (služba gui).',
+        'Zezwalaj tylko na wybrane adresy lub sieci: {} (usługa gui).',
+        'Permitir só certos endereços ou redes: {} (serviço gui).',
+        'Consentire solo certi indirizzi o reti: {} (servizio gui).',
+        'Разрешить только отдельные адреса или сети: {} (служба gui).',
+        'Дозволити лише окремі адреси чи мережі: {} (служба gui).',
+        'Permitir solo ciertas direcciones o redes: {} (servicio gui).'),
+    'rgui_open_whitelist': (
+        'Adressen/netten: whitelist (gui) …',
+        'Adresses/réseaux : liste blanche (gui) …',
+        'Adresy/sítě: whitelist (gui) …',
+        'Adresy/sieci: whitelist (gui) …',
+        'Endereços/redes: whitelist (gui) …',
+        'Indirizzi/reti: whitelist (gui) …',
+        'Адреса/сети: whitelist (gui) …',
+        'Адреси/мережі: whitelist (gui) …',
+        'Direcciones/redes: whitelist (gui) …'),
     'rgui_hint_local': (
         'Alleen deze computer.',
         'Cet ordinateur seulement.',
