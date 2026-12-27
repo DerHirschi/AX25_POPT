@@ -61,6 +61,23 @@ class TestGate(unittest.TestCase):
         c._prp_remote.prp_tx_buffer.write_to_buffer((20, b'#PRP#frame'), prio=True)
         self.assertIn(b'#PRP#frame', bytes(c._get_payload_fm_tx_buffer()))         # a CLI connection: as before
 
+    def test_held_prp_goes_out_when_the_state_ends(self):
+        """ SECURITY>CORE-112 KANN: the transfer / link / forward ends - PRP runs again on the same connection: the
+        held PRP buffer goes out after that, not one byte of it before """
+        idle = {'is_link': False, 'LINK_Connection': None, 'l3_link': None, 'ft_obj': None,
+                'bbs_connection': None, 'app_bind': None, 'cli_type': 'USER'}
+        for attr, value in BUSY:
+            with self.subTest(attr):
+                c = conn(**{attr: value})
+                c._prp_remote.prp_tx_buffer.write_to_buffer((20, b'#PRP#held'), prio=True)
+                for chunk in (b'ft block 1', b'ft block 2'):
+                    c.tx_buf_rawData.buffer_write(chunk)
+                    self.assertEqual(bytes(c._get_payload_fm_tx_buffer()), chunk)     # no PRP byte in between
+                setattr(c, attr, idle[attr])                                          # the state ends
+                self.assertTrue(c.prp_active())
+                self.assertIn(b'#PRP#held', bytes(c._get_payload_fm_tx_buffer()))
+                self.assertFalse(c._prp_remote.prp_tx_buffer.is_tx_buffer)          # all of it, once
+
     def test_no_remote_monitor_while_busy(self):
         for attr, value in BUSY:
             with self.subTest(attr):
