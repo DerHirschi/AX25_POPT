@@ -8,7 +8,8 @@ same dialog again after a lost login (only the password; the window behind it st
   while it waits (POLL_MS).
 - The certificate: unknown at the first connect - the user compares the fingerprint and takes it (pinned per core
   address in the GUI's own file, connect_model.ProfileStore); changed - a warning with both fingerprints, never
-  taken silently. After taking it the password is entered again (it was not kept).
+  taken silently. After taking it the password is entered again (it was not kept). Logging in again after a lost
+  login never takes a certificate: refused only, the pin stays (SECURITY-448 SOLL 1).
 - One dialog at a time (open_dialog lifts the one that is open). No scroll, its own size.
 Logic in gui/remote_connect/connect_model.py (Tk-free).
 """
@@ -155,13 +156,18 @@ class ConnectDialog(tk.Toplevel):
                 on_connected(client, info, cm.clean(prof))
             return
         kind = cm.error_kind(error)
-        log_throttled(logger, logging.INFO, ('rcon_login', kind), f'Remote GUI: login to {key}: {kind}')
+        log_throttled(logger, logging.INFO, ('rcon_login', kind), f'Remote GUI: login refused: {kind}')
         if kind in ('cert_unknown', 'cert_changed'):
             self._certificate(kind, key, info.get('fingerprint', ''))
             return
         self.say(cm.error_key(error))
 
     def _certificate(self, kind: str, key: str, fingerprint: str):
+        if self._again:
+            # SECURITY-448 SOLL 1: another certificate after a lost login is what a man in the middle looks like -
+            # refused only, the pin stays; taking a new one is the plain connect dialog with a new client
+            self.say('rcon_err_cert_again')
+            return
         fp = cm.norm_fingerprint(fingerprint)
         if not fp:
             self.say('rcon_err_other')
@@ -178,8 +184,7 @@ class ConnectDialog(tk.Toplevel):
             return
         self._store.set_pin(key, fp)
         self._save()
-        if not self._again:
-            self._close_client()        # the next try makes a new client with the pin
+        self._close_client()            # the next try makes a new client with the pin
         self.say('rcon_cert_taken')
 
     def _save(self):

@@ -174,6 +174,18 @@ class TestStore(unittest.TestCase):
         again.drop_pin(key)
         self.assertEqual(again.pin_of(key), '')
 
+    @unittest.skipIf(os.name == 'nt', 'POSIX file modes')
+    def test_file_only_for_the_user(self):
+        # SECURITY-448 KANN 2: only who may write on this computer changes a pin - 0600, also over an older file
+        os.makedirs(os.path.dirname(self.path))
+        with open(self.path, 'w', encoding='utf-8') as f:
+            f.write('{}')
+        os.chmod(self.path, 0o644)
+        store = cm.ProfileStore(self.path)
+        store.set_pin('192.0.2.5:10094', FP)
+        store.save()
+        self.assertEqual(os.stat(self.path).st_mode & 0o777, 0o600)
+
     def test_broken_file(self):
         os.makedirs(os.path.dirname(self.path))
         for content in ('{nope', '[1]', ''):
@@ -383,6 +395,38 @@ class TestDialog(unittest.TestCase):
         dlg._poll()
         self.assertEqual((client.relogins, client.logins, self.made), ([PW], [], []))
         self.assertEqual(len(self.connected), 1)
+
+    def test_again_never_takes_a_certificate(self):
+        # SECURITY-448 SOLL 1: after a lost login another certificate is refused only, the pin stays
+        self.store.set_pin('192.0.2.6:10095', FP)
+        prof = {'host': '192.0.2.6', 'port': 10095, 'tls': True, 'call': 'MD3ABC'}
+        for error in ('CertChanged', 'CertUnknown'):
+            client = FakeClient(answer=(False, error, {'fingerprint': FP2}))
+            dlg = self.dialog(client=client, why='connection_closed', profile=prof)
+            with patch('gui.remote_connect.connect_dialog.messagebox.askyesno', return_value=True) as ask:
+                dlg._pw.insert(0, PW)
+                dlg.send()
+                dlg._poll()
+            ask.assert_not_called()
+            self.assertEqual(self.store.pin_of('192.0.2.6:10095'), FP, error)
+            self.assertEqual(dlg._state.cget('text'), tr('rcon_err_cert_again'))
+            self.assertEqual(client.closed, 0)
+            dlg.destroy()
+        self.assertFalse(os.path.exists(self.store.path))       # nothing written
+
+    def test_log_line_without_the_address(self):
+        # SECURITY-448 KANN 1: the class of the error is enough
+        self.answer = (False, 'AuthFailed: wrong', {})
+        dlg = self.dialog()
+        self.fill(dlg)
+        dlg.send()
+        with self.assertLogs('PoPT', level='INFO') as logs:
+            dlg._poll()
+        text = '\n'.join(logs.output)
+        self.assertIn('auth', text)
+        self.assertNotIn('192.0.2.5', text)
+        self.assertNotIn('10094', text)
+        self.assertNotIn(PW, text)
 
     def test_again_cancelled_keeps_the_client(self):
         client = FakeClient()

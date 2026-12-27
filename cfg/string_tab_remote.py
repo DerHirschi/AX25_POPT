@@ -214,6 +214,28 @@ _REMOTE = {
                               'Certificado alterado – não ligado.', 'Certificato cambiato – non connesso.',
                               'Сертификат изменён – не подключено.', 'Сертифікат змінено – не підключено.',
                               'Certificado cambiado – no conectado.'),
+    'rcon_err_cert_again': ('Das Zertifikat der Station ist ein anderes als beim Verbinden – nicht angemeldet. '
+                            'Wenn der Sysop es erneuert hat: Fenster schließen und neu verbinden.',
+                            'The certificate of the station differs from the one at connecting - not logged in. '
+                            'If the sysop renewed it: close the window and connect anew.',
+                            'Het certificaat van het station is anders dan bij het verbinden – niet aangemeld. '
+                            'Als de sysop het vernieuwd heeft: venster sluiten en opnieuw verbinden.',
+                            'Le certificat de la station diffère de celui de la connexion – non connecté. '
+                            'Si le sysop l\'a renouvelé : fermez la fenêtre et reconnectez-vous.',
+                            'Certifikát stanice je jiný než při připojení – nepřihlášeno. '
+                            'Pokud jej sysop obnovil: zavřete okno a připojte se znovu.',
+                            'Certyfikat stacji jest inny niż przy łączeniu – nie zalogowano. '
+                            'Jeśli sysop go odnowił: zamknij okno i połącz ponownie.',
+                            'O certificado da estação é diferente do da ligação – sessão não iniciada. '
+                            'Se o sysop o renovou: feche a janela e ligue de novo.',
+                            'Il certificato della stazione è diverso da quello alla connessione – accesso non '
+                            'eseguito. Se il sysop lo ha rinnovato: chiudi la finestra e riconnetti.',
+                            'Сертификат станции отличается от того, что был при подключении – вход не выполнен. '
+                            'Если сисоп его обновил: закройте окно и подключитесь заново.',
+                            'Сертифікат станції інший, ніж під час підключення – вхід не виконано. '
+                            'Якщо сисоп його оновив: закрийте вікно й підключіться знову.',
+                            'El certificado de la estación es distinto del de la conexión – sin sesión. '
+                            'Si el sysop lo renovó: cierre la ventana y vuelva a conectar.'),
     'rcon_err_other': ('Verbindung fehlgeschlagen.', 'Connection failed.', 'Verbinding mislukt.',
                        'Échec de la connexion.', 'Připojení selhalo.', 'Połączenie nie powiodło się.',
                        'A ligação falhou.', 'Connessione non riuscita.', 'Не удалось подключиться.',
