@@ -5,7 +5,10 @@ from tkinter import ttk
 
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
-from cfg.constant import MON_SYS_MSG_CLR_BG, MON_SYS_MSG_CLR_FG, PARAM_MAX_MON_LEN, POPT_BANNER, VER
+import time
+
+from cfg.constant import MON_BATCH_TO_PROCESS, MON_SYS_MSG_CLR_BG, MON_SYS_MSG_CLR_FG, PARAM_MAX_MON_LEN, \
+    POPT_BANNER, VER
 from cfg.popt_config import POPT_CFG
 from gui.gui_classes.guiCL_autoscroll import AutoScroll
 from gui.gui_classes.autoscroll_model import count_lines
@@ -15,7 +18,11 @@ from gui.guiMain.mon_format import mon_conf_from, format_batch, port_tag_options
 from gui.guiMain.frames.guiMain_MonFilterHost import FloatFilterHost
 from fnc.str_fnc import get_strTab
 from gui.guiMain.frames import text_font
+from gui.guiMain.mon_history import SYS, MonHistory, frame_filter, replay_plan
 from gui.guiMain.ui_access import mirror_of, snapshot
+
+REDRAW_STEP_MS = 1          # PRIO 111: one chunk of a redraw per Tk round (after), the GUI stays responsive
+REDRAW_KEEP = 10 ** 9       # while a redraw runs every drawn line stays (the next live batch cuts to the limit)
 
 
 
@@ -69,6 +76,12 @@ def insert_aprs_symbols(mon, mon_batch, symbol_at, end_idx):
             mon.mon_txt.image_create(f"{end_idx} + {at}c", image=img, padx=1)
 
 
+def _history_of(mon):
+    """ the main window's monitor history (PRIO 111), None without (stand-ins, station monitors) """
+    hist = getattr(getattr(mon, '_gui_root', None), 'mon_history', None)
+    return hist if isinstance(hist, MonHistory) else None
+
+
 def cut_to_limit(mon, keep_lines: int = 0):
     """ the monitor text at most PARAM_MAX_MON_LEN lines (keep_lines: a resumed monitor pause keeps all of its
         lines); mon: the monitor frame (mon_txt, _scroller) """
@@ -117,6 +130,10 @@ class MonitorFrame(ttk.Frame):
         self._mon_dec_hex_var       = gui_root_cl.mon_dec_hex_var
         self._mon_prp_dec_var       = gui_root_cl.mon_prp_dec_var
         self._setting_mon_encoding  = gui_root_cl.setting_mon_encoding
+        # ================================
+        self._redraw = None         # PRIO 111: the redraw running ({'gen', 'plan', 'i', 'tail', ...}), else None
+        self._redraw_gen = 0
+        self.redraw_stats = {}      # of the last redraw: chunks, frames, max_ms, total_ms (measured per chunk)
         # ================================
         self._init_frame()
         self.set_tags()
@@ -224,7 +241,16 @@ class MonitorFrame(ttk.Frame):
         # var += bytes.fromhex('15').decode('UTF-8')+'\n'
         """ Called from AX25Conn """
         ins = 'SYS {0}: *** {1}\n'.format(datetime.now().strftime('%H:%M:%S'), var)
+        hist = _history_of(self)
+        if hist is not None:
+            hist.add_sys(ins)               # PRIO 111: a redraw puts it back at its place
+        running = getattr(self, '_redraw', None)
+        if running is not None:
+            running['tail'].append((SYS, ins))      # after the redraw, in its order
+            return
+        MonitorFrame._insert_sys(self, ins)
 
+    def _insert_sys(self, ins: str):
         was_at_end = self._scroller.at_end()
         self.mon_txt.configure(state="normal")
         # always at the end: the INSERT mark moves with a click into the monitor
@@ -246,13 +272,98 @@ class MonitorFrame(ttk.Frame):
         """ lines these frames take in the text monitor (monitor pause, gui/guiMain/mon_freeze.py) """
         return count_lines(format_batch(mon_batch, _mon_conf_of(self), None)[0]) if mon_batch else 0
 
-    def monitor_resume_task(self, held: tuple):
-        """ monitor pause ended: (frames, lines) held in order; every line stays, also past the line limit """
-        frames, lines = held
-        if frames:
-            self.monitor_q_task(frames, keep_lines=lines)
+    def monitor_resume_task(self, mark):
+        """ monitor pause ended (PRIO 111): the frames since its mark from the history, filtered as now, drawn
+        after the paused view in chunks; every line stays, also past the line limit. System lines of the pause
+        were shown already """
+        return MonitorFrame.redraw_history(self, since=mark, clear=False, sys_lines=False, newest=None)
+
+    # ================================ PRIO 111: the monitor drawn again from the history
+    def redraw_history(self, since=None, until=None, clear=True, hint=False, sys_lines=True,
+                       newest=PARAM_MAX_MON_LEN) -> bool:
+        """ draw the history (entries since/until a mark) again with the port switches, filter and decoder
+        switches as they are now - one chunk per Tk round; a new call ends a redraw still running (generation).
+        hint: a first line says how many frames of the history are shown; newest: at most that many entries (the
+        text keeps no more lines), None: all (a resumed pause). False without a history """
+        hist = _history_of(self)
+        if hist is None:
+            return False
+        entries = hist.entries(until)
+        if since is not None:
+            entries = entries[max(0, int(since) - hist.dropped):]
+        if not sys_lines:
+            entries = [e for e in entries if SYS not in e]
+        keep = frame_filter(getattr(self._gui_root, 'mon_port_on_vars', {}), getattr(self._gui_root, 'mon_filter',
+                                                                                       None))
+        plan, shown, seen = replay_plan(entries, keep, len(entries) if newest is None else newest,
+                                        MON_BATCH_TO_PROCESS)
+        # live entries of a redraw ended now: the frames are in the history (this plan has them); system lines
+        # too, unless they are left out here
+        tail = self._redraw['tail'] if self._redraw is not None else []
+        tail = [part for part in tail if part[0] == SYS and not (clear or sys_lines)]
+        self._redraw_gen += 1
+        if clear:
+            self.mon_txt.configure(state='normal')
+            self.mon_txt.delete('1.0', tk.END)
+            self.mon_txt.configure(state='disabled')
+            if hint and seen:               # nothing in the history yet (start): no line
+                text = self._getTabStr('mon_hist_redrawn').format(shown, seen)
+                if hist.dropped:
+                    text += ' ' + self._getTabStr('mon_hist_older_gone')
+                self._insert_sys('SYS {0}: *** {1}\n'.format(datetime.now().strftime('%H:%M:%S'), text))
+        self._redraw = {'gen': self._redraw_gen, 'plan': plan, 'i': 0, 'tail': tail, 'chunks': 0, 'frames': 0,
+                        'max_ms': 0.0, 'total_ms': 0.0}
+        self._schedule_redraw()
+        return True
+
+    def _schedule_redraw(self):
+        gen = self._redraw_gen
+        try:
+            self.after(REDRAW_STEP_MS, lambda: self._redraw_step(gen))
+        except (tk.TclError, RuntimeError):
+            self._redraw = None             # the window is going: nothing more to draw
+
+    def _redraw_step(self, gen):
+        st = self._redraw
+        if st is None or st['gen'] != gen:
+            return                          # ended by a newer redraw
+        if st['i'] < len(st['plan']):
+            kind, part = st['plan'][st['i']]
+            st['i'] += 1
+            t0 = time.monotonic()
+            if kind == SYS:
+                self._insert_sys(part)
+            else:
+                self._draw_batch(part, REDRAW_KEEP)
+                st['frames'] += len(part)
+            ms = (time.monotonic() - t0) * 1000.0
+            st['chunks'] += 1
+            st['total_ms'] += ms
+            st['max_ms'] = max(st['max_ms'], ms)
+            self._schedule_redraw()
+            return
+        self._redraw = None
+        self.redraw_stats = {k: st[k] for k in ('chunks', 'frames', 'max_ms', 'total_ms')}
+        logger.debug(f"Monitor: history drawn again: {st['frames']} frames in {st['chunks']} chunks, "
+                     f"max {st['max_ms']:.1f} ms a chunk, {st['total_ms']:.0f} ms in all")
+        for kind, part in st['tail']:      # what came meanwhile, in its order
+            if kind == SYS:
+                self._insert_sys(part)
+            else:
+                self._draw_batch(part, 0)
+
+    @property
+    def redrawing(self) -> bool:
+        return self._redraw is not None
 
     def monitor_q_task(self, mon_batch: list, keep_lines: int = 0):
+        running = getattr(self, '_redraw', None)
+        if running is not None:
+            running['tail'].append(('frames', list(mon_batch)))     # PRIO 111: after the redraw
+            return True
+        return MonitorFrame._draw_batch(self, mon_batch, keep_lines)
+
+    def _draw_batch(self, mon_batch: list, keep_lines: int = 0):
         self.mon_txt.configure(state="normal")
         mon_txt_tags = set(self.mon_txt.tag_names(None))  # Cache Tags
 

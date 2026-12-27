@@ -430,7 +430,9 @@ class GuiTasker:
         # user 22.12. (GUI-103): monitor paused - held in order, shown on resume; nothing is dropped
         freeze = getattr(self._gui_root, 'mon_freeze', None)
         if freeze is not None and freeze.frozen:
-            if freeze.hold(new_mon_buff, new_mon_buff, self._gui_root.monFrame.count_mon_lines(new_mon_buff)):
+            # PRIO 111: the frames are in the history (mon_pack_buff) - the pause only counts them
+            if freeze.hold(len(new_mon_buff), self._gui_root.monFrame.count_mon_lines(new_mon_buff),
+                           raw=len(mon_buff)):
                 self._gui_root.set_mon_frozen(False, reason='full')        # a limit reached: resume, with a hint
             return True
         """ Monitor Tree """

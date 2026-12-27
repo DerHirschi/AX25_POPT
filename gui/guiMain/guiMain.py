@@ -20,6 +20,9 @@ from gui.guiMain.frames.guiMain_ConnStatusFrame import ConnStatusBar
 from gui.guiMain.frames.guiMain_MonFrame import MonitorFrame
 from gui.guiMain.remote_mon_buffer import RemoteMonBuffers
 from gui.guiMain.mon_freeze import MonitorFreeze
+from gui.guiMain.mon_history import MonHistory, frame_filter, replay_plan
+
+MON_REDRAW_DELAY_MS = 150       # PRIO 111: switches changed together draw the monitor history once
 from gui.guiMain.mon_filter_model import MonitorFilter, normalize_ports_off
 from gui.guiMain.mon_filter_host_model import KEYS as MON_FBAR_KEYS
 from gui.guiSplash import SplashController, StartSplash
@@ -40,7 +43,7 @@ from gui.guiMain.guiMain_Utilities import GuiUtilities
 from gui.guiMain.guiMain_ToplevelManager import ToplevelManager
 
 from cfg.constant import VER, SERVICE_CH_START, COLOR_MAP, STYLES_AWTHEMES_PATH, STYLES_AWTHEMES, \
-    GUI_TASKER_NOT_BURN_DELAY
+    GUI_TASKER_NOT_BURN_DELAY, MON_BATCH_TO_PROCESS, PARAM_MAX_MON_TREE_ITEMS
 from fnc.os_fnc import get_root_dir
 from fnc.gui_fnc import get_all_tags
 from gui.guiMain import sound_access
@@ -217,6 +220,8 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         self.mon_dec_hex_var        = tk.BooleanVar(self.main_win)
         self.mon_prp_dec_var        = tk.StringVar(self.main_win)
         self.mon_port_on_vars       = {}
+        self.mon_history            = MonHistory()      # PRIO 111: raw frames + system lines, text and table
+        self._mon_redraw_after      = None
         # the configured ports, also those that did not open at the start (device unplugged): their stored
         # 'monitor off' was dropped on load and lost on the next save (bug hunt 22.12.). S2 (GUI-177): a port opened
         # later gets its variable on first use (mon_port_on_var); the core's ports are not asked during the build
@@ -226,6 +231,10 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         self.mon_freeze             = MonitorFreeze()   # GUI-103: monitor pause without loss (not saved)
         self.setting_mon_freeze     = tk.BooleanVar(self.main_win, value=False)
         self.mon_colors             = MonitorColors()   # G6b: replaced from cfg in _init_GUI_vars_fm_CFG
+        # PRIO 111: a decoder switch changes how the whole history reads - drawn again (the ports: mon_port_on_var)
+        for var in (self.mon_dec_aprs_var, self.mon_aprs_sym_var, self.mon_dec_dist_var, self.mon_dec_nr_var,
+                    self.mon_dec_hex_var, self.mon_prp_dec_var, self.setting_mon_encoding):
+            var.trace_add('write', lambda *_a: self.request_mon_redraw())
         self.mon_port_var.set('0')
         ################################################
         # Controlling
@@ -991,17 +1000,25 @@ class PoPT_GUI_Main(GuiAlarmMixin):
             self.setting_mon_freeze.set(on)
             return
         if on:
-            self.mon_freeze.freeze()
+            hist = getattr(self, 'mon_history', None)
+            self.mon_freeze.freeze(hist.mark() if hist is not None else 0)     # PRIO 111: only the mark
             self.setting_mon_freeze.set(True)
             self.sysMsg_to_monitor(self._getTabStr('glb_mon_pause_on'))
             return
-        held = self.mon_freeze.thaw()
+        mark, rows, _lines = self.mon_freeze.thaw()
         self.setting_mon_freeze.set(False)
         if reason == 'full':
-            self.sysMsg_to_monitor(self._getTabStr('glb_mon_pause_full').format(len(held[0])))
-        if held[1]:
-            self.monitor_tree_update(held[1])
-        self._GuiTasker.add_tasker_q(self.monFrame.monitor_resume_task, (held[0], held[2]), False)
+            self.sysMsg_to_monitor(self._getTabStr('glb_mon_pause_full').format(rows))
+        # PRIO 111: what came during the pause, from the history with the filter as it is now
+        hist = getattr(self, 'mon_history', None)
+        if hist is not None:
+            plan, _shown, _seen = replay_plan(hist.entries()[max(0, mark - hist.dropped):],
+                                              frame_filter(self.mon_port_on_vars, self.mon_filter),
+                                              PARAM_MAX_MON_TREE_ITEMS, MON_BATCH_TO_PROCESS)
+            table = [f for kind, part in plan if kind == 'frames' for f in part]
+            if table:
+                self.monitor_tree_update(table)
+        self._GuiTasker.add_tasker_q(self.monFrame.monitor_resume_task, mark, False)
 
     def sysMsg_to_monitor(self, var: str):
         self.splash_line(var)                   # GUI-71: shown while the exit splash is open
@@ -1064,8 +1081,7 @@ class PoPT_GUI_Main(GuiAlarmMixin):
     def set_mon_filter(self, cfg: dict):
         """G4: new monitor filter (from the filter dialog); redraws the monitor table."""
         self.mon_filter = MonitorFilter(cfg)
-        if hasattr(self, 'mon_tree_frame'):
-            self.mon_tree_frame.rebuild()
+        self.mon_redraw()                       # PRIO 111: text (the history) and table, filtered anew
         self._update_mon_filter_views()
 
     def set_google_voice(self):
@@ -1495,8 +1511,34 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         var = self.mon_port_on_vars.get(port_id)
         if var is None:
             var = tk.BooleanVar(self.main_win, value=True)
+            var.trace_add('write', lambda *_a: self.request_mon_redraw())     # PRIO 111: the history too
             self.mon_port_on_vars[port_id] = var
         return var
+
+    def request_mon_redraw(self):
+        """ PRIO 111: text and table monitor drawn again from the history soon (several switches at once: once) """
+        if getattr(self, '_mon_redraw_after', None) is not None or getattr(self, 'main_win', None) is None:
+            return
+        try:
+            self._mon_redraw_after = self.main_win.after(MON_REDRAW_DELAY_MS, self.mon_redraw)
+        except (tk.TclError, RuntimeError):
+            self._mon_redraw_after = None       # the window is going
+
+    def mon_redraw(self):
+        """ PRIO 111: the history drawn again, filtered as now; a paused monitor up to its pause """
+        pending = getattr(self, '_mon_redraw_after', None)
+        self._mon_redraw_after = None
+        if pending is not None:
+            try:
+                self.main_win.after_cancel(pending)
+            except (tk.TclError, ValueError, AttributeError):
+                pass                            # already ran or the window is gone: nothing to cancel
+        freeze = getattr(self, 'mon_freeze', None)
+        until = freeze.mark if freeze is not None and freeze.frozen else None
+        if hasattr(self, 'monFrame'):
+            self.monFrame.redraw_history(until=until, hint=True)
+        if hasattr(self, 'mon_tree_frame'):
+            self.mon_tree_frame.rebuild()
 
     def get_ais_mon_gui(self):
         return self.toplevel_manager.aprs_mon_win

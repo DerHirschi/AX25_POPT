@@ -21,6 +21,7 @@ PARAM_MAX_PRE_LEN        = 1000        # Vorschreibfenster
 PARAM_MAX_QSO_LEN        = 8000        # QSO Fenster
 PARAM_MAX_MON_LEN        = 10000       # Monitor
 PARAM_MAX_MON_TREE_ITEMS = 5000        # Monitor Tab
+MON_HISTORY_MAX          = 10000       # PRIO 111: raw monitor frames kept for a redraw (text and table)
 PARAM_MAX_MON_WIDTH      = 100         # Max Monitor & QSO Zeilenlänge
 """ Custom TNC KISSMODE INIT """
 TNC_KISS_CMD        = b'\x1b@K\r'         # Custom Command for setting TNC to Kiss Mode
