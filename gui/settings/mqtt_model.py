@@ -41,8 +41,8 @@ TEXT_FIELDS = ('host', 'port', 'tls_ca', 'user', 'client_id', 'prefix', 'discove
 BOOL_FIELDS = ('enabled', 'tls', 'discovery', 'commands')
 
 # as cfg/mqtt_cfg.py checks them
-_HOST_RE = re.compile(r'^[A-Za-z0-9._:\-\[\]%]*$')
-_CLIENT_ID_RE = re.compile(r'^[A-Za-z0-9_-]*$')
+_HOST_RE = re.compile(r'^[A-Za-z0-9._:\-\[\]%]*\Z')      # \Z, not '$': no trailing '\n' (SECURITY>WEB-67 KANN 1)
+_CLIENT_ID_RE = re.compile(r'^[A-Za-z0-9_-]*\Z')
 _CTRL_RE = re.compile(r'[\x00-\x1f\x7f]')
 
 

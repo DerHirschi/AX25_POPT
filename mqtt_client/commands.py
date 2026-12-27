@@ -32,7 +32,7 @@ PER_TOPIC_S = 1.0
 REPORT_EVERY_S = 60.0
 MARK = 'MQTT: '
 
-_RULE_NAME = re.compile(r'^[A-Za-z0-9_-]{1,32}$')
+_RULE_NAME = re.compile(r'^[A-Za-z0-9_-]{1,32}\Z')      # \Z: '$' would let a trailing '\n' through
 _PIN = re.compile(r'^[0-9]{1,2}$')
 GPIO_PAYLOADS = {b'ON': True, b'OFF': False}
 PIN_REPORTS_MAX = 8             # lines (pin, reason) per minute; the rest only in the sum

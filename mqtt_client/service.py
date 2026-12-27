@@ -37,7 +37,7 @@ STATE_OFF = 'off'
 JOIN_S = 3.0
 # rule action mqtt_publish (sketch Q4): only <prefix>/rule/<name>, never a free topic; name like a rule variable
 RULE_SUB = 'rule/'
-RULE_NAME_RE = re.compile(r'^[A-Za-z][A-Za-z0-9_]{0,15}$')
+RULE_NAME_RE = re.compile(r'^[A-Za-z][A-Za-z0-9_]{0,15}\Z')      # \Z, not '$': no trailing '\n' (WEB-67)
 RULE_TEXT_MAX = 64
 _CTRL_RE = re.compile(r'[\x00-\x1f\x7f]')
 # link state -> client line state of the security schema (connected, waiting, auth_failed, tls_failed)
