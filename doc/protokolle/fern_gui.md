@@ -36,6 +36,9 @@ sind die JSON-Drahtform aus `core/ui_port/wire.py`; Fehler kommen als `{"error":
   wählt (`reveal`). Dann prüft der Kern Step-up (Schalter `gui.step_up`, ab Werk aus) und die Bremse (30 je Konto und
   Stunde) und schreibt das Audit `secret_read` mit den Feldnamen, nie den Werten. Hashes und Schlüssel bleiben `***`.
   Die Antwort trägt `secret: true`; der Client cacht und loggt sie nie.
+- Die Login-Antwort trägt `queries` (R71, §4.1): die Namen der Queries, die diese Anmeldung fragen darf. Die
+  Fern-GUI schaltet ihre Menüpunkte damit frei. Fehler beim Bauen: leere Liste. Ein älterer Kern ohne das Feld:
+  die GUI nimmt ihre eigene Tabelle wie bisher.
 - Am Draht (R69): Feld `"reveal": true` bei `query` und `call` (§5.1, §5.2). Fehlt der Step-up, kommt der
   Fehler `StepUpRequired` (403). Den Step-up macht der Weg `step_up` mit dem GUI-Passwort (§4.5): nur admin, mit
   Login-Bremse, gilt 10 Minuten je Anmeldung.
@@ -173,8 +176,19 @@ Example values in this file: server 192.0.2.10 port 10093, calls MD1xxx.
     "client": "PoPT-GUI"}
 <- {"token": "<43 characters base64url>", "role": "operator", "client_id": "net3", "proto": "gui/1",
     "popt_ver": "2.128.0", "warn": [], "idle_s": 900, "max_s": 43200, "ticket": "<one-time ticket, §4.3>",
-    "remote_system": false}
+    "remote_system": false, "queries": ["channel", "channels", "net.graph", "..."]}
 ```
+
+- `queries` (R71, KOORDINATION): the names of the queries and snapshots this login may ask, sorted
+  (`core/ui_port/queries.names_for('net', role)`): every registered name whose role this login has and that
+  `local_only` / the `net_admin` table do not shut for it - the checks of §5.1 that need no arguments. A name
+  in the list can still be refused by its arguments, a reveal or the step-up (§5.1, §8); a name not in it is
+  refused by the core all the same. Only names, never values. The GUI enables its menu entries with it
+  (`gui/guiMain/ui_access.has_query`): the remote GUI's own process loads no area module and knows only the base
+  queries. The list is built at login only; area modules loaded later do not show until the next login.
+  - Building the list fails: `[]` and a warning in the core's log; the login itself goes on.
+  - An older core without the field (or a value that is no list): the NetClient keeps `query_names = None`, and
+    `has_query` falls back to the GUI process's own table, as before R71. Entries that are no strings are dropped.
 
 - `remote_system` (R71, KOORDINATION>WEB-32): the switch `web.gui.remote_system` of the station now (exactly
   `true` or `false`; an error reads as `false`). Each events answer carries it again (§6.1): the switch is set
@@ -586,7 +600,8 @@ client.close()                                   # logout
 - `done` and the events run only inside `poll()`; network errors always come through `done` (texts with the class
   in front: `AuthFailed`, `ProtocolMismatch`, `Unavailable`, `Refused`, `NoConnection`, `CertUnknown`,
   `CertChanged`). Only wrong argument types raise at once. `info` of a login: `role`, `remote_system`, `proto`,
-  `popt_ver`, `warn`, `fingerprint`.
+  `popt_ver`, `warn`, `fingerprint`. The field `queries` of the login answer (§4.1) is kept as `query_names`
+  (frozenset of str, `None` without the field); `ui_access.has_query` asks it of the main window's client.
 - The password goes out once in the request and is kept nowhere, never logged.
 - `state`: `connecting`, `connected`, `events_lost`, `lost`, `closed`; event `client_state {state, why, since,
   remote_system}` on each change, after a login or relogin (why `login` / `relogin`) in the same `poll()` right
