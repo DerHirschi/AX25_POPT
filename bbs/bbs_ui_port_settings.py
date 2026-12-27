@@ -128,12 +128,32 @@ def _errors(errors) -> list:
     return out
 
 
+def keep_redacted(cfg: dict, stored: dict = None) -> dict:
+    """ From the net the window holds '***' where cfg.get gave the remote GUI a secret or an address (leaks.redact:
+        sf_pw_type, axip_add, axip_no_addr_strict of the forward partners). The mark means: unchanged - the stored
+        value at the same place, put back before the checks (else every remote save of a box with a partner was
+        refused, R72).
+        A mark without a stored value: ValueError (cfg_port.RedactedLeft). Local clients send what they mean """
+    from core.ui_port.commands import current_origin
+    if current_origin() != 'net':
+        return cfg
+    from core.ui_port.cfg_port import _keep_redacted
+    if stored is None:
+        from cfg.popt_config import POPT_CFG
+        stored = POPT_CFG.get_BBS_cfg()
+    return _keep_redacted(dict(cfg), dict(stored or {}), 'bbs_main')
+
+
 @command('bbs.cfg_apply', role='admin', slow=True, local_only=True, result=True, key='',
          args={'cfg': dict})
 def _cfg_apply(core, cfg):
     """ checks the BBS settings of the window and saves them (one save path, BS1b): {ok, errors, note} """
     if len(cfg) > CFG_MAX_KEYS:
         raise ValueError(f'cfg: at most {CFG_MAX_KEYS} keys')
+    try:
+        cfg = keep_redacted(cfg)
+    except ValueError as ex:            # cfg_port.RedactedLeft: a mark without a stored value - nothing is written
+        raise JobFailed(str(ex)) from None
     get_bbs = getattr(core, 'get_bbs', None)
     bbs = get_bbs() if callable(get_bbs) else None
     if bbs is not None:
