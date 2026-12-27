@@ -35,17 +35,17 @@ class TestRules(unittest.TestCase):
         self.assertTrue(N.rule_hardware({'actions': ['x']}))
         self.assertTrue(N.rule_hardware(None))
         self.assertTrue(N.rule_hardware({'actions': [{'type': 'gpio_toggle'}]}))      # a new type (CORE-100)
-        self.assertFalse(N.rule_hardware({'actions': [{'type': 'dx_mode'}, {'type': 'var'}]}))
-        self.assertFalse(N.rule_hardware({'actions': [{'type': 'dx_mode', 'on': True}]}))     # radio stops
-        for on in (False, None, 'yes', 1):                                  # ends the DX mode (CORE-101)
+        self.assertFalse(N.rule_hardware({'actions': [{'type': 'var'}, {'type': 'sysop_msg'}]}))
+        for on in (True, False, None, 'yes'):                       # dx_mode either way (CORE-149)
             self.assertTrue(N.rule_hardware({'actions': [{'type': 'dx_mode', 'on': on}]}), on)
+        self.assertTrue(N.rule_hardware({'actions': [{'type': 'dx_mode'}, {'type': 'var'}]}))
 
     def test_every_action_sorted(self):
         """ structure: each action of automation/rules is soft or hardware on purpose - a new soft one must be
         added to AUTOMATION_SOFT_ACTIONS, a GPIO or radio one stays out """
         from automation.rules import ACTIONS, RADIO_ACTIONS
         hard = set(ACTIONS) - N.AUTOMATION_SOFT_ACTIONS
-        self.assertEqual(hard, {'gpio_set', 'gpio_follow', 'gpio_pulse'} | set(RADIO_ACTIONS))
+        self.assertEqual(hard, {'gpio_set', 'gpio_follow', 'gpio_pulse', 'dx_mode'} | set(RADIO_ACTIONS))
         self.assertEqual(N.AUTOMATION_SOFT_ACTIONS - set(ACTIONS), set())
 
     def test_rule_change(self):
@@ -138,11 +138,14 @@ class TestFromTheNet(Base):
         self.goes(self.on, rule_id='r1', confirmed=False, expect='f')
         self.assertEqual(len(self.ran), 5)
 
-    def test_dx_mode_end_needs_the_switch(self):
-        """ SECURITY>CORE-101: a rule that ends the DX mode lets radio run again """
-        dx = dict(LOG_RULE, id='', actions=[{'type': 'dx_mode', 'on': False}])
-        self.refused(REMOTE, self.add, rule=dx)
-        self.goes(self.add, rule=dict(dx, actions=[{'type': 'dx_mode', 'on': True}]))
+    def test_dx_mode_needs_the_switch(self):
+        """ SECURITY>CORE-101, KOORDINATION>CORE-149: a rule with dx_mode - ending the DX mode lets radio run
+        again, so either direction needs the switch 'remote system' """
+        for on in (False, True):
+            with self.subTest(on=on):
+                self.refused(REMOTE, self.add, rule=dict(LOG_RULE, id='', actions=[{'type': 'dx_mode', 'on': on}]))
+        self.system(True)
+        self.goes(self.add, rule=dict(LOG_RULE, id='', actions=[{'type': 'dx_mode', 'on': False}]))
         self.assertEqual(len(self.ran), 1)
 
     def test_mqtt_radio_ok_core_only(self):
