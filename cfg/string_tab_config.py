@@ -1203,7 +1203,7 @@ _TR_K7C = {
     'cfg_digi_max_n2': ('Herhalingen (N2) tot RNR', 'Répétitions (N2) jusqu’à RNR', 'Opakování (N2) do RNR',
                         'Powtórzenia (N2) do RNR', 'Repetições (N2) até RNR', 'Ripetizioni (N2) fino a RNR',
                         'Повторы (N2) до RNR', 'Повтори (N2) до RNR', 'Reintentos (N2) hasta RNR'),
-    'cfg_digi_rx_fail': ('Opgeven zonder antwoord na', 'Abandonner sans réponse après', 'Vzdát bez odpovědi po',
+    'cfg_digi_rx_fail': ('Opgeven zonder antwoord na', 'Abandon sans réponse après', 'Vzdát bez odpovědi po',
                          'Zrezygnuj bez odpowiedzi po', 'Desistir sem resposta após', 'Rinunciare senza risposta dopo',
                          'Сдаться без ответа через', 'Здатися без відповіді через', 'Abandonar sin respuesta tras'),
     'cfg_digi_limits_hint': (
