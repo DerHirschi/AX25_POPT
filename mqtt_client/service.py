@@ -17,6 +17,7 @@ Thread 'popt-mqtt'. Tk-free, Python 3.8.
 """
 import logging
 import random
+import re
 import threading
 import time
 
@@ -34,6 +35,11 @@ logger = logging.getLogger(__name__)
 SERVICE = 'mqtt'
 STATE_OFF = 'off'
 JOIN_S = 3.0
+# rule action mqtt_publish (sketch Q4): only <prefix>/rule/<name>, never a free topic; name like a rule variable
+RULE_SUB = 'rule/'
+RULE_NAME_RE = re.compile(r'^[A-Za-z][A-Za-z0-9_]{0,15}$')
+RULE_TEXT_MAX = 64
+_CTRL_RE = re.compile(r'[\x00-\x1f\x7f]')
 # link state -> client line state of the security schema (connected, waiting, auth_failed, tls_failed)
 # connecting is not passed on: the line keeps the state of the last attempt (tls_failed stays an alert while the
 # next attempt runs, SECURITY>WEB-57 KANN 1)
@@ -377,6 +383,15 @@ class MqttService:
             return False
         link.publish(sub, payload, retain=retain, qos=qos)
         return True
+
+    def publish_rule(self, name, text) -> bool:
+        """ rule action mqtt_publish: text (retained) to <prefix>/rule/<name>; False while MQTT does not run or
+        for a name or text it does not take (a free topic never: the name is one level of [A-Za-z0-9_]) """
+        if not isinstance(name, str) or not RULE_NAME_RE.match(name):
+            return False
+        if not isinstance(text, str) or len(text) > RULE_TEXT_MAX or _CTRL_RE.search(text):
+            return False
+        return self.publish(RULE_SUB + name, text, retain=True)
 
     def status(self) -> dict:
         link = self._link

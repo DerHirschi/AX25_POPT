@@ -366,7 +366,8 @@ class PoPTCore(object):
             self._sensors = None
         # Rule core (DEV-Automation S4c), ticked by the core tasker; same error rule as above
         try:
-            self._automation = AutomationManager(get_gpio=self.get_GPIO, get_port_handler=lambda: self)
+            self._automation = AutomationManager(get_gpio=self.get_GPIO, get_port_handler=lambda: self,
+                                                 get_mqtt=lambda: getattr(self, '_mqtt', None))
         except Exception as ex:
             logger.error(f"PH: Automation Init: {ex}")
             self._automation = None

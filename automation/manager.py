@@ -6,8 +6,8 @@ alarms, sensor store) and the local action executors.
 Rules: the predefined alarm outputs of the GPIO settings (automation/gpio_actions.py, rebuilt
 when the GPIO configuration changes) plus own rules (set_user_rules; storage and editor follow).
 
-Executors: gpio_follow, gpio_set, gpio_pulse, var, sysop_msg, text_variant, dx_mode (local) and beacon, aprs_beacon,
-automail (radio, S4d; only after the send brake of the engine). connect_cmd has no executor yet
+Executors: gpio_follow, gpio_set, gpio_pulse, var, sysop_msg, mqtt_publish, text_variant, dx_mode (local) and beacon,
+aprs_beacon, automail (radio, S4d; only after the send brake of the engine). connect_cmd has no executor yet
 (scheduler type CMD): the engine logs it. Radio actions use the existing configurations and the
 same gates as the scheduler (global beacon switch, enabled, own call set).
 Nothing here blocks: GPIO writes are queued for the GPIO thread, values go to the sensor store,
@@ -74,10 +74,12 @@ class _NoGpio(IOError):
 
 class AutomationManager:
     def __init__(self, get_gpio=lambda: None, get_port_handler=lambda: None, store=STORE,
-                 clock=time.time, now=datetime.now, cfg=None, data_dir=None):
+                 clock=time.time, now=datetime.now, cfg=None, data_dir=None, get_mqtt=lambda: None):
         self._get_cfg = (lambda: cfg) if cfg is not None else _popt_cfg
         self._get_gpio = get_gpio
         self._get_ph = get_port_handler
+        self._get_mqtt = get_mqtt       # the core's MqttService or None (PRIO 107, rule action mqtt_publish)
+        self._mqtt_last = {}            # (rule id, name): the text last published (the same again is not sent)
         self._store = store
         self._clock = clock
         self._throttle = Throttle()
@@ -109,6 +111,7 @@ class AutomationManager:
             'gpio_pulse': self._exec_gpio_pulse,
             'var': self._exec_var,
             'sysop_msg': self._exec_sysop_msg,
+            'mqtt_publish': self._exec_mqtt_publish,
             'text_variant': self._exec_text_variant,
             'dx_mode': self._exec_dx_mode,
             'beacon': self._exec_beacon,
@@ -441,6 +444,38 @@ class AutomationManager:
         api = getattr(self._get_ph(), 'api', None)
         if hasattr(api, 'sysmsg_to_gui'):
             api.sysmsg_to_gui(f"Automation: {text}")
+
+    def _exec_mqtt_publish(self, act, event, rule):
+        """ PRIO 107 (sketch Q4): the rule's text for 'on' / 'off' (default ON / OFF), retained, to
+        <prefix>/rule/<name>. Limits as for var: one line, at most VAR_MAX_LEN characters; a local action without
+        the send brake (the engine passes at most two events a second, the MQTT queue is bounded). The same text
+        again is not sent (a retained state); while MQTT is not running nothing is sent and the next change
+        tries again. """
+        if event not in ('on', 'off') or (event == 'off' and 'off' not in act):
+            return
+        name = act['name']
+        text = var_text(act.get(event, 'ON' if event == 'on' else 'OFF'))
+        key = (rule['id'], name)
+        if self._mqtt_last.get(key) == text:
+            return
+        service = self._get_mqtt()
+        ok = False
+        if service is not None:
+            try:
+                ok = bool(service.publish_rule(name, text))
+            except Exception as ex:          # the MQTT service must never stop the rule tick
+                log_throttled(logger, logging.WARNING, ('mqtt_publish_err', rule['id']),
+                              LOG_TAG + f"rule {rule['id']!r}: MQTT publish failed ({type(ex).__name__})",
+                              throttle=self._throttle)
+                return
+        if not ok:
+            log_throttled(logger, logging.INFO, ('mqtt_publish_off', rule['id']),
+                          LOG_TAG + f"rule {rule['id']!r}: MQTT not running, rule/{name} not published",
+                          throttle=self._throttle)
+            return
+        if key not in self._mqtt_last and len(self._mqtt_last) >= SYSMSG_HOLD_KEYS_MAX:
+            self._mqtt_last.clear()
+        self._mqtt_last[key] = text
 
     def _hold_msg(self, rid, text, hold):
         """ the same message of a rule at most every hold seconds (decision Koordination 22.12.; soak run R42: a
