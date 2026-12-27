@@ -87,7 +87,7 @@ MAIL_FIELDS = ('running', 'problem', 'bind', 'port', 'clients', 'logged_in', 'tl
 
 
 def facade_mail(ui):
-    """ {'pop3'|'nntp': {MAIL_FIELDS}} of bbs.mailsrv_state, None when refused (operator) or failed """
+    """ {'pop3'|'nntp'|'smtp': {MAIL_FIELDS}} of bbs.mailsrv_state, None when refused (operator) or failed """
     try:
         state = ui.query('bbs.mailsrv_state')
     except Exception:       # noqa: BLE001 - not admin / BBS module gone: no mail box
