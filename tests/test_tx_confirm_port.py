@@ -398,5 +398,70 @@ class TestChannelBusy(unittest.TestCase):
         self.assertEqual(self.tnc.data(0), before)
 
 
+
+class TestDcdSource(unittest.TestCase):
+    """ P99 B step 2: parm_dcd_source picks where channel_busy_s() answers from (dw_lines | gpio | off) """
+    setUp = TestTxConfirmPort.setUp
+    start = TestTxConfirmPort.start
+    PIN = 26
+
+    def gpio(self, port, busy=None, port_id=None):
+        """ the edge service of DEV-Direwolf with fake inputs (no hardware) for this port """
+        from poptGPIO import edge_service as es
+        from tests.test_gpio_edge_service_p99 import FakeInputs
+        fake = FakeInputs()
+        cfg = dict(parm_dcd_source='gpio', parm_dcd_gpio_pin=self.PIN)
+        pid = port.port_id if port_id is None else port_id
+        self.assertIsNotNone(es.start_edge_inputs({pid: cfg}, make_inputs=lambda: fake))
+        self.addCleanup(es.stop_edge_inputs, 0.1)
+        fake.busy[self.PIN] = busy
+        return fake
+
+    def test_gpio_without_tracker(self):
+        """ a hardware KISS TNC: no managed Dire Wolf, the busy answer comes from the GPIO input """
+        port = self.start(parm_tx_confirm='off', parm_dcd_source='gpio', parm_dcd_gpio_pin=self.PIN)
+        self.assertIsNone(port._txc)
+        self.assertIsNone(port.channel_busy_s())                       # no service
+        fake = self.gpio(port, busy=1.5)
+        self.assertEqual(port.channel_busy_s(), 1.5)
+        fake.busy[self.PIN] = None
+        self.assertIsNone(port.channel_busy_s())                       # idle
+
+    def test_gpio_ignores_dire_wolf_lines(self):
+        port = self.start(parm_dcd_source='gpio', parm_dcd_gpio_pin=self.PIN)
+        self.assertIsNotNone(port._txc)
+        self.gpio(port, busy=None)
+        self.manager.log('DCD 0 = 1')
+        self.assertIsNone(port.channel_busy_s())
+
+    def test_gpio_of_another_port_is_none(self):
+        port = self.start(parm_tx_confirm='off', parm_dcd_source='gpio', parm_dcd_gpio_pin=self.PIN)
+        self.gpio(port, busy=2.0, port_id=port.port_id + 1)
+        self.assertIsNone(port.channel_busy_s())
+
+    def test_gpio_stuck_and_error_are_none(self):
+        from poptGPIO import edge_service as es
+        port = self.start(parm_tx_confirm='off', parm_dcd_source='gpio', parm_dcd_gpio_pin=self.PIN)
+        self.gpio(port, busy=es.BUSY_MAX_S + 1)
+        self.assertIsNone(port.channel_busy_s())
+        with mock.patch.object(es, 'edge_busy_s', side_effect=RuntimeError('x')):
+            self.assertIsNone(port.channel_busy_s())
+
+    def test_off_is_never_busy(self):
+        port = self.start(parm_dcd_source='off')
+        self.manager.log('DCD 0 = 1')
+        self.assertIsNone(port.channel_busy_s())
+
+    def test_missing_or_unknown_is_dw_lines(self):
+        for value in (None, 'squelch'):
+            with self.subTest(value=value):
+                kw = {} if value is None else dict(parm_dcd_source=value)
+                port = self.start(**kw)
+                self.manager.log('DCD 0 = 1')
+                self.assertIsNotNone(port.channel_busy_s())
+                self.manager.log('DCD 0 = 0')
+                port.close_device()
+
+
 if __name__ == '__main__':
     unittest.main()
