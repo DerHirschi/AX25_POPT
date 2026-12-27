@@ -66,7 +66,9 @@ in §4–§6; 10 references in the header table. §10–§13: run time, GUI side
 
 ## 1. Purpose and scope
 
-The core (`PoPT.py --nogui`) runs on a server; a GUI (`PoPT.py --connect HOST[:PORT]`, S4) drives it over IP.
+The core (`PoPT.py --nogui`) runs on a server; a GUI (`PoPT.py --remote`, R71: the connect dialog asks host,
+port, TLS, call and password, then the main window runs on the network client without a core of its own; it may run
+next to a local PoPT) drives it over IP.
 The GUI already reaches the core only through the facade `core/ui_port` (S2): queries, commands, snapshots, events,
 the config mirror. This protocol carries that facade over the network, unchanged in meaning:
 

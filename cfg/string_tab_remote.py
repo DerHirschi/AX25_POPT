@@ -47,6 +47,18 @@ _REMOTE = {
                           'Outra versão do PoPT na estação: {}', 'Altra versione di PoPT sulla stazione: {}',
                           'Другая версия PoPT на станции: {}', 'Інша версія PoPT на станції: {}',
                           'Otra versión de PoPT en la estación: {}'),
+    'rcon_no_client': ('Diese PoPT-Version hat noch keinen Netz-Client für die Fern-GUI. Nichts gestartet.',
+                       'This PoPT version has no network client for the remote GUI yet. Nothing started.',
+                       'Deze PoPT-versie heeft nog geen netwerkclient voor de GUI op afstand. Niets gestart.',
+                       'Cette version de PoPT n\'a pas encore de client réseau pour la GUI distante. Rien n\'est '
+                       'lancé.',
+                       'Tato verze PoPT ještě nemá síťového klienta pro vzdálené GUI. Nic nespuštěno.',
+                       'Ta wersja PoPT nie ma jeszcze klienta sieciowego dla zdalnego GUI. Nic nie uruchomiono.',
+                       'Esta versão do PoPT ainda não tem cliente de rede para a GUI remota. Nada foi iniciado.',
+                       'Questa versione di PoPT non ha ancora un client di rete per la GUI remota. Nulla avviato.',
+                       'В этой версии PoPT ещё нет сетевого клиента для удалённого GUI. Ничего не запущено.',
+                       'У цій версії PoPT ще немає мережевого клієнта для віддаленого GUI. Нічого не запущено.',
+                       'Esta versión de PoPT aún no tiene cliente de red para la GUI remota. No se inició nada.'),
     # ---- certificate (fern_gui 11: pinned per core address after the user confirmed it)
     'rcon_cert_title': ('Zertifikat der Station', 'Certificate of the station', 'Certificaat van het station',
                         'Certificat de la station', 'Certifikát stanice', 'Certyfikat stacji',

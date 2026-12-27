@@ -38,6 +38,9 @@ def parse_args(argv=None, nogui_default=None):
                         help="release the ports of a PoPT started with --start-blocked (runs while PoPT runs; the "
                              "saved incoming mode applies then; asks or --yes when that opens the station). "
                              "Windows: whoever may write data/ can release")
+    parser.add_argument('--remote', action='store_true',
+                        help="remote GUI: connect this window to a PoPT on another computer (asks host, call and "
+                             "password); no core of its own, so it runs next to a local PoPT")
     parser.add_argument('--heartbeat', type=int, default=None, metavar='MIN',
                         help="without GUI: status line in the log every MIN minutes (default 15, 0 = off)")
     setup = parser.add_argument_group('first setup without GUI (with --nogui or a console tool)')
@@ -490,6 +493,10 @@ def main(argv=None, nogui=None):
         logger.error(text)
         return 2
 
+    if args.remote:
+        # R71 (N183): only the window, on a network client - no core, no instance lock (next to a local PoPT)
+        return _run_remote(gui, tool)
+
     if args.dw_list_devices:
         # K14: reads 'arecord -l', no setup and no instance lock (also while PoPT runs; the log line is written)
         from core.console_extproc import run_list_devices
@@ -515,6 +522,18 @@ def main(argv=None, nogui=None):
         return _run_locked(args, gui, tool, first_setup)
     finally:
         instance_lock.release()
+
+
+def _run_remote(gui, tool) -> int:
+    """ --remote: the connect dialog, then the main window on the network client; never with a console tool """
+    if not gui or tool:
+        text = "PoPT: --remote is the remote GUI: not with --nogui or a console tool. Nothing started."
+        print(text, file=sys.stderr)
+        logger.error(text)
+        return 2
+    init_dir_struct()
+    from gui.remote_connect.remote_start import run_remote
+    return run_remote()
 
 
 def _refuse_second_start(pid, tool=False, gui=False):

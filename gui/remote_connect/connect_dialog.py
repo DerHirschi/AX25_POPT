@@ -44,7 +44,9 @@ class ConnectDialog(tk.Toplevel):
         self.title(tr('rcon_title_again' if self._again else 'rcon_title'))
         self.resizable(False, False)
         try:
-            self.transient(parent.winfo_toplevel())
+            top = parent.winfo_toplevel()
+            if top.winfo_viewable():        # --remote: the root is hidden, a transient dialog would be too
+                self.transient(top)
         except (tk.TclError, AttributeError):
             pass        # no window to stay on top of: a free dialog
         prof = cm.clean(profile) if profile else store.last_profile()
