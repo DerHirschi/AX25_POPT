@@ -3,7 +3,8 @@ per connection, default 30 min and '\\r'). Bolt tests of the link holder, from t
 
   (1) the interval set in the window stays when the side frame's box (SET>CH) goes off and on again
   (2) the text goes out regularly: after 3 intervals of quiet 3 sendings more (the first at once when switched on)
-  (3) without own text - the field left empty or the window never used - '\\r' goes out, never nothing
+  (3) without own text - the field left empty or the window never used - '\\r' goes out, never nothing; a field
+      emptied after an own text sets '\\r' again (KOORDINATION R72: not the old text, not nothing as in dev)
   (4) after OK in the window the box under SET>CH is set, also after a switch to another channel and back
 
 Real LocalClient (admin), the real command chan.linkholder, the real Tk window LinkHolderSettings, the side frame's
@@ -153,6 +154,16 @@ class TestLinkHolderBolts(Base):
         AX25Conn._link_holder_cron(other)
         self.runs(other, 3 * 30 + 1)
         self.assertEqual(other.sent, [b'\r'] * 4)               # at once, then every 30 min (the default)
+
+    def test_3b_emptied_field_after_own_text_is_a_line_break(self):
+        conn = self.conns[3]
+        self.window(interval=5, text='hold', on=True)
+        self.assertEqual(conn.link_holder_text, 'hold')
+        self.window(text='')                                    # opened again, the field emptied, OK
+        self.assertEqual(conn.link_holder_text, '\r')
+        AX25Conn._link_holder_cron(conn)
+        self.runs(conn, 5 + 1)
+        self.assertEqual(conn.sent, [b'\r'] * 2)
 
     def test_4_box_shows_it_after_ok_and_a_channel_switch(self):
         self.window(interval=5, text='hold', on=True)

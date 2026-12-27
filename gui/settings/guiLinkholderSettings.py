@@ -130,13 +130,15 @@ class LinkHolderSettings(tk.Toplevel):
                 minutes = int(self.intervall_var.get())
             except (ValueError, tk.TclError):
                 minutes = 0                 # not a number: the interval stays as it is
-            text = self.text.get('1.0', tk.END)[:-1]
+            # an emptied field is the default line break (KOORDINATION R72, user): dev sent nothing then, and
+            # text=None kept the connection's old text
+            text = self.text.get('1.0', tk.END)[:-1] or '\r'
             # the core sets it on the connection ('\n' -> '\r'); on: the first text goes out in its next round
             # a refusal when it runs (below admin: not one's own connection) comes as a line in the channel's QSO
             job = 0
             if core_link.connected(self.root_win):
                 job = chan_call(core_link.owner_of(self.root_win), 'chan.linkholder', ch_id=self._ch_id, on=on,
-                                interval_min=max(0, minutes), text=text or None)
+                                interval_min=max(0, minutes), text=text)
             if not job:         # R71 #6: refused (an operator from afar) or no core - the switch stays as it was
                 messagebox.showwarning(self._getTabStr('linkholder'),
                                        self._getTabStr('cfg_settings_refused').format('chan.linkholder'),
