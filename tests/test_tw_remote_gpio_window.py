@@ -57,6 +57,15 @@ class Window(Mixed):
                 return {'usable': True, 'pairs': [[OPER, PI]], 'more': False}
             return None
 
+        self.pending = []
+
+        def query_async(win, name, done, **a):
+            """ like core_link: done(ok, error, value) in a later collector round (see flush) """
+            test.touched.append(('query_async', name, a))
+            test.pending.append((done, query(win, name, **a)))
+            test.touched.pop(-1)            # query() above recorded it twice
+            return len(test.pending)
+
         def call_result(win, name, done, **a):
             test.touched.append(('call_result', name, a))
             test.sent.append(a.get('op'))
@@ -69,6 +78,7 @@ class Window(Mixed):
         import gui.automation.guiRemoteGpio as gw
         self.gw = gw
         ps = [patch('gui.settings.core_link.query', query), patch('gui.settings.core_link.call_result', call_result),
+              patch('gui.settings.core_link.query_async', query_async, create=True),
               patch('gui.settings.core_link.call', call),
               patch('gui.settings.core_link.remote', lambda win: test.REMOTE),
               patch.object(gw, 'TICK_MS', 10 ** 7),
@@ -80,7 +90,17 @@ class Window(Mixed):
         root_win = SimpleNamespace(main_win=self.root, toplevel_manager=SimpleNamespace(remote_gpio_win=None))
         self.win = gw.RemoteGpioWin(root_win)
         self.addCleanup(self._close)
-        self.root.update()
+        self.flush()
+
+    def flush(self, rounds=5):
+        """ the collector rounds: deliver the async answers in the Tk thread, then let Tk run """
+        for _ in range(rounds):
+            todo, self.pending = self.pending, []
+            for done, value in todo:
+                done(True, '', value)
+            self.root.update()
+            if not self.pending:
+                break
 
     def _close(self):
         try:
@@ -96,6 +116,7 @@ class Window(Mixed):
         row = [r for r in self.pins() if isinstance(r, dict) and r.get('bcm') == bcm]
         self.assertTrue(row, self.win._rows)
         self.win._click(row[0]['phys'])
+        self.flush()
         return row[0]
 
 
