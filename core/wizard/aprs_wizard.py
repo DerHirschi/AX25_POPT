@@ -5,6 +5,10 @@ Steps: start (which parts: beacon, APRS-IS, I-Gate) -> station (APRS call, locat
 -> beacon (ports, path, interval, comment) -> APRS-IS (login call, passcode, filter radius, connect)
 -> I-Gate (ports). Parts that were not chosen are skipped.
 
+Beacon ports (R70 L2, audit R69, with DEV-APRS): the radio ports and 'I-NET' (APRS-IS, the stored form of
+ax25aprs.aprs_port_id.beacon_ports) when APRS-IS is on, is set up in the same run or the call's beacon already
+has it. The ports of the call's beacon are the start value, so a second run keeps I-NET. The I-Gate stays radio.
+
 Radio rule: the APRS beacon is saved with be_enabled False and the I-Gate config is not touched, unless
 the user ticks 'send the APRS beacon' / 'switch the I-Gate on' in the preview (sends-fields, never on by
 default). IS->RF (internet to radio) is never offered: it stays as it is and is locked in the code anyway
@@ -54,6 +58,37 @@ RADII = ('25', '50', '100')              # km around the own position (APRS-IS f
 DEFAULT_RADIUS = '50'
 RECEIVE_ONLY = '-1'                     # APRS-IS passcode for 'receive only' (no warning, a hint)
 VIRTUAL_PORT_TYPES = ('TELNET', 'INTERN')    # no radio: no APRS beacon, no I-Gate there
+INET_PORT = 'I-NET'                     # ax25aprs.aprs_constant.APRS_INET_PORT_ID: the APRS-IS 'port' of a beacon
+
+
+def beacon_port_of(value):
+    """ a beacon port in the stored form: int radio port, INET_PORT, or None """
+    if str(value).strip() == INET_PORT:
+        return INET_PORT
+    port = checks.to_int(value)
+    return port if port is not None and port >= 0 else None
+
+
+def inet_offered(state: dict, ais_cfg: dict) -> bool:
+    """ I-NET is a beacon port choice: APRS-IS on, set up in this run, or the call's beacon has it """
+    if ais_cfg.get('ais_active') or has_part(state, PART_IS):
+        return True
+    return INET_PORT in _old_beacon_ports(state, ais_cfg)
+
+
+def inet_will_run(state: dict, ais_cfg: dict) -> bool:
+    """ APRS-IS is on after the apply (the tick of this run, else the stored switch) """
+    return bool(state.get('is_active')) if has_part(state, PART_IS) else bool(ais_cfg.get('ais_active'))
+
+
+def _old_beacon_ports(state: dict, ais_cfg: dict) -> list:
+    beacon = (ais_cfg.get('aprs_beacons') or {}).get(checks.clean_call(state.get('aprs_call')))
+    out = []
+    for value in (beacon or {}).get('be_ports') or [] if isinstance(beacon, dict) else []:
+        port = beacon_port_of(value)
+        if port is not None and port not in out:
+            out.append(port)
+    return out
 
 
 def _parts(state) -> list:
@@ -141,6 +176,10 @@ def build(ais_cfg: dict = None, igate_cfg: dict = None, port_cfgs: dict = None, 
     def port_choices(_state):
         return [Choice(pid, f"{pid}: {(port_cfgs.get(pid) or {}).get('parm_PortName', '')}") for pid in ports]
 
+    def be_port_choices(state):
+        return port_choices(state) + ([Choice(INET_PORT, 'wz_aw_port_inet', icon='internet')]
+                                      if inet_offered(state, ais_cfg) else [])
+
     def default_call(_state):
         call = checks.clean_call(ais_cfg.get('ais_call', ''))
         if call and call != 'NOCALL':
@@ -150,8 +189,12 @@ def build(ais_cfg: dict = None, igate_cfg: dict = None, port_cfgs: dict = None, 
     def default_is_call(state):
         return checks.clean_call(state.get('aprs_call', '')) or default_call(state)
 
-    def default_ports(_state):
-        return [pid for pid in ports if (port_cfgs.get(pid) or {}).get('parm_StationCalls')] or list(ports[:1])
+    def default_ports(state):
+        old = [p for p in _old_beacon_ports(state, ais_cfg) if p in ports or p == INET_PORT]
+        if old:
+            return old
+        return ([pid for pid in ports if (port_cfgs.get(pid) or {}).get('parm_StationCalls')] or list(ports[:1])
+                or ([INET_PORT] if inet_offered(state, ais_cfg) else []))
 
     def igate_default_ports(_state):
         saved = [checks.to_int(p) for p in igate_cfg.get('igate_ports') or []]
@@ -159,7 +202,7 @@ def build(ais_cfg: dict = None, igate_cfg: dict = None, port_cfgs: dict = None, 
 
     def ports_check(key):
         def check(state):
-            if not ports:
+            if not ports and not (key == 'be_ports' and inet_offered(state, ais_cfg)):
                 return [('', 'wz_err_aw_no_port', ())]
             if not state.get(key):
                 return [(key, 'wz_err_aw_choose_port', ())]
@@ -198,7 +241,7 @@ def build(ais_cfg: dict = None, igate_cfg: dict = None, port_cfgs: dict = None, 
         ]),
         Step('beacon', 'wz_aw_beacon_title', help_key='wz_aw_beacon_help', image='beacon', icon='beacon',
              visible=lambda s: has_part(s, PART_BEACON), check=ports_check('be_ports'), fields=[
-                 Field('be_ports', KIND_LIST, 'wz_aw_be_ports', choices=port_choices, default=default_ports),
+                 Field('be_ports', KIND_LIST, 'wz_aw_be_ports', choices=be_port_choices, default=default_ports),
                  Field('be_path', KIND_CHOICE, 'wz_aw_path', default=DEFAULT_PATH, width=34,
                        choices=[Choice(p, 'wz_aw_path_' + (p.replace(' ', '_').replace('-', '') or 'none'))
                                 for p in PATHS]),
@@ -295,6 +338,10 @@ def notes(state: dict, ais_cfg: dict = None, igate_cfg: dict = None, settings_op
     call = checks.clean_call(state.get('aprs_call'))
     if has_part(state, PART_BEACON) and call in (ais_cfg.get('aprs_beacons') or {}):
         ret.append(Note('wz_note_aw_beacon_replaced', (call,), icon='warn'))
+    if has_part(state, PART_BEACON) and INET_PORT in [beacon_port_of(p) for p in state.get('be_ports') or []] \
+            and not inet_will_run(state, ais_cfg):
+        # R70 L2: the beacon on I-NET goes out only while APRS-IS is connected
+        ret.append(Note('wz_note_aw_inet_off', icon='warn'))
     if has_part(state, PART_IS):
         code = str(state.get('is_pass') or '').strip()
         if code == RECEIVE_ONLY:
@@ -320,7 +367,11 @@ def build_beacon_cfg(state: dict, new_cfg: dict, new_schedule) -> dict:
     cfg['be_symbol'] = str(state.get('symbol') or DEFAULT_SYMBOL)
     cfg['be_via'] = str(state.get('be_path') or '')
     cfg['be_wide'] = 0
-    cfg['be_ports'] = [checks.to_int(p) for p in state.get('be_ports') or [] if checks.to_int(p) is not None]
+    cfg['be_ports'] = []
+    for value in state.get('be_ports') or []:
+        port = beacon_port_of(value)
+        if port is not None and port not in cfg['be_ports']:
+            cfg['be_ports'].append(port)
     cfg['be_text'] = str(state.get('be_comment') or '')[:COMMENT_MAX]
     cfg['be_enabled'] = bool(state.get('enable_beacon'))      # radio rule
     cfg['be_scheduler_cfg'] = dict(new_schedule(intervall=checks.to_int(state.get('be_interval')) or 30))

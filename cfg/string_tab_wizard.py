@@ -2008,3 +2008,24 @@ STR_TABLE_WIZARD.update({
                        'Kreator APRS', 'Assistente APRS', 'Procedura APRS', 'Мастер APRS', 'Майстер APRS',
                        'Asistente APRS'),
 })
+
+# R70 L2 (audit R69, KOORDINATION>PLAN-WIZARD-35): the APRS assistant offers I-NET (APRS-IS) as a beacon port.
+STR_TABLE_WIZARD.update({
+    'wz_aw_port_inet': (
+        'I-NET (APRS-IS, Internet)', 'I-NET (APRS-IS, internet)', 'I-NET (APRS-IS, internet)',
+        'I-NET (APRS-IS, Internet)', 'I-NET (APRS-IS, internet)', 'I-NET (APRS-IS, internet)',
+        'I-NET (APRS-IS, internet)', 'I-NET (APRS-IS, internet)', 'I-NET (APRS-IS, интернет)',
+        'I-NET (APRS-IS, інтернет)', 'I-NET (APRS-IS, internet)'),
+    'wz_note_aw_inet_off': (
+        'Die Bake über I-NET geht erst hinaus, wenn APRS-IS verbunden ist – APRS-IS bleibt aus.',
+        'The beacon on I-NET only goes out while APRS-IS is connected – APRS-IS stays off.',
+        'De baken via I-NET gaat pas uit als APRS-IS verbonden is – APRS-IS blijft uit.',
+        'La balise sur I-NET ne part que si APRS-IS est connecté – APRS-IS reste désactivé.',
+        'Maják přes I-NET se vysílá jen při připojení k APRS-IS – APRS-IS zůstává vypnuté.',
+        'Radiolatarnia przez I-NET wychodzi tylko przy połączeniu z APRS-IS – APRS-IS pozostaje wyłączone.',
+        'O farol por I-NET só sai com o APRS-IS ligado – o APRS-IS fica desligado.',
+        'Il beacon su I-NET parte solo con APRS-IS connesso – APRS-IS resta spento.',
+        'Маяк через I-NET уходит только при подключении к APRS-IS – APRS-IS остаётся выключенным.',
+        'Маяк через I-NET іде лише при підключенні до APRS-IS – APRS-IS лишається вимкненим.',
+        'La baliza por I-NET solo sale con APRS-IS conectado – APRS-IS sigue apagado.'),
+})
